@@ -403,11 +403,12 @@ fn extract_factory_instances(source: &str) -> Vec<LuauInstance> {
         }
         let args = split_top_level_args(&args_text);
         let mut props: BTreeMap<String, String> = BTreeMap::new();
-        for a in args.iter().skip(1) {
+        for (idx, a) in args.iter().enumerate().skip(1) {
             if !props.contains_key("size") && parse_udim2(a).is_some() {
                 props.insert("size".to_string(), a.trim().to_string());
             }
-            if !props.contains_key("text") && parse_string(a).is_some() {
+            // Only arg 1 is the label; later quoted args are slice/colour keys.
+            if idx == 1 && parse_string(a).is_some() {
                 // Keep the quoted literal, matching direct `Instance.new` props,
                 // so `LuauInstance::text()` parses it the same way.
                 props.insert("text".to_string(), a.trim().to_string());
@@ -418,6 +419,10 @@ fn extract_factory_instances(source: &str) -> Vec<LuauInstance> {
         } else {
             var
         };
+        // Mark factory-built instances so craft checks can attribute stroke,
+        // corner radius and gradient to the factory DEFINITION rather than
+        // faulting every call site for craft applied inside the helper.
+        props.insert("__factory".to_string(), factory.clone());
         out.push(LuauInstance {
             var,
             kind: kind.to_string(),
@@ -578,6 +583,14 @@ pub fn audit(project_dir: &Path, dna: &TasteDna) -> AuditReport {
     let project_has_central_motion = file_texts
         .values()
         .any(|t| t.contains("TweenService") && t.contains("WireButton"));
+    // Craft applied inside factory helpers lives in the definition file, not in
+    // each call site. Keep that text so factory-built widgets are judged by it.
+    let factory_def_text = file_texts
+        .values()
+        .filter(|t| t.contains("function ") && t.contains("MakeButton"))
+        .cloned()
+        .collect::<Vec<_>>()
+        .join("\n");
 
     // --- Per-file, per-instance rules ---------------------------------------
     for (rel, text) in &file_texts {
@@ -696,7 +709,7 @@ pub fn audit(project_dir: &Path, dna: &TasteDna) -> AuditReport {
 
             // TXT.LEGIBLE — on-screen size at each viewport.
             if is_button || is_text {
-                if let Some((_sx, ox, _sy, oy)) = inst.prop("size").and_then(|v| parse_udim2(v)) {
+                if let Some((sx, ox, sy, oy)) = inst.prop("size").and_then(|v| parse_udim2(v)) {
                     let authored_h = oy;
                     let authored_w = ox;
                     let mut worst: Option<(String, f64, f64)> = None;
@@ -720,7 +733,11 @@ pub fn audit(project_dir: &Path, dna: &TasteDna) -> AuditReport {
                             }
                         }
                     }
-                    if let Some((vp, oh, ow)) = worst {
+                    // A scale-driven size has no authored pixel width/height to
+                    // measure from source; only offset-based sizes are checkable.
+                    if let Some((vp, oh, ow)) =
+                        worst.filter(|_| sx.abs() < 1e-6 && sy.abs() < 1e-6)
+                    {
                         let floor = if is_button {
                             dna.scale.min_hit_px
                         } else {
@@ -762,7 +779,8 @@ pub fn audit(project_dir: &Path, dna: &TasteDna) -> AuditReport {
                     .unwrap_or((0.0, 0.0, 0.0, 0.0));
                 if oy > 0.0 {
                     let min_radius = dna.button_geometry.corner_radius_ratio * oy.min(120.0);
-                    if radius + 0.5 < min_radius {
+                    let factory_rounded = craft_has(inst, text, &factory_def_text, "AddCorner");
+                    if !factory_rounded && radius + 0.5 < min_radius {
                         file_findings.push(Finding {
                             rule_id: "UI.RADIUS".to_string(),
                             severity: Severity::Warn,
@@ -778,7 +796,7 @@ pub fn audit(project_dir: &Path, dna: &TasteDna) -> AuditReport {
             }
 
             // UI.STROKE — crisp dark outline.
-            if is_button && !file_texts.get(rel).map(|t| t.contains("UIStroke")).unwrap_or(false) {
+            if is_button && !craft_has(inst, text, &factory_def_text, "UIStroke") {
                 file_findings.push(Finding {
                     rule_id: "UI.STROKE".to_string(),
                     severity: Severity::Warn,
@@ -793,10 +811,7 @@ pub fn audit(project_dir: &Path, dna: &TasteDna) -> AuditReport {
 
             // UI.GRADIENT — glossy top-half highlight.
             if is_button && dna.button_geometry.gradient.enabled {
-                let has_grad = file_texts
-                    .get(rel)
-                    .map(|t| t.contains("UIGradient"))
-                    .unwrap_or(false);
+                let has_grad = craft_has(inst, text, &factory_def_text, "UIGradient");
                 if !has_grad {
                     file_findings.push(Finding {
                         rule_id: "UI.GRADIENT".to_string(),
@@ -965,6 +980,16 @@ pub fn audit(project_dir: &Path, dna: &TasteDna) -> AuditReport {
     report.score = score_of(&report, dna);
     report.by_category = category_scores(&report);
     report
+}
+
+/// Craft tokens for factory-built widgets belong to the factory definition;
+/// direct widgets are judged by their own file.
+fn craft_has(inst: &LuauInstance, file_text: &str, factory_text: &str, token: &str) -> bool {
+    if inst.props.contains_key("__factory") {
+        factory_text.contains(token)
+    } else {
+        file_text.contains(token)
+    }
 }
 
 fn has_ui_instances(instances: &[LuauInstance]) -> bool {
