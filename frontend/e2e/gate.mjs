@@ -12,10 +12,17 @@ const check = (n, p, d = "") => {
   console.log((p ? "ok: " : "FAIL: ") + n + (d ? ` — ${d}` : ""));
 };
 
+const UI_READY_TIMEOUT = 15000;
+
 async function openSettings(page) {
-  await page.locator('button[aria-label="Settings"]').first().click();
+  const trigger = page.locator('button[aria-label="Settings"]').first();
+  await trigger.click();
   const dlg = page.locator("[data-settings-dialog]");
-  await dlg.waitFor({ state: "visible", timeout: 8000 });
+  await dlg.waitFor({ state: "visible", timeout: UI_READY_TIMEOUT });
+  // Wait for the drawer's controls to be genuinely ready, not merely painted:
+  // a visible-but-still-mounting dialog makes the following click flaky.
+  await dlg.getByRole("button", { name: "Dark", exact: true }).waitFor({ state: "visible", timeout: UI_READY_TIMEOUT });
+  await dlg.getByRole("button", { name: "Light", exact: true }).waitFor({ state: "visible", timeout: UI_READY_TIMEOUT });
   return dlg;
 }
 
@@ -23,9 +30,17 @@ async function setThemeViaSettings(page, target) {
   const dlg = await openSettings(page);
   const label = target === "dark" ? "Dark" : "Light";
   await dlg.getByRole("button", { name: label, exact: true }).click();
-  await page.waitForFunction((t) => document.documentElement.getAttribute("data-theme") === t, target);
+  await page.waitForFunction(
+    (t) => document.documentElement.getAttribute("data-theme") === t,
+    target,
+    { timeout: UI_READY_TIMEOUT },
+  );
   await page.keyboard.press("Escape");
-  await dlg.waitFor({ state: "hidden", timeout: 5000 });
+  // The old fixed 5s wait raced the drawer's close animation under CI load.
+  // Wait deterministically for the dialog to leave the accessibility tree and
+  // for the settings trigger to be usable again, with a generous bound.
+  await dlg.waitFor({ state: "hidden", timeout: UI_READY_TIMEOUT });
+  await page.locator('button[aria-label="Settings"]').first().waitFor({ state: "visible", timeout: UI_READY_TIMEOUT });
 }
 
 async function assertLayoutInvariants(page, label) {
@@ -423,9 +438,9 @@ try {
 
     // Readiness Autopilot: 1-click Verify via Headless Sandbox + Headless Sandbox tier badge (Light & Dark)
     await p.locator('[aria-label="Ship section"]').getByRole("button", { name: "Publish & Monetize", exact: true }).click();
-    await p.locator("[data-ship-autopilot]").waitFor({ state: "visible", timeout: 8000 });
+    await p.locator("[data-ship-autopilot]").waitFor({ state: "visible", timeout: UI_READY_TIMEOUT });
     const verifySbxBtn = p.locator("[data-verify-headless-sandbox]").first();
-    await verifySbxBtn.waitFor({ state: "visible", timeout: 5000 });
+    await verifySbxBtn.waitFor({ state: "visible", timeout: UI_READY_TIMEOUT });
     await verifySbxBtn.click();
     const tierBadge = p.locator('[data-verification-tier="headless_sandbox"]').first();
     await tierBadge.waitFor({ state: "visible", timeout: 15000 });
@@ -1741,10 +1756,10 @@ try {
     await shipTabMob.click();
     if ((await p.locator("[data-ship]").count()) > 0) {
       await p.locator('[aria-label="Ship section"]').getByRole("button", { name: "Publish & Monetize", exact: true }).click();
-      await p.locator("[data-ship-autopilot]").waitFor({ state: "visible", timeout: 8000 });
+      await p.locator("[data-ship-autopilot]").waitFor({ state: "visible", timeout: UI_READY_TIMEOUT });
       // LiveOps & Terrain mutations invalidated earlier sandbox fingerprint; re-verify in 390x844
       const mobVerifyBtn = p.locator("[data-verify-headless-sandbox]").first();
-      await mobVerifyBtn.waitFor({ state: "visible", timeout: 5000 });
+      await mobVerifyBtn.waitFor({ state: "visible", timeout: UI_READY_TIMEOUT });
       await mobVerifyBtn.click();
       const mobTier = p.locator('[data-verification-tier="headless_sandbox"]').first();
       await mobTier.waitFor({ state: "visible", timeout: 15000 });

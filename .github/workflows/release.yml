@@ -98,4 +98,22 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "v${{ needs.plan.outputs.version }}" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$BIN v${{ needs.plan.outputs.version }}" --notes-file notes.md
+        run: |
+          ver="v${{ needs.plan.outputs.version }}"
+          # The plan step checks for an existing release, but the main-push and
+          # tag-push workflows run concurrently in separate concurrency groups.
+          # Re-check immediately before create so a concurrent winner cannot
+          # turn this job into a spurious "already exists" failure.
+          if gh release view "$ver" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "release $ver already exists (concurrent run won); skipping create"
+            exit 0
+          fi
+          if gh release create "$ver" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$BIN v$ver" --notes-file notes.md; then
+            exit 0
+          fi
+          # Last-resort guard for the narrow TOCTOU window between check and create.
+          if gh release view "$ver" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "release $ver was created concurrently; treating as success"
+            exit 0
+          fi
+          exit 1

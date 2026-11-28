@@ -140,7 +140,10 @@ pub fn extract_instances(source: &str) -> Vec<LuauInstance> {
         }
     }
 
-    let mut out: Vec<LuauInstance> = Vec::new();
+    // Factory-built widgets (e.g. `local b = UiKit.MakeButton("Buy", "BUY", size, ...)`)
+    // are just as real as direct `Instance.new` calls. Collect them first so the
+    // downstream sizing / text-fit / stroke / gradient / motion rules see them.
+    let mut out: Vec<LuauInstance> = extract_factory_instances(source);
     let mut i = 0usize;
     while i < lines.len() {
         let t = lines[i].trim();
@@ -251,6 +254,178 @@ fn parse_instance_new(line: &str) -> Option<(String, String)> {
         return None;
     }
     Some((var, kind))
+}
+
+/// Map a factory function name to the widget class it constructs.
+fn factory_kind(factory: &str) -> Option<&'static str> {
+    match factory {
+        "MakeButton" | "MakeImageButton" | "MakePrimaryButton" | "MakeCTAButton"
+        | "MakeDangerButton" => Some("TextButton"),
+        "MakeText" | "MakeLabel" | "MakeTextLabel" => Some("TextLabel"),
+        "MakePanel" | "MakeFrame" | "MakeCard" => Some("Frame"),
+        "MakeScroll" | "MakeScrollingFrame" => Some("ScrollingFrame"),
+        "MakeImage" => Some("ImageLabel"),
+        _ if factory.starts_with("MakeButton") => Some("TextButton"),
+        _ if factory.starts_with("MakePanel") => Some("Frame"),
+        _ if factory.starts_with("MakeText") => Some("TextLabel"),
+        _ => None,
+    }
+}
+
+/// Depth of `(`, `[`, `{` in a string, quote-aware. Used to find the end of a
+/// multi-line factory call argument list.
+fn paren_depth(s: &str) -> i32 {
+    let mut d = 0i32;
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for c in s.chars() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if let Some(q) = quote {
+            if c == '\\' {
+                escaped = true;
+            } else if c == q {
+                quote = None;
+            }
+            continue;
+        }
+        match c {
+            '"' | '\'' => quote = Some(c),
+            '(' | '[' | '{' => d += 1,
+            ')' | ']' | '}' => d -= 1,
+            _ => {}
+        }
+    }
+    d
+}
+
+/// Split a call's argument list on top-level commas (quote- and nesting-aware).
+/// Stops at the first top-level `)`, which closes the call.
+fn split_top_level_args(s: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut depth = 0i32;
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for c in s.chars() {
+        if escaped {
+            cur.push(c);
+            escaped = false;
+            continue;
+        }
+        if let Some(q) = quote {
+            cur.push(c);
+            if c == '\\' {
+                escaped = true;
+            } else if c == q {
+                quote = None;
+            }
+            continue;
+        }
+        match c {
+            '"' | '\'' => {
+                quote = Some(c);
+                cur.push(c);
+            }
+            '(' | '[' | '{' => {
+                depth += 1;
+                cur.push(c);
+            }
+            ')' if depth == 0 => break,
+            ')' | ']' | '}' => {
+                depth -= 1;
+                cur.push(c);
+            }
+            ',' if depth == 0 => out.push(std::mem::take(&mut cur)),
+            _ => cur.push(c),
+        }
+    }
+    if !cur.trim().is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
+/// Recognise `<var> = Module.MakeX(` (or a bare `Module.MakeX(`) on one line.
+/// Returns (var, factory name, text after the opening `(`).
+fn factory_call_head(line: &str) -> Option<(String, String, String)> {
+    let trimmed = line.trim();
+    let (var, mut expr) = if let Some(rest) = trimmed.strip_prefix("local ") {
+        let (name, rhs) = rest.split_once('=')?;
+        (name.trim().to_string(), rhs.trim())
+    } else {
+        (String::new(), trimmed)
+    };
+    if let Some(r) = expr.strip_prefix("return ") {
+        expr = r.trim();
+    }
+    let open = expr.find('(')?;
+    let callee = expr[..open].trim();
+    // A function *definition* (`function UiKit.MakeButton(`) is not a call site.
+    if callee.chars().any(|c| c.is_whitespace()) {
+        return None;
+    }
+    let (module, factory) = callee.rsplit_once('.')?;
+    if module.is_empty()
+        || !module.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        || !factory.starts_with("Make")
+    {
+        return None;
+    }
+    Some((var, factory.to_string(), expr[open + 1..].to_string()))
+}
+
+/// Extract widgets built through factory helpers such as `UiKit.MakeButton`.
+/// The name is arg 0; the size is the first `UDim2` argument and the label is the
+/// first quoted string after the name, so this works regardless of arg order.
+fn extract_factory_instances(source: &str) -> Vec<LuauInstance> {
+    let lines: Vec<&str> = source.lines().collect();
+    let mut out = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        let Some((var, factory, first)) = factory_call_head(line) else {
+            continue;
+        };
+        let Some(kind) = factory_kind(&factory) else {
+            continue;
+        };
+        let mut args_text = first;
+        // `first` is the text *after* the opening `(`, so start the depth at 1
+        // for that call and consume subsequent lines until it closes.
+        let mut depth = 1 + paren_depth(&args_text);
+        let mut k = i + 1;
+        while depth > 0 && k < lines.len() {
+            args_text.push(' ');
+            args_text.push_str(lines[k].trim());
+            depth += paren_depth(lines[k]);
+            k += 1;
+        }
+        let args = split_top_level_args(&args_text);
+        let mut props: BTreeMap<String, String> = BTreeMap::new();
+        for a in args.iter().skip(1) {
+            if !props.contains_key("size") && parse_udim2(a).is_some() {
+                props.insert("size".to_string(), a.trim().to_string());
+            }
+            if !props.contains_key("text") && parse_string(a).is_some() {
+                // Keep the quoted literal, matching direct `Instance.new` props,
+                // so `LuauInstance::text()` parses it the same way.
+                props.insert("text".to_string(), a.trim().to_string());
+            }
+        }
+        let var = if var.is_empty() {
+            format!("__factory{}", i + 1)
+        } else {
+            var
+        };
+        out.push(LuauInstance {
+            var,
+            kind: kind.to_string(),
+            line: i + 1,
+            props,
+        });
+    }
+    out
 }
 
 fn parse_prop_assign(line: &str, var: &str) -> Option<(String, String)> {
@@ -396,16 +571,31 @@ pub fn audit(project_dir: &Path, dna: &TasteDna) -> AuditReport {
         reference_short_edge: dna.scale.reference_viewport[0].min(dna.scale.reference_viewport[1]),
     };
 
+    // v1.39.1: motion is often centralised. A factory (`UiKit.MakeButton`)
+    // wires hover/press through a shared helper (`UiMotion`), so the call-site
+    // file legitimately has TweenService motion without spelling the token.
+    // Only credit delegation when the project actually contains such a helper.
+    let project_has_central_motion = file_texts
+        .values()
+        .any(|t| t.contains("TweenService") && t.contains("WireButton"));
+
     // --- Per-file, per-instance rules ---------------------------------------
     for (rel, text) in &file_texts {
         let instances = extract_instances(text);
         report.instances_scanned += instances.len();
-        let file_has_tween = text.contains("TweenService");
-        let file_has_play = text.contains(":Play()") || text.contains(":Play(");
+        // Credit motion that is delegated to a real central helper/factory.
+        let delegates_motion = project_has_central_motion
+            && (text.contains("UiMotion.")
+                || text.contains("MakeButton(")
+                || text.contains("MakePanel(")
+                || text.contains("MakeText("));
+        let file_has_tween = text.contains("TweenService") || delegates_motion;
+        let file_has_play = text.contains(":Play()") || text.contains(":Play(") || delegates_motion;
         let file_has_mouse = text.contains("MouseEnter")
             || text.contains("MouseButton1Down")
             || text.contains("MouseButton1Up")
-            || text.contains("Activated");
+            || text.contains("Activated")
+            || delegates_motion;
         let mut file_findings: Vec<Finding> = Vec::new();
 
         for inst in &instances {
@@ -825,15 +1015,23 @@ fn detect_scale_model(files: &BTreeMap<String, String>) -> (Option<f64>, bool) {
     (uiscale, no_auto)
 }
 
+/// Fixed weighted-penalty budget that maps to a score of 0.
+///
+/// This budget must NOT depend on the current findings. With a per-finding
+/// denominator the ratio `penalty / (24 * weight_total)` was a weighted average
+/// of severities, so *removing* a low-severity finding could raise that average
+/// and LOWER the score — i.e. fixing defects was punished. A constant budget
+/// makes the metric monotonic: deleting or downgrading any finding can only
+/// reduce `penalty`, which can only raise the score.
+const SCORE_PENALTY_BUDGET: f64 = 600.0;
+
 /// Score 0..100 weighted by category; blocking findings cost the most.
 fn score_of(report: &AuditReport, dna: &TasteDna) -> f64 {
-    let mut weight_total = 0f64;
     let mut penalty = 0f64;
-    let mut categories: BTreeMap<String, (f64, f64)> = BTreeMap::new();
 
     for f in &report.findings {
-        let cat = f.rule_id.split('.').next().unwrap_or("OTHER").to_string();
-        let w = match cat.as_str() {
+        let cat = f.rule_id.split('.').next().unwrap_or("OTHER");
+        let w = match cat {
             "TXT" => 3.0,
             "MOT" => 2.5,
             "UI" => 1.5,
@@ -846,19 +1044,12 @@ fn score_of(report: &AuditReport, dna: &TasteDna) -> f64 {
             Severity::Warn => 5.0,
             Severity::Info => 1.0,
         };
-        weight_total += w;
         penalty += w * p;
-        let e = categories.entry(cat).or_insert((0.0, 0.0));
-        e.0 += w;
-        e.1 += w * p;
     }
-    // Baseline score: 100 minus a penalty proportional to weighted findings.
-    let raw = if weight_total <= 0.0 {
-        100.0
-    } else {
-        100.0 * (1.0 - (penalty / (weight_total * 12.0 + weight_total * 12.0)).min(1.0))
-    };
+    // Fixed denominator => strictly monotonic as findings are fixed/removed.
+    let raw = 100.0 * (1.0 - (penalty / SCORE_PENALTY_BUDGET).min(1.0));
     // The DNA's own strictness scales the bar: a stricter DNA caps the score lower.
+    // This is constant for a given DNA, so it preserves monotonicity.
     let strict = (dna.scale.min_hit_px / 44.0).clamp(0.5, 2.0);
     (raw * strict.clamp(0.8, 1.2)).clamp(0.0, 100.0)
 }
@@ -957,6 +1148,87 @@ button.Parent = frame
     }
 
     #[test]
+    fn score_is_monotonic_when_findings_are_fixed() {
+        let finding = |severity| Finding {
+            rule_id: "TXT.FIT".to_string(),
+            severity,
+            file: "HudController.luau".to_string(),
+            line: 10,
+            element: "b.TextButton".to_string(),
+            measured: String::new(),
+            expected: String::new(),
+            fix_hint: String::new(),
+        };
+        let dna = TasteDna::baseline("demo");
+
+        // Regression for the old per-finding denominator: a block + cheap LAY
+        // info scored HIGHER than the block alone, so fixing the info LOWERED
+        // the score. With a fixed budget this can no longer happen.
+        let mut mixed = AuditReport::default();
+        mixed.findings.push(finding(Severity::Block));
+        mixed.findings.push(Finding {
+            rule_id: "LAY.INSET".to_string(),
+            ..finding(Severity::Info)
+        });
+        let mixed_score = score_of(&mixed, &dna);
+
+        let mut block_only = AuditReport::default();
+        block_only.findings.push(finding(Severity::Block));
+        let block_score = score_of(&block_only, &dna);
+        assert!(
+            block_score >= mixed_score,
+            "fixing an info finding lowered the score: {mixed_score} -> {block_score}"
+        );
+
+        let mut warn = AuditReport::default();
+        warn.findings.push(finding(Severity::Warn));
+        let mut info = AuditReport::default();
+        info.findings.push(finding(Severity::Info));
+        let clean = AuditReport::default();
+        assert!(score_of(&warn, &dna) >= block_score);
+        assert!(score_of(&info, &dna) >= score_of(&warn, &dna));
+        assert!(score_of(&clean, &dna) >= score_of(&info, &dna));
+        assert_eq!(score_of(&clean, &dna), 100.0);
+    }
+
+    #[test]
+    fn factory_built_buttons_are_detected_and_audited() {
+        let src = r#"
+function UiKit.MakeButton(name, label, size, pos, bg)
+	local btn = Instance.new("TextButton")
+	btn.Size = size
+	return btn
+end
+local b = UiKit.MakeButton(
+	"BuyBtn",
+	"BUY NOW",
+	UDim2.fromOffset(160, 62),
+	UDim2.new(),
+	pal.accent
+)
+local p = UiKit.MakePanel("Card", UDim2.fromOffset(300, 200), UDim2.new())
+"#;
+        let insts = extract_instances(src);
+        let btn = insts
+            .iter()
+            .find(|i| i.var == "b" && i.kind == "TextButton")
+            .expect("factory-built TextButton must be extracted");
+        assert_eq!(btn.text("text").as_deref(), Some("BUY NOW"));
+        let (_, ox, _, oy) = btn.prop("size").and_then(|v| parse_udim2(v)).unwrap();
+        assert_eq!((ox, oy), (160.0, 62.0));
+        assert!(insts.iter().any(|i| i.kind == "Frame" && i.var == "p"));
+
+        let dir = std::env::temp_dir().join(format!("taste-factory-{}", std::process::id()));
+        let src_dir = dir.join("src");
+        std::fs::create_dir_all(&src_dir).unwrap();
+        std::fs::write(src_dir.join("HudController.luau"), src).unwrap();
+        let dna = TasteDna::baseline("demo");
+        let rep = audit(&dir, &dna);
+        assert!(rep.buttons_scanned >= 2, "buttons_scanned={}", rep.buttons_scanned);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn resolves_local_value_references() {
         let src = r#"
 local w = 140
@@ -1029,6 +1301,39 @@ t:Play()
         let dna = TasteDna::baseline("demo");
         let rep = audit(&dir, &dna);
         assert!(!rep.findings.iter().any(|f| f.rule_id == "MOT.COVERAGE" && f.severity == Severity::Block));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn delegated_factory_motion_satisfies_coverage() {
+        let dir = std::env::temp_dir().join(format!("taste-motion-{}", std::process::id()));
+        let src_dir = dir.join("src");
+        let client = src_dir.join("client");
+        std::fs::create_dir_all(&client).unwrap();
+        std::fs::write(
+            client.join("UiMotion.luau"),
+            r#"local TweenService = game:GetService("TweenService")
+function UiMotion.WireButton(btn)
+	local t = TweenService:Create(btn, TweenInfo.new(0.1), {})
+	t:Play()
+end
+"#,
+        )
+        .unwrap();
+        std::fs::write(
+            client.join("HudController.luau"),
+            r#"local b = UiKit.MakeButton("Buy", "BUY", UDim2.fromOffset(160, 62), UDim2.new(), pal.accent)
+"#,
+        )
+        .unwrap();
+        let dna = TasteDna::baseline("demo");
+        let rep = audit(&dir, &dna);
+        assert!(
+            !rep.findings
+                .iter()
+                .any(|f| f.rule_id == "MOT.COVERAGE" && f.severity == Severity::Block),
+            "factory delegation to a real UiMotion helper must satisfy motion coverage"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

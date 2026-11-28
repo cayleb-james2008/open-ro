@@ -1,3 +1,21 @@
+## [1.39.1] - 2026-11-28
+
+- taste(audit): the compliance score now uses a **fixed** weighted-penalty budget
+  instead of a per-finding denominator. The old denominator made the score a
+  weighted average of severities, so removing a low-severity finding could LOWER
+  the score — fixing defects was punished. Score is now strictly monotonic as
+  findings are downgraded or removed (unit test reproduces the old inversion).
+- taste(audit): factory-built widgets (`UiKit.MakeButton`, `MakePanel`, `MakeText`,
+  and other `Make*` helpers) are now extracted and audited with their label and
+  size arguments, so sizing, text-fit, stroke/gradient craft and TweenService
+  motion coverage apply to call sites, not just direct `Instance.new` calls.
+- e2e: `setThemeViaSettings` waits deterministically for settings-drawer control
+  readiness and dialog teardown, and readiness waits no longer race the close
+  animation under CI load (assertions unchanged).
+- ci(release): re-check for an existing release immediately before `gh release
+  create` so the concurrent main-push / tag-push runs cannot produce a spurious
+  "already exists" failure.
+
 ## [1.39.0] - 2026-11-28
 
 - taste: universal Game Analyzer & Taste Capture. Strict, versioned, game-agnostic
