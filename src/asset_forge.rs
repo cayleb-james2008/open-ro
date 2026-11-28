@@ -543,9 +543,9 @@ fn run_tracked(
 }
 
 fn find_mesh(out_dir: &Path) -> Option<PathBuf> {
-    for rel in ["0/mesh.glb", "0/mesh.obj", "mesh.glb", "mesh.obj"] {
+    for rel in ["0/mesh.obj", "0/mesh.glb", "mesh.obj", "mesh.glb"] {
         let p = out_dir.join(rel);
-        if p.is_file() {
+        if p.is_file() && std::fs::metadata(&p).map(|m| m.len() > 0).unwrap_or(false) {
             return Some(p);
         }
     }
