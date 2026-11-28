@@ -1,3 +1,5 @@
+#![recursion_limit = "512"]
+
 pub mod agent;
 pub mod art_knowledge;
 pub mod assets;
@@ -17,10 +19,13 @@ pub mod luau_check;
 pub mod market_taste;
 pub mod mcp;
 pub mod mesh;
+pub mod mesh_audit;
+pub mod mesh_turntable;
 pub mod model;
 pub mod opencloud;
 pub mod place;
 pub mod playtest;
+pub mod png_io;
 pub mod project_api;
 pub mod projects;
 pub mod reference_search;
@@ -32,11 +37,14 @@ pub mod server;
 pub mod skills;
 pub mod snapshots;
 pub mod sse;
+pub mod studio_audio;
+pub mod studio_confinement;
 pub mod studio_embed;
 pub mod studio_plugin;
 pub mod studio_stream;
 pub mod studio_sync;
 pub mod study_check;
+pub mod taste;
 pub mod teardown;
 pub mod teamwork;
 pub mod tool_adapters;

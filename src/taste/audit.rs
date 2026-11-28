@@ -1,0 +1,1041 @@
+//! Taste Compliance Auditor.
+//!
+//! Scores a project's client UI and 3D assets against a [`TasteDna`] document and
+//! emits **file-level, actionable defects** (never generic praise). Every finding
+//! names the rule, the file, the line, what was measured, what was expected and a
+//! concrete fix.
+//!
+//! Rule namespace:
+//! `TXT.FIT` `TXT.LEGIBLE` `TXT.CONSTRAINT` `UI.STROKE` `UI.GRADIENT` `UI.RADIUS`
+//! `UI.DEPTH` `UI.CONTRAST` `MOT.COVERAGE` `MOT.TWEEN` `LAY.ZINDEX` `LAY.INSET`
+//! `MOD.SILHOUETTE` `MOD.BEVEL` `MOD.MATERIAL` `MOD.RESOLUTION`
+
+use crate::taste::dna::TasteDna;
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+/// Severity of a finding.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Severity {
+    Info,
+    Warn,
+    Block,
+}
+
+impl Severity {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Severity::Info => "info",
+            Severity::Warn => "warn",
+            Severity::Block => "block",
+        }
+    }
+}
+
+/// One concrete defect.
+#[derive(Clone, Debug)]
+pub struct Finding {
+    pub rule_id: String,
+    pub severity: Severity,
+    pub file: String,
+    pub line: usize,
+    pub element: String,
+    pub measured: String,
+    pub expected: String,
+    pub fix_hint: String,
+}
+
+impl Finding {
+    pub fn to_json(&self) -> Value {
+        json!({
+            "rule_id": self.rule_id,
+            "severity": self.severity.as_str(),
+            "file": self.file,
+            "line": self.line,
+            "element": self.element,
+            "measured": self.measured,
+            "expected": self.expected,
+            "fix_hint": self.fix_hint,
+        })
+    }
+}
+
+/// Aggregate audit report.
+#[derive(Clone, Debug, Default)]
+pub struct AuditReport {
+    pub findings: Vec<Finding>,
+    pub files_scanned: usize,
+    pub instances_scanned: usize,
+    pub buttons_scanned: usize,
+    pub animated_files: usize,
+    pub score: f64,
+    pub by_category: BTreeMap<String, Value>,
+}
+
+impl AuditReport {
+    pub fn blocks(&self) -> usize {
+        self.findings.iter().filter(|f| f.severity == Severity::Block).count()
+    }
+    pub fn warnings(&self) -> usize {
+        self.findings.iter().filter(|f| f.severity == Severity::Warn).count()
+    }
+    pub fn passed(&self) -> bool {
+        self.blocks() == 0
+    }
+    pub fn to_json(&self) -> Value {
+        json!({
+            "ok": self.passed(),
+            "passed": self.passed(),
+            "score": self.score,
+            "blocks": self.blocks(),
+            "warnings": self.warnings(),
+            "files_scanned": self.files_scanned,
+            "instances_scanned": self.instances_scanned,
+            "buttons_scanned": self.buttons_scanned,
+            "animated_files": self.animated_files,
+            "by_category": self.by_category,
+            "findings": self.findings.iter().map(|f| f.to_json()).collect::<Vec<_>>(),
+        })
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Luau instance extraction
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug)]
+pub struct LuauInstance {
+    pub var: String,
+    pub kind: String,
+    pub line: usize,
+    pub props: BTreeMap<String, String>,
+}
+
+impl LuauInstance {
+    pub fn prop(&self, key: &str) -> Option<&String> {
+        self.props.get(key)
+    }
+    pub fn num(&self, key: &str) -> Option<f64> {
+        self.props.get(key).and_then(|v| parse_number(v))
+    }
+    pub fn text(&self, key: &str) -> Option<String> {
+        self.props.get(key).and_then(|v| parse_string(v))
+    }
+}
+
+/// Extract `Instance.new(...)` records with their assigned properties.
+pub fn extract_instances(source: &str) -> Vec<LuauInstance> {
+    let lines: Vec<&str> = source.lines().collect();
+    let mut locals: BTreeMap<String, String> = BTreeMap::new();
+    for l in &lines {
+        let t = l.trim();
+        if let Some(rest) = t.strip_prefix("local ") {
+            if let Some((name, expr)) = rest.split_once('=') {
+                let name = name.trim();
+                if !name.is_empty() && !name.contains(' ') && !name.contains(',') {
+                    locals.insert(name.to_string(), expr.trim().to_string());
+                }
+            }
+        }
+    }
+
+    let mut out: Vec<LuauInstance> = Vec::new();
+    let mut i = 0usize;
+    while i < lines.len() {
+        let t = lines[i].trim();
+        if let Some((var, kind)) = parse_instance_new(t) {
+            let mut inst = LuauInstance {
+                var: var.clone(),
+                kind: kind.clone(),
+                line: i + 1,
+                props: BTreeMap::new(),
+            };
+            let mut j = i + 1;
+            while j < lines.len() {
+                let l = lines[j].trim();
+                if l.is_empty() {
+                    j += 1;
+                    continue;
+                }
+                if let Some((prop, value)) = parse_prop_assign(l, &var) {
+                    let mut value = value;
+                    // Multi-line table value: keep consuming until braces balance.
+                    let mut depth = brace_depth(&value);
+                    let mut k = j + 1;
+                    while depth > 0 && k < lines.len() {
+                        value.push(' ');
+                        value.push_str(lines[k].trim());
+                        depth += brace_depth(lines[k]);
+                        k += 1;
+                    }
+                    // Resolve local identifier references inside the expression
+                    // (e.g. `UDim2.new(0, w, 0, 44)` where `local w = 140`).
+                    value = resolve_local_idents(&value, &locals);
+                    inst.props.insert(prop.to_ascii_lowercase(), value);
+                    j = k;
+                    continue;
+                }
+                break;
+            }
+            out.push(inst);
+            i = j.max(i + 1);
+            continue;
+        }
+        i += 1;
+    }
+    out
+}
+
+/// Replace standalone identifiers in an expression with their local values.
+fn resolve_local_idents(text: &str, locals: &BTreeMap<String, String>) -> String {
+    if locals.is_empty() {
+        return text.to_string();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0usize;
+    while i < chars.len() {
+        let c = chars[i];
+        if c.is_ascii_alphabetic() || c == '_' {
+            let start = i;
+            while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '_') {
+                i += 1;
+            }
+            let word: String = chars[start..i].iter().collect();
+            if let Some(v) = locals.get(&word) {
+                out.push_str(v);
+            } else {
+                out.push_str(&word);
+            }
+        } else {
+            out.push(c);
+            i += 1;
+        }
+    }
+    out
+}
+
+fn brace_depth(s: &str) -> i32 {
+    let mut d = 0i32;
+    for c in s.chars() {
+        if c == '{' {
+            d += 1;
+        } else if c == '}' {
+            d -= 1;
+        }
+    }
+    d
+}
+
+fn parse_instance_new(line: &str) -> Option<(String, String)> {
+    let idx = line.find("Instance.new(")?;
+    let before = &line[..idx];
+    let var = before
+        .rsplit("local ")
+        .next()
+        .unwrap_or("")
+        .split('=')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if var.is_empty() || var.contains(' ') {
+        return None;
+    }
+    let after = &line[idx + "Instance.new(".len()..];
+    let rest = after.strip_prefix('"')?;
+    let end = rest.find('"')?;
+    let kind = rest[..end].to_string();
+    if kind.is_empty() {
+        return None;
+    }
+    Some((var, kind))
+}
+
+fn parse_prop_assign(line: &str, var: &str) -> Option<(String, String)> {
+    let prefix = format!("{var}.");
+    if !line.starts_with(&prefix) {
+        return None;
+    }
+    let rest = &line[prefix.len()..];
+    let (prop, value) = rest.split_once('=')?;
+    let prop = prop.trim();
+    if prop.is_empty() || prop.contains(' ') {
+        return None;
+    }
+    Some((prop.to_string(), value.trim().to_string()))
+}
+
+/// Parse a Lua number literal (possibly negative).
+pub fn parse_number(text: &str) -> Option<f64> {
+    let t = text.trim().trim_end_matches(',');
+    let t = t.split_whitespace().next().unwrap_or(t);
+    t.parse::<f64>().ok()
+}
+
+/// Parse a quoted Lua string literal.
+pub fn parse_string(text: &str) -> Option<String> {
+    let t = text.trim();
+    if let Some(rest) = t.strip_prefix("[[") {
+        return rest.split("]]").next().map(|s| s.to_string());
+    }
+    for q in ['"', '\''] {
+        if t.starts_with(q) {
+            if let Some(end) = t[1..].find(q) {
+                return Some(t[1..1 + end].to_string());
+            }
+        }
+    }
+    None
+}
+
+/// Parse a `UDim2` into (scale_x, offset_x, scale_y, offset_y).
+pub fn parse_udim2(text: &str) -> Option<(f64, f64, f64, f64)> {
+    let t = text.trim();
+    if let Some(inner) = between(t, "UDim2.new(", ")") {
+        let nums: Vec<f64> = inner
+            .split(',')
+            .filter_map(|p| parse_number(p))
+            .collect();
+        if nums.len() >= 4 {
+            return Some((nums[0], nums[1], nums[2], nums[3]));
+        }
+        return None;
+    }
+    if let Some(inner) = between(t, "UDim2.fromOffset(", ")") {
+        let nums: Vec<f64> = inner.split(',').filter_map(|p| parse_number(p)).collect();
+        if nums.len() >= 2 {
+            return Some((0.0, nums[0], 0.0, nums[1]));
+        }
+        return None;
+    }
+    if let Some(inner) = between(t, "UDim2.fromScale(", ")") {
+        let nums: Vec<f64> = inner.split(',').filter_map(|p| parse_number(p)).collect();
+        if nums.len() >= 2 {
+            return Some((nums[0], 0.0, nums[1], 0.0));
+        }
+    }
+    None
+}
+
+fn between(s: &str, open: &str, close: &str) -> Option<String> {
+    let i = s.find(open)? + open.len();
+    let j = s[i..].find(close)? + i;
+    Some(s[i..j].to_string())
+}
+
+// ---------------------------------------------------------------------------
+// Viewport scale model
+// ---------------------------------------------------------------------------
+
+/// Viewports the auditor checks against.
+pub const VIEWPORTS: [(&str, u32, u32); 4] = [
+    ("1920x1080", 1920, 1080),
+    ("1280x720", 1280, 720),
+    ("844x390", 844, 390),
+    ("390x844", 390, 844),
+];
+
+/// The documented scale model:
+/// * an explicit `UIScale.Scale` in the project multiplies everything;
+/// * a project using `ScreenInsets.CoreUISafeInsets` / `IgnoreGuiInset = true`
+///   gets no automatic engine scaling (authored px == screen px);
+/// * otherwise Roblox's automatic scaling is approximated by
+///   `min(1, viewport_short_edge / reference_short_edge)`.
+#[derive(Clone, Copy, Debug)]
+pub struct ScaleModel {
+    pub project_uiscale: Option<f64>,
+    pub no_auto_scale: bool,
+    pub reference_short_edge: u32,
+}
+
+impl ScaleModel {
+    pub fn effective(&self, w: u32, h: u32) -> f64 {
+        if let Some(p) = self.project_uiscale {
+            return p;
+        }
+        if self.no_auto_scale {
+            return 1.0;
+        }
+        let short = w.min(h) as f64;
+        let ref_short = self.reference_short_edge.max(1) as f64;
+        (short / ref_short).min(1.0)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Auditor
+// ---------------------------------------------------------------------------
+
+/// Audit a project directory against a DNA document.
+pub fn audit(project_dir: &Path, dna: &TasteDna) -> AuditReport {
+    let mut report = AuditReport::default();
+    let src_dir = project_dir.join("src");
+    let mut files: Vec<std::path::PathBuf> = Vec::new();
+    collect_luau(&src_dir, &mut files, 0);
+
+    let mut file_texts: BTreeMap<String, String> = BTreeMap::new();
+    for f in &files {
+        if let Ok(t) = std::fs::read_to_string(f) {
+            let rel = f
+                .strip_prefix(project_dir)
+                .unwrap_or(f)
+                .to_string_lossy()
+                .replace('\\', "/");
+            file_texts.insert(rel, t);
+        }
+    }
+    report.files_scanned = file_texts.len();
+
+    // Project-level scale model.
+    let (project_uiscale, no_auto_scale) = detect_scale_model(&file_texts);
+    let model = ScaleModel {
+        project_uiscale,
+        no_auto_scale,
+        reference_short_edge: dna.scale.reference_viewport[0].min(dna.scale.reference_viewport[1]),
+    };
+
+    // --- Per-file, per-instance rules ---------------------------------------
+    for (rel, text) in &file_texts {
+        let instances = extract_instances(text);
+        report.instances_scanned += instances.len();
+        let file_has_tween = text.contains("TweenService");
+        let file_has_play = text.contains(":Play()") || text.contains(":Play(");
+        let file_has_mouse = text.contains("MouseEnter")
+            || text.contains("MouseButton1Down")
+            || text.contains("MouseButton1Up")
+            || text.contains("Activated");
+        let mut file_findings: Vec<Finding> = Vec::new();
+
+        for inst in &instances {
+            if inst.kind == "TextButton" || inst.kind == "ImageButton" {
+                report.buttons_scanned += 1;
+            }
+            let is_text = inst.kind == "TextButton" || inst.kind == "TextLabel";
+            let is_button = inst.kind == "TextButton" || inst.kind == "ImageButton";
+
+            // TXT.FIT — text must fit inside the padded interior.
+            if is_text {
+                if let Some((_sx, ox, sy, _oy)) = inst.prop("size").and_then(|v| parse_udim2(v)) {
+                    let text = inst.text("text").unwrap_or_default();
+                    let text_size = inst.num("textsize").unwrap_or(16.0);
+                    let scaled = inst
+                        .prop("textscaled")
+                        .map(|v| v.eq_ignore_ascii_case("true"))
+                        .unwrap_or(false);
+                    let has_constraint = inst.prop("uipadding").is_some()
+                        || text.contains("UITextSizeConstraint")
+                        || file_texts
+                            .get(rel)
+                            .map(|t| t.contains("UITextSizeConstraint"))
+                            .unwrap_or(false);
+                    if scaled && !has_constraint {
+                        file_findings.push(Finding {
+                            rule_id: "TXT.CONSTRAINT".to_string(),
+                            severity: Severity::Block,
+                            file: rel.clone(),
+                            line: inst.line,
+                            element: format!("{}.{}", inst.var, inst.kind),
+                            measured: "TextScaled = true without a UITextSizeConstraint".to_string(),
+                            expected: "UITextSizeConstraint with MinTextSize >= 12".to_string(),
+                            fix_hint: "Add a UITextSizeConstraint (MaxTextSize 36, MinTextSize 12) so the label shrinks instead of clipping.".to_string(),
+                        });
+                    }
+                    if !text.trim().is_empty() && !scaled && ox > 0.0 && sy == 0.0 {
+                        let pad_l = inst.num("uipadding_absoluteleft").unwrap_or(0.0);
+                        let pad_r = inst.num("uipadding_absoluteright").unwrap_or(0.0);
+                        let pad_l = if pad_l > 0.0 {
+                            pad_l
+                        } else {
+                            ox * dna.button_geometry.padding.left_ratio
+                        };
+                        let pad_r = if pad_r > 0.0 {
+                            pad_r
+                        } else {
+                            ox * dna.button_geometry.padding.right_ratio
+                        };
+                        let interior = (ox - pad_l - pad_r).max(0.0);
+                        let factor = if text.chars().all(|c| !c.is_lowercase()) && text.chars().any(|c| c.is_alphabetic()) {
+                            0.62
+                        } else {
+                            0.55
+                        };
+                        let est = text.chars().count() as f64 * text_size * factor;
+                        let max_allowed = interior * (1.0 - dna.button_geometry.text_slack_ratio);
+                        if interior <= 0.0 {
+                            file_findings.push(Finding {
+                                rule_id: "TXT.FIT".to_string(),
+                                severity: Severity::Block,
+                                file: rel.clone(),
+                                line: inst.line,
+                                element: format!("{}.{}", inst.var, inst.kind),
+                                measured: format!("interior width {:.1}px after padding", interior),
+                                expected: "interior width > 0".to_string(),
+                                fix_hint: "The label's padding consumes its whole width; reduce UIPadding or widen the element.".to_string(),
+                            });
+                        } else if est > max_allowed {
+                            let overflow = (est - max_allowed).max(0.0);
+                            let ratio = est / interior.max(1.0);
+                            file_findings.push(Finding {
+                                rule_id: "TXT.FIT".to_string(),
+                                severity: if ratio > 1.0 { Severity::Block } else { Severity::Warn },
+                                file: rel.clone(),
+                                line: inst.line,
+                                element: format!("{}.{}", inst.var, inst.kind),
+                                measured: format!(
+                                    "text '{}' needs ~{:.0}px, interior is {:.0}px (overflow {:.0}px, {:.0}% of interior)",
+                                    text, est, interior, overflow, ratio * 100.0
+                                ),
+                                expected: format!(
+                                    "text <= {:.0}px (interior {:.0}px minus {:.0}% slack)",
+                                    max_allowed,
+                                    interior,
+                                    dna.button_geometry.text_slack_ratio * 100.0
+                                ),
+                                fix_hint: format!(
+                                    "Widen the element to >= {:.0}px, shorten the label to <= {} chars, or enable TextScaled with a UITextSizeConstraint.",
+                                    est / (1.0 - dna.button_geometry.text_slack_ratio).max(0.05),
+                                    ((interior * (1.0 - dna.button_geometry.text_slack_ratio)) / (text_size * factor)).floor().max(1.0) as usize
+                                ),
+                            });
+                        }
+                    }
+                }
+            }
+
+            // TXT.LEGIBLE — on-screen size at each viewport.
+            if is_button || is_text {
+                if let Some((_sx, ox, _sy, oy)) = inst.prop("size").and_then(|v| parse_udim2(v)) {
+                    let authored_h = oy;
+                    let authored_w = ox;
+                    let mut worst: Option<(String, f64, f64)> = None;
+                    for (name, w, h) in VIEWPORTS.iter() {
+                        let s = model.effective(*w, *h);
+                        let oh = authored_h * s;
+                        let ow = authored_w * s;
+                        let floor = if is_button {
+                            dna.scale.min_hit_px
+                        } else {
+                            dna.scale.min_visual_px
+                        };
+                        if oh < floor || ow < floor {
+                            let deficit = floor - oh.min(ow);
+                            if worst
+                                .as_ref()
+                                .map(|(_, _, d)| deficit > *d)
+                                .unwrap_or(true)
+                            {
+                                worst = Some((name.to_string(), oh, ow));
+                            }
+                        }
+                    }
+                    if let Some((vp, oh, ow)) = worst {
+                        let floor = if is_button {
+                            dna.scale.min_hit_px
+                        } else {
+                            dna.scale.min_visual_px
+                        };
+                        file_findings.push(Finding {
+                            rule_id: "TXT.LEGIBLE".to_string(),
+                            severity: Severity::Warn,
+                            file: rel.clone(),
+                            line: inst.line,
+                            element: format!("{}.{}", inst.var, inst.kind),
+                            measured: format!(
+                                "authored {:.0}x{:.0}px renders {:.0}x{:.0}px at {}",
+                                authored_w, authored_h, ow, oh, vp
+                            ),
+                            expected: format!("on-screen size >= {:.0}px", floor),
+                            fix_hint: format!(
+                                "Author this control at >= {:.0}x{:.0}px, or set a UIScale of {:.2} for small viewports (recommended: {}).",
+                                (floor / model.effective(1920, 1080).max(0.01)).ceil(),
+                                (floor / model.effective(1920, 1080).max(0.01)).ceil(),
+                                (floor / model.effective(844, 390).max(0.01)).min(4.0),
+                                dna.scale
+                                    .uiscale_by_viewport
+                                    .get("844x390")
+                                    .map(|v| format!("UIScale.Scale = {v}"))
+                                    .unwrap_or_else(|| "UIScale.Scale = 1".to_string())
+                            ),
+                        });
+                    }
+                }
+            }
+
+            // UI.RADIUS — corner radius must be chunky, not square.
+            if is_button {
+                let radius = inst.num("uicorner").unwrap_or(0.0);
+                let (_, _, _, oy) = inst
+                    .prop("size")
+                    .and_then(|v| parse_udim2(v))
+                    .unwrap_or((0.0, 0.0, 0.0, 0.0));
+                if oy > 0.0 {
+                    let min_radius = dna.button_geometry.corner_radius_ratio * oy.min(120.0);
+                    if radius + 0.5 < min_radius {
+                        file_findings.push(Finding {
+                            rule_id: "UI.RADIUS".to_string(),
+                            severity: Severity::Warn,
+                            file: rel.clone(),
+                            line: inst.line,
+                            element: format!("{}.{}", inst.var, inst.kind),
+                            measured: format!("UICorner Radius = {radius}"),
+                            expected: format!(">= {:.0}px (ratio {:.2} of height)", min_radius, dna.button_geometry.corner_radius_ratio),
+                            fix_hint: "Chunky rounded corners are the reference signature: raise the UICorner radius.".to_string(),
+                        });
+                    }
+                }
+            }
+
+            // UI.STROKE — crisp dark outline.
+            if is_button && !file_texts.get(rel).map(|t| t.contains("UIStroke")).unwrap_or(false) {
+                file_findings.push(Finding {
+                    rule_id: "UI.STROKE".to_string(),
+                    severity: Severity::Warn,
+                    file: rel.clone(),
+                    line: inst.line,
+                    element: format!("{}.{}", inst.var, inst.kind),
+                    measured: "no UIStroke on this button".to_string(),
+                    expected: format!("UIStroke thickness ~{:.1}px", dna.button_geometry.stroke_px),
+                    fix_hint: "Add a UIStroke child with the DNA stroke colour and thickness.".to_string(),
+                });
+            }
+
+            // UI.GRADIENT — glossy top-half highlight.
+            if is_button && dna.button_geometry.gradient.enabled {
+                let has_grad = file_texts
+                    .get(rel)
+                    .map(|t| t.contains("UIGradient"))
+                    .unwrap_or(false);
+                if !has_grad {
+                    file_findings.push(Finding {
+                        rule_id: "UI.GRADIENT".to_string(),
+                        severity: Severity::Info,
+                        file: rel.clone(),
+                        line: inst.line,
+                        element: format!("{}.{}", inst.var, inst.kind),
+                        measured: "no UIGradient in this file".to_string(),
+                        expected: "UIGradient top-highlight band".to_string(),
+                        fix_hint: "Add a UIGradient with the DNA top/bottom stops at the DNA rotation.".to_string(),
+                    });
+                }
+            }
+        }
+
+        // MOT.COVERAGE — file-level motion coverage.
+        if has_ui_instances(&instances) {
+            let class = classify_file(rel);
+            let required: Vec<String> = dna
+                .motion
+                .coverage_targets
+                .get(&class)
+                .cloned()
+                .unwrap_or_default();
+            if !required.is_empty() {
+                if !file_has_tween {
+                    file_findings.push(Finding {
+                        rule_id: "MOT.COVERAGE".to_string(),
+                        severity: Severity::Block,
+                        file: rel.clone(),
+                        line: 1,
+                        element: class.clone(),
+                        measured: "no TweenService usage in this UI file".to_string(),
+                        expected: format!("tweened {} interactions", required.join(", ")),
+                        fix_hint: format!(
+                            "Add a UiMotion helper and wire {} for this widget class.",
+                            required.join(", ")
+                        ),
+                    });
+                } else if !file_has_play {
+                    file_findings.push(Finding {
+                        rule_id: "MOT.TWEEN".to_string(),
+                        severity: Severity::Block,
+                        file: rel.clone(),
+                        line: 1,
+                        element: class.clone(),
+                        measured: "TweenService:Create without :Play()".to_string(),
+                        expected: "every created tween is played".to_string(),
+                        fix_hint: "Play the tween (or schedule it with TweenService:Play) after creating it.".to_string(),
+                    });
+                } else if instances.iter().any(|i| matches!(i.kind.as_str(), "TextButton" | "ImageButton")) && !file_has_mouse {
+                    file_findings.push(Finding {
+                        rule_id: "MOT.COVERAGE".to_string(),
+                        severity: Severity::Warn,
+                        file: rel.clone(),
+                        line: 1,
+                        element: class.clone(),
+                        measured: "buttons present but no MouseEnter/MouseButton1Down/Activated wiring".to_string(),
+                        expected: "hover + press tween wiring".to_string(),
+                        fix_hint: "Wire MouseEnter/MouseButton1Down to the hover and press tweens.".to_string(),
+                    });
+                } else {
+                    report.animated_files += 1;
+                }
+            }
+        }
+
+        report.findings.extend(file_findings);
+    }
+
+    // --- Layout rules -------------------------------------------------------
+    for (rel, text) in &file_texts {
+        if text.contains("ScreenGui")
+            && !text.contains("ScreenInsets")
+            && !text.contains("IgnoreGuiInset")
+        {
+            report.findings.push(Finding {
+                rule_id: "LAY.INSET".to_string(),
+                severity: Severity::Info,
+                file: rel.clone(),
+                line: 1,
+                element: "ScreenGui".to_string(),
+                measured: "no ScreenInsets / IgnoreGuiInset setting".to_string(),
+                expected: "explicit ScreenInsets + IgnoreGuiInset".to_string(),
+                fix_hint: "Set ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets and IgnoreGuiInset = true for HUD roots.".to_string(),
+            });
+        }
+        if text.contains("ScreenGui")
+            && !text.contains("ZIndexBehavior")
+            && text.contains("TextButton")
+        {
+            report.findings.push(Finding {
+                rule_id: "LAY.ZINDEX".to_string(),
+                severity: Severity::Info,
+                file: rel.clone(),
+                line: 1,
+                element: "ScreenGui".to_string(),
+                measured: "no ZIndexBehavior set".to_string(),
+                expected: format!("ZIndexBehavior = Enum.ZIndexBehavior.{}", dna.layout.zindex_behavior),
+                fix_hint: "Set ZIndexBehavior = Enum.ZIndexBehavior.Sibling so nested panels stack predictably.".to_string(),
+            });
+        }
+    }
+
+    // --- 3D asset rules -----------------------------------------------------
+    for (file, m) in crate::mesh_audit::audit_project_meshes(project_dir) {
+        let name = m.get("file").and_then(Value::as_str).unwrap_or("?").to_string();
+        let tris = m.get("triangles").and_then(Value::as_u64).unwrap_or(0);
+        let comps = m.get("connected_components").and_then(Value::as_u64).unwrap_or(0);
+        let hull = m.get("hull_aabb_ratio").and_then(Value::as_f64).unwrap_or(0.0);
+        let bev = m.get("bevel_ratio").and_then(Value::as_f64).unwrap_or(0.0);
+        if tris < dna.model3d.min_triangles {
+            report.findings.push(Finding {
+                rule_id: "MOD.SILHOUETTE".to_string(),
+                severity: Severity::Block,
+                file: file.clone(),
+                line: 0,
+                element: name.clone(),
+                measured: format!("{tris} triangles"),
+                expected: format!(">= {} triangles", dna.model3d.min_triangles),
+                fix_hint: "Rebuild this asset with beveled/sculpted geometry in the OpenRO Blender pipeline instead of a primitive.".to_string(),
+            });
+        }
+        if comps < dna.model3d.min_connected_components as u64 {
+            report.findings.push(Finding {
+                rule_id: "MOD.SILHOUETTE".to_string(),
+                severity: Severity::Block,
+                file: file.clone(),
+                line: 0,
+                element: name.clone(),
+                measured: format!("{comps} connected component(s)"),
+                expected: format!(">= {}", dna.model3d.min_connected_components),
+                fix_hint: "A single primitive box cannot pass; model the asset as multiple sculpted parts.".to_string(),
+            });
+        }
+        if hull < dna.model3d.min_hull_aabb_ratio {
+            report.findings.push(Finding {
+                rule_id: "MOD.SILHOUETTE".to_string(),
+                severity: Severity::Warn,
+                file: file.clone(),
+                line: 0,
+                element: name.clone(),
+                measured: format!("hull/AABB volume ratio {hull:.3}"),
+                expected: format!(">= {:.3}", dna.model3d.min_hull_aabb_ratio),
+                fix_hint: "The mesh fills its bounding box like a cube; carve the silhouette (taper, bevel, cutouts).".to_string(),
+            });
+        }
+        if bev < dna.model3d.min_bevel_ratio {
+            report.findings.push(Finding {
+                rule_id: "MOD.BEVEL".to_string(),
+                severity: Severity::Warn,
+                file: file.clone(),
+                line: 0,
+                element: name.clone(),
+                measured: format!("beveled edge ratio {bev:.3}"),
+                expected: format!(">= {:.3}", dna.model3d.min_bevel_ratio),
+                fix_hint: "Add a bevel modifier so edges catch light instead of reading as hard cubes.".to_string(),
+            });
+        }
+    }
+
+    report.findings.sort_by(|a, b| {
+        (b.severity, a.rule_id.clone(), a.file.clone(), a.line)
+            .cmp(&(a.severity, b.rule_id.clone(), b.file.clone(), b.line))
+    });
+    report.score = score_of(&report, dna);
+    report.by_category = category_scores(&report);
+    report
+}
+
+fn has_ui_instances(instances: &[LuauInstance]) -> bool {
+    instances.iter().any(|i| {
+        matches!(
+            i.kind.as_str(),
+            "TextButton" | "ImageButton" | "TextLabel" | "Frame" | "ScrollingFrame" | "CanvasGroup" | "ViewportFrame"
+        )
+    })
+}
+
+/// Map a client file to a widget class using the DNA coverage targets.
+fn classify_file(rel: &str) -> String {
+    let lower = rel.to_ascii_lowercase();
+    if lower.contains("packreveal") || lower.contains("reveal") {
+        "reward".to_string()
+    } else if lower.contains("shop") || lower.contains("machine") || lower.contains("upgrade") || lower.contains("rebirth") {
+        "modal".to_string()
+    } else if lower.contains("inventory") || lower.contains("backpack") {
+        "modal".to_string()
+    } else if lower.contains("hud") {
+        "button".to_string()
+    } else if lower.contains("uikit") {
+        "button".to_string()
+    } else {
+        "button".to_string()
+    }
+}
+
+fn detect_scale_model(files: &BTreeMap<String, String>) -> (Option<f64>, bool) {
+    let mut uiscale: Option<f64> = None;
+    let mut no_auto = false;
+    for text in files.values() {
+        for line in text.lines() {
+            let t = line.trim();
+            if t.contains("UIScale") && t.contains(".Scale") {
+                if let Some(v) = t.split(".Scale").nth(1).and_then(|r| parse_number(r.trim_start_matches('='))) {
+                    uiscale = Some(v);
+                }
+            }
+            if t.contains("ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets")
+                || t.contains("IgnoreGuiInset = true")
+            {
+                no_auto = true;
+            }
+        }
+    }
+    (uiscale, no_auto)
+}
+
+/// Score 0..100 weighted by category; blocking findings cost the most.
+fn score_of(report: &AuditReport, dna: &TasteDna) -> f64 {
+    let mut weight_total = 0f64;
+    let mut penalty = 0f64;
+    let mut categories: BTreeMap<String, (f64, f64)> = BTreeMap::new();
+
+    for f in &report.findings {
+        let cat = f.rule_id.split('.').next().unwrap_or("OTHER").to_string();
+        let w = match cat.as_str() {
+            "TXT" => 3.0,
+            "MOT" => 2.5,
+            "UI" => 1.5,
+            "MOD" => 2.5,
+            "LAY" => 0.5,
+            _ => 1.0,
+        };
+        let p = match f.severity {
+            Severity::Block => 12.0,
+            Severity::Warn => 5.0,
+            Severity::Info => 1.0,
+        };
+        weight_total += w;
+        penalty += w * p;
+        let e = categories.entry(cat).or_insert((0.0, 0.0));
+        e.0 += w;
+        e.1 += w * p;
+    }
+    // Baseline score: 100 minus a penalty proportional to weighted findings.
+    let raw = if weight_total <= 0.0 {
+        100.0
+    } else {
+        100.0 * (1.0 - (penalty / (weight_total * 12.0 + weight_total * 12.0)).min(1.0))
+    };
+    // The DNA's own strictness scales the bar: a stricter DNA caps the score lower.
+    let strict = (dna.scale.min_hit_px / 44.0).clamp(0.5, 2.0);
+    (raw * strict.clamp(0.8, 1.2)).clamp(0.0, 100.0)
+}
+
+fn category_scores(report: &AuditReport) -> BTreeMap<String, Value> {
+    let mut cats: BTreeMap<String, (u64, u64, u64)> = BTreeMap::new();
+    for f in &report.findings {
+        let cat = f.rule_id.split('.').next().unwrap_or("OTHER").to_string();
+        let e = cats.entry(cat).or_insert((0, 0, 0));
+        match f.severity {
+            Severity::Block => e.0 += 1,
+            Severity::Warn => e.1 += 1,
+            Severity::Info => e.2 += 1,
+        }
+    }
+    cats.into_iter()
+        .map(|(k, (b, w, i))| {
+            (
+                k,
+                json!({ "blocks": b, "warnings": w, "infos": i }),
+            )
+        })
+        .collect()
+}
+
+/// Rule ids the auditor can emit (used by tests and the CLI docs).
+pub fn rule_ids() -> BTreeSet<String> {
+    [
+        "TXT.FIT",
+        "TXT.LEGIBLE",
+        "TXT.CONSTRAINT",
+        "UI.STROKE",
+        "UI.GRADIENT",
+        "UI.RADIUS",
+        "UI.DEPTH",
+        "UI.CONTRAST",
+        "MOT.COVERAGE",
+        "MOT.TWEEN",
+        "LAY.ZINDEX",
+        "LAY.INSET",
+        "MOD.SILHOUETTE",
+        "MOD.BEVEL",
+        "MOD.MATERIAL",
+        "MOD.RESOLUTION",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect()
+}
+
+fn collect_luau(dir: &Path, out: &mut Vec<std::path::PathBuf>, depth: usize) {
+    if depth > 8 {
+        return;
+    }
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut entries: Vec<_> = rd.filter_map(|e| e.ok()).collect();
+    entries.sort_by_key(|e| e.file_name());
+    for e in entries {
+        let p = e.path();
+        let name = e.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with('.') {
+            continue;
+        }
+        if p.is_dir() {
+            collect_luau(&p, out, depth + 1);
+        } else if name.ends_with(".luau") || name.ends_with(".lua") {
+            out.push(p);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extracts_instances_and_props() {
+        let src = r#"
+local button = Instance.new("TextButton")
+button.Name = "Buy"
+button.Size = UDim2.new(0, 120, 0, 40)
+button.Text = "BUY"
+button.TextSize = 18
+button.Parent = frame
+"#;
+        let insts = extract_instances(src);
+        assert_eq!(insts.len(), 1);
+        assert_eq!(insts[0].kind, "TextButton");
+        assert_eq!(insts[0].text("text").unwrap(), "BUY");
+        assert_eq!(insts[0].num("textsize").unwrap(), 18.0);
+        let (sx, ox, sy, oy) = insts[0].prop("size").and_then(|v| parse_udim2(v)).unwrap();
+        assert_eq!((sx, ox, sy, oy), (0.0, 120.0, 0.0, 40.0));
+    }
+
+    #[test]
+    fn resolves_local_value_references() {
+        let src = r#"
+local w = 140
+local button = Instance.new("TextButton")
+button.Size = UDim2.new(0, w, 0, 44)
+"#;
+        let insts = extract_instances(src);
+        let (_, ox, _, oy) = insts[0].prop("size").and_then(|v| parse_udim2(v)).unwrap();
+        assert_eq!(ox, 140.0);
+        assert_eq!(oy, 44.0);
+    }
+
+    #[test]
+    fn text_overflow_is_flagged() {
+        let dir = std::env::temp_dir().join(format!("taste-aud-{}", std::process::id()));
+        let src_dir = dir.join("src");
+        std::fs::create_dir_all(&src_dir).unwrap();
+        std::fs::write(
+            src_dir.join("Bad.luau"),
+            r#"local b = Instance.new("TextButton")
+b.Size = UDim2.new(0, 90, 0, 40)
+b.Text = "OPEN THE SHOP NOW"
+b.TextSize = 20
+"#,
+        )
+        .unwrap();
+        let dna = TasteDna::baseline("demo");
+        let rep = audit(&dir, &dna);
+        assert!(rep.findings.iter().any(|f| f.rule_id == "TXT.FIT"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn missing_motion_is_flagged() {
+        let dir = std::env::temp_dir().join(format!("taste-aud2-{}", std::process::id()));
+        let src_dir = dir.join("src");
+        std::fs::create_dir_all(&src_dir).unwrap();
+        std::fs::write(
+            src_dir.join("HudController.luau"),
+            r#"local b = Instance.new("TextButton")
+b.Size = UDim2.new(0, 200, 0, 60)
+b.Text = "BUY"
+b.TextSize = 20
+"#,
+        )
+        .unwrap();
+        let dna = TasteDna::baseline("demo");
+        let rep = audit(&dir, &dna);
+        assert!(rep.findings.iter().any(|f| f.rule_id == "MOT.COVERAGE"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn animated_file_is_not_flagged_for_motion() {
+        let dir = std::env::temp_dir().join(format!("taste-aud3-{}", std::process::id()));
+        let src_dir = dir.join("src");
+        std::fs::create_dir_all(&src_dir).unwrap();
+        std::fs::write(
+            src_dir.join("HudController.luau"),
+            r#"local b = Instance.new("TextButton")
+b.Size = UDim2.new(0, 200, 0, 60)
+b.Text = "BUY"
+b.TextSize = 20
+b.MouseEnter:Connect(function() end)
+local t = TweenService:Create(b, TweenInfo.new(0.1), {Size = UDim2.new(0, 210, 0, 60)})
+t:Play()
+"#,
+        )
+        .unwrap();
+        let dna = TasteDna::baseline("demo");
+        let rep = audit(&dir, &dna);
+        assert!(!rep.findings.iter().any(|f| f.rule_id == "MOT.COVERAGE" && f.severity == Severity::Block));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rule_ids_are_namespaced() {
+        for id in rule_ids() {
+            assert!(id.contains('.'), "{id}");
+        }
+    }
+}

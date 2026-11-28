@@ -1816,9 +1816,15 @@ pub fn launch_or_attach_live(
 
         // Prefer the running Studio process's actual X11 DISPLAY (e.g. :0, :1, :99)
         // unless the caller explicitly passed a non-default display.
+        //
+        // v1.39.0 containment: NEVER adopt the owner's own desktop display. An
+        // agent-driven session that adopts `:0` pops windows over the active
+        // desktop, so a host display is rejected in favour of a private Xvfb.
         if config.display == DEFAULT_EMBED_DISPLAY {
             if let Some(ref d) = detected_display {
-                config.display = d.clone();
+                if !crate::studio_confinement::is_host_display(d) {
+                    config.display = d.clone();
+                }
             }
         }
         let display = validate_x11_display(&config.display)?;
@@ -1877,6 +1883,9 @@ pub fn launch_or_attach_live(
 
         // 2. Spawn Vinegar on DISPLAY=<display> ONLY if requested and Studio is NOT already running (#118).
         if config.launch_studio_process && !already_running && !is_vinegar_flatpak_running() {
+            // v1.39.0: agent-driven Studio is MUTED BY DEFAULT. Sound is only
+            // restored by an explicit owner playtest via /api/studio/audio-mode.
+            let _audio = crate::studio_audio::apply_mode(crate::studio_audio::AudioMode::Muted, &[]);
             let mut cmd = Command::new("flatpak");
             cmd.args(["run", "--command=vinegar", "org.vinegarhq.Vinegar"]);
             if let Some(pf) = config.place_file.as_ref() {
@@ -1886,6 +1895,12 @@ pub fn launch_or_attach_live(
                 }
             }
             cmd.env("DISPLAY", &display)
+                // v1.39.0: keep the Studio window inside the OpenRO desktop app.
+                // Removing WAYLAND_DISPLAY stops GTK/Wine mapping onto the owner's
+                // compositor; forcing GDK_BACKEND=x11 keeps it on the private Xvfb.
+                .env_remove("WAYLAND_DISPLAY")
+                .env("GDK_BACKEND", "x11")
+                .env("PULSE_SINK", crate::studio_audio::NULL_SINK_NAME)
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null());
@@ -2095,6 +2110,8 @@ pub fn launch_embedded_studio_with_hub(
 
         // 2. Spawn Flatpak Vinegar on DISPLAY=<display> (opening optional .rbxlx place_file) if not already running.
         if config.launch_studio_process && !is_vinegar_flatpak_running() {
+            // v1.39.0: mute by default for every agent-driven Studio launch.
+            let _audio = crate::studio_audio::apply_mode(crate::studio_audio::AudioMode::Muted, &[]);
             let mut cmd = Command::new("flatpak");
             cmd.args(["run", "--command=vinegar", "org.vinegarhq.Vinegar"]);
             if let Some(pf) = config.place_file.as_ref() {
@@ -2104,6 +2121,11 @@ pub fn launch_embedded_studio_with_hub(
                 }
             }
             cmd.env("DISPLAY", &display)
+                // v1.39.0: confine the Studio window to the private Xvfb (never the
+                // owner's Wayland compositor) — see studio_confinement.
+                .env_remove("WAYLAND_DISPLAY")
+                .env("GDK_BACKEND", "x11")
+                .env("PULSE_SINK", crate::studio_audio::NULL_SINK_NAME)
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null());
@@ -3130,6 +3152,9 @@ pub fn open_place_in_studio_inner(
         let mut cmd = Command::new("flatpak");
         cmd.args(&args)
             .env("DISPLAY", &display)
+            // v1.39.0: confine the Studio window to the private Xvfb.
+            .env_remove("WAYLAND_DISPLAY")
+            .env("GDK_BACKEND", "x11")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());

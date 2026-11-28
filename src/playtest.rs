@@ -7200,11 +7200,36 @@ fn write_ui_craft_receipt(r: &ProjectRef, report: &Value) -> Result<(), (u16, St
         .map_err(|e| (500, e))
 }
 
+/// v1.39.0 — run the Taste Compliance Auditor and return the elevated UI-craft
+/// section: text-fit, minimum legible proportions, Taste-DNA adherence and
+/// motion/juice coverage, all as file-level defects.
+fn taste_ui_craft_section(r: &ProjectRef) -> Value {
+    let a = crate::taste::audit_route(&r.dir, &r.id, &json!({}));
+    json!({
+        "score": a.get("score").cloned().unwrap_or(json!(0.0)),
+        "blocks": a.get("blocks").cloned().unwrap_or(json!(0)),
+        "warnings": a.get("warnings").cloned().unwrap_or(json!(0)),
+        "passed": a.get("passed").cloned().unwrap_or(json!(false)),
+        "used_baseline": a.get("used_baseline").cloned().unwrap_or(json!(true)),
+        "by_category": a.get("by_category").cloned().unwrap_or_else(|| json!({})),
+        "findings": a.get("findings").cloned().unwrap_or_else(|| json!([])),
+        "dna_hash": a.get("dna_hash").cloned().unwrap_or(Value::Null),
+        "dna_path": a.get("dna_path").cloned().unwrap_or(Value::Null),
+    })
+}
+
+/// True when the project has opted into a taste DNA and the gate must enforce it.
+fn taste_gate_enforced(taste: &Value) -> bool {
+    taste.get("used_baseline").and_then(Value::as_bool) == Some(false)
+}
+
 /// Offline-only `studio_verify_ui_craft` run (static audit + receipt). `passed` is ALWAYS
 /// false here: static estimates are never reported as live Studio evidence.
 pub fn verify_ui_craft_offline(r: &ProjectRef, reason: &str) -> Result<Value, (u16, String)> {
     let audit = offline_ui_craft_audit(&r.dir);
+    let taste = taste_ui_craft_section(r);
     let report = json!({
+        "taste": taste,
         "ok": true,
         "mode": "offline_fallback",
         "project": r.id,
@@ -7334,11 +7359,15 @@ pub fn verify_studio_ui_craft(
                 .clamp(0.0, 100.0),
         ),
     };
+    let taste = taste_ui_craft_section(r);
+    let taste_blocks = taste.get("blocks").and_then(Value::as_u64).unwrap_or(0);
     let passed = luau_ok
-        && ui_craft_gate(ui_images_bound, slice_chrome_active, opaque_parent_violations, panel_coverage_pct);
+        && ui_craft_gate(ui_images_bound, slice_chrome_active, opaque_parent_violations, panel_coverage_pct)
+        && (!taste_gate_enforced(&taste) || taste_blocks == 0);
 
     let report = json!({
         "ok": true,
+        "taste": taste,
         "mode": "live_studio",
         "project": r.id,
         "live_studio_connected": true,

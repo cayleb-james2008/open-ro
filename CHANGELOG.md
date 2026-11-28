@@ -1,3 +1,21 @@
+## [1.39.0] - 2026-11-28
+
+- taste: universal Game Analyzer & Taste Capture. Strict, versioned, game-agnostic
+  `taste.dna.json`, deterministic reference ingestion (screenshots, universe metadata,
+  design docs, explicit design tokens), canonical SHA-256, and a Taste Compliance Auditor
+  with file-level defects (`TXT.FIT`, `TXT.LEGIBLE`, `MOT.*`, `UI.*`, `MOD.*`, `LAY.*`).
+  Routes: `POST/GET /api/projects/:id/taste/{analyze,dna,audit}`.
+- verify-ui-craft: elevated with text-fit/overflow, minimum legible screen proportions at
+  1920x1080 / 1280x720 / 844x390 / 390x844, Taste-DNA adherence, and TweenService motion
+  coverage. Restored `POST /api/projects/:slug/verify-ui-craft` alias.
+- blender: multi-angle orthographic turntable contact sheets + non-blocky 3D quality gate
+  (triangles, connected components, unique normals, axis-aligned face ratio, hull/AABB ratio,
+  bevel ratio, silhouette variance). Routes: `POST /api/projects/:id/blender/{build,audit}`.
+- studio: muted by default for every agent-driven session (silent null sink + per-process
+  sink-input mute), explicit `audio_mode` with playtest-only unmute, and hard display
+  confinement (private Xvfb, `WAYLAND_DISPLAY` removed, `GDK_BACKEND=x11`, no host-display
+  adoption). Live-player capture no longer screenshots the owner's desktop.
+
 # Changelog
 
 Each release is tagged `vMAJOR.MINOR.PATCH` and published on GitHub Releases with

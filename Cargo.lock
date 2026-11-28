@@ -514,10 +514,11 @@ dependencies = [
 
 [[package]]
 name = "openro-rs"
-version = "1.38.1"
+version = "1.39.0"
 dependencies = [
  "flate2",
  "rune",
+ "serde",
  "serde_json",
  "sha2",
  "ureq",

@@ -1925,35 +1925,12 @@ fn read_verified_png_file(path: &Path) -> Result<Vec<u8>, Oc> {
     Ok(bytes)
 }
 
+/// Capture a single PNG from a specific X11 display (never the Wayland host).
 #[cfg(target_os = "linux")]
-fn capture_desktop_png_safe(out_png: &Path) -> Result<(&'static str, Vec<u8>), Oc> {
+fn capture_display_png_safe(display: &str, out_png: &Path) -> Result<(&'static str, Vec<u8>), Oc> {
     let out_str = out_png.to_string_lossy().into_owned();
     let timeout = Duration::from_secs(15);
-    if let Some(import_bin) = find_binary_on_path("import") {
-        let argv = vec!["-window".to_string(), "root".to_string(), out_str.clone()];
-        if let Ok(run) = run_argv_with_timeout(&import_bin, &argv, timeout) {
-            if !run.timed_out && run.code == Some(0) {
-                if let Ok(bytes) = read_verified_png_file(out_png) {
-                    return Ok(("import", bytes));
-                }
-            }
-        }
-    }
-    if let Some(grim_bin) = find_binary_on_path("grim") {
-        let argv = vec![out_str.clone()];
-        if let Ok(run) = run_argv_with_timeout(&grim_bin, &argv, timeout) {
-            if !run.timed_out && run.code == Some(0) {
-                if let Ok(bytes) = read_verified_png_file(out_png) {
-                    return Ok(("grim", bytes));
-                }
-            }
-        }
-    }
     if let Some(ffmpeg_bin) = find_ffmpeg_binary() {
-        let display = std::env::var("DISPLAY")
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| ":0".to_string());
         let argv = vec![
             "-nostdin".to_string(),
             "-hide_banner".to_string(),
@@ -1965,7 +1942,7 @@ fn capture_desktop_png_safe(out_png: &Path) -> Result<(&'static str, Vec<u8>), O
             "-video_size".to_string(),
             "1280x720".to_string(),
             "-i".to_string(),
-            display,
+            display.to_string(),
             "-frames:v".to_string(),
             "1".to_string(),
             out_str,
@@ -1980,7 +1957,9 @@ fn capture_desktop_png_safe(out_png: &Path) -> Result<(&'static str, Vec<u8>), O
     }
     Err(err(
         503,
-        "no screenshot capture tool (import, grim, or ffmpeg x11grab) succeeded on this display",
+        format!(
+            "no screenshot capture tool succeeded on display '{display}' (ffmpeg x11grab is required)"
+        ),
     ))
 }
 
@@ -2075,12 +2054,25 @@ pub fn teardown_play_live(project_dir: &Path, body: &Value) -> Result<Value, Oc>
                         "flatpak not found on PATH; Sober live player capture requires flatpak + org.vinegarhq.Sober",
                     )
                 })?;
+                // v1.39.0 containment: the live player runs on a private Xvfb
+                // display and is muted by default, so an agent-driven capture never
+                // pops a window over the owner's desktop and never makes noise.
+                let _ = crate::studio_audio::apply_mode(crate::studio_audio::AudioMode::Muted, &[]);
+                let display = crate::studio_confinement::allocate_private_display(":97");
+                let mut xvfb = Some(
+                    crate::studio_confinement::spawn_xvfb(&display, "1280x720x24")
+                        .map_err(|e| err(503, format!("cannot contain the live player capture: {e}")))?,
+                );
                 let mut child = std::process::Command::new(&flatpak)
                     .args([
                         "run",
                         "org.vinegarhq.Sober",
                         &format!("roblox://placeId={place_id}"),
                     ])
+                    .env("DISPLAY", &display)
+                    .env_remove("WAYLAND_DISPLAY")
+                    .env("GDK_BACKEND", "x11")
+                    .env("PULSE_SINK", crate::studio_audio::NULL_SINK_NAME)
                     .stdin(std::process::Stdio::null())
                     .stdout(std::process::Stdio::null())
                     .stderr(std::process::Stdio::null())
@@ -2108,9 +2100,12 @@ pub fn teardown_play_live(project_dir: &Path, body: &Value) -> Result<Value, Oc>
                 ));
                 let _ = std::fs::create_dir_all(&tmp_dir);
                 let _tmp_guard = TempDirGuard(tmp_dir.clone());
-                let cap_res = capture_desktop_png_safe(&tmp_dir.join("live_capture.png"));
+                let cap_res = capture_display_png_safe(&display, &tmp_dir.join("live_capture.png"));
                 let _ = child.kill();
                 let _ = child.wait();
+                if let Some(mut x) = xvfb.take() {
+                    crate::studio_confinement::stop_xvfb(&mut x);
+                }
                 let (method, png_bytes) = cap_res?;
                 (method, png_bytes, Some(pid))
             }

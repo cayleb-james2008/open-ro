@@ -2139,6 +2139,11 @@ fn handle(
         break 'req_done;
     }
 
+    // v1.39.0 project-scoped universal Taste DNA routes.
+    if try_route_project_taste(&mut stream, shared, &req, path) {
+        break 'req_done;
+    }
+
     // Gap #92 project-scoped Blender 3D Map & Architecture Kit route.
     if try_route_project_blender(&mut stream, shared, &req, path) {
         break 'req_done;
@@ -2724,6 +2729,79 @@ fn handle(
         }
         ("POST", "/api/market-taste/research") => {
             handle_market_taste_research(&mut stream, shared, &req);
+        }
+        // v1.39.0 — muted-by-default Studio audio control. `unmuted` is only
+        // reachable with an explicit playtest reason from the desktop app.
+        ("GET", "/api/studio/audio-mode") => {
+            let mode = shared
+                .config
+                .lock()
+                .unwrap()
+                .studio_audio_mode
+                .as_deref()
+                .and_then(crate::studio_audio::AudioMode::parse)
+                .unwrap_or_default();
+            respond_json(
+                &mut stream,
+                "200 OK",
+                &json!({
+                    "ok": true,
+                    "audio_mode": mode.as_str(),
+                    "default": crate::studio_audio::DEFAULT_AUDIO_MODE,
+                    "confinement": crate::studio_confinement::confinement_status(),
+                }),
+            );
+        }
+        ("POST", "/api/studio/audio-mode") => {
+            if !host_allowed(&req.host, &[]) {
+                respond_err(
+                    &mut stream,
+                    "403 Forbidden",
+                    "Studio audio control is only allowed from this machine (loopback)",
+                );
+            } else {
+                let body: Value = serde_json::from_slice(&req.body).unwrap_or(json!({}));
+                let requested = body
+                    .get("audio_mode")
+                    .and_then(Value::as_str)
+                    .unwrap_or(crate::studio_audio::DEFAULT_AUDIO_MODE);
+                match crate::studio_audio::AudioMode::parse(requested) {
+                    None => respond_err(
+                        &mut stream,
+                        "400 Bad Request",
+                        "audio_mode must be 'muted' or 'unmuted'",
+                    ),
+                    Some(mode) => {
+                        let reason = body.get("reason").and_then(Value::as_str).unwrap_or("");
+                        let allowed = mode.is_muted()
+                            || matches!(reason, "user_playtest" | "agent_playtest");
+                        if !allowed {
+                            respond_err(
+                                &mut stream,
+                                "403 Forbidden",
+                                "unmuted requires an explicit playtest reason (user_playtest or agent_playtest)",
+                            );
+                        } else {
+                            let mut cfg = shared.config.lock().unwrap().clone();
+                            cfg.studio_audio_mode = Some(mode.as_str().to_string());
+                            let dir = shared.data_dir.as_deref().unwrap_or(&shared.assets_root);
+                            let _ = cfg.save(dir);
+                            *shared.config.lock().unwrap() = cfg;
+                            let policy = crate::studio_audio::apply_mode(mode, &[]);
+                            respond_json(
+                                &mut stream,
+                                "200 OK",
+                                &json!({
+                                    "ok": true,
+                                    "audio_mode": mode.as_str(),
+                                    "reason": reason,
+                                    "policy": policy.to_json(),
+                                }),
+                            );
+                        }
+                    }
+                }
+            }
         }
         ("GET", "/api/tools/blender/status") => {
             handle_tools_blender_status(&mut stream);
@@ -6979,11 +7057,15 @@ fn try_route_project_studio(
         return false;
     };
     let segs: Vec<&str> = rest.split('/').collect();
-    if segs.len() != 3 || segs[1] != "studio" {
+    // v1.39.0: restore the documented `POST /api/projects/:slug/verify-ui-craft`
+    // route as an alias of the v1.35 `/studio/verify-ui-craft` route.
+    let (id, action) = if segs.len() == 2 && segs[1] == "verify-ui-craft" {
+        (segs[0], "verify-ui-craft")
+    } else if segs.len() == 3 && segs[1] == "studio" {
+        (segs[0], segs[2])
+    } else {
         return false;
-    }
-    let id = segs[0];
-    let action = segs[2];
+    };
     if !matches!(action, "stage-content" | "verify-device" | "verify-audio" | "verify-ui-craft") {
         return false;
     }
@@ -7065,6 +7147,74 @@ fn try_route_project_studio(
     true
 }
 
+/// v1.39.0 — universal Game Analyzer & Taste Capture routes.
+/// `POST /api/projects/:id/taste/analyze`, `GET /api/projects/:id/taste/dna`,
+/// `POST /api/projects/:id/taste/audit`.
+fn try_route_project_taste(
+    stream: &mut TcpStream,
+    shared: &Shared,
+    req: &Request,
+    path: &str,
+) -> bool {
+    let Some(rest) = path.strip_prefix("/api/projects/") else {
+        return false;
+    };
+    let segs: Vec<&str> = rest.split('/').collect();
+    if segs.len() != 3 || segs[1] != "taste" {
+        return false;
+    }
+    let id = segs[0];
+    let action = segs[2];
+    if !matches!(action, "analyze" | "dna" | "audit") {
+        return false;
+    }
+    let required_method = if action == "dna" { "GET" } else { "POST" };
+    if req.method != required_method {
+        respond_err(
+            stream,
+            "405 Method Not Allowed",
+            &format!("use {required_method} for this endpoint"),
+        );
+        return true;
+    }
+    if !host_allowed(&req.host, &[]) {
+        respond_err(
+            stream,
+            "403 Forbidden",
+            "Taste analysis is only allowed from this machine (loopback)",
+        );
+        return true;
+    }
+    let Some(proj_dir) = resolve_project_dir(shared, id) else {
+        respond_err(stream, "404 Not Found", &format!("unknown project '{id}'"));
+        return true;
+    };
+    let body: Value = if req.body.is_empty() {
+        json!({})
+    } else {
+        match serde_json::from_slice::<Value>(&req.body) {
+            Ok(v) if v.is_object() => v,
+            _ => {
+                respond_err(stream, "400 Bad Request", "invalid JSON body");
+                return true;
+            }
+        }
+    };
+    let out = match action {
+        "analyze" => crate::taste::analyze_route(&proj_dir, id, &body),
+        "dna" => crate::taste::dna_route(&proj_dir, id),
+        "audit" => crate::taste::audit_route(&proj_dir, id, &body),
+        _ => return false,
+    };
+    let code = if out.get("ok").and_then(Value::as_bool) == Some(false) {
+        "422 Unprocessable Entity"
+    } else {
+        "200 OK"
+    };
+    respond_json(stream, code, &out);
+    true
+}
+
 fn try_route_project_blender(
     stream: &mut TcpStream,
     shared: &Shared,
@@ -7075,10 +7225,14 @@ fn try_route_project_blender(
         return false;
     };
     let segs: Vec<&str> = rest.split('/').collect();
-    if segs.len() != 3 || segs[1] != "blender" || segs[2] != "build-map" {
+    if segs.len() != 3 || segs[1] != "blender" {
         return false;
     }
     let id = segs[0];
+    let blender_action = segs[2];
+    if !matches!(blender_action, "build-map" | "build" | "audit") {
+        return false;
+    }
     if req.method != "POST" {
         respond_err(stream, "405 Method Not Allowed", "use POST for this endpoint");
         return true;
@@ -7111,9 +7265,51 @@ fn try_route_project_blender(
         .and_then(Value::as_str)
         .map(String::from);
     let data_dir = shared.data_dir.as_deref().unwrap_or(&shared.assets_root);
-    match crate::mesh::build_map_kit(data_dir, Some(&proj_dir), &body, blender_override.as_deref()) {
-        Ok(v) => respond_json(stream, "200 OK", &v),
-        Err(e) => respond_err(stream, "400 Bad Request", &e),
+    match blender_action {
+        "build-map" => match crate::mesh::build_map_kit(data_dir, Some(&proj_dir), &body, blender_override.as_deref()) {
+            Ok(v) => respond_json(stream, "200 OK", &v),
+            Err(e) => respond_err(stream, "400 Bad Request", &e),
+        },
+        // v1.39.0: build a sculpted/beveled mesh and copy it into the project.
+        "build" => match crate::mesh::generate_for_project(data_dir, Some(&proj_dir), &body, blender_override.as_deref()) {
+            Ok(v) => respond_json(stream, "200 OK", &v),
+            Err(e) => respond_err(stream, "400 Bad Request", &e),
+        },
+        // v1.39.0: turntable contact sheets + non-blocky 3D quality gate.
+        "audit" => {
+            let dna = crate::taste::load_or_baseline(&proj_dir, id);
+            let angles: Vec<u32> = body
+                .get("angles")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_u64().map(|n| n as u32))
+                        .take(16)
+                        .collect()
+                })
+                .unwrap_or_else(crate::mesh_turntable::default_angles);
+            let render = body.get("render").and_then(Value::as_bool).unwrap_or(true);
+            let out_dir = proj_dir.join("ops/3d/turntables");
+            let (report, _failures) = crate::mesh_turntable::audit_project_with_turntables(
+                &proj_dir,
+                &out_dir,
+                &dna.model3d,
+                &angles,
+                blender_override.as_deref(),
+                render,
+            );
+            let _ = std::fs::create_dir_all(proj_dir.join("ops/3d"));
+            let receipt = proj_dir.join("ops/3d/blender-audit.json");
+            if let Ok(bytes) = serde_json::to_string_pretty(&report) {
+                let _ = std::fs::write(&receipt, format!("{bytes}\n"));
+            }
+            respond_json(stream, "200 OK", &json!({
+                "report": report,
+                "receipt_path": "ops/3d/blender-audit.json",
+                "turntable_dir": "ops/3d/turntables",
+            }));
+        }
+        _ => return false,
     }
     true
 }
