@@ -667,7 +667,7 @@ impl Agent {
 
     fn effective_assets_root(&self) -> std::path::PathBuf {
         self.assets_root.clone().unwrap_or_else(|| {
-            let dir = std::env::temp_dir().join(format!("openro-agent-assets-{}", std::process::id()));
+            let dir = crate::config::scratch_root().join(format!("openro-agent-assets-{}", std::process::id()));
             let _ = std::fs::create_dir_all(&dir);
             dir
         })

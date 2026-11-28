@@ -27,7 +27,6 @@ import {
   FolderArchive,
   FolderTree,
   FolderUp,
-  FolderKanban,
   Hammer,
   Images,
   Layers,
@@ -35,6 +34,7 @@ import {
   Menu,
   MessageSquare,
   Monitor,
+  MonitorPlay,
   MoreHorizontal,
   Package,
   PanelLeftClose,
@@ -126,7 +126,6 @@ import {
 import { CopilotComposer } from "./app/CopilotComposer";
 import { analyzePlaceLuau, computePlaceDiff, type LuauDiagnostic } from "./app/luauAudit";
 import { useShip } from "./app/ship/useShip";
-import { ProjectsRail } from "./app/ship/ProjectsRail";
 import {
   bytesToBase64,
   call as apiCall,
@@ -153,8 +152,10 @@ import {
 import { AgentRunsPanel } from "./app/AgentRunsPanel";
 import { LeftExplorerTree, StudioChip } from "./app/Shelf";
 import { StudioBottomDrawer, type BottomDrawerTab } from "./app/StudioBottomDrawer";
+import { ProjectSwitcher } from "./app/shell/ProjectSwitcher";
 
-type ViewportTab = "embedded-studio" | "studio-3d" | "code-diff" | "gui-designer" | "assets" | "ship" | "teamwork";
+type CenterTab = "studio" | "swarm" | "assets" | "ship";
+type StudioView = "embed" | "3d" | "code" | "gui" | "sober";
 import { ThreadFeed } from "./app/Thread";
 import { BlueprintWorkbench } from "./app/Blueprints";
 import { PanelErrorBoundary } from "./components/PanelErrorBoundary";
@@ -174,6 +175,15 @@ const CommandPalette = lazy(() =>
 );
 const EmbeddedStudioPanel = lazy(() =>
   import("./app/EmbeddedStudioPanel").then((m) => ({ default: m.EmbeddedStudioPanel })),
+);
+const SoberPanel = lazy(() =>
+  import("./app/SoberPanel").then((m) => ({ default: m.SoberPanel })),
+);
+const E2EDashboardPanel = lazy(() =>
+  import("./app/E2EDashboardPanel").then((m) => ({ default: m.E2EDashboardPanel })),
+);
+const AssetForgePanel = lazy(() =>
+  import("./app/AssetForgePanel").then((m) => ({ default: m.AssetForgePanel })),
 );
 const ShipPanel = lazy(() =>
   import("./app/ship/ShipPanel").then((m) => ({ default: m.ShipPanel })),
@@ -384,19 +394,29 @@ export function App() {
   const [, bump] = useState(0);
   const [text, setText] = useState("");
   const [chatQuery, setChatQuery] = useState("");
+  const [fileQuery, setFileQuery] = useState("");
 
-  // RoPilot 3-Pane IDE Layout State
-  const [leftDockTab, setLeftDockTab] = useState<"explorer" | "chats" | "projects">("explorer");
+  // RoPilot 3-Pane IDE Layout State (Chats first; Studio has four top-level tabs)
+  const [leftDockTab, setLeftDockTab] = useState<"chats" | "explorer">("chats");
   const [leftDockCollapsed, setLeftDockCollapsed] = useState(false);
   const [rightDockCollapsed, setRightDockCollapsed] = useState(false);
-  const [centerTab, setCenterTab] = useState<ViewportTab>(() => {
+  const [centerTab, setCenterTab] = useState<CenterTab>(() => {
     try {
       const h = window.location.hash;
       const p = window.location.pathname;
       if (p === "/play" || h === "#/lab" || h === "#/play" || h === "#/ship") return "ship";
     } catch {}
-    return isBrowserEngine ? "studio-3d" : "embedded-studio";
+    return "studio";
   });
+  const [studioView, setStudioView] = useState<StudioView>(() => (isBrowserEngine ? "3d" : "embed"));
+  const [shipView, setShipView] = useState<"ship" | "readiness">("ship");
+  const [assetsView, setAssetsView] = useState<"assets" | "forge">("assets");
+  const openStudioView = useCallback((view: StudioView) => {
+    setCenterTab("studio");
+    setStudioView(view);
+    setRightDockCollapsed(false);
+    if (window.matchMedia("(max-width: 1099px)").matches) setMobilePane("studio");
+  }, []);
   const [shipSection, setShipSection] = useState<"publish" | "assets" | "art" | "playtests">(() => {
     try {
       const h = window.location.hash;
@@ -425,6 +445,7 @@ export function App() {
   });
   const [wizardOpen, setWizardOpen] = useState(false);
   const [twoWaySyncOpen, setTwoWaySyncOpen] = useState(false);
+  const [projectsOpen, setProjectsOpen] = useState(false);
   const [openedDialogs, setOpenedDialogs] = useState<{
     starters?: boolean;
     palette?: boolean;
@@ -717,6 +738,11 @@ export function App() {
       setSyncingPlace(false);
     }
   }, []);
+
+  // The Code view is a folded Studio sub-view: load the newest project files when it opens.
+  useEffect(() => {
+    if (centerTab === "studio" && studioView === "code") void refreshPlace();
+  }, [centerTab, studioView, refreshPlace]);
 
   const prevShipProjectRef = useRef<string | null>(null);
   useEffect(() => {
@@ -1175,6 +1201,10 @@ export function App() {
   // Global keyboard shortcuts: Cmd+K opens Command Palette; Ctrl+D duplicates; Ctrl+Y redoes; `/` focuses search
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && paletteOpen) {
+        setPaletteOpen(false);
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setPaletteOpen((v) => !v);
@@ -1191,12 +1221,13 @@ export function App() {
         return;
       }
       if (e.altKey && !e.metaKey && !e.ctrlKey) {
-        if (e.key === "1") { e.preventDefault(); setCenterTab(isBrowserEngine ? "studio-3d" : "embedded-studio"); return; }
-        if (e.key === "2") { e.preventDefault(); setCenterTab("code-diff"); return; }
-        if (e.key === "3" && !isBrowserEngine) { e.preventDefault(); setCenterTab("assets"); return; }
+        if (e.key === "1") { e.preventDefault(); openStudioView(isBrowserEngine ? "3d" : "embed"); return; }
+        if (e.key === "2") { e.preventDefault(); openStudioView("code"); return; }
+        if (e.key === "3") { e.preventDefault(); setCenterTab("assets"); return; }
         if (e.key === "4") { e.preventDefault(); setCenterTab("ship"); return; }
-        if (e.key === "5" && !isBrowserEngine) { e.preventDefault(); setCenterTab("teamwork"); return; }
-        if (e.key === "6") { e.preventDefault(); setCenterTab("gui-designer"); return; }
+        if (e.key === "5") { e.preventDefault(); setCenterTab("swarm"); return; }
+        if (e.key === "6") { e.preventDefault(); openStudioView("gui"); return; }
+        if (e.key === "7") { e.preventDefault(); openStudioView("sober"); return; }
       }
       const el = e.target as HTMLElement | null;
       const inEditable = Boolean(el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable));
@@ -1227,7 +1258,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isBrowserEngine, leftDockTab, narrow]);
+  }, [isBrowserEngine, leftDockTab, narrow, openStudioView, paletteOpen]);
 
   const cantBuildWhy = !studioOk
     ? "Building needs the Local Place Engine, Studio Plugin, or Roblox Studio MCP connected."
@@ -1255,7 +1286,7 @@ export function App() {
     setSelectedPath(resolved);
     setContextPaths((prev) => (prev.includes(resolved) ? prev : [...prev, resolved].slice(-8)));
     if (proposalId) setActiveProposalId(proposalId);
-    setCenterTab("code-diff");
+    openStudioView("code");
     setRightDockCollapsed(false);
     if (window.matchMedia("(max-width: 1099px)").matches) {
       setMobilePane("studio");
@@ -1268,7 +1299,7 @@ export function App() {
     setContextPaths((prev) => (prev.includes(path) ? prev : [...prev, path].slice(-8)));
     if (placeRef.current && placeRef.current !== "error" && path in (placeRef.current.scripts || {})) {
       setSelectedScriptPath(path);
-      setCenterTab("code-diff");
+      openStudioView("code");
     } else {
       setBottomDrawerTab("properties");
       setBottomDrawerOpen(true);
@@ -1405,8 +1436,8 @@ export function App() {
       const scriptDiffs = computeLocalScriptDiffs(beforePlace, afterPlace);
       if (scriptDiffs.length > 0) setLatestFileDiffs(scriptDiffs);
       if (!v050Ready) pushLocalSnapshot(idea.title, afterPlace, diff);
-      if (centerTab === "embedded-studio" && !embedStatus.running) {
-        setCenterTab("studio-3d");
+      if (centerTab === "studio" && studioView === "embed" && !embedStatus.running) {
+        openStudioView("3d");
       }
     }
   };
@@ -1484,7 +1515,7 @@ export function App() {
         if (returnedProposal.file_diffs[0]?.path) {
           setSelectedScriptPath(returnedProposal.file_diffs[0].path);
         }
-        setCenterTab("code-diff");
+        openStudioView("code");
         toast.success(`Staged proposal ready (${returnedProposal.file_diffs.length} script diffs)`);
       } else if (afterPlace) {
         const diff = computePlaceDiff(beforePlace, afterPlace);
@@ -1784,7 +1815,7 @@ export function App() {
       });
       if (existing) {
         setSelectedPath(existing[0]);
-        setCenterTab("studio-3d");
+        openStudioView("3d");
         setBottomDrawerTab("properties");
         setBottomDrawerOpen(true);
         return;
@@ -1816,7 +1847,7 @@ export function App() {
     if (res.ok) {
       applyProjectSceneResult(res, beforePlace);
       setSelectedPath(targetPath);
-      setCenterTab("studio-3d");
+      openStudioView("3d");
       setBottomDrawerTab("properties");
       setBottomDrawerOpen(true);
       toast.success(`Placed ${name} mesh in Workspace`);
@@ -1933,8 +1964,7 @@ export function App() {
         return;
       }
       toast.error("Open or create a project first to import .rbxmx or .rbxm prefab models.");
-      setLeftDockCollapsed(false);
-      setLeftDockTab("projects");
+      setProjectsOpen(true);
       return;
     }
     const format = inferPrefabFormat(file.name);
@@ -1962,7 +1992,7 @@ export function App() {
       toast.success(`Imported ${res.model_path || file.name} into ${res.wired_service || "Workspace"}`);
       await refreshPlace(projectId);
       await ship.refresh();
-      setCenterTab("studio-3d");
+      openStudioView("3d");
     } catch {
       toast.error("Could not read selected model file.");
     }
@@ -2699,7 +2729,7 @@ export function App() {
         if (typeof res.frame_seq === "number" && res.frame_seq > 0) {
           publishLiveFrame(res.frame_seq);
         }
-        setCenterTab("embedded-studio");
+        openStudioView("embed");
         void refreshStudioActions(true);
         void refreshPlace();
         return;
@@ -2764,7 +2794,7 @@ export function App() {
         if (typeof res.frame_seq === "number" && res.frame_seq > 0) {
           publishLiveFrame(res.frame_seq);
         }
-        setCenterTab("embedded-studio");
+        openStudioView("embed");
         toast.success("Launched & embedded Roblox Studio");
         void refreshStudioActions(true);
         void refreshPlace();
@@ -2987,42 +3017,60 @@ export function App() {
       aria-label="Explorer, Chats, and Projects"
       className="flex h-full min-h-0 flex-col gap-2.5 bg-surface p-2.5 text-ink"
     >
-      {/* Explorer | Chats | Projects Segmented Toggle */}
+      {/* Chats is the default; Explorer stays one click away */}
       <SegmentedControl aria-label="Left dock section" size="sm" className="w-full flex-none">
-        <SegmentedControlItem
-          data-checked={leftDockTab === "explorer" ? "" : undefined}
-          aria-pressed={leftDockTab === "explorer"}
-          onClick={() => setLeftDockTab("explorer")}
-          className="flex-1 justify-center gap-1 !px-1.5 sm:text-xs max-md:!h-11"
-        >
-          <FolderTree className="size-3.5 shrink-0" strokeWidth={1.5} aria-hidden />
-          <span>Explorer</span>
-          <span className="font-mono text-xs tabular-nums text-ink-2">{totalPieces}</span>
-        </SegmentedControlItem>
         <SegmentedControlItem
           data-checked={leftDockTab === "chats" ? "" : undefined}
           aria-pressed={leftDockTab === "chats"}
           onClick={() => setLeftDockTab("chats")}
-          className="flex-1 justify-center gap-1 !px-1.5 sm:text-xs max-md:!h-11"
+          className="flex-1 justify-center gap-1 !px-1.5 text-sm max-md:!h-11"
         >
           <MessageSquare className="size-3.5 shrink-0" strokeWidth={1.5} aria-hidden />
           <span>Chats</span>
         </SegmentedControlItem>
         <SegmentedControlItem
-          data-checked={leftDockTab === "projects" ? "" : undefined}
-          aria-pressed={leftDockTab === "projects"}
-          onClick={() => setLeftDockTab("projects")}
-          className="flex-1 justify-center gap-1 !px-1.5 sm:text-xs max-md:!h-11"
+          data-checked={leftDockTab === "explorer" ? "" : undefined}
+          aria-pressed={leftDockTab === "explorer"}
+          onClick={() => setLeftDockTab("explorer")}
+          className="flex-1 justify-center gap-1 !px-1.5 text-sm max-md:!h-11"
         >
-          <FolderKanban className="size-3.5 shrink-0" strokeWidth={1.5} aria-hidden />
-          <span>Projects</span>
+          <FolderTree className="size-3.5 shrink-0" strokeWidth={1.5} aria-hidden />
+          <span>Explorer</span>
         </SegmentedControlItem>
       </SegmentedControl>
 
+      <InputGroup className="bg-board/45">
+        <InputGroupAddon align="inline-start" className="ps-2">
+          <Search className="size-3.5 text-icon" strokeWidth={1.5} aria-hidden />
+        </InputGroupAddon>
+        <InputGroupInput
+          type="search"
+          value={fileQuery}
+          onChange={(e) => {
+            setFileQuery(e.target.value);
+            if (e.target.value) setLeftDockTab("explorer");
+          }}
+          aria-label="Filter files"
+          placeholder="Filter files…"
+          className="[&_input]:max-md:!min-h-11 [&_input]:md:!h-8 [&_input]:text-sm"
+        />
+        {fileQuery && (
+          <InputGroupAddon align="inline-end" className="has-[>button]:me-0 pe-1">
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              onClick={() => setFileQuery("")}
+              aria-label="Clear file filter"
+              className="size-6 max-md:size-11"
+            >
+              <X className="size-3.5" strokeWidth={1.5} aria-hidden />
+            </Button>
+          </InputGroupAddon>
+        )}
+      </InputGroup>
+
       {/* Main Dock Scroll Region */}
-      {leftDockTab === "projects" ? (
-        <ProjectsRail ship={ship} studioOk={studioOk} onOpenTwoWaySync={() => setTwoWaySyncOpen(true)} />
-      ) : leftDockTab === "explorer" ? (
+      {leftDockTab === "explorer" ? (
         <LeftExplorerTree
           place={place}
           error={place === "error"}
@@ -3047,11 +3095,13 @@ export function App() {
             setSelectedPath("Lighting");
             setBottomDrawerTab("properties");
             setBottomDrawerOpen(true);
-            setCenterTab("studio-3d");
+            openStudioView("3d");
             setMobilePane("studio");
             setMenuOpen(false);
           }}
           onSelectMesh={(mesh) => void handleSelectMesh(mesh)}
+          filter={fileQuery}
+          onFilterChange={setFileQuery}
         />
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-2">
@@ -3136,7 +3186,7 @@ export function App() {
                           onClick={() => void switchChat(c.id)}
                           className="chat-btn relative z-10 h-auto min-h-8 w-full justify-between rounded-card border-transparent bg-transparent px-2 py-1 text-left font-normal text-ink-2 hover:bg-board/50 hover:text-ink aria-[current=true]:font-medium aria-[current=true]:text-ink max-md:min-h-11"
                         >
-                          <span className="min-w-0 flex-1 truncate text-xs">{c.title || "New chat"}</span>
+                          <span className="min-w-0 flex-1 truncate text-sm">{c.title || "New chat"}</span>
                           {inflight[c.id] && (
                             <Pill className="bg-surface px-1.5 py-0 text-xs text-ink">working</Pill>
                           )}
@@ -3218,237 +3268,339 @@ export function App() {
       data-studio-workspace
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface"
     >
-      {/* Workbench Tab Header */}
-      <div className="flex min-h-10 flex-none flex-wrap items-center justify-between gap-1.5 border-b border-hairline bg-board/40 px-2.5 py-1">
-        <SegmentedControl aria-label="Studio workbench tab" size="sm" className="max-w-full flex-wrap">
-          <SegmentedControlItem
-            data-checked={centerTab === "embedded-studio" ? "" : undefined}
-            aria-pressed={centerTab === "embedded-studio"}
-            onClick={() => setCenterTab(isBrowserEngine ? "studio-3d" : "embedded-studio")}
-            className="gap-1 max-md:!h-11 max-md:px-2"
-          >
-            <Monitor className="size-3.5" strokeWidth={1.5} aria-hidden />
-            <span>Studio</span>
-          </SegmentedControlItem>
-          <SegmentedControlItem
-            data-checked={centerTab === "code-diff" ? "" : undefined}
-            aria-pressed={centerTab === "code-diff"}
-            onClick={() => setCenterTab("code-diff")}
-            className="gap-1 max-md:!h-11 max-md:px-2"
-          >
-            <FileDiff className="size-3.5" strokeWidth={1.5} aria-hidden />
-            <span>Code</span>
-            {pendingProposalCount > 0 && (
-              <span className="rounded-chip bg-blue px-1.5 py-0 font-mono text-xs tabular-nums text-blue-fg">
-                {pendingProposalCount}
-              </span>
-            )}
-          </SegmentedControlItem>
-          {!isBrowserEngine && (
+      {/* Workbench Tab Header: exactly four top-level tabs; Studio sub-views below */}
+      <div className="flex min-h-10 flex-none flex-col gap-1 border-b border-hairline bg-board/40 px-2.5 py-1">
+        <div className="flex min-h-9 flex-wrap items-center justify-between gap-1.5">
+          <SegmentedControl aria-label="Studio workbench tab" size="sm" className="max-w-full flex-wrap">
             <SegmentedControlItem
-              data-checked={centerTab === "assets" ? "" : undefined}
-              aria-pressed={centerTab === "assets"}
-              onClick={() => setCenterTab("assets")}
-              className="gap-1 max-md:!h-11 max-md:px-2"
+              data-checked={centerTab === "studio" ? "" : undefined}
+              aria-pressed={centerTab === "studio"}
+              onClick={() => openStudioView(isBrowserEngine ? "3d" : "embed")}
+              className="gap-1 text-sm max-md:!h-11 max-md:px-2"
             >
-              <Images className="size-3.5" strokeWidth={1.5} aria-hidden />
-              <span>Assets</span>
+              <Monitor className="size-3.5" strokeWidth={1.5} aria-hidden />
+              <span>Studio</span>
             </SegmentedControlItem>
-          )}
-          <SegmentedControlItem
-            data-checked={centerTab === "ship" ? "" : undefined}
-            aria-pressed={centerTab === "ship"}
-            onClick={() => setCenterTab("ship")}
-            className="gap-1 max-md:!h-11 max-md:px-2"
-          >
-            <ShipIcon className="size-3.5" strokeWidth={1.5} aria-hidden />
-            <span>Ship</span>
-          </SegmentedControlItem>
-          {!isBrowserEngine && (
             <SegmentedControlItem
-              data-checked={centerTab === "teamwork" ? "" : undefined}
-              aria-pressed={centerTab === "teamwork"}
-              onClick={() => setCenterTab("teamwork")}
-              className="gap-1 max-md:!h-11 max-md:px-2"
+              data-checked={centerTab === "swarm" ? "" : undefined}
+              aria-pressed={centerTab === "swarm"}
+              onClick={() => setCenterTab("swarm")}
+              className="gap-1 text-sm max-md:!h-11 max-md:px-2"
             >
               <Users className="size-3.5" strokeWidth={1.5} aria-hidden />
               <span>Swarm</span>
             </SegmentedControlItem>
-          )}
-        </SegmentedControl>
+            <SegmentedControlItem
+              data-checked={centerTab === "assets" ? "" : undefined}
+              aria-pressed={centerTab === "assets"}
+              onClick={() => setCenterTab("assets")}
+              className="gap-1 text-sm max-md:!h-11 max-md:px-2"
+            >
+              <Images className="size-3.5" strokeWidth={1.5} aria-hidden />
+              <span>Assets</span>
+            </SegmentedControlItem>
+            <SegmentedControlItem
+              data-checked={centerTab === "ship" ? "" : undefined}
+              aria-pressed={centerTab === "ship"}
+              onClick={() => setCenterTab("ship")}
+              className="gap-1 text-sm max-md:!h-11 max-md:px-2"
+            >
+              <ShipIcon className="size-3.5" strokeWidth={1.5} aria-hidden />
+              <span>Ship</span>
+              {pendingProposalCount > 0 && (
+                <span className="rounded-chip bg-blue px-1.5 py-0 font-mono text-xs tabular-nums text-blue-fg">
+                  {pendingProposalCount}
+                </span>
+              )}
+            </SegmentedControlItem>
+          </SegmentedControl>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              variant="outline"
+              size="xs"
+              data-studio-sync-toolbar-btn
+              onClick={() => setTwoWaySyncOpen(true)}
+              aria-label="Two-Way Studio Sync"
+              className="gap-1 bg-surface max-md:min-h-11"
+            >
+              <ArrowLeftRight className="size-3.5" strokeWidth={1.5} aria-hidden />
+              <span>Two-Way Sync</span>
+            </Button>
+            {!narrow && (
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                onClick={() => setRightDockCollapsed(true)}
+                aria-label="Collapse Workbench"
+                className="size-8 text-ink-2 hover:text-ink"
+              >
+                <PanelRightClose className="size-3.5" strokeWidth={1.5} aria-hidden />
+              </Button>
+            )}
+          </div>
+        </div>
+
+        <div className="flex min-h-8 flex-wrap items-center gap-1.5" aria-label="Studio views">
+          <span className="px-0.5 text-xs text-ink-3">Studio views</span>
           <div
             data-offline-fallbacks
             role="group"
-            aria-label="Offline fallbacks"
-            className="flex items-center gap-0.5 rounded-chip border border-hairline bg-board/60 px-1.5 py-0.5"
+            aria-label="Studio views"
+            className="flex flex-wrap items-center gap-0.5"
           >
-            <span className="px-1 text-xs text-ink-3">Offline</span>
             <Button
-              variant={centerTab === "gui-designer" ? "secondary" : "ghost"}
+              variant={centerTab === "studio" && studioView === "embed" ? "secondary" : "ghost"}
               size="xs"
-              aria-pressed={centerTab === "gui-designer"}
-              onClick={() => setCenterTab("gui-designer")}
-              className="h-8 gap-1 px-2 text-xs text-ink-2 hover:text-ink max-md:min-h-11"
+              aria-pressed={centerTab === "studio" && studioView === "embed"}
+              onClick={() => openStudioView("embed")}
+              className="h-8 gap-1 px-2 text-sm text-ink-2 hover:text-ink max-md:min-h-11"
             >
-              <LayoutTemplate className="size-3" strokeWidth={1.5} aria-hidden />
+              <MonitorPlay className="size-3.5" strokeWidth={1.5} aria-hidden />
+              <span>Live Studio</span>
+            </Button>
+            <Button
+              variant={centerTab === "studio" && studioView === "3d" ? "secondary" : "ghost"}
+              size="xs"
+              aria-label="Viewport"
+              aria-pressed={centerTab === "studio" && studioView === "3d"}
+              onClick={() => openStudioView("3d")}
+              className="h-8 gap-1 px-2 text-sm text-ink-2 hover:text-ink max-md:min-h-11"
+            >
+              <Box className="size-3.5" strokeWidth={1.5} aria-hidden />
+              <span>Viewport</span>
+            </Button>
+            <Button
+              variant={centerTab === "studio" && studioView === "code" ? "secondary" : "ghost"}
+              size="xs"
+              aria-pressed={centerTab === "studio" && studioView === "code"}
+              onClick={() => openStudioView("code")}
+              className="h-8 gap-1 px-2 text-sm text-ink-2 hover:text-ink max-md:min-h-11"
+            >
+              <FileDiff className="size-3.5" strokeWidth={1.5} aria-hidden />
+              <span>Code</span>
+              {pendingProposalCount > 0 && (
+                <span className="rounded-chip bg-blue px-1 font-mono text-xs tabular-nums text-blue-fg">
+                  {pendingProposalCount}
+                </span>
+              )}
+            </Button>
+            <Button
+              variant={centerTab === "studio" && studioView === "gui" ? "secondary" : "ghost"}
+              size="xs"
+              aria-pressed={centerTab === "studio" && studioView === "gui"}
+              onClick={() => openStudioView("gui")}
+              className="h-8 gap-1 px-2 text-sm text-ink-2 hover:text-ink max-md:min-h-11"
+            >
+              <LayoutTemplate className="size-3.5" strokeWidth={1.5} aria-hidden />
               <span>UI</span>
             </Button>
             <Button
-              variant={centerTab === "studio-3d" ? "secondary" : "ghost"}
+              variant={centerTab === "studio" && studioView === "sober" ? "secondary" : "ghost"}
               size="xs"
-              aria-label="Viewport"
-              aria-pressed={centerTab === "studio-3d"}
-              onClick={() => setCenterTab("studio-3d")}
-              className="h-8 gap-1 px-2 text-xs text-ink-2 hover:text-ink max-md:min-h-11"
+              aria-pressed={centerTab === "studio" && studioView === "sober"}
+              onClick={() => openStudioView("sober")}
+              className="h-8 gap-1 px-2 text-sm text-ink-2 hover:text-ink max-md:min-h-11"
             >
-              <Box className="size-3" strokeWidth={1.5} aria-hidden />
-              <span>3D</span>
+              <Play className="size-3.5" strokeWidth={1.5} aria-hidden />
+              <span>Sober</span>
             </Button>
           </div>
-          <Button
-            variant="outline"
-            size="xs"
-            data-studio-sync-toolbar-btn
-            onClick={() => setTwoWaySyncOpen(true)}
-            aria-label="Two-Way Studio Sync"
-            className="gap-1 bg-surface max-md:min-h-11"
-          >
-            <ArrowLeftRight className="size-3.5" strokeWidth={1.5} aria-hidden />
-            <span>Two-Way Sync</span>
-          </Button>
-          {!narrow && (
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              onClick={() => setRightDockCollapsed(true)}
-              aria-label="Collapse Workbench"
-              className="size-8 text-ink-2 hover:text-ink"
-            >
-              <PanelRightClose className="size-3.5" strokeWidth={1.5} aria-hidden />
-            </Button>
-          )}
         </div>
       </div>
 
       {/* Active Workbench Surface */}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-2.5">
+        {centerTab === "ship" && (
+          <div className="mb-2 flex flex-none flex-wrap items-center gap-1" role="group" aria-label="Ship views">
+            <span className="text-xs text-ink-3">Ship views</span>
+            <Button
+              variant={shipView === "ship" ? "secondary" : "ghost"}
+              size="xs"
+              aria-pressed={shipView === "ship"}
+              onClick={() => setShipView("ship")}
+              className="min-h-11 text-sm"
+            >
+              Publish &amp; manage
+            </Button>
+            <Button
+              variant={shipView === "readiness" ? "secondary" : "ghost"}
+              size="xs"
+              aria-pressed={shipView === "readiness"}
+              onClick={() => setShipView("readiness")}
+              className="min-h-11 text-sm"
+            >
+              Readiness
+            </Button>
+          </div>
+        )}
+        {centerTab === "assets" && (
+          <div className="mb-2 flex flex-none flex-wrap items-center gap-1" role="group" aria-label="Assets views">
+            <span className="text-xs text-ink-3">Assets views</span>
+            <Button
+              variant={assetsView === "assets" ? "secondary" : "ghost"}
+              size="xs"
+              aria-pressed={assetsView === "assets"}
+              onClick={() => setAssetsView("assets")}
+              className="min-h-11 text-sm"
+            >
+              Library
+            </Button>
+            <Button
+              variant={assetsView === "forge" ? "secondary" : "ghost"}
+              size="xs"
+              aria-pressed={assetsView === "forge"}
+              onClick={() => setAssetsView("forge")}
+              className="min-h-11 text-sm"
+            >
+              Asset Forge
+            </Button>
+          </div>
+        )}
         <PanelErrorBoundary
-          key={centerTab}
+          key={centerTab + ":" + (centerTab === "studio" ? studioView : centerTab === "ship" ? shipView : assetsView)}
           panelName={
-            centerTab === "gui-designer"
-              ? "ScreenGui Designer"
-              : centerTab === "studio-3d"
-                ? "Studio 3D Viewport"
-                : centerTab === "code-diff"
-                  ? "Code Workbench"
-                  : centerTab === "ship" || centerTab === "assets"
-                    ? "Ship & Monetize"
-                    : "Workbench"
+            centerTab === "studio"
+              ? studioView === "code"
+                ? "Code Workbench"
+                : studioView === "gui"
+                  ? "ScreenGui Designer"
+                  : studioView === "sober"
+                    ? "Sober Runner"
+                    : studioView === "3d"
+                      ? "Studio 3D Viewport"
+                      : "Embedded Studio"
+              : centerTab === "swarm"
+                ? "Swarm"
+                : centerTab === "ship"
+                  ? shipView === "readiness" ? "Release Readiness" : "Ship & Monetize"
+                  : assetsView === "forge" ? "Asset Forge" : "Assets"
           }
           onReset={() => void refreshPlace()}
         >
         <Suspense fallback={<div className="flex flex-1 items-center justify-center text-sm text-ink-2">Loading panel…</div>}>
-          {centerTab === "embedded-studio" ? (
-            <EmbeddedStudioPanel
-              studioMode={studioMode}
-              embedStatus={embedStatus}
-              hasLiveFrame={hasLiveFrame}
-              frameSeq={frameSeqRef.current}
-              subscribeFrameSeq={subscribeFrameSeq}
-              actions={studioActions}
-              cuaEvents={cuaEvents}
-              cuaPaused={cuaPaused}
-              activeProjectId={ship.activeId}
-              activeProjectName={ship.active?.name ?? null}
-              onStageStudioContent={ship.stageStudioContent}
-              onVerifyStudioDevice={ship.verifyStudioDevice}
-              onVerifyStudioAudio={ship.verifyStudioAudio}
-              onToggleCuaPause={handleToggleCuaPause}
-              onLaunchEmbed={handleLaunchEmbed}
-              onAttachEmbed={handleAttachEmbed}
-              onTransferEmbed={handleTransferEmbed}
-              onStopEmbed={handleStopEmbed}
-              onRefreshEmbedStatus={() => void refreshEmbedStatus(true)}
-              onCaptureFrame={handleCaptureStudioFrame}
-              onConnectMcp={handleConnectMcp}
-              onDisconnectMcp={handleDisconnectMcp}
-              onSendMouseInput={handleSendMouseInput}
-              onSendKeyboardInput={handleSendKeyboardInput}
-              onInvokeStudioTool={handleInvokeStudioTool}
-              onOpen3DPreview={() => setCenterTab("studio-3d")}
-            />
-          ) : centerTab === "studio-3d" ? (
-            <StudioViewport3D
-              place={safePlace}
-              theme={theme}
-              assets={projectAssets}
-              meshes={projectWorkspace?.meshes}
-              lighting={projectWorkspace?.lighting}
-              projectId={ship.activeId}
-              selectedPath={selectedPath}
-              studioMode={studioMode}
-              actions={studioActions}
-              building={Boolean(building)}
-              canRedo={canRedo || Boolean(projectWorkspace?.can_redo)}
-              hideConsole
-              onSelectPart={handleSelectPartAndInspect}
-              onSaveInstance={handleSaveInstance}
-              onCreatePart={handleCreatePart}
-              onDuplicatePart={handleDuplicatePart}
-              onDeletePart={handleDeletePart}
-              onTriggerRedo={handleRedo}
-              onRunPlaytest={handleRunStudioPlaytest}
-            />
-          ) : centerTab === "teamwork" ? (
+          {centerTab === "studio" ? (
+            studioView === "embed" ? (
+              <EmbeddedStudioPanel
+                studioMode={studioMode}
+                embedStatus={embedStatus}
+                hasLiveFrame={hasLiveFrame}
+                frameSeq={frameSeqRef.current}
+                subscribeFrameSeq={subscribeFrameSeq}
+                actions={studioActions}
+                cuaEvents={cuaEvents}
+                cuaPaused={cuaPaused}
+                activeProjectId={ship.activeId}
+                activeProjectName={ship.active?.name ?? null}
+                onStageStudioContent={ship.stageStudioContent}
+                onVerifyStudioDevice={ship.verifyStudioDevice}
+                onVerifyStudioAudio={ship.verifyStudioAudio}
+                onToggleCuaPause={handleToggleCuaPause}
+                onLaunchEmbed={handleLaunchEmbed}
+                onAttachEmbed={handleAttachEmbed}
+                onTransferEmbed={handleTransferEmbed}
+                onStopEmbed={handleStopEmbed}
+                onRefreshEmbedStatus={() => void refreshEmbedStatus(true)}
+                onCaptureFrame={handleCaptureStudioFrame}
+                onConnectMcp={handleConnectMcp}
+                onDisconnectMcp={handleDisconnectMcp}
+                onSendMouseInput={handleSendMouseInput}
+                onSendKeyboardInput={handleSendKeyboardInput}
+                onInvokeStudioTool={handleInvokeStudioTool}
+                onOpen3DPreview={() => openStudioView("3d")}
+              />
+            ) : studioView === "sober" ? (
+              <SoberPanel projectId={ship.activeId} />
+            ) : studioView === "3d" ? (
+              <StudioViewport3D
+                place={safePlace}
+                theme={theme}
+                assets={projectAssets}
+                meshes={projectWorkspace?.meshes}
+                lighting={projectWorkspace?.lighting}
+                projectId={ship.activeId}
+                selectedPath={selectedPath}
+                studioMode={studioMode}
+                actions={studioActions}
+                building={Boolean(building)}
+                canRedo={canRedo || Boolean(projectWorkspace?.can_redo)}
+                hideConsole
+                onSelectPart={handleSelectPartAndInspect}
+                onSaveInstance={handleSaveInstance}
+                onCreatePart={handleCreatePart}
+                onDuplicatePart={handleDuplicatePart}
+                onDeletePart={handleDeletePart}
+                onTriggerRedo={handleRedo}
+                onRunPlaytest={handleRunStudioPlaytest}
+              />
+            ) : studioView === "gui" ? (
+              <GuiDesignerWorkbench
+                projectId={ship.activeId}
+                place={safePlace}
+                assets={projectAssets}
+                products={ship.detail?.products}
+                guiSyncSeq={guiSyncSeq}
+                onSavedScreenOrLuau={() => { void refreshPlace(); }}
+              />
+            ) : (
+              <CodeDiffWorkbench
+                place={safePlace}
+                selectedScriptPath={selectedScriptPath}
+                onSelectScriptPath={setSelectedScriptPath}
+                proposals={proposals}
+                activeProposalId={activeProposalId}
+                onSelectProposalId={setActiveProposalId}
+                latestFileDiffs={latestFileDiffs}
+                serverDiagnostics={serverDiagnostics}
+                busy={busy}
+                projectMode={Boolean(ship.activeId)}
+                projectId={ship.activeId}
+                scriptMeta={projectWorkspace?.scripts}
+                onSaveScript={handleSaveScript}
+                onRunPlaytest={handleRunStudioPlaytest}
+                onApplyProposal={handleApplyProposal}
+                onRejectProposal={handleRejectProposal}
+                onAttachContext={handleAddContextPath}
+                onTypecheckDiagnostics={setServerDiagnostics}
+              />
+            )
+          ) : centerTab === "swarm" ? (
             <TeamworkPanel projectId={ship.activeId} />
-          ) : centerTab === "gui-designer" ? (
-            <GuiDesignerWorkbench
-              projectId={ship.activeId}
-              place={safePlace}
-              assets={projectAssets}
-              products={ship.detail?.products}
-              guiSyncSeq={guiSyncSeq}
-              onSavedScreenOrLuau={() => { void refreshPlace(); }}
-            />
-          ) : centerTab === "assets" || centerTab === "ship" ? (
+          ) : centerTab === "assets" ? (
+            assetsView === "forge" ? (
+              <div className="flex min-h-0 flex-1 flex-col gap-2">
+                <AssetForgePanel projectId={ship.activeId} />
+              </div>
+            ) : (
+              <ShipPanel
+                ship={ship}
+                studioOk={studioOk}
+                place={place}
+                initialSection="assets"
+                onOpenProjects={() => setProjectsOpen(true)}
+                onOpenSettings={() => setSettingsOpen(true)}
+                onInstalledMonetization={() => { void refreshPlace(); }}
+                onRunPlaytest={() => handleRunStudioPlaytest()}
+                onOpenCodeDiff={(p) => handleOpenScriptInCodeDiff(p)}
+                onOpenViewport={() => openStudioView("3d")}
+              />
+            )
+          ) : shipView === "readiness" ? (
+            <div className="flex min-h-0 flex-1 flex-col gap-2">
+              <E2EDashboardPanel projectId={ship.activeId} />
+            </div>
+          ) : (
             <ShipPanel
               ship={ship}
               studioOk={studioOk}
               place={place}
-              initialSection={centerTab === "assets" ? "assets" : shipSection}
-              onOpenProjects={() => {
-                setLeftDockCollapsed(false);
-                setLeftDockTab("projects");
-                if (narrow) setMenuOpen(true);
-              }}
+              initialSection={shipSection}
+              onOpenProjects={() => setProjectsOpen(true)}
               onOpenSettings={() => setSettingsOpen(true)}
               onInstalledMonetization={() => { void refreshPlace(); }}
               onRunPlaytest={() => handleRunStudioPlaytest()}
               onOpenCodeDiff={(p) => handleOpenScriptInCodeDiff(p)}
-              onOpenViewport={() => setCenterTab("studio-3d")}
-            />
-          ) : (
-            <CodeDiffWorkbench
-              place={safePlace}
-              selectedScriptPath={selectedScriptPath}
-              onSelectScriptPath={setSelectedScriptPath}
-              proposals={proposals}
-              activeProposalId={activeProposalId}
-              onSelectProposalId={setActiveProposalId}
-              latestFileDiffs={latestFileDiffs}
-              serverDiagnostics={serverDiagnostics}
-              busy={busy}
-              projectMode={Boolean(ship.activeId)}
-              projectId={ship.activeId}
-              scriptMeta={projectWorkspace?.scripts}
-              onSaveScript={handleSaveScript}
-              onRunPlaytest={handleRunStudioPlaytest}
-              onApplyProposal={handleApplyProposal}
-              onRejectProposal={handleRejectProposal}
-              onAttachContext={handleAddContextPath}
-              onTypecheckDiagnostics={setServerDiagnostics}
+              onOpenViewport={() => openStudioView("3d")}
             />
           )}
         </Suspense>
@@ -3469,7 +3621,7 @@ export function App() {
         projectMode={Boolean(ship.activeId)}
         onSelectPath={(p) => {
           setSelectedPath(p);
-          setCenterTab("studio-3d");
+          openStudioView("3d");
         }}
         onOpenScript={(p) => handleOpenScriptInCodeDiff(p)}
         onAttachContext={handleAddContextPath}
@@ -3548,7 +3700,7 @@ export function App() {
             variant="ghost"
             size="xs"
             onClick={() => setStartersOpen(true)}
-            className="gap-1 text-xs text-ink-2 hover:text-ink max-md:min-h-11"
+            className="gap-1 text-sm text-ink-2 hover:text-ink max-md:min-h-11"
           >
             <Layers className="size-3.5" strokeWidth={1.5} aria-hidden />
             <span>Starters</span>
@@ -3558,13 +3710,22 @@ export function App() {
             size="xs"
             onClick={() => void newChat()}
             aria-label="New chat"
-            className="gap-1 bg-surface text-xs max-md:min-h-11"
+            className="gap-1 bg-surface text-sm max-md:min-h-11"
           >
             <Plus className="size-3.5" strokeWidth={1.5} aria-hidden />
             <span>New chat</span>
           </Button>
         </div>
       </div>
+
+      {/* Project picker lives with the conversation, not in a separate sidebar tab. */}
+      <ProjectSwitcher
+        ship={ship}
+        studioOk={studioOk}
+        manageOpen={projectsOpen}
+        onManageOpenChange={setProjectsOpen}
+        onOpenTwoWaySync={() => setTwoWaySyncOpen(true)}
+      />
 
       {/* Scrollable Thread */}
       <div
@@ -3580,7 +3741,7 @@ export function App() {
             initial={activeSwarmSnap}
             projectId={ship.activeId}
             onOpenFullSwarm={() => {
-              setCenterTab("teamwork");
+              setCenterTab("swarm");
               setRightDockCollapsed(false);
               setMobilePane("studio");
             }}
@@ -3702,7 +3863,7 @@ export function App() {
               onInspectProposal={(pid, scriptPath) => {
                 setActiveProposalId(pid);
                 if (scriptPath) setSelectedScriptPath(scriptPath);
-                setCenterTab("code-diff");
+                openStudioView("code");
                 setRightDockCollapsed(false);
                 setMobilePane("studio");
               }}
@@ -4166,7 +4327,7 @@ export function App() {
                 void refreshMarketTaste();
               }}
               onOpenEmbeddedStudio={() => {
-                setCenterTab("embedded-studio");
+                openStudioView("embed");
                 setMobilePane("studio");
               }}
               onOpenShip={() => {
@@ -4175,11 +4336,11 @@ export function App() {
                 setMobilePane("studio");
               }}
               onOpenCodeDiff={() => {
-                setCenterTab("code-diff");
+                openStudioView("code");
                 setMobilePane("studio");
               }}
               onOpenGuiDesigner={() => {
-                setCenterTab("gui-designer");
+                openStudioView("gui");
                 setRightDockCollapsed(false);
                 setMobilePane("studio");
               }}

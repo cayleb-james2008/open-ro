@@ -1147,7 +1147,7 @@ pub fn ensure_weapon_sheet_prompt(prompt: &str) -> String {
         one
     } else {
         format!(
-            "{one}, clean orthographic prop reference sheet on solid neutral studio backdrop showing full side profile and blade/guard/grip detail views, standalone weapon only, zero characters or hands, zero text or watermarks"
+            "{one}, clean orthographic prop reference sheet on solid neutral studio backdrop showing full side profile and blade/guard/grip detail views, standalone weapon only, no people or hands, zero text or watermarks"
         )
     };
     ensure_roblox_safe_prompt(&with_sheet)
@@ -2490,6 +2490,19 @@ pub fn art_list(root: &Path) -> ArtRes<Value> {
 }
 
 /// `GET /api/art/image?path=<rel>` — safely read an image inside `<root>/art/`.
+
+#[cfg(test)]
+mod v140_prop_gate_tests {
+    use super::ensure_weapon_sheet_prompt;
+
+    #[test]
+    fn prop_sheet_prompt_does_not_look_like_character_art() {
+        let p = ensure_weapon_sheet_prompt("a chunky arcade kiosk prop");
+        assert!(p.contains("no people or hands"), "{p}");
+        assert!(!p.contains("zero characters"), "{p}");
+    }
+}
+
 pub fn art_image(root: &Path, rel: &str) -> ArtRes<(&'static str, Vec<u8>)> {
     let rel = rel.trim();
     if !rel.starts_with("art/") {

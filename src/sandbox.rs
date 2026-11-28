@@ -528,7 +528,7 @@ fn run_lune_sandbox(
     };
 
     let seq = RUN_SEQ.fetch_add(1, Ordering::Relaxed);
-    let scratch_root = std::env::temp_dir().join("openro-sandbox");
+    let scratch_root = crate::config::scratch_root().join("openro-sandbox");
     std::fs::create_dir_all(&scratch_root)
         .map_err(|e| format!("create sandbox scratch root: {e}"))?;
     if std::fs::symlink_metadata(&scratch_root)

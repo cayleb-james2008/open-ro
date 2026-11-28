@@ -1,0 +1,1139 @@
+//! First-class **Sober** runner: a headless/embedded Roblox client for agent runs.
+//!
+//! Invariants enforced here:
+//!
+//! 1. **Never the owner's desktop.** Sober runs on a private Xvfb display allocated
+//!    through [`crate::studio_confinement`] (default `:99`, private range 90-199).
+//! 2. **Never the Wayland compositor.** `WAYLAND_DISPLAY` is removed from the child
+//!    environment and `GDK_BACKEND=x11` + `SDL_VIDEODRIVER=x11` are forced, so the
+//!    Wine/GTK client cannot map a window onto the owner's live compositor.
+//! 3. **Never a re-auth.** `DBUS_SESSION_BUS_ADDRESS`, `HOME`, `PATH` and
+//!    `XDG_RUNTIME_DIR` are carried into the child so Sober's keyring reads the
+//!    existing Roblox login.
+//! 4. **Muted by default.** Audio is routed into the `openro_studio_null` sink. An
+//!    audible run requires an explicit owner unmute request; there is no other path.
+//! 5. **Zero orphans.** Every spawned PID is recorded. `stop` signals exactly those
+//!    PIDs (`SIGTERM`, bounded wait, then `SIGKILL`) and reaps them, so `/proc/<pid>`
+//!    is empty for every recorded PID afterwards.
+//!
+//! The desktop app renders the Sober viewport from the same private display, so the
+//! owner never sees a window pop up over their own desktop.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+/// Flatpak application id of Sober.
+pub const SOBER_FLATPAK_APP: &str = "org.vinegarhq.Sober";
+
+/// Default private geometry for a Sober run.
+pub const DEFAULT_SOBER_GEOMETRY: &str = "1280x720x24";
+
+/// Project-relative folder where Sober screenshots and logs are written.
+pub const SOBER_ARTIFACT_DIR: &str = "ops/sober";
+
+/// Name of the Sober log folder inside the flatpak home.
+const SOBER_LOG_SUBDIR: &str = ".var/app/org.vinegarhq.Sober/data/sober/sober_logs";
+/// Name of the Roblox client log folder inside the flatpak home.
+const SOBER_CLIENT_LOG_SUBDIR: &str = ".var/app/org.vinegarhq.Sober/data/sober/appData/logs";
+
+// ------------------------------------------------------------------ plan (pure)
+
+/// The environment + arguments that keep a Sober child inside the OpenRO app.
+///
+/// Every field is plain data so the plan can be inspected, logged and unit-tested
+/// without touching the host.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SoberPlan {
+    /// The display the child runs on (always a private Xvfb display).
+    pub display: String,
+    /// True when the display is private to OpenRO (never the owner's desktop).
+    pub private_display: bool,
+    /// True when OpenRO has to start the Xvfb server for this display.
+    pub spawn_xvfb: bool,
+    /// Xvfb screen geometry (`WxHxD`).
+    pub geometry: String,
+    /// Environment overrides applied to the child.
+    pub env: BTreeMap<String, String>,
+    /// Environment variables removed from the child.
+    pub removed_env: Vec<String>,
+    /// Effective audio mode (`muted` or `unmuted`).
+    pub audio_mode: String,
+    /// True when the run is silent.
+    pub muted: bool,
+    /// Human-readable record of every decision the plan made.
+    pub notes: Vec<String>,
+}
+
+impl SoberPlan {
+    pub fn to_json(&self) -> Value {
+        json!({
+            "display": self.display,
+            "private_display": self.private_display,
+            "spawn_xvfb": self.spawn_xvfb,
+            "geometry": self.geometry,
+            "env": self.env,
+            "removed_env": self.removed_env,
+            "audio_mode": self.audio_mode,
+            "muted": self.muted,
+            "notes": self.notes,
+        })
+    }
+
+    /// Apply the plan to a child command.
+    pub fn apply(&self, cmd: &mut Command) {
+        for key in &self.removed_env {
+            cmd.env_remove(key);
+        }
+        for (k, v) in &self.env {
+            cmd.env(k, v);
+        }
+    }
+}
+
+/// True when a hardware GPU render node is present on this host.
+pub fn gpu_available() -> bool {
+    std::fs::read_dir("/dev/dri")
+        .map(|entries| {
+            entries.flatten().any(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("renderD")
+            })
+        })
+        .unwrap_or(false)
+}
+
+/// Build the Sober launch plan for `display`.
+///
+/// `audio_mode` is the requested mode (`muted` / `unmuted`); an audible run also needs
+/// `unmute_requested`, so no agent path can make noise without an explicit request.
+pub fn plan_sober_spawn(display: &str, audio_mode: &str, unmute_requested: bool) -> SoberPlan {
+    let parent: BTreeMap<String, String> = std::env::vars().collect();
+    plan_sober_spawn_with_env(&parent, display, audio_mode, unmute_requested, gpu_available())
+}
+
+/// Same as [`plan_sober_spawn`] but with an explicit parent environment and GPU probe
+/// result, so the plan can be tested without touching the host.
+pub fn plan_sober_spawn_with_env(
+    parent: &BTreeMap<String, String>,
+    display: &str,
+    audio_mode: &str,
+    unmute_requested: bool,
+    gpu_ok: bool,
+) -> SoberPlan {
+    let mut notes: Vec<String> = Vec::new();
+
+    // 1. A private display, never the owner's desktop.
+    let requested = crate::studio_confinement::normalize_display(display);
+    let chosen = if crate::studio_confinement::is_host_display(&requested) {
+        notes.push(format!(
+            "refusing to launch Sober on the owner's desktop display {requested}; using a private display"
+        ));
+        crate::studio_confinement::allocate_private_display(
+            crate::studio_confinement::DEFAULT_PRIVATE_DISPLAY,
+        )
+    } else {
+        crate::studio_confinement::allocate_private_display(&requested)
+    };
+    let chosen = if crate::studio_confinement::is_host_display(&chosen) {
+        let fallback = crate::studio_confinement::normalize_display(
+            crate::studio_confinement::DEFAULT_PRIVATE_DISPLAY,
+        );
+        notes.push(format!(
+            "private display allocation fell back to the host display; using {fallback}"
+        ));
+        fallback
+    } else {
+        chosen
+    };
+
+    // 2. Base confinement from the shared studio helper (Wayland stripped, GDK forced).
+    let base = crate::studio_confinement::plan_studio_spawn(&chosen);
+    notes.extend(base.notes.clone());
+    let mut env = base.env.clone();
+    let mut removed_env = base.removed_env.clone();
+    // Sober is a Wine app: force the X11 path for SDL too.
+    env.insert("SDL_VIDEODRIVER".to_string(), "x11".to_string());
+
+    // 3. Keep the owner's session identity so the keyring/login survives.
+    for key in [
+        "DBUS_SESSION_BUS_ADDRESS",
+        "HOME",
+        "PATH",
+        "XDG_RUNTIME_DIR",
+    ] {
+        if let Some(value) = parent.get(key) {
+            if !value.is_empty() {
+                env.insert(key.to_string(), value.clone());
+            }
+        }
+    }
+
+    // 4. GPU / OpenGL fallback, only when the probe actually failed.
+    if !gpu_ok {
+        env.insert("LIBGL_ALWAYS_SOFTWARE".to_string(), "1".to_string());
+        env.insert("GALLIUM_DRIVER".to_string(), "llvmpipe".to_string());
+        notes.push(
+            "no hardware GPU render node was found; falling back to software rendering \
+             (LIBGL_ALWAYS_SOFTWARE=1, GALLIUM_DRIVER=llvmpipe)"
+                .to_string(),
+        );
+    }
+
+    // 5. Audio: muted unless the owner explicitly asked for sound.
+    let requested_mode = crate::studio_audio::AudioMode::parse(audio_mode);
+    let muted = match (requested_mode, unmute_requested) {
+        (Some(crate::studio_audio::AudioMode::Unmuted), true) => false,
+        (Some(crate::studio_audio::AudioMode::Unmuted), false) => {
+            notes.push(
+                "an audible run was requested but no explicit unmute request was made; staying muted"
+                    .to_string(),
+            );
+            true
+        }
+        (None, _) => {
+            if !audio_mode.trim().is_empty() {
+                notes.push(format!(
+                    "unknown audio mode '{audio_mode}'; using the muted default"
+                ));
+            }
+            true
+        }
+        _ => true,
+    };
+
+    if muted {
+        for (k, v) in crate::studio_audio::muted_env(crate::studio_audio::AudioMode::Muted) {
+            env.insert(k, v);
+        }
+        notes.push(format!(
+            "audio routed to the silent sink '{}' (agent runs are muted by default)",
+            crate::studio_audio::NULL_SINK_NAME
+        ));
+    } else {
+        // An audible run must not inherit a null-sink redirect from the parent.
+        if !removed_env.iter().any(|k| k == "PULSE_SINK") {
+            removed_env.push("PULSE_SINK".to_string());
+        }
+        notes.push(format!(
+            "audio is NOT routed to the silent sink '{}'; this run is audible because the owner explicitly requested sound",
+            crate::studio_audio::NULL_SINK_NAME
+        ));
+    }
+
+    SoberPlan {
+        display: base.display,
+        private_display: base.private_display,
+        spawn_xvfb: base.spawn_xvfb,
+        geometry: DEFAULT_SOBER_GEOMETRY.to_string(),
+        env,
+        removed_env,
+        audio_mode: if muted { "muted" } else { "unmuted" }.to_string(),
+        muted,
+        notes,
+    }
+}
+
+// ------------------------------------------------------------------- lifecycle
+
+/// Every PID the runner owns for one session.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct SoberPids {
+    /// The process OpenRO spawned (the flatpak/Sober launcher).
+    pub child: Option<u32>,
+    /// The private Xvfb server.
+    pub xvfb: Option<u32>,
+    /// The Sober application process itself.
+    pub sober: Option<u32>,
+}
+
+/// A live Sober run.
+#[derive(Clone, Debug, Serialize)]
+pub struct SoberSession {
+    pub project: String,
+    pub display: String,
+    pub private_display: bool,
+    pub geometry: String,
+    pub audio_mode: String,
+    pub muted: bool,
+    pub pids: SoberPids,
+    pub started_at: String,
+    pub last_screenshot: Option<String>,
+    pub notes: Vec<String>,
+}
+
+/// Status of a Sober run (the `status` route payload).
+#[derive(Clone, Debug, Serialize)]
+pub struct SoberStatus {
+    pub running: bool,
+    pub audio_mode: String,
+    pub muted: bool,
+    pub display: String,
+    pub private_display: bool,
+    pub pids: SoberPids,
+    pub started_at: Option<String>,
+    pub last_screenshot: Option<String>,
+}
+
+/// One PID that was stopped.
+#[derive(Clone, Debug, Serialize)]
+pub struct StoppedPid {
+    pub pid: u32,
+    pub role: String,
+    pub signal: String,
+    pub gone: bool,
+}
+
+/// The teardown report of one run.
+#[derive(Clone, Debug, Serialize)]
+pub struct SoberTeardown {
+    pub stopped: Vec<StoppedPid>,
+    pub all_gone: bool,
+    pub notes: Vec<String>,
+}
+
+/// Request to start a Sober run.
+#[derive(Clone, Debug, Default)]
+pub struct SoberStartRequest {
+    pub project: String,
+    pub display: Option<String>,
+    pub geometry: Option<String>,
+    pub audio_mode: Option<String>,
+    /// Explicit owner request for an audible run.
+    pub unmute_requested: bool,
+    pub place_id: Option<String>,
+}
+
+impl SoberStartRequest {
+    pub fn new(project: &str) -> Self {
+        SoberStartRequest {
+            project: project.to_string(),
+            ..Default::default()
+        }
+    }
+}
+
+/// A captured frame of the confined Sober display.
+#[derive(Clone, Debug, Serialize)]
+pub struct SoberScreenshot {
+    pub path: String,
+    pub abs_path: String,
+    pub width: u32,
+    pub height: u32,
+    pub tool: String,
+    pub display: String,
+}
+
+struct SoberRun {
+    session: SoberSession,
+    child: Option<Child>,
+    xvfb: Option<Child>,
+}
+
+/// Owns every live Sober run.
+pub struct SoberManager {
+    runs: HashMap<String, SoberRun>,
+    command_override: Option<(String, Vec<String>)>,
+}
+
+impl Default for SoberManager {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl SoberManager {
+    pub fn new() -> Self {
+        SoberManager {
+            runs: HashMap::new(),
+            command_override: None,
+        }
+    }
+
+    /// Override the Sober launch command (used by tests and by owners who run a
+    /// patched Sober build). `None` restores the real flatpak launch.
+    pub fn set_command_override(&mut self, command: Option<(String, Vec<String>)>) {
+        self.command_override = command;
+    }
+
+    pub fn is_running(&self, project: &str) -> bool {
+        self.runs.contains_key(project)
+    }
+
+    /// Status of a project (an idle, muted, private display when nothing is running).
+    pub fn status(&self, project: &str) -> SoberStatus {
+        match self.runs.get(project) {
+            Some(run) => SoberStatus {
+                running: true,
+                audio_mode: run.session.audio_mode.clone(),
+                muted: run.session.muted,
+                display: run.session.display.clone(),
+                private_display: run.session.private_display,
+                pids: run.session.pids.clone(),
+                started_at: Some(run.session.started_at.clone()),
+                last_screenshot: run.session.last_screenshot.clone(),
+            },
+            None => SoberStatus {
+                running: false,
+                audio_mode: crate::studio_audio::DEFAULT_AUDIO_MODE.to_string(),
+                muted: true,
+                display: crate::studio_confinement::DEFAULT_PRIVATE_DISPLAY.to_string(),
+                private_display: true,
+                pids: SoberPids::default(),
+                started_at: None,
+                last_screenshot: None,
+            },
+        }
+    }
+
+    /// Start a Sober run on a private display.
+    pub fn start(&mut self, req: &SoberStartRequest) -> Result<SoberSession, String> {
+        if self.runs.contains_key(&req.project) {
+            return Err(format!(
+                "a Sober run is already active for project '{}'",
+                req.project
+            ));
+        }
+
+        let display = req
+            .display
+            .as_deref()
+            .map(crate::studio_confinement::normalize_display)
+            .filter(|d| !d.is_empty())
+            .unwrap_or_else(|| {
+                crate::studio_confinement::normalize_display(
+                    crate::studio_confinement::DEFAULT_PRIVATE_DISPLAY,
+                )
+            });
+        let audio_mode = req
+            .audio_mode
+            .as_deref()
+            .unwrap_or(crate::studio_audio::DEFAULT_AUDIO_MODE);
+        let mut plan = plan_sober_spawn(&display, audio_mode, req.unmute_requested);
+        if let Some(geometry) = req.geometry.as_deref().map(str::trim).filter(|g| !g.is_empty()) {
+            if is_valid_geometry(geometry) {
+                plan.geometry = geometry.to_string();
+            }
+        }
+        if !plan.private_display {
+            return Err("refusing to run Sober on a display that is not private".to_string());
+        }
+
+        // 1. The private X server.
+        let mut xvfb: Option<Child> = None;
+        if plan.spawn_xvfb {
+            let child = crate::studio_confinement::spawn_xvfb(&plan.display, &plan.geometry)?;
+            xvfb = Some(child);
+            if !wait_for_x11(&plan.display, Duration::from_secs(6)) {
+                stop_child(&mut xvfb);
+                return Err(format!(
+                    "the private X server on {} did not come up",
+                    plan.display
+                ));
+            }
+        }
+
+        // 2. The Sober client.
+        let (program, args) = self.sober_command(req.place_id.as_deref());
+        let mut cmd = Command::new(&program);
+        cmd.args(&args);
+        plan.apply(&mut cmd);
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let child = match cmd.spawn() {
+            Ok(c) => c,
+            Err(e) => {
+                stop_child(&mut xvfb);
+                return Err(format!("could not start Sober ({program}): {e}"));
+            }
+        };
+        let child_pid = child.id();
+
+        // 3. Find the Sober application process under the launcher.
+        let sober_pid = wait_for_sober_pid(child_pid, Duration::from_secs(4));
+
+        // 4. Enforce the audio policy (silent sink + muted streams).
+        let mode = if plan.muted {
+            crate::studio_audio::AudioMode::Muted
+        } else {
+            crate::studio_audio::AudioMode::Unmuted
+        };
+        let policy = crate::studio_audio::apply_mode(mode, &["sober", "roblox", "wine"]);
+        plan.notes.extend(policy.notes.clone());
+
+        let session = SoberSession {
+            project: req.project.clone(),
+            display: plan.display.clone(),
+            private_display: plan.private_display,
+            geometry: plan.geometry.clone(),
+            audio_mode: plan.audio_mode.clone(),
+            muted: plan.muted,
+            pids: SoberPids {
+                child: Some(child_pid),
+                xvfb: xvfb.as_ref().map(|c| c.id()),
+                sober: sober_pid,
+            },
+            started_at: iso_utc_now(),
+            last_screenshot: None,
+            notes: plan.notes.clone(),
+        };
+        self.runs.insert(
+            req.project.clone(),
+            SoberRun {
+                session: session.clone(),
+                child: Some(child),
+                xvfb,
+            },
+        );
+        Ok(session)
+    }
+
+    /// Stop a run by exact PID and report every PID that was stopped.
+    pub fn stop(&mut self, project: &str) -> Result<SoberTeardown, String> {
+        let Some(mut run) = self.runs.remove(project) else {
+            return Err(format!("no Sober run is active for project '{project}'"));
+        };
+        let mut stopped: Vec<StoppedPid> = Vec::new();
+        let mut notes: Vec<String> = Vec::new();
+
+        // The launcher may have left children behind; collect them before they are
+        // reparented, so nothing is orphaned.
+        let descendants = descendant_pids(run.session.pids.child.unwrap_or(0));
+
+        // The Sober app first (it can flush its own state), then the launcher, then Xvfb.
+        if let Some(pid) = run.session.pids.sober {
+            stopped.push(signal_pid(pid, "sober"));
+        }
+        if let Some(pid) = run.session.pids.child {
+            stopped.push(signal_pid(pid, "child"));
+        }
+        for pid in descendants {
+            if pid_alive(pid) && !stopped.iter().any(|s| s.pid == pid) {
+                stopped.push(signal_pid(pid, "descendant"));
+            }
+        }
+        if let Some(pid) = run.session.pids.xvfb {
+            stopped.push(signal_pid(pid, "xvfb"));
+        }
+
+        // Reap the children OpenRO owns so no zombie is left behind.
+        if let Some(child) = run.child.as_mut() {
+            let _ = child.wait();
+        }
+        if let Some(xvfb) = run.xvfb.as_mut() {
+            let _ = xvfb.wait();
+        }
+
+        // Confirm every recorded PID left /proc.
+        let deadline = Instant::now() + Duration::from_secs(4);
+        loop {
+            let mut all_gone = true;
+            for entry in stopped.iter_mut() {
+                entry.gone = !pid_alive(entry.pid);
+                if !entry.gone {
+                    all_gone = false;
+                }
+            }
+            if all_gone || Instant::now() >= deadline {
+                for entry in &stopped {
+                    if !entry.gone {
+                        notes.push(format!(
+                            "PID {} ({}) could not be confirmed gone",
+                            entry.pid, entry.role
+                        ));
+                    }
+                }
+                let all_gone = stopped.iter().all(|s| s.gone);
+                return Ok(SoberTeardown {
+                    stopped,
+                    all_gone,
+                    notes,
+                });
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    /// Capture the confined display into `out_path` (PNG).
+    pub fn screenshot(&mut self, project: &str, out_path: &Path) -> Result<SoberScreenshot, String> {
+        let Some(run) = self.runs.get(project) else {
+            return Err(format!("no Sober run is active for project '{project}'"));
+        };
+        let display = run.session.display.clone();
+        let geometry = run.session.geometry.clone();
+        let shot = capture_screenshot(&display, &geometry, out_path)?;
+        if let Some(run) = self.runs.get_mut(project) {
+            run.session.last_screenshot = Some(shot.path.clone());
+        }
+        Ok(shot)
+    }
+
+    /// Structured analysis of the Sober / Roblox client logs.
+    pub fn logs(&self) -> SoberLogReport {
+        read_sober_logs()
+    }
+
+    /// The Sober launch command (flatpak by default).
+    fn sober_command(&self, place_id: Option<&str>) -> (String, Vec<String>) {
+        if let Some((program, args)) = &self.command_override {
+            return (program.clone(), args.clone());
+        }
+        let mut args = vec!["run".to_string(), SOBER_FLATPAK_APP.to_string()];
+        if let Some(place) = place_id.map(str::trim).filter(|p| !p.is_empty()) {
+            args.push(roblox_game_url(place));
+        }
+        ("flatpak".to_string(), args)
+    }
+}
+
+impl Drop for SoberManager {
+    fn drop(&mut self) {
+        let projects: Vec<String> = self.runs.keys().cloned().collect();
+        for project in projects {
+            let _ = self.stop(&project);
+        }
+    }
+}
+
+/// The public Roblox URL for a place id (accepted by Sober).
+pub fn roblox_game_url(place_id: &str) -> String {
+    format!("https://www.roblox.com/games/{place_id}")
+}
+
+/// True when `geometry` looks like `WxHxD`.
+pub fn is_valid_geometry(geometry: &str) -> bool {
+    let parts: Vec<&str> = geometry.split('x').collect();
+    parts.len() == 3
+        && parts
+            .iter()
+            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// True when a PID is still present in `/proc`.
+pub fn pid_alive(pid: u32) -> bool {
+    Path::new(&format!("/proc/{pid}")).exists()
+}
+
+/// Signal one PID: `SIGTERM`, a bounded wait, then `SIGKILL`.
+///
+/// A reaped-but-not-yet-waited process (a zombie) counts as stopped here; the final
+/// zero-orphan check looks at `/proc` after the children have been reaped.
+fn signal_pid(pid: u32, role: &str) -> StoppedPid {
+    if !pid_alive(pid) {
+        return StoppedPid {
+            pid,
+            role: role.to_string(),
+            signal: "none".to_string(),
+            gone: true,
+        };
+    }
+    let _ = Command::new("kill")
+        .args(["-TERM", &pid.to_string()])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    let deadline = Instant::now() + Duration::from_secs(4);
+    while Instant::now() < deadline && pid_running(pid) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let signal = if pid_running(pid) {
+        let _ = Command::new("kill")
+            .args(["-KILL", &pid.to_string()])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        "SIGKILL".to_string()
+    } else {
+        "SIGTERM".to_string()
+    };
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < deadline && pid_running(pid) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    StoppedPid {
+        pid,
+        role: role.to_string(),
+        signal,
+        gone: !pid_alive(pid),
+    }
+}
+
+/// True when the PID is still executing (a zombie that is waiting to be reaped is not).
+pub fn pid_running(pid: u32) -> bool {
+    let Ok(text) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+        return false;
+    };
+    // The state letter follows the (possibly space-containing) comm field.
+    let Some(close) = text.rfind(')') else {
+        return false;
+    };
+    let state = text[close + 1..].trim_start().chars().next().unwrap_or('?');
+    state != 'Z' && state != 'X'
+}
+
+/// Kill and reap a child OpenRO spawned.
+fn stop_child(child: &mut Option<Child>) {
+    if let Some(c) = child.as_mut() {
+        let _ = c.kill();
+        let _ = c.wait();
+    }
+    *child = None;
+}
+
+/// Every descendant PID of `pid` (read from `/proc`), breadth first.
+pub fn descendant_pids(pid: u32) -> Vec<u32> {
+    let mut found = Vec::new();
+    let mut queue = vec![pid];
+    let mut seen = vec![pid];
+    while let Some(current) = queue.pop() {
+        let Ok(tasks) = std::fs::read_dir(format!("/proc/{current}/task")) else {
+            continue;
+        };
+        for task in tasks.flatten() {
+            let Ok(children) = std::fs::read_to_string(task.path().join("children")) else {
+                continue;
+            };
+            for token in children.split_whitespace() {
+                let Ok(child_pid) = token.parse::<u32>() else {
+                    continue;
+                };
+                if seen.contains(&child_pid) {
+                    continue;
+                }
+                seen.push(child_pid);
+                found.push(child_pid);
+                queue.push(child_pid);
+            }
+        }
+    }
+    found
+}
+
+/// Wait for the Sober application process to appear under `root_pid`.
+fn wait_for_sober_pid(root_pid: u32, timeout: Duration) -> Option<u32> {
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        for pid in descendant_pids(root_pid) {
+            let Ok(cmdline) = std::fs::read_to_string(format!("/proc/{pid}/cmdline")) else {
+                continue;
+            };
+            let cmdline = cmdline.replace('\0', " ").to_ascii_lowercase();
+            if cmdline.contains("sober") || cmdline.contains("org.vinegarhq.sober") {
+                return Some(pid);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(150));
+    }
+    None
+}
+
+/// Wait until the X11 socket for `display` appears.
+fn wait_for_x11(display: &str, timeout: Duration) -> bool {
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        if crate::studio_confinement::x11_socket_exists(display) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(120));
+    }
+    false
+}
+
+// ------------------------------------------------------------------ screenshots
+
+/// Capture the root window of `display` into `out_path` as a PNG.
+///
+/// ImageMagick's `import` is used when available (it is the ImageMagick binary on
+/// this host); `ffmpeg -f x11grab` is the fallback. `xwd` is not installed here.
+pub fn capture_screenshot(
+    display: &str,
+    geometry: &str,
+    out_path: &Path,
+) -> Result<SoberScreenshot, String> {
+    if let Some(parent) = out_path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let (width, height) = geometry_size(geometry);
+    let tool = if which("import").is_some() {
+        "import"
+    } else if which("ffmpeg").is_some() {
+        "ffmpeg"
+    } else {
+        return Err(
+            "no screenshot tool found (install ImageMagick's 'import' or ffmpeg)".to_string(),
+        );
+    };
+    let result = if tool == "import" {
+        Command::new("import")
+            .args(["-display", display, "-window", "root"])
+            .arg(out_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+    } else {
+        Command::new("ffmpeg")
+            .args(["-y", "-f", "x11grab"])
+            .arg("-video_size")
+            .arg(format!("{width}x{height}"))
+            .arg("-i")
+            .arg(display)
+            .args(["-frames:v", "1"])
+            .arg(out_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+    };
+    match result {
+        Ok(status) if status.success() => {}
+        Ok(status) => return Err(format!("{tool} failed to capture {display}: {status}")),
+        Err(e) => return Err(format!("{tool} could not be started: {e}")),
+    }
+    let bytes = std::fs::read(out_path).map_err(|e| format!("could not read the capture: {e}"))?;
+    let (w, h) = png_size(&bytes).ok_or_else(|| "the capture is not a readable PNG".to_string())?;
+    Ok(SoberScreenshot {
+        path: out_path.display().to_string(),
+        abs_path: out_path.display().to_string(),
+        width: w,
+        height: h,
+        tool: tool.to_string(),
+        display: display.to_string(),
+    })
+}
+
+/// Read the width/height out of a PNG header.
+pub fn png_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() < 24 || &bytes[0..8] != b"\x89PNG\r\n\x1a\n" {
+        return None;
+    }
+    let width = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+    let height = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+    Some((width, height))
+}
+
+/// The pixel size of a `WxHxD` geometry string.
+pub fn geometry_size(geometry: &str) -> (u32, u32) {
+    let parts: Vec<&str> = geometry.split('x').collect();
+    let width = parts.first().and_then(|p| p.parse().ok()).unwrap_or(1280);
+    let height = parts.get(1).and_then(|p| p.parse().ok()).unwrap_or(720);
+    (width, height)
+}
+
+fn which(bin: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path) {
+        let p = dir.join(bin);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    None
+}
+
+// ------------------------------------------------------------------- log parsing
+
+/// Hydration counters parsed out of the Roblox client log.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct HydrationReport {
+    /// The raw hydration lines that were found.
+    pub stats: String,
+    /// How many props the client hydrated.
+    pub props_hydrated: u32,
+    /// How many placeholders the client kept.
+    pub placeholder_kept: u32,
+}
+
+/// Structured Sober / Roblox client log analysis.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct SoberLogReport {
+    /// Fatal Luau / script errors.
+    pub fatal_luau_errors: Vec<String>,
+    /// Asset load failures.
+    pub asset_load_errors: Vec<String>,
+    /// UI hydration counters.
+    pub hydration: HydrationReport,
+    /// Every other client error.
+    pub client_errors: Vec<String>,
+    /// The tail of the log (raw text).
+    pub raw_tail: String,
+    /// The log files that were read.
+    pub sources: Vec<String>,
+}
+
+impl SoberLogReport {
+    pub fn to_json(&self) -> Value {
+        json!({
+            "fatal_luau_errors": self.fatal_luau_errors,
+            "asset_load_errors": self.asset_load_errors,
+            "hydration": {
+                "stats": self.hydration.stats,
+                "props_hydrated": self.hydration.props_hydrated,
+                "placeholder_kept": self.hydration.placeholder_kept,
+            },
+            "client_errors": self.client_errors,
+            "raw_tail": self.raw_tail,
+            "sources": self.sources,
+        })
+    }
+}
+
+/// The Sober log folder on this host.
+pub fn sober_log_dir() -> PathBuf {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default()
+        .join(SOBER_LOG_SUBDIR)
+}
+
+/// The Roblox client log folder on this host.
+pub fn sober_client_log_dir() -> PathBuf {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default()
+        .join(SOBER_CLIENT_LOG_SUBDIR)
+}
+
+/// The log files the runner reads: the Sober log plus the newest Roblox client log.
+pub fn sober_log_paths() -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    let latest = sober_log_dir().join("latest.log");
+    if latest.is_file() {
+        paths.push(latest);
+    }
+    let client_dir = sober_client_log_dir();
+    if let Ok(entries) = std::fs::read_dir(&client_dir) {
+        let mut files: Vec<(std::time::SystemTime, PathBuf)> = entries
+            .flatten()
+            .filter(|e| e.path().is_file())
+            .filter_map(|e| {
+                let modified = e.metadata().ok()?.modified().ok()?;
+                Some((modified, e.path()))
+            })
+            .collect();
+        files.sort_by(|a, b| b.0.cmp(&a.0));
+        if let Some((_, path)) = files.into_iter().next() {
+            paths.push(path);
+        }
+    }
+    paths
+}
+
+/// Read and analyze the Sober logs. Missing or unreadable logs yield an empty report.
+pub fn read_sober_logs() -> SoberLogReport {
+    let mut text = String::new();
+    let mut sources = Vec::new();
+    for path in sober_log_paths() {
+        match std::fs::read_to_string(&path) {
+            Ok(chunk) => {
+                sources.push(path.display().to_string());
+                text.push_str(&chunk);
+                text.push('\n');
+            }
+            Err(_) => continue,
+        }
+    }
+    let mut report = analyze_sober_log_text(&text);
+    report.sources = sources;
+    report
+}
+
+/// Analyze log text into the structured report.
+pub fn analyze_sober_log_text(text: &str) -> SoberLogReport {
+    let mut report = SoberLogReport::default();
+    if text.trim().is_empty() {
+        return report;
+    }
+    let lines: Vec<&str> = text.lines().collect();
+    let mut hydration_lines: Vec<String> = Vec::new();
+    let mut props_hydrated = 0u32;
+    let mut placeholder_kept = 0u32;
+
+    for line in &lines {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let lower = trimmed.to_ascii_lowercase();
+        let is_fatal = is_fatal_luau(&lower);
+        let is_asset = is_asset_load_error(&lower);
+        if is_fatal {
+            report.fatal_luau_errors.push(trimmed.to_string());
+        }
+        if is_asset {
+            report.asset_load_errors.push(trimmed.to_string());
+        }
+        if is_client_error(&lower) && !is_fatal && !is_asset {
+            report.client_errors.push(trimmed.to_string());
+        }
+        if lower.contains("hydrat") {
+            hydration_lines.push(trimmed.to_string());
+            if let Some(n) = count_near(trimmed, &["props hydrated", "props_hydrated", "hydrated props", "propshydrated"]) {
+                props_hydrated = props_hydrated.saturating_add(n);
+            }
+            if let Some(n) = count_near(
+                trimmed,
+                &[
+                    "placeholders kept",
+                    "placeholder kept",
+                    "placeholder_kept",
+                    "kept placeholders",
+                    "kept placeholder",
+                ],
+            ) {
+                placeholder_kept = placeholder_kept.saturating_add(n);
+            }
+        }
+    }
+
+    report.hydration = HydrationReport {
+        stats: hydration_lines.join(" | "),
+        props_hydrated,
+        placeholder_kept,
+    };
+    report.raw_tail = lines
+        .iter()
+        .rev()
+        .take(40)
+        .copied()
+        .collect::<Vec<&str>>()
+        .into_iter()
+        .rev()
+        .collect::<Vec<&str>>()
+        .join("\n");
+    report
+}
+
+fn is_fatal_luau(lower: &str) -> bool {
+    if lower.contains("scripterror") || lower.contains("script error") {
+        return true;
+    }
+    if lower.contains("fatal error") || lower.contains("fatal:") {
+        return true;
+    }
+    lower.contains("luau") && (lower.contains("error") || lower.contains("failed"))
+}
+
+fn is_asset_load_error(lower: &str) -> bool {
+    const MARKERS: [&str; 8] = [
+        "failed to load asset",
+        "asset load failed",
+        "unable to load asset",
+        "could not load asset",
+        "couldn't load asset",
+        "asseterror",
+        "failed to fetch asset",
+        "asset load error",
+    ];
+    MARKERS.iter().any(|m| lower.contains(m))
+}
+
+fn is_client_error(lower: &str) -> bool {
+    lower.starts_with("error:")
+        || lower.contains(",error [dflog::")
+        || lower.contains(",error [flog::")
+}
+
+/// The number written next to `marker` (before or after it).
+fn count_near(line: &str, markers: &[&str]) -> Option<u32> {
+    let lower = line.to_ascii_lowercase();
+    for marker in markers {
+        let Some(idx) = lower.find(marker) else {
+            continue;
+        };
+        let before: String = line[..idx]
+            .chars()
+            .rev()
+            .take_while(|c| c.is_ascii_digit())
+            .collect();
+        if !before.is_empty() {
+            if let Ok(n) = before.chars().rev().collect::<String>().parse::<u32>() {
+                return Some(n);
+            }
+        }
+        let after = line[idx + marker.len()..].trim_start();
+        let after = after.strip_prefix(':').unwrap_or(after).trim_start();
+        let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if let Ok(n) = digits.parse::<u32>() {
+            return Some(n);
+        }
+    }
+    None
+}
+
+// ---------------------------------------------------------------------- helpers
+
+/// The current UTC time as an ISO-8601 string.
+pub fn iso_utc_now() -> String {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    iso_utc(secs)
+}
+
+/// Format a unix timestamp as an ISO-8601 UTC string.
+pub fn iso_utc(secs: u64) -> String {
+    let days = (secs / 86_400) as i64;
+    let rem = secs % 86_400;
+    let (hour, minute, second) = (rem / 3600, (rem % 3600) / 60, rem % 60);
+    // Civil-from-days (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let year = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if month <= 2 { year + 1 } else { year };
+    format!(
+        "{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn iso_utc_formats_a_known_timestamp() {
+        assert_eq!(iso_utc(0), "1970-01-01T00:00:00Z");
+        assert_eq!(iso_utc(1_700_000_000), "2023-11-14T22:13:20Z");
+    }
+
+    #[test]
+    fn geometry_parsing() {
+        assert!(is_valid_geometry("1280x720x24"));
+        assert!(!is_valid_geometry("1280x720"));
+        assert!(!is_valid_geometry("axbxcx24"));
+        assert_eq!(geometry_size("1280x720x24"), (1280, 720));
+    }
+
+    #[test]
+    fn png_size_reads_the_header() {
+        let mut png = vec![0u8; 24];
+        png[0..8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
+        png[16..20].copy_from_slice(&640u32.to_be_bytes());
+        png[20..24].copy_from_slice(&480u32.to_be_bytes());
+        assert_eq!(png_size(&png), Some((640, 480)));
+        assert_eq!(png_size(&[0u8; 4]), None);
+    }
+
+    #[test]
+    fn empty_log_analysis_is_clean() {
+        let report = analyze_sober_log_text("");
+        assert!(report.fatal_luau_errors.is_empty());
+        assert!(report.asset_load_errors.is_empty());
+        assert!(report.client_errors.is_empty());
+        assert!(report.raw_tail.is_empty());
+    }
+}

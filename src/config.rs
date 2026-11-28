@@ -2,7 +2,36 @@
 //! provider and Roblox Studio backend switching from the Settings UI.
 
 use serde_json::{json, Value};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+/// Root directory for OpenRO's runtime scratch/work directories.
+///
+/// `/tmp` is **not** used: the only thing that belongs there is the X11 socket
+/// directory (`/tmp/.X11-unix`), which the X11 specification requires. Work
+/// directories (sandbox runs, proofs, baseplates, agent assets) live here instead:
+/// `$TMPDIR/openro` when `TMPDIR` points somewhere other than `/tmp`, otherwise the
+/// user's cache directory, otherwise `/var/tmp/oc-scratch`.
+pub fn scratch_root() -> PathBuf {
+    if let Some(dir) = std::env::var_os("TMPDIR") {
+        let path = PathBuf::from(dir);
+        if !path.as_os_str().is_empty() && path != Path::new("/tmp") {
+            return path.join("openro");
+        }
+    }
+    if let Some(dir) = std::env::var_os("XDG_CACHE_HOME") {
+        let path = PathBuf::from(dir);
+        if !path.as_os_str().is_empty() {
+            return path.join("openro").join("scratch");
+        }
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        let path = PathBuf::from(home);
+        if !path.as_os_str().is_empty() {
+            return path.join(".cache").join("openro").join("scratch");
+        }
+    }
+    PathBuf::from("/var/tmp/oc-scratch/openro")
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct RuntimeConfig {
@@ -79,5 +108,22 @@ impl RuntimeConfig {
         }
         std::fs::rename(&tmp, &path).map_err(|e| format!("commit config: {e}"))?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scratch_root_is_never_tmp() {
+        let root = scratch_root();
+        assert_ne!(root, Path::new("/tmp"));
+        assert!(
+            !root.starts_with("/tmp/"),
+            "work directories must not land in /tmp: {}",
+            root.display()
+        );
+        assert!(!root.as_os_str().is_empty());
     }
 }

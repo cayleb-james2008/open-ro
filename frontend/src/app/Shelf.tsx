@@ -141,6 +141,8 @@ export const LeftExplorerTree = memo(function LeftExplorerTree({
   onSelectLighting,
   onSelectMesh,
   onImportModel,
+  filter,
+  onFilterChange,
 }: {
   place: Place | null | "error";
   error: boolean;
@@ -163,8 +165,12 @@ export const LeftExplorerTree = memo(function LeftExplorerTree({
   onSelectLighting?: () => void;
   onSelectMesh?: (mesh: WorkspaceMeshEntry) => void;
   onImportModel?: () => void;
+  filter?: string;
+  onFilterChange?: (value: string) => void;
 }) {
-  const [query, setQuery] = useState("");
+  const [localQuery, setLocalQuery] = useState("");
+  const query = filter ?? localQuery;
+  const setQuery = onFilterChange ?? setLocalQuery;
   const [treeView, setTreeView] = useState<"services" | "files">("services");
   const q = query.trim().toLowerCase();
 
@@ -430,7 +436,8 @@ export const LeftExplorerTree = memo(function LeftExplorerTree({
         </div>
       )}
 
-      {/* Filter input */}
+      {/* Filter input (controlled by the shell when mounted in the left dock) */}
+      {filter === undefined && (
       <InputGroup className="bg-board/50">
         <InputGroupAddon align="inline-start" className="ps-2">
           <Search className="size-3.5 text-icon" strokeWidth={1.5} aria-hidden />
@@ -457,6 +464,7 @@ export const LeftExplorerTree = memo(function LeftExplorerTree({
           </InputGroupAddon>
         )}
       </InputGroup>
+      )}
 
       {/* Studio Live Selection Quick Attach Strip */}
       {studioSelection.length > 0 && (

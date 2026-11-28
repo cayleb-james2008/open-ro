@@ -1,3 +1,52 @@
+## [1.40.0] - 2026-11-28
+
+- Added a first-class **Sober runner** (`src/sober_runner.rs`): a headless/embedded
+  Roblox client owned by OpenRO. The child environment strips `WAYLAND_DISPLAY`,
+  forces `GDK_BACKEND=x11` + `SDL_VIDEODRIVER=x11`, runs on a private Xvfb display
+  allocated through the existing studio confinement helpers (default `:99`, range
+  90-199, never the owner's desktop) and carries `DBUS_SESSION_BUS_ADDRESS`, `HOME`,
+  `PATH` and `XDG_RUNTIME_DIR` through so Sober reuses the existing Roblox login
+  instead of asking for a re-auth. A failed GPU probe falls back to
+  `LIBGL_ALWAYS_SOFTWARE=1` + `GALLIUM_DRIVER=llvmpipe` and says so in the plan notes.
+- Sober runs are **muted by default**: audio is routed into the existing
+  `openro_studio_null` sink and an audible run needs both `audio_mode: "unmuted"`
+  and an explicit `unmute_requested` flag. There is no other path to an unmuted run.
+- Sober lifecycle tracks every spawned PID (launcher, Xvfb, Sober app) and stops
+  exactly those PIDs (`SIGTERM`, bounded wait, then `SIGKILL`) before reaping them,
+  so no orphan is left behind. A source-level guard test fails the build if the
+  module ever grows a `pkill`/`killall`.
+- Added the Sober project routes: `POST /api/projects/:slug/playtest/sober/{start,stop,screenshot}`
+  and `GET /api/projects/:slug/playtest/sober/{logs,status}`. The runner captures the
+  private display with ImageMagick `import` (falling back to `ffmpeg -f x11grab`),
+  and parses the Sober / Roblox client logs into a structured report
+  (`fatal_luau_errors`, `asset_load_errors`, `hydration`, `client_errors`, `raw_tail`).
+- Added the **Sober panel** to the OpenRO app (`frontend/src/app/SoberPanel.tsx`), now
+  reached from Studio > Sober in the simplified four-tab shell: start and stop a run,
+  watch the live viewport and read the logs inside the app window. Nothing opens over
+  the owner's desktop and the audio stays muted.
+- Runtime work directories (sandbox runs, sandbox proofs, baseplates, agent assets)
+  now live under `crate::config::scratch_root()`, which never resolves to `/tmp`.
+  The X11 socket directory `/tmp/.X11-unix` stays because the X11 specification
+  requires it.
+
+- Added the **Asset Forge** (`src/asset_forge.rs`, `src/bin/asset_forge_polish.py`,
+  `frontend/src/app/AssetForgePanel.tsx`): an explicit stage machine for
+  reference-blended character/prop turnaround sheets -> image-to-3D -> headless
+  Blender polish with scale/pivot/retopo/texture preservation, an 8-angle turntable
+  and sha256 provenance manifests. Routes: `/api/projects/:slug/assets/forge/*`.
+- Added the unified **E2E readiness dashboard** (`src/e2e_dashboard.rs`) with five
+  fixed-denominator dimensions (UI, 3D, Playtest, Monetization, Marketing), store
+  brief hooks and product-consistency checks; routes `/api/projects/:slug/e2e/*`.
+- Simplified the app shell to exactly four center tabs: **Studio / Swarm / Assets /
+  Ship**. Studio folds Live Studio, Viewport, Code, UI and Sober into one sub-view row;
+  Asset Forge lives under Assets, readiness under Ship, teamwork under Swarm. The left
+  dock defaults to Chats with the project picker inlined; Explorer is secondary.
+- Fixed a false character-art angle gate on `prop_sheet` prompts: the injected phrase
+  "zero characters or hands" was read as a character request by the image driver,
+  quarantining every reference-guided prop sheet. It is now "no people or hands".
+- Serialized the Antigravity chat tests that share the process-global last-issue slot,
+  removing a parallel-run flake in `tests/v011_agent_agy.rs`.
+
 ## [1.39.1] - 2026-11-28
 
 - taste(audit): the compliance score now uses a **fixed** weighted-penalty budget

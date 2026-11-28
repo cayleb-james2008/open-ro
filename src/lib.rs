@@ -2,6 +2,7 @@
 
 pub mod agent;
 pub mod art_knowledge;
+pub mod asset_forge;
 pub mod assets;
 pub mod audio_library;
 pub mod audio_synth;
@@ -10,6 +11,7 @@ pub mod config;
 pub mod contract;
 pub mod creator_hub;
 pub mod desktop;
+pub mod e2e_dashboard;
 pub mod gui_designer;
 pub mod ideas;
 pub mod image_ops;
@@ -36,6 +38,7 @@ pub mod secrets;
 pub mod server;
 pub mod skills;
 pub mod snapshots;
+pub mod sober_runner;
 pub mod sse;
 pub mod studio_audio;
 pub mod studio_confinement;

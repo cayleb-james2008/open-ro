@@ -19,6 +19,12 @@ use std::time::Duration;
 
 static AGY_ENV_LOCK: Mutex<()> = Mutex::new(());
 
+// One process-global last-issue slot: serialize tests that call chat().
+static AGY_ISSUE_LOCK: Mutex<()> = Mutex::new(());
+fn issue_guard() -> MutexGuard<'static, ()> {
+    AGY_ISSUE_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Serializes every test that reads or mutates `OPENRO_AGY_BIN` and restores the
 /// prior value on drop so parallel tests never leak fake `agy` scripts (#54).
 struct AgyEnvGuard {
@@ -90,6 +96,7 @@ fn msgs() -> Vec<Value> {
 
 #[test]
 fn agy_turn_returns_text_with_no_tool_permissions() {
+    let _issue = issue_guard();
     let dir = scratch("ok");
     let bin = fake_agy(&dir, OK_SCRIPT);
     let sandbox = dir.join("sandbox");
@@ -122,6 +129,7 @@ fn agy_turn_returns_text_with_no_tool_permissions() {
 
 #[test]
 fn quota_refusal_becomes_a_clear_error_with_reset_time() {
+    let _issue = issue_guard();
     let dir = scratch("quota");
     let bin = fake_agy(
         &dir,
@@ -139,6 +147,7 @@ echo '{"event":"result","result":{"status":"ERROR","error":"429 Individual quota
 
 #[test]
 fn empty_answer_and_silent_exit_are_errors_never_empty_text() {
+    let _issue = issue_guard();
     let dir = scratch("empty");
     let bin = fake_agy(&dir, r#"cat >/dev/null
 echo '{"event":"result","result":{"status":"SUCCESS","response":""}}'"#);
@@ -153,6 +162,7 @@ echo '{"event":"result","result":{"status":"SUCCESS","response":""}}'"#);
 
 #[test]
 fn a_hung_agy_is_killed_at_the_timeout() {
+    let _issue = issue_guard();
     let dir = scratch("hang");
     let bin = fake_agy(&dir, "exec sleep 30");
     let model = ModelClient::antigravity(None)
@@ -209,6 +219,7 @@ fn http(port: u16, method: &str, path: &str, body: Option<&str>) -> (u16, Value)
 
 #[test]
 fn model_picker_endpoints_and_persisted_selection() {
+    let _issue = issue_guard();
     let dir = scratch("http");
     let bin = fake_agy(&dir, OK_SCRIPT);
     let _env = AgyEnvGuard::set(&bin);

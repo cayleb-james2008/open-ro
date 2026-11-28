@@ -138,6 +138,8 @@ pub struct Shared {
     runs_worker_started: std::sync::atomic::AtomicBool,
     /// Studio / LocalPlace ScreenGui Designer store (`data_dir/ui/*.screen.json` or in-memory).
     pub gui_store: Mutex<crate::gui_designer::LocalGuiStore>,
+    /// v1.40.0: first-class headless/embedded Sober runner (muted by default).
+    pub sober: Mutex<crate::sober_runner::SoberManager>,
 }
 
 #[derive(Clone, Default)]
@@ -150,7 +152,7 @@ static EPHEMERAL_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU6
 
 fn make_ephemeral_assets_root() -> PathBuf {
     let seq = EPHEMERAL_SEQ.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("openro-mem-{}-{seq}", std::process::id()));
+    let dir = crate::config::scratch_root().join(format!("openro-mem-{}-{seq}", std::process::id()));
     let _ = std::fs::create_dir_all(&dir);
     dir
 }
@@ -218,6 +220,7 @@ impl Shared {
             runs: crate::agent::runs::RunStore::in_memory(),
             runs_worker_started: std::sync::atomic::AtomicBool::new(false),
             gui_store: Mutex::new(crate::gui_designer::LocalGuiStore::in_memory()),
+            sober: Mutex::new(crate::sober_runner::SoberManager::new()),
         })
     }
 
@@ -302,6 +305,7 @@ impl Shared {
             runs,
             runs_worker_started: std::sync::atomic::AtomicBool::new(false),
             gui_store,
+            sober: Mutex::new(crate::sober_runner::SoberManager::new()),
         });
         shared.teamwork.resume_pending_runs(&shared);
         shared
@@ -2144,8 +2148,23 @@ fn handle(
         break 'req_done;
     }
 
+    // v1.40.0 project-scoped unified E2E readiness routes.
+    if try_route_project_e2e(&mut stream, shared, &req, path) {
+        break 'req_done;
+    }
+
     // Gap #92 project-scoped Blender 3D Map & Architecture Kit route.
     if try_route_project_blender(&mut stream, shared, &req, path) {
+        break 'req_done;
+    }
+
+    // v1.40.0 project-scoped headless/embedded Sober runner routes.
+    if try_route_project_sober(&mut stream, shared, &req, path) {
+        break 'req_done;
+    }
+
+    // v1.40.0 project-scoped Asset Forge routes.
+    if try_route_project_forge(&mut stream, shared, &req, path) {
         break 'req_done;
     }
 
@@ -4209,7 +4228,7 @@ fn handle(
                             let proof_root = shared
                                 .active_project_dir()
                                 .or_else(|| shared.data_dir.clone())
-                                .unwrap_or_else(|| std::env::temp_dir().join("openro-sandbox-proofs"));
+                                .unwrap_or_else(|| crate::config::scratch_root().join("openro-sandbox-proofs"));
                             if let Ok(proof_path) =
                                 crate::sandbox::persist_sandbox_proof(&proof_root, idea.id, &sandbox_rep)
                             {
@@ -7150,6 +7169,60 @@ fn try_route_project_studio(
 /// v1.39.0 — universal Game Analyzer & Taste Capture routes.
 /// `POST /api/projects/:id/taste/analyze`, `GET /api/projects/:id/taste/dna`,
 /// `POST /api/projects/:id/taste/audit`.
+/// v1.40.0 — unified five-dimension readiness and store-brief routes.
+/// GET|POST /api/projects/:slug/e2e/{status,grade,next-actions}
+fn try_route_project_e2e(
+    stream: &mut TcpStream,
+    shared: &Shared,
+    req: &Request,
+    path: &str,
+) -> bool {
+    let Some(rest) = path.strip_prefix("/api/projects/") else {
+        return false;
+    };
+    let segs: Vec<&str> = rest.split('/').collect();
+    if segs.len() != 3 || segs[1] != "e2e" {
+        return false;
+    }
+    let id = segs[0];
+    let action = segs[2];
+    if !matches!(action, "status" | "grade" | "next-actions") {
+        return false;
+    }
+    if req.method != "GET" && req.method != "POST" {
+        respond_err(stream, "405 Method Not Allowed", "use GET or POST for this endpoint");
+        return true;
+    }
+    if !host_allowed(&req.host, &[]) {
+        respond_err(
+            stream,
+            "403 Forbidden",
+            "readiness endpoints are only allowed from this machine (loopback)",
+        );
+        return true;
+    }
+    let Some(_proj_dir) = resolve_project_dir(shared, id) else {
+        respond_err(stream, "404 Not Found", &format!("unknown project '{id}'"));
+        return true;
+    };
+    let body: Value = if req.body.is_empty() {
+        json!({})
+    } else {
+        match serde_json::from_slice::<Value>(&req.body) {
+            Ok(v) if v.is_object() => v,
+            _ => {
+                respond_err(stream, "400 Bad Request", "invalid JSON body");
+                return true;
+            }
+        }
+    };
+    match crate::e2e_dashboard::handle_dashboard_action(action, &body) {
+        Ok(v) => respond_json(stream, "200 OK", &v),
+        Err(e) => respond_err(stream, "400 Bad Request", &e),
+    }
+    true
+}
+
 fn try_route_project_taste(
     stream: &mut TcpStream,
     shared: &Shared,
@@ -7308,6 +7381,253 @@ fn try_route_project_blender(
                 "receipt_path": "ops/3d/blender-audit.json",
                 "turntable_dir": "ops/3d/turntables",
             }));
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// v1.40.0 — first-class headless/embedded **Sober** runner routes.
+/// `POST /api/projects/:slug/playtest/sober/{start,stop,screenshot}`,
+/// `GET  /api/projects/:slug/playtest/sober/{logs,status}`.
+///
+/// The runner is muted by default, runs on a private Xvfb display and never touches
+/// the owner's desktop. Every spawned PID is recorded and stopped by exact PID.
+/// v1.40.0 — Asset Forge: reference-blended sheet -> image-to-3D -> Blender polish.
+/// POST /api/projects/:slug/assets/forge/{reference,sheet,mesh,polish,qc,status,approve,reject,manifest}.
+/// Loopback only; child processes are tracked by exact PID inside the core.
+fn try_route_project_forge(
+    stream: &mut TcpStream,
+    shared: &Shared,
+    req: &Request,
+    path: &str,
+) -> bool {
+    let Some(rest) = path.strip_prefix("/api/projects/") else {
+        return false;
+    };
+    let segs: Vec<&str> = rest.split('/').collect();
+    if segs.len() != 4 || segs[1] != "assets" || segs[2] != "forge" {
+        return false;
+    }
+    let id = segs[0];
+    let forge_action = segs[3];
+    if !matches!(
+        forge_action,
+        "reference" | "sheet" | "mesh" | "polish" | "qc" | "status" | "approve" | "reject" | "manifest"
+    ) {
+        return false;
+    }
+    if req.method != "POST" {
+        respond_err(stream, "405 Method Not Allowed", "use POST for this endpoint");
+        return true;
+    }
+    if !host_allowed(&req.host, &[]) {
+        respond_err(
+            stream,
+            "403 Forbidden",
+            "Asset Forge endpoints are only allowed from this machine (loopback)",
+        );
+        return true;
+    }
+    let Some(proj_dir) = resolve_project_dir(shared, id) else {
+        respond_err(stream, "404 Not Found", &format!("unknown project '{id}'"));
+        return true;
+    };
+    let body: Value = if req.body.is_empty() {
+        json!({})
+    } else {
+        match serde_json::from_slice::<Value>(&req.body) {
+            Ok(v) if v.is_object() => v,
+            _ => {
+                respond_err(stream, "400 Bad Request", "invalid JSON body");
+                return true;
+            }
+        }
+    };
+    static FORGE_MANAGER: std::sync::OnceLock<
+        std::sync::Mutex<crate::asset_forge::ForgeManager>,
+    > = std::sync::OnceLock::new();
+    let mgr = FORGE_MANAGER.get_or_init(|| {
+        std::sync::Mutex::new(crate::asset_forge::ForgeManager::new())
+    });
+    let mut guard = match mgr.lock() {
+        Ok(g) => g,
+        Err(_) => {
+            respond_err(stream, "500 Internal Server Error", "forge state lock is unavailable");
+            return true;
+        }
+    };
+    match crate::asset_forge::handle_forge_action(&mut guard, forge_action, &body, &proj_dir) {
+        Ok(value) => respond_json(stream, "200 OK", &value),
+        Err(e) => respond_err(stream, "400 Bad Request", &e),
+    }
+    true
+}
+
+fn try_route_project_sober(
+    stream: &mut TcpStream,
+    shared: &Shared,
+    req: &Request,
+    path: &str,
+) -> bool {
+    let Some(rest) = path.strip_prefix("/api/projects/") else {
+        return false;
+    };
+    let segs: Vec<&str> = rest.split('/').collect();
+    if segs.len() != 4 || segs[1] != "playtest" || segs[2] != "sober" {
+        return false;
+    }
+    let id = segs[0];
+    let sober_action = segs[3];
+    if !matches!(
+        sober_action,
+        "start" | "stop" | "screenshot" | "logs" | "status"
+    ) {
+        return false;
+    }
+    let required_method = if matches!(sober_action, "logs" | "status") {
+        "GET"
+    } else {
+        "POST"
+    };
+    if req.method != required_method {
+        respond_err(
+            stream,
+            "405 Method Not Allowed",
+            &format!("use {required_method} for this endpoint"),
+        );
+        return true;
+    }
+    if !host_allowed(&req.host, &[]) {
+        respond_err(
+            stream,
+            "403 Forbidden",
+            "Sober playtest endpoints are only allowed from this machine (loopback)",
+        );
+        return true;
+    }
+    let Some(proj_dir) = resolve_project_dir(shared, id) else {
+        respond_err(stream, "404 Not Found", &format!("unknown project '{id}'"));
+        return true;
+    };
+    let body: Value = if req.body.is_empty() {
+        json!({})
+    } else {
+        match serde_json::from_slice::<Value>(&req.body) {
+            Ok(v) if v.is_object() => v,
+            _ => {
+                respond_err(stream, "400 Bad Request", "invalid JSON body");
+                return true;
+            }
+        }
+    };
+    match sober_action {
+        "start" => {
+            let request = crate::sober_runner::SoberStartRequest {
+                project: id.to_string(),
+                display: body
+                    .get("display")
+                    .and_then(Value::as_str)
+                    .map(String::from),
+                geometry: body
+                    .get("geometry")
+                    .and_then(Value::as_str)
+                    .map(String::from),
+                audio_mode: body
+                    .get("audio_mode")
+                    .and_then(Value::as_str)
+                    .map(String::from),
+                unmute_requested: body
+                    .get("unmute_requested")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+                place_id: body.get("place_id").and_then(Value::as_str).map(String::from),
+            };
+            let plan = crate::sober_runner::plan_sober_spawn(
+                request.display.as_deref().unwrap_or(""),
+                request.audio_mode.as_deref().unwrap_or("muted"),
+                request.unmute_requested,
+            );
+            let mut mgr = shared.sober.lock().unwrap();
+            if mgr.is_running(id) {
+                respond_err(
+                    stream,
+                    "409 Conflict",
+                    &format!("a Sober run is already active for project '{id}'"),
+                );
+                return true;
+            }
+            match mgr.start(&request) {
+                Ok(session) => {
+                    let status = mgr.status(id);
+                    respond_json(
+                        stream,
+                        "200 OK",
+                        &json!({
+                            "ok": true,
+                            "plan": plan.to_json(),
+                            "pids": session.pids,
+                            "status": serde_json::to_value(&status).unwrap_or(Value::Null),
+                            "display": session.display,
+                            "audio_mode": session.audio_mode,
+                            "muted": session.muted,
+                            "started_at": session.started_at,
+                            "notes": session.notes,
+                        }),
+                    );
+                }
+                Err(e) => respond_err(stream, "400 Bad Request", &e),
+            }
+        }
+        "stop" => {
+            let mut mgr = shared.sober.lock().unwrap();
+            match mgr.stop(id) {
+                Ok(teardown) => {
+                    let gone = teardown.all_gone;
+                    let body = json!({
+                        "ok": gone,
+                        "stopped": teardown.stopped,
+                        "all_gone": teardown.all_gone,
+                        "notes": teardown.notes,
+                    });
+                    respond_json(stream, "200 OK", &body);
+                }
+                Err(e) => respond_err(stream, "400 Bad Request", &e),
+            }
+        }
+        "screenshot" => {
+            let out_path = proj_dir.join(crate::sober_runner::SOBER_ARTIFACT_DIR).join("frame.png");
+            let mut mgr = shared.sober.lock().unwrap();
+            match mgr.screenshot(id, &out_path) {
+                Ok(shot) => {
+                    let rel = crate::sober_runner::SOBER_ARTIFACT_DIR;
+                    respond_json(
+                        stream,
+                        "200 OK",
+                        &json!({
+                            "ok": true,
+                            "path": format!("{rel}/frame.png"),
+                            "abs_path": shot.abs_path,
+                            "width": shot.width,
+                            "height": shot.height,
+                            "tool": shot.tool,
+                            "display": shot.display,
+                            "preview_url": format!(
+                                "/api/projects/{id}/preview?path={rel}/frame.png"
+                            ),
+                        }),
+                    );
+                }
+                Err(e) => respond_err(stream, "400 Bad Request", &e),
+            }
+        }
+        "logs" => {
+            let report = shared.sober.lock().unwrap().logs();
+            respond_json(stream, "200 OK", &report.to_json());
+        }
+        "status" => {
+            let status = shared.sober.lock().unwrap().status(id);
+            respond_json(stream, "200 OK", &serde_json::to_value(&status).unwrap_or(Value::Null));
         }
         _ => return false,
     }
@@ -7954,7 +8274,7 @@ fn handle_studio_embed_transfer(stream: &mut TcpStream, shared: &Arc<Shared>, re
             let base_dir = shared
                 .data_dir
                 .clone()
-                .unwrap_or_else(|| std::env::temp_dir().join("openro-baseplates"));
+                .unwrap_or_else(|| crate::config::scratch_root().join("openro-baseplates"));
             if let Ok(bp) = crate::studio_embed::ensure_blank_baseplate_rbxlx(&base_dir, &shared.game_name) {
                 place_file = Some(bp);
             }
