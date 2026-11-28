@@ -451,8 +451,11 @@ fn mesh_args(plan: &ProviderPlan, input: &Path, out_dir: &Path, remove_bg: bool)
         plan.model.clone(),
         "--mc-resolution".to_string(),
         "128".to_string(),
+        // The local TripoSR venv pairs old trimesh with numpy 2.x; its GLB
+        // exporter calls the removed ndarray.ptp(). OBJ export is stable and
+        // the Blender polish stage consumes it directly.
         "--model-save-format".to_string(),
-        "glb".to_string(),
+        "obj".to_string(),
         "--output-dir".to_string(),
         out_dir.to_string_lossy().to_string(),
     ];
@@ -1070,6 +1073,8 @@ pub fn handle_forge_action(
             let dir = forge_dir(project_dir, &key)?;
             let out_dir = dir.join("mesh");
             std::fs::create_dir_all(&out_dir).map_err(|e| format!("create mesh dir: {e}"))?;
+            // TripoSR writes each image into <output-dir>/<index>/mesh.glb.
+            std::fs::create_dir_all(out_dir.join("0")).map_err(|e| format!("create mesh output dir: {e}"))?;
             let remove_bg = body.get("remove_background").and_then(Value::as_bool).unwrap_or(false);
             let args = mesh_args(&plan, &sheet, &out_dir, remove_bg);
             let log_path = out_dir.join("provider.log");
