@@ -11,7 +11,7 @@ fs.rmSync(OUT, { recursive: true, force: true })
 let crashed = null
 try {
   if (!args.has('--skip-build')) build()
-  for (const step of ['gate', 'replay', ...(args.has('--shots') ? ['shots'] : [])]) {
+  for (const step of ['gate', 'replay', 'v148ui', ...(args.has('--shots') ? ['shots'] : [])]) {
     console.log(`\n== ${step} on ${await start({ fresh: true })}`)
     await import(`./${step}.mjs`)
   }

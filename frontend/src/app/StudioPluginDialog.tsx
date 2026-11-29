@@ -171,13 +171,13 @@ export function StudioPluginDialog({
                       className="bg-surface max-md:min-h-11"
                     >
                       <AtSign className="size-3" strokeWidth={1.5} aria-hidden />
-                      Attach Selection to Copilot
+                      Attach Selection to Chat
                     </Button>
                   )}
                 </div>
                 {status.selection.length === 0 ? (
                   <p className="text-xs text-ink-2">
-                    Select parts or scripts inside Roblox Studio and they appear here for 1-click Copilot context.
+                    Select parts or scripts inside Roblox Studio and they appear here for 1-click Chat context.
                   </p>
                 ) : (
                   <div className="flex flex-wrap gap-1.5">

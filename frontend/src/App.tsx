@@ -119,7 +119,7 @@ import {
   type TemplateProof,
   type WorkspaceMode,
 } from "./app/data";
-import { CopilotComposer } from "./app/CopilotComposer";
+import { ChatComposer } from "./app/ChatComposer";
 import { analyzePlaceLuau, computePlaceDiff, type LuauDiagnostic } from "./app/luauAudit";
 import { useShip } from "./app/ship/useShip";
 import {
@@ -137,11 +137,26 @@ import {
   type WorkspaceLighting,
   type WorkspaceMeshEntry,
 } from "./app/ship/api";
-import { SwarmBoard, type SwarmBoardSnapshot } from "./app/SwarmBoard";
+import { type SwarmBoardSnapshot } from "./app/SwarmBoard";
+import { SwarmWorkspacePanel } from "./app/SwarmWorkspacePanel";
 import { AgentRunsPanel } from "./app/AgentRunsPanel";
 import { LeftExplorerTree, StudioChip } from "./app/Shelf";
 import { StudioBottomDrawer, type BottomDrawerTab } from "./app/StudioBottomDrawer";
 import { ProjectSwitcher } from "./app/shell/ProjectSwitcher";
+import { ZengoModelPicker, type ZengoProviderId, type ZengoProviderStatus, type ReasoningEffort } from "./app/ZengoModelPicker";
+import { PlaceIdAnalyzerPanel, type PlaceResolution, type ReferenceThumbnail, type TasteBlueprintSummary } from "./app/PlaceIdAnalyzerPanel";
+import { RobloxAdsPanel } from "./app/RobloxAdsPanel";
+import { LiveOpsPanelV148 } from "./app/LiveOpsPanelV148";
+import {
+  V148_CAMPAIGNS,
+  V148_CREATIVES,
+  V148_LIVEOPS_GRADES,
+  V148_LIVEOPS_INTAKE,
+  V148_LIVEOPS_PATCH,
+  V148_LIVEOPS_ROLLBACK,
+  V148_LIVEOPS_STAGES,
+  V148_ZENGO_STATUS,
+} from "./app/v148Fixtures";
 
 type CenterTab = "studio" | "swarm" | "assets" | "ship";
 type AssetsView = "assets" | "forge" | "screens";
@@ -377,7 +392,7 @@ export function App() {
     (window as ShellWindow).openroSetTheme?.(t);
   };
 
-  // < 1100px uses compact Vaul drawer + Studio | Copilot tab switcher so 390x844 has 0px overflow.
+  // < 1100px uses compact Vaul drawer + Studio | Chat tab switcher so 390x844 has 0px overflow.
   const narrow = useMedia("(max-width: 1099px)");
 
   const [chats, setChats] = useState<ChatList | null>(null);
@@ -407,7 +422,7 @@ export function App() {
     } catch {}
     return "studio";
   });
-  const [shipView, setShipView] = useState<"ship" | "readiness">("ship");
+  const [shipView, setShipView] = useState<"ship" | "readiness" | "growth">("ship");
   const [assetsView, setAssetsView] = useState<AssetsView>("assets");
   const [codeDiffOpen, setCodeDiffOpen] = useState(false);
   const codeDiffDialogRef = useRef<HTMLDialogElement>(null);
@@ -437,7 +452,7 @@ export function App() {
   });
   const [bottomDrawerOpen, setBottomDrawerOpen] = useState(false);
   const [bottomDrawerTab, setBottomDrawerTab] = useState<BottomDrawerTab>("console");
-  const [mobilePane, setMobilePane] = useState<"studio" | "copilot">("copilot");
+  const [mobilePane, setMobilePane] = useState<"studio" | "chat">("chat");
   const [menuOpen, setMenuOpen] = useState(false);
 
   // Dialogs
@@ -494,8 +509,90 @@ export function App() {
     });
   }, [startersOpen, paletteOpen, snapshotsOpen, toolLibraryOpen, pluginDialogOpen, settingsOpen, wizardOpen, twoWaySyncOpen]);
 
-  // Studio Copilot Modes, Proposals & Diffs
-  const [composerMode, setComposerMode] = useState<ComposerMode>("swarm");
+  // Studio Chat Modes, Proposals & Diffs
+  const [composerMode, setComposerMode] = useState<ComposerMode>("agent");
+  // v1.49.0: live redacted Zen/Go status; fixture is only a fallback for offline/E2E.
+  const [zengoProviders, setZengoProviders] = useState<ZengoProviderStatus[]>([V148_ZENGO_STATUS]);
+  const [zengoProvider, setZengoProvider] = useState<ZengoProviderId>("opencode");
+  const [zengoEffort, setZengoEffort] = useState<ReasoningEffort>("high");
+  const [placeResolution, setPlaceResolution] = useState<PlaceResolution | null>(null);
+  const [placeBlueprint, setPlaceBlueprint] = useState<TasteBlueprintSummary | null>(null);
+  const [placeThumbs, setPlaceThumbs] = useState<ReferenceThumbnail[]>([]);
+  const [placeBusy, setPlaceBusy] = useState(false);
+  const [placeError, setPlaceError] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void read<{ providers?: ZengoProviderStatus[] }>("/api/zengo/status")
+      .then((r) => {
+        if (alive && Array.isArray(r.providers) && r.providers.length) {
+          setZengoProviders(r.providers.filter((p) => p && typeof p.provider === "string"));
+        }
+      })
+      .catch(() => {});
+    void read<{ base_url?: string }>("/api/config")
+      .then((cfg) => {
+        if (!alive) return;
+        // The snapshot reports the active OpenAI-shaped provider; the saved
+        // Zen/Go choice is visible in the inference base URL.
+        if (cfg.base_url?.includes("/inference/go/")) setZengoProvider("opencode-go");
+        else if (cfg.base_url?.includes("/inference/openai/")) setZengoProvider("opencode");
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  const analyzePlace = useCallback(async (placeId: string) => {
+    setPlaceBusy(true);
+    setPlaceError(null);
+    try {
+      const parsed = await post<Record<string, any>>("/api/place/parse", { reference: placeId });
+      if (parsed.ok === false) throw new Error(String(parsed.error || "Could not read that place"));
+      const res = await post<Record<string, any>>(
+        "/api/projects/" + encodeURIComponent(shipActiveIdRef.current || "") + "/reference/analyze",
+        { reference: placeId },
+      );
+      if (res.ok === false) throw new Error(String(res.error || "Could not analyze that place"));
+      const bp = (res.blueprint || {}) as Record<string, any>;
+      setPlaceResolution({
+        placeId: String(res.place_id || placeId),
+        universeId: res.universe_id ? String(res.universe_id) : null,
+        name: String(res.name || "Reference game"),
+      });
+      setPlaceBlueprint({
+        headline: String(bp.measurement || "Measured from downloaded reference thumbnails"),
+        signals: ([...(bp.ui || []), ...(bp.core_loop || [])] as string[]).slice(0, 4),
+        confidence: "high",
+      });
+      setPlaceThumbs(((res.image_paths || []) as string[]).map((path) => ({ path })));
+      toast.success("Reference measured: " + String(res.downloaded_images || 0) + " thumbnails saved");
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Could not analyze that place";
+      setPlaceError(message);
+      toast.error(message);
+    } finally {
+      setPlaceBusy(false);
+    }
+  }, []);
+  const zengoStatus = zengoProviders.find((p) => p.provider === zengoProvider) ?? V148_ZENGO_STATUS;
+  const selectZengoProvider = useCallback(async (next: ZengoProviderId) => {
+    setZengoProvider(next);
+    try {
+      const cfg = await post<{ ok?: boolean; error?: string }>("/api/config", {
+        provider: next,
+        base_url: "",
+        model_id: "hy4-flash-free",
+      });
+      if (cfg.ok === false) throw new Error(cfg.error || "config rejected");
+      await post("/api/zengo/config", { provider: next, model: "hy4-flash-free", effort: zengoEffort });
+      toast.success(next === "opencode" ? "Model: Zen / hy4-flash-free" : "Model: Go / hy4-flash-free");
+    } catch {
+      toast.error("Could not switch the Zen/Go model.");
+    }
+  }, [zengoEffort]);
+  const selectZengoEffort = useCallback((next: ReasoningEffort) => {
+    setZengoEffort(next);
+    void post("/api/zengo/config", { provider: zengoProvider, model: "hy4-flash-free", effort: next })
+      .catch(() => toast.error("Could not save reasoning effort."));
+  }, [zengoProvider]);
   const [swarmRunId, setSwarmRunId] = useState<string | null>(() => {
     try {
       return new URLSearchParams(window.location.search).get("id");
@@ -1197,7 +1294,7 @@ export function App() {
     };
   }, [publishLiveFrame, refreshPlace, v070Ready]);
 
-  // Auto-scroll right Copilot thread on new messages
+  // Auto-scroll right Chat thread on new messages
   const prevChatRef = useRef<string | null>(null);
   const prevLenRef = useRef(0);
   useEffect(() => {
@@ -1637,8 +1734,11 @@ export function App() {
     e.preventDefault();
     const trimmed = text.trim();
     if (!trimmed) return;
-    if (composerMode === "swarm" && !isBrowserEngine) {
-      void planDefaultSwarm(trimmed);
+    if (/^\/swarm\b/i.test(trimmed)) {
+      const goal = trimmed.replace(/^\/swarm\s*/i, "").trim();
+      if (!goal) { toast.info("Add a goal after /swarm, for example: /swarm build an anime egg game"); return; }
+      setText("");
+      void planDefaultSwarm(goal);
       return;
     }
     void submitPromptText(text, true);
@@ -3049,9 +3149,9 @@ export function App() {
       setToolLibraryOpen(false);
       setMenuOpen(false);
       setRightDockCollapsed(false);
-      setMobilePane("copilot");
+      setMobilePane("chat");
       requestAnimationFrame(() => inputRef.current?.focus());
-      toast.success(`Loaded ${nicheName} pitch into Copilot composer`);
+      toast.success(`Loaded ${nicheName} pitch into Chat composer`);
     },
     [activeId],
   );
@@ -3380,6 +3480,22 @@ export function App() {
 
           <div className="flex flex-wrap items-center gap-1.5">
             <Button
+              variant="ghost"
+              size="xs"
+              onClick={() => { setCenterTab("ship"); setShipView("growth"); setMobilePane("studio"); }}
+              className="min-h-11 text-sm"
+            >
+              Growth
+            </Button>
+            <Button
+              variant="ghost"
+              size="xs"
+              onClick={() => { setCenterTab("ship"); setShipView("growth"); setMobilePane("studio"); }}
+              className="min-h-11 text-sm"
+            >
+              Ads
+            </Button>
+            <Button
               variant="outline"
               size="xs"
               data-studio-sync-toolbar-btn
@@ -3480,37 +3596,15 @@ export function App() {
           {centerTab === "studio" ? (
             <SoberPanel projectId={ship.activeId} />
           ) : centerTab === "swarm" ? (
-            <div className="flex min-h-0 flex-1 flex-col gap-2" data-swarm-panel>
-              <div className="flex flex-none flex-wrap items-center gap-1.5" role="group" aria-label="Swarm board actions">
-                <Button
-                  variant="outline"
-                  size="xs"
-                  onClick={() => { if (swarmRunId) void tickDefaultSwarm(swarmRunId); else toast.info("Send a chat message to start a swarm."); }}
-                  className="min-h-11 text-sm"
-                >
-                  Check progress
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  disabled={!swarmBoard?.briefs.some((b) => b.status !== "verified")}
-                  onClick={() => {
-                    const brief = swarmBoard?.briefs.find((b) => b.status !== "verified");
-                    if (swarmRunId && brief) void bounceDefaultBrief(brief.id, "Needs another pass");
-                  }}
-                  className="min-h-11 text-sm"
-                >
-                  Request rework
-                </Button>
-                {swarmRunId && (
-                  <Button variant="ghost" size="xs" onClick={() => void dissolveDefaultSwarm(swarmRunId)} className="min-h-11 text-sm">
-                    Close team
-                  </Button>
-                )}
-              </div>
-              <div className="min-h-0 flex-1 overflow-y-auto swarm-board-region">
-                <SwarmBoard snapshot={swarmBoard} onPost={(text) => void postDefaultBoard(text)} />
-              </div>
+            <div className="flex min-h-0 flex-1 flex-col" data-swarm-panel>
+              <SwarmWorkspacePanel
+                snapshot={swarmBoard}
+                busy={swarmBusy}
+                onPost={(text) => void postDefaultBoard(text)}
+                onTick={() => { if (swarmRunId) void tickDefaultSwarm(swarmRunId); else toast.info("Send /swarm in the main chat to start a team."); }}
+                onBounce={(id, note) => { if (swarmRunId) void bounceDefaultBrief(id, note); }}
+                onDissolve={() => { if (swarmRunId) void dissolveDefaultSwarm(swarmRunId); }}
+              />
             </div>
           ) : centerTab === "assets" ? (
             assetsView === "screens" ? (
@@ -3527,34 +3621,59 @@ export function App() {
                 <AssetForgePanel projectId={ship.activeId} />
               </div>
             ) : (
+              <div className="flex min-h-0 flex-1 flex-col gap-2">
+                <div className="max-h-[38%] min-h-0 shrink-0 overflow-y-auto">
+                  <PlaceIdAnalyzerPanel resolution={placeResolution} blueprint={placeBlueprint} thumbnails={placeThumbs} error={placeError} busy={placeBusy} onAnalyze={(v) => void analyzePlace(v)} />
+                </div>
+                <ShipPanel
+                  ship={ship}
+                  studioOk={studioOk}
+                  place={place}
+                  initialSection="assets"
+                  onOpenProjects={() => setProjectsOpen(true)}
+                  onOpenSettings={() => setSettingsOpen(true)}
+                  onInstalledMonetization={() => { void refreshPlace(); }}
+                  onRunPlaytest={() => handleRunStudioPlaytest()}
+                  onOpenCodeDiff={(p) => handleOpenScriptInCodeDiff(p)}
+                />
+              </div>
+            )
+          ) : shipView === "readiness" ? (
+            <div className="flex min-h-0 flex-1 flex-col gap-2">
+              <E2EDashboardPanel projectId={ship.activeId} />
+            </div>
+          ) : shipView === "growth" ? (
+            <div className="flex min-h-0 flex-1 flex-col gap-2">
+              <div role="note" className="shrink-0 rounded-card border border-pill-warn-fg/30 bg-pill-warn-bg px-3 py-2 text-sm font-medium text-pill-warn-fg">
+                DRY RUN / SPEND LOCKED - drafts and estimates only. Live spend needs explicit owner approval.
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto">
+                <RobloxAdsPanel campaigns={V148_CAMPAIGNS} creatives={V148_CREATIVES} />
+              </div>
+            </div>
+          ) : (
+            <div className="flex min-h-0 flex-1 flex-col gap-2">
+              <div className="max-h-[38%] min-h-0 shrink-0 overflow-y-auto">
+                <LiveOpsPanelV148
+                  intake={V148_LIVEOPS_INTAKE}
+                  grades={V148_LIVEOPS_GRADES}
+                  patchPlan={V148_LIVEOPS_PATCH}
+                  stages={V148_LIVEOPS_STAGES}
+                  rollback={V148_LIVEOPS_ROLLBACK}
+                />
+              </div>
               <ShipPanel
                 ship={ship}
                 studioOk={studioOk}
                 place={place}
-                initialSection="assets"
+                initialSection={shipSection}
                 onOpenProjects={() => setProjectsOpen(true)}
                 onOpenSettings={() => setSettingsOpen(true)}
                 onInstalledMonetization={() => { void refreshPlace(); }}
                 onRunPlaytest={() => handleRunStudioPlaytest()}
                 onOpenCodeDiff={(p) => handleOpenScriptInCodeDiff(p)}
               />
-            )
-          ) : shipView === "readiness" ? (
-            <div className="flex min-h-0 flex-1 flex-col gap-2">
-              <E2EDashboardPanel projectId={ship.activeId} />
             </div>
-          ) : (
-            <ShipPanel
-              ship={ship}
-              studioOk={studioOk}
-              place={place}
-              initialSection={shipSection}
-              onOpenProjects={() => setProjectsOpen(true)}
-              onOpenSettings={() => setSettingsOpen(true)}
-              onInstalledMonetization={() => { void refreshPlace(); }}
-              onRunPlaytest={() => handleRunStudioPlaytest()}
-              onOpenCodeDiff={(p) => handleOpenScriptInCodeDiff(p)}
-            />
           )}
         </Suspense>
         </PanelErrorBoundary>
@@ -3628,13 +3747,13 @@ export function App() {
   };
 
   // Central Focused Agent / Plan / Ask Thread
-  const centerCopilot = (
+  const centerChat = (
     <main
-      aria-label="OpenRO Studio Copilot"
-      data-ropilot-copilot
+      aria-label="OpenRO Studio Chat"
+      data-ropilot-chat
       className="flex min-h-0 min-w-0 flex-1 flex-col bg-canvas text-ink"
     >
-      {/* Copilot Header */}
+      {/* Chat Header */}
       <div className="flex h-10 flex-none items-center justify-between gap-2 border-b border-hairline bg-surface px-3.5 max-md:h-12">
         <div className="flex min-w-0 items-center gap-2">
           <Sparkles className="size-4 shrink-0 text-blue" strokeWidth={1.5} aria-hidden />
@@ -3708,7 +3827,7 @@ export function App() {
             </Button>
           </div>
         ) : !hasConversation && proposals.length === 0 ? (
-          <div className="mx-auto my-auto flex w-full max-w-[680px] flex-col items-center justify-center gap-5 py-6 text-center" data-copilot-welcome>
+          <div className="mx-auto my-auto flex w-full max-w-[680px] flex-col items-center justify-center gap-5 py-6 text-center" data-chat-welcome>
             <div className="flex flex-col items-center gap-2">
               <span className="grid size-10 place-items-center rounded-xl border border-hairline bg-surface">
                 <OpenRoLogo className="size-7" />
@@ -3821,8 +3940,10 @@ export function App() {
         />
       )}
 
-      {/* Docked Copilot Composer */}
-      <CopilotComposer
+      {/* One-time account setup + model selector live in the main chat. */}
+      <div className="flex flex-wrap items-center gap-2 px-3 pb-2"><Button size="xs" variant="outline" onClick={() => setSettingsOpen(true)}>Connect Roblox</Button><Button size="xs" variant="ghost" onClick={() => setToolLibraryOpen(true)}>Library &amp; tools</Button><div className="min-w-0 flex-1"><ZengoModelPicker status={zengoStatus} provider={zengoProvider} effort={zengoEffort} onProviderChange={(v) => void selectZengoProvider(v)} onEffortChange={selectZengoEffort} /></div></div>
+      {/* Docked Chat Composer */}
+      <ChatComposer
         text={text}
         onTextChange={setText}
         inputRef={inputRef}
@@ -3859,7 +3980,7 @@ export function App() {
     <div
       className="relative flex h-dvh min-h-0 w-full flex-col overflow-hidden bg-canvas text-ink"
       data-app="openro"
-      data-ide-layout="studio-copilot-3pane"
+      data-ide-layout="studio-chat-3pane"
       onDragOver={onAppDragOver}
       onDragLeave={onAppDragLeave}
       onDrop={onAppDrop}
@@ -3984,15 +4105,15 @@ export function App() {
 
         <div className="flex shrink-0 items-center gap-1.5">
           {narrow && (
-            <SegmentedControl aria-label="Switch Copilot or Workbench view" size="sm" className="max-md:p-0">
+            <SegmentedControl aria-label="Switch Chat or Workbench view" size="sm" className="max-md:p-0">
               <SegmentedControlItem
-                data-checked={mobilePane === "copilot" ? "" : undefined}
-                aria-pressed={mobilePane === "copilot"}
-                onClick={() => setMobilePane("copilot")}
+                data-checked={mobilePane === "chat" ? "" : undefined}
+                aria-pressed={mobilePane === "chat"}
+                onClick={() => setMobilePane("chat")}
                 className="gap-1 max-md:!h-11 max-md:px-2.5"
               >
                 <Sparkles className="size-3.5" strokeWidth={1.5} aria-hidden />
-                <span>Copilot</span>
+                <span>Chat</span>
               </SegmentedControlItem>
               <SegmentedControlItem
                 data-checked={mobilePane === "studio" ? "" : undefined}
@@ -4147,7 +4268,7 @@ export function App() {
       />
       {update.show && <UpdateStrip u={update} />}
 
-      {/* Main 3-Pane Studio Copilot IDE */}
+      {/* Main 3-Pane Studio Chat IDE */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* Pane 1: Collapsible Left Project / Explorer / Chats Rail */}
         <AnimatePresence initial={false}>
@@ -4165,8 +4286,8 @@ export function App() {
           )}
         </AnimatePresence>
 
-        {/* Pane 2: Focused Central Copilot Thread */}
-        {(!narrow || mobilePane === "copilot") && centerCopilot}
+        {/* Pane 2: Focused Central Chat Thread */}
+        {(!narrow || mobilePane === "chat") && centerChat}
 
         {/* Pane 3: Tabbed Right Studio Workbench */}
         {!narrow ? (
@@ -4291,7 +4412,7 @@ export function App() {
               onRefreshStatus={() => refreshPluginStatus(true)}
               onAttachSelection={(paths) => {
                 for (const p of paths) handleAddContextPath(p);
-                toast.success(`Attached ${paths.length} selected Studio item(s) to Copilot`);
+                toast.success(`Attached ${paths.length} selected Studio item(s) to Chat`);
                 setPluginDialogOpen(false);
               }}
             />
@@ -4373,7 +4494,8 @@ export function App() {
                   if (noKey) noKey.hidden = true;
                 }
               }}
-            />
+            >
+            </SettingsDialog>
           </Suspense>
         )}
         {(wizardOpen || openedDialogs.wizard) && (

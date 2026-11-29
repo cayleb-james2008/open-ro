@@ -23,6 +23,28 @@ pub const EFFORT_CONFIG_KEY: &str = "reasoningEffort";
 pub const ZEN_SOURCE_LABEL: &str = "OpenCode Zen";
 pub const GO_SOURCE_LABEL: &str = "OpenCode Go";
 
+/// Real OpenAI-compatible base URLs. Cross-checked against the installed
+/// OpenCode binary (contains `zen/go/v1`), the local config provider name,
+/// and OpenCode's published inference docs (external text; untrusted but
+/// consistent with the published model table). The old `zen/...` paths are
+/// retired; free chat models live under `/inference/openai/v1`.
+pub const ZEN_BASE_URL: &str = "https://opencode.ai/inference/openai/v1";
+pub const GO_BASE_URL: &str = "https://opencode.ai/inference/go/openai/v1";
+
+/// Local OpenCode CLI fallback marker. Hosted inference can be blocked by an
+/// upstream bot gate (Cloudflare 1010); the installed CLI authenticates with
+/// the same saved credential and never exposes it to OpenRO.
+pub const CLI_BASE_URL: &str = "opencode-cli://local";
+
+/// Provider id -> real HTTP base. No credential value is involved.
+pub fn base_url_for_provider(provider_id: &str) -> Option<&'static str> {
+    match provider_id {
+        ZEN_PROVIDER_ID => Some(ZEN_BASE_URL),
+        GO_PROVIDER_ID => Some(GO_BASE_URL),
+        _ => None,
+    }
+}
+
 /// Credential KEY NAMES we recognise. Only names are checked, never values.
 const CREDENTIAL_KEY_NAMES: [&str; 4] = ["key", "access", "refresh", "token"];
 
@@ -165,6 +187,23 @@ fn has_credential_keys(text: &str, provider_id: &str) -> bool {
     })
 }
 
+/// Read ONE credential VALUE for a provider from auth-store text. Private to
+/// this module: the value goes straight into a request header. It is never
+/// logged, serialized, embedded in an error, or stored in a public type.
+fn credential_value_from_text(text: &str, provider_id: &str) -> Option<String> {
+    let val: serde_json::Value = serde_json::from_str(text).ok()?;
+    let entry = val.get(provider_id)?.as_object()?;
+    for name in CREDENTIAL_KEY_NAMES {
+        if let Some(value) = entry.get(name).and_then(|v| v.as_str()) {
+            let trimmed = value.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
+}
+
 /// Discover both providers from auth-store text. Total: malformed JSON or an
 /// absent provider yields connected false and never panics.
 pub fn discover_from_text(text: &str) -> Vec<ProviderStatus> {
@@ -184,6 +223,42 @@ pub fn discover_from_path(path: &Path) -> Vec<ProviderStatus> {
 /// Discover from the environment-resolved auth store.
 pub fn discover() -> Vec<ProviderStatus> {
     discover_from_path(&auth_store_path())
+}
+
+/// Build a real HTTP model client entirely from auth-store text. Used by the
+/// live wiring and by loopback mock-server tests with fake text only. The
+/// credential value leaves this module only inside the client's private
+/// request header; status/Debug/serde surfaces stay names-only.
+pub fn client_from_auth_text(
+    provider_id: &str,
+    effort: Effort,
+    auth_text: &str,
+) -> Option<crate::model::ModelClient> {
+    let base = base_url_for_provider(provider_id)?;
+    if !has_credential_keys(auth_text, provider_id) {
+        return None;
+    }
+    let key = credential_value_from_text(auth_text, provider_id)?;
+    Some(
+        crate::model::ModelClient::new(
+            base.to_string(),
+            TARGET_MODEL_ID.to_string(),
+            Some(key),
+        )
+        .with_effort(effort.as_str())
+        .with_opencode_cli_fallback(),
+    )
+}
+
+/// Same wiring from the environment-resolved auth store. A missing,
+/// unreadable or malformed store fails closed (None) without surfacing any
+/// text derived from a credential value.
+pub fn client_from_store(
+    provider_id: &str,
+    effort: Effort,
+) -> Option<crate::model::ModelClient> {
+    let text = std::fs::read_to_string(auth_store_path()).unwrap_or_default();
+    client_from_auth_text(provider_id, effort, &text)
 }
 
 /// Redaction helper: accepts a borrowed credential and returns a constant

@@ -11,14 +11,17 @@
 //!   hosts below and sends NO auth token, cookie or secret: public metadata only.
 //! - Best effort metadata: the public games endpoint may return data: [] or
 //!   empty strings. Empty stays empty (never invented), with a note.
-//! - Thumbnails are NOT downloaded here. reference_thumbnail_path gives the
-//!   local path where a caller MUST save each downloaded thumbnail: visual
-//!   grading needs real local pixels, not a URL.
+//! - Since v1.49.0, `download_and_analyze` fetches bounded public-CDN PNGs into
+//!   `<project>/art/reference/` through the injected fetcher, then runs OpenRO's
+//!   real taste analyzer on those local bytes. `reference_thumbnail_path` remains
+//!   the legacy metadata-only helper and never downloads anything.
 
+use crate::taste::dna::TasteDna;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::fmt;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -33,6 +36,14 @@ pub const THUMBNAIL_QUERY: &str =
 pub const ANALYZER_VERSION: &str = "openro-place-analyzer/1.48.0";
 /// A taste::dna::Reference kind the existing schema already accepts.
 pub const DNA_REFERENCE_KIND: &str = "roblox_universe";
+/// Project-relative directory that receives downloaded public reference pixels.
+pub const REFERENCE_ART_REL: &str = "art/reference";
+/// Hard cap on bytes accepted from one image response (8 MiB).
+pub const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
+/// Hard cap on decoded pixels, so a small IHDR cannot allocate a huge buffer.
+pub const MAX_IMAGE_PIXELS: u64 = 8_000_000;
+/// Hard cap on images fetched in one run (icon + up to six thumbnails).
+pub const MAX_IMAGE_COUNT: usize = 7;
 
 /// Typed failures. Junk references are always InvalidReference; transport /
 /// resolution failures stay distinct so a caller can retry or fail closed.
@@ -86,6 +97,46 @@ pub fn is_public_roblox_url(url: &str) -> bool {
         host,
         "apis.roblox.com" | "games.roblox.com" | "thumbnails.roblox.com"
     )
+}
+
+/// Only public Roblox image CDNs may be fetched. A URL from the metadata API is
+/// untrusted data: arbitrary hosts, credentials, fragments and control characters
+/// are refused before any request is built. Only HTTPS is accepted.
+pub fn is_public_roblox_asset_url(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    if rest.is_empty()
+        || rest.starts_with("//")
+        || rest.contains('@')
+        || rest.contains('#')
+        || rest.contains("..")
+        || rest
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control())
+    {
+        return false;
+    }
+    let host = rest
+        .split(|c| c == '/' || c == '?')
+        .next()
+        .unwrap_or("");
+    matches!(
+        host,
+        "thumbnails.roblox.com" | "tr.rbxcdn.com" | "thumbnails.rbxcdn.com"
+    ) || host.ends_with(".rbxcdn.com")
+}
+
+/// Defense-in-depth project-id gate used by the v1.49 routes before resolving a
+/// project directory. Mirrors `server::is_valid_project_slug`: numeric/ASCII
+/// slug only, so `..`, `/`, URL-encoding and absolute paths cannot reach a
+/// filesystem lookup.
+pub fn is_safe_project_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 96
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 /// Extract digits at the start of the input, requiring a positive u64. Returns
@@ -226,12 +277,24 @@ fn thumbnails_url(universe_id: u64) -> String {
 /// sees a transport client and tests inject a deterministic fake.
 pub trait PlaceFetcher {
     fn fetch_json(&self, url: &str) -> Result<Value, AnalyzerError>;
+
+    /// Fetch bounded raw bytes for a public image URL. The default refuses so a
+    /// metadata-only test fake never accidentally becomes a network client.
+    fn fetch_bytes(&self, url: &str, max_bytes: usize) -> Result<Vec<u8>, AnalyzerError> {
+        let _ = (url, max_bytes);
+        Err(AnalyzerError::Resolution(
+            "asset download is not supported by this fetcher".to_string(),
+        ))
+    }
 }
 
 /// Real public-endpoint fetcher. No token, cookie or Authorization header is
 /// ever sent; only Accept and a plain User-Agent are set.
 pub struct UreqPlaceFetcher {
     agent: ureq::Agent,
+    /// Separate client with redirects disabled: a CDN 302 must not bypass the
+    /// asset host allowlist.
+    asset_agent: ureq::Agent,
 }
 
 impl Default for UreqPlaceFetcher {
@@ -242,12 +305,18 @@ impl Default for UreqPlaceFetcher {
 
 impl UreqPlaceFetcher {
     pub fn new(timeout: Duration) -> Self {
-        let agent = ureq::AgentBuilder::new()
-            .timeout_connect(timeout.min(Duration::from_secs(5)))
-            .timeout_read(timeout)
-            .timeout(timeout)
-            .build();
-        UreqPlaceFetcher { agent }
+        let builder = || {
+            ureq::AgentBuilder::new()
+                .timeout_connect(timeout.min(Duration::from_secs(5)))
+                .timeout_read(timeout)
+                .timeout(timeout)
+        };
+        let agent = builder().build();
+        let asset_agent = builder().redirects(0).build();
+        UreqPlaceFetcher {
+            agent,
+            asset_agent,
+        }
     }
 }
 
@@ -268,6 +337,33 @@ impl PlaceFetcher for UreqPlaceFetcher {
         response
             .into_json()
             .map_err(|e| AnalyzerError::Resolution(format!("invalid JSON from {url}: {e}")))
+    }
+
+    fn fetch_bytes(&self, url: &str, max_bytes: usize) -> Result<Vec<u8>, AnalyzerError> {
+        if !is_public_roblox_asset_url(url) {
+            return Err(AnalyzerError::Resolution(format!(
+                "refusing non-public Roblox asset URL: {url}"
+            )));
+        }
+        let response = self
+            .asset_agent
+            .get(url)
+            .set("Accept", "image/png")
+            .set("User-Agent", concat!("OpenRO/", env!("CARGO_PKG_VERSION")))
+            .call()
+            .map_err(|e| AnalyzerError::Resolution(format!("GET {url} failed: {e}")))?;
+        let mut bytes = Vec::new();
+        response
+            .into_reader()
+            .take(max_bytes.saturating_add(1) as u64)
+            .read_to_end(&mut bytes)
+            .map_err(|e| AnalyzerError::Resolution(format!("read {url} failed: {e}")))?;
+        if bytes.len() > max_bytes {
+            return Err(AnalyzerError::Resolution(format!(
+                "asset from {url} exceeds the {max_bytes} byte limit"
+            )));
+        }
+        Ok(bytes)
     }
 }
 
@@ -525,6 +621,305 @@ pub fn analyze_reference<F: PlaceFetcher + ?Sized>(
         gamepasses: vec![CatalogPlaceholder::placeholder("gamepass")],
         blueprint,
         notes,
+    })
+}
+
+// --------------------------------------------------------- v1.49 measure the pixels
+
+/// One verified PNG saved inside the project.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DownloadedReference {
+    pub rel_path: String,
+    pub source_url: String,
+    pub bytes: usize,
+    pub sha256: String,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Result of a measured reference run: real DNA on disk plus an actionable
+/// blueprint derived from measured tokens, never a metadata-only guess.
+#[derive(Clone, Debug)]
+pub struct ReferenceAnalysis {
+    pub dna: TasteDna,
+    pub downloaded: Vec<DownloadedReference>,
+    pub blueprint: Value,
+    pub warnings: Vec<String>,
+}
+
+/// Bound free text from a public API before it reaches an artifact or a reply.
+pub fn brief_public(s: &str, max: usize) -> String {
+    let t = s.trim();
+    if t.chars().count() <= max {
+        return t.to_string();
+    }
+    format!("{}...", t.chars().take(max).collect::<String>())
+}
+
+fn png_header_dims(bytes: &[u8]) -> Result<(u32, u32), AnalyzerError> {
+    let bad = |why: &str| {
+        AnalyzerError::Resolution(format!("downloaded asset is not a usable PNG: {why}"))
+    };
+    if bytes.len() < 24 || &bytes[..8] != b"\x89PNG\r\n\x1a\n" || &bytes[12..16] != b"IHDR" {
+        return Err(bad("bad signature or IHDR"));
+    }
+    let w = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+    let h = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+    if w == 0 || h == 0 {
+        return Err(bad("zero dimension"));
+    }
+    if (w as u64).saturating_mul(h as u64) > MAX_IMAGE_PIXELS {
+        return Err(bad("dimensions exceed the decoded pixel budget"));
+    }
+    Ok((w, h))
+}
+
+fn write_png(path: &Path, bytes: &[u8]) -> Result<(), AnalyzerError> {
+    if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(AnalyzerError::Resolution(
+            "refusing to write a reference through a symlink".to_string(),
+        ));
+    }
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("asset.png");
+    let tmp = path.with_file_name(format!(".{name}.openro-tmp.{}", std::process::id()));
+    if std::fs::symlink_metadata(&tmp).is_ok() {
+        return Err(AnalyzerError::Resolution(
+            "refusing to reuse a reference temp file".to_string(),
+        ));
+    }
+    std::fs::write(&tmp, bytes)
+        .map_err(|e| AnalyzerError::Resolution(format!("write reference: {e}")))?;
+    if let Err(e) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(AnalyzerError::Resolution(format!("commit reference: {e}")));
+    }
+    Ok(())
+}
+
+/// Turn measured DNA tokens into an executable blueprint. Every number and hex
+/// here came from real downloaded PNG bytes; rules that pixels cannot reveal
+/// (economy, game loop) are explicit playtest actions, not invented facts.
+pub fn measured_blueprint(
+    universe_id: u64,
+    place_id: Option<u64>,
+    meta: &PublicGameMeta,
+    dna: &TasteDna,
+    downloaded: &[DownloadedReference],
+    warnings: &[String],
+) -> Value {
+    let vp = dna.scale.reference_viewport;
+    let core_loop = vec![
+        "Public thumbnails cannot reveal rules: playtest the reference before committing a loop."
+            .to_string(),
+        format!(
+            "Build one short observable loop (start, reward, reset) on the measured {}x{} HUD viewport.",
+            vp[0], vp[1]
+        ),
+        format!(
+            "Give every primary action a >= {}px hit target and wire it to the measured hover/press tweens.",
+            dna.scale.min_hit_px
+        ),
+    ];
+    let economy = vec![
+        "Economy values are not measurable from public images: confirm by playtest, do not invent prices."
+            .to_string(),
+        format!(
+            "Reuse the measured {} rarity tiers as reward language; keep each tier fill/stroke/glow distinct.",
+            dna.color.rarity.len()
+        ),
+    ];
+    let ui = vec![
+        format!(
+            "Set palette from measured pixels: surface {}, ink {}, accent {}.",
+            dna.color.surface, dna.color.ink, dna.color.accent
+        ),
+        format!(
+            "Apply measured button geometry: radius {}px, stroke {}px, depth {}px, min hit {}px.",
+            dna.button_geometry.corner_radius_px,
+            dna.button_geometry.stroke_px,
+            dna.button_geometry.depth_px,
+            dna.scale.min_hit_px
+        ),
+        format!(
+            "Use the measured per-viewport UIScale factors and {}px body type; verify at {}x{} first.",
+            dna.typography.size_scale_px.get("body").copied().unwrap_or(16.0),
+            vp[0], vp[1]
+        ),
+    ];
+    let assets3d = vec![
+        format!(
+            "Model to the measured floor: >= {} triangles, >= {} connected components, >= {} unique normals.",
+            dna.model3d.min_triangles,
+            dna.model3d.min_connected_components,
+            dna.model3d.min_unique_normals
+        ),
+        format!(
+            "Turntable across {} angles; keep bevel ratio >= {} and hull/AABB within [{}, {}].",
+            dna.model3d.turntable_angles.len(),
+            dna.model3d.min_bevel_ratio,
+            dna.model3d.min_hull_aabb_ratio,
+            dna.model3d.max_hull_aabb_ratio
+        ),
+        format!(
+            "Match measured material targets: roughness {}, specular {}, {} texels/unit.",
+            dna.model3d.target_roughness,
+            dna.model3d.target_specular,
+            dna.model3d.texels_per_unit
+        ),
+    ];
+
+    let mut section_hints = BTreeMap::new();
+    section_hints.insert(
+        "scale",
+        json!({ "status": "measured", "reference_viewport": vp, "min_hit_px": dna.scale.min_hit_px, "uiscale_by_viewport": dna.scale.uiscale_by_viewport }),
+    );
+    section_hints.insert(
+        "color",
+        json!({ "status": "measured", "surface": dna.color.surface, "ink": dna.color.ink, "accent": dna.color.accent, "min_text_contrast": dna.color.min_text_contrast }),
+    );
+    section_hints.insert(
+        "button_geometry",
+        json!({ "status": "measured", "corner_radius_px": dna.button_geometry.corner_radius_px, "stroke_px": dna.button_geometry.stroke_px, "depth_px": dna.button_geometry.depth_px }),
+    );
+    section_hints.insert(
+        "typography",
+        json!({ "status": "measured", "display_font": dna.typography.display_font, "min_body_px": dna.typography.min_body_px }),
+    );
+    section_hints.insert(
+        "model3d",
+        json!({ "status": "measured", "min_triangles": dna.model3d.min_triangles, "min_unique_normals": dna.model3d.min_unique_normals }),
+    );
+
+    json!({
+        "analyzer": ANALYZER_VERSION,
+        "artifact": crate::taste::dna::TASTE_DNA_FILENAME,
+        "measurement": "real_public_png_bytes_ingested_by_openro_taste_analyzer",
+        "source": {
+            "universe_id": universe_id,
+            "place_id": place_id.unwrap_or(0),
+            "name": brief_public(&meta.name, 120),
+            "genre": brief_public(&meta.genre, 60),
+        },
+        "core_loop": core_loop,
+        "economy": economy,
+        "ui": ui,
+        "assets3d": assets3d,
+        "section_hints": section_hints,
+        "images": downloaded.iter().map(|d| json!({
+            "path": d.rel_path,
+            "width": d.width,
+            "height": d.height,
+            "bytes": d.bytes,
+            "sha256": d.sha256,
+        })).collect::<Vec<_>>(),
+        "notes": warnings.iter().take(12).map(|w| brief_public(w, 200)).collect::<Vec<_>>(),
+    })
+}
+
+/// Download bounded public CDN PNGs into the project, run OpenRO's real taste
+/// analyzer on the saved bytes, and return measured DNA plus an actionable
+/// blueprint. All paths are derived from numeric IDs and fixed indices; no
+/// request-supplied filesystem path is ever used.
+pub fn download_and_analyze<F: PlaceFetcher + ?Sized>(
+    project_dir: &Path,
+    place_id: Option<u64>,
+    universe_id: u64,
+    meta: &PublicGameMeta,
+    fetcher: &F,
+) -> Result<ReferenceAnalysis, AnalyzerError> {
+    if !project_dir.is_dir() {
+        return Err(AnalyzerError::Resolution(
+            "project directory does not exist".to_string(),
+        ));
+    }
+    let rel_dir = format!("{REFERENCE_ART_REL}/{universe_id}");
+    let art_dir = crate::projects::safe_join(project_dir, &rel_dir)
+        .map_err(AnalyzerError::Resolution)?;
+
+    // Metadata URLs are untrusted: allowlist, de-duplicate and bound the count.
+    let mut urls: Vec<String> = Vec::new();
+    if let Some(u) = &meta.icon_url {
+        urls.push(u.clone());
+    }
+    urls.extend(meta.thumbnail_urls.iter().cloned());
+    urls.retain(|u| is_public_roblox_asset_url(u));
+    urls.dedup();
+    urls.truncate(MAX_IMAGE_COUNT);
+    if urls.is_empty() {
+        return Err(AnalyzerError::Resolution(
+            "no public Roblox image URLs available to download".to_string(),
+        ));
+    }
+    std::fs::create_dir_all(&art_dir)
+        .map_err(|e| AnalyzerError::Resolution(format!("create reference directory: {e}")))?;
+
+    let mut downloaded: Vec<DownloadedReference> = Vec::new();
+    let mut refs: Vec<Value> = Vec::new();
+    for (idx, url) in urls.iter().enumerate() {
+        let file = if idx == 0 {
+            "icon.png".to_string()
+        } else {
+            format!("thumb_{idx:02}.png")
+        };
+        let rel = format!("{rel_dir}/{file}");
+        let path = crate::projects::safe_join(project_dir, &rel)
+            .map_err(AnalyzerError::Resolution)?;
+        let bytes = fetcher.fetch_bytes(url, MAX_IMAGE_BYTES)?;
+        let (w, h) = png_header_dims(&bytes)?;
+        crate::png_io::decode_rgba(&bytes)
+            .map_err(|e| AnalyzerError::Resolution(format!("downloaded PNG failed to decode: {e}")))?;
+        write_png(&path, &bytes)?;
+        let sha256 = crate::projects::sha256_hex(&bytes);
+        downloaded.push(DownloadedReference {
+            rel_path: rel.clone(),
+            source_url: url.clone(),
+            bytes: bytes.len(),
+            sha256,
+            width: w,
+            height: h,
+        });
+        refs.push(json!({
+            "kind": if idx == 0 { "palette_image" } else { "thumbnail" },
+            "path": rel,
+            "uri": url,
+        }));
+    }
+
+    let slug = project_dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map(crate::projects::slug)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "project".to_string());
+    // Reuse the repo analyzer route: it measures real bytes, accumulates
+    // references, honours the canonical-token guard and writes taste.dna.json.
+    let outcome = crate::taste::analyze_route(project_dir, &slug, &json!({ "references": refs }));
+    if outcome.get("ok").and_then(Value::as_bool) != Some(true) {
+        return Err(AnalyzerError::Resolution(format!(
+            "taste analyzer rejected the measured DNA: {}",
+            brief_public(&outcome.to_string(), 240)
+        )));
+    }
+    let dna: TasteDna = serde_json::from_value(outcome.get("dna").cloned().unwrap_or(Value::Null))
+        .map_err(|e| {
+            AnalyzerError::Resolution(format!("taste analyzer returned no valid DNA: {e}"))
+        })?;
+    let mut warnings: Vec<String> = outcome
+        .get("warnings")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(|s| brief_public(s, 200)))
+                .collect()
+        })
+        .unwrap_or_default();
+    warnings.extend(meta.notes.iter().cloned());
+    let blueprint = measured_blueprint(universe_id, place_id, meta, &dna, &downloaded, &warnings);
+    Ok(ReferenceAnalysis {
+        dna,
+        downloaded,
+        blueprint,
+        warnings,
     })
 }
 

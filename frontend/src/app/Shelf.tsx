@@ -477,7 +477,7 @@ export const LeftExplorerTree = memo(function LeftExplorerTree({
             variant="ghost"
             size="xs"
             onClick={() => onAttachContext(studioSelection[0])}
-            aria-label={`Attach live Studio selection ${studioSelection[0]} to Copilot`}
+            aria-label={`Attach live Studio selection ${studioSelection[0]} to Chat`}
             className="h-6 shrink-0 px-1.5 font-mono text-xs max-md:min-h-11 max-md:min-w-11"
           >
             +@

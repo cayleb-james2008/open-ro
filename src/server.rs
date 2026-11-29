@@ -5650,7 +5650,15 @@ fn apply_config(shared: &Shared, body: &Value) -> Result<Value, String> {
                 cfg.model_id = None;
             }
         }
-        Some(other) => return Err(format!("invalid provider '{other}' (expected antigravity or openai)")),
+        Some(p) if crate::zengo::base_url_for_provider(p).is_some() => {
+            // v1.49.0 Zen/Go: persist only the public provider id and model.
+            // The credential stays in the OpenCode auth store, read at call time.
+            cfg.provider = Some(p.to_string());
+            cfg.base_url = crate::zengo::base_url_for_provider(p).map(|b| b.to_string());
+            cfg.model_id = Some(crate::zengo::TARGET_MODEL_ID.to_string());
+            cfg.api_key = None;
+        }
+        Some(other) => return Err(format!("invalid provider '{other}' (expected antigravity, openai, opencode or opencode-go)")),
         None => {}
     }
     let base_url = match body.get("base_url").and_then(|v| v.as_str()) {

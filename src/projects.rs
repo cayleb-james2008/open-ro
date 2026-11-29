@@ -14,6 +14,30 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub const MANIFEST_FILE: &str = "openro.project.json";
 pub const DEFAULT_ROJO_FILE: &str = "default.project.json";
 
+/// Repo hygiene for every clean-room project: raw reference downloads and local
+/// scratch stay untracked, while the measured taste.dna.json is committed.
+pub const GITIGNORE_CONTENT: &str = concat!(
+    "# OpenRO clean-room Roblox project\n",
+    "/.openro/\n",
+    "/build/\n",
+    "/scratch/\n",
+    "/tmp/\n",
+    ".env\n",
+    ".env.*\n",
+    "*.secret\n",
+    "*.key\n",
+    "*.pem\n",
+    "*.credentials.json\n",
+    "*.rbxl\n",
+    "*.rbxlx\n",
+    "/art/reference/\n",
+    "/art/references/\n",
+    "/art/previews/\n",
+    "/refs/\n",
+    "*.log\n",
+    ".DS_Store\n",
+);
+
 static ID_SEQ: AtomicU64 = AtomicU64::new(1);
 
 pub fn now_ms() -> u64 {
@@ -121,6 +145,130 @@ pub fn glob_match(pattern: &str, path: &str) -> bool {
     let p: Vec<&str> = pattern.split('/').collect();
     let s: Vec<&str> = path.split('/').collect();
     go(&p, &s)
+}
+
+// ------------------------------------------------------------------- git init
+
+/// Result of an idempotent, local-only repository initialisation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GitInitResult {
+    pub initialized: bool,
+    pub branch: String,
+    pub commit: Option<String>,
+    pub already_ready: bool,
+    pub gitignore_written: bool,
+}
+
+impl GitInitResult {
+    pub fn to_json(&self) -> Value {
+        json!({
+            "ok": true,
+            "initialized": self.initialized,
+            "branch": self.branch,
+            "commit": self.commit,
+            "already_ready": self.already_ready,
+            "gitignore_written": self.gitignore_written,
+            "repo": ".",
+        })
+    }
+}
+
+/// Initialise a project as its own git repository on branch main with a clean
+/// initial commit. Idempotent: a second call makes no new commit. Never forces,
+/// never pushes, and refuses a linked or parent repository outside the project
+/// directory. Uses the module's bounded, timeout-guarded run_git helper.
+pub fn git_init(dir: &Path) -> Result<GitInitResult, String> {
+    let root = dir.canonicalize().map_err(|e| format!("project folder: {e}"))?;
+    if !root.is_dir() {
+        return Err("project folder is not a directory".to_string());
+    }
+    let dot_git = root.join(".git");
+    if let Ok(meta) = std::fs::symlink_metadata(&dot_git) {
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            return Err("refusing a .git file or symlink (linked/worktree repo)".to_string());
+        }
+    }
+    let initialized = !dot_git.is_dir();
+    if initialized {
+        let (ok, _, _) = run_git(&root, &["init", "-q", "-b", "main"])?;
+        if !ok {
+            return Err("git init failed".to_string());
+        }
+    }
+    // Hard boundary: git must resolve this project as the repository root.
+    let (ok, top, _) = run_git(&root, &["rev-parse", "--show-toplevel"])?;
+    if !ok {
+        return Err("git could not resolve the project repository".to_string());
+    }
+    let top_canon = PathBuf::from(top.trim())
+        .canonicalize()
+        .map_err(|e| format!("git toplevel: {e}"))?;
+    if top_canon != root {
+        return Err("refusing a repository outside the project folder".to_string());
+    }
+
+    let gitignore = root.join(".gitignore");
+    let gitignore_written = if gitignore.is_file() {
+        false
+    } else {
+        std::fs::write(&gitignore, GITIGNORE_CONTENT)
+            .map_err(|e| format!("write .gitignore: {e}"))?;
+        true
+    };
+
+    let (has_head, _, _) = run_git(&root, &["rev-parse", "--verify", "HEAD"])?;
+    let (_, current, _) = run_git(&root, &["symbolic-ref", "HEAD"])?;
+    let branch = current.trim().to_string();
+    if has_head {
+        if branch != "refs/heads/main" {
+            return Err("repository is not on main; refusing to rewrite a branch".to_string());
+        }
+    } else if branch != "refs/heads/main" {
+        let (ok, _, _) = run_git(&root, &["symbolic-ref", "HEAD", "refs/heads/main"])?;
+        if !ok {
+            return Err("could not set the initial branch to main".to_string());
+        }
+    }
+
+    let (ok, _, _) = run_git(&root, &["add", "-A"])?;
+    if !ok {
+        return Err("git add failed".to_string());
+    }
+    let (ok, status, _) = run_git(&root, &["status", "--porcelain"])?;
+    if !ok {
+        return Err("git status failed".to_string());
+    }
+    let has_changes = !status.trim().is_empty();
+    let mut commit = None;
+    if !has_head || has_changes {
+        let (ok, _, _) = run_git(
+            &root,
+            &[
+                "-c",
+                "user.name=OpenRO",
+                "-c",
+                "user.email=openro@local.invalid",
+                "commit",
+                "-q",
+                "-m",
+                "chore: initialize clean-room OpenRO project",
+            ],
+        )?;
+        if !ok {
+            return Err("initial git commit failed".to_string());
+        }
+        let (ok, sha, _) = run_git(&root, &["rev-parse", "--short", "HEAD"])?;
+        if ok {
+            commit = Some(sha.trim().to_string());
+        }
+    }
+    Ok(GitInitResult {
+        initialized,
+        branch: "main".to_string(),
+        commit,
+        already_ready: has_head && !has_changes,
+        gitignore_written,
+    })
 }
 
 // ---------------------------------------------------------------- workspace
@@ -374,16 +522,14 @@ impl ProjectStore {
             "stylua.toml",
             "syntax = \"Luau\"\ncolumn_width = 120\nline_endings = \"Unix\"\nindent_type = \"Tabs\"\nindent_width = 4\nquote_style = \"AutoPreferDouble\"\n".into(),
         )?;
-        write(
-            ".gitignore",
-            "build/\n.openro/\nart/references/\nart/previews/\nrefs/\n*.rbxl\n*.rbxlx\n".into(),
-        )?;
+        write(".gitignore", GITIGNORE_CONTENT.to_string())?;
         let manifest = json!({
             "version": 1, "name": name, "rojoProject": DEFAULT_ROJO_FILE,
             "universeId": universe, "placeId": place, "clean_room": true, "products": [],
             "assets": { "lockFile": "assets.lock.json", "authorised": [] }
         });
         write_manifest(&dir, &manifest)?;
+        git_init(&dir).map_err(|e| format!("git init: {e}"))?;
         let dir = dir.canonicalize().map_err(|e| e.to_string())?;
         if !self.opened.contains(&dir) {
             self.opened.push(dir.clone());

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Check, Cpu, Globe, History, Image as ImageIcon, KeyRound, Laptop, Moon, Plug, RefreshCw, Rocket, Server, SlidersHorizontal, Sparkles, Sun, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -33,6 +33,7 @@ export function SettingsDialog({
   onOpenWizard,
   canCheckUpdate,
   onCheckUpdate,
+  children,
 }: {
   theme: "light" | "dark";
   onThemeChange: (t: "light" | "dark") => void;
@@ -54,6 +55,7 @@ export function SettingsDialog({
   onOpenWizard?: () => void;
   canCheckUpdate?: boolean;
   onCheckUpdate?: () => void;
+  children?: ReactNode;
 }) {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -283,6 +285,8 @@ export function SettingsDialog({
                   </SegmentedControlItem>
                 </SegmentedControl>
               </section>
+
+              {children}
 
               {loadErr && (
                 <div role="alert" className="rounded-card border border-hairline bg-pill-pro-bg px-3.5 py-2.5 text-sm text-pill-pro-fg">

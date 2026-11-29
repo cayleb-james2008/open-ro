@@ -23,7 +23,7 @@ const REASONING_LABELS: { id: ReasoningLevel; label: string }[] = [
   { id: "high", label: "High" },
 ];
 
-export const CopilotComposer = memo(function CopilotComposer({
+export const ChatComposer = memo(function ChatComposer({
   text,
   onTextChange,
   inputRef,
@@ -149,7 +149,7 @@ export const CopilotComposer = memo(function CopilotComposer({
   const canStop = (mode === "swarm" && swarmRunning) || busy;
 
   return (
-    <div id="composer" data-copilot-composer className="flex flex-none flex-col border-t border-hairline bg-surface p-2.5">
+    <div id="composer" data-chat-composer className="flex flex-none flex-col border-t border-hairline bg-surface p-2.5">
       <form
         onSubmit={onSubmit}
         onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
@@ -226,7 +226,7 @@ export const CopilotComposer = memo(function CopilotComposer({
             </Popover.Root>
 
             <SegmentedControl aria-label="Agent mode" size="sm">
-              {(["agent", "plan", "ask", "swarm"] as const).map((m) => (
+              {(["agent", "plan", "ask"] as const).map((m) => (
                 <SegmentedControlItem
                   key={m}
                   data-checked={mode === m ? "" : undefined}
@@ -234,7 +234,7 @@ export const CopilotComposer = memo(function CopilotComposer({
                   onClick={() => onModeChange(m)}
                   className="!px-2 sm:text-xs max-md:!h-11"
                 >
-                  {m === "swarm" ? "Swarm" : m === "agent" ? "Agent" : m === "plan" ? "Plan" : "Ask"}
+                  {m.charAt(0).toUpperCase() + m.slice(1)}
                 </SegmentedControlItem>
               ))}
             </SegmentedControl>

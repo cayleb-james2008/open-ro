@@ -25,7 +25,7 @@ try {
   await page.locator("#composer-input").waitFor({ state: "visible", timeout: 15000 });
 
   // Default mode is Swarm: the first task plans a run and opens the one public board.
-  await page.locator("#composer-input").fill("Build a glowing checkpoint obby stage");
+  await page.locator("#composer-input").fill("/swarm Build a glowing checkpoint obby stage");
   await page.locator('button[aria-label="Send"]').click();
   await page.locator("[data-swarm-board]").waitFor({ state: "visible", timeout: 15000 });
   const swarmPersisted = await page.evaluate(() => ({
@@ -108,7 +108,7 @@ try {
   await page.getByRole("button", { name: "Chats", exact: true }).click();
   const initialChats = await page.locator("#chat-list li").count();
   await page.getByRole("button", { name: "New chat" }).first().click();
-  await page.locator("[data-copilot-welcome]").waitFor({ state: "visible", timeout: 8000 });
+  await page.locator("[data-chat-welcome]").waitFor({ state: "visible", timeout: 8000 });
   check("New chat resets to starter welcome", true);
   const afterNewChats = await page.locator("#chat-list li").count();
   check("Chat list updates with new chat", afterNewChats >= Math.max(1, initialChats));

@@ -125,6 +125,15 @@ export async function start({ fresh = false } = {}) {
     await kill('stub', RUN)
   }
   for (const d of ['home', 'tmp']) fs.mkdirSync(path.join(RUN, d), { recursive: true })
+  // v1.49: the picker reads real redacted status. Give the hermetic fixture a
+  // credential-NAME-only stub (no real key value) so "Connected" is truthful
+  // for the stub provider, exactly as it is with a saved Zen/Go credential.
+  const stubAuthDir = path.join(RUN, 'home', '.local', 'share', 'opencode')
+  fs.mkdirSync(stubAuthDir, { recursive: true })
+  fs.writeFileSync(path.join(stubAuthDir, 'auth.json'), JSON.stringify({
+    opencode: { type: 'api', key: 'fixture-key-name-only' },
+    'opencode-go': { type: 'api', key: 'fixture-key-name-only' },
+  }))
   const env = { PATH: '/usr/bin:/bin', HOME: path.join(RUN, 'home'), TMPDIR: path.join(RUN, 'tmp'), TZ: 'UTC', LANG: 'C.UTF-8' }
   if (!alive('stub', RUN)) {
     fs.copyFileSync(path.join(FIX, 'replies.json'), path.join(RUN, 'replies.json'))

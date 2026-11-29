@@ -883,7 +883,7 @@ export const CodeDiffWorkbench = memo(function CodeDiffWorkbench({
               <Button
                 variant="outline"
                 size="xs"
-                aria-label={`Attach ${currentPath} to Copilot context`}
+                aria-label={`Attach ${currentPath} to Chat context`}
                 onClick={() => onAttachContext(currentPath)}
                 className="bg-surface max-md:min-h-11"
               >
@@ -1003,7 +1003,7 @@ export const CodeDiffWorkbench = memo(function CodeDiffWorkbench({
             <FileCode className="size-7 text-icon" strokeWidth={1.5} aria-hidden />
             <h3 className="text-sm font-medium text-ink">No Luau scripts open yet</h3>
             <p className="max-w-md text-xs leading-relaxed text-ink-2">
-              Select a script in the Left Explorer, click New Script above, or ask the OpenRO Copilot on the right to generate or refactor Luau with reviewable unified diffs.
+              Select a script in the Left Explorer, click New Script above, or ask the OpenRO Chat on the right to generate or refactor Luau with reviewable unified diffs.
             </p>
             <Button variant="outline" size="sm" onClick={() => setNewScriptOpen(true)} className="mt-1 max-md:min-h-11">
               <Plus className="size-3.5" strokeWidth={1.5} aria-hidden />

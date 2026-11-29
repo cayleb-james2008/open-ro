@@ -47,7 +47,7 @@ const TONE: Record<string, string> = {
   cancelled: "bg-pill-inactive-bg text-pill-inactive-fg",
 };
 
-/** Compact Copilot run queue, plan-phase progress, and checkpoint resume strip (backed by /api/runs). */
+/** Compact Chat run queue, plan-phase progress, and checkpoint resume strip (backed by /api/runs). */
 export function AgentRunsPanel({
   chatId,
   projectId,

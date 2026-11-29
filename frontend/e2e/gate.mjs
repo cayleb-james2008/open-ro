@@ -137,7 +137,7 @@ try {
 
   await p.goto(BASE, { waitUntil: "domcontentloaded" });
   await p.locator("[data-top-chrome]").waitFor({ state: "visible", timeout: 15000 });
-  await p.locator("[data-ropilot-copilot]").waitFor({ state: "visible", timeout: 10000 });
+  await p.locator("[data-ropilot-chat]").waitFor({ state: "visible", timeout: 10000 });
   await p.locator("[data-studio-workspace]").waitFor({ state: "visible", timeout: 10000 });
   await p.locator("#composer-input").waitFor({ state: "visible", timeout: 10000 });
   await p.locator('button[aria-label^="Build "]').first().waitFor({ state: "visible", timeout: 10000 });
@@ -1114,7 +1114,7 @@ try {
   }
 
   // Swarm is the default execution model: a chat task plans a run and opens the one public board.
-  await p.locator("#composer-input").fill("Build a checkpoint obby with coins");
+  await p.locator("#composer-input").fill("/swarm Build a checkpoint obby with coins");
   await p.locator('button[aria-label="Send"]').click();
   await p.locator("[data-swarm-board]").waitFor({ state: "visible", timeout: UI_READY_TIMEOUT });
   const boardInfo = await p.evaluate(() => ({
@@ -1127,6 +1127,7 @@ try {
   check("Chat task routes to Swarm board with ownership cards and public posts", boardInfo.briefs > 0 && boardInfo.posts > 0, JSON.stringify(boardInfo));
   check("Studio sub-tabs Live Studio / Viewport / Code / UI are gone", boardInfo.removedTabs === 0, String(boardInfo.removedTabs));
   const logBefore = await p.locator('[data-swarm-board] ol[aria-label="Public board log"] > li').count();
+  await p.getByRole("tab", { name: /Board/ }).first().click();
   await p.getByRole("textbox", { name: "Message the swarm" }).fill("Please add a spinning coin pickup");
   await p.getByRole("button", { name: "Send to board" }).click();
   await p.waitForFunction(
@@ -1666,8 +1667,8 @@ try {
   await p.screenshot({ path: `${OUT}/mobile-explorer-390-light.png` });
 
   // Mobile 390x844 Workbench: diff dialog, Assets > Screens and Studio/Sober with 0px overflow.
-  // The diff trigger lives in the Chats/Copilot pane; switch there to open the modal.
-  await p.locator('[aria-label="Switch Copilot or Workbench view"]').getByRole("button", { name: "Copilot", exact: true }).click();
+  // The diff trigger lives in the Chats/Chat pane; switch there to open the modal.
+  await p.locator('[aria-label="Switch Chat or Workbench view"]').getByRole("button", { name: "Chat", exact: true }).click();
   await openDiff(p);
   if ((await p.locator("[data-symbols-rail]").count()) === 0) {
     await p.locator("[data-symbols-toggle]").click();
@@ -1688,7 +1689,7 @@ try {
   );
   await assertLayoutInvariants(p, "390x844 Light Code Workbench");
   await closeDiff(p);
-  await p.locator('[aria-label="Switch Copilot or Workbench view"]').getByRole("button", { name: "Workbench", exact: true }).click();
+  await p.locator('[aria-label="Switch Chat or Workbench view"]').getByRole("button", { name: "Workbench", exact: true }).click();
   await openScreens(p);
   await assertLayoutInvariants(p, "390x844 Light Screens");
   await setThemeViaSettings(p, "dark");
@@ -1750,7 +1751,7 @@ try {
       await mobSyncDlg.waitFor({ state: "hidden", timeout: 5000 });
     }
   }
-  await p.locator('[aria-label="Switch Copilot or Workbench view"]').getByRole("button", { name: "Copilot", exact: true }).click();
+  await p.locator('[aria-label="Switch Chat or Workbench view"]').getByRole("button", { name: "Chat", exact: true }).click();
 
   await p.emulateMedia({ reducedMotion: "reduce" });
   await p.locator("#composer-input").fill("Add a spinning coin pickup");
@@ -1844,7 +1845,7 @@ try {
     await tp.screenshot({ path: `${OUT}/${shotFile}` });
 
     await tp.getByRole("button", { name: "New chat" }).first().click();
-    await tp.locator("[data-copilot-welcome]").waitFor({ state: "visible", timeout: 8000 });
+    await tp.locator("[data-chat-welcome]").waitFor({ state: "visible", timeout: 8000 });
   }
 
   check("Genre templates: 0 console errors", tplConsoleErrors.length === 0, tplConsoleErrors.slice(0, 3).join(" | "));

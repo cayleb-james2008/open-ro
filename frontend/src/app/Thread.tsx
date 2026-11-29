@@ -792,7 +792,7 @@ export const ThreadFeed = memo(function ThreadFeed({
     );
   });
 
-  // Render pending or recently resolved RoPilot proposals inline in the Copilot feed
+  // Render pending or recently resolved RoPilot proposals inline in the Chat feed
   if (proposals.length > 0 && onInspectProposal && onApplyProposal && onRejectProposal) {
     for (const prop of proposals.slice(0, 4)) {
       out.push(

@@ -8,6 +8,7 @@
 //! and fail closed when none is configured.
 
 use serde_json::{json, Value};
+use std::fmt;
 use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -33,10 +34,21 @@ const AGY_USER_RETAIN_MAX_TURNS: usize = 8;
 const AGY_DENY_SETTINGS: &str = r#"{"permissions":{"deny":["write_file(*)","read_file(*)","command(*)","mcp(*)","read_url(*)","execute_url(*)","download_url(*)"]}}"#;
 const AGY_TEXT_ONLY: &str = "[Text-only mode]\nYou are the language model inside the OpenRO game builder. You have no tools: never read or write files, never run commands, never browse. The host application performs every action for you. Reply only with the plain text (or JSON) the instructions below ask for.\n\n";
 
-pub const DEFAULT_BASE_URL: &str = "https://opencode.ai/zen/go/v1";
+pub const DEFAULT_BASE_URL: &str = "https://opencode.ai/inference/openai/v1";
 pub const DEFAULT_MODEL_ID: &str = "deepseek-v4.1-flash";
 pub const USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 \
     (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36 OpenRO/0.4";
+
+/// Remove bearer-key values from any text before it becomes an error, an SSE
+/// event or a status reply. Handles plain, URL-encoded and JSON-escaped forms.
+pub fn redact_model_error(text: &str, secrets: &[&str]) -> String {
+    let mut out = crate::secrets::scrub(text, secrets);
+    // secrets::scrub skips values shorter than 6 chars; a key is a key.
+    for short in secrets.iter().filter(|s| !s.is_empty() && s.len() < 6) {
+        out = out.replace(short, "••••");
+    }
+    out
+}
 
 #[derive(Clone, Debug)]
 pub struct DetectedGateway {
@@ -118,6 +130,23 @@ pub fn probe_local_gateways() -> Vec<DetectedGateway> {
 
 pub fn is_agy_url(url: &str) -> bool {
     url.trim().starts_with("agy://")
+}
+
+/// Path of the locally installed OpenCode CLI. The CLI owns the saved Zen/Go
+/// credential; OpenRO never reads or prints its value on this path.
+pub fn opencode_cli_bin() -> Option<PathBuf> {
+    if let Some(p) = std::env::var("OPENRO_OPENCODE_BIN").ok().filter(|s| !s.trim().is_empty()) {
+        let p = PathBuf::from(p.trim());
+        return if p.is_file() { Some(p) } else { None };
+    }
+    let candidates: Vec<PathBuf> = [
+        std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/bin/opencode")),
+        std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".opencode/bin/opencode")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    candidates.into_iter().find(|p| p.is_file())
 }
 
 /// Path of the agy binary: `OPENRO_AGY_BIN`, then `$HOME/.local/share/mise/.../agy`,
@@ -573,11 +602,32 @@ pub struct ModelClient {
     base_url: String,
     model_id: String,
     api_key: Option<String>,
+    reasoning_effort: Option<String>,
     session_id: String,
     agent: ureq::Agent,
     agy_bin: Option<PathBuf>,
     agy_dir: PathBuf,
     agy_timeout: Duration,
+    /// Local `opencode` CLI used when a hosted provider refuses our request.
+    oc_bin: Option<PathBuf>,
+    oc_model: Option<String>,
+    oc_dir: PathBuf,
+    oc_timeout: Duration,
+}
+
+/// Never derive Debug on a type holding a bearer key: a leaked `{:?}` in an
+/// error, log or SSE event is exactly the v1.48 trap this closes.
+impl fmt::Debug for ModelClient {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ModelClient")
+            .field("base_url", &self.base_url)
+            .field("model_id", &self.model_id)
+            .field("api_key", &self.api_key.as_ref().map(|_| "[redacted]"))
+            .field("reasoning_effort", &self.reasoning_effort)
+            .field("session_id", &self.session_id)
+            .field("provider", &self.provider())
+            .finish_non_exhaustive()
+    }
 }
 
 impl ModelClient {
@@ -594,6 +644,7 @@ impl ModelClient {
                 let t = k.trim().to_string();
                 if t.is_empty() { None } else { Some(t) }
             }),
+            reasoning_effort: None,
             session_id,
             agent,
             agy_bin: None,
@@ -605,6 +656,10 @@ impl ModelClient {
                     .filter(|n: &u64| *n > 0)
                     .unwrap_or(600),
             ),
+            oc_bin: None,
+            oc_model: None,
+            oc_dir: default_agy_dir().parent().unwrap_or(std::path::Path::new(".")).join("opencode-cli"),
+            oc_timeout: Duration::from_secs(180),
         }
     }
 
@@ -632,6 +687,56 @@ impl ModelClient {
     pub fn with_agy_timeout(mut self, t: Duration) -> Self {
         self.agy_timeout = t;
         self
+    }
+
+    /// Shorten the HTTP deadline for loopback mock-server tests.
+    pub fn with_timeout(mut self, t: Duration) -> Self {
+        self.agent = ureq::AgentBuilder::new().timeout(t).build();
+        self
+    }
+
+    /// Attach the OpenCode reasoning-effort request parameter.
+    pub fn with_effort(mut self, effort: &str) -> Self {
+        self.reasoning_effort = Some(effort.to_string());
+        self
+    }
+
+    /// Point a wired client at a loopback mock server (tests only). The auth
+    /// header, model id and effort are untouched.
+    pub fn with_base_url(mut self, base_url: String) -> Self {
+        self.base_url = base_url.trim().trim_end_matches('/').to_string();
+        self
+    }
+
+    /// Enable the local OpenCode CLI fallback on a hosted client.
+    pub fn with_opencode_cli_fallback(mut self) -> Self {
+        self.oc_model = if self.base_url == crate::zengo::ZEN_BASE_URL {
+            Some(format!("opencode/{}", self.model_id))
+        } else if self.base_url == crate::zengo::GO_BASE_URL {
+            Some(format!("opencode-go/{}", self.model_id))
+        } else {
+            None
+        };
+        self.oc_bin = opencode_cli_bin();
+        self
+    }
+
+    /// A client whose turns run through the local `opencode` CLI.
+    pub fn opencode_cli(model_id: String, effort: &str) -> Self {
+        let mut c = ModelClient::new(crate::zengo::CLI_BASE_URL.to_string(), model_id, None);
+        c.oc_bin = opencode_cli_bin();
+        c.reasoning_effort = Some(effort.to_string());
+        c
+    }
+
+    /// Keep a hosted client strictly on HTTP (used by deterministic mock tests).
+    pub fn without_opencode_cli_fallback(mut self) -> Self {
+        self.oc_bin = None;
+        self
+    }
+
+    pub fn is_opencode_cli(&self) -> bool {
+        self.base_url == crate::zengo::CLI_BASE_URL
     }
 
     pub fn is_antigravity(&self) -> bool {
@@ -686,6 +791,9 @@ impl ModelClient {
         if self.is_antigravity() {
             return self.agy_bin.as_ref().map(|b| b.exists()).unwrap_or_else(agy_available);
         }
+        if self.is_opencode_cli() {
+            return self.oc_bin.as_ref().map(|b| b.exists()).unwrap_or(false);
+        }
         self.api_key.is_some() || is_loopback_url(&self.base_url)
     }
 
@@ -699,6 +807,19 @@ impl ModelClient {
 
     pub fn has_api_key(&self) -> bool {
         self.api_key.is_some()
+    }
+
+    /// The reasoning-effort value sent as `reasoningEffort` (if any).
+    pub fn effort(&self) -> Option<&str> {
+        self.reasoning_effort.as_deref()
+    }
+
+    /// Scrub the bearer key from any text before it becomes an error string.
+    fn scrub_key(&self, text: &str) -> String {
+        match &self.api_key {
+            Some(key) => redact_model_error(text, &[key.as_str()]),
+            None => text.to_string(),
+        }
     }
 
     pub fn is_loopback(&self) -> bool {
@@ -726,17 +847,23 @@ impl ModelClient {
         if self.is_antigravity() {
             return self.chat_agy(messages);
         }
+        if self.is_opencode_cli() {
+            return self.chat_opencode_cli(messages);
+        }
         if !self.is_configured() {
             return Err(
                 "no model key configured: set OPENRO_MODEL_API_KEY to enable chat".to_string(),
             );
         }
         let url = format!("{}/chat/completions", self.base_url);
-        let body = if is_loopback_url(&self.base_url) {
+        let mut body = if is_loopback_url(&self.base_url) {
             json!({ "model": self.model_id, "messages": messages, "temperature": 0.1 })
         } else {
             json!({ "model": self.model_id, "messages": messages })
         };
+        if let Some(effort) = &self.reasoning_effort {
+            body[crate::zengo::EFFORT_CONFIG_KEY] = json!(effort);
+        }
         let mut req = self
             .agent
             .post(&url)
@@ -745,17 +872,34 @@ impl ModelClient {
         if let Some(key) = &self.api_key {
             req = req.set("Authorization", &format!("Bearer {key}"));
         }
-        let response = req
-            .send_json(body)
-            .map_err(|e| format!("The model did not answer, so nothing was built. Wait a minute and send it again. (Details: {e})"))?;
-        let value: Value = response
-            .into_json()
-            .map_err(|e| format!("The model sent back something OpenRO could not read, so nothing was built. Send it again. (Details: {e})"))?;
+        let response = match req.send_json(body) {
+            Ok(r) => r,
+            Err(e) => {
+                let blocked = matches!(&e, ureq::Error::Status(401, _) | ureq::Error::Status(403, _));
+                let detail = match &e {
+                    ureq::Error::Status(code, _) => format!("upstream HTTP {code}"),
+                    ureq::Error::Transport(t) => format!("network error: {t}"),
+                };
+                if blocked {
+                    if let Ok(text) = self.chat_opencode_cli(messages) {
+                        return Ok(text);
+                    }
+                }
+                return Err(self.scrub_key(&format!(
+                    "The model did not answer, so nothing was built. Wait a minute and send it again. (Details: {detail})"
+                )));
+            }
+        };
+        let value: Value = response.into_json().map_err(|e| {
+            self.scrub_key(&format!(
+                "The model sent back something OpenRO could not read, so nothing was built. Send it again. (Details: {e})"
+            ))
+        })?;
         value
             .pointer("/choices/0/message/content")
             .and_then(|c| c.as_str())
             .map(|s| s.to_string())
-            .ok_or_else(|| "The model sent back an empty answer, so nothing was built. Send it again. (Details: no message content)".to_string())
+            .ok_or_else(|| self.scrub_key("The model sent back an empty answer, so nothing was built. Send it again. (Details: no message content)"))
     }
 }
 
@@ -784,7 +928,7 @@ impl ModelClient {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|e| format!("Antigravity could not start, so nothing was built. (Details: {e})"))?;
+            .map_err(|e| self.scrub_key(&format!("Antigravity could not start, so nothing was built. (Details: {e})")))?;
         let stdout = child.stdout.take().unwrap();
         let mut stderr = child.stderr.take().unwrap();
         let err_thread = std::thread::spawn(move || {
@@ -827,9 +971,9 @@ impl ModelClient {
             AgyOutcome::Error(e) => {
                 let tail: String = stderr_text.trim().chars().take(300).collect();
                 if lines.is_empty() && !tail.is_empty() {
-                    Err(format!("The model did not answer, so nothing was built. Send it again. (Details: agy exited {:?}: {tail})", status.and_then(|s| s.code())))
+                    Err(self.scrub_key(&format!("The model did not answer, so nothing was built. Send it again. (Details: agy exited {:?}: {tail})", status.and_then(|s| s.code()))))
                 } else {
-                    Err(e)
+                    Err(self.scrub_key(&e))
                 }
             }
         }
@@ -869,6 +1013,28 @@ pub fn model_from_config(
         let base = env_base.unwrap_or_else(|| DEFAULT_BASE_URL.to_string());
         let def_model = if is_agy_url(&base) { AGY_DEFAULT_MODEL } else { DEFAULT_MODEL_ID };
         ModelClient::new(base, env_model.unwrap_or_else(|| def_model.to_string()), env_key)
+    } else if cfg
+        .provider
+        .as_deref()
+        .filter(|p| crate::zengo::base_url_for_provider(p).is_some())
+        .is_some_and(|p| {
+            crate::zengo::discover()
+                .iter()
+                .any(|s| s.provider == p && s.connected)
+        })
+    {
+        // Saved OpenCode Zen/Go credential bridge: real HTTP client, correct
+        // base URL, Bearer header, hy4-flash-free, reasoningEffort=high.
+        let provider = cfg.provider.as_deref().unwrap_or("");
+        crate::zengo::client_from_store(provider, crate::zengo::Effort::High)
+            .unwrap_or_else(|| {
+                ModelClient::new(
+                    crate::zengo::base_url_for_provider(provider).unwrap().to_string(),
+                    crate::zengo::TARGET_MODEL_ID.to_string(),
+                    None,
+                )
+                .with_effort(crate::zengo::Effort::High.as_str())
+            })
     } else if saved_is_agy {
         ModelClient::antigravity(env_model.or_else(|| cfg.model_id.clone()))
     } else if cfg.base_url.is_some() || cfg.api_key.is_some() {
@@ -922,9 +1088,116 @@ fn session_nonce() -> u64 {
         .unwrap_or(0)
 }
 
+/// OpenCode CLI model references use "provider/model#variant".
+fn cli_model_ref(model: &str, effort: Option<&str>) -> String {
+    match effort {
+        Some(e) if !model.contains('#') => format!("{}#{}", model, e),
+        _ => model.to_string(),
+    }
+}
+
+impl ModelClient {
+    /// One turn through the local OpenCode CLI. Same saved Zen/Go credential,
+    /// but the CLI owns it: no key value enters an OpenRO error, log or type.
+    fn chat_opencode_cli(&self, messages: &[Value]) -> Result<String, String> {
+        let bin = self.oc_bin.clone().filter(|b| b.is_file()).ok_or_else(|| {
+            "The local OpenCode CLI is not available, so nothing was built.".to_string()
+        })?;
+        let _ = std::fs::create_dir_all(&self.oc_dir);
+        let mut prompt = flatten_messages(messages);
+        if prompt.len() > AGY_MAX_PROMPT_BYTES {
+            prompt.truncate(AGY_MAX_PROMPT_BYTES);
+            while !prompt.is_char_boundary(prompt.len()) { prompt.pop(); }
+            prompt.push_str("\n[older turns trimmed to fit]");
+        }
+        let mut child = Command::new(&bin)
+            .arg("run")
+            .arg("--model").arg(cli_model_ref(self.oc_model.as_deref().unwrap_or(&self.model_id), self.reasoning_effort.as_deref()))
+            .arg("--format").arg("json")
+            .arg("--archived")
+            .arg(prompt)
+            .current_dir(&self.oc_dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| self.scrub_key(&format!("Could not start the local OpenCode CLI, so nothing was built. (Details: {e})")))?;
+        let stdout = child.stdout.take().unwrap();
+        let mut stderr = child.stderr.take().unwrap();
+        let err_thread = std::thread::spawn(move || {
+            let mut s = String::new();
+            let _ = stderr.read_to_string(&mut s);
+            s
+        });
+        let (tx, rx) = mpsc::channel::<String>();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                if tx.send(line).is_err() { break; }
+            }
+        });
+        let deadline = Instant::now() + self.oc_timeout;
+        let mut lines = Vec::new();
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match rx.recv_timeout(left) {
+                Ok(l) => lines.push(l),
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(format!(
+                        "The local OpenCode CLI took longer than {} seconds, so nothing was built.",
+                        self.oc_timeout.as_secs()
+                    ));
+                }
+            }
+        }
+        let _ = child.wait();
+        let _ = err_thread.join().unwrap_or_default();
+        let mut text = String::new();
+        for line in &lines {
+            if let Ok(v) = serde_json::from_str::<Value>(line) {
+                if v.get("type").and_then(Value::as_str) == Some("text") {
+                    if let Some(t) = v.pointer("/part/text").and_then(Value::as_str) {
+                        text.push_str(t);
+                    }
+                }
+            }
+        }
+        if text.trim().is_empty() {
+            Err(self.scrub_key("The local OpenCode CLI returned no text, so nothing was built."))
+        } else {
+            Ok(text)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn opencode_cli_fallback_parses_text_without_credentials() {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent().unwrap_or(std::path::Path::new("."))
+            .join("openro-v149-cli-test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("fake-opencode.sh");
+        std::fs::write(&script, "#!/bin/sh\necho '{\"type\":\"text\",\"part\":{\"text\":\"HELLO_FROM_CLI\"}}'\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let mut c = ModelClient::opencode_cli("opencode/hy4-flash-free#high".to_string(), "high");
+        c.oc_bin = Some(script);
+        c.oc_dir = dir;
+        assert!(c.is_configured());
+        let out = c.chat(&[json!({"role": "user", "content": "hi"})]).unwrap();
+        assert_eq!(out, "HELLO_FROM_CLI");
+        assert_eq!(c.has_api_key(), false, "CLI mode must not hold a credential value");
+        assert!(format!("{:?}", c).contains("opencode-cli://local"));
+    }
 
     #[test]
     fn loopback_url_detection_is_strict() {
