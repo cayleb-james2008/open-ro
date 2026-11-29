@@ -306,6 +306,8 @@ pub struct SoberStartRequest {
     /// Explicit owner request for an audible run.
     pub unmute_requested: bool,
     pub place_id: Option<String>,
+    /// Agent-only escape hatch for private Xvfb sessions without DRI3.
+    pub force_software_gl: bool,
 }
 
 impl SoberStartRequest {
@@ -414,6 +416,14 @@ impl SoberManager {
             .as_deref()
             .unwrap_or(crate::studio_audio::DEFAULT_AUDIO_MODE);
         let mut plan = plan_sober_spawn(&display, audio_mode, req.unmute_requested);
+        if req.force_software_gl {
+            plan.env.insert("LIBGL_ALWAYS_SOFTWARE".to_string(), "1".to_string());
+            plan.env.insert("GALLIUM_DRIVER".to_string(), "llvmpipe".to_string());
+            plan.notes.push(
+                "software OpenGL forced for a private Xvfb session; no host GPU/display is used"
+                    .to_string(),
+            );
+        }
         if let Some(geometry) = req.geometry.as_deref().map(str::trim).filter(|g| !g.is_empty()) {
             if is_valid_geometry(geometry) {
                 plan.geometry = geometry.to_string();

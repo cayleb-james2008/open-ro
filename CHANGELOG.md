@@ -20,6 +20,11 @@
   Studio does those jobs better. OpenRO-only work stays reachable: staged diff
   review opens as a native dialog from the Chats proposal card, and the ScreenGui
   designer lives under Assets > Screens.
+- Agent-driven Blender rebuild replaces ML image-to-3D as the default for
+  props and terrain: the approved sheet's silhouette/palette becomes beveled
+  solids (terrain is a closed heightmap volume) with separate MeshParts and
+  turntable QC. Named IP/memes are never skewed; a deterministic twist is
+  allowed only for generic/original assets.
 - Asset Forge ships an agent-native per-part workflow. Characters use a
   blueprint only (head, hair, shirt, pants, shoes and accessories with stud
   dimensions, pivots/attachments, palette and isolated hero prompts); no whole

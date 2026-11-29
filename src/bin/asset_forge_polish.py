@@ -652,6 +652,440 @@ def split_parts(src, out_dir, palette_raw, hero_png, k):
     return manifest
 
 
+# ---------------------------------------------------------------------------
+# Deterministic rebuild from an approved sheet (v1.41.0 preferred path)
+# ---------------------------------------------------------------------------
+
+DEFAULT_GRID = 64
+REBUILD_MIN_CELLS = 4
+REBUILD_MAX_RECTS = 2
+REBUILD_DENSITY = 500
+FOREGROUND_CHROMA = 0.07
+FOREGROUND_LUMA_MIN = 0.05
+FOREGROUND_LUMA_MAX = 0.95
+
+
+def merge_rectangles(labels):
+    """Greedy row-major maximal rectangles; label 0 is background."""
+    height = len(labels)
+    width = len(labels[0]) if height else 0
+    covered = [[False] * width for _ in range(height)]
+    rects = []
+    for y in range(height):
+        for x in range(width):
+            label = labels[y][x]
+            if label == 0 or covered[y][x]:
+                continue
+            right = x
+            while right < width and not covered[y][right] and labels[y][right] == label:
+                right += 1
+            bottom = y + 1
+            while bottom < height and all(
+                not covered[bottom][xx] and labels[bottom][xx] == label
+                for xx in range(x, right)
+            ):
+                bottom += 1
+            for yy in range(y, bottom):
+                for xx in range(x, right):
+                    covered[yy][xx] = True
+            rects.append({
+                "x": x, "y": y, "w": right - x, "h": bottom - y, "label": label,
+            })
+    return rects
+
+
+def foreground_rgb(rgb):
+    luma = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
+    return (max(rgb) - min(rgb) > FOREGROUND_CHROMA
+            and FOREGROUND_LUMA_MIN < luma < FOREGROUND_LUMA_MAX)
+
+
+def sample_grid(pixels, width, height, grid):
+    """One deterministic centre sample per cell, top row first, as sRGB floats."""
+    out = []
+    for gy in range(grid):
+        row = []
+        for gx in range(grid):
+            x = min(width - 1, ((2 * gx + 1) * width) // (2 * grid))
+            y_top = min(height - 1, ((2 * gy + 1) * height) // (2 * grid))
+            idx = ((height - 1 - y_top) * width + x) * 4
+            row.append(tuple(
+                linear_to_srgb(min(1.0, max(0.0, pixels[idx + j]))) for j in range(3)
+            ))
+        out.append(row)
+    return out
+
+
+def grid_labels(samples, palette):
+    labels = []
+    for row in samples:
+        labels.append([
+            nearest_colour(rgb, palette) + 1 if foreground_rgb(rgb) else 0
+            for rgb in row
+        ])
+    return labels
+
+
+def terrain_heights(samples, grid, depth_scale, target_span):
+    """Luminance heightmap, bottom at zero. Grey pixels ARE height data here."""
+    max_height = target_span * 0.35 * max(0.0, depth_scale)
+    return [[
+        max(0.0, min(1.0,
+                     0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]))
+        * max_height
+        for rgb in row
+    ] for row in samples]
+
+
+def load_palette_arg(raw):
+    """Inline JSON object, or a path to one (legacy --parts behaviour)."""
+    if raw is None:
+        return None
+    try:
+        value = json.loads(raw)
+    except (TypeError, ValueError):
+        path = os.path.abspath(raw)
+        if not os.path.isfile(path):
+            raise RuntimeError("palette JSON or palette file not found: %s" % raw)
+        with open(path, encoding="utf-8") as fh:
+            value = json.load(fh)
+    if not isinstance(value, dict):
+        raise RuntimeError("palette must be an object of name -> hex or RGB triple")
+    return value
+
+
+def rebuild_part_qc(cells, rects, grid):
+    floor = max(REBUILD_MIN_CELLS, (grid * grid) // REBUILD_DENSITY)
+    if cells < floor:
+        return "visually tiny: %d grid cells, minimum %d" % (cells, floor)
+    if rects > REBUILD_MAX_RECTS:
+        return "fragmented: %d rectangles for one colour, maximum %d" % (
+            rects, REBUILD_MAX_RECTS
+        )
+    return ""
+
+
+TWISTS = [
+    ("asymmetric-panel", "small raised panel on the upper-left front face"),
+    ("signature-trim", "thin signature trim strip along the bottom edge"),
+    ("silhouette-accent", "small corner tab on the right side, silhouette stays readable"),
+    ("emblem", "tiny raised square emblem centred on the front face"),
+    ("bevel-pattern", "extra-fine double bevel on the leading edges"),
+]
+
+
+def twist_for(asset_key, part_name):
+    """One authored detail per asset/part, derived from the key and name only."""
+    digest = hashlib.sha256(
+        ("openro-rebuild|%s|%s" % (asset_key, part_name)).encode("utf-8")
+    ).hexdigest()
+    kind, detail = TWISTS[int(digest[:2], 16) % len(TWISTS)]
+    return {"kind": kind, "detail": detail, "seed": digest[:16]}
+
+
+def rebuild_part_prompt(name, colour, mode, twist_detail, named_reference):
+    text = (
+        "One centred %s part for a chunky Roblox-style %s, %s colour, "
+        "single beveled solid rebuilt from the approved sheet silhouette, isolated "
+        "on a flat #808080 background, 3/4-front eye-level view, even lighting, "
+        "no text, no callouts, under 4000 triangles, one 512x512 square PNG."
+        % (name, mode, colour)
+    )
+    if named_reference:
+        return text + " Preserve the named reference exactly: no renaming, no changed signature features, no added motif."
+    return text + " Keep the authored twist: %s." % twist_detail
+
+
+def append_box(verts, faces, cx, cy, cz, width, depth, height):
+    base = len(verts)
+    hw, hd, hh = width / 2.0, depth / 2.0, height / 2.0
+    verts.extend([
+        (cx - hw, cy - hd, cz - hh), (cx + hw, cy - hd, cz - hh),
+        (cx + hw, cy + hd, cz - hh), (cx - hw, cy + hd, cz - hh),
+        (cx - hw, cy - hd, cz + hh), (cx + hw, cy - hd, cz + hh),
+        (cx + hw, cy + hd, cz + hh), (cx - hw, cy + hd, cz + hh),
+    ])
+    faces.extend([
+        (base + 0, base + 3, base + 2, base + 1),
+        (base + 4, base + 5, base + 6, base + 7),
+        (base + 0, base + 1, base + 5, base + 4),
+        (base + 1, base + 2, base + 6, base + 5),
+        (base + 2, base + 3, base + 7, base + 6),
+        (base + 3, base + 0, base + 4, base + 7),
+    ])
+
+
+def apply_twist_geometry(verts, faces, twist, width, depth, height):
+    """Return the bevel segment count; add one small visible authored detail."""
+    if not twist:
+        return 1
+    kind = twist["kind"]
+    if kind == "bevel-pattern":
+        return 2
+    front = -depth / 2.0
+    if kind == "asymmetric-panel":
+        append_box(verts, faces, -0.25 * width, front - 0.03 * depth,
+                   0.68 * height, 0.34 * width, 0.08 * depth, 0.26 * height)
+    elif kind == "signature-trim":
+        append_box(verts, faces, 0.0, front - 0.03 * depth,
+                   0.05 * height, 0.9 * width, 0.08 * depth, 0.08 * height)
+    elif kind == "silhouette-accent":
+        append_box(verts, faces, 0.55 * width, 0.0,
+                   0.5 * height, 0.12 * width, 0.4 * depth, 0.36 * height)
+    elif kind == "emblem":
+        append_box(verts, faces, 0.0, front - 0.03 * depth,
+                   0.6 * height, 0.2 * width, 0.06 * depth, 0.2 * height)
+    return 1
+
+
+def paint_part(obj, linear_rgb):
+    mesh = obj.data
+    layer = mesh.color_attributes.new(name="COLOR_0", type="FLOAT_COLOR", domain="CORNER")
+    for item in layer.data:
+        item.color = (linear_rgb[0], linear_rgb[1], linear_rgb[2], 1.0)
+    mat = bpy.data.materials.new("ForgeRebuild_" + slugify(obj.name))
+    mat.diffuse_color = (linear_rgb[0], linear_rgb[1], linear_rgb[2], 1.0)
+    mat.use_nodes = True
+    shader = mat.node_tree.nodes.get("Principled BSDF")
+    if shader is not None:
+        shader.inputs["Base Color"].default_value = (
+            linear_rgb[0], linear_rgb[1], linear_rgb[2], 1.0
+        )
+    mesh.materials.append(mat)
+
+
+def gltf_bounds(obj):
+    lo = [float("inf")] * 3
+    hi = [float("-inf")] * 3
+    for vertex in obj.data.vertices:
+        point = (vertex.co.x, vertex.co.z, -vertex.co.y)
+        for i in range(3):
+            lo[i] = min(lo[i], point[i])
+            hi[i] = max(hi[i], point[i])
+    return lo, hi
+
+
+def make_cuboid(name, rgb, rect, cell, depth_scale, bevel, twist):
+    width = rect["w"] * cell
+    height = rect["h"] * cell
+    depth = max(0.05 * cell, 0.6 * width * max(0.0, depth_scale))
+    verts, faces = [], []
+    append_box(verts, faces, 0.0, 0.0, height / 2.0, width, depth, height)
+    segments = apply_twist_geometry(verts, faces, twist, width, depth, height)
+    mesh = bpy.data.meshes.new("ForgeRebuildMesh_" + slugify(name))
+    mesh.from_pydata(verts, [], faces)
+    mesh.update()
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    if bevel > 0.0:
+        mod = obj.modifiers.new("ForgeRebuildBevel", "BEVEL")
+        mod.width = min(bevel, min(width, depth, height) * 0.2)
+        mod.segments = segments
+        select_only([obj])
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+    apply_weighted_normals([obj])
+    paint_part(obj, tuple(srgb_to_linear(c) for c in rgb))
+    return obj
+
+
+def make_terrain(name, rgb, heights, grid, target_span):
+    """Closed solid: top grid + boundary walls + full bottom cap."""
+    cells = max(1, grid - 1)
+    step = target_span / cells
+    verts = []
+    for gy, row in enumerate(heights):
+        for gx, h in enumerate(row):
+            verts.append((gx * step - target_span / 2.0,
+                          gy * step - target_span / 2.0, h))
+    base = len(verts)
+    for gy, row in enumerate(heights):
+        for gx in range(len(row)):
+            verts.append((gx * step - target_span / 2.0,
+                          gy * step - target_span / 2.0, 0.0))
+    top = lambda gy, gx: gy * grid + gx
+    bottom = lambda gy, gx: base + gy * grid + gx
+    faces = []
+    for gy in range(cells):
+        for gx in range(cells):
+            faces.append((top(gy, gx), top(gy, gx + 1),
+                          top(gy + 1, gx + 1), top(gy + 1, gx)))
+            faces.append((bottom(gy, gx), bottom(gy + 1, gx),
+                          bottom(gy + 1, gx + 1), bottom(gy, gx + 1)))
+    for gy in range(cells):
+        faces.append((bottom(gy, 0), bottom(gy + 1, 0),
+                      top(gy + 1, 0), top(gy, 0)))
+        faces.append((bottom(gy, cells), top(gy, cells),
+                      top(gy + 1, cells), bottom(gy + 1, cells)))
+    for gx in range(cells):
+        faces.append((bottom(0, gx), top(0, gx), top(0, gx + 1), bottom(0, gx + 1)))
+        faces.append((bottom(cells, gx), bottom(cells, gx + 1),
+                      top(cells, gx + 1), top(cells, gx)))
+    mesh = bpy.data.meshes.new("ForgeRebuildMesh_terrain")
+    mesh.from_pydata(verts, [], faces)
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+    bm.to_mesh(mesh)
+    bm.free()
+    mesh.update()
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    apply_weighted_normals([obj])
+    paint_part(obj, tuple(srgb_to_linear(c) for c in rgb))
+    return obj
+
+
+def part_entry(name, slug, obj, colour, assembly_offset, part_path, twist):
+    lo, hi = gltf_bounds(obj)
+    return {
+        "name": name,
+        "slug": slug,
+        "triangle_count": tri_count([obj]),
+        "bbox": {
+            "min": [round(v, 6) for v in lo],
+            "max": [round(v, 6) for v in hi],
+        },
+        "assembly_offset": [round(v, 6) for v in assembly_offset],
+        "colour": colour,
+        "sha256": sha256_file(part_path),
+        "twist": twist,
+    }
+
+
+def rebuild_from_sheet(src, out_dir, mode, grid_raw, palette_raw, depth_scale, bevel,
+                       target_span, asset_key, twist_allowed, named_reference):
+    if mode not in ("prop", "terrain"):
+        raise RuntimeError("rebuild mode must be prop or terrain: %s" % mode)
+    grid = max(4, min(128, int(grid_raw) if grid_raw else DEFAULT_GRID))
+    if target_span <= 0.0:
+        raise RuntimeError("target_span must be positive")
+    src = os.path.abspath(src)
+    out_dir = os.path.abspath(out_dir)
+    if not os.path.isfile(src):
+        raise RuntimeError("sheet image not found: %s" % src)
+    if out_dir == "/tmp" or out_dir.startswith("/tmp/"):
+        raise RuntimeError("work output must not be inside /tmp")
+    os.makedirs(out_dir, exist_ok=True)
+
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    image = bpy.data.images.load(src, check_existing=False)
+    width, height = image.size
+    if width < 1 or height < 1:
+        raise RuntimeError("sheet image has no pixels")
+    samples = sample_grid(list(image.pixels), width, height, grid)
+
+    supplied = load_palette_arg(palette_raw)
+    if supplied is not None:
+        palette = parse_palette(supplied)
+        palette_source = "supplied"
+    else:
+        fg = [rgb for row in samples for rgb in row if foreground_rgb(rgb)]
+        if not fg:
+            raise RuntimeError("sheet has no foreground pixels; cannot rebuild")
+        centres = kmeans(fg, MAX_AUTO_PALETTE)
+        palette = [("auto_%d" % i, c) for i, c in enumerate(centres)]
+        palette_source = "auto"
+    if not palette:
+        raise RuntimeError("no palette colours available for rebuild")
+
+    asset_twist = twist_for(asset_key, mode + ":asset") if twist_allowed else None
+    parts_dir = os.path.join(out_dir, "parts")
+    os.makedirs(parts_dir, exist_ok=True)
+    entries = []
+    rejections = []
+    used_slugs = {}
+    if mode == "prop":
+        labels = grid_labels(samples, [rgb for _name, rgb in palette])
+        rects = merge_rectangles(labels)
+        by_label = {}
+        for rect in rects:
+            by_label.setdefault(rect["label"], []).append(rect)
+        cell = target_span / float(grid)
+        for label in sorted(by_label):
+            group = sorted(by_label[label], key=lambda r: (r["y"], r["x"]))
+            name, rgb = palette[label - 1] if 0 < label <= len(palette) else ("auto", (0.8, 0.8, 0.8))
+            colour = rgb_hex(rgb)
+            cells = sum(r["w"] * r["h"] for r in group)
+            reason = rebuild_part_qc(cells, len(group), grid)
+            twist = twist_for(asset_key, name) if twist_allowed else None
+            if reason:
+                rejections.append({
+                    "name": name,
+                    "colour": colour,
+                    "reason": reason,
+                    "cells": cells,
+                    "rectangles": len(group),
+                    "twist": twist,
+                    "hero_prompt": rebuild_part_prompt(
+                        name, colour, mode,
+                        twist["detail"] if twist else None, named_reference,
+                    ),
+                })
+                continue
+            for index, rect in enumerate(group):
+                part_name = name if len(group) == 1 else "%s_%d" % (name, index + 1)
+                slug = slugify(part_name)
+                used_slugs[slug] = used_slugs.get(slug, 0) + 1
+                if used_slugs[slug] > 1:
+                    slug = "%s-%d" % (slug, used_slugs[slug])
+                part_twist = twist_for(asset_key, part_name) if twist_allowed else None
+                obj = make_cuboid(part_name, rgb, rect, cell, depth_scale, bevel, part_twist)
+                centre_x = (rect["x"] + rect["w"] / 2.0 - grid / 2.0) * cell
+                centre_y = (grid / 2.0 - rect["y"] - rect["h"] / 2.0) * cell
+                part_path = os.path.join(parts_dir, slug + ".glb")
+                select_only([obj])
+                export_glb(part_path, selection_only=True)
+                entries.append(part_entry(
+                    part_name, slug, obj, colour, (centre_x, centre_y, 0.0),
+                    part_path, part_twist,
+                ))
+    else:
+        heights = terrain_heights(samples, grid, depth_scale, target_span)
+        name = "terrain"
+        rgb = palette[0][1]
+        colour = rgb_hex(rgb)
+        obj = make_terrain(name, rgb, heights, grid, target_span)
+        select_only([obj])
+        part_path = os.path.join(parts_dir, "terrain.glb")
+        export_glb(part_path, selection_only=True)
+        terrain_twist = twist_for(asset_key, name) if twist_allowed else None
+        entries.append(part_entry(
+            name, "terrain", obj, colour, (0.0, 0.0, 0.0), part_path, terrain_twist,
+        ))
+
+    manifest = {
+        "schema": "openro-asset-forge-parts/v1",
+        "axis": "gltf-y-up",
+        "mode": mode,
+        "grid": grid,
+        "rebuild": True,
+        "asset_key": asset_key,
+        "twist_allowed": twist_allowed,
+        "named_reference": named_reference,
+        "twist": asset_twist,
+        "source_mesh": os.path.basename(src),
+        "source_mesh_sha256": sha256_file(src),
+        "source_sheet_sha256": sha256_file(src),
+        "palette_source": palette_source,
+        "palette": [{"name": name, "colour": rgb_hex(colour)} for name, colour in palette],
+        "parts": entries,
+        "needs_individual_regeneration": rejections,
+        "reasons": [item["reason"] for item in rejections],
+        "secret_free": True,
+    }
+    manifest_path = os.path.join(parts_dir, "manifest.json")
+    with open(manifest_path, "w", encoding="utf-8") as fh:
+        json.dump(manifest, fh, indent=2, sort_keys=True)
+    print("ASSET_FORGE_REBUILD_OK " + json.dumps({
+        "mode": mode,
+        "parts": len(entries),
+        "rejected": len(rejections),
+        "palette_source": palette_source,
+        "manifest": "parts/manifest.json",
+    }, sort_keys=True))
+    return manifest
+
+
 def take_flag(args, flag):
     """Remove --flag value from argv and return the value (or None)."""
     if flag not in args:
@@ -667,7 +1101,25 @@ def take_flag(args, flag):
 def main():
     args = argv()
     if len(args) < 2:
-        raise RuntimeError("usage: asset_forge_polish.py <input> <out_dir> [target_span] [resolution] [angles] [--parts [--palette PATH] [--hero-png PATH] [--k N]]")
+        raise RuntimeError("usage: asset_forge_polish.py <input> <out_dir> [target_span] [resolution] [angles] [--parts [--palette PATH] [--hero-png PATH] [--k N] | --rebuild-from-sheet --mode prop|terrain [--grid N] [--palette JSON] [--depth-scale F] [--bevel F] [--target-span F] [--asset-key KEY] [--twist-allowed] [--named-reference]]")
+    if "--rebuild-from-sheet" in args:
+        args.remove("--rebuild-from-sheet")
+        mode = take_flag(args, "--mode") or "prop"
+        grid_raw = take_flag(args, "--grid")
+        palette_raw = take_flag(args, "--palette")
+        depth_scale = float(take_flag(args, "--depth-scale") or 1.0)
+        bevel = float(take_flag(args, "--bevel") or 0.01)
+        target_span = float(take_flag(args, "--target-span") or 2.0)
+        asset_key = take_flag(args, "--asset-key") or "default"
+        named_reference = "--named-reference" in args
+        twist_allowed = "--twist-allowed" in args and not named_reference
+        args = [a for a in args if a not in ("--named-reference", "--twist-allowed")]
+        rebuild_from_sheet(
+            args[0], args[1], mode, grid_raw, palette_raw,
+            depth_scale, bevel, target_span,
+            asset_key, twist_allowed, named_reference,
+        )
+        return
     parts_mode = "--parts" in args
     args = [a for a in args if a != "--parts"]
     palette_path = take_flag(args, "--palette")

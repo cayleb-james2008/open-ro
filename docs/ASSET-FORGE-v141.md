@@ -11,13 +11,19 @@ Base silhouette: classic chunky R6 with a slight cuboid bevel, vibrant colours,
 no text/logos.
 
 ## Prop / terrain lane
-Terrain and solid static props DO need full 3D:
-`sheet` -> a single isolated 3/4-front `hero` render on neutral grey ->
-`mesh` (local TripoSR at `--mc-resolution 256`, never the 3-view sheet) ->
-`polish` (Blender 5.2, vertex colours, weighted normals, Y=0 pivot, 4000 tris) ->
-`parts` (deterministic palette/vertex-colour split into separate MeshParts) ->
-8-angle turntable `qc` -> `approve`. A part that fails QC returns a ready-to-run
-individual regeneration prompt on the public board; nothing is silently approved.
+ML image-to-3D is disabled as the default: it produced unreadable slabs on this
+host. Instead, an agent rebuilds solid geometry in headless Blender directly
+from the approved sheet: palette/silhouette to beveled prisms for props, a solid
+heightmap volume for terrain, then `parts` split into separate MeshParts, 8-angle
+turntable `qc` and `approve`. A part that fails QC returns a ready-to-run
+individual regeneration prompt on the public board; nothing is silently
+approved.
+
+## Reference fidelity / twist
+Named real-world IP and named memes are NEVER skewed or renamed: Luffy stays
+Luffy, Pepe stays Pepe. A deterministic small original twist is allowed ONLY for
+generic/original props, terrain, screens and unnamed characters with no
+protected reference.
 
 ## Packaged workflow
 The workflow ships as the pre-installed OpenRO Library pack

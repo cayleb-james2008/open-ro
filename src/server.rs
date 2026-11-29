@@ -7419,7 +7419,8 @@ fn try_route_project_forge(
     let forge_action = segs[3];
     if !matches!(
         forge_action,
-        "reference" | "sheet" | "blueprint" | "mesh" | "polish" | "parts" | "qc" | "status"
+        "reference" | "sheet" | "blueprint" | "rebuild" | "mesh" | "polish" | "parts"
+            | "qc" | "status"
             | "approve" | "reject" | "manifest"
     ) {
         return false;
@@ -7549,12 +7550,24 @@ fn try_route_project_sober(
                     .and_then(Value::as_bool)
                     .unwrap_or(false),
                 place_id: body.get("place_id").and_then(Value::as_str).map(String::from),
+                force_software_gl: body
+                    .get("force_software_gl")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
             };
-            let plan = crate::sober_runner::plan_sober_spawn(
+            let mut plan = crate::sober_runner::plan_sober_spawn(
                 request.display.as_deref().unwrap_or(""),
                 request.audio_mode.as_deref().unwrap_or("muted"),
                 request.unmute_requested,
             );
+            if request.force_software_gl {
+                plan.env.insert("LIBGL_ALWAYS_SOFTWARE".to_string(), "1".to_string());
+                plan.env.insert("GALLIUM_DRIVER".to_string(), "llvmpipe".to_string());
+                plan.notes.push(
+                    "software OpenGL forced for a private Xvfb session; no host GPU/display is used"
+                        .to_string(),
+                );
+            }
             let mut mgr = shared.sober.lock().unwrap();
             if mgr.is_running(id) {
                 respond_err(

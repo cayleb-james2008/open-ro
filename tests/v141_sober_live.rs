@@ -265,3 +265,12 @@ fn sink_unload_uses_module_arguments_not_a_sink_index() {
         "never unload by the sink id from list short sinks"
     );
 }
+
+#[test]
+fn force_software_gl_is_opt_in_and_never_implicit() {
+    let req = SoberStartRequest::new("steal-a-meme-pack");
+    assert!(
+        !req.force_software_gl,
+        "software GL must be an explicit confined-session request: {req:?}"
+    );
+}

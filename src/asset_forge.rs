@@ -155,7 +155,13 @@ pub fn valid_transitions(from: ForgeStage) -> &'static [ForgeStage] {
         ForgeStage::BlenderPolish => &[ForgeStage::Parts, ForgeStage::Qc],
         ForgeStage::Parts => &[ForgeStage::Qc],
         // Characters stop at a blueprint: no image-to-3D call, no Blender call.
-        ForgeStage::Sheet => &[ForgeStage::ImageTo3D, ForgeStage::Blueprint],
+        // Rebuild is the preferred prop/terrain path: straight from the sheet,
+        // no image-to-3D slab and no separate polish pass.
+        ForgeStage::Sheet => &[
+            ForgeStage::ImageTo3D,
+            ForgeStage::Blueprint,
+            ForgeStage::Parts,
+        ],
         ForgeStage::Blueprint => &[ForgeStage::Approved],
         ForgeStage::Qc => &[ForgeStage::Approved, ForgeStage::Rejected],
         ForgeStage::Rejected => &[ForgeStage::Sheet],
@@ -1420,6 +1426,229 @@ pub fn validate_parts_manifest(manifest: &Value, expected_source_sha: Option<&st
 }
 
 // ---------------------------------------------------------------------------
+// Sheet-driven rebuild: pure helpers (no Blender, no disk)
+// ---------------------------------------------------------------------------
+
+/// Defaults mirrored in asset_forge_polish.py.
+pub const REBUILD_DEFAULT_GRID: usize = 64;
+pub const REBUILD_MIN_CELLS: usize = 4;
+pub const REBUILD_MAX_RECTS: usize = 2;
+pub const REBUILD_DENSITY: usize = 500;
+
+/// One maximal rectangle of one foreground colour, in top-left grid coords.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RebuildRect {
+    pub x: usize,
+    pub y: usize,
+    pub w: usize,
+    pub h: usize,
+    pub label: u32,
+}
+
+/// Greedy row-major rectangle merge: scan left-to-right, top-to-bottom, extend
+/// right while the label matches, then down while the whole row matches.
+/// Deterministic and label-safe; label 0 is background.
+pub fn merge_rectangles(labels: &[Vec<u32>]) -> Vec<RebuildRect> {
+    let height = labels.len();
+    let width = labels.first().map_or(0, Vec::len);
+    let mut covered = vec![vec![false; width]; height];
+    let mut out = Vec::new();
+    for y in 0..height {
+        for x in 0..width {
+            let label = labels[y][x];
+            if label == 0 || covered[y][x] {
+                continue;
+            }
+            let mut right = x;
+            while right < width && !covered[y][right] && labels[y][right] == label {
+                right += 1;
+            }
+            let mut bottom = y + 1;
+            while bottom < height
+                && (x..right).all(|xx| !covered[bottom][xx] && labels[bottom][xx] == label)
+            {
+                bottom += 1;
+            }
+            for row in covered.iter_mut().take(bottom).skip(y) {
+                for cell in row.iter_mut().take(right).skip(x) {
+                    *cell = true;
+                }
+            }
+            out.push(RebuildRect { x, y, w: right - x, h: bottom - y, label });
+        }
+    }
+    out
+}
+
+/// Neutral grey/white/black background test, mirrored in the Python pass.
+pub fn is_foreground_pixel(rgb: [f32; 3]) -> bool {
+    let luma = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+    let max = rgb.iter().cloned().fold(f32::NEG_INFINITY, f32::max);
+    let min = rgb.iter().cloned().fold(f32::INFINITY, f32::min);
+    (max - min) > 0.07 && luma > 0.05 && luma < 0.95
+}
+
+/// Downsample a top-row-first RGBA image (as decoded PNGs are laid out) to one
+/// centre sample per grid cell, then assign nearest palette index + 1; 0 stays
+/// background. The Python pass feeds the same top-row-first sample order.
+pub fn rebuild_labels(
+    pixels: &[[u8; 4]],
+    width: usize,
+    height: usize,
+    grid: usize,
+    palette: &[[f32; 3]],
+) -> Vec<Vec<u32>> {
+    if width == 0 || height == 0 || grid == 0 {
+        return Vec::new();
+    }
+    let mut out = Vec::with_capacity(grid);
+    for gy in 0..grid {
+        let mut row = Vec::with_capacity(grid);
+        for gx in 0..grid {
+            let x = ((2 * gx + 1) * width) / (2 * grid);
+            let y_top = ((2 * gy + 1) * height) / (2 * grid);
+            let idx = y_top.min(height - 1) * width + x.min(width - 1);
+            let px = pixels.get(idx).copied().unwrap_or([128, 128, 128, 255]);
+            let rgb = [px[0] as f32 / 255.0, px[1] as f32 / 255.0, px[2] as f32 / 255.0];
+            row.push(if is_foreground_pixel(rgb) {
+                nearest_palette_index(rgb, palette).unwrap_or(0) as u32 + 1
+            } else {
+                0
+            });
+        }
+        out.push(row);
+    }
+    out
+}
+
+/// Luminance heightmap samples, bottom at zero. Grey pixels are height data.
+pub fn sample_terrain_heights(
+    pixels: &[[u8; 4]],
+    width: usize,
+    height: usize,
+    grid: usize,
+    depth_scale: f64,
+    target_span: f64,
+) -> Vec<Vec<f64>> {
+    if width == 0 || height == 0 || grid == 0 {
+        return Vec::new();
+    }
+    let max_height = target_span * 0.35 * depth_scale.max(0.0);
+    let mut out = Vec::with_capacity(grid);
+    for gy in 0..grid {
+        let mut row = Vec::with_capacity(grid);
+        for gx in 0..grid {
+            let x = ((2 * gx + 1) * width) / (2 * grid);
+            let y_top = ((2 * gy + 1) * height) / (2 * grid);
+            let idx = y_top.min(height - 1) * width + x.min(width - 1);
+            let px = pixels.get(idx).copied().unwrap_or([0, 0, 0, 255]);
+            let rgb = [px[0] as f64 / 255.0, px[1] as f64 / 255.0, px[2] as f64 / 255.0];
+            let luma = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+            row.push(luma.clamp(0.0, 1.0) * max_height);
+        }
+        out.push(row);
+    }
+    out
+}
+
+/// Triangle budget for the closed terrain solid: top grid + bottom cap + 4 walls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TerrainMeshStats {
+    pub top_triangles: usize,
+    pub bottom_triangles: usize,
+    pub wall_triangles: usize,
+    pub total_triangles: usize,
+    pub closed: bool,
+}
+
+pub fn terrain_mesh_stats(grid: usize) -> TerrainMeshStats {
+    let n = grid.saturating_sub(1);
+    let top = 2 * n * n;
+    let bottom = top;
+    let walls = 8 * n;
+    TerrainMeshStats {
+        top_triangles: top,
+        bottom_triangles: bottom,
+        wall_triangles: walls,
+        total_triangles: top + bottom + walls,
+        closed: grid >= 2 && top > 0 && bottom == top && walls == 8 * n,
+    }
+}
+
+/// Rejection reason for a reconstructed colour region; None means ship it.
+pub fn rebuild_part_qc(cells: usize, rects: usize, grid: usize) -> Option<String> {
+    let floor = REBUILD_MIN_CELLS.max(grid.saturating_mul(grid) / REBUILD_DENSITY);
+    if cells < floor {
+        return Some(format!("visually tiny: {cells} grid cells, minimum {floor}"));
+    }
+    if rects > REBUILD_MAX_RECTS {
+        return Some(format!(
+            "fragmented: {rects} rectangles for one colour, maximum {REBUILD_MAX_RECTS}"
+        ));
+    }
+    None
+}
+
+/// Authored originality catalog. Every rebuilt part gets one deterministic
+/// small detail from this list, never a random choice per run.
+pub const REBUILD_TWISTS: [(&str, &str); 5] = [
+    ("asymmetric-panel", "small raised panel on the upper-left front face"),
+    ("signature-trim", "thin signature trim strip along the bottom edge"),
+    ("silhouette-accent", "small corner tab on the right side, silhouette stays readable"),
+    ("emblem", "tiny raised square emblem centred on the front face"),
+    ("bevel-pattern", "extra-fine double bevel on the leading edges"),
+];
+
+/// One authored twist, derived only from the asset key and part name.
+pub fn rebuild_twist(asset_key: &str, part_name: &str) -> Value {
+    let seed = sha256_hex(format!("openro-rebuild|{asset_key}|{part_name}").as_bytes());
+    let idx = u8::from_str_radix(&seed[..2], 16).unwrap_or(0) as usize % REBUILD_TWISTS.len();
+    let (kind, detail) = REBUILD_TWISTS[idx];
+    json!({ "kind": kind, "detail": detail, "seed": &seed[..16] })
+}
+
+/// Named/IP references must stay untouched; only explicitly original assets
+/// may take an authored twist. Default is false.
+pub fn rebuild_twist_allowed(body: &Value, session: &ForgeSession) -> bool {
+    let flag = |key: &str| {
+        body.get(key).and_then(Value::as_bool) == Some(true)
+            || session.tokens.get(key).and_then(Value::as_bool) == Some(true)
+    };
+    let named = flag("named_reference")
+        || body["reference_type"].as_str() == Some("named")
+        || session.tokens["reference_type"].as_str() == Some("named");
+    let original = flag("original");
+    original && !named
+}
+
+pub fn rebuild_named_reference(body: &Value, session: &ForgeSession) -> bool {
+    body.get("named_reference").and_then(Value::as_bool) == Some(true)
+        || session.tokens.get("named_reference").and_then(Value::as_bool) == Some(true)
+        || body["reference_type"].as_str() == Some("named")
+        || session.tokens["reference_type"].as_str() == Some("named")
+}
+
+/// Ready-to-run single-part image prompt for a rejected region.
+pub fn rebuild_part_prompt(
+    name: &str,
+    colour: &str,
+    mode: &str,
+    twist_detail: Option<&str>,
+    named_reference: bool,
+) -> String {
+    let base = format!(
+        "One centred {name} part for a chunky Roblox-style {mode}, {colour} colour, single beveled solid rebuilt from the approved sheet silhouette, isolated on a flat #808080 background, 3/4-front eye-level view, even lighting, no text, no callouts, under 4000 triangles, one 512x512 square PNG."
+    );
+    if named_reference {
+        format!("{base} Preserve the named reference exactly: no renaming, no changed signature features, no added motif.")
+    } else if let Some(detail) = twist_detail {
+        format!("{base} Keep the authored twist: {detail}.")
+    } else {
+        base
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Session state and provenance
 // ---------------------------------------------------------------------------
 
@@ -2475,6 +2704,197 @@ pub fn handle_forge_action(
                 "needs_individual_regeneration": needs,
                 "reasons": reasons,
                 "palette_source": manifest["palette_source"],
+            })
+        }
+        "rebuild" => {
+            // Preferred prop/terrain path: deterministic Blender reconstruction
+            // straight from the approved sheet. No ML, no external provider.
+            ensure_transition(before, ForgeStage::Parts)?;
+            let mode = body
+                .get("mode")
+                .and_then(Value::as_str)
+                .unwrap_or("prop")
+                .trim()
+                .to_ascii_lowercase();
+            if mode != "prop" && mode != "terrain" {
+                return Err(format!("unknown rebuild mode '{mode}': expected prop or terrain"));
+            }
+            let default_sheet = format!("{FORGE_REL}/{key}/sheet.png");
+            let sheet_rel = body
+                .get("sheet_path")
+                .or_else(|| body.get("sheet"))
+                .and_then(Value::as_str)
+                .unwrap_or(&default_sheet);
+            let sheet = safe_rel(project_dir, sheet_rel).map_err(|e| e.msg)?;
+            if !sheet.is_file() {
+                return Err(format!("rebuild sheet not found: {}", sheet.display()));
+            }
+            if sheet.extension().and_then(|e| e.to_str()) != Some("png") {
+                return Err(format!("rebuild sheet must be a PNG: {}", sheet.display()));
+            }
+            let grid = body
+                .get("grid")
+                .and_then(Value::as_u64)
+                .unwrap_or(REBUILD_DEFAULT_GRID as u64)
+                .clamp(4, 128) as usize;
+            let depth_scale = body
+                .get("depth_scale")
+                .and_then(Value::as_f64)
+                .unwrap_or(1.0)
+                .clamp(0.0, 10.0);
+            let bevel = body
+                .get("bevel")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.01)
+                .clamp(0.0, 0.2);
+            let target_span = body
+                .get("target_span")
+                .and_then(Value::as_f64)
+                .unwrap_or(DEFAULT_TARGET_SPAN)
+                .clamp(0.1, 100.0);
+            let named_reference = rebuild_named_reference(body, session);
+            let twist_allowed = rebuild_twist_allowed(body, session);
+
+            let dir = forge_dir(project_dir, &key)?;
+            let work = dir.join("rebuild-work");
+            let rebuild_dir = dir.join("rebuild");
+            std::fs::create_dir_all(&work).map_err(|e| format!("create rebuild work dir: {e}"))?;
+            std::fs::create_dir_all(&rebuild_dir).map_err(|e| format!("create rebuild dir: {e}"))?;
+            let script = work.join("asset_forge_polish.py");
+            std::fs::write(&script, POLISH_SCRIPT)
+                .map_err(|e| format!("write rebuild script: {e}"))?;
+
+            let palette_path = match body.get("palette") {
+                Some(Value::Object(_)) => {
+                    let path = work.join("palette.json");
+                    let text = serde_json::to_string(&body["palette"])
+                        .map_err(|e| format!("encode palette: {e}"))?;
+                    std::fs::write(&path, text).map_err(|e| format!("write palette: {e}"))?;
+                    Some(path)
+                }
+                Some(Value::String(raw)) => {
+                    Some(safe_rel(project_dir, raw).map_err(|e| e.msg)?)
+                }
+                _ => None,
+            };
+            if let Some(path) = &palette_path {
+                if !path.is_file() {
+                    return Err(format!("palette file not found: {}", path.display()));
+                }
+            }
+
+            let blender = env_path("OPENRO_BLENDER_BIN")
+                .unwrap_or_else(|| PathBuf::from(DEFAULT_BLENDER));
+            reject_tmp(&blender)?;
+            let mut args = vec![
+                "--background".to_string(),
+                "--factory-startup".to_string(),
+                "--python-exit-code".to_string(),
+                "1".to_string(),
+                "--python".to_string(),
+                script.to_string_lossy().to_string(),
+                "--".to_string(),
+                sheet.to_string_lossy().to_string(),
+                rebuild_dir.to_string_lossy().to_string(),
+                "--rebuild-from-sheet".to_string(),
+                "--mode".to_string(),
+                mode.clone(),
+                "--grid".to_string(),
+                grid.to_string(),
+                "--depth-scale".to_string(),
+                depth_scale.to_string(),
+                "--bevel".to_string(),
+                bevel.to_string(),
+                "--target-span".to_string(),
+                target_span.to_string(),
+            ];
+            if let Some(path) = &palette_path {
+                args.push("--palette".to_string());
+                args.push(path.to_string_lossy().to_string());
+            }
+            args.push("--asset-key".to_string());
+            args.push(key.clone());
+            if twist_allowed {
+                args.push("--twist-allowed".to_string());
+            }
+            if named_reference {
+                args.push("--named-reference".to_string());
+            }
+            let log_path = work.join("blender.log");
+            let outcome = run_tracked(&blender, &args, &work, &log_path, POLISH_TIMEOUT_SECS)?;
+            session.last_pid = Some(outcome.pid);
+            if !outcome.success {
+                return Err(format!(
+                    "Blender rebuild failed ({}): {}",
+                    outcome.status, outcome.log_tail
+                ));
+            }
+            let parts_dir = rebuild_dir.join("parts");
+            let manifest_path = parts_dir.join("manifest.json");
+            let raw_manifest: Value = serde_json::from_str(
+                &std::fs::read_to_string(&manifest_path)
+                    .map_err(|e| format!("read rebuild manifest: {e}"))?,
+            )
+            .map_err(|e| format!("parse rebuild manifest: {e}"))?;
+            let sheet_bytes = std::fs::read(&sheet)
+                .map_err(|e| format!("read rebuild sheet: {e}"))?;
+            let manifest = validate_parts_manifest(&raw_manifest, Some(&sha256_hex(&sheet_bytes)))?;
+            let empty_parts: Vec<Value> = Vec::new();
+            for part in manifest["parts"].as_array().unwrap_or(&empty_parts) {
+                let slug = part["slug"].as_str().unwrap_or("");
+                if !valid_key(slug) {
+                    return Err(format!("unsafe part slug: {slug}"));
+                }
+                let path = parts_dir.join(format!("{slug}.glb"));
+                if !path.is_file() {
+                    return Err(format!("part GLB missing: {}", path.display()));
+                }
+                if hash_file(&path)? != part["sha256"].as_str().unwrap_or("") {
+                    return Err(format!("part GLB hash mismatch: {slug}"));
+                }
+            }
+            let needs = manifest
+                .get("needs_individual_regeneration")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            let reasons = manifest
+                .get("reasons")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            session.parts_path = Some(rel_to(project_dir, &parts_dir));
+            session.parts_manifest_path = Some(rel_to(project_dir, &manifest_path));
+            session.parts_data = Some(manifest.clone());
+            session.record(
+                "forge/rebuild",
+                before,
+                ForgeStage::Parts,
+                if needs.is_empty() { "rebuilt" } else { "rebuild_needs_regeneration" },
+                json!({
+                    "pid": outcome.pid,
+                    "mode": mode,
+                    "parts": manifest["parts"].as_array().map(|a| a.len()).unwrap_or(0),
+                    "rejected": needs.len(),
+                    "palette_source": manifest["palette_source"],
+                    "twist_allowed": twist_allowed,
+                    "named_reference": named_reference,
+                }),
+            );
+            json!({
+                "ok": true,
+                "action": "forge/rebuild",
+                "stage": session.stage.as_str(),
+                "pid": outcome.pid,
+                "mode": mode,
+                "preferred": true,
+                "twist_allowed": twist_allowed,
+                "named_reference": named_reference,
+                "parts": manifest["parts"],
+                "manifest": manifest,
+                "manifest_path": session.parts_manifest_path,
+                "needs_individual_regeneration": needs,
+                "reasons": reasons,
             })
         }
         "qc" => {
