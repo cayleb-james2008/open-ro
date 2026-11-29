@@ -7400,7 +7400,8 @@ fn try_route_project_blender(
 /// The runner is muted by default, runs on a private Xvfb display and never touches
 /// the owner's desktop. Every spawned PID is recorded and stopped by exact PID.
 /// v1.40.0 — Asset Forge: reference-blended sheet -> image-to-3D -> Blender polish.
-/// POST /api/projects/:slug/assets/forge/{reference,sheet,mesh,polish,qc,status,approve,reject,manifest}.
+/// POST /api/projects/:slug/assets/forge/{reference,sheet,blueprint,rebuild,mesh,polish,parts,
+/// character_blueprint_blender,prop_blueprint_blender,qc,status,approve,reject,manifest}.
 /// Loopback only; child processes are tracked by exact PID inside the core.
 fn try_route_project_forge(
     stream: &mut TcpStream,
@@ -7422,6 +7423,7 @@ fn try_route_project_forge(
         "reference" | "sheet" | "blueprint" | "rebuild" | "mesh" | "polish" | "parts"
             | "qc" | "status"
             | "approve" | "reject" | "manifest"
+            | "character_blueprint_blender" | "prop_blueprint_blender"
     ) {
         return false;
     }

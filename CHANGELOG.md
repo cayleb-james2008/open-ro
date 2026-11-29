@@ -1,3 +1,9 @@
+## [1.42.0] - 2026-11-28
+
+- Sober graphics backend is selected explicitly: private headless compositor when installed, otherwise Xvfb + Vulkan hardware, otherwise the Flatpak runtime lavapipe ICD passed as `--env=VK_ICD_FILENAMES=...`. GLX-only software GL is no longer a backend. Crash-dialog signatures reject a graphics-device failure as gameplay; all spawns stay on a private display with `WAYLAND_DISPLAY` stripped and `openro_studio_null` muted. Live playtest remains blocked on this host (RADV has no DRI3 presentation on Xvfb; lavapipe shows the crash dialog; no headless compositor binary is installed).
+- Asset Forge adds `forge/character_blueprint_blender` and `forge/prop_blueprint_blender`: fidelity-locked multi-part Blender 5.2.2 assembly with per-part diffuse atlases projected from the approved sheet, embedded GLB textures, ground pivot, 8-angle turntable and non-blocky QC. TripoSR and mosaic rebuild are opt-in experimental backends only. `mesh_audit::glb_metrics` now offsets each primitive by its vertex count.
+- Trust and stability: live Studio claims require a fresh non-fallback receipt with a matching tree fingerprint; `verify-device` reports real PNG magic bytes, dimensions and profile match; all four Studio Flatpak spawns route audio to the null sink; shared-global parallel test flakes are isolated without weakening assertions.
+
 ## [1.41.0] - 2026-11-28
 
 - Swarm-by-default is backed by real concurrent agents, not a board

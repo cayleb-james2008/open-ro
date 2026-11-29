@@ -100,7 +100,10 @@ pub fn glb_metrics(path: &Path) -> Option<MeshMetrics> {
                     .unwrap_or(0) as usize;
                 let acc = accessors.get(pos_accessor)?;
                 let base = accessor_vertices(acc, buffer_views, bin)?;
-                let offset = indices.len() as u32;
+                // Each primitive's index space is local to its own POSITION accessor.
+                // The base must be the number of vertices already collected, not the
+                // number of indices (they diverge as soon as a primitive is indexed).
+                let offset = positions.len() as u32;
                 for p in &base {
                     positions.push(*p);
                 }
@@ -385,6 +388,14 @@ fn connected_components(vertex_count: usize, indices: &[u32]) -> u32 {
     }
     let mut t = 0usize;
     while t + 2 < indices.len() {
+        // Defensive: a malformed external GLB must not panic the audit.
+        if indices[t] >= vertex_count as u32
+            || indices[t + 1] >= vertex_count as u32
+            || indices[t + 2] >= vertex_count as u32
+        {
+            t += 3;
+            continue;
+        }
         let a = find(&mut parent, indices[t]);
         let b = find(&mut parent, indices[t + 1]);
         let c = find(&mut parent, indices[t + 2]);

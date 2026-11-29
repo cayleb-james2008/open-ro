@@ -2741,6 +2741,7 @@ pub fn transfer_to_embedded_studio(
             .env_remove("WAYLAND_DISPLAY")
             .env("GDK_BACKEND", "x11")
             .env("DISPLAY", &display)
+            .env("PULSE_SINK", crate::studio_audio::NULL_SINK_NAME)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
@@ -3155,6 +3156,7 @@ pub fn open_place_in_studio_inner(
             // v1.39.0: confine the Studio window to the private Xvfb.
             .env_remove("WAYLAND_DISPLAY")
             .env("GDK_BACKEND", "x11")
+            .env("PULSE_SINK", crate::studio_audio::NULL_SINK_NAME)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());

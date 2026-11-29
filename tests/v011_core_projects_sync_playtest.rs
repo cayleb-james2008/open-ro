@@ -21,8 +21,21 @@ use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 
 static DIR_SEQ: AtomicU64 = AtomicU64::new(1);
+// The MCP status probe reads process-global env; serialize tests that depend on it.
+static PROBE_ENV_LOCK: Mutex<()> = Mutex::new(());
+
+struct ProbeEnvGuard(Option<std::ffi::OsString>);
+impl Drop for ProbeEnvGuard {
+    fn drop(&mut self) {
+        match &self.0 {
+            Some(v) => std::env::set_var("OPENRO_NO_STATUS_MCP_PROBE", v),
+            None => std::env::remove_var("OPENRO_NO_STATUS_MCP_PROBE"),
+        }
+    }
+}
 
 fn temp_dir(label: &str) -> PathBuf {
     let n = DIR_SEQ.fetch_add(1, Ordering::Relaxed);
@@ -1398,6 +1411,12 @@ fn embed_live_auth_streams_awaiting_signin_and_auto_promotes_on_login() {
 #[test]
 fn start_page_detection_reports_place_open_false_and_hints_sync() {
     use openro_rs::studio_embed::infer_place_open_from_state;
+
+    // A leaked OPENRO_NO_STATUS_MCP_PROBE=1 makes probe_running_studios return []
+    // and fails this test with no Studio involvement (observed in v141 logs).
+    let _env_guard = PROBE_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _probe_env = ProbeEnvGuard(std::env::var_os("OPENRO_NO_STATUS_MCP_PROBE"));
+    std::env::remove_var("OPENRO_NO_STATUS_MCP_PROBE");
 
     // 1. Unit checks across all real/wrapped Start Page vs open-place responses (#47)
     assert!(!infer_place_open_from_state(Ok(&json!({

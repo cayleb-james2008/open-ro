@@ -1147,8 +1147,32 @@ if args.action == "configure":
     let llm_port = llm_listener.local_addr().unwrap().port();
     std::thread::spawn(move || {
         for mut stream in llm_listener.incoming().flatten() {
+            // Read the WHOLE request before replying. Under parallel load a single
+            // read() can return a partial body; answering and closing then makes the
+            // client's remaining write fail with EPIPE (the v1.41/v1.42 gap70 flake).
+            let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+            let mut data = Vec::new();
             let mut buf = [0u8; 16384];
-            let _ = stream.read(&mut buf);
+            loop {
+                match stream.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        data.extend_from_slice(&buf[..n]);
+                        if let Some(pos) = data.windows(4).position(|w| w == b"\r\n\r\n") {
+                            let head = String::from_utf8_lossy(&data[..pos]).to_ascii_lowercase();
+                            let want = head
+                                .lines()
+                                .find_map(|line| line.trim().strip_prefix("content-length:"))
+                                .and_then(|v| v.trim().parse::<usize>().ok())
+                                .unwrap_or(0);
+                            if data.len() >= pos + 4 + want {
+                                break;
+                            }
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
             let n = turn_c.fetch_add(1, Ordering::SeqCst);
             let content = match n {
                 0 => json!({
@@ -1194,11 +1218,21 @@ if args.action == "configure":
         }
     });
 
+    // Isolate every env this run reads, including model/MCP globals leaked by
+    // other test runs (the v141 "Broken pipe" failure came from a stale model URL).
     let _restore = EnvRestore(vec![
         ("OPENRO_CREATOR_HUB_CMD", std::env::var("OPENRO_CREATOR_HUB_CMD").ok()),
         ("OPENRO_SECRETS_DIR", std::env::var("OPENRO_SECRETS_DIR").ok()),
         ("OPENRO_OPENCLOUD_BASE", std::env::var("OPENRO_OPENCLOUD_BASE").ok()),
+        ("OPENRO_MODEL_BASE_URL", std::env::var("OPENRO_MODEL_BASE_URL").ok()),
+        ("OPENRO_MODEL_API_KEY", std::env::var("OPENRO_MODEL_API_KEY").ok()),
+        ("OPENRO_MCP_COMMAND", std::env::var("OPENRO_MCP_COMMAND").ok()),
+        ("OPENRO_NO_AGY", std::env::var("OPENRO_NO_AGY").ok()),
     ]);
+    std::env::remove_var("OPENRO_MODEL_BASE_URL");
+    std::env::remove_var("OPENRO_MODEL_API_KEY");
+    std::env::remove_var("OPENRO_MCP_COMMAND");
+    std::env::remove_var("OPENRO_NO_AGY");
     std::env::set_var("OPENRO_CREATOR_HUB_CMD", &mock_cdp);
     std::env::set_var("OPENRO_SECRETS_DIR", &secrets_dir);
     std::env::set_var("OPENRO_OPENCLOUD_BASE", format!("http://127.0.0.1:{oc_port}"));

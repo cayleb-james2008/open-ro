@@ -1530,7 +1530,7 @@ static PACK_SPECS: [PackSpec; 10] = [
         category: "3D Pipeline",
         description: "Pre-installed agent-native workflow for turning a reference sheet into separate, equippable Roblox character parts (head, hair, shirt, pants, shoes, accessories) and split map props/terrain; humans delegate and watch the public board.",
         default_installed: true,
-        version: "1.41.0",
+        version: "1.42.0",
         default_provider: "openro-asset-forge",
         tools: &[
             "assets_forge_reference",

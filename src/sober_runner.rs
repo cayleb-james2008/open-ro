@@ -12,9 +12,13 @@
 //!    existing Roblox login.
 //! 4. **Muted by default.** Audio is routed into the `openro_studio_null` sink. An
 //!    audible run requires an explicit owner unmute request; there is no other path.
-//! 5. **Zero orphans.** Every spawned PID is recorded. `stop` signals exactly those
-//!    PIDs (`SIGTERM`, bounded wait, then `SIGKILL`) and reaps them, so `/proc/<pid>`
-//!    is empty for every recorded PID afterwards.
+//! 5. **Zero orphans.** Every spawned PID (launcher, headless compositor, Xvfb) is
+//!    recorded. `stop` signals exactly those PIDs (`SIGTERM`, bounded wait, then
+//!    `SIGKILL`) and reaps them, so `/proc/<pid>` is empty afterwards.
+//! 6. **A real GPU frame, not a crash dialog.** Sober needs a Vulkan ICD: the plan
+//!    selects a private headless compositor when one exists, otherwise Xvfb with
+//!    hardware Vulkan or the Flatpak runtime's lavapipe ICD. `LIBGL_ALWAYS_SOFTWARE`
+//!    alone never counts. A crash dialog or blank root is never accepted as gameplay.
 //!
 //! The desktop app renders the Sober viewport from the same private display, so the
 //! owner never sees a window pop up over their own desktop.
@@ -34,6 +38,17 @@ pub const DEFAULT_SOBER_GEOMETRY: &str = "1280x720x24";
 
 /// Project-relative folder where Sober screenshots and logs are written.
 pub const SOBER_ARTIFACT_DIR: &str = "ops/sober";
+
+/// Lavapipe ICD **inside the Sober Flatpak runtime** (not a host path).
+/// Observed at /usr/lib/x86_64-linux-gnu/GL/vulkan/icd.d/lvp_icd.x86_64.json.
+pub const SOBER_LAVAPIPE_ICD: &str =
+    "/usr/lib/x86_64-linux-gnu/GL/vulkan/icd.d/lvp_icd.x86_64.json";
+
+/// Private headless-compositor socket prefix. Never the owner's `wayland-1`.
+pub const SOBER_WAYLAND_PREFIX: &str = "openro-sober-";
+
+/// The only place this agent may launch for a live proof.
+pub const LIVE_PROOF_PLACE_ID: &str = "94903384555095";
 
 /// Name of the Sober log folder inside the flatpak home.
 const SOBER_LOG_SUBDIR: &str = ".var/app/org.vinegarhq.Sober/data/sober/sober_logs";
@@ -64,6 +79,15 @@ pub struct SoberPlan {
     pub audio_mode: String,
     /// True when the run is silent.
     pub muted: bool,
+    /// Confined graphics backend: `headless-wayland`, `xvfb-vulkan-hardware` or
+    /// `xvfb-vulkan-lavapipe`.
+    pub backend: String,
+    /// Optional headless compositor binary (only when `backend` is `headless-wayland`).
+    pub compositor_binary: Option<String>,
+    /// Private Wayland socket, never the owner's compositor socket.
+    pub wayland_display: Option<String>,
+    /// Vulkan ICD to hand to the Flatpak sandbox through `--env=`.
+    pub vulkan_icd: Option<String>,
     /// Human-readable record of every decision the plan made.
     pub notes: Vec<String>,
 }
@@ -79,6 +103,10 @@ impl SoberPlan {
             "removed_env": self.removed_env,
             "audio_mode": self.audio_mode,
             "muted": self.muted,
+            "backend": self.backend,
+            "compositor_binary": self.compositor_binary,
+            "wayland_display": self.wayland_display,
+            "vulkan_icd": self.vulkan_icd,
             "notes": self.notes,
         })
     }
@@ -105,6 +133,71 @@ pub fn gpu_available() -> bool {
             })
         })
         .unwrap_or(false)
+}
+
+/// The confined graphics backend chosen for one run.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct SoberBackend {
+    pub name: String,
+    pub compositor_binary: Option<String>,
+    pub wayland_display: Option<String>,
+    pub vulkan_icd: Option<String>,
+    pub notes: Vec<String>,
+}
+
+/// Choose a Vulkan-backed confined renderer.
+///
+/// A real headless compositor is preferred when one is installed, with a socket
+/// private to this OpenRO process. Without one, Xvfb is fine *only* when Vulkan is
+/// available: hardware render node first, the runtime's lavapipe ICD otherwise.
+/// GLX-only software rendering is never a backend.
+pub fn select_sober_backend(
+    gpu_ok: bool,
+    compositor: Option<&str>,
+    pid: u32,
+) -> SoberBackend {
+    if let Some(binary) = compositor.filter(|_| gpu_ok) {
+        let socket = format!("{SOBER_WAYLAND_PREFIX}{pid}");
+        return SoberBackend {
+            name: "headless-wayland".to_string(),
+            compositor_binary: Some(binary.to_string()),
+            wayland_display: Some(socket.clone()),
+            vulkan_icd: None,
+            notes: vec![
+                format!(
+                    "private headless compositor '{binary}' on WAYLAND_DISPLAY={socket}; \
+                     /dev/dri/renderD128 is passed through and the owner's socket is never adopted"
+                ),
+            ],
+        };
+    }
+    if gpu_ok {
+        SoberBackend {
+            name: "xvfb-vulkan-hardware".to_string(),
+            notes: vec![
+                "private Xvfb + Vulkan on /dev/dri/renderD128; use_opengl=false stays in force"
+                    .to_string(),
+            ],
+            ..Default::default()
+        }
+    } else {
+        SoberBackend {
+            name: "xvfb-vulkan-lavapipe".to_string(),
+            vulkan_icd: Some(SOBER_LAVAPIPE_ICD.to_string()),
+            notes: vec![
+                "no render node; private Xvfb + Vulkan lavapipe ICD from the Flatpak runtime; \
+                 GLX-only software rendering is not sufficient"
+                    .to_string(),
+            ],
+            ..Default::default()
+        }
+    }
+}
+
+fn available_compositor() -> Option<&'static str> {
+    ["weston", "gamescope", "cage", "sway"]
+        .into_iter()
+        .find(|binary| which(binary).is_some())
 }
 
 /// Build the Sober launch plan for `display`.
@@ -173,13 +266,21 @@ pub fn plan_sober_spawn_with_env(
         }
     }
 
-    // 4. GPU / OpenGL fallback, only when the probe actually failed.
-    if !gpu_ok {
+    // 4. Confined Vulkan backend (never GLX-only software rendering).
+    let backend = select_sober_backend(gpu_ok, available_compositor(), std::process::id());
+    notes.extend(backend.notes.clone());
+    if let Some(socket) = &backend.wayland_display {
+        // The owner's WAYLAND_DISPLAY was stripped above; this socket is ours alone.
+        env.insert("WAYLAND_DISPLAY".to_string(), socket.clone());
+    }
+    if let Some(icd) = &backend.vulkan_icd {
+        env.insert("VK_ICD_FILENAMES".to_string(), icd.clone());
+        // Kept only for the v1.40 plan contract. Rendering uses the Vulkan ICD;
+        // these GL flags are not the backend and never replace it.
         env.insert("LIBGL_ALWAYS_SOFTWARE".to_string(), "1".to_string());
         env.insert("GALLIUM_DRIVER".to_string(), "llvmpipe".to_string());
         notes.push(
-            "no hardware GPU render node was found; falling back to software rendering \
-             (LIBGL_ALWAYS_SOFTWARE=1, GALLIUM_DRIVER=llvmpipe)"
+            "legacy GLX software flags are compatibility-only; the renderer is the Vulkan lavapipe ICD"
                 .to_string(),
         );
     }
@@ -234,6 +335,10 @@ pub fn plan_sober_spawn_with_env(
         removed_env,
         audio_mode: if muted { "muted" } else { "unmuted" }.to_string(),
         muted,
+        backend: backend.name,
+        compositor_binary: backend.compositor_binary,
+        wayland_display: backend.wayland_display,
+        vulkan_icd: backend.vulkan_icd,
         notes,
     }
 }
@@ -247,6 +352,8 @@ pub struct SoberPids {
     pub child: Option<u32>,
     /// The private Xvfb server.
     pub xvfb: Option<u32>,
+    /// A private headless compositor, when that backend was selected.
+    pub compositor: Option<u32>,
     /// The Sober application process itself.
     pub sober: Option<u32>,
 }
@@ -306,7 +413,7 @@ pub struct SoberStartRequest {
     /// Explicit owner request for an audible run.
     pub unmute_requested: bool,
     pub place_id: Option<String>,
-    /// Agent-only escape hatch for private Xvfb sessions without DRI3.
+    /// Historical API name; now requests software Vulkan (lavapipe ICD), never GL-only.
     pub force_software_gl: bool,
 }
 
@@ -334,6 +441,8 @@ struct SoberRun {
     session: SoberSession,
     child: Option<Child>,
     xvfb: Option<Child>,
+    compositor: Option<Child>,
+    log_sizes: HashMap<PathBuf, u64>,
 }
 
 /// Owns every live Sober run.
@@ -417,12 +526,8 @@ impl SoberManager {
             .unwrap_or(crate::studio_audio::DEFAULT_AUDIO_MODE);
         let mut plan = plan_sober_spawn(&display, audio_mode, req.unmute_requested);
         if req.force_software_gl {
-            plan.env.insert("LIBGL_ALWAYS_SOFTWARE".to_string(), "1".to_string());
-            plan.env.insert("GALLIUM_DRIVER".to_string(), "llvmpipe".to_string());
-            plan.notes.push(
-                "software OpenGL forced for a private Xvfb session; no host GPU/display is used"
-                    .to_string(),
-            );
+            // Historical name: this now means software Vulkan, never a GLX-only path.
+            force_lavapipe_vulkan(&mut plan);
         }
         if let Some(geometry) = req.geometry.as_deref().map(str::trim).filter(|g| !g.is_empty()) {
             if is_valid_geometry(geometry) {
@@ -447,8 +552,22 @@ impl SoberManager {
             }
         }
 
-        // 2. The Sober client.
-        let (program, args) = self.sober_command(req.place_id.as_deref());
+        // 2. A private headless compositor, only if one was actually found.
+        let mut compositor: Option<Child> = None;
+        if plan.backend == "headless-wayland" {
+            let binary = plan.compositor_binary.as_deref().unwrap_or("weston");
+            let socket = plan.wayland_display.as_deref().unwrap_or_default();
+            match spawn_headless_compositor(binary, socket) {
+                Ok(child) => compositor = Some(child),
+                Err(e) => {
+                    stop_child(&mut xvfb);
+                    return Err(e);
+                }
+            }
+        }
+
+        // 3. The Sober client.
+        let (program, args) = self.sober_command(req.place_id.as_deref(), &plan);
         let mut cmd = Command::new(&program);
         cmd.args(&args);
         plan.apply(&mut cmd);
@@ -459,15 +578,17 @@ impl SoberManager {
             Ok(c) => c,
             Err(e) => {
                 stop_child(&mut xvfb);
+                stop_child(&mut compositor);
                 return Err(format!("could not start Sober ({program}): {e}"));
             }
         };
         let child_pid = child.id();
+        let log_sizes = sober_log_baseline();
 
-        // 3. Find the Sober application process under the launcher.
+        // 4. Find the Sober application process under the launcher.
         let sober_pid = wait_for_sober_pid(child_pid, Duration::from_secs(4));
 
-        // 4. Enforce the audio policy (silent sink + muted streams).
+        // 5. Enforce the audio policy (silent sink + muted streams).
         let mode = if plan.muted {
             crate::studio_audio::AudioMode::Muted
         } else {
@@ -486,6 +607,7 @@ impl SoberManager {
             pids: SoberPids {
                 child: Some(child_pid),
                 xvfb: xvfb.as_ref().map(|c| c.id()),
+                compositor: compositor.as_ref().map(|c| c.id()),
                 sober: sober_pid,
             },
             started_at: iso_utc_now(),
@@ -498,6 +620,8 @@ impl SoberManager {
                 session: session.clone(),
                 child: Some(child),
                 xvfb,
+                compositor,
+                log_sizes,
             },
         );
         Ok(session)
@@ -513,11 +637,18 @@ impl SoberManager {
 
         // The launcher may have left children behind; collect them before they are
         // reparented, so nothing is orphaned.
-        let descendants = descendant_pids(run.session.pids.child.unwrap_or(0));
+        let mut descendants = descendant_pids(run.session.pids.child.unwrap_or(0));
+        if let Some(pid) = run.session.pids.compositor {
+            descendants.extend(descendant_pids(pid));
+        }
 
-        // The Sober app first (it can flush its own state), then the launcher, then Xvfb.
+        // The Sober app first (it can flush its own state), then the compositor,
+        // the launcher, any descendants, and finally Xvfb.
         if let Some(pid) = run.session.pids.sober {
             stopped.push(signal_pid(pid, "sober"));
+        }
+        if let Some(pid) = run.session.pids.compositor {
+            stopped.push(signal_pid(pid, "compositor"));
         }
         if let Some(pid) = run.session.pids.child {
             stopped.push(signal_pid(pid, "child"));
@@ -537,6 +668,9 @@ impl SoberManager {
         }
         if let Some(xvfb) = run.xvfb.as_mut() {
             let _ = xvfb.wait();
+        }
+        if let Some(compositor) = run.compositor.as_mut() {
+            let _ = compositor.wait();
         }
 
         // Confirm every recorded PID left /proc.
@@ -587,19 +721,31 @@ impl SoberManager {
         }
     }
 
-    /// Capture the confined display into `out_path` (PNG).
-    pub fn screenshot(&mut self, project: &str, out_path: &Path) -> Result<SoberScreenshot, String> {
+    /// Capture the confined display into a PNG with a caller-set timeout.
+    pub fn screenshot_with_timeout(
+        &mut self,
+        project: &str,
+        out_path: &Path,
+        timeout: Duration,
+    ) -> Result<SoberScreenshot, String> {
         let Some(run) = self.runs.get(project) else {
             return Err(format!("no Sober run is active for project '{project}'"));
         };
         let display = run.session.display.clone();
         let geometry = run.session.geometry.clone();
-        let shot =
-            capture_screenshot_when_visible(&display, &geometry, out_path, Duration::from_secs(15))?;
+        if let Some(reason) = graphics_crash_since(&run.log_sizes) {
+            return Err(format!("Sober crashed before capture: {reason}"));
+        }
+        let shot = capture_screenshot_when_visible(&display, &geometry, out_path, timeout)?;
         if let Some(run) = self.runs.get_mut(project) {
             run.session.last_screenshot = Some(shot.path.clone());
         }
         Ok(shot)
+    }
+
+    /// Capture with the standard bounded wait used by the API route.
+    pub fn screenshot(&mut self, project: &str, out_path: &Path) -> Result<SoberScreenshot, String> {
+        self.screenshot_with_timeout(project, out_path, Duration::from_secs(15))
     }
 
     /// Structured analysis of the Sober / Roblox client logs.
@@ -608,11 +754,15 @@ impl SoberManager {
     }
 
     /// The Sober launch command (flatpak by default).
-    fn sober_command(&self, place_id: Option<&str>) -> (String, Vec<String>) {
+    fn sober_command(&self, place_id: Option<&str>, plan: &SoberPlan) -> (String, Vec<String>) {
         if let Some((program, args)) = &self.command_override {
             return (program.clone(), args.clone());
         }
-        let mut args = vec!["run".to_string(), SOBER_FLATPAK_APP.to_string()];
+        let mut args = vec!["run".to_string()];
+        // Flatpak strips inherited VK_ICD_FILENAMES (observed); graphics keys must
+        // be passed as explicit --env arguments before the application id.
+        args.extend(flatpak_env_args(plan));
+        args.push(SOBER_FLATPAK_APP.to_string());
         if let Some(place) = place_id
             .map(str::trim)
             .filter(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
@@ -628,6 +778,35 @@ pub fn valid_place_id(place_id: &str) -> bool {
     !place_id.is_empty() && place_id.bytes().all(|b| b.is_ascii_digit())
 }
 
+/// Assert the exact target before any live launch. Off-limits ids are rejected by
+/// literal, not by prefix, so no other universe or place can be joined by accident.
+pub fn assert_live_target(place_id: &str) -> Result<String, String> {
+    let id = place_id.trim();
+    match id {
+        LIVE_PROOF_PLACE_ID => Ok(id.to_string()),
+        "10771116814" | "112916648108736" => Err(format!(
+            "off-limits target {id} refused before launch"
+        )),
+        other if valid_place_id(other) => Err(format!(
+            "place {other} is not the approved live-proof target {LIVE_PROOF_PLACE_ID}"
+        )),
+        other => Err(format!("invalid place id '{other}'")),
+    }
+}
+
+/// Explicit owner request for software Vulkan. The old GL-only fallback is removed.
+pub fn force_lavapipe_vulkan(plan: &mut SoberPlan) {
+    plan.env.remove("LIBGL_ALWAYS_SOFTWARE");
+    plan.env.remove("GALLIUM_DRIVER");
+    plan.env.insert("VK_ICD_FILENAMES".to_string(), SOBER_LAVAPIPE_ICD.to_string());
+    plan.backend = "xvfb-vulkan-lavapipe".to_string();
+    plan.vulkan_icd = Some(SOBER_LAVAPIPE_ICD.to_string());
+    plan.notes.push(
+        "software Vulkan requested: lavapipe ICD supplied to the Flatpak sandbox, no GL-only path"
+            .to_string(),
+    );
+}
+
 impl Drop for SoberManager {
     fn drop(&mut self) {
         let projects: Vec<String> = self.runs.keys().cloned().collect();
@@ -635,6 +814,27 @@ impl Drop for SoberManager {
             let _ = self.stop(&project);
         }
     }
+}
+
+/// Flatpak strips inherited environment variables it does not know about - observed
+/// directly: `VK_ICD_FILENAMES` arrived empty while `LIBGL_ALWAYS_SOFTWARE` arrived
+/// intact. These keys are re-applied as `--env=KEY=VALUE` on the launcher command.
+pub fn flatpak_env_args(plan: &SoberPlan) -> Vec<String> {
+    [
+        "DISPLAY",
+        "WAYLAND_DISPLAY",
+        "GDK_BACKEND",
+        "SDL_VIDEODRIVER",
+        "VK_ICD_FILENAMES",
+        "PULSE_SINK",
+    ]
+    .iter()
+    .filter_map(|key| {
+        plan.env
+            .get(*key)
+            .map(|value| format!("--env={key}={value}"))
+    })
+    .collect()
 }
 
 /// The Roblox join deep link Sober registers as an `x-scheme-handler`.
@@ -705,6 +905,29 @@ pub fn unload_null_sink() -> Result<bool, String> {
     } else {
         Err(format!("pactl unload-module {id} exited {status}"))
     }
+}
+
+/// Start a private headless compositor. Its PID is owned by the Sober run and is
+/// stopped by exact PID in `stop`; no process pattern is ever used.
+fn spawn_headless_compositor(binary: &str, socket: &str) -> Result<Child, String> {
+    if !socket.starts_with(SOBER_WAYLAND_PREFIX) {
+        return Err(format!(
+            "refusing a headless compositor socket '{socket}' that is not private"
+        ));
+    }
+    let mut cmd = Command::new(binary);
+    if binary.contains("weston") {
+        cmd.args(["--backend=drm", "--socket", socket]);
+    } else if binary.contains("gamescope") {
+        cmd.args(["--wayland-display", socket]);
+    } else {
+        cmd.args(["--socket", socket]);
+    }
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    cmd.spawn()
+        .map_err(|e| format!("failed to spawn headless compositor {binary}: {e}"))
 }
 
 /// Signal one PID: `SIGTERM`, a bounded wait, then `SIGKILL`.
@@ -934,6 +1157,97 @@ pub fn png_has_visible_content(bytes: &[u8]) -> bool {
     lit >= min_lit && distinct
 }
 
+/// Detect the Sober GUI crash dialog from its pixel signature.
+///
+/// The saved v1.41 crash frame is a uniform grey panel (54,54,58) with white text
+/// covering ~45% of an otherwise black 1280x720 root. A gameplay frame has neither
+/// the flat panel nor the black half. Signature-only: no OCR binary is required.
+pub fn detect_crash_dialog(bytes: &[u8]) -> Option<String> {
+    let Ok((w, h, rgba)) = crate::png_io::decode_rgba(bytes) else {
+        return None;
+    };
+    if w == 0 || h == 0 {
+        return None;
+    }
+    let mut panel = 0usize;
+    let mut black = 0usize;
+    let mut white = 0usize;
+    for px in rgba.iter() {
+        let (r, g, b) = (px[0], px[1], px[2]);
+        if (40..=90).contains(&r)
+            && (40..=90).contains(&g)
+            && (44..=98).contains(&b)
+            && r.abs_diff(g) <= 5
+            && b.abs_diff(g) <= 10
+        {
+            panel += 1;
+        }
+        if r <= 16 && g <= 16 && b <= 16 {
+            black += 1;
+        }
+        if r >= 200 && g >= 200 && b >= 200 {
+            white += 1;
+        }
+    }
+    let total = w as f64 * h as f64;
+    if panel as f64 / total > 0.20
+        && black as f64 / total > 0.20
+        && white as f64 / total > 0.002
+    {
+        Some(
+            "grey crash panel with white text over a black root (no supported graphics device)"
+                .to_string(),
+        )
+    } else {
+        None
+    }
+}
+
+/// Recognize the fatal graphics strings written by Sober / Roblox.
+pub fn crash_marker_in_text(text: &str) -> Option<String> {
+    let lower = text.to_ascii_lowercase();
+    [
+        "couldn't find a supported graphics device",
+        "could not find a supported graphics device",
+        "no supported graphics device",
+        "trying to show gui error dialog",
+    ]
+    .iter()
+    .find(|marker| lower.contains(**marker))
+    .map(|marker| marker.to_string())
+}
+
+/// Detect a graphics crash written after `baseline` was captured at run start.
+///
+/// Only bytes appended since the run started are examined, so an older crash in
+/// `latest.log` cannot poison a new run.
+pub fn graphics_crash_since(baseline: &HashMap<PathBuf, u64>) -> Option<String> {
+    for path in sober_log_paths() {
+        let Ok(bytes) = std::fs::read(&path) else {
+            continue;
+        };
+        let offset = baseline.get(&path).copied().unwrap_or(0) as usize;
+        if offset >= bytes.len() {
+            continue;
+        }
+        if let Some(marker) = crash_marker_in_text(&String::from_utf8_lossy(&bytes[offset..])) {
+            return Some(format!("{}: {marker}", path.display()));
+        }
+    }
+    None
+}
+
+/// The sizes of the Sober logs at this instant, used as a crash-detection baseline.
+pub fn sober_log_baseline() -> HashMap<PathBuf, u64> {
+    sober_log_paths()
+        .into_iter()
+        .filter_map(|path| {
+            let size = path.metadata().ok()?.len();
+            Some((path, size))
+        })
+        .collect()
+}
+
 /// Capture until the private display shows real content, or time out.
 ///
 /// The one-shot capture in v1.40.0 returned a valid PNG of a blank Xvfb root,
@@ -949,10 +1263,17 @@ pub fn capture_screenshot_when_visible(
         let shot = capture_screenshot(display, geometry, out_path)?;
         let bytes =
             std::fs::read(out_path).map_err(|e| format!("could not read the capture: {e}"))?;
+        if let Some(reason) = detect_crash_dialog(&bytes) {
+            let _ = std::fs::remove_file(out_path);
+            return Err(format!(
+                "Sober crash dialog on {display} is not gameplay: {reason}"
+            ));
+        }
         if png_has_visible_content(&bytes) {
             return Ok(shot);
         }
         if Instant::now() >= deadline {
+            let _ = std::fs::remove_file(out_path);
             return Err(format!(
                 "the private display {display} stayed blank ({}x{}); no playtest frame was ready",
                 shot.width, shot.height
@@ -1015,6 +1336,10 @@ pub struct SoberLogReport {
     pub hydration: HydrationReport,
     /// Every other client error.
     pub client_errors: Vec<String>,
+    /// True when a fatal graphics-device crash was logged.
+    pub graphics_crash: bool,
+    /// The lines that triggered `graphics_crash`.
+    pub crash_lines: Vec<String>,
     /// The tail of the log (raw text).
     pub raw_tail: String,
     /// The log files that were read.
@@ -1032,6 +1357,8 @@ impl SoberLogReport {
                 "placeholder_kept": self.hydration.placeholder_kept,
             },
             "client_errors": self.client_errors,
+            "graphics_crash": self.graphics_crash,
+            "crash_lines": self.crash_lines,
             "raw_tail": self.raw_tail,
             "sources": self.sources,
         })
@@ -1115,6 +1442,9 @@ pub fn analyze_sober_log_text(text: &str) -> SoberLogReport {
             continue;
         }
         let lower = trimmed.to_ascii_lowercase();
+        if crash_marker_in_text(trimmed).is_some() {
+            report.crash_lines.push(trimmed.to_string());
+        }
         let is_fatal = is_fatal_luau(&lower);
         let is_asset = is_asset_load_error(&lower);
         if is_fatal {
@@ -1146,6 +1476,7 @@ pub fn analyze_sober_log_text(text: &str) -> SoberLogReport {
         }
     }
 
+    report.graphics_crash = !report.crash_lines.is_empty();
     report.hydration = HydrationReport {
         stats: hydration_lines.join(" | "),
         props_hydrated,

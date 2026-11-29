@@ -960,7 +960,7 @@ pub fn run(shared: &Shared, r: &ProjectRef, req: &Value) -> Result<Reply, Reply>
     let mut report = json!({
         "run_id": run_id, "passed": passed, "build_id": build_id, "mode": mode,
         "project": r.id, "at": at, "duration_ms": started.elapsed().as_millis() as u64,
-        "kept": false, "cached": false, "fingerprint": fp,
+        "kept": false, "cached": false, "fingerprint": fp, "offline_fallback": false,
         "actions": action_results,
         "checks": check_results,
         "assertions": assertions,
@@ -1444,6 +1444,7 @@ pub fn run_deterministic_assertions_offline(r: &ProjectRef) -> Result<Reply, Rep
         "duration_ms": started.elapsed().as_millis() as u64,
         "kept": false,
         "cached": false,
+        "offline_fallback": true,
         "actions": [],
         "checks": checks,
         "assertions": assertions,
@@ -5831,13 +5832,71 @@ pub fn studio_apply_economy_sim_tree(tree: &Value, overrides: &Value) -> (Value,
     (next_tree, modified_files, fixed_count)
 }
 
-/// Summary of the most recent stored playtest report for `study/status` (#62).
+/// Newest mtime among the files that make up the project fingerprint. Mirrors the
+/// ignore list in `study_check::project_fingerprint` so a later file touch cannot
+/// leave an old report looking fresh.
+fn fingerprint_tree_mtime_ms(dir: &Path) -> u64 {
+    fn walk(root: &Path, here: &Path, newest: &mut u64) {
+        let Ok(rd) = std::fs::read_dir(here) else { return };
+        for entry in rd.filter_map(|e| e.ok()) {
+            let path = entry.path();
+            let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
+            if meta.file_type().is_symlink() { continue; }
+            let rel = projects::rel_display(root, &path);
+            let clean = rel.trim_start_matches("./");
+            let ignored = clean.is_empty()
+                || clean == ".git" || clean.starts_with(".git/")
+                || clean == ".openro" || clean.starts_with(".openro/")
+                || clean == "build" || clean.starts_with("build/")
+                || clean == "node_modules" || clean.starts_with("node_modules/")
+                || clean == "art/references" || clean.starts_with("art/references/")
+                || clean == "art/previews" || clean.starts_with("art/previews/")
+                || clean.ends_with(".rbxl") || clean.ends_with(".rbxlx");
+            if ignored { continue; }
+            if meta.is_dir() {
+                walk(root, &path, newest);
+            } else if let Ok(t) = meta.modified() {
+                if let Ok(d) = t.duration_since(std::time::UNIX_EPOCH) {
+                    *newest = (*newest).max(d.as_millis() as u64);
+                }
+            }
+        }
+    }
+    let mut newest = 0;
+    walk(dir, dir, &mut newest);
+    newest
+}
+
+/// A stored report may only back a "live Studio" claim when it is an actual live
+/// execution receipt for the exact project tree on disk. Offline/deterministic
+/// suites, cached replays, stale fingerprints and pre-edit timestamps fail closed.
+fn is_fresh_live_studio_report(dir: &Path, rep: &Value) -> bool {
+    if rep["passed"].as_bool() != Some(true) { return false; }
+    if rep["cached"].as_bool() == Some(true) || rep["kept"].as_bool() == Some(true) { return false; }
+    if rep["offline_fallback"].as_bool() != Some(false) { return false; }
+    if !matches!(rep["mode"].as_str().unwrap_or(""), "start_play" | "run_server") { return false; }
+    let current = crate::study_check::project_fingerprint(dir).unwrap_or_default();
+    if current.is_empty() || rep["fingerprint"].as_str() != Some(current.as_str()) { return false; }
+    let at = rep["at"].as_u64().unwrap_or(0);
+    if at == 0 || at > projects::now_ms().saturating_add(60_000) { return false; }
+    // 1s tolerance for filesystem timestamp granularity; content is already proven
+    // by the fingerprint above.
+    at.saturating_add(1_000) >= fingerprint_tree_mtime_ms(dir)
+}
+
+/// Summary of the most recent stored playtest report for `study/status`, readiness
+/// and publish-gate. `passed`/`live_studio` are true only for a fresh live receipt.
 pub fn latest_report_summary(dir: &Path) -> Option<Value> {
     let rep = latest_report_json(dir)?;
+    let live_studio = is_fresh_live_studio_report(dir, &rep);
     Some(json!({
         "run_id": rep["run_id"],
         "build_id": rep["build_id"],
-        "passed": rep["passed"],
+        "passed": rep["passed"].as_bool() == Some(true) && live_studio,
+        "live_studio": live_studio,
+        "mode": rep["mode"],
+        "fingerprint": rep["fingerprint"],
+        "offline_fallback": rep["offline_fallback"],
         "at": rep["at"],
         "core_loop": rep["core_loop"],
         "visual_likeness": rep["visual_likeness"],
@@ -6383,6 +6442,10 @@ pub fn verify_studio_device(
                 "severity": "error",
                 "message": "Roblox Studio MCP is not connected; live PlayerGui device verification cannot run offline."
             }],
+            "screenshot_format": Value::Null,
+            "screenshot_width": 0,
+            "screenshot_height": 0,
+            "screenshot_matches_profile": false,
             "screenshot_path": Value::Null,
             "suite": suite,
             "passed": false,
@@ -6390,6 +6453,7 @@ pub fn verify_studio_device(
         }));
     };
 
+    let mut used_cua_fallback = false;
     if capture_screenshot && shot_bytes.is_none() {
         // Fallback to CUA screenshot capture from live StudioStreamHub / X11 if MCP screen_capture was unavailable.
         let cua_dir = shared.data_dir.as_deref().unwrap_or(&shared.assets_root);
@@ -6402,6 +6466,7 @@ pub fn verify_studio_device(
                 if let Ok(bytes) = std::fs::read(p) {
                     if !bytes.is_empty() {
                         shot_bytes = Some(bytes);
+                        used_cua_fallback = true;
                     }
                 }
             }
@@ -6426,7 +6491,10 @@ pub fn verify_studio_device(
             "reason": "no screenshot was captured",
         }),
     };
-    let capture_ok = shot_bytes.is_none() || capture_info["matches_profile"].as_bool().unwrap_or(false);
+    // A requested capture that produced no bytes cannot prove a device profile:
+    // fail closed instead of silently passing with no evidence.
+    let capture_ok = !capture_screenshot
+        || capture_info["matches_profile"].as_bool().unwrap_or(false);
     if let Some(bytes) = shot_bytes {
         let extension = capture_info["extension"].as_str().unwrap_or("png");
         let rel = format!("build/reports/studio-device-{profile}.{extension}");
@@ -6469,6 +6537,8 @@ pub fn verify_studio_device(
         "screenshot_height": capture_info["height"].clone(),
         "screenshot_matches_profile": capture_info["matches_profile"].clone(),
         "screenshot_note": capture_info["reason"].clone(),
+        "screenshot_fallback": used_cua_fallback,
+        "offline_fallback": false,
         "suite": suite,
         "passed": passed,
         "error": parsed.get("error").cloned().unwrap_or(Value::Null),
@@ -6763,6 +6833,7 @@ pub fn verify_studio_audio(
             "ok": true,
             "mode": "studio_disconnected",
             "project": r.id,
+            "offline_fallback": true,
             "offline_wav_checks": offline_wav_checks,
             "offline_wav_passed": offline_wav_passed,
             "live_studio_connected": false,
@@ -6798,6 +6869,8 @@ pub fn verify_studio_audio(
         "ok": true,
         "mode": "live_studio",
         "project": r.id,
+        "offline_fallback": false,
+        "at_ms": projects::now_ms(),
         "offline_wav_checks": offline_wav_checks,
         "offline_wav_passed": offline_wav_passed,
         "live_studio_connected": true,
@@ -7305,6 +7378,8 @@ pub fn verify_ui_craft_offline(r: &ProjectRef, reason: &str) -> Result<Value, (u
         "ok": true,
         "mode": "offline_fallback",
         "project": r.id,
+        "offline_fallback": true,
+        "at_ms": projects::now_ms(),
         "live_studio_connected": false,
         "passed": false,
         "static_gate_passed": audit["static_gate_passed"],
@@ -7442,6 +7517,8 @@ pub fn verify_studio_ui_craft(
         "taste": taste,
         "mode": "live_studio",
         "project": r.id,
+        "offline_fallback": false,
+        "at_ms": projects::now_ms(),
         "live_studio_connected": true,
         "passed": passed,
         "ui_images_bound": ui_images_bound,

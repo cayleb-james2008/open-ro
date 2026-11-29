@@ -162,7 +162,7 @@ pub fn valid_transitions(from: ForgeStage) -> &'static [ForgeStage] {
             ForgeStage::Blueprint,
             ForgeStage::Parts,
         ],
-        ForgeStage::Blueprint => &[ForgeStage::Approved],
+        ForgeStage::Blueprint => &[ForgeStage::Parts, ForgeStage::Approved],
         ForgeStage::Qc => &[ForgeStage::Approved, ForgeStage::Rejected],
         ForgeStage::Rejected => &[ForgeStage::Sheet],
         ForgeStage::Approved => &[],
@@ -554,7 +554,7 @@ pub enum ImageTo3dProvider {
 impl ImageTo3dProvider {
     pub fn parse(raw: &str) -> Result<Self, String> {
         match raw.trim().to_ascii_lowercase().replace('-', "_").as_str() {
-            "" | "local" | "triposr" | "tripo_cpu" | "local_tripo_sr" => Ok(Self::LocalTripoSr),
+            "local" | "triposr" | "tripo_cpu" | "local_tripo_sr" => Ok(Self::LocalTripoSr),
             "hosted" | "external" => Ok(Self::Hosted),
             other => Err(format!("unknown image-to-3D provider '{other}'")),
         }
@@ -1393,6 +1393,305 @@ pub fn part_crop_region(cell: &Value, name: &str) -> Value {
 }
 
 /// Validate a Blender parts manifest before it can reach QC or approval.
+// ---------------------------------------------------------------------------
+// Blueprint-to-Blender assembly (v1.42.0)
+// ---------------------------------------------------------------------------
+
+/// High-craft, sheet-textured Blender assembly is the only default builder.
+pub const CHARACTER_BLUEPRINT_BLENDER_MODE: &str = "character_blueprint_blender";
+pub const PROP_BLUEPRINT_BLENDER_MODE: &str = "prop_blueprint_blender";
+pub const DEFAULT_BUILDER: &str = "blueprint_blender";
+pub const BLUEPRINT_ASSET_SCHEMA: &str = "openro-asset-forge-blueprint-assembly/v1";
+/// Checked-in headless Blender assembly script (embedded so the binary stands alone).
+pub const BLUEPRINT_BUILDER_SCRIPT: &str = include_str!("bin/asset_forge_blueprint.py");
+
+pub fn default_backend() -> &'static str {
+    DEFAULT_BUILDER
+}
+
+/// Retired legacy builders: CPU TripoSR reconstruction and naive mosaic extrusion.
+pub fn is_experimental_backend(backend: &str) -> bool {
+    matches!(
+        backend.trim().to_ascii_lowercase().replace('-', "_").as_str(),
+        "local" | "triposr" | "tripo_cpu" | "local_tripo_sr" | "tripo_local_cpu"
+            | "mosaic_rebuild" | "rebuild_mosaic" | "mosaic_extrusion"
+    )
+}
+
+/// Resolve a requested backend. Legacy builders work only with explicit opt-in.
+pub fn resolve_build_backend(requested: &str, body: &Value) -> Result<String, String> {
+    let backend = requested.trim().to_ascii_lowercase().replace('-', "_");
+    let opt_in = body.get("experimental").and_then(Value::as_bool).unwrap_or(false)
+        || body.get("allow_experimental").and_then(Value::as_bool).unwrap_or(false);
+    if is_experimental_backend(&backend) && !opt_in {
+        return Err(format!(
+            "backend '{backend}' is an experimental legacy builder; CPU TripoSR and naive mosaic extrusion are no longer defaults (default is '{}'); set experimental=true to opt in",
+            default_backend()
+        ));
+    }
+    Ok(backend)
+}
+
+/// Named memes keep their recognisable signature features. Generic art is free.
+pub fn named_meme_lock(name: &str) -> Option<Value> {
+    let key = name.trim().to_ascii_lowercase().replace([' ', '-'], "_");
+    let (kind, signature) = match key.as_str() {
+        "giga_chad" => (
+            "character",
+            vec!["squared_jaw", "slicked_hair", "suit_lapels", "tank_top"],
+        ),
+        "pepe" => (
+            "character",
+            vec!["bulbous_eyes", "wide_mouth", "hoodie", "frog_green"],
+        ),
+        "jupiter" => (
+            "character",
+            vec!["ringed_gas_giant", "retro_monitor", "lightning_collar", "gas_bands"],
+        ),
+        "are_ya_winning_son" => (
+            "character",
+            vec!["dad_silhouette", "cap", "doorframe", "headphones"],
+        ),
+        "stonks_kiosk" => (
+            "prop",
+            vec!["counter_base", "pillars", "sloped_awning", "neon_marquee", "chart_board"],
+        ),
+        "meme_pack_arch" => (
+            "prop",
+            vec!["stepped_plinth", "segmented_arch", "crown_emblem", "banner_plaque"],
+        ),
+        _ => return None,
+    };
+    Some(json!({
+        "name": key,
+        "kind": kind,
+        "signature": signature,
+        "twist_allowed": false,
+    }))
+}
+
+/// Reject renamed, twisted or feature-dropped named memes before any build.
+pub fn enforce_fidelity_lock(meme: &str, blueprint: &Value) -> Result<Value, String> {
+    let Some(lock) = named_meme_lock(meme) else {
+        return Ok(json!({ "locked": false, "meme": meme }));
+    };
+    let expected = lock["name"].as_str().unwrap_or(meme);
+    let declared = blueprint.get("meme").and_then(Value::as_str).unwrap_or("");
+    if declared != expected {
+        return Err(format!(
+            "fidelity lock violation: blueprint declares meme '{declared}', expected '{expected}'"
+        ));
+    }
+    if blueprint.get("twist_allowed").and_then(Value::as_bool).unwrap_or(false) {
+        return Err(format!(
+            "fidelity lock violation: named meme '{expected}' cannot carry an original twist"
+        ));
+    }
+    let present: Vec<&str> = blueprint
+        .get("signature")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    let missing: Vec<&str> = lock["signature"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|feature| !present.contains(feature))
+        .collect();
+    if !missing.is_empty() {
+        return Err(format!(
+            "fidelity lock violation: '{expected}' is missing signature features: {}",
+            missing.join(", ")
+        ));
+    }
+    Ok(json!({ "locked": true, "meme": expected, "signature": present }))
+}
+
+/// Normalised FRONT/SIDE/BACK atlas rectangles of a 3-view sheet, as [u0,v0,u1,v1].
+pub fn sheet_uv_regions(width: u32, height: u32) -> Value {
+    let mut out = serde_json::Map::new();
+    for (index, cell) in sheet_cell_regions(width, height).iter().enumerate() {
+        let x = cell["x"].as_u64().unwrap_or(0) as f64;
+        let w = cell["width"].as_u64().unwrap_or(width as u64) as f64;
+        let u0 = if width > 0 { x / width as f64 } else { 0.0 };
+        let u1 = if width > 0 { (x + w) / width as f64 } else { 1.0 };
+        let rect = json!({
+            "view": cell["view"],
+            "x": cell["x"],
+            "y": cell["y"],
+            "width": cell["width"],
+            "height": cell["height"],
+            "normalised": [u0, 0.0, u1, 1.0],
+            "atlas": [u0, 0.0, u1, 1.0],
+            "index": index,
+        });
+        out.insert(cell["view"].as_str().unwrap_or("front").to_string(), rect);
+    }
+    Value::Object(out)
+}
+
+/// One named part crop mapped into the three-panel UV atlas.
+pub fn sheet_region_uv(width: u32, height: u32, view: &str, name: &str) -> Result<Value, String> {
+    let regions = sheet_uv_regions(width, height);
+    let cell = regions
+        .get(view)
+        .ok_or_else(|| format!("unknown sheet view '{view}': expected front, side or back"))?;
+    let mut crop = part_crop_region(cell, name);
+    let y0 = crop["y"].as_u64().unwrap_or(0) as f64;
+    let h = crop["height"].as_u64().unwrap_or(height as u64) as f64;
+    let n = cell["normalised"].as_array().cloned().unwrap_or_default();
+    let u0 = n.first().and_then(Value::as_f64).unwrap_or(0.0);
+    let u1 = n.get(2).and_then(Value::as_f64).unwrap_or(1.0);
+    let denom = height.max(1) as f64;
+    crop["atlas"] = json!([u0, y0 / denom, u1, (y0 + h) / denom]);
+    crop["uv_box"] = json!([0.0, 0.0, 1.0, 1.0]);
+    Ok(crop)
+}
+
+/// Strict GLB container check: little-endian lengths, a real BIN0 chunk,
+/// embedded image bufferViews, UV attributes and a ground pivot at Y=0.
+pub fn validate_embedded_texture_glb(path: &Path) -> Result<Value, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("read GLB: {e}"))?;
+    if bytes.len() < 20 || &bytes[0..4] != b"glTF" {
+        return Err("not a GLB: bad magic header".to_string());
+    }
+    let version = u32::from_le_bytes(bytes[4..8].try_into().unwrap());
+    if version != 2 {
+        return Err(format!("unsupported GLB version {version}, expected 2"));
+    }
+    let total = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
+    if total != bytes.len() {
+        return Err(format!("GLB header length {total} != file size {}", bytes.len()));
+    }
+    let mut pos = 12usize;
+    let mut json: Option<Value> = None;
+    let mut bin: Option<&[u8]> = None;
+    while pos + 8 <= bytes.len() {
+        let len = u32::from_le_bytes(bytes[pos..pos + 4].try_into().unwrap()) as usize;
+        let kind = &bytes[pos + 4..pos + 8];
+        let start = pos + 8;
+        if start + len > bytes.len() {
+            return Err("GLB chunk overruns file".to_string());
+        }
+        match kind {
+            b"JSON" => {
+                let text = std::str::from_utf8(&bytes[start..start + len])
+                    .map_err(|e| format!("GLB JSON chunk is not UTF-8: {e}"))?;
+                json = Some(serde_json::from_str(text).map_err(|e| format!("GLB JSON: {e}"))?);
+            }
+            b"BIN\0" => bin = Some(&bytes[start..start + len]),
+            other => {
+                return Err(format!(
+                    "GLB chunk type {:?} is not JSON or BIN0",
+                    std::str::from_utf8(other).unwrap_or("?")
+                ))
+            }
+        }
+        pos = start + len;
+    }
+    let json = json.ok_or_else(|| "GLB has no JSON chunk".to_string())?;
+    let bin = bin.ok_or_else(|| "GLB has no BIN0 chunk".to_string())?;
+    if bin.is_empty() {
+        return Err("GLB BIN0 chunk is empty".to_string());
+    }
+    let views = json.get("bufferViews").and_then(Value::as_array);
+    let mut embedded = 0u64;
+    for image in json.get("images").and_then(Value::as_array).into_iter().flatten() {
+        let Some(bv) = image.get("bufferView").and_then(Value::as_u64) else {
+            continue;
+        };
+        let view = views
+            .and_then(|v| v.get(bv as usize))
+            .ok_or_else(|| format!("image bufferView {bv} missing"))?;
+        let offset = view.get("byteOffset").and_then(Value::as_u64).unwrap_or(0) as usize;
+        let length = view.get("byteLength").and_then(Value::as_u64).unwrap_or(0) as usize;
+        if offset + length > bin.len() {
+            return Err(format!("image bufferView {bv} is outside the BIN0 chunk"));
+        }
+        embedded += 1;
+    }
+    let mut meshes = 0u64;
+    let mut uv_primitives = 0u64;
+    let mut ground_y = f64::MAX;
+    let accessors = json.get("accessors").and_then(Value::as_array);
+    for mesh in json.get("meshes").and_then(Value::as_array).into_iter().flatten() {
+        meshes += 1;
+        for prim in mesh.get("primitives").and_then(Value::as_array).into_iter().flatten() {
+            let attrs = prim.get("attributes");
+            if attrs.and_then(|a| a.get("TEXCOORD_0")).is_some() {
+                uv_primitives += 1;
+            }
+            if let Some(ai) = attrs.and_then(|a| a.get("POSITION")).and_then(Value::as_u64) {
+                if let Some(acc) = accessors.and_then(|a| a.get(ai as usize)) {
+                    if let Some(y) = acc.get("min").and_then(|m| m.get(1)).and_then(Value::as_f64) {
+                        ground_y = ground_y.min(y);
+                    }
+                }
+            }
+        }
+    }
+    if meshes == 0 {
+        return Err("GLB contains no meshes".to_string());
+    }
+    if embedded == 0 {
+        return Err("GLB has no embedded textures".to_string());
+    }
+    if uv_primitives == 0 {
+        return Err("GLB has no UV-mapped primitives".to_string());
+    }
+    let ground_y = if ground_y.is_finite() {
+        (ground_y * 1e6).round() / 1e6
+    } else {
+        0.0
+    };
+    Ok(json!({
+        "schema": BLUEPRINT_ASSET_SCHEMA,
+        "version": version,
+        "bytes": bytes.len(),
+        "meshes": meshes,
+        "embedded_images": embedded,
+        "uv_primitives": uv_primitives,
+        "ground_y": ground_y,
+        "bin_bytes": bin.len(),
+    }))
+}
+
+/// Post-double-dash argv for the headless Blender blueprint assembler.
+pub fn blueprint_builder_args(
+    sheet: &Path,
+    out_dir: &Path,
+    blueprint: &Path,
+    mode: &str,
+    meme: Option<&str>,
+    asset_key: &str,
+    resolution: u32,
+    angles: &[u32],
+) -> Vec<String> {
+    let mut args = vec![
+        "--assemble-blueprint".to_string(),
+        "--sheet".to_string(),
+        sheet.to_string_lossy().to_string(),
+        "--out".to_string(),
+        out_dir.to_string_lossy().to_string(),
+        "--mode".to_string(),
+        mode.to_string(),
+        "--blueprint".to_string(),
+        blueprint.to_string_lossy().to_string(),
+        "--asset-key".to_string(),
+        asset_key.to_string(),
+        "--resolution".to_string(),
+        resolution.to_string(),
+        "--angles".to_string(),
+        angles.iter().map(u32::to_string).collect::<Vec<_>>().join(","),
+    ];
+    if let Some(name) = meme {
+        args.push("--meme".to_string());
+        args.push(name.to_string());
+    }
+    args
+}
+
 pub fn validate_parts_manifest(manifest: &Value, expected_source_sha: Option<&str>) -> Result<Value, String> {
     if manifest.get("schema").and_then(Value::as_str) != Some("openro-asset-forge-parts/v1") {
         return Err("unexpected parts manifest schema".to_string());
@@ -1989,6 +2288,327 @@ fn status_json(session: &ForgeSession) -> Value {
 /// `parts`, `qc`, `status`, `approve`, `reject`, `manifest` (optionally prefixed with `forge/`).
 /// Characters use `blueprint` straight after `sheet`; props and terrain use mesh,
 /// polish and `parts`.
+/// Assemble a fidelity-locked, sheet-textured multi-part model in headless
+/// Blender. Shared by the character and prop blueprint-blender actions.
+fn run_blueprint_blender(
+    action: &str,
+    body: &Value,
+    project_dir: &Path,
+    key: &str,
+    session: &mut ForgeSession,
+    before: ForgeStage,
+) -> Result<Value, String> {
+    let (mode, expected_kind) = if action == CHARACTER_BLUEPRINT_BLENDER_MODE {
+        ("character", "character")
+    } else {
+        ("prop", "prop")
+    };
+    ensure_transition(before, ForgeStage::Parts)?;
+
+    // This action always uses the default builder; no silent legacy fallback.
+    if let Some(raw) = body.get("builder").and_then(Value::as_str) {
+        let resolved = resolve_build_backend(raw, body)?;
+        if resolved != DEFAULT_BUILDER {
+            return Err(format!(
+                "{action} always uses the '{DEFAULT_BUILDER}' builder; got '{resolved}'"
+            ));
+        }
+    }
+
+    let dir = forge_dir(project_dir, key)?;
+    let sheet_rel = body
+        .get("sheet_path")
+        .or_else(|| body.get("sheet"))
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .or_else(|| session.sheet_path.clone())
+        .unwrap_or_else(|| format!("{FORGE_REL}/{key}/sheet.png"));
+    let sheet = safe_rel(project_dir, &sheet_rel).map_err(|e| e.msg)?;
+    if !sheet.is_file() {
+        return Err(format!("approved sheet not found for {action}: {sheet_rel}"));
+    }
+    if sheet.extension().and_then(|e| e.to_str()) != Some("png") {
+        return Err(format!("approved sheet must be a PNG: {sheet_rel}"));
+    }
+    let sheet_bytes = std::fs::read(&sheet).map_err(|e| format!("read approved sheet: {e}"))?;
+    let (sw, sh, _) = crate::png_io::decode_rgba(&sheet_bytes)
+        .map_err(|e| format!("decode approved sheet: {e}"))?;
+    let sheet_sha = sha256_hex(&sheet_bytes);
+
+    let meme = body
+        .get("meme")
+        .and_then(Value::as_str)
+        .or_else(|| session.tokens.get("meme").and_then(Value::as_str))
+        .map(|s| s.trim().to_ascii_lowercase().replace([' ', '-'], "_"));
+    let mut blueprint = match body.get("blueprint") {
+        Some(value @ Value::Object(_)) => value.clone(),
+        _ => session.blueprint_data.clone().unwrap_or_else(|| json!({})),
+    };
+    if let Some(name) = meme.as_deref() {
+        let lock = named_meme_lock(name)
+            .ok_or_else(|| format!("unknown named meme '{name}'; no fidelity lock available"))?;
+        if lock["kind"].as_str() != Some(expected_kind) {
+            return Err(format!(
+                "named meme '{name}' is a {}, not a {expected_kind}",
+                lock["kind"].as_str().unwrap_or("?")
+            ));
+        }
+        if !blueprint.is_object() || blueprint.as_object().is_some_and(|m| m.is_empty()) {
+            blueprint = json!({
+                "schema": BLUEPRINT_SCHEMA,
+                "meme": name,
+                "signature": lock["signature"],
+                "twist_allowed": false,
+                "parts": [],
+            });
+        }
+        blueprint["meme"] = json!(name);
+        blueprint["signature"] = lock["signature"].clone();
+        blueprint["twist_allowed"] = json!(false);
+        enforce_fidelity_lock(name, &blueprint)?;
+    }
+
+    // The Blender assembler always receives explicit UV regions and a part list.
+    let cells = sheet_uv_regions(sw, sh);
+    if !blueprint.is_object() {
+        blueprint = json!({});
+    }
+    if blueprint.get("schema").is_none() {
+        blueprint["schema"] = json!(BLUEPRINT_SCHEMA);
+    }
+    if blueprint.get("mode").is_none() {
+        blueprint["mode"] = json!(mode);
+    }
+    if blueprint.get("cells").is_none() {
+        blueprint["cells"] = cells.clone();
+    }
+    if blueprint.get("uv_regions").is_none() {
+        blueprint["uv_regions"] = cells.clone();
+    }
+    if blueprint.get("source_sheet").is_none() {
+        blueprint["source_sheet"] = json!({
+            "path": sheet_rel,
+            "sha256": sheet_sha,
+            "width": sw,
+            "height": sh,
+        });
+    }
+    if blueprint
+        .get("parts")
+        .and_then(Value::as_array)
+        .map_or(true, |a| a.is_empty())
+    {
+        let mut parts = Vec::new();
+        for view in ["front", "side", "back"] {
+            for part in ["head", "torso", "arms", "legs", "base"] {
+                parts.push(sheet_region_uv(sw, sh, view, part)?);
+            }
+        }
+        blueprint["parts"] = json!(parts);
+    }
+    let bp_path = dir.join("blueprint-blender.json");
+    std::fs::write(
+        &bp_path,
+        serde_json::to_string_pretty(&blueprint).map_err(|e| format!("encode blueprint: {e}"))?,
+    )
+    .map_err(|e| format!("write blueprint: {e}"))?;
+    session.blueprint_path = Some(rel_to(project_dir, &bp_path));
+    session.blueprint_data = Some(blueprint.clone());
+
+    let work = dir.join("blueprint-blender-work");
+    std::fs::create_dir_all(&work).map_err(|e| format!("create builder work dir: {e}"))?;
+    let polish_script = work.join("asset_forge_polish.py");
+    std::fs::write(&polish_script, POLISH_SCRIPT)
+        .map_err(|e| format!("write polish helper: {e}"))?;
+    let script = work.join("asset_forge_blueprint.py");
+    std::fs::write(&script, BLUEPRINT_BUILDER_SCRIPT)
+        .map_err(|e| format!("write blueprint builder: {e}"))?;
+    let out = dir.join("blueprint-blender");
+    std::fs::create_dir_all(&out).map_err(|e| format!("create builder out dir: {e}"))?;
+
+    let resolution = body
+        .get("resolution")
+        .and_then(Value::as_u64)
+        .unwrap_or(256)
+        .clamp(64, 1024) as u32;
+    let angles = body
+        .get("angles")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_u64)
+                .map(|v| (v % 360) as u32)
+                .collect::<Vec<_>>()
+        })
+        .filter(|a| !a.is_empty())
+        .unwrap_or_else(|| DEFAULT_ANGLES.to_vec());
+    let blender = env_path("OPENRO_BLENDER_BIN")
+        .unwrap_or_else(|| PathBuf::from(DEFAULT_BLENDER));
+    reject_tmp(&blender)?;
+    let mut args = vec![
+        "--background".to_string(),
+        "--factory-startup".to_string(),
+        "--python-exit-code".to_string(),
+        "1".to_string(),
+        "--python".to_string(),
+        script.to_string_lossy().to_string(),
+        "--".to_string(),
+    ];
+    args.extend(blueprint_builder_args(
+        &sheet,
+        &out,
+        &bp_path,
+        mode,
+        meme.as_deref(),
+        key,
+        resolution,
+        &angles,
+    ));
+    if let Some(palette) = body.get("palette").filter(|v| !v.is_null()) {
+        args.push("--palette".to_string());
+        args.push(palette.to_string());
+    }
+    let log_path = work.join("blender.log");
+    let outcome = run_tracked(&blender, &args, &work, &log_path, POLISH_TIMEOUT_SECS)?;
+    session.last_pid = Some(outcome.pid);
+    if !outcome.success {
+        return Err(format!(
+            "Blender blueprint assembly failed ({}): {}",
+            outcome.status, outcome.log_tail
+        ));
+    }
+
+    let glb = out.join("assembled.glb");
+    if !glb.is_file() {
+        return Err(format!(
+            "Blender blueprint assembly produced no assembled.glb: {}",
+            outcome.log_tail
+        ));
+    }
+    let audit_path = out.join("blueprint-audit.json");
+    let audit: Value = serde_json::from_str(
+        &std::fs::read_to_string(&audit_path).map_err(|e| format!("read builder audit: {e}"))?,
+    )
+    .map_err(|e| format!("parse builder audit: {e}"))?;
+    let embedded = validate_embedded_texture_glb(&glb)?;
+    let manifest_path = out.join("parts").join("manifest.json");
+    let manifest: Value = serde_json::from_str(
+        &std::fs::read_to_string(&manifest_path).map_err(|e| format!("read parts manifest: {e}"))?,
+    )
+    .map_err(|e| format!("parse parts manifest: {e}"))?;
+    let manifest = validate_parts_manifest(&manifest, Some(&sheet_sha))?;
+
+    let mut tiles: Vec<Vec<[u8; 4]>> = Vec::new();
+    let mut tw = resolution;
+    let mut th = resolution;
+    if let Some(frames) = audit.get("frames").and_then(Value::as_array) {
+        for frame in frames {
+            let name = frame.get("file").and_then(Value::as_str).unwrap_or("");
+            let Ok(bytes) = std::fs::read(out.join(name)) else { continue };
+            if let Ok((w, h, rgba)) = crate::png_io::decode_rgba(&bytes) {
+                tw = w;
+                th = h;
+                tiles.push(rgba);
+            }
+        }
+    }
+    if tiles.len() != angles.len() {
+        return Err(format!(
+            "blueprint turntable has {} frames, expected {}",
+            tiles.len(),
+            angles.len()
+        ));
+    }
+    let contact_rel = {
+        let bytes = crate::png_io::contact_sheet(&tiles, tw, th, 4);
+        let p = out.join("contact-sheet.png");
+        std::fs::write(&p, bytes).map_err(|e| format!("write contact sheet: {e}"))?;
+        Some(rel_to(project_dir, &p))
+    };
+
+    // GLB metrics assume primitive-local indices; the Blender pass also
+    // exports a joined single-primitive proxy for the existing gate.
+    let proxy = out.join("audit-proxy.glb");
+    if !proxy.is_file() {
+        return Err("Blender blueprint assembly produced no audit-proxy.glb".to_string());
+    }
+    let _ = validate_embedded_texture_glb(&proxy)?;
+    let dna = crate::taste::load_or_baseline(project_dir, key).model3d;
+    let (metrics, geometry_ok, defects) = audit_geometry(&proxy, &dna)?;
+    let blocks = defects
+        .iter()
+        .filter(|d| d["rule_id"] == "MOD.SILHOUETTE" && d["severity"] == "block")
+        .count();
+    let bevel_warns = defects
+        .iter()
+        .filter(|d| d["rule_id"] == "MOD.BEVEL")
+        .count();
+    if blocks > 0 || bevel_warns > 0 {
+        return Err(format!(
+            "blueprint visual QC failed: {blocks} MOD.SILHOUETTE blocks, {bevel_warns} MOD.BEVEL warnings; {defects:?}"
+        ));
+    }
+    // Pixel-only slab/blob gate: an articulated R6 deliberately has many
+    // disconnected islands, which the reconstruction fragment-cloud rule
+    // would misread as floaters. Geometry is gated on the proxy above.
+    let turntable = evaluate_turntable(&turntable_frames(&audit_path, &audit), None);
+    if !turntable.passed {
+        return Err(format!(
+            "blueprint turntable QC rejected: {}",
+            turntable.reasons.join("; ")
+        ));
+    }
+    let qc = json!({
+        "ok": geometry_ok && turntable.passed,
+        "passed": geometry_ok && turntable.passed,
+        "model": metrics,
+        "defects": defects,
+        "turntable": turntable.to_json(),
+        "embedded_textures": embedded,
+        "audit": audit,
+    });
+    let glb_rel = rel_to(project_dir, &glb);
+    session.polished_path = Some(rel_to(project_dir, &proxy));
+    session.polished_sha256 = Some(hash_file(&glb)?);
+    session.audit_path = Some(rel_to(project_dir, &audit_path));
+    session.contact_sheet = contact_rel.clone();
+    session.parts_path = Some(rel_to(project_dir, &out));
+    session.parts_manifest_path = Some(rel_to(project_dir, &manifest_path));
+    session.parts_data = Some(manifest.clone());
+    session.qc = Some(qc.clone());
+    session.record(
+        action,
+        before,
+        ForgeStage::Parts,
+        "blueprint_assembled",
+        json!({
+            "mode": mode,
+            "meme": meme,
+            "mesh": glb_rel,
+            "parts": manifest["parts"].as_array().map(|a| a.len()).unwrap_or(0),
+            "embedded_images": embedded["embedded_images"],
+            "contact_sheet": contact_rel,
+        }),
+    );
+    Ok(json!({
+        "ok": true,
+        "action": action,
+        "stage": session.stage.as_str(),
+        "mode": mode,
+        "meme": meme,
+        "builder": DEFAULT_BUILDER,
+        "mesh": glb_rel,
+        "sha256": session.polished_sha256,
+        "audit": rel_to(project_dir, &audit_path),
+        "audit_proxy": rel_to(project_dir, &proxy),
+        "contact_sheet": contact_rel,
+        "parts": manifest["parts"],
+        "manifest": rel_to(project_dir, &manifest_path),
+        "embedded_textures": embedded,
+        "qc": qc,
+    }))
+}
+
 pub fn handle_forge_action(
     mgr: &mut ForgeManager,
     action: &str,
@@ -2161,11 +2781,19 @@ pub fn handle_forge_action(
             if !sheet.is_file() {
                 return Err(format!("recorded sheet is missing: {sheet_rel}"));
             }
-            let provider = ImageTo3dProvider::parse(
-                body.get("provider")
-                    .and_then(Value::as_str)
-                    .unwrap_or("local_tripo_sr"),
-            )?;
+            // v1.42.0: CPU TripoSR is an opt-in experimental backend, never a
+            // default. The default builder is blueprint-to-Blender assembly.
+            let raw_provider = body
+                .get("provider")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            if raw_provider.trim().is_empty() {
+                return Err(format!(
+                    "no image-to-3D provider selected: CPU TripoSR is experimental and no longer the default; use forge/{CHARACTER_BLUEPRINT_BLENDER_MODE} or forge/{PROP_BLUEPRINT_BLENDER_MODE} (default builder '{DEFAULT_BUILDER}'), or pass provider + experimental:true"
+                ));
+            }
+            let resolved = resolve_build_backend(raw_provider, body)?;
+            let provider = ImageTo3dProvider::parse(&resolved)?;
             let plan = probe_provider(provider)?;
             let dir = forge_dir(project_dir, &key)?;
             // The sheet is design reference only. Isolate ONE hero before the
@@ -2538,6 +3166,9 @@ pub fn handle_forge_action(
                 "path": session.blueprint_path,
             })
         }
+        CHARACTER_BLUEPRINT_BLENDER_MODE | PROP_BLUEPRINT_BLENDER_MODE => {
+            run_blueprint_blender(action, body, project_dir, &key, session, before)?
+        }
         "parts" => {
             ensure_transition(before, ForgeStage::Parts)?;
             let polished_rel = session
@@ -2707,8 +3338,17 @@ pub fn handle_forge_action(
             })
         }
         "rebuild" => {
-            // Preferred prop/terrain path: deterministic Blender reconstruction
-            // straight from the approved sheet. No ML, no external provider.
+            // v1.42.0: greedy-rectangle mosaic extrusion is a legacy experimental
+            // backend; it is NOT the default prop builder. Naming this action
+            // explicitly is the opt-in, and is recorded in the event detail.
+            let mut legacy_body = body.clone();
+            legacy_body["experimental"] = json!(true);
+            let legacy = resolve_build_backend("mosaic_rebuild", &legacy_body)?;
+            if legacy != "mosaic_rebuild" {
+                return Err(format!(
+                    "forge/rebuild only runs the experimental mosaic extruder; use forge/{PROP_BLUEPRINT_BLENDER_MODE} for the default '{DEFAULT_BUILDER}' builder"
+                ));
+            }
             ensure_transition(before, ForgeStage::Parts)?;
             let mode = body
                 .get("mode")
@@ -2916,6 +3556,11 @@ pub fn handle_forge_action(
             // Turntable pixels + geometry are checked before approval/upload.
             // A polished session always has an audit with angle frames; a raw
             // mesh session has no turntable and is judged on geometry alone.
+            // An articulated blueprint assembly intentionally has many islands;
+            // only the reconstructors' fragment-cloud rule treats that as floaters.
+            let blueprint_assembled = session.parts_data.as_ref()
+                .and_then(|p| p.get("builder"))
+                .and_then(Value::as_str) == Some(DEFAULT_BUILDER);
             let turntable = match &session.audit_path {
                 Some(rel) => {
                     let ap = safe_rel(project_dir, rel).map_err(|e| e.msg)?;
@@ -2923,7 +3568,8 @@ pub fn handle_forge_action(
                         .map_err(|e| format!("read polish audit: {e}"))?;
                     let audit: Value = serde_json::from_str(&text)
                         .map_err(|e| format!("parse polish audit: {e}"))?;
-                    evaluate_turntable(&turntable_frames(&ap, &audit), Some(&metrics))
+                    let geometry = if blueprint_assembled { None } else { Some(&metrics) };
+                    evaluate_turntable(&turntable_frames(&ap, &audit), geometry)
                 }
                 None => TurntableVerdict {
                     passed: true,

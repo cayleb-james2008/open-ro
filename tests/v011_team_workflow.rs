@@ -1650,6 +1650,30 @@ fn board_read_spin_breaker_auto_parks_and_prompts_include_signatures() {
 
 #[test]
 fn asset_tools_record_written_files_and_autocommit_skips_unmatched_globs() {
+    // This test shares process-global env with the backoff/auto-open tests below.
+    // Hold the same mutex for the WHOLE test so a concurrent set_var cannot turn
+    // a completed teamwork run into "running" (v141 full-suite flake).
+    let _env_guard = ENV_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+    struct AssetEnvGuard(Vec<(&'static str, Option<std::ffi::OsString>)>);
+    impl Drop for AssetEnvGuard {
+        fn drop(&mut self) {
+            for (key, old) in &self.0 {
+                match old {
+                    Some(v) => std::env::set_var(key, v),
+                    None => std::env::remove_var(key),
+                }
+            }
+        }
+    }
+    let _env_restore = AssetEnvGuard(vec![
+        ("OPENRO_TEAMWORK_BACKOFF_CAP_MS", std::env::var_os("OPENRO_TEAMWORK_BACKOFF_CAP_MS")),
+        ("OPENRO_AUTO_OPEN_MCP_CMD", std::env::var_os("OPENRO_AUTO_OPEN_MCP_CMD")),
+        ("OPENRO_NO_AUTO_OPEN_STUDIO", std::env::var_os("OPENRO_NO_AUTO_OPEN_STUDIO")),
+    ]);
+    std::env::remove_var("OPENRO_TEAMWORK_BACKOFF_CAP_MS");
+    std::env::remove_var("OPENRO_AUTO_OPEN_MCP_CMD");
+    std::env::remove_var("OPENRO_NO_AUTO_OPEN_STUDIO");
+
     let dir = scratch_dir("asset-written-autocommit");
     let data_dir = dir.join("data");
     let proj = dir.join("proj");
