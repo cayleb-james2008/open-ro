@@ -169,8 +169,10 @@ export function AgentToolViewport({
   };
 
   const latestCuaFrameUrl = [...cuaEvents].reverse().find((ev) => Boolean(ev.frame_url))?.frame_url ?? null;
+  const studioLive = embedStatus.running || embedStatus.mcp_connected;
   const showStudioMjpeg = embedStatus.running && !mjpegFailed;
-  const showStudioSeq = !showStudioMjpeg && (hasLiveFrame || liveSeq > 0) && !frameFailed;
+  const showStudioSeq = studioLive && !showStudioMjpeg && (hasLiveFrame || liveSeq > 0) && !frameFailed;
+  const showStudioCuaFrame = studioLive && Boolean(latestCuaFrameUrl);
   const recentStudioActions = studioActions.slice(-4).reverse();
 
   const blenderPreviewPath =
@@ -207,7 +209,7 @@ export function AgentToolViewport({
               onClick={() => onSelectTool(t.id)}
               onKeyDown={(e) => onTabKeyDown(e, idx)}
               className={
-                "relative -mb-px inline-flex h-10 flex-none items-center gap-1.5 border-b-2 px-0.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus max-md:min-h-11 " +
+                "relative -mb-px inline-flex h-10 flex-none items-center gap-1.5 border-b-2 px-0.5 text-xs font-medium transition active:translate-y-px motion-reduce:transition-none motion-reduce:active:translate-y-0 disabled:pointer-events-none disabled:text-ink-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus max-md:min-h-11 " +
                 (selected ? "border-blue text-ink" : "border-transparent text-ink-2 hover:text-ink")
               }
             >
@@ -324,7 +326,7 @@ export function AgentToolViewport({
                   onError={() => setFrameFailed(true)}
                   className="h-full max-h-[300px] w-full select-none object-contain"
                 />
-              ) : latestCuaFrameUrl ? (
+              ) : showStudioCuaFrame && latestCuaFrameUrl ? (
                 <img
                   src={latestCuaFrameUrl}
                   alt="Latest Roblox Studio agent screenshot"

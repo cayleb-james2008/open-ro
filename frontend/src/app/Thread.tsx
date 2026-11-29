@@ -371,7 +371,7 @@ export function BuildTrace({
                               onOpenScriptDiff(info.target!);
                             }}
                             aria-label={`Inspect ${info.target} in Code & Diff`}
-                            className="inline-flex max-w-[12rem] cursor-pointer items-center gap-1 rounded-sm bg-board/80 px-1.5 py-0.5 font-mono text-xs text-ink transition hover:bg-board max-md:min-h-11"
+                            className="inline-flex max-w-[12rem] cursor-pointer items-center gap-1 rounded-sm bg-board/80 px-1.5 py-0.5 font-mono text-xs text-ink transition hover:bg-board active:translate-y-px motion-reduce:transition-none motion-reduce:active:translate-y-0 disabled:pointer-events-none disabled:text-ink-3 max-md:min-h-11"
                           >
                             <span className="truncate">{info.target.split(".").pop() || info.target}</span>
                             {matchedDiff && (
@@ -670,7 +670,6 @@ export const ThreadFeed = memo(function ThreadFeed({
   buildPhase,
   latestFileDiffs = [],
   proposals = [],
-  capturedFrameUrl,
   projectId,
   onPrefillPrompt,
   onQuickCreatorHubSetup,
@@ -694,7 +693,6 @@ export const ThreadFeed = memo(function ThreadFeed({
   buildPhase?: BuildStreamPhase | null;
   latestFileDiffs?: ScriptFileDiff[];
   proposals?: PendingProposal[];
-  capturedFrameUrl?: string | null;
   projectId?: string | null;
   onPrefillPrompt?: (prompt: string) => void;
   onQuickCreatorHubSetup?: () => Promise<CreatorHubSetupResult | void>;
@@ -874,25 +872,6 @@ export const ThreadFeed = memo(function ThreadFeed({
         />,
       );
     }
-  }
-
-  if (capturedFrameUrl) {
-    out.push(
-      <figure
-        key="captured-frame"
-        className="overflow-hidden rounded-card border border-hairline bg-surface p-2"
-      >
-        <figcaption className="mb-1.5 flex items-center justify-between text-xs text-ink-2">
-          <span>Latest Roblox Studio capture</span>
-          <span className="text-xs text-ink-3">Live viewport</span>
-        </figcaption>
-        <img
-          src={capturedFrameUrl}
-          alt="Latest captured Roblox Studio viewport frame"
-          className="block max-h-36 w-full rounded-sm border border-hairline object-cover"
-        />
-      </figure>,
-    );
   }
 
   if (pending?.message) {

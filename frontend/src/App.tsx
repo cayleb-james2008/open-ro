@@ -667,9 +667,7 @@ export function App() {
   const [cuaEvents, setCuaEvents] = useState<StudioCuaEvent[]>([]);
   const [cuaPaused, setCuaPaused] = useState(false);
   const [hasLiveFrame, setHasLiveFrame] = useState(false);
-  const [threadFrameSeq, setThreadFrameSeq] = useState(0);
   const frameSeqRef = useRef(0);
-  const lastThreadFrameAtRef = useRef(0);
   const frameListenersRef = useRef<Set<(seq: number) => void>>(new Set());
   const subscribeFrameSeq = useCallback((cb: (seq: number) => void) => {
     frameListenersRef.current.add(cb);
@@ -681,11 +679,6 @@ export function App() {
     frameSeqRef.current = seq;
     setHasLiveFrame((prev) => (prev ? prev : true));
     frameListenersRef.current.forEach((cb) => cb(seq));
-    const now = performance.now();
-    if (lastThreadFrameAtRef.current === 0 || now - lastThreadFrameAtRef.current >= 2500) {
-      lastThreadFrameAtRef.current = now;
-      setThreadFrameSeq(seq);
-    }
   }, []);
   const [projectAssets, setProjectAssets] = useState<ProjectAssetRecord[]>([]);
   const [lastTriedIdea, setLastTriedIdea] = useState<Idea | null>(null);
@@ -3977,7 +3970,6 @@ export function App() {
               buildPhase={buildPhase}
               latestFileDiffs={latestFileDiffs}
               proposals={proposals}
-              capturedFrameUrl={hasLiveFrame && threadFrameSeq > 0 ? `/api/studio/frame?seq=${threadFrameSeq}` : null}
               projectId={ship.activeId}
               onPrefillPrompt={(p) => {
                 setText(p);
