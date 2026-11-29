@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type CSSProperties } from "react";
 import {
   Check,
   ClipboardCopy,
@@ -15,13 +15,63 @@ import { Pill, PillIndicator } from "@/components/kibo-ui/pill";
 import { call, projUrl } from "./ship/api";
 
 type Mode = "character_sheet" | "prop_tool_sheet";
-type Busy = "" | "reference" | "sheet" | "mesh" | "polish" | "qc" | "approve" | "reject" | "manifest";
+type Busy = "" | "reference" | "sheet" | "mesh" | "polish" | "qc" | "parity" | "approve" | "reject" | "manifest";
 
 type Qc = {
   passed?: boolean;
   model?: { triangles?: number };
   defects?: unknown[];
 };
+
+type ParityScores = {
+  front_iou?: number | null;
+  side_iou?: number | null;
+  front?: number | null;
+  side?: number | null;
+  mean_colour_correlation?: number | null;
+  curvature?: { axis_aligned_face_ratio?: number | null } | null;
+};
+
+/** Parity gate result. Field names are permissive on purpose: an older server simply reads as unverified. */
+type Parity = {
+  verdict?: string | boolean | null;
+  passed?: boolean | null;
+  approved?: boolean | null;
+  result?: string | boolean | null;
+  front_iou?: number | null;
+  side_iou?: number | null;
+  scores?: ParityScores | null;
+  measurements?: ParityScores | null;
+  reasons?: unknown[] | null;
+  anti_sticker_box?: boolean | string | null;
+  anti_sticker_box_passed?: boolean | null;
+  no_sticker_box?: boolean | string | null;
+  parity_compare?: string | null;
+  compare_path?: string | null;
+  compare?: string | null;
+  image?: string | null;
+  path?: string | null;
+  // openro-parity-gate/v1 (asset_forge_parity.py) canonical shape.
+  pass?: boolean | null;
+  reason_codes?: string[] | null;
+  thresholds?: {
+    iou_min?: number | null;
+    min_front_iou?: number | null;
+    axis_aligned_face_ratio_max?: number | null;
+    max_axis_aligned_face_ratio?: number | null;
+    histogram_correlation_min?: number | null;
+    min_colour_correlation?: number | null;
+  } | null;
+  metrics?: {
+    front_silhouette_iou?: number | null;
+    side_silhouette_iou?: number | null;
+    axis_aligned_face_ratio?: number | null;
+    texture_histogram_correlation?: { front?: number | null; mean?: number | null } | null;
+  } | null;
+  artifacts?: { comparison?: string | null } | null;
+};
+
+type ParityVerdict = "APPROVED" | "REJECTED" | "NOT VERIFIED";
 
 type Status = {
   stage?: string;
@@ -31,6 +81,7 @@ type Status = {
   mesh?: string | null;
   polished?: string | null;
   qc?: Qc | null;
+  parity?: Parity | null;
 };
 
 type ForgeResponse = {
@@ -50,6 +101,7 @@ type ForgeResponse = {
   contact_sheet?: string | null;
   audit_data?: Record<string, unknown>;
   qc?: Qc | null;
+  parity?: Parity | null;
   path?: string;
   manifest?: Record<string, unknown>;
 };
@@ -63,6 +115,113 @@ const STAGE_LABELS: Record<string, string> = {
   approved: "Approved",
   rejected: "Rejected — rework",
 };
+
+function score(value: unknown): number | null {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (typeof value === "string" && value.trim() !== "") {
+    const n = Number(value);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
+function parityScores(p: Parity | null) {
+  const m = p?.metrics ?? null;
+  const s = p?.scores ?? null;
+  const measurements = p?.measurements ?? null;
+  return {
+    front: score(m?.front_silhouette_iou) ?? score(p?.front_iou) ?? score(s?.front_iou) ?? score(s?.front) ?? score(measurements?.front_iou),
+    side: score(m?.side_silhouette_iou) ?? score(p?.side_iou) ?? score(s?.side_iou) ?? score(s?.side) ?? score(measurements?.side_iou),
+  };
+}
+
+function parityAxisRatio(p: Parity | null): number | null {
+  return score(p?.metrics?.axis_aligned_face_ratio)
+    ?? score(p?.measurements?.curvature?.axis_aligned_face_ratio);
+}
+function parityAxisMax(p: Parity | null): number | null {
+  return score(p?.thresholds?.axis_aligned_face_ratio_max)
+    ?? score(p?.thresholds?.max_axis_aligned_face_ratio) ?? 0.65;
+}
+function parityIouMin(p: Parity | null): number | null {
+  return score(p?.thresholds?.iou_min) ?? score(p?.thresholds?.min_front_iou) ?? 0.72;
+}
+function parityCorrelation(p: Parity | null): number | null {
+  const c = p?.metrics?.texture_histogram_correlation ?? null;
+  return score(c?.mean) ?? score(c?.front) ?? score(p?.measurements?.mean_colour_correlation);
+}
+function parityCorrMin(p: Parity | null): number | null {
+  return score(p?.thresholds?.histogram_correlation_min)
+    ?? score(p?.thresholds?.min_colour_correlation) ?? 0.45;
+}
+function parityReasons(p: Parity | null): string[] {
+  const codes = Array.isArray(p?.reason_codes) ? p.reason_codes : [];
+  const legacy = Array.isArray(p?.reasons) ? p.reasons.map(String) : [];
+  return [...codes, ...legacy].filter((r): r is string => typeof r === "string" && r.trim().length > 0);
+}
+
+function antiStickerBox(p: Parity | null): boolean | null {
+  if (!p) return null;
+  const raw = p.anti_sticker_box_passed ?? p.anti_sticker_box ?? p.no_sticker_box;
+  if (typeof raw === "boolean") return raw;
+  if (typeof raw === "string") {
+    const s = raw.trim().toLowerCase();
+    if (["pass", "passed", "ok", "true", "yes", "clear", "clean"].includes(s)) return true;
+    if (["fail", "failed", "false", "no", "present", "violation"].includes(s)) return false;
+  }
+  const reasonText = parityReasons(p).join(" ").toUpperCase();
+  if (/STICKER|BOX_GEOMETRY|BLOCKOUT_BUILDER/.test(reasonText)) return false;
+  const axis = parityAxisRatio(p);
+  const max = parityAxisMax(p);
+  if (axis !== null && max !== null) return axis <= max;
+  return null;
+}
+
+function parityVerdict(p: Parity | null): ParityVerdict {
+  if (!p) return "NOT VERIFIED";
+  const raw = p.pass ?? p.verdict ?? p.passed ?? p.approved ?? p.result;
+  let verdict: ParityVerdict = "NOT VERIFIED";
+  if (raw === true) verdict = "APPROVED";
+  else if (raw === false) verdict = "REJECTED";
+  else if (typeof raw === "string") {
+    const s = raw.trim().toUpperCase();
+    if (s === "APPROVED" || s === "PASS" || s === "PASSED" || s === "OK") verdict = "APPROVED";
+    else if (s === "REJECTED" || s === "FAIL" || s === "FAILED" || s === "BLOCKED") verdict = "REJECTED";
+  }
+  if (verdict === "APPROVED" && (antiStickerBox(p) === false || parityReasons(p).length > 0)) return "REJECTED";
+  return verdict;
+}
+
+function parityComparePath(p: Parity | null, assetKey: string): string | null {
+  if (!p) return null;
+  let found = "";
+  for (const key of ["parity_compare", "compare_path", "compare", "image"] as const) {
+    const value = p[key];
+    if (typeof value === "string" && value.trim() !== "") { found = value.trim(); break; }
+  }
+  if (!found) {
+    const artifact = typeof p.artifacts?.comparison === "string" ? p.artifacts.comparison.trim() : "";
+    if (artifact) found = artifact;
+  }
+  if (!found) {
+    const fallback = typeof p.path === "string" ? p.path.trim() : "";
+    if (!/parity/i.test(fallback) || !/\.png$/i.test(fallback)) return null;
+    found = fallback;
+  }
+  return found.includes("/") || !assetKey ? found : "art/forge/" + assetKey + "/parity/" + found;
+}
+
+function scoreText(value: number | null): string {
+  return value === null ? "—" : String(value);
+}
+
+const metricTone = (value: number | null, min: number | null) =>
+  value === null || min === null ? "text-ink-2" : value >= min ? "text-pill-active-fg" : "text-pill-pro-fg";
+const axisTone = (value: number | null, max: number | null) =>
+  value === null || max === null ? "text-ink-2" : value <= max ? "text-pill-active-fg" : "text-pill-pro-fg";
+const trimTextStyle = { textBox: "trim-both cap alphabetic" } as unknown as CSSProperties;
+const contrastOnApproved = { color: "contrast-color(var(--color-pill-active-bg))" } as CSSProperties;
+const contrastOnRejected = { color: "contrast-color(var(--color-pill-pro-bg))" } as CSSProperties;
 
 /** Asset Forge: reference-blended turnaround sheet -> image-to-3D -> Blender polish. */
 export function AssetForgePanel({ projectId }: { projectId?: string | null }) {
@@ -84,6 +243,8 @@ export function AssetForgePanel({ projectId }: { projectId?: string | null }) {
   const [contactSheet, setContactSheet] = useState("");
   const [audit, setAudit] = useState<Record<string, unknown> | null>(null);
   const [qc, setQc] = useState<Qc | null>(null);
+  const [parity, setParity] = useState<Parity | null>(null);
+  const [parityError, setParityError] = useState("");
   const [manifest, setManifest] = useState("");
   const [busy, setBusy] = useState<Busy>("");
   const [message, setMessage] = useState("");
@@ -113,7 +274,10 @@ export function AssetForgePanel({ projectId }: { projectId?: string | null }) {
   const refresh = useCallback(async () => {
     if (!slug) return;
     const r = await act<Status>("status", {}, 20000);
-    if (r && aliveRef.current) setStatus(r);
+    if (r && aliveRef.current) {
+      setStatus(r);
+      if (r.parity) setParity(r.parity);
+    }
   }, [act, slug]);
 
   useEffect(() => {
@@ -230,6 +394,43 @@ export function AssetForgePanel({ projectId }: { projectId?: string | null }) {
     setBusy("");
   };
 
+  const runParityGate = async () => {
+    setBusy("parity");
+    setParityError("");
+    try {
+      const r = await call<{ parity?: Parity | null }>(
+        projUrl(slug, "/assets/forge/parity_gate"),
+        { asset: assetKey },
+        { method: "POST", timeoutMs: 120000 },
+      );
+      if (!aliveRef.current) return;
+      if (!r.ok) {
+        setParity(null);
+        setParityError(r.httpStatus === 404
+          ? "This OpenRO build does not expose forge/parity_gate yet."
+          : r.error || "The parity gate could not be evaluated.");
+        setMessage("Parity gate unavailable. No scores were reported.");
+        return;
+      }
+      const result = r.parity ?? (r as unknown as Parity);
+      if (!result || typeof result !== "object") {
+        setParity(null);
+        setParityError("The parity gate returned no result. No scores were reported.");
+        setMessage("Parity gate returned no result.");
+        return;
+      }
+      setParity(result);
+      setMessage("Parity gate finished: " + parityVerdict(result).toLowerCase() + ".");
+    } catch {
+      if (!aliveRef.current) return;
+      setParity(null);
+      setParityError("Could not reach the parity gate. No scores were reported.");
+      setMessage("Could not reach the parity gate.");
+    } finally {
+      if (aliveRef.current) setBusy("");
+    }
+  };
+
   const decide = async (action: "approve" | "reject") => {
     setBusy(action);
     const r = await act<ForgeResponse>(action, action === "reject" ? { reason: "Rejected in Asset Forge QC" } : {}, 60000);
@@ -271,6 +472,16 @@ export function AssetForgePanel({ projectId }: { projectId?: string | null }) {
           : "bg-tag-sky-bg text-tag-sky-fg";
   const next = status?.next || [];
   const can = (name: string) => next.includes(name);
+  const asb = antiStickerBox(parity);
+  const axisRatio = parityAxisRatio(parity);
+  const axisMax = parityAxisMax(parity);
+  const scores = parityScores(parity);
+  const iouMin = parityIouMin(parity);
+  const correlation = parityCorrelation(parity);
+  const corrMin = parityCorrMin(parity);
+  const reasons = parityReasons(parity);
+  const compareUrl = preview(parityComparePath(parity, assetKey));
+  const verdict = parityVerdict(parity);
 
   return (
     <div data-asset-forge-panel className="flex h-full min-h-0 flex-col gap-2 bg-surface text-sm text-ink">
@@ -562,6 +773,125 @@ export function AssetForgePanel({ projectId }: { projectId?: string | null }) {
                 {manifest || "Load the manifest to see input/output hashes, prompt, provider, timestamps and stage outcomes."}
               </pre>
             </details>
+          </fieldset>
+
+          <fieldset className="flex flex-col gap-2 rounded-card border border-hairline bg-board/35 p-2.5">
+            <legend className="px-1 text-sm font-medium text-ink">5. Reference parity gate</legend>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button type="button" variant="outline" size="xs" onClick={() => void runParityGate()}
+                disabled={busy !== "" || !slug} aria-label="Run parity gate" className="max-md:min-h-11">
+                <ScanFace className="size-3.5" strokeWidth={1.5} aria-hidden />
+                <span>{busy === "parity" ? "Checking…" : "Run parity gate"}</span>
+              </Button>
+              <Badge className="border-transparent bg-surface px-1.5 py-0.5 text-xs text-ink-2">Gate-owned verdict</Badge>
+            </div>
+
+            {!parity ? (
+              <div className="flex flex-col gap-1 rounded-card border border-hairline bg-surface px-3 py-2 text-sm text-ink-2"
+                role={busy === "parity" ? "status" : undefined}>
+                <p className="flex items-center gap-1.5">
+                  <ImageIcon className="size-4 shrink-0" strokeWidth={1.5} aria-hidden />
+                  <span>{busy === "parity" ? "Checking parity gate…" : parityError || "No parity result yet for this asset."}</span>
+                </p>
+                <p className="text-xs leading-relaxed">
+                  Expected action: run <code className="font-mono text-ink">forge/parity_gate</code> after Blender polish.
+                  No scores are shown until the gate reports them.
+                </p>
+              </div>
+            ) : (
+              <article data-parity-result aria-labelledby="forge-parity-title"
+                className="flex flex-col gap-2 rounded-card border border-hairline bg-surface p-2.5">
+                <header className="flex flex-wrap items-center gap-1.5">
+                  <h3 id="forge-parity-title" className="text-sm font-medium text-ink">Parity result</h3>
+                  <Badge data-parity-verdict={verdict}
+                    className={"border-transparent px-2 py-0.5 font-mono text-xs font-semibold " +
+                      (verdict === "APPROVED" ? "bg-pill-active-bg text-pill-active-fg"
+                        : verdict === "REJECTED" ? "bg-pill-pro-bg text-pill-pro-fg" : "bg-surface text-ink-2")}
+                    style={verdict === "APPROVED" ? contrastOnApproved : verdict === "REJECTED" ? contrastOnRejected : undefined}>
+                    {verdict === "APPROVED" ? <Check className="size-3.5" strokeWidth={2} aria-hidden />
+                      : verdict === "REJECTED" ? <X className="size-3.5" strokeWidth={2} aria-hidden />
+                        : <ScanFace className="size-3.5" strokeWidth={1.5} aria-hidden />}
+                    <span style={trimTextStyle}>{verdict}</span>
+                  </Badge>
+                  <Badge className="border-hairline bg-surface px-2 py-0.5 text-xs text-ink-2">
+                    {asb === true ? <Check className="size-3.5" strokeWidth={2} aria-hidden />
+                      : asb === false ? <X className="size-3.5" strokeWidth={2} aria-hidden />
+                        : <ScanFace className="size-3.5" strokeWidth={1.5} aria-hidden />}
+                    <span style={trimTextStyle}
+                      className={asb === null ? "text-ink-2" : asb ? "text-pill-active-fg" : "text-pill-pro-fg"}>
+                      Anti-Sticker-Box {asb === null ? "UNKNOWN" : asb ? "PASS" : "FAIL"}
+                    </span>
+                  </Badge>
+                </header>
+
+                <div className={"forge-parity " + (compareUrl ? "has-image" : "")}>
+                  <div className="flex flex-col justify-center gap-1.5 rounded-sm border border-hairline bg-surface p-2 text-xs text-ink-2">
+                    <span className="font-medium text-ink">Reference vs 3D turntable</span>
+                    <dl className="grid gap-1">
+                      <div className="flex flex-wrap items-baseline justify-between gap-1">
+                        <dt>Front Silhouette IoU <span className="font-mono">(≥ {iouMin})</span></dt>
+                        <dd className={"font-mono tabular-nums " + metricTone(scores.front, iouMin)} style={trimTextStyle}>
+                          {scoreText(scores.front)}
+                          {scores.front === null ? null : <span className="ml-1 text-xs">{scores.front >= (iouMin ?? 0) ? "PASS" : "FAIL"}</span>}
+                        </dd>
+                      </div>
+                      <div className="flex flex-wrap items-baseline justify-between gap-1">
+                        <dt>Side Silhouette IoU <span className="font-mono">(≥ {iouMin})</span></dt>
+                        <dd className={"font-mono tabular-nums " + metricTone(scores.side, iouMin)} style={trimTextStyle}>
+                          {scoreText(scores.side)}
+                          {scores.side === null ? null : <span className="ml-1 text-xs">{scores.side >= (iouMin ?? 0) ? "PASS" : "FAIL"}</span>}
+                        </dd>
+                      </div>
+                      <div className="flex flex-wrap items-baseline justify-between gap-1">
+                        <dt>axis_aligned_face_ratio <span className="font-mono">(≤ {axisMax})</span></dt>
+                        <dd className={"font-mono tabular-nums " + axisTone(axisRatio, axisMax)} style={trimTextStyle}>
+                          {scoreText(axisRatio)}
+                          {axisRatio === null ? null : <span className="ml-1 text-xs">{axisRatio <= (axisMax ?? 1) ? "PASS" : "FAIL"}</span>}
+                        </dd>
+                      </div>
+                      <div className="flex flex-wrap items-baseline justify-between gap-1">
+                        <dt>Texture / color correlation <span className="font-mono">(≥ {corrMin})</span></dt>
+                        <dd className={"font-mono tabular-nums " + metricTone(correlation, corrMin)} style={trimTextStyle}>
+                          {scoreText(correlation)}
+                          {correlation === null ? null : <span className="ml-1 text-xs">{correlation >= (corrMin ?? 0) ? "PASS" : "FAIL"}</span>}
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
+                  {compareUrl ? (
+                    <figure className="flex flex-col gap-1">
+                      <img src={compareUrl}
+                        alt="Parity comparison: the top row shows isolated reference Front, Side and Back views; the bottom row shows 3D GLB turntable renders."
+                        className="block aspect-[3/2] w-full rounded-sm border border-hairline bg-board/50 object-contain"
+                        loading="lazy" />
+                      <figcaption className="text-xs leading-relaxed text-ink-2">
+                        Top: isolated reference Front / Side / Back. Bottom: 3D GLB turntable renders.
+                      </figcaption>
+                    </figure>
+                  ) : (
+                    <div className="flex min-h-24 flex-col items-center justify-center gap-1 rounded-sm border border-hairline bg-board/50 p-3 text-center text-xs text-ink-2">
+                      <ImageIcon className="size-5" strokeWidth={1.5} aria-hidden />
+                      <span>parity_compare.png is missing from this result.</span>
+                      <span>Run the parity gate to produce the comparison image.</span>
+                    </div>
+                  )}
+                </div>
+
+                {verdict === "REJECTED" && reasons.length > 0 && (
+                  <footer className="flex flex-col gap-1 border-t border-hairline pt-2">
+                    <span className="text-xs font-medium text-ink">Deterministic reason codes</span>
+                    <ul className="flex flex-wrap gap-1" aria-label="Parity rejection reason codes">
+                      {reasons.map((code, i) => (
+                        <li key={code + "-" + i}
+                          className="rounded-sm border border-hairline bg-board/50 px-1.5 py-0.5 font-mono text-xs text-pill-pro-fg">
+                          {code}
+                        </li>
+                      ))}
+                    </ul>
+                  </footer>
+                )}
+              </article>
+            )}
           </fieldset>
 
           <p role="status" aria-live="polite" className="rounded-card border border-hairline bg-surface px-2.5 py-2 text-sm text-ink-2">

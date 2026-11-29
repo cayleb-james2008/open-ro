@@ -301,10 +301,31 @@ fn action_flow_reject_then_rework_and_approve_from_qc() {
     let r = handle_forge_action(&mut mgr, "forge/sheet", &json!({"mode":"character_sheet"}), &proj).unwrap();
     assert_eq!(r["stage"], "sheet");
 
-    // Qc -> Approved needs a passing QC.
+    // v1.43.0: QC alone is NOT enough. Approval requires a current,
+    // hash-pinned Reference-vs-3D parity verdict on the exact sheet and mesh.
     let mut s2 = ForgeSession::new("default", "prop_tool_sheet");
     s2.stage = ForgeStage::Qc;
     s2.qc = Some(json!({"passed": true}));
+    write(
+        &proj.join(FORGE_REL).join("default").join("session.json"),
+        &serde_json::to_string(&s2).unwrap(),
+    );
+    let err = handle_forge_action(&mut mgr, "forge/approve", &json!({}), &proj).unwrap_err();
+    assert!(err.contains("parity"), "QC-only approval must be blocked: {err}");
+
+    let sheet_rel = "art/forge/default/sheet.png";
+    let mesh_rel = "art/forge/default/mesh.glb";
+    let sheet = proj.join(sheet_rel);
+    let mesh = proj.join(mesh_rel);
+    write(&sheet, "hash-fixture-sheet");
+    write(&mesh, "hash-fixture-mesh");
+    s2.sheet_path = Some(sheet_rel.to_string());
+    s2.mesh_path = Some(mesh_rel.to_string());
+    s2.parity = Some(json!({
+        "passed": true,
+        "sheet_sha256": hash_file(&sheet).unwrap(),
+        "glb_sha256": hash_file(&mesh).unwrap(),
+    }));
     write(
         &proj.join(FORGE_REL).join("default").join("session.json"),
         &serde_json::to_string(&s2).unwrap(),

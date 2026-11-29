@@ -34,6 +34,42 @@ pub const DEFAULT_EMBED_HEIGHT: u32 = 900;
 pub const DEFAULT_EMBED_DEPTH: u8 = 24;
 /// Default startup wait timeout when launching a real Studio host process (60s for Wine/Vinegar init).
 pub const DEFAULT_STARTUP_TIMEOUT_MS: u64 = 60_000;
+/// Bounded per-request window for the Studio MCP handshake; a wedged bridge must never hang an agent run.
+pub const MCP_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
+const MCP_HANDSHAKE_ATTEMPTS: u32 = 2;
+/// Legacy displays: stale/wedged sessions from earlier runs live here, so a fresh agent session never adopts them.
+pub const STALE_EMBED_DISPLAYS: [&str; 2] = [":98", ":99"];
+
+/// How an OpenRO-opened Studio session relates to any Studio already running.
+/// `Fresh` (the default) always uses a new private Xvfb + Vinegar session;
+/// `Attach` is an explicit human opt-in to grab an existing session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StudioSessionMode {
+    Fresh,
+    Attach,
+}
+
+impl StudioSessionMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            StudioSessionMode::Fresh => "fresh",
+            StudioSessionMode::Attach => "attach",
+        }
+    }
+
+    fn from_json(v: &Value) -> Result<Self, String> {
+        let Some(raw) = v.get("session_mode").and_then(|x| x.as_str()) else {
+            return Ok(Self::Fresh);
+        };
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "fresh" => Ok(Self::Fresh),
+            "attach" => Ok(Self::Attach),
+            other => Err(format!(
+                "unsupported studio session mode '{other}' (expected 'fresh' or 'attach')"
+            )),
+        }
+    }
+}
 /// Maximum JPEG frame buffer cap for the x11grab MJPEG pipe parser (8 MiB).
 const MAX_MJPEG_FRAME_BYTES: usize = 8 * 1024 * 1024;
 
@@ -56,6 +92,10 @@ pub struct EmbedConfig {
     pub launch_studio_process: bool,
     /// Maximum time to wait for Studio + MCP readiness in milliseconds.
     pub startup_timeout_ms: u64,
+    /// `Fresh` (default) always launches a private session; `Attach` is explicit human opt-in.
+    pub session_mode: StudioSessionMode,
+    /// Explicit opt-in token required when `session_mode` is `attach`.
+    pub fresh_session_token: Option<String>,
 }
 
 impl Default for EmbedConfig {
@@ -69,6 +109,8 @@ impl Default for EmbedConfig {
             place_file: None,
             launch_studio_process: true,
             startup_timeout_ms: DEFAULT_STARTUP_TIMEOUT_MS,
+            session_mode: StudioSessionMode::Fresh,
+            fresh_session_token: None,
         }
     }
 }
@@ -136,6 +178,11 @@ impl EmbedConfig {
         }
         if let Some(ms) = v.get("startup_timeout_ms").and_then(|x| x.as_u64()) {
             cfg.startup_timeout_ms = ms.clamp(500, 180_000);
+        }
+        cfg.session_mode = StudioSessionMode::from_json(v)?;
+        if let Some(token) = v.get("fresh_session_token").and_then(|x| x.as_str()) {
+            let t = token.trim();
+            if !t.is_empty() { cfg.fresh_session_token = Some(t.to_string()); }
         }
         Ok(cfg)
     }
@@ -735,6 +782,12 @@ pub struct StudioEmbedState {
     pub last_error: Option<String>,
     pub last_input: Option<String>,
     pub started_at_ms: Option<u64>,
+    /// v1.43.0 launch diagnostics surfaced in embed status + launch response.
+    pub fresh_session: bool,
+    pub reset_reason: Option<String>,
+    pub mcp_handshake_ms: u64,
+    /// Not serialized: token a caller must present to attach to this session.
+    pub session_token: Option<String>,
 }
 
 impl StudioEmbedState {
@@ -771,6 +824,10 @@ impl StudioEmbedState {
             last_error: None,
             last_input: None,
             started_at_ms: None,
+            fresh_session: false,
+            reset_reason: None,
+            mcp_handshake_ms: 0,
+            session_token: None,
         }
     }
 
@@ -819,6 +876,9 @@ impl StudioEmbedState {
             "last_error": self.last_error,
             "last_input": self.last_input,
             "started_at_ms": self.started_at_ms,
+            "fresh_session": self.fresh_session,
+            "reset_reason": self.reset_reason,
+            "mcp_handshake_ms": self.mcp_handshake_ms,
         })
     }
 }
@@ -854,6 +914,16 @@ impl StudioEmbedManager {
 
     pub fn state(&self) -> StudioEmbedState {
         self.state.clone()
+    }
+
+    /// Persist ONLY the child PIDs this process spawned (never scan/kill by name).
+    pub fn persist_pid_file(&self) -> Result<std::path::PathBuf, String> {
+        crate::studio_confinement::write_pid_file(
+            &crate::studio_confinement::pid_file_dir(),
+            self.state.xvfb_pid,
+            self.state.studio_pid,
+            self.state.ffmpeg_pid,
+        )
     }
 
     /// Synchronize live metadata from an active `McpClient` (e.g. after connect/tool call).
@@ -1803,6 +1873,52 @@ pub fn launch_or_attach_live(
         #[cfg(not(target_os = "linux"))]
         let (already_running, detected_display) = (is_vinegar_flatpak_running(), None::<String>);
 
+        // v1.43.0: attach is an explicit opt-in guarded by a fresh-session token.
+        // Anonymous, host-display, or wedged adoption is refused; default is fresh.
+        if config.session_mode == StudioSessionMode::Attach {
+            let decision = crate::studio_confinement::decide_fresh_session(
+                &crate::studio_confinement::FreshSessionInput {
+                    attach_requested: true,
+                    caller_token: config.fresh_session_token.as_deref(),
+                    session_token: manager.state.session_token.as_deref(),
+                    detected_display: detected_display.as_deref(),
+                    host_display: None,
+                    wedge_detected: manager.state.last_error.as_deref().is_some_and(|e| {
+                        handshake_reset_reason(e, 0, MCP_HANDSHAKE_TIMEOUT.as_millis() as u64)
+                            .is_some()
+                    }),
+                },
+            );
+            if let Some(reason) = decision.reject_reason {
+                manager.state.fresh_session = true;
+                manager.state.reset_reason = decision.reset_reason;
+                manager.state.last_error = Some(reason.clone());
+                return Err(reason);
+            }
+        }
+
+        // Agent runs are fresh by default: ignore any stale/wedged Studio and its
+        // display (including legacy :98/:99 and the owner's desktop), and allocate
+        // a new private Xvfb. Explicit human attach is opt-in via session_mode.
+        let fresh = config.session_mode == StudioSessionMode::Fresh
+            && config.mcp_command.is_none();
+        let mut handshake_error: Option<String> = None;
+        if fresh {
+            config.display = choose_fresh_private_display();
+            config.launch_studio_process = true;
+            // Large enough that exact 1920x1080 device evidence can be captured.
+            config.width = config.width.max(1920);
+            config.height = config.height.max(1080);
+        }
+        manager.state.fresh_session = fresh;
+        if fresh {
+            manager.state.reset_reason = Some(format!(
+                "fresh confined Studio session allocated on private display {}",
+                config.display
+            ));
+            manager.state.session_token = Some(format!("fresh-{}-{}", std::process::id(), now_ms()));
+        }
+
         if !config.launch_studio_process
             && !already_running
             && !is_vinegar_flatpak_running()
@@ -1820,7 +1936,7 @@ pub fn launch_or_attach_live(
         // v1.39.0 containment: NEVER adopt the owner's own desktop display. An
         // agent-driven session that adopts `:0` pops windows over the active
         // desktop, so a host display is rejected in favour of a private Xvfb.
-        if config.display == DEFAULT_EMBED_DISPLAY {
+        if config.display == DEFAULT_EMBED_DISPLAY && !fresh {
             if let Some(ref d) = detected_display {
                 if !crate::studio_confinement::is_host_display(d) {
                     config.display = d.clone();
@@ -1854,17 +1970,21 @@ pub fn launch_or_attach_live(
             .map(|p| p.to_string_lossy().into_owned());
         manager.state.display = Some(display.clone());
 
-        // 1. Attach to existing X11 display (probing its true resolution) or spawn Xvfb.
-        if x11_socket_exists(&display) {
+        // 1. Attach to an existing X11 display only in explicit attach mode;
+        //    fresh agent sessions always spawn their own Xvfb.
+        if x11_socket_exists(&display) && !fresh {
             if let Some([rw, rh]) = probe_x11_resolution(&display) {
                 config.width = rw;
                 config.height = rh;
             }
-        } else if config.launch_studio_process && !already_running {
+        } else if config.launch_studio_process && (!already_running || fresh) {
             cleanup_stale_x11_lock(&display);
             let screen_spec = format!("{}x{}x{}", config.width, config.height, config.depth);
-            let child = Command::new("Xvfb")
+            let mut xvfb_cmd = Command::new("Xvfb");
+            crate::studio_confinement::apply_studio_spawn_env(&mut xvfb_cmd, &display);
+            let child = xvfb_cmd
                 .args([&display, "-screen", "0", &screen_spec, "-ac"])
+                .env_remove("WAYLAND_DISPLAY")
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
@@ -1882,7 +2002,10 @@ pub fn launch_or_attach_live(
         manager.state.resolution = [config.width, config.height];
 
         // 2. Spawn Vinegar on DISPLAY=<display> ONLY if requested and Studio is NOT already running (#118).
-        if config.launch_studio_process && !already_running && !is_vinegar_flatpak_running() {
+        if config.launch_studio_process
+            && (!already_running || fresh)
+            && (!is_vinegar_flatpak_running() || fresh)
+        {
             // v1.39.0: agent-driven Studio is MUTED BY DEFAULT. Sound is only
             // restored by an explicit owner playtest via /api/studio/audio-mode.
             let _audio = crate::studio_audio::apply_mode(crate::studio_audio::AudioMode::Muted, &[]);
@@ -1932,21 +2055,37 @@ pub fn launch_or_attach_live(
             }
         }
 
-        // 4. Short probe for an already-signed-in Studio place; NEVER kill x11grab if awaiting sign-in!
-        if (already_running || is_vinegar_flatpak_running()) && Path::new(&mcp_cmd).is_file() {
-            if let Ok(mut client) = McpClient::spawn_with_timeout(&mcp_cmd, Duration::from_secs(3)) {
-                if client.has_live_studio() {
+        // Persist ONLY the exact child PIDs spawned above (never /tmp, never by name).
+        let _ = manager.persist_pid_file();
+
+        // 4. Bounded handshake with one clean reset/retry. A wedged tools/call
+        //    is abandoned (exact child PID killed on drop), never left hanging.
+        //    NEVER kill x11grab if awaiting sign-in!
+        if (fresh || already_running || is_vinegar_flatpak_running())
+            && Path::new(&mcp_cmd).is_file()
+        {
+            match probe_mcp_handshake(&mcp_cmd, MCP_HANDSHAKE_TIMEOUT) {
+                Ok((mut client, handshake_ms)) => {
+                    manager.state.mcp_handshake_ms = handshake_ms;
                     let open = probe_client_place_open(&mut client);
-                    client.reset_default_timeout();
                     manager.state.started_at_ms = Some(now_ms());
                     manager.sync_from_client(&client, Some(mcp_cmd));
                     manager.set_place_open(open);
+                    manager.state.fresh_session = fresh;
                     return Ok(EmbedLaunchOutcome::Connected(manager.state(), Box::new(client)));
+                }
+                Err(e) => {
+                    manager.state.reset_reason = handshake_reset_reason(
+                        &e,
+                        manager.state.mcp_handshake_ms,
+                        MCP_HANDSHAKE_TIMEOUT.as_millis() as u64,
+                    );
+                    handshake_error = Some(e);
                 }
             }
         }
 
-        if !manager.state.x11grab_active && !already_running && !is_vinegar_flatpak_running() {
+        if !manager.state.x11grab_active && !fresh && !already_running && !is_vinegar_flatpak_running() {
             return Err(
                 "Could not start X11 viewport capture or detect a running Roblox Studio session."
                     .to_string(),
@@ -1958,7 +2097,7 @@ pub fn launch_or_attach_live(
         manager.state.phase = "awaiting_signin".to_string();
         manager.state.started_at_ms = Some(now_ms());
         manager.state.mcp_command = Some(mcp_cmd.clone());
-        manager.state.last_error = None;
+        manager.state.last_error = handshake_error;
         Ok(EmbedLaunchOutcome::StreamingAwaitingAuth {
             state: manager.state(),
             mcp_cmd,
@@ -2022,9 +2161,19 @@ pub fn launch_embedded_studio(
 /// `x11grab` MJPEG pump directly into `hub` whenever real Linux Studio runs on `Xvfb`.
 pub fn launch_embedded_studio_with_hub(
     manager: &mut StudioEmbedManager,
-    config: EmbedConfig,
+    mut config: EmbedConfig,
     hub: Option<Arc<StudioStreamHub>>,
 ) -> Result<(StudioEmbedState, McpClient), String> {
+    // Fresh is the default for agent-driven sessions: allocate a private display
+    // and start a new host instead of adopting a stale :98/:99/desktop session.
+    let fresh = config.session_mode == StudioSessionMode::Fresh
+        && config.mcp_command.is_none();
+    if fresh {
+        config.display = choose_fresh_private_display();
+        config.launch_studio_process = true;
+        config.width = config.width.max(1920);
+        config.height = config.height.max(1080);
+    }
     let display = validate_x11_display(&config.display)?;
     // Clean up any prior managed child processes before starting a fresh session.
     if manager.studio_child.is_some()
@@ -2083,11 +2232,13 @@ pub fn launch_embedded_studio_with_hub(
             return Err(msg);
         }
 
-        // 1. Attach to existing Xvfb display or spawn an isolated Xvfb owned by this manager.
-        if !x11_socket_exists(&display) {
+        // 1. Attach to existing Xvfb display only in explicit attach mode.
+        if !x11_socket_exists(&display) || fresh {
             cleanup_stale_x11_lock(&display);
             let screen_spec = format!("{}x{}x{}", config.width, config.height, config.depth);
-            let child = Command::new("Xvfb")
+            let mut xvfb_cmd = Command::new("Xvfb");
+            crate::studio_confinement::apply_studio_spawn_env(&mut xvfb_cmd, &display);
+            let child = xvfb_cmd
                 .args([&display, "-screen", "0", &screen_spec, "-ac"])
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
@@ -2109,7 +2260,7 @@ pub fn launch_embedded_studio_with_hub(
         }
 
         // 2. Spawn Flatpak Vinegar on DISPLAY=<display> (opening optional .rbxlx place_file) if not already running.
-        if config.launch_studio_process && !is_vinegar_flatpak_running() {
+        if config.launch_studio_process && (!is_vinegar_flatpak_running() || fresh) {
             // v1.39.0: mute by default for every agent-driven Studio launch.
             let _audio = crate::studio_audio::apply_mode(crate::studio_audio::AudioMode::Muted, &[]);
             let mut cmd = Command::new("flatpak");
@@ -2162,18 +2313,37 @@ pub fn launch_embedded_studio_with_hub(
             }
         }
 
+        // Persist only the exact PIDs this launch spawned.
+        let _ = manager.persist_pid_file();
+        manager.state.fresh_session = fresh;
+        if fresh {
+            manager.state.reset_reason = Some(format!(
+                "fresh confined Studio session allocated on private display {}",
+                display
+            ));
+            manager.state.session_token = Some(format!("fresh-{}-{}", std::process::id(), now_ms()));
+        }
+
         // 4. Poll until Vinegar Flatpak is visible and StudioMCP answers initialize.
         let deadline = Instant::now() + Duration::from_millis(config.startup_timeout_ms);
         let mut last_err = "timed out waiting for Roblox Studio MCP bridge".to_string();
         loop {
-            if is_vinegar_flatpak_running() {
-                match McpClient::spawn(&mcp_cmd) {
-                    Ok(client) => {
+            if is_vinegar_flatpak_running() || fresh {
+                match probe_mcp_handshake(&mcp_cmd, MCP_HANDSHAKE_TIMEOUT) {
+                    Ok((client, handshake_ms)) => {
+                        manager.state.mcp_handshake_ms = handshake_ms;
                         manager.state.started_at_ms = Some(now_ms());
                         manager.sync_from_client(&client, Some(mcp_cmd));
                         return Ok((manager.state(), client));
                     }
-                    Err(e) => last_err = e,
+                    Err(e) => {
+                        manager.state.reset_reason = handshake_reset_reason(
+                            &e,
+                            manager.state.mcp_handshake_ms,
+                            MCP_HANDSHAKE_TIMEOUT.as_millis() as u64,
+                        );
+                        last_err = e;
+                    }
                 }
             }
             if Instant::now() >= deadline {
@@ -2573,6 +2743,8 @@ pub fn transfer_to_embedded_studio(
             place_file: rbxlx_path.clone(),
             launch_studio_process: false,
             startup_timeout_ms: opts.wait_secs.clamp(1, 90) * 1000,
+            session_mode: StudioSessionMode::Fresh,
+            fresh_session_token: None,
         };
         let outcome = launch_or_attach_live(manager, cfg, hub)?;
         manager.set_transferred(opts.force_transfer);
@@ -2703,7 +2875,9 @@ pub fn transfer_to_embedded_studio(
         } else {
             cleanup_stale_x11_lock(&display);
             let screen_spec = format!("{}x{}x{}", opts.width, opts.height, DEFAULT_EMBED_DEPTH);
-            let child = Command::new("Xvfb")
+            let mut xvfb_cmd = Command::new("Xvfb");
+            crate::studio_confinement::apply_studio_spawn_env(&mut xvfb_cmd, &display);
+            let child = xvfb_cmd
                 .args([&display, "-screen", "0", &screen_spec, "-ac"])
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
@@ -2877,6 +3051,8 @@ pub fn transfer_to_embedded_studio(
             place_file: rbxlx_path.clone(),
             launch_studio_process: !det.studio_running || opts.force_transfer || !det.place_open,
             startup_timeout_ms: opts.wait_secs.clamp(3, 90) * 1000,
+            session_mode: StudioSessionMode::Fresh,
+            fresh_session_token: None,
         };
         let outcome = launch_or_attach_live(manager, cfg, hub)?;
         let transferred = !det.place_open || opts.force_transfer;
@@ -3051,7 +3227,10 @@ pub fn open_place_in_studio_inner(
                     "message": msg,
                 }));
             }
-            let child = Command::new(trimmed)
+            let mut cmd = Command::new(trimmed);
+            #[cfg(unix)]
+            crate::studio_confinement::apply_studio_spawn_env(&mut cmd, display_override.unwrap_or(DEFAULT_EMBED_DISPLAY));
+            let child = cmd
                 .arg(&abs)
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
@@ -3320,7 +3499,10 @@ pub fn open_place_in_studio_inner(
                 "message": msg,
             }));
         }
-        let child = Command::new(&exe)
+        let mut cmd = Command::new(&exe);
+        #[cfg(unix)]
+        crate::studio_confinement::apply_studio_spawn_env(&mut cmd, &display_override);
+        let child = cmd
             .args(&args)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -3891,7 +4073,169 @@ fn current_unix_uid() -> Option<String> {
     None
 }
 
-/// Bounded capacity of `StudioCuaLog`.
+/// Pure display selection for a fresh agent session: never the owner's display,
+/// never a legacy/stale :98/:99 session, and never a display with a live X11 socket.
+/// Injected occupied predicate keeps the decision unit-testable.
+pub fn choose_fresh_private_display_in<F>(occupied: F, host: Option<&str>) -> String
+where
+    F: Fn(&str) -> bool,
+{
+    let host_norm = host.map(crate::studio_confinement::normalize_display);
+    let is_forbidden = |d: &str| -> bool {
+        STALE_EMBED_DISPLAYS.contains(&d) || host_norm.as_deref() == Some(d)
+    };
+    let (lo, hi) = crate::studio_confinement::PRIVATE_DISPLAY_RANGE;
+    for num in lo..=hi {
+        let d = format!(":{num}");
+        if !is_forbidden(&d) && !occupied(&d) {
+            return d;
+        }
+    }
+    // Exhausted the normal range: keep the same invariants above the range.
+    let mut num = hi + 1;
+    loop {
+        let d = format!(":{num}");
+        if !is_forbidden(&d) && !occupied(&d) {
+            return d;
+        }
+        num += 1;
+    }
+}
+
+#[cfg(unix)]
+pub fn choose_fresh_private_display() -> String {
+    let host = crate::studio_confinement::host_display();
+    choose_fresh_private_display_in(|d| x11_socket_exists(d), host.as_deref())
+}
+
+/// Windows cross-build has no X11 sockets to probe; keep the same private
+/// display range and never adopt a host display.
+#[cfg(not(unix))]
+pub fn choose_fresh_private_display() -> String {
+    choose_fresh_private_display_in(|_| false, None)
+}
+
+/// Connect an MCP bridge with a bounded handshake and one clean reset/retry.
+/// A wedged tools/call is abandoned by dropping the client (which kills only
+/// that exact child PID), then a fresh bridge process is spawned.
+pub fn connect_studio_mcp_with_retry_in(
+    command: &str,
+    timeout: Duration,
+    attempts: u32,
+) -> Result<(McpClient, u32), String> {
+    let attempts = attempts.max(1);
+    let mut last_err = "MCP bridge never responded".to_string();
+    for attempt in 1..=attempts {
+        match McpClient::spawn_with_timeout(command, timeout) {
+            Ok(mut client) => {
+                if client.has_live_studio() {
+                    // Handshake used a short bound; live Studio tools need the full window.
+                    client.reset_default_timeout();
+                    return Ok((client, attempt));
+                }
+                last_err = "MCP bridge connected but advertised no live Roblox Studio".to_string();
+            }
+            Err(e) => last_err = e,
+        }
+    }
+    Err(format!(
+        "Studio MCP handshake failed after {attempts} attempt(s): {last_err}"
+    ))
+}
+
+pub fn connect_studio_mcp_with_retry(command: &str) -> Result<(McpClient, u32), String> {
+    connect_studio_mcp_with_retry_in(command, MCP_HANDSHAKE_TIMEOUT, MCP_HANDSHAKE_ATTEMPTS)
+}
+
+/// Genuine lossless PNG of the live X11 viewport at EXACT requested dimensions
+/// (used for device-profile evidence; never re-encodes a JPEG).
+pub fn capture_exact_viewport_png(display: &str, width: u32, height: u32) -> Result<Vec<u8>, String> {
+    capture_x11_single_png(display, [width, height])
+}
+
+/// IHDR dimensions of a genuine PNG (None for JPEG or malformed bytes).
+pub fn png_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() < 24 || &bytes[..8] != b"\x89PNG\r\n\x1a\n" || &bytes[12..16] != b"IHDR" {
+        return None;
+    }
+    Some((
+        u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]),
+        u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]),
+    ))
+}
+
+/// Decide whether a bounded MCP tools/call stall requires a fresh session.
+pub fn handshake_reset_reason(err: &str, elapsed_ms: u64, timeout_ms: u64) -> Option<String> {
+    let low = err.to_ascii_lowercase();
+    let stalled = elapsed_ms >= timeout_ms
+        || low.contains("wedged")
+        || low.contains("did not answer")
+        || low.contains("timed out");
+    if stalled {
+        Some(format!("MCP tools/call stalled after {elapsed_ms}ms (limit {timeout_ms}ms): {err}; fresh session required"))
+    } else {
+        None
+    }
+}
+
+/// Bounded MCP handshake that measures elapsed time for the launch response.
+pub fn probe_mcp_handshake(command: &str, timeout: Duration) -> Result<(McpClient, u64), String> {
+    let started = Instant::now();
+    let res = connect_studio_mcp_with_retry_in(command, timeout, 1);
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    match res {
+        Ok((client, _attempt)) => Ok((client, elapsed_ms)),
+        Err(e) => Err(format!("{e} (handshake {elapsed_ms}ms)")),
+    }
+}
+
+/// Root fix for device evidence: a JPEG capture is DECODED and RE-ENCODED as a
+/// genuine lossless PNG at the exact target viewport, never renamed. A real PNG
+/// at the wrong size is rejected so it cannot claim a different profile.
+pub fn convert_capture_to_png_at(bytes: &[u8], target_w: u32, target_h: u32) -> Result<Vec<u8>, String> {
+    if bytes.is_empty() {
+        return Err("empty device capture".to_string());
+    }
+    if target_w == 0 || target_h == 0 {
+        return Err("device capture target dimensions must be non-zero".to_string());
+    }
+    let (mime, _ext) = crate::assets::detect_image_mime(bytes)
+        .map_err(|e| format!("unusable device capture: {e}"))?;
+    if mime == "image/png" {
+        return match png_dimensions(bytes) {
+            Some((w, h)) if w == target_w && h == target_h => Ok(bytes.to_vec()),
+            Some((w, h)) => Err(format!("PNG capture is {w}x{h}, not the {target_w}x{target_h} profile")),
+            None => Err("PNG capture has no readable IHDR".to_string()),
+        };
+    }
+    if mime != "image/jpeg" {
+        return Err(format!("device capture {mime} cannot be made into trustworthy PNG evidence"));
+    }
+    let input_fmt = "mjpeg";
+    let scale = format!("scale={target_w}:{target_h}:flags=lanczos");
+    let mut child = Command::new("ffmpeg")
+        .args(["-nostdin", "-loglevel", "error", "-f", input_fmt, "-i", "pipe:0",
+               "-vf", &scale, "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("JPEG->PNG re-encode could not start: {e}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(bytes);
+    } // close the pipe before waiting so ffmpeg cannot block on stdin
+    let out = child.wait_with_output().map_err(|e| format!("JPEG->PNG re-encode failed: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("JPEG->PNG re-encode failed: {}", String::from_utf8_lossy(&out.stderr)));
+    }
+    match png_dimensions(&out.stdout) {
+        Some((w, h)) if w == target_w && h == target_h => Ok(out.stdout),
+        Some((w, h)) => Err(format!("re-encoded capture is {w}x{h}, not {target_w}x{target_h}")),
+        None => Err("re-encoded capture is not a genuine PNG".to_string()),
+    }
+}
+
+/// Bounded capacity of StudioCuaLog.
 pub const MAX_CUA_LOG_ENTRIES: usize = 80;
 /// Maximum retained PNG frames under `<data_dir>/cua-frames/`.
 pub const MAX_CUA_FRAMES: usize = 40;

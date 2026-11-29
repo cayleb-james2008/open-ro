@@ -102,6 +102,23 @@ h1, h2, h3 { text-wrap: balance; }
   color: var(--ink);
 }
 
+/* Asset Forge parity: default single-column stack, side-by-side only when the
+   comparison image is actually present. Scoped to the component container. */
+.forge-parity {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+}
+.forge-parity:has(img) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+}
+@supports not selector(:has(*)) {
+  .forge-parity.has-image {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  }
+}
+
 
 /* Native modal: keep scroll gestures inside the dialog and its backdrop. */
 dialog:modal { overscroll-behavior: contain; }

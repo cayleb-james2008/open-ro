@@ -880,7 +880,11 @@ pub fn run(shared: &Shared, r: &ProjectRef, req: &Value) -> Result<Reply, Reply>
                     };
                     match mcp.screen_capture_with_camera(vec3("camera_position"), vec3("camera_look_at")) {
                         Ok(frame) => {
-                            let ext = if frame.mime.contains("jpeg") { "jpg" } else { "png" };
+                            // Trust the bytes, never the reported mime: a JPEG must
+                            // never be saved as .png just because a bridge said so.
+                            let ext = crate::assets::detect_image_mime(&frame.bytes)
+                                .map(|(_, ext)| ext)
+                                .unwrap_or("bin");
                             let file = format!("shots/{name}.{ext}");
                             std::fs::write(run_dir.join(&file), &frame.bytes).map_err(|e| format!("save screenshot: {e}"))?;
                             let (maybe_img, visual_meta) = if ext == "png" {
@@ -5974,9 +5978,11 @@ pub fn device_capture_info(
     } else {
         "capture is a real PNG at the target profile size".to_string()
     };
+    let magic = bytes.iter().take(8).map(|b| format!("{b:02x}")).collect::<String>();
     json!({
         "format": mime,
         "extension": extension,
+        "magic": magic,
         "width": width,
         "height": height,
         "matches_profile": matches_profile,
@@ -6473,6 +6479,29 @@ pub fn verify_studio_device(
         }
     }
 
+    // v1.43.0 HONESTY GATE: MCP screen_capture has been observed returning a
+    // lossy JPEG (633x637/917x637). Re-encoding it to the target size makes a
+    // valid PNG container, but its pixels are upscaled from lossy data — that is
+    // NOT genuine device evidence and must never pass verify-device. Drop the
+    // frame (so no file can claim the profile) and fail closed with a structured
+    // reason. A genuine lossless PNG at the exact profile size is still accepted.
+    let mut rejected_lossy_capture = false;
+    let mut conversion_error: Option<String> = None;
+    if let Some(bytes) = shot_bytes.take() {
+        if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+            let reported = shot_dims
+                .as_ref()
+                .map(|d| format!("{}x{}", d.0, d.1))
+                .unwrap_or_else(|| "unknown".to_string());
+            conversion_error = Some(format!(
+                "MCP screen_capture returned a lossy JPEG ({reported}); a genuine lossless PNG at {target_w}x{target_h} is required. Re-encoded/upscaled frames are NOT device proof."
+            ));
+            rejected_lossy_capture = true;
+        } else {
+            shot_bytes = Some(bytes);
+        }
+    }
+
     let mut screenshot_path: Option<String> = None;
     let capture_info = match &shot_bytes {
         Some(bytes) => device_capture_info(
@@ -6520,7 +6549,7 @@ pub fn verify_studio_device(
             "target_height": target_h,
         })
     });
-    let passed = luau_ok && violations.is_empty() && capture_ok;
+    let passed = luau_ok && violations.is_empty() && capture_ok && conversion_error.is_none();
 
     Ok(json!({
         "ok": true,
@@ -6532,6 +6561,9 @@ pub fn verify_studio_device(
         "checked_buttons": checked_buttons,
         "violations": violations,
         "screenshot_path": screenshot_path,
+        "screenshot_magic": capture_info.get("magic").cloned().unwrap_or(Value::Null),
+        "screenshot_rejected_lossy_capture": rejected_lossy_capture,
+        "screenshot_conversion_error": conversion_error,
         "screenshot_format": capture_info.get("format").cloned().unwrap_or(Value::Null),
         "screenshot_width": capture_info["width"].clone(),
         "screenshot_height": capture_info["height"].clone(),

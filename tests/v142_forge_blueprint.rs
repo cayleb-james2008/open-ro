@@ -1,15 +1,17 @@
 //! OpenRO v1.42.0 — blueprint-to-Blender assembly gates.
 //!
-//! Evidence-first checks for: Blender-as-default backend, explicit opt-in for
-//! the retired CPU TripoSR / naive mosaic extruder, named-meme fidelity locks,
+//! Evidence-first checks for: SOTA-neural default backend, explicit opt-in for
+//! the retired CPU TripoSR / naive mosaic extruder and blueprint blockout boxes,
+//! named-meme fidelity locks,
 //! sheet-region UV extraction, strict little-endian BIN\0 GLB validation with
 //! embedded textures, and the two new forge actions.
 
 use openro_rs::asset_forge::{
     blueprint_builder_args, default_backend, enforce_fidelity_lock, handle_forge_action,
-    is_experimental_backend, named_meme_lock, resolve_build_backend, sheet_region_uv,
-    sheet_uv_regions, validate_embedded_texture_glb, ForgeManager, ForgeStage,
-    CHARACTER_BLUEPRINT_BLENDER_MODE, DEFAULT_BLENDER, DEFAULT_BUILDER, FORGE_REL, PROP_BLUEPRINT_BLENDER_MODE,
+    is_blockout_only_builder, is_experimental_backend, named_meme_lock, resolve_build_backend,
+    sheet_region_uv, sheet_uv_regions, validate_embedded_texture_glb, ForgeManager, ForgeStage,
+    CHARACTER_BLUEPRINT_BLENDER_MODE, DEFAULT_APPROVABLE_BUILDER, DEFAULT_BLENDER, DEFAULT_BUILDER,
+    FORGE_REL, PROP_BLUEPRINT_BLENDER_MODE,
 };
 use openro_rs::config::scratch_root;
 use openro_rs::png_io::encode_rgba;
@@ -33,12 +35,17 @@ fn write(path: &Path, bytes: &[u8]) {
     std::fs::write(path, bytes).expect("write fixture");
 }
 
-// 1. Default backend is Blender; legacy backends are opt-in experimental.
+// 1. Default backend is SOTA neural; blueprint/sticker boxes are opt-in blockouts.
 
 #[test]
-fn default_backend_is_blueprint_blender_and_legacy_builders_require_opt_in() {
-    assert_eq!(default_backend(), DEFAULT_BUILDER);
-    assert_eq!(default_backend(), "blueprint_blender");
+fn default_backend_is_sota3d_neural_and_legacy_builders_require_opt_in() {
+    assert_eq!(default_backend(), DEFAULT_APPROVABLE_BUILDER);
+    assert_eq!(default_backend(), "sota3d_neural");
+    assert!(
+        is_blockout_only_builder(DEFAULT_BUILDER),
+        "blueprint_blender must be experimental_blockout_only, never default"
+    );
+    assert!(!is_blockout_only_builder(default_backend()));
     assert_eq!(CHARACTER_BLUEPRINT_BLENDER_MODE, "character_blueprint_blender");
     assert_eq!(PROP_BLUEPRINT_BLENDER_MODE, "prop_blueprint_blender");
 
@@ -60,8 +67,12 @@ fn default_backend_is_blueprint_blender_and_legacy_builders_require_opt_in() {
         resolve_build_backend(old_tripo_default, &json!({ "experimental": true })).unwrap(),
         old_tripo_default
     );
+    assert!(
+        resolve_build_backend(DEFAULT_BUILDER, &json!({})).is_err(),
+        "sticker-on-box blueprint builder must require explicit experimental opt-in"
+    );
     assert_eq!(
-        resolve_build_backend("blueprint_blender", &json!({})).unwrap(),
+        resolve_build_backend(DEFAULT_BUILDER, &json!({ "experimental": true })).unwrap(),
         "blueprint_blender"
     );
 }
@@ -260,7 +271,7 @@ fn blueprint_builder_args_are_explicit_and_hermetic() {
 }
 
 #[test]
-fn both_blueprint_blender_actions_are_wired_and_blender_is_the_default() {
+fn both_blueprint_blender_actions_are_wired_and_sota3d_is_the_default() {
     let dir = scratch("actions");
     let project = dir.join("project");
     std::fs::create_dir_all(&project).unwrap();
@@ -277,7 +288,11 @@ fn both_blueprint_blender_actions_are_wired_and_blender_is_the_default() {
         );
         assert!(err.contains("sheet") || err.contains("missing"), "{err}");
     }
-    assert_eq!(default_backend(), "blueprint_blender");
+    assert_eq!(default_backend(), "sota3d_neural");
+    assert!(
+        is_blockout_only_builder("blueprint_blender"),
+        "blueprint boxes are diagnostics only, never the default"
+    );
 }
 
 #[test]

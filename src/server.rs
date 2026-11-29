@@ -7401,7 +7401,7 @@ fn try_route_project_blender(
 /// the owner's desktop. Every spawned PID is recorded and stopped by exact PID.
 /// v1.40.0 — Asset Forge: reference-blended sheet -> image-to-3D -> Blender polish.
 /// POST /api/projects/:slug/assets/forge/{reference,sheet,blueprint,rebuild,mesh,polish,parts,
-/// character_blueprint_blender,prop_blueprint_blender,qc,status,approve,reject,manifest}.
+/// character_blueprint_blender,prop_blueprint_blender,qc,parity_gate,sota3d,status,approve,reject,manifest}.
 /// Loopback only; child processes are tracked by exact PID inside the core.
 fn try_route_project_forge(
     stream: &mut TcpStream,
@@ -7421,7 +7421,7 @@ fn try_route_project_forge(
     if !matches!(
         forge_action,
         "reference" | "sheet" | "blueprint" | "rebuild" | "mesh" | "polish" | "parts"
-            | "qc" | "status"
+            | "qc" | "parity_gate" | "sota3d" | "status"
             | "approve" | "reject" | "manifest"
             | "character_blueprint_blender" | "prop_blueprint_blender"
     ) {
@@ -7918,6 +7918,11 @@ fn perform_studio_embed_launch(
     let mut cfg = crate::studio_embed::EmbedConfig::from_json(body)
         .map_err(|e| ("400 Bad Request", e))?;
     if attach_only {
+        // v1.43.0: /attach must be an explicit opt-in. Without this, a caller
+        // could omit session_mode and still attach to a stale/wedged session by
+        // way of the injected mcp_command. The token gate in launch_or_attach_live
+        // then refuses anonymous adoption and forces a fresh session by default.
+        cfg.session_mode = crate::studio_embed::StudioSessionMode::Attach;
         cfg.launch_studio_process = false;
         if cfg.mcp_command.is_none() {
             cfg.mcp_command = shared

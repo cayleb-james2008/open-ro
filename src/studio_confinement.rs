@@ -24,6 +24,10 @@ pub const PRIVATE_DISPLAY_RANGE: (u32, u32) = (90, 199);
 /// Default private display.
 pub const DEFAULT_PRIVATE_DISPLAY: &str = ":99";
 
+/// Silent PulseAudio sink every agent-driven Studio child is routed to.
+/// Mute-by-default is a policy: the caller never inherits the owner speakers.
+pub const STUDIO_NULL_SINK: &str = "openro_studio_null";
+
 /// The host's active display, if any.
 pub fn host_display() -> Option<String> {
     std::env::var("DISPLAY").ok().map(|d| d.trim().to_string()).filter(|d| !d.is_empty())
@@ -35,6 +39,143 @@ pub fn is_host_display(display: &str) -> bool {
         return false;
     };
     normalize_display(display) == normalize_display(&host)
+}
+
+/// Inputs to the fresh-session policy. Pure (no process spawn) so it can be
+/// exercised by integration tests and reused by every embed launch/attach site.
+#[derive(Clone, Debug)]
+pub struct FreshSessionInput<'a> {
+    /// True when the caller asked to attach instead of launch.
+    pub attach_requested: bool,
+    /// Token supplied by the caller (attach is only allowed with a matching one).
+    pub caller_token: Option<&'a str>,
+    /// Token issued by the fresh launch whose session may be attached.
+    pub session_token: Option<&'a str>,
+    /// Display of a pre-existing Studio process, if one was detected.
+    pub detected_display: Option<&'a str>,
+    /// Explicit host display (tests pass this to avoid mutating process env).
+    pub host_display: Option<&'a str>,
+    /// True when a prior tools/call stalled and the session is considered wedged.
+    pub wedge_detected: bool,
+}
+
+/// Result of the policy: what the launch endpoint must do.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FreshSessionDecision {
+    pub fresh_session: bool,
+    pub allow_attach: bool,
+    pub reject_reason: Option<String>,
+    pub reset_reason: Option<String>,
+}
+
+/// Decide whether an embed request launches a fresh confined session.
+///
+/// v1.43.0 invariants: the owner display is NEVER adopted, a wedged session is
+/// NEVER adopted, and attach is an explicit opt-in backed by a fresh-session token.
+pub fn decide_fresh_session_with_host(input: &FreshSessionInput<'_>) -> FreshSessionDecision {
+    let host = input.host_display.map(normalize_display);
+    if let Some(d) = input.detected_display {
+        let d = normalize_display(d);
+        if host.as_deref() == Some(d.as_str()) {
+            return FreshSessionDecision {
+                fresh_session: true,
+                allow_attach: false,
+                reject_reason: Some(format!("refusing to adopt host display {d} for an agent-driven Studio session")),
+                reset_reason: Some(format!("host-display adoption of {d} refused; fresh session required")),
+            };
+        }
+    }
+    if input.wedge_detected {
+        return FreshSessionDecision {
+            fresh_session: true,
+            allow_attach: false,
+            reject_reason: Some("detected Studio session is wedged (tools/call stalled); refusing to attach without a fresh session".to_string()),
+            reset_reason: Some("wedged Studio tools/call detected; session reset required".to_string()),
+        };
+    }
+    if input.attach_requested {
+        let token_ok = input.caller_token.filter(|t| !t.is_empty())
+            .zip(input.session_token.filter(|t| !t.is_empty()))
+            .is_some_and(|(a, b)| a == b);
+        if token_ok {
+            return FreshSessionDecision { fresh_session: false, allow_attach: true, reject_reason: None, reset_reason: None };
+        }
+        return FreshSessionDecision {
+            fresh_session: true,
+            allow_attach: false,
+            reject_reason: Some("attach requires a fresh_session_token issued by a fresh launch; launching a fresh session instead".to_string()),
+            reset_reason: None,
+        };
+    }
+    FreshSessionDecision { fresh_session: true, allow_attach: false, reject_reason: None, reset_reason: None }
+}
+
+/// Convenience wrapper that reads the current process DISPLAY as host display.
+pub fn decide_fresh_session(input: &FreshSessionInput<'_>) -> FreshSessionDecision {
+    let host = host_display();
+    let mut bound = input.clone();
+    if bound.host_display.is_none() { bound.host_display = host.as_deref(); }
+    decide_fresh_session_with_host(&bound)
+}
+
+/// Apply the mandatory confinement environment to ANY Studio child command.
+/// Use at every spawn site instead of hand-written env_remove chains so no
+/// spawn site can silently leak the owner Wayland compositor or audio sink.
+pub fn apply_studio_spawn_env(cmd: &mut Command, display: &str) {
+    plan_studio_spawn(display).apply(cmd);
+    cmd.env("PULSE_SINK", STUDIO_NULL_SINK);
+}
+
+/// Directory for the exact-PID session file. Never /tmp: prefer the scratch
+/// cargo target dir, then an explicit override, then the local build dir.
+pub fn pid_file_dir() -> std::path::PathBuf {
+    if let Some(dir) = std::env::var_os("OPENRO_STUDIO_PID_DIR") {
+        let p = std::path::PathBuf::from(dir);
+        if p.is_absolute() { return p; }
+    }
+    if let Some(dir) = std::env::var_os("CARGO_TARGET_DIR") {
+        let p = std::path::PathBuf::from(dir);
+        if p.is_absolute() { return p; }
+    }
+    std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from(".")).join("target")
+}
+
+/// Write the tracked child PIDs of one Studio session to <dir>/openro-studio-session.pid.
+pub fn write_pid_file(
+    dir: &std::path::Path,
+    xvfb_pid: Option<u32>,
+    studio_pid: Option<u32>,
+    ffmpeg_pid: Option<u32>,
+) -> Result<std::path::PathBuf, String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("create pid dir: {e}"))?;
+    let path = dir.join("openro-studio-session.pid");
+    if let Ok(meta) = std::fs::symlink_metadata(&path) {
+        if meta.file_type().is_symlink() {
+            return Err("refusing to overwrite symlink at session pid file (CWE-59)".to_string());
+        }
+    }
+    let body = serde_json::json!({
+        "xvfb_pid": xvfb_pid,
+        "studio_pid": studio_pid,
+        "ffmpeg_pid": ffmpeg_pid,
+        "written_at_ms": std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0),
+    });
+    std::fs::write(&path, body.to_string()).map_err(|e| format!("write session pid file: {e}"))?;
+    Ok(path)
+}
+
+/// Read back the exact PIDs this process recorded for its Studio session.
+pub fn read_pid_file(dir: &std::path::Path) -> Result<(Option<u32>, Option<u32>, Option<u32>), String> {
+    let path = dir.join("openro-studio-session.pid");
+    let body = std::fs::read_to_string(&path).map_err(|e| format!("read session pid file: {e}"))?;
+    let v: serde_json::Value = serde_json::from_str(&body).map_err(|e| format!("parse session pid file: {e}"))?;
+    let xvfb_pid = v.get("xvfb_pid").and_then(serde_json::Value::as_u64).map(|n| n as u32);
+    let studio_pid = v.get("studio_pid").and_then(serde_json::Value::as_u64).map(|n| n as u32);
+    let ffmpeg_pid = v.get("ffmpeg_pid").and_then(serde_json::Value::as_u64).map(|n| n as u32);
+    Ok((xvfb_pid, studio_pid, ffmpeg_pid))
 }
 
 /// Normalize `:99.0` to `:99`.
@@ -138,6 +279,7 @@ pub fn plan_studio_spawn(display: &str) -> ConfinementPlan {
     let mut env = BTreeMap::new();
     env.insert("DISPLAY".to_string(), chosen.clone());
     env.insert("GDK_BACKEND".to_string(), "x11".to_string());
+    env.insert("PULSE_SINK".to_string(), STUDIO_NULL_SINK.to_string());
     let mut removed_env = vec!["WAYLAND_DISPLAY".to_string()];
     // A Wine prefix must not inherit the owner's desktop session.
     removed_env.push("WINEPREFIX_FULL".to_string());
@@ -159,6 +301,8 @@ pub fn plan_studio_spawn(display: &str) -> ConfinementPlan {
 /// Start `Xvfb` on `display` and return the child handle (the caller owns it).
 pub fn spawn_xvfb(display: &str, geometry: &str) -> Result<std::process::Child, String> {
     let mut cmd = Command::new("Xvfb");
+    // Even the display server child inherits no Wayland compositor or owner sink.
+    apply_studio_spawn_env(&mut cmd, display);
     cmd.arg(display)
         .arg("-screen")
         .arg("0")

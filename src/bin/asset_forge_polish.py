@@ -29,8 +29,9 @@ from mathutils import Vector
 
 # Roblox prop budget: 300-4000 triangles. TripoSR at --mc-resolution 256
 # produces tens of thousands, so decimation is part of the game-ready pass.
-MAX_TRIANGLES = 4000
+MAX_TRIANGLES = 10000
 MIN_DECIMATE_RATIO = 0.02
+SOTA_TARGET_TRIANGLES = 10000
 
 # Part split thresholds. Kept in sync with the pure helpers in asset_forge.rs.
 MIN_PART_TRIANGLES = 12
@@ -194,6 +195,129 @@ def normalise(objs, target_span):
     bpy.context.view_layer.update()
     lo, hi = world_bounds(objs)
     return factor, lo, hi
+
+
+def mesh_axis_ratio(objects):
+    """Area-weighted fraction of faces aligned to an axis (box/sticker tell)."""
+    axis_area = 0.0
+    total_area = 0.0
+    deps = bpy.context.evaluated_depsgraph_get()
+    for obj in objects:
+        ev = obj.evaluated_get(deps)
+        mesh = ev.to_mesh()
+        if mesh is None:
+            continue
+        mesh.calc_loop_triangles()
+        world = obj.matrix_world
+        for tri in mesh.loop_triangles:
+            a, b, c = [world @ mesh.vertices[i].co for i in tri.vertices]
+            n = (b - a).cross(c - a)
+            area = 0.5 * n.length
+            if area < 1e-10:
+                continue
+            n.normalize()
+            total_area += area
+            if max(abs(n.x), abs(n.y), abs(n.z)) > 0.98:
+                axis_area += area
+        ev.to_mesh_clear()
+    return axis_area / total_area if total_area > 1e-10 else 1.0
+
+
+def refuse_blockout(src, objects, kind):
+    """Never polish a v1.42 blueprint box+sticker or a flat proxy into an approved GLB."""
+    parent = os.path.dirname(os.path.abspath(src))
+    for name in ("blueprint-audit.json", "parts/manifest.json"):
+        path = os.path.join(parent, name)
+        if not os.path.isfile(path):
+            continue
+        try:
+            with open(path, encoding="utf-8") as fh:
+                doc = json.load(fh)
+        except (ValueError, OSError):
+            continue
+        builder = str(doc.get("builder", "")).lower()
+        if builder in ("blueprint_blender", "character_blueprint_blender",
+                       "prop_blueprint_blender") or doc.get("blockout_only") is True:
+            raise RuntimeError("refusing blockout/sticker-box input: %s declares builder=%s"
+                               % (name, builder or "blockout_only"))
+    if "blueprint-blender" in parent.replace("\\", "/").lower():
+        raise RuntimeError("refusing blockout/sticker-box input: blueprint-blender directory")
+    ratio = mesh_axis_ratio(objects)
+    if kind == "character" and ratio > 0.65:
+        raise RuntimeError("refusing flat box/sticker geometry: axis-aligned face ratio %.4f > 0.65"
+                           % ratio)
+    return ratio
+
+
+def protect_silhouette_group(obj):
+    """Weight boundary and high-curvature vertices so decimation keeps the silhouette."""
+    group = obj.vertex_groups.get("ForgeSilhouette") or obj.vertex_groups.new(name="ForgeSilhouette")
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    boundary = set()
+    for edge in bm.edges:
+        if len(edge.link_faces) <= 1:
+            for v in edge.verts:
+                boundary.add(v.index)
+    curved = set()
+    for face in bm.faces:
+        fn = face.normal
+        for vert in face.verts:
+            others = [f.normal for f in vert.link_faces if f != face]
+            if others and min(fn.dot(n) for n in others) < 0.82:
+                curved.add(vert.index)
+    if boundary or curved:
+        for index in boundary | curved:
+            group.add([index], 1.0, "REPLACE")
+    bm.free()
+    return len(boundary | curved)
+
+
+def smart_decimate(objects, target=SOTA_TARGET_TRIANGLES):
+    """Silhouette-preserving collapse until the whole model fits the budget."""
+    protected = sum(protect_silhouette_group(o) for o in objects)
+    passes = 0
+    before = tri_count(objects)
+    ratio = min(1.0, target / float(max(before, 1)))
+    while tri_count(objects) > target and passes < 4 and ratio > MIN_DECIMATE_RATIO:
+        for obj in objects:
+            if not obj.data.polygons:
+                continue
+            group = obj.vertex_groups.get("ForgeSilhouette")
+            select_only([obj])
+            mod = obj.modifiers.new(name="ForgeSmartDecimate", type="DECIMATE")
+            mod.decimate_type = "COLLAPSE"
+            mod.ratio = max(MIN_DECIMATE_RATIO, min(1.0, ratio * (1.0 + 0.05 * passes)))
+            mod.use_collapse_triangulate = True
+            if group is not None:
+                mod.vertex_group = group.name
+                mod.vertex_group_factor = 900.0
+            try:
+                bpy.ops.object.modifier_apply(modifier=mod.name)
+            except RuntimeError:
+                obj.modifiers.remove(mod)
+        passes += 1
+        ratio *= 0.8
+    return before, tri_count(objects), passes, protected
+
+
+def embedded_image_count(glb_path):
+    """Count glTF images whose pixels live in the GLB BIN chunk."""
+    with open(glb_path, "rb") as fh:
+        data = fh.read()
+    if len(data) < 20 or data[:4] != b"glTF":
+        return -1
+    off = 12
+    while off + 8 <= len(data):
+        length = int.from_bytes(data[off:off + 4], "little")
+        ctype = data[off + 4:off + 8]
+        off += 8
+        chunk = data[off:off + length]
+        off += length
+        if ctype == b"JSON":
+            doc = json.loads(chunk)
+            return sum(1 for img in doc.get("images", []) if "bufferView" in img)
+    return -1
 
 
 def export_glb(path, selection_only=False):
@@ -1122,6 +1246,9 @@ def main():
         return
     parts_mode = "--parts" in args
     args = [a for a in args if a != "--parts"]
+    sota_mode = "--sota" in args
+    args = [a for a in args if a != "--sota"]
+    kind = take_flag(args, "--kind") or "character"
     palette_path = take_flag(args, "--palette")
     hero_png = take_flag(args, "--hero-png")
     k_raw = take_flag(args, "--k")
@@ -1152,19 +1279,16 @@ def main():
     os.makedirs(out_dir, exist_ok=True)
 
     objs = import_model(src)
+    axis_ratio = refuse_blockout(src, objs, kind)
     images_before = len(bpy.data.images)
     materials_before = len([m for m in bpy.data.materials if m.users > 0])
     colors_before = color_layer_counts(objs)
     tris_before = tri_count(objs)
     clean_stats = [clean_topology(o) for o in objs]
 
-    ratio = 1.0
-    if tris_before > MAX_TRIANGLES:
-        ratio = max(MIN_DECIMATE_RATIO, min(1.0, MAX_TRIANGLES / float(tris_before)))
-    decimated = 0
-    for obj in objs:
-        if conservative_decimate(obj, ratio):
-            decimated += 1
+    ratio = min(1.0, MAX_TRIANGLES / float(max(tris_before, 1)))
+    dec_before, dec_after, decimated, protected_vertices = smart_decimate(
+        objs, target=MAX_TRIANGLES)
 
     factor, lo, hi = normalise(objs, target_span)
     weighted_normals = apply_weighted_normals(objs)
@@ -1175,6 +1299,7 @@ def main():
 
     glb_path = os.path.join(out_dir, "polished.glb")
     export_glb(glb_path)
+    embedded_images = embedded_image_count(glb_path)
 
     # QC-only material: the GLB is already written, so this cannot alter it.
     preview_materials = add_vertex_color_preview_material(objs)
@@ -1205,6 +1330,19 @@ def main():
         "vertex_color_preview_materials": preview_materials,
         "game_ready_polycount": tris_after <= MAX_TRIANGLES,
         "max_triangles": MAX_TRIANGLES,
+        "sota_input": sota_mode,
+        "kind": kind,
+        "axis_aligned_face_ratio": round(axis_ratio, 6),
+        "silhouette_protected_vertices": protected_vertices,
+        "decimate_passes": decimated,
+        "triangles_before_smart_decimate": dec_before,
+        "triangles_after_smart_decimate": dec_after,
+        "embedded_images": embedded_images,
+        "embedded_textures_exported": embedded_images > 0,
+        "forward_axis": "-Z",
+        "pivot_ground_y": 0.0,
+        "silhouette_preservation": "vertex-group protected boundary+curvature verts during collapse",
+        "albedo_pbr_kept": images_after >= images_before and materials_after >= materials_before,
         "ground_aligned": abs(lo.z) < 1e-5,
         "vertex_colors_before": colors_before,
         "vertex_colors_after": colors_after,

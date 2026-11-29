@@ -197,7 +197,10 @@ fn stage_machine_keeps_old_edges_and_adds_blueprint_and_parts() {
     assert!(plan_stage(ForgeStage::Approved).is_err());
     assert!(ensure_transition(ForgeStage::Sheet, ForgeStage::Blueprint).is_ok());
     assert!(ensure_transition(ForgeStage::Sheet, ForgeStage::ImageTo3D).is_ok());
-    assert!(ensure_transition(ForgeStage::Blueprint, ForgeStage::Approved).is_ok());
+    // v1.43.0: blueprint/sticker-blockout mode is experimental_blockout_only and
+    // can NEVER reach APPROVED. Real approval requires a passing parity verdict
+    // on a sculpted, silhouette-matched mesh.
+    assert!(ensure_transition(ForgeStage::Blueprint, ForgeStage::Approved).is_err());
     assert!(ensure_transition(ForgeStage::Blueprint, ForgeStage::Qc).is_err());
     assert!(ensure_transition(ForgeStage::BlenderPolish, ForgeStage::Parts).is_ok());
     assert!(ensure_transition(ForgeStage::BlenderPolish, ForgeStage::Qc).is_ok());
@@ -351,7 +354,14 @@ fn blueprint_refuses_props_and_missing_sheets_and_approve_refuses_rejections() {
     assert!(mutant_approves, "mutant precondition: blueprint exists");
     let err = handle_forge_action(&mut mgr, "approve", &json!({ "asset": "nosheet" }), &proj)
         .unwrap_err();
-    assert!(err.contains("unresolved rejections"), "{err}");
+    // v1.43.0: blueprint/sticker-blockout mode is experimental only and the
+    // transition to APPROVED is refused outright — a stronger refusal than the
+    // unresolved-rejections check. Both are acceptable proofs the gate holds.
+    assert!(
+        err.contains("unresolved rejections")
+            || err.contains("invalid forge transition blueprint -> approved"),
+        "{err}"
+    );
 }
 
 #[test]

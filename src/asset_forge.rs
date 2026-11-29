@@ -17,6 +17,7 @@ use crate::taste::Model3d;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+use std::fmt;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -65,6 +66,23 @@ pub const TRIPO_MC_RESOLUTION: u32 = 256;
 pub const HERO_FOREGROUND_RATIO: f64 = 0.85;
 /// Flat neutral hero background TripoSR expects with --no-remove-bg.
 pub const HERO_BG: [u8; 3] = [128, 128, 128];
+/// Checked-in headless Blender parity gate (embedded so the binary stands alone).
+pub const PARITY_SCRIPT: &str = include_str!("bin/asset_forge_parity.py");
+/// Checked-in SOTA neural adapter stub: reports a capability gap, never writes a GLB.
+pub const SOTA_ADAPTER_SCRIPT: &str = include_str!("bin/asset_forge_sota3d.py");
+/// Bounded timeout for one headless Blender parity run.
+pub const PARITY_TIMEOUT_SECS: u64 = 300;
+/// Silhouette IoU floors. Characters are allowed slightly more stylisation.
+pub const PARITY_MIN_FRONT_CHARACTER: f64 = 0.72;
+pub const PARITY_MIN_FRONT_PROP: f64 = 0.75;
+/// A sticker on a beveled box is blockout-only, never an approved deliverable.
+pub const BLOCKOUT_ONLY_REASON: &str = "blockout_only: blueprint/sticker-box projection and TripoSR slabs are experimental blockouts and can never reach approved status";
+/// Explicit marker carried by every demoted sticker-on-box action result.
+pub const BLOCKOUT_ONLY_BUILDER_STATUS: &str = "experimental_blockout_only";
+/// The only builder family eligible for approval once a neural backend is unlocked.
+pub const DEFAULT_APPROVABLE_BUILDER: &str = "sota3d_neural";
+/// Capability report schema; never contains credential values.
+pub const SOTA_CAPABILITY_SCHEMA: &str = "openro-sota3d-capability/v1";
 
 /// One deterministic single-view PNG handed to a single-image-to-3D model.
 #[derive(Clone, Debug)]
@@ -162,7 +180,8 @@ pub fn valid_transitions(from: ForgeStage) -> &'static [ForgeStage] {
             ForgeStage::Blueprint,
             ForgeStage::Parts,
         ],
-        ForgeStage::Blueprint => &[ForgeStage::Parts, ForgeStage::Approved],
+        // Blueprints are sticker-on-blockout projections: never approvable.
+        ForgeStage::Blueprint => &[ForgeStage::Parts],
         ForgeStage::Qc => &[ForgeStage::Approved, ForgeStage::Rejected],
         ForgeStage::Rejected => &[ForgeStage::Sheet],
         ForgeStage::Approved => &[],
@@ -191,6 +210,93 @@ pub fn ensure_transition(from: ForgeStage, to: ForgeStage) -> Result<(), String>
             to.as_str()
         ))
     }
+}
+
+/// Where a candidate mesh came from. Only a declared neural backend can be
+/// considered for approval; blueprint/sticker projection and CPU TripoSR slabs
+/// are experimental blockouts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AssetProvenance {
+    NeuralDeclared,
+    BlueprintStickerBox,
+    TripoSlab,
+    Unknown,
+}
+
+impl AssetProvenance {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::NeuralDeclared => "neural_declared",
+            Self::BlueprintStickerBox => "blueprint_sticker_box",
+            Self::TripoSlab => "tripo_slab",
+            Self::Unknown => "unknown",
+        }
+    }
+
+    pub fn blockout_only(self) -> bool {
+        matches!(self, Self::BlueprintStickerBox | Self::TripoSlab)
+    }
+}
+
+/// Classify provenance from recorded session facts, never from a caller flag.
+pub fn provenance_of(session: &ForgeSession) -> AssetProvenance {
+    let builder = session
+        .parts_data
+        .as_ref()
+        .and_then(|p| p.get("builder"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let provider = session.mesh_provider.as_deref().unwrap_or("");
+    let low = provider.to_ascii_lowercase();
+    if builder == DEFAULT_BUILDER
+        || low.contains("blueprint")
+        || low.contains("sticker")
+        || low.contains("mosaic")
+    {
+        AssetProvenance::BlueprintStickerBox
+    } else if low.contains("api") || low.contains("space") || low.contains("rocm") {
+        AssetProvenance::NeuralDeclared
+    } else if low.contains("tripo") {
+        AssetProvenance::TripoSlab
+    } else if session.blueprint_path.is_some()
+        && (session.stage == ForgeStage::Blueprint || session.parts_data.is_some())
+    {
+        AssetProvenance::BlueprintStickerBox
+    } else {
+        AssetProvenance::Unknown
+    }
+}
+
+/// Structured reasons that make approval illegal for this session.
+pub fn approval_blockers(session: &ForgeSession) -> Vec<String> {
+    let marked = session
+        .parts_data
+        .as_ref()
+        .and_then(|p| p.get("blockout_only"))
+        .and_then(Value::as_bool)
+        == Some(true)
+        || session
+            .qc
+            .as_ref()
+            .and_then(|q| q.get("blockout_only"))
+            .and_then(Value::as_bool)
+            == Some(true);
+    if marked || provenance_of(session).blockout_only() {
+        vec![BLOCKOUT_ONLY_REASON.to_string()]
+    } else {
+        Vec::new()
+    }
+}
+
+/// Stage planning with provenance: an experimental blockout cannot plan its
+/// next edge into Approved even when a caller has forced the stage to Qc.
+pub fn plan_stage_with_provenance(session: &ForgeSession) -> Result<ForgeStage, String> {
+    let blockers = approval_blockers(session);
+    if !blockers.is_empty() {
+        return Err(blockers.join("; "));
+    }
+    plan_stage(session.stage)
 }
 
 // ---------------------------------------------------------------------------
@@ -537,23 +643,242 @@ pub fn isolate_hero_input(sheet_png: &[u8], canvas: u32) -> Result<HeroInput, St
     })
 }
 
+/// Isolated crops for a multi-view neural backend: every cell is alpha-matted,
+/// cropped to its own foreground and re-centred with no sheet border or panel
+/// edge. Single-view sheets produce one clean crop.
+pub fn isolate_sota_views(sheet_png: &[u8], canvas: u32) -> Result<Vec<HeroInput>, String> {
+    let canvas = canvas.clamp(128, 1024);
+    let (w, h, rgba) = crate::png_io::decode_rgba(sheet_png)?;
+    if w < 64 || h < 64 {
+        return Err(format!("SOTA source image too small: {w}x{h}"));
+    }
+    let regions = sheet_cell_regions(w, h);
+    let region_count = regions.len() as u32;
+    let mut out = Vec::new();
+    for cell in regions {
+        let x0 = cell["x"].as_u64().unwrap_or(0) as usize;
+        let cw = cell["width"].as_u64().unwrap_or(w as u64) as usize;
+        let view = cell["view"].as_str().unwrap_or("front").to_string();
+        let corners = [
+            rgba[x0],
+            rgba[x0 + cw - 1],
+            rgba[(h - 1) as usize * w as usize + x0],
+            rgba[(h - 1) as usize * w as usize + x0 + cw - 1],
+        ];
+        let transparent_bg = corners.iter().filter(|p| p[3] < 32).count() >= 3;
+        let bg: [u8; 3] = if transparent_bg {
+            HERO_BG
+        } else {
+            let mut sum = [0u32; 3];
+            for p in &corners {
+                for k in 0..3 {
+                    sum[k] += p[k] as u32;
+                }
+            }
+            [ (sum[0] / 4) as u8, (sum[1] / 4) as u8, (sum[2] / 4) as u8 ]
+        };
+        let mut min_x = cw;
+        let mut min_y = h as usize;
+        let mut max_x = 0usize;
+        let mut max_y = 0usize;
+        for y in 0..h as usize {
+            for x in 0..cw {
+                let p = rgba[y * w as usize + x0 + x];
+                let delta = p[0].abs_diff(bg[0]).max(p[1].abs_diff(bg[1])).max(p[2].abs_diff(bg[2]));
+                let fg = if transparent_bg { p[3] >= 128 } else { p[3] >= 32 && delta > 18 };
+                if fg {
+                    min_x = min_x.min(x);
+                    min_y = min_y.min(y);
+                    max_x = max_x.max(x);
+                    max_y = max_y.max(y);
+                }
+            }
+        }
+        if max_x < min_x || max_y < min_y {
+            return Err(format!("SOTA view '{view}' has no isolated foreground"));
+        }
+        let bw = max_x - min_x + 1;
+        let bh = max_y - min_y + 1;
+        let scale = (canvas as f64 * HERO_FOREGROUND_RATIO) / bw.max(bh) as f64;
+        let nw = ((bw as f64 * scale).round() as u32).max(1);
+        let nh = ((bh as f64 * scale).round() as u32).max(1);
+        let off_x = (canvas - nw) / 2;
+        let off_y = (canvas - nh) / 2;
+        let mut pixels = Vec::with_capacity((canvas * canvas) as usize);
+        for y in 0..canvas {
+            for x in 0..canvas {
+                let inside = x >= off_x && x < off_x + nw && y >= off_y && y < off_y + nh;
+                if inside {
+                    let sx = min_x + (((x - off_x) as f64 / scale) as usize).min(bw - 1);
+                    let sy = min_y + (((y - off_y) as f64 / scale) as usize).min(bh - 1);
+                    let p = rgba[sy * w as usize + x0 + sx];
+                    pixels.push([p[0], p[1], p[2], 255]);
+                } else {
+                    // Zero alpha at the border: no sheet panel can leak in.
+                    pixels.push([0, 0, 0, 0]);
+                }
+            }
+        }
+        out.push(HeroInput {
+            width: canvas,
+            height: canvas,
+            png: crate::png_io::encode_rgba(canvas, canvas, &pixels),
+            cells_detected: region_count,
+        });
+    }
+    Ok(out)
+}
+
 // ---------------------------------------------------------------------------
 // Provider probing and tracked process execution
 // ---------------------------------------------------------------------------
 
-/// Pluggable image-to-3D provider selection.
+/// Declared SOTA neural Image-to-3D families. Declaration is not enablement:
+/// every one of them reports CapabilityRequired until the owner authorises and
+/// installs its backend. No credentials are ever read or sent from Rust.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SotaProviderKind {
+    Hunyuan3d2Rocm,
+    TrellisRocm,
+    InstantMeshRocm,
+    TripoApi,
+    MeshyApi,
+    HunyuanSpace,
+}
+
+impl SotaProviderKind {
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        match raw.trim().to_ascii_lowercase().replace(['-', '_'], "_").as_str() {
+            "hunyuan3d2_rocm" | "hunyuan3d2" | "hunyuan" => Ok(Self::Hunyuan3d2Rocm),
+            "trellis_rocm" | "trellis" => Ok(Self::TrellisRocm),
+            "instantmesh_rocm" | "instantmesh" => Ok(Self::InstantMeshRocm),
+            "tripo_api" | "tripo" => Ok(Self::TripoApi),
+            "meshy_api" | "meshy" => Ok(Self::MeshyApi),
+            "hunyuan_space" | "hunyuan_cdp" | "cdp" => Ok(Self::HunyuanSpace),
+            other => Err(format!("unknown SOTA image-to-3D provider '{other}'")),
+        }
+    }
+}
+
+/// Metadata-only provider contract. Kept as a trait so a future local backend
+/// can be added without touching the HTTP or approval code.
+pub trait SotaProviderMetadata {
+    fn id(&self) -> &'static str;
+    fn local(&self) -> bool;
+    fn model(&self) -> &'static str;
+    fn prerequisites(&self) -> &'static [&'static str];
+    fn unlock(&self) -> &'static str;
+}
+
+impl SotaProviderMetadata for SotaProviderKind {
+    fn id(&self) -> &'static str {
+        match self {
+            Self::Hunyuan3d2Rocm => "hunyuan3d2-rocm",
+            Self::TrellisRocm => "trellis-rocm",
+            Self::InstantMeshRocm => "instantmesh-rocm",
+            Self::TripoApi => "tripo-api",
+            Self::MeshyApi => "meshy-api",
+            Self::HunyuanSpace => "hunyuan-space",
+        }
+    }
+    fn local(&self) -> bool {
+        matches!(self, Self::Hunyuan3d2Rocm | Self::TrellisRocm | Self::InstantMeshRocm)
+    }
+    fn model(&self) -> &'static str {
+        match self {
+            Self::Hunyuan3d2Rocm => "tencent/Hunyuan3D-2",
+            Self::TrellisRocm => "microsoft/TRELLIS",
+            Self::InstantMeshRocm => "InstantMesh weights",
+            Self::TripoApi | Self::MeshyApi | Self::HunyuanSpace => "declared service",
+        }
+    }
+    fn prerequisites(&self) -> &'static [&'static str] {
+        if self.local() {
+            &[
+                "ROCm PyTorch with a working rocm backend (system torch is CUDA-only: cuda=False)",
+                "named SOTA weights in HF cache (only stabilityai/TripoSR and facebook/dino-vitb16 are present)",
+                "owner authorization for external model download and use",
+            ]
+        } else {
+            &[
+                "owner authorization for off-machine art transfer",
+                "provider API credentials or a logged-in CDP 3D service (none configured)",
+            ]
+        }
+    }
+    fn unlock(&self) -> &'static str {
+        match self {
+            Self::Hunyuan3d2Rocm => "install ROCm PyTorch + tencent/Hunyuan3D-2 with owner authorization, set OPENRO_SOTA_TORCH_PYTHON and OPENRO_SOTA_MODEL, export OPENRO_SOTA_OWNER_AUTHORIZED=1, then rerun forge/mesh",
+            Self::TrellisRocm => "install ROCm PyTorch + microsoft/TRELLIS with owner authorization, set OPENRO_SOTA_TORCH_PYTHON and OPENRO_SOTA_MODEL, export OPENRO_SOTA_OWNER_AUTHORIZED=1, then rerun forge/mesh",
+            Self::InstantMeshRocm => "install ROCm PyTorch + InstantMesh weights with owner authorization, set OPENRO_SOTA_TORCH_PYTHON and OPENRO_SOTA_MODEL, export OPENRO_SOTA_OWNER_AUTHORIZED=1, then rerun forge/mesh",
+            Self::TripoApi => "obtain owner authorization for Tripo API, export OPENRO_SOTA_OWNER_AUTHORIZED=1 and OPENRO_TRIPO_API_KEY, then rerun forge/mesh",
+            Self::MeshyApi => "obtain owner authorization for Meshy API, export OPENRO_SOTA_OWNER_AUTHORIZED=1 and OPENRO_MESHY_API_KEY, then rerun forge/mesh",
+            Self::HunyuanSpace => "obtain owner authorization for Hunyuan Space/CDP, export OPENRO_SOTA_OWNER_AUTHORIZED=1 and OPENRO_SOTA_CDP_URL, then rerun forge/mesh",
+        }
+    }
+}
+
+/// Structured, non-fabricating capability failure.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CapabilityRequired {
+    pub provider: String,
+    pub missing: Vec<String>,
+    pub unlock: String,
+}
+
+impl CapabilityRequired {
+    pub fn to_json(&self) -> Value {
+        json!({
+            "code": "CapabilityRequired",
+            "provider": self.provider,
+            "missing": self.missing,
+            "unlock": self.unlock,
+            "mesh_written": false,
+        })
+    }
+}
+
+impl fmt::Display for CapabilityRequired {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "CapabilityRequired(provider={}, missing=[{}], unlock={})",
+            self.provider,
+            self.missing.join("; "),
+            self.unlock
+        )
+    }
+}
+
+/// Every selectable provider. SOTA entries are declared, never implicitly on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageTo3dProvider {
-    /// Proven local CPU TripoSR path from the img2mesh spike.
+    /// Retired local CPU TripoSR path: blockout-only, never approvable.
     LocalTripoSr,
-    /// Hosted provider plug point. Never enabled implicitly: it would require
-    /// credentials and send owner art off-machine.
+    /// Hosted plug point. Requires owner authorisation; no implicit upload.
     Hosted,
+    Hunyuan3d2Rocm,
+    TrellisRocm,
+    InstantMeshRocm,
+    TripoApi,
+    MeshyApi,
+    HunyuanSpace,
 }
 
 impl ImageTo3dProvider {
     pub fn parse(raw: &str) -> Result<Self, String> {
-        match raw.trim().to_ascii_lowercase().replace('-', "_").as_str() {
+        let key = raw.trim().to_ascii_lowercase().replace('-', "_");
+        if let Ok(sota) = SotaProviderKind::parse(&key) {
+            return Ok(match sota {
+                SotaProviderKind::Hunyuan3d2Rocm => Self::Hunyuan3d2Rocm,
+                SotaProviderKind::TrellisRocm => Self::TrellisRocm,
+                SotaProviderKind::InstantMeshRocm => Self::InstantMeshRocm,
+                SotaProviderKind::TripoApi => Self::TripoApi,
+                SotaProviderKind::MeshyApi => Self::MeshyApi,
+                SotaProviderKind::HunyuanSpace => Self::HunyuanSpace,
+            });
+        }
+        match key.as_str() {
             "local" | "triposr" | "tripo_cpu" | "local_tripo_sr" => Ok(Self::LocalTripoSr),
             "hosted" | "external" => Ok(Self::Hosted),
             other => Err(format!("unknown image-to-3D provider '{other}'")),
@@ -564,7 +889,30 @@ impl ImageTo3dProvider {
         match self {
             Self::LocalTripoSr => "tripo-local-cpu",
             Self::Hosted => "hosted",
+            Self::Hunyuan3d2Rocm => <SotaProviderKind as SotaProviderMetadata>::id(&SotaProviderKind::Hunyuan3d2Rocm),
+            Self::TrellisRocm => <SotaProviderKind as SotaProviderMetadata>::id(&SotaProviderKind::TrellisRocm),
+            Self::InstantMeshRocm => <SotaProviderKind as SotaProviderMetadata>::id(&SotaProviderKind::InstantMeshRocm),
+            Self::TripoApi => <SotaProviderKind as SotaProviderMetadata>::id(&SotaProviderKind::TripoApi),
+            Self::MeshyApi => <SotaProviderKind as SotaProviderMetadata>::id(&SotaProviderKind::MeshyApi),
+            Self::HunyuanSpace => <SotaProviderKind as SotaProviderMetadata>::id(&SotaProviderKind::HunyuanSpace),
         }
+    }
+
+    pub fn sota_kind(self) -> Option<SotaProviderKind> {
+        match self {
+            Self::Hunyuan3d2Rocm => Some(SotaProviderKind::Hunyuan3d2Rocm),
+            Self::TrellisRocm => Some(SotaProviderKind::TrellisRocm),
+            Self::InstantMeshRocm => Some(SotaProviderKind::InstantMeshRocm),
+            Self::TripoApi => Some(SotaProviderKind::TripoApi),
+            Self::MeshyApi => Some(SotaProviderKind::MeshyApi),
+            Self::HunyuanSpace => Some(SotaProviderKind::HunyuanSpace),
+            Self::LocalTripoSr | Self::Hosted => None,
+        }
+    }
+
+    /// Slab/sticker reconstruction is never an approved deliverable.
+    pub fn is_blockout_only(self) -> bool {
+        matches!(self, Self::LocalTripoSr | Self::Hosted)
     }
 }
 
@@ -593,14 +941,32 @@ fn reject_tmp(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Probe a declared SOTA backend. Always honest on this host: the ROCm torch
+/// stack, named weights and owner authorization are all absent. Never fabricate
+/// a plan or a mesh, and never read credential values.
+pub fn probe_sota_provider(kind: SotaProviderKind) -> Result<ProviderPlan, CapabilityRequired> {
+    Err(CapabilityRequired {
+        provider: <SotaProviderKind as SotaProviderMetadata>::id(&kind).to_string(),
+        missing: <SotaProviderKind as SotaProviderMetadata>::prerequisites(&kind).iter().map(|s| s.to_string()).collect(),
+        unlock: <SotaProviderKind as SotaProviderMetadata>::unlock(&kind).to_string(),
+    })
+}
+
 /// Probe the provider without spawning it. Missing pieces produce an honest
-/// "provider unavailable" error instead of a fake mesh.
+/// CapabilityRequired error instead of a fake mesh.
 pub fn probe_provider(provider: ImageTo3dProvider) -> Result<ProviderPlan, String> {
+    if let Some(sota) = provider.sota_kind() {
+        return probe_sota_provider(sota).map_err(|c| c.to_string());
+    }
     match provider {
-        ImageTo3dProvider::Hosted => Err(
-            "image-to-3D provider unavailable: hosted generation is not configured; use the local CPU TripoSR provider"
-                .to_string(),
-        ),
+        ImageTo3dProvider::Hosted => Err(CapabilityRequired {
+            provider: provider.as_str().to_string(),
+            missing: vec![
+                "owner authorization for off-machine art transfer".to_string(),
+                "an authorised hosted 3D provider or CDP service (none configured)".to_string(),
+            ],
+            unlock: "obtain owner authorization and configure an external 3D provider, then rerun forge/mesh".to_string(),
+        }.to_string()),
         ImageTo3dProvider::LocalTripoSr => {
             let root = env_path("OPENRO_TRIPOSR_ROOT").unwrap_or_else(default_triposr_root);
             reject_tmp(&root)?;
@@ -608,17 +974,12 @@ pub fn probe_provider(provider: ImageTo3dProvider) -> Result<ProviderPlan, Strin
             let runner = env_path("OPENRO_TRIPOSR_RUNNER").unwrap_or_else(|| root.join("TripoSR/run.py"));
             reject_tmp(&python)?;
             reject_tmp(&runner)?;
+            let mut missing: Vec<String> = Vec::new();
             if !python.is_file() {
-                return Err(format!(
-                    "image-to-3D provider unavailable: TripoSR python not found at {}",
-                    python.display()
-                ));
+                missing.push(format!("TripoSR python not found at {}", python.display()));
             }
             if !runner.is_file() {
-                return Err(format!(
-                    "image-to-3D provider unavailable: TripoSR runner not found at {}",
-                    runner.display()
-                ));
+                missing.push(format!("TripoSR runner not found at {}", runner.display()));
             }
             let model = std::env::var("OPENRO_TRIPOSR_MODEL")
                 .ok()
@@ -631,11 +992,18 @@ pub fn probe_provider(provider: ImageTo3dProvider) -> Result<ProviderPlan, Strin
                     .unwrap_or_else(|| PathBuf::from("/nonexistent-hf-cache"));
                 let snapshot = hf_home.join("hub/models--stabilityai--TripoSR");
                 if !snapshot.is_dir() {
-                    return Err(format!(
-                        "image-to-3D provider unavailable: TripoSR weights not cached at {} (set OPENRO_TRIPOSR_MODEL to a local model path)",
+                    missing.push(format!(
+                        "TripoSR weights not cached at {} (set OPENRO_TRIPOSR_MODEL to a local model path)",
                         snapshot.display()
                     ));
                 }
+            }
+            if !missing.is_empty() {
+                return Err(CapabilityRequired {
+                    provider: provider.as_str().to_string(),
+                    missing,
+                    unlock: "install the local TripoSR venv and weights with owner authorization, then rerun forge/mesh (blockout-only, never approvable)".to_string(),
+                }.to_string());
             }
             Ok(ProviderPlan {
                 name: ImageTo3dProvider::LocalTripoSr.as_str().to_string(),
@@ -646,7 +1014,120 @@ pub fn probe_provider(provider: ImageTo3dProvider) -> Result<ProviderPlan, Strin
                 root,
             })
         }
+        _ => unreachable!("all providers are handled above"),
     }
+}
+
+/// v1.43.0 provider families. Declaration is not enablement: the neural
+/// variants fail closed until the owner installs and verifies a real backend.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sota3dProvider {
+    /// Hunyuan3D-2 / TRELLIS on a verified ROCm torch stack.
+    LocalNeural,
+    /// Tripo / Meshy / Hunyuan Studio behind an authorised endpoint and key.
+    CloudNeural,
+    /// Deterministic Blender construction of structured props only.
+    HardSurfaceBlender,
+}
+
+impl Sota3dProvider {
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::LocalNeural => "local_neural",
+            Self::CloudNeural => "cloud_neural",
+            Self::HardSurfaceBlender => "hard_surface_blender",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        match raw.trim().to_ascii_lowercase().replace(['-', ' '], "_").as_str() {
+            "local" | "local_neural" | "hunyuan3d2" | "trellis" => Ok(Self::LocalNeural),
+            "cloud" | "cloud_neural" | "tripo" | "meshy" | "hunyuan_studio" => Ok(Self::CloudNeural),
+            "blender" | "hard_surface" | "hard_surface_blender" => Ok(Self::HardSurfaceBlender),
+            other => Err(format!("unknown SOTA provider family '{other}'")),
+        }
+    }
+
+    /// Exact one-line owner hint. Never includes a credential value.
+    pub fn unlock_hint(self) -> &'static str {
+        match self {
+            Self::LocalNeural => "install ROCm PyTorch + tencent/Hunyuan3D-2 or microsoft/TRELLIS with owner authorization, set OPENRO_SOTA_TORCH_PYTHON and OPENRO_SOTA_MODEL, export OPENRO_SOTA_OWNER_AUTHORIZED=1 and OPENRO_SOTA_CAPABILITY_VERIFIED=1, then rerun forge/sota3d",
+            Self::CloudNeural => "obtain owner authorization for Tripo/Meshy/Hunyuan Studio, export OPENRO_SOTA_OWNER_AUTHORIZED=1, OPENRO_SOTA_ENDPOINT and OPENRO_SOTA_API_KEY, verify connectivity, then export OPENRO_SOTA_CAPABILITY_VERIFIED=1 and rerun forge/sota3d",
+            Self::HardSurfaceBlender => "install Blender 5.x at /usr/bin/blender or set OPENRO_BLENDER_BIN (structured props only; flat box+sticker is banned)",
+        }
+    }
+
+    fn missing(self) -> Vec<String> {
+        match self {
+            Self::LocalNeural => vec![
+                "verified ROCm PyTorch with a working hip backend (system torch is CPU-only: cuda=False, hip=None)".to_string(),
+                "a named SOTA model such as tencent/Hunyuan3D-2 or microsoft/TRELLIS in the HF cache".to_string(),
+                "owner authorization and capability verification flags".to_string(),
+            ],
+            Self::CloudNeural => vec![
+                "authorised cloud endpoint (OPENRO_SOTA_ENDPOINT is absent)".to_string(),
+                "provider credential (OPENRO_SOTA_API_KEY is absent; values are never read or logged)".to_string(),
+                "owner authorization and capability verification flags".to_string(),
+            ],
+            Self::HardSurfaceBlender => vec!["Blender executable is missing".to_string()],
+        }
+    }
+}
+
+fn env_flag(name: &str) -> bool {
+    std::env::var(name).ok().is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+}
+
+/// Structured capability report. Every neural provider reports usable_now=false
+/// on this host, with a concrete reason and one exact unlock hint. No secrets,
+/// no generated mesh, and no silent box proxy is ever produced here.
+pub fn probe_capabilities() -> Value {
+    let blender = env_path("OPENRO_BLENDER_BIN").unwrap_or_else(|| PathBuf::from(DEFAULT_BLENDER));
+    let blender_ok = blender.is_file();
+    let local_ready = env_flag("OPENRO_SOTA_OWNER_AUTHORIZED")
+        && env_flag("OPENRO_SOTA_CAPABILITY_VERIFIED")
+        && std::env::var_os("OPENRO_SOTA_TORCH_PYTHON").is_some()
+        && std::env::var_os("OPENRO_SOTA_MODEL").is_some();
+    let cloud_ready = env_flag("OPENRO_SOTA_OWNER_AUTHORIZED")
+        && env_flag("OPENRO_SOTA_CAPABILITY_VERIFIED")
+        && std::env::var_os("OPENRO_SOTA_ENDPOINT").is_some()
+        && std::env::var_os("OPENRO_SOTA_API_KEY").is_some();
+    let flag_names = [
+        "OPENRO_SOTA_OWNER_AUTHORIZED", "OPENRO_SOTA_CAPABILITY_VERIFIED",
+        "OPENRO_SOTA_TORCH_PYTHON", "OPENRO_SOTA_MODEL",
+        "OPENRO_SOTA_ENDPOINT", "OPENRO_SOTA_API_KEY",
+    ];
+    let configured: Vec<Value> = flag_names
+        .iter()
+        .map(|name| json!({ "name": name, "configured": std::env::var_os(name).is_some() }))
+        .collect();
+    let mut providers = Vec::new();
+    for (provider, usable_now, reason) in [
+        (Sota3dProvider::LocalNeural, local_ready,
+         if local_ready { "verified local neural backend; ready for high-fidelity generation" } else { "no verified ROCm torch stack or named SOTA weights on this host; TripoSR (2024, CPU) is ruled out" }),
+        (Sota3dProvider::CloudNeural, cloud_ready,
+         if cloud_ready { "authorised cloud provider is configured and verified" } else { "no authorised cloud endpoint or credential is configured; owner art must not be uploaded implicitly" }),
+        (Sota3dProvider::HardSurfaceBlender, blender_ok,
+         if blender_ok { "structured props only: multi-part real geometry with recessed screens, beveled arches and extruded emblems; flat box+sticker is banned" } else { "Blender executable not found" }),
+    ] {
+        providers.push(json!({
+            "provider": provider.id(),
+            "usable_now": usable_now,
+            "reason": reason,
+            "unlock_hint": provider.unlock_hint(),
+            "missing": if usable_now { Value::Array(vec![]) } else { Value::Array(provider.missing().into_iter().map(Value::String).collect()) },
+            "mesh_written": false,
+        }));
+    }
+    json!({
+        "schema": SOTA_CAPABILITY_SCHEMA,
+        "providers": providers,
+        "any_neural_usable_now": local_ready || cloud_ready,
+        "hard_surface_blender_usable_now": blender_ok,
+        "configured_flags": configured,
+        "fail_closed": true,
+        "note": "capability probe only; no provider is invoked and no mesh is fabricated",
+    })
 }
 
 /// Build the exact provider argv. Public so tests can prove a single hero image
@@ -787,6 +1268,124 @@ pub fn audit_geometry(path: &Path, dna: &Model3d) -> Result<(Value, bool, Vec<Va
     value["path"] = json!(path.to_string_lossy().to_string());
     value["passed"] = json!(passed);
     Ok((value, passed, defects))
+}
+
+/// Run the headless Blender parity gate and parse its structured verdict.
+/// Both input hashes are recomputed here so a verdict cannot be reused for a
+/// different sheet or candidate GLB.
+pub fn evaluate_parity(
+    project_dir: &Path,
+    key: &str,
+    sheet_rel: &str,
+    glb_rel: &str,
+    mode: &str,
+) -> Result<Value, String> {
+    reject_tmp(project_dir)?;
+    if !valid_key(key) {
+        return Err(format!("invalid forge asset key '{key}'"));
+    }
+    let mode = if mode == "prop" || mode == "prop_tool_sheet" { "prop" } else { "character" };
+    let sheet = safe_rel(project_dir, sheet_rel).map_err(|e| e.msg)?;
+    let glb = safe_rel(project_dir, glb_rel).map_err(|e| e.msg)?;
+    if !sheet.is_file() {
+        return Err(format!("parity gate needs an approved sheet: {sheet_rel}"));
+    }
+    if !glb.is_file() || glb.extension().and_then(|e| e.to_str()) != Some("glb") {
+        return Err(format!("parity gate needs a candidate GLB: {glb_rel}"));
+    }
+    let dir = forge_dir(project_dir, key)?.join("parity");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("create parity dir: {e}"))?;
+    let script = dir.join("asset_forge_parity.py");
+    std::fs::write(&script, PARITY_SCRIPT).map_err(|e| format!("write parity script: {e}"))?;
+    let log = dir.join("blender.log");
+    let blender = env_path("OPENRO_BLENDER_BIN").unwrap_or_else(|| PathBuf::from(DEFAULT_BLENDER));
+    let args = vec![
+        "--background".to_string(),
+        "--factory-startup".to_string(),
+        "--python-exit-code".to_string(),
+        "1".to_string(),
+        "--python".to_string(),
+        script.to_string_lossy().to_string(),
+        "--".to_string(),
+        "--sheet".to_string(),
+        sheet.to_string_lossy().to_string(),
+        "--glb".to_string(),
+        glb.to_string_lossy().to_string(),
+        "--mode".to_string(),
+        mode.to_string(),
+        "--out".to_string(),
+        dir.to_string_lossy().to_string(),
+        "--resolution".to_string(),
+        "256".to_string(),
+    ];
+    let outcome = run_tracked(&blender, &args, project_dir, &log, PARITY_TIMEOUT_SECS)?;
+    let text = std::fs::read_to_string(&log).unwrap_or_default();
+    let line = text
+        .lines()
+        .rev()
+        .find(|l| l.starts_with("PARITY_JSON:"))
+        .ok_or_else(|| "parity script produced no structured verdict".to_string())?;
+    let mut verdict: Value = serde_json::from_str(line.trim_start_matches("PARITY_JSON:"))
+        .map_err(|e| format!("parse parity verdict: {e}"))?;
+    verdict["sheet_sha256"] = json!(hash_file(&sheet)?);
+    verdict["glb_sha256"] = json!(hash_file(&glb)?);
+    verdict["sheet"] = json!(sheet_rel.to_string());
+    verdict["candidate"] = json!(glb_rel.to_string());
+    verdict["blender_status"] = json!(outcome.status);
+    let compare = dir.join("parity_compare.png");
+    if compare.is_file() {
+        verdict["compare_path"] = json!(rel_to(project_dir, &compare));
+    }
+    Ok(verdict)
+}
+
+/// A stored verdict only counts when it passed and is bound to the exact sheet
+/// and candidate currently on the session.
+fn parity_is_current(session: &ForgeSession, project_dir: &Path) -> bool {
+    let Some(verdict) = session.parity.as_ref() else { return false };
+    if verdict.get("passed").and_then(Value::as_bool) != Some(true) {
+        return false;
+    }
+    let Some(sheet_rel) = session.sheet_path.as_deref() else { return false };
+    let glb_rel = session
+        .polished_path
+        .as_deref()
+        .or_else(|| session.mesh_path.as_deref());
+    let Some(glb_rel) = glb_rel else { return false };
+    let (Ok(sheet), Ok(glb)) = (
+        safe_rel(project_dir, sheet_rel),
+        safe_rel(project_dir, glb_rel),
+    ) else { return false };
+    let (Ok(sheet_sha), Ok(glb_sha)) = (hash_file(&sheet), hash_file(&glb)) else {
+        return false;
+    };
+    verdict.get("sheet_sha256").and_then(Value::as_str) == Some(sheet_sha.as_str())
+        && verdict.get("glb_sha256").and_then(Value::as_str) == Some(glb_sha.as_str())
+}
+
+/// Automatic pre-approval gate: reuse a current passing verdict, otherwise run
+/// Blender now. A failure is persisted so a later approval cannot skip it.
+fn ensure_parity_for_approval(
+    session: &mut ForgeSession,
+    project_dir: &Path,
+) -> Result<Value, String> {
+    if parity_is_current(session, project_dir) {
+        return Ok(session.parity.clone().unwrap_or_else(|| json!({})));
+    }
+    let sheet_rel = session
+        .sheet_path
+        .clone()
+        .ok_or_else(|| "parity gate requires an approved sheet; run forge/sheet first".to_string())?;
+    let glb_rel = session
+        .polished_path
+        .clone()
+        .or_else(|| session.mesh_path.clone())
+        .ok_or_else(|| "parity gate requires a GLB candidate; run forge/polish first".to_string())?;
+    let mode = if session.mode == "prop_tool_sheet" { "prop" } else { "character" };
+    let verdict = evaluate_parity(project_dir, &session.key, &sheet_rel, &glb_rel, mode)?;
+    session.parity = Some(verdict.clone());
+    save_session(project_dir, session)?;
+    Ok(verdict)
 }
 
 // ---------------------------------------------------------------------------
@@ -1397,16 +1996,27 @@ pub fn part_crop_region(cell: &Value, name: &str) -> Value {
 // Blueprint-to-Blender assembly (v1.42.0)
 // ---------------------------------------------------------------------------
 
-/// High-craft, sheet-textured Blender assembly is the only default builder.
+/// v1.43.0: sheet-textured sticker-on-box assembly is demoted to a
+/// diagnostic blockout, never a default or approvable builder.
 pub const CHARACTER_BLUEPRINT_BLENDER_MODE: &str = "character_blueprint_blender";
 pub const PROP_BLUEPRINT_BLENDER_MODE: &str = "prop_blueprint_blender";
+/// Legacy name retained for manifest compatibility; no longer the default.
 pub const DEFAULT_BUILDER: &str = "blueprint_blender";
 pub const BLUEPRINT_ASSET_SCHEMA: &str = "openro-asset-forge-blueprint-assembly/v1";
 /// Checked-in headless Blender assembly script (embedded so the binary stands alone).
 pub const BLUEPRINT_BUILDER_SCRIPT: &str = include_str!("bin/asset_forge_blueprint.py");
 
 pub fn default_backend() -> &'static str {
-    DEFAULT_BUILDER
+    DEFAULT_APPROVABLE_BUILDER
+}
+
+/// True only for builders that are explicitly diagnostic blockouts.
+pub fn is_blockout_only_builder(backend: &str) -> bool {
+    matches!(
+        backend.trim().to_ascii_lowercase().replace('-', "_").as_str(),
+        "blueprint_blender" | "character_blueprint_blender" | "prop_blueprint_blender"
+            | "experimental_blockout_only"
+    )
 }
 
 /// Retired legacy builders: CPU TripoSR reconstruction and naive mosaic extrusion.
@@ -1415,6 +2025,8 @@ pub fn is_experimental_backend(backend: &str) -> bool {
         backend.trim().to_ascii_lowercase().replace('-', "_").as_str(),
         "local" | "triposr" | "tripo_cpu" | "local_tripo_sr" | "tripo_local_cpu"
             | "mosaic_rebuild" | "rebuild_mosaic" | "mosaic_extrusion"
+            | "blueprint_blender" | "character_blueprint_blender"
+            | "prop_blueprint_blender" | "experimental_blockout_only"
     )
 }
 
@@ -1425,7 +2037,8 @@ pub fn resolve_build_backend(requested: &str, body: &Value) -> Result<String, St
         || body.get("allow_experimental").and_then(Value::as_bool).unwrap_or(false);
     if is_experimental_backend(&backend) && !opt_in {
         return Err(format!(
-            "backend '{backend}' is an experimental legacy builder; CPU TripoSR and naive mosaic extrusion are no longer defaults (default is '{}'); set experimental=true to opt in",
+            "backend '{backend}' is an experimental blockout/legacy builder (sticker-on-box is {}); approved work must use '{}'; set experimental=true only for diagnostics",
+            BLOCKOUT_ONLY_BUILDER_STATUS,
             default_backend()
         ));
     }
@@ -2018,6 +2631,9 @@ pub struct ForgeSession {
     pub blueprint_data: Option<Value>,
     #[serde(default)]
     pub qc: Option<Value>,
+    /// Bound, hash-pinned reference-vs-3D parity verdict required for approval.
+    #[serde(default)]
+    pub parity: Option<Value>,
     #[serde(default)]
     pub history: Vec<ForgeEvent>,
     #[serde(default)]
@@ -2057,6 +2673,7 @@ impl ForgeSession {
             blueprint_path: None,
             blueprint_data: None,
             qc: None,
+            parity: None,
             history: Vec::new(),
             updated_at: now_iso(),
         }
@@ -2220,6 +2837,9 @@ pub fn manifest_for(session: &ForgeSession) -> Value {
             "detail": e.detail,
         })).collect::<Vec<_>>(),
         "qc": session.qc,
+        "parity": session.parity,
+        "provenance": provenance_of(session).as_str(),
+        "blockout_only": approval_blockers(session),
         "blueprint": session.blueprint_data,
         "secret_free": true,
     })
@@ -2274,6 +2894,12 @@ fn status_json(session: &ForgeSession) -> Value {
         "parts": session.parts_path,
         "blueprint": session.blueprint_path,
         "qc": session.qc,
+        "parity": session.parity,
+        "provenance": provenance_of(session).as_str(),
+        "blockout_only": approval_blockers(session),
+        "next_with_provenance": plan_stage_with_provenance(session)
+            .map(|s| s.as_str())
+            .unwrap_or("blocked"),
         "updated_at": session.updated_at,
     })
 }
@@ -2566,6 +3192,8 @@ fn run_blueprint_blender(
         "turntable": turntable.to_json(),
         "embedded_textures": embedded,
         "audit": audit,
+        "blockout_only": true,
+        "builder_status": BLOCKOUT_ONLY_BUILDER_STATUS,
     });
     let glb_rel = rel_to(project_dir, &glb);
     session.polished_path = Some(rel_to(project_dir, &proxy));
@@ -2574,7 +3202,10 @@ fn run_blueprint_blender(
     session.contact_sheet = contact_rel.clone();
     session.parts_path = Some(rel_to(project_dir, &out));
     session.parts_manifest_path = Some(rel_to(project_dir, &manifest_path));
-    session.parts_data = Some(manifest.clone());
+    let mut parts_data = manifest.clone();
+    parts_data["blockout_only"] = json!(true);
+    parts_data["builder_status"] = json!(BLOCKOUT_ONLY_BUILDER_STATUS);
+    session.parts_data = Some(parts_data);
     session.qc = Some(qc.clone());
     session.record(
         action,
@@ -2597,6 +3228,9 @@ fn run_blueprint_blender(
         "mode": mode,
         "meme": meme,
         "builder": DEFAULT_BUILDER,
+        "builder_status": BLOCKOUT_ONLY_BUILDER_STATUS,
+        "blockout_only": true,
+        "approval_eligible": false,
         "mesh": glb_rel,
         "sha256": session.polished_sha256,
         "audit": rel_to(project_dir, &audit_path),
@@ -3593,6 +4227,8 @@ pub fn handle_forge_action(
                 "defects": defects,
                 "turntable": turntable.to_json(),
                 "parts": { "gate": parts_ok, "rejections": part_rejections },
+                "provenance": provenance_of(session).as_str(),
+                "blockout_only": approval_blockers(session),
                 "gate": {
                     "min_triangles": dna.min_triangles,
                     "min_bevel_ratio": dna.min_bevel_ratio,
@@ -3620,14 +4256,93 @@ pub fn handle_forge_action(
                 "qc": qc,
             })
         }
+        "parity_gate" => {
+            // Explicit preflight. The same gate is re-run automatically by
+            // approve when its hash-pinned verdict is stale or missing.
+            let sheet_rel = body
+                .get("sheet_path")
+                .or_else(|| body.get("sheet"))
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .or_else(|| session.sheet_path.clone())
+                .ok_or_else(|| "parity gate needs an approved sheet; run forge/sheet first".to_string())?;
+            let glb_rel = body
+                .get("glb_path")
+                .or_else(|| body.get("candidate_path"))
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .or_else(|| session.polished_path.clone())
+                .or_else(|| session.mesh_path.clone())
+                .ok_or_else(|| "parity gate needs a GLB candidate; run forge/polish first".to_string())?;
+            let mode = body
+                .get("mode")
+                .and_then(Value::as_str)
+                .unwrap_or(&session.mode)
+                .to_string();
+            let verdict = evaluate_parity(project_dir, &key, &sheet_rel, &glb_rel, &mode)?;
+            session.parity = Some(verdict.clone());
+            save_session(project_dir, session)?;
+            json!({
+                "ok": true,
+                "action": "forge/parity_gate",
+                "stage": session.stage.as_str(),
+                "parity": verdict,
+            })
+        }
+        "sota3d" => {
+            let capabilities = probe_capabilities();
+            let requested = body
+                .get("provider")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .unwrap_or_else(|| "probe".to_string());
+            let family = if requested == "probe" {
+                None
+            } else {
+                Some(Sota3dProvider::parse(&requested)?)
+            };
+            if let Some(family) = family {
+                let entry = capabilities["providers"]
+                    .as_array()
+                    .and_then(|a| a.iter().find(|v| v["provider"] == family.id()))
+                    .cloned()
+                    .unwrap_or_else(|| json!({}));
+                if entry["usable_now"].as_bool() != Some(true) {
+                    let required = CapabilityRequired {
+                        provider: family.id().to_string(),
+                        missing: entry["missing"]
+                            .as_array()
+                            .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+                            .unwrap_or_default(),
+                        unlock: family.unlock_hint().to_string(),
+                    };
+                    return Err(required.to_string());
+                }
+            }
+            json!({
+                "ok": true,
+                "action": "forge/sota3d",
+                "stage": session.stage.as_str(),
+                "requested": requested,
+                "capabilities": capabilities,
+                "mesh_written": false,
+            })
+        }
         "approve" => {
             ensure_transition(before, ForgeStage::Approved)?;
+            let blockers = approval_blockers(session);
+            if !blockers.is_empty() {
+                return Err(format!("approval blocked: {}", blockers.join("; ")));
+            }
             let qc_passed = session
                 .qc
                 .as_ref()
                 .and_then(|q| q.get("passed"))
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
+            if !qc_passed {
+                return Err("QC has not passed; fix the mesh or run forge/qc again".to_string());
+            }
             let unresolved_blueprint = session
                 .blueprint_data
                 .as_ref()
@@ -3639,13 +4354,6 @@ pub fn handle_forge_action(
                 return Err(
                     "character blueprint has unresolved rejections; regenerate those pieces or run forge/blueprint again".to_string(),
                 );
-            }
-            let blueprint_ready = session
-                .parts_data
-                .is_none()
-                && session.blueprint_data.is_some();
-            if !qc_passed && !blueprint_ready {
-                return Err("QC has not passed; fix the mesh or run forge/qc again".to_string());
             }
             let unresolved_parts = session
                 .parts_data
@@ -3659,15 +4367,40 @@ pub fn handle_forge_action(
                     "part set has unresolved rejections; regenerate those pieces or run forge/parts again".to_string(),
                 );
             }
+            // No approval without a current, passing reference-vs-3D verdict.
+            let parity = ensure_parity_for_approval(session, project_dir)?;
+            if parity.get("passed").and_then(Value::as_bool) != Some(true) {
+                let reasons = parity
+                    .get("reasons")
+                    .and_then(Value::as_array)
+                    .map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("; "))
+                    .unwrap_or_default();
+                return Err(format!("parity gate failed: {reasons}"));
+            }
 
             session.record(
                 "forge/approve",
                 before,
                 ForgeStage::Approved,
                 "approved",
-                json!({ "by": "owner" }),
+                json!({
+                    "by": "owner",
+                    "provenance": provenance_of(session).as_str(),
+                    "parity_sheet_sha256": parity.get("sheet_sha256"),
+                    "parity_glb_sha256": parity.get("glb_sha256"),
+                }),
             );
-            json!({ "ok": true, "action": "forge/approve", "stage": "approved" })
+            json!({
+                "ok": true,
+                "action": "forge/approve",
+                "stage": "approved",
+                "parity": json!({
+                    "passed": true,
+                    "sheet_sha256": parity.get("sheet_sha256"),
+                    "glb_sha256": parity.get("glb_sha256"),
+                    "compare_path": parity.get("compare_path"),
+                }),
+            })
         }
         "reject" => {
             ensure_transition(before, ForgeStage::Rejected)?;

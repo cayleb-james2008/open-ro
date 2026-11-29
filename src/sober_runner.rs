@@ -19,6 +19,9 @@
 //!    selects a private headless compositor when one exists, otherwise Xvfb with
 //!    hardware Vulkan or the Flatpak runtime's lavapipe ICD. `LIBGL_ALWAYS_SOFTWARE`
 //!    alone never counts. A crash dialog or blank root is never accepted as gameplay.
+//!    Selecting a backend is *not* proof: with no headless compositor the plan is
+//!    `blocked: missing_host_compositor` with `live_proof=false`, and carries the
+//!    exact install hint plus the DRI3/lavapipe findings as structured data.
 //!
 //! The desktop app renders the Sober viewport from the same private display, so the
 //! owner never sees a window pop up over their own desktop.
@@ -46,6 +49,30 @@ pub const SOBER_LAVAPIPE_ICD: &str =
 
 /// Private headless-compositor socket prefix. Never the owner's `wayland-1`.
 pub const SOBER_WAYLAND_PREFIX: &str = "openro-sober-";
+
+/// Headless Wayland compositor binaries probed on the host, in probe order.
+pub const HEADLESS_COMPOSITOR_CANDIDATES: [&str; 4] = ["weston", "cage", "sway", "gamescope"];
+
+/// Binaries observed present on the audited Arch/Omarchy host. None is usable as a
+/// private headless compositor: hyprland is the owner's live session compositor and
+/// Xwayland/Xvfb are X servers.
+pub const OBSERVED_HOST_BINARIES: [&str; 4] = ["hyprland", "Xwayland", "Xvfb", "xvfb-run"];
+
+/// Every binary the host probe checks (observed set first, then compositor candidates).
+pub const SOBER_PROBE_BINARIES: [&str; 8] = [
+    "hyprland", "Xwayland", "Xvfb", "xvfb-run", "weston", "cage", "sway", "gamescope",
+];
+
+/// Machine-readable block reason when no headless compositor binary is installed.
+pub const SOBER_BLOCK_MISSING_COMPOSITOR: &str = "missing_host_compositor";
+
+/// Exact one-line owner install hint for this Arch/Omarchy host.
+pub const SOBER_COMPOSITOR_INSTALL_HINT: &str = "sudo pacman -S cage";
+
+/// Verified 2026-11-28 with a read-only `flatpak run --command=ls org.vinegarhq.Sober
+/// /usr/lib/x86_64-linux-gnu/GL/vulkan/icd.d/lvp_icd.x86_64.json` (exit 0, valid ICD JSON):
+/// lavapipe is available inside the Sober runtime, not missing on this host.
+pub const SOBER_ICD_AVAILABLE_IN_SANDBOX: bool = true;
 
 /// The only place this agent may launch for a live proof.
 pub const LIVE_PROOF_PLACE_ID: &str = "94903384555095";
@@ -88,6 +115,16 @@ pub struct SoberPlan {
     pub wayland_display: Option<String>,
     /// Vulkan ICD to hand to the Flatpak sandbox through `--env=`.
     pub vulkan_icd: Option<String>,
+    /// True when no headless compositor binary was found on the host.
+    pub missing_host_compositor: bool,
+    /// Machine-readable block reason; Some when blocked.
+    pub blocked: Option<String>,
+    /// Exact one-line owner install hint when blocked.
+    pub install_hint: Option<String>,
+    /// Structured host-compositor evidence behind the block decision.
+    pub host_compositor: HostCompositorDiagnostic,
+    /// Always false: a plan never proves a rendered gameplay frame.
+    pub live_proof: bool,
     /// Human-readable record of every decision the plan made.
     pub notes: Vec<String>,
 }
@@ -104,9 +141,20 @@ impl SoberPlan {
             "audio_mode": self.audio_mode,
             "muted": self.muted,
             "backend": self.backend,
+            "graphics_backend": self.backend,
+            "reason_codes": graphics_reason_codes(
+                self.blocked.as_deref(),
+                SOBER_ICD_AVAILABLE_IN_SANDBOX,
+            ),
+            "owner_install_hint": self.install_hint,
             "compositor_binary": self.compositor_binary,
             "wayland_display": self.wayland_display,
             "vulkan_icd": self.vulkan_icd,
+            "missing_host_compositor": self.missing_host_compositor,
+            "blocked": self.blocked,
+            "install_hint": self.install_hint,
+            "host_compositor": self.host_compositor,
+            "live_proof": self.live_proof,
             "notes": self.notes,
         })
     }
@@ -135,6 +183,104 @@ pub fn gpu_available() -> bool {
         .unwrap_or(false)
 }
 
+/// Structured, host-independent evidence for the compositor probe.
+///
+/// Built by diagnose_host_compositor from an *injected* binary list, so the
+/// conclusion is deterministic and never depends on the owner live session.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HostCompositorDiagnostic {
+    /// Probe binaries that were found, in probe order.
+    pub present: Vec<String>,
+    /// Headless compositor binaries that were probed but not found.
+    pub absent_compositors: Vec<String>,
+    /// The first headless compositor found, if any.
+    pub compositor_binary: Option<String>,
+    /// True when no headless Wayland compositor binary exists.
+    pub missing_headless_compositor: bool,
+    /// Some(missing_host_compositor) when blocked, None otherwise.
+    pub blocked: Option<String>,
+    /// Exact one-line owner install hint; Some only when blocked.
+    pub install_hint: Option<String>,
+    /// Observed findings (DRI3, lavapipe, flatpak, private socket) explaining the block.
+    pub evidence: Vec<String>,
+    /// Always false: a host probe never proves a rendered gameplay frame.
+    pub live_proof: bool,
+}
+
+/// Diagnose the host compositor from an injected list of binaries on PATH.
+///
+/// This is pure: tests pass the audited binary list instead of probing the owner
+/// session. Only HEADLESS_COMPOSITOR_CANDIDATES count as usable compositors;
+/// hyprland/Xwayland/Xvfb are reported as observed but never promoted to a backend.
+pub fn diagnose_host_compositor(present: &[&str]) -> HostCompositorDiagnostic {
+    let found_in = |names: &[&str]| -> Vec<String> {
+        names
+            .iter()
+            .filter(|name| present.iter().any(|p| *p == **name))
+            .map(|name| name.to_string())
+            .collect()
+    };
+    let present_binaries = found_in(&SOBER_PROBE_BINARIES);
+    let installed = found_in(&HEADLESS_COMPOSITOR_CANDIDATES);
+    let absent: Vec<String> = HEADLESS_COMPOSITOR_CANDIDATES
+        .iter()
+        .filter(|name| !present.iter().any(|p| *p == **name))
+        .map(|name| name.to_string())
+        .collect();
+    let missing = installed.is_empty();
+    let compositor_binary = installed.first().cloned();
+    let mut evidence: Vec<String> = Vec::new();
+    if missing {
+        if !present_binaries.is_empty() {
+            evidence.push(format!(
+                "observed present binaries: {} (hyprland is the owner session compositor; Xwayland/Xvfb are X servers, not headless Wayland compositors)",
+                present_binaries.join(", ")
+            ));
+        }
+        evidence.push(format!("headless compositor binaries absent: {}", absent.join(", ")));
+        evidence.push(
+            "private Xvfb: hardware RADV initialises but cannot present ('No DRI3 support detected - required for presentation')".to_string(),
+        );
+        evidence.push(
+            "lavapipe ICD produces the real 'no supported graphics device' crash dialog; it is not a proof frame".to_string(),
+        );
+        evidence.push(
+            "Flatpak strips inherited VK_ICD_FILENAMES; an ICD must be passed with flatpak run --env=".to_string(),
+        );
+        evidence.push(format!("a private socket '{SOBER_WAYLAND_PREFIX}<pid>' will be used; the owner's wayland-1 is never adopted"));
+        evidence.push(format!("blocked: {SOBER_BLOCK_MISSING_COMPOSITOR}; no gameplay frame can be proven on this host (live_proof=false)"));
+    } else {
+        evidence.push(format!("headless compositor {} found; private socket '{SOBER_WAYLAND_PREFIX}<pid>' will be used, never the owner's wayland-1", compositor_binary.as_deref().unwrap_or_default()));
+        evidence.push("backend selection is not a gameplay frame; live_proof=false".to_string());
+    }
+    HostCompositorDiagnostic {
+        present: present_binaries,
+        absent_compositors: absent,
+        compositor_binary,
+        missing_headless_compositor: missing,
+        blocked: missing.then(|| SOBER_BLOCK_MISSING_COMPOSITOR.to_string()),
+        install_hint: missing.then(|| SOBER_COMPOSITOR_INSTALL_HINT.to_string()),
+        evidence,
+        live_proof: false,
+    }
+}
+
+/// Machine-readable reason codes for a graphics decision. Pure: the sandbox ICD
+/// check is injected so tests can exercise the unavailable branch without Flatpak.
+pub fn graphics_reason_codes(
+    blocked: Option<&str>,
+    icd_available_in_sandbox: bool,
+) -> Vec<String> {
+    let mut codes = Vec::new();
+    if let Some(code) = blocked {
+        codes.push(code.to_string());
+    }
+    if !icd_available_in_sandbox {
+        codes.push("vulkan_icd_unavailable_in_sandbox".to_string());
+    }
+    codes
+}
+
 /// The confined graphics backend chosen for one run.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct SoberBackend {
@@ -143,35 +289,41 @@ pub struct SoberBackend {
     pub wayland_display: Option<String>,
     pub vulkan_icd: Option<String>,
     pub notes: Vec<String>,
+    /// True when no headless compositor binary was found on the host.
+    pub missing_host_compositor: bool,
+    /// Machine-readable block reason; Some when blocked.
+    pub blocked: Option<String>,
+    /// Exact one-line owner install hint when blocked.
+    pub install_hint: Option<String>,
+    /// Structured host evidence behind the block decision.
+    pub host_compositor: HostCompositorDiagnostic,
+    /// Always false: selecting a backend never proves a rendered frame.
+    pub live_proof: bool,
 }
 
-/// Choose a Vulkan-backed confined renderer.
+/// Choose a Vulkan-backed confined renderer from an injected binary list.
 ///
-/// A real headless compositor is preferred when one is installed, with a socket
-/// private to this OpenRO process. Without one, Xvfb is fine *only* when Vulkan is
-/// available: hardware render node first, the runtime's lavapipe ICD otherwise.
-/// GLX-only software rendering is never a backend.
-pub fn select_sober_backend(
-    gpu_ok: bool,
-    compositor: Option<&str>,
-    pid: u32,
-) -> SoberBackend {
-    if let Some(binary) = compositor.filter(|_| gpu_ok) {
+/// A real headless compositor is preferred when one is installed *and* a render
+/// node exists, with a private socket. Without one, Xvfb is selected only as a
+/// candidate - never as proof of a rendered frame. When no compositor exists the
+/// result is blocked with the exact host evidence and install hint.
+pub fn select_sober_backend_with_present(gpu_ok: bool, present: &[&str], pid: u32) -> SoberBackend {
+    let diag = diagnose_host_compositor(present);
+    let compositor = diag.compositor_binary.as_deref().filter(|_| gpu_ok);
+    let mut backend = if let Some(binary) = compositor {
         let socket = format!("{SOBER_WAYLAND_PREFIX}{pid}");
-        return SoberBackend {
+        SoberBackend {
             name: "headless-wayland".to_string(),
             compositor_binary: Some(binary.to_string()),
             wayland_display: Some(socket.clone()),
             vulkan_icd: None,
-            notes: vec![
-                format!(
-                    "private headless compositor '{binary}' on WAYLAND_DISPLAY={socket}; \
-                     /dev/dri/renderD128 is passed through and the owner's socket is never adopted"
-                ),
-            ],
-        };
-    }
-    if gpu_ok {
+            notes: vec![format!(
+                "private headless compositor '{binary}' on WAYLAND_DISPLAY={socket}; \
+                 /dev/dri/renderD128 is passed through and the owner's socket is never adopted"
+            )],
+            ..Default::default()
+        }
+    } else if gpu_ok {
         SoberBackend {
             name: "xvfb-vulkan-hardware".to_string(),
             notes: vec![
@@ -191,13 +343,24 @@ pub fn select_sober_backend(
             ],
             ..Default::default()
         }
-    }
+    };
+    backend.missing_host_compositor = diag.missing_headless_compositor;
+    backend.blocked = diag.blocked.clone();
+    backend.install_hint = diag.install_hint.clone();
+    backend.host_compositor = diag.clone();
+    backend.live_proof = false;
+    backend.notes.extend(diag.evidence);
+    backend
 }
 
-fn available_compositor() -> Option<&'static str> {
-    ["weston", "gamescope", "cage", "sway"]
-        .into_iter()
-        .find(|binary| which(binary).is_some())
+/// Backward-compatible entry point: the legacy signature keeps its exact backend
+/// names while attaching the structured host diagnostic.
+pub fn select_sober_backend(gpu_ok: bool, compositor: Option<&str>, pid: u32) -> SoberBackend {
+    let mut present: Vec<&str> = OBSERVED_HOST_BINARIES.to_vec();
+    if let Some(binary) = compositor {
+        present.push(binary);
+    }
+    select_sober_backend_with_present(gpu_ok, &present, pid)
 }
 
 /// Build the Sober launch plan for `display`.
@@ -209,14 +372,32 @@ pub fn plan_sober_spawn(display: &str, audio_mode: &str, unmute_requested: bool)
     plan_sober_spawn_with_env(&parent, display, audio_mode, unmute_requested, gpu_available())
 }
 
-/// Same as [`plan_sober_spawn`] but with an explicit parent environment and GPU probe
-/// result, so the plan can be tested without touching the host.
+/// Same as plan_sober_spawn but with an explicit parent environment and GPU probe
+/// result, so the plan can be tested without touching the owner session.
 pub fn plan_sober_spawn_with_env(
     parent: &BTreeMap<String, String>,
     display: &str,
     audio_mode: &str,
     unmute_requested: bool,
     gpu_ok: bool,
+) -> SoberPlan {
+    let present: Vec<&str> = SOBER_PROBE_BINARIES
+        .iter()
+        .copied()
+        .filter(|binary| which(binary).is_some())
+        .collect();
+    plan_sober_spawn_with_probes(parent, display, audio_mode, unmute_requested, gpu_ok, &present)
+}
+
+/// Fully injectable plan builder: the compositor binary list is supplied by the
+/// caller, so diagnostics are deterministic and never read the host PATH.
+pub fn plan_sober_spawn_with_probes(
+    parent: &BTreeMap<String, String>,
+    display: &str,
+    audio_mode: &str,
+    unmute_requested: bool,
+    gpu_ok: bool,
+    present_binaries: &[&str],
 ) -> SoberPlan {
     let mut notes: Vec<String> = Vec::new();
 
@@ -267,7 +448,7 @@ pub fn plan_sober_spawn_with_env(
     }
 
     // 4. Confined Vulkan backend (never GLX-only software rendering).
-    let backend = select_sober_backend(gpu_ok, available_compositor(), std::process::id());
+    let backend = select_sober_backend_with_present(gpu_ok, present_binaries, std::process::id());
     notes.extend(backend.notes.clone());
     if let Some(socket) = &backend.wayland_display {
         // The owner's WAYLAND_DISPLAY was stripped above; this socket is ours alone.
@@ -316,7 +497,9 @@ pub fn plan_sober_spawn_with_env(
             crate::studio_audio::NULL_SINK_NAME
         ));
     } else {
-        // An audible run must not inherit a null-sink redirect from the parent.
+        // An audible run must not inherit a null-sink redirect from the parent
+        // or from the shared Studio confinement plan.
+        env.remove("PULSE_SINK");
         if !removed_env.iter().any(|k| k == "PULSE_SINK") {
             removed_env.push("PULSE_SINK".to_string());
         }
@@ -339,6 +522,11 @@ pub fn plan_sober_spawn_with_env(
         compositor_binary: backend.compositor_binary,
         wayland_display: backend.wayland_display,
         vulkan_icd: backend.vulkan_icd,
+        missing_host_compositor: backend.missing_host_compositor,
+        blocked: backend.blocked.clone(),
+        install_hint: backend.install_hint.clone(),
+        host_compositor: backend.host_compositor.clone(),
+        live_proof: backend.live_proof,
         notes,
     }
 }
@@ -737,6 +925,11 @@ impl SoberManager {
             return Err(format!("Sober crashed before capture: {reason}"));
         }
         let shot = capture_screenshot_when_visible(&display, &geometry, out_path, timeout)?;
+        // A fatal graphics line written during capture invalidates the frame too.
+        if let Some(reason) = graphics_crash_since(&run.log_sizes) {
+            let _ = std::fs::remove_file(out_path);
+            return Err(format!("Sober crashed during capture: {reason}"));
+        }
         if let Some(run) = self.runs.get_mut(project) {
             run.session.last_screenshot = Some(shot.path.clone());
         }
@@ -1248,6 +1441,18 @@ pub fn sober_log_baseline() -> HashMap<PathBuf, u64> {
         .collect()
 }
 
+/// Fail-closed frame gate: a PNG counts as gameplay only when it has visible
+/// content *and* does not carry the crash-dialog signature.
+pub fn gameplay_frame_guard(bytes: &[u8]) -> Result<(), String> {
+    if let Some(reason) = detect_crash_dialog(bytes) {
+        return Err(format!("crash dialog is not gameplay: {reason}"));
+    }
+    if !png_has_visible_content(bytes) {
+        return Err("blank frame is not gameplay".to_string());
+    }
+    Ok(())
+}
+
 /// Capture until the private display shows real content, or time out.
 ///
 /// The one-shot capture in v1.40.0 returned a valid PNG of a blank Xvfb root,
@@ -1269,17 +1474,20 @@ pub fn capture_screenshot_when_visible(
                 "Sober crash dialog on {display} is not gameplay: {reason}"
             ));
         }
-        if png_has_visible_content(&bytes) {
-            return Ok(shot);
+        match gameplay_frame_guard(&bytes) {
+            Ok(()) => return Ok(shot),
+            Err(_) => {
+                // Fail-closed: a rejected frame is never left on disk as proof.
+                let _ = std::fs::remove_file(out_path);
+                if Instant::now() >= deadline {
+                    return Err(format!(
+                        "the private display {display} stayed blank ({}x{}); no playtest frame was ready",
+                        shot.width, shot.height
+                    ));
+                }
+                std::thread::sleep(Duration::from_millis(400));
+            }
         }
-        if Instant::now() >= deadline {
-            let _ = std::fs::remove_file(out_path);
-            return Err(format!(
-                "the private display {display} stayed blank ({}x{}); no playtest frame was ready",
-                shot.width, shot.height
-            ));
-        }
-        std::thread::sleep(Duration::from_millis(400));
     }
 }
 
