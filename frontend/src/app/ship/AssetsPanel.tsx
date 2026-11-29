@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { toast } from "sonner";
-import { Box, Clock, CloudUpload, FolderUp, Image as ImageIcon, Lock, Music, Search, ShieldCheck, ShieldOff } from "lucide-react";
+import { Box, Clock, CloudUpload, FolderUp, Image as ImageIcon, Music, Search, ShieldCheck, ShieldOff, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Pill } from "@/components/kibo-ui/pill";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
 import { ProgressCircle } from "@/components/ProgressCircle/ProgressCircle";
-import { SlidingNumber } from "@/components/ui/sliding-number";
 import { MorphingDialog, MorphingDialogClose, MorphingDialogContainer, MorphingDialogContent, MorphingDialogDescription, MorphingDialogTitle, MorphingDialogTrigger } from "@/components/ui/morphing-dialog";
 import { open as dialogSpring } from "@/motion";
 import {
@@ -51,12 +50,58 @@ export function moderation(state: string | undefined): { label: string; cls: str
 }
 const RESULT_WORDS: Record<string, string> = { uploaded: "uploaded", reused: "already on Roblox", unchanged: "unchanged", skipped: "skipped", failed: "failed" };
 
-function Tally({ label, value, tone }: { label: string; value: number; tone: string }) {
+/** One calm, human-readable read on what is in the project and what to do next. No setup form. */
+function AssetSummary({
+  files,
+  loading,
+  queueCount,
+  allowed,
+  uploaded,
+}: {
+  files: AssetFile[];
+  loading: boolean;
+  queueCount: number;
+  allowed: number;
+  uploaded: number;
+}) {
+  const counts = { cards: 0, weapons: 0, audio: 0, "3d": 0 };
+  const mod = { approved: 0, review: 0, rejected: 0, waiting: 0 };
+  for (const f of files) {
+    counts[assetCategory(f)] += 1;
+    const label = f.locked ? moderation(f.locked.state).label : "no result yet";
+    if (label === "approved") mod.approved += 1;
+    else if (label === "rejected") mod.rejected += 1;
+    else if (label === "in review") mod.review += 1;
+    else mod.waiting += 1;
+  }
+  const action = loading
+    ? "Reading the project's assets…"
+    : files.length === 0
+      ? "Ask the agent to import or forge your first art, audio, and 3D assets."
+      : queueCount > 0
+        ? `Ask the agent to import and validate the ${queueCount} file${queueCount === 1 ? "" : "s"} still waiting.`
+        : "Ask the agent to check moderation and keep AssetIds in sync.";
   return (
-    <div className={`flex min-w-[88px] flex-1 flex-col rounded-sm px-3 py-2 ${tone}`}>
-      <span className="font-mono text-title font-medium tabular-nums"><SlidingNumber value={value} /></span>
-      <span className="text-sm">{label}</span>
-    </div>
+    <section aria-label="Assets summary" className="card-stock flex flex-col gap-1.5 px-4 py-3" data-assets-summary>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h2 className="font-heading text-ui font-medium text-ink">Assets at a glance</h2>
+        <span className="text-xs text-ink-3">
+          {loading ? "Reading…" : `${files.length} file${files.length === 1 ? "" : "s"} in this project`}
+        </span>
+      </div>
+      <p className="text-sm text-ink-2">
+        {loading
+          ? "Loading the asset list…"
+          : `${counts.cards} cards · ${counts.weapons} weapons · ${counts.audio} audio · ${counts["3d"]} 3D`}
+      </p>
+      <p className="text-sm text-ink-2">
+        Parity: {allowed}/{files.length} allowed · {uploaded} on Roblox · {queueCount} waiting. Moderation: {mod.approved} approved, {mod.review} in review, {mod.rejected} rejected, {mod.waiting} no result yet.
+      </p>
+      <p className="flex flex-wrap items-center gap-2 pt-0.5 text-sm text-ink" data-assets-next-action>
+        <Sparkles className="size-3.5 shrink-0 text-icon" strokeWidth={1.5} aria-hidden />
+        <span>{action}</span>
+      </p>
+    </section>
   );
 }
 
@@ -233,6 +278,14 @@ export function AssetsPanel({
   if (!active) return null;
   return (
     <div className="flex flex-col gap-4" data-panel="assets">
+      <AssetSummary
+        files={list}
+        loading={files === null}
+        queueCount={queue.length}
+        allowed={tally.allowed}
+        uploaded={tally.uploaded}
+      />
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
       <section
         aria-label="Prefab Model Import"
         data-prefab-import-card
@@ -337,11 +390,11 @@ export function AssetsPanel({
       </section>
 
       <section aria-label="Upload queue" className="card-stock flex flex-col gap-3 p-4">
-        <div className="flex flex-wrap gap-2">
-          <Tally label="files" value={tally.files} tone="bg-pill-inactive-bg text-pill-inactive-fg" />
-          <Tally label="allowed to upload" value={tally.allowed} tone="bg-tag-sky-bg text-tag-sky-fg" />
-          <Tally label="waiting" value={tally.waiting} tone="bg-pill-warn-bg text-pill-warn-fg" />
-          <Tally label="on Roblox" value={tally.uploaded} tone="bg-pill-active-bg text-pill-active-fg" />
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h3 className="font-heading text-sm font-medium text-ink">Upload &amp; moderation</h3>
+          <span className="text-xs text-ink-2">
+            {tally.allowed} of {tally.files} allowed · {tally.uploaded} on Roblox · {tally.waiting} waiting
+          </span>
         </div>
         {tally.files > 0 && (
           <div className="flex items-center gap-2.5 text-xs text-ink-2" data-upload-progress>
@@ -385,8 +438,10 @@ export function AssetsPanel({
           </ul>
         )}
       </section>
+      </div>
 
-      <section aria-label="Files" className="flex flex-col gap-3">
+      <section aria-label="Files" className="flex flex-col gap-2">
+        <h3 className="font-heading text-sm font-medium text-ink">Files in this project</h3>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <SegmentedControl aria-label="Asset type filter" size="sm" data-asset-filters className="max-w-full flex-wrap">
             {(
@@ -427,7 +482,7 @@ export function AssetsPanel({
         ) : shown.length === 0 ? (
           <p className="card-stock p-4 text-sm text-ink-2">{list.length === 0 ? "No images, audio, or 3D assets in this project yet." : "No matching assets."}</p>
         ) : (
-          <ul className="grid grid-cols-[repeat(auto-fill,minmax(216px,1fr))] gap-3" data-asset-gallery>
+          <ul className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-3" data-asset-gallery>
             {shown.map((f, idx) => {
               const m = f.locked ? moderation(f.locked.state) : null;
               const isImg = isImagePath(f.path);
@@ -483,16 +538,16 @@ export function AssetsPanel({
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-hairline pt-2">
-                    <div className="flex min-w-0 flex-wrap items-center gap-1">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1">
+                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                       {f.locked ? (
                         <>
-                          <Pill className="max-w-full truncate bg-pill-inactive-bg px-1.5 py-0 font-mono text-xs text-pill-inactive-fg"><Lock className="size-3 shrink-0" strokeWidth={1.5} aria-hidden /><span className="truncate">{f.locked.assetId}</span></Pill>
-                          {m && <Pill className={`px-1.5 py-0 text-xs ${m.cls}`}>{m.label}</Pill>}
-                          {f.stale && <Pill className="bg-pill-warn-bg px-1.5 py-0 text-xs text-pill-warn-fg">changed</Pill>}
+                          <span className="min-w-0 truncate font-mono text-xs text-ink-2" title={String(f.locked.assetId)}>#{String(f.locked.assetId)}</span>
+                          {m && <Pill className={`shrink-0 px-1.5 py-0 text-xs ${m.cls}`}>{m.label}</Pill>}
+                          {f.stale && <span className="shrink-0 text-xs text-pill-warn-fg">changed</span>}
                         </>
                       ) : (
-                        <Pill className="bg-pill-inactive-bg px-1.5 py-0 text-xs text-pill-inactive-fg"><Clock className="size-3" strokeWidth={1.5} aria-hidden />pending</Pill>
+                        <span className="inline-flex items-center gap-1 text-xs text-ink-3"><Clock className="size-3" strokeWidth={1.5} aria-hidden />pending</span>
                       )}
                     </div>
                     <Button variant={f.authorised ? "secondary" : "outline"} size="xs" aria-pressed={f.authorised} aria-label={`${f.authorised ? "Stop allowing" : "Allow"} ${f.path}`} onClick={() => void setAuthorised([f.path], f.authorised)} className="active:opacity-80 max-md:min-h-11">

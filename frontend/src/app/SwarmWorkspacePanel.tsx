@@ -3,7 +3,8 @@ import { ChevronDown, CircleCheck, Play, Radio, Search } from "lucide-react";
 import { Spinner } from "@/components/ui";
 import { Button } from "@/components/ui/button";
 import { Pill } from "@/components/kibo-ui/pill";
-import { humanizeSwarmPost, type SwarmBoardSnapshot, type SwarmMember } from "./SwarmBoard";
+import { humanizeSwarmPost, type SwarmBoardSnapshot, type SwarmMember, type SwarmPost } from "./SwarmBoard";
+import { call } from "./ship/api";
 
 export type SwarmWorkspacePanelProps = {
   snapshot: SwarmBoardSnapshot | null;
@@ -16,7 +17,48 @@ export type SwarmWorkspacePanelProps = {
   focus?: { member: string | null; nonce: number };
   /** Opens the live view of one agent: the tool it is using and its steps. */
   onWatch?: (member: string) => void;
+  /** Project slug for the local tool-acquire endpoint; defaults to the default board. */
+  projectId?: string;
 };
+
+type AcquirePhase = "requested" | "installing" | "building" | "ready" | "rejected";
+type AcquireDecision = "install" | "build" | "approve" | "reject";
+type AcquireCardState = {
+  requestId: string;
+  state: AcquirePhase;
+  requireApproval: boolean;
+  busy: boolean;
+  error?: string;
+};
+type AcquireReply = {
+  ok: boolean;
+  request_id?: string;
+  requestId?: string;
+  state?: AcquirePhase;
+  require_approval?: boolean;
+  error?: string;
+};
+
+const ACQUIRE_LABEL: Record<AcquirePhase, string> = {
+  requested: "Requested",
+  installing: "Installing",
+  building: "Draft awaiting approval",
+  ready: "Ready",
+  rejected: "Rejected",
+};
+
+/** Declarative label only: the server resolves the real allow-listed tool id. */
+function inferToolId(text: string): string {
+  const words = text.toLowerCase().match(/[a-z0-9._-]+/g) ?? [];
+  const idx = words.findIndex((w) => w === "tool" || w === "kit" || w === "skill" || w === "pack");
+  const candidate = idx >= 0 && idx + 1 < words.length ? words[idx + 1] : "requested-tool";
+  const raw = candidate.replace(/[^a-z0-9_-]/g, "-");
+  return raw.replace(/^-+|-+$/g, "").slice(0, 64) || "requested-tool";
+}
+
+function prevCard(card: AcquireCardState | undefined, requestId: string): AcquireCardState {
+  return card ?? { requestId, state: "requested", requireApproval: false, busy: false };
+}
 
 type View = "overview" | "board" | "members" | "graph";
 const VIEWS: ReadonlyArray<{ id: View; label: string }> = [
@@ -92,13 +134,15 @@ function ShrineGate({ className }: { className?: string }) {
   );
 }
 
-export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDissolve, busy, focus, onWatch }: SwarmWorkspacePanelProps) {
+export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDissolve, busy, focus, onWatch, projectId }: SwarmWorkspacePanelProps) {
   const baseId = useId();
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [view, setView] = useState<View>("overview");
   const [search, setSearch] = useState("");
   const [memberSearch, setMemberSearch] = useState("");
   const [draft, setDraft] = useState("");
+  const [acquire, setAcquire] = useState<Record<number, AcquireCardState>>({});
+  const acquireUrl = "/api/projects/" + encodeURIComponent(projectId ?? "default") + "/tool-acquire";
   useEffect(() => {
     if (!focus) return;
     setView("board");
@@ -117,6 +161,56 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
   const builderTarget =
     roster.find((m) => m.name !== directorName && !/tester|verifier|monitor/i.test(m.name))?.name || directorName;
   const verifierTarget = roster.find((m) => /verifier|tester/i.test(m.name))?.name || directorName;
+
+  async function runAcquire(post: SwarmPost, decision: AcquireDecision) {
+    const key = post.seq;
+    const requestId = acquire[key]?.requestId ?? "post-" + post.seq;
+    const reason =
+      decision === "approve"
+        ? "Owner approved the declarative draft"
+        : decision === "reject"
+          ? "Owner rejected this tool request"
+          : decision === "install"
+            ? "Install from allow-listed library"
+            : "Build a declarative draft";
+    setAcquire((prev) => ({
+      ...prev,
+      [key]: {
+        requestId,
+        state: prev[key]?.state ?? "requested",
+        requireApproval: prev[key]?.requireApproval ?? false,
+        busy: true,
+        error: undefined,
+      },
+    }));
+    const reply = await call<AcquireReply>(acquireUrl, {
+      request_id: requestId,
+      tool_id: inferToolId(post.text),
+      actor: decision === "approve" ? "owner" : "human",
+      at: new Date().toISOString(),
+      decision,
+      reason,
+    });
+    if (!reply.ok) {
+      const current: AcquireCardState = prevCard(acquire[key], requestId);
+      setAcquire((prev) => ({
+        ...prev,
+        [key]: { ...current, busy: false, error: reply.error ?? "The server did not accept this request." },
+      }));
+      return;
+    }
+    const nextState: AcquirePhase =
+      reply.state ?? (decision === "build" ? "building" : decision === "reject" ? "rejected" : "ready");
+    setAcquire((prev) => ({
+      ...prev,
+      [key]: {
+        requestId: reply.request_id ?? reply.requestId ?? requestId,
+        state: nextState,
+        requireApproval: reply.require_approval ?? (nextState === "building"),
+        busy: false,
+      },
+    }));
+  }
 
   const onTabKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>, idx: number) => {
     let nextIdx: number | null = null;
@@ -241,6 +335,8 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
           <ol aria-label="Public board log" className="flex flex-col gap-2">
             {filtered.map((p) => {
               const parsed = humanizeSwarmPost(p.text);
+              const phase: AcquirePhase = acquire[p.seq]?.state ?? "requested";
+              const cardBusy = acquire[p.seq]?.busy ?? false;
               return (
                 <li key={p.seq} className="rounded-lg border border-hairline bg-board/40 p-3">
                   <div className="flex items-center gap-2">
@@ -281,9 +377,42 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
                     </div>
                   ) : null}
                   {p.kind === "tool_request" || /need(s)? (a |the )?(tool|kit|skill|pack)/i.test(p.text) ? (
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      <Button size="xs" variant="outline" onClick={() => onPost?.("@" + p.author + " Approved: install it from the library")}>Install from library</Button>
-                      <Button size="xs" variant="ghost" onClick={() => onPost?.("@" + p.author + " Approved: build this tool")}>Build it</Button>
+                    <div className="mt-2 flex flex-col gap-2" data-tool-acquire-card>
+                      {acquire[p.seq] ? (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Pill
+                            className={
+                              phase === "ready"
+                                ? "bg-pill-active-bg px-2 py-0.5 text-xs text-pill-active-fg"
+                                : phase === "rejected"
+                                  ? "bg-pill-pro-bg px-2 py-0.5 text-xs text-pill-pro-fg"
+                                  : "bg-track px-2 py-0.5 text-xs text-ink-2"
+                            }
+                            data-tool-acquire-state={phase}
+                          >
+                            {ACQUIRE_LABEL[phase]}
+                          </Pill>
+                          <span className="font-mono text-xs text-ink-3">{acquire[p.seq]!.requestId}</span>
+                        </div>
+                      ) : null}
+                      {acquire[p.seq]?.error ? (
+                        <p role="alert" className="text-xs text-pill-pro-fg" data-tool-acquire-error>
+                          {acquire[p.seq]!.error}
+                        </p>
+                      ) : null}
+                      {!acquire[p.seq] || phase === "requested" ? (
+                        <div className="flex flex-wrap gap-2">
+                          <Button size="xs" variant="outline" loading={cardBusy} disabled={cardBusy} onClick={() => void runAcquire(p, "install")}>Install from library</Button>
+                          <Button size="xs" variant="ghost" loading={cardBusy} disabled={cardBusy} onClick={() => void runAcquire(p, "build")}>Build draft</Button>
+                          <Button size="xs" variant="ghost" loading={cardBusy} disabled={cardBusy} onClick={() => void runAcquire(p, "reject")}>Reject</Button>
+                        </div>
+                      ) : phase === "building" ? (
+                        <div className="flex flex-wrap gap-2">
+                          <Button size="xs" variant="outline" loading={cardBusy} disabled={cardBusy} onClick={() => void runAcquire(p, "approve")}>Approve draft</Button>
+                          <Button size="xs" variant="ghost" loading={cardBusy} disabled={cardBusy} onClick={() => void runAcquire(p, "reject")}>Reject</Button>
+                        </div>
+                      ) : null}
+                      <p className="text-xs text-ink-3">Local record only. No scripts, no network, no spend.</p>
                     </div>
                   ) : null}
                 </li>

@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Pill } from "@/components/kibo-ui/pill";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
 import { call, projUrl, type StudyStatus } from "./api";
+import { ShipIntentPanel, ShipReadinessEvidence, type ShipIntentView } from "./ShipIntentPanel";
 import { PublishPanel } from "./PublishPanel";
 import { EconomyBalanceSimCard } from "./EconomyBalanceSimCard";
 import { MonetizationAuditCard } from "./MonetizationAuditCard";
@@ -26,6 +27,14 @@ const SECTIONS: { id: Section; label: string; Icon: typeof Rocket }[] = [
   { id: "assets", label: "Assets", Icon: Images },
   { id: "art", label: "Art & Refs", Icon: Palette },
   { id: "playtests", label: "Playtests", Icon: FlaskConical },
+];
+
+// Primary views: intent -> proposal -> approval -> evidence. Legacy SECTIONS
+// remain as secondary evidence views (existing gates and deep diagnostics).
+const INTENT_VIEWS: ReadonlyArray<{ id: ShipIntentView; label: string; Icon: typeof Rocket }> = [
+  { id: "publish", label: "Publish & manage", Icon: Rocket },
+  { id: "readiness", label: "Readiness", Icon: ShieldCheck },
+  { id: "growth", label: "Growth & ads", Icon: Radio },
 ];
 
 /** The Ship & Monetize surface: readiness autopilot, live-ops control plane, publish readiness, monetization pack, assets, and playtests. */
@@ -53,6 +62,7 @@ export const ShipPanel = memo(function ShipPanel({
   initialSection?: Section;
 }) {
   const [section, setSection] = useState<Section>(initialSection);
+  const [intentView, setIntentView] = useState<ShipIntentView>("publish");
   const [study, setStudy] = useState<StudyStatus | null>(null);
   const [studioCheckBusy, setStudioCheckBusy] = useState<"" | "stage" | "device" | "audio">("");
   const [studioCheckStatus, setStudioCheckStatus] = useState<{ label: string; ok: boolean; detail: string } | null>(null);
@@ -145,6 +155,9 @@ export const ShipPanel = memo(function ShipPanel({
             </Button>
           </div>
         )}
+        <p className="text-sm text-ink-2">
+          No setup steps. Open a project, describe the outcome you want, and approve the agent's proposal.
+        </p>
         <MonetizationPackCard
           place={place ?? null}
           studioOk={studioOk}
@@ -244,6 +257,28 @@ export const ShipPanel = memo(function ShipPanel({
         </SegmentedControl>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto pb-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+          <SegmentedControl aria-label="Ship intent view" size="sm" className="max-w-full flex-wrap">
+            {INTENT_VIEWS.map(({ id, label, Icon }) => (
+              <SegmentedControlItem
+                key={id}
+                data-checked={intentView === id ? "" : undefined}
+                aria-pressed={intentView === id}
+                onClick={() => setIntentView(id)}
+                className="gap-1 max-md:!h-11 max-md:px-2"
+              >
+                <Icon className="size-3.5" strokeWidth={1.5} aria-hidden />
+                <span>{label}</span>
+              </SegmentedControlItem>
+            ))}
+          </SegmentedControl>
+        </div>
+        <ShipIntentPanel projectId={ship.active.id} view={intentView} ship={ship} />
+        {intentView === "publish" && (
+        <details open className="mt-3 flex flex-col gap-3" data-ship-evidence>
+          <summary className="w-fit cursor-pointer rounded-sm px-1 text-xs text-ink-3 outline-none transition hover:text-ink focus-visible:outline-2 focus-visible:outline-focus">
+            Evidence &amp; diagnostics
+          </summary>
         {section === "publish" && (
           <div className="flex flex-col gap-4">
             <ReadinessAutopilot
@@ -257,6 +292,7 @@ export const ShipPanel = memo(function ShipPanel({
               onOpenSettings={onOpenSettings}
               onOpenSection={setSection}
             />
+            <ShipReadinessEvidence projectId={ship.active.id} />
             <MonetizationPackCard
               place={place ?? null}
               studioOk={studioOk}
@@ -362,6 +398,8 @@ export const ShipPanel = memo(function ShipPanel({
             </div>
           )}
         </Suspense>
+        </details>
+        )}
       </div>
     </div>
   );

@@ -224,6 +224,24 @@ type ShellWindow = Window & { openroSetTheme?: (t: string) => void; __OPENRO_WEB
 const noticeKey = (id: string) => "openro-notices:" + id;
 const draftKey = (id: string) => "openro-draft:" + id;
 
+// v1.50.0 — one source of truth for the Model panel and the composer label.
+// Only public ids are stored; no credential value is ever read or displayed.
+const CHAT_MODEL_KEY = "openro-chat-model";
+type ChatModelChoice = { provider: ZengoProviderId; model: "hy4-flash-free"; effort: ReasoningEffort };
+const DEFAULT_CHAT_MODEL: ChatModelChoice = { provider: "opencode-go", model: "hy4-flash-free", effort: "high" };
+const GO_FALLBACK_NOTICE = "Zen is unavailable right now. Switched to Go / local CLI; no credentials were shared.";
+
+function readChatModel(): ChatModelChoice {
+  try {
+    const saved = JSON.parse(localStorage.getItem(CHAT_MODEL_KEY) || "null") as Partial<ChatModelChoice> | null;
+    const provider = saved?.provider === "opencode" || saved?.provider === "opencode-go" ? saved.provider : DEFAULT_CHAT_MODEL.provider;
+    const effort = saved?.effort === "low" || saved?.effort === "medium" || saved?.effort === "high" ? saved.effort : DEFAULT_CHAT_MODEL.effort;
+    return { provider, model: DEFAULT_CHAT_MODEL.model, effort };
+  } catch {
+    return DEFAULT_CHAT_MODEL;
+  }
+}
+
 // Which swarm run belongs to which chat, so a reload or a chat switch shows the right team.
 const SWARM_RUNS_KEY = "openro-swarm-runs";
 function swarmRuns(): Record<string, string> {
@@ -238,6 +256,16 @@ function saveSwarmRun(chatId: string, runId: string) {
     localStorage.setItem(SWARM_RUNS_KEY, JSON.stringify({ ...swarmRuns(), [chatId]: runId }));
   } catch {
     /* storage unavailable: the team still shows until reload */
+  }
+}
+function forgetSwarmRun(chatId: string, runId: string) {
+  try {
+    const runs = swarmRuns();
+    delete runs[chatId];
+    for (const [key, value] of Object.entries(runs)) if (value === runId) delete runs[key];
+    localStorage.setItem(SWARM_RUNS_KEY, JSON.stringify(runs));
+  } catch {
+    /* storage unavailable */
   }
 }
 
@@ -475,6 +503,7 @@ export function App() {
   // Dialogs
   const [startersOpen, setStartersOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [modelPickerOpen, setModelPickerOpen] = useState(false);
   const [snapshotsOpen, setSnapshotsOpen] = useState(false);
   const [toolLibraryOpen, setToolLibraryOpen] = useState(false);
   const [pluginDialogOpen, setPluginDialogOpen] = useState(false);
@@ -528,11 +557,33 @@ export function App() {
 
   // Studio Chat Modes, Proposals & Diffs
   const composerMode: ComposerMode = "swarm";
-  // v1.49.0: live redacted Zen/Go status; fixture is only a fallback for offline/E2E.
+  // v1.50.0: live redacted Zen/Go status; the saved/default choice is one object.
   const [zengoProviders, setZengoProviders] = useState<ZengoProviderStatus[]>([V148_ZENGO_STATUS]);
-  const [zengoProvider, setZengoProvider] = useState<ZengoProviderId>("opencode");
-  const [zengoEffort, setZengoEffort] = useState<ReasoningEffort>("high");
+  const [chatModel, setChatModel] = useState<ChatModelChoice>(readChatModel);
   const [placeResolution, setPlaceResolution] = useState<PlaceResolution | null>(null);
+
+  const persistChatModel = useCallback((next: ChatModelChoice) => {
+    setChatModel(next);
+    try { localStorage.setItem(CHAT_MODEL_KEY, JSON.stringify(next)); } catch { /* storage unavailable */ }
+  }, []);
+  const degradeToGo = useCallback((effort: ReasoningEffort) => {
+    persistChatModel({ provider: "opencode-go", model: DEFAULT_CHAT_MODEL.model, effort });
+    void post("/api/config", { provider: "opencode-go", base_url: "", model_id: DEFAULT_CHAT_MODEL.model }).catch(() => {});
+  }, [persistChatModel]);
+  const applyChatModel = useCallback(async (next: ChatModelChoice): Promise<boolean> => {
+    persistChatModel(next);
+    try {
+      const cfg = await post<{ ok?: boolean }>("/api/config", {
+        provider: next.provider, base_url: "", model_id: next.model,
+      });
+      if (cfg.ok === false) { degradeToGo(next.effort); return false; }
+      await post("/api/zengo/config", { provider: next.provider, model: next.model, effort: next.effort });
+      return true;
+    } catch {
+      degradeToGo(next.effort);
+      return false;
+    }
+  }, [persistChatModel, degradeToGo]);
   const [placeBlueprint, setPlaceBlueprint] = useState<TasteBlueprintSummary | null>(null);
   const [placeThumbs, setPlaceThumbs] = useState<ReferenceThumbnail[]>([]);
   const [placeBusy, setPlaceBusy] = useState(false);
@@ -546,17 +597,18 @@ export function App() {
         }
       })
       .catch(() => {});
-    void read<{ base_url?: string }>("/api/config")
+    void read<{ base_url?: string; model_id?: string }>("/api/config")
       .then((cfg) => {
         if (!alive) return;
-        // The snapshot reports the active OpenAI-shaped provider; the saved
-        // Zen/Go choice is visible in the inference base URL.
-        if (cfg.base_url?.includes("/inference/go/")) setZengoProvider("opencode-go");
-        else if (cfg.base_url?.includes("/inference/openai/")) setZengoProvider("opencode");
+        // Push the resolved single source of truth when the server still names
+        // another model/provider (e.g. Antigravity Hydrogen high).
+        const chosen = readChatModel();
+        const fragment = chosen.provider === "opencode-go" ? "/inference/go/" : "/inference/openai/";
+        if (cfg.model_id !== chosen.model || !cfg.base_url?.includes(fragment)) void applyChatModel(chosen);
       })
       .catch(() => {});
     return () => { alive = false; };
-  }, []);
+  }, [applyChatModel]);
   const analyzePlace = useCallback(async (placeId: string) => {
     setPlaceBusy(true);
     setPlaceError(null);
@@ -589,27 +641,16 @@ export function App() {
       setPlaceBusy(false);
     }
   }, []);
-  const zengoStatus = zengoProviders.find((p) => p.provider === zengoProvider) ?? V148_ZENGO_STATUS;
   const selectZengoProvider = useCallback(async (next: ZengoProviderId) => {
-    setZengoProvider(next);
-    try {
-      const cfg = await post<{ ok?: boolean; error?: string }>("/api/config", {
-        provider: next,
-        base_url: "",
-        model_id: "hy4-flash-free",
-      });
-      if (cfg.ok === false) throw new Error(cfg.error || "config rejected");
-      await post("/api/zengo/config", { provider: next, model: "hy4-flash-free", effort: zengoEffort });
+    if (await applyChatModel({ ...chatModel, provider: next })) {
       toast.success(next === "opencode" ? "Model: Zen / hy4-flash-free" : "Model: Go / hy4-flash-free");
-    } catch {
-      toast.error("Could not switch the Zen/Go model.");
+    } else {
+      toast.info(GO_FALLBACK_NOTICE);
     }
-  }, [zengoEffort]);
+  }, [applyChatModel, chatModel]);
   const selectZengoEffort = useCallback((next: ReasoningEffort) => {
-    setZengoEffort(next);
-    void post("/api/zengo/config", { provider: zengoProvider, model: "hy4-flash-free", effort: next })
-      .catch(() => toast.error("Could not save reasoning effort."));
-  }, [zengoProvider]);
+    void applyChatModel({ ...chatModel, effort: next });
+  }, [applyChatModel, chatModel]);
   const [swarmRunId, setSwarmRunId] = useState<string | null>(() => {
     try {
       return new URLSearchParams(window.location.search).get("id");
@@ -1514,6 +1555,10 @@ export function App() {
     setLatestFileDiffs([]);
     setActiveProposalId(null);
     setContextPaths([]);
+    setSwarmRunId(null);
+    setSwarmBoard(null);
+    setSwarmFocus(undefined);
+    setSwarmBusy(false);
     setMenuOpen(false);
     await refreshAll();
     inputRef.current?.focus();
@@ -1601,7 +1646,12 @@ export function App() {
       } catch {
         /* non-JSON proxy or crash reply */
       }
-      if (r.status === 403 || r.status === 413 || r.status === 415) {
+      const rateLimited = r.status === 429 || (typeof data.error === "string" && /429|rate.?limit/i.test(data.error));
+      if (rateLimited) {
+        // Plain-text notice only: never echo an upstream body that could carry a key.
+        degradeToGo(chatModel.effort);
+        failure = GO_FALLBACK_NOTICE;
+      } else if (r.status === 403 || r.status === 413 || r.status === 415) {
         failure = data.error || "OpenRO did not accept that message.";
       } else if (!r.ok && !((r.status === 502 || r.status === 503) && data.ok === false)) {
         failure = SEND_FAILED;
@@ -1759,16 +1809,34 @@ export function App() {
     else void planDefaultSwarm(task);
   };
 
+  const staleSwarmNotified = useRef<string | null>(null);
+  const clearStaleSwarm = useCallback((id: string) => {
+    if (staleSwarmNotified.current === id) return;
+    staleSwarmNotified.current = id;
+    forgetSwarmRun(activeId || "default", id);
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.get("id") === id) {
+        url.searchParams.delete("id");
+        window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+      }
+    } catch { /* history unavailable */ }
+    setSwarmRunId(null);
+    setSwarmBoard(null);
+    toast.info("That team is no longer available. Describe a goal to start a new one.");
+  }, [activeId]);
+
   const refreshDefaultBoard = useCallback(async (id: string) => {
     try {
-      const res = await read<{ ok?: boolean; board?: unknown }>(
+      const res = await read<{ ok?: boolean; board?: unknown; state?: string }>(
         `/api/swarm/default/board?id=${encodeURIComponent(id)}`,
       );
+      if (res?.state === "absent") { clearStaleSwarm(id); return; }
       if (res?.board) setSwarmBoard(normalizeSwarmBoard(res.board));
     } catch {
       /* keep the last good board */
     }
-  }, []);
+  }, [clearStaleSwarm]);
 
   // Shareable open_board link: load the run directly from ?tab=swarm&id=<run>.
   useEffect(() => {
@@ -1777,11 +1845,12 @@ export function App() {
 
   const tickDefaultSwarm = useCallback(async (id: string) => {
     try {
-      const ticked = await post<{ ok?: boolean }>(
+      const ticked = await post<{ ok?: boolean; state?: string }>(
         `/api/swarm/default/monitor-tick?id=${encodeURIComponent(id)}`,
         {},
       );
-      if (ticked.ok !== true) return;
+      // post() maps a stale-id 404 to ok:false; the tombstone carries state:"absent".
+      if (ticked.state === "absent" || ticked.ok !== true) { clearStaleSwarm(id); return; }
       const fresh = await read<{ board?: unknown }>(
         `/api/swarm/default/board?id=${encodeURIComponent(id)}`,
       );
@@ -1798,7 +1867,7 @@ export function App() {
     } catch {
       /* keep the last good board */
     }
-  }, [refreshDefaultBoard]);
+  }, [clearStaleSwarm, refreshDefaultBoard]);
 
   const dissolveDefaultSwarm = useCallback(async (id: string) => {
     try {
@@ -3505,23 +3574,17 @@ export function App() {
                 </span>
               )}
             </button>
+            <button
+              type="button"
+              aria-pressed={centerTab === "studio"}
+              onClick={() => { setWatchMember(null); setManualTool(null); if (narrow) setBottomDrawerOpen(false); openStudio(); }}
+              className={"relative -mb-px inline-flex h-11 items-center gap-1.5 border-b-2 px-0.5 text-sm font-medium transition " + (centerTab === "studio" ? "border-blue text-ink" : "border-transparent text-ink-2 hover:text-ink")}
+            >
+              <Monitor className="size-3.5 max-sm:hidden" strokeWidth={1.5} aria-hidden />
+              <span>Live view</span>
+            </button>
         </div>
         <div className="ms-auto flex items-center gap-1">
-          <Button
-            variant="ghost"
-            size="xs"
-            aria-pressed={centerTab === "studio"}
-            onClick={() => {
-              setWatchMember(null);
-              setManualTool(null);
-              if (narrow) setBottomDrawerOpen(false);
-              openStudio();
-            }}
-            className={"gap-1 max-md:min-h-11 " + (centerTab === "studio" ? "text-ink" : "text-ink-2 hover:text-ink")}
-          >
-            <Monitor className="size-3.5" strokeWidth={1.5} aria-hidden />
-            <span>Live view</span>
-          </Button>
           <Button
             variant="ghost"
             size="xs"
@@ -3674,6 +3737,7 @@ export function App() {
                 onTick={() => { if (swarmRunId) void tickDefaultSwarm(swarmRunId); else toast.info("Describe a goal in the main chat to start a team."); }}
                 onBounce={(id, note) => { if (swarmRunId) void bounceDefaultBrief(id, note); }}
                 onDissolve={() => { if (swarmRunId) void dissolveDefaultSwarm(swarmRunId); }}
+                projectId={ship.activeId ?? undefined}
               />
             </div>
           ) : centerTab === "assets" ? (
@@ -3821,7 +3885,7 @@ export function App() {
     <main
       aria-label="OpenRO Studio Chat"
       data-ropilot-chat
-      className="flex min-h-0 min-w-0 flex-1 flex-col bg-canvas text-ink"
+      className="flex min-h-0 min-w-0 flex-1 flex-col bg-canvas text-ink xl:w-[26%] xl:flex-none"
     >
       {/* Chat Header */}
       <div className="flex h-12 flex-none items-center justify-between gap-2 px-4 max-md:px-2">
@@ -4034,17 +4098,27 @@ export function App() {
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenToolLibrary={() => setToolLibraryOpen(true)}
         modelSlot={
-          <Popover.Root>
+          <Popover.Root open={modelPickerOpen} onOpenChange={setModelPickerOpen}>
             <Popover.Trigger asChild>
               <Button size="xs" variant="ghost" aria-label="Model and reasoning effort" className="gap-1 text-ink-2 hover:text-ink max-md:min-h-11">
-                <span className="font-mono text-ink">hy4-flash-free</span>
-                <span className="capitalize max-sm:hidden">{zengoEffort}</span>
-                <ChevronDown className="size-3.5" strokeWidth={1.5} aria-hidden />
+                <span aria-hidden className={"size-1.5 shrink-0 rounded-full " + (zengoProviders.find((p) => p.provider === chatModel.provider)?.connected ? "bg-dot-green" : "bg-dot-amber")} />
+                <span className="font-mono text-ink">{chatModel.model}</span>
+                <span className="hidden text-xs capitalize text-ink-3 sm:inline">
+                  {chatModel.provider === "opencode" ? "Zen" : "Go"} · {chatModel.effort}
+                </span>
+                <ChevronDown className="size-3.5 shrink-0 text-icon" strokeWidth={1.5} aria-hidden />
               </Button>
             </Popover.Trigger>
             <Popover.Portal>
-              <Popover.Content side="top" align="end" sideOffset={6} className="z-50 w-[min(92vw,440px)] rounded-dialog shadow-lift outline-none">
-                <ZengoModelPicker status={zengoStatus} provider={zengoProvider} effort={zengoEffort} onProviderChange={(v) => void selectZengoProvider(v)} onEffortChange={selectZengoEffort} />
+              <Popover.Content side="top" align="end" sideOffset={6} className="z-50 w-[min(92vw,440px)] rounded-dialog border border-hairline bg-surface shadow-lift outline-none">
+                <ZengoModelPicker
+                  statuses={zengoProviders}
+                  provider={chatModel.provider}
+                  effort={chatModel.effort}
+                  onProviderChange={(v) => void selectZengoProvider(v)}
+                  onEffortChange={selectZengoEffort}
+                  onClose={() => setModelPickerOpen(false)}
+                />
               </Popover.Content>
             </Popover.Portal>
           </Popover.Root>
@@ -4360,7 +4434,7 @@ export function App() {
               animate={{ opacity: 1, x: 0 }}
               exit={reduceMotion ? { opacity: 0 } : { opacity: 0, x: -6 }}
               transition={reduceMotion ? instant : dialogSpring}
-              className="w-[260px] flex-none border-r border-hairline"
+              className="w-[260px] flex-none border-r border-hairline xl:w-[200px]"
             >
               {leftDockBody}
             </m.div>
@@ -4380,7 +4454,7 @@ export function App() {
                 animate={{ opacity: 1, x: 0 }}
                 exit={reduceMotion ? { opacity: 0 } : { opacity: 0, x: 6 }}
                 transition={reduceMotion ? instant : dialogSpring}
-                className="flex w-[460px] flex-none border-l border-hairline xl:w-[520px]"
+                className="flex w-[460px] flex-none border-l border-hairline xl:w-auto xl:flex-1"
               >
                 {rightWorkbench}
               </m.div>

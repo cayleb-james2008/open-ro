@@ -15,7 +15,15 @@ import { Pill, PillIndicator } from "@/components/kibo-ui/pill";
 import { call, projUrl } from "./ship/api";
 
 type Mode = "character_sheet" | "prop_tool_sheet";
-type Busy = "" | "reference" | "sheet" | "mesh" | "polish" | "qc" | "parity" | "approve" | "reject" | "manifest";
+type Busy = "" | "reference" | "sheet" | "mesh" | "polish" | "qc" | "parity" | "approve" | "reject" | "manifest" | "pipeline";
+type PipelineStep = "sheet" | "validate" | "mesh" | "parity";
+type PipelineState = Record<PipelineStep, "idle" | "running" | "done" | "failed">;
+const PIPELINE_STEPS: { id: PipelineStep; label: string }[] = [
+  { id: "sheet", label: "Sheet" },
+  { id: "validate", label: "Validate" },
+  { id: "mesh", label: "3D" },
+  { id: "parity", label: "Parity" },
+];
 
 type Qc = {
   passed?: boolean;
@@ -248,6 +256,8 @@ export function AssetForgePanel({ projectId }: { projectId?: string | null }) {
   const [manifest, setManifest] = useState("");
   const [busy, setBusy] = useState<Busy>("");
   const [message, setMessage] = useState("");
+  const [pipeline, setPipeline] = useState<PipelineState>({ sheet: "idle", validate: "idle", mesh: "idle", parity: "idle" });
+  const [pipelineError, setPipelineError] = useState("");
   const aliveRef = useRef(true);
 
   const act = useCallback(
@@ -324,21 +334,24 @@ export function AssetForgePanel({ projectId }: { projectId?: string | null }) {
     }
   };
 
+  const sheetTokens = useCallback((): Record<string, unknown> =>
+    mode === "character_sheet"
+      ? { subject, rig, base_sheet: baseSheet || undefined }
+      : {
+          subject,
+          dimensions: {
+            width: Number(dimensions.width) || 0,
+            depth: Number(dimensions.depth) || 0,
+            height: Number(dimensions.height) || 0,
+            unit: "studs",
+          },
+          style_tokens: styleTokens,
+        },
+  [mode, subject, rig, baseSheet, dimensions, styleTokens]);
+
   const generateSheet = async () => {
     setBusy("sheet");
-    const tokens =
-      mode === "character_sheet"
-        ? { subject, rig, base_sheet: baseSheet || undefined }
-        : {
-            subject,
-            dimensions: {
-              width: Number(dimensions.width) || 0,
-              depth: Number(dimensions.depth) || 0,
-              height: Number(dimensions.height) || 0,
-              unit: "studs",
-            },
-            style_tokens: styleTokens,
-          };
+    const tokens = sheetTokens();
     const r = await act<ForgeResponse>("sheet", {
       mode,
       tokens,
@@ -394,38 +407,121 @@ export function AssetForgePanel({ projectId }: { projectId?: string | null }) {
     setBusy("");
   };
 
-  const runParityGate = async () => {
-    setBusy("parity");
+  const fetchParity = useCallback(async (sheet?: string): Promise<boolean> => {
+    if (!slug) return false;
     setParityError("");
     try {
       const r = await call<{ parity?: Parity | null }>(
         projUrl(slug, "/assets/forge/parity_gate"),
-        { asset: assetKey },
+        { asset: assetKey, ...(sheet ? { sheet_path: sheet } : {}) },
         { method: "POST", timeoutMs: 120000 },
       );
-      if (!aliveRef.current) return;
+      if (!aliveRef.current) return false;
       if (!r.ok) {
         setParity(null);
         setParityError(r.httpStatus === 404
           ? "This OpenRO build does not expose forge/parity_gate yet."
           : r.error || "The parity gate could not be evaluated.");
         setMessage("Parity gate unavailable. No scores were reported.");
-        return;
+        return false;
       }
       const result = r.parity ?? (r as unknown as Parity);
       if (!result || typeof result !== "object") {
         setParity(null);
         setParityError("The parity gate returned no result. No scores were reported.");
         setMessage("Parity gate returned no result.");
-        return;
+        return false;
       }
       setParity(result);
       setMessage("Parity gate finished: " + parityVerdict(result).toLowerCase() + ".");
+      return true;
     } catch {
-      if (!aliveRef.current) return;
+      if (!aliveRef.current) return false;
       setParity(null);
       setParityError("Could not reach the parity gate. No scores were reported.");
       setMessage("Could not reach the parity gate.");
+      return false;
+    }
+  }, [slug, assetKey]);
+
+  const runParityGate = async () => {
+    setBusy("parity");
+    await fetchParity();
+    if (aliveRef.current) setBusy("");
+  };
+
+  const runFullPipeline = async () => {
+    if (!slug || busy !== "") return;
+    setBusy("pipeline");
+    setPipelineError("");
+    setPipeline({ sheet: "idle", validate: "idle", mesh: "idle", parity: "idle" });
+    const mark = (id: PipelineStep, state: "running" | "done" | "failed") =>
+      setPipeline((p) => ({ ...p, [id]: state }));
+    const stop = (id: PipelineStep, text: string) => {
+      mark(id, "failed");
+      setPipelineError(text);
+      setMessage(text);
+      if (aliveRef.current) setBusy("");
+    };
+    try {
+      // 1. Deterministic local DRAFT sheet (labelled, never an AI render).
+      mark("sheet", "running");
+      const sheetResult = await act<ForgeResponse>("sheet", {
+        mode,
+        tokens: sheetTokens(),
+        reference: reference || undefined,
+        draft: true,
+      }, 60000);
+      if (!sheetResult?.sheet_path) {
+        stop("sheet", "The draft sheet was not recorded. No further step ran.");
+        return;
+      }
+      setSheetPath(sheetResult.sheet_path);
+      setPrompt(sheetResult.prompt || "");
+      setGenerateRequest(sheetResult.generate_request || null);
+      mark("sheet", "done");
+
+      // 2. The unmodified strict validator. call() reports body ok:false as a
+      // failure, so read the passed field directly to surface the exact reasons.
+      mark("validate", "running");
+      const validation = await call<{ passed?: boolean; reasons?: unknown[]; error?: string }>(
+        projUrl(slug, "/assets/forge/sheet_validate"),
+        { asset: assetKey, sheet_path: sheetResult.sheet_path },
+        { method: "POST", timeoutMs: 120000 },
+      );
+      if (!aliveRef.current) return;
+      if (validation.httpStatus !== 200 || validation.passed !== true) {
+        const reasons = Array.isArray(validation.reasons)
+          ? validation.reasons.map(String).join("; ") : "";
+        const text = reasons
+          ? "Draft sheet failed the strict validator: " + reasons
+          : validation.error || "Draft sheet failed the strict validator. No 3D work was started.";
+        toast.error(text);
+        stop("validate", text);
+        return;
+      }
+      mark("validate", "done");
+
+      // 3. Local ROCm generation. Fails closed with the exact capability error
+      // when the verified stack is absent; no mesh or score is fabricated.
+      mark("mesh", "running");
+      const meshResult = await act<ForgeResponse>("sota3d", {
+        generate: true,
+        sheet_path: sheetResult.sheet_path,
+      }, 300000);
+      if (!meshResult) {
+        stop("mesh", "3D generation was refused. No mesh or parity score was produced.");
+        return;
+      }
+      if (meshResult.mesh) setMesh(meshResult.mesh);
+      mark("mesh", "done");
+
+      // 4. The existing parity_gate path runs the unmodified parity script.
+      mark("parity", "running");
+      const parityOk = await fetchParity(sheetResult.sheet_path);
+      mark("parity", parityOk ? "done" : "failed");
+      if (!parityOk) setPipelineError("The parity gate did not report scores. No result was fabricated.");
+      await refresh();
     } finally {
       if (aliveRef.current) setBusy("");
     }
@@ -515,6 +611,37 @@ export function AssetForgePanel({ projectId }: { projectId?: string | null }) {
           Open a project to assemble a sheet and convert it into a Roblox-safe mesh.
         </div>
       )}
+
+      <fieldset className="flex flex-col gap-2 rounded-card border border-hairline bg-board/35 px-2.5 py-2">
+        <legend className="px-1 text-sm font-medium text-ink">Full Forge pipeline</legend>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button type="button" variant="default" size="xs" onClick={() => void runFullPipeline()}
+            disabled={busy !== "" || !slug || (stage !== "idle" && stage !== "rejected" && stage !== "sheet")}
+            aria-label="Run full Forge pipeline" className="max-md:min-h-11">
+            <Sparkles className="size-3.5" strokeWidth={1.5} aria-hidden />
+            <span>{busy === "pipeline" ? "Running pipeline…" : "Run full Forge pipeline"}</span>
+          </Button>
+          {PIPELINE_STEPS.map((s, i) => (
+            <span key={s.id} className="flex items-center gap-1.5">
+              {i > 0 && <span aria-hidden className="text-ink-2">→</span>}
+              <Badge data-pipeline-step={s.id} data-state={pipeline[s.id]}
+                className={"border-transparent px-2 py-0.5 font-mono text-xs " +
+                  (pipeline[s.id] === "done" ? "bg-pill-active-bg text-pill-active-fg"
+                    : pipeline[s.id] === "failed" ? "bg-pill-pro-bg text-pill-pro-fg"
+                    : pipeline[s.id] === "running" ? "bg-tag-sky-bg text-tag-sky-fg"
+                    : "bg-surface text-ink-2")}>
+                {s.label}
+              </Badge>
+            </span>
+          ))}
+        </div>
+        <p className="text-xs leading-relaxed text-ink-2">
+          Draft sheet (deterministic, labelled DRAFT) → unmodified strict validator → local ROCm generation only when capability is verified → unmodified parity gate. A failed step stops the pipeline; no score is shown unless the gate reports it.
+        </p>
+        {pipelineError && (
+          <p role="alert" className="text-xs leading-relaxed text-pill-pro-fg">{pipelineError}</p>
+        )}
+      </fieldset>
 
       <div className="grid min-h-0 flex-1 gap-2 overflow-y-auto lg:grid-cols-[minmax(260px,0.9fr)_minmax(320px,1.4fr)]">
         <div className="flex flex-col gap-2">
@@ -680,6 +807,11 @@ export function AssetForgePanel({ projectId }: { projectId?: string | null }) {
         <div className="flex min-w-0 flex-col gap-2">
           <fieldset className="flex flex-col gap-2 rounded-card border border-hairline bg-board/35 p-2.5">
             <legend className="px-1 text-sm font-medium text-ink">2. Sheet & prompt</legend>
+            {sheetPath.includes("draft-sheet.png") && (
+              <Badge className="w-fit border-transparent bg-tag-sky-bg px-1.5 py-0.5 text-xs text-tag-sky-fg">
+                DRAFT sheet — deterministic placeholder, validated before any 3D work
+              </Badge>
+            )}
             <div className="aspect-[3/1] w-full overflow-hidden rounded-sm border border-hairline bg-board/50">
               {preview(sheetPath) ? (
                 <img src={preview(sheetPath) || undefined} alt="Orthographic turnaround sheet preview" className="size-full object-contain" />

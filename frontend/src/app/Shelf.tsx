@@ -793,7 +793,7 @@ export const LeftExplorerTree = memo(function LeftExplorerTree({
                             }
                           }}
                           aria-label={`Open ${item.path}`}
-                          className={`h-7 min-w-0 flex-1 justify-start gap-1.5 rounded-sm px-1.5 font-normal max-md:min-h-11 ${
+                          className={`h-7 min-w-0 flex-1 justify-start gap-1.5 truncate rounded-sm px-1.5 font-normal max-md:min-h-11 ${
                             isActive ? "font-medium text-ink" : "text-ink-2 hover:text-ink"
                           }`}
                         >
@@ -875,7 +875,7 @@ export const LeftExplorerTree = memo(function LeftExplorerTree({
                             else onSelectPart(entry.path);
                           }}
                           aria-label={`${entry.isScript ? "Open script" : "Select part"} ${entry.path}`}
-                          className={`h-7 min-w-0 flex-1 justify-start gap-1.5 rounded-sm px-1.5 font-normal max-md:min-h-11 ${
+                          className={`h-7 min-w-0 flex-1 justify-start gap-1.5 truncate rounded-sm px-1.5 font-normal max-md:min-h-11 ${
                             isActive ? "font-medium text-ink" : "text-ink-2 hover:text-ink"
                           }`}
                         >

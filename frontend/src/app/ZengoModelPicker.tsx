@@ -1,5 +1,6 @@
-import { useId, useState } from "react";
-import { Badge } from "@/components/ui/badge";
+import { useMemo } from "react";
+
+import { HermesModelPicker, type PickerGroup, type PickerSelection } from "./HermesModelPicker";
 
 /** Redacted status only. No key, token, secret or credential field is part of this shape. */
 export type ZengoProviderStatus = {
@@ -15,7 +16,7 @@ export type ZengoProviderId = ZengoProviderStatus["provider"];
 const FIXED_MODEL = "hy4-flash-free" as const;
 const PROVIDERS: ReadonlyArray<{ id: ZengoProviderId; label: string; help: string }> = [
   { id: "opencode", label: "Zen", help: "Hosted OpenCode" },
-  { id: "opencode-go", label: "Go", help: "Go provider" },
+  { id: "opencode-go", label: "Go", help: "Local CLI / Go provider" },
 ];
 const EFFORTS: ReadonlyArray<{ id: ReasoningEffort; label: string; help: string }> = [
   { id: "low", label: "Low", help: "Quick answers" },
@@ -24,130 +25,95 @@ const EFFORTS: ReadonlyArray<{ id: ReasoningEffort; label: string; help: string 
 ];
 
 export type ZengoModelPickerProps = {
-  /** Redacted, display-safe status. Pass null when status has not loaded yet. */
-  status: ZengoProviderStatus | null;
-  provider?: ZengoProviderId;
-  effort?: ReasoningEffort;
-  onProviderChange?: (provider: ZengoProviderId) => void;
-  onEffortChange?: (effort: ReasoningEffort) => void;
+  /** All redacted provider statuses from /api/zengo/status. */
+  statuses: readonly ZengoProviderStatus[];
+  provider: ZengoProviderId;
+  effort: ReasoningEffort;
+  onProviderChange: (provider: ZengoProviderId) => void;
+  onEffortChange: (effort: ReasoningEffort) => void;
+  onClose: () => void;
 };
 
-/** Compact model/provider selector for a narrow rail. Never reads credentials. */
+/**
+ * OpenRO adapter for the Hermes-style picker. Builds a grouped, searchable
+ * catalog from redacted provider status only — no credential is read, stored
+ * or displayed. Provider/model and effort selections keep the existing
+ * /api/config + /api/zengo/config callers in App.tsx unchanged.
+ */
 export function ZengoModelPicker({
-  status,
-  provider: providerProp,
-  effort: effortProp,
+  statuses,
+  provider,
+  effort,
   onProviderChange,
   onEffortChange,
+  onClose,
 }: ZengoModelPickerProps) {
-  const baseId = useId();
-  const [localProvider, setLocalProvider] = useState<ZengoProviderId>(status?.provider ?? "opencode");
-  const [localEffort, setLocalEffort] = useState<ReasoningEffort>("high");
-  const provider = providerProp ?? localProvider;
-  const effort = effortProp ?? localEffort;
+  const activeStatus = statuses.find((s) => s.provider === provider);
+  const sourceLabel = activeStatus?.source_label?.trim() || "No source reported";
+  const modelCount = activeStatus?.models?.length ?? 0;
 
-  // Derived only from the redacted shape plus the visible choice. No key/token fields exist here.
-  const connected = status?.connected === true && status.provider === provider;
-  const sourceLabel = status?.source_label?.trim() || "No source reported";
-  const modelCount = status?.models?.length ?? 0;
+  const groups = useMemo<PickerGroup[]>(() => {
+    const providerGroups = PROVIDERS.map((item): PickerGroup => {
+      const status = statuses.find((s) => s.provider === item.id);
+      const listed = (status?.models ?? []).filter((m) => typeof m === "string" && m.trim().length > 0);
+      const models = listed.length ? listed : [FIXED_MODEL];
 
-  const selectProvider = (id: ZengoProviderId) => {
-    setLocalProvider(id);
-    onProviderChange?.(id);
-  };
-  const selectEffort = (id: ReasoningEffort) => {
-    setLocalEffort(id);
-    onEffortChange?.(id);
+      return {
+        id: "provider:" + item.id,
+        heading: item.label,
+        subheading: item.id + " · " + models.length,
+        badge: status?.connected === true
+          ? { label: "Connected", tone: "active", title: "Redacted connection status" }
+          : { label: "Not connected", tone: "warn" },
+        note: item.help,
+        rows: models.map((model) => ({
+          id: item.id + ":" + model,
+          label: model,
+          searchText: model + " " + item.label + " " + item.id + " " + item.help,
+          meta: /-flash\b/i.test(model) ? "Flash" : undefined,
+          badge: /-free\b/i.test(model) ? { label: "Free", tone: "mint" as const } : undefined,
+          current: item.id === provider && model === FIXED_MODEL,
+        })),
+      };
+    });
+
+    providerGroups.push({
+      id: "effort",
+      heading: "Reasoning effort",
+      subheading: "Higher takes longer",
+      rows: EFFORTS.map((item) => ({
+        id: "effort:" + item.id,
+        label: item.label,
+        searchText: item.label + " " + item.help + " reasoning effort",
+        meta: item.help,
+        current: item.id === effort,
+      })),
+    });
+
+    return providerGroups;
+  }, [statuses, provider, effort]);
+
+  const onSelect = (selection: PickerSelection) => {
+    if (selection.groupId === "effort") {
+      const value = selection.rowId.slice("effort:".length);
+      if (value === "low" || value === "medium" || value === "high") onEffortChange(value);
+    } else {
+      const value = selection.rowId.slice(0, selection.rowId.indexOf(":"));
+      if (value === "opencode" || value === "opencode-go") onProviderChange(value);
+    }
+    onClose();
   };
 
   return (
-    <section
-      data-testid="v148-zengo-model-picker"
-      data-v148="zengo-model-picker"
-      aria-labelledby={baseId + "-title"}
-      className="card-stock @container flex min-w-0 flex-col gap-3 p-3"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id={baseId + "-title"} className="font-heading text-ui font-medium text-ink">
-          Model
-        </h2>
-        <Badge
-          role="status"
-          data-testid="v148-connection-badge"
-          className={connected
-            ? "border-transparent bg-pill-active-bg text-pill-active-fg"
-            : "border-hairline bg-board text-ink-2"}
-        >
-          <span
-            aria-hidden
-            className={"size-2 shrink-0 rounded-full " + (connected ? "bg-dot-green" : "bg-dot-amber")}
-          />
-          {connected ? "Connected" : "Not connected"}
-        </Badge>
-      </div>
-
-      <div className="flex min-w-0 flex-wrap gap-x-5 gap-y-3 @min-[480px]:gap-x-6">
-        <fieldset className="min-w-48 flex-1">
-          <legend className="mb-1 text-xs font-medium text-ink-2">Provider</legend>
-          <div className="flex flex-wrap gap-1.5">
-            {PROVIDERS.map((item) => (
-              <label
-                key={item.id}
-                htmlFor={baseId + "-provider-" + item.id}
-                className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-hairline bg-surface px-2.5 text-sm text-ink has-checked:border-focus has-checked:bg-blue-soft focus-within:outline-2 focus-within:outline-focus focus-within:outline-offset-2"
-              >
-                <input
-                  id={baseId + "-provider-" + item.id}
-                  name={baseId + "-provider"}
-                  type="radio"
-                  className="size-3.5 accent-[var(--blue)]"
-                  checked={provider === item.id}
-                  onChange={() => selectProvider(item.id)}
-                />
-                <span>{item.label}</span>
-              </label>
-            ))}
-          </div>
-          <p className="mt-1 text-xs leading-4 text-ink-3">
-            {PROVIDERS.find((item) => item.id === provider)?.help}
-          </p>
-        </fieldset>
-
-        <fieldset className="min-w-48 flex-1">
-          <legend className="mb-1 text-xs font-medium text-ink-2">Reasoning effort</legend>
-          <div className="flex flex-wrap gap-1.5">
-            {EFFORTS.map((item) => (
-              <label
-                key={item.id}
-                htmlFor={baseId + "-effort-" + item.id}
-                className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-hairline bg-surface px-2.5 text-sm text-ink has-checked:border-focus has-checked:bg-blue-soft focus-within:outline-2 focus-within:outline-focus focus-within:outline-offset-2"
-              >
-                <input
-                  id={baseId + "-effort-" + item.id}
-                  name={baseId + "-effort"}
-                  type="radio"
-                  className="size-3.5 accent-[var(--blue)]"
-                  checked={effort === item.id}
-                  onChange={() => selectEffort(item.id)}
-                />
-                <span>{item.label}</span>
-              </label>
-            ))}
-          </div>
-          <p className="mt-1 text-xs leading-4 text-ink-3">
-            {EFFORTS.find((item) => item.id === effort)?.help}. Higher takes longer.
-          </p>
-        </fieldset>
-      </div>
-
-      <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 border-t border-hairline pt-2">
-        <span className="text-xs font-medium text-ink-2">Model</span>
-        <code className="min-w-0 break-all font-mono text-sm tabular-nums text-ink">{FIXED_MODEL}</code>
-        <span className="text-xs text-ink-3">Fixed for this release</span>
-      </div>
-      <p className="text-xs leading-4 text-ink-3">
-        Connection: {sourceLabel}. {modelCount} {modelCount === 1 ? "model" : "models"} available.
-      </p>
-    </section>
+    <HermesModelPicker
+      groups={groups}
+      currentLabel={FIXED_MODEL + " · " + provider + " · " + effort}
+      onSelect={onSelect}
+      onCancel={onClose}
+      footerNote={
+        (activeStatus?.connected === true ? "Connected" : "Not connected")
+        + " · " + sourceLabel + ". " + modelCount + (modelCount === 1 ? " model" : " models") + " available."
+      }
+    />
   );
 }

@@ -6456,11 +6456,17 @@ pub fn verify_studio_device(
     // v1.44.0: prefer genuine direct-framebuffer PNG evidence from OpenRO's
     // private Xvfb. A caller-supplied display is still restricted to the
     // private range by capture_device_png_direct (never the owner's display).
+    // Only a LIVE, OpenRO-owned embedded session may supply a capture display.
+    // An idle manager still reports the default ":99"; using that would let a
+    // pre-existing Xvfb (not owned by this Studio session) masquerade as device
+    // proof. See tests/v142_device_capture.rs fail-closed assertion.
     let embed_display = shared
         .studio_embed
         .try_lock()
         .ok()
-        .and_then(|g| g.state().display);
+        .map(|g| g.state())
+        .filter(|s| s.embedded && s.xvfb_pid.is_some() && s.mcp_connected)
+        .and_then(|s| s.display);
     let direct_display = req
         .get("display")
         .and_then(Value::as_str)
@@ -6717,6 +6723,24 @@ pub fn verify_studio_device(
     }
 
     let mut screenshot_path: Option<String> = None;
+    // v1.50.0 honesty hardening: a frame that does not match the requested
+    // device profile is NOT device proof. Drop it before it can be described
+    // or persisted as evidence (no path, no format, no claim).
+    if let Some(ref bytes) = shot_bytes {
+        let dims = shot_dims.as_ref().map(|d| (d.0, d.1)).unwrap_or((0, 0));
+        let probe = device_capture_info(bytes, dims.0, dims.1, target_w, target_h);
+        if !probe["matches_profile"].as_bool().unwrap_or(false) {
+            direct_error = Some(
+                format!(
+                    "device capture refused: {}; not the required {}x{} device profile",
+                    probe["reason"].as_str().unwrap_or("capture does not match the device profile"),
+                    target_w, target_h
+                ),
+            );
+            shot_bytes = None;
+            shot_dims = None;
+        }
+    }
     let capture_info = match &shot_bytes {
         Some(bytes) => device_capture_info(
             bytes,
@@ -8421,11 +8445,17 @@ pub fn verify_studio_ui_golden(
     };
     let viewport_rect = rect_parse.as_ref().and_then(|r| r.as_ref().ok()).copied();
     let viewport_rect_error = rect_parse.and_then(|r| r.err());
+    // Only a LIVE, OpenRO-owned embedded session may supply a capture display.
+    // An idle manager still reports the default ":99"; using that would let a
+    // pre-existing Xvfb (not owned by this Studio session) masquerade as device
+    // proof. See tests/v142_device_capture.rs fail-closed assertion.
     let embed_display = shared
         .studio_embed
         .try_lock()
         .ok()
-        .and_then(|g| g.state().display);
+        .map(|g| g.state())
+        .filter(|s| s.embedded && s.xvfb_pid.is_some() && s.mcp_connected)
+        .and_then(|s| s.display);
     let direct_display = req
         .get("display")
         .and_then(Value::as_str)

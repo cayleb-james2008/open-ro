@@ -2147,6 +2147,136 @@ fn handle(
         break 'req_done;
     }
 
+    // v1.50.0: agent-driven tool acquisition + standalone Ship dry-run artifacts (local only).
+    {
+        let v150_path = req.path.split_once('?').map(|(p, _)| p).unwrap_or(&req.path);
+        if let Some(rest) = v150_path.strip_prefix("/api/projects/") {
+            if let Some(slug) = rest.strip_suffix("/tool-acquire") {
+                let reply = if req.method != "POST" {
+                    crate::project_api::Reply::err("405 Method Not Allowed", "POST required")
+                } else if !host_allowed(&req.host, &[]) {
+                    crate::project_api::Reply::err("403 Forbidden", "local only")
+                } else {
+                    match serde_json::from_slice::<Value>(&req.body) {
+                        Ok(p) => match resolve_project_dir(shared, slug) {
+                            Some(dir) => {
+                                let tool_id = p.get("tool_id").and_then(Value::as_str).unwrap_or("");
+                                let actor = p.get("actor").and_then(Value::as_str).unwrap_or("");
+                                let at = p.get("at").and_then(Value::as_str).unwrap_or("");
+                                let reason = p.get("reason").and_then(Value::as_str).unwrap_or("owner decision");
+                                let decision = match p.get("decision").and_then(Value::as_str) {
+                                    Some("install") => Some(crate::tool_acquire::Decision::Install),
+                                    Some("build") => Some(crate::tool_acquire::Decision::Build),
+                                    Some("approve") => Some(crate::tool_acquire::Decision::Approve),
+                                    Some("reject") => Some(crate::tool_acquire::Decision::Reject),
+                                    _ => None,
+                                };
+                                match decision {
+                                    None => crate::project_api::Reply::bad("decision must be install, build, approve, or reject"),
+                                    Some(d) => {
+                                        let req_obj = crate::tool_acquire::AcquireRequest {
+                                            tool_id: tool_id.to_string(),
+                                            actor: actor.to_string(),
+                                            at: at.to_string(),
+                                            request_id: p.get("request_id").and_then(Value::as_str).map(str::to_string),
+                                        };
+                                        let outcome = crate::tool_acquire::load_manifest(&dir, ".openro/tool-library.json")
+                                            .map_err(|e| e.to_string())
+                                            .and_then(|m| crate::tool_acquire::start(&dir, &req_obj, &m).map_err(|e| e.to_string()))
+                                            .and_then(|opened| crate::tool_acquire::decide(&dir, &opened.request_id, d, actor, at, reason).map_err(|e| e.to_string()));
+                                        match outcome {
+                                            Ok(rec) => crate::project_api::Reply::ok(json!({
+                                                "request_id": rec.request_id,
+                                                "state": rec.state.as_str(),
+                                                "require_approval": rec.require_approval,
+                                                "artifacts": rec.artifacts,
+                                            })),
+                                            Err(e) => crate::project_api::Reply::bad(e),
+                                        }
+                                    }
+                                }
+                            }
+                            None => crate::project_api::Reply::err("404 Not Found", "project not found"),
+                        },
+                        Err(_) => crate::project_api::Reply::bad("invalid JSON body"),
+                    }
+                };
+                respond_bytes(&mut stream, reply.status, reply.content_type, "no-store", &reply.body);
+                break 'req_done;
+            }
+            if let Some(slug) = rest.strip_suffix("/ship/intents") {
+                let reply = if req.method != "POST" {
+                    crate::project_api::Reply::err("405 Method Not Allowed", "POST required")
+                } else if !host_allowed(&req.host, &[]) {
+                    crate::project_api::Reply::err("403 Forbidden", "local only")
+                } else {
+                    match serde_json::from_slice::<Value>(&req.body) {
+                        Ok(p) => match resolve_project_dir(shared, slug) {
+                            Some(dir) => match crate::ship_intents::propose(&dir, &p) {
+                                Ok(v) => crate::project_api::Reply::ok(v),
+                                Err(e) => crate::project_api::Reply::bad(e),
+                            },
+                            None => crate::project_api::Reply::err("404 Not Found", "project not found"),
+                        },
+                        Err(_) => crate::project_api::Reply::bad("invalid JSON body"),
+                    }
+                };
+                respond_bytes(&mut stream, reply.status, reply.content_type, "no-store", &reply.body);
+                break 'req_done;
+            }
+            if let Some(tail) = rest.strip_suffix("/ship/intents") {
+                let _ = tail;
+            }
+            if let Some(idx) = rest.find("/ship/intents/") {
+                let slug = &rest[..idx];
+                let decision_tail = &rest[idx + "/ship/intents/".len()..];
+                let mut parts = decision_tail.split('/');
+                let proposal_id = parts.next().unwrap_or("");
+                let decision = parts.next().unwrap_or("");
+                if parts.next().is_none() && !proposal_id.is_empty() && matches!(decision, "approve" | "reject") {
+                    let reply = if req.method != "POST" {
+                        crate::project_api::Reply::err("405 Method Not Allowed", "POST required")
+                    } else if !host_allowed(&req.host, &[]) {
+                        crate::project_api::Reply::err("403 Forbidden", "local only")
+                    } else {
+                        match serde_json::from_slice::<Value>(&req.body) {
+                            Ok(p) => match resolve_project_dir(shared, slug) {
+                                Some(dir) => match crate::ship_intents::decide(&dir, proposal_id, decision, &p) {
+                                    Ok(v) => crate::project_api::Reply::ok(v),
+                                    Err(e) => crate::project_api::Reply::bad(e),
+                                },
+                                None => crate::project_api::Reply::err("404 Not Found", "project not found"),
+                            },
+                            Err(_) => crate::project_api::Reply::bad("invalid JSON body"),
+                        }
+                    };
+                    respond_bytes(&mut stream, reply.status, reply.content_type, "no-store", &reply.body);
+                    break 'req_done;
+                }
+            }
+            if let Some(slug) = rest.strip_suffix("/ship/dry-run-artifacts") {
+                let reply = if req.method != "POST" {
+                    crate::project_api::Reply::err("405 Method Not Allowed", "POST required")
+                } else if !host_allowed(&req.host, &[]) {
+                    crate::project_api::Reply::err("403 Forbidden", "local only")
+                } else {
+                    match serde_json::from_slice::<Value>(&req.body) {
+                        Ok(p) => match resolve_project_dir(shared, slug) {
+                            Some(dir) => match crate::ship_artifacts::export_dry_run(&dir, &p) {
+                                Ok(receipt) => crate::project_api::Reply::ok(receipt.to_json()),
+                                Err(e) => crate::project_api::Reply::bad(e.to_string()),
+                            },
+                            None => crate::project_api::Reply::err("404 Not Found", "project not found"),
+                        },
+                        Err(_) => crate::project_api::Reply::bad("invalid JSON body"),
+                    }
+                };
+                respond_bytes(&mut stream, reply.status, reply.content_type, "no-store", &reply.body);
+                break 'req_done;
+            }
+        }
+    }
+
     // v1.41.0: Swarm-by-default — one public board for every chat task.
     if try_route_swarm_default(&mut stream, shared, &req, path, query) {
         break 'req_done;
@@ -11744,6 +11874,37 @@ fn start_swarm_monitor(shared: &Arc<Shared>) {
     });
 }
 
+/// v1.50.0 — a run id missing from the in-memory registry is a stale client
+/// after a daemon restart, not bad input. Answer with a tombstone so the UI
+/// reconciles instead of polling a 404 forever. Genuine validation failures
+/// (missing id, wrong method, bad JSON, non-loopback) still reject as before.
+fn is_stale_swarm_id(id: &str) -> bool {
+    // A restored browser sends either no id or a previously issued "sw-" run id.
+    // Arbitrary ids remain invalid input and keep their 404.
+    if id.is_empty() {
+        return true;
+    }
+    let Some(rest) = id.strip_prefix("sw-") else { return false };
+    !rest.is_empty()
+        && rest.len() <= 64
+        && rest.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
+fn swarm_absent_response(stream: &mut TcpStream, action: &str, id: &str) {
+    let mut body = json!({ "ok": true, "id": id, "state": "absent" });
+    match action {
+        "monitor-tick" => {
+            body["posts"] = json!([]);
+            body["tick"] = json!(0);
+        }
+        "board" => body["board"] = Value::Null,
+        "event" | "bounce" => body["post"] = Value::Null,
+        "dissolve" => body["summary"] = Value::Null,
+        _ => {}
+    }
+    respond_json(stream, "200 OK", &body);
+}
+
 /// v1.41.0 — Swarm-by-default public board. One `SwarmState` per run, loopback-only.
 /// POST /api/swarm/default/plan | /event | /bounce | /monitor-tick | /dissolve
 /// GET  /api/swarm/default/board?id=<run> | /stream?id=<run>
@@ -11850,6 +12011,7 @@ fn try_route_swarm_default(
                         &json!({ "ok": true, "id": id, "board": board_snapshot(state) }),
                     )
                 }
+                None if is_stale_swarm_id(id) => swarm_absent_response(stream, "board", id),
                 None => respond_err(stream, "404 Not Found", "unknown swarm run"),
             }
         }
@@ -11864,7 +12026,11 @@ fn try_route_swarm_default(
             };
             let mut guard = runs.lock().unwrap();
             let Some(state) = guard.get_mut(id) else {
-                respond_err(stream, "404 Not Found", "unknown swarm run");
+                if is_stale_swarm_id(id) {
+                    swarm_absent_response(stream, action, id);
+                } else {
+                    respond_err(stream, "404 Not Found", "unknown swarm run");
+                }
                 return true;
             };
             match action {

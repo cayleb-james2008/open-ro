@@ -1258,10 +1258,12 @@ try {
     check("Undo dialog opens & closes on Escape", true);
   }
 
-  // Exactly three top-level Agents tabs (Studio is folded into Swarm's per-agent Live view).
+  // Owner-directed v1.50.0: four top-level workbench tabs. Live view is its own tab
+  // and follows the currently watched Swarm agent (Studio folded into it).
   const centerTabNames = await p.locator('[aria-label="Studio workbench tab"] button').allTextContents();
-  const threeTabs = ["Swarm", "Assets", "Ship"].every((n) => centerTabNames.some((t) => t.trim().includes(n))) && centerTabNames.length === 3;
-  check("Shell keeps exactly three Agents tabs: Swarm / Assets / Ship", threeTabs, JSON.stringify(centerTabNames.map((t) => t.trim())));
+  const expectedTabs = ["Swarm", "Assets", "Ship", "Live view"];
+  const fourTabs = expectedTabs.every((n) => centerTabNames.some((t) => t.trim().includes(n))) && centerTabNames.length === 4;
+  check("Shell keeps exactly four Agents tabs: Swarm / Assets / Ship / Live view", fourTabs, JSON.stringify(centerTabNames.map((t) => t.trim())));
 
   await openSober(p);
   const cuaSetupRes = await p.evaluate(async () => {

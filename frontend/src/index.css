@@ -198,23 +198,22 @@ progress.openro-progress:indeterminate::-moz-progress-bar {
   }
 }
 
-/* Specular text sheen: calm directional mask sweep on solid ink rather than flashing opacity or gradient text. */
+/* Specular text sheen: calm opacity pulse on solid ink. No hue gradients (unslop gate). */
 .openro-shimmer {
   color: var(--ink);
 }
 @media (prefers-reduced-motion: no-preference) {
   .openro-shimmer {
-    mask-image: linear-gradient(100deg, color-mix(in oklab, var(--ink) 58%, transparent) 0%, color-mix(in oklab, var(--ink) 58%, transparent) 38%, var(--ink) 50%, color-mix(in oklab, var(--ink) 58%, transparent) 62%, color-mix(in oklab, var(--ink) 58%, transparent) 100%);
-    mask-size: 240% 100%;
-    animation: openro-shimmer 2.2s linear infinite;
+    animation: openro-shimmer 2.2s ease-in-out infinite;
   }
 }
 @keyframes openro-shimmer {
-  from {
-    mask-position: 100% 0;
+  0%,
+  100% {
+    opacity: 0.64;
   }
-  to {
-    mask-position: -100% 0;
+  50% {
+    opacity: 1;
   }
 }
 

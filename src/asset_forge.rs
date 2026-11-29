@@ -73,6 +73,11 @@ pub const SOTA_ADAPTER_SCRIPT: &str = include_str!("bin/asset_forge_sota3d.py");
 /// v1.47 Stage 0: pure/local sheet validator (stdlib PNG decode, no network).
 pub const SHEET_VALIDATE_SCRIPT: &str = include_str!("bin/asset_forge_sheet_validate.py");
 pub const SHEET_VALIDATE_SCHEMA: &str = "openro-sheet-validate/v1";
+/// Deterministic local placeholder sheet schema. A draft is never an AI render
+/// and still must pass the unmodified strict validator before any generation.
+pub const DRAFT_SHEET_SCHEMA: &str = "openro-forge-draft-sheet/v1";
+pub const DRAFT_SHEET_LABEL: &str =
+    "DRAFT sheet: deterministic local placeholder, not an AI render; must pass forge/sheet_validate before any 3D generation";
 /// Blocking Stage 0 criterion: corner-sampled foreground fraction must be < 0.25.
 pub const SHEET_CORNER_FRACTION_MAX: f64 = 0.25;
 /// v1.47 Stage 2: cold-review turntable panels are never smaller than 1024px.
@@ -3523,6 +3528,42 @@ pub fn recommend_builder(sheet_analysis: &Value, mode: &str) -> Value {
     })
 }
 
+/// Deterministic, local, offline three-view turnaround placeholder.
+///
+/// DRAFT ONLY: a neutral-background FRONT/SIDE/BACK sheet built from plain
+/// geometry. It never claims to be a generated render and touches no gate;
+/// the unmodified forge/sheet_validate must still pass on its exact bytes
+/// before forge/sota3d may spend generation budget.
+pub fn draft_turnaround_sheet(subject: &str) -> Vec<u8> {
+    let cell = 256u32;
+    let (w, h) = (cell * 3, cell);
+    let bg = [128u8, 128u8, 128u8, 255u8];
+    let mut px = vec![bg; (w * h) as usize];
+    // FNV-1a picks a stable palette: no RNG, no network, no external upload.
+    let mut seed = 2166136261u32;
+    for b in subject.as_bytes() {
+        seed = (seed ^ *b as u32).wrapping_mul(16777619);
+    }
+    let palette = [[40u8, 180, 60], [232, 96, 72], [72, 132, 224]];
+    let colour = palette[(seed as usize) % palette.len()];
+    for view in 0..3u32 {
+        let cx = (view * cell + cell / 2) as i32;
+        let cy = (cell * 3 / 5) as i32;
+        let rx = if view == 1 { 30i32 } else { 48 };
+        let ry = 58i32;
+        for y in 0..h {
+            for x in (view * cell)..((view + 1) * cell) {
+                let dx = x as i32 - cx;
+                let dy = y as i32 - cy;
+                if dx * dx * ry * ry + dy * dy * rx * rx <= rx * rx * ry * ry {
+                    px[(y * w + x) as usize] = [colour[0], colour[1], colour[2], 255];
+                }
+            }
+        }
+    }
+    crate::png_io::encode_rgba(w, h, &px)
+}
+
 /// A stored verdict only counts when it is current, schema-tagged and passes
 /// every Stage 0 criterion. Missing fields fail closed.
 pub fn sheet_verdict_ok(verdict: &Value, sheet_sha: &str) -> bool {
@@ -4256,7 +4297,12 @@ pub fn handle_forge_action(
                     }
                 });
             let prompt = build_sheet_prompt(&mode, &tokens, reference_raw.as_deref())?;
-            ensure_transition(before, ForgeStage::Sheet)?;
+            let draft = body.get("draft").and_then(Value::as_bool).unwrap_or(false);
+            // Re-issuing a labelled draft at the Sheet stage is idempotent.
+            // Every ordinary sheet call keeps the original transition gate.
+            if before != ForgeStage::Sheet || !draft {
+                ensure_transition(before, ForgeStage::Sheet)?;
+            }
 
             let dir = forge_dir(project_dir, &key)?;
             let prompt_path = dir.join("sheet-prompt.txt");
@@ -4272,7 +4318,17 @@ pub fn handle_forge_action(
 
             let mut sha = None;
             let mut sheet_rel = None;
-            if let Some(raw) = body.get("sheet_path").and_then(Value::as_str) {
+            if draft {
+                let dir = forge_dir(project_dir, &key)?;
+                let path = dir.join("draft-sheet.png");
+                let subject = string_field(&tokens, &["subject", "character", "prop", "tool", "map"])
+                    .unwrap_or_default();
+                let bytes = draft_turnaround_sheet(&subject);
+                std::fs::write(&path, &bytes)
+                    .map_err(|e| format!("write draft sheet: {e}"))?;
+                sha = Some(hash_file(&path)?);
+                sheet_rel = Some(rel_to(project_dir, &path));
+            } else if let Some(raw) = body.get("sheet_path").and_then(Value::as_str) {
                 let abs = safe_rel(project_dir, raw).map_err(|e| e.msg)?;
                 if !abs.is_file() {
                     return Err(format!("sheet not found: {raw}"));
@@ -4292,7 +4348,7 @@ pub fn handle_forge_action(
                 before,
                 ForgeStage::Sheet,
                 if sheet_rel.is_some() { "sheet_supplied" } else { "prompt_ready" },
-                json!({ "mode": mode, "path": sheet_rel, "sha256": sha }),
+                json!({ "mode": mode, "path": sheet_rel, "sha256": sha, "draft": draft }),
             );
             let kind = if mode == "prop_tool_sheet" { "prop_sheet" } else { "character_sheet" };
             json!({
@@ -4302,6 +4358,9 @@ pub fn handle_forge_action(
                 "prompt": prompt,
                 "sheet_path": sheet_rel,
                 "sheet_sha256": sha,
+                "draft": draft,
+                "draft_schema": if draft { DRAFT_SHEET_SCHEMA } else { "" },
+                "draft_label": if draft { DRAFT_SHEET_LABEL } else { "" },
                 "prompt_path": rel_to(project_dir, &prompt_path),
                 "hero_prompt": hero_prompt,
                 "hero_prompt_path": rel_to(project_dir, &hero_prompt_path),
@@ -4311,7 +4370,7 @@ pub fn handle_forge_action(
                         "provider": "chatgpt",
                         "kind": kind,
                         "prompt": prompt,
-                        "out_path": format!("{FORGE_REL}/{key}/sheet.png"),
+                        "out_path": sheet_rel.clone().unwrap_or_else(|| format!("{FORGE_REL}/{key}/sheet.png")),
                         "project": project_dir
                             .file_name()
                             .and_then(|s| s.to_str())
