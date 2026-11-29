@@ -4,12 +4,8 @@ import { useEffect, useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import { TextShimmer } from "@/components/ui";
 import { PixelNinja } from "../SwarmWorkspacePanel";
-import type { SwarmBoardSnapshot } from "../SwarmBoard";
+import { humanizeSwarmPost, type SwarmBoardSnapshot } from "../SwarmBoard";
 import { toolLabel, type AgentToolId } from "./AgentToolViewport";
-
-function firstLine(text: string): string {
-  return text.replace(/^@\S+\s*/, "").split("\n")[0].trim();
-}
 
 /** Top of the live view: who you are watching, what tool they are in, and a way back to the board. */
 export function AgentLiveHeader({
@@ -108,26 +104,30 @@ export function LiveSteps({
           </div>
           <ol className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-2">
             {posts.length === 0 && <li className="px-2 py-3 text-sm text-ink-2">No steps yet.</li>}
-            {posts.map((p, i) => (
-              <li key={p.seq}>
-                <button
-                  type="button"
-                  onClick={() => onOpenMember(p.author)}
-                  className={"flex w-full min-w-0 flex-col gap-0.5 rounded-lg px-2.5 py-2 text-left text-sm transition hover:bg-board " + (i === 0 && live ? "bg-board/70" : "")}
-                >
-                  <span className="flex min-w-0 items-baseline gap-1.5">
-                    <span className="font-medium text-ink">@{p.author}</span>
-                    {p.mentions[0] && <span className="truncate text-xs text-ink-3">to @{p.mentions[0]}</span>}
-                    <span className="ms-auto flex-none font-mono text-xs tabular-nums text-ink-3">#{p.seq}</span>
-                  </span>
-                  {i === 0 && live ? (
-                    <TextShimmer className="line-clamp-2">{firstLine(p.text) || p.kind}</TextShimmer>
-                  ) : (
-                    <span className="line-clamp-2 text-ink-2">{firstLine(p.text) || p.kind}</span>
-                  )}
-                </button>
-              </li>
-            ))}
+            {posts.map((p, i) => {
+              const summary = humanizeSwarmPost(p.text).summary || p.kind;
+              return (
+                <li key={p.seq}>
+                  <button
+                    type="button"
+                    title={p.text}
+                    onClick={() => onOpenMember(p.author)}
+                    className={"flex w-full min-w-0 flex-col gap-0.5 rounded-lg px-2.5 py-2 text-left text-sm transition hover:bg-board " + (i === 0 && live ? "bg-board/70" : "")}
+                  >
+                    <span className="flex min-w-0 items-baseline gap-1.5">
+                      <span className="font-medium text-ink">@{p.author}</span>
+                      {p.mentions[0] && <span className="truncate text-xs text-ink-3">to @{p.mentions[0]}</span>}
+                      <span className="ms-auto flex-none font-mono text-xs tabular-nums text-ink-3">#{p.seq}</span>
+                    </span>
+                    {i === 0 && live ? (
+                      <TextShimmer className="line-clamp-2">{summary}</TextShimmer>
+                    ) : (
+                      <span className="line-clamp-2 text-ink-2">{summary}</span>
+                    )}
+                  </button>
+                </li>
+              );
+            })}
           </ol>
         </>
       )}

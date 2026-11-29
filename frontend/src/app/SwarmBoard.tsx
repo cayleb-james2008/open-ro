@@ -65,9 +65,47 @@ const STATUS_LABEL: Record<BriefStatus, string> = {
   verified: "Verified",
 };
 
+export function humanizeSwarmPost(text: string): { summary: string; details: string | null } {
+  const cleaned = text
+    .replace(/^(?:@[A-Za-z0-9_-]+\s+)+/, "")
+    .replace(/^Goal:\s*/i, "")
+    .trim();
+  if (!cleaned) return { summary: "", details: null };
+
+  const briefMatch = cleaned.match(/^Brief\s+[A-Za-z0-9_-]+:\s*(.+)$/is);
+  if (briefMatch) {
+    const firstLine = briefMatch[1].split("\n")[0].trim();
+    const parts = firstLine.split("|").map((s) => s.trim()).filter(Boolean);
+    const title = parts[0] || firstLine;
+    const extra = parts.slice(1).join("\n");
+    const restLines = briefMatch[1].split("\n").slice(1).join("\n").trim();
+    const details = [extra, restLines].filter(Boolean).join("\n") || null;
+    const summary = title.length > 100 ? `Assigned: ${title.slice(0, 99)}…` : `Assigned: ${title}`;
+    return { summary, details };
+  }
+
+  const pipeIdx = cleaned.search(/\s*\|\s*(?:owns|must not touch|done when|verifier):/i);
+  if (pipeIdx > 0) {
+    const head = cleaned.slice(0, pipeIdx).split("\n")[0].trim();
+    const tail = cleaned
+      .slice(pipeIdx)
+      .replace(/^\s*\|\s*/, "")
+      .split("|")
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .join("\n");
+    const summary = head.length > 110 ? `${head.slice(0, 109)}…` : head;
+    return { summary, details: tail || null };
+  }
+
+  const firstLine = cleaned.split("\n")[0].trim();
+  const extraLines = cleaned.split("\n").slice(1).join("\n").trim();
+  const summary = firstLine.length > 110 ? `${firstLine.slice(0, 109)}…` : firstLine;
+  return { summary, details: extraLines || null };
+}
+
 function shortPost(post: SwarmPost): string {
-  const text = post.text.replace(/^@\S+\s*/, "").split("\n")[0].trim();
-  return text.length > 92 ? text.slice(0, 91) + "…" : text || post.kind;
+  return humanizeSwarmPost(post.text).summary || post.kind;
 }
 
 /** Badge with a status tone; the label carries the meaning, not the color alone. */

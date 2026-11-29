@@ -1430,6 +1430,7 @@ export function App() {
 
   const handleSelectPartAndInspect = useCallback((path: string) => {
     setSelectedPath(path);
+    setSelectedScriptPath(null);
     setContextPaths((prev) => (prev.includes(path) ? prev : [...prev, path].slice(-8)));
     if (placeRef.current && placeRef.current !== "error" && path in (placeRef.current.scripts || {})) {
       openCodeDiff(undefined, path);
@@ -3176,6 +3177,40 @@ export function App() {
     [activeId],
   );
 
+  const handleCreateScript = async (rawName: string, target: "server" | "client" | "shared") => {
+    const clean = rawName.trim().replace(/\.luau?$/i, "").replace(/[^A-Za-z0-9_]/g, "") || "NewScript";
+    const projId = shipActiveIdRef.current;
+    const path = projId
+      ? target === "server"
+        ? `src/server/${clean}.server.luau`
+        : target === "client"
+          ? `src/client/${clean}.client.luau`
+          : `src/shared/${clean}.luau`
+      : target === "server"
+        ? `ServerScriptService.${clean}`
+        : target === "client"
+          ? `StarterPlayer.StarterPlayerScripts.${clean}`
+          : `ReplicatedStorage.${clean}`;
+    const source =
+      target === "shared"
+        ? `--!strict\nlocal ${clean} = {}\n\nfunction ${clean}.init()\n\t-- TODO: shared helper\nend\n\nreturn ${clean}\n`
+        : target === "client"
+          ? `--!strict\nlocal Players = game:GetService("Players")\nlocal player = Players.LocalPlayer\n\n-- ${clean} client script\n`
+          : `--!strict\nlocal ReplicatedStorage = game:GetService("ReplicatedStorage")\n\n-- ${clean} server script\n`;
+    await handleSaveScript(path, source);
+    handleOpenScriptInCodeDiff(path);
+  };
+
+  const handleAskAboutPath = (path: string, suggestedPrompt?: string) => {
+    handleAddContextPath(path);
+    if (suggestedPrompt) {
+      setText(suggestedPrompt);
+    }
+    setMobilePane("chat");
+    setMenuOpen(false);
+    requestAnimationFrame(() => inputRef.current?.focus());
+  };
+
   ideShortcutRef.current = {
     selectedPath,
     canRedo,
@@ -3222,36 +3257,6 @@ export function App() {
         </SegmentedControlItem>
       </SegmentedControl>
 
-      <InputGroup className="bg-board/45">
-        <InputGroupAddon align="inline-start" className="ps-2">
-          <Search className="size-3.5 text-icon" strokeWidth={1.5} aria-hidden />
-        </InputGroupAddon>
-        <InputGroupInput
-          type="search"
-          value={fileQuery}
-          onChange={(e) => {
-            setFileQuery(e.target.value);
-            if (e.target.value) setLeftDockTab("explorer");
-          }}
-          aria-label="Filter files"
-          placeholder="Filter files…"
-          className="[&_input]:max-md:!min-h-11 [&_input]:md:!h-8 [&_input]:text-sm"
-        />
-        {fileQuery && (
-          <InputGroupAddon align="inline-end" className="has-[>button]:me-0 pe-1">
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              onClick={() => setFileQuery("")}
-              aria-label="Clear file filter"
-              className="size-6 max-md:size-11"
-            >
-              <X className="size-3.5" strokeWidth={1.5} aria-hidden />
-            </Button>
-          </InputGroupAddon>
-        )}
-      </InputGroup>
-
       {/* Main Dock Scroll Region */}
       {leftDockTab === "explorer" ? (
         <LeftExplorerTree
@@ -3269,11 +3274,24 @@ export function App() {
           scriptMeta={projectWorkspace?.scripts}
           projectMeshes={projectWorkspace?.meshes}
           hasLighting={Boolean(projectWorkspace?.lighting)}
-          onSelectPart={handleSelectPartAndInspect}
+          onSelectPart={(p) => {
+            setSelectedPath(p);
+            setSelectedScriptPath(null);
+          }}
+          onOpenPartProps={handleSelectPartAndInspect}
           onOpenScript={(p) => handleOpenScriptInCodeDiff(p)}
           onAttachContext={handleToggleContextPath}
           onRefreshPlace={() => void refreshPlace()}
           onImportModel={() => modelFileInputRef.current?.click()}
+          onCreateScript={(name, target) => void handleCreateScript(name, target)}
+          onCreatePart={(preset) => void handleCreatePart(preset)}
+          onDuplicatePart={(p) => void handleDuplicatePart(p)}
+          onDeletePart={(p) => void handleDeletePart(p)}
+          onAskAboutPath={handleAskAboutPath}
+          onClearSelection={() => {
+            setSelectedPath(null);
+            setSelectedScriptPath(null);
+          }}
           onSelectLighting={() => {
             setSelectedPath("Lighting");
             setBottomDrawerTab("properties");
@@ -3465,7 +3483,7 @@ export function App() {
               type="button"
               aria-pressed={centerTab === "swarm"}
               onClick={() => { setWatchMember(null); setManualTool(null); setCenterTab("swarm"); }}
-              className={"relative -mb-px inline-flex h-11 items-center gap-1.5 border-b-2 px-0.5 text-sm font-medium transition " + (centerTab === "swarm" ? "border-blue text-ink" : "border-transparent text-ink-2 hover:text-ink")}
+              className={"relative -mb-px inline-flex h-11 items-center gap-1.5 border-b-2 px-0.5 text-sm font-medium transition disabled:pointer-events-none disabled:text-ink-3 " + (centerTab === "swarm" ? "border-blue text-ink" : "border-transparent text-ink-2 hover:text-ink")}
             >
               <Users className="size-3.5 max-sm:hidden" strokeWidth={1.5} aria-hidden />
               <span>Swarm</span>
@@ -3475,7 +3493,7 @@ export function App() {
               type="button"
               aria-pressed={centerTab === "assets"}
               onClick={() => setCenterTab("assets")}
-              className={"relative -mb-px inline-flex h-11 items-center gap-1.5 border-b-2 px-0.5 text-sm font-medium transition " + (centerTab === "assets" ? "border-blue text-ink" : "border-transparent text-ink-2 hover:text-ink")}
+              className={"relative -mb-px inline-flex h-11 items-center gap-1.5 border-b-2 px-0.5 text-sm font-medium transition disabled:pointer-events-none disabled:text-ink-3 " + (centerTab === "assets" ? "border-blue text-ink" : "border-transparent text-ink-2 hover:text-ink")}
             >
               <Images className="size-3.5 max-sm:hidden" strokeWidth={1.5} aria-hidden />
               <span>Assets</span>
@@ -3484,7 +3502,7 @@ export function App() {
               type="button"
               aria-pressed={centerTab === "ship"}
               onClick={() => setCenterTab("ship")}
-              className={"relative -mb-px inline-flex h-11 items-center gap-1.5 border-b-2 px-0.5 text-sm font-medium transition " + (centerTab === "ship" ? "border-blue text-ink" : "border-transparent text-ink-2 hover:text-ink")}
+              className={"relative -mb-px inline-flex h-11 items-center gap-1.5 border-b-2 px-0.5 text-sm font-medium transition disabled:pointer-events-none disabled:text-ink-3 " + (centerTab === "ship" ? "border-blue text-ink" : "border-transparent text-ink-2 hover:text-ink")}
             >
               <ShipIcon className="size-3.5 max-sm:hidden" strokeWidth={1.5} aria-hidden />
               <span>Ship</span>
@@ -3500,7 +3518,12 @@ export function App() {
             variant="ghost"
             size="xs"
             aria-pressed={centerTab === "studio"}
-            onClick={() => { setWatchMember(null); setManualTool(null); openStudio(); }}
+            onClick={() => {
+              setWatchMember(null);
+              setManualTool(null);
+              if (narrow) setBottomDrawerOpen(false);
+              openStudio();
+            }}
             className={"gap-1 max-md:min-h-11 " + (centerTab === "studio" ? "text-ink" : "text-ink-2 hover:text-ink")}
           >
             <Monitor className="size-3.5" strokeWidth={1.5} aria-hidden />
@@ -3882,7 +3905,7 @@ export function App() {
               </span>
               <h3 className="text-title font-medium tracking-tight text-ink">What should we build?</h3>
               <p className="max-w-[520px] text-sm text-ink-2">
-                Describe what you want to build and a team of agents takes it from there. Click any agent in Swarm on the right to watch it live.
+                Describe a Roblox game or pick a starter to build and playtest live.
               </p>
             </div>
 
@@ -3931,7 +3954,7 @@ export function App() {
                     setText(chip.prompt);
                     inputRef.current?.focus();
                   }}
-                  className="border border-hairline bg-surface/75 text-xs font-normal text-ink-2 hover:bg-surface hover:text-ink max-md:min-h-11"
+                  className="border-transparent bg-board/75 text-xs font-normal text-ink-2 hover:bg-board hover:text-ink max-md:min-h-11"
                 >
                   {chip.label}
                 </Button>

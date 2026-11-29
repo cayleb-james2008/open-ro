@@ -34,7 +34,6 @@ import {
   type Row,
   type ScriptFileDiff,
 } from "./data";
-import { BlueprintCard } from "./Blueprints";
 
 const STEP_ICONS = {
   doc: FileCode,
@@ -160,12 +159,12 @@ export function AgentMessage({
   retryDisabled?: boolean;
 }) {
   const { plain: say, raw } = agentText(text, !!bad, !!whole);
-  const needsSummary = !whole && (say.length > 160 || say.includes("\n"));
+  const needsSummary = !whole && (say.length > 240 || say.includes("\n"));
   const shortSay = needsSummary
     ? (() => {
         const firstLine = say.split("\n")[0].trim();
         const sentEnd = firstLine.search(/[.!?](?:\s|$)/);
-        const cut = sentEnd > 24 && sentEnd < 150 ? firstLine.slice(0, sentEnd + 1) : firstLine.slice(0, 148).trimEnd() + "...";
+        const cut = sentEnd > 24 && sentEnd < 220 ? firstLine.slice(0, sentEnd + 1) : firstLine.slice(0, 220).trimEnd() + "...";
         return cut;
       })()
     : say;
@@ -273,21 +272,20 @@ export function BuildTrace({
     }
   }
   const editedFiles = [...editedMap.values()];
-  const visibleEditedFiles = editedFiles.slice(0, 5);
-  const extraEditedFiles = editedFiles.slice(5);
+  const visibleEditedFiles = editedFiles.slice(0, 3);
+  const extraEditedFiles = editedFiles.slice(3);
 
   const renderEditedRow = (f: { path: string; name: string; additions?: number; deletions?: number }) => {
+    const hasDiffCounts = f.additions !== undefined || f.deletions !== undefined;
     const content = (
       <>
         <FileCode className="size-3.5 shrink-0 text-icon" strokeWidth={1.5} aria-hidden />
         <span className="min-w-0 flex-1 truncate font-mono text-xs text-ink">{f.name}</span>
-        {f.additions !== undefined || f.deletions !== undefined ? (
+        {hasDiffCounts && (
           <span className="flex flex-none items-center gap-1.5 font-mono text-xs tabular-nums">
             <span className="text-pill-active-fg">+{f.additions ?? 0}</span>
             <span className="text-pill-pro-fg">-{f.deletions ?? 0}</span>
           </span>
-        ) : (
-          <span className="flex-none text-xs text-ink-3">Saved</span>
         )}
       </>
     );
@@ -299,14 +297,14 @@ export function BuildTrace({
           type="button"
           onClick={() => onOpenScriptDiff(f.path)}
           aria-label={`Open diff for ${f.path}`}
-          className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-xs transition hover:bg-board/50 focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-[-2px] max-md:min-h-11"
+          className="flex w-full cursor-pointer items-center gap-2 px-3 py-1 text-left text-xs transition hover:bg-board/50 focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-[-2px] max-md:min-h-11"
         >
           {content}
         </button>
       );
     }
     return (
-      <div key={f.path} className="flex w-full items-center gap-2 px-3 py-1.5 text-xs">
+      <div key={f.path} className="flex w-full items-center gap-2 px-3 py-1 text-xs">
         {content}
       </div>
     );
@@ -663,7 +661,7 @@ export const ThreadFeed = memo(function ThreadFeed({
   notices,
   pending,
   ideas,
-  builtTitles,
+  builtTitles: _builtTitles,
   canBuild,
   busy,
   buildingIdea,
@@ -749,27 +747,35 @@ export const ThreadFeed = memo(function ThreadFeed({
 
   const flushPitched = (key: string) => {
     if (!pitchedRun.length) return;
-    const cards = pitchedRun;
+    const liveCards = pitchedRun
+      .map((it) => ({ it, live: ideas.find((x) => x.title === it.title) }))
+      .filter((x): x is { it: { title: string; pitch: string }; live: Idea } => Boolean(x.live));
     pitchedRun = [];
+    if (!liveCards.length) return;
     out.push(
-      <div key={key} data-answers="1" className="grid grid-cols-1 items-stretch gap-2.5">
-        {cards.map((it, idx) => {
-          const live = ideas.find((x) => x.title === it.title);
-          const idea: Idea = live ?? { id: `pitched-${idx}`, title: it.title, pitch: it.pitch, skills: [] };
-          const unavailable = live ? undefined : builtTitles.includes(it.title) ? "built" : "offer";
-          return (
-            <BlueprintCard
-              key={`${it.title}-${idx}`}
-              idea={idea}
-              canBuild={canBuild}
-              busy={busy}
-              building={buildingIdea === it.title}
-              unavailable={unavailable}
-              featured={idx === 0 && !unavailable}
-              onBuild={() => live && onBuild(live)}
-            />
-          );
-        })}
+      <div key={key} data-answers="1" className="flex flex-col gap-1.5">
+        {liveCards.map(({ it, live }) => (
+          <div
+            key={live.id}
+            className="flex items-center justify-between gap-2.5 rounded-card border border-hairline bg-surface px-3 py-2"
+          >
+            <div className="min-w-0 flex-1">
+              <span className="block truncate text-xs font-medium text-ink">{it.title}</span>
+              <span className="block truncate text-xs text-ink-2">{plain(live.pitch || it.pitch)}</span>
+            </div>
+            <Button
+              variant="outline"
+              size="xs"
+              loading={buildingIdea === it.title}
+              disabled={!canBuild || busy}
+              onClick={() => onBuild(live)}
+              aria-label={`Build ${it.title} in Studio`}
+              className="shrink-0 max-md:min-h-11"
+            >
+              Add
+            </Button>
+          </div>
+        ))}
       </div>,
     );
   };
@@ -792,6 +798,22 @@ export const ThreadFeed = memo(function ThreadFeed({
     if (it.kind === "user") {
       out.push(<UserPrompt key={`u-${idx}`} text={it.text} fresh={fresh} />);
     } else if (it.kind === "agent") {
+      if (/^Building it now,\s*these are my built-in steps/i.test(it.text)) {
+        return;
+      }
+      if (/^That landed\.\s*Next,\s*I could add:/i.test(it.text)) {
+        let j = idx + 1;
+        let hasLiveFollowUp = false;
+        while (j < items.length && items[j].kind === "idea") {
+          const ideaItem = items[j];
+          if (ideaItem.kind === "idea" && ideas.some((x) => x.title === ideaItem.title)) {
+            hasLiveFollowUp = true;
+            break;
+          }
+          j++;
+        }
+        if (!hasLiveFollowUp) return;
+      }
       const isBad = FAILURE.test(it.text);
       out.push(
         <AgentMessage

@@ -1207,12 +1207,36 @@ try {
   await p.keyboard.press("Escape");
   check("Command palette opens & closes on Escape", true);
 
-  // Explorer search filter
+  // Chats tab keeps only Search chats (no duplicate Filter files); Explorer houses search, kind filters, quick-create & item inspector
+  const leftNav = p.locator('nav[aria-label="Explorer, Chats, and Projects"]');
+  await leftNav.getByRole("button", { name: "Chats", exact: true }).first().click();
+  check("Chats tab omits duplicate Filter files input", (await p.locator('input[placeholder*="Filter files"]').count()) === 0);
+  await leftNav.getByRole("button", { name: /^Explorer/ }).first().click();
+
   const expFilter = p.locator('input[placeholder*="Filter files"]');
+  await expFilter.waitFor({ state: "visible", timeout: 5000 });
   await expFilter.fill("ProcessReceipt");
   await p.waitForTimeout(100);
   await expFilter.fill("");
   check("Explorer search filter clears cleanly", true);
+
+  const explorerFilters = p.locator("[data-explorer-filters]");
+  await explorerFilters.waitFor({ state: "visible", timeout: 5000 });
+  await explorerFilters.getByRole("button", { name: /^Scripts/ }).click();
+  await explorerFilters.getByRole("button", { name: /^All/ }).click();
+  check("Explorer Scripts/Parts filter chips toggle cleanly", true);
+
+  await p.locator("[data-explorer-create]").click();
+  await p.getByRole("button", { name: "Create script" }).waitFor({ state: "visible", timeout: 4000 });
+  await p.keyboard.press("Escape");
+  check("Explorer quick-create menu opens script and part actions", true);
+
+  await p.locator('[data-explorer-path^="Workspace."] button').first().click();
+  const inspector = p.locator("[data-explorer-inspector]");
+  await inspector.waitFor({ state: "visible", timeout: 5000 });
+  const inspectorText = await inspector.innerText();
+  check("Explorer item inspector shows properties and Ask AI", inspectorText.includes("Props") && inspectorText.includes("Ask AI"), inspectorText.slice(0, 80));
+  await p.screenshot({ path: `${OUT}/explorer-inspector-1440-light.png` });
 
   // Export .rbxlx
   await p.locator('button[aria-label="Project export and import menu"]').click();

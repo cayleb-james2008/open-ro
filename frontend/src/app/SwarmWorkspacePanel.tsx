@@ -3,7 +3,7 @@ import { ChevronDown, CircleCheck, Play, Radio, Search } from "lucide-react";
 import { Spinner } from "@/components/ui";
 import { Button } from "@/components/ui/button";
 import { Pill } from "@/components/kibo-ui/pill";
-import type { SwarmBoardSnapshot, SwarmMember } from "./SwarmBoard";
+import { humanizeSwarmPost, type SwarmBoardSnapshot, type SwarmMember } from "./SwarmBoard";
 
 export type SwarmWorkspacePanelProps = {
   snapshot: SwarmBoardSnapshot | null;
@@ -178,7 +178,7 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
             <div className="rounded-xl border border-hairline bg-board/50 p-3">
               <div className="flex items-center gap-2"><Spinner className="size-3.5 text-blue" /><span className="text-xs text-ink-2">Running</span></div>
               <p className="mt-1 text-sm text-ink">{running.title}</p>
-              <p className="mt-1 truncate font-mono text-xs text-ink-3">{running.done_criteria}</p>
+              <p className="mt-1 truncate text-xs text-ink-3">{humanizeSwarmPost(running.done_criteria).summary}</p>
               <div className="mt-2 flex justify-end"><Pill>{running.status === "awaiting_verification" ? "In review" : "In progress"}</Pill></div>
             </div>
           ) : null}
@@ -239,42 +239,56 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
             </form>
           </search>
           <ol aria-label="Public board log" className="flex flex-col gap-2">
-            {filtered.map((p) => (
-              <li key={p.seq} className="rounded-lg border border-hairline bg-board/40 p-3">
-                <div className="flex items-center gap-2">
-                  {p.author !== "human" ? (
-                    <button
-                      type="button"
-                      onClick={() => onWatch?.(p.author)}
-                      aria-label={"Watch " + p.author + " live"}
-                      className="inline-flex items-center gap-2 rounded-md transition hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                    >
-                      <PixelNinja name={p.author} size={26} />
-                      <span className="text-xs font-medium text-ink">{p.author}</span>
-                    </button>
-                  ) : (
-                    <>
-                      <PixelNinja name={p.author} size={26} />
-                      <span className="text-xs font-medium text-ink">{p.author}</span>
-                    </>
+            {filtered.map((p) => {
+              const parsed = humanizeSwarmPost(p.text);
+              return (
+                <li key={p.seq} className="rounded-lg border border-hairline bg-board/40 p-3">
+                  <div className="flex items-center gap-2">
+                    {p.author !== "human" ? (
+                      <button
+                        type="button"
+                        onClick={() => onWatch?.(p.author)}
+                        aria-label={"Watch " + p.author + " live"}
+                        className="inline-flex items-center gap-2 rounded-md transition hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                      >
+                        <PixelNinja name={p.author} size={26} />
+                        <span className="text-xs font-medium text-ink">{p.author}</span>
+                      </button>
+                    ) : (
+                      <>
+                        <PixelNinja name={p.author} size={26} />
+                        <span className="text-xs font-medium text-ink">{p.author}</span>
+                      </>
+                    )}
+                    {p.mentions.length ? <span className="text-xs text-ink-3">→ @{p.mentions.join(" @")}</span> : null}
+                    <span className="ml-auto font-mono text-xs text-ink-3">#{p.seq}{(p as { ts_ms?: number }).ts_ms ? ", " + new Date(Number((p as { ts_ms?: number }).ts_ms)).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}</span>
+                  </div>
+                  <p className="mt-2 whitespace-pre-wrap break-words text-xs leading-5 text-ink-2">{parsed.summary}</p>
+                  {parsed.details && (
+                    <details className="ag-disclosure mt-1.5">
+                      <summary className="inline-flex cursor-pointer items-center gap-1 rounded-sm px-1 text-xs text-ink-3 outline-none transition hover:text-ink focus-visible:outline-2 focus-visible:outline-focus">
+                        <ChevronDown className="ag-chevron size-3 shrink-0" strokeWidth={1.75} aria-hidden />
+                        <span>Scope &amp; rules</span>
+                      </summary>
+                      <pre className="mt-1 whitespace-pre-wrap break-words rounded-sm bg-surface/70 px-2 py-1.5 font-mono text-xs text-ink-3">
+                        {parsed.details}
+                      </pre>
+                    </details>
                   )}
-                  {p.mentions.length ? <span className="text-xs text-ink-3">→ @{p.mentions.join(" @")}</span> : null}
-                  <span className="ml-auto font-mono text-xs text-ink-3">#{p.seq}{(p as { ts_ms?: number }).ts_ms ? ", " + new Date(Number((p as { ts_ms?: number }).ts_ms)).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}</span>
-                </div>
-                <p className="mt-2 whitespace-pre-wrap break-words text-xs leading-5 text-ink-2">{p.text}</p>
-                {p.kind === "question" || /\?\s*$/.test(p.text) ? (
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    <Button size="xs" variant="outline" onClick={() => setDraft("@" + p.author + " ")}>Answer</Button>
-                  </div>
-                ) : null}
-                {p.kind === "tool_request" || /need(s)? (a |the )?(tool|kit|skill|pack)/i.test(p.text) ? (
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    <Button size="xs" variant="outline" onClick={() => onPost?.("@" + p.author + " Approved: install it from the library")}>Install from library</Button>
-                    <Button size="xs" variant="ghost" onClick={() => onPost?.("@" + p.author + " Approved: build this tool")}>Build it</Button>
-                  </div>
-                ) : null}
-              </li>
-            ))}
+                  {p.kind === "question" || /\?\s*$/.test(p.text) ? (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <Button size="xs" variant="outline" onClick={() => setDraft("@" + p.author + " ")}>Answer</Button>
+                    </div>
+                  ) : null}
+                  {p.kind === "tool_request" || /need(s)? (a |the )?(tool|kit|skill|pack)/i.test(p.text) ? (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <Button size="xs" variant="outline" onClick={() => onPost?.("@" + p.author + " Approved: install it from the library")}>Install from library</Button>
+                      <Button size="xs" variant="ghost" onClick={() => onPost?.("@" + p.author + " Approved: build this tool")}>Build it</Button>
+                    </div>
+                  ) : null}
+                </li>
+              );
+            })}
             {!filtered.length ? <li className="rounded-lg border border-hairline p-4 text-center text-xs text-ink-3">No posts yet. Describe what to build in the main chat to start a team.</li> : null}
           </ol>
           <form onSubmit={post} className="flex gap-2"><input aria-label="Message the swarm" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Answer a question or give direction" className="min-w-0 flex-1 rounded-lg border border-hairline bg-board/50 px-3 py-2 text-sm text-ink outline-none" /><Button type="submit" size="sm" disabled={!draft.trim()}>Send to board</Button></form>
