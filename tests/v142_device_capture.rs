@@ -118,7 +118,11 @@ fn live_mock_capture_at_wrong_resolution_is_rejected() {
     assert_eq!(res["screenshot_direct_x11"], false, "{res}");
     let err = res["screenshot_direct_x11_error"].as_str().unwrap_or_default();
     assert!(!err.is_empty(), "missing fail-closed reason: {res}");
-    assert!(err.contains("could not size private Xvfb") || err.contains("not the required"),
+    // Both reasons are honest fail-closed outcomes: the guard may refuse a host
+    // display before a private Xvfb exists, or sizing may fail once one does.
+    assert!(err.contains("could not size private Xvfb")
+                || err.contains("not the required")
+                || err.contains("refusing device capture on host display"),
             "unexpected fail-closed reason: {err}");
     assert_eq!(res["passed"], false, "wrong-resolution capture passed: {res}");
 }
