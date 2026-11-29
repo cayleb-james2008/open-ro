@@ -1,14 +1,27 @@
-/** The running team, shown in the chat: the goal you sent, progress, and the Director's latest word. */
-import { ChevronRight } from "lucide-react";
-import { ProgressBar, TextShimmer } from "@/components/ui";
+/** The running team in Antigravity style: prompt block, live focus phrase, collapsible step checklist. */
+import { useState } from "react";
+import { AlertTriangle, Check, ChevronDown, Circle } from "lucide-react";
+import { Spinner, TextShimmer } from "@/components/ui";
+import { Button } from "@/components/ui/button";
 import { PixelNinja } from "../SwarmWorkspacePanel";
 import type { SwarmBoardSnapshot } from "../SwarmBoard";
 
-export function TeamCard({ snapshot, onOpen }: { snapshot: SwarmBoardSnapshot; onOpen: () => void }) {
+export function TeamCard({
+  snapshot,
+  onOpen,
+  onWatchMember,
+}: {
+  snapshot: SwarmBoardSnapshot;
+  onOpen: () => void;
+  onWatchMember?: (member: string) => void;
+}) {
   const done = snapshot.briefs.filter((b) => b.status === "verified").length;
   const total = snapshot.briefs.length;
-  const working = snapshot.briefs.filter((b) => b.status === "in_progress" || b.status === "awaiting_verification").length;
+  const running = snapshot.briefs.find((b) => b.status === "in_progress" || b.status === "awaiting_verification") ?? null;
+  const latestPost = [...snapshot.posts].reverse().find((p) => p.author !== "human") ?? null;
   const live = !snapshot.dissolved;
+  const [expanded, setExpanded] = useState(live);
+
   // What you said to the team, oldest first, without the board addressing.
   const asked = snapshot.posts
     .filter((p) => p.author === "human")
@@ -18,54 +31,120 @@ export function TeamCard({ snapshot, onOpen }: { snapshot: SwarmBoardSnapshot; o
   return (
     <div className="flex flex-col gap-3" data-team-card>
       {(asked.length ? asked : [snapshot.goal]).map((text, i) => (
-        <p key={i} className="ms-auto max-w-[85%] rounded-2xl bg-track px-4 py-2.5 text-base text-ink">{text}</p>
+        <div
+          key={i}
+          className="w-full rounded-panel border border-hairline bg-board/70 px-3.5 py-2.5 text-sm leading-relaxed text-ink whitespace-pre-wrap [overflow-wrap:anywhere]"
+        >
+          {text}
+        </div>
       ))}
-      <p className="text-sm leading-6 text-ink">
-        {live
-          ? `${snapshot.roster.length} agents are on it, split into ${total} ${total === 1 ? "task" : "tasks"} that never touch the same files. Click any agent in Swarm to watch what it's building live, or open the board to follow its steps.`
-          : "The team finished and every task was checked. Tell me what to build next."}
-      </p>
-      <button
-        type="button"
-        onClick={onOpen}
-        aria-label="Open swarm board"
-        className="flex w-full min-w-0 flex-col overflow-hidden whitespace-nowrap rounded-card border border-hairline bg-surface text-left transition hover:border-ink-3 focus-visible:outline-2 focus-visible:outline-focus"
-      >
-        <span className="flex w-full min-w-0 items-center gap-3 px-3.5 py-2.5">
-          <span className="flex flex-none -space-x-1.5">
-            {snapshot.roster.slice(0, 3).map((m) => (
-              <span key={m.name} className="rounded-md ring-2 ring-surface">
-                <PixelNinja name={m.name} size={26} />
-              </span>
-            ))}
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block truncate whitespace-nowrap text-sm font-medium text-ink">
-              Swarm, {snapshot.roster.length} {snapshot.roster.length === 1 ? "agent" : "agents"}
+
+      {live ? (
+        <div className="flex items-center gap-2 text-xs text-ink-2">
+          <Spinner className="size-3.5 shrink-0 text-ink-2" />
+          <TextShimmer className="min-w-0 flex-1 truncate text-sm font-medium">
+            {running ? running.title : `Running ${snapshot.roster.length} agents`}
+          </TextShimmer>
+        </div>
+      ) : (
+        <div className="flex items-center gap-1.5 text-xs text-ink-2">
+          <Check className="size-3.5 shrink-0 text-dot-green" strokeWidth={2} aria-hidden />
+          <span>Completed {total} {total === 1 ? "task" : "tasks"}</span>
+        </div>
+      )}
+
+      <section className="overflow-hidden rounded-card border border-hairline bg-surface">
+        <div className="flex items-center gap-2 bg-board/35 px-3 py-2">
+          <button
+            type="button"
+            aria-expanded={expanded}
+            onClick={() => setExpanded((v) => !v)}
+            className="inline-flex min-h-8 min-w-0 flex-1 cursor-pointer items-center gap-2 text-left text-xs font-medium text-ink outline-none focus-visible:outline-2 focus-visible:outline-focus max-md:min-h-11"
+          >
+            <ChevronDown
+              className={`size-3.5 shrink-0 text-ink-3 duration-(--dur-swap) ease-(--ease-house) motion-safe:transition-transform ${expanded ? "rotate-0" : "-rotate-90"}`}
+              strokeWidth={1.75}
+              aria-hidden
+            />
+            <span className="flex flex-none -space-x-1">
+              {snapshot.roster.slice(0, 3).map((m) => (
+                <span key={m.name} className="rounded-sm ring-1 ring-surface">
+                  <PixelNinja name={m.name} size={20} />
+                </span>
+              ))}
             </span>
-            {live && working > 0 ? (
-              <TextShimmer className="block truncate whitespace-nowrap text-xs">
-                {done} of {total} tasks done, {working} working
-              </TextShimmer>
-            ) : (
-              <span className="block truncate whitespace-nowrap text-xs text-ink-2">
-                {live ? `${done} of ${total} tasks done` : "Finished, every card verified"}
-              </span>
-            )}
-          </span>
-          <span className="flex-none font-mono text-xs tabular-nums text-ink-2">
-            {done}/{total}
-          </span>
-          <ChevronRight className="size-4 flex-none text-icon" strokeWidth={1.5} aria-hidden />
-        </span>
-        <ProgressBar
-          value={live && total === 0 ? undefined : done}
-          max={Math.max(1, total)}
-          tone={!live ? "success" : "accent"}
-          label="Swarm task progress"
-          className="h-0.5 rounded-none"
-        />
-      </button>
+            <span className="truncate">Swarm steps</span>
+            <span className="flex-none font-mono text-xs tabular-nums text-ink-2">
+              {done}/{total}
+            </span>
+          </button>
+
+          <Button
+            variant="ghost"
+            size="xs"
+            onClick={onOpen}
+            aria-label="Open swarm board"
+            className="h-7 px-2 text-xs text-blue hover:text-ink max-md:min-h-11"
+          >
+            Open board
+          </Button>
+        </div>
+
+        {expanded && snapshot.briefs.length > 0 && (
+          <ol className="m-0 flex list-none flex-col divide-y divide-hairline border-t border-hairline p-0">
+            {snapshot.briefs.map((b) => {
+              const isActive = b.status === "in_progress" || b.status === "awaiting_verification";
+              const isDone = b.status === "verified";
+              const isBounced = b.status === "changes_requested";
+              return (
+                <li key={b.id} className="flex items-center gap-2 px-3 py-1.5 text-xs">
+                  {isDone ? (
+                    <Check className="size-3.5 shrink-0 text-dot-green" strokeWidth={2} aria-hidden />
+                  ) : isActive ? (
+                    <Spinner className="size-3 shrink-0 text-blue" />
+                  ) : isBounced ? (
+                    <AlertTriangle className="size-3 shrink-0 text-dot-amber" strokeWidth={1.75} aria-hidden />
+                  ) : (
+                    <Circle className="size-3 shrink-0 text-ink-3" strokeWidth={1.5} aria-hidden />
+                  )}
+                  <span className={`min-w-0 flex-1 truncate ${isActive ? "font-medium text-ink" : "text-ink-2"}`}>
+                    {b.title}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => (onWatchMember ? onWatchMember(b.owner) : onOpen())}
+                    aria-label={"Watch " + b.owner}
+                    className="flex-none cursor-pointer rounded-sm px-1.5 py-0.5 text-xs text-ink-3 transition hover:bg-board hover:text-ink focus-visible:outline-2 focus-visible:outline-focus max-md:min-h-11"
+                  >
+                    @{b.owner}
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+
+        {live && latestPost && (
+          <div className="flex items-center gap-1.5 border-t border-hairline bg-board/25 px-3 py-1.5 text-xs text-ink-2">
+            <button
+              type="button"
+              onClick={() => (onWatchMember ? onWatchMember(latestPost.author) : onOpen())}
+              className="flex-none cursor-pointer font-medium text-ink hover:underline"
+            >
+              @{latestPost.author}
+            </button>
+            <span className="min-w-0 flex-1 truncate text-ink-3">
+              {latestPost.text.replace(/^@\S+\s*/, "").split("\n")[0].trim()}
+            </span>
+          </div>
+        )}
+      </section>
+
+      {!live && (
+        <p className="text-sm leading-6 text-ink">
+          All {total} {total === 1 ? "task" : "tasks"} finished and verified. Tell me what to build next.
+        </p>
+      )}
     </div>
   );
 }

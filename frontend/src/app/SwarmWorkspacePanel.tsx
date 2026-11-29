@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { ChevronDown, CircleCheck, Play, Radio, Search } from "lucide-react";
-import { ProgressBar, Spinner } from "@/components/ui";
+import { Spinner } from "@/components/ui";
 import { Button } from "@/components/ui/button";
 import { Pill } from "@/components/kibo-ui/pill";
 import type { SwarmBoardSnapshot, SwarmMember } from "./SwarmBoard";
@@ -184,13 +184,6 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
           ) : null}
           <div className="rounded-xl border border-hairline bg-board/50 px-3 py-2.5">
             <div className="flex items-center gap-2 text-xs text-ink-2"><CircleCheck className="size-3.5 text-dot-green" aria-hidden />{verified} of {briefs.length} tasks done<span className="ml-auto">{inReview ? inReview + " in review" : "No reviews open"}</span></div>
-            <ProgressBar
-              value={verified}
-              max={Math.max(1, briefs.length)}
-              tone={briefs.length > 0 && verified === briefs.length ? "success" : "accent"}
-              label="Verified tasks"
-              className="mt-2 h-1"
-            />
           </div>
           <div>
             <p className="mb-2 text-xs font-medium text-ink-2">Ownership cards</p>

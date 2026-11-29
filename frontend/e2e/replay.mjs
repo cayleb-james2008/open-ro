@@ -46,6 +46,7 @@ try {
     .then(() => true, () => false);
   check("Composer message reaches the running team's board", reachedBoard);
   check("Chat shows the running team card", (await page.locator("[data-team-card]").count()) === 1);
+  await page.screenshot({ path: `${E2E_OUT}/gate/swarm-chat-1440-light.png` });
   await page.reload({ waitUntil: "domcontentloaded" });
   const keptTeam = await page
     .locator("[data-team-card]")

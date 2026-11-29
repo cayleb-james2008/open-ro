@@ -19,7 +19,6 @@ import {
 import { Spinner } from "@/components/ui";
 import { Button } from "@/components/ui/button";
 import { Pill } from "@/components/kibo-ui/pill";
-import { Expandable, ExpandableTrigger } from "@/components/ui/expandable";
 import {
   MorphingDialog,
   MorphingDialogClose,
@@ -606,47 +605,28 @@ export function AdaptiveAgentCards({
 
       {/* 4. Compact Collapsible Tool / File Activity Pills */}
       {activities.length > 0 && (
-        <div
-          className="rounded-sm border border-hairline bg-board/40 px-2 py-1"
-          data-adaptive-card="activity"
-        >
-          <Expandable expandDirection="vertical" expandBehavior="push">
-            {({ isExpanded }) => (
-              <>
-                <ExpandableTrigger
-                  aria-label="Toggle tool and file activity"
-                  className="flex min-h-8 w-full cursor-pointer items-center justify-between gap-2 text-left text-xs text-ink-2 outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-focus max-md:min-h-11"
-                >
-                  <span className="inline-flex min-w-0 items-center gap-1.5">
-                    <Wrench className="size-3.5 shrink-0 text-ink-3" strokeWidth={1.5} aria-hidden />
-                    <span className="truncate font-medium text-ink">Tools and files</span>
-                    <Pill className="bg-surface px-1.5 py-0 text-xs text-ink-2">
-                      <span className="font-mono tabular-nums">{activities.length}</span>
-                    </Pill>
-                  </span>
-                  <ChevronDown
-                    className={`size-3.5 shrink-0 text-ink-3 duration-(--dur-swap) ease-(--ease-house) motion-safe:transition-transform ${isExpanded ? "rotate-180" : ""}`}
-                    strokeWidth={1.5}
-                    aria-hidden
-                  />
-                </ExpandableTrigger>
-                {isExpanded && (
-                  <ul className="mt-1.5 flex flex-wrap gap-1.5 border-t border-hairline pt-1.5">
-                    {activities.map((a, idx) => (
-                      <li key={`${a.kind}-${a.detail}-${idx}`} className="max-w-full">
-                        <Pill className="max-w-full gap-1 bg-surface px-2 py-0.5 text-xs text-ink-2">
-                          {activityIcon(a.kind)}
-                          <span className="shrink-0 font-medium text-ink">{a.label}</span>
-                          <span className="truncate font-mono text-ink-3">{a.detail}</span>
-                        </Pill>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </>
-            )}
-          </Expandable>
-        </div>
+        <details className="ag-disclosure" data-adaptive-card="activity">
+          <summary
+            aria-label="Toggle tool and file activity"
+            className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-md px-1 text-xs text-ink-2 outline-none transition hover:bg-board/60 hover:text-ink focus-visible:outline-2 focus-visible:outline-focus max-md:min-h-11"
+          >
+            <ChevronDown className="ag-chevron size-3.5 shrink-0 text-ink-3" strokeWidth={1.5} aria-hidden />
+            <Wrench className="size-3.5 shrink-0 text-ink-3" strokeWidth={1.5} aria-hidden />
+            <span className="truncate font-medium text-ink">Tools and files</span>
+            <span className="font-mono text-xs tabular-nums text-ink-3">{activities.length}</span>
+          </summary>
+          <ul className="ml-2 mt-1.5 flex flex-wrap gap-1.5 border-l border-hairline pl-3">
+            {activities.map((a, idx) => (
+              <li key={`${a.kind}-${a.detail}-${idx}`} className="max-w-full">
+                <Pill className="max-w-full gap-1 bg-board/70 px-2 py-0.5 text-xs text-ink-2">
+                  {activityIcon(a.kind)}
+                  <span className="shrink-0 font-medium text-ink">{a.label}</span>
+                  <span className="truncate font-mono text-ink-3">{a.detail}</span>
+                </Pill>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
     </div>
   );

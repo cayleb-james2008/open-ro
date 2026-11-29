@@ -239,6 +239,37 @@ progress.openro-progress:indeterminate::-moz-progress-bar {
   }
 }
 
+/* Native <details> disclosure accordions for Antigravity-style activity groups & console logs. */
+.ag-disclosure > summary {
+  list-style: none;
+}
+.ag-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+.ag-disclosure > summary .ag-chevron {
+  rotate: -90deg;
+}
+.ag-disclosure[open] > summary .ag-chevron {
+  rotate: 0deg;
+}
+.ag-disclosure::details-content {
+  interpolate-size: allow-keywords;
+  overflow: clip;
+  contain: layout;
+}
+.ag-disclosure:not([open])::details-content {
+  block-size: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ag-disclosure > summary .ag-chevron {
+    transition: rotate var(--dur-swap) var(--ease-house);
+  }
+  .ag-disclosure::details-content {
+    transition: block-size var(--dur-swap) var(--ease-house), content-visibility var(--dur-swap) var(--ease-house);
+    transition-behavior: allow-discrete;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   progress.openro-progress {
     --progress-indeterminate-duration: 10s;

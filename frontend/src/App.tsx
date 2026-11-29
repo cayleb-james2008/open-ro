@@ -3864,7 +3864,7 @@ export function App() {
         ref={threadRef}
         aria-live="polite"
         aria-busy={!chats && !chatsError}
-        className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-2 pb-4 [&>*]:mx-auto [&>*]:w-full [&>*]:max-w-[720px]"
+        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-3 pb-5 [&>*]:mx-auto [&>*]:w-full [&>*]:max-w-[720px]"
       >
         {threadError ? (
           <div role="alert" className="flex flex-col items-start gap-2.5 rounded-card border border-hairline bg-surface p-4">
@@ -3891,14 +3891,14 @@ export function App() {
               {workbenchIdeas.slice(0, 3).map((idea, idx) => (
                 <Button
                   key={idea.id}
-                  variant={idx === 0 ? "default" : "outline"}
+                  variant="outline"
                   size="sm"
                   disabled={!canBuild || busy}
                   onClick={() => void buildIdea(idea)}
                   aria-label={`Build ${idea.title} in Studio`}
                   className="max-md:min-h-11"
                 >
-                  <Hammer className="size-3.5" strokeWidth={1.5} aria-hidden />
+                  <Hammer className={`size-3.5 ${idx === 0 ? "text-blue" : "text-icon"}`} strokeWidth={1.5} aria-hidden />
                   <span>{idea.title}</span>
                 </Button>
               ))}
@@ -3982,6 +3982,11 @@ export function App() {
               setRightDockCollapsed(false);
               setMobilePane("studio");
             }}
+            onWatchMember={(name) => {
+              setWatchMember(name);
+              setManualTool(null);
+              openStudio();
+            }}
           />
         )}
       </div>
@@ -3998,11 +4003,6 @@ export function App() {
         />
       )}
 
-      {/* One-time setup lives beside the chat; the one model control sits in the composer. */}
-      <div className="mx-auto flex w-full max-w-[752px] flex-wrap items-center gap-1.5 px-4 pb-1">
-        <Button size="xs" variant="ghost" onClick={() => setSettingsOpen(true)} className="text-ink-2 max-md:min-h-11">Connect Roblox</Button>
-        <Button size="xs" variant="ghost" onClick={() => setToolLibraryOpen(true)} className="text-ink-2 max-md:min-h-11">Library &amp; tools</Button>
-      </div>
       {/* Docked Chat Composer */}
       <ChatComposer
         text={text}
@@ -4016,6 +4016,8 @@ export function App() {
         pluginSelection={pluginStatus.selection}
         onAddContextPath={handleAddContextPath}
         onRemoveContextPath={handleRemoveContextPath}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenToolLibrary={() => setToolLibraryOpen(true)}
         modelSlot={
           <Popover.Root>
             <Popover.Trigger asChild>

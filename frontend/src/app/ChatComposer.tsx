@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import * as Popover from "@radix-ui/react-popover";
-import { AtSign, Paperclip, Send, Square, Undo2, X } from "lucide-react";
+import { ArrowUp, AtSign, Plus, Plug, Square, Undo2, Wrench, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupTextarea } from "@/components/ui/input-group";
 import { Pill } from "@/components/kibo-ui/pill";
@@ -28,6 +28,8 @@ export const ChatComposer = memo(function ChatComposer({
   pluginSelection,
   onAddContextPath,
   onRemoveContextPath,
+  onOpenSettings,
+  onOpenToolLibrary,
   modelSlot,
   onSubmit,
   onConfirmUndo,
@@ -44,6 +46,8 @@ export const ChatComposer = memo(function ChatComposer({
   pluginSelection: string[];
   onAddContextPath: (path: string) => void;
   onRemoveContextPath: (path: string) => void;
+  onOpenSettings?: () => void;
+  onOpenToolLibrary?: () => void;
   /** The one model control, rendered in the composer's action row. */
   modelSlot?: ReactNode;
   onSubmit: (e: FormEvent) => void;
@@ -58,7 +62,7 @@ export const ChatComposer = memo(function ChatComposer({
     const el = inputRef.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(180, Math.max(72, el.scrollHeight))}px`;
+    el.style.height = `${Math.min(176, Math.max(44, el.scrollHeight))}px`;
   }, [text, inputRef]);
 
   const availablePaths = useMemo(() => {
@@ -96,7 +100,7 @@ export const ChatComposer = memo(function ChatComposer({
         onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
         onDragLeave={() => setDragOver(false)}
         onDrop={(e) => onDrop(e as unknown as DragEvent<HTMLDivElement>)}
-        className={`mx-auto flex w-full max-w-[720px] flex-col gap-1.5 rounded-[20px] border bg-surface p-2.5 transition-[border-color,background-color] duration-(--dur-press) ease-(--ease-house) focus-within:border-focus ${dragOver ? "border-blue bg-blue-soft/30" : "border-hairline"}`}
+        className={`mx-auto flex w-full max-w-[720px] flex-col gap-1 rounded-2xl border bg-surface px-3 pt-2.5 pb-2 transition-[border-color,background-color] duration-(--dur-press) ease-(--ease-house) focus-within:border-focus ${dragOver ? "border-blue bg-blue-soft/30" : "border-hairline"}`}
       >
         {contextPaths.length > 0 && (
           <div className="flex flex-wrap items-center gap-1">
@@ -116,14 +120,14 @@ export const ChatComposer = memo(function ChatComposer({
           <InputGroupTextarea
             id="composer-input"
             ref={inputRef}
-            rows={3}
+            rows={2}
             value={text}
             onChange={(e) => onTextChange(e.target.value)}
             onKeyDown={onKeyDown}
-            placeholder="Describe your game idea or paste reference URLs..."
+            placeholder="Describe your game or @ mention a file…"
             disabled={busy}
             aria-label="Describe your game idea"
-            className="min-h-[56px] max-h-48 resize-none px-2 py-1.5 text-base leading-relaxed"
+            className="min-h-[44px] max-h-44 resize-none px-1 py-1 text-sm leading-6"
           />
         </InputGroup>
 
@@ -140,12 +144,12 @@ export const ChatComposer = memo(function ChatComposer({
         />
 
         {/* Compact Single Footer Row */}
-        <div className="flex flex-wrap items-center justify-between gap-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1">
           <div className="flex min-w-0 items-center gap-1">
             <Popover.Root open={attachOpen} onOpenChange={setAttachOpen}>
               <Popover.Trigger asChild>
-                <Button variant="ghost" size="icon-sm" aria-label="Attach reference or file" className="shrink-0 text-ink-2 hover:text-ink max-md:size-11">
-                  <Paperclip className="size-3.5" strokeWidth={1.5} aria-hidden />
+                <Button variant="ghost" size="icon-sm" aria-label="Attach reference or file" className="shrink-0 rounded-full text-ink-2 hover:text-ink max-md:size-11">
+                  <Plus className="size-4" strokeWidth={1.75} aria-hidden />
                 </Button>
               </Popover.Trigger>
               <Popover.Portal>
@@ -153,6 +157,18 @@ export const ChatComposer = memo(function ChatComposer({
                   <Button variant="outline" size="sm" onClick={() => { fileRef.current?.click(); setAttachOpen(false); }} className="justify-start max-md:min-h-11">
                     Attach reference image…
                   </Button>
+                  {onOpenSettings && (
+                    <Button variant="ghost" size="sm" onClick={() => { setAttachOpen(false); onOpenSettings(); }} className="justify-start text-ink max-md:min-h-11">
+                      <Plug className="size-3.5 text-icon" strokeWidth={1.5} aria-hidden />
+                      Connect Roblox
+                    </Button>
+                  )}
+                  {onOpenToolLibrary && (
+                    <Button variant="ghost" size="sm" onClick={() => { setAttachOpen(false); onOpenToolLibrary(); }} className="justify-start text-ink max-md:min-h-11">
+                      <Wrench className="size-3.5 text-icon" strokeWidth={1.5} aria-hidden />
+                      Library &amp; tools
+                    </Button>
+                  )}
                   {availablePaths.length > 0 && (
                     <div className="flex max-h-40 flex-col gap-1 overflow-y-auto border-t border-hairline pt-1.5">
                       {availablePaths.map((p) => (
@@ -166,9 +182,6 @@ export const ChatComposer = memo(function ChatComposer({
               </Popover.Portal>
             </Popover.Root>
 
-          </div>
-
-          <div className="ml-auto flex items-center gap-1">
             {canUndo && (
               <Button
                 variant="outline"
@@ -181,15 +194,18 @@ export const ChatComposer = memo(function ChatComposer({
                 <span>Undo</span>
               </Button>
             )}
+          </div>
+
+          <div className="ml-auto flex items-center gap-1.5">
             {modelSlot}
 
             {canStop && onStopSwarm && !text.trim() ? (
-              <Button type="button" variant="outline" size="sm" onClick={onStopSwarm} aria-label="Stop" className="shrink-0 gap-1 max-md:min-h-11">
-                <Square className="size-3.5" strokeWidth={1.5} aria-hidden />Stop
+              <Button type="button" variant="outline" size="icon-sm" onClick={onStopSwarm} aria-label="Stop" className="shrink-0 rounded-full max-md:size-11">
+                <Square className="size-3.5 fill-current" strokeWidth={1.5} aria-hidden />
               </Button>
             ) : (
-              <Button type="submit" variant="default" size="sm" disabled={busy || !text.trim()} aria-label="Send" className="shrink-0 gap-1 max-md:min-h-11">
-                <Send className="size-3.5" strokeWidth={1.5} aria-hidden />Send
+              <Button type="submit" variant="default" size="icon-sm" disabled={busy || !text.trim()} aria-label="Send" className="shrink-0 rounded-full max-md:size-11">
+                <ArrowUp className="size-4" strokeWidth={2} aria-hidden />
               </Button>
             )}
           </div>
