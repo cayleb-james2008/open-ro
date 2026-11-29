@@ -40,8 +40,8 @@ fn library_defaults_install_uninstall_configure_0600_and_test() {
     let initial = mgr.list_json();
     assert_eq!(initial["ok"], true);
     let packs = initial["packs"].as_array().expect("packs array");
-    assert_eq!(packs.len(), 9);
-    assert_eq!(initial["prompt_skills_count"], 3);
+    assert_eq!(packs.len(), 10);
+    assert_eq!(initial["prompt_skills_count"], 4);
 
     let default_ids: Vec<&str> = packs
         .iter()
@@ -53,7 +53,8 @@ fn library_defaults_install_uninstall_configure_0600_and_test() {
         vec![
             "roblox-studio-core",
             "blender-3d-pipeline",
-            "roblox-market-taste"
+            "roblox-market-taste",
+            "character-parts-forge"
         ]
     );
     let optional_ids: Vec<&str> = packs

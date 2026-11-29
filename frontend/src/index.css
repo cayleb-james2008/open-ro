@@ -102,6 +102,26 @@ h1, h2, h3 { text-wrap: balance; }
   color: var(--ink);
 }
 
+
+/* Native modal: keep scroll gestures inside the dialog and its backdrop. */
+dialog:modal { overscroll-behavior: contain; }
+dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
+dialog[open] { outline: none; }
+dialog[open]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* Swarm board has two long independent lists; isolate their layout work. */
+.swarm-board-region ol[aria-label="Ownership cards"] > li,
+.swarm-board-region ol[aria-label="Public board log"] > li {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 96px;
+}
+@supports not (content-visibility: auto) {
+  .swarm-board-region ol[aria-label="Ownership cards"] > li,
+  .swarm-board-region ol[aria-label="Public board log"] > li {
+    contain: layout style paint;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   [data-vaul-drawer], [data-vaul-overlay], *, *::before, *::after {
     animation-duration: 0.01ms !important;

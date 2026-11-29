@@ -1,0 +1,225 @@
+/** Live Swarm board: one public log, disjoint ownership cards, bounces and dissolution.
+ * Plain wording only. Theme is Settings-only; this view never renders a theme toggle. */
+import { useId, useState, type FormEvent, type ReactNode } from "react";
+import { CircleCheck, Loader2, Moon, Radio, ShieldAlert } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Pill } from "@/components/kibo-ui/pill";
+
+export type SwarmSize = "small_scoped_fix" | "full_studio";
+export type BriefStatus = "pending" | "in_progress" | "awaiting_verification" | "changes_requested" | "verified";
+export type MemberState = "active" | "sleeping";
+
+export type SwarmBrief = {
+  id: string;
+  title: string;
+  owner: string;
+  role: string;
+  verifier: string;
+  owns: string[];
+  must_not_touch: string[];
+  done_criteria: string;
+  status: BriefStatus;
+  mention_thread: number[];
+  bounce_count: number;
+  wake_pending: boolean;
+};
+
+export type SwarmMember = { name: string; role: string; state: MemberState; cursor_seq: number; current_brief: string | null };
+
+export type SwarmPost = {
+  seq: number;
+  tick: number;
+  author: string;
+  kind: string;
+  text: string;
+  mentions: string[];
+  task_id: string | null;
+  is_done: boolean;
+  is_bounce: boolean;
+};
+
+export type DissolutionSummary = {
+  goal: string;
+  brief_count: number;
+  bounce_total: number;
+  final_seq: number;
+  tick: number;
+};
+
+export type SwarmBoardSnapshot = {
+  goal: string;
+  size: SwarmSize;
+  director: string;
+  posts: SwarmPost[];
+  briefs: SwarmBrief[];
+  roster: SwarmMember[];
+  dissolved: boolean;
+  dissolution: DissolutionSummary | null;
+};
+
+const STATUS_LABEL: Record<BriefStatus, string> = {
+  pending: "Queued",
+  in_progress: "Working",
+  awaiting_verification: "Awaiting check",
+  changes_requested: "Changes requested",
+  verified: "Verified",
+};
+
+function shortPost(post: SwarmPost): string {
+  const text = post.text.replace(/^@\S+\s*/, "").split("\n")[0].trim();
+  return text.length > 92 ? text.slice(0, 91) + "…" : text || post.kind;
+}
+
+/** Badge with a status tone; the label carries the meaning, not the color alone. */
+function Badge({ children, tone }: { children: ReactNode; tone?: "green" | "blue" | "amber" | "muted" }) {
+  const cls =
+    tone === "green" ? "bg-tag-green-bg text-tag-green-fg" :
+    tone === "blue" ? "bg-tag-sky-bg text-tag-sky-fg" :
+    tone === "amber" ? "bg-tag-sky-bg text-tag-sky-fg" :
+    "bg-surface text-ink-2";
+  return <Pill className={"px-2 py-0.5 text-xs " + cls}>{children}</Pill>;
+}
+
+export function SwarmBoard({ snapshot, onPost }: { snapshot: SwarmBoardSnapshot | null; onPost?: (text: string) => void }) {
+  const [draft, setDraft] = useState("");
+  const composerId = useId();
+
+  if (!snapshot) {
+    return <section aria-label="Swarm board" className="p-4 text-sm text-ink-2">No swarm is running yet. Send a chat message to start one.</section>;
+  }
+
+  const { goal, size, briefs, roster, posts, dissolved, dissolution } = snapshot;
+  const verified = briefs.filter((b) => b.status === "verified").length;
+  const bounced = briefs.reduce((n, b) => n + b.bounce_count, 0);
+  const roles = Array.from(new Set(roster.map((m) => m.role))).sort();
+  const statusLine = dissolved
+    ? "Done. " + verified + " of " + briefs.length + " cards verified."
+    : verified + " of " + briefs.length + " cards verified · " + bounced + " change request" + (bounced === 1 ? "" : "s") + " · " + (size === "full_studio" ? "Full studio" : "Focused fix");
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const text = draft.trim();
+    if (!text || dissolved || !onPost) return;
+    onPost(text);
+    setDraft("");
+  };
+
+  return (
+    <section aria-labelledby="swarm-board-title" className="flex flex-col gap-4 p-4" data-swarm-board>
+      <header className="flex flex-col gap-1">
+        <h2 id="swarm-board-title" className="text-base font-semibold text-ink">Swarm board</h2>
+        <p className="text-sm text-ink-2">{goal}</p>
+        <p role="status" aria-live="polite" className="text-xs text-ink-2">{statusLine}</p>
+      </header>
+
+      <div aria-label="Roster" className="flex flex-wrap items-center gap-1.5">
+        {roles.map((role) => {
+          const members = roster.filter((m) => m.role === role);
+          const allAsleep = members.every((m) => m.state === "sleeping");
+          return (
+            <span key="role" className="inline-flex items-center gap-1.5 rounded-chip border border-hairline bg-surface px-2 py-1 text-xs text-ink">
+              <span className="capitalize">{role}</span>
+              <Badge tone={allAsleep ? "muted" : "green"}>{allAsleep ? "Asleep" : "On it"}</Badge>
+            </span>
+          );
+        })}
+      </div>
+
+      <div>
+        <h3 className="mb-2 text-sm font-semibold text-ink">Ownership cards</h3>
+        <ol aria-label="Ownership cards" className="grid gap-2 md:grid-cols-2">
+          {briefs.map((brief) => {
+            const titleId = "swarm-card-" + brief.id;
+            const isVerified = brief.status === "verified";
+            const tone = isVerified ? "green" : brief.status === "changes_requested" ? "amber" : brief.status === "awaiting_verification" ? "blue" : "muted";
+            const ownerState = roster.find((m) => m.name === brief.owner)?.state ?? "sleeping";
+            return (
+              <li key="brief.id" className="rounded-card border border-hairline bg-board/40 p-3">
+                <article aria-labelledby={titleId} className="flex flex-col gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 id={titleId} className="text-sm font-medium text-ink">{brief.title}</h4>
+                    <Badge tone={tone}>{STATUS_LABEL[brief.status]}</Badge>
+                  </div>
+                  <p className="text-xs text-ink-2">
+                    Owner <span className="font-medium text-ink">{brief.owner}</span> · Checker {brief.verifier} ·{" "}
+                    {ownerState === "sleeping" ? <Badge tone="muted">Asleep</Badge> : <Badge tone="blue">Awake</Badge>}
+                  </p>
+                  <dl className="grid gap-1 text-xs text-ink-2">
+                    <div><dt className="inline font-medium text-ink">Owns: </dt><dd className="inline break-all">{brief.owns.join(", ") || "none"}</dd></div>
+                    <div><dt className="inline font-medium text-ink">Must not touch: </dt><dd className="inline break-all">{brief.must_not_touch.join(", ") || "none"}</dd></div>
+                    <div><dt className="inline font-medium text-ink">Done when: </dt><dd className="inline">{brief.done_criteria}</dd></div>
+                  </dl>
+                  {brief.status === "changes_requested" && (
+                    <p className="flex items-center gap-1.5 text-xs text-tag-sky-fg">
+                      <ShieldAlert className="size-3.5 shrink-0" aria-hidden /> Back to {brief.owner} for rework ({brief.bounce_count}).
+                    </p>
+                  )}
+                  {brief.mention_thread.length > 0 && (
+                    <p className="text-xs text-ink-3">{brief.mention_thread.length} mention{brief.mention_thread.length === 1 ? "" : "s"} on the public log.</p>
+                  )}
+                </article>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+
+      <div>
+        <h3 className="mb-2 text-sm font-semibold text-ink">Public board log</h3>
+        <ol aria-label="Public board log" aria-live="polite" className="flex flex-col gap-1.5">
+          {posts.map((post) => (
+            <li key="post.seq" className="rounded-sm border border-hairline bg-board/35 px-2.5 py-2 text-xs">
+              <details>
+                <summary className="flex min-h-8 cursor-pointer list-none items-center gap-2 outline-none focus-visible:ring-2 focus-visible:ring-focus">
+                  <span className="font-mono tabular-nums text-ink-3">{post.seq}</span>
+                  {post.is_bounce ? <ShieldAlert className="size-3.5 shrink-0 text-tag-sky-fg" aria-hidden /> :
+                    post.is_done ? <CircleCheck className="size-3.5 shrink-0 text-dot-green" aria-hidden /> :
+                    post.kind === "wake" ? <Radio className="size-3.5 shrink-0 text-blue" aria-hidden /> :
+                    <Loader2 className="size-3.5 shrink-0 text-ink-3" aria-hidden />}
+                  <span className="min-w-0 flex-1 truncate text-ink">
+                    <span className="font-medium text-ink-2">{post.author}</span> {shortPost(post)}
+                  </span>
+                  {post.mentions.length > 0 && <Badge tone="blue">@{post.mentions.join(" @")}</Badge>}
+                </summary>
+                <p className="mt-1.5 whitespace-pre-wrap break-words border-t border-hairline pt-1.5 text-ink-2">{post.text}</p>
+              </details>
+            </li>
+          ))}
+        </ol>
+      </div>
+
+      {dissolved && dissolution && (
+        <section aria-labelledby="swarm-dissolved-title" className="rounded-card border border-hairline bg-board/40 p-3">
+          <h3 id="swarm-dissolved-title" className="flex items-center gap-1.5 text-sm font-semibold text-ink">
+            <CircleCheck className="size-4 text-dot-green" aria-hidden /> Team closed
+          </h3>
+          <p className="mt-1 text-xs text-ink-2">
+            {dissolution.brief_count} cards verified · {dissolution.bounce_total} change requests · board closed at entry {dissolution.final_seq}.
+          </p>
+        </section>
+      )}
+
+      {onPost && (
+        <form onSubmit={submit} className="flex flex-col gap-1.5">
+          <label htmlFor={composerId} className="text-xs font-medium text-ink">Message the swarm</label>
+          <div className="flex gap-2">
+            <input
+              id={composerId}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              disabled={dissolved}
+              placeholder="Everyone sees this message"
+              className="min-h-10 flex-1 rounded-md border border-hairline bg-surface px-2.5 text-sm text-ink outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:text-ink-3"
+            />
+            <Button type="submit" disabled={dissolved || draft.trim().length === 0}>Send to board</Button>
+          </div>
+          <p className="text-xs text-ink-3">Posts go to the shared board. Mention a role with @ to wake them.</p>
+        </form>
+      )}
+
+      <p className="flex items-center gap-1.5 text-xs text-ink-3">
+        <Moon className="size-3.5 shrink-0" aria-hidden /> Appearance is managed in Settings.
+      </p>
+    </section>
+  );
+}

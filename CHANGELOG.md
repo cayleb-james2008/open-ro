@@ -1,3 +1,51 @@
+## [1.41.0] - 2026-11-28
+
+- Swarm-by-default is backed by real concurrent agents, not a board
+  simulation: the typed plan binds to a Teamwork run, named workers (including
+  standing Tycoon/Growth, Tester, server-side Monitor and Narrator) get public
+  briefs and @mention wakeups, their posts mirror onto the one public board,
+  and human posts/bounces flow back to the workers. A bounded 3-second daemon
+  replaces browser-only monitor ticks. Response adds `team_run_id` and
+  `open_board`.
+- Swarm is now the DEFAULT execution model for every chat task. A typed
+  `src/swarm_default.rs` state machine sizes the team (Director + Worker +
+  Tester for a scoped fix; full seven-role studio with Tycoon, Growth and a
+  Monitor watchdog for a full game), seeds one public board with disjoint
+  ownership briefs, forbids Director/Tester/Monitor writes, appends every
+  bounce/wake/post to that single log, and dissolves only when every card is
+  verified. REST + SSE routes live at `/api/swarm/default/*`. The Swarm tab
+  renders the live board; the Chats dock is the plain-language entry point.
+- Simplified the app shell to one Studio view: Sober. Live Studio embed,
+  Viewport 3D, Code and UI were removed as separate tabs because native Roblox
+  Studio does those jobs better. OpenRO-only work stays reachable: staged diff
+  review opens as a native dialog from the Chats proposal card, and the ScreenGui
+  designer lives under Assets > Screens.
+- Asset Forge ships an agent-native per-part workflow. Characters use a
+  blueprint only (head, hair, shirt, pants, shoes and accessories with stud
+  dimensions, pivots/attachments, palette and isolated hero prompts); no whole
+  character is reconstructed. Props and terrain keep the full image-to-3D path
+  and split into separate MeshParts by deterministic palette clustering.
+  Blueprint/parts actions are reachable over the forge REST routes. The
+  workflow ships as the pre-installed `character-parts-forge` Library pack.
+- Asset Forge single-view 3D fix. A 3-view turnaround is now design reference
+  only; image-to-3D receives one deterministic 3/4-front isolated hero on flat
+  neutral grey at TripoSR `--mc-resolution 256`. `asset_forge_polish.py`
+  preserves vibrant vertex colours (Blender 5.2 `export_vertex_color="ACTIVE"`),
+  weighted normals and a Y=0 pivot with a 4000-triangle game budget. An 8-angle
+  turntable pixel gate rejects pancake slabs, monochrome blobs and fragmented
+  meshes before QC. `MOD.BEVEL` now fires on sharp-box primitives, not organic
+  sculpts. Fixed the image-gen handoff to name the real project and include
+  positive eye-level camera language.
+- Sober hardening: correct `roblox://experiences/start?placeId=` deep link,
+  screenshot rejection of all-black/flat/cursor-only frames, exact-module-id
+  `openro_studio_null` unload on the final stop, and whitespace-tolerant log
+  parsing for hydration counts.
+- `studio/verify-device` no longer writes JPEG bytes as `.png` or accepts a
+  wrong-resolution capture as profile evidence. The response now reports format,
+  real dimensions, `screenshot_matches_profile` and fails closed on mismatch.
+- UI gate updated to the surviving flows: `npm run check:ui` = gate 290/290,
+  replay 16/16 on two consecutive runs.
+
 ## [1.40.0] - 2026-11-28
 
 - Added a first-class **Sober runner** (`src/sober_runner.rs`): a headless/embedded

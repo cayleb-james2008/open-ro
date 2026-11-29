@@ -986,6 +986,7 @@ fn requires_loopback_host(method: &str, clean_path: &str) -> bool {
         || clean_path.starts_with("/api/studio/cua/")
         || clean_path == "/api/projects"
         || clean_path.starts_with("/api/projects/")
+        || clean_path.starts_with("/api/swarm/default/")
         || clean_path == "/api/art"
         || clean_path.starts_with("/api/art/")
         || clean_path == "/api/library/sfx-packs"
@@ -2124,6 +2125,11 @@ fn handle(
             handle_studio_tool(&mut stream, shared, &req, tool_name);
             break 'req_done;
         }
+    }
+
+    // v1.41.0: Swarm-by-default — one public board for every chat task.
+    if try_route_swarm_default(&mut stream, shared, &req, path, query) {
+        break 'req_done;
     }
 
     // v0.11 Projects, project files, git, one-way Studio sync, and Playtest Runner routes.
@@ -7413,7 +7419,8 @@ fn try_route_project_forge(
     let forge_action = segs[3];
     if !matches!(
         forge_action,
-        "reference" | "sheet" | "mesh" | "polish" | "qc" | "status" | "approve" | "reject" | "manifest"
+        "reference" | "sheet" | "blueprint" | "mesh" | "polish" | "parts" | "qc" | "status"
+            | "approve" | "reject" | "manifest"
     ) {
         return false;
     }
@@ -11419,3 +11426,388 @@ fn serve_chunk_asset(stream: &mut TcpStream, req: &Request, name: &str) -> bool 
    override · R9 · guard: the chat list is the primary navigation between a game's build sessions and is used constantly; the phone face collapses the rail to a top bar with a horizontal chat row in this same pass · reason: in OpenRO the rail is the session list, not chrome — the BAR's DIRECTION v1 fixes this shell and familiarity outranks novelty
    override · R1 (borderline) · guard: thread step lines render the build ledger — data returned by the API (skills run, scripts written, verdicts) · reason: mono carries the ledger because the ledger is data; UI labels, pitches and prose stay in the body face
 */
+
+/// v1.41.0 Antigravity-style swarm: the public board is backed by real
+/// Teamwork agents, not a static simulation. These statics are module-level so
+/// the server-side monitor can tick runs without a browser tab being open.
+type SwarmRegistry = Mutex<std::collections::HashMap<String, crate::swarm_default::SwarmState>>;
+static SWARM_RUNS: OnceLock<SwarmRegistry> = OnceLock::new();
+static SWARM_RUN_SEQ: AtomicU64 = AtomicU64::new(1);
+static SWARM_MONITOR_STARTED: AtomicBool = AtomicBool::new(false);
+
+fn swarm_runs() -> &'static SwarmRegistry {
+    SWARM_RUNS.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
+}
+
+/// Bind the typed plan to a real Teamwork run. Briefs are posted publicly with
+/// @mentions, which wakes the corresponding worker threads. Local desktop
+/// direction keeps worktree isolation for authors even though Antigravity's
+/// native default is a shared working copy.
+fn bind_teamwork_run(
+    shared: &Arc<Shared>,
+    task: &str,
+    state: &mut crate::swarm_default::SwarmState,
+    project_id: Option<&str>,
+) {
+    let roles: Vec<Value> = state
+        .plan
+        .roster
+        .iter()
+        .filter(|m| m.role != crate::swarm_default::Role::Director)
+        .map(|m| {
+            let brief = state.plan.briefs.iter().find(|b| {
+                b.owner.eq_ignore_ascii_case(&m.name)
+            });
+            let text = brief.map(|b| {
+                format!(
+                    "Card {}: {} | owns: {} | must not touch: {} | done: {}",
+                    b.id,
+                    b.title,
+                    b.owns.join(", "),
+                    b.must_not_touch.join(", "),
+                    b.done_criteria
+                )
+            }).unwrap_or_else(|| format!("Standing role: {}", m.role.as_str()));
+            json!({ "name": m.name, "role": m.role.as_str(), "brief": text })
+        })
+        .collect();
+    let mut create = json!({ "goal": task, "roles": roles });
+    if let Some(pid) = project_id.filter(|s| !s.trim().is_empty()) {
+        create["project_id"] = json!(pid);
+    }
+    let Some(reply) = crate::teamwork::route(
+        shared,
+        "POST",
+        "/api/teamwork",
+        create.to_string().as_bytes(),
+        true,
+    ) else {
+        return;
+    };
+    if !reply.status.starts_with('2') {
+        return;
+    }
+    let created: Value = serde_json::from_slice(&reply.body).unwrap_or(json!({}));
+    let Some(run_id) = created["run"]["id"].as_str().map(str::to_string) else {
+        return;
+    };
+    state.team_run_id = Some(run_id.clone());
+    for brief in &state.plan.briefs {
+        let text = format!(
+            "@{} [brief] Card {}: {} | owns: {} | done: {}",
+            brief.owner,
+            brief.id,
+            brief.title,
+            brief.owns.join(", "),
+            brief.done_criteria
+        );
+        let _ = crate::teamwork::route(
+            shared,
+            "POST",
+            &format!("/api/teamwork/{run_id}/post"),
+            json!({ "author": "director", "text": text }).to_string().as_bytes(),
+            true,
+        );
+    }
+    start_swarm_monitor(shared);
+}
+
+/// Mirror real worker posts from Teamwork's append-only board onto the one
+/// public Swarm board. Director/human echoes are skipped: they already exist
+/// on the swarm board, and duplicating them would break the single-log rule.
+fn mirror_teamwork_posts(shared: &Arc<Shared>, state: &mut crate::swarm_default::SwarmState) {
+    use crate::swarm_default::{apply_board_event, BoardEvent};
+    let Some(id) = state.team_run_id.clone() else {
+        return;
+    };
+    let path = format!("/api/teamwork/{id}?since={}", state.team_last_seq);
+    let Some(reply) = crate::teamwork::route(shared, "GET", &path, b"", true) else {
+        return;
+    };
+    if !reply.status.starts_with('2') {
+        return;
+    }
+    let detail: Value = serde_json::from_slice(&reply.body).unwrap_or(json!({}));
+    let mut max_seq = state.team_last_seq;
+    if let Some(items) = detail["board"].as_array() {
+        for msg in items {
+            let seq = msg["seq"].as_u64().unwrap_or(0);
+            if seq <= state.team_last_seq {
+                continue;
+            }
+            max_seq = max_seq.max(seq);
+            let author = msg["author"].as_str().unwrap_or("worker");
+            if author.eq_ignore_ascii_case("human") || author.eq_ignore_ascii_case("director") {
+                continue;
+            }
+            let text = msg["text"].as_str().unwrap_or("");
+            let _ = apply_board_event(
+                state,
+                BoardEvent::Post {
+                    author: author.to_string(),
+                    text: text.to_string(),
+                },
+            );
+        }
+    }
+    state.team_last_seq = max_seq;
+}
+
+fn forward_to_teamwork(shared: &Arc<Shared>, state: &crate::swarm_default::SwarmState, text: &str) {
+    let Some(id) = state.team_run_id.as_deref() else {
+        return;
+    };
+    let _ = crate::teamwork::route(
+        shared,
+        "POST",
+        &format!("/api/teamwork/{id}/post"),
+        json!({ "author": "human", "text": text }).to_string().as_bytes(),
+        true,
+    );
+}
+
+/// Antigravity's monitor is a cron-style daemon, not a browser timer. One
+/// bounded thread ticks all live swarms every 3 s; the UI only reads the board.
+fn start_swarm_monitor(shared: &Arc<Shared>) {
+    if SWARM_MONITOR_STARTED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let srv = Arc::clone(shared);
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        let mut guard = swarm_runs().lock().unwrap();
+        for state in guard.values_mut() {
+            if state.dissolved {
+                continue;
+            }
+            mirror_teamwork_posts(&srv, state);
+            crate::swarm_default::monitor_tick(state);
+        }
+    });
+}
+
+/// v1.41.0 — Swarm-by-default public board. One `SwarmState` per run, loopback-only.
+/// POST /api/swarm/default/plan | /event | /bounce | /monitor-tick | /dissolve
+/// GET  /api/swarm/default/board?id=<run> | /stream?id=<run>
+fn try_route_swarm_default(
+    stream: &mut TcpStream,
+    shared: &Arc<Shared>,
+    req: &Request,
+    path: &str,
+    query: &str,
+) -> bool {
+    use crate::swarm_default::{
+        apply_board_event, board_snapshot, bounce_to_author, dissolve_if_complete,
+        monitor_tick, plan_from_chat, plan_to_state, BoardEvent,
+    };
+    let Some(action) = path.strip_prefix("/api/swarm/default/") else {
+        return false;
+    };
+    if !matches!(
+        action,
+        "plan" | "board" | "event" | "bounce" | "monitor-tick" | "dissolve" | "stream"
+    ) {
+        return false;
+    }
+    if !host_allowed(&req.host, &[]) {
+        respond_err(
+            stream,
+            "403 Forbidden",
+            "Swarm board endpoints are only allowed from this machine (loopback)",
+        );
+        return true;
+    }
+    let runs = swarm_runs();
+    let body: Value = if req.body.is_empty() {
+        json!({})
+    } else {
+        match serde_json::from_slice::<Value>(&req.body) {
+            Ok(v) if v.is_object() => v,
+            _ => {
+                respond_err(stream, "400 Bad Request", "invalid JSON body");
+                return true;
+            }
+        }
+    };
+
+    match action {
+        "plan" => {
+            if req.method != "POST" {
+                respond_err(stream, "405 Method Not Allowed", "use POST for /plan");
+                return true;
+            }
+            let Some(task) = body
+                .get("task")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            else {
+                respond_err(stream, "400 Bad Request", "missing non-empty string 'task'");
+                return true;
+            };
+            let mut state = match plan_to_state(plan_from_chat(task)) {
+                Ok(s) => s,
+                Err(e) => {
+                    respond_err(stream, "400 Bad Request", &e.to_string());
+                    return true;
+                }
+            };
+            bind_teamwork_run(
+                shared,
+                task,
+                &mut state,
+                body.get("project_id").and_then(Value::as_str),
+            );
+            let id = format!("sw-{}", SWARM_RUN_SEQ.fetch_add(1, Ordering::Relaxed));
+            let snapshot = board_snapshot(&state);
+            let team_run_id = state.team_run_id.clone();
+            if runs.lock().unwrap().insert(id.clone(), state).is_some() {
+                respond_err(stream, "500 Internal Server Error", "run id collision");
+                return true;
+            }
+            respond_json(stream, "200 OK", &json!({
+                "ok": true,
+                "id": id,
+                "board": snapshot,
+                "team_run_id": team_run_id,
+                "open_board": format!("/?tab=swarm&id={id}"),
+            }));
+        }
+        "board" => {
+            if req.method != "GET" {
+                respond_err(stream, "405 Method Not Allowed", "use GET for /board");
+                return true;
+            }
+            let Some(id) = query_param(query, "id") else {
+                respond_err(stream, "400 Bad Request", "missing ?id=<run>");
+                return true;
+            };
+            let mut guard = runs.lock().unwrap();
+            match guard.get_mut(id) {
+                Some(state) => {
+                    mirror_teamwork_posts(shared, state);
+                    respond_json(
+                        stream,
+                        "200 OK",
+                        &json!({ "ok": true, "id": id, "board": board_snapshot(state) }),
+                    )
+                }
+                None => respond_err(stream, "404 Not Found", "unknown swarm run"),
+            }
+        }
+        "event" | "bounce" | "monitor-tick" | "dissolve" => {
+            if req.method != "POST" {
+                respond_err(stream, "405 Method Not Allowed", "use POST for this endpoint");
+                return true;
+            }
+            let Some(id) = query_param(query, "id") else {
+                respond_err(stream, "400 Bad Request", "missing ?id=<run>");
+                return true;
+            };
+            let mut guard = runs.lock().unwrap();
+            let Some(state) = guard.get_mut(id) else {
+                respond_err(stream, "404 Not Found", "unknown swarm run");
+                return true;
+            };
+            match action {
+                "event" => {
+                    let event: BoardEvent = match serde_json::from_value(body) {
+                        Ok(v) => v,
+                        Err(e) => {
+                            respond_err(stream, "400 Bad Request", &format!("invalid BoardEvent: {e}"));
+                            return true;
+                        }
+                    };
+                    let forward = match &event {
+                        BoardEvent::Post { text, .. } => Some(text.clone()),
+                        _ => None,
+                    };
+                    match apply_board_event(state, event) {
+                        Ok(post) => {
+                            if let Some(text) = forward {
+                                forward_to_teamwork(shared, state, &text);
+                            }
+                            respond_json(stream, "200 OK", &json!({ "ok": true, "post": post }))
+                        }
+                        Err(e) => respond_err(stream, "400 Bad Request", &e.to_string()),
+                    }
+                }
+                "bounce" => {
+                    let task_id = body.get("task_id").and_then(Value::as_str).unwrap_or("");
+                    let reason = body.get("reason").and_then(Value::as_str).unwrap_or("");
+                    match bounce_to_author(state, task_id, reason) {
+                        Ok(post) => {
+                            let text = post.text.clone();
+                            forward_to_teamwork(shared, state, &text);
+                            respond_json(stream, "200 OK", &json!({ "ok": true, "post": post }))
+                        }
+                        Err(e) => respond_err(stream, "400 Bad Request", &e.to_string()),
+                    }
+                }
+                "monitor-tick" => {
+                    let posts = monitor_tick(state);
+                    respond_json(
+                        stream,
+                        "200 OK",
+                        &json!({ "ok": true, "posts": posts, "tick": state.tick }),
+                    )
+                }
+                "dissolve" => respond_json(
+                    stream,
+                    "200 OK",
+                    &json!({ "ok": true, "summary": dissolve_if_complete(state) }),
+                ),
+                _ => unreachable!(),
+            }
+        }
+        "stream" => {
+            if req.method != "GET" {
+                respond_err(stream, "405 Method Not Allowed", "use GET for /stream");
+                return true;
+            }
+            let Some(id) = query_param(query, "id") else {
+                respond_err(stream, "400 Bad Request", "missing ?id=<run>");
+                return true;
+            };
+            if !runs.lock().unwrap().contains_key(id) {
+                respond_err(stream, "404 Not Found", "unknown swarm run");
+                return true;
+            }
+            let header = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\nX-Accel-Buffering: no\r\n\r\n";
+            if stream.write_all(header.as_bytes()).is_err() {
+                return true;
+            }
+            let mut last_seq = 0u64;
+            let mut last_status = String::new();
+            for _ in 0..120 {
+                let payload = {
+                    let mut guard = runs.lock().unwrap();
+                    guard.get_mut(id).map(|s| {
+                        mirror_teamwork_posts(shared, s);
+                        (board_snapshot(s), s.log.last().map(|p| p.seq).unwrap_or(0))
+                    })
+                };
+                let Some((snapshot, seq)) = payload else { break };
+                let status_key = format!(
+                    "{}:{}",
+                    seq,
+                    snapshot.briefs.iter().map(|b| format!("{:?}", b.status)).collect::<Vec<_>>().join(",")
+                );
+                if seq != last_seq || status_key != last_status || snapshot.dissolved {
+                    let data = serde_json::to_string(&snapshot).unwrap_or_else(|_| "{}".into());
+                    let frame = format!("event: board\ndata: {data}\n\n");
+                    if stream.write_all(frame.as_bytes()).is_err() {
+                        break;
+                    }
+                    let _ = stream.flush();
+                    last_seq = seq;
+                    last_status = status_key;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(250));
+            }
+        }
+        _ => unreachable!(),
+    }
+    true
+}
+

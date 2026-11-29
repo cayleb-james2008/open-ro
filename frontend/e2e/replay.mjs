@@ -24,7 +24,21 @@ try {
   await page.goto(BASE, { waitUntil: "domcontentloaded" });
   await page.locator("#composer-input").waitFor({ state: "visible", timeout: 15000 });
 
+  // Default mode is Swarm: the first task plans a run and opens the one public board.
   await page.locator("#composer-input").fill("Build a glowing checkpoint obby stage");
+  await page.locator('button[aria-label="Send"]').click();
+  await page.locator("[data-swarm-board]").waitFor({ state: "visible", timeout: 15000 });
+  const swarmPersisted = await page.evaluate(() => ({
+    briefs: document.querySelectorAll('[data-swarm-board] ol[aria-label="Ownership cards"] > li').length,
+    posts: document.querySelectorAll('[data-swarm-board] ol[aria-label="Public board log"] > li').length,
+  }));
+  check("Swarm board opens by default with cards and public posts", swarmPersisted.briefs > 0 && swarmPersisted.posts > 0, JSON.stringify(swarmPersisted));
+  const dialogInert = await page.evaluate(() => document.querySelector("[data-studio-workspace]")?.inert !== true);
+  check("Swarm board is not blocked by a modal", dialogInert);
+
+  // Switch to Agent for the plain chat-thread persistence checks below.
+  await page.locator('[aria-label="Agent mode"]').getByRole("button", { name: "Agent", exact: true }).click();
+  await page.locator("#composer-input").fill("Add a glowing checkpoint to the obby");
   await page.locator('button[aria-label="Send"]').click();
   await page.waitForFunction(
     () =>
@@ -58,27 +72,27 @@ try {
   });
   check("Dark theme persists across reload", true);
 
-  // Switch to UI Designer and Studio 3D Viewport in Dark theme and verify 0px overflow
-  await page.getByRole("button", { name: "UI", exact: true }).first().click();
+  // Assets > Screens in Dark theme: 0px overflow and no theme control outside Settings.
+  await page.getByRole("button", { name: "Assets", exact: true }).first().click();
+  await page.getByRole("button", { name: "Screens", exact: true }).first().click();
   await page.locator("[data-gui-designer]").waitFor({ state: "visible", timeout: 8000 });
-  await page.locator('button[aria-label="Settings"]').click();
-  await dlg.waitFor({ state: "visible", timeout: 5000 });
-  await dlg.getByRole("button", { name: "Dark", exact: true }).click();
-  await page.keyboard.press("Escape");
-  await page.waitForFunction(() => document.documentElement.getAttribute("data-theme") === "dark", null, {
-    timeout: 8000,
-  });
   const guiOverflowDark = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
-  check("GuiDesigner Dark theme has 0px overflow", !guiOverflowDark);
+  check("Assets > Screens Dark theme has 0px overflow", !guiOverflowDark);
 
-  await page.getByRole("button", { name: "Viewport", exact: true }).first().click();
-  const previewBtn = page.locator('button[aria-label="Open 3D Preview"]').first();
-  if ((await previewBtn.count()) > 0 && (await previewBtn.isVisible())) {
-    await previewBtn.click();
-  }
-  await page.locator("[data-studio-viewport-3d]").waitFor({ state: "visible", timeout: 8000 });
-  const v3dOverflowDark = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
-  check("StudioViewport3D Dark theme has 0px overflow", !v3dOverflowDark);
+  // Studio tab is Sober-only; no Live Studio / Viewport / Code / UI sub-tabs remain.
+  await page.getByRole("button", { name: "Studio", exact: true }).first().click();
+  await page.locator("[data-sober-panel]").waitFor({ state: "visible", timeout: 8000 });
+  check("Studio tab renders Sober panel only", await page.locator("[data-sober-panel]").isVisible());
+  const soberOverflowDark = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+  check("Sober Dark theme has 0px overflow", !soberOverflowDark);
+
+  // Chats proposal diff review opens a named native dialog; Escape restores focus.
+  await page.getByRole("button", { name: "Inspect code diff", exact: true }).first().click();
+  await page.locator("[data-code-diff-dialog]").waitFor({ state: "visible", timeout: 8000 });
+  check("Inspect diff opens a native dialog with an accessible name", (await page.locator("[data-code-diff-dialog]").getAttribute("aria-labelledby")) === "code-diff-dialog-title");
+  await page.keyboard.press("Escape");
+  await page.locator("[data-code-diff-dialog]").waitFor({ state: "hidden", timeout: 5000 });
+  check("Escape closes diff dialog and restores focus", await page.evaluate(() => document.activeElement?.hasAttribute("data-inspect-diff-trigger") === true));
 
   // Switch back to Light cleanly
   await page.locator('button[aria-label="Settings"]').click();

@@ -14,6 +14,24 @@ const check = (n, p, d = "") => {
 
 const UI_READY_TIMEOUT = 15000;
 
+const openScreens = async (p) => {
+  await p.getByRole("button", { name: "Assets", exact: true }).first().click();
+  await p.getByRole("button", { name: "Screens", exact: true }).first().click();
+  await p.locator("[data-gui-designer]").waitFor({ state: "visible", timeout: UI_READY_TIMEOUT });
+};
+const openDiff = async (p) => {
+  await p.getByRole("button", { name: "Inspect code diff", exact: true }).first().click();
+  await p.locator("[data-code-diff-workbench]").waitFor({ state: "visible", timeout: UI_READY_TIMEOUT });
+};
+const closeDiff = async (p) => {
+  await p.getByRole("button", { name: "Close code diff", exact: true }).click();
+  await p.locator("[data-code-diff-dialog]").waitFor({ state: "hidden", timeout: 5000 });
+};
+const openSober = async (p) => {
+  await p.getByRole("button", { name: "Studio", exact: true }).first().click();
+  await p.locator("[data-sober-panel]").waitFor({ state: "visible", timeout: UI_READY_TIMEOUT });
+};
+
 async function openSettings(page) {
   const trigger = page.locator('button[aria-label="Settings"]').first();
   await trigger.click();
@@ -110,7 +128,7 @@ try {
   const pageErrors = [];
   const badResponses = [];
   p.on("console", (m) => {
-    if (m.type() === "error") consoleErrors.push(m.text());
+    if (m.type() === "error") consoleErrors.push(m.text() + " @" + (m.location()?.url || "unknown"));
   });
   p.on("pageerror", (e) => pageErrors.push(String(e)));
   p.on("response", (r) => {
@@ -148,14 +166,22 @@ try {
   );
   check("1-click starter build enables Playtest/Export", true);
 
-  // Code Diff workbench tab
-  await p.getByRole("button", { name: "Code", exact: true }).first().click();
-  await p.locator("[data-code-diff-workbench]").waitFor({ state: "visible", timeout: 8000 });
-  check("Code workbench renders", true);
+  // Diff review lives in a native dialog opened from the Chats dock.
+  await openDiff(p);
+  const dialogName = await p.locator("[data-code-diff-dialog]").getAttribute("aria-labelledby");
+  const outsideInert = await p.evaluate(() => {
+    const dlg = document.querySelector("[data-code-diff-dialog]");
+    return Boolean(dlg?.open && dlg.contains(document.activeElement));
+  });
+  check("Inspect diff opens a named native dialog containing focus (outside content inert)", outsideInert && dialogName === "code-diff-dialog-title", String(dialogName));
+  check("Code workbench renders in the diff dialog", true);
+  await p.keyboard.press("Escape");
+  await p.locator("[data-code-diff-dialog]").waitFor({ state: "hidden", timeout: 5000 });
+  const focusRestored = await p.evaluate(() => document.activeElement?.hasAttribute("data-inspect-diff-trigger") === true);
+  check("Escape closes diff dialog and restores focus to Inspect diff", focusRestored);
 
-  // Visual ScreenGui / UI Designer workbench tab
-  await p.getByRole("button", { name: "UI", exact: true }).first().click();
-  await p.locator("[data-gui-designer]").waitFor({ state: "visible", timeout: 10000 });
+  // ScreenGui designer lives in Assets > Screens.
+  await openScreens(p);
   await p.locator("[data-gui-canvas]").waitFor({ state: "visible", timeout: 5000 });
   check("UI Designer workbench renders", true);
   await assertLayoutInvariants(p, "1440x900 Light UI Designer");
@@ -883,16 +909,7 @@ try {
       importResTxt.slice(0, 120),
     );
     await assertLayoutInvariants(p, "1440x900 Light Assets Prefab Import");
-    const openVpFromImport = p.locator("[data-import-open-viewport]");
-    if ((await openVpFromImport.count()) > 0 && (await openVpFromImport.isVisible())) {
-      await openVpFromImport.click();
-      const vpPreviewBtn = p.locator('button[aria-label="Open 3D Preview"]').first();
-      if ((await vpPreviewBtn.count()) > 0 && (await vpPreviewBtn.isVisible())) {
-        await vpPreviewBtn.click();
-      }
-      await p.locator('[data-viewport-model-chip="scene/models/gatetower.model.json"]').waitFor({ state: "visible", timeout: 8000 });
-      check("StudioViewport3D displays imported prefab model chip (gatetower)", true);
-    }
+    check("Imported prefab has no redundant 3D viewport entry point", (await p.locator("[data-import-open-viewport]").count()) === 0);
 
     if (!isWebEngineSync) {
       await p.unroute(pullSyncPattern);
@@ -946,8 +963,7 @@ try {
     const symbolsRespPromise = !isWebEngine
       ? p.waitForResponse((r) => r.url().includes("/luau/symbols") && r.request().method() === "GET", { timeout: 10000 }).catch(() => null)
       : Promise.resolve(null);
-    await p.getByRole("button", { name: "Code", exact: true }).first().click();
-    await p.locator("[data-code-diff-workbench]").waitFor({ state: "visible", timeout: 8000 });
+    await openDiff(p);
     const symbolsResp = await symbolsRespPromise;
     if (symbolsResp) {
       check("Live Rust GET /luau/symbols returns HTTP 200", symbolsResp.status() === 200, `status=${symbolsResp.status()}`);
@@ -1065,8 +1081,11 @@ try {
     check("H1: F12 on comment shows failure toast and creates zero phantom tabs", tabsAfterF12 === tabsBeforeF12, `before=${tabsBeforeF12} after=${tabsAfterF12}`);
 
     await assertLayoutInvariants(p, "1440x900 Light Code Workbench");
+    await closeDiff(p);
     await setThemeViaSettings(p, "dark");
+    await openDiff(p);
     await assertLayoutInvariants(p, "1440x900 Dark Code Workbench");
+    await closeDiff(p);
     await setThemeViaSettings(p, "light");
 
     // Repair GateCaller.server.luau to valid strict Luau so subsequent Headless Sandbox verification passes cleanly
@@ -1094,66 +1113,39 @@ try {
     });
   }
 
-  // Check Assets, Swarm, and Viewport (StudioViewport3D) tabs on workbench in Light & Dark
-  await p.getByRole("button", { name: "Assets", exact: true }).first().click();
-  await p.getByRole("button", { name: "Swarm", exact: true }).first().click();
-  await p.getByRole("button", { name: "Viewport", exact: true }).first().click();
-  const previewBtn = p.locator('button[aria-label="Open 3D Preview"]').first();
-  if ((await previewBtn.count()) > 0 && (await previewBtn.isVisible())) {
-    await previewBtn.click();
-  }
-  await p.locator("[data-studio-viewport-3d]").waitFor({ state: "visible", timeout: 8000 });
-  const vpCanvas = p.locator('[data-testid="viewport-canvas"]');
-  await vpCanvas.waitFor({ state: "visible", timeout: 8000 });
-  const rendererKind = await vpCanvas.getAttribute("data-renderer");
-  const rendererBadgeText = await p.locator('[data-testid="viewport-renderer-badge"]').innerText();
-  check(
-    "StudioViewport3D renderer ready (webgl2 or canvas2d-fallback)",
-    (rendererKind === "webgl2" || rendererKind === "canvas2d-fallback") && rendererBadgeText.trim().length > 0,
-    `${rendererKind} (${rendererBadgeText.trim()})`,
-  );
-
-  // Terrain generator preset + Paint Box + Dynamic Light upsert persistence
-  await p.locator("[data-toggle-terrain-panel]").click();
-  await p.locator("[data-terrain-toolbar]").waitFor({ state: "visible", timeout: 4000 });
-  await p.locator('[data-terrain-preset="hills"]').click();
-  await p.waitForTimeout(200);
-  await p.locator("[data-terrain-paint]").click();
-  await p.waitForTimeout(200);
-  await assertLayoutInvariants(p, "1440x900 Light StudioViewport3D Terrain");
-
-  await p.locator("[data-toggle-lights-panel]").click();
-  await p.locator("[data-lights-toolbar]").waitFor({ state: "visible", timeout: 4000 });
-  const lightCountBefore = await p.locator("[data-light-item]").count();
-  await p.locator('[data-add-light="PointLight"]').click();
+  // Swarm is the default execution model: a chat task plans a run and opens the one public board.
+  await p.locator("#composer-input").fill("Build a checkpoint obby with coins");
+  await p.locator('button[aria-label="Send"]').click();
+  await p.locator("[data-swarm-board]").waitFor({ state: "visible", timeout: UI_READY_TIMEOUT });
+  const boardInfo = await p.evaluate(() => ({
+    briefs: document.querySelectorAll('[data-swarm-board] ol[aria-label="Ownership cards"] > li').length,
+    posts: document.querySelectorAll('[data-swarm-board] ol[aria-label="Public board log"] > li').length,
+    removedTabs: Array.from(document.querySelectorAll("button")).filter((b) =>
+      ["Live Studio", "Viewport", "Code", "UI"].includes((b.textContent || "").trim()),
+    ).length,
+  }));
+  check("Chat task routes to Swarm board with ownership cards and public posts", boardInfo.briefs > 0 && boardInfo.posts > 0, JSON.stringify(boardInfo));
+  check("Studio sub-tabs Live Studio / Viewport / Code / UI are gone", boardInfo.removedTabs === 0, String(boardInfo.removedTabs));
+  const logBefore = await p.locator('[data-swarm-board] ol[aria-label="Public board log"] > li').count();
+  await p.getByRole("textbox", { name: "Message the swarm" }).fill("Please add a spinning coin pickup");
+  await p.getByRole("button", { name: "Send to board" }).click();
   await p.waitForFunction(
-    (prev) => document.querySelectorAll("[data-light-item]").length > prev,
-    lightCountBefore,
+    (n) => document.querySelectorAll('[data-swarm-board] ol[aria-label="Public board log"] > li').length > n,
+    logBefore,
     { timeout: 8000 },
   );
-  // Switch tabs and return to verify scene light persistence
-  await p.getByRole("button", { name: "Code", exact: true }).first().click();
-  await p.locator("[data-code-diff-workbench]").waitFor({ state: "visible", timeout: 5000 });
-  await p.getByRole("button", { name: "Viewport", exact: true }).first().click();
-  const previewBtnReturn = p.locator('button[aria-label="Open 3D Preview"]').first();
-  if ((await previewBtnReturn.count()) > 0 && (await previewBtnReturn.isVisible())) {
-    await previewBtnReturn.click();
-  }
-  await p.locator("[data-studio-viewport-3d]").waitFor({ state: "visible", timeout: 8000 });
-  await p.locator("[data-toggle-lights-panel]").click();
-  const lightCountAfter = await p.locator("[data-light-item]").count();
-  check(
-    "StudioViewport3D Terrain & PointLight upsert persist across tab switches",
-    lightCountAfter > lightCountBefore,
-    `lights=${lightCountAfter}`,
-  );
-  await p.locator("[data-toggle-lights-panel]").click();
-
-  await assertLayoutInvariants(p, "1440x900 Light StudioViewport3D");
+  check("Swarm message posts to the single public log", true, "posts before=" + logBefore);
+  await assertLayoutInvariants(p, "1440x900 Light Swarm board");
   await setThemeViaSettings(p, "dark");
-  await assertLayoutInvariants(p, "1440x900 Dark StudioViewport3D");
+  await assertLayoutInvariants(p, "1440x900 Dark Swarm board");
   await setThemeViaSettings(p, "light");
-  check("Workbench Assets, Swarm, StudioViewport3D Light/Dark switch cleanly", true);
+  await openSober(p);
+  check("Studio tab renders Sober playtest panel only", await p.locator("[data-sober-panel]").isVisible());
+  await assertLayoutInvariants(p, "1440x900 Light Sober");
+  await setThemeViaSettings(p, "dark");
+  await assertLayoutInvariants(p, "1440x900 Dark Sober");
+  await setThemeViaSettings(p, "light");
+  check("Workbench Assets, Swarm, Studio (Sober) switch cleanly", true);
 
   // Check collapsible left rail & right workbench
   await p.locator('button[aria-label="Collapse left dock"]').click();
@@ -1197,18 +1189,12 @@ try {
     check("Undo dialog opens & closes on Escape", true);
   }
 
-  // M2 PR D: Studio-native primary tab + Offline fallback cluster + Live CUA over embedded Studio
-  const studioTab = p.getByRole("button", { name: "Studio", exact: true }).first();
-  await studioTab.waitFor({ state: "visible", timeout: 5000 });
-  const offlineCluster = p.locator("[data-offline-fallbacks]");
-  await offlineCluster.waitFor({ state: "visible", timeout: 5000 });
-  const offlineHasUiAnd3d =
-    (await offlineCluster.getByRole("button", { name: "UI", exact: true }).count()) > 0 &&
-    (await offlineCluster.getByRole("button", { name: "Viewport", exact: true }).count()) > 0;
-  check("Workbench keeps Studio #1 tab and groups UI/3D in Offline fallback cluster", offlineHasUiAnd3d);
+  // Exactly four center tabs; the removed Studio sub-buttons must not return.
+  const centerTabNames = await p.locator('[aria-label="Studio workbench tab"] button').allTextContents();
+  const fourTabs = ["Studio", "Swarm", "Assets", "Ship"].every((n) => centerTabNames.some((t) => t.trim().includes(n))) && centerTabNames.length === 4;
+  check("Shell keeps exactly four center tabs: Studio / Swarm / Assets / Ship", fourTabs, JSON.stringify(centerTabNames.map((t) => t.trim())));
 
-  await studioTab.click();
-  await p.locator("[data-embedded-studio-panel]").waitFor({ state: "visible", timeout: 5000 });
+  await openSober(p);
   const cuaSetupRes = await p.evaluate(async () => {
     const attach = await fetch("/api/studio/embed/attach", {
       method: "POST",
@@ -1254,44 +1240,27 @@ try {
     JSON.stringify({ attach: cuaSetupRes.attach.status, badHk: badHkStatus }),
   );
 
-  await p.locator("[data-embedded-viewport-surface]").waitFor({ state: "visible", timeout: 8000 });
-  await p.locator("[data-cua-overlay]").waitFor({ state: "visible", timeout: 8000 });
-  await p.locator("[data-cua-reticle]").waitFor({ state: "visible", timeout: 8000 });
-  await p.locator("[data-cua-badge]").waitFor({ state: "visible", timeout: 8000 });
-  await p.locator("[data-cua-ticker]").waitFor({ state: "visible", timeout: 8000 });
-  const tickerTxt = await p.locator("[data-cua-ticker]").innerText();
-  check(
-    "Live Studio sidebar renders CUA reticle overlay and real-time activity ticker",
-    tickerTxt.includes("drag") || tickerTxt.includes("screenshot") || tickerTxt.includes("ctrl+s"),
-    tickerTxt.slice(0, 120),
-  );
-  await assertLayoutInvariants(p, "1440x900 Light Live Studio CUA");
-  await p.screenshot({ path: `${OUT}/live-studio-cua-1440-light.png` });
+  check("Legacy embedded Studio panel is not mounted", (await p.locator("[data-embedded-studio-panel]").count()) === 0);
+  await assertLayoutInvariants(p, "1440x900 Light Sober playtest");
+  await p.screenshot({ path: `${OUT}/sober-playtest-1440-light.png` });
 
-  // Pause Agent CUA takeover lock -> 409 on mouse -> Resume CUA
-  const pauseBtn = p.locator("[data-cua-pause-btn]");
-  await pauseBtn.click();
-  await p.waitForFunction(() => document.querySelector("[data-cua-pause-btn]")?.textContent?.includes("Resume"), null, { timeout: 5000 });
-  const pausedMouse = await fetch(`${BASE}api/studio/cua/mouse`, {
+  // Agent CUA pause lock remains enforced on the API even without an embedded frame.
+  const cuaWindow = (action) => fetch(`${BASE}api/studio/cua/window`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action, actor: "user" }),
+  }).then((r) => r.status);
+  const pauseStatus = await cuaWindow("pause");
+  const lockedMouseStatus = await fetch(`${BASE}api/studio/cua/mouse`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ action: "click", x: 0.5, y: 0.5 }),
   }).then((r) => r.status);
-  check("Pause Agent CUA locks mouse/keyboard with HTTP 409", pausedMouse === 409, `status=${pausedMouse}`);
-  await pauseBtn.click();
-  await p.waitForFunction(() => document.querySelector("[data-cua-pause-btn]")?.textContent?.includes("Pause"), null, { timeout: 5000 });
-  await p.evaluate(() => fetch("/api/studio/embed/stop", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }));
-  check("Resume CUA unlocks agent control cleanly", true);
+  const resumeStatus = await cuaWindow("resume");
+  check("CUA pause locks mouse input with HTTP 409 and resume unlocks it", pauseStatus === 200 && lockedMouseStatus === 409 && resumeStatus === 200,
+    "pause=" + pauseStatus + " locked=" + lockedMouseStatus + " resume=" + resumeStatus);
 
-  // Gap #87C: Studio Autonomous Checks popover + Ship Playtests bar + Assets Poll Moderation control
-  await p.locator("[data-studio-checks-trigger]").click();
-  await p.locator("[data-studio-checks-popover]").waitFor({ state: "visible", timeout: 5000 });
-  const studioChecksVisible =
-    (await p.locator("[data-studio-stage-content]").isVisible()) &&
-    (await p.locator("[data-studio-verify-phone]").isVisible()) &&
-    (await p.locator("[data-studio-verify-desktop]").isVisible()) &&
-    (await p.locator("[data-studio-verify-audio]").isVisible());
-  check("EmbeddedStudioPanel exposes Studio autonomous Stage/Verify controls", studioChecksVisible);
+  // Gap #87C: Ship Playtests bar + Assets Poll Moderation control (Studio checks no longer live in the embedded panel).
   const activeProjInfo = await fetch(`${BASE}api/projects`).then((r) => r.json()).catch(() => null);
   const activeProjId = activeProjInfo?.active;
   const stageProbeStatus = activeProjId
@@ -1304,17 +1273,7 @@ try {
         .catch(() => 404)
     : 404;
   if (stageProbeStatus !== 404) {
-    await p.locator("[data-studio-stage-content]").click();
-    await p.locator("[data-studio-check-result]").waitFor({ state: "visible", timeout: 8000 });
-    await p.locator("[data-studio-checks-trigger]").click();
-    await p.locator("[data-studio-verify-phone]").click();
-    await p.locator("[data-studio-check-result]").waitFor({ state: "visible", timeout: 8000 });
-    await p.locator("[data-studio-checks-trigger]").click();
-    await p.locator("[data-studio-verify-audio]").click();
-    await p.locator("[data-studio-check-result]").waitFor({ state: "visible", timeout: 8000 });
-    check("EmbeddedStudioPanel Stage/Verify controls execute cleanly against backend", true);
-  } else {
-    await p.keyboard.press("Escape");
+    check("Studio stage-content endpoint still responds", stageProbeStatus === 200, "status=" + stageProbeStatus);
   }
 
   await p.getByRole("button", { name: "Ship", exact: true }).first().click();
@@ -1336,8 +1295,8 @@ try {
     await p.waitForFunction(() => document.body.innerText.includes("Moderation"), null, { timeout: 8000 });
     check("AssetsPanel Poll Moderation executes cleanly against backend", true);
   }
-  await studioTab.click();
-  await p.locator("[data-embedded-studio-panel]").waitFor({ state: "visible", timeout: 5000 });
+  await openSober(p);
+  await assertLayoutInvariants(p, "1440x900 Light Sober after Ship");
 
   // Wave 10: Tool Library -> Free CC0 SFX Packs + Local/Cloud Audio Models + Tiered Audio Adapters
   const sfxProbeStatus = await fetch(`${BASE}api/library/sfx-packs`).then((r) => r.status).catch(() => 404);
@@ -1642,8 +1601,6 @@ try {
   const shotLoaded = await toolLibDlg.locator("[data-teardown-screenshots] img").first().evaluate(
     (img) => img.complete && img.naturalWidth > 0,
   );
-  await p.unroute(teardownRoutePattern);
-  await p.unroute(teardownShotPattern);
   check(
     "Market Taste Live Teardown renders Badges, GamePasses (price_robux), YouTube/Wiki findings, 7-pillar spec & screenshot preview",
     teardownText.includes("2 Badges") &&
@@ -1708,10 +1665,10 @@ try {
   check("Mobile left drawer opens & closes on Escape", true);
   await p.screenshot({ path: `${OUT}/mobile-explorer-390-light.png` });
 
-  // Mobile 390x844 Workbench: CodeDiffWorkbench + GuiDesigner + StudioViewport3D theme switch & 0px overflow
-  await p.locator('[aria-label="Switch Copilot or Workbench view"]').getByRole("button", { name: "Workbench", exact: true }).click();
-  await p.getByRole("button", { name: "Code", exact: true }).first().click();
-  await p.locator("[data-code-diff-workbench]").waitFor({ state: "visible", timeout: 8000 });
+  // Mobile 390x844 Workbench: diff dialog, Assets > Screens and Studio/Sober with 0px overflow.
+  // The diff trigger lives in the Chats/Copilot pane; switch there to open the modal.
+  await p.locator('[aria-label="Switch Copilot or Workbench view"]').getByRole("button", { name: "Copilot", exact: true }).click();
+  await openDiff(p);
   if ((await p.locator("[data-symbols-rail]").count()) === 0) {
     await p.locator("[data-symbols-toggle]").click();
   }
@@ -1730,24 +1687,18 @@ try {
     JSON.stringify(railOverflow390),
   );
   await assertLayoutInvariants(p, "390x844 Light Code Workbench");
-  await p.getByRole("button", { name: "UI", exact: true }).first().click();
-  await p.locator("[data-gui-designer]").waitFor({ state: "visible", timeout: 8000 });
-  await assertLayoutInvariants(p, "390x844 Light UI Designer");
-  await p.getByRole("button", { name: "Viewport", exact: true }).first().click();
-  const mobPreviewBtn = p.locator('button[aria-label="Open 3D Preview"]').first();
-  if ((await mobPreviewBtn.count()) > 0 && (await mobPreviewBtn.isVisible())) {
-    await mobPreviewBtn.click();
-  }
-  await p.locator("[data-studio-viewport-3d]").waitFor({ state: "visible", timeout: 8000 });
-  const mobCanvasRenderer = await p.locator('[data-testid="viewport-canvas"]').getAttribute("data-renderer");
-  check(
-    "390x844 Mobile StudioViewport3D renderer ready",
-    mobCanvasRenderer === "webgl2" || mobCanvasRenderer === "canvas2d-fallback",
-    String(mobCanvasRenderer),
-  );
-  await assertLayoutInvariants(p, "390x844 Light StudioViewport3D");
+  await closeDiff(p);
+  await p.locator('[aria-label="Switch Copilot or Workbench view"]').getByRole("button", { name: "Workbench", exact: true }).click();
+  await openScreens(p);
+  await assertLayoutInvariants(p, "390x844 Light Screens");
   await setThemeViaSettings(p, "dark");
-  await assertLayoutInvariants(p, "390x844 Dark StudioViewport3D");
+  await assertLayoutInvariants(p, "390x844 Dark Screens");
+  await setThemeViaSettings(p, "light");
+  await openSober(p);
+  check("390x844 Mobile Studio renders Sober panel", await p.locator("[data-sober-panel]").isVisible());
+  await assertLayoutInvariants(p, "390x844 Light Sober");
+  await setThemeViaSettings(p, "dark");
+  await assertLayoutInvariants(p, "390x844 Dark Sober");
   await setThemeViaSettings(p, "light");
 
   // Mobile 390x844 Ship Readiness Headless Sandbox tier badge + Sandbox history in Light & Dark
@@ -1810,6 +1761,8 @@ try {
   check("0 console errors", consoleErrors.length === 0, consoleErrors.slice(0, 3).join(" | "));
   check("0 page errors", pageErrors.length === 0, pageErrors.slice(0, 3).join(" | "));
   check("0 HTTP 5xx responses", badResponses.length === 0, badResponses.join(", "));
+  await p.unroute(teardownRoutePattern);
+  await p.unroute(teardownShotPattern);
   await ctx.close();
 
   // M2 PR B: Isolated fresh server for 3 Feel-Proven Genre Templates + 1-click builds + template_proof + saved ScreenDocs
@@ -1878,8 +1831,7 @@ try {
       guiCheck.status === 200 && guiCheck.body?.ok === true && (guiCheck.body?.safe_area_warnings?.length ?? 0) === 0,
     );
 
-    await tp.getByRole("button", { name: "UI", exact: true }).first().click();
-    await tp.locator("[data-gui-designer]").waitFor({ state: "visible", timeout: 8000 });
+    await openScreens(tp);
     const sel = tp.locator('select[aria-label="Select saved screen"]');
     await sel.waitFor({ state: "visible", timeout: 6000 });
     await tp.waitForFunction(

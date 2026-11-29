@@ -1430,10 +1430,10 @@ fn find_on_path(bin: &str) -> Option<PathBuf> {
 }
 
 // ---------------------------------------------------------------------------
-// Static Pack Catalog (3 Universal Pre-Installed Defaults + 6 Installable)
+// Static Pack Catalog (4 Universal Pre-Installed Defaults + 6 Installable)
 // ---------------------------------------------------------------------------
 
-static PACK_SPECS: [PackSpec; 9] = [
+static PACK_SPECS: [PackSpec; 10] = [
     // --- 3 Universal Pre-Installed Default Packs ---
     PackSpec {
         id: "roblox-studio-core",
@@ -1523,6 +1523,31 @@ static PACK_SPECS: [PackSpec; 9] = [
         skill_summary: "Live Roblox Top-Trending chart benchmarks across all 8 genres, 8-dimension Taste Dossiers, server-authoritative monetization/retention loops, and anti-slop craft guardrails.",
         skill_markdown: "- Ground every game pitch and build in live-charting player demand for the active niche below (defaulting to Top Trending across all genres).\n\
 - Enforce cohesive sunlit/stylized 3D worlds, non-overlapping HUDs, 5-second first-touch joy, clean server-authoritative monetization hooks, and D1/D7 return rituals.",
+    },
+    PackSpec {
+        id: "character-parts-forge",
+        name: "Character Parts & Accessory Forge",
+        category: "3D Pipeline",
+        description: "Pre-installed agent-native workflow for turning a reference sheet into separate, equippable Roblox character parts (head, hair, shirt, pants, shoes, accessories) and split map props/terrain; humans delegate and watch the public board.",
+        default_installed: true,
+        version: "1.41.0",
+        default_provider: "openro-asset-forge",
+        tools: &[
+            "assets_forge_reference",
+            "assets_forge_sheet",
+            "assets_forge_blueprint",
+            "assets_forge_parts",
+            "assets_forge_qc",
+        ],
+        capabilities: &[
+            "character-part-blueprints",
+            "r6-accessory-attachment-specs",
+            "prop-terrain-part-split",
+            "agent-native-delegate-and-watch",
+        ],
+        env_vars: &["OPENRO_TRIPOSR_ROOT", "OPENRO_BLENDER_PATH"],
+        skill_summary: "Agent-native per-part character blueprints and prop/terrain splitting: separate head/hair/shirt/pants/shoes/accessories with stud dimensions, pivots and attachment points; no human UI clicks required.",
+        skill_markdown: "- CHARACTERS: do NOT reconstruct a whole character mesh. From the approved 3-view sheet, call POST /api/projects/:slug/assets/forge/blueprint and ship one machine-readable part blueprint: each of head, hair, torso/shirt, pants, shoes and every accessory gets a plain name, target shape, palette colour, stud dimensions, pivot/attachment and its own isolated eye-level hero prompt plus the matching crop of the reference sheet. Base silhouette is classic chunky Roblox R6 with a SLIGHT cuboid bevel; vibrant colours; no text, logos or copyrighted likenesses. Each part becomes its own MeshPart/MeshId with its own rbxassetid:// entry.\n- PROPS & TERRAIN: terrain and solid static props DO need full 3D. Run sheet -> isolated 3/4-front hero -> image-to-3D -> headless Blender polish -> assets/forge/parts split -> 8-angle turntable pixel QC -> approve. Never feed the 3-view sheet itself to a single-image-to-3D model; it fuses into a slab.\n- Every part must pass the turntable gate (no pancake slab, no monochrome blob, no fragmented floaters) before upload. A part that fails gets a ready-to-run individual-regeneration prompt posted on the public board, never a silent downgrade.\n- This workflow is agent-native: the human delegates the task in chat and watches the shared Swarm board; no frontend editing or manual mesh button-clicking is a prerequisite. Only a visual sign-off card may ask the owner to look at rendered pixels.",
     },
     // --- 5 One-Click Installable Library Packs ---
     PackSpec {

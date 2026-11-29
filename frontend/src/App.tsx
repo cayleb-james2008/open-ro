@@ -17,8 +17,6 @@ import { Toaster, toast } from "sonner";
 import { Drawer } from "vaul";
 import {
   ArrowLeftRight,
-  Box,
-  Check,
   Coins,
   Command,
   Download,
@@ -30,11 +28,9 @@ import {
   Hammer,
   Images,
   Layers,
-  LayoutTemplate,
   Menu,
   MessageSquare,
   Monitor,
-  MonitorPlay,
   MoreHorizontal,
   Package,
   PanelLeftClose,
@@ -141,21 +137,14 @@ import {
   type WorkspaceLighting,
   type WorkspaceMeshEntry,
 } from "./app/ship/api";
-import { SwarmSidebarFeed } from "./app/SwarmSidebarFeed";
-import {
-  createRun as createSwarmRun,
-  getRun as getSwarmRun,
-  postToBoard as postSwarmBoard,
-  stopRun as stopSwarmRun,
-  type TeamworkSnapshot,
-} from "./app/teamwork/api";
+import { SwarmBoard, type SwarmBoardSnapshot } from "./app/SwarmBoard";
 import { AgentRunsPanel } from "./app/AgentRunsPanel";
 import { LeftExplorerTree, StudioChip } from "./app/Shelf";
 import { StudioBottomDrawer, type BottomDrawerTab } from "./app/StudioBottomDrawer";
 import { ProjectSwitcher } from "./app/shell/ProjectSwitcher";
 
 type CenterTab = "studio" | "swarm" | "assets" | "ship";
-type StudioView = "embed" | "3d" | "code" | "gui" | "sober";
+type AssetsView = "assets" | "forge" | "screens";
 import { ThreadFeed } from "./app/Thread";
 import { BlueprintWorkbench } from "./app/Blueprints";
 import { PanelErrorBoundary } from "./components/PanelErrorBoundary";
@@ -173,9 +162,6 @@ const GuiDesignerWorkbench = lazy(() =>
 const CommandPalette = lazy(() =>
   import("./app/CommandPalette").then((m) => ({ default: m.CommandPalette })),
 );
-const EmbeddedStudioPanel = lazy(() =>
-  import("./app/EmbeddedStudioPanel").then((m) => ({ default: m.EmbeddedStudioPanel })),
-);
 const SoberPanel = lazy(() =>
   import("./app/SoberPanel").then((m) => ({ default: m.SoberPanel })),
 );
@@ -191,17 +177,11 @@ const ShipPanel = lazy(() =>
 const StartupWizard = lazy(() =>
   import("./app/StartupWizard").then((m) => ({ default: m.StartupWizard })),
 );
-const TeamworkPanel = lazy(() =>
-  import("./app/teamwork/TeamworkPanel").then((m) => ({ default: m.TeamworkPanel })),
-);
 const SnapshotsDialog = lazy(() =>
   import("./app/SnapshotsDialog").then((m) => ({ default: m.SnapshotsDialog })),
 );
 const StudioPluginDialog = lazy(() =>
   import("./app/StudioPluginDialog").then((m) => ({ default: m.StudioPluginDialog })),
-);
-const StudioViewport3D = lazy(() =>
-  import("./app/StudioViewport3D").then((m) => ({ default: m.StudioViewport3D })),
 );
 const SystemLibrary = lazy(() =>
   import("./app/SystemLibrary").then((m) => ({ default: m.SystemLibrary })),
@@ -276,6 +256,24 @@ function readShell() {
     studio: s?.dataset.studio === "true",
     workspaceMode,
     bannerHtml: document.getElementById("server-banners")?.innerHTML || "",
+  };
+}
+
+function normalizeSwarmBoard(raw: unknown): SwarmBoardSnapshot | null {
+  if (!raw || typeof raw !== "object") return null;
+  const b = raw as Record<string, unknown>;
+  const list = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
+  return {
+    goal: typeof b.goal === "string" ? b.goal : "",
+    size: b.size === "full_studio" ? "full_studio" : "small_scoped_fix",
+    director: typeof b.director === "string" ? b.director : "",
+    posts: list<SwarmBoardSnapshot["posts"][number]>(b.posts),
+    briefs: list<SwarmBoardSnapshot["briefs"][number]>(b.briefs),
+    roster: list<SwarmBoardSnapshot["roster"][number]>(b.roster),
+    dissolved: b.dissolved === true,
+    dissolution: b.dissolution && typeof b.dissolution === "object"
+      ? (b.dissolution as SwarmBoardSnapshot["dissolution"])
+      : null,
   };
 }
 
@@ -405,17 +403,29 @@ export function App() {
       const h = window.location.hash;
       const p = window.location.pathname;
       if (p === "/play" || h === "#/lab" || h === "#/play" || h === "#/ship") return "ship";
+      if (new URLSearchParams(window.location.search).get("tab") === "swarm") return "swarm";
     } catch {}
     return "studio";
   });
-  const [studioView, setStudioView] = useState<StudioView>(() => (isBrowserEngine ? "3d" : "embed"));
   const [shipView, setShipView] = useState<"ship" | "readiness">("ship");
-  const [assetsView, setAssetsView] = useState<"assets" | "forge">("assets");
-  const openStudioView = useCallback((view: StudioView) => {
+  const [assetsView, setAssetsView] = useState<AssetsView>("assets");
+  const [codeDiffOpen, setCodeDiffOpen] = useState(false);
+  const codeDiffDialogRef = useRef<HTMLDialogElement>(null);
+  const openStudio = useCallback(() => {
     setCenterTab("studio");
-    setStudioView(view);
     setRightDockCollapsed(false);
     if (window.matchMedia("(max-width: 1099px)").matches) setMobilePane("studio");
+  }, []);
+  const openScreens = useCallback(() => {
+    setAssetsView("screens");
+    setCenterTab("assets");
+    setRightDockCollapsed(false);
+    if (window.matchMedia("(max-width: 1099px)").matches) setMobilePane("studio");
+  }, []);
+  const openCodeDiff = useCallback((proposalId?: string, scriptPath?: string) => {
+    if (proposalId) setActiveProposalId(proposalId);
+    if (scriptPath) setSelectedScriptPath(scriptPath);
+    setCodeDiffOpen(true);
   }, []);
   const [shipSection, setShipSection] = useState<"publish" | "assets" | "art" | "playtests">(() => {
     try {
@@ -485,9 +495,16 @@ export function App() {
   }, [startersOpen, paletteOpen, snapshotsOpen, toolLibraryOpen, pluginDialogOpen, settingsOpen, wizardOpen, twoWaySyncOpen]);
 
   // Studio Copilot Modes, Proposals & Diffs
-  const [composerMode, setComposerMode] = useState<ComposerMode>("agent");
-  const [activeSwarmId, setActiveSwarmId] = useState<string | null>(null);
-  const [activeSwarmSnap, setActiveSwarmSnap] = useState<TeamworkSnapshot | null>(null);
+  const [composerMode, setComposerMode] = useState<ComposerMode>("swarm");
+  const [swarmRunId, setSwarmRunId] = useState<string | null>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get("id");
+    } catch {
+      return null;
+    }
+  });
+  const [swarmBoard, setSwarmBoard] = useState<SwarmBoardSnapshot | null>(null);
+  const [swarmBusy, setSwarmBusy] = useState(false);
   const [runsRefreshSignal, setRunsRefreshSignal] = useState(0);
   const [reviewDiffs, setReviewDiffs] = useState(false);
   const [reasoning, setReasoning] = useState<ReasoningLevel>("medium");
@@ -739,10 +756,14 @@ export function App() {
     }
   }, []);
 
-  // The Code view is a folded Studio sub-view: load the newest project files when it opens.
+  // Diff review lives in a native modal. Load fresh files the moment it opens and sync the dialog element.
   useEffect(() => {
-    if (centerTab === "studio" && studioView === "code") void refreshPlace();
-  }, [centerTab, studioView, refreshPlace]);
+    if (codeDiffOpen) void refreshPlace();
+    const d = codeDiffDialogRef.current;
+    if (!d) return;
+    if (codeDiffOpen && !d.open) d.showModal();
+    if (!codeDiffOpen && d.open) d.close();
+  }, [codeDiffOpen, refreshPlace]);
 
   const prevShipProjectRef = useRef<string | null>(null);
   useEffect(() => {
@@ -1221,13 +1242,13 @@ export function App() {
         return;
       }
       if (e.altKey && !e.metaKey && !e.ctrlKey) {
-        if (e.key === "1") { e.preventDefault(); openStudioView(isBrowserEngine ? "3d" : "embed"); return; }
-        if (e.key === "2") { e.preventDefault(); openStudioView("code"); return; }
+        if (e.key === "1") { e.preventDefault(); openStudio(); return; }
+        if (e.key === "2") { e.preventDefault(); openCodeDiff(); return; }
         if (e.key === "3") { e.preventDefault(); setCenterTab("assets"); return; }
         if (e.key === "4") { e.preventDefault(); setCenterTab("ship"); return; }
         if (e.key === "5") { e.preventDefault(); setCenterTab("swarm"); return; }
-        if (e.key === "6") { e.preventDefault(); openStudioView("gui"); return; }
-        if (e.key === "7") { e.preventDefault(); openStudioView("sober"); return; }
+        if (e.key === "6") { e.preventDefault(); openScreens(); return; }
+        if (e.key === "7") { e.preventDefault(); openStudio(); return; }
       }
       const el = e.target as HTMLElement | null;
       const inEditable = Boolean(el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable));
@@ -1258,7 +1279,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isBrowserEngine, leftDockTab, narrow, openStudioView, paletteOpen]);
+  }, [leftDockTab, narrow, openCodeDiff, openScreens, openStudio, paletteOpen]);
 
   const cantBuildWhy = !studioOk
     ? "Building needs the Local Place Engine, Studio Plugin, or Roblox Studio MCP connected."
@@ -1285,30 +1306,21 @@ export function App() {
     setSelectedScriptPath(resolved);
     setSelectedPath(resolved);
     setContextPaths((prev) => (prev.includes(resolved) ? prev : [...prev, resolved].slice(-8)));
-    if (proposalId) setActiveProposalId(proposalId);
-    openStudioView("code");
-    setRightDockCollapsed(false);
-    if (window.matchMedia("(max-width: 1099px)").matches) {
-      setMobilePane("studio");
-    }
+    openCodeDiff(proposalId, resolved);
     setMenuOpen(false);
-  }, []);
+  }, [openCodeDiff]);
 
   const handleSelectPartAndInspect = useCallback((path: string) => {
     setSelectedPath(path);
     setContextPaths((prev) => (prev.includes(path) ? prev : [...prev, path].slice(-8)));
     if (placeRef.current && placeRef.current !== "error" && path in (placeRef.current.scripts || {})) {
-      setSelectedScriptPath(path);
-      openStudioView("code");
+      openCodeDiff(undefined, path);
     } else {
       setBottomDrawerTab("properties");
       setBottomDrawerOpen(true);
     }
-    if (window.matchMedia("(max-width: 1099px)").matches) {
-      setMobilePane("studio");
-    }
     setMenuOpen(false);
-  }, []);
+  }, [openCodeDiff]);
 
   const checkStudio = async () => {
     try {
@@ -1436,9 +1448,6 @@ export function App() {
       const scriptDiffs = computeLocalScriptDiffs(beforePlace, afterPlace);
       if (scriptDiffs.length > 0) setLatestFileDiffs(scriptDiffs);
       if (!v050Ready) pushLocalSnapshot(idea.title, afterPlace, diff);
-      if (centerTab === "studio" && studioView === "embed" && !embedStatus.running) {
-        openStudioView("3d");
-      }
     }
   };
 
@@ -1515,7 +1524,6 @@ export function App() {
         if (returnedProposal.file_diffs[0]?.path) {
           setSelectedScriptPath(returnedProposal.file_diffs[0].path);
         }
-        openStudioView("code");
         toast.success(`Staged proposal ready (${returnedProposal.file_diffs.length} script diffs)`);
       } else if (afterPlace) {
         const diff = computePlaceDiff(beforePlace, afterPlace);
@@ -1630,76 +1638,131 @@ export function App() {
     const trimmed = text.trim();
     if (!trimmed) return;
     if (composerMode === "swarm" && !isBrowserEngine) {
-      void sendSwarmPrompt(trimmed);
+      void planDefaultSwarm(trimmed);
       return;
     }
     void submitPromptText(text, true);
   };
 
-  const sendSwarmPrompt = async (goal: string) => {
-    setText("");
-    if (activeSwarmId && activeSwarmSnap?.run.status === "running") {
-      const posted = await postSwarmBoard(activeSwarmId, `@coordinator ${goal}`);
-      if (!posted.ok) {
-        toast.error(posted.error || "Could not send message to Swarm.");
-        setText(goal);
+  const refreshDefaultBoard = useCallback(async (id: string) => {
+    try {
+      const res = await read<{ ok?: boolean; board?: unknown }>(
+        `/api/swarm/default/board?id=${encodeURIComponent(id)}`,
+      );
+      if (res?.board) setSwarmBoard(normalizeSwarmBoard(res.board));
+    } catch {
+      /* keep the last good board */
+    }
+  }, []);
+
+  // Shareable open_board link: load the run directly from ?tab=swarm&id=<run>.
+  useEffect(() => {
+    if (swarmRunId) void refreshDefaultBoard(swarmRunId);
+  }, [refreshDefaultBoard, swarmRunId]);
+
+  const tickDefaultSwarm = useCallback(async (id: string) => {
+    try {
+      const ticked = await post<{ ok?: boolean }>(
+        `/api/swarm/default/monitor-tick?id=${encodeURIComponent(id)}`,
+        {},
+      );
+      if (ticked.ok !== true) return;
+      const fresh = await read<{ board?: unknown }>(
+        `/api/swarm/default/board?id=${encodeURIComponent(id)}`,
+      );
+      const snap = normalizeSwarmBoard(fresh?.board);
+      if (
+        snap &&
+        !snap.dissolved &&
+        snap.briefs.length > 0 &&
+        snap.briefs.every((b) => b.status === "verified")
+      ) {
+        await post(`/api/swarm/default/dissolve?id=${encodeURIComponent(id)}`, {});
+      }
+      await refreshDefaultBoard(id);
+    } catch {
+      /* keep the last good board */
+    }
+  }, [refreshDefaultBoard]);
+
+  const dissolveDefaultSwarm = useCallback(async (id: string) => {
+    try {
+      await post(`/api/swarm/default/dissolve?id=${encodeURIComponent(id)}`, {});
+      await refreshDefaultBoard(id);
+    } catch {
+      toast.error("Could not close the swarm board.");
+    }
+  }, [refreshDefaultBoard]);
+
+  const bounceDefaultBrief = useCallback(async (taskId: string, reason: string) => {
+    if (!swarmRunId) return;
+    try {
+      const res = await post<{ ok?: boolean; error?: string }>(
+        `/api/swarm/default/bounce?id=${encodeURIComponent(swarmRunId)}`,
+        { task_id: taskId, reason },
+      );
+      if (res.ok !== true) {
+        toast.error(res.error || "Could not request rework.");
         return;
       }
-      const detail = await getSwarmRun(activeSwarmId);
-      if (detail.ok && detail.run) {
-        setActiveSwarmSnap({
-          run: detail.run,
-          roster: detail.roster ?? [],
-          tasks: detail.tasks ?? [],
-          claims: detail.claims ?? [],
-          board: detail.board ?? [],
-        });
+      await refreshDefaultBoard(swarmRunId);
+    } catch {
+      toast.error("Could not reach the OpenRO server.");
+    }
+  }, [refreshDefaultBoard, swarmRunId]);
+
+  const planDefaultSwarm = async (task: string) => {
+    setText("");
+    if (swarmBusy) return;
+    setSwarmBusy(true);
+    try {
+      const res = await post<{ ok?: boolean; id?: string; board?: unknown; error?: string }>(
+        "/api/swarm/default/plan",
+        { task },
+      );
+      if (res.ok !== true || !res.id) {
+        toast.error(res.error || "Could not start the swarm. Try again.");
+        setText(task);
+        return;
       }
-      inputRef.current?.focus();
-      return;
+      setSwarmRunId(res.id);
+      setSwarmBoard(normalizeSwarmBoard(res.board));
+      setCenterTab("swarm");
+      setRightDockCollapsed(false);
+      if (window.matchMedia("(max-width: 1099px)").matches) setMobilePane("studio");
+    } catch {
+      toast.error("Could not reach the OpenRO server.");
+      setText(task);
+    } finally {
+      setSwarmBusy(false);
     }
-    const created = await createSwarmRun({
-      goal,
-      ...(ship.activeId ? { project_id: ship.activeId } : {}),
-    });
-    if (!created.ok || !created.run?.id) {
-      toast.error(created.error || "Could not start Swarm.");
-      setText(goal);
-      return;
-    }
-    const runId = created.run.id;
-    setActiveSwarmId(runId);
-    const detail = await getSwarmRun(runId);
-    if (detail.ok && detail.run) {
-      setActiveSwarmSnap({
-        run: detail.run,
-        roster: detail.roster ?? [],
-        tasks: detail.tasks ?? [],
-        claims: detail.claims ?? [],
-        board: detail.board ?? [],
-      });
-    }
-    inputRef.current?.focus();
   };
 
-  const handleStopSwarm = async () => {
-    if (!activeSwarmId) return;
-    const stopped = await stopSwarmRun(activeSwarmId);
-    if (!stopped.ok) {
-      toast.error(stopped.error || "Could not stop Swarm.");
-      return;
+  // Bounded polling: one tick every 4s while a run exists and its board is open.
+  useEffect(() => {
+    const id = swarmRunId;
+    if (!id || swarmBoard?.dissolved) return;
+    const iv = window.setInterval(() => void tickDefaultSwarm(id), 4000);
+    return () => window.clearInterval(iv);
+  }, [swarmRunId, swarmBoard?.dissolved, tickDefaultSwarm]);
+
+  const postDefaultBoard = useCallback(async (message: string) => {
+    if (!swarmRunId || swarmBoard?.dissolved) return;
+    try {
+      const res = await post<{ ok?: boolean; error?: string }>(
+        `/api/swarm/default/event?id=${encodeURIComponent(swarmRunId)}`,
+        { type: "post", author: "human", text: `@director ${message.trim()}` },
+      );
+      if (res.ok !== true) {
+        toast.error(res.error || "Could not post to the board.");
+        return;
+      }
+      await refreshDefaultBoard(swarmRunId);
+    } catch {
+      toast.error("Could not reach the OpenRO server.");
     }
-    const detail = await getSwarmRun(activeSwarmId);
-    if (detail.ok && detail.run) {
-      setActiveSwarmSnap({
-        run: detail.run,
-        roster: detail.roster ?? [],
-        tasks: detail.tasks ?? [],
-        claims: detail.claims ?? [],
-        board: detail.board ?? [],
-      });
-    }
-  };
+  }, [refreshDefaultBoard, swarmBoard?.dissolved, swarmRunId]);
+
 
   const handleQueuePlan = async (goal: string) => {
     const msg = goal.trim();
@@ -1815,7 +1878,7 @@ export function App() {
       });
       if (existing) {
         setSelectedPath(existing[0]);
-        openStudioView("3d");
+        openStudio();
         setBottomDrawerTab("properties");
         setBottomDrawerOpen(true);
         return;
@@ -1847,7 +1910,7 @@ export function App() {
     if (res.ok) {
       applyProjectSceneResult(res, beforePlace);
       setSelectedPath(targetPath);
-      openStudioView("3d");
+      openStudio();
       setBottomDrawerTab("properties");
       setBottomDrawerOpen(true);
       toast.success(`Placed ${name} mesh in Workspace`);
@@ -1992,7 +2055,7 @@ export function App() {
       toast.success(`Imported ${res.model_path || file.name} into ${res.wired_service || "Workspace"}`);
       await refreshPlace(projectId);
       await ship.refresh();
-      openStudioView("3d");
+      openStudio();
     } catch {
       toast.error("Could not read selected model file.");
     }
@@ -2729,7 +2792,7 @@ export function App() {
         if (typeof res.frame_seq === "number" && res.frame_seq > 0) {
           publishLiveFrame(res.frame_seq);
         }
-        openStudioView("embed");
+        openStudio();
         void refreshStudioActions(true);
         void refreshPlace();
         return;
@@ -2794,7 +2857,7 @@ export function App() {
         if (typeof res.frame_seq === "number" && res.frame_seq > 0) {
           publishLiveFrame(res.frame_seq);
         }
-        openStudioView("embed");
+        openStudio();
         toast.success("Launched & embedded Roblox Studio");
         void refreshStudioActions(true);
         void refreshPlace();
@@ -3095,7 +3158,7 @@ export function App() {
             setSelectedPath("Lighting");
             setBottomDrawerTab("properties");
             setBottomDrawerOpen(true);
-            openStudioView("3d");
+            openStudio();
             setMobilePane("studio");
             setMenuOpen(false);
           }}
@@ -3275,7 +3338,7 @@ export function App() {
             <SegmentedControlItem
               data-checked={centerTab === "studio" ? "" : undefined}
               aria-pressed={centerTab === "studio"}
-              onClick={() => openStudioView(isBrowserEngine ? "3d" : "embed")}
+              onClick={openStudio}
               className="gap-1 text-sm max-md:!h-11 max-md:px-2"
             >
               <Monitor className="size-3.5" strokeWidth={1.5} aria-hidden />
@@ -3341,72 +3404,6 @@ export function App() {
           </div>
         </div>
 
-        <div className="flex min-h-8 flex-wrap items-center gap-1.5" aria-label="Studio views">
-          <span className="px-0.5 text-xs text-ink-3">Studio views</span>
-          <div
-            data-offline-fallbacks
-            role="group"
-            aria-label="Studio views"
-            className="flex flex-wrap items-center gap-0.5"
-          >
-            <Button
-              variant={centerTab === "studio" && studioView === "embed" ? "secondary" : "ghost"}
-              size="xs"
-              aria-pressed={centerTab === "studio" && studioView === "embed"}
-              onClick={() => openStudioView("embed")}
-              className="h-8 gap-1 px-2 text-sm text-ink-2 hover:text-ink max-md:min-h-11"
-            >
-              <MonitorPlay className="size-3.5" strokeWidth={1.5} aria-hidden />
-              <span>Live Studio</span>
-            </Button>
-            <Button
-              variant={centerTab === "studio" && studioView === "3d" ? "secondary" : "ghost"}
-              size="xs"
-              aria-label="Viewport"
-              aria-pressed={centerTab === "studio" && studioView === "3d"}
-              onClick={() => openStudioView("3d")}
-              className="h-8 gap-1 px-2 text-sm text-ink-2 hover:text-ink max-md:min-h-11"
-            >
-              <Box className="size-3.5" strokeWidth={1.5} aria-hidden />
-              <span>Viewport</span>
-            </Button>
-            <Button
-              variant={centerTab === "studio" && studioView === "code" ? "secondary" : "ghost"}
-              size="xs"
-              aria-pressed={centerTab === "studio" && studioView === "code"}
-              onClick={() => openStudioView("code")}
-              className="h-8 gap-1 px-2 text-sm text-ink-2 hover:text-ink max-md:min-h-11"
-            >
-              <FileDiff className="size-3.5" strokeWidth={1.5} aria-hidden />
-              <span>Code</span>
-              {pendingProposalCount > 0 && (
-                <span className="rounded-chip bg-blue px-1 font-mono text-xs tabular-nums text-blue-fg">
-                  {pendingProposalCount}
-                </span>
-              )}
-            </Button>
-            <Button
-              variant={centerTab === "studio" && studioView === "gui" ? "secondary" : "ghost"}
-              size="xs"
-              aria-pressed={centerTab === "studio" && studioView === "gui"}
-              onClick={() => openStudioView("gui")}
-              className="h-8 gap-1 px-2 text-sm text-ink-2 hover:text-ink max-md:min-h-11"
-            >
-              <LayoutTemplate className="size-3.5" strokeWidth={1.5} aria-hidden />
-              <span>UI</span>
-            </Button>
-            <Button
-              variant={centerTab === "studio" && studioView === "sober" ? "secondary" : "ghost"}
-              size="xs"
-              aria-pressed={centerTab === "studio" && studioView === "sober"}
-              onClick={() => openStudioView("sober")}
-              className="h-8 gap-1 px-2 text-sm text-ink-2 hover:text-ink max-md:min-h-11"
-            >
-              <Play className="size-3.5" strokeWidth={1.5} aria-hidden />
-              <span>Sober</span>
-            </Button>
-          </div>
-        </div>
       </div>
 
       {/* Active Workbench Surface */}
@@ -3455,85 +3452,68 @@ export function App() {
             >
               Asset Forge
             </Button>
+            <Button
+              variant={assetsView === "screens" ? "secondary" : "ghost"}
+              size="xs"
+              aria-pressed={assetsView === "screens"}
+              onClick={() => setAssetsView("screens")}
+              className="min-h-11 text-sm"
+            >
+              Screens
+            </Button>
           </div>
         )}
         <PanelErrorBoundary
-          key={centerTab + ":" + (centerTab === "studio" ? studioView : centerTab === "ship" ? shipView : assetsView)}
+          key={centerTab + ":" + (centerTab === "ship" ? shipView : assetsView)}
           panelName={
             centerTab === "studio"
-              ? studioView === "code"
-                ? "Code Workbench"
-                : studioView === "gui"
-                  ? "ScreenGui Designer"
-                  : studioView === "sober"
-                    ? "Sober Runner"
-                    : studioView === "3d"
-                      ? "Studio 3D Viewport"
-                      : "Embedded Studio"
+              ? "Sober Runner"
               : centerTab === "swarm"
                 ? "Swarm"
                 : centerTab === "ship"
                   ? shipView === "readiness" ? "Release Readiness" : "Ship & Monetize"
-                  : assetsView === "forge" ? "Asset Forge" : "Assets"
+                  : assetsView === "forge" ? "Asset Forge" : assetsView === "screens" ? "ScreenGui Designer" : "Assets"
           }
           onReset={() => void refreshPlace()}
         >
         <Suspense fallback={<div className="flex flex-1 items-center justify-center text-sm text-ink-2">Loading panel…</div>}>
           {centerTab === "studio" ? (
-            studioView === "embed" ? (
-              <EmbeddedStudioPanel
-                studioMode={studioMode}
-                embedStatus={embedStatus}
-                hasLiveFrame={hasLiveFrame}
-                frameSeq={frameSeqRef.current}
-                subscribeFrameSeq={subscribeFrameSeq}
-                actions={studioActions}
-                cuaEvents={cuaEvents}
-                cuaPaused={cuaPaused}
-                activeProjectId={ship.activeId}
-                activeProjectName={ship.active?.name ?? null}
-                onStageStudioContent={ship.stageStudioContent}
-                onVerifyStudioDevice={ship.verifyStudioDevice}
-                onVerifyStudioAudio={ship.verifyStudioAudio}
-                onToggleCuaPause={handleToggleCuaPause}
-                onLaunchEmbed={handleLaunchEmbed}
-                onAttachEmbed={handleAttachEmbed}
-                onTransferEmbed={handleTransferEmbed}
-                onStopEmbed={handleStopEmbed}
-                onRefreshEmbedStatus={() => void refreshEmbedStatus(true)}
-                onCaptureFrame={handleCaptureStudioFrame}
-                onConnectMcp={handleConnectMcp}
-                onDisconnectMcp={handleDisconnectMcp}
-                onSendMouseInput={handleSendMouseInput}
-                onSendKeyboardInput={handleSendKeyboardInput}
-                onInvokeStudioTool={handleInvokeStudioTool}
-                onOpen3DPreview={() => openStudioView("3d")}
-              />
-            ) : studioView === "sober" ? (
-              <SoberPanel projectId={ship.activeId} />
-            ) : studioView === "3d" ? (
-              <StudioViewport3D
-                place={safePlace}
-                theme={theme}
-                assets={projectAssets}
-                meshes={projectWorkspace?.meshes}
-                lighting={projectWorkspace?.lighting}
-                projectId={ship.activeId}
-                selectedPath={selectedPath}
-                studioMode={studioMode}
-                actions={studioActions}
-                building={Boolean(building)}
-                canRedo={canRedo || Boolean(projectWorkspace?.can_redo)}
-                hideConsole
-                onSelectPart={handleSelectPartAndInspect}
-                onSaveInstance={handleSaveInstance}
-                onCreatePart={handleCreatePart}
-                onDuplicatePart={handleDuplicatePart}
-                onDeletePart={handleDeletePart}
-                onTriggerRedo={handleRedo}
-                onRunPlaytest={handleRunStudioPlaytest}
-              />
-            ) : studioView === "gui" ? (
+            <SoberPanel projectId={ship.activeId} />
+          ) : centerTab === "swarm" ? (
+            <div className="flex min-h-0 flex-1 flex-col gap-2" data-swarm-panel>
+              <div className="flex flex-none flex-wrap items-center gap-1.5" role="group" aria-label="Swarm board actions">
+                <Button
+                  variant="outline"
+                  size="xs"
+                  onClick={() => { if (swarmRunId) void tickDefaultSwarm(swarmRunId); else toast.info("Send a chat message to start a swarm."); }}
+                  className="min-h-11 text-sm"
+                >
+                  Check progress
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  disabled={!swarmBoard?.briefs.some((b) => b.status !== "verified")}
+                  onClick={() => {
+                    const brief = swarmBoard?.briefs.find((b) => b.status !== "verified");
+                    if (swarmRunId && brief) void bounceDefaultBrief(brief.id, "Needs another pass");
+                  }}
+                  className="min-h-11 text-sm"
+                >
+                  Request rework
+                </Button>
+                {swarmRunId && (
+                  <Button variant="ghost" size="xs" onClick={() => void dissolveDefaultSwarm(swarmRunId)} className="min-h-11 text-sm">
+                    Close team
+                  </Button>
+                )}
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto swarm-board-region">
+                <SwarmBoard snapshot={swarmBoard} onPost={(text) => void postDefaultBoard(text)} />
+              </div>
+            </div>
+          ) : centerTab === "assets" ? (
+            assetsView === "screens" ? (
               <GuiDesignerWorkbench
                 projectId={ship.activeId}
                 place={safePlace}
@@ -3542,32 +3522,7 @@ export function App() {
                 guiSyncSeq={guiSyncSeq}
                 onSavedScreenOrLuau={() => { void refreshPlace(); }}
               />
-            ) : (
-              <CodeDiffWorkbench
-                place={safePlace}
-                selectedScriptPath={selectedScriptPath}
-                onSelectScriptPath={setSelectedScriptPath}
-                proposals={proposals}
-                activeProposalId={activeProposalId}
-                onSelectProposalId={setActiveProposalId}
-                latestFileDiffs={latestFileDiffs}
-                serverDiagnostics={serverDiagnostics}
-                busy={busy}
-                projectMode={Boolean(ship.activeId)}
-                projectId={ship.activeId}
-                scriptMeta={projectWorkspace?.scripts}
-                onSaveScript={handleSaveScript}
-                onRunPlaytest={handleRunStudioPlaytest}
-                onApplyProposal={handleApplyProposal}
-                onRejectProposal={handleRejectProposal}
-                onAttachContext={handleAddContextPath}
-                onTypecheckDiagnostics={setServerDiagnostics}
-              />
-            )
-          ) : centerTab === "swarm" ? (
-            <TeamworkPanel projectId={ship.activeId} />
-          ) : centerTab === "assets" ? (
-            assetsView === "forge" ? (
+            ) : assetsView === "forge" ? (
               <div className="flex min-h-0 flex-1 flex-col gap-2">
                 <AssetForgePanel projectId={ship.activeId} />
               </div>
@@ -3582,7 +3537,6 @@ export function App() {
                 onInstalledMonetization={() => { void refreshPlace(); }}
                 onRunPlaytest={() => handleRunStudioPlaytest()}
                 onOpenCodeDiff={(p) => handleOpenScriptInCodeDiff(p)}
-                onOpenViewport={() => openStudioView("3d")}
               />
             )
           ) : shipView === "readiness" ? (
@@ -3600,7 +3554,6 @@ export function App() {
               onInstalledMonetization={() => { void refreshPlace(); }}
               onRunPlaytest={() => handleRunStudioPlaytest()}
               onOpenCodeDiff={(p) => handleOpenScriptInCodeDiff(p)}
-              onOpenViewport={() => openStudioView("3d")}
             />
           )}
         </Suspense>
@@ -3621,7 +3574,7 @@ export function App() {
         projectMode={Boolean(ship.activeId)}
         onSelectPath={(p) => {
           setSelectedPath(p);
-          openStudioView("3d");
+          openStudio();
         }}
         onOpenScript={(p) => handleOpenScriptInCodeDiff(p)}
         onAttachContext={handleAddContextPath}
@@ -3708,6 +3661,17 @@ export function App() {
           <Button
             variant="outline"
             size="xs"
+            data-inspect-diff-trigger
+            onClick={() => openCodeDiff()}
+            aria-label="Inspect code diff"
+            className="gap-1 bg-surface text-sm max-md:min-h-11"
+          >
+            <FileDiff className="size-3.5" strokeWidth={1.5} aria-hidden />
+            <span>Inspect diff</span>
+          </Button>
+          <Button
+            variant="outline"
+            size="xs"
             onClick={() => void newChat()}
             aria-label="New chat"
             className="gap-1 bg-surface text-sm max-md:min-h-11"
@@ -3735,29 +3699,6 @@ export function App() {
         aria-busy={!chats && !chatsError}
         className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4"
       >
-        {activeSwarmId && (
-          <SwarmSidebarFeed
-            runId={activeSwarmId}
-            initial={activeSwarmSnap}
-            projectId={ship.activeId}
-            onOpenFullSwarm={() => {
-              setCenterTab("swarm");
-              setRightDockCollapsed(false);
-              setMobilePane("studio");
-            }}
-            onPrefillPrompt={(p) => {
-              setText(p);
-              inputRef.current?.focus();
-            }}
-            onQuickCreatorHubSetup={handleQuickCreatorHubSetup}
-            onOpenShip={() => {
-              setCenterTab("ship");
-              setRightDockCollapsed(false);
-              setMobilePane("studio");
-            }}
-          />
-        )}
-
         {threadError ? (
           <div role="alert" className="flex flex-col items-start gap-2.5 rounded-card border border-hairline bg-surface p-4">
             <strong className="text-sm font-medium text-pill-pro-fg">Could not load the conversation.</strong>
@@ -3766,7 +3707,7 @@ export function App() {
               Try again
             </Button>
           </div>
-        ) : !hasConversation && proposals.length === 0 && !activeSwarmId ? (
+        ) : !hasConversation && proposals.length === 0 ? (
           <div className="mx-auto my-auto flex w-full max-w-[680px] flex-col items-center justify-center gap-5 py-6 text-center" data-copilot-welcome>
             <div className="flex flex-col items-center gap-2">
               <span className="grid size-10 place-items-center rounded-xl border border-hairline bg-surface">
@@ -3860,13 +3801,7 @@ export function App() {
               }}
               onBuild={(idea) => void buildIdea(idea)}
               onOpenScriptDiff={(p) => handleOpenScriptInCodeDiff(p)}
-              onInspectProposal={(pid, scriptPath) => {
-                setActiveProposalId(pid);
-                if (scriptPath) setSelectedScriptPath(scriptPath);
-                openStudioView("code");
-                setRightDockCollapsed(false);
-                setMobilePane("studio");
-              }}
+              onInspectProposal={(pid, scriptPath) => openCodeDiff(pid, scriptPath)}
               onApplyProposal={(pid) => void handleApplyProposal(pid)}
               onRejectProposal={(pid) => void handleRejectProposal(pid)}
             />
@@ -3892,8 +3827,7 @@ export function App() {
         onTextChange={setText}
         inputRef={inputRef}
         busy={busy}
-        swarmRunning={activeSwarmSnap?.run.status === "running"}
-        onStopSwarm={() => void handleStopSwarm()}
+        swarmRunning={Boolean(swarmRunId && !swarmBoard?.dissolved)}
         canUndo={canUndo}
         place={place}
         contextPaths={contextPaths}
@@ -4326,24 +4260,14 @@ export function App() {
                 void refreshLibrary();
                 void refreshMarketTaste();
               }}
-              onOpenEmbeddedStudio={() => {
-                openStudioView("embed");
-                setMobilePane("studio");
-              }}
+              onOpenEmbeddedStudio={openStudio}
               onOpenShip={() => {
                 setCenterTab("ship");
                 setRightDockCollapsed(false);
                 setMobilePane("studio");
               }}
-              onOpenCodeDiff={() => {
-                openStudioView("code");
-                setMobilePane("studio");
-              }}
-              onOpenGuiDesigner={() => {
-                openStudioView("gui");
-                setRightDockCollapsed(false);
-                setMobilePane("studio");
-              }}
+              onOpenCodeDiff={() => openCodeDiff()}
+              onOpenGuiDesigner={openScreens}
               onOpenStudioPlugin={() => {
                 setPluginDialogOpen(true);
                 void refreshPluginStatus(true);
@@ -4516,6 +4440,56 @@ export function App() {
             </MorphingDialogContainer>
           </MorphingDialog>
         )}
+        <dialog
+          ref={codeDiffDialogRef}
+          aria-labelledby="code-diff-dialog-title"
+          data-code-diff-dialog
+          className="m-auto max-h-[92dvh] w-[min(96vw,1180px)] overflow-hidden rounded-dialog border border-hairline bg-surface p-0 text-ink shadow-lift"
+          onClose={() => setCodeDiffOpen(false)}
+        >
+          <div className="flex max-h-[92dvh] flex-col">
+            <div className="flex flex-none items-center justify-between gap-2 border-b border-hairline bg-board/60 px-4 py-2.5">
+              <h1 id="code-diff-dialog-title" className="text-base font-medium text-ink">Inspect code diff</h1>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                data-close-code-diff
+                onClick={() => setCodeDiffOpen(false)}
+                aria-label="Close code diff"
+                className="size-9 text-ink-2 hover:text-ink max-md:size-11"
+              >
+                <X className="size-4" strokeWidth={1.5} aria-hidden />
+              </Button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-hidden p-2.5">
+              {codeDiffOpen && (
+                <Suspense fallback={<div className="p-4 text-sm text-ink-2">Loading code diff…</div>}>
+                  <CodeDiffWorkbench
+                    place={safePlace}
+                    selectedScriptPath={selectedScriptPath}
+                    onSelectScriptPath={setSelectedScriptPath}
+                    proposals={proposals}
+                    activeProposalId={activeProposalId}
+                    onSelectProposalId={setActiveProposalId}
+                    latestFileDiffs={latestFileDiffs}
+                    serverDiagnostics={serverDiagnostics}
+                    busy={busy}
+                    projectMode={Boolean(ship.activeId)}
+                    projectId={ship.activeId}
+                    scriptMeta={projectWorkspace?.scripts}
+                    onSaveScript={handleSaveScript}
+                    onRunPlaytest={handleRunStudioPlaytest}
+                    onApplyProposal={handleApplyProposal}
+                    onRejectProposal={handleRejectProposal}
+                    onAttachContext={handleAddContextPath}
+                    onTypecheckDiagnostics={setServerDiagnostics}
+                  />
+                </Suspense>
+              )}
+            </div>
+          </div>
+        </dialog>
         <Toaster
           position="bottom-right"
           theme={theme}

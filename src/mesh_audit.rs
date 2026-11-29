@@ -474,6 +474,20 @@ pub fn audit_project_meshes(project_dir: &Path) -> Vec<(String, Value)> {
     out
 }
 
+/// Only crude sharp-box primitives deserve a MOD.BEVEL warning.
+///
+/// Raw/image-to-3D sculpts are organically triangulated: most edges join at
+/// right angles or are nearly coplanar, so their bevel_ratio is low even when
+/// the silhouette is richly detailed. Gating on bevel alone produced false
+/// failures on exactly those meshes. A high axis-aligned face ratio together
+/// with low normal diversity is the fingerprint of a primitive box/slab.
+pub fn is_sharp_box_offender(metrics: &Value, dna: &crate::taste::Model3d) -> bool {
+    let axis = metrics.get("axis_aligned_face_ratio").and_then(Value::as_f64).unwrap_or(0.0);
+    let normals = metrics.get("unique_normals").and_then(Value::as_u64).unwrap_or(0);
+    let threshold = (dna.max_axis_aligned_face_ratio * 0.9).max(0.75).min(0.98);
+    axis >= threshold && normals < (dna.min_unique_normals as u64).max(1)
+}
+
 /// Evaluate a metrics object against the taste DNA's 3D gate.
 pub fn evaluate_gate(metrics: &Value, dna: &crate::taste::Model3d) -> (bool, Vec<Value>) {
     let mut defects = Vec::new();
@@ -502,7 +516,7 @@ pub fn evaluate_gate(metrics: &Value, dna: &crate::taste::Model3d) -> (bool, Vec
     if hull < dna.min_hull_aabb_ratio {
         defects.push(json!({ "rule_id": "MOD.SILHOUETTE", "measured": round4(hull), "expected": dna.min_hull_aabb_ratio, "severity": "warn" }));
     }
-    if bevel < dna.min_bevel_ratio {
+    if bevel < dna.min_bevel_ratio && is_sharp_box_offender(metrics, dna) {
         defects.push(json!({ "rule_id": "MOD.BEVEL", "measured": round4(bevel), "expected": dna.min_bevel_ratio, "severity": "warn" }));
     }
     (defects.is_empty(), defects)

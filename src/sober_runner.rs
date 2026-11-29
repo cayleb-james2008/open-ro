@@ -549,6 +549,24 @@ impl SoberManager {
                     }
                 }
                 let all_gone = stopped.iter().all(|s| s.gone);
+                // The silent sink is session state: unload it with the last run.
+                // Only exact module ids are used here, never a process pattern.
+                if all_gone && self.runs.is_empty() {
+                    match unload_null_sink() {
+                        Ok(true) => notes.push(format!(
+                            "unloaded the silent sink '{}'",
+                            crate::studio_audio::NULL_SINK_NAME
+                        )),
+                        Ok(false) => notes.push(format!(
+                            "the silent sink '{}' was not loaded",
+                            crate::studio_audio::NULL_SINK_NAME
+                        )),
+                        Err(e) => notes.push(format!(
+                            "could not unload the silent sink '{}': {e}",
+                            crate::studio_audio::NULL_SINK_NAME
+                        )),
+                    }
+                }
                 return Ok(SoberTeardown {
                     stopped,
                     all_gone,
@@ -566,7 +584,8 @@ impl SoberManager {
         };
         let display = run.session.display.clone();
         let geometry = run.session.geometry.clone();
-        let shot = capture_screenshot(&display, &geometry, out_path)?;
+        let shot =
+            capture_screenshot_when_visible(&display, &geometry, out_path, Duration::from_secs(15))?;
         if let Some(run) = self.runs.get_mut(project) {
             run.session.last_screenshot = Some(shot.path.clone());
         }
@@ -584,11 +603,19 @@ impl SoberManager {
             return (program.clone(), args.clone());
         }
         let mut args = vec!["run".to_string(), SOBER_FLATPAK_APP.to_string()];
-        if let Some(place) = place_id.map(str::trim).filter(|p| !p.is_empty()) {
+        if let Some(place) = place_id
+            .map(str::trim)
+            .filter(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+        {
             args.push(roblox_game_url(place));
         }
         ("flatpak".to_string(), args)
     }
+}
+
+/// A numeric-only place id; anything else cannot name a Roblox place.
+pub fn valid_place_id(place_id: &str) -> bool {
+    !place_id.is_empty() && place_id.bytes().all(|b| b.is_ascii_digit())
 }
 
 impl Drop for SoberManager {
@@ -600,9 +627,14 @@ impl Drop for SoberManager {
     }
 }
 
-/// The public Roblox URL for a place id (accepted by Sober).
+/// The Roblox join deep link Sober registers as an `x-scheme-handler`.
+///
+/// A `https://www.roblox.com/games/<id>` link is not a join deep link: the live
+/// 1.40.0 run logged `couldn't enter game from URI; will load into app instead`
+/// and reported `place_id: 0`. The official `roblox://experiences/start`
+/// URI enters the requested place.
 pub fn roblox_game_url(place_id: &str) -> String {
-    format!("https://www.roblox.com/games/{place_id}")
+    format!("roblox://experiences/start?placeId={place_id}")
 }
 
 /// True when `geometry` looks like `WxHxD`.
@@ -617,6 +649,52 @@ pub fn is_valid_geometry(geometry: &str) -> bool {
 /// True when a PID is still present in `/proc`.
 pub fn pid_alive(pid: u32) -> bool {
     Path::new(&format!("/proc/{pid}")).exists()
+}
+
+/// Unload the module that owns the OpenRO silent sink.
+///
+/// `pactl list short sinks` reports the *sink* index (5841 on the live run), but
+/// `pactl unload-module` needs the *module* index (536870916), so the module
+/// arguments are matched instead. No process pattern is involved.
+pub fn unload_null_sink() -> Result<bool, String> {
+    let out = Command::new("pactl")
+        .args(["list", "short", "modules"])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("pactl list short modules: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("pactl list short modules exited {}", out.status));
+    }
+    let needle = format!("sink_name={}", crate::studio_audio::NULL_SINK_NAME);
+    let mut target: Option<String> = None;
+    for line in String::from_utf8_lossy(&out.stdout).lines() {
+        let mut fields = line.split('\t');
+        let id = fields.next().unwrap_or_default().trim();
+        let module = fields.next().unwrap_or_default().trim();
+        let args = fields.next().unwrap_or_default().trim();
+        if module == "module-null-sink"
+            && args.split_whitespace().any(|a| a == needle)
+            && !id.is_empty()
+        {
+            target = Some(id.to_string());
+            break;
+        }
+    }
+    let Some(id) = target else {
+        return Ok(false);
+    };
+    let status = Command::new("pactl")
+        .args(["unload-module", &id])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map_err(|e| format!("pactl unload-module {id}: {e}"))?;
+    if status.success() {
+        Ok(true)
+    } else {
+        Err(format!("pactl unload-module {id} exited {status}"))
+    }
 }
 
 /// Signal one PID: `SIGTERM`, a bounded wait, then `SIGKILL`.
@@ -750,8 +828,10 @@ fn wait_for_x11(display: &str, timeout: Duration) -> bool {
 
 /// Capture the root window of `display` into `out_path` as a PNG.
 ///
-/// ImageMagick's `import` is used when available (it is the ImageMagick binary on
-/// this host); `ffmpeg -f x11grab` is the fallback. `xwd` is not installed here.
+/// `ffmpeg -f x11grab` is preferred: the private display is pinned both in the
+/// input string and in the child's `DISPLAY`, so a capture can never reach the
+/// owner's desktop. ImageMagick `import` is the fallback. Neither tool reads the
+/// host display.
 pub fn capture_screenshot(
     display: &str,
     geometry: &str,
@@ -761,24 +841,16 @@ pub fn capture_screenshot(
         let _ = std::fs::create_dir_all(parent);
     }
     let (width, height) = geometry_size(geometry);
-    let tool = if which("import").is_some() {
-        "import"
-    } else if which("ffmpeg").is_some() {
+    let tool = if which("ffmpeg").is_some() {
         "ffmpeg"
+    } else if which("import").is_some() {
+        "import"
     } else {
         return Err(
-            "no screenshot tool found (install ImageMagick's 'import' or ffmpeg)".to_string(),
+            "no screenshot tool found (install ffmpeg or ImageMagick's 'import')".to_string(),
         );
     };
-    let result = if tool == "import" {
-        Command::new("import")
-            .args(["-display", display, "-window", "root"])
-            .arg(out_path)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-    } else {
+    let result = if tool == "ffmpeg" {
         Command::new("ffmpeg")
             .args(["-y", "-f", "x11grab"])
             .arg("-video_size")
@@ -787,6 +859,16 @@ pub fn capture_screenshot(
             .arg(display)
             .args(["-frames:v", "1"])
             .arg(out_path)
+            .env("DISPLAY", display)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+    } else {
+        Command::new("import")
+            .args(["-display", display, "-window", "root"])
+            .arg(out_path)
+            .env("DISPLAY", display)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -807,6 +889,67 @@ pub fn capture_screenshot(
         tool: tool.to_string(),
         display: display.to_string(),
     })
+}
+
+/// True when a PNG has a lit pixel and at least two distinct pixel colours.
+///
+/// A freshly started Xvfb root is one flat black frame; accepting that as a
+/// playtest frame is the screenshot-timing bug this guard closes.
+pub fn png_has_visible_content(bytes: &[u8]) -> bool {
+    let Ok((w, h, rgba)) = crate::png_io::decode_rgba(bytes) else {
+        return false;
+    };
+    if w == 0 || h == 0 {
+        return false;
+    }
+    // The X cursor alone paints a handful of white pixels on a blank Xvfb root.
+    // Require at least 0.2% lit pixels as well as more than one colour.
+    let min_lit = std::cmp::max(32usize, (w as usize * h as usize) / 500);
+    let mut first: Option<[u8; 3]> = None;
+    let mut distinct = false;
+    let mut lit = 0usize;
+    for px in rgba.iter() {
+        let rgb = [px[0], px[1], px[2]];
+        if rgb[0] > 16 || rgb[1] > 16 || rgb[2] > 16 {
+            lit += 1;
+        }
+        if let Some(base) = first {
+            if base != rgb {
+                distinct = true;
+            }
+        } else {
+            first = Some(rgb);
+        }
+    }
+    lit >= min_lit && distinct
+}
+
+/// Capture until the private display shows real content, or time out.
+///
+/// The one-shot capture in v1.40.0 returned a valid PNG of a blank Xvfb root,
+/// so the API reported success with an all-black frame.
+pub fn capture_screenshot_when_visible(
+    display: &str,
+    geometry: &str,
+    out_path: &Path,
+    timeout: Duration,
+) -> Result<SoberScreenshot, String> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        let shot = capture_screenshot(display, geometry, out_path)?;
+        let bytes =
+            std::fs::read(out_path).map_err(|e| format!("could not read the capture: {e}"))?;
+        if png_has_visible_content(&bytes) {
+            return Ok(shot);
+        }
+        if Instant::now() >= deadline {
+            return Err(format!(
+                "the private display {display} stayed blank ({}x{}); no playtest frame was ready",
+                shot.width, shot.height
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(400));
+    }
 }
 
 /// Read the width/height out of a PNG header.
@@ -1049,6 +1192,7 @@ fn count_near(line: &str, markers: &[&str]) -> Option<u32> {
             continue;
         };
         let before: String = line[..idx]
+            .trim_end()
             .chars()
             .rev()
             .take_while(|c| c.is_ascii_digit())

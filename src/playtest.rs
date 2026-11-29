@@ -5881,6 +5881,50 @@ fn parse_device_profile(raw: Option<&str>) -> Result<(&'static str, u32, u32, u3
     }
 }
 
+/// v1.41.0: inspect a Studio capture before writing it as verification evidence.
+/// A JPEG must never be stored with a .png name, and a capture from a differently
+/// sized viewport must never claim to prove a 1920x1080 / 844x390 profile.
+pub fn device_capture_info(
+    bytes: &[u8],
+    frame_w: u32,
+    frame_h: u32,
+    target_w: u32,
+    target_h: u32,
+) -> Value {
+    let (mime, extension) = match crate::assets::detect_image_mime(bytes) {
+        Ok(v) => v,
+        Err(_) => ("unknown", "bin"),
+    };
+    let ihdr = if bytes.len() >= 24
+        && &bytes[..8] == b"\x89PNG\r\n\x1a\n"
+        && &bytes[12..16] == b"IHDR"
+    {
+        Some((
+            u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]),
+            u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]),
+        ))
+    } else {
+        None
+    };
+    let (width, height) = ihdr.unwrap_or((frame_w, frame_h));
+    let matches_profile = extension == "png" && width == target_w && height == target_h;
+    let reason = if extension != "png" {
+        format!("capture is {mime}; device evidence must be a real PNG")
+    } else if width != target_w || height != target_h {
+        format!("capture is {width}x{height}, not the {target_w}x{target_h} profile")
+    } else {
+        "capture is a real PNG at the target profile size".to_string()
+    };
+    json!({
+        "format": mime,
+        "extension": extension,
+        "width": width,
+        "height": height,
+        "matches_profile": matches_profile,
+        "reason": reason,
+    })
+}
+
 fn studio_is_playing(mcp: &mut McpClient) -> bool {
     if !mcp.has_exact_tool("get_studio_state") {
         return false;
@@ -6255,7 +6299,7 @@ pub fn verify_studio_device(
         .unwrap_or(400)
         .min(15_000);
 
-    let live_res: Option<(Value, Option<Vec<u8>>)> = {
+    let live_res: Option<(Value, Option<Vec<u8>>, Option<(u32, u32, String)>)> = {
         let mut guard = shared.agent.lock().unwrap();
         let mcp_opt = guard.as_mut().and_then(|agent| match agent.studio.as_mut() {
             Some(crate::place::PlaceBackend::Mcp(m)) => {
@@ -6284,14 +6328,18 @@ pub fn verify_studio_device(
                 mcp.set_datamodel_type("Client");
                 let luau_code = luau_for_verify_device(profile, target_w, target_h, min_btn);
                 let luau_out = mcp.execute_luau(&luau_code);
-                let shot_bytes = if capture_screenshot {
-                    mcp.screen_capture()
-                        .ok()
-                        .map(|f| f.bytes)
-                        .filter(|b| !b.is_empty())
+                let shot_frame = if capture_screenshot {
+                    mcp.screen_capture().ok()
                 } else {
                     None
                 };
+                let shot_bytes = shot_frame
+                    .as_ref()
+                    .map(|f| f.bytes.clone())
+                    .filter(|b| !b.is_empty());
+                let shot_dims = shot_frame
+                    .as_ref()
+                    .map(|f| (f.width, f.height, f.mime.clone()));
                 mcp.set_datamodel_type(&prev_dm);
                 if started_play {
                     let _ = mcp.start_stop_play("stop");
@@ -6310,12 +6358,12 @@ pub fn verify_studio_device(
                         "violations": [{ "code": "execute_luau_failed", "severity": "error", "message": e }]
                     }),
                 };
-                Some((parsed, shot_bytes))
+                Some((parsed, shot_bytes, shot_dims))
             }
         }
     };
 
-    let Some((parsed, mut shot_bytes)) = live_res else {
+    let Some((parsed, mut shot_bytes, shot_dims)) = live_res else {
         return Ok(json!({
             "ok": true,
             "mode": "studio_disconnected",
@@ -6361,8 +6409,27 @@ pub fn verify_studio_device(
     }
 
     let mut screenshot_path: Option<String> = None;
+    let capture_info = match &shot_bytes {
+        Some(bytes) => device_capture_info(
+            bytes,
+            shot_dims.as_ref().map(|d| d.0).unwrap_or(0),
+            shot_dims.as_ref().map(|d| d.1).unwrap_or(0),
+            target_w,
+            target_h,
+        ),
+        None => json!({
+            "format": Value::Null,
+            "extension": "png",
+            "width": 0,
+            "height": 0,
+            "matches_profile": false,
+            "reason": "no screenshot was captured",
+        }),
+    };
+    let capture_ok = shot_bytes.is_none() || capture_info["matches_profile"].as_bool().unwrap_or(false);
     if let Some(bytes) = shot_bytes {
-        let rel = format!("build/reports/studio-device-{profile}.png");
+        let extension = capture_info["extension"].as_str().unwrap_or("png");
+        let rel = format!("build/reports/studio-device-{profile}.{extension}");
         write_project_bytes_atomic(&r.dir, &rel, &bytes).map_err(|e| (500, e))?;
         screenshot_path = Some(rel);
     }
@@ -6385,7 +6452,7 @@ pub fn verify_studio_device(
             "target_height": target_h,
         })
     });
-    let passed = luau_ok && violations.is_empty();
+    let passed = luau_ok && violations.is_empty() && capture_ok;
 
     Ok(json!({
         "ok": true,
@@ -6397,6 +6464,11 @@ pub fn verify_studio_device(
         "checked_buttons": checked_buttons,
         "violations": violations,
         "screenshot_path": screenshot_path,
+        "screenshot_format": capture_info.get("format").cloned().unwrap_or(Value::Null),
+        "screenshot_width": capture_info["width"].clone(),
+        "screenshot_height": capture_info["height"].clone(),
+        "screenshot_matches_profile": capture_info["matches_profile"].clone(),
+        "screenshot_note": capture_info["reason"].clone(),
         "suite": suite,
         "passed": passed,
         "error": parsed.get("error").cloned().unwrap_or(Value::Null),

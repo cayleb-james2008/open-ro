@@ -39,6 +39,7 @@ pub mod server;
 pub mod skills;
 pub mod snapshots;
 pub mod sober_runner;
+pub mod swarm_default;
 pub mod sse;
 pub mod studio_audio;
 pub mod studio_confinement;

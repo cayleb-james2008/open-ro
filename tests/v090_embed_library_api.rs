@@ -268,12 +268,12 @@ fn v090_library_packs_blender_mesh_and_wav_audio_api() {
     assert_eq!(st, 200, "GET /api/library failed: {lib}");
     assert_eq!(lib["ok"], json!(true));
     let packs = lib["packs"].as_array().unwrap();
-    assert_eq!(packs.len(), 9, "expected 9 library packs: {lib}");
+    assert_eq!(packs.len(), 10, "expected 10 library packs: {lib}");
     let defaults = packs
         .iter()
         .filter(|p| p["default_installed"] == json!(true))
         .count();
-    assert_eq!(defaults, 3);
+    assert_eq!(defaults, 4);
     assert!(
         packs.iter().any(|p| p["id"] == json!("roblox-market-taste") && p["default_installed"] == json!(true)),
         "roblox-market-taste must be pre-installed as the 3rd universal default pack: {lib}"

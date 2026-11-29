@@ -43,8 +43,51 @@ pub const POLISH_TIMEOUT_SECS: u64 = 300;
 pub const DEFAULT_TARGET_SPAN: f64 = 2.0;
 /// Default turntable angles.
 pub const DEFAULT_ANGLES: [u32; 8] = [0, 45, 90, 135, 180, 225, 270, 315];
+/// Part-split budgets and thresholds. Mirrored exactly in asset_forge_polish.py.
+pub const MIN_PART_TRIANGLES: usize = 12;
+pub const MAX_PART_COMPONENTS: usize = 2;
+pub const MIN_PART_BBOX_RATIO: f64 = 0.01;
+pub const MIN_PART_BBOX_ABS: f64 = 0.005;
+pub const ACCESSORY_BBOX_RATIO: f64 = 0.04;
+pub const MAX_AUTO_PALETTE: usize = 8;
+pub const KMEANS_ITERS: usize = 12;
+pub const MAX_PART_TRIANGLES: usize = 4000;
+/// Character blueprints describe R6 part swaps; they never call a 3D provider.
+pub const BLUEPRINT_SCHEMA: &str = "openro-asset-forge-blueprint/v1";
+pub const R6_STYLE_LOCK: &str =
+    "classic chunky Roblox R6 silhouette with slight bevel, vibrant colours, no text or logos";
 /// Provider identity recorded in the manifest.
 pub const TRIPO_PROVIDER_VERSION: &str = "TripoSR-local-cpu-1";
+/// TripoSR's own default marching-cubes resolution. The old forge forced 128
+/// and threw away half the silhouette detail; 256 is the high-res local path.
+pub const TRIPO_MC_RESOLUTION: u32 = 256;
+/// Fraction of the hero canvas occupied by the isolated object.
+pub const HERO_FOREGROUND_RATIO: f64 = 0.85;
+/// Flat neutral hero background TripoSR expects with --no-remove-bg.
+pub const HERO_BG: [u8; 3] = [128, 128, 128];
+
+/// One deterministic single-view PNG handed to a single-image-to-3D model.
+#[derive(Clone, Debug)]
+pub struct HeroInput {
+    pub width: u32,
+    pub height: u32,
+    pub png: Vec<u8>,
+    /// View cells detected in the source: 3 for a turnaround, 1 for a hero.
+    pub cells_detected: u32,
+}
+/// Reject a turntable when the widest-view silhouette collapses below this
+/// fraction of the largest view (an edge-on pancake).
+pub const SLAB_MIN_VIEW_WIDTH_RATIO: f64 = 0.30;
+/// Pixel-only evidence (no geometry available) needs a stricter collapse bar.
+pub const SLAB_PIXEL_WIDTH_RATIO: f64 = 0.20;
+/// Reject geometry whose thinness AABB dimension is below this fraction of the
+/// middle dimension (a slab/pancake).
+pub const SLAB_MIN_THICKNESS_RATIO: f64 = 0.14;
+/// Reject a near-monochrome blob only when BOTH chroma and luminance spread die.
+pub const MIN_MEAN_CHROMA: f64 = 10.0;
+pub const MIN_LUMA_STDDEV: f64 = 10.0;
+/// Above this many islands an "object" is a fragment cloud, not a prop.
+pub const MAX_FLOATERS: u32 = 24;
 
 // ---------------------------------------------------------------------------
 // Stage machine
@@ -60,6 +103,10 @@ pub enum ForgeStage {
     ImageTo3D,
     #[serde(rename = "blender_polish")]
     BlenderPolish,
+    #[serde(rename = "parts")]
+    Parts,
+    #[serde(rename = "blueprint")]
+    Blueprint,
     Qc,
     Approved,
     Rejected,
@@ -72,6 +119,8 @@ impl ForgeStage {
             ForgeStage::Sheet => "sheet",
             ForgeStage::ImageTo3D => "image_to_3d",
             ForgeStage::BlenderPolish => "blender_polish",
+            ForgeStage::Parts => "parts",
+            ForgeStage::Blueprint => "blueprint",
             ForgeStage::Qc => "qc",
             ForgeStage::Approved => "approved",
             ForgeStage::Rejected => "rejected",
@@ -84,6 +133,8 @@ impl ForgeStage {
             "sheet" => Ok(ForgeStage::Sheet),
             "image_to_3d" | "imagetoid3d" => Ok(ForgeStage::ImageTo3D),
             "blender_polish" | "polish" => Ok(ForgeStage::BlenderPolish),
+            "parts" => Ok(ForgeStage::Parts),
+            "blueprint" => Ok(ForgeStage::Blueprint),
             "qc" => Ok(ForgeStage::Qc),
             "approved" => Ok(ForgeStage::Approved),
             "rejected" => Ok(ForgeStage::Rejected),
@@ -98,9 +149,14 @@ impl ForgeStage {
 pub fn valid_transitions(from: ForgeStage) -> &'static [ForgeStage] {
     match from {
         ForgeStage::Idle => &[ForgeStage::Sheet],
-        ForgeStage::Sheet => &[ForgeStage::ImageTo3D],
         ForgeStage::ImageTo3D => &[ForgeStage::BlenderPolish],
-        ForgeStage::BlenderPolish => &[ForgeStage::Qc],
+        // Parts is the preferred prop/terrain split step. Qc stays directly
+        // reachable so the existing polish->qc pipeline and HTTP clients work.
+        ForgeStage::BlenderPolish => &[ForgeStage::Parts, ForgeStage::Qc],
+        ForgeStage::Parts => &[ForgeStage::Qc],
+        // Characters stop at a blueprint: no image-to-3D call, no Blender call.
+        ForgeStage::Sheet => &[ForgeStage::ImageTo3D, ForgeStage::Blueprint],
+        ForgeStage::Blueprint => &[ForgeStage::Approved],
         ForgeStage::Qc => &[ForgeStage::Approved, ForgeStage::Rejected],
         ForgeStage::Rejected => &[ForgeStage::Sheet],
         ForgeStage::Approved => &[],
@@ -265,7 +321,7 @@ pub fn build_sheet_prompt(
 
     let mut lines: Vec<String> = Vec::new();
     lines.push(format!("OpenRO Asset Forge — {mode} — orthographic turnaround sheet."));
-    lines.push("Composition: one horizontal sheet with three equal cells, left FRONT, centre SIDE, right BACK. Identical scale, identical baseline, no perspective, no foreshortening.".to_string());
+    lines.push("Composition: one horizontal sheet with three equal cells, left FRONT, centre SIDE, right BACK. Identical scale, identical baseline, eye-level chest-height camera, neutral three-quarter lighting reference, no perspective, no foreshortening.".to_string());
     lines.push("Background: clean neutral mid-grey (#808080), completely flat, no floor shadow, no gradient, no props, no text, no watermarks.".to_string());
     lines.push("Image-to-3D format: isolate a single object centred in each cell, keep silhouettes crisp and fully visible, keep the three views consistent so a single-image-to-3D generator can reconstruct it.".to_string());
 
@@ -327,6 +383,152 @@ pub fn build_sheet_prompt(
     lines.push("Output: one 1536x512 PNG, three cells exactly as described; no extra panels, no captions.".to_string());
     lines.push("Negative: realistic people, extra limbs, cropped silhouettes, perspective, coloured backgrounds, UI chrome, signature, watermark, API keys or other secret text.".to_string());
     Ok(lines.join("\n"))
+}
+
+/// Prompt for the ONE image that actually goes to a single-image-to-3D model.
+///
+/// The 3-view turnaround sheet stays a design reference: TripoSR reconstructs
+/// one object per image, so a fused sheet becomes a flat slab. This prompt asks
+/// the image model for a single centred 3/4-front hero instead.
+pub fn build_hero_prompt(
+    mode: &str,
+    tokens: &Value,
+    reference: Option<&str>,
+) -> Result<String, String> {
+    let mode = mode.trim().to_ascii_lowercase();
+    if mode != "character_sheet" && mode != "prop_tool_sheet" {
+        return Err(format!("unknown sheet mode '{mode}': expected character_sheet or prop_tool_sheet"));
+    }
+    if !tokens.is_object() {
+        return Err("hero tokens must be a JSON object".to_string());
+    }
+    let subject = string_field(tokens, &["subject", "character", "prop", "tool", "meme"])
+        .unwrap_or_else(|| "an original stylized Roblox prop".to_string());
+    let ref_line = match reference.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(r) => {
+            if r.ends_with(".png") || r.ends_with(".jpg") || r.ends_with(".jpeg") || r.contains('/') {
+                format!("Design reference only (project-relative): {}", validate_ref_path(r)?)
+            } else {
+                format!("Design reference note only: {}", redact_fragment(r, 512))
+            }
+        }
+        None => "Design reference: original design, no copyrighted source".to_string(),
+    };
+    let palette = dna_style_tokens(tokens);
+    let mut lines = vec![
+        "OpenRO Asset Forge — Image-to-3D Hero Input — exactly ONE object.".to_string(),
+        format!("Subject: {subject}. {ref_line}"),
+        "The 3-view turnaround sheet is a DESIGN REFERENCE ONLY. Never send the sheet to a single-image-to-3D model: it fuses the views into a flat slab.".to_string(),
+        "Composition: one centred object, classic 3/4-front view, eye-level chest-height camera, neutral three-quarter front view, full silhouette visible, object fills about 85% of frame height, no perspective crop.".to_string(),
+        "Background: flat neutral mid-grey #808080, no floor shadow, no gradient, no props, no border, no panel, no text, no callouts, no labels, no watermark.".to_string(),
+        "Lighting: soft three-point studio rig with a bright rim accent on both shoulders; vibrant baked diffuse/vertex colors readable in the flat input.".to_string(),
+        "Style: classic chunky Roblox R6 silhouette with a SLIGHT bevel on cuboid parts (not razor-sharp cuboids, not modern rounded R15); vibrant arcade colour blocking; zero featureless grey or white slabs; no realistic human anatomy, no logos, no copyrighted characters.".to_string(),
+    ];
+    if !palette.is_empty() {
+        lines.push(format!("Taste DNA: {}.", palette.join("; ")));
+    }
+    lines.push("Output: ONE 512x512 square PNG with a single isolated object. No extra views, no contact sheet, no captions.".to_string());
+    lines.push("Negative: three-view sheet, multiple objects, cropped silhouettes, soft blurry forms, flat slabs, grey/white blobs, UI chrome, signature, API keys or other secret text.".to_string());
+    Ok(lines.join("\n"))
+}
+
+/// Deterministically turn a 3-view turnaround sheet into ONE centred hero on a
+/// solid neutral background. The left cell (FRONT) is the reconstruction view;
+/// a square single-view input is treated as an already-isolated hero.
+///
+/// No rembg model download, no second process: background detection is a plain
+/// corner-color/alpha threshold on 8-bit pixels, and scaling is nearest-neighbour.
+pub fn isolate_hero_input(sheet_png: &[u8], canvas: u32) -> Result<HeroInput, String> {
+    let canvas = canvas.clamp(128, 1024);
+    let (w, h, rgba) = crate::png_io::decode_rgba(sheet_png)?;
+    if w < 64 || h < 64 {
+        return Err(format!("hero source image too small: {w}x{h}"));
+    }
+    let cells = if w >= h * 2 { 3 } else if w * 2 >= h * 3 { 2 } else { 1 };
+    let cell_w = w / cells;
+    if cell_w < 32 {
+        return Err(format!("hero source cell too narrow: {cell_w}px"));
+    }
+    // Sample the four corners of the chosen cell; a sheet has a flat mid-grey
+    // field, an isolated hero may have true alpha.
+    let corners = [
+        rgba[0 * w as usize + 0],
+        rgba[0 * w as usize + (cell_w - 1) as usize],
+        rgba[(h - 1) as usize * w as usize],
+        rgba[(h - 1) as usize * w as usize + (cell_w - 1) as usize],
+    ];
+    let transparent_bg = corners.iter().filter(|p| p[3] < 32).count() >= 3;
+    let bg: [u8; 3] = if transparent_bg {
+        HERO_BG
+    } else {
+        let mut sum = [0u32; 3];
+        for p in &corners {
+            for k in 0..3 {
+                sum[k] += p[k] as u32;
+            }
+        }
+        [ (sum[0] / 4) as u8, (sum[1] / 4) as u8, (sum[2] / 4) as u8 ]
+    };
+    let distance = |p: &[u8; 4]| -> u32 {
+        let d0 = p[0].abs_diff(bg[0]) as u32;
+        let d1 = p[1].abs_diff(bg[1]) as u32;
+        let d2 = p[2].abs_diff(bg[2]) as u32;
+        d0.max(d1).max(d2)
+    };
+
+    let mut min_x = cell_w;
+    let mut min_y = h;
+    let mut max_x = 0u32;
+    let mut max_y = 0u32;
+    let mut count = 0u64;
+    for y in 0..h as usize {
+        for x in 0..cell_w as usize {
+            let p = rgba[y * w as usize + x];
+            let foreground = if transparent_bg { p[3] >= 128 } else { p[3] >= 32 && distance(&p) > 18 };
+            if foreground {
+                count += 1;
+                let (ux, uy) = (x as u32, y as u32);
+                min_x = min_x.min(ux);
+                min_y = min_y.min(uy);
+                max_x = max_x.max(ux);
+                max_y = max_y.max(uy);
+            }
+        }
+    }
+    if count < 32 || max_x < min_x || max_y < min_y {
+        return Err(format!("hero source has no isolated foreground: {count} px"));
+    }
+    let bw = max_x - min_x + 1;
+    let bh = max_y - min_y + 1;
+    let scale = (canvas as f64 * HERO_FOREGROUND_RATIO) / (bw.max(bh) as f64);
+    if !scale.is_finite() || scale <= 0.0 {
+        return Err("hero scale is degenerate".to_string());
+    }
+    let nw = ((bw as f64 * scale).round() as u32).max(1);
+    let nh = ((bh as f64 * scale).round() as u32).max(1);
+    let off_x = (canvas - nw) / 2;
+    let off_y = (canvas - nh) / 2;
+    let mut out = Vec::with_capacity((canvas * canvas) as usize);
+    for y in 0..canvas {
+        for x in 0..canvas {
+            let in_box = x >= off_x && x < off_x + nw && y >= off_y && y < off_y + nh;
+            let px = if in_box {
+                let sx = min_x + (((x - off_x) as f64 / scale) as u32).min(bw - 1);
+                let sy = min_y + (((y - off_y) as f64 / scale) as u32).min(bh - 1);
+                let src = rgba[sy as usize * w as usize + sx as usize];
+                [src[0], src[1], src[2], 255]
+            } else {
+                [HERO_BG[0], HERO_BG[1], HERO_BG[2], 255]
+            };
+            out.push(px);
+        }
+    }
+    Ok(HeroInput {
+        width: canvas,
+        height: canvas,
+        png: crate::png_io::encode_rgba(canvas, canvas, &out),
+        cells_detected: cells,
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -441,7 +643,9 @@ pub fn probe_provider(provider: ImageTo3dProvider) -> Result<ProviderPlan, Strin
     }
 }
 
-fn mesh_args(plan: &ProviderPlan, input: &Path, out_dir: &Path, remove_bg: bool) -> Vec<String> {
+/// Build the exact provider argv. Public so tests can prove a single hero image
+/// is used at high marching-cubes resolution with deterministic background.
+pub fn mesh_args(plan: &ProviderPlan, input: &Path, out_dir: &Path, remove_bg: bool) -> Vec<String> {
     let mut args = vec![
         plan.runner.to_string_lossy().to_string(),
         input.to_string_lossy().to_string(),
@@ -450,7 +654,7 @@ fn mesh_args(plan: &ProviderPlan, input: &Path, out_dir: &Path, remove_bg: bool)
         "--pretrained-model-name-or-path".to_string(),
         plan.model.clone(),
         "--mc-resolution".to_string(),
-        "128".to_string(),
+        TRIPO_MC_RESOLUTION.to_string(),
         // The local TripoSR venv pairs old trimesh with numpy 2.x; its GLB
         // exporter calls the removed ndarray.ptp(). OBJ export is stable and
         // the Blender polish stage consumes it directly.
@@ -579,6 +783,238 @@ pub fn audit_geometry(path: &Path, dna: &Model3d) -> Result<(Value, bool, Vec<Va
     Ok((value, passed, defects))
 }
 
+// ---------------------------------------------------------------------------
+// Turntable pixel rejection gate (pre-approval)
+// ---------------------------------------------------------------------------
+
+/// Verdict of the automatic pixel + geometry rejection gate.
+#[derive(Clone, Debug)]
+pub struct TurntableVerdict {
+    pub passed: bool,
+    pub reasons: Vec<String>,
+    pub measurements: Value,
+}
+
+impl TurntableVerdict {
+    pub fn to_json(&self) -> Value {
+        json!({
+            "passed": self.passed,
+            "reasons": self.reasons,
+            "measurements": self.measurements,
+        })
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+struct FrameStats {
+    pixels: u64,
+    bbox: [u32; 4],
+    mean_chroma: f64,
+    luma_stddev: f64,
+    occupancy: [u16; 16],
+}
+
+impl FrameStats {
+    fn width(&self) -> u32 {
+        if self.pixels == 0 { 0 } else { self.bbox[2] - self.bbox[0] + 1 }
+    }
+}
+
+/// Foreground-only statistics for one 8-bit RGBA render. Background is taken
+/// from the frame corners, so this works on Blender's solid world colour and on
+/// true-alpha renders without a model download.
+fn frame_stats(rgba: &[[u8; 4]], width: u32, height: u32) -> FrameStats {
+    let mut out = FrameStats::default();
+    if width == 0 || height == 0 {
+        return out;
+    }
+    let w = width as usize;
+    let h = height as usize;
+    let corners = [
+        rgba[0],
+        rgba[w - 1],
+        rgba[(h - 1) * w],
+        rgba[(h - 1) * w + w - 1],
+    ];
+    let transparent_bg = corners.iter().filter(|p| p[3] < 32).count() >= 3;
+    let mut bg_sum = [0u32; 3];
+    for p in &corners {
+        for k in 0..3 {
+            bg_sum[k] += p[k] as u32;
+        }
+    }
+    let bg = [ (bg_sum[0] / 4) as u8, (bg_sum[1] / 4) as u8, (bg_sum[2] / 4) as u8 ];
+    let mut min_x = width;
+    let mut min_y = height;
+    let mut max_x = 0u32;
+    let mut max_y = 0u32;
+    let (mut chroma_sum, mut luma_sum, mut luma_sq) = (0f64, 0f64, 0f64);
+    for y in 0..h as u32 {
+        for x in 0..width {
+            let p = rgba[y as usize * w + x as usize];
+            let d = p[0].abs_diff(bg[0]).max(p[1].abs_diff(bg[1])).max(p[2].abs_diff(bg[2]));
+            let foreground = if transparent_bg { p[3] >= 128 } else { p[3] >= 32 && d > 18 };
+            if !foreground {
+                continue;
+            }
+            out.pixels += 1;
+            min_x = min_x.min(x);
+            min_y = min_y.min(y);
+            max_x = max_x.max(x);
+            max_y = max_y.max(y);
+            let hi = p[0].max(p[1]).max(p[2]) as f64;
+            let lo = p[0].min(p[1]).min(p[2]) as f64;
+            chroma_sum += hi - lo;
+            let luma = 0.2126 * p[0] as f64 + 0.7152 * p[1] as f64 + 0.0722 * p[2] as f64;
+            luma_sum += luma;
+            luma_sq += luma * luma;
+            let gy = (y as usize * 16 / h.max(1)).min(15);
+            out.occupancy[gy] |= 1u16 << (x as usize * 16 / w.max(1)).min(15);
+        }
+    }
+    if out.pixels == 0 {
+        return out;
+    }
+    out.bbox = [min_x, min_y, max_x, max_y];
+    out.mean_chroma = chroma_sum / out.pixels as f64;
+    let mean_luma = luma_sum / out.pixels as f64;
+    out.luma_stddev = (luma_sq / out.pixels as f64 - mean_luma * mean_luma).max(0.0).sqrt();
+    out
+}
+
+fn grid_difference(a: &[u16; 16], b: &[u16; 16]) -> f64 {
+    let mut diff = 0u32;
+    let mut union = 0u32;
+    for i in 0..16 {
+        diff += (a[i] ^ b[i]).count_ones();
+        union += (a[i] | b[i]).count_ones();
+    }
+    if union == 0 { 0.0 } else { diff as f64 / union as f64 }
+}
+
+fn r4(v: f64) -> f64 {
+    (v * 10_000.0).round() / 10_000.0
+}
+
+/// Reject flat slabs, monochrome blobs and fragmented geometry from an 8-angle
+/// turntable before approval. Pure and offline: synthetic PNG bytes and a
+/// metrics object are enough to drive it.
+pub fn evaluate_turntable(frames: &[Vec<u8>], geometry: Option<&Value>) -> TurntableVerdict {
+    let mut reasons = Vec::new();
+    let mut stats: Vec<(FrameStats, u32, u32)> = Vec::new();
+    for bytes in frames {
+        match crate::png_io::decode_rgba(bytes) {
+            Ok((w, h, rgba)) => stats.push((frame_stats(&rgba, w, h), w, h)),
+            Err(e) => reasons.push(format!("turntable frame could not be decoded: {e}")),
+        }
+    }
+    if stats.len() < 2 {
+        reasons.push("turntable needs at least two decodable angle frames".to_string());
+    }
+    let max_w = stats.iter().map(|s| s.0.width()).max().unwrap_or(0);
+    let min_w = stats.iter().filter(|s| s.0.width() > 0).map(|s| s.0.width()).min().unwrap_or(0);
+    let view_width_ratio = if max_w == 0 { 0.0 } else { min_w as f64 / max_w as f64 };
+    let mean_chroma = if stats.is_empty() { 0.0 } else {
+        stats.iter().map(|s| s.0.mean_chroma).sum::<f64>() / stats.len() as f64
+    };
+    let luma_stddev = if stats.is_empty() { 0.0 } else {
+        stats.iter().map(|s| s.0.luma_stddev).sum::<f64>() / stats.len() as f64
+    };
+    let mut silhouette_delta = 0.0f64;
+    if let Some(first) = stats.first() {
+        for other in stats.iter().skip(1) {
+            silhouette_delta = silhouette_delta.max(grid_difference(&first.0.occupancy, &other.0.occupancy));
+        }
+    }
+
+    let mut dims: Vec<f64> = Vec::new();
+    let mut triangles = 0u64;
+    let mut components = 0u64;
+    let mut axis = 0.0f64;
+    let mut normals = 0u64;
+    let mut hull = 0.0f64;
+    if let Some(g) = geometry {
+        if let Some(a) = g.get("aabb").and_then(Value::as_array) {
+            for v in a.iter().take(3) {
+                if let Some(f) = v.as_f64() {
+                    dims.push(f.abs());
+                }
+            }
+        }
+        dims.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        triangles = g.get("triangles").and_then(Value::as_u64).unwrap_or(0);
+        components = g.get("connected_components").and_then(Value::as_u64).unwrap_or(0);
+        axis = g.get("axis_aligned_face_ratio").and_then(Value::as_f64).unwrap_or(0.0);
+        normals = g.get("unique_normals").and_then(Value::as_u64).unwrap_or(0);
+        hull = g.get("hull_aabb_ratio").and_then(Value::as_f64).unwrap_or(0.0);
+    }
+    let thin_ratio = if dims.len() == 3 && dims[1] > 1e-9 {
+        dims[0] / dims[1]
+    } else {
+        1.0
+    };
+    let geometry_slab = thin_ratio < 0.4;
+
+    if stats.len() >= 2 && geometry.is_some() && thin_ratio < SLAB_MIN_THICKNESS_RATIO {
+        reasons.push(format!("pancake slab: thin AABB dimension ratio {:.3} < {:.2}", thin_ratio, SLAB_MIN_THICKNESS_RATIO));
+    }
+    if stats.len() >= 2 && view_width_ratio < SLAB_PIXEL_WIDTH_RATIO {
+        reasons.push(format!("cross-view silhouette collapse: {:.3} < {:.2}", view_width_ratio, SLAB_PIXEL_WIDTH_RATIO));
+    } else if stats.len() >= 2 && geometry_slab && view_width_ratio < SLAB_MIN_VIEW_WIDTH_RATIO {
+        reasons.push(format!("slab silhouette: geometry thin ratio {:.3}, view width ratio {:.3}", thin_ratio, view_width_ratio));
+    }
+    if stats.len() >= 2 && geometry_slab && silhouette_delta < 0.01 {
+        reasons.push("all turntable views are the same flat card".to_string());
+    }
+    if stats.len() >= 2 && mean_chroma < MIN_MEAN_CHROMA && luma_stddev < MIN_LUMA_STDDEV {
+        reasons.push(format!("untextured monochrome blob: chroma {:.2}, luma spread {:.2}", mean_chroma, luma_stddev));
+    }
+    if let Some(_) = geometry {
+        if triangles < 96 {
+            reasons.push(format!("degenerate geometry: {triangles} triangles"));
+        }
+        if components > MAX_FLOATERS as u64 {
+            reasons.push(format!("fragmented geometry: {components} disconnected islands"));
+        }
+        if hull > 0.0 && hull < 0.02 {
+            reasons.push(format!("degenerate geometry: hull/AABB ratio {hull:.3}"));
+        }
+        if axis > 0.92 && normals <= 8 {
+            reasons.push("crude axis-aligned box or slab".to_string());
+        }
+    }
+
+    let measurements = json!({
+        "frames_decoded": stats.len(),
+        "view_width_ratio": r4(view_width_ratio),
+        "silhouette_delta": r4(silhouette_delta),
+        "mean_chroma": r4(mean_chroma),
+        "luma_stddev": r4(luma_stddev),
+        "thin_aabb_ratio": r4(thin_ratio),
+        "triangles": triangles,
+        "connected_components": components,
+        "axis_aligned_face_ratio": r4(axis),
+        "unique_normals": normals,
+        "hull_aabb_ratio": r4(hull),
+    });
+    TurntableVerdict { passed: reasons.is_empty(), reasons, measurements }
+}
+
+/// Load the angle frames listed in a polish audit, relative to that audit file.
+pub fn turntable_frames(audit_path: &Path, audit: &Value) -> Vec<Vec<u8>> {
+    let mut frames = Vec::new();
+    let base = audit_path.parent().unwrap_or(Path::new("."));
+    if let Some(list) = audit.get("frames").and_then(Value::as_array) {
+        for frame in list {
+            let name = frame.get("file").and_then(Value::as_str).unwrap_or("");
+            if let Ok(bytes) = std::fs::read(base.join(name)) {
+                frames.push(bytes);
+            }
+        }
+    }
+    frames
+}
+
 /// Recursively strip secret-looking keys and values from a token blob before
 /// it is written to a session, manifest or prompt.
 fn sanitize_value(v: &Value) -> Value {
@@ -610,6 +1046,377 @@ fn sanitize_value(v: &Value) -> Value {
 pub fn hash_file(path: &Path) -> Result<String, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
     Ok(sha256_hex(&bytes))
+}
+
+
+// ---------------------------------------------------------------------------
+// Part split: pure helpers (no Blender, no disk) — mirrored in the Python pass
+// ---------------------------------------------------------------------------
+
+/// Parse a #RRGGBB palette colour into sRGB floats in 0..=1.
+pub fn parse_hex_colour(raw: &str) -> Result<[f32; 3], String> {
+    let text = raw.trim().trim_start_matches('#');
+    if text.len() != 6 || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(format!("palette colour must be #RRGGBB: {raw}"));
+    }
+    let mut rgb = [0.0f32; 3];
+    for (i, chunk) in text.as_bytes().chunks(2).enumerate() {
+        let byte = u8::from_str_radix(std::str::from_utf8(chunk).unwrap_or(""), 16)
+            .map_err(|e| format!("palette colour must be #RRGGBB: {raw} ({e})"))?;
+        rgb[i] = byte as f32 / 255.0;
+    }
+    Ok(rgb)
+}
+
+/// Accept #RRGGBB or an RGB triple (0..=1 floats or 0..=255 integers).
+pub fn palette_colour(value: &Value) -> Option<[f32; 3]> {
+    match value {
+        Value::String(s) => parse_hex_colour(s).ok(),
+        Value::Array(a) if a.len() == 3 => {
+            let nums: Vec<f64> = a.iter().filter_map(Value::as_f64).collect();
+            if nums.len() != 3 {
+                return None;
+            }
+            let scaled = nums.iter().cloned().fold(0.0f64, f64::max) > 1.0;
+            let rgb = [
+                (if scaled { nums[0] / 255.0 } else { nums[0] }) as f32,
+                (if scaled { nums[1] / 255.0 } else { nums[1] }) as f32,
+                (if scaled { nums[2] / 255.0 } else { nums[2] }) as f32,
+            ];
+            rgb.iter().all(|v| (0.0..=1.0).contains(v)).then_some(rgb)
+        }
+        _ => None,
+    }
+}
+
+/// Palette name -> colour, sorted by name so the same JSON always splits alike.
+pub fn parse_palette(value: &Value) -> Result<Vec<(String, [f32; 3])>, String> {
+    let object = value
+        .as_object()
+        .ok_or_else(|| "palette must be an object of name -> hex or RGB triple".to_string())?;
+    let mut out: Vec<(String, [f32; 3])> = object
+        .iter()
+        .filter_map(|(name, raw)| palette_colour(raw).map(|rgb| (name.clone(), rgb)))
+        .collect();
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    if out.is_empty() {
+        return Err("palette has no usable colours".to_string());
+    }
+    Ok(out)
+}
+
+/// Squared-Euclidean nearest palette match, ties to the lowest index.
+pub fn nearest_palette_index(rgb: [f32; 3], palette: &[[f32; 3]]) -> Option<usize> {
+    if palette.is_empty() {
+        return None;
+    }
+    let mut best = 0usize;
+    let mut best_dist = f64::INFINITY;
+    for (i, candidate) in palette.iter().enumerate() {
+        let mut dist = 0.0f64;
+        for j in 0..3 {
+            let diff = rgb[j] as f64 - candidate[j] as f64;
+            dist += diff * diff;
+        }
+        if dist < best_dist - 1e-12 {
+            best = i;
+            best_dist = dist;
+        }
+    }
+    Some(best)
+}
+
+pub fn srgb_to_linear(c: f32) -> f32 {
+    if c <= 0.04045 { c / 12.92 } else { ((c as f64 + 0.055) / 1.055).powf(2.4) as f32 }
+}
+
+pub fn linear_to_srgb(c: f32) -> f32 {
+    if c <= 0.0031308 {
+        c * 12.92
+    } else {
+        (1.055 * (c as f64).powf(1.0 / 2.4) - 0.055) as f32
+    }
+}
+
+pub fn rgb_to_hex(rgb: [f32; 3]) -> String {
+    let mut out = String::from("#");
+    for value in rgb {
+        let byte = (value as f64 * 255.0 + 0.5).floor() as i32;
+        out.push_str(&format!("{:02X}", byte.clamp(0, 255)));
+    }
+    out
+}
+
+fn quantize_key(rgb: [f32; 3]) -> [u8; 3] {
+    let mut key = [0u8; 3];
+    for (i, value) in rgb.iter().enumerate() {
+        let step = (*value as f64 * 31.0 + 0.5).floor() as i32;
+        key[i] = step.clamp(0, 31) as u8;
+    }
+    key
+}
+
+/// Deterministic k-means: frequency-ranked 5-bit buckets seed the centres,
+/// samples are processed in sorted order, 12 fixed rounds, empty clusters hold.
+pub fn auto_palette(samples: &[[f32; 3]], k: usize) -> Vec<[f32; 3]> {
+    if samples.is_empty() {
+        return Vec::new();
+    }
+    let mut hist: BTreeMap<[u8; 3], usize> = BTreeMap::new();
+    for colour in samples {
+        *hist.entry(quantize_key(*colour)).or_insert(0) += 1;
+    }
+    let mut ranked: Vec<([u8; 3], usize)> = hist.into_iter().collect();
+    ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let mut centres: Vec<[f32; 3]> = ranked
+        .into_iter()
+        .take(k.max(1))
+        .map(|(key, _)| key.map(|v| v as f32 / 31.0))
+        .collect();
+    let mut ordered = samples.to_vec();
+    ordered.sort_by(|a, b| {
+        a[0].total_cmp(&b[0])
+            .then_with(|| a[1].total_cmp(&b[1]))
+            .then_with(|| a[2].total_cmp(&b[2]))
+    });
+    for _ in 0..KMEANS_ITERS {
+        let mut sums = vec![[0.0f64; 3]; centres.len()];
+        let mut counts = vec![0usize; centres.len()];
+        for colour in &ordered {
+            let idx = nearest_palette_index(*colour, &centres).unwrap_or(0);
+            counts[idx] += 1;
+            for j in 0..3 {
+                sums[idx][j] += colour[j] as f64;
+            }
+        }
+        for j in 0..centres.len() {
+            if counts[j] > 0 {
+                for i in 0..3 {
+                    centres[j][i] = (sums[j][i] / counts[j] as f64) as f32;
+                }
+            }
+        }
+    }
+    centres
+}
+
+/// Rejection reason for a part; None means it is safe to ship.
+pub fn part_qc(
+    triangles: usize,
+    components: usize,
+    bbox_max: f64,
+    source_span: f64,
+) -> Option<String> {
+    if triangles < MIN_PART_TRIANGLES {
+        return Some(format!(
+            "degenerate: {triangles} triangles, minimum {MIN_PART_TRIANGLES}"
+        ));
+    }
+    if components > MAX_PART_COMPONENTS {
+        return Some(format!(
+            "fragmented: {components} disconnected components, maximum {MAX_PART_COMPONENTS}"
+        ));
+    }
+    if triangles > MAX_PART_TRIANGLES {
+        return Some(format!(
+            "over budget: {triangles} triangles, maximum {MAX_PART_TRIANGLES}"
+        ));
+    }
+    let floor = MIN_PART_BBOX_ABS.max(source_span * MIN_PART_BBOX_RATIO);
+    if bbox_max < floor {
+        return Some(format!(
+            "visually tiny: bbox span {bbox_max:.5}, minimum {floor:.5}"
+        ));
+    }
+    None
+}
+
+/// Plain part name from vertical position and colour, never internal jargon.
+pub fn name_part(height_ratio: f64, rgb: [f32; 3], small: bool, index: usize) -> String {
+    if small {
+        return format!("accessory_{index}");
+    }
+    let luma = 0.2126 * rgb[0] as f64 + 0.7152 * rgb[1] as f64 + 0.0722 * rgb[2] as f64;
+    let skin = rgb[0] > rgb[1] && rgb[1] > rgb[2] && rgb[0] > 0.45 && luma > 0.22;
+    let name = if height_ratio >= 0.78 {
+        if skin { "head" } else { "hair" }
+    } else if height_ratio >= 0.52 {
+        "shirt"
+    } else if height_ratio >= 0.20 {
+        "pants"
+    } else {
+        "shoes"
+    };
+    name.to_string()
+}
+
+/// Ready-to-run hero prompt for an agent regenerating one rejected piece.
+pub fn part_prompt(name: &str, colour: &str) -> String {
+    format!(
+        "One centred {name} piece for a chunky Roblox-style character, {colour} colour, single isolated object on a flat #808080 background, 3/4-front eye-level view, even lighting, no text, no callouts, under 4000 triangles, one 512x512 square PNG."
+    )
+}
+
+pub fn slugify(name: &str) -> String {
+    let slug: String = name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' })
+        .collect();
+    let slug = slug.trim_matches('-');
+    if slug.is_empty() { "part".to_string() } else { slug.to_string() }
+}
+
+
+/// Vibrant foreground colours from sheet pixels; neutral grey backgrounds drop out.
+pub fn palette_from_pixels(pixels: &[[u8; 4]], k: usize) -> Vec<[f32; 3]> {
+    let mut samples = Vec::new();
+    for pixel in pixels {
+        let rgb = [
+            pixel[0] as f32 / 255.0,
+            pixel[1] as f32 / 255.0,
+            pixel[2] as f32 / 255.0,
+        ];
+        let chroma = rgb[0].max(rgb[1]).max(rgb[2]) - rgb[0].min(rgb[1]).min(rgb[2]);
+        let luma = 0.2126 * rgb[0] as f64 + 0.7152 * rgb[1] as f64 + 0.0722 * rgb[2] as f64;
+        if chroma > 0.07 && luma > 0.05 && luma < 0.95 {
+            samples.push(rgb);
+        }
+    }
+    auto_palette(&samples, k)
+}
+
+/// Baseline R6 part dimensions in studs (width, depth, height).
+pub fn r6_dimensions(name: &str) -> [f64; 3] {
+    match name {
+        "head" => [1.0, 1.0, 1.0],
+        "hair" => [1.05, 1.05, 0.35],
+        "shirt" => [1.2, 0.7, 1.4],
+        "pants" => [1.1, 0.7, 0.9],
+        "shoes" => [0.45, 0.8, 0.35],
+        _ => [0.35, 0.35, 0.35],
+    }
+}
+
+/// Which base R6 limb or Accessory attachment a modelled part binds to.
+pub fn r6_attachment(name: &str) -> Value {
+    match name {
+        "head" => json!({ "base_limb": "Head", "attachment": "Head" }),
+        "hair" => json!({ "base_limb": "Head", "attachment": "HatAttachment" }),
+        "shirt" => json!({ "base_limb": "Torso", "attachment": "BodyFrontAttachment" }),
+        "pants" => json!({ "base_limb": "LeftLeg + RightLeg", "attachment": "HipAttachment" }),
+        "shoes" => json!({ "base_limb": "LeftFoot + RightFoot", "attachment": "FootAttachment" }),
+        _ => json!({ "base_limb": "Torso", "attachment": "Left shoulder accessory" }),
+    }
+}
+
+/// Plain target shape description with the owner's R6 style lock baked in.
+pub fn blueprint_shape(name: &str, colours: &[String]) -> String {
+    let summary = if colours.is_empty() {
+        "use the approved palette".to_string()
+    } else {
+        format!("use {}", colours.join(" and "))
+    };
+    format!("Chunky R6 {name} block, {summary}, {R6_STYLE_LOCK}.")
+}
+
+/// Ready-to-run isolated hero prompt for one blueprint part.
+pub fn blueprint_part_prompt(name: &str, shape: &str, dims: [f64; 3]) -> String {
+    format!(
+        "One centred {name} piece only, {shape} Size about {} x {} x {} studs. Single isolated object on a flat #808080 background, 3/4-front eye-level view, even lighting, one 512x512 square PNG.",
+        dims[0], dims[1], dims[2]
+    )
+}
+
+/// Pixel crops of the three sheet cells, front first, in deterministic order.
+pub fn sheet_cell_regions(width: u32, height: u32) -> Vec<Value> {
+    if width >= height.saturating_mul(5) / 2 && width >= 3 {
+        let cell = width / 3;
+        ["front", "side", "back"]
+            .iter()
+            .enumerate()
+            .map(|(i, view)| {
+                let x = i as u32 * cell;
+                let w = if i == 2 { width - x } else { cell };
+                json!({
+                    "view": view,
+                    "x": x, "y": 0, "width": w, "height": height,
+                    "normalised": [
+                        (x as f64 / width as f64),
+                        0.0,
+                        (w as f64 / width as f64),
+                        1.0
+                    ],
+                })
+            })
+            .collect()
+    } else {
+        vec![json!({
+            "view": "front",
+            "x": 0, "y": 0, "width": width, "height": height,
+            "normalised": [0.0, 0.0, 1.0, 1.0],
+        })]
+    }
+}
+
+/// Vertical band inside the front cell used as one part's visual reference.
+pub fn part_crop_region(cell: &Value, name: &str) -> Value {
+    let (top, bottom) = match name {
+        "head" | "hair" => (0.0, 0.33),
+        "shirt" => (0.30, 0.66),
+        "pants" => (0.62, 0.88),
+        "shoes" => (0.84, 1.0),
+        _ => (0.0, 1.0),
+    };
+    let x = cell["x"].as_u64().unwrap_or(0) as u32;
+    let y = cell["y"].as_u64().unwrap_or(0) as u32;
+    let w = cell["width"].as_u64().unwrap_or(0) as u32;
+    let h = cell["height"].as_u64().unwrap_or(0) as u32;
+    let y0 = y + (h as f64 * top).floor() as u32;
+    let y1 = y + (h as f64 * bottom).ceil() as u32;
+    json!({
+        "view": cell["view"],
+        "x": x, "y": y0,
+        "width": w, "height": y1.saturating_sub(y0),
+        "normalised": [
+            cell["normalised"][0].as_f64().unwrap_or(0.0),
+            y0 as f64 / h.max(1) as f64,
+            cell["normalised"][2].as_f64().unwrap_or(1.0),
+            y1.saturating_sub(y0) as f64 / h.max(1) as f64,
+        ],
+    })
+}
+
+/// Validate a Blender parts manifest before it can reach QC or approval.
+pub fn validate_parts_manifest(manifest: &Value, expected_source_sha: Option<&str>) -> Result<Value, String> {
+    if manifest.get("schema").and_then(Value::as_str) != Some("openro-asset-forge-parts/v1") {
+        return Err("unexpected parts manifest schema".to_string());
+    }
+    if manifest.get("secret_free").and_then(Value::as_bool) != Some(true) {
+        return Err("parts manifest is not marked secret_free".to_string());
+    }
+    if let Some(expected) = expected_source_sha {
+        if manifest.get("source_mesh_sha256").and_then(Value::as_str) != Some(expected) {
+            return Err("parts manifest does not match the polished mesh hash".to_string());
+        }
+    }
+    let parts = manifest
+        .get("parts")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "parts manifest has no parts array".to_string())?;
+    for part in parts {
+        let slug = part.get("slug").and_then(Value::as_str).unwrap_or("");
+        if !valid_key(slug) {
+            return Err(format!("unsafe part slug: {slug}"));
+        }
+        let sha = part.get("sha256").and_then(Value::as_str).unwrap_or("");
+        if sha.len() != 64 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(format!("part {slug} has no valid sha256"));
+        }
+        if part.get("triangle_count").and_then(Value::as_u64).unwrap_or(0) == 0 {
+            return Err(format!("part {slug} has no triangles"));
+        }
+    }
+    Ok(manifest.clone())
 }
 
 // ---------------------------------------------------------------------------
@@ -645,6 +1452,14 @@ pub struct ForgeSession {
     pub sheet_path: Option<String>,
     #[serde(default)]
     pub sheet_sha256: Option<String>,
+    /// Single-view image actually sent to image-to-3D (never the 3-view sheet).
+    #[serde(default)]
+    pub hero_input_path: Option<String>,
+    #[serde(default)]
+    pub hero_input_sha256: Option<String>,
+    /// Source of the hero: the sheet's FRONT cell or an owner-supplied hero image.
+    #[serde(default)]
+    pub hero_source_path: Option<String>,
     #[serde(default)]
     pub mesh_path: Option<String>,
     #[serde(default)]
@@ -663,6 +1478,16 @@ pub struct ForgeSession {
     pub audit_path: Option<String>,
     #[serde(default)]
     pub contact_sheet: Option<String>,
+    #[serde(default)]
+    pub parts_path: Option<String>,
+    #[serde(default)]
+    pub parts_manifest_path: Option<String>,
+    #[serde(default)]
+    pub parts_data: Option<Value>,
+    #[serde(default)]
+    pub blueprint_path: Option<String>,
+    #[serde(default)]
+    pub blueprint_data: Option<Value>,
     #[serde(default)]
     pub qc: Option<Value>,
     #[serde(default)]
@@ -686,6 +1511,9 @@ impl ForgeSession {
             prompt: None,
             sheet_path: None,
             sheet_sha256: None,
+            hero_input_path: None,
+            hero_input_sha256: None,
+            hero_source_path: None,
             mesh_path: None,
             mesh_sha256: None,
             mesh_provider: None,
@@ -695,6 +1523,11 @@ impl ForgeSession {
             polished_sha256: None,
             audit_path: None,
             contact_sheet: None,
+            parts_path: None,
+            parts_manifest_path: None,
+            parts_data: None,
+            blueprint_path: None,
+            blueprint_data: None,
             qc: None,
             history: Vec::new(),
             updated_at: now_iso(),
@@ -792,6 +1625,14 @@ pub fn manifest_for(session: &ForgeSession) -> Value {
             "sha256": session.sheet_sha256,
         }));
     }
+    if let Some(path) = &session.hero_input_path {
+        inputs.push(json!({
+            "role": "image_to_3d_hero_input",
+            "path": path,
+            "sha256": session.hero_input_sha256,
+            "source": session.hero_source_path,
+        }));
+    }
     let mut outputs: Vec<Value> = Vec::new();
     if let Some(path) = &session.mesh_path {
         outputs.push(json!({
@@ -812,6 +1653,15 @@ pub fn manifest_for(session: &ForgeSession) -> Value {
     }
     if let Some(path) = &session.contact_sheet {
         outputs.push(json!({ "role": "turntable_contact_sheet", "path": path }));
+    }
+    if let Some(path) = &session.parts_manifest_path {
+        outputs.push(json!({ "role": "parts_manifest", "path": path }));
+    }
+    if let Some(path) = &session.parts_path {
+        outputs.push(json!({ "role": "parts_set", "path": path }));
+    }
+    if let Some(path) = &session.blueprint_path {
+        outputs.push(json!({ "role": "character_blueprint", "path": path }));
     }
     json!({
         "schema": FORGE_SCHEMA,
@@ -842,6 +1692,7 @@ pub fn manifest_for(session: &ForgeSession) -> Value {
             "detail": e.detail,
         })).collect::<Vec<_>>(),
         "qc": session.qc,
+        "blueprint": session.blueprint_data,
         "secret_free": true,
     })
 }
@@ -889,8 +1740,11 @@ fn status_json(session: &ForgeSession) -> Value {
             .map(|s| s.as_str())
             .collect::<Vec<_>>(),
         "sheet": session.sheet_path,
+        "hero_input": session.hero_input_path,
         "mesh": session.mesh_path,
         "polished": session.polished_path,
+        "parts": session.parts_path,
+        "blueprint": session.blueprint_path,
         "qc": session.qc,
         "updated_at": session.updated_at,
     })
@@ -902,8 +1756,10 @@ fn status_json(session: &ForgeSession) -> Value {
 
 /// Handle one Asset Forge action. No HTTP, no secrets, no GUI.
 ///
-/// Supported actions: `reference`, `sheet`, `mesh`, `polish`, `qc`, `status`,
-/// `approve`, `reject`, `manifest` (each optionally prefixed with `forge/`).
+/// Supported actions: `reference`, `sheet`, `blueprint`, `mesh`, `polish`,
+/// `parts`, `qc`, `status`, `approve`, `reject`, `manifest` (optionally prefixed with `forge/`).
+/// Characters use `blueprint` straight after `sheet`; props and terrain use mesh,
+/// polish and `parts`.
 pub fn handle_forge_action(
     mgr: &mut ForgeManager,
     action: &str,
@@ -1008,6 +1864,13 @@ pub fn handle_forge_action(
             let prompt_path = dir.join("sheet-prompt.txt");
             std::fs::write(&prompt_path, &prompt)
                 .map_err(|e| format!("write sheet prompt: {e}"))?;
+            // The sheet is design reference only. The image-to-3D input is one
+            // isolated hero; record that prompt so integration can supply a real
+            // 3/4 hero image instead of relying on the deterministic cell crop.
+            let hero_prompt = build_hero_prompt(&mode, &tokens, reference_raw.as_deref())?;
+            let hero_prompt_path = dir.join("hero-prompt.txt");
+            std::fs::write(&hero_prompt_path, &hero_prompt)
+                .map_err(|e| format!("write hero prompt: {e}"))?;
 
             let mut sha = None;
             let mut sheet_rel = None;
@@ -1042,6 +1905,8 @@ pub fn handle_forge_action(
                 "sheet_path": sheet_rel,
                 "sheet_sha256": sha,
                 "prompt_path": rel_to(project_dir, &prompt_path),
+                "hero_prompt": hero_prompt,
+                "hero_prompt_path": rel_to(project_dir, &hero_prompt_path),
                 "generate_request": {
                     "path": "/api/art/generate",
                     "body": {
@@ -1049,7 +1914,10 @@ pub fn handle_forge_action(
                         "kind": kind,
                         "prompt": prompt,
                         "out_path": format!("{FORGE_REL}/{key}/sheet.png"),
-                        "project": key,
+                        "project": project_dir
+                            .file_name()
+                            .and_then(|s| s.to_str())
+                            .unwrap_or(key.as_str()),
                     }
                 },
             })
@@ -1071,12 +1939,37 @@ pub fn handle_forge_action(
             )?;
             let plan = probe_provider(provider)?;
             let dir = forge_dir(project_dir, &key)?;
+            // The sheet is design reference only. Isolate ONE hero before the
+            // single-image-to-3D call; feeding the triptych produces a slab.
+            let hero_source = body
+                .get("hero_path")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .or_else(|| session.hero_source_path.clone())
+                .unwrap_or_else(|| sheet_rel.clone());
+            let hero_source_abs = safe_rel(project_dir, &hero_source).map_err(|e| e.msg)?;
+            if !hero_source_abs.is_file() {
+                return Err(format!("hero source image is missing: {hero_source}"));
+            }
+            let hero_bytes = std::fs::read(&hero_source_abs)
+                .map_err(|e| format!("read hero source: {e}"))?;
+            let hero = isolate_hero_input(&hero_bytes, 512)?;
+            let hero_path = dir.join("hero-input.png");
+            std::fs::write(&hero_path, &hero.png)
+                .map_err(|e| format!("write hero input: {e}"))?;
+            let hero_sha = hash_file(&hero_path)?;
+            let hero_rel = rel_to(project_dir, &hero_path);
+            session.hero_input_path = Some(hero_rel.clone());
+            session.hero_input_sha256 = Some(hero_sha.clone());
+            session.hero_source_path = Some(hero_source.clone());
+
             let out_dir = dir.join("mesh");
             std::fs::create_dir_all(&out_dir).map_err(|e| format!("create mesh dir: {e}"))?;
             // TripoSR writes each image into <output-dir>/<index>/mesh.glb.
             std::fs::create_dir_all(out_dir.join("0")).map_err(|e| format!("create mesh output dir: {e}"))?;
-            let remove_bg = body.get("remove_background").and_then(Value::as_bool).unwrap_or(false);
-            let args = mesh_args(&plan, &sheet, &out_dir, remove_bg);
+            // The hero is already isolated on solid neutral grey: no rembg model
+            // download, no fused views, no silent background artefacts.
+            let args = mesh_args(&plan, &hero_path, &out_dir, false);
             let log_path = out_dir.join("provider.log");
             let outcome = run_tracked(&plan.python, &args, &plan.root, &log_path, MESH_TIMEOUT_SECS)?;
             session.last_pid = Some(outcome.pid);
@@ -1109,6 +2002,10 @@ pub fn handle_forge_action(
                     "pid": outcome.pid,
                     "path": mesh_rel,
                     "sha256": sha,
+                    "hero_input": hero_rel,
+                    "hero_sha256": hero_sha,
+                    "mc_resolution": TRIPO_MC_RESOLUTION,
+                    "cells_detected": hero.cells_detected,
                 }),
             );
             json!({
@@ -1120,6 +2017,11 @@ pub fn handle_forge_action(
                 "pid": outcome.pid,
                 "mesh": mesh_rel,
                 "sha256": sha,
+                "hero_input": hero_rel,
+                "hero_sha256": hero_sha,
+                "hero_source": hero_source,
+                "cells_detected": hero.cells_detected,
+                "mc_resolution": TRIPO_MC_RESOLUTION,
                 "log": rel_to(project_dir, &log_path),
             })
         }
@@ -1213,6 +2115,9 @@ pub fn handle_forge_action(
                 Some(rel_to(project_dir, &p))
             };
 
+            // Pre-QC pixel gate: a flat slab can already be rejected here,
+            // before any upload or approval decision.
+            let turntable = evaluate_turntable(&turntable_frames(&audit_path, &audit), None);
             let sha = hash_file(&polished)?;
             session.polished_path = Some(rel_to(project_dir, &polished));
             session.polished_sha256 = Some(sha.clone());
@@ -1228,6 +2133,7 @@ pub fn handle_forge_action(
                     "sha256": sha,
                     "contact_sheet": contact_rel,
                     "triangles": audit.get("triangles_after"),
+                    "turntable_passed": turntable.passed,
                 }),
             );
             json!({
@@ -1239,7 +2145,336 @@ pub fn handle_forge_action(
                 "sha256": sha,
                 "audit": session.audit_path,
                 "contact_sheet": contact_rel,
+                "turntable": turntable.to_json(),
                 "audit_data": audit,
+            })
+        }
+        "blueprint" => {
+            ensure_transition(before, ForgeStage::Blueprint)?;
+            if session.mode != "character_sheet" {
+                return Err("blueprint is for characters; props and terrain use forge/parts".to_string());
+            }
+            let sheet_rel = session
+                .sheet_path
+                .clone()
+                .ok_or_else(|| "no sheet recorded: run forge/sheet with an approved sheet_path first".to_string())?;
+            let sheet = safe_rel(project_dir, &sheet_rel).map_err(|e| e.msg)?;
+            if !sheet.is_file() {
+                return Err(format!("approved sheet is missing: {sheet_rel}"));
+            }
+            let bytes = std::fs::read(&sheet).map_err(|e| format!("read approved sheet: {e}"))?;
+            let (sw, sh, pixels) = crate::png_io::decode_rgba(&bytes)
+                .map_err(|e| format!("decode approved sheet: {e}"))?;
+            let k = body
+                .get("k")
+                .and_then(Value::as_u64)
+                .unwrap_or(MAX_AUTO_PALETTE as u64)
+                .clamp(1, MAX_AUTO_PALETTE as u64) as usize;
+            let palette = match body.get("palette") {
+                Some(value) if !value.is_null() => parse_palette(value)?,
+                _ => {
+                    let colours = palette_from_pixels(&pixels, k);
+                    if colours.is_empty() {
+                        return Err("sheet has no vibrant foreground colours; supply a palette".to_string());
+                    }
+                    colours
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, rgb)| (format!("colour_{}", i + 1), rgb))
+                        .collect()
+                }
+            };
+            let hexes: Vec<String> = palette.iter().map(|(_, rgb)| rgb_to_hex(*rgb)).collect();
+            let scale = body
+                .get("scale")
+                .and_then(Value::as_f64)
+                .or_else(|| {
+                    session.tokens
+                        .get("dimensions")
+                        .and_then(|d| d.get("scale"))
+                        .and_then(Value::as_f64)
+                })
+                .unwrap_or(1.0)
+                .clamp(0.25, 4.0);
+            let cells = sheet_cell_regions(sw, sh);
+            let front = cells.first().cloned().unwrap_or_else(|| {
+                json!({ "view": "front", "x": 0, "y": 0, "width": sw, "height": sh,
+                        "normalised": [0.0, 0.0, 1.0, 1.0] })
+            });
+            let dir = forge_dir(project_dir, &key)?;
+            let refs_dir = dir.join("blueprint").join("refs");
+            std::fs::create_dir_all(&refs_dir)
+                .map_err(|e| format!("create blueprint refs dir: {e}"))?;
+            let mut parts = Vec::new();
+            let mut needs = Vec::new();
+            for (i, name) in ["head", "hair", "shirt", "pants", "shoes", "accessory_1"]
+                .iter()
+                .enumerate()
+            {
+                let primary = hexes[i % hexes.len()].clone();
+                let secondary = if hexes.len() > 1 {
+                    hexes[(i + 1) % hexes.len()].clone()
+                } else {
+                    primary.clone()
+                };
+                let mut colours = vec![primary];
+                if !colours.contains(&secondary) {
+                    colours.push(secondary);
+                }
+                let base = r6_dimensions(name);
+                let dims = [base[0] * scale, base[1] * scale, base[2] * scale];
+                let shape = blueprint_shape(name, &colours);
+                let prompt = blueprint_part_prompt(name, &shape, dims);
+                let mut region = part_crop_region(&front, name);
+                let x = region["x"].as_u64().unwrap_or(0) as u32;
+                let y = region["y"].as_u64().unwrap_or(0) as u32;
+                let cw = region["width"].as_u64().unwrap_or(0) as u32;
+                let ch = region["height"].as_u64().unwrap_or(0) as u32;
+                if cw >= 8 && ch >= 8 && sw > 0 && sh > 0 {
+                    let mut tile = Vec::with_capacity((cw * ch) as usize);
+                    for row in 0..ch {
+                        for col in 0..cw {
+                            let sx = (x + col).min(sw - 1);
+                            let sy = (y + row).min(sh - 1);
+                            tile.push(pixels[sy as usize * sw as usize + sx as usize]);
+                        }
+                    }
+                    let crop_path = refs_dir.join(format!("{name}-front.png"));
+                    std::fs::write(&crop_path, crate::png_io::encode_rgba(cw, ch, &tile))
+                        .map_err(|e| format!("write blueprint crop: {e}"))?;
+                    region["file"] = json!(rel_to(project_dir, &crop_path));
+                } else {
+                    region["file"] = Value::Null;
+                    needs.push(json!({
+                        "name": name,
+                        "reason": "sheet crop is too small to use as a visual reference",
+                        "hero_prompt": prompt,
+                    }));
+                }
+                parts.push(json!({
+                    "name": name,
+                    "target_shape": shape,
+                    "colours": colours,
+                    "dimensions_studs": {
+                        "width": (dims[0] * 100.0).round() / 100.0,
+                        "depth": (dims[1] * 100.0).round() / 100.0,
+                        "height": (dims[2] * 100.0).round() / 100.0,
+                    },
+                    "pivot": r6_attachment(name),
+                    "hero_prompt": prompt,
+                    "sheet_region": region,
+                    "reference_view": "front",
+                    "style_lock": R6_STYLE_LOCK,
+                }));
+            }
+            let blueprint = json!({
+                "schema": BLUEPRINT_SCHEMA,
+                "asset": session.key,
+                "mode": session.mode,
+                "style_lock": R6_STYLE_LOCK,
+                "source_sheet": {
+                    "path": sheet_rel,
+                    "sha256": session.sheet_sha256,
+                    "width": sw,
+                    "height": sh,
+                },
+                "palette": hexes,
+                "cells": cells,
+                "parts": parts,
+                "needs_individual_regeneration": needs,
+                "reasons": needs.iter().map(|n| n["reason"].clone()).collect::<Vec<_>>(),
+                "secret_free": true,
+            });
+            let bp_path = dir.join("blueprint.json");
+            std::fs::write(&bp_path, serde_json::to_string_pretty(&blueprint)
+                .map_err(|e| format!("encode blueprint: {e}"))?)
+                .map_err(|e| format!("write blueprint: {e}"))?;
+            session.blueprint_path = Some(rel_to(project_dir, &bp_path));
+            session.blueprint_data = Some(blueprint.clone());
+            session.record(
+                "forge/blueprint",
+                before,
+                ForgeStage::Blueprint,
+                if needs.is_empty() { "blueprint_ready" } else { "blueprint_needs_regeneration" },
+                json!({ "parts": parts.len(), "rejected": needs.len(), "palette": hexes.len() }),
+            );
+            json!({
+                "ok": true,
+                "action": "forge/blueprint",
+                "stage": session.stage.as_str(),
+                "blueprint": blueprint,
+                "parts": parts,
+                "needs_individual_regeneration": needs,
+                "reasons": blueprint["reasons"],
+                "path": session.blueprint_path,
+            })
+        }
+        "parts" => {
+            ensure_transition(before, ForgeStage::Parts)?;
+            let polished_rel = session
+                .polished_path
+                .clone()
+                .ok_or_else(|| "no polished mesh recorded: run forge/polish first".to_string())?;
+            let polished = safe_rel(project_dir, &polished_rel).map_err(|e| e.msg)?;
+            let dir = forge_dir(project_dir, &key)?;
+            let work = dir.join("parts-work");
+            std::fs::create_dir_all(&work).map_err(|e| format!("create parts work dir: {e}"))?;
+            let parts_dir = dir.join("parts");
+            std::fs::create_dir_all(&parts_dir).map_err(|e| format!("create parts dir: {e}"))?;
+            let script = work.join("asset_forge_polish.py");
+            std::fs::write(&script, POLISH_SCRIPT)
+                .map_err(|e| format!("write parts script: {e}"))?;
+
+            let palette_value = body.get("palette");
+            let palette_path = match palette_value {
+                Some(Value::Object(_)) => {
+                    let path = work.join("palette.json");
+                    let text = serde_json::to_string(palette_value.unwrap())
+                        .map_err(|e| format!("encode palette: {e}"))?;
+                    std::fs::write(&path, text)
+                        .map_err(|e| format!("write palette: {e}"))?;
+                    Some(path)
+                }
+                Some(Value::String(raw)) => Some(safe_rel(project_dir, raw).map_err(|e| e.msg)?),
+                _ => None,
+            };
+            if let Some(path) = &palette_path {
+                if !path.is_file() {
+                    return Err(format!("palette file not found: {}", path.display()));
+                }
+            }
+            let hero_png = body
+                .get("hero_path")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .or_else(|| session.hero_input_path.clone())
+                .map(|raw| safe_rel(project_dir, &raw).map(|p| (raw, p)).map_err(|e| e.msg))
+                .transpose()?
+                .filter(|(_, p)| p.is_file());
+
+            let target_span = body
+                .get("target_span")
+                .and_then(Value::as_f64)
+                .unwrap_or(DEFAULT_TARGET_SPAN);
+            let resolution = body
+                .get("resolution")
+                .and_then(Value::as_u64)
+                .unwrap_or(256)
+                .clamp(64, 1024);
+            let angles = body
+                .get("angles")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_u64)
+                        .map(|v| (v % 360).to_string())
+                        .collect::<Vec<_>>()
+                })
+                .filter(|a| !a.is_empty())
+                .unwrap_or_else(|| DEFAULT_ANGLES.iter().map(|a| a.to_string()).collect());
+            let k = body
+                .get("k")
+                .and_then(Value::as_u64)
+                .unwrap_or(MAX_AUTO_PALETTE as u64)
+                .clamp(1, MAX_AUTO_PALETTE as u64);
+            let blender = env_path("OPENRO_BLENDER_BIN")
+                .unwrap_or_else(|| PathBuf::from(DEFAULT_BLENDER));
+            reject_tmp(&blender)?;
+            let mut args = vec![
+                "--background".to_string(),
+                "--factory-startup".to_string(),
+                "--python-exit-code".to_string(),
+                "1".to_string(),
+                "--python".to_string(),
+                script.to_string_lossy().to_string(),
+                "--".to_string(),
+                polished.to_string_lossy().to_string(),
+                dir.to_string_lossy().to_string(),
+                format!("{target_span}"),
+                resolution.to_string(),
+                angles.join(","),
+                "--parts".to_string(),
+            ];
+            if let Some(path) = &palette_path {
+                args.push("--palette".to_string());
+                args.push(path.to_string_lossy().to_string());
+            }
+            if let Some((_, path)) = &hero_png {
+                args.push("--hero-png".to_string());
+                args.push(path.to_string_lossy().to_string());
+            }
+            args.push("--k".to_string());
+            args.push(k.to_string());
+
+            let log_path = work.join("blender.log");
+            let outcome = run_tracked(&blender, &args, &work, &log_path, POLISH_TIMEOUT_SECS)?;
+            session.last_pid = Some(outcome.pid);
+            if !outcome.success {
+                return Err(format!(
+                    "Blender part split failed ({}): {}",
+                    outcome.status, outcome.log_tail
+                ));
+            }
+            let manifest_path = parts_dir.join("manifest.json");
+            let raw_manifest: Value = serde_json::from_str(
+                &std::fs::read_to_string(&manifest_path)
+                    .map_err(|e| format!("read parts manifest: {e}"))?,
+            )
+            .map_err(|e| format!("parse parts manifest: {e}"))?;
+            let manifest = validate_parts_manifest(
+                &raw_manifest,
+                session.polished_sha256.as_deref(),
+            )?;
+            let empty_parts: Vec<Value> = Vec::new();
+            for part in manifest["parts"].as_array().unwrap_or(&empty_parts) {
+                let slug = part["slug"].as_str().unwrap_or("");
+                if !valid_key(slug) {
+                    return Err(format!("unsafe part slug: {slug}"));
+                }
+                let path = parts_dir.join(format!("{slug}.glb"));
+                if !path.is_file() {
+                    return Err(format!("part GLB missing: {}", path.display()));
+                }
+                if hash_file(&path)? != part["sha256"].as_str().unwrap_or("") {
+                    return Err(format!("part GLB hash mismatch: {slug}"));
+                }
+            }
+            let needs = manifest
+                .get("needs_individual_regeneration")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            let reasons = manifest
+                .get("reasons")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            session.parts_path = Some(rel_to(project_dir, &parts_dir));
+            session.parts_manifest_path = Some(rel_to(project_dir, &manifest_path));
+            session.parts_data = Some(manifest.clone());
+            session.record(
+                "forge/parts",
+                before,
+                ForgeStage::Parts,
+                if needs.is_empty() { "parts_split" } else { "parts_needs_regeneration" },
+                json!({
+                    "pid": outcome.pid,
+                    "parts": manifest["parts"].as_array().map(|a| a.len()).unwrap_or(0),
+                    "rejected": needs.len(),
+                    "palette_source": manifest["palette_source"],
+                }),
+            );
+            json!({
+                "ok": true,
+                "action": "forge/parts",
+                "stage": session.stage.as_str(),
+                "pid": outcome.pid,
+                "parts": manifest["parts"],
+                "manifest": manifest,
+                "manifest_path": session.parts_manifest_path,
+                "needs_individual_regeneration": needs,
+                "reasons": reasons,
+                "palette_source": manifest["palette_source"],
             })
         }
         "qc" => {
@@ -1257,12 +2492,41 @@ pub fn handle_forge_action(
                 .unwrap_or(&session.key)
                 .to_string();
             let dna = crate::taste::load_or_baseline(project_dir, &slug).model3d;
-            let (metrics, passed, defects) = audit_geometry(&path, &dna)?;
+            let (metrics, geometry_ok, defects) = audit_geometry(&path, &dna)?;
+            // Turntable pixels + geometry are checked before approval/upload.
+            // A polished session always has an audit with angle frames; a raw
+            // mesh session has no turntable and is judged on geometry alone.
+            let turntable = match &session.audit_path {
+                Some(rel) => {
+                    let ap = safe_rel(project_dir, rel).map_err(|e| e.msg)?;
+                    let text = std::fs::read_to_string(&ap)
+                        .map_err(|e| format!("read polish audit: {e}"))?;
+                    let audit: Value = serde_json::from_str(&text)
+                        .map_err(|e| format!("parse polish audit: {e}"))?;
+                    evaluate_turntable(&turntable_frames(&ap, &audit), Some(&metrics))
+                }
+                None => TurntableVerdict {
+                    passed: true,
+                    reasons: Vec::new(),
+                    measurements: json!({ "available": false }),
+                },
+            };
+            let part_rejections = session
+                .parts_data
+                .as_ref()
+                .and_then(|p| p.get("needs_individual_regeneration"))
+                .and_then(Value::as_array)
+                .map(|a| a.len())
+                .unwrap_or(0);
+            let parts_ok = part_rejections == 0;
+            let passed = geometry_ok && turntable.passed && parts_ok;
             let qc = json!({
                 "ok": passed,
                 "passed": passed,
                 "model": metrics,
                 "defects": defects,
+                "turntable": turntable.to_json(),
+                "parts": { "gate": parts_ok, "rejections": part_rejections },
                 "gate": {
                     "min_triangles": dna.min_triangles,
                     "min_bevel_ratio": dna.min_bevel_ratio,
@@ -1275,7 +2539,13 @@ pub fn handle_forge_action(
                 before,
                 ForgeStage::Qc,
                 if passed { "qc_passed" } else { "qc_failed" },
-                json!({ "passed": passed, "defects": defects.len() }),
+                json!({
+                    "passed": passed,
+                    "defects": defects.len(),
+                    "turntable_passed": turntable.passed,
+                    "turntable_reasons": turntable.reasons,
+                    "parts_rejections": part_rejections,
+                }),
             );
             json!({
                 "ok": true,
@@ -1292,9 +2562,38 @@ pub fn handle_forge_action(
                 .and_then(|q| q.get("passed"))
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-            if !qc_passed {
+            let unresolved_blueprint = session
+                .blueprint_data
+                .as_ref()
+                .and_then(|b| b.get("needs_individual_regeneration"))
+                .and_then(Value::as_array)
+                .map(|a| !a.is_empty())
+                .unwrap_or(false);
+            if unresolved_blueprint {
+                return Err(
+                    "character blueprint has unresolved rejections; regenerate those pieces or run forge/blueprint again".to_string(),
+                );
+            }
+            let blueprint_ready = session
+                .parts_data
+                .is_none()
+                && session.blueprint_data.is_some();
+            if !qc_passed && !blueprint_ready {
                 return Err("QC has not passed; fix the mesh or run forge/qc again".to_string());
             }
+            let unresolved_parts = session
+                .parts_data
+                .as_ref()
+                .and_then(|p| p.get("needs_individual_regeneration"))
+                .and_then(Value::as_array)
+                .map(|a| !a.is_empty())
+                .unwrap_or(false);
+            if unresolved_parts {
+                return Err(
+                    "part set has unresolved rejections; regenerate those pieces or run forge/parts again".to_string(),
+                );
+            }
+
             session.record(
                 "forge/approve",
                 before,
@@ -1333,7 +2632,7 @@ pub fn handle_forge_action(
         manifest_written = write_manifest(project_dir, session)?.is_file();
     }
     let mut response = response;
-    if manifest_written {
+    if manifest_written && response.get("manifest").map_or(true, Value::is_null) {
         response["manifest"] = json!(rel_to(
             project_dir,
             &forge_dir(project_dir, &key)?.join("manifest.json")

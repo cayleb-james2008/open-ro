@@ -567,10 +567,38 @@ fn cua_window_launch_auto_stages_and_stop_resets_studio() {
 }
 
 #[cfg(unix)]
+fn base64_encode(data: &[u8]) -> String {
+    const TABLE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity((data.len() + 2) / 3 * 4);
+    for chunk in data.chunks(3) {
+        let b = [
+            chunk[0],
+            *chunk.get(1).unwrap_or(&0),
+            *chunk.get(2).unwrap_or(&0),
+        ];
+        out.push(TABLE[(b[0] >> 2) as usize] as char);
+        out.push(TABLE[(((b[0] & 3) << 4) | (b[1] >> 4)) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[(((b[1] & 15) << 2) | (b[2] >> 6)) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(b[2] & 63) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+#[cfg(unix)]
 fn write_mock_verify_mcp_script(dir: &Path, state_file: &Path, log_file: &Path) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let script_path = dir.join("mock_verify_mcp.py");
-    let png_b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==";
+    // v1.41.0: a genuine 844x390 PNG so the device gate cannot be faked by a 1x1 stub.
+    let frame = vec![[60u8, 160, 240, 255]; 844usize * 390usize];
+    let png_b64 = base64_encode(&openro_rs::png_io::encode_rgba(844, 390, &frame));
     let script = format!(
         r#"#!/usr/bin/env python3
 import json, os, sys

@@ -4,6 +4,10 @@ Usage:
     blender --background --factory-startup --python-exit-code 1 \
         --python asset_forge_polish.py -- <input> <out_dir> [target_span] [resolution] [angles]
 
+With --parts it takes the already-polished mesh instead, assigns triangles to
+the nearest palette colour (or a deterministic auto-palette), and writes one
+bottom-pivoted GLB plus parts/manifest.json per accepted piece.
+
 The script is deliberately boring: it imports a raw image-to-3D mesh, normalises
 its scale, moves the ground plane to exported Y=0 (Roblox up axis), removes only
 provably redundant topology, keeps every material/image texture exactly as
@@ -12,6 +16,7 @@ imported, renders an 8-angle orthographic turntable, and writes a JSON audit.
 It never writes outside <out_dir> and never starts a GUI or a second process.
 """
 
+import hashlib
 import json
 import math
 import os
@@ -21,6 +26,20 @@ from datetime import datetime, timezone
 import bmesh
 import bpy
 from mathutils import Vector
+
+# Roblox prop budget: 300-4000 triangles. TripoSR at --mc-resolution 256
+# produces tens of thousands, so decimation is part of the game-ready pass.
+MAX_TRIANGLES = 4000
+MIN_DECIMATE_RATIO = 0.02
+
+# Part split thresholds. Kept in sync with the pure helpers in asset_forge.rs.
+MIN_PART_TRIANGLES = 12
+MAX_PART_COMPONENTS = 2
+MIN_PART_BBOX_RATIO = 0.01
+MIN_PART_BBOX_ABS = 0.005
+ACCESSORY_BBOX_RATIO = 0.04
+MAX_AUTO_PALETTE = 8
+KMEANS_ITERS = 12
 
 
 def argv():
@@ -80,6 +99,11 @@ def select_only(objects):
         bpy.context.view_layer.objects.active = objects[0]
 
 
+def color_layer_counts(objects):
+    """Vertex-colour layers actually present on each mesh (TripoSR OBJ has one)."""
+    return [len(obj.data.color_attributes) for obj in objects]
+
+
 def clean_topology(obj):
     """Remove duplicate/degenerate geometry without touching UVs or materials."""
     bm = bmesh.new()
@@ -92,6 +116,31 @@ def clean_topology(obj):
     bm.free()
     obj.data.update()
     return before, (len(obj.data.vertices), len(obj.data.polygons))
+
+
+def apply_weighted_normals(objects):
+    """Crisp weighted normals without changing topology, UVs or vertex colours."""
+    applied = 0
+    for obj in objects:
+        if not obj.data.polygons:
+            continue
+        for poly in obj.data.polygons:
+            poly.use_smooth = True
+        mod = obj.modifiers.new(name="ForgeWeightedNormals", type="WEIGHTED_NORMAL")
+        mod.weight = 50
+        mod.keep_sharp = True
+        if hasattr(mod, "mode"):
+            try:
+                mod.mode = "FACE_AREA"
+            except TypeError:
+                pass
+        select_only([obj])
+        try:
+            bpy.ops.object.modifier_apply(modifier=mod.name)
+            applied += 1
+        except RuntimeError:
+            obj.modifiers.remove(mod)
+    return applied
 
 
 def conservative_decimate(obj, ratio):
@@ -147,7 +196,7 @@ def normalise(objs, target_span):
     return factor, lo, hi
 
 
-def export_glb(path):
+def export_glb(path, selection_only=False):
     """Filter kwargs against the installed Blender so 5.2.x stays compatible."""
     wanted = {
         "filepath": path,
@@ -156,10 +205,46 @@ def export_glb(path):
         "export_image_format": "AUTO",
         "export_yup": True,
         "use_selection": False,
+        # Blender 5.2 renamed the old export_colors flag to export_vertex_color.
+        # ACTIVE keeps the baked TripoSR diffuse colours in the shipped GLB.
+        "export_vertex_color": "ACTIVE",
+        "export_normals": True,
+        "export_texcoords": True,
+        "export_attributes": True,
+        "export_apply": False,
     }
+    if selection_only:
+        wanted["use_selection"] = True
     props = set(bpy.ops.export_scene.gltf.get_rna_type().properties.keys())
     kwargs = {k: v for k, v in wanted.items() if k in props}
     bpy.ops.export_scene.gltf(**kwargs)
+
+
+def add_vertex_color_preview_material(objects):
+    """Show baked COLOR_0 in the QC turntable.
+
+    Render-only and called AFTER glTF export so the shipped GLB keeps its
+    original material/texture state. Without this, EEVEE renders an untextured
+    white object and the pixel gate cannot see the vibrant baked colours.
+    """
+    added = 0
+    for obj in objects:
+        layers = [a.name for a in obj.data.color_attributes]
+        if not layers:
+            continue
+        mat = bpy.data.materials.new("ForgeVertexColorPreview_" + obj.name)
+        mat.use_nodes = True
+        nodes = mat.node_tree.nodes
+        shader = nodes.get("Principled BSDF")
+        if shader is None:
+            continue
+        attr = nodes.new("ShaderNodeVertexColor")
+        attr.layer_name = layers[0]
+        mat.node_tree.links.new(attr.outputs["Color"], shader.inputs["Base Color"])
+        obj.data.materials.clear()
+        obj.data.materials.append(mat)
+        added += 1
+    return added
 
 
 def setup_render(centre, radius, resolution):
@@ -229,16 +314,384 @@ def render_turntable(out_dir, centre, radius, angles, resolution):
     return frames, engine
 
 
+
+
+# ---------------------------------------------------------------------------
+# Deterministic part split (v1.41.0)
+# ---------------------------------------------------------------------------
+
+
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for block in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def srgb_to_linear(c):
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def linear_to_srgb(c):
+    return c * 12.92 if c <= 0.0031308 else 1.055 * (c ** (1.0 / 2.4)) - 0.055
+
+
+def rgb_hex(rgb):
+    return "#" + "".join("%02X" % max(0, min(255, int(math.floor(c * 255.0 + 0.5)))) for c in rgb)
+
+
+def hex_rgb(raw):
+    text = raw.strip().lstrip("#")
+    if len(text) != 6:
+        raise RuntimeError("palette colour must be #RRGGBB: %s" % raw)
+    try:
+        return [int(text[i:i + 2], 16) / 255.0 for i in (0, 2, 4)]
+    except ValueError:
+        raise RuntimeError("palette colour must be #RRGGBB: %s" % raw)
+
+
+def parse_palette(raw):
+    """name -> sRGB float triple, sorted by name so the output is reproducible."""
+    if not isinstance(raw, dict):
+        raise RuntimeError("palette must be an object of name -> hex or RGB triple")
+    out = []
+    for name in sorted(raw.keys()):
+        value = raw[name]
+        if isinstance(value, str):
+            rgb = hex_rgb(value)
+        elif isinstance(value, (list, tuple)) and len(value) == 3:
+            try:
+                rgb = [float(v) for v in value]
+            except (TypeError, ValueError):
+                continue
+            if max(rgb) > 1.0:
+                rgb = [v / 255.0 for v in rgb]
+        else:
+            continue
+        if all(0.0 <= v <= 1.0 for v in rgb):
+            out.append((str(name), rgb))
+    if not out:
+        raise RuntimeError("palette has no usable colours")
+    return out
+
+
+def nearest_colour(rgb, palette):
+    """Nearest palette index by squared Euclidean distance; ties go to the first."""
+    best, best_dist = 0, float("inf")
+    for i, candidate in enumerate(palette):
+        dist = sum((rgb[j] - candidate[j]) ** 2 for j in range(3))
+        if dist < best_dist - 1e-12:
+            best, best_dist = i, dist
+    return best
+
+
+def quant_key(rgb):
+    return tuple(max(0, min(31, int(math.floor(v * 31.0 + 0.5)))) for v in rgb)
+
+
+def kmeans(samples, k):
+    """Fixed-init k-means: top frequency buckets seed the centres, then 12 rounds."""
+    if not samples:
+        return []
+    hist = {}
+    for colour in samples:
+        key = quant_key(colour)
+        hist[key] = hist.get(key, 0) + 1
+    ranked = sorted(hist.items(), key=lambda item: (-item[1], item[0]))[:max(1, k)]
+    centres = [[v / 31.0 for v in key] for key, _ in ranked]
+    ordered = sorted(samples)
+    for _ in range(KMEANS_ITERS):
+        sums = [[0.0, 0.0, 0.0] for _ in centres]
+        counts = [0] * len(centres)
+        for colour in ordered:
+            idx = nearest_colour(colour, centres)
+            counts[idx] += 1
+            for j in range(3):
+                sums[idx][j] += colour[j]
+        centres = [
+            [sums[j][i] / counts[j] for i in range(3)] if counts[j] else centres[j]
+            for j in range(len(centres))
+        ]
+    return centres
+
+
+def part_qc(triangles, components, bbox_max, source_span):
+    if triangles < MIN_PART_TRIANGLES:
+        return "degenerate: %d triangles, minimum %d" % (triangles, MIN_PART_TRIANGLES)
+    if components > MAX_PART_COMPONENTS:
+        return "fragmented: %d disconnected components, maximum %d" % (components, MAX_PART_COMPONENTS)
+    if triangles > MAX_TRIANGLES:
+        return "over budget: %d triangles, maximum %d" % (triangles, MAX_TRIANGLES)
+    floor = max(MIN_PART_BBOX_ABS, source_span * MIN_PART_BBOX_RATIO)
+    if bbox_max < floor:
+        return "visually tiny: bbox span %.5f, minimum %.5f" % (bbox_max, floor)
+    return ""
+
+
+def name_part(height_ratio, rgb, small, index):
+    """Plain names from vertical position and colour, never internal jargon."""
+    if small:
+        return "accessory_%d" % index
+    luma = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
+    skin = rgb[0] > rgb[1] and rgb[1] > rgb[2] and rgb[0] > 0.45 and luma > 0.22
+    if height_ratio >= 0.78:
+        return "head" if skin else "hair"
+    if height_ratio >= 0.52:
+        return "shirt"
+    if height_ratio >= 0.20:
+        return "pants"
+    return "shoes"
+
+
+def part_prompt(name, colour):
+    return (
+        "One centred %s piece for a chunky Roblox-style character, %s colour, "
+        "single isolated object on a flat #808080 background, 3/4-front eye-level view, "
+        "even lighting, no text, no callouts, under 4000 triangles, one 512x512 square PNG."
+        % (name, colour)
+    )
+
+
+def slugify(name):
+    slug = "".join(ch.lower() if ch.isalnum() else "-" for ch in name).strip("-")
+    return slug or "part"
+
+
+def connected_components(triangles):
+    parent = {}
+
+    def find(key):
+        parent.setdefault(key, key)
+        while parent[key] != key:
+            parent[key] = parent[parent[key]]
+            key = parent[key]
+        return key
+
+    for positions, _cols, _linear, _srgb in triangles:
+        keys = [find(tuple(round(v, 6) for v in point)) for point in positions]
+        for key in keys[1:]:
+            a, b = find(keys[0]), find(key)
+            if a != b:
+                parent[b] = a
+    return len({find(key) for key in parent})
+
+
+def colour_samples_from_png(path):
+    if not path or not os.path.isfile(path):
+        return []
+    try:
+        image = bpy.data.images.load(path, check_existing=False)
+    except RuntimeError:
+        return []
+    pixels = list(image.pixels)
+    step = max(4, ((len(pixels) // 4) // 20000) * 4)
+    out = []
+    for i in range(0, len(pixels), step):
+        srgb = tuple(linear_to_srgb(pixels[i + j]) for j in range(3))
+        luma = 0.2126 * srgb[0] + 0.7152 * srgb[1] + 0.0722 * srgb[2]
+        if max(srgb) - min(srgb) > 0.07 and 0.05 < luma < 0.95:
+            out.append(srgb)
+    return out
+
+
+def split_parts(src, out_dir, palette_raw, hero_png, k):
+    import_model(src)
+    objs = mesh_objects()
+    if not objs:
+        raise RuntimeError("split needs an imported mesh")
+    source_lo, source_hi = world_bounds(objs)
+    source_span = max(source_hi[i] - source_lo[i] for i in range(3))
+    if source_span <= 1e-9:
+        raise RuntimeError("source mesh has no measurable size")
+
+    triangles = []
+    for obj in objs:
+        mesh = obj.data
+        mesh.calc_loop_triangles()
+        attributes = [a for a in mesh.color_attributes if a.domain == "CORNER"]
+        attr = mesh.color_attributes.active_color
+        if attr is None or attr.domain != "CORNER":
+            attr = attributes[0] if attributes else None
+        for tri in mesh.loop_triangles:
+            positions = [tuple(obj.matrix_world @ mesh.vertices[vi].co) for vi in tri.vertices]
+            if attr is not None:
+                cols = [tuple(attr.data[li].color[:3]) for li in tri.loops]
+            else:
+                cols = [(0.8, 0.8, 0.8)] * 3
+            linear = tuple(sum(c[j] for c in cols) / 3.0 for j in range(3))
+            srgb = tuple(linear_to_srgb(min(1.0, max(0.0, v))) for v in linear)
+            triangles.append((positions, cols, linear, srgb))
+
+    if palette_raw is not None:
+        palette = parse_palette(palette_raw)
+        palette_source = "supplied"
+    else:
+        samples = colour_samples_from_png(hero_png)
+        if not samples:
+            samples = [tri[3] for tri in triangles]
+        centres = kmeans(samples, min(MAX_AUTO_PALETTE, max(1, k)))
+        palette = [("auto_%d" % i, c) for i, c in enumerate(centres)]
+        palette_source = "auto"
+    if not palette:
+        raise RuntimeError("no palette colours available for the split")
+
+    buckets = {}
+    for triangle in triangles:
+        idx = nearest_colour(triangle[3], [entry[1] for entry in palette])
+        buckets.setdefault(idx, []).append(triangle)
+
+    parts_dir = os.path.join(out_dir, "parts")
+    os.makedirs(parts_dir, exist_ok=True)
+    entries = []
+    rejections = []
+    used_slugs = {}
+    for idx in sorted(buckets):
+        bucket = buckets[idx]
+        name, colour_rgb = palette[idx]
+        colour = rgb_hex(colour_rgb)
+        all_points = [point for triangle in bucket for point in triangle[0]]
+        lo = [min(point[i] for point in all_points) for i in range(3)]
+        hi = [max(point[i] for point in all_points) for i in range(3)]
+        bbox_max = max(hi[i] - lo[i] for i in range(3))
+        centroid = [sum(point[i] for point in all_points) / len(all_points) for i in range(3)]
+        components = connected_components(bucket)
+        height_ratio = (centroid[2] - source_lo.z) / source_span
+        small = bbox_max < source_span * ACCESSORY_BBOX_RATIO
+        if palette_source == "auto":
+            name = name_part(height_ratio, colour_rgb, small, idx)
+            colour = rgb_hex(colour_rgb)
+        reason = part_qc(len(bucket), components, bbox_max, source_span)
+        if reason:
+            rejections.append({
+                "name": name,
+                "colour": colour,
+                "reason": reason,
+                "triangle_count": len(bucket),
+                "components": components,
+                "hero_prompt": part_prompt(name, colour),
+            })
+            continue
+
+        slug = slugify(name)
+        used_slugs[slug] = used_slugs.get(slug, 0) + 1
+        if used_slugs[slug] > 1:
+            slug = "%s-%d" % (slug, used_slugs[slug])
+        pivot = ((lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, lo[2])
+        vertices = []
+        faces = []
+        corner_colours = []
+        vertex_map = {}
+        for positions, cols, _linear, _srgb in bucket:
+            face = []
+            for point, colour_value in zip(positions, cols):
+                key = (tuple(round(v, 6) for v in point), tuple(round(v, 6) for v in colour_value))
+                if key not in vertex_map:
+                    vertex_map[key] = len(vertices)
+                    vertices.append(tuple(point[i] - pivot[i] for i in range(3)))
+                    corner_colours.append(colour_value)
+                face.append(vertex_map[key])
+            faces.append(face)
+
+        mesh = bpy.data.meshes.new("ForgePart_" + slug)
+        mesh.from_pydata(vertices, [], faces)
+        mesh.update()
+        layer = mesh.color_attributes.new(name="COLOR_0", type="FLOAT_COLOR", domain="CORNER")
+        for loop_index, colour_value in enumerate(corner_colours):
+            layer.data[loop_index].color = (colour_value[0], colour_value[1], colour_value[2], 1.0)
+        obj = bpy.data.objects.new(name, mesh)
+        bpy.context.scene.collection.objects.link(obj)
+        apply_weighted_normals([obj])
+
+        part_path = os.path.join(parts_dir, slug + ".glb")
+        select_only([obj])
+        export_glb(part_path, selection_only=True)
+        # Manifest coordinates are glTF Y-up: Blender (x, y, z) -> (x, z, -y).
+        # Y=0 is the bottom of every exported part, ready for Roblox attachment.
+        local_lo = [lo[i] - pivot[i] for i in range(3)]
+        local_hi = [hi[i] - pivot[i] for i in range(3)]
+        entries.append({
+            "name": name,
+            "slug": slug,
+            "triangle_count": len(bucket),
+            "bbox": {
+                "min": [round(local_lo[0], 6), round(local_lo[2], 6), round(-local_hi[1], 6)],
+                "max": [round(local_hi[0], 6), round(local_hi[2], 6), round(-local_lo[1], 6)],
+            },
+            "centroid": [
+                round(centroid[0] - pivot[0], 6),
+                round(centroid[2] - pivot[2], 6),
+                round(-(centroid[1] - pivot[1]), 6),
+            ],
+            "assembly_offset": [round(pivot[0], 6), round(pivot[2], 6), round(-pivot[1], 6)],
+            "colour": colour,
+            "sha256": sha256_file(part_path),
+        })
+
+    manifest = {
+        "schema": "openro-asset-forge-parts/v1",
+        "axis": "gltf-y-up",
+        "source_mesh": os.path.basename(src),
+        "source_mesh_sha256": sha256_file(src),
+        "palette_source": palette_source,
+        "palette": [{"name": name, "colour": rgb_hex(colour)} for name, colour in palette],
+        "parts": entries,
+        "needs_individual_regeneration": rejections,
+        "reasons": [item["reason"] for item in rejections],
+        "secret_free": True,
+    }
+    manifest_path = os.path.join(parts_dir, "manifest.json")
+    with open(manifest_path, "w", encoding="utf-8") as fh:
+        json.dump(manifest, fh, indent=2, sort_keys=True)
+    print("ASSET_FORGE_PARTS_OK " + json.dumps({
+        "parts": len(entries),
+        "rejected": len(rejections),
+        "palette_source": palette_source,
+        "manifest": "parts/manifest.json",
+    }, sort_keys=True))
+    return manifest
+
+
+def take_flag(args, flag):
+    """Remove --flag value from argv and return the value (or None)."""
+    if flag not in args:
+        return None
+    pos = args.index(flag)
+    if pos + 1 >= len(args):
+        raise RuntimeError("missing value for %s" % flag)
+    value = args[pos + 1]
+    del args[pos:pos + 2]
+    return value
+
+
 def main():
     args = argv()
     if len(args) < 2:
-        raise RuntimeError("usage: asset_forge_polish.py <input> <out_dir> [target_span] [resolution] [angles]")
+        raise RuntimeError("usage: asset_forge_polish.py <input> <out_dir> [target_span] [resolution] [angles] [--parts [--palette PATH] [--hero-png PATH] [--k N]]")
+    parts_mode = "--parts" in args
+    args = [a for a in args if a != "--parts"]
+    palette_path = take_flag(args, "--palette")
+    hero_png = take_flag(args, "--hero-png")
+    k_raw = take_flag(args, "--k")
     src = os.path.abspath(args[0])
     out_dir = os.path.abspath(args[1])
     if not os.path.isfile(src):
         raise RuntimeError("input model not found: %s" % src)
     if out_dir == "/tmp" or out_dir.startswith("/tmp/"):
         raise RuntimeError("work output must not be inside /tmp")
+    if parts_mode:
+        palette_raw = None
+        if palette_path:
+            with open(os.path.abspath(palette_path), encoding="utf-8") as fh:
+                palette_raw = json.load(fh)
+        split_parts(
+            src,
+            out_dir,
+            palette_raw,
+            os.path.abspath(hero_png) if hero_png else None,
+            int(k_raw) if k_raw else MAX_AUTO_PALETTE,
+        )
+        return
     target_span = float(args[2]) if len(args) > 2 else 2.0
     resolution = int(args[3]) if len(args) > 3 else 256
     angles = [float(a) for a in args[4].split(",") if a.strip()] if len(args) > 4 else list(range(0, 360, 45))
@@ -249,25 +702,30 @@ def main():
     objs = import_model(src)
     images_before = len(bpy.data.images)
     materials_before = len([m for m in bpy.data.materials if m.users > 0])
+    colors_before = color_layer_counts(objs)
     tris_before = tri_count(objs)
     clean_stats = [clean_topology(o) for o in objs]
 
     ratio = 1.0
-    max_tris = 12000
-    if tris_before > max_tris:
-        ratio = max(0.5, max_tris / float(tris_before))
+    if tris_before > MAX_TRIANGLES:
+        ratio = max(MIN_DECIMATE_RATIO, min(1.0, MAX_TRIANGLES / float(tris_before)))
     decimated = 0
     for obj in objs:
         if conservative_decimate(obj, ratio):
             decimated += 1
 
     factor, lo, hi = normalise(objs, target_span)
+    weighted_normals = apply_weighted_normals(objs)
     tris_after = tri_count(objs)
     materials_after = len([m for m in bpy.data.materials if m.users > 0])
     images_after = len(bpy.data.images)
+    colors_after = color_layer_counts(objs)
 
     glb_path = os.path.join(out_dir, "polished.glb")
     export_glb(glb_path)
+
+    # QC-only material: the GLB is already written, so this cannot alter it.
+    preview_materials = add_vertex_color_preview_material(objs)
 
     centre = (lo + hi) / 2.0
     radius = max((hi - lo).length / 2.0, 0.05)
@@ -290,6 +748,17 @@ def main():
         "vertices_after": sum(len(o.data.vertices) for o in objs),
         "decimate_ratio": round(ratio, 6),
         "decimated_objects": decimated,
+        "weighted_normals_applied": weighted_normals,
+        "normals_mode": "weighted",
+        "vertex_color_preview_materials": preview_materials,
+        "game_ready_polycount": tris_after <= MAX_TRIANGLES,
+        "max_triangles": MAX_TRIANGLES,
+        "ground_aligned": abs(lo.z) < 1e-5,
+        "vertex_colors_before": colors_before,
+        "vertex_colors_after": colors_after,
+        "vertex_colors_preserved": all(
+            a >= b for a, b in zip(colors_after, colors_before)
+        ) and (not colors_before or sum(colors_after) > 0),
         "cleanup": [
             {"before": list(before), "after": list(after)} for before, after in clean_stats
         ],
