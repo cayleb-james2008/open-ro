@@ -62,7 +62,7 @@ export function BlueprintCard({
           >
             <Sparkles className="size-3.5 shrink-0 text-icon" strokeWidth={1.5} aria-hidden />
             <span className="font-mono tabular-nums">
-              {fp.reveal_tiers.length} reveal tiers · {fp.juice.hit_stop_ms}ms hit-stop · {fp.audio_cues.length} SFX ·{" "}
+              {fp.reveal_tiers.length} reveal tiers, {fp.juice.hit_stop_ms}ms hit-stop, {fp.audio_cues.length} SFX ,{" "}
               {fp.economy_targets.zero_paid_luck ? "0 paid luck" : "balanced curve"}
             </span>
           </div>
@@ -75,8 +75,8 @@ export function BlueprintCard({
           >
             <Check className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden />
             <span>
-              Sandbox {templateProof.sandbox?.passed ? "OK" : "check"} · Econ{" "}
-              {templateProof.economy_sim?.balanced ? "balanced" : "check"} · UI{" "}
+              Sandbox {templateProof.sandbox?.passed ? "OK" : "check"}, Econ{" "}
+              {templateProof.economy_sim?.balanced ? "balanced" : "check"}, UI{" "}
               {templateProof.gui_safe_area?.warning_count ?? 0} warn
             </span>
           </div>

@@ -1,4 +1,4 @@
-// shots.mjs: OpenRO v1.1.0 at 1440x900, 1280x800, and 390x844, light and dark, to .out/shots.
+// shots.mjs: OpenRO v1.1.0 at 1440x900, 1280x800, and 390x844 and 320x720, light and dark, to .out/shots.
 import fs from "node:fs";
 import { BASE, OUT as E2E_OUT, launch } from "./fixture.mjs";
 
@@ -15,6 +15,7 @@ try {
       ["1440", 1440, 900],
       ["1280", 1280, 800],
       ["390", 390, 844],
+      ["320", 320, 720],
     ]) {
       const ctx = await b.newContext({
         viewport: { width: w, height: h },

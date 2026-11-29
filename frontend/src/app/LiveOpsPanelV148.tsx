@@ -141,7 +141,7 @@ export function LiveOpsPanelV148({
             {patchPlan.map((step) => (
               <li key={step.id} className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-xs leading-4">
                 <span className="min-w-0 break-words text-ink">{step.title}</span>
-                <span className="text-ink-3">{step.owner} · {step.status}</span>
+                <span className="text-ink-3">{step.owner}, {step.status}</span>
               </li>
             ))}
           </ul>

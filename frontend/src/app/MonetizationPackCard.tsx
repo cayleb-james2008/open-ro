@@ -208,7 +208,7 @@ export function MonetizationPackCard({
             7-Day Streak + {activePreset.comebackMultiplier}x Comeback Curve (48h+)
           </span>
           <span className="text-ink-2">
-            {activePreset.summary} · Drafts require owner approval
+            {activePreset.summary}, Drafts require owner approval
           </span>
         </div>
         <div className="grid grid-cols-7 gap-1 tabular-nums">
@@ -217,7 +217,7 @@ export function MonetizationPackCard({
               key={idx}
               className="flex flex-col items-center rounded border border-hairline bg-surface px-1 py-1"
             >
-              <span className="text-[11px] text-ink-3">D{idx + 1}</span>
+              <span className="text-xs text-ink-3">D{idx + 1}</span>
               <span className="font-medium text-ink">{val}</span>
             </div>
           ))}

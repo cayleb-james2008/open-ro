@@ -185,7 +185,7 @@ export function SnapshotRollbackCard({
               {latestVerified ? (
                 <>
                   <ShieldCheck className="size-3" strokeWidth={2} aria-hidden />
-                  <span>{snapshots.length} saved · verified ready</span>
+                  <span>{snapshots.length} saved, verified ready</span>
                 </>
               ) : (
                 <span>{snapshots.length} saved</span>
@@ -262,8 +262,8 @@ export function SnapshotRollbackCard({
                       <Pill
                         className={
                           snap.verified
-                            ? "bg-pill-active-bg px-1.5 py-0.5 text-[11px] text-pill-active-fg"
-                            : "bg-pill-warn-bg px-1.5 py-0.5 text-[11px] text-pill-warn-fg"
+                            ? "bg-pill-active-bg px-1.5 py-0.5 text-xs text-pill-active-fg"
+                            : "bg-pill-warn-bg px-1.5 py-0.5 text-xs text-pill-warn-fg"
                         }
                       >
                         {snap.verified ? (
@@ -283,17 +283,16 @@ export function SnapshotRollbackCard({
                         <Pill
                           className={
                             delta > 0
-                              ? "bg-pill-active-bg px-1.5 py-0.5 font-mono text-[11px] text-pill-active-fg tabular-nums"
-                              : "bg-pill-warn-bg px-1.5 py-0.5 font-mono text-[11px] text-pill-warn-fg tabular-nums"
+                              ? "bg-pill-active-bg px-1.5 py-0.5 font-mono text-xs text-pill-active-fg tabular-nums"
+                              : "bg-pill-warn-bg px-1.5 py-0.5 font-mono text-xs text-pill-warn-fg tabular-nums"
                           }
                         >
                           {delta > 0 ? `+${delta} passed` : `${delta} passed`}
                         </Pill>
                       )}
                     </div>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-ink-2 tabular-nums">
+                    <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-ink-2 tabular-nums">
                       <span>{stamp(snap.created_at_ms)}</span>
-                      <span>·</span>
                       <span>{snap.scripts_count} scripts</span>
                       {newlyPassed.length > 0 && (
                         <span className="text-ink">+{newlyPassed.length} fixed</span>
@@ -323,7 +322,7 @@ export function SnapshotRollbackCard({
                     {snap.changed_scripts.slice(0, 4).map((ch, idx) => (
                       <span
                         key={`${ch.path}:${idx}`}
-                        className="rounded-sm border border-hairline bg-surface px-2 py-0.5 font-mono text-[11px] text-ink tabular-nums"
+                        className="rounded-sm border border-hairline bg-surface px-2 py-0.5 font-mono text-xs text-ink tabular-nums"
                       >
                         {ch.op === "added" ? "+" : ch.op === "removed" ? "-" : "~"}
                         {ch.path}
@@ -333,13 +332,13 @@ export function SnapshotRollbackCard({
                       </span>
                     ))}
                     {snap.changed_scripts.length > 4 && (
-                      <span className="text-[11px] text-ink-2 tabular-nums">
+                      <span className="text-xs text-ink-2 tabular-nums">
                         +{snap.changed_scripts.length - 4} more
                       </span>
                     )}
                   </div>
                 ) : (
-                  <div className="text-[11px] text-ink-2" data-snapshot-diff={snap.snapshot_id}>
+                  <div className="text-xs text-ink-2" data-snapshot-diff={snap.snapshot_id}>
                     No Luau script changes relative to previous checkpoint.
                   </div>
                 )}

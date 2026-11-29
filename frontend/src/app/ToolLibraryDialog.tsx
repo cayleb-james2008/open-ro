@@ -152,7 +152,7 @@ function summarizeTeardownPillar(value: unknown): string {
       .map((item) => (typeof item === "string" ? item.trim() : ""))
       .filter(Boolean)
       .slice(0, 3)
-      .join(" · ");
+      .join(", ");
   }
   if (value && typeof value === "object") {
     const obj = value as Record<string, unknown>;
@@ -162,12 +162,12 @@ function summarizeTeardownPillar(value: unknown): string {
       .filter(([, v]) => typeof v === "string" || typeof v === "number" || typeof v === "boolean")
       .slice(0, 3)
       .map(([k, v]) => `${k.replace(/_/g, " ")}: ${String(v)}`);
-    if (parts.length > 0) return parts.join(" · ");
+    if (parts.length > 0) return parts.join(", ");
     const arrayParts = Object.values(obj)
       .flatMap((v) => (Array.isArray(v) ? v : []))
       .filter((x): x is string => typeof x === "string" && x.trim().length > 0)
       .slice(0, 3);
-    if (arrayParts.length > 0) return arrayParts.join(" · ");
+    if (arrayParts.length > 0) return arrayParts.join(", ");
   }
   return "Captured in teardown spec";
 }
@@ -1629,7 +1629,7 @@ export function ToolLibraryDialog({
                                       alt={shot.notes || shot.role || `Teardown screenshot ${idx + 1}`}
                                       className="aspect-video w-full rounded-xs bg-board object-cover"
                                     />
-                                    <span className="truncate font-mono text-[11px] text-ink-2">
+                                    <span className="truncate font-mono text-xs text-ink-2">
                                       {shot.role || shot.path.split("/").pop()}
                                     </span>
                                   </div>

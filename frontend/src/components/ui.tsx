@@ -504,7 +504,7 @@ export function DialogContainer({ children }: { children: React.ReactNode }) {
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={reduced ? instant : openAnim}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-3"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-(--scrim) p-3"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) {
               ctx.setOpen(false);

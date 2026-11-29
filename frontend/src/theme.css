@@ -1,29 +1,32 @@
-/* OpenRO v1.1.0 Studio Workbench theme: cool slate surfaces + electric cobalt accent (Light default + full Dark mode). */
+/* OpenRO theme, the one place for product colour ("Sakura Slate"): plum-tinted slate surfaces, ink primary
+ * buttons, and one rose accent kept for focus rings, selection, links and live state (Light default + full Dark).
+ * The accent keeps the historic token name --blue so existing components need no rename.
+ * Every text pair here is >= 4.5:1 and every field edge >= 3:1 in both themes. */
 :root,
 :root[data-theme="light"] {
   color-scheme: light;
-  --canvas: #f8f9fb;
-  --board: #f1f3f6;
+  --canvas: #f6f4f8;
+  --board: #efecf3;
   --surface: #ffffff;
-  --hairline: #dce1ea;
-  --field-border: #788496;
-  --edge: #7b8494;
+  --hairline: #dfd9e6;
+  --field-border: #807a92;
+  --edge: #807a92;
   --input: var(--edge);
-  --track: #e6ebf2;
+  --track: #e8e3ef;
   --raised: #ffffff;
-  --ink: #111318;
-  --ink-2: #525b6d;
-  --ink-3: #616a7d;
-  --icon: #6c7589;
-  --disabled: #b4bccb;
-  --blue: #1562fc;
-  --blue-fg: #f8faff;
-  --blue-hover: #0f52d6;
-  --blue-soft: #e8f0ff;
-  --ring: #1562fc;
-  --focus: #1562fc;
-  --ink-button: #111318;
-  --ink-button-fg: #f8faff;
+  --ink: #16131c;
+  --ink-2: #57526a;
+  --ink-3: #625c72;
+  --icon: #736d85;
+  --disabled: #bcb7c8;
+  --blue: #b81a6e;
+  --blue-fg: #ffffff;
+  --blue-hover: #96155a;
+  --blue-soft: #fbe7f1;
+  --ring: #b81a6e;
+  --focus: #b81a6e;
+  --ink-button: #16131c;
+  --ink-button-fg: #fbfafc;
   --dot-green: #16a34a;
   --dot-blue: #2563eb;
   --dot-red: #dc2626;
@@ -37,16 +40,16 @@
   --tag-research-bg: #ede9fe;  --tag-research-fg: #4c1d95;
   --tag-mint-bg: #dcfce7;      --tag-mint-fg: #14532d;
   --tag-dev-bg: #ffedd5;       --tag-dev-fg: #7c2d12;
-  --tag-neutral-bg: #e6eaf2;   --tag-neutral-fg: #2b3240;
+  --tag-neutral-bg: #e8e3ef;   --tag-neutral-fg: #2e2a38;
   --tag-sky-bg: #dbeafe;       --tag-sky-fg: #1e3a8a;
   --pill-active-bg: #dcfce7;   --pill-active-fg: #14532d;
   --pill-pro-bg: #fee2e2;      --pill-pro-fg: #7f1d1d;
-  --pill-inactive-bg: #e6eaf2; --pill-inactive-fg: #333b4a;
+  --pill-inactive-bg: #e8e3ef; --pill-inactive-fg: #3a3546;
   --pill-warn-bg: #fef3c7;     --pill-warn-fg: #78350f;
   --av-rose-bg: #fce7f3;       --av-rose-fg: #831843;
   --av-violet-bg: #ede9fe;     --av-violet-fg: #4c1d95;
   --av-sky-bg: #dbeafe;        --av-sky-fg: #1e3a8a;
-  --av-grey-bg: #e6eaf2;       --av-grey-fg: #2b3240;
+  --av-grey-bg: #e8e3ef;       --av-grey-fg: #2e2a38;
   --elev-shell: none;
   --elev-card: none;
   --elev-raised: none;
@@ -70,34 +73,36 @@
   --popover-foreground: var(--ink);
   --foreground: var(--ink);
   --background: var(--canvas);
+  --info: var(--dot-blue);
+  --scrim: rgba(22, 19, 28, 0.4); /* behind dialogs and drawers */
   --destructive: #dc2626;
   --border: var(--hairline);
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --canvas: #0c0e12;
-  --board: #12151b;
-  --surface: #171b22;
-  --hairline: #252a33;
-  --field-border: #687387;
-  --edge: #6f788a;
+  --canvas: #110e16;
+  --board: #17131e;
+  --surface: #1e1a26;
+  --hairline: #2e2939;
+  --field-border: #7a748c;
+  --edge: #7a748c;
   --input: var(--edge);
-  --track: #1d222b;
-  --raised: #29303c;
-  --ink: #eceef2;
-  --ink-2: #9aa1b2;
-  --ink-3: #838b9d;
-  --icon: #838b9d;
-  --disabled: #4a505c;
-  --blue: #4a86ff;
-  --blue-fg: #0b1220;
-  --blue-hover: #6b9bff;
-  --blue-soft: #1a2742;
-  --ring: #4a86ff;
-  --focus: #4a86ff;
-  --ink-button: #f3f4f6;
-  --ink-button-fg: #111318;
+  --track: #252030;
+  --raised: #352f42;
+  --ink: #efecf4;
+  --ink-2: #a39db3;
+  --ink-3: #8f89a0;
+  --icon: #8f89a0;
+  --disabled: #4d4858;
+  --blue: #ff6fae;
+  --blue-fg: #1a0b12;
+  --blue-hover: #ff94c3;
+  --blue-soft: #3d1630;
+  --ring: #ff6fae;
+  --focus: #ff6fae;
+  --ink-button: #f4f2f7;
+  --ink-button-fg: #16131c;
   --dot-green: #4ade80;
   --dot-blue: #60a5fa;
   --dot-red: #f87171;
@@ -111,16 +116,16 @@
   --tag-research-bg: #2e1b4b;  --tag-research-fg: #ddd6fe;
   --tag-mint-bg: #113521;      --tag-mint-fg: #bbf7d0;
   --tag-dev-bg: #431f0a;       --tag-dev-fg: #fed7aa;
-  --tag-neutral-bg: #242a38;   --tag-neutral-fg: #e2e8f0;
+  --tag-neutral-bg: #29253a;   --tag-neutral-fg: #e6e2ee;
   --tag-sky-bg: #16294b;       --tag-sky-fg: #bfdbfe;
   --pill-active-bg: #113521;   --pill-active-fg: #bbf7d0;
   --pill-pro-bg: #451619;      --pill-pro-fg: #fecaca;
-  --pill-inactive-bg: #242a38; --pill-inactive-fg: #e2e8f0;
+  --pill-inactive-bg: #29253a; --pill-inactive-fg: #e6e2ee;
   --pill-warn-bg: #452709;     --pill-warn-fg: #fde68a;
   --av-rose-bg: #4a152e;       --av-rose-fg: #fbcfe8;
   --av-violet-bg: #2e1b4b;     --av-violet-fg: #ddd6fe;
   --av-sky-bg: #16294b;        --av-sky-fg: #bfdbfe;
-  --av-grey-bg: #242a38;       --av-grey-fg: #e2e8f0;
+  --av-grey-bg: #29253a;       --av-grey-fg: #e6e2ee;
   --elev-shell: none;
   --elev-card: none;
   --elev-raised: none;
@@ -144,6 +149,7 @@
   --popover-foreground: var(--ink);
   --foreground: var(--ink);
   --background: var(--canvas);
+  --scrim: rgba(0, 0, 0, 0.6);
   --destructive: #ef4444;
   --border: var(--hairline);
 }
@@ -182,6 +188,7 @@ h1, h2, h3, .font-heading {
 ::selection {
   background: color-mix(in oklab, var(--blue) 24%, transparent);
 }
+:root { accent-color: var(--blue); } /* native checkboxes, radios and ranges follow the palette */
 
 @theme inline {
   --color-edge: var(--edge);

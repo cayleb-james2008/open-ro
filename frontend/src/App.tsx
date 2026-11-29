@@ -3772,10 +3772,11 @@ export function App() {
             variant="ghost"
             size="xs"
             onClick={() => setStartersOpen(true)}
+            aria-label="Starters"
             className="gap-1 text-sm text-ink-2 hover:text-ink max-md:min-h-11"
           >
             <Layers className="size-3.5" strokeWidth={1.5} aria-hidden />
-            <span>Starters</span>
+            <span className="max-sm:sr-only">Starters</span>
           </Button>
           <Button
             variant="outline"
@@ -3786,7 +3787,7 @@ export function App() {
             className="gap-1 bg-surface text-sm max-md:min-h-11"
           >
             <FileDiff className="size-3.5" strokeWidth={1.5} aria-hidden />
-            <span>Inspect diff</span>
+            <span className="max-sm:sr-only">Inspect diff</span>
           </Button>
           <Button
             variant="outline"
@@ -3941,7 +3942,7 @@ export function App() {
       )}
 
       {/* One-time account setup + model selector live in the main chat. */}
-      <div className="flex flex-wrap items-center gap-2 px-3 pb-2"><Button size="xs" variant="outline" onClick={() => setSettingsOpen(true)}>Connect Roblox</Button><Button size="xs" variant="ghost" onClick={() => setToolLibraryOpen(true)}>Library &amp; tools</Button><div className="min-w-0 flex-1"><ZengoModelPicker status={zengoStatus} provider={zengoProvider} effort={zengoEffort} onProviderChange={(v) => void selectZengoProvider(v)} onEffortChange={selectZengoEffort} /></div></div>
+      <div className="flex flex-wrap items-center gap-2 px-3 pb-2"><Button size="xs" variant="outline" onClick={() => setSettingsOpen(true)}>Connect Roblox</Button><Button size="xs" variant="ghost" onClick={() => setToolLibraryOpen(true)}>Library &amp; tools</Button><div className="min-w-0 basis-full"><ZengoModelPicker status={zengoStatus} provider={zengoProvider} effort={zengoEffort} onProviderChange={(v) => void selectZengoProvider(v)} onEffortChange={selectZengoEffort} /></div></div>
       {/* Docked Chat Composer */}
       <ChatComposer
         text={text}
@@ -4038,7 +4039,7 @@ export function App() {
                 </Button>
               </Drawer.Trigger>
               <Drawer.Portal>
-                <Drawer.Overlay className="fixed inset-0 z-40 bg-ink/30" />
+                <Drawer.Overlay className="fixed inset-0 z-40 bg-(--scrim)" />
                 <Drawer.Content
                   onEscapeKeyDown={(e) => {
                     if (settingsOpen || paletteOpen || snapshotsOpen || toolLibraryOpen || pluginDialogOpen || startersOpen) {

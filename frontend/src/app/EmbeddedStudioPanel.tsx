@@ -836,7 +836,7 @@ export function EmbeddedStudioPanel({
                   {latestCua && (
                     <div
                       data-cua-badge
-                      className="absolute left-2.5 top-2.5 inline-flex items-center gap-1.5 rounded-chip border border-hairline bg-surface/90 px-2 py-0.5 font-mono text-xs text-ink shadow-sm backdrop-blur-sm"
+                      className="absolute left-2.5 top-2.5 inline-flex items-center gap-1.5 rounded-chip border border-hairline bg-surface px-2 py-0.5 font-mono text-xs text-ink"
                     >
                       <span className="size-2 rounded-full bg-blue motion-safe:animate-pulse" aria-hidden />
                       <span>{latestCua.summary}</span>

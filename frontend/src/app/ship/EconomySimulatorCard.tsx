@@ -118,39 +118,39 @@ export function EconomySimulatorCard({
         <div className="flex flex-col gap-3" data-economy-sim-results>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <div className="rounded-sm border border-hairline bg-board/50 px-3 py-2">
-              <div className="text-[11px] text-ink-2">Projected ARPDAU</div>
+              <div className="text-xs text-ink-2">Projected ARPDAU</div>
               <div className="text-sm font-semibold tabular-nums text-ink" data-sim-arpdau>
                 {report.projections.arpdau_robux.toFixed(2)} R$
               </div>
-              <div className="text-[11px] tabular-nums text-ink-3">
+              <div className="text-xs tabular-nums text-ink-3">
                 ~${report.projections.arpdau_usd_est.toFixed(3)} DevEx
               </div>
             </div>
             <div className="rounded-sm border border-hairline bg-board/50 px-3 py-2">
-              <div className="text-[11px] text-ink-2">D1 Retention</div>
+              <div className="text-xs text-ink-2">D1 Retention</div>
               <div className="font-mono text-sm font-semibold tabular-nums text-ink" data-sim-d1>
                 {report.projections.d1_retention_pct.toFixed(1)}%
               </div>
-              <div className="text-[11px] tabular-nums text-pill-active-fg">
+              <div className="text-xs tabular-nums text-pill-active-fg">
                 +{report.projections.d1_lift_pct.toFixed(1)}% lift
               </div>
             </div>
             <div className="rounded-sm border border-hairline bg-board/50 px-3 py-2">
-              <div className="text-[11px] text-ink-2">D7 Retention</div>
+              <div className="text-xs text-ink-2">D7 Retention</div>
               <div className="font-mono text-sm font-semibold tabular-nums text-ink" data-sim-d7>
                 {report.projections.d7_retention_pct.toFixed(1)}%
               </div>
-              <div className="text-[11px] tabular-nums text-pill-active-fg">
+              <div className="text-xs tabular-nums text-pill-active-fg">
                 +{report.projections.d7_lift_pct.toFixed(1)}% lift
               </div>
             </div>
             <div className="rounded-sm border border-hairline bg-board/50 px-3 py-2">
-              <div className="text-[11px] text-ink-2">GamePass Conv.</div>
+              <div className="text-xs text-ink-2">GamePass Conv.</div>
               <div className="font-mono text-sm font-semibold tabular-nums text-ink" data-sim-conv>
                 {report.projections.gamepass_conversion_pct.toFixed(2)}%
               </div>
-              <div className="text-[11px] tabular-nums text-ink-3">
-                {report.place_signals.estimated_loop_minutes.toFixed(1)}m loop · {report.place_signals.starter_items_count} starter
+              <div className="text-xs tabular-nums text-ink-3">
+                {report.place_signals.estimated_loop_minutes.toFixed(1)}m loop, {report.place_signals.starter_items_count} starter
               </div>
             </div>
           </div>
@@ -162,7 +162,7 @@ export function EconomySimulatorCard({
                   <span className="truncate font-medium text-ink">{st.stage}</span>
                   <span className="font-mono tabular-nums text-ink">{st.rate_pct.toFixed(1)}%</span>
                 </div>
-                <div className="mt-0.5 truncate text-[11px] text-ink-2">{st.note}</div>
+                <div className="mt-0.5 truncate text-xs text-ink-2">{st.note}</div>
               </div>
             ))}
           </div>
@@ -191,8 +191,8 @@ export function EconomySimulatorCard({
                     <Pill
                       className={
                         b.severity === "high"
-                          ? "bg-pill-pro-bg px-2 py-0.5 text-[11px] text-pill-pro-fg"
-                          : "bg-pill-warn-bg px-2 py-0.5 text-[11px] text-pill-warn-fg"
+                          ? "bg-pill-pro-bg px-2 py-0.5 text-xs text-pill-pro-fg"
+                          : "bg-pill-warn-bg px-2 py-0.5 text-xs text-pill-warn-fg"
                       }
                     >
                       {b.severity}

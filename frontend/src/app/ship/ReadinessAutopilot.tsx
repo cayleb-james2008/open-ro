@@ -439,7 +439,7 @@ export function ReadinessAutopilot({
                     {c.id === "playtest_core_loop" && verificationTier && (
                       <Pill
                         data-playtest-tier={verificationTier}
-                        className={`shrink-0 px-1.5 py-0 text-[11px] ${
+                        className={`shrink-0 px-1.5 py-0 text-xs ${
                           verificationTier === "live_studio"
                             ? "bg-pill-active-bg text-pill-active-fg"
                             : "bg-tag-sky-bg text-tag-sky-fg"
@@ -515,7 +515,7 @@ export function ReadinessAutopilot({
             {diags.slice(0, 4).map((d, idx) => (
               <li key={`${d.path}:${d.line}:${idx}`} className="flex items-center justify-between gap-2">
                 <span className="min-w-0 truncate font-mono text-ink-2">
-                  {d.path}:{d.line} · {d.message}
+                  {d.path}:{d.line}, {d.message}
                 </span>
                 {onOpenCodeFile && (
                   <Button

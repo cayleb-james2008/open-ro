@@ -104,7 +104,7 @@ export function MonetizationAuditCard({
                   </>
                 ) : (
                   <span>
-                    {report.blocker_count} issue(s) · {report.warning_count} note(s)
+                    {report.blocker_count} issue(s), {report.warning_count} note(s)
                   </span>
                 )}
               </Pill>
@@ -181,15 +181,15 @@ export function MonetizationAuditCard({
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-medium text-ink">{issue.title}</span>
-                      <Pill className="bg-pill-warn-bg px-1.5 py-0.5 text-[11px] text-pill-warn-fg">
+                      <Pill className="bg-pill-warn-bg px-1.5 py-0.5 text-xs text-pill-warn-fg">
                         {issue.category}
                       </Pill>
                     </div>
                     <div className="mt-0.5 text-ink-2">
                       <span className="font-mono text-ink">
                         {issue.file}:{issue.line}
-                      </span>{" "}
-                      · {issue.fix_hint}
+                      </span>
+                     : {issue.fix_hint}
                     </div>
                   </div>
                 </div>
@@ -223,7 +223,7 @@ export function MonetizationAuditCard({
                 </div>
               </div>
               {issue.snippet && (
-                <pre className="max-h-24 overflow-auto rounded-sm border border-hairline bg-board/80 px-2.5 py-1.5 font-mono text-[11px] text-ink-2">
+                <pre className="max-h-24 overflow-auto rounded-sm border border-hairline bg-board/80 px-2.5 py-1.5 font-mono text-xs text-ink-2">
                   {issue.snippet}
                 </pre>
               )}

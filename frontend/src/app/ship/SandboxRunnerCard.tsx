@@ -249,7 +249,7 @@ function formatReceipt(r: SandboxReceiptEntry): string {
   const prod = r.product_id !== undefined ? `#${r.product_id}` : "#?";
   const dec = r.decision ?? "processed";
   const dup = r.duplicate ? (r.idempotent ? " (dup idempotent)" : " (dup)") : "";
-  return `${pid} · ${prod} · ${dec}${dup}`;
+  return `${pid}, ${prod}, ${dec}${dup}`;
 }
 
 function safeStringify(val: unknown): string {
@@ -347,7 +347,7 @@ function GuiTreeNode({ node, depth = 0 }: { node: unknown; depth?: number }) {
     <div className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center gap-1.5 font-mono text-xs" style={{ paddingLeft: `${depth * 14}px` }}>
         <span className="font-medium text-ink">{name}</span>
-        <span className="rounded-sm bg-board px-1.5 py-0.5 text-[11px] text-ink-2">{cls}</span>
+        <span className="rounded-sm bg-board px-1.5 py-0.5 text-xs text-ink-2">{cls}</span>
         {typeof obj.text === "string" && obj.text && (
           <span className="truncate text-ink-3">"{obj.text}"</span>
         )}
@@ -766,7 +766,7 @@ export function SandboxRunnerCard({
                                 );
                               })}
                             </div>
-                            <p className="text-[11px] text-ink-2 sm:col-span-2">
+                            <p className="text-xs text-ink-2 sm:col-span-2">
                               Moves player character to [X, Y, Z], firing BasePart.Touched and TouchEnded on intersected parts.
                             </p>
                           </>
@@ -1313,7 +1313,7 @@ export function SandboxRunnerCard({
                 <span className="font-mono tabular-nums">{runs.length}</span>
               </Pill>
             </div>
-            <span className="text-[11px] text-ink-3">Persisted across reloads</span>
+            <span className="text-xs text-ink-3">Persisted across reloads</span>
           </div>
           <ul className="grid gap-1.5 sm:grid-cols-2" aria-label="Persisted sandbox runs">
             {runs.slice(0, 8).map((r) => (

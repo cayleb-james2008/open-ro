@@ -151,40 +151,40 @@ export function EconomyBalanceSimCard({
         <>
           <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
             <div className="rounded-sm border border-hairline bg-board/50 px-2.5 py-2">
-              <div className="text-[11px] text-ink-2">Earn Rate</div>
+              <div className="text-xs text-ink-2">Earn Rate</div>
               <div className="font-mono text-sm font-semibold tabular-nums text-ink">
                 {report.constants.earn_per_min.toFixed(0)}/min
               </div>
-              <div className="text-[11px] tabular-nums text-ink-3">
+              <div className="text-xs tabular-nums text-ink-3">
                 Rebirth {report.constants.rebirth_mult.toFixed(1)}x
               </div>
             </div>
             <div className="rounded-sm border border-hairline bg-board/50 px-2.5 py-2">
-              <div className="text-[11px] text-ink-2">First Rebirth</div>
+              <div className="text-xs text-ink-2">First Rebirth</div>
               <div className="font-mono text-sm font-semibold tabular-nums text-ink">
                 {report.summary.time_to_rebirth_min !== null
                   ? `${report.summary.time_to_rebirth_min} min`
                   : ">60 min"}
               </div>
-              <div className="text-[11px] tabular-nums text-ink-3">
+              <div className="text-xs tabular-nums text-ink-3">
                 Cost {report.constants.rebirth_cost.toFixed(0)}
               </div>
             </div>
             <div className="rounded-sm border border-hairline bg-board/50 px-2.5 py-2">
-              <div className="text-[11px] text-ink-2">60m Completion</div>
+              <div className="text-xs text-ink-2">60m Completion</div>
               <div className="text-sm font-semibold tabular-nums text-ink">
                 {report.summary.f2p_completion_pct.toFixed(0)}% F2P
               </div>
-              <div className="text-[11px] tabular-nums text-ink-3">
+              <div className="text-xs tabular-nums text-ink-3">
                 {report.summary.pass_completion_pct.toFixed(0)}% GamePass
               </div>
             </div>
             <div className="rounded-sm border border-hairline bg-board/50 px-2.5 py-2">
-              <div className="text-[11px] text-ink-2">Inflation Ratio</div>
+              <div className="text-xs text-ink-2">Inflation Ratio</div>
               <div className="text-sm font-semibold tabular-nums text-ink">
                 {report.summary.inflation_ratio.toFixed(1)}x
               </div>
-              <div className="text-[11px] tabular-nums text-ink-3">
+              <div className="text-xs tabular-nums text-ink-3">
                 {report.summary.f2p_vs_pass_ratio.toFixed(1)}x Pass gap
               </div>
             </div>
@@ -194,7 +194,7 @@ export function EconomyBalanceSimCard({
             className="flex flex-col gap-1.5 rounded-sm border border-hairline bg-board/40 px-3 py-2"
             data-economy-curve-bars
           >
-            <div className="flex items-center justify-between text-[11px] text-ink-2">
+            <div className="flex items-center justify-between text-xs text-ink-2">
               <span>60-minute progression checkpoints (F2P vs GamePass)</span>
               <span className="font-mono tabular-nums">
                 {report.constants.tiers_count} tier(s)
@@ -218,7 +218,7 @@ export function EconomyBalanceSimCard({
                         title={`${pt.minute}m Pass: ${pt.pass_earned}`}
                       />
                     </div>
-                    <span className="text-[10px] tabular-nums text-ink-3">
+                    <span className="text-xs tabular-nums text-ink-3">
                       {pt.minute}m
                     </span>
                   </div>
@@ -233,7 +233,7 @@ export function EconomyBalanceSimCard({
               className="rounded-sm border border-hairline bg-surface px-3 py-2 text-xs"
             >
               <div className="font-medium text-ink">1-Click Balance Suggestion Preview</div>
-              <div className="mt-1 font-mono text-[11px] text-ink-2">
+              <div className="mt-1 font-mono text-xs text-ink-2">
                 {report.suggestion.diff_preview}
               </div>
               <div className="mt-1 text-ink-2">
@@ -266,15 +266,15 @@ export function EconomyBalanceSimCard({
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-medium text-ink">{issue.title}</span>
-                        <Pill className="bg-pill-warn-bg px-1.5 py-0.5 text-[11px] text-pill-warn-fg">
+                        <Pill className="bg-pill-warn-bg px-1.5 py-0.5 text-xs text-pill-warn-fg">
                           {issue.category}
                         </Pill>
                       </div>
                       <div className="mt-0.5 text-ink-2">
                         <span className="font-mono text-ink">
                           {issue.file}:{issue.line}
-                        </span>{" "}
-                        · {issue.detail}
+                        </span>
+                       : {issue.detail}
                       </div>
                     </div>
                   </div>

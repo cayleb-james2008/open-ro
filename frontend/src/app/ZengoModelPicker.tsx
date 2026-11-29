@@ -87,7 +87,7 @@ export function ZengoModelPicker({
       </div>
 
       <div className="flex min-w-0 flex-wrap gap-x-5 gap-y-3 @min-[480px]:gap-x-6">
-        <fieldset className="min-w-0 flex-1">
+        <fieldset className="min-w-48 flex-1">
           <legend className="mb-1 text-xs font-medium text-ink-2">Provider</legend>
           <div className="flex flex-wrap gap-1.5">
             {PROVIDERS.map((item) => (
@@ -113,7 +113,7 @@ export function ZengoModelPicker({
           </p>
         </fieldset>
 
-        <fieldset className="min-w-0 flex-1">
+        <fieldset className="min-w-48 flex-1">
           <legend className="mb-1 text-xs font-medium text-ink-2">Reasoning effort</legend>
           <div className="flex flex-wrap gap-1.5">
             {EFFORTS.map((item) => (

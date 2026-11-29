@@ -110,12 +110,12 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
         <div role="tabpanel" id={baseId + "-panel-overview"} aria-labelledby={baseId + "-tab-overview"} hidden={view !== "overview"} tabIndex={view === "overview" ? 0 : undefined} className="flex flex-col gap-3">
-          <div className="rounded-xl border border-hairline bg-board/50 p-3"><p className="text-[11px] uppercase tracking-wide text-ink-3">Goal</p><p className="mt-1 text-sm text-ink">{goal}</p></div>
+          <div className="rounded-xl border border-hairline bg-board/50 p-3"><p className="text-xs font-medium text-ink-3">Goal</p><p className="mt-1 text-sm text-ink">{goal}</p></div>
           {running ? (
             <div className="rounded-xl border border-hairline bg-board/50 p-3">
               <div className="flex items-center gap-2"><Loader2 className="size-3.5 animate-spin text-blue" aria-hidden /><span className="text-xs text-ink-2">Running 1</span></div>
               <p className="mt-1 text-sm text-ink">{running.title}</p>
-              <p className="mt-1 truncate font-mono text-[11px] text-ink-3">{running.done_criteria}</p>
+              <p className="mt-1 truncate font-mono text-xs text-ink-3">{running.done_criteria}</p>
               <div className="mt-2 flex justify-end"><Pill>{running.status === "awaiting_verification" ? "In review" : "In progress"}</Pill></div>
             </div>
           ) : null}
@@ -131,8 +131,8 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
                 <li key={b.id} className="flex items-center gap-2 rounded-lg border border-hairline bg-board/40 px-3 py-2">
                   <PixelNinja name={b.owner} size={26} />
                   <span className="min-w-0 flex-1 truncate text-xs text-ink">{b.title}</span>
-                  <span className="text-[11px] text-ink-3">@{b.owner}</span>
-                  <span className="text-[11px] text-ink-2">{b.status.replace(/_/g, " ")}</span>
+                  <span className="text-xs text-ink-3">@{b.owner}</span>
+                  <span className="text-xs text-ink-2">{b.status.replace(/_/g, " ")}</span>
                 </li>
               ))}
               {!briefs.length ? <li className="text-xs text-ink-3">No cards yet.</li> : null}
@@ -162,7 +162,7 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
           <ol aria-label="Public board log" className="flex flex-col gap-2">
             {filtered.map((p) => (
               <li key={p.seq} className="rounded-lg border border-hairline bg-board/40 p-3">
-                <div className="flex items-center gap-2"><PixelNinja name={p.author} size={26} /><span className="text-xs font-medium text-ink">{p.author}</span>{p.mentions.length ? <span className="text-xs text-ink-3">→ @{p.mentions.join(" @")}</span> : null}<span className="ml-auto font-mono text-[11px] text-ink-3">#{p.seq}{(p as { ts_ms?: number }).ts_ms ? " · " + new Date(Number((p as { ts_ms?: number }).ts_ms)).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}</span></div>
+                <div className="flex items-center gap-2"><PixelNinja name={p.author} size={26} /><span className="text-xs font-medium text-ink">{p.author}</span>{p.mentions.length ? <span className="text-xs text-ink-3">→ @{p.mentions.join(" @")}</span> : null}<span className="ml-auto font-mono text-xs text-ink-3">#{p.seq}{(p as { ts_ms?: number }).ts_ms ? ", " + new Date(Number((p as { ts_ms?: number }).ts_ms)).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}</span></div>
                 <p className="mt-2 whitespace-pre-wrap break-words text-xs leading-5 text-ink-2">{p.text}</p>
                 {p.kind === "question" || /\?\s*$/.test(p.text) ? (
                   <div className="mt-2 flex flex-wrap gap-2">
@@ -189,9 +189,9 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
             if (!list.length) return null;
             return (
               <div key={state}>
-                <p className="mb-2 text-[11px] uppercase tracking-wide text-ink-3">{state === "active" ? "Standing by" : "Retired"}</p>
+                <p className="mb-2 text-xs font-medium text-ink-3">{state === "active" ? "Standing by" : "Retired"}</p>
                 <ul className="flex flex-col gap-2">
-                  {list.map((m) => <li key={m.name} className="flex items-center gap-3 rounded-lg border border-hairline bg-board/40 px-3 py-2"><PixelNinja name={m.name} size={32} /><div className="min-w-0 flex-1"><p className="text-sm text-ink">@{m.name}</p><p className="truncate text-xs text-ink-3">{m.current_brief || m.role}</p></div><span className="font-mono text-[11px] text-ink-3">hy4-flash-free</span><span className="font-mono text-[11px] text-ink-3">#{m.cursor_seq}</span></li>)}
+                  {list.map((m) => <li key={m.name} className="flex items-center gap-3 rounded-lg border border-hairline bg-board/40 px-3 py-2"><PixelNinja name={m.name} size={32} /><div className="min-w-0 flex-1"><p className="text-sm text-ink">@{m.name}</p><p className="truncate text-xs text-ink-3">{m.current_brief || m.role}</p></div><span className="font-mono text-xs text-ink-3">hy4-flash-free</span><span className="font-mono text-xs text-ink-3">#{m.cursor_seq}</span></li>)}
                 </ul>
               </div>
             );
@@ -200,7 +200,7 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
         </div>
 
         <div role="tabpanel" id={baseId + "-panel-graph"} aria-labelledby={baseId + "-tab-graph"} hidden={view !== "graph"} tabIndex={view === "graph" ? 0 : undefined} className="flex flex-col items-center gap-4">
-          <div className="flex flex-wrap items-center justify-center gap-2 text-[11px] text-ink-3"><span className="h-px w-8 bg-dot-green" />Tasks done<span className="h-px w-8 bg-ink-3" />Message sent<span className="ml-2">1×</span><ChevronDown className="size-3" aria-hidden /></div>
+          <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-ink-3"><span className="h-px w-8 bg-dot-green" />Tasks done<span className="h-px w-8 bg-ink-3" />Message sent<span className="ml-2">1×</span><ChevronDown className="size-3" aria-hidden /></div>
           <div className="grid w-full max-w-lg grid-cols-3 gap-2">
             {[
               { label: "Expansion", count: briefs.filter((b) => b.status === "verified").length, total: briefs.length },
@@ -208,11 +208,11 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
               { label: "Verification", count: inReview, total: briefs.length },
             ].map((node, i) => (
               <div key={i} className="flex aspect-square items-center justify-center border border-hairline bg-board/60 p-2 text-center" style={{ clipPath: "polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)" }}>
-                <div className="min-w-0"><PixelNinja name={node.label} size={i === 1 ? 34 : 24} /><p className="mt-1 truncate text-[11px] text-ink">{node.label}</p><p className="font-mono text-[11px] tabular-nums text-ink-3">{node.count}/{node.total}</p></div>
+                <div className="min-w-0"><PixelNinja name={node.label} size={i === 1 ? 34 : 24} /><p className="mt-1 truncate text-xs text-ink">{node.label}</p><p className="font-mono text-xs tabular-nums text-ink-3">{node.count}/{node.total}</p></div>
               </div>
             ))}
           </div>
-          <p className="text-xs text-ink-3">{posts.length} posts over this run · <Play className="inline size-3" aria-hidden /> live</p>
+          <p className="text-xs text-ink-3">{posts.length} posts over this run, <Play className="inline size-3" aria-hidden /> live</p>
         </div>
       </div>
     </section>

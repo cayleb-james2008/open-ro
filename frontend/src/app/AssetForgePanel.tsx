@@ -741,14 +741,14 @@ export function AssetForgePanel({ projectId }: { projectId?: string | null }) {
             </div>
             {audit && (
               <p className="text-xs text-ink-2">
-                {String(audit.triangles_before ?? "?")} → {String(audit.triangles_after ?? "?")} triangles · ground {String(audit.ground_axis ?? "Y")}=0 · textures preserved: {String(audit.textures_preserved ?? false)}
+                {String(audit.triangles_before ?? "?")} → {String(audit.triangles_after ?? "?")} triangles, ground {String(audit.ground_axis ?? "Y")}=0, textures preserved: {String(audit.textures_preserved ?? false)}
               </p>
             )}
             {qc && (
               <div className="rounded-sm border border-hairline bg-surface p-2 text-xs text-ink-2">
-                <span>QC: {qc.passed ? "passed" : "issues"} </span>
-                <span>· {String(qc.model?.triangles ?? 0)} triangles </span>
-                <span>· {Array.isArray(qc.defects) ? qc.defects.length : 0} defect(s)</span>
+                <span>QC: {qc.passed ? "passed" : "issues"}, </span>
+                <span>{String(qc.model?.triangles ?? 0)} triangles, </span>
+                <span>{Array.isArray(qc.defects) ? qc.defects.length : 0} defect(s)</span>
               </div>
             )}
           </fieldset>

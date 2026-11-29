@@ -148,7 +148,7 @@ export function E2EDashboardPanel({ projectId }: { projectId?: string | null }) 
             <Pill className={"px-2 py-0.5 text-xs " + tone(report.status)}>
               <ShieldCheck className="size-3" strokeWidth={1.5} aria-hidden />
               <span className="font-mono tabular-nums">
-                {report.score}/100 · {report.grade}
+                {report.score}/100, {report.grade}
               </span>
             </Pill>
           )}
@@ -201,13 +201,13 @@ export function E2EDashboardPanel({ projectId }: { projectId?: string | null }) 
               </span>
             </div>
             <p className="text-xs text-ink-2">
-              {d.earned}/{d.denominator} points · {d.passed}/5 verified
+              {d.earned}/{d.denominator} points, {d.passed}/5 verified
             </p>
             {d.evidence.length > 0 ? (
               <ul className="flex flex-col gap-0.5 break-words text-xs text-ink-2">
                 {d.evidence.slice(0, 3).map((e, idx) => (
-                  <li key={d.key + "-" + idx} className="break-words">
-                    · {e}
+                  <li key={d.key + "-" + idx} className="list-inside list-disc break-words">
+                    {e}
                   </li>
                 ))}
                 {d.evidence.length > 3 && <li>+{d.evidence.length - 3} more</li>}
@@ -272,7 +272,7 @@ export function E2EDashboardPanel({ projectId }: { projectId?: string | null }) 
           <div className="mt-2 flex flex-col gap-1 text-sm text-ink-2">
             <p className="break-words">
               <span className="font-medium text-ink">Titles: </span>
-              {brief.title_variants?.join(" · ") || "none generated"}
+              {brief.title_variants?.join(", ") || "none generated"}
             </p>
             <p className="break-words">{brief.short_description}</p>
             <p className="text-xs">

@@ -154,7 +154,7 @@ export function HookIntegrityCard({
 
       {report?.has_baseline && (
         <div className="flex flex-wrap items-center gap-2 text-xs text-ink-2" data-preserved-scripts>
-          <span className="rounded-sm border border-hairline bg-board/50 px-2 py-0.5 font-mono text-[11px] tabular-nums">
+          <span className="rounded-sm border border-hairline bg-board/50 px-2 py-0.5 font-mono text-xs tabular-nums">
             {preservedCount} new feature script(s) preserved on surgical merge
           </span>
         </div>
@@ -172,12 +172,12 @@ export function HookIntegrityCard({
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium text-ink">{issue.label}</span>
-                  <Pill className="bg-pill-warn-bg px-1.5 py-0.5 text-[11px] text-pill-warn-fg">
+                  <Pill className="bg-pill-warn-bg px-1.5 py-0.5 text-xs text-pill-warn-fg">
                     {issue.category}
                   </Pill>
                 </div>
                 <div className="mt-0.5 text-ink-2">
-                  <span className="font-mono text-ink">{issue.file}</span> · {issue.detail}
+                  <span className="font-mono text-ink">{issue.file}</span>, {issue.detail}
                 </div>
               </div>
             </li>

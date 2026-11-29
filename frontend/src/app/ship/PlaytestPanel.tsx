@@ -167,8 +167,8 @@ function RunDetail({ id, run, onAppliedFix }: { id: string; run: PlaytestRun; on
                   {report.assertion_diff && (
                     <span className="text-xs tabular-nums text-ink-2">
                       {report.assertion_diff.passed}/{report.assertion_diff.total} pass
-                      {report.assertion_diff.fixed > 0 ? ` · +${report.assertion_diff.fixed} fixed` : ""}
-                      {report.assertion_diff.regressed > 0 ? ` · -${report.assertion_diff.regressed} regressed` : ""}
+                      {report.assertion_diff.fixed > 0 ? `, +${report.assertion_diff.fixed} fixed` : ""}
+                      {report.assertion_diff.regressed > 0 ? `, -${report.assertion_diff.regressed} regressed` : ""}
                     </span>
                   )}
                 </div>
@@ -227,7 +227,7 @@ function RunDetail({ id, run, onAppliedFix }: { id: string; run: PlaytestRun; on
                   <li key={a.id} className="flex items-center justify-between gap-2 rounded-sm border border-hairline bg-board/50 px-2.5 py-1.5 text-xs">
                     <div className="min-w-0">
                       <div className="truncate font-medium text-ink">{a.label}</div>
-                      <div className="truncate text-ink-2">{a.room} · {a.detail}</div>
+                      <div className="truncate text-ink-2">{a.room}, {a.detail}</div>
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
                       {!a.passed && (
@@ -632,7 +632,7 @@ export function PlaytestPanel({ ship, studioOk, onCount, onJumpToIssue }: { ship
                 {fixAllResult.export_ready ? "Export Ready (.rbxlx / .zip)" : "Needs Manual Review"}
               </Pill>
               <span className="text-xs tabular-nums text-ink-2">
-                {fixAllResult.fixed_ids.length} fixed · {fixAllResult.ship_pack_integrity.entry_count} ZIP entries · {fixAllResult.ship_pack_integrity.crc_verified ? "CRC-32 verified" : "ZIP warning"}
+                {fixAllResult.fixed_ids.length} fixed, {fixAllResult.ship_pack_integrity.entry_count} ZIP entries, {fixAllResult.ship_pack_integrity.crc_verified ? "CRC-32 verified" : "ZIP warning"}
               </span>
             </div>
             <p className="text-xs text-ink-2">

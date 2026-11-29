@@ -26,12 +26,12 @@ const TERRAIN_PRESETS: Array<{ kind: TerrainGeneratorKind; label: string; amplit
 ];
 
 const PAINT_MATERIALS: Array<{ id: string; label: string; dotClass: string }> = [
-  { id: "Grass", label: "Grass", dotClass: "bg-emerald-600" },
-  { id: "Sand", label: "Sand", dotClass: "bg-amber-300" },
-  { id: "Rock", label: "Rock", dotClass: "bg-slate-500" },
-  { id: "Snow", label: "Snow", dotClass: "bg-sky-100" },
-  { id: "Water", label: "Water", dotClass: "bg-sky-500" },
-  { id: "CrackedLava", label: "Lava", dotClass: "bg-orange-600" },
+  { id: "Grass", label: "Grass", dotClass: "bg-[#4b7d3a]" },
+  { id: "Sand", label: "Sand", dotClass: "bg-[#e0cf9b]" },
+  { id: "Rock", label: "Rock", dotClass: "bg-[#6b6b6b]" },
+  { id: "Snow", label: "Snow", dotClass: "bg-[#eef4fb] ring-1 ring-hairline" },
+  { id: "Water", label: "Water", dotClass: "bg-[#3a8fd6]" },
+  { id: "CrackedLava", label: "Lava", dotClass: "bg-[#d4541c]" },
 ];
 
 export function RendererStatusBadge({

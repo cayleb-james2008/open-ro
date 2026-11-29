@@ -106,7 +106,7 @@ export function PublishGuardCard({
                   </>
                 ) : (
                   <span>
-                    {report.blocker_count} blocker(s) · {report.warning_count} warning(s)
+                    {report.blocker_count} blocker(s), {report.warning_count} warning(s)
                   </span>
                 )}
               </Pill>
@@ -182,15 +182,15 @@ export function PublishGuardCard({
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-medium text-ink">{issue.title}</span>
-                    <Pill className="bg-pill-warn-bg px-1.5 py-0.5 text-[11px] text-pill-warn-fg">
+                    <Pill className="bg-pill-warn-bg px-1.5 py-0.5 text-xs text-pill-warn-fg">
                       {issue.category}
                     </Pill>
                   </div>
                   <div className="mt-0.5 text-ink-2">
                     <span className="font-mono text-ink">
                       {issue.file}:{issue.line}
-                    </span>{" "}
-                    · {issue.fix_hint}
+                    </span>
+                   : {issue.fix_hint}
                   </div>
                 </div>
               </div>

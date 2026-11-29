@@ -82,13 +82,13 @@ export type { StudioTool };
 type ConsoleFilter = "all" | "parts" | "scripts" | "console";
 
 const PART_PRESETS: Array<{ id: PartPreset; label: string; dotClass: string }> = [
-  { id: "block", label: "Block", dotClass: "bg-slate-400" },
-  { id: "sphere", label: "Sphere", dotClass: "bg-blue-500" },
-  { id: "cylinder", label: "Cylinder", dotClass: "bg-amber-500" },
-  { id: "spawn", label: "SpawnLocation", dotClass: "bg-blue-600" },
-  { id: "jump_pad", label: "JumpPad", dotClass: "bg-emerald-600" },
-  { id: "kill_brick", label: "KillBrick", dotClass: "bg-red-500" },
-  { id: "decal_board", label: "DecalBoard", dotClass: "bg-violet-600" },
+  { id: "block", label: "Block", dotClass: "bg-[#a3a2a5]" },
+  { id: "sphere", label: "Sphere", dotClass: "bg-[#3b82f6]" },
+  { id: "cylinder", label: "Cylinder", dotClass: "bg-[#d49b26]" },
+  { id: "spawn", label: "SpawnLocation", dotClass: "bg-[#2d68df]" },
+  { id: "jump_pad", label: "JumpPad", dotClass: "bg-[#24946e]" },
+  { id: "kill_brick", label: "KillBrick", dotClass: "bg-[#df522d]" },
+  { id: "decal_board", label: "DecalBoard", dotClass: "bg-[#7c4dcc]" },
 ];
 
 const DEFAULT_CAMERA: CameraState = {

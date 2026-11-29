@@ -99,19 +99,19 @@ export function DependencyGraphCard({
       {s && (
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 text-xs tabular-nums">
           <div className="rounded-sm border border-hairline bg-board/50 px-3 py-1.5">
-            <div className="text-[11px] text-ink-2">Scripts</div>
+            <div className="text-xs text-ink-2">Scripts</div>
             <div className="font-semibold text-ink">{s.scripts}</div>
           </div>
           <div className="rounded-sm border border-hairline bg-board/50 px-3 py-1.5">
-            <div className="text-[11px] text-ink-2">Modules</div>
+            <div className="text-xs text-ink-2">Modules</div>
             <div className="font-semibold text-ink">{s.modules}</div>
           </div>
           <div className="rounded-sm border border-hairline bg-board/50 px-3 py-1.5">
-            <div className="text-[11px] text-ink-2">Require Edges</div>
+            <div className="text-xs text-ink-2">Require Edges</div>
             <div className="font-semibold text-ink">{s.edges}</div>
           </div>
           <div className="rounded-sm border border-hairline bg-board/50 px-3 py-1.5">
-            <div className="text-[11px] text-ink-2">Remotes</div>
+            <div className="text-xs text-ink-2">Remotes</div>
             <div className="font-semibold text-ink">{s.remotes}</div>
           </div>
         </div>
@@ -126,7 +126,7 @@ export function DependencyGraphCard({
                 <div className="font-mono text-ink">{b.from}:{b.line} → require({b.raw_expr})</div>
                 <div className="text-ink-2">
                   Target <span className="font-mono">{b.resolved_target || "unknown"}</span> missing
-                  {b.suggested_target ? ` · Suggested: ${b.suggested_target}` : ""}
+                  {b.suggested_target ? `, Suggested: ${b.suggested_target}` : ""}
                 </div>
               </div>
             </li>
@@ -139,7 +139,7 @@ export function DependencyGraphCard({
           {graph.unused_modules.map((m) => (
             <li key={m.path} className="flex items-center justify-between gap-2 rounded-sm border border-hairline bg-board/40 px-3 py-1.5">
               <span className="font-mono text-ink">{m.rel_file || m.path}</span>
-              <Pill className="bg-pill-warn-bg px-2 py-0.5 text-[11px] text-pill-warn-fg">Unused ModuleScript</Pill>
+              <Pill className="bg-pill-warn-bg px-2 py-0.5 text-xs text-pill-warn-fg">Unused ModuleScript</Pill>
             </li>
           ))}
         </ul>
@@ -153,7 +153,7 @@ export function DependencyGraphCard({
                 <span className="font-mono text-ink">{o.name}</span>{" "}
                 <span className="text-ink-2">({o.script}:{o.line})</span>
               </div>
-              <Pill className="bg-pill-warn-bg px-2 py-0.5 text-[11px] text-pill-warn-fg">{o.kind}</Pill>
+              <Pill className="bg-pill-warn-bg px-2 py-0.5 text-xs text-pill-warn-fg">{o.kind}</Pill>
             </li>
           ))}
         </ul>

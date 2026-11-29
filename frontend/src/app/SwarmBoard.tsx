@@ -94,7 +94,7 @@ export function SwarmBoard({ snapshot, onPost }: { snapshot: SwarmBoardSnapshot 
   const roles = Array.from(new Set(roster.map((m) => m.role))).sort();
   const statusLine = dissolved
     ? "Done. " + verified + " of " + briefs.length + " cards verified."
-    : verified + " of " + briefs.length + " cards verified · " + bounced + " change request" + (bounced === 1 ? "" : "s") + " · " + (size === "full_studio" ? "Full studio" : "Focused fix");
+    : verified + " of " + briefs.length + " cards verified, " + bounced + " change request" + (bounced === 1 ? "" : "s") + ", " + (size === "full_studio" ? "Full studio" : "Focused fix");
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -141,7 +141,7 @@ export function SwarmBoard({ snapshot, onPost }: { snapshot: SwarmBoardSnapshot 
                     <Badge tone={tone}>{STATUS_LABEL[brief.status]}</Badge>
                   </div>
                   <p className="text-xs text-ink-2">
-                    Owner <span className="font-medium text-ink">{brief.owner}</span> · Checker {brief.verifier} ·{" "}
+                    Owner <span className="font-medium text-ink">{brief.owner}</span>, Checker {brief.verifier},{" "}
                     {ownerState === "sleeping" ? <Badge tone="muted">Asleep</Badge> : <Badge tone="blue">Awake</Badge>}
                   </p>
                   <dl className="grid gap-1 text-xs text-ink-2">
@@ -194,7 +194,7 @@ export function SwarmBoard({ snapshot, onPost }: { snapshot: SwarmBoardSnapshot 
             <CircleCheck className="size-4 text-dot-green" aria-hidden /> Team closed
           </h3>
           <p className="mt-1 text-xs text-ink-2">
-            {dissolution.brief_count} cards verified · {dissolution.bounce_total} change requests · board closed at entry {dissolution.final_seq}.
+            {dissolution.brief_count} cards verified, {dissolution.bounce_total} change requests, board closed at entry {dissolution.final_seq}.
           </p>
         </section>
       )}

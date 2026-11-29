@@ -1257,7 +1257,7 @@ export const GuiDesignerWorkbench = memo(function GuiDesignerWorkbench({
             >
               {uiKitVariantFeedback.variantMode ||
                 (uiKitVariantFeedback.referenceGuided ? "reference-variant" : "skin-default")}
-              {" · "}
+              {", "}
               {uiKitVariantFeedback.referenceCount} ref{uiKitVariantFeedback.referenceCount === 1 ? "" : "s"}
             </Pill>
           )}
