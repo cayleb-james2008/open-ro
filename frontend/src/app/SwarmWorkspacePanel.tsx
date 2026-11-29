@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { ChevronDown, CircleCheck, Loader2, Play, Radio, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Pill } from "@/components/kibo-ui/pill";
@@ -13,6 +13,8 @@ export type SwarmWorkspacePanelProps = {
   busy?: boolean;
   /** Opens the Board filtered to one agent; `nonce` changes on every request so the same agent can be reopened. */
   focus?: { member: string | null; nonce: number };
+  /** Opens the live view of one agent: the tool it is using and its steps. */
+  onWatch?: (member: string) => void;
 };
 
 type View = "overview" | "board" | "members" | "graph";
@@ -23,16 +25,18 @@ const VIEWS: ReadonlyArray<{ id: View; label: string }> = [
   { id: "graph", label: "Graph" },
 ];
 const NINJA_COLORS = ["#fb923c", "#38bdf8", "#a3e635", "#c084fc", "#f472b6", "#22d3ee", "#fbbf24", "#f87171", "#34d399", "#818cf8"];
+// s suit, h headband, f face, e eyes. Each agent gets its own suit colour.
 const NINJA_ROWS = [
-  "....####....",
-  "...######...",
-  "..########..",
-  "..##ee##ee..",
-  "..########..",
-  "..###bb###..",
-  "...######...",
-  "....####....",
-  ".....##.....",
+  "....ssss....",
+  "...ssssss...",
+  "..hhhhhhhhhh",
+  "..sffffffs.h",
+  "..sfeffefs..",
+  "..ssssssss..",
+  "...ssssss...",
+  "..ssssssss..",
+  ".ssssssssss.",
+  ".ss.ssss.ss.",
 ];
 
 function hue(name: string): string {
@@ -41,18 +45,48 @@ function hue(name: string): string {
   return NINJA_COLORS[n % NINJA_COLORS.length];
 }
 
-/** Original pixel ninja avatar. No bee, mascot or external artwork. */
+/** Darker shade of a #rrggbb colour, for the headband. */
+function shade(hex: string): string {
+  const v = parseInt(hex.slice(1), 16);
+  const c = (x: number) => Math.round(x * 0.45).toString(16).padStart(2, "0");
+  return "#" + c(v >> 16) + c((v >> 8) & 255) + c(v & 255);
+}
+
+/** Original pixel ninja avatar, one suit colour per agent. No bee, mascot or external artwork. */
 export function PixelNinja({ name, size = 36 }: { name: string; size?: number }) {
-  const accent = hue(name);
+  const suit = hue(name);
+  const fill: Record<string, string> = { s: suit, h: shade(suit), f: "#f6d7bd", e: "#16131c" };
   return (
-    <svg width={size} height={size} viewBox="0 0 12 10" shapeRendering="crispEdges" role="img" aria-label={name + " avatar"} className="shrink-0 rounded-md bg-board/60">
+    <svg width={size} height={size} viewBox="-1 -1 14 12" shapeRendering="crispEdges" role="img" aria-label={name + " avatar"} className="shrink-0 rounded-md bg-board">
       {NINJA_ROWS.flatMap((row, y) =>
         [...row].map((cell, x) =>
-          cell === "." ? null : (
-            <rect key={x + ":" + y} x={x} y={y} width="1" height="1" fill={cell === "e" ? accent : cell === "b" ? "#020617" : "#1e293b"} />
-          ),
+          cell === "." ? null : <rect key={x + ":" + y} x={x} y={y} width="1" height="1" fill={fill[cell]} />,
         ),
       )}
+    </svg>
+  );
+}
+
+// Pixel shrine gate (torii) for the Graph view: k beams, p pillars.
+const GATE_ROWS = [
+  "k..............k",
+  "kkkkkkkkkkkkkkkk",
+  ".kkkkkkkkkkkkkk.",
+  "...pp......pp...",
+  "..kkkkkkkkkkkk..",
+  "...pp......pp...",
+  "...pp......pp...",
+  "...pp......pp...",
+  "...pp......pp...",
+  "...pp......pp...",
+  "...pp......pp...",
+  "..pppp....pppp..",
+];
+
+function ShrineGate({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 16 12" shapeRendering="crispEdges" aria-hidden className={"block w-full fill-current " + (className ?? "")}>
+      {GATE_ROWS.flatMap((row, y) => [...row].map((c, x) => (c === "." ? null : <rect key={x + ":" + y} x={x} y={y} width="1" height="1" />)))}
     </svg>
   );
 }
@@ -69,10 +103,12 @@ function ThreadRow({ label, done, total, state }: { label: string; done: number;
   );
 }
 
-export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDissolve, busy, focus }: SwarmWorkspacePanelProps) {
+export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDissolve, busy, focus, onWatch }: SwarmWorkspacePanelProps) {
   const baseId = useId();
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [view, setView] = useState<View>("overview");
   const [search, setSearch] = useState("");
+  const [memberSearch, setMemberSearch] = useState("");
   const [draft, setDraft] = useState("");
   useEffect(() => {
     if (!focus) return;
@@ -85,9 +121,27 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
   const verified = briefs.filter((b) => b.status === "verified").length;
   const inReview = briefs.filter((b) => b.status === "awaiting_verification").length;
   const running = briefs.find((b) => b.status === "in_progress" || b.status === "awaiting_verification") ?? null;
-  const goal = snapshot?.goal || "Describe a goal in the main chat, then send /swarm to start.";
+  const goal = snapshot?.goal || "Describe a goal in the main chat to start a team.";
   const filtered = posts.filter((p) => (p.text + " " + p.author).toLowerCase().includes(search.toLowerCase()));
-  const members = roster.filter((m) => (m.name + " " + m.role).toLowerCase().includes(search.toLowerCase()));
+  const members = roster.filter((m) => (m.name + " " + m.role).toLowerCase().includes(memberSearch.toLowerCase()));
+  const directorName = snapshot?.director || "Coordinator";
+  const builderTarget =
+    roster.find((m) => m.name !== directorName && !/tester|verifier|monitor/i.test(m.name))?.name || directorName;
+  const verifierTarget = roster.find((m) => /verifier|tester/i.test(m.name))?.name || directorName;
+
+  const onTabKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>, idx: number) => {
+    let nextIdx: number | null = null;
+    if (e.key === "ArrowRight") nextIdx = (idx + 1) % VIEWS.length;
+    else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + VIEWS.length) % VIEWS.length;
+    else if (e.key === "Home") nextIdx = 0;
+    else if (e.key === "End") nextIdx = VIEWS.length - 1;
+    if (nextIdx === null) return;
+    e.preventDefault();
+    setView(VIEWS[nextIdx].id);
+    const btn = tabRefs.current[nextIdx];
+    btn?.focus();
+    btn?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  };
 
   const post = (e: FormEvent) => {
     e.preventDefault();
@@ -103,11 +157,25 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
           <h2 className="min-w-0 flex-1 truncate text-ui font-medium text-ink">{goal}</h2>
           <span className="inline-flex items-center gap-1.5 text-xs text-ink-2"><span className={"size-2 rounded-full " + (snapshot?.dissolved ? "bg-ink-3" : "bg-dot-green")} />{snapshot?.dissolved ? "Closed" : "Live"}</span>
         </div>
-        <div role="tablist" aria-label="Swarm views" className="mt-2 flex gap-4">
-          {VIEWS.map((v) => {
+        <div role="tablist" aria-label="Swarm views" className="mt-2 flex gap-4 overflow-x-auto">
+          {VIEWS.map((v, idx) => {
             const count = v.id === "board" ? posts.length : v.id === "members" ? roster.length : 0;
+            const selected = view === v.id;
             return (
-              <button key={v.id} type="button" role="tab" id={baseId + "-tab-" + v.id} aria-selected={view === v.id} onClick={() => setView(v.id)} className={"-mb-px border-b-2 pb-2 text-sm transition " + (view === v.id ? "border-focus text-ink" : "border-transparent text-ink-2 hover:text-ink")}>
+              <button
+                key={v.id}
+                ref={(el) => {
+                  tabRefs.current[idx] = el;
+                }}
+                type="button"
+                role="tab"
+                id={baseId + "-tab-" + v.id}
+                aria-selected={selected}
+                tabIndex={selected ? 0 : -1}
+                onClick={() => setView(v.id)}
+                onKeyDown={(e) => onTabKeyDown(e, idx)}
+                className={"-mb-px flex-none border-b-2 pb-2 text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus " + (selected ? "border-focus text-ink" : "border-transparent text-ink-2 hover:text-ink")}
+              >
                 {v.label}{count ? " " + count : ""}
               </button>
             );
@@ -135,11 +203,18 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
             <p className="mb-2 text-xs font-medium text-ink-2">Ownership cards</p>
             <ol aria-label="Ownership cards" className="flex flex-col gap-2">
               {briefs.map((b) => (
-                <li key={b.id} className="flex items-center gap-2 rounded-lg border border-hairline bg-board/40 px-3 py-2">
-                  <PixelNinja name={b.owner} size={26} />
-                  <span className="min-w-0 flex-1 truncate text-xs text-ink">{b.title}</span>
-                  <span className="text-xs text-ink-3">@{b.owner}</span>
-                  <span className="text-xs text-ink-2">{b.status.replace(/_/g, " ")}</span>
+                <li key={b.id}>
+                  <button
+                    type="button"
+                    onClick={() => onWatch?.(b.owner)}
+                    aria-label={"Watch " + b.owner + " on " + b.title}
+                    className="flex w-full items-center gap-2 rounded-lg border border-hairline bg-board/40 px-3 py-2 text-left transition hover:border-ink-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus active:scale-[0.99]"
+                  >
+                    <PixelNinja name={b.owner} size={26} />
+                    <span className="min-w-0 flex-1 truncate text-xs text-ink">{b.title}</span>
+                    <span className="text-xs text-ink-3">@{b.owner}</span>
+                    <span className="text-xs text-ink-2">{b.status.replace(/_/g, " ")}</span>
+                  </button>
                 </li>
               ))}
               {!briefs.length ? <li className="text-xs text-ink-3">No cards yet.</li> : null}
@@ -148,8 +223,19 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
           <div>
             <p className="mb-2 text-xs font-medium text-ink-2">The team</p>
             <div className="rounded-xl border border-hairline bg-board/50 p-3">
-              <div className="flex items-center gap-3"><PixelNinja name={snapshot?.director || "Coordinator"} size={40} /><div className="min-w-0"><p className="text-sm text-ink">{snapshot?.director || "Coordinator"}</p><p className="truncate text-xs text-ink-3">{running?.title || "Waiting for a /swarm goal"}</p></div></div>
-              <div className="mt-3 flex flex-wrap gap-2">{roster.map((m) => <PixelNinja key={m.name} name={m.name} size={30} />)}</div>
+              <button
+                type="button"
+                disabled={!snapshot}
+                onClick={() => snapshot && onWatch?.(snapshot.director || "director")}
+                className="flex w-full items-center gap-3 rounded-lg text-left transition hover:bg-board/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:pointer-events-none"
+              >
+                <PixelNinja name={directorName} size={40} />
+                <div className="min-w-0">
+                  <p className="text-sm text-ink">{directorName}</p>
+                  <p className="truncate text-xs text-ink-3">{running?.title || "Waiting for a goal in chat"}</p>
+                </div>
+              </button>
+              <div className="mt-3 flex flex-wrap gap-2">{roster.map((m) => <button key={m.name} type="button" onClick={() => onWatch?.(m.name)} aria-label={"Watch " + m.name} title={"Watch " + m.name} className="rounded-md transition hover:ring-2 hover:ring-hairline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus active:scale-[0.97]"><PixelNinja name={m.name} size={30} /></button>)}</div>
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -169,7 +255,26 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
           <ol aria-label="Public board log" className="flex flex-col gap-2">
             {filtered.map((p) => (
               <li key={p.seq} className="rounded-lg border border-hairline bg-board/40 p-3">
-                <div className="flex items-center gap-2"><PixelNinja name={p.author} size={26} /><span className="text-xs font-medium text-ink">{p.author}</span>{p.mentions.length ? <span className="text-xs text-ink-3">→ @{p.mentions.join(" @")}</span> : null}<span className="ml-auto font-mono text-xs text-ink-3">#{p.seq}{(p as { ts_ms?: number }).ts_ms ? ", " + new Date(Number((p as { ts_ms?: number }).ts_ms)).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}</span></div>
+                <div className="flex items-center gap-2">
+                  {p.author !== "human" ? (
+                    <button
+                      type="button"
+                      onClick={() => onWatch?.(p.author)}
+                      aria-label={"Watch " + p.author + " live"}
+                      className="inline-flex items-center gap-2 rounded-md transition hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                    >
+                      <PixelNinja name={p.author} size={26} />
+                      <span className="text-xs font-medium text-ink">{p.author}</span>
+                    </button>
+                  ) : (
+                    <>
+                      <PixelNinja name={p.author} size={26} />
+                      <span className="text-xs font-medium text-ink">{p.author}</span>
+                    </>
+                  )}
+                  {p.mentions.length ? <span className="text-xs text-ink-3">→ @{p.mentions.join(" @")}</span> : null}
+                  <span className="ml-auto font-mono text-xs text-ink-3">#{p.seq}{(p as { ts_ms?: number }).ts_ms ? ", " + new Date(Number((p as { ts_ms?: number }).ts_ms)).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}</span>
+                </div>
                 <p className="mt-2 whitespace-pre-wrap break-words text-xs leading-5 text-ink-2">{p.text}</p>
                 {p.kind === "question" || /\?\s*$/.test(p.text) ? (
                   <div className="mt-2 flex flex-wrap gap-2">
@@ -184,13 +289,13 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
                 ) : null}
               </li>
             ))}
-            {!filtered.length ? <li className="rounded-lg border border-hairline p-4 text-center text-xs text-ink-3">No posts yet. Send /swarm in the main chat to start a team.</li> : null}
+            {!filtered.length ? <li className="rounded-lg border border-hairline p-4 text-center text-xs text-ink-3">No posts yet. Describe what to build in the main chat to start a team.</li> : null}
           </ol>
           <form onSubmit={post} className="flex gap-2"><input aria-label="Message the swarm" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Answer a question or give direction" className="min-w-0 flex-1 rounded-lg border border-hairline bg-board/50 px-3 py-2 text-sm text-ink outline-none" /><Button type="submit" size="sm" disabled={!draft.trim()}>Send to board</Button></form>
         </div>
 
         <div role="tabpanel" id={baseId + "-panel-members"} aria-labelledby={baseId + "-tab-members"} hidden={view !== "members"} tabIndex={view === "members" ? 0 : undefined} className="flex flex-col gap-3">
-          <search><form onSubmit={(e) => e.preventDefault()} className="flex items-center gap-2 rounded-lg border border-hairline bg-board/50 px-3 py-2"><Search className="size-3.5 text-ink-3" aria-hidden /><input type="search" name="member-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search members" aria-label="Search members" className="min-w-0 flex-1 bg-transparent text-sm text-ink outline-none" /></form></search>
+          <search><form onSubmit={(e) => e.preventDefault()} className="flex items-center gap-2 rounded-lg border border-hairline bg-board/50 px-3 py-2"><Search className="size-3.5 text-ink-3" aria-hidden /><input type="search" name="member-search" value={memberSearch} onChange={(e) => setMemberSearch(e.target.value)} placeholder="Search members" aria-label="Search members" className="min-w-0 flex-1 bg-transparent text-sm text-ink outline-none" /></form></search>
           {(["active", "sleeping"] as const).map((state) => {
             const list: SwarmMember[] = members.filter((m) => m.state === state);
             if (!list.length) return null;
@@ -198,7 +303,7 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
               <div key={state}>
                 <p className="mb-2 text-xs font-medium text-ink-3">{state === "active" ? "Standing by" : "Retired"}</p>
                 <ul className="flex flex-col gap-2">
-                  {list.map((m) => <li key={m.name} className="flex items-center gap-3 rounded-lg border border-hairline bg-board/40 px-3 py-2"><PixelNinja name={m.name} size={32} /><div className="min-w-0 flex-1"><p className="text-sm text-ink">@{m.name}</p><p className="truncate text-xs text-ink-3">{m.current_brief || m.role}</p></div><span className="font-mono text-xs text-ink-3">hy4-flash-free</span><span className="font-mono text-xs text-ink-3">#{m.cursor_seq}</span></li>)}
+                  {list.map((m) => <li key={m.name}><button type="button" onClick={() => onWatch?.(m.name)} className="flex w-full items-center gap-3 rounded-lg border border-hairline bg-board/40 px-3 py-2 text-left transition hover:border-ink-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus active:scale-[0.99]"><PixelNinja name={m.name} size={32} /><div className="min-w-0 flex-1"><p className="text-sm text-ink">@{m.name}</p><p className="truncate text-xs text-ink-3">{m.current_brief || m.role}</p></div><span className="font-mono text-xs text-ink-3">hy4-flash-free</span><span className="font-mono text-xs text-ink-3">#{m.cursor_seq}</span></button></li>)}
                 </ul>
               </div>
             );
@@ -208,15 +313,27 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
 
         <div role="tabpanel" id={baseId + "-panel-graph"} aria-labelledby={baseId + "-tab-graph"} hidden={view !== "graph"} tabIndex={view === "graph" ? 0 : undefined} className="flex flex-col items-center gap-4">
           <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-ink-3"><span className="h-px w-8 bg-dot-green" />Tasks done<span className="h-px w-8 bg-ink-3" />Message sent<span className="ml-2">1×</span><ChevronDown className="size-3" aria-hidden /></div>
-          <div className="grid w-full max-w-lg grid-cols-3 gap-2">
+          <div className="grid w-full max-w-lg grid-cols-3 items-end gap-4">
             {[
-              { label: "Expansion", count: briefs.filter((b) => b.status === "verified").length, total: briefs.length },
-              { label: snapshot?.director || "Coordinator", count: verified, total: briefs.length },
-              { label: "Verification", count: inReview, total: briefs.length },
+              { label: "Expansion", target: builderTarget, count: briefs.filter((b) => b.status === "verified").length, total: briefs.length },
+              { label: directorName, target: directorName, count: verified, total: briefs.length },
+              { label: "Verification", target: verifierTarget, count: inReview, total: briefs.length },
             ].map((node, i) => (
-              <div key={i} className="flex aspect-square items-center justify-center rounded-xl border border-hairline bg-board/60 p-2 text-center">
-                <div className="min-w-0"><PixelNinja name={node.label} size={i === 1 ? 34 : 24} /><p className="mt-1 truncate text-xs text-ink">{node.label}</p><p className="font-mono text-xs tabular-nums text-ink-3">{node.count}/{node.total}</p></div>
-              </div>
+              <button
+                key={i}
+                type="button"
+                data-shrine-gate
+                onClick={() => onWatch?.(node.target)}
+                aria-label={"Watch " + node.label + " live"}
+                className="flex min-w-0 flex-col items-center rounded-xl p-1.5 text-center transition hover:bg-board/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus active:scale-[0.98]"
+              >
+                <div className="relative w-full max-w-[128px]">
+                  <ShrineGate className={i === 1 ? "text-blue" : node.total > 0 && node.count === node.total ? "text-dot-green" : "text-ink-3"} />
+                  <span className="absolute inset-x-0 bottom-0 flex justify-center"><PixelNinja name={node.label} size={i === 1 ? 34 : 26} /></span>
+                </div>
+                <p className="mt-1.5 w-full truncate text-xs text-ink">{node.label}</p>
+                <p className="font-mono text-xs tabular-nums text-ink-3">{node.count}/{node.total}</p>
+              </button>
             ))}
           </div>
           <p className="text-xs text-ink-3">{posts.length} posts over this run, <Play className="inline size-3" aria-hidden /> live</p>

@@ -144,7 +144,8 @@ import { AgentRunsPanel } from "./app/AgentRunsPanel";
 import { LeftExplorerTree, StudioChip } from "./app/Shelf";
 import { StudioBottomDrawer, type BottomDrawerTab } from "./app/StudioBottomDrawer";
 import { ProjectSwitcher } from "./app/shell/ProjectSwitcher";
-import { LiveSteps } from "./app/shell/LiveSteps";
+import { AgentLiveHeader, LiveSteps } from "./app/shell/LiveSteps";
+import { AgentToolViewport, detectAgentTool, type AgentToolId } from "./app/shell/AgentToolViewport";
 import { TeamCard } from "./app/shell/TeamCard";
 import { ZengoModelPicker, type ZengoProviderId, type ZengoProviderStatus, type ReasoningEffort } from "./app/ZengoModelPicker";
 import { PlaceIdAnalyzerPanel, type PlaceResolution, type ReferenceThumbnail, type TasteBlueprintSummary } from "./app/PlaceIdAnalyzerPanel";
@@ -179,9 +180,6 @@ const GuiDesignerWorkbench = lazy(() =>
 );
 const CommandPalette = lazy(() =>
   import("./app/CommandPalette").then((m) => ({ default: m.CommandPalette })),
-);
-const SoberPanel = lazy(() =>
-  import("./app/SoberPanel").then((m) => ({ default: m.SoberPanel })),
 );
 const E2EDashboardPanel = lazy(() =>
   import("./app/E2EDashboardPanel").then((m) => ({ default: m.E2EDashboardPanel })),
@@ -225,6 +223,23 @@ type ShellWindow = Window & { openroSetTheme?: (t: string) => void; __OPENRO_WEB
 
 const noticeKey = (id: string) => "openro-notices:" + id;
 const draftKey = (id: string) => "openro-draft:" + id;
+
+// Which swarm run belongs to which chat, so a reload or a chat switch shows the right team.
+const SWARM_RUNS_KEY = "openro-swarm-runs";
+function swarmRuns(): Record<string, string> {
+  try {
+    return JSON.parse(localStorage.getItem(SWARM_RUNS_KEY) || "{}") as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
+function saveSwarmRun(chatId: string, runId: string) {
+  try {
+    localStorage.setItem(SWARM_RUNS_KEY, JSON.stringify({ ...swarmRuns(), [chatId]: runId }));
+  } catch {
+    /* storage unavailable: the team still shows until reload */
+  }
+}
 
 function slotRead<T>(key: string, fallback: T): T {
   try {
@@ -421,9 +436,8 @@ export function App() {
       const h = window.location.hash;
       const p = window.location.pathname;
       if (p === "/play" || h === "#/lab" || h === "#/play" || h === "#/ship") return "ship";
-      if (new URLSearchParams(window.location.search).get("tab") === "swarm") return "swarm";
     } catch {}
-    return "studio";
+    return "swarm";
   });
   const [shipView, setShipView] = useState<"ship" | "readiness" | "growth">("ship");
   const [assetsView, setAssetsView] = useState<AssetsView>("assets");
@@ -605,10 +619,13 @@ export function App() {
   });
   const [swarmBoard, setSwarmBoard] = useState<SwarmBoardSnapshot | null>(null);
   const [swarmFocus, setSwarmFocus] = useState<{ member: string | null; nonce: number } | undefined>(undefined);
+  const [watchMember, setWatchMember] = useState<string | null>(null);
+  const [manualTool, setManualTool] = useState<AgentToolId | null>(null);
+  const activeLiveTool: AgentToolId = manualTool ?? detectAgentTool(swarmBoard, watchMember);
   const [swarmBusy, setSwarmBusy] = useState(false);
   const [runsRefreshSignal, setRunsRefreshSignal] = useState(0);
-  const [reviewDiffs, setReviewDiffs] = useState(false);
-  const [reasoning, setReasoning] = useState<ReasoningLevel>("medium");
+  const reviewDiffs = false;
+  const reasoning: ReasoningLevel = "medium";
   const [contextPaths, setContextPaths] = useState<string[]>([]);
   const [proposals, setProposals] = useState<PendingProposal[]>([]);
   const [activeProposalId, setActiveProposalId] = useState<string | null>(null);
@@ -1742,9 +1759,10 @@ export function App() {
     // while a team is running the message goes to its Director on the public board.
     const goal = trimmed.replace(/^\/swarm\b\s*/i, "").trim();
     if (!goal) { toast.info("Describe what to build, for example: an anime egg game where players steal rare eggs"); return; }
+    const task = contextPaths.length ? `${goal}\n\nFocus on: ${contextPaths.join(", ")}` : goal;
     setText("");
-    if (swarmRunId && !swarmBoard?.dissolved) void postDefaultBoard(goal);
-    else void planDefaultSwarm(goal);
+    if (swarmRunId && !swarmBoard?.dissolved) void postDefaultBoard(task).then((ok) => { if (!ok) setText(trimmed); });
+    else void planDefaultSwarm(task);
   };
 
   const refreshDefaultBoard = useCallback(async (id: string) => {
@@ -1829,6 +1847,7 @@ export function App() {
         return;
       }
       setSwarmRunId(res.id);
+      saveSwarmRun(activeId || "default", res.id);
       setSwarmBoard(normalizeSwarmBoard(res.board));
       setCenterTab("swarm");
       setRightDockCollapsed(false);
@@ -1841,6 +1860,20 @@ export function App() {
     }
   };
 
+  // Each chat keeps its own team: switching chats (or reloading) restores that chat's run.
+  const swarmChatRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!activeId || swarmChatRef.current === activeId) return;
+    const first = swarmChatRef.current === null;
+    swarmChatRef.current = activeId;
+    if (first && swarmRunId) {
+      saveSwarmRun(activeId, swarmRunId); // a shared ?tab=swarm&id= link
+      return;
+    }
+    setSwarmRunId(swarmRuns()[activeId] ?? null);
+    setSwarmBoard(null);
+  }, [activeId]);
+
   // Bounded polling: one tick every 4s while a run exists and its board is open.
   useEffect(() => {
     const id = swarmRunId;
@@ -1849,8 +1882,8 @@ export function App() {
     return () => window.clearInterval(iv);
   }, [swarmRunId, swarmBoard?.dissolved, tickDefaultSwarm]);
 
-  const postDefaultBoard = useCallback(async (message: string) => {
-    if (!swarmRunId || swarmBoard?.dissolved) return;
+  const postDefaultBoard = useCallback(async (message: string): Promise<boolean> => {
+    if (!swarmRunId || swarmBoard?.dissolved) return false;
     try {
       const res = await post<{ ok?: boolean; error?: string }>(
         `/api/swarm/default/event?id=${encodeURIComponent(swarmRunId)}`,
@@ -1858,32 +1891,16 @@ export function App() {
       );
       if (res.ok !== true) {
         toast.error(res.error || "Could not post to the board.");
-        return;
+        return false;
       }
       await refreshDefaultBoard(swarmRunId);
+      return true;
     } catch {
       toast.error("Could not reach the OpenRO server.");
+      return false;
     }
   }, [refreshDefaultBoard, swarmBoard?.dissolved, swarmRunId]);
 
-
-  const handleQueuePlan = async (goal: string) => {
-    const msg = goal.trim();
-    if (!msg) return;
-    const res = await apiCall<{ run_id?: string }>("/api/runs", {
-      message: msg,
-      chat_id: activeId || undefined,
-      mode: "plan_execute",
-      project_id: ship.activeId || undefined,
-    });
-    if (!res.ok) {
-      toast.error(res.error || "Could not queue background plan.");
-      return;
-    }
-    setText("");
-    setRunsRefreshSignal((n) => n + 1);
-    toast.success("Queued background plan");
-  };
 
   const undoNow = async () => {
     const chatId = activeId || "default";
@@ -3441,22 +3458,13 @@ export function App() {
       data-studio-workspace
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface"
     >
-      {/* Agents sidebar: four tabs only (Studio, Swarm, Assets, Ship) */}
+      {/* Agents sidebar: three tabs (Swarm, Assets, Ship) + per-agent Live view */}
       <div className="flex flex-none items-center gap-2 border-b border-hairline px-3.5 max-sm:px-2.5">
         <div role="group" aria-label="Studio workbench tab" className="flex min-w-0 items-center gap-4 max-sm:gap-3">
             <button
               type="button"
-              aria-pressed={centerTab === "studio"}
-              onClick={openStudio}
-              className={"relative -mb-px inline-flex h-11 items-center gap-1.5 border-b-2 px-0.5 text-sm font-medium transition " + (centerTab === "studio" ? "border-blue text-ink" : "border-transparent text-ink-2 hover:text-ink")}
-            >
-              <Monitor className="size-3.5 max-sm:hidden" strokeWidth={1.5} aria-hidden />
-              <span>Studio</span>
-            </button>
-            <button
-              type="button"
               aria-pressed={centerTab === "swarm"}
-              onClick={() => setCenterTab("swarm")}
+              onClick={() => { setWatchMember(null); setManualTool(null); setCenterTab("swarm"); }}
               className={"relative -mb-px inline-flex h-11 items-center gap-1.5 border-b-2 px-0.5 text-sm font-medium transition " + (centerTab === "swarm" ? "border-blue text-ink" : "border-transparent text-ink-2 hover:text-ink")}
             >
               <Users className="size-3.5 max-sm:hidden" strokeWidth={1.5} aria-hidden />
@@ -3488,6 +3496,16 @@ export function App() {
             </button>
         </div>
         <div className="ms-auto flex items-center gap-1">
+          <Button
+            variant="ghost"
+            size="xs"
+            aria-pressed={centerTab === "studio"}
+            onClick={() => { setWatchMember(null); setManualTool(null); openStudio(); }}
+            className={"gap-1 max-md:min-h-11 " + (centerTab === "studio" ? "text-ink" : "text-ink-2 hover:text-ink")}
+          >
+            <Monitor className="size-3.5" strokeWidth={1.5} aria-hidden />
+            <span>Live view</span>
+          </Button>
           <Button
             variant="ghost"
             size="xs"
@@ -3595,12 +3613,33 @@ export function App() {
         <Suspense fallback={<div className="flex flex-1 items-center justify-center text-sm text-ink-2">Loading panel…</div>}>
           {centerTab === "studio" ? (
             <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-              <div className="flex flex-none flex-col p-2.5">
-                <SoberPanel projectId={ship.activeId} />
-              </div>
+              <AgentLiveHeader
+                snapshot={swarmBoard}
+                member={watchMember}
+                activeTool={activeLiveTool}
+                onBack={() => { setWatchMember(null); setManualTool(null); setCenterTab("swarm"); }}
+              />
+              <AgentToolViewport
+                tool={activeLiveTool}
+                onSelectTool={setManualTool}
+                projectId={ship.activeId}
+                embedStatus={embedStatus}
+                hasLiveFrame={hasLiveFrame}
+                frameSeq={frameSeqRef.current}
+                subscribeFrameSeq={subscribeFrameSeq}
+                cuaEvents={cuaEvents}
+                studioActions={studioActions}
+                onAttachStudio={() => void handleAttachEmbed()}
+                onLaunchStudio={() => void handleLaunchEmbed()}
+                onStopStudio={() => void handleStopEmbed()}
+                onOpenAssetForge={() => { setAssetsView("forge"); setCenterTab("assets"); }}
+              />
               <div className="flex min-h-[320px] flex-1 flex-col">
                 <LiveSteps
+                  key={watchMember ?? "all"}
+                  member={watchMember}
                   snapshot={swarmBoard}
+                  onSelectMember={(m) => { setWatchMember(m); setManualTool(null); }}
                   onOpenMember={(member) => {
                     setSwarmFocus({ member, nonce: Date.now() });
                     setCenterTab("swarm");
@@ -3613,9 +3652,10 @@ export function App() {
               <SwarmWorkspacePanel
                 snapshot={swarmBoard}
                 focus={swarmFocus}
+                onWatch={(name) => { setWatchMember(name); setManualTool(null); openStudio(); }}
                 busy={swarmBusy}
                 onPost={(text) => void postDefaultBoard(text)}
-                onTick={() => { if (swarmRunId) void tickDefaultSwarm(swarmRunId); else toast.info("Send /swarm in the main chat to start a team."); }}
+                onTick={() => { if (swarmRunId) void tickDefaultSwarm(swarmRunId); else toast.info("Describe a goal in the main chat to start a team."); }}
                 onBounce={(id, note) => { if (swarmRunId) void bounceDefaultBrief(id, note); }}
                 onDissolve={() => { if (swarmRunId) void dissolveDefaultSwarm(swarmRunId); }}
               />
@@ -3842,7 +3882,7 @@ export function App() {
               </span>
               <h3 className="text-title font-medium tracking-tight text-ink">What should we build?</h3>
               <p className="max-w-[520px] text-sm text-ink-2">
-                Describe your game, or type <span className="font-mono text-ink">/swarm</span> and a goal to hand it to a team of agents. You watch them work in Studio on the right.
+                Describe what you want to build and a team of agents takes it from there. Click any agent in Swarm on the right to watch it live.
               </p>
             </div>
 
@@ -3958,24 +3998,10 @@ export function App() {
         />
       )}
 
-      {/* One-time account setup + model selector live in the main chat. */}
-      <div className="mx-auto flex w-full max-w-[752px] flex-wrap items-center gap-1.5 px-4 pb-1.5">
+      {/* One-time setup lives beside the chat; the one model control sits in the composer. */}
+      <div className="mx-auto flex w-full max-w-[752px] flex-wrap items-center gap-1.5 px-4 pb-1">
         <Button size="xs" variant="ghost" onClick={() => setSettingsOpen(true)} className="text-ink-2 max-md:min-h-11">Connect Roblox</Button>
         <Button size="xs" variant="ghost" onClick={() => setToolLibraryOpen(true)} className="text-ink-2 max-md:min-h-11">Library &amp; tools</Button>
-        <Popover.Root>
-          <Popover.Trigger asChild>
-            <Button size="xs" variant="ghost" aria-label="Model and reasoning effort" className="ms-auto gap-1 text-ink-2 max-md:min-h-11">
-              <span className="font-mono text-ink">hy4-flash-free</span>
-              <span className="capitalize">{zengoEffort}</span>
-              <ChevronDown className="size-3.5" strokeWidth={1.5} aria-hidden />
-            </Button>
-          </Popover.Trigger>
-          <Popover.Portal>
-            <Popover.Content side="top" align="end" sideOffset={6} className="z-50 w-[min(92vw,440px)] rounded-dialog shadow-lift outline-none">
-              <ZengoModelPicker status={zengoStatus} provider={zengoProvider} effort={zengoEffort} onProviderChange={(v) => void selectZengoProvider(v)} onEffortChange={selectZengoEffort} />
-            </Popover.Content>
-          </Popover.Portal>
-        </Popover.Root>
       </div>
       {/* Docked Chat Composer */}
       <ChatComposer
@@ -3990,20 +4016,24 @@ export function App() {
         pluginSelection={pluginStatus.selection}
         onAddContextPath={handleAddContextPath}
         onRemoveContextPath={handleRemoveContextPath}
-        mode={composerMode}
-        reviewDiffs={reviewDiffs}
-        onReviewDiffsChange={setReviewDiffs}
-        reasoning={reasoning}
-        onReasoningChange={setReasoning}
-        modelLabel={activeModelLabel}
-        onModelSelected={(label) => {
-          setActiveModelLabel(label);
-          setModelOk(true);
-        }}
-        onOpenSettings={() => setSettingsOpen(true)}
+        modelSlot={
+          <Popover.Root>
+            <Popover.Trigger asChild>
+              <Button size="xs" variant="ghost" aria-label="Model and reasoning effort" className="gap-1 text-ink-2 hover:text-ink max-md:min-h-11">
+                <span className="font-mono text-ink">hy4-flash-free</span>
+                <span className="capitalize max-sm:hidden">{zengoEffort}</span>
+                <ChevronDown className="size-3.5" strokeWidth={1.5} aria-hidden />
+              </Button>
+            </Popover.Trigger>
+            <Popover.Portal>
+              <Popover.Content side="top" align="end" sideOffset={6} className="z-50 w-[min(92vw,440px)] rounded-dialog shadow-lift outline-none">
+                <ZengoModelPicker status={zengoStatus} provider={zengoProvider} effort={zengoEffort} onProviderChange={(v) => void selectZengoProvider(v)} onEffortChange={selectZengoEffort} />
+              </Popover.Content>
+            </Popover.Portal>
+          </Popover.Root>
+        }
         onSubmit={send}
         onConfirmUndo={() => void undoNow()}
-        onQueuePlan={isBrowserEngine ? undefined : () => void handleQueuePlan(text)}
       />
     </main>
   );

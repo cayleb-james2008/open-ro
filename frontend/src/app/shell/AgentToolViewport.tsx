@@ -1,0 +1,437 @@
+import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { Box, Monitor, MonitorPlay, Play, Plug, Sparkles, Square } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Pill, PillIndicator } from "@/components/kibo-ui/pill";
+import { SoberPanel } from "../SoberPanel";
+import type { SwarmBoardSnapshot } from "../SwarmBoard";
+import type { StudioActionEvent, StudioCuaEvent, StudioEmbedStatus } from "../data";
+
+export type AgentToolId = "sober" | "studio" | "blender";
+
+const TOOLS: ReadonlyArray<{ id: AgentToolId; label: string }> = [
+  { id: "sober", label: "Sober" },
+  { id: "studio", label: "Roblox Studio" },
+  { id: "blender", label: "Blender" },
+];
+
+type BlenderStatus = {
+  ok?: boolean;
+  available?: boolean;
+  blender_detected?: boolean;
+  blender_version?: string | null;
+};
+
+type ForgeStatusSnap = {
+  stage?: string;
+  sheet?: string | null;
+  hero_input?: string | null;
+  mesh?: string | null;
+  polished?: string | null;
+  qc?: { passed?: boolean; model?: { triangles?: number } } | null;
+  parity?: {
+    parity_compare?: string | null;
+    compare_path?: string | null;
+    artifacts?: { comparison?: string | null } | null;
+  } | null;
+};
+
+export function toolLabel(tool: AgentToolId): string {
+  if (tool === "studio") return "Roblox Studio (Vinegar)";
+  if (tool === "blender") return "Blender";
+  return "the Roblox client (Sober)";
+}
+
+/** Auto-pick the tool an agent is using from its latest board step, brief, or role. */
+export function detectAgentTool(snapshot: SwarmBoardSnapshot | null, member: string | null): AgentToolId {
+  if (!member) return "sober";
+  const posts = [...(snapshot?.posts ?? [])].reverse().filter((p) => p.author === member);
+  const brief = snapshot?.briefs.find((b) => b.owner === member);
+  const rosterMember = snapshot?.roster.find((m) => m.name === member);
+  const haystack = [posts[0]?.text ?? "", brief?.title ?? "", rosterMember?.role ?? ""]
+    .join(" ")
+    .toLowerCase();
+
+  if (/blender|mesh|turntable|glb|sculpt|forge|3d|model/.test(haystack)) return "blender";
+  if (/vinegar|roblox studio|studio|workspace|luau|\.lua|script|sync|cua|mcp/.test(haystack)) return "studio";
+  if (/sober|playtest|client/.test(haystack)) return "sober";
+
+  const role = (rosterMember?.role ?? "").toLowerCase();
+  if (/designer|artist/.test(role)) return "blender";
+  if (/builder|coder/.test(role)) return "studio";
+  return "sober";
+}
+
+export function AgentToolViewport({
+  tool,
+  onSelectTool,
+  projectId,
+  embedStatus,
+  hasLiveFrame,
+  frameSeq,
+  subscribeFrameSeq,
+  cuaEvents,
+  studioActions,
+  onAttachStudio,
+  onLaunchStudio,
+  onStopStudio,
+  onOpenAssetForge,
+}: {
+  tool: AgentToolId;
+  onSelectTool: (tool: AgentToolId) => void;
+  projectId?: string | null;
+  embedStatus: StudioEmbedStatus;
+  hasLiveFrame: boolean;
+  frameSeq: number;
+  subscribeFrameSeq: (cb: (seq: number) => void) => () => void;
+  cuaEvents: StudioCuaEvent[];
+  studioActions: StudioActionEvent[];
+  onAttachStudio: () => void;
+  onLaunchStudio: () => void;
+  onStopStudio: () => void;
+  onOpenAssetForge: () => void;
+}) {
+  const baseId = useId();
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const [liveSeq, setLiveSeq] = useState(frameSeq);
+  const [mjpegFailed, setMjpegFailed] = useState(false);
+  const [frameFailed, setFrameFailed] = useState(false);
+  const [blenderStatus, setBlenderStatus] = useState<BlenderStatus | null>(null);
+  const [forgeStatus, setForgeStatus] = useState<ForgeStatusSnap | null>(null);
+  const [blenderStamp, setBlenderStamp] = useState(0);
+
+  useEffect(() => {
+    setLiveSeq(frameSeq);
+  }, [frameSeq]);
+
+  useEffect(() => {
+    return subscribeFrameSeq((nextSeq) => {
+      setLiveSeq(nextSeq);
+      setFrameFailed(false);
+    });
+  }, [subscribeFrameSeq]);
+
+  useEffect(() => {
+    if (embedStatus.running) setMjpegFailed(false);
+  }, [embedStatus.running]);
+
+  useEffect(() => {
+    if (tool !== "blender") return;
+    let alive = true;
+    const poll = async () => {
+      try {
+        const br = await fetch("/api/tools/blender/status", { cache: "no-store" });
+        if (br.ok) {
+          const bdata = (await br.json()) as BlenderStatus;
+          if (alive) setBlenderStatus(bdata);
+        }
+      } catch {
+        /* keep last known Blender status */
+      }
+      if (projectId) {
+        try {
+          const fr = await fetch(`/api/projects/${encodeURIComponent(projectId)}/assets/forge/status`, {
+            cache: "no-store",
+          });
+          if (fr.ok) {
+            const fdata = (await fr.json()) as ForgeStatusSnap;
+            if (alive) {
+              setForgeStatus(fdata);
+              setBlenderStamp(Date.now());
+            }
+          }
+        } catch {
+          /* keep last known forge snapshot */
+        }
+      }
+    };
+    void poll();
+    const timer = window.setInterval(() => void poll(), 4000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [tool, projectId]);
+
+  const onTabKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>, idx: number) => {
+    let nextIdx: number | null = null;
+    if (e.key === "ArrowRight") nextIdx = (idx + 1) % TOOLS.length;
+    else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + TOOLS.length) % TOOLS.length;
+    else if (e.key === "Home") nextIdx = 0;
+    else if (e.key === "End") nextIdx = TOOLS.length - 1;
+    if (nextIdx === null) return;
+    e.preventDefault();
+    const target = TOOLS[nextIdx];
+    onSelectTool(target.id);
+    const btn = tabRefs.current[nextIdx];
+    btn?.focus();
+    btn?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  };
+
+  const latestCuaFrameUrl = [...cuaEvents].reverse().find((ev) => Boolean(ev.frame_url))?.frame_url ?? null;
+  const showStudioMjpeg = embedStatus.running && !mjpegFailed;
+  const showStudioSeq = !showStudioMjpeg && (hasLiveFrame || liveSeq > 0) && !frameFailed;
+  const recentStudioActions = studioActions.slice(-4).reverse();
+
+  const blenderPreviewPath =
+    forgeStatus?.parity?.artifacts?.comparison ||
+    forgeStatus?.parity?.parity_compare ||
+    forgeStatus?.parity?.compare_path ||
+    forgeStatus?.sheet ||
+    forgeStatus?.hero_input ||
+    null;
+  const blenderAvailable = Boolean(blenderStatus?.available || blenderStatus?.blender_detected);
+  const forgeActive = Boolean(forgeStatus?.stage && forgeStatus.stage !== "idle");
+
+  return (
+    <div className="flex min-h-0 flex-col">
+      <div
+        role="tablist"
+        aria-label="Agent tool live view"
+        className="flex flex-none items-center gap-3 overflow-x-auto border-b border-hairline px-3"
+      >
+        {TOOLS.map((t, idx) => {
+          const selected = tool === t.id;
+          const isLive = (t.id === "studio" && embedStatus.running) || (t.id === "blender" && forgeActive);
+          return (
+            <button
+              key={t.id}
+              ref={(el) => {
+                tabRefs.current[idx] = el;
+              }}
+              type="button"
+              role="tab"
+              id={`${baseId}-tab-${t.id}`}
+              aria-selected={selected}
+              tabIndex={selected ? 0 : -1}
+              onClick={() => onSelectTool(t.id)}
+              onKeyDown={(e) => onTabKeyDown(e, idx)}
+              className={
+                "relative -mb-px inline-flex h-10 flex-none items-center gap-1.5 border-b-2 px-0.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus max-md:min-h-11 " +
+                (selected ? "border-blue text-ink" : "border-transparent text-ink-2 hover:text-ink")
+              }
+            >
+              <span>{t.label}</span>
+              {isLive && (
+                <span className="inline-flex items-center gap-1 text-ink-2">
+                  <span className="size-1.5 rounded-full bg-dot-green" aria-hidden />
+                  <span className="sr-only">(active)</span>
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      <div
+        role="tabpanel"
+        id={`${baseId}-panel-${tool}`}
+        aria-labelledby={`${baseId}-tab-${tool}`}
+        data-agent-tool-panel={tool}
+        className="flex min-h-0 flex-col p-2.5"
+      >
+        {tool === "sober" ? (
+          <SoberPanel projectId={projectId} />
+        ) : tool === "studio" ? (
+          <div className="flex min-h-0 flex-col gap-2 bg-surface">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-hairline bg-board/55 px-2.5 py-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Pill
+                  className={
+                    "px-2 py-0.5 text-xs font-medium " +
+                    (embedStatus.running
+                      ? "bg-pill-active-bg text-pill-active-fg"
+                      : embedStatus.mcp_connected
+                        ? "bg-tag-sky-bg text-tag-sky-fg"
+                        : "bg-surface text-ink-2")
+                  }
+                >
+                  <PillIndicator
+                    variant={embedStatus.running ? "success" : "info"}
+                    pulse={embedStatus.running}
+                  />
+                  <span>
+                    {embedStatus.running
+                      ? "Running"
+                      : embedStatus.mcp_connected
+                        ? "Connected"
+                        : "Idle"}
+                  </span>
+                </Pill>
+                <Badge className="border-transparent bg-surface px-1.5 py-0.5 font-mono text-xs text-ink-2">
+                  {embedStatus.vinegar_installed ? "Vinegar" : "Studio"}
+                </Badge>
+                <Badge className="border-transparent bg-surface px-1.5 py-0.5 font-mono text-xs text-ink-2">
+                  {embedStatus.play_mode}
+                </Badge>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {embedStatus.running ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    onClick={onStopStudio}
+                    aria-label="Stop Roblox Studio"
+                    className="bg-surface max-md:min-h-11"
+                  >
+                    <Square className="size-3.5" strokeWidth={1.5} aria-hidden />
+                    <span>Stop</span>
+                  </Button>
+                ) : (
+                  <>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="xs"
+                      onClick={onAttachStudio}
+                      aria-label="Attach to Roblox Studio"
+                      className="bg-surface max-md:min-h-11"
+                    >
+                      <Plug className="size-3.5" strokeWidth={1.5} aria-hidden />
+                      <span>Attach</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="default"
+                      size="xs"
+                      onClick={onLaunchStudio}
+                      aria-label="Launch Roblox Studio"
+                      className="max-md:min-h-11"
+                    >
+                      <Play className="size-3.5" strokeWidth={1.5} aria-hidden />
+                      <span>Launch</span>
+                    </Button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <div className="flex min-h-[200px] flex-col items-center justify-center overflow-hidden rounded-card border border-hairline bg-board/35 p-2.5">
+              {showStudioMjpeg ? (
+                <img
+                  src={embedStatus.stream_url || "/api/studio/stream.mjpg"}
+                  alt="Live Roblox Studio viewport stream"
+                  draggable={false}
+                  onError={() => setMjpegFailed(true)}
+                  className="h-full max-h-[300px] w-full select-none object-contain"
+                />
+              ) : showStudioSeq ? (
+                <img
+                  src={`/api/studio/frame?seq=${liveSeq}`}
+                  alt="Latest Roblox Studio frame"
+                  draggable={false}
+                  onError={() => setFrameFailed(true)}
+                  className="h-full max-h-[300px] w-full select-none object-contain"
+                />
+              ) : latestCuaFrameUrl ? (
+                <img
+                  src={latestCuaFrameUrl}
+                  alt="Latest Roblox Studio agent screenshot"
+                  draggable={false}
+                  className="h-full max-h-[300px] w-full select-none object-contain"
+                />
+              ) : (
+                <div className="flex max-w-md flex-col items-center gap-2 rounded-card border border-hairline bg-surface p-6 text-center">
+                  <span className="grid size-11 place-items-center rounded-sm border border-hairline bg-board text-icon">
+                    <Monitor className="size-5" strokeWidth={1.5} aria-hidden />
+                  </span>
+                  <h3 className="text-sm font-medium text-ink">No live Studio frame yet</h3>
+                  <p className="text-xs leading-relaxed text-ink-2">
+                    When an agent opens Roblox Studio or Vinegar or captures a frame, its live view
+                    streams right here.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {recentStudioActions.length > 0 && (
+              <ul aria-label="Recent Studio mutations" className="flex flex-col gap-1 rounded-card border border-hairline bg-surface px-2.5 py-2">
+                {recentStudioActions.map((a) => (
+                  <li key={a.seq} className="flex min-w-0 items-baseline justify-between gap-2 text-xs">
+                    <span className="truncate text-ink">{a.summary}</span>
+                    <span className="shrink-0 font-mono text-ink-3">{a.path}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        ) : (
+          <div className="flex min-h-0 flex-col gap-2 bg-surface">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-hairline bg-board/55 px-2.5 py-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Pill
+                  className={
+                    "px-2 py-0.5 text-xs font-medium " +
+                    (blenderAvailable ? "bg-pill-active-bg text-pill-active-fg" : "bg-surface text-ink-2")
+                  }
+                >
+                  <PillIndicator variant={blenderAvailable ? "success" : "info"} pulse={forgeActive} />
+                  <span>
+                    {blenderStatus?.blender_version
+                      ? `Blender ${blenderStatus.blender_version}`
+                      : blenderAvailable
+                        ? "Blender ready"
+                        : "Blender not found"}
+                  </span>
+                </Pill>
+                <Badge className="border-transparent bg-surface px-1.5 py-0.5 font-mono text-xs text-ink-2">
+                  {forgeStatus?.stage || "idle"}
+                </Badge>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                onClick={onOpenAssetForge}
+                className="bg-surface max-md:min-h-11"
+              >
+                <Sparkles className="size-3.5" strokeWidth={1.5} aria-hidden />
+                <span>Open Asset Forge</span>
+              </Button>
+            </div>
+
+            <div className="flex min-h-[200px] flex-col items-center justify-center overflow-hidden rounded-card border border-hairline bg-board/35 p-2.5">
+              {projectId && blenderPreviewPath ? (
+                <img
+                  src={`/api/projects/${encodeURIComponent(projectId)}/preview?path=${encodeURIComponent(blenderPreviewPath)}&t=${blenderStamp}`}
+                  alt="Latest Blender and Asset Forge preview"
+                  draggable={false}
+                  className="h-full max-h-[300px] w-full select-none object-contain"
+                />
+              ) : (
+                <div className="flex max-w-md flex-col items-center gap-2 rounded-card border border-hairline bg-surface p-6 text-center">
+                  <span className="grid size-11 place-items-center rounded-sm border border-hairline bg-board text-icon">
+                    <Box className="size-5" strokeWidth={1.5} aria-hidden />
+                  </span>
+                  <h3 className="text-sm font-medium text-ink">
+                    {blenderAvailable ? "No Blender render yet" : "Blender not detected"}
+                  </h3>
+                  <p className="text-xs leading-relaxed text-ink-2">
+                    {blenderAvailable
+                      ? "Blender meshes, turntables, and Asset Forge sheets stream here as agents build 3D assets."
+                      : "Install Blender to inspect real-time 3D meshes, turntable contact sheets, and Asset Forge renders here."}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {(forgeStatus?.polished || forgeStatus?.mesh) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-hairline bg-surface px-2.5 py-2 text-xs">
+                <span className="inline-flex min-w-0 items-center gap-1.5 font-mono text-ink">
+                  <MonitorPlay className="size-3.5 shrink-0 text-icon" strokeWidth={1.5} aria-hidden />
+                  <span className="truncate">{forgeStatus.polished || forgeStatus.mesh}</span>
+                </span>
+                {typeof forgeStatus.qc?.model?.triangles === "number" && (
+                  <span className="font-mono tabular-nums text-ink-2">
+                    {forgeStatus.qc.model.triangles} tris
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

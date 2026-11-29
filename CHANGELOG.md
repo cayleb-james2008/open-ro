@@ -1,3 +1,14 @@
+## [1.50.0] - 2026-11-29
+
+- New agent workspace layout, designed in Claude Design ("OpenRO Agent Workspace"): a chats sidebar with projects inline, a centred chat with one rounded composer, and an agents sidebar with three top-level tabs (`Swarm`, `Assets`, `Ship`) plus a per-agent `Live view`. Growth and ads moved under `Ship`.
+- Studio folded into Swarm: clicking any agent across `Swarm` (`Overview`, `Board`, `Members`, `Graph` shrine gates) opens that agent's real-time live view, auto-selecting and streaming whichever tool it is using (`Sober`, `Roblox Studio / Vinegar`, or `Blender`) above its filtered live steps.
+- Swarm is the only mode. Agent, Plan and Ask are gone; every message goes to a dynamically sized swarm (no `/swarm` prefix required). A new goal plans a team (one helper and a checker for a small fix, the full studio for a game), and while a team is running your message goes to its Director on the public board. Each chat keeps its own team across reloads.
+- Live team feed (`shell/LiveSteps.tsx`): every board post as it happens, a pixel-ninja filter to follow one agent, and any step opens that agent on the Swarm board. The chat shows a team card with your messages and progress.
+- Pixel ninjas are redrawn so each agent has its own suit colour; the Graph view's hexagon tiles are now pixel shrine gates (torii).
+- One model control (`hy4-flash-free` and reasoning effort) lives in the composer.
+- "Sakura Slate" palette in `theme.css`: plum-tinted slate surfaces, ink primary buttons and one rose accent, AA contrast in both themes. Dark dialogs no longer wash the screen grey, native controls follow the palette, nothing is smaller than 12px, and Studio material swatches show their colours.
+- Includes the unreleased 1.43.0 to 1.49.0 work.
+
 ## [1.42.0] - 2026-11-28
 
 - Sober graphics backend is selected explicitly: private headless compositor when installed, otherwise Xvfb + Vulkan hardware, otherwise the Flatpak runtime lavapipe ICD passed as `--env=VK_ICD_FILENAMES=...`. GLX-only software GL is no longer a backend. Crash-dialog signatures reject a graphics-device failure as gameplay; all spawns stay on a private display with `WAYLAND_DISPLAY` stripped and `openro_studio_null` muted. Live playtest remains blocked on this host (RADV has no DRI3 presentation on Xvfb; lavapipe shows the crash dialog; no headless compositor binary is installed).

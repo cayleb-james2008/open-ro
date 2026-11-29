@@ -46,6 +46,13 @@ try {
     .then(() => true, () => false);
   check("Composer message reaches the running team's board", reachedBoard);
   check("Chat shows the running team card", (await page.locator("[data-team-card]").count()) === 1);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  const keptTeam = await page
+    .locator("[data-team-card]")
+    .getByText("Add a glowing checkpoint to the obby")
+    .waitFor({ state: "visible", timeout: 15000 })
+    .then(() => true, () => false);
+  check("Reload keeps the chat's team and your messages to it", keptTeam);
 
   // Switch theme to dark, reload, verify persisted
   await page.locator('button[aria-label="Settings"]').click();
@@ -67,7 +74,7 @@ try {
   check("Assets > Screens Dark theme has 0px overflow", !guiOverflowDark);
 
   // Studio tab is Sober-only; no Live Studio / Viewport / Code / UI sub-tabs remain.
-  await page.getByRole("button", { name: "Studio", exact: true }).first().click();
+  await page.getByRole("button", { name: "Live view", exact: true }).first().click();
   await page.locator("[data-sober-panel]").waitFor({ state: "visible", timeout: 8000 });
   check("Studio tab renders Sober panel only", await page.locator("[data-sober-panel]").isVisible());
   const soberOverflowDark = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);

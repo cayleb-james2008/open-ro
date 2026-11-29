@@ -1,10 +1,8 @@
-import { memo, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import * as Popover from "@radix-ui/react-popover";
-import { toast } from "sonner";
-import { AtSign, Check, ChevronDown, Paperclip, Send, SlidersHorizontal, Square, Undo2, X } from "lucide-react";
+import { AtSign, Paperclip, Send, Square, Undo2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupTextarea } from "@/components/ui/input-group";
-import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
 import { Pill } from "@/components/kibo-ui/pill";
 import {
   MorphingDialog,
@@ -15,13 +13,7 @@ import {
   MorphingDialogTitle,
 } from "@/components/ui/morphing-dialog";
 import { open as dialogSpring } from "@/motion";
-import { post, read, type AntigravityModel, type ComposerMode, type ConfigSnap, type Place, type ReasoningLevel } from "./data";
-
-const REASONING_LABELS: { id: ReasoningLevel; label: string }[] = [
-  { id: "low", label: "Low" },
-  { id: "medium", label: "Med" },
-  { id: "high", label: "High" },
-];
+import type { Place } from "./data";
 
 export const ChatComposer = memo(function ChatComposer({
   text,
@@ -36,17 +28,9 @@ export const ChatComposer = memo(function ChatComposer({
   pluginSelection,
   onAddContextPath,
   onRemoveContextPath,
-  mode,
-  reviewDiffs,
-  onReviewDiffsChange,
-  reasoning,
-  onReasoningChange,
-  modelLabel,
-  onModelSelected,
-  onOpenSettings,
+  modelSlot,
   onSubmit,
   onConfirmUndo,
-  onQueuePlan,
 }: {
   text: string;
   onTextChange: (next: string) => void;
@@ -60,26 +44,14 @@ export const ChatComposer = memo(function ChatComposer({
   pluginSelection: string[];
   onAddContextPath: (path: string) => void;
   onRemoveContextPath: (path: string) => void;
-  mode: ComposerMode;
-  reviewDiffs: boolean;
-  onReviewDiffsChange: (v: boolean) => void;
-  reasoning: ReasoningLevel;
-  onReasoningChange: (r: ReasoningLevel) => void;
-  modelLabel: string;
-  onModelSelected?: (modelId: string) => void;
-  onOpenSettings: () => void;
+  /** The one model control, rendered in the composer's action row. */
+  modelSlot?: ReactNode;
   onSubmit: (e: FormEvent) => void;
   onConfirmUndo: () => void;
-  onQueuePlan?: () => void;
 }) {
   const [attachOpen, setAttachOpen] = useState(false);
-  const [modelOpen, setModelOpen] = useState(false);
-  const [optsOpen, setOptsOpen] = useState(false);
   const [undoOpen, setUndoOpen] = useState(false);
   const [dragOver, setDragOver] = useState(false);
-  const [models, setModels] = useState<AntigravityModel[]>([]);
-  const [gateways, setGateways] = useState<{ base_url: string; model_id: string }[]>([]);
-  const [activeModel, setActiveModel] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -88,35 +60,6 @@ export const ChatComposer = memo(function ChatComposer({
     el.style.height = "auto";
     el.style.height = `${Math.min(180, Math.max(72, el.scrollHeight))}px`;
   }, [text, inputRef]);
-
-  const loadModels = async () => {
-    try {
-      const [m, c] = await Promise.all([
-        read<{ models?: AntigravityModel[] }>("/api/models").catch(() => ({ models: [] })),
-        read<ConfigSnap>("/api/config"),
-      ]);
-      setModels(m.models ?? c.antigravity_models ?? []);
-      setGateways(c.detected_gateways ?? []);
-      setActiveModel(c.model_id || "");
-    } catch { /* ignore */ }
-  };
-
-  const switchModel = async (next: { provider: "antigravity" | "openai"; model_id: string; base_url?: string }) => {
-    try {
-      const res = await post<ConfigSnap & { ok?: boolean; error?: string }>("/api/config", {
-        provider: next.provider,
-        base_url: next.provider === "antigravity" ? "agy://antigravity" : next.base_url || "",
-        model_id: next.model_id,
-      });
-      if (res.ok === false) { toast.error(res.error || "Could not switch model."); return; }
-      setActiveModel(res.model_id || next.model_id);
-      onModelSelected?.(res.model_id || next.model_id);
-      setModelOpen(false);
-      toast.success(`Model: ${next.model_id}`);
-    } catch {
-      toast.error("Could not switch model.");
-    }
-  };
 
   const availablePaths = useMemo(() => {
     const out: string[] = [];
@@ -144,7 +87,7 @@ export const ChatComposer = memo(function ChatComposer({
     }
   };
 
-  const canStop = (mode === "swarm" && swarmRunning) || busy;
+  const canStop = swarmRunning || busy;
 
   return (
     <div id="composer" data-chat-composer className="flex flex-none flex-col px-4 pt-1 pb-4 max-md:px-2 max-md:pb-2">
@@ -238,71 +181,7 @@ export const ChatComposer = memo(function ChatComposer({
                 <span>Undo</span>
               </Button>
             )}
-            <Popover.Root open={modelOpen} onOpenChange={(o) => { setModelOpen(o); if (o) void loadModels(); }}>
-              <Popover.Trigger asChild>
-                <Button variant="ghost" size="xs" aria-label="Switch AI model" className="max-w-[148px] gap-1 px-2 text-xs text-ink-2 hover:text-ink max-md:min-h-11">
-                  <span className="truncate">{modelLabel ? modelLabel.replace(/^gemini-4-/, "").replace(/-/g, " ") : "Model"}</span>
-                  <ChevronDown className="size-3 shrink-0" strokeWidth={1.5} aria-hidden />
-                </Button>
-              </Popover.Trigger>
-              <Popover.Portal>
-                <Popover.Content sideOffset={6} align="end" className="z-50 flex w-64 flex-col gap-1 rounded-dialog border border-hairline bg-surface p-2 text-ink shadow-lift">
-                  <div className="max-h-56 overflow-y-auto">
-                    {models.map((m) => (
-                      <Button key={m.id} variant={activeModel === m.id ? "secondary" : "ghost"} size="sm" onClick={() => void switchModel({ provider: "antigravity", model_id: m.id })} className="w-full justify-between text-xs max-md:min-h-11">
-                        <span className="truncate">{m.label || m.id}</span>
-                        {activeModel === m.id && <Check className="size-3.5 shrink-0" strokeWidth={2} aria-hidden />}
-                      </Button>
-                    ))}
-                    {gateways.map((g) => (
-                      <Button key={g.model_id} variant={activeModel === g.model_id ? "secondary" : "ghost"} size="sm" onClick={() => void switchModel({ provider: "openai", model_id: g.model_id, base_url: g.base_url })} className="w-full justify-between font-mono text-xs max-md:min-h-11">
-                        <span className="truncate">{g.model_id}</span>
-                        {activeModel === g.model_id && <Check className="size-3.5 shrink-0" strokeWidth={2} aria-hidden />}
-                      </Button>
-                    ))}
-                  </div>
-                  <Button variant="outline" size="xs" onClick={() => { setModelOpen(false); onOpenSettings(); }} className="mt-1 border-t border-hairline pt-1 max-md:min-h-11">
-                    All settings…
-                  </Button>
-                </Popover.Content>
-              </Popover.Portal>
-            </Popover.Root>
-
-            <Popover.Root open={optsOpen} onOpenChange={setOptsOpen}>
-              <Popover.Trigger asChild>
-                <Button variant="ghost" size="icon-sm" aria-label="Effort and options" className="shrink-0 text-ink-2 hover:text-ink max-md:size-11">
-                  <SlidersHorizontal className="size-3.5" strokeWidth={1.5} aria-hidden />
-                </Button>
-              </Popover.Trigger>
-              <Popover.Portal>
-                <Popover.Content sideOffset={6} align="end" className="z-50 flex w-56 flex-col gap-2.5 rounded-dialog border border-hairline bg-surface p-3 text-ink shadow-lift">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-ink-2">Effort</span>
-                    <SegmentedControl aria-label="Effort" size="sm">
-                      {REASONING_LABELS.map((r) => (
-                        <SegmentedControlItem key={r.id} data-checked={reasoning === r.id ? "" : undefined} aria-pressed={reasoning === r.id} onClick={() => onReasoningChange(r.id)} className="!px-1.5 sm:text-xs max-md:!h-11">
-                          {r.label}
-                        </SegmentedControlItem>
-                      ))}
-                    </SegmentedControl>
-                  </div>
-                  <Button variant={reviewDiffs ? "secondary" : "outline"} size="sm" onClick={() => onReviewDiffsChange(!reviewDiffs)} className="justify-between text-xs max-md:min-h-11">
-                    <span>Review diffs</span>
-                    <span>{reviewDiffs ? "On" : "Off"}</span>
-                  </Button>
-                  {onQueuePlan && text.trim() && (
-                    <Button variant="outline" size="sm" onClick={() => { setOptsOpen(false); onQueuePlan(); }} className="justify-start text-xs max-md:min-h-11">
-                      Queue background plan
-                    </Button>
-                  )}
-                  {canUndo && (
-                    <Button variant="outline" size="sm" onClick={() => { setOptsOpen(false); setUndoOpen(true); }} className="justify-start gap-1.5 text-xs max-md:min-h-11">
-                      <Undo2 className="size-3.5" strokeWidth={1.5} aria-hidden />Undo last build
-                    </Button>
-                  )}
-                </Popover.Content>
-              </Popover.Portal>
-            </Popover.Root>
+            {modelSlot}
 
             {canStop && onStopSwarm && !text.trim() ? (
               <Button type="button" variant="outline" size="sm" onClick={onStopSwarm} aria-label="Stop" className="shrink-0 gap-1 max-md:min-h-11">

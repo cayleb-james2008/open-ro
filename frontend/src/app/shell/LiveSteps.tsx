@@ -1,28 +1,67 @@
-/** Live feed of every agent step on the swarm board, shown under the embedded Studio view.
+/** Live feed of every agent step on the swarm board, shown under the live tool view.
  * Pick a ninja to follow one agent; any row opens that agent on the Swarm board. */
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { ArrowLeft } from "lucide-react";
 import { TextShimmer } from "@/components/ui";
 import { PixelNinja } from "../SwarmWorkspacePanel";
 import type { SwarmBoardSnapshot } from "../SwarmBoard";
+import { toolLabel, type AgentToolId } from "./AgentToolViewport";
 
 function firstLine(text: string): string {
   return text.replace(/^@\S+\s*/, "").split("\n")[0].trim();
 }
 
+/** Top of the live view: who you are watching, what tool they are in, and a way back to the board. */
+export function AgentLiveHeader({
+  snapshot,
+  member,
+  activeTool,
+  onBack,
+}: {
+  snapshot: SwarmBoardSnapshot | null;
+  member: string | null;
+  activeTool: AgentToolId;
+  onBack: () => void;
+}) {
+  return (
+    <div data-agent-live-header className="flex flex-none items-center gap-2.5 border-b border-hairline px-2.5 py-2">
+      <button type="button" onClick={onBack} aria-label="Back to the swarm" className="grid size-8 place-items-center rounded-md text-ink-2 transition hover:bg-board hover:text-ink max-md:size-11">
+        <ArrowLeft className="size-4" strokeWidth={1.5} aria-hidden />
+      </button>
+      {member && <PixelNinja name={member} size={28} />}
+      <p className="min-w-0 flex-1 truncate text-sm text-ink">
+        <span className="font-medium">{member ? "@" + member : "All agents"}</span>
+        <span className="text-ink-2">{" in " + toolLabel(activeTool)}</span>
+      </p>
+    </div>
+  );
+}
+
 export function LiveSteps({
   snapshot,
+  member = null,
+  onSelectMember,
   onOpenMember,
 }: {
   snapshot: SwarmBoardSnapshot | null;
+  member?: string | null;
+  onSelectMember?: (member: string | null) => void;
   onOpenMember: (member: string | null) => void;
 }) {
-  const [who, setWho] = useState<string | null>(null);
+  const [who, setWho] = useState<string | null>(member);
+  useEffect(() => {
+    setWho(member);
+  }, [member]);
+  const pickWho = (next: string | null) => {
+    setWho(next);
+    onSelectMember?.(next);
+  };
   const roster = snapshot?.roster ?? [];
   const posts = [...(snapshot?.posts ?? [])].reverse().filter((p) => !who || p.author === who).slice(0, 40);
   const live = Boolean(snapshot && !snapshot.dissolved);
 
   return (
-    <section aria-label="What the team is doing" data-live-steps className="flex min-h-0 flex-col border-t border-hairline">
+    <section aria-label="What the team is doing" data-live-steps data-answers="5" className="flex min-h-0 flex-col border-t border-hairline">
       <div className="flex flex-none items-center gap-2 px-3 pt-3 pb-2">
         <h2 className="min-w-0 truncate text-sm font-medium text-ink">What the team is doing</h2>
         {live && (
@@ -39,7 +78,7 @@ export function LiveSteps({
 
       {!snapshot ? (
         <p className="px-3 pb-4 text-sm text-ink-2">
-          No team is running. Type <span className="font-mono text-ink">/swarm</span> and your game idea in the chat, and every step the agents take shows up here.
+          No team is running. Describe your game idea in the chat, and every step the agents take shows up here.
         </p>
       ) : (
         <>
@@ -47,7 +86,7 @@ export function LiveSteps({
             <button
               type="button"
               aria-pressed={who === null}
-              onClick={() => setWho(null)}
+              onClick={() => pickWho(null)}
               className={"grid h-10 min-w-10 place-items-center rounded-lg border px-2 text-xs font-medium transition " + (who === null ? "border-ink text-ink" : "border-hairline text-ink-2 hover:text-ink")}
             >
               All
@@ -59,7 +98,7 @@ export function LiveSteps({
                 aria-pressed={who === m.name}
                 aria-label={"Follow " + m.name}
                 title={m.name + " (" + m.role + ")"}
-                onClick={() => setWho(who === m.name ? null : m.name)}
+                onClick={() => pickWho(who === m.name ? null : m.name)}
                 className={"relative grid size-10 flex-none place-items-center rounded-lg border transition " + (who === m.name ? "border-ink" : "border-transparent hover:border-hairline")}
               >
                 <PixelNinja name={m.name} size={32} />

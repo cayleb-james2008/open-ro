@@ -9,13 +9,20 @@ export function TeamCard({ snapshot, onOpen }: { snapshot: SwarmBoardSnapshot; o
   const total = snapshot.briefs.length;
   const working = snapshot.briefs.filter((b) => b.status === "in_progress" || b.status === "awaiting_verification").length;
   const live = !snapshot.dissolved;
+  // What you said to the team, oldest first, without the board addressing.
+  const asked = snapshot.posts
+    .filter((p) => p.author === "human")
+    .map((p) => p.text.replace(/^@director\s*/i, "").replace(/^Goal:\s*/i, "").trim())
+    .filter(Boolean);
 
   return (
     <div className="flex flex-col gap-3" data-team-card>
-      <p className="ms-auto max-w-[85%] rounded-2xl bg-track px-4 py-2.5 text-base text-ink">{snapshot.goal}</p>
+      {(asked.length ? asked : [snapshot.goal]).map((text, i) => (
+        <p key={i} className="ms-auto max-w-[85%] rounded-2xl bg-track px-4 py-2.5 text-base text-ink">{text}</p>
+      ))}
       <p className="text-base leading-7 text-ink">
         {live
-          ? `${snapshot.roster.length} agents are on it, split into ${total} ${total === 1 ? "task" : "tasks"} that never touch the same files. Watch them work in Studio, or open the board to follow any one of them.`
+          ? `${snapshot.roster.length} agents are on it, split into ${total} ${total === 1 ? "task" : "tasks"} that never touch the same files. Click any agent in Swarm to watch what it's building live, or open the board to follow its steps.`
           : "The team finished and every task was checked. Tell me what to build next."}
       </p>
       <button

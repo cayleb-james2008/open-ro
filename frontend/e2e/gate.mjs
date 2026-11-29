@@ -28,7 +28,7 @@ const closeDiff = async (p) => {
   await p.locator("[data-code-diff-dialog]").waitFor({ state: "hidden", timeout: 5000 });
 };
 const openSober = async (p) => {
-  await p.getByRole("button", { name: "Studio", exact: true }).first().click();
+  await p.getByRole("button", { name: "Live view", exact: true }).first().click();
   await p.locator("[data-sober-panel]").waitFor({ state: "visible", timeout: UI_READY_TIMEOUT });
 };
 
@@ -1132,6 +1132,54 @@ try {
     { timeout: 8000 },
   );
   check("Swarm message posts to the single public log", true, "posts before=" + logBefore);
+
+  // Agents sidebar: Studio shows the team's live steps, and any step opens that agent on the Board.
+  await p.getByRole("button", { name: "Live view", exact: true }).first().click();
+  const feed = p.locator("[data-live-steps]");
+  await feed.locator("li").first().waitFor({ state: "visible", timeout: 8000 });
+  check("Studio tab shows the team's live steps", (await feed.locator("li").count()) > 0);
+  const stepAuthor = (await feed.locator("li button span.font-medium").first().innerText()).replace(/^@/, "");
+  await feed.locator("li button").first().click();
+  await p.locator("[data-swarm-board]").waitFor({ state: "visible", timeout: 5000 });
+  const openedAgent = await p.evaluate(() => ({
+    tab: document.querySelector('[data-swarm-board] [role="tab"][aria-selected="true"]')?.textContent || "",
+    search: document.querySelector('[data-swarm-board] input[name="board-search"]')?.value || "",
+  }));
+  check("A live step opens that agent on the Swarm board", /Board/.test(openedAgent.tab) && openedAgent.search === stepAuthor, JSON.stringify({ ...openedAgent, stepAuthor }));
+  check("Chat shows the running team card", (await p.locator("[data-team-card]").count()) === 1);
+
+  // Graph view: pixel shrine gates (torii) replace hexagons and open per-agent live view.
+  await p.getByRole("tab", { name: /^Graph/ }).first().click();
+  const shrineCount = await p.locator("[data-shrine-gate]").count();
+  check("Graph renders 3 pixel shrine gates", shrineCount === 3, "count=" + shrineCount);
+  await p.screenshot({ path: `${OUT}/swarm-graph-1440-light.png` });
+
+  // Members: clicking an agent opens its per-agent live view with Sober / Roblox Studio / Blender switcher.
+  await p.getByRole("tab", { name: /^Members/ }).first().click();
+  await p.locator('[data-swarm-board] ul li button').first().click();
+  await p.locator("[data-agent-live-header]").waitFor({ state: "visible", timeout: 5000 });
+  const headerText = await p.locator("[data-agent-live-header]").innerText();
+  const toolTabs = await p.locator('[role="tablist"][aria-label="Agent tool live view"] [role="tab"]').allTextContents();
+  check(
+    "Clicking a Swarm member opens its per-agent live view with 3 tool tabs",
+    headerText.includes("@") && ["Sober", "Roblox Studio", "Blender"].every((t) => toolTabs.some((x) => x.includes(t))),
+    JSON.stringify({ headerText, toolTabs }),
+  );
+  const toolList = p.locator('[role="tablist"][aria-label="Agent tool live view"]');
+  await toolList.getByRole("tab", { name: "Roblox Studio" }).click();
+  await p.locator('[data-agent-tool-panel="studio"]').waitFor({ state: "visible", timeout: 5000 });
+  await toolList.getByRole("tab", { name: "Blender" }).click();
+  await p.locator('[data-agent-tool-panel="blender"]').waitFor({ state: "visible", timeout: 5000 });
+  check(
+    "Agent live view switches between Roblox Studio and Blender tools",
+    await p.locator('[data-agent-tool-panel="blender"]').isVisible(),
+  );
+  await p.screenshot({ path: `${OUT}/agent-live-view-1440-light.png` });
+  await assertLayoutInvariants(p, "1440x900 Light Agent live view");
+  await p.locator('button[aria-label="Back to the swarm"]').click();
+  await p.locator("[data-swarm-board]").waitFor({ state: "visible", timeout: 5000 });
+  check("Back to the swarm returns to Swarm board", await p.locator("[data-swarm-board]").isVisible());
+
   await assertLayoutInvariants(p, "1440x900 Light Swarm board");
   await setThemeViaSettings(p, "dark");
   await assertLayoutInvariants(p, "1440x900 Dark Swarm board");
@@ -1186,10 +1234,10 @@ try {
     check("Undo dialog opens & closes on Escape", true);
   }
 
-  // Exactly four center tabs; the removed Studio sub-buttons must not return.
+  // Exactly three top-level Agents tabs (Studio is folded into Swarm's per-agent Live view).
   const centerTabNames = await p.locator('[aria-label="Studio workbench tab"] button').allTextContents();
-  const fourTabs = ["Studio", "Swarm", "Assets", "Ship"].every((n) => centerTabNames.some((t) => t.trim().includes(n))) && centerTabNames.length === 4;
-  check("Shell keeps exactly four center tabs: Studio / Swarm / Assets / Ship", fourTabs, JSON.stringify(centerTabNames.map((t) => t.trim())));
+  const threeTabs = ["Swarm", "Assets", "Ship"].every((n) => centerTabNames.some((t) => t.trim().includes(n))) && centerTabNames.length === 3;
+  check("Shell keeps exactly three Agents tabs: Swarm / Assets / Ship", threeTabs, JSON.stringify(centerTabNames.map((t) => t.trim())));
 
   await openSober(p);
   const cuaSetupRes = await p.evaluate(async () => {
