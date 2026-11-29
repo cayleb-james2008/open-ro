@@ -16,6 +16,21 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+/// v1.47 reference-derived design system + blocking conformance gate.
+///
+/// The implementation lives in its own file. This bridge keeps the pure
+/// extractor and gate callable from the library without editing lib.rs (owned
+/// by the lead); registering `pub mod reference_design_system;` in lib.rs makes
+/// the same module available at the crate root.
+#[path = "reference_design_system.rs"]
+pub mod reference_design_system;
+pub use reference_design_system::{
+    approve_reference_snapshot, detect_reference_declaration, ensure_reference_snapshot,
+    extraction_hash, extract_reference_design_system, protected_paths,
+    reference_conformance_gate, GateVerdict, CANONICAL_DNA_REL, DESIGN_DOC_REL, GATE_SCHEMA,
+    SNAPSHOT_REL, STATUS_APPROVED, STATUS_PROPOSED,
+};
+
 const DEFAULT_QUALIFIERS: &str = "anime action battle scene dynamic pose";
 const DEFAULT_PROP_QUALIFIERS: &str = "weapon anime wiki prop reference";
 const MAX_CANDIDATES: usize = 12;
@@ -785,7 +800,7 @@ fn download_candidate(c: &RawCandidate, dest_stem: &Path) -> Option<(PathBuf, &'
     Some((path, ext, bytes))
 }
 
-fn write_json_atomic(path: &Path, v: &Value) -> R<()> {
+pub(crate) fn write_json_atomic(path: &Path, v: &Value) -> R<()> {
     let text = serde_json::to_string_pretty(v).map_err(|e| Oc { status: 500, msg: format!("encode json: {e}") })?;
     let tmp = path.with_extension("json.tmp-openro");
     std::fs::write(&tmp, format!("{text}\n"))

@@ -7913,9 +7913,10 @@ pub fn studio_capture_readiness(state: &Value) -> Result<(), String> {
         .get("status")
         .and_then(Value::as_str)
         .or_else(|| state.get("message").and_then(Value::as_str))
+        .or_else(|| state.get("state").and_then(Value::as_str))
     {
         let low = text.to_ascii_lowercase();
-        if ["initializ", "transfer", "loading", "brushtool", "edit mode"]
+        if ["initializ", "transfer", "loading", "opening", "rbxlx", "brushtool", "edit mode"]
             .iter()
             .any(|needle| low.contains(needle))
         {
@@ -8000,6 +8001,597 @@ pub fn capture_device_png_direct_in_rect(
     let stamped = crate::studio_embed::stamp_device_png_provenance(&cropped)?;
     let evidence = verify_device_png_evidence(&stamped, target_w, target_h)?;
     Ok((stamped, evidence))
+}
+
+// --- v1.47.0 UI golden proof: Stage 2 of the UI pipeline ---
+
+/// Contract alias for the ui_golden action; identical to the studio handler.
+pub fn ui_golden(
+    shared: &Shared,
+    r: &ProjectRef,
+    req: &Value,
+) -> Result<Value, (u16, String)> {
+    verify_studio_ui_golden(shared, r, req)
+}
+
+/// Route action name for the studio project bridge. The route arm belongs in
+/// the project studio route (same shape as verify-device / verify-audio).
+pub const UI_GOLDEN_ROUTE_ACTION: &str = "ui-golden";
+pub const UI_GOLDEN_DIR_REL: &str = "ops/ui/goldens";
+pub const UI_GOLDEN_SCHEMA: &str = "openro.v147.ui_golden";
+pub const UI_GOLDEN_DIFF_SCHEMA: &str = "openro.v147.ui_golden_diff";
+pub const UI_GOLDEN_GRID_SCHEMA: &str = "openro.v1.47.ui_golden_grid";
+
+/// Only the two contracted golden profiles are accepted. A tablet or an
+/// arbitrary size can never silently become a golden proof profile.
+pub fn parse_ui_golden_profile(raw: Option<&str>) -> Result<(&'static str, u32, u32), String> {
+    let profile = raw
+        .ok_or_else(|| "ui_golden requires an explicit 'profile'".to_string())?
+        .trim();
+    match profile {
+        "desktop_1920x1080" => Ok(("desktop_1920x1080", 1920, 1080)),
+        "phone_844x390" => Ok(("phone_844x390", 844, 390)),
+        other => Err(format!(
+            "unsupported ui_golden profile '{other}'; expected desktop_1920x1080 or phone_844x390"
+        )),
+    }
+}
+
+/// A golden must say whether it is a component or a screen.
+pub fn parse_ui_golden_kind(raw: Option<&str>) -> Result<&'static str, String> {
+    match raw.ok_or_else(|| "ui_golden requires an explicit 'kind'".to_string())?.trim() {
+        "component" => Ok("component"),
+        "screen" => Ok("screen"),
+        other => Err(format!("unsupported ui_golden kind '{other}'; expected component or screen")),
+    }
+}
+
+/// Filesystem-safe golden identifier. No path separators, dots or traversal.
+pub fn sanitize_ui_golden_name(raw: Option<&str>) -> Result<String, String> {
+    let name = raw
+        .ok_or_else(|| "ui_golden requires an explicit 'name'".to_string())?
+        .trim();
+    if name.is_empty() || name.len() > 64 {
+        return Err("ui_golden 'name' must be 1..64 characters".to_string());
+    }
+    if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err("ui_golden 'name' allows only letters, digits, '-' and '_'".to_string());
+    }
+    Ok(name.to_string())
+}
+
+pub fn ui_golden_rel(profile: &str, kind: &str, name: &str) -> String {
+    format!("{UI_GOLDEN_DIR_REL}/{profile}/{kind}-{name}.png")
+}
+
+pub fn ui_golden_sha256(bytes: &[u8]) -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// Fail-closed golden gate. Readiness, Studio's own viewport geometry and the
+/// lossless provenance-stamped PNG must ALL be genuine; no threshold is relaxed.
+pub fn ui_golden_capture_gate(
+    readiness_satisfied: bool,
+    viewport_matches: bool,
+    png_evidence_ok: bool,
+) -> bool {
+    readiness_satisfied && viewport_matches && png_evidence_ok
+}
+
+/// The caller MUST pass a tolerance explicitly. There is deliberately no
+/// default: a missing tolerance cannot hide drift behind a convenient value.
+pub fn parse_ui_golden_tolerance(req: &Value) -> Result<f64, String> {
+    let tolerance = req
+        .get("diff")
+        .and_then(|d| d.get("tolerance"))
+        .and_then(Value::as_f64)
+        .ok_or_else(|| {
+            "ui_golden diff requires an explicit numeric 'diff.tolerance' (0.0..=1.0)".to_string()
+        })?;
+    if !tolerance.is_finite() || !(0.0..=1.0).contains(&tolerance) {
+        return Err(format!(
+            "diff.tolerance must be a finite number in 0.0..=1.0, got {tolerance}"
+        ));
+    }
+    Ok(tolerance)
+}
+
+/// Pixel-accurate comparison of two full-size PNGs at the same profile.
+/// Never resizes, pads or synthesizes pixels; any geometry mismatch is an
+/// error. The tolerance is a required caller argument, never a hidden default.
+pub fn diff_ui_golden_bytes(golden: &[u8], candidate: &[u8], tolerance: f64) -> Result<Value, String> {
+    if !tolerance.is_finite() || !(0.0..=1.0).contains(&tolerance) {
+        return Err(format!(
+            "diff tolerance must be a finite number in 0.0..=1.0, got {tolerance}"
+        ));
+    }
+    let (gw, gh, ga) = crate::png_io::decode_rgba(golden)
+        .map_err(|e| format!("stored golden is not a decodable PNG: {e}"))?;
+    let (cw, ch, ca) = crate::png_io::decode_rgba(candidate)
+        .map_err(|e| format!("new capture is not a decodable PNG: {e}"))?;
+    if (gw, gh) != (cw, ch) {
+        return Err(format!(
+            "golden is {gw}x{gh} but capture is {cw}x{ch}; profiles differ, resizing evidence is forbidden"
+        ));
+    }
+    let total = ga.len();
+    let mut different = 0usize;
+    for (a, b) in ga.iter().zip(ca.iter()) {
+        if a != b {
+            different += 1;
+        }
+    }
+    let ratio = if total == 0 { 1.0 } else { different as f64 / total as f64 };
+    Ok(json!({
+        "schema": UI_GOLDEN_DIFF_SCHEMA,
+        "width": gw,
+        "height": gh,
+        "total_pixels": total,
+        "different_pixels": different,
+        "difference_ratio": ratio,
+        "tolerance": tolerance,
+        "passed": ratio <= tolerance,
+        "golden_sha256": ui_golden_sha256(golden),
+        "candidate_sha256": ui_golden_sha256(candidate),
+        "comparison": "exact_rgba_pixels_no_resize",
+    }))
+}
+
+/// Store a structured diff/report JSON atomically under the project.
+pub fn save_ui_golden_report(root: &Path, rel: &str, report: &Value) -> Result<(), String> {
+    let serialized = serde_json::to_string_pretty(report)
+        .map_err(|e| format!("serialize ui golden report '{rel}': {e}"))?;
+    write_project_bytes_atomic(root, rel, format!("{serialized}
+").as_bytes())?;
+    Ok(())
+}
+
+struct UiGoldenLive {
+    png: Vec<u8>,
+    evidence: DevicePngEvidence,
+    parsed: Value,
+    readiness_attempts: u32,
+    readiness_error: Option<String>,
+    direct_error: Option<String>,
+}
+
+fn ui_golden_label(file_name: &str) -> String {
+    let stem = file_name.strip_suffix(".png").unwrap_or(file_name);
+    let mut parts = stem.splitn(2, '-');
+    let kind = parts.next().unwrap_or("").to_ascii_uppercase();
+    let rest = parts.next().unwrap_or("").replace('-', " ");
+    if rest.is_empty() {
+        kind
+    } else {
+        format!("{kind}: {rest}")
+    }
+}
+
+/// Read stored goldens for the profile plus the new capture (in memory) to
+/// feed the large labelled cold-review grid. Symlinks are refused.
+fn ui_golden_grid_inputs(
+    root: &Path,
+    profile: &str,
+    new_rel: &str,
+    new_png: &[u8],
+) -> Vec<(String, Vec<u8>)> {
+    let new_name = new_rel.rsplit('/').next().unwrap_or("new.png");
+    let mut items: Vec<(String, Vec<u8>)> = Vec::new();
+    if let Some(dir) = projects::safe_join(root, &format!("{UI_GOLDEN_DIR_REL}/{profile}")).ok() {
+        if let Ok(rd) = std::fs::read_dir(dir) {
+            for entry in rd.flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if !name.ends_with(".png") || name == "cold-review-grid.png" {
+                    continue;
+                }
+                if entry.file_type().ok().is_some_and(|ft| ft.is_symlink() || !ft.is_file()) {
+                    continue;
+                }
+                let rel = format!("{UI_GOLDEN_DIR_REL}/{profile}/{name}");
+                if rel == new_rel {
+                    continue;
+                }
+                if let Ok(bytes) = std::fs::read(entry.path()) {
+                    items.push((ui_golden_label(&name), bytes));
+                }
+            }
+        }
+    }
+    items.push((ui_golden_label(new_name), new_png.to_vec()));
+    items.sort_by(|a, b| a.0.cmp(&b.0));
+    items.truncate(8);
+    items
+}
+
+fn luau_for_ui_golden(kind: &str, name: &str, target_w: u32, target_h: u32) -> String {
+    let payload = crate::mcp::luau_long_string(
+        &json!({
+            "kind": kind,
+            "name": name,
+            "target_width": target_w,
+            "target_height": target_h,
+        })
+        .to_string(),
+    );
+    format!(
+        r#"-- openro:v147:ui_golden
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+local PAYLOAD = {payload}
+local ok, res = pcall(function()
+	local spec = HttpService:JSONDecode(PAYLOAD)
+	local player = Players.LocalPlayer
+	if not player then
+		return {{ ok = false, error = "Players.LocalPlayer is nil; golden requires Play mode", viewport = {{}} }}
+	end
+	local pgui = player:FindFirstChildOfClass("PlayerGui")
+	if not pgui then
+		return {{ ok = false, error = "LocalPlayer has no PlayerGui", viewport = {{}} }}
+	end
+	local cam = workspace.CurrentCamera
+	local vp = cam and cam.ViewportSize or Vector2.new(spec.target_width, spec.target_height)
+	local visible = 0
+	local total = 0
+	for _, inst in ipairs(pgui:GetDescendants()) do
+		if inst:IsA("GuiObject") then
+			total += 1
+			if inst.Visible then visible += 1 end
+		end
+	end
+	return {{
+		ok = true,
+		kind = spec.kind,
+		name = spec.name,
+		viewport = {{ width = vp.X, height = vp.Y, target_width = spec.target_width, target_height = spec.target_height }},
+		visible_gui_objects = visible,
+		total_gui_objects = total,
+	}}
+end)
+if ok then
+	return "OPENRO_V011:" .. HttpService:JSONEncode(res)
+end
+return "OPENRO_V011:" .. HttpService:JSONEncode({{ ok = false, error = tostring(res), viewport = {{}} }})
+"#
+    )
+}
+
+/// v1.47.0 Stage 2 UI: capture a genuine component/screen golden at the exact
+/// 1920x1080 or 844x390 profile from OpenRO's private X11 framebuffer. Only a
+/// clean, ready Play session with a matching Studio viewport may write files.
+/// Lossy MCP frames, upscaling, synthesis and offline fallbacks are refused.
+pub fn verify_studio_ui_golden(
+    shared: &Shared,
+    r: &ProjectRef,
+    req: &Value,
+) -> Result<Value, (u16, String)> {
+    let (profile, target_w, target_h) =
+        parse_ui_golden_profile(req.get("profile").and_then(Value::as_str)).map_err(|e| (400, e))?;
+    let kind = parse_ui_golden_kind(req.get("kind").and_then(Value::as_str)).map_err(|e| (400, e))?;
+    let name = sanitize_ui_golden_name(req.get("name").and_then(Value::as_str)).map_err(|e| (400, e))?;
+    let golden_rel = ui_golden_rel(profile, kind, &name);
+    let manifest_rel = format!("{golden_rel}.manifest.json");
+    let diff_rel = format!("{golden_rel}.diff.json");
+    let grid_rel = format!("{UI_GOLDEN_DIR_REL}/{profile}/cold-review-grid.png");
+    let grid_report_rel = format!("{grid_rel}.json");
+    let tolerance = match req.get("diff") {
+        Some(v) if !v.is_null() => Some(parse_ui_golden_tolerance(req).map_err(|e| (400, e))?),
+        _ => None,
+    };
+
+    let rect_parse = match req.get("viewport_rect") {
+        Some(v) if !v.is_null() => Some(parse_device_viewport_rect(v)),
+        _ => None,
+    };
+    let viewport_rect = rect_parse.as_ref().and_then(|r| r.as_ref().ok()).copied();
+    let viewport_rect_error = rect_parse.and_then(|r| r.err());
+    let embed_display = shared
+        .studio_embed
+        .try_lock()
+        .ok()
+        .and_then(|g| g.state().display);
+    let direct_display = req
+        .get("display")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .or(embed_display);
+    let settle_ms = req
+        .get("settle_ms")
+        .and_then(Value::as_u64)
+        .unwrap_or(400)
+        .min(15_000);
+
+    let mut readiness_error: Option<String> = None;
+    let mut readiness_attempts = 0u32;
+    let live: Option<UiGoldenLive> = {
+        let mut guard = shared.agent.lock().unwrap();
+        let mcp_opt = guard.as_mut().and_then(|agent| match agent.studio.as_mut() {
+            Some(crate::place::PlaceBackend::Mcp(m)) => {
+                if m.has_live_studio() { Some(m) } else { None }
+            }
+            _ => None,
+        });
+        match mcp_opt {
+            None => None,
+            Some(mcp) => {
+                let already_playing = studio_is_playing(mcp);
+                let mut started_play = false;
+                if !already_playing {
+                    mcp.start_stop_play("start_play").map_err(|e| {
+                        (502, format!("could not start Play for ui_golden: {e}"))
+                    })?;
+                    started_play = true;
+                    if settle_ms > 0 {
+                        std::thread::sleep(std::time::Duration::from_millis(settle_ms));
+                    }
+                }
+                let poll_attempts = 4u32;
+                let poll_delay = if settle_ms > 0 {
+                    (settle_ms / poll_attempts as u64).max(1)
+                } else {
+                    0
+                };
+                let mut polls_done = 0u32;
+                match poll_studio_capture_ready(
+                    || {
+                        if polls_done > 0 && poll_delay > 0 {
+                            std::thread::sleep(std::time::Duration::from_millis(poll_delay));
+                        }
+                        polls_done += 1;
+                        mcp.get_studio_state()
+                    },
+                    poll_attempts,
+                ) {
+                    Ok(n) => readiness_attempts = n,
+                    Err(e) => readiness_error = Some(e),
+                }
+                let prev_dm = mcp.datamodel_type().to_string();
+                mcp.set_datamodel_type("Client");
+                let luau_out = mcp.execute_luau(&luau_for_ui_golden(kind, &name, target_w, target_h));
+                // The genuine frame MUST be grabbed while Play is still active,
+                // and only after readiness succeeded. Never request the MCP
+                // JPEG: lossy frames can never be golden proof.
+                let capture = if let Some(e) = readiness_error.as_ref() {
+                    Err(format!("UI golden capture suppressed until Studio is ready: {e}"))
+                } else if let Some(e) = viewport_rect_error.as_ref() {
+                    Err(format!("Invalid viewport_rect: {e}"))
+                } else if !device_capture_gate(true, direct_display.as_deref(), true) {
+                    Err("ui_golden requires an OpenRO-owned private X11 display".to_string())
+                } else {
+                    let display = direct_display.as_deref().unwrap_or_default();
+                    match viewport_rect {
+                        Some(rect) => {
+                            capture_device_png_direct_in_rect(display, rect, target_w, target_h)
+                        }
+                        None => capture_device_png_direct(display, target_w, target_h),
+                    }
+                };
+                let (png, evidence, direct_error) = match capture {
+                    Ok((bytes, proof)) => (bytes, Some(proof), None),
+                    Err(e) => (Vec::new(), None, Some(e)),
+                };
+                mcp.set_datamodel_type(&prev_dm);
+                if started_play {
+                    let _ = mcp.start_stop_play("stop");
+                }
+                let parsed = match luau_out {
+                    Ok(v) => extract_result(&v).unwrap_or_else(|| {
+                        json!({
+                            "ok": false,
+                            "error": "Studio answered without a ui_golden result",
+                            "viewport": {},
+                        })
+                    }),
+                    Err(e) => json!({
+                        "ok": false,
+                        "error": e,
+                        "viewport": {},
+                    }),
+                };
+                Some(UiGoldenLive {
+                    png,
+                    evidence: evidence.unwrap_or(DevicePngEvidence {
+                        width: 0,
+                        height: 0,
+                        magic: String::new(),
+                        provenance: String::new(),
+                        distinct_colors: 0,
+                    }),
+                    parsed,
+                    readiness_attempts,
+                    readiness_error: readiness_error.take(),
+                    direct_error,
+                })
+            }
+        }
+    };
+
+    let Some(live) = live else {
+        return Ok(json!({
+            "ok": true,
+            "mode": "studio_disconnected",
+            "live_studio_connected": false,
+            "project": r.id,
+            "profile": profile,
+            "kind": kind,
+            "name": name,
+            "passed": false,
+            "wrote": false,
+            "error": "Roblox Studio MCP is not connected; a genuine ui golden cannot be captured offline.",
+        }));
+    };
+
+    let reported_viewport = live.parsed.get("viewport").cloned();
+    let viewport_matches = reported_viewport
+        .as_ref()
+        .is_some_and(|v| device_viewport_matches_profile(v, target_w, target_h));
+    let luau_ok = live.parsed.get("ok").and_then(Value::as_bool).unwrap_or(false);
+    let mut errors: Vec<String> = Vec::new();
+    if !luau_ok {
+        errors.push(
+            live.parsed
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("Studio ui_golden probe failed")
+                .to_string(),
+        );
+    }
+    if let Some(e) = live.readiness_error.as_ref() {
+        errors.push(format!("Studio capture readiness failed: {e}"));
+    }
+    if let Some(e) = viewport_rect_error.as_ref() {
+        errors.push(format!("Invalid viewport_rect: {e}"));
+    }
+    if let Some(e) = live.direct_error.as_ref() {
+        errors.push(format!("Direct X11 ui golden capture failed: {e}"));
+    }
+    if !viewport_matches {
+        errors.push(format!(
+            "Studio viewport {} does not match the {target_w}x{target_h} golden profile",
+            reported_viewport.as_ref().map(|v| v.to_string()).unwrap_or_else(|| "missing".to_string())
+        ));
+    }
+    let evidence_ok = live.evidence.width == target_w
+        && live.evidence.height == target_h
+        && live.evidence.provenance == "direct-x11-framebuffer"
+        && live.evidence.distinct_colors >= 2;
+    if !evidence_ok {
+        errors.push("ui golden lacks lossless direct-X11 PNG evidence".to_string());
+    }
+    let gate = ui_golden_capture_gate(
+        live.readiness_error.is_none(),
+        viewport_matches,
+        evidence_ok,
+    );
+    let fail = |errs: &[String]| json!({
+        "ok": true,
+        "mode": "live_studio",
+        "live_studio_connected": true,
+        "project": r.id,
+        "profile": profile,
+        "kind": kind,
+        "name": name,
+        "viewport": reported_viewport.clone(),
+        "viewport_matches_profile": viewport_matches,
+        "studio_capture_readiness": {
+            "satisfied": live.readiness_error.is_none(),
+            "polls": live.readiness_attempts,
+            "error": live.readiness_error.clone(),
+        },
+        "passed": false,
+        "wrote": false,
+        "errors": errs.to_vec(),
+    });
+
+    if !gate || !luau_ok || !errors.is_empty() {
+        return Ok(fail(&errors));
+    }
+
+    // Read the stored baseline BEFORE overwriting it. A missing baseline with
+    // an explicitly requested diff is a hard failure, never a silent PASS.
+    let diff_report = if let Some(tolerance_value) = tolerance {
+        let path = projects::safe_join(&r.dir, &golden_rel).map_err(|e| (400, e))?;
+        if let Ok(meta) = std::fs::symlink_metadata(&path) {
+            if meta.file_type().is_symlink() {
+                return Err((400, format!("refusing symlinked ui golden '{golden_rel}' (CWE-59)")));
+            }
+        }
+        let Ok(baseline) = std::fs::read(&path) else {
+            errors.push(format!("no stored golden at '{golden_rel}' to diff against"));
+            return Ok(fail(&errors));
+        };
+        match diff_ui_golden_bytes(&baseline, &live.png, tolerance_value) {
+            Ok(report) => Some(report),
+            Err(e) => {
+                errors.push(e);
+                return Ok(fail(&errors));
+            }
+        }
+    } else {
+        None
+    };
+
+    let grid_inputs = ui_golden_grid_inputs(&r.dir, profile, &golden_rel, &live.png);
+    let (grid_png, mut grid_report) = crate::studio_embed::compose_ui_golden_grid(
+        &grid_inputs
+            .iter()
+            .map(|(label, png)| crate::studio_embed::UiGoldenGridItem { label, png })
+            .collect::<Vec<_>>(),
+        1024,
+    )
+    .map_err(|e| (500, e))?;
+    grid_report["project"] = Value::String(r.id.clone());
+    grid_report["profile"] = Value::String(profile.to_string());
+    grid_report["path"] = Value::String(grid_rel.clone());
+    grid_report["sha256"] = Value::String(ui_golden_sha256(&grid_png));
+
+    let manifest = json!({
+        "schema": UI_GOLDEN_SCHEMA,
+        "project": r.id,
+        "profile": profile,
+        "kind": kind,
+        "name": name,
+        "width": target_w,
+        "height": target_h,
+        "sha256": ui_golden_sha256(&live.png),
+        "format": "png",
+        "lossless": true,
+        "magic": live.evidence.magic,
+        "provenance": live.evidence.provenance,
+        "capture_method": "direct_x11_framebuffer",
+        "distinct_colors": live.evidence.distinct_colors,
+        "studio_viewport": reported_viewport.clone(),
+        "viewport_matches_profile": viewport_matches,
+        "viewport_rect": viewport_rect.map(|v| json!({
+            "x": v.x, "y": v.y, "width": v.width, "height": v.height,
+        })).unwrap_or(Value::Null),
+        "studio_capture_readiness": {
+            "satisfied": live.readiness_error.is_none(),
+            "polls": live.readiness_attempts,
+            "error": live.readiness_error.clone(),
+        },
+        "cold_review_grid": grid_rel,
+        "diff_report": diff_report.as_ref().map(|_| Value::String(diff_rel.clone())).unwrap_or(Value::Null),
+        "at_ms": projects::now_ms(),
+    });
+
+    write_project_bytes_atomic(&r.dir, &golden_rel, &live.png).map_err(|e| (500, e))?;
+    save_ui_golden_report(&r.dir, &manifest_rel, &manifest).map_err(|e| (500, e))?;
+    if let Some(report) = diff_report.as_ref() {
+        save_ui_golden_report(&r.dir, &diff_rel, report).map_err(|e| (500, e))?;
+    }
+    write_project_bytes_atomic(&r.dir, &grid_rel, &grid_png).map_err(|e| (500, e))?;
+    save_ui_golden_report(&r.dir, &grid_report_rel, &grid_report).map_err(|e| (500, e))?;
+
+    Ok(json!({
+        "ok": true,
+        "mode": "live_studio",
+        "live_studio_connected": true,
+        "project": r.id,
+        "profile": profile,
+        "kind": kind,
+        "name": name,
+        "viewport": reported_viewport,
+        "viewport_matches_profile": viewport_matches,
+        "width": target_w,
+        "height": target_h,
+        "sha256": ui_golden_sha256(&live.png),
+        "provenance": live.evidence.provenance,
+        "capture_method": "direct_x11_framebuffer",
+        "golden_path": golden_rel,
+        "manifest_path": manifest_rel,
+        "diff_path": diff_report.as_ref().map(|_| Value::String(diff_rel)).unwrap_or(Value::Null),
+        "diff": diff_report,
+        "cold_review_grid": grid_rel,
+        "cold_review_grid_report": grid_report_rel,
+        "passed": true,
+        "wrote": true,
+    }))
 }
 
 #[cfg(test)]

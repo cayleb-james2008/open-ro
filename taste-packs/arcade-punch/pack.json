@@ -1,0 +1,1595 @@
+{
+  "id": "arcade-punch",
+  "name": "Arcade Punch",
+  "version": "1.0.0",
+  "schema_version": "1.0.0",
+  "analyzer_version": "openro-taste/1.39.0",
+  "feel": "Heavy black plate extrusions and thick rings, saturated two-stop gradient faces with a molded top gloss, and very short Back/Quad tweens with overshoot -- punchy and mechanical, never floaty.",
+  "sha256": "7b463f9e8311b6a5286a34d2b844d851c385da44871025a4899a08e86772c819",
+  "axes": {
+    "ui": {
+      "button_geometry": {
+        "corner_radius_px": 16.0,
+        "corner_radius_ratio": 0.3,
+        "depth_color": "#08080A",
+        "depth_px": 8.0,
+        "depth_ratio": 0.16,
+        "gradient": {
+          "bottom": "#FFFFFF00",
+          "enabled": true,
+          "highlight_position": 0.5,
+          "rotation_deg": 90.0,
+          "top": "#FFFFFF"
+        },
+        "hover_lift_px": 2.0,
+        "min_height_px": 48.0,
+        "min_width_px": 120.0,
+        "padding": {
+          "bottom_ratio": 0.1,
+          "left_ratio": 0.14,
+          "min_px": 10.0,
+          "right_ratio": 0.14,
+          "top_ratio": 0.1
+        },
+        "stroke_color": "#000000",
+        "stroke_px": 4.0,
+        "text_slack_ratio": 0.12
+      },
+      "typography": {
+        "body_font": "FredokaOne",
+        "display_font": "FredokaOne",
+        "letter_spacing": 0.0,
+        "max_line_chars": 28,
+        "min_body_px": 16.0,
+        "outline_px": 3.0,
+        "shadow": {
+          "color": "#000000",
+          "enabled": true,
+          "offset_px": [
+            0.0,
+            3.0
+          ],
+          "transparency": 0.35
+        },
+        "size_scale_px": {
+          "body": 20.0,
+          "caption": 16.0,
+          "display": 54.0,
+          "heading": 30.0,
+          "micro": 14.0,
+          "title": 24.0
+        },
+        "uppercase": true,
+        "weights": {
+          "body": 600,
+          "caption": 500,
+          "display": 800,
+          "heading": 700
+        }
+      },
+      "color": {
+        "accent": "#58F703",
+        "accent_ink": "#0B1400",
+        "danger": "#F90107",
+        "ink": "#FFFFFF",
+        "ink_muted": "#B9C0CC",
+        "min_text_contrast": 4.5,
+        "rarity": {
+          "absolute": {
+            "fill": "#A070D6",
+            "glow": "#A070D644",
+            "label": "Absolute",
+            "stroke": "#341A45"
+          },
+          "common": {
+            "fill": "#B9C0CC",
+            "glow": "#00000000",
+            "label": "Common",
+            "stroke": "#2B303B"
+          },
+          "cosmic": {
+            "fill": "#E266D9",
+            "glow": "#E266D944",
+            "label": "Cosmic",
+            "stroke": "#4B0F4B"
+          },
+          "divine": {
+            "fill": "#F8EC78",
+            "glow": "#F8EC7855",
+            "label": "Divine",
+            "stroke": "#5A5112"
+          },
+          "epic": {
+            "fill": "#C356E0",
+            "glow": "#C356E044",
+            "label": "Epic",
+            "stroke": "#4A1A5C"
+          },
+          "eternal": {
+            "fill": "#722420",
+            "glow": "#72242044",
+            "label": "Eternal",
+            "stroke": "#2E0B08"
+          },
+          "godlike": {
+            "fill": "#F4E6E5",
+            "glow": "#F4E6E544",
+            "label": "Godlike",
+            "stroke": "#4B3A3A"
+          },
+          "immortal": {
+            "fill": "#C0392B",
+            "glow": "#C0392B44",
+            "label": "Immortal",
+            "stroke": "#3B0F08"
+          },
+          "legendary": {
+            "fill": "#FBCC48",
+            "glow": "#FBCC4855",
+            "label": "Legendary",
+            "stroke": "#5A3D05"
+          },
+          "mythic": {
+            "fill": "#F90107",
+            "glow": "#F9010744",
+            "label": "Mythic",
+            "stroke": "#4A0B06"
+          },
+          "mythical": {
+            "fill": "#82D3CD",
+            "glow": "#82D3CD44",
+            "label": "Mythical",
+            "stroke": "#0B3634"
+          },
+          "omniversal": {
+            "fill": "#EAEAEA",
+            "glow": "#EAEAEA44",
+            "label": "Omniversal",
+            "stroke": "#3A3A3A"
+          },
+          "primordial": {
+            "fill": "#314EA4",
+            "glow": "#314EA444",
+            "label": "Primordial",
+            "stroke": "#101C3D"
+          },
+          "rare": {
+            "fill": "#3E81ED",
+            "glow": "#3E81ED44",
+            "label": "Rare",
+            "stroke": "#12224A"
+          },
+          "uncommon": {
+            "fill": "#37E767",
+            "glow": "#37E76744",
+            "label": "Uncommon",
+            "stroke": "#123A1C"
+          }
+        },
+        "surface": "#0A0B10",
+        "surface_alt": "#262C35"
+      },
+      "sizing": {
+        "authored_viewport": [
+          1920,
+          1080
+        ],
+        "reference_viewport": [
+          1280,
+          720
+        ],
+        "dock_pill": {
+          "reference_px": [
+            150.0,
+            50.0
+          ],
+          "authored_px": [
+            225.0,
+            75.0
+          ]
+        },
+        "cta_stop": {
+          "reference_px": [
+            215.0,
+            75.0
+          ],
+          "authored_px": [
+            322.0,
+            112.0
+          ]
+        },
+        "cta_claim": {
+          "reference_px": [
+            220.0,
+            64.0
+          ],
+          "authored_px": [
+            330.0,
+            96.0
+          ]
+        },
+        "level_bar": {
+          "reference_px": [
+            675.0,
+            50.0
+          ],
+          "authored_px": [
+            1012.0,
+            75.0
+          ]
+        },
+        "ring_reference_px": [
+          6.0,
+          8.0
+        ],
+        "ring_authored_px": [
+          9.0,
+          12.0
+        ],
+        "source": "DESIGN-SYSTEM.md Reference-derived feel"
+      },
+      "icon_overhang": {
+        "desktop_px": 12.0,
+        "phone_px": 8.0,
+        "placement": "sibling",
+        "clipped": false
+      },
+      "surface_treatment": {
+        "top_gloss": {
+          "bottom": "#FFFFFF00",
+          "enabled": true,
+          "highlight_position": 0.5,
+          "rotation_deg": 90.0,
+          "top": "#FFFFFF"
+        },
+        "molded_plastic": true,
+        "depth_plate_color": "#08080A"
+      }
+    },
+    "ux": {
+      "layout": {
+        "hud_anchor": "top-center",
+        "hud_scale": 1.0,
+        "panel_padding_px": 16.0,
+        "safe_margin_px": 20.0,
+        "spacing_scale_px": [
+          2.0,
+          4.0,
+          6.0,
+          8.0,
+          12.0,
+          16.0,
+          24.0,
+          32.0,
+          48.0
+        ],
+        "zindex_behavior": "Sibling"
+      },
+      "scale": {
+        "hud_min_px": 32.0,
+        "ignore_gui_inset": true,
+        "min_element_ratio": 0.045,
+        "min_hit_px": 44.0,
+        "min_visual_px": 36.0,
+        "reference_viewport": [
+          1920,
+          1080
+        ],
+        "uiscale_by_viewport": {
+          "1280x720": 1.0,
+          "1920x1080": 1.0,
+          "390x844": 0.78,
+          "844x390": 0.78
+        }
+      },
+      "hit_floors": {
+        "min_hit_px": 44.0,
+        "min_visual_px": 36.0
+      },
+      "responsive_rules": {
+        "uiscale_by_viewport": {
+          "1280x720": 1.0,
+          "1920x1080": 1.0,
+          "390x844": 0.78,
+          "844x390": 0.78
+        },
+        "phone_scale": 0.78,
+        "literal_uiscale_allowed": false,
+        "source": "DESIGN-SYSTEM.md Composition rules"
+      }
+    },
+    "animation": {
+      "motion": {
+        "coverage_targets": {
+          "button": [
+            "hover",
+            "press"
+          ],
+          "counter": [
+            "counter_tick"
+          ],
+          "hero_cta": [
+            "idle_bob"
+          ],
+          "leaderboard_row": [
+            "hover"
+          ],
+          "modal": [
+            "modal_in",
+            "modal_out"
+          ],
+          "reward": [
+            "reveal_anticipation",
+            "reveal_flash",
+            "reveal_burst"
+          ],
+          "tab": [
+            "hover",
+            "press"
+          ]
+        },
+        "reduced_motion": false,
+        "tween": {
+          "badge_pop": {
+            "delay_s": 0.0,
+            "direction": "Out",
+            "duration_s": 0.2,
+            "from_scale": 0.8,
+            "overshoot": 2.4,
+            "position_delta_px": 0.0,
+            "rotation_deg": 0.0,
+            "style": "Back",
+            "to_scale": 1.15,
+            "to_transparency": 0.0
+          },
+          "card_flip": {
+            "delay_s": 0.0,
+            "direction": "Out",
+            "duration_s": 0.32,
+            "from_scale": 0.2,
+            "overshoot": 0.0,
+            "position_delta_px": 0.0,
+            "rotation_deg": 0.0,
+            "style": "Quad",
+            "to_scale": 1.0,
+            "to_transparency": 0.0
+          },
+          "chest_shake": {
+            "delay_s": 0.0,
+            "direction": "Out",
+            "duration_s": 0.25,
+            "from_scale": 1.0,
+            "overshoot": 0.0,
+            "position_delta_px": 0.0,
+            "rotation_deg": 3.0,
+            "style": "Sine",
+            "to_scale": 1.03,
+            "to_transparency": 0.0
+          },
+          "counter_punch": {
+            "delay_s": 0.0,
+            "direction": "Out",
+            "duration_s": 0.18,
+            "from_scale": 1.0,
+            "overshoot": 2.2,
+            "position_delta_px": 0.0,
+            "rotation_deg": 0.0,
+            "style": "Back",
+            "to_scale": 1.16,
+            "to_transparency": 0.0
+          },
+          "counter_tick": {
+            "delay_s": 0.0,
+            "direction": "Out",
+            "duration_s": 0.1,
+            "from_scale": 1.0,
+            "overshoot": 0.0,
+            "position_delta_px": 0.0,
+            "rotation_deg": 0.0,
+            "style": "Quad",
+            "to_scale": 1.08,
+            "to_transparency": 0.0
+          },
+          "hover": {
+            "delay_s": 0.0,
+            "direction": "Out",
+            "duration_s": 0.12,
+            "from_scale": 1.0,
+            "overshoot": 0.0,
+            "position_delta_px": 0.0,
+            "rotation_deg": 0.0,
+            "style": "Quad",
+            "to_scale": 1.06,
+            "to_transparency": 0.0
+          },
+          "idle_bob": {
+            "delay_s": 0.0,
+            "direction": "Out",
+            "duration_s": 1.6,
+            "from_scale": 1.0,
+            "overshoot": 0.0,
+            "position_delta_px": 0.0,
+            "rotation_deg": 0.0,
+            "style": "Sine",
+            "to_scale": 1.0,
+            "to_transparency": 0.0
+          },
+          "idle_spin": {
+            "delay_s": 0.0,
+            "direction": "Out",
+            "duration_s": 3.0,
+            "from_scale": 1.0,
+            "overshoot": 0.0,
+            "position_delta_px": 0.0,
+            "rotation_deg": 0.0,
+            "style": "Sine",
+            "to_scale": 1.0,
+            "to_transparency": 0.0
+          },
+          "income_pop": {
+            "delay_s": 0.0,
+            "direction": "Out",
+            "duration_s": 0.45,
+            "from_scale": 1.0,
+            "overshoot": 0.0,
+            "position_delta_px": 70.0,
+            "rotation_deg": 0.0,
+            "style": "Quad",
+            "to_scale": 1.12,
+            "to_transparency": 0.9
+          },
+          "modal_in": {
+            "delay_s": 0.0,
+            "direction": "Out",
+            "duration_s": 0.22,
+            "from_scale": 0.86,
+            "overshoot": 1.7,
+            "position_delta_px": 0.0,
+            "rotation_deg": 0.0,
+            "style": "Back",
+            "to_scale": 1.0,
+            "to_transparency": 0.0
+          },
+          "modal_out": {
+            "delay_s": 0.0,
+            "direction": "Out",
+            "duration_s": 0.15,
+            "from_scale": 1.0,
+            "overshoot": 0.0,
+            "position_delta_px": 0.0,
+            "rotation_deg": 0.0,
+            "style": "Quad",
+            "to_scale": 0.92,
+            "to_transparency": 1.0
+          },
+          "panel_slide": {
+            "delay_s": 0.0,
+            "direction": "Out",
+            "duration_s": 0.22,
+            "from_scale": 1.0,
+            "overshoot": 0.0,
+            "position_delta_px": 0.0,
+            "rotation_deg": 0.0,
+            "style": "Quad",
+            "to_scale": 1.0,
+            "to_transparency": 0.0
+          },
+          "press": {
+            "delay_s": 0.0,
+            "direction": "Out",
+            "duration_s": 0.1,
+            "from_scale": 1.0,
+            "overshoot": 1.7,
+            "position_delta_px": 0.0,
+            "rotation_deg": 0.0,
+            "style": "Back",
+            "to_scale": 0.94,
+            "to_transparency": 0.0
+          },
+          "rarity_beam": {
+            "delay_s": 0.12,
+            "direction": "Out",
+            "duration_s": 0.9,
+            "from_scale": 0.6,
+            "overshoot": 0.0,
+            "position_delta_px": 0.0,
+            "rotation_deg": 0.0,
+            "style": "Sine",
+            "to_scale": 1.25,
+            "to_transparency": 0.0
+          },
+          "reveal_anticipation": {
+            "delay_s": 0.0,
+            "direction": "Out",
+            "duration_s": 0.28,
+            "from_scale": 1.0,
+            "overshoot": 0.0,
+            "position_delta_px": 0.0,
+            "rotation_deg": 0.0,
+            "style": "Quad",
+            "to_scale": 1.05,
+            "to_transparency": 0.0
+          },
+          "reveal_burst": {
+            "delay_s": 0.0,
+            "direction": "Out",
+            "duration_s": 0.55,
+            "from_scale": 0.4,
+            "overshoot": 2.6,
+            "position_delta_px": 0.0,
+            "rotation_deg": 0.0,
+            "style": "Back",
+            "to_scale": 1.0,
+            "to_transparency": 0.0
+          },
+          "reveal_flash": {
+            "delay_s": 0.0,
+            "direction": "Out",
+            "duration_s": 0.1,
+            "from_scale": 1.0,
+            "overshoot": 0.0,
+            "position_delta_px": 0.0,
+            "rotation_deg": 0.0,
+            "style": "Quad",
+            "to_scale": 1.25,
+            "to_transparency": 0.0
+          },
+          "toast": {
+            "delay_s": 0.0,
+            "direction": "Out",
+            "duration_s": 0.2,
+            "from_scale": 0.9,
+            "overshoot": 1.8,
+            "position_delta_px": 0.0,
+            "rotation_deg": 0.0,
+            "style": "Back",
+            "to_scale": 1.0,
+            "to_transparency": 0.0
+          }
+        }
+      }
+    },
+    "model3d": {
+      "model3d": {
+        "max_axis_aligned_face_ratio": 0.9,
+        "max_hull_aabb_ratio": 0.92,
+        "max_roughness": 0.85,
+        "min_bevel_ratio": 0.05,
+        "min_connected_components": 2,
+        "min_hull_aabb_ratio": 0.05,
+        "min_silhouette_variance": 0.04,
+        "min_specular": 0.1,
+        "min_triangles": 96,
+        "min_unique_normals": 14,
+        "min_vertices": 64,
+        "target_roughness": 0.55,
+        "target_specular": 0.35,
+        "texels_per_unit": 512.0,
+        "turntable_angles": [
+          0,
+          45,
+          90,
+          135,
+          180,
+          225,
+          270,
+          315
+        ],
+        "world_lighting": {
+          "ambient": 0.55,
+          "fill": 0.5,
+          "fog_density": 0.0,
+          "key": 1.1,
+          "key_fill_ratio": 2.2,
+          "mood": "bright-cartoon",
+          "rim": 0.35
+        }
+      }
+    },
+    "map": {
+      "map": {
+        "world_lighting": {
+          "ambient": 0.55,
+          "fill": 0.5,
+          "fog_density": 0.0,
+          "key": 1.1,
+          "key_fill_ratio": 2.2,
+          "mood": "bright-cartoon",
+          "rim": 0.35
+        },
+        "palette_family": {
+          "ground": "green",
+          "path": "cyan",
+          "tile": "magenta",
+          "sky": "blue"
+        },
+        "prop_silhouettes": [
+          "chunky",
+          "simple",
+          "strong dark outlines",
+          "wooden treadmill",
+          "kiosks",
+          "boards"
+        ],
+        "particle_language": "large additive yellow-white particles",
+        "ui_over_particles": true,
+        "source": "DESIGN-SYSTEM.md Map / 3D language"
+      }
+    },
+    "references": {
+      "count": 29,
+      "references": [
+        {
+          "features": {
+            "dark_ratio": 0.534,
+            "dominant_hexes": [
+              "#010103",
+              "#030416",
+              "#010527",
+              "#020737",
+              "#030946",
+              "#011667"
+            ],
+            "edge_density": 0.049,
+            "height": 432,
+            "kind": "thumbnail",
+            "light_ratio": 0.02,
+            "max_contrast_ratio": 21.0,
+            "mean_luminance": 0.188,
+            "mean_saturation": 0.827,
+            "notes": [
+              "Storefront thumbnail 1 - '1 in 998,949,999,435' rainbow-gradient headline, black outline, blue horror pack art."
+            ],
+            "p95_saturation": 1.0,
+            "text_chars_hint": 0,
+            "width": 767
+          },
+          "kind": "thumbnail",
+          "sha256": "587b79cb50e23dacbf8d2cbf2d076cbdbd8cffed5f2c3a727717378acd4ad572",
+          "source": "user",
+          "uri": "refs/10701622575/thumb_1.png"
+        },
+        {
+          "features": {
+            "dark_ratio": 0.289,
+            "dominant_hexes": [
+              "#030201",
+              "#FCFCF9",
+              "#FCB702",
+              "#FBC702",
+              "#371604",
+              "#FCD703"
+            ],
+            "edge_density": 0.063,
+            "height": 432,
+            "kind": "thumbnail",
+            "light_ratio": 0.2,
+            "max_contrast_ratio": 21.0,
+            "mean_luminance": 0.417,
+            "mean_saturation": 0.792,
+            "notes": [
+              "Storefront thumbnail 2."
+            ],
+            "p95_saturation": 1.0,
+            "text_chars_hint": 0,
+            "width": 766
+          },
+          "kind": "thumbnail",
+          "sha256": "709df2f3a4a66859148f8d1050cb240deb8580a817e1c167202836cfdac082e8",
+          "source": "user",
+          "uri": "refs/10701622575/thumb_2.png"
+        },
+        {
+          "features": {
+            "dark_ratio": 0.348,
+            "dominant_hexes": [
+              "#020103",
+              "#FAFAFC",
+              "#040617",
+              "#060A26",
+              "#051537",
+              "#FCC8A7"
+            ],
+            "edge_density": 0.049,
+            "height": 432,
+            "kind": "thumbnail",
+            "light_ratio": 0.064,
+            "max_contrast_ratio": 21.0,
+            "mean_luminance": 0.278,
+            "mean_saturation": 0.63,
+            "notes": [
+              "Storefront thumbnail 3 - twin-odds headline."
+            ],
+            "p95_saturation": 1.0,
+            "text_chars_hint": 0,
+            "width": 767
+          },
+          "kind": "thumbnail",
+          "sha256": "f72989181cf9593cac2a7772ef0b3bd049360db8f949faba7414a237129b7066",
+          "source": "user",
+          "uri": "refs/10701622575/thumb_3.png"
+        },
+        {
+          "features": {
+            "dark_ratio": 0.42,
+            "dominant_hexes": [
+              "#050203",
+              "#F90404",
+              "#FCFAFA",
+              "#270306",
+              "#370206",
+              "#470206"
+            ],
+            "edge_density": 0.046,
+            "height": 432,
+            "kind": "thumbnail",
+            "light_ratio": 0.063,
+            "max_contrast_ratio": 21.0,
+            "mean_luminance": 0.246,
+            "mean_saturation": 0.728,
+            "notes": [
+              "Storefront thumbnail 4."
+            ],
+            "p95_saturation": 1.0,
+            "text_chars_hint": 0,
+            "width": 767
+          },
+          "kind": "thumbnail",
+          "sha256": "19ccbe6a1ca40c775f3436411ab859e35c1d9ead2973e8a0ee9b8323f349b769",
+          "source": "user",
+          "uri": "refs/10701622575/thumb_4.png"
+        },
+        {
+          "features": {
+            "dark_ratio": 0.411,
+            "dominant_hexes": [
+              "#030203",
+              "#FAFBFB",
+              "#181417",
+              "#FCD5C9",
+              "#FAC6B7",
+              "#F4B7A7"
+            ],
+            "edge_density": 0.068,
+            "height": 432,
+            "kind": "thumbnail",
+            "light_ratio": 0.076,
+            "max_contrast_ratio": 21.0,
+            "mean_luminance": 0.281,
+            "mean_saturation": 0.588,
+            "notes": [
+              "Storefront thumbnail 5."
+            ],
+            "p95_saturation": 1.0,
+            "text_chars_hint": 0,
+            "width": 767
+          },
+          "kind": "thumbnail",
+          "sha256": "68d13a621673c5af0edb918df9bb7734645a2a01b2cae7d4fa2b045a5ef7c235",
+          "source": "user",
+          "uri": "refs/10701622575/thumb_5.png"
+        },
+        {
+          "features": {
+            "dark_ratio": 0.426,
+            "dominant_hexes": [
+              "#040101",
+              "#160101",
+              "#570205",
+              "#670206",
+              "#770207",
+              "#470203"
+            ],
+            "edge_density": 0.032,
+            "height": 432,
+            "kind": "thumbnail",
+            "light_ratio": 0.029,
+            "max_contrast_ratio": 21.0,
+            "mean_luminance": 0.169,
+            "mean_saturation": 0.784,
+            "notes": [
+              "Storefront thumbnail 6."
+            ],
+            "p95_saturation": 1.0,
+            "text_chars_hint": 0,
+            "width": 767
+          },
+          "kind": "thumbnail",
+          "sha256": "76773aff979e36f1f310252139f1c78bf055ce0b0786c25bedc227ba157b568e",
+          "source": "user",
+          "uri": "refs/10701622575/thumb_6.png"
+        },
+        {
+          "features": {
+            "dark_ratio": 0.287,
+            "dominant_hexes": [
+              "#030403",
+              "#2B8417",
+              "#348916",
+              "#358A09",
+              "#FDFCFD",
+              "#328926"
+            ],
+            "edge_density": 0.04,
+            "height": 480,
+            "kind": "screenshot",
+            "light_ratio": 0.034,
+            "max_contrast_ratio": 21.0,
+            "mean_luminance": 0.188,
+            "mean_saturation": 0.609,
+            "notes": [
+              "Auras shop - magenta header, gear icon, rarity cards (Rare/Epic/Legendary), green speed multipliers, dual Cash/Robux buttons."
+            ],
+            "p95_saturation": 1.0,
+            "text_chars_hint": 0,
+            "width": 854
+          },
+          "kind": "screenshot",
+          "sha256": "303816f6a4c02f0059ebc037cf344e30ccb7117b57ce9f79b42e60564bd7d194",
+          "source": "user",
+          "uri": "refs/teardowns/10701622575/screenshots/auras_shop_modal_303816f6.png"
+        },
+        {
+          "features": {
+            "dark_ratio": 0.367,
+            "dominant_hexes": [
+              "#040403",
+              "#2A8317",
+              "#7C4916",
+              "#348816",
+              "#171617",
+              "#86521B"
+            ],
+            "edge_density": 0.036,
+            "height": 480,
+            "kind": "screenshot",
+            "light_ratio": 0.018,
+            "max_contrast_ratio": 21.0,
+            "mean_luminance": 0.145,
+            "mean_saturation": 0.553,
+            "notes": [
+              "Coaches shop - steel header, NEW STOCK IN 0:08 restock badge, IN STOCK counters, Cash/Robux dual buttons, Top Money / Top Time courtyard boards."
+            ],
+            "p95_saturation": 1.0,
+            "text_chars_hint": 0,
+            "width": 854
+          },
+          "kind": "screenshot",
+          "sha256": "cb54d59f46ae8d03f951ed1666ca3b832a742d22c2bfffb5af014a487bd94108",
+          "source": "user",
+          "uri": "refs/teardowns/10701622575/screenshots/coaches_shop_modal_cb54d59f.png"
+        },
+        {
+          "features": {
+            "dark_ratio": 0.688,
+            "dominant_hexes": [
+              "#0C0C15",
+              "#040406",
+              "#151517",
+              "#0D1015",
+              "#122804",
+              "#272627"
+            ],
+            "edge_density": 0.042,
+            "height": 360,
+            "kind": "screenshot",
+            "light_ratio": 0.021,
+            "max_contrast_ratio": 21.0,
+            "mean_luminance": 0.105,
+            "mean_saturation": 0.535,
+            "notes": [
+              "Dungeons lobby - blue-to-violet header, green Enter CTA, REWARDS drop-rate grid."
+            ],
+            "p95_saturation": 1.0,
+            "text_chars_hint": 0,
+            "width": 640
+          },
+          "kind": "screenshot",
+          "sha256": "79e723311e293329bced6cacaa6a12a9b3e83446b149abc6e61276cc8c7f250a",
+          "source": "user",
+          "uri": "refs/teardowns/10701622575/screenshots/dungeon_lobby_modal_79e72331.png"
+        },
+        {
+          "features": {
+            "dark_ratio": 0.678,
+            "dominant_hexes": [
+              "#0D0D15",
+              "#060607",
+              "#131417",
+              "#0E1015",
+              "#110D16",
+              "#122805"
+            ],
+            "edge_density": 0.049,
+            "height": 360,
+            "kind": "screenshot",
+            "light_ratio": 0.016,
+            "max_contrast_ratio": 21.0,
+            "mean_luminance": 0.108,
+            "mean_saturation": 0.5,
+            "notes": [
+              "Dungeon squad - TEAM POWER, 4 squad slots, YOUR UNITS grid with IN TEAM overlay."
+            ],
+            "p95_saturation": 1.0,
+            "text_chars_hint": 0,
+            "width": 640
+          },
+          "kind": "screenshot",
+          "sha256": "d32036f9ede3e1b1888e851077bedee82cc7b7b95a354a2f6f67f4ddbdd2a281",
+          "source": "user",
+          "uri": "refs/teardowns/10701622575/screenshots/dungeon_team_modal_d32036f9.png"
+        },
+        {
+          "features": {
+            "dark_ratio": 0.365,
+            "dominant_hexes": [
+              "#020101",
+              "#170403",
+              "#C99535",
+              "#270502",
+              "#370301",
+              "#B86725"
+            ],
+            "edge_density": 0.059,
+            "height": 480,
+            "kind": "screenshot",
+            "light_ratio": 0.055,
+            "max_contrast_ratio": 21.0,
+            "mean_luminance": 0.241,
+            "mean_saturation": 0.619,
+            "notes": [
+              "INFINITY CASTLE combat - wave header, 8 HIT combo counter, AUTO: OFF steel pill, ULT deck, YOUR TEAM HP bars, GODLIKE+ PITY bar."
+            ],
+            "p95_saturation": 1.0,
+            "text_chars_hint": 0,
+            "width": 854
+          },
+          "kind": "screenshot",
+          "sha256": "5989d5fe63287eafade9323b3e2be3183642470c2b89a0d24eff9455a5bb92ca",
+          "source": "user",
+          "uri": "refs/teardowns/10701622575/screenshots/dungeon_wave_combat_5989d5fe.png"
+        },
+        {
+          "features": {
+            "dark_ratio": 0.669,
+            "dominant_hexes": [
+              "#042001",
+              "#343434",
+              "#040604",
+              "#0C0C15",
+              "#041D00",
+              "#2C1501"
+            ],
+            "edge_density": 0.026,
+            "height": 360,
+            "kind": "screenshot",
+            "light_ratio": 0.012,
+            "max_contrast_ratio": 21.0,
+            "mean_luminance": 0.083,
+            "mean_saturation": 0.582,
+            "notes": [
+              "Grades reroll - violet header, 100-gem roll button, red Auto Roll CTA, right-hand multiplier odds ladder."
+            ],
+            "p95_saturation": 1.0,
+            "text_chars_hint": 0,
+            "width": 640
+          },
+          "kind": "screenshot",
+          "sha256": "d01e73317d9e59f853e213cd77c837095b00a640f41e984a64da60c7ebf19401",
+          "source": "user",
+          "uri": "refs/teardowns/10701622575/screenshots/grades_reroll_modal_d01e7331.png"
+        },
+        {
+          "features": {
+            "dark_ratio": 0.525,
+            "dominant_hexes": [
+              "#070202",
+              "#272527",
+              "#180503",
+              "#161317",
+              "#0E1015",
+              "#664919"
+            ],
+            "edge_density": 0.031,
+            "height": 480,
+            "kind": "screenshot",
+            "light_ratio": 0.016,
+            "max_contrast_ratio": 21.0,
+            "mean_luminance": 0.121,
+            "mean_saturation": 0.572,
+            "notes": [
+              "Inventory GEARS tab - 5-column rarity-framed gear grid with stack counters."
+            ],
+            "p95_saturation": 1.0,
+            "text_chars_hint": 0,
+            "width": 854
+          },
+          "kind": "screenshot",
+          "sha256": "dee36f805dee28bcfb7c4a0f5091b05831f7cf90f4748ada41159c3ef3e91f41",
+          "source": "user",
+          "uri": "refs/teardowns/10701622575/screenshots/inventory_gears_modal_dee36f80.png"
+        },
+        {
+          "features": {
+            "dark_ratio": 0.497,
+            "dominant_hexes": [
+              "#080202",
+              "#131216",
+              "#170604",
+              "#66471A",
+              "#272628",
+              "#250603"
+            ],
+            "edge_density": 0.037,
+            "height": 480,
+            "kind": "screenshot",
+            "light_ratio": 0.012,
+            "max_contrast_ratio": 21.0,
+            "mean_luminance": 0.127,
+            "mean_saturation": 0.614,
+            "notes": [
+              "Inventory ITEMS tab - 5 icon tabs, green gradient header, backpack icon, orange X, rarity-stroked square tiles, stack counts, dark hover tooltip."
+            ],
+            "p95_saturation": 1.0,
+            "text_chars_hint": 0,
+            "width": 854
+          },
+          "kind": "screenshot",
+          "sha256": "7f6e9bf7cad8f18a3d339d1f397518ea89a852c093668f02729bea161a1f93a5",
+          "source": "user",
+          "uri": "refs/teardowns/10701622575/screenshots/inventory_items_modal_7f6e9bf7.png"
+        },
+        {
+          "features": {
+            "dark_ratio": 0.296,
+            "dominant_hexes": [
+              "#030303",
+              "#379204",
+              "#484A34",
+              "#645C48",
+              "#369449",
+              "#123102"
+            ],
+            "edge_density": 0.011,
+            "height": 1440,
+            "kind": "screenshot",
+            "light_ratio": 0.022,
+            "max_contrast_ratio": 21.0,
+            "mean_luminance": 0.166,
+            "mean_saturation": 0.487,
+            "notes": [
+              "Live Sober capture - Daily Rewards modal + full HUD: top-right TRADE/DAILY/CODES/TITLES pills, top-right PlayerList, bottom-left Speed/Cash/Friend-Boost counters, bottom-right buff row + Night/Weather timer."
+            ],
+            "p95_saturation": 0.967,
+            "text_chars_hint": 0,
+            "width": 3440
+          },
+          "kind": "screenshot",
+          "sha256": "ae1a4b7d77fb8d88e24d9af2d8453271bd69a75dbd9ad3ef572089b257e0c45e",
+          "source": "user",
+          "uri": "refs/teardowns/10701622575/screenshots/live_sober_hud_daily_ae1a4b7d.png"
+        },
+        {
+          "features": {
+            "dark_ratio": 0.414,
+            "dominant_hexes": [
+              "#358B0B",
+              "#133D1D",
+              "#88531B",
+              "#388C12",
+              "#14421D",
+              "#44921A"
+            ],
+            "edge_density": 0.032,
+            "height": 360,
+            "kind": "screenshot",
+            "light_ratio": 0.016,
+            "max_contrast_ratio": 21.0,
+            "mean_luminance": 0.151,
+            "mean_saturation": 0.634,
+            "notes": [
+              "Merge Machine - pale-blue header, 2 blue '+' input slots, black '?' output slot, steel '2 Left' button."
+            ],
+            "p95_saturation": 1.0,
+            "text_chars_hint": 0,
+            "width": 640
+          },
+          "kind": "screenshot",
+          "sha256": "f83a999d8915ea080ade2ebca016acfc15b8784d7d28ea870270968d875aa6c1",
+          "source": "user",
+          "uri": "refs/teardowns/10701622575/screenshots/merge_machine_modal_f83a999d.png"
+        },
+        {
+          "features": {
+            "dark_ratio": 0.451,
+            "dominant_hexes": [
+              "#030403",
+              "#358816",
+              "#2B8216",
+              "#7A4818",
+              "#FDFCFD",
+              "#35890A"
+            ],
+            "edge_density": 0.032,
+            "height": 480,
+            "kind": "screenshot",
+            "light_ratio": 0.031,
+            "max_contrast_ratio": 21.0,
+            "mean_luminance": 0.14,
+            "mean_saturation": 0.552,
+            "notes": [
+              "Mutate Machine picker - pink-to-purple gradient header, DNA icon, KG weight badges, x-count chips, character names."
+            ],
+            "p95_saturation": 1.0,
+            "text_chars_hint": 0,
+            "width": 854
+          },
+          "kind": "screenshot",
+          "sha256": "7eaaef797261cfc1892fb9db52971d232403a18d0f5f82f66acc2225084f1cfa",
+          "source": "user",
+          "uri": "refs/teardowns/10701622575/screenshots/mutate_machine_picker_7eaaef79.png"
+        },
+        {
+          "features": {
+            "dark_ratio": 0.426,
+            "dominant_hexes": [
+              "#021636",
+              "#010302",
+              "#012A84",
+              "#073788",
+              "#2B8607",
+              "#328A08"
+            ],
+            "edge_density": 0.033,
+            "height": 480,
+            "kind": "screenshot",
+            "light_ratio": 0.026,
+            "max_contrast_ratio": 21.0,
+            "mean_luminance": 0.174,
+            "mean_saturation": 0.692,
+            "notes": [
+              "Offline Cash - green gradient header, huge outlined cash readout, green CLAIM! CTA, purple 2x Robux CTA."
+            ],
+            "p95_saturation": 1.0,
+            "text_chars_hint": 0,
+            "width": 854
+          },
+          "kind": "screenshot",
+          "sha256": "4cbfca0b76b7992d8ed026ddcd3194c0178fb87551cd06b96a7c3500685150d8",
+          "source": "user",
+          "uri": "refs/teardowns/10701622575/screenshots/offline_cash_modal_4cbfca0b.png"
+        },
+        {
+          "features": {
+            "dark_ratio": 0.092,
+            "dominant_hexes": [
+              "#3B77FA",
+              "#437BFC",
+              "#4583FD",
+              "#FBFCFC",
+              "#1757FB",
+              "#3B85FC"
+            ],
+            "edge_density": 0.042,
+            "height": 480,
+            "kind": "screenshot",
+            "light_ratio": 0.08,
+            "max_contrast_ratio": 21.0,
+            "mean_luminance": 0.32,
+            "mean_saturation": 0.651,
+            "notes": [
+              "Pack-open reveal - floating rarity name, 1 IN 5K odds, unit name, green $/s and +$X income popup, Place prompt."
+            ],
+            "p95_saturation": 1.0,
+            "text_chars_hint": 0,
+            "width": 854
+          },
+          "kind": "screenshot",
+          "sha256": "e1464e46080ec004401d26475867fceff429008127446f66a96fd9cec2a5bab8",
+          "source": "user",
+          "uri": "refs/teardowns/10701622575/screenshots/pack_open_reveal_e1464e46.png"
+        },
+        {
+          "features": {
+            "dark_ratio": 0.505,
+            "dominant_hexes": [
+              "#040604",
+              "#091A03",
+              "#143406",
+              "#2B8217",
+              "#161B03",
+              "#34880A"
+            ],
+            "edge_density": 0.034,
+            "height": 480,
+            "kind": "screenshot",
+            "light_ratio": 0.035,
+            "max_contrast_ratio": 21.0,
+            "mean_luminance": 0.15,
+            "mean_saturation": 0.659,
+            "notes": [
+              "Rebirth modal - pink-to-red header, LEVEL UP! crest, Mythical + x1.5 Cash reward cards, red reset warning, speed progress bar, grey LOCKED button."
+            ],
+            "p95_saturation": 1.0,
+            "text_chars_hint": 0,
+            "width": 854
+          },
+          "kind": "screenshot",
+          "sha256": "2d071a1fd738d75a18368ccf0919b06e99b83b34d54a9eaf011473ec07cac2a1",
+          "source": "user",
+          "uri": "refs/teardowns/10701622575/screenshots/rebirth_modal_2d071a1f.png"
+        },
+        {
+          "features": {
+            "dark_ratio": 0.097,
+            "dominant_hexes": [
+              "#E5F6FD",
+              "#D9F4FD",
+              "#FBFCFC",
+              "#54DA26",
+              "#59E626",
+              "#54DA17"
+            ],
+            "edge_density": 0.043,
+            "height": 480,
+            "kind": "screenshot",
+            "light_ratio": 0.185,
+            "max_contrast_ratio": 21.0,
+            "mean_luminance": 0.473,
+            "mean_saturation": 0.61,
+            "notes": [
+              "Safe Zone - Speed Treadmill, magenta Stop CTA, left dock (X2 SPEED/REBIRTH/SHOP), right dock (PACK/UNITS), Level 62 / 109-656."
+            ],
+            "p95_saturation": 1.0,
+            "text_chars_hint": 0,
+            "width": 854
+          },
+          "kind": "screenshot",
+          "sha256": "189b17d3a7744619b470c336d77837986b7baae38f649bed5bd97c2d473ece05",
+          "source": "user",
+          "uri": "refs/teardowns/10701622575/screenshots/safe_zone_treadmill_189b17d3.png"
+        },
+        {
+          "features": {
+            "dark_ratio": 0.027,
+            "dominant_hexes": [
+              "#D7EAF5",
+              "#B54A24",
+              "#C7B4BA",
+              "#B99AA4",
+              "#BA5429",
+              "#C5BAC4"
+            ],
+            "edge_density": 0.008,
+            "height": 480,
+            "kind": "screenshot",
+            "light_ratio": 0.035,
+            "max_contrast_ratio": 21.0,
+            "mean_luminance": 0.399,
+            "mean_saturation": 0.311,
+            "notes": [
+              "Steal Domain chase - red RUN!! banner, ENEMY 125 STUDS AWAY strip, magenta Drop Pack pill."
+            ],
+            "p95_saturation": 0.823,
+            "text_chars_hint": 0,
+            "width": 854
+          },
+          "kind": "screenshot",
+          "sha256": "0758198e8f74ae69e50b87393a449d22b2a7853c51d4af190da32da856707e33",
+          "source": "user",
+          "uri": "refs/teardowns/10701622575/screenshots/steal_domain_chase_0758198e.png"
+        },
+        {
+          "features": {
+            "dark_ratio": 0.812,
+            "dominant_hexes": [
+              "#0E0E0E",
+              "#212121",
+              "#080D15",
+              "#181718",
+              "#FE7A68",
+              "#F5A726"
+            ],
+            "edge_density": 0.017,
+            "height": 720,
+            "kind": "video_frame",
+            "light_ratio": 0.006,
+            "max_contrast_ratio": 21.0,
+            "mean_luminance": 0.092,
+            "mean_saturation": 0.211,
+            "notes": [
+              "Index tier list frame 1 - ABSOLUTE / GODLIKE / PRIMORDIAL / ETERNAL / OMNIVERSAL / DIVINE tier plates."
+            ],
+            "p95_saturation": 0.636,
+            "text_chars_hint": 0,
+            "width": 1280
+          },
+          "kind": "video_frame",
+          "sha256": "1e21b1b995e6f7be2d6825fba3e6a41196a932221f0a77f5befbf2cad1314606",
+          "source": "user",
+          "uri": "refs/teardowns/10701622575/screenshots/yt_jKXXRDxSb1s_01.png"
+        },
+        {
+          "features": {
+            "dark_ratio": 0.787,
+            "dominant_hexes": [
+              "#202020",
+              "#0E0E0E",
+              "#080D15",
+              "#181718",
+              "#F2C228",
+              "#F5A627"
+            ],
+            "edge_density": 0.016,
+            "height": 720,
+            "kind": "video_frame",
+            "light_ratio": 0.007,
+            "max_contrast_ratio": 21.0,
+            "mean_luminance": 0.109,
+            "mean_saturation": 0.235,
+            "notes": [
+              "Index tier list frame 2 - same ladder, higher tiers."
+            ],
+            "p95_saturation": 0.841,
+            "text_chars_hint": 0,
+            "width": 1280
+          },
+          "kind": "video_frame",
+          "sha256": "a22ebfc4e96179ee34ecb4739cbae8f1de304a3cace9ed0cf6f5c80cbbfb4593",
+          "source": "user",
+          "uri": "refs/teardowns/10701622575/screenshots/yt_jKXXRDxSb1s_02.png"
+        },
+        {
+          "features": {
+            "dark_ratio": 0.806,
+            "dominant_hexes": [
+              "#202020",
+              "#0E0E0E",
+              "#080D15",
+              "#181818",
+              "#F1C329",
+              "#F5A727"
+            ],
+            "edge_density": 0.012,
+            "height": 720,
+            "kind": "video_frame",
+            "light_ratio": 0.006,
+            "max_contrast_ratio": 21.0,
+            "mean_luminance": 0.091,
+            "mean_saturation": 0.229,
+            "notes": [
+              "Index tier list frame 3 - IMMORTAL / ABSOLUTE / GODLIKE / PRIMORDIAL / ETERNAL / OMNIVERSAL."
+            ],
+            "p95_saturation": 0.741,
+            "text_chars_hint": 0,
+            "width": 1280
+          },
+          "kind": "video_frame",
+          "sha256": "11c26fd96e51612921e9db09202f4dd34d109f9ba2a2726a7f8d5a815a57d533",
+          "source": "user",
+          "uri": "refs/teardowns/10701622575/screenshots/yt_jKXXRDxSb1s_03.png"
+        },
+        {
+          "features": {
+            "dark_ratio": 0.856,
+            "dominant_hexes": [
+              "#0E0E0E",
+              "#202021",
+              "#080C15",
+              "#181818",
+              "#C456E0",
+              "#3E81ED"
+            ],
+            "edge_density": 0.011,
+            "height": 720,
+            "kind": "video_frame",
+            "light_ratio": 0.001,
+            "max_contrast_ratio": 21.0,
+            "mean_luminance": 0.06,
+            "mean_saturation": 0.212,
+            "notes": [
+              "Index tier list frame 4 - COSMIC / MYTHICAL / LEGENDARY / EPIC / RARE plates and holo item frames."
+            ],
+            "p95_saturation": 0.636,
+            "text_chars_hint": 0,
+            "width": 1280
+          },
+          "kind": "video_frame",
+          "sha256": "2f0b7d73ac357d90cf84f5d9878e13deeffe85b518fa8b811ff0be713e1113a9",
+          "source": "user",
+          "uri": "refs/teardowns/10701622575/screenshots/yt_jKXXRDxSb1s_04.png"
+        },
+        {
+          "features": {
+            "dark_ratio": 0.192,
+            "dominant_hexes": [
+              "#147A01",
+              "#ECECEB",
+              "#010101",
+              "#0A7600",
+              "#188802",
+              "#249606"
+            ],
+            "edge_density": 0.026,
+            "height": 720,
+            "kind": "video_frame",
+            "light_ratio": 0.064,
+            "max_contrast_ratio": 21.0,
+            "mean_luminance": 0.278,
+            "mean_saturation": 0.722,
+            "notes": [
+              "Guide video frame 1 - Safe Zone HUD."
+            ],
+            "p95_saturation": 1.0,
+            "text_chars_hint": 0,
+            "width": 1280
+          },
+          "kind": "video_frame",
+          "sha256": "42573d44af90a65dac6a1e21b8ba177f73404cb62a85628807f25be8d9b814c7",
+          "source": "user",
+          "uri": "refs/teardowns/10701622575/screenshots/yt_s0Tw1mWseNU_01.png"
+        },
+        {
+          "features": {
+            "dark_ratio": 0.102,
+            "dominant_hexes": [
+              "#E5F7FD",
+              "#D9F3FC",
+              "#FAFCFC",
+              "#55DA17",
+              "#010101",
+              "#55DB26"
+            ],
+            "edge_density": 0.03,
+            "height": 720,
+            "kind": "video_frame",
+            "light_ratio": 0.18,
+            "max_contrast_ratio": 21.0,
+            "mean_luminance": 0.481,
+            "mean_saturation": 0.633,
+            "notes": [
+              "Guide video frame 2 - full HUD at 1280x720: magenta level bar, Games pill, left dock X2 SPEED/REBIRTH/SHOP, Stop button, bottom counters, buff row."
+            ],
+            "p95_saturation": 0.987,
+            "text_chars_hint": 0,
+            "width": 1280
+          },
+          "kind": "video_frame",
+          "sha256": "5dbfca451395f1ae2e5489f9ba251ac560abe2a98c68c829bc27498e75a89d92",
+          "source": "user",
+          "uri": "refs/teardowns/10701622575/screenshots/yt_s0Tw1mWseNU_02.png"
+        },
+        {
+          "features": {
+            "dark_ratio": 0.101,
+            "dominant_hexes": [
+              "#3B79F7",
+              "#4584FC",
+              "#FBFBFC",
+              "#E6F7FC",
+              "#427CF9",
+              "#003BF6"
+            ],
+            "edge_density": 0.021,
+            "height": 720,
+            "kind": "video_frame",
+            "light_ratio": 0.119,
+            "max_contrast_ratio": 21.0,
+            "mean_luminance": 0.331,
+            "mean_saturation": 0.652,
+            "notes": [
+              "Guide video frame 3 - Opening Luck board, floating rarity/income text."
+            ],
+            "p95_saturation": 1.0,
+            "text_chars_hint": 0,
+            "width": 1280
+          },
+          "kind": "video_frame",
+          "sha256": "c8f7c6fa28689b5920189eed5d41b806cf37d061a4f879d4a050f2feac9b5795",
+          "source": "user",
+          "uri": "refs/teardowns/10701622575/screenshots/yt_s0Tw1mWseNU_03.png"
+        }
+      ],
+      "provenance": {
+        "analyzer": "openro-taste-analyzer",
+        "analyzer_version": "openro-taste/1.39.0",
+        "deterministic": false,
+        "notes": [
+          "Taste DNA v2. Measured from 29 real reference images of 'Steal an Anime Pack' (Roblox place 133151378618377 / universe 10701622575): 6 storefront thumbnails, 16 in-game screenshots, 7 guide-video frames.",
+          "The previous design_doc entry (uri 'reference:steal-a-brainrot-family', all features 0.0, vision_backed=false) was removed. It was a prose description, not imagery, so it carried no measurable signal and the UI drifted generic.",
+          "Feature numbers were produced by /home/cayleb/Work/scratch/taste-audit/measure_refs.py, which re-implements measure_image() from openro-v1.40.0 src/taste/analyze.rs line-for-line (alpha>=32 visibility gate, sRGB->linear relative luminance, 4-bit colour buckets for dominant_hexes, even-row horizontal edge pairs with |dL|>0.22, p95 saturation over the first 200,000 visible pixels).",
+          "Cross-check: the same 29 references were ingested by the real Rust analyzer via POST /api/projects/steal-a-meme-pack/taste/analyze on openro-rs 1.39.1 (src/taste/analyze.rs and src/png_io.rs are byte-identical between v1.39.0 and v1.40.0). 29/29 references matched on every field - mean_luminance, mean_saturation, p95_saturation, dark_ratio, light_ratio, edge_density, max_contrast_ratio, width, height, dominant_hexes order, and sha256. Zero mismatches.",
+          "refs/teardowns/10701622575/screenshots/media_1..5.png are byte-identical duplicates of refs/10701622575/thumb_1..5.png (same sha256) and are therefore NOT listed as separate references; listing them would double-count the same pixels in the palette average.",
+          "Aggregate over the 29 references: mean_luminance 0.211, mean_saturation 0.566, p95_saturation 0.953, dark_ratio 0.430, light_ratio 0.050, edge_density 0.034, max_contrast_ratio 21.0.",
+          "IMPORTANT - the analyzer's own heuristic would degrade these tokens. With edge_density 0.034 (< 0.05) it sets stroke_px=1.0 and depth_px=4.0; with the union of 29 dominant_hexes it sets accent=#0A7600 and collapses every rarity tier except common onto the same green #60A659; and it takes reference_viewport from the largest image (3440x1440), which drives uiscale_by_viewport['1920x1080'] down to 0.558. The token values below were therefore set from the pixels and from direct reading of the reference frames, not from the analyzer's defaults. That run was verified live and is recorded in /home/cayleb/Work/scratch/taste-audit/crosscheck-analyze.json.",
+          "DURABILITY - what an analyze run destroys: analyze_route() merges the existing document with TasteDna::merge_from(), which replaces scale, typography, button_geometry, color, model3d, layout and overrides wholesale with analyzer-derived values, and overwrites every motion tween whose name also exists in the baseline (hover, press, modal_in, modal_out, counter_tick, counter_punch, reveal_anticipation, reveal_flash, reveal_burst, idle_bob, idle_spin, panel_slide, toast). It does NOT touch references (they are unioned by uri), provenance, motion.reduced_motion, or coverage_targets keys the analyzer does not define.",
+          "DURABILITY - the canonical copy of this document lives at ops/ui/taste.dna.canonical.json and the flat token table at ops/ui/steal-an-anime-pack.tokens.json. Neither is owned by the analyzer. Restore with: cp ops/ui/taste.dna.canonical.json taste.dna.json",
+          "DURABILITY - if an analyze run is required, POST the references array from /home/cayleb/Work/scratch/taste-audit/crosscheck-body.json together with the design_tokens block from ops/ui/taste.dna.canonical.json, then restore the canonical copy. The analyzer's design_tokens channel cannot carry every field (padding, hover_lift_px, layout.*, overrides.*, typography.shadow/weights/outline_px, color.min_text_contrast, rarity labels/glows and gradient.rotation_deg are not settable), so the restore step is mandatory.",
+          "COLOR - color.surface #121520 -> #0A0B10: measured modal bodies are near-black (mutate_machine_picker #030403 at 100% of the sampled body, inventory_items tooltip #080607, grades_reroll body #0B0017).",
+          "COLOR - color.surface_alt #222836 -> #262C35: measured PlayerList plate in live_sober_hud_daily (#262C35); the reference's elevated panel is a blue-grey, not a warm grey.",
+          "COLOR - color.ink #F8FAFC -> #FFFFFF: measured #FEFEFE (TRADE pill), #FCFBFC (Mutate card names), #FDFDFD (bottom-right timer pill).",
+          "COLOR - color.ink_muted #CBD5E1 -> #B9C0CC: the reference's neutral grey (its Common-tier plate) is the only measured neutral; the current value is a cool tint the reference never uses.",
+          "COLOR - color.accent #FACC15 -> #58F703: the reference's money/income accent is neon green, not generic yellow. Measured #58F703 (yt_s0Tw1mWseNU_02 '499/631'), #35F703 (pack_open_reveal '+$51,5k'), #49D90C (yt_s0Tw1mWseNU_02 bottom-left speed number), #C7FF00 (live_sober_hud_daily Daily Rewards header lime).",
+          "COLOR - color.accent_ink #1A1206 -> #0B1400: #58F703 has relative luminance ~0.72, so the ink on an accent fill must be near-black; measured against #0B1400 the contrast is ~14:1, against white ~1.3:1.",
+          "COLOR - color.danger #FF6B57 -> #F90107: measured pure red of the Rebirth reset warning in rebirth_modal_2d071a1f, and the red family of the Mythic shop tag.",
+          "COLOR - rarity ramp rebuilt from the reference's OWN tier tables: rare #3E81ED, epic #C356E0, legendary #FBCC48 (yt_jKXXRDxSb1s_04 label plates); uncommon #37E767 (pack_open_reveal 'Uncommon'); mythic #F90107 (shop Mythic tag); cosmic #E266D9, mythical #82D3CD (Index ladder, yt_jKXXRDxSb1s_04); divine #F8EC78, absolute #A070D6, godlike #F4E6E5, primordial #314EA4, eternal #722420, omniversal #EAEAEA (yt_jKXXRDxSb1s_02); immortal #C0392B (yt_jKXXRDxSb1s_03). The previous ramp was a generic six-tier guess and is now 15 tiers with measured fills.",
+          "COLOR - rarity.common left at #B9C0CC / #2B303B / #00000000: the reference's Index ladder starts at RARE, so there is no measured Common plate; the existing neutral is kept rather than invented.",
+          "TYPOGRAPHY - typography.outline_px 0.0 -> 3.0: every reference headline and label carries a thick black outline ('Inventory' title, '+$51,5k', 'In 2m 41s', 'LEVEL UP!'); measured ~3px at 1:1 GUI scale in the 854-wide modal captures. This is the single largest gap in our current UI.",
+          "TYPOGRAPHY - typography.size_scale_px.display 44.0 -> 54.0: measured 'Offline Cash' title ~30px cap height vs the '$765,4Qa' readout ~68px in the same 854-wide frame (ratio 2.27); the DNA title role is 24px, so display = 24 * 2.27 = 54.",
+          "TYPOGRAPHY - typography.shadow.offset_px [0,2] -> [0,3] and transparency 0.45 -> 0.35: the reference's labels sit on a hard offset shadow beneath the black outline (measured on 'In 2m 41s' and 'Claimed $7,45X offline cash.').",
+          "TYPOGRAPHY - typography.uppercase false -> true: the reference uppercases every chrome label (TRADE, DAILY, CODES, TITLES, INVENTORY, AURAS, COACHES, REBIRTH, LOCKED, CLAIM!, STOP, PACK, UNITS, X2 SPEED). Body sentences stay sentence-case ('Put 2 same packs in to merge them into a bigger one!'). The implementers apply uppercase per-component, not globally.",
+          "BUTTONS - button_geometry.stroke_px 3.0 -> 4.0: the reference's pill ring is a 4px solid black outline (measured on 'X2 SPEED', 'Stop' and 'Drop Pack'). The analyzer heuristic would have set 1.0px from edge_density 0.034, which is the wrong read of these images.",
+          "BUTTONS - button_geometry.stroke_color #141821 -> #000000: the reference's outlines are pure black (measured in the shop card borders and the dock pills).",
+          "BUTTONS - button_geometry.depth_px 6.0 -> 8.0 and depth_ratio 0.12 -> 0.16: the reference's dock pills and CTAs sit on a hard dark base plate ~8px below the face.",
+          "BUTTONS - button_geometry.depth_color #0C1017 -> #08080A: the reference's shadow plate is the same near-black as the panel family (mutate body #030403, tooltip #080607).",
+          "BUTTONS - button_geometry.corner_radius_ratio 0.22 -> 0.30: the reference's chips, dock pills, CTAs and tab tiles are fully rounded (r ~ h/2); 0.30 is the conservative floor that the reference pill geometry clears. The gate is raised, not weakened.",
+          "BUTTONS - button_geometry.gradient.highlight_position 0.45 -> 0.5: the reference's gloss band covers the top half of the face exactly (measured on 'CLAIM!' and 'X2 SPEED').",
+          "SCALE - scale.reference_viewport [1920,1080]: the reference gameplay frames were captured at 1280x720 and 854x480; 1920x1080 is this project's authoring viewport and is the frame every token px below is written against. Leaving the analyzer's 3440x1440 would drag uiscale_by_viewport['1920x1080'] to 0.558.",
+          "SCALE - scale.uiscale_by_viewport kept at 1.0 / 1.0 / 0.78 / 0.78: unchanged. There is no phone capture of the reference, so no reference-backed value exists and the existing phone factor stands. NOTE: writing a literal 'UIScale.Scale = 0.78' anywhere in src/ makes the auditor treat 0.78 as the project scale for EVERY viewport, which drops every control below min_hit_px.",
+          "LAYOUT - layout.panel_padding_px 20.0 -> 16.0: measured modal frame to first card inset is ~15px (auras_shop_modal_303816f6, frame x=200, first card x=215).",
+          "LAYOUT - layout.safe_margin_px 24.0 -> 20.0: measured bottom-left counter column starts ~22px from the screen edge at 1:1 GUI scale (live_sober_hud_daily is a 2x-DPR capture of a 1708px viewport: 45 device px / 2 = ~22 GUI px).",
+          "LAYOUT - layout.spacing_scale_px gained 2 and 6: the reference packs 4px label-to-bar gaps and 6px tag insets (level bar, buff chips).",
+          "MOTION - modal_in 0.28 -> 0.22 and modal_out 0.18 -> 0.15: the reference's modals pop in fast.",
+          "MOTION - reveal_anticipation 0.35 -> 0.28, reveal_flash 0.12 -> 0.10, reveal_burst 0.45 -> 0.55: the reference's pack-rip is a short shake, a hard flash, then a long burst beat with the rarity beam (pack_open_reveal_e1464e46, yt_s0Tw1mWseNU_03).",
+          "MOTION - counter_punch 0.22 -> 0.18 and toast 0.24 -> 0.20: the reference's income numbers punch quickly and drift (pack_open_reveal_e1464e46).",
+          "MOTION - added rarity_beam, card_flip, income_pop, badge_pop, chest_shake: the reference's reveal has a rarity beam, a card flip, a floating +$X/s that drifts upward, a popping notification badge and a pack that shakes before it rips.",
+          "MOTION - coverage_targets.reward gained reveal_flash: the reference's pack rip has a distinct flash beat between the shake and the burst.",
+          "MODEL3D - unchanged in full. No reference screenshot justifies changing a Blender geometry gate, and weakening or tightening one to make an asset pass is out of scope for the UI overhaul. The existing thresholds stand.",
+          "NOT CHANGED - scale.min_hit_px 44, scale.min_visual_px 36, button_geometry.text_slack_ratio 0.12, button_geometry.min_height_px 48, button_geometry.min_width_px 120, button_geometry.padding, button_geometry.hover_lift_px 2, color.min_text_contrast 4.5, typography.min_body_px 16, typography.max_line_chars 28, typography.weights, typography.letter_spacing 0, layout.hud_anchor top-center, layout.zindex_behavior Sibling, layout.hud_scale 1.0, overrides.*, motion.reduced_motion false. These are accessibility floors and layout anchors; the reference imagery cannot justify loosening them, and the reference's own 26px close button is kept inside a 44px invisible hit target rather than by lowering the floor."
+        ],
+        "vision_backed": true,
+        "vision_confidence": 0.86
+      },
+      "measured_from": "Steal an Anime Pack (Roblox universe 10701622575)"
+    },
+    "conformance": {
+      "conformance": {
+        "protected_fields": [
+          "ui.button_geometry.stroke_px",
+          "ui.button_geometry.depth_px",
+          "ui.button_geometry.corner_radius_ratio",
+          "ui.typography.outline_px",
+          "ui.color.accent",
+          "ux.layout.safe_margin_px",
+          "ux.scale.min_hit_px",
+          "animation.motion.tween.hover.duration_s",
+          "animation.motion.tween.press.duration_s",
+          "animation.motion.tween.modal_in.duration_s",
+          "animation.motion.tween.reveal_burst.duration_s",
+          "animation.motion.tween.idle_bob.duration_s",
+          "model3d.model3d.target_roughness",
+          "model3d.model3d.turntable_angles"
+        ],
+        "thresholds": {
+          "stroke_px": 4.0,
+          "depth_px": 8.0,
+          "corner_radius_ratio": 0.3,
+          "typography_outline_px": 3.0,
+          "accent": "#58F703",
+          "safe_margin_px": 20.0,
+          "min_hit_px": 44.0,
+          "motion_duration_s": {
+            "hover": 0.12,
+            "press": 0.1,
+            "modal_in": 0.22,
+            "reveal_burst": 0.55,
+            "idle_bob": 1.6
+          },
+          "target_roughness": 0.55,
+          "turntable_angles": [
+            0,
+            45,
+            90,
+            135,
+            180,
+            225,
+            270,
+            315
+          ]
+        },
+        "policy": "protected fields cannot drift without owner re-approval; sha256 covers every non-hash field",
+        "reference_count": 29
+      }
+    }
+  }
+}

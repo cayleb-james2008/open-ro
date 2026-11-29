@@ -70,6 +70,25 @@ pub const HERO_BG: [u8; 3] = [128, 128, 128];
 pub const PARITY_SCRIPT: &str = include_str!("bin/asset_forge_parity.py");
 /// Checked-in SOTA neural adapter stub: reports a capability gap, never writes a GLB.
 pub const SOTA_ADAPTER_SCRIPT: &str = include_str!("bin/asset_forge_sota3d.py");
+/// v1.47 Stage 0: pure/local sheet validator (stdlib PNG decode, no network).
+pub const SHEET_VALIDATE_SCRIPT: &str = include_str!("bin/asset_forge_sheet_validate.py");
+pub const SHEET_VALIDATE_SCHEMA: &str = "openro-sheet-validate/v1";
+/// Blocking Stage 0 criterion: corner-sampled foreground fraction must be < 0.25.
+pub const SHEET_CORNER_FRACTION_MAX: f64 = 0.25;
+/// v1.47 Stage 2: cold-review turntable panels are never smaller than 1024px.
+pub const COLD_REVIEW_MIN_PANEL_PX: u32 = 1024;
+pub const COLD_REVIEW_SCHEMA: &str = "openro-cold-review/v1";
+/// Non-blocking builder recommendations (gate semantics stay owner-owned).
+pub const PROP_BLUEPRINT_RECOMMENDATION: &str = "prop_blueprint_blender";
+pub const ORGANIC_NEURAL_RECOMMENDATION: &str = "hunyuan3d standard";
+pub const BUILDER_RECOMMENDATION_SCHEMA: &str = "openro-builder-recommendation/v1";
+/// Core action allowlist. The HTTP route allowlist in server.rs is owned by a
+/// separate slice and must mirror sheet_validate/cold_review separately.
+pub const FORGE_ACTIONS: [&str; 18] = [
+    "reference", "sheet", "sheet_validate", "blueprint", "rebuild", "mesh", "polish",
+    "parts", "qc", "parity_gate", "sota3d", "status", "approve", "reject", "manifest",
+    "character_blueprint_blender", "prop_blueprint_blender", "cold_review",
+];
 /// v1.45.0 multi-view shape, predecimate and paint helpers (local ROCm only).
 pub const MV_SHAPE_SCRIPT: &str = include_str!("bin/asset_forge_mv_shape.py");
 pub const PREDECIMATE_SCRIPT: &str = include_str!("bin/asset_forge_predecimate.py");
@@ -232,6 +251,12 @@ pub enum ForgeStage {
 }
 
 impl ForgeStage {
+    /// Stage 0 validation is safe at any non-terminal stage and never changes
+    /// the stage itself: it records a hash-pinned verdict on the current sheet.
+    pub fn permits_sheet_validation(self) -> bool {
+        !matches!(self, ForgeStage::Approved)
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             ForgeStage::Idle => "idle",
@@ -1457,6 +1482,9 @@ pub fn local_rocm_pipeline_plan(project_dir: &Path, key: &str, sheet_rel: &str, 
             "metallic": SOTA_METALLIC, "roughness": SOTA_ROUGHNESS,
             "base_color_space": SOTA_BASE_COLOR_SPACE,
         },
+        "builder_recommendation": recommend_builder(
+            &json!({}), if mode == "character" { "character_sheet" } else { "prop_tool_sheet" },
+        ),
         "fail_closed": true,
     }))
 }
@@ -1534,6 +1562,13 @@ fn run_local_rocm_generation(
         .map(str::to_string)
         .or_else(|| session.sheet_path.clone())
         .ok_or_else(|| "local ROCm generation needs an approved sheet; run forge/sheet first".to_string())?;
+    // Stage 0 blocks GPU work before any script is written or provider is probed.
+    require_sheet_validation(project_dir, session, &sheet_rel)?;
+    // v1.47: declared reference games need an approved design snapshot before
+    // 3D generation. Fails closed; does not touch parity_gate.
+    let _ = crate::reference_search::ensure_reference_snapshot(project_dir);
+    let ref_gate = crate::reference_search::reference_conformance_gate(project_dir, "3d");
+    if !ref_gate.passed { return Err(ref_gate.reasons.join("; ")); }
     let mode = if session.mode == "prop_tool_sheet" { "prop" } else { session.mode.as_str() }.to_string();
     let plan = local_rocm_pipeline_plan(project_dir, key, &sheet_rel, &mode)?;
     let dir = forge_dir(project_dir, key)?;
@@ -3111,6 +3146,9 @@ pub struct ForgeSession {
     pub sheet_path: Option<String>,
     #[serde(default)]
     pub sheet_sha256: Option<String>,
+    /// Hash-pinned Stage 0 verdict; required before sota3d generation.
+    #[serde(default)]
+    pub sheet_validation: Option<Value>,
     /// Single-view image actually sent to image-to-3D (never the 3-view sheet).
     #[serde(default)]
     pub hero_input_path: Option<String>,
@@ -3173,6 +3211,7 @@ impl ForgeSession {
             prompt: None,
             sheet_path: None,
             sheet_sha256: None,
+            sheet_validation: None,
             hero_input_path: None,
             hero_input_sha256: None,
             hero_source_path: None,
@@ -3288,6 +3327,13 @@ pub fn manifest_for(session: &ForgeSession) -> Value {
             "sha256": session.sheet_sha256,
         }));
     }
+    if let Some(verdict) = &session.sheet_validation {
+        inputs.push(json!({
+            "role": "sheet_validation",
+            "sheet_sha256": verdict.get("sheet_sha256"),
+            "passed": verdict.get("passed"),
+        }));
+    }
     if let Some(path) = &session.hero_input_path {
         inputs.push(json!({
             "role": "image_to_3d_hero_input",
@@ -3356,6 +3402,7 @@ pub fn manifest_for(session: &ForgeSession) -> Value {
         })).collect::<Vec<_>>(),
         "qc": session.qc,
         "parity": session.parity,
+        "sheet_validation": session.sheet_validation,
         "provenance": provenance_of(session).as_str(),
         "blockout_only": approval_blockers(session),
         "blueprint": session.blueprint_data,
@@ -3408,6 +3455,11 @@ fn status_json(session: &ForgeSession) -> Value {
             .map(|s| s.as_str())
             .collect::<Vec<_>>(),
         "sheet": session.sheet_path,
+        "sheet_validation": session.sheet_validation,
+        "builder_recommendation": recommend_builder(
+            session.sheet_validation.as_ref().and_then(|v| v.get("analysis")).unwrap_or(&json!({})),
+            &session.mode,
+        ),
         "hero_input": session.hero_input_path,
         "mesh": session.mesh_path,
         "polished": session.polished_path,
@@ -3424,6 +3476,328 @@ fn status_json(session: &ForgeSession) -> Value {
         "capabilities": capabilities,
         "local_rocm": local_rocm,
     })
+}
+
+// ---------------------------------------------------------------------------
+// v1.47 Stage 0/1/2: sheet validation, builder advice, cold-review artifact
+// ---------------------------------------------------------------------------
+
+/// Pure, non-blocking builder advice. This never changes a gate, a provider,
+/// or a session: the owner must explicitly approve any change in semantics.
+pub fn recommend_builder(sheet_analysis: &Value, mode: &str) -> Value {
+    let prop_mode = mode.to_ascii_lowercase().contains("prop");
+    let declared = sheet_analysis
+        .get("box_like")
+        .and_then(Value::as_bool)
+        .or_else(|| {
+            sheet_analysis
+                .get("shape_class")
+                .and_then(Value::as_str)
+                .map(|s| s == "box_like" || s == "rectangular")
+        });
+    let box_like = declared.unwrap_or(prop_mode);
+    let (builder, quality, rationale) = if prop_mode && box_like {
+        (
+            PROP_BLUEPRINT_RECOMMENDATION,
+            Value::Null,
+            "box-like prop sheet: deterministic blueprint geometry, no neural slab",
+        )
+    } else {
+        (
+            ORGANIC_NEURAL_RECOMMENDATION,
+            json!("standard"),
+            "organic character: full-quality 2mv neural reconstruction, never turbo by default",
+        )
+    };
+    json!({
+        "schema": BUILDER_RECOMMENDATION_SCHEMA,
+        "builder": builder,
+        "quality": quality,
+        "mode": mode,
+        "box_like": box_like,
+        "rationale": rationale,
+        "basis": if declared.is_some() { "sheet_analysis" } else { "mode_fallback" },
+        "blocking": false,
+        "owner_approval_required": true,
+        "note": "recommendation only; parity and gate thresholds are unchanged",
+    })
+}
+
+/// A stored verdict only counts when it is current, schema-tagged and passes
+/// every Stage 0 criterion. Missing fields fail closed.
+pub fn sheet_verdict_ok(verdict: &Value, sheet_sha: &str) -> bool {
+    let Some(a) = verdict.get("analysis") else { return false };
+    verdict.get("schema").and_then(Value::as_str) == Some(SHEET_VALIDATE_SCHEMA)
+        && verdict.get("passed").and_then(Value::as_bool) == Some(true)
+        && a.get("passed").and_then(Value::as_bool) == Some(true)
+        && verdict.get("sheet_sha256").and_then(Value::as_str) == Some(sheet_sha)
+        && a.get("corner_foreground_fraction")
+            .and_then(Value::as_f64)
+            .is_some_and(|f| f < SHEET_CORNER_FRACTION_MAX)
+        && a.get("border_ring_detected").and_then(Value::as_bool) == Some(false)
+        && a.get("alpha_clean").and_then(Value::as_bool) == Some(true)
+        && a.get("background_uniform").and_then(Value::as_bool) == Some(true)
+        && a.get("subject_bbox").is_some_and(Value::is_array)
+}
+
+/// Blocking precondition for forge/sota3d with generate=true.
+pub fn require_sheet_validation(
+    project_dir: &Path,
+    session: &ForgeSession,
+    sheet_rel: &str,
+) -> Result<Value, String> {
+    let sheet = safe_rel(project_dir, sheet_rel).map_err(|e| e.msg)?;
+    if !sheet.is_file() {
+        return Err(format!(
+            "forge/sheet_validate required before forge/sota3d generate: sheet is missing: {sheet_rel}"
+        ));
+    }
+    let sha = hash_file(&sheet)?;
+    match &session.sheet_validation {
+        Some(verdict) if sheet_verdict_ok(verdict, &sha) => Ok(verdict.clone()),
+        Some(verdict) => {
+            let reasons = verdict["analysis"]["reasons"]
+                .as_array()
+                .map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("; "))
+                .unwrap_or_else(|| "verdict is stale or incomplete".to_string());
+            Err(format!(
+                "forge/sheet_validate verdict is missing, stale or failing for {sheet_rel}: {reasons}; rerun forge/sheet_validate"
+            ))
+        }
+        None => Err(format!(
+            "forge/sheet_validate required before forge/sota3d generate: no passing Stage 0 verdict for {sheet_rel}"
+        )),
+    }
+}
+
+/// Run the pure local validator on a sheet and pin its verdict to the sheet hash.
+pub fn run_sheet_validation(
+    project_dir: &Path,
+    key: &str,
+    session: &mut ForgeSession,
+    body: &Value,
+) -> Result<Value, String> {
+    if !session.stage.permits_sheet_validation() {
+        return Err(format!(
+            "forge/sheet_validate is not allowed in terminal stage {}",
+            session.stage.as_str()
+        ));
+    }
+    let sheet_rel = body
+        .get("sheet_path")
+        .or_else(|| body.get("sheet"))
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .or_else(|| session.sheet_path.clone())
+        .ok_or_else(|| "forge/sheet_validate needs a sheet_path (or run forge/sheet first)".to_string())?;
+    let sheet = safe_rel(project_dir, &sheet_rel).map_err(|e| e.msg)?;
+    if !sheet.is_file() || sheet.extension().and_then(|e| e.to_str()) != Some("png") {
+        return Err(format!("forge/sheet_validate needs an existing PNG sheet: {sheet_rel}"));
+    }
+    let sha = hash_file(&sheet)?;
+    let dir = forge_dir(project_dir, key)?;
+    let script = dir.join("asset_forge_sheet_validate.py");
+    std::fs::write(&script, SHEET_VALIDATE_SCRIPT)
+        .map_err(|e| format!("write sheet validator: {e}"))?;
+    let python = if sota3d_python_path().is_file() {
+        sota3d_python_path()
+    } else {
+        PathBuf::from("python3")
+    };
+    let log_path = dir.join("sheet-validate.log");
+    let args = vec![
+        script.to_string_lossy().to_string(),
+        "--sheet".to_string(),
+        sheet.to_string_lossy().to_string(),
+    ];
+    let outcome = run_tracked(&python, &args, project_dir, &log_path, 60)?;
+    let log = std::fs::read_to_string(&log_path).unwrap_or_default();
+    let mut analysis: Value = log
+        .lines()
+        .find_map(|line| line.strip_prefix("PYJSON:").and_then(|s| serde_json::from_str(s).ok()))
+        .ok_or_else(|| format!("sheet validator emitted no verdict: {}", outcome.log_tail))?;
+    if !outcome.success {
+        return Err(format!("sheet validator failed ({}): {}", outcome.status, outcome.log_tail));
+    }
+    if analysis.get("schema").and_then(Value::as_str) != Some(SHEET_VALIDATE_SCHEMA) {
+        return Err("sheet validator emitted an unknown schema; refusing to trust verdict".to_string());
+    }
+    let verdict = json!({
+        "schema": SHEET_VALIDATE_SCHEMA,
+        "sheet": sheet_rel,
+        "sheet_sha256": sha,
+        "script_sha256": sha256_hex(SHEET_VALIDATE_SCRIPT.as_bytes()),
+        "validated_at": now_iso(),
+        "passed": analysis.get("passed").and_then(Value::as_bool).unwrap_or(false),
+        "analysis": analysis.clone(),
+    });
+    session.sheet_validation = Some(verdict.clone());
+    save_session(project_dir, session)?;
+    let manifest_path = write_manifest(project_dir, session)?;
+    analysis["sheet_sha256"] = json!(sha);
+    analysis["builder_recommendation"] = recommend_builder(&analysis, &session.mode);
+    Ok(json!({
+        "ok": verdict["passed"],
+        "action": "forge/sheet_validate",
+        "stage": session.stage.as_str(),
+        "passed": verdict["passed"],
+        "reasons": analysis["reasons"],
+        "analysis": analysis,
+        "verdict": verdict,
+        "manifest": rel_to(project_dir, &manifest_path),
+    }))
+}
+
+/// Pure plan for the v1.47 cold-review artifact. No Blender and no file writes.
+pub fn cold_review_plan(
+    project_dir: &Path,
+    key: &str,
+    model_rel: &str,
+    sheet_rel: &str,
+) -> Result<Value, String> {
+    reject_tmp(project_dir)?;
+    if !valid_key(key) {
+        return Err(format!("invalid forge asset key '{key}'"));
+    }
+    let out = safe_rel(project_dir, &format!("ops/forge/{key}/review")).map_err(|e| e.msg)?;
+    let views = ["front", "side", "back"];
+    Ok(json!({
+        "schema": COLD_REVIEW_SCHEMA,
+        "key": key,
+        "model": model_rel,
+        "sheet": sheet_rel,
+        "out_dir": rel_to(project_dir, &out),
+        "angles": DEFAULT_ANGLES,
+        "panel_px": COLD_REVIEW_MIN_PANEL_PX,
+        "composite": rel_to(project_dir, &out.join("turntable-1024-composite.png")),
+        "review_json": rel_to(project_dir, &out.join("review.json")),
+        "sheet_crops": views.iter().map(|v| rel_to(project_dir, &out.join(format!("sheet-{v}.png")))).collect::<Vec<_>>(),
+        "upscale": false,
+        "fabricated": false,
+        "uses_checked_in_blender_turntable": true,
+        "gate_unchanged": true,
+    }))
+}
+
+/// Planted-bug guard for the cold-review plan. An under-size, upscaled or
+/// fabricated artifact can never be presented as real-size evidence.
+pub fn cold_review_plan_ok(plan: &Value) -> bool {
+    let angles_ok = plan.get("angles").and_then(Value::as_array)
+        .is_some_and(|a| a.len() == 8 && a.iter().all(|v| v.as_u64().is_some()));
+    let out_ok = plan.get("out_dir").and_then(Value::as_str)
+        .is_some_and(|s| s.contains("ops/forge/") && s.ends_with("/review"));
+    plan.get("schema").and_then(Value::as_str) == Some(COLD_REVIEW_SCHEMA)
+        && plan.get("panel_px").and_then(Value::as_u64)
+            .is_some_and(|p| p >= COLD_REVIEW_MIN_PANEL_PX as u64)
+        && angles_ok && out_ok
+        && plan.get("upscale").and_then(Value::as_bool) == Some(false)
+        && plan.get("fabricated").and_then(Value::as_bool) == Some(false)
+        && plan.get("uses_checked_in_blender_turntable").and_then(Value::as_bool) == Some(true)
+        && plan.get("sheet_crops").and_then(Value::as_array).is_some_and(|a| a.len() == 3)
+}
+
+fn padded_tile(rgba: &[[u8; 4]], w: u32, h: u32, size: u32) -> Vec<[u8; 4]> {
+    let mut out = vec![[0u8, 0, 0, 0]; (size * size) as usize];
+    let copy_w = w.min(size);
+    let copy_h = h.min(size);
+    for y in 0..copy_h as usize {
+        for x in 0..copy_w as usize {
+            out[y * size as usize + x] = rgba[y * w as usize + x];
+        }
+    }
+    out
+}
+
+/// Emit the real-size cold-review artifact: an 8-angle Blender turntable at
+/// 1024px per panel plus native-resolution cleaned sheet crops, side by side.
+/// Captures below the floor are rejected, never upscaled; renders are real.
+pub fn emit_cold_review(
+    project_dir: &Path,
+    key: &str,
+    model_rel: &str,
+    sheet_rel: &str,
+) -> Result<Value, String> {
+    let plan = cold_review_plan(project_dir, key, model_rel, sheet_rel)?;
+    if !cold_review_plan_ok(&plan) {
+        return Err("cold-review plan would fabricate or upscale evidence".to_string());
+    }
+    let out = safe_rel(project_dir, plan["out_dir"].as_str().unwrap_or_default())
+        .map_err(|e| e.msg)?;
+    std::fs::create_dir_all(&out).map_err(|e| format!("create cold-review dir: {e}"))?;
+    let model = safe_rel(project_dir, model_rel).map_err(|e| e.msg)?;
+    let sheet_path = safe_rel(project_dir, sheet_rel).map_err(|e| e.msg)?;
+    if !model.is_file() {
+        return Err(format!("cold review needs a real model file: {model_rel}"));
+    }
+    if !sheet_path.is_file() {
+        return Err(format!("cold review needs the cleaned source sheet: {sheet_rel}"));
+    }
+    let turntable = crate::mesh_turntable::render_turntable(
+        &model, &out, &DEFAULT_ANGLES, None, COLD_REVIEW_MIN_PANEL_PX,
+    )?;
+    if turntable.frame_files.len() != DEFAULT_ANGLES.len() {
+        return Err(format!(
+            "cold review needs 8 real angle captures, got {}",
+            turntable.frame_files.len()
+        ));
+    }
+    let size = COLD_REVIEW_MIN_PANEL_PX;
+    let mut tiles = Vec::new();
+    for frame in &turntable.frame_files {
+        let bytes = std::fs::read(frame).map_err(|e| format!("read cold-review frame: {e}"))?;
+        let (w, h, rgba) = crate::png_io::decode_rgba(&bytes)
+            .map_err(|e| format!("decode cold-review frame: {e}"))?;
+        if w < size || h < size {
+            return Err(format!(
+                "cold-review capture is {w}x{h} (< {size}px); refusing to upscale a capture"
+            ));
+        }
+        tiles.push(rgba);
+    }
+    let sheet_bytes = std::fs::read(&sheet_path).map_err(|e| format!("read sheet: {e}"))?;
+    let (sw, _, _) = crate::png_io::decode_rgba(&sheet_bytes)
+        .map_err(|e| format!("decode sheet: {e}"))?;
+    // Never upscale a sheet crop either: canvas is capped at native cell width.
+    let crop_canvas = (sw / 3).min(size);
+    let panels = isolate_sota_views(&sheet_bytes, crop_canvas)?;
+    let crop_paths = plan["sheet_crops"].as_array().cloned().unwrap_or_default();
+    for (panel, path_value) in panels.iter().zip(crop_paths.iter()) {
+        let crop_path = safe_rel(project_dir, path_value.as_str().unwrap_or_default())
+            .map_err(|e| e.msg)?;
+        std::fs::write(&crop_path, &panel.png)
+            .map_err(|e| format!("write cleaned sheet crop: {e}"))?;
+        let (w, h, rgba) = crate::png_io::decode_rgba(&panel.png)
+            .map_err(|e| format!("decode cleaned sheet crop: {e}"))?;
+        tiles.push(padded_tile(&rgba, w, h, size));
+    }
+    if tiles.len() != DEFAULT_ANGLES.len() + 3 {
+        return Err("cold review lost cleaned sheet crops".to_string());
+    }
+    let composite = crate::png_io::contact_sheet(&tiles, size, size, 4);
+    let composite_path = safe_rel(project_dir, plan["composite"].as_str().unwrap_or_default())
+        .map_err(|e| e.msg)?;
+    std::fs::write(&composite_path, &composite)
+        .map_err(|e| format!("write cold-review composite: {e}"))?;
+    let report = json!({
+        "schema": COLD_REVIEW_SCHEMA,
+        "plan": plan,
+        "angles": DEFAULT_ANGLES,
+        "panel_px": size,
+        "composite": plan["composite"],
+        "composite_sha256": sha256_hex(&composite),
+        "frames": turntable.frame_files.iter().map(|p| rel_to(project_dir, p)).collect::<Vec<_>>(),
+        "sheet_crops": crop_paths,
+        "turntable": turntable.to_json(),
+        "upscale": false,
+        "fabricated": false,
+        "gate_unchanged": true,
+    });
+    let report_path = safe_rel(project_dir, plan["review_json"].as_str().unwrap_or_default())
+        .map_err(|e| e.msg)?;
+    std::fs::write(&report_path, serde_json::to_string_pretty(&report)
+        .map_err(|e| format!("encode cold-review report: {e}"))?)
+        .map_err(|e| format!("write cold-review report: {e}"))?;
+    Ok(report)
 }
 
 // ---------------------------------------------------------------------------
@@ -3830,6 +4204,25 @@ pub fn handle_forge_action(
             })
         }
         "status" => status_json(session),
+        "sheet_validate" => run_sheet_validation(project_dir, &key, session, body)?,
+        "cold_review" => {
+            let model_rel = body
+                .get("model_path")
+                .or_else(|| body.get("glb_path"))
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .or_else(|| session.polished_path.clone())
+                .or_else(|| session.mesh_path.clone())
+                .ok_or_else(|| "cold review needs a model_path or an existing mesh".to_string())?;
+            let sheet_rel = body
+                .get("sheet_path")
+                .or_else(|| body.get("sheet"))
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .or_else(|| session.sheet_path.clone())
+                .ok_or_else(|| "cold review needs the validated sheet".to_string())?;
+            emit_cold_review(project_dir, &key, &model_rel, &sheet_rel)?
+        }
         "manifest" => {
             let path = write_manifest(project_dir, session)?;
             json!({
@@ -4812,6 +5205,19 @@ pub fn handle_forge_action(
             })
         }
         "sota3d" => {
+            if body.get("generate").and_then(Value::as_bool) == Some(true) {
+                let sheet_rel = body
+                    .get("sheet_path")
+                    .or_else(|| body.get("sheet"))
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+                    .or_else(|| session.sheet_path.clone())
+                    .ok_or_else(|| "forge/sheet_validate required before forge/sota3d generate: no sheet recorded".to_string())?;
+                require_sheet_validation(project_dir, session, &sheet_rel)?;
+                let _ = crate::reference_search::ensure_reference_snapshot(project_dir);
+                let ref_gate = crate::reference_search::reference_conformance_gate(project_dir, "3d");
+                if !ref_gate.passed { return Err(ref_gate.reasons.join("; ")); }
+            }
             let capabilities = probe_capabilities();
             let requested = body
                 .get("provider")
@@ -4850,6 +5256,10 @@ pub fn handle_forge_action(
                 "stage": session.stage.as_str(),
                 "requested": requested,
                 "capabilities": capabilities,
+                "builder_recommendation": recommend_builder(
+                    session.sheet_validation.as_ref().and_then(|v| v.get("analysis")).unwrap_or(&json!({})),
+                    &session.mode,
+                ),
                 "mesh_written": false,
             })
         }

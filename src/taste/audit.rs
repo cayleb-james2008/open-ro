@@ -6,9 +6,14 @@
 //! concrete fix.
 //!
 //! Rule namespace:
-//! `TXT.FIT` `TXT.LEGIBLE` `TXT.CONSTRAINT` `UI.STROKE` `UI.GRADIENT` `UI.RADIUS`
-//! `UI.DEPTH` `UI.CONTRAST` `MOT.COVERAGE` `MOT.TWEEN` `LAY.ZINDEX` `LAY.INSET`
-//! `MOD.SILHOUETTE` `MOD.BEVEL` `MOD.MATERIAL` `MOD.RESOLUTION`
+//! TXT.FIT TXT.LEGIBLE TXT.CONSTRAINT UI.STROKE UI.GRADIENT UI.RADIUS
+//! UI.DEPTH UI.CONTRAST MOT.COVERAGE MOT.TWEEN LAY.ZINDEX LAY.INSET
+//! MOD.SILHOUETTE MOD.BEVEL MOD.MATERIAL MOD.RESOLUTION
+//! UI.TOKENIZED UI.SIGNATURE (v1.47; add-only)
+//!
+//! v1.47 exception syntax: a line (or the line above it) carrying
+//! "-- openro-allow: UI.TOKENIZED" / "-- openro-allow: UI.SIGNATURE"
+//! (or "all") opts that line/file out of the new consistency rules.
 
 use crate::taste::dna::TasteDna;
 use serde_json::{json, Value};
@@ -916,6 +921,9 @@ pub fn audit(project_dir: &Path, dna: &TasteDna) -> AuditReport {
         }
     }
 
+    // --- v1.47 UI token consistency + signature moves ----------------------
+    v147_ui_consistency_rules(&mut report, &file_texts, dna);
+
     // --- 3D asset rules -----------------------------------------------------
     for (file, m) in crate::mesh_audit::audit_project_meshes(project_dir) {
         let name = m.get("file").and_then(Value::as_str).unwrap_or("?").to_string();
@@ -980,6 +988,285 @@ pub fn audit(project_dir: &Path, dna: &TasteDna) -> AuditReport {
     report.score = score_of(&report, dna);
     report.by_category = category_scores(&report);
     report
+}
+
+// ---------------------------------------------------------------------------
+// v1.47 UI consistency linter (token literals + shared UiKit signature)
+// ---------------------------------------------------------------------------
+
+const RULE_TOKENIZED: &str = "UI.TOKENIZED";
+const RULE_SIGNATURE: &str = "UI.SIGNATURE";
+const ALLOW_MARKER: &str = "-- openro-allow:";
+
+fn is_client_luau(rel: &str) -> bool {
+    let r = rel.replace('\\', "/");
+    r.starts_with("src/client/") && (r.ends_with(".luau") || r.ends_with(".lua"))
+}
+
+fn is_token_table_file(rel: &str) -> bool {
+    let name = rel.rsplit('/').next().unwrap_or(rel).to_ascii_lowercase();
+    ["token", "palette", "theme"].iter().any(|h| name.contains(h))
+}
+
+/// A line (or the line immediately above it) may opt out of a new rule.
+fn v147_allowed(text: &str, idx: usize, rule: &str) -> bool {
+    let lines: Vec<&str> = text.lines().collect();
+    for i in [idx.saturating_sub(1), idx] {
+        let Some(line) = lines.get(i) else { continue };
+        let lower = line.to_ascii_lowercase();
+        if let Some(pos) = lower.find(ALLOW_MARKER) {
+            let rest = &lower[pos + ALLOW_MARKER.len()..];
+            if rest.contains("all") || rest.contains(&rule.to_ascii_lowercase()) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn code_part(line: &str) -> &str {
+    line.split("--").next().unwrap_or(line)
+}
+
+/// Literal #RGB / #RGBA / #RRGGBB / #RRGGBBAA colours on one source line.
+fn hex_literals(line: &str) -> Vec<String> {
+    let bytes = line.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] != b'#' {
+            i += 1;
+            continue;
+        }
+        let start = i + 1;
+        let mut j = start;
+        while j < bytes.len() && bytes[j].is_ascii_hexdigit() {
+            j += 1;
+        }
+        let len = j - start;
+        let boundary_ok = j >= bytes.len() || !bytes[j].is_ascii_alphanumeric();
+        if matches!(len, 3 | 4 | 6 | 8) && boundary_ok {
+            out.push(line[start..j].to_string());
+        }
+        i = j.max(i + 1);
+    }
+    out
+}
+
+/// A bare numeric TextSize assignment (token lookups are intentionally not numbers).
+fn raw_text_size(line: &str) -> Option<String> {
+    let lower = line.to_ascii_lowercase();
+    let idx = lower.find("textsize")?;
+    if idx > 0 {
+        let prev = line.as_bytes()[idx - 1];
+        if prev.is_ascii_alphanumeric() || prev == b'_' {
+            return None;
+        }
+    }
+    let after = &line[idx + "textsize".len()..];
+    let eq = after.find('=')?;
+    let value = after[eq + 1..].trim_start();
+    let number: String = value
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '.' || *c == '-')
+        .collect();
+    if number.is_empty() {
+        return None;
+    }
+    parse_number(&number).map(|_| number)
+}
+
+/// Font face referenced on a line, from Enum.Font.X or Font.fromName/new.
+fn font_name_in_line(line: &str) -> Option<String> {
+    if let Some(idx) = line.find("Enum.Font.") {
+        let rest = &line[idx + "Enum.Font.".len()..];
+        let name: String = rest
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect();
+        if !name.is_empty() {
+            return Some(name);
+        }
+    }
+    for marker in ["Font.fromName(", "Font.new("] {
+        if let Some(idx) = line.find(marker) {
+            if let Some(name) = parse_string(&line[idx + marker.len()..]) {
+                return Some(name);
+            }
+        }
+    }
+    None
+}
+
+fn line_of(text: &str, needles: &[&str]) -> usize {
+    for (i, line) in text.lines().enumerate() {
+        let low = line.to_ascii_lowercase();
+        if needles.iter().any(|n| low.contains(n)) {
+            return i + 1;
+        }
+    }
+    1
+}
+
+/// Signature moves that are defined in the shared UiKit by convention.
+fn signature_moves(text: &str, expected_face: &str) -> Vec<&'static str> {
+    let mut missing = Vec::new();
+    let lines: Vec<&str> = text.lines().collect();
+    let has_stroke_px = |needles: &[&str], px: &str| -> bool {
+        let mentions_px = |text: &str| {
+            text.lines().any(|l| {
+                let w = l.to_ascii_lowercase();
+                w.contains(px)
+                    && (w.contains("stroke") || w.contains("thickness"))
+            })
+        };
+        for (i, line) in lines.iter().enumerate() {
+            let low = line.to_ascii_lowercase();
+            if !needles.iter().any(|n| low.contains(n)) {
+                continue;
+            }
+            let end = (i + 5).min(lines.len());
+            let window = lines[i.saturating_sub(4)..end].join("\n").to_ascii_lowercase();
+            if window.contains("stroke") && mentions_px(&window) {
+                return true;
+            }
+        }
+        false
+    };
+    // Canonical DNA: 3px text outline, 4px button stroke.
+    if !has_stroke_px(&["addtextstroke", "textstroke", "contextual"], "3") {
+        missing.push("label_stroke_3px");
+    }
+    if !has_stroke_px(&["addstroke", "border"], "4") {
+        missing.push("button_stroke_4px");
+    }
+    let has_depth_plate = lines.iter().any(|line| {
+        let low = line.to_ascii_lowercase();
+        low.contains("depth")
+            && (low.contains("plate") || low.contains("backgroundcolor3") || low.contains("adddepthplate"))
+    });
+    if !has_depth_plate {
+        missing.push("depth_plate");
+    }
+    let faces: Vec<String> = lines.iter().filter_map(|l| font_name_in_line(l)).collect();
+    if faces.is_empty() || faces.iter().any(|f| f != expected_face) {
+        missing.push("single_font_face");
+    }
+    missing
+}
+
+fn signature_line(text: &str, move_name: &str) -> usize {
+    match move_name {
+        "label_stroke_3px" => line_of(text, &["addtextstroke", "contextual", "textstroke"]),
+        "button_stroke_4px" => line_of(text, &["addstroke", "uistroke", "border"]),
+        "depth_plate" => line_of(text, &["depth", "plate"]),
+        _ => line_of(text, &["enum.font."]),
+    }
+}
+
+fn v147_ui_consistency_rules(report: &mut AuditReport, file_texts: &BTreeMap<String, String>, dna: &TasteDna) {
+    let expected_face = if dna.typography.display_font.trim().is_empty() {
+        "FredokaOne"
+    } else {
+        dna.typography.display_font.as_str()
+    };
+
+    for (rel, text) in file_texts {
+        if !is_client_luau(rel) || is_token_table_file(rel) {
+            continue;
+        }
+        for (idx, full_line) in text.lines().enumerate() {
+            if v147_allowed(text, idx, RULE_TOKENIZED) {
+                continue;
+            }
+            let line = code_part(full_line);
+            for hex in hex_literals(line) {
+                report.findings.push(Finding {
+                    rule_id: RULE_TOKENIZED.to_string(),
+                    severity: Severity::Block,
+                    file: rel.clone(),
+                    line: idx + 1,
+                    element: format!("#{hex}"),
+                    measured: format!("literal colour #{hex} in {}", rel),
+                    expected: "token lookup (Tokens.color.* / UiKit.DNA.*)".to_string(),
+                    fix_hint: "Move the colour into the token table and reference it; never inline a hex in client code.".to_string(),
+                });
+            }
+            if let Some(size) = raw_text_size(line) {
+                report.findings.push(Finding {
+                    rule_id: RULE_TOKENIZED.to_string(),
+                    severity: Severity::Block,
+                    file: rel.clone(),
+                    line: idx + 1,
+                    element: format!("TextSize = {size}"),
+                    measured: format!("raw TextSize {size}px"),
+                    expected: "token lookup (Tokens.text.*_px / UiKit.FontSize(role))".to_string(),
+                    fix_hint: "Use a size_scale_px token so the screen follows the canonical type ramp.".to_string(),
+                });
+            }
+            if let Some(font) = font_name_in_line(line) {
+                if font != expected_face {
+                    report.findings.push(Finding {
+                        rule_id: RULE_TOKENIZED.to_string(),
+                        severity: Severity::Block,
+                        file: rel.clone(),
+                        line: idx + 1,
+                        element: font.clone(),
+                        measured: format!("font face '{font}' bypasses the canonical face '{expected_face}'"),
+                        expected: format!("single project face '{expected_face}'"),
+                        fix_hint: "Use the shared UiKit text helper (one face for display and body).".to_string(),
+                    });
+                }
+            }
+        }
+    }
+
+    // Shared UiKit signature moves: defined once in the factory, not per screen.
+    let mut uikit: Option<(&String, &String)> = None;
+    for (rel, text) in file_texts {
+        if !is_client_luau(rel) {
+            continue;
+        }
+        let name = rel.rsplit('/').next().unwrap_or(rel).to_ascii_lowercase();
+        if name == "uikit.luau" || text.contains("function UiKit.") {
+            uikit = Some((rel, text));
+            break;
+        }
+    }
+    let signature_exempt = |text: &str| {
+        text.lines().any(|l| {
+            l.contains(ALLOW_MARKER) && l.to_ascii_lowercase().contains(RULE_SIGNATURE.to_ascii_lowercase().as_str())
+        })
+    };
+    match uikit {
+        Some((rel, text)) if !signature_exempt(text) => {
+            for move_name in signature_moves(text, expected_face) {
+                report.findings.push(Finding {
+                    rule_id: RULE_SIGNATURE.to_string(),
+                    severity: Severity::Block,
+                    file: rel.clone(),
+                    line: signature_line(text, move_name),
+                    element: move_name.to_string(),
+                    measured: format!("UiKit is missing the {move_name} signature move"),
+                    expected: "3px label stroke, 4px button stroke, black depth plate, one FredokaOne face".to_string(),
+                    fix_hint: format!("Implement {move_name} inside UiKit so every composed screen inherits it."),
+                });
+            }
+        }
+        None => {
+            report.findings.push(Finding {
+                rule_id: RULE_SIGNATURE.to_string(),
+                severity: Severity::Block,
+                file: "src/client/UiKit.luau".to_string(),
+                line: 0,
+                element: "shared_uikit".to_string(),
+                measured: "client sources exist but no shared UiKit module was found".to_string(),
+                expected: "src/client/UiKit.luau with the four signature moves".to_string(),
+                fix_hint: "Add the shared UiKit module and compose every screen from its factories.".to_string(),
+            });
+        }
+        _ => {}
+    }
 }
 
 /// Craft tokens for factory-built widgets belong to the factory definition;
@@ -1119,6 +1406,8 @@ pub fn rule_ids() -> BTreeSet<String> {
         "MOD.BEVEL",
         "MOD.MATERIAL",
         "MOD.RESOLUTION",
+        "UI.TOKENIZED",
+        "UI.SIGNATURE",
     ]
     .iter()
     .map(|s| s.to_string())

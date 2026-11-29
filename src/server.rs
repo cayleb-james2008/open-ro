@@ -31,6 +31,14 @@ mod ui_chunks {
     include!(concat!(env!("OUT_DIR"), "/ui_chunks.rs"));
 }
 
+// v1.47 unified pipeline. Kept as path-attributed modules so only files owned by
+// this lane change; canonical registrations (lib.rs: pub mod asset_forge_native_qc;
+// taste/mod.rs: pub mod dna_generator;) are reported to the owner.
+#[path = "taste/dna_generator.rs"]
+pub mod dna_generator;
+#[path = "asset_forge_native_qc.rs"]
+pub mod asset_forge_native_qc;
+
 #[derive(Clone)]
 pub struct Chat {
     pub id: String,
@@ -2151,6 +2159,17 @@ fn handle(
 
     // v1.39.0 project-scoped universal Taste DNA routes.
     if try_route_project_taste(&mut stream, shared, &req, path) {
+        break 'req_done;
+    }
+
+    // v1.47 offline taste-pack registry + per-axis resolution (loopback only).
+    if let Some((status, body)) = crate::taste_packs::route(&req.method, path, &req.body, host_allowed(&req.host, &[])) {
+        respond_json(&mut stream, &status, &body);
+        break 'req_done;
+    }
+
+    // v1.47 DNA-driven UI generation (proposal only; loopback only).
+    if try_route_project_dna_ui(&mut stream, shared, &req, path) {
         break 'req_done;
     }
 
@@ -7091,7 +7110,7 @@ fn try_route_project_studio(
     } else {
         return false;
     };
-    if !matches!(action, "stage-content" | "verify-device" | "verify-audio" | "verify-ui-craft") {
+    if !matches!(action, "stage-content" | "verify-device" | "verify-audio" | "verify-ui-craft" | "ui-golden") {
         return false;
     }
     if req.method != "POST" {
@@ -7164,6 +7183,10 @@ fn try_route_project_studio(
             Err((code, msg)) => respond_err(stream, status_line_for_code(code), &msg),
         },
         "verify-ui-craft" => match crate::playtest::verify_studio_ui_craft(shared, &proj_ref, &body) {
+            Ok(v) => respond_json(stream, "200 OK", &v),
+            Err((code, msg)) => respond_err(stream, status_line_for_code(code), &msg),
+        },
+        "ui-golden" => match crate::playtest::verify_studio_ui_golden(shared, &proj_ref, &body) {
             Ok(v) => respond_json(stream, "200 OK", &v),
             Err((code, msg)) => respond_err(stream, status_line_for_code(code), &msg),
         },
@@ -7294,6 +7317,79 @@ fn try_route_project_taste(
     true
 }
 
+/// v1.47 — DNA-driven UI proposal generator.
+/// POST /api/projects/:id/ui/generate-from-dna
+/// GET  /api/projects/:id/ui/generate-from-dna/status
+/// Loopback only. Never applies a proposal; owner approval is required.
+fn try_route_project_dna_ui(
+    stream: &mut TcpStream,
+    shared: &Shared,
+    req: &Request,
+    path: &str,
+) -> bool {
+    let Some(rest) = path.strip_prefix("/api/projects/") else { return false };
+    let segs: Vec<&str> = rest.split('/').collect();
+    let (id, is_status) = if segs.len() == 3 && segs[1] == "ui" && segs[2] == "generate-from-dna" {
+        (segs[0], false)
+    } else if segs.len() == 4 && segs[1] == "ui" && segs[2] == "generate-from-dna" && segs[3] == "status" {
+        (segs[0], true)
+    } else {
+        return false;
+    };
+    let required_method = if is_status { "GET" } else { "POST" };
+    if req.method != required_method {
+        respond_err(
+            stream,
+            "405 Method Not Allowed",
+            &format!("use {required_method} for this endpoint"),
+        );
+        return true;
+    }
+    if !host_allowed(&req.host, &[]) {
+        respond_err(
+            stream,
+            "403 Forbidden",
+            "DNA-driven UI generation is only allowed from this machine (loopback)",
+        );
+        return true;
+    }
+    let Some(proj_dir) = resolve_project_dir(shared, id) else {
+        respond_err(stream, "404 Not Found", &format!("unknown project '{id}'"));
+        return true;
+    };
+    if is_status {
+        respond_json(stream, "200 OK", &dna_generator::status_route(&proj_dir, id));
+        return true;
+    }
+    let body: Value = if req.body.is_empty() {
+        json!({})
+    } else {
+        match serde_json::from_slice::<Value>(&req.body) {
+            Ok(v) if v.is_object() => v,
+            _ => {
+                respond_err(stream, "400 Bad Request", "invalid JSON body");
+                return true;
+            }
+        }
+    };
+    // v1.47: a declared reference game must have an APPROVED reference design
+    // snapshot before any UI may be generated. Fails closed.
+    let _ = crate::reference_search::ensure_reference_snapshot(&proj_dir);
+    let gate = crate::reference_search::reference_conformance_gate(&proj_dir, "ui");
+    if !gate.passed {
+        respond_json(stream, "422 Unprocessable Entity", &gate.to_json());
+        return true;
+    }
+    let out = dna_generator::generate_route(&proj_dir, id, &body);
+    let code = if out.get("ok").and_then(Value::as_bool) == Some(false) {
+        "422 Unprocessable Entity"
+    } else {
+        "200 OK"
+    };
+    respond_json(stream, code, &out);
+    true
+}
+
 fn try_route_project_blender(
     stream: &mut TcpStream,
     shared: &Shared,
@@ -7401,7 +7497,8 @@ fn try_route_project_blender(
 /// the owner's desktop. Every spawned PID is recorded and stopped by exact PID.
 /// v1.40.0 — Asset Forge: reference-blended sheet -> image-to-3D -> Blender polish.
 /// POST /api/projects/:slug/assets/forge/{reference,sheet,blueprint,rebuild,mesh,polish,parts,
-/// character_blueprint_blender,prop_blueprint_blender,qc,parity_gate,sota3d,status,approve,reject,manifest}.
+/// character_blueprint_blender,prop_blueprint_blender,qc,native_qc,parity_gate,sota3d,status,approve,reject,manifest}.
+/// `native_qc` is a diagnostic only; it never sets a parity verdict.
 /// Loopback only; child processes are tracked by exact PID inside the core.
 fn try_route_project_forge(
     stream: &mut TcpStream,
@@ -7421,7 +7518,7 @@ fn try_route_project_forge(
     if !matches!(
         forge_action,
         "reference" | "sheet" | "blueprint" | "rebuild" | "mesh" | "polish" | "parts"
-            | "qc" | "parity_gate" | "sota3d" | "status"
+            | "qc" | "native_qc" | "sheet_validate" | "cold_review" | "parity_gate" | "sota3d" | "status"
             | "approve" | "reject" | "manifest"
             | "character_blueprint_blender" | "prop_blueprint_blender"
     ) {
@@ -7456,6 +7553,17 @@ fn try_route_project_forge(
             }
         }
     };
+    // v1.47: 3D-native QC is a DIAGNOSTIC, deliberately routed outside the
+    // parity-bearing forge state so it cannot write a parity verdict.
+    if forge_action == "native_qc" {
+        let dna = crate::taste::load_or_baseline(&proj_dir, id);
+        match asset_forge_native_qc::route(&proj_dir, &dna.model3d, &body) {
+            Ok(value) => respond_json(stream, "200 OK", &value),
+            Err(e) => respond_err(stream, "400 Bad Request", &e),
+        }
+        return true;
+    }
+
     static FORGE_MANAGER: std::sync::OnceLock<
         std::sync::Mutex<crate::asset_forge::ForgeManager>,
     > = std::sync::OnceLock::new();

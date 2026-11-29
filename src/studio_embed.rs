@@ -5604,6 +5604,203 @@ pub fn capture_exact_viewport_png_with_restore(
     bytes.and_then(|b| restored.map(|_| b))
 }
 
+// --- v1.47.0 UI golden cold-review grid (review artifact, NEVER proof) ---
+
+/// One labelled full-size golden included in the cold-review grid.
+pub struct UiGoldenGridItem<'a> {
+    pub label: &'a str,
+    pub png: &'a [u8],
+}
+
+/// Minimal 5x7 uppercase glyphs for grid labels. Lowercase maps to uppercase;
+/// unknown characters render as a question mark. This is metadata for a human
+/// reviewer, never an input to any proof or diff gate.
+fn ui_golden_glyph(ch: char) -> [u8; 7] {
+    let up = ch.to_ascii_uppercase();
+    match up {
+        ' ' => [0, 0, 0, 0, 0, 0, 0],
+        '-' => [0, 0, 0, 0x1F, 0, 0, 0],
+        '_' => [0, 0, 0, 0, 0, 0, 0x1F],
+        ':' => [0, 0, 0x04, 0, 0, 0x04, 0],
+        '.' => [0, 0, 0, 0, 0, 0x0C, 0x0C],
+        '/' => [0x01, 0x01, 0x02, 0x04, 0x08, 0x10, 0x10],
+        '0' => [0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E],
+        '1' => [0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E],
+        '2' => [0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F],
+        '3' => [0x1F, 0x02, 0x04, 0x02, 0x01, 0x11, 0x0E],
+        '4' => [0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02],
+        '5' => [0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E],
+        '6' => [0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E],
+        '7' => [0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08],
+        '8' => [0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E],
+        '9' => [0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C],
+        'A' => [0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
+        'B' => [0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E],
+        'C' => [0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E],
+        'D' => [0x1E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1E],
+        'E' => [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F],
+        'F' => [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10],
+        'G' => [0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F],
+        'H' => [0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
+        'I' => [0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E],
+        'J' => [0x07, 0x02, 0x02, 0x02, 0x02, 0x12, 0x0C],
+        'K' => [0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11],
+        'L' => [0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F],
+        'M' => [0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11],
+        'N' => [0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11],
+        'O' => [0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
+        'P' => [0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10],
+        'Q' => [0x0E, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0D],
+        'R' => [0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11],
+        'S' => [0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E],
+        'T' => [0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
+        'U' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
+        'V' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04],
+        'W' => [0x11, 0x11, 0x11, 0x15, 0x15, 0x1B, 0x11],
+        'X' => [0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11],
+        'Y' => [0x11, 0x11, 0x0A, 0x04, 0x04, 0x04, 0x04],
+        'Z' => [0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F],
+        _ => [0x11, 0x11, 0x1F, 0x11, 0x11, 0x11, 0x0E],
+    }
+}
+
+fn ui_golden_fill_rect(
+    canvas: &mut [[u8; 4]], cw: u32, ch: u32,
+    x: u32, y: u32, w: u32, h: u32, color: [u8; 4],
+) {
+    for py in y..y.saturating_add(h).min(ch) {
+        for px in x..x.saturating_add(w).min(cw) {
+            canvas[py as usize * cw as usize + px as usize] = color;
+        }
+    }
+}
+
+/// Draw a clipped 5x7 label on the review canvas (scaled by the scale factor).
+pub fn draw_text_5x7(
+    canvas: &mut [[u8; 4]], cw: u32, ch: u32,
+    x: u32, y: u32, text: &str, scale: u32, color: [u8; 4],
+) {
+    let scale = scale.max(1);
+    let mut cx = x;
+    for ch_label in text.chars() {
+        let rows = ui_golden_glyph(ch_label);
+        for (row, bits) in rows.iter().enumerate() {
+            for col in 0..5usize {
+                if bits & (1 << col) != 0 {
+                    ui_golden_fill_rect(
+                        canvas, cw, ch,
+                        cx + col as u32 * scale, y + row as u32 * scale,
+                        scale, scale, color,
+                    );
+                }
+            }
+        }
+        cx = cx.saturating_add(6 * scale);
+    }
+}
+
+/// Compose a LARGE labelled thumbnails grid for a cold reviewer. The image is
+/// explicitly review-only: thumbnails use integer downscaling (never upscaling,
+/// interpolation or synthesis) and the original full-size goldens remain the
+/// proof. Output is at least min_width x 1024 and carries labels for every
+/// panel plus a header.
+pub fn compose_ui_golden_grid(
+    items: &[UiGoldenGridItem<'_>],
+    min_width: u32,
+) -> Result<(Vec<u8>, Value), String> {
+    if items.is_empty() {
+        return Err("cold-review grid requires at least one golden".to_string());
+    }
+    if items.len() > 8 {
+        return Err(format!("cold-review grid accepts at most 8 goldens, got {}", items.len()));
+    }
+    let mut decoded = Vec::with_capacity(items.len());
+    for item in items {
+        let (w, h, rgba) = crate::png_io::decode_rgba(item.png)
+            .map_err(|e| format!("cold-review grid cannot decode '{}': {e}", item.label))?;
+        decoded.push((item.label, w, h, rgba));
+    }
+    // Integer downscale only. 1920 -> 960 (2x); 844 -> 844 (1x, native pixels).
+    let scale = decoded
+        .iter()
+        .map(|(_, w, _, _)| if *w > 960 { w.div_ceil(960).max(1) } else { 1 })
+        .max()
+        .unwrap_or(1);
+    let panel_w = decoded.iter().map(|(_, w, _, _)| w / scale).max().unwrap_or(0);
+    let panel_h = decoded.iter().map(|(_, _, h, _)| h / scale).max().unwrap_or(0);
+    if panel_w == 0 || panel_h == 0 {
+        return Err("cold-review grid has a zero-size panel".to_string());
+    }
+    let cols = if decoded.len() > 1 { 2u32 } else { 1u32 };
+    let rows = decoded.len().div_ceil(cols as usize) as u32;
+    let gutter = 16u32;
+    let label_h = 34u32;
+    let header_h = 52u32;
+    let border = 2u32;
+    let canvas_w = (cols * panel_w + (cols + 1) * gutter)
+        .max(min_width)
+        .max(1024);
+    let canvas_h = (header_h + rows * (label_h + panel_h + gutter) + gutter).max(1024);
+
+    let bg = [15u8, 20, 27, 255];
+    let line = [60u8, 71, 87, 255];
+    let text_color = [228u8, 236, 246, 255];
+    let mut canvas = vec![bg; canvas_w as usize * canvas_h as usize];
+    draw_text_5x7(
+        &mut canvas, canvas_w, canvas_h, gutter, 14,
+        "OPENRO V1.47 UI GOLDEN COLD REVIEW", 2, text_color,
+    );
+
+    let mut panels = Vec::new();
+    for (idx, (label, sw, sh, rgba)) in decoded.iter().enumerate() {
+        let col = (idx as u32) % cols;
+        let row = (idx as u32) / cols;
+        let px = gutter + col * (panel_w + gutter);
+        let py = header_h + row * (label_h + panel_h + gutter);
+        draw_text_5x7(&mut canvas, canvas_w, canvas_h, px + 4, py + 4, label, 2, text_color);
+        ui_golden_fill_rect(&mut canvas, canvas_w, canvas_h, px, py + label_h, panel_w, border, line);
+        ui_golden_fill_rect(
+            &mut canvas, canvas_w, canvas_h,
+            px, py + label_h + panel_h - border, panel_w, border, line,
+        );
+        ui_golden_fill_rect(&mut canvas, canvas_w, canvas_h, px, py + label_h, border, panel_h, line);
+        ui_golden_fill_rect(
+            &mut canvas, canvas_w, canvas_h,
+            px + panel_w - border, py + label_h, border, panel_h, line,
+        );
+        let inner_w = panel_w.saturating_sub(2 * border);
+        let inner_h = panel_h.saturating_sub(2 * border);
+        for iy in 0..inner_h {
+            let src_y = (iy * scale).min(sh - 1) as usize;
+            for ix in 0..inner_w {
+                let src_x = (ix * scale).min(sw - 1) as usize;
+                canvas[(py + label_h + border + iy) as usize * canvas_w as usize
+                    + (px + border + ix) as usize] = rgba[src_y * *sw as usize + src_x];
+            }
+        }
+        panels.push(json!({
+            "label": label,
+            "source_width": sw,
+            "source_height": sh,
+            "thumbnail_width": inner_w,
+            "thumbnail_height": inner_h,
+            "canvas_x": px + border,
+            "canvas_y": py + label_h + border,
+        }));
+    }
+    let png = crate::png_io::encode_rgba(canvas_w, canvas_h, &canvas);
+    let report = json!({
+        "schema": "openro.v1.47.ui_golden_grid",
+        "review_only": true,
+        "width": canvas_w,
+        "height": canvas_h,
+        "integer_downscale": scale,
+        "panels": panels,
+        "note": "labelled thumbnails for cold review; proof is the full-size lossless goldens"
+    });
+    Ok((png, report))
+}
+
 #[cfg(test)]
 mod v145_tests {
     use super::*;

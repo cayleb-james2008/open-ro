@@ -49,6 +49,7 @@ pub mod studio_stream;
 pub mod studio_sync;
 pub mod study_check;
 pub mod taste;
+pub mod taste_packs;
 pub mod teardown;
 pub mod teamwork;
 pub mod tool_adapters;
