@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent } from "react";
 import { ChevronDown, CircleCheck, Loader2, Play, Radio, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Pill } from "@/components/kibo-ui/pill";
@@ -11,6 +11,8 @@ export type SwarmWorkspacePanelProps = {
   onBounce?: (briefId: string, note: string) => void;
   onDissolve?: () => void;
   busy?: boolean;
+  /** Opens the Board filtered to one agent; `nonce` changes on every request so the same agent can be reopened. */
+  focus?: { member: string | null; nonce: number };
 };
 
 type View = "overview" | "board" | "members" | "graph";
@@ -67,11 +69,16 @@ function ThreadRow({ label, done, total, state }: { label: string; done: number;
   );
 }
 
-export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDissolve, busy }: SwarmWorkspacePanelProps) {
+export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDissolve, busy, focus }: SwarmWorkspacePanelProps) {
   const baseId = useId();
   const [view, setView] = useState<View>("overview");
   const [search, setSearch] = useState("");
   const [draft, setDraft] = useState("");
+  useEffect(() => {
+    if (!focus) return;
+    setView("board");
+    setSearch(focus.member ?? "");
+  }, [focus]);
   const posts = snapshot?.posts ?? [];
   const briefs = snapshot?.briefs ?? [];
   const roster = snapshot?.roster ?? [];
@@ -90,17 +97,17 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
   };
 
   return (
-    <section data-swarm-board className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-hairline bg-surface/40" aria-label="Swarm team workspace">
+    <section data-swarm-board className="flex min-h-0 flex-1 flex-col overflow-hidden" aria-label="Swarm team workspace">
       <header className="flex-none border-b border-hairline px-4 pt-3">
         <div className="flex min-w-0 items-center gap-2">
-          <h2 className="min-w-0 flex-1 truncate text-sm font-medium text-ink">{goal}</h2>
+          <h2 className="min-w-0 flex-1 truncate text-ui font-medium text-ink">{goal}</h2>
           <span className="inline-flex items-center gap-1.5 text-xs text-ink-2"><span className={"size-2 rounded-full " + (snapshot?.dissolved ? "bg-ink-3" : "bg-dot-green")} />{snapshot?.dissolved ? "Closed" : "Live"}</span>
         </div>
         <div role="tablist" aria-label="Swarm views" className="mt-2 flex gap-4">
           {VIEWS.map((v) => {
             const count = v.id === "board" ? posts.length : v.id === "members" ? roster.length : 0;
             return (
-              <button key={v.id} type="button" role="tab" id={baseId + "-tab-" + v.id} aria-selected={view === v.id} onClick={() => setView(v.id)} className={"-mb-px border-b-2 pb-2 text-xs " + (view === v.id ? "border-focus text-ink" : "border-transparent text-ink-3 hover:text-ink-2")}>
+              <button key={v.id} type="button" role="tab" id={baseId + "-tab-" + v.id} aria-selected={view === v.id} onClick={() => setView(v.id)} className={"-mb-px border-b-2 pb-2 text-sm transition " + (view === v.id ? "border-focus text-ink" : "border-transparent text-ink-2 hover:text-ink")}>
                 {v.label}{count ? " " + count : ""}
               </button>
             );

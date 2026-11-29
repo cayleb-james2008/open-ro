@@ -149,13 +149,13 @@ export const ChatComposer = memo(function ChatComposer({
   const canStop = (mode === "swarm" && swarmRunning) || busy;
 
   return (
-    <div id="composer" data-chat-composer className="flex flex-none flex-col border-t border-hairline bg-surface p-2.5">
+    <div id="composer" data-chat-composer className="flex flex-none flex-col px-4 pt-1 pb-4 max-md:px-2 max-md:pb-2">
       <form
         onSubmit={onSubmit}
         onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
         onDragLeave={() => setDragOver(false)}
         onDrop={(e) => onDrop(e as unknown as DragEvent<HTMLDivElement>)}
-        className={`flex flex-col gap-1.5 rounded-card border bg-board/40 p-2 transition-[border-color,background-color] duration-(--dur-press) ease-(--ease-house) ${dragOver ? "border-blue bg-blue-soft/30" : "border-hairline"}`}
+        className={`mx-auto flex w-full max-w-[720px] flex-col gap-1.5 rounded-[20px] border bg-surface p-2.5 transition-[border-color,background-color] duration-(--dur-press) ease-(--ease-house) focus-within:border-focus ${dragOver ? "border-blue bg-blue-soft/30" : "border-hairline"}`}
       >
         {contextPaths.length > 0 && (
           <div className="flex flex-wrap items-center gap-1">
@@ -171,7 +171,7 @@ export const ChatComposer = memo(function ChatComposer({
           </div>
         )}
 
-        <InputGroup className="bg-surface">
+        <InputGroup className="border-transparent bg-transparent focus-within:border-transparent">
           <InputGroupTextarea
             id="composer-input"
             ref={inputRef}
@@ -182,7 +182,7 @@ export const ChatComposer = memo(function ChatComposer({
             placeholder="Describe your game idea or paste reference URLs..."
             disabled={busy}
             aria-label="Describe your game idea"
-            className="min-h-[72px] max-h-48 resize-none px-2.5 py-2 text-sm leading-relaxed"
+            className="min-h-[56px] max-h-48 resize-none px-2 py-1.5 text-base leading-relaxed"
           />
         </InputGroup>
 
@@ -199,7 +199,7 @@ export const ChatComposer = memo(function ChatComposer({
         />
 
         {/* Compact Single Footer Row */}
-        <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-hairline/70 pt-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
           <div className="flex min-w-0 items-center gap-1">
             <Popover.Root open={attachOpen} onOpenChange={setAttachOpen}>
               <Popover.Trigger asChild>

@@ -1689,7 +1689,7 @@ try {
   );
   await assertLayoutInvariants(p, "390x844 Light Code Workbench");
   await closeDiff(p);
-  await p.locator('[aria-label="Switch Chat or Workbench view"]').getByRole("button", { name: "Workbench", exact: true }).click();
+  await p.locator('[aria-label="Switch Chat or Workbench view"]').getByRole("button", { name: "Agents", exact: true }).click();
   await openScreens(p);
   await assertLayoutInvariants(p, "390x844 Light Screens");
   await setThemeViaSettings(p, "dark");

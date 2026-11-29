@@ -45,17 +45,17 @@ export function ProjectSwitcher({
   return (
     <>
       <div
-        className="flex min-w-0 flex-wrap items-center gap-2 border-b border-hairline bg-board/30 px-3.5 py-2 max-md:px-3"
+        className="flex min-w-0 flex-wrap items-center gap-1.5"
         data-project-switcher
       >
-        <span className="text-xs font-medium text-ink-3">Project</span>
+        <span className="sr-only">Project</span>
         <Popover.Root open={pickerOpen} onOpenChange={setPickerOpen}>
           <Popover.Trigger asChild>
             <Button
               variant="outline"
               size="xs"
               aria-label="Switch project"
-              className="max-w-[240px] gap-1.5 bg-surface text-sm max-md:min-h-11"
+              className="min-w-0 flex-1 justify-start gap-1.5 bg-surface text-sm max-md:min-h-11"
             >
               <FolderKanban className="size-3.5 shrink-0 text-icon" strokeWidth={1.5} aria-hidden />
               <span className="truncate">{ship.active?.name || "No project open"}</span>

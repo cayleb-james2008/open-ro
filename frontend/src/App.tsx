@@ -16,6 +16,7 @@ import { AnimatePresence, LayoutGroup, LazyMotion, MotionConfig, domMax, m, useR
 import { Toaster, toast } from "sonner";
 import { Drawer } from "vaul";
 import {
+  ChevronDown,
   ArrowLeftRight,
   Coins,
   Command,
@@ -143,6 +144,7 @@ import { AgentRunsPanel } from "./app/AgentRunsPanel";
 import { LeftExplorerTree, StudioChip } from "./app/Shelf";
 import { StudioBottomDrawer, type BottomDrawerTab } from "./app/StudioBottomDrawer";
 import { ProjectSwitcher } from "./app/shell/ProjectSwitcher";
+import { LiveSteps } from "./app/shell/LiveSteps";
 import { ZengoModelPicker, type ZengoProviderId, type ZengoProviderStatus, type ReasoningEffort } from "./app/ZengoModelPicker";
 import { PlaceIdAnalyzerPanel, type PlaceResolution, type ReferenceThumbnail, type TasteBlueprintSummary } from "./app/PlaceIdAnalyzerPanel";
 import { RobloxAdsPanel } from "./app/RobloxAdsPanel";
@@ -601,6 +603,7 @@ export function App() {
     }
   });
   const [swarmBoard, setSwarmBoard] = useState<SwarmBoardSnapshot | null>(null);
+  const [swarmFocus, setSwarmFocus] = useState<{ member: string | null; nonce: number } | undefined>(undefined);
   const [swarmBusy, setSwarmBusy] = useState(false);
   const [runsRefreshSignal, setRunsRefreshSignal] = useState(0);
   const [reviewDiffs, setReviewDiffs] = useState(false);
@@ -3178,7 +3181,7 @@ export function App() {
   const leftDockBody = (
     <nav
       aria-label="Explorer, Chats, and Projects"
-      className="flex h-full min-h-0 flex-col gap-2.5 bg-surface p-2.5 text-ink"
+      className="flex h-full min-h-0 flex-col gap-2.5 bg-board p-2.5 text-ink"
     >
       {/* Chats is the default; Explorer stays one click away */}
       <SegmentedControl aria-label="Left dock section" size="sm" className="w-full flex-none">
@@ -3268,6 +3271,13 @@ export function App() {
         />
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-2">
+          <ProjectSwitcher
+            ship={ship}
+            studioOk={studioOk}
+            manageOpen={projectsOpen}
+            onManageOpenChange={setProjectsOpen}
+            onOpenTwoWaySync={() => setTwoWaySyncOpen(true)}
+          />
           <Button
             variant="secondary"
             size="sm"
@@ -3431,42 +3441,42 @@ export function App() {
       data-studio-workspace
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface"
     >
-      {/* Workbench Tab Header: exactly four top-level tabs; Studio sub-views below */}
-      <div className="flex min-h-10 flex-none flex-col gap-1 border-b border-hairline bg-board/40 px-2.5 py-1">
-        <div className="flex min-h-9 flex-wrap items-center justify-between gap-1.5">
-          <SegmentedControl aria-label="Studio workbench tab" size="sm" className="max-w-full flex-wrap">
-            <SegmentedControlItem
-              data-checked={centerTab === "studio" ? "" : undefined}
+      {/* Agents sidebar: four tabs only (Studio, Swarm, Assets, Ship) */}
+      <div className="flex flex-none items-center gap-4 border-b border-hairline px-3.5">
+        <div role="group" aria-label="Studio workbench tab" className="flex min-w-0 items-center gap-4">
+            <button
+              type="button"
               aria-pressed={centerTab === "studio"}
               onClick={openStudio}
-              className="gap-1 text-sm max-md:!h-11 max-md:px-2"
+              className={"relative -mb-px inline-flex h-11 items-center gap-1.5 border-b-2 px-0.5 text-sm font-medium transition " + (centerTab === "studio" ? "border-blue text-ink" : "border-transparent text-ink-2 hover:text-ink")}
             >
               <Monitor className="size-3.5" strokeWidth={1.5} aria-hidden />
               <span>Studio</span>
-            </SegmentedControlItem>
-            <SegmentedControlItem
-              data-checked={centerTab === "swarm" ? "" : undefined}
+            </button>
+            <button
+              type="button"
               aria-pressed={centerTab === "swarm"}
               onClick={() => setCenterTab("swarm")}
-              className="gap-1 text-sm max-md:!h-11 max-md:px-2"
+              className={"relative -mb-px inline-flex h-11 items-center gap-1.5 border-b-2 px-0.5 text-sm font-medium transition " + (centerTab === "swarm" ? "border-blue text-ink" : "border-transparent text-ink-2 hover:text-ink")}
             >
               <Users className="size-3.5" strokeWidth={1.5} aria-hidden />
               <span>Swarm</span>
-            </SegmentedControlItem>
-            <SegmentedControlItem
-              data-checked={centerTab === "assets" ? "" : undefined}
+              {swarmRunId && !swarmBoard?.dissolved && <span className="size-1.5 rounded-full bg-dot-green" aria-label="Team running" />}
+            </button>
+            <button
+              type="button"
               aria-pressed={centerTab === "assets"}
               onClick={() => setCenterTab("assets")}
-              className="gap-1 text-sm max-md:!h-11 max-md:px-2"
+              className={"relative -mb-px inline-flex h-11 items-center gap-1.5 border-b-2 px-0.5 text-sm font-medium transition " + (centerTab === "assets" ? "border-blue text-ink" : "border-transparent text-ink-2 hover:text-ink")}
             >
               <Images className="size-3.5" strokeWidth={1.5} aria-hidden />
               <span>Assets</span>
-            </SegmentedControlItem>
-            <SegmentedControlItem
-              data-checked={centerTab === "ship" ? "" : undefined}
+            </button>
+            <button
+              type="button"
               aria-pressed={centerTab === "ship"}
               onClick={() => setCenterTab("ship")}
-              className="gap-1 text-sm max-md:!h-11 max-md:px-2"
+              className={"relative -mb-px inline-flex h-11 items-center gap-1.5 border-b-2 px-0.5 text-sm font-medium transition " + (centerTab === "ship" ? "border-blue text-ink" : "border-transparent text-ink-2 hover:text-ink")}
             >
               <ShipIcon className="size-3.5" strokeWidth={1.5} aria-hidden />
               <span>Ship</span>
@@ -3475,55 +3485,36 @@ export function App() {
                   {pendingProposalCount}
                 </span>
               )}
-            </SegmentedControlItem>
-          </SegmentedControl>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Button
-              variant="ghost"
-              size="xs"
-              onClick={() => { setCenterTab("ship"); setShipView("growth"); setMobilePane("studio"); }}
-              className="min-h-11 text-sm"
-            >
-              Growth
-            </Button>
-            <Button
-              variant="ghost"
-              size="xs"
-              onClick={() => { setCenterTab("ship"); setShipView("growth"); setMobilePane("studio"); }}
-              className="min-h-11 text-sm"
-            >
-              Ads
-            </Button>
-            <Button
-              variant="outline"
-              size="xs"
-              data-studio-sync-toolbar-btn
-              onClick={() => setTwoWaySyncOpen(true)}
-              aria-label="Two-Way Studio Sync"
-              className="gap-1 bg-surface max-md:min-h-11"
-            >
-              <ArrowLeftRight className="size-3.5" strokeWidth={1.5} aria-hidden />
-              <span>Two-Way Sync</span>
-            </Button>
-            {!narrow && (
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                onClick={() => setRightDockCollapsed(true)}
-                aria-label="Collapse Workbench"
-                className="size-8 text-ink-2 hover:text-ink"
-              >
-                <PanelRightClose className="size-3.5" strokeWidth={1.5} aria-hidden />
-              </Button>
-            )}
-          </div>
+            </button>
         </div>
-
+        <div className="ms-auto flex items-center gap-1">
+          <Button
+            variant="ghost"
+            size="xs"
+            data-studio-sync-toolbar-btn
+            onClick={() => setTwoWaySyncOpen(true)}
+            aria-label="Two-Way Studio Sync"
+            className="gap-1 text-ink-2 hover:text-ink max-md:min-h-11"
+          >
+            <ArrowLeftRight className="size-3.5" strokeWidth={1.5} aria-hidden />
+            <span className="max-xl:sr-only">Sync</span>
+          </Button>
+          {!narrow && (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              onClick={() => setRightDockCollapsed(true)}
+              aria-label="Collapse Workbench"
+              className="size-8 text-ink-2 hover:text-ink"
+            >
+              <PanelRightClose className="size-3.5" strokeWidth={1.5} aria-hidden />
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* Active Workbench Surface */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-2.5">
+      <div className={"flex min-h-0 flex-1 flex-col overflow-hidden " + (centerTab === "studio" ? "" : "p-2.5")}>
         {centerTab === "ship" && (
           <div className="mb-2 flex flex-none flex-wrap items-center gap-1" role="group" aria-label="Ship views">
             <span className="text-xs text-ink-3">Ship views</span>
@@ -3544,6 +3535,15 @@ export function App() {
               className="min-h-11 text-sm"
             >
               Readiness
+            </Button>
+            <Button
+              variant={shipView === "growth" ? "secondary" : "ghost"}
+              size="xs"
+              aria-pressed={shipView === "growth"}
+              onClick={() => setShipView("growth")}
+              className="min-h-11 text-sm"
+            >
+              Growth &amp; ads
             </Button>
           </div>
         )}
@@ -3594,11 +3594,25 @@ export function App() {
         >
         <Suspense fallback={<div className="flex flex-1 items-center justify-center text-sm text-ink-2">Loading panel…</div>}>
           {centerTab === "studio" ? (
-            <SoberPanel projectId={ship.activeId} />
+            <div className="flex min-h-0 flex-1 flex-col">
+              <div className="flex min-h-0 flex-[3] flex-col overflow-y-auto p-2.5">
+                <SoberPanel projectId={ship.activeId} />
+              </div>
+              <div className="flex min-h-0 flex-[2] flex-col">
+                <LiveSteps
+                  snapshot={swarmBoard}
+                  onOpenMember={(member) => {
+                    setSwarmFocus({ member, nonce: Date.now() });
+                    setCenterTab("swarm");
+                  }}
+                />
+              </div>
+            </div>
           ) : centerTab === "swarm" ? (
             <div className="flex min-h-0 flex-1 flex-col" data-swarm-panel>
               <SwarmWorkspacePanel
                 snapshot={swarmBoard}
+                focus={swarmFocus}
                 busy={swarmBusy}
                 onPost={(text) => void postDefaultBoard(text)}
                 onTick={() => { if (swarmRunId) void tickDefaultSwarm(swarmRunId); else toast.info("Send /swarm in the main chat to start a team."); }}
@@ -3754,7 +3768,7 @@ export function App() {
       className="flex min-h-0 min-w-0 flex-1 flex-col bg-canvas text-ink"
     >
       {/* Chat Header */}
-      <div className="flex h-10 flex-none items-center justify-between gap-2 border-b border-hairline bg-surface px-3.5 max-md:h-12">
+      <div className="flex h-12 flex-none items-center justify-between gap-2 px-4 max-md:px-2">
         <div className="flex min-w-0 items-center gap-2">
           <Sparkles className="size-4 shrink-0 text-blue" strokeWidth={1.5} aria-hidden />
           <h2 className="truncate text-sm font-medium text-ink" title={activeTitle}>
@@ -3779,37 +3793,30 @@ export function App() {
             <span className="max-sm:sr-only">Starters</span>
           </Button>
           <Button
-            variant="outline"
+            variant="ghost"
             size="xs"
             data-inspect-diff-trigger
             onClick={() => openCodeDiff()}
             aria-label="Inspect code diff"
-            className="gap-1 bg-surface text-sm max-md:min-h-11"
+            className="gap-1 text-sm text-ink-2 hover:text-ink max-md:min-h-11"
           >
             <FileDiff className="size-3.5" strokeWidth={1.5} aria-hidden />
             <span className="max-sm:sr-only">Inspect diff</span>
           </Button>
-          <Button
-            variant="outline"
-            size="xs"
-            onClick={() => void newChat()}
-            aria-label="New chat"
-            className="gap-1 bg-surface text-sm max-md:min-h-11"
-          >
-            <Plus className="size-3.5" strokeWidth={1.5} aria-hidden />
-            <span>New chat</span>
-          </Button>
+          {(narrow || leftDockCollapsed) && (
+            <Button
+              variant="ghost"
+              size="xs"
+              onClick={() => void newChat()}
+              aria-label="New chat"
+              className="gap-1 text-sm text-ink-2 hover:text-ink max-md:min-h-11"
+            >
+              <Plus className="size-3.5" strokeWidth={1.5} aria-hidden />
+              <span className="max-sm:sr-only">New chat</span>
+            </Button>
+          )}
         </div>
       </div>
-
-      {/* Project picker lives with the conversation, not in a separate sidebar tab. */}
-      <ProjectSwitcher
-        ship={ship}
-        studioOk={studioOk}
-        manageOpen={projectsOpen}
-        onManageOpenChange={setProjectsOpen}
-        onOpenTwoWaySync={() => setTwoWaySyncOpen(true)}
-      />
 
       {/* Scrollable Thread */}
       <div
@@ -3817,7 +3824,7 @@ export function App() {
         ref={threadRef}
         aria-live="polite"
         aria-busy={!chats && !chatsError}
-        className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4"
+        className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-2 pb-4 [&>*]:mx-auto [&>*]:w-full [&>*]:max-w-[720px]"
       >
         {threadError ? (
           <div role="alert" className="flex flex-col items-start gap-2.5 rounded-card border border-hairline bg-surface p-4">
@@ -3833,9 +3840,9 @@ export function App() {
               <span className="grid size-10 place-items-center rounded-xl border border-hairline bg-surface">
                 <OpenRoLogo className="size-7" />
               </span>
-              <h3 className="text-lg font-medium tracking-tight text-ink">What do you want to build in Studio?</h3>
+              <h3 className="text-title font-medium tracking-tight text-ink">What should we build?</h3>
               <p className="max-w-[520px] text-sm text-ink-2">
-                Describe any game mechanic, inspect Luau diffs side-by-side, or launch a ready starter into Roblox Studio.
+                Describe your game, or type <span className="font-mono text-ink">/swarm</span> and a goal to hand it to a team of agents. You watch them work in Studio on the right.
               </p>
             </div>
 
@@ -3942,7 +3949,24 @@ export function App() {
       )}
 
       {/* One-time account setup + model selector live in the main chat. */}
-      <div className="flex flex-wrap items-center gap-2 px-3 pb-2"><Button size="xs" variant="outline" onClick={() => setSettingsOpen(true)}>Connect Roblox</Button><Button size="xs" variant="ghost" onClick={() => setToolLibraryOpen(true)}>Library &amp; tools</Button><div className="min-w-0 basis-full"><ZengoModelPicker status={zengoStatus} provider={zengoProvider} effort={zengoEffort} onProviderChange={(v) => void selectZengoProvider(v)} onEffortChange={selectZengoEffort} /></div></div>
+      <div className="mx-auto flex w-full max-w-[752px] flex-wrap items-center gap-1.5 px-4 pb-1.5">
+        <Button size="xs" variant="ghost" onClick={() => setSettingsOpen(true)} className="text-ink-2 max-md:min-h-11">Connect Roblox</Button>
+        <Button size="xs" variant="ghost" onClick={() => setToolLibraryOpen(true)} className="text-ink-2 max-md:min-h-11">Library &amp; tools</Button>
+        <Popover.Root>
+          <Popover.Trigger asChild>
+            <Button size="xs" variant="ghost" aria-label="Model and reasoning effort" className="ms-auto gap-1 text-ink-2 max-md:min-h-11">
+              <span className="font-mono text-ink">hy4-flash-free</span>
+              <span className="capitalize">{zengoEffort}</span>
+              <ChevronDown className="size-3.5" strokeWidth={1.5} aria-hidden />
+            </Button>
+          </Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Content side="top" align="end" sideOffset={6} className="z-50 w-[min(92vw,440px)] rounded-dialog shadow-lift outline-none">
+              <ZengoModelPicker status={zengoStatus} provider={zengoProvider} effort={zengoEffort} onProviderChange={(v) => void selectZengoProvider(v)} onEffortChange={selectZengoEffort} />
+            </Popover.Content>
+          </Popover.Portal>
+        </Popover.Root>
+      </div>
       {/* Docked Chat Composer */}
       <ChatComposer
         text={text}
@@ -4022,7 +4046,7 @@ export function App() {
       {/* Slim 44px Top Chrome */}
       <header
         data-top-chrome
-        className="flex h-11 flex-none items-center justify-between gap-2 border-b border-hairline bg-surface px-3 max-md:h-12"
+        className="flex h-11 flex-none items-center justify-between gap-2 border-b border-hairline bg-board px-3 max-md:h-12"
       >
         <div className="flex min-w-0 items-center gap-2">
           {narrow ? (
@@ -4122,8 +4146,8 @@ export function App() {
                 onClick={() => setMobilePane("studio")}
                 className="gap-1 max-md:!h-11 max-md:px-2.5"
               >
-                <Monitor className="size-3.5" strokeWidth={1.5} aria-hidden />
-                <span>Workbench</span>
+                <Users className="size-3.5" strokeWidth={1.5} aria-hidden />
+                <span>Agents</span>
                 {pendingProposalCount > 0 && (
                   <span className="rounded-chip bg-blue px-1 font-mono text-xs text-blue-fg">
                     {pendingProposalCount}
@@ -4300,7 +4324,7 @@ export function App() {
                 animate={{ opacity: 1, x: 0 }}
                 exit={reduceMotion ? { opacity: 0 } : { opacity: 0, x: 6 }}
                 transition={reduceMotion ? instant : dialogSpring}
-                className="flex w-[450px] flex-none border-l border-hairline xl:w-[500px]"
+                className="flex w-[460px] flex-none border-l border-hairline xl:w-[520px]"
               >
                 {rightWorkbench}
               </m.div>

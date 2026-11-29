@@ -20,7 +20,7 @@ try {
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()) })
   page.on('pageerror', e => errors.push(e.message))
   await page.goto(base, { waitUntil: 'domcontentloaded' })
-  const workbench = page.getByRole('button', { name: 'Workbench', exact: true })
+  const workbench = page.getByRole('button', { name: 'Agents', exact: true })
   if (await workbench.count()) await workbench.click()
 
   const visible = async id => {
@@ -31,11 +31,12 @@ try {
   const checks = []
   await page.getByRole('button', { name: 'Ship', exact: true }).first().click()
   checks.push(['v148-live-ops @900px', await visible('v148-live-ops')])
-  await page.getByRole('button', { name: 'Growth', exact: true }).first().click()
+  await page.getByRole('button', { name: 'Growth & ads', exact: true }).first().click()
   checks.push(['v148-roblox-ads @900px', await visible('v148-roblox-ads')])
   await page.getByRole('button', { name: 'Assets', exact: true }).first().click()
   checks.push(['v148-place-id-analyzer @900px', await visible('v148-place-id-analyzer')])
   await page.getByRole('button', { name: 'Chat', exact: true }).first().click()
+  await page.getByRole('button', { name: 'Model and reasoning effort' }).first().click()
   checks.push(['v148-zengo-model-picker @900px', await visible('v148-zengo-model-picker')])
   checks.push(['zero console errors @900px', errors.length === 0])
 

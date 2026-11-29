@@ -40,7 +40,7 @@ async function panel(page: any, testid: string, tabNames: readonly string[]) {
   if (await target.count()) return target;
   for (const name of tabNames) {
     const button = page.getByRole("button", { name, exact: true }).first();
-    if (await button.count()) { await button.click(); break; }
+    if (await button.count()) await button.click();
   }
   await target.waitFor({ state: "visible", timeout: 15000 });
   return target;
@@ -50,7 +50,7 @@ describe("v1.48 sidebar-friendly shell components", () => {
   test("model picker renders connected badge and defaults reasoning effort to high", async () => {
     const page = await openPage();
     try {
-      const picker = await panel(page, "v148-zengo-model-picker", ["Settings", "Studio"]);
+      const picker = await panel(page, "v148-zengo-model-picker", ["Model and reasoning effort"]);
       const badge = picker.getByTestId("v148-connection-badge");
       await badge.waitFor({ state: "visible" });
       assert.match(await badge.innerText(), /Connected/);
@@ -66,7 +66,7 @@ describe("v1.48 sidebar-friendly shell components", () => {
   test("place-id analyzer exposes a labeled form and validates local input", async () => {
     const page = await openPage();
     try {
-      const analyzer = await panel(page, "v148-place-id-analyzer", ["Assets", "Studio"]);
+      const analyzer = await panel(page, "v148-place-id-analyzer", ["Assets"]);
       const input = analyzer.getByRole("textbox", { name: "Roblox game link or Place ID" });
       await input.waitFor({ state: "visible" });
       assert.equal(await input.getAttribute("aria-invalid"), "false");
@@ -82,7 +82,7 @@ describe("v1.48 sidebar-friendly shell components", () => {
   test("Roblox Ads live submit is disabled and shows the fail-closed notice", async () => {
     const page = await openPage();
     try {
-      const ads = await panel(page, "v148-roblox-ads", ["Growth", "Ads"]);
+      const ads = await panel(page, "v148-roblox-ads", ["Ship", "Growth & ads"]);
       const submit = ads.getByTestId("v148-ads-live-submit");
       await submit.waitFor({ state: "visible" });
       assert.equal(await submit.isDisabled(), true);
