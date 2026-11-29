@@ -5944,7 +5944,7 @@ fn is_valid_project_slug(id: &str) -> bool {
 
 /// Resolve a project slug to its directory via `ProjectStore` first, falling back to
 /// `<data_dir>/projects/<id>`, `OPENRO_PROJECT_ROOT`, or `projects/<id>` under cwd.
-fn resolve_project_dir(shared: &Shared, id: &str) -> Option<PathBuf> {
+pub(crate) fn resolve_project_dir(shared: &Shared, id: &str) -> Option<PathBuf> {
     if !is_valid_project_slug(id) {
         return None;
     }

@@ -80,6 +80,42 @@ pub fn route(
         });
     }
 
+    if method == "POST" {
+        if let Some(rest) = path.strip_prefix("/api/projects/") {
+            if let Some(id) = rest.strip_suffix("/reference/analyze") {
+                if !id.is_empty() && !id.contains('/') {
+                    let payload = body_json(body)?;
+                    let raw = payload.get("reference").and_then(Value::as_str)?;
+                    let dir = crate::server::resolve_project_dir(_shared, id)?;
+                    let fetcher = crate::taste::place_analyzer::UreqPlaceFetcher::default();
+                    return Some(
+                        match crate::taste::place_analyzer::analyze_reference(raw, &fetcher) {
+                            Ok(dna) => {
+                                let artifact = dna.to_blueprint_json();
+                                let tmp = dir.join("reference-analysis.json.tmp");
+                                let final_path = dir.join("reference-analysis.json");
+                                match std::fs::write(&tmp, serde_json::to_vec_pretty(&artifact).unwrap_or_default())
+                                    .and_then(|_| std::fs::rename(&tmp, &final_path))
+                                {
+                                    Ok(_) => Reply::ok(json!({
+                                        "place_id": dna.place_id,
+                                        "universe_id": dna.universe_id,
+                                        "name": dna.name,
+                                        "thumbnail_urls": dna.thumbnail_urls.len(),
+                                        "artifact": "reference-analysis.json",
+                                        "blueprint": artifact,
+                                    })),
+                                    Err(e) => Reply::err("500 Internal Server Error", e.to_string()),
+                                }
+                            }
+                            Err(e) => Reply::bad(e.to_string()),
+                        },
+                    );
+                }
+            }
+        }
+    }
+
     if method == "GET" && path == "/api/ads/status" {
         return Some(Reply::ok(json!({
             "mode": "dry_run",
