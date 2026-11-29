@@ -2010,7 +2010,13 @@ pub fn launch_or_attach_live(
             // restored by an explicit owner playtest via /api/studio/audio-mode.
             let _audio = crate::studio_audio::apply_mode(crate::studio_audio::AudioMode::Muted, &[]);
             let mut cmd = Command::new("flatpak");
-            cmd.args(["run", "--command=vinegar", "org.vinegarhq.Vinegar"]);
+            let mut fargs = vec![
+                "run".to_string(),
+                "--command=vinegar".to_string(),
+                "org.vinegarhq.Vinegar".to_string(),
+            ];
+            insert_flatpak_muted_audio_arg(&mut fargs);
+            cmd.args(&fargs);
             if let Some(pf) = config.place_file.as_ref() {
                 let vinegar_root = PathBuf::from(&home).join(".var/app/org.vinegarhq.Vinegar");
                 if let Ok((_, win_path)) = stage_vinegar_place_file(pf, &vinegar_root) {
@@ -2264,7 +2270,13 @@ pub fn launch_embedded_studio_with_hub(
             // v1.39.0: mute by default for every agent-driven Studio launch.
             let _audio = crate::studio_audio::apply_mode(crate::studio_audio::AudioMode::Muted, &[]);
             let mut cmd = Command::new("flatpak");
-            cmd.args(["run", "--command=vinegar", "org.vinegarhq.Vinegar"]);
+            let mut fargs = vec![
+                "run".to_string(),
+                "--command=vinegar".to_string(),
+                "org.vinegarhq.Vinegar".to_string(),
+            ];
+            insert_flatpak_muted_audio_arg(&mut fargs);
+            cmd.args(&fargs);
             if let Some(pf) = config.place_file.as_ref() {
                 let vinegar_root = PathBuf::from(&home).join(".var/app/org.vinegarhq.Vinegar");
                 if let Ok((_, win_path)) = stage_vinegar_place_file(pf, &vinegar_root) {
@@ -2904,12 +2916,16 @@ pub fn transfer_to_embedded_studio(
             "--command=vinegar".to_string(),
             "org.vinegarhq.Vinegar".to_string(),
         ];
+        insert_flatpak_muted_audio_arg(&mut args);
         if let Some(ref wp) = windows_path {
             args.push(wp.clone());
         }
         let mut command_vec = vec!["flatpak".to_string()];
         command_vec.extend(args.iter().cloned());
 
+        // Mute-by-default: establish the null sink and mute Studio streams
+        // before the Flatpak child can inherit the owner's audio surface.
+        let _audio = crate::studio_audio::apply_mode(TRANSFER_AUDIO_MODE, &[]);
         let mut cmd = Command::new("flatpak");
         cmd.args(&args)
             .env_remove("WAYLAND_DISPLAY")
@@ -3274,7 +3290,8 @@ pub fn open_place_in_studio_inner(
             .unwrap_or_else(|| PathBuf::from(&home).join(".var/app/org.vinegarhq.Vinegar"));
         let flatpak_ok = find_on_path("flatpak").is_some() && vinegar_root.exists();
         let (staged_host, windows_path) = vinegar_stage_paths(&abs, &vinegar_root);
-        let args = build_vinegar_open_args(&windows_path);
+        let mut args = build_vinegar_open_args(&windows_path);
+        insert_flatpak_muted_audio_arg(&mut args);
         let mut command_vec = vec!["flatpak".to_string()];
         command_vec.extend(args.iter().cloned());
 
@@ -3329,6 +3346,7 @@ pub fn open_place_in_studio_inner(
             }));
         }
 
+        let _audio = crate::studio_audio::apply_mode(TRANSFER_AUDIO_MODE, &[]);
         let mut cmd = Command::new("flatpak");
         cmd.args(&args)
             .env("DISPLAY", &display)
@@ -4186,10 +4204,23 @@ pub fn png_text_value(bytes: &[u8], key: &str) -> Option<String> {
         let ctype = &bytes[pos + 4..pos + 8];
         let data_start = pos + 8;
         let data_end = data_start.checked_add(len)?;
-        if data_end + 4 > bytes.len() {
-            return None;
-        }
+        let chunk_end = match data_end.checked_add(4) {
+            Some(end) if end <= bytes.len() => end,
+            _ => return None,
+        };
         if ctype == b"tEXt" {
+            // v1.45.0: a tEXt chunk carries device provenance only when its
+            // CRC proves the bytes are intact; a forged/corrupt chunk is ignored.
+            let stored_crc = u32::from_be_bytes([
+                bytes[data_end],
+                bytes[data_end + 1],
+                bytes[data_end + 2],
+                bytes[data_end + 3],
+            ]);
+            if crate::png_io::crc32(&bytes[pos + 4..data_end]) != stored_crc {
+                pos = chunk_end;
+                continue;
+            }
             if let Some(nul) = bytes[data_start..data_end].iter().position(|&b| b == 0) {
                 if &bytes[data_start..data_start + nul] == key.as_bytes() {
                     return Some(String::from_utf8_lossy(&bytes[data_start + nul + 1..data_end]).into_owned());
@@ -4199,7 +4230,7 @@ pub fn png_text_value(bytes: &[u8], key: &str) -> Option<String> {
         if ctype == b"IEND" {
             break;
         }
-        pos = data_end + 4;
+        pos = chunk_end;
     }
     None
 }
@@ -5363,4 +5394,243 @@ pub fn stage_project_studio_content_with_options(
         "force": force,
         "files": files,
     }))
+}
+
+// --- v1.45.0 containment, mute and device-framebuffer hardening ---
+
+/// Agent transfer launches NEVER inherit a caller-supplied DISPLAY: the owner's
+/// :0 desktop would get a host popup. Always allocate a fresh private Xvfb,
+/// skipping the host display, stale :98/:99 and occupied sockets.
+pub fn resolve_transfer_display_in<F>(occupied: F, host: Option<&str>) -> String
+where
+    F: Fn(&str) -> bool,
+{
+    choose_fresh_private_display_in(&occupied, host)
+}
+
+/// Live variant: host display from the environment, socket occupancy from
+/// /tmp and /proc; this resolution never spawns a process.
+#[cfg(unix)]
+pub fn resolve_transfer_display() -> String {
+    resolve_transfer_display_in(
+        |d| crate::studio_confinement::x11_socket_exists(d),
+        crate::studio_confinement::host_display().as_deref(),
+    )
+}
+
+#[cfg(not(unix))]
+pub fn resolve_transfer_display() -> String {
+    resolve_transfer_display_in(|_| false, None)
+}
+
+/// Mute-by-default is a policy: applied before any agent transfer child spawns.
+pub const TRANSFER_AUDIO_MODE: crate::studio_audio::AudioMode = crate::studio_audio::AudioMode::Muted;
+
+/// Flatpak strips inherited env keys: place the exact --env=PULSE_SINK token
+/// directly after "run" so muted Studio audio cannot leak to the owner.
+pub fn insert_flatpak_muted_audio_arg(args: &mut Vec<String>) {
+    let token = format!("--env=PULSE_SINK={}", crate::studio_audio::NULL_SINK_NAME);
+    if args.first().map(String::as_str) != Some("run") || args.contains(&token) {
+        return;
+    }
+    args.insert(1, token);
+}
+
+/// Only a framebuffer that was actually resized needs restoring.
+pub fn geometry_restore_target(
+    original: Option<(u32, u32)>,
+    requested: (u32, u32),
+) -> Option<(u32, u32)> {
+    original.filter(|o| *o != requested)
+}
+
+/// RAII guard: restore the private Xvfb framebuffer to the original Studio
+/// viewport geometry even if the capture fails, so sequential device profiles
+/// never inherit a cropped leftover frame.
+pub struct PrivateDisplayGeometryGuard {
+    display: String,
+    restore_to: Option<(u32, u32)>,
+    restored: bool,
+}
+
+impl PrivateDisplayGeometryGuard {
+    pub fn resize(display: &str, width: u32, height: u32) -> Result<Self, String> {
+        let valid = require_private_x11_display(display)?;
+        let original = xrandr_current_geometry(&valid).ok();
+        let restore_to = geometry_restore_target(original, (width, height));
+        size_private_display_to(&valid, width, height)?;
+        Ok(Self {
+            display: valid,
+            restore_to,
+            restored: false,
+        })
+    }
+
+    pub fn restore(&mut self) -> Result<(), String> {
+        if self.restored {
+            return Ok(());
+        }
+        let target = self.restore_to;
+        let Some((w, h)) = target else {
+            self.restored = true;
+            return Ok(());
+        };
+        let fb = format!("{w}x{h}");
+        let sized = Command::new("xrandr")
+            .args(["-display", &self.display, "--fb", &fb])
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| format!("xrandr could not restore private display {}: {e}", self.display))?;
+        if !sized.status.success() {
+            return Err(format!(
+                "could not restore private Xvfb {} to {fb}: {}",
+                self.display,
+                String::from_utf8_lossy(&sized.stderr).trim()
+            ));
+        }
+        if xrandr_current_geometry(&self.display)? != (w, h) {
+            return Err(format!(
+                "private Xvfb {} did not restore to {fb}",
+                self.display
+            ));
+        }
+        self.restored = true;
+        Ok(())
+    }
+}
+
+impl Drop for PrivateDisplayGeometryGuard {
+    fn drop(&mut self) {
+        let _ = self.restore();
+    }
+}
+
+/// Capture one lossless frame at the exact profile size, then restore the
+/// framebuffer even when the capture fails.
+pub fn capture_exact_viewport_png_with_restore(
+    display: &str,
+    width: u32,
+    height: u32,
+) -> Result<Vec<u8>, String> {
+    let mut guard = PrivateDisplayGeometryGuard::resize(display, width, height)?;
+    let bytes = capture_exact_viewport_png(&guard.display, width, height);
+    let restored = guard.restore();
+    bytes.and_then(|b| restored.map(|_| b))
+}
+
+#[cfg(test)]
+mod v145_tests {
+    use super::*;
+
+    fn display_num(d: &str) -> u32 {
+        d.trim_start_matches(':').parse().expect("numeric display")
+    }
+
+    #[test]
+    fn v145_transfer_display_never_inherits_owner_display() {
+        // Owner DISPLAY=:0 and private :90-:99 already occupied -> must pick :100.
+        let chosen = resolve_transfer_display_in(
+            |d| (90..=99).contains(&display_num(d)),
+            Some(":0"),
+        );
+        assert_eq!(chosen, ":100", "transfer must allocate a fresh private Xvfb");
+        assert_ne!(chosen, ":0", "owner desktop must never be adopted");
+        assert_ne!(chosen, ":98");
+        assert_ne!(chosen, ":99");
+    }
+
+    #[test]
+    fn v145_transfer_audio_policy_is_muted_by_default() {
+        assert!(TRANSFER_AUDIO_MODE.is_muted(), "agent transfer must be muted");
+        let env = crate::studio_audio::muted_env(TRANSFER_AUDIO_MODE);
+        assert_eq!(
+            env.get("PULSE_SINK").map(String::as_str),
+            Some(crate::studio_audio::NULL_SINK_NAME)
+        );
+    }
+
+    #[test]
+    fn v145_every_studio_flatpak_launch_includes_muted_env_arg() {
+        let mut plain = vec![
+            "run".to_string(),
+            "--command=vinegar".to_string(),
+            "org.vinegarhq.Vinegar".to_string(),
+        ];
+        insert_flatpak_muted_audio_arg(&mut plain);
+        assert_eq!(
+            plain.get(1).map(String::as_str),
+            Some("--env=PULSE_SINK=openro_studio_null"),
+            "Flatpak strips inherited PULSE_SINK; --env= is mandatory: {plain:?}"
+        );
+        insert_flatpak_muted_audio_arg(&mut plain);
+        assert_eq!(
+            plain
+                .iter()
+                .filter(|a| a.as_str() == "--env=PULSE_SINK=openro_studio_null")
+                .count(),
+            1,
+            "insertion must be idempotent"
+        );
+        let mut transfer = vec![
+            "run".to_string(),
+            "--nosocket=wayland".to_string(),
+            "--command=vinegar".to_string(),
+            "org.vinegarhq.Vinegar".to_string(),
+        ];
+        insert_flatpak_muted_audio_arg(&mut transfer);
+        assert_eq!(transfer[1], "--env=PULSE_SINK=openro_studio_null");
+        // No hand-written launch site may bypass the helper.
+        let src = include_str!("studio_embed.rs");
+        assert!(
+            !src.contains("cmd.args([\"run\", \"--command=vinegar\", \"org.vinegarhq.Vinegar\"]);"),
+            "a Studio Flatpak spawn site still omits --env=PULSE_SINK"
+        );
+    }
+
+    #[test]
+    fn v145_framebuffer_restore_target_only_when_resized() {
+        assert_eq!(
+            geometry_restore_target(Some((1920, 1080)), (844, 390)),
+            Some((1920, 1080)),
+            "a resized framebuffer must be restored to the original geometry"
+        );
+        assert_eq!(geometry_restore_target(Some((844, 390)), (844, 390)), None);
+        assert_eq!(geometry_restore_target(None, (844, 390)), None);
+    }
+
+    #[test]
+    fn v145_corrupt_provenance_crc_is_rejected() {
+        const KEY: &str = "OpenRO-Device-Source";
+        let raw = crate::png_io::encode_rgba(4, 4, &[[20u8, 40, 60, 255]; 16]);
+        let stamped = stamp_device_png_provenance(&raw).expect("stamp valid provenance");
+        assert_eq!(png_text_value(&stamped, KEY).as_deref(), Some("direct-x11-framebuffer"));
+
+        let mut corrupt = stamped.clone();
+        let mut pos = 8usize;
+        let mut found = false;
+        while pos + 12 <= corrupt.len() {
+            let len = u32::from_be_bytes([
+                corrupt[pos], corrupt[pos + 1], corrupt[pos + 2], corrupt[pos + 3],
+            ]) as usize;
+            let ctype = [corrupt[pos + 4], corrupt[pos + 5], corrupt[pos + 6], corrupt[pos + 7]];
+            let data_end = pos + 8 + len;
+            assert!(data_end + 4 <= corrupt.len(), "valid chunk bounds");
+            if ctype == *b"tEXt" {
+                corrupt[data_end] ^= 0xFF; // corrupt the stored CRC
+                found = true;
+                break;
+            }
+            pos = data_end + 4;
+        }
+        assert!(found, "the provenance tEXt chunk must exist");
+        assert_eq!(
+            png_text_value(&corrupt, KEY),
+            None,
+            "a tEXt chunk with a wrong CRC must not carry device provenance"
+        );
+        assert!(
+            crate::png_io::decode_rgba(&corrupt).is_ok(),
+            "the test must isolate the CRC check, not PNG decoding"
+        );
+    }
 }

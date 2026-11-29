@@ -30,7 +30,9 @@ from mathutils import Vector
 # Roblox prop budget: 300-4000 triangles. TripoSR at --mc-resolution 256
 # produces tens of thousands, so decimation is part of the game-ready pass.
 MAX_TRIANGLES = 10000
-MIN_DECIMATE_RATIO = 0.02
+# v1.45.0: no fixed decimation ratio floor. smart_decimate() recomputes the
+# ratio from the CURRENT triangle count on every pass so dense SOTA meshes are
+# never silently skipped; the raw mesh is already reduced before paint.
 SOTA_TARGET_TRIANGLES = 10000
 
 # Part split thresholds. Kept in sync with the pure helpers in asset_forge.rs.
@@ -112,6 +114,11 @@ def clean_topology(obj):
     before = (len(bm.verts), len(bm.faces))
     bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=1e-5)
     bmesh.ops.dissolve_degenerate(bm, edges=list(bm.edges), dist=1e-5)
+    # Quadric decimation can leave a bowtie edge shared by >2 faces. Split it
+    # so --require-manifold sees real topology, not a silent late failure.
+    bowties = [e for e in bm.edges if len(e.link_faces) > 2]
+    if bowties:
+        bmesh.ops.split_edges(bm, edges=bowties)
     bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
     bm.to_mesh(obj.data)
     bm.free()

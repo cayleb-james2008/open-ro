@@ -6068,8 +6068,11 @@ pub fn capture_device_png_direct(
     target_h: u32,
 ) -> Result<(Vec<u8>, DevicePngEvidence), String> {
     let valid = crate::studio_embed::require_private_x11_display(display)?;
-    crate::studio_embed::size_private_display_to(&valid, target_w, target_h)?;
-    let raw = crate::studio_embed::capture_exact_viewport_png(&valid, target_w, target_h)?;
+    // v1.45.0: resize for the exact profile and restore the original Studio
+    // framebuffer afterwards, even on capture failure (RAII).
+    let raw = crate::studio_embed::capture_exact_viewport_png_with_restore(
+        &valid, target_w, target_h,
+    )?;
     let stamped = crate::studio_embed::stamp_device_png_provenance(&raw)?;
     let evidence = verify_device_png_evidence(&stamped, target_w, target_h)?;
     Ok((stamped, evidence))
@@ -6465,7 +6468,13 @@ pub fn verify_studio_device(
         .map(String::from)
         .or(embed_display);
 
-    let live_res: Option<(Value, Option<Vec<u8>>, Option<(u32, u32, String)>)> = {
+    let live_res: Option<(
+        Value,
+        Option<Vec<u8>>,
+        Option<(u32, u32, String)>,
+        Option<(Vec<u8>, DevicePngEvidence)>,
+        Option<String>,
+    )> = {
         let mut guard = shared.agent.lock().unwrap();
         let mcp_opt = guard.as_mut().and_then(|agent| match agent.studio.as_mut() {
             Some(crate::place::PlaceBackend::Mcp(m)) => {
@@ -6494,6 +6503,18 @@ pub fn verify_studio_device(
                 mcp.set_datamodel_type("Client");
                 let luau_code = luau_for_verify_device(profile, target_w, target_h, min_btn);
                 let luau_out = mcp.execute_luau(&luau_code);
+                // v1.45.0: grab genuine framebuffer evidence WHILE Play is
+                // active. Capturing after stop() could yield an Edit-mode or
+                // blank frame that was never live gameplay.
+                let mut direct_ok: Option<(Vec<u8>, DevicePngEvidence)> = None;
+                let mut direct_err: Option<String> = None;
+                if device_direct_capture_before_stop(capture_screenshot, direct_display.as_deref()) {
+                    let display = direct_display.as_deref().unwrap_or_default();
+                    match capture_device_png_direct(display, target_w, target_h) {
+                        Ok(pair) => direct_ok = Some(pair),
+                        Err(e) => direct_err = Some(e),
+                    }
+                }
                 // Never request the MCP JPEG when a private Xvfb direct path
                 // is available: lossy frames must not become device evidence.
                 let shot_frame = if capture_screenshot && direct_display.is_none() {
@@ -6526,12 +6547,12 @@ pub fn verify_studio_device(
                         "violations": [{ "code": "execute_luau_failed", "severity": "error", "message": e }]
                     }),
                 };
-                Some((parsed, shot_bytes, shot_dims))
+                Some((parsed, shot_bytes, shot_dims, direct_ok, direct_err))
             }
         }
     };
 
-    let Some((parsed, mut shot_bytes, mut shot_dims)) = live_res else {
+    let Some((parsed, mut shot_bytes, mut shot_dims, direct_ok, direct_err)) = live_res else {
         return Ok(json!({
             "ok": true,
             "mode": "studio_disconnected",
@@ -6565,23 +6586,17 @@ pub fn verify_studio_device(
     let mut used_direct_x11 = false;
     let mut direct_evidence: Option<DevicePngEvidence> = None;
     let mut direct_error: Option<String> = None;
-    if capture_screenshot {
-        if let Some(ref display) = direct_display {
-            match capture_device_png_direct(display, target_w, target_h) {
-                Ok((bytes, evidence)) => {
-                    used_direct_x11 = true;
-                    direct_evidence = Some(evidence);
-                    shot_bytes = Some(bytes);
-                    shot_dims = Some((target_w, target_h, "image/png".to_string()));
-                }
-                Err(e) => {
-                    // Fail closed: never silently fall back to a lossy JPEG.
-                    shot_bytes = None;
-                    shot_dims = None;
-                    direct_error = Some(e);
-                }
-            }
-        }
+    if let Some((bytes, evidence)) = direct_ok {
+        used_direct_x11 = true;
+        direct_evidence = Some(evidence);
+        shot_bytes = Some(bytes);
+        shot_dims = Some((target_w, target_h, "image/png".to_string()));
+    }
+    if let Some(e) = direct_err {
+        // Fail closed: never silently fall back to a lossy JPEG.
+        shot_bytes = None;
+        shot_dims = None;
+        direct_error = Some(e);
     }
 
     let mut used_cua_fallback = false;
@@ -6678,7 +6693,11 @@ pub fn verify_studio_device(
         .get("checked_buttons")
         .and_then(Value::as_u64)
         .unwrap_or(0);
-    let viewport = parsed.get("viewport").cloned().unwrap_or_else(|| {
+    let reported_viewport = parsed.get("viewport").cloned();
+    let viewport_matches = reported_viewport
+        .as_ref()
+        .is_some_and(|v| device_viewport_matches_profile(v, target_w, target_h));
+    let viewport = reported_viewport.unwrap_or_else(|| {
         json!({
             "width": target_w,
             "height": target_h,
@@ -6686,7 +6705,13 @@ pub fn verify_studio_device(
             "target_height": target_h,
         })
     });
-    let passed = luau_ok && violations.is_empty() && capture_ok && conversion_error.is_none();
+    let passed = device_profile_pass(
+        luau_ok,
+        violations.is_empty(),
+        capture_ok,
+        conversion_error.as_ref(),
+        viewport_matches,
+    );
 
     Ok(json!({
         "ok": true,
@@ -6695,6 +6720,7 @@ pub fn verify_studio_device(
         "project": r.id,
         "profile": profile,
         "viewport": viewport,
+        "viewport_matches_profile": viewport_matches,
         "checked_buttons": checked_buttons,
         "violations": violations,
         "screenshot_path": screenshot_path,
@@ -7737,6 +7763,36 @@ pub fn verify_studio_ui_craft(
     Ok(report)
 }
 
+// --- v1.45.0 device-proof helpers ---
+
+/// Studio's own Camera.ViewportSize must equal the requested device profile.
+/// A 1920x1080 viewport cannot prove a 844x390 device, and a missing viewport
+/// is not proof at all. Fail closed on every mismatch.
+pub fn device_viewport_matches_profile(viewport: &Value, target_w: u32, target_h: u32) -> bool {
+    let w = viewport.get("width").and_then(Value::as_u64);
+    let h = viewport.get("height").and_then(Value::as_u64);
+    w == Some(target_w as u64) && h == Some(target_h as u64)
+}
+
+/// Direct framebuffer evidence must be grabbed while Play is active. When a
+/// private display is available the capture runs inside the live-Studio
+/// critical section, before any start_stop_play("stop").
+pub fn device_direct_capture_before_stop(capture_requested: bool, direct_display: Option<&str>) -> bool {
+    capture_requested && direct_display.is_some_and(|d| !d.trim().is_empty())
+}
+
+/// Final device gate: every input must be genuine, including Studio's own
+/// viewport geometry and the absence of any capture conversion error.
+pub fn device_profile_pass(
+    luau_ok: bool,
+    violations_empty: bool,
+    capture_ok: bool,
+    conversion_error: Option<&String>,
+    viewport_matches: bool,
+) -> bool {
+    luau_ok && violations_empty && capture_ok && conversion_error.is_none() && viewport_matches
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -7831,5 +7887,51 @@ mod tests {
         let html = render_html(&rep, "proj");
         assert!(!html.contains("<script>alert"));
         assert!(html.contains("&lt;b&gt;boom"));
+    }
+
+    #[test]
+    fn v145_device_viewport_mismatch_fails_the_profile_gate() {
+        let phone_target = (844u32, 390u32);
+        let wrong = json!({
+            "width": 1920, "height": 1080,
+            "target_width": phone_target.0, "target_height": phone_target.1,
+        });
+        assert_eq!(
+            device_viewport_matches_profile(&wrong, phone_target.0, phone_target.1),
+            false,
+            "a 1920x1080 Studio viewport cannot prove a 844x390 device profile"
+        );
+        assert_eq!(
+            device_profile_pass(true, true, true, None, false),
+            false,
+            "mismatched viewport must fail closed even when all other checks pass"
+        );
+        let right = json!({ "width": 844, "height": 390 });
+        assert!(device_viewport_matches_profile(&right, 844, 390));
+        assert!(device_profile_pass(true, true, true, None, true));
+        // A missing viewport is not proof of the requested profile either.
+        assert!(!device_viewport_matches_profile(&json!({}), 844, 390));
+    }
+
+    #[test]
+    fn v145_direct_device_capture_scheduled_before_play_stop() {
+        assert!(device_direct_capture_before_stop(true, Some(":100")));
+        assert!(!device_direct_capture_before_stop(false, Some(":100")));
+        assert!(!device_direct_capture_before_stop(true, None));
+        // Lock the ordering in the real function source: the frame must be
+        // grabbed while Play is still active, never after the stop call.
+        let src = include_str!("playtest.rs");
+        let start = src.find("pub fn verify_studio_device(").expect("verify_studio_device");
+        let end = start
+            + src[start..]
+                .find("/// Real offline RIFF/WAVE PCM inspector")
+                .expect("function end") as usize;
+        let body = &src[start..end];
+        let capture = body.find("capture_device_png_direct(").expect("direct capture call");
+        let stop = body.find("start_stop_play(\"stop\")").expect("stop call");
+        assert!(
+            capture < stop,
+            "direct X11 capture must run BEFORE start_stop_play(stop)"
+        );
     }
 }

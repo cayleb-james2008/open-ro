@@ -260,13 +260,26 @@ fn local_headless_capture_when_requested() {
 
 #[test]
 fn sink_unload_uses_module_arguments_not_a_sink_index() {
-    let src = include_str!("../src/sober_runner.rs");
-    assert!(src.contains("list short modules"));
+    // v1.45.0: the module-argument teardown now lives in the ownership-checked
+    // studio_audio::drop_null_sink helper (sober_runner::unload_null_sink
+    // delegates to it). Follow the implementation: same protocol, no sink id.
+    let src = format!(
+        "{}{}",
+        include_str!("../src/sober_runner.rs"),
+        include_str!("../src/studio_audio.rs")
+    );
+    assert!(
+        src.contains("list short modules") || src.contains("\"list\", \"short\", \"modules\"")
+    );
     assert!(src.contains("module-null-sink"));
     assert!(src.contains("unload-module"));
     assert!(
         !src.contains("pactl unload-module id"),
         "never unload by the sink id from list short sinks"
+    );
+    assert!(
+        src.contains("drop_null_sink"),
+        "teardown must stay ownership-checked"
     );
 }
 

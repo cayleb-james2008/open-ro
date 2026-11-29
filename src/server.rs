@@ -8081,8 +8081,16 @@ fn handle_studio_embed_launch(
 /// and `auto_open` in `sync`/`playtest` (#51).
 pub(crate) fn perform_studio_embed_transfer(
     shared: &Arc<Shared>,
-    opts: crate::studio_embed::TransferOptions,
+    mut opts: crate::studio_embed::TransferOptions,
 ) -> Result<Value, (&'static str, String)> {
+    // v1.45.0: a transfer is an agent-driven launch. NEVER inherit a caller's
+    // raw DISPLAY (the owner's :0 would pop a host window): resolve a fresh
+    // private Xvfb instead. Both the launch route and the transfer route funnel
+    // through here, so this is the single containment choke point.
+    opts.display = crate::studio_embed::resolve_transfer_display();
+    // Mute-by-default is a policy, not a flag: apply the null sink + mute stream
+    // policy before any Flatpak/Vinegar child is spawned.
+    let _audio = crate::studio_audio::apply_mode(crate::studio_embed::TRANSFER_AUDIO_MODE, &[]);
     stage_active_project_studio_content_best_effort(shared, None);
     let (res, stop_flag) = {
         let mut mgr = shared.studio_embed.lock().unwrap();

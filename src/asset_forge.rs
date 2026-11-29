@@ -70,6 +70,10 @@ pub const HERO_BG: [u8; 3] = [128, 128, 128];
 pub const PARITY_SCRIPT: &str = include_str!("bin/asset_forge_parity.py");
 /// Checked-in SOTA neural adapter stub: reports a capability gap, never writes a GLB.
 pub const SOTA_ADAPTER_SCRIPT: &str = include_str!("bin/asset_forge_sota3d.py");
+/// v1.45.0 multi-view shape, predecimate and paint helpers (local ROCm only).
+pub const MV_SHAPE_SCRIPT: &str = include_str!("bin/asset_forge_mv_shape.py");
+pub const PREDECIMATE_SCRIPT: &str = include_str!("bin/asset_forge_predecimate.py");
+pub const MV_PAINT_SCRIPT: &str = include_str!("bin/asset_forge_mv_paint.py");
 /// Bounded timeout for one headless Blender parity run.
 pub const PARITY_TIMEOUT_SECS: u64 = 300;
 /// Silhouette IoU floors. Characters are allowed slightly more stylisation.
@@ -90,7 +94,33 @@ pub const DEFAULT_SOTA3D_ROOT: &str = concat!(env!("HOME"), "/Work/scratch/hunyu
 /// Local HF cache for the named weights. HF_HOME wins when set.
 pub const DEFAULT_SOTA3D_HF_HOME: &str = concat!(env!("HOME"), "/Work/scratch/hf-cache");
 /// Model the local adapter must actually load (no implicit downloads).
-pub const LOCAL_ROCM_MODEL: &str = "tencent/Hunyuan3D-2";
+pub const LOCAL_ROCM_MODEL: &str = "tencent/Hunyuan3D-2mv";
+/// Canonical view convention, verified against all three panels before parity.
+pub const FORGE_FORWARD: &str = "-Z";
+pub const FORGE_SIDE: &str = "+X";
+pub const FORGE_GROUND: &str = "Y=0";
+/// Bounded per-stage ceilings; mirrored by STAGE_TIMEOUTS in the adapter.
+pub const FORGE_STAGES: [(&str, u64); 4] = [
+    ("shape", 900), ("predecimate", 300), ("uv_paint", 1200), ("blender_final", 300),
+];
+/// Pure stage-plan helper so tests can prove all stages are bounded.
+pub fn forge_stage_plan() -> Value {
+    json!({
+        "schema": "openro-forge-stages/v1",
+        "order": FORGE_STAGES.iter().map(|(n, _)| *n).collect::<Vec<_>>(),
+        "stages": FORGE_STAGES.iter().map(|(name, timeout)| json!({
+            "name": name, "timeout_secs": timeout, "bounded": *timeout > 0,
+        })).collect::<Vec<_>>(),
+        "fail_closed_on_timeout": true,
+    })
+}
+/// Declared orientation invariant (the adapter verifies it before parity).
+pub fn canonical_orientation() -> Value {
+    json!({"schema": "openro-orientation-alignment/v1", "front": "-Z",
+           "side": "+X", "ground": "Y=0", "ground_y": 0.0,
+           "front_view_direction": "-Z", "side_view_axis": "+X",
+           "verified_before_parity": true})
+}
 /// Provenance tag written into every local ROCm generation manifest.
 pub const LOCAL_ROCM_PROVENANCE: &str = "hunyuan3d_local_rocm";
 /// Bounded timeout for the live torch/HIP capability probe.
@@ -1274,6 +1304,11 @@ pub fn local_rocm_pipeline_plan(project_dir: &Path, key: &str, sheet_rel: &str, 
         "--model".to_string(), LOCAL_ROCM_MODEL.to_string(),
         "--polish-script".to_string(), work.join("asset_forge_polish.py").to_string_lossy().to_string(),
         "--parity-script".to_string(), work.join("asset_forge_parity.py").to_string_lossy().to_string(),
+        "--shape-runner".to_string(), work.join("asset_forge_mv_shape.py").to_string_lossy().to_string(),
+        "--predecimate-runner".to_string(), work.join("asset_forge_predecimate.py").to_string_lossy().to_string(),
+        "--paint-runner".to_string(), work.join("asset_forge_mv_paint.py").to_string_lossy().to_string(),
+        "--target-tris".to_string(), "24000".to_string(),
+        "--views-dir".to_string(), out_dir.join("views").to_string_lossy().to_string(),
     ];
     Ok(json!({
         "provenance": LOCAL_ROCM_PROVENANCE,
@@ -1282,9 +1317,13 @@ pub fn local_rocm_pipeline_plan(project_dir: &Path, key: &str, sheet_rel: &str, 
         "adapter_script": SOTA_ADAPTER_SCRIPT,
         "adapter_args": args,
         "adapter_output_glb": out_dir.join("polished").join("polished.glb").to_string_lossy(),
-        "polish": {"script": POLISH_SCRIPT, "max_triangles": SOTA_POLISH_MAX_TRIANGLES, "ground": "Y=0", "forward": "-Z"},
+        "polish": {"script": POLISH_SCRIPT, "max_triangles": SOTA_POLISH_MAX_TRIANGLES, "ground": FORGE_GROUND, "forward": FORGE_FORWARD},
         "parity": {"script": PARITY_SCRIPT, "unmodified": true, "gate": "evaluate_parity",
                    "compare_png": "parity/parity_compare.png"},
+        "views_dir": work.join("out").join("views").to_string_lossy().to_string(),
+        "stages": forge_stage_plan(),
+        "orientation": canonical_orientation(),
+        "predecimate_target_triangles": 24000,
         "fail_closed": true,
     }))
 }
@@ -1370,9 +1409,29 @@ fn run_local_rocm_generation(
         ("asset_forge_sota3d.py", SOTA_ADAPTER_SCRIPT),
         ("asset_forge_polish.py", POLISH_SCRIPT),
         ("asset_forge_parity.py", PARITY_SCRIPT),
+        ("asset_forge_mv_shape.py", MV_SHAPE_SCRIPT),
+        ("asset_forge_predecimate.py", PREDECIMATE_SCRIPT),
+        ("asset_forge_mv_paint.py", MV_PAINT_SCRIPT),
     ] {
         std::fs::write(work.join(name), script)
             .map_err(|e| format!("write local ROCm script {name}: {e}"))?;
+    }
+    // Prepare the three alpha-matted panels with the existing sheet-cell
+    // helper before any GPU work. The adapter receives this directory and
+    // never segments the whole sheet itself.
+    let views_dir = work.join("out").join("views");
+    std::fs::create_dir_all(&views_dir)
+        .map_err(|e| format!("create views dir: {e}"))?;
+    let sheet_path = safe_rel(project_dir, &sheet_rel).map_err(|e| e.msg)?;
+    let sheet_bytes = std::fs::read(&sheet_path)
+        .map_err(|e| format!("read approved sheet: {e}"))?;
+    let panels = isolate_sota_views(&sheet_bytes, 512)?;
+    if panels.len() != 3 {
+        return Err(format!("multi-view forge requires 3 panels, got {}", panels.len()));
+    }
+    for (view, panel) in ["front", "left", "back"].iter().zip(panels.iter()) {
+        std::fs::write(views_dir.join(format!("{view}.png")), &panel.png)
+            .map_err(|e| format!("write {view} panel: {e}"))?;
     }
     let python = sota3d_python_path();
     reject_tmp(&python)?;
@@ -1424,6 +1483,9 @@ fn run_local_rocm_generation(
             "sha256": sha,
             "textured": report["textured"].as_bool().unwrap_or(false),
             "parity_from_adapter": report["parity"].clone(),
+            "variant": report["variant"].clone(),
+            "alignment": report["alignment"].clone(),
+            "stages": report["stages"].clone(),
         }),
     );
     // The same unmodified gate used everywhere else re-verifies the shipped
@@ -1444,7 +1506,10 @@ fn run_local_rocm_generation(
         "sha256": sha,
         "parity": parity,
         "adapter": report,
+        "alignment": report["alignment"].clone(),
+        "stages": report["stages"].clone(),
         "pid": outcome.pid,
+        "elapsed_ms": outcome.elapsed_ms,
     }))
 }
 
@@ -1483,6 +1548,7 @@ pub struct ProcessOutcome {
     pub success: bool,
     pub status: String,
     pub log_tail: String,
+    pub elapsed_ms: u128,
 }
 
 /// Spawn one child, poll by exact PID, and kill only that PID on timeout.
@@ -1548,6 +1614,7 @@ fn run_tracked(
         success: status.success(),
         status: status.to_string(),
         log_tail: tail,
+        elapsed_ms: started.elapsed().as_millis(),
     })
 }
 

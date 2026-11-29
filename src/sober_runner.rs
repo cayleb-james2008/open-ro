@@ -740,6 +740,12 @@ impl SoberManager {
         if !plan.private_display {
             return Err("refusing to run Sober on a display that is not private".to_string());
         }
+        // v1.45.0: fail closed on a blocked graphics plan BEFORE any child is
+        // spawned: a stale lavapipe plan would hit "no supported graphics
+        // device" and leave orphaned PIDs to tear down.
+        if let Some(err) = blocked_plan_error(&plan) {
+            return Err(err);
+        }
 
         // 1. The private X server.
         let mut xvfb: Option<Child> = None;
@@ -1288,50 +1294,18 @@ pub fn pid_alive(pid: u32) -> bool {
     Path::new(&format!("/proc/{pid}")).exists()
 }
 
-/// Unload the module that owns the OpenRO silent sink.
+/// Tear down the OpenRO silent sink with ownership checks.
 ///
-/// `pactl list short sinks` reports the *sink* index (5841 on the live run), but
-/// `pactl unload-module` needs the *module* index (536870916), so the module
-/// arguments are matched instead. No process pattern is involved.
+/// Only the exact module index this process created may be unloaded; a sink
+/// that already existed before OpenRO ran is reused and left in place. No
+/// process-pattern matching is involved.
 pub fn unload_null_sink() -> Result<bool, String> {
-    let out = Command::new("pactl")
-        .args(["list", "short", "modules"])
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("pactl list short modules: {e}"))?;
-    if !out.status.success() {
-        return Err(format!("pactl list short modules exited {}", out.status));
-    }
-    let needle = format!("sink_name={}", crate::studio_audio::NULL_SINK_NAME);
-    let mut target: Option<String> = None;
-    for line in String::from_utf8_lossy(&out.stdout).lines() {
-        let mut fields = line.split('\t');
-        let id = fields.next().unwrap_or_default().trim();
-        let module = fields.next().unwrap_or_default().trim();
-        let args = fields.next().unwrap_or_default().trim();
-        if module == "module-null-sink"
-            && args.split_whitespace().any(|a| a == needle)
-            && !id.is_empty()
-        {
-            target = Some(id.to_string());
-            break;
-        }
-    }
-    let Some(id) = target else {
-        return Ok(false);
-    };
-    let status = Command::new("pactl")
-        .args(["unload-module", &id])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map_err(|e| format!("pactl unload-module {id}: {e}"))?;
-    if status.success() {
-        Ok(true)
-    } else {
-        Err(format!("pactl unload-module {id} exited {status}"))
-    }
+    // Ownership-checked: studio_audio tracks the exact module index OpenRO
+    // created (via ensure_null_sink). A pre-existing owner sink is reused and
+    // NEVER unloaded, and no process-pattern matching is involved.
+    Ok(crate::studio_audio::drop_null_sink(
+        crate::studio_audio::NULL_SINK_NAME,
+    ))
 }
 
 /// Start a private headless compositor. Its PID is owned by the Sober run and is
@@ -2120,6 +2094,34 @@ pub fn iso_utc(secs: u64) -> String {
     )
 }
 
+// --- v1.45.0 Sober hardening helpers ---
+
+/// A blocked plan carries a machine reason and an owner install hint. It must
+/// never launch: no compositor means lavapipe and the real "no supported
+/// graphics device" crash dialog, which is not a gameplay proof.
+pub fn blocked_plan_error(plan: &SoberPlan) -> Option<String> {
+    let reason = plan.blocked.as_deref()?;
+    Some(match plan.install_hint.as_deref() {
+        Some(hint) if !hint.is_empty() => format!(
+            "refusing to launch Sober: {reason}; fix with: {hint}; no process was started"
+        ),
+        _ => format!("refusing to launch Sober: {reason}; no process was started"),
+    })
+}
+
+/// Teardown decision for the Sober silent sink: only a module this process
+/// created may be unloaded. A pre-existing owner sink is reused and survives.
+pub fn sober_null_sink_teardown(
+    created_index: Option<&str>,
+    observed_index: Option<&str>,
+) -> crate::studio_audio::NullSinkTeardown {
+    crate::studio_audio::null_sink_teardown_decision(
+        crate::studio_audio::NULL_SINK_NAME,
+        created_index,
+        observed_index,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2155,5 +2157,61 @@ mod tests {
         assert!(report.asset_load_errors.is_empty());
         assert!(report.client_errors.is_empty());
         assert!(report.raw_tail.is_empty());
+    }
+
+    #[test]
+    fn v145_blocked_plan_fails_closed_before_spawn() {
+        let mut plan = plan_sober_spawn_with_probes(
+            &BTreeMap::from([
+                ("DISPLAY".to_string(), ":0".to_string()),
+                ("XDG_RUNTIME_DIR".to_string(), "/run/user/1000".to_string()),
+            ]),
+            ":0",
+            "muted",
+            false,
+            false,
+            &[],
+        );
+        plan.blocked = Some("missing_host_compositor".to_string());
+        plan.install_hint = Some("sudo pacman -S cage".to_string());
+        let err = blocked_plan_error(&plan).expect("a blocked plan must refuse to launch");
+        assert!(err.contains("missing_host_compositor"), "{err}");
+        assert!(err.contains("sudo pacman -S cage"), "{err}");
+        let mut good = plan.clone();
+        good.blocked = None;
+        assert_eq!(blocked_plan_error(&good), None);
+        // start() must consult the guard before spawning any process.
+        let src = include_str!("sober_runner.rs");
+        let start = src.find("pub fn start(&mut self, req: &SoberStartRequest)").expect("start");
+        let first_spawn = start + src[start..]
+            .find("spawn_xvfb(&plan.display")
+            .expect("first spawn") as usize;
+        let guard = start + src[start..]
+            .find("blocked_plan_error(&plan)")
+            .expect("blocked guard") as usize;
+        assert!(guard < first_spawn, "guard must run before any child spawn");
+    }
+
+    #[test]
+    fn v145_pre_existing_null_sink_survives_sober_teardown() {
+        // Sink existed before OpenRO ran: no owned module index -> REUSE, never unload.
+        assert_eq!(
+            sober_null_sink_teardown(None, Some("7")),
+            crate::studio_audio::NullSinkTeardown::ReusePreExisting("7".to_string())
+        );
+        assert_eq!(sober_null_sink_teardown(None, None), crate::studio_audio::NullSinkTeardown::Noop);
+        assert_eq!(
+            sober_null_sink_teardown(Some("12"), Some("12")),
+            crate::studio_audio::NullSinkTeardown::UnloadOwnModule("12".to_string())
+        );
+        // The production teardown must delegate to the ownership-checked helper.
+        let src = include_str!("sober_runner.rs");
+        let unload = src.find("pub fn unload_null_sink()").expect("unload_null_sink");
+        let end = unload + src[unload..].find("
+}").expect("end") as usize;
+        assert!(
+            src[unload..end].contains("drop_null_sink"),
+            "teardown must use studio_audio::drop_null_sink, not a name-only unload"
+        );
     }
 }

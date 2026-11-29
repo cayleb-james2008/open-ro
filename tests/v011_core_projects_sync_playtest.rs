@@ -1741,12 +1741,18 @@ fn project_open_in_studio_builds_and_opens_rbxlx_with_dry_run_and_reuse() {
         assert_eq!(res["launched"], json!(true));
         assert!(res["pid"].as_u64().unwrap_or(0) > 0);
 
-        // Wait briefly for tiny shell script to finish writing launched_rbxlx.txt
-        let write_deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-        while !launched_log.exists() && std::time::Instant::now() < write_deadline {
+        // Poll for the launcher's CONTENT, not mere file existence. The shell
+        // `> file` redirection creates an empty file before printf writes the
+        // path, so an existence-only readiness check reads '' under load (v1.44 run 1).
+        let write_deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let mut recorded = String::new();
+        while std::time::Instant::now() < write_deadline {
+            recorded = std::fs::read_to_string(&launched_log).unwrap_or_default();
+            if recorded.ends_with(".rbxlx") {
+                break;
+            }
             std::thread::sleep(std::time::Duration::from_millis(25));
         }
-        let recorded = std::fs::read_to_string(&launched_log).unwrap_or_default();
         assert!(
             recorded.ends_with(".rbxlx"),
             "launcher did not receive built .rbxlx path: '{recorded}'"
