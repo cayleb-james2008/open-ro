@@ -116,8 +116,26 @@ fn plan_never_carries_the_owner_display_or_wayland_socket() {
         assert!(plan.private_display);
         assert_ne!(plan.display, ":0");
         assert!(plan.removed_env.iter().any(|k| k == "WAYLAND_DISPLAY"));
-        assert_eq!(plan.env.get("GDK_BACKEND").map(String::as_str), Some("x11"));
-        assert_eq!(plan.env.get("SDL_VIDEODRIVER").map(String::as_str), Some("x11"));
+        // v1.46.0: cage is Wayland-native; X11 remains only for non-cage plans.
+        // The owner-display/socket invariant below is unchanged.
+        let wayland = plan.backend == "headless-wayland";
+        assert_eq!(
+            plan.env.get("GDK_BACKEND").map(String::as_str),
+            Some(if wayland { "wayland" } else { "x11" })
+        );
+        assert_eq!(
+            plan.env.get("SDL_VIDEODRIVER").map(String::as_str),
+            Some(if wayland { "wayland" } else { "x11" })
+        );
+        if wayland {
+            assert!(plan
+                .env
+                .get("WAYLAND_DISPLAY")
+                .map(String::as_str)
+                .map(|s| s.starts_with(SOBER_WAYLAND_PREFIX))
+                .unwrap_or(false));
+            assert!(plan.removed_env.iter().any(|k| k == "DISPLAY"));
+        }
         assert!(plan
             .env
             .values()

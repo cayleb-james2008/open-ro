@@ -6468,6 +6468,22 @@ pub fn verify_studio_device(
         .map(String::from)
         .or(embed_display);
 
+    // v1.46.0: an explicit viewport rectangle allows cropping the genuine
+    // framebuffer to the exact rendered Studio viewport when Studio chrome
+    // offsets it. No rectangle => the existing full-framebuffer path.
+    let rect_parse = match req.get("viewport_rect") {
+        Some(v) if !v.is_null() => Some(parse_device_viewport_rect(v)),
+        _ => None,
+    };
+    let viewport_rect = rect_parse.as_ref().and_then(|r| r.as_ref().ok()).copied();
+    let viewport_rect_error = rect_parse.and_then(|r| r.err());
+
+    // Filled inside the live critical section; fail closed if readiness never
+    // resolves so no transfer/initializing modal or edit-mode overlay frame
+    // can ever be written as device evidence.
+    let mut readiness_error: Option<String> = None;
+    let mut readiness_attempts = 0u32;
+
     let live_res: Option<(
         Value,
         Option<Vec<u8>>,
@@ -6499,6 +6515,29 @@ pub fn verify_studio_device(
                         std::thread::sleep(std::time::Duration::from_millis(settle_ms));
                     }
                 }
+                // v1.46.0: wait PAST the transfer/initializing modal. Capture
+                // only once Studio reports real Play mode with no blocking
+                // overlay; bounded attempts keep a wedged bridge honest.
+                let poll_attempts = 4u32;
+                let poll_delay = if settle_ms > 0 {
+                    (settle_ms / poll_attempts as u64).max(1)
+                } else {
+                    0
+                };
+                let mut polls_done = 0u32;
+                match poll_studio_capture_ready(
+                    || {
+                        if polls_done > 0 && poll_delay > 0 {
+                            std::thread::sleep(std::time::Duration::from_millis(poll_delay));
+                        }
+                        polls_done += 1;
+                        mcp.get_studio_state()
+                    },
+                    poll_attempts,
+                ) {
+                    Ok(n) => readiness_attempts = n,
+                    Err(e) => readiness_error = Some(e),
+                }
                 let prev_dm = mcp.datamodel_type().to_string();
                 mcp.set_datamodel_type("Client");
                 let luau_code = luau_for_verify_device(profile, target_w, target_h, min_btn);
@@ -6508,9 +6547,25 @@ pub fn verify_studio_device(
                 // blank frame that was never live gameplay.
                 let mut direct_ok: Option<(Vec<u8>, DevicePngEvidence)> = None;
                 let mut direct_err: Option<String> = None;
-                if device_direct_capture_before_stop(capture_screenshot, direct_display.as_deref()) {
+                if let Some(e) = readiness_error.as_ref() {
+                    // Fail closed: a modal/edit-mode frame must never reach disk.
+                    direct_err = Some(format!(
+                        "device capture suppressed until Studio is ready: {e}"
+                    ));
+                } else if device_capture_gate(
+                    capture_screenshot,
+                    direct_display.as_deref(),
+                    readiness_error.is_none(),
+                ) && viewport_rect_error.is_none()
+                {
                     let display = direct_display.as_deref().unwrap_or_default();
-                    match capture_device_png_direct(display, target_w, target_h) {
+                    let attempt = match viewport_rect {
+                        Some(rect) => {
+                            capture_device_png_direct_in_rect(display, rect, target_w, target_h)
+                        }
+                        None => capture_device_png_direct(display, target_w, target_h),
+                    };
+                    match attempt {
                         Ok(pair) => direct_ok = Some(pair),
                         Err(e) => direct_err = Some(e),
                     }
@@ -6653,6 +6708,12 @@ pub fn verify_studio_device(
             "CUA fallback frames may be JPEG-derived and are not device proof; use the direct-X11 capture path on OpenRO's private Xvfb instead.".to_string(),
         );
     }
+    if let Some(e) = readiness_error.as_ref() {
+        conversion_error = Some(format!("Studio capture readiness failed: {e}"));
+    }
+    if let Some(e) = viewport_rect_error.as_ref() {
+        conversion_error = Some(format!("Invalid viewport_rect: {e}"));
+    }
 
     let mut screenshot_path: Option<String> = None;
     let capture_info = match &shot_bytes {
@@ -6684,11 +6745,25 @@ pub fn verify_studio_device(
     }
 
     let luau_ok = parsed.get("ok").and_then(Value::as_bool).unwrap_or(false);
-    let violations = parsed
+    let mut violations = parsed
         .get("violations")
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
+    if let Some(e) = readiness_error.as_ref() {
+        violations.push(json!({
+            "code": "studio_capture_not_ready",
+            "severity": "error",
+            "message": e,
+        }));
+    }
+    if let Some(e) = viewport_rect_error.as_ref() {
+        violations.push(json!({
+            "code": "invalid_viewport_rect",
+            "severity": "error",
+            "message": e,
+        }));
+    }
     let checked_buttons = parsed
         .get("checked_buttons")
         .and_then(Value::as_u64)
@@ -6721,6 +6796,16 @@ pub fn verify_studio_device(
         "profile": profile,
         "viewport": viewport,
         "viewport_matches_profile": viewport_matches,
+        "viewport_rect": viewport_rect.map(|r| json!({
+            "x": r.x, "y": r.y, "width": r.width, "height": r.height,
+        })).unwrap_or(Value::Null),
+        "viewport_rect_error": viewport_rect_error,
+        "studio_capture_readiness": json!({
+            "satisfied": readiness_error.is_none(),
+            "polls": readiness_attempts,
+            "error": readiness_error,
+            "edit_mode_overlays_suppressed": readiness_error.is_none(),
+        }),
         "checked_buttons": checked_buttons,
         "violations": violations,
         "screenshot_path": screenshot_path,
@@ -7791,6 +7876,130 @@ pub fn device_profile_pass(
     viewport_matches: bool,
 ) -> bool {
     luau_ok && violations_empty && capture_ok && conversion_error.is_none() && viewport_matches
+}
+
+// --- v1.46.0 full-viewport device capture gating ---
+
+/// Studio is safe to capture only when Play is genuinely active and no
+/// transfer / initializing modal or edit-mode-only overlay is still reported.
+/// A state that remains in Edit mode with a blocking dialog is NOT ready.
+pub fn studio_capture_readiness(state: &Value) -> Result<(), String> {
+    let mode = state
+        .get("mode")
+        .or_else(|| state.get("studio_mode"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let datamodel = state
+        .get("active_datamodel")
+        .or_else(|| state.get("datamodel_type"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let playing = state.get("playing").and_then(Value::as_bool) == Some(true)
+        || matches!(mode.as_str(), "play" | "playing" | "start_play" | "run_server")
+        || matches!(datamodel, "Client" | "Server" | "client" | "server");
+    if !playing {
+        return Err("Studio is not in Play mode; an initializing/transfer modal or an edit-mode overlay may still cover the viewport".to_string());
+    }
+    for key in [
+        "modal_open", "dialog_open", "loading", "initializing",
+        "transferring", "blocking_overlay", "edit_mode_overlay",
+    ] {
+        if state.get(key).and_then(Value::as_bool) == Some(true) {
+            return Err(format!("Studio reports blocking '{key}' state; waiting before device capture"));
+        }
+    }
+    if let Some(text) = state
+        .get("status")
+        .and_then(Value::as_str)
+        .or_else(|| state.get("message").and_then(Value::as_str))
+    {
+        let low = text.to_ascii_lowercase();
+        if ["initializ", "transfer", "loading", "brushtool", "edit mode"]
+            .iter()
+            .any(|needle| low.contains(needle))
+        {
+            return Err(format!(
+                "Studio status '{text}' indicates a modal or edit-mode overlay; waiting before device capture"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Bounded poll of Studio readiness. The caller owns timing; this function is
+/// pure over the supplied state sequence so it can be tested deterministically.
+pub fn poll_studio_capture_ready<F>(mut poll: F, attempts: u32) -> Result<u32, String>
+where
+    F: FnMut() -> Result<Value, String>,
+{
+    if attempts == 0 {
+        return Err("Studio readiness polling requires at least one attempt".to_string());
+    }
+    let mut last = "no Studio state observed".to_string();
+    for attempt in 1..=attempts {
+        match poll().and_then(|state| studio_capture_readiness(&state)) {
+            Ok(()) => return Ok(attempt),
+            Err(e) => last = e,
+        }
+    }
+    Err(format!(
+        "Studio was not ready for device capture after {attempts} polls: {last}"
+    ))
+}
+
+/// True only when Play is active cleanly, so edit-mode-only popups (e.g. the
+/// Brushtool warning) and transfer dialogs cannot cover the captured viewport.
+pub fn edit_mode_overlays_suppressed(state: &Value) -> bool {
+    studio_capture_readiness(state).is_ok()
+}
+
+/// Direct framebuffer capture is allowed only when readiness succeeded.
+pub fn device_capture_gate(
+    capture_requested: bool,
+    direct_display: Option<&str>,
+    overlays_suppressed: bool,
+) -> bool {
+    overlays_suppressed && device_direct_capture_before_stop(capture_requested, direct_display)
+}
+
+/// Parse an explicit viewport rectangle (framebuffer pixel coordinates) from
+/// a verify-device request. Rejects missing, negative or overflowing fields.
+pub fn parse_device_viewport_rect(
+    value: &Value,
+) -> Result<crate::studio_embed::DeviceViewportRect, String> {
+    let field = |key: &str| -> Result<u32, String> {
+        let n = value
+            .get(key)
+            .and_then(Value::as_u64)
+            .ok_or_else(|| format!("viewport_rect.{key} must be a non-negative integer"))?;
+        u32::try_from(n).map_err(|_| format!("viewport_rect.{key} exceeds u32"))
+    };
+    Ok(crate::studio_embed::DeviceViewportRect {
+        x: field("x")?,
+        y: field("y")?,
+        width: field("width")?,
+        height: field("height")?,
+    })
+}
+
+/// Capture ONE genuine framebuffer frame sized to contain `rect`, then crop
+/// strictly to that rectangle and stamp provenance. Never scales or pads.
+pub fn capture_device_png_direct_in_rect(
+    display: &str,
+    rect: crate::studio_embed::DeviceViewportRect,
+    target_w: u32,
+    target_h: u32,
+) -> Result<(Vec<u8>, DevicePngEvidence), String> {
+    let valid = crate::studio_embed::require_private_x11_display(display)?;
+    let (frame_w, frame_h) = crate::studio_embed::framebuffer_geometry_for_rect(rect)?;
+    let raw = crate::studio_embed::capture_exact_viewport_png_with_restore(
+        &valid, frame_w, frame_h,
+    )?;
+    let cropped = crate::studio_embed::crop_device_viewport_png(&raw, rect, target_w, target_h)?;
+    let stamped = crate::studio_embed::stamp_device_png_provenance(&cropped)?;
+    let evidence = verify_device_png_evidence(&stamped, target_w, target_h)?;
+    Ok((stamped, evidence))
 }
 
 #[cfg(test)]

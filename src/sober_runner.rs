@@ -4,9 +4,10 @@
 //!
 //! 1. **Never the owner's desktop.** Sober runs on a private Xvfb display allocated
 //!    through [`crate::studio_confinement`] (default `:99`, private range 90-199).
-//! 2. **Never the Wayland compositor.** `WAYLAND_DISPLAY` is removed from the child
-//!    environment and `GDK_BACKEND=x11` + `SDL_VIDEODRIVER=x11` are forced, so the
-//!    Wine/GTK client cannot map a window onto the owner's live compositor.
+//! 2. **Never the owner's Wayland compositor.** A headless-Wayland (cage) run
+//!    removes the owner's `WAYLAND_DISPLAY` and `DISPLAY` and pins SDL/GTK to
+//!    `wayland` against cage's private socket. The X11 path stays only for plans
+//!    with no headless compositor, where it is the private Xvfb display.
 //! 3. **Never a re-auth.** `DBUS_SESSION_BUS_ADDRESS`, `HOME`, `PATH` and
 //!    `XDG_RUNTIME_DIR` are carried into the child so Sober's keyring reads the
 //!    existing Roblox login.
@@ -427,13 +428,24 @@ pub fn plan_sober_spawn_with_probes(
         chosen
     };
 
+    // A headless Wayland compositor flips SDL/GTK to Wayland: the Sober Flatpak
+    // sandbox has no X11, so forcing SDL_VIDEODRIVER=x11 there is the observed
+    // "SDL_INIT_VIDEO failed: x11 not available" root cause.
+    let headless_wayland = gpu_ok
+        && present_binaries
+            .iter()
+            .any(|binary| HEADLESS_COMPOSITOR_CANDIDATES.contains(binary));
+
     // 2. Base confinement from the shared studio helper (Wayland stripped, GDK forced).
     let base = crate::studio_confinement::plan_studio_spawn(&chosen);
     notes.extend(base.notes.clone());
     let mut env = base.env.clone();
     let mut removed_env = base.removed_env.clone();
-    // Sober is a Wine app: force the X11 path for SDL too.
-    env.insert("SDL_VIDEODRIVER".to_string(), "x11".to_string());
+    env.insert(
+        "SDL_VIDEODRIVER".to_string(),
+        if headless_wayland { "wayland" } else { "x11" }.to_string(),
+    );
+
 
     // 3. Keep the owner's session identity so the keyring/login survives.
     for key in [
@@ -464,6 +476,23 @@ pub fn plan_sober_spawn_with_probes(
     if let Some(socket) = &backend.wayland_display {
         // The owner's WAYLAND_DISPLAY was stripped above; this socket is ours alone.
         env.insert("WAYLAND_DISPLAY".to_string(), socket.clone());
+        if headless_wayland {
+            // No X11 server exists in this sandbox: clear DISPLAY so SDL cannot
+            // fall back to a missing X server, and pin the launcher's runtime
+            // dir to the private dir that holds cage's socket. Flatpak resolves
+            // --socket=wayland against this dir, never against the owner's.
+            env.remove("DISPLAY");
+            if !removed_env.iter().any(|key| key == "DISPLAY") {
+                removed_env.push("DISPLAY".to_string());
+            }
+            env.insert("GDK_BACKEND".to_string(), "wayland".to_string());
+            env.insert("SDL_VIDEODRIVER".to_string(), "wayland".to_string());
+            notes.push(
+                "Wayland-native cage backend: DISPLAY is unset and SDL/GDK are pinned to \
+                 wayland; the private XDG_RUNTIME_DIR exposes only cage's socket to Flatpak"
+                    .to_string(),
+            );
+        }
     }
     if let Some(icd) = &backend.vulkan_icd {
         env.insert("VK_ICD_FILENAMES".to_string(), icd.clone());
@@ -746,6 +775,27 @@ impl SoberManager {
         if let Some(err) = blocked_plan_error(&plan) {
             return Err(err);
         }
+        // Pre-flight: report pre-existing Sober processes this manager does not
+        // track. Exact PIDs/identifiers only; no process is signalled or killed.
+        let tracked: Vec<u32> = self
+            .runs
+            .values()
+            .flat_map(|run| {
+                [
+                    run.session.pids.child,
+                    run.session.pids.xvfb,
+                    run.session.pids.compositor,
+                    run.session.pids.sober,
+                ]
+            })
+            .flatten()
+            .collect();
+        if let Some(existing) = untracked_sober_instances(&tracked) {
+            plan.notes.push(format!(
+                "existing_sober_instance: untracked PIDs {:?} with identifiers {:?} were already running; no PID was signalled",
+                existing.pids, existing.identifiers
+            ));
+        }
 
         // 1. The private X server.
         let mut xvfb: Option<Child> = None;
@@ -808,9 +858,17 @@ impl SoberManager {
         cmd.args(&args);
         plan.apply(&mut cmd);
         if let Some(dir) = &wayland_runtime_dir {
-            // Flatpak resolves --socket=wayland against this private dir, never
-            // the owner's XDG_RUNTIME_DIR / wayland-1.
+            // Flatpak resolves --socket=wayland against these host-side values:
+            // cage's private socket and runtime dir only, never the owner's.
+            for (key, value) in wayland_launcher_env(&plan) {
+                cmd.env(key, value);
+            }
+            // The runtime dir actually created for this run is authoritative.
             cmd.env("XDG_RUNTIME_DIR", dir);
+            if let Some(socket) = &wayland_socket {
+                cmd.env("WAYLAND_DISPLAY", socket);
+            }
+            cmd.env_remove("DISPLAY");
         }
         cmd.stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -1099,6 +1157,36 @@ pub fn flatpak_sandbox_args(plan: &SoberPlan) -> Vec<String> {
         return Vec::new();
     }
     vec!["--socket=wayland".to_string(), "--device=dri".to_string()]
+}
+
+/// Host-side environment applied to the `flatpak run` launcher so that
+/// `--socket=wayland` resolves against cage's private socket and runtime dir.
+/// The owner's `wayland-1` and any `DISPLAY` are never passed. Fail-closed:
+/// an invalid/foreign socket yields an empty override set.
+pub fn wayland_launcher_env(plan: &SoberPlan) -> BTreeMap<String, String> {
+    let mut env = BTreeMap::new();
+    if plan.backend != "headless-wayland" {
+        return env;
+    }
+    let Some(socket) = plan.wayland_display.as_deref() else {
+        return env;
+    };
+    if !valid_private_socket(socket) {
+        return env;
+    }
+    env.insert("WAYLAND_DISPLAY".to_string(), socket.to_string());
+    if let Some(base) = plan.env.get("XDG_RUNTIME_DIR") {
+        let base = Path::new(base);
+        let dir = if base.file_name().and_then(|n| n.to_str()) == Some(socket) {
+            Some(base.to_path_buf())
+        } else {
+            private_wayland_runtime_dir(base, socket).ok()
+        };
+        if let Some(dir) = dir {
+            env.insert("XDG_RUNTIME_DIR".to_string(), dir.display().to_string());
+        }
+    }
+    env
 }
 
 /// The complete `flatpak run` argv (program excluded) for a plan. Public so a
@@ -1847,6 +1935,8 @@ pub struct SoberLogReport {
     pub client_errors: Vec<String>,
     /// True when a fatal graphics-device crash was logged.
     pub graphics_crash: bool,
+    /// Pre-existing untracked Sober instance (report-only, never a graphics crash).
+    pub existing_sober_instance: Option<ExistingSoberInstance>,
     /// The lines that triggered `graphics_crash`.
     pub crash_lines: Vec<String>,
     /// The tail of the log (raw text).
@@ -1867,6 +1957,7 @@ impl SoberLogReport {
             },
             "client_errors": self.client_errors,
             "graphics_crash": self.graphics_crash,
+            "existing_sober_instance": self.existing_sober_instance.as_ref().map(|d| d.to_json()),
             "crash_lines": self.crash_lines,
             "raw_tail": self.raw_tail,
             "sources": self.sources,
@@ -1915,6 +2006,154 @@ pub fn sober_log_paths() -> Vec<PathBuf> {
     paths
 }
 
+// --------------------------------------- pre-existing untracked Sober instances
+
+/// A Sober instance OpenRO did not track. Detection is report-only: no PID in
+/// this diagnostic is ever signalled or killed.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExistingSoberInstance {
+    /// Exact PIDs named by the diagnostic (never killed).
+    pub pids: Vec<u32>,
+    /// Exact identifiers named by the diagnostic.
+    pub identifiers: Vec<String>,
+    /// The raw lines that produced the diagnostic.
+    pub lines: Vec<String>,
+}
+
+impl ExistingSoberInstance {
+    pub fn to_json(&self) -> Value {
+        json!({ "pids": self.pids, "identifiers": self.identifiers, "lines": self.lines })
+    }
+
+    fn merge_line(&mut self, line: &str) {
+        if !self.lines.iter().any(|l| l == line) {
+            self.lines.push(line.to_string());
+        }
+        for pid in pids_in_text(line) {
+            if !self.pids.contains(&pid) {
+                self.pids.push(pid);
+            }
+        }
+        for id in sober_identifiers_in_text(line) {
+            if !self.identifiers.contains(&id) {
+                self.identifiers.push(id);
+            }
+        }
+    }
+}
+
+/// True when a line reports an already-running / pre-existing Sober instance.
+pub fn existing_sober_instance_marker(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    [
+        "another instance of sober",
+        "sober is already running",
+        "sober instance is already running",
+        "existing sober instance",
+        "existing instance of sober",
+        "sober is already open",
+    ]
+    .iter()
+    .any(|marker| lower.contains(marker))
+}
+
+/// Parse PIDs written after a `pid` token (`pid 123`, `PID=123`, `pid:123`).
+pub fn pids_in_text(text: &str) -> Vec<u32> {
+    let lower = text.to_ascii_lowercase();
+    let bytes = lower.as_bytes();
+    let mut pids = Vec::new();
+    for (idx, _) in lower.match_indices("pid") {
+        if idx > 0 && bytes[idx - 1].is_ascii_alphanumeric() {
+            continue;
+        }
+        let mut pos = idx + 3;
+        while matches!(bytes.get(pos), Some(b' ') | Some(b'=') | Some(b':') | Some(b'#') | Some(b'(')) {
+            pos += 1;
+        }
+        let start = pos;
+        while matches!(bytes.get(pos), Some(b) if b.is_ascii_digit()) {
+            pos += 1;
+        }
+        if pos > start {
+            if let Ok(pid) = text[start..pos].parse::<u32>() {
+                if pid > 0 && !pids.contains(&pid) {
+                    pids.push(pid);
+                }
+            }
+        }
+    }
+    pids
+}
+
+/// Exact Sober identifiers named in a line (app id and process tokens).
+pub fn sober_identifiers_in_text(text: &str) -> Vec<String> {
+    let mut ids = Vec::new();
+    for token in text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_')) {
+        if token.is_empty() {
+            continue;
+        }
+        if token.to_ascii_lowercase().contains("sober") && !ids.contains(&token.to_string()) {
+            ids.push(token.to_string());
+        }
+    }
+    ids
+}
+
+/// Pure classification of diagnostic lines. Existing-instance lines are kept
+/// out of `graphics_crash`: an untracked instance is not a graphics crash.
+pub fn existing_sober_instance_from_text(text: &str) -> Option<ExistingSoberInstance> {
+    let mut diag = ExistingSoberInstance::default();
+    for line in text.lines().map(str::trim).filter(|l| existing_sober_instance_marker(l)) {
+        diag.merge_line(line);
+    }
+    (!diag.lines.is_empty()).then_some(diag)
+}
+
+/// True when a `/proc` cmdline names a Sober process, not merely a test file
+/// whose name happens to contain "sober".
+pub fn sober_instance_identifier(cmdline: &str) -> Option<String> {
+    let lower = cmdline.replace('\0', " ").to_ascii_lowercase();
+    if lower.contains("org.vinegarhq.sober") {
+        return Some("org.vinegarhq.Sober".to_string());
+    }
+    for token in lower.split_whitespace() {
+        let base = token.rsplit('/').next().unwrap_or(token).trim_matches('"');
+        if base == "sober" || base.starts_with("sober-") {
+            return Some(base.to_string());
+        }
+    }
+    None
+}
+
+/// Pre-flight scan for pre-existing untracked Sober processes. Report only:
+/// exact PIDs and identifiers are returned; no process is signalled.
+pub fn untracked_sober_instances(tracked: &[u32]) -> Option<ExistingSoberInstance> {
+    let mut diag = ExistingSoberInstance::default();
+    let self_pid = std::process::id();
+    let Ok(entries) = std::fs::read_dir("/proc") else {
+        return None;
+    };
+    for entry in entries.flatten() {
+        let Ok(pid) = entry.file_name().to_string_lossy().parse::<u32>() else {
+            continue;
+        };
+        if pid == self_pid || tracked.contains(&pid) {
+            continue;
+        }
+        let Ok(cmdline) = std::fs::read_to_string(entry.path().join("cmdline")) else {
+            continue;
+        };
+        if let Some(id) = sober_instance_identifier(&cmdline) {
+            diag.pids.push(pid);
+            if !diag.identifiers.contains(&id) {
+                diag.identifiers.push(id.clone());
+            }
+            diag.lines.push(format!("pid {pid}: {id}"));
+        }
+    }
+    (!diag.pids.is_empty()).then_some(diag)
+}
+
 /// Read and analyze the Sober logs. Missing or unreadable logs yield an empty report.
 pub fn read_sober_logs() -> SoberLogReport {
     let mut text = String::new();
@@ -1951,6 +2190,15 @@ pub fn analyze_sober_log_text(text: &str) -> SoberLogReport {
             continue;
         }
         let lower = trimmed.to_ascii_lowercase();
+        // A pre-existing, untracked Sober instance is a distinct diagnostic:
+        // never misreport it as a fatal graphics crash.
+        if existing_sober_instance_marker(trimmed) {
+            report
+                .existing_sober_instance
+                .get_or_insert_with(ExistingSoberInstance::default)
+                .merge_line(trimmed);
+            continue;
+        }
         if crash_marker_in_text(trimmed).is_some() {
             report.crash_lines.push(trimmed.to_string());
         }

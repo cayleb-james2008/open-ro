@@ -730,7 +730,8 @@ for raw in sys.stdin:
         if name == "list_roblox_studios":
             res = {{"content": [{{"type": "text", "text": json.dumps({{"studios": [{{"studio_id": "s-verify-1", "place_name": "VerifyPlace", "datamodel_type": "Edit"}}]}})}},], "isError": False}}
         elif name == "get_studio_state":
-            res = {{"content": [{{"type": "text", "text": json.dumps({{"active_datamodel": "Edit", "mode": "edit", "place_open": True}})}}], "isError": False}}
+            st = cfg.get("studio_state", {{"active_datamodel": "Edit", "mode": "edit", "place_open": True}})
+            res = {{"content": [{{"type": "text", "text": json.dumps(st)}}], "isError": False}}
         elif name == "start_stop_play":
             res = {{"content": [{{"type": "text", "text": json.dumps({{"ok": True, "mode": args.get("mode")}})}}], "isError": False}}
         elif name == "screen_capture":
@@ -856,7 +857,14 @@ fn studio_verify_device_and_audio_fail_closed_and_live_mcp_e2e() {
         let (private_display, _xvfb_guard) = start_private_device_xvfb(&dir);
         let state_file = dir.join("mcp_state.json");
         let log_file = dir.join("mcp_calls.jsonl");
-        std::fs::write(&state_file, "{}").unwrap();
+        // v1.46.0: the passing live device scenario models a Studio actually in
+        // Play mode; the readiness gate still rejects Edit/modal states (covered
+        // by tests/v146_device_viewport.rs).
+        std::fs::write(
+            &state_file,
+            json!({ "studio_state": { "active_datamodel": "Server", "mode": "play", "place_open": true } }).to_string(),
+        )
+        .unwrap();
         let mcp_script = write_mock_verify_mcp_script(&dir, &state_file, &log_file);
 
         // Attach mock live Studio MCP
@@ -892,6 +900,7 @@ fn studio_verify_device_and_audio_fail_closed_and_live_mcp_e2e() {
         std::fs::write(
             &state_file,
             json!({
+                "studio_state": { "active_datamodel": "Server", "mode": "play", "place_open": true },
                 "device_result": {
                     "ok": true,
                     "profile": "phone_844x390",

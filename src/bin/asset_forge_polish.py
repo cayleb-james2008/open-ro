@@ -425,6 +425,46 @@ def add_vertex_color_preview_material(objects):
     return added
 
 
+
+def normalize_sota_materials(objects):
+    """Matte stylized Roblox PBR for neural-baked albedo (SOTA path only).
+
+    Hunyuan paint can emit reflective/metallic defaults and linear-tagged
+    baseColor images; on gfx1151 that renders cyan screens as dark blobs and
+    washes the palette. Force metallic=0, a controlled matte roughness, opaque
+    single-sided surfaces and an sRGB baseColor image. Runs BEFORE glTF export
+    and does not touch vertex colors or the baked pixels themselves.
+    """
+    normalized = 0
+    for obj in objects:
+        for slot in obj.data.materials:
+            if slot is None or not slot.use_nodes:
+                continue
+            shader = slot.node_tree.nodes.get("Principled BSDF")
+            if shader is None:
+                continue
+            for socket, value in (("Metallic", 0.0), ("Roughness", 0.85),
+                                  ("Coat Weight", 0.0), ("Emission Strength", 0.0)):
+                if socket in shader.inputs:
+                    shader.inputs[socket].default_value = value
+            if hasattr(slot, "use_backface_culling"):
+                slot.use_backface_culling = True
+            if hasattr(slot, "surface_render_method"):
+                try:
+                    slot.surface_render_method = "DITHERED"
+                except (TypeError, ValueError):
+                    pass
+            for node in slot.node_tree.nodes:
+                if node.type != "TEX_IMAGE" or node.image is None:
+                    continue
+                try:
+                    node.image.colorspace_settings.name = "sRGB"
+                except (TypeError, ValueError):
+                    pass
+            normalized += 1
+    return normalized
+
+
 def setup_render(centre, radius, resolution):
     scene = bpy.context.scene
     world = bpy.data.worlds.new("ForgeStudio")
@@ -1353,6 +1393,7 @@ def main():
 
     factor, lo, hi = normalise(objs, target_span)
     weighted_normals = apply_weighted_normals(objs)
+    sota_materials_normalized = normalize_sota_materials(objs) if sota_mode else 0
     tris_after = tri_count(objs)
     materials_after = len([m for m in bpy.data.materials if m.users > 0])
     images_after = len(bpy.data.images)
@@ -1392,6 +1433,11 @@ def main():
         "game_ready_polycount": tris_after <= MAX_TRIANGLES,
         "max_triangles": MAX_TRIANGLES,
         "sota_input": sota_mode,
+        "sota_materials_normalized": sota_materials_normalized,
+        "sota_material_defaults": {
+            "metallic": 0.0, "roughness": 0.85,
+            "double_sided": False, "base_color_space": "sRGB",
+        },
         "kind": kind,
         "axis_aligned_face_ratio": round(axis_ratio, 6),
         "silhouette_protected_vertices": protected_vertices,

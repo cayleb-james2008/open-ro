@@ -16,7 +16,7 @@ use crate::opencloud::{now_iso, safe_rel, sha256_hex};
 use crate::taste::Model3d;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -99,6 +99,59 @@ pub const LOCAL_ROCM_MODEL: &str = "tencent/Hunyuan3D-2mv";
 pub const FORGE_FORWARD: &str = "-Z";
 pub const FORGE_SIDE: &str = "+X";
 pub const FORGE_GROUND: &str = "Y=0";
+
+// v1.46.0 full-quality multi-view forge constants. Mirrored exactly in
+// asset_forge_mv_shape.py / asset_forge_mv_paint.py / asset_forge_polish.py.
+/// Hero quality is standard 2mv; turbo is opt-in diagnostics only.
+pub const FORGE_DEFAULT_QUALITY: &str = "standard";
+pub const FORGE_HERO_STEPS: u64 = 50;
+pub const FORGE_HERO_OCTREE: u64 = 416;
+pub const FORGE_HERO_GUIDANCE: f64 = 7.5;
+pub const FORGE_HERO_DUAL_GUIDANCE_SCALE: f64 = 10.5;
+pub const FORGE_TURBO_STEPS: u64 = 5;
+pub const FORGE_TURBO_OCTREE: u64 = 380;
+/// Exact conditioning keys of the vendored MVImageProcessorV2 (front/left/back).
+pub const MV_VIEW_KEYS: [&str; 3] = ["front", "left", "back"];
+pub const MV_MODEL_VIEW_INDEX: [(&str, u32); 4] =
+    [("front", 0), ("left", 1), ("back", 2), ("right", 3)];
+/// Anti-bleed input crop contract: hard border trim + small-component filter.
+pub const SOTA_CELL_EDGE_TRIM_PX: usize = 4;
+pub const SOTA_MIN_COMPONENT_RATIO: f64 = 0.15;
+/// UV seam margin and matte stylized Roblox PBR defaults (visibility-culled).
+pub const SOTA_UV_MARGIN_PX: u64 = 4;
+pub const SOTA_METALLIC: f64 = 0.0;
+pub const SOTA_ROUGHNESS: f64 = 0.85;
+pub const SOTA_BASE_COLOR_SPACE: &str = "sRGB";
+
+/// Machine-readable shape config so tests can prove hero defaults are full quality.
+pub fn mv_shape_quality_plan() -> Value {
+    json!({
+        "schema": "openro-mv-shape-quality/v1",
+        "default_quality": FORGE_DEFAULT_QUALITY,
+        "hero": {
+            "variant": FORGE_DEFAULT_QUALITY,
+            "subfolder": "hunyuan3d-dit-v2-mv",
+            "steps": FORGE_HERO_STEPS,
+            "octree": FORGE_HERO_OCTREE,
+            "guidance_scale": FORGE_HERO_GUIDANCE,
+            "dual_guidance": true,
+            "dual_guidance_scale": FORGE_HERO_DUAL_GUIDANCE_SCALE,
+        },
+        "turbo_opt_in": {
+            "variant": "turbo",
+            "subfolder": "hunyuan3d-dit-v2-mv-turbo",
+            "steps": FORGE_TURBO_STEPS,
+            "octree": FORGE_TURBO_OCTREE,
+            "guidance_scale": 1.0,
+            "dual_guidance": false,
+        },
+        "view_keys": MV_VIEW_KEYS,
+        "side_key": "left",
+        "side_axis": FORGE_SIDE,
+        "border_trim_px": SOTA_CELL_EDGE_TRIM_PX,
+    })
+}
+
 /// Bounded per-stage ceilings; mirrored by STAGE_TIMEOUTS in the adapter.
 pub const FORGE_STAGES: [(&str, u64); 4] = [
     ("shape", 900), ("predecimate", 300), ("uv_paint", 1200), ("blender_final", 300),
@@ -707,11 +760,15 @@ pub fn isolate_sota_views(sheet_png: &[u8], canvas: u32) -> Result<Vec<HeroInput
         let x0 = cell["x"].as_u64().unwrap_or(0) as usize;
         let cw = cell["width"].as_u64().unwrap_or(w as u64) as usize;
         let view = cell["view"].as_str().unwrap_or("front").to_string();
+        // Sample the background INSET from the cell border: a panel divider
+        // would otherwise key the entire grey field as foreground.
+        let height = h as usize;
+        let inset = 16usize.min(cw.saturating_sub(1)).min(height.saturating_sub(1));
         let corners = [
-            rgba[x0],
-            rgba[x0 + cw - 1],
-            rgba[(h - 1) as usize * w as usize + x0],
-            rgba[(h - 1) as usize * w as usize + x0 + cw - 1],
+            rgba[inset * w as usize + x0 + inset],
+            rgba[inset * w as usize + x0 + cw - 1 - inset],
+            rgba[(height - 1 - inset) * w as usize + x0 + inset],
+            rgba[(height - 1 - inset) * w as usize + x0 + cw - 1 - inset],
         ];
         let transparent_bg = corners.iter().filter(|p| p[3] < 32).count() >= 3;
         let bg: [u8; 3] = if transparent_bg {
@@ -725,16 +782,72 @@ pub fn isolate_sota_views(sheet_png: &[u8], canvas: u32) -> Result<Vec<HeroInput
             }
             [ (sum[0] / 4) as u8, (sum[1] / 4) as u8, (sum[2] / 4) as u8 ]
         };
+        // Kill the 1px panel divider / outer border before keying. The frozen
+        // parity gate counts that divider as foreground, so it must NEVER be
+        // carried into generation; the trim is a hygiene fix, not a gate pass.
+        let edge = SOTA_CELL_EDGE_TRIM_PX
+            .max((0.004 * h.min(cw as u32) as f64).ceil() as usize);
+        let mut foreground = vec![false; cw * h as usize];
+        for y in 0..h as usize {
+            if y < edge || y + edge >= h as usize { continue; }
+            for x in 0..cw {
+                if x < edge || x + edge >= cw { continue; }
+                let p = rgba[y * w as usize + x0 + x];
+                let delta = p[0].abs_diff(bg[0]).max(p[1].abs_diff(bg[1])).max(p[2].abs_diff(bg[2]));
+                let fg = if transparent_bg { p[3] >= 128 } else { p[3] >= 32 && delta > 18 };
+                if fg { foreground[y * cw + x] = true; }
+            }
+        }
+        let total = foreground.iter().filter(|f| **f).count();
+        if total == 0 {
+            return Err(format!("SOTA view '{view}' has no isolated foreground"));
+        }
+        // Drop disconnected label/grid components but keep substantial parts
+        // (e.g. detached arms), unlike a naive single-largest-component crop.
+        let mut visited = vec![false; foreground.len()];
+        let mut components: Vec<Vec<usize>> = Vec::new();
+        for seed in 0..foreground.len() {
+            if !foreground[seed] || visited[seed] { continue; }
+            let mut component = Vec::new();
+            let mut queue = VecDeque::new();
+            queue.push_back(seed);
+            visited[seed] = true;
+            while let Some(idx) = queue.pop_front() {
+                component.push(idx);
+                let cy = idx / cw;
+                let cx = idx % cw;
+                for dy in -1isize..=1 {
+                    for dx in -1isize..=1 {
+                        let ny = cy as isize + dy;
+                        let nx = cx as isize + dx;
+                        if ny < 0 || nx < 0 || ny >= h as isize || nx >= cw as isize { continue; }
+                        let next = ny as usize * cw + nx as usize;
+                        if foreground[next] && !visited[next] {
+                            visited[next] = true;
+                            queue.push_back(next);
+                        }
+                    }
+                }
+            }
+            components.push(component);
+        }
+        components.sort_by_key(|c| std::cmp::Reverse(c.len()));
+        let largest = components.first().map(|c| c.len()).unwrap_or(0);
+        let floor = ((largest as f64) * SOTA_MIN_COMPONENT_RATIO).ceil() as usize;
+        let floor = floor.max(32);
+        let mut keep = vec![false; foreground.len()];
+        for component in components {
+            if component.len() >= floor {
+                for idx in component { keep[idx] = true; }
+            }
+        }
         let mut min_x = cw;
         let mut min_y = h as usize;
         let mut max_x = 0usize;
         let mut max_y = 0usize;
         for y in 0..h as usize {
             for x in 0..cw {
-                let p = rgba[y * w as usize + x0 + x];
-                let delta = p[0].abs_diff(bg[0]).max(p[1].abs_diff(bg[1])).max(p[2].abs_diff(bg[2]));
-                let fg = if transparent_bg { p[3] >= 128 } else { p[3] >= 32 && delta > 18 };
-                if fg {
+                if keep[y * cw + x] {
                     min_x = min_x.min(x);
                     min_y = min_y.min(y);
                     max_x = max_x.max(x);
@@ -748,6 +861,9 @@ pub fn isolate_sota_views(sheet_png: &[u8], canvas: u32) -> Result<Vec<HeroInput
         let bw = max_x - min_x + 1;
         let bh = max_y - min_y + 1;
         let scale = (canvas as f64 * HERO_FOREGROUND_RATIO) / bw.max(bh) as f64;
+        if !scale.is_finite() || scale <= 0.0 {
+            return Err(format!("SOTA view '{view}' has a degenerate scale"));
+        }
         let nw = ((bw as f64 * scale).round() as u32).max(1);
         let nh = ((bh as f64 * scale).round() as u32).max(1);
         let off_x = (canvas - nw) / 2;
@@ -759,10 +875,15 @@ pub fn isolate_sota_views(sheet_png: &[u8], canvas: u32) -> Result<Vec<HeroInput
                 if inside {
                     let sx = min_x + (((x - off_x) as f64 / scale) as usize).min(bw - 1);
                     let sy = min_y + (((y - off_y) as f64 / scale) as usize).min(bh - 1);
-                    let p = rgba[sy * w as usize + x0 + sx];
-                    pixels.push([p[0], p[1], p[2], 255]);
+                    if keep[sy * cw + sx] {
+                        let p = rgba[sy * w as usize + x0 + sx];
+                        pixels.push([p[0], p[1], p[2], 255]);
+                    } else {
+                        // Inner gaps from component filtering carry no grey.
+                        pixels.push([0, 0, 0, 0]);
+                    }
                 } else {
-                    // Zero alpha at the border: no sheet panel can leak in.
+                    // Zero alpha and zero RGB at the border: no sheet panel can leak in.
                     pixels.push([0, 0, 0, 0]);
                 }
             }
@@ -1309,6 +1430,12 @@ pub fn local_rocm_pipeline_plan(project_dir: &Path, key: &str, sheet_rel: &str, 
         "--paint-runner".to_string(), work.join("asset_forge_mv_paint.py").to_string_lossy().to_string(),
         "--target-tris".to_string(), "24000".to_string(),
         "--views-dir".to_string(), out_dir.join("views").to_string_lossy().to_string(),
+        // Pin the full-quality hero config here: the adapter's own default is
+        // turbo for diagnostics, and it forwards --variant/--steps/--octree to
+        // the shape runner. Turbo remains explicitly opt-in via --variant.
+        "--variant".to_string(), FORGE_DEFAULT_QUALITY.to_string(),
+        "--steps".to_string(), FORGE_HERO_STEPS.to_string(),
+        "--octree".to_string(), FORGE_HERO_OCTREE.to_string(),
     ];
     Ok(json!({
         "provenance": LOCAL_ROCM_PROVENANCE,
@@ -1324,6 +1451,12 @@ pub fn local_rocm_pipeline_plan(project_dir: &Path, key: &str, sheet_rel: &str, 
         "stages": forge_stage_plan(),
         "orientation": canonical_orientation(),
         "predecimate_target_triangles": 24000,
+        "shape_quality": mv_shape_quality_plan(),
+        "paint_contract": {
+            "visibility_culled": true, "uv_margin_px": SOTA_UV_MARGIN_PX,
+            "metallic": SOTA_METALLIC, "roughness": SOTA_ROUGHNESS,
+            "base_color_space": SOTA_BASE_COLOR_SPACE,
+        },
         "fail_closed": true,
     }))
 }

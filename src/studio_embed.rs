@@ -4360,6 +4360,92 @@ pub fn png_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
     ))
 }
 
+/// Axis-aligned rectangle of the genuinely rendered Studio viewport inside a
+/// private X11 framebuffer. Coordinates and size are framebuffer PIXELS; a crop
+/// to this rectangle never scales, pads or synthesizes content.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeviceViewportRect {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl DeviceViewportRect {
+    /// The whole framebuffer: the existing full-viewport capture case.
+    pub fn full(width: u32, height: u32) -> Self {
+        Self { x: 0, y: 0, width, height }
+    }
+}
+
+/// Smallest framebuffer that can genuinely contain the rendered viewport.
+/// This is a containment bound, never a scale factor: captured pixels are
+/// copied 1:1 into the crop.
+pub fn framebuffer_geometry_for_rect(rect: DeviceViewportRect) -> Result<(u32, u32), String> {
+    if rect.width == 0 || rect.height == 0 {
+        return Err("device viewport rect has zero size".to_string());
+    }
+    let right = rect.x.checked_add(rect.width)
+        .ok_or_else(|| "device viewport rect x + width overflows".to_string())?;
+    let bottom = rect.y.checked_add(rect.height)
+        .ok_or_else(|| "device viewport rect y + height overflows".to_string())?;
+    Ok((right, bottom))
+}
+
+/// Strict crop validation. The rect must be EXACTLY the target profile size and
+/// must fit inside the framebuffer. A smaller viewport can never be stretched
+/// into a larger profile, and an out-of-bounds rect can never be padded.
+pub fn validate_device_viewport_rect(
+    frame_w: u32,
+    frame_h: u32,
+    rect: DeviceViewportRect,
+    target_w: u32,
+    target_h: u32,
+) -> Result<DeviceViewportRect, String> {
+    if target_w == 0 || target_h == 0 {
+        return Err("device viewport target dimensions must be non-zero".to_string());
+    }
+    if rect.width == 0 || rect.height == 0 {
+        return Err("device viewport rect has zero size".to_string());
+    }
+    if rect.width != target_w || rect.height != target_h {
+        return Err(format!(
+            "viewport rect is {}x{}, not the required {}x{} profile; upscaling/downscaling device evidence is forbidden",
+            rect.width, rect.height, target_w, target_h
+        ));
+    }
+    let (right, bottom) = framebuffer_geometry_for_rect(rect)?;
+    if right > frame_w || bottom > frame_h {
+        return Err(format!(
+            "viewport rect ({},{}) {}x{} exceeds framebuffer {}x{}; never pad or upscale device evidence",
+            rect.x, rect.y, rect.width, rect.height, frame_w, frame_h
+        ));
+    }
+    Ok(rect)
+}
+
+/// Lossless 1:1 pixel copy of exactly `rect` from a genuine framebuffer PNG.
+/// Output dimensions equal `target_w`x`target_h` by construction; no JPEG,
+/// no interpolation, no resize filter is ever involved.
+pub fn crop_device_viewport_png(
+    bytes: &[u8],
+    rect: DeviceViewportRect,
+    target_w: u32,
+    target_h: u32,
+) -> Result<Vec<u8>, String> {
+    let (w, h, rgba) = crate::png_io::decode_rgba(bytes)
+        .map_err(|e| format!("cannot decode framebuffer PNG for device viewport crop: {e}"))?;
+    let rect = validate_device_viewport_rect(w, h, rect, target_w, target_h)?;
+    let mut out = Vec::with_capacity(rect.width as usize * rect.height as usize);
+    for y in rect.y..rect.y + rect.height {
+        let row = y as usize * w as usize;
+        for x in rect.x..rect.x + rect.width {
+            out.push(rgba[row + x as usize]);
+        }
+    }
+    Ok(crate::png_io::encode_rgba(rect.width, rect.height, &out))
+}
+
 /// Decide whether a bounded MCP tools/call stall requires a fresh session.
 pub fn handshake_reset_reason(err: &str, elapsed_ms: u64, timeout_ms: u64) -> Option<String> {
     let low = err.to_ascii_lowercase();
