@@ -59,21 +59,46 @@ export function Button({
       disabled={isDisabled}
       aria-disabled={loading || undefined}
       className={cn(
-        "relative inline-flex shrink-0 cursor-pointer items-center justify-center whitespace-nowrap border font-medium transition-[color,background-color,border-color,opacity,transform] duration-(--dur-press) ease-(--ease-house) active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:pointer-events-none disabled:cursor-not-allowed disabled:border-hairline disabled:bg-track disabled:text-ink-3 disabled:shadow-none [&_svg]:pointer-events-none [&_svg]:shrink-0",
+        "relative inline-flex shrink-0 cursor-pointer items-center justify-center whitespace-nowrap border font-medium transition-[color,background-color,border-color,opacity,transform] duration-(--dur-press) ease-(--ease-house) active:translate-y-px motion-reduce:transition-none motion-reduce:active:translate-y-0 focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:pointer-events-none disabled:cursor-not-allowed disabled:border-hairline disabled:bg-track disabled:text-ink-3 disabled:shadow-none [&_svg]:pointer-events-none [&_svg]:shrink-0",
         VARIANT_CLS[variant],
         SIZE_CLS[size],
         className,
       )}
       {...props}
     >
-      {loading ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : null}
+      {loading ? <Loader2 className="size-3.5 openro-spinner" aria-hidden /> : null}
       {children}
     </button>
   );
 }
 
 export function Spinner({ className }: { className?: string }) {
-  return <Loader2 className={cn("size-4 animate-spin", className)} aria-hidden />;
+  return <Loader2 className={cn("size-4 openro-spinner", className)} aria-hidden />;
+}
+
+export function ProgressBar({
+  value,
+  max = 100,
+  tone = "accent",
+  label,
+  className,
+}: {
+  value?: number;
+  max?: number;
+  tone?: "accent" | "success";
+  label?: string;
+  className?: string;
+}) {
+  const clamped = typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.min(max, value)) : undefined;
+  return (
+    <progress
+      className={cn("openro-progress block", className)}
+      data-tone={tone}
+      value={clamped}
+      max={max}
+      aria-label={label}
+    />
+  );
 }
 
 export function Input({
@@ -257,9 +282,15 @@ export function PillIndicator({
           ? "bg-dot-red"
           : "bg-dot-blue";
   return (
-    <span className={cn("relative inline-flex size-2 shrink-0 rounded-full", color, className)} aria-hidden>
-      {pulse ? <span className={cn("absolute inset-0 rounded-full opacity-60 animate-ping", color)} /> : null}
-    </span>
+    <span
+      className={cn(
+        "relative inline-flex size-2 shrink-0 rounded-full",
+        color,
+        pulse && "ring-2 ring-hairline",
+        className,
+      )}
+      aria-hidden
+    />
   );
 }
 
@@ -341,31 +372,15 @@ export function TextShimmer({
   if (!active || reduced) {
     return <span className={cn("text-ink", className)}>{children}</span>;
   }
-  return (
-    <m.span
-      initial={{ opacity: 0.72 }}
-      animate={{ opacity: [0.72, 1, 0.72] }}
-      transition={{ duration: 1.8, repeat: Infinity, ease: "linear" }}
-      className={cn("text-ink", className)}
-    >
-      {children}
-    </m.span>
-  );
+  return <span className={cn("openro-shimmer", className)}>{children}</span>;
 }
 
 export function BorderTrail({ active = true, className }: { active?: boolean; className?: string }) {
-  const reduced = useMotionReduced();
   if (!active) return null;
-  if (reduced) {
-    return <span aria-hidden className={cn("pointer-events-none absolute inset-0 rounded-[inherit] border border-blue/50", className)} />;
-  }
   return (
-    <m.span
+    <span
       aria-hidden
-      initial={{ opacity: 0.35 }}
-      animate={{ opacity: [0.35, 0.85, 0.35] }}
-      transition={{ duration: 2, repeat: Infinity, ease: "linear" }}
-      className={cn("pointer-events-none absolute inset-0 rounded-[inherit] border border-blue/55", className)}
+      className={cn("pointer-events-none absolute inset-x-0 top-0 h-0.5 rounded-t-[inherit] bg-blue/40", className)}
     />
   );
 }
@@ -373,7 +388,7 @@ export function BorderTrail({ active = true, className }: { active?: boolean; cl
 export function ProgressCircle({
   value = 0,
   radius = 15,
-  strokeWidth = 3.5,
+  strokeWidth = 2.25,
   className,
   children,
 }: {
@@ -409,6 +424,7 @@ export function ProgressCircle({
           strokeDasharray={circ}
           strokeDashoffset={offset}
           strokeLinecap="round"
+          className="transition-[stroke-dashoffset] duration-(--dur-swap) ease-(--ease-house)"
         />
       </svg>
       {children ? <div className="absolute inset-0 flex items-center justify-center">{children}</div> : null}
@@ -698,7 +714,7 @@ export function ExpandableContent({
 }) {
   const { expanded } = useContext(ExpandableContext);
   if (!expanded) return null;
-  return <div className={className}>{children}</div>;
+  return <div className={cn("openro-expand-panel", className)}>{children}</div>;
 }
 
 export function AnimatedBackground({

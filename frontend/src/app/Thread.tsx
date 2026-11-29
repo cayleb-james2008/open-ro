@@ -12,15 +12,14 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { BorderTrail, TextShimmer } from "@/components/ui";
+import { ProgressBar, TextShimmer } from "@/components/ui";
 import { Button } from "@/components/ui/button";
 import { AdaptiveAgentCards } from "./AdaptiveAgentCards";
 import type { CreatorHubSetupResult } from "./ship/api";
 import { Spinner } from "@/components/ui/spinner";
 import { Expandable, ExpandableContent, ExpandableTrigger } from "@/components/ui/expandable";
 import { SlidingNumber } from "@/components/ui/sliding-number";
-import { Pill, PillIndicator, PillStatus } from "@/components/kibo-ui/pill";
-import { ProgressCircle } from "@/components/ProgressCircle/ProgressCircle";
+import { Pill } from "@/components/kibo-ui/pill";
 import { useReducedMotion } from "@/motion";
 import {
   BUILD_PHASES,
@@ -50,57 +49,63 @@ const PHASE_ORDER: BuildPhaseId[] = ["planning", "compiling", "checking", "playt
 export function WorkingBanner({ label, phase }: { label: string; phase?: BuildStreamPhase | null }) {
   const reduce = useReducedMotion();
   const activeIdx = phase ? Math.max(0, PHASE_ORDER.indexOf(phase.phase)) : 0;
-  const pct = phase?.progress ?? Math.min(96, 20 + activeIdx * 24);
+  const pct = typeof phase?.progress === "number" ? phase.progress : undefined;
   return (
     <div
       role="status"
       aria-live="polite"
-      className="relative flex flex-col gap-2.5 rounded-card border border-hairline bg-surface px-4 py-3 text-sm text-ink"
+      className="overflow-hidden rounded-card border border-hairline bg-surface text-sm text-ink"
     >
-      <BorderTrail active={!reduce} />
-      <div className="flex items-center gap-3">
-        <Spinner className="size-4 text-blue" />
+      <ProgressBar
+        value={pct}
+        max={100}
+        label={phase?.label || label}
+        className="h-0.5 rounded-none"
+      />
+      <div className="flex items-center gap-3 px-3.5 py-2.5">
+        <Spinner className="size-3.5 shrink-0 text-blue" />
         <div className="min-w-0 flex-1">
           <TextShimmer active={!reduce} className="block font-medium [overflow-wrap:anywhere]">{label}</TextShimmer>
           {phase?.detail && (
             <span className="block text-xs text-ink-2 [overflow-wrap:anywhere]">{phase.detail}</span>
           )}
         </div>
-        <Pill className="bg-board text-xs text-ink-2">
-          <PillStatus className="border-transparent">
-            <PillIndicator variant="info" pulse={!reduce} />
-            <span>{phase?.label || "Running"}</span>
-          </PillStatus>
-        </Pill>
+        <span className="shrink-0 whitespace-nowrap text-xs text-ink-2">
+          {phase?.label || "Running"}
+        </span>
       </div>
 
       {phase && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-2">
-          <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline bg-board/35 px-3.5 py-2">
+          <div className="flex flex-wrap items-center gap-3">
             {BUILD_PHASES.map((step, idx) => {
               const done = idx < activeIdx;
               const current = idx === activeIdx || (phase.phase === "repair" && step.id === "playtest");
               return (
                 <span
                   key={step.id}
-                  className={`inline-flex h-6 items-center gap-1 rounded-chip px-2 text-xs font-medium ${
+                  className={`inline-flex items-center gap-1 text-xs ${
                     done
-                      ? "bg-pill-active-bg text-pill-active-fg"
+                      ? "font-medium text-ink-2"
                       : current
-                        ? "bg-blue-soft text-ink"
-                        : "bg-track text-ink-3"
+                        ? "font-medium text-ink"
+                        : "text-ink-3"
                   }`}
                 >
-                  {done && <Check className="size-3" strokeWidth={2} aria-hidden />}
+                  {done && <Check className="size-3 text-dot-green" strokeWidth={2} aria-hidden />}
                   <span>{step.label}</span>
                 </span>
               );
             })}
             {phase.phase === "repair" && (
-              <Pill className="bg-pill-warn-bg px-2 py-0.5 text-xs text-pill-warn-fg">Auto-Repair</Pill>
+              <span className="rounded-chip bg-pill-warn-bg px-2 py-0.5 text-xs font-medium text-pill-warn-fg">
+                Auto-repair
+              </span>
             )}
           </div>
-          <span className="font-mono text-xs tabular-nums text-ink-2">{Math.round(pct)}%</span>
+          {typeof pct === "number" && (
+            <span className="font-mono text-xs tabular-nums text-ink-2">{Math.round(pct)}%</span>
+          )}
         </div>
       )}
     </div>
@@ -154,11 +159,11 @@ export function AgentMessage({
   return (
     <div
       role={bad ? "alert" : undefined}
-      className={`flex flex-col gap-2 rounded-card border p-3.5 text-sm leading-relaxed ${
+      className={
         bad
-          ? "border-pill-pro-fg/35 bg-pill-pro-bg text-pill-pro-fg"
-          : "border-hairline bg-surface text-ink"
-      }`}
+          ? "flex flex-col gap-2 rounded-card border border-pill-pro-fg/30 bg-pill-pro-bg/65 px-3.5 py-2.5 text-sm leading-relaxed text-pill-pro-fg"
+          : "flex flex-col gap-2 py-1 text-sm leading-6 text-ink"
+      }
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <p className="min-w-0 flex-1 [overflow-wrap:anywhere]">{shortSay}</p>
@@ -189,7 +194,7 @@ export function AgentMessage({
       {detailsBody && (
         <Expandable expandDirection="vertical" expandBehavior="push">
           {({ isExpanded }) => (
-            <div className="border-t border-hairline/70 pt-2">
+            <div className={bad ? "border-t border-pill-pro-fg/20 pt-2" : "pt-0.5"}>
               <ExpandableTrigger
                 aria-label={isExpanded ? "Hide message details" : "Show message details"}
                 className="inline-flex min-h-11 items-center gap-1 rounded-sm px-2 text-xs font-medium text-ink-2 outline-none hover:bg-board hover:text-ink md:min-h-7"
@@ -255,40 +260,35 @@ export function BuildTrace({
   return (
     <section
       aria-label="Studio build trace"
-      className={`overflow-hidden rounded-card border bg-surface ${
-        working ? "border-blue ring-2 ring-blue/25" : "border-hairline"
-      }`}
+      className="overflow-hidden rounded-card border border-hairline bg-surface"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-hairline bg-board/60 px-3.5 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 bg-board/40 px-3.5 py-2.5">
         <div className="flex min-w-0 items-center gap-2.5">
-          <ProgressCircle
-            value={Math.round((doneStages / 3) * 100)}
-            radius={15}
-            strokeWidth={3.5}
-            className="size-8 flex-none"
-          >
-            <span className="font-mono text-xs font-medium tabular-nums text-ink">{doneStages}/3</span>
-          </ProgressCircle>
-
-          <div className="min-w-0">
-            <div className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs text-ink-2">
-              <span className="font-mono font-medium tabular-nums text-ink">
-                <SlidingNumber value={changeCount} />
-              </span>
-              {`${changeCount === 1 ? "change" : "changes"} in Studio`}
-            </div>
+          <span className="font-mono text-xs font-medium tabular-nums text-ink">{doneStages}/3</span>
+          <div className="min-w-0 inline-flex items-center gap-1.5 whitespace-nowrap text-xs text-ink-2">
+            <span className="font-mono font-medium tabular-nums text-ink">
+              <SlidingNumber value={changeCount} />
+            </span>
+            <span>{changeCount === 1 ? "change in Studio" : "changes in Studio"}</span>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1">
+        <div className="flex flex-wrap items-center gap-3">
           <TraceStagePill label="Luau" done={generated} />
           <TraceStagePill label="Studio" done={applied} />
           <TraceStagePill label="Playtest" done={!!verdict} />
         </div>
       </div>
+      <ProgressBar
+        value={working && doneStages === 0 ? undefined : doneStages}
+        max={3}
+        tone={doneStages === 3 ? "success" : "accent"}
+        label="Build progress"
+        className="h-0.5 rounded-none"
+      />
 
       {displaySteps.length > 0 && (
-        <ol className="m-0 divide-y divide-hairline list-none p-0">
+        <ol className="m-0 divide-y divide-hairline border-t border-hairline list-none p-0">
           {displaySteps.map(({ raw, info }, idx) => {
             const Icon = STEP_ICONS[info.icon];
             const matchedDiff = info.target ? diffByPath.get(info.target) : undefined;
@@ -299,9 +299,7 @@ export function BuildTrace({
                   {({ isExpanded }) => (
                     <>
                       <div className="flex items-start gap-2.5">
-                        <span className="mt-0.5 grid size-6 flex-none place-items-center rounded-sm bg-board text-icon">
-                          <Icon className="size-3.5" strokeWidth={1.5} aria-hidden />
-                        </span>
+                        <Icon className="mt-1 size-3.5 flex-none text-icon" strokeWidth={1.5} aria-hidden />
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                             <span className="text-xs font-medium text-ink [overflow-wrap:anywhere]">
@@ -527,12 +525,12 @@ export function ProposalDiffCard({
 function TraceStagePill({ label, done }: { label: string; done: boolean }) {
   return (
     <span
-      className={`inline-flex h-6 items-center gap-1 rounded-chip px-2 text-xs font-medium ${
-        done ? "bg-pill-active-bg text-pill-active-fg" : "bg-track text-ink-3"
+      className={`inline-flex items-center gap-1 text-xs ${
+        done ? "font-medium text-ink" : "text-ink-3"
       }`}
     >
-      {done && <Check className="size-3" strokeWidth={2} aria-hidden />}
-      {label}
+      {done && <Check className="size-3 text-dot-green" strokeWidth={2} aria-hidden />}
+      <span>{label}</span>
     </span>
   );
 }
@@ -550,31 +548,31 @@ function VerdictBanner({
     ok: {
       badge: "Passed",
       pillCls: "bg-pill-active-bg text-pill-active-fg",
-      bandCls: "bg-pill-active-bg/45",
+      stripeCls: "border-l-dot-green",
       Icon: Check,
       summary: "The Studio playtest ran through with zero Luau errors.",
     },
     bad: {
       badge: "Failed",
       pillCls: "bg-pill-pro-bg text-pill-pro-fg",
-      bandCls: "bg-pill-pro-bg/55",
+      stripeCls: "border-l-dot-red",
       Icon: X,
       summary: plain(raw),
     },
     warn: {
       badge: "Not proven yet",
       pillCls: "bg-pill-warn-bg text-pill-warn-fg",
-      bandCls: "bg-pill-warn-bg/55",
+      stripeCls: "border-l-dot-amber",
       Icon: AlertTriangle,
       summary: "The playtest output could not be verified, so this build counts as unproven.",
     },
   }[tone];
 
   return (
-    <div className={`border-t border-hairline px-4 py-3 ${cfg.bandCls}`}>
+    <div className={`border-t border-hairline border-l-2 bg-board/35 px-3.5 py-2.5 ${cfg.stripeCls}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
-          <Pill className={`px-2.5 py-0.5 text-xs font-medium ${cfg.pillCls}`}>
+          <Pill className={`px-2 py-0.5 text-xs font-medium ${cfg.pillCls}`}>
             <cfg.Icon className="size-3.5" strokeWidth={2} aria-hidden />
             <span>{cfg.badge}</span>
           </Pill>

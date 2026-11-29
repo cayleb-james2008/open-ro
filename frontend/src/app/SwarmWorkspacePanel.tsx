@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { ChevronDown, CircleCheck, Loader2, Play, Radio, Search } from "lucide-react";
+import { ChevronDown, CircleCheck, Play, Radio, Search } from "lucide-react";
+import { ProgressBar, Spinner } from "@/components/ui";
 import { Button } from "@/components/ui/button";
 import { Pill } from "@/components/kibo-ui/pill";
 import type { SwarmBoardSnapshot, SwarmMember } from "./SwarmBoard";
@@ -91,18 +92,6 @@ function ShrineGate({ className }: { className?: string }) {
   );
 }
 
-function ThreadRow({ label, done, total, state }: { label: string; done: number; total: number; state: string }) {
-  return (
-    <div className="flex min-w-0 items-center gap-3 rounded-lg border border-hairline bg-board/40 px-3 py-2">
-      <PixelNinja name={label} size={30} />
-      <span className="min-w-0 flex-1 truncate text-sm text-ink">{label}</span>
-      <span className="text-xs text-ink-3">{state}</span>
-      <div className="h-1.5 w-16 overflow-hidden rounded-full bg-hairline"><div className="h-full rounded-full bg-dot-green" style={{ width: (total ? (done / total) * 100 : 0) + "%" }} /></div>
-      <span className="font-mono text-xs tabular-nums text-ink-2">{done}/{total}</span>
-    </div>
-  );
-}
-
 export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDissolve, busy, focus, onWatch }: SwarmWorkspacePanelProps) {
   const baseId = useId();
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -185,20 +174,24 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
         <div role="tabpanel" id={baseId + "-panel-overview"} aria-labelledby={baseId + "-tab-overview"} hidden={view !== "overview"} tabIndex={view === "overview" ? 0 : undefined} className="flex flex-col gap-3">
-          <div className="rounded-xl border border-hairline bg-board/50 p-3"><p className="text-xs font-medium text-ink-3">Goal</p><p className="mt-1 text-sm text-ink">{goal}</p></div>
           {running ? (
             <div className="rounded-xl border border-hairline bg-board/50 p-3">
-              <div className="flex items-center gap-2"><Loader2 className="size-3.5 animate-spin text-blue" aria-hidden /><span className="text-xs text-ink-2">Running 1</span></div>
+              <div className="flex items-center gap-2"><Spinner className="size-3.5 text-blue" /><span className="text-xs text-ink-2">Running</span></div>
               <p className="mt-1 text-sm text-ink">{running.title}</p>
               <p className="mt-1 truncate font-mono text-xs text-ink-3">{running.done_criteria}</p>
               <div className="mt-2 flex justify-end"><Pill>{running.status === "awaiting_verification" ? "In review" : "In progress"}</Pill></div>
             </div>
           ) : null}
-          <div className="rounded-xl border border-hairline bg-board/50 px-3 py-2">
+          <div className="rounded-xl border border-hairline bg-board/50 px-3 py-2.5">
             <div className="flex items-center gap-2 text-xs text-ink-2"><CircleCheck className="size-3.5 text-dot-green" aria-hidden />{verified} of {briefs.length} tasks done<span className="ml-auto">{inReview ? inReview + " in review" : "No reviews open"}</span></div>
-            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-hairline"><div className="h-full rounded-full bg-dot-green" style={{ width: (briefs.length ? (verified / briefs.length) * 100 : 0) + "%" }} /></div>
+            <ProgressBar
+              value={verified}
+              max={Math.max(1, briefs.length)}
+              tone={briefs.length > 0 && verified === briefs.length ? "success" : "accent"}
+              label="Verified tasks"
+              className="mt-2 h-1"
+            />
           </div>
-          <div><p className="mb-2 text-xs font-medium text-ink-2">Threads</p><ThreadRow label="Other" done={verified} total={briefs.length} state="Moving" /></div>
           <div>
             <p className="mb-2 text-xs font-medium text-ink-2">Ownership cards</p>
             <ol aria-label="Ownership cards" className="flex flex-col gap-2">
@@ -208,7 +201,7 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
                     type="button"
                     onClick={() => onWatch?.(b.owner)}
                     aria-label={"Watch " + b.owner + " on " + b.title}
-                    className="flex w-full items-center gap-2 rounded-lg border border-hairline bg-board/40 px-3 py-2 text-left transition hover:border-ink-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus active:scale-[0.99]"
+                    className="flex w-full items-center gap-2 rounded-lg border border-hairline bg-board/40 px-3 py-2 text-left transition hover:border-ink-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                   >
                     <PixelNinja name={b.owner} size={26} />
                     <span className="min-w-0 flex-1 truncate text-xs text-ink">{b.title}</span>
@@ -235,7 +228,7 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
                   <p className="truncate text-xs text-ink-3">{running?.title || "Waiting for a goal in chat"}</p>
                 </div>
               </button>
-              <div className="mt-3 flex flex-wrap gap-2">{roster.map((m) => <button key={m.name} type="button" onClick={() => onWatch?.(m.name)} aria-label={"Watch " + m.name} title={"Watch " + m.name} className="rounded-md transition hover:ring-2 hover:ring-hairline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus active:scale-[0.97]"><PixelNinja name={m.name} size={30} /></button>)}</div>
+              <div className="mt-3 flex flex-wrap gap-2">{roster.map((m) => <button key={m.name} type="button" onClick={() => onWatch?.(m.name)} aria-label={"Watch " + m.name} title={"Watch " + m.name} className="rounded-md transition hover:ring-2 hover:ring-hairline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"><PixelNinja name={m.name} size={30} /></button>)}</div>
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -303,7 +296,7 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
               <div key={state}>
                 <p className="mb-2 text-xs font-medium text-ink-3">{state === "active" ? "Standing by" : "Retired"}</p>
                 <ul className="flex flex-col gap-2">
-                  {list.map((m) => <li key={m.name}><button type="button" onClick={() => onWatch?.(m.name)} className="flex w-full items-center gap-3 rounded-lg border border-hairline bg-board/40 px-3 py-2 text-left transition hover:border-ink-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus active:scale-[0.99]"><PixelNinja name={m.name} size={32} /><div className="min-w-0 flex-1"><p className="text-sm text-ink">@{m.name}</p><p className="truncate text-xs text-ink-3">{m.current_brief || m.role}</p></div><span className="font-mono text-xs text-ink-3">hy4-flash-free</span><span className="font-mono text-xs text-ink-3">#{m.cursor_seq}</span></button></li>)}
+                  {list.map((m) => <li key={m.name}><button type="button" onClick={() => onWatch?.(m.name)} className="flex w-full items-center gap-3 rounded-lg border border-hairline bg-board/40 px-3 py-2 text-left transition hover:border-ink-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"><PixelNinja name={m.name} size={32} /><div className="min-w-0 flex-1"><p className="text-sm text-ink">@{m.name}</p><p className="truncate text-xs text-ink-3">{m.current_brief || m.role}</p></div><span className="text-xs text-ink-3">hy4-flash-free</span><span className="font-mono text-xs tabular-nums text-ink-3">#{m.cursor_seq}</span></button></li>)}
                 </ul>
               </div>
             );
@@ -325,7 +318,7 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
                 data-shrine-gate
                 onClick={() => onWatch?.(node.target)}
                 aria-label={"Watch " + node.label + " live"}
-                className="flex min-w-0 flex-col items-center rounded-xl p-1.5 text-center transition hover:bg-board/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus active:scale-[0.98]"
+                className="flex min-w-0 flex-col items-center rounded-xl p-1.5 text-center transition hover:bg-board/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
               >
                 <div className="relative w-full max-w-[128px]">
                   <ShrineGate className={i === 1 ? "text-blue" : node.total > 0 && node.count === node.total ? "text-dot-green" : "text-ink-3"} />

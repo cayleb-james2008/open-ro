@@ -280,9 +280,9 @@ export function SoberPanel({ projectId }: { projectId?: string | null }) {
         ) : (
           <div
             data-sober-viewport-empty
-            className="flex max-w-md flex-col items-center gap-2 rounded-card border border-hairline bg-surface p-6 text-center"
+            className="flex max-w-sm flex-col items-center gap-2 p-6 text-center"
           >
-            <span className="grid size-11 place-items-center rounded-sm border border-hairline bg-board text-icon">
+            <span className="grid size-11 place-items-center rounded-sm border border-hairline bg-surface text-icon">
               <MonitorPlay className="size-5" strokeWidth={1.5} aria-hidden />
             </span>
             <h3 className="text-sm font-medium text-ink">No Sober frame yet</h3>
@@ -304,23 +304,23 @@ export function SoberPanel({ projectId }: { projectId?: string | null }) {
               className={
                 logs.fatal_luau_errors.length > 0
                   ? "border-transparent bg-pill-pro-bg px-1.5 py-0.5 text-xs text-pill-pro-fg"
-                  : "border-transparent bg-surface px-1.5 py-0.5 font-mono text-xs text-ink-2"
+                  : "border-transparent bg-surface px-1.5 py-0.5 text-xs text-ink-2"
               }
             >
               <FileText className="size-3" strokeWidth={1.5} aria-hidden />
-              {logs.fatal_luau_errors.length} fatal
+              <span className="font-mono tabular-nums">{logs.fatal_luau_errors.length}</span> fatal
             </Badge>
-            <Badge className="border-transparent bg-surface px-1.5 py-0.5 font-mono text-xs text-ink-2">
-              {logs.asset_load_errors.length} asset
+            <Badge className="border-transparent bg-surface px-1.5 py-0.5 text-xs text-ink-2">
+              <span className="font-mono tabular-nums">{logs.asset_load_errors.length}</span> asset
             </Badge>
-            <Badge className="border-transparent bg-surface px-1.5 py-0.5 font-mono text-xs text-ink-2">
-              {logs.client_errors.length} client
+            <Badge className="border-transparent bg-surface px-1.5 py-0.5 text-xs text-ink-2">
+              <span className="font-mono tabular-nums">{logs.client_errors.length}</span> client
             </Badge>
-            <Badge className="border-transparent bg-surface px-1.5 py-0.5 font-mono text-xs text-ink-2">
-              {logs.hydration.props_hydrated} props hydrated
+            <Badge className="border-transparent bg-surface px-1.5 py-0.5 text-xs text-ink-2">
+              <span className="font-mono tabular-nums">{logs.hydration.props_hydrated}</span> props hydrated
             </Badge>
-            <Badge className="border-transparent bg-surface px-1.5 py-0.5 font-mono text-xs text-ink-2">
-              {logs.hydration.placeholder_kept} placeholders kept
+            <Badge className="border-transparent bg-surface px-1.5 py-0.5 text-xs text-ink-2">
+              <span className="font-mono tabular-nums">{logs.hydration.placeholder_kept}</span> placeholders kept
             </Badge>
             <span className="ml-auto inline-flex items-center gap-1 text-xs text-ink-2">
               {muted ? (

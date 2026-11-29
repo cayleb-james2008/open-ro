@@ -1,4 +1,6 @@
-/* Layout concept: OpenRO v1.1.0 Desktop-Workbench Studio Chat IDE — Slim 44px Header | Collapsible 260px Rail | Focused Agent/Plan/Ask Thread | Tabbed Studio Workbench; Sakura Slate tokens (theme.css), full Light & Dark themes. */
+/* Hallmark · checked: 2026-11-29 · genre: modern-minimal · shape: app screen
+ * floor: 0 FAIL · built: the project · redesign: polish · v2.0.0 */
+/* Layout concept: OpenRO Desktop-Workbench Studio Chat IDE; Sakura Slate tokens (theme.css), full Light & Dark themes. */
 @import "tailwindcss" source(none);
 @source "../src";
 @import "./tokens.css";
@@ -139,8 +141,112 @@ dialog[open]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2p
   }
 }
 
+/* Native <progress> bar: 2-3px hairline track, compositor-driven indeterminate sweep, 10s slowdown for reduced motion. */
+progress.openro-progress {
+  appearance: none;
+  border: 0 solid;
+  overflow: clip;
+  display: block;
+  block-size: 3px;
+  inline-size: 100%;
+  border-radius: 9999px;
+  background: var(--track);
+  container-type: inline-size;
+  --progress-fill: var(--blue);
+  --progress-indeterminate-size: 30%;
+  --progress-indeterminate-duration: 1.5s;
+}
+progress.openro-progress[data-tone="success"] {
+  --progress-fill: var(--dot-green);
+}
+progress.openro-progress:indeterminate {
+  --progress-anim: openro-progress-slide var(--progress-indeterminate-duration) infinite linear;
+}
+progress.openro-progress:dir(rtl):indeterminate {
+  --progress-anim: openro-progress-slide var(--progress-indeterminate-duration) infinite linear reverse;
+}
+progress.openro-progress::-webkit-progress-bar {
+  background: transparent;
+}
+progress.openro-progress::-webkit-progress-value {
+  background: var(--progress-fill);
+  border-radius: 9999px;
+  transition: inline-size var(--dur-swap) var(--ease-house);
+  animation: var(--progress-anim, revert-rule);
+}
+progress.openro-progress:indeterminate::-webkit-progress-value {
+  margin-right: auto;
+}
+progress.openro-progress::-moz-progress-bar {
+  background: var(--progress-fill);
+  border-radius: 9999px;
+  transition: inline-size var(--dur-swap) var(--ease-house);
+  animation: var(--progress-anim, revert-rule);
+}
+progress.openro-progress:indeterminate::-moz-progress-bar {
+  margin-right: auto;
+}
+@keyframes openro-progress-slide {
+  from, to {
+    inline-size: var(--progress-indeterminate-size);
+  }
+  from {
+    translate: -100%;
+  }
+  to {
+    translate: 100cqi;
+  }
+}
+
+/* Specular text sheen: calm directional mask sweep on solid ink rather than flashing opacity or gradient text. */
+.openro-shimmer {
+  color: var(--ink);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .openro-shimmer {
+    mask-image: linear-gradient(100deg, color-mix(in oklab, var(--ink) 58%, transparent) 0%, color-mix(in oklab, var(--ink) 58%, transparent) 38%, var(--ink) 50%, color-mix(in oklab, var(--ink) 58%, transparent) 62%, color-mix(in oklab, var(--ink) 58%, transparent) 100%);
+    mask-size: 240% 100%;
+    animation: openro-shimmer 2.2s linear infinite;
+  }
+}
+@keyframes openro-shimmer {
+  from {
+    mask-position: 100% 0;
+  }
+  to {
+    mask-position: -100% 0;
+  }
+}
+
+/* Crisp spinner: smooth rotation, slowed rather than halted under reduced motion. */
+@keyframes openro-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.openro-spinner {
+  animation: openro-spin 0.9s linear infinite;
+}
+
+/* Smooth disclosure reveal via @starting-style without hiding static fallback content. */
+.openro-expand-panel {
+  transition: opacity var(--dur-reveal) var(--ease-house), transform var(--dur-swap) var(--ease-house);
+}
+@starting-style {
+  .openro-expand-panel {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  [data-vaul-drawer], [data-vaul-overlay], *, *::before, *::after {
+  progress.openro-progress {
+    --progress-indeterminate-duration: 10s;
+  }
+  .openro-spinner {
+    animation-duration: 6s;
+  }
+  [data-vaul-drawer], [data-vaul-overlay], *:not(.openro-progress, .openro-spinner), *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;

@@ -332,8 +332,8 @@ export function AgentToolViewport({
                   className="h-full max-h-[300px] w-full select-none object-contain"
                 />
               ) : (
-                <div className="flex max-w-md flex-col items-center gap-2 rounded-card border border-hairline bg-surface p-6 text-center">
-                  <span className="grid size-11 place-items-center rounded-sm border border-hairline bg-board text-icon">
+                <div className="flex max-w-sm flex-col items-center gap-2 p-6 text-center">
+                  <span className="grid size-11 place-items-center rounded-sm border border-hairline bg-surface text-icon">
                     <Monitor className="size-5" strokeWidth={1.5} aria-hidden />
                   </span>
                   <h3 className="text-sm font-medium text-ink">No live Studio frame yet</h3>
@@ -400,8 +400,8 @@ export function AgentToolViewport({
                   className="h-full max-h-[300px] w-full select-none object-contain"
                 />
               ) : (
-                <div className="flex max-w-md flex-col items-center gap-2 rounded-card border border-hairline bg-surface p-6 text-center">
-                  <span className="grid size-11 place-items-center rounded-sm border border-hairline bg-board text-icon">
+                <div className="flex max-w-sm flex-col items-center gap-2 p-6 text-center">
+                  <span className="grid size-11 place-items-center rounded-sm border border-hairline bg-surface text-icon">
                     <Box className="size-5" strokeWidth={1.5} aria-hidden />
                   </span>
                   <h3 className="text-sm font-medium text-ink">
@@ -423,8 +423,8 @@ export function AgentToolViewport({
                   <span className="truncate">{forgeStatus.polished || forgeStatus.mesh}</span>
                 </span>
                 {typeof forgeStatus.qc?.model?.triangles === "number" && (
-                  <span className="font-mono tabular-nums text-ink-2">
-                    {forgeStatus.qc.model.triangles} tris
+                  <span className="text-ink-2">
+                    <span className="font-mono tabular-nums text-ink">{forgeStatus.qc.model.triangles}</span> tris
                   </span>
                 )}
               </div>

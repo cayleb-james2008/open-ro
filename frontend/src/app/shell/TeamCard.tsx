@@ -1,6 +1,6 @@
 /** The running team, shown in the chat: the goal you sent, progress, and the Director's latest word. */
 import { ChevronRight } from "lucide-react";
-import { TextShimmer } from "@/components/ui";
+import { ProgressBar, TextShimmer } from "@/components/ui";
 import { PixelNinja } from "../SwarmWorkspacePanel";
 import type { SwarmBoardSnapshot } from "../SwarmBoard";
 
@@ -20,7 +20,7 @@ export function TeamCard({ snapshot, onOpen }: { snapshot: SwarmBoardSnapshot; o
       {(asked.length ? asked : [snapshot.goal]).map((text, i) => (
         <p key={i} className="ms-auto max-w-[85%] rounded-2xl bg-track px-4 py-2.5 text-base text-ink">{text}</p>
       ))}
-      <p className="text-base leading-7 text-ink">
+      <p className="text-sm leading-6 text-ink">
         {live
           ? `${snapshot.roster.length} agents are on it, split into ${total} ${total === 1 ? "task" : "tasks"} that never touch the same files. Click any agent in Swarm to watch what it's building live, or open the board to follow its steps.`
           : "The team finished and every task was checked. Tell me what to build next."}
@@ -28,29 +28,43 @@ export function TeamCard({ snapshot, onOpen }: { snapshot: SwarmBoardSnapshot; o
       <button
         type="button"
         onClick={onOpen}
-        className="flex w-full min-w-0 items-center gap-3 rounded-2xl border border-hairline bg-surface px-3.5 py-3 text-left transition hover:border-ink-3 active:scale-[0.99]"
+        aria-label="Open swarm board"
+        className="flex w-full min-w-0 flex-col overflow-hidden whitespace-nowrap rounded-card border border-hairline bg-surface text-left transition hover:border-ink-3 focus-visible:outline-2 focus-visible:outline-focus"
       >
-        <span className="flex flex-none -space-x-1.5">
-          {snapshot.roster.slice(0, 3).map((m) => (
-            <span key={m.name} className="rounded-md ring-2 ring-surface">
-              <PixelNinja name={m.name} size={26} />
-            </span>
-          ))}
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-sm font-medium text-ink">
-            Swarm, {snapshot.roster.length} {snapshot.roster.length === 1 ? "agent" : "agents"}
+        <span className="flex w-full min-w-0 items-center gap-3 px-3.5 py-2.5">
+          <span className="flex flex-none -space-x-1.5">
+            {snapshot.roster.slice(0, 3).map((m) => (
+              <span key={m.name} className="rounded-md ring-2 ring-surface">
+                <PixelNinja name={m.name} size={26} />
+              </span>
+            ))}
           </span>
-          {live && working > 0 ? (
-            <TextShimmer className="block text-sm">{done} of {total} tasks done, {working} working</TextShimmer>
-          ) : (
-            <span className="block text-sm text-ink-2">{live ? `${done} of ${total} tasks done` : "Finished, every card verified"}</span>
-          )}
+          <span className="min-w-0 flex-1">
+            <span className="block truncate whitespace-nowrap text-sm font-medium text-ink">
+              Swarm, {snapshot.roster.length} {snapshot.roster.length === 1 ? "agent" : "agents"}
+            </span>
+            {live && working > 0 ? (
+              <TextShimmer className="block truncate whitespace-nowrap text-xs">
+                {done} of {total} tasks done, {working} working
+              </TextShimmer>
+            ) : (
+              <span className="block truncate whitespace-nowrap text-xs text-ink-2">
+                {live ? `${done} of ${total} tasks done` : "Finished, every card verified"}
+              </span>
+            )}
+          </span>
+          <span className="flex-none font-mono text-xs tabular-nums text-ink-2">
+            {done}/{total}
+          </span>
+          <ChevronRight className="size-4 flex-none text-icon" strokeWidth={1.5} aria-hidden />
         </span>
-        <span className="h-1.5 w-24 flex-none overflow-hidden rounded-full bg-track max-sm:hidden" aria-hidden>
-          <span className="block h-full rounded-full bg-dot-green" style={{ width: (total ? (done / total) * 100 : 0) + "%" }} />
-        </span>
-        <ChevronRight className="size-4 flex-none text-icon" strokeWidth={1.5} aria-hidden />
+        <ProgressBar
+          value={live && total === 0 ? undefined : done}
+          max={Math.max(1, total)}
+          tone={!live ? "success" : "accent"}
+          label="Swarm task progress"
+          className="h-0.5 rounded-none"
+        />
       </button>
     </div>
   );

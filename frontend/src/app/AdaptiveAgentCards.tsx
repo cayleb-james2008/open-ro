@@ -9,7 +9,6 @@ import {
   FileCode2,
   Hammer,
   Image as ImageIcon,
-  Loader2,
   Play,
   RefreshCw,
   ShieldAlert,
@@ -17,6 +16,7 @@ import {
   Upload,
   Wrench,
 } from "lucide-react";
+import { Spinner } from "@/components/ui";
 import { Button } from "@/components/ui/button";
 import { Pill } from "@/components/kibo-ui/pill";
 import { Expandable, ExpandableTrigger } from "@/components/ui/expandable";
@@ -300,7 +300,7 @@ export function AdaptiveAgentCards({
       {/* 1. Art / Weapon-Sheet Preview Card */}
       {artItems.length > 0 && (
         <div
-          className="flex flex-col gap-2 rounded-sm border border-hairline bg-board/50 p-2"
+          className="flex flex-col gap-2 rounded-card border border-hairline bg-surface p-2.5"
           data-adaptive-card="art"
         >
           <div className="flex items-center justify-between gap-2">
@@ -308,11 +308,11 @@ export function AdaptiveAgentCards({
               <ImageIcon className="size-3.5 shrink-0 text-blue" strokeWidth={1.5} aria-hidden />
               Art preview
             </span>
-            <Pill className="bg-surface px-1.5 py-0 text-xs text-ink-2">
+            <Pill className="bg-board px-1.5 py-0 text-xs text-ink-2">
               <span className="font-mono tabular-nums">{artItems.length}</span>
             </Pill>
           </div>
-          <ul className="flex flex-col gap-2">
+          <ul className="flex flex-col divide-y divide-hairline">
             {artItems.map((item, idx) => {
               const src = projectId ? `/api/art/image?project=${enc(projectId)}&path=${enc(item.path)}` : "";
               const imgBroken = !src || Boolean(failedImages[item.path]);
@@ -323,7 +323,7 @@ export function AdaptiveAgentCards({
               return (
                 <li
                   key={item.path}
-                  className="flex items-start gap-2.5 rounded-sm border border-hairline bg-surface/80 p-2"
+                  className="flex items-start gap-2.5 py-2 first:pt-0 last:pb-0"
                 >
                   {!imgBroken ? (
                     <MorphingDialog transition={dialogSpring}>
@@ -389,10 +389,10 @@ export function AdaptiveAgentCards({
                           size="xs"
                           disabled={approving}
                           onClick={() => void handleApproveArt(item)}
-                          className="min-h-8 gap-1 px-2 text-xs active:opacity-80 max-md:min-h-11"
+                          className="min-h-8 gap-1 px-2 text-xs max-md:min-h-11"
                         >
                           {approving ? (
-                            <Loader2 className="size-3 motion-safe:animate-spin" strokeWidth={1.5} aria-hidden />
+                            <Spinner className="size-3" />
                           ) : (
                             <Check className="size-3" strokeWidth={1.5} aria-hidden />
                           )}
@@ -408,7 +408,7 @@ export function AdaptiveAgentCards({
                               `Redraw ${item.targetPath} keeping clean proportions, full canvas framing, and cel-shaded color balance.`,
                             )
                           }
-                          className="min-h-8 gap-1 px-2 text-xs active:opacity-80 max-md:min-h-11"
+                          className="min-h-8 gap-1 px-2 text-xs max-md:min-h-11"
                         >
                           <RefreshCw className="size-3" strokeWidth={1.5} aria-hidden />
                           Redraw
@@ -469,9 +469,10 @@ export function AdaptiveAgentCards({
               {(["move", "act", "hud"] as const).map((k) => {
                 const st = playtest.coreLoop[k];
                 if (!st) return null;
+                const label = k === "hud" ? "HUD" : k === "move" ? "Move" : "Act";
                 return (
                   <Pill key={k} className={`px-2 py-0.5 text-xs ${loopChipTone(st)}`}>
-                    {k.toUpperCase()} {st}
+                    {label}: {st}
                   </Pill>
                 );
               })}
@@ -559,7 +560,7 @@ export function AdaptiveAgentCards({
                 className="min-h-8 gap-1 px-2 text-xs max-md:min-h-11"
               >
                 {setupBusy ? (
-                  <Loader2 className="size-3 motion-safe:animate-spin" strokeWidth={1.5} aria-hidden />
+                  <Spinner className="size-3" />
                 ) : (
                   <Sparkles className="size-3" strokeWidth={1.5} aria-hidden />
                 )}
