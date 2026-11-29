@@ -1,0 +1,304 @@
+//! OpenCode Zen / Go saved-credential bridge (v1.48.0).
+//!
+//! Read-only adapter over the OpenCode auth store. It inspects KEY NAMES and
+//! FILE PATHS only: no credential value is ever read into a public type,
+//! logged, serialized, or embedded in an error. Callers receive only the
+//! redacted ProviderStatus plus a fixed set of schema facts.
+//!
+//! Hardcoded schema facts (no secret values):
+//!   - provider ids opencode (Zen) and opencode-go (Go)
+//!   - target model hy4-flash-free, efforts low|medium|high (default high)
+//!   - effort config key reasoningEffort (OpenCode convention)
+
+use crate::swarm_default::Role as SwarmRole;
+use serde::de::{Deserializer, IgnoredAny, MapAccess, Visitor};
+use serde::{Deserialize, Serialize};
+use std::fmt;
+use std::path::{Path, PathBuf};
+
+pub const ZEN_PROVIDER_ID: &str = "opencode";
+pub const GO_PROVIDER_ID: &str = "opencode-go";
+pub const TARGET_MODEL_ID: &str = "hy4-flash-free";
+pub const EFFORT_CONFIG_KEY: &str = "reasoningEffort";
+pub const ZEN_SOURCE_LABEL: &str = "OpenCode Zen";
+pub const GO_SOURCE_LABEL: &str = "OpenCode Go";
+
+/// Credential KEY NAMES we recognise. Only names are checked, never values.
+const CREDENTIAL_KEY_NAMES: [&str; 4] = ["key", "access", "refresh", "token"];
+
+/// Redacted view of one provider. Every field is a provider id, a boolean, a
+/// fixed label, or a public model id; there is no place for a secret to hide.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProviderStatus {
+    pub provider: String,
+    pub connected: bool,
+    pub source_label: String,
+    pub models: Vec<String>,
+}
+
+fn non_empty(value: Option<&str>) -> Option<&str> {
+    value.map(|s| s.trim()).filter(|s| !s.is_empty())
+}
+
+/// Resolve the auth-store path from explicit env values (pure, testable).
+/// Order: OPENCODE_CONFIG_DIR -> XDG_DATA_HOME -> home -> relative default.
+pub fn auth_store_path_from(
+    config_dir: Option<&str>,
+    xdg_data_home: Option<&str>,
+    home: Option<&str>,
+) -> PathBuf {
+    if let Some(dir) = config_dir {
+        return PathBuf::from(dir).join("auth.json");
+    }
+    if let Some(data) = xdg_data_home {
+        return PathBuf::from(data).join("opencode").join("auth.json");
+    }
+    if let Some(h) = home {
+        return PathBuf::from(h)
+            .join(".local")
+            .join("share")
+            .join("opencode")
+            .join("auth.json");
+    }
+    PathBuf::from(".local/share/opencode/auth.json")
+}
+
+/// Resolve using the real environment. No value is logged or returned.
+pub fn auth_store_path() -> PathBuf {
+    let config_dir = std::env::var("OPENCODE_CONFIG_DIR").ok();
+    let xdg = std::env::var("XDG_DATA_HOME").ok();
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(|v| v.to_string_lossy().into_owned());
+    auth_store_path_from(
+        non_empty(config_dir.as_deref()),
+        non_empty(xdg.as_deref()),
+        home.as_deref(),
+    )
+}
+
+fn status(provider_id: &str, connected: bool) -> ProviderStatus {
+    let (label, models) = if provider_id == ZEN_PROVIDER_ID {
+        (ZEN_SOURCE_LABEL, vec![TARGET_MODEL_ID.to_string()])
+    } else if provider_id == GO_PROVIDER_ID {
+        (GO_SOURCE_LABEL, vec![TARGET_MODEL_ID.to_string()])
+    } else {
+        ("", Vec::new())
+    };
+    ProviderStatus {
+        provider: provider_id.to_string(),
+        connected,
+        source_label: label.to_string(),
+        models,
+    }
+}
+
+/// Key names of one provider entry. Values are consumed as IgnoredAny, so a
+/// credential string is never materialised, even for an instant.
+struct EntryKeys(Vec<String>);
+
+impl<'de> Deserialize<'de> for EntryKeys {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct NamesVisitor;
+
+        impl<'de> Visitor<'de> for NamesVisitor {
+            type Value = EntryKeys;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a JSON object of credential field names")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<EntryKeys, A::Error> {
+                let mut names = Vec::new();
+                while let Some(name) = map.next_key::<String>()? {
+                    let _ignored: IgnoredAny = map.next_value()?;
+                    names.push(name);
+                }
+                Ok(EntryKeys(names))
+            }
+        }
+
+        deserializer.deserialize_map(NamesVisitor)
+    }
+}
+
+/// Provider id -> nested key names. Every leaf value is skipped.
+struct AuthShape(Vec<(String, Vec<String>)>);
+
+impl<'de> Deserialize<'de> for AuthShape {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct ShapeVisitor;
+
+        impl<'de> Visitor<'de> for ShapeVisitor {
+            type Value = AuthShape;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a JSON object keyed by provider id")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<AuthShape, A::Error> {
+                let mut entries = Vec::new();
+                while let Some(provider) = map.next_key::<String>()? {
+                    let EntryKeys(names) = map.next_value::<EntryKeys>()?;
+                    entries.push((provider, names));
+                }
+                Ok(AuthShape(entries))
+            }
+        }
+
+        deserializer.deserialize_map(ShapeVisitor)
+    }
+}
+
+/// True when text is a JSON object whose provider_id entry is an object
+/// carrying at least one credential KEY NAME. Values are skipped by the
+/// deserialiser via IgnoredAny: never bound, copied or emitted.
+fn has_credential_keys(text: &str, provider_id: &str) -> bool {
+    let Ok(AuthShape(entries)) = serde_json::from_str::<AuthShape>(text) else {
+        return false;
+    };
+    entries.into_iter().any(|(provider, names)| {
+        provider == provider_id
+            && names
+                .iter()
+                .any(|name| CREDENTIAL_KEY_NAMES.contains(&name.as_str()))
+    })
+}
+
+/// Discover both providers from auth-store text. Total: malformed JSON or an
+/// absent provider yields connected false and never panics.
+pub fn discover_from_text(text: &str) -> Vec<ProviderStatus> {
+    vec![
+        status(ZEN_PROVIDER_ID, has_credential_keys(text, ZEN_PROVIDER_ID)),
+        status(GO_PROVIDER_ID, has_credential_keys(text, GO_PROVIDER_ID)),
+    ]
+}
+
+/// Read the file at path and discover. A missing/unreadable file is treated
+/// as no credentials; read/parse errors are discarded, never surfaced.
+pub fn discover_from_path(path: &Path) -> Vec<ProviderStatus> {
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    discover_from_text(&text)
+}
+
+/// Discover from the environment-resolved auth store.
+pub fn discover() -> Vec<ProviderStatus> {
+    discover_from_path(&auth_store_path())
+}
+
+/// Redaction helper: accepts a borrowed credential and returns a constant
+/// marker. The value is never cloned, logged, or embedded in an error/struct.
+pub fn redact(_key: &str) -> &'static str {
+    "[redacted]"
+}
+
+/// Builds a redacted status from a provider id and a borrowed credential. The
+/// key decides presence only; it never enters the returned struct or any log.
+pub fn status_from_key(provider_id: &str, key: &str) -> ProviderStatus {
+    status(provider_id, !key.is_empty())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Effort {
+    Low,
+    Medium,
+    High,
+}
+
+impl Default for Effort {
+    fn default() -> Self {
+        Effort::High
+    }
+}
+
+impl Effort {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Effort::Low => "low",
+            Effort::Medium => "medium",
+            Effort::High => "high",
+        }
+    }
+
+    /// Case-insensitive parse of low|medium|high; anything else is rejected.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "low" => Some(Effort::Low),
+            "medium" => Some(Effort::Medium),
+            "high" => Some(Effort::High),
+            _ => None,
+        }
+    }
+}
+
+/// Validation failures carry no data, so their Debug text cannot leak a value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConfigError {
+    UnknownProvider,
+    UnsupportedModel,
+    InvalidEffort,
+}
+
+/// Model/effort selector accepted by the swarm wiring.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ZengoModelConfig {
+    pub provider: String,
+    pub model: String,
+    pub effort: Effort,
+}
+
+impl ZengoModelConfig {
+    pub fn new(provider: &str, model: &str, effort: Effort) -> Result<Self, ConfigError> {
+        if provider != ZEN_PROVIDER_ID && provider != GO_PROVIDER_ID {
+            return Err(ConfigError::UnknownProvider);
+        }
+        if model != TARGET_MODEL_ID {
+            return Err(ConfigError::UnsupportedModel);
+        }
+        Ok(ZengoModelConfig {
+            provider: provider.to_string(),
+            model: model.to_string(),
+            effort,
+        })
+    }
+
+    pub fn zen_default() -> Self {
+        ZengoModelConfig {
+            provider: ZEN_PROVIDER_ID.to_string(),
+            model: TARGET_MODEL_ID.to_string(),
+            effort: Effort::default(),
+        }
+    }
+
+    pub fn go_default() -> Self {
+        ZengoModelConfig {
+            provider: GO_PROVIDER_ID.to_string(),
+            model: TARGET_MODEL_ID.to_string(),
+            effort: Effort::default(),
+        }
+    }
+
+    pub fn is_valid(&self) -> bool {
+        (self.provider == ZEN_PROVIDER_ID || self.provider == GO_PROVIDER_ID)
+            && self.model == TARGET_MODEL_ID
+    }
+}
+
+/// Map every swarm role to the approved default config. The match is
+/// exhaustive, so adding a role to swarm_default::Role breaks the build here
+/// rather than shipping an unwired member (planted-bug guard).
+pub fn config_for_role(role: SwarmRole) -> ZengoModelConfig {
+    match role {
+        SwarmRole::Director
+        | SwarmRole::Worker
+        | SwarmRole::Builder
+        | SwarmRole::Coder
+        | SwarmRole::Designer
+        | SwarmRole::Tester
+        | SwarmRole::Tycoon
+        | SwarmRole::Growth
+        | SwarmRole::Monitor
+        | SwarmRole::Narrator => ZengoModelConfig::zen_default(),
+    }
+}

@@ -2135,6 +2135,18 @@ fn handle(
         }
     }
 
+    // v1.48.0: narrow read-only Zen/Go + Place-ID + fail-closed status surface.
+    if let Some(reply) = crate::v148_routes::route(
+        shared,
+        &req.method,
+        &req.path,
+        &req.body,
+        host_allowed(&req.host, &[]),
+    ) {
+        respond_bytes(&mut stream, reply.status, reply.content_type, "no-store", &reply.body);
+        break 'req_done;
+    }
+
     // v1.41.0: Swarm-by-default — one public board for every chat task.
     if try_route_swarm_default(&mut stream, shared, &req, path, query) {
         break 'req_done;

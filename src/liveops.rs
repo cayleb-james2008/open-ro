@@ -16,6 +16,7 @@ use crate::opencloud::{
     bad, err, id_of, now_iso, ok_json, query_param, read_manifest, safe_rel, sha256_hex,
     universe_id, write_json_atomic, Client, Ctx, Oc, Reply, R,
 };
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
@@ -2797,6 +2798,325 @@ fn telemetry_summary(root: &Path, query: &str) -> R<Value> {
         filter,
         sync_state.as_ref(),
     ))
+}
+
+// ---------------------------------------------- v1.48 auto-update / LiveOps engine
+//
+// Pure data model + orchestration descriptors. No network publish happens here.
+// Signature moment: PRIVATE/canary descriptors are produced automatically after
+// verification; a PUBLIC descriptor exists only after an explicit interactive
+// owner approval (analogous to the ads spend gate). Defaults, config, env and
+// crafted JSON cannot promote anything to Public.
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LiveOpsError {
+    PublicPromotionNotApproved,
+    VerificationIncomplete,
+    InvalidStage(String),
+}
+
+impl std::fmt::Display for LiveOpsError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            LiveOpsError::PublicPromotionNotApproved => write!(
+                f,
+                "public promotion is not approved: an interactive owner confirmation is required"
+            ),
+            LiveOpsError::VerificationIncomplete => {
+                write!(f, "build and verify steps have not all passed")
+            }
+            LiveOpsError::InvalidStage(m) => write!(f, "invalid publish stage: {m}"),
+        }
+    }
+}
+
+impl std::error::Error for LiveOpsError {}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PublishStage {
+    Private,
+    Canary,
+    Public,
+}
+
+impl PublishStage {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PublishStage::Private => "private",
+            PublishStage::Canary => "canary",
+            PublishStage::Public => "public",
+        }
+    }
+}
+
+/// Quality/KPI self-grade derived from the existing telemetry summary logic.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct QualityGrade {
+    pub score: f64,
+    pub error_count: u64,
+    pub max_drop_off_pct: f64,
+    pub arpdau_robux: f64,
+    pub verdict: String,
+}
+
+pub fn grade_telemetry(events: &[Value]) -> QualityGrade {
+    let summary = compute_telemetry_summary_from_events(events, TelemetrySourceFilter::All, None);
+    let error_count = summary["error_count"].as_u64().unwrap_or(0);
+    let mut max_drop = 0.0;
+    if let Some(steps) = summary["funnel_steps"].as_array() {
+        for step in steps {
+            let d = step["drop_off_pct"].as_f64().unwrap_or(0.0);
+            if d > max_drop {
+                max_drop = d;
+            }
+        }
+    }
+    let arpdau_robux = summary["arpdau_robux"].as_f64().unwrap_or(0.0);
+    let score = round2((100.0 - error_count as f64 * 2.0 - max_drop).clamp(0.0, 100.0));
+    let verdict = if score >= 80.0 { "healthy" } else { "needs_patch" };
+    QualityGrade {
+        score,
+        error_count,
+        max_drop_off_pct: round2(max_drop),
+        arpdau_robux,
+        verdict: verdict.to_string(),
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct PatchAction {
+    pub id: String,
+    pub detail: String,
+    pub priority: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct PatchPlan {
+    pub schema_version: u32,
+    pub source_score: f64,
+    pub actions: Vec<PatchAction>,
+}
+
+pub fn generate_patch_plan(grade: &QualityGrade) -> PatchPlan {
+    let mut actions = Vec::new();
+    if grade.error_count > 0 {
+        actions.push(PatchAction {
+            id: "stabilize-runtime-errors".to_string(),
+            detail: format!("Fix {} runtime error cluster(s) seen in player telemetry.", grade.error_count),
+            priority: "high".to_string(),
+        });
+    }
+    if grade.max_drop_off_pct >= 20.0 {
+        actions.push(PatchAction {
+            id: "smooth-onboarding-funnel".to_string(),
+            detail: format!("Reduce a {:.1}% drop-off in the onboarding funnel.", grade.max_drop_off_pct),
+            priority: "high".to_string(),
+        });
+    }
+    if grade.arpdau_robux <= 0.0 {
+        actions.push(PatchAction {
+            id: "tune-economy-balance".to_string(),
+            detail: "Review early economy rewards so daily play has a clear goal.".to_string(),
+            priority: "medium".to_string(),
+        });
+    }
+    actions.push(PatchAction {
+        id: "regression-suite".to_string(),
+        detail: "Run the full build, Luau analysis and automated smoke suite.".to_string(),
+        priority: "required".to_string(),
+    });
+    PatchPlan { schema_version: 1, source_score: grade.score, actions }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VerificationStatus {
+    Pending,
+    Passed,
+    Failed,
+}
+
+/// Build + verify step hooks. The lead marks `Passed` only after real gates run.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct BuildVerifyPlan {
+    pub steps: Vec<String>,
+    pub status: VerificationStatus,
+}
+
+impl BuildVerifyPlan {
+    pub fn all_passed(&self) -> bool {
+        self.status == VerificationStatus::Passed && !self.steps.is_empty()
+    }
+
+    pub fn with_external_result(mut self, status: VerificationStatus) -> Self {
+        self.status = status;
+        self
+    }
+}
+
+pub fn build_verify_plan(patch: &PatchPlan) -> BuildVerifyPlan {
+    let mut steps = vec![
+        "cargo build --release".to_string(),
+        "luau-lsp analyze".to_string(),
+        "automated smoke suite".to_string(),
+    ];
+    if patch.actions.iter().any(|a| a.id == "regression-suite") {
+        steps.push("manual regression pass".to_string());
+    }
+    BuildVerifyPlan { steps, status: VerificationStatus::Pending }
+}
+
+/// Deterministic rollback descriptor: previous place version plus hashed asset
+/// and product snapshots. The caller supplies the snapshots; this never reads
+/// or publishes them.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct RollbackManifest {
+    pub previous_place_version: String,
+    pub asset_snapshot_sha256: String,
+    pub product_snapshot_sha256: String,
+    pub steps: Vec<String>,
+}
+
+pub fn rollback_manifest(
+    previous_place_version: &str,
+    asset_snapshot: &Value,
+    product_snapshot: &Value,
+) -> RollbackManifest {
+    let digest = |v: &Value| {
+        let s = serde_json::to_string(v).unwrap_or_else(|_| "null".to_string());
+        sha256_hex(s.as_bytes())
+    };
+    RollbackManifest {
+        previous_place_version: previous_place_version.to_string(),
+        asset_snapshot_sha256: digest(asset_snapshot),
+        product_snapshot_sha256: digest(product_snapshot),
+        steps: vec![
+            format!("Restore place version {previous_place_version}"),
+            "Restore the recorded asset snapshot".to_string(),
+            "Restore the recorded product snapshot".to_string(),
+        ],
+    }
+}
+
+/// Player-facing patch notes: plain wording, no internal ids or hashes.
+pub fn generate_patch_notes(patch: &PatchPlan) -> Vec<String> {
+    patch
+        .actions
+        .iter()
+        .filter(|a| a.id != "regression-suite")
+        .map(|a| a.detail.clone())
+        .collect()
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct PublishDescriptor {
+    pub schema_version: u32,
+    pub stage: PublishStage,
+    pub target_place_id: String,
+    pub previous_place_version: String,
+    pub proposed_place_version: String,
+    pub patch_notes: Vec<String>,
+    pub rollback: RollbackManifest,
+    /// False for every automatic stage; only an approved promotion sets true.
+    pub public_promotable: bool,
+    pub public_approval_fingerprint: Option<String>,
+}
+
+/// Produces only PRIVATE and CANARY descriptors. Never emits Public, and refuses
+/// to stage anything until build+verify steps report success.
+pub fn staged_publish_plan(
+    patch: &PatchPlan,
+    verify: &BuildVerifyPlan,
+    target_place_id: &str,
+    previous_place_version: &str,
+    proposed_place_version: &str,
+    asset_snapshot: &Value,
+    product_snapshot: &Value,
+) -> Result<Vec<PublishDescriptor>, LiveOpsError> {
+    if !verify.all_passed() {
+        return Err(LiveOpsError::VerificationIncomplete);
+    }
+    let notes = generate_patch_notes(patch);
+    let rollback = rollback_manifest(previous_place_version, asset_snapshot, product_snapshot);
+    Ok([PublishStage::Private, PublishStage::Canary]
+        .into_iter()
+        .map(|stage| PublishDescriptor {
+            schema_version: 1,
+            stage,
+            target_place_id: target_place_id.to_string(),
+            previous_place_version: previous_place_version.to_string(),
+            proposed_place_version: proposed_place_version.to_string(),
+            patch_notes: notes.clone(),
+            rollback: rollback.clone(),
+            public_promotable: false,
+            public_approval_fingerprint: None,
+        })
+        .collect())
+}
+
+/// Interactive-owner capability for Public promotion. Private field, no
+/// `Default` or `Deserialize` impl: untrusted input cannot construct one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PublicApprovalToken {
+    value: String,
+}
+
+impl PublicApprovalToken {
+    /// ONLY constructor. The lead must call this from a real interactive owner
+    /// confirmation, never from config, env, a file or a JSON body.
+    pub fn from_interactive_owner_action(entered: &str) -> Option<Self> {
+        let t = entered.trim();
+        let ok = t.len() >= 8 && !t.chars().any(char::is_control);
+        ok.then(|| Self { value: t.to_string() })
+    }
+
+    pub fn fingerprint(&self) -> String {
+        sha256_hex(self.value.as_bytes())
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PublicPromotionApproval {
+    pub approved: bool,
+    owner_confirmation_token: Option<PublicApprovalToken>,
+}
+
+impl PublicPromotionApproval {
+    pub fn from_interactive_owner(token: PublicApprovalToken) -> Self {
+        Self { approved: true, owner_confirmation_token: Some(token) }
+    }
+
+    /// Crafted JSON can never promote: every field is ignored.
+    pub fn from_untrusted_json(_raw: &Value) -> Self {
+        Self::default()
+    }
+
+    fn gate(&self) -> Result<&PublicApprovalToken, LiveOpsError> {
+        match (&self.owner_confirmation_token, self.approved) {
+            (Some(token), true) => Ok(token),
+            _ => Err(LiveOpsError::PublicPromotionNotApproved),
+        }
+    }
+}
+
+/// The ONLY path to a Public descriptor. Fails closed unless both the approval
+/// flag and an interactive token are present, and only promotes a Canary stage.
+pub fn promote_to_public(
+    descriptor: &PublishDescriptor,
+    approval: &PublicPromotionApproval,
+) -> Result<PublishDescriptor, LiveOpsError> {
+    let token = approval.gate()?;
+    if descriptor.stage != PublishStage::Canary {
+        return Err(LiveOpsError::InvalidStage(
+            "only a verified canary can be promoted to public".to_string(),
+        ));
+    }
+    let mut out = descriptor.clone();
+    out.stage = PublishStage::Public;
+    out.public_promotable = true;
+    out.public_approval_fingerprint = Some(token.fingerprint());
+    Ok(out)
 }
 
 #[cfg(test)]

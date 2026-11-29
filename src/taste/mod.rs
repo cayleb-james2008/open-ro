@@ -12,6 +12,7 @@
 pub mod analyze;
 pub mod audit;
 pub mod dna;
+pub mod place_analyzer;
 pub mod schema;
 
 use serde_json::{json, Value};

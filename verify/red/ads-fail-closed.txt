@@ -1,0 +1,24 @@
+   Compiling openro-rs v1.48.0 (/home/cayleb/Work/scratch/openro-v1.48.0)
+    Finished `test` profile [unoptimized] target(s) in 0.99s
+     Running tests/v148_liveops_ads.rs (/home/cayleb/Work/scratch/cargo-target-openro-1480/debug/deps/v148_liveops_ads-0078aaaa4e01ebe5)
+
+running 1 test
+test planted_bug_spend_flag_without_token_is_blocked ... FAILED
+
+failures:
+
+---- planted_bug_spend_flag_without_token_is_blocked stdout ----
+
+thread 'planted_bug_spend_flag_without_token_is_blocked' panicked at tests/v148_liveops_ads.rs:76:5:
+assertion failed: !auth.spend_approved
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    planted_bug_spend_flag_without_token_is_blocked
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--test v148_liveops_ads`
+
+FAIL (seeded defect run above; see FAILED test result)

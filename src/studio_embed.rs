@@ -1979,7 +1979,7 @@ pub fn launch_or_attach_live(
             }
         } else if config.launch_studio_process && (!already_running || fresh) {
             cleanup_stale_x11_lock(&display);
-            let screen_spec = format!("{}x{}x{}", config.width, config.height, config.depth);
+            let screen_spec = xvfb_screen_spec(config.width, config.height, config.depth)?;
             let mut xvfb_cmd = Command::new("Xvfb");
             crate::studio_confinement::apply_studio_spawn_env(&mut xvfb_cmd, &display);
             let child = xvfb_cmd
@@ -2241,7 +2241,7 @@ pub fn launch_embedded_studio_with_hub(
         // 1. Attach to existing Xvfb display only in explicit attach mode.
         if !x11_socket_exists(&display) || fresh {
             cleanup_stale_x11_lock(&display);
-            let screen_spec = format!("{}x{}x{}", config.width, config.height, config.depth);
+            let screen_spec = xvfb_screen_spec(config.width, config.height, config.depth)?;
             let mut xvfb_cmd = Command::new("Xvfb");
             crate::studio_confinement::apply_studio_spawn_env(&mut xvfb_cmd, &display);
             let child = xvfb_cmd
@@ -2886,7 +2886,7 @@ pub fn transfer_to_embedded_studio(
             }
         } else {
             cleanup_stale_x11_lock(&display);
-            let screen_spec = format!("{}x{}x{}", opts.width, opts.height, DEFAULT_EMBED_DEPTH);
+            let screen_spec = xvfb_screen_spec(opts.width, opts.height, DEFAULT_EMBED_DEPTH)?;
             let mut xvfb_cmd = Command::new("Xvfb");
             crate::studio_confinement::apply_studio_spawn_env(&mut xvfb_cmd, &display);
             let child = xvfb_cmd
@@ -4347,6 +4347,53 @@ pub fn size_private_display_to(display: &str, width: u32, height: u32) -> Result
             "private Xvfb {valid} is {w}x{h}, not the required {fb}; relaunch the embedded Studio viewport at {fb}"
         )),
     }
+}
+
+// --- v1.48.0 deterministic Studio viewport preparation ---
+
+/// A connected 1920x1080 X11 output CANNOT be shrunk to 844x390 with xrandr
+/// RandR (observed on this host). For an exact device viewport, launch Studio
+/// itself on a private Xvfb created at the target geometry. Later resizing is
+/// only a containment check, never a way to scale real pixels into a profile.
+pub fn exact_viewport_xvfb_screen(
+    width: u32,
+    height: u32,
+    depth: u8,
+) -> Result<(u32, u32, u8), String> {
+    if !(320..=3840).contains(&width) {
+        return Err(format!("Xvfb viewport width {width} is outside 320..=3840"));
+    }
+    if !(200..=2160).contains(&height) {
+        return Err(format!("Xvfb viewport height {height} is outside 200..=2160"));
+    }
+    let depth = match depth {
+        16 | 24 | 32 => depth,
+        _ => return Err(format!("Xvfb depth {depth} must be 16, 24 or 32")),
+    };
+    Ok((width, height, depth))
+}
+
+/// Exact Xvfb -screen 0 <WxHxD> spec. Use this at LAUNCH time; never try to
+/// shrink a live connected output to the same geometry with RandR.
+pub fn xvfb_screen_spec(width: u32, height: u32, depth: u8) -> Result<String, String> {
+    let (w, h, d) = exact_viewport_xvfb_screen(width, height, depth)?;
+    Ok(format!("{w}x{h}x{d}"))
+}
+
+/// Canonical, deterministic request for a clean Studio viewport. Studio owns
+/// its own dock/fullscreen settings, so this is a request applied through the
+/// MCP/plugin layer, NOT a claim that the chrome disappeared. Device proof
+/// stays authoritative: genuine PNG + Camera.ViewportSize, never a label.
+pub fn preferred_studio_viewport_layout() -> Value {
+    json!({
+        "collapse_docks": true,
+        "prefer_fullscreen_viewport": true,
+        "hide_explorer": true,
+        "hide_properties": true,
+        "hide_output": true,
+        "goal": "rendered_viewport_matches_exact_xvfb_framebuffer",
+        "authoritative_gate": "genuine_png_magic_ihdr_provenance_and_camera_viewport",
+    })
 }
 
 /// IHDR dimensions of a genuine PNG (None for JPEG or malformed bytes).

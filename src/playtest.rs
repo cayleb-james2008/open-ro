@@ -8,6 +8,7 @@ use crate::project_api::{with_studio, Reply};
 use crate::projects::{self, ProjectRef};
 use crate::server::Shared;
 use crate::studio_sync::extract_result;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
@@ -6525,7 +6526,7 @@ pub fn verify_studio_device(
                     0
                 };
                 let mut polls_done = 0u32;
-                match poll_studio_capture_ready(
+                match poll_viewport_prep_ready(
                     || {
                         if polls_done > 0 && poll_delay > 0 {
                             std::thread::sleep(std::time::Duration::from_millis(poll_delay));
@@ -6535,7 +6536,7 @@ pub fn verify_studio_device(
                     },
                     poll_attempts,
                 ) {
-                    Ok(n) => readiness_attempts = n,
+                    Ok((_, n)) => readiness_attempts = n,
                     Err(e) => readiness_error = Some(e),
                 }
                 let prev_dm = mcp.datamodel_type().to_string();
@@ -7878,6 +7879,138 @@ pub fn device_profile_pass(
     luau_ok && violations_empty && capture_ok && conversion_error.is_none() && viewport_matches
 }
 
+// --- v1.48.0 deterministic Studio viewport preparation ---
+
+/// Deterministic states while preparing a device viewport. A stale
+/// "Opening <file>.rbxlx" modal is its own state: it must be waited out, not
+/// captured, and never collapsed into Ready.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ViewportPrepState {
+    WaitingForOpen,
+    WaitingForModal,
+    PlayPending,
+    Ready,
+}
+
+/// Classify one observed Studio state with no side effects.
+pub fn classify_viewport_prep_state(state: &Value) -> ViewportPrepState {
+    if studio_capture_readiness(state).is_ok() {
+        return ViewportPrepState::Ready;
+    }
+    let status = state
+        .get("status")
+        .and_then(Value::as_str)
+        .or_else(|| state.get("message").and_then(Value::as_str))
+        .or_else(|| state.get("state").and_then(Value::as_str))
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if ["opening", "rbxlx", "transferring", "initializing"]
+        .iter()
+        .any(|needle| status.contains(needle))
+    {
+        return ViewportPrepState::WaitingForOpen;
+    }
+    for key in [
+        "modal_open",
+        "dialog_open",
+        "blocking_overlay",
+        "edit_mode_overlay",
+        "loading",
+    ] {
+        if state.get(key).and_then(Value::as_bool) == Some(true) {
+            return ViewportPrepState::WaitingForModal;
+        }
+    }
+    ViewportPrepState::PlayPending
+}
+
+/// Advance the state machine. A regression from Ready back into a modal is
+/// reported, so one transient clean poll can never unlock a stale frame.
+pub fn advance_viewport_prep(
+    previous: ViewportPrepState,
+    observed: &Value,
+) -> ViewportPrepState {
+    match classify_viewport_prep_state(observed) {
+        ViewportPrepState::Ready => ViewportPrepState::Ready,
+        ViewportPrepState::WaitingForOpen => ViewportPrepState::WaitingForOpen,
+        ViewportPrepState::WaitingForModal => ViewportPrepState::WaitingForModal,
+        ViewportPrepState::PlayPending => match previous {
+            ViewportPrepState::WaitingForOpen | ViewportPrepState::WaitingForModal => previous,
+            _ => ViewportPrepState::PlayPending,
+        },
+    }
+}
+
+/// Bounded, pure readiness poll with visible states. No timing and no I/O:
+/// the caller owns sleeping and the Studio MCP call.
+pub fn poll_viewport_prep_ready<F>(
+    mut poll: F,
+    attempts: u32,
+) -> Result<(ViewportPrepState, u32), String>
+where
+    F: FnMut() -> Result<Value, String>,
+{
+    if attempts == 0 {
+        return Err("Studio viewport preparation requires at least one attempt".to_string());
+    }
+    let mut state = ViewportPrepState::PlayPending;
+    for attempt in 1..=attempts {
+        let observed = poll()?;
+        state = advance_viewport_prep(state, &observed);
+        if state == ViewportPrepState::Ready {
+            return Ok((state, attempt));
+        }
+    }
+    Err(format!(
+        "Studio viewport was not ready after {attempts} polls (last state: {state:?})"
+    ))
+}
+
+/// Studio's own Camera.ViewportSize and genuine PNG provenance are two facts.
+/// A 917x637 viewport inside a 1920x1080 Xvfb cannot equal an 844x390 target,
+/// even when the PNG bytes are genuine; neither fact may imply the other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ViewportEvidenceVerdict {
+    pub camera_viewport: [u32; 2],
+    pub target_viewport: [u32; 2],
+    pub camera_matches: bool,
+    pub png_magic_ok: bool,
+    pub png_dimensions_match: bool,
+    pub png_provenance_match: bool,
+    pub png_evidence_ok: bool,
+    /// Necessary, not sufficient: the final gate still calls
+    /// verify_device_png_evidence for IHDR, provenance and non-blank pixels.
+    pub both_match: bool,
+}
+
+/// Compare an observed Camera.ViewportSize and raw PNG bytes against a target
+/// WITHOUT conflating them. Pure: no pixel decode, no I/O, no network.
+pub fn viewport_evidence_verdict(
+    camera_viewport: Option<[u32; 2]>,
+    target: [u32; 2],
+    png_bytes: &[u8],
+) -> ViewportEvidenceVerdict {
+    let camera = camera_viewport.unwrap_or([0, 0]);
+    let camera_matches = camera == target;
+    let png_magic_ok = png_bytes.starts_with(b"\x89PNG\r\n\x1a\n");
+    let png_dimensions_match =
+        crate::studio_embed::png_dimensions(png_bytes) == Some((target[0], target[1]));
+    let png_provenance_match =
+        crate::studio_embed::png_text_value(png_bytes, "OpenRO-Device-Source").as_deref()
+            == Some("direct-x11-framebuffer");
+    let png_evidence_ok = png_magic_ok && png_dimensions_match && png_provenance_match;
+    ViewportEvidenceVerdict {
+        camera_viewport: camera,
+        target_viewport: target,
+        camera_matches,
+        png_magic_ok,
+        png_dimensions_match,
+        png_provenance_match,
+        png_evidence_ok,
+        both_match: camera_matches && png_evidence_ok,
+    }
+}
+
 // --- v1.46.0 full-viewport device capture gating ---
 
 /// Studio is safe to capture only when Play is genuinely active and no
@@ -8337,7 +8470,7 @@ pub fn verify_studio_ui_golden(
                     0
                 };
                 let mut polls_done = 0u32;
-                match poll_studio_capture_ready(
+                match poll_viewport_prep_ready(
                     || {
                         if polls_done > 0 && poll_delay > 0 {
                             std::thread::sleep(std::time::Duration::from_millis(poll_delay));
@@ -8347,7 +8480,7 @@ pub fn verify_studio_ui_golden(
                     },
                     poll_attempts,
                 ) {
-                    Ok(n) => readiness_attempts = n,
+                    Ok((_, n)) => readiness_attempts = n,
                     Err(e) => readiness_error = Some(e),
                 }
                 let prev_dm = mcp.datamodel_type().to_string();

@@ -1,0 +1,11 @@
+FAIL (seeded defect: threshold line added in throwaway copy)
+diff --git 1/home/cayleb/Work/scratch/openro-v1.48.0/src/bin/asset_forge_parity.py 2/home/cayleb/Work/scratch/v148-red-seed/asset_forge_parity.py
+index 5f89d81..9b923dd 100644
+--- 1/home/cayleb/Work/scratch/openro-v1.48.0/src/bin/asset_forge_parity.py
++++ 2/home/cayleb/Work/scratch/v148-red-seed/asset_forge_parity.py
+@@ -415,3 +415,5 @@ def main():
+ 
+ if __name__ == "__main__":
+     main()
++
++# SEEDED DEFECT: weakened threshold
