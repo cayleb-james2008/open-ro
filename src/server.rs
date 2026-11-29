@@ -7427,7 +7427,9 @@ fn try_route_project_forge(
     ) {
         return false;
     }
-    if req.method != "POST" {
+    // v1.44.0: `status` is a read-only live capability probe; allow GET so the
+    // sidebar browser can display provider readiness without a POST body.
+    if req.method != "POST" && !(forge_action == "status" && req.method == "GET") {
         respond_err(stream, "405 Method Not Allowed", "use POST for this endpoint");
         return true;
     }

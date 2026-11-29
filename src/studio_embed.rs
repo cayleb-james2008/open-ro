@@ -4153,6 +4153,171 @@ pub fn capture_exact_viewport_png(display: &str, width: u32, height: u32) -> Res
     capture_x11_single_png(display, [width, height])
 }
 
+/// v1.44.0: a device-proof capture may ONLY come from an OpenRO-owned private
+/// Xvfb. The owner's desktop display is refused outright (h2 lesson: an agent
+/// Studio must never inherit the owner's display), as are non-private displays.
+pub fn require_private_x11_display(raw: &str) -> Result<String, String> {
+    let display = validate_x11_display(raw)?;
+    if crate::studio_confinement::is_host_display(&display) {
+        return Err(format!(
+            "refusing device capture on host display {display}; Agent Studio must use OpenRO's private Xvfb"
+        ));
+    }
+    let num = parse_x11_display_num(&display)
+        .and_then(|n| n.parse::<u32>().ok())
+        .ok_or_else(|| format!("invalid private X11 display '{display}'"))?;
+    let (lo, hi) = crate::studio_confinement::PRIVATE_DISPLAY_RANGE;
+    if !(lo..=hi).contains(&num) {
+        return Err(format!(
+            "display {display} is outside OpenRO's private Xvfb range :{lo}-:{hi}; refusing to capture the owner's display"
+        ));
+    }
+    Ok(display)
+}
+
+/// Read a PNG tEXt chunk value without decoding pixels.
+pub fn png_text_value(bytes: &[u8], key: &str) -> Option<String> {
+    if bytes.len() < 8 || &bytes[..8] != b"\x89PNG\r\n\x1a\n" {
+        return None;
+    }
+    let mut pos = 8usize;
+    while pos + 12 <= bytes.len() {
+        let len = u32::from_be_bytes([bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]]) as usize;
+        let ctype = &bytes[pos + 4..pos + 8];
+        let data_start = pos + 8;
+        let data_end = data_start.checked_add(len)?;
+        if data_end + 4 > bytes.len() {
+            return None;
+        }
+        if ctype == b"tEXt" {
+            if let Some(nul) = bytes[data_start..data_end].iter().position(|&b| b == 0) {
+                if &bytes[data_start..data_start + nul] == key.as_bytes() {
+                    return Some(String::from_utf8_lossy(&bytes[data_start + nul + 1..data_end]).into_owned());
+                }
+            }
+        }
+        if ctype == b"IEND" {
+            break;
+        }
+        pos = data_end + 4;
+    }
+    None
+}
+
+/// v1.44.0: stamp a genuine direct-framebuffer PNG with an in-band provenance
+/// chunk. A JPEG that was decoded and re-encoded to the exact target size has
+/// valid magic and IHDR but can never carry this marker, so it cannot pass the
+/// device gate. Never rewrites pixels or dimensions.
+pub fn stamp_device_png_provenance(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    const KEY: &str = "OpenRO-Device-Source";
+    const VALUE: &str = "direct-x11-framebuffer";
+    if png_dimensions(bytes).is_none() {
+        return Err("cannot stamp provenance onto bytes that are not a genuine PNG".to_string());
+    }
+    match png_text_value(bytes, KEY) {
+        Some(v) if v == VALUE => return Ok(bytes.to_vec()),
+        Some(v) => return Err(format!("PNG has conflicting device provenance '{v}'")),
+        None => {}
+    }
+    let mut pos = 8usize;
+    let mut iend = None;
+    while pos + 12 <= bytes.len() {
+        let len = u32::from_be_bytes([bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]]) as usize;
+        let ctype = &bytes[pos + 4..pos + 8];
+        let data_end = pos + 8 + len;
+        if data_end + 4 > bytes.len() {
+            return Err("truncated PNG chunk while stamping provenance".to_string());
+        }
+        if ctype == b"IEND" {
+            iend = Some(pos);
+            break;
+        }
+        pos = data_end + 4;
+    }
+    let iend = iend.ok_or_else(|| "PNG has no IEND chunk".to_string())?;
+    let mut data = Vec::with_capacity(KEY.len() + VALUE.len() + 1);
+    data.extend_from_slice(KEY.as_bytes());
+    data.push(0);
+    data.extend_from_slice(VALUE.as_bytes());
+    let mut crc_input = Vec::with_capacity(4 + data.len());
+    crc_input.extend_from_slice(b"tEXt");
+    crc_input.extend_from_slice(&data);
+    let mut chunk = Vec::with_capacity(12 + data.len());
+    chunk.extend_from_slice(&(data.len() as u32).to_be_bytes());
+    chunk.extend_from_slice(b"tEXt");
+    chunk.extend_from_slice(&data);
+    chunk.extend_from_slice(&crate::png_io::crc32(&crc_input).to_be_bytes());
+    let mut out = Vec::with_capacity(bytes.len() + chunk.len());
+    out.extend_from_slice(&bytes[..iend]);
+    out.extend_from_slice(&chunk);
+    out.extend_from_slice(&bytes[iend..]);
+    Ok(out)
+}
+
+/// Cleanly size the confined private Studio Xvfb framebuffer to the exact
+/// device-profile geometry and read it back. xrandr --fb sets the frame;
+/// --current proves the real geometry before any capture. An Xvfb whose
+/// maximum screen is smaller fails closed.
+fn xrandr_current_geometry(display: &str) -> Result<(u32, u32), String> {
+    let probed = Command::new("xrandr")
+        .args(["-display", display, "--current"])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("xrandr could not read private display {display}: {e}"))?;
+    if !probed.status.success() {
+        return Err(format!(
+            "xrandr --current failed on private display {display}: {}",
+            String::from_utf8_lossy(&probed.stderr).trim()
+        ));
+    }
+    let text = String::from_utf8_lossy(&probed.stdout);
+    let tokens: Vec<&str> = text.split_whitespace().collect();
+    let pos = tokens
+        .iter()
+        .position(|t| *t == "current")
+        .ok_or_else(|| format!("xrandr --current on {display} reported no geometry: {text}"))?;
+    let parse_dim = |s: &&str| s.trim_end_matches(',').parse::<u32>().ok();
+    match (tokens.get(pos + 1).and_then(parse_dim), tokens.get(pos + 3).and_then(parse_dim)) {
+        (Some(w), Some(h)) => Ok((w, h)),
+        _ => Err(format!("could not parse xrandr geometry on {display}: {text}")),
+    }
+}
+
+pub fn size_private_display_to(display: &str, width: u32, height: u32) -> Result<(u32, u32), String> {
+    let valid = require_private_x11_display(display)?;
+    if width == 0 || height == 0 {
+        return Err("device viewport dimensions must be non-zero".to_string());
+    }
+    if !crate::studio_confinement::x11_socket_exists(&valid) {
+        return Err(format!("X11 display {valid} socket is not active"));
+    }
+    let fb = format!("{width}x{height}");
+    // An already-exact framebuffer must NOT be re-sized: xrandr --fb resets
+    // the root pixmap and would erase the live Studio render before capture.
+    if let Ok((w, h)) = xrandr_current_geometry(&valid) {
+        if w == width && h == height {
+            return Ok((w, h));
+        }
+    }
+    let sized = Command::new("xrandr")
+        .args(["-display", &valid, "--fb", &fb])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("xrandr could not size private display {valid}: {e}"))?;
+    if !sized.status.success() {
+        return Err(format!(
+            "could not size private Xvfb {valid} to {fb}: {}",
+            String::from_utf8_lossy(&sized.stderr).trim()
+        ));
+    }
+    match xrandr_current_geometry(&valid)? {
+        (w, h) if w == width && h == height => Ok((w, h)),
+        (w, h) => Err(format!(
+            "private Xvfb {valid} is {w}x{h}, not the required {fb}; relaunch the embedded Studio viewport at {fb}"
+        )),
+    }
+}
+
 /// IHDR dimensions of a genuine PNG (None for JPEG or malformed bytes).
 pub fn png_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
     if bytes.len() < 24 || &bytes[..8] != b"\x89PNG\r\n\x1a\n" || &bytes[12..16] != b"IHDR" {

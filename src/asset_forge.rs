@@ -83,6 +83,24 @@ pub const BLOCKOUT_ONLY_BUILDER_STATUS: &str = "experimental_blockout_only";
 pub const DEFAULT_APPROVABLE_BUILDER: &str = "sota3d_neural";
 /// Capability report schema; never contains credential values.
 pub const SOTA_CAPABILITY_SCHEMA: &str = "openro-sota3d-capability/v1";
+/// Verified local ROCm python. Override with OPENRO_SOTA3D_PYTHON.
+pub const DEFAULT_SOTA3D_PYTHON: &str = concat!(env!("HOME"), "/Work/scratch/sota3d-venv/bin/python");
+/// Cloned Strix-Halo Hunyuan3D-2 ROCm port. Override with OPENRO_SOTA3D_ROOT.
+pub const DEFAULT_SOTA3D_ROOT: &str = concat!(env!("HOME"), "/Work/scratch/hunyuan3d-strixhalo");
+/// Local HF cache for the named weights. HF_HOME wins when set.
+pub const DEFAULT_SOTA3D_HF_HOME: &str = concat!(env!("HOME"), "/Work/scratch/hf-cache");
+/// Model the local adapter must actually load (no implicit downloads).
+pub const LOCAL_ROCM_MODEL: &str = "tencent/Hunyuan3D-2";
+/// Provenance tag written into every local ROCm generation manifest.
+pub const LOCAL_ROCM_PROVENANCE: &str = "hunyuan3d_local_rocm";
+/// Bounded timeout for the live torch/HIP capability probe.
+pub const LOCAL_ROCM_PROBE_TIMEOUT_SECS: u64 = 90;
+/// Bounded timeout for one end-to-end local generation + polish + parity run.
+pub const LOCAL_ROCM_GENERATE_TIMEOUT_SECS: u64 = 3600;
+/// Mirrors MAX_TRIANGLES in asset_forge_polish.py (never loosened).
+pub const SOTA_POLISH_MAX_TRIANGLES: usize = 10000;
+/// Live local ROCm readiness schema (separate from the declaration schema).
+pub const LOCAL_ROCM_PROBE_SCHEMA: &str = "openro-local-rocm/v1";
 
 /// One deterministic single-view PNG handed to a single-image-to-3D model.
 #[derive(Clone, Debug)]
@@ -933,6 +951,21 @@ fn env_path(name: &str) -> Option<PathBuf> {
         .filter(|p| !p.as_os_str().is_empty())
 }
 
+/// Local ROCm python: explicit override first, then the verified venv path.
+pub fn sota3d_python_path() -> PathBuf {
+    env_path("OPENRO_SOTA3D_PYTHON").unwrap_or_else(|| PathBuf::from(DEFAULT_SOTA3D_PYTHON))
+}
+
+/// Local ROCm Hunyuan3D-2 port root: explicit override first, then the clone.
+pub fn sota3d_root() -> PathBuf {
+    env_path("OPENRO_SOTA3D_ROOT").unwrap_or_else(|| PathBuf::from(DEFAULT_SOTA3D_ROOT))
+}
+
+/// HF cache honouring HF_HOME; never a network fetch from the probe.
+pub fn sota3d_hf_home() -> PathBuf {
+    env_path("HF_HOME").unwrap_or_else(|| PathBuf::from(DEFAULT_SOTA3D_HF_HOME))
+}
+
 fn reject_tmp(path: &Path) -> Result<(), String> {
     let text = path.to_string_lossy();
     if text == "/tmp" || text.starts_with("/tmp/") {
@@ -941,15 +974,31 @@ fn reject_tmp(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Probe a declared SOTA backend. Always honest on this host: the ROCm torch
-/// stack, named weights and owner authorization are all absent. Never fabricate
-/// a plan or a mesh, and never read credential values.
+/// Probe a declared SOTA backend. The local Hunyuan3D-2/ROCm family is the
+/// only one that can become a real plan, and only after owner flags AND a live
+/// torch/HIP/model/rasterizer probe succeed. Everything else stays declared.
 pub fn probe_sota_provider(kind: SotaProviderKind) -> Result<ProviderPlan, CapabilityRequired> {
-    Err(CapabilityRequired {
+    let denied = || CapabilityRequired {
         provider: <SotaProviderKind as SotaProviderMetadata>::id(&kind).to_string(),
         missing: <SotaProviderKind as SotaProviderMetadata>::prerequisites(&kind).iter().map(|s| s.to_string()).collect(),
         unlock: <SotaProviderKind as SotaProviderMetadata>::unlock(&kind).to_string(),
-    })
+    };
+    if kind == SotaProviderKind::Hunyuan3d2Rocm
+        && env_flag("OPENRO_SOTA_OWNER_AUTHORIZED")
+        && env_flag("OPENRO_SOTA_CAPABILITY_VERIFIED")
+        && probe_local_rocm()["ready"].as_bool() == Some(true)
+    {
+        let root = sota3d_root();
+        return Ok(ProviderPlan {
+            name: <SotaProviderKind as SotaProviderMetadata>::id(&kind).to_string(),
+            version: format!("Hunyuan3D-2-ROCm-{}", probe_local_rocm()["gcn_arch"].as_str().unwrap_or("unknown")),
+            python: sota3d_python_path(),
+            runner: root.join("generate.py"),
+            model: LOCAL_ROCM_MODEL.to_string(),
+            root,
+        });
+    }
+    Err(denied())
 }
 
 /// Probe the provider without spawning it. Missing pieces produce an honest
@@ -1078,16 +1127,180 @@ fn env_flag(name: &str) -> bool {
     std::env::var(name).ok().is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
 }
 
+static LOCAL_ROCM_CACHE: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+
+fn rocm_failure(python: &Path, root: &Path, hf_home: &Path, missing: Vec<String>) -> Value {
+    json!({
+        "schema": LOCAL_ROCM_PROBE_SCHEMA,
+        "provider": LOCAL_ROCM_PROVENANCE,
+        "status": "CapabilityRequired",
+        "ready": false,
+        "missing": missing,
+        "python": python.to_string_lossy(),
+        "root": root.to_string_lossy(),
+        "hf_home": hf_home.to_string_lossy(),
+        "model": LOCAL_ROCM_MODEL,
+        "device": Value::Null,
+        "gcn_arch": Value::Null,
+        "vram_mb": 0,
+        "torch": Value::Null,
+        "hip": Value::Null,
+        "model_complete": false,
+        "model_loaded": false,
+        "rasterizer": false,
+        "mesh_written": false,
+        "fail_closed": true,
+    })
+}
+
+/// Live, fail-closed readiness for the local ROCm provider. No filesystem
+/// shortcut ever sets ready=true: the adapter must return a real torch/HIP
+/// device, gfx1151, complete cached weights and a working texture rasterizer.
+/// The result is cached per process so status polling never re-imports torch.
+pub fn probe_local_rocm() -> Value {
+    LOCAL_ROCM_CACHE.get_or_init(probe_local_rocm_fresh).clone()
+}
+
+/// Uncached variant so env-override tests can observe a fresh discovery.
+pub fn probe_local_rocm_fresh() -> Value {
+    local_rocm_readiness_for(&sota3d_python_path(), &sota3d_root(), &sota3d_hf_home())
+}
+
+/// Same probe with explicit paths (used by tests and by env-override callers).
+pub fn local_rocm_readiness_for(python: &Path, root: &Path, hf_home: &Path) -> Value {
+    let mut missing: Vec<String> = Vec::new();
+    if reject_tmp(python).is_err() {
+        missing.push(format!("local ROCm python inside /tmp: {}", python.display()));
+    }
+    if reject_tmp(root).is_err() {
+        missing.push(format!("local ROCm port root inside /tmp: {}", root.display()));
+    }
+    if !python.is_file() {
+        missing.push(format!("local ROCm python not found at {} (set OPENRO_SOTA3D_PYTHON)", python.display()));
+    }
+    if !root.is_dir() {
+        missing.push(format!("Hunyuan3D-2 ROCm port root not found at {} (set OPENRO_SOTA3D_ROOT)", root.display()));
+    }
+    if !missing.is_empty() {
+        return rocm_failure(python, root, hf_home, missing);
+    }
+    let work = crate::config::scratch_root()
+        .join("openro-sota3d-probe")
+        .join(std::process::id().to_string());
+    if reject_tmp(&work).is_err() {
+        return rocm_failure(python, root, hf_home, vec![format!("probe work dir inside /tmp: {}", work.display())]);
+    }
+    if let Err(e) = std::fs::create_dir_all(&work) {
+        return rocm_failure(python, root, hf_home, vec![format!("create probe dir: {e}")]);
+    }
+    let script = work.join("asset_forge_sota3d.py");
+    if let Err(e) = std::fs::write(&script, SOTA_ADAPTER_SCRIPT) {
+        return rocm_failure(python, root, hf_home, vec![format!("write adapter script: {e}")]);
+    }
+    let log = work.join("probe.log");
+    let mut args = vec![
+        script.to_string_lossy().to_string(),
+        "--probe".to_string(),
+        "--python".to_string(), python.to_string_lossy().to_string(),
+        "--root".to_string(), root.to_string_lossy().to_string(),
+        "--runner".to_string(), root.join("generate.py").to_string_lossy().to_string(),
+        "--hf-home".to_string(), hf_home.to_string_lossy().to_string(),
+        "--model".to_string(), LOCAL_ROCM_MODEL.to_string(),
+    ];
+    // Deep model-load check is opt-in: status polling must not load ~5 GB into
+    // VRAM. HF_HUB_OFFLINE is set by the adapter so a probe never downloads.
+    if env_flag("OPENRO_SOTA3D_PROBE_LOAD_MODEL") {
+        args.push("--load-model".to_string());
+    }
+    let outcome = match run_tracked(python, &args, &work, &log, LOCAL_ROCM_PROBE_TIMEOUT_SECS) {
+        Ok(outcome) => outcome,
+        Err(e) => return rocm_failure(python, root, hf_home, vec![e]),
+    };
+    if !outcome.success {
+        return rocm_failure(python, root, hf_home, vec![format!("local ROCm probe exited {}: {}", outcome.status, outcome.log_tail)]);
+    }
+    let text = std::fs::read_to_string(&log).unwrap_or_default();
+    let report: Value = text.lines()
+        .find_map(|line| line.strip_prefix("SOTA_JSON:"))
+        .and_then(|line| serde_json::from_str(line).ok())
+        .unwrap_or_else(|| json!({}));
+    let readiness = report["readiness"].clone();
+    if !readiness.is_object() {
+        return rocm_failure(python, root, hf_home, vec!["adapter --probe emitted no readiness object".to_string()]);
+    }
+    let missing = readiness["missing"]
+        .as_array()
+        .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+        .unwrap_or_else(|| vec!["adapter --probe emitted no missing[] array".to_string()]);
+    let ready = missing.is_empty()
+        && readiness["ready"].as_bool() == Some(true)
+        && report["status"].as_str() == Some("Ready");
+    let mut out = readiness.as_object().cloned().unwrap_or_default();
+    out.insert("schema".to_string(), json!(LOCAL_ROCM_PROBE_SCHEMA));
+    out.insert("provider".to_string(), json!(LOCAL_ROCM_PROVENANCE));
+    out.insert("status".to_string(), report["status"].clone());
+    out.insert("ready".to_string(), json!(ready));
+    out.insert("missing".to_string(), json!(missing));
+    out.insert("mesh_written".to_string(), json!(false));
+    out.insert("fail_closed".to_string(), json!(true));
+    Value::Object(out)
+}
+
+/// Exact argv for the local end-to-end pipeline. Pure so tests can prove the
+/// unmodified parity gate and hunyuan3d_local_rocm provenance are always wired.
+pub fn local_rocm_pipeline_plan(project_dir: &Path, key: &str, sheet_rel: &str, mode: &str) -> Result<Value, String> {
+    reject_tmp(project_dir)?;
+    if !valid_key(key) {
+        return Err(format!("invalid forge asset key '{key}'"));
+    }
+    let dir = forge_dir(project_dir, key)?;
+    let work = dir.join("local_rocm");
+    let out_dir = work.join("out");
+    let python = sota3d_python_path();
+    let root = sota3d_root();
+    let adapter = work.join("asset_forge_sota3d.py");
+    let sheet = safe_rel(project_dir, sheet_rel).map_err(|e| e.msg)?;
+    if !sheet.is_file() {
+        return Err(format!("local ROCm pipeline needs an approved sheet: {sheet_rel}"));
+    }
+    let args = vec![
+        "--sheet".to_string(), sheet.to_string_lossy().to_string(),
+        "--out-dir".to_string(), out_dir.to_string_lossy().to_string(),
+        "--mode".to_string(), if mode == "character" { "character" } else { "prop" }.to_string(),
+        "--python".to_string(), python.to_string_lossy().to_string(),
+        "--root".to_string(), root.to_string_lossy().to_string(),
+        "--runner".to_string(), root.join("generate.py").to_string_lossy().to_string(),
+        "--hf-home".to_string(), sota3d_hf_home().to_string_lossy().to_string(),
+        "--model".to_string(), LOCAL_ROCM_MODEL.to_string(),
+        "--polish-script".to_string(), work.join("asset_forge_polish.py").to_string_lossy().to_string(),
+        "--parity-script".to_string(), work.join("asset_forge_parity.py").to_string_lossy().to_string(),
+    ];
+    Ok(json!({
+        "provenance": LOCAL_ROCM_PROVENANCE,
+        "python": python.to_string_lossy(),
+        "adapter_path": adapter.to_string_lossy(),
+        "adapter_script": SOTA_ADAPTER_SCRIPT,
+        "adapter_args": args,
+        "adapter_output_glb": out_dir.join("polished").join("polished.glb").to_string_lossy(),
+        "polish": {"script": POLISH_SCRIPT, "max_triangles": SOTA_POLISH_MAX_TRIANGLES, "ground": "Y=0", "forward": "-Z"},
+        "parity": {"script": PARITY_SCRIPT, "unmodified": true, "gate": "evaluate_parity",
+                   "compare_png": "parity/parity_compare.png"},
+        "fail_closed": true,
+    }))
+}
+
 /// Structured capability report. Every neural provider reports usable_now=false
 /// on this host, with a concrete reason and one exact unlock hint. No secrets,
 /// no generated mesh, and no silent box proxy is ever produced here.
 pub fn probe_capabilities() -> Value {
     let blender = env_path("OPENRO_BLENDER_BIN").unwrap_or_else(|| PathBuf::from(DEFAULT_BLENDER));
     let blender_ok = blender.is_file();
+    let local_rocm = probe_local_rocm();
     let local_ready = env_flag("OPENRO_SOTA_OWNER_AUTHORIZED")
         && env_flag("OPENRO_SOTA_CAPABILITY_VERIFIED")
         && std::env::var_os("OPENRO_SOTA_TORCH_PYTHON").is_some()
-        && std::env::var_os("OPENRO_SOTA_MODEL").is_some();
+        && std::env::var_os("OPENRO_SOTA_MODEL").is_some()
+        && local_rocm["ready"].as_bool() == Some(true);
     let cloud_ready = env_flag("OPENRO_SOTA_OWNER_AUTHORIZED")
         && env_flag("OPENRO_SOTA_CAPABILITY_VERIFIED")
         && std::env::var_os("OPENRO_SOTA_ENDPOINT").is_some()
@@ -1125,9 +1338,114 @@ pub fn probe_capabilities() -> Value {
         "any_neural_usable_now": local_ready || cloud_ready,
         "hard_surface_blender_usable_now": blender_ok,
         "configured_flags": configured,
+        "local_rocm": local_rocm,
         "fail_closed": true,
         "note": "capability probe only; no provider is invoked and no mesh is fabricated",
     })
+}
+
+/// Run the local-only Hunyuan3D-2 ROCm pipeline: isolated hero crop ->
+/// textured GLB -> Blender polish -> unmodified parity gate. Everything is
+/// gated by a live capability probe; a failed step never yields a fake mesh.
+fn run_local_rocm_generation(
+    project_dir: &Path,
+    key: &str,
+    session: &mut ForgeSession,
+    body: &Value,
+    before: ForgeStage,
+) -> Result<Value, String> {
+    ensure_transition(before, ForgeStage::ImageTo3D)?;
+    let sheet_rel = body
+        .get("sheet_path")
+        .or_else(|| body.get("sheet"))
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .or_else(|| session.sheet_path.clone())
+        .ok_or_else(|| "local ROCm generation needs an approved sheet; run forge/sheet first".to_string())?;
+    let mode = if session.mode == "prop_tool_sheet" { "prop" } else { session.mode.as_str() }.to_string();
+    let plan = local_rocm_pipeline_plan(project_dir, key, &sheet_rel, &mode)?;
+    let dir = forge_dir(project_dir, key)?;
+    let work = dir.join("local_rocm");
+    for (name, script) in [
+        ("asset_forge_sota3d.py", SOTA_ADAPTER_SCRIPT),
+        ("asset_forge_polish.py", POLISH_SCRIPT),
+        ("asset_forge_parity.py", PARITY_SCRIPT),
+    ] {
+        std::fs::write(work.join(name), script)
+            .map_err(|e| format!("write local ROCm script {name}: {e}"))?;
+    }
+    let python = sota3d_python_path();
+    reject_tmp(&python)?;
+    let mut args = vec![work.join("asset_forge_sota3d.py").to_string_lossy().to_string()];
+    if let Some(values) = plan["adapter_args"].as_array() {
+        args.extend(values.iter().filter_map(Value::as_str).map(str::to_string));
+    }
+    let log_path = work.join("generation.log");
+    let outcome = run_tracked(&python, &args, &work, &log_path, LOCAL_ROCM_GENERATE_TIMEOUT_SECS)?;
+    session.last_pid = Some(outcome.pid);
+    let report: Value = std::fs::read_to_string(&log_path)
+        .unwrap_or_default()
+        .lines()
+        .find_map(|line| line.strip_prefix("SOTA_JSON:"))
+        .and_then(|line| serde_json::from_str(line).ok())
+        .unwrap_or_else(|| json!({}));
+    if !outcome.success || report["status"].as_str() != Some("Ok") {
+        let missing = report["missing"]
+            .as_array()
+            .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+            .unwrap_or_else(|| vec![outcome.log_tail.clone()]);
+        return Err(CapabilityRequired {
+            provider: LOCAL_ROCM_PROVENANCE.to_string(),
+            missing,
+            unlock: format!("local generation failed: {}", report["error"].as_str().unwrap_or(&outcome.log_tail)),
+        }.to_string());
+    }
+    let output = PathBuf::from(plan["adapter_output_glb"].as_str().unwrap_or_default());
+    if !output.is_file() {
+        return Err(format!("local ROCm adapter reported success but {output:?} is missing"));
+    }
+    let sha = hash_file(&output)?;
+    let polished_rel = rel_to(project_dir, &output);
+    session.mesh_path = Some(polished_rel.clone());
+    session.mesh_sha256 = Some(sha.clone());
+    session.polished_path = Some(polished_rel.clone());
+    session.polished_sha256 = Some(sha.clone());
+    session.mesh_provider = Some(LOCAL_ROCM_PROVENANCE.to_string());
+    session.provider_version = Some(format!("Hunyuan3D-2-ROCm-{}",
+        probe_local_rocm()["gcn_arch"].as_str().unwrap_or("gfx1151")));
+    session.record(
+        "forge/sota3d",
+        before,
+        ForgeStage::ImageTo3D,
+        "local_rocm_generated",
+        json!({
+            "provider": LOCAL_ROCM_PROVENANCE,
+            "pid": outcome.pid,
+            "sha256": sha,
+            "textured": report["textured"].as_bool().unwrap_or(false),
+            "parity_from_adapter": report["parity"].clone(),
+        }),
+    );
+    // The same unmodified gate used everywhere else re-verifies the shipped
+    // GLB and hash-pins its verdict so approve cannot reuse a stale result.
+    let parity = evaluate_parity(project_dir, key, &sheet_rel, &polished_rel, &mode)?;
+    session.parity = Some(parity.clone());
+    save_session(project_dir, session)?;
+    Ok(json!({
+        "ok": true,
+        "action": "forge/sota3d/generate",
+        "stage": session.stage.as_str(),
+        "provider": LOCAL_ROCM_PROVENANCE,
+        "provenance": LOCAL_ROCM_PROVENANCE,
+        "mesh_written": true,
+        "textured": report["textured"].as_bool().unwrap_or(false),
+        "polished": report["polished"].as_bool().unwrap_or(false),
+        "mesh": polished_rel,
+        "sha256": sha,
+        "parity": parity,
+        "adapter": report,
+        "pid": outcome.pid,
+    }))
 }
 
 /// Build the exact provider argv. Public so tests can prove a single hero image
@@ -2878,6 +3196,8 @@ fn collect_tokens(body: &Value) -> Value {
 }
 
 fn status_json(session: &ForgeSession) -> Value {
+    let capabilities = probe_capabilities();
+    let local_rocm = capabilities["local_rocm"].clone();
     json!({
         "ok": true,
         "key": session.key,
@@ -2901,6 +3221,8 @@ fn status_json(session: &ForgeSession) -> Value {
             .map(|s| s.as_str())
             .unwrap_or("blocked"),
         "updated_at": session.updated_at,
+        "capabilities": capabilities,
+        "local_rocm": local_rocm,
     })
 }
 
@@ -4318,6 +4640,9 @@ pub fn handle_forge_action(
                     };
                     return Err(required.to_string());
                 }
+            }
+            if body.get("generate").and_then(Value::as_bool) == Some(true) {
+                return run_local_rocm_generation(project_dir, &key, session, body, before);
             }
             json!({
                 "ok": true,

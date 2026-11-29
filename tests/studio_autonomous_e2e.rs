@@ -18,6 +18,8 @@ use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -593,6 +595,81 @@ fn base64_encode(data: &[u8]) -> String {
 }
 
 #[cfg(unix)]
+/// Genuine private-Xvfb fixture: a persistent libX11 client paints two distinct
+/// rectangles so the direct framebuffer grab is non-blank (never a mocked PNG).
+#[cfg(unix)]
+const PRIVATE_PAINTER_PY: &str = r#"import ctypes, sys, time
+x = ctypes.CDLL("libX11.so.6")
+x.XOpenDisplay.restype = ctypes.c_void_p
+x.XOpenDisplay.argtypes = [ctypes.c_char_p]
+d = x.XOpenDisplay(sys.argv[1].encode())
+if not d: sys.exit("no display")
+x.XDefaultScreen.argtypes = [ctypes.c_void_p]
+s = x.XDefaultScreen(d)
+x.XRootWindow.argtypes = [ctypes.c_void_p, ctypes.c_int]
+x.XRootWindow.restype = ctypes.c_ulong
+r = x.XRootWindow(d, s)
+x.XWhitePixel.argtypes = [ctypes.c_void_p, ctypes.c_int]
+x.XBlackPixel.argtypes = [ctypes.c_void_p, ctypes.c_int]
+white = x.XWhitePixel(d, s); black = x.XBlackPixel(d, s)
+x.XCreateSimpleWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_int, ctypes.c_uint, ctypes.c_uint, ctypes.c_uint, ctypes.c_ulong, ctypes.c_ulong]
+x.XCreateSimpleWindow.restype = ctypes.c_ulong
+win = x.XCreateSimpleWindow(d, r, 0, 0, int(sys.argv[2]), int(sys.argv[3]), 0, white, black)
+x.XMapWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+x.XMapWindow(d, win)
+x.XCreateGC.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p]
+x.XCreateGC.restype = ctypes.c_void_p
+gc = x.XCreateGC(d, win, 0, None)
+x.XSetForeground.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_ulong]
+x.XFillRectangle.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_uint, ctypes.c_uint]
+x.XFlush.argtypes = [ctypes.c_void_p]
+x.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
+while True:
+    x.XSetForeground(d, gc, white)
+    x.XFillRectangle(d, win, gc, 10, 10, 300, 150)
+    x.XSetForeground(d, gc, black)
+    x.XFillRectangle(d, win, gc, 360, 30, 300, 200)
+    x.XFlush(d); x.XSync(d, 0)
+    time.sleep(0.05)
+"#;
+
+#[cfg(unix)]
+struct PrivateXvfbGuard { xvfb: Child, painter: Child }
+#[cfg(unix)]
+impl Drop for PrivateXvfbGuard {
+    fn drop(&mut self) {
+        let _ = self.painter.kill();
+        let _ = self.painter.wait();
+        let _ = self.xvfb.kill();
+        let _ = self.xvfb.wait();
+    }
+}
+
+#[cfg(unix)]
+fn start_private_device_xvfb(dir: &Path) -> (String, PrivateXvfbGuard) {
+    let display = openro_rs::studio_confinement::allocate_private_display(":160");
+    assert!(!openro_rs::studio_confinement::x11_socket_exists(&display), "private display in use: {display}");
+    let script = dir.join("private_device_painter.py");
+    std::fs::write(&script, PRIVATE_PAINTER_PY).unwrap();
+    let xvfb = Command::new("Xvfb")
+        .args([&display, "-screen", "0", "844x390x24", "-ac", "-nolisten", "tcp"])
+        .env_remove("WAYLAND_DISPLAY")
+        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+        .spawn().expect("spawn private Xvfb for device proof");
+    for _ in 0..50 {
+        if openro_rs::studio_confinement::x11_socket_exists(&display) { break; }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(openro_rs::studio_confinement::x11_socket_exists(&display), "private Xvfb socket missing");
+    let painter = Command::new("python3")
+        .arg(&script).args([&display, "844", "390"])
+        .env("DISPLAY", &display).env_remove("WAYLAND_DISPLAY")
+        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+        .spawn().expect("spawn libX11 painter");
+    std::thread::sleep(Duration::from_millis(500));
+    (display, PrivateXvfbGuard { xvfb, painter })
+}
+
 fn write_mock_verify_mcp_script(dir: &Path, state_file: &Path, log_file: &Path) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let script_path = dir.join("mock_verify_mcp.py");
@@ -776,6 +853,7 @@ fn studio_verify_device_and_audio_fail_closed_and_live_mcp_e2e() {
 
     #[cfg(unix)]
     {
+        let (private_display, _xvfb_guard) = start_private_device_xvfb(&dir);
         let state_file = dir.join("mcp_state.json");
         let log_file = dir.join("mcp_calls.jsonl");
         std::fs::write(&state_file, "{}").unwrap();
@@ -796,11 +874,11 @@ fn studio_verify_device_and_audio_fail_closed_and_live_mcp_e2e() {
             port,
             "POST",
             &format!("/api/projects/{pid}/studio/verify-device"),
-            Some(&json!({ "profile": "phone_844x390", "settle_ms": 0 })),
+            Some(&json!({ "profile": "phone_844x390", "settle_ms": 0, "display": private_display.clone() })),
         );
         assert_eq!(st_dev_ok, 200, "live verify-device failed: {dev_ok}");
         assert_eq!(dev_ok["mode"], "live_studio");
-        assert_eq!(dev_ok["passed"], true);
+        assert_eq!(dev_ok["passed"], true, "verify-device response: {dev_ok}");
         assert_eq!(dev_ok["checked_buttons"], 6);
         assert_eq!(
             dev_ok["screenshot_path"],

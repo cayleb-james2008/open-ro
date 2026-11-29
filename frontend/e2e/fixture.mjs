@@ -55,9 +55,31 @@ const tryBind = port => new Promise(res => {
   s.once('error', () => res(0))
   s.listen(port, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)) })
 })
+// A checkout-local port block. `tryBind` releases its probe socket before the app
+// binds, so two concurrent `check:ui` runs in different worktrees both claiming
+// 18070-18079 can reserve the same port: one then serves the other's requests or
+// dies on bind, and the test sees connection-refused / stale state at random
+// assertions. Deriving the default range from ROOT keeps each worktree's
+// reservation isolated without needing env overrides.
+function defaultPortRange() {
+  let h = 2166136261
+  for (let i = 0; i < ROOT.length; i++) { h ^= ROOT.charCodeAt(i); h = Math.imul(h, 16777619) }
+  const base = 20000 + ((h >>> 0) % 3000) * 10
+  return [base, base + 9]
+}
+// "Nothing is listening" is not proof the port can be bound: a lingering child
+// or a socket in TIME_WAIT can still own it. Probe with a real bind instead.
+async function waitPortFree(port, tries = 60, delay = 250) {
+  for (let i = 0; i < tries; i++) {
+    if (await tryBind(port)) return true
+    await sleep(delay)
+  }
+  return false
+}
 async function pickPort(taken) {
-  const min = Number(process.env.E2E_PORT_MIN || 18070)
-  const max = Number(process.env.E2E_PORT_MAX || 18079)
+  const [dmin, dmax] = defaultPortRange()
+  const min = Number(process.env.E2E_PORT_MIN || dmin)
+  const max = Number(process.env.E2E_PORT_MAX || dmax)
   for (let p = min; p <= max; p++) {
     if (!taken.includes(p) && await tryBind(p)) return p
   }
@@ -95,8 +117,8 @@ export async function start({ fresh = false } = {}) {
   if (!st) { const app = await pickPort([]); st = { app, stub: await pickPort([app]) }; fs.writeFileSync(STATE, JSON.stringify(st)) }
   BASE = `http://127.0.0.1:${st.app}/`
   await kill('app', BIN)
-  for (let i = 0; i < 20 && await listening(st.app); i++) await sleep(200)
-  if (await listening(st.app)) throw new Error(`port ${st.app} is still held`)
+  // Wait until we can actually bind the port, not just until connect() fails.
+  if (!await waitPortFree(st.app)) throw new Error(`port ${st.app} is still held`)
   if (fresh || !fs.existsSync(path.join(RUN, 'data'))) {
     fs.rmSync(path.join(RUN, 'data'), { recursive: true, force: true })
     fs.mkdirSync(path.join(RUN, 'data'))
@@ -112,6 +134,10 @@ export async function start({ fresh = false } = {}) {
   launchProc('app', BIN, [], { ...env, ...(fs.existsSync(path.join(os.homedir(), '.local/bin/lune')) ? { OPENRO_LUNE: path.join(os.homedir(), '.local/bin/lune') } : {}), OPENRO_PORT: String(st.app), OPENRO_DATA_DIR: path.join(RUN, 'data'), OPENRO_MCP_COMMAND: path.join(path.dirname(BIN), 'mock_studio'), OPENRO_MODEL_BASE_URL: `http://127.0.0.1:${st.stub}`, OPENRO_MODEL_API_KEY: 'stub', OPENRO_GAME_NAME: 'Skyline Obby', OPENRO_UPDATE_MODE: 'off' })
   for (let i = 0; i < 50; i++) {
     if (await fetch(BASE + 'api/status').then(r => r.ok, () => false)) return BASE
+    // Fail fast on an exited app (e.g. lost a bind race) instead of accepting a
+    // foreign server that happens to answer api/status on the same port. Skip
+    // the first poll: a just-spawned child can briefly have an empty cmdline.
+    if (i > 0 && !alive('app', BIN)) throw new Error('OpenRO exited during startup:\n' + fs.readFileSync(path.join(RUN, 'app.log'), 'utf8').slice(-800))
     await sleep(300)
   }
   throw new Error('OpenRO did not come up:\n' + fs.readFileSync(path.join(RUN, 'app.log'), 'utf8').slice(-800))

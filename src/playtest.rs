@@ -5990,6 +5990,91 @@ pub fn device_capture_info(
     })
 }
 
+/// v1.44.0: proof that device evidence came directly from OpenRO's private X11
+/// framebuffer. Every field is derived from the PNG bytes themselves (magic,
+/// IHDR, in-band provenance chunk, decoded pixels), never from caller hints.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DevicePngEvidence {
+    pub width: u32,
+    pub height: u32,
+    pub magic: String,
+    pub provenance: String,
+    pub distinct_colors: u64,
+}
+
+/// Validate a lossless device PNG: exact signature, exact IHDR geometry, an
+/// OpenRO direct-X11 provenance chunk (a JPEG->PNG re-encode cannot have one),
+/// and genuinely non-blank decoded pixels. Fails closed on every mismatch.
+pub fn verify_device_png_evidence(
+    bytes: &[u8],
+    target_w: u32,
+    target_h: u32,
+) -> Result<DevicePngEvidence, String> {
+    const MAGIC: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
+    const KEY: &str = "OpenRO-Device-Source";
+    const VALUE: &str = "direct-x11-framebuffer";
+    if bytes.len() < 8 || &bytes[..8] != MAGIC {
+        return Err(format!(
+            "device evidence must start with PNG magic 89504e470d0a1a0a, got {}",
+            bytes.iter().take(8).map(|b| format!("{b:02x}")).collect::<String>()
+        ));
+    }
+    let (width, height) = crate::studio_embed::png_dimensions(bytes)
+        .ok_or_else(|| "device PNG has no readable IHDR dimensions".to_string())?;
+    if width != target_w || height != target_h {
+        return Err(format!(
+            "device PNG is {width}x{height}, not the required {target_w}x{target_h} profile"
+        ));
+    }
+    let provenance = crate::studio_embed::png_text_value(bytes, KEY).unwrap_or_default();
+    if provenance != VALUE {
+        return Err(format!(
+            "device PNG lacks OpenRO direct-X11 provenance ('{VALUE}'); a re-encoded/upscaled JPEG is NOT device proof. Capture directly from the private Xvfb with ffmpeg x11grab."
+        ));
+    }
+    let (_w, _h, rgba) = crate::png_io::decode_rgba(bytes)
+        .map_err(|e| format!("device PNG pixels could not be decoded: {e}"))?;
+    // Sample ACROSS THE WHOLE FRAME: real Studio content can begin below the
+    // top rows (insets, letterboxing), so inspecting only the first scanlines
+    // would wrongly reject a live frame as blank.
+    let step = std::cmp::max(1, rgba.len() / 4096);
+    let mut colors = std::collections::HashSet::new();
+    let mut opaque = false;
+    for px in rgba.iter().step_by(step) {
+        colors.insert([px[0], px[1], px[2], px[3]]);
+        opaque |= px[3] > 0;
+    }
+    // A flat framebuffer (all black/white/transparent) is not a rendered device.
+    if colors.len() < 2 || !opaque {
+        return Err("device PNG is blank (fewer than two distinct opaque pixel colors)".to_string());
+    }
+    Ok(DevicePngEvidence {
+        width,
+        height,
+        magic: bytes[..8].iter().map(|b| format!("{b:02x}")).collect(),
+        provenance,
+        distinct_colors: colors.len() as u64,
+    })
+}
+
+/// Capture genuine device-proof PNG bytes from OpenRO's PRIVATE Xvfb:
+/// 1) size the confined framebuffer to the exact profile geometry,
+/// 2) grab ONE frame directly from the X11 framebuffer via ffmpeg x11grab and
+///    PNG-encode it (no source JPEG, no scaling, no re-encode of lossy data),
+/// 3) stamp in-band provenance and validate signature/IHDR/non-blank pixels.
+pub fn capture_device_png_direct(
+    display: &str,
+    target_w: u32,
+    target_h: u32,
+) -> Result<(Vec<u8>, DevicePngEvidence), String> {
+    let valid = crate::studio_embed::require_private_x11_display(display)?;
+    crate::studio_embed::size_private_display_to(&valid, target_w, target_h)?;
+    let raw = crate::studio_embed::capture_exact_viewport_png(&valid, target_w, target_h)?;
+    let stamped = crate::studio_embed::stamp_device_png_provenance(&raw)?;
+    let evidence = verify_device_png_evidence(&stamped, target_w, target_h)?;
+    Ok((stamped, evidence))
+}
+
 fn studio_is_playing(mcp: &mut McpClient) -> bool {
     if !mcp.has_exact_tool("get_studio_state") {
         return false;
@@ -6364,6 +6449,22 @@ pub fn verify_studio_device(
         .unwrap_or(400)
         .min(15_000);
 
+    // v1.44.0: prefer genuine direct-framebuffer PNG evidence from OpenRO's
+    // private Xvfb. A caller-supplied display is still restricted to the
+    // private range by capture_device_png_direct (never the owner's display).
+    let embed_display = shared
+        .studio_embed
+        .try_lock()
+        .ok()
+        .and_then(|g| g.state().display);
+    let direct_display = req
+        .get("display")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .or(embed_display);
+
     let live_res: Option<(Value, Option<Vec<u8>>, Option<(u32, u32, String)>)> = {
         let mut guard = shared.agent.lock().unwrap();
         let mcp_opt = guard.as_mut().and_then(|agent| match agent.studio.as_mut() {
@@ -6393,7 +6494,9 @@ pub fn verify_studio_device(
                 mcp.set_datamodel_type("Client");
                 let luau_code = luau_for_verify_device(profile, target_w, target_h, min_btn);
                 let luau_out = mcp.execute_luau(&luau_code);
-                let shot_frame = if capture_screenshot {
+                // Never request the MCP JPEG when a private Xvfb direct path
+                // is available: lossy frames must not become device evidence.
+                let shot_frame = if capture_screenshot && direct_display.is_none() {
                     mcp.screen_capture().ok()
                 } else {
                     None
@@ -6428,7 +6531,7 @@ pub fn verify_studio_device(
         }
     };
 
-    let Some((parsed, mut shot_bytes, shot_dims)) = live_res else {
+    let Some((parsed, mut shot_bytes, mut shot_dims)) = live_res else {
         return Ok(json!({
             "ok": true,
             "mode": "studio_disconnected",
@@ -6459,9 +6562,32 @@ pub fn verify_studio_device(
         }));
     };
 
+    let mut used_direct_x11 = false;
+    let mut direct_evidence: Option<DevicePngEvidence> = None;
+    let mut direct_error: Option<String> = None;
+    if capture_screenshot {
+        if let Some(ref display) = direct_display {
+            match capture_device_png_direct(display, target_w, target_h) {
+                Ok((bytes, evidence)) => {
+                    used_direct_x11 = true;
+                    direct_evidence = Some(evidence);
+                    shot_bytes = Some(bytes);
+                    shot_dims = Some((target_w, target_h, "image/png".to_string()));
+                }
+                Err(e) => {
+                    // Fail closed: never silently fall back to a lossy JPEG.
+                    shot_bytes = None;
+                    shot_dims = None;
+                    direct_error = Some(e);
+                }
+            }
+        }
+    }
+
     let mut used_cua_fallback = false;
-    if capture_screenshot && shot_bytes.is_none() {
-        // Fallback to CUA screenshot capture from live StudioStreamHub / X11 if MCP screen_capture was unavailable.
+    if capture_screenshot && shot_bytes.is_none() && direct_display.is_none() {
+        // Legacy path (no private embedded display): CUA screenshot capture from
+        // live StudioStreamHub / X11 if MCP screen_capture was unavailable.
         let cua_dir = shared.data_dir.as_deref().unwrap_or(&shared.assets_root);
         if let Ok(cua_shot) = crate::server::capture_studio_frame_png(
             shared,
@@ -6485,6 +6611,7 @@ pub fn verify_studio_device(
     // NOT genuine device evidence and must never pass verify-device. Drop the
     // frame (so no file can claim the profile) and fail closed with a structured
     // reason. A genuine lossless PNG at the exact profile size is still accepted.
+    // v1.44.0: operators must use the genuine direct-X11 path instead.
     let mut rejected_lossy_capture = false;
     let mut conversion_error: Option<String> = None;
     if let Some(bytes) = shot_bytes.take() {
@@ -6494,12 +6621,22 @@ pub fn verify_studio_device(
                 .map(|d| format!("{}x{}", d.0, d.1))
                 .unwrap_or_else(|| "unknown".to_string());
             conversion_error = Some(format!(
-                "MCP screen_capture returned a lossy JPEG ({reported}); a genuine lossless PNG at {target_w}x{target_h} is required. Re-encoded/upscaled frames are NOT device proof."
+                "MCP screen_capture returned a lossy JPEG ({reported}); a genuine lossless PNG at {target_w}x{target_h} is required. Re-encoded/upscaled frames are NOT device proof. Use the direct-X11 capture path on OpenRO's private Xvfb (embedded Studio display) instead."
             ));
             rejected_lossy_capture = true;
         } else {
             shot_bytes = Some(bytes);
         }
+    }
+    if let Some(e) = direct_error.as_ref() {
+        conversion_error = Some(format!(
+            "Direct X11 device capture failed: {e}. A genuine lossless {target_w}x{target_h} PNG from OpenRO's private Xvfb is required; re-encoded/upscaled JPEGs are NOT device proof."
+        ));
+    }
+    if used_cua_fallback {
+        conversion_error = Some(
+            "CUA fallback frames may be JPEG-derived and are not device proof; use the direct-X11 capture path on OpenRO's private Xvfb instead.".to_string(),
+        );
     }
 
     let mut screenshot_path: Option<String> = None;
@@ -6524,10 +6661,10 @@ pub fn verify_studio_device(
     // fail closed instead of silently passing with no evidence.
     let capture_ok = !capture_screenshot
         || capture_info["matches_profile"].as_bool().unwrap_or(false);
-    if let Some(bytes) = shot_bytes {
+    if let Some(ref bytes) = shot_bytes {
         let extension = capture_info["extension"].as_str().unwrap_or("png");
         let rel = format!("build/reports/studio-device-{profile}.{extension}");
-        write_project_bytes_atomic(&r.dir, &rel, &bytes).map_err(|e| (500, e))?;
+        write_project_bytes_atomic(&r.dir, &rel, bytes.as_slice()).map_err(|e| (500, e))?;
         screenshot_path = Some(rel);
     }
 
@@ -6570,6 +6707,29 @@ pub fn verify_studio_device(
         "screenshot_matches_profile": capture_info["matches_profile"].clone(),
         "screenshot_note": capture_info["reason"].clone(),
         "screenshot_fallback": used_cua_fallback,
+        "screenshot_capture_method": if used_direct_x11 {
+            "direct_x11_framebuffer"
+        } else if used_cua_fallback {
+            "cua_fallback"
+        } else if shot_bytes.is_some() {
+            "mcp_screen_capture"
+        } else {
+            "none"
+        },
+        "screenshot_direct_x11": used_direct_x11,
+        "screenshot_direct_x11_error": direct_error,
+        "screenshot_provenance": direct_evidence
+            .as_ref()
+            .map(|e| Value::String(e.provenance.clone()))
+            .unwrap_or(Value::Null),
+        "screenshot_non_blank": direct_evidence
+            .as_ref()
+            .map(|e| e.distinct_colors >= 2)
+            .unwrap_or(false),
+        "screenshot_distinct_colors": direct_evidence
+            .as_ref()
+            .map(|e| e.distinct_colors)
+            .unwrap_or(0),
         "offline_fallback": false,
         "suite": suite,
         "passed": passed,

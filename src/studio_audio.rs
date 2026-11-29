@@ -16,6 +16,7 @@
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::process::Command;
+use std::sync::Mutex;
 
 /// Name of the silent sink OpenRO creates for agent-driven Studio sessions.
 pub const NULL_SINK_NAME: &str = "openro_studio_null";
@@ -85,6 +86,8 @@ pub struct AudioPolicy {
     pub tool: String,
     pub null_sink: Option<String>,
     pub null_sink_id: Option<String>,
+    /// Exact module index OpenRO itself loaded this run (None when reused).
+    pub null_sink_module_index: Option<String>,
     pub muted_sink_inputs: Vec<u32>,
     pub unmute_requests: u32,
     pub notes: Vec<String>,
@@ -98,6 +101,7 @@ impl AudioPolicy {
             "tool": self.tool,
             "null_sink": self.null_sink,
             "null_sink_id": self.null_sink_id,
+            "null_sink_module_index": self.null_sink_module_index,
             "muted_sink_inputs": self.muted_sink_inputs,
             "unmute_requests": self.unmute_requests,
             "notes": self.notes,
@@ -184,42 +188,148 @@ pub fn list_sink_inputs() -> Vec<SinkInput> {
     out
 }
 
-/// Ensure a silent sink exists, returning its name.
-pub fn ensure_null_sink(name: &str) -> Result<Option<String>, String> {
-    let Ok(sinks) = run("pactl", &["list", "short", "sinks"]) else {
-        return Ok(None);
-    };
-    for line in sinks.lines() {
+/// Exact module indices of null sinks LOADED BY THIS PROCESS this run.
+/// A sink that already existed before OpenRO ran is reused but never recorded
+/// here, so teardown can never unload an owner-owned module.
+static OWNED_NULL_SINK_MODULES: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+
+/// What teardown is allowed to do with a null sink.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NullSinkTeardown {
+    /// Unload ONLY the exact module index OpenRO created this run.
+    UnloadOwnModule(String),
+    /// Pre-existing / reassigned module: reuse it, never unload it.
+    ReusePreExisting(String),
+    /// OpenRO's module is already gone; nothing to do.
+    Noop,
+}
+
+/// Pure decision used by teardown: only a matching exact index that OpenRO
+/// itself created may be unloaded.
+pub fn null_sink_teardown_decision(
+    _name: &str,
+    created_index: Option<&str>,
+    observed_index: Option<&str>,
+) -> NullSinkTeardown {
+    match (created_index, observed_index) {
+        (None, Some(observed)) => NullSinkTeardown::ReusePreExisting(observed.to_string()),
+        (None, None) => NullSinkTeardown::Noop,
+        (Some(created), Some(observed)) if created == observed => {
+            NullSinkTeardown::UnloadOwnModule(created.to_string())
+        }
+        (Some(_), Some(observed)) => NullSinkTeardown::ReusePreExisting(observed.to_string()),
+        (Some(_), None) => NullSinkTeardown::Noop,
+    }
+}
+
+/// Parse pactl short-sink output for a sink name.
+pub fn parse_null_sink_present(sinks: &str, name: &str) -> bool {
+    sinks.lines().any(|line| {
         let mut parts = line.split('\t');
         let _id = parts.next();
-        if let Some(n) = parts.next() {
-            if n.trim() == name {
-                return Ok(Some(name.to_string()));
-            }
+        parts.next().map(str::trim) == Some(name)
+    })
+}
+
+/// Parse pactl short-module output for the exact module index of a
+/// module-null-sink carrying sink_name equal to the given name.
+pub fn parse_null_sink_module_index(modules: &str, name: &str) -> Option<String> {
+    for line in modules.lines() {
+        let mut parts = line.split('\t');
+        let index = parts.next()?.trim();
+        if parts.next().map(str::trim) != Some("module-null-sink") {
+            continue;
         }
+        let args = parts.collect::<Vec<_>>().join("\t");
+        if args
+            .split_whitespace()
+            .any(|arg| arg.strip_prefix("sink_name=") == Some(name))
+        {
+            return Some(index.to_string());
+        }
+    }
+    None
+}
+
+/// Module index OpenRO created this run (None = pre-existing/owner-owned).
+pub fn owned_null_sink_module_index(name: &str) -> Option<String> {
+    OWNED_NULL_SINK_MODULES
+        .lock()
+        .ok()
+        .and_then(|guard| guard.get(name).cloned())
+}
+
+fn register_owned_null_sink_module(name: &str, module_index: &str) {
+    if let Ok(mut guard) = OWNED_NULL_SINK_MODULES.lock() {
+        guard.insert(name.to_string(), module_index.to_string());
+    }
+}
+
+fn unregister_owned_null_sink_module(name: &str) {
+    if let Ok(mut guard) = OWNED_NULL_SINK_MODULES.lock() {
+        guard.remove(name);
+    }
+}
+
+fn is_access_denied(err: &str) -> bool {
+    let low = err.to_ascii_lowercase();
+    low.contains("access denied") || low.contains("permission denied")
+}
+
+fn list_short_sinks() -> String {
+    run("pactl", &["list", "short", "sinks"]).unwrap_or_default()
+}
+
+/// Ensure a silent sink exists, returning its name. A pre-existing sink is
+/// reused: its module index is NOT recorded as owned, so teardown leaves it.
+pub fn ensure_null_sink(name: &str) -> Result<Option<String>, String> {
+    if parse_null_sink_present(&list_short_sinks(), name) {
+        return Ok(Some(name.to_string()));
     }
     match run(
         "pactl",
         &["load-module", "module-null-sink", &format!("sink_name={name}")],
     ) {
-        Ok(_) => Ok(Some(name.to_string())),
-        Err(e) => Err(format!("could not create the silent sink '{name}': {e}")),
+        Ok(index) => {
+            // Track the EXACT index pactl assigned to OUR module. If pactl
+            // returns a non-numeric handle we deliberately do not record it.
+            if let Ok(n) = index.trim().parse::<u32>() {
+                register_owned_null_sink_module(name, &n.to_string());
+            }
+            Ok(Some(name.to_string()))
+        }
+        Err(e) => {
+            // A concurrent owner may have created it between list and load;
+            // reusing it is fine, and Access denied must not fail startup.
+            if parse_null_sink_present(&list_short_sinks(), name) {
+                return Ok(Some(name.to_string()));
+            }
+            Err(format!("could not create the silent sink '{name}': {e}"))
+        }
     }
 }
 
-/// Remove the silent sink (used when the session ends and nothing else uses it).
+/// Remove ONLY a null sink this run created, by its exact module index.
+/// Pre-existing owner-owned sinks are reused and left alone; Access denied
+/// during unload is not a teardown failure.
 pub fn drop_null_sink(name: &str) -> bool {
-    let Ok(sinks) = run("pactl", &["list", "short", "sinks"]) else {
-        return false;
-    };
-    for line in sinks.lines() {
-        let mut parts = line.split('\t');
-        let Some(id) = parts.next() else { continue };
-        if parts.next().map(|n| n.trim()) == Some(name) {
-            return run("pactl", &["unload-module", id]).is_ok();
+    let created = owned_null_sink_module_index(name);
+    let modules = run("pactl", &["list", "short", "modules"]).unwrap_or_default();
+    let observed = parse_null_sink_module_index(&modules, name);
+    let decision = null_sink_teardown_decision(name, created.as_deref(), observed.as_deref());
+    // This session is ending: clear our tracking regardless of outcome so a
+    // later session can never unload a stale index.
+    unregister_owned_null_sink_module(name);
+    match decision {
+        NullSinkTeardown::UnloadOwnModule(index) => {
+            match run("pactl", &["unload-module", &index]) {
+                Ok(_) => true,
+                Err(e) if is_access_denied(&e) => true,
+                Err(_) => false,
+            }
         }
+        NullSinkTeardown::ReusePreExisting(_) | NullSinkTeardown::Noop => true,
     }
-    false
 }
 
 /// Environment additions that route a child process to the silent sink.
@@ -315,8 +425,14 @@ pub fn apply_mode(mode: AudioMode, process_names: &[&str]) -> AudioPolicy {
             Ok(Some(name)) => {
                 policy.null_sink = Some(name);
                 policy.null_sink_id = null_sink_id();
+                policy.null_sink_module_index = owned_null_sink_module_index(NULL_SINK_NAME);
                 policy.muted_sink_inputs = mute_processes(&names);
                 policy.applied = true;
+                if policy.null_sink_module_index.is_none() {
+                    policy.notes.push(
+                        "reused a pre-existing silent sink; teardown will NOT unload the owner-owned module".into(),
+                    );
+                }
                 policy.notes.push(format!(
                     "routed Studio audio to the silent sink '{NULL_SINK_NAME}' and muted {} live stream(s)",
                     policy.muted_sink_inputs.len()

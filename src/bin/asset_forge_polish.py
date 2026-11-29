@@ -119,6 +119,46 @@ def clean_topology(obj):
     return before, (len(obj.data.vertices), len(obj.data.polygons))
 
 
+def non_manifold_edges(obj):
+    """Edges not shared by exactly two faces (holes / T-junctions)."""
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    count = len([e for e in bm.edges if len(e.link_faces) != 2])
+    bm.free()
+    return count
+
+
+def repair_small_holes(obj, max_sides=4):
+    """Fill only tiny boundary loops; a large hole would change the silhouette."""
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    boundary = [e for e in bm.edges if len(e.link_faces) == 1]
+    filled = 0
+    visited = set()
+    for edge in boundary:
+        if edge in visited:
+            continue
+        loop = []
+        current = edge
+        while current is not None and current not in visited:
+            visited.add(current)
+            loop.append(current)
+            candidates = [e for e in current.link_faces[0].edges
+                          if e is not current and len(e.link_faces) == 1 and e not in visited]
+            current = candidates[0] if candidates else None
+        if 3 <= len(loop) <= max_sides:
+            try:
+                bmesh.ops.holes_fill(bm, edges=loop, sides=0)
+                filled += len(loop)
+            except (ValueError, RuntimeError):
+                pass
+    if filled:
+        bm.to_mesh(obj.data)
+        obj.data.update()
+    bm.free()
+    return filled
+
+
 def apply_weighted_normals(objects):
     """Crisp weighted normals without changing topology, UVs or vertex colours."""
     applied = 0
@@ -279,7 +319,12 @@ def smart_decimate(objects, target=SOTA_TARGET_TRIANGLES):
     passes = 0
     before = tri_count(objects)
     ratio = min(1.0, target / float(max(before, 1)))
-    while tri_count(objects) > target and passes < 4 and ratio > MIN_DECIMATE_RATIO:
+    # v1.44.0: recompute the ratio from the CURRENT triangle count on every
+    # pass. A dense SOTA mesh (600k+ tris) has an initial ratio below the old
+    # 0.02 floor, which silently skipped decimation and broke the 10k budget.
+    while tri_count(objects) > target and passes < 4:
+        current = max(tri_count(objects), 1)
+        pass_ratio = max(0.001, min(1.0, target / float(current)))
         for obj in objects:
             if not obj.data.polygons:
                 continue
@@ -287,9 +332,12 @@ def smart_decimate(objects, target=SOTA_TARGET_TRIANGLES):
             select_only([obj])
             mod = obj.modifiers.new(name="ForgeSmartDecimate", type="DECIMATE")
             mod.decimate_type = "COLLAPSE"
-            mod.ratio = max(MIN_DECIMATE_RATIO, min(1.0, ratio * (1.0 + 0.05 * passes)))
+            mod.ratio = pass_ratio
             mod.use_collapse_triangulate = True
-            if group is not None:
+            if group is not None and pass_ratio >= 0.5:
+                # Keep the strong silhouette guard for modest decimation; with
+                # a dense SOTA mesh a 900x guard blocks nearly every collapse
+                # and the 10k budget can never be reached.
                 mod.vertex_group = group.name
                 mod.vertex_group_factor = 900.0
             try:
@@ -297,7 +345,6 @@ def smart_decimate(objects, target=SOTA_TARGET_TRIANGLES):
             except RuntimeError:
                 obj.modifiers.remove(mod)
         passes += 1
-        ratio *= 0.8
     return before, tri_count(objects), passes, protected
 
 
@@ -1248,6 +1295,8 @@ def main():
     args = [a for a in args if a != "--parts"]
     sota_mode = "--sota" in args
     args = [a for a in args if a != "--sota"]
+    require_manifold = "--require-manifold" in args
+    args = [a for a in args if a != "--require-manifold"]
     kind = take_flag(args, "--kind") or "character"
     palette_path = take_flag(args, "--palette")
     hero_png = take_flag(args, "--hero-png")
@@ -1285,6 +1334,11 @@ def main():
     colors_before = color_layer_counts(objs)
     tris_before = tri_count(objs)
     clean_stats = [clean_topology(o) for o in objs]
+    non_manifold_before = sum(non_manifold_edges(o) for o in objs)
+    holes_repaired = sum(repair_small_holes(o) for o in objs)
+    non_manifold_after = sum(non_manifold_edges(o) for o in objs)
+    if require_manifold and non_manifold_after > 0:
+        raise RuntimeError("non-manifold edges remain after cleanup: %d" % non_manifold_after)
 
     ratio = min(1.0, MAX_TRIANGLES / float(max(tris_before, 1)))
     dec_before, dec_after, decimated, protected_vertices = smart_decimate(
@@ -1352,6 +1406,10 @@ def main():
         "cleanup": [
             {"before": list(before), "after": list(after)} for before, after in clean_stats
         ],
+        "non_manifold_edges_before": non_manifold_before,
+        "non_manifold_edges_after": non_manifold_after,
+        "small_holes_repaired": holes_repaired,
+        "manifold_cleaned": non_manifold_after == 0,
         "materials_before": materials_before,
         "materials_after": materials_after,
         "images_before": images_before,

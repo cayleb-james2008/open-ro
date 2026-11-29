@@ -51,7 +51,9 @@ pub const SOBER_LAVAPIPE_ICD: &str =
 pub const SOBER_WAYLAND_PREFIX: &str = "openro-sober-";
 
 /// Headless Wayland compositor binaries probed on the host, in probe order.
-pub const HEADLESS_COMPOSITOR_CANDIDATES: [&str; 4] = ["weston", "cage", "sway", "gamescope"];
+/// `cage` is first on purpose: it is the installed headless compositor on this
+/// host and its `WLR_BACKENDS=headless` path never maps an owner output.
+pub const HEADLESS_COMPOSITOR_CANDIDATES: [&str; 4] = ["cage", "weston", "sway", "gamescope"];
 
 /// Binaries observed present on the audited Arch/Omarchy host. None is usable as a
 /// private headless compositor: hyprland is the owner's live session compositor and
@@ -448,7 +450,16 @@ pub fn plan_sober_spawn_with_probes(
     }
 
     // 4. Confined Vulkan backend (never GLX-only software rendering).
-    let backend = select_sober_backend_with_present(gpu_ok, present_binaries, std::process::id());
+    let mut backend = select_sober_backend_with_present(gpu_ok, present_binaries, std::process::id());
+    if backend.name == "headless-wayland" {
+        // One process can start several Sober runs; a PID-only socket name makes
+        // their private runtime dirs collide. Make each plan's socket unique.
+        static SOBER_RUN_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        if let Some(socket) = backend.wayland_display.take() {
+            let seq = SOBER_RUN_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            backend.wayland_display = Some(format!("{socket}-{seq}"));
+        }
+    }
     notes.extend(backend.notes.clone());
     if let Some(socket) = &backend.wayland_display {
         // The owner's WAYLAND_DISPLAY was stripped above; this socket is ours alone.
@@ -631,6 +642,10 @@ struct SoberRun {
     xvfb: Option<Child>,
     compositor: Option<Child>,
     log_sizes: HashMap<PathBuf, u64>,
+    /// Private Wayland socket name, only for a headless-wayland run.
+    wayland_socket: Option<String>,
+    /// Private XDG_RUNTIME_DIR holding that socket, only for headless-wayland.
+    wayland_runtime_dir: Option<PathBuf>,
 }
 
 /// Owns every live Sober run.
@@ -742,11 +757,38 @@ impl SoberManager {
 
         // 2. A private headless compositor, only if one was actually found.
         let mut compositor: Option<Child> = None;
+        let mut wayland_socket: Option<String> = None;
+        let mut wayland_runtime_dir: Option<PathBuf> = None;
         if plan.backend == "headless-wayland" {
-            let binary = plan.compositor_binary.as_deref().unwrap_or("weston");
+            let binary = plan.compositor_binary.as_deref().unwrap_or("cage");
             let socket = plan.wayland_display.as_deref().unwrap_or_default();
-            match spawn_headless_compositor(binary, socket) {
-                Ok(child) => compositor = Some(child),
+            let started = (|| -> Result<(Child, PathBuf), String> {
+                let base = std::env::var_os("XDG_RUNTIME_DIR").ok_or_else(|| {
+                    "XDG_RUNTIME_DIR is not set; a private Wayland socket cannot be created"
+                        .to_string()
+                })?;
+                let runtime_dir = private_wayland_runtime_dir(&PathBuf::from(base), socket)?;
+                prepare_wayland_runtime(&runtime_dir, socket)?;
+                let mut child = Some(spawn_headless_compositor(binary, socket, &runtime_dir)?);
+                if !wait_for_wayland_socket(&runtime_dir, Duration::from_secs(6)) {
+                    stop_child(&mut child);
+                    let _ = cleanup_wayland_runtime(&runtime_dir, socket);
+                    return Err(format!("the private Wayland socket {socket} did not come up"));
+                }
+                Ok((
+                    child.expect("the compositor child was just spawned"),
+                    runtime_dir,
+                ))
+            })();
+            match started {
+                Ok((child, runtime_dir)) => {
+                    compositor = Some(child);
+                    wayland_socket = Some(socket.to_string());
+                    wayland_runtime_dir = Some(runtime_dir);
+                    plan.notes.push(format!(
+                        "private headless compositor {binary} on {socket}; flatpak receives --socket=wayland and --device=dri; DBUS_SESSION_BUS_ADDRESS is preserved for libsecret"
+                    ));
+                }
                 Err(e) => {
                     stop_child(&mut xvfb);
                     return Err(e);
@@ -759,6 +801,11 @@ impl SoberManager {
         let mut cmd = Command::new(&program);
         cmd.args(&args);
         plan.apply(&mut cmd);
+        if let Some(dir) = &wayland_runtime_dir {
+            // Flatpak resolves --socket=wayland against this private dir, never
+            // the owner's XDG_RUNTIME_DIR / wayland-1.
+            cmd.env("XDG_RUNTIME_DIR", dir);
+        }
         cmd.stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
@@ -810,6 +857,8 @@ impl SoberManager {
                 xvfb,
                 compositor,
                 log_sizes,
+                wayland_socket,
+                wayland_runtime_dir,
             },
         );
         Ok(session)
@@ -881,6 +930,10 @@ impl SoberManager {
                     }
                 }
                 let all_gone = stopped.iter().all(|s| s.gone);
+                // Remove only this run's private Wayland alias and runtime dir.
+                if let (Some(socket), Some(dir)) = (&run.wayland_socket, &run.wayland_runtime_dir) {
+                    let _ = cleanup_wayland_runtime(dir, socket);
+                }
                 // The silent sink is session state: unload it with the last run.
                 // Only exact module ids are used here, never a process pattern.
                 if all_gone && self.runs.is_empty() {
@@ -921,10 +974,18 @@ impl SoberManager {
         };
         let display = run.session.display.clone();
         let geometry = run.session.geometry.clone();
+        let wayland = run
+            .wayland_socket
+            .clone()
+            .zip(run.wayland_runtime_dir.clone());
         if let Some(reason) = graphics_crash_since(&run.log_sizes) {
             return Err(format!("Sober crashed before capture: {reason}"));
         }
-        let shot = capture_screenshot_when_visible(&display, &geometry, out_path, timeout)?;
+        let shot = if let Some((socket, runtime_dir)) = wayland {
+            capture_wayland_frame_when_visible(&socket, &runtime_dir, out_path, timeout)?
+        } else {
+            capture_screenshot_when_visible(&display, &geometry, out_path, timeout)?
+        };
         // A fatal graphics line written during capture invalidates the frame too.
         if let Some(reason) = graphics_crash_since(&run.log_sizes) {
             let _ = std::fs::remove_file(out_path);
@@ -951,18 +1012,7 @@ impl SoberManager {
         if let Some((program, args)) = &self.command_override {
             return (program.clone(), args.clone());
         }
-        let mut args = vec!["run".to_string()];
-        // Flatpak strips inherited VK_ICD_FILENAMES (observed); graphics keys must
-        // be passed as explicit --env arguments before the application id.
-        args.extend(flatpak_env_args(plan));
-        args.push(SOBER_FLATPAK_APP.to_string());
-        if let Some(place) = place_id
-            .map(str::trim)
-            .filter(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
-        {
-            args.push(roblox_game_url(place));
-        }
-        ("flatpak".to_string(), args)
+        ("flatpak".to_string(), sober_launch_args(place_id, plan))
     }
 }
 
@@ -1020,6 +1070,9 @@ pub fn flatpak_env_args(plan: &SoberPlan) -> Vec<String> {
         "SDL_VIDEODRIVER",
         "VK_ICD_FILENAMES",
         "PULSE_SINK",
+        // libsecret reads the existing Roblox login from this bus. Flatpak must
+        // receive it explicitly, not rely on inheritance of an unknown key.
+        "DBUS_SESSION_BUS_ADDRESS",
     ]
     .iter()
     .filter_map(|key| {
@@ -1028,6 +1081,187 @@ pub fn flatpak_env_args(plan: &SoberPlan) -> Vec<String> {
             .map(|value| format!("--env={key}={value}"))
     })
     .collect()
+}
+
+// --------------------------------------------------------- headless cage launch
+
+/// Sandbox flags for the `flatpak run` command of a headless-Wayland run.
+/// `--socket=wayland` exposes the *private* compositor socket and `--device=dri`
+/// passes the render node through; neither is granted to the legacy Xvfb path.
+pub fn flatpak_sandbox_args(plan: &SoberPlan) -> Vec<String> {
+    if plan.backend != "headless-wayland" {
+        return Vec::new();
+    }
+    vec!["--socket=wayland".to_string(), "--device=dri".to_string()]
+}
+
+/// The complete `flatpak run` argv (program excluded) for a plan. Public so a
+/// test can assert the exact command, not just a substring of it.
+pub fn sober_launch_args(place_id: Option<&str>, plan: &SoberPlan) -> Vec<String> {
+    let mut args = vec!["run".to_string()];
+    args.extend(flatpak_sandbox_args(plan));
+    // Flatpak strips inherited VK_ICD_FILENAMES / WAYLAND_DISPLAY / PULSE_SINK
+    // (observed); every confinement key is re-applied with explicit --env=.
+    args.extend(flatpak_env_args(plan));
+    args.push(SOBER_FLATPAK_APP.to_string());
+    if let Some(place) = place_id.map(str::trim).filter(|p| valid_place_id(p)) {
+        args.push(roblox_game_url(place));
+    }
+    args
+}
+
+/// True only for `openro-sober-<digits>`: a socket name this runner owns.
+pub fn valid_private_socket(socket: &str) -> bool {
+    let Some(rest) = socket.strip_prefix(SOBER_WAYLAND_PREFIX) else {
+        return false;
+    };
+    let all_digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    if all_digits(rest) {
+        return true;
+    }
+    // v1.44.0: multiple runs in one process append a unique -<seq> suffix.
+    let mut parts = rest.splitn(2, '-');
+    all_digits(parts.next().unwrap_or_default()) && all_digits(parts.next().unwrap_or_default())
+}
+
+/// The private XDG_RUNTIME_DIR of one headless run. It is a dedicated child of
+/// the caller's runtime dir, so the owner's `wayland-1` is never reachable.
+pub fn private_wayland_runtime_dir(base: &Path, socket: &str) -> Result<PathBuf, String> {
+    if !valid_private_socket(socket) {
+        return Err(format!("refusing a non-private Wayland socket '{socket}'"));
+    }
+    Ok(base.join(socket))
+}
+
+/// Exact environment for a private headless `cage` compositor.
+///
+/// Cage 0.3.1 creates its socket with `wl_display_add_socket_auto` (always
+/// `wayland-N` inside XDG_RUNTIME_DIR), so the private name must be exposed by a
+/// symlink, not by a `--socket` flag (which cage rejects as an invalid option).
+pub fn cage_headless_env(
+    socket: &str,
+    runtime_dir: &Path,
+) -> Result<BTreeMap<String, String>, String> {
+    if !valid_private_socket(socket) {
+        return Err(format!("refusing a non-private Wayland socket '{socket}'"));
+    }
+    let mut env = BTreeMap::new();
+    env.insert("WLR_BACKENDS".to_string(), "headless".to_string());
+    env.insert("WLR_LIBINPUT_NO_DEVICES".to_string(), "1".to_string());
+    env.insert("WAYLAND_DISPLAY".to_string(), socket.to_string());
+    env.insert(
+        "XDG_RUNTIME_DIR".to_string(),
+        runtime_dir.display().to_string(),
+    );
+    Ok(env)
+}
+
+/// The exact compositor launch: program, argv and env, built from pure data.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CompositorLaunch {
+    pub program: String,
+    pub args: Vec<String>,
+    pub env: BTreeMap<String, String>,
+}
+
+/// Build a private headless-compositor launch. Cage is preferred and gets no
+/// `--socket` flag; other compositors keep their native socket arguments.
+pub fn headless_compositor_launch(
+    binary: &str,
+    socket: &str,
+    runtime_dir: &Path,
+) -> Result<CompositorLaunch, String> {
+    if !valid_private_socket(socket) {
+        return Err(format!("refusing a non-private Wayland socket '{socket}'"));
+    }
+    let env = if binary.contains("cage") {
+        cage_headless_env(socket, runtime_dir)?
+    } else {
+        let mut env = BTreeMap::new();
+        env.insert("WAYLAND_DISPLAY".to_string(), socket.to_string());
+        env.insert(
+            "XDG_RUNTIME_DIR".to_string(),
+            runtime_dir.display().to_string(),
+        );
+        env
+    };
+    let args = if binary.contains("cage") {
+        // Cage 0.3.1: `--socket` is an invalid option; the socket lives at
+        // XDG_RUNTIME_DIR/wayland-0 and is aliased to our private name.
+        Vec::new()
+    } else if binary.contains("weston") {
+        vec![
+            "--backend=headless".to_string(),
+            "--socket".to_string(),
+            socket.to_string(),
+        ]
+    } else if binary.contains("gamescope") {
+        vec!["--wayland-display".to_string(), socket.to_string()]
+    } else {
+        vec!["--socket".to_string(), socket.to_string()]
+    };
+    Ok(CompositorLaunch {
+        program: binary.to_string(),
+        args,
+        env,
+    })
+}
+
+/// Create the private runtime dir and alias `openro-sober-<pid>` to the socket
+/// cage will create (`wayland-0`). The symlink is created before spawn so there
+/// is no race with a client connecting.
+#[cfg(unix)]
+fn prepare_wayland_runtime(runtime_dir: &Path, socket: &str) -> Result<(), String> {
+    if !valid_private_socket(socket) {
+        return Err(format!("refusing a non-private Wayland socket '{socket}'"));
+    }
+    std::fs::create_dir_all(runtime_dir)
+        .map_err(|e| format!("create private Wayland runtime dir: {e}"))?;
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(runtime_dir, std::fs::Permissions::from_mode(0o700))
+            .map_err(|e| format!("chmod private Wayland runtime dir: {e}"))?;
+    }
+    let alias = runtime_dir.join(socket);
+    if alias.symlink_metadata().is_ok() {
+        let _ = std::fs::remove_file(&alias);
+    }
+    std::os::unix::fs::symlink("wayland-0", &alias)
+        .map_err(|e| format!("create private Wayland socket alias: {e}"))?;
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn prepare_wayland_runtime(_runtime_dir: &Path, _socket: &str) -> Result<(), String> {
+    Err("private headless Wayland compositors are only supported on Unix".to_string())
+}
+
+/// Remove only the alias and runtime dir this run created.
+fn cleanup_wayland_runtime(runtime_dir: &Path, socket: &str) -> Result<(), String> {
+    if !valid_private_socket(socket) {
+        return Err(format!("refusing a non-private Wayland socket '{socket}'"));
+    }
+    let _ = std::fs::remove_file(runtime_dir.join(socket));
+    // Guard on the exact private dir name: only this run's runtime dir may go.
+    // Cage leaves wayland-0 and its lock behind after exit, so a plain
+    // remove_dir would fail and strand the dir.
+    if runtime_dir.file_name().and_then(|n| n.to_str()) == Some(socket) {
+        let _ = std::fs::remove_dir_all(runtime_dir);
+    }
+    Ok(())
+}
+
+/// Wait for cage's `wayland-0` inside the *private* runtime dir.
+fn wait_for_wayland_socket(runtime_dir: &Path, timeout: Duration) -> bool {
+    let deadline = Instant::now() + timeout;
+    let socket = runtime_dir.join("wayland-0");
+    while Instant::now() < deadline {
+        if socket.exists() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    false
 }
 
 /// The Roblox join deep link Sober registers as an `x-scheme-handler`.
@@ -1102,19 +1336,16 @@ pub fn unload_null_sink() -> Result<bool, String> {
 
 /// Start a private headless compositor. Its PID is owned by the Sober run and is
 /// stopped by exact PID in `stop`; no process pattern is ever used.
-fn spawn_headless_compositor(binary: &str, socket: &str) -> Result<Child, String> {
-    if !socket.starts_with(SOBER_WAYLAND_PREFIX) {
-        return Err(format!(
-            "refusing a headless compositor socket '{socket}' that is not private"
-        ));
-    }
-    let mut cmd = Command::new(binary);
-    if binary.contains("weston") {
-        cmd.args(["--backend=drm", "--socket", socket]);
-    } else if binary.contains("gamescope") {
-        cmd.args(["--wayland-display", socket]);
-    } else {
-        cmd.args(["--socket", socket]);
+fn spawn_headless_compositor(
+    binary: &str,
+    socket: &str,
+    runtime_dir: &Path,
+) -> Result<Child, String> {
+    let launch = headless_compositor_launch(binary, socket, runtime_dir)?;
+    let mut cmd = Command::new(&launch.program);
+    cmd.args(&launch.args);
+    for (key, value) in &launch.env {
+        cmd.env(key, value);
     }
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -1483,6 +1714,102 @@ pub fn capture_screenshot_when_visible(
                     return Err(format!(
                         "the private display {display} stayed blank ({}x{}); no playtest frame was ready",
                         shot.width, shot.height
+                    ));
+                }
+                std::thread::sleep(Duration::from_millis(400));
+            }
+        }
+    }
+}
+
+// --------------------------------------------------- private Wayland capture
+
+/// Prefix marking an immediate, non-retryable crash rejection from the
+/// private-Wayland capture path.
+const WAYLAND_CRASH_SENTINEL: &str = "crash-dialog:";
+
+/// Plausible output dimensions for a compositor frame (guards against a stub).
+pub fn valid_frame_dimensions(width: u32, height: u32) -> bool {
+    (64..=16_384).contains(&width) && (64..=16_384).contains(&height)
+}
+
+/// Capture a lossless frame from a private headless Wayland compositor with grim.
+/// Both the socket name and the runtime dir are private to this run; the owner's
+/// wayland-1 is never passed. Fails closed on a bad PNG, blank frame, implausible
+/// size or crash dialog.
+pub fn capture_wayland_screenshot(
+    socket: &str,
+    runtime_dir: &Path,
+    out_path: &Path,
+) -> Result<SoberScreenshot, String> {
+    if !valid_private_socket(socket) {
+        return Err(format!("refusing a non-private Wayland socket '{socket}'"));
+    }
+    if which("grim").is_none() {
+        return Err("no Wayland screenshot tool found (install grim)".to_string());
+    }
+    if let Some(parent) = out_path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let status = Command::new("grim")
+        .arg(out_path)
+        .env("WAYLAND_DISPLAY", socket)
+        .env("XDG_RUNTIME_DIR", runtime_dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map_err(|e| format!("grim could not be started: {e}"))?;
+    if !status.success() {
+        let _ = std::fs::remove_file(out_path);
+        return Err(format!("grim failed to capture {socket}: {status}"));
+    }
+    let bytes = std::fs::read(out_path).map_err(|e| format!("could not read the capture: {e}"))?;
+    let (width, height) =
+        png_size(&bytes).ok_or_else(|| "the grim capture is not a readable PNG".to_string())?;
+    if !valid_frame_dimensions(width, height) {
+        let _ = std::fs::remove_file(out_path);
+        return Err(format!(
+            "implausible frame dimensions {width}x{height} on {socket}"
+        ));
+    }
+    if let Some(reason) = detect_crash_dialog(&bytes) {
+        let _ = std::fs::remove_file(out_path);
+        return Err(format!("{WAYLAND_CRASH_SENTINEL} {reason}"));
+    }
+    if let Err(reason) = gameplay_frame_guard(&bytes) {
+        let _ = std::fs::remove_file(out_path);
+        return Err(format!(
+            "the private Wayland frame {socket} is not gameplay: {reason}"
+        ));
+    }
+    Ok(SoberScreenshot {
+        path: out_path.display().to_string(),
+        abs_path: out_path.display().to_string(),
+        width,
+        height,
+        tool: "grim".to_string(),
+        display: socket.to_string(),
+    })
+}
+
+/// Retry grim until a real gameplay frame appears, or fail closed at the
+/// deadline. A crash dialog is never retried: it is an immediate failure.
+pub fn capture_wayland_frame_when_visible(
+    socket: &str,
+    runtime_dir: &Path,
+    out_path: &Path,
+    timeout: Duration,
+) -> Result<SoberScreenshot, String> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        match capture_wayland_screenshot(socket, runtime_dir, out_path) {
+            Ok(shot) => return Ok(shot),
+            Err(reason) if reason.starts_with(WAYLAND_CRASH_SENTINEL) => return Err(reason),
+            Err(reason) => {
+                if Instant::now() >= deadline {
+                    return Err(format!(
+                        "no gameplay frame on private Wayland {socket}: {reason}"
                     ));
                 }
                 std::thread::sleep(Duration::from_millis(400));

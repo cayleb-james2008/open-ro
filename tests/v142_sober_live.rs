@@ -7,6 +7,7 @@ use openro_rs::png_io::encode_rgba;
 use openro_rs::sober_runner::{
     analyze_sober_log_text, assert_live_target, crash_marker_in_text, detect_crash_dialog,
     flatpak_env_args, force_lavapipe_vulkan, graphics_crash_since, plan_sober_spawn_with_env,
+    plan_sober_spawn_with_probes,
     png_has_visible_content, select_sober_backend, sober_log_baseline, sober_log_paths,
     LIVE_PROOF_PLACE_ID, SOBER_LAVAPIPE_ICD, SOBER_WAYLAND_PREFIX,
 };
@@ -43,7 +44,9 @@ fn software_backend_must_select_a_vulkan_icd_not_a_gl_only_fallback() {
 fn the_plan_must_name_its_graphics_backend() {
     let env = parent_env(&[]);
     let software = plan_sober_spawn_with_env(&env, ":99", "muted", false, false);
-    let hardware = plan_sober_spawn_with_env(&env, ":99", "muted", false, true);
+    // Inject no headless compositor: this host now has cage, so the default
+    // plan correctly selects headless Wayland instead of Xvfb hardware.
+    let hardware = plan_sober_spawn_with_probes(&env, ":99", "muted", false, true, &[]);
     assert_eq!(
         software.to_json().get("backend").and_then(|v| v.as_str()),
         Some("xvfb-vulkan-lavapipe"),

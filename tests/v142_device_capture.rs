@@ -109,15 +109,18 @@ fn live_mock_capture_at_wrong_resolution_is_rejected() {
         "profile": "phone_844x390", "capture_screenshot": true, "settle_ms": 0
     })).unwrap();
     assert_eq!(res["mode"], "live_studio", "{res}");
-    assert_eq!(res["screenshot_format"], "image/png", "{res}");
-    assert_eq!(res["screenshot_width"], 320, "frame size lost: {res}");
-    assert_eq!(res["screenshot_height"], 200, "frame size lost: {res}");
+    // v1.44.0: a 320x200 embedded frame cannot be stretched into 844x390
+    // proof. The direct-X11 path fails closed, saves NO screenshot, and the
+    // whole verification fails rather than accepting the wrong resolution.
     assert_eq!(res["screenshot_matches_profile"], false, "320x200 claimed 844x390: {res}");
+    assert_eq!(res["screenshot_format"], serde_json::Value::Null, "{res}");
+    assert!(res["screenshot_path"].is_null(), "no capture may be saved: {res}");
+    assert_eq!(res["screenshot_direct_x11"], false, "{res}");
+    let err = res["screenshot_direct_x11_error"].as_str().unwrap_or_default();
+    assert!(!err.is_empty(), "missing fail-closed reason: {res}");
+    assert!(err.contains("could not size private Xvfb") || err.contains("not the required"),
+            "unexpected fail-closed reason: {err}");
     assert_eq!(res["passed"], false, "wrong-resolution capture passed: {res}");
-    let path = res["screenshot_path"].as_str().expect("captured path");
-    assert!(path.ends_with(".png"), "{path}");
-    let bytes = std::fs::read(proj.dir.join(path)).unwrap();
-    assert!(bytes.starts_with(&[0x89, b'P', b'N', b'G']), "saved capture is not a PNG");
 }
 #[test]
 fn mock_bridge_health_and_verify_endpoints_execute_with_no_live_claim() {

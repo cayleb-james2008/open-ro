@@ -33,7 +33,11 @@ fn plan_strips_wayland_and_pins_the_private_x11_display() {
         ("WAYLAND_DISPLAY", "wayland-1"),
         ("SDL_VIDEODRIVER", "wayland"),
     ]);
-    let plan = openro_rs::sober_runner::plan_sober_spawn_with_env(&env, ":0", "muted", false, true);
+    // Force the X11 fallback deterministically: this host now has cage, whose
+    // headless-Wayland backend correctly injects a PRIVATE WAYLAND_DISPLAY.
+    let plan = openro_rs::sober_runner::plan_sober_spawn_with_probes(
+        &env, ":0", "muted", false, true, &[],
+    );
     assert!(
         plan.removed_env.iter().any(|k| k == "WAYLAND_DISPLAY"),
         "WAYLAND_DISPLAY must be removed: {:?}",

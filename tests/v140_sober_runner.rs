@@ -132,7 +132,13 @@ fn parent_env(extra: &[(&str, &str)]) -> BTreeMap<String, String> {
 
 #[test]
 fn sober_plan_strips_wayland_display_and_forces_the_x11_path() {
-    let plan = plan_sober_spawn(":99", "muted", false);
+    // Deterministically inject an empty compositor list: with cage installed on
+    // this host the default plan now correctly selects headless Wayland, while
+    // this contract specifically covers the X11 fallback path.
+    let plan = openro_rs::sober_runner::plan_sober_spawn_with_probes(
+        &std::collections::BTreeMap::new(), ":99", "muted", false, true, &[],
+    );
+    let _ = plan;
     assert!(
         plan.removed_env.iter().any(|k| k == "WAYLAND_DISPLAY"),
         "WAYLAND_DISPLAY must be removed from the child env: {:?}",
