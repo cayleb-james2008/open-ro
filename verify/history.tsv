@@ -15,3 +15,7 @@ ts	id	event	commit	hash	note	result
 2026-11-29T16:51:54Z	parity-gate-unweakened	run	5b4130f	ffb4f98ce785ab16	exit 0, 0 s	holds
 2026-11-29T16:51:54Z	dirty-checkout-untouched	run	5b4130f	149d56d5ab9db82b	exit 0, 7.3 s	holds
 2026-11-29T16:52:01Z	secret-redaction-safe	run	5b4130f	b56bdbecff380d53	exit 0, 1 s	holds
+2026-11-29T17:18:32Z	ads-fail-closed	run	8277512	2aec0826eccee839	exit 0, 1 s	holds
+2026-11-29T17:18:33Z	parity-gate-unweakened	run	8277512	ffb4f98ce785ab16	exit 0, 0 s	holds
+2026-11-29T17:18:33Z	dirty-checkout-untouched	run	8277512	149d56d5ab9db82b	exit 0, 9.6 s	holds
+2026-11-29T17:18:43Z	secret-redaction-safe	run	8277512	b56bdbecff380d53	exit 0, 1 s	holds
