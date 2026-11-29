@@ -24,14 +24,14 @@ export function LiveSteps({
   return (
     <section aria-label="What the team is doing" data-live-steps className="flex min-h-0 flex-col border-t border-hairline">
       <div className="flex flex-none items-center gap-2 px-3 pt-3 pb-2">
-        <h2 className="text-sm font-medium text-ink">What the team is doing</h2>
+        <h2 className="min-w-0 truncate text-sm font-medium text-ink">What the team is doing</h2>
         {live && (
           <span className="inline-flex items-center gap-1.5 rounded-chip bg-pill-active-bg px-2 py-0.5 text-xs font-medium text-pill-active-fg">
             <span className="size-1.5 rounded-full bg-dot-green" aria-hidden />Live
           </span>
         )}
         {snapshot && (
-          <button type="button" onClick={() => onOpenMember(who)} className="ms-auto rounded-md px-1.5 py-1 text-sm text-blue hover:underline">
+          <button type="button" onClick={() => onOpenMember(who)} className="ms-auto whitespace-nowrap rounded-md px-1.5 py-1 text-sm text-blue hover:underline">
             Open board
           </button>
         )}

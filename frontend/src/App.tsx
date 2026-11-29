@@ -145,6 +145,7 @@ import { LeftExplorerTree, StudioChip } from "./app/Shelf";
 import { StudioBottomDrawer, type BottomDrawerTab } from "./app/StudioBottomDrawer";
 import { ProjectSwitcher } from "./app/shell/ProjectSwitcher";
 import { LiveSteps } from "./app/shell/LiveSteps";
+import { TeamCard } from "./app/shell/TeamCard";
 import { ZengoModelPicker, type ZengoProviderId, type ZengoProviderStatus, type ReasoningEffort } from "./app/ZengoModelPicker";
 import { PlaceIdAnalyzerPanel, type PlaceResolution, type ReferenceThumbnail, type TasteBlueprintSummary } from "./app/PlaceIdAnalyzerPanel";
 import { RobloxAdsPanel } from "./app/RobloxAdsPanel";
@@ -512,7 +513,7 @@ export function App() {
   }, [startersOpen, paletteOpen, snapshotsOpen, toolLibraryOpen, pluginDialogOpen, settingsOpen, wizardOpen, twoWaySyncOpen]);
 
   // Studio Chat Modes, Proposals & Diffs
-  const [composerMode, setComposerMode] = useState<ComposerMode>("agent");
+  const composerMode: ComposerMode = "swarm";
   // v1.49.0: live redacted Zen/Go status; fixture is only a fallback for offline/E2E.
   const [zengoProviders, setZengoProviders] = useState<ZengoProviderStatus[]>([V148_ZENGO_STATUS]);
   const [zengoProvider, setZengoProvider] = useState<ZengoProviderId>("opencode");
@@ -1556,7 +1557,7 @@ export function App() {
     if (!message || busy) return;
     const chatId = activeId || "default";
     const beforePlace = clonePlace(placeRef.current);
-    const effectiveReview = composerMode === "plan" || reviewDiffs;
+    const effectiveReview = reviewDiffs;
     if (restoreOnFail) setText("");
     begin(chatId, { message });
     const stopStream = subscribeBuildStream(setBuildPhase, v050Ready);
@@ -1737,14 +1738,13 @@ export function App() {
     e.preventDefault();
     const trimmed = text.trim();
     if (!trimmed) return;
-    if (/^\/swarm\b/i.test(trimmed)) {
-      const goal = trimmed.replace(/^\/swarm\s*/i, "").trim();
-      if (!goal) { toast.info("Add a goal after /swarm, for example: /swarm build an anime egg game"); return; }
-      setText("");
-      void planDefaultSwarm(goal);
-      return;
-    }
-    void submitPromptText(text, true);
+    // Every message goes to a dynamically sized swarm: a new goal plans a team, and
+    // while a team is running the message goes to its Director on the public board.
+    const goal = trimmed.replace(/^\/swarm\b\s*/i, "").trim();
+    if (!goal) { toast.info("Describe what to build, for example: an anime egg game where players steal rare eggs"); return; }
+    setText("");
+    if (swarmRunId && !swarmBoard?.dissolved) void postDefaultBoard(goal);
+    else void planDefaultSwarm(goal);
   };
 
   const refreshDefaultBoard = useCallback(async (id: string) => {
@@ -3442,15 +3442,15 @@ export function App() {
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface"
     >
       {/* Agents sidebar: four tabs only (Studio, Swarm, Assets, Ship) */}
-      <div className="flex flex-none items-center gap-4 border-b border-hairline px-3.5">
-        <div role="group" aria-label="Studio workbench tab" className="flex min-w-0 items-center gap-4">
+      <div className="flex flex-none items-center gap-2 border-b border-hairline px-3.5 max-sm:px-2.5">
+        <div role="group" aria-label="Studio workbench tab" className="flex min-w-0 items-center gap-4 max-sm:gap-3">
             <button
               type="button"
               aria-pressed={centerTab === "studio"}
               onClick={openStudio}
               className={"relative -mb-px inline-flex h-11 items-center gap-1.5 border-b-2 px-0.5 text-sm font-medium transition " + (centerTab === "studio" ? "border-blue text-ink" : "border-transparent text-ink-2 hover:text-ink")}
             >
-              <Monitor className="size-3.5" strokeWidth={1.5} aria-hidden />
+              <Monitor className="size-3.5 max-sm:hidden" strokeWidth={1.5} aria-hidden />
               <span>Studio</span>
             </button>
             <button
@@ -3459,7 +3459,7 @@ export function App() {
               onClick={() => setCenterTab("swarm")}
               className={"relative -mb-px inline-flex h-11 items-center gap-1.5 border-b-2 px-0.5 text-sm font-medium transition " + (centerTab === "swarm" ? "border-blue text-ink" : "border-transparent text-ink-2 hover:text-ink")}
             >
-              <Users className="size-3.5" strokeWidth={1.5} aria-hidden />
+              <Users className="size-3.5 max-sm:hidden" strokeWidth={1.5} aria-hidden />
               <span>Swarm</span>
               {swarmRunId && !swarmBoard?.dissolved && <span className="size-1.5 rounded-full bg-dot-green" aria-label="Team running" />}
             </button>
@@ -3469,7 +3469,7 @@ export function App() {
               onClick={() => setCenterTab("assets")}
               className={"relative -mb-px inline-flex h-11 items-center gap-1.5 border-b-2 px-0.5 text-sm font-medium transition " + (centerTab === "assets" ? "border-blue text-ink" : "border-transparent text-ink-2 hover:text-ink")}
             >
-              <Images className="size-3.5" strokeWidth={1.5} aria-hidden />
+              <Images className="size-3.5 max-sm:hidden" strokeWidth={1.5} aria-hidden />
               <span>Assets</span>
             </button>
             <button
@@ -3478,7 +3478,7 @@ export function App() {
               onClick={() => setCenterTab("ship")}
               className={"relative -mb-px inline-flex h-11 items-center gap-1.5 border-b-2 px-0.5 text-sm font-medium transition " + (centerTab === "ship" ? "border-blue text-ink" : "border-transparent text-ink-2 hover:text-ink")}
             >
-              <ShipIcon className="size-3.5" strokeWidth={1.5} aria-hidden />
+              <ShipIcon className="size-3.5 max-sm:hidden" strokeWidth={1.5} aria-hidden />
               <span>Ship</span>
               {pendingProposalCount > 0 && (
                 <span className="rounded-chip bg-blue px-1.5 py-0 font-mono text-xs tabular-nums text-blue-fg">
@@ -3594,11 +3594,11 @@ export function App() {
         >
         <Suspense fallback={<div className="flex flex-1 items-center justify-center text-sm text-ink-2">Loading panel…</div>}>
           {centerTab === "studio" ? (
-            <div className="flex min-h-0 flex-1 flex-col">
-              <div className="flex min-h-0 flex-[3] flex-col overflow-y-auto p-2.5">
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+              <div className="flex flex-none flex-col p-2.5">
                 <SoberPanel projectId={ship.activeId} />
               </div>
-              <div className="flex min-h-0 flex-[2] flex-col">
+              <div className="flex min-h-[320px] flex-1 flex-col">
                 <LiveSteps
                   snapshot={swarmBoard}
                   onOpenMember={(member) => {
@@ -3834,7 +3834,7 @@ export function App() {
               Try again
             </Button>
           </div>
-        ) : !hasConversation && proposals.length === 0 ? (
+        ) : !hasConversation && proposals.length === 0 && !swarmBoard ? (
           <div className="mx-auto my-auto flex w-full max-w-[680px] flex-col items-center justify-center gap-5 py-6 text-center" data-chat-welcome>
             <div className="flex flex-col items-center gap-2">
               <span className="grid size-10 place-items-center rounded-xl border border-hairline bg-surface">
@@ -3934,6 +3934,16 @@ export function App() {
             />
           )
         )}
+        {swarmBoard && (
+          <TeamCard
+            snapshot={swarmBoard}
+            onOpen={() => {
+              setCenterTab("swarm");
+              setRightDockCollapsed(false);
+              setMobilePane("studio");
+            }}
+          />
+        )}
       </div>
 
       {/* Background Plan-Execute Run Queue & Checkpoints */}
@@ -3981,7 +3991,6 @@ export function App() {
         onAddContextPath={handleAddContextPath}
         onRemoveContextPath={handleRemoveContextPath}
         mode={composerMode}
-        onModeChange={setComposerMode}
         reviewDiffs={reviewDiffs}
         onReviewDiffsChange={setReviewDiffs}
         reasoning={reasoning}

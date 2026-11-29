@@ -146,12 +146,8 @@ try {
   await assertLayoutInvariants(p, "1440x900 Light");
   await p.screenshot({ path: `${OUT}/built-desktop-1440-light.png` });
 
-  // Mode switching (Agent | Plan | Ask)
-  const modeBar = p.locator('[aria-label="Agent mode"]');
-  await modeBar.getByRole("button", { name: "Plan", exact: true }).click();
-  await modeBar.getByRole("button", { name: "Ask", exact: true }).click();
-  await modeBar.getByRole("button", { name: "Agent", exact: true }).click();
-  check("Agent | Plan | Ask mode toggle", true);
+  // One mode (owner, 29 Nov): every message goes to a dynamically sized swarm, so there is no mode switch.
+  check("No Agent | Plan | Ask switch; swarm is the only mode", (await p.locator('[aria-label="Agent mode"]').count()) === 0);
 
   // 1-click starter build
   await p.locator('button[aria-label^="Build "]').first().click();

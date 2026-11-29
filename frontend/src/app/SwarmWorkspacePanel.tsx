@@ -214,7 +214,7 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
               { label: snapshot?.director || "Coordinator", count: verified, total: briefs.length },
               { label: "Verification", count: inReview, total: briefs.length },
             ].map((node, i) => (
-              <div key={i} className="flex aspect-square items-center justify-center border border-hairline bg-board/60 p-2 text-center" style={{ clipPath: "polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)" }}>
+              <div key={i} className="flex aspect-square items-center justify-center rounded-xl border border-hairline bg-board/60 p-2 text-center">
                 <div className="min-w-0"><PixelNinja name={node.label} size={i === 1 ? 34 : 24} /><p className="mt-1 truncate text-xs text-ink">{node.label}</p><p className="font-mono text-xs tabular-nums text-ink-3">{node.count}/{node.total}</p></div>
               </div>
             ))}

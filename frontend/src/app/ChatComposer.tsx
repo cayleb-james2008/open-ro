@@ -37,7 +37,6 @@ export const ChatComposer = memo(function ChatComposer({
   onAddContextPath,
   onRemoveContextPath,
   mode,
-  onModeChange,
   reviewDiffs,
   onReviewDiffsChange,
   reasoning,
@@ -62,7 +61,6 @@ export const ChatComposer = memo(function ChatComposer({
   onAddContextPath: (path: string) => void;
   onRemoveContextPath: (path: string) => void;
   mode: ComposerMode;
-  onModeChange: (m: ComposerMode) => void;
   reviewDiffs: boolean;
   onReviewDiffsChange: (v: boolean) => void;
   reasoning: ReasoningLevel;
@@ -225,19 +223,6 @@ export const ChatComposer = memo(function ChatComposer({
               </Popover.Portal>
             </Popover.Root>
 
-            <SegmentedControl aria-label="Agent mode" size="sm">
-              {(["agent", "plan", "ask"] as const).map((m) => (
-                <SegmentedControlItem
-                  key={m}
-                  data-checked={mode === m ? "" : undefined}
-                  aria-pressed={mode === m}
-                  onClick={() => onModeChange(m)}
-                  className="!px-2 sm:text-xs max-md:!h-11"
-                >
-                  {m.charAt(0).toUpperCase() + m.slice(1)}
-                </SegmentedControlItem>
-              ))}
-            </SegmentedControl>
           </div>
 
           <div className="ml-auto flex items-center gap-1">
@@ -301,12 +286,10 @@ export const ChatComposer = memo(function ChatComposer({
                       ))}
                     </SegmentedControl>
                   </div>
-                  {mode !== "ask" && (
-                    <Button variant={reviewDiffs || mode === "plan" ? "secondary" : "outline"} size="sm" disabled={mode === "plan"} onClick={() => onReviewDiffsChange(!reviewDiffs)} className="justify-between text-xs max-md:min-h-11">
-                      <span>Review diffs</span>
-                      <span>{reviewDiffs || mode === "plan" ? "On" : "Off"}</span>
-                    </Button>
-                  )}
+                  <Button variant={reviewDiffs ? "secondary" : "outline"} size="sm" onClick={() => onReviewDiffsChange(!reviewDiffs)} className="justify-between text-xs max-md:min-h-11">
+                    <span>Review diffs</span>
+                    <span>{reviewDiffs ? "On" : "Off"}</span>
+                  </Button>
                   {onQueuePlan && text.trim() && (
                     <Button variant="outline" size="sm" onClick={() => { setOptsOpen(false); onQueuePlan(); }} className="justify-start text-xs max-md:min-h-11">
                       Queue background plan

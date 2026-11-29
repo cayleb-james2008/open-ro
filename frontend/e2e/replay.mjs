@@ -36,29 +36,16 @@ try {
   const dialogInert = await page.evaluate(() => document.querySelector("[data-studio-workspace]")?.inert !== true);
   check("Swarm board is not blocked by a modal", dialogInert);
 
-  // Switch to Agent for the plain chat-thread persistence checks below.
-  await page.locator('[aria-label="Agent mode"]').getByRole("button", { name: "Agent", exact: true }).click();
+  // Every message goes to the swarm: with a team running, it lands on the public board for the Director.
+  // Monitor ticks add posts on their own, so look for this exact message rather than a count.
+  const boardPosts = '[data-swarm-board] ol[aria-label="Public board log"] > li';
   await page.locator("#composer-input").fill("Add a glowing checkpoint to the obby");
   await page.locator('button[aria-label="Send"]').click();
-  await page.waitForFunction(
-    () =>
-      document.querySelectorAll("#thread .rounded-panel, #thread .rounded-card").length >= 2 &&
-      !document.querySelector('button[aria-label="Stop"]'),
-    null,
-    { timeout: 15000 },
-  );
-  await page.waitForTimeout(150);
-  const countBefore = await page.locator("#thread .rounded-panel, #thread .rounded-card").count();
-  check("Thread records user prompt & response", countBefore >= 2, `${countBefore} msgs`);
-
-  await page.reload({ waitUntil: "domcontentloaded" });
-  await page.waitForFunction(
-    () => document.querySelectorAll("#thread .rounded-panel, #thread .rounded-card").length >= 2,
-    null,
-    { timeout: 15000 },
-  );
-  const countAfter = await page.locator("#thread .rounded-panel, #thread .rounded-card").count();
-  check("Reload persists conversation", countAfter >= countBefore, `${countAfter} msgs`);
+  const reachedBoard = await page
+    .waitForFunction((sel) => [...document.querySelectorAll(sel)].some((li) => li.textContent.includes("Add a glowing checkpoint to the obby")), boardPosts, { timeout: 15000 })
+    .then(() => true, () => false);
+  check("Composer message reaches the running team's board", reachedBoard);
+  check("Chat shows the running team card", (await page.locator("[data-team-card]").count()) === 1);
 
   // Switch theme to dark, reload, verify persisted
   await page.locator('button[aria-label="Settings"]').click();
