@@ -31,6 +31,17 @@ pub use reference_design_system::{
     SNAPSHOT_REL, STATUS_APPROVED, STATUS_PROPOSED,
 };
 
+/// v1.51 clean-room reference to modular component blueprint.
+///
+/// The implementation lives in its own file. This bridge keeps the pure
+/// engine and its gate callable from the library without editing lib.rs
+/// (owned by the lead).
+#[path = "reference_blueprint.rs"]
+pub mod reference_blueprint;
+pub use reference_blueprint::{
+    generate_blueprint, validate_blueprint, write_blueprint, BLUEPRINT_REL, BLUEPRINT_SCHEMA,
+};
+
 const DEFAULT_QUALIFIERS: &str = "anime action battle scene dynamic pose";
 const DEFAULT_PROP_QUALIFIERS: &str = "weapon anime wiki prop reference";
 const MAX_CANDIDATES: usize = 12;

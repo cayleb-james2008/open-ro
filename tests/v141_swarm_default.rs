@@ -119,7 +119,7 @@ fn no_private_channel_every_message_is_on_the_public_board() {
     let as_json = serde_json::to_value(&snap).unwrap();
     let mut keys: Vec<String> = as_json.as_object().unwrap().keys().cloned().collect();
     keys.sort();
-    let mut expected: Vec<String> = ["briefs", "dissolution", "dissolved", "director", "goal", "posts", "roster", "size"].iter().map(|s| s.to_string()).collect();
+    let mut expected: Vec<String> = ["activity", "briefs", "dissolution", "dissolved", "director", "goal", "posts", "roster", "size"].iter().map(|s| s.to_string()).collect();
     expected.sort();
     assert_eq!(keys, expected);
 }

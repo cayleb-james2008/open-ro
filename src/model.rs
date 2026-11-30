@@ -39,6 +39,27 @@ pub const DEFAULT_MODEL_ID: &str = "deepseek-v4.1-flash";
 pub const USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 \
     (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36 OpenRO/0.4";
 
+/// Marker carried ONLY by errors from a saved OpenCode (Zen/Go) credential the
+/// upstream rejected with 401/403. It contains no secret value: provider id,
+/// effort and HTTP status are public schema facts, never the bearer key.
+/// Teamwork uses it to re-read the credential store and retry with a bounded
+/// budget, so a rotated credential self-heals while a permanently invalid key
+/// still stops after the budget is spent.
+pub const CREDENTIAL_RETRY_MARKER: &str = "OPENRO_CREDENTIAL_RETRY";
+
+/// Build a credential-rotation error. Never call with a key value.
+pub fn credential_retry_error(provider_id: &str, effort: &str, http_status: u16) -> String {
+    format!(
+        "{CREDENTIAL_RETRY_MARKER} provider={provider_id} effort={effort} http={http_status} - saved credential was rejected (likely rotated); refreshing from credential store"
+    )
+}
+
+/// True only for tagged credential-rotation errors. Permanent 401s from a
+/// plain API key stay non-transient and are deliberately NOT matched here.
+pub fn is_credential_retry_error(err: &str) -> bool {
+    err.contains(CREDENTIAL_RETRY_MARKER)
+}
+
 /// Remove bearer-key values from any text before it becomes an error, an SSE
 /// event or a status reply. Handles plain, URL-encoded and JSON-escaped forms.
 pub fn redact_model_error(text: &str, secrets: &[&str]) -> String {
@@ -809,6 +830,30 @@ impl ModelClient {
         self.api_key.is_some()
     }
 
+    /// Which saved OpenCode credential bridge backs this client, if any.
+    /// Derived only from the public base URL, never from the key value.
+    pub fn opencode_bridge_provider(&self) -> Option<&'static str> {
+        if self.base_url == crate::zengo::ZEN_BASE_URL {
+            Some(crate::zengo::ZEN_PROVIDER_ID)
+        } else if self.base_url == crate::zengo::GO_BASE_URL {
+            Some(crate::zengo::GO_PROVIDER_ID)
+        } else {
+            None
+        }
+    }
+
+    /// In-memory, non-secret fingerprint. Used only to detect that the saved
+    /// credential changed between attempts; never logged, serialized or shown.
+    pub fn key_fingerprint(&self) -> Option<u64> {
+        let key = self.api_key.as_ref()?;
+        let mut h: u64 = 0xcbf29ce484222325;
+        for b in key.as_bytes() {
+            h ^= *b as u64;
+            h = h.wrapping_mul(0x100000001b3);
+        }
+        Some(h)
+    }
+
     /// The reasoning-effort value sent as `reasoningEffort` (if any).
     pub fn effort(&self) -> Option<&str> {
         self.reasoning_effort.as_deref()
@@ -883,6 +928,17 @@ impl ModelClient {
                 if blocked {
                     if let Ok(text) = self.chat_opencode_cli(messages) {
                         return Ok(text);
+                    }
+                    // Only a saved OpenCode credential can self-heal by being
+                    // re-read after rotation. A plain API key stays a flat
+                    // permanent error: bounded retries never resurrect it.
+                    if let Some(provider) = self.opencode_bridge_provider() {
+                        let effort = self.effort().unwrap_or(crate::zengo::Effort::High.as_str());
+                        let status = match &e {
+                            ureq::Error::Status(code, _) => *code,
+                            _ => 401,
+                        };
+                        return Err(credential_retry_error(provider, effort, status));
                     }
                 }
                 return Err(self.scrub_key(&format!(

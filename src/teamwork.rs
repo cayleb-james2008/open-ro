@@ -27,6 +27,11 @@ const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(15);
 const DEFAULT_MAX_CONCURRENCY: usize = 2;
 const MAX_AGENT_STEPS_PER_WAKE: usize = 24;
 const MAX_TRANSIENT_MODEL_RETRIES: usize = 2;
+/// Bounded store-refresh attempts for a rejected saved OpenCode credential.
+/// A permanently invalid key fails all attempts and then stops.
+const MAX_CREDENTIAL_REFRESHES: usize = 2;
+/// Bounded auto-resume budget for a worker stopped by a rotated credential.
+const MAX_CREDENTIAL_AUTO_RESUMES: u32 = 1;
 const TEAMWORK_READ_FILE_MAX_BYTES: usize = 8 * 1024;
 const MAX_TURN_TOOL_RESULT_BYTES: usize = 28 * 1024;
 const READ_ONLY_SPIN_THRESHOLD: usize = 3;
@@ -74,6 +79,7 @@ impl RunStatus {
 pub enum AgentWorkState {
     Working,
     Waiting,
+    Retrying,
     Stopped,
 }
 
@@ -82,6 +88,7 @@ impl AgentWorkState {
         match self {
             AgentWorkState::Working => "working",
             AgentWorkState::Waiting => "waiting",
+            AgentWorkState::Retrying => "retrying",
             AgentWorkState::Stopped => "stopped",
         }
     }
@@ -477,9 +484,60 @@ pub struct AgentRecord {
     pub generation: u64,
     pub parked_at_seq: Option<u64>,
     pub messages: Vec<Value>,
+    // Live tool/model activity. swarm_default::activity_from_teamwork_detail
+    // reads these straight off the roster for the UI (they carry no secrets).
+    pub current_tool: String,
+    pub current_target: String,
+    pub current_summary: String,
+    pub current_started_ms: u64,
+    pub active_model_call: Option<Value>,
+    /// Last 8 trace steps, oldest first, shaped for ActivityStep.
+    pub recent_steps: Vec<Value>,
+    /// Bounded budget for auto-resuming a worker stopped by a rotated credential.
+    pub credential_resumes: u32,
+}
+
+/// Short, human-readable target for an activity step. Tool args are ordinary
+/// file paths / ids, never credentials; truncate to keep the UI row compact.
+fn trace_target(data: &Value) -> String {
+    let Some(args) = data.get("args") else { return String::new() };
+    for key in ["path", "rel", "file", "target", "url", "query", "name", "id", "key", "scope", "action"] {
+        if let Some(s) = args.get(key).and_then(Value::as_str) {
+            return s.chars().take(160).collect();
+        }
+        if let Some(n) = args.get(key).and_then(Value::as_u64) {
+            return n.to_string();
+        }
+    }
+    let raw = args.to_string();
+    let short: String = raw.chars().take(160).collect();
+    if raw.chars().count() > 160 { format!("{short}...") } else { short }
 }
 
 impl AgentRecord {
+    /// Bounded ring buffer consumed by swarm_default::activity_from_teamwork_detail.
+    fn push_activity_step(
+        &mut self,
+        at_ms: u64,
+        kind: &str,
+        tool: &str,
+        target: &str,
+        summary: &str,
+        ok: bool,
+    ) {
+        self.recent_steps.push(json!({
+            "at_ms": at_ms,
+            "kind": kind,
+            "tool": tool,
+            "target": target,
+            "summary": summary,
+            "ok": ok,
+        }));
+        if self.recent_steps.len() > 8 {
+            self.recent_steps.drain(..self.recent_steps.len() - 8);
+        }
+    }
+
     pub fn to_json(&self) -> Value {
         json!({
             "name": self.name,
@@ -495,6 +553,12 @@ impl AgentRecord {
             "last_post_seq": self.last_post_seq,
             "last_error": self.last_error,
             "updated_at_ms": self.updated_at_ms,
+            "current_tool": self.current_tool,
+            "current_target": self.current_target,
+            "current_summary": self.current_summary,
+            "current_started_ms": self.current_started_ms,
+            "active_model_call": self.active_model_call,
+            "recent_steps": self.recent_steps,
         })
     }
 
@@ -514,6 +578,7 @@ impl AgentRecord {
             "last_error": self.last_error,
             "updated_at_ms": self.updated_at_ms,
             "messages": self.messages,
+            "credential_resumes": self.credential_resumes,
         })
     }
 
@@ -546,6 +611,16 @@ impl AgentRecord {
             generation: 1,
             parked_at_seq: None,
             messages,
+            // Ephemeral activity is intentionally not serialized: a restarted
+            // worker starts with no stale tool/model state. Old agent files
+            // still parse because every new field defaults here.
+            current_tool: String::new(),
+            current_target: String::new(),
+            current_summary: String::new(),
+            current_started_ms: 0,
+            active_model_call: None,
+            recent_steps: Vec::new(),
+            credential_resumes: v.get("credential_resumes").and_then(|x| x.as_u64()).unwrap_or(0) as u32,
         })
     }
 }
@@ -909,6 +984,20 @@ fn transient_retry_backoff_ms(retry_idx: usize) -> u64 {
     transient_retry_backoff_ms_with_cap(retry_idx, cap)
 }
 
+/// Jittered variant used for credential refreshes. Reuses the same
+/// OPENRO_TEAMWORK_BACKOFF_CAP_MS ceiling as ordinary transient retries.
+fn jittered_credential_backoff_ms(retry_idx: usize) -> u64 {
+    let cap = std::env::var("OPENRO_TEAMWORK_BACKOFF_CAP_MS")
+        .ok()
+        .and_then(|s| s.trim().parse::<u64>().ok());
+    let base = transient_retry_backoff_ms_with_cap(retry_idx, cap);
+    let jitter = now_ms() % 750;
+    match cap {
+        Some(c) => base.saturating_add(jitter).min(c.max(10)),
+        None => base.saturating_add(jitter),
+    }
+}
+
 fn wait_transient_backoff(
     handle: &Arc<RunHandle>,
     agent_name: &str,
@@ -1141,6 +1230,47 @@ impl RunState {
         Ok(msg)
     }
 
+    /// Single mirror point: every trace kind updates the live roster row so
+    /// the UI sees tool/model activity without polling raw trace files.
+    fn update_agent_activity(&mut self, idx: usize, entry: &TraceEntry) {
+        let a = &mut self.roster[idx];
+        let at_ms = entry.ts_ms;
+        let summary = entry.summary.clone();
+        let tool = entry.data.get("tool").and_then(Value::as_str).unwrap_or("");
+        match entry.kind.as_str() {
+            "prompt" => {
+                a.active_model_call = Some(json!({
+                    "model_id": a.model_id,
+                    "turn": entry.turn,
+                    "streaming": true,
+                    "in_flight": true,
+                    "started_at_ms": at_ms,
+                }));
+            }
+            "model_reply" => a.active_model_call = None,
+            "tool_call" => {
+                let target = trace_target(&entry.data);
+                a.current_tool = tool.to_string();
+                a.current_target = target.clone();
+                a.current_summary = summary.clone();
+                a.current_started_ms = at_ms;
+                a.push_activity_step(at_ms, &entry.kind, tool, &target, &summary, true);
+            }
+            "tool_result" => {
+                let ok = entry.data.get("ok").and_then(Value::as_bool).unwrap_or(true);
+                a.push_activity_step(at_ms, &entry.kind, tool, "", &summary, ok);
+                a.current_tool.clear();
+                a.current_target.clear();
+                a.current_started_ms = 0;
+                a.current_summary = summary.clone();
+            }
+            "transient_retry" | "quota_backoff" | "error" => {
+                a.push_activity_step(at_ms, &entry.kind, "", "", &summary, false);
+            }
+            _ => {}
+        }
+    }
+
     fn append_trace(&mut self, agent_name: &str, turn: u64, kind: &str, summary: &str, data: Value) {
         let Some(idx) = self.agent_index(agent_name) else { return };
         let seq = self.roster[idx].trace_count + 1;
@@ -1153,6 +1283,7 @@ impl RunState {
             summary: summary.to_string(),
             data,
         };
+        self.update_agent_activity(idx, &entry);
         let trace_path = self.storage_dir.join("traces").join(format!("{}.jsonl", self.roster[idx].name));
         if let Some(parent) = trace_path.parent() {
             let _ = std::fs::create_dir_all(parent);
@@ -2110,6 +2241,13 @@ fn build_initial_roster(
                 generation: 1,
                 parked_at_seq: None,
                 messages: Vec::new(),
+                current_tool: String::new(),
+                current_target: String::new(),
+                current_summary: String::new(),
+                current_started_ms: 0,
+                active_model_call: None,
+                recent_steps: Vec::new(),
+                credential_resumes: 0,
             });
         };
 
@@ -2183,6 +2321,13 @@ fn build_initial_roster(
             generation: 1,
             parked_at_seq: None,
             messages: Vec::new(),
+            current_tool: String::new(),
+            current_target: String::new(),
+            current_summary: String::new(),
+            current_started_ms: 0,
+            active_model_call: None,
+            recent_steps: Vec::new(),
+            credential_resumes: 0,
         });
     }
     Ok(out)
@@ -2638,22 +2783,60 @@ fn worker_loop(
 
         if let Err(err_msg) = run_agent_wake_cycle(shared, mgr, handle, agent_name, gen) {
             let mut st = handle.state.lock().unwrap();
+            let mut resume_with_gen = None;
             if let Some(idx) = st.agent_index(agent_name) {
                 if st.roster[idx].generation == gen && !st.stop_requested {
+                    // Only a rejected saved credential may auto-resume, and
+                    // only within the bounded budget. An intentionally killed
+                    // worker or stopped run is never resurrected.
+                    let credential_stop = crate::model::is_credential_retry_error(&err_msg)
+                        && st.status == RunStatus::Running
+                        && !st.roster[idx].killed
+                        && st.roster[idx].credential_resumes < MAX_CREDENTIAL_AUTO_RESUMES;
                     st.roster[idx].last_error = Some(err_msg.clone());
                     let turns = st.roster[idx].turns;
                     st.append_trace(agent_name, turns, "error", &err_msg, json!({ "error": err_msg }));
-                    st.set_agent_state(agent_name, AgentWorkState::Stopped);
+                    if credential_stop {
+                        st.roster[idx].credential_resumes += 1;
+                        st.roster[idx].generation += 1;
+                        st.roster[idx].last_error = None;
+                        st.roster[idx].current_tool.clear();
+                        st.roster[idx].current_target.clear();
+                        st.roster[idx].active_model_call = None;
+                        st.set_agent_state(agent_name, AgentWorkState::Retrying);
+                        let attempt = st.roster[idx].credential_resumes;
+                        let new_gen = st.roster[idx].generation;
+                        st.emit_event(
+                            "retrying",
+                            json!({
+                                "ts_ms": now_ms(), "agent": agent_name,
+                                "reason": "credential_rotation_auto_resume",
+                                "attempt": attempt,
+                            }),
+                        );
+                        resume_with_gen = Some(new_gen);
+                        let _ = st.append_board(
+                            "system",
+                            BoardKind::System,
+                            &format!("@{agent_name} credential rejected; auto-resuming ({attempt}/{MAX_CREDENTIAL_AUTO_RESUMES})."),
+                            None,
+                        );
+                    } else {
+                        st.set_agent_state(agent_name, AgentWorkState::Stopped);
+                        let _ = st.append_board(
+                            "system",
+                            BoardKind::System,
+                            &format!("@{agent_name} stopped on error: {err_msg}"),
+                            None,
+                        );
+                    }
                     st.save_agent_file(agent_name);
-                    let _ = st.append_board(
-                        "system",
-                        BoardKind::System,
-                        &format!("@{agent_name} stopped on error: {err_msg}"),
-                        None,
-                    );
                 }
             }
             handle.notify_all();
+            if let Some(new_gen) = resume_with_gen {
+                spawn_worker(shared, mgr, handle, agent_name.to_string(), new_gen);
+            }
             return;
         }
     }
@@ -2831,13 +3014,14 @@ fn run_agent_wake_cycle(
 ) -> Result<(), String> {
     let mut parse_failures = 0usize;
     let mut transient_retries = 0usize;
+    let mut credential_retries = 0usize;
     let mut consecutive_read_only_turns = 0usize;
     let mut recent_reads: VecDeque<(u64, String, u64, u64)> = VecDeque::new();
     for _step in 0..MAX_AGENT_STEPS_PER_WAKE {
         if is_cancelled(handle, agent_name, gen) {
             return Ok(());
         }
-        let (model_client, messages_snapshot, pending_cursor, turn_num, pushed_board_msg) = {
+        let (mut model_client, messages_snapshot, pending_cursor, turn_num, pushed_board_msg) = {
             let mut st = handle.state.lock().unwrap();
             let Some(idx) = st.agent_index(agent_name) else { return Ok(()) };
             if st.roster[idx].killed || st.roster[idx].generation != gen {
@@ -2904,16 +3088,74 @@ fn run_agent_wake_cycle(
             (client, msgs, head_seq, turn, pushed_board_msg)
         };
 
-        let permit = handle
-            .scheduler
-            .acquire(|| is_cancelled(handle, agent_name, gen))
-            .map_err(|_| String::new())?;
-        let reply_res = model_client.chat(&messages_snapshot);
-        drop(permit);
+        let reply_res = loop {
+            let permit = handle
+                .scheduler
+                .acquire(|| is_cancelled(handle, agent_name, gen))
+                .map_err(|_| String::new())?;
+            let res = model_client.chat(&messages_snapshot);
+            drop(permit);
 
-        if is_cancelled(handle, agent_name, gen) {
-            return Ok(());
-        }
+            if is_cancelled(handle, agent_name, gen) {
+                return Ok(());
+            }
+
+            let credential_rejected = res
+                .as_ref()
+                .err()
+                .is_some_and(|e| crate::model::is_credential_retry_error(e));
+            if !credential_rejected || credential_retries >= MAX_CREDENTIAL_REFRESHES {
+                break res;
+            }
+            let Some(provider) = model_client.opencode_bridge_provider() else {
+                break res;
+            };
+            let effort = crate::zengo::Effort::parse(model_client.effort().unwrap_or("high"))
+                .unwrap_or_default();
+            // Re-read the credential store, never a cached client. A rotated
+            // key has a different fingerprint; an unchanged key is permanently
+            // invalid and must not be retried.
+            let Some(fresh) = crate::zengo::client_from_store(provider, effort)
+                .filter(|f| f.key_fingerprint() != model_client.key_fingerprint())
+            else {
+                break res;
+            };
+            credential_retries += 1;
+            let backoff_ms = jittered_credential_backoff_ms(credential_retries - 1);
+            let notice = format!(
+                "Saved {provider} credential was rejected; refreshing it and retrying ({credential_retries}/{MAX_CREDENTIAL_REFRESHES}) in {backoff_ms}ms"
+            );
+            {
+                let mut st = handle.state.lock().unwrap();
+                st.set_agent_state(agent_name, AgentWorkState::Retrying);
+                st.append_trace(
+                    agent_name,
+                    turn_num,
+                    "transient_retry",
+                    &notice,
+                    json!({
+                        "reason": "credential_rotation",
+                        "provider": provider,
+                        "attempt": credential_retries,
+                        "max_retries": MAX_CREDENTIAL_REFRESHES,
+                        "backoff_ms": backoff_ms,
+                    }),
+                );
+                st.emit_event(
+                    "retrying",
+                    json!({
+                        "ts_ms": now_ms(), "agent": agent_name,
+                        "reason": "credential_rotation",
+                        "attempt": credential_retries, "backoff_ms": backoff_ms,
+                    }),
+                );
+                rollback_unsent_board_turn(&mut st, agent_name, pushed_board_msg);
+            }
+            if wait_transient_backoff(handle, agent_name, gen, backoff_ms) {
+                return Ok(());
+            }
+            model_client = fresh; // rebuild the Bearer request from the fresh credential
+        };
 
         let reply = match reply_res {
             Ok(text) => {
@@ -3294,10 +3536,26 @@ macro_rules! parity_tools_line {
     };
 }
 
+/// Canonical first-pass taste/audit rules. Quoted from src/taste/audit.rs and
+/// the publish guard in src/playtest.rs; src/taste/* is never edited here.
+macro_rules! taste_first_pass_rules {
+    () => {
+        concat!(
+            "First-pass taste & audit (Designer/Coder/Tester: pass taste/audit and publish_guard on the FIRST pass):\n",
+            "Read the project's `taste.dna.json` tokens first and reference only named tokens (Tokens.color.* / Tokens.text.*_px / UiKit.DNA.* / UiKit.FontSize(role)); never inline a hex colour, a raw TextSize literal, or a second font face in client Luau.\n",
+            "UiKit signature moves - all four must be visible in client screens: `label_stroke_3px` (TextStroke/Contextual 3px outline on labels), `button_stroke_4px` (UIStroke/4px button border), `depth_plate` (depth plate / BackgroundColor3 plate behind content), `single_font_face` (one canonical face from taste.dna.json for display and body).\n",
+            "Scale text with `UITextSizeConstraint` (MinTextSize >= 12) or `UiKit.FontSize(role)` tokens; a bare `TextSize = N` is a blocking audit finding.\n",
+            "Zero `rbxassetid://0` / `rbxassetid://TODO` placeholders: publish_guard blocks them. Use uploaded asset IDs or an AssetIds lookup before submitting for verification.\n",
+            "Run `publish_guard {\"autofix\":false}` on the saved project BEFORE `submit_task` (it covers taste, asset-placeholder and TextSize gates); fix every Block finding instead of asking the verifier to waive it.\n"
+        )
+    };
+}
+
 macro_rules! worker_shared_rules {
     () => {
         concat!(
             "Claim every file you edit with `claim_files` (two active tasks may never claim or edit the same file).\n",
+            taste_first_pass_rules!(),
             "Follow Study -> Build -> Check -> Refine: check `study_status`/`unknowns_list`/`contract_get`, inspect OSS packs with `skills_search`/`skills_read`, record verified behavior with `evidence_record`/`unknown_add`/`unknown_update` (capping guesswork), cite `ev_*` IDs in `docs/mechanics.json` (`mechanics_check`), build, check (`project_check`/`project_playtest`/`project_inspect_image`, pass `\"force\":true` to bypass `KeptChecks`), and refine.\n",
             "Studio-Native First: push native Luau/ScreenGui/instances into live Roblox Studio via MCP/Rojo sync (`project_sync`, `project_scene_mutate`, `gui_compile`); use `studio_cua_screenshot`, `studio_cua_mouse`, `studio_cua_keyboard`, and `studio_cua_window` over the headed Studio window for any native Studio UI/dialog outside MCP (Asset Manager, Game Settings, Properties, Studio UI Editor, dialogs); use local-hardware adapters (`chatgpt-browser-cli`, `blender-cycles-cli`, `rust-synth-builtin`, `adapter_invoke`) for asset generation Studio cannot do natively.\n",
             "Use `project_files`, `project_read_file`, `project_grep`, `project_write_file`, `project_edit_file`, `project_delete_file`, `project_update_manifest`, `project_scene_get`, `project_scene_mutate`, `gui_save`, `gui_compile`, `luau_check`, `project_symbols`, `project_typecheck`, `project_format`, `project_check`, `project_run_lune`, `sandbox_playtest`, `project_build`, `project_sync`, `project_sync_pull`, `project_playtest`, `studio_cua_screenshot`, `studio_cua_mouse`, `studio_cua_keyboard`, `studio_cua_window`, `studio_stage_content`, `studio_verify_device`, `studio_verify_audio`, `studio_verify_ui_craft`, `research_roblox_game`, `teardown_game`, `teardown_get`, `teardown_screenshot`, `teardown_spec`, `teardown_play_live`, `teardown_youtube_frames`, `market_taste_snapshot`, `market_taste_refresh`, `economy_sim`, `monetization_audit`, `publish_guard`, `project_dependencies`, `project_snapshot`, `contract_init`, `contract_get`, `contract_verify_update`, `project_inspect_image`, `skills_search`, `skills_read`, `web_search`, `web_fetch`, `evidence_record`, `evidence_list`, `unknown_add`, `unknown_update`, `unknowns_list`, `mechanics_check`, `study_status`, `reference_search`, `reference_select`, `art_generate`, `art_approve`, `image_process`, `art_pack_card`, `ui_kit_presets`, `ui_kit_generate`, `mesh_generate`, `blender_generate`, `blender_build_map`, `audio_generate`, `sfx_pack_list`, `sfx_pack_install`, `sfx_pack_search`, `sfx_pack_use`, `music_search`, `music_import`, `adapter_list`, `adapter_invoke`, `opencloud_status`, `creator_hub_status`, `creator_hub_setup`, `creator_hub_configure`, `assets_authorise`, `assets_codegen`, `assets_upload`, `assets_moderation_poll`, `products_sync`, `products_codegen`, `project_publish`, `universe_get`, `universe_set`, `liveops_datastore_list`, `liveops_datastore_get`, `liveops_datastore_set`, `liveops_messaging_publish`, `liveops_remote_config_push`, `liveops_telemetry_codegen`, `liveops_telemetry_sync`, `liveops_telemetry_summary`.\n",
@@ -3403,6 +3661,32 @@ pub fn teamwork_role_prompt_preview(role: &str, goal: &str, project_dir: &Path) 
     )
 }
 
+/// Project-specific first-pass taste tokens, read from taste.dna.json with a
+/// baseline fallback. Quotes the same rule text as taste_first_pass_rules!.
+pub fn taste_brief_for_project(project_dir: &Path) -> String {
+    let slug = project_dir
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let dna = crate::taste::load_or_baseline(project_dir, &slug);
+    let mut ramp: Vec<String> = dna
+        .typography
+        .size_scale_px
+        .iter()
+        .map(|(k, v)| format!("{k}={v}px"))
+        .collect();
+    ramp.sort();
+    format!(
+        "Project taste.dna.json tokens (authoritative): display_face={}, body_face={}, min_hit_px={}, min_body_px={}, outline_px={}, type_ramp=[{}]. Use the four UiKit signature moves (label_stroke_3px, button_stroke_4px, depth_plate, single_font_face); zero rbxassetid://0 placeholders; no raw TextSize literals (use UITextSizeConstraint / UiKit.FontSize tokens).",
+        dna.typography.display_font,
+        dna.typography.body_font,
+        dna.scale.min_hit_px,
+        dna.typography.min_body_px,
+        dna.typography.outline_px,
+        ramp.join(", ")
+    )
+}
+
 fn build_role_system_prompt(st: &RunState, idx: usize) -> String {
     let a = &st.roster[idx];
     let roster_list: Vec<String> = st
@@ -3411,6 +3695,7 @@ fn build_role_system_prompt(st: &RunState, idx: usize) -> String {
         .map(|m| format!("{} ({})", m.name, m.role))
         .collect();
     let role_rules = role_rules_for(a.role.as_str());
+    let taste_brief = taste_brief_for_project(&st.project_dir);
     let custom_brief = a
         .brief
         .as_deref()
@@ -3422,6 +3707,7 @@ fn build_role_system_prompt(st: &RunState, idx: usize) -> String {
          Project dir: {}\n\
          Roster: {}\n\
          {custom_brief}\n\
+         {taste_brief}\n\
          {role_rules}\n\
          Note: `project_write_file` / `project_edit_file` automatically claim unclaimed files onto your active task.\n\
          Prefer batching actions + completion in ONE JSON object per turn: {{\"steps\":[{{\"tool\":\"...\",\"args\":{{...}}}},...],\"done\":true,\"summary\":\"...\"}}, or omit \"done\" to inspect tool outputs next turn; single {{\"tool\":\"<name>\",\"args\":{{...}}}} or {{\"done\":true,\"summary\":\"...\"}} also work.",
@@ -7199,6 +7485,88 @@ mod tests {
         assert_eq!(transient_retry_backoff_ms_with_cap(1, None), 15_000);
         assert_eq!(transient_retry_backoff_ms_with_cap(0, Some(50)), 50);
     }
+    #[test]
+    fn transient_go_401_is_separate_from_permanent_401() {
+        // Planted-bug guard: the existing permanent-401 contract is untouched.
+        assert!(!is_transient_model_error("401 unauthorized invalid api key"));
+        let tagged = crate::model::credential_retry_error("opencode-go", "high", 401);
+        assert!(crate::model::is_credential_retry_error(&tagged));
+        assert!(!is_transient_model_error(&tagged));
+        assert!(!crate::model::is_credential_retry_error("401 unauthorized invalid api key"));
+    }
+
+    #[test]
+    fn activity_step_ring_is_bounded_to_eight() {
+        let mut a = AgentRecord {
+            name: "builder".into(), role: "builder".into(), brief: None,
+            model_id: "test".into(), state: AgentWorkState::Working, killed: false,
+            chat_id: "team-1".into(), cursor_seq: 0, turns: 0, trace_count: 0,
+            last_post_seq: None, current_task_id: None, last_error: None,
+            updated_at_ms: 0, generation: 1, parked_at_seq: None, messages: Vec::new(),
+            current_tool: String::new(), current_target: String::new(),
+            current_summary: String::new(), current_started_ms: 0,
+            active_model_call: None, recent_steps: Vec::new(), credential_resumes: 0,
+        };
+        for i in 0..10 {
+            a.push_activity_step(i, "tool_call", "project_read_file", "x.luau", "reading", true);
+        }
+        assert_eq!(a.recent_steps.len(), 8);
+        assert_eq!(a.recent_steps[0]["at_ms"], json!(2));
+        assert_eq!(a.recent_steps[7]["at_ms"], json!(9));
+        assert_eq!(a.to_json()["recent_steps"].as_array().unwrap().len(), 8);
+    }
+
+    #[test]
+    fn trace_entries_drive_live_activity_fields() {
+        let scratch = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap_or_else(|| std::path::Path::new("."));
+        let dir = scratch
+            .join("v151-tests")
+            .join(format!("trace-{}-{}", std::process::id(), now_ms()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("traces")).unwrap();
+        let board = Board::open(dir.join("board.jsonl")).unwrap();
+        let roster = vec![AgentRecord {
+            name: "builder".into(), role: "builder".into(), brief: None,
+            model_id: "test".into(), state: AgentWorkState::Working, killed: false,
+            chat_id: "team-trace".into(), cursor_seq: 0, turns: 0, trace_count: 0,
+            last_post_seq: None, current_task_id: None, last_error: None,
+            updated_at_ms: 1, generation: 1, parked_at_seq: None, messages: Vec::new(),
+            current_tool: String::new(), current_target: String::new(),
+            current_summary: String::new(), current_started_ms: 0,
+            active_model_call: None, recent_steps: Vec::new(), credential_resumes: 0,
+        }];
+        let mut st = RunState {
+            id: "team-trace".into(), goal: String::new(), project_id: None,
+            project_dir: dir.clone(), storage_dir: dir, status: RunStatus::Running,
+            model_id: "test".into(), provider: "test".into(), created_at_ms: 1,
+            updated_at_ms: 1, board, roster, tasks: Vec::new(),
+            claims: BTreeMap::new(), next_task_num: 1, events: VecDeque::new(),
+            next_event_seq: 1, stop_requested: false,
+        };
+
+        st.append_trace("builder", 1, "prompt", "Sending model turn", json!({}));
+        assert!(st.roster[0].active_model_call.is_some());
+        st.append_trace("builder", 1, "tool_call", "Calling tool", json!({
+            "tool": "project_write_file", "args": { "path": "src/client/UI.luau" },
+        }));
+        assert_eq!(st.roster[0].current_tool, "project_write_file");
+        assert_eq!(st.roster[0].current_target, "src/client/UI.luau");
+        assert!(st.roster[0].current_started_ms > 0);
+        st.append_trace("builder", 1, "tool_result", "tool -> ok", json!({
+            "tool": "project_write_file", "ok": true,
+        }));
+        assert!(st.roster[0].current_tool.is_empty());
+        st.append_trace("builder", 1, "model_reply", "Received model step", json!({}));
+        assert!(st.roster[0].active_model_call.is_none());
+        st.append_trace("builder", 1, "transient_retry", "retrying", json!({}));
+        let v = st.roster[0].to_json();
+        assert_eq!(v["recent_steps"].as_array().unwrap().len(), 3);
+        assert_eq!(v["recent_steps"][0]["kind"], json!("tool_call"));
+        assert_eq!(v["recent_steps"][1]["ok"], json!(true));
+        assert_eq!(v["recent_steps"][2]["kind"], json!("transient_retry"));
+    }
 
     #[test]
     fn turn_tool_result_cap_and_read_only_classifier() {
@@ -7543,6 +7911,13 @@ if args.action == "configure":
                 generation: 1,
                 parked_at_seq: None,
                 messages: Vec::new(),
+                current_tool: String::new(),
+                current_target: String::new(),
+                current_summary: String::new(),
+                current_started_ms: 0,
+                active_model_call: None,
+                recent_steps: Vec::new(),
+                credential_resumes: 0,
             },
             AgentRecord {
                 name: "publisher".into(),
@@ -7562,6 +7937,13 @@ if args.action == "configure":
                 generation: 1,
                 parked_at_seq: None,
                 messages: Vec::new(),
+                current_tool: String::new(),
+                current_target: String::new(),
+                current_summary: String::new(),
+                current_started_ms: 0,
+                active_model_call: None,
+                recent_steps: Vec::new(),
+                credential_resumes: 0,
             },
         ];
         let task = Task {
@@ -7994,6 +8376,13 @@ if args.action == "configure":
                 generation: 1,
                 parked_at_seq: None,
                 messages: Vec::new(),
+                current_tool: String::new(),
+                current_target: String::new(),
+                current_summary: String::new(),
+                current_started_ms: 0,
+                active_model_call: None,
+                recent_steps: Vec::new(),
+                credential_resumes: 0,
             },
             AgentRecord {
                 name: "verifier".into(),
@@ -8013,6 +8402,13 @@ if args.action == "configure":
                 generation: 1,
                 parked_at_seq: None,
                 messages: Vec::new(),
+                current_tool: String::new(),
+                current_target: String::new(),
+                current_summary: String::new(),
+                current_started_ms: 0,
+                active_model_call: None,
+                recent_steps: Vec::new(),
+                credential_resumes: 0,
             },
         ];
         let task = Task {

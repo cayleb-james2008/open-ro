@@ -53,6 +53,7 @@ fn plan_seed_still_fails_closed_with_real_agent_binding_fields() {
     assert_eq!(
         keys,
         vec![
+            "activity",
             "briefs",
             "director",
             "dissolution",

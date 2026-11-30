@@ -1385,6 +1385,21 @@ pub fn ensure_agent_hooks(shared: &Arc<Shared>, agent: &mut Agent) {
             invoke_opencloud_tool(&srv, "POST", "/api/art/references/search", args)
         }));
     }
+    if agent.hooks.component_blueprint.is_none() {
+        let srv = Arc::clone(shared);
+        agent.hooks.component_blueprint = Some(Arc::new(move |args| {
+            let project_id = resolve_agent_project_id(&srv, args, "component_blueprint")?;
+            let dir = resolve_project_dir(&srv, &project_id)
+                .ok_or_else(|| format!("unknown project '{project_id}'"))?;
+            let generated = crate::reference_search::generate_blueprint(args)?;
+            let errors = crate::reference_search::validate_blueprint(&generated);
+            if !errors.is_empty() {
+                return Err(format!("blueprint failed clean-room validation: {}", errors.join("; ")));
+            }
+            let path = crate::reference_search::write_blueprint(&dir, &generated)?;
+            Ok(json!({ "ok": true, "blueprint": generated, "path": path.to_string_lossy() }))
+        }));
+    }
     if agent.hooks.art_generate.is_none() {
         let srv = Arc::clone(shared);
         agent.hooks.art_generate = Some(Arc::new(move |args| {
@@ -2301,6 +2316,11 @@ fn handle(
 
     // v1.39.0 project-scoped universal Taste DNA routes.
     if try_route_project_taste(&mut stream, shared, &req, path) {
+        break 'req_done;
+    }
+
+    // v1.51.0 clean-room reference -> modular component blueprint (loopback, project-scoped).
+    if try_route_project_reference_blueprint(&mut stream, shared, &req, path) {
         break 'req_done;
     }
 
@@ -7402,6 +7422,82 @@ fn try_route_project_e2e(
     true
 }
 
+/// v1.51.0 clean-room reference reverse-engineering -> modular Luau component blueprint.
+/// POST /api/projects/:id/reference/blueprint  generate + validate + persist proposal
+/// GET  /api/projects/:id/reference/blueprint  read the persisted blueprint
+/// Loopback only. Never touches proprietary assets or code; provenance is enforced by the generator.
+fn try_route_project_reference_blueprint(
+    stream: &mut TcpStream,
+    shared: &Shared,
+    req: &Request,
+    path: &str,
+) -> bool {
+    let Some(rest) = path.strip_prefix("/api/projects/") else {
+        return false;
+    };
+    let segs: Vec<&str> = rest.split('/').collect();
+    if segs.len() != 4 || segs[1] != "reference" || segs[2] != "blueprint" {
+        return false;
+    }
+    let id = segs[0];
+    if !matches!(req.method.as_str(), "GET" | "POST") {
+        respond_err(stream, "405 Method Not Allowed", "use GET or POST for this endpoint");
+        return true;
+    }
+    if !host_allowed(&req.host, &[]) {
+        respond_err(stream, "403 Forbidden", "Reference blueprints are only allowed from this machine (loopback)");
+        return true;
+    }
+    let Some(proj_dir) = resolve_project_dir(shared, id) else {
+        respond_err(stream, "404 Not Found", &format!("unknown project '{id}'"));
+        return true;
+    };
+    let rel = crate::reference_search::BLUEPRINT_REL;
+    if req.method == "GET" {
+        let out = match std::fs::read_to_string(proj_dir.join(rel)) {
+            Ok(text) => match serde_json::from_str::<Value>(&text) {
+                Ok(v) => json!({ "ok": true, "blueprint": v, "path": rel }),
+                Err(e) => json!({ "ok": false, "error": format!("invalid stored blueprint: {e}") }),
+            },
+            Err(e) => json!({ "ok": false, "error": format!("no blueprint yet: {e}") }),
+        };
+        respond_json(stream, "200 OK", &out);
+        return true;
+    }
+    let body: Value = if req.body.is_empty() {
+        json!({})
+    } else {
+        match serde_json::from_slice::<Value>(&req.body) {
+            Ok(v) if v.is_object() => v,
+            _ => {
+                respond_err(stream, "400 Bad Request", "invalid JSON body");
+                return true;
+            }
+        }
+    };
+    let generated = match crate::reference_search::generate_blueprint(&body) {
+        Ok(v) => v,
+        Err(e) => {
+            respond_json(stream, "422 Unprocessable Entity", &json!({ "ok": false, "error": e }));
+            return true;
+        }
+    };
+    let errors = crate::reference_search::validate_blueprint(&generated);
+    if !errors.is_empty() {
+        respond_json(stream, "422 Unprocessable Entity", &json!({ "ok": false, "errors": errors }));
+        return true;
+    }
+    match crate::reference_search::write_blueprint(&proj_dir, &generated) {
+        Ok(path) => respond_json(
+            stream,
+            "200 OK",
+            &json!({ "ok": true, "blueprint": generated, "path": path.to_string_lossy() }),
+        ),
+        Err(e) => respond_json(stream, "500 Internal Server Error", &json!({ "ok": false, "error": e })),
+    }
+    true
+}
+
 fn try_route_project_taste(
     stream: &mut TcpStream,
     shared: &Shared,
@@ -11816,6 +11912,12 @@ fn mirror_teamwork_posts(shared: &Arc<Shared>, state: &mut crate::swarm_default:
         return;
     }
     let detail: Value = serde_json::from_slice(&reply.body).unwrap_or(json!({}));
+    // Antigravity-grade live activity: mirror real per-agent tool-level state onto the board.
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    state.activity = crate::swarm_default::activity_from_teamwork_detail(&detail, now);
     let mut max_seq = state.team_last_seq;
     if let Some(items) = detail["board"].as_array() {
         for msg in items {

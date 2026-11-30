@@ -833,7 +833,7 @@ pub fn audit(project_dir: &Path, dna: &TasteDna) -> AuditReport {
         }
 
         // MOT.COVERAGE — file-level motion coverage.
-        if has_ui_instances(&instances) {
+        if has_ui_instances(&instances) && is_ui_craft_file(rel, text) {
             let class = classify_file(rel);
             let required: Vec<String> = dna
                 .motion
@@ -1279,6 +1279,25 @@ fn craft_has(inst: &LuauInstance, file_text: &str, factory_text: &str, token: &s
     }
 }
 
+/// v1.51.0: a server service may mention a generic Frame identifier without
+/// being a UI file. Motion coverage only applies to real client/UI files or to
+/// files that name an actual Roblox GUI container. This removes the four
+/// MOT.COVERAGE false positives observed on src/server/* during the anime-egg
+/// swarm without weakening the rule for any real UI file.
+fn is_ui_craft_file(rel: &str, text: &str) -> bool {
+    let lower = rel.to_ascii_lowercase();
+    let path_ui = lower.contains("/ui/")
+        || lower.contains("/client/")
+        || lower.contains("uikit")
+        || lower.contains("gui")
+        || lower.contains("hud")
+        || lower.contains("screen");
+    let container_ui = ["ScreenGui", "BillboardGui", "GuiObject", "GuiService"]
+        .iter()
+        .any(|t| text.contains(t));
+    path_ui || container_ui
+}
+
 fn has_ui_instances(instances: &[LuauInstance]) -> bool {
     instances.iter().any(|i| {
         matches!(
@@ -1615,6 +1634,42 @@ t:Play()
         let dna = TasteDna::baseline("demo");
         let rep = audit(&dir, &dna);
         assert!(!rep.findings.iter().any(|f| f.rule_id == "MOT.COVERAGE" && f.severity == Severity::Block));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn v151_server_service_is_not_a_motion_target_but_ui_file_still_is() {
+        use std::path::PathBuf;
+        let scratch = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap_or_else(|| Path::new("."));
+        let dir = scratch
+            .join("taste-audit")
+            .join(format!("v151-scope-{}", std::process::id()));
+        let server = dir.join("src/server");
+        let ui = dir.join("src/ui");
+        std::fs::create_dir_all(&server).unwrap();
+        std::fs::create_dir_all(&ui).unwrap();
+        let generic = r#"local Frame = {}
+local b = Instance.new("TextButton")
+b.Text = "BUY"
+"#;
+        std::fs::write(server.join("EggSpawnerService.luau"), generic).unwrap();
+        std::fs::write(ui.join("HudController.luau"), generic).unwrap();
+        let rep = audit(&dir, &TasteDna::baseline("demo"));
+        let blocks: Vec<_> = rep
+            .findings
+            .iter()
+            .filter(|f| f.rule_id == "MOT.COVERAGE" && f.severity == Severity::Block)
+            .collect();
+        assert!(
+            blocks.iter().all(|f| !f.file.contains("src/server")),
+            "server services must not receive UI motion coverage"
+        );
+        assert!(
+            blocks.iter().any(|f| f.file.contains("src/ui")),
+            "planted-bug guard: a real UI file with a button and no tween must still block"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

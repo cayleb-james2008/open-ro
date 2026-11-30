@@ -6498,6 +6498,7 @@ pub fn verify_studio_device(
         Option<(Vec<u8>, DevicePngEvidence)>,
         Option<String>,
     )> = {
+        let _ = crate::studio_embed::ensure_live_studio_attached(shared);
         let mut guard = shared.agent.lock().unwrap();
         let mcp_opt = guard.as_mut().and_then(|agent| match agent.studio.as_mut() {
             Some(crate::place::PlaceBackend::Mcp(m)) => {
@@ -7102,6 +7103,7 @@ pub fn verify_studio_audio(
         .min(15_000);
 
     let live_out: Option<Value> = {
+        let _ = crate::studio_embed::ensure_live_studio_attached(shared);
         let mut guard = shared.agent.lock().unwrap();
         let mcp_opt = guard.as_mut().and_then(|agent| match agent.studio.as_mut() {
             Some(crate::place::PlaceBackend::Mcp(m)) => {
@@ -7762,6 +7764,7 @@ pub fn verify_studio_ui_craft(
     }
 
     let live_out: Option<Value> = {
+        let _ = crate::studio_embed::ensure_live_studio_attached(shared);
         let mut guard = shared.agent.lock().unwrap();
         let mcp_opt = guard.as_mut().and_then(|agent| match agent.studio.as_mut() {
             Some(crate::place::PlaceBackend::Mcp(m)) => {
@@ -8472,6 +8475,7 @@ pub fn verify_studio_ui_golden(
     let mut readiness_error: Option<String> = None;
     let mut readiness_attempts = 0u32;
     let live: Option<UiGoldenLive> = {
+        let _ = crate::studio_embed::ensure_live_studio_attached(shared);
         let mut guard = shared.agent.lock().unwrap();
         let mcp_opt = guard.as_mut().and_then(|agent| match agent.studio.as_mut() {
             Some(crate::place::PlaceBackend::Mcp(m)) => {

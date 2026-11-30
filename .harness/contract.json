@@ -1,0 +1,264 @@
+{
+  "active": true,
+  "release": "v1.51.0",
+  "worktree": "/home/cayleb/Work/scratch/openro-v1.51.0",
+  "base_commit": "bb9e35f55829c852fcf0fdb446ca1410c2a581e6",
+  "base_branch": "release/v1.51.0",
+  "goal": "Antigravity-grade per-agent tool-level live activity in Swarm (Overview/Members/Graph) and Live view; clean-room reference-to-modular-Luau blueprint engine; HTTP 401 stall/retry, cross-project Universe/Place ID isolation, Studio auto-attach, and first-pass taste brief injection — all release gates green.",
+  "signature_moment": "With a swarm run active, open the app and watch Live view without clicking: each ninja row shows its current tool and file (e.g. 'Builder — project_write_file — src/agent.rs'), a model-call badge that is visibly LIVE (spinning, elapsed seconds) or STALLED (amber, elapsed seconds), and the same per-agent activity reflected in Swarm Overview/Members/Graph within 4 seconds. The human and Coordinator are never auto-followed; clicking a followed ninja pins it.",
+  "riskiest_traps": [
+    {
+      "id": "T1",
+      "desc": "HTTP 401/403 classified as transient and retried forever (or left pending with no terminal state), which is the exact 'stall' symptom and can spin the model-call badge indefinitely.",
+      "guard": "src/reliability.rs classify_http_failure: 401/403 -> TerminalAuth with diagnostic; 429/5xx -> RetryableTransient with bounded cap; never fold 401 into quota backoff. Plant a 401 in the stub model and assert zero retries + stalled terminal state."
+    },
+    {
+      "id": "T2",
+      "desc": "Cross-project ID bleed: universe_get/universe_set and Creator Hub setup falling back to /api/projects/_active/universe let project B bind project A's numeric universeId/placeId.",
+      "guard": "validate_project_id_binding keyed by explicit project_id, no '_active' fallback, fail closed with a plain-wording error. Plant a foreign ID and assert rejection before any write."
+    },
+    {
+      "id": "T3",
+      "desc": "Three parallel builders report 'compile-ready by inspection' but disagree on call shape at integration (past OpenRO swarms: free function vs associated fn, [u32;2] vs Option<(u32,u32)>).",
+      "guard": "Frozen public signatures below; lead-only integration compile step G0 (cargo check --all-targets --offline) runs BEFORE any gate claim. No worker marks a contract check passing."
+    }
+  ],
+  "must_not_break_invariants": [
+    "I1: /home/cayleb/Work/projects/open-ro stays byte-identical (whole-tree sha256 captured in .harness/baseline.json before builders start).",
+    "I2: src/bin/asset_forge_parity.py diff empty; no fabricated parity score, no fail-open forging, no weakening of verify-device/PNG provenance gates.",
+    "I3: No secret, token, key or credential is read or printed (protected credential paths (see AGENTS.md: auth material, key scripts, dotenv files, wallet key material)); /api/zengo/status stays redacted. #155 plain wording (zero user-facing 'Rune'), #67 Settings-only Light/Dark, zero public 'RHL'.",
+    "I4: v1.50.1 auto-follow behavior preserved — human and Coordinator excluded from auto-follow, roster fallback intact, clicking the auto-followed ninja pins it. Activity polling/SSE must not reset pin or re-trigger follow.",
+    "I5: Swarm disjoint ownership and validate_disjoint semantics unchanged; publish stays approval-gated (versionType 'Published' needs explicit confirm, never self-approved). No off-limits or real production universeId/placeId from open-ro may be bound into worktree fixtures — synthetic IDs only."
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "desc": "/home/cayleb/Work/projects/open-ro untouched",
+      "check": "test \"$(cd /home/cayleb/Work/projects/open-ro && find . -path ./.git -prune -o -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)\" = \"$(node -p \"require('/home/cayleb/Work/scratch/openro-v1.51.0/.harness/baseline.json').open_ro_sha256\")\"",
+      "passes": false
+    },
+    {
+      "id": "I2",
+      "desc": "Parity script unchanged",
+      "check": "test -z \"$(git -C /home/cayleb/Work/scratch/openro-v1.51.0 diff -- src/bin/asset_forge_parity.py)\"",
+      "passes": false
+    },
+    {
+      "id": "I3",
+      "desc": "No secrets printed or exposed; redacted status API intact",
+      "check": "cargo test --offline --test v148_zengo_swarm debug_output_has_no_secret_field_names -- --exact",
+      "passes": false
+    },
+    {
+      "id": "I4",
+      "desc": "No off-limits IDs bound; synthetic IDs only",
+      "check": "bash .harness/verify-evidence/check-no-offlimits-ids.sh && grep -q 'NO_OFFLIMITS_IDS' .harness/verify-evidence/planted-bugs.log",
+      "passes": false
+    },
+    {
+      "id": "I5",
+      "desc": "Ownership / publish guard unchanged",
+      "check": "cargo test --offline --test v150_ship_intents && cargo test --offline --test v141_swarm_default",
+      "passes": false
+    }
+  ],
+  "features": [
+    {
+      "id": "F1",
+      "desc": "Per-agent tool-level live activity backend: EXTEND the pre-existing crate::swarm_default::AgentActivity shape (do not add a parallel hub). New src/activity_capture.rs pure helpers convert teamwork.rs tool_call trace and agent.rs model-call start/finish/stall into ActivityStep + ActiveModelCall + AgentActivity; lead wires capture at teamwork.rs tool_call zone (~3060), agent.rs invoke path, and a GET /api/agent-activity route in server.rs reusing activity_from_teamwork_detail.",
+      "check": "cargo test --offline --test v151_agent_activity && grep -q 'activity_capture' src/lib.rs && grep -q 'api/agent-activity' src/server.rs",
+      "passes": false
+    },
+    {
+      "id": "F2",
+      "desc": "Live view + Swarm Overview/Members/Graph render the pre-existing AgentActivity rows from SwarmBoard.tsx; new frontend/src/app/activity/* components (AgentActivityFeed.tsx, ToolActivityRow.tsx, ModelCallBadge.tsx, useAgentActivity.ts) consume SwarmBoardSnapshot.activity; mounted by lead in App.tsx; 4s refresh, human/Coordinator excluded, pin preserved.",
+      "check": "grep -q 'AgentActivityFeed' frontend/src/App.tsx && ls frontend/src/app/activity/AgentActivityFeed.tsx frontend/src/app/activity/ToolActivityRow.tsx frontend/src/app/activity/ModelCallBadge.tsx frontend/src/app/activity/useAgentActivity.ts && grep -q 'activity' frontend/src/app/SwarmBoard.tsx",
+      "passes": false
+    },
+    {
+      "id": "F3",
+      "desc": "Clean-room rea-games audit -> modular Luau component blueprint engine: new src/blueprint_engine.rs + src/blueprint_components.luau, deterministic component decomposition from public reference metadata/screenshots only, zero memory dumping/hooking/ripping, routes /api/blueprint/compile and /api/blueprint/schema, new frontend/src/app/BlueprintEnginePanel.tsx.",
+      "check": "cargo test --offline --test v151_blueprint_engine && grep -q 'blueprint_engine' src/lib.rs && grep -q 'api/blueprint/' src/server.rs && ! grep -rInE 'ReadProcessMemory|open_process|dump_memory' src/blueprint_engine.rs",
+      "passes": false
+    },
+    {
+      "id": "F4",
+      "desc": "HTTP 401 stall/retry fixed: src/reliability.rs classify_http_failure + bounded retry, wired in src/model.rs and src/opencloud.rs; 401/403 terminal with diagnostic, 429/5xx bounded retry, stalled model-call state surfaced.",
+      "check": "cargo test --offline --test v151_reliability http_401_is_terminal_and_surfaces_stalled_state -- --exact",
+      "passes": false
+    },
+    {
+      "id": "F5",
+      "desc": "Cross-project Universe/Place ID isolation guard: validate_project_id_binding in src/reliability.rs wired into src/projects.rs, src/project_api.rs, src/creator_hub.rs; no '_active' fallback for cloud ID writes.",
+      "check": "cargo test --offline --test v151_reliability foreign_project_id_is_rejected -- --exact && ! grep -n 'projects/_active/universe' src/agent.rs",
+      "passes": false
+    },
+    {
+      "id": "F6",
+      "desc": "Studio auto-attach: src/studio_embed.rs and src/project_api.rs detect an already-open local Studio place and attach without duplicate handshake; fails closed on mismatch.",
+      "check": "cargo test --offline --test v151_reliability studio_auto_attach_is_idempotent -- --exact",
+      "passes": false
+    },
+    {
+      "id": "F7",
+      "desc": "First-pass taste brief injection: src/reliability.rs first_pass_taste_brief wired into src/agent.rs turn-1 context, deterministic, redacted, no user-secret leakage.",
+      "check": "cargo test --offline --test v151_reliability first_pass_brief_is_deterministic_and_redacted -- --exact",
+      "passes": false
+    },
+    {
+      "id": "F8",
+      "desc": "Planted-bug checks prove F1/F4/F5 fail on a deliberately broken input before trusting green.",
+      "check": "bash .harness/verify-evidence/run-planted-bugs.sh && grep -q 'ALL_PLANTED_BUGS_DETECTED' .harness/verify-evidence/planted-bugs.log",
+      "passes": false
+    }
+  ],
+  "gates": [
+    {
+      "id": "G-1",
+      "desc": "Baseline reconciliation: pre-existing shared-file edits resolved and frozen before fan-out",
+      "check": "node -e \"const b=require('/home/cayleb/Work/scratch/openro-v1.51.0/.harness/baseline.json'); if(b.mode!=='adopt'&&b.mode!=='revert') process.exit(1)\" && test -n \"$(git -C /home/cayleb/Work/scratch/openro-v1.51.0 status --porcelain -- src/swarm_default.rs src/server.rs frontend/src/App.tsx frontend/src/app/SwarmBoard.tsx)\"",
+      "passes": false,
+      "criteria": "baseline.json records mode=adopt (or revert) and the four file hashes; at integration the same four files have no NEW diff beyond the frozen baseline"
+    },
+    {
+      "id": "G0",
+      "desc": "Lead-only integration compile after builders, before gates",
+      "check": "cd /home/cayleb/Work/scratch/openro-v1.51.0 && cargo check --all-targets --offline",
+      "passes": false
+    },
+    {
+      "id": "G1",
+      "desc": "cargo test 2/2",
+      "check": "cd /home/cayleb/Work/scratch/openro-v1.51.0 && cargo test --offline",
+      "passes": false,
+      "criteria": "exit 0; both test targets pass (2/2); no failing tests; baseline ~100 suites/865 tests does not regress"
+    },
+    {
+      "id": "G2",
+      "desc": "cargo xwin check",
+      "check": "cd /home/cayleb/Work/scratch/openro-v1.51.0 && cargo xwin check --target x86_64-pc-windows-msvc --locked --offline",
+      "passes": false,
+      "criteria": "exit 0, no compile errors under Windows target"
+    },
+    {
+      "id": "G3",
+      "desc": "npm run check:ui 2/2",
+      "check": "cd /home/cayleb/Work/scratch/openro-v1.51.0/frontend && npm run check:ui",
+      "passes": false,
+      "criteria": "exit 0; gate pass==total with total>=302; replay 17/17"
+    },
+    {
+      "id": "G4",
+      "desc": "Hallmark sloplint 0 FAIL / 0 REFLEX / 0 WARN",
+      "check": "cd /home/cayleb/Work/scratch/openro-v1.51.0/.hallmark-run && CHROME_PATH=$(node -p \"require('/home/cayleb/Work/scratch/openro-v1.51.0/frontend/node_modules/playwright-core').chromium.executablePath()\") node ~/.agents/skills/hallmark/scripts/sloplint.mjs /home/cayleb/Work/scratch/openro-v1.51.0/frontend/src --scope app --url \"$FIXTURE_BASE\" --json",
+      "passes": false,
+      "criteria": "0 FAIL, 0 REFLEX, 0 WARN in JSON output; FIXTURE_BASE from frontend/e2e/fixture.mjs start()"
+    },
+    {
+      "id": "G5",
+      "desc": "Parity script untouched",
+      "check": "test -z \"$(git -C /home/cayleb/Work/scratch/openro-v1.51.0 diff -- src/bin/asset_forge_parity.py)\"",
+      "passes": false
+    }
+  ],
+  "ownership": {
+    "lead_only_shared": [
+      "Cargo.toml",
+      "Cargo.lock",
+      "build.rs",
+      "src/lib.rs",
+      "src/main.rs",
+      "src/server.rs",
+      "src/sse.rs",
+      "src/teamwork.rs",
+      "src/agent.rs",
+      "frontend/package.json",
+      "frontend/package-lock.json",
+      "frontend/tsconfig.json",
+      "frontend/vite.config.ts",
+      "frontend/index.html",
+      "frontend/src/main.tsx",
+      "frontend/src/App.tsx",
+      "frontend/src/index.css",
+      "frontend/src/theme.css",
+      "frontend/src/tokens.css",
+      "frontend/src/fonts.css",
+      "frontend/src/motion.ts",
+      "frontend/src/components/**",
+      "frontend/src/app/data.ts",
+      "frontend/src/app/ship/api.ts",
+      "frontend/src/app/ship/useShip.ts",
+      "frontend/src/app/shell/**",
+      "frontend/src/app/teamwork/**",
+      "frontend/src/app/viewport/**",
+      "frontend/src/app/SwarmBoard.tsx",
+      "frontend/src/app/SwarmWorkspacePanel.tsx",
+      "frontend/src/app/SwarmSidebarFeed.tsx",
+      "frontend/src/app/AdaptiveAgentCards.tsx",
+      "frontend/src/app/AgentRunsPanel.tsx",
+      "frontend/src/app/Thread.tsx",
+      "frontend/src/app/Blueprints.tsx",
+      "frontend/src/app/PlaceIdAnalyzerPanel.tsx",
+      "frontend/src/app/SettingsDialog.tsx",
+      "frontend/src/app/StartupWizard.tsx",
+      "frontend/src/app/CommandPalette.tsx",
+      "frontend/e2e/**",
+      "frontend/scripts/**",
+      "frontend/dist/**",
+      "frontend/web-engine/**",
+      "frontend/DESIGN.md",
+      "tests/** (all pre-existing test files)",
+      "verify/**",
+      ".loop/**",
+      ".harness/**",
+      "README.md",
+      "CHANGELOG.md",
+      "docs/**",
+      "cases.mjs",
+      "taste-packs/**",
+      "assets/**"
+    ],
+    "A": [
+      "src/activity_capture.rs (new; reads crate::swarm_default types, does not redefine them)",
+      "frontend/src/app/activity/** (new: AgentActivityFeed.tsx, ToolActivityRow.tsx, ModelCallBadge.tsx, useAgentActivity.ts)",
+      "tests/v151_agent_activity.rs (new)"
+    ],
+    "B": [
+      "src/blueprint_engine.rs (new)",
+      "src/blueprint_components.luau (new)",
+      "frontend/src/app/BlueprintEnginePanel.tsx (new)",
+      "tests/v151_blueprint_engine.rs (new)"
+    ],
+    "C": [
+      "src/reliability.rs (new)",
+      "src/model.rs",
+      "src/opencloud.rs",
+      "src/projects.rs",
+      "src/project_api.rs",
+      "src/creator_hub.rs",
+      "src/studio_embed.rs",
+      "tests/v151_reliability.rs (new)"
+    ]
+  },
+  "frozen_signatures": {
+    "A_rust": "src/activity_capture.rs uses crate::swarm_default::{AgentActivity, ActivityStep, ActiveModelCall}; pub fn step_from_tool_call(at_ms:u64, tool:&str, target:Option<&str>, summary:&str, ok:bool) -> ActivityStep; pub fn model_call_state(model_id:&str, turn:u64, streaming:bool, in_flight:bool, started_at_ms:u64) -> ActiveModelCall; pub fn stalled_activity(agent_id:&str, now_ms:u64, stale_after_ms:u64) -> bool. NO new AgentActivityHub and NO duplicate event type.",
+    "A_ts": "Reuse types already in frontend/src/app/SwarmBoard.tsx: AgentActivity, ActivityStep, ActiveModelCall, SwarmBoardSnapshot.activity. New components import type { AgentActivity, AgentActivityStep } from '../SwarmBoard' (lead may add an exported alias). No new ActivityTypes.ts.",
+    "B_rust": "src/blueprint_engine.rs: pub const BLUEPRINT_COMPONENT_SCHEMA: &str = 'openro-blueprint-component/v1'; pub fn compile_component_blueprint(body:&serde_json::Value) -> Result<serde_json::Value, String>; pub fn route_blueprint(method:&str, path:&str, body:&serde_json::Value) -> Option<serde_json::Value> // POST /api/blueprint/compile, GET /api/blueprint/schema",
+    "C_rust": "src/reliability.rs: pub enum FailureClass { TerminalAuth, RetryableTransient, Permanent }; pub fn classify_http_failure(status:u16, body:&str) -> FailureClass; pub fn validate_project_id_binding(project_id:&str, universe_id:Option<u64>, place_id:Option<u64>) -> Result<(), String>; pub fn should_auto_attach(status:&serde_json::Value) -> bool; pub fn first_pass_taste_brief(dossier:&str, user_brief:&str) -> String"
+  },
+  "verify_cmd": "cd /home/cayleb/Work/scratch/openro-v1.51.0 && cargo check --all-targets --offline && cargo test --offline && cargo xwin check --target x86_64-pc-windows-msvc --locked --offline && (cd frontend && npm run check:ui) && test -z \"$(git -C /home/cayleb/Work/scratch/openro-v1.51.0 diff -- src/bin/asset_forge_parity.py)\" && test \"$(cd /home/cayleb/Work/projects/open-ro && find . -path ./.git -prune -o -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)\" = \"$(node -p \"require('/home/cayleb/Work/scratch/openro-v1.51.0/.harness/baseline.json').open_ro_sha256\")\"",
+  "preexisting_state": {
+    "detected": true,
+    "note": "Contrary to the 'clean base' handoff, four lead-only shared files were already modified at 20:51-20:52 by another process. The edits are a coherent PARTIAL live-activity implementation, not garbage; do not blindly revert.",
+    "files": [
+      "src/swarm_default.rs",
+      "src/server.rs",
+      "frontend/src/App.tsx",
+      "frontend/src/app/SwarmBoard.tsx"
+    ],
+    "diffstat": "4 files, 178 insertions; swarm_default.rs +140, SwarmBoard.tsx +31, server.rs +6, App.tsx +1",
+    "observed_shape": "Rust: AgentActivity / ActivityStep / ActiveModelCall structs + activity_from_teamwork_detail(detail, now_ms) in src/swarm_default.rs, wired from mirror_teamwork_posts in src/server.rs:11824. TS: matching AgentActivity / ActivityStep / ActiveModelCall types in SwarmBoard.tsx and activity:[] on SwarmBoardSnapshot, normalized in App.tsx:338.",
+    "gap": "No rendering components consume the activity rows yet; no tool/model-call capture at teamwork.rs:3060 or agent.rs invoke path; no stall badge.",
+    "decision": "ADOPT as lead-owned baseline (recommended, ponytail: reuse existing types). Re-scope Worker A to EXTEND this shape, not add a parallel AgentActivityHub. Record mode='adopt' plus the four blob hashes in .harness/baseline.json before fan-out; re-check git status at integration to catch concurrent writes."
+  }
+}

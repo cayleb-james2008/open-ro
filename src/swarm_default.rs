@@ -165,6 +165,71 @@ pub struct SwarmState {
     /// Last mirrored Teamwork board seq, so every real worker post appears exactly once.
     #[serde(default)]
     pub team_last_seq: u64,
+    /// Mirrored per-agent tool-level activity from the bound Teamwork run.
+    #[serde(default)]
+    pub activity: Vec<AgentActivity>,
+}
+
+/// One concrete tool/model step in an agent's rolling activity ring buffer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ActivityStep {
+    pub at_ms: u64,
+    pub kind: String,
+    pub tool: String,
+    pub target: String,
+    pub summary: String,
+    pub ok: bool,
+}
+
+impl Default for ActivityStep {
+    fn default() -> Self {
+        Self { at_ms: 0, kind: String::new(), tool: String::new(), target: String::new(), summary: String::new(), ok: true }
+    }
+}
+
+/// A live or in-flight model call for one agent (visibility when work is in flight).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ActiveModelCall {
+    pub model_id: String,
+    pub turn: u64,
+    pub streaming: bool,
+    pub in_flight: bool,
+    pub started_at_ms: u64,
+}
+
+impl Default for ActiveModelCall {
+    fn default() -> Self {
+        Self { model_id: String::new(), turn: 0, streaming: false, in_flight: false, started_at_ms: 0 }
+    }
+}
+
+/// Antigravity-grade per-agent tool-level live activity.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentActivity {
+    pub agent_id: String,
+    pub role: String,
+    pub state: String,
+    pub current_tool: String,
+    pub target_path_or_arg: String,
+    pub last_action_summary: String,
+    pub started_at_ms: u64,
+    pub elapsed_ms: u64,
+    pub active_model_call: Option<ActiveModelCall>,
+    pub steps: Vec<ActivityStep>,
+}
+
+impl Default for AgentActivity {
+    fn default() -> Self {
+        Self {
+            agent_id: String::new(), role: String::new(), state: "sleeping".to_string(),
+            current_tool: String::new(), target_path_or_arg: String::new(),
+            last_action_summary: String::new(), started_at_ms: 0, elapsed_ms: 0,
+            active_model_call: None, steps: Vec::new(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -177,6 +242,9 @@ pub struct BoardSnapshot {
     pub roster: Vec<Member>,
     pub dissolved: bool,
     pub dissolution: Option<DissolutionSummary>,
+    /// Live per-agent tool-level activity, mirrored from the bound Teamwork run.
+    #[serde(default)]
+    pub activity: Vec<AgentActivity>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -508,6 +576,7 @@ pub fn plan_to_state(plan: SwarmPlan) -> Result<SwarmState, SwarmError> {
         dissolution: None,
         team_run_id: None,
         team_last_seq: 0,
+        activity: Vec::new(),
     };
     let goal = state.plan.goal.clone();
     let director = state.plan.director.clone();
@@ -759,6 +828,77 @@ pub fn dissolve_if_complete(state: &mut SwarmState) -> Option<DissolutionSummary
     Some(summary)
 }
 
+/// Map a Teamwork GET detail payload onto pure, UI-ready activity rows.
+/// `now_ms` is supplied by the caller so this module stays clock-free and testable.
+pub fn activity_from_teamwork_detail(detail: &serde_json::Value, now_ms: u64) -> Vec<AgentActivity> {
+    use serde_json::Value;
+    let Some(roster) = detail.get("roster").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    roster
+        .iter()
+        .map(|a| {
+            let state_raw = a.get("state").and_then(Value::as_str).unwrap_or("waiting");
+            let tool = a.get("current_tool").and_then(Value::as_str).unwrap_or("").to_string();
+            let killed = a.get("killed").and_then(Value::as_bool).unwrap_or(false);
+            let state = if state_raw == "retrying" {
+                "retrying"
+            } else if state_raw == "stopped" || killed {
+                "stopped"
+            } else if state_raw == "done" {
+                "done"
+            } else if !tool.is_empty() {
+                "running_tool"
+            } else if state_raw == "waiting" {
+                "waiting_verifier"
+            } else {
+                "thinking"
+            };
+            let started_at_ms = a.get("current_started_ms").and_then(Value::as_u64).unwrap_or(0);
+            let active_model_call = a.get("active_model_call").and_then(|v| {
+                if v.is_null() || !v.is_object() {
+                    return None;
+                }
+                Some(ActiveModelCall {
+                    model_id: v.get("model_id").and_then(Value::as_str).unwrap_or("").to_string(),
+                    turn: v.get("turn").and_then(Value::as_u64).unwrap_or(0),
+                    streaming: v.get("streaming").and_then(Value::as_bool).unwrap_or(false),
+                    in_flight: v.get("in_flight").and_then(Value::as_bool).unwrap_or(false),
+                    started_at_ms: v.get("started_at_ms").and_then(Value::as_u64).unwrap_or(0),
+                })
+            });
+            let steps = a
+                .get("recent_steps")
+                .and_then(Value::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .map(|s| ActivityStep {
+                            at_ms: s.get("at_ms").and_then(Value::as_u64).unwrap_or(0),
+                            kind: s.get("kind").and_then(Value::as_str).unwrap_or("").to_string(),
+                            tool: s.get("tool").and_then(Value::as_str).unwrap_or("").to_string(),
+                            target: s.get("target").and_then(Value::as_str).unwrap_or("").to_string(),
+                            summary: s.get("summary").and_then(Value::as_str).unwrap_or("").to_string(),
+                            ok: s.get("ok").and_then(Value::as_bool).unwrap_or(true),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            AgentActivity {
+                agent_id: a.get("name").and_then(Value::as_str).unwrap_or("worker").to_string(),
+                role: a.get("role").and_then(Value::as_str).unwrap_or("").to_string(),
+                state: state.to_string(),
+                current_tool: tool,
+                target_path_or_arg: a.get("current_target").and_then(Value::as_str).unwrap_or("").to_string(),
+                last_action_summary: a.get("current_summary").and_then(Value::as_str).unwrap_or("").to_string(),
+                started_at_ms,
+                elapsed_ms: if started_at_ms == 0 { 0 } else { now_ms.saturating_sub(started_at_ms) },
+                active_model_call,
+                steps,
+            }
+        })
+        .collect()
+}
+
 /// Single public board snapshot for REST responses and SSE payloads.
 pub fn board_snapshot(state: &SwarmState) -> BoardSnapshot {
     BoardSnapshot {
@@ -770,5 +910,86 @@ pub fn board_snapshot(state: &SwarmState) -> BoardSnapshot {
         roster: state.plan.roster.clone(),
         dissolved: state.dissolved,
         dissolution: state.dissolution.clone(),
+        activity: state.activity.clone(),
     }
 }
+
+#[cfg(test)]
+mod v151_activity_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn detail() -> serde_json::Value {
+        json!({
+            "roster": [{
+                "name": "coder-1",
+                "role": "Coder",
+                "state": "working",
+                "killed": false,
+                "current_tool": "write_file",
+                "current_target": "src/client/UiKit.luau",
+                "current_summary": "Applying UiKit signature moves",
+                "current_started_ms": 900,
+                "active_model_call": {
+                    "model_id": "hy4-flash-free", "turn": 7,
+                    "streaming": true, "in_flight": true, "started_at_ms": 950
+                },
+                "recent_steps": [
+                    {"at_ms": 800, "kind": "tool_call", "tool": "run_gate", "target": "scripts/gate.sh", "summary": "Running gate", "ok": true},
+                    {"at_ms": 850, "kind": "tool_result", "tool": "run_gate", "target": "scripts/gate.sh", "summary": "gate exit 0", "ok": true}
+                ]
+            }]
+        })
+    }
+
+    #[test]
+    fn activity_mapping_exposes_tool_target_state_and_live_model() {
+        let rows = activity_from_teamwork_detail(&detail(), 1000);
+        assert_eq!(rows.len(), 1);
+        let a = &rows[0];
+        assert_eq!(a.agent_id, "coder-1");
+        assert_eq!(a.role, "Coder");
+        assert_eq!(a.state, "running_tool");
+        assert_eq!(a.current_tool, "write_file");
+        assert_eq!(a.target_path_or_arg, "src/client/UiKit.luau");
+        assert_eq!(a.last_action_summary, "Applying UiKit signature moves");
+        assert_eq!(a.elapsed_ms, 100);
+        let m = a.active_model_call.as_ref().expect("live model call");
+        assert_eq!(m.model_id, "hy4-flash-free");
+        assert_eq!(m.turn, 7);
+        assert!(m.streaming && m.in_flight);
+        assert_eq!(a.steps.len(), 2);
+        assert_eq!(a.steps[0].tool, "run_gate");
+    }
+
+    #[test]
+    fn planted_bug_wrong_field_name_yields_idle_not_live() {
+        // If a builder renames the current_tool field, the UI must fall back to idle, never a fake tool.
+        let mut d = detail();
+        d["roster"][0].as_object_mut().unwrap().remove("current_tool");
+        d["roster"][0]["tool"] = json!("write_file");
+        let rows = activity_from_teamwork_detail(&d, 1000);
+        assert_eq!(rows[0].current_tool, "");
+        assert_eq!(rows[0].state, "thinking");
+    }
+
+    #[test]
+    fn retrying_and_stopped_states_are_preserved() {
+        let mut d = detail();
+        d["roster"][0]["state"] = json!("retrying");
+        assert_eq!(activity_from_teamwork_detail(&d, 1000)[0].state, "retrying");
+        d["roster"][0]["state"] = json!("working");
+        d["roster"][0]["killed"] = json!(true);
+        assert_eq!(activity_from_teamwork_detail(&d, 1000)[0].state, "stopped");
+    }
+
+    #[test]
+    fn board_snapshot_carries_activity() {
+        let mut state = plan_to_state(plan_from_chat("build a small fix")).unwrap();
+        state.activity = activity_from_teamwork_detail(&detail(), 1000);
+        let snap = board_snapshot(&state);
+        assert_eq!(snap.activity.len(), 1);
+        assert_eq!(snap.activity[0].current_tool, "write_file");
+    }
+}
+

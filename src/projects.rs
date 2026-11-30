@@ -528,6 +528,7 @@ impl ProjectStore {
             "universeId": universe, "placeId": place, "clean_room": true, "products": [],
             "assets": { "lockFile": "assets.lock.json", "authorised": [] }
         });
+        reject_duplicate_project_ids(self, &dir, universe, place, false)?;
         write_manifest(&dir, &manifest)?;
         git_init(&dir).map_err(|e| format!("git init: {e}"))?;
         let dir = dir.canonicalize().map_err(|e| e.to_string())?;
@@ -541,6 +542,50 @@ impl ProjectStore {
     }
 }
 
+/// A read-only store view over one workspace root. Used by callers (e.g.
+/// Creator Hub) that have a project path but no shared ProjectStore.
+pub fn scan_root(root: &Path) -> ProjectStore {
+    ProjectStore {
+        roots: vec![root.to_path_buf()],
+        ..Default::default()
+    }
+}
+
+/// Fail-closed guard: a Universe or Place ID already bound to a DIFFERENT
+/// local project may not be written into `target_dir` unless `force` is set.
+/// Reads only manifests from `list()`, so off-limits IDs already owned by
+/// their existing projects are never silently reused. Errors name the
+/// conflicting project slug and ID, never a credential value.
+pub fn reject_duplicate_project_ids(
+    store: &ProjectStore,
+    target_dir: &Path,
+    universe: Option<u64>,
+    place: Option<u64>,
+    force: bool,
+) -> Result<(), String> {
+    if force || (universe.is_none() && place.is_none()) {
+        return Ok(());
+    }
+    let target = target_dir.canonicalize().unwrap_or_else(|_| target_dir.to_path_buf());
+    for r in store.list() {
+        if r.dir.canonicalize().unwrap_or_else(|_| r.dir.clone()) == target {
+            continue;
+        }
+        let Ok(Some(m)) = read_manifest_file(&r.dir) else { continue };
+        for (key, candidate) in [("universeId", universe), ("placeId", place)] {
+            let Some(id) = candidate else { continue };
+            let bound = m.get(key).and_then(Value::as_u64)
+                .or_else(|| m.get(key).and_then(Value::as_str).and_then(|s| s.trim().parse::<u64>().ok()));
+            if bound == Some(id) {
+                return Err(format!(
+                    "{key} {id} is already bound to project '{}'; pass force:true to override",
+                    r.id
+                ));
+            }
+        }
+    }
+    Ok(())
+}
 // ----------------------------------------------------------------- manifest
 
 pub fn read_manifest_file(dir: &Path) -> Result<Option<Value>, String> {

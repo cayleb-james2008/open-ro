@@ -45,6 +45,14 @@ export function toolLabel(tool: AgentToolId): string {
 /** Auto-pick the tool an agent is using from its latest board step, brief, or role. */
 export function detectAgentTool(snapshot: SwarmBoardSnapshot | null, member: string | null): AgentToolId {
   if (!member) return "sober";
+  // Real activity wins: the viewport's tool prop is derived from this function in App.
+  const activity = snapshot?.activity.find((a) => a.agent_id === member);
+  if (activity?.current_tool) {
+    const toolText = (activity.current_tool + " " + activity.target_path_or_arg + " " + activity.last_action_summary).toLowerCase();
+    if (/blender|forge|mesh|turntable|glb|sculpt/.test(toolText)) return "blender";
+    if (/studio|vinegar|luau|\.lua|mcp|workspace|script/.test(toolText)) return "studio";
+    if (/sober|playtest|client/.test(toolText)) return "sober";
+  }
   const posts = [...(snapshot?.posts ?? [])].reverse().filter((p) => p.author === member);
   const brief = snapshot?.briefs.find((b) => b.owner === member);
   const rosterMember = snapshot?.roster.find((m) => m.name === member);
@@ -186,7 +194,7 @@ export function AgentToolViewport({
   const forgeActive = Boolean(forgeStatus?.stage && forgeStatus.stage !== "idle");
 
   return (
-    <div className="flex min-h-0 flex-col">
+    <div className="flex min-h-0 flex-col" data-agent-tool={tool}>
       <div
         role="tablist"
         aria-label="Agent tool live view"

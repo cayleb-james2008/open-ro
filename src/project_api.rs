@@ -352,6 +352,14 @@ fn dispatch(shared: &Arc<Shared>, method: &str, segs: &[&str], query: &str, body
             let allow_price_approval = patch.get("actor").and_then(|v| v.as_str()) != Some("agent");
             let merged = projects::merge_manifest_for_actor(&current, &patch, allow_price_approval)
                 .map_err(Reply::bad)?;
+            {
+                let store = shared.projects.lock().unwrap();
+                let universe = projects::body_id(&merged, "universeId").unwrap_or(None);
+                let place = projects::body_id(&merged, "placeId").unwrap_or(None);
+                let force = patch.get("force").and_then(Value::as_bool).unwrap_or(false);
+                projects::reject_duplicate_project_ids(&store, &r.dir, universe, place, force)
+                    .map_err(Reply::bad)?;
+            }
             projects::write_manifest(&r.dir, &merged).map_err(|e| Reply::err("500 Internal Server Error", e))?;
             Ok(Reply::ok(json!({ "manifest": merged })))
         }

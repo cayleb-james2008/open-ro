@@ -1132,6 +1132,57 @@ try {
     });
   }
 
+  // v1.51.0 — deterministic, real-shaped per-agent activity injected into the real
+  // board response. The UI still reads the same normalizeSwarmBoard path as production.
+  let activityPhase = 1;
+  let injectedAgent = "";
+  const activityPayload = (board) => {
+    const roster = board?.roster ?? [];
+    const agent = roster.find((m) => m.name && m.name !== board.director && !/verifier|tester/i.test(m.role || ""))?.name
+      || roster.find((m) => m.name && m.name !== board.director)?.name
+      || roster[0]?.name
+      || "worker";
+    injectedAgent = agent;
+    const phase1 = activityPhase === 1;
+    const now = Date.now();
+    return [{
+      agent_id: agent,
+      role: phase1 ? "Coder" : "Verifier",
+      state: phase1 ? "running_tool" : "waiting_verifier",
+      current_tool: phase1 ? "write_file" : "forge_mesh",
+      target_path_or_arg: phase1 ? "src/client/UiKit.luau" : "assets/hero.glb",
+      last_action_summary: phase1 ? "Applying UiKit signature moves" : "Polishing forged hero mesh",
+      started_at_ms: now - 4000,
+      elapsed_ms: phase1 ? 4200 : 60000,
+      active_model_call: {
+        model_id: phase1 ? "claude-sonnet-4-5" : "gpt-5.2",
+        turn: phase1 ? 7 : 8,
+        streaming: phase1,
+        in_flight: phase1,
+        started_at_ms: now - 4000,
+      },
+      steps: [
+        { at_ms: now - 90000, kind: "tool_call", tool: "read_file", target: "src/client/UiKit.luau", summary: "Read existing UI kit", ok: true },
+        { at_ms: now - 80000, kind: "tool_result", tool: "read_file", target: "src/client/UiKit.luau", summary: "128 lines read", ok: true },
+        { at_ms: now - 70000, kind: "tool_call", tool: "shell", target: "cargo check --offline", summary: "Check backend compile", ok: true },
+        { at_ms: now - 60000, kind: "tool_call", tool: "write_file", target: "src/client/UiKit.luau", summary: "Apply signature moves", ok: true },
+        { at_ms: now - 50000, kind: "tool_result", tool: "run_gate", target: "scripts/gate.sh", summary: "Gate failed on lint", ok: false },
+        { at_ms: now - 40000, kind: "tool_result", tool: "run_gate", target: "scripts/gate.sh", summary: "Gate exit 0 after fix", ok: true },
+      ],
+    }];
+  };
+  const boardRoute = /\/api\/swarm\/default\/board(?:\?|$)/;
+  await p.route(boardRoute, async (route) => {
+    const response = await route.fetch();
+    try {
+      const json = await response.json();
+      if (json?.board && typeof json.board === "object") json.board.activity = activityPayload(json.board);
+      await route.fulfill({ response, json });
+    } catch {
+      await route.fulfill({ response, body: await response.text() });
+    }
+  });
+
   // Swarm is the default execution model: a chat task plans a run and opens the one public board.
   await p.locator("#composer-input").fill("/swarm Build a checkpoint obby with coins");
   await p.locator('button[aria-label="Send"]').click();
@@ -1241,6 +1292,114 @@ try {
   await p.locator('button[aria-label="Back to the swarm"]').click();
   await p.locator("[data-swarm-board]").waitFor({ state: "visible", timeout: 5000 });
   check("Back to the swarm returns to Swarm board", await p.locator("[data-swarm-board]").isVisible());
+
+  // v1.51.0 — the owner must see who is doing what, on which tool/file, with a live model call.
+  await p.getByRole("tab", { name: /^Overview/ }).first().click();
+  const overviewActivity = await p.evaluate(() => [...document.querySelectorAll('[role="tabpanel"]:not([hidden]) [data-activity-row]')].map((r) => ({
+    tool: r.getAttribute("data-activity-tool"),
+    state: r.getAttribute("data-activity-state"),
+    model: r.getAttribute("data-activity-model"),
+    text: r.textContent || "",
+  })));
+  check(
+    "Swarm Overview shows each agent's live tool, state and model",
+    overviewActivity.some((r) => r.tool === "write_file" && r.state === "running_tool" && r.model === "claude-sonnet-4-5" && r.text.includes("UiKit.luau")),
+    JSON.stringify(overviewActivity),
+  );
+
+  await p.getByRole("tab", { name: /^Members/ }).first().click();
+  const memberActivity = await p.evaluate(() => {
+    const row = [...document.querySelectorAll('[role="tabpanel"]:not([hidden]) [data-activity-row]')]
+      .find((r) => r.getAttribute("data-activity-model") === "claude-sonnet-4-5");
+    return row ? { tool: row.getAttribute("data-activity-tool"), state: row.getAttribute("data-activity-state"), text: row.textContent || "" } : null;
+  });
+  check(
+    "Members now-doing line uses the real model instead of the old fixed label",
+    Boolean(memberActivity && memberActivity.text.includes("claude-sonnet-4-5") && !memberActivity.text.includes("hy4-flash-free")),
+    JSON.stringify(memberActivity),
+  );
+
+  await p.getByRole("tab", { name: /^Graph/ }).first().click();
+  const graphActivity = await p.evaluate(() => [...document.querySelectorAll('[role="tabpanel"]:not([hidden]) [data-activity-row]')].map((r) => r.textContent || ""));
+  check(
+    "Graph shrine cards show the watched agent's live tool line",
+    graphActivity.some((t) => t.includes("write_file") && t.includes("Using tool")),
+    JSON.stringify(graphActivity),
+  );
+
+  await p.getByRole("button", { name: "Live view", exact: true }).first().click();
+  await p.locator('[data-live-steps] button[aria-label="Follow ' + injectedAgent + '"]').first().click();
+  const header = await p.evaluate(() => {
+    const el = document.querySelector("[data-agent-live-header]");
+    if (!el) return null;
+    return {
+      tool: el.getAttribute("data-live-tool"),
+      target: el.getAttribute("data-live-target"),
+      state: el.getAttribute("data-live-activity-state"),
+      model: el.getAttribute("data-live-model"),
+      status: el.getAttribute("data-live-status"),
+      text: el.innerText,
+    };
+  });
+  check(
+    "Live header shows the watched agent's real tool, target, state and model",
+    Boolean(header && header.tool === "write_file" && header.target === "src/client/UiKit.luau" && header.state === "running_tool" && header.model === "claude-sonnet-4-5" && header.text.includes("UiKit.luau")),
+    JSON.stringify(header),
+  );
+  check(
+    "Live header marks an in-flight model call as LIVE",
+    Boolean(header && header.status === "LIVE" && header.text.includes("LIVE")),
+    JSON.stringify(header && { status: header.status, text: header.text }),
+  );
+  const ring = await p.evaluate(() => [...document.querySelectorAll("[data-live-ring] > li[data-live-step]")].map((li) => ({
+    tool: li.getAttribute("data-live-tool"),
+    target: li.getAttribute("data-live-target"),
+    ok: li.getAttribute("data-live-ok"),
+    text: li.textContent || "",
+  })));
+  check(
+    "Live view rolls the last concrete tool steps with target, result and time",
+    ring.length >= 5 && ring[0].tool === "run_gate" && ring[0].text.includes("Gate exit 0") && ring.some((s) => s.ok === "false"),
+    JSON.stringify(ring),
+  );
+
+  activityPhase = 2;
+  await p.locator('[aria-label="Studio workbench tab"] button').filter({ hasText: "Swarm" }).first().click();
+  await p.getByRole("tab", { name: /^Overview/ }).first().click();
+  await p.getByRole("button", { name: "Check progress" }).first().click();
+  await p.locator('[data-swarm-board] [data-activity-row][data-activity-tool="forge_mesh"]').first().waitFor({ state: "visible", timeout: 8000 });
+  await p.getByRole("button", { name: "Live view", exact: true }).first().click();
+  await p.waitForFunction(
+    () => document.querySelector("[data-agent-live-header]")?.getAttribute("data-live-tool") === "forge_mesh",
+    null,
+    { timeout: 8000 },
+  );
+  const switched = await p.evaluate(() => {
+    const h = document.querySelector("[data-agent-live-header]");
+    const vp = document.querySelector("[data-agent-tool]");
+    return {
+      state: h?.getAttribute("data-live-activity-state"),
+      status: h?.getAttribute("data-live-status"),
+      model: h?.getAttribute("data-live-model"),
+      tool: vp?.getAttribute("data-agent-tool"),
+      panel: document.querySelector("[data-agent-tool-panel]")?.getAttribute("data-agent-tool-panel"),
+    };
+  });
+  check(
+    "Switching injected state and tool updates Swarm and Live DOM",
+    switched.state === "waiting_verifier" && switched.status === "STALLED" && switched.model === "gpt-5.2" && switched.tool === "blender" && switched.panel === "blender",
+    JSON.stringify(switched),
+  );
+  const selectedToolTab = await p.locator('[role="tablist"][aria-label="Agent tool live view"] [role="tab"][aria-selected="true"]').innerText();
+  check(
+    "Agent tool viewport follows the real active tool from activity",
+    selectedToolTab.includes("Blender") && await p.locator('[data-agent-tool-panel="blender"]').isVisible(),
+    "selected=" + selectedToolTab.trim(),
+  );
+
+  await p.unroute(boardRoute);
+  await p.locator('button[aria-label="Back to the swarm"]').click();
+  await p.locator("[data-swarm-board]").waitFor({ state: "visible", timeout: 5000 });
 
   await assertLayoutInvariants(p, "1440x900 Light Swarm board");
   await setThemeViaSettings(p, "dark");

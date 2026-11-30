@@ -620,6 +620,17 @@ pub fn setup(ctx: &Ctx, project_root: Option<&Path>, body: &Value) -> Result<Val
 
     if let Some(root) = project_root {
         if resolved_uid.is_some() || resolved_pid.is_some() {
+            // Fail-closed isolation: an ID already bound to a different local
+            // project is refused unless the owner explicitly passes force:true.
+            let mut scan = crate::projects::ProjectStore::load(None);
+            if let Some(parent) = root.parent() {
+                scan.roots.push(parent.to_path_buf());
+            }
+            let uid_num = resolved_uid.as_deref().and_then(|s| s.parse::<u64>().ok());
+            let pid_num = resolved_pid.as_deref().and_then(|s| s.parse::<u64>().ok());
+            let force = body.get("force").and_then(Value::as_bool).unwrap_or(false);
+            crate::projects::reject_duplicate_project_ids(&scan, root, uid_num, pid_num, force)
+                .map_err(|msg| Oc { status: 409, msg })?;
             opencloud::update_manifest(root, |m| {
                 if let Some(ref uid) = resolved_uid {
                     m.insert("universeId".into(), json_id_value(uid));

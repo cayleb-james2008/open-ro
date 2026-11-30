@@ -252,6 +252,7 @@ RESEARCH, ART, 3D, AUDIO & UPLOAD TOOLS:\n\
 - {{\"tool\": \"skills_search\", \"args\": {{\"query\": \"roblox\", \"limit\": 20}}}} / {{\"tool\": \"skills_read\", \"args\": {{\"path\": \"roblox/roblox-luau/SKILL.md\", \"max_chars\": 8000}}}} discovers & reads OSS skill packs on demand\n\
 - {{\"tool\": \"web_search\", \"args\": {{\"query\": \"...\", \"limit\": 5}}}} and {{\"tool\": \"web_fetch\", \"args\": {{\"url\": \"https://...\"}}}} read-only public web research\n\
 - {{\"tool\": \"reference_search\", \"args\": {{\"query\": \"...\", \"character\": \"...\", \"show\": \"...\"}}}} gathers action reference shots into gitignored art/references/\n\
+- {{\"tool\": \"component_blueprint\", \"args\": {{\"place_id\": \"...\", \"notes\": \"...\"}}}} clean-room reference teardown -> original modular Luau component specs in ops/reference/component-blueprint.json; never copies code or assets\n\
 - {{\"tool\": \"art_generate\", \"args\": {{\"prompt\": \"single-line eye-level three-quarter prompt\", \"out_path\": \"art/cards/x/art.png\", \"references\": [\"art/references/...\"]}}}} generates art (ChatGPT shared browser default; never Higgsfield)\n\
 - {{\"tool\": \"image_process\", \"args\": {{\"input\": \"...\", \"output\": \"...\", \"ops\": [...]}}}} crops/resizes/composites/removes background on PNGs\n\
 - {{\"tool\": \"art_pack_card\", \"args\": {{\"card_id\": \"...\"}}}} packs card art/icon/full variants + contact sheet\n\
@@ -542,6 +543,8 @@ pub struct AgentHooks {
     pub project_run_lune: Option<HookFn>,
     pub sandbox_playtest: Option<HookFn>,
     pub reference_search: Option<HookFn>,
+    /// v1.51.0 clean-room reference -> modular Luau component blueprint generator.
+    pub component_blueprint: Option<HookFn>,
     pub art_generate: Option<HookFn>,
     pub image_process: Option<HookFn>,
     pub art_pack_card: Option<HookFn>,
@@ -4954,6 +4957,15 @@ impl Agent {
                 transcript.push(format!("tool reference_search -> {text}"));
                 Ok(format!("tool_result: reference_search: {text}"))
             }
+            "component_blueprint" => {
+                let hook = self.hooks.component_blueprint.as_ref().ok_or(
+                    "component_blueprint tool is not connected on this server instance yet (needs project hook).",
+                )?;
+                let res = hook(args)?;
+                let text = res.to_string();
+                transcript.push(format!("tool component_blueprint -> {text}"));
+                Ok(format!("tool_result: component_blueprint: {text}"))
+            }
             "art_generate" => {
                 let hook = self.hooks.art_generate.as_ref().ok_or(
                     "art_generate tool is not connected on this server instance yet (needs openro-assets hook).",
@@ -6665,6 +6677,7 @@ fn is_read_only_tool(tool: &str) -> bool {
             | "web_fetch"
             | "web_search"
             | "reference_search"
+            | "component_blueprint"
             | "adapter_list"
             | "evidence_list"
             | "unknowns_list"

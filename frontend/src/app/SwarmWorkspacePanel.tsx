@@ -3,7 +3,7 @@ import { ChevronDown, CircleCheck, Play, Radio, Search } from "lucide-react";
 import { Spinner } from "@/components/ui";
 import { Button } from "@/components/ui/button";
 import { Pill } from "@/components/kibo-ui/pill";
-import { humanizeSwarmPost, type SwarmBoardSnapshot, type SwarmMember, type SwarmPost } from "./SwarmBoard";
+import { humanizeSwarmPost, type AgentActivity, type SwarmBoardSnapshot, type SwarmMember, type SwarmPost } from "./SwarmBoard";
 import { call } from "./ship/api";
 
 export type SwarmWorkspacePanelProps = {
@@ -46,6 +46,47 @@ const ACQUIRE_LABEL: Record<AcquirePhase, string> = {
   ready: "Ready",
   rejected: "Rejected",
 };
+
+const ACTIVITY_STATE_LABEL: Record<AgentActivity["state"], string> = {
+  thinking: "Thinking",
+  running_tool: "Using tool",
+  waiting_verifier: "Awaiting check",
+  retrying: "Retrying",
+  sleeping: "Asleep",
+  stopped: "Stopped",
+  done: "Done",
+};
+
+export function activityStateLabel(state: string): string {
+  return ACTIVITY_STATE_LABEL[state as AgentActivity["state"]] ?? state.replace(/_/g, " ");
+}
+
+export function activityFor(snapshot: SwarmBoardSnapshot | null, agent: string | null): AgentActivity | null {
+  if (!snapshot || !agent) return null;
+  return snapshot.activity.find((a) => a.agent_id === agent) ?? null;
+}
+
+const STALL_MS = 45_000;
+
+/** LIVE while work is in flight; STALLED once a running action outlives the stall window. */
+export function activityStatus(a: AgentActivity | null): "LIVE" | "STALLED" | "IDLE" | null {
+  if (!a) return null;
+  const call = a.active_model_call;
+  const active = Boolean(call && (call.in_flight || call.streaming)) ||
+    ["thinking", "running_tool", "waiting_verifier", "retrying"].includes(a.state);
+  if (!active) return "IDLE";
+  const age = Number.isFinite(a.elapsed_ms) && a.elapsed_ms >= 0
+    ? a.elapsed_ms
+    : Math.max(0, Date.now() - a.started_at_ms);
+  return age > STALL_MS ? "STALLED" : "LIVE";
+}
+
+export function formatElapsed(ms: number): string {
+  if (!Number.isFinite(ms) || ms < 0) return "0s";
+  if (ms < 1000) return (ms / 1000).toFixed(1) + "s";
+  if (ms < 60_000) return Math.floor(ms / 1000) + "s";
+  return Math.floor(ms / 60_000) + "m " + Math.floor((ms % 60_000) / 1000) + "s";
+}
 
 /** Declarative label only: the server resolves the real allow-listed tool id. */
 function inferToolId(text: string): string {
@@ -276,6 +317,36 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
               <div className="mt-2 flex justify-end"><Pill>{running.status === "awaiting_verification" ? "In review" : "In progress"}</Pill></div>
             </div>
           ) : null}
+          {snapshot?.activity?.length ? (
+            <section aria-label="What agents are doing now" className="flex flex-col gap-1 rounded-xl border border-hairline bg-board/50 px-3 py-2">
+              <p className="text-xs font-medium text-ink-2">Now doing</p>
+              {snapshot.activity.slice(0, 8).map((a) => {
+                const model = a.active_model_call?.model_id || a.role || "Agent";
+                const status = activityStatus(a);
+                return (
+                  <div
+                    key={a.agent_id}
+                    data-activity-row
+                    data-activity-tool={a.current_tool || undefined}
+                    data-activity-state={a.state}
+                    data-activity-model={a.active_model_call?.model_id || undefined}
+                    className="flex min-w-0 items-baseline gap-1.5 text-xs"
+                  >
+                    <PixelNinja name={a.agent_id} size={18} />
+                    <span className="min-w-0 flex-none font-medium text-ink">@{a.agent_id}</span>
+                    <span className="min-w-0 max-w-[6rem] flex-none truncate font-mono text-ink-3">{model}</span>
+                    {a.current_tool ? <span className="min-w-0 truncate font-mono text-ink">{a.current_tool}</span> : null}
+                    {a.target_path_or_arg ? <span className="min-w-0 truncate font-mono text-ink-3">{a.target_path_or_arg}</span> : null}
+                    <span className="ms-auto flex-none text-ink-2">{activityStateLabel(a.state)}</span>
+                    <span className="flex-none font-mono tabular-nums text-ink-3">{formatElapsed(a.elapsed_ms)}</span>
+                    {status ? (
+                      <span className={"flex-none font-mono " + (status === "LIVE" ? "text-dot-green" : status === "STALLED" ? "text-dot-amber" : "text-ink-3")}>{status}</span>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </section>
+          ) : null}
           <div className="rounded-xl border border-hairline bg-board/50 px-3 py-2.5">
             <div className="flex items-center gap-2 text-xs text-ink-2"><CircleCheck className="size-3.5 text-dot-green" aria-hidden />{verified} of {briefs.length} tasks done<span className="ml-auto">{inReview ? inReview + " in review" : "No reviews open"}</span></div>
           </div>
@@ -288,7 +359,7 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
                     type="button"
                     onClick={() => onWatch?.(b.owner)}
                     aria-label={"Watch " + b.owner + " on " + b.title}
-                    className="flex w-full items-center gap-2 rounded-lg border border-hairline bg-board/40 px-3 py-2 text-left transition hover:border-ink-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                    className="flex w-full items-center gap-2 rounded-lg border border-hairline bg-board/40 px-3 py-2 text-left transition hover:border-ink-3 active:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                   >
                     <PixelNinja name={b.owner} size={26} />
                     <span className="min-w-0 flex-1 truncate text-xs text-ink">{b.title}</span>
@@ -432,7 +503,32 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
               <div key={state}>
                 <p className="mb-2 text-xs font-medium text-ink-3">{state === "active" ? "Standing by" : "Retired"}</p>
                 <ul className="flex flex-col gap-2">
-                  {list.map((m) => <li key={m.name}><button type="button" onClick={() => onWatch?.(m.name)} className="flex w-full items-center gap-3 rounded-lg border border-hairline bg-board/40 px-3 py-2 text-left transition hover:border-ink-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"><PixelNinja name={m.name} size={32} /><div className="min-w-0 flex-1"><p className="text-sm text-ink">@{m.name}</p><p className="truncate text-xs text-ink-3">{m.current_brief || m.role}</p></div><span className="text-xs text-ink-3">hy4-flash-free</span><span className="font-mono text-xs tabular-nums text-ink-3">#{m.cursor_seq}</span></button></li>)}
+                  {list.map((m) => {
+                  const a = activityFor(snapshot, m.name);
+                  const model = a?.active_model_call?.model_id || a?.role || "hy4-flash-free";
+                  return (
+                    <li key={m.name}>
+                      <button
+                        type="button"
+                        onClick={() => onWatch?.(m.name)}
+                        data-activity-row
+                        data-activity-tool={a?.current_tool || undefined}
+                        data-activity-state={a?.state || undefined}
+                        data-activity-model={a?.active_model_call?.model_id || undefined}
+                        className="flex w-full items-center gap-3 rounded-lg border border-hairline bg-board/40 px-3 py-2 text-left transition hover:border-ink-3 active:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                      >
+                        <PixelNinja name={m.name} size={32} />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm text-ink">@{m.name}</p>
+                          <p className="truncate text-xs text-ink-3">{a?.current_tool ? a.current_tool + " " + a.target_path_or_arg : m.current_brief || m.role}</p>
+                          {a ? <p className="truncate text-xs text-ink-2">{activityStateLabel(a.state)} {formatElapsed(a.elapsed_ms)}</p> : null}
+                        </div>
+                        <span className="max-w-[7rem] truncate font-mono text-xs text-ink-3">{model}</span>
+                        <span className="font-mono text-xs tabular-nums text-ink-3">#{m.cursor_seq}</span>
+                      </button>
+                    </li>
+                  );
+                })}
                 </ul>
               </div>
             );
@@ -462,6 +558,22 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
                 </div>
                 <p className="mt-1.5 w-full truncate text-xs text-ink">{node.label}</p>
                 <p className="font-mono text-xs tabular-nums text-ink-3">{node.count}/{node.total}</p>
+                {(() => {
+                  const a = activityFor(snapshot, node.target);
+                  if (!a) return null;
+                  return (
+                    <p
+                      data-activity-row
+                      data-activity-tool={a.current_tool || undefined}
+                      data-activity-state={a.state}
+                      data-activity-model={a.active_model_call?.model_id || undefined}
+                      className="flex w-full min-w-0 items-baseline justify-center gap-1 text-xs text-ink-3"
+                    >
+                      <span className="min-w-0 truncate font-mono">{a.current_tool || activityStateLabel(a.state)}</span>
+                      <span className="flex-none">{activityStateLabel(a.state)}</span>
+                    </p>
+                  );
+                })()}
               </button>
             ))}
           </div>

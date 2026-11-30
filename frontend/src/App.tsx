@@ -335,6 +335,7 @@ function normalizeSwarmBoard(raw: unknown): SwarmBoardSnapshot | null {
     dissolution: b.dissolution && typeof b.dissolution === "object"
       ? (b.dissolution as SwarmBoardSnapshot["dissolution"])
       : null,
+    activity: list<SwarmBoardSnapshot["activity"][number]>(b.activity),
   };
 }
 

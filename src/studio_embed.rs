@@ -4165,6 +4165,59 @@ pub fn connect_studio_mcp_with_retry(command: &str) -> Result<(McpClient, u32), 
     connect_studio_mcp_with_retry_in(command, MCP_HANDSHAKE_TIMEOUT, MCP_HANDSHAKE_ATTEMPTS)
 }
 
+/// Resolve the MCP command the owner explicitly configured (Settings or
+/// OPENRO_MCP_COMMAND). No configured command means no auto-attach: Studio
+/// sessions are never adopted implicitly.
+pub fn explicit_attach_command(config_cmd: Option<&str>, env_cmd: Option<&str>) -> Option<String> {
+    config_cmd
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| env_cmd.map(str::trim).filter(|s| !s.is_empty()))
+        .map(String::from)
+}
+
+/// Bounded, best-effort re-attach immediately before a live capture/verify.
+/// Uses the same handshake bound as the embed attacher and fails closed
+/// (returns false), leaving the caller's `studio_disconnected` path intact.
+pub fn ensure_live_studio_attached(shared: &crate::server::Shared) -> bool {
+    let command = {
+        let cfg = shared.config.lock().unwrap();
+        let env = std::env::var("OPENRO_MCP_COMMAND").ok();
+        explicit_attach_command(cfg.mcp_command.as_deref(), env.as_deref())
+    };
+    let Some(command) = command else { return false };
+    {
+        let mut guard = shared.agent.lock().unwrap();
+        let live = guard.as_mut().and_then(|a| a.studio.as_mut()).is_some_and(|b| match b {
+            crate::place::PlaceBackend::Mcp(m) => m.has_live_studio(),
+            _ => false,
+        });
+        if live {
+            return true;
+        }
+    }
+    let Ok((client, _)) = connect_studio_mcp_with_retry_in(
+        &command,
+        MCP_HANDSHAKE_TIMEOUT,
+        MCP_HANDSHAKE_ATTEMPTS.max(1),
+    ) else {
+        return false;
+    };
+    let mut guard = shared.agent.lock().unwrap();
+    let Some(agent) = guard.as_mut() else { return false };
+    agent.studio = Some(crate::place::PlaceBackend::Mcp(client));
+    agent.attach_studio_stream(Arc::clone(&shared.studio_stream));
+    let mut ev = crate::studio_stream::StudioActionInput::new(
+        crate::studio_stream::StudioActionKind::CameraFocus,
+        "Live Studio MCP re-attached for verification capture",
+    );
+    ev.path = "Workspace.CurrentCamera".to_string();
+    ev.class_name = "Camera".to_string();
+    shared.studio_stream.record_action(ev);
+    let _ = agent.capture_studio_frame();
+    true
+}
+
 /// Genuine lossless PNG of the live X11 viewport at EXACT requested dimensions
 /// (used for device-profile evidence; never re-encodes a JPEG).
 pub fn capture_exact_viewport_png(display: &str, width: u32, height: u32) -> Result<Vec<u8>, String> {

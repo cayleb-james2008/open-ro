@@ -26,6 +26,36 @@ export type SwarmBrief = {
 
 export type SwarmMember = { name: string; role: string; state: MemberState; cursor_seq: number; current_brief: string | null };
 
+export type ActivityStep = {
+  at_ms: number;
+  kind: string;
+  tool: string;
+  target: string;
+  summary: string;
+  ok: boolean;
+};
+
+export type ActiveModelCall = {
+  model_id: string;
+  turn: number;
+  streaming: boolean;
+  in_flight: boolean;
+  started_at_ms: number;
+};
+
+export type AgentActivity = {
+  agent_id: string;
+  role: string;
+  state: "thinking" | "running_tool" | "waiting_verifier" | "retrying" | "sleeping" | "stopped" | "done";
+  current_tool: string;
+  target_path_or_arg: string;
+  last_action_summary: string;
+  started_at_ms: number;
+  elapsed_ms: number;
+  active_model_call: ActiveModelCall | null;
+  steps: ActivityStep[];
+};
+
 export type SwarmPost = {
   seq: number;
   tick: number;
@@ -55,6 +85,7 @@ export type SwarmBoardSnapshot = {
   roster: SwarmMember[];
   dissolved: boolean;
   dissolution: DissolutionSummary | null;
+  activity: AgentActivity[];
 };
 
 const STATUS_LABEL: Record<BriefStatus, string> = {
