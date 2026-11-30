@@ -12,11 +12,14 @@ export function AgentLiveHeader({
   snapshot,
   member,
   activeTool,
+  following = false,
   onBack,
 }: {
   snapshot: SwarmBoardSnapshot | null;
   member: string | null;
   activeTool: AgentToolId;
+  /** True while the Coordinator view is auto-following the most active worker. */
+  following?: boolean;
   onBack: () => void;
 }) {
   return (
@@ -29,6 +32,11 @@ export function AgentLiveHeader({
         <span className="font-medium">{member ? "@" + member : "All agents"}</span>
         <span className="text-ink-2">{" in " + toolLabel(activeTool)}</span>
       </p>
+      {following && (
+        <span data-live-auto-tag className="flex-none rounded-full border border-hairline bg-board px-2 py-0.5 text-[11px] text-ink-2">
+          Following most active
+        </span>
+      )}
     </div>
   );
 }
@@ -36,11 +44,14 @@ export function AgentLiveHeader({
 export function LiveSteps({
   snapshot,
   member = null,
+  autoFollow = false,
   onSelectMember,
   onOpenMember,
 }: {
   snapshot: SwarmBoardSnapshot | null;
   member?: string | null;
+  /** While auto-following, clicking the shown ninja pins it instead of clearing it. */
+  autoFollow?: boolean;
   onSelectMember?: (member: string | null) => void;
   onOpenMember: (member: string | null) => void;
 }) {
@@ -94,7 +105,7 @@ export function LiveSteps({
                 aria-pressed={who === m.name}
                 aria-label={"Follow " + m.name}
                 title={m.name + " (" + m.role + ")"}
-                onClick={() => pickWho(who === m.name ? null : m.name)}
+                onClick={() => pickWho(who === m.name && !autoFollow ? null : m.name)}
                 className={"relative grid size-10 flex-none place-items-center rounded-lg border transition " + (who === m.name ? "border-ink" : "border-transparent hover:border-hairline")}
               >
                 <PixelNinja name={m.name} size={32} />

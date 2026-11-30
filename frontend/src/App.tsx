@@ -662,7 +662,39 @@ export function App() {
   const [swarmFocus, setSwarmFocus] = useState<{ member: string | null; nonce: number } | undefined>(undefined);
   const [watchMember, setWatchMember] = useState<string | null>(null);
   const [manualTool, setManualTool] = useState<AgentToolId | null>(null);
-  const activeLiveTool: AgentToolId = manualTool ?? detectAgentTool(swarmBoard, watchMember);
+  // v1.50.1 — watching the Coordinator (or no pinned worker) auto-follows the
+  // most active / most prevalent running subagent. Clicking a ninja pins it.
+  const directorName = swarmBoard?.director ?? "Coordinator";
+  const mostActiveMember = useMemo<string | null>(() => {
+    const board = swarmBoard;
+    if (!board) return null;
+    const score = new Map<string, number>();
+    const bump = (name: string, n: number) => {
+      // The human owner and the Coordinator are not subagents to follow.
+      if (!name || name === board.director || name === "human" || name === "owner") return;
+      score.set(name, (score.get(name) ?? 0) + n);
+    };
+    for (const brief of board.briefs) {
+      if (brief.status === "in_progress" || brief.status === "awaiting_verification" || brief.status === "changes_requested") bump(brief.owner, 6);
+      else if (brief.status === "verified") bump(brief.owner, 1);
+    }
+    for (const post of board.posts.slice(-24)) bump(post.author, 1);
+    const ranked = [...score.entries()].sort((a, b) => {
+      if (b[1] !== a[1]) return b[1] - a[1];
+      const ca = board.roster.find((m) => m.name === a[0])?.cursor_seq ?? 0;
+      const cb = board.roster.find((m) => m.name === b[0])?.cursor_seq ?? 0;
+      return cb - ca;
+    });
+    if (ranked.length > 0) return ranked[0][0];
+    // A fresh team may not have posted yet: fall back to the first real worker.
+    const worker = board.roster.find(
+      (m) => m.name !== board.director && m.name !== "human" && m.name !== "owner",
+    );
+    return worker?.name ?? null;
+  }, [swarmBoard]);
+  const coordinatorView = !watchMember || watchMember === directorName;
+  const liveFollowMember = coordinatorView ? (mostActiveMember ?? watchMember) : watchMember;
+  const activeLiveTool: AgentToolId = manualTool ?? detectAgentTool(swarmBoard, liveFollowMember);
   const [swarmBusy, setSwarmBusy] = useState(false);
   const [runsRefreshSignal, setRunsRefreshSignal] = useState(0);
   const reviewDiffs = false;
@@ -3691,11 +3723,16 @@ export function App() {
         >
         <Suspense fallback={<div className="flex flex-1 items-center justify-center text-sm text-ink-2">Loading panel…</div>}>
           {centerTab === "studio" ? (
-            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+            <div
+              className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+              data-live-follow={liveFollowMember ?? ""}
+              data-live-auto-follow={coordinatorView ? "true" : "false"}
+            >
               <AgentLiveHeader
                 snapshot={swarmBoard}
-                member={watchMember}
+                member={liveFollowMember}
                 activeTool={activeLiveTool}
+                following={coordinatorView && Boolean(liveFollowMember)}
                 onBack={() => { setWatchMember(null); setManualTool(null); setCenterTab("swarm"); }}
               />
               <AgentToolViewport
@@ -3715,8 +3752,9 @@ export function App() {
               />
               <div className="flex min-h-[320px] flex-1 flex-col">
                 <LiveSteps
-                  key={watchMember ?? "all"}
-                  member={watchMember}
+                  key={liveFollowMember ?? "all"}
+                  member={liveFollowMember}
+                  autoFollow={coordinatorView && Boolean(liveFollowMember)}
                   snapshot={swarmBoard}
                   onSelectMember={(m) => { setWatchMember(m); setManualTool(null); }}
                   onOpenMember={(member) => {

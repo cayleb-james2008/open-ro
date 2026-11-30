@@ -45,132 +45,61 @@ const VIEW_LABEL: Record<ShipIntentView, string> = {
 
 const PENDING = "Pending owner 30s Studio PRIVATE mint + Open Cloud key";
 
-type Proposal = {
+/** Backend proposal reply: the single source of truth for what the agent will do. */
+type ProposalReply = {
   id: string;
   title: string;
   summary: string;
-  actions: string[];
-  toolId: string;
-  intent: string;
+  artifacts: string[];
+  blockers: string[];
+  evidence: string[];
 };
 
-type AcquireReply = {
-  ok: boolean;
-  request_id?: string;
-  state?: string;
-  require_approval?: boolean;
-  artifacts?: unknown;
-  error?: string;
+/** Backend decide reply: fail-closed approval/rejection receipt. */
+type DecisionReply = {
+  status: string;
+  files: string[];
+  evidence: string[];
+  spend_approved: boolean;
+  promote_public: boolean;
+};
+
+type Proposal = ProposalReply & {
+  /** The owner's original wording, kept locally so "Ask for changes" can restore it. */
+  intent: string;
 };
 
 type Outcome = {
   kind: "approved" | "rejected";
-  dryRunStatus: string;
-  paths: string[];
-  blockers: string[];
-  requestId: string;
-  acquireState: string;
-  requireApproval: boolean;
-  error: string;
+  status: string;
+  files: string[];
+  evidence: string[];
+  spendApproved: boolean;
+  promotePublic: boolean;
 };
 
-function safeId(text: string, fallback: string): string {
-  const s = text
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 40);
-  return s || fallback;
+/** Defensive read so a malformed reply cannot inject non-strings into the list UI. */
+function asStrings(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 }
 
-/** Local, deterministic composition: the agent turns an outcome into exact, reversible actions. */
-function composeProposal(intent: string, view: ShipIntentView): Proposal {
-  const text = intent.toLowerCase();
-  const id = safeId(intent, "intent") + "-" + Date.now().toString(36).slice(-4);
-  if (/ads|campaign|creative|roas|cpi|promot|spend/.test(text)) {
-    return {
-      id,
-      intent,
-      toolId: "no-spend-ads",
-      title: "No-spend ads campaign draft",
-      summary:
-        "I will prepare campaign copy, creative notes and a reach estimate as local drafts. Nothing is submitted to an ads platform and no budget is enabled.",
-      actions: [
-        "Read the project manifest and current place state",
-        "Write campaign and creative drafts under this project",
-        "Record a dry-run receipt with spend and promotion locked off",
-        "Leave the experience PRIVATE and all products off sale",
-      ],
-    };
+/** The backend returns exported files as objects (path/bytes/sha256); show their paths. */
+function asPaths(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  for (const item of value) {
+    if (typeof item === "string") out.push(item);
+    else if (item && typeof item === "object") {
+      const rec = item as Record<string, unknown>;
+      const path = rec.path ?? rec.file ?? rec.artifact;
+      if (typeof path === "string") out.push(path);
+    }
   }
-  if (view === "readiness" || /readiness|blocker|verdict|telemetry|check|clean.room/.test(text)) {
-    return {
-      id,
-      intent,
-      toolId: "rollout-readiness",
-      title: "Rollout readiness report",
-      summary:
-        "I will read the existing readiness verdicts, blockers and telemetry and write a local summary. I will not change files, prices or visibility.",
-      actions: [
-        "Read readiness verdicts, open blockers and telemetry",
-        "Write a local readiness report under this project",
-        "Record a dry-run receipt with no live publish or spend",
-      ],
-    };
-  }
-  return {
-    id,
-    intent,
-    toolId: "staging-release",
-    title: "Private staging release draft",
-    summary:
-      "I will assemble a PRIVATE staging build and its release notes as versioned local artifacts. Publishing, sales, spend and public promotion stay switched off.",
-    actions: [
-      "Read the project manifest and current place state",
-      "Build a PRIVATE staging draft with all products off sale",
-      "Write versioned dry-run artifacts under this project",
-      "Leave publishing, spend and public promotion untouched",
-    ],
-  };
+  return out;
 }
 
-/** Pull every file path out of a backend receipt without assuming one exact schema. */
-function collectPaths(receipt: unknown): string[] {
-  const found: string[] = [];
-  const walk = (value: unknown) => {
-    if (typeof value === "string") {
-      if (value.includes("/") || value.includes("\\")) found.push(value);
-      return;
-    }
-    if (Array.isArray(value)) {
-      value.forEach(walk);
-      return;
-    }
-    if (value && typeof value === "object") {
-      for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
-        if ((key === "path" || key === "file" || key === "artifact") && typeof val === "string") {
-          found.push(val);
-        } else {
-          walk(val);
-        }
-      }
-    }
-  };
-  walk(receipt);
-  return Array.from(new Set(found));
-}
-
-function blockersOf(receipt: unknown): string[] {
-  if (!receipt || typeof receipt !== "object") return [];
-  const raw = (receipt as Record<string, unknown>).blockers;
-  if (!Array.isArray(raw)) return [];
-  return raw.filter((b): b is string => typeof b === "string");
-}
-
-function statusOf(receipt: Record<string, unknown>): string {
-  const value = receipt.state ?? receipt.status ?? receipt.dry_run_status ?? receipt.mode;
-  if (typeof value === "string" && value.trim()) return value;
-  return receipt.ok === false ? "not accepted" : "dry-run completed";
+function proposalUrl(projectId: string, id: string, decision: "approve" | "reject"): string {
+  return projUrl(projectId, `/ship/intents/${encodeURIComponent(id)}/${decision}`);
 }
 
 export function ShipIntentPanel({
@@ -187,92 +116,87 @@ export function ShipIntentPanel({
   const [intent, setIntent] = useState("");
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
-  const [busy, setBusy] = useState<"" | "approve">("");
+  const [busy, setBusy] = useState<"" | "compose" | "approve" | "reject">("");
   const [error, setError] = useState("");
 
   const pendingOwner =
     !ship.cloud?.has_key || !ship.active?.universeId || !ship.active?.placeId;
 
-  function compose(e?: FormEvent) {
+  async function compose(e?: FormEvent) {
     e?.preventDefault();
     const text = intent.trim();
     if (!text || busy) return;
     setError("");
     setOutcome(null);
-    setProposal(composeProposal(text, view));
+    setProposal(null);
+    setBusy("compose");
+    const reply = await call<ProposalReply>(projUrl(projectId, "/ship/intents"), {
+      intent: text,
+      view,
+      actor: "owner",
+      at: new Date().toISOString(),
+    });
+    setBusy("");
+    if (!reply.ok || !reply.id) {
+      setError(reply.error || "The Ship service did not accept this request.");
+      return;
+    }
+    setProposal({
+      id: reply.id,
+      intent: text,
+      title: reply.title ?? text,
+      summary: reply.summary ?? "",
+      artifacts: asStrings(reply.artifacts),
+      blockers: asStrings(reply.blockers),
+      evidence: asStrings(reply.evidence),
+    });
   }
 
   async function approve() {
     if (!proposal || busy) return;
     setBusy("approve");
     setError("");
-    const at = new Date().toISOString();
-    const requestId = "req-" + safeId(proposal.id, "request") + "-" + Date.now().toString(36).slice(-5);
-
-    const dryRun = await call<Record<string, unknown>>(
-      projUrl(projectId, "/ship/dry-run-artifacts"),
-      {
-        version: "1.50.0",
-        actor: "owner",
-        at,
-        notes: proposal.intent + " | locked: " + GUARANTEES.join(", "),
-      },
-    );
-    if (!dryRun.ok) {
-      setBusy("");
-      setOutcome(null);
-      setError(dryRun.error || "The dry-run endpoint did not accept this proposal.");
-      return;
-    }
-
-    const acquire = await call<AcquireReply>(projUrl(projectId, "/tool-acquire"), {
-      tool_id: proposal.toolId,
+    const reply = await call<DecisionReply>(proposalUrl(projectId, proposal.id, "approve"), {
       actor: "owner",
-      at,
-      decision: "build",
-      reason: "Owner approved proposal " + proposal.id + " — local draft only, nothing installed or spent",
-      request_id: requestId,
+      at: new Date().toISOString(),
     });
     setBusy("");
-    const base: Outcome = {
-      kind: "approved",
-      dryRunStatus: statusOf(dryRun),
-      paths: collectPaths(dryRun),
-      blockers: blockersOf(dryRun),
-      requestId,
-      acquireState: "",
-      requireApproval: false,
-      error: "",
-    };
-    if (!acquire.ok) {
-      setOutcome({
-        ...base,
-        error: acquire.error || "The tool-acquire endpoint did not accept this decision.",
-      });
+    if (!reply.ok) {
+      setError(reply.error || "The Ship service did not accept this approval.");
       return;
     }
     setOutcome({
-      ...base,
-      paths: Array.from(new Set([...base.paths, ...collectPaths(acquire.artifacts)])),
-      acquireState: acquire.state ?? "recorded",
-      requireApproval: acquire.require_approval === true,
-      requestId: acquire.request_id || requestId,
+      kind: "approved",
+      status: reply.status ?? "approved",
+      files: asPaths(reply.files),
+      evidence: asStrings(reply.evidence),
+      spendApproved: reply.spend_approved === true,
+      promotePublic: reply.promote_public === true,
     });
   }
 
-  function reject() {
+  async function reject() {
+    if (!proposal || busy) return;
+    setBusy("reject");
+    setError("");
+    const reply = await call<DecisionReply>(proposalUrl(projectId, proposal.id, "reject"), {
+      actor: "owner",
+      at: new Date().toISOString(),
+    });
+    setBusy("");
+    if (!reply.ok) {
+      setError(reply.error || "The Ship service did not accept this rejection.");
+      return;
+    }
     setOutcome({
       kind: "rejected",
-      dryRunStatus: "not run",
-      paths: [],
-      blockers: [],
-      requestId: "",
-      acquireState: "",
-      requireApproval: false,
-      error: "",
+      status: reply.status ?? "rejected",
+      files: asPaths(reply.files),
+      evidence: asStrings(reply.evidence),
+      spendApproved: reply.spend_approved === true,
+      promotePublic: reply.promote_public === true,
     });
     setProposal(null);
-    setError("");
   }
 
   function askForChanges() {
@@ -311,7 +235,7 @@ export function ShipIntentPanel({
           </div>
         )}
 
-        <form onSubmit={(e) => compose(e)} className="flex flex-col gap-2" data-ship-intent-form>
+        <form onSubmit={(e) => void compose(e)} className="flex flex-col gap-2" data-ship-intent-form>
           <label htmlFor={inputId} className="text-xs font-medium text-ink-2">
             Your request
           </label>
@@ -332,6 +256,7 @@ export function ShipIntentPanel({
               type="submit"
               size="sm"
               variant="default"
+              loading={busy === "compose"}
               disabled={!intent.trim() || busy !== ""}
               className="max-md:min-h-11"
               data-ship-intent-compose
@@ -359,6 +284,13 @@ export function ShipIntentPanel({
           ))}
         </div>
       </div>
+
+      {busy === "compose" && (
+        <p role="status" className="flex items-center gap-2 text-sm text-ink-2" data-ship-compose-busy>
+          <Sparkles className="size-3.5 shrink-0" strokeWidth={1.5} aria-hidden />
+          <span>Agent is composing a proposal…</span>
+        </p>
+      )}
 
       {error && (
         <p
@@ -392,15 +324,50 @@ export function ShipIntentPanel({
             )}
           </div>
 
+          <Pill className="self-start bg-track px-2 py-0.5 font-mono text-xs text-ink-2" data-ship-proposal-id-pill>
+            id {proposal.id}
+          </Pill>
+
           <div className="flex flex-col gap-1">
-            <span className="text-xs font-medium text-ink-2">What the agent will do</span>
-            <ul className="flex flex-col gap-1" data-ship-proposal-actions>
-              {proposal.actions.map((action) => (
-                <li key={action} className="text-sm leading-5 text-ink">
+            <span className="text-xs font-medium text-ink-2">Planned artifacts — local drafts only</span>
+            <ul className="flex flex-col gap-1" data-ship-proposal-actions data-ship-proposal-artifacts>
+              {proposal.artifacts.map((artifact) => (
+                <li key={artifact} className="text-sm leading-5 text-ink">
                   <span className="mr-2 text-ink-3" aria-hidden>
                     ·
                   </span>
-                  {action}
+                  {artifact}
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          {proposal.blockers.length > 0 && (
+            <div className="flex flex-col gap-1">
+              <span className="text-xs font-medium text-ink-2">Blockers</span>
+              <ul className="flex flex-col gap-1" data-ship-proposal-blockers>
+                {proposal.blockers.map((blocker) => (
+                  <li
+                    key={blocker}
+                    className="flex items-start gap-2 rounded-sm bg-pill-warn-bg px-2 py-1 text-xs text-pill-warn-fg"
+                  >
+                    <AlertTriangle className="mt-0.5 size-3 shrink-0" strokeWidth={1.5} aria-hidden />
+                    <span>{blocker}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div className="flex flex-col gap-1">
+            <span className="text-xs font-medium text-ink-2">Evidence</span>
+            <ul className="flex flex-col gap-1" data-ship-proposal-evidence>
+              {proposal.evidence.map((item) => (
+                <li key={item} className="text-xs leading-5 text-ink-2">
+                  <span className="mr-2 text-ink-3" aria-hidden>
+                    ·
+                  </span>
+                  {item}
                 </li>
               ))}
             </ul>
@@ -444,6 +411,7 @@ export function ShipIntentPanel({
                 onClick={() => void approve()}
                 className="max-md:min-h-11"
                 data-ship-intent-approve
+                data-ship-approve
               >
                 <Check className="size-3.5" strokeWidth={1.75} aria-hidden />
                 Approve
@@ -452,8 +420,9 @@ export function ShipIntentPanel({
                 type="button"
                 size="sm"
                 variant="ghost"
+                loading={busy === "reject"}
                 disabled={busy !== ""}
-                onClick={reject}
+                onClick={() => void reject()}
                 className="max-md:min-h-11"
                 data-ship-intent-reject
               >
@@ -485,7 +454,7 @@ export function ShipIntentPanel({
   );
 }
 
-/** Read-only evidence: exact backend paths, dry-run state, blockers and the acquire receipt. */
+/** Read-only evidence: backend decision status, exact artifact paths, receipt evidence and locked safety facts. */
 function EvidencePanel({ outcome, view }: { outcome: Outcome; view: ShipIntentView }) {
   return (
     <section
@@ -507,74 +476,65 @@ function EvidencePanel({ outcome, view }: { outcome: Outcome; view: ShipIntentVi
         </Pill>
       </div>
 
-      {outcome.kind === "rejected" ? (
+      <p className="text-sm text-ink-2" data-ship-decision-status data-ship-dry-run-status>
+        Decision status: <span className="font-mono font-medium text-ink">{outcome.status}</span>
+      </p>
+
+      <div className="flex flex-col gap-1">
+        <span className="text-xs font-medium text-ink-2">Artifacts saved locally</span>
+        <ul className="flex flex-col gap-1" data-ship-evidence-files data-ship-artifacts>
+          {(outcome.files.length ? outcome.files : ["No files were written"]).map((path) => (
+            <li
+              key={path}
+              className="break-all rounded-sm bg-board/40 px-2 py-1 font-mono text-xs text-ink-2"
+            >
+              {path}
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <span className="text-xs font-medium text-ink-2">Receipt evidence</span>
+        <ul className="flex flex-col gap-1" data-ship-evidence-receipt>
+          {outcome.evidence.map((line) => (
+            <li key={line} className="text-xs leading-5 text-ink-2">
+              <span className="mr-2 text-ink-3" aria-hidden>
+                ·
+              </span>
+              {line}
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1.5" data-ship-locked-facts>
+        <Pill
+          className="bg-tag-ops-bg px-2 py-0.5 font-mono text-xs text-tag-ops-fg"
+          data-ship-lock-spend
+        >
+          <Lock className="size-3" strokeWidth={1.5} aria-hidden />
+          spend_approved={String(outcome.spendApproved)}
+        </Pill>
+        <Pill
+          className="bg-tag-ops-bg px-2 py-0.5 font-mono text-xs text-tag-ops-fg"
+          data-ship-lock-promote
+        >
+          <Lock className="size-3" strokeWidth={1.5} aria-hidden />
+          promote_public={String(outcome.promotePublic)}
+        </Pill>
+      </div>
+
+      {outcome.kind === "rejected" && (
         <p role="status" className="text-sm text-ink-2">
-          No files were written and no request was sent. Describe a different outcome when you are ready.
+          No files were written and no spend was approved. Describe a different outcome when you are ready.
         </p>
-      ) : (
-        <>
-          <p className="text-sm text-ink-2" data-ship-dry-run-status>
-            Dry-run status: <span className="font-mono font-medium text-ink">{outcome.dryRunStatus}</span>
-          </p>
+      )}
 
-          <div className="flex flex-col gap-1">
-            <span className="text-xs font-medium text-ink-2">Artifacts saved locally</span>
-            <ul className="flex flex-col gap-1" data-ship-evidence-files>
-              {(outcome.paths.length ? outcome.paths : ["No artifact paths returned by the server"]).map(
-                (path) => (
-                  <li
-                    key={path}
-                    className="break-all rounded-sm bg-board/40 px-2 py-1 font-mono text-xs text-ink-2"
-                  >
-                    {path}
-                  </li>
-                ),
-              )}
-            </ul>
-          </div>
-
-          {outcome.acquireState && (
-            <div className="flex flex-wrap items-center gap-2 text-xs text-ink-2" data-ship-acquire-receipt>
-              <Pill className="bg-track px-2 py-0.5 font-mono text-ink-2">
-                request {outcome.requestId}
-              </Pill>
-              <Pill className="bg-track px-2 py-0.5 font-mono text-ink-2">
-                state {outcome.acquireState}
-              </Pill>
-              {outcome.requireApproval && (
-                <Pill className="bg-pill-warn-bg px-2 py-0.5 text-pill-warn-fg">
-                  Draft ready — installing it still needs owner approval
-                </Pill>
-              )}
-            </div>
-          )}
-
-          {outcome.blockers.length > 0 && (
-            <ul className="flex flex-col gap-1" data-ship-evidence-blockers>
-              {outcome.blockers.map((blocker) => (
-                <li
-                  key={blocker}
-                  className="flex items-start gap-2 rounded-sm bg-pill-warn-bg px-2 py-1 text-xs text-pill-warn-fg"
-                >
-                  <AlertTriangle className="mt-0.5 size-3 shrink-0" strokeWidth={1.5} aria-hidden />
-                  <span>{blocker}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          {outcome.error && (
-            <p role="alert" className="rounded-sm bg-pill-pro-bg px-3 py-2 text-sm text-pill-pro-fg" data-ship-evidence-error>
-              {outcome.error}
-            </p>
-          )}
-
-          {view !== "growth" && (
-            <p className="text-xs text-ink-3">
-              Visibility stays PRIVATE, for-sale stays off, spend stays off and public promotion stays disabled.
-            </p>
-          )}
-        </>
+      {view !== "growth" && (
+        <p className="text-xs text-ink-3">
+          Visibility stays PRIVATE, for-sale stays off, spend stays off and public promotion stays disabled.
+        </p>
       )}
     </section>
   );

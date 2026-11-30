@@ -1,4 +1,4 @@
-//! v1.50.0 — agent-authored Ship proposals with owner approval.
+//! v1.50.1 — agent-authored Ship proposals with owner approval.
 //!
 //! The user states an intent; the agent persists a PROPOSAL (no writes to
 //! `ops/`). Only an explicit owner approval executes the dry-run artifact
@@ -184,7 +184,7 @@ pub fn decide(root: &Path, id: &str, kind: &str, body: &Value) -> Result<Value, 
     }
 
     let payload = json!({
-        "version": "1.50.0",
+        "version": "1.50.1",
         "at": at,
         "actor": actor,
         "notes": proposal.summary,

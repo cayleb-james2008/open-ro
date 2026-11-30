@@ -29,6 +29,8 @@ const closeDiff = async (p) => {
 };
 const openSober = async (p) => {
   await p.getByRole("button", { name: "Live view", exact: true }).first().click();
+  const tools = p.locator('[role="tablist"][aria-label="Agent tool live view"]');
+  if ((await tools.count()) > 0) await tools.getByRole("tab", { name: "Sober" }).click();
   await p.locator("[data-sober-panel]").waitFor({ state: "visible", timeout: UI_READY_TIMEOUT });
 };
 
@@ -346,6 +348,27 @@ try {
       const explorerBtn = p.locator('nav[aria-label="Explorer, Chats, and Projects"]').getByRole("button", { name: /^Explorer/ }).first();
       if ((await explorerBtn.count()) > 0) await explorerBtn.click();
     }
+  }
+
+  // v1.50.1 — agent-led Ship flow: plain-English intent -> real backend proposal -> owner approval.
+  if ((await p.locator("[data-ship-intent-input]").count()) > 0) {
+    await p.locator("[data-ship-intent-input]").fill("Draft a private staging release with no spend");
+    await p.locator("[data-ship-intent-compose]").click();
+    await p.locator("[data-ship-proposal]").waitFor({ state: "visible", timeout: 10000 });
+    const proposalId = (await p.locator("[data-ship-proposal]").getAttribute("data-proposal-id")) || "";
+    check("Ship plain-English intent produces a real backend proposal", /^si-/.test(proposalId), "id=" + proposalId);
+    await p.locator("[data-ship-approve]").click();
+    await p.locator("[data-ship-artifacts]").waitFor({ state: "visible", timeout: 10000 });
+    const files = await p.locator("[data-ship-artifacts]").innerText();
+    const locked = await p.locator("[data-ship-locked-facts]").innerText();
+    check(
+      "Ship approval writes dry-run LiveOps/Ads artifacts with spend + promotion locked off",
+      /ops\/liveops\//.test(files) && /ops\/ads\//.test(files) && /false/i.test(locked),
+      JSON.stringify({ files: files.slice(0, 140), locked: locked.slice(0, 140) }),
+    );
+  } else {
+    check("Ship plain-English intent produces a real backend proposal", false, "intent panel not mounted");
+    check("Ship approval writes dry-run LiveOps/Ads artifacts with spend + promotion locked off", false, "intent panel not mounted");
   }
 
   // Ensure the active project has a PlayerGui ScreenGui LocalScript so Headless Sandbox core_loop.hud passes
@@ -1138,6 +1161,45 @@ try {
   const feed = p.locator("[data-live-steps]");
   await feed.locator("li").first().waitFor({ state: "visible", timeout: 8000 });
   check("Studio tab shows the team's live steps", (await feed.locator("li").count()) > 0);
+
+  // v1.50.1 — Coordinator view auto-follows the most active / prevalent running worker;
+  // clicking a ninja pins that worker instead (real frames only, no synthetic viewport card).
+  const autoFollow = await p.evaluate(() => {
+    const el = document.querySelector("[data-live-follow]");
+    return el
+      ? { member: el.getAttribute("data-live-follow") || "", auto: el.getAttribute("data-live-auto-follow") }
+      : null;
+  });
+  const followNames = await p
+    .locator('[data-live-steps] button[aria-label^="Follow "]')
+    .evaluateAll((els) => els.map((e) => (e.getAttribute("aria-label") || "").replace(/^Follow /, "")));
+  check(
+    "Live view auto-follows the most active subagent while watching the Coordinator",
+    Boolean(autoFollow && autoFollow.auto === "true" && followNames.includes(autoFollow.member)),
+    JSON.stringify({ autoFollow, followNames }),
+  );
+  const pinnable = followNames.filter((n) => n !== "director" && n !== "human");
+  if (pinnable.length > 0) {
+    const pinnedName = pinnable[0];
+    await p.locator('[data-live-steps] button[aria-label="Follow ' + pinnedName + '"]').first().click();
+    await p.waitForTimeout(400);
+    const pinState = await p.evaluate(() => {
+      const el = document.querySelector("[data-live-follow]");
+      return {
+        member: el?.getAttribute("data-live-follow") || "",
+        auto: el?.getAttribute("data-live-auto-follow") || "",
+        header: document.querySelector("[data-agent-live-header]")?.innerText || "",
+      };
+    });
+    check(
+      "Clicking a ninja pins that agent in Live view",
+      pinState.member === pinnedName && pinState.auto === "false",
+      JSON.stringify({ pinnedName, ...pinState }),
+    );
+    await p.locator('[data-live-steps] button').filter({ hasText: /^All$/ }).first().click();
+  } else {
+    check("Clicking a ninja pins that agent in Live view", false, "no follow button found");
+  }
   const stepAuthor = (await feed.locator("li button span.font-medium").first().innerText()).replace(/^@/, "");
   await feed.locator("li button").first().click();
   await p.locator("[data-swarm-board]").waitFor({ state: "visible", timeout: 5000 });

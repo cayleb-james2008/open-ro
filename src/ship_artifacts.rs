@@ -1,4 +1,4 @@
-//! Standalone Ship dry-run artifact export (v1.50.0).
+//! Standalone Ship dry-run artifact export (v1.50.1).
 //!
 //! Execution layer behind the Ship proposal/approval card: the agent drafts
 //! the file plan, the user approves, then this module writes the versioned
@@ -256,7 +256,7 @@ pub fn export_dry_run(root: &Path, input: &Value) -> Result<ExportReceipt> {
     if raw.len() > MAX_INPUT_BYTES {
         return Err(err("dry-run input is too large"));
     }
-    let version = input_string(input, "version", "1.50.0", 32)?;
+    let version = input_string(input, "version", "1.50.1", 32)?;
     validate_version(&version)?;
     let at = input_string(input, "at", "2026-01-01T00:00:00Z", 40)?;
     let actor = input_string(input, "actor", "owner", 64)?;
