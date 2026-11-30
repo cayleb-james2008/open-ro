@@ -10,7 +10,9 @@ Read this before any UI work on a game.
 ## Non-negotiable bar
 
 - A HUD is never bare text on a transparent background. Every panel has: a translucent glass plate, one-pixel hairline border, a title in the body face, a value/figure in a tabular face, and a subtle depth shadow.
-- Layout: a top status cluster, a bottom action dock, a left objective/inventory rail, and a right context panel. Nothing overlaps; no negative-X anchors; no text overflow.
+- Layout: a top status cluster, a bottom action dock, a left icon rail (Store / Units / Items / Events / Play / Areas / Summon / Trade / Quests with small keyboard-shortcut letters) and a right context rail (Battlepass / Guide / Guilds / Profile / Wiki). Nothing overlaps; no negative-X anchors; no text overflow.
+- Collection panels use a dense card grid where each card has a rarity-coloured frame (common green, epic purple, legendary gold, hero/crusader special), a level chip in the corner, a price/roll-cost chip, a lock overlay when unavailable, and a small NEW ribbon. The selected card opens a detail panel with a large unit render, level/progress bar, and a wide primary action button. This is the reference bar from top-tier anime games, not a bare list of text labels.
+- Depth: thick dark outline, gold hairline trim, embossed title, gradient primary action, drop-shadow dividers. Never semi-transparent slate for the main panel; use a solid dark canvas with a 4px corner and 3.5px outer stroke.
 - Responsive: the same ScreenDoc must be checked at 1920x1080 and 844x390 with `studio_verify_device`; phone profile reserves a 44px safe area.
 - Theme follows the project's own Theme.luau (Settings-only Light/Dark). Never add a second theme switch. Plain wording: no internal jargon in player-facing text.
 - Accessibility: minimum 14px body / 12px smallest label, ≥4.5:1 contrast, visible focus state, target size ≥44px on touch.

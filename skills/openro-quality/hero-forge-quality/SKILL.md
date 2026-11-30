@@ -17,12 +17,14 @@ Read this before calling `asset_forge_autoproduce` or approving any mesh.
   4. a finished base/plinth with a different material.
 - Front, side and back must be genuinely different views; a near-symmetric asset must still show distinct tiers/ornament.
 - Materials: at least three contrasting finishes (matte shell, glossy accent, metallic trim). No single flat colour.
+- Anime reference bar (observed in top-tier anime games): hero units have sculpted spiky hair, layered clothing with folded cuffs and belts, expressive eyes with pupils and highlights, and a readable silhouette at thumbnail size. An egg is not finished until anime features are merged into it: face, crest/hair, aura fins and a base, not a plain oval.
+- Prefer the strongest available local multiview backend (TRELLIS.2 class) over a single-view sculpt when both are available; keep whichever path the unmodified parity gate actually prefers in measurement.
 - Detail is only acceptable if the unmodified `validate_sheet` and `asset_forge_parity.py` still pass. Never edit either gate.
 
 ## Tool loop (a low-intelligence model can follow this literally)
 
 1. `skills_read {"name":"hero-forge-quality"}` (this file).
-2. Call `asset_forge_autoproduce` with `{"asset": "<key>", "mode":"character|prop", "subject":"<original design>", "seed":42}`.
+2. Call `asset_forge_autoproduce` with `{"asset": "<key>", "mode":"character|prop", "subject":"<original design>", "builder":"trellis2_multiview", "seed":42}`. The TRELLIS.2-4B local ROCm backend is the strongest sheet-to-3D model available; fall back to `hunyuan3d2_rocm` only when TRELLIS.2 is not installed. Never upload, and never accept a mesh whose unmodified parity failed.
 3. If `ok=false`, read `errors`. Fix the DESIGN (subject wording, seed, choose `builder:"hunyuan3d2_rocm"` to compare a sculpt against a blockout), not the gate. Never set `uploaded=true` and never approve a failed mesh.
 4. Open the returned `sheetPath` and `parity.comparePath` with `project_inspect_image`.
 5. Check the bar: anime feature readable in front view? four detail layers present? three finishes? distinct side/back? If any answer is no, run autoproduce again with a richer `subject` and a different seed. Maximum three honest iterations; if still below bar, report FAIL with the exact reason.

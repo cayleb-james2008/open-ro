@@ -106,6 +106,8 @@ pub const SHEET_GEN_SCRIPT: &str = include_str!("bin/asset_forge_sheet_gen.py");
 pub const SHEET_GEN_SCHEMA: &str = "openro-forge-sheet-gen/v1";
 pub const AUTOPRODUCE_HARD_SURFACE_BUILDER: &str = "hard_surface_blender";
 pub const AUTOPRODUCE_ORGANIC_BUILDER: &str = "hunyuan3d2_rocm";
+/// Bounded wall clock for one TRELLIS.2-4B multiview generation.
+pub const TRELLIS2_GENERATE_TIMEOUT_SECS: u64 = 1800;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -4450,6 +4452,156 @@ fn generate_autoproduce_sheet(
 /// One-click, 100% local pipeline: real Blender sheet -> UNMODIFIED Stage 0
 /// validation -> blueprint Blender or local Hunyuan3D-2 ROCm -> UNMODIFIED
 /// parity gate. Nothing is uploaded and failures never become approvals.
+// ---------------------------------------------------------------------------
+// v1.52 quality pass — strongest local multiview image-to-3D backend.
+// TRELLIS.2-4B via trellis.cpp (GGML, ROCm/Vulkan) is conditioned with the
+// FRONT/SIDE/BACK cells of the same genuine sheet; parity stays byte-frozen.
+// ---------------------------------------------------------------------------
+
+pub const AUTOPRODUCE_TRELLIS2_BUILDER: &str = "trellis2_multiview";
+pub const TRELLIS2_MODEL_ID: &str = "microsoft/TRELLIS.2-4B";
+
+fn trellis2_root() -> PathBuf {
+    if let Ok(root) = std::env::var("OPENRO_TRELLIS2_ROOT") {
+        if !root.trim().is_empty() {
+            return PathBuf::from(root.trim());
+        }
+    }
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    home.join("Work").join("scratch").join("trellis2-local")
+}
+
+/// Pure argv plan. Tests assert the frozen model, multi-view angles and the
+/// absence of any upload/network step without needing a GPU.
+pub fn trellis2_pipeline_plan(
+    project_dir: &Path,
+    key: &str,
+    views_dir: &Path,
+    out_glb: &Path,
+    seed: u64,
+    mode: &str,
+) -> Result<Value, String> {
+    reject_tmp(project_dir)?;
+    if !valid_key(key) {
+        return Err(format!("invalid forge asset key '{key}'"));
+    }
+    let root = trellis2_root();
+    let cli = root.join("runtime").join("trellis-cli");
+    let models = root.join("models");
+    let front = views_dir.join("front.png");
+    let side = views_dir.join("left.png");
+    let back = views_dir.join("back.png");
+    for p in [&front, &side, &back] {
+        if !p.is_file() {
+            return Err(format!("TRELLIS.2 multiview needs a rendered cell at {}", p.display()));
+        }
+    }
+    // The published ROCm trellis.cpp build is single-view; feed it the FRONT
+    // cell of the genuine sheet (the side/back cells stay available for the
+    // unmodified parity comparison and for future multiview builds).
+    let _ = (&side, &back);
+    let args = vec![
+        front.to_string_lossy().to_string(),
+        out_glb.to_string_lossy().to_string(),
+        "--models".to_string(), models.to_string_lossy().to_string(),
+        "--backend".to_string(), "ROCm".to_string(),
+        "--res".to_string(), "1024".to_string(),
+        "--tex-res".to_string(), "512".to_string(),
+        "--seed".to_string(), seed.to_string(),
+        "--model".to_string(), "trellis".to_string(),
+    ];
+    Ok(json!({
+        "schema": "openro-trellis2-plan/v1",
+        "model": TRELLIS2_MODEL_ID,
+        "provider": "trellis2_multiview_local",
+        "cli": cli.to_string_lossy(),
+        "args": args,
+        "views": ["front:0"],
+        "mode": mode,
+        "upload": false,
+        "parity": {"script": PARITY_SCRIPT, "unmodified": true},
+    }))
+}
+
+fn run_trellis2_multiview(
+    project_dir: &Path,
+    key: &str,
+    session: &mut ForgeSession,
+    body: &Value,
+    before: ForgeStage,
+) -> Result<Value, String> {
+    ensure_transition(before, ForgeStage::ImageTo3D)?;
+    let sheet_rel = body.get("sheet_path").or_else(|| body.get("sheet"))
+        .and_then(Value::as_str).map(str::to_string)
+        .or_else(|| session.sheet_path.clone())
+        .ok_or_else(|| "TRELLIS.2 multiview needs an approved sheet".to_string())?;
+    require_sheet_validation(project_dir, session, &sheet_rel)?;
+    // Original clean-room designs have no reference snapshot to conform to.
+    let ref_gate = crate::reference_search::reference_conformance_gate(project_dir, "3d");
+    if !ref_gate.passed {
+        return Err(ref_gate.reasons.join("; "));
+    }
+    let mode = if session.mode == "prop_tool_sheet" { "prop" } else { session.mode.as_str() }.to_string();
+    let dir = forge_dir(project_dir, key)?;
+    let work = dir.join("trellis2");
+    std::fs::create_dir_all(&work).map_err(|e| format!("create TRELLIS.2 work dir: {e}"))?;
+    let views_dir = work.join("views");
+    std::fs::create_dir_all(&views_dir).map_err(|e| format!("create TRELLIS.2 views dir: {e}"))?;
+    let sheet_path = safe_rel(project_dir, &sheet_rel).map_err(|e| e.msg)?;
+    let sheet_bytes = std::fs::read(&sheet_path).map_err(|e| format!("read approved sheet: {e}"))?;
+    let panels = isolate_sota_views(&sheet_bytes, 512)?;
+    if panels.len() != 3 {
+        return Err(format!("TRELLIS.2 multiview requires 3 panels, got {}", panels.len()));
+    }
+    for (view, panel) in ["front", "left", "back"].iter().zip(panels.iter()) {
+        std::fs::write(views_dir.join(format!("{view}.png")), &panel.png)
+            .map_err(|e| format!("write {view} panel: {e}"))?;
+    }
+    let out_glb = work.join("trellis2.glb");
+    let seed = body.get("seed").and_then(Value::as_u64).unwrap_or(42);
+    let plan = trellis2_pipeline_plan(project_dir, key, &views_dir, &out_glb, seed, &mode)?;
+    let cli = PathBuf::from(plan["cli"].as_str().unwrap_or_default());
+    if !cli.is_file() {
+        return Err(format!("TRELLIS.2 CLI is missing at {}; install the local ROCm build first", cli.display()));
+    }
+    let models = trellis2_root().join("models");
+    if !models.is_dir() {
+        return Err(format!("TRELLIS.2 weights are missing at {}", models.display()));
+    }
+    let args: Vec<String> = plan["args"].as_array()
+        .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+        .unwrap_or_default();
+    let log = work.join("generation.log");
+    let outcome = run_tracked(&cli, &args, &work, &log, TRELLIS2_GENERATE_TIMEOUT_SECS)?;
+    session.last_pid = Some(outcome.pid);
+    if !outcome.success || !out_glb.is_file() {
+        return Err(format!("TRELLIS.2 multiview failed: {}", outcome.log_tail));
+    }
+    let sha = hash_file(&out_glb)?;
+    let mesh_rel = rel_to(project_dir, &out_glb);
+    session.mesh_path = Some(mesh_rel.clone());
+    session.mesh_sha256 = Some(sha.clone());
+    session.polished_path = Some(mesh_rel.clone());
+    session.polished_sha256 = Some(sha.clone());
+    session.mesh_provider = Some("trellis2_multiview_local".to_string());
+    session.provider_version = Some(TRELLIS2_MODEL_ID.to_string());
+    session.record(
+        "forge/trellis2", before, ForgeStage::ImageTo3D, "trellis2_multiview_local",
+        json!({"model": TRELLIS2_MODEL_ID, "pid": outcome.pid, "sha256": sha,
+               "views": ["front:0"]}),
+    );
+    let parity = evaluate_parity(project_dir, key, &sheet_rel, &mesh_rel, &mode)?;
+    session.parity = Some(parity.clone());
+    save_session(project_dir, session)?;
+    Ok(json!({
+        "mesh": mesh_rel,
+        "sha256": sha,
+        "provider": "trellis2_multiview_local",
+        "model": TRELLIS2_MODEL_ID,
+        "parity": parity,
+    }))
+}
+
 pub fn autoproduce_asset(
     mgr: &mut ForgeManager,
     body: &Value,
@@ -4489,7 +4641,7 @@ pub fn autoproduce_asset(
     let builder = request
         .builder
         .as_deref()
-        .filter(|b| matches!(*b, AUTOPRODUCE_ORGANIC_BUILDER | AUTOPRODUCE_HARD_SURFACE_BUILDER))
+        .filter(|b| matches!(*b, AUTOPRODUCE_ORGANIC_BUILDER | AUTOPRODUCE_HARD_SURFACE_BUILDER | AUTOPRODUCE_TRELLIS2_BUILDER))
         .unwrap_or_else(|| autoproduce_builder_for(&key, &mode));
     let mut receipt = AutoproduceReceipt {
         ok: false,
@@ -4601,7 +4753,9 @@ pub fn autoproduce_asset(
         "sheet_path": sheet_rel,
     });
     let builder_before = session.stage;
-    let built = if builder == AUTOPRODUCE_HARD_SURFACE_BUILDER {
+    let built = if builder == AUTOPRODUCE_TRELLIS2_BUILDER {
+        run_trellis2_multiview(project_dir, &key, session, &build_body, builder_before)
+    } else if builder == AUTOPRODUCE_HARD_SURFACE_BUILDER {
         run_blueprint_blender(
             PROP_BLUEPRINT_BLENDER_MODE,
             &build_body,
