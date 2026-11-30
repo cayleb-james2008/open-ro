@@ -1,6 +1,8 @@
 //! v1.52.0 — the quality bar must be encoded in swarm skills and in the
 //! Director/Verifier prompts, not left to a high-intelligence model to infer.
 
+use std::path::PathBuf;
+
 const ROLE_RULES: &str = include_str!("../src/teamwork.rs");
 const FORGE_SKILL: &str = include_str!("../skills/openro-quality/hero-forge-quality/SKILL.md");
 const HUD_SKILL: &str = include_str!("../skills/openro-quality/polished-hud/SKILL.md");
@@ -43,6 +45,13 @@ fn skill_files_declare_frontmatter_and_concrete_checklists() {
     assert!(FORGE_SKILL.contains("eyes with iris/pupil/catchlight"), "anime detail must be explicit");
     assert!(FORGE_SKILL.contains("gold rim"), "layered ornament must be explicit");
     assert!(FORGE_SKILL.contains("unmodified"), "gates must stay frozen");
+    assert!(FORGE_SKILL.contains("art_generate"), "ChatGPT image gen must come before 3D");
+    assert!(FORGE_SKILL.contains("asset_forge_sheet_from_art.py"), "reframe step must be encoded");
+    let art_reframe = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/bin/asset_forge_sheet_from_art.py"),
+    ).expect("sheet reframe script must exist");
+    assert!(art_reframe.contains("BiRefNet") || art_reframe.contains("bg-only"), "must matte real generated art");
+    assert!(art_reframe.contains("(1536, 512)") || art_reframe.contains("1536, 512"), "must emit the frozen sheet size");
     assert!(HUD_SKILL.contains("glass plate"), "HUD must not be a bare wireframe");
     assert!(HUD_SKILL.contains("844x390"), "phone viewport must be checked");
 }
