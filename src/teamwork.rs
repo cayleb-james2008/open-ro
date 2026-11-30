@@ -2668,18 +2668,9 @@ fn stop_run(shared: &Arc<Shared>, id: &str) -> TeamworkReply {
     let Some(h) = shared.teamwork.get(id) else {
         return TeamworkReply::err("404 Not Found", format!("unknown teamwork run '{id}'"));
     };
-    // v1.52.0: a stop must not return success while worker file writes are in flight.
-    let drain = match drain_in_flight_mutations(shared, id, DEFAULT_DRAIN_TIMEOUT_MS) {
-        Ok(d) => d,
-        Err(e) => return TeamworkReply::err("500 Internal Server Error", e),
-    };
-    if !drain.settled {
-        return TeamworkReply::json("409 Conflict", json!({
-            "ok": false,
-            "error": format!("in-flight mutations not drained for '{id}'"),
-            "drain": drain.to_json(),
-        }));
-    }
+    // v1.52.0: first cancel every worker (generation bump + scheduler stop),
+    // THEN drain. Draining before cancellation can wait on a worker that is
+    // still running and never settles within the bound.
     let summary = {
         let mut st = h.state.lock().unwrap();
         let ts = now_ms();
@@ -2704,6 +2695,18 @@ fn stop_run(shared: &Arc<Shared>, id: &str) -> TeamworkReply {
     };
     h.scheduler.set_stopped(true);
     h.notify_all();
+    let drain = match drain_in_flight_mutations(shared, id, DEFAULT_DRAIN_TIMEOUT_MS) {
+        Ok(d) => d,
+        Err(e) => return TeamworkReply::err("500 Internal Server Error", e),
+    };
+    if !drain.settled {
+        return TeamworkReply::json("409 Conflict", json!({
+            "ok": false,
+            "error": format!("in-flight mutations not drained for '{id}'"),
+            "run": summary,
+            "drain": drain.to_json(),
+        }));
+    }
     TeamworkReply::json("200 OK", json!({ "run": summary, "drain": drain.to_json() }))
 }
 
