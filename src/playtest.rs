@@ -8277,6 +8277,34 @@ pub struct StudioVerifyReadiness {
     pub error: Option<String>,
 }
 
+/// The real Studio MCP get_studio_state tool answers with human-readable
+/// text under "output" (e.g. "- Current Studio Mode: Edit"). Normalize that
+/// text into the same fields the pure readiness gate already checks. No fact
+/// is invented: Edit stays Edit, Play stays Play.
+fn normalize_studio_state_for_readiness(state: &Value) -> Value {
+    let Some(text) = state.get("output").and_then(Value::as_str) else {
+        return state.clone();
+    };
+    let mut normalized = state.clone();
+    for line in text.lines() {
+        let line = line.trim().trim_start_matches('-').trim();
+        let Some((key, value)) = line.split_once(':') else { continue };
+        let key = key.trim().to_ascii_lowercase().replace(' ', "_");
+        let value = value.trim();
+        if value.is_empty() { continue; }
+        match key.as_str() {
+            "current_studio_mode" | "studio_mode" | "mode" => {
+                normalized["mode"] = json!(value.to_ascii_lowercase());
+            }
+            "available_datamodels" | "active_datamodel" | "datamodel_type" => {
+                normalized["active_datamodel"] = json!(value);
+            }
+            _ => {}
+        }
+    }
+    normalized
+}
+
 /// A rendered frame is a separate fact from Play mode. Accept only explicit
 /// frame counters/flags from Studio (or the OpenRO frame pump); a PlayPending
 /// or transfer state has none of these and can never be called ready.
@@ -8341,7 +8369,7 @@ where
     let mut last_error = "no Studio state observed".to_string();
     let mut polls = 0u32;
     for _ in 1..=attempts {
-        let observed = poll()?;
+        let observed = normalize_studio_state_for_readiness(&poll()?);
         polls += 1;
         last_state = readiness_state_label(&observed);
         last_dm = readiness_datamodel(&observed);

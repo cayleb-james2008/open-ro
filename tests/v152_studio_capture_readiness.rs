@@ -332,3 +332,29 @@ fn bounded_readiness_poll_is_deterministic() {
     std::fs::write(&path, evidence.to_string()).expect("write in-memory verdict summary");
     assert!(!path.to_string_lossy().contains("/tmp"));
 }
+
+#[test]
+fn text_studio_state_is_parsed_before_readiness() {
+    // The real MCP tool returns a text block under "output". Edit must never
+    // be treated as ready; Play with a real frame counter must be.
+    let edit = json!({
+        "ok": true,
+        "output": "- Current Studio Mode: Edit
+- Available DataModels: Edit
+- Focused DataModel in the viewport: Edit"
+    });
+    let wait_edit = await_studio_verify_readiness(|| Ok(edit.clone()), 3).unwrap();
+    assert!(!wait_edit.satisfied, "Edit-mode text must fail closed: {wait_edit:?}");
+    assert_eq!(wait_edit.state, "edit");
+
+    let play = json!({
+        "ok": true,
+        "frame_seq": 42,
+        "output": "- Current Studio Mode: Play
+- Available DataModels: Client
+- Focused DataModel in the viewport: Client"
+    });
+    let wait_play = await_studio_verify_readiness(|| Ok(play.clone()), 3).unwrap();
+    assert!(wait_play.satisfied, "Play-mode text with a frame must be ready: {wait_play:?}");
+    assert_eq!(wait_play.active_datamodel.as_deref(), Some("Client"));
+}

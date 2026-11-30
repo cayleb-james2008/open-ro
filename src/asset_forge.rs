@@ -116,6 +116,9 @@ pub struct AutoproduceRequest {
     pub reference: Option<String>,
     pub style: Option<String>,
     pub seed: u64,
+    /// Explicit builder override so a hard-surface-looking asset can be tried
+    /// through the local sculpting path and compared under the same frozen gate.
+    pub builder: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -149,7 +152,7 @@ pub fn autoproduce_receipt_field_names() -> Vec<&'static str> {
 }
 
 pub fn autoproduce_request_field_names() -> Vec<&'static str> {
-    vec!["asset", "mode", "subject", "reference", "style", "seed"]
+    vec!["asset", "mode", "subject", "reference", "style", "seed", "builder"]
 }
 
 /// Builder selection is a pure function of asset key and mode. Props and any
@@ -1754,6 +1757,10 @@ fn run_local_rocm_generation(
     let plan = local_rocm_pipeline_plan(project_dir, key, &sheet_rel, &mode)?;
     let dir = forge_dir(project_dir, key)?;
     let work = dir.join("local_rocm");
+    // Live dogfood fix: autoproduce arrives here without a prior manual sota3d
+    // action, so the adapter work dir must be created before writing scripts.
+    std::fs::create_dir_all(&work)
+        .map_err(|e| format!("create local ROCm work dir: {e}"))?;
     for (name, script) in [
         ("asset_forge_sota3d.py", SOTA_ADAPTER_SCRIPT),
         ("asset_forge_polish.py", POLISH_SCRIPT),
@@ -4477,8 +4484,13 @@ pub fn autoproduce_asset(
         reference: body.get("reference").and_then(Value::as_str).map(str::to_string),
         style: body.get("style").and_then(Value::as_str).map(str::to_string),
         seed: body.get("seed").and_then(Value::as_u64).unwrap_or(42),
+        builder: body.get("builder").and_then(Value::as_str).map(str::to_string),
     };
-    let builder = autoproduce_builder_for(&key, &mode);
+    let builder = request
+        .builder
+        .as_deref()
+        .filter(|b| matches!(*b, AUTOPRODUCE_ORGANIC_BUILDER | AUTOPRODUCE_HARD_SURFACE_BUILDER))
+        .unwrap_or_else(|| autoproduce_builder_for(&key, &mode));
     let mut receipt = AutoproduceReceipt {
         ok: false,
         action: "forge/autoproduce".to_string(),

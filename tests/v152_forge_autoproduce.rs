@@ -191,6 +191,7 @@ fn receipt_field_names_are_camel_case() {
         reference: None,
         style: None,
         seed: 42,
+        builder: None,
     };
     let wire = serde_json::to_value(request).expect("encode request");
     let mut request_keys: Vec<String> = wire.as_object().expect("object").keys().cloned().collect();
