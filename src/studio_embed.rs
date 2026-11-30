@@ -16,14 +16,14 @@ use crate::desktop::current_platform;
 use crate::mcp::{official_studio_tool_catalog, McpClient, OFFICIAL_STUDIO_TOOLS};
 use crate::studio_stream::{StudioFrame, StudioStreamHub};
 use serde_json::{json, Value};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 #[cfg(unix)]
 use std::io::Read;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Default isolated X11 display used for embedded Studio on Linux.
@@ -96,6 +96,13 @@ pub struct EmbedConfig {
     pub session_mode: StudioSessionMode,
     /// Explicit opt-in token required when `session_mode` is `attach`.
     pub fresh_session_token: Option<String>,
+    /// v1.52.0: request an EXACT private Xvfb geometry instead of the legacy
+    /// 1920x1080 minimum. Optional (serde-default semantics in `from_json`).
+    pub exact_viewport_enabled: bool,
+    /// Exact target width used only when `exact_viewport_enabled` is true.
+    pub exact_viewport_width: u32,
+    /// Exact target height used only when `exact_viewport_enabled` is true.
+    pub exact_viewport_height: u32,
 }
 
 impl Default for EmbedConfig {
@@ -111,6 +118,9 @@ impl Default for EmbedConfig {
             startup_timeout_ms: DEFAULT_STARTUP_TIMEOUT_MS,
             session_mode: StudioSessionMode::Fresh,
             fresh_session_token: None,
+            exact_viewport_enabled: false,
+            exact_viewport_width: 0,
+            exact_viewport_height: 0,
         }
     }
 }
@@ -183,6 +193,36 @@ impl EmbedConfig {
         if let Some(token) = v.get("fresh_session_token").and_then(|x| x.as_str()) {
             let t = token.trim();
             if !t.is_empty() { cfg.fresh_session_token = Some(t.to_string()); }
+        }
+        // v1.52.0 exact-geometry opt-in. All three fields are optional
+        // (serde-default semantics): an absent flag keeps the 1920x1080 default.
+        if let Some(on) = v.get("exact_viewport_enabled").and_then(|x| x.as_bool()) {
+            cfg.exact_viewport_enabled = on;
+        }
+        if let Some(w) = v
+            .get("exact_viewport_width")
+            .or_else(|| v.get("exactViewportWidth"))
+            .and_then(|x| x.as_u64())
+        {
+            cfg.exact_viewport_width = u32::try_from(w).unwrap_or(0);
+        }
+        if let Some(h) = v
+            .get("exact_viewport_height")
+            .or_else(|| v.get("exactViewportHeight"))
+            .and_then(|x| x.as_u64())
+        {
+            cfg.exact_viewport_height = u32::try_from(h).unwrap_or(0);
+        }
+        if cfg.exact_viewport_enabled {
+            let (w, h, _) = exact_viewport_xvfb_screen(
+                cfg.exact_viewport_width,
+                cfg.exact_viewport_height,
+                cfg.depth,
+            )?;
+            cfg.exact_viewport_width = w;
+            cfg.exact_viewport_height = h;
+            cfg.width = w;
+            cfg.height = h;
         }
         Ok(cfg)
     }
@@ -1906,9 +1946,7 @@ pub fn launch_or_attach_live(
         if fresh {
             config.display = choose_fresh_private_display();
             config.launch_studio_process = true;
-            // Large enough that exact 1920x1080 device evidence can be captured.
-            config.width = config.width.max(1920);
-            config.height = config.height.max(1080);
+            apply_fresh_viewport_policy(&mut config)?;
         }
         manager.state.fresh_session = fresh;
         if fresh {
@@ -1943,7 +1981,7 @@ pub fn launch_or_attach_live(
                 }
             }
         }
-        let display = validate_x11_display(&config.display)?;
+        let mut display = validate_x11_display(&config.display)?;
         let home = std::env::var("HOME")
             .map_err(|_| "HOME environment variable is not set".to_string())?;
         let mcp_cmd = config.mcp_command.clone().unwrap_or_else(|| {
@@ -1978,24 +2016,14 @@ pub fn launch_or_attach_live(
                 config.height = rh;
             }
         } else if config.launch_studio_process && (!already_running || fresh) {
-            cleanup_stale_x11_lock(&display);
-            let screen_spec = xvfb_screen_spec(config.width, config.height, config.depth)?;
-            let mut xvfb_cmd = Command::new("Xvfb");
-            crate::studio_confinement::apply_studio_spawn_env(&mut xvfb_cmd, &display);
-            let child = xvfb_cmd
-                .args([&display, "-screen", "0", &screen_spec, "-ac"])
-                .env_remove("WAYLAND_DISPLAY")
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .map_err(|e| format!("failed to spawn Xvfb {display}: {e}"))?;
-            manager.state.xvfb_pid = Some(child.id());
-            manager.xvfb_child = Some(child);
-            let deadline = Instant::now() + Duration::from_secs(5);
-            while !x11_socket_exists(&display) && Instant::now() < deadline {
-                std::thread::sleep(Duration::from_millis(100));
-            }
+            spawn_managed_xvfb(
+                manager,
+                &mut display,
+                config.width,
+                config.height,
+                config.depth,
+                fresh && config.exact_viewport_enabled,
+            )?;
         } else if !already_running {
             return Err(format!("No running Roblox Studio or X11 display {display} found; launch Studio first."));
         }
@@ -2177,10 +2205,9 @@ pub fn launch_embedded_studio_with_hub(
     if fresh {
         config.display = choose_fresh_private_display();
         config.launch_studio_process = true;
-        config.width = config.width.max(1920);
-        config.height = config.height.max(1080);
+        apply_fresh_viewport_policy(&mut config)?;
     }
-    let display = validate_x11_display(&config.display)?;
+    let mut display = validate_x11_display(&config.display)?;
     // Clean up any prior managed child processes before starting a fresh session.
     if manager.studio_child.is_some()
         || manager.xvfb_child.is_some()
@@ -2240,28 +2267,17 @@ pub fn launch_embedded_studio_with_hub(
 
         // 1. Attach to existing Xvfb display only in explicit attach mode.
         if !x11_socket_exists(&display) || fresh {
-            cleanup_stale_x11_lock(&display);
-            let screen_spec = xvfb_screen_spec(config.width, config.height, config.depth)?;
-            let mut xvfb_cmd = Command::new("Xvfb");
-            crate::studio_confinement::apply_studio_spawn_env(&mut xvfb_cmd, &display);
-            let child = xvfb_cmd
-                .args([&display, "-screen", "0", &screen_spec, "-ac"])
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .map_err(|e| {
-                    let msg = format!("failed to spawn Xvfb {display}: {e}");
-                    manager.state.phase = "error".to_string();
-                    manager.state.last_error = Some(msg.clone());
-                    msg
-                })?;
-            manager.state.xvfb_pid = Some(child.id());
-            manager.xvfb_child = Some(child);
-
-            let deadline = Instant::now() + Duration::from_secs(5);
-            while !x11_socket_exists(&display) && Instant::now() < deadline {
-                std::thread::sleep(Duration::from_millis(100));
+            if let Err(e) = spawn_managed_xvfb(
+                manager,
+                &mut display,
+                config.width,
+                config.height,
+                config.depth,
+                fresh && config.exact_viewport_enabled,
+            ) {
+                manager.state.phase = "error".to_string();
+                manager.state.last_error = Some(e.clone());
+                return Err(e);
             }
         }
 
@@ -2757,6 +2773,9 @@ pub fn transfer_to_embedded_studio(
             startup_timeout_ms: opts.wait_secs.clamp(1, 90) * 1000,
             session_mode: StudioSessionMode::Fresh,
             fresh_session_token: None,
+            exact_viewport_enabled: false,
+            exact_viewport_width: 0,
+            exact_viewport_height: 0,
         };
         let outcome = launch_or_attach_live(manager, cfg, hub)?;
         manager.set_transferred(opts.force_transfer);
@@ -3069,6 +3088,9 @@ pub fn transfer_to_embedded_studio(
             startup_timeout_ms: opts.wait_secs.clamp(3, 90) * 1000,
             session_mode: StudioSessionMode::Fresh,
             fresh_session_token: None,
+            exact_viewport_enabled: false,
+            exact_viewport_width: 0,
+            exact_viewport_height: 0,
         };
         let outcome = launch_or_attach_live(manager, cfg, hub)?;
         let transferred = !det.place_open || opts.force_transfer;
@@ -4431,6 +4453,170 @@ pub fn exact_viewport_xvfb_screen(
 pub fn xvfb_screen_spec(width: u32, height: u32, depth: u8) -> Result<String, String> {
     let (w, h, d) = exact_viewport_xvfb_screen(width, height, depth)?;
     Ok(format!("{w}x{h}x{d}"))
+}
+
+// --- v1.52.0 exact-geometry private Xvfb (launch, never RandR shrink) ---
+
+/// Children spawned by `launch_private_xvfb_exact`, held until the caller
+/// transfers ownership into a `StudioEmbedManager` (exact-PID teardown only).
+fn exact_xvfb_children() -> &'static Mutex<HashMap<u32, Child>> {
+    static REGISTRY: OnceLock<Mutex<HashMap<u32, Child>>> = OnceLock::new();
+    REGISTRY.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Transfer ownership of an exact-geometry Xvfb child to the embed manager.
+/// The caller must pass the PID returned by `launch_private_xvfb_exact` so
+/// `StudioEmbedManager::stop`/`Drop` reaps exactly that child (never `pkill`).
+pub fn take_exact_xvfb_child(pid: u32) -> Option<Child> {
+    exact_xvfb_children().lock().ok()?.remove(&pid)
+}
+
+/// Refuse the owner's display and any Wayland/XWayland desktop display before
+/// an exact geometry launch or readback. Host :0 is refused unconditionally.
+fn refuse_host_or_wayland_display(display: &str) -> Result<(), String> {
+    if parse_x11_display_num(display) == Some("0")
+        || crate::studio_confinement::is_host_display(display)
+    {
+        return Err(format!(
+            "refusing exact Xvfb geometry on host display {display}; agent Studio must use an OpenRO-private Xvfb"
+        ));
+    }
+    #[cfg(unix)]
+    if is_wayland_desktop_display(display) {
+        return Err(format!(
+            "refusing exact Xvfb geometry on XWayland display {display}; agent Studio must use a headless private Xvfb"
+        ));
+    }
+    Ok(())
+}
+
+/// Prove a private Xvfb's real geometry with `xrandr --current` READBACK ONLY.
+/// This never calls RandR --fb/--output/--mode: a connected output must never
+/// be shrunk to fake a device viewport. Returns the proved `WxH` string.
+pub fn require_exact_xvfb_geometry(
+    display: &str,
+    width: u32,
+    height: u32,
+) -> Result<String, String> {
+    let valid = require_private_x11_display(display)?;
+    refuse_host_or_wayland_display(&valid)?;
+    let (w, h, _) = exact_viewport_xvfb_screen(width, height, DEFAULT_EMBED_DEPTH)?;
+    if !crate::studio_confinement::x11_socket_exists(&valid) {
+        return Err(format!("X11 display {valid} socket is not active"));
+    }
+    // Readback only. Never resize a live output to the requested geometry.
+    let (actual_w, actual_h) = xrandr_current_geometry(&valid)?;
+    if actual_w != w || actual_h != h {
+        return Err(format!(
+            "private Xvfb {valid} is {actual_w}x{actual_h}, not the required {w}x{h}; launch a fresh Xvfb at -screen 0 {w}x{h}x24 (RandR shrink is never used)"
+        ));
+    }
+    Ok(format!("{actual_w}x{actual_h}"))
+}
+
+/// Launch a fresh, tracked, OpenRO-private Xvfb at the EXACT requested
+/// geometry. `-screen 0 WxHx24` is applied at launch time and geometry is
+/// proved by xrandr --current readback. Host :0 and XWayland are refused.
+/// Returns (display, exact PID); transfer the child with
+/// `take_exact_xvfb_child` so teardown kills only that PID.
+pub fn launch_private_xvfb_exact(width: u32, height: u32) -> Result<(String, u32), String> {
+    #[cfg(not(unix))]
+    {
+        let _ = (width, height);
+        return Err("exact private Xvfb geometry is available only on Linux".to_string());
+    }
+    #[cfg(unix)]
+    {
+        let (w, h, depth) = exact_viewport_xvfb_screen(width, height, DEFAULT_EMBED_DEPTH)?;
+        let screen_spec = xvfb_screen_spec(w, h, depth)?;
+        let display = choose_fresh_private_display();
+        let valid = require_private_x11_display(&display)?;
+        refuse_host_or_wayland_display(&valid)?;
+        cleanup_stale_x11_lock(&valid);
+        // Confinement comes from studio_confinement: no Wayland compositor,
+        // no owner audio sink, private display range only.
+        let mut child = crate::studio_confinement::spawn_xvfb(&valid, &screen_spec)?;
+        let pid = child.id();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !x11_socket_exists(&valid) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let abort = if !x11_socket_exists(&valid) {
+            Some(format!("Xvfb {valid} socket did not appear at {screen_spec}"))
+        } else {
+            require_exact_xvfb_geometry(&valid, w, h).err()
+        };
+        if let Some(e) = abort {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(e);
+        }
+        exact_xvfb_children()
+            .lock()
+            .map_err(|_| "exact Xvfb child registry is poisoned".to_string())?
+            .insert(pid, child);
+        Ok((valid, pid))
+    }
+}
+
+/// Fresh-session viewport policy. Exact mode keeps the requested geometry;
+/// the legacy path is untouched (1920x1080 minimum).
+fn apply_fresh_viewport_policy(config: &mut EmbedConfig) -> Result<(), String> {
+    if config.exact_viewport_enabled {
+        let (w, h, _) = exact_viewport_xvfb_screen(
+            config.exact_viewport_width,
+            config.exact_viewport_height,
+            config.depth,
+        )?;
+        config.width = w;
+        config.height = h;
+    } else {
+        config.width = config.width.max(1920);
+        config.height = config.height.max(1080);
+    }
+    Ok(())
+}
+
+/// Spawn the private Xvfb for a fresh session. Exact mode launches a NEW Xvfb
+/// at the target size; it never shrinks a connected output with RandR.
+fn spawn_managed_xvfb(
+    manager: &mut StudioEmbedManager,
+    display: &mut String,
+    width: u32,
+    height: u32,
+    depth: u8,
+    exact: bool,
+) -> Result<(), String> {
+    #[cfg(unix)]
+    cleanup_stale_x11_lock(display);
+    if exact {
+        let (actual, pid) = launch_private_xvfb_exact(width, height)?;
+        *display = actual;
+        if let Some(child) = take_exact_xvfb_child(pid) {
+            manager.xvfb_child = Some(child);
+        }
+        manager.state.xvfb_pid = Some(pid);
+    } else {
+        let screen_spec = xvfb_screen_spec(width, height, depth)?;
+        let mut xvfb_cmd = Command::new("Xvfb");
+        crate::studio_confinement::apply_studio_spawn_env(&mut xvfb_cmd, display);
+        let child = xvfb_cmd
+            .args([&**display, "-screen", "0", &screen_spec, "-ac"])
+            .env_remove("WAYLAND_DISPLAY")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("failed to spawn Xvfb {display}: {e}"))?;
+        manager.state.xvfb_pid = Some(child.id());
+        manager.xvfb_child = Some(child);
+    }
+    manager.state.display = Some(display.clone());
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !crate::studio_confinement::x11_socket_exists(display) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Ok(())
 }
 
 /// Canonical, deterministic request for a clean Studio viewport. Studio owns

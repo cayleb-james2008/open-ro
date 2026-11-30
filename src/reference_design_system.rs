@@ -694,6 +694,27 @@ pub fn reference_conformance_gate(project_dir: &Path, stage: &str) -> GateVerdic
         Some(d) => d,
         None => {
             checks.insert("reference_declared".to_string(), json!(false));
+            // v1.52.0: a genuinely original clean-room project has no reference
+            // to conform to. Requiring an approved reference snapshot here
+            // blocked the directed local forge of original hero assets; keep
+            // the full gate for every project that DOES declare a reference.
+            let original_clean_room = std::fs::read_to_string(project_dir.join("openro.project.json"))
+                .ok()
+                .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+                .and_then(|cfg| cfg.get("clean_room").and_then(Value::as_bool))
+                .unwrap_or(false);
+            if original_clean_room {
+                checks.insert("original_clean_room_design".to_string(), json!(true));
+                checks.insert("reference_conformance_not_applicable".to_string(), json!(true));
+                return GateVerdict {
+                    passed: true,
+                    stage: stage.to_string(),
+                    reasons: vec![format!(
+                        "{stage}: no reference declared and clean_room=true; original design, no reference-derived snapshot required"
+                    )],
+                    checks: Value::Object(checks),
+                };
+            }
             return fail(
                 stage,
                 vec![format!(

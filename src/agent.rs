@@ -253,6 +253,7 @@ RESEARCH, ART, 3D, AUDIO & UPLOAD TOOLS:\n\
 - {{\"tool\": \"web_search\", \"args\": {{\"query\": \"...\", \"limit\": 5}}}} and {{\"tool\": \"web_fetch\", \"args\": {{\"url\": \"https://...\"}}}} read-only public web research\n\
 - {{\"tool\": \"reference_search\", \"args\": {{\"query\": \"...\", \"character\": \"...\", \"show\": \"...\"}}}} gathers action reference shots into gitignored art/references/\n\
 - {{\"tool\": \"component_blueprint\", \"args\": {{\"place_id\": \"...\", \"notes\": \"...\"}}}} clean-room reference teardown -> original modular Luau component specs in ops/reference/component-blueprint.json; never copies code or assets\n\
+- {{\"tool\": \"asset_forge_autoproduce\", \"args\": {{\"asset\": \"...\", \"mode\": \"character|prop\", \"subject\": \"...\", \"reference\": \"art/...\", \"style\": \"...\", \"seed\": 42}}}} one-click 100% local 1536x512 three-view sheet -> unmodified validation -> local ROCm/blueprint 3D -> unmodified parity gate; never uploads and never overrides a failed parity verdict\n\
 - {{\"tool\": \"art_generate\", \"args\": {{\"prompt\": \"single-line eye-level three-quarter prompt\", \"out_path\": \"art/cards/x/art.png\", \"references\": [\"art/references/...\"]}}}} generates art (ChatGPT shared browser default; never Higgsfield)\n\
 - {{\"tool\": \"image_process\", \"args\": {{\"input\": \"...\", \"output\": \"...\", \"ops\": [...]}}}} crops/resizes/composites/removes background on PNGs\n\
 - {{\"tool\": \"art_pack_card\", \"args\": {{\"card_id\": \"...\"}}}} packs card art/icon/full variants + contact sheet\n\
@@ -545,6 +546,8 @@ pub struct AgentHooks {
     pub reference_search: Option<HookFn>,
     /// v1.51.0 clean-room reference -> modular Luau component blueprint generator.
     pub component_blueprint: Option<HookFn>,
+    /// v1.52.0 autonomous local 1536x512 sheet -> 3D -> parity pipeline.
+    pub asset_forge_autoproduce: Option<HookFn>,
     pub art_generate: Option<HookFn>,
     pub image_process: Option<HookFn>,
     pub art_pack_card: Option<HookFn>,
@@ -4879,8 +4882,22 @@ impl Agent {
                 transcript.push(format!("tool project_snapshot -> {text}"));
                 Ok(format!("tool_result: project_snapshot: {text}"))
             }
+            "asset_forge_autoproduce" => {
+                let hook = self.hooks.asset_forge_autoproduce.as_ref().ok_or(
+                    "asset_forge_autoproduce tool is not connected on this server instance yet (needs project hook).",
+                )?;
+                let res = hook(args)?;
+                let text = res.to_string();
+                transcript.push(format!("tool asset_forge_autoproduce -> {text}"));
+                Ok(format!("tool_result: asset_forge_autoproduce: {text}"))
+            }
             "contract_init" => {
                 let proj = self.require_project_root()?;
+                let existing = crate::contract::contract_get(&proj).map_err(|oc| oc.msg)?;
+                if crate::teamwork::director_contract_directive(&existing)
+                    == crate::teamwork::ContractDirective::GetFirst {
+                    return Err("contract already exists: call contract_get first; contract_init is refused on an existing verified contract".to_string());
+                }
                 let res = crate::contract::contract_init(&proj, args).map_err(|oc| oc.msg)?;
                 let text = res.to_string();
                 transcript.push(format!("tool contract_init -> {text}"));
@@ -4895,6 +4912,15 @@ impl Agent {
             }
             "contract_verify_update" => {
                 let proj = self.require_project_root()?;
+                let fid = args.get("id").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
+                if ["f1", "f2", "f7", "ui", "device"].iter().any(|k| fid.contains(k)) {
+                    let raw = args.get("sweep").cloned().ok_or_else(|| {
+                        "contract_verify_update for a UI/device item requires args.sweep from a complete five-part verifier sweep".to_string()
+                    })?;
+                    let sweep: crate::teamwork::VerifierSweep = serde_json::from_value(raw)
+                        .map_err(|e| format!("invalid verifier sweep: {e}"))?;
+                    crate::teamwork::verifier_sweep_gate(&sweep)?;
+                }
                 let res = crate::contract::contract_verify_update(&proj, args, "agent")
                     .map_err(|oc| oc.msg)?;
                 let text = res.to_string();
@@ -6288,6 +6314,7 @@ fn is_mutating_agent_tool(tool: &str, args: &Value) -> bool {
                 | "art_pack_card"
                 | "ui_kit_generate"
                 | "mesh_generate"
+                | "asset_forge_autoproduce"
                 | "blender_generate"
                 | "blender_build_map"
                 | "audio_generate"

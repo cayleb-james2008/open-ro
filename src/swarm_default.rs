@@ -10,9 +10,13 @@
 //! same event sequence always produces the same snapshot.
 
 use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
 
 /// Maximum defect bounces before a card is escalated to the Director.
 pub const MAX_BOUNCES: u32 = 3;
+
+/// v1.52.0 — restart-resilient swarm runs live under `<project>/.openro/swarm/<id>/run.json`.
+pub const SWARM_RUNS_DIR_REL: &str = ".openro/swarm";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -168,6 +172,40 @@ pub struct SwarmState {
     /// Mirrored per-agent tool-level activity from the bound Teamwork run.
     #[serde(default)]
     pub activity: Vec<AgentActivity>,
+    /// v1.52.0 — stable swarm run id (`sw-…`). `#[serde(default)]` keeps v1.51.0 snapshots readable.
+    #[serde(default)]
+    pub id: Option<String>,
+    /// v1.52.0 — owning project id, recorded on the snapshot for one-click resume.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// v1.52.0 — ms timestamp supplied by the caller when the snapshot was written.
+    #[serde(default)]
+    pub saved_at_ms: u64,
+}
+
+impl Default for SwarmState {
+    fn default() -> Self {
+        Self {
+            plan: SwarmPlan {
+                goal: String::new(),
+                size: TaskSize::SmallScopedFix,
+                director: "director".to_string(),
+                briefs: Vec::new(),
+                roster: Vec::new(),
+            },
+            log: Vec::new(),
+            next_seq: 1,
+            tick: 0,
+            dissolved: false,
+            dissolution: None,
+            team_run_id: None,
+            team_last_seq: 0,
+            activity: Vec::new(),
+            id: None,
+            project_id: None,
+            saved_at_ms: 0,
+        }
+    }
 }
 
 /// One concrete tool/model step in an agent's rolling activity ring buffer.
@@ -577,6 +615,9 @@ pub fn plan_to_state(plan: SwarmPlan) -> Result<SwarmState, SwarmError> {
         team_run_id: None,
         team_last_seq: 0,
         activity: Vec::new(),
+        id: None,
+        project_id: None,
+        saved_at_ms: 0,
     };
     let goal = state.plan.goal.clone();
     let director = state.plan.director.clone();
@@ -912,6 +953,124 @@ pub fn board_snapshot(state: &SwarmState) -> BoardSnapshot {
         dissolution: state.dissolution.clone(),
         activity: state.activity.clone(),
     }
+}
+
+// ---------------------------------------------------------------------------
+// v1.52.0 — restart-resilient swarm snapshots (one-click resume).
+// ---------------------------------------------------------------------------
+
+fn is_safe_swarm_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && !id.starts_with('.')
+        && !id.contains("..")
+        && !id.contains('/')
+        && !id.contains('\\')
+        && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// Resolve <project>/.openro/swarm/<id>/run.json, refusing traversal,
+/// absolute ids and any id carrying path separators. Fail closed.
+pub fn safe_swarm_run_path(project_dir: &Path, id: &str) -> Result<PathBuf, String> {
+    let id = id.trim();
+    if !is_safe_swarm_id(id) {
+        return Err(format!("unsafe swarm run id '{id}'"));
+    }
+    if Path::new(id).is_absolute() {
+        return Err(format!("absolute swarm run id '{id}'"));
+    }
+    Ok(project_dir.join(SWARM_RUNS_DIR_REL).join(id).join("run.json"))
+}
+
+/// Persist a swarm snapshot atomically. The id field is authoritative:
+/// a state without one cannot be saved (a nameless run could never be resumed).
+pub fn save_swarm_run(project_dir: &Path, state: &SwarmState) -> Result<PathBuf, String> {
+    let id = state.id.as_deref().map(str::trim).ok_or("swarm run has no id")?;
+    let path = safe_swarm_run_path(project_dir, id)?;
+    let parent = path.parent().ok_or("swarm run path has no parent")?;
+    std::fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
+    let mut stored = state.clone();
+    stored.id = Some(id.to_string());
+    if stored.project_id.is_none() {
+        stored.project_id = project_dir
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned());
+    }
+    let tmp = path.with_extension("openro-tmp");
+    let text = serde_json::to_string_pretty(&stored).map_err(|e| format!("encode swarm run: {e}"))?;
+    std::fs::write(&tmp, text).map_err(|e| format!("write {}: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, &path).map_err(|e| format!("rename {}: {e}", path.display()))?;
+    Ok(path)
+}
+
+/// Load a persisted snapshot. v1.51.0 snapshots lack id/project_id/saved_at_ms;
+/// serde(default) fills them and the path supplies the missing id.
+pub fn load_swarm_run(project_dir: &Path, id: &str) -> Result<SwarmState, String> {
+    let path = safe_swarm_run_path(project_dir, id)?;
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+    let mut state: SwarmState =
+        serde_json::from_str(&text).map_err(|e| format!("parse {}: {e}", path.display()))?;
+    match state.id.as_deref() {
+        None | Some("") => state.id = Some(id.trim().to_string()),
+        Some(found) if found == id.trim() => {}
+        Some(found) => return Err(format!("swarm run id mismatch: file says '{found}', asked for '{id}'")),
+    }
+    if state.project_id.is_none() {
+        state.project_id = project_dir
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned());
+    }
+    Ok(state)
+}
+
+/// Read every saved run into a clean one-click resume listing. A malformed or
+/// dissolved snapshot is skipped: the UI must never offer a dead resume button.
+pub fn list_saved_swarm_runs(project_dir: &Path) -> Vec<serde_json::Value> {
+    let root = project_dir.join(SWARM_RUNS_DIR_REL);
+    let mut entries = match std::fs::read_dir(&root) {
+        Ok(e) => e.filter_map(Result::ok).collect::<Vec<_>>(),
+        Err(_) => return Vec::new(),
+    };
+    entries.sort_by_key(|e| e.file_name());
+    let mut out = Vec::new();
+    for entry in entries {
+        if !entry.path().is_dir() {
+            continue;
+        }
+        let id = entry.file_name().to_string_lossy().into_owned();
+        let Ok(state) = load_swarm_run(project_dir, &id) else { continue };
+        if state.dissolved || state.id.as_deref() != Some(id.as_str()) {
+            continue;
+        }
+        out.push(serde_json::json!({
+            "id": id,
+            "goal": state.plan.goal.clone(),
+            "savedAtMs": state.saved_at_ms,
+            "teamRunId": state.team_run_id.clone(),
+            "resumable": true,
+            "openBoard": format!("/?tab=swarm&id={id}"),
+            "board": board_snapshot(&state),
+        }));
+    }
+    out
+}
+
+/// Stamp a restored snapshot with the caller-supplied time and return the
+/// wire shape shared by the resume route. No wall clock lives in this module.
+pub fn mark_swarm_resumed(state: &mut SwarmState, now_ms: u64) -> serde_json::Value {
+    if state.id.as_deref().unwrap_or("").is_empty() {
+        state.id = Some(format!("sw-restored-{now_ms}"));
+    }
+    state.saved_at_ms = now_ms;
+    let id = state.id.clone().unwrap_or_default();
+    serde_json::json!({
+        "ok": true,
+        "resumed": true,
+        "id": id,
+        "savedAtMs": now_ms,
+        "teamRunId": state.team_run_id.clone(),
+        "openBoard": format!("/?tab=swarm&id={id}"),
+    })
 }
 
 #[cfg(test)]

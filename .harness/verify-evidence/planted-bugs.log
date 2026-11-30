@@ -1,0 +1,57 @@
+PASS I1_MAIN_CHECKOUT_CLEAN
+PASS I2_PARITY_BYTE_IDENTICAL
+PASS I3_NO_OFF_LIMITS_IDS
+PASS I4_SECRET_FREE_CHANGED_SURFACES
+PASS I5_OWNER_RULE_155
+   Compiling openro-rs v1.52.0 (/home/cayleb/Work/scratch/openro-v1.52.0)
+    Finished `test` profile [unoptimized] target(s) in 8.61s
+     Running tests/v152_studio_capture_readiness.rs (/home/cayleb/Work/scratch/cargo-target-openro-1520/debug/deps/v152_studio_capture_readiness-529f7c3d0a48e448)
+
+running 9 tests
+test blocking_modal_is_never_ready ... ok
+test jpeg_bytes_fail_provenance ... ok
+test live_rendered_frame_required ... ok
+test exact_xvfb_screen_spec_is_launched_not_shrunk ... ok
+test bounded_readiness_poll_is_deterministic ... ok
+test undersized_ihdr_fails_even_with_matching_camera ... ok
+test camera_viewport_mismatch_fails_closed ... ok
+test play_pending_is_never_ready ... ok
+test offline_fallback_true_fails ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.28s
+
+PASS A_PLANTED_BUGS
+   Compiling openro-rs v1.52.0 (/home/cayleb/Work/scratch/openro-v1.52.0)
+    Finished `test` profile [unoptimized] target(s) in 1.34s
+     Running tests/v152_forge_autoproduce.rs (/home/cayleb/Work/scratch/cargo-target-openro-1520/debug/deps/v152_forge_autoproduce-bc27b82d1eeb7c1d)
+
+running 7 tests
+test hard_surface_uses_blender_blueprint_first ... ok
+test receipt_field_names_are_camel_case ... ok
+test organic_uses_hunyuan3d_predecimate_before_paint ... ok
+test live_autoproduce_receipt_is_honest ... ok
+test parity_failure_never_uploads_mesh ... ok
+test synthetic_generator_is_rejected ... ok
+test bordered_sheet_is_rejected_before_gpu ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+PASS B_AUTOPRODUCE_FAIL_CLOSED
+   Compiling openro-rs v1.52.0 (/home/cayleb/Work/scratch/openro-v1.52.0)
+    Finished `test` profile [unoptimized] target(s) in 9.34s
+     Running tests/v152_swarm_resume_and_contract.rs (/home/cayleb/Work/scratch/cargo-target-openro-1520/debug/deps/v152_swarm_resume_and_contract-d6c815af55449a6e)
+
+running 5 tests
+test verifier_sweep_gates_ui_and_device_items ... ok
+test verified_contract_never_reinitialized ... ok
+test swarm_run_survives_restart_load ... ok
+test one_click_resume_rebinds_teamwork_run ... ok
+test dissolve_drains_in_flight_mutations ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.07s
+
+PASS C_SWARM_CONTRACT_DISCIPLINE
+PASS OWNERSHIP_TEST_FILES_PRESENT
+OWNERSHIP_OK
+ALL_PLANTED_BUGS_DETECTED
+AUTOPRODUCE_FAIL_CLOSED

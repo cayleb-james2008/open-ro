@@ -89,11 +89,187 @@ pub const ORGANIC_NEURAL_RECOMMENDATION: &str = "hunyuan3d standard";
 pub const BUILDER_RECOMMENDATION_SCHEMA: &str = "openro-builder-recommendation/v1";
 /// Core action allowlist. The HTTP route allowlist in server.rs is owned by a
 /// separate slice and must mirror sheet_validate/cold_review separately.
-pub const FORGE_ACTIONS: [&str; 18] = [
+pub const FORGE_ACTIONS: [&str; 19] = [
     "reference", "sheet", "sheet_validate", "blueprint", "rebuild", "mesh", "polish",
     "parts", "qc", "parity_gate", "sota3d", "status", "approve", "reject", "manifest",
-    "character_blueprint_blender", "prop_blueprint_blender", "cold_review",
+    "character_blueprint_blender", "prop_blueprint_blender", "cold_review", "autoproduce",
 ];
+
+// ---------------------------------------------------------------------------
+// v1.52.0 — one-click, 100% local Asset Forge autoproduce
+// ---------------------------------------------------------------------------
+
+/// Exact sheet geometry emitted by the local Blender orthographic generator.
+pub const FORGE_AUTOPRODUCE_SHEET_PX: [u32; 2] = [1536, 512];
+/// Checked-in real local sheet generator (Blender render, no synthetic pixels).
+pub const SHEET_GEN_SCRIPT: &str = include_str!("bin/asset_forge_sheet_gen.py");
+pub const SHEET_GEN_SCHEMA: &str = "openro-forge-sheet-gen/v1";
+pub const AUTOPRODUCE_HARD_SURFACE_BUILDER: &str = "hard_surface_blender";
+pub const AUTOPRODUCE_ORGANIC_BUILDER: &str = "hunyuan3d2_rocm";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoproduceRequest {
+    pub asset: String,
+    pub mode: String,
+    pub subject: Option<String>,
+    pub reference: Option<String>,
+    pub style: Option<String>,
+    pub seed: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoproduceReceipt {
+    pub ok: bool,
+    pub action: String,
+    pub asset: String,
+    pub mode: String,
+    pub builder: String,
+    pub sheet_path: Option<String>,
+    pub sheet_sha256: Option<String>,
+    pub sheet_validation: Option<Value>,
+    pub mesh_path: Option<String>,
+    pub mesh_sha256: Option<String>,
+    pub parity: Option<Value>,
+    pub parity_passed: bool,
+    pub uploaded: bool,
+    pub errors: Vec<String>,
+    pub elapsed_ms: u64,
+}
+
+/// Wire field names, spelled out so the frozen camelCase contract is testable
+/// without a live server.
+pub fn autoproduce_receipt_field_names() -> Vec<&'static str> {
+    vec![
+        "ok", "action", "asset", "mode", "builder", "sheetPath", "sheetSha256",
+        "sheetValidation", "meshPath", "meshSha256", "parity", "parityPassed",
+        "uploaded", "errors", "elapsedMs",
+    ]
+}
+
+pub fn autoproduce_request_field_names() -> Vec<&'static str> {
+    vec!["asset", "mode", "subject", "reference", "style", "seed"]
+}
+
+/// Builder selection is a pure function of asset key and mode. Props and any
+/// pedestal key take the blueprint-first Blender path; organic assets take the
+/// Hunyuan3D-2 ROCm path.
+pub fn autoproduce_builder_for(asset: &str, mode: &str) -> &'static str {
+    let m = mode.to_ascii_lowercase();
+    let a = asset.to_ascii_lowercase();
+    if m == "prop" || m.contains("prop") || a.contains("pedestal") {
+        AUTOPRODUCE_HARD_SURFACE_BUILDER
+    } else {
+        AUTOPRODUCE_ORGANIC_BUILDER
+    }
+}
+
+/// Pure pipeline plan. The parity gate is always the last step and the mesh
+/// builder is never allowed to run before a fresh Stage 0 verdict.
+pub fn autoproduce_pipeline_plan(builder: &str) -> Value {
+    if builder == AUTOPRODUCE_HARD_SURFACE_BUILDER {
+        json!({
+            "schema": "openro-autoproduce-plan/v1",
+            "builder": builder,
+            "order": ["sheet_gen", "sheet_validate", "blueprint_blender", "parity"],
+            "builder_first_mesh": "blueprint_blender",
+            "predecimate_before_paint": null,
+            "upload": false,
+            "fail_closed": true,
+        })
+    } else {
+        json!({
+            "schema": "openro-autoproduce-plan/v1",
+            "builder": builder,
+            "order": ["sheet_gen", "sheet_validate", "shape", "predecimate", "uv_paint", "parity"],
+            "builder_first_mesh": "hunyuan3d2_rocm",
+            "predecimate_before_paint": true,
+            "upload": false,
+            "fail_closed": true,
+        })
+    }
+}
+
+/// The existing local ROCm pipeline must decimate to 24000 tris BEFORE paint.
+/// Derived from the frozen stage table, so a reordered table fails this check.
+pub fn local_rocm_predecimate_before_paint() -> bool {
+    let decimate = FORGE_STAGES.iter().position(|(name, _)| *name == "predecimate");
+    let paint = FORGE_STAGES.iter().position(|(name, _)| *name == "uv_paint");
+    matches!((decimate, paint), (Some(d), Some(p)) if d < p)
+}
+
+/// Pure Stage 1 gate: real local generator provenance plus a fresh, hash-pinned
+/// UNMODIFIED Stage 0 verdict. Anything synthetic or bordered fails closed
+/// before a builder or GPU process can be started.
+pub fn autoproduce_sheet_acceptable(
+    generated: &Value,
+    validation: &Value,
+    sheet_sha: &str,
+) -> Result<(), String> {
+    if generated.get("schema").and_then(Value::as_str) != Some(SHEET_GEN_SCHEMA) {
+        return Err(format!("sheet generator emitted an unknown schema: {generated}"));
+    }
+    if generated.get("generator").and_then(Value::as_str) != Some("local-blender-orthographic") {
+        return Err("sheet was not produced by the local Blender orthographic renderer".to_string());
+    }
+    if generated.get("synthetic").and_then(Value::as_bool) != Some(false) {
+        return Err("synthetic or placeholder sheet output is refused".to_string());
+    }
+    if generated.get("panelBorder").and_then(Value::as_bool) != Some(false) {
+        return Err("sheet has a panel border; the unmodified parity mask would score it as foreground".to_string());
+    }
+    if generated.get("modelId").and_then(Value::as_str).unwrap_or("").is_empty() {
+        return Err("sheet generator reported no real model id".to_string());
+    }
+    if generated.get("width").and_then(Value::as_u64) != Some(FORGE_AUTOPRODUCE_SHEET_PX[0] as u64)
+        || generated.get("height").and_then(Value::as_u64) != Some(FORGE_AUTOPRODUCE_SHEET_PX[1] as u64)
+    {
+        return Err("sheet dimensions are not 1536x512".to_string());
+    }
+    if generated.get("panels").and_then(Value::as_array).map(|a| {
+        a.iter().filter_map(Value::as_str).collect::<Vec<_>>() == ["front", "side", "back"]
+    }) != Some(true)
+    {
+        return Err("sheet does not hold FRONT / SIDE / BACK panels".to_string());
+    }
+    if generated.get("sha256").and_then(Value::as_str) != Some(sheet_sha) {
+        return Err("sheet generator hash does not match the bytes on disk".to_string());
+    }
+    if !sheet_verdict_ok(validation, sheet_sha) {
+        let reasons = validation["analysis"]["reasons"]
+            .as_array()
+            .map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("; "))
+            .unwrap_or_else(|| "verdict is stale, missing or incomplete".to_string());
+        return Err(format!("unmodified Stage 0 validation refused the sheet: {reasons}"));
+    }
+    Ok(())
+}
+
+/// Apply an UNMODIFIED parity verdict to the receipt. Never uploads: a failing
+/// verdict leaves ok=false, uploaded=false and no approved mesh.
+pub fn autoproduce_apply_parity(
+    receipt: &mut AutoproduceReceipt,
+    parity: &Value,
+    mesh_rel: &str,
+    mesh_sha: &str,
+) -> bool {
+    receipt.parity = Some(parity.clone());
+    receipt.mesh_path = Some(mesh_rel.to_string());
+    receipt.mesh_sha256 = Some(mesh_sha.to_string());
+    let passed = parity.get("passed").and_then(Value::as_bool).unwrap_or(false);
+    receipt.parity_passed = passed;
+    receipt.uploaded = false;
+    if !passed {
+        let reasons = parity
+            .get("reasons")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("; "))
+            .unwrap_or_else(|| "parity gate returned no reasons".to_string());
+        receipt.errors.push(format!("parity gate failed: {reasons}"));
+    }
+    passed
+}
 /// v1.45.0 multi-view shape, predecimate and paint helpers (local ROCm only).
 pub const MV_SHAPE_SCRIPT: &str = include_str!("bin/asset_forge_mv_shape.py");
 pub const PREDECIMATE_SCRIPT: &str = include_str!("bin/asset_forge_predecimate.py");
@@ -4178,6 +4354,325 @@ fn run_blueprint_blender(
         "embedded_textures": embedded,
         "qc": qc,
     }))
+}
+
+/// Run the checked-in real Blender sheet generator with the verified local
+/// python. No synthetic pixels, no download, no /tmp scratch.
+fn generate_autoproduce_sheet(
+    project_dir: &Path,
+    key: &str,
+    request: &AutoproduceRequest,
+) -> Result<(String, String, Value), String> {
+    reject_tmp(project_dir)?;
+    let python = sota3d_python_path();
+    if !python.is_file() {
+        return Err(format!(
+            "local Blender sheet generator needs the sota3d-venv python at {}",
+            python.display()
+        ));
+    }
+    let blender = env_path("OPENRO_BLENDER_BIN").unwrap_or_else(|| PathBuf::from(DEFAULT_BLENDER));
+    if !blender.is_file() {
+        return Err(format!("Blender executable is missing: {}", blender.display()));
+    }
+    let dir = forge_dir(project_dir, key)?.join("autoproduce");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("create autoproduce dir: {e}"))?;
+    let script = dir.join("asset_forge_sheet_gen.py");
+    std::fs::write(&script, SHEET_GEN_SCRIPT)
+        .map_err(|e| format!("write local sheet generator: {e}"))?;
+    let out = dir.join("sheet.png");
+    let args = vec![
+        script.to_string_lossy().to_string(),
+        "--asset".to_string(), request.asset.clone(),
+        "--mode".to_string(), request.mode.clone(),
+        "--subject".to_string(), request.subject.clone().unwrap_or_default(),
+        "--reference".to_string(), request.reference.clone().unwrap_or_default(),
+        "--style".to_string(), request.style.clone().unwrap_or_default(),
+        "--seed".to_string(), request.seed.to_string(),
+        "--blender".to_string(), blender.to_string_lossy().to_string(),
+        "--work-dir".to_string(), dir.to_string_lossy().to_string(),
+        "--out".to_string(), out.to_string_lossy().to_string(),
+        "--hf-home".to_string(), sota3d_hf_home().to_string_lossy().to_string(),
+        "--version".to_string(), "5.2.2".to_string(),
+    ];
+    let log = dir.join("sheet-gen.log");
+    let outcome = run_tracked(&python, &args, project_dir, &log, 300)?;
+    let text = std::fs::read_to_string(&log).unwrap_or_default();
+    let line = text
+        .lines()
+        .rev()
+        .find(|line| line.starts_with("SHEET_JSON:"))
+        .ok_or_else(|| format!("sheet generator emitted no verdict: {}", outcome.log_tail))?;
+    if !outcome.success {
+        return Err(format!(
+            "local Blender sheet generator failed ({}): {}",
+            outcome.status, outcome.log_tail
+        ));
+    }
+    let generated: Value = serde_json::from_str(line.trim_start_matches("SHEET_JSON:"))
+        .map_err(|e| format!("parse sheet generator verdict: {e}"))?;
+    if generated.get("schema").and_then(Value::as_str) != Some(SHEET_GEN_SCHEMA) {
+        return Err("sheet generator emitted an unknown schema".to_string());
+    }
+    if generated.get("generator").and_then(Value::as_str) != Some("local-blender-orthographic") {
+        return Err("sheet generator is not the local Blender renderer".to_string());
+    }
+    if generated.get("synthetic").and_then(Value::as_bool) != Some(false)
+        || generated.get("panelBorder").and_then(Value::as_bool) != Some(false)
+    {
+        return Err("sheet generator reported synthetic pixels or a panel border".to_string());
+    }
+    let reported = generated
+        .get("path")
+        .and_then(Value::as_str)
+        .or_else(|| generated.get("outputPath").and_then(Value::as_str))
+        .unwrap_or_default();
+    if reported != out.to_string_lossy().as_ref() {
+        return Err(format!("sheet generator reported an unexpected path: {reported}"));
+    }
+    if !out.is_file() {
+        return Err(format!("sheet generator reported success but wrote no sheet: {reported}"));
+    }
+    let sha = hash_file(&out)?;
+    if generated.get("sha256").and_then(Value::as_str) != Some(sha.as_str()) {
+        return Err("sheet generator hash does not match the written PNG".to_string());
+    }
+    Ok((rel_to(project_dir, &out), sha, generated))
+}
+
+/// One-click, 100% local pipeline: real Blender sheet -> UNMODIFIED Stage 0
+/// validation -> blueprint Blender or local Hunyuan3D-2 ROCm -> UNMODIFIED
+/// parity gate. Nothing is uploaded and failures never become approvals.
+pub fn autoproduce_asset(
+    mgr: &mut ForgeManager,
+    body: &Value,
+    project_dir: &Path,
+) -> Result<AutoproduceReceipt, String> {
+    let started = Instant::now();
+    reject_tmp(project_dir)?;
+    if !project_dir.is_dir() {
+        return Err(format!("project directory not found: {}", project_dir.display()));
+    }
+    if !body.is_object() {
+        return Err("autoproduce request body must be a JSON object".to_string());
+    }
+    let key = body
+        .get("asset")
+        .or_else(|| body.get("key"))
+        .and_then(Value::as_str)
+        .unwrap_or("default")
+        .to_string();
+    if !valid_key(&key) {
+        return Err(format!("invalid forge asset key '{key}'"));
+    }
+    let mode = body
+        .get("mode")
+        .and_then(Value::as_str)
+        .unwrap_or("character")
+        .to_string();
+    let request = AutoproduceRequest {
+        asset: key.clone(),
+        mode: mode.clone(),
+        subject: body.get("subject").and_then(Value::as_str).map(str::to_string),
+        reference: body.get("reference").and_then(Value::as_str).map(str::to_string),
+        style: body.get("style").and_then(Value::as_str).map(str::to_string),
+        seed: body.get("seed").and_then(Value::as_u64).unwrap_or(42),
+    };
+    let builder = autoproduce_builder_for(&key, &mode);
+    let mut receipt = AutoproduceReceipt {
+        ok: false,
+        action: "forge/autoproduce".to_string(),
+        asset: key.clone(),
+        mode: mode.clone(),
+        builder: builder.to_string(),
+        sheet_path: None,
+        sheet_sha256: None,
+        sheet_validation: None,
+        mesh_path: None,
+        mesh_sha256: None,
+        parity: None,
+        parity_passed: false,
+        uploaded: false,
+        errors: Vec::new(),
+        elapsed_ms: 0,
+    };
+    let close = |r: &mut AutoproduceReceipt| {
+        r.elapsed_ms = started.elapsed().as_millis() as u64;
+        r.uploaded = false;
+    };
+
+    let loaded = load_session(project_dir, &key)?;
+    let session = mgr
+        .sessions
+        .entry(key.clone())
+        .or_insert_with(|| ForgeSession::new(&key, &mode));
+    if let Some(disk) = loaded {
+        *session = disk;
+    }
+    session.mode = mode.clone();
+    if !matches!(session.stage, ForgeStage::Idle | ForgeStage::Sheet | ForgeStage::Rejected) {
+        receipt.errors.push(format!(
+            "asset '{key}' is at stage {}; use a new asset key for a fresh run",
+            session.stage.as_str()
+        ));
+        close(&mut receipt);
+        return Ok(receipt);
+    }
+    let stage_before_sheet = session.stage;
+
+    // 1. Genuine local Blender render sheet.
+    let (sheet_rel, sheet_sha, generated) = match generate_autoproduce_sheet(project_dir, &key, &request) {
+        Ok(value) => value,
+        Err(err) => {
+            receipt.errors.push(err);
+            close(&mut receipt);
+            return Ok(receipt);
+        }
+    };
+    session.sheet_path = Some(sheet_rel.clone());
+    session.sheet_sha256 = Some(sheet_sha.clone());
+    if stage_before_sheet != ForgeStage::Sheet {
+        session.record(
+            "forge/autoproduce/sheet",
+            stage_before_sheet,
+            ForgeStage::Sheet,
+            "blender_sheet_generated",
+            json!({ "path": sheet_rel, "sha256": sheet_sha, "builder": builder }),
+        );
+    }
+    let _ = save_session(project_dir, session);
+    receipt.sheet_path = Some(sheet_rel.clone());
+    receipt.sheet_sha256 = Some(sheet_sha.clone());
+
+    // 2. UNMODIFIED Stage 0 validation, hash-pinned to the exact PNG bytes.
+    let validation = match run_sheet_validation(
+        project_dir,
+        &key,
+        session,
+        &json!({ "sheet_path": sheet_rel.clone() }),
+    ) {
+        Ok(value) => value,
+        Err(err) => {
+            receipt.errors.push(format!("sheet validation failed: {err}"));
+            close(&mut receipt);
+            return Ok(receipt);
+        }
+    };
+    let verdict = validation
+        .get("verdict")
+        .cloned()
+        .unwrap_or_else(|| validation.clone());
+    receipt.sheet_validation = Some(verdict.clone());
+    if validation.get("passed").and_then(Value::as_bool) != Some(true) {
+        let reasons = validation["reasons"]
+            .as_array()
+            .map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("; "))
+            .unwrap_or_else(|| "no reasons supplied".to_string());
+        receipt
+            .errors
+            .push(format!("unmodified Stage 0 validation refused the sheet: {reasons}"));
+        close(&mut receipt);
+        return Ok(receipt);
+    }
+    if let Err(err) = autoproduce_sheet_acceptable(&generated, &verdict, &sheet_sha) {
+        receipt.errors.push(err);
+        close(&mut receipt);
+        return Ok(receipt);
+    }
+
+    // 3. Builder: blueprint-first Blender for props, local ROCm for organic.
+    // Do not forward the orchestration label: the v1.47 blueprint helper
+    // enforces its own fixed 'blueprint_blender' builder and refuses aliases.
+    let build_body = json!({
+        "asset": key,
+        "mode": mode,
+        "sheet_path": sheet_rel,
+    });
+    let builder_before = session.stage;
+    let built = if builder == AUTOPRODUCE_HARD_SURFACE_BUILDER {
+        run_blueprint_blender(
+            PROP_BLUEPRINT_BLENDER_MODE,
+            &build_body,
+            project_dir,
+            &key,
+            session,
+            builder_before,
+        )
+    } else {
+        run_local_rocm_generation(project_dir, &key, session, &build_body, builder_before)
+    };
+    let mesh_rel = match built {
+        Ok(value) => value["mesh"]
+            .as_str()
+            .or_else(|| value["polished"].as_str())
+            .or_else(|| session.polished_path.as_deref())
+            .or_else(|| session.mesh_path.as_deref())
+            .map(str::to_string)
+            .ok_or_else(|| "builder reported success but no mesh path".to_string()),
+        Err(err) => Err(err),
+    };
+    let mesh_rel = match mesh_rel {
+        Ok(value) => value,
+        Err(err) => {
+            receipt.errors.push(format!("3D builder refused the asset: {err}"));
+            close(&mut receipt);
+            return Ok(receipt);
+        }
+    };
+    let mesh_abs = match safe_rel(project_dir, &mesh_rel) {
+        Ok(value) => value,
+        Err(e) => {
+            receipt.errors.push(format!("invalid builder mesh path: {}", e.msg));
+            close(&mut receipt);
+            return Ok(receipt);
+        }
+    };
+    if !mesh_abs.is_file() {
+        receipt
+            .errors
+            .push(format!("builder reported a mesh that is missing: {mesh_rel}"));
+        close(&mut receipt);
+        return Ok(receipt);
+    }
+    let mesh_sha = match hash_file(&mesh_abs) {
+        Ok(value) => value,
+        Err(err) => {
+            receipt.errors.push(format!("could not hash builder mesh: {err}"));
+            close(&mut receipt);
+            return Ok(receipt);
+        }
+    };
+
+    // 4. UNMODIFIED parity gate. Its actual verdict is the receipt verdict.
+    let parity = match evaluate_parity(project_dir, &key, &sheet_rel, &mesh_rel, &mode) {
+        Ok(value) => value,
+        Err(err) => {
+            receipt.errors.push(format!("parity gate could not run: {err}"));
+            close(&mut receipt);
+            return Ok(receipt);
+        }
+    };
+    let parity_passed = autoproduce_apply_parity(&mut receipt, &parity, &mesh_rel, &mesh_sha);
+    session.parity = Some(parity.clone());
+    let _ = save_session(project_dir, session);
+    if !parity_passed {
+        close(&mut receipt);
+        return Ok(receipt);
+    }
+    receipt.ok = true;
+    close(&mut receipt);
+    Ok(receipt)
+}
+
+/// HTTP-facing wrapper: returns the camelCase receipt verbatim. Errors stay
+/// structured on the receipt (ok=false, uploaded=false, real reasons).
+pub fn handle_forge_autoproduce(
+    mgr: &mut ForgeManager,
+    body: &Value,
+    project_dir: &Path,
+) -> Result<Value, String> {
+    let receipt = autoproduce_asset(mgr, body, project_dir)?;
+    serde_json::to_value(receipt).map_err(|e| format!("encode autoproduce receipt: {e}"))
 }
 
 pub fn handle_forge_action(

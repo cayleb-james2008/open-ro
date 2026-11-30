@@ -18,8 +18,8 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 pub const MAX_TEAMWORK_SSE_CLIENTS: usize = 32;
 const MAX_SSE_RING: usize = 256;
@@ -1659,6 +1659,19 @@ impl TeamworkManager {
     pub fn get(&self, id: &str) -> Option<Arc<RunHandle>> {
         self.runs.lock().unwrap().get(id).cloned()
     }
+
+    /// v1.52.0 glue: a swarm resume passes the swarm id, while the bound
+    /// Teamwork run is keyed by its own id. Resolve through the persisted
+    /// snapshot stored under the run's project dir. Only a real on-disk
+    /// binding counts; a guess never resurrects an unrelated run.
+    pub fn find_run_by_swarm_id(&self, swarm_id: &str) -> Option<Arc<RunHandle>> {
+        let runs: Vec<Arc<RunHandle>> = self.runs.lock().unwrap().values().cloned().collect();
+        runs.into_iter().find(|h| {
+            let st = h.state.lock().unwrap();
+            crate::swarm_default::safe_swarm_run_path(&st.project_dir, swarm_id)
+                .is_ok_and(|p| p.is_file())
+        })
+    }
 }
 
 fn load_run_from_dir(storage_dir: &Path) -> Result<(Arc<RunHandle>, bool), String> {
@@ -2423,10 +2436,250 @@ fn human_post(shared: &Arc<Shared>, id: &str, body: &Value) -> TeamworkReply {
     )
 }
 
+// ---------------------------------------------------------------------------
+// v1.52.0 — bounded in-flight mutation barrier for clean stop/dissolve.
+// ---------------------------------------------------------------------------
+
+/// Frozen Rust shape; wire shape is camelCase via DrainReport::to_json.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct DrainReport {
+    pub run_id: String,
+    pub in_flight_before: u32,
+    pub mutations_drained: u32,
+    pub settled: bool,
+    pub timed_out_ms: u64,
+}
+
+impl DrainReport {
+    pub fn to_json(&self) -> Value {
+        json!({
+            "runId": self.run_id,
+            "inFlightBefore": self.in_flight_before,
+            "mutationsDrained": self.mutations_drained,
+            "settled": self.settled,
+            "timedOutMs": self.timed_out_ms,
+        })
+    }
+}
+
+/// No caller may ask for an unbounded wait.
+const MAX_DRAIN_TIMEOUT_MS: u64 = 10_000;
+pub const DEFAULT_DRAIN_TIMEOUT_MS: u64 = 2_000;
+
+#[derive(Default)]
+struct MutationTracker {
+    counts: Mutex<std::collections::HashMap<String, u32>>,
+    cv: Condvar,
+}
+
+static IN_FLIGHT_MUTATIONS: OnceLock<MutationTracker> = OnceLock::new();
+
+fn mutation_tracker() -> &'static MutationTracker {
+    IN_FLIGHT_MUTATIONS.get_or_init(MutationTracker::default)
+}
+
+/// Mark one worker mutation in flight. Public so a cold test can plant an
+/// in-flight worker deterministically; the worker loop uses MutationGuard.
+pub fn begin_in_flight_mutation(run_id: &str) -> u32 {
+    let tracker = mutation_tracker();
+    let mut counts = tracker.counts.lock().unwrap();
+    let n = counts.entry(run_id.to_string()).or_insert(0);
+    *n = n.saturating_add(1);
+    *n
+}
+
+/// Mark one worker mutation complete. Saturating and always wakes drainers.
+pub fn end_in_flight_mutation(run_id: &str) -> u32 {
+    let tracker = mutation_tracker();
+    let mut counts = tracker.counts.lock().unwrap();
+    let remaining = match counts.get_mut(run_id) {
+        Some(n) => {
+            *n = n.saturating_sub(1);
+            *n
+        }
+        None => 0,
+    };
+    if remaining == 0 {
+        counts.remove(run_id);
+    }
+    drop(counts);
+    tracker.cv.notify_all();
+    remaining
+}
+
+/// RAII so a panicking tool cannot wedge the barrier forever.
+struct MutationGuard(String);
+
+impl Drop for MutationGuard {
+    fn drop(&mut self) {
+        end_in_flight_mutation(&self.0);
+    }
+}
+
+/// Bounded barrier: count in-flight mutations for a run id, wait until all
+/// have drained. A timeout is reported as settled=false, never as success.
+pub fn drain_in_flight_mutations(
+    shared: &Arc<Shared>,
+    run_id: &str,
+    timeout_ms: u64,
+) -> Result<DrainReport, String> {
+    let _ = shared; // the registry is keyed by run id; Shared stays in the frozen glue shape
+    let run_id = run_id.trim();
+    if run_id.is_empty() {
+        return Err("drain requires a non-empty run id".to_string());
+    }
+    let budget = timeout_ms.min(MAX_DRAIN_TIMEOUT_MS);
+    let tracker = mutation_tracker();
+    let started = Instant::now();
+    let mut counts = tracker.counts.lock().unwrap();
+    let in_flight_before = counts.get(run_id).copied().unwrap_or(0);
+    let mut remaining = in_flight_before;
+    while remaining > 0 {
+        let elapsed = started.elapsed().as_millis() as u64;
+        if elapsed >= budget {
+            break;
+        }
+        let (guard, _) = tracker
+            .cv
+            .wait_timeout(counts, Duration::from_millis(budget - elapsed))
+            .map_err(|e| format!("mutation barrier poisoned: {e}"))?;
+        counts = guard;
+        remaining = counts.get(run_id).copied().unwrap_or(0);
+    }
+    let elapsed = started.elapsed().as_millis() as u64;
+    Ok(DrainReport {
+        run_id: run_id.to_string(),
+        in_flight_before,
+        mutations_drained: in_flight_before.saturating_sub(remaining),
+        settled: remaining == 0,
+        timed_out_ms: if remaining == 0 { 0 } else { elapsed.max(1) },
+    })
+}
+
+/// Resolve a swarm run id or a Teamwork run id to the live Teamwork handle.
+/// In-flight mutations are keyed by the Teamwork id, so the barrier must use
+/// this resolved id rather than the caller's swarm id.
+fn bound_team_run_id(shared: &Arc<Shared>, run_id: &str) -> Option<String> {
+    if let Some(h) = shared.teamwork.get(run_id) {
+        return Some(h.state.lock().unwrap().id.clone());
+    }
+    shared
+        .teamwork
+        .find_run_by_swarm_id(run_id)
+        .map(|h| h.state.lock().unwrap().id.clone())
+}
+
+/// Rebind a persisted swarm run to its live Teamwork run. Idempotent: an
+/// already-live run returns its existing board with resumed=false, so a
+/// second click never spawns a duplicate run or orphans workers.
+pub fn resume_run_now(shared: &Arc<Shared>, run_id: &str) -> Result<Value, String> {
+    let run_id = run_id.trim();
+    if run_id.is_empty() {
+        return Err("resume requires a non-empty run id".to_string());
+    }
+    let Some(team_id) = bound_team_run_id(shared, run_id) else {
+        return Err(format!("no live Teamwork run bound to '{run_id}'"));
+    };
+    let already_live = shared
+        .teamwork
+        .get(&team_id)
+        .is_some_and(|h| {
+            let st = h.state.lock().unwrap();
+            st.status == RunStatus::Running && !st.stop_requested
+        });
+    let resumed = if already_live {
+        false
+    } else {
+        let drain = drain_in_flight_mutations(shared, &team_id, DEFAULT_DRAIN_TIMEOUT_MS)?;
+        if !drain.settled {
+            return Err(format!(
+                "cannot resume '{run_id}': {} in-flight mutation(s) did not drain",
+                drain.in_flight_before.saturating_sub(drain.mutations_drained)
+            ));
+        }
+        let reply = route(
+            shared,
+            "POST",
+            &format!("/api/teamwork/{team_id}/resume"),
+            b"",
+            true,
+        )
+        .ok_or_else(|| format!("resume route did not handle '{team_id}'"))?;
+        if !reply.status.starts_with('2') {
+            return Err(String::from_utf8_lossy(&reply.body).into_owned());
+        }
+        true
+    };
+    let detail = route(shared, "GET", &format!("/api/teamwork/{team_id}"), b"", true)
+        .filter(|r| r.status.starts_with('2'))
+        .ok_or_else(|| format!("live Teamwork run '{team_id}' not found after resume"))?;
+    let body: Value = serde_json::from_slice(&detail.body).unwrap_or(json!({}));
+    Ok(json!({
+        "ok": true,
+        "resumed": resumed,
+        "id": run_id,
+        "board": body.get("board").cloned().unwrap_or(json!([])),
+        "teamRunId": team_id,
+        "openBoard": format!("/?tab=swarm&id={run_id}"),
+    }))
+}
+
+/// Fail-closed dissolve: never report success while a worker file mutation is
+/// still in flight. Stops the bound Teamwork run only after the barrier settles.
+pub fn dissolve_run_now(shared: &Arc<Shared>, run_id: &str) -> Result<Value, String> {
+    let run_id = run_id.trim();
+    if run_id.is_empty() {
+        return Err("dissolve requires a non-empty run id".to_string());
+    }
+    let team_id = bound_team_run_id(shared, run_id);
+    let drain_id = team_id.as_deref().unwrap_or(run_id);
+    let drain = drain_in_flight_mutations(shared, drain_id, DEFAULT_DRAIN_TIMEOUT_MS)?;
+    if !drain.settled {
+        return Err(format!(
+            "cannot dissolve '{run_id}': {} in-flight mutation(s) did not drain",
+            drain.in_flight_before.saturating_sub(drain.mutations_drained)
+        ));
+    }
+    let mut stopped_id: Option<String> = None;
+    if let Some(team_id) = team_id.as_deref() {
+        let reply = route(
+            shared,
+            "POST",
+            &format!("/api/teamwork/{team_id}/stop"),
+            b"",
+            true,
+        )
+        .ok_or_else(|| format!("stop route did not handle '{team_id}'"))?;
+        if !reply.status.starts_with('2') {
+            return Err(String::from_utf8_lossy(&reply.body).into_owned());
+        }
+        stopped_id = Some(team_id.to_string());
+    }
+    Ok(json!({
+        "ok": true,
+        "dissolved": true,
+        "id": run_id,
+        "teamRunId": stopped_id.map(Value::String).unwrap_or(Value::Null),
+        "drain": drain.to_json(),
+    }))
+}
+
 fn stop_run(shared: &Arc<Shared>, id: &str) -> TeamworkReply {
     let Some(h) = shared.teamwork.get(id) else {
         return TeamworkReply::err("404 Not Found", format!("unknown teamwork run '{id}'"));
     };
+    // v1.52.0: a stop must not return success while worker file writes are in flight.
+    let drain = match drain_in_flight_mutations(shared, id, DEFAULT_DRAIN_TIMEOUT_MS) {
+        Ok(d) => d,
+        Err(e) => return TeamworkReply::err("500 Internal Server Error", e),
+    };
+    if !drain.settled {
+        return TeamworkReply::json("409 Conflict", json!({
+            "ok": false,
+            "error": format!("in-flight mutations not drained for '{id}'"),
+            "drain": drain.to_json(),
+        }));
+    }
     let summary = {
         let mut st = h.state.lock().unwrap();
         let ts = now_ms();
@@ -2451,7 +2704,7 @@ fn stop_run(shared: &Arc<Shared>, id: &str) -> TeamworkReply {
     };
     h.scheduler.set_stopped(true);
     h.notify_all();
-    TeamworkReply::json("200 OK", json!({ "run": summary }))
+    TeamworkReply::json("200 OK", json!({ "run": summary, "drain": drain.to_json() }))
 }
 
 fn resume_run(shared: &Arc<Shared>, id: &str) -> TeamworkReply {
@@ -2930,6 +3183,16 @@ fn is_write_or_submit_tool_with_args(tool: &str, args: &Value) -> bool {
     }
 }
 
+/// Tools that write files/evidence and therefore must be drained before a
+/// clean dissolve. Verification tools persist PNG/JSON receipts too.
+fn is_mutation_tracked_tool(tool: &str, args: &Value) -> bool {
+    is_write_or_submit_tool_with_args(tool, args)
+        || matches!(
+            tool,
+            "studio_verify_device" | "studio_verify_audio" | "studio_verify_ui_craft"
+        )
+}
+
 fn is_action_required_value(val: &Value) -> bool {
     val.get("status").and_then(Value::as_str) == Some("action_required")
 }
@@ -3300,7 +3563,7 @@ fn run_agent_wake_cycle(
                 if is_cancelled(handle, agent_name, gen) {
                     return Ok(());
                 }
-                {
+                let run_id = {
                     let mut st = handle.state.lock().unwrap();
                     st.append_trace(
                         agent_name,
@@ -3309,9 +3572,19 @@ fn run_agent_wake_cycle(
                         &format!("Calling {tool}"),
                         json!({ "tool": tool, "args": args, "step": step_idx + 1 }),
                     );
-                }
+                    st.id.clone()
+                };
+                // v1.52.0: file mutations are tracked around the synchronous tool
+                // call so stop/dissolve can wait for them to finish (bounded).
+                let mutation_guard = if is_mutation_tracked_tool(&tool, &args) {
+                    begin_in_flight_mutation(&run_id);
+                    Some(MutationGuard(run_id))
+                } else {
+                    None
+                };
                 let tool_out =
                     execute_agent_tool(shared, mgr, handle, agent_name, gen, &tool, &args);
+                drop(mutation_guard);
                 let ok = tool_out.is_ok();
                 let action_required = tool_out.as_ref().is_ok_and(is_action_required_value);
                 if ok && !action_required && is_write_or_submit_tool_with_args(&tool, &args) {
@@ -3586,12 +3859,91 @@ macro_rules! worker_shared_rules {
     };
 }
 
+// ---------------------------------------------------------------------------
+// v1.52.0 — contract-first Director and swept Verifier (pure decision helpers).
+// ---------------------------------------------------------------------------
+
+/// Director's first contract action when .harness/contract.json already exists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContractDirective {
+    GetFirst,
+    InitAllowed,
+}
+
+/// Pure decision helper for the agent.rs contract_init guard. Any sign of an
+/// existing/verified contract means GetFirst; only a genuinely absent/empty
+/// contract permits InitAllowed. Malformed input fails closed to GetFirst.
+pub fn director_contract_directive(contract_get: &serde_json::Value) -> ContractDirective {
+    let Some(obj) = contract_get.as_object() else {
+        return ContractDirective::GetFirst;
+    };
+    if obj.get("has_contract").and_then(Value::as_bool) == Some(true)
+        || obj.get("active").and_then(Value::as_bool) == Some(true)
+        || obj.get("verified").and_then(Value::as_bool) == Some(true)
+        || obj.get("contract").is_some_and(|v| !v.is_null())
+    {
+        return ContractDirective::GetFirst;
+    }
+    let has_features = obj
+        .get("features")
+        .and_then(Value::as_array)
+        .is_some_and(|a| !a.is_empty());
+    if has_features {
+        return ContractDirective::GetFirst;
+    }
+    ContractDirective::InitAllowed
+}
+
+/// One complete five-part Verifier sweep. Wire shape is camelCase.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VerifierSweep {
+    pub taste_audit: bool,
+    pub verify_ui_craft: bool,
+    pub verify_device: bool,
+    pub verify_audio: bool,
+    pub publish_guard: bool,
+    pub evidence: Vec<String>,
+}
+
+/// Fail closed unless all five checks ran and carried fresh receipts.
+pub fn verifier_sweep_gate(sweep: &VerifierSweep) -> Result<(), String> {
+    for (name, ok) in [
+        ("tasteAudit", sweep.taste_audit),
+        ("verifyUiCraft", sweep.verify_ui_craft),
+        ("verifyDevice", sweep.verify_device),
+        ("verifyAudio", sweep.verify_audio),
+        ("publishGuard", sweep.publish_guard),
+    ] {
+        if !ok {
+            return Err(format!("verifier sweep incomplete: {name} is false"));
+        }
+    }
+    let fresh: Vec<&str> = sweep
+        .evidence
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if fresh.is_empty() {
+        return Err("verifier sweep requires non-empty evidence receipts".to_string());
+    }
+    if fresh
+        .iter()
+        .any(|s| s.to_ascii_lowercase().contains("offline_fallback=true"))
+    {
+        return Err("verifier sweep evidence contains a stale offline-fallback receipt".to_string());
+    }
+    Ok(())
+}
+
 fn role_rules_for(role: &str) -> &'static str {
     match role {
         "coordinator" => concat!(
             "You are the Teamwork coordinator.\n",
             "Split the goal into concrete non-overlapping tasks with `create_task` (specify owner, verifier, kind, and non-overlapping `files`); spread tasks across all available workers in parallel instead of stacking everything onto one worker.\n",
-            "Initialize the default-FAIL verification contract early via `contract_init` (`features: [{id, title, verify_hint}]`); `finish_run` refuses while active contract features fail unless `allow_incomplete_contract: true`.\n",
+            "Contract first: when .harness/contract.json exists, ALWAYS call `contract_get` as your FIRST contract action (director_contract_directive == GetFirst); NEVER call `contract_init` on an existing/verified contract because it wipes evidence. Call `contract_init` (`features: [{id, title, verify_hint}]`) ONLY when `contract_get` reports a genuinely absent/empty contract (director_contract_directive == InitAllowed).\n",
+            "`finish_run` refuses while active contract features fail unless `allow_incomplete_contract: true`; never self-approve a contract item.\n",
             "Follow Study -> Build -> Check -> Refine: check `study_status` and `contract_get` so gaps are investigated with `evidence_record`/`unknown_add` before coding and checked with `mechanics_check`/`project_check`.\n",
             "Studio-Native First: push native Luau/ScreenGui/instances into live Roblox Studio via MCP/Rojo sync; use `studio_cua_*` over the headed Studio window for any native Studio UI/dialog outside MCP (Asset Manager, Game Settings, Properties, Studio UI Editor, dialogs); use local-hardware adapters (`chatgpt-browser-cli`, `blender-cycles-cli`, `rust-synth-builtin`) for assets Studio cannot generate natively.\n",
             "To wait for workers, return {\"done\":true,\"summary\":\"waiting\"} — NEVER poll board_read.\n",
@@ -3604,6 +3956,7 @@ fn role_rules_for(role: &str) -> &'static str {
             "You are the Teamwork cold verifier.\n",
             "Follow Study -> Build -> Check -> Refine: inspect submitted work (`project_read_file`, `project_grep`, `project_scene_get`, `project_inspect_image`, `luau_check`, `project_symbols`, `project_typecheck`, `project_check`, `project_run_lune`, `sandbox_playtest`, `project_build`, `economy_sim`, `monetization_audit`, `publish_guard`, `project_dependencies`, `project_snapshot`, `teardown_get`, `contract_get`, `contract_verify_update`, `skills_search`, `skills_read`, `studio_cua_screenshot`, `studio_cua_window`, `studio_verify_device`, `studio_verify_audio`, `studio_verify_ui_craft`, `evidence_list`, `unknowns_list`, `mechanics_check`, `study_status`, `opencloud_status`, `creator_hub_status`, `universe_get`, `liveops_datastore_list`, `liveops_datastore_get`, `liveops_telemetry_summary`).\n",
             "You are the ONLY role permitted to mark contract features `passed: true` via `contract_verify_update` (must include concrete observed `evidence`).\n",
+            "Approve any UI or device contract item ONLY after ONE complete sweep: taste/audit, verify-ui-craft, verify-device, verify-audio and publish-guard. Call `contract_verify_update` with args.sweep = {tasteAudit, verifyUiCraft, verifyDevice, verifyAudio, publishGuard, evidence}; all five booleans must be true and evidence must hold fresh non-fallback receipts. `verifier_sweep_gate` refuses partial sweeps, empty evidence and stale offline-fallback receipts; never approve from a label alone.\n",
             "Run `sandbox_playtest` first on game_code tasks for `<2s` headless Luau runtime verification (remotes, DataStores, ProcessReceipt idempotency, stack traces) before paying for live Studio `project_playtest`.\n",
             "For game_code tasks (or `src/` / `ui/` changes), run `sandbox_playtest` with `{\"task_id\":\"<id>\"}` (or `project_playtest` when live Studio MCP is needed / `require_studio: true`) and confirm 0 errors BEFORE calling `verify_task` with `passed: true`.\n",
             "For `tools/**/*.luau` tasks (not touching `src/` or `ui/`), run `project_run_lune` (confirm `passed: true`) instead of `project_playtest` BEFORE calling `verify_task(passed=true)`.\n",
@@ -4154,6 +4507,9 @@ fn execute_agent_tool(
         }
         "project_snapshot" => tool_project_snapshot(shared, handle, args),
         "contract_init" => {
+            // LEAD GLUE (src/agent.rs): first call
+            // crate::contract::contract_get(&proj).map_err(|e| e.msg)? then refuse
+            // when director_contract_directive(&get) == ContractDirective::GetFirst.
             let project_dir = handle.state.lock().unwrap().project_dir.clone();
             crate::contract::contract_init(&project_dir, args).map_err(|oc| oc.msg)
         }
@@ -4161,7 +4517,12 @@ fn execute_agent_tool(
             let project_dir = handle.state.lock().unwrap().project_dir.clone();
             crate::contract::contract_get(&project_dir).map_err(|oc| oc.msg)
         }
-        "contract_verify_update" => tool_contract_verify_update(handle, agent_name, args),
+        "contract_verify_update" => {
+            // LEAD GLUE (src/agent.rs): for ui/device feature ids require
+            // args["sweep"], deserialize it as VerifierSweep and call
+            // verifier_sweep_gate(&sweep)? before this tool runs.
+            tool_contract_verify_update(handle, agent_name, args)
+        }
         "project_inspect_image" => {
             let project_dir = handle.state.lock().unwrap().project_dir.clone();
             crate::image_ops::inspect_project_image(&project_dir, args).map_err(|oc| oc.msg)

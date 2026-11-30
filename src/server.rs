@@ -1400,6 +1400,22 @@ pub fn ensure_agent_hooks(shared: &Arc<Shared>, agent: &mut Agent) {
             Ok(json!({ "ok": true, "blueprint": generated, "path": path.to_string_lossy() }))
         }));
     }
+    if agent.hooks.asset_forge_autoproduce.is_none() {
+        let srv = Arc::clone(shared);
+        agent.hooks.asset_forge_autoproduce = Some(Arc::new(move |args| {
+            let project_id = resolve_agent_project_id(&srv, args, "asset_forge_autoproduce")?;
+            let dir = resolve_project_dir(&srv, &project_id)
+                .ok_or_else(|| format!("unknown project '{project_id}'"))?;
+            static FORGE_MGR: std::sync::OnceLock<
+                std::sync::Mutex<crate::asset_forge::ForgeManager>,
+            > = std::sync::OnceLock::new();
+            let mgr = FORGE_MGR.get_or_init(|| {
+                std::sync::Mutex::new(crate::asset_forge::ForgeManager::new())
+            });
+            let mut g = mgr.lock().map_err(|_| "forge state lock is unavailable".to_string())?;
+            crate::asset_forge::handle_forge_autoproduce(&mut g, args, &dir)
+        }));
+    }
     if agent.hooks.art_generate.is_none() {
         let srv = Arc::clone(shared);
         agent.hooks.art_generate = Some(Arc::new(move |args| {
@@ -7765,7 +7781,7 @@ fn try_route_project_forge(
         forge_action,
         "reference" | "sheet" | "blueprint" | "rebuild" | "mesh" | "polish" | "parts"
             | "qc" | "native_qc" | "sheet_validate" | "cold_review" | "parity_gate" | "sota3d" | "status"
-            | "approve" | "reject" | "manifest"
+            | "approve" | "reject" | "manifest" | "autoproduce"
             | "character_blueprint_blender" | "prop_blueprint_blender"
     ) {
         return false;
@@ -7823,6 +7839,13 @@ fn try_route_project_forge(
             return true;
         }
     };
+    if forge_action == "autoproduce" {
+        match crate::asset_forge::handle_forge_autoproduce(&mut guard, &body, &proj_dir) {
+            Ok(value) => respond_json(stream, "200 OK", &value),
+            Err(e) => respond_err(stream, "400 Bad Request", &e),
+        }
+        return true;
+    }
     match crate::asset_forge::handle_forge_action(&mut guard, forge_action, &body, &proj_dir) {
         Ok(value) => respond_json(stream, "200 OK", &value),
         Err(e) => respond_err(stream, "400 Bad Request", &e),
@@ -8294,8 +8317,12 @@ fn perform_studio_embed_launch(
                         .filter(|s| !s.is_empty())
                 });
         }
-    } else if body.get("transfer").and_then(|v| v.as_bool()) == Some(true)
-        || (cfg.place_file.is_some() && cfg.mcp_command.is_none())
+    } else if (body.get("transfer").and_then(|v| v.as_bool()) == Some(true)
+        || (cfg.place_file.is_some() && cfg.mcp_command.is_none()))
+        // v1.52.0: the legacy transfer path rebuilds its own config with
+        // exact_viewport_enabled=false, so an exact-profile request must use
+        // the fresh-launch path where launch_private_xvfb_exact is honored.
+        && !cfg.exact_viewport_enabled
     {
         let opts = crate::studio_embed::TransferOptions {
             display: cfg.display,
@@ -12027,6 +12054,7 @@ fn try_route_swarm_default(
     if !matches!(
         action,
         "plan" | "board" | "event" | "bounce" | "monitor-tick" | "dissolve" | "stream"
+            | "resume"
     ) {
         return false;
     }
@@ -12080,6 +12108,19 @@ fn try_route_swarm_default(
                 body.get("project_id").and_then(Value::as_str),
             );
             let id = format!("sw-{}", SWARM_RUN_SEQ.fetch_add(1, Ordering::Relaxed));
+            state.id = Some(id.clone());
+            state.project_id = body.get("project_id").or_else(|| body.get("projectId"))
+                .and_then(Value::as_str).map(str::to_string)
+                .or_else(|| shared.active_project_dir().and_then(|d| d.file_name().map(|n| n.to_string_lossy().into_owned())));
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
+            state.saved_at_ms = now_ms;
+            let persist_dir = body.get("project_id").or_else(|| body.get("projectId"))
+                .and_then(Value::as_str).and_then(|s| resolve_project_dir(shared, s))
+                .or_else(|| shared.active_project_dir());
+            if let Some(d) = &persist_dir {
+                let _ = crate::swarm_default::save_swarm_run(d, &state);
+            }
             let snapshot = board_snapshot(&state);
             let team_run_id = state.team_run_id.clone();
             if runs.lock().unwrap().insert(id.clone(), state).is_some() {
@@ -12117,6 +12158,48 @@ fn try_route_swarm_default(
                 None => respond_err(stream, "404 Not Found", "unknown swarm run"),
             }
         }
+        "resume" => {
+            if req.method != "POST" {
+                respond_err(stream, "405 Method Not Allowed", "use POST for /resume");
+                return true;
+            }
+            let Some(id) = body.get("id").and_then(Value::as_str).map(str::trim)
+                .filter(|s| !s.is_empty()) else {
+                respond_err(stream, "400 Bad Request", "missing non-empty string 'id'");
+                return true;
+            };
+            let proj_dir = body.get("project_id").or_else(|| body.get("projectId"))
+                .and_then(Value::as_str)
+                .and_then(|p| resolve_project_dir(shared, p))
+                .or_else(|| shared.active_project_dir())
+                .ok_or_else(|| format!("cannot resolve project dir for swarm run '{id}'"));
+            let proj_dir = match proj_dir {
+                Ok(d) => d,
+                Err(e) => { respond_err(stream, "400 Bad Request", &e); return true; }
+            };
+            let mut state = match crate::swarm_default::load_swarm_run(&proj_dir, id) {
+                Ok(s) => s,
+                Err(e) => { respond_err(stream, "404 Not Found", &e); return true; }
+            };
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
+            let mark = crate::swarm_default::mark_swarm_resumed(&mut state, now);
+            let _ = crate::swarm_default::save_swarm_run(&proj_dir, &state);
+            let snapshot = board_snapshot(&state);
+            let team_run_id = state.team_run_id.clone();
+            runs.lock().unwrap().insert(id.to_string(), state);
+            let resumed = match crate::teamwork::resume_run_now(shared, id) {
+                Ok(v) => v,
+                Err(e) => { respond_err(stream, "500 Internal Server Error", &e); return true; }
+            };
+            respond_json(stream, "200 OK", &json!({
+                "ok": true, "resumed": true, "id": id,
+                "board": snapshot,
+                "teamRunId": team_run_id,
+                "openBoard": format!("/?tab=swarm&id={id}"),
+                "mark": mark, "team": resumed,
+            }));
+        }
         "event" | "bounce" | "monitor-tick" | "dissolve" => {
             if req.method != "POST" {
                 respond_err(stream, "405 Method Not Allowed", "use POST for this endpoint");
@@ -12126,6 +12209,9 @@ fn try_route_swarm_default(
                 respond_err(stream, "400 Bad Request", "missing ?id=<run>");
                 return true;
             };
+            let persist_dir = body.get("project_id").or_else(|| body.get("projectId"))
+                .and_then(Value::as_str).and_then(|s| resolve_project_dir(shared, s))
+                .or_else(|| shared.active_project_dir());
             let mut guard = runs.lock().unwrap();
             let Some(state) = guard.get_mut(id) else {
                 if is_stale_swarm_id(id) {
@@ -12134,6 +12220,9 @@ fn try_route_swarm_default(
                     respond_err(stream, "404 Not Found", "unknown swarm run");
                 }
                 return true;
+            };
+            let persist = |s: &crate::swarm_default::SwarmState| {
+                if let Some(d) = &persist_dir { let _ = crate::swarm_default::save_swarm_run(d, s); }
             };
             match action {
                 "event" => {
@@ -12150,6 +12239,7 @@ fn try_route_swarm_default(
                     };
                     match apply_board_event(state, event) {
                         Ok(post) => {
+                            persist(state);
                             if let Some(text) = forward {
                                 forward_to_teamwork(shared, state, &text);
                             }
@@ -12163,6 +12253,7 @@ fn try_route_swarm_default(
                     let reason = body.get("reason").and_then(Value::as_str).unwrap_or("");
                     match bounce_to_author(state, task_id, reason) {
                         Ok(post) => {
+                            persist(state);
                             let text = post.text.clone();
                             forward_to_teamwork(shared, state, &text);
                             respond_json(stream, "200 OK", &json!({ "ok": true, "post": post }))
@@ -12172,17 +12263,35 @@ fn try_route_swarm_default(
                 }
                 "monitor-tick" => {
                     let posts = monitor_tick(state);
+                    state.saved_at_ms = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
+                    persist(state);
                     respond_json(
                         stream,
                         "200 OK",
                         &json!({ "ok": true, "posts": posts, "tick": state.tick }),
                     )
                 }
-                "dissolve" => respond_json(
-                    stream,
-                    "200 OK",
-                    &json!({ "ok": true, "summary": dissolve_if_complete(state) }),
-                ),
+                "dissolve" => {
+                    let drain = match crate::teamwork::dissolve_run_now(shared, id) {
+                        Ok(v) => v,
+                        Err(e) => { respond_err(stream, "409 Conflict", &e); return true; }
+                    };
+                    let settled = drain.get("drain").and_then(|d| d.get("settled"))
+                        .and_then(Value::as_bool).unwrap_or(false);
+                    let summary = dissolve_if_complete(state);
+                    persist(state);
+                    if !settled {
+                        respond_json(stream, "409 Conflict", &json!({
+                            "ok": false, "error": "dissolve did not drain in-flight mutations",
+                            "drain": drain, "summary": summary,
+                        }));
+                    } else {
+                        respond_json(stream, "200 OK", &json!({
+                            "ok": true, "summary": summary, "drain": drain,
+                        }));
+                    }
+                }
                 _ => unreachable!(),
             }
         }

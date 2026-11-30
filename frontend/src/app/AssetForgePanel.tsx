@@ -15,7 +15,7 @@ import { Pill, PillIndicator } from "@/components/kibo-ui/pill";
 import { call, projUrl } from "./ship/api";
 
 type Mode = "character_sheet" | "prop_tool_sheet";
-type Busy = "" | "reference" | "sheet" | "mesh" | "polish" | "qc" | "parity" | "approve" | "reject" | "manifest" | "pipeline";
+type Busy = "" | "reference" | "sheet" | "mesh" | "polish" | "qc" | "parity" | "approve" | "reject" | "manifest" | "pipeline" | "autoproduce";
 type PipelineStep = "sheet" | "validate" | "mesh" | "parity";
 type PipelineState = Record<PipelineStep, "idle" | "running" | "done" | "failed">;
 const PIPELINE_STEPS: { id: PipelineStep; label: string }[] = [
@@ -80,6 +80,24 @@ type Parity = {
 };
 
 type ParityVerdict = "APPROVED" | "REJECTED" | "NOT VERIFIED";
+
+type AutoproduceReceipt = {
+  ok?: boolean;
+  action?: string;
+  asset?: string;
+  mode?: string;
+  builder?: string;
+  sheetPath?: string | null;
+  sheetSha256?: string | null;
+  sheetValidation?: Record<string, unknown> | null;
+  meshPath?: string | null;
+  meshSha256?: string | null;
+  parity?: Parity | null;
+  parityPassed?: boolean;
+  uploaded?: boolean;
+  errors?: string[];
+  elapsedMs?: number;
+};
 
 type Status = {
   stage?: string;
@@ -258,6 +276,8 @@ export function AssetForgePanel({ projectId }: { projectId?: string | null }) {
   const [message, setMessage] = useState("");
   const [pipeline, setPipeline] = useState<PipelineState>({ sheet: "idle", validate: "idle", mesh: "idle", parity: "idle" });
   const [pipelineError, setPipelineError] = useState("");
+  const [autoproduceReceipt, setAutoproduceReceipt] = useState<AutoproduceReceipt | null>(null);
+  const [autoproduceSeed, setAutoproduceSeed] = useState("42");
   const aliveRef = useRef(true);
 
   const act = useCallback(
@@ -527,6 +547,51 @@ export function AssetForgePanel({ projectId }: { projectId?: string | null }) {
     }
   };
 
+  const autoproduce = async () => {
+    if (!slug || busy !== "") return;
+    setBusy("autoproduce");
+    setAutoproduceReceipt(null);
+    setMessage("");
+    try {
+      const body = {
+        asset: assetKey,
+        mode: mode === "prop_tool_sheet" ? "prop" : "character",
+        subject: subject || undefined,
+        reference: reference || undefined,
+        style: mode === "prop_tool_sheet" ? styleTokens : undefined,
+        seed: Number(autoproduceSeed) || 42,
+      };
+      const r = await call<AutoproduceReceipt>(
+        projUrl(slug, "/assets/forge/autoproduce"),
+        body,
+        { method: "POST", timeoutMs: 900000 },
+      );
+      if (!aliveRef.current) return;
+      if (!r.ok) {
+        const text = r.error || "Autoproduce failed.";
+        toast.error(text);
+        setMessage(text);
+        return;
+      }
+      setAutoproduceReceipt(r);
+      setMessage(
+        r.parityPassed
+          ? "Autoproduce finished. Parity passed; nothing was uploaded."
+          : "Autoproduce finished. Parity did not pass; no mesh was uploaded.",
+      );
+      if (r.sheetPath) setSheetPath(r.sheetPath);
+      if (r.parity) setParity(r.parity);
+      await refresh();
+    } catch {
+      if (!aliveRef.current) return;
+      const text = "Could not reach the local autoproduce pipeline.";
+      toast.error(text);
+      setMessage(text);
+    } finally {
+      if (aliveRef.current) setBusy("");
+    }
+  };
+
   const decide = async (action: "approve" | "reject") => {
     setBusy(action);
     const r = await act<ForgeResponse>(action, action === "reject" ? { reason: "Rejected in Asset Forge QC" } : {}, 60000);
@@ -733,8 +798,8 @@ export function AssetForgePanel({ projectId }: { projectId?: string | null }) {
                     onChange={(e) => setRig(e.target.value === "R6" ? "R6" : "R15")}
                     className="min-h-11 rounded-sm border border-hairline bg-surface px-2 text-sm text-ink outline-none focus-visible:ring-2 focus-visible:ring-focus"
                   >
-                    <option value="R15">R15 — standard avatar</option>
-                    <option value="R6">R6 — blocky avatar</option>
+                    <option value="R15">R15: standard avatar</option>
+                    <option value="R6">R6: blocky avatar</option>
                   </select>
                 </div>
                 <div className="flex flex-col gap-1">
@@ -765,7 +830,7 @@ export function AssetForgePanel({ projectId }: { projectId?: string | null }) {
                     </div>
                   ))}
                 </div>
-                <p className="text-xs text-ink-2">Roblox studs. Style tokens come from this project's taste.dna.json.</p>
+                <p className="text-xs text-ink-2">Roblox studs. Style tokens come from this project’s taste.dna.json.</p>
                 <div className="flex flex-col gap-1">
                   <label htmlFor="forge-style" className="text-sm text-ink-2">Extra style tokens</label>
                   <input
@@ -809,7 +874,7 @@ export function AssetForgePanel({ projectId }: { projectId?: string | null }) {
             <legend className="px-1 text-sm font-medium text-ink">2. Sheet & prompt</legend>
             {sheetPath.includes("draft-sheet.png") && (
               <Badge className="w-fit border-transparent bg-tag-sky-bg px-1.5 py-0.5 text-xs text-tag-sky-fg">
-                DRAFT sheet — deterministic placeholder, validated before any 3D work
+                DRAFT sheet: deterministic placeholder, validated before any 3D work
               </Badge>
             )}
             <div className="aspect-[3/1] w-full overflow-hidden rounded-sm border border-hairline bg-board/50">
@@ -919,7 +984,7 @@ export function AssetForgePanel({ projectId }: { projectId?: string | null }) {
             </div>
 
             {!parity ? (
-              <div className="flex flex-col gap-1 rounded-card border border-hairline bg-surface px-3 py-2 text-sm text-ink-2"
+              <div className="flex flex-col gap-1 rounded-sm border border-hairline bg-surface px-3 py-2 text-sm text-ink-2"
                 role={busy === "parity" ? "status" : undefined}>
                 <p className="flex items-center gap-1.5">
                   <ImageIcon className="size-4 shrink-0" strokeWidth={1.5} aria-hidden />
@@ -932,7 +997,7 @@ export function AssetForgePanel({ projectId }: { projectId?: string | null }) {
               </div>
             ) : (
               <article data-parity-result aria-labelledby="forge-parity-title"
-                className="flex flex-col gap-2 rounded-card border border-hairline bg-surface p-2.5">
+                className="flex flex-col gap-2 rounded-sm border border-hairline bg-surface p-2.5">
                 <header className="flex flex-wrap items-center gap-1.5">
                   <h3 id="forge-parity-title" className="text-sm font-medium text-ink">Parity result</h3>
                   <Badge data-parity-verdict={verdict}
@@ -1024,6 +1089,54 @@ export function AssetForgePanel({ projectId }: { projectId?: string | null }) {
                 )}
               </article>
             )}
+          </fieldset>
+
+          <fieldset className="flex flex-col gap-2 rounded-card border border-hairline bg-board/35 p-2.5">
+            <legend className="px-1 text-sm font-medium text-ink">6. Autoproduce 3D asset</legend>
+            <style>{`
+              .forge-autoprogress { animation: forge-autopulse 1.2s ease-in-out infinite; }
+              @media (prefers-reduced-motion: reduce) {
+                .forge-autoprogress { animation-duration: 6s; }
+              }
+              @keyframes forge-autopulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+            `}</style>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button type="button" variant="default" size="xs" onClick={() => void autoproduce()}
+                disabled={busy !== "" || !slug} aria-label="Autoproduce 3D asset" className="max-md:min-h-11 active:translate-y-px motion-reduce:active:translate-y-0 disabled:pointer-events-none disabled:text-ink-3">
+                <Sparkles className="size-3.5" strokeWidth={1.5} aria-hidden />
+                <span>{busy === "autoproduce" ? "Autoproducing…" : "Autoproduce 3D asset"}</span>
+              </Button>
+              <label htmlFor="forge-autoproduce-seed" className="text-sm text-ink-2">Seed</label>
+              <input id="forge-autoproduce-seed" type="number" inputMode="numeric" value={autoproduceSeed}
+                onChange={(e) => setAutoproduceSeed(e.target.value)} disabled={busy !== ""}
+                className="w-20 min-h-11 rounded-sm border border-hairline bg-surface px-2 text-sm text-ink outline-none focus-visible:ring-2 focus-visible:ring-focus" />
+            </div>
+            {busy === "autoproduce" && (
+              <progress className="forge-autoprogress h-1.5 w-full" aria-label="Autoproducing 3D asset" />
+            )}
+            {autoproduceReceipt && (
+              <div data-autoproduce-receipt className="flex flex-col gap-1 rounded-sm border border-hairline bg-surface p-2 text-xs text-ink-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Badge className={"border-transparent px-2 py-0.5 text-xs " +
+                    (autoproduceReceipt.parityPassed ? "bg-pill-active-bg text-pill-active-fg" : "bg-pill-pro-bg text-pill-pro-fg")}>
+                    Parity {autoproduceReceipt.parityPassed ? "passed" : "not passed"}
+                  </Badge>
+                  <Badge className="border-hairline bg-surface px-2 py-0.5 text-xs">
+                    Uploaded {autoproduceReceipt.uploaded ? "yes" : "no"}
+                  </Badge>
+                </div>
+                <span>Sheet: {autoproduceReceipt.sheetPath || "—"}</span>
+                <span>Builder: {autoproduceReceipt.builder || "—"}</span>
+                {!!autoproduceReceipt.errors?.length && (
+                  <ul aria-label="Autoproduce errors" className="flex flex-col gap-0.5 text-pill-pro-fg">
+                    {autoproduceReceipt.errors.map((err, i) => <li key={i}>{err}</li>)}
+                  </ul>
+                )}
+              </div>
+            )}
+            <p className="text-xs leading-relaxed text-ink-2">
+              Renders a real three-view sheet on this machine, validates it, builds a mesh, then runs the unmodified parity gate. Nothing is uploaded.
+            </p>
           </fieldset>
 
           <p role="status" aria-live="polite" className="rounded-card border border-hairline bg-surface px-2.5 py-2 text-sm text-ink-2">

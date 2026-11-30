@@ -6452,6 +6452,14 @@ pub fn verify_studio_device(
         .and_then(Value::as_u64)
         .unwrap_or(400)
         .min(15_000);
+    // v1.52.0: default 6 readiness polls, capped at 20. A genuine frame-pump
+    // sequence is read before the MCP lock (no extra lock acquisition inside).
+    let readiness_polls = req
+        .get("readinessPolls")
+        .and_then(Value::as_u64)
+        .unwrap_or(6)
+        .clamp(1, 20) as u32;
+    let stream_frame_seq = shared.studio_stream.latest_frame_seq();
 
     // v1.44.0: prefer genuine direct-framebuffer PNG evidence from OpenRO's
     // private Xvfb. A caller-supplied display is still restricted to the
@@ -6490,6 +6498,7 @@ pub fn verify_studio_device(
     // can ever be written as device evidence.
     let mut readiness_error: Option<String> = None;
     let mut readiness_attempts = 0u32;
+    let mut verify_readiness: Option<StudioVerifyReadiness> = None;
 
     let live_res: Option<(
         Value,
@@ -6523,33 +6532,64 @@ pub fn verify_studio_device(
                         std::thread::sleep(std::time::Duration::from_millis(settle_ms));
                     }
                 }
-                // v1.46.0: wait PAST the transfer/initializing modal. Capture
-                // only once Studio reports real Play mode with no blocking
-                // overlay; bounded attempts keep a wedged bridge honest.
-                let poll_attempts = 4u32;
+                // v1.52.0: the SINGLE bounded readiness gate runs BEFORE any
+                // MCP execution or frame capture. Default 6 polls, capped 20.
+                // A genuine OpenRO frame-pump sequence is merged in as a real
+                // rendered-frame signal; nothing is fabricated from labels.
                 let poll_delay = if settle_ms > 0 {
-                    (settle_ms / poll_attempts as u64).max(1)
+                    (settle_ms / readiness_polls as u64).max(1)
                 } else {
                     0
                 };
                 let mut polls_done = 0u32;
-                match poll_viewport_prep_ready(
+                let wait = await_studio_verify_readiness(
                     || {
                         if polls_done > 0 && poll_delay > 0 {
                             std::thread::sleep(std::time::Duration::from_millis(poll_delay));
                         }
                         polls_done += 1;
-                        mcp.get_studio_state()
+                        let observed = mcp.get_studio_state()?;
+                        if stream_frame_seq > 0 && !studio_verify_frame_signal(&observed) {
+                            let mut enriched = observed;
+                            enriched["frame_seq"] = json!(stream_frame_seq);
+                            Ok(enriched)
+                        } else {
+                            Ok(observed)
+                        }
                     },
-                    poll_attempts,
-                ) {
-                    Ok((_, n)) => readiness_attempts = n,
-                    Err(e) => readiness_error = Some(e),
+                    readiness_polls,
+                );
+                match wait {
+                    Ok(r) => {
+                        readiness_attempts = r.polls;
+                        verify_readiness = Some(r.clone());
+                        if !r.satisfied {
+                            readiness_error = Some(r.error.clone().unwrap_or_else(|| {
+                                "Studio verify readiness was not satisfied".to_string()
+                            }));
+                        }
+                    }
+                    Err(e) => {
+                        readiness_error = Some(e.clone());
+                        verify_readiness = Some(StudioVerifyReadiness {
+                            satisfied: false,
+                            state: "mcp_state_unavailable".to_string(),
+                            active_datamodel: None,
+                            polls: readiness_attempts,
+                            rendered_frame: false,
+                            error: Some(e),
+                        });
+                    }
                 }
                 let prev_dm = mcp.datamodel_type().to_string();
                 mcp.set_datamodel_type("Client");
                 let luau_code = luau_for_verify_device(profile, target_w, target_h, min_btn);
-                let luau_out = mcp.execute_luau(&luau_code);
+                // No Luau runs against a PlayPending/transfer/modal state.
+                let luau_out = if readiness_error.is_none() {
+                    mcp.execute_luau(&luau_code)
+                } else {
+                    Err(readiness_error.clone().unwrap_or_default())
+                };
                 // v1.45.0: grab genuine framebuffer evidence WHILE Play is
                 // active. Capturing after stop() could yield an Edit-mode or
                 // blank frame that was never live gameplay.
@@ -6558,7 +6598,7 @@ pub fn verify_studio_device(
                 if let Some(e) = readiness_error.as_ref() {
                     // Fail closed: a modal/edit-mode frame must never reach disk.
                     direct_err = Some(format!(
-                        "device capture suppressed until Studio is ready: {e}"
+                        "device capture suppressed until Studio is ready: {e}; that frame is not the required {target_w}x{target_h} device profile"
                     ));
                 } else if device_capture_gate(
                     capture_screenshot,
@@ -6635,6 +6675,20 @@ pub fn verify_studio_device(
                 "severity": "error",
                 "message": "Roblox Studio MCP is not connected; live PlayerGui device verification cannot run offline."
             }],
+            "studioVerifyReadiness": json!({
+                "satisfied": false,
+                "state": "studio_disconnected",
+                "active_datamodel": Value::Null,
+                "polls": 0,
+                "rendered_frame": false,
+                "error": "Roblox Studio MCP is not connected; readiness cannot be observed"
+            }),
+            "studio_capture_readiness": json!({
+                "satisfied": false,
+                "polls": 0,
+                "error": "studio_disconnected",
+                "edit_mode_overlays_suppressed": false,
+            }),
             "screenshot_format": Value::Null,
             "screenshot_width": 0,
             "screenshot_height": 0,
@@ -6742,6 +6796,33 @@ pub fn verify_studio_device(
             shot_dims = None;
         }
     }
+    // v1.52.0: the single honest gate immediately before a device result can
+    // be accepted. Reuses the existing PNG/camera gates; no threshold relaxed.
+    let mut pre_verification_error: Option<String> = None;
+    if let (Some(readiness), Some(bytes)) = (verify_readiness.as_ref(), shot_bytes.as_ref()) {
+        let camera = parsed.get("viewport").and_then(|v| {
+            let w = u32::try_from(v.get("width").and_then(Value::as_u64)?).ok()?;
+            let h = u32::try_from(v.get("height").and_then(Value::as_u64)?).ok()?;
+            Some([w, h])
+        });
+        if let Err(e) = readiness_before_verification(
+            readiness,
+            false,
+            bytes,
+            [target_w, target_h],
+            camera,
+        ) {
+            pre_verification_error = Some(e);
+        }
+    }
+    if let Some(e) = pre_verification_error.as_ref() {
+        // Never persist or describe an unverified frame as device proof.
+        direct_error = Some(e.clone());
+        used_direct_x11 = false;
+        direct_evidence = None;
+        shot_bytes = None;
+        shot_dims = None;
+    }
     let capture_info = match &shot_bytes {
         Some(bytes) => device_capture_info(
             bytes,
@@ -6779,6 +6860,13 @@ pub fn verify_studio_device(
     if let Some(e) = readiness_error.as_ref() {
         violations.push(json!({
             "code": "studio_capture_not_ready",
+            "severity": "error",
+            "message": e,
+        }));
+    }
+    if let Some(e) = pre_verification_error.as_ref() {
+        violations.push(json!({
+            "code": "readiness_before_verification_failed",
             "severity": "error",
             "message": e,
         }));
@@ -6826,6 +6914,18 @@ pub fn verify_studio_device(
             "x": r.x, "y": r.y, "width": r.width, "height": r.height,
         })).unwrap_or(Value::Null),
         "viewport_rect_error": viewport_rect_error,
+        "studioVerifyReadiness": verify_readiness
+            .as_ref()
+            .map(|r| serde_json::to_value(r).unwrap_or(Value::Null))
+            .unwrap_or_else(|| json!({
+                "satisfied": false,
+                "state": "no_readiness_verdict",
+                "active_datamodel": Value::Null,
+                "polls": readiness_attempts,
+                "rendered_frame": false,
+                "error": readiness_error,
+            })),
+        "readiness_before_verification": pre_verification_error,
         "studio_capture_readiness": json!({
             "satisfied": readiness_error.is_none(),
             "polls": readiness_attempts,
@@ -7101,8 +7201,14 @@ pub fn verify_studio_audio(
         .and_then(Value::as_u64)
         .unwrap_or(400)
         .min(15_000);
+    let readiness_polls = req
+        .get("readinessPolls")
+        .and_then(Value::as_u64)
+        .unwrap_or(6)
+        .clamp(1, 20) as u32;
+    let stream_frame_seq = shared.studio_stream.latest_frame_seq();
 
-    let live_out: Option<Value> = {
+    let live_out: Option<(Value, StudioVerifyReadiness)> = {
         let _ = crate::studio_embed::ensure_live_studio_attached(shared);
         let mut guard = shared.agent.lock().unwrap();
         let mcp_opt = guard.as_mut().and_then(|agent| match agent.studio.as_mut() {
@@ -7128,9 +7234,52 @@ pub fn verify_studio_audio(
                         std::thread::sleep(std::time::Duration::from_millis(settle_ms));
                     }
                 }
+                // v1.52.0: the SAME bounded readiness gate runs before any
+                // audio MCP execution. Default 6 polls, capped at 20.
+                let poll_delay = if settle_ms > 0 {
+                    (settle_ms / readiness_polls as u64).max(1)
+                } else {
+                    0
+                };
+                let mut polls_done = 0u32;
+                let wait = await_studio_verify_readiness(
+                    || {
+                        if polls_done > 0 && poll_delay > 0 {
+                            std::thread::sleep(std::time::Duration::from_millis(poll_delay));
+                        }
+                        polls_done += 1;
+                        let observed = mcp.get_studio_state()?;
+                        if stream_frame_seq > 0 && !studio_verify_frame_signal(&observed) {
+                            let mut enriched = observed;
+                            enriched["frame_seq"] = json!(stream_frame_seq);
+                            Ok(enriched)
+                        } else {
+                            Ok(observed)
+                        }
+                    },
+                    readiness_polls,
+                );
+                let readiness = match wait {
+                    Ok(r) => r,
+                    Err(e) => StudioVerifyReadiness {
+                        satisfied: false,
+                        state: "mcp_state_unavailable".to_string(),
+                        active_datamodel: None,
+                        polls: 0,
+                        rendered_frame: false,
+                        error: Some(e),
+                    },
+                };
                 let prev_dm = mcp.datamodel_type().to_string();
                 mcp.set_datamodel_type("Client");
-                let luau_res = mcp.execute_luau(luau_for_verify_audio());
+                // No Luau runs against a PlayPending/transfer/modal state.
+                let luau_res = if readiness.satisfied {
+                    mcp.execute_luau(luau_for_verify_audio())
+                } else {
+                    Err(readiness.error.clone().unwrap_or_else(|| {
+                        "Studio verify readiness was not satisfied".to_string()
+                    }))
+                };
                 mcp.set_datamodel_type(&prev_dm);
                 if started_play {
                     let _ = mcp.start_stop_play("stop");
@@ -7153,12 +7302,12 @@ pub fn verify_studio_audio(
                         "sounds": [],
                     }),
                 };
-                Some(parsed)
+                Some((parsed, readiness))
             }
         }
     };
 
-    let Some(parsed) = live_out else {
+    let Some((parsed, readiness)) = live_out else {
         return Ok(json!({
             "ok": true,
             "mode": "studio_disconnected",
@@ -7170,6 +7319,20 @@ pub fn verify_studio_audio(
             "studio_sounds_checked": 0,
             "studio_sounds_loaded": 0,
             "studio_sounds": [],
+            "studioVerifyReadiness": json!({
+                "satisfied": false,
+                "state": "studio_disconnected",
+                "active_datamodel": Value::Null,
+                "polls": 0,
+                "rendered_frame": false,
+                "error": "Roblox Studio MCP is not connected; readiness cannot be observed"
+            }),
+            "studio_capture_readiness": json!({
+                "satisfied": false,
+                "polls": 0,
+                "error": "studio_disconnected",
+                "edit_mode_overlays_suppressed": false,
+            }),
             "passed": false,
             "error": "Roblox Studio MCP is not connected; offline WAV checks completed, but live Sound.IsLoaded verification requires a connected Studio session."
         }));
@@ -7189,7 +7352,10 @@ pub fn verify_studio_audio(
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-    let passed = offline_wav_passed
+    // Readiness is a mandatory input, never an optional label: a PlayPending
+    // or modal frame can never produce a passing audio verify.
+    let passed = readiness.satisfied
+        && offline_wav_passed
         && luau_ok
         && studio_sounds_checked > 0
         && studio_sounds_loaded == studio_sounds_checked;
@@ -7207,6 +7373,13 @@ pub fn verify_studio_audio(
         "studio_sounds_checked": studio_sounds_checked,
         "studio_sounds_loaded": studio_sounds_loaded,
         "studio_sounds": studio_sounds,
+        "studioVerifyReadiness": serde_json::to_value(&readiness).unwrap_or(Value::Null),
+        "studio_capture_readiness": json!({
+            "satisfied": readiness.satisfied,
+            "polls": readiness.polls,
+            "error": readiness.error,
+            "edit_mode_overlays_suppressed": readiness.satisfied,
+        }),
         "report_path": report_rel,
         "passed": passed,
         "error": parsed.get("error").cloned().unwrap_or(Value::Null),
@@ -8084,6 +8257,169 @@ pub fn studio_capture_readiness(state: &Value) -> Result<(), String> {
                 "Studio status '{text}' indicates a modal or edit-mode overlay; waiting before device capture"
             ));
         }
+    }
+    Ok(())
+}
+
+// --- v1.52.0 deterministic Studio verify readiness ---
+
+/// Final verdict of the single bounded wait that gates EVERY live verify call.
+/// Every field is derived from observed Studio state; nothing is inferred from
+/// a caller label. satisfied is true only after a live Play DataModel with no
+/// blocking overlay AND a genuine rendered-frame signal was observed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StudioVerifyReadiness {
+    pub satisfied: bool,
+    pub state: String,
+    pub active_datamodel: Option<String>,
+    pub polls: u32,
+    pub rendered_frame: bool,
+    pub error: Option<String>,
+}
+
+/// A rendered frame is a separate fact from Play mode. Accept only explicit
+/// frame counters/flags from Studio (or the OpenRO frame pump); a PlayPending
+/// or transfer state has none of these and can never be called ready.
+fn studio_verify_frame_signal(state: &Value) -> bool {
+    let counter = |key: &str| state.get(key).and_then(Value::as_u64).unwrap_or(0) > 0;
+    counter("frame_seq")
+        || counter("screenshot_frame_count")
+        || counter("frame_counter")
+        || counter("frame")
+        || state.get("rendered_frame").and_then(Value::as_bool) == Some(true)
+}
+
+/// One-state gate. Reuses studio_capture_readiness (active Play DataModel,
+/// no modal/dialog/loading/initializing/transferring/blocking/edit overlay)
+/// and additionally requires a rendered frame signal. Thresholds are unchanged.
+pub fn studio_verify_readiness(state: &Value) -> Result<(), String> {
+    studio_capture_readiness(state)?;
+    if !studio_verify_frame_signal(state) {
+        return Err(
+            "Studio Play mode reported no rendered frame signal (frame_seq / rendered_frame / screenshot_frame_count); a PlayPending or transfer frame is not device evidence"
+                .to_string(),
+        );
+    }
+    Ok(())
+}
+
+fn readiness_state_label(state: &Value) -> String {
+    for key in ["state", "status", "message", "mode"] {
+        if let Some(s) = state.get(key).and_then(Value::as_str) {
+            if !s.trim().is_empty() {
+                return s.trim().to_string();
+            }
+        }
+    }
+    "unknown".to_string()
+}
+
+fn readiness_datamodel(state: &Value) -> Option<String> {
+    state
+        .get("active_datamodel")
+        .or_else(|| state.get("datamodel_type"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .map(|s| s.trim().to_string())
+}
+
+/// Bounded poll with a deterministic result object. attempts is capped at 20
+/// (callers pass req["readinessPolls"], default 6). A transport failure from
+/// poll is returned as Err; a never-ready Studio returns an UNSATISFIED
+/// verdict (never a silent pass) with the last honest reason recorded.
+pub fn await_studio_verify_readiness<F>(
+    mut poll: F,
+    attempts: u32,
+) -> Result<StudioVerifyReadiness, String>
+where
+    F: FnMut() -> Result<Value, String>,
+{
+    let attempts = attempts.clamp(1, 20);
+    let mut last_state = "unknown".to_string();
+    let mut last_dm = None;
+    let mut last_rendered = false;
+    let mut last_error = "no Studio state observed".to_string();
+    let mut polls = 0u32;
+    for _ in 1..=attempts {
+        let observed = poll()?;
+        polls += 1;
+        last_state = readiness_state_label(&observed);
+        last_dm = readiness_datamodel(&observed);
+        last_rendered = studio_verify_frame_signal(&observed);
+        match studio_verify_readiness(&observed) {
+            Ok(()) => {
+                return Ok(StudioVerifyReadiness {
+                    satisfied: true,
+                    state: last_state,
+                    active_datamodel: last_dm,
+                    polls,
+                    rendered_frame: true,
+                    error: None,
+                })
+            }
+            Err(e) => last_error = e,
+        }
+    }
+    Ok(StudioVerifyReadiness {
+        satisfied: false,
+        state: last_state,
+        active_datamodel: last_dm,
+        polls,
+        rendered_frame: last_rendered,
+        error: Some(format!(
+            "Studio verify readiness was not satisfied after {attempts} polls: {last_error}"
+        )),
+    })
+}
+
+/// The single honest gate immediately before a verify result can be accepted.
+/// Combines the awaited readiness verdict, the absence of offline fallback,
+/// exact camera geometry, and genuine direct-framebuffer PNG bytes/provenance.
+/// Reuses viewport_evidence_verdict and verify_device_png_evidence; no PNG
+/// parsing, IHDR check, provenance threshold or Camera equality is duplicated
+/// or relaxed here.
+pub fn readiness_before_verification(
+    readiness: &StudioVerifyReadiness,
+    offline_fallback: bool,
+    png: &[u8],
+    target: [u32; 2],
+    camera_viewport: Option<[u32; 2]>,
+) -> Result<(), String> {
+    if !readiness.satisfied {
+        return Err(format!(
+            "Studio verify readiness was not satisfied before verification: {}",
+            readiness
+                .error
+                .clone()
+                .unwrap_or_else(|| "no reason recorded".to_string())
+        ));
+    }
+    if offline_fallback {
+        return Err(
+            "offline_fallback=true can never supply device evidence; a live Studio Play frame is required"
+                .to_string(),
+        );
+    }
+    let verdict = viewport_evidence_verdict(camera_viewport, target, png);
+    if !verdict.camera_matches {
+        return Err(format!(
+            "Camera.ViewportSize {:?} is not the required {:?}; viewport equality is never relaxed",
+            verdict.camera_viewport, target
+        ));
+    }
+    if !verdict.png_evidence_ok {
+        return Err(format!(
+            "device PNG evidence failed before verification (PNG magic={}, IHDR={}, provenance={}); re-encoded JPEGs and missing provenance are not device proof",
+            verdict.png_magic_ok, verdict.png_dimensions_match, verdict.png_provenance_match
+        ));
+    }
+    // Full byte-level gate (IHDR, in-band provenance, non-blank decoded pixels).
+    let evidence = verify_device_png_evidence(png, target[0], target[1])?;
+    if evidence.provenance != "direct-x11-framebuffer" {
+        return Err(format!(
+            "device PNG provenance '{}' is not direct-x11-framebuffer",
+            evidence.provenance
+        ));
     }
     Ok(())
 }

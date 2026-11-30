@@ -192,6 +192,9 @@ fn monitor_tick_on_empty_state_does_not_panic() {
         team_run_id: None,
         team_last_seq: 0,
         activity: Vec::new(),
+        id: None,
+        project_id: None,
+        saved_at_ms: 0,
     };
     let posts = swarm_default::monitor_tick(&mut state);
     assert!(posts.is_empty(), "empty board must not wake anyone: {posts:?}");

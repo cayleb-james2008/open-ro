@@ -1,3 +1,9 @@
+# v1.52.0 (2026-11-30)
+
+- Deterministic Studio capture readiness: bounded Play-DataModel wait before verify-device/verify-audio, exact-geometry private Xvfb per device profile, genuine direct-X11 PNG evidence with provenance (thresholds unchanged).
+- Autonomous local Asset Forge autoproduce: genuine locally rendered 1536x512 FRONT|SIDE|BACK sheet, unmodified sheet validator, local ROCm Hunyuan3D-2mv (decimate before paint) or v1.47 blueprint-first Blender prop, unmodified parity gate, zero uploads.
+- Swarm restart resume with persisted run state, Director contract_get-first discipline, Verifier five-part sweep, and a dissolve barrier that drains in-flight mutations before success.
+
 ## [1.50.0] - 2026-11-29
 
 - New agent workspace layout, designed in Claude Design ("OpenRO Agent Workspace"): a chats sidebar with projects inline, a centred chat with one rounded composer, and an agents sidebar with three top-level tabs (`Swarm`, `Assets`, `Ship`) plus a per-agent `Live view`. Growth and ads moved under `Ship`.
