@@ -7436,7 +7436,7 @@ fn try_route_project_reference_blueprint(
         return false;
     };
     let segs: Vec<&str> = rest.split('/').collect();
-    if segs.len() != 4 || segs[1] != "reference" || segs[2] != "blueprint" {
+    if segs.len() != 3 || segs[1] != "reference" || segs[2] != "blueprint" {
         return false;
     }
     let id = segs[0];

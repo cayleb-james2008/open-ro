@@ -129,6 +129,30 @@ pub fn contract_init(project_dir: &Path, body: &Value) -> Result<Value, Oc> {
     if raw_features.is_empty() {
         return Err(bad("contract_init requires at least 1 feature in body.features"));
     }
+    // v1.51.0 live fix: a second contract_init must not silently wipe already
+    // verified features and their evidence. Re-initialisation is explicit only.
+    let contract_path = project_dir.join(CONTRACT_REL);
+    if body.get("force").and_then(Value::as_bool) != Some(true) {
+        if let Ok(text) = std::fs::read_to_string(&contract_path) {
+            if let Ok(existing) = serde_json::from_str::<Value>(&text) {
+                let verified = existing
+                    .get("features")
+                    .and_then(Value::as_array)
+                    .map(|features| {
+                        features.iter().any(|f| {
+                            f.get("passed").and_then(Value::as_bool) == Some(true)
+                                || f.get("passes").and_then(Value::as_bool) == Some(true)
+                        })
+                    })
+                    .unwrap_or(false);
+                if verified {
+                    return Err(bad(
+                        "contract already has verified features; pass force:true to re-initialize and discard their evidence",
+                    ));
+                }
+            }
+        }
+    }
 
     let ts = now_ms();
     let mut seen_ids = BTreeSet::new();
@@ -332,3 +356,31 @@ pub fn contract_verify_update(
         "contract": doc,
     }))
 }
+
+#[cfg(test)]
+mod v151_contract_tests {
+    use super::*;
+
+    #[test]
+    fn init_refuses_to_wipe_verified_features_without_force() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .join("contract-v151-tests")
+            .join(format!("{}", std::process::id()));
+        let _ = std::fs::create_dir_all(dir.join(".harness"));
+        let existing = json!({
+            "features": [{ "id": "f1", "passed": true, "passes": true, "evidence": "observed pass" }]
+        });
+        std::fs::write(dir.join(CONTRACT_REL), serde_json::to_string_pretty(&existing).unwrap()).unwrap();
+        let again = contract_init(&dir, &json!({ "features": [{ "id": "f1", "title": "reset" }] }));
+        assert!(again.is_err(), "a second init must fail closed instead of wiping evidence");
+        let forced = contract_init(
+            &dir,
+            &json!({ "force": true, "features": [{ "id": "f1", "title": "reset" }] }),
+        );
+        assert!(forced.is_ok(), "explicit force:true must remain available");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+

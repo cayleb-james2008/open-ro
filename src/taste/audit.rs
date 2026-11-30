@@ -1286,6 +1286,11 @@ fn craft_has(inst: &LuauInstance, file_text: &str, factory_text: &str, token: &s
 /// swarm without weakening the rule for any real UI file.
 fn is_ui_craft_file(rel: &str, text: &str) -> bool {
     let lower = rel.to_ascii_lowercase();
+    // Server scripts cannot host the PlayerGui HUD. A BillboardGui created in a
+    // server service is world UI, not a ScreenGui craft target.
+    if lower.contains("/server/") || lower.contains("serverscript") {
+        return false;
+    }
     let path_ui = lower.contains("/ui/")
         || lower.contains("/client/")
         || lower.contains("uikit")
