@@ -4908,6 +4908,16 @@ pub fn autoproduce_asset(
             )
         })
         .unwrap_or_else(|| autoproduce_builder_for(&key, &mode));
+    if builder == AUTOPRODUCE_HARD_SURFACE_BUILDER
+        && named_meme_lock(&key).is_none()
+        && !key.contains("kiosk")
+        && !key.contains("arch")
+        && !key.contains("pedestal")
+    {
+        return Err(format!(
+            "asset_forge_autoproduce refused '{key}': hard_surface_blender only builds named blueprint presets (stonks_kiosk, meme_pack_arch, pedestal) and would emit an unrelated kiosk fallback. Use mesh_generate / blender_generate for bespoke procedural props/weapons, or pass builder=\"pixal3d_rocm\" / \"trellis2_multiview\" with a turnaround sheet."
+        ));
+    }
     let mut receipt = AutoproduceReceipt {
         ok: false,
         action: "forge/autoproduce".to_string(),

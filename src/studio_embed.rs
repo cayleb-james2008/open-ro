@@ -2845,6 +2845,8 @@ pub fn transfer_to_embedded_studio(
     #[allow(unused_mut)] mut opts: TransferOptions,
     hub: Option<Arc<StudioStreamHub>>,
 ) -> Result<TransferResult, String> {
+    opts.width = opts.width.max(DEVICE_XVFB_HEADROOM.0);
+    opts.height = opts.height.max(DEVICE_XVFB_HEADROOM.1);
     let rbxlx_path = opts
         .place_file
         .as_ref()
@@ -2883,7 +2885,7 @@ pub fn transfer_to_embedded_studio(
 
     #[cfg(target_os = "linux")]
     {
-        let display = validate_x11_display(&opts.display)?;
+        let mut display = validate_x11_display(&opts.display)?;
         let home = std::env::var("HOME")
             .map_err(|_| "HOME environment variable is not set".to_string())?;
         let vinegar_root = std::env::var("OPENRO_VINEGAR_ROOT")
@@ -2989,13 +2991,20 @@ pub fn transfer_to_embedded_studio(
             stop_vinegar_gracefully();
         }
 
-        // Ensure isolated Xvfb display exists (reusing existing Xvfb :99 cleanly).
+        // Ensure isolated Xvfb display exists with >= requested headroom (2880x1800).
+        // If an existing Xvfb display is smaller (e.g. a stale 1440x900 Xvfb),
+        // switch to a fresh private display so desktop_1920x1080 never clips.
         if x11_socket_exists(&display) {
             if let Some([rw, rh]) = probe_x11_resolution(&display) {
-                opts.width = rw;
-                opts.height = rh;
+                if rw >= opts.width && rh >= opts.height {
+                    opts.width = rw;
+                    opts.height = rh;
+                } else {
+                    display = choose_fresh_private_display();
+                }
             }
-        } else {
+        }
+        if !x11_socket_exists(&display) {
             cleanup_stale_x11_lock(&display);
             let screen_spec = xvfb_screen_spec(opts.width, opts.height, DEFAULT_EMBED_DEPTH)?;
             let mut xvfb_cmd = Command::new("Xvfb");

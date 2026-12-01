@@ -8442,8 +8442,8 @@ fn perform_studio_embed_launch(
     {
         let opts = crate::studio_embed::TransferOptions {
             display: cfg.display,
-            width: cfg.width,
-            height: cfg.height,
+            width: cfg.width.max(crate::studio_embed::DEVICE_XVFB_HEADROOM.0),
+            height: cfg.height.max(crate::studio_embed::DEVICE_XVFB_HEADROOM.1),
             place_file: cfg.place_file,
             force_transfer: body.get("transfer").and_then(|v| v.as_bool()).unwrap_or(false),
             wait_secs: (cfg.startup_timeout_ms / 1000).clamp(3, 90),
@@ -12345,6 +12345,21 @@ fn try_route_swarm_default(
             } else {
                 bind_teamwork_run(shared, task, &mut state, proj_arg);
             }
+            let persist_dir = proj_arg
+                .and_then(|s| resolve_project_dir(shared, s))
+                .or_else(|| shared.active_project_dir());
+            if let Some(d) = &persist_dir {
+                if let Ok(entries) = std::fs::read_dir(d.join(crate::swarm_default::SWARM_RUNS_DIR_REL)) {
+                    let max_disk = entries
+                        .flatten()
+                        .filter_map(|e| e.file_name().to_str().and_then(|s| s.strip_prefix("sw-")).and_then(|n| n.parse::<u64>().ok()))
+                        .max()
+                        .unwrap_or(0);
+                    if max_disk > 0 {
+                        SWARM_RUN_SEQ.fetch_max(max_disk + 1, std::sync::atomic::Ordering::SeqCst);
+                    }
+                }
+            }
             let id = format!("sw-{}", SWARM_RUN_SEQ.fetch_add(1, Ordering::Relaxed));
             state.id = Some(id.clone());
             state.project_id = proj_arg.map(str::to_string)
@@ -12352,9 +12367,6 @@ fn try_route_swarm_default(
             let now_ms = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
             state.saved_at_ms = now_ms;
-            let persist_dir = proj_arg
-                .and_then(|s| resolve_project_dir(shared, s))
-                .or_else(|| shared.active_project_dir());
             if let Some(d) = &persist_dir {
                 let _ = crate::swarm_default::save_swarm_run(d, &state);
             }
@@ -12446,6 +12458,31 @@ fn try_route_swarm_default(
                 return true;
             };
             let mut guard = runs.lock().unwrap();
+            if !guard.contains_key(id) {
+                let mut candidate_dirs: Vec<PathBuf> = Vec::new();
+                if let Some(d) = shared.active_project_dir() {
+                    candidate_dirs.push(d);
+                }
+                if let Ok(store) = shared.projects.lock() {
+                    for p in &store.opened {
+                        if !candidate_dirs.contains(p) {
+                            candidate_dirs.push(p.clone());
+                        }
+                    }
+                }
+                for dir in candidate_dirs {
+                    if let Ok(mut loaded) = crate::swarm_default::load_swarm_run(&dir, id) {
+                        if let Some(tr_id) = loaded.team_run_id.as_deref() {
+                            if shared.teamwork.get(tr_id).is_none() {
+                                shared.teamwork.resume_pending_runs(shared);
+                            }
+                        }
+                        mirror_teamwork_posts(shared, &mut loaded);
+                        guard.insert(id.to_string(), loaded);
+                        break;
+                    }
+                }
+            }
             match guard.get_mut(id) {
                 Some(state) => {
                     mirror_teamwork_posts(shared, state);

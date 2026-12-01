@@ -247,6 +247,9 @@ pub fn record_evidence(project_dir: &Path, input: &Value) -> Result<Value, Study
         .ok_or_else(|| StudyError::bad("evidence payload must be a JSON object"))?;
     let summary = obj
         .get("summary")
+        .or_else(|| obj.get("claim"))
+        .or_else(|| obj.get("description"))
+        .or_else(|| obj.get("title"))
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())

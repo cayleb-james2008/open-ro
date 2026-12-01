@@ -1991,6 +1991,18 @@ pub fn body_id(body: &Value, key: &str) -> Result<Option<u64>, String> {
 // ---------------------------------------------------------------------- git
 
 const MAX_COMMIT_FILE_BYTES: u64 = 5 * 1024 * 1024;
+const MAX_COMMIT_AUDIO_BYTES: u64 = 16 * 1024 * 1024;
+
+fn max_commit_bytes_for(rel: &str) -> u64 {
+    let low = rel.to_ascii_lowercase();
+    if low.starts_with("assets/audio/")
+        && (low.ends_with(".wav") || low.ends_with(".ogg") || low.ends_with(".mp3") || low.ends_with(".flac"))
+    {
+        MAX_COMMIT_AUDIO_BYTES
+    } else {
+        MAX_COMMIT_FILE_BYTES
+    }
+}
 
 /// Paths that must never be staged or committed by OpenRO's git hooks.
 pub fn is_blocked_git_rel(rel: &str) -> bool {
@@ -2202,8 +2214,9 @@ pub fn git_commit(dir: &Path, files: &[String], message: &str) -> Result<Option<
             continue;
         }
         if let Ok(meta) = std::fs::metadata(&full) {
-            if meta.is_file() && meta.len() > MAX_COMMIT_FILE_BYTES {
-                return Err(format!("refusing to commit '{rel}': file is over 5 MB"));
+            let limit = max_commit_bytes_for(&rel);
+            if meta.is_file() && meta.len() > limit {
+                return Err(format!("refusing to commit '{rel}': file is over {} MB", limit / (1024 * 1024)));
             }
         }
         if !candidate_rels.contains(&rel) {
@@ -2229,8 +2242,9 @@ pub fn git_commit(dir: &Path, files: &[String], message: &str) -> Result<Option<
         }
         let full = safe_join(dir, &rel)?;
         if let Ok(meta) = std::fs::metadata(&full) {
-            if meta.is_file() && meta.len() > MAX_COMMIT_FILE_BYTES {
-                return Err(format!("refusing to commit '{rel}': file is over 5 MB"));
+            let limit = max_commit_bytes_for(&rel);
+            if meta.is_file() && meta.len() > limit {
+                return Err(format!("refusing to commit '{rel}': file is over {} MB", limit / (1024 * 1024)));
             }
         }
         if !clean_rels.contains(&rel) {

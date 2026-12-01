@@ -58,6 +58,35 @@ fn builtin_world_craft_bar_skill_loads_from_any_project_dir() {
     let content = res["content"].as_str().unwrap_or("");
     assert!(content.contains("Zero Lollipop Trees"));
     assert!(content.contains("MaxDistance <= 40"));
+
+    // Wave 3: path variants `<slug>/SKILL.md` and `skills/openro-quality/<slug>/SKILL.md` also resolve.
+    let res_rel = read_oss_skill_pack_in(&json!({ "path": "world-craft-bar/SKILL.md" }), Some(&proj))
+        .expect("world-craft-bar/SKILL.md readable");
+    assert!(res_rel["content"].as_str().unwrap_or("").contains("Zero Lollipop Trees"));
+    let res_prefixed = read_oss_skill_pack_in(
+        &json!({ "path": "skills/openro-quality/world-craft-bar/SKILL.md" }),
+        Some(&proj),
+    )
+    .expect("skills/openro-quality/world-craft-bar/SKILL.md readable");
+    assert!(res_prefixed["content"].as_str().unwrap_or("").contains("Zero Lollipop Trees"));
+}
+
+#[test]
+fn evidence_record_accepts_claim_alias() {
+    let proj = scratch("evidence-claim");
+    let ev = openro_rs::study_check::record_evidence(
+        &proj,
+        &json!({
+            "claim": "Atmosphere and Lighting.ClockTime verified in WorldBuilder.luau",
+            "confidence": "observed",
+            "source": "src/server/WorldBuilder.luau"
+        }),
+    )
+    .expect("record_evidence accepts claim alias");
+    assert_eq!(
+        ev["evidence"]["summary"],
+        json!("Atmosphere and Lighting.ClockTime verified in WorldBuilder.luau")
+    );
 }
 
 #[test]

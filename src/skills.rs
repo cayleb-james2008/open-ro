@@ -1286,7 +1286,14 @@ fn read_builtin_quality_skill(raw_path: &str, body: &Value) -> Option<Value> {
     }
     for &(rel, slug, text) in BUILTIN_QUALITY_SKILLS {
         let dir_rel = format!("openro-quality/{slug}");
-        if norm == rel.to_ascii_lowercase() || norm == dir_rel || norm == slug {
+        let slug_skill = format!("{slug}/skill.md");
+        let prefixed = format!("skills/{}", rel.to_ascii_lowercase());
+        if norm == rel.to_ascii_lowercase()
+            || norm == dir_rel
+            || norm == slug
+            || norm == slug_skill
+            || norm == prefixed
+        {
             return Some(slice_skill_content(body, rel, text));
         }
     }
@@ -1340,10 +1347,14 @@ pub fn read_oss_skill_pack_in(
         }
     }
 
-    // Short skill name resolution (e.g. `{"skill":"anime-craft-bar"}` or `{"name":"polished-hud"}`).
-    if !raw_path.contains('/') {
+    // Short skill name resolution (e.g. `{"skill":"anime-craft-bar"}`, `{"name":"polished-hud"}`, or `{"path":"world-craft-bar/SKILL.md"}`).
+    let short_candidate = raw_path
+        .strip_suffix("/SKILL.md")
+        .or_else(|| raw_path.strip_suffix("/skill.md"))
+        .unwrap_or(raw_path);
+    if !short_candidate.contains('/') {
         for root in &roots {
-            if let Some(matched_rel) = find_short_skill_rel_in_root(root, raw_path) {
+            if let Some(matched_rel) = find_short_skill_rel_in_root(root, short_candidate) {
                 if let Some(res) = read_skill_file_from_root(root, &matched_rel, body) {
                     return res;
                 }

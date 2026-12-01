@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 pub const MAX_TEAMWORK_SSE_CLIENTS: usize = 32;
 const MAX_SSE_RING: usize = 256;
 const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(15);
-const DEFAULT_MAX_CONCURRENCY: usize = 4;
+const DEFAULT_MAX_CONCURRENCY: usize = 8;
 const STALLED_WORKER_TIMEOUT_MS: u64 = 240_000;
 const MAX_AGENT_STEPS_PER_WAKE: usize = 24;
 const MAX_TRANSIENT_MODEL_RETRIES: usize = 2;
@@ -1120,7 +1120,7 @@ pub fn normalize_rel_path(project_dir: &Path, raw: &str, for_write: bool) -> Res
     if segs[0] == ".git" || segs.contains(&".git") {
         return Err("the .git folder is off limits".to_string());
     }
-    if segs[0] == ".openro" {
+    if segs[0] == ".openro" && (for_write || norm != ".openro/game-spec.json") {
         return Err("the .openro folder is managed by OpenRO".to_string());
     }
     if for_write {
@@ -1189,6 +1189,7 @@ pub struct RunState {
     pub events: VecDeque<TeamEvent>,
     pub next_event_seq: u64,
     pub stop_requested: bool,
+    pub visual_critique_blocks: BTreeMap<String, String>,
 }
 
 impl RunState {
@@ -1856,6 +1857,7 @@ fn load_run_from_dir(storage_dir: &Path) -> Result<(Arc<RunHandle>, bool), Strin
             events: VecDeque::with_capacity(MAX_SSE_RING),
             next_event_seq: 1,
             stop_requested: false,
+            visual_critique_blocks: BTreeMap::new(),
         }),
         wake_cv: Condvar::new(),
         sse_cv: Condvar::new(),
@@ -2263,6 +2265,7 @@ fn create_run(shared: &Arc<Shared>, body: &Value) -> TeamworkReply {
         events: VecDeque::with_capacity(MAX_SSE_RING),
         next_event_seq: 1,
         stop_requested: false,
+        visual_critique_blocks: BTreeMap::new(),
     };
     let q_snap = QuotaState::default();
     state.save_tasks_file();
@@ -3285,6 +3288,30 @@ fn is_write_or_submit_tool_with_args(tool: &str, args: &Value) -> bool {
     }
 }
 
+/// Active build, sync, or verification steps that make forward progress and should not
+/// count toward `consecutive_read_only_turns` spinning.
+fn is_active_build_or_verify_tool(tool: &str) -> bool {
+    matches!(
+        tool,
+        "project_check"
+            | "project_format"
+            | "project_build"
+            | "project_sync"
+            | "project_sync_pull"
+            | "sandbox_playtest"
+            | "project_playtest"
+            | "project_run_lune"
+            | "luau_check"
+            | "project_typecheck"
+            | "publish_guard"
+            | "studio_verify_device"
+            | "studio_verify_ui_craft"
+            | "studio_verify_audio"
+            | "visual_critique"
+            | "sheet_validate"
+    )
+}
+
 /// Tools that write files/evidence and therefore must be drained before a
 /// clean dissolve. Verification tools persist PNG/JSON receipts too.
 fn is_mutation_tracked_tool(tool: &str, args: &Value) -> bool {
@@ -3382,6 +3409,9 @@ fn run_agent_wake_cycle(
     let mut credential_retries = 0usize;
     let mut tool_refusal_retries = 0usize;
     let mut consecutive_read_only_turns = 0usize;
+    let mut wake_requires_action = false;
+    let mut wake_took_action = false;
+    let mut wake_action_nudged = false;
     let mut recent_reads: VecDeque<(u64, String, u64, u64)> = VecDeque::new();
     for _step in 0..MAX_AGENT_STEPS_PER_WAKE {
         if is_cancelled(handle, agent_name, gen) {
@@ -3403,6 +3433,17 @@ fn run_agent_wake_cycle(
 
             let board_update = build_board_wake_update(&st, idx);
             let pushed_board_msg = if let Some(msg) = board_update {
+                let low = msg.to_ascii_lowercase();
+                let is_worker = !matches!(st.roster[idx].role.as_str(), "coordinator" | "verifier");
+                if is_worker
+                    && (low.contains("[changes_requested]")
+                        || low.contains("verification failed")
+                        || low.contains("attempt to call a nil")
+                        || low.contains("fix ")
+                        || low.contains(".luau:"))
+                {
+                    wake_requires_action = true;
+                }
                 st.roster[idx].messages.push(json!({ "role": "user", "content": msg }));
                 true
             } else {
@@ -3702,6 +3743,8 @@ fn run_agent_wake_cycle(
             let only_board_read = batch.iter().all(|(t, _)| t == "board_read");
             let mut last_board_read_head: Option<u64> = None;
             let mut did_write_or_submit = false;
+            let mut did_active_build_or_verify = false;
+            let mut batch_gate_failed: Option<String> = None;
             let mut dup_read_in_turn: Option<(String, u64, u64)> = None;
             let mut results_lines = Vec::with_capacity(batch.len());
             for (step_idx, (tool, args)) in batch.into_iter().enumerate() {
@@ -3719,6 +3762,24 @@ fn run_agent_wake_cycle(
                     );
                     st.id.clone()
                 };
+                if tool == "submit_task" {
+                    if let Some(ref gate_err) = batch_gate_failed {
+                        let msg = format!(
+                            "submit_task blocked: {gate_err}. Fix those defects first, re-verify, and call submit_task on a subsequent turn."
+                        );
+                        results_lines.push(format!("tool_result (submit_task) error: {msg}"));
+                        let mut st = handle.state.lock().unwrap();
+                        st.append_trace(
+                            agent_name,
+                            turn_num,
+                            "tool_result",
+                            "submit_task -> error",
+                            json!({ "tool": "submit_task", "ok": false, "result": null, "error": msg }),
+                        );
+                        batch_aborted = true;
+                        break;
+                    }
+                }
                 // v1.52.0: file mutations are tracked around the synchronous tool
                 // call so stop/dissolve can wait for them to finish (bounded).
                 let mutation_guard = if is_mutation_tracked_tool(&tool, &args) {
@@ -3734,6 +3795,32 @@ fn run_agent_wake_cycle(
                 let action_required = tool_out.as_ref().is_ok_and(is_action_required_value);
                 if ok && !action_required && is_write_or_submit_tool_with_args(&tool, &args) {
                     did_write_or_submit = true;
+                    wake_took_action = true;
+                }
+                if ok && tool == "board_post" {
+                    wake_took_action = true;
+                }
+                if ok && is_active_build_or_verify_tool(&tool) {
+                    did_active_build_or_verify = true;
+                }
+                if ok && matches!(tool.as_str(), "visual_critique" | "project_check" | "sandbox_playtest") {
+                    if let Ok(v) = &tool_out {
+                        if v.get("passed").and_then(Value::as_bool) == Some(false) {
+                            let defects = v
+                                .get("defects")
+                                .and_then(Value::as_array)
+                                .map(|a| {
+                                    a.iter()
+                                        .filter_map(Value::as_str)
+                                        .take(3)
+                                        .collect::<Vec<_>>()
+                                        .join("; ")
+                                })
+                                .filter(|s| !s.is_empty())
+                                .unwrap_or_else(|| "returned passed=false".to_string());
+                            batch_gate_failed = Some(format!("{tool} failed in this turn ({defects})"));
+                        }
+                    }
                 }
                 if ok && !action_required && (is_write_or_submit_tool_with_args(&tool, &args) || tool == "board_post") {
                     recent_reads.clear();
@@ -3808,7 +3895,7 @@ fn run_agent_wake_cycle(
             }
             if did_write_or_submit {
                 consecutive_read_only_turns = 0;
-            } else {
+            } else if !did_active_build_or_verify {
                 consecutive_read_only_turns += 1;
             }
             let mut combined = cap_turn_tool_results(&results_lines, batch_aborted, batched);
@@ -3902,6 +3989,22 @@ fn run_agent_wake_cycle(
         }
 
         if !batch_aborted && step.get("done").and_then(|v| v.as_bool()) == Some(true) {
+            if wake_requires_action
+                && !wake_took_action
+                && !wake_action_nudged
+                && step.get("post").and_then(|v| v.as_str()).is_none_or(|s| s.trim().is_empty())
+            {
+                wake_action_nudged = true;
+                let mut st = handle.state.lock().unwrap();
+                if let Some(idx) = st.agent_index(agent_name) {
+                    st.roster[idx].messages.push(json!({
+                        "role": "user",
+                        "content": "You were specifically @mentioned on a verification failure or bug fix — do NOT park {\"done\":true} silently. Patch the failing file now with `project_edit_file`/`project_write_file`, or call `board_post` explaining why it belongs to another owner."
+                    }));
+                    st.save_agent_file(agent_name);
+                }
+                continue;
+            }
             let summary = step
                 .get("summary")
                 .and_then(|v| v.as_str())
@@ -4017,6 +4120,7 @@ macro_rules! worker_shared_rules {
             "- products_sync {\"dry_run\":false,\"default_for_sale\":false,\"auto_codegen\":true} -> products_codegen {} (emits src/shared/ProductIds.luau; never self-approve product prices)\n",
             "- project_publish {\"versionType\":\"Saved\"|\"Published\",\"confirm\":true?} (`versionType:\"Published\"` REQUIRES explicit owner approval + `confirm:true`); universe_get {} / universe_set {\"settings\":{...}}\n",
             "- liveops_datastore_list {\"store\":\"...?\",\"scope\":\"global\",\"prefix\":\"...?\"} / liveops_datastore_get {\"store\":\"...\",\"key\":\"...\"} / liveops_datastore_set {\"store\":\"...\",\"key\":\"...\",\"value\":{...},\"expected_revision\":\"...\",\"confirm\":true} / liveops_messaging_publish {\"topic\":\"...\",\"message\":{...},\"confirm\":true} / liveops_remote_config_push {\"config\":{...},\"generate_luau\":true,\"push_to_datastore\":false} / liveops_telemetry_codegen {\"mode\":\"opencloud_datastore|webhook_relay\",\"store_name\":\"OpenRO_LiveTelemetry\",\"flush_interval_secs\":60} / liveops_telemetry_sync {\"source\":\"opencloud_datastore|creator_analytics\",\"days\":7} / liveops_telemetry_summary {}\n",
+            "Turn efficiency: batch 2-4 compatible read/edit/write calls per turn in `{\"steps\":[...]}` (keep total write args <= 14 KiB) to avoid single-tool turn waste. NEVER batch `submit_task` in the same turn as `visual_critique`, `project_check`, or `sandbox_playtest`; wait for their result first, fix any defect, and submit in the next turn.\n",
             "When your task is ready for verification, call `submit_task` to hand it to `@verifier`."
         )
     };
@@ -4264,14 +4368,25 @@ fn build_live_tasks_block(st: &RunState, idx: usize) -> Option<String> {
                 || (a.role == "verifier" && t.verifier.eq_ignore_ascii_case(&a.name))
         })
         .map(|t| {
+            let reject_note = if t.status == TaskStatus::ChangesRequested {
+                t.verify_report
+                    .as_ref()
+                    .map(|r| r.notes.trim())
+                    .filter(|n| !n.is_empty())
+                    .map(|n| format!(" | last_reject={}", single_line_truncate(n, 400)))
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            };
             format!(
-                "- {} [{}] ({}) owner={} files={:?}: {}",
+                "- {} [{}] ({}) owner={} files={:?}: {}{}",
                 t.id,
                 t.status.as_str(),
                 t.kind.as_str(),
                 t.owner,
                 t.claimed_files,
-                t.title
+                t.title,
+                reject_note
             )
         })
         .collect();
@@ -4667,6 +4782,8 @@ fn compact_agent_history(messages: &mut [Value]) {
 // Tool Execution (claims, verifier gate, Studio lease, project/asset tools, git commit)
 // ---------------------------------------------------------------------------
 
+static STUDIO_TOOL_MUTEX: OnceLock<Mutex<()>> = OnceLock::new();
+
 #[allow(clippy::too_many_arguments)]
 fn execute_agent_tool(
     shared: &Arc<Shared>,
@@ -4677,6 +4794,20 @@ fn execute_agent_tool(
     tool: &str,
     args: &Value,
 ) -> Result<Value, String> {
+    let _studio_guard = matches!(
+        tool,
+        "studio_verify_device"
+            | "studio_verify_ui_craft"
+            | "studio_verify_audio"
+            | "project_playtest"
+            | "project_sync"
+            | "project_sync_pull"
+            | "studio_cua_screenshot"
+            | "studio_cua_mouse"
+            | "studio_cua_keyboard"
+            | "studio_cua_window"
+    )
+    .then(|| STUDIO_TOOL_MUTEX.get_or_init(|| Mutex::new(())).lock().unwrap());
     match tool {
         "board_read" => {
             let since = args.get("since").and_then(|v| v.as_u64()).unwrap_or(0);
@@ -5222,7 +5353,7 @@ fn execute_agent_tool(
             record_generated_asset_files(handle, agent_name, tool, args, &res);
             Ok(res)
         }
-        "visual_critique" => tool_visual_critique(shared, handle, args),
+        "visual_critique" => tool_visual_critique(shared, handle, agent_name, args),
         other => Err(format!("unknown Teamwork tool '{other}'")),
     }
 }
@@ -5288,7 +5419,7 @@ fn tool_create_task(handle: &Arc<RunHandle>, caller: &str, args: &Value) -> Resu
     let mut stripped_manifest = false;
     for f in &files_raw {
         let peek = normalize_rel_path(&st.project_dir, f, false)?;
-        if peek == "openro.project.json" {
+        if peek == "openro.project.json" || peek.ends_with(".lock.json") || peek.starts_with(".openro/") {
             stripped_manifest = true;
             continue;
         }
@@ -5519,6 +5650,11 @@ fn tool_submit_task(handle: &Arc<RunHandle>, caller: &str, args: &Value) -> Resu
     ) {
         return Err(format!("task '{}' cannot be submitted from state '{}'", task_id, st.tasks[t_idx].status.as_str()));
     }
+    if let Some(reason) = st.visual_critique_blocks.get(&task_id).cloned() {
+        return Err(format!(
+            "submit_task blocked: visual_critique failed ({reason}) and no file edits have been made since. Fix the visual defects in code/assets, re-verify, and submit again."
+        ));
+    }
     let summary = args
         .get("summary")
         .and_then(|v| v.as_str())
@@ -5747,7 +5883,9 @@ fn tool_verify_task(handle: &Arc<RunHandle>, caller: &str, args: &Value) -> Resu
             let _ = st.append_board(
                 caller,
                 BoardKind::Verdict,
-                &format!("@{owner} Verification failed for {task_id} ({title}): {notes}"),
+                &format!(
+                    "@{owner} [changes_requested] Verification failed for {task_id} ({title}): {notes}\n\n[ACTION REQUIRED] Fix ONLY the failing file/line or visual defect above immediately using project_edit_file/project_write_file — do NOT spin on study_status/contract_get across multiple read turns."
+                ),
                 Some(task_id),
             );
             return Ok(out);
@@ -6164,14 +6302,19 @@ fn tool_project_files(handle: &Arc<RunHandle>, args: &Value) -> Result<Value, St
         .or_else(|| args.get("path"))
         .and_then(|v| v.as_str())
         .unwrap_or("");
-    let target = if rel.trim().is_empty() || rel.trim() == "." {
-        project_dir.clone()
+    let (target, disp_dir) = if rel.trim().is_empty() || rel.trim() == "." {
+        (project_dir.clone(), ".".to_string())
     } else {
         let norm = normalize_rel_path(&project_dir, rel, false)?;
-        project_dir.join(norm)
+        (project_dir.join(&norm), norm)
     };
     if !target.is_dir() {
-        return Err("folder does not exist".to_string());
+        return Ok(json!({
+            "entries": [],
+            "exists": false,
+            "path": disp_dir,
+            "note": "directory does not exist yet; pass path=\"\" to list root or project_write_file to create it"
+        }));
     }
     let mut entries: Vec<_> = std::fs::read_dir(&target)
         .map_err(|e| e.to_string())?
@@ -6351,6 +6494,7 @@ fn record_task_file_mutation(st: &mut RunState, task_id: &str, norm_path: &str) 
         st.tasks[t_idx].last_playtest = None;
         st.tasks[t_idx].last_sandbox = None;
         st.tasks[t_idx].last_lune = None;
+        st.visual_critique_blocks.remove(task_id);
         st.save_tasks_file();
     }
 }
@@ -6410,11 +6554,17 @@ fn tool_project_edit_file(
             let old = args
                 .get("old")
                 .or_else(|| args.get("old_str"))
-                .or_else(|| args.get("old_string"));
+                .or_else(|| args.get("old_string"))
+                .or_else(|| args.get("old_text"))
+                .or_else(|| args.get("target"))
+                .or_else(|| args.get("search"));
             let new = args
                 .get("new")
                 .or_else(|| args.get("new_str"))
-                .or_else(|| args.get("new_string"));
+                .or_else(|| args.get("new_string"))
+                .or_else(|| args.get("new_text"))
+                .or_else(|| args.get("replacement"))
+                .or_else(|| args.get("replace"));
             match (old, new) {
                 (Some(o), Some(n)) => vec![json!({ "old": o, "new": n })],
                 _ => {
@@ -6444,6 +6594,9 @@ fn tool_project_edit_file(
             .get("old")
             .or_else(|| e.get("old_str"))
             .or_else(|| e.get("old_string"))
+            .or_else(|| e.get("old_text"))
+            .or_else(|| e.get("target"))
+            .or_else(|| e.get("search"))
             .and_then(|v| v.as_str())
             .filter(|s| !s.is_empty())
             .ok_or_else(|| format!("edit {}: old must be non-empty", i + 1))?;
@@ -6451,6 +6604,9 @@ fn tool_project_edit_file(
             .get("new")
             .or_else(|| e.get("new_str"))
             .or_else(|| e.get("new_string"))
+            .or_else(|| e.get("new_text"))
+            .or_else(|| e.get("replacement"))
+            .or_else(|| e.get("replace"))
             .and_then(|v| v.as_str())
             .ok_or_else(|| format!("edit {}: new must be text", i + 1))?;
         match text.matches(old).count() {
@@ -7963,10 +8119,33 @@ pub fn run_visual_self_critique(
 fn tool_visual_critique(
     shared: &Arc<Shared>,
     handle: &Arc<RunHandle>,
+    caller: &str,
     args: &Value,
 ) -> Result<Value, String> {
     let project_dir = handle.state.lock().unwrap().project_dir.clone();
-    run_visual_self_critique(shared, &project_dir, args)
+    let res = run_visual_self_critique(shared, &project_dir, args)?;
+    let passed = res.get("passed").and_then(Value::as_bool).unwrap_or(true);
+    let defects_summary = res
+        .get("defects")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .take(3)
+                .collect::<Vec<_>>()
+                .join("; ")
+        })
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "visual_critique failed".to_string());
+    let mut st = handle.state.lock().unwrap();
+    if let Some(tid) = st.roster.iter().find(|a| a.name.eq_ignore_ascii_case(caller)).and_then(|a| a.current_task_id.clone()) {
+        if passed {
+            st.visual_critique_blocks.remove(&tid);
+        } else {
+            st.visual_critique_blocks.insert(tid, defects_summary);
+        }
+    }
+    Ok(res)
 }
 
 fn tool_blender_build_map(
@@ -8536,6 +8715,7 @@ mod tests {
             updated_at_ms: 1, board, roster, tasks: Vec::new(),
             claims: BTreeMap::new(), next_task_num: 1, events: VecDeque::new(),
             next_event_seq: 1, stop_requested: false,
+            visual_critique_blocks: BTreeMap::new(),
         };
 
         st.append_trace("builder", 1, "prompt", "Sending model turn", json!({}));
@@ -8978,6 +9158,7 @@ if args.action == "configure":
             events: VecDeque::new(),
             next_event_seq: 1,
             stop_requested: false,
+            visual_critique_blocks: BTreeMap::new(),
         };
         let handle = Arc::new(RunHandle {
             state: Mutex::new(state),
@@ -9443,6 +9624,7 @@ if args.action == "configure":
             events: VecDeque::new(),
             next_event_seq: 1,
             stop_requested: false,
+            visual_critique_blocks: BTreeMap::new(),
         };
         let handle = Arc::new(RunHandle {
             state: Mutex::new(state),
@@ -9537,6 +9719,181 @@ if args.action == "configure":
         .expect("verify_task with studio playtest");
         assert_eq!(ok_studio["status"], "done");
 
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn wave3_tool_aliases_game_spec_read_and_visual_submit_gate() {
+        let root = std::env::temp_dir().join(format!("openro-tw-wave3-{}", now_ms()));
+        let project_dir = root.join("proj");
+        let run_dir = root.join("run");
+        std::fs::create_dir_all(project_dir.join(".openro")).unwrap();
+        std::fs::create_dir_all(project_dir.join("src/server")).unwrap();
+        std::fs::create_dir_all(&run_dir).unwrap();
+        std::fs::write(project_dir.join(".openro/game-spec.json"), r#"{"name":"Test"}"#).unwrap();
+        std::fs::write(project_dir.join(".openro/secret.json"), r#"{"secret":1}"#).unwrap();
+        std::fs::write(
+            project_dir.join("src/server/World.luau"),
+            "local x = 1\nlocal y = 2\nreturn x + y\n",
+        )
+        .unwrap();
+
+        assert_eq!(DEFAULT_MAX_CONCURRENCY, 8);
+        assert!(normalize_rel_path(&project_dir, ".openro/game-spec.json", false).is_ok());
+        assert!(normalize_rel_path(&project_dir, ".openro/game-spec.json", true).is_err());
+        assert!(normalize_rel_path(&project_dir, ".openro/secret.json", false).is_err());
+
+        let mut board = Board::open(run_dir.join("board.jsonl")).unwrap();
+        let _ = board.append("human", BoardKind::Goal, "Test wave 3", None);
+        let roster = vec![
+            AgentRecord {
+                name: "world".into(),
+                role: "world".into(),
+                brief: None,
+                model_id: "test".into(),
+                state: AgentWorkState::Working,
+                killed: false,
+                chat_id: "c1".into(),
+                cursor_seq: 0,
+                turns: 0,
+                trace_count: 0,
+                last_post_seq: None,
+                current_task_id: Some("t1".into()),
+                last_error: None,
+                updated_at_ms: 1,
+                generation: 1,
+                parked_at_seq: None,
+                messages: Vec::new(),
+                current_tool: String::new(),
+                current_target: String::new(),
+                current_summary: String::new(),
+                current_started_ms: 0,
+                active_model_call: None,
+                recent_steps: Vec::new(),
+                credential_resumes: 0,
+            },
+            AgentRecord {
+                name: "verifier".into(),
+                role: "verifier".into(),
+                brief: None,
+                model_id: "test".into(),
+                state: AgentWorkState::Waiting,
+                killed: false,
+                chat_id: "c2".into(),
+                cursor_seq: 0,
+                turns: 0,
+                trace_count: 0,
+                last_post_seq: None,
+                current_task_id: None,
+                last_error: None,
+                updated_at_ms: 1,
+                generation: 1,
+                parked_at_seq: None,
+                messages: Vec::new(),
+                current_tool: String::new(),
+                current_target: String::new(),
+                current_summary: String::new(),
+                current_started_ms: 0,
+                active_model_call: None,
+                recent_steps: Vec::new(),
+                credential_resumes: 0,
+            },
+        ];
+        let task = Task {
+            id: "t1".into(),
+            title: "World".into(),
+            description: "Build world".into(),
+            kind: TaskKind::GameCode,
+            owner: "world".into(),
+            verifier: "verifier".into(),
+            status: TaskStatus::InProgress,
+            claimed_files: vec!["src/server/World.luau".into()],
+            written_files: Vec::new(),
+            depends_on: Vec::new(),
+            result_summary: None,
+            verify_report: None,
+            last_playtest: None,
+            last_sandbox: None,
+            last_lune: None,
+            commit_sha: None,
+            created_at_ms: 100,
+            updated_at_ms: 100,
+            last_edit_ms: 0,
+        };
+        let mut visual_critique_blocks = BTreeMap::new();
+        visual_critique_blocks.insert("t1".to_string(), "Pitch-black ambient lighting".to_string());
+        let state = RunState {
+            id: "team-wave3".into(),
+            goal: "Wave 3 guards".into(),
+            project_id: None,
+            project_dir: project_dir.clone(),
+            storage_dir: run_dir,
+            status: RunStatus::Running,
+            model_id: "test".into(),
+            provider: "test".into(),
+            created_at_ms: 100,
+            updated_at_ms: 100,
+            board,
+            roster,
+            tasks: vec![task],
+            claims: BTreeMap::new(),
+            next_task_num: 2,
+            events: VecDeque::new(),
+            next_event_seq: 1,
+            stop_requested: false,
+            visual_critique_blocks,
+        };
+        let handle = Arc::new(RunHandle {
+            state: Mutex::new(state),
+            wake_cv: Condvar::new(),
+            sse_cv: Condvar::new(),
+            scheduler: Arc::new(QuotaScheduler::new(2)),
+            sse_clients: AtomicUsize::new(0),
+        });
+
+        // 1. project_files on safe non-existent subdir returns exists=false cleanly instead of error.
+        let missing_dir = tool_project_files(&handle, &json!({ "path": "docs" })).unwrap();
+        assert_eq!(missing_dir["exists"], json!(false));
+
+        // 2. submit_task is blocked while visual_critique_blocks holds an unresolved failure.
+        let blocked = tool_submit_task(&handle, "world", &json!({ "task_id": "t1" })).unwrap_err();
+        assert!(blocked.contains("visual_critique failed"), "{blocked}");
+
+        // 3. project_edit_file accepts target/replacement aliases AND clears visual_critique_blocks.
+        let edited = tool_project_edit_file(
+            &handle,
+            "world",
+            &json!({
+                "path": "src/server/World.luau",
+                "target": "local x = 1",
+                "replacement": "local x = 42"
+            }),
+        )
+        .unwrap();
+        assert_eq!(edited["edits"], json!(1));
+        let edited2 = tool_project_edit_file(
+            &handle,
+            "world",
+            &json!({
+                "path": "src/server/World.luau",
+                "edits": [{ "old_text": "local y = 2", "new_text": "local y = 9" }]
+            }),
+        )
+        .unwrap();
+        assert_eq!(edited2["edits"], json!(1));
+
+        // 4. Now submit_task succeeds, and reject surfaces last_reject in build_live_tasks_block.
+        tool_submit_task(&handle, "world", &json!({ "task_id": "t1" })).unwrap();
+        tool_verify_task(
+            &handle,
+            "verifier",
+            &json!({ "task_id": "t1", "passed": false, "notes": "WorldBuilder.luau:42 missing Atmosphere" }),
+        )
+        .unwrap();
+        let st = handle.state.lock().unwrap();
+        let tasks_block = build_live_tasks_block(&st, 0).unwrap();
+        assert!(tasks_block.contains("last_reject=WorldBuilder.luau:42 missing Atmosphere"), "{tasks_block}");
+        drop(st);
         let _ = std::fs::remove_dir_all(&root);
     }
 }
