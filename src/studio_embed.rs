@@ -4697,6 +4697,8 @@ pub fn parse_viewport_probe(text: &str, width: u32, height: u32) -> Result<Studi
     struct WindowMeta<'a> {
         id: u64,
         top: u64,
+        x: i64,
+        y: i64,
         w: u32,
         h: u32,
         map: i64,
@@ -4710,6 +4712,8 @@ pub fn parse_viewport_probe(text: &str, width: u32, height: u32) -> Result<Studi
             let meta = WindowMeta {
                 id,
                 top: w.get("top").and_then(Value::as_u64).unwrap_or(id),
+                x: int(w, "x").unwrap_or(0),
+                y: int(w, "y").unwrap_or(0),
                 w: ww.max(0) as u32,
                 h: hh.max(0) as u32,
                 map: int(w, "map").unwrap_or(0),
@@ -4824,6 +4828,19 @@ pub fn parse_viewport_probe(text: &str, width: u32, height: u32) -> Result<Studi
                 if let Some(real_top) = pick {
                     chosen.top_level = real_top.id;
                     chosen.top_level_size = (real_top.w, real_top.h);
+                    // When a WM (e.g. xfwm4) reparents the real Studio window inside a
+                    // titled frame (real_top.id != real_top.top, e.g. real_top at (0, 58)),
+                    // Wine's 1x1 override_redirect proxy stays at (0, 0) while Wine draws
+                    // the 3D viewport relative to real_top's client origin.
+                    if real_top.id != real_top.top {
+                        if let Some(proxy) = metas.get(&top) {
+                            let dx = (real_top.x - proxy.x).max(0) as u32;
+                            let dy = (real_top.y - proxy.y).max(0) as u32;
+                            let (hw, hh) = DEVICE_XVFB_HEADROOM;
+                            chosen.rect.x = chosen.rect.x.saturating_add(dx).min(hw.saturating_sub(width));
+                            chosen.rect.y = chosen.rect.y.saturating_add(dy).min(hh.saturating_sub(height));
+                        }
+                    }
                 }
             }
             if chosen.top_level_size.0 == 0 || chosen.top_level_size.1 == 0 {

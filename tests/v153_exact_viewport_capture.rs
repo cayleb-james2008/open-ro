@@ -470,6 +470,23 @@ fn v153_probe_resolves_reparented_studio_window_and_wm_guard_refuses_invalid_dis
     let hit = parse_viewport_probe(&reparented_probe, 633, 637).expect("WM-reparented Studio window resolved");
     assert_eq!(hit.top_level, 18874373);
     assert_eq!(hit.top_level_size, (1280, 891));
+    assert_eq!(hit.rect, DeviceViewportRect { x: 294, y: 206, width: 633, height: 637 });
+
+    // Exact :113 xfwm4 58px titlebar offset case: proxy 16777253 at (0,0), viewport
+    // 16777788 at (3,182), real Studio 20971525 reparented inside frame 2097696 at (0,58).
+    let xfwm4_113 = json!({
+        "root": 100,
+        "windows": [
+            { "id": 16777253, "x": 0, "y": 0, "w": 1, "h": 1, "map": 2, "override": 1, "transient": 0, "name": "", "top": 16777253 },
+            { "id": 16777788, "x": 3, "y": 182, "w": 1920, "h": 1080, "map": 2, "override": 0, "transient": 0, "name": "", "top": 16777253 },
+            { "id": 2097696, "x": 0, "y": 0, "w": 2283, "h": 1392, "map": 2, "override": 0, "transient": 0, "name": "", "top": 2097696 },
+            { "id": 20971525, "x": 0, "y": 58, "w": 2283, "h": 1334, "map": 2, "override": 0, "transient": 0, "name": "C:\\users\\cayleb\\Documents\\OpenRO\\break-and-steal-an-anime-egg.rbxlx - Roblox Studio", "top": 2097696 }
+        ]
+    })
+    .to_string();
+    let hit_113 = parse_viewport_probe(&xfwm4_113, 1920, 1080).expect("xfwm4 titlebar offset applied");
+    assert_eq!(hit_113.top_level, 20971525);
+    assert_eq!(hit_113.rect, DeviceViewportRect { x: 3, y: 240, width: 1920, height: 1080 });
     assert!(!ensure_private_display_wm("not-a-display"));
     if let Ok(host) = std::env::var("DISPLAY") {
         if !host.trim().is_empty() {
