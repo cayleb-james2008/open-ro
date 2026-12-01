@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Pill, PillIndicator } from "@/components/kibo-ui/pill";
+import { useAutoCropFrame } from "./shell/useAutoCropFrame";
 
 type SoberPids = {
   child?: number | null;
@@ -63,6 +64,15 @@ export function SoberPanel({ projectId }: { projectId?: string | null }) {
   const [frameStamp, setFrameStamp] = useState(0);
   const [logOpen, setLogOpen] = useState(true);
   const aliveRef = useRef(true);
+  const soberImgRef = useRef<HTMLImageElement>(null);
+  const { crop: soberCrop, naturalSize: soberNaturalSize, sample: sampleSoberFrame } = useAutoCropFrame(
+    soberImgRef,
+    Boolean(frame),
+    frameStamp,
+  );
+  const soberCropAspect =
+    ((soberNaturalSize.w || 1440) * soberCrop.w) /
+    Math.max(1, (soberNaturalSize.h || 900) * soberCrop.h);
 
   const slug = projectId ?? "";
 
@@ -269,14 +279,35 @@ export function SoberPanel({ projectId }: { projectId?: string | null }) {
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-hidden rounded-card border border-hairline bg-board/35 p-2.5">
+      <div
+        className={
+          "flex min-h-0 flex-1 flex-col items-center justify-center overflow-hidden rounded-card border border-hairline " +
+          (frame ? "p-0" : "bg-board/35 p-2.5")
+        }
+      >
         {frame ? (
-          <img
-            src={frame}
-            alt="Live Sober viewport captured from the private display"
-            draggable={false}
-            className="h-full w-full select-none object-contain"
-          />
+          <div
+            className="relative w-full overflow-hidden"
+            style={{
+              aspectRatio: String(soberCropAspect),
+              maxWidth: `calc(520px * ${soberCropAspect})`,
+            }}
+          >
+            <img
+              ref={soberImgRef}
+              src={frame}
+              alt="Live Sober viewport captured from the private display"
+              draggable={false}
+              onLoad={sampleSoberFrame}
+              className="absolute max-w-none select-none"
+              style={{
+                width: `${100 / soberCrop.w}%`,
+                height: `${100 / soberCrop.h}%`,
+                left: `${(-soberCrop.x / soberCrop.w) * 100}%`,
+                top: `${(-soberCrop.y / soberCrop.h) * 100}%`,
+              }}
+            />
+          </div>
         ) : (
           <div
             data-sober-viewport-empty

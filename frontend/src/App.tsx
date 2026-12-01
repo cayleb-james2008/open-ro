@@ -4317,7 +4317,7 @@ export function App() {
               animate={{ opacity: 1, x: 0 }}
               exit={reduceMotion ? { opacity: 0 } : { opacity: 0, x: -6 }}
               transition={reduceMotion ? instant : dialogSpring}
-              className="w-[260px] flex-none border-r border-hairline xl:w-[200px]"
+              className="w-[244px] flex-none border-r border-hairline"
             >
               {leftDockBody}
             </m.div>

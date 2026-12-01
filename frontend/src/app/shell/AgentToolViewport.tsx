@@ -13,6 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Pill, PillIndicator } from "@/components/kibo-ui/pill";
 import { SoberPanel } from "../SoberPanel";
+import { useAutoCropFrame } from "./useAutoCropFrame";
 import type { SwarmBoardSnapshot } from "../SwarmBoard";
 import type {
   StudioActionEvent,
@@ -207,6 +208,19 @@ export function AgentToolViewport({
   const showStudioCuaFrame = studioLive && Boolean(latestCuaFrameUrl);
   const hasStudioVisual = showStudioMjpeg || showStudioSeq || (showStudioCuaFrame && Boolean(latestCuaFrameUrl));
   const recentStudioActions = studioActions.slice(-4).reverse();
+
+  const {
+    crop: studioCrop,
+    naturalSize: studioNaturalSize,
+    sample: sampleStudioFrame,
+  } = useAutoCropFrame(
+    studioImgRef,
+    tool === "studio" && hasStudioVisual,
+    `${liveSeq}:${embedStatus.running}:${latestCuaFrameUrl ?? ""}`,
+  );
+  const studioCropAspect =
+    ((studioNaturalSize.w || embedStatus.width || 1440) * studioCrop.w) /
+    Math.max(1, (studioNaturalSize.h || embedStatus.height || 900) * studioCrop.h);
 
   const computeStudioCoords = (clientX: number, clientY: number) => {
     const targetEl = studioImgRef.current ?? viewportBoxRef.current;
@@ -458,37 +472,69 @@ export function AgentToolViewport({
               }}
               onKeyDown={handleViewportKeyDown}
               className={
-                "flex min-h-[240px] flex-col items-center justify-center overflow-hidden rounded-card border bg-board/35 p-2.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus " +
+                "flex flex-col items-center justify-center overflow-hidden rounded-card border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus " +
+                (hasStudioVisual ? "p-0 " : "min-h-[240px] bg-board/35 p-2.5 ") +
                 (keyboardActive ? "border-blue " : "border-hairline ") +
                 (hasStudioVisual && onSendMouseInput ? "cursor-pointer" : "")
               }
             >
-              {showStudioMjpeg ? (
-                <img
-                  ref={studioImgRef}
-                  src={embedStatus.stream_url || "/api/studio/stream.mjpg"}
-                  alt="Live Roblox Studio viewport stream"
-                  draggable={false}
-                  onError={() => setMjpegFailed(true)}
-                  className="h-auto max-h-[520px] w-auto max-w-full select-none object-contain"
-                />
-              ) : showStudioSeq ? (
-                <img
-                  ref={studioImgRef}
-                  src={`/api/studio/frame?seq=${liveSeq}`}
-                  alt="Latest Roblox Studio frame"
-                  draggable={false}
-                  onError={() => setFrameFailed(true)}
-                  className="h-auto max-h-[520px] w-auto max-w-full select-none object-contain"
-                />
-              ) : showStudioCuaFrame && latestCuaFrameUrl ? (
-                <img
-                  ref={studioImgRef}
-                  src={latestCuaFrameUrl}
-                  alt="Latest Roblox Studio agent screenshot"
-                  draggable={false}
-                  className="h-auto max-h-[520px] w-auto max-w-full select-none object-contain"
-                />
+              {hasStudioVisual ? (
+                <div
+                  className="relative w-full overflow-hidden"
+                  style={{
+                    aspectRatio: String(studioCropAspect),
+                    maxWidth: `calc(520px * ${studioCropAspect})`,
+                  }}
+                >
+                  {showStudioMjpeg ? (
+                    <img
+                      ref={studioImgRef}
+                      src={embedStatus.stream_url || "/api/studio/stream.mjpg"}
+                      alt="Live Roblox Studio viewport stream"
+                      draggable={false}
+                      onLoad={sampleStudioFrame}
+                      onError={() => setMjpegFailed(true)}
+                      className="absolute max-w-none select-none"
+                      style={{
+                        width: `${100 / studioCrop.w}%`,
+                        height: `${100 / studioCrop.h}%`,
+                        left: `${(-studioCrop.x / studioCrop.w) * 100}%`,
+                        top: `${(-studioCrop.y / studioCrop.h) * 100}%`,
+                      }}
+                    />
+                  ) : showStudioSeq ? (
+                    <img
+                      ref={studioImgRef}
+                      src={`/api/studio/frame?seq=${liveSeq}`}
+                      alt="Latest Roblox Studio frame"
+                      draggable={false}
+                      onLoad={sampleStudioFrame}
+                      onError={() => setFrameFailed(true)}
+                      className="absolute max-w-none select-none"
+                      style={{
+                        width: `${100 / studioCrop.w}%`,
+                        height: `${100 / studioCrop.h}%`,
+                        left: `${(-studioCrop.x / studioCrop.w) * 100}%`,
+                        top: `${(-studioCrop.y / studioCrop.h) * 100}%`,
+                      }}
+                    />
+                  ) : (
+                    <img
+                      ref={studioImgRef}
+                      src={latestCuaFrameUrl ?? ""}
+                      alt="Latest Roblox Studio agent screenshot"
+                      draggable={false}
+                      onLoad={sampleStudioFrame}
+                      className="absolute max-w-none select-none"
+                      style={{
+                        width: `${100 / studioCrop.w}%`,
+                        height: `${100 / studioCrop.h}%`,
+                        left: `${(-studioCrop.x / studioCrop.w) * 100}%`,
+                        top: `${(-studioCrop.y / studioCrop.h) * 100}%`,
+                      }}
+                    />
+                  )}
+                </div>
               ) : (
                 <div className="flex max-w-sm flex-col items-center gap-2 p-6 text-center">
                   <span className="grid size-11 place-items-center rounded-sm border border-hairline bg-surface text-icon">
@@ -555,13 +601,18 @@ export function AgentToolViewport({
               </Button>
             </div>
 
-            <div className="flex min-h-[200px] flex-col items-center justify-center overflow-hidden rounded-card border border-hairline bg-board/35 p-2.5">
+            <div
+              className={
+                "flex flex-col items-center justify-center overflow-hidden rounded-card border border-hairline " +
+                (projectId && blenderPreviewPath ? "p-0" : "min-h-[200px] bg-board/35 p-2.5")
+              }
+            >
               {projectId && blenderPreviewPath ? (
                 <img
                   src={`/api/projects/${encodeURIComponent(projectId)}/preview?path=${encodeURIComponent(blenderPreviewPath)}&t=${blenderStamp}`}
                   alt="Latest Blender and Asset Forge preview"
                   draggable={false}
-                  className="h-full max-h-[300px] w-full select-none object-contain"
+                  className="max-h-[520px] w-full select-none object-contain"
                 />
               ) : (
                 <div className="flex max-w-sm flex-col items-center gap-2 p-6 text-center">

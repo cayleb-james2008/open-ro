@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
-import { Check, ChevronDown, FolderKanban } from "lucide-react";
+import { Check, ChevronDown, FolderCog, FolderKanban } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   MorphingDialog,
@@ -42,10 +42,13 @@ export function ProjectSwitcher({
     previousActiveId.current = id;
   }, [ship.active?.id, manageOpen, onManageOpenChange]);
 
+  const rawName = ship.active?.name || "No project open";
+  const shownName = rawName.length > 20 ? `${rawName.slice(0, 19).trimEnd()}…` : rawName;
+
   return (
     <>
       <div
-        className="flex min-w-0 flex-wrap items-center gap-1.5"
+        className="flex min-w-0 flex-nowrap items-center gap-1.5"
         data-project-switcher
       >
         <span className="sr-only">Project</span>
@@ -55,12 +58,12 @@ export function ProjectSwitcher({
               variant="outline"
               size="xs"
               aria-label="Switch project"
-              title={ship.active?.name || "No project open"}
-              className="h-auto min-h-8 min-w-0 flex-1 justify-start gap-1.5 overflow-hidden bg-surface px-2.5 py-1 text-left text-sm max-md:min-h-11"
+              title={rawName}
+              className="h-8 min-w-0 flex-1 justify-start gap-1.5 overflow-hidden bg-surface px-2.5 text-left text-sm max-md:min-h-11"
             >
               <FolderKanban className="size-3.5 shrink-0 text-icon" strokeWidth={1.5} aria-hidden />
-              <span className="min-w-0 flex-1 whitespace-normal text-left leading-snug [overflow-wrap:anywhere]">
-                {ship.active?.name || "No project open"}
+              <span className="min-w-0 flex-1 truncate whitespace-nowrap text-left">
+                {shownName}
               </span>
               <ChevronDown className="size-3.5 shrink-0 text-icon" strokeWidth={1.5} aria-hidden />
             </Button>
@@ -121,12 +124,13 @@ export function ProjectSwitcher({
         </Popover.Root>
         <Button
           variant="ghost"
-          size="xs"
+          size="icon-xs"
           aria-label="Manage projects"
+          title="Manage projects"
           onClick={() => onManageOpenChange(true)}
-          className="text-sm text-ink-2 hover:text-ink max-md:min-h-11"
+          className="size-8 shrink-0 text-ink-2 hover:text-ink max-md:size-11"
         >
-          Manage
+          <FolderCog className="size-3.5" strokeWidth={1.5} aria-hidden />
         </Button>
       </div>
 
