@@ -3,23 +3,32 @@ import { useState } from "react";
 import { AlertTriangle, Check, ChevronDown, Circle } from "lucide-react";
 import { Spinner, TextShimmer } from "@/components/ui";
 import { Button } from "@/components/ui/button";
-import { PixelNinja } from "../SwarmWorkspacePanel";
+import { ACQUIRE_LABEL, isToolRequest, PixelNinja, type ToolAcquire } from "../SwarmWorkspacePanel";
 import { humanizeSwarmPost, type SwarmBoardSnapshot } from "../SwarmBoard";
 
 export function TeamCard({
   snapshot,
   onOpen,
   onWatchMember,
+  toolAcquire,
 }: {
   snapshot: SwarmBoardSnapshot;
   onOpen: () => void;
   onWatchMember?: (member: string) => void;
+  /** Agents' tool requests, approved right here in the chat (shared with the board). */
+  toolAcquire?: ToolAcquire;
 }) {
   const done = snapshot.briefs.filter((b) => b.status === "verified").length;
   const total = snapshot.briefs.length;
   const running = snapshot.briefs.find((b) => b.status === "in_progress" || b.status === "awaiting_verification") ?? null;
   const latestPost = [...snapshot.posts].reverse().find((p) => p.author !== "human") ?? null;
   const live = !snapshot.dissolved;
+  const requests = toolAcquire
+    ? snapshot.posts.filter((p) => {
+        const phase = toolAcquire.acquire[p.seq]?.state ?? "requested";
+        return p.author !== "human" && isToolRequest(p) && (phase === "requested" || phase === "building");
+      })
+    : [];
   const [expanded, setExpanded] = useState(live);
   const [showAll, setShowAll] = useState(false);
 
@@ -164,6 +173,34 @@ export function TeamCard({
           </div>
         )}
       </section>
+
+      {toolAcquire && requests.map((p) => {
+        const card = toolAcquire.acquire[p.seq];
+        const phase = card?.state ?? "requested";
+        const busy = card?.busy ?? false;
+        return (
+          <section key={p.seq} data-chat-tool-request className="flex flex-col gap-2 rounded-card border border-hairline bg-surface px-3 py-2.5">
+            <p className="flex min-w-0 items-center gap-2 text-sm text-ink">
+              <PixelNinja name={p.author} size={20} />
+              <span className="font-medium">@{p.author}</span>
+              <span className="min-w-0 flex-1 truncate text-ink-2">{humanizeSwarmPost(p.text).summary}</span>
+              <span className="flex-none text-xs text-ink-3">{ACQUIRE_LABEL[phase]}</span>
+            </p>
+            {card?.error && <p role="alert" className="text-xs text-pill-pro-fg">{card.error}</p>}
+            <div className="flex flex-wrap gap-2">
+              {phase === "building" ? (
+                <Button size="xs" variant="outline" loading={busy} disabled={busy} onClick={() => void toolAcquire.runAcquire(p, "approve")}>Approve draft</Button>
+              ) : (
+                <>
+                  <Button size="xs" variant="outline" loading={busy} disabled={busy} onClick={() => void toolAcquire.runAcquire(p, "install")}>Install from library</Button>
+                  <Button size="xs" variant="ghost" loading={busy} disabled={busy} onClick={() => void toolAcquire.runAcquire(p, "build")}>Build draft</Button>
+                </>
+              )}
+              <Button size="xs" variant="ghost" loading={busy} disabled={busy} onClick={() => void toolAcquire.runAcquire(p, "reject")}>Decline</Button>
+            </div>
+          </section>
+        );
+      })}
 
       {!live && (
         <p className="text-sm leading-6 text-ink">

@@ -1326,6 +1326,14 @@ try {
     graphActivity.some((t) => t.includes("write_file") && t.includes("Using tool")),
     JSON.stringify(graphActivity),
   );
+  // Graph tab draws the team as a node graph (xyflow): director, one gate per card, checkers.
+  await p.locator("[data-team-graph] .react-flow__node").first().waitFor({ state: "visible", timeout: 8000 });
+  const graphShape = await p.evaluate(() => ({
+    nodes: document.querySelectorAll("[data-team-graph] .react-flow__node").length,
+    edges: document.querySelectorAll("[data-team-graph] .react-flow__edge").length,
+  }));
+  check("Graph tab draws the team as connected nodes", graphShape.nodes >= 3 && graphShape.edges >= 2, JSON.stringify(graphShape));
+
 
   await p.getByRole("button", { name: "Live view", exact: true }).first().click();
   await p.locator('[data-live-steps] button[aria-label="Follow ' + injectedAgent + '"]').first().click();
@@ -1348,7 +1356,7 @@ try {
   );
   check(
     "Live header marks an in-flight model call as LIVE",
-    Boolean(header && header.status === "LIVE" && header.text.includes("LIVE")),
+    Boolean(header && header.status === "LIVE" && /\bLive\b/.test(header.text)),
     JSON.stringify(header && { status: header.status, text: header.text }),
   );
   const ring = await p.evaluate(() => [...document.querySelectorAll("[data-live-ring] > li[data-live-step]")].map((li) => ({
@@ -1421,6 +1429,14 @@ try {
   await p.locator('button[aria-label="Expand Workbench"]').first().waitFor({ state: "visible", timeout: 4000 });
   await p.locator('button[aria-label="Expand Workbench"]').first().click();
   check("Collapsible left dock & right workbench toggles", true);
+  // Chat and agents sidebar share a resizable split (react-resizable-panels); arrow keys move it.
+  const chatWidth = () => p.locator("[data-ropilot-chat]").evaluate((e) => e.getBoundingClientRect().width);
+  const w0 = await chatWidth();
+  await p.getByRole("separator", { name: "Resize chat and agents sidebar" }).focus();
+  for (let i = 0; i < 3; i++) await p.keyboard.press("ArrowRight");
+  const w1 = await chatWidth();
+  check("Chat and agents sidebar resize from the keyboard", w1 > w0 + 10, `${Math.round(w0)} -> ${Math.round(w1)}`);
+  for (let i = 0; i < 3; i++) await p.keyboard.press("ArrowLeft");
 
   // Command palette opens and closes via Escape
   await p.locator('button[aria-label="Open command palette"]').click();
@@ -2044,6 +2060,15 @@ try {
   }
   await p.locator('[aria-label="Switch Chat or Workbench view"]').getByRole("button", { name: "Chat", exact: true }).click();
 
+  // An agent's tool request can be decided right in the chat.
+  const runIds = await p.evaluate(() => Object.values(JSON.parse(localStorage.getItem("openro-swarm-runs") || "{}")));
+  const runId = runIds[runIds.length - 1];
+  await p.request.post(`${BASE}api/swarm/default/event?id=${encodeURIComponent(runId)}`, {
+    data: { type: "post", author: "coder", text: "@director I need a tool pixel-icons to finish the egg shop" },
+  });
+  const chatAsk = p.locator("[data-team-card] [data-chat-tool-request]").first();
+  const askShown = await chatAsk.waitFor({ state: "visible", timeout: 12000 }).then(() => true, () => false);
+  check("An agent's tool request shows in the chat with its choices", askShown && (await chatAsk.getByRole("button", { name: "Decline" }).count()) === 1);
   await p.emulateMedia({ reducedMotion: "reduce" });
   await p.locator("#composer-input").fill("Add a spinning coin pickup");
   await p.locator('button[aria-label="Send"]').click();
