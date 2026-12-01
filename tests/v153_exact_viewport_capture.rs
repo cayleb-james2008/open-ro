@@ -405,3 +405,38 @@ while True:
         assert_two_colour_viewport(&rgba, w, h);
     }
 }
+
+#[test]
+fn v153_probe_resolves_wine_override_proxy_to_real_roblox_studio_window() {
+    use openro_rs::studio_embed::{parse_viewport_probe, TransferOptions};
+
+    // Exact Wine/Vinegar window topology observed on private Xvfb :111:
+    // viewport window 14680708 (917x616 at 3,182) sits under a 1x1 override_redirect=1
+    // Wine proxy parent (14680101), while the real resizable Studio frame is mapped
+    // top-level window 16777221 (1280x870 at 77,30, override=0, transient=0).
+    let wine_probe = json!({
+        "root": 100,
+        "windows": [
+            { "id": 14680101, "x": 0, "y": 0, "w": 1, "h": 1, "map": 2, "override": 1, "transient": 0, "name": "", "top": 14680101 },
+            { "id": 14680708, "x": 3, "y": 182, "w": 917, "h": 616, "map": 2, "override": 0, "transient": 0, "name": "", "top": 14680101 },
+            { "id": 16777220, "x": 0, "y": 0, "w": 1024, "h": 768, "map": 2, "override": 0, "transient": 16777221, "name": "Roblox Studio Dialog", "top": 16777220 },
+            { "id": 16777221, "x": 77, "y": 30, "w": 1280, "h": 870, "map": 2, "override": 0, "transient": 0, "name": "break-and-steal-an-anime-egg.rbxlx - Roblox Studio", "top": 16777221 },
+            { "id": 16777222, "x": 0, "y": 0, "w": 1400, "h": 950, "map": 2, "override": 0, "transient": 0, "name": "Other Window", "top": 16777222 }
+        ]
+    })
+    .to_string();
+
+    let hit = parse_viewport_probe(&wine_probe, 917, 616).expect("Wine proxy resolved to real Studio top-level");
+    assert_eq!(hit.window, 14680708);
+    assert_eq!(hit.rect, DeviceViewportRect { x: 3, y: 182, width: 917, height: 616 });
+    assert_eq!(hit.top_level, 16777221);
+    assert_eq!(hit.top_level_size, (1280, 870));
+
+    // Measured chrome (363x254) added to 1920x1080 must fit inside 2560x1600 headroom.
+    assert_eq!(
+        top_level_size_for_viewport(hit.top_level_size, (917, 616), (1920, 1080)),
+        Ok((2283, 1334))
+    );
+    let defaults = TransferOptions::default();
+    assert_eq!((defaults.width, defaults.height), DEVICE_XVFB_HEADROOM);
+}

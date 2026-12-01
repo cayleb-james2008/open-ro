@@ -609,8 +609,8 @@ fn dispatch(shared: &Arc<Shared>, method: &str, segs: &[&str], query: &str, body
             };
             let opts = crate::studio_embed::TransferOptions {
                 display,
-                width: crate::studio_embed::DEFAULT_EMBED_WIDTH,
-                height: crate::studio_embed::DEFAULT_EMBED_HEIGHT,
+                width: crate::studio_embed::DEVICE_XVFB_HEADROOM.0,
+                height: crate::studio_embed::DEVICE_XVFB_HEADROOM.1,
                 place_file: Some(rbxlx_full.clone()),
                 force_transfer: transfer_opt.unwrap_or(force),
                 wait_secs,

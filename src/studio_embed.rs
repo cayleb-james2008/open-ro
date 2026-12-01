@@ -2127,6 +2127,7 @@ pub fn launch_or_attach_live(
             // restored by an explicit owner playtest via /api/studio/audio-mode.
             let _audio = crate::studio_audio::apply_mode(crate::studio_audio::AudioMode::Muted, &[]);
             let mut cmd = Command::new("flatpak");
+            crate::studio_confinement::detach_process_group(&mut cmd);
             let mut fargs = vec![
                 "run".to_string(),
                 "--command=vinegar".to_string(),
@@ -2376,6 +2377,7 @@ pub fn launch_embedded_studio_with_hub(
             // v1.39.0: mute by default for every agent-driven Studio launch.
             let _audio = crate::studio_audio::apply_mode(crate::studio_audio::AudioMode::Muted, &[]);
             let mut cmd = Command::new("flatpak");
+            crate::studio_confinement::detach_process_group(&mut cmd);
             let mut fargs = vec![
                 "run".to_string(),
                 "--command=vinegar".to_string(),
@@ -2806,8 +2808,8 @@ impl Default for TransferOptions {
     fn default() -> Self {
         TransferOptions {
             display: DEFAULT_EMBED_DISPLAY.to_string(),
-            width: DEFAULT_EMBED_WIDTH,
-            height: DEFAULT_EMBED_HEIGHT,
+            width: DEVICE_XVFB_HEADROOM.0,
+            height: DEVICE_XVFB_HEADROOM.1,
             place_file: None,
             force_transfer: false,
             wait_secs: 45,
@@ -2994,6 +2996,7 @@ pub fn transfer_to_embedded_studio(
             let screen_spec = xvfb_screen_spec(opts.width, opts.height, DEFAULT_EMBED_DEPTH)?;
             let mut xvfb_cmd = Command::new("Xvfb");
             crate::studio_confinement::apply_studio_spawn_env(&mut xvfb_cmd, &display);
+            crate::studio_confinement::detach_process_group(&mut xvfb_cmd);
             let child = xvfb_cmd
                 .args([&display, "-screen", "0", &screen_spec, "-ac"])
                 .stdin(Stdio::null())
@@ -3032,6 +3035,7 @@ pub fn transfer_to_embedded_studio(
         // before the Flatpak child can inherit the owner's audio surface.
         let _audio = crate::studio_audio::apply_mode(TRANSFER_AUDIO_MODE, &[]);
         let mut cmd = Command::new("flatpak");
+        crate::studio_confinement::detach_process_group(&mut cmd);
         cmd.args(&args)
             .env_remove("WAYLAND_DISPLAY")
             .env("GDK_BACKEND", "x11")
@@ -3456,6 +3460,7 @@ pub fn open_place_in_studio_inner(
 
         let _audio = crate::studio_audio::apply_mode(TRANSFER_AUDIO_MODE, &[]);
         let mut cmd = Command::new("flatpak");
+        crate::studio_confinement::detach_process_group(&mut cmd);
         cmd.args(&args)
             .env("DISPLAY", &display)
             // v1.39.0: confine the Studio window to the private Xvfb.
@@ -4575,8 +4580,12 @@ x11.XGetWindowAttributes.argtypes = [VP, UL, ctypes.POINTER(XWA)]
 x11.XGetWindowAttributes.restype = ctypes.c_int
 x11.XTranslateCoordinates.argtypes = [VP, UL, UL, ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int), ctypes.POINTER(UL)]
 x11.XTranslateCoordinates.restype = ctypes.c_int
-x11.XResizeWindow.argtypes = [VP, UL, ctypes.c_uint, ctypes.c_uint]
-x11.XResizeWindow.restype = ctypes.c_int
+x11.XGetTransientForHint.argtypes = [VP, UL, ctypes.POINTER(UL)]
+x11.XGetTransientForHint.restype = ctypes.c_int
+x11.XFetchName.argtypes = [VP, UL, ctypes.POINTER(VP)]
+x11.XFetchName.restype = ctypes.c_int
+x11.XMoveResizeWindow.argtypes = [VP, UL, ctypes.c_int, ctypes.c_int, ctypes.c_uint, ctypes.c_uint]
+x11.XMoveResizeWindow.restype = ctypes.c_int
 x11.XFlush.argtypes = [VP]
 x11.XSync.argtypes = [VP, ctypes.c_int]
 def walk_windows(dpy, root):
@@ -4603,8 +4612,18 @@ def walk_windows(dpy, root):
             dy = ctypes.c_int(0)
             child = UL(0)
             x11.XTranslateCoordinates(dpy, win, root, 0, 0, ctypes.byref(dx), ctypes.byref(dy), ctypes.byref(child))
+            tr = UL(0)
+            transient = 0
+            win_name = ""
+            if top is None:
+                if x11.XGetTransientForHint(dpy, UL(win), ctypes.byref(tr)):
+                    transient = int(tr.value)
+                name_ptr = VP()
+                if x11.XFetchName(dpy, UL(win), ctypes.byref(name_ptr)) and name_ptr.value:
+                    win_name = ctypes.string_at(name_ptr.value).decode("utf-8", "replace")
+                    x11.XFree(name_ptr)
             owner = top if top is not None else win
-            records.append({"id": win, "x": dx.value, "y": dy.value, "w": attrs.width, "h": attrs.height, "map": attrs.map_state, "top": owner})
+            records.append({"id": win, "x": dx.value, "y": dy.value, "w": attrs.width, "h": attrs.height, "map": attrs.map_state, "override": int(attrs.override_redirect), "transient": transient, "name": win_name, "top": owner})
             visit(win, owner)
     visit(root, None)
     return records
@@ -4621,7 +4640,7 @@ try:
         win = int(sys.argv[3])
         width = int(sys.argv[4])
         height = int(sys.argv[5])
-        x11.XResizeWindow(dpy, UL(win), ctypes.c_uint(width), ctypes.c_uint(height))
+        x11.XMoveResizeWindow(dpy, UL(win), 0, 0, ctypes.c_uint(width), ctypes.c_uint(height))
         x11.XFlush(dpy)
         x11.XSync(dpy, 0)
         print(json.dumps({"resized": win, "width": width, "height": height}))
@@ -4667,10 +4686,31 @@ pub fn parse_viewport_probe(text: &str, width: u32, height: u32) -> Result<Studi
         .and_then(Value::as_array)
         .ok_or_else(|| "X11 viewport probe returned no window list".to_string())?;
     let int = |w: &Value, key: &str| w.get(key).and_then(Value::as_i64);
-    let mut sizes: HashMap<u64, (u32, u32)> = HashMap::new();
+    #[derive(Clone, Copy)]
+    struct WindowMeta<'a> {
+        id: u64,
+        top: u64,
+        w: u32,
+        h: u32,
+        map: i64,
+        override_redirect: i64,
+        transient: u64,
+        name: &'a str,
+    }
+    let mut metas: HashMap<u64, WindowMeta<'_>> = HashMap::new();
     for w in windows {
         if let (Some(id), Some(ww), Some(hh)) = (w.get("id").and_then(Value::as_u64), int(w, "w"), int(w, "h")) {
-            sizes.insert(id, (ww.max(0) as u32, hh.max(0) as u32));
+            let meta = WindowMeta {
+                id,
+                top: w.get("top").and_then(Value::as_u64).unwrap_or(id),
+                w: ww.max(0) as u32,
+                h: hh.max(0) as u32,
+                map: int(w, "map").unwrap_or(0),
+                override_redirect: int(w, "override").unwrap_or(0),
+                transient: w.get("transient").and_then(Value::as_u64).unwrap_or(0),
+                name: w.get("name").and_then(Value::as_str).unwrap_or(""),
+            };
+            metas.insert(id, meta);
         }
     }
     let mut hits: Vec<StudioViewportWindow> = Vec::new();
@@ -4690,7 +4730,7 @@ pub fn parse_viewport_probe(text: &str, width: u32, height: u32) -> Result<Studi
             window: id,
             rect: DeviceViewportRect { x: x as u32, y: y as u32, width, height },
             top_level: top,
-            top_level_size: sizes.get(&top).copied().unwrap_or((0, 0)),
+            top_level_size: metas.get(&top).map(|m| (m.w, m.h)).unwrap_or((0, 0)),
         });
     }
     let mut rects: Vec<DeviceViewportRect> = hits.iter().map(|h| h.rect).collect();
@@ -4708,10 +4748,50 @@ pub fn parse_viewport_probe(text: &str, width: u32, height: u32) -> Result<Studi
             if same.iter().any(|h| h.top_level != top) {
                 return Err("the Studio viewport matches windows under different top-level windows; refusing to guess".to_string());
             }
-            if same[0].top_level_size.0 == 0 || same[0].top_level_size.1 == 0 {
+            let mut chosen = same[0];
+            // Wine child embed hosts can attach the viewport under a 1x1 override_redirect=1
+            // proxy window while the real resizable Roblox Studio frame sits as a mapped
+            // non-override, non-transient root child window.
+            let is_proxy_top = metas
+                .get(&top)
+                .is_some_and(|m| m.override_redirect != 0 || m.w < width || m.h < height);
+            if is_proxy_top {
+                let mut candidates: Vec<WindowMeta<'_>> = metas
+                    .values()
+                    .copied()
+                    .filter(|m| {
+                        m.id == m.top
+                            && m.id != top
+                            && m.map == 2
+                            && m.override_redirect == 0
+                            && m.transient == 0
+                            && m.w >= width
+                            && m.h >= height
+                    })
+                    .collect();
+                let named: Vec<WindowMeta<'_>> = candidates
+                    .iter()
+                    .copied()
+                    .filter(|m| m.name.to_ascii_lowercase().contains("roblox studio"))
+                    .collect();
+                let pick = if !named.is_empty() {
+                    named.into_iter().max_by_key(|m| {
+                        (u64::from(m.w) * u64::from(m.h), std::cmp::Reverse(m.id))
+                    })
+                } else if candidates.len() == 1 {
+                    candidates.pop()
+                } else {
+                    None
+                };
+                if let Some(real_top) = pick {
+                    chosen.top_level = real_top.id;
+                    chosen.top_level_size = (real_top.w, real_top.h);
+                }
+            }
+            if chosen.top_level_size.0 == 0 || chosen.top_level_size.1 == 0 {
                 return Err("the Studio top-level window size is unknown".to_string());
             }
-            Ok(same[0])
+            Ok(chosen)
         }
         n => Err(format!(
             "{n} different {width}x{height} windows match the Studio viewport; refusing to guess the crop"
@@ -4972,7 +5052,8 @@ pub fn launch_private_xvfb_exact(width: u32, height: u32) -> Result<(String, u32
 }
 
 /// Fresh-session viewport policy. Exact mode launches the device headroom Xvfb;
-/// the legacy path is untouched (1920x1080 minimum).
+/// legacy fresh sessions also default to the device headroom (2560x1600) so
+/// 1920x1080 + Studio window chrome fits cleanly without clipping.
 fn apply_fresh_viewport_policy(config: &mut EmbedConfig) -> Result<(), String> {
     if config.exact_viewport_enabled {
         let (tw, th, _) = exact_viewport_xvfb_screen(
@@ -4985,8 +5066,8 @@ fn apply_fresh_viewport_policy(config: &mut EmbedConfig) -> Result<(), String> {
         config.width = w;
         config.height = h;
     } else {
-        config.width = config.width.max(1920);
-        config.height = config.height.max(1080);
+        config.width = config.width.max(DEVICE_XVFB_HEADROOM.0);
+        config.height = config.height.max(DEVICE_XVFB_HEADROOM.1);
     }
     Ok(())
 }
@@ -5015,6 +5096,7 @@ fn spawn_managed_xvfb(
         let screen_spec = xvfb_screen_spec(width, height, depth)?;
         let mut xvfb_cmd = Command::new("Xvfb");
         crate::studio_confinement::apply_studio_spawn_env(&mut xvfb_cmd, display);
+        crate::studio_confinement::detach_process_group(&mut xvfb_cmd);
         let child = xvfb_cmd
             .args([&**display, "-screen", "0", &screen_spec, "-ac"])
             .env_remove("WAYLAND_DISPLAY")
@@ -6599,5 +6681,17 @@ mod v145_tests {
         }
         assert!(!hub.is_heavy_forge_active());
         assert!(hub.should_capture_frames_at(100_000, Duration::from_secs(30)));
+    }
+
+    #[test]
+    fn v153_viewport_x11_script_uses_move_resize_and_fresh_policy_uses_headroom() {
+        assert!(VIEWPORT_X11_PY.contains("XMoveResizeWindow"));
+        assert!(VIEWPORT_X11_PY.contains("x11.XMoveResizeWindow(dpy, UL(win), 0, 0, ctypes.c_uint(width), ctypes.c_uint(height))"));
+        assert!(VIEWPORT_X11_PY.contains("XFetchName"));
+        assert!(VIEWPORT_X11_PY.contains("XGetTransientForHint"));
+
+        let mut cfg = EmbedConfig::default();
+        apply_fresh_viewport_policy(&mut cfg).expect("fresh viewport policy");
+        assert_eq!((cfg.width, cfg.height), DEVICE_XVFB_HEADROOM);
     }
 }

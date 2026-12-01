@@ -298,11 +298,24 @@ pub fn plan_studio_spawn(display: &str) -> ConfinementPlan {
     }
 }
 
+/// Detach a child process into its own process group on Unix so restarting the
+/// parent `openro-rs` daemon never sends SIGHUP to live Xvfb/Vinegar children.
+pub fn detach_process_group(cmd: &mut Command) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    #[cfg(not(unix))]
+    let _ = cmd;
+}
+
 /// Start `Xvfb` on `display` and return the child handle (the caller owns it).
 pub fn spawn_xvfb(display: &str, geometry: &str) -> Result<std::process::Child, String> {
     let mut cmd = Command::new("Xvfb");
     // Even the display server child inherits no Wayland compositor or owner sink.
     apply_studio_spawn_env(&mut cmd, display);
+    detach_process_group(&mut cmd);
     cmd.arg(display)
         .arg("-screen")
         .arg("0")

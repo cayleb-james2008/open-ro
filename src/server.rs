@@ -8734,12 +8734,12 @@ fn handle_studio_embed_transfer(stream: &mut TcpStream, shared: &Arc<Shared>, re
         .get("width")
         .and_then(|v| v.as_u64())
         .map(|w| (w as u32).clamp(320, 3840))
-        .unwrap_or(crate::studio_embed::DEFAULT_EMBED_WIDTH);
+        .unwrap_or(crate::studio_embed::DEVICE_XVFB_HEADROOM.0);
     let height = body
         .get("height")
         .and_then(|v| v.as_u64())
         .map(|h| (h as u32).clamp(200, 2160))
-        .unwrap_or(crate::studio_embed::DEFAULT_EMBED_HEIGHT);
+        .unwrap_or(crate::studio_embed::DEVICE_XVFB_HEADROOM.1);
     let force_transfer = body.get("transfer").and_then(|v| v.as_bool()).unwrap_or(true);
     let rebuild = body.get("rebuild").and_then(|v| v.as_bool()).unwrap_or(true);
     let wait_secs = body
@@ -8947,8 +8947,8 @@ fn cua_embed_resolution(shared: &Shared) -> (Option<String>, [u32; 2], bool) {
         .unwrap_or((
             None,
             [
-                crate::studio_embed::DEFAULT_EMBED_WIDTH,
-                crate::studio_embed::DEFAULT_EMBED_HEIGHT,
+                crate::studio_embed::DEVICE_XVFB_HEADROOM.0,
+                crate::studio_embed::DEVICE_XVFB_HEADROOM.1,
             ],
             false,
         ))
