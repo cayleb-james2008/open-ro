@@ -3661,6 +3661,8 @@ export function App() {
                 onLaunchStudio={() => void handleLaunchEmbed()}
                 onStopStudio={() => void handleStopEmbed()}
                 onOpenAssetForge={() => setCenterTab("assets")}
+                onSendMouseInput={handleSendMouseInput}
+                onSendKeyboardInput={handleSendKeyboardInput}
               />
               <div className="flex min-h-[320px] flex-1 flex-col">
                 <LiveSteps

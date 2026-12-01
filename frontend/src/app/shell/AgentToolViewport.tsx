@@ -1,11 +1,26 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+  type WheelEvent as ReactWheelEvent,
+} from "react";
 import { Box, Image as ImageIcon, Monitor, MonitorPlay, Play, Plug, Square } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Pill, PillIndicator } from "@/components/kibo-ui/pill";
 import { SoberPanel } from "../SoberPanel";
 import type { SwarmBoardSnapshot } from "../SwarmBoard";
-import type { StudioActionEvent, StudioCuaEvent, StudioEmbedStatus } from "../data";
+import type {
+  StudioActionEvent,
+  StudioCuaEvent,
+  StudioEmbedStatus,
+  StudioKeyboardInputPayload,
+  StudioMouseInputPayload,
+} from "../data";
 
 export type AgentToolId = "sober" | "studio" | "blender";
 
@@ -84,6 +99,8 @@ export function AgentToolViewport({
   onLaunchStudio,
   onStopStudio,
   onOpenAssetForge,
+  onSendMouseInput,
+  onSendKeyboardInput,
 }: {
   tool: AgentToolId;
   onSelectTool: (tool: AgentToolId) => void;
@@ -98,12 +115,19 @@ export function AgentToolViewport({
   onLaunchStudio: () => void;
   onStopStudio: () => void;
   onOpenAssetForge: () => void;
+  onSendMouseInput?: (payload: StudioMouseInputPayload) => Promise<void> | void;
+  onSendKeyboardInput?: (payload: StudioKeyboardInputPayload) => Promise<void> | void;
 }) {
   const baseId = useId();
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const viewportBoxRef = useRef<HTMLDivElement>(null);
+  const studioImgRef = useRef<HTMLImageElement>(null);
+  const draggingRef = useRef(false);
+  const lastMoveSentRef = useRef(0);
   const [liveSeq, setLiveSeq] = useState(frameSeq);
   const [mjpegFailed, setMjpegFailed] = useState(false);
   const [frameFailed, setFrameFailed] = useState(false);
+  const [keyboardActive, setKeyboardActive] = useState(false);
   const [blenderStatus, setBlenderStatus] = useState<BlenderStatus | null>(null);
   const [forgeStatus, setForgeStatus] = useState<ForgeStatusSnap | null>(null);
   const [blenderStamp, setBlenderStamp] = useState(0);
@@ -181,7 +205,104 @@ export function AgentToolViewport({
   const showStudioMjpeg = embedStatus.running && !mjpegFailed;
   const showStudioSeq = studioLive && !showStudioMjpeg && (hasLiveFrame || liveSeq > 0) && !frameFailed;
   const showStudioCuaFrame = studioLive && Boolean(latestCuaFrameUrl);
+  const hasStudioVisual = showStudioMjpeg || showStudioSeq || (showStudioCuaFrame && Boolean(latestCuaFrameUrl));
   const recentStudioActions = studioActions.slice(-4).reverse();
+
+  const computeStudioCoords = (clientX: number, clientY: number) => {
+    const targetEl = studioImgRef.current ?? viewportBoxRef.current;
+    const frameWidth = embedStatus.width || 1440;
+    const frameHeight = embedStatus.height || 900;
+    if (!targetEl) {
+      return { x: 0, y: 0, norm_x: 0, norm_y: 0, width: frameWidth, height: frameHeight };
+    }
+    const rect = targetEl.getBoundingClientRect();
+    const normX = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+    const normY = Math.max(0, Math.min(1, (clientY - rect.top) / Math.max(1, rect.height)));
+    return {
+      x: Math.round(normX * frameWidth),
+      y: Math.round(normY * frameHeight),
+      norm_x: Number(normX.toFixed(4)),
+      norm_y: Number(normY.toFixed(4)),
+      width: frameWidth,
+      height: frameHeight,
+    };
+  };
+
+  const buttonName = (b: number): "left" | "middle" | "right" =>
+    b === 2 ? "right" : b === 1 ? "middle" : "left";
+
+  const sendStudioMouse = (
+    action: StudioMouseInputPayload["action"],
+    clientX: number,
+    clientY: number,
+    btn: number,
+    deltaY?: number,
+  ) => {
+    if (!onSendMouseInput || !hasStudioVisual) return;
+    const coords = computeStudioCoords(clientX, clientY);
+    void onSendMouseInput({
+      action,
+      ...coords,
+      normalized: true,
+      button: buttonName(btn),
+      ...(typeof deltaY === "number" ? { delta_y: deltaY } : {}),
+    });
+  };
+
+  const handleViewportPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!hasStudioVisual) return;
+    e.currentTarget.focus();
+    setKeyboardActive(true);
+    draggingRef.current = true;
+    sendStudioMouse(e.button === 2 ? "right_click" : "click", e.clientX, e.clientY, e.button);
+  };
+
+  const handleViewportPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!draggingRef.current || !hasStudioVisual) return;
+    const now = performance.now();
+    if (now - lastMoveSentRef.current < 90) return;
+    lastMoveSentRef.current = now;
+    sendStudioMouse("drag", e.clientX, e.clientY, e.buttons === 2 ? 2 : 0);
+  };
+
+  const handleViewportPointerUp = () => {
+    draggingRef.current = false;
+  };
+
+  const handleViewportDoubleClick = (e: ReactMouseEvent<HTMLDivElement>) => {
+    if (!hasStudioVisual) return;
+    sendStudioMouse("double_click", e.clientX, e.clientY, e.button);
+  };
+
+  const handleViewportWheel = (e: ReactWheelEvent<HTMLDivElement>) => {
+    if (!hasStudioVisual) return;
+    const now = performance.now();
+    if (now - lastMoveSentRef.current < 80) return;
+    lastMoveSentRef.current = now;
+    sendStudioMouse("wheel", e.clientX, e.clientY, 0, Math.round(e.deltaY));
+  };
+
+  const handleViewportKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (!hasStudioVisual || !onSendKeyboardInput) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      draggingRef.current = false;
+      setKeyboardActive(false);
+      e.currentTarget.blur();
+      return;
+    }
+    if (e.key === "Shift" || e.key === "Control" || e.key === "Alt" || e.key === "Meta") {
+      return;
+    }
+    e.preventDefault();
+    void onSendKeyboardInput({
+      action: "press",
+      key: e.key,
+      code: e.code,
+      text: e.key.length === 1 ? e.key : undefined,
+      modifiers: { ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey, meta: e.metaKey },
+    });
+  };
 
   const blenderPreviewPath =
     forgeStatus?.parity?.artifacts?.comparison ||
@@ -317,29 +438,56 @@ export function AgentToolViewport({
               </div>
             </div>
 
-            <div className="flex min-h-[200px] flex-col items-center justify-center overflow-hidden rounded-card border border-hairline bg-board/35 p-2.5">
+            <div
+              ref={viewportBoxRef}
+              tabIndex={hasStudioVisual && onSendMouseInput ? 0 : -1}
+              role={hasStudioVisual && onSendMouseInput ? "application" : undefined}
+              aria-label={hasStudioVisual && onSendMouseInput ? "Interactive Roblox Studio viewport" : undefined}
+              onPointerDown={handleViewportPointerDown}
+              onPointerMove={handleViewportPointerMove}
+              onPointerUp={handleViewportPointerUp}
+              onPointerCancel={handleViewportPointerUp}
+              onDoubleClick={handleViewportDoubleClick}
+              onWheel={handleViewportWheel}
+              onBlur={() => {
+                draggingRef.current = false;
+                setKeyboardActive(false);
+              }}
+              onContextMenu={(e) => {
+                if (hasStudioVisual && onSendMouseInput) e.preventDefault();
+              }}
+              onKeyDown={handleViewportKeyDown}
+              className={
+                "flex min-h-[240px] flex-col items-center justify-center overflow-hidden rounded-card border bg-board/35 p-2.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus " +
+                (keyboardActive ? "border-blue " : "border-hairline ") +
+                (hasStudioVisual && onSendMouseInput ? "cursor-pointer" : "")
+              }
+            >
               {showStudioMjpeg ? (
                 <img
+                  ref={studioImgRef}
                   src={embedStatus.stream_url || "/api/studio/stream.mjpg"}
                   alt="Live Roblox Studio viewport stream"
                   draggable={false}
                   onError={() => setMjpegFailed(true)}
-                  className="h-full max-h-[300px] w-full select-none object-contain"
+                  className="h-auto max-h-[520px] w-auto max-w-full select-none object-contain"
                 />
               ) : showStudioSeq ? (
                 <img
+                  ref={studioImgRef}
                   src={`/api/studio/frame?seq=${liveSeq}`}
                   alt="Latest Roblox Studio frame"
                   draggable={false}
                   onError={() => setFrameFailed(true)}
-                  className="h-full max-h-[300px] w-full select-none object-contain"
+                  className="h-auto max-h-[520px] w-auto max-w-full select-none object-contain"
                 />
               ) : showStudioCuaFrame && latestCuaFrameUrl ? (
                 <img
+                  ref={studioImgRef}
                   src={latestCuaFrameUrl}
                   alt="Latest Roblox Studio agent screenshot"
                   draggable={false}
-                  className="h-full max-h-[300px] w-full select-none object-contain"
+                  className="h-auto max-h-[520px] w-auto max-w-full select-none object-contain"
                 />
               ) : (
                 <div className="flex max-w-sm flex-col items-center gap-2 p-6 text-center">
@@ -354,6 +502,12 @@ export function AgentToolViewport({
                 </div>
               )}
             </div>
+
+            {hasStudioVisual && onSendMouseInput && (
+              <p className="px-1 text-xs text-ink-2">
+                Click inside the viewport to interact or type (Esc releases keyboard).
+              </p>
+            )}
 
             {recentStudioActions.length > 0 && (
               <ul aria-label="Recent Studio mutations" className="flex flex-col gap-1 rounded-card border border-hairline bg-surface px-2.5 py-2">
