@@ -119,6 +119,35 @@ def clean_topology(obj):
     bowties = [e for e in bm.edges if len(e.link_faces) > 2]
     if bowties:
         bmesh.ops.split_edges(bm, edges=bowties)
+        # Splitting a 3-face bowtie fin detaches a zero-volume 1- or 2-face stray
+        # flake while leaving the main shell manifold. Prune only those tiny
+        # open flakes (a closed 3D shell always has >=4 faces) plus wire/loose bits.
+        seen = set()
+        debris_faces = []
+        for f in bm.faces:
+            if f in seen:
+                continue
+            stack = [f]
+            comp = []
+            seen.add(f)
+            while stack:
+                cur = stack.pop()
+                comp.append(cur)
+                for e in cur.edges:
+                    for nf in e.link_faces:
+                        if nf not in seen:
+                            seen.add(nf)
+                            stack.append(nf)
+            if len(comp) <= 2 and any(len(e.link_faces) == 1 for cf in comp for e in cf.edges):
+                debris_faces.extend(comp)
+        if debris_faces:
+            bmesh.ops.delete(bm, geom=debris_faces, context="FACES")
+    loose_edges = [e for e in bm.edges if len(e.link_faces) == 0]
+    if loose_edges:
+        bmesh.ops.delete(bm, geom=loose_edges, context="EDGES")
+    loose_verts = [v for v in bm.verts if len(v.link_edges) == 0]
+    if loose_verts:
+        bmesh.ops.delete(bm, geom=loose_verts, context="VERTS")
     bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
     bm.to_mesh(obj.data)
     bm.free()
@@ -135,7 +164,7 @@ def non_manifold_edges(obj):
     return count
 
 
-def repair_small_holes(obj, max_sides=4):
+def repair_small_holes(obj, max_sides=8):
     """Fill only tiny boundary loops; a large hole would change the silhouette."""
     bm = bmesh.new()
     bm.from_mesh(obj.data)
@@ -150,16 +179,24 @@ def repair_small_holes(obj, max_sides=4):
         while current is not None and current not in visited:
             visited.add(current)
             loop.append(current)
-            candidates = [e for e in current.link_faces[0].edges
-                          if e is not current and len(e.link_faces) == 1 and e not in visited]
+            candidates = [
+                e
+                for v in current.verts
+                for e in v.link_edges
+                if e is not current and len(e.link_faces) == 1 and e not in visited
+            ]
             current = candidates[0] if candidates else None
-        if 3 <= len(loop) <= max_sides:
+        if 3 <= len(loop) <= max_sides and set(loop[0].verts) & set(loop[-1].verts):
+            adj_faces = {e.link_faces[0] for e in loop if e.link_faces}
+            if len(adj_faces) <= 1:
+                continue
             try:
                 bmesh.ops.holes_fill(bm, edges=loop, sides=0)
                 filled += len(loop)
             except (ValueError, RuntimeError):
                 pass
     if filled:
+        bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
         bm.to_mesh(obj.data)
         obj.data.update()
     bm.free()
