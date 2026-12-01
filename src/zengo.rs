@@ -48,6 +48,14 @@ pub fn migrate_legacy_swarm_model(provider: &str, model_id: &str) -> (String, St
     }
 }
 
+/// The roster always carries a model id, including the Swarm default. Only a genuinely
+/// different, explicit model id is an override; "gpt-6-luna", "openai/gpt-6-luna" and
+/// "openai/gpt-6-luna#high" all name the default.
+pub fn is_swarm_default_model_id(model: &str) -> bool {
+    let bare = model.split('#').next().unwrap_or(model).trim();
+    bare == CODEX_MODEL_ID || bare == format!("openai/{CODEX_MODEL_ID}")
+}
+
 /// One Swarm turn through the local OpenCode CLI on the owner's OpenAI (Codex)
 /// login. The CLI runs the text-only `openro-swarm` agent (model.rs).
 pub fn codex_cli_client(model: &str, effort: &str) -> crate::model::ModelClient {

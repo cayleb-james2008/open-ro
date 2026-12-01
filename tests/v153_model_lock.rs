@@ -51,6 +51,17 @@ fn swarm_turns_run_a_text_only_agent_with_every_permission_denied() {
     assert!(!OC_TEXT_ONLY_CONFIG.contains("\"allow\""), "no allow rule may appear in the text-only config");
 }
 
+
+
+#[test]
+fn roster_carried_default_model_id_is_not_treated_as_an_override() {
+    assert!(zengo::is_swarm_default_model_id("gpt-6-luna"));
+    assert!(zengo::is_swarm_default_model_id("openai/gpt-6-luna"));
+    assert!(zengo::is_swarm_default_model_id("openai/gpt-6-luna#high"));
+    assert!(!zengo::is_swarm_default_model_id("gemini-4-hydrogen-high"));
+    assert!(!zengo::is_swarm_default_model_id("deepseek-v4.1-flash"));
+}
+
 #[test]
 fn teamwork_has_no_antigravity_or_gemini_fallback() {
     assert!(!TEAMWORK.contains("AGY_DEFAULT_MODEL"), "Swarm must not fall back to the Gemini default");

@@ -2935,8 +2935,9 @@ fn resolve_project_target(
 
 fn resolve_model_client(shared: &Shared, override_model: Option<&str>) -> ModelClient {
     let mut cfg = shared.config.lock().unwrap().clone();
-    if let Some(m) = override_model.map(str::trim).filter(|s| !s.is_empty()) {
-        // A run that names a model explicitly keeps the old resolution path.
+    let explicit = override_model.map(str::trim).filter(|s| !s.is_empty());
+    if let Some(m) = explicit.filter(|m| !crate::zengo::is_swarm_default_model_id(m)) {
+        // A run that names a different model explicitly keeps the old resolution path.
         cfg.model_id = Some(m.to_string());
         return model_from_config(&cfg, shared.data_dir.as_deref());
     }
