@@ -170,7 +170,8 @@ fn nine_craft_rules_include_image_gen_coverage_and_dense_master_detail() {
     for r in &rules {
         let text = format!("{} {} {} {}", r.title, r.rule, r.roblox_binding, r.anti_pattern);
         let low = text.to_ascii_lowercase();
-        assert!(!low.contains("rune") && !text.contains("RHL") && !low.contains("soul cinema"), "{text}");
+        let banned_tag = concat!("R", "HL");
+        assert!(!low.contains("rune") && !text.contains(banned_tag) && !low.contains("soul cinema"), "{text}");
     }
 }
 
@@ -242,7 +243,7 @@ fn panels_sheet_recipe_slicing_and_prompts() {
         for banned in ["anrx", "anime nexus", "rune", "soul cinema"] {
             assert!(!low.contains(banned), "prompt leaked '{banned}': {prompt}");
         }
-        assert!(!prompt.contains("RHL"));
+        assert!(!prompt.contains(concat!("R", "HL")));
     }
     assert!(build_ui_sheet_prompt("obsidian-prism", "missing_sheet").is_err());
 

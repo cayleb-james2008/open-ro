@@ -169,7 +169,7 @@ flowchart LR
 | Cold boot (pinned) | `1,470 ms` | **`449.75 ms`** | **`-69.4%`** |
 | Peak RSS (`VmHWM`) | `115.20 MB` | **`13.38 MB`** (`13,696 KB`, `scale-audit` + 10 SSE) | **`-88.4%`** |
 | Concurrent HTTP (`16w`) | `875 req/s` (`141.7 ms` p95) | **`6,443.7 req/s`** Python cold (`2.28 ms` p50, `2.99 ms` p95, `0/16,116` errs) | **`7.36x` (`-97.9%` p95)** |
-| Security and UI gates | `43/43` fuzz | **`43/43` fuzz, `10/10` SSE, `0` sloplint fails/reflex/warns (`65` files + render), `380/380` Rust tests (`6/6` `v130_cycle4_hardening`), `gate 221/221`, `replay 11/11`** | Pass |
+| Security and UI gates | `43/43` fuzz | **`43/43` fuzz, `10/10` SSE, UI audit 0 findings (`65` files + render), `380/380` Rust tests (`6/6` `v130_cycle4_hardening`), `gate 221/221`, `replay 11/11`** | Pass |
 
 ## Quick start
 
@@ -184,7 +184,7 @@ touch src/lib.rs src/server.rs && cargo build --release --locked
 # 3. Verify Rust tests, Windows cross-check, and UI gates
 cargo test -- --test-threads=1
 cargo xwin check --target x86_64-pc-windows-msvc
-npm --prefix frontend run check:ui -- --lints --skip-build
+npm --prefix frontend run check:ui
 ```
 
 ## Platform notes

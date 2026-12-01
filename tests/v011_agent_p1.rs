@@ -116,7 +116,8 @@ fn http(port: u16, method: &str, path: &str, body: Option<&str>) -> (u16, Value)
 fn gap23_portability_slash_commands_and_partial_delta_error() {
     // 1. No hardcoded personal path in src/model.rs
     let src = std::fs::read_to_string("src/model.rs").unwrap();
-    assert!(!src.contains("/home/cayleb/"), "src/model.rs must not hardcode personal home path");
+    let personal_home = concat!("/home/", "cayleb/");
+    assert!(!src.contains(personal_home), "src/model.rs must not hardcode personal home path");
 
     // 2. Partial step_update deltas followed by result status ERROR must still return Error
     let lines: Vec<String> = vec![

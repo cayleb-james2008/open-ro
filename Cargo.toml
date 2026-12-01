@@ -2,6 +2,7 @@
 name = "openro-rs"
 version = "1.39.1"
 edition = "2021"
+license = "MIT"
 
 [dependencies]
 flate2 = "1"

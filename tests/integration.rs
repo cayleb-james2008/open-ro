@@ -1032,8 +1032,8 @@ fn shell_escapes_game_name_and_meets_contrast() {
     let html = openro_rs::server::render_page("<script>alert(1)</script>", false, false);
     assert!(html.contains("&lt;script&gt;alert(1)"), "game name is escaped");
     assert!(!html.contains("<title>OpenRO — <script>"), "no raw injection into the title");
-    // Old palette token pins dropped (round 2): contrast is measured in the browser probe and recorded in frontend/DESIGN.md.
-    assert!(html.contains("--canvas") && html.contains("--blue"), "the shipped page carries the house theme tokens");
+    // Contrast is verified in browser E2E checks (frontend/e2e/gate.mjs).
+    assert!(html.contains("--canvas") && html.contains("--blue"), "the shipped page carries theme tokens");
     assert!(html.contains("no-studio-banner"), "the no-Studio state gets a banner, not just a chip");
     assert!(html.contains("chat-btn"), "chat list items are real buttons");
 }

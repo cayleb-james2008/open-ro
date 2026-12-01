@@ -306,12 +306,12 @@ fn windows_roblox_path_scanner_and_x11_display_validation() {
     // EmbedConfig defaults (60s startup timeout), place_file parsing, and rejection of traversal/control chars
     assert_eq!(DEFAULT_STARTUP_TIMEOUT_MS, 60_000);
     let pf_cfg = EmbedConfig::from_json(&json!({
-        "place_file": "/home/cayleb/game.rbxlx"
+        "place_file": "/workspace/game.rbxlx"
     }))
     .expect("valid place_file");
     assert_eq!(
         pf_cfg.place_file,
-        Some(PathBuf::from("/home/cayleb/game.rbxlx"))
+        Some(PathBuf::from("/workspace/game.rbxlx"))
     );
     assert!(EmbedConfig::from_json(&json!({ "place_file": "../escape.rbxlx" })).is_err());
     assert!(EmbedConfig::from_json(&json!({ "mcp_command": "foo\nbar" })).is_err());

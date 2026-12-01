@@ -29,7 +29,7 @@ fn temp_dir(tag: &str) -> PathBuf {
         .unwrap_or(0);
     let base = std::env::var("CARGO_TARGET_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("/home/cayleb/Work/scratch/swarm-evolve/target-open-ro"));
+        .unwrap_or_else(|_| std::env::temp_dir().join("openro-target"));
     let dir = base.join(format!("v127-{tag}-{}-{ts}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
