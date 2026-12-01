@@ -924,12 +924,14 @@ impl StudioEmbedState {
 }
 
 /// Owns any child processes (`Xvfb`, Vinegar / `RobloxStudioBeta.exe`, `ffmpeg` x11grab pump)
-/// spawned by OpenRO for an embedded Studio session, guaranteeing explicit child-only cleanup
-/// on `stop` and `Drop`.
+/// spawned by OpenRO for an embedded Studio session. Explicit `stop()` tears down all managed
+/// children, whereas `Drop` stops only the `ffmpeg` capture pump and detaches Studio/Xvfb so
+/// restarts preserve a signed-in Roblox Studio session.
 pub struct StudioEmbedManager {
     xvfb_child: Option<Child>,
     studio_child: Option<Child>,
     ffmpeg_child: Option<Child>,
+    ffmpeg_shared: Arc<std::sync::Mutex<Option<Child>>>,
     x11grab_stop: Arc<AtomicBool>,
     state: StudioEmbedState,
 }
@@ -947,6 +949,7 @@ impl StudioEmbedManager {
             xvfb_child: None,
             studio_child: None,
             ffmpeg_child: None,
+            ffmpeg_shared: Arc::new(std::sync::Mutex::new(None)),
             x11grab_stop: Arc::new(AtomicBool::new(false)),
             state: StudioEmbedState::idle(),
         }
@@ -1052,9 +1055,30 @@ impl StudioEmbedManager {
     }
 }
 
+fn stop_owned_ffmpeg_child(manager: &mut StudioEmbedManager) {
+    manager.x11grab_stop.store(true, Ordering::SeqCst);
+    if let Some(mut prev) = manager.ffmpeg_child.take() {
+        let _ = prev.kill();
+        let _ = prev.wait();
+    }
+    if let Ok(mut guard) = manager.ffmpeg_shared.lock() {
+        if let Some(mut prev) = guard.take() {
+            let _ = prev.kill();
+            let _ = prev.wait();
+        }
+    }
+    manager.state.ffmpeg_pid = None;
+    manager.state.x11grab_active = false;
+}
+
 impl Drop for StudioEmbedManager {
     fn drop(&mut self) {
-        let _ = stop_embedded_studio(self);
+        // Detach cleanly on server exit/restart without killing Vinegar/Xvfb so a
+        // signed-in Roblox Studio session survives OpenRO restarts; only explicit
+        // `stop()` / `POST /api/studio/embed/stop` tears down Vinegar/Xvfb.
+        stop_owned_ffmpeg_child(self);
+        let _ = self.studio_child.take();
+        let _ = self.xvfb_child.take();
     }
 }
 
@@ -1103,10 +1127,38 @@ pub fn extract_jpeg_frames(buf: &mut Vec<u8>) -> Vec<Vec<u8>> {
     }
 }
 
-/// Spawn a real-time 12 FPS Linux X11 MJPEG stream pump (`ffmpeg -f x11grab ... -f mpjpeg pipe:1`)
+/// Build low-host-tax `ffmpeg` x11grab MJPEG arguments (`-framerate 6 -threads 1 -q:v 7`).
+pub fn build_x11grab_ffmpeg_args(display: &str, width: u32, height: u32) -> Vec<String> {
+    let w = width.clamp(320, 3840);
+    let h = height.clamp(200, 2160);
+    vec![
+        "-loglevel".to_string(),
+        "error".to_string(),
+        "-f".to_string(),
+        "x11grab".to_string(),
+        "-framerate".to_string(),
+        "6".to_string(),
+        "-video_size".to_string(),
+        format!("{w}x{h}"),
+        "-i".to_string(),
+        display.to_string(),
+        "-threads".to_string(),
+        "1".to_string(),
+        "-c:v".to_string(),
+        "mjpeg".to_string(),
+        "-q:v".to_string(),
+        "7".to_string(),
+        "-f".to_string(),
+        "mpjpeg".to_string(),
+        "pipe:1".to_string(),
+    ]
+}
+
+/// Spawn a low-host-tax 6 FPS Linux X11 MJPEG stream pump (`ffmpeg -f x11grab -framerate 6 -threads 1 -q:v 7`)
 /// that parses `0xFFD8..0xFFD9` frames directly into `hub.push_frame(...)` -> `/api/studio/stream.mjpg`.
 ///
-/// Child handle is stored in `manager.ffmpeg_child` and torn down cleanly in `stop_embedded_studio` / `Drop`.
+/// Automatically pauses only `ffmpeg` (never touching Vinegar/Xvfb) when no viewer has polled within 30s
+/// after initial capture or while a heavy 3D forge (`begin_heavy_forge`) is active, and resumes cleanly on demand.
 pub fn spawn_x11grab_pump(
     manager: &mut StudioEmbedManager,
     hub: Arc<StudioStreamHub>,
@@ -1119,77 +1171,103 @@ pub fn spawn_x11grab_pump(
     let h = height.clamp(200, 2160);
 
     // Stop any previous ffmpeg pump owned by this manager first.
-    manager.x11grab_stop.store(true, Ordering::SeqCst);
-    if let Some(mut prev) = manager.ffmpeg_child.take() {
-        let _ = prev.kill();
-        let _ = prev.wait();
-    }
-    manager.state.ffmpeg_pid = None;
-    manager.state.x11grab_active = false;
+    stop_owned_ffmpeg_child(manager);
 
     #[cfg(unix)]
     {
-        let video_size = format!("{w}x{h}");
-        let mut child = Command::new("ffmpeg")
-            .args([
-                "-loglevel",
-                "error",
-                "-f",
-                "x11grab",
-                "-framerate",
-                "12",
-                "-video_size",
-                &video_size,
-                "-i",
-                &valid_display,
-                "-c:v",
-                "mjpeg",
-                "-q:v",
-                "6",
-                "-f",
-                "mpjpeg",
-                "pipe:1",
-            ])
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|e| format!("failed to spawn ffmpeg x11grab on {valid_display}: {e}"))?;
-
-        let pid = child.id();
-        let Some(mut stdout) = child.stdout.take() else {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err("ffmpeg x11grab stdout was not piped".to_string());
+        let args = build_x11grab_ffmpeg_args(&valid_display, w, h);
+        let spawn_ffmpeg = move || -> Result<(Child, std::process::ChildStdout), String> {
+            let mut child = Command::new("ffmpeg")
+                .args(&args)
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .map_err(|e| format!("failed to spawn ffmpeg x11grab on {valid_display}: {e}"))?;
+            let Some(stdout) = child.stdout.take() else {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("ffmpeg x11grab stdout was not piped".to_string());
+            };
+            Ok((child, stdout))
         };
 
+        let (child, stdout) = spawn_ffmpeg()?;
+        let pid = child.id();
         let stop_flag = Arc::new(AtomicBool::new(false));
+        let ffmpeg_shared = Arc::clone(&manager.ffmpeg_shared);
+        if let Ok(mut guard) = ffmpeg_shared.lock() {
+            *guard = Some(child);
+        }
         manager.x11grab_stop = Arc::clone(&stop_flag);
-        manager.ffmpeg_child = Some(child);
         manager.state.ffmpeg_pid = Some(pid);
         manager.state.x11grab_active = true;
 
         std::thread::spawn(move || {
-            let mut read_buf = [0u8; 32 * 1024];
-            let mut acc: Vec<u8> = Vec::with_capacity(128 * 1024);
+            const VIEWER_IDLE_WINDOW: Duration = Duration::from_secs(30);
+            let mut current_stdout = Some(stdout);
             while !stop_flag.load(Ordering::Relaxed) {
-                match stdout.read(&mut read_buf) {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) => {
-                        acc.extend_from_slice(&read_buf[..n]);
-                        for jpeg in extract_jpeg_frames(&mut acc) {
-                            let frame = StudioFrame {
-                                seq: 0,
-                                ts_ms: now_ms(),
-                                mime: "image/jpeg".to_string(),
-                                bytes: jpeg,
-                                width: w,
-                                height: h,
-                                source: "x11grab_mjpeg".to_string(),
-                            };
-                            hub.push_frame(frame);
+                let Some(mut pipe) = current_stdout.take() else {
+                    if !hub.should_capture_frames(VIEWER_IDLE_WINDOW) {
+                        std::thread::sleep(Duration::from_millis(400));
+                        continue;
+                    }
+                    match spawn_ffmpeg() {
+                        Ok((next_child, next_out)) => {
+                            if let Ok(mut guard) = ffmpeg_shared.lock() {
+                                if let Some(mut old) = guard.take() {
+                                    let _ = old.kill();
+                                    let _ = old.wait();
+                                }
+                                *guard = Some(next_child);
+                            }
+                            current_stdout = Some(next_out);
+                            continue;
+                        }
+                        Err(_) => {
+                            std::thread::sleep(Duration::from_millis(1_000));
+                            continue;
                         }
                     }
+                };
+
+                let mut read_buf = [0u8; 32 * 1024];
+                let mut acc: Vec<u8> = Vec::with_capacity(128 * 1024);
+                while !stop_flag.load(Ordering::Relaxed) {
+                    if hub.latest_frame_seq() > 0 && !hub.should_capture_frames(VIEWER_IDLE_WINDOW) {
+                        // Pause only the x11grab encoder during idle or heavy 3D forge (never touch Vinegar).
+                        if let Ok(mut guard) = ffmpeg_shared.lock() {
+                            if let Some(mut child) = guard.take() {
+                                let _ = child.kill();
+                                let _ = child.wait();
+                            }
+                        }
+                        break;
+                    }
+                    match pipe.read(&mut read_buf) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => {
+                            acc.extend_from_slice(&read_buf[..n]);
+                            for jpeg in extract_jpeg_frames(&mut acc) {
+                                let frame = StudioFrame {
+                                    seq: 0,
+                                    ts_ms: now_ms(),
+                                    mime: "image/jpeg".to_string(),
+                                    bytes: jpeg,
+                                    width: w,
+                                    height: h,
+                                    source: "x11grab_mjpeg".to_string(),
+                                };
+                                hub.push_frame(frame);
+                            }
+                        }
+                    }
+                }
+            }
+            if let Ok(mut guard) = ffmpeg_shared.lock() {
+                if let Some(mut child) = guard.take() {
+                    let _ = child.kill();
+                    let _ = child.wait();
                 }
             }
         });
@@ -1913,9 +1991,17 @@ pub fn launch_or_attach_live(
         #[cfg(not(target_os = "linux"))]
         let (already_running, detected_display) = (is_vinegar_flatpak_running(), None::<String>);
 
-        // v1.43.0: attach is an explicit opt-in guarded by a fresh-session token.
-        // Anonymous, host-display, or wedged adoption is refused; default is fresh.
+        // v1.43.0: attach is an explicit opt-in guarded by a fresh-session token,
+        // except when explicitly targeting a live non-host private display (e.g. `:110`)
+        // after an OpenRO server restart where the in-memory token was cleared.
         if config.session_mode == StudioSessionMode::Attach {
+            let wedge_detected = manager.state.last_error.as_deref().is_some_and(|e| {
+                handshake_reset_reason(e, 0, MCP_HANDSHAKE_TIMEOUT.as_millis() as u64)
+                    .is_some()
+            });
+            let explicit_private_restart_attach = manager.state.session_token.is_none()
+                && config.display != DEFAULT_EMBED_DISPLAY
+                && !crate::studio_confinement::is_host_display(&config.display);
             let decision = crate::studio_confinement::decide_fresh_session(
                 &crate::studio_confinement::FreshSessionInput {
                     attach_requested: true,
@@ -1923,17 +2009,19 @@ pub fn launch_or_attach_live(
                     session_token: manager.state.session_token.as_deref(),
                     detected_display: detected_display.as_deref(),
                     host_display: None,
-                    wedge_detected: manager.state.last_error.as_deref().is_some_and(|e| {
-                        handshake_reset_reason(e, 0, MCP_HANDSHAKE_TIMEOUT.as_millis() as u64)
-                            .is_some()
-                    }),
+                    wedge_detected,
                 },
             );
             if let Some(reason) = decision.reject_reason {
-                manager.state.fresh_session = true;
-                manager.state.reset_reason = decision.reset_reason;
-                manager.state.last_error = Some(reason.clone());
-                return Err(reason);
+                let allow_restart_adopt = explicit_private_restart_attach
+                    && !wedge_detected
+                    && !reason.contains("host display");
+                if !allow_restart_adopt {
+                    manager.state.fresh_session = true;
+                    manager.state.reset_reason = decision.reset_reason;
+                    manager.state.last_error = Some(reason.clone());
+                    return Err(reason);
+                }
             }
         }
 
@@ -2476,11 +2564,7 @@ pub fn launch_embedded_studio_with_hub(
 /// Never runs `pkill -f` and never terminates an external pre-existing display server.
 pub fn stop_embedded_studio(manager: &mut StudioEmbedManager) -> StudioEmbedState {
     let prev_display = manager.state.display.clone();
-    manager.x11grab_stop.store(true, Ordering::SeqCst);
-    if let Some(mut child) = manager.ffmpeg_child.take() {
-        let _ = child.kill();
-        let _ = child.wait();
-    }
+    stop_owned_ffmpeg_child(manager);
     if let Some(mut child) = manager.studio_child.take() {
         let _ = child.kill();
         let _ = child.wait();
@@ -6458,5 +6542,62 @@ mod v145_tests {
             crate::png_io::decode_rgba(&corrupt).is_ok(),
             "the test must isolate the CRC check, not PNG decoding"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn v153_drop_detaches_studio_without_killing_child_and_x11grab_uses_low_tax_args() {
+        let args = build_x11grab_ffmpeg_args(":110", 1280, 720);
+        let joined = args.join(" ");
+        assert!(joined.contains("-framerate 6"), "{joined}");
+        assert!(joined.contains("-threads 1"), "{joined}");
+        assert!(joined.contains("-q:v 7"), "{joined}");
+
+        let child = Command::new("sh")
+            .args(["-c", "sleep 30"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn dummy sleep child");
+        let pid = child.id();
+
+        let mut mgr = StudioEmbedManager::new();
+        mgr.studio_child = Some(child);
+        drop(mgr);
+
+        // Process must remain alive after StudioEmbedManager::Drop (signed-in Studio survives restart).
+        assert!(
+            std::path::Path::new(&format!("/proc/{pid}")).exists(),
+            "Drop must detach Studio child rather than killing pid {pid}"
+        );
+        // Test hygiene: reap our dummy sleep child via stop_embedded_studio on a helper? No — avoid flatpak kill in unit test, kill exact dummy PID directly.
+        unsafe {
+            let _ = libc_kill_if_alive(pid);
+        }
+    }
+
+    #[cfg(unix)]
+    unsafe fn libc_kill_if_alive(pid: u32) {
+        let _ = Command::new("kill")
+            .args(["-TERM", &pid.to_string()])
+            .status();
+    }
+
+    #[test]
+    fn v153_stream_hub_viewer_window_and_heavy_forge_pause() {
+        let hub = Arc::new(StudioStreamHub::new("live_mcp"));
+        assert!(!hub.should_capture_frames_at(100_000, Duration::from_secs(30)));
+        hub.mark_viewer_active_at(95_000);
+        assert!(hub.should_capture_frames_at(100_000, Duration::from_secs(30)));
+        assert!(!hub.should_capture_frames_at(130_001, Duration::from_secs(30)));
+
+        {
+            let _guard = hub.begin_heavy_forge();
+            assert!(hub.is_heavy_forge_active());
+            assert!(!hub.should_capture_frames_at(100_000, Duration::from_secs(30)));
+        }
+        assert!(!hub.is_heavy_forge_active());
+        assert!(hub.should_capture_frames_at(100_000, Duration::from_secs(30)));
     }
 }

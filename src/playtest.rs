@@ -5073,6 +5073,43 @@ fn parse_luau_numeric_literal(raw: &str) -> Option<f64> {
     clean.parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0)
 }
 
+fn is_economy_config_key(key: &str) -> bool {
+    let low = key.to_ascii_lowercase();
+    low.contains("economymodel")
+        || low.contains("economy_model")
+        || low.contains("economybalance")
+        || low.contains("economy_balance")
+        || low.contains("economyconfig")
+        || low.contains("economy_config")
+        || low.contains("/economy")
+}
+
+fn parse_luau_numeric_array_literal(raw: &str) -> Option<Vec<f64>> {
+    let no_comment = raw.split("--").next().unwrap_or("");
+    let open = no_comment.find('{')?;
+    let close = no_comment[open + 1..].find('}')? + open + 1;
+    let inner = no_comment[open + 1..close].trim();
+    if inner.is_empty() {
+        return None;
+    }
+    let mut vals = Vec::new();
+    for part in inner.split(',') {
+        let item = part.trim();
+        if item.is_empty() {
+            continue;
+        }
+        vals.push(parse_luau_numeric_literal(item)?);
+    }
+    (!vals.is_empty()).then_some(vals)
+}
+
+fn take_preferred_economy_hit(hits: Vec<EconConstHit>) -> Option<EconConstHit> {
+    hits.iter()
+        .find(|h| is_economy_config_key(&h.file))
+        .cloned()
+        .or_else(|| hits.into_iter().next())
+}
+
 fn extract_economy_params(scripts: &std::collections::BTreeMap<String, String>) -> EconParams {
     let mut earn_hits: Vec<EconConstHit> = Vec::new();
     let mut earn_amount_hit: Option<EconConstHit> = None;
@@ -5083,6 +5120,7 @@ fn extract_economy_params(scripts: &std::collections::BTreeMap<String, String>) 
     let mut base_reward_hit: Option<EconConstHit> = None;
     let mut roll_cooldown_hit: Option<EconConstHit> = None;
     let mut price_hits: Vec<EconConstHit> = Vec::new();
+    let mut tier_array_hits: Vec<Vec<EconConstHit>> = Vec::new();
     let mut rebirth_cost_hits: Vec<EconConstHit> = Vec::new();
     let mut rebirth_floor_hit: Option<EconConstHit> = None;
     let mut rebirth_mult_hits: Vec<EconConstHit> = Vec::new();
@@ -5111,8 +5149,31 @@ fn extract_economy_params(scripts: &std::collections::BTreeMap<String, String>) 
             if sym.is_empty() || !sym.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
                 continue;
             }
-            let Some(val) = parse_luau_numeric_literal(rhs) else { continue };
             let low = sym.to_ascii_lowercase();
+            if low == "tierprices"
+                || low == "tier_prices"
+                || low == "tiercosts"
+                || low == "tier_costs"
+                || low == "pricetiers"
+                || low == "price_tiers"
+            {
+                if let Some(vals) = parse_luau_numeric_array_literal(rhs) {
+                    let hits = vals
+                        .into_iter()
+                        .map(|val| EconConstHit {
+                            file: file.clone(),
+                            place_path: place_path.clone(),
+                            line: idx + 1,
+                            symbol: sym.to_string(),
+                            value: val,
+                            is_per_sec: false,
+                        })
+                        .collect();
+                    tier_array_hits.push(hits);
+                }
+                continue;
+            }
+            let Some(val) = parse_luau_numeric_literal(rhs) else { continue };
             let make_hit = |is_per_sec: bool| EconConstHit {
                 file: file.clone(),
                 place_path: place_path.clone(),
@@ -5209,7 +5270,7 @@ fn extract_economy_params(scripts: &std::collections::BTreeMap<String, String>) 
         }
     }
 
-    let (earn_hit, earn_per_min) = if let Some(h) = earn_hits.into_iter().next() {
+    let (earn_hit, earn_per_min) = if let Some(h) = take_preferred_economy_hit(earn_hits) {
         let rate = if h.is_per_sec { h.value * 60.0 } else { h.value };
         (Some(h), rate)
     } else if let Some(amt) = earn_amount_hit {
@@ -5235,6 +5296,24 @@ fn extract_economy_params(scripts: &std::collections::BTreeMap<String, String>) 
     };
     let earn_per_min = earn_per_min.max(0.5);
 
+    if let Some(preferred_tiers) = tier_array_hits
+        .iter()
+        .find(|group| group.first().is_some_and(|h| is_economy_config_key(&h.file)))
+        .cloned()
+        .or_else(|| tier_array_hits.into_iter().next())
+    {
+        price_hits = preferred_tiers;
+    } else {
+        let econ_prices: Vec<EconConstHit> = price_hits
+            .iter()
+            .filter(|h| is_economy_config_key(&h.file))
+            .cloned()
+            .collect();
+        if !econ_prices.is_empty() {
+            price_hits = econ_prices;
+        }
+    }
+
     price_hits.sort_by(|a, b| a.value.partial_cmp(&b.value).unwrap_or(std::cmp::Ordering::Equal));
     let mut prices: Vec<f64> = if price_hits.is_empty() {
         vec![100.0, 350.0, 900.0, 2200.0]
@@ -5252,7 +5331,7 @@ fn extract_economy_params(scripts: &std::collections::BTreeMap<String, String>) 
     prices.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     let max_price = *prices.last().unwrap_or(&2200.0);
 
-    let rebirth_hit = rebirth_cost_hits.into_iter().next();
+    let rebirth_hit = take_preferred_economy_hit(rebirth_cost_hits);
     let rebirth_cost = rebirth_hit
         .as_ref()
         .map(|h| h.value)
@@ -5267,14 +5346,14 @@ fn extract_economy_params(scripts: &std::collections::BTreeMap<String, String>) 
             }
         });
 
-    let rebirth_mult_hit = rebirth_mult_hits.into_iter().next();
+    let rebirth_mult_hit = take_preferred_economy_hit(rebirth_mult_hits);
     let rebirth_mult = rebirth_mult_hit
         .as_ref()
         .map(|h| h.value)
         .unwrap_or(1.5)
         .clamp(1.0, 100.0);
 
-    let gamepass_hit = gp_hits.into_iter().next();
+    let gamepass_hit = take_preferred_economy_hit(gp_hits);
     let gamepass_mult = gamepass_hit
         .as_ref()
         .map(|h| h.value)
@@ -5542,7 +5621,7 @@ pub fn evaluate_economy_sim(
     // Build deterministic balanced target constants & projected after-curve preview
     let target_earn = if fast_exhaustion {
         (max_price / 18.0).clamp(15.0, 250.0).round()
-    } else if paywall_dead_end && p.earn_per_min < 25.0 {
+    } else if paywall_dead_end && (p.earn_per_min < 25.0 || max_price > p.earn_per_min * 50.0) {
         (max_price / 18.0).max(40.0).round()
     } else {
         p.earn_per_min.round()
@@ -5619,13 +5698,20 @@ pub fn evaluate_economy_sim(
         }
     }
     if suggestions.is_empty() && !issues.is_empty() {
-        suggestions.push(json!({
-            "symbol": "RebirthCost",
-            "before": p.rebirth_cost,
-            "after": target_rebirth_cost,
-            "file": def_file,
-            "line": 1,
-        }));
+        let fallback_rebirth = if (p.rebirth_cost - target_rebirth_cost).abs() > 1.0 {
+            target_rebirth_cost
+        } else {
+            (target_earn * 12.0).round().max(300.0)
+        };
+        if (p.rebirth_cost - fallback_rebirth).abs() > 1.0 {
+            suggestions.push(json!({
+                "symbol": "RebirthCost",
+                "before": p.rebirth_cost,
+                "after": fallback_rebirth,
+                "file": def_file,
+                "line": 1,
+            }));
+        }
     }
 
     let diff_preview = format!(
@@ -5705,12 +5791,24 @@ fn apply_economy_suggestions_to_map(
                 .map(|ln| {
                     let tr = ln.trim();
                     if !tr.starts_with("--") && tr.contains('=') {
-                        if let Some((lhs, _)) = tr.split_once('=') {
+                        if let Some((lhs, rhs)) = tr.split_once('=') {
                             let lhs_sym = lhs.trim().trim_start_matches("local ").trim().rsplit('.').next().unwrap_or("").trim();
                             if lhs_sym == sym {
-                                changed = true;
-                                let prefix = ln.split('=').next().unwrap_or(lhs);
-                                return format!("{prefix}= {val_str}");
+                                let rhs_code = rhs.split("--").next().unwrap_or(rhs).trim();
+                                let suffix = if rhs_code.ends_with(',') {
+                                    ","
+                                } else if rhs_code.ends_with(';') {
+                                    ";"
+                                } else {
+                                    ""
+                                };
+                                let same_val = parse_luau_numeric_literal(rhs)
+                                    .is_some_and(|old| (old - after_val).abs() <= 1e-6);
+                                if !same_val {
+                                    changed = true;
+                                    let prefix = ln.split('=').next().unwrap_or(lhs);
+                                    return format!("{prefix}= {val_str}{suffix}");
+                                }
                             }
                         }
                     }
@@ -9375,5 +9473,73 @@ mod tests {
             capture < stop,
             "direct X11 capture must run BEFORE start_stop_play(stop)"
         );
+    }
+
+    #[test]
+    fn v153_economy_sim_prefers_tier_prices_array_and_avoids_noop_patches() {
+        let mut scripts = std::collections::BTreeMap::new();
+        scripts.insert(
+            "src/monetization/EconomyModel.luau".to_string(),
+            r#"--!strict
+local EconomyModel = {}
+EconomyModel.CONSTANTS = {
+	EarnPerMin = 80,
+	RebirthCost = 1280,
+	RebirthMult = 1.5,
+	MaxGamePassMult = 2.0,
+	TierPrices = { 200, 480, 880, 1200 },
+} :: EconomyConstants
+return EconomyModel
+"#
+            .to_string(),
+        );
+        scripts.insert(
+            "src/shared/ShopCatalog.luau".to_string(),
+            "return {\n\t{\n\t\tid = \"pick_1\",\n\t\tcost = 0,\n\t},\n\t{\n\t\tid = \"pick_7\",\n\t\tcost = 220000,\n\t},\n}\n"
+                .to_string(),
+        );
+        scripts.insert(
+            "src/shared/RebirthConfig.luau".to_string(),
+            "return {\n\t{\n\t\tlevel = 1,\n\t\tcostCash = 2500,\n\t},\n\t{\n\t\tlevel = 5,\n\t\tcostCash = 1000000,\n\t},\n}\n"
+                .to_string(),
+        );
+
+        let rep = evaluate_economy_sim(&scripts, &json!({}));
+        assert_eq!(rep["balanced"], json!(true), "TierPrices economy should pass: {rep}");
+        assert_eq!(rep["blocker_count"], json!(0), "unexpected blockers: {rep}");
+        assert_eq!(rep["constants"]["min_price"], json!(200.0));
+        assert_eq!(rep["constants"]["max_price"], json!(1200.0));
+        assert_eq!(rep["constants"]["tiers_count"], json!(4));
+
+        // Unbalanced economy without TierPrices (late-game 1_000_000 price vs 80/min earn):
+        // suggestions must not emit a no-op 1280 -> 1280 patch, and apply must change values.
+        let mut bad_scripts = scripts.clone();
+        bad_scripts.insert(
+            "src/monetization/EconomyModel.luau".to_string(),
+            r#"--!strict
+local EconomyModel = {}
+EconomyModel.CONSTANTS = {
+	EarnPerMin = 80,
+	RebirthCost = 1280,
+	RebirthMult = 1.5,
+	MaxGamePassMult = 2.0,
+}
+return EconomyModel
+"#
+            .to_string(),
+        );
+        let bad_rep = evaluate_economy_sim(&bad_scripts, &json!({}));
+        assert_eq!(bad_rep["balanced"], json!(false));
+        let patches = bad_rep["suggestion"]["patches"].as_array().unwrap();
+        assert!(!patches.is_empty(), "expected non-empty patches: {bad_rep}");
+        for p in patches {
+            let b = p["before"].as_f64().unwrap();
+            let a = p["after"].as_f64().unwrap();
+            assert!((b - a).abs() > 0.1, "must never emit a no-op patch: {p}");
+        }
+        let (modified, fixed) = apply_economy_suggestions_to_map(&mut bad_scripts, &bad_rep, true);
+        assert!(fixed > 0 && !modified.is_empty(), "apply must modify script");
+        let after_rep = evaluate_economy_sim(&bad_scripts, &json!({}));
+        assert_eq!(after_rep["balanced"], json!(true), "after apply must balance: {after_rep}");
     }
 }

@@ -1499,6 +1499,7 @@ pub fn ensure_agent_hooks(shared: &Arc<Shared>, agent: &mut Agent) {
             let project_id = resolve_agent_project_id(&srv, args, "asset_forge_autoproduce")?;
             let dir = resolve_project_dir(&srv, &project_id)
                 .ok_or_else(|| format!("unknown project '{project_id}'"))?;
+            let _forge_pause = srv.studio_stream.begin_heavy_forge();
             static FORGE_MGR: std::sync::OnceLock<
                 std::sync::Mutex<crate::asset_forge::ForgeManager>,
             > = std::sync::OnceLock::new();
@@ -1565,6 +1566,13 @@ pub fn ensure_agent_hooks(shared: &Arc<Shared>, agent: &mut Agent) {
         let srv = Arc::clone(shared);
         agent.hooks.opencloud_status = Some(Arc::new(move |args| {
             invoke_opencloud_tool(&srv, "GET", "/api/opencloud", args)
+        }));
+    }
+    if agent.hooks.opencloud_luau_execute.is_none() {
+        let srv = Arc::clone(shared);
+        agent.hooks.opencloud_luau_execute = Some(Arc::new(move |args| {
+            let pid = resolve_agent_project_id(&srv, args, "opencloud_luau_execute")?;
+            invoke_opencloud_tool(&srv, "POST", &format!("/api/projects/{pid}/opencloud/luau-exec"), args)
         }));
     }
     if agent.hooks.creator_hub_status.is_none() {
@@ -2096,6 +2104,7 @@ fn handle(
         if req.method == "GET" && path == "/api/studio/stream.mjpg" {
             TL_KEEP_ALIVE.set(false);
             drop(slot_opt.take());
+            shared.studio_stream.mark_viewer_active();
             if shared.studio_stream.active_subscribers() >= crate::studio_stream::MAX_STUDIO_SSE_CLIENTS {
                 respond_err(&mut stream, "503 Service Unavailable", "Too many live Studio viewport streams are open right now. Close an extra tab and retry.");
                 return Ok(());
@@ -2523,6 +2532,7 @@ fn handle(
             respond_json(&mut stream, "200 OK", &snap);
         }
         ("GET", "/api/studio/frame") => {
+            shared.studio_stream.mark_viewer_active();
             match shared.studio_stream.latest_frame() {
                 Some(frame) => {
                     let extra = format!("X-Frame-Seq: {}\r\n", frame.seq);
@@ -6298,13 +6308,16 @@ fn try_route_opencloud_assets(
                 || path.ends_with("/universe")
                 || path.contains("/liveops/")
                 || path.ends_with("/liveops")
+                || path.ends_with("/opencloud/luau-exec")
                 || path.ends_with("/creator-hub/setup")
                 || path.ends_with("/creator-hub/configure")));
     if !is_candidate {
         return false;
     }
-    if (path.contains("/liveops/") || path.ends_with("/liveops")) && !host_allowed(&req.host, &[]) {
-        respond_err(stream, "403 Forbidden", "live-ops control plane endpoints are only allowed from this machine (loopback)");
+    if (path.contains("/liveops/") || path.ends_with("/liveops") || path.ends_with("/opencloud/luau-exec"))
+        && !host_allowed(&req.host, &[])
+    {
+        respond_err(stream, "403 Forbidden", "Open Cloud / live-ops execution endpoints are only allowed from this machine (loopback)");
         return true;
     }
     let mut body: Value = if req.body.is_empty() {
@@ -7233,7 +7246,9 @@ fn spawn_mcp_screen_capture_pump(shared: Arc<Shared>, stop_flag: Arc<AtomicBool>
                 }
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }
-            if shared.studio_stream.active_subscribers() == 0
+            if !shared
+                .studio_stream
+                .should_capture_frames(std::time::Duration::from_secs(30))
                 || shared.busy.load(Ordering::SeqCst) > 0
             {
                 continue;

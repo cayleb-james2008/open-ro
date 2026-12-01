@@ -15,6 +15,7 @@ import { AnimatePresence, LayoutGroup, LazyMotion, MotionConfig, domMax, m, useR
 import { Toaster, toast } from "sonner";
 import { Drawer } from "vaul";
 import {
+  ArrowDown,
   Check,
   ChevronDown,
   ArrowLeftRight,
@@ -713,6 +714,18 @@ export function App() {
   const wasMenuOpenRef = useRef(false);
   const showUpdateRef = useRef<HTMLButtonElement>(null);
   const threadRef = useRef<HTMLDivElement>(null);
+  const [threadScrolledUp, setThreadScrolledUp] = useState(false);
+  const onThreadScroll = useCallback(() => {
+    const el = threadRef.current;
+    if (!el) return;
+    const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setThreadScrolledUp(distFromBottom > 80);
+  }, []);
+  const scrollThreadToBottom = useCallback(() => {
+    const el = threadRef.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+  }, []);
   const placeRef = useRef<Place | null | "error">(place);
   placeRef.current = place;
   const projectWorkspaceRef = useRef<WorkspaceBundle | null>(projectWorkspace);
@@ -3761,12 +3774,21 @@ export function App() {
       <div
         id="thread"
         ref={threadRef}
+        onScroll={onThreadScroll}
         className="flex min-h-0 flex-1 flex-col overflow-y-auto"
       >
         {/* Chat Header */}
         <div className="sticky top-0 z-10 flex h-12 flex-none items-center justify-between gap-2 bg-canvas px-4 max-md:px-2">
           <div className="flex min-w-0 items-center gap-2">
             <MessageSquare className="size-4 shrink-0 text-blue" strokeWidth={1.5} aria-hidden />
+            {(ship.activeId || shell.gameName) && (
+              <>
+                <span className="max-w-[14rem] truncate text-xs text-ink-3 max-sm:hidden">
+                  {ship.activeId || shell.gameName}
+                </span>
+                <span aria-hidden className="text-xs text-ink-3 max-sm:hidden">/</span>
+              </>
+            )}
             <h2 className="truncate text-sm font-medium text-ink" title={activeTitle}>
               {activeTitle}
             </h2>
@@ -3909,6 +3931,7 @@ export function App() {
               latestFileDiffs={latestFileDiffs}
               proposals={proposals}
               projectId={ship.activeId}
+              updatedAtMs={place && place !== "error" ? (place as { updated_at?: number }).updated_at ?? null : null}
               onPrefillPrompt={(p) => {
                 setText(p);
                 inputRef.current?.focus();
@@ -3930,7 +3953,9 @@ export function App() {
         {swarmBoard && (
           <TeamCard
             snapshot={swarmBoard}
+            fileDiffs={latestFileDiffs}
             toolAcquire={toolAcquire}
+            onOpenScriptDiff={(p) => handleOpenScriptInCodeDiff(p)}
             onOpen={() => {
               setCenterTab("swarm");
               setRightDockCollapsed(false);
@@ -3947,6 +3972,20 @@ export function App() {
 
         {/* Sticky Composer Footer */}
         <div className="sticky bottom-0 z-10 mt-auto w-full flex-none bg-canvas">
+          {threadScrolledUp && (
+            <div className="pointer-events-none absolute right-4 bottom-full z-20 mb-2 flex justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                size="icon-sm"
+                onClick={scrollThreadToBottom}
+                aria-label="Jump to latest messages"
+                className="pointer-events-auto rounded-full bg-surface text-ink shadow-lift hover:bg-board max-md:size-11"
+              >
+                <ArrowDown className="size-4" strokeWidth={1.75} aria-hidden />
+              </Button>
+            </div>
+          )}
           {/* Background Plan-Execute Run Queue & Checkpoints */}
           {!isBrowserEngine && (
             <AgentRunsPanel

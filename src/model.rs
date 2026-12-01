@@ -994,6 +994,7 @@ impl ModelClient {
         }
         let bin = self.agy_bin.clone().unwrap_or_else(agy_bin);
         let _ = std::fs::create_dir_all(&self.agy_dir);
+        let abs_agy_dir = std::fs::canonicalize(&self.agy_dir).unwrap_or_else(|_| self.agy_dir.clone());
         let prompt = flatten_messages(messages);
         let mut child = Command::new(&bin)
             .arg("-p")
@@ -1005,7 +1006,8 @@ impl ModelClient {
             .arg("--disable-slash-commands")
             .arg("--settings")
             .arg(AGY_DENY_SETTINGS)
-            .current_dir(&self.agy_dir)
+            .current_dir(&abs_agy_dir)
+            .env("PWD", &abs_agy_dir)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -1215,6 +1217,7 @@ impl ModelClient {
             while !prompt.is_char_boundary(prompt.len()) { prompt.pop(); }
             prompt.push_str("\n[older turns trimmed to fit]");
         }
+        let abs_oc_dir = std::fs::canonicalize(&self.oc_dir).unwrap_or_else(|_| self.oc_dir.clone());
         let mut child = Command::new(&bin)
             // v1.53.0: a private OpenCode server per turn. The shared background service
             // resolves agents against its own project registry and intermittently answered
@@ -1226,7 +1229,8 @@ impl ModelClient {
             .arg("--format").arg("json")
             .arg("--archived")
             .arg(prompt)
-            .current_dir(&self.oc_dir)
+            .current_dir(&abs_oc_dir)
+            .env("PWD", &abs_oc_dir)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -1475,5 +1479,37 @@ mod tests {
         }
         assert!(!flat_cap.contains("CAP_MARK_01"), "turn 1 (>8 turns old) should compact");
         assert!(!flat_cap.contains("CAP_MARK_02"), "turn 2 (>8 turns old) should compact");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn opencode_cli_sets_child_pwd_to_canonical_oc_dir() {
+        use std::os::unix::fs::PermissionsExt;
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("openro-oc-pwd-{nonce}"));
+        let oc_dir = root.join("opencode-cli");
+        std::fs::create_dir_all(&oc_dir).unwrap();
+        let bin = root.join("fake-opencode.sh");
+        std::fs::write(
+            &bin,
+            "#!/bin/sh\nprintf '{\"type\":\"text\",\"part\":{\"text\":\"PWD=%s\"}}\\n' \"$PWD\"\n",
+        )
+        .unwrap();
+        let mut perms = std::fs::metadata(&bin).unwrap().permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&bin, perms).unwrap();
+
+        let mut client = ModelClient::opencode_cli("openai/gpt-5".to_string(), "high");
+        client.oc_bin = Some(bin);
+        client.oc_dir = oc_dir.clone();
+        let reply = client
+            .chat_opencode_cli(&[json!({"role": "user", "content": "hi"})])
+            .expect("fake opencode reply");
+        let expected = std::fs::canonicalize(&oc_dir).unwrap_or(oc_dir);
+        assert_eq!(reply, format!("PWD={}", expected.display()));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -266,7 +266,7 @@ RESEARCH, ART, 3D, AUDIO & UPLOAD TOOLS:\n\
 - {{\"tool\": \"music_search\", \"args\": {{\"genre\": \"jazz-rap|lofi|trap|carti-type-beat|pluggnb|anime-hiphop|synthwave\", \"query\": \"...?\", \"limit\": 10}}}} / {{\"tool\": \"music_import\", \"args\": {{\"url\": \"https://www.youtube.com/watch?v=<id>\", \"genre\": \"lofi\", \"out_name\": \"lobby_music\", \"max_duration_s\": 90}}}} sources copyright-free YouTube background music (zero dubstep) and masters a loop-ready 44.1kHz mono WAV + .source.json credit receipt in assets/audio/; use this for BGM instead of synthesized/oscillator music\n\
 - {{\"tool\": \"adapter_list\", \"args\": {{\"capability\": \"image_gen|reference_search|mesh_gen|audio_gen|custom\"}}}} lists installed CLI/HTTP tool adapters and availability\n\
 - {{\"tool\": \"adapter_invoke\", \"args\": {{\"capability\": \"...\", \"adapter_id\": \"...?\", \"params\": {{...}}}}}} runs an installed CLI/HTTP adapter (or capability priority chain)\n\
-- {{\"tool\": \"opencloud_status\", \"args\": {{}}}} / {{\"tool\": \"creator_hub_status\", \"args\": {{\"check_login\": true, \"save_creator\": true}}}} checks Open Cloud key/creator & open loopback Chromium Creator Hub status\n\
+- {{\"tool\": \"opencloud_status\", \"args\": {{}}}} / {{\"tool\": \"opencloud_luau_execute\", \"args\": {{\"script\": \"return 1+1\", \"timeout_secs\": 30}}}} / {{\"tool\": \"creator_hub_status\", \"args\": {{\"check_login\": true, \"save_creator\": true}}}} checks Open Cloud key/creator, runs Open Cloud v2 Luau execution (default dev check when linked; returns graceful sandbox_playtest fallback when unlinked), and inspects loopback Chromium Creator Hub status\n\
 - {{\"tool\": \"creator_hub_setup\", \"args\": {{\"ensure_experience\": true}}}} / {{\"tool\": \"creator_hub_configure\", \"args\": {{\"private_servers\": {{\"enabled\": true, \"price_robux\": 0}}}}}} automates Creator Hub via loopback CDP (stops cleanly on `action_required` — never bypass login/2FA/CAPTCHA)\n\
 - {{\"tool\": \"assets_authorise\", \"args\": {{\"paths\": [\"art/cards/**\"]}}}} / {{\"tool\": \"assets_upload\", \"args\": {{\"paths\": [...], \"max_audio_uploads\": 5}}}} / {{\"tool\": \"assets_moderation_poll\", \"args\": {{}}}} / {{\"tool\": \"assets_codegen\", \"args\": {{\"studio_local_fallback\": true}}}} authorises, uploads, polls Open Cloud moderation (auto-resolving Decal imageAssetId + regenerating `AssetIds.luau`), and generates `src/shared/AssetIds.luau`\n\
 - {{\"tool\": \"products_sync\", \"args\": {{}}}} / {{\"tool\": \"products_codegen\", \"args\": {{}}}} syncs approved Game Passes/Dev Products and generates `src/shared/ProductIds.luau`\n\
@@ -314,7 +314,8 @@ PROJECT FILE & BUILD TOOLS:\n\
 - project_check {{}} / project_symbols {{path?}} / project_typecheck {{}} / project_run_lune {{script}} / sandbox_playtest {{timeout_secs,journey?}} / project_build {{engine}}\n\
 - project_scene_get {{}} / project_scene_mutate {{ops}} (upsert|delete|duplicate|reparent|set_lighting|set_terrain|undo|redo; class_name: Part|Model|MeshPart|PointLight|SpotLight|SurfaceLight|ParticleEmitter|Sound|SurfaceAppearance)\n\
 - gui_save {{slug,doc|preset}} / gui_compile {{slug}} / project_sync {{prune}} / project_sync_pull {{strategy}} / project_playtest {{sync_first,suite}}\n\n\
-Studio-Native First & LIVE CUA TOOLS:\n\
+Studio-Native & Open-Cloud-First Low-Host-Tax Dev Default:\n\
+- Default to Open Cloud (`opencloud_luau_execute`, `assets_upload`, `project_publish`) + lightweight local CLI checks (`project_check`, `project_build`, `sandbox_playtest`). Launch heavy local Studio/Sober strictly on-demand for visual captures (`studio_verify_ui_craft`, `studio_verify_device`, `studio_verify_audio`).\n\
 - Push Luau/ScreenGui/instances to Studio via MCP/Rojo (`project_sync`, `execute_luau`, `multi_edit`, `project_scene_mutate`, `gui_compile`). Use `studio_cua_*` for native Studio UI outside MCP; local adapters (`chatgpt-browser-cli`, `blender-cycles-cli`, `rust-synth-builtin`, `adapter_invoke`) for external assets.\n\
 - CUA & Bridge: studio_cua_screenshot/studio_cua_mouse/studio_cua_keyboard/studio_cua_window, studio_stage_content, studio_verify_device {{profile}}, studio_verify_audio, studio_verify_ui_craft {{offline}}\n\n\
 RESEARCH, ART, 3D, AUDIO & UPLOAD TOOLS:\n\
@@ -323,7 +324,7 @@ RESEARCH, ART, 3D, AUDIO & UPLOAD TOOLS:\n\
 - art_generate {{prompt,out_path,references}} (ChatGPT default; never Higgsfield) / image_process {{input,output,ops}} / art_pack_card {{card_id}}\n\
 - ui_kit_presets {{}} / ui_kit_generate {{layout,skin,sheet}} (UI Craft (10 Rules): panels_sheet+cartoon_icons_sheet+card_borders_sheet; >=70% sliced PNGs w/ BackgroundTransparency=1; studio_verify_ui_craft)\n\
 - mesh_generate {{name,description,script}} / blender_build_map {{preset:\"arcane-dungeon-sanctum\"}} / audio_generate {{name,preset,recipe,duration_ms}} / sfx_pack_list|install|search|use / music_search|import / adapter_list|invoke\n\
-- opencloud_status / creator_hub_status / creator_hub_setup / creator_hub_configure / assets_authorise / assets_upload / assets_moderation_poll / assets_codegen / products_sync / products_codegen / universe_get / universe_set\n\
+- opencloud_status / opencloud_luau_execute / creator_hub_status / creator_hub_setup / creator_hub_configure / assets_authorise / assets_upload / assets_moderation_poll / assets_codegen / products_sync / products_codegen / universe_get / universe_set\n\
 - liveops_datastore_list / liveops_datastore_get / liveops_datastore_set {{confirm:true}} / liveops_messaging_publish {{confirm:true}} / liveops_remote_config_push / liveops_telemetry_codegen / liveops_telemetry_sync / liveops_telemetry_summary / project_publish {{versionType:\"Saved\"}} (Published needs confirm:true)\n\n\
 STUDY & EVIDENCE (Study -> Build -> Check -> Refine):\n\
 - evidence_record {{summary,confidence,kind,source}} / evidence_list / unknown_add / unknowns_list / unknown_update {{id,expected_revision,status,resolution,evidence_for}} / mechanics_check {{path,strict?}} / study_status {{}}\n\n\
@@ -564,6 +565,7 @@ pub struct AgentHooks {
     pub music_import: Option<HookFn>,
     pub assets_upload: Option<HookFn>,
     pub opencloud_status: Option<HookFn>,
+    pub opencloud_luau_execute: Option<HookFn>,
     pub creator_hub_status: Option<HookFn>,
     pub creator_hub_setup: Option<HookFn>,
     pub creator_hub_configure: Option<HookFn>,
@@ -5196,6 +5198,17 @@ impl Agent {
                 let text = res.to_string();
                 transcript.push(format!("tool opencloud_status -> {text}"));
                 Ok(format!("tool_result: opencloud_status: {text}"))
+            }
+            "opencloud_luau_execute" => {
+                let res = if let Some(hook) = &self.hooks.opencloud_luau_execute {
+                    hook(args)?
+                } else {
+                    let _ = self.require_project_root()?;
+                    self.invoke_opencloud_local("POST", "/api/projects/_active/opencloud/luau-exec", "", args)?
+                };
+                let text = res.to_string();
+                transcript.push(format!("tool opencloud_luau_execute -> {text}"));
+                Ok(format!("tool_result: opencloud_luau_execute: {text}"))
             }
             "creator_hub_status" => {
                 let res = if let Some(hook) = &self.hooks.creator_hub_status {

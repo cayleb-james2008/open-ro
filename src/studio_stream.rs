@@ -224,6 +224,20 @@ pub struct StudioStreamHub {
     next_frame_seq: AtomicU64,
     next_stream_seq: AtomicU64,
     active_clients: AtomicUsize,
+    last_viewer_ms: AtomicU64,
+    forge_active_count: AtomicUsize,
+}
+
+/// RAII guard pausing background viewport frame capture during heavy 3D GPU forge work.
+pub struct ForgePauseGuard {
+    hub: Arc<StudioStreamHub>,
+}
+
+impl Drop for ForgePauseGuard {
+    fn drop(&mut self) {
+        self.hub.forge_active_count.fetch_sub(1, Ordering::SeqCst);
+        self.hub.notify.notify_all();
+    }
 }
 
 /// Subscription handle holding one of the `MAX_STUDIO_SSE_CLIENTS` slots (released on `Drop`).
@@ -324,7 +338,52 @@ impl StudioStreamHub {
             next_frame_seq: AtomicU64::new(1),
             next_stream_seq: AtomicU64::new(1),
             active_clients: AtomicUsize::new(0),
+            last_viewer_ms: AtomicU64::new(0),
+            forge_active_count: AtomicUsize::new(0),
         }
+    }
+
+    /// Record a Studio viewport viewer heartbeat (e.g. `/api/studio/stream.mjpg` or `/api/studio/frame`).
+    pub fn mark_viewer_active(&self) {
+        self.mark_viewer_active_at(now_ms());
+    }
+
+    pub fn mark_viewer_active_at(&self, ts_ms: u64) {
+        self.last_viewer_ms.store(ts_ms, Ordering::Relaxed);
+        self.notify.notify_all();
+    }
+
+    pub fn has_active_viewer(&self, window: Duration) -> bool {
+        self.has_active_viewer_at(now_ms(), window)
+    }
+
+    pub fn has_active_viewer_at(&self, now_ms_val: u64, window: Duration) -> bool {
+        if self.active_subscribers() > 0 {
+            return true;
+        }
+        let last = self.last_viewer_ms.load(Ordering::Relaxed);
+        last > 0 && now_ms_val.saturating_sub(last) <= window.as_millis() as u64
+    }
+
+    /// Pause passive Studio frame capture while a heavy 3D GPU forge is running.
+    pub fn begin_heavy_forge(self: &Arc<Self>) -> ForgePauseGuard {
+        self.forge_active_count.fetch_add(1, Ordering::SeqCst);
+        self.notify.notify_all();
+        ForgePauseGuard {
+            hub: Arc::clone(self),
+        }
+    }
+
+    pub fn is_heavy_forge_active(&self) -> bool {
+        self.forge_active_count.load(Ordering::Relaxed) > 0
+    }
+
+    pub fn should_capture_frames(&self, window: Duration) -> bool {
+        self.should_capture_frames_at(now_ms(), window)
+    }
+
+    pub fn should_capture_frames_at(&self, now_ms_val: u64, window: Duration) -> bool {
+        !self.is_heavy_forge_active() && self.has_active_viewer_at(now_ms_val, window)
     }
 
     pub fn set_studio_mode(&self, mode: impl Into<String>) {
@@ -617,6 +676,7 @@ impl StudioStreamHub {
         last_event_id: u64,
     ) -> Result<(), String> {
         let mut sub = self.subscribe(last_event_id)?;
+        self.mark_viewer_active();
 
         let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
         let _ = stream.set_nodelay(true);
@@ -705,6 +765,7 @@ impl StudioStreamHub {
         max_frames: Option<usize>,
     ) -> Result<(), String> {
         let _sub = self.subscribe(0)?;
+        self.mark_viewer_active();
         let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
         let _ = stream.set_nodelay(true);
 
@@ -779,6 +840,7 @@ impl StudioStreamHub {
 
             if let Some(frame) = next_frame {
                 idle_waits = 0;
+                self.mark_viewer_active();
                 if !write_part(&mut stream, &frame) {
                     return Ok(());
                 }

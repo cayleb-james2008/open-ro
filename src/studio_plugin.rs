@@ -1280,6 +1280,7 @@ local function applyProperties(inst: Instance, props: { [string]: any }?)
 	end
 	for k, v in pairs(props) do
 		pcall(function()
+			local anyInst: any = inst
 			if k == "Attributes" and type(v) == "table" then
 				for ak, av in pairs(v) do
 					inst:SetAttribute(tostring(ak), av)
@@ -1289,14 +1290,14 @@ local function applyProperties(inst: Instance, props: { [string]: any }?)
 				if type(cf) == "table" and type(cf.position) == "table" and type(cf.orientation) == "table" then
 					local p = cf.position
 					local o = cf.orientation
-					(inst :: any).CFrame = CFrame.new(
+					anyInst.CFrame = CFrame.new(
 						tonumber(p[1]) or 0, tonumber(p[2]) or 0, tonumber(p[3]) or 0,
 						tonumber(o[1][1]) or 1, tonumber(o[1][2]) or 0, tonumber(o[1][3]) or 0,
 						tonumber(o[2][1]) or 0, tonumber(o[2][2]) or 1, tonumber(o[2][3]) or 0,
 						tonumber(o[3][1]) or 0, tonumber(o[3][2]) or 0, tonumber(o[3][3]) or 1
 					)
 				elseif #cf >= 12 then
-					(inst :: any).CFrame = CFrame.new(
+					anyInst.CFrame = CFrame.new(
 						tonumber(cf[1]) or 0, tonumber(cf[2]) or 0, tonumber(cf[3]) or 0,
 						tonumber(cf[4]) or 1, tonumber(cf[5]) or 0, tonumber(cf[6]) or 0,
 						tonumber(cf[7]) or 0, tonumber(cf[8]) or 1, tonumber(cf[9]) or 0,
@@ -1304,18 +1305,18 @@ local function applyProperties(inst: Instance, props: { [string]: any }?)
 					)
 				end
 			elseif (k == "Position" or k == "Size") and type(v) == "table" and #v >= 3 then
-				(inst :: any)[k] = Vector3.new(tonumber(v[1]) or 0, tonumber(v[2]) or 0, tonumber(v[3]) or 0)
+				anyInst[k] = Vector3.new(tonumber(v[1]) or 0, tonumber(v[2]) or 0, tonumber(v[3]) or 0)
 			elseif k == "Color" and type(v) == "table" and #v >= 3 then
-				(inst :: any).Color = Color3.fromRGB(tonumber(v[1]) or 128, tonumber(v[2]) or 128, tonumber(v[3]) or 128)
+				anyInst.Color = Color3.fromRGB(tonumber(v[1]) or 128, tonumber(v[2]) or 128, tonumber(v[3]) or 128)
 			elseif k == "Color" and type(v) == "string" and string.sub(v, 1, 1) == "#" and #v == 7 then
-				(inst :: any).Color = Color3.fromHex(v)
+				anyInst.Color = Color3.fromHex(v)
 			elseif k == "Material" and type(v) == "string" then
 				local mat = (Enum.Material :: any)[v]
 				if mat then
-					(inst :: any).Material = mat
+					anyInst.Material = mat
 				end
 			else
-				(inst :: any)[k] = v
+				anyInst[k] = v
 			end
 		end)
 	end
@@ -1418,7 +1419,8 @@ local function handleCommand(tool: string, args: { [string]: any }): (boolean, a
 			created.Parent = parentInst
 			target = created
 		end
-		(target :: any).Source = source
+		local anyTarget: any = target
+		anyTarget.Source = source
 		pcall(function()
 			ChangeHistoryService:SetWaypoint("OpenRO edit")
 		end)
@@ -1694,5 +1696,21 @@ mod tests {
         let st = bridge.status_json();
         assert_eq!(st["connected"], json!(true));
         assert_eq!(st["selection"], json!(["ServerScriptService.Main"]));
+    }
+
+    #[test]
+    fn companion_plugin_has_no_ambiguous_leading_paren_statements() {
+        let lua = render_companion_lua(18837, "abcdef0123456789abcdef0123456789");
+        for (idx, line) in lua.lines().enumerate() {
+            let trimmed = line.trim_start();
+            assert!(
+                !trimmed.starts_with('('),
+                "OpenRoCompanion.lua line {} starts with '(' (ambiguous Luau statement syntax): {}",
+                idx + 1,
+                trimmed
+            );
+        }
+        assert!(lua.contains("anyInst.CFrame = CFrame.new("));
+        assert!(lua.contains("anyTarget.Source = source"));
     }
 }

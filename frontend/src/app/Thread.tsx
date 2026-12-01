@@ -1,10 +1,12 @@
-import { memo, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   Box,
   Check,
   ChevronDown,
+  ChevronRight,
   Circle,
+  Copy,
   FileCode,
   FileDiff,
   GitPullRequest,
@@ -44,10 +46,462 @@ const STEP_ICONS = {
 
 const PHASE_ORDER: BuildPhaseId[] = ["planning", "compiling", "checking", "playtest", "repair"];
 
+const FILE_EXT_RE = /\.(?:luau|lua|tsx|ts|jsx|js|rs|json|md|css|toml)$/i;
+const ROBLOX_PATH_RE = /^(?:ServerScriptService|ReplicatedStorage|StarterPlayer|StarterGui|Workspace|Lighting|SoundService)\.[A-Za-z0-9_.]+$/;
+
+export function isLikelyCodePath(token: string): boolean {
+  const s = token.trim().replace(/^`+|`+$/g, "");
+  if (!s || s.length > 160 || /\s/.test(s)) return false;
+  return FILE_EXT_RE.test(s) || ROBLOX_PATH_RE.test(s);
+}
+
+export function shortFileName(path: string): string {
+  const clean = path.trim();
+  if (clean.includes("/")) return clean.split("/").pop() || clean;
+  if (clean.includes(".") && !FILE_EXT_RE.test(clean)) return clean.split(".").pop() || clean;
+  return clean;
+}
+
 function formatElapsed(sec: number): string {
   const m = Math.floor(sec / 60);
   const s = sec % 60;
   return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+export function formatWorkDuration(sec: number): string {
+  const safe = Math.max(0, Math.round(sec));
+  const intlAny = Intl as unknown as {
+    DurationFormat?: new (locale: string, opts: { style: "narrow" | "short" }) => {
+      format: (d: { minutes?: number; seconds?: number }) => string;
+    };
+  };
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  if (typeof intlAny.DurationFormat === "function") {
+    try {
+      const fmt = new intlAny.DurationFormat("en-US", { style: "narrow" });
+      return fmt.format(m > 0 ? { minutes: m, seconds: s } : { seconds: s });
+    } catch {
+      // Fallback below
+    }
+  }
+  return m > 0 ? (s > 0 ? `${m}m ${s}s` : `${m}m`) : `${s}s`;
+}
+
+function formatRelativeAgo(tsMs: number, nowMs: number): string {
+  const diffSec = Math.max(0, Math.round((nowMs - tsMs) / 1000));
+  if (diffSec < 15) return "just now";
+  const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto", style: "narrow" });
+  if (diffSec < 60) return rtf.format(-diffSec, "second");
+  const diffMin = Math.round(diffSec / 60);
+  if (diffMin < 60) return rtf.format(-diffMin, "minute");
+  const diffHr = Math.round(diffMin / 60);
+  if (diffHr < 24) return rtf.format(-diffHr, "hour");
+  return rtf.format(-Math.round(diffHr / 24), "day");
+}
+
+export function RelativeTime({ tsMs, className = "" }: { tsMs?: number | null; className?: string }) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    if (!tsMs) return;
+    const id = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, [tsMs]);
+  if (!tsMs || !Number.isFinite(tsMs)) return null;
+  const iso = new Date(tsMs).toISOString();
+  return (
+    <time dateTime={iso} title={new Date(tsMs).toLocaleString()} className={`text-xs text-ink-3 ${className}`}>
+      {formatRelativeAgo(tsMs, nowMs)}
+    </time>
+  );
+}
+
+let lastCopyAnnouncement = "";
+
+function fallbackLegacyCopy(text: string): boolean {
+  const prev = document.activeElement as HTMLElement | null;
+  const area = Object.assign(document.createElement("textarea"), { value: text });
+  area.setAttribute("readonly", "");
+  area.style.cssText = "position:fixed;inset-block-start:0;opacity:0";
+  document.body.append(area);
+  area.select();
+  try {
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    area.remove();
+    prev?.focus({ preventScroll: true });
+  }
+}
+
+export function CopyButton({
+  text,
+  label = "Copy text",
+  className = "",
+}: {
+  text: string;
+  label?: string;
+  className?: string;
+}) {
+  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
+  const [statusMsg, setStatusMsg] = useState("");
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  const announce = useCallback((ok: boolean) => {
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    setState(ok ? "copied" : "failed");
+    let msg = ok ? "Copied" : "Copy failed";
+    if (msg === lastCopyAnnouncement) msg += "\u00A0";
+    lastCopyAnnouncement = msg;
+    setStatusMsg("");
+    requestAnimationFrame(() => setStatusMsg(msg));
+    timerRef.current = window.setTimeout(() => {
+      setState("idle");
+      setStatusMsg("");
+    }, 2000);
+  }, []);
+
+  const onCopy = useCallback(async () => {
+    const clean = text.trim();
+    if (!clean) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(clean);
+        announce(true);
+      } else {
+        announce(fallbackLegacyCopy(clean));
+      }
+    } catch {
+      announce(fallbackLegacyCopy(clean));
+    }
+  }, [announce, text]);
+
+  return (
+    <span className="inline-flex items-center">
+      <button
+        type="button"
+        onClick={() => void onCopy()}
+        aria-label={label}
+        data-copied={state === "copied" ? "" : undefined}
+        data-failed={state === "failed" ? "" : undefined}
+        className={`inline-flex min-h-6 min-w-6 cursor-pointer items-center justify-center rounded-sm px-1 text-ink-3 transition-opacity duration-150 hover:bg-board hover:text-ink focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-focus data-[copied]:text-dot-green data-[copied]:opacity-100 data-[failed]:text-pill-pro-fg data-[failed]:opacity-100 ${className}`}
+      >
+        {state === "copied" ? (
+          <Check className="size-3.5" strokeWidth={2} aria-hidden />
+        ) : (
+          <Copy className="size-3.5" strokeWidth={1.5} aria-hidden />
+        )}
+      </button>
+      <span role="status" className="sr-only">
+        {statusMsg}
+      </span>
+    </span>
+  );
+}
+
+export function FileChipButton({
+  path,
+  additions,
+  deletions,
+  prefixLabel,
+  onOpenScriptDiff,
+}: {
+  path: string;
+  additions?: number;
+  deletions?: number;
+  prefixLabel?: string;
+  onOpenScriptDiff?: (path: string) => void;
+}) {
+  const name = shortFileName(path);
+  const inner = (
+    <>
+      <FileCode className="size-3 shrink-0 text-icon" strokeWidth={1.5} aria-hidden />
+      {prefixLabel && <span className="text-ink-2">{prefixLabel}</span>}
+      <span className="max-w-[14rem] truncate font-mono text-ink">{name}</span>
+      {(additions !== undefined || deletions !== undefined) && (
+        <span className="flex-none font-mono tabular-nums">
+          <span className="text-pill-active-fg">+{additions ?? 0}</span>{" "}
+          <span className="text-pill-pro-fg">-{deletions ?? 0}</span>
+        </span>
+      )}
+    </>
+  );
+  if (!onOpenScriptDiff) {
+    return (
+      <span
+        title={path}
+        className="inline-flex max-w-full items-center gap-1 rounded-md border border-hairline bg-board/60 px-1.5 py-0.5 text-xs"
+      >
+        {inner}
+      </span>
+    );
+  }
+  return (
+    <button
+      type="button"
+      title={path}
+      onClick={(e) => {
+        e.stopPropagation();
+        onOpenScriptDiff(path);
+      }}
+      aria-label={`Open ${path} in Code & Diff`}
+      className="inline-flex min-h-6 max-w-full cursor-pointer items-center gap-1 rounded-md border border-hairline bg-board/70 px-1.5 py-0.5 text-xs transition hover:border-focus/50 hover:bg-board focus-visible:outline-2 focus-visible:outline-focus max-md:min-h-9"
+    >
+      {inner}
+    </button>
+  );
+}
+
+function renderInlineMarkdown(
+  line: string,
+  onOpenScriptDiff?: (path: string) => void,
+  keyPrefix = "in",
+): ReactNode[] {
+  const tokens = line.split(/(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\([^)]+\))/g);
+  return tokens.filter(Boolean).map((tok, i) => {
+    const key = `${keyPrefix}-${i}`;
+    if (tok.startsWith("`") && tok.endsWith("`") && tok.length > 2) {
+      const inner = tok.slice(1, -1);
+      if (onOpenScriptDiff && isLikelyCodePath(inner)) {
+        return <FileChipButton key={key} path={inner} onOpenScriptDiff={onOpenScriptDiff} />;
+      }
+      return (
+        <code key={key} className="rounded-sm bg-board/80 px-1 py-0.5 font-mono text-xs text-ink">
+          {inner}
+        </code>
+      );
+    }
+    if (tok.startsWith("**") && tok.endsWith("**") && tok.length > 4) {
+      return (
+        <strong key={key} className="font-medium text-ink">
+          {tok.slice(2, -2)}
+        </strong>
+      );
+    }
+    const linkMatch = tok.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+    if (linkMatch) {
+      const [, label, href] = linkMatch;
+      const safeHref = /^https?:\/\//i.test(href) ? href : undefined;
+      if (!safeHref && onOpenScriptDiff && isLikelyCodePath(href)) {
+        return <FileChipButton key={key} path={href} onOpenScriptDiff={onOpenScriptDiff} />;
+      }
+      if (safeHref) {
+        return (
+          <a
+            key={key}
+            href={safeHref}
+            target="_blank"
+            rel="noreferrer"
+            className="text-blue underline decoration-blue/40 underline-offset-2 hover:decoration-blue"
+          >
+            {label}
+          </a>
+        );
+      }
+      return <span key={key}>{label}</span>;
+    }
+    return tok;
+  });
+}
+
+export function MarkdownProse({
+  text,
+  onOpenScriptDiff,
+  className = "",
+}: {
+  text: string;
+  onOpenScriptDiff?: (path: string) => void;
+  className?: string;
+}) {
+  const blocks = useMemo(() => {
+    const lines = text.replace(/\r\n/g, "\n").split("\n");
+    const parsed: (
+      | { kind: "code"; lang: string; code: string }
+      | { kind: "heading"; level: number; text: string }
+      | { kind: "list"; ordered: boolean; items: string[] }
+      | { kind: "para"; text: string }
+    )[] = [];
+    let i = 0;
+    while (i < lines.length) {
+      const line = lines[i];
+      if (line.trimStart().startsWith("```")) {
+        const lang = line.trimStart().slice(3).trim();
+        const codeLines: string[] = [];
+        i++;
+        while (i < lines.length && !lines[i].trimStart().startsWith("```")) {
+          codeLines.push(lines[i]);
+          i++;
+        }
+        if (i < lines.length) i++;
+        parsed.push({ kind: "code", lang, code: codeLines.join("\n") });
+        continue;
+      }
+      if (!line.trim()) {
+        i++;
+        continue;
+      }
+      const heading = line.match(/^(#{1,4})\s+(.+)$/);
+      if (heading) {
+        parsed.push({ kind: "heading", level: heading[1].length, text: heading[2].trim() });
+        i++;
+        continue;
+      }
+      if (/^\s*[-*]\s+/.test(line)) {
+        const items: string[] = [];
+        while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
+          items.push(lines[i].replace(/^\s*[-*]\s+/, ""));
+          i++;
+        }
+        parsed.push({ kind: "list", ordered: false, items });
+        continue;
+      }
+      if (/^\s*\d+\.\s+/.test(line)) {
+        const items: string[] = [];
+        while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+          items.push(lines[i].replace(/^\s*\d+\.\s+/, ""));
+          i++;
+        }
+        parsed.push({ kind: "list", ordered: true, items });
+        continue;
+      }
+      const paraLines: string[] = [];
+      while (
+        i < lines.length &&
+        lines[i].trim() &&
+        !lines[i].trimStart().startsWith("```") &&
+        !/^(#{1,4})\s+/.test(lines[i]) &&
+        !/^\s*[-*]\s+/.test(lines[i]) &&
+        !/^\s*\d+\.\s+/.test(lines[i])
+      ) {
+        paraLines.push(lines[i]);
+        i++;
+      }
+      parsed.push({ kind: "para", text: paraLines.join(" ") });
+    }
+    return parsed;
+  }, [text]);
+
+  return (
+    <div className={`flex flex-col gap-2 text-sm leading-6 text-ink [overflow-wrap:anywhere] ${className}`}>
+      {blocks.map((b, idx) => {
+        if (b.kind === "code") {
+          return (
+            <div key={idx} className="group/code relative overflow-hidden rounded-lg border border-hairline bg-board/70">
+              <div className="flex items-center justify-between border-b border-hairline px-2.5 py-1">
+                <span className="font-mono text-xs text-ink-3">{b.lang || "code"}</span>
+                <CopyButton text={b.code} label={`Copy ${b.lang || "code"} snippet`} />
+              </div>
+              <pre className="overflow-x-auto p-2.5 font-mono text-xs leading-5 text-ink">
+                <code>{b.code}</code>
+              </pre>
+            </div>
+          );
+        }
+        if (b.kind === "heading") {
+          return (
+            <p key={idx} className="pt-0.5 text-sm font-medium text-ink">
+              {renderInlineMarkdown(b.text, onOpenScriptDiff, `h-${idx}`)}
+            </p>
+          );
+        }
+        if (b.kind === "list") {
+          const Tag = b.ordered ? "ol" : "ul";
+          return (
+            <Tag
+              key={idx}
+              className={`m-0 flex flex-col gap-1 pl-5 ${b.ordered ? "list-decimal" : "list-disc"}`}
+            >
+              {b.items.map((item, j) => (
+                <li key={j} className="text-sm leading-6 text-ink">
+                  {renderInlineMarkdown(item, onOpenScriptDiff, `li-${idx}-${j}`)}
+                </li>
+              ))}
+            </Tag>
+          );
+        }
+        return (
+          <p key={idx} className="text-sm leading-6 text-ink">
+            {renderInlineMarkdown(b.text, onOpenScriptDiff, `p-${idx}`)}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
+export function FileDiffBar({
+  fileDiffs,
+  onOpenScriptDiff,
+}: {
+  fileDiffs: ScriptFileDiff[];
+  onOpenScriptDiff?: (path: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  if (!fileDiffs.length) return null;
+  const totalAdd = fileDiffs.reduce((s, d) => s + (d.additions ?? 0), 0);
+  const totalDel = fileDiffs.reduce((s, d) => s + (d.deletions ?? 0), 0);
+
+  return (
+    <section
+      aria-label="Changed files"
+      className="overflow-hidden rounded-xl border border-hairline bg-surface"
+    >
+      <div className="flex items-center gap-2 px-3 py-1.5">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+          className="inline-flex min-h-7 min-w-0 flex-1 cursor-pointer items-center gap-2 text-left text-xs text-ink outline-none focus-visible:outline-2 focus-visible:outline-focus max-md:min-h-11"
+        >
+          <FileDiff className="size-3.5 shrink-0 text-icon" strokeWidth={1.5} aria-hidden />
+          <span className="truncate font-medium">
+            {fileDiffs.length} {fileDiffs.length === 1 ? "file" : "files"} changed
+          </span>
+          <span className="flex flex-none items-center gap-1.5 font-mono text-xs tabular-nums">
+            <span className="text-pill-active-fg">+{totalAdd}</span>
+            <span className="text-pill-pro-fg">-{totalDel}</span>
+          </span>
+          <ChevronRight
+            className={`size-3.5 shrink-0 text-ink-3 transition-transform duration-150 ${open ? "rotate-90" : ""}`}
+            strokeWidth={1.75}
+            aria-hidden
+          />
+        </button>
+        {onOpenScriptDiff && (
+          <Button
+            variant="outline"
+            size="xs"
+            onClick={() => onOpenScriptDiff(fileDiffs[0].path)}
+            aria-label={`Review diff for ${fileDiffs[0].path}`}
+            className="h-6 shrink-0 px-2.5 text-xs max-md:min-h-11"
+          >
+            Review
+          </Button>
+        )}
+      </div>
+
+      {open && (
+        <div className="flex flex-wrap gap-1.5 border-t border-hairline bg-board/30 px-3 py-2">
+          {fileDiffs.map((fd) => (
+            <FileChipButton
+              key={fd.path}
+              path={fd.path}
+              additions={fd.additions}
+              deletions={fd.deletions}
+              onOpenScriptDiff={onOpenScriptDiff}
+            />
+          ))}
+        </div>
+      )}
+    </section>
+  );
 }
 
 export function WorkingBanner({ label, phase }: { label: string; phase?: BuildStreamPhase | null }) {
@@ -125,25 +579,52 @@ export function WorkingBanner({ label, phase }: { label: string; phase?: BuildSt
   );
 }
 
-export function UserPrompt({ text }: { text: string; fresh?: boolean }) {
+export function CollapsibleUserBubble({ text }: { text: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const bodyId = useId();
+  const isLong = text.split("\n").length > 4 || text.length > 360;
+
   return (
-    <div className="w-full">
-      <div className="w-full rounded-panel border border-hairline bg-board/70 px-3.5 py-2.5 text-sm leading-relaxed text-ink whitespace-pre-wrap [overflow-wrap:anywhere]">
-        {text}
+    <div className="flex w-full justify-end">
+      <div className="ml-auto flex max-w-[82%] flex-col gap-1.5 rounded-panel rounded-2xl border border-hairline bg-board/80 px-3.5 py-2.5 text-sm leading-relaxed text-ink">
+        <div
+          id={bodyId}
+          className={`whitespace-pre-wrap [overflow-wrap:anywhere] ${
+            isLong && !expanded ? "line-clamp-4" : ""
+          }`}
+        >
+          {text}
+        </div>
+        {isLong && (
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-controls={bodyId}
+            onClick={() => setExpanded((v) => !v)}
+            className="self-end cursor-pointer text-xs font-medium text-ink-2 hover:text-ink focus-visible:outline-2 focus-visible:outline-focus"
+          >
+            {expanded ? "Show less" : "Show more"}
+          </button>
+        )}
       </div>
     </div>
   );
+}
+
+export function UserPrompt({ text }: { text: string; fresh?: boolean }) {
+  return <CollapsibleUserBubble text={text} />;
 }
 
 export function AgentMessage({
   text,
   bad,
   whole,
-  fresh,
   projectId,
+  tsMs,
   onPrefillPrompt,
   onQuickCreatorHubSetup,
   onOpenShip,
+  onOpenScriptDiff,
   onRetry,
   retryDisabled,
 }: {
@@ -152,34 +633,32 @@ export function AgentMessage({
   whole?: boolean;
   fresh?: boolean;
   projectId?: string | null;
+  tsMs?: number | null;
   onPrefillPrompt?: (prompt: string) => void;
   onQuickCreatorHubSetup?: () => Promise<CreatorHubSetupResult | void>;
   onOpenShip?: () => void;
+  onOpenScriptDiff?: (path: string) => void;
   onRetry?: () => void;
   retryDisabled?: boolean;
 }) {
   const { plain: say, raw } = agentText(text, !!bad, !!whole);
-  const needsSummary = !whole && (say.length > 240 || say.includes("\n"));
-  const shortSay = needsSummary
-    ? (() => {
-        const firstLine = say.split("\n")[0].trim();
-        const sentEnd = firstLine.search(/[.!?](?:\s|$)/);
-        const cut = sentEnd > 24 && sentEnd < 220 ? firstLine.slice(0, sentEnd + 1) : firstLine.slice(0, 220).trimEnd() + "...";
-        return cut;
-      })()
-    : say;
-  const detailsBody = raw || (needsSummary ? say : "");
   return (
     <div
       role={bad ? "alert" : undefined}
       className={
         bad
-          ? "flex flex-col gap-2 rounded-card border border-pill-pro-fg/30 bg-pill-pro-bg/65 px-3.5 py-2.5 text-sm leading-relaxed text-pill-pro-fg"
-          : "flex flex-col gap-2 py-0.5 text-sm leading-6 text-ink"
+          ? "group/msg flex flex-col gap-2 rounded-card border border-pill-pro-fg/30 bg-pill-pro-bg/65 px-3.5 py-2.5 text-sm leading-relaxed text-pill-pro-fg"
+          : "group/msg flex flex-col gap-2 py-0.5 text-sm leading-6 text-ink"
       }
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <p className="min-w-0 flex-1 [overflow-wrap:anywhere]">{shortSay}</p>
+        <div className="min-w-0 flex-1">
+          {bad ? (
+            <p className="[overflow-wrap:anywhere]">{say}</p>
+          ) : (
+            <MarkdownProse text={say} onOpenScriptDiff={onOpenScriptDiff} />
+          )}
+        </div>
         {bad && onRetry && (
           <Button
             variant="outline"
@@ -204,16 +683,27 @@ export function AgentMessage({
         retryDisabled={retryDisabled}
       />
 
-      {detailsBody && (
+      {raw && (
         <details className={bad ? "ag-disclosure border-t border-pill-pro-fg/20 pt-2" : "ag-disclosure pt-0.5"}>
           <summary className="inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-sm px-1.5 text-xs font-medium text-ink-2 outline-none transition hover:bg-board hover:text-ink focus-visible:outline-2 focus-visible:outline-focus max-md:min-h-11">
             <ChevronDown className="ag-chevron size-3.5 shrink-0" strokeWidth={1.5} aria-hidden />
             <span>Details</span>
           </summary>
           <pre className="mt-1.5 whitespace-pre-wrap break-all rounded-sm bg-board p-2.5 font-mono text-xs text-ink-2">
-            {detailsBody}
+            {raw}
           </pre>
         </details>
+      )}
+
+      {!bad && (
+        <div className="flex items-center gap-2 pt-0.5">
+          <CopyButton
+            text={say}
+            label="Copy assistant reply"
+            className="opacity-0 group-hover/msg:opacity-100 group-focus-within/msg:opacity-100 [@media(hover:none)]:opacity-100"
+          />
+          <RelativeTime tsMs={tsMs} />
+        </div>
       )}
     </div>
   );
@@ -254,81 +744,54 @@ export function BuildTrace({
   }
 
   const stepCount = displaySteps.length;
-  const editedMap = new Map<string, { path: string; name: string; additions?: number; deletions?: number }>();
+  const approxSec = Math.max(1, stepCount * 4);
+  const editedMap = new Map<string, ScriptFileDiff>();
   for (const fd of fileDiffs) {
-    editedMap.set(fd.path, {
-      path: fd.path,
-      name: fd.path.split(".").pop() || fd.path,
-      additions: fd.additions,
-      deletions: fd.deletions,
-    });
+    editedMap.set(fd.path, fd);
   }
   for (const { info } of displaySteps) {
     if (info.target && info.stamp === "saved" && !editedMap.has(info.target)) {
       editedMap.set(info.target, {
         path: info.target,
-        name: info.target.split(".").pop() || info.target,
+        status: "modified",
+        additions: 0,
+        deletions: 0,
+        before_source: "",
+        after_source: "",
+        hunks: [],
       });
     }
   }
-  const editedFiles = [...editedMap.values()];
-  const visibleEditedFiles = editedFiles.slice(0, 3);
-  const extraEditedFiles = editedFiles.slice(3);
-
-  const renderEditedRow = (f: { path: string; name: string; additions?: number; deletions?: number }) => {
-    const hasDiffCounts = f.additions !== undefined || f.deletions !== undefined;
-    const content = (
-      <>
-        <FileCode className="size-3.5 shrink-0 text-icon" strokeWidth={1.5} aria-hidden />
-        <span className="min-w-0 flex-1 truncate font-mono text-xs text-ink">{f.name}</span>
-        {hasDiffCounts && (
-          <span className="flex flex-none items-center gap-1.5 font-mono text-xs tabular-nums">
-            <span className="text-pill-active-fg">+{f.additions ?? 0}</span>
-            <span className="text-pill-pro-fg">-{f.deletions ?? 0}</span>
-          </span>
-        )}
-      </>
-    );
-
-    if (onOpenScriptDiff) {
-      return (
-        <button
-          key={f.path}
-          type="button"
-          onClick={() => onOpenScriptDiff(f.path)}
-          aria-label={`Open diff for ${f.path}`}
-          className="flex w-full cursor-pointer items-center gap-2 px-3 py-1 text-left text-xs transition hover:bg-board/50 focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-[-2px] max-md:min-h-11"
-        >
-          {content}
-        </button>
-      );
-    }
-    return (
-      <div key={f.path} className="flex w-full items-center gap-2 px-3 py-1 text-xs">
-        {content}
-      </div>
-    );
-  };
+  const combinedDiffs = [...editedMap.values()];
+  const referencedTargets = displaySteps
+    .map((s) => s.info)
+    .filter((info) => info.target && isLikelyCodePath(info.target))
+    .slice(0, 6);
 
   return (
-    <section aria-label="Studio build trace" className="flex flex-col gap-2.5">
-      <details className="ag-disclosure" open={working}>
-        <summary className="inline-flex min-h-8 cursor-pointer flex-wrap items-center gap-1.5 rounded-md px-1 py-0.5 text-xs text-ink-2 outline-none transition hover:bg-board/60 hover:text-ink focus-visible:outline-2 focus-visible:outline-focus max-md:min-h-11">
-          <ChevronDown className="ag-chevron size-3.5 shrink-0 text-ink-3" strokeWidth={1.75} aria-hidden />
+    <section aria-label="Studio build trace" className="flex flex-col gap-2">
+      {/* Collapsed-by-default work trace pill (Antigravity / Claude Desktop style) */}
+      <details className="ag-disclosure">
+        <summary className="inline-flex min-h-8 cursor-pointer flex-wrap items-center gap-2 rounded-full border border-hairline bg-surface/80 px-3 py-1 text-xs text-ink-2 outline-none transition hover:bg-board/70 hover:text-ink focus-visible:outline-2 focus-visible:outline-focus max-md:min-h-11">
           {working ? (
             <>
               <Spinner className="size-3 shrink-0 text-ink-2" />
-              <span className="font-medium text-ink">Running Studio steps</span>
+              <TextShimmer className="font-medium text-ink">
+                Thinking
+              </TextShimmer>
             </>
           ) : (
-            <span>
-              {stepCount === 0
-                ? "Studio build check"
-                : stepCount === 1
-                  ? "Completed 1 Studio step"
-                  : `Completed ${stepCount} Studio steps`}
+            <span className="font-medium text-ink">
+              Worked for {formatWorkDuration(approxSec)}
             </span>
           )}
+          <ChevronDown className="ag-chevron size-3.5 shrink-0 text-ink-3" strokeWidth={1.75} aria-hidden />
+          <span className="inline-flex items-center gap-1 font-mono text-xs tabular-nums text-ink-3">
+            <Circle className="size-2.5 text-ink-3" strokeWidth={2} aria-hidden />
+            <span>
+              {stepCount} {stepCount === 1 ? "step" : "steps"}
+            </span>
+          </span>
           {verdict?.tone === "ok" && (
             <span className="inline-flex items-center gap-1 text-xs text-ink-3">
               <Check className="size-3 text-dot-green" strokeWidth={2} aria-hidden />
@@ -349,7 +812,29 @@ export function BuildTrace({
           )}
         </summary>
 
-        <div className="ml-2 mt-1.5 flex flex-col gap-1 border-l border-hairline pl-3.5">
+        <div className="ml-2 mt-2 flex flex-col gap-2 border-l border-hairline pl-3.5">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs text-ink-3">
+            <span>Explored files, ran commands, edited files</span>
+          </div>
+
+          {referencedTargets.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {referencedTargets.map((info, idx) => {
+                const diff = info.target ? diffByPath.get(info.target) : undefined;
+                return (
+                  <FileChipButton
+                    key={`${info.target}-${idx}`}
+                    path={info.target!}
+                    prefixLabel={info.stamp === "saved" ? "Edited" : "Analyzed"}
+                    additions={diff?.additions}
+                    deletions={diff?.deletions}
+                    onOpenScriptDiff={onOpenScriptDiff}
+                  />
+                );
+              })}
+            </div>
+          )}
+
           {displaySteps.length > 0 && (
             <ol className="m-0 flex list-none flex-col gap-1 p-0">
               {displaySteps.map(({ raw, info }, idx) => {
@@ -363,24 +848,12 @@ export function BuildTrace({
                         <Icon className="size-3.5 shrink-0 text-icon" strokeWidth={1.5} aria-hidden />
                         <span className="min-w-0 truncate [overflow-wrap:anywhere]">{info.label}</span>
                         {info.target && isScriptStep && onOpenScriptDiff ? (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              onOpenScriptDiff(info.target!);
-                            }}
-                            aria-label={`Inspect ${info.target} in Code & Diff`}
-                            className="inline-flex max-w-[12rem] cursor-pointer items-center gap-1 rounded-sm bg-board/80 px-1.5 py-0.5 font-mono text-xs text-ink transition hover:bg-board active:translate-y-px motion-reduce:transition-none motion-reduce:active:translate-y-0 disabled:pointer-events-none disabled:text-ink-3 max-md:min-h-11"
-                          >
-                            <span className="truncate">{info.target.split(".").pop() || info.target}</span>
-                            {matchedDiff && (
-                              <span className="flex-none font-mono tabular-nums">
-                                <span className="text-pill-active-fg">+{matchedDiff.additions}</span>{" "}
-                                <span className="text-pill-pro-fg">-{matchedDiff.deletions}</span>
-                              </span>
-                            )}
-                          </button>
+                          <FileChipButton
+                            path={info.target}
+                            additions={matchedDiff?.additions}
+                            deletions={matchedDiff?.deletions}
+                            onOpenScriptDiff={onOpenScriptDiff}
+                          />
                         ) : info.target ? (
                           <code className="max-w-[12rem] truncate rounded-sm bg-board/70 px-1.5 py-0.5 font-mono text-xs text-ink-3">
                             {info.target}
@@ -419,42 +892,7 @@ export function BuildTrace({
         <VerdictBanner tone={verdict.tone} raw={verdict.raw} consoleText={consoleText} />
       )}
 
-      {editedFiles.length > 0 && (
-        <div className="overflow-hidden rounded-card border border-hairline bg-surface">
-          <div className="flex items-center justify-between gap-2 border-b border-hairline bg-board/35 px-3 py-1.5">
-            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink">
-              <FileDiff className="size-3.5 shrink-0 text-icon" strokeWidth={1.5} aria-hidden />
-              <span>Files edited</span>
-              <span className="font-mono text-xs tabular-nums text-ink-3">{editedFiles.length}</span>
-            </span>
-            {onOpenScriptDiff && (
-              <Button
-                variant="ghost"
-                size="xs"
-                onClick={() => onOpenScriptDiff(editedFiles[0].path)}
-                aria-label={`Open diff for ${editedFiles[0].path}`}
-                className="h-6 px-2 text-xs text-ink-2 hover:text-ink max-md:min-h-11"
-              >
-                Inspect diff
-              </Button>
-            )}
-          </div>
-          <div className="divide-y divide-hairline">
-            {visibleEditedFiles.map(renderEditedRow)}
-          </div>
-          {extraEditedFiles.length > 0 && (
-            <details className="ag-disclosure border-t border-hairline">
-              <summary className="flex min-h-8 cursor-pointer items-center gap-1.5 px-3 py-1 text-xs text-ink-2 outline-none transition hover:bg-board/50 hover:text-ink focus-visible:outline-2 focus-visible:outline-focus max-md:min-h-11">
-                <ChevronDown className="ag-chevron size-3.5 shrink-0 text-ink-3" strokeWidth={1.5} aria-hidden />
-                <span>Show {extraEditedFiles.length} more files</span>
-              </summary>
-              <div className="divide-y divide-hairline border-t border-hairline">
-                {extraEditedFiles.map(renderEditedRow)}
-              </div>
-            </details>
-          )}
-        </div>
-      )}
+      <FileDiffBar fileDiffs={combinedDiffs} onOpenScriptDiff={onOpenScriptDiff} />
     </section>
   );
 }
@@ -671,6 +1109,7 @@ export const ThreadFeed = memo(function ThreadFeed({
   latestFileDiffs = [],
   proposals = [],
   projectId,
+  updatedAtMs,
   onPrefillPrompt,
   onQuickCreatorHubSetup,
   onOpenShip,
@@ -694,6 +1133,7 @@ export const ThreadFeed = memo(function ThreadFeed({
   latestFileDiffs?: ScriptFileDiff[];
   proposals?: PendingProposal[];
   projectId?: string | null;
+  updatedAtMs?: number | null;
   onPrefillPrompt?: (prompt: string) => void;
   onQuickCreatorHubSetup?: () => Promise<CreatorHubSetupResult | void>;
   onOpenShip?: () => void;
@@ -820,9 +1260,11 @@ export const ThreadFeed = memo(function ThreadFeed({
           bad={isBad}
           fresh={fresh}
           projectId={projectId}
+          tsMs={updatedAtMs}
           onPrefillPrompt={onPrefillPrompt}
           onQuickCreatorHubSetup={onQuickCreatorHubSetup}
           onOpenShip={onOpenShip}
+          onOpenScriptDiff={onOpenScriptDiff}
           onRetry={isBad && lastTriedIdea ? () => onBuild(lastTriedIdea) : undefined}
           retryDisabled={!canBuild || busy}
         />,
@@ -848,9 +1290,11 @@ export const ThreadFeed = memo(function ThreadFeed({
           whole
           fresh
           projectId={projectId}
+          tsMs={Date.now()}
           onPrefillPrompt={onPrefillPrompt}
           onQuickCreatorHubSetup={onQuickCreatorHubSetup}
           onOpenShip={onOpenShip}
+          onOpenScriptDiff={onOpenScriptDiff}
           onRetry={n.bad && lastTriedIdea ? () => onBuild(lastTriedIdea) : undefined}
           retryDisabled={!canBuild || busy}
         />

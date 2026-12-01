@@ -192,6 +192,10 @@ pub(crate) struct Client {
 
 impl Client {
     pub(crate) fn new(ctx: &Ctx) -> R<Client> {
+        Self::new_with_base(ctx, base_url())
+    }
+
+    pub(crate) fn new_with_base(ctx: &Ctx, base: String) -> R<Client> {
         let Some(key) = ctx.store.get(OPENCLOUD_KEY) else {
             return err(503, "Add your Open Cloud key in Settings first.");
         };
@@ -200,7 +204,7 @@ impl Client {
             .timeout(Duration::from_secs(120))
             .redirects(0) // never forward the key to another host
             .build();
-        Ok(Client { base: base_url(), key, creator: read_creator(&ctx.store), http })
+        Ok(Client { base, key, creator: read_creator(&ctx.store), http })
     }
 
     /// One HTTP exchange. Any HTTP status comes back as `(status, body)`; only a
@@ -303,13 +307,18 @@ pub fn creator_json(store: &SecretStore) -> Value {
 
 fn status_json(ctx: &Ctx) -> Value {
     let key = ctx.store.get(OPENCLOUD_KEY);
+    let has_key = key.is_some();
     json!({
         "ok": true,
-        "has_key": key.is_some(),
+        "has_key": has_key,
         "key_masked": key.as_deref().map(secrets::mask),
         "creator": creator_json(&ctx.store),
         "base": base_url(),
         "scopes_needed": SCOPES,
+        "dev_default": "opencloud_first",
+        "low_host_tax": true,
+        "opencloud_luau_exec_available": true,
+        "cloud_first_ready": has_key,
     })
 }
 
@@ -4190,6 +4199,201 @@ pub fn project_ship_pack_integrity(root: &Path, rojo_file: &str) -> Value {
     }
 }
 
+fn scrub_json_value(client: &Client, val: &mut Value) {
+    match val {
+        Value::String(s) => *s = client.scrub(s),
+        Value::Array(arr) => {
+            for item in arr {
+                scrub_json_value(client, item);
+            }
+        }
+        Value::Object(map) => {
+            for v in map.values_mut() {
+                scrub_json_value(client, v);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn sanitize_luau_exec_task_path(raw: &str) -> R<String> {
+    let trimmed = raw.trim().trim_start_matches('/');
+    let rel = trimmed.strip_prefix("cloud/v2/").unwrap_or(trimmed);
+    if rel.is_empty()
+        || rel.contains("://")
+        || rel.contains("..")
+        || rel.contains(['?', '#', '\\', ' '])
+        || !rel.starts_with("universes/")
+    {
+        return err(502, "Roblox returned an unexpected Luau execution task path.");
+    }
+    Ok(format!("/cloud/v2/{rel}"))
+}
+
+pub(crate) fn luau_exec(ctx: &Ctx, root: &Path, body: &Value) -> R<Value> {
+    let script = body
+        .get("script")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| Oc { status: 400, msg: "Missing non-empty 'script' for Open Cloud Luau execution.".into() })?;
+    if script.len() > 256 * 1024 {
+        return bad("Luau execution script exceeds 256 KiB limit.");
+    }
+    if !ctx.store.has(OPENCLOUD_KEY) {
+        return Ok(json!({
+            "ok": false,
+            "fallback": "sandbox_playtest",
+            "reason": "No Open Cloud key configured in Settings; use sandbox_playtest locally or add a key.",
+        }));
+    }
+    let manifest = read_manifest(root);
+    let u = body
+        .get("universe_id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+        .map(String::from)
+        .or_else(|| universe_id(&manifest).ok().filter(|s| s != "0"));
+    let p = body
+        .get("place_id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+        .map(String::from)
+        .or_else(|| {
+            id_of(&manifest, "placeId")
+                .filter(|s| s != "0" && s.bytes().all(|b| b.is_ascii_digit()))
+        });
+    let (Some(_u), Some(_p)) = (u, p) else {
+        return Ok(json!({
+            "ok": false,
+            "fallback": "sandbox_playtest",
+            "reason": "Project has no linked universeId and placeId; use sandbox_playtest locally or link via creator_hub_setup / universe_set.",
+        }));
+    };
+    let client = Client::new(ctx)?;
+    luau_exec_with_client(&client, root, body)
+}
+
+pub(crate) fn luau_exec_with_client(client: &Client, root: &Path, body: &Value) -> R<Value> {
+    let script = body
+        .get("script")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| Oc { status: 400, msg: "Missing non-empty 'script' for Open Cloud Luau execution.".into() })?;
+    if script.len() > 256 * 1024 {
+        return bad("Luau execution script exceeds 256 KiB limit.");
+    }
+    let manifest = read_manifest(root);
+    let u = body
+        .get("universe_id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+        .map(String::from)
+        .or_else(|| universe_id(&manifest).ok().filter(|s| s != "0"))
+        .ok_or_else(|| Oc { status: 400, msg: "Project has no universeId.".into() })?;
+    let p = body
+        .get("place_id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+        .map(String::from)
+        .or_else(|| {
+            id_of(&manifest, "placeId")
+                .filter(|s| s != "0" && s.bytes().all(|b| b.is_ascii_digit()))
+        })
+        .ok_or_else(|| Oc { status: 400, msg: "Project has no placeId.".into() })?;
+
+    let timeout_secs = body.get("timeout_secs").and_then(Value::as_u64).unwrap_or(30).clamp(1, 60);
+    let create_path = match body.get("place_version").and_then(Value::as_u64).filter(|&v| v > 0) {
+        Some(ver) => format!("/cloud/v2/universes/{u}/places/{p}/versions/{ver}/luau-execution-session-tasks"),
+        None => format!("/cloud/v2/universes/{u}/places/{p}/luau-execution-session-tasks"),
+    };
+    let req_body = serde_json::to_vec(&json!({
+        "script": script,
+        "timeout": format!("{timeout_secs}s"),
+    }))
+    .map_err(|e| Oc { status: 500, msg: e.to_string() })?;
+
+    let started = Instant::now();
+    let deadline = started + Duration::from_secs(timeout_secs);
+    let initial = match client.json("POST", &create_path, Some("application/json"), Some(&req_body)) {
+        Ok(v) => v,
+        Err(e) => {
+            return Ok(json!({
+                "ok": false,
+                "fallback": "sandbox_playtest",
+                "reason": client.scrub(&e.msg),
+            }));
+        }
+    };
+    let raw_task_path = initial.get("path").and_then(Value::as_str).unwrap_or("");
+    let task_path = sanitize_luau_exec_task_path(raw_task_path)?;
+    let mut latest = initial;
+    let poll_step = Duration::from_millis(poll_ms().unwrap_or(300).clamp(5, 2_000));
+
+    loop {
+        let state = latest.get("state").and_then(Value::as_str).unwrap_or("PROCESSING");
+        if matches!(state, "COMPLETE" | "FAILED" | "CANCELLED") {
+            break;
+        }
+        if Instant::now() >= deadline {
+            break;
+        }
+        std::thread::sleep(poll_step);
+        match client.json("GET", &task_path, None, None) {
+            Ok(v) => latest = v,
+            Err(e) => {
+                return Ok(json!({
+                    "ok": false,
+                    "fallback": "sandbox_playtest",
+                    "reason": client.scrub(&e.msg),
+                    "task_path": task_path,
+                }));
+            }
+        }
+    }
+
+    let mut logs = client
+        .json("GET", &format!("{task_path}/logs"), None, None)
+        .unwrap_or_else(|_| json!({}));
+    scrub_json_value(client, &mut latest);
+    scrub_json_value(client, &mut logs);
+
+    let state = latest
+        .get("state")
+        .and_then(Value::as_str)
+        .unwrap_or("PROCESSING")
+        .to_string();
+    let ok = state == "COMPLETE" && latest.get("error").is_none();
+    let mut res = json!({
+        "ok": ok,
+        "state": state,
+        "universe_id": u,
+        "place_id": p,
+        "task_path": task_path,
+        "output": latest.get("output").cloned().unwrap_or(Value::Null),
+        "error": latest.get("error").cloned().unwrap_or(Value::Null),
+        "logs": logs.get("luauExecutionSessionTaskLogs").cloned().unwrap_or(logs),
+        "elapsed_ms": started.elapsed().as_millis() as u64,
+    });
+    if !ok {
+        if let Some(obj) = res.as_object_mut() {
+            obj.insert("fallback".to_string(), json!("sandbox_playtest"));
+            let reason = latest
+                .pointer("/error/message")
+                .and_then(Value::as_str)
+                .map(|s| client.scrub(s))
+                .unwrap_or_else(|| format!("Open Cloud Luau execution ended in state {state}"));
+            obj.insert("reason".to_string(), json!(reason));
+        }
+    }
+    Ok(res)
+}
+
 fn project_readiness(ctx: &Ctx, root: &Path) -> R<Value> {
     let manifest = read_manifest(root);
     let has_key = ctx.store.has(OPENCLOUD_KEY);
@@ -5170,7 +5374,7 @@ pub fn route(ctx: &Ctx, method: &str, path: &str, query: &str, body: &Value) -> 
                 .map(|r| r.unwrap_or_else(fail));
             return reply.map(|r| scrub_error_reply(ctx, r));
         }
-        (_, ["projects", id, tail @ ..]) if matches!(tail, ["assets"] | ["assets", _] | ["publish"] | ["products"] | ["products", "sync"] | ["products", "codegen"] | ["monetization", "pack"] | ["monetization", "codegen"] | ["monetization", "simulate"] | ["publish-gate"] | ["readiness"] | ["autopilot"] | ["universe"] | ["ui-kit", "generate"]) => {
+        (_, ["projects", id, tail @ ..]) if matches!(tail, ["assets"] | ["assets", _] | ["publish"] | ["products"] | ["products", "sync"] | ["products", "codegen"] | ["monetization", "pack"] | ["monetization", "codegen"] | ["monetization", "simulate"] | ["publish-gate"] | ["readiness"] | ["autopilot"] | ["universe"] | ["ui-kit", "generate"] | ["opencloud", "luau-exec"]) => {
             let Some(root) = (ctx.resolve)(id) else {
                 return Some(fail(Oc { status: 404, msg: "Unknown project.".into() }));
             };
@@ -5193,6 +5397,7 @@ pub fn route(ctx: &Ctx, method: &str, path: &str, query: &str, body: &Value) -> 
                 ("POST", ["autopilot"]) => project_autopilot(ctx, &root, body).map(ok_json),
                 ("GET", ["universe"]) => universe_get(ctx, &root).map(ok_json),
                 ("POST", ["universe"]) => universe_set(ctx, &root, body).map(ok_json),
+                ("POST", ["opencloud", "luau-exec"]) => luau_exec(ctx, &root, body).map(ok_json),
                 ("POST", ["ui-kit", "generate"]) => {
                     let mut b = body.clone();
                     if let Some(obj) = b.as_object_mut() {
@@ -5547,5 +5752,110 @@ mod tests {
         );
         let xml_same = r#"<roblox><Content name="Texture"><url>rbxassetid://11223344</url></Content></roblox>"#;
         assert_eq!(extract_decal_image_id(xml_same, "11223344"), None);
+    }
+
+    #[test]
+    fn opencloud_status_and_luau_exec_fallback_and_v2_roundtrip() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("openro-oc-luau-{nonce}"));
+        let data = root.join("data");
+        let proj = root.join("proj");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::create_dir_all(&proj).unwrap();
+
+        let resolver = |id: &str| (id == "demo").then(|| proj.clone());
+        let ctx_no_key = Ctx {
+            data_dir: &data,
+            store: SecretStore::for_data_dir(&data),
+            resolve: &resolver,
+            active_project: Some(proj.clone()),
+        };
+
+        let Some(Reply::Json(code, st)) = route(&ctx_no_key, "GET", "/api/opencloud", "", &json!({})) else {
+            panic!("missing GET /api/opencloud route");
+        };
+        assert_eq!(code, 200);
+        assert_eq!(st["dev_default"], json!("opencloud_first"));
+        assert_eq!(st["low_host_tax"], json!(true));
+        assert_eq!(st["opencloud_luau_exec_available"], json!(true));
+        assert_eq!(st["cloud_first_ready"], json!(false));
+
+        let Some(Reply::Json(fb_code, fb)) = route(
+            &ctx_no_key,
+            "POST",
+            "/api/projects/demo/opencloud/luau-exec",
+            "",
+            &json!({ "script": "return 1 + 1" }),
+        ) else {
+            panic!("missing luau-exec route");
+        };
+        assert_eq!(fb_code, 200);
+        assert_eq!(fb["ok"], json!(false));
+        assert_eq!(fb["fallback"], json!("sandbox_playtest"));
+
+        // Linked project + secret key against local mock Open Cloud v2 endpoint
+        ctx_no_key.store.set(OPENCLOUD_KEY, "secret-opencloud-token-xyz").unwrap();
+        std::fs::write(
+            proj.join(MANIFEST),
+            json!({ "name": "Demo", "universeId": "777", "placeId": "888" }).to_string(),
+        )
+        .unwrap();
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server_thread = std::thread::spawn(move || {
+            for idx in 0..3usize {
+                let (mut conn, _) = listener.accept().unwrap();
+                let mut buf = [0u8; 4096];
+                let n = conn.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let first = req.lines().next().unwrap_or("");
+                let body = if idx == 0 {
+                    assert!(first.starts_with("POST /cloud/v2/universes/777/places/888/luau-execution-session-tasks"), "{first}");
+                    json!({
+                        "path": "universes/777/places/888/luau-execution-session-tasks/task-1",
+                        "state": "PROCESSING"
+                    })
+                } else if idx == 1 {
+                    assert!(first.starts_with("GET /cloud/v2/universes/777/places/888/luau-execution-session-tasks/task-1 "), "{first}");
+                    json!({
+                        "path": "universes/777/places/888/luau-execution-session-tasks/task-1",
+                        "state": "COMPLETE",
+                        "output": { "results": [42] }
+                    })
+                } else {
+                    assert!(first.starts_with("GET /cloud/v2/universes/777/places/888/luau-execution-session-tasks/task-1/logs"), "{first}");
+                    json!({
+                        "luauExecutionSessionTaskLogs": [{
+                            "messages": ["ok secret-opencloud-token-xyz"]
+                        }]
+                    })
+                };
+                let b = body.to_string();
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    b.len(),
+                    b
+                );
+                conn.write_all(resp.as_bytes()).unwrap();
+            }
+        });
+
+        let client = Client::new_with_base(&ctx_no_key, format!("http://127.0.0.1:{port}")).unwrap();
+        let out = luau_exec_with_client(&client, &proj, &json!({ "script": "return 42", "timeout_secs": 5 }))
+            .expect("mock luau_exec ok");
+        server_thread.join().unwrap();
+        assert_eq!(out["ok"], json!(true));
+        assert_eq!(out["state"], json!("COMPLETE"));
+        assert_eq!(out["output"]["results"][0], json!(42));
+        let serialized = out.to_string();
+        assert!(
+            !serialized.contains("secret-opencloud-token-xyz"),
+            "Open Cloud key leaked in output: {serialized}"
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
