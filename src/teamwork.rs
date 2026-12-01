@@ -2138,7 +2138,7 @@ fn create_run(shared: &Arc<Shared>, body: &Value) -> TeamworkReply {
     if !model_client.is_configured() {
         return TeamworkReply::err(
             "503 Service Unavailable",
-            "No model is configured for Teamwork. The Swarm runs on OpenAI gpt-6-luna through your Codex account (via OpenCode) by default: sign in to OpenCode, or name a model for this run.",
+            "No model is configured for Teamwork. The Swarm runs on Antigravity gemini-4-hydrogen-high by default: sign in to agy, or pick another model in Settings.",
         );
     }
 
@@ -2949,9 +2949,10 @@ fn resolve_model_client(shared: &Shared, override_model: Option<&str>) -> ModelC
         cfg.model_id = Some(m.to_string());
         return model_from_config(&cfg, shared.data_dir.as_deref());
     }
-    // v1.53.0 Swarm default: OpenAI gpt-6-luna on the owner's Codex account, high effort. A saved
-    // Antigravity or Gemini config never overrides it. A developer endpoint in the
-    // environment still wins, so tests and local gateways keep working.
+    // Explicit override or dev/stub env endpoint wins first; otherwise honor an
+    // explicitly configured provider/model in Settings (`antigravity`, `openai`,
+    // `openai-codex`, `opencode`, `opencode-go`) and default to Antigravity
+    // `gemini-4-hydrogen-high`.
     let env_endpoint = ["OPENRO_MODEL_BASE_URL", "OPENRO_MODEL_API_KEY"]
         .iter()
         .any(|k| std::env::var(k).map(|v| !v.trim().is_empty()).unwrap_or(false));
@@ -2959,7 +2960,14 @@ fn resolve_model_client(shared: &Shared, override_model: Option<&str>) -> ModelC
         .base_url
         .as_deref()
         .is_some_and(|u| crate::model::is_loopback_url(u) && !crate::model::is_agy_url(u));
-    if env_endpoint || local_stub {
+    let saved_provider = cfg.provider.as_deref().map(str::trim).unwrap_or("");
+    let saved_model = cfg.model_id.as_deref().map(str::trim).filter(|m| !m.is_empty());
+    let has_explicit_provider = match saved_provider {
+        crate::zengo::AGY_PROVIDER_ID => saved_model.is_some(),
+        "openai" | crate::zengo::CODEX_PROVIDER_ID | crate::zengo::ZEN_PROVIDER_ID | crate::zengo::GO_PROVIDER_ID => saved_model.is_some(),
+        _ => false,
+    };
+    if env_endpoint || local_stub || has_explicit_provider {
         return model_from_config(&cfg, shared.data_dir.as_deref());
     }
     crate::zengo::swarm_default_client()

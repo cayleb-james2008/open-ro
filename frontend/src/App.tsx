@@ -207,19 +207,39 @@ type ShellWindow = Window & { openroSetTheme?: (t: string) => void; __OPENRO_WEB
 const noticeKey = (id: string) => "openro-notices:" + id;
 const draftKey = (id: string) => "openro-draft:" + id;
 
-// v1.50.0 — one source of truth for the Model panel and the composer label.
+// One source of truth for the Model panel and the composer label.
 // Only public ids are stored; no credential value is ever read or displayed.
 const CHAT_MODEL_KEY = "openro-chat-model";
-type ChatModelChoice = { provider: ZengoProviderId; model: "hy4-flash-free"; effort: ReasoningEffort };
-const DEFAULT_CHAT_MODEL: ChatModelChoice = { provider: "opencode-go", model: "hy4-flash-free", effort: "high" };
+type ChatModelChoice = { provider: ZengoProviderId; model: string; effort: ReasoningEffort; v?: 2 };
+const DEFAULT_CHAT_MODEL: ChatModelChoice = { provider: "antigravity", model: "gemini-4-hydrogen-high", effort: "high" };
 const GO_FALLBACK_NOTICE = "Zen is unavailable right now. Switched to Go / local CLI; no credentials were shared.";
+
+function effortFromModelId(modelId: string, fallback: ReasoningEffort = "high"): ReasoningEffort {
+  if (modelId.endsWith("-low")) return "low";
+  if (modelId.endsWith("-medium")) return "medium";
+  if (modelId.endsWith("-high") || modelId.endsWith("-xhigh")) return "high";
+  return fallback;
+}
 
 function readChatModel(): ChatModelChoice {
   try {
     const saved = JSON.parse(localStorage.getItem(CHAT_MODEL_KEY) || "null") as Partial<ChatModelChoice> | null;
-    const provider = saved?.provider === "opencode" || saved?.provider === "opencode-go" ? saved.provider : DEFAULT_CHAT_MODEL.provider;
-    const effort = saved?.effort === "low" || saved?.effort === "medium" || saved?.effort === "high" ? saved.effort : DEFAULT_CHAT_MODEL.effort;
-    return { provider, model: DEFAULT_CHAT_MODEL.model, effort };
+    if (!saved || saved.v !== 2) return DEFAULT_CHAT_MODEL;
+    const provider: ZengoProviderId =
+      saved.provider === "antigravity" || saved.provider === "opencode" || saved.provider === "opencode-go"
+        ? saved.provider
+        : DEFAULT_CHAT_MODEL.provider;
+    const model =
+      typeof saved.model === "string" && saved.model.trim()
+        ? saved.model.trim()
+        : provider === "antigravity"
+          ? DEFAULT_CHAT_MODEL.model
+          : "hy4-flash-free";
+    const effort: ReasoningEffort =
+      saved.effort === "low" || saved.effort === "medium" || saved.effort === "high"
+        ? saved.effort
+        : DEFAULT_CHAT_MODEL.effort;
+    return { provider, model, effort, v: 2 };
   } catch {
     return DEFAULT_CHAT_MODEL;
   }
@@ -534,21 +554,30 @@ export function App() {
 
   // Studio Chat Modes, Proposals & Diffs
   const composerMode: ComposerMode = "swarm";
-  // v1.50.0: live redacted Zen/Go status; the saved/default choice is one object.
+  // Live redacted Antigravity / Zen / Go status synced from /api/config + /api/zengo/status.
   const [zengoProviders, setZengoProviders] = useState<ZengoProviderStatus[]>([DEFAULT_ZENGO_STATUS]);
+  const [antigravityAvailable, setAntigravityAvailable] = useState<boolean>(true);
   const [chatModel, setChatModel] = useState<ChatModelChoice>(readChatModel);
 
   const persistChatModel = useCallback((next: ChatModelChoice) => {
-    setChatModel(next);
-    try { localStorage.setItem(CHAT_MODEL_KEY, JSON.stringify(next)); } catch { /* storage unavailable */ }
+    const stamped: ChatModelChoice = { ...next, v: 2 };
+    setChatModel(stamped);
+    try { localStorage.setItem(CHAT_MODEL_KEY, JSON.stringify(stamped)); } catch { /* storage unavailable */ }
   }, []);
   const degradeToGo = useCallback((effort: ReasoningEffort) => {
-    persistChatModel({ provider: "opencode-go", model: DEFAULT_CHAT_MODEL.model, effort });
-    void post("/api/config", { provider: "opencode-go", base_url: "", model_id: DEFAULT_CHAT_MODEL.model }).catch(() => {});
+    persistChatModel({ provider: "opencode-go", model: "hy4-flash-free", effort });
+    void post("/api/config", { provider: "opencode-go", base_url: "", model_id: "hy4-flash-free" }).catch(() => {});
   }, [persistChatModel]);
   const applyChatModel = useCallback(async (next: ChatModelChoice): Promise<boolean> => {
     persistChatModel(next);
     try {
+      if (next.provider === "antigravity") {
+        const cfg = await post<{ ok?: boolean; model_id?: string }>("/api/config", {
+          provider: "antigravity",
+          model_id: next.model,
+        });
+        return cfg.ok !== false;
+      }
       const cfg = await post<{ ok?: boolean }>("/api/config", {
         provider: next.provider, base_url: "", model_id: next.model,
       });
@@ -556,39 +585,75 @@ export function App() {
       await post("/api/zengo/config", { provider: next.provider, model: next.model, effort: next.effort });
       return true;
     } catch {
-      degradeToGo(next.effort);
+      if (next.provider !== "antigravity") degradeToGo(next.effort);
       return false;
     }
   }, [persistChatModel, degradeToGo]);
   useEffect(() => {
     let alive = true;
-    void read<{ providers?: ZengoProviderStatus[] }>("/api/zengo/status")
-      .then((r) => {
-        if (alive && Array.isArray(r.providers) && r.providers.length) {
-          setZengoProviders(r.providers.filter((p) => p && typeof p.provider === "string"));
-        }
-      })
-      .catch(() => {});
-    void read<{ base_url?: string; model_id?: string }>("/api/config")
-      .then((cfg) => {
-        if (!alive) return;
-        // Push the resolved single source of truth when the server still names
-        // another model/provider (e.g. Antigravity Hydrogen high).
-        const chosen = readChatModel();
-        const fragment = chosen.provider === "opencode-go" ? "/inference/go/" : "/inference/openai/";
-        if (cfg.model_id !== chosen.model || !cfg.base_url?.includes(fragment)) void applyChatModel(chosen);
-      })
-      .catch(() => {});
+    void Promise.all([
+      read<{ providers?: ZengoProviderStatus[] }>("/api/zengo/status").catch(() => null),
+      read<{ provider?: string; base_url?: string; model_id?: string; antigravity_available?: boolean }>("/api/config").catch(() => null),
+    ]).then(([zengoRes, cfg]) => {
+      if (!alive) return;
+      const providers = Array.isArray(zengoRes?.providers)
+        ? zengoRes.providers.filter((p) => p && typeof p.provider === "string")
+        : [];
+      if (providers.length) setZengoProviders(providers);
+      if (!cfg) return;
+      const agyReady = cfg.antigravity_available !== false;
+      if (typeof cfg.antigravity_available === "boolean") {
+        setAntigravityAvailable(cfg.antigravity_available);
+      }
+      const connectedZengo =
+        providers.find((p) => p.provider === "opencode-go" && p.connected)?.provider ??
+        providers.find((p) => p.connected)?.provider;
+      const serverProvider: ZengoProviderId =
+        cfg.provider === "opencode" || cfg.provider === "opencode-go"
+          ? cfg.provider
+          : cfg.provider === "antigravity" || cfg.base_url === "agy://antigravity"
+            ? (agyReady || !connectedZengo ? "antigravity" : connectedZengo)
+            : (agyReady || !connectedZengo ? DEFAULT_CHAT_MODEL.provider : connectedZengo);
+      const serverModel =
+        serverProvider === "antigravity"
+          ? (cfg.model_id?.trim() || DEFAULT_CHAT_MODEL.model)
+          : "hy4-flash-free";
+      persistChatModel({
+        provider: serverProvider,
+        model: serverModel,
+        effort: serverProvider === "antigravity" ? effortFromModelId(serverModel, "high") : "high",
+      });
+    });
     return () => { alive = false; };
-  }, [applyChatModel]);
-  const selectZengoProvider = useCallback(async (next: ZengoProviderId) => {
-    if (await applyChatModel({ ...chatModel, provider: next })) {
+  }, [persistChatModel]);
+  const selectZengoProvider = useCallback(async (next: "opencode" | "opencode-go") => {
+    if (await applyChatModel({ provider: next, model: "hy4-flash-free", effort: chatModel.effort })) {
       toast.success(next === "opencode" ? "Model: Zen / hy4-flash-free" : "Model: Go / hy4-flash-free");
     } else {
       toast.info(GO_FALLBACK_NOTICE);
     }
-  }, [applyChatModel, chatModel]);
+  }, [applyChatModel, chatModel.effort]);
+  const selectPickerModel = useCallback(async (nextProvider: ZengoProviderId, nextModel: string, nextEffort: ReasoningEffort) => {
+    if (await applyChatModel({ provider: nextProvider, model: nextModel, effort: nextEffort })) {
+      const label = nextProvider === "antigravity" ? "Antigravity" : nextProvider === "opencode" ? "Zen" : "Go";
+      toast.success(`Model: ${label} / ${nextModel}`);
+    } else if (nextProvider !== "antigravity") {
+      toast.info(GO_FALLBACK_NOTICE);
+    }
+  }, [applyChatModel]);
   const selectZengoEffort = useCallback((next: ReasoningEffort) => {
+    if (chatModel.provider === "antigravity") {
+      const nextModel =
+        next === "low"
+          ? "gemini-4-hydrogen-low"
+          : next === "medium"
+            ? "gemini-4-hydrogen-medium"
+            : chatModel.model === "gemini-4-hydrogen-xhigh"
+              ? "gemini-4-hydrogen-xhigh"
+              : "gemini-4-hydrogen-high";
+      void applyChatModel({ provider: "antigravity", model: nextModel, effort: next });
+      return;
+    }
     void applyChatModel({ ...chatModel, effort: next });
   }, [applyChatModel, chatModel]);
   const [swarmRunId, setSwarmRunId] = useState<string | null>(() => {
@@ -4017,14 +4082,16 @@ export function App() {
           <Popover.Root open={modelPickerOpen} onOpenChange={setModelPickerOpen}>
             <Popover.Trigger asChild>
               <Button size="xs" variant="ghost" aria-label="Model and reasoning effort" className="gap-1 text-ink-2 hover:text-ink max-md:min-h-11">
-                {zengoProviders.find((p) => p.provider === chatModel.provider)?.connected ? (
+                {(chatModel.provider === "antigravity"
+                  ? antigravityAvailable
+                  : zengoProviders.find((p) => p.provider === chatModel.provider)?.connected) ? (
                   <Check className="size-3 shrink-0 text-dot-green" strokeWidth={2} aria-hidden />
                 ) : (
                   <Clock3 className="size-3 shrink-0 text-dot-amber" strokeWidth={2} aria-hidden />
                 )}
                 <span className="font-mono text-ink">{chatModel.model}</span>
                 <span className="hidden text-xs capitalize text-ink-3 sm:inline">
-                  {chatModel.provider === "opencode" ? "Zen" : "Go"} · {chatModel.effort}
+                  {chatModel.provider === "antigravity" ? "Antigravity" : chatModel.provider === "opencode" ? "Zen" : "Go"} · {chatModel.effort}
                 </span>
                 <ChevronDown className="size-3.5 shrink-0 text-icon" strokeWidth={1.5} aria-hidden />
               </Button>
@@ -4034,8 +4101,11 @@ export function App() {
                 <ZengoModelPicker
                   statuses={zengoProviders}
                   provider={chatModel.provider}
+                  model={chatModel.model}
                   effort={chatModel.effort}
+                  antigravityAvailable={antigravityAvailable}
                   onProviderChange={(v) => void selectZengoProvider(v)}
+                  onModelChange={(p, m, e) => void selectPickerModel(p, m, e)}
                   onEffortChange={selectZengoEffort}
                   onClose={() => setModelPickerOpen(false)}
                 />

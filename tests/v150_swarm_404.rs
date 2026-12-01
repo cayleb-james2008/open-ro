@@ -202,16 +202,14 @@ fn monitor_tick_on_empty_state_does_not_panic() {
 }
 
 /// Cross-language source contract. Rust cannot execute TS, so this pins the
-/// single source of truth in App.tsx: default Go/opencode-go/hy4-flash-free/high,
-/// panel and composer both derived from it, and a fixed 429 fallback notice.
-/// A planted mismatch (Zen default, hardcoded Hydrogen label, or a hardcoded
-/// model string in the composer) fails this test.
+/// single source of truth in App.tsx: default Antigravity/gemini-4-hydrogen-high/high,
+/// panel and composer both derived from it, and Zen 429 degrade-to-Go notice.
 #[test]
 fn chat_model_default_and_composer_label_are_consistent() {
     const APP: &str = include_str!("../frontend/src/App.tsx");
     assert!(
-        APP.contains("const DEFAULT_CHAT_MODEL: ChatModelChoice = { provider: \"opencode-go\", model: \"hy4-flash-free\", effort: \"high\" };"),
-        "resolved default must be Go / hy4-flash-free / high"
+        APP.contains("const DEFAULT_CHAT_MODEL: ChatModelChoice = { provider: \"antigravity\", model: \"gemini-4-hydrogen-high\", effort: \"high\" };"),
+        "resolved default must be Antigravity / gemini-4-hydrogen-high / high"
     );
     assert!(APP.contains("{chatModel.model}"), "composer label must render the resolved model");
     assert!(APP.contains("{chatModel.effort}"), "composer label must render the resolved effort");
@@ -221,7 +219,6 @@ fn chat_model_default_and_composer_label_are_consistent() {
         !APP.contains("useState<ZengoProviderId>(\"opencode\")"),
         "Zen must not be the default provider"
     );
-    assert!(!APP.contains("gemini-4-hydrogen-high"), "Hydrogen must not be the chat default");
     assert!(APP.contains("degradeToGo(chatModel.effort)"), "Zen 429 must degrade to Go/CLI");
     assert!(APP.contains("GO_FALLBACK_NOTICE"), "fallback must use a fixed plain-text notice");
 }

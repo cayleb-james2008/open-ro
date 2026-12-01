@@ -218,9 +218,12 @@ export function AgentToolViewport({
     tool === "studio" && hasStudioVisual,
     `${liveSeq}:${embedStatus.running}:${latestCuaFrameUrl ?? ""}`,
   );
-  const studioCropAspect =
+  const rawStudioCropAspect =
     ((studioNaturalSize.w || embedStatus.width || 1440) * studioCrop.w) /
     Math.max(1, (studioNaturalSize.h || embedStatus.height || 900) * studioCrop.h);
+  const studioCropAspect = Number.isFinite(rawStudioCropAspect)
+    ? Math.max(0.5, Math.min(3.0, rawStudioCropAspect))
+    : 16 / 10;
 
   const computeStudioCoords = (clientX: number, clientY: number) => {
     const targetEl = studioImgRef.current ?? viewportBoxRef.current;
@@ -329,7 +332,7 @@ export function AgentToolViewport({
   const forgeActive = Boolean(forgeStatus?.stage && forgeStatus.stage !== "idle");
 
   return (
-    <div className="flex min-h-0 flex-col" data-agent-tool={tool}>
+    <div className="flex flex-none flex-col" data-agent-tool={tool}>
       <div
         role="tablist"
         aria-label="Agent tool live view"
@@ -373,12 +376,12 @@ export function AgentToolViewport({
         id={`${baseId}-panel-${tool}`}
         aria-labelledby={`${baseId}-tab-${tool}`}
         data-agent-tool-panel={tool}
-        className="flex min-h-0 flex-col p-2.5"
+        className="flex flex-none flex-col p-2.5"
       >
         {tool === "sober" ? (
           <SoberPanel projectId={projectId} />
         ) : tool === "studio" ? (
-          <div className="flex min-h-0 flex-col gap-2 bg-surface">
+          <div className="flex flex-none flex-col gap-2 bg-surface">
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-hairline bg-board/55 px-2.5 py-2">
               <div className="flex flex-wrap items-center gap-1.5">
                 <Pill
@@ -472,7 +475,7 @@ export function AgentToolViewport({
               }}
               onKeyDown={handleViewportKeyDown}
               className={
-                "flex flex-col items-center justify-center overflow-hidden rounded-card border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus " +
+                "flex w-full shrink-0 flex-col items-center justify-center overflow-hidden rounded-card border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus " +
                 (hasStudioVisual ? "p-0 " : "min-h-[240px] bg-board/35 p-2.5 ") +
                 (keyboardActive ? "border-blue " : "border-hairline ") +
                 (hasStudioVisual && onSendMouseInput ? "cursor-pointer" : "")
@@ -480,10 +483,10 @@ export function AgentToolViewport({
             >
               {hasStudioVisual ? (
                 <div
-                  className="relative w-full overflow-hidden"
+                  className="relative w-full shrink-0 overflow-hidden"
                   style={{
                     aspectRatio: String(studioCropAspect),
-                    maxWidth: `calc(520px * ${studioCropAspect})`,
+                    maxWidth: `calc(460px * ${studioCropAspect})`,
                   }}
                 >
                   {showStudioMjpeg ? (

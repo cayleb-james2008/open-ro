@@ -281,16 +281,16 @@ export function SoberPanel({ projectId }: { projectId?: string | null }) {
 
       <div
         className={
-          "flex min-h-0 flex-1 flex-col items-center justify-center overflow-hidden rounded-card border border-hairline " +
-          (frame ? "p-0" : "bg-board/35 p-2.5")
+          "flex w-full shrink-0 flex-col items-center justify-center overflow-hidden rounded-card border border-hairline " +
+          (frame ? "p-0" : "flex-1 min-h-0 bg-board/35 p-2.5")
         }
       >
         {frame ? (
           <div
-            className="relative w-full overflow-hidden"
+            className="relative w-full shrink-0 overflow-hidden"
             style={{
               aspectRatio: String(soberCropAspect),
-              maxWidth: `calc(520px * ${soberCropAspect})`,
+              maxWidth: `calc(460px * ${soberCropAspect})`,
             }}
           >
             <img

@@ -113,7 +113,7 @@ fn agy_turn_returns_text_with_no_tool_permissions() {
     let argv = std::fs::read_to_string(dir.join("argv.txt")).unwrap();
     let args: Vec<&str> = argv.lines().collect();
     assert_eq!(args[0], "-p");
-    assert!(argv.contains("[Text-only mode]") && argv.contains("build a coin"));
+    assert!(argv.contains("[Host JSON tool protocol]") && argv.contains("build a coin"));
     assert!(argv.contains("--model\ngemini-4-hydrogen-high"));
     assert!(argv.contains("--output-format\nstream-json"));
     assert!(!argv.contains("--dangerously-skip-permissions"), "{argv}");

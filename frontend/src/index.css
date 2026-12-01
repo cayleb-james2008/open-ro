@@ -42,7 +42,9 @@ input, textarea, [contenteditable="true"] { caret-color: var(--blue); }
 @media (hover: hover) and (pointer: fine) {
   .hover-surface { transition: background-color var(--dur-reveal) var(--ease-house), border-color var(--dur-reveal) var(--ease-house); }
 }
-h1, h2, h3 { text-wrap: balance; }
+@layer base {
+  h1, h2, h3 { text-wrap: balance; }
+}
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 .skip {

@@ -16,31 +16,36 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+pub const AGY_PROVIDER_ID: &str = "antigravity";
 pub const ZEN_PROVIDER_ID: &str = "opencode";
 pub const GO_PROVIDER_ID: &str = "opencode-go";
 pub const TARGET_MODEL_ID: &str = "hy4-flash-free";
-/// v1.53.0 Swarm default: OpenCode Go, hy4-flash-free, high effort. Every Swarm
-/// fallback reads these constants. Antigravity and Gemini are never a fallback.
-/// OpenAI on the owner's Codex account, reached through the local OpenCode CLI.
+/// Swarm default: Antigravity Gemini 4 Hydrogen (High).
+/// Kept for explicit opt-in OpenAI Codex routing.
 pub const CODEX_PROVIDER_ID: &str = "openai-codex";
 pub const CODEX_MODEL_ID: &str = "gpt-6-luna";
-pub const SWARM_DEFAULT_PROVIDER: &str = CODEX_PROVIDER_ID;
-pub const SWARM_DEFAULT_MODEL_ID: &str = CODEX_MODEL_ID;
+pub const SWARM_DEFAULT_PROVIDER: &str = AGY_PROVIDER_ID;
+pub const SWARM_DEFAULT_MODEL_ID: &str = crate::model::AGY_DEFAULT_MODEL;
 pub const SWARM_DEFAULT_EFFORT: Effort = Effort::High;
 
-/// Map a persisted Swarm record onto the Swarm default. Legacy Antigravity records,
-/// Gemini model ids, and records missing either field migrate. An explicit
-/// non-Gemini provider and model are kept as saved.
+/// Map a persisted Swarm record onto the Swarm default. Empty, legacy
+/// OpenCode Go/Zen (`hy4-flash-free`), `gemini-3.8-flash-high`, and retired
+/// `openai-codex` / `gpt-6-luna` records migrate to Antigravity Gemini 4
+/// Hydrogen (High). Explicit `antigravity` `gemini-4-*` choices and explicit
+/// non-legacy `openai` models are kept as saved.
 pub fn migrate_legacy_swarm_model(provider: &str, model_id: &str) -> (String, String) {
     let p = provider.trim();
     let m = model_id.trim();
-    let legacy = p.is_empty()
-        || p.eq_ignore_ascii_case("antigravity")
-        || p.eq_ignore_ascii_case("opencode-go")
-        || p.eq_ignore_ascii_case("opencode")
+    let legacy_model = m.is_empty()
         || m.eq_ignore_ascii_case(TARGET_MODEL_ID)
-        || m.is_empty()
-        || m.to_ascii_lowercase().starts_with("gemini-");
+        || m.eq_ignore_ascii_case("gemini-3.8-flash-high")
+        || m.eq_ignore_ascii_case(CODEX_MODEL_ID)
+        || m.eq_ignore_ascii_case(&format!("openai/{CODEX_MODEL_ID}"));
+    let legacy = p.is_empty()
+        || p.eq_ignore_ascii_case(GO_PROVIDER_ID)
+        || p.eq_ignore_ascii_case(ZEN_PROVIDER_ID)
+        || p.eq_ignore_ascii_case(CODEX_PROVIDER_ID)
+        || legacy_model;
     if legacy {
         (SWARM_DEFAULT_PROVIDER.to_string(), SWARM_DEFAULT_MODEL_ID.to_string())
     } else {
@@ -48,12 +53,10 @@ pub fn migrate_legacy_swarm_model(provider: &str, model_id: &str) -> (String, St
     }
 }
 
-/// The roster always carries a model id, including the Swarm default. Only a genuinely
-/// different, explicit model id is an override; "gpt-6-luna", "openai/gpt-6-luna" and
-/// "openai/gpt-6-luna#high" all name the default.
+/// The roster always carries a model id, including the Swarm default.
 pub fn is_swarm_default_model_id(model: &str) -> bool {
     let bare = model.split('#').next().unwrap_or(model).trim();
-    bare == CODEX_MODEL_ID || bare == format!("openai/{CODEX_MODEL_ID}")
+    bare == SWARM_DEFAULT_MODEL_ID || bare == format!("{AGY_PROVIDER_ID}/{SWARM_DEFAULT_MODEL_ID}")
 }
 
 /// One Swarm turn through the local OpenCode CLI on the owner's OpenAI (Codex)
@@ -62,9 +65,9 @@ pub fn codex_cli_client(model: &str, effort: &str) -> crate::model::ModelClient 
     crate::model::ModelClient::opencode_cli(format!("openai/{model}"), effort)
 }
 
-/// The Swarm client. It never falls back to Gemini or OpenCode Go.
+/// The Swarm client: Antigravity Gemini 4 Hydrogen (High).
 pub fn swarm_default_client() -> crate::model::ModelClient {
-    codex_cli_client(SWARM_DEFAULT_MODEL_ID, SWARM_DEFAULT_EFFORT.as_str())
+    crate::model::ModelClient::antigravity(Some(SWARM_DEFAULT_MODEL_ID.to_string()))
 }
 pub const EFFORT_CONFIG_KEY: &str = "reasoningEffort";
 pub const ZEN_SOURCE_LABEL: &str = "OpenCode Zen";
