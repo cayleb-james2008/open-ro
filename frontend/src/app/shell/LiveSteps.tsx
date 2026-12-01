@@ -109,7 +109,7 @@ export function LiveSteps({
         <h2 className="min-w-0 truncate text-sm font-medium text-ink">What the team is doing</h2>
         {live && (
           <span className="inline-flex items-center gap-1.5 rounded-chip bg-pill-active-bg px-2 py-0.5 text-xs font-medium text-pill-active-fg">
-            <span className="size-1.5 rounded-full bg-dot-green" aria-hidden />Live
+            Live
           </span>
         )}
         {snapshot && (
@@ -145,7 +145,7 @@ export function LiveSteps({
                 className={"relative grid size-10 flex-none place-items-center rounded-lg border transition " + (who === m.name ? "border-ink" : "border-transparent hover:border-hairline")}
               >
                 <PixelNinja name={m.name} size={32} />
-                {m.state === "active" && <span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full border-2 border-surface bg-dot-green" aria-hidden />}
+                {m.state === "active" && <span className="sr-only">(active)</span>}
               </button>
             ))}
           </div>

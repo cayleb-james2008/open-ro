@@ -1244,7 +1244,7 @@ export const CodeDiffWorkbench = memo(function CodeDiffWorkbench({
                     aria-label={`Edit Luau source for ${currentPath}`}
                     spellCheck={false}
                     style={{ tabSize: 2, WebkitTextFillColor: "transparent" }}
-                    className="relative z-10 h-full min-h-[260px] w-full resize-none overflow-auto whitespace-pre rounded-none border-0 bg-transparent px-3 py-2.5 font-mono text-xs leading-5 text-transparent caret-blue focus-visible:outline-none"
+                    className="relative z-10 h-full min-h-[260px] w-full resize-none overflow-auto whitespace-pre rounded-none border-0 bg-transparent px-3 py-2.5 font-mono text-xs leading-5 text-transparent caret-blue focus-visible:outline-2 focus-visible:outline-focus"
                   />
                 </div>
               </div>

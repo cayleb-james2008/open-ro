@@ -1,6 +1,6 @@
 /** Who works on what and who waits on whom, as a live node graph (React Flow / xyflow).
  * Director at the top, one shrine gate per card, checkers at the bottom. Click a node to watch that agent. */
-import "@xyflow/react/dist/style.css";
+import "../../styles/xyflow-base.css";
 import { Background, Handle, MarkerType, Position, ReactFlow, type Edge, type Node, type NodeProps } from "@xyflow/react";
 import { createContext, useContext, type ComponentType } from "react";
 import type { BriefStatus, SwarmBoardSnapshot } from "../SwarmBoard";

@@ -284,7 +284,7 @@ export function PillIndicator({
   return (
     <span
       className={cn(
-        "relative inline-flex size-2 shrink-0 rounded-full",
+        "relative inline-flex h-2.5 w-1 shrink-0 rounded-sm",
         color,
         pulse && "ring-2 ring-hairline",
         className,
@@ -602,7 +602,7 @@ export function DialogContent({
       exit={reduced ? { opacity: 0 } : { opacity: 0, y: 4, scale: 0.98 }}
       transition={reduced ? instant : openAnim}
       className={cn(
-        "relative w-full rounded-dialog border border-hairline bg-surface text-ink shadow-lift outline-none",
+        "relative w-full rounded-dialog border border-hairline bg-surface text-ink shadow-lift focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
         className,
       )}
       {...(props as Record<string, unknown>)}

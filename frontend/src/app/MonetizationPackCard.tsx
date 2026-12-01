@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { toast } from "sonner";
-import { Check, Coins, KeyRound, Play, ShieldCheck, Sparkles, Ticket } from "lucide-react";
+import { Check, Coins, KeyRound, Play, ShieldCheck, Ticket } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Pill } from "@/components/kibo-ui/pill";
@@ -254,7 +254,7 @@ export function MonetizationPackCard({
           onClick={() => void installPack()}
           data-install-monetization
         >
-          <Sparkles className="size-3.5" strokeWidth={1.5} aria-hidden />
+          <Coins className="size-3.5" strokeWidth={1.5} aria-hidden />
           {hasMonetization ? "Update Tier & Retention Scripts" : "Apply Tier Preset & Wire Scripts"}
         </Button>
         {hasMonetization && onOpenCodeDiff && (

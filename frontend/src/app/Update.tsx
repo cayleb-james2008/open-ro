@@ -242,7 +242,7 @@ export function UpdateStrip({ u }: { u: ReturnType<typeof useUpdate> }) {
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <p ref={statusRef} tabIndex={-1} role="status" aria-live="polite" className="font-medium text-ink outline-none [overflow-wrap:anywhere]">
+          <p ref={statusRef} tabIndex={-1} role="status" aria-live="polite" className="font-medium text-ink focus-visible:outline-2 focus-visible:outline-focus [overflow-wrap:anywhere]">
             {headline}
           </p>
           {subline && <p className="mt-1 text-sm text-ink-2 [overflow-wrap:anywhere]">{subline}</p>}
@@ -253,7 +253,7 @@ export function UpdateStrip({ u }: { u: ReturnType<typeof useUpdate> }) {
               href={whatsNewHref}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-hairline bg-board px-3 text-sm font-medium text-ink outline-none transition-[color,background-color,border-color] duration-(--dur-press) ease-(--ease-house) hover:bg-track md:min-h-8"
+              className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-hairline bg-board px-3 text-sm font-medium text-ink transition-[color,background-color,border-color] duration-(--dur-press) ease-(--ease-house) hover:bg-track focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus md:min-h-8"
             >
               What&apos;s new
               <ExternalLink className="size-3.5 text-icon" strokeWidth={1.5} aria-hidden />
@@ -302,7 +302,7 @@ export function UpdateStrip({ u }: { u: ReturnType<typeof useUpdate> }) {
             <div className="border-t border-hairline pt-2">
               <ExpandableTrigger
                 aria-label={isExpanded ? "Hide update error details" : "Show update error details"}
-                className="inline-flex min-h-11 items-center gap-1 rounded-sm px-2 text-xs font-medium text-ink-2 outline-none hover:bg-board hover:text-ink md:min-h-7"
+                className="inline-flex min-h-11 items-center gap-1 rounded-sm px-2 text-xs font-medium text-ink-2 hover:bg-board hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus md:min-h-7"
               >
                 <span>Details</span>
                 <ChevronDown className={`size-3.5 transition-transform duration-(--dur-swap) ease-(--ease-house) ${isExpanded ? "rotate-180" : ""}`} strokeWidth={1.5} aria-hidden />
@@ -321,7 +321,7 @@ export function UpdateStrip({ u }: { u: ReturnType<typeof useUpdate> }) {
             <div className="border-t border-hairline pt-2">
               <ExpandableTrigger
                 aria-label={isExpanded ? "Hide release notes" : "Show release notes"}
-                className="inline-flex min-h-11 items-center gap-1 rounded-sm px-2 text-xs font-medium text-ink-2 outline-none hover:bg-board hover:text-ink md:min-h-7"
+                className="inline-flex min-h-11 items-center gap-1 rounded-sm px-2 text-xs font-medium text-ink-2 hover:bg-board hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus md:min-h-7"
               >
                 <span>Release notes</span>
                 <ChevronDown className={`size-3.5 transition-transform duration-(--dur-swap) ease-(--ease-house) ${isExpanded ? "rotate-180" : ""}`} strokeWidth={1.5} aria-hidden />

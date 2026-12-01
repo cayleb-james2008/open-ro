@@ -44,6 +44,7 @@ pub struct Chat {
     pub id: String,
     pub title: String,
     pub lines: Vec<String>,
+    pub swarm_run_id: Option<String>,
 }
 
 static CHAT_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -63,7 +64,26 @@ fn default_chat() -> Chat {
         id: new_chat_id(),
         title: "New chat".to_string(),
         lines: Vec::new(),
+        swarm_run_id: None,
     }
+}
+
+fn short_chat_title(task: &str) -> String {
+    let collapsed: String = task.split_whitespace().collect::<Vec<_>>().join(" ");
+    let trimmed = collapsed.trim();
+    if trimmed.is_empty() {
+        return "New chat".to_string();
+    }
+    if trimmed.chars().count() <= 48 {
+        return trimmed.to_string();
+    }
+    let mut prefix: String = trimmed.chars().take(48).collect();
+    if let Some(idx) = prefix.rfind(' ') {
+        if idx >= 24 {
+            prefix.truncate(idx);
+        }
+    }
+    prefix.trim_end().to_string()
 }
 
 /// Per-chat creativity state: what the game already has (skills that
@@ -330,9 +350,15 @@ impl Shared {
         let chats = self.chats.lock().unwrap();
         let active = self.active_chat.lock().unwrap();
         let v = json!({
-            "chats": chats.iter().map(|c| json!({
-                "id": c.id, "title": c.title, "lines": c.lines,
-            })).collect::<Vec<_>>(),
+            "chats": chats.iter().map(|c| {
+                let mut obj = json!({
+                    "id": c.id, "title": c.title, "lines": c.lines,
+                });
+                if let Some(run_id) = &c.swarm_run_id {
+                    obj["swarm_run_id"] = json!(run_id);
+                }
+                obj
+            }).collect::<Vec<_>>(),
             "active": *active,
         });
         let path = dir.join("chats.json");
@@ -406,9 +432,72 @@ impl Shared {
         let chats = self.chats.lock().unwrap();
         let active = self.active_chat.lock().unwrap();
         json!({
-            "chats": chats.iter().map(|c| json!({ "id": c.id, "title": c.title })).collect::<Vec<_>>(),
+            "chats": chats.iter().map(|c| json!({
+                "id": c.id,
+                "title": c.title,
+                "swarm_run_id": c.swarm_run_id,
+            })).collect::<Vec<_>>(),
             "active": *active,
         })
+    }
+
+    pub fn bind_chat_swarm(&self, chat_id: Option<&str>, run_id: &str, task: &str) {
+        let target_id = chat_id
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| self.active_chat.lock().unwrap().clone());
+        {
+            let mut chats = self.chats.lock().unwrap();
+            let pos = chats
+                .iter()
+                .position(|c| c.id == target_id)
+                .or_else(|| {
+                    let active = self.active_chat.lock().unwrap();
+                    chats.iter().position(|c| c.id == *active)
+                });
+            if let Some(idx) = pos {
+                let chat = &mut chats[idx];
+                chat.swarm_run_id = Some(run_id.to_string());
+                if chat.title == "New chat" {
+                    chat.title = short_chat_title(task);
+                }
+                chat.lines.push(format!("You: {task}"));
+            }
+        }
+        self.save();
+    }
+
+    pub fn append_swarm_chat_message(&self, run_id: &str, chat_id: Option<&str>, text: &str) {
+        let trimmed = text.trim();
+        let display = trimmed
+            .strip_prefix("@director ")
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(trimmed);
+        if display.is_empty() {
+            return;
+        }
+        let explicit_id = chat_id.map(str::trim).filter(|s| !s.is_empty());
+        let mut changed = false;
+        {
+            let mut chats = self.chats.lock().unwrap();
+            let pos = chats
+                .iter()
+                .position(|c| c.swarm_run_id.as_deref() == Some(run_id))
+                .or_else(|| explicit_id.and_then(|cid| chats.iter().position(|c| c.id == cid)));
+            if let Some(idx) = pos {
+                let chat = &mut chats[idx];
+                if chat.title == "New chat" {
+                    chat.title = short_chat_title(display);
+                }
+                chat.lines.push(format!("You: {display}"));
+                changed = true;
+            }
+        }
+        if changed {
+            self.save();
+        }
     }
 
     /// A revert took back the skills of the set it undid: they are no
@@ -608,7 +697,11 @@ fn load_chats(dir: &std::path::Path, recovered: &mut Vec<String>) -> Option<(Vec
             for l in lines_arr {
                 lines.push(l.as_str()?.to_string());
             }
-            chats.push(Chat { id, title, lines });
+            let swarm_run_id = match item.get("swarm_run_id") {
+                None | Some(Value::Null) => None,
+                Some(v) => Some(v.as_str()?.to_string()),
+            };
+            chats.push(Chat { id, title, lines, swarm_run_id });
         }
         Some(chats)
     })();
@@ -3869,7 +3962,7 @@ fn handle(
             respond_json(
                 &mut stream,
                 "201 Created",
-                &json!({ "id": chat.id, "title": chat.title }),
+                &json!({ "id": chat.id, "title": chat.title, "swarm_run_id": chat.swarm_run_id }),
             );
         }
         ("POST", "/api/chats/select") => {
@@ -12135,6 +12228,8 @@ fn try_route_swarm_default(
                 respond_err(stream, "500 Internal Server Error", "run id collision");
                 return true;
             }
+            let chat_id = body.get("chat_id").or_else(|| body.get("chatId")).and_then(Value::as_str);
+            shared.bind_chat_swarm(chat_id, &id, task);
             respond_json(stream, "200 OK", &json!({
                 "ok": true,
                 "id": id,
@@ -12234,6 +12329,11 @@ fn try_route_swarm_default(
             };
             match action {
                 "event" => {
+                    let chat_id = body
+                        .get("chat_id")
+                        .or_else(|| body.get("chatId"))
+                        .and_then(Value::as_str)
+                        .map(str::to_string);
                     let event: BoardEvent = match serde_json::from_value(body) {
                         Ok(v) => v,
                         Err(e) => {
@@ -12241,15 +12341,22 @@ fn try_route_swarm_default(
                             return true;
                         }
                     };
-                    let forward = match &event {
-                        BoardEvent::Post { text, .. } => Some(text.clone()),
-                        _ => None,
+                    let (forward, user_msg) = match &event {
+                        BoardEvent::Post { author, text } => {
+                            let is_user = author.eq_ignore_ascii_case("human")
+                                || author.eq_ignore_ascii_case("user");
+                            (Some(text.clone()), if is_user { Some(text.clone()) } else { None })
+                        }
+                        _ => (None, None),
                     };
                     match apply_board_event(state, event) {
                         Ok(post) => {
                             persist(state);
                             if let Some(text) = forward {
                                 forward_to_teamwork(shared, state, &text);
+                            }
+                            if let Some(text) = user_msg {
+                                shared.append_swarm_chat_message(id, chat_id.as_deref(), &text);
                             }
                             respond_json(stream, "200 OK", &json!({ "ok": true, "post": post }))
                         }

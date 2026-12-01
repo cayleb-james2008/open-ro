@@ -28,13 +28,16 @@ try {
     await target.waitFor({ state: 'visible', timeout: 15000 })
     return target.isVisible()
   }
+  const visibleSelector = async sel => {
+    const target = page.locator(sel).first()
+    await target.waitFor({ state: 'visible', timeout: 15000 })
+    return target.isVisible()
+  }
   const checks = []
   await page.getByRole('button', { name: 'Ship', exact: true }).first().click()
-  checks.push(['v148-live-ops @900px', await visible('v148-live-ops')])
-  await page.getByRole('button', { name: 'Growth & ads', exact: true }).first().click()
-  checks.push(['v148-roblox-ads @900px', await visible('v148-roblox-ads')])
+  checks.push(['ship-readiness @900px', await visibleSelector('[data-ship-readiness]')])
   await page.getByRole('button', { name: 'Assets', exact: true }).first().click()
-  checks.push(['v148-place-id-analyzer @900px', await visible('v148-place-id-analyzer')])
+  checks.push(['assets-gallery @900px', await visibleSelector('[data-assets-gallery]')])
   await page.getByRole('button', { name: 'Chat', exact: true }).first().click()
   await page.getByRole('button', { name: 'Model and reasoning effort' }).first().click()
   checks.push(['v148-zengo-model-picker @900px', await visible('v148-zengo-model-picker')])

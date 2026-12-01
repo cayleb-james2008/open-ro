@@ -63,51 +63,29 @@ describe("v1.48 sidebar-friendly shell components", () => {
     }
   });
 
-  test("place-id analyzer exposes a labeled form and validates local input", async () => {
+  test("assets gallery renders visual review surface without console errors", async () => {
     const page = await openPage();
     try {
-      const analyzer = await panel(page, "v148-place-id-analyzer", ["Assets"]);
-      const input = analyzer.getByRole("textbox", { name: "Roblox game link or Place ID" });
-      await input.waitFor({ state: "visible" });
-      assert.equal(await input.getAttribute("aria-invalid"), "false");
-      await input.fill("not-a-place");
-      await analyzer.getByRole("button", { name: "Resolve place" }).click();
-      assert.match(await analyzer.getByRole("alert").innerText(), /numeric Place ID/);
+      await page.getByRole("button", { name: "Assets", exact: true }).first().click();
+      const gallery = page.locator("[data-assets-gallery]").first();
+      await gallery.waitFor({ state: "visible", timeout: 15000 });
+      await gallery.getByRole("button", { name: "Ask swarm to forge assets" }).waitFor({ state: "visible" });
       assert.deepEqual(consoleErrors, []);
     } finally {
       await page.close();
     }
   });
 
-  test("Roblox Ads live submit is disabled and shows the fail-closed notice", async () => {
+  test("ship readiness keeps public promotion & spend fail-closed and provides one-click swarm intents", async () => {
     const page = await openPage();
     try {
-      const ads = await panel(page, "v148-roblox-ads", ["Ship", "Growth & ads"]);
-      const submit = ads.getByTestId("v148-ads-live-submit");
-      await submit.waitFor({ state: "visible" });
-      assert.equal(await submit.isDisabled(), true);
-      assert.match(await submit.innerText(), /Submit live campaign/);
-      assert.match(
-        await ads.getByText("Draft only — spend requires explicit owner approval").innerText(),
-        /explicit owner approval/,
-      );
-      assert.deepEqual(consoleErrors, []);
-    } finally {
-      await page.close();
-    }
-  });
-
-  test("LiveOps public promotion is disabled pending owner approval", async () => {
-    const page = await openPage();
-    try {
-      const ops = await panel(page, "v148-live-ops", ["Ship"]);
-      const promote = ops.getByTestId("v148-liveops-public-promote");
-      await promote.waitFor({ state: "visible" });
-      assert.equal(await promote.isDisabled(), true);
-      assert.match(
-        await ops.getByText("Private staging only — public promotion requires explicit owner approval").innerText(),
-        /requires explicit owner approval/,
-      );
+      await page.getByRole("button", { name: "Ship", exact: true }).first().click();
+      const readiness = page.locator("[data-ship-readiness]").first();
+      await readiness.waitFor({ state: "visible", timeout: 15000 });
+      assert.match(await readiness.innerText(), /PRIVATE visibility/);
+      assert.match(await readiness.innerText(), /spend_approved=false/);
+      assert.match(await readiness.innerText(), /public promotion disabled/);
+      await readiness.getByRole("button", { name: "Ask swarm to run QA" }).waitFor({ state: "visible" });
       assert.deepEqual(consoleErrors, []);
     } finally {
       await page.close();

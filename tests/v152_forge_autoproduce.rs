@@ -8,12 +8,12 @@
 //! frozen parity script is never edited.
 
 use openro_rs::asset_forge::{
-    autoproduce_apply_parity, autoproduce_builder_for, autoproduce_pipeline_plan,
-    autoproduce_receipt_field_names, autoproduce_request_field_names,
-    autoproduce_sheet_acceptable, local_rocm_predecimate_before_paint,
-    AutoproduceReceipt, AutoproduceRequest, AUTOPRODUCE_HARD_SURFACE_BUILDER,
-    AUTOPRODUCE_ORGANIC_BUILDER, FORGE_AUTOPRODUCE_SHEET_PX, FORGE_STAGES,
-    SHEET_GEN_SCHEMA, SHEET_VALIDATE_SCHEMA,
+    autoproduce_apply_parity, autoproduce_builder_for, autoproduce_builder_for_roots,
+    autoproduce_pipeline_plan, autoproduce_receipt_field_names, autoproduce_request_field_names,
+    autoproduce_sheet_acceptable, local_rocm_predecimate_before_paint, AutoproduceReceipt,
+    AutoproduceRequest, AUTOPRODUCE_HARD_SURFACE_BUILDER, AUTOPRODUCE_ORGANIC_BUILDER,
+    AUTOPRODUCE_PIXAL3D_BUILDER, AUTOPRODUCE_TRELLIS2_BUILDER, FORGE_AUTOPRODUCE_SHEET_PX,
+    FORGE_STAGES, SHEET_GEN_SCHEMA, SHEET_VALIDATE_SCHEMA,
 };
 use openro_rs::config::scratch_root;
 use serde_json::{json, Value};
@@ -233,10 +233,23 @@ fn hard_surface_uses_blender_blueprint_first() {
 
 #[test]
 fn organic_uses_hunyuan3d_predecimate_before_paint() {
-    assert_eq!(autoproduce_builder_for("dragon_aura_egg", "character"),
-               AUTOPRODUCE_ORGANIC_BUILDER);
-    assert_eq!(autoproduce_builder_for("shonen_spirit_v1", "character"),
-               AUTOPRODUCE_ORGANIC_BUILDER);
+    let missing = std::path::Path::new("/nonexistent-openro-models");
+    assert_eq!(
+        autoproduce_builder_for_roots("dragon_aura_egg", "character", missing, missing, missing),
+        AUTOPRODUCE_ORGANIC_BUILDER
+    );
+    assert_eq!(
+        autoproduce_builder_for_roots("shonen_spirit_v1", "character", missing, missing, missing),
+        AUTOPRODUCE_ORGANIC_BUILDER
+    );
+    let active = autoproduce_builder_for("dragon_aura_egg", "character");
+    assert!(
+        matches!(
+            active,
+            AUTOPRODUCE_PIXAL3D_BUILDER | AUTOPRODUCE_TRELLIS2_BUILDER | AUTOPRODUCE_ORGANIC_BUILDER
+        ),
+        "unexpected organic builder: {active}"
+    );
     assert!(local_rocm_predecimate_before_paint(), "paint ran before decimation");
 
     let plan = autoproduce_pipeline_plan(AUTOPRODUCE_ORGANIC_BUILDER);

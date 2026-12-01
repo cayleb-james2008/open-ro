@@ -418,7 +418,7 @@ export function CommandPalette({
               </div>
               <MorphingDialogClose
                 aria-label="Close command palette"
-                className="static inline-flex size-11 flex-none cursor-pointer items-center justify-center rounded-lg border border-hairline bg-surface text-ink-2 outline-none transition-[color,background-color,border-color] duration-(--dur-press) ease-(--ease-house) hover:bg-board hover:text-ink md:size-8"
+                className="static inline-flex size-11 flex-none cursor-pointer items-center justify-center rounded-lg border border-hairline bg-surface text-ink-2 transition-[color,background-color,border-color] duration-(--dur-press) ease-(--ease-house) hover:bg-board hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus md:size-8"
               >
                 <X className="size-4" strokeWidth={1.5} aria-hidden />
               </MorphingDialogClose>

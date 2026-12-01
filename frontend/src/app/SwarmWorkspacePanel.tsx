@@ -314,7 +314,11 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
       <header className="flex-none border-b border-hairline px-4 pt-3">
         <div className="flex min-w-0 items-center gap-2">
           <h2 className="min-w-0 flex-1 truncate text-ui font-medium text-ink">{goal}</h2>
-          <span className="inline-flex items-center gap-1.5 text-xs text-ink-2"><span className={"size-2 rounded-full " + (snapshot?.dissolved ? "bg-ink-3" : "bg-dot-green")} />{snapshot?.dissolved ? "Closed" : "Live"}</span>
+          <span className="inline-flex items-center gap-1.5 text-xs text-ink-2">
+            <Pill className={snapshot?.dissolved ? "bg-pill-inactive-bg text-pill-inactive-fg" : "bg-pill-active-bg text-pill-active-fg"}>
+              {snapshot?.dissolved ? "Closed" : "Live"}
+            </Pill>
+          </span>
         </div>
         <div role="tablist" aria-label="Swarm views" className="mt-2 flex gap-4 overflow-x-auto">
           {VIEWS.map((v, idx) => {
@@ -458,7 +462,7 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
           <search>
             <form onSubmit={(e) => e.preventDefault()} className="flex items-center gap-2 rounded-lg border border-hairline bg-board/50 px-3 py-2">
               <Search className="size-3.5 shrink-0 text-ink-3" aria-hidden />
-              <input type="search" name="board-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search posts" aria-label="Search board posts" className="min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-ink-3" />
+              <input type="search" name="board-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search posts" aria-label="Search board posts" className="min-w-0 flex-1 rounded-sm bg-transparent text-sm text-ink placeholder:text-ink-3 focus-visible:outline-2 focus-visible:outline-focus" />
             </form>
           </search>
           <ol aria-label="Public board log" className="flex flex-col gap-2">
@@ -549,11 +553,11 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
             })}
             {!filtered.length ? <li className="rounded-lg border border-hairline p-4 text-center text-xs text-ink-3">No posts yet. Describe what to build in the main chat to start a team.</li> : null}
           </ol>
-          <form onSubmit={post} className="flex gap-2"><input aria-label="Message the swarm" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Answer a question or give direction" className="min-w-0 flex-1 rounded-lg border border-hairline bg-board/50 px-3 py-2 text-sm text-ink outline-none" /><Button type="submit" size="sm" disabled={!draft.trim()}>Send to board</Button></form>
+          <form onSubmit={post} className="flex gap-2"><input aria-label="Message the swarm" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Answer a question or give direction" className="min-w-0 flex-1 rounded-lg border border-hairline bg-board/50 px-3 py-2 text-sm text-ink focus-visible:outline-2 focus-visible:outline-focus" /><Button type="submit" size="sm" disabled={!draft.trim()}>Send to board</Button></form>
         </div>
 
         <div role="tabpanel" id={baseId + "-panel-members"} aria-labelledby={baseId + "-tab-members"} hidden={view !== "members"} tabIndex={view === "members" ? 0 : undefined} className="flex flex-col gap-3">
-          <search><form onSubmit={(e) => e.preventDefault()} className="flex items-center gap-2 rounded-lg border border-hairline bg-board/50 px-3 py-2"><Search className="size-3.5 text-ink-3" aria-hidden /><input type="search" name="member-search" value={memberSearch} onChange={(e) => setMemberSearch(e.target.value)} placeholder="Search members" aria-label="Search members" className="min-w-0 flex-1 bg-transparent text-sm text-ink outline-none" /></form></search>
+          <search><form onSubmit={(e) => e.preventDefault()} className="flex items-center gap-2 rounded-lg border border-hairline bg-board/50 px-3 py-2"><Search className="size-3.5 text-ink-3" aria-hidden /><input type="search" name="member-search" value={memberSearch} onChange={(e) => setMemberSearch(e.target.value)} placeholder="Search members" aria-label="Search members" className="min-w-0 flex-1 rounded-sm bg-transparent text-sm text-ink focus-visible:outline-2 focus-visible:outline-focus" /></form></search>
           {(["active", "sleeping"] as const).map((state) => {
             const list: SwarmMember[] = members.filter((m) => m.state === state);
             if (!list.length) return null;

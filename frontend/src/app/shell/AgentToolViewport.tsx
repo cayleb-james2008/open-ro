@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { Box, Monitor, MonitorPlay, Play, Plug, Sparkles, Square } from "lucide-react";
+import { Box, Image as ImageIcon, Monitor, MonitorPlay, Play, Plug, Square } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Pill, PillIndicator } from "@/components/kibo-ui/pill";
@@ -224,7 +224,7 @@ export function AgentToolViewport({
               <span>{t.label}</span>
               {isLive && (
                 <span className="inline-flex items-center gap-1 text-ink-2">
-                  <span className="size-1.5 rounded-full bg-dot-green" aria-hidden />
+                  <span className="h-2 w-0.5 rounded-sm bg-dot-green" aria-hidden />
                   <span className="sr-only">(active)</span>
                 </span>
               )}
@@ -396,8 +396,8 @@ export function AgentToolViewport({
                 onClick={onOpenAssetForge}
                 className="bg-surface max-md:min-h-11"
               >
-                <Sparkles className="size-3.5" strokeWidth={1.5} aria-hidden />
-                <span>Open Asset Forge</span>
+                <ImageIcon className="size-3.5" strokeWidth={1.5} aria-hidden />
+                <span>Open Assets</span>
               </Button>
             </div>
 

@@ -12,6 +12,7 @@ import {
   Layers,
   Music,
   Package,
+  Play,
   Plug,
   Plus,
   RefreshCw,
@@ -19,11 +20,9 @@ import {
   Send,
   Settings2,
   ShieldCheck,
-  Sparkles,
   Trash2,
   TrendingUp,
   Volume2,
-  Wand2,
   X,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -421,7 +420,7 @@ function PackCard({
               </span>
               <ExpandableTrigger
                 aria-label={`Configure ${pack.name}`}
-                className="inline-flex min-h-11 items-center gap-1 rounded-sm px-2 text-xs font-medium text-ink-2 outline-none hover:bg-surface hover:text-ink md:min-h-7"
+                className="inline-flex min-h-11 items-center gap-1 rounded-sm px-2 text-xs font-medium text-ink-2 hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus md:min-h-7"
               >
                 <Settings2 className="size-3" strokeWidth={1.5} aria-hidden />
                 <span>Configure</span>
@@ -1283,7 +1282,7 @@ export function ToolLibraryDialog({
               </div>
               <MorphingDialogClose
                 aria-label="Close Tool Library"
-                className="static inline-flex size-11 flex-none cursor-pointer items-center justify-center rounded-lg border border-hairline bg-surface text-ink-2 outline-none transition-[color,background-color,border-color] duration-(--dur-press) ease-(--ease-house) hover:bg-board hover:text-ink md:size-8"
+                className="static inline-flex size-11 flex-none cursor-pointer items-center justify-center rounded-lg border border-hairline bg-surface text-ink-2 transition-[color,background-color,border-color] duration-(--dur-press) ease-(--ease-house) hover:bg-board hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus md:size-8"
               >
                 <X className="size-4" strokeWidth={1.5} aria-hidden />
               </MorphingDialogClose>
@@ -1520,7 +1519,7 @@ export function ToolLibraryDialog({
                         onClick={() => void handleResearchGame()}
                         className="max-md:min-h-11"
                       >
-                        <Wand2 className="size-3.5" strokeWidth={1.5} aria-hidden />
+                        <Search className="size-3.5" strokeWidth={1.5} aria-hidden />
                         {researchBusy ? "Researching…" : "Research Game"}
                       </Button>
                       <Button
@@ -1858,7 +1857,7 @@ export function ToolLibraryDialog({
 
                     <section className="flex flex-col gap-2 rounded-card border border-hairline bg-board/45 p-3">
                       <div className="flex items-center gap-1.5">
-                        <Sparkles className="size-3.5 text-icon" strokeWidth={1.5} aria-hidden />
+                        <Play className="size-3.5 text-icon" strokeWidth={1.5} aria-hidden />
                         <h4 className="text-xs font-medium text-ink">4. Animations &amp; Juice</h4>
                       </div>
                       <ul className="flex list-disc flex-col gap-1.5 pl-4 text-xs leading-relaxed text-ink-2">
@@ -1988,7 +1987,7 @@ export function ToolLibraryDialog({
                       onClick={() => void handleGenerateBlender()}
                       className="w-full justify-center max-md:min-h-11"
                     >
-                      <Sparkles className="size-3.5" strokeWidth={1.5} aria-hidden />
+                      <Box className="size-3.5" strokeWidth={1.5} aria-hidden />
                       {blenderBusy ? "Generating 3D Mesh…" : "Generate 3D Mesh (Blender)"}
                     </Button>
                     {blenderRes && (

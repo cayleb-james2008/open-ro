@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { Check, Cpu, Globe, History, Image as ImageIcon, KeyRound, Laptop, Moon, Plug, RefreshCw, Rocket, Server, SlidersHorizontal, Sparkles, Sun, X } from "lucide-react";
+import { Check, Cpu, Globe, History, Image as ImageIcon, KeyRound, Laptop, Moon, Plug, RefreshCw, Rocket, Server, SlidersHorizontal, Sun, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
@@ -227,7 +227,7 @@ export function SettingsDialog({
         <MorphingDialogTrigger
           thing="settings"
           aria-label="Settings"
-          className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border border-hairline bg-board/60 px-3 text-sm font-medium text-ink outline-none transition-[color,background-color,border-color] duration-(--dur-press) ease-(--ease-house) hover:bg-board md:min-h-9"
+          className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border border-hairline bg-board/60 px-3 text-sm font-medium text-ink transition-[color,background-color,border-color] duration-(--dur-press) ease-(--ease-house) hover:bg-board focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus md:min-h-9"
         >
           <span className="inline-flex min-w-0 items-center gap-2">
             <SlidersHorizontal className="size-4 flex-none text-icon" strokeWidth={1.5} aria-hidden />
@@ -251,7 +251,7 @@ export function SettingsDialog({
               </div>
               <MorphingDialogClose
                 aria-label="Close settings"
-                className="static inline-flex size-11 flex-none cursor-pointer items-center justify-center rounded-lg border border-hairline bg-surface text-ink-2 outline-none transition-[color,background-color,border-color] duration-(--dur-press) ease-(--ease-house) hover:bg-board hover:text-ink md:size-8"
+                className="static inline-flex size-11 flex-none cursor-pointer items-center justify-center rounded-lg border border-hairline bg-surface text-ink-2 transition-[color,background-color,border-color] duration-(--dur-press) ease-(--ease-house) hover:bg-board hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus md:size-8"
               >
                 <X className="size-4" strokeWidth={1.5} aria-hidden />
               </MorphingDialogClose>
@@ -415,7 +415,7 @@ export function SettingsDialog({
                           }}
                           className="flex-1 justify-center gap-1.5 max-md:!h-11"
                         >
-                          <Sparkles className="size-3.5" strokeWidth={1.5} aria-hidden />
+                          <Cpu className="size-3.5" strokeWidth={1.5} aria-hidden />
                           Antigravity
                         </SegmentedControlItem>
                         <SegmentedControlItem
@@ -792,7 +792,7 @@ export function SettingsDialog({
             <div className="flex flex-wrap items-center justify-end gap-2 border-t border-hairline px-5 py-3.5">
               <MorphingDialogClose
                 aria-label="Cancel settings"
-                className="static inline-flex min-h-11 cursor-pointer items-center justify-center rounded-lg border border-hairline bg-surface px-4 text-sm font-medium text-ink outline-none transition-[color,background-color,border-color] duration-(--dur-press) ease-(--ease-house) hover:bg-board md:min-h-9"
+                className="static inline-flex min-h-11 cursor-pointer items-center justify-center rounded-lg border border-hairline bg-surface px-4 text-sm font-medium text-ink transition-[color,background-color,border-color] duration-(--dur-press) ease-(--ease-house) hover:bg-board focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus md:min-h-9"
               >
                 Close
               </MorphingDialogClose>

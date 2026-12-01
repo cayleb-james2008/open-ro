@@ -67,15 +67,14 @@ try {
   });
   check("Dark theme persists across reload", true);
 
-  // Assets > Screens in Dark theme: 0px overflow and no theme control outside Settings.
+  // Assets gallery in Dark theme: 0px overflow and visual approve/reject/regenerate actions.
   await page.getByRole("button", { name: "Assets", exact: true }).first().click();
-  await page.getByRole("button", { name: "Screens", exact: true }).first().click();
-  await page.locator("[data-gui-designer]").waitFor({ state: "visible", timeout: 8000 });
-  const guiOverflowDark = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
-  check("Assets > Screens Dark theme has 0px overflow", !guiOverflowDark);
+  await page.locator("[data-assets-gallery]").waitFor({ state: "visible", timeout: 8000 });
+  const assetsOverflowDark = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+  check("Assets gallery Dark theme has 0px overflow", !assetsOverflowDark);
 
-  // Studio tab is Sober-only; no Live Studio / Viewport / Code / UI sub-tabs remain.
-  await page.getByRole("button", { name: "Live view", exact: true }).first().click();
+  // Live view tab is Sober-only; no Live Studio / Viewport / Code / UI sub-tabs remain.
+  await page.getByRole("button", { name: "Live", exact: true }).first().click();
   await page.locator("[data-sober-panel]").waitFor({ state: "visible", timeout: 8000 });
   check("Studio tab renders Sober panel only", await page.locator("[data-sober-panel]").isVisible());
   const soberOverflowDark = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
@@ -94,6 +93,7 @@ try {
   await dlg.waitFor({ state: "visible", timeout: 5000 });
   await dlg.getByRole("button", { name: "Light", exact: true }).click();
   await page.keyboard.press("Escape");
+  await dlg.waitFor({ state: "hidden", timeout: 5000 });
   await page.waitForFunction(() => document.documentElement.getAttribute("data-theme") === "light", null, {
     timeout: 8000,
   });

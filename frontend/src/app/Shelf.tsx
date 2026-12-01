@@ -18,7 +18,6 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
-  Sparkles,
   Trash2,
   User,
   X,
@@ -799,7 +798,7 @@ export const LeftExplorerTree = memo(function LeftExplorerTree({
                         >
                           <Icon className="size-3.5 shrink-0 text-icon" strokeWidth={1.5} aria-hidden />
                           <span className="min-w-0 flex-1 truncate text-left text-xs">{item.label}</span>
-                          {item.hasIssue && <span className="size-1.5 shrink-0 rounded-full bg-dot-red" aria-hidden />}
+                          {item.hasIssue && <span className="rounded-chip bg-pill-pro-bg px-1 text-xs text-pill-pro-fg">err</span>}
                           <span className="shrink-0 font-mono text-xs text-ink-3">{item.badge}</span>
                         </Button>
                         <Button
@@ -846,7 +845,7 @@ export const LeftExplorerTree = memo(function LeftExplorerTree({
                 <summary className="flex cursor-pointer items-center gap-1 rounded-sm px-1 py-0.5 text-xs text-ink-2 outline-none transition hover:bg-board/60 hover:text-ink focus-visible:outline-2 focus-visible:outline-focus">
                   <ChevronDown className="ag-chevron size-3 shrink-0 text-ink-3" strokeWidth={1.75} aria-hidden />
                   <span className="min-w-0 flex-1 truncate font-medium text-ink-2">{grp.service}</span>
-                  {hasGrpErrors && <span className="size-1.5 shrink-0 rounded-full bg-dot-red" aria-hidden />}
+                  {hasGrpErrors && <span className="rounded-chip bg-pill-pro-bg px-1 text-xs text-pill-pro-fg">err</span>}
                   <span className="font-mono text-xs tabular-nums text-ink-3">{grp.entries.length}</span>
                 </summary>
 
@@ -985,7 +984,7 @@ export const LeftExplorerTree = memo(function LeftExplorerTree({
                     }
                     className="h-7 gap-1 px-2 text-xs max-md:min-h-11"
                   >
-                    <Sparkles className="size-3 text-blue" strokeWidth={1.5} aria-hidden />
+                    <AtSign className="size-3 text-blue" strokeWidth={1.5} aria-hidden />
                     Ask AI
                   </Button>
                 )}
@@ -1016,7 +1015,7 @@ export const LeftExplorerTree = memo(function LeftExplorerTree({
                     {colorHex && (
                       <span
                         aria-hidden
-                        className="size-3 shrink-0 rounded-full border border-hairline"
+                        className="size-3 shrink-0 rounded-sm border border-hairline"
                         style={{ backgroundColor: colorHex }}
                       />
                     )}
@@ -1036,7 +1035,7 @@ export const LeftExplorerTree = memo(function LeftExplorerTree({
                         onClick={() => onAskAboutPath(activeEntry.path)}
                         className="h-7 gap-1 px-2 text-xs max-md:min-h-11"
                       >
-                        <Sparkles className="size-3 text-blue" strokeWidth={1.5} aria-hidden />
+                        <AtSign className="size-3 text-blue" strokeWidth={1.5} aria-hidden />
                         Ask AI
                       </Button>
                     )}

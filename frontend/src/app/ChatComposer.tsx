@@ -116,7 +116,7 @@ export const ChatComposer = memo(function ChatComposer({
           </div>
         )}
 
-        <InputGroup className="border-transparent bg-transparent focus-within:border-transparent">
+        <InputGroup className="border-ink-3 bg-surface focus-within:border-blue">
           <InputGroupTextarea
             id="composer-input"
             ref={inputRef}
@@ -127,7 +127,7 @@ export const ChatComposer = memo(function ChatComposer({
             placeholder="Describe your game or @ mention a file…"
             disabled={busy}
             aria-label="Describe your game idea"
-            className="min-h-[44px] max-h-44 resize-none px-1 py-1 text-sm leading-6 focus-visible:outline-none"
+            className="min-h-[44px] max-h-44 resize-none px-1 py-1 text-sm leading-6 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
           />
         </InputGroup>
 
@@ -214,7 +214,7 @@ export const ChatComposer = memo(function ChatComposer({
 
       <MorphingDialog transition={dialogSpring} open={undoOpen} onOpenChange={setUndoOpen}>
         <MorphingDialogContainer>
-          <MorphingDialogContent className="relative mx-3 w-full max-w-[420px] rounded-dialog border border-hairline bg-surface p-5 text-ink shadow-lift">
+          <MorphingDialogContent className="relative mx-3 w-full max-w-[420px] rounded-dialog bg-surface p-5 text-ink shadow-lift">
             <div data-undo-dialog className="flex flex-col gap-4">
               <div className="flex flex-col gap-1.5">
                 <MorphingDialogTitle className="text-ui font-medium text-ink">Undo the last build?</MorphingDialogTitle>

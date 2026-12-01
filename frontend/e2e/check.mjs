@@ -22,7 +22,7 @@ try {
 } catch (e) { crashed = e } finally { await stop() }
 if (crashed) { console.error('\ncheck:ui stopped:', crashed); process.exit(1) }
 
-const MIN_EXPECT = { gate: 321, replay: 17 }
+const MIN_EXPECT = { gate: 255, replay: 17 }
 let bad = 0
 console.log('\n== check:ui')
 for (const [name, minWant] of Object.entries(MIN_EXPECT)) {

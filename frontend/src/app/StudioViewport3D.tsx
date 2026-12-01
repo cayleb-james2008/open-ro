@@ -82,13 +82,13 @@ export type { StudioTool };
 type ConsoleFilter = "all" | "parts" | "scripts" | "console";
 
 const PART_PRESETS: Array<{ id: PartPreset; label: string; dotClass: string }> = [
-  { id: "block", label: "Block", dotClass: "bg-[#a3a2a5]" },
-  { id: "sphere", label: "Sphere", dotClass: "bg-[#3b82f6]" },
-  { id: "cylinder", label: "Cylinder", dotClass: "bg-[#d49b26]" },
-  { id: "spawn", label: "SpawnLocation", dotClass: "bg-[#2d68df]" },
-  { id: "jump_pad", label: "JumpPad", dotClass: "bg-[#24946e]" },
-  { id: "kill_brick", label: "KillBrick", dotClass: "bg-[#df522d]" },
-  { id: "decal_board", label: "DecalBoard", dotClass: "bg-[#7c4dcc]" },
+  { id: "block", label: "Block", dotClass: "bg-swatch-block" },
+  { id: "sphere", label: "Sphere", dotClass: "bg-swatch-sphere" },
+  { id: "cylinder", label: "Cylinder", dotClass: "bg-swatch-cylinder" },
+  { id: "spawn", label: "SpawnLocation", dotClass: "bg-swatch-spawn" },
+  { id: "jump_pad", label: "JumpPad", dotClass: "bg-swatch-jump-pad" },
+  { id: "kill_brick", label: "KillBrick", dotClass: "bg-swatch-kill-brick" },
+  { id: "decal_board", label: "DecalBoard", dotClass: "bg-swatch-decal-board" },
 ];
 
 const DEFAULT_CAMERA: CameraState = {
@@ -1617,7 +1617,7 @@ export function StudioViewport3D({
                 onClick={() => void handleCreatePreset(p.id)}
                 className="gap-1.5 bg-surface max-md:min-h-11 max-md:min-w-11"
               >
-                <span className={`size-2.5 flex-none rounded-full border border-hairline ${p.dotClass}`} aria-hidden />
+                <span className={`size-2.5 flex-none rounded-sm border border-hairline ${p.dotClass}`} aria-hidden />
                 <span>{p.label}</span>
               </Button>
             ))}
@@ -1680,7 +1680,7 @@ export function StudioViewport3D({
           onKeyDown={onCanvasKeyDown}
           onKeyUp={(e) => keysRef.current.delete(e.key)}
           onBlur={() => keysRef.current.clear()}
-          className="relative flex min-h-[260px] flex-1 items-center justify-center overflow-hidden rounded-sm border border-hairline bg-board/60 outline-none"
+          className="relative flex min-h-[260px] flex-1 items-center justify-center overflow-hidden rounded-sm border border-hairline bg-board/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
         >
           <canvas
             ref={canvasRef}
@@ -1816,7 +1816,7 @@ export function StudioViewport3D({
                     ))}
                     <ExpandableTrigger
                       aria-label="Toggle Studio output console"
-                      className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-sm text-ink-2 outline-none hover:bg-surface hover:text-ink md:min-h-7 md:min-w-7"
+                      className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-sm text-ink-2 hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus md:min-h-7 md:min-w-7"
                     >
                       <ChevronDown
                         className={`size-3.5 transition-transform duration-(--dur-swap) ease-(--ease-house) ${isExpanded ? "rotate-180" : ""}`}

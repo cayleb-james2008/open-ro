@@ -1,5 +1,5 @@
 // Data contracts and runtime shape guards for OpenRO's HTTP API (/api/*).
-export type Chat = { id: string; title: string };
+export type Chat = { id: string; title: string; swarm_run_id?: string | null };
 export type RevealTierSpec = {
   tier: number;
   name: string;
@@ -338,7 +338,8 @@ export function normalizeChatList(raw: unknown): ChatList {
     .map((c, idx) => {
       const id = asStr(c.id).trim() || `chat-fallback-${idx}`;
       const title = asStr(c.title).trim() || "New chat";
-      return { id, title };
+      const swarm_run_id = typeof c.swarm_run_id === "string" && c.swarm_run_id.trim() ? c.swarm_run_id.trim() : null;
+      return { id, title, swarm_run_id };
     });
   const wanted = asStr(raw.active);
   const active = chats.some((c) => c.id === wanted) ? wanted : (chats[0]?.id ?? "");

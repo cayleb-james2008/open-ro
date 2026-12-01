@@ -14,10 +14,9 @@ const check = (n, p, d = "") => {
 
 const UI_READY_TIMEOUT = 15000;
 
-const openScreens = async (p) => {
+const openAssets = async (p) => {
   await p.getByRole("button", { name: "Assets", exact: true }).first().click();
-  await p.getByRole("button", { name: "Screens", exact: true }).first().click();
-  await p.locator("[data-gui-designer]").waitFor({ state: "visible", timeout: UI_READY_TIMEOUT });
+  await p.locator("[data-assets-gallery]").waitFor({ state: "visible", timeout: UI_READY_TIMEOUT });
 };
 const openDiff = async (p) => {
   await p.getByRole("button", { name: "Inspect code diff", exact: true }).first().click();
@@ -28,7 +27,7 @@ const closeDiff = async (p) => {
   await p.locator("[data-code-diff-dialog]").waitFor({ state: "hidden", timeout: 5000 });
 };
 const openSober = async (p) => {
-  await p.getByRole("button", { name: "Live view", exact: true }).first().click();
+  await p.getByRole("button", { name: "Live", exact: true }).first().click();
   const tools = p.locator('[role="tablist"][aria-label="Agent tool live view"]');
   if ((await tools.count()) > 0) await tools.getByRole("tab", { name: "Sober" }).click();
   await p.locator("[data-sober-panel]").waitFor({ state: "visible", timeout: UI_READY_TIMEOUT });
@@ -178,89 +177,22 @@ try {
   const focusRestored = await p.evaluate(() => document.activeElement?.hasAttribute("data-inspect-diff-trigger") === true);
   check("Escape closes diff dialog and restores focus to Inspect diff", focusRestored);
 
-  // ScreenGui designer lives in Assets > Screens.
-  await openScreens(p);
-  await p.locator("[data-gui-canvas]").waitFor({ state: "visible", timeout: 5000 });
-  check("UI Designer workbench renders", true);
-  await assertLayoutInvariants(p, "1440x900 Light UI Designer");
-
-  // Invalid ScreenGui slug shows inline validation error UI
-  await p.locator("[data-gui-new]").click();
-  await p.locator("[data-gui-slug-input]").fill("../bad slug!");
-  await p.locator("[data-gui-create-slug]").click();
-  await p.locator("[data-gui-slug-error]").waitFor({ state: "visible", timeout: 4000 });
-  const slugErrTxt = await p.locator("[data-gui-slug-error]").innerText();
-  check("UI Designer invalid slug displays error UI", /invalid screen slug/i.test(slugErrTxt), slugErrTxt);
-  await p.getByRole("button", { name: "Cancel", exact: true }).click();
-
-  // GuiDesigner Dark theme switch & 0px overflow
+  // Visual Assets gallery lives in Assets tab.
+  await openAssets(p);
+  await p.locator('[aria-label="Filter asset gallery"]').waitFor({ state: "visible", timeout: 5000 });
+  check("Asset Gallery renders in Assets tab", true);
+  await assertLayoutInvariants(p, "1440x900 Light Asset Gallery");
   await setThemeViaSettings(p, "dark");
-  await assertLayoutInvariants(p, "1440x900 Dark UI Designer");
+  await assertLayoutInvariants(p, "1440x900 Dark Asset Gallery");
   await setThemeViaSettings(p, "light");
 
-  // Switch presets (Obby -> Gacha -> RPG)
-  await p.locator('[data-gui-preset="obby"]').click();
-  await p.locator('[data-gui-canvas-node="obby-stage-pill"]').waitFor({ state: "visible", timeout: 4000 });
-  await p.locator('[data-gui-preset="gacha"]').click();
-  await p.locator('[data-gui-canvas-node="gacha-banner-card"]').waitFor({ state: "visible", timeout: 4000 });
-  check("UI Designer preset switcher loads Obby and Gacha HUDs", true);
-
-  // Device viewport switcher & Safe-area overlay toggles
-  await p.locator('[data-gui-device="mobile"]').click();
-  await p.locator('[data-gui-device="tablet"]').click();
-  await p.locator('[data-gui-device="desktop"]').click();
-  await p.locator('[data-gui-overlay="topbar"]').click();
-  await p.locator('[data-gui-overlay="topbar"]').click();
-  await p.locator('[data-gui-overlay="thumbstick"]').click();
-  await p.locator('[data-gui-overlay="thumbstick"]').click();
-  await p.locator("[data-gui-topbar-overlay]").waitFor({ state: "visible", timeout: 4000 });
-  await p.locator("[data-gui-thumbstick-overlay]").waitFor({ state: "visible", timeout: 4000 });
-  await p.locator("[data-gui-warnings]").waitFor({ state: "visible", timeout: 4000 });
-  check("UI Designer device switcher & safe-area overlays work", true);
-
-  // Edit a node property, trigger safe-area check, save screen, and compile strict Luau
-  await p.locator('[data-gui-canvas-node="gacha-gems"]').click();
-  const yOffsetInput = p.locator('[data-gui-prop="Position.y_offset"]');
-  await yOffsetInput.fill("12");
-  await p.locator('[data-gui-warning-item="topbar_overlap"]').first().waitFor({ state: "visible", timeout: 4000 });
-  await yOffsetInput.fill("66");
-  await p.locator("[data-gui-save]").click();
-  await p.waitForFunction(
-    () => {
-      const btn = document.querySelector("[data-gui-save]");
-      return btn && !btn.hasAttribute("disabled") && !btn.textContent?.includes("Save*");
-    },
-    null,
-    { timeout: 8000 },
-  );
-  check("UI Designer edits node, detects TopBar overlap, and saves ScreenDoc", true);
-
-  await p.locator("[data-gui-compile]").click();
-  await p.locator("[data-gui-luau-output]").waitFor({ state: "visible", timeout: 8000 });
-  const luauText = await p.locator("[data-gui-luau-output]").innerText();
+  // Filter pills (All / Art / 3D / Audio) & forge trigger
+  await p.locator('[aria-label="Filter asset gallery"]').getByRole("button", { name: /^3D/ }).click();
+  await p.locator('[aria-label="Filter asset gallery"]').getByRole("button", { name: /^All/ }).click();
   check(
-    "UI Designer compiles --!strict Luau module",
-    luauText.includes("--!strict") && luauText.includes("Module.create"),
-    `${luauText.length} chars`,
+    "Asset Gallery shows filter controls and swarm forge action",
+    await p.getByRole("button", { name: "Ask swarm to forge assets" }).isVisible(),
   );
-
-  // UI Kit generator strip + mixable layouts + API presets & procedural slice + new UI adapter presets
-  await p.locator("[data-ui-kit-strip]").waitFor({ state: "visible", timeout: 5000 });
-  await p.locator("[data-ui-kit-reference-strip]").waitFor({ state: "visible", timeout: 4000 });
-  const useTeardownDefault = await p.locator("[data-ui-kit-use-teardown]").isChecked();
-  const variantThemeInput = p.locator("[data-ui-kit-variant-theme]");
-  await variantThemeInput.fill("Meme Arcade Pop");
-  await p.locator("[data-ui-kit-layout]").selectOption("compact-mobile-split");
-  await p.locator("[data-ui-kit-skin]").selectOption("meme-pop-arcade");
-  await p.locator("[data-ui-kit-apply]").click();
-  await p.locator('[data-gui-canvas-node="uk-ss"]').waitFor({ state: "visible", timeout: 4000 });
-  const ukWarnText = await p.locator("[data-gui-warnings]").innerText();
-  check(
-    "UI Kit Reference Variant strip, meme-pop-arcade skin & mixable layout apply with 0 warnings",
-    useTeardownDefault && (await variantThemeInput.inputValue()) === "Meme Arcade Pop" && /\b0\b/.test(ukWarnText),
-    ukWarnText.slice(0, 80),
-  );
-  await variantThemeInput.fill("");
 
   const uiKitApiRes = await p.evaluate(async () => {
     const pr = await fetch("/api/ui-kit/presets").then((r) => r.json());
@@ -315,26 +247,31 @@ try {
     JSON.stringify(presetIds),
   );
 
-  // Ship tab & Monetization Pack
+  // Ship readiness tab: fail-closed PRIVATE/no-spend invariants & one-click swarm intents
   await p.getByRole("button", { name: "Ship", exact: true }).first().click();
-  await p.locator("[data-ship], [data-ship-empty]").first().waitFor({ state: "visible", timeout: 10000 });
-  const monPack = p.locator("[data-monetization-pack]");
-  if ((await monPack.count()) > 0) {
-    await monPack.first().waitFor({ state: "visible", timeout: 5000 });
-    await p.locator("[data-install-monetization]").first().click();
-    await p.waitForFunction(
-      () => document.body.innerText.includes("ProcessReceiptGuard") || document.body.innerText.includes("Installed"),
-      null,
-      { timeout: 10000 },
-    );
-    check("Monetization & Retention Luau pack install", true);
-  } else {
-    check("Ship panel renders", true);
-  }
+  const shipPanel = p.locator("[data-ship-readiness]");
+  await shipPanel.waitFor({ state: "visible", timeout: 10000 });
+  const shipTxt = await shipPanel.innerText();
+  check(
+    "Ship readiness displays PRIVATE, isForSale=false, spend_approved=false & public promotion lock",
+    shipTxt.includes("PRIVATE visibility") &&
+      shipTxt.includes("isForSale=false") &&
+      shipTxt.includes("spend_approved=false") &&
+      shipTxt.includes("public promotion disabled"),
+    shipTxt.slice(0, 140),
+  );
+  await assertLayoutInvariants(p, "1440x900 Light Ship Readiness");
+  await setThemeViaSettings(p, "dark");
+  await assertLayoutInvariants(p, "1440x900 Dark Ship Readiness");
+  await setThemeViaSettings(p, "light");
 
-  // Ensure an active project is open so Playtests -> SandboxRunnerCard is mounted
-  if ((await p.locator("[data-ship-empty]").count()) > 0) {
-    const openProjBtn = p.getByRole("button", { name: "Open Projects", exact: true });
+  // Ensure an active project is open so Two-Way Sync & Luau checks operate on a workspace
+  const activeProjNow = await p.evaluate(async () => {
+    const r = await fetch("/api/projects").then((res) => res.json());
+    return r?.active || null;
+  });
+  if (!activeProjNow) {
+    const openProjBtn = p.getByRole("button", { name: "Projects" }).first();
     if ((await openProjBtn.count()) > 0) {
       await openProjBtn.click();
       const newProjTrigger = p.getByRole("button", { name: "New project", exact: true }).first();
@@ -344,32 +281,20 @@ try {
       await nameInput.waitFor({ state: "visible", timeout: 5000 });
       await nameInput.fill("Sandbox Gate Place");
       await p.getByRole("button", { name: "Create project", exact: true }).click();
-      await p.locator("[data-ship]").waitFor({ state: "visible", timeout: 10000 });
+      await p.waitForTimeout(300);
       const explorerBtn = p.locator('nav[aria-label="Explorer, Chats, and Projects"]').getByRole("button", { name: /^Explorer/ }).first();
       if ((await explorerBtn.count()) > 0) await explorerBtn.click();
     }
   }
 
-  // v1.50.1 — agent-led Ship flow: plain-English intent -> real backend proposal -> owner approval.
-  if ((await p.locator("[data-ship-intent-input]").count()) > 0) {
-    await p.locator("[data-ship-intent-input]").fill("Draft a private staging release with no spend");
-    await p.locator("[data-ship-intent-compose]").click();
-    await p.locator("[data-ship-proposal]").waitFor({ state: "visible", timeout: 10000 });
-    const proposalId = (await p.locator("[data-ship-proposal]").getAttribute("data-proposal-id")) || "";
-    check("Ship plain-English intent produces a real backend proposal", /^si-/.test(proposalId), "id=" + proposalId);
-    await p.locator("[data-ship-approve]").click();
-    await p.locator("[data-ship-artifacts]").waitFor({ state: "visible", timeout: 10000 });
-    const files = await p.locator("[data-ship-artifacts]").innerText();
-    const locked = await p.locator("[data-ship-locked-facts]").innerText();
-    check(
-      "Ship approval writes dry-run LiveOps/Ads artifacts with spend + promotion locked off",
-      /ops\/liveops\//.test(files) && /ops\/ads\//.test(files) && /false/i.test(locked),
-      JSON.stringify({ files: files.slice(0, 140), locked: locked.slice(0, 140) }),
-    );
-  } else {
-    check("Ship plain-English intent produces a real backend proposal", false, "intent panel not mounted");
-    check("Ship approval writes dry-run LiveOps/Ads artifacts with spend + promotion locked off", false, "intent panel not mounted");
-  }
+  await p.getByRole("button", { name: "Ship", exact: true }).first().click();
+  await shipPanel.waitFor({ state: "visible", timeout: 8000 });
+  check(
+    "Ship readiness offers one-click QA, publish guard & private package swarm intents",
+    (await shipPanel.getByRole("button", { name: "Ask swarm to run QA" }).isVisible()) &&
+      (await shipPanel.getByRole("button", { name: "Ask swarm to run publish guard" }).isVisible()) &&
+      (await shipPanel.getByRole("button", { name: "Ask swarm to prepare private package" }).isVisible()),
+  );
 
   // Ensure the active project has a PlayerGui ScreenGui LocalScript so Headless Sandbox core_loop.hud passes
   await p.evaluate(async () => {
@@ -397,383 +322,23 @@ try {
     });
   });
 
-  // Headless Luau Runtime Sandbox assertions in Light & Dark themes
-  if ((await p.locator("[data-ship]").count()) > 0) {
-    await p.locator('[aria-label="Ship section"]').getByRole("button", { name: "Playtests", exact: true }).click();
-    await p.locator("[data-sandbox-runner]").waitFor({ state: "visible", timeout: 8000 });
-
-    const runPresetAndVerify = async (presetId, label) => {
-      await p.locator(`[data-sandbox-preset="${presetId}"]`).click();
-      await p.locator("[data-sandbox-result]").waitFor({ state: "visible", timeout: 15000 });
-      await p.waitForFunction(
-        () => {
-          const btn = document.querySelector("[data-sandbox-run]");
-          return btn && !btn.hasAttribute("disabled");
-        },
-        null,
-        { timeout: 15000 },
-      );
-      const engine = await p.locator("[data-sandbox-engine]").getAttribute("data-sandbox-engine");
-      const dur = await p.locator("[data-sandbox-duration]").innerText();
-      check(`Sandbox preset (${presetId}): ${label}`, Boolean(engine) && dur.length > 0, `${engine} in ${dur}`);
-    };
-
-    await runPresetAndVerify("boot_join", "Boot + Join Light");
-    await runPresetAndVerify("receipt_idempotency", "Receipt Idempotency Light");
-    await runPresetAndVerify("save_rejoin", "DataStore Rejoin Persistence Light");
-
-    for (const tab of ["console", "datastores", "leaderstats", "receipts", "playergui"]) {
-      await p.locator(`[data-sandbox-tab="${tab}"]`).click();
-      await p.locator(`[data-sandbox-inspector-body="${tab}"]`).waitFor({ state: "visible", timeout: 4000 });
-    }
-    check("Sandbox Console & State Inspector tabs (Light)", true);
-
-    await setThemeViaSettings(p, "dark");
-    await assertLayoutInvariants(p, "1440x900 Dark Sandbox");
-    await runPresetAndVerify("boot_join", "Boot + Join Dark");
-    await p.locator('[data-sandbox-tab="datastores"]').click();
-    await p.locator('[data-sandbox-inspector-body="datastores"]').waitFor({ state: "visible", timeout: 4000 });
-    await p.locator('[data-sandbox-tab="playergui"]').click();
-    await p.locator('[data-sandbox-inspector-body="playergui"]').waitFor({ state: "visible", timeout: 4000 });
-    check("Sandbox Console & State Inspector tabs (Dark)", true);
-    await setThemeViaSettings(p, "light");
-
-    // Invalid Sandbox journey JSON shows step + card error UI and recovers on preset reset
-    await p.locator("[data-sandbox-builder-toggle]").click();
-    const argsInput = p.locator("[data-sandbox-step-args]").first();
-    await argsInput.waitFor({ state: "visible", timeout: 4000 });
-    await argsInput.fill("[bad-json");
-    await p.locator("[data-sandbox-step-error]").first().waitFor({ state: "visible", timeout: 4000 });
-    await p.locator("[data-sandbox-run]").click();
-    await p.locator("[data-sandbox-error]").waitFor({ state: "visible", timeout: 4000 });
-    check("Sandbox invalid journey JSON displays recovery error UI", true);
-    await runPresetAndVerify("boot_join", "Sandbox recovery after invalid JSON");
-
-    // Sandbox spatial/prompt/detector/key step builders + HTTP Mocks JSON + persisted history across reload
-    for (const op of ["move_player", "trigger_prompt", "click_detector", "key_down"]) {
-      await p.locator(`[data-sandbox-add-step="${op}"]`).click();
-    }
-    await p.locator("[data-sandbox-step-to]").first().waitFor({ state: "visible", timeout: 4000 });
-    await p.locator("[data-sandbox-step-path]").first().waitFor({ state: "visible", timeout: 4000 });
-    await p.locator("[data-sandbox-step-key]").first().waitFor({ state: "visible", timeout: 4000 });
-    const httpMocksInput = p.locator("[data-sandbox-http-mocks]");
-    await httpMocksInput.waitFor({ state: "visible", timeout: 4000 });
-    await httpMocksInput.fill('[{"status":999}]');
-    await p.locator("[data-sandbox-http-mocks-error]").waitFor({ state: "visible", timeout: 4000 });
-    check("Sandbox malformed HTTP Mocks displays inline validation error", true);
-    await httpMocksInput.fill('[{"url":"https://api.example.com/boost","status":200,"body":{"mult":2}}]');
-    check("Sandbox Journey Steps builder renders spatial/prompt/detector/key & HTTP Mocks", true);
-    await httpMocksInput.fill("");
-
-    await runPresetAndVerify("spatial_loop", "Spatial + Input Light");
-    await p.locator("[data-sandbox-history]").waitFor({ state: "visible", timeout: 8000 });
-    const historyCountBefore = await p.locator("[data-sandbox-history-item]").count();
-    check("Sandbox Run History displays persisted runs", historyCountBefore >= 1, `${historyCountBefore} run(s)`);
-
-    // Reload page and confirm persisted run history + latest report survive reload
-    await p.reload({ waitUntil: "domcontentloaded" });
-    await p.locator("[data-top-chrome]").waitFor({ state: "visible", timeout: 15000 });
-    await p.getByRole("button", { name: "Ship", exact: true }).first().click();
-    await p.locator("[data-ship]").waitFor({ state: "visible", timeout: 10000 });
-    await p.locator('[aria-label="Ship section"]').getByRole("button", { name: "Playtests", exact: true }).click();
-    await p.locator("[data-sandbox-history]").waitFor({ state: "visible", timeout: 8000 });
-    await p.locator("[data-sandbox-result]").waitFor({ state: "visible", timeout: 8000 });
-    const historyCountAfter = await p.locator("[data-sandbox-history-item]").count();
-    check("Sandbox Run History & latest proof survive reload", historyCountAfter >= 1, `${historyCountAfter} run(s)`);
-
-    // Readiness Autopilot: 1-click Verify via Headless Sandbox + Headless Sandbox tier badge (Light & Dark)
-    await p.locator('[aria-label="Ship section"]').getByRole("button", { name: "Publish & Monetize", exact: true }).click();
-    await p.locator("[data-ship-autopilot]").waitFor({ state: "visible", timeout: UI_READY_TIMEOUT });
-    const verifySbxBtn = p.locator("[data-verify-headless-sandbox]").first();
-    await verifySbxBtn.waitFor({ state: "visible", timeout: UI_READY_TIMEOUT });
-    await verifySbxBtn.click();
-    const tierBadge = p.locator('[data-verification-tier="headless_sandbox"]').first();
-    await tierBadge.waitFor({ state: "visible", timeout: 15000 });
-    const tierTextLight = await tierBadge.innerText();
-    check(
-      "Readiness surfaces Headless Sandbox tier badge (1440x900 Light)",
-      /Headless Sandbox/i.test(tierTextLight),
-      tierTextLight,
-    );
-    await assertLayoutInvariants(p, "1440x900 Light Readiness Sandbox Tier");
-    await setThemeViaSettings(p, "dark");
-    await tierBadge.waitFor({ state: "visible", timeout: 5000 });
-    await assertLayoutInvariants(p, "1440x900 Dark Readiness Sandbox Tier");
-    await setThemeViaSettings(p, "light");
-
-    // Live-Ops Control Plane & Player Telemetry (DataStores, MessagingService, Remote Config, Telemetry)
-    await p.locator('[aria-label="Ship section"]').getByRole("button", { name: "LiveOps", exact: true }).click();
-    await p.locator("[data-liveops-panel]").waitFor({ state: "visible", timeout: 8000 });
-    await p.locator("[data-liveops-datastores]").waitFor({ state: "visible", timeout: 4000 });
-    await p.locator("[data-liveops-messaging]").waitFor({ state: "visible", timeout: 4000 });
-    await p.locator("[data-liveops-remote-config]").waitFor({ state: "visible", timeout: 4000 });
-    await p.locator("[data-liveops-telemetry]").waitFor({ state: "visible", timeout: 4000 });
-    await p.locator("[data-liveops-errors]").waitFor({ state: "visible", timeout: 4000 });
-    check("LiveOpsPanel renders all 5 sub-sections", true);
-    await assertLayoutInvariants(p, "1440x900 Light LiveOps");
-
-    // Remote Config edit + LiveConfig.luau generation
-    await p.locator("[data-rc-add]").click();
-    await p.locator("[data-rc-key-input]").last().fill("GateDropBoost");
-    await p.locator('[data-rc-value="GateDropBoost"]').fill("2.5");
-    const pushDsCheckbox = p.locator("[data-rc-push-ds]");
-    if (await pushDsCheckbox.isChecked()) await pushDsCheckbox.uncheck();
-    const genLuauCheckbox = p.locator("[data-rc-gen-luau]");
-    if (!(await genLuauCheckbox.isChecked())) await genLuauCheckbox.check();
-    await p.locator("[data-rc-save]").click();
-    await p.waitForFunction(
-      () => {
-        const txt = document.querySelector("[data-rc-status]")?.textContent || "";
-        return txt.includes("remote-config.json") && txt.includes("LiveConfig.luau");
-      },
-      null,
-      { timeout: 8000 },
-    );
-    const rcStatusText = await p.locator("[data-rc-status]").innerText();
-    check(
-      "LiveOps Remote Config saves and generates LiveConfig.luau",
-      rcStatusText.includes("remote-config.json") && rcStatusText.includes("LiveConfig.luau"),
-      rcStatusText,
-    );
-
-    // Confirmation-gated MessagingService broadcast + invalid JSON guard
-    await p.locator("[data-msg-topic]").fill("GateLiveEvent");
-    const msgPayloadInput = p.locator("[data-msg-payload]");
-    const prevMsgPayload = await msgPayloadInput.inputValue();
-    await msgPayloadInput.fill("{bad-json");
-    await p.locator("[data-msg-json-error]").waitFor({ state: "visible", timeout: 4000 });
-    const msgDisabledOnBadJson = await p.locator("[data-msg-publish]").isDisabled();
-    check("LiveOps MessagingService blocks invalid JSON payload", msgDisabledOnBadJson);
-    await msgPayloadInput.fill(prevMsgPayload);
-    const msgPublishBtn = p.locator("[data-msg-publish]");
-    const gatedBeforeConfirm = await msgPublishBtn.isDisabled();
-    const ocState = await p.evaluate(async () => {
-      try {
-        const r = await fetch("/api/opencloud");
-        return await r.json();
-      } catch {
-        return { has_key: false };
-      }
+  // Backend sandbox API smoke check
+  const sandboxApiCheck = await p.evaluate(async () => {
+    const projs = await fetch("/api/projects").then((r) => r.json());
+    const activeId = projs?.active;
+    if (!activeId) return { ok: false, reason: "no_project" };
+    const resp = await fetch("/api/studio/sandbox/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ project_id: activeId, preset: "boot_join" }),
     });
-    const isWebEngine = await p.evaluate(() => Boolean(window.__OPENRO_WEB_ENGINE__));
-    const routePattern = "**/api/projects/*/liveops/messaging/publish";
-    if (!isWebEngine && !ocState?.has_key) {
-      await p.route(routePattern, async (route) => {
-        const reqBody = route.request().postDataJSON() || {};
-        if (reqBody.confirm !== true) {
-          await route.fulfill({
-            status: 400,
-            contentType: "application/json",
-            body: JSON.stringify({ ok: false, error: "confirm required" }),
-          });
-          return;
-        }
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({
-            ok: true,
-            topic: reqBody.topic || "GateLiveEvent",
-            published: true,
-            published_at: new Date().toISOString(),
-            target: "gate_sim",
-          }),
-        });
-      });
-    }
-    await p.locator("[data-msg-confirm]").check();
-    const enabledAfterConfirm = await msgPublishBtn.isEnabled();
-    await msgPublishBtn.click();
-    await p.locator("[data-msg-receipt]").waitFor({ state: "visible", timeout: 8000 });
-    const receiptText = await p.locator("[data-msg-receipt]").innerText();
-    if (!isWebEngine && !ocState?.has_key) {
-      await p.unroute(routePattern);
-    }
-    check(
-      "LiveOps MessagingService confirmation gate and broadcast",
-      gatedBeforeConfirm && enabledAfterConfirm && receiptText.includes("GateLiveEvent"),
-      receiptText,
-    );
-
-    // Live Player Telemetry & Funnel Cohort ingest + display
-    await p.locator("[data-telemetry-ingest-sample]").click();
-    await p.waitForFunction(
-      () => {
-        const dau = Number(document.querySelector("[data-telemetry-dau]")?.textContent?.trim() || "0");
-        const ev = Number(document.querySelector("[data-telemetry-events]")?.textContent?.trim() || "0");
-        return dau > 0 && ev > 0;
-      },
-      null,
-      { timeout: 8000 },
-    );
-    const dauTxt = await p.locator("[data-telemetry-dau]").innerText();
-    const funnelCount = await p.locator("[data-telemetry-funnel] li").count();
-    check(
-      "LiveOps Telemetry ingests sample batch and renders funnel cohort",
-      Number(dauTxt) > 0 && funnelCount > 0,
-      `DAU=${dauTxt}, steps=${funnelCount}`,
-    );
-
-    // Install Live Telemetry Collector codegen
-    await p.locator("[data-collector-store]").fill("GateTelemetry");
-    await p.locator("[data-collector-interval]").fill("90");
-    await p.locator("[data-telemetry-codegen-btn]").click();
-    await p.locator("[data-telemetry-codegen-result]").waitFor({ state: "visible", timeout: 8000 });
-    const codegenFileCount = await p.locator("[data-telemetry-codegen-file]").count();
-    const codegenResultText = await p.locator("[data-telemetry-codegen-result]").innerText();
-    check(
-      "LiveOps Telemetry Collector codegen generates strict Luau files",
-      codegenFileCount >= 2 && codegenResultText.includes("LiveTelemetry.luau"),
-      `${codegenFileCount} file(s)`,
-    );
-
-    // Sync Live Production Telemetry + Live Server Errors
-    const syncRoutePattern = "**/api/projects/*/liveops/telemetry/sync";
-    let liveSyncStatus = null;
-    if (!isWebEngine && !ocState?.has_key) {
-      await p.route(syncRoutePattern, async (route) => {
-        const resp = await route.fetch();
-        liveSyncStatus = resp.status();
-        // Fail loudly on 404 (missing route) or 500; synthesize offline fixture only on 400/503 (missing Open Cloud key/universe).
-        if (resp.status() === 200) {
-          await route.fulfill({ response: resp });
-          return;
-        }
-        if (resp.status() !== 400 && resp.status() !== 503) {
-          await route.fulfill({ response: resp });
-          return;
-        }
-        const nowIso = new Date().toISOString();
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({
-            ok: true,
-            imported_count: 6,
-            sync_state: {
-              last_synced_at: nowIso,
-              source: "opencloud_datastore",
-              store_name: "GateTelemetry",
-              shard_cursor: "shard-04/04",
-              shards_scanned: 4,
-              last_imported_count: 6,
-              imported_total: 6,
-              status: "synced",
-            },
-            summary: {
-              dau_sample: 4,
-              total_events: 14,
-              funnel_steps: [
-                { step: "spawned", users: 4, pct: 100, drop_off_pct: 0 },
-                { step: "first_pickup", users: 3, pct: 75, drop_off_pct: 25 },
-              ],
-              arpdau_robux: 49.75,
-              top_sinks: [{ label: "Robux:SeasonPass", amount: 199, events: 1, share_pct: 100 }],
-              alerts: [],
-              updated_at: nowIso,
-            },
-            top_errors: [
-              {
-                fingerprint: "err_gate_receipt_timeout",
-                script_path: "src/server/MonetizationService.server.luau",
-                message: "MarketplaceService:ProcessReceipt yielded past timeout on retry",
-                count: 4,
-                first_seen: nowIso,
-                last_seen: nowIso,
-                source: "live_opencloud",
-              },
-            ],
-          }),
-        });
-      });
-    }
-    await p.locator("[data-telemetry-sync-btn]").click();
-    await p.locator("[data-telemetry-sync-delta]").waitFor({ state: "visible", timeout: 8000 });
-    const syncDeltaText = await p.locator("[data-telemetry-sync-delta]").innerText();
-    const syncCursorText = await p.locator("[data-telemetry-sync-cursor]").innerText();
-    if (!isWebEngine && !ocState?.has_key) {
-      await p.unroute(syncRoutePattern);
-    }
-    check(
-      "LiveOps Sync Live Production Telemetry updates delta and shard cursor",
-      syncDeltaText.includes("imported") &&
-        syncCursorText.length > 0 &&
-        (isWebEngine || ocState?.has_key || (liveSyncStatus !== null && liveSyncStatus !== 404)),
-      `${syncDeltaText} | ${syncCursorText} | status=${liveSyncStatus ?? "direct"}`,
-    );
-
-    const errorItemCount = await p.locator("[data-errors-list] [data-error-item]").count();
-    const errorJumpCount = await p.locator("[data-error-jump]").count();
-    check(
-      "LiveOps Live Server Errors renders aggregates and clickable script jump",
-      errorItemCount > 0 && errorJumpCount > 0,
-      `items=${errorItemCount}, jumps=${errorJumpCount}`,
-    );
-
-    // Exercise live /liveops/errors and ?source= filtering against real ingested telemetry
-    if (!isWebEngine) {
-      await p.evaluate(async () => {
-        const projs = await fetch("/api/projects").then((r) => r.json());
-        const activeId = projs?.active;
-        if (!activeId) return;
-        await fetch(`/api/projects/${encodeURIComponent(activeId)}/liveops/telemetry/ingest`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            events: [
-              {
-                kind: "error",
-                user_id: "server",
-                source: "sandbox",
-                script_path: "src/server/GateErrorProbe.server.luau",
-                error: "Attempt to index nil with Coins in GateErrorProbe",
-                ts: new Date().toISOString(),
-              },
-            ],
-          }),
-        });
-      });
-    }
-
-    // Telemetry Source filter (All, Live Production, Headless Sandbox)
-    await p.locator('[data-telemetry-source="sandbox"]').click();
-    await p.waitForFunction(
-      () => document.querySelector('[data-telemetry-source="sandbox"]')?.getAttribute("aria-pressed") === "true",
-      null,
-      { timeout: 4000 },
-    );
-    await p.locator("[data-errors-list] [data-error-item]").first().waitFor({ state: "visible", timeout: 5000 });
-    const sandboxPressed = await p.locator('[data-telemetry-source="sandbox"]').getAttribute("aria-pressed");
-    const sandboxErrCount = await p.locator("[data-errors-list] [data-error-item]").count();
-    await p.locator('[data-telemetry-source="live_opencloud"]').click();
-    await p.waitForFunction(
-      () => document.querySelector('[data-telemetry-source="live_opencloud"]')?.getAttribute("aria-pressed") === "true",
-      null,
-      { timeout: 4000 },
-    );
-    const livePressed = await p.locator('[data-telemetry-source="live_opencloud"]').getAttribute("aria-pressed");
-    await p.locator('[data-telemetry-source="all"]').click();
-    await p.waitForFunction(
-      () => document.querySelector('[data-telemetry-source="all"]')?.getAttribute("aria-pressed") === "true",
-      null,
-      { timeout: 4000 },
-    );
-    await p.locator("[data-errors-list] [data-error-item]").first().waitFor({ state: "visible", timeout: 5000 });
-    const allPressed = await p.locator('[data-telemetry-source="all"]').getAttribute("aria-pressed");
-    const allErrCount = await p.locator("[data-errors-list] [data-error-item]").count();
-    check(
-      "LiveOps Telemetry Source filter switches All, Live Production, and Headless Sandbox",
-      sandboxPressed === "true" &&
-        livePressed === "true" &&
-        allPressed === "true" &&
-        sandboxErrCount > 0 &&
-        allErrCount > 0,
-      `sandbox=${sandboxErrCount}, all=${allErrCount}`,
-    );
-
-    await setThemeViaSettings(p, "dark");
-    await assertLayoutInvariants(p, "1440x900 Dark LiveOps");
-    await setThemeViaSettings(p, "light");
+    return { status: resp.status, body: await resp.json().catch(() => null) };
+  });
+  check(
+    "Backend /api/studio/sandbox/run executes boot_join cleanly",
+    sandboxApiCheck.status === 200 && sandboxApiCheck.body?.ok === true,
+    JSON.stringify({ status: sandboxApiCheck.status, passed: sandboxApiCheck.body?.passed }),
+  );
 
     // Bidirectional Studio Sync (Pull from Studio, strategy picker, diff preview, selective apply)
     const isWebEngineSync = await p.evaluate(() => Boolean(window.__OPENRO_WEB_ENGINE__));
@@ -882,9 +447,7 @@ try {
     await syncDlg.getByRole("button", { name: "Close", exact: true }).click();
     await syncDlg.waitFor({ state: "hidden", timeout: 5000 });
 
-    // Prefab Model Import (.rbxmx) in AssetsPanel -> live Rust HTTP 200 -> scene/models/*.model.json + 3D chip
-    await p.getByRole("button", { name: "Assets", exact: true }).first().click();
-    await p.locator("[data-prefab-import-card]").waitFor({ state: "visible", timeout: 8000 });
+    // Backend Prefab Model Import (.rbxmx) -> live Rust HTTP 200 -> scene/models/*.model.json + Asset Gallery visual review
     const sampleRbxmx = [
       '<roblox version="4">',
       '  <Item class="Model" referent="RBX001">',
@@ -902,33 +465,64 @@ try {
       "  </Item>",
       "</roblox>",
     ].join("\n");
-    const importRespPromise = p.waitForResponse(
-      (r) => r.url().includes("/import-model") && r.request().method() === "POST",
-      { timeout: 15000 },
-    );
-    await p.locator("[data-import-model-input]").setInputFiles({
-      name: "GateTower.rbxmx",
-      mimeType: "application/xml",
-      buffer: Buffer.from(sampleRbxmx, "utf8"),
-    });
-    const importResp = await importRespPromise;
-    const importRespBody = importResp.status() === 200 ? "" : await importResp.text().catch(() => "");
+    const importApiRes = await p.evaluate(async (xml) => {
+      const projs = await fetch("/api/projects").then((r) => r.json());
+      const activeId = projs?.active;
+      if (!activeId) return { ok: false, status: 0 };
+      const r = await fetch(`/api/projects/${encodeURIComponent(activeId)}/import-model`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ file_name: "GateTower.rbxmx", format: "rbxmx", bytes_base64: btoa(xml) }),
+      });
+      return { status: r.status, body: await r.json().catch(() => null) };
+    }, sampleRbxmx);
     check(
       "Prefab Model Import (/import-model) returns HTTP 200 from live backend",
-      importResp.status() === 200,
-      `status=${importResp.status()} ${importRespBody.slice(0, 200)}`,
+      importApiRes.status === 200 && importApiRes.body?.ok === true,
+      `status=${importApiRes.status}`,
     );
-    await p.locator("[data-import-model-result]").waitFor({ state: "visible", timeout: 10000 });
-    const importResTxt = await p.locator("[data-import-model-result]").innerText();
+    const importTextDump = JSON.stringify(importApiRes.body || {});
     check(
       "Prefab Model Import (.rbxmx) writes scene/models/gatetower.model.json & extracts script",
-      importResTxt.includes("scene/models/gatetower.model.json") &&
-        importResTxt.includes("Workspace") &&
-        importResTxt.includes("TowerPulse"),
-      importResTxt.slice(0, 120),
+      importTextDump.includes("scene/models/gatetower.model.json") &&
+        importTextDump.includes("Workspace") &&
+        importTextDump.includes("TowerPulse"),
+      importTextDump.slice(0, 120),
     );
-    await assertLayoutInvariants(p, "1440x900 Light Assets Prefab Import");
-    check("Imported prefab has no redundant 3D viewport entry point", (await p.locator("[data-import-open-viewport]").count()) === 0);
+
+    // Write an image asset under assets/art/ and test Approve / Reject / Ask swarm to regenerate in Asset Gallery
+    await p.evaluate(async () => {
+      const projs = await fetch("/api/projects").then((r) => r.json());
+      const activeId = projs?.active;
+      if (!activeId) return;
+      await fetch(`/api/projects/${encodeURIComponent(activeId)}/file`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: "assets/art/gate_badge.png", content: "PNG-stub" }),
+      });
+    });
+    await openAssets(p);
+    await p.getByRole("button", { name: "Refresh assets" }).click();
+    const assetCard = p.locator('[data-asset-card="assets/art/gate_badge.png"]').first();
+    await assetCard.waitFor({ state: "visible", timeout: 8000 });
+    await assetCard.getByRole("button", { name: "Approve assets/art/gate_badge.png" }).click();
+    await p.waitForFunction(
+      () => document.querySelector('[data-asset-card="assets/art/gate_badge.png"]')?.textContent?.includes("Approved"),
+      null,
+      { timeout: 6000 },
+    );
+    await assetCard.getByRole("button", { name: "Reject assets/art/gate_badge.png" }).click();
+    await p.waitForFunction(
+      () => document.querySelector('[data-asset-card="assets/art/gate_badge.png"]')?.textContent?.includes("Pending") ||
+        document.querySelector('[data-asset-card="assets/art/gate_badge.png"]')?.textContent?.includes("Rejected"),
+      null,
+      { timeout: 6000 },
+    );
+    check(
+      "Asset Gallery Approve / Reject / Ask swarm to regenerate works on project assets",
+      await assetCard.getByRole("button", { name: "Ask swarm to regenerate" }).isVisible(),
+    );
+    await assertLayoutInvariants(p, "1440x900 Light Assets Gallery Cards");
 
     if (!isWebEngineSync) {
       await p.unroute(pullSyncPattern);
@@ -979,6 +573,7 @@ try {
       await p.waitForTimeout(300);
     }
 
+    const isWebEngine = await p.evaluate(() => Boolean(window.__OPENRO_WEB_ENGINE__));
     const symbolsRespPromise = !isWebEngine
       ? p.waitForResponse((r) => r.url().includes("/luau/symbols") && r.request().method() === "GET", { timeout: 10000 }).catch(() => null)
       : Promise.resolve(null);
@@ -1130,7 +725,6 @@ try {
         }),
       });
     });
-  }
 
   // v1.51.0 — deterministic, real-shaped per-agent activity injected into the real
   // board response. The UI still reads the same normalizeSwarmBoard path as production.
@@ -1208,7 +802,7 @@ try {
   check("Swarm message posts to the single public log", true, "posts before=" + logBefore);
 
   // Agents sidebar: Studio shows the team's live steps, and any step opens that agent on the Board.
-  await p.getByRole("button", { name: "Live view", exact: true }).first().click();
+  await p.getByRole("button", { name: "Live", exact: true }).first().click();
   const feed = p.locator("[data-live-steps]");
   await feed.locator("li").first().waitFor({ state: "visible", timeout: 8000 });
   check("Studio tab shows the team's live steps", (await feed.locator("li").count()) > 0);
@@ -1335,7 +929,7 @@ try {
   check("Graph tab draws the team as connected nodes", graphShape.nodes >= 3 && graphShape.edges >= 2, JSON.stringify(graphShape));
 
 
-  await p.getByRole("button", { name: "Live view", exact: true }).first().click();
+  await p.getByRole("button", { name: "Live", exact: true }).first().click();
   await p.locator('[data-live-steps] button[aria-label="Follow ' + injectedAgent + '"]').first().click();
   const header = await p.evaluate(() => {
     const el = document.querySelector("[data-agent-live-header]");
@@ -1376,7 +970,7 @@ try {
   await p.getByRole("tab", { name: /^Overview/ }).first().click();
   await p.getByRole("button", { name: "Check progress" }).first().click();
   await p.locator('[data-swarm-board] [data-activity-row][data-activity-tool="forge_mesh"]').first().waitFor({ state: "visible", timeout: 8000 });
-  await p.getByRole("button", { name: "Live view", exact: true }).first().click();
+  await p.getByRole("button", { name: "Live", exact: true }).first().click();
   await p.waitForFunction(
     () => document.querySelector("[data-agent-live-header]")?.getAttribute("data-live-tool") === "forge_mesh",
     null,
@@ -1495,12 +1089,18 @@ try {
     check("Undo dialog opens & closes on Escape", true);
   }
 
-  // Owner-directed v1.50.0: four top-level workbench tabs. Live view is its own tab
-  // and follows the currently watched Swarm agent (Studio folded into it).
+  // Four streamlined top-level workbench tabs: Swarm, Live, Assets, Ship.
   const centerTabNames = await p.locator('[aria-label="Studio workbench tab"] button').allTextContents();
-  const expectedTabs = ["Swarm", "Assets", "Ship", "Live view"];
-  const fourTabs = expectedTabs.every((n) => centerTabNames.some((t) => t.trim().includes(n))) && centerTabNames.length === 4;
-  check("Shell keeps exactly four Agents tabs: Swarm / Assets / Ship / Live view", fourTabs, JSON.stringify(centerTabNames.map((t) => t.trim())));
+  const expectedTabs = ["Swarm", "Live", "Assets", "Ship"];
+  const fourTabs =
+    expectedTabs.every((n) =>
+      centerTabNames.some((t) => (n === "Swarm" ? t.trim().startsWith("Swarm") : t.trim() === n)),
+    ) && centerTabNames.length === 4;
+  check(
+    "Shell keeps exactly four Agents tabs: Swarm / Live / Assets / Ship",
+    fourTabs,
+    JSON.stringify(centerTabNames.map((t) => t.trim())),
+  );
 
   await openSober(p);
   const cuaSetupRes = await p.evaluate(async () => {
@@ -1585,24 +1185,13 @@ try {
   }
 
   await p.getByRole("button", { name: "Ship", exact: true }).first().click();
-  await p.locator("[data-ship]").waitFor({ state: "visible", timeout: 8000 });
-  await p.locator('[aria-label="Ship section"]').getByRole("button", { name: "Playtests", exact: true }).click();
-  await p.locator("[data-ship-studio-checks]").waitFor({ state: "visible", timeout: 5000 });
-  check(
-    "Ship Playtests exposes Studio Autonomous Checks bar (Stage, 844x390, Desktop, Audio)",
-    (await p.locator("[data-ship-stage-content]").isVisible()) &&
-      (await p.locator("[data-ship-verify-phone]").isVisible()) &&
-      (await p.locator("[data-ship-verify-desktop]").isVisible()) &&
-      (await p.locator("[data-ship-verify-audio]").isVisible()),
-  );
-  await p.locator('[aria-label="Ship section"]').getByRole("button", { name: "Assets", exact: true }).click();
-  await p.locator("[data-poll-moderation]").waitFor({ state: "visible", timeout: 5000 });
-  check("AssetsPanel exposes Poll Moderation control", await p.locator("[data-poll-moderation]").isVisible());
-  if (stageProbeStatus !== 404) {
-    await p.locator("[data-poll-moderation]").click();
-    await p.waitForFunction(() => document.body.innerText.includes("Moderation"), null, { timeout: 8000 });
-    check("AssetsPanel Poll Moderation executes cleanly against backend", true);
-  }
+  await p.locator("[data-ship-readiness]").waitFor({ state: "visible", timeout: 8000 });
+  const chatSwarmSync = await p.evaluate(async () => {
+    const res = await fetch("/api/chats").then((r) => r.json());
+    const chats = Array.isArray(res?.chats) ? res.chats : [];
+    return chats.some((c) => typeof c.swarm_run_id === "string" && c.swarm_run_id.length > 0);
+  });
+  check("Sidebar chats persist swarm_run_id binding on /api/chats", chatSwarmSync);
   await openSober(p);
   await assertLayoutInvariants(p, "1440x900 Light Sober after Ship");
 
@@ -1977,6 +1566,8 @@ try {
   // The diff trigger lives in the Chats/Chat pane; switch there to open the modal.
   await p.locator('[aria-label="Switch Chat or Workbench view"]').getByRole("button", { name: "Chat", exact: true }).click();
   await openDiff(p);
+  const editModeBtn = p.locator('[aria-label="Code workbench view mode"]').getByRole("button", { name: "Edit Luau" });
+  if ((await editModeBtn.count()) > 0) await editModeBtn.click();
   if ((await p.locator("[data-symbols-rail]").count()) === 0) {
     await p.locator("[data-symbols-toggle]").click();
   }
@@ -1997,10 +1588,10 @@ try {
   await assertLayoutInvariants(p, "390x844 Light Code Workbench");
   await closeDiff(p);
   await p.locator('[aria-label="Switch Chat or Workbench view"]').getByRole("button", { name: "Agents", exact: true }).click();
-  await openScreens(p);
-  await assertLayoutInvariants(p, "390x844 Light Screens");
+  await openAssets(p);
+  await assertLayoutInvariants(p, "390x844 Light Assets Gallery");
   await setThemeViaSettings(p, "dark");
-  await assertLayoutInvariants(p, "390x844 Dark Screens");
+  await assertLayoutInvariants(p, "390x844 Dark Assets Gallery");
   await setThemeViaSettings(p, "light");
   await openSober(p);
   check("390x844 Mobile Studio renders Sober panel", await p.locator("[data-sober-panel]").isVisible());
@@ -2009,37 +1600,14 @@ try {
   await assertLayoutInvariants(p, "390x844 Dark Sober");
   await setThemeViaSettings(p, "light");
 
-  // Mobile 390x844 Ship Readiness Headless Sandbox tier badge + Sandbox history in Light & Dark
+  // Mobile 390x844 Ship Readiness + Two-Way Sync modal scrollWidth & Close reachability
   const shipTabMob = p.getByRole("button", { name: "Ship", exact: true }).first();
   if ((await shipTabMob.count()) > 0) {
     await shipTabMob.click();
-    if ((await p.locator("[data-ship]").count()) > 0) {
-      await p.locator('[aria-label="Ship section"]').getByRole("button", { name: "Publish & Monetize", exact: true }).click();
-      await p.locator("[data-ship-autopilot]").waitFor({ state: "visible", timeout: UI_READY_TIMEOUT });
-      // LiveOps & Terrain mutations invalidated earlier sandbox fingerprint; re-verify in 390x844
-      const mobVerifyBtn = p.locator("[data-verify-headless-sandbox]").first();
-      await mobVerifyBtn.waitFor({ state: "visible", timeout: UI_READY_TIMEOUT });
-      await mobVerifyBtn.click();
-      const mobTier = p.locator('[data-verification-tier="headless_sandbox"]').first();
-      await mobTier.waitFor({ state: "visible", timeout: 15000 });
-      check("390x844 Mobile Readiness shows Headless Sandbox tier badge", /Headless Sandbox/i.test(await mobTier.innerText()));
-      await assertLayoutInvariants(p, "390x844 Light Readiness");
+    if ((await p.locator("[data-ship-readiness]").count()) > 0) {
+      await assertLayoutInvariants(p, "390x844 Light Ship Readiness");
       await setThemeViaSettings(p, "dark");
-      await assertLayoutInvariants(p, "390x844 Dark Readiness");
-      await setThemeViaSettings(p, "light");
-      await p.locator('[aria-label="Ship section"]').getByRole("button", { name: "Playtests", exact: true }).click();
-      await p.locator("[data-sandbox-history]").waitFor({ state: "visible", timeout: 8000 });
-      await assertLayoutInvariants(p, "390x844 Light Sandbox History");
-      await setThemeViaSettings(p, "dark");
-      await assertLayoutInvariants(p, "390x844 Dark Sandbox History");
-      await setThemeViaSettings(p, "light");
-
-      // H1 regression: 390x844 LiveOps Light/Dark + Two-Way Sync modal scrollWidth & Close reachability
-      await p.locator('[aria-label="Ship section"]').getByRole("button", { name: "LiveOps", exact: true }).click();
-      await p.locator("[data-liveops-panel]").waitFor({ state: "visible", timeout: 8000 });
-      await assertLayoutInvariants(p, "390x844 Light LiveOps");
-      await setThemeViaSettings(p, "dark");
-      await assertLayoutInvariants(p, "390x844 Dark LiveOps");
+      await assertLayoutInvariants(p, "390x844 Dark Ship Readiness");
       await setThemeViaSettings(p, "light");
 
       await p.locator("[data-studio-sync-toolbar-btn]").click();
@@ -2148,15 +1716,7 @@ try {
       guiCheck.status === 200 && guiCheck.body?.ok === true && (guiCheck.body?.safe_area_warnings?.length ?? 0) === 0,
     );
 
-    await openScreens(tp);
-    const sel = tp.locator('select[aria-label="Select saved screen"]');
-    await sel.waitFor({ state: "visible", timeout: 6000 });
-    await tp.waitForFunction(
-      (slug) => Boolean(document.querySelector(`select[aria-label="Select saved screen"] option[value="${slug}"]`)),
-      screenSlug,
-      { timeout: 6000 },
-    );
-    await sel.selectOption(screenSlug);
+    await openAssets(tp);
     await tp.waitForTimeout(200);
     await tp.screenshot({ path: `${OUT}/${shotFile}` });
 

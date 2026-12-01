@@ -108,7 +108,9 @@ pub const SHEET_GEN_SCRIPT: &str = include_str!("bin/asset_forge_sheet_gen.py");
 pub const SHEET_GEN_SCHEMA: &str = "openro-forge-sheet-gen/v1";
 pub const AUTOPRODUCE_HARD_SURFACE_BUILDER: &str = "hard_surface_blender";
 pub const AUTOPRODUCE_ORGANIC_BUILDER: &str = "hunyuan3d2_rocm";
-/// Bounded wall clock for one TRELLIS.2-4B multiview generation.
+pub const AUTOPRODUCE_PIXAL3D_BUILDER: &str = "pixal3d_rocm";
+pub const PIXAL3D_MODEL_ID: &str = "Pixal3D-ROCm";
+/// Bounded wall clock for one TRELLIS.2-4B or Pixal3D generation.
 pub const TRELLIS2_GENERATE_TIMEOUT_SECS: u64 = 1800;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -165,17 +167,42 @@ pub fn autoproduce_request_field_names() -> Vec<&'static str> {
     vec!["asset", "mode", "subject", "reference", "style", "seed", "builder", "sheetSource", "quality"]
 }
 
-/// Builder selection is a pure function of asset key and mode. Props and any
-/// pedestal key take the blueprint-first Blender path; organic assets take the
-/// Hunyuan3D-2 ROCm path.
-pub fn autoproduce_builder_for(asset: &str, mode: &str) -> &'static str {
+/// Builder selection given explicit model/CLI locations (pure & unit-testable).
+/// Props and pedestals always take blueprint-first Blender; organic assets take
+/// Pixal3D ROCm when `trellis-cli` + `pixal3d-local/models` exist, falling back
+/// to TRELLIS.2-4B ROCm and finally Hunyuan3D-2mv ROCm.
+pub fn autoproduce_builder_for_roots(
+    asset: &str,
+    mode: &str,
+    pixal3d_models: &Path,
+    trellis_cli: &Path,
+    trellis2_models: &Path,
+) -> &'static str {
     let m = mode.to_ascii_lowercase();
     let a = asset.to_ascii_lowercase();
     if m == "prop" || m.contains("prop") || a.contains("pedestal") {
-        AUTOPRODUCE_HARD_SURFACE_BUILDER
-    } else {
-        AUTOPRODUCE_ORGANIC_BUILDER
+        return AUTOPRODUCE_HARD_SURFACE_BUILDER;
     }
+    if trellis_cli.is_file() && pixal3d_models.join("pixal3d_ss_flow.gguf").is_file() {
+        return AUTOPRODUCE_PIXAL3D_BUILDER;
+    }
+    if trellis_cli.is_file() && trellis2_models.join("ss_flow.gguf").is_file() {
+        return AUTOPRODUCE_TRELLIS2_BUILDER;
+    }
+    AUTOPRODUCE_ORGANIC_BUILDER
+}
+
+/// Builder selection is a pure function of asset key, mode, and installed local
+/// ROCm backends.
+pub fn autoproduce_builder_for(asset: &str, mode: &str) -> &'static str {
+    let t2 = trellis2_root();
+    autoproduce_builder_for_roots(
+        asset,
+        mode,
+        &pixal3d_root().join("models"),
+        &t2.join("runtime").join("trellis-cli"),
+        &t2.join("models"),
+    )
 }
 
 /// Pure pipeline plan. The parity gate is always the last step and the mesh
@@ -187,6 +214,16 @@ pub fn autoproduce_pipeline_plan(builder: &str) -> Value {
             "builder": builder,
             "order": ["sheet_gen", "sheet_validate", "blueprint_blender", "parity"],
             "builder_first_mesh": "blueprint_blender",
+            "predecimate_before_paint": null,
+            "upload": false,
+            "fail_closed": true,
+        })
+    } else if builder == AUTOPRODUCE_PIXAL3D_BUILDER || builder == AUTOPRODUCE_TRELLIS2_BUILDER {
+        json!({
+            "schema": "openro-autoproduce-plan/v1",
+            "builder": builder,
+            "order": ["sheet_gen", "sheet_validate", "trellis_rocm", "polish", "parity"],
+            "builder_first_mesh": builder,
             "predecimate_before_paint": null,
             "upload": false,
             "fail_closed": true,
@@ -4578,50 +4615,61 @@ fn trellis2_root() -> PathBuf {
     home.join("Work").join("scratch").join("trellis2-local")
 }
 
-/// Pure argv plan. Tests assert the frozen model, multi-view angles and the
-/// absence of any upload/network step without needing a GPU.
-pub fn trellis2_pipeline_plan(
+fn pixal3d_root() -> PathBuf {
+    if let Ok(root) = std::env::var("OPENRO_PIXAL3D_ROOT") {
+        if !root.trim().is_empty() {
+            return PathBuf::from(root.trim());
+        }
+    }
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    home.join("Work").join("scratch").join("pixal3d-local")
+}
+
+fn build_trellis_family_plan(
     project_dir: &Path,
     key: &str,
     views_dir: &Path,
     out_glb: &Path,
     seed: u64,
     mode: &str,
+    family: &str,
+    model_id: &str,
+    provider: &str,
+    schema: &str,
+    models: &Path,
 ) -> Result<Value, String> {
     reject_tmp(project_dir)?;
     if !valid_key(key) {
         return Err(format!("invalid forge asset key '{key}'"));
     }
-    let root = trellis2_root();
-    let cli = root.join("runtime").join("trellis-cli");
-    let models = root.join("models");
+    let cli = trellis2_root().join("runtime").join("trellis-cli");
     let front = views_dir.join("front.png");
     let side = views_dir.join("left.png");
     let back = views_dir.join("back.png");
     for p in [&front, &side, &back] {
         if !p.is_file() {
-            return Err(format!("TRELLIS.2 multiview needs a rendered cell at {}", p.display()));
+            return Err(format!("{provider} needs a rendered cell at {}", p.display()));
         }
     }
-    // The published ROCm trellis.cpp build is single-view; feed it the FRONT
-    // cell of the genuine sheet (the side/back cells stay available for the
-    // unmodified parity comparison and for future multiview builds).
     let _ = (&side, &back);
     let args = vec![
         front.to_string_lossy().to_string(),
         out_glb.to_string_lossy().to_string(),
         "--models".to_string(), models.to_string_lossy().to_string(),
+        "--model".to_string(), family.to_string(),
         "--backend".to_string(), "ROCm".to_string(),
+        "--webp".to_string(), "off".to_string(),
         "--res".to_string(), "1024".to_string(),
+        "--band".to_string(), "2".to_string(),
         "--tex-res".to_string(), "512".to_string(),
         "--seed".to_string(), seed.to_string(),
-        "--model".to_string(), "trellis".to_string(),
     ];
     Ok(json!({
-        "schema": "openro-trellis2-plan/v1",
-        "model": TRELLIS2_MODEL_ID,
-        "provider": "trellis2_multiview_local",
+        "schema": schema,
+        "model": model_id,
+        "provider": provider,
         "cli": cli.to_string_lossy(),
+        "models": models.to_string_lossy(),
         "args": args,
         "views": ["front:0"],
         "mode": mode,
@@ -4630,50 +4678,106 @@ pub fn trellis2_pipeline_plan(
     }))
 }
 
-fn run_trellis2_multiview(
+/// Pure argv plan for TRELLIS.2-4B ROCm.
+pub fn trellis2_pipeline_plan(
+    project_dir: &Path,
+    key: &str,
+    views_dir: &Path,
+    out_glb: &Path,
+    seed: u64,
+    mode: &str,
+) -> Result<Value, String> {
+    let models = trellis2_root().join("models");
+    build_trellis_family_plan(
+        project_dir,
+        key,
+        views_dir,
+        out_glb,
+        seed,
+        mode,
+        "trellis",
+        TRELLIS2_MODEL_ID,
+        "trellis2_multiview_local",
+        "openro-trellis2-plan/v1",
+        &models,
+    )
+}
+
+/// Pure argv plan for Pixal3D ROCm (view-aligned projection conditioning).
+pub fn pixal3d_pipeline_plan(
+    project_dir: &Path,
+    key: &str,
+    views_dir: &Path,
+    out_glb: &Path,
+    seed: u64,
+    mode: &str,
+) -> Result<Value, String> {
+    let models = pixal3d_root().join("models");
+    build_trellis_family_plan(
+        project_dir,
+        key,
+        views_dir,
+        out_glb,
+        seed,
+        mode,
+        "pixal3d",
+        PIXAL3D_MODEL_ID,
+        "pixal3d_rocm_local",
+        "openro-pixal3d-plan/v1",
+        &models,
+    )
+}
+
+fn run_trellis_family_builder(
     project_dir: &Path,
     key: &str,
     session: &mut ForgeSession,
     body: &Value,
     before: ForgeStage,
+    use_pixal3d: bool,
 ) -> Result<Value, String> {
     ensure_transition(before, ForgeStage::ImageTo3D)?;
+    let label = if use_pixal3d { "Pixal3D ROCm" } else { "TRELLIS.2 multiview" };
     let sheet_rel = body.get("sheet_path").or_else(|| body.get("sheet"))
         .and_then(Value::as_str).map(str::to_string)
         .or_else(|| session.sheet_path.clone())
-        .ok_or_else(|| "TRELLIS.2 multiview needs an approved sheet".to_string())?;
+        .ok_or_else(|| format!("{label} needs an approved sheet"))?;
     require_sheet_validation(project_dir, session, &sheet_rel)?;
-    // Original clean-room designs have no reference snapshot to conform to.
     let ref_gate = crate::reference_search::reference_conformance_gate(project_dir, "3d");
     if !ref_gate.passed {
         return Err(ref_gate.reasons.join("; "));
     }
     let mode = if session.mode == "prop_tool_sheet" { "prop" } else { session.mode.as_str() }.to_string();
     let dir = forge_dir(project_dir, key)?;
-    let work = dir.join("trellis2");
-    std::fs::create_dir_all(&work).map_err(|e| format!("create TRELLIS.2 work dir: {e}"))?;
+    let sub = if use_pixal3d { "pixal3d" } else { "trellis2" };
+    let work = dir.join(sub);
+    std::fs::create_dir_all(&work).map_err(|e| format!("create {label} work dir: {e}"))?;
     let views_dir = work.join("views");
-    std::fs::create_dir_all(&views_dir).map_err(|e| format!("create TRELLIS.2 views dir: {e}"))?;
+    std::fs::create_dir_all(&views_dir).map_err(|e| format!("create {label} views dir: {e}"))?;
     let sheet_path = safe_rel(project_dir, &sheet_rel).map_err(|e| e.msg)?;
     let sheet_bytes = std::fs::read(&sheet_path).map_err(|e| format!("read approved sheet: {e}"))?;
     let panels = isolate_sota_views(&sheet_bytes, 512)?;
     if panels.len() != 3 {
-        return Err(format!("TRELLIS.2 multiview requires 3 panels, got {}", panels.len()));
+        return Err(format!("{label} requires 3 panels, got {}", panels.len()));
     }
     for (view, panel) in ["front", "left", "back"].iter().zip(panels.iter()) {
         std::fs::write(views_dir.join(format!("{view}.png")), &panel.png)
             .map_err(|e| format!("write {view} panel: {e}"))?;
     }
-    let out_glb = work.join("trellis2.glb");
+    let raw_glb = work.join(format!("{sub}.glb"));
     let seed = body.get("seed").and_then(Value::as_u64).unwrap_or(42);
-    let plan = trellis2_pipeline_plan(project_dir, key, &views_dir, &out_glb, seed, &mode)?;
+    let plan = if use_pixal3d {
+        pixal3d_pipeline_plan(project_dir, key, &views_dir, &raw_glb, seed, &mode)?
+    } else {
+        trellis2_pipeline_plan(project_dir, key, &views_dir, &raw_glb, seed, &mode)?
+    };
     let cli = PathBuf::from(plan["cli"].as_str().unwrap_or_default());
     if !cli.is_file() {
-        return Err(format!("TRELLIS.2 CLI is missing at {}; install the local ROCm build first", cli.display()));
+        return Err(format!("trellis-cli is missing at {}; install the local ROCm build first", cli.display()));
     }
-    let models = trellis2_root().join("models");
+    let models = PathBuf::from(plan["models"].as_str().unwrap_or_default());
     if !models.is_dir() {
-        return Err(format!("TRELLIS.2 weights are missing at {}", models.display()));
+        return Err(format!("{label} weights are missing at {}", models.display()));
     }
     let args: Vec<String> = plan["args"].as_array()
         .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
@@ -4681,20 +4785,60 @@ fn run_trellis2_multiview(
     let log = work.join("generation.log");
     let outcome = run_tracked(&cli, &args, &work, &log, TRELLIS2_GENERATE_TIMEOUT_SECS)?;
     session.last_pid = Some(outcome.pid);
-    if !outcome.success || !out_glb.is_file() {
-        return Err(format!("TRELLIS.2 multiview failed: {}", outcome.log_tail));
+    if !outcome.success || !raw_glb.is_file() {
+        return Err(format!("{label} failed: {}", outcome.log_tail));
     }
-    let sha = hash_file(&out_glb)?;
-    let mesh_rel = rel_to(project_dir, &out_glb);
+
+    // Polish: normalize TRELLIS Z-up -> Roblox/parity frame (+90 deg X), decimate
+    // cleanly to 10k tris with zero non-manifold edges, and keep baked PBR albedo.
+    let polish_script = work.join("asset_forge_polish.py");
+    std::fs::write(&polish_script, POLISH_SCRIPT)
+        .map_err(|e| format!("write polish helper: {e}"))?;
+    let polish_out = work.join("polished");
+    std::fs::create_dir_all(&polish_out).map_err(|e| format!("create polish dir: {e}"))?;
+    let blender = env_path("OPENRO_BLENDER_BIN").unwrap_or_else(|| PathBuf::from(DEFAULT_BLENDER));
+    reject_tmp(&blender)?;
+    let polish_args = vec![
+        "--background".to_string(),
+        "--factory-startup".to_string(),
+        "--python-exit-code".to_string(),
+        "1".to_string(),
+        "--python".to_string(),
+        polish_script.to_string_lossy().to_string(),
+        "--".to_string(),
+        raw_glb.to_string_lossy().to_string(),
+        polish_out.to_string_lossy().to_string(),
+        format!("{DEFAULT_TARGET_SPAN}"),
+        "256".to_string(),
+        "0,45,90,135,180,225,270,315".to_string(),
+        "--sota".to_string(),
+        "--kind".to_string(),
+        mode.clone(),
+        "--require-manifold".to_string(),
+        "--pre-rotate-x".to_string(),
+        "90".to_string(),
+    ];
+    let polish_log = work.join("polish.log");
+    let polish_outcome = run_tracked(&blender, &polish_args, &work, &polish_log, POLISH_TIMEOUT_SECS)?;
+    let polished_glb = polish_out.join("polished.glb");
+    if !polish_outcome.success || !polished_glb.is_file() {
+        return Err(format!("{label} polish failed: {}", polish_outcome.log_tail));
+    }
+
+    let sha = hash_file(&polished_glb)?;
+    let mesh_rel = rel_to(project_dir, &polished_glb);
+    let provider = plan["provider"].as_str().unwrap_or("trellis2_multiview_local").to_string();
+    let model_id = plan["model"].as_str().unwrap_or(TRELLIS2_MODEL_ID).to_string();
+    let action = format!("forge/{sub}");
     session.mesh_path = Some(mesh_rel.clone());
     session.mesh_sha256 = Some(sha.clone());
     session.polished_path = Some(mesh_rel.clone());
     session.polished_sha256 = Some(sha.clone());
-    session.mesh_provider = Some("trellis2_multiview_local".to_string());
-    session.provider_version = Some(TRELLIS2_MODEL_ID.to_string());
+    session.mesh_provider = Some(provider.clone());
+    session.provider_version = Some(model_id.clone());
     session.record(
-        "forge/trellis2", before, ForgeStage::ImageTo3D, "trellis2_multiview_local",
-        json!({"model": TRELLIS2_MODEL_ID, "pid": outcome.pid, "sha256": sha,
+        &action, before, ForgeStage::ImageTo3D, &provider,
+        json!({"model": model_id, "pid": outcome.pid, "sha256": sha,
                "views": ["front:0"]}),
     );
     let parity = evaluate_parity(project_dir, key, &sheet_rel, &mesh_rel, &mode)?;
@@ -4703,8 +4847,8 @@ fn run_trellis2_multiview(
     Ok(json!({
         "mesh": mesh_rel,
         "sha256": sha,
-        "provider": "trellis2_multiview_local",
-        "model": TRELLIS2_MODEL_ID,
+        "provider": provider,
+        "model": model_id,
         "parity": parity,
     }))
 }
@@ -4754,7 +4898,15 @@ pub fn autoproduce_asset(
     let builder = request
         .builder
         .as_deref()
-        .filter(|b| matches!(*b, AUTOPRODUCE_ORGANIC_BUILDER | AUTOPRODUCE_HARD_SURFACE_BUILDER | AUTOPRODUCE_TRELLIS2_BUILDER))
+        .filter(|b| {
+            matches!(
+                *b,
+                AUTOPRODUCE_PIXAL3D_BUILDER
+                    | AUTOPRODUCE_TRELLIS2_BUILDER
+                    | AUTOPRODUCE_ORGANIC_BUILDER
+                    | AUTOPRODUCE_HARD_SURFACE_BUILDER
+            )
+        })
         .unwrap_or_else(|| autoproduce_builder_for(&key, &mode));
     let mut receipt = AutoproduceReceipt {
         ok: false,
@@ -4879,8 +5031,10 @@ pub fn autoproduce_asset(
         "quality": request.quality.clone(),
     });
     let builder_before = session.stage;
-    let built = if builder == AUTOPRODUCE_TRELLIS2_BUILDER {
-        run_trellis2_multiview(project_dir, &key, session, &build_body, builder_before)
+    let built = if builder == AUTOPRODUCE_PIXAL3D_BUILDER {
+        run_trellis_family_builder(project_dir, &key, session, &build_body, builder_before, true)
+    } else if builder == AUTOPRODUCE_TRELLIS2_BUILDER {
+        run_trellis_family_builder(project_dir, &key, session, &build_body, builder_before, false)
     } else if builder == AUTOPRODUCE_HARD_SURFACE_BUILDER {
         run_blueprint_blender(
             PROP_BLUEPRINT_BLENDER_MODE,

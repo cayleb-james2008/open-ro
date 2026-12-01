@@ -100,7 +100,7 @@ export const BASELINE_MARKET_NICHES: MarketTasteNiche[] = [
     ui_ux_style: [
       "Clean, non-overlapping Roblox ScreenGui: dock controls hide/dim whenever full-screen modals or cutscenes open",
       "Readable telemetry strip showing currency, active server event countdown, and next milestone without crowding the 3D viewport",
-      "Touch-friendly 44px+ targets & ProximityPrompts so phones, tablets, and desktop play effortlessly",
+      "Touch-friendly 44px+ targets & ProximityPrompts so phones, tablets, and desktop play cleanly",
     ],
     animations_and_juice: [
       "TweenService squash-and-stretch pops, floating damage/income numbers, and crisp 2-frame hitstop on impacts",
@@ -299,7 +299,7 @@ export const BASELINE_MARKET_NICHES: MarketTasteNiche[] = [
     ],
     animations_and_juice: [
       "Brief 0.35s slow-motion impact pulse + camera shake on massive high-speed collisions",
-      "Sparks, tire skid trails, and flying breakable part chunks with clean fade-out cleanup",
+      "Embers, tire skid trails, and flying breakable part chunks with clean fade-out cleanup",
       "Oversized comic-style impact callouts ('MEGA FLIP x4!', 'WALL SHATTER!')",
     ],
     model_and_world_3d_style: [
@@ -359,7 +359,7 @@ export const BASELINE_MARKET_NICHES: MarketTasteNiche[] = [
     ui_ux_style: [
       "Top compass bar showing Distance (km), Next Outpost marker, and Day/Night sun-moon dial",
       "Clean Fuel / Hull HP / Squad Revive indicators anchored compactly without blocking forward visibility",
-      "ProximityPrompt interactions on every fuel barrel, turret, and workbench for effortless mobile & PC play",
+      "ProximityPrompt interactions on every fuel barrel, turret, and workbench for responsive mobile & PC play",
     ],
     animations_and_juice: [
       "Smooth Lighting transition from golden afternoon -> crimson sunset -> misty lantern-lit nightfall",
@@ -525,7 +525,7 @@ export const BASELINE_MARKET_NICHES: MarketTasteNiche[] = [
       "BOUNTY STREAK CROWN: Reaching a 5-win streak ignites a golden crown aura; defeating the crowned player pays a 3x bounty",
     ],
     quality_boosts: [
-      "Esports-readable sunlit marble arena with calm floor contrast so players & hitboxes pop effortlessly",
+      "Esports-readable sunlit marble arena with calm floor contrast so players & hitboxes read cleanly",
       "2-frame hitstop + directional parry sparks + sub-5-second automatic rematch loop",
       "Strict server-side hit validation, cooldown checks, and anti-spawn-camp shields",
     ],
@@ -590,7 +590,7 @@ export const BASELINE_MARKET_NICHES: MarketTasteNiche[] = [
       "MASTERY AWAKENING TRIAL: Hit Mastery 50 on any ability to unlock a 60-second solo trial that upgrades its VFX & passive",
     ],
     quality_boosts: [
-      "3D quest waypoint beams + boss ground telegraph rings for effortless spatial readability",
+      "3D quest waypoint beams + boss ground telegraph rings for clear spatial readability",
       "Vibrant sunlit island architecture with distinct silhouettes and turquoise water contrast",
       "Atomic DataStore persistence with retry/BindToClose across level, mastery, inventory & quests",
     ],
@@ -619,7 +619,7 @@ export const BASELINE_MARKET_NICHES: MarketTasteNiche[] = [
       "Snappy 5-star voting bar during runway walkouts with immediate live podium celebration",
     ],
     animations_and_juice: [
-      "Sparkle wardrobe-swap puff + smooth camera orbit framing the player's avatar when trying outfits",
+      "Glittering wardrobe-swap puff + smooth camera orbit framing the player's avatar when trying outfits",
       "Runway spotlight sweep, confetti fountain on top-3 podium reveal, and expressive emote chains",
       "Cozy golden-hour -> twinkling twilight toggle with warm cafe string lights",
     ],

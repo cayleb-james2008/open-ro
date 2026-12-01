@@ -123,6 +123,21 @@
   --sidebar-accent-foreground: var(--ink);
   --sidebar-border: var(--hairline);
   --sidebar-ring: var(--blue);
+
+  /* Viewport part & terrain material swatches (Hallmark-tokenized) */
+  --swatch-block: #a3a2a5;
+  --swatch-sphere: #2b74e8;
+  --swatch-cylinder: #d49b26;
+  --swatch-spawn: #2d68df;
+  --swatch-jump-pad: #24946e;
+  --swatch-kill-brick: #df522d;
+  --swatch-decal-board: #7c4dcc;
+  --swatch-grass: #4b7d3a;
+  --swatch-sand: #e0cf9b;
+  --swatch-rock: #6b6b6b;
+  --swatch-snow: #eef4fb;
+  --swatch-water: #3a8fd6;
+  --swatch-lava: #d4541c;
 }
 
 /* ---------- 2. Dark theme: DERIVED column of square-ui-spec.md (no dark Square screen was seen) ---------- */
@@ -322,6 +337,19 @@
   --color-av-violet-bg: var(--av-violet-bg); --color-av-violet-fg: var(--av-violet-fg);
   --color-av-sky-bg: var(--av-sky-bg);       --color-av-sky-fg: var(--av-sky-fg);
   --color-av-grey-bg: var(--av-grey-bg);     --color-av-grey-fg: var(--av-grey-fg);
+  --color-swatch-block: var(--swatch-block);
+  --color-swatch-sphere: var(--swatch-sphere);
+  --color-swatch-cylinder: var(--swatch-cylinder);
+  --color-swatch-spawn: var(--swatch-spawn);
+  --color-swatch-jump-pad: var(--swatch-jump-pad);
+  --color-swatch-kill-brick: var(--swatch-kill-brick);
+  --color-swatch-decal-board: var(--swatch-decal-board);
+  --color-swatch-grass: var(--swatch-grass);
+  --color-swatch-sand: var(--swatch-sand);
+  --color-swatch-rock: var(--swatch-rock);
+  --color-swatch-snow: var(--swatch-snow);
+  --color-swatch-water: var(--swatch-water);
+  --color-swatch-lava: var(--swatch-lava);
 
   /* shadcn-style names used by COSS UI / Kibo UI / Cult UI source */
   --color-background: var(--background);

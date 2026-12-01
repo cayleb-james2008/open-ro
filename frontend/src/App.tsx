@@ -9,15 +9,16 @@ import {
   type ChangeEvent,
   type DragEvent,
   type FormEvent,
-  type MouseEvent,
 } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { AnimatePresence, LayoutGroup, LazyMotion, MotionConfig, domMax, m, useReducedMotion } from "motion/react";
 import { Toaster, toast } from "sonner";
 import { Drawer } from "vaul";
 import {
+  Check,
   ChevronDown,
   ArrowLeftRight,
+  Clock3,
   Coins,
   Command,
   Download,
@@ -44,7 +45,6 @@ import {
   Search,
   Ship as ShipIcon,
   SlidersHorizontal,
-  Sparkles,
   Upload,
   Users,
   X,
@@ -142,29 +142,22 @@ import { type SwarmBoardSnapshot } from "./app/SwarmBoard";
 import { SwarmWorkspacePanel, useToolAcquire } from "./app/SwarmWorkspacePanel";
 import { AgentRunsPanel } from "./app/AgentRunsPanel";
 import { LeftExplorerTree, StudioChip } from "./app/Shelf";
-import { StudioBottomDrawer, type BottomDrawerTab } from "./app/StudioBottomDrawer";
 import { ProjectSwitcher } from "./app/shell/ProjectSwitcher";
 import { Group, Panel, Separator, useDefaultLayout } from "react-resizable-panels";
 import { AgentLiveHeader, LiveSteps } from "./app/shell/LiveSteps";
 import { AgentToolViewport, detectAgentTool, type AgentToolId } from "./app/shell/AgentToolViewport";
 import { TeamCard } from "./app/shell/TeamCard";
 import { ZengoModelPicker, type ZengoProviderId, type ZengoProviderStatus, type ReasoningEffort } from "./app/ZengoModelPicker";
-import { PlaceIdAnalyzerPanel, type PlaceResolution, type ReferenceThumbnail, type TasteBlueprintSummary } from "./app/PlaceIdAnalyzerPanel";
-import { RobloxAdsPanel } from "./app/RobloxAdsPanel";
-import { LiveOpsPanelV148 } from "./app/LiveOpsPanelV148";
-import {
-  V148_CAMPAIGNS,
-  V148_CREATIVES,
-  V148_LIVEOPS_GRADES,
-  V148_LIVEOPS_INTAKE,
-  V148_LIVEOPS_PATCH,
-  V148_LIVEOPS_ROLLBACK,
-  V148_LIVEOPS_STAGES,
-  V148_ZENGO_STATUS,
-} from "./app/v148Fixtures";
+import { AgentAssetsGallery } from "./app/AgentAssetsGallery";
+import { AgentShipReadiness } from "./app/AgentShipReadiness";
 
 type CenterTab = "studio" | "swarm" | "assets" | "ship";
-type AssetsView = "assets" | "forge" | "screens";
+const DEFAULT_ZENGO_STATUS: ZengoProviderStatus = {
+  provider: "opencode-go",
+  connected: true,
+  source_label: "Go (opencode-go)",
+  models: ["hy4-flash-free"],
+};
 import { ThreadFeed } from "./app/Thread";
 import { BlueprintWorkbench } from "./app/Blueprints";
 import { PanelErrorBoundary } from "./components/PanelErrorBoundary";
@@ -176,20 +169,8 @@ const SettingsDialog = lazy(() =>
 const CodeDiffWorkbench = lazy(() =>
   import("./app/CodeDiffWorkbench").then((m) => ({ default: m.CodeDiffWorkbench })),
 );
-const GuiDesignerWorkbench = lazy(() =>
-  import("./app/GuiDesignerWorkbench").then((m) => ({ default: m.GuiDesignerWorkbench })),
-);
 const CommandPalette = lazy(() =>
   import("./app/CommandPalette").then((m) => ({ default: m.CommandPalette })),
-);
-const E2EDashboardPanel = lazy(() =>
-  import("./app/E2EDashboardPanel").then((m) => ({ default: m.E2EDashboardPanel })),
-);
-const AssetForgePanel = lazy(() =>
-  import("./app/AssetForgePanel").then((m) => ({ default: m.AssetForgePanel })),
-);
-const ShipPanel = lazy(() =>
-  import("./app/ship/ShipPanel").then((m) => ({ default: m.ShipPanel })),
 );
 const StartupWizard = lazy(() =>
   import("./app/StartupWizard").then((m) => ({ default: m.StartupWizard })),
@@ -475,8 +456,6 @@ export function App() {
     } catch {}
     return "swarm";
   });
-  const [shipView, setShipView] = useState<"ship" | "readiness" | "growth">("ship");
-  const [assetsView, setAssetsView] = useState<AssetsView>("assets");
   const [codeDiffOpen, setCodeDiffOpen] = useState(false);
   const codeDiffDialogRef = useRef<HTMLDialogElement>(null);
   const openStudio = useCallback(() => {
@@ -484,8 +463,7 @@ export function App() {
     setRightDockCollapsed(false);
     if (window.matchMedia("(max-width: 1099px)").matches) setMobilePane("studio");
   }, []);
-  const openScreens = useCallback(() => {
-    setAssetsView("screens");
+  const openAssets = useCallback(() => {
     setCenterTab("assets");
     setRightDockCollapsed(false);
     if (window.matchMedia("(max-width: 1099px)").matches) setMobilePane("studio");
@@ -495,16 +473,6 @@ export function App() {
     if (scriptPath) setSelectedScriptPath(scriptPath);
     setCodeDiffOpen(true);
   }, []);
-  const [shipSection, setShipSection] = useState<"publish" | "assets" | "art" | "playtests">(() => {
-    try {
-      const h = window.location.hash;
-      const p = window.location.pathname;
-      if (p === "/play" || h === "#/lab" || h === "#/play") return "playtests";
-    } catch {}
-    return "publish";
-  });
-  const [bottomDrawerOpen, setBottomDrawerOpen] = useState(false);
-  const [bottomDrawerTab, setBottomDrawerTab] = useState<BottomDrawerTab>("console");
   const [mobilePane, setMobilePane] = useState<"studio" | "chat">("chat");
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -566,9 +534,8 @@ export function App() {
   // Studio Chat Modes, Proposals & Diffs
   const composerMode: ComposerMode = "swarm";
   // v1.50.0: live redacted Zen/Go status; the saved/default choice is one object.
-  const [zengoProviders, setZengoProviders] = useState<ZengoProviderStatus[]>([V148_ZENGO_STATUS]);
+  const [zengoProviders, setZengoProviders] = useState<ZengoProviderStatus[]>([DEFAULT_ZENGO_STATUS]);
   const [chatModel, setChatModel] = useState<ChatModelChoice>(readChatModel);
-  const [placeResolution, setPlaceResolution] = useState<PlaceResolution | null>(null);
 
   const persistChatModel = useCallback((next: ChatModelChoice) => {
     setChatModel(next);
@@ -592,10 +559,6 @@ export function App() {
       return false;
     }
   }, [persistChatModel, degradeToGo]);
-  const [placeBlueprint, setPlaceBlueprint] = useState<TasteBlueprintSummary | null>(null);
-  const [placeThumbs, setPlaceThumbs] = useState<ReferenceThumbnail[]>([]);
-  const [placeBusy, setPlaceBusy] = useState(false);
-  const [placeError, setPlaceError] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
     void read<{ providers?: ZengoProviderStatus[] }>("/api/zengo/status")
@@ -617,38 +580,6 @@ export function App() {
       .catch(() => {});
     return () => { alive = false; };
   }, [applyChatModel]);
-  const analyzePlace = useCallback(async (placeId: string) => {
-    setPlaceBusy(true);
-    setPlaceError(null);
-    try {
-      const parsed = await post<Record<string, any>>("/api/place/parse", { reference: placeId });
-      if (parsed.ok === false) throw new Error(String(parsed.error || "Could not read that place"));
-      const res = await post<Record<string, any>>(
-        "/api/projects/" + encodeURIComponent(shipActiveIdRef.current || "") + "/reference/analyze",
-        { reference: placeId },
-      );
-      if (res.ok === false) throw new Error(String(res.error || "Could not analyze that place"));
-      const bp = (res.blueprint || {}) as Record<string, any>;
-      setPlaceResolution({
-        placeId: String(res.place_id || placeId),
-        universeId: res.universe_id ? String(res.universe_id) : null,
-        name: String(res.name || "Reference game"),
-      });
-      setPlaceBlueprint({
-        headline: String(bp.measurement || "Measured from downloaded reference thumbnails"),
-        signals: ([...(bp.ui || []), ...(bp.core_loop || [])] as string[]).slice(0, 4),
-        confidence: "high",
-      });
-      setPlaceThumbs(((res.image_paths || []) as string[]).map((path) => ({ path })));
-      toast.success("Reference measured: " + String(res.downloaded_images || 0) + " thumbnails saved");
-    } catch (e) {
-      const message = e instanceof Error ? e.message : "Could not analyze that place";
-      setPlaceError(message);
-      toast.error(message);
-    } finally {
-      setPlaceBusy(false);
-    }
-  }, []);
   const selectZengoProvider = useCallback(async (next: ZengoProviderId) => {
     if (await applyChatModel({ ...chatModel, provider: next })) {
       toast.success(next === "opencode" ? "Model: Zen / hy4-flash-free" : "Model: Go / hy4-flash-free");
@@ -1430,18 +1361,13 @@ export function App() {
         setLeftDockCollapsed((v) => !v);
         return;
       }
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") {
-        e.preventDefault();
-        setBottomDrawerOpen((v) => !v);
-        return;
-      }
       if (e.altKey && !e.metaKey && !e.ctrlKey) {
         if (e.key === "1") { e.preventDefault(); openStudio(); return; }
         if (e.key === "2") { e.preventDefault(); openCodeDiff(); return; }
         if (e.key === "3") { e.preventDefault(); setCenterTab("assets"); return; }
         if (e.key === "4") { e.preventDefault(); setCenterTab("ship"); return; }
         if (e.key === "5") { e.preventDefault(); setCenterTab("swarm"); return; }
-        if (e.key === "6") { e.preventDefault(); openScreens(); return; }
+        if (e.key === "6") { e.preventDefault(); openAssets(); return; }
         if (e.key === "7") { e.preventDefault(); openStudio(); return; }
       }
       const el = e.target as HTMLElement | null;
@@ -1473,7 +1399,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [leftDockTab, narrow, openCodeDiff, openScreens, openStudio, paletteOpen]);
+  }, [leftDockTab, narrow, openAssets, openCodeDiff, openStudio, paletteOpen]);
 
   const cantBuildWhy = !studioOk
     ? "Building needs the Local Place Engine, Studio Plugin, or Roblox Studio MCP connected."
@@ -1511,11 +1437,10 @@ export function App() {
     if (placeRef.current && placeRef.current !== "error" && path in (placeRef.current.scripts || {})) {
       openCodeDiff(undefined, path);
     } else {
-      setBottomDrawerTab("properties");
-      setBottomDrawerOpen(true);
+      openStudio();
     }
     setMenuOpen(false);
-  }, [openCodeDiff]);
+  }, [openCodeDiff, openStudio]);
 
   const checkStudio = async () => {
     try {
@@ -1944,7 +1869,7 @@ export function App() {
     try {
       const res = await post<{ ok?: boolean; id?: string; board?: unknown; error?: string }>(
         "/api/swarm/default/plan",
-        { task },
+        activeId ? { task, chat_id: activeId } : { task },
       );
       if (res.ok !== true || !res.id) {
         toast.error(res.error || "Could not start the swarm. Try again.");
@@ -1957,6 +1882,8 @@ export function App() {
       setCenterTab("swarm");
       setRightDockCollapsed(false);
       if (window.matchMedia("(max-width: 1099px)").matches) setMobilePane("studio");
+      void refreshChats();
+      void refreshThread();
     } catch {
       toast.error("Could not reach the OpenRO server.");
       setText(task);
@@ -1968,16 +1895,26 @@ export function App() {
   // Each chat keeps its own team: switching chats (or reloading) restores that chat's run.
   const swarmChatRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!activeId || swarmChatRef.current === activeId) return;
+    if (!activeId) return;
+    const serverRunId = chats?.chats.find((c) => c.id === activeId)?.swarm_run_id ?? null;
+    if (swarmChatRef.current === activeId) {
+      if (serverRunId && !swarmRunId && staleSwarmNotified.current !== serverRunId) {
+        saveSwarmRun(activeId, serverRunId);
+        setSwarmRunId(serverRunId);
+      }
+      return;
+    }
     const first = swarmChatRef.current === null;
     swarmChatRef.current = activeId;
     if (first && swarmRunId) {
       saveSwarmRun(activeId, swarmRunId); // a shared ?tab=swarm&id= link
       return;
     }
-    setSwarmRunId(swarmRuns()[activeId] ?? null);
+    const nextRunId = serverRunId ?? swarmRuns()[activeId] ?? null;
+    if (nextRunId) saveSwarmRun(activeId, nextRunId);
+    setSwarmRunId(nextRunId);
     setSwarmBoard(null);
-  }, [activeId]);
+  }, [activeId, chats, swarmRunId]);
 
   // Bounded polling: one tick every 4s while a run exists and its board is open.
   useEffect(() => {
@@ -1999,12 +1936,13 @@ export function App() {
         return false;
       }
       await refreshDefaultBoard(swarmRunId);
+      void refreshThread();
       return true;
     } catch {
       toast.error("Could not reach the OpenRO server.");
       return false;
     }
-  }, [refreshDefaultBoard, swarmBoard?.dissolved, swarmRunId]);
+  }, [refreshDefaultBoard, refreshThread, swarmBoard?.dissolved, swarmRunId]);
 
 
   const undoNow = async () => {
@@ -2104,8 +2042,6 @@ export function App() {
       if (existing) {
         setSelectedPath(existing[0]);
         openStudio();
-        setBottomDrawerTab("properties");
-        setBottomDrawerOpen(true);
         return;
       }
     }
@@ -2136,8 +2072,6 @@ export function App() {
       applyProjectSceneResult(res, beforePlace);
       setSelectedPath(targetPath);
       openStudio();
-      setBottomDrawerTab("properties");
-      setBottomDrawerOpen(true);
       toast.success(`Placed ${name} mesh in Workspace`);
     } else {
       toast.error(res.error || "Could not place mesh in scene.");
@@ -2415,9 +2349,8 @@ export function App() {
       if (res.ok === false) {
         toast.error(res.error || "Studio playtest failed.");
       } else if (res.passed === false) {
-        toast.error("Playtest flagged issues: inspect Output Console.");
-        setBottomDrawerTab("console");
-        setBottomDrawerOpen(true);
+        toast.error("Playtest flagged issues: inspect Live steps.");
+        openStudio();
       } else {
         toast.success("Studio Playtest passed (0 Luau errors)");
       }
@@ -3322,10 +3255,31 @@ export function App() {
     redo: handleRedo,
   };
 
-  const onBannerClick = (e: MouseEvent<HTMLDivElement>) => {
-    const banner = (e.target as HTMLElement).closest("[data-dismiss]")?.closest<HTMLElement>(".banner");
-    if (banner) banner.hidden = true;
-  };
+  const bannersRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const el = bannersRef.current;
+    if (!el) return;
+    const handle = (e: globalThis.MouseEvent) => {
+      const banner = (e.target as HTMLElement | null)?.closest("[data-dismiss]")?.closest<HTMLElement>(".banner");
+      if (banner) banner.hidden = true;
+    };
+    el.addEventListener("click", handle);
+    return () => el.removeEventListener("click", handle);
+  }, []);
+
+  const askSwarm = useCallback(
+    async (prompt: string) => {
+      const trimmed = prompt.trim();
+      if (!trimmed) return;
+      if (swarmRunId && !swarmBoard?.dissolved) {
+        const ok = await postDefaultBoard(trimmed);
+        if (ok) setCenterTab("swarm");
+      } else {
+        await planDefaultSwarm(trimmed);
+      }
+    },
+    [postDefaultBoard, swarmBoard?.dissolved, swarmRunId],
+  );
 
   const filteredChats = useMemo(() => {
     const all = chats?.chats || [];
@@ -3398,8 +3352,6 @@ export function App() {
           }}
           onSelectLighting={() => {
             setSelectedPath("Lighting");
-            setBottomDrawerTab("properties");
-            setBottomDrawerOpen(true);
             openStudio();
             setMobilePane("studio");
             setMenuOpen(false);
@@ -3499,9 +3451,11 @@ export function App() {
                           className="chat-btn relative z-10 h-auto min-h-8 w-full justify-between rounded-card border-transparent bg-transparent px-2 py-1 text-left font-normal text-ink-2 hover:bg-board/50 hover:text-ink aria-[current=true]:font-medium aria-[current=true]:text-ink max-md:min-h-11"
                         >
                           <span className="min-w-0 flex-1 truncate text-sm">{c.title || "New chat"}</span>
-                          {inflight[c.id] && (
+                          {inflight[c.id] ? (
                             <Pill className="bg-surface px-1.5 py-0 text-xs text-ink">working</Pill>
-                          )}
+                          ) : c.swarm_run_id ? (
+                            <Pill className="bg-surface px-1.5 py-0 text-xs text-ink-2">swarm</Pill>
+                          ) : null}
                         </Button>
                       </li>
                     );
@@ -3580,7 +3534,7 @@ export function App() {
       data-studio-workspace
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface"
     >
-      {/* Agents sidebar: three tabs (Swarm, Assets, Ship) + per-agent Live view */}
+      {/* Agents sidebar: four clean agent-native tabs (Swarm, Live, Assets, Ship) */}
       <div className="flex flex-none items-center gap-2 border-b border-hairline px-3.5 max-sm:px-2.5">
         <div role="group" aria-label="Studio workbench tab" className="flex min-w-0 items-center gap-4 max-sm:gap-3">
             <button
@@ -3591,7 +3545,18 @@ export function App() {
             >
               <Users className="size-3.5 max-sm:hidden" strokeWidth={1.5} aria-hidden />
               <span>Swarm</span>
-              {swarmRunId && !swarmBoard?.dissolved && <span className="size-1.5 rounded-full bg-dot-green" aria-label="Team running" />}
+              {swarmRunId && !swarmBoard?.dissolved && (
+                <Pill className="bg-pill-active-bg px-1.5 py-0 text-xs text-pill-active-fg">Live</Pill>
+              )}
+            </button>
+            <button
+              type="button"
+              aria-pressed={centerTab === "studio"}
+              onClick={() => { setWatchMember(null); setManualTool(null); openStudio(); }}
+              className={"relative -mb-px inline-flex h-11 items-center gap-1.5 border-b-2 px-0.5 text-sm font-medium transition " + (centerTab === "studio" ? "border-blue text-ink" : "border-transparent text-ink-2 hover:text-ink")}
+            >
+              <Monitor className="size-3.5 max-sm:hidden" strokeWidth={1.5} aria-hidden />
+              <span>Live</span>
             </button>
             <button
               type="button"
@@ -3615,15 +3580,6 @@ export function App() {
                   {pendingProposalCount}
                 </span>
               )}
-            </button>
-            <button
-              type="button"
-              aria-pressed={centerTab === "studio"}
-              onClick={() => { setWatchMember(null); setManualTool(null); if (narrow) setBottomDrawerOpen(false); openStudio(); }}
-              className={"relative -mb-px inline-flex h-11 items-center gap-1.5 border-b-2 px-0.5 text-sm font-medium transition " + (centerTab === "studio" ? "border-blue text-ink" : "border-transparent text-ink-2 hover:text-ink")}
-            >
-              <Monitor className="size-3.5 max-sm:hidden" strokeWidth={1.5} aria-hidden />
-              <span>Live view</span>
             </button>
         </div>
         <div className="ms-auto flex items-center gap-1">
@@ -3654,80 +3610,16 @@ export function App() {
 
       {/* Active Workbench Surface */}
       <div className={"flex min-h-0 flex-1 flex-col overflow-hidden " + (centerTab === "studio" ? "" : "p-2.5")}>
-        {centerTab === "ship" && (
-          <div className="mb-2 flex flex-none flex-wrap items-center gap-1" role="group" aria-label="Ship views">
-            <span className="text-xs text-ink-3">Ship views</span>
-            <Button
-              variant={shipView === "ship" ? "secondary" : "ghost"}
-              size="xs"
-              aria-pressed={shipView === "ship"}
-              onClick={() => setShipView("ship")}
-              className="min-h-11 text-sm"
-            >
-              Publish &amp; manage
-            </Button>
-            <Button
-              variant={shipView === "readiness" ? "secondary" : "ghost"}
-              size="xs"
-              aria-pressed={shipView === "readiness"}
-              onClick={() => setShipView("readiness")}
-              className="min-h-11 text-sm"
-            >
-              Readiness
-            </Button>
-            <Button
-              variant={shipView === "growth" ? "secondary" : "ghost"}
-              size="xs"
-              aria-pressed={shipView === "growth"}
-              onClick={() => setShipView("growth")}
-              className="min-h-11 text-sm"
-            >
-              Growth &amp; ads
-            </Button>
-          </div>
-        )}
-        {centerTab === "assets" && (
-          <div className="mb-2 flex flex-none flex-wrap items-center gap-1" role="group" aria-label="Assets views">
-            <span className="text-xs text-ink-3">Assets views</span>
-            <Button
-              variant={assetsView === "assets" ? "secondary" : "ghost"}
-              size="xs"
-              aria-pressed={assetsView === "assets"}
-              onClick={() => setAssetsView("assets")}
-              className="min-h-11 text-sm"
-            >
-              Library
-            </Button>
-            <Button
-              variant={assetsView === "forge" ? "secondary" : "ghost"}
-              size="xs"
-              aria-pressed={assetsView === "forge"}
-              onClick={() => setAssetsView("forge")}
-              className="min-h-11 text-sm"
-            >
-              Asset Forge
-            </Button>
-            <Button
-              variant={assetsView === "screens" ? "secondary" : "ghost"}
-              size="xs"
-              aria-pressed={assetsView === "screens"}
-              onClick={() => setAssetsView("screens")}
-              className="min-h-11 text-sm"
-            >
-              Screens
-            </Button>
-          </div>
-        )}
         <PanelErrorBoundary
-          key={centerTab + ":" + (centerTab === "ship" ? shipView : assetsView)}
+          key={centerTab}
           panelName={
             centerTab === "studio"
-              ? "Sober Runner"
+              ? "Live Studio"
               : centerTab === "swarm"
                 ? "Swarm"
                 : centerTab === "ship"
-                  ? shipView === "readiness" ? "Release Readiness" : "Ship & Monetize"
-                  : assetsView === "forge" ? "Asset Forge" : assetsView === "screens" ? "ScreenGui Designer" : "Assets"
+                  ? "Release Readiness"
+                  : "Assets Gallery"
           }
           onReset={() => void refreshPlace()}
         >
@@ -3758,7 +3650,7 @@ export function App() {
                 onAttachStudio={() => void handleAttachEmbed()}
                 onLaunchStudio={() => void handleLaunchEmbed()}
                 onStopStudio={() => void handleStopEmbed()}
-                onOpenAssetForge={() => { setAssetsView("forge"); setCenterTab("assets"); }}
+                onOpenAssetForge={() => setCenterTab("assets")}
               />
               <div className="flex min-h-[320px] flex-1 flex-col">
                 <LiveSteps
@@ -3790,103 +3682,20 @@ export function App() {
               />
             </div>
           ) : centerTab === "assets" ? (
-            assetsView === "screens" ? (
-              <GuiDesignerWorkbench
-                projectId={ship.activeId}
-                place={safePlace}
-                assets={projectAssets}
-                products={ship.detail?.products}
-                guiSyncSeq={guiSyncSeq}
-                onSavedScreenOrLuau={() => { void refreshPlace(); }}
-              />
-            ) : assetsView === "forge" ? (
-              <div className="flex min-h-0 flex-1 flex-col gap-2">
-                <AssetForgePanel projectId={ship.activeId} />
-              </div>
-            ) : (
-              <div className="flex min-h-0 flex-1 flex-col gap-2">
-                <div className="max-h-[38%] min-h-0 shrink-0 overflow-y-auto">
-                  <PlaceIdAnalyzerPanel resolution={placeResolution} blueprint={placeBlueprint} thumbnails={placeThumbs} error={placeError} busy={placeBusy} onAnalyze={(v) => void analyzePlace(v)} />
-                </div>
-                <ShipPanel
-                  ship={ship}
-                  studioOk={studioOk}
-                  place={place}
-                  initialSection="assets"
-                  onOpenProjects={() => setProjectsOpen(true)}
-                  onOpenSettings={() => setSettingsOpen(true)}
-                  onInstalledMonetization={() => { void refreshPlace(); }}
-                  onRunPlaytest={() => handleRunStudioPlaytest()}
-                  onOpenCodeDiff={(p) => handleOpenScriptInCodeDiff(p)}
-                />
-              </div>
-            )
-          ) : shipView === "readiness" ? (
-            <div className="flex min-h-0 flex-1 flex-col gap-2">
-              <E2EDashboardPanel projectId={ship.activeId} />
-            </div>
-          ) : shipView === "growth" ? (
-            <div className="flex min-h-0 flex-1 flex-col gap-2">
-              <div role="note" className="shrink-0 rounded-card border border-pill-warn-fg/30 bg-pill-warn-bg px-3 py-2 text-sm font-medium text-pill-warn-fg">
-                DRY RUN / SPEND LOCKED - drafts and estimates only. Live spend needs explicit owner approval.
-              </div>
-              <div className="min-h-0 flex-1 overflow-y-auto">
-                <RobloxAdsPanel campaigns={V148_CAMPAIGNS} creatives={V148_CREATIVES} />
-              </div>
-            </div>
+            <AgentAssetsGallery
+              projectId={ship.activeId}
+              onAskSwarm={(prompt) => void askSwarm(prompt)}
+            />
           ) : (
-            <div className="flex min-h-0 flex-1 flex-col gap-2">
-              <div className="max-h-[38%] min-h-0 shrink-0 overflow-y-auto">
-                <LiveOpsPanelV148
-                  intake={V148_LIVEOPS_INTAKE}
-                  grades={V148_LIVEOPS_GRADES}
-                  patchPlan={V148_LIVEOPS_PATCH}
-                  stages={V148_LIVEOPS_STAGES}
-                  rollback={V148_LIVEOPS_ROLLBACK}
-                />
-              </div>
-              <ShipPanel
-                ship={ship}
-                studioOk={studioOk}
-                place={place}
-                initialSection={shipSection}
-                onOpenProjects={() => setProjectsOpen(true)}
-                onOpenSettings={() => setSettingsOpen(true)}
-                onInstalledMonetization={() => { void refreshPlace(); }}
-                onRunPlaytest={() => handleRunStudioPlaytest()}
-                onOpenCodeDiff={(p) => handleOpenScriptInCodeDiff(p)}
-              />
-            </div>
+            <AgentShipReadiness
+              projectId={ship.activeId}
+              ship={ship}
+              onAskSwarm={(prompt) => void askSwarm(prompt)}
+            />
           )}
         </Suspense>
         </PanelErrorBoundary>
       </div>
-
-      {/* Collapsible Bottom Console / MCP Tools / Properties Drawer */}
-      <PanelErrorBoundary panelName="Studio Drawer">
-      <StudioBottomDrawer
-        open={bottomDrawerOpen}
-        onToggle={() => setBottomDrawerOpen((v) => !v)}
-        activeTab={bottomDrawerTab}
-        onTabChange={setBottomDrawerTab}
-        place={safePlace}
-        selectedPath={selectedPath}
-        studioActions={studioActions}
-        lighting={projectWorkspace?.lighting}
-        projectMode={Boolean(ship.activeId)}
-        onSelectPath={(p) => {
-          setSelectedPath(p);
-          openStudio();
-        }}
-        onOpenScript={(p) => handleOpenScriptInCodeDiff(p)}
-        onAttachContext={handleAddContextPath}
-        onSaveInstance={handleSaveInstance}
-        onSaveLighting={ship.activeId ? handleSaveLighting : undefined}
-        onDuplicatePart={handleDuplicatePart}
-        onDeletePart={handleDeletePart}
-        onInvokeStudioTool={handleInvokeStudioTool}
-      />
-      </PanelErrorBoundary>
     </section>
   );
 
@@ -3939,7 +3748,7 @@ export function App() {
       {/* Chat Header */}
       <div className="flex h-12 flex-none items-center justify-between gap-2 px-4 max-md:px-2">
         <div className="flex min-w-0 items-center gap-2">
-          <Sparkles className="size-4 shrink-0 text-blue" strokeWidth={1.5} aria-hidden />
+          <MessageSquare className="size-4 shrink-0 text-blue" strokeWidth={1.5} aria-hidden />
           <h2 className="truncate text-sm font-medium text-ink" title={activeTitle}>
             {activeTitle}
           </h2>
@@ -4151,7 +3960,11 @@ export function App() {
           <Popover.Root open={modelPickerOpen} onOpenChange={setModelPickerOpen}>
             <Popover.Trigger asChild>
               <Button size="xs" variant="ghost" aria-label="Model and reasoning effort" className="gap-1 text-ink-2 hover:text-ink max-md:min-h-11">
-                <span aria-hidden className={"size-1.5 shrink-0 rounded-full " + (zengoProviders.find((p) => p.provider === chatModel.provider)?.connected ? "bg-dot-green" : "bg-dot-amber")} />
+                {zengoProviders.find((p) => p.provider === chatModel.provider)?.connected ? (
+                  <Check className="size-3 shrink-0 text-dot-green" strokeWidth={2} aria-hidden />
+                ) : (
+                  <Clock3 className="size-3 shrink-0 text-dot-amber" strokeWidth={2} aria-hidden />
+                )}
                 <span className="font-mono text-ink">{chatModel.model}</span>
                 <span className="hidden text-xs capitalize text-ink-3 sm:inline">
                   {chatModel.provider === "opencode" ? "Zen" : "Go"} · {chatModel.effort}
@@ -4160,7 +3973,7 @@ export function App() {
               </Button>
             </Popover.Trigger>
             <Popover.Portal>
-              <Popover.Content side="top" align="end" sideOffset={6} className="z-50 w-[min(92vw,440px)] rounded-dialog border border-hairline bg-surface shadow-lift outline-none">
+              <Popover.Content side="top" align="end" sideOffset={6} className="z-50 w-[min(92vw,440px)] rounded-dialog border border-hairline bg-surface shadow-lift focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">
                 <ZengoModelPicker
                   statuses={zengoProviders}
                   provider={chatModel.provider}
@@ -4256,7 +4069,7 @@ export function App() {
                     e.preventDefault();
                     (menuKeyRef.current ?? document.querySelector<HTMLElement>('[aria-label="Open the menu"]'))?.focus();
                   }}
-                  className="fixed inset-y-0 left-0 z-50 w-[min(86vw,288px)] border-r border-hairline bg-surface outline-none"
+                  className="fixed inset-y-0 left-0 z-50 w-[min(86vw,288px)] border-r border-hairline bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                 >
                   <Drawer.Title className="sr-only">Explorer, Chats, and Projects</Drawer.Title>
                   <Drawer.Description className="sr-only">
@@ -4317,7 +4130,7 @@ export function App() {
                 onClick={() => setMobilePane("chat")}
                 className="gap-1 max-md:!h-11 max-md:px-2.5"
               >
-                <Sparkles className="size-3.5" strokeWidth={1.5} aria-hidden />
+                <MessageSquare className="size-3.5" strokeWidth={1.5} aria-hidden />
                 <span>Chat</span>
               </SegmentedControlItem>
               <SegmentedControlItem
@@ -4467,8 +4280,8 @@ export function App() {
       </header>
 
       <div
+        ref={bannersRef}
         className="server-banners"
-        onClick={onBannerClick}
         dangerouslySetInnerHTML={{ __html: shell.bannerHtml }}
       />
       {update.show && <UpdateStrip u={update} />}
@@ -4527,7 +4340,7 @@ export function App() {
                 </div>
                 <MorphingDialogClose
                   aria-label="Close Starters dialog"
-                  className="static inline-flex size-8 items-center justify-center rounded-md text-ink-2 outline-none hover:bg-board hover:text-ink max-md:size-11"
+                  className="static inline-flex size-8 items-center justify-center rounded-md text-ink-2 hover:bg-board hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus max-md:size-11"
                 >
                   <X className="size-4" strokeWidth={1.5} aria-hidden />
                 </MorphingDialogClose>
@@ -4590,12 +4403,12 @@ export function App() {
                 setMobilePane("studio");
               }}
               onOpenCodeDiff={() => openCodeDiff()}
-              onOpenGuiDesigner={openScreens}
+              onOpenGuiDesigner={openAssets}
               onOpenStudioPlugin={() => {
                 setPluginDialogOpen(true);
                 void refreshPluginStatus(true);
               }}
-              onToggleBottomDrawer={() => setBottomDrawerOpen((v) => !v)}
+              onToggleBottomDrawer={openStudio}
               onOpenStarters={() => setStartersOpen(true)}
               onRunPlaytest={() => void handleRunStudioPlaytest()}
               onTriggerUndo={() => void undoNow()}

@@ -25,7 +25,7 @@ from datetime import datetime, timezone
 
 import bmesh
 import bpy
-from mathutils import Vector
+from mathutils import Euler, Vector
 
 # Roblox prop budget: 300-4000 triangles. TripoSR at --mc-resolution 256
 # produces tens of thousands, so decimation is part of the game-ready pass.
@@ -107,25 +107,38 @@ def color_layer_counts(objects):
     return [len(obj.data.color_attributes) for obj in objects]
 
 
-def clean_topology(obj):
-    """Remove duplicate/degenerate geometry without touching UVs or materials."""
-    bm = bmesh.new()
-    bm.from_mesh(obj.data)
-    before = (len(bm.verts), len(bm.faces))
-    bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=1e-5)
-    bmesh.ops.dissolve_degenerate(bm, edges=list(bm.edges), dist=1e-5)
-    # Quadric decimation can leave a bowtie edge shared by >2 faces. Split it
-    # so --require-manifold sees real topology, not a silent late failure.
-    bowties = [e for e in bm.edges if len(e.link_faces) > 2]
+def _boundary_components(bm):
+    """Return connected components of boundary (1-face) edges."""
+    boundary = [e for e in bm.edges if e.is_valid and len(e.link_faces) == 1]
+    seen = set()
+    comps = []
+    for edge in boundary:
+        if edge in seen:
+            continue
+        stack = [edge]
+        seen.add(edge)
+        comp = []
+        while stack:
+            cur = stack.pop()
+            comp.append(cur)
+            for v in cur.verts:
+                for ne in v.link_edges:
+                    if ne.is_valid and len(ne.link_faces) == 1 and ne not in seen:
+                        seen.add(ne)
+                        stack.append(ne)
+        comps.append(comp)
+    return comps
+
+
+def _prune_bowties_and_loose(bm):
+    """Split any >2-face bowtie edges and delete tiny open debris/loose geo."""
+    bowties = [e for e in bm.edges if e.is_valid and len(e.link_faces) > 2]
     if bowties:
         bmesh.ops.split_edges(bm, edges=bowties)
-        # Splitting a 3-face bowtie fin detaches a zero-volume 1- or 2-face stray
-        # flake while leaving the main shell manifold. Prune only those tiny
-        # open flakes (a closed 3D shell always has >=4 faces) plus wire/loose bits.
         seen = set()
         debris_faces = []
         for f in bm.faces:
-            if f in seen:
+            if not f.is_valid or f in seen:
                 continue
             stack = [f]
             comp = []
@@ -135,19 +148,31 @@ def clean_topology(obj):
                 comp.append(cur)
                 for e in cur.edges:
                     for nf in e.link_faces:
-                        if nf not in seen:
+                        if nf.is_valid and nf not in seen:
                             seen.add(nf)
                             stack.append(nf)
             if len(comp) <= 2 and any(len(e.link_faces) == 1 for cf in comp for e in cf.edges):
                 debris_faces.extend(comp)
         if debris_faces:
             bmesh.ops.delete(bm, geom=debris_faces, context="FACES")
-    loose_edges = [e for e in bm.edges if len(e.link_faces) == 0]
+    loose_edges = [e for e in bm.edges if e.is_valid and len(e.link_faces) == 0]
     if loose_edges:
         bmesh.ops.delete(bm, geom=loose_edges, context="EDGES")
-    loose_verts = [v for v in bm.verts if len(v.link_edges) == 0]
+    loose_verts = [v for v in bm.verts if v.is_valid and len(v.link_edges) == 0]
     if loose_verts:
         bmesh.ops.delete(bm, geom=loose_verts, context="VERTS")
+
+
+def clean_topology(obj):
+    """Remove duplicate/degenerate geometry without touching UVs or materials."""
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    before = (len(bm.verts), len(bm.faces))
+    bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=1e-5)
+    bmesh.ops.dissolve_degenerate(bm, edges=list(bm.edges), dist=1e-5)
+    # Quadric decimation can leave a bowtie edge shared by >2 faces. Split it
+    # so --require-manifold sees real topology, not a silent late failure.
+    _prune_bowties_and_loose(bm)
     bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
     bm.to_mesh(obj.data)
     bm.free()
@@ -164,39 +189,66 @@ def non_manifold_edges(obj):
     return count
 
 
-def repair_small_holes(obj, max_sides=8):
-    """Fill only tiny boundary loops; a large hole would change the silhouette."""
+def repair_small_holes(obj, max_sides=64):
+    """Fill tiny boundary loops and pinch micro-slits; large holes stay open."""
     bm = bmesh.new()
     bm.from_mesh(obj.data)
-    boundary = [e for e in bm.edges if len(e.link_faces) == 1]
+    if not bm.verts:
+        bm.free()
+        return 0
+    coords = [v.co for v in bm.verts]
+    mesh_span = max(
+        max(c[i] for c in coords) - min(c[i] for c in coords)
+        for i in range(3)
+    ) or 1.0
     filled = 0
-    visited = set()
-    for edge in boundary:
-        if edge in visited:
-            continue
-        loop = []
-        current = edge
-        while current is not None and current not in visited:
-            visited.add(current)
-            loop.append(current)
-            candidates = [
-                e
-                for v in current.verts
-                for e in v.link_edges
-                if e is not current and len(e.link_faces) == 1 and e not in visited
-            ]
-            current = candidates[0] if candidates else None
-        if 3 <= len(loop) <= max_sides and set(loop[0].verts) & set(loop[-1].verts):
-            adj_faces = {e.link_faces[0] for e in loop if e.link_faces}
-            if len(adj_faces) <= 1:
+
+    # Batch holes_fill handles regular small loops in a single C pass.
+    batch = []
+    for comp in _boundary_components(bm):
+        vs = {v for e in comp for v in e.verts}
+        c_span = max(max(v.co[i] for v in vs) - min(v.co[i] for v in vs) for i in range(3))
+        if len(comp) <= max_sides and (len(comp) <= 8 or c_span <= 0.2 * mesh_span):
+            batch.extend(comp)
+    if batch:
+        try:
+            bmesh.ops.holes_fill(bm, edges=batch, sides=max_sides)
+            filled += len(batch)
+        except (ValueError, RuntimeError):
+            pass
+
+    # Pinched figure-8 micro-slits (<5% mesh span) collapse cleanly to their centroid.
+    for _ in range(3):
+        collapsed = 0
+        for comp in _boundary_components(bm):
+            vs = list({v for e in comp for v in e.verts if v.is_valid})
+            if not vs:
                 continue
+            c_span = max(max(v.co[i] for v in vs) - min(v.co[i] for v in vs) for i in range(3))
+            if c_span <= 0.05 * mesh_span:
+                center = sum((v.co for v in vs), Vector()) / len(vs)
+                bmesh.ops.pointmerge(bm, verts=vs, merge_co=center)
+                collapsed += len(comp)
+        if not collapsed:
+            break
+        filled += collapsed
+        bmesh.ops.dissolve_degenerate(bm, edges=[e for e in bm.edges if e.is_valid], dist=1e-6)
+        _prune_bowties_and_loose(bm)
+        # Re-run small loop fill in case splitting/collapsing exposed a tiny triangle hole.
+        rem_batch = []
+        for comp in _boundary_components(bm):
+            vs = {v for e in comp for v in e.verts}
+            c_span = max(max(v.co[i] for v in vs) - min(v.co[i] for v in vs) for i in range(3))
+            if len(comp) <= max_sides and (len(comp) <= 8 or c_span <= 0.05 * mesh_span):
+                rem_batch.extend(comp)
+        if rem_batch:
             try:
-                bmesh.ops.holes_fill(bm, edges=loop, sides=0)
-                filled += len(loop)
+                bmesh.ops.holes_fill(bm, edges=rem_batch, sides=max_sides)
             except (ValueError, RuntimeError):
                 pass
+
     if filled:
-        bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+        bmesh.ops.recalc_face_normals(bm, faces=[f for f in bm.faces if f.is_valid])
         bm.to_mesh(obj.data)
         obj.data.update()
     bm.free()
@@ -1382,6 +1434,7 @@ def main():
     require_manifold = "--require-manifold" in args
     args = [a for a in args if a != "--require-manifold"]
     kind = take_flag(args, "--kind") or "character"
+    pre_rotate_x = float(take_flag(args, "--pre-rotate-x") or "0")
     palette_path = take_flag(args, "--palette")
     hero_png = take_flag(args, "--hero-png")
     k_raw = take_flag(args, "--k")
@@ -1412,6 +1465,15 @@ def main():
     os.makedirs(out_dir, exist_ok=True)
 
     objs = import_model(src)
+    if abs(pre_rotate_x) > 1e-6:
+        rot_mat = Euler((math.radians(pre_rotate_x), 0.0, 0.0), "XYZ").to_matrix().to_4x4()
+        for o in objs:
+            bm_rot = bmesh.new()
+            bm_rot.from_mesh(o.data)
+            bm_rot.transform(rot_mat)
+            bm_rot.to_mesh(o.data)
+            bm_rot.free()
+            o.data.update()
     axis_ratio = refuse_blockout(src, objs, kind)
     images_before = len(bpy.data.images)
     materials_before = len([m for m in bpy.data.materials if m.users > 0])

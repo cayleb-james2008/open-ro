@@ -79,7 +79,7 @@ export function SystemLibrary({
 
               <ExpandableTrigger
                 aria-label={isExpanded ? "Hide 28 Game Systems Library" : "Browse all 28 Game Systems"}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-hairline bg-surface px-3 text-xs font-medium text-ink outline-none transition-[color,background-color,border-color] duration-(--dur-press) ease-(--ease-house) hover:bg-board md:min-h-8"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-hairline bg-surface px-3 text-xs font-medium text-ink transition-[color,background-color,border-color] duration-(--dur-press) ease-(--ease-house) hover:bg-board focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus md:min-h-8"
               >
                 <span>{isExpanded ? "Hide library" : "Browse 28 systems"}</span>
                 <ChevronDown

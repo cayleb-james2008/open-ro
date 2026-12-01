@@ -823,7 +823,7 @@ fn v138_agent_parity_tools_and_studio_roles() {
         assert!(joined.contains(tool), "transcript missing {tool}:\n{joined}");
     }
 
-    // Role rules & frontend TeamworkPanel parity checks
+    // Role rules & frontend SwarmWorkspacePanel parity checks
     for role in [
         "coordinator",
         "researcher",
@@ -839,11 +839,10 @@ fn v138_agent_parity_tools_and_studio_roles() {
         assert!(p.contains("contract_get"), "{role} missing contract_get");
     }
     let tsx = std::fs::read_to_string(
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("frontend/src/app/teamwork/TeamworkPanel.tsx"),
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("frontend/src/app/SwarmWorkspacePanel.tsx"),
     )
     .unwrap();
-    assert!(tsx.contains(r#"["researcher", "world", "art", "audio", "systems", "ui", "verifier"]"#));
-    assert!(tsx.contains("data-contract-pill"));
+    assert!(tsx.contains("data-swarm-board"));
     assert!(!tsx.contains("transition-colors"));
 
     std::env::remove_var("OPENRO_ROBLOX_API_BASE");

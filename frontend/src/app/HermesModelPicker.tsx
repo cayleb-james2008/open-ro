@@ -327,7 +327,7 @@ export function HermesModelPicker({
           placeholder={searchPlaceholder}
           aria-label={searchPlaceholder}
           aria-controls={baseId + "-list"}
-          className="min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-ink-3"
+          className="min-w-0 flex-1 rounded-sm bg-transparent text-sm text-ink placeholder:text-ink-3 focus-visible:outline-2 focus-visible:outline-focus"
         />
       </div>
 

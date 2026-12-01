@@ -26,12 +26,12 @@ const TERRAIN_PRESETS: Array<{ kind: TerrainGeneratorKind; label: string; amplit
 ];
 
 const PAINT_MATERIALS: Array<{ id: string; label: string; dotClass: string }> = [
-  { id: "Grass", label: "Grass", dotClass: "bg-[#4b7d3a]" },
-  { id: "Sand", label: "Sand", dotClass: "bg-[#e0cf9b]" },
-  { id: "Rock", label: "Rock", dotClass: "bg-[#6b6b6b]" },
-  { id: "Snow", label: "Snow", dotClass: "bg-[#eef4fb] ring-1 ring-hairline" },
-  { id: "Water", label: "Water", dotClass: "bg-[#3a8fd6]" },
-  { id: "CrackedLava", label: "Lava", dotClass: "bg-[#d4541c]" },
+  { id: "Grass", label: "Grass", dotClass: "bg-swatch-grass" },
+  { id: "Sand", label: "Sand", dotClass: "bg-swatch-sand" },
+  { id: "Rock", label: "Rock", dotClass: "bg-swatch-rock" },
+  { id: "Snow", label: "Snow", dotClass: "bg-swatch-snow ring-1 ring-hairline" },
+  { id: "Water", label: "Water", dotClass: "bg-swatch-water" },
+  { id: "CrackedLava", label: "Lava", dotClass: "bg-swatch-lava" },
 ];
 
 export function RendererStatusBadge({
@@ -190,7 +190,7 @@ export function TerrainLightingToolbar({
               onClick={() => setPaintMaterial(m.id)}
               className={`gap-1.5 max-md:min-h-11 ${paintMaterial === m.id ? "" : "bg-surface"}`}
             >
-              <span className={`size-2.5 flex-none rounded-full border border-hairline ${m.dotClass}`} aria-hidden />
+              <span className={`size-2.5 flex-none rounded-sm border border-hairline ${m.dotClass}`} aria-hidden />
               <span>{m.label}</span>
             </Button>
           ))}

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Check, Cpu, Hammer, Laptop, Rocket, Sparkles, X } from "lucide-react";
+import { Check, Cpu, Hammer, Laptop, Rocket, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Pill } from "@/components/kibo-ui/pill";
@@ -210,7 +210,7 @@ export function StartupWizard({
                     onClick={() => { setProvider("antigravity"); setModelId(cfg?.antigravity_default_model || "gemini-4-hydrogen-high"); }}
                     className="h-auto flex-col items-start gap-1 whitespace-normal py-3 text-left sm:h-auto"
                   >
-                    <span className="inline-flex items-center gap-1.5 text-sm font-medium"><Sparkles className="size-4" strokeWidth={1.5} aria-hidden />Gemini 4 Hydrogen</span>
+                    <span className="inline-flex items-center gap-1.5 text-sm font-medium"><Cpu className="size-4" strokeWidth={1.5} aria-hidden />Gemini 4 Hydrogen</span>
                     <span className={`text-xs ${provider === "antigravity" ? "text-blue-fg" : "text-ink-2"}`}>Recommended default</span>
                   </Button>
                 )}

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { toast } from "sonner";
-import { AtSign, Check, Download, Plug, RefreshCw, Sparkles, X } from "lucide-react";
+import { AtSign, Check, Download, Plug, RefreshCw, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Pill, PillIndicator } from "@/components/kibo-ui/pill";
@@ -108,7 +108,7 @@ export function StudioPluginDialog({
               </div>
               <MorphingDialogClose
                 aria-label="Close Studio Plugin dialog"
-                className="static inline-flex size-11 flex-none cursor-pointer items-center justify-center rounded-lg border border-hairline bg-surface text-ink-2 outline-none transition-[color,background-color,border-color] duration-(--dur-press) ease-(--ease-house) hover:bg-board hover:text-ink md:size-8"
+                className="static inline-flex size-11 flex-none cursor-pointer items-center justify-center rounded-lg border border-hairline bg-surface text-ink-2 transition-[color,background-color,border-color] duration-(--dur-press) ease-(--ease-house) hover:bg-board hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus md:size-8"
               >
                 <X className="size-4" strokeWidth={1.5} aria-hidden />
               </MorphingDialogClose>
@@ -225,7 +225,7 @@ export function StudioPluginDialog({
                     onClick={() => void handleInstall()}
                     className="max-md:min-h-11"
                   >
-                    <Sparkles className="size-3.5" strokeWidth={1.5} aria-hidden />
+                    <Download className="size-3.5" strokeWidth={1.5} aria-hidden />
                     {busy ? "Installing…" : "1-Click Install"}
                   </Button>
                 </div>

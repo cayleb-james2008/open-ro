@@ -12,7 +12,6 @@ import {
   Play,
   RefreshCw,
   ShieldAlert,
-  Sparkles,
   Upload,
   Wrench,
 } from "lucide-react";
@@ -524,7 +523,7 @@ export function AdaptiveAgentCards({
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink">
-              <Sparkles className="size-3.5 shrink-0 text-blue" strokeWidth={1.5} aria-hidden />
+              <ShieldAlert className="size-3.5 shrink-0 text-blue" strokeWidth={1.5} aria-hidden />
               {blockedLabel(creatorHub.blockedReason)}
             </span>
             {creatorHub.blockedReason && (
@@ -561,7 +560,7 @@ export function AdaptiveAgentCards({
                 {setupBusy ? (
                   <Spinner className="size-3" />
                 ) : (
-                  <Sparkles className="size-3" strokeWidth={1.5} aria-hidden />
+                  <ShieldAlert className="size-3" strokeWidth={1.5} aria-hidden />
                 )}
                 Auto-setup from open browser
               </Button>
