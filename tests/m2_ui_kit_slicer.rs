@@ -553,4 +553,36 @@ fn external_ui_gen_adapters_and_http_routes() {
     assert_eq!(st_studio, 200, "studio ui-kit generate failed: {studio_res}");
     assert_eq!(studio_res["ok"], true);
     assert_eq!(studio_res["sliced"].as_array().unwrap().len(), 12);
+
+    // Regression: teamwork (`run_opencloud_route`) and Agent hooks dispatch ui_kit_generate
+    // through `opencloud::route` using `/api/projects/active/ui-kit/generate`.
+    let oc_store = openro_rs::secrets::SecretStore::for_data_dir(&dir);
+    let resolver = |_: &str| Some(proj.clone());
+    let oc_ctx = openro_rs::opencloud::Ctx {
+        data_dir: &dir,
+        store: oc_store,
+        resolve: &resolver,
+        active_project: Some(proj.clone()),
+    };
+    let oc_reply = openro_rs::opencloud::route(
+        &oc_ctx,
+        "POST",
+        "/api/projects/active/ui-kit/generate",
+        "",
+        &json!({
+            "layout": "perimeter-command",
+            "skin": "anime-pop-dark",
+            "sheet": "panels_sheet",
+            "procedural_fallback": true,
+        }),
+    )
+    .expect("opencloud::route must handle /api/projects/active/ui-kit/generate");
+    match oc_reply {
+        openro_rs::opencloud::Reply::Json(code, val) => {
+            assert_eq!(code, 200, "unexpected opencloud ui-kit error: {val}");
+            assert_eq!(val["ok"], true);
+            assert_eq!(val["skin"], "anime-pop-dark");
+        }
+        _ => panic!("unexpected non-JSON reply from opencloud::route"),
+    }
 }

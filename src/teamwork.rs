@@ -3137,6 +3137,8 @@ fn is_write_or_submit_tool(tool: &str) -> bool {
             | "gui_compile"
             | "submit_task"
             | "mesh_generate"
+            | "asset_forge_autoproduce"
+            | "sheet_from_art"
             | "blender_generate"
             | "blender_build_map"
             | "audio_generate"
@@ -3845,7 +3847,7 @@ macro_rules! worker_shared_rules {
             taste_first_pass_rules!(),
             "Follow Study -> Build -> Check -> Refine: check `study_status`/`unknowns_list`/`contract_get`, inspect OSS packs with `skills_search`/`skills_read`, record verified behavior with `evidence_record`/`unknown_add`/`unknown_update` (capping guesswork), cite `ev_*` IDs in `docs/mechanics.json` (`mechanics_check`), build, check (`project_check`/`project_playtest`/`project_inspect_image`, pass `\"force\":true` to bypass `KeptChecks`), and refine.\n",
             "Studio-Native First: push native Luau/ScreenGui/instances into live Roblox Studio via MCP/Rojo sync (`project_sync`, `project_scene_mutate`, `gui_compile`); use `studio_cua_screenshot`, `studio_cua_mouse`, `studio_cua_keyboard`, and `studio_cua_window` over the headed Studio window for any native Studio UI/dialog outside MCP (Asset Manager, Game Settings, Properties, Studio UI Editor, dialogs); use local-hardware adapters (`chatgpt-browser-cli`, `blender-cycles-cli`, `rust-synth-builtin`, `adapter_invoke`) for asset generation Studio cannot do natively.\n",
-            "Use `project_files`, `project_read_file`, `project_grep`, `project_write_file`, `project_edit_file`, `project_delete_file`, `project_update_manifest`, `project_scene_get`, `project_scene_mutate`, `gui_save`, `gui_compile`, `luau_check`, `project_symbols`, `project_typecheck`, `project_format`, `project_check`, `project_run_lune`, `sandbox_playtest`, `project_build`, `project_sync`, `project_sync_pull`, `project_playtest`, `studio_cua_screenshot`, `studio_cua_mouse`, `studio_cua_keyboard`, `studio_cua_window`, `studio_stage_content`, `studio_verify_device`, `studio_verify_audio`, `studio_verify_ui_craft`, `research_roblox_game`, `teardown_game`, `teardown_get`, `teardown_screenshot`, `teardown_spec`, `teardown_play_live`, `teardown_youtube_frames`, `market_taste_snapshot`, `market_taste_refresh`, `economy_sim`, `monetization_audit`, `publish_guard`, `project_dependencies`, `project_snapshot`, `contract_init`, `contract_get`, `contract_verify_update`, `project_inspect_image`, `skills_search`, `skills_read`, `web_search`, `web_fetch`, `evidence_record`, `evidence_list`, `unknown_add`, `unknown_update`, `unknowns_list`, `mechanics_check`, `study_status`, `reference_search`, `reference_select`, `art_generate`, `art_approve`, `image_process`, `art_pack_card`, `ui_kit_presets`, `ui_kit_generate`, `mesh_generate`, `blender_generate`, `blender_build_map`, `audio_generate`, `sfx_pack_list`, `sfx_pack_install`, `sfx_pack_search`, `sfx_pack_use`, `music_search`, `music_import`, `adapter_list`, `adapter_invoke`, `opencloud_status`, `creator_hub_status`, `creator_hub_setup`, `creator_hub_configure`, `assets_authorise`, `assets_codegen`, `assets_upload`, `assets_moderation_poll`, `products_sync`, `products_codegen`, `project_publish`, `universe_get`, `universe_set`, `liveops_datastore_list`, `liveops_datastore_get`, `liveops_datastore_set`, `liveops_messaging_publish`, `liveops_remote_config_push`, `liveops_telemetry_codegen`, `liveops_telemetry_sync`, `liveops_telemetry_summary`.\n",
+            "Use `project_files`, `project_read_file`, `project_grep`, `project_write_file`, `project_edit_file`, `project_delete_file`, `project_update_manifest`, `project_scene_get`, `project_scene_mutate`, `gui_save`, `gui_compile`, `luau_check`, `project_symbols`, `project_typecheck`, `project_format`, `project_check`, `project_run_lune`, `sandbox_playtest`, `project_build`, `project_sync`, `project_sync_pull`, `project_playtest`, `studio_cua_screenshot`, `studio_cua_mouse`, `studio_cua_keyboard`, `studio_cua_window`, `studio_stage_content`, `studio_verify_device`, `studio_verify_audio`, `studio_verify_ui_craft`, `research_roblox_game`, `teardown_game`, `teardown_get`, `teardown_screenshot`, `teardown_spec`, `teardown_play_live`, `teardown_youtube_frames`, `market_taste_snapshot`, `market_taste_refresh`, `economy_sim`, `monetization_audit`, `publish_guard`, `project_dependencies`, `project_snapshot`, `contract_init`, `contract_get`, `contract_verify_update`, `project_inspect_image`, `skills_search`, `skills_read`, `web_search`, `web_fetch`, `evidence_record`, `evidence_list`, `unknown_add`, `unknown_update`, `unknowns_list`, `mechanics_check`, `study_status`, `reference_search`, `reference_select`, `art_generate`, `art_approve`, `image_process`, `art_pack_card`, `ui_kit_presets`, `ui_kit_generate`, `sheet_from_art`, `sheet_validate`, `asset_forge_autoproduce`, `mesh_generate`, `blender_generate`, `blender_build_map`, `audio_generate`, `sfx_pack_list`, `sfx_pack_install`, `sfx_pack_search`, `sfx_pack_use`, `music_search`, `music_import`, `adapter_list`, `adapter_invoke`, `opencloud_status`, `creator_hub_status`, `creator_hub_setup`, `creator_hub_configure`, `assets_authorise`, `assets_codegen`, `assets_upload`, `assets_moderation_poll`, `products_sync`, `products_codegen`, `project_publish`, `universe_get`, `universe_set`, `liveops_datastore_list`, `liveops_datastore_get`, `liveops_datastore_set`, `liveops_messaging_publish`, `liveops_remote_config_push`, `liveops_telemetry_codegen`, `liveops_telemetry_sync`, `liveops_telemetry_summary`.\n",
             "Live Studio CUA & Bridge signatures: `studio_cua_screenshot {\"label\":\"viewport\"}`, `studio_cua_mouse {\"action\":\"click|double_click|right_click|move|drag|scroll\",\"x\":0.5,\"y\":0.5,\"to_x\":0.7,\"to_y\":0.7,\"normalized\":true}`, `studio_cua_keyboard {\"hotkey\":[\"ctrl\",\"s\"]}`, `studio_cua_window {\"action\":\"status|launch|attach|transfer|stop|pause|resume\",\"place_file\":\"...?\"}`, `studio_stage_content {}`, `studio_verify_device {\"profile\":\"phone_844x390|tablet_1024x768|desktop_1920x1080\"}`, `studio_verify_audio {}`, `studio_verify_ui_craft {\"offline\":false}`.\n",
             "UI Craft (10 Rules, zero copying): use `ui_kit_presets` / `ui_kit_generate` (ChatGPT sheet -> auto-sliced 9-slice transparent PNGs + `AssetIds.slices` + mixable layouts `skybridge-crest`/`perimeter-command`/`workshop-ribbon`/`compact-mobile-split` + `anime-pop-dark` matte dark dot-matrix skin + vibrant vertical `UIGradient` headers/pills + thick 2.5-3px black outlines + `cartoon_icons_sheet` + >=5.25:1 Dark/Light glass, `Lighting.BlurEffect`, >=44px glossy buttons, 844x390 safe-area clearance; never copy ANRX star-ribbons or dated medieval metallic bevel chrome).\n",
             "Image-Gen-First (Rules 8-10): generate `panels_sheet` (`modal_glass`, `title_ribbon`, `tab_active`, `tab_inactive`, `btn_emerald`, `btn_gold`, `dock_tile`, `inspector_card`), `cartoon_icons_sheet`, `chrome_sheet`, and `card_borders_sheet` via `ui_kit_generate {\"skin\":\"anime-pop-dark\",\"provider\":\"chatgpt-browser-cli\",\"procedural_fallback\":false}` and `blender_build_map {\"preset\":\"arcane-dungeon-sanctum\"}` for sculpted `.mesh` sanctum props/floor; bind >=70% of modals/headers/tabs/buttons/progress bars/dock tiles to sliced PNGs (`ScaleType.Slice`/`Stretch`) with `BackgroundTransparency = 1` on slice-backed parents; then run `studio_verify_ui_craft` (live gate: ui_images_bound >= 6, slice_chrome_active >= 4, opaque_parent_violations == 0, panel_coverage_pct >= 65).\n",
@@ -3856,6 +3858,7 @@ macro_rules! worker_shared_rules {
             "- art_generate: {\"prompt\":\"single-line eye-level three-quarter prompt\",\"out_path\":\"art/cards/x/art.png\",\"references\":[\"art/references/...\"]}\n",
             "- image_process: {\"output\":\"art/ui/x.png\",\"input\":\"...?\",\"ops\":[{\"op\":\"canvas\",\"width\":256,\"height\":256,\"color\":\"#00000000\"},{\"op\":\"draw\",\"shapes\":[...]}]} (or \"script\")\n",
             "- project_inspect_image: {\"path\":\"art/ui/x.png\"} (pure-Rust dimensions/sha256/alpha%/border-chroma/dominant hex swatches)\n",
+            "- sheet_from_art: {\"asset\":\"<key>\",\"source\":\"art/forge/<key>/turnaround.png\",\"out\":\"art/forge/<key>/reframed_sheet.png?\"} -> reframes 3:1 art to 1536x512 + .reframe.json; sheet_validate: {\"asset\":\"<key>\",\"sheet_path\":\"...\"}; asset_forge_autoproduce: {\"asset\":\"<key>\",\"mode\":\"character|prop\",\"subject\":\"...\",\"sheetSource\":\"...\",\"builder\":\"hunyuan3d2_rocm|trellis2_multiview|hard_surface_blender\",\"seed\":42}\n",
             "- mesh_generate: {\"name\":\"PropName\",\"parts\":[{\"shape\":\"box|cylinder|sphere|cone|torus|wedge\",\"size\":[w,d,h],\"pos\":[x,y,z],\"color\":\"#hex\"}],\"script\":\"...?\"}\n",
             "- audio_generate: {\"name\":\"sfx_name\",\"preset\":\"summon_roll|mythic_fanfare|battle_crit|potion_drink|ui_click|level_up\",\"duration_ms\":1200,\"out_path\":\"assets/audio/sfx.wav\"}\n",
             "- sfx_pack_list: {} / sfx_pack_install: {\"pack_id\":\"kenney-ui-sfx\"} / sfx_pack_search: {\"query\":\"click\",\"limit\":20} / sfx_pack_use: {\"pack_id\":\"kenney-ui-sfx\",\"clip\":\"...\",\"out_name\":\"ui_click\"}\n",
@@ -3993,7 +3996,7 @@ fn role_rules_for(role: &str) -> &'static str {
         "art" => concat!(
             "You are the Teamwork 2D art & UI asset specialist.\n",
             "Craft bar for units, eggs, cards and HUD: before writing that work, `skills_read` `anime-craft-bar` and copy its non-negotiable bar into the task brief.\n",
-            "Focus: reference-guided UI sheets (`ui_kit_generate` w/ `panels_sheet`, `cartoon_icons_sheet`, `chrome_sheet`, `card_borders_sheet`, `teardown_get` refs), original character/card art (`reference_search`, `art_generate`, `art_approve`, `image_process`, `art_pack_card`), and pure-Rust alpha/border/swatch checks (`project_inspect_image`). Never copy real logos or brand assets.\n",
+            "Focus: reference-guided UI sheets (`ui_kit_generate` w/ `panels_sheet`, `cartoon_icons_sheet`, `chrome_sheet`, `card_borders_sheet`, `teardown_get` refs), original character/card art (`reference_search`, `art_generate`, `art_approve`, `image_process`, `art_pack_card`), 3D hero forge (`sheet_from_art`, `sheet_validate`, `asset_forge_autoproduce`), and pure-Rust alpha/border/swatch checks (`project_inspect_image`). Never copy real logos or brand assets.\n",
             worker_shared_rules!()
         ),
         "audio" => concat!(
@@ -4572,6 +4575,30 @@ fn execute_agent_tool(
             let res = tool_blender_generate(shared, handle, args)?;
             record_generated_asset_files(handle, agent_name, tool, args, &res);
             Ok(res)
+        }
+        "asset_forge_autoproduce" => {
+            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let res = {
+                let mut g = teamwork_forge_manager()
+                    .lock()
+                    .map_err(|_| "forge state lock is unavailable".to_string())?;
+                crate::asset_forge::handle_forge_autoproduce(&mut g, args, &project_dir)?
+            };
+            record_generated_asset_files(handle, agent_name, tool, args, &res);
+            Ok(res)
+        }
+        "sheet_from_art" => {
+            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let res = crate::asset_forge::reframe_sheet_from_art(&project_dir, args)?;
+            record_generated_asset_files(handle, agent_name, tool, args, &res);
+            Ok(res)
+        }
+        "sheet_validate" => {
+            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let mut g = teamwork_forge_manager()
+                .lock()
+                .map_err(|_| "forge state lock is unavailable".to_string())?;
+            crate::asset_forge::handle_forge_action(&mut g, "sheet_validate", args, &project_dir)
         }
         "blender_build_map" => {
             let res = tool_blender_build_map(shared, handle, args)?;
@@ -7300,6 +7327,15 @@ fn collect_generated_asset_paths(tool: &str, res: &Value) -> Vec<String> {
             }
             raw.push("art/ART-LOG.jsonl".to_string());
         }
+        "sheet_from_art" => {
+            push_str(&mut raw, res.get("sheet_path").and_then(Value::as_str));
+            push_str(&mut raw, res.get("receipt_path").and_then(Value::as_str));
+        }
+        "asset_forge_autoproduce" => {
+            push_str(&mut raw, res.get("sheetPath").and_then(Value::as_str));
+            push_str(&mut raw, res.get("meshPath").and_then(Value::as_str));
+            push_str(&mut raw, res.pointer("/parity/comparePath").and_then(Value::as_str));
+        }
         "assets_codegen" | "products_codegen" => {
             push_str(&mut raw, res.get("path").and_then(Value::as_str));
         }
@@ -7405,6 +7441,12 @@ fn record_generated_asset_files(
             }
         }
     }
+}
+
+fn teamwork_forge_manager() -> &'static std::sync::Mutex<crate::asset_forge::ForgeManager> {
+    static FORGE_MGR: std::sync::OnceLock<std::sync::Mutex<crate::asset_forge::ForgeManager>> =
+        std::sync::OnceLock::new();
+    FORGE_MGR.get_or_init(|| std::sync::Mutex::new(crate::asset_forge::ForgeManager::new()))
 }
 
 fn tool_blender_generate(

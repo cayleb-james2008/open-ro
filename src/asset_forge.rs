@@ -73,6 +73,8 @@ pub const SOTA_ADAPTER_SCRIPT: &str = include_str!("bin/asset_forge_sota3d.py");
 /// v1.47 Stage 0: pure/local sheet validator (stdlib PNG decode, no network).
 pub const SHEET_VALIDATE_SCRIPT: &str = include_str!("bin/asset_forge_sheet_validate.py");
 pub const SHEET_VALIDATE_SCHEMA: &str = "openro-sheet-validate/v1";
+/// v1.52/v1.53 ChatGPT-art 3-view sheet reframer (BiRefNet matte + shared ground/scale + .reframe.json).
+pub const SHEET_FROM_ART_SCRIPT: &str = include_str!("bin/asset_forge_sheet_from_art.py");
 /// Deterministic local placeholder sheet schema. A draft is never an AI render
 /// and still must pass the unmodified strict validator before any generation.
 pub const DRAFT_SHEET_SCHEMA: &str = "openro-forge-draft-sheet/v1";
@@ -4394,10 +4396,20 @@ fn import_external_sheet(
     source: &str,
 ) -> Result<(String, String, Value), String> {
     reject_tmp(project_dir)?;
-    let src = PathBuf::from(source.trim());
+    let trimmed = source.trim();
+    let src = if Path::new(trimmed).is_absolute() {
+        PathBuf::from(trimmed)
+    } else {
+        safe_rel(project_dir, trimmed).map_err(|e| e.msg)?
+    };
     reject_tmp(&src)?;
     if src.extension().and_then(|e| e.to_str()) != Some("png") {
         return Err("external sheet must be a PNG".to_string());
+    }
+    let meta = std::fs::symlink_metadata(&src)
+        .map_err(|e| format!("read external sheet: {e}"))?;
+    if meta.file_type().is_symlink() {
+        return Err("refusing symlinked external sheet (CWE-59)".to_string());
     }
     let bytes = std::fs::read(&src).map_err(|e| format!("read external sheet: {e}"))?;
     let dims = crate::studio_embed::png_dimensions(&bytes)
@@ -4942,6 +4954,109 @@ pub fn autoproduce_asset(
     receipt.ok = true;
     close(&mut receipt);
     Ok(receipt)
+}
+
+/// Reframe a 3:1 approved turnaround PNG into a validator-safe 1536x512 sheet
+/// with `.reframe.json` provenance using the embedded `asset_forge_sheet_from_art.py`.
+pub fn reframe_sheet_from_art(project_dir: &Path, body: &Value) -> Result<Value, String> {
+    reject_tmp(project_dir)?;
+    if !project_dir.is_dir() {
+        return Err(format!("project directory not found: {}", project_dir.display()));
+    }
+    let key = body
+        .get("asset")
+        .or_else(|| body.get("key"))
+        .and_then(Value::as_str)
+        .unwrap_or("default")
+        .to_string();
+    if !valid_key(&key) {
+        return Err(format!("invalid forge asset key '{key}'"));
+    }
+    let src_rel = body
+        .get("source")
+        .or_else(|| body.get("input"))
+        .or_else(|| body.get("art"))
+        .or_else(|| body.get("path"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "sheet_from_art requires args.source (project-relative 3:1 turnaround PNG)".to_string())?;
+    let src = safe_rel(project_dir, src_rel).map_err(|e| e.msg)?;
+    let src_meta = std::fs::symlink_metadata(&src)
+        .map_err(|e| format!("sheet_from_art source '{src_rel}' unreadable: {e}"))?;
+    if src_meta.file_type().is_symlink() {
+        return Err(format!("refusing symlinked source '{src_rel}' (CWE-59)"));
+    }
+    if !src_meta.is_file() || src.extension().and_then(|e| e.to_str()) != Some("png") {
+        return Err(format!("sheet_from_art source must be an existing PNG: {src_rel}"));
+    }
+
+    let default_out = format!("{FORGE_REL}/{key}/reframed_sheet.png");
+    let out_rel = body
+        .get("out")
+        .or_else(|| body.get("out_path"))
+        .or_else(|| body.get("sheet_path"))
+        .or_else(|| body.get("sheet"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&default_out);
+    let out = safe_rel(project_dir, out_rel).map_err(|e| e.msg)?;
+    if out.extension().and_then(|e| e.to_str()) != Some("png") {
+        return Err(format!("sheet_from_art output path must end in .png: {out_rel}"));
+    }
+    if let Ok(ometa) = std::fs::symlink_metadata(&out) {
+        if ometa.file_type().is_symlink() {
+            return Err(format!("refusing symlinked output '{out_rel}' (CWE-59)"));
+        }
+    }
+    if let Some(parent) = out.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("create sheet output dir: {e}"))?;
+    }
+
+    let dir = forge_dir(project_dir, &key)?;
+    let script = dir.join("asset_forge_sheet_from_art.py");
+    std::fs::write(&script, SHEET_FROM_ART_SCRIPT)
+        .map_err(|e| format!("write sheet reframer: {e}"))?;
+    let work = dir.join("reframe_work");
+    std::fs::create_dir_all(&work).map_err(|e| format!("create reframe work dir: {e}"))?;
+    let python = if sota3d_python_path().is_file() {
+        sota3d_python_path()
+    } else {
+        PathBuf::from("python3")
+    };
+    let log_path = dir.join("sheet-from-art.log");
+    let args = vec![
+        script.to_string_lossy().to_string(),
+        src.to_string_lossy().to_string(),
+        out.to_string_lossy().to_string(),
+        work.to_string_lossy().to_string(),
+    ];
+    let outcome = run_tracked(&python, &args, project_dir, &log_path, 180)?;
+    if !outcome.success {
+        return Err(format!(
+            "sheet_from_art failed ({}): {}",
+            outcome.status, outcome.log_tail
+        ));
+    }
+    if !out.is_file() {
+        return Err(format!("sheet_from_art did not produce output sheet: {out_rel}"));
+    }
+    let receipt_path = PathBuf::from(format!("{}.reframe.json", out.to_string_lossy()));
+    let receipt: Value = std::fs::read_to_string(&receipt_path)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .ok_or_else(|| format!("sheet_from_art did not write valid receipt for {out_rel}"))?;
+
+    Ok(json!({
+        "ok": true,
+        "action": "forge/sheet_from_art",
+        "asset": key,
+        "source": rel_to(project_dir, &src),
+        "sheet_path": rel_to(project_dir, &out),
+        "receipt_path": rel_to(project_dir, &receipt_path),
+        "receipt": receipt,
+    }))
 }
 
 /// HTTP-facing wrapper: returns the camelCase receipt verbatim. Errors stay

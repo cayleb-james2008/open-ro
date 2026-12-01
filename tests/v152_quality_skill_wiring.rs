@@ -55,3 +55,35 @@ fn skill_files_declare_frontmatter_and_concrete_checklists() {
     assert!(HUD_SKILL.contains("glass plate"), "HUD must not be a bare wireframe");
     assert!(HUD_SKILL.contains("844x390"), "phone viewport must be checked");
 }
+
+#[test]
+fn teamwork_wires_forge_autoproduce_sheet_from_art_and_sheet_validate() {
+    for tool in ["asset_forge_autoproduce", "sheet_from_art", "sheet_validate"] {
+        assert!(
+            ROLE_RULES.contains(&format!("\"{tool}\" =>")),
+            "src/teamwork.rs execute_tool missing `{tool}`"
+        );
+        assert!(
+            ROLE_RULES.contains(&format!("`{tool}`")),
+            "src/teamwork.rs worker prompt missing `{tool}`"
+        );
+    }
+
+    let proj = PathBuf::from(env!("CARGO_TARGET_DIR"))
+        .join(format!("v153-forge-tool-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&proj);
+    std::fs::create_dir_all(&proj).unwrap();
+
+    // Missing source & traversal must fail closed.
+    assert!(openro_rs::asset_forge::reframe_sheet_from_art(
+        &proj,
+        &serde_json::json!({ "asset": "egg", "source": "../escape.png" }),
+    )
+    .is_err());
+    assert!(openro_rs::asset_forge::reframe_sheet_from_art(
+        &proj,
+        &serde_json::json!({ "asset": "egg", "source": "art/missing.png" }),
+    )
+    .is_err());
+    let _ = std::fs::remove_dir_all(&proj);
+}

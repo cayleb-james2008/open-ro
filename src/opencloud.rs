@@ -5170,7 +5170,7 @@ pub fn route(ctx: &Ctx, method: &str, path: &str, query: &str, body: &Value) -> 
                 .map(|r| r.unwrap_or_else(fail));
             return reply.map(|r| scrub_error_reply(ctx, r));
         }
-        (_, ["projects", id, tail @ ..]) if matches!(tail, ["assets"] | ["assets", _] | ["publish"] | ["products"] | ["products", "sync"] | ["products", "codegen"] | ["monetization", "pack"] | ["monetization", "codegen"] | ["monetization", "simulate"] | ["publish-gate"] | ["readiness"] | ["autopilot"] | ["universe"]) => {
+        (_, ["projects", id, tail @ ..]) if matches!(tail, ["assets"] | ["assets", _] | ["publish"] | ["products"] | ["products", "sync"] | ["products", "codegen"] | ["monetization", "pack"] | ["monetization", "codegen"] | ["monetization", "simulate"] | ["publish-gate"] | ["readiness"] | ["autopilot"] | ["universe"] | ["ui-kit", "generate"]) => {
             let Some(root) = (ctx.resolve)(id) else {
                 return Some(fail(Oc { status: 404, msg: "Unknown project.".into() }));
             };
@@ -5193,6 +5193,19 @@ pub fn route(ctx: &Ctx, method: &str, path: &str, query: &str, body: &Value) -> 
                 ("POST", ["autopilot"]) => project_autopilot(ctx, &root, body).map(ok_json),
                 ("GET", ["universe"]) => universe_get(ctx, &root).map(ok_json),
                 ("POST", ["universe"]) => universe_set(ctx, &root, body).map(ok_json),
+                ("POST", ["ui-kit", "generate"]) => {
+                    let mut b = body.clone();
+                    if let Some(obj) = b.as_object_mut() {
+                        obj.entry("data_dir".to_string())
+                            .or_insert_with(|| json!(ctx.data_dir.to_string_lossy()));
+                    }
+                    let proj_id = if *id == "active" {
+                        root.file_name().and_then(|s| s.to_str())
+                    } else {
+                        Some(*id)
+                    };
+                    crate::ui_kit::generate_ui_kit(&root, &ctx.store, proj_id, &b).map(ok_json)
+                }
                 _ => err(405, "That method is not available here."),
             }
         }
