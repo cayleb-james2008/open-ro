@@ -964,6 +964,11 @@ pub fn is_transient_model_error(err: &str) -> bool {
         || has_http_status_token(&low, "502")
         || has_http_status_token(&low, "503")
         || has_http_status_token(&low, "504")
+        || (low.contains("opencode cli returned no text")
+            && (low.contains("step_finish")
+                || low.contains("step-finish")
+                || low.contains("exitstatus(0)")
+                || low.contains("exit status: 0")))
 }
 
 fn transient_retry_backoff_ms_with_cap(retry_idx: usize, cap_ms: Option<u64>) -> u64 {
@@ -7898,6 +7903,9 @@ mod tests {
         assert!(is_transient_model_error("503 Service Unavailable"));
         assert!(is_transient_model_error("stream timed out while reading"));
         assert!(is_transient_model_error("io error: connection reset by peer"));
+        assert!(is_transient_model_error(
+            "The local OpenCode CLI returned no text, so nothing was built. (Details: status=Ok(ExitStatus(0)) events={\"type\":\"step_finish\",\"part\":{\"reason\":\"stop\"}})"
+        ));
 
         // Quota errors must stay handled by quota backoff, not generic transient retry.
         assert!(!is_transient_model_error("429 quota reached resets in 200ms"));

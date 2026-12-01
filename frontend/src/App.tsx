@@ -1522,12 +1522,13 @@ export function App() {
     setLatestFileDiffs([]);
     setActiveProposalId(null);
     setContextPaths([]);
-    setSwarmRunId(null);
-    setSwarmBoard(null);
     setSwarmFocus(undefined);
     setSwarmBusy(false);
     setMenuOpen(false);
     await refreshAll();
+    swarmRunIdRef.current = null;
+    setSwarmRunId(null);
+    setSwarmBoard(null);
     inputRef.current?.focus();
   };
 
@@ -1793,11 +1794,15 @@ export function App() {
     toast.info("That team is no longer available. Describe a goal to start a new one.");
   }, [activeId]);
 
+  const swarmRunIdRef = useRef<string | null>(swarmRunId);
+  swarmRunIdRef.current = swarmRunId;
+
   const refreshDefaultBoard = useCallback(async (id: string) => {
     try {
       const res = await read<{ ok?: boolean; board?: unknown; state?: string }>(
         `/api/swarm/default/board?id=${encodeURIComponent(id)}`,
       );
+      if (swarmRunIdRef.current !== id) return;
       if (res?.state === "absent") { clearStaleSwarm(id); return; }
       if (res?.board) setSwarmBoard(normalizeSwarmBoard(res.board));
     } catch {
@@ -3430,11 +3435,13 @@ export function App() {
               </div>
             ) : (
               <LayoutGroup id="chat-rail">
-                <ul id="chat-list" className="flex flex-col gap-0.5" aria-label="Your chats">
+                <ul id="chat-list" className="flex w-full min-w-0 flex-col gap-0.5" aria-label="Your chats">
                   {filteredChats.map((c: Chat) => {
                     const isCurrent = c.id === activeId;
+                    const rawTitle = c.title || "New chat";
+                    const shownTitle = rawTitle.length > 52 ? `${rawTitle.slice(0, 49).trimEnd()}…` : rawTitle;
                     return (
-                      <li key={c.id} className="relative">
+                      <li key={c.id} className="relative w-full min-w-0">
                         {isCurrent && (
                           <m.span
                             layoutId="chat-rail-active"
@@ -3446,15 +3453,18 @@ export function App() {
                         <Button
                           variant="ghost"
                           data-id={c.id}
+                          title={rawTitle}
                           aria-current={isCurrent ? "true" : undefined}
                           onClick={() => void switchChat(c.id)}
-                          className="chat-btn relative z-10 h-auto min-h-8 w-full justify-between rounded-card border-transparent bg-transparent px-2 py-1 text-left font-normal text-ink-2 hover:bg-board/50 hover:text-ink aria-[current=true]:font-medium aria-[current=true]:text-ink max-md:min-h-11"
+                          className="chat-btn relative z-10 h-auto min-h-8 w-full min-w-0 justify-between gap-2 overflow-hidden rounded-card border-transparent bg-transparent px-2.5 py-1.5 text-left font-normal text-ink-2 hover:bg-board/50 hover:text-ink aria-[current=true]:font-medium aria-[current=true]:text-ink max-md:min-h-11"
                         >
-                          <span className="min-w-0 flex-1 truncate text-sm">{c.title || "New chat"}</span>
+                          <span className="min-w-0 flex-1 whitespace-normal text-left text-sm leading-snug [overflow-wrap:anywhere]">
+                            {shownTitle}
+                          </span>
                           {inflight[c.id] ? (
-                            <Pill className="bg-surface px-1.5 py-0 text-xs text-ink">working</Pill>
+                            <Pill className="shrink-0 bg-surface px-1.5 py-0 text-xs text-ink">working</Pill>
                           ) : c.swarm_run_id ? (
-                            <Pill className="bg-surface px-1.5 py-0 text-xs text-ink-2">swarm</Pill>
+                            <Pill className="shrink-0 bg-surface px-1.5 py-0 text-xs text-ink-2">swarm</Pill>
                           ) : null}
                         </Button>
                       </li>

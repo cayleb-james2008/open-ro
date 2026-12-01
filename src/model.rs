@@ -1194,10 +1194,10 @@ impl ModelClient {
     /// One turn through the local OpenCode CLI. Same saved Zen/Go credential,
     /// but the CLI owns it: no key value enters an OpenRO error, log or type.
     fn chat_opencode_cli(&self, messages: &[Value]) -> Result<String, String> {
-        self.chat_opencode_cli_attempt(messages, false)
+        self.chat_opencode_cli_attempt(messages, 0)
     }
 
-    fn chat_opencode_cli_attempt(&self, messages: &[Value], retried: bool) -> Result<String, String> {
+    fn chat_opencode_cli_attempt(&self, messages: &[Value], attempt: u8) -> Result<String, String> {
         let bin = self.oc_bin.clone().filter(|b| b.is_file()).ok_or_else(|| {
             "The local OpenCode CLI is not available, so nothing was built.".to_string()
         })?;
@@ -1275,13 +1275,18 @@ impl ModelClient {
                 }
             }
         }
-        if text.trim().is_empty() && !retried
-            && lines.iter().any(|l| l.contains("Agent not found"))
-        {
-            // v1.53.0: the shared OpenCode service resolves a newly written project
-            // agent one call late. Retry that transient registry miss exactly once.
-            std::thread::sleep(Duration::from_millis(750));
-            return self.chat_opencode_cli_attempt(messages, true);
+        let is_transient_empty = text.trim().is_empty()
+            && (lines.iter().any(|l| l.contains("Agent not found"))
+                || (status.as_ref().is_ok_and(|s| s.success())
+                    && lines
+                        .iter()
+                        .any(|l| l.contains("step_finish") || l.contains("step-finish"))));
+        if is_transient_empty && attempt < 2 {
+            // v1.53.0: retry transient OpenCode registry misses or reasoning-only
+            // step_finish stops (ExitStatus 0 with no text part) with bounded backoff.
+            let backoff_ms = 500u64 * u64::from(attempt + 1);
+            std::thread::sleep(Duration::from_millis(backoff_ms));
+            return self.chat_opencode_cli_attempt(messages, attempt + 1);
         }
         if text.trim().is_empty() {
             // v1.53.0: never swallow the CLI's own explanation. Bounded and secret-scrubbed.
@@ -1321,6 +1326,33 @@ mod tests {
         assert_eq!(out, "HELLO_FROM_CLI");
         assert_eq!(c.has_api_key(), false, "CLI mode must not hold a credential value");
         assert!(format!("{:?}", c).contains("opencode-cli://local"));
+    }
+
+    #[test]
+    fn opencode_cli_retries_transient_empty_step_finish_once() {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent().unwrap_or(std::path::Path::new("."))
+            .join("openro-v153-cli-retry-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let count_file = dir.join("count");
+        let script = dir.join("flaky-opencode.sh");
+        let body = format!(
+            "#!/bin/sh\nN=$(cat \"{cf}\" 2>/dev/null || echo 0)\nN=$((N + 1))\necho \"$N\" > \"{cf}\"\nif [ \"$N\" -eq 1 ]; then\n  echo '{{\"type\":\"step_finish\",\"part\":{{\"reason\":\"stop\",\"tokens\":{{\"input\":100,\"output\":6,\"reasoning\":50}}}}}}'\n  exit 0\nfi\necho '{{\"type\":\"text\",\"part\":{{\"text\":\"RECOVERED_AFTER_STEP_FINISH\"}}}}'\n",
+            cf = count_file.display()
+        );
+        std::fs::write(&script, body).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let mut c = ModelClient::opencode_cli("opencode/hy4-flash-free#high".to_string(), "high");
+        c.oc_bin = Some(script);
+        c.oc_dir = dir.clone();
+        let out = c.chat(&[json!({"role": "user", "content": "hi"})]).unwrap();
+        assert_eq!(out, "RECOVERED_AFTER_STEP_FINISH");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

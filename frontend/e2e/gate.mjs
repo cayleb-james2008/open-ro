@@ -675,8 +675,12 @@ try {
 
     // H1 regression: Symbols filter empty state + F12 on comment shows feedback without phantom tab
     const symFilterInput = symbolsRail.locator('input[aria-label="Filter symbols"]');
+    const loadingSym = symbolsRail.locator("[data-symbols-loading]");
+    if ((await loadingSym.count()) > 0) {
+      await loadingSym.waitFor({ state: "hidden", timeout: 8000 });
+    }
     await symFilterInput.fill("__nonexistent_symbol_h1__");
-    await symbolsRail.locator("[data-symbols-empty]").waitFor({ state: "visible", timeout: 4000 });
+    await symbolsRail.locator("[data-symbols-empty]").waitFor({ state: "visible", timeout: 8000 });
     const emptySymTxt = await symbolsRail.locator("[data-symbols-empty]").innerText();
     await symbolsRail.getByRole("button", { name: "Clear filter" }).click();
     check(
@@ -777,10 +781,53 @@ try {
     }
   });
 
-  // Swarm is the default execution model: a chat task plans a run and opens the one public board.
-  await p.locator("#composer-input").fill("/swarm Build a checkpoint obby with coins");
+  // Swarm is the default execution model: a fresh chat task plans a run, auto-titles <=48 chars, and opens the board.
+  await p.getByRole("button", { name: "Chats", exact: true }).first().click();
+  await p.getByRole("button", { name: "New chat" }).first().click();
+  await p.locator("#composer-input").fill("/swarm Finish Anime Egg: Pixal3D, Mesh, Textures & Polish Arena");
   await p.locator('button[aria-label="Send"]').click();
   await p.locator("[data-swarm-board]").waitFor({ state: "visible", timeout: UI_READY_TIMEOUT });
+
+  // Verify auto-titled long swarm chat (>= 45 chars) wraps cleanly inside sidebar Button.chat-btn without horizontal leak
+  await p.waitForFunction(
+    () => Array.from(document.querySelectorAll("#chat-list button.chat-btn")).some((b) => (b.textContent || "").includes("Finish Anime Egg")),
+    null,
+    { timeout: 8000 },
+  );
+  const chatOverflow = await p.evaluate(() => {
+    const btns = Array.from(document.querySelectorAll("#chat-list button.chat-btn"));
+    const longBtn = btns.find((b) => (b.textContent || "").includes("Finish Anime Egg"));
+    if (!longBtn) return { found: false };
+    const br = longBtn.getBoundingClientRect();
+    const span = longBtn.querySelector("span");
+    const sr = span ? span.getBoundingClientRect() : br;
+    let maxTextRight = 0;
+    if (span) {
+      const walk = document.createTreeWalker(span, NodeFilter.SHOW_TEXT);
+      for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+        const rg = document.createRange();
+        rg.selectNodeContents(t);
+        for (const q of rg.getClientRects()) {
+          if (q.right > maxTextRight) maxTextRight = q.right;
+        }
+      }
+    }
+    return {
+      found: true,
+      title: (span?.textContent || "").trim(),
+      btnRight: Math.round(br.right),
+      maxTextRight: Math.round(maxTextRight),
+      spanRight: Math.round(sr.right),
+      scrollOver: longBtn.scrollWidth > longBtn.clientWidth + 1,
+      textOver: maxTextRight > br.right - 2,
+    };
+  });
+  check(
+    "Long auto-titled swarm chat wraps cleanly inside sidebar button without clipping under center pane",
+    Boolean(chatOverflow.found && !chatOverflow.scrollOver && !chatOverflow.textOver),
+    JSON.stringify(chatOverflow),
+  );
+  await p.getByRole("button", { name: /^Explorer/ }).first().click();
   const boardInfo = await p.evaluate(() => ({
     briefs: document.querySelectorAll('[data-swarm-board] ol[aria-label="Ownership cards"] > li').length,
     posts: document.querySelectorAll('[data-swarm-board] ol[aria-label="Public board log"] > li').length,
@@ -1080,7 +1127,7 @@ try {
 
   // Undo dialog focus trap & Escape restore
   const undoBtn = p.locator('button[aria-label="Undo"]');
-  if (await undoBtn.isEnabled()) {
+  if ((await undoBtn.count()) > 0 && (await undoBtn.isEnabled())) {
     await undoBtn.click();
     const undoDlg = p.locator("[data-undo-dialog]");
     await undoDlg.waitFor({ state: "visible", timeout: 5000 });

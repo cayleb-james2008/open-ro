@@ -17,6 +17,22 @@ try {
   }
   if (args.has('--lints')) {
     console.log(`\n== lints (report only) on ${await start({ fresh: true })}`)
+    const created = await fetch(`${BASE}api/chats`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    }).then(r => r.json()).catch(() => null)
+    const chatId = created?.chat?.id || created?.id
+    if (chatId) {
+      await fetch(`${BASE}api/swarm/default/plan`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: chatId,
+          prompt: 'Finish Anime Egg: Pixal3D, Mesh, Textures & Polish Arena',
+        }),
+      }).catch(() => null)
+    }
     execFileSync('bash', [`${E2E}/lints.sh`, BASE, `${OUT}/lints`], { stdio: 'inherit' })
   }
 } catch (e) { crashed = e } finally { await stop() }

@@ -55,10 +55,13 @@ export function ProjectSwitcher({
               variant="outline"
               size="xs"
               aria-label="Switch project"
-              className="min-w-0 flex-1 justify-start gap-1.5 bg-surface text-sm max-md:min-h-11"
+              title={ship.active?.name || "No project open"}
+              className="h-auto min-h-8 min-w-0 flex-1 justify-start gap-1.5 overflow-hidden bg-surface px-2.5 py-1 text-left text-sm max-md:min-h-11"
             >
               <FolderKanban className="size-3.5 shrink-0 text-icon" strokeWidth={1.5} aria-hidden />
-              <span className="truncate">{ship.active?.name || "No project open"}</span>
+              <span className="min-w-0 flex-1 whitespace-normal text-left leading-snug [overflow-wrap:anywhere]">
+                {ship.active?.name || "No project open"}
+              </span>
               <ChevronDown className="size-3.5 shrink-0 text-icon" strokeWidth={1.5} aria-hidden />
             </Button>
           </Popover.Trigger>

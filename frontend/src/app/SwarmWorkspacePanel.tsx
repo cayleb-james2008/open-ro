@@ -369,13 +369,13 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
                     data-activity-tool={a.current_tool || undefined}
                     data-activity-state={a.state}
                     data-activity-model={a.active_model_call?.model_id || undefined}
-                    className="flex min-w-0 items-baseline gap-1.5 text-xs"
+                    className="flex min-w-0 flex-wrap items-baseline gap-1.5 text-xs"
                   >
                     <PixelNinja name={a.agent_id} size={18} />
                     <span className="min-w-0 flex-none font-medium text-ink">@{a.agent_id}</span>
-                    <span className="min-w-0 max-w-[6rem] flex-none truncate font-mono text-ink-3">{model}</span>
-                    {a.current_tool ? <span className="min-w-0 truncate font-mono text-ink">{a.current_tool}</span> : null}
-                    {a.target_path_or_arg ? <span className="min-w-0 truncate font-mono text-ink-3">{a.target_path_or_arg}</span> : null}
+                    <span className="min-w-0 flex-none whitespace-normal font-mono text-ink-3 [overflow-wrap:anywhere]">{model}</span>
+                    {a.current_tool ? <span className="min-w-0 whitespace-normal font-mono text-ink [overflow-wrap:anywhere]">{a.current_tool}</span> : null}
+                    {a.target_path_or_arg ? <span className="min-w-0 whitespace-normal font-mono text-ink-3 [overflow-wrap:anywhere]">{a.target_path_or_arg}</span> : null}
                     <span className="ms-auto flex-none text-ink-2">{activityStateLabel(a.state)}</span>
                     <span className="flex-none font-mono tabular-nums text-ink-3">{formatElapsed(a.elapsed_ms + Math.max(0, now - receivedAt))}</span>
                     {status ? (
