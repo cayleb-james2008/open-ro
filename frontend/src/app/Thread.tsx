@@ -582,18 +582,24 @@ export function WorkingBanner({ label, phase }: { label: string; phase?: BuildSt
 export function CollapsibleUserBubble({ text }: { text: string }) {
   const [expanded, setExpanded] = useState(false);
   const bodyId = useId();
-  const isLong = text.split("\n").length > 4 || text.length > 360;
+  const lines = text.split("\n");
+  const isLong = lines.length > 4 || text.length > 320;
+  const shownText =
+    isLong && !expanded
+      ? (() => {
+          const head = lines.slice(0, 4).join("\n");
+          return (head.length > 320 ? head.slice(0, 320).trimEnd() : head) + "…";
+        })()
+      : text;
 
   return (
     <div className="flex w-full justify-end">
-      <div className="ml-auto flex max-w-[82%] flex-col gap-1.5 rounded-panel rounded-2xl border border-hairline bg-board/80 px-3.5 py-2.5 text-sm leading-relaxed text-ink">
+      <div className="ml-auto flex max-w-[82%] flex-col gap-1 rounded-panel rounded-2xl border border-hairline bg-board/80 px-3.5 py-2.5 text-sm leading-relaxed text-ink">
         <div
           id={bodyId}
-          className={`whitespace-pre-wrap [overflow-wrap:anywhere] ${
-            isLong && !expanded ? "line-clamp-4" : ""
-          }`}
+          className="whitespace-pre-wrap [overflow-wrap:anywhere]"
         >
-          {text}
+          {shownText}
         </div>
         {isLong && (
           <button
@@ -601,7 +607,7 @@ export function CollapsibleUserBubble({ text }: { text: string }) {
             aria-expanded={expanded}
             aria-controls={bodyId}
             onClick={() => setExpanded((v) => !v)}
-            className="self-end cursor-pointer text-xs font-medium text-ink-2 hover:text-ink focus-visible:outline-2 focus-visible:outline-focus"
+            className="inline-flex min-h-8 cursor-pointer items-center self-end rounded-sm px-1.5 text-xs font-medium text-ink-2 hover:bg-surface/60 hover:text-ink focus-visible:outline-2 focus-visible:outline-focus"
           >
             {expanded ? "Show less" : "Show more"}
           </button>

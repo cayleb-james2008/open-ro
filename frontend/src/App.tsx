@@ -3778,18 +3778,18 @@ export function App() {
         className="flex min-h-0 flex-1 flex-col overflow-y-auto"
       >
         {/* Chat Header */}
-        <div className="sticky top-0 z-10 flex h-12 flex-none items-center justify-between gap-2 bg-canvas px-4 max-md:px-2">
-          <div className="flex min-w-0 items-center gap-2">
+        <div className="@container sticky top-0 z-10 flex h-12 flex-none items-center justify-between gap-2 bg-canvas px-4 max-md:px-2">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
             <MessageSquare className="size-4 shrink-0 text-blue" strokeWidth={1.5} aria-hidden />
             {(ship.activeId || shell.gameName) && (
               <>
-                <span className="max-w-[14rem] truncate text-xs text-ink-3 max-sm:hidden">
+                <span className="hidden max-w-[8.5rem] shrink truncate text-xs text-ink-3 @[520px]:inline">
                   {ship.activeId || shell.gameName}
                 </span>
-                <span aria-hidden className="text-xs text-ink-3 max-sm:hidden">/</span>
+                <span aria-hidden className="hidden shrink-0 text-xs text-ink-3 @[520px]:inline">/</span>
               </>
             )}
-            <h2 className="truncate text-sm font-medium text-ink" title={activeTitle}>
+            <h2 className="min-w-0 flex-1 truncate text-sm font-medium text-ink" title={activeTitle}>
               {activeTitle}
             </h2>
             {pendingProposalCount > 0 && (
