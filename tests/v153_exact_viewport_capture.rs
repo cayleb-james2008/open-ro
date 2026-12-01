@@ -386,7 +386,7 @@ while True:
         assert_eq!(phone.top_level_size, (924, 510), "top-level must keep the measured 80x120 chrome");
 
         // Fail closed: a target the headroom cannot hold is refused before any resize.
-        let err = calibrate_studio_viewport(&display, (2500, 1500), read, DEVICE_CALIBRATION_STEPS)
+        let err = calibrate_studio_viewport(&display, (2850, 1750), read, DEVICE_CALIBRATION_STEPS)
             .expect_err("oversize target accepted");
         assert!(err.contains("does not fit"), "{err}");
         assert_eq!(read_viewport_file(&report), Ok((844, 390)), "a refused target must not resize");
@@ -432,11 +432,48 @@ fn v153_probe_resolves_wine_override_proxy_to_real_roblox_studio_window() {
     assert_eq!(hit.top_level, 16777221);
     assert_eq!(hit.top_level_size, (1280, 870));
 
-    // Measured chrome (363x254) added to 1920x1080 must fit inside 2560x1600 headroom.
+    // Measured chrome (363x254) added to 1920x1080 must fit inside 2880x1800 headroom.
+    assert_eq!(DEVICE_XVFB_HEADROOM, (2880, 1800));
     assert_eq!(
         top_level_size_for_viewport(hit.top_level_size, (917, 616), (1920, 1080)),
         Ok((2283, 1334))
     );
+    // Live Edit mode with Asset Manager + Explorer open (647x254 chrome) also fits 2880x1800!
+    assert_eq!(
+        top_level_size_for_viewport((1280, 891), (633, 637), (1920, 1080)),
+        Ok((2567, 1334))
+    );
+    assert_eq!(
+        top_level_size_for_viewport((1280, 891), (633, 637), (844, 390)),
+        Ok((1491, 644))
+    );
     let defaults = TransferOptions::default();
     assert_eq!((defaults.width, defaults.height), DEVICE_XVFB_HEADROOM);
+}
+
+#[test]
+fn v153_probe_resolves_reparented_studio_window_and_wm_guard_refuses_invalid_display() {
+    use openro_rs::studio_confinement::ensure_private_display_wm;
+    use openro_rs::studio_embed::parse_viewport_probe;
+
+    let reparented_probe = json!({
+        "root": 100,
+        "windows": [
+            { "id": 14680101, "x": 0, "y": 0, "w": 1, "h": 1, "map": 2, "override": 1, "transient": 0, "name": "", "top": 14680101 },
+            { "id": 14680663, "x": 286, "y": 182, "w": 633, "h": 637, "map": 2, "override": 0, "transient": 0, "name": "", "top": 14680101 },
+            { "id": 9000001, "x": 0, "y": 0, "w": 1296, "h": 920, "map": 2, "override": 0, "transient": 0, "name": "", "top": 9000001 },
+            { "id": 18874373, "x": 8, "y": 24, "w": 1280, "h": 891, "map": 2, "override": 0, "transient": 0, "name": "C:\\users\\cayleb\\Documents\\OpenRO\\break-and-steal-an-anime-egg.rbxlx - Roblox Studio", "top": 9000001 }
+        ]
+    })
+    .to_string();
+
+    let hit = parse_viewport_probe(&reparented_probe, 633, 637).expect("WM-reparented Studio window resolved");
+    assert_eq!(hit.top_level, 18874373);
+    assert_eq!(hit.top_level_size, (1280, 891));
+    assert!(!ensure_private_display_wm("not-a-display"));
+    if let Ok(host) = std::env::var("DISPLAY") {
+        if !host.trim().is_empty() {
+            assert!(!ensure_private_display_wm(host.trim()));
+        }
+    }
 }

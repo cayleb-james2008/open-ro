@@ -2104,6 +2104,7 @@ pub fn launch_or_attach_live(
                 config.width = rw;
                 config.height = rh;
             }
+            let _ = crate::studio_confinement::ensure_private_display_wm(&display);
         } else if config.launch_studio_process && (!already_running || fresh) {
             spawn_managed_xvfb(
                 manager,
@@ -2370,6 +2371,8 @@ pub fn launch_embedded_studio_with_hub(
                 manager.state.last_error = Some(e.clone());
                 return Err(e);
             }
+        } else {
+            let _ = crate::studio_confinement::ensure_private_display_wm(&display);
         }
 
         // 2. Spawn Flatpak Vinegar on DISPLAY=<display> (opening optional .rbxlx place_file) if not already running.
@@ -2952,6 +2955,7 @@ pub fn transfer_to_embedded_studio(
                     manager.sync_from_client(&client, Some(mcp_cmd.clone()));
                     manager.set_place_open(open);
                     manager.set_transferred(false);
+                    let _ = crate::studio_confinement::ensure_private_display_wm(&display);
                     return Ok(TransferResult {
                         outcome: EmbedLaunchOutcome::Connected(manager.state(), Box::new(client)),
                         transferred: false,
@@ -3011,6 +3015,7 @@ pub fn transfer_to_embedded_studio(
                 std::thread::sleep(Duration::from_millis(100));
             }
         }
+        let _ = crate::studio_confinement::ensure_private_display_wm(&display);
 
         manager.state.display = Some(display.clone());
         manager.state.resolution = [opts.width, opts.height];
@@ -4501,7 +4506,9 @@ fn xrandr_current_geometry(display: &str) -> Result<(u32, u32), String> {
 // Studio render, and it cannot shrink a connected output.
 
 /// Fixed private Xvfb used by every device session (see device_xvfb_headroom).
-pub const DEVICE_XVFB_HEADROOM: (u32, u32) = (2560, 1600);
+/// 2880x1800 gives >300px horizontal and >460px vertical margin for 1920x1080
+/// even when Studio keeps docked sidebars (Asset Manager + Explorer) open.
+pub const DEVICE_XVFB_HEADROOM: (u32, u32) = (2880, 1800);
 /// Room kept free around a viewport for Studio chrome (ribbon, docks, status bar).
 pub const DEVICE_CHROME_MARGIN: (u32, u32) = (480, 320);
 /// Bounded number of window-resize steps before calibration gives up.
@@ -4615,7 +4622,7 @@ def walk_windows(dpy, root):
             tr = UL(0)
             transient = 0
             win_name = ""
-            if top is None:
+            if top is None or (attrs.map_state == 2 and not attrs.override_redirect and attrs.width >= 320 and attrs.height >= 200):
                 if x11.XGetTransientForHint(dpy, UL(win), ctypes.byref(tr)):
                     transient = int(tr.value)
                 name_ptr = VP()
@@ -4756,6 +4763,20 @@ pub fn parse_viewport_probe(text: &str, width: u32, height: u32) -> Result<Studi
                 .get(&top)
                 .is_some_and(|m| m.override_redirect != 0 || m.w < width || m.h < height);
             if is_proxy_top {
+                let is_studio_title = |m: &WindowMeta<'_>| m.name.to_ascii_lowercase().contains("roblox studio");
+                let named_fit: Vec<WindowMeta<'_>> = metas
+                    .values()
+                    .copied()
+                    .filter(|m| {
+                        m.id != top
+                            && m.map == 2
+                            && m.override_redirect == 0
+                            && m.transient == 0
+                            && m.w >= width
+                            && m.h >= height
+                            && is_studio_title(m)
+                    })
+                    .collect();
                 let mut candidates: Vec<WindowMeta<'_>> = metas
                     .values()
                     .copied()
@@ -4769,19 +4790,36 @@ pub fn parse_viewport_probe(text: &str, width: u32, height: u32) -> Result<Studi
                             && m.h >= height
                     })
                     .collect();
-                let named: Vec<WindowMeta<'_>> = candidates
-                    .iter()
-                    .copied()
-                    .filter(|m| m.name.to_ascii_lowercase().contains("roblox studio"))
-                    .collect();
-                let pick = if !named.is_empty() {
-                    named.into_iter().max_by_key(|m| {
-                        (u64::from(m.w) * u64::from(m.h), std::cmp::Reverse(m.id))
+                let pick = if !named_fit.is_empty() {
+                    named_fit.into_iter().max_by_key(|m| {
+                        (
+                            m.id == m.top,
+                            u64::from(m.w) * u64::from(m.h),
+                            std::cmp::Reverse(m.id),
+                        )
                     })
                 } else if candidates.len() == 1 {
                     candidates.pop()
                 } else {
-                    None
+                    metas
+                        .values()
+                        .copied()
+                        .filter(|m| {
+                            m.id != top
+                                && m.map == 2
+                                && m.override_redirect == 0
+                                && m.transient == 0
+                                && m.w >= 320
+                                && m.h >= 200
+                                && is_studio_title(m)
+                        })
+                        .max_by_key(|m| {
+                            (
+                                m.id == m.top,
+                                u64::from(m.w) * u64::from(m.h),
+                                std::cmp::Reverse(m.id),
+                            )
+                        })
                 };
                 if let Some(real_top) = pick {
                     chosen.top_level = real_top.id;
@@ -5052,8 +5090,8 @@ pub fn launch_private_xvfb_exact(width: u32, height: u32) -> Result<(String, u32
 }
 
 /// Fresh-session viewport policy. Exact mode launches the device headroom Xvfb;
-/// legacy fresh sessions also default to the device headroom (2560x1600) so
-/// 1920x1080 + Studio window chrome fits cleanly without clipping.
+/// legacy fresh sessions also default to the device headroom (2880x1800) so
+/// 1920x1080 + docked Studio panels fit cleanly without clipping.
 fn apply_fresh_viewport_policy(config: &mut EmbedConfig) -> Result<(), String> {
     if config.exact_viewport_enabled {
         let (tw, th, _) = exact_viewport_xvfb_screen(
@@ -5113,6 +5151,7 @@ fn spawn_managed_xvfb(
     while !crate::studio_confinement::x11_socket_exists(display) && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(100));
     }
+    let _ = crate::studio_confinement::ensure_private_display_wm(display);
     Ok(())
 }
 

@@ -334,6 +334,73 @@ pub fn stop_xvfb(child: &mut std::process::Child) {
     let _ = child.wait();
 }
 
+#[cfg(unix)]
+fn private_display_has_wm(display: &str) -> bool {
+    let script = "import ctypes, sys\nx11 = ctypes.CDLL('libX11.so.6')\nx11.XOpenDisplay.argtypes = [ctypes.c_char_p]\nx11.XOpenDisplay.restype = ctypes.c_void_p\nx11.XCloseDisplay.argtypes = [ctypes.c_void_p]\nx11.XInternAtom.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]\nx11.XInternAtom.restype = ctypes.c_ulong\nx11.XGetSelectionOwner.argtypes = [ctypes.c_void_p, ctypes.c_ulong]\nx11.XGetSelectionOwner.restype = ctypes.c_ulong\ndpy = x11.XOpenDisplay(sys.argv[1].encode())\nif not dpy:\n    sys.exit(2)\ntry:\n    atom = x11.XInternAtom(dpy, b'WM_S0', 0)\n    owner = x11.XGetSelectionOwner(dpy, atom)\n    sys.exit(0 if owner else 1)\nfinally:\n    x11.XCloseDisplay(dpy)\n";
+    let mut cmd = Command::new("python3");
+    apply_studio_spawn_env(&mut cmd, display);
+    cmd.args(["-c", script, display])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+/// Ensure a lightweight ICCCM/EWMH window manager (`xfwm4 --compositor=off`) is
+/// running inside the private Xvfb `display` so Wine/Proton forwards top-level
+/// `XMoveResizeWindow` ConfigureNotify events to Studio's Qt/D3D child windows.
+/// Never runs on the host desktop display, and exits automatically with Xvfb.
+pub fn ensure_private_display_wm(display: &str) -> bool {
+    #[cfg(not(unix))]
+    {
+        let _ = display;
+        false
+    }
+    #[cfg(unix)]
+    {
+        if !display.starts_with(':')
+            || host_display().as_deref() == Some(display)
+            || !x11_socket_exists(display)
+        {
+            return false;
+        }
+        if private_display_has_wm(display) {
+            return true;
+        }
+        let wm_bin = which("xfwm4").or_else(|| {
+            Path::new("/usr/bin/xfwm4")
+                .is_file()
+                .then(|| std::path::PathBuf::from("/usr/bin/xfwm4"))
+        });
+        let Some(wm_bin) = wm_bin else {
+            return false;
+        };
+        let mut cmd = Command::new(wm_bin);
+        apply_studio_spawn_env(&mut cmd, display);
+        detach_process_group(&mut cmd);
+        cmd.args(["--compositor=off", "--sm-client-disable"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let Ok(mut child) = cmd.spawn() else {
+            return false;
+        };
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while std::time::Instant::now() < deadline {
+            if private_display_has_wm(display) {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        private_display_has_wm(display)
+    }
+}
+
 /// Summary used by the API and the health endpoint.
 pub fn confinement_status() -> serde_json::Value {
     let host = host_display();

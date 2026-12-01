@@ -6209,6 +6209,7 @@ pub fn calibrate_live_viewport(
     poll_delay_ms: u64,
     stream_frame_seq: u64,
 ) -> Result<StudioVerifyReadiness, String> {
+    let _ = crate::studio_confinement::ensure_private_display_wm(display);
     let prev_dm = mcp.datamodel_type().to_string();
     mcp.set_datamodel_type("Client");
     let calibrated = crate::studio_embed::calibrate_studio_viewport(
