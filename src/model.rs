@@ -22,10 +22,10 @@ pub const AGY_BASE_URL: &str = "agy://antigravity";
 pub const AGY_DEFAULT_MODEL: &str = "gemini-4-hydrogen-high";
 const AGY_MISE_REL: &str = ".local/share/mise/installs/antigravity-cli/latest";
 /// Linux caps one argv string at 128 KiB; stay safely under it.
-const AGY_MAX_PROMPT_BYTES: usize = 96_000;
+const AGY_MAX_PROMPT_BYTES: usize = 110_000;
 /// Byte budget reserved for retaining recent `user` messages (e.g. multi-turn
 /// `project_read_file` `tool_result` outputs) intact before compacting older turns (#60).
-const AGY_USER_RETAIN_BUDGET_BYTES: usize = 60_000;
+const AGY_USER_RETAIN_BUDGET_BYTES: usize = 75_000;
 /// Maximum number of recent `user` turns retained uncompacted inside the byte budget.
 const AGY_USER_RETAIN_MAX_TURNS: usize = 8;
 /// agy must act as a pure text model: every tool class is denied, so a model
@@ -691,7 +691,7 @@ impl ModelClient {
                     .ok()
                     .and_then(|v| v.trim().parse().ok())
                     .filter(|n: &u64| *n > 0)
-                    .unwrap_or(600),
+                    .unwrap_or(180),
             ),
             oc_bin: None,
             oc_model: None,
@@ -985,7 +985,83 @@ impl ModelClient {
     }
 }
 
+const AGY_VISION_DENY_SETTINGS: &str = r#"{"permissions":{"deny":["write_file(*)","command(*)","mcp(*)","read_url(*)","execute_url(*)","download_url(*)"]}}"#;
+
 impl ModelClient {
+    /// Bounded read-only multimodal vision critique via `agy -p` scoped to the
+    /// project's reports directory so Gemini can inspect live Studio PNGs.
+    pub fn vision_critique_agy(&self, reports_dir: &std::path::Path, prompt: &str) -> Result<String, String> {
+        if !self.is_antigravity() || !self.is_configured() {
+            return Err("Antigravity (agy) vision critique is unavailable.".to_string());
+        }
+        let bin = self.agy_bin.clone().unwrap_or_else(agy_bin);
+        let _ = std::fs::create_dir_all(&self.agy_dir);
+        let abs_agy_dir = std::fs::canonicalize(&self.agy_dir).unwrap_or_else(|_| self.agy_dir.clone());
+        let abs_reports = std::fs::canonicalize(reports_dir).unwrap_or_else(|_| reports_dir.to_path_buf());
+        let mut child = Command::new(&bin)
+            .arg("-p")
+            .arg(prompt)
+            .arg("--model")
+            .arg(&self.model_id)
+            .arg("--output-format")
+            .arg("stream-json")
+            .arg("--disable-slash-commands")
+            .arg("--add-dir")
+            .arg(&abs_reports)
+            .arg("--settings")
+            .arg(AGY_VISION_DENY_SETTINGS)
+            .current_dir(&abs_agy_dir)
+            .env("PWD", &abs_agy_dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| self.scrub_key(&format!("Antigravity vision could not start: {e}")))?;
+        let stdout = child.stdout.take().unwrap();
+        let mut stderr = child.stderr.take().unwrap();
+        let err_thread = std::thread::spawn(move || {
+            let mut s = String::new();
+            let _ = stderr.read_to_string(&mut s);
+            s
+        });
+        let (tx, rx) = mpsc::channel::<String>();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                if tx.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        let timeout = Duration::from_secs(75).min(self.agy_timeout);
+        let deadline = Instant::now() + timeout;
+        let mut lines = Vec::new();
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match rx.recv_timeout(left) {
+                Ok(l) => lines.push(l),
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(format!("vision critique timed out after {}s", timeout.as_secs()));
+                }
+            }
+        }
+        let _ = child.wait();
+        let stderr_text = err_thread.join().unwrap_or_default();
+        match parse_agy_stream(&lines) {
+            AgyOutcome::Text(t) => Ok(t),
+            AgyOutcome::Error(e) => {
+                let tail: String = stderr_text.trim().chars().take(200).collect();
+                if lines.is_empty() && !tail.is_empty() {
+                    Err(self.scrub_key(&tail))
+                } else {
+                    Err(self.scrub_key(&e))
+                }
+            }
+        }
+    }
+
     /// One turn through `agy -p`: stdin ignored (agy hangs on an open stdin),
     /// all tools denied, run in an empty sandbox directory, hard timeout.
     fn chat_agy(&self, messages: &[Value]) -> Result<String, String> {

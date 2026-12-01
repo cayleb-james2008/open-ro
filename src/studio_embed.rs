@@ -4273,6 +4273,9 @@ pub fn connect_studio_mcp_with_retry_in(
             }
             Err(e) => last_err = e,
         }
+        if attempt < attempts {
+            std::thread::sleep(Duration::from_millis(750));
+        }
     }
     Err(format!(
         "Studio MCP handshake failed after {attempts} attempt(s): {last_err}"
@@ -5302,7 +5305,7 @@ pub fn handshake_reset_reason(err: &str, elapsed_ms: u64, timeout_ms: u64) -> Op
 /// Bounded MCP handshake that measures elapsed time for the launch response.
 pub fn probe_mcp_handshake(command: &str, timeout: Duration) -> Result<(McpClient, u64), String> {
     let started = Instant::now();
-    let res = connect_studio_mcp_with_retry_in(command, timeout, 1);
+    let res = connect_studio_mcp_with_retry_in(command, timeout, MCP_HANDSHAKE_ATTEMPTS);
     let elapsed_ms = started.elapsed().as_millis() as u64;
     match res {
         Ok((client, _attempt)) => Ok((client, elapsed_ms)),

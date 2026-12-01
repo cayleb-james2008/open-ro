@@ -1,7 +1,7 @@
-/** The running team in Antigravity / Claude Desktop style: right-aligned user prompt, collapsed-by-default work trace pill, clickable indented trace, bare-canvas summary + single-row diff bar. */
+/** The running team in affectUI Handoff Relay + Antigravity style: right-aligned user prompt, live agent relay + tool ticker, collapsible checkpoints & brief list, bare-canvas summary + single-row diff bar. */
 import { useMemo, useState } from "react";
-import { AlertTriangle, Check, ChevronDown, Circle } from "lucide-react";
-import { Spinner, TextShimmer } from "@/components/ui";
+import { AlertTriangle, Check, Circle } from "lucide-react";
+import { Spinner } from "@/components/ui";
 import { Button } from "@/components/ui/button";
 import { type ScriptFileDiff } from "../data";
 import {
@@ -14,6 +14,8 @@ import {
   formatWorkDuration,
   isLikelyCodePath,
 } from "../Thread";
+import { ApprovalGateCard } from "../affect/ApprovalGateCard";
+import { HandoffRelay, type RelayAgent, type RelayLiveActivity } from "../affect/HandoffRelay";
 import { ACQUIRE_LABEL, isToolRequest, PixelNinja, type ToolAcquire } from "../SwarmWorkspacePanel";
 import { humanizeSwarmPost, type SwarmBoardSnapshot } from "../SwarmBoard";
 
@@ -27,6 +29,22 @@ function extractFilePaths(text: string): string[] {
   return [...seen];
 }
 
+function isInternalSwarmDirective(text: string): boolean {
+  const t = text.trim();
+  if (!t) return true;
+  if (/^@(?:builder|worker|coder|designer|tycoon|growth|tester|tester_2|verifier|world|art|audio|ui|systems|researcher|coordinator)\b/i.test(t)) {
+    return true;
+  }
+  return /^\[(?:brief|claim|done|bounce|clarify|stall_recovery)\]/i.test(t);
+}
+
+function cleanUserSummary(text: string): string {
+  return text
+    .replace(/^(?:@[A-Za-z0-9_-]+\s+)+/, "")
+    .replace(/^\[(?:done|brief|clarify)\]\s*/i, "")
+    .trim();
+}
+
 export function TeamCard({
   snapshot,
   fileDiffs = [],
@@ -34,7 +52,10 @@ export function TeamCard({
   onOpen,
   onWatchMember,
   onOpenScriptDiff,
+  onEditPrompt,
   toolAcquire,
+  clarifyBusy = false,
+  onSubmitClarifyAnswers,
 }: {
   snapshot: SwarmBoardSnapshot;
   fileDiffs?: ScriptFileDiff[];
@@ -42,8 +63,11 @@ export function TeamCard({
   onOpen: () => void;
   onWatchMember?: (member: string) => void;
   onOpenScriptDiff?: (path: string) => void;
+  onEditPrompt?: (text: string) => void;
   /** Agents' tool requests, approved right here in the chat (shared with the board). */
   toolAcquire?: ToolAcquire;
+  clarifyBusy?: boolean;
+  onSubmitClarifyAnswers?: (answers: Record<string, string>, extraText?: string) => void;
 }) {
   const done = snapshot.briefs.filter((b) => b.status === "verified").length;
   const total = snapshot.briefs.length;
@@ -59,6 +83,10 @@ export function TeamCard({
   // Collapsed by default so the thread stays calm and scannable until clicked.
   const [expanded, setExpanded] = useState(false);
   const [showAll, setShowAll] = useState(false);
+  const [clarifyChoices, setClarifyChoices] = useState<Record<string, string>>({});
+  const [clarifyCustom, setClarifyCustom] = useState("");
+  const clarifyQuestions = snapshot.clarifying_questions ?? [];
+  const awaitingUser = Boolean(snapshot.awaiting_user && clarifyQuestions.length > 0);
 
   const orderedBriefs = [...snapshot.briefs].sort((a, b) => {
     const rank = (s: string) => (s === "in_progress" || s === "awaiting_verification" ? 0 : s === "changes_requested" ? 1 : s === "pending" ? 2 : 3);
@@ -71,12 +99,12 @@ export function TeamCard({
   const echoesBrief = Boolean(
     latestSummary && snapshot.briefs.some((b) => latestSummary.toLowerCase().includes(b.title.toLowerCase())),
   );
-  const showLatestPost = Boolean(live && latestPost && latestSummary && !echoesBrief);
+  const showLatestPost = Boolean(live && !awaitingUser && latestPost && latestSummary && !echoesBrief);
 
-  // What you said to the team, oldest first, without the board addressing.
+  // Only show genuine user prompts/answers in right-aligned bubbles (never internal @worker directives).
   const asked = snapshot.posts
-    .filter((p) => p.author === "human")
-    .map((p) => p.text.replace(/^@director\s*/i, "").replace(/^Goal:\s*/i, "").trim())
+    .filter((p) => p.author === "human" && !isInternalSwarmDirective(p.text.replace(/^@director\s*/i, "").replace(/^Goal:\s*/i, "")))
+    .map((p) => p.text.replace(/^@director\s*/i, "").replace(/^Goal:\s*/i, "").split("\n\n[Locked Game Spec]")[0].trim())
     .filter(Boolean);
 
   const mentionedFiles = useMemo(() => {
@@ -91,68 +119,171 @@ export function TeamCard({
   const approxDurationSec = Math.max(4, (snapshot.posts.length || snapshot.briefs.length || 1) * 6);
   const stepSummaryCount = total > 0 ? `${done}/${total} steps` : `${snapshot.roster.length} agents`;
   const finalAssistantSummary = latestPost && latestPost.is_done
-    ? humanizeSwarmPost(latestPost.text).summary
+    ? cleanUserSummary(humanizeSwarmPost(latestPost.text).summary)
     : `All ${total} ${total === 1 ? "task" : "tasks"} finished and verified. Tell me what to build next.`;
+
+  const resolvedChoices = useMemo(() => {
+    const out: Record<string, string> = {};
+    for (const q of clarifyQuestions) {
+      out[q.id] = clarifyChoices[q.id] || q.options[0]?.id || "";
+    }
+    return out;
+  }, [clarifyChoices, clarifyQuestions]);
+
+  const relayAgents = useMemo<RelayAgent[]>(() => {
+    const workers = snapshot.roster.filter(
+      (m) => m.name !== snapshot.director && m.name !== "human" && m.name !== "owner",
+    );
+    const list = workers.length > 0 ? workers : snapshot.roster;
+    return list.slice(0, 5).map((m) => {
+      const act = snapshot.activity.find((a) => a.agent_id === m.name);
+      const ownedBriefs = snapshot.briefs.filter((b) => b.owner === m.name);
+      const hasRunning =
+        act?.state === "running_tool" ||
+        act?.state === "thinking" ||
+        act?.state === "retrying" ||
+        ownedBriefs.some((b) => b.status === "in_progress" || b.status === "awaiting_verification");
+      const allDone =
+        !live ||
+        act?.state === "done" ||
+        (ownedBriefs.length > 0 && ownedBriefs.every((b) => b.status === "verified"));
+      return {
+        id: m.name,
+        name: m.name,
+        role: m.role,
+        state: hasRunning ? "active" : allDone ? "done" : "idle",
+        avatar: (
+          <span className="rounded-sm ring-1 ring-surface">
+            <PixelNinja name={m.name} size={16} />
+          </span>
+        ),
+      };
+    });
+  }, [live, snapshot.activity, snapshot.briefs, snapshot.director, snapshot.roster]);
+
+  const liveActivity = useMemo<RelayLiveActivity | null>(() => {
+    if (!live) return null;
+    const active =
+      snapshot.activity.find((a) => a.state === "running_tool" || a.state === "thinking" || a.state === "retrying") ??
+      snapshot.activity[0];
+    if (active) {
+      return {
+        agent: active.agent_id,
+        tool: active.current_tool || undefined,
+        target: active.target_path_or_arg || undefined,
+        summary: active.last_action_summary || undefined,
+      };
+    }
+    if (running) {
+      return { agent: running.owner, summary: running.title };
+    }
+    return null;
+  }, [live, running, snapshot.activity]);
 
   return (
     <div className="flex flex-col gap-3" data-team-card>
-      {(asked.length ? asked : [snapshot.goal]).map((text, i) => (
-        <CollapsibleUserBubble key={i} text={text} />
+      {(asked.length ? asked : [snapshot.goal.split("\n\n[Locked Game Spec]")[0].trim()]).filter(Boolean).map((text, i) => (
+        <CollapsibleUserBubble key={i} text={text} onEditPrompt={onEditPrompt} />
       ))}
 
-      <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            aria-expanded={expanded}
-            onClick={() => setExpanded((v) => !v)}
-            className="inline-flex min-h-8 min-w-0 max-w-full cursor-pointer items-center gap-2 rounded-full border border-hairline bg-surface/80 px-3 py-1 text-left text-xs text-ink-2 outline-none transition hover:bg-board/70 hover:text-ink focus-visible:outline-2 focus-visible:outline-focus max-md:min-h-11"
-          >
-            {live ? (
-              <Spinner className="size-3 shrink-0 text-ink-2" />
-            ) : (
-              <Check className="size-3 shrink-0 text-dot-green" strokeWidth={2} aria-hidden />
-            )}
-            <span className="flex flex-none -space-x-1">
-              {snapshot.roster.slice(0, 3).map((m) => (
-                <span key={m.name} className="rounded-sm ring-1 ring-surface">
-                  <PixelNinja name={m.name} size={18} />
-                </span>
-              ))}
-            </span>
-            {live ? (
-              <TextShimmer className="min-w-0 truncate font-medium text-ink">
-                {running ? `Thinking · ${running.title}` : `Thinking · ${snapshot.roster.length} agents`}
-              </TextShimmer>
-            ) : (
-              <span className="truncate font-medium text-ink">
-                Worked for {formatWorkDuration(approxDurationSec)}
-              </span>
-            )}
-            <ChevronDown
-              className={`size-3.5 shrink-0 text-ink-3 duration-(--dur-swap) ease-(--ease-house) motion-safe:transition-transform ${expanded ? "rotate-0" : "-rotate-90"}`}
-              strokeWidth={1.75}
-              aria-hidden
+      {awaitingUser && (
+        <section
+          aria-label="Clarifying design questions"
+          data-clarify-card
+          className="classical-card flex flex-col gap-3 rounded-card border border-hairline bg-surface p-3.5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <h3 className="text-sm font-medium text-ink">Quick design check before building</h3>
+              <p className="text-xs text-ink-2">Pick your preferences or add a note — I’ll lock the game spec and start the team.</p>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-3">
+            {clarifyQuestions.map((q) => {
+              const selected = resolvedChoices[q.id] ?? "";
+              return (
+                <div key={q.id} className="flex flex-col gap-1.5">
+                  <div className="text-xs font-medium text-ink">
+                    <span className="text-ink-3">{q.header} · </span>
+                    <span>{q.question}</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {q.options.map((opt) => {
+                      const active = selected === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          aria-pressed={active}
+                          title={opt.description}
+                          onClick={() => setClarifyChoices((prev) => ({ ...prev, [q.id]: opt.id }))}
+                          className={`inline-flex min-h-8 cursor-pointer items-center rounded-full border px-2.5 py-1 text-left text-xs transition focus-visible:outline-2 focus-visible:outline-focus max-md:min-h-11 ${
+                            active
+                              ? "border-ink bg-ink text-surface"
+                              : "border-hairline bg-board/60 text-ink-2 hover:bg-board hover:text-ink"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <input
+              type="text"
+              value={clarifyCustom}
+              onChange={(e) => setClarifyCustom(e.target.value)}
+              placeholder="Optional custom twist or style note…"
+              aria-label="Optional custom note"
+              className="h-8 min-w-44 flex-1 rounded-md border border-hairline bg-board/60 px-2.5 text-xs text-ink placeholder:text-ink-3 focus:outline-2 focus:outline-focus max-md:h-11"
             />
-            <span className="inline-flex flex-none items-center gap-1 font-mono text-xs tabular-nums text-ink-3">
-              <Circle className="size-2.5 text-ink-3" strokeWidth={2} aria-hidden />
-              <span>{stepSummaryCount}</span>
-            </span>
-          </button>
+            <Button
+              type="button"
+              size="sm"
+              loading={clarifyBusy}
+              disabled={clarifyBusy || !onSubmitClarifyAnswers}
+              onClick={() => onSubmitClarifyAnswers?.(resolvedChoices, clarifyCustom)}
+              className="max-md:min-h-11"
+            >
+              Start Building
+            </Button>
+          </div>
+        </section>
+      )}
 
-          <Button
-            variant="ghost"
-            size="xs"
-            onClick={onOpen}
-            aria-label="Open swarm board"
-            className="h-7 px-2 text-xs text-blue hover:text-ink max-md:min-h-11"
-          >
-            Open board
-          </Button>
-        </div>
-
-        {expanded && (
-          <div className="ml-2 flex flex-col gap-2 border-l border-hairline pl-3.5">
+      {!awaitingUser && (
+        <HandoffRelay
+          agents={relayAgents}
+          live={live}
+          statusTitle={
+            live
+              ? (running ? `Thinking · ${running.title}` : `Thinking · ${snapshot.roster.length} agents`)
+              : `Worked for ${formatWorkDuration(approxDurationSec)}`
+          }
+          stepSummaryCount={stepSummaryCount}
+          liveActivity={liveActivity}
+          expanded={expanded}
+          onToggleExpand={() => setExpanded((v) => !v)}
+          onSelectAgent={(name) => (onWatchMember ? onWatchMember(name) : onOpen())}
+          headerAction={
+            <Button
+              variant="ghost"
+              size="xs"
+              onClick={onOpen}
+              aria-label="Open swarm board"
+              className="h-7 px-2 text-xs text-blue hover:text-ink max-md:min-h-11"
+            >
+              Open board
+            </Button>
+          }
+        >
+          <div className="ml-1 flex flex-col gap-2 border-l border-hairline pl-3">
             <div className="text-xs text-ink-3">
               Explored files, ran commands, edited files
             </div>
@@ -235,34 +366,39 @@ export function TeamCard({
               </div>
             )}
           </div>
-        )}
-      </div>
+        </HandoffRelay>
+      )}
 
       {toolAcquire && requests.map((p) => {
         const card = toolAcquire.acquire[p.seq];
         const phase = card?.state ?? "requested";
         const busy = card?.busy ?? false;
         return (
-          <section key={p.seq} data-chat-tool-request className="flex flex-col gap-2 rounded-card border border-hairline bg-surface px-3 py-2.5">
-            <p className="flex min-w-0 items-center gap-2 text-sm text-ink">
-              <PixelNinja name={p.author} size={20} />
-              <span className="font-medium">@{p.author}</span>
-              <span className="min-w-0 flex-1 truncate text-ink-2">{humanizeSwarmPost(p.text).summary}</span>
-              <span className="flex-none text-xs text-ink-3">{ACQUIRE_LABEL[phase]}</span>
-            </p>
+          <ApprovalGateCard
+            key={p.seq}
+            title={`@${p.author} requested a tool`}
+            subtitle={ACQUIRE_LABEL[phase]}
+            sourceAvatar={<PixelNinja name={p.author} size={20} />}
+            risk="medium"
+            dataAttr={{ "data-chat-tool-request": String(p.seq) }}
+            ariaLabel={`Tool request from @${p.author}`}
+            secondaryActions={
+              <div className="flex flex-wrap gap-2">
+                {phase === "building" ? (
+                  <Button size="xs" variant="outline" loading={busy} disabled={busy} onClick={() => void toolAcquire.runAcquire(p, "approve")}>Approve draft</Button>
+                ) : (
+                  <>
+                    <Button size="xs" variant="outline" loading={busy} disabled={busy} onClick={() => void toolAcquire.runAcquire(p, "install")}>Install from library</Button>
+                    <Button size="xs" variant="ghost" loading={busy} disabled={busy} onClick={() => void toolAcquire.runAcquire(p, "build")}>Build draft</Button>
+                  </>
+                )}
+                <Button size="xs" variant="ghost" loading={busy} disabled={busy} onClick={() => void toolAcquire.runAcquire(p, "reject")}>Decline</Button>
+              </div>
+            }
+          >
+            <p className="text-sm text-ink [overflow-wrap:anywhere]">{humanizeSwarmPost(p.text).summary}</p>
             {card?.error && <p role="alert" className="text-xs text-pill-pro-fg">{card.error}</p>}
-            <div className="flex flex-wrap gap-2">
-              {phase === "building" ? (
-                <Button size="xs" variant="outline" loading={busy} disabled={busy} onClick={() => void toolAcquire.runAcquire(p, "approve")}>Approve draft</Button>
-              ) : (
-                <>
-                  <Button size="xs" variant="outline" loading={busy} disabled={busy} onClick={() => void toolAcquire.runAcquire(p, "install")}>Install from library</Button>
-                  <Button size="xs" variant="ghost" loading={busy} disabled={busy} onClick={() => void toolAcquire.runAcquire(p, "build")}>Build draft</Button>
-                </>
-              )}
-              <Button size="xs" variant="ghost" loading={busy} disabled={busy} onClick={() => void toolAcquire.runAcquire(p, "reject")}>Decline</Button>
-            </div>
-          </section>
+          </ApprovalGateCard>
         );
       })}
 

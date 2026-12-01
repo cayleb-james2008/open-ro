@@ -11970,34 +11970,109 @@ fn swarm_runs() -> &'static SwarmRegistry {
 /// @mentions, which wakes the corresponding worker threads. Local desktop
 /// direction keeps worktree isolation for authors even though Antigravity's
 /// native default is a shared working copy.
+fn ensure_game_spec_and_contract(
+    project_dir: &std::path::Path,
+    goal: &str,
+    clarify_answers: Option<&Value>,
+) {
+    let openro_dir = project_dir.join(".openro");
+    let _ = std::fs::create_dir_all(&openro_dir);
+    let spec_path = openro_dir.join("game-spec.json");
+    if !spec_path.is_file() || clarify_answers.is_some() {
+        let spec = json!({
+            "schema": "openro-game-spec/v1",
+            "goal": goal,
+            "clarify_answers": clarify_answers.cloned().unwrap_or(Value::Null),
+            "quality_bars": [
+                "world-craft-bar",
+                "hero-forge-quality",
+                "polished-hud",
+                "anime-craft-bar"
+            ],
+        });
+        if let Ok(text) = serde_json::to_string_pretty(&spec) {
+            let _ = std::fs::write(&spec_path, format!("{text}\n"));
+        }
+    }
+    let contract_path = project_dir.join(".harness/contract.json");
+    if !contract_path.is_file() {
+        let init_args = json!({
+            "features": [
+                {
+                    "id": "F1_core_loop_and_server",
+                    "title": "Server/shared architecture, core gameplay loop, combat/collection, and economy balance",
+                    "verify_hint": "project_check, sandbox_playtest (0 errors), economy_sim balanced"
+                },
+                {
+                    "id": "F2_world_craft_and_assets",
+                    "title": "Zero-lollipop sculpted/layered world landmarks, lighting/atmosphere, forged 3D hero/props, and audio",
+                    "verify_hint": "world-craft-bar, hero-forge-quality, studio_verify_audio, visual_critique"
+                },
+                {
+                    "id": "F3_polished_responsive_hud",
+                    "title": "Polished anime-pop dark glass HUD responsive at both 1920x1080 and 844x390 with 0 overlaps",
+                    "verify_hint": "studio_verify_ui_craft, studio_verify_device (1920x1080 & 844x390), visual_critique"
+                },
+                {
+                    "id": "F4_live_studio_qa_and_hygiene",
+                    "title": "Live Studio playtest, publish_guard, monetization_audit, and visual self-critique pass",
+                    "verify_hint": "verifier_sweep_gate (5/5) + visual_critique passed=true score_10>=7"
+                }
+            ]
+        });
+        let _ = crate::contract::contract_init(project_dir, &init_args);
+    }
+}
+
 fn bind_teamwork_run(
     shared: &Arc<Shared>,
     task: &str,
     state: &mut crate::swarm_default::SwarmState,
     project_id: Option<&str>,
 ) {
-    let roles: Vec<Value> = state
-        .plan
-        .roster
-        .iter()
-        .filter(|m| m.role != crate::swarm_default::Role::Director)
-        .map(|m| {
-            let brief = state.plan.briefs.iter().find(|b| {
-                b.owner.eq_ignore_ascii_case(&m.name)
-            });
-            let text = brief.map(|b| {
-                format!(
-                    "Card {}: {} | owns: {} | must not touch: {} | done: {}",
-                    b.id,
-                    b.title,
-                    b.owns.join(", "),
-                    b.must_not_touch.join(", "),
-                    b.done_criteria
-                )
-            }).unwrap_or_else(|| format!("Standing role: {}", m.role.as_str()));
-            json!({ "name": m.name, "role": m.role.as_str(), "brief": text })
-        })
-        .collect();
+    let target_dir = project_id
+        .and_then(|s| resolve_project_dir(shared, s))
+        .or_else(|| shared.active_project_dir());
+    if state.plan.size == crate::swarm_default::TaskSize::FullStudio {
+        if let Some(ref dir) = target_dir {
+            ensure_game_spec_and_contract(dir, task, state.clarify_answers.as_ref());
+        }
+    }
+    let roles: Vec<Value> = if state.plan.size == crate::swarm_default::TaskSize::FullStudio {
+        vec![
+            json!({ "name": "researcher", "role": "researcher", "brief": "Study mechanics & market taste quickly (<=2 turns), record docs/mechanics.json + taste.dna.json, then hand off." }),
+            json!({ "name": "world", "role": "world", "brief": "Build cohesive 3D terrain/courtyard/landmarks, zero-lollipop multi-cluster trees, Lighting/Atmosphere, and compact MaxDistance <= 40 billboards (world-craft-bar)." }),
+            json!({ "name": "art", "role": "art", "brief": "Forge UI slices (`ui_kit_generate`), sculpted hero/prop `.mesh` assets (`asset_forge_autoproduce` / `blender_build_map`), and inspect images (`hero-forge-quality`)." }),
+            json!({ "name": "audio", "role": "audio", "brief": "Add looping BGM (`music_search`/`music_import`) + responsive SFX (`sfx_pack_*`/`audio_generate`) wired to actions (`studio_verify_audio`)." }),
+            json!({ "name": "ui", "role": "ui", "brief": "Build polished responsive HUD (`polished-hud`, `anime-craft-bar`) with `UIScale` verified cleanly at both 1920x1080 and 844x390." }),
+            json!({ "name": "systems", "role": "systems", "brief": "Implement --!strict server/client gameplay loops, remotes, combat/collection, progression, and balanced economy (`economy_sim`)." }),
+            json!({ "name": "builder", "role": "builder", "brief": "Integrate client input/VFX/camera feel, Rojo tree (`default.project.json`), and resolve cross-module gaps cleanly." }),
+            json!({ "name": "verifier", "role": "verifier", "brief": "Wait until tasks submit; verify via `sandbox_playtest`, `studio_verify_ui_craft`, `studio_verify_audio`, `studio_verify_device` (1920x1080 & 844x390), and `visual_critique`." }),
+        ]
+    } else {
+        state
+            .plan
+            .roster
+            .iter()
+            .filter(|m| m.role != crate::swarm_default::Role::Director)
+            .map(|m| {
+                let brief = state.plan.briefs.iter().find(|b| {
+                    b.owner.eq_ignore_ascii_case(&m.name)
+                });
+                let text = brief.map(|b| {
+                    format!(
+                        "Card {}: {} | owns: {} | must not touch: {} | done: {}",
+                        b.id,
+                        b.title,
+                        b.owns.join(", "),
+                        b.must_not_touch.join(", "),
+                        b.done_criteria
+                    )
+                }).unwrap_or_else(|| format!("Standing role: {}", m.role.as_str()));
+                json!({ "name": m.name, "role": m.role.as_str(), "brief": text })
+            })
+            .collect()
+    };
     let mut create = json!({ "goal": task, "roles": roles });
     if let Some(pid) = project_id.filter(|s| !s.trim().is_empty()) {
         create["project_id"] = json!(pid);
@@ -12019,22 +12094,36 @@ fn bind_teamwork_run(
         return;
     };
     state.team_run_id = Some(run_id.clone());
-    for brief in &state.plan.briefs {
-        let text = format!(
-            "@{} [brief] Card {}: {} | owns: {} | done: {}",
-            brief.owner,
-            brief.id,
-            brief.title,
-            brief.owns.join(", "),
-            brief.done_criteria
+    if state.plan.size == crate::swarm_default::TaskSize::FullStudio {
+        let kickoff = format!(
+            "@coordinator Kick off full-studio production for `{}` using `.openro/game-spec.json` and `.harness/contract.json`. Split parallel tasks cleanly across `world`, `art`, `audio`, `ui`, `systems`, and `builder` (never pile everything onto one worker, and never assign QA tasks to `verifier` before builders submit).",
+            task.lines().next().unwrap_or(task)
         );
         let _ = crate::teamwork::route(
             shared,
             "POST",
             &format!("/api/teamwork/{run_id}/post"),
-            json!({ "author": "director", "text": text }).to_string().as_bytes(),
+            json!({ "author": "director", "text": kickoff }).to_string().as_bytes(),
             true,
         );
+    } else {
+        for brief in &state.plan.briefs {
+            let text = format!(
+                "@{} [brief] Card {}: {} | owns: {} | done: {}",
+                brief.owner,
+                brief.id,
+                brief.title,
+                brief.owns.join(", "),
+                brief.done_criteria
+            );
+            let _ = crate::teamwork::route(
+                shared,
+                "POST",
+                &format!("/api/teamwork/{run_id}/post"),
+                json!({ "author": "director", "text": text }).to_string().as_bytes(),
+                true,
+            );
+        }
     }
     start_swarm_monitor(shared);
 }
@@ -12108,14 +12197,17 @@ fn start_swarm_monitor(shared: &Arc<Shared>) {
     let srv = Arc::clone(shared);
     std::thread::spawn(move || loop {
         std::thread::sleep(std::time::Duration::from_secs(3));
-        let mut guard = swarm_runs().lock().unwrap();
-        for state in guard.values_mut() {
-            if state.dissolved {
-                continue;
+        {
+            let mut guard = swarm_runs().lock().unwrap();
+            for state in guard.values_mut() {
+                if state.dissolved {
+                    continue;
+                }
+                mirror_teamwork_posts(&srv, state);
+                crate::swarm_default::monitor_tick(state);
             }
-            mirror_teamwork_posts(&srv, state);
-            crate::swarm_default::monitor_tick(state);
         }
+        let _ = srv.teamwork.recover_stalled_workers(&srv);
     });
 }
 
@@ -12169,8 +12261,8 @@ fn try_route_swarm_default(
     };
     if !matches!(
         action,
-        "plan" | "board" | "event" | "bounce" | "monitor-tick" | "dissolve" | "stream"
-            | "resume"
+        "plan" | "answer" | "board" | "event" | "bounce" | "monitor-tick" | "dissolve"
+            | "stream" | "resume"
     ) {
         return false;
     }
@@ -12210,6 +12302,12 @@ fn try_route_swarm_default(
                 respond_err(stream, "400 Bad Request", "missing non-empty string 'task'");
                 return true;
             };
+            let skip_clarify = body
+                .get("skip_clarify")
+                .or_else(|| body.get("skipClarify"))
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let provided_answers = body.get("answers").filter(|v| v.is_object());
             let mut state = match plan_to_state(plan_from_chat(task)) {
                 Ok(s) => s,
                 Err(e) => {
@@ -12217,28 +12315,53 @@ fn try_route_swarm_default(
                     return true;
                 }
             };
-            bind_teamwork_run(
-                shared,
-                task,
-                &mut state,
-                body.get("project_id").and_then(Value::as_str),
-            );
+            let proj_arg = body
+                .get("project_id")
+                .or_else(|| body.get("projectId"))
+                .and_then(Value::as_str);
+            if let Some(ans) = provided_answers {
+                state.clarifying_questions = crate::swarm_default::build_clarifying_questions(task);
+                let enriched = crate::swarm_default::apply_clarify_answers(&mut state, ans, None);
+                bind_teamwork_run(shared, &enriched, &mut state, proj_arg);
+            } else if !skip_clarify && crate::swarm_default::needs_clarifying_questions(task) {
+                let qs = crate::swarm_default::build_clarifying_questions(task);
+                let summary_lines: Vec<String> = qs
+                    .iter()
+                    .enumerate()
+                    .map(|(i, q)| format!("{}. {} — {}", i + 1, q.header, q.question))
+                    .collect();
+                state.awaiting_user = true;
+                state.clarifying_questions = qs;
+                let _ = apply_board_event(
+                    &mut state,
+                    BoardEvent::Post {
+                        author: "director".to_string(),
+                        text: format!(
+                            "@human [clarify] Quick 4-question design check before I build:\n{}",
+                            summary_lines.join("\n")
+                        ),
+                    },
+                );
+            } else {
+                bind_teamwork_run(shared, task, &mut state, proj_arg);
+            }
             let id = format!("sw-{}", SWARM_RUN_SEQ.fetch_add(1, Ordering::Relaxed));
             state.id = Some(id.clone());
-            state.project_id = body.get("project_id").or_else(|| body.get("projectId"))
-                .and_then(Value::as_str).map(str::to_string)
+            state.project_id = proj_arg.map(str::to_string)
                 .or_else(|| shared.active_project_dir().and_then(|d| d.file_name().map(|n| n.to_string_lossy().into_owned())));
             let now_ms = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
             state.saved_at_ms = now_ms;
-            let persist_dir = body.get("project_id").or_else(|| body.get("projectId"))
-                .and_then(Value::as_str).and_then(|s| resolve_project_dir(shared, s))
+            let persist_dir = proj_arg
+                .and_then(|s| resolve_project_dir(shared, s))
                 .or_else(|| shared.active_project_dir());
             if let Some(d) = &persist_dir {
                 let _ = crate::swarm_default::save_swarm_run(d, &state);
             }
             let snapshot = board_snapshot(&state);
             let team_run_id = state.team_run_id.clone();
+            let awaiting_user = state.awaiting_user;
+            let clarifying_questions = state.clarifying_questions.clone();
             if runs.lock().unwrap().insert(id.clone(), state).is_some() {
                 respond_err(stream, "500 Internal Server Error", "run id collision");
                 return true;
@@ -12248,9 +12371,69 @@ fn try_route_swarm_default(
             respond_json(stream, "200 OK", &json!({
                 "ok": true,
                 "id": id,
+                "awaiting_user": awaiting_user,
+                "clarifying_questions": clarifying_questions,
                 "board": snapshot,
                 "team_run_id": team_run_id,
                 "open_board": format!("/?tab=swarm&id={id}"),
+            }));
+        }
+        "answer" => {
+            if req.method != "POST" {
+                respond_err(stream, "405 Method Not Allowed", "use POST for /answer");
+                return true;
+            }
+            let id_owned = body
+                .get("id")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .or_else(|| query_param(query, "id").map(str::to_string));
+            let Some(id) = id_owned.as_deref() else {
+                respond_err(stream, "400 Bad Request", "missing non-empty 'id'");
+                return true;
+            };
+            let mut guard = runs.lock().unwrap();
+            let Some(state) = guard.get_mut(id) else {
+                if is_stale_swarm_id(id) {
+                    swarm_absent_response(stream, "answer", id);
+                } else {
+                    respond_err(stream, "404 Not Found", "unknown swarm run");
+                }
+                return true;
+            };
+            let answers = body.get("answers").cloned().unwrap_or_else(|| json!({}));
+            let free_text = body.get("text").and_then(Value::as_str);
+            let enriched = crate::swarm_default::apply_clarify_answers(state, &answers, free_text);
+            let proj_arg = body
+                .get("project_id")
+                .or_else(|| body.get("projectId"))
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .or_else(|| state.project_id.clone());
+            if state.team_run_id.is_none() {
+                bind_teamwork_run(shared, &enriched, state, proj_arg.as_deref());
+            } else {
+                forward_to_teamwork(shared, state, &enriched);
+            }
+            let persist_dir = proj_arg
+                .as_deref()
+                .and_then(|s| resolve_project_dir(shared, s))
+                .or_else(|| shared.active_project_dir());
+            if let Some(d) = &persist_dir {
+                let _ = crate::swarm_default::save_swarm_run(d, state);
+            }
+            let chat_id = body.get("chat_id").or_else(|| body.get("chatId")).and_then(Value::as_str);
+            if let Some(t) = free_text.map(str::trim).filter(|s| !s.is_empty()) {
+                shared.append_swarm_chat_message(id, chat_id, t);
+            }
+            respond_json(stream, "200 OK", &json!({
+                "ok": true,
+                "id": id,
+                "awaiting_user": state.awaiting_user,
+                "team_run_id": state.team_run_id,
+                "board": board_snapshot(state),
             }));
         }
         "board" => {
@@ -12364,6 +12547,26 @@ fn try_route_swarm_default(
                         }
                         _ => (None, None),
                     };
+                    if state.awaiting_user {
+                        if let Some(text) = user_msg.clone() {
+                            let enriched = crate::swarm_default::apply_clarify_answers(state, &json!({}), Some(&text));
+                            let proj_arg = state.project_id.clone();
+                            if state.team_run_id.is_none() {
+                                bind_teamwork_run(shared, &enriched, state, proj_arg.as_deref());
+                            } else {
+                                forward_to_teamwork(shared, state, &enriched);
+                            }
+                            persist(state);
+                            shared.append_swarm_chat_message(id, chat_id.as_deref(), &text);
+                            respond_json(stream, "200 OK", &json!({
+                                "ok": true,
+                                "resumed_from_clarify": true,
+                                "team_run_id": state.team_run_id,
+                                "board": board_snapshot(state),
+                            }));
+                            return true;
+                        }
+                    }
                     match apply_board_event(state, event) {
                         Ok(post) => {
                             persist(state);

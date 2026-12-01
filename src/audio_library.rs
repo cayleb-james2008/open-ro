@@ -1341,6 +1341,20 @@ fn walk_local_import_dir(
 }
 
 /// Search across installed CC0/local SFX packs by filename, path, tags, or pack name.
+fn sfx_term_synonyms(term: &str) -> &'static [&'static str] {
+    match term {
+        "slash" | "katana" => &["sword", "blade", "swing", "whoosh", "swoosh", "cut", "knife"],
+        "crystal" | "gem" | "shard" => &["chime", "glass", "shatter", "bell", "magic", "sparkle"],
+        "dash" | "dodge" => &["whoosh", "woosh", "wind", "zip", "boost", "swipe"],
+        "hit" | "impact" => &["punch", "thud", "clang", "clash", "bash", "metal"],
+        "coin" | "gold" => &["pickup", "chime", "jingle", "cash", "bell"],
+        "egg" | "hatch" => &["crack", "pop", "open", "chime"],
+        "jump" => &["bounce", "hop", "spring"],
+        "explosion" | "blast" => &["boom", "bang", "explode"],
+        _ => &[],
+    }
+}
+
 pub fn search_sfx_packs(
     data_dir: &Path,
     query: &str,
@@ -1439,6 +1453,16 @@ pub fn search_sfx_packs(
                     } else if pack_name_low.contains(term.as_str()) || pack_id.contains(term.as_str())
                     {
                         term_score = 15;
+                    } else {
+                        for syn in sfx_term_synonyms(term.as_str()) {
+                            if fname_low.contains(syn)
+                                || rel_low.contains(syn)
+                                || clip_tags.iter().any(|t| t == syn || t.contains(syn))
+                            {
+                                term_score = 25;
+                                break;
+                            }
+                        }
                     }
                     if term_score == 0 {
                         all_matched = false;

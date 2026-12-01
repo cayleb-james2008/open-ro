@@ -156,6 +156,27 @@ pub struct DissolutionSummary {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClarifyOption {
+    pub id: String,
+    pub label: String,
+    pub description: String,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClarifyQuestion {
+    pub id: String,
+    pub header: String,
+    pub question: String,
+    pub options: Vec<ClarifyOption>,
+    #[serde(default = "default_true")]
+    pub allow_custom: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SwarmState {
     pub plan: SwarmPlan,
     pub log: Vec<PublicPost>,
@@ -181,6 +202,13 @@ pub struct SwarmState {
     /// v1.52.0 — ms timestamp supplied by the caller when the snapshot was written.
     #[serde(default)]
     pub saved_at_ms: u64,
+    /// v1.53.0 — barebones-prompt intake gate awaiting user answers before spawning workers.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub awaiting_user: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clarifying_questions: Vec<ClarifyQuestion>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clarify_answers: Option<serde_json::Value>,
 }
 
 impl Default for SwarmState {
@@ -204,6 +232,9 @@ impl Default for SwarmState {
             id: None,
             project_id: None,
             saved_at_ms: 0,
+            awaiting_user: false,
+            clarifying_questions: Vec::new(),
+            clarify_answers: None,
         }
     }
 }
@@ -283,6 +314,12 @@ pub struct BoardSnapshot {
     /// Live per-agent tool-level activity, mirrored from the bound Teamwork run.
     #[serde(default)]
     pub activity: Vec<AgentActivity>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub awaiting_user: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clarifying_questions: Vec<ClarifyQuestion>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clarify_answers: Option<serde_json::Value>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -487,17 +524,188 @@ fn category_hits(task: &str, words: &[&str]) -> bool {
 
 /// Deterministic sizing; no clock, no randomness, no network.
 pub fn classify_size(task: &str) -> TaskSize {
+    let scoped_fix = category_hits(task, &["fix", "typo", "bug", "patch", "rename", "tweak", "small fix"])
+        && !category_hits(task, &["full game", "entire game", "whole game", "from scratch", "build a game"]);
     let monetization = category_hits(task, &["monetiz", "store", "shop", "iap", "ads", "revenue", "price", "pack", "currency", "coin"]);
     let marketing = category_hits(task, &["growth", "market", "social", "seo", "launch", "acquisition", "discord"]);
-    let design = category_hits(task, &["design", "ui", "art", "sprite", "icon", "theme", "layout", "color"]);
-    let systems = category_hits(task, &["system", "script", "luau", "backend", "server", "api", "database", "save", "combat", "inventory"]);
-    let broad = category_hits(task, &["full game", "entire game", "whole game", "from scratch", "build a game", "build me a", "complete game", "platform", "multi"]);
+    let design = category_hits(task, &["design", "ui", "art", "sprite", "icon", "theme", "layout", "color", "hud"]);
+    let systems = category_hits(task, &["system", "script", "luau", "backend", "server", "api", "database", "save", "combat", "inventory", "katana", "sword", "battle", "slash", "dash", "combo", "arena", "egg", "crystal", "ability", "weapon"]);
+    let broad = category_hits(task, &[
+        "full game", "entire game", "whole game", "from scratch", "build a game",
+        "build me a", "complete game", "platform", "multi",
+        "game", "arena", "simulator", "tycoon", "obby", "battler", "rpg", "survival",
+        "tower defense", "make a ", "create a ",
+    ]);
     let domains = [monetization, marketing, design, systems].iter().filter(|b| **b).count();
-    if broad || domains >= 2 {
+    if (!scoped_fix && (broad || domains >= 2)) || domains >= 3 {
         TaskSize::FullStudio
     } else {
         TaskSize::SmallScopedFix
     }
+}
+
+/// True when a full-game request is short/barebones and benefits from 3–5 quick
+/// clarifying questions before locking the spec & launching the worker swarm.
+pub fn needs_clarifying_questions(task: &str) -> bool {
+    let trimmed = task.trim();
+    if trimmed.is_empty() || classify_size(trimmed) != TaskSize::FullStudio {
+        return false;
+    }
+    let low = trimmed.to_ascii_lowercase();
+    if low.contains("[locked game spec]") || low.contains("visual style:") || low.contains("clarif") {
+        return false;
+    }
+    // Detailed multi-line specs (>= 320 chars or >= 4 explicit sections) skip straight to build.
+    let newline_sections = trimmed.lines().filter(|l| !l.trim().is_empty()).count();
+    trimmed.len() < 320 && newline_sections < 4
+}
+
+/// Build 4 crisp, clickable clarifying questions tailored to a barebones game prompt.
+pub fn build_clarifying_questions(task: &str) -> Vec<ClarifyQuestion> {
+    let low = task.to_ascii_lowercase();
+    let is_combat = category_hits(&low, &["katana", "sword", "arena", "combat", "battle", "fight", "dash", "boss", "pvp"]);
+    let is_collector = category_hits(&low, &["egg", "pet", "hatch", "card", "collect", "gacha", "steal", "spirit", "unit"]);
+
+    let loop_q = if is_combat {
+        ClarifyQuestion {
+            id: "core_loop".into(),
+            header: "Core Loop".into(),
+            question: "What makes the core combat & scoring loop stand out?".into(),
+            allow_custom: true,
+            options: vec![
+                ClarifyOption { id: "combo_extraction".into(), label: "Combo + Crystal Bounty (Recommended)".into(), description: "Chain dash-slashes for multiplier streaks, shatter crystals for shards, and bank bounties before getting KO'd.".into() },
+                ClarifyOption { id: "koth_zones".into(), label: "Dynamic Shrine Control".into(), description: "Hold rotating high-ground shrine rings while deflecting rivals and farming crystal spawns.".into() },
+                ClarifyOption { id: "boss_pvpve".into(), label: "PvPvE Boss Waves".into(), description: "Fight rival players while racing to land final hits on periodic sky guardian bosses.".into() },
+            ],
+        }
+    } else if is_collector {
+        ClarifyQuestion {
+            id: "core_loop".into(),
+            header: "Core Loop".into(),
+            question: "How should players earn, collect, and risk rewards?".into(),
+            allow_custom: true,
+            options: vec![
+                ClarifyOption { id: "steal_extract".into(), label: "Break, Fuse & Raid (Recommended)".into(), description: "Break rare spawns, display them on your shrine pedestals for passive income, and raid rival bases.".into() },
+                ClarifyOption { id: "dungeon_waves".into(), label: "Expedition Waves".into(), description: "Use collected companions in timed wave trials to unlock higher-tier realms.".into() },
+                ClarifyOption { id: "cozy_tycoon".into(), label: "Relaxed Showcase Progression".into(), description: "Focus on hatching, fusing rarities, and upgrading your base safely without PvP raids.".into() },
+            ],
+        }
+    } else {
+        ClarifyQuestion {
+            id: "core_loop".into(),
+            header: "Core Loop".into(),
+            question: "What should drive moment-to-moment excitement in the core loop?".into(),
+            allow_custom: true,
+            options: vec![
+                ClarifyOption { id: "fast_action".into(), label: "Fast Skill + High-Risk Rewards (Recommended)".into(), description: "Snappy movement/abilities, escalating streaks, and clear landmark objectives.".into() },
+                ClarifyOption { id: "coop_boss".into(), label: "Co-op Objectives & Bosses".into(), description: "Team up against timed arena threats and shared world events.".into() },
+                ClarifyOption { id: "builder_tycoon".into(), label: "Upgrade & Unlock Loop".into(), description: "Steady resource gathering, base upgrades, and new zone unlocks.".into() },
+            ],
+        }
+    };
+
+    vec![
+        ClarifyQuestion {
+            id: "theme_art".into(),
+            header: "Visual Style".into(),
+            question: "Which visual art direction and color palette should lead the world & HUD?".into(),
+            allow_custom: true,
+            options: vec![
+                ClarifyOption { id: "sunlit_anime".into(), label: "Sunlit Anime Shrine (Recommended)".into(), description: "Warm golden-hour sky, cel-inspired colors, crisp dark-glass + gold anime HUD, sculpted cherry/cypress foliage.".into() },
+                ClarifyOption { id: "cyber_neon".into(), label: "Neon Cyber Dojo".into(), description: "Dusk twilight sky, cyan/magenta energy arcs, sleek dark tactical HUD, glowing stone pillars.".into() },
+                ClarifyOption { id: "arcane_fantasy".into(), label: "Arcane Jade Sanctum".into(), description: "Emerald stone ruins, warm lantern pools, carved obsidian & gold HUD plates.".into() },
+            ],
+        },
+        loop_q,
+        ClarifyQuestion {
+            id: "progression".into(),
+            header: "Progression".into(),
+            question: "How should progression and monetization feel?".into(),
+            allow_custom: true,
+            options: vec![
+                ClarifyOption { id: "f2p_fair".into(), label: "100% Earnable F2P + Cosmetics (Recommended)".into(), description: "Everything gameplay-critical is earned in-game; optional VIP/cosmetic passes stay strictly non-P2W.".into() },
+                ClarifyOption { id: "rebirth_tiers".into(), label: "Rebirth Multipliers & Unlock Tiers".into(), description: "Rebirth resets currency for permanent power tiers, new blades/auras, and prestige badges.".into() },
+                ClarifyOption { id: "pure_arena".into(), label: "Pure Skill Match Unlocks".into(), description: "Minimal grind; unlock visual finishers, titles, and stances through streaks.".into() },
+            ],
+        },
+        ClarifyQuestion {
+            id: "world_atmosphere".into(),
+            header: "World & Landmarks".into(),
+            question: "What focal landmarks and verticality should anchor the map?".into(),
+            allow_custom: true,
+            options: vec![
+                ClarifyOption { id: "tiered_islands".into(), label: "Multi-Tier Bridges & Torii Plaza (Recommended)".into(), description: "Central stepped courtyard with 2-pillar Torii gates, glowing shrine bridges, jump wind-currents, and sculpted trees.".into() },
+                ClarifyOption { id: "colosseum".into(), label: "Sunken Colosseum & Rim Pillars".into(), description: "Tiered stone arena bowl with elevated dueling perches and ancient broken arches.".into() },
+                ClarifyOption { id: "pagoda_sanctum".into(), label: "Pagoda Courtyard & Crystal Falls".into(), description: "Layered rooftop platforms, waterfall cliffs, and lantern-lit training paths.".into() },
+            ],
+        },
+    ]
+}
+
+/// Apply the user's clarifying answers (structured selections + optional freeform
+/// text), lock the enriched goal on the board, and return the enriched goal string.
+pub fn apply_clarify_answers(state: &mut SwarmState, answers: &serde_json::Value, free_text: Option<&str>) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    let mut human_summary: Vec<String> = Vec::new();
+
+    if let Some(obj) = answers.as_object() {
+        for q in &state.clarifying_questions {
+            if let Some(val) = obj.get(&q.id) {
+                let chosen_raw = val.as_str().map(str::trim).filter(|s| !s.is_empty());
+                if let Some(chosen) = chosen_raw {
+                    let resolved = q
+                        .options
+                        .iter()
+                        .find(|o| o.id == chosen || o.label.eq_ignore_ascii_case(chosen))
+                        .map(|o| format!("{} — {}", o.label, o.description))
+                        .unwrap_or_else(|| chosen.to_string());
+                    lines.push(format!("- {}: {}", q.header, resolved));
+                    human_summary.push(format!("{}: {}", q.header, chosen));
+                }
+            }
+        }
+        for (k, v) in obj {
+            if state.clarifying_questions.iter().any(|q| &q.id == k) {
+                continue;
+            }
+            if let Some(s) = v.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                lines.push(format!("- {}: {}", k, s));
+                human_summary.push(format!("{}: {}", k, s));
+            }
+        }
+    }
+    if let Some(extra) = free_text
+        .map(str::trim)
+        .map(|s| s.strip_prefix("@director").map(str::trim).unwrap_or(s))
+        .filter(|s| !s.is_empty())
+    {
+        lines.push(format!("- Additional user direction: {extra}"));
+        human_summary.push(extra.to_string());
+    }
+    if lines.is_empty() {
+        for q in &state.clarifying_questions {
+            if let Some(first) = q.options.first() {
+                lines.push(format!("- {}: {} — {}", q.header, first.label, first.description));
+                human_summary.push(format!("{}: {}", q.header, first.label));
+            }
+        }
+    }
+
+    let base_goal = state.plan.goal.trim().to_string();
+    let enriched = format!(
+        "{base_goal}\n\n[Locked Game Spec]\n{}\n\nNon-negotiable bar: Zero-lollipop sculpted/layered foliage & landmarks, textured terrain & Lighting/Atmosphere, non-overlapping proximity billboards (MaxDistance <= 40), polished dark-glass/gold HUD verified at both 1920x1080 and 844x390 via studio_verify_device + visual_critique.",
+        lines.join("\n")
+    );
+    state.awaiting_user = false;
+    state.clarify_answers = Some(answers.clone());
+    state.plan = plan_from_chat(&enriched);
+    let post_text = if human_summary.is_empty() {
+        "Confirmed defaults — start building.".to_string()
+    } else {
+        human_summary.join(" · ")
+    };
+    append_post(state, "human", PostKind::Post, &post_text, None);
+    enriched
 }
 
 fn find_member<'a>(plan: &'a SwarmPlan, name: &str) -> Option<&'a Member> {
@@ -555,7 +763,7 @@ pub fn plan_from_chat(task: &str) -> SwarmPlan {
         TaskSize::SmallScopedFix => {
             let owns = {
                 let p = extract_paths(&goal);
-                if p.is_empty() { vec![slug(&goal)] } else { p }
+                if p.is_empty() { vec!["src/".to_string()] } else { p }
             };
             let briefs = vec![new_brief(
                 "t1",
@@ -618,6 +826,9 @@ pub fn plan_to_state(plan: SwarmPlan) -> Result<SwarmState, SwarmError> {
         id: None,
         project_id: None,
         saved_at_ms: 0,
+        awaiting_user: false,
+        clarifying_questions: Vec::new(),
+        clarify_answers: None,
     };
     let goal = state.plan.goal.clone();
     let director = state.plan.director.clone();
@@ -952,6 +1163,9 @@ pub fn board_snapshot(state: &SwarmState) -> BoardSnapshot {
         dissolved: state.dissolved,
         dissolution: state.dissolution.clone(),
         activity: state.activity.clone(),
+        awaiting_user: state.awaiting_user,
+        clarifying_questions: state.clarifying_questions.clone(),
+        clarify_answers: state.clarify_answers.clone(),
     }
 }
 

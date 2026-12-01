@@ -24,7 +24,8 @@ use std::time::{Duration, Instant};
 pub const MAX_TEAMWORK_SSE_CLIENTS: usize = 32;
 const MAX_SSE_RING: usize = 256;
 const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(15);
-const DEFAULT_MAX_CONCURRENCY: usize = 2;
+const DEFAULT_MAX_CONCURRENCY: usize = 4;
+const STALLED_WORKER_TIMEOUT_MS: u64 = 240_000;
 const MAX_AGENT_STEPS_PER_WAKE: usize = 24;
 const MAX_TRANSIENT_MODEL_RETRIES: usize = 2;
 /// Bounded store-refresh attempts for a rejected saved OpenCode credential.
@@ -36,9 +37,9 @@ const TEAMWORK_READ_FILE_MAX_BYTES: usize = 8 * 1024;
 const MAX_TURN_TOOL_RESULT_BYTES: usize = 28 * 1024;
 const READ_ONLY_SPIN_THRESHOLD: usize = 3;
 const DUPLICATE_READ_WINDOW_TURNS: u64 = 6;
-const HISTORY_TOOL_RESULT_BUDGET_BYTES: usize = 56 * 1024;
+const HISTORY_TOOL_RESULT_BUDGET_BYTES: usize = 64 * 1024;
 const HISTORY_RETAIN_TURNS: usize = 8;
-const HISTORY_TOTAL_PROMPT_BUDGET_BYTES: usize = 76 * 1024;
+const HISTORY_TOTAL_PROMPT_BUDGET_BYTES: usize = 112 * 1024;
 const MAX_FILE_BYTES: usize = 1_048_576;
 
 const DEFAULT_ROLES: [&str; 4] = ["researcher", "builder", "art", "verifier"];
@@ -1530,6 +1531,75 @@ impl TeamworkManager {
 
     pub fn studio_lease(&self) -> Option<StudioLeaseInfo> {
         self.studio_lease.current()
+    }
+
+    /// Detect any agent stuck in `Working` beyond `STALLED_WORKER_TIMEOUT_MS`
+    /// without advancing its active tool/turn, cancel that generation, and spawn
+    /// a fresh worker generation so a hung step never wedges the whole swarm.
+    pub fn recover_stalled_workers(self: &Arc<Self>, shared: &Arc<Shared>) -> usize {
+        let handles: Vec<Arc<RunHandle>> = self.runs.lock().unwrap().values().cloned().collect();
+        let now = now_ms();
+        let mut recovered = 0usize;
+        for handle in handles {
+            let mut to_respawn: Vec<(String, u64)> = Vec::new();
+            {
+                let mut st = handle.state.lock().unwrap();
+                if st.status != RunStatus::Running || st.stop_requested {
+                    continue;
+                }
+                let mut stalled_names: Vec<(String, String, u64)> = Vec::new();
+                for a in &st.roster {
+                    if a.killed || a.state != AgentWorkState::Working || a.current_started_ms == 0 {
+                        continue;
+                    }
+                    let elapsed = now.saturating_sub(a.current_started_ms);
+                    if elapsed >= STALLED_WORKER_TIMEOUT_MS {
+                        stalled_names.push((a.name.clone(), a.current_tool.clone(), elapsed));
+                    }
+                }
+                for (name, tool, elapsed) in stalled_names {
+                    let Some(idx) = st.agent_index(&name) else { continue };
+                    st.roster[idx].generation += 1;
+                    let new_gen = st.roster[idx].generation;
+                    st.roster[idx].state = AgentWorkState::Retrying;
+                    let secs = elapsed / 1000;
+                    let tool_label = if tool.is_empty() { "model_turn" } else { tool.as_str() };
+                    let msg = format!(
+                        "{name} stalled in {tool_label} for {secs}s (> {}s cap); auto-restarting generation {new_gen}",
+                        STALLED_WORKER_TIMEOUT_MS / 1000
+                    );
+                    st.roster[idx].last_error = Some(msg.clone());
+                    st.roster[idx].current_tool.clear();
+                    st.roster[idx].current_target.clear();
+                    st.roster[idx].current_summary.clear();
+                    st.roster[idx].current_started_ms = 0;
+                    st.roster[idx].active_model_call = None;
+                    let turn = st.roster[idx].turns;
+                    st.append_trace(
+                        &name,
+                        turn,
+                        "stall_recovery",
+                        &msg,
+                        json!({ "tool": tool_label, "elapsed_ms": elapsed, "generation": new_gen }),
+                    );
+                    let _ = st.append_board(
+                        "system",
+                        BoardKind::Post,
+                        &format!("@{name} @coordinator [stall_recovery] {msg}. Resume or skip the hung step with a lighter fallback."),
+                        None,
+                    );
+                    to_respawn.push((name, new_gen));
+                    recovered += 1;
+                }
+            }
+            if !to_respawn.is_empty() {
+                handle.notify_all();
+                for (name, new_gen) in to_respawn {
+                    spawn_worker(shared, self, &handle, name, new_gen);
+                }
+            }
+        }
+        recovered
     }
 
     pub fn shutdown(&self) {
@@ -3589,9 +3659,17 @@ fn run_agent_wake_cycle(
                 }
                 let mut st = handle.state.lock().unwrap();
                 if let Some(idx) = st.agent_index(agent_name) {
+                    let size_hint = if reply.len() > 14_000 {
+                        format!(
+                            " Your {} byte batch was too large and broke JSON syntax — emit ONLY 1-2 small file writes per turn (<= 14 KiB total).",
+                            reply.len()
+                        )
+                    } else {
+                        String::new()
+                    };
                     st.roster[idx].messages.push(json!({
                         "role": "user",
-                        "content": format!("Step parse error: {e}. Reply with ONE JSON object: {{\"tool\":\"...\",\"args\":{{...}}}} or {{\"done\":true,\"summary\":\"...\"}}.")
+                        "content": format!("Step parse error: {e}.{size_hint} Reply with ONE compact JSON object: {{\"tool\":\"...\",\"args\":{{...}}}} or {{\"done\":true,\"summary\":\"...\"}}.")
                     }));
                 }
                 continue;
@@ -3680,7 +3758,23 @@ fn run_agent_wake_cycle(
                             .iter()
                             .any(|(_, p, s, e)| p == &path && *s == start_line && *e == end_line)
                         {
-                            dup_read_in_turn = Some((path.clone(), start_line, end_line));
+                            // Only flag duplicate read if the earlier read is STILL visible
+                            // uncompacted in history — never trap an agent whose prior read
+                            // was already compacted out (#261).
+                            let still_in_history = {
+                                let st = handle.state.lock().unwrap();
+                                st.agent_index(agent_name).is_some_and(|idx| {
+                                    st.roster[idx].messages.iter().any(|m| {
+                                        let Some(raw) = m.get("content").and_then(Value::as_str) else { return false };
+                                        !raw.starts_with("[compacted ")
+                                            && raw.contains("tool_result (project_read_file):")
+                                            && raw.contains(&path)
+                                    })
+                                })
+                            };
+                            if still_in_history {
+                                dup_read_in_turn = Some((path.clone(), start_line, end_line));
+                            }
                         }
                         recent_reads.push_back((turn_num, path, start_line, end_line));
                     }
@@ -3898,8 +3992,9 @@ macro_rules! worker_shared_rules {
             taste_first_pass_rules!(),
             "Follow Study -> Build -> Check -> Refine: check `study_status`/`unknowns_list`/`contract_get`, inspect OSS packs with `skills_search`/`skills_read`, record verified behavior with `evidence_record`/`unknown_add`/`unknown_update` (capping guesswork), cite `ev_*` IDs in `docs/mechanics.json` (`mechanics_check`), build, check (`project_check`/`project_playtest`/`project_inspect_image`, pass `\"force\":true` to bypass `KeptChecks`), and refine.\n",
             "Studio-Native First & Open-Cloud-First Low-Host-Tax Dev Default: default to Open Cloud (`opencloud_luau_execute`, `assets_upload`, `project_publish`) + lightweight local CLI checks (`project_check`, `project_build`, `sandbox_playtest`); launch heavy local Studio/Sober strictly on-demand for visual captures (`studio_verify_ui_craft`, `studio_verify_device`, `studio_verify_audio`). Push native Luau/ScreenGui/instances into live Roblox Studio via MCP/Rojo sync (`project_sync`, `project_scene_mutate`, `gui_compile`); use `studio_cua_*` for native Studio UI outside MCP; use local-hardware adapters (`chatgpt-browser-cli`, `blender-cycles-cli`, `rust-synth-builtin`, `adapter_invoke`) for asset generation Studio cannot do natively.\n",
-            "Use `project_files`, `project_read_file`, `project_grep`, `project_write_file`, `project_edit_file`, `project_delete_file`, `project_update_manifest`, `project_scene_get`, `project_scene_mutate`, `gui_save`, `gui_compile`, `luau_check`, `project_symbols`, `project_typecheck`, `project_format`, `project_check`, `project_run_lune`, `sandbox_playtest`, `project_build`, `project_sync`, `project_sync_pull`, `project_playtest`, `studio_cua_screenshot`, `studio_cua_mouse`, `studio_cua_keyboard`, `studio_cua_window`, `studio_stage_content`, `studio_verify_device`, `studio_verify_audio`, `studio_verify_ui_craft`, `research_roblox_game`, `teardown_game`, `teardown_get`, `teardown_screenshot`, `teardown_spec`, `teardown_play_live`, `teardown_youtube_frames`, `market_taste_snapshot`, `market_taste_refresh`, `economy_sim`, `monetization_audit`, `publish_guard`, `project_dependencies`, `project_snapshot`, `contract_init`, `contract_get`, `contract_verify_update`, `project_inspect_image`, `skills_search`, `skills_read`, `web_search`, `web_fetch`, `evidence_record`, `evidence_list`, `unknown_add`, `unknown_update`, `unknowns_list`, `mechanics_check`, `study_status`, `reference_search`, `reference_select`, `art_generate`, `art_approve`, `image_process`, `art_pack_card`, `ui_kit_presets`, `ui_kit_generate`, `sheet_from_art`, `sheet_validate`, `asset_forge_autoproduce`, `mesh_generate`, `blender_generate`, `blender_build_map`, `audio_generate`, `sfx_pack_list`, `sfx_pack_install`, `sfx_pack_search`, `sfx_pack_use`, `music_search`, `music_import`, `adapter_list`, `adapter_invoke`, `opencloud_status`, `opencloud_luau_execute`, `creator_hub_status`, `creator_hub_setup`, `creator_hub_configure`, `assets_authorise`, `assets_codegen`, `assets_upload`, `assets_moderation_poll`, `products_sync`, `products_codegen`, `project_publish`, `universe_get`, `universe_set`, `liveops_datastore_list`, `liveops_datastore_get`, `liveops_datastore_set`, `liveops_messaging_publish`, `liveops_remote_config_push`, `liveops_telemetry_codegen`, `liveops_telemetry_sync`, `liveops_telemetry_summary`.\n",
-            "Live Studio CUA & Bridge signatures: `studio_cua_screenshot {\"label\":\"viewport\"}`, `studio_cua_mouse {\"action\":\"click|double_click|right_click|move|drag|scroll\",\"x\":0.5,\"y\":0.5,\"to_x\":0.7,\"to_y\":0.7,\"normalized\":true}`, `studio_cua_keyboard {\"hotkey\":[\"ctrl\",\"s\"]}`, `studio_cua_window {\"action\":\"status|launch|attach|transfer|stop|pause|resume\",\"place_file\":\"...?\"}`, `studio_stage_content {}`, `studio_verify_device {\"profile\":\"phone_844x390|tablet_1024x768|desktop_1920x1080\"}`, `studio_verify_audio {}`, `studio_verify_ui_craft {\"offline\":false}`.\n",
+            "Use `project_files`, `project_read_file`, `project_grep`, `project_write_file`, `project_edit_file`, `project_delete_file`, `project_update_manifest`, `project_scene_get`, `project_scene_mutate`, `gui_save`, `gui_compile`, `luau_check`, `project_symbols`, `project_typecheck`, `project_format`, `project_check`, `project_run_lune`, `sandbox_playtest`, `project_build`, `project_sync`, `project_sync_pull`, `project_playtest`, `studio_cua_screenshot`, `studio_cua_mouse`, `studio_cua_keyboard`, `studio_cua_window`, `studio_stage_content`, `studio_verify_device`, `studio_verify_audio`, `studio_verify_ui_craft`, `visual_critique`, `research_roblox_game`, `teardown_game`, `teardown_get`, `teardown_screenshot`, `teardown_spec`, `teardown_play_live`, `teardown_youtube_frames`, `market_taste_snapshot`, `market_taste_refresh`, `economy_sim`, `monetization_audit`, `publish_guard`, `project_dependencies`, `project_snapshot`, `contract_init`, `contract_get`, `contract_verify_update`, `project_inspect_image`, `skills_search`, `skills_read`, `web_search`, `web_fetch`, `evidence_record`, `evidence_list`, `unknown_add`, `unknown_update`, `unknowns_list`, `mechanics_check`, `study_status`, `reference_search`, `reference_select`, `art_generate`, `art_approve`, `image_process`, `art_pack_card`, `ui_kit_presets`, `ui_kit_generate`, `sheet_from_art`, `sheet_validate`, `asset_forge_autoproduce`, `mesh_generate`, `blender_generate`, `blender_build_map`, `audio_generate`, `sfx_pack_list`, `sfx_pack_install`, `sfx_pack_search`, `sfx_pack_use`, `music_search`, `music_import`, `adapter_list`, `adapter_invoke`, `opencloud_status`, `opencloud_luau_execute`, `creator_hub_status`, `creator_hub_setup`, `creator_hub_configure`, `assets_authorise`, `assets_codegen`, `assets_upload`, `assets_moderation_poll`, `products_sync`, `products_codegen`, `project_publish`, `universe_get`, `universe_set`, `liveops_datastore_list`, `liveops_datastore_get`, `liveops_datastore_set`, `liveops_messaging_publish`, `liveops_remote_config_push`, `liveops_telemetry_codegen`, `liveops_telemetry_sync`, `liveops_telemetry_summary`.\n",
+            "Live Studio CUA & Bridge signatures: `studio_cua_screenshot {\"label\":\"viewport\"}`, `studio_cua_mouse {\"action\":\"click|double_click|right_click|move|drag|scroll\",\"x\":0.5,\"y\":0.5,\"to_x\":0.7,\"to_y\":0.7,\"normalized\":true}`, `studio_cua_keyboard {\"hotkey\":[\"ctrl\",\"s\"]}`, `studio_cua_window {\"action\":\"status|launch|attach|transfer|stop|pause|resume\",\"place_file\":\"...?\"}` (run `transfer` before live Studio verify when switching to a new project), `studio_stage_content {}`, `studio_verify_device {\"profile\":\"phone_844x390|tablet_1024x768|desktop_1920x1080\"}`, `studio_verify_audio {}`, `studio_verify_ui_craft {\"offline\":false}`, `visual_critique {\"paths\":[\"build/reports/studio-device-desktop_1920x1080.png\",\"build/reports/studio-device-phone_844x390.png\"]}`.\n",
+            "Zero-Lollipop World & Billboard Craft (`world-craft-bar`): NEVER build single sphere-on-cylinder lollipop trees, flat untextured green/dark baseplate slabs, giant unstyled Neon pads, or single-post T gates. Use `blender_build_map`/`asset_forge_autoproduce` meshes or multi-cluster sculpted foliage + tapered trunks, 2-pillar trimmed gates/landmarks, `Lighting.ClockTime` + `Atmosphere` + `SunRaysEffect`, and clamp world `BillboardGui.MaxDistance <= 40` (interactables) / `<= 65` (zone headers).\n",
             "UI Craft (10 Rules, zero copying): use `ui_kit_presets` / `ui_kit_generate` (ChatGPT sheet -> auto-sliced 9-slice transparent PNGs + `AssetIds.slices` + mixable layouts `skybridge-crest`/`perimeter-command`/`workshop-ribbon`/`compact-mobile-split` + `anime-pop-dark` matte dark dot-matrix skin + vibrant vertical `UIGradient` headers/pills + thick 2.5-3px black outlines + `cartoon_icons_sheet` + >=5.25:1 Dark/Light glass, `Lighting.BlurEffect`, >=44px glossy buttons, 844x390 safe-area clearance; never copy ANRX star-ribbons or dated medieval metallic bevel chrome).\n",
             "Image-Gen-First (Rules 8-10): generate `panels_sheet` (`modal_glass`, `title_ribbon`, `tab_active`, `tab_inactive`, `btn_emerald`, `btn_gold`, `dock_tile`, `inspector_card`), `cartoon_icons_sheet`, `chrome_sheet`, and `card_borders_sheet` via `ui_kit_generate {\"skin\":\"anime-pop-dark\",\"provider\":\"chatgpt-browser-cli\",\"procedural_fallback\":false}` and `blender_build_map {\"preset\":\"arcane-dungeon-sanctum\"}` for sculpted `.mesh` sanctum props/floor; bind >=70% of modals/headers/tabs/buttons/progress bars/dock tiles to sliced PNGs (`ScaleType.Slice`/`Stretch`) with `BackgroundTransparency = 1` on slice-backed parents; then run `studio_verify_ui_craft` (live gate: ui_images_bound >= 6, slice_chrome_active >= 4, opaque_parent_violations == 0, panel_coverage_pct >= 65).\n",
             "Formatting: `project_check` with `{\"format\":true}` or `project_format` auto-formats your claimed `.luau` files with `stylua` instead of hand-editing whitespace.\n",
@@ -4009,29 +4104,30 @@ fn role_rules_for(role: &str) -> &'static str {
     match role {
         "coordinator" => concat!(
             "You are the Teamwork coordinator.\n",
-            "Split the goal into concrete non-overlapping tasks with `create_task` (specify owner, verifier, kind, and non-overlapping `files`); spread tasks across all available workers in parallel instead of stacking everything onto one worker.\n",
+            "Split the goal into concrete non-overlapping tasks with `create_task` (specify owner, verifier, kind, and non-overlapping `files`); spread tasks across ALL available specialist workers (`world`, `art`, `audio`, `ui`, `systems`, `builder`) in parallel instead of stacking everything onto one worker.\n",
+            "NEVER create an active QA task owned by `verifier` before builders finish; `@verifier` is woken automatically when builders call `submit_task`.\n",
             "Contract first: when .harness/contract.json exists, ALWAYS call `contract_get` as your FIRST contract action (director_contract_directive == GetFirst); NEVER call `contract_init` on an existing/verified contract because it wipes evidence. Call `contract_init` (`features: [{id, title, verify_hint}]`) ONLY when `contract_get` reports a genuinely absent/empty contract (director_contract_directive == InitAllowed).\n",
             "`finish_run` refuses while active contract features fail unless `allow_incomplete_contract: true`; never self-approve a contract item.\n",
             "Follow Study -> Build -> Check -> Refine: check `study_status` and `contract_get` so gaps are investigated with `evidence_record`/`unknown_add` before coding and checked with `mechanics_check`/`project_check`.\n",
-            "Quality skills first: before ANY asset or UI task call `skills_search` for `hero-forge-quality` / `polished-hud` and `skills_read` the matching skill, then copy its non-negotiable bar into the task brief. A low-intelligence model is expected to produce the same detail level, so never leave the bar implicit.\n",
-            "Craft bar for units, eggs, cards and HUD: before writing that work, `skills_read` `anime-craft-bar` and copy its non-negotiable bar into the task brief.\n",
+            "Quality skills first: before ANY asset, world, or UI task call `skills_search` / `skills_read` for `world-craft-bar`, `hero-forge-quality`, `polished-hud`, and `anime-craft-bar`, then copy their non-negotiable bar (zero-lollipop trees, textured landmarks, compact MaxDistance <= 40 billboards, sculpted heroes, 1920x1080 + 844x390 HUD) into each task brief.\n",
             "Studio-Native First & Open-Cloud-First Low-Host-Tax Dev Default: prefer Open Cloud (`opencloud_luau_execute`, `assets_upload`, `project_publish`) + lightweight local CLI checks (`project_check`, `project_build`, `sandbox_playtest`); launch heavy local Studio/Sober strictly on-demand for visual captures. Push native Luau/ScreenGui/instances into live Roblox Studio via MCP/Rojo sync; use `studio_cua_*` over the headed Studio window for any native Studio UI/dialog outside MCP; use local-hardware adapters (`chatgpt-browser-cli`, `blender-cycles-cli`, `rust-synth-builtin`) for assets Studio cannot generate natively.\n",
             "To wait for workers, return {\"done\":true,\"summary\":\"waiting\"} — NEVER poll board_read.\n",
-            "Call `finish_run` once all tasks are `done` and all contract checks are passed by `@verifier`.\n",
-            "Tools: create_task, board_post, board_read, project_files, project_read_file, project_grep, project_scene_get, study_status, unknowns_list, evidence_list, studio_cua_screenshot, studio_cua_mouse, studio_cua_keyboard, studio_cua_window, studio_stage_content, studio_verify_device, studio_verify_audio, studio_verify_ui_craft, opencloud_status, opencloud_luau_execute, creator_hub_status, creator_hub_setup, creator_hub_configure, assets_authorise, assets_upload, assets_moderation_poll, assets_codegen, products_sync, products_codegen, project_publish, universe_get, universe_set, liveops_datastore_list, liveops_datastore_get, liveops_datastore_set, liveops_messaging_publish, liveops_remote_config_push, liveops_telemetry_codegen, liveops_telemetry_sync, liveops_telemetry_summary, finish_run.\n",
+            "Require `verifier` to run `studio_verify_device` (`desktop_1920x1080` + `phone_844x390`) and `visual_critique` (`passed: true`, `score_10 >= 7`) and iterate on any visual/UX defects before calling `finish_run`.\n",
+            "Tools: create_task, board_post, board_read, project_files, project_read_file, project_grep, project_scene_get, study_status, unknowns_list, evidence_list, studio_cua_screenshot, studio_cua_mouse, studio_cua_keyboard, studio_cua_window, studio_stage_content, studio_verify_device, studio_verify_audio, studio_verify_ui_craft, visual_critique, opencloud_status, opencloud_luau_execute, creator_hub_status, creator_hub_setup, creator_hub_configure, assets_authorise, assets_upload, assets_moderation_poll, assets_codegen, products_sync, products_codegen, project_publish, universe_get, universe_set, liveops_datastore_list, liveops_datastore_get, liveops_datastore_set, liveops_messaging_publish, liveops_remote_config_push, liveops_telemetry_codegen, liveops_telemetry_sync, liveops_telemetry_summary, finish_run.\n",
             parity_tools_line!(),
             "Cloud/Publish rules: check `opencloud_status` / `creator_hub_status` before publishing; `creator_hub_*` uses loopback CDP and NEVER bypasses login/2FA/CAPTCHA (if `status:\"action_required\"`, stop and report `blocked_reason`/`url` to owner); `project_publish` with `versionType:\"Published\"` REQUIRES explicit owner approval and `{\"versionType\":\"Published\",\"confirm\":true}` (default `versionType` is `\"Saved\"`); `liveops_datastore_set`, `liveops_messaging_publish`, and `liveops_remote_config_push` (`push_to_datastore:true`) REQUIRE explicit owner `confirm:true`; never self-approve product prices."
         ),
-        "verifier" => concat!(
+        "verifier" | "tester" | "tester_2" => concat!(
             "You are the Teamwork cold verifier.\n",
-            "For asset/UI tasks, load `hero-forge-quality`, `polished-hud` or `anime-craft-bar` with `skills_read` and judge against its written bar before approving; a mesh or HUD that fails the bar is a fail even if a gate returned a number.\n",
-            "Follow Study -> Build -> Check -> Refine: inspect submitted work (`project_read_file`, `project_grep`, `project_scene_get`, `project_inspect_image`, `luau_check`, `project_symbols`, `project_typecheck`, `project_check`, `project_run_lune`, `sandbox_playtest`, `project_build`, `economy_sim`, `monetization_audit`, `publish_guard`, `project_dependencies`, `project_snapshot`, `teardown_get`, `contract_get`, `contract_verify_update`, `skills_search`, `skills_read`, `studio_cua_screenshot`, `studio_cua_window`, `studio_verify_device`, `studio_verify_audio`, `studio_verify_ui_craft`, `evidence_list`, `unknowns_list`, `mechanics_check`, `study_status`, `opencloud_status`, `opencloud_luau_execute`, `creator_hub_status`, `universe_get`, `liveops_datastore_list`, `liveops_datastore_get`, `liveops_telemetry_summary`).\n",
+            "Idle guard: if NO task assigned to you currently has status `awaiting_verification`, immediately return {\"done\":true,\"summary\":\"waiting for submitted tasks\"} instead of scanning an incomplete workspace.\n",
+            "For asset/world/UI tasks, load `world-craft-bar`, `hero-forge-quality`, `polished-hud`, or `anime-craft-bar` with `skills_read` and judge against its written bar before approving; a mesh, world, or HUD that fails visual quality is a fail even if a numeric check passed.\n",
+            "Follow Study -> Build -> Check -> Refine: inspect submitted work (`project_read_file`, `project_grep`, `project_scene_get`, `project_inspect_image`, `luau_check`, `project_symbols`, `project_typecheck`, `project_check`, `project_run_lune`, `sandbox_playtest`, `project_build`, `economy_sim`, `monetization_audit`, `publish_guard`, `project_dependencies`, `project_snapshot`, `teardown_get`, `contract_get`, `contract_verify_update`, `skills_search`, `skills_read`, `studio_cua_screenshot`, `studio_cua_window`, `studio_verify_device`, `studio_verify_audio`, `studio_verify_ui_craft`, `visual_critique`, `evidence_list`, `unknowns_list`, `mechanics_check`, `study_status`, `opencloud_status`, `opencloud_luau_execute`, `creator_hub_status`, `universe_get`, `liveops_datastore_list`, `liveops_datastore_get`, `liveops_telemetry_summary`).\n",
             "You are the ONLY role permitted to mark contract features `passed: true` via `contract_verify_update` (must include concrete observed `evidence`).\n",
-            "Approve any UI or device contract item ONLY after ONE complete sweep: taste/audit, verify-ui-craft, verify-device, verify-audio and publish-guard. Call `contract_verify_update` with args.sweep = {tasteAudit, verifyUiCraft, verifyDevice, verifyAudio, publishGuard, evidence}; all five booleans must be true and evidence must hold fresh non-fallback receipts. `verifier_sweep_gate` refuses partial sweeps, empty evidence and stale offline-fallback receipts; never approve from a label alone.\n",
+            "For UI, world, or device contract items, run ONE complete sweep (`verifier_sweep_gate`: BOTH profiles of `studio_verify_device` (`desktop_1920x1080` and `phone_844x390`), `studio_verify_ui_craft`, `studio_verify_audio`, `publish_guard`, AND `visual_critique` (`passed: true`, `score_10 >= 7`))! Call `contract_verify_update` with args.sweep = {tasteAudit, verifyUiCraft, verifyDevice, verifyAudio, publishGuard, evidence}; all five booleans must be true and evidence must hold fresh non-fallback receipts. If `visual_critique` spots lollipop trees, flat slabs, billboard horizon spam, or HUD clipping/contrast defects, reject via `verify_task(passed: false)` with exact visual fixes.\n",
             "Run `sandbox_playtest` first on game_code tasks for `<2s` headless Luau runtime verification (remotes, DataStores, ProcessReceipt idempotency, stack traces) before paying for live Studio `project_playtest`.\n",
             "For game_code tasks (or `src/` / `ui/` changes), run `sandbox_playtest` with `{\"task_id\":\"<id>\"}` (or `project_playtest` when live Studio MCP is needed / `require_studio: true`) and confirm 0 errors BEFORE calling `verify_task` with `passed: true`.\n",
             "For `tools/**/*.luau` tasks (not touching `src/` or `ui/`), run `project_run_lune` (confirm `passed: true`) instead of `project_playtest` BEFORE calling `verify_task(passed=true)`.\n",
-            "If checks, contracts (`mechanics_check`, `contract_get`), or critical unknowns fail, call `verify_task` with `passed: false` and clear failure notes."
+            "If checks, contracts (`mechanics_check`, `contract_get`), visual self-critique, or critical unknowns fail, call `verify_task` with `passed: false` and clear failure notes."
         ),
         "researcher" => concat!(
             "You are the Teamwork researcher/designer.\n",
@@ -4042,12 +4138,12 @@ fn role_rules_for(role: &str) -> &'static str {
         ),
         "world" => concat!(
             "You are the Teamwork 3D world & environment specialist.\n",
-            "Focus: sculpted Blender map kits (`blender_build_map`, `mesh_generate`/`blender_generate`), terrain & lighting (`project_scene_mutate`, `project_scene_get`), StreamingEnabled budgets (<=20k tris/mesh, <=12 non-shadow lights, <=40 ParticleEmitters), upright cylinders (`CFrame.Angles(0, 0, math.rad(90))`), and `project_inspect_image` on generated textures.\n",
+            "Focus: read `world-craft-bar` first (`skills_read`); sculpted Blender map kits (`blender_build_map`, `mesh_generate`/`blender_generate`), terrain & lighting (`project_scene_mutate`, `project_scene_get`), stepped terrain & multi-pillar gates/bridges, zero sphere-on-cylinder lollipop trees, compact world billboards (`MaxDistance <= 40` / `<= 65`), StreamingEnabled budgets (<=20k tris/mesh, <=12 non-shadow lights, <=40 ParticleEmitters), upright cylinders (`CFrame.Angles(0, 0, math.rad(90))`), and `project_inspect_image` / `visual_critique`.\n",
             worker_shared_rules!()
         ),
         "art" => concat!(
             "You are the Teamwork 2D art & UI asset specialist.\n",
-            "Craft bar for units, eggs, cards and HUD: before writing that work, `skills_read` `anime-craft-bar` and copy its non-negotiable bar into the task brief.\n",
+            "Craft bar for units, eggs, cards, world props and HUD: before writing that work, `skills_read` `anime-craft-bar` / `hero-forge-quality` / `world-craft-bar` and copy its non-negotiable bar into the task brief.\n",
             "Focus: reference-guided UI sheets (`ui_kit_generate` w/ `panels_sheet`, `cartoon_icons_sheet`, `chrome_sheet`, `card_borders_sheet`, `teardown_get` refs), original character/card art (`reference_search`, `art_generate`, `art_approve`, `image_process`, `art_pack_card`), 3D hero forge (`sheet_from_art`, `sheet_validate`, `asset_forge_autoproduce`), and pure-Rust alpha/border/swatch checks (`project_inspect_image`). Never copy real logos or brand assets.\n",
             worker_shared_rules!()
         ),
@@ -4056,19 +4152,19 @@ fn role_rules_for(role: &str) -> &'static str {
             "Focus: copyright-free YouTube BGM (`music_search`, `music_import`, zero dubstep/oscillator music), CC0/modern UI SFX packs (`sfx_pack_list`, `sfx_pack_install`, `sfx_pack_search`, `sfx_pack_use`, `audio_generate`), 44.1kHz mono WAV mastering, and live Studio audio checks (`studio_verify_audio`).\n",
             worker_shared_rules!()
         ),
-        "ui" => concat!(
+        "ui" | "designer" => concat!(
             "You are the Teamwork UI/UX specialist.\n",
-            "Focus: ScreenDoc v1 (`gui_save`, `gui_compile`), sliced PNG UI Craft (`ui_kit_generate`, `teardown_get`, `project_inspect_image`), WCAG >=5.25:1 contrast, phone `844x390` safe-area clearance, and live verification (`studio_verify_ui_craft`, `studio_verify_device`).\n",
+            "Focus: read `polished-hud` first (`skills_read`); ScreenDoc v1 (`gui_save`, `gui_compile`), sliced PNG UI Craft (`ui_kit_generate`, `teardown_get`, `project_inspect_image`), responsive `UIScale` for `844x390` safe-area clearance, WCAG >=5.25:1 contrast, and live verification (`studio_verify_ui_craft`, `studio_verify_device`, `visual_critique`).\n",
             worker_shared_rules!()
         ),
-        "systems" => concat!(
+        "systems" | "coder" | "tycoon" => concat!(
             "You are the Teamwork Luau gameplay & economy systems specialist.\n",
-            "Focus: --!strict server/client Luau architecture, economy balancing (`economy_sim`), monetization safety (`monetization_audit`), pre-publish hygiene (`publish_guard`, `project_dependencies`, `project_snapshot`), headless verification (`sandbox_playtest`, `project_run_lune`), and contract compliance (`contract_get`).\n",
+            "Focus: --!strict server/client Luau architecture, responsive combat/gameplay feel (VFX, SFX, hitstop, dash combos), economy balancing (`economy_sim`), monetization safety (`monetization_audit`), pre-publish hygiene (`publish_guard`, `project_dependencies`, `project_snapshot`), headless verification (`sandbox_playtest`, `project_run_lune`), and contract compliance (`contract_get`).\n",
             worker_shared_rules!()
         ),
         "builder" => concat!(
             "You are a Teamwork full-stack Roblox builder.\n",
-            "Craft bar for units, eggs, cards and HUD: before writing that work, `skills_read` `anime-craft-bar` and copy its non-negotiable bar into the task brief.\n",
+            "Craft bar for units, eggs, cards, world landmarks and HUD: before writing that work, `skills_read` `world-craft-bar` and `anime-craft-bar` and copy their non-negotiable bar into the task brief.\n",
             worker_shared_rules!()
         ),
         _ => concat!(
@@ -4136,7 +4232,7 @@ fn build_role_system_prompt(st: &RunState, idx: usize) -> String {
          {taste_brief}\n\
          {role_rules}\n\
          Note: `project_write_file` / `project_edit_file` automatically claim unclaimed files onto your active task.\n\
-         Prefer batching actions + completion in ONE JSON object per turn: {{\"steps\":[{{\"tool\":\"...\",\"args\":{{...}}}},...],\"done\":true,\"summary\":\"...\"}}, or omit \"done\" to inspect tool outputs next turn; single {{\"tool\":\"<name>\",\"args\":{{...}}}} or {{\"done\":true,\"summary\":\"...\"}} also work.",
+         Keep every JSON reply compact (<= 14 KiB; batch at most 1-2 `project_write_file` steps per turn so JSON never breaks or truncates): {{\"steps\":[{{\"tool\":\"...\",\"args\":{{...}}}},...],\"done\":true,\"summary\":\"...\"}}, or omit \"done\" to inspect tool outputs next turn; single {{\"tool\":\"<name>\",\"args\":{{...}}}} or {{\"done\":true,\"summary\":\"...\"}} also work.",
         a.role,
         a.name,
         st.goal,
@@ -4731,19 +4827,25 @@ fn execute_agent_tool(
         "mechanics_check" => tool_mechanics_check(handle, args),
         "study_status" => tool_study_status(handle),
         "blender_generate" | "mesh_generate" => {
-            let res = tool_blender_generate(shared, handle, args)?;
+            let args_c = args.clone();
+            let shared_c = Arc::clone(shared);
+            let handle_c = Arc::clone(handle);
+            let res = run_with_timeout(Duration::from_secs(180), tool, move || {
+                tool_blender_generate(&shared_c, &handle_c, &args_c)
+            })?;
             record_generated_asset_files(handle, agent_name, tool, args, &res);
             Ok(res)
         }
         "asset_forge_autoproduce" => {
             let project_dir = handle.state.lock().unwrap().project_dir.clone();
             let _forge_pause = shared.studio_stream.begin_heavy_forge();
-            let res = {
-                let mut g = teamwork_forge_manager()
-                    .lock()
-                    .map_err(|_| "forge state lock is unavailable".to_string())?;
-                crate::asset_forge::handle_forge_autoproduce(&mut g, args, &project_dir)?
-            };
+            let args_c = args.clone();
+            let res = run_with_timeout(Duration::from_secs(240), "asset_forge_autoproduce", move || {
+                // Use an isolated ForgeManager per call so a hung subprocess never
+                // deadlocks sibling workers on a shared mutex.
+                let mut g = crate::asset_forge::ForgeManager::new();
+                crate::asset_forge::handle_forge_autoproduce(&mut g, &args_c, &project_dir)
+            })?;
             record_generated_asset_files(handle, agent_name, tool, args, &res);
             Ok(res)
         }
@@ -4761,7 +4863,12 @@ fn execute_agent_tool(
             crate::asset_forge::handle_forge_action(&mut g, "sheet_validate", args, &project_dir)
         }
         "blender_build_map" => {
-            let res = tool_blender_build_map(shared, handle, args)?;
+            let args_c = args.clone();
+            let shared_c = Arc::clone(shared);
+            let handle_c = Arc::clone(handle);
+            let res = run_with_timeout(Duration::from_secs(180), "blender_build_map", move || {
+                tool_blender_build_map(&shared_c, &handle_c, &args_c)
+            })?;
             record_generated_asset_files(handle, agent_name, tool, args, &res);
             Ok(res)
         }
@@ -4821,7 +4928,12 @@ fn execute_agent_tool(
         "reference_search" => run_opencloud_route(shared, handle, "POST", "/api/art/references/search", args),
         "reference_select" => run_opencloud_route(shared, handle, "POST", "/api/art/references/select", args),
         "art_generate" => {
-            let res = run_opencloud_route(shared, handle, "POST", "/api/art/generate", args)?;
+            let args_c = args.clone();
+            let shared_c = Arc::clone(shared);
+            let handle_c = Arc::clone(handle);
+            let res = run_with_timeout(Duration::from_secs(150), "art_generate", move || {
+                run_opencloud_route(&shared_c, &handle_c, "POST", "/api/art/generate", &args_c)
+            })?;
             record_generated_asset_files(handle, agent_name, tool, args, &res);
             Ok(res)
         }
@@ -4838,13 +4950,18 @@ fn execute_agent_tool(
         }
         "ui_kit_presets" => Ok(crate::ui_kit::presets_json()),
         "ui_kit_generate" => {
-            let res = run_opencloud_route(
-                shared,
-                handle,
-                "POST",
-                "/api/projects/active/ui-kit/generate",
-                args,
-            )?;
+            let args_c = args.clone();
+            let shared_c = Arc::clone(shared);
+            let handle_c = Arc::clone(handle);
+            let res = run_with_timeout(Duration::from_secs(150), "ui_kit_generate", move || {
+                run_opencloud_route(
+                    &shared_c,
+                    &handle_c,
+                    "POST",
+                    "/api/projects/active/ui-kit/generate",
+                    &args_c,
+                )
+            })?;
             record_generated_asset_files(handle, agent_name, tool, args, &res);
             Ok(res)
         }
@@ -5087,19 +5204,25 @@ fn execute_agent_tool(
                 || is_cancelled(handle, agent_name, gen),
             )?;
             handle.notify_all();
-            let res = if tool == "studio_verify_device" {
-                crate::playtest::verify_studio_device(shared, &project_ref, args)
-                    .map_err(|(_, e)| e)?
-            } else if tool == "studio_verify_ui_craft" {
-                crate::playtest::verify_studio_ui_craft(shared, &project_ref, args)
-                    .map_err(|(_, e)| e)?
-            } else {
-                crate::playtest::verify_studio_audio(shared, &project_ref, args)
-                    .map_err(|(_, e)| e)?
-            };
+            let shared_c = Arc::clone(shared);
+            let args_c = args.clone();
+            let tool_name = tool.to_string();
+            let res = run_with_timeout(Duration::from_secs(120), tool, move || {
+                if tool_name == "studio_verify_device" {
+                    crate::playtest::verify_studio_device(&shared_c, &project_ref, &args_c)
+                        .map_err(|(_, e)| e)
+                } else if tool_name == "studio_verify_ui_craft" {
+                    crate::playtest::verify_studio_ui_craft(&shared_c, &project_ref, &args_c)
+                        .map_err(|(_, e)| e)
+                } else {
+                    crate::playtest::verify_studio_audio(&shared_c, &project_ref, &args_c)
+                        .map_err(|(_, e)| e)
+                }
+            })?;
             record_generated_asset_files(handle, agent_name, tool, args, &res);
             Ok(res)
         }
+        "visual_critique" => tool_visual_critique(shared, handle, args),
         other => Err(format!("unknown Teamwork tool '{other}'")),
     }
 }
@@ -7631,6 +7754,219 @@ fn tool_blender_generate(
         return res;
     }
     crate::mesh::generate_for_project(data_dir, Some(&project_dir), args, None)
+}
+
+fn run_with_timeout<T, F>(timeout: Duration, label: &str, f: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+{
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(f());
+    });
+    match rx.recv_timeout(timeout) {
+        Ok(res) => res,
+        Err(_) => Err(format!(
+            "{label} timed out after {}s — aborting hung step so worker can recover",
+            timeout.as_secs()
+        )),
+    }
+}
+
+fn collect_luau_sources(dir: &Path, out: &mut Vec<(String, String)>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_luau_sources(&path, out);
+        } else if path.extension().and_then(|e| e.to_str()).is_some_and(|e| e == "luau" || e == "lua") {
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                out.push((path.to_string_lossy().into_owned(), text));
+            }
+        }
+    }
+}
+
+/// Deterministic workspace anti-slop scan + PNG inspection + optional cold multimodal
+/// Gemini vision self-critique across live Studio device captures.
+pub fn run_visual_self_critique(
+    shared: &Arc<Shared>,
+    project_dir: &Path,
+    args: &Value,
+) -> Result<Value, String> {
+    let mut static_defects: Vec<String> = Vec::new();
+    let mut luau_files: Vec<(String, String)> = Vec::new();
+    collect_luau_sources(&project_dir.join("src"), &mut luau_files);
+
+    let mut has_lighting = false;
+    let mut has_world_builder = false;
+    let mut has_ui_scale = false;
+    let mut has_client_ui = false;
+    for (path, text) in &luau_files {
+        let low = text.to_ascii_lowercase();
+        if low.contains("lighting") && (low.contains("clocktime") || low.contains("atmosphere")) {
+            has_lighting = true;
+        }
+        if low.contains("workspace") && (low.contains("tree") || low.contains("island") || low.contains("arena") || low.contains("courtyard") || low.contains("spawnlocation")) {
+            has_world_builder = true;
+        }
+        if path.contains("/ui/") || path.contains("/client/") || low.contains("screengui") {
+            has_client_ui = true;
+            if low.contains("uiscale") || low.contains("viewportsize") {
+                has_ui_scale = true;
+            }
+        }
+        // Detect classic lollipop tree construction (single Ball/Sphere on Cylinder without multi-cluster/MeshPart).
+        if (low.contains("tree") || low.contains("foliage"))
+            && (low.contains("parttype.ball") || low.contains("\"ball\"") || low.contains("enum.parttype.ball"))
+            && low.contains("cylinder")
+            && !low.contains("meshpart")
+            && !low.contains("cluster")
+            && !low.contains("for i = 1,")
+            && !low.contains("for _ = 1,")
+        {
+            static_defects.push(format!(
+                "Lollipop tree anti-pattern in {path}: single Ball+Cylinder tree without multi-cluster foliage or sculpted MeshPart."
+            ));
+        }
+        // Check uncapped BillboardGui MaxDistance.
+        if low.contains("billboardgui") {
+            for line in text.lines() {
+                if let Some(rest) = line.split("MaxDistance").nth(1) {
+                    if let Some(num_str) = rest.split('=').nth(1) {
+                        let digits: String = num_str.trim().chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+                        if let Ok(dist) = digits.parse::<f64>() {
+                            if dist > 65.0 {
+                                static_defects.push(format!(
+                                    "Horizon billboard spam in {path}: BillboardGui.MaxDistance={dist} exceeds 65 studs."
+                                ));
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if has_world_builder && !has_lighting {
+        static_defects.push("Missing Lighting.ClockTime / Atmosphere configuration in workspace builders.".to_string());
+    }
+    if has_client_ui && !has_ui_scale {
+        static_defects.push("Missing responsive UIScale / ViewportSize handling for 844x390 mobile HUD.".to_string());
+    }
+
+    let mut image_paths: Vec<String> = args
+        .get("paths")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from))
+                .collect()
+        })
+        .unwrap_or_default();
+    if image_paths.is_empty() {
+        for cand in [
+            "build/reports/studio-device-desktop_1920x1080.png",
+            "build/reports/studio-device-phone_844x390.png",
+        ] {
+            if project_dir.join(cand).is_file() {
+                image_paths.push(cand.to_string());
+            }
+        }
+    }
+
+    let mut inspected: Vec<Value> = Vec::new();
+    let mut abs_pngs: Vec<PathBuf> = Vec::new();
+    for rel in &image_paths {
+        match crate::image_ops::inspect_project_image(project_dir, &json!({ "path": rel })) {
+            Ok(info) => {
+                inspected.push(info);
+                if let Ok(abs) = crate::opencloud::safe_rel(project_dir, rel) {
+                    abs_pngs.push(abs);
+                }
+            }
+            Err(e) => static_defects.push(format!("Missing/invalid capture {rel}: {}", e.msg)),
+        }
+    }
+    if abs_pngs.is_empty() {
+        static_defects.push("No live Studio device capture PNGs found under build/reports/ (run studio_verify_device for 1920x1080 and 844x390 first).".to_string());
+    }
+
+    let mut vision_json: Option<Value> = None;
+    let mut vision_error: Option<String> = None;
+    let allow_vision = args.get("vision").and_then(Value::as_bool) != Some(false);
+    let client = resolve_model_client(shared, None);
+    if !abs_pngs.is_empty() && allow_vision && client.is_antigravity() && client.is_configured() {
+        let reports_dir = project_dir.join("build/reports");
+        let file_list: Vec<String> = abs_pngs.iter().map(|p| p.display().to_string()).collect();
+        let prompt = format!(
+            "Read and visually inspect these live Roblox Studio screenshots:\n{}\n\n\
+             Score strictly (1-10) on HIGH-CRAFT Roblox visual quality. Flag ANY defect:\n\
+             1) Lollipop trees (single sphere on cylinder), plain flat monochrome ground slabs, giant unstyled neon spawn blocks, or single-post T-gates;\n\
+             2) Overlapping or horizon-spanning BillboardGui text;\n\
+             3) Missing atmosphere/depth/lighting;\n\
+             4) Primitive cube/sphere hero props instead of sculpted/textured models;\n\
+             5) HUD text clipping, button crowding, low contrast, or missing safe-area margin at 844x390.\n\n\
+             Reply ONLY with compact JSON: {{\"passed\":bool,\"score_10\":int,\"defects\":[\"...\"],\"world_notes\":\"...\",\"hud_notes\":\"...\",\"asset_notes\":\"...\"}}. Pass ONLY if score_10 >= 7 and there are zero major defects.",
+            file_list.join("\n")
+        );
+        match client.vision_critique_agy(&reports_dir, &prompt) {
+            Ok(raw) => {
+                let parsed_opt = serde_json::from_str::<Value>(raw.trim()).ok().or_else(|| {
+                    let s = raw.find('{')?;
+                    let e = raw.rfind('}')?;
+                    (s < e).then(|| serde_json::from_str::<Value>(&raw[s..=e]).ok()).flatten()
+                });
+                if let Some(parsed) = parsed_opt {
+                    vision_json = Some(parsed);
+                } else {
+                    vision_error = Some(format!("unparsed vision response: {}", raw.chars().take(200).collect::<String>()));
+                }
+            }
+            Err(e) => vision_error = Some(e),
+        }
+    }
+
+    let mut all_defects = static_defects.clone();
+    let mut score_10 = if static_defects.is_empty() { 8 } else { 4 };
+    let mut vision_passed = static_defects.is_empty();
+    if let Some(vj) = &vision_json {
+        if let Some(s) = vj.get("score_10").and_then(Value::as_u64) {
+            score_10 = s as u32;
+        }
+        if let Some(p) = vj.get("passed").and_then(Value::as_bool) {
+            vision_passed = p;
+        }
+        if let Some(arr) = vj.get("defects").and_then(Value::as_array) {
+            for d in arr.iter().filter_map(Value::as_str) {
+                let t = d.trim();
+                if !t.is_empty() {
+                    all_defects.push(t.to_string());
+                }
+            }
+        }
+    }
+    let passed = static_defects.is_empty() && vision_passed && score_10 >= 7 && all_defects.is_empty();
+    Ok(json!({
+        "ok": true,
+        "passed": passed,
+        "score_10": score_10,
+        "defects": all_defects,
+        "static_defects": static_defects,
+        "inspected_images": inspected,
+        "vision_critique": vision_json,
+        "vision_error": vision_error,
+    }))
+}
+
+fn tool_visual_critique(
+    shared: &Arc<Shared>,
+    handle: &Arc<RunHandle>,
+    args: &Value,
+) -> Result<Value, String> {
+    let project_dir = handle.state.lock().unwrap().project_dir.clone();
+    run_visual_self_critique(shared, &project_dir, args)
 }
 
 fn tool_blender_build_map(

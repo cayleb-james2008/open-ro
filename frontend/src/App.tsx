@@ -162,6 +162,8 @@ const DEFAULT_ZENGO_STATUS: ZengoProviderStatus = {
 import { ThreadFeed } from "./app/Thread";
 import { BlueprintWorkbench } from "./app/Blueprints";
 import { PanelErrorBoundary } from "./components/PanelErrorBoundary";
+import { LiquidGlassDefs, useLiquidGlassPointer } from "./components/LiquidGlassDefs";
+import { AutonomyDial, AutonomyTriggerButton, AUTONOMY_META, type AutonomyLevel } from "./app/affect/AutonomyDial";
 
 const SettingsDialog = lazy(() =>
   import("./app/SettingsDialog").then((m) => ({ default: m.SettingsDialog })),
@@ -202,7 +204,15 @@ import type { AntigravityIssue } from "./app/data";
 
 type Pending = { message?: string; build?: string; undo?: boolean };
 type Notice = { text: string; bad?: boolean; user?: boolean };
-type ShellWindow = Window & { openroSetTheme?: (t: string) => void; __OPENRO_WEB_ENGINE__?: boolean };
+type ShellWindow = Window & { openroSetTheme?: (t: string) => void; openroSetSurface?: (s: string) => void; __OPENRO_WEB_ENGINE__?: boolean };
+const AUTONOMY_STORAGE_KEY = "openro-autonomy";
+function readAutonomy(): AutonomyLevel {
+  try {
+    const v = localStorage.getItem(AUTONOMY_STORAGE_KEY);
+    if (v === "always_ask" || v === "if_risky" || v === "full_auto") return v;
+  } catch { /* storage unavailable */ }
+  return "if_risky";
+}
 
 const noticeKey = (id: string) => "openro-notices:" + id;
 const draftKey = (id: string) => "openro-draft:" + id;
@@ -345,6 +355,11 @@ function normalizeSwarmBoard(raw: unknown): SwarmBoardSnapshot | null {
       ? (b.dissolution as SwarmBoardSnapshot["dissolution"])
       : null,
     activity: list<SwarmBoardSnapshot["activity"][number]>(b.activity),
+    awaiting_user: b.awaiting_user === true,
+    clarifying_questions: list<NonNullable<SwarmBoardSnapshot["clarifying_questions"]>[number]>(b.clarifying_questions),
+    clarify_answers: b.clarify_answers && typeof b.clarify_answers === "object"
+      ? (b.clarify_answers as Record<string, string>)
+      : null,
   };
 }
 
@@ -447,6 +462,24 @@ export function App() {
     document.documentElement.setAttribute("data-theme", t);
     (window as ShellWindow).openroSetTheme?.(t);
   };
+
+  const [surface, setSurfaceState] = useState<"classic" | "glass">(() =>
+    document.documentElement.dataset.surface === "glass" ? "glass" : "classic",
+  );
+  const setSurface = (s: "classic" | "glass") => {
+    setSurfaceState(s);
+    document.documentElement.setAttribute("data-surface", s);
+    (window as ShellWindow).openroSetSurface?.(s);
+  };
+  useLiquidGlassPointer(surface === "glass");
+
+  const [autonomy, setAutonomyState] = useState<AutonomyLevel>(readAutonomy);
+  const [autonomyOpen, setAutonomyOpen] = useState(false);
+  const setAutonomy = useCallback((next: AutonomyLevel) => {
+    setAutonomyState(next);
+    try { localStorage.setItem(AUTONOMY_STORAGE_KEY, next); } catch { /* storage unavailable */ }
+    toast.success(`Autonomy: ${AUTONOMY_META[next].label}`);
+  }, []);
 
   // < 1100px uses compact Vaul drawer + Studio | Chat tab switcher so 390x844 has 0px overflow.
   const narrow = useMedia("(max-width: 1099px)");
@@ -779,16 +812,19 @@ export function App() {
   const wasMenuOpenRef = useRef(false);
   const showUpdateRef = useRef<HTMLButtonElement>(null);
   const threadRef = useRef<HTMLDivElement>(null);
+  const wasNearBottomRef = useRef(true);
   const [threadScrolledUp, setThreadScrolledUp] = useState(false);
   const onThreadScroll = useCallback(() => {
     const el = threadRef.current;
     if (!el) return;
     const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    wasNearBottomRef.current = distFromBottom <= 80;
     setThreadScrolledUp(distFromBottom > 80);
   }, []);
   const scrollThreadToBottom = useCallback(() => {
     const el = threadRef.current;
     if (!el) return;
+    wasNearBottomRef.current = true;
     el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   }, []);
   const placeRef = useRef<Place | null | "error">(place);
@@ -1400,7 +1436,7 @@ export function App() {
     };
   }, [publishLiveFrame, refreshPlace, v070Ready]);
 
-  // Auto-scroll right Chat thread on new messages
+  // Auto-scroll right Chat thread on new messages only when user is already near bottom
   const prevChatRef = useRef<string | null>(null);
   const prevLenRef = useRef(0);
   useEffect(() => {
@@ -1408,7 +1444,8 @@ export function App() {
     if (!el) return;
     if (!hasConversation || prevChatRef.current !== activeId) {
       el.scrollTop = 0;
-    } else if (lines.length > prevLenRef.current || Boolean(building) || proposals.length > 0) {
+      wasNearBottomRef.current = true;
+    } else if (wasNearBottomRef.current && (lines.length > prevLenRef.current || Boolean(building) || proposals.length > 0)) {
       el.scrollTop = el.scrollHeight;
     }
     prevChatRef.current = activeId;
@@ -1961,10 +1998,13 @@ export function App() {
       }
       setSwarmRunId(res.id);
       saveSwarmRun(activeId || "default", res.id);
-      setSwarmBoard(normalizeSwarmBoard(res.board));
-      setCenterTab("swarm");
-      setRightDockCollapsed(false);
-      if (window.matchMedia("(max-width: 1099px)").matches) setMobilePane("studio");
+      const nextBoard = normalizeSwarmBoard(res.board);
+      setSwarmBoard(nextBoard);
+      if (!nextBoard?.awaiting_user) {
+        setCenterTab("swarm");
+        setRightDockCollapsed(false);
+        if (window.matchMedia("(max-width: 1099px)").matches) setMobilePane("studio");
+      }
       void refreshChats();
       void refreshThread();
     } catch {
@@ -2006,6 +2046,36 @@ export function App() {
     const iv = window.setInterval(() => void tickDefaultSwarm(id), 4000);
     return () => window.clearInterval(iv);
   }, [swarmRunId, swarmBoard?.dissolved, tickDefaultSwarm]);
+
+  const submitClarifyAnswers = useCallback(async (answers: Record<string, string>, extraText?: string) => {
+    if (!swarmRunId || swarmBusy) return;
+    setSwarmBusy(true);
+    try {
+      const res = await post<{ ok?: boolean; board?: unknown; error?: string }>(
+        "/api/swarm/default/answer",
+        {
+          id: swarmRunId,
+          answers,
+          ...(extraText?.trim() ? { text: extraText.trim() } : {}),
+          ...(activeId ? { chat_id: activeId } : {}),
+        },
+      );
+      if (res.ok !== true) {
+        toast.error(res.error || "Could not submit your answers.");
+        return;
+      }
+      if (res.board) setSwarmBoard(normalizeSwarmBoard(res.board));
+      setCenterTab("swarm");
+      setRightDockCollapsed(false);
+      if (window.matchMedia("(max-width: 1099px)").matches) setMobilePane("studio");
+      void refreshChats();
+      void refreshThread();
+    } catch {
+      toast.error("Could not reach the OpenRO server.");
+    } finally {
+      setSwarmBusy(false);
+    }
+  }, [activeId, refreshChats, refreshThread, swarmBusy, swarmRunId]);
 
   const postDefaultBoard = useCallback(async (message: string): Promise<boolean> => {
     if (!swarmRunId || swarmBoard?.dissolved) return false;
@@ -3828,6 +3898,25 @@ export function App() {
     }
   };
 
+  const swarmPromptTexts = useMemo(() => {
+    const set = new Set<string>();
+    if (!swarmBoard) return set;
+    const addClean = (raw: string) => {
+      const clean = raw
+        .replace(/^@director\s*/i, "")
+        .replace(/^Goal:\s*/i, "")
+        .split("\n\n[Locked Game Spec]")[0]
+        .replace(/^\/swarm\b\s*/i, "")
+        .trim();
+      if (clean) set.add(clean);
+    };
+    if (swarmBoard.goal) addClean(swarmBoard.goal);
+    for (const p of swarmBoard.posts) {
+      if (p.author === "human") addClean(p.text);
+    }
+    return set;
+  }, [swarmBoard]);
+
   // Central Focused Agent / Plan / Ask Thread
   const centerChat = (
     <main
@@ -3840,7 +3929,7 @@ export function App() {
         id="thread"
         ref={threadRef}
         onScroll={onThreadScroll}
-        className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+        className="thread-scroller flex min-h-0 flex-1 flex-col overflow-y-auto"
       >
         {/* Chat Header */}
         <div className="@container sticky top-0 z-10 flex h-12 flex-none items-center justify-between gap-2 bg-canvas px-4 max-md:px-2">
@@ -3918,7 +4007,7 @@ export function App() {
         ) : !hasConversation && proposals.length === 0 && !swarmBoard ? (
           <div className="mx-auto my-auto flex w-full max-w-[680px] flex-col items-center justify-center gap-5 py-6 text-center" data-chat-welcome>
             <div className="flex flex-col items-center gap-2">
-              <span className="grid size-10 place-items-center rounded-xl border border-hairline bg-surface">
+              <span className="classical-card grid size-11 place-items-center rounded-xl border border-hairline bg-surface">
                 <OpenRoLogo className="size-7" />
               </span>
               <h3 className="text-title font-medium tracking-tight text-ink">What should we build?</h3>
@@ -3997,10 +4086,16 @@ export function App() {
               proposals={proposals}
               projectId={ship.activeId}
               updatedAtMs={place && place !== "error" ? (place as { updated_at?: number }).updated_at ?? null : null}
+              suppressUserTexts={swarmBoard ? swarmPromptTexts : undefined}
               onPrefillPrompt={(p) => {
                 setText(p);
                 inputRef.current?.focus();
               }}
+              onEditPrompt={(p) => {
+                setText(p);
+                inputRef.current?.focus();
+              }}
+              onRewindBuild={canUndo ? () => void undoNow() : () => setSnapshotsOpen(true)}
               onQuickCreatorHubSetup={handleQuickCreatorHubSetup}
               onOpenShip={() => {
                 setCenterTab("ship");
@@ -4020,6 +4115,12 @@ export function App() {
             snapshot={swarmBoard}
             fileDiffs={latestFileDiffs}
             toolAcquire={toolAcquire}
+            clarifyBusy={swarmBusy}
+            onEditPrompt={(p) => {
+              setText(p);
+              inputRef.current?.focus();
+            }}
+            onSubmitClarifyAnswers={(answers, extra) => void submitClarifyAnswers(answers, extra)}
             onOpenScriptDiff={(p) => handleOpenScriptInCodeDiff(p)}
             onOpen={() => {
               setCenterTab("swarm");
@@ -4042,12 +4143,14 @@ export function App() {
               <Button
                 type="button"
                 variant="outline"
-                size="icon-sm"
+                size="xs"
+                data-glass-pill
                 onClick={scrollThreadToBottom}
                 aria-label="Jump to latest messages"
-                className="pointer-events-auto rounded-full bg-surface text-ink shadow-lift hover:bg-board max-md:size-11"
+                className="pointer-events-auto gap-1.5 rounded-full bg-surface px-3 text-ink shadow-lift hover:bg-board max-md:min-h-11"
               >
-                <ArrowDown className="size-4" strokeWidth={1.75} aria-hidden />
+                <ArrowDown className="size-3.5" strokeWidth={1.75} aria-hidden />
+                <span>Latest</span>
               </Button>
             </div>
           )}
@@ -4078,6 +4181,18 @@ export function App() {
         onRemoveContextPath={handleRemoveContextPath}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenToolLibrary={() => setToolLibraryOpen(true)}
+        autonomySlot={
+          <Popover.Root open={autonomyOpen} onOpenChange={setAutonomyOpen}>
+            <Popover.Trigger asChild>
+              <AutonomyTriggerButton value={autonomy} open={autonomyOpen} />
+            </Popover.Trigger>
+            <Popover.Portal>
+              <Popover.Content side="top" align="start" sideOffset={6} className="z-50 w-[min(92vw,360px)] rounded-dialog border border-hairline bg-surface shadow-lift focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">
+                <AutonomyDial value={autonomy} onChange={setAutonomy} />
+              </Popover.Content>
+            </Popover.Portal>
+          </Popover.Root>
+        }
         modelSlot={
           <Popover.Root open={modelPickerOpen} onOpenChange={setModelPickerOpen}>
             <Popover.Trigger asChild>
@@ -4124,6 +4239,7 @@ export function App() {
   return (
     <LazyMotion features={domMax}>
     <MotionConfig reducedMotion="user">
+    <LiquidGlassDefs active={surface === "glass"} />
     <div
       className="relative flex h-dvh min-h-0 w-full flex-col overflow-hidden bg-canvas text-ink"
       data-app="openro"
@@ -4604,6 +4720,8 @@ export function App() {
             <SettingsDialog
               theme={theme}
               onThemeChange={setTheme}
+              surface={surface}
+              onSurfaceChange={setSurface}
               open={settingsOpen}
               onOpenChange={setSettingsOpen}
               workspaceMode={workspaceMode}

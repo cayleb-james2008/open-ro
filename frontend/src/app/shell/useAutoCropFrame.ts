@@ -30,8 +30,8 @@ export function useAutoCropFrame(
     const nh = img.naturalHeight;
     setNaturalSize((prev) => (prev.w === nw && prev.h === nh ? prev : { w: nw, h: nh }));
 
-    const sw = 160;
-    const sh = Math.max(40, Math.round((nh / nw) * sw));
+    const sw = 320;
+    const sh = Math.max(60, Math.round((nh / nw) * sw));
     try {
       const canvas = document.createElement("canvas");
       canvas.width = sw;
@@ -93,11 +93,11 @@ export function useAutoCropFrame(
         return;
       }
 
-      const margin = 0.015;
+      const margin = 0;
       const nx = Math.max(0, minX / sw - margin);
       const ny = Math.max(0, minY / sh - margin);
-      const nx2 = Math.min(1, (maxX + 1) / sw + margin);
-      const ny2 = Math.min(1, (maxY + 1) / sh + margin);
+      const nx2 = Math.min(1, maxX / sw + margin);
+      const ny2 = Math.min(1, maxY / sh + margin);
       const next: AutoCropRect = {
         x: Number(nx.toFixed(4)),
         y: Number(ny.toFixed(4)),
@@ -107,10 +107,10 @@ export function useAutoCropFrame(
 
       setCrop((prev) => {
         if (
-          Math.abs(prev.x - next.x) <= 0.015 &&
-          Math.abs(prev.y - next.y) <= 0.015 &&
-          Math.abs(prev.w - next.w) <= 0.015 &&
-          Math.abs(prev.h - next.h) <= 0.015
+          Math.abs(prev.x - next.x) <= 0.008 &&
+          Math.abs(prev.y - next.y) <= 0.008 &&
+          Math.abs(prev.w - next.w) <= 0.008 &&
+          Math.abs(prev.h - next.h) <= 0.008
         ) {
           return prev;
         }

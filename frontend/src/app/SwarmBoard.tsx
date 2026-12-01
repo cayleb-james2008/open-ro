@@ -76,6 +76,20 @@ export type DissolutionSummary = {
   tick: number;
 };
 
+export type ClarifyOption = {
+  id: string;
+  label: string;
+  description: string;
+};
+
+export type ClarifyQuestion = {
+  id: string;
+  header: string;
+  question: string;
+  options: ClarifyOption[];
+  allow_custom?: boolean;
+};
+
 export type SwarmBoardSnapshot = {
   goal: string;
   size: SwarmSize;
@@ -86,6 +100,9 @@ export type SwarmBoardSnapshot = {
   dissolved: boolean;
   dissolution: DissolutionSummary | null;
   activity: AgentActivity[];
+  awaiting_user?: boolean;
+  clarifying_questions?: ClarifyQuestion[];
+  clarify_answers?: Record<string, string> | null;
 };
 
 const STATUS_LABEL: Record<BriefStatus, string> = {
