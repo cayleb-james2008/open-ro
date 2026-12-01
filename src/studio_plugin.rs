@@ -662,10 +662,10 @@ pub fn set_auto_install_pref(data_dir: Option<&Path>, enabled: bool) -> Result<(
     Ok(())
 }
 
-/// Best-effort first-launch install of `OpenRoCompanion.lua` into the verified
+/// Best-effort install or refresh of `OpenRoCompanion.lua` into the verified
 /// Vinegar `Roblox/Plugins/` directory when `auto_install_plugin` is enabled (#29).
-/// Never touches any path outside the verified OS `Roblox/Plugins` directory and
-/// is a no-op if the plugin file already exists or `OPENRO_NO_AUTO_PLUGIN=1`.
+/// Refreshes stale files whose port or bearer token differs from the active server,
+/// while refusing symlinks and respecting `OPENRO_NO_AUTO_PLUGIN=1`.
 pub fn maybe_auto_install_vinegar_plugin(
     bridge: &StudioPluginBridge,
     data_dir: &Path,
@@ -684,11 +684,33 @@ pub fn maybe_auto_install_vinegar_plugin(
     if !detected.to_string_lossy().contains("Vinegar") {
         return None;
     }
-    if detected.join(COMPANION_PLUGIN_FILENAME).is_file() {
-        return None;
-    }
     let token = bridge.token_for_local_template();
-    write_plugin_file_to_verified_dir(&detected, port, &token).ok()
+    sync_companion_plugin_in_dir(&detected, port, &token).ok().flatten()
+}
+
+/// Install `OpenRoCompanion.lua` into a verified `Roblox/Plugins` directory if
+/// missing or stale (different port or token), returning `Ok(Some(path))` only when written.
+pub fn sync_companion_plugin_in_dir(
+    plugins_dir: &Path,
+    port: u16,
+    token: &str,
+) -> Result<Option<PathBuf>, String> {
+    let verified = verify_safe_plugins_dir(plugins_dir)?;
+    let target = verified.join(COMPANION_PLUGIN_FILENAME);
+    if let Ok(meta) = std::fs::symlink_metadata(&target) {
+        if meta.file_type().is_symlink() {
+            return Err("refusing to overwrite symlinked OpenRoCompanion.lua".to_string());
+        }
+        if meta.is_file() {
+            let expected = render_companion_lua(port, token);
+            if let Ok(existing) = std::fs::read_to_string(&target) {
+                if existing == expected {
+                    return Ok(None);
+                }
+            }
+        }
+    }
+    write_plugin_file_to_verified_dir(&verified, port, token).map(Some)
 }
 
 /// Direct helper for writing `OpenRoCompanion.lua` into a canonicalized verified `Roblox/Plugins` directory.
@@ -1621,6 +1643,20 @@ mod tests {
         let text = std::fs::read_to_string(&installed).unwrap();
         assert!(text.contains("http://127.0.0.1:18999"));
         assert!(text.contains("abcdef0123456789abcdef0123456789"));
+
+        // Unchanged port + token is a no-op; a new port/token refreshes the stale file.
+        assert_eq!(
+            sync_companion_plugin_in_dir(&plugins_dir, 18999, "abcdef0123456789abcdef0123456789")
+                .unwrap(),
+            None
+        );
+        let refreshed =
+            sync_companion_plugin_in_dir(&plugins_dir, 18837, "fedcba9876543210fedcba9876543210")
+                .unwrap()
+                .expect("stale port/token plugin must be refreshed");
+        let refreshed_text = std::fs::read_to_string(&refreshed).unwrap();
+        assert!(refreshed_text.contains("http://127.0.0.1:18837"));
+        assert!(refreshed_text.contains("fedcba9876543210fedcba9876543210"));
 
         let _ = std::fs::remove_dir_all(&base);
     }

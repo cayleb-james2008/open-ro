@@ -4941,13 +4941,16 @@ impl Agent {
                     .and_then(Value::as_str)
                     .unwrap_or("");
                 let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(20) as usize;
-                let res = crate::skills::search_oss_skill_packs(q, limit);
+                let proj = self.effective_project_root();
+                let res = crate::skills::search_oss_skill_packs_in(q, limit, proj.as_deref());
                 let text = res.to_string();
                 transcript.push(format!("tool skills_search -> {text}"));
                 Ok(format!("tool_result: skills_search: {text}"))
             }
             "skills_read" => {
-                let res = crate::skills::read_oss_skill_pack(args).map_err(|oc| oc.msg)?;
+                let proj = self.effective_project_root();
+                let res = crate::skills::read_oss_skill_pack_in(args, proj.as_deref())
+                    .map_err(|oc| oc.msg)?;
                 let text = res.to_string();
                 transcript.push(format!("tool skills_read -> {text}"));
                 Ok(format!("tool_result: skills_read: {text}"))

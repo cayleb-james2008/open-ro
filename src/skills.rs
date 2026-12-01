@@ -853,6 +853,27 @@ where
 
 const MAX_OSS_SKILL_BYTES: u64 = 512 * 1024;
 
+/// Built-in OpenRO quality bar skills embedded at compile time so workers in
+/// any external project directory can always load them even when `~/.skill-library/packs`
+/// does not contain `openro-quality/*`.
+const BUILTIN_QUALITY_SKILLS: &[(&str, &str, &str)] = &[
+    (
+        "openro-quality/anime-craft-bar/SKILL.md",
+        "anime-craft-bar",
+        include_str!("../skills/openro-quality/anime-craft-bar/SKILL.md"),
+    ),
+    (
+        "openro-quality/hero-forge-quality/SKILL.md",
+        "hero-forge-quality",
+        include_str!("../skills/openro-quality/hero-forge-quality/SKILL.md"),
+    ),
+    (
+        "openro-quality/polished-hud/SKILL.md",
+        "polished-hud",
+        include_str!("../skills/openro-quality/polished-hud/SKILL.md"),
+    ),
+];
+
 pub fn resolve_skill_packs_dir() -> Option<std::path::PathBuf> {
     if let Ok(over) = std::env::var("OPENRO_SKILL_PACKS_DIR") {
         let trimmed = over.trim();
@@ -862,6 +883,62 @@ pub fn resolve_skill_packs_dir() -> Option<std::path::PathBuf> {
     }
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
     Some(std::path::PathBuf::from(home).join(".skill-library").join("packs"))
+}
+
+fn has_explicit_skill_packs_override() -> bool {
+    std::env::var("OPENRO_SKILL_PACKS_DIR")
+        .ok()
+        .is_some_and(|v| !v.trim().is_empty())
+}
+
+/// Ordered candidate skill roots: primary packs dir, optional project `skills/`,
+/// installed binary/XDG `skills/`, and the repo `skills/` directory when present.
+fn resolve_skill_roots(project_dir: Option<&std::path::Path>) -> Vec<std::path::PathBuf> {
+    let mut candidates: Vec<std::path::PathBuf> = Vec::new();
+    if let Some(packs) = resolve_skill_packs_dir() {
+        candidates.push(packs);
+    }
+    if !has_explicit_skill_packs_override() {
+        if let Some(proj) = project_dir {
+            candidates.push(proj.join("skills"));
+        }
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                candidates.push(dir.join("skills"));
+                if let Some(parent) = dir.parent() {
+                    candidates.push(parent.join("share").join("openro").join("skills"));
+                }
+            }
+        }
+        if let Some(xdg) = std::env::var_os("XDG_DATA_HOME") {
+            let p = std::path::PathBuf::from(xdg);
+            if !p.as_os_str().is_empty() {
+                candidates.push(p.join("openro").join("skills"));
+            }
+        } else if let Some(home) = std::env::var_os("HOME") {
+            candidates.push(
+                std::path::PathBuf::from(home)
+                    .join(".local")
+                    .join("share")
+                    .join("openro")
+                    .join("skills"),
+            );
+        }
+        candidates.push(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("skills"));
+    }
+
+    let mut seen: std::collections::HashSet<std::path::PathBuf> = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for root in candidates {
+        if !root.is_dir() {
+            continue;
+        }
+        let key = std::fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
+        if seen.insert(key) {
+            out.push(root);
+        }
+    }
+    out
 }
 
 fn parse_skill_frontmatter(text: &str) -> (String, String) {
@@ -942,156 +1019,123 @@ fn collect_skill_files_no_symlinks(
     }
 }
 
-/// Scan `$HOME/.skill-library/packs/` (or `OPENRO_SKILL_PACKS_DIR`) for OSS skills matching `query`.
+fn format_skill_match(rel: &str, text: &str) -> (String, String, String, String) {
+    let (fm_name, desc) = parse_skill_frontmatter(text);
+    let parts: Vec<&str> = rel.split('/').collect();
+    let pack = parts.first().copied().unwrap_or("").to_string();
+    let skill_dir = if parts.len() >= 2 {
+        parts[parts.len() - 2].to_string()
+    } else {
+        pack.clone()
+    };
+    let name = if fm_name.is_empty() {
+        skill_dir.clone()
+    } else {
+        fm_name
+    };
+    (pack, skill_dir, name, desc)
+}
+
+fn should_include_builtin_in_search(q_low: &str) -> bool {
+    if !has_explicit_skill_packs_override() {
+        return true;
+    }
+    BUILTIN_QUALITY_SKILLS.iter().any(|(rel, slug, _)| {
+        !q_low.is_empty()
+            && (rel.to_ascii_lowercase().contains(q_low) || slug.contains(q_low))
+    })
+}
+
+/// Scan `$HOME/.skill-library/packs/`, optional project `skills/`, and built-in
+/// `openro-quality/*` skills matching `query`.
 pub fn search_oss_skill_packs(query: &str, limit: usize) -> Value {
+    search_oss_skill_packs_in(query, limit, None)
+}
+
+/// Same as `search_oss_skill_packs`, also searching `<project_dir>/skills/` when present.
+pub fn search_oss_skill_packs_in(
+    query: &str,
+    limit: usize,
+    project_dir: Option<&std::path::Path>,
+) -> Value {
     let cap = limit.clamp(1, 100);
     let q_clean = query.trim();
     let q_low = q_clean.to_ascii_lowercase();
-    let Some(packs_dir) = resolve_skill_packs_dir() else {
-        return json!({
-            "ok": true,
-            "packs_dir_exists": false,
-            "query": q_clean,
-            "count": 0,
-            "skills": [],
-        });
-    };
-    if !packs_dir.is_dir() {
-        return json!({
-            "ok": true,
-            "packs_dir_exists": false,
-            "query": q_clean,
-            "count": 0,
-            "skills": [],
-        });
-    }
+    let roots = resolve_skill_roots(project_dir);
+    let packs_dir_exists = !roots.is_empty();
 
-    let mut files = Vec::new();
-    collect_skill_files_no_symlinks(&packs_dir, &packs_dir, 0, &mut files);
+    let mut seen_rel: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut matches: Vec<Value> = Vec::new();
 
-    for abs in files {
-        let Ok(rel_p) = abs.strip_prefix(&packs_dir) else {
-            continue;
-        };
-        let rel = rel_p.to_string_lossy().replace('\\', "/");
-        let Ok(text) = std::fs::read_to_string(&abs) else {
-            continue;
-        };
-        let (fm_name, desc) = parse_skill_frontmatter(&text);
-        let parts: Vec<&str> = rel.split('/').collect();
-        let pack = parts.first().copied().unwrap_or("");
-        let skill_dir = if parts.len() >= 2 { parts[parts.len() - 2] } else { pack };
-        let name = if fm_name.is_empty() { skill_dir.to_string() } else { fm_name };
-
-        if !q_low.is_empty() {
-            let hay = format!("{rel} {pack} {name} {desc}").to_ascii_lowercase();
-            if !hay.contains(&q_low) {
+    'roots: for root in &roots {
+        let mut files = Vec::new();
+        collect_skill_files_no_symlinks(root, root, 0, &mut files);
+        for abs in files {
+            let Ok(rel_p) = abs.strip_prefix(root) else {
+                continue;
+            };
+            let rel = rel_p.to_string_lossy().replace('\\', "/");
+            if !seen_rel.insert(rel.clone()) {
                 continue;
             }
+            let Ok(text) = std::fs::read_to_string(&abs) else {
+                continue;
+            };
+            let (pack, skill_dir, name, desc) = format_skill_match(&rel, &text);
+            if !q_low.is_empty() {
+                let hay = format!("{rel} {pack} {name} {desc}").to_ascii_lowercase();
+                if !hay.contains(&q_low) {
+                    continue;
+                }
+            }
+            matches.push(json!({
+                "path": rel,
+                "pack": pack,
+                "skill": skill_dir,
+                "name": name,
+                "description": desc,
+            }));
+            if matches.len() >= cap {
+                break 'roots;
+            }
         }
-        matches.push(json!({
-            "path": rel,
-            "pack": pack,
-            "skill": skill_dir,
-            "name": name,
-            "description": desc,
-        }));
-        if matches.len() >= cap {
-            break;
+    }
+
+    if matches.len() < cap && should_include_builtin_in_search(&q_low) {
+        for &(rel, _, text) in BUILTIN_QUALITY_SKILLS {
+            if !seen_rel.insert(rel.to_string()) {
+                continue;
+            }
+            let (pack, skill_dir, name, desc) = format_skill_match(rel, text);
+            if !q_low.is_empty() {
+                let hay = format!("{rel} {pack} {name} {desc}").to_ascii_lowercase();
+                if !hay.contains(&q_low) {
+                    continue;
+                }
+            }
+            matches.push(json!({
+                "path": rel,
+                "pack": pack,
+                "skill": skill_dir,
+                "name": name,
+                "description": desc,
+            }));
+            if matches.len() >= cap {
+                break;
+            }
         }
     }
 
     json!({
         "ok": true,
-        "packs_dir_exists": true,
+        "packs_dir_exists": packs_dir_exists || !matches.is_empty(),
         "query": q_clean,
         "count": matches.len(),
         "skills": matches,
     })
 }
 
-/// Safely read a bounded excerpt of a `SKILL.md` (or `.md` file) inside `$HOME/.skill-library/packs/`
-/// (or `OPENRO_SKILL_PACKS_DIR`), enforcing `safe_rel` and CWE-59 symlink checks.
-pub fn read_oss_skill_pack(body: &Value) -> Result<Value, crate::opencloud::Oc> {
-    let raw_path = body
-        .get("path")
-        .or_else(|| body.get("skill"))
-        .or_else(|| body.get("rel"))
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| crate::opencloud::Oc {
-            status: 400,
-            msg: "skills_read requires non-empty body.path".into(),
-        })?;
-
-    let lower = raw_path.to_ascii_lowercase();
-    if lower.contains("%2e")
-        || lower.contains("%2f")
-        || lower.contains("%5c")
-        || lower.contains("%00")
-        || lower.contains("%25")
-    {
-        return Err(crate::opencloud::Oc {
-            status: 400,
-            msg: "invalid skill pack path".into(),
-        });
-    }
-
-    let packs_dir = resolve_skill_packs_dir().ok_or_else(|| crate::opencloud::Oc {
-        status: 404,
-        msg: "skill packs directory unavailable".into(),
-    })?;
-    if !packs_dir.is_dir() {
-        return Err(crate::opencloud::Oc {
-            status: 404,
-            msg: "skill packs directory does not exist".into(),
-        });
-    }
-
-    let mut rel = raw_path.to_string();
-    let candidate = crate::opencloud::safe_rel(&packs_dir, &rel)?;
-    let abs = if candidate.is_dir() {
-        rel = format!("{}/SKILL.md", rel.trim_end_matches('/'));
-        crate::opencloud::safe_rel(&packs_dir, &rel)?
-    } else {
-        candidate
-    };
-
-    let meta = std::fs::symlink_metadata(&abs).map_err(|_| crate::opencloud::Oc {
-        status: 404,
-        msg: format!("skill file '{rel}' not found"),
-    })?;
-    if meta.file_type().is_symlink() {
-        return Err(crate::opencloud::Oc {
-            status: 400,
-            msg: format!("refusing symlinked skill file '{rel}' (CWE-59)"),
-        });
-    }
-    if !meta.is_file() {
-        return Err(crate::opencloud::Oc {
-            status: 400,
-            msg: format!("'{rel}' is not a regular file"),
-        });
-    }
-    if !rel.to_ascii_lowercase().ends_with(".md") {
-        return Err(crate::opencloud::Oc {
-            status: 400,
-            msg: "skills_read only reads markdown (.md) skill files".into(),
-        });
-    }
-    if meta.len() > MAX_OSS_SKILL_BYTES {
-        return Err(crate::opencloud::Oc {
-            status: 400,
-            msg: "skill file exceeds 512 KiB safety limit".into(),
-        });
-    }
-
-    let full_text = std::fs::read_to_string(&abs).map_err(|e| crate::opencloud::Oc {
-        status: 500,
-        msg: format!("read skill '{rel}': {e}"),
-    })?;
+fn slice_skill_content(body: &Value, rel: &str, full_text: &str) -> Value {
     let lines: Vec<&str> = full_text.lines().collect();
     let total_lines = lines.len();
     let start_line = body
@@ -1121,7 +1165,7 @@ pub fn read_oss_skill_pack(body: &Value) -> Result<Value, crate::opencloud::Oc> 
         (sliced, end_line < total_lines)
     };
 
-    Ok(json!({
+    json!({
         "ok": true,
         "path": rel,
         "total_lines": total_lines,
@@ -1129,5 +1173,191 @@ pub fn read_oss_skill_pack(body: &Value) -> Result<Value, crate::opencloud::Oc> 
         "end_line": end_line,
         "truncated": truncated,
         "content": content,
-    }))
+    })
+}
+
+fn read_skill_file_from_root(
+    root: &std::path::Path,
+    raw_rel: &str,
+    body: &Value,
+) -> Option<Result<Value, crate::opencloud::Oc>> {
+    let mut rel = raw_rel.trim_start_matches('/').to_string();
+    let candidate = match crate::opencloud::safe_rel(root, &rel) {
+        Ok(p) => p,
+        Err(e) => return Some(Err(e)),
+    };
+    let meta = match std::fs::symlink_metadata(&candidate) {
+        Ok(m) => m,
+        Err(_) => return None,
+    };
+    if meta.file_type().is_symlink() {
+        return Some(Err(crate::opencloud::Oc {
+            status: 400,
+            msg: format!("refusing symlinked skill file '{rel}' (CWE-59)"),
+        }));
+    }
+    let (abs, file_meta) = if meta.is_dir() {
+        rel = format!("{}/SKILL.md", rel.trim_end_matches('/'));
+        let next = match crate::opencloud::safe_rel(root, &rel) {
+            Ok(p) => p,
+            Err(e) => return Some(Err(e)),
+        };
+        let next_meta = match std::fs::symlink_metadata(&next) {
+            Ok(m) => m,
+            Err(_) => return None,
+        };
+        if next_meta.file_type().is_symlink() {
+            return Some(Err(crate::opencloud::Oc {
+                status: 400,
+                msg: format!("refusing symlinked skill file '{rel}' (CWE-59)"),
+            }));
+        }
+        (next, next_meta)
+    } else {
+        (candidate, meta)
+    };
+    if !file_meta.is_file() {
+        return Some(Err(crate::opencloud::Oc {
+            status: 400,
+            msg: format!("'{rel}' is not a regular file"),
+        }));
+    }
+    if !rel.to_ascii_lowercase().ends_with(".md") {
+        return Some(Err(crate::opencloud::Oc {
+            status: 400,
+            msg: "skills_read only reads markdown (.md) skill files".into(),
+        }));
+    }
+    if file_meta.len() > MAX_OSS_SKILL_BYTES {
+        return Some(Err(crate::opencloud::Oc {
+            status: 400,
+            msg: "skill file exceeds 512 KiB safety limit".into(),
+        }));
+    }
+    let full_text = match std::fs::read_to_string(&abs) {
+        Ok(t) => t,
+        Err(e) => {
+            return Some(Err(crate::opencloud::Oc {
+                status: 500,
+                msg: format!("read skill '{rel}': {e}"),
+            }));
+        }
+    };
+    Some(Ok(slice_skill_content(body, &rel, &full_text)))
+}
+
+fn find_short_skill_rel_in_root(root: &std::path::Path, short: &str) -> Option<String> {
+    let needle = short.trim().trim_end_matches('/').to_ascii_lowercase();
+    if needle.is_empty() || needle.contains('/') || needle.contains('\\') || needle.contains("..") {
+        return None;
+    }
+    let mut files = Vec::new();
+    collect_skill_files_no_symlinks(root, root, 0, &mut files);
+    for abs in files {
+        let Ok(rel_p) = abs.strip_prefix(root) else {
+            continue;
+        };
+        let rel = rel_p.to_string_lossy().replace('\\', "/");
+        let Ok(text) = std::fs::read_to_string(&abs) else {
+            continue;
+        };
+        let (_pack, skill_dir, name, _desc) = format_skill_match(&rel, &text);
+        if skill_dir.eq_ignore_ascii_case(&needle) || name.eq_ignore_ascii_case(&needle) {
+            return Some(rel);
+        }
+    }
+    None
+}
+
+fn read_builtin_quality_skill(raw_path: &str, body: &Value) -> Option<Value> {
+    let norm = raw_path
+        .trim()
+        .replace('\\', "/")
+        .trim_start_matches("./")
+        .trim_matches('/')
+        .to_ascii_lowercase();
+    if norm.contains("..") {
+        return None;
+    }
+    for &(rel, slug, text) in BUILTIN_QUALITY_SKILLS {
+        let dir_rel = format!("openro-quality/{slug}");
+        if norm == rel.to_ascii_lowercase() || norm == dir_rel || norm == slug {
+            return Some(slice_skill_content(body, rel, text));
+        }
+    }
+    None
+}
+
+/// Safely read a bounded excerpt of a `SKILL.md` (or `.md` file) from `$HOME/.skill-library/packs/`
+/// (or `OPENRO_SKILL_PACKS_DIR`), project/installed `skills/`, or built-in `openro-quality/*`
+/// skills, enforcing `safe_rel` and CWE-59 symlink checks.
+pub fn read_oss_skill_pack(body: &Value) -> Result<Value, crate::opencloud::Oc> {
+    read_oss_skill_pack_in(body, None)
+}
+
+/// Same as `read_oss_skill_pack`, also resolving skills from `<project_dir>/skills/` when present.
+pub fn read_oss_skill_pack_in(
+    body: &Value,
+    project_dir: Option<&std::path::Path>,
+) -> Result<Value, crate::opencloud::Oc> {
+    let raw_path = body
+        .get("path")
+        .or_else(|| body.get("skill"))
+        .or_else(|| body.get("name"))
+        .or_else(|| body.get("rel"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| crate::opencloud::Oc {
+            status: 400,
+            msg: "skills_read requires non-empty body.path".into(),
+        })?;
+
+    let lower = raw_path.to_ascii_lowercase();
+    if lower.contains("%2e")
+        || lower.contains("%2f")
+        || lower.contains("%5c")
+        || lower.contains("%00")
+        || lower.contains("%25")
+        || raw_path.contains('\\')
+        || raw_path.split('/').any(|seg| seg == "..")
+    {
+        return Err(crate::opencloud::Oc {
+            status: 400,
+            msg: "invalid skill pack path".into(),
+        });
+    }
+
+    let roots = resolve_skill_roots(project_dir);
+    for root in &roots {
+        if let Some(res) = read_skill_file_from_root(root, raw_path, body) {
+            return res;
+        }
+    }
+
+    // Short skill name resolution (e.g. `{"skill":"anime-craft-bar"}` or `{"name":"polished-hud"}`).
+    if !raw_path.contains('/') {
+        for root in &roots {
+            if let Some(matched_rel) = find_short_skill_rel_in_root(root, raw_path) {
+                if let Some(res) = read_skill_file_from_root(root, &matched_rel, body) {
+                    return res;
+                }
+            }
+        }
+    }
+
+    if let Some(builtin) = read_builtin_quality_skill(raw_path, body) {
+        return Ok(builtin);
+    }
+
+    if roots.is_empty() {
+        return Err(crate::opencloud::Oc {
+            status: 404,
+            msg: "skill packs directory does not exist".into(),
+        });
+    }
+    Err(crate::opencloud::Oc {
+        status: 404,
+        msg: format!("skill file '{raw_path}' not found"),
+    })
 }

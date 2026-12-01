@@ -4208,7 +4208,14 @@ pub fn ensure_live_studio_attached(shared: &crate::server::Shared) -> bool {
         let cfg = shared.config.lock().unwrap();
         let env = std::env::var("OPENRO_MCP_COMMAND").ok();
         explicit_attach_command(cfg.mcp_command.as_deref(), env.as_deref())
-    };
+    }
+    .or_else(|| {
+        shared
+            .studio_embed
+            .lock()
+            .ok()
+            .and_then(|g| g.state().mcp_command.clone())
+    });
     let Some(command) = command else { return false };
     {
         let mut guard = shared.agent.lock().unwrap();

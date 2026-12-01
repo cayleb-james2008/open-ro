@@ -2947,7 +2947,11 @@ fn resolve_model_client(shared: &Shared, override_model: Option<&str>) -> ModelC
     let env_endpoint = ["OPENRO_MODEL_BASE_URL", "OPENRO_MODEL_API_KEY"]
         .iter()
         .any(|k| std::env::var(k).map(|v| !v.trim().is_empty()).unwrap_or(false));
-    if env_endpoint {
+    let local_stub = cfg
+        .base_url
+        .as_deref()
+        .is_some_and(|u| crate::model::is_loopback_url(u) && !crate::model::is_agy_url(u));
+    if env_endpoint || local_stub {
         return model_from_config(&cfg, shared.data_dir.as_deref());
     }
     crate::zengo::swarm_default_client()
@@ -4542,15 +4546,19 @@ fn execute_agent_tool(
             crate::image_ops::inspect_project_image(&project_dir, args).map_err(|oc| oc.msg)
         }
         "skills_search" => {
+            let project_dir = handle.state.lock().unwrap().project_dir.clone();
             let q = args
                 .get("query")
                 .or_else(|| args.get("q"))
                 .and_then(Value::as_str)
                 .unwrap_or("");
             let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(20) as usize;
-            Ok(crate::skills::search_oss_skill_packs(q, limit))
+            Ok(crate::skills::search_oss_skill_packs_in(q, limit, Some(&project_dir)))
         }
-        "skills_read" => crate::skills::read_oss_skill_pack(args).map_err(|oc| oc.msg),
+        "skills_read" => {
+            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            crate::skills::read_oss_skill_pack_in(args, Some(&project_dir)).map_err(|oc| oc.msg)
+        }
         "web_fetch" => tool_web_fetch(args),
         "web_search" => tool_web_search(args),
         "evidence_record" => tool_evidence_record(handle, args),

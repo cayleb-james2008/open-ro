@@ -64,3 +64,58 @@ fn director_designer_and_builder_prompts_name_the_craft_skill() {
         "these role prompts in src/teamwork.rs do not name `{CRAFT_MARKER}`: {missing:?}"
     );
 }
+
+#[test]
+fn quality_skills_resolve_in_arbitrary_project_dir_without_disk_packs() {
+    use openro_rs::skills::{read_oss_skill_pack_in, search_oss_skill_packs_in};
+    use serde_json::json;
+    use std::path::PathBuf;
+    use std::sync::Mutex;
+
+    static ENV_GUARD: Mutex<()> = Mutex::new(());
+    let _g = ENV_GUARD.lock().unwrap();
+
+    let ext_project = PathBuf::from(env!("CARGO_TARGET_DIR"))
+        .join(format!("v153-ext-proj-{}", std::process::id()));
+    let empty_packs = ext_project.join("empty-packs");
+    let _ = std::fs::remove_dir_all(&ext_project);
+    std::fs::create_dir_all(&empty_packs).unwrap();
+
+    let prev = std::env::var_os("OPENRO_SKILL_PACKS_DIR");
+    std::env::set_var("OPENRO_SKILL_PACKS_DIR", &empty_packs);
+
+    for (slug, marker) in [
+        ("anime-craft-bar", "Card grids are rarity-framed"),
+        ("polished-hud", "844x390"),
+        ("hero-forge-quality", "eyes with iris/pupil/catchlight"),
+    ] {
+        let search = search_oss_skill_packs_in(slug, 10, Some(&ext_project));
+        assert_eq!(search["count"], json!(1), "search missing {slug}: {search}");
+
+        // Workers call skills_read with {"skill": "..."}, {"name": "..."}, {"path": "..."},
+        // or the full "openro-quality/<slug>/SKILL.md".
+        for req in [
+            json!({ "skill": slug }),
+            json!({ "name": slug }),
+            json!({ "path": slug }),
+            json!({ "path": format!("openro-quality/{slug}/SKILL.md") }),
+        ] {
+            let res = read_oss_skill_pack_in(&req, Some(&ext_project))
+                .unwrap_or_else(|e| panic!("failed reading {slug} via {req}: {}", e.msg));
+            assert!(
+                res["content"].as_str().unwrap_or("").contains(marker),
+                "unexpected content for {slug} via {req}: {res}"
+            );
+        }
+    }
+
+    // Security invariants must remain intact even with built-in fallback.
+    assert!(read_oss_skill_pack_in(&json!({ "path": "../anime-craft-bar" }), Some(&ext_project)).is_err());
+    assert!(read_oss_skill_pack_in(&json!({ "path": "%2e%2e/anime-craft-bar" }), Some(&ext_project)).is_err());
+
+    match prev {
+        Some(v) => std::env::set_var("OPENRO_SKILL_PACKS_DIR", v),
+        None => std::env::remove_var("OPENRO_SKILL_PACKS_DIR"),
+    }
+    let _ = std::fs::remove_dir_all(&ext_project);
+}
