@@ -1,8 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import * as Popover from "@radix-ui/react-popover";
-import { ArrowUp, AtSign, Plus, Plug, Square, Undo2, Wrench, X } from "lucide-react";
+import { ArrowUp, AtSign, FileCode2, Plus, Plug, Square, Undo2, Wrench, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { InputGroup, InputGroupTextarea } from "@/components/ui/input-group";
 import { Pill } from "@/components/kibo-ui/pill";
 import {
   MorphingDialog,
@@ -30,6 +29,7 @@ export const ChatComposer = memo(function ChatComposer({
   onRemoveContextPath,
   onOpenSettings,
   onOpenToolLibrary,
+  autonomySlot,
   modelSlot,
   onSubmit,
   onConfirmUndo,
@@ -48,6 +48,8 @@ export const ChatComposer = memo(function ChatComposer({
   onRemoveContextPath: (path: string) => void;
   onOpenSettings?: () => void;
   onOpenToolLibrary?: () => void;
+  /** Compact affectUI Autonomy Dial trigger & popover in the composer footer. */
+  autonomySlot?: ReactNode;
   /** The one model control, rendered in the composer's action row. */
   modelSlot?: ReactNode;
   onSubmit: (e: FormEvent) => void;
@@ -56,6 +58,8 @@ export const ChatComposer = memo(function ChatComposer({
   const [attachOpen, setAttachOpen] = useState(false);
   const [undoOpen, setUndoOpen] = useState(false);
   const [dragOver, setDragOver] = useState(false);
+  const [mentionIdx, setMentionIdx] = useState(0);
+  const [mentionDismissed, setMentionDismissed] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -72,8 +76,34 @@ export const ChatComposer = memo(function ChatComposer({
       for (const p of Object.keys(place.scripts || {}).sort()) if (!out.includes(p)) out.push(p);
       for (const p of Object.keys(place.instances || {}).sort()) if (!out.includes(p)) out.push(p);
     }
-    return out.filter((p) => !contextPaths.includes(p)).slice(0, 20);
+    return out.filter((p) => !contextPaths.includes(p)).slice(0, 24);
   }, [contextPaths, place, pluginSelection]);
+
+  // Inline @mention detection at the tail of the draft
+  const activeMentionQuery = useMemo(() => {
+    const m = /(?:^|\s)@([A-Za-z0-9_./-]*)$/.exec(text);
+    return m ? m[1] : null;
+  }, [text]);
+
+  const mentionMatches = useMemo(() => {
+    if (activeMentionQuery === null || mentionDismissed) return [];
+    const q = activeMentionQuery.toLowerCase();
+    return availablePaths
+      .filter((p) => !q || p.toLowerCase().includes(q))
+      .slice(0, 6);
+  }, [activeMentionQuery, availablePaths, mentionDismissed]);
+
+  useEffect(() => {
+    setMentionIdx(0);
+  }, [activeMentionQuery]);
+
+  const applyMention = (path: string) => {
+    onAddContextPath(path);
+    const cleaned = text.replace(/(?:^|\s)@[A-Za-z0-9_./-]*$/, (full) => (full.startsWith(" ") ? " " : "")).trimStart();
+    onTextChange(cleaned);
+    setMentionDismissed(true);
+    requestAnimationFrame(() => inputRef.current?.focus());
+  };
 
   const onDrop = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -85,6 +115,29 @@ export const ChatComposer = memo(function ChatComposer({
   };
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+    if (mentionMatches.length > 0) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setMentionIdx((i) => (i + 1) % mentionMatches.length);
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setMentionIdx((i) => (i - 1 + mentionMatches.length) % mentionMatches.length);
+        return;
+      }
+      if (e.key === "Enter" || e.key === "Tab") {
+        e.preventDefault();
+        const picked = mentionMatches[mentionIdx] || mentionMatches[0];
+        if (picked) applyMention(picked);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setMentionDismissed(true);
+        return;
+      }
+    }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       if (!busy && text.trim()) onSubmit(e as unknown as FormEvent);
@@ -94,13 +147,43 @@ export const ChatComposer = memo(function ChatComposer({
   const canStop = swarmRunning || busy;
 
   return (
-    <div id="composer" data-chat-composer className="flex flex-none flex-col px-4 pt-1 pb-4 max-md:px-2 max-md:pb-2">
+    <div id="composer" data-chat-composer className="relative flex flex-none flex-col px-4 pt-1 pb-4 max-md:px-2 max-md:pb-2">
+      {mentionMatches.length > 0 && (
+        <div
+          role="listbox"
+          aria-label="Mention file or Studio part"
+          data-mention-popover
+          className="glass-panel mx-auto mb-1.5 flex w-full max-w-[720px] flex-col gap-0.5 rounded-dialog border border-hairline bg-surface p-1.5 shadow-lift"
+        >
+          <div className="px-2 py-0.5 text-xs font-medium text-ink-3">Attach to prompt</div>
+          {mentionMatches.map((path, idx) => {
+            const active = idx === mentionIdx;
+            return (
+              <button
+                key={path}
+                type="button"
+                role="option"
+                aria-selected={active}
+                onMouseEnter={() => setMentionIdx(idx)}
+                onClick={() => applyMention(path)}
+                className={`flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-1 text-left font-mono text-xs transition-[background-color,color] duration-(--dur-press) ease-(--ease-house) max-md:min-h-11 ${
+                  active ? "bg-blue-soft text-ink font-medium" : "text-ink-2 hover:bg-board hover:text-ink"
+                }`}
+              >
+                <FileCode2 className="size-3.5 shrink-0 text-icon" strokeWidth={1.5} aria-hidden />
+                <span className="truncate">{path}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       <form
         onSubmit={onSubmit}
         onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
         onDragLeave={() => setDragOver(false)}
         onDrop={(e) => onDrop(e as unknown as DragEvent<HTMLDivElement>)}
-        className={`mx-auto flex w-full max-w-[720px] flex-col gap-1 rounded-2xl border bg-surface px-3 pt-2.5 pb-2 transition-[border-color,background-color] duration-(--dur-press) ease-(--ease-house) focus-within:border-focus ${dragOver ? "border-blue bg-blue-soft/30" : "border-hairline"}`}
+        className={`mx-auto flex w-full max-w-[720px] flex-col gap-1.5 rounded-2xl border bg-surface px-3 pt-2.5 pb-2 transition-[border-color,background-color,box-shadow] duration-(--dur-press) ease-(--ease-house) ${dragOver ? "border-blue bg-blue-soft/30" : "border-hairline"}`}
       >
         {contextPaths.length > 0 && (
           <div className="flex flex-wrap items-center gap-1">
@@ -116,20 +199,21 @@ export const ChatComposer = memo(function ChatComposer({
           </div>
         )}
 
-        <InputGroup className="border-ink-3 bg-surface focus-within:border-blue">
-          <InputGroupTextarea
-            id="composer-input"
-            ref={inputRef}
-            rows={2}
-            value={text}
-            onChange={(e) => onTextChange(e.target.value)}
-            onKeyDown={onKeyDown}
-            placeholder="Describe your game or @ mention a file…"
-            disabled={busy}
-            aria-label="Describe your game idea"
-            className="min-h-[44px] max-h-44 resize-none px-1 py-1 text-sm leading-6 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-          />
-        </InputGroup>
+        <textarea
+          id="composer-input"
+          ref={inputRef}
+          rows={2}
+          value={text}
+          onChange={(e) => {
+            setMentionDismissed(false);
+            onTextChange(e.target.value);
+          }}
+          onKeyDown={onKeyDown}
+          placeholder="Describe your game or @ mention a file…"
+          disabled={busy}
+          aria-label="Describe your game idea"
+          className="min-h-[44px] max-h-44 w-full min-w-0 resize-none rounded-xl border border-ink-3 bg-surface px-2.5 py-1.5 text-sm leading-6 text-ink placeholder:text-ink-3 focus-visible:border-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:text-ink-3"
+        />
 
         <input
           ref={fileRef}
@@ -144,7 +228,7 @@ export const ChatComposer = memo(function ChatComposer({
         />
 
         {/* Compact Single Footer Row */}
-        <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1">
+        <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
           <div className="flex min-w-0 items-center gap-1">
             <Popover.Root open={attachOpen} onOpenChange={setAttachOpen}>
               <Popover.Trigger asChild>
@@ -182,13 +266,15 @@ export const ChatComposer = memo(function ChatComposer({
               </Popover.Portal>
             </Popover.Root>
 
+            {autonomySlot}
+
             {canUndo && (
               <Button
                 variant="outline"
                 size="xs"
                 onClick={() => setUndoOpen(true)}
                 aria-label="Undo"
-                className="gap-1 px-2 text-xs text-ink max-md:min-h-11"
+                className="gap-1 rounded-full px-2.5 text-xs text-ink max-md:min-h-11"
               >
                 <Undo2 className="size-3.5" strokeWidth={1.5} aria-hidden />
                 <span>Undo</span>
@@ -200,11 +286,11 @@ export const ChatComposer = memo(function ChatComposer({
             {modelSlot}
 
             {canStop && onStopSwarm && !text.trim() ? (
-              <Button type="button" variant="outline" size="icon-sm" onClick={onStopSwarm} aria-label="Stop" className="shrink-0 rounded-full max-md:size-11">
+              <Button type="button" variant="outline" size="icon-sm" onClick={onStopSwarm} aria-label="Stop" className="shrink-0 rounded-full active:scale-[0.97] max-md:size-11">
                 <Square className="size-3.5 fill-current" strokeWidth={1.5} aria-hidden />
               </Button>
             ) : (
-              <Button type="submit" variant="default" size="icon-sm" disabled={busy || !text.trim()} aria-label="Send" className="shrink-0 rounded-full max-md:size-11">
+              <Button type="submit" variant="default" size="icon-sm" disabled={busy || !text.trim()} aria-label="Send" className="shrink-0 rounded-full active:scale-[0.97] max-md:size-11">
                 <ArrowUp className="size-4" strokeWidth={2} aria-hidden />
               </Button>
             )}
