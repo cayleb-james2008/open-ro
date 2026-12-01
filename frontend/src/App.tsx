@@ -3755,65 +3755,69 @@ export function App() {
       data-ropilot-chat
       className="flex min-h-0 min-w-0 flex-1 flex-col bg-canvas text-ink"
     >
-      {/* Chat Header */}
-      <div className="flex h-12 flex-none items-center justify-between gap-2 px-4 max-md:px-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <MessageSquare className="size-4 shrink-0 text-blue" strokeWidth={1.5} aria-hidden />
-          <h2 className="truncate text-sm font-medium text-ink" title={activeTitle}>
-            {activeTitle}
-          </h2>
-          {pendingProposalCount > 0 && (
-            <Pill className="bg-pill-warn-bg px-1.5 py-0 text-xs text-pill-warn-fg">
-              <span className="font-mono tabular-nums">{pendingProposalCount}</span> pending diff
-            </Pill>
-          )}
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1.5">
-          <Button
-            variant="ghost"
-            size="xs"
-            onClick={() => setStartersOpen(true)}
-            aria-label="Starters"
-            className="gap-1 text-sm text-ink-2 hover:text-ink max-md:min-h-11"
-          >
-            <Layers className="size-3.5" strokeWidth={1.5} aria-hidden />
-            <span className="max-sm:sr-only">Starters</span>
-          </Button>
-          <Button
-            variant="ghost"
-            size="xs"
-            data-inspect-diff-trigger
-            onClick={() => openCodeDiff()}
-            aria-label="Inspect code diff"
-            className="gap-1 text-sm text-ink-2 hover:text-ink max-md:min-h-11"
-          >
-            <FileDiff className="size-3.5" strokeWidth={1.5} aria-hidden />
-            <span className="max-sm:sr-only">Inspect diff</span>
-          </Button>
-          {(narrow || leftDockCollapsed) && (
-            <Button
-              variant="ghost"
-              size="xs"
-              onClick={() => void newChat()}
-              aria-label="New chat"
-              className="gap-1 text-sm text-ink-2 hover:text-ink max-md:min-h-11"
-            >
-              <Plus className="size-3.5" strokeWidth={1.5} aria-hidden />
-              <span className="max-sm:sr-only">New chat</span>
-            </Button>
-          )}
-        </div>
-      </div>
-
-      {/* Scrollable Thread */}
+      {/* Scrollable Chat Column (sticky header + messages + sticky composer) */}
       <div
         id="thread"
         ref={threadRef}
-        aria-live="polite"
-        aria-busy={!chats && !chatsError}
-        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-3 pb-5 [&>*]:mx-auto [&>*]:w-full [&>*]:max-w-[720px]"
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto"
       >
+        {/* Chat Header */}
+        <div className="sticky top-0 z-10 flex h-12 flex-none items-center justify-between gap-2 bg-canvas px-4 max-md:px-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <MessageSquare className="size-4 shrink-0 text-blue" strokeWidth={1.5} aria-hidden />
+            <h2 className="truncate text-sm font-medium text-ink" title={activeTitle}>
+              {activeTitle}
+            </h2>
+            {pendingProposalCount > 0 && (
+              <Pill className="bg-pill-warn-bg px-1.5 py-0 text-xs text-pill-warn-fg">
+                <span className="font-mono tabular-nums">{pendingProposalCount}</span> pending diff
+              </Pill>
+            )}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Button
+              variant="ghost"
+              size="xs"
+              onClick={() => setStartersOpen(true)}
+              aria-label="Starters"
+              className="gap-1 text-sm text-ink-2 hover:text-ink max-md:min-h-11"
+            >
+              <Layers className="size-3.5" strokeWidth={1.5} aria-hidden />
+              <span className="max-sm:sr-only">Starters</span>
+            </Button>
+            <Button
+              variant="ghost"
+              size="xs"
+              data-inspect-diff-trigger
+              onClick={() => openCodeDiff()}
+              aria-label="Inspect code diff"
+              className="gap-1 text-sm text-ink-2 hover:text-ink max-md:min-h-11"
+            >
+              <FileDiff className="size-3.5" strokeWidth={1.5} aria-hidden />
+              <span className="max-sm:sr-only">Inspect diff</span>
+            </Button>
+            {(narrow || leftDockCollapsed) && (
+              <Button
+                variant="ghost"
+                size="xs"
+                onClick={() => void newChat()}
+                aria-label="New chat"
+                className="gap-1 text-sm text-ink-2 hover:text-ink max-md:min-h-11"
+              >
+                <Plus className="size-3.5" strokeWidth={1.5} aria-hidden />
+                <span className="max-sm:sr-only">New chat</span>
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {/* Thread Messages */}
+        <div
+          aria-live="polite"
+          aria-busy={!chats && !chatsError}
+          className="mx-auto flex w-full max-w-[720px] flex-1 flex-col gap-4 px-4 pt-3 pb-5"
+        >
         {threadError ? (
           <div role="alert" className="flex flex-col items-start gap-2.5 rounded-card border border-hairline bg-surface p-4">
             <strong className="text-sm font-medium text-pill-pro-fg">Could not load the conversation.</strong>
@@ -3937,22 +3941,24 @@ export function App() {
             }}
           />
         )}
-      </div>
+        </div>
 
-      {/* Background Plan-Execute Run Queue & Checkpoints */}
-      {!isBrowserEngine && (
-        <AgentRunsPanel
-          chatId={activeId}
-          projectId={ship.activeId}
-          composerText={text}
-          onClearComposer={() => setText("")}
-          onRunFinished={() => void refreshAll()}
-          refreshSignal={runsRefreshSignal}
-        />
-      )}
+        {/* Sticky Composer Footer */}
+        <div className="sticky bottom-0 z-10 mt-auto w-full flex-none bg-canvas">
+          {/* Background Plan-Execute Run Queue & Checkpoints */}
+          {!isBrowserEngine && (
+            <AgentRunsPanel
+              chatId={activeId}
+              projectId={ship.activeId}
+              composerText={text}
+              onClearComposer={() => setText("")}
+              onRunFinished={() => void refreshAll()}
+              refreshSignal={runsRefreshSignal}
+            />
+          )}
 
-      {/* Docked Chat Composer */}
-      <ChatComposer
+          {/* Docked Chat Composer */}
+          <ChatComposer
         text={text}
         onTextChange={setText}
         inputRef={inputRef}
@@ -3999,6 +4005,8 @@ export function App() {
         onSubmit={send}
         onConfirmUndo={() => void undoNow()}
       />
+        </div>
+      </div>
     </main>
   );
 

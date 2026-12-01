@@ -24,14 +24,25 @@ try {
     }).then(r => r.json()).catch(() => null)
     const chatId = created?.chat?.id || created?.id
     if (chatId) {
-      await fetch(`${BASE}api/swarm/default/plan`, {
+      const planned = await fetch(`${BASE}api/swarm/default/plan`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           chat_id: chatId,
           prompt: 'Finish Anime Egg: Pixal3D, Mesh, Textures & Polish Arena',
         }),
-      }).catch(() => null)
+      }).then(r => r.json()).catch(() => null)
+      const runId = planned?.id || planned?.run_id
+      if (runId) {
+        const longNote = 'Complete the remaining hero assets, 3D mesh polish, parity checks, UI chrome slicing, economy balance verification, and headless sandbox playtest loop across all lanes.\n'.repeat(6)
+        for (const tag of ['@coder Note: ', '@builder Step: ', '@monitor Check: ']) {
+          await fetch(`${BASE}api/swarm/default/event?id=${encodeURIComponent(runId)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ type: 'post', author: 'human', chat_id: chatId, text: tag + longNote }),
+          }).catch(() => null)
+        }
+      }
     }
     execFileSync('bash', [`${E2E}/lints.sh`, BASE, `${OUT}/lints`], { stdio: 'inherit' })
   }
