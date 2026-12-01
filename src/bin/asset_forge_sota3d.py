@@ -698,10 +698,13 @@ def generate(opts, result, sheet, readiness, variant, out_dir):
         raise RuntimeError("orientation alignment failed: mean silhouette IoU %.4f < 0.10" %
                            float(result["alignment"]["mean_iou"]))
 
-    paint = run_stage("uv_paint", [
+    paint_args = [
         python, paint_runner, "--in", decimated, "--out", painted,
         "--views", views_dir, "--root", root,
-    ], root, env, result, "PAINT_JSON")
+    ]
+    if opts.get("delight_paint"):
+        paint_args.append("--delight")
+    paint = run_stage("uv_paint", paint_args, root, env, result, "PAINT_JSON")
     result["paint"] = {k: paint.get(k) for k in (
         "variant", "delight", "paint_ms", "load_ms", "vram_mb", "triangles")}
     tex = glb_texture_info(painted)
@@ -747,6 +750,11 @@ def main():
         if "--load-model" in args:
             opts["load_model"] = True
             args.remove("--load-model")
+        # v1.53.0: de-light the sheet before baking albedo. Needed for soft-lit ChatGPT art;
+        # flat Blender sheets keep the identity path.
+        if "--delight" in args:
+            opts["delight_paint"] = True
+            args.remove("--delight")
         opts.update(parse_flags(args, [
             "--provider", "--python", "--root", "--runner", "--hf-home", "--model",
             "--out-dir", "--sheet", "--steps", "--octree", "--seed", "--mode",

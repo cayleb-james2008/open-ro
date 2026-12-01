@@ -1981,6 +1981,7 @@ pub fn launch_or_attach_live(
                 }
             }
         }
+        #[cfg_attr(windows, allow(unused_mut))]
         let mut display = validate_x11_display(&config.display)?;
         let home = std::env::var("HOME")
             .map_err(|_| "HOME environment variable is not set".to_string())?;
@@ -2207,6 +2208,7 @@ pub fn launch_embedded_studio_with_hub(
         config.launch_studio_process = true;
         apply_fresh_viewport_policy(&mut config)?;
     }
+    #[cfg_attr(windows, allow(unused_mut))]
     let mut display = validate_x11_display(&config.display)?;
     // Clean up any prior managed child processes before starting a fresh session.
     if manager.studio_child.is_some()
@@ -2527,7 +2529,7 @@ pub fn stop_embedded_studio(manager: &mut StudioEmbedManager) -> StudioEmbedStat
     manager.state()
 }
 
-/// Sanitize a `.rbxlx`/`.rbxl` file name for staging inside Vinegar's Wine `C:\openro-places\`
+/// Sanitize a `.rbxlx`/`.rbxl` file name for staging inside Vinegar's Wine `C:\openro-places`
 /// directory so there are never spaces, path separators, or leading flag dashes (#50).
 pub fn sanitize_vinegar_place_filename(rbxlx_path: &Path) -> String {
     let raw = rbxlx_path
@@ -4360,10 +4362,9 @@ pub fn stamp_device_png_provenance(bytes: &[u8]) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-/// Cleanly size the confined private Studio Xvfb framebuffer to the exact
-/// device-profile geometry and read it back. xrandr --fb sets the frame;
-/// --current proves the real geometry before any capture. An Xvfb whose
-/// maximum screen is smaller fails closed.
+/// READBACK ONLY (v1.53.0): prove a private Xvfb geometry with `xrandr --current`.
+/// Nothing in OpenRO resizes a display with RandR any more; see the v1.53.0
+/// viewport section below.
 fn xrandr_current_geometry(display: &str) -> Result<(u32, u32), String> {
     let probed = Command::new("xrandr")
         .args(["-display", display, "--current"])
@@ -4389,47 +4390,367 @@ fn xrandr_current_geometry(display: &str) -> Result<(u32, u32), String> {
     }
 }
 
-pub fn size_private_display_to(display: &str, width: u32, height: u32) -> Result<(u32, u32), String> {
-    let valid = require_private_x11_display(display)?;
-    if width == 0 || height == 0 {
-        return Err("device viewport dimensions must be non-zero".to_string());
+// --- v1.53.0 exact Studio viewport: headroom Xvfb + X11-located 3D viewport ---
+//
+// Studio's 3D viewport (workspace.CurrentCamera.ViewportSize) is a sub-rectangle
+// of the Studio window: the ribbon, docks and status bars take space. A framebuffer
+// exactly the profile size can never contain a 1920x1080 viewport (v1.52 observed
+// 917x616 inside a 1440x900 Xvfb). The honest path is:
+//   1. launch a private Xvfb with headroom (device_xvfb_headroom);
+//   2. resize Studio's top-level X11 window until Camera.ViewportSize is exact
+//      (calibrate_studio_viewport: every step measured, bounded);
+//   3. locate the viewport by its own X11 geometry (probe_viewport_window) and
+//      crop it 1:1. No scaling, no padding, no RandR.
+// xrandr --fb is never used here: it resets the root pixmap, which erases the live
+// Studio render, and it cannot shrink a connected output.
+
+/// Fixed private Xvfb used by every device session (see device_xvfb_headroom).
+pub const DEVICE_XVFB_HEADROOM: (u32, u32) = (2560, 1600);
+/// Room kept free around a viewport for Studio chrome (ribbon, docks, status bar).
+pub const DEVICE_CHROME_MARGIN: (u32, u32) = (480, 320);
+/// Bounded number of window-resize steps before calibration gives up.
+pub const DEVICE_CALIBRATION_STEPS: u32 = 4;
+
+/// Headroom geometry that holds a target_w x target_h viewport plus chrome.
+/// Fails closed when the viewport cannot fit the fixed private Xvfb.
+pub fn device_xvfb_headroom(target_w: u32, target_h: u32) -> Result<(u32, u32), String> {
+    if target_w == 0 || target_h == 0 {
+        return Err("device viewport target must be non-zero".to_string());
     }
-    if !crate::studio_confinement::x11_socket_exists(&valid) {
-        return Err(format!("X11 display {valid} socket is not active"));
-    }
-    let fb = format!("{width}x{height}");
-    // An already-exact framebuffer must NOT be re-sized: xrandr --fb resets
-    // the root pixmap and would erase the live Studio render before capture.
-    if let Ok((w, h)) = xrandr_current_geometry(&valid) {
-        if w == width && h == height {
-            return Ok((w, h));
-        }
-    }
-    let sized = Command::new("xrandr")
-        .args(["-display", &valid, "--fb", &fb])
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("xrandr could not size private display {valid}: {e}"))?;
-    if !sized.status.success() {
+    let (hw, hh) = DEVICE_XVFB_HEADROOM;
+    let need_w = target_w.saturating_add(DEVICE_CHROME_MARGIN.0);
+    let need_h = target_h.saturating_add(DEVICE_CHROME_MARGIN.1);
+    if need_w > hw || need_h > hh {
         return Err(format!(
-            "could not size private Xvfb {valid} to {fb}: {}",
-            String::from_utf8_lossy(&sized.stderr).trim()
+            "{target_w}x{target_h} viewport plus Studio chrome needs {need_w}x{need_h}, which does not fit the {hw}x{hh} private Xvfb"
         ));
     }
-    match xrandr_current_geometry(&valid)? {
-        (w, h) if w == width && h == height => Ok((w, h)),
-        (w, h) => Err(format!(
-            "private Xvfb {valid} is {w}x{h}, not the required {fb}; relaunch the embedded Studio viewport at {fb}"
+    exact_viewport_xvfb_screen(hw, hh, DEFAULT_EMBED_DEPTH)?;
+    Ok((hw, hh))
+}
+
+/// Studio's 3D viewport as located on the private framebuffer by X11 geometry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StudioViewportWindow {
+    /// X11 id of the window whose size equals the requested viewport.
+    pub window: u64,
+    /// Its exact absolute rectangle on the private framebuffer (the crop source).
+    pub rect: DeviceViewportRect,
+    /// Root-child window that contains it: Studio's own top-level window.
+    pub top_level: u64,
+    /// Size of that top-level window (needed for the measured chrome offset).
+    pub top_level_size: (u32, u32),
+}
+
+/// libX11 helper (no xdotool or xwininfo needed). "probe" lists every window with
+/// absolute geometry, map state and top-level ancestor; "resize" sets one size.
+/// A quiet error handler stops a window that vanishes mid-walk from exiting the
+/// process (Xlib's default handler exits).
+#[cfg(unix)]
+const VIEWPORT_X11_PY: &str = r#"import ctypes, json, sys
+x11 = ctypes.CDLL("libX11.so.6")
+VP = ctypes.c_void_p
+UL = ctypes.c_ulong
+class XWA(ctypes.Structure):
+    _fields_ = [
+        ("x", ctypes.c_int), ("y", ctypes.c_int),
+        ("width", ctypes.c_int), ("height", ctypes.c_int),
+        ("border_width", ctypes.c_int), ("depth", ctypes.c_int),
+        ("visual", VP), ("root", UL), ("c_class", ctypes.c_int),
+        ("bit_gravity", ctypes.c_int), ("win_gravity", ctypes.c_int),
+        ("backing_store", ctypes.c_int), ("backing_planes", ctypes.c_ulong),
+        ("backing_pixel", ctypes.c_ulong), ("save_under", ctypes.c_int),
+        ("colormap", UL), ("map_installed", ctypes.c_int),
+        ("map_state", ctypes.c_int), ("all_event_masks", ctypes.c_long),
+        ("your_event_mask", ctypes.c_long), ("do_not_propagate_mask", ctypes.c_long),
+        ("override_redirect", ctypes.c_int), ("screen", VP),
+    ]
+ERRH = ctypes.CFUNCTYPE(ctypes.c_int, VP, VP)
+def _quiet(_display, _event):
+    return 0
+_QUIET = ERRH(_quiet)
+x11.XSetErrorHandler.argtypes = [ERRH]
+x11.XSetErrorHandler.restype = VP
+x11.XSetErrorHandler(_QUIET)
+x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+x11.XOpenDisplay.restype = VP
+x11.XCloseDisplay.argtypes = [VP]
+x11.XDefaultRootWindow.argtypes = [VP]
+x11.XDefaultRootWindow.restype = UL
+x11.XQueryTree.argtypes = [VP, UL, ctypes.POINTER(UL), ctypes.POINTER(UL), ctypes.POINTER(ctypes.POINTER(UL)), ctypes.POINTER(ctypes.c_uint)]
+x11.XQueryTree.restype = ctypes.c_int
+x11.XFree.argtypes = [VP]
+x11.XGetWindowAttributes.argtypes = [VP, UL, ctypes.POINTER(XWA)]
+x11.XGetWindowAttributes.restype = ctypes.c_int
+x11.XTranslateCoordinates.argtypes = [VP, UL, UL, ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int), ctypes.POINTER(UL)]
+x11.XTranslateCoordinates.restype = ctypes.c_int
+x11.XResizeWindow.argtypes = [VP, UL, ctypes.c_uint, ctypes.c_uint]
+x11.XResizeWindow.restype = ctypes.c_int
+x11.XFlush.argtypes = [VP]
+x11.XSync.argtypes = [VP, ctypes.c_int]
+def walk_windows(dpy, root):
+    records = []
+    budget = [50000]
+    def visit(parent, top):
+        ret_root = UL(0)
+        ret_parent = UL(0)
+        kids = ctypes.POINTER(UL)()
+        count = ctypes.c_uint(0)
+        if not x11.XQueryTree(dpy, parent, ctypes.byref(ret_root), ctypes.byref(ret_parent), ctypes.byref(kids), ctypes.byref(count)):
+            return
+        ids = [int(kids[i]) for i in range(count.value)] if kids else []
+        if kids:
+            x11.XFree(ctypes.cast(kids, VP))
+        for win in ids:
+            budget[0] -= 1
+            if budget[0] < 0:
+                return
+            attrs = XWA()
+            if not x11.XGetWindowAttributes(dpy, win, ctypes.byref(attrs)):
+                continue
+            dx = ctypes.c_int(0)
+            dy = ctypes.c_int(0)
+            child = UL(0)
+            x11.XTranslateCoordinates(dpy, win, root, 0, 0, ctypes.byref(dx), ctypes.byref(dy), ctypes.byref(child))
+            owner = top if top is not None else win
+            records.append({"id": win, "x": dx.value, "y": dy.value, "w": attrs.width, "h": attrs.height, "map": attrs.map_state, "top": owner})
+            visit(win, owner)
+    visit(root, None)
+    return records
+mode = sys.argv[1]
+dpy = x11.XOpenDisplay(sys.argv[2].encode())
+if not dpy:
+    print(json.dumps({"error": "XOpenDisplay failed for " + sys.argv[2]}))
+    sys.exit(3)
+root = x11.XDefaultRootWindow(dpy)
+try:
+    if mode == "probe":
+        print(json.dumps({"root": int(root), "windows": walk_windows(dpy, root)}))
+    elif mode == "resize":
+        win = int(sys.argv[3])
+        width = int(sys.argv[4])
+        height = int(sys.argv[5])
+        x11.XResizeWindow(dpy, UL(win), ctypes.c_uint(width), ctypes.c_uint(height))
+        x11.XFlush(dpy)
+        x11.XSync(dpy, 0)
+        print(json.dumps({"resized": win, "width": width, "height": height}))
+    else:
+        print(json.dumps({"error": "unknown mode"}))
+        sys.exit(2)
+finally:
+    x11.XCloseDisplay(dpy)
+"#;
+
+#[cfg(unix)]
+fn run_viewport_x11(mode: &str, display: &str, extra: &[String]) -> Result<String, String> {
+    let out = Command::new("python3")
+        .arg("-c")
+        .arg(VIEWPORT_X11_PY)
+        .arg(mode)
+        .arg(display)
+        .args(extra)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("X11 viewport helper could not start python3: {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "X11 viewport helper ({mode}) failed on {display}: {} {}",
+            String::from_utf8_lossy(&out.stdout).trim(),
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Pure: pick THE Studio viewport from probe output. Fails closed when no mapped
+/// window has exactly width x height, and when two different rectangles match,
+/// because a crop chosen between them would be a guess.
+pub fn parse_viewport_probe(text: &str, width: u32, height: u32) -> Result<StudioViewportWindow, String> {
+    let v: Value = serde_json::from_str(text)
+        .map_err(|e| format!("X11 viewport probe output is not JSON: {e}"))?;
+    if let Some(err) = v.get("error").and_then(Value::as_str) {
+        return Err(format!("X11 viewport probe failed: {err}"));
+    }
+    let windows = v
+        .get("windows")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "X11 viewport probe returned no window list".to_string())?;
+    let int = |w: &Value, key: &str| w.get(key).and_then(Value::as_i64);
+    let mut sizes: HashMap<u64, (u32, u32)> = HashMap::new();
+    for w in windows {
+        if let (Some(id), Some(ww), Some(hh)) = (w.get("id").and_then(Value::as_u64), int(w, "w"), int(w, "h")) {
+            sizes.insert(id, (ww.max(0) as u32, hh.max(0) as u32));
+        }
+    }
+    let mut hits: Vec<StudioViewportWindow> = Vec::new();
+    for w in windows {
+        let Some(id) = w.get("id").and_then(Value::as_u64) else { continue };
+        let Some(top) = w.get("top").and_then(Value::as_u64) else { continue };
+        let (Some(x), Some(y), Some(ww), Some(hh), Some(map)) =
+            (int(w, "x"), int(w, "y"), int(w, "w"), int(w, "h"), int(w, "map"))
+        else {
+            continue;
+        };
+        // IsViewable (2) only, and the viewport must sit fully on the framebuffer.
+        if ww != i64::from(width) || hh != i64::from(height) || map != 2 || x < 0 || y < 0 {
+            continue;
+        }
+        hits.push(StudioViewportWindow {
+            window: id,
+            rect: DeviceViewportRect { x: x as u32, y: y as u32, width, height },
+            top_level: top,
+            top_level_size: sizes.get(&top).copied().unwrap_or((0, 0)),
+        });
+    }
+    let mut rects: Vec<DeviceViewportRect> = hits.iter().map(|h| h.rect).collect();
+    rects.sort_by_key(|r| (r.x, r.y));
+    rects.dedup();
+    match rects.len() {
+        0 => Err(format!(
+            "no mapped X11 window on the private display has the exact {width}x{height} Studio viewport geometry; Studio's 3D viewport is not the required {width}x{height} profile"
+        )),
+        1 => {
+            let rect = rects[0];
+            let mut same: Vec<StudioViewportWindow> = hits.into_iter().filter(|h| h.rect == rect).collect();
+            same.sort_by_key(|h| h.window);
+            let top = same[0].top_level;
+            if same.iter().any(|h| h.top_level != top) {
+                return Err("the Studio viewport matches windows under different top-level windows; refusing to guess".to_string());
+            }
+            if same[0].top_level_size.0 == 0 || same[0].top_level_size.1 == 0 {
+                return Err("the Studio top-level window size is unknown".to_string());
+            }
+            Ok(same[0])
+        }
+        n => Err(format!(
+            "{n} different {width}x{height} windows match the Studio viewport; refusing to guess the crop"
         )),
     }
 }
 
+/// Locate Studio's 3D viewport on the private display: the mapped window whose
+/// geometry is exactly width x height. Fails closed when there is none or several.
+#[cfg(unix)]
+pub fn probe_viewport_window(display: &str, width: u32, height: u32) -> Result<StudioViewportWindow, String> {
+    let valid = require_private_x11_display(display)?;
+    if width == 0 || height == 0 {
+        return Err("viewport probe size must be non-zero".to_string());
+    }
+    let text = run_viewport_x11("probe", &valid, &[])?;
+    parse_viewport_probe(&text, width, height)
+}
+
+#[cfg(not(unix))]
+pub fn probe_viewport_window(_display: &str, _width: u32, _height: u32) -> Result<StudioViewportWindow, String> {
+    Err("X11 viewport probing is only supported on Linux/Unix".to_string())
+}
+
+/// Resize one X11 window on the private display (Studio's top-level window).
+#[cfg(unix)]
+pub fn resize_x11_window(display: &str, window: u64, width: u32, height: u32) -> Result<(), String> {
+    let valid = require_private_x11_display(display)?;
+    refuse_host_or_wayland_display(&valid)?;
+    if width == 0 || height == 0 {
+        return Err("window resize size must be non-zero".to_string());
+    }
+    let extra = [window.to_string(), width.to_string(), height.to_string()];
+    let text = run_viewport_x11("resize", &valid, &extra)?;
+    let v: Value = serde_json::from_str(&text).map_err(|e| format!("X11 resize output is not JSON: {e}"))?;
+    if v.get("resized").and_then(Value::as_u64) == Some(window)
+        && v.get("width").and_then(Value::as_u64) == Some(u64::from(width))
+        && v.get("height").and_then(Value::as_u64) == Some(u64::from(height))
+    {
+        Ok(())
+    } else {
+        Err(format!("X11 window {window} was not resized to {width}x{height}: {text}"))
+    }
+}
+
+#[cfg(not(unix))]
+pub fn resize_x11_window(_display: &str, _window: u64, _width: u32, _height: u32) -> Result<(), String> {
+    Err("X11 window resizing is only supported on Linux/Unix".to_string())
+}
+
+/// Pure: the top-level window size that makes `target` the 3D viewport while the
+/// measured chrome (top-level minus viewport) stays fixed. Fails closed when the
+/// result would not fit the private Xvfb.
+pub fn top_level_size_for_viewport(
+    top: (u32, u32),
+    viewport: (u32, u32),
+    target: (u32, u32),
+) -> Result<(u32, u32), String> {
+    let chrome_w = top
+        .0
+        .checked_sub(viewport.0)
+        .ok_or_else(|| "Studio top-level window is narrower than its 3D viewport".to_string())?;
+    let chrome_h = top
+        .1
+        .checked_sub(viewport.1)
+        .ok_or_else(|| "Studio top-level window is shorter than its 3D viewport".to_string())?;
+    let w = target.0.checked_add(chrome_w).ok_or_else(|| "Studio window width overflows".to_string())?;
+    let h = target.1.checked_add(chrome_h).ok_or_else(|| "Studio window height overflows".to_string())?;
+    let (hw, hh) = DEVICE_XVFB_HEADROOM;
+    if w > hw || h > hh {
+        return Err(format!("Studio window would need {w}x{h}, which does not fit the {hw}x{hh} private Xvfb"));
+    }
+    Ok((w, h))
+}
+
+fn wait_for_viewport_change<F>(read_viewport: &mut F, previous: (u32, u32)) -> Result<(u32, u32), String>
+where
+    F: FnMut() -> Result<(u32, u32), String>,
+{
+    let mut last = previous;
+    for _ in 0..24 {
+        std::thread::sleep(Duration::from_millis(250));
+        last = read_viewport()?;
+        if last != previous {
+            break;
+        }
+    }
+    Ok(last)
+}
+
+/// Size Studio's own 3D viewport to target by resizing its top-level X11 window.
+/// Each step is measured: read the live viewport, locate its window by geometry,
+/// resize by the measured chrome, wait for Studio to re-layout, read again. Bounded
+/// by max_steps. Returns whether a resize was needed; fails closed otherwise.
+pub fn calibrate_studio_viewport<F>(
+    display: &str,
+    target: (u32, u32),
+    mut read_viewport: F,
+    max_steps: u32,
+) -> Result<bool, String>
+where
+    F: FnMut() -> Result<(u32, u32), String>,
+{
+    let valid = require_private_x11_display(display)?;
+    let mut current = read_viewport()?;
+    let mut resized = false;
+    for _ in 0..max_steps {
+        if current == target {
+            return Ok(resized);
+        }
+        let win = probe_viewport_window(&valid, current.0, current.1)?;
+        let (nw, nh) = top_level_size_for_viewport(win.top_level_size, current, target)?;
+        resize_x11_window(&valid, win.top_level, nw, nh)?;
+        resized = true;
+        current = wait_for_viewport_change(&mut read_viewport, current)?;
+    }
+    if current == target {
+        return Ok(resized);
+    }
+    Err(format!(
+        "Studio 3D viewport is {}x{} after {max_steps} calibration steps (target {}x{})",
+        current.0, current.1, target.0, target.1
+    ))
+}
+
 // --- v1.48.0 deterministic Studio viewport preparation ---
 
-/// A connected 1920x1080 X11 output CANNOT be shrunk to 844x390 with xrandr
-/// RandR (observed on this host). For an exact device viewport, launch Studio
-/// itself on a private Xvfb created at the target geometry. Later resizing is
-/// only a containment check, never a way to scale real pixels into a profile.
+/// A connected X11 output CANNOT be shrunk with RandR (observed on this host), so
+/// device sessions never resize a framebuffer. The private Xvfb is launched with
+/// headroom (device_xvfb_headroom); the Studio viewport is then located and cropped.
 pub fn exact_viewport_xvfb_screen(
     width: u32,
     height: u32,
@@ -4559,15 +4880,17 @@ pub fn launch_private_xvfb_exact(width: u32, height: u32) -> Result<(String, u32
     }
 }
 
-/// Fresh-session viewport policy. Exact mode keeps the requested geometry;
+/// Fresh-session viewport policy. Exact mode launches the device headroom Xvfb;
 /// the legacy path is untouched (1920x1080 minimum).
 fn apply_fresh_viewport_policy(config: &mut EmbedConfig) -> Result<(), String> {
     if config.exact_viewport_enabled {
-        let (w, h, _) = exact_viewport_xvfb_screen(
+        let (tw, th, _) = exact_viewport_xvfb_screen(
             config.exact_viewport_width,
             config.exact_viewport_height,
             config.depth,
         )?;
+        // v1.53.0: the Xvfb holds Studio's whole window, not just the viewport.
+        let (w, h) = device_xvfb_headroom(tw, th)?;
         config.width = w;
         config.height = h;
     } else {
@@ -4577,8 +4900,9 @@ fn apply_fresh_viewport_policy(config: &mut EmbedConfig) -> Result<(), String> {
     Ok(())
 }
 
-/// Spawn the private Xvfb for a fresh session. Exact mode launches a NEW Xvfb
-/// at the target size; it never shrinks a connected output with RandR.
+/// Spawn the private Xvfb for a fresh session. Exact mode launches a NEW Xvfb at
+/// the headroom geometry prepared by apply_fresh_viewport_policy.
+#[cfg_attr(windows, allow(dead_code))]
 fn spawn_managed_xvfb(
     manager: &mut StudioEmbedManager,
     display: &mut String,
@@ -5814,80 +6138,6 @@ pub fn geometry_restore_target(
     requested: (u32, u32),
 ) -> Option<(u32, u32)> {
     original.filter(|o| *o != requested)
-}
-
-/// RAII guard: restore the private Xvfb framebuffer to the original Studio
-/// viewport geometry even if the capture fails, so sequential device profiles
-/// never inherit a cropped leftover frame.
-pub struct PrivateDisplayGeometryGuard {
-    display: String,
-    restore_to: Option<(u32, u32)>,
-    restored: bool,
-}
-
-impl PrivateDisplayGeometryGuard {
-    pub fn resize(display: &str, width: u32, height: u32) -> Result<Self, String> {
-        let valid = require_private_x11_display(display)?;
-        let original = xrandr_current_geometry(&valid).ok();
-        let restore_to = geometry_restore_target(original, (width, height));
-        size_private_display_to(&valid, width, height)?;
-        Ok(Self {
-            display: valid,
-            restore_to,
-            restored: false,
-        })
-    }
-
-    pub fn restore(&mut self) -> Result<(), String> {
-        if self.restored {
-            return Ok(());
-        }
-        let target = self.restore_to;
-        let Some((w, h)) = target else {
-            self.restored = true;
-            return Ok(());
-        };
-        let fb = format!("{w}x{h}");
-        let sized = Command::new("xrandr")
-            .args(["-display", &self.display, "--fb", &fb])
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|e| format!("xrandr could not restore private display {}: {e}", self.display))?;
-        if !sized.status.success() {
-            return Err(format!(
-                "could not restore private Xvfb {} to {fb}: {}",
-                self.display,
-                String::from_utf8_lossy(&sized.stderr).trim()
-            ));
-        }
-        if xrandr_current_geometry(&self.display)? != (w, h) {
-            return Err(format!(
-                "private Xvfb {} did not restore to {fb}",
-                self.display
-            ));
-        }
-        self.restored = true;
-        Ok(())
-    }
-}
-
-impl Drop for PrivateDisplayGeometryGuard {
-    fn drop(&mut self) {
-        let _ = self.restore();
-    }
-}
-
-/// Capture one lossless frame at the exact profile size, then restore the
-/// framebuffer even when the capture fails.
-pub fn capture_exact_viewport_png_with_restore(
-    display: &str,
-    width: u32,
-    height: u32,
-) -> Result<Vec<u8>, String> {
-    let mut guard = PrivateDisplayGeometryGuard::resize(display, width, height)?;
-    let bytes = capture_exact_viewport_png(&guard.display, width, height);
-    let restored = guard.restore();
-    bytes.and_then(|b| restored.map(|_| b))
 }
 
 // --- v1.47.0 UI golden cold-review grid (review artifact, NEVER proof) ---

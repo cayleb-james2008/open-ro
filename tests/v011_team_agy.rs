@@ -329,6 +329,9 @@ fn agy_fake_bin_drives_split_claims_quota_verifier_gate_and_autocommit() {
         Some(&json!({
             "goal": "Implement SaveService with DataStore and BindToClose",
             "roles": ["systems", "researcher", "verifier"],
+            // v1.53.0: the Swarm default is OpenAI gpt-6-luna. This run names Gemini
+            // explicitly, so it keeps covering the Antigravity path.
+            "model_id": "gemini-4-hydrogen-high",
             "max_concurrency": 2
         })),
     );

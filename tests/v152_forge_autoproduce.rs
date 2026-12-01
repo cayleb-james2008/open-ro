@@ -49,6 +49,7 @@ fn sample_receipt() -> AutoproduceReceipt {
         uploaded: false,
         errors: Vec::new(),
         elapsed_ms: 0,
+        sheet_provenance: None,
     }
 }
 
@@ -192,6 +193,8 @@ fn receipt_field_names_are_camel_case() {
         style: None,
         seed: 42,
         builder: None,
+        sheet_source: None,
+        quality: None,
     };
     let wire = serde_json::to_value(request).expect("encode request");
     let mut request_keys: Vec<String> = wire.as_object().expect("object").keys().cloned().collect();

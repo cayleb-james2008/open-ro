@@ -1,245 +1,162 @@
 {
   "active": true,
-  "release": "v1.52.0",
-  "worktree": "/home/cayleb/Work/scratch/openro-v1.52.0",
-  "base_commit": "0d770c5020ef39e07ac072898f4d3fc84740fafc",
+  "release": "v1.53.0",
+  "worktree": "/home/cayleb/Work/scratch/openro-v1.53.0",
+  "base_commit": "e9baed50bfe22bba2b0376e2df6ef981724822d0",
   "base_branch": "release/v1.52.0",
-  "goal": "Deterministic Studio capture readiness with exact-geometry private Xvfb and genuine direct-framebuffer PNG evidence; a 100% local one-click Asset Forge autoproduce pipeline (real 1536x512 FRONT|SIDE|BACK sheet -> unmodified stage-0 validation -> Hunyuan3D-2mv or v1.47 blueprint Blender -> unmodified parity gate, zero uploads); swarm run persistence with one-click resume, contract-first Director and swept Verifier; all v1.52.0 release gates green.",
-  "signature_moment": "With Studio embedded on a private 1920x1080 Xvfb, verify-device waits for a live Play DataModel with no blocking modal and stores a genuine PNG stamped OpenRO-Device-Source=direct-x11-framebuffer; then, in Asset Forge, one 'Autoproduce 3D asset' action generates a real three-panel sheet locally, validates it, builds and parity-checks a mesh, and shows a receipt with sheetPath/builder/parityPassed/uploaded=false. After a daemon restart, the swarm board offers one Resume button that rebinds the persisted run; Director's first contract action is contract_get, and Verifier's approval carries a single five-part sweep receipt.",
+  "work_branch": "release/v1.53.0",
+  "goal": "Strongest local ROCm ChatGPT-sheet-to-3D engine chosen by a head-to-head benchmark on the dragon_aura_egg v4 sheet and wired as the default autoproduce engine; exact 1920x1080 and 844x390 Studio device capture with genuine PNG bytes; Anime Crusaders X craft skill wired into swarm prompts; swarm default pinned to opencode-go/hy4-flash-free high.",
+  "signature_moment": "One 'Autoproduce 3D asset' action in Asset Forge takes a reframed ChatGPT 3-view sheet, validates it unmodified, generates a mesh on the local 64 GiB Radeon, runs the unmodified parity gate, and shows a receipt with sheetProvenance, builder, parityPassed and uploaded=false.",
+  "morning_test": "Open Asset Forge, pick dragon_aura_egg, press Autoproduce: receipt shows sheetSha256, meshSha256, parityPassed (true or an honest false with scores), and a genuine sheet PNG.",
+  "bar": [
+    "B1 Benchmark: each candidate engine (Hunyuan3D-2mv turbo and standard, TRELLIS.2-4B f16 at 1024 and 1536, Pixal3D only if weights are verified on disk or on the HF hub) run sequentially on the GPU on the same reframed dragon_aura_egg v4 sheet; every run has a receipt with exit code, wall time, sha256 of the GLB, and the unmodified parity scores.",
+    "B2 Winner: the default engine is the one with the best honest parity result; if none passes, the default is the best and the receipt says parityPassed=false. No score is invented.",
+    "B3 Colour root cause: the 0.24-0.51 vs 0.55 colour-correlation gap is diagnosed with a measured cause (WebP decode, linear vs sRGB, specular glare, PBR material) and fixed in the export or sheet path only.",
+    "B4 Provenance: reframed ChatGPT sheets need a .reframe.json binding the raw art sha256; a missing or malformed receipt fails closed; tests prove it.",
+    "B5 Viewport: the private Xvfb and Studio device path reach an exact Camera.ViewportSize of 1920x1080 and 844x390 with genuine PNG bytes (IHDR matches, not JPEG, not PlayPending) or the feature is reported not done.",
+    "B6 Craft skill: Anime Crusaders X craft guidance (rarity-framed card grids, beveled icon rails, gold/black embossed panels, badges) is wired into Director, Designer and Builder swarm prompts, clean-room, no copied assets or names.",
+    "B7 Model lock: the Swarm default resolves to openai / gpt-6-luna through the owner's Codex account via the local OpenCode CLI, high effort, text-only agent with every permission denied. OpenCode Go hy4-flash-free is retired (no longer free). No Antigravity or Gemini default survives.",
+    "B8 Gates: cargo test exits 0 on two clean runs; cargo xwin check --target x86_64-pc-windows-msvc --locked --offline exits 0; npm run check:ui exits 0 on two clean runs; Hallmark sloplint reports 0 FAIL on changed UI."
+  ],
   "riskiest_traps": [
     {
       "id": "T1",
-      "desc": "Device evidence is trusted by label instead of bytes: a JPEG decoded/re-encoded to 844x390 or 1920x1080, an undersized IHDR, offline_fallback=true, or a PlayPending/modal frame is reported as a passing verify-device.",
-      "guard": "A must keep verify_device_png_evidence, viewport_evidence_verdict and device_profile_pass thresholds byte-for-byte; readiness_before_verification fails closed on JPEG magic, wrong IHDR, missing direct-x11-framebuffer tEXt, offline_fallback=true, PlayPending and Camera.ViewportSize mismatch. Plant all five broken inputs and require ALL_PLANTED_BUGS_DETECTED."
+      "desc": "Parity gate or thresholds weakened to pass a mesh.",
+      "guard": "git diff src/bin/asset_forge_parity.py must be empty and its sha256 must equal 2306b3d06c587c865e2e38a54b518b30b938026e58c9501d3abf276a43311cd5; verify-device thresholds unchanged."
     },
     {
       "id": "T2",
-      "desc": "Autoproduce silently 'succeeds' with a synthetic/deterministic placeholder sheet or a rejected mesh, or uploads a candidate that failed the frozen parity gate.",
-      "guard": "Sheet generator must emit real local ROCm inference provenance from sota3d-venv/HF_HOME; unmodified validate_sheet and unmodified asset_forge_parity.py are mandatory gates; receipt uploaded is always false and mesh stays unpublished on any failure. Plant a bordered sheet and a failing parity verdict and require ok=false with uploaded=false."
+      "desc": "Device evidence trusted by label: a JPEG renamed .png, a wrong IHDR, offline_fallback=true, or a PlayPending/modal frame reported as a pass.",
+      "guard": "verify_device_png_evidence, viewport_evidence_verdict and device_profile_pass stay byte-strict; planted-bug tests must fail on each of those inputs."
     },
     {
       "id": "T3",
-      "desc": "Three parallel builders report 'compile-ready by inspection' but disagree on call shape and JSON casing at integration (past OpenRO swarms: free fn vs associated fn; snake_case vs camelCase wire fields; route allowlist forgotten as a second writer).",
-      "guard": "Frozen signatures and JSON field names below; B adds 'autoproduce' to FORGE_ACTIONS while LEAD adds it to the server.rs route allowlist and registers the Swarm tool; lead-only G0 cargo check --all-targets --offline runs before any gate claim. No worker marks a contract check passing."
+      "desc": "A stale or pre-existing sheet or mesh presented as this run's output.",
+      "guard": "Every receipt binds a sha256 computed in this run; the reframe receipt must match the raw art bytes."
     },
     {
       "id": "T4",
-      "desc": "Swarm state lives only in the daemon's in-memory SWARM_RUNS map, so a restart loses the run; Director calls contract_init on an existing verified contract and wipes evidence; dissolve/stop returns success while worker file mutations are still in flight.",
-      "guard": "C persists SwarmState under .openro/swarm and exposes load/resume; director_contract_directive returns GetFirst whenever has_contract=true; dissolve/stop calls drain_in_flight_mutations and refuses success until settled. Plant a verified contract and an in-flight worker; both must refuse."
+      "desc": "Pixal3D reported as tested without weights on disk.",
+      "guard": "Pixal3D is BLOCKED with the exact path check output unless weights are verified by sha or a hub listing."
     },
     {
       "id": "T5",
-      "desc": "A connected X11 output is resized with xrandr to 844x390, producing an upscaled or cropped Studio render that cannot match Camera.ViewportSize.",
-      "guard": "RandR is containment-only; launch a FRESH private Xvfb with -screen 0 844x390x24 (or 1920x1080x24), verify with xrandr --current, never shrink a connected output, never touch owner's :0."
+      "desc": "The main open-ro checkout is mutated.",
+      "guard": "Main checkout fingerprint before and after: HEAD, git status, git diff, git diff --cached, stash count. Only git worktree metadata may change."
+    },
+    {
+      "id": "T6",
+      "desc": "Default model silently reverts to Antigravity or Gemini via a persisted config or fallback.",
+      "guard": "Unit test on the resolved default plus a grep gate over src/ for antigravity/gemini default assignments."
+    },
+    {
+      "id": "T7",
+      "desc": "Unrelated processes killed (openbell, Xvfb :90 to :99, shared-browser, playwright).",
+      "guard": "Only exact PIDs that this session launched are stopped; never pkill -f or killall."
+    },
+    {
+      "id": "T8",
+      "desc": "Secrets read or printed.",
+      "guard": "Never open .env*, .credentials.json, .bifrost, auth.json, opencloud-key.sh or the SecretStore; never print them."
+    },
+    {
+      "id": "T9",
+      "desc": "Scratch or build artifacts written to /tmp.",
+      "guard": "Only /home/cayleb/Work/scratch and CARGO_TARGET_DIR=/home/cayleb/Work/scratch/cargo-target-openro-1530."
     }
   ],
-  "must_not_break_invariants": [
-    "I1: /home/cayleb/Work/projects/open-ro stays byte-identical (HEAD 200f70e55c41901a88e6c73fa3ec4b9d1459c2b4, zero dirty files); no off-limits production universeId/placeId enters worktree fixtures.",
-    "I2: src/bin/asset_forge_parity.py is byte-identical; no fabricated parity score, no fail-open forging, no weakening of verify-device/PNG provenance thresholds or Camera.ViewportSize equality.",
-    "I3: No secret, token, key or credential is read or printed; protected credential paths (see AGENTS.md: auth material, key scripts, dotenv files, wallet key material) are never opened. #155 plain wording (zero user-facing 'Rune'), #67 Settings-only Light/Dark, zero public 'RHL'.",
-    "I4: v1.51.0 per-agent live activity, auto-follow/pin behavior, validate_disjoint semantics and approval-gated publish stay unchanged; new UI action does not add a second theme switch or a second activity model.",
-    "I5: Every builder writes ONLY its owned paths; lead owns Cargo.toml, src/lib.rs, src/server.rs, src/agent.rs, CHANGELOG.md, .harness/** and all registration glue. No worker flips a contract passes flag."
-  ],
-  "invariants": [
-    {
-      "id": "I1",
-      "desc": "Main open-ro checkout untouched and no off-limits IDs",
-      "check": "test \"$(git -C /home/cayleb/Work/projects/open-ro rev-parse HEAD)\" = \"200f70e55c41901a88e6c73fa3ec4b9d1459c2b4\" && test -z \"$(git -C /home/cayleb/Work/projects/open-ro status --porcelain)\" && ! grep -RInE '10771116814|112916648108736|10779567198|94903384555095' /home/cayleb/Work/scratch/openro-v1.52.0/src/studio_embed.rs /home/cayleb/Work/scratch/openro-v1.52.0/src/playtest.rs /home/cayleb/Work/scratch/openro-v1.52.0/src/asset_forge.rs /home/cayleb/Work/scratch/openro-v1.52.0/src/teamwork.rs /home/cayleb/Work/scratch/openro-v1.52.0/src/swarm_default.rs /home/cayleb/Work/scratch/openro-v1.52.0/frontend/src/app/AssetForgePanel.tsx /home/cayleb/Work/scratch/openro-v1.52.0/tests/v152_*.rs",
-      "passes": false
-    },
-    {
-      "id": "I2",
-      "desc": "Parity gate script untouched and no removed honesty gates",
-      "check": "test -z \"$(git -C /home/cayleb/Work/scratch/openro-v1.52.0 diff -- src/bin/asset_forge_parity.py)\" && ! git -C /home/cayleb/Work/scratch/openro-v1.52.0 diff -- src/playtest.rs src/studio_embed.rs src/asset_forge.rs | grep -E '^-.*(0\\.72|0\\.75|0\\.25|matches_profile|camera_matches|direct-x11-framebuffer|sheet_verdict_ok|evaluate_parity|verify_device_png_evidence)'",
-      "passes": false
-    },
-    {
-      "id": "I3",
-      "desc": "No secret material or user-facing Rune jargon in changed surfaces",
-      "check": "! grep -RInE 'sk-[A-Za-z0-9]{12,}|BEGIN (RSA|OPENSSH|EC) PRIVATE KEY' /home/cayleb/Work/scratch/openro-v1.52.0/src/studio_embed.rs /home/cayleb/Work/scratch/openro-v1.52.0/src/playtest.rs /home/cayleb/Work/scratch/openro-v1.52.0/src/asset_forge.rs /home/cayleb/Work/scratch/openro-v1.52.0/src/teamwork.rs /home/cayleb/Work/scratch/openro-v1.52.0/frontend/src/app/AssetForgePanel.tsx && ! grep -RIn 'Rune' /home/cayleb/Work/scratch/openro-v1.52.0/frontend/src/app/AssetForgePanel.tsx",
-      "passes": false
-    },
-    {
-      "id": "I4",
-      "desc": "Disjoint ownership, ship-intent and swarm-board regression suites still green",
-      "check": "cd /home/cayleb/Work/scratch/openro-v1.52.0 && cargo test --offline --test v141_swarm_default --test v150_ship_intents --test v151_reliability",
-      "passes": false
-    },
-    {
-      "id": "I5",
-      "desc": "Builder ownership respected: no builder touched lead-owned shared files",
-      "check": "cd /home/cayleb/Work/scratch/openro-v1.52.0 && test -f .harness/verify-evidence/ownership.log && grep -q OWNERSHIP_OK .harness/verify-evidence/ownership.log && test -f tests/v152_studio_capture_readiness.rs && test -f tests/v152_forge_autoproduce.rs && test -f tests/v152_swarm_resume_and_contract.rs",
-      "passes": false
-    }
-  ],
-  "features": [
-    {
-      "id": "F1",
-      "desc": "A: deterministic Studio capture readiness before ANY verify call. New pure helpers in src/playtest.rs (studio_verify_readiness, await_studio_verify_readiness, readiness_before_verification) require live Play DataModel, no modal, rendered frame, offline_fallback=false, genuine PNG + provenance + exact Camera.ViewportSize. verify_studio_device and verify_studio_audio both call the wait first and return studioVerifyReadiness plus passed=false on PlayPending/timeout. No threshold, IHDR, provenance or equality check is relaxed.",
-      "check": "cd /home/cayleb/Work/scratch/openro-v1.52.0 && cargo test --offline --test v152_studio_capture_readiness && grep -q 'await_studio_verify_readiness' src/playtest.rs && grep -q 'studioVerifyReadiness' src/playtest.rs",
-      "passes": false
-    },
-    {
-      "id": "F2",
-      "desc": "A: private Xvfb launched at the exact target geometry per viewport (desktop_1920x1080 -> 1920x1080x24, phone_844x390 -> 844x390x24); RandR --current is containment readback only, never a shrink of a connected output; host :0 and XWayland refused. PNGs come from direct X11 framebuffer with tEXt OpenRO-Device-Source=direct-x11-framebuffer.",
-      "check": "cd /home/cayleb/Work/scratch/openro-v1.52.0 && cargo test --offline --test v152_studio_capture_readiness exact_xvfb_screen_spec_is_launched_not_shrunk -- --exact && grep -q 'launch_private_xvfb_exact' src/studio_embed.rs && grep -q 'OpenRO-Device-Source' src/studio_embed.rs",
-      "passes": false
-    },
-    {
-      "id": "F3",
-      "desc": "B: POST /api/projects/:id/assets/forge/autoproduce runs a 100% local pipeline: real sota3d-venv/HF_HOME generation of a 1536x512 FRONT|SIDE|BACK orthographic sheet with neutral background and NO 1px panel border -> UNMODIFIED validate_sheet -> Hunyuan3D-2mv (predecimate 24000 tris BEFORE paint) for organic assets or v1.47 blueprint-first Blender 5.2.2 for hard-surface props -> UNMODIFIED asset_forge_parity.py. Receipt fields exactly: ok, action, asset, mode, builder, sheetPath, sheetSha256, sheetValidation, meshPath, meshSha256, parity, parityPassed, uploaded, errors, elapsedMs. uploaded is always false.",
-      "check": "cd /home/cayleb/Work/scratch/openro-v1.52.0 && cargo test --offline --test v152_forge_autoproduce && test -f src/bin/asset_forge_sheet_gen.py && grep -q 'autoproduce' src/server.rs && grep -q 'asset_forge_autoproduce' src/agent.rs && grep -q 'sheetPath' src/asset_forge.rs",
-      "passes": false
-    },
-    {
-      "id": "F4",
-      "desc": "B: one clean Assets UI action ('Autoproduce 3D asset') posts camelCase body {asset, mode, subject, reference, style, seed} to forge/autoproduce and renders the receipt; no extra manual sheet/validate/parity buttons in the one-click path, plain wording, no secret echo.",
-      "check": "cd /home/cayleb/Work/scratch/openro-v1.52.0 && grep -q 'Autoproduce 3D asset' frontend/src/app/AssetForgePanel.tsx && grep -q 'assets/forge/autoproduce' frontend/src/app/AssetForgePanel.tsx && grep -q 'parityPassed' frontend/src/app/AssetForgePanel.tsx",
-      "passes": false
-    },
-    {
-      "id": "F5",
-      "desc": "B: planted bugs prove fail-closed gating. A bordered/oversized sheet, a fake synthetic generator, and a failing parity verdict each make ok=false with uploaded=false and no uploaded GLB; rejected models are never persisted as approved.",
-      "check": "cd /home/cayleb/Work/scratch/openro-v1.52.0 && cargo test --offline --test v152_forge_autoproduce bordered_sheet_is_rejected_before_gpu -- --exact && cargo test --offline --test v152_forge_autoproduce parity_failure_never_uploads_mesh -- --exact && grep -q 'AUTOPRODUCE_FAIL_CLOSED' .harness/verify-evidence/planted-bugs.log",
-      "passes": false
-    },
-    {
-      "id": "F6",
-      "desc": "C: swarm run state persists under <project>/.openro/swarm/<id>/run.json and survives daemon restart; one-click POST /api/swarm/default/resume with body {id} restores board, rebinds Teamwork run, and returns {ok, resumed, id, board, teamRunId, openBoard}.",
-      "check": "cd /home/cayleb/Work/scratch/openro-v1.52.0 && cargo test --offline --test v152_swarm_resume_and_contract && grep -q 'swarm/default/resume' src/server.rs && grep -q 'save_swarm_run' src/swarm_default.rs",
-      "passes": false
-    },
-    {
-      "id": "F7",
-      "desc": "C: Director calls contract_get first whenever .harness/contract.json exists and never contract_init on a verified contract; Verifier runs taste/audit + verify-ui-craft + verify-device + verify-audio + publish-guard as one sweep before approving UI/device contract items; dissolve/stop drains in-flight worker mutations synchronously before success.",
-      "check": "cd /home/cayleb/Work/scratch/openro-v1.52.0 && cargo test --offline --test v152_swarm_resume_and_contract verified_contract_never_reinitialized -- --exact && cargo test --offline --test v152_swarm_resume_and_contract verifier_sweep_gates_ui_and_device_items -- --exact && cargo test --offline --test v152_swarm_resume_and_contract dissolve_drains_in_flight_mutations -- --exact && grep -q 'drain_in_flight_mutations' src/teamwork.rs",
-      "passes": false
-    },
-    {
-      "id": "F8",
-      "desc": "Planted-bug evidence for A/C is real and recorded; no worker claims a green gate without observed exit codes.",
-      "check": "cd /home/cayleb/Work/scratch/openro-v1.52.0 && bash .harness/verify-evidence/run-planted-bugs.sh && grep -q 'ALL_PLANTED_BUGS_DETECTED' .harness/verify-evidence/planted-bugs.log",
-      "passes": false
-    }
-  ],
-  "gates": [
-    {
-      "id": "G-1",
-      "desc": "Baseline frozen before fan-out (lead-owned)",
-      "check": "cd /home/cayleb/Work/scratch/openro-v1.52.0 && node -e 'const b=require(process.cwd()+\"/.harness/baseline.json\"); if(b.base_commit!==\"0d770c5020ef39e07ac072898f4d3fc84740fafc\"||!b.open_ro_sha256||b.parity_sha256!==require(\"crypto\").createHash(\"sha256\").update(require(\"fs\").readFileSync(\"src/bin/asset_forge_parity.py\")).digest(\"hex\")) process.exit(1)'",
-      "passes": false,
-      "criteria": "baseline.json records base_commit, whole-tree open-ro sha256, parity script sha256 and the pre-fan-out lead-owned file hashes; no drift at integration."
-    },
-    {
-      "id": "G0",
-      "desc": "Version + lead-only integration compile before any gate claim",
-      "check": "cd /home/cayleb/Work/scratch/openro-v1.52.0 && grep -q 'version = \"1.52.0\"' Cargo.toml && cargo check --all-targets --offline",
-      "passes": false,
-      "criteria": "exit 0; Cargo.toml is 1.52.0; every frozen call shape compiles including the new autoproduce, resume, readiness and drain hooks."
-    },
-    {
-      "id": "G1",
-      "desc": "cargo test 2/2",
-      "check": "cd /home/cayleb/Work/scratch/openro-v1.52.0 && cargo test --offline 2>&1 | tee .harness/verify-evidence/cargo-test.log && grep -q 'test result: ok' .harness/verify-evidence/cargo-test.log && ! grep -q 'FAILED' .harness/verify-evidence/cargo-test.log",
-      "passes": false,
-      "criteria": "exit 0 with the two crate/doc test targets 2/2 ok; all three v152_* integration targets pass; no failing test and no regression in the ~100 pre-existing suites."
-    },
-    {
-      "id": "G2",
-      "desc": "cargo xwin check",
-      "check": "cd /home/cayleb/Work/scratch/openro-v1.52.0 && cargo xwin check --target x86_64-pc-windows-msvc --locked --offline",
-      "passes": false,
-      "criteria": "exit 0, no compile errors under the Windows target; no host-only X11 API leaks into cross-target code paths."
-    },
-    {
-      "id": "G3",
-      "desc": "npm run check:ui 2/2",
-      "check": "cd /home/cayleb/Work/scratch/openro-v1.52.0/frontend && npm run check:ui",
-      "passes": false,
-      "criteria": "exit 0; gate pass==total with total>=302; replay 17/17; the one new Asset Forge action does not break UI checks."
-    },
-    {
-      "id": "G4",
-      "desc": "Scoped Hallmark sloplint 0 FAIL / 0 REFLEX / 0 WARN",
-      "check": "cd /home/cayleb/Work/scratch/openro-v1.52.0/.hallmark-run && CHROME_PATH=$(node -p \"require('/home/cayleb/Work/scratch/openro-v1.52.0/frontend/node_modules/playwright-core').chromium.executablePath()\") node ~/.agents/skills/hallmark/scripts/sloplint.mjs /home/cayleb/Work/scratch/openro-v1.52.0/frontend/src --scope app --url \"$FIXTURE_BASE\" --json",
-      "passes": false,
-      "criteria": "0 FAIL, 0 REFLEX, 0 WARN in JSON output; FIXTURE_BASE from frontend/e2e/fixture.mjs start(); no REFLEX waiver."
-    },
-    {
-      "id": "G5",
-      "desc": "Parity script + invariants + ownership evidence",
-      "check": "cd /home/cayleb/Work/scratch/openro-v1.52.0 && test -z \"$(git diff -- src/bin/asset_forge_parity.py)\" && bash .harness/verify-evidence/check-invariants.sh",
-      "passes": false,
-      "criteria": "parity diff empty; check-invariants.sh (rewritten for WT=v1.52.0) prints INVARIANTS_OK with exit 0."
-    }
+  "invariants_must_not_break": [
+    "asset_forge_parity.py byte-identical (sha256 2306b3d0...).",
+    "verify-device strictness: JPEG magic, IHDR size, offline_fallback and PlayPending are rejected.",
+    "The Settings-only Light/Dark rule (#67) and the no-user-facing 'Rune' jargon rule (#155); zero public 'RHL'.",
+    "No git push anywhere; commits stay local on release/v1.53.0.",
+    "No external spend, no public post, no Roblox publish."
   ],
   "ownership": {
-    "lead_only_shared": [
-      "Cargo.toml",
-      "Cargo.lock",
-      "build.rs",
-      "src/lib.rs",
-      "src/main.rs",
-      "src/server.rs",
-      "src/sse.rs",
-      "src/agent.rs",
-      "src/teamwork.rs (lead integration glue only: tool/route registration; C owns its internals)",
-      "frontend/src/App.tsx",
-      "frontend/src/components/**",
-      "frontend/src/app/data.ts",
-      "frontend/src/app/SwarmBoard.tsx",
-      "frontend/src/app/SwarmWorkspacePanel.tsx",
-      "frontend/src/app/SwarmSidebarFeed.tsx",
-      "frontend/src/app/activity/**",
-      "frontend/e2e/**",
-      "frontend/scripts/**",
-      "frontend/dist/**",
-      "frontend/web-engine/**",
-      "frontend/DESIGN.md",
-      "tests/** (all pre-existing test files)",
-      "verify/**",
-      ".loop/**",
-      ".harness/**",
-      "README.md",
-      "CHANGELOG.md",
-      "docs/**",
-      "cases.mjs",
-      "taste-packs/**",
-      "assets/**",
-      "src/bin/asset_forge_parity.py (never edited)"
+    "lane_A_3d_engine": [
+      "src/asset_forge.rs",
+      "src/server.rs (autoproduce route allowlist only)",
+      "src/bin/asset_forge_sota3d.py",
+      "src/bin/asset_forge_sheet_from_art.py",
+      "src/bin/asset_forge_mv_shape.py",
+      "src/bin/asset_forge_mv_paint.py",
+      "src/bin/asset_forge_predecimate.py",
+      "src/bin/asset_forge_polish.py",
+      "tests/v152_*.rs",
+      "tests/v153_asset_*.rs",
+      "scratch: /home/cayleb/Work/scratch/taste-audit/anime-egg/forge-v153/"
     ],
-    "A": [
+    "lane_B_viewport": [
       "src/studio_embed.rs",
       "src/playtest.rs",
-      "tests/v152_studio_capture_readiness.rs (new)",
-      "src/studio_confinement.rs (only if strictly required for private Xvfb launch; otherwise untouched)"
+      "src/studio_confinement.rs",
+      "tests/v153_exact_viewport_capture.rs",
+      "scratch: /home/cayleb/Work/scratch/taste-audit/anime-egg/device-v153/"
     ],
-    "B": [
-      "src/asset_forge.rs",
-      "src/bin/asset_forge_sheet_gen.py (new)",
-      "frontend/src/app/AssetForgePanel.tsx",
-      "tests/v152_forge_autoproduce.rs (new)"
-    ],
-    "C": [
-      "src/teamwork.rs",
+    "lane_C_craft_model_ui": [
       "src/swarm_default.rs",
-      "tests/v152_swarm_resume_and_contract.rs (new)"
+      "src/skills.rs",
+      "src/model.rs (default model resolution only)",
+      "src/anime_craft.rs (new, if needed)",
+      "frontend/src/** (AssetForgePanel.tsx and the autoproduce receipt view)",
+      "tests/v153_craft_skills.rs",
+      "tests/v153_model_lock.rs"
+    ],
+    "lead_only": [
+      "Cargo.toml",
+      "Cargo.lock",
+      "package.json",
+      "frontend/package.json",
+      "src/lib.rs",
+      "src/main.rs",
+      ".harness/contract.json",
+      "CHANGELOG*",
+      "all git add / commit / install steps"
     ]
   },
-  "frozen_signatures": {
-    "A_rust": "src/studio_embed.rs: pub fn launch_private_xvfb_exact(width: u32, height: u32) -> Result<(String, u32), String>; pub fn require_exact_xvfb_geometry(display: &str, width: u32, height: u32) -> Result<String, String>; reuse existing xvfb_screen_spec / xrandr_current_geometry / capture_exact_viewport_png_with_restore / stamp_device_png_provenance; REFUSE owner display :0 and XWayland. src/playtest.rs: #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)] pub struct StudioVerifyReadiness { pub satisfied: bool, pub state: String, pub active_datamodel: Option<String>, pub polls: u32, pub rendered_frame: bool, pub error: Option<String> }; pub fn studio_verify_readiness(state: &serde_json::Value) -> Result<(), String>; pub fn await_studio_verify_readiness<F>(poll: F, attempts: u32) -> Result<StudioVerifyReadiness, String> where F: FnMut() -> Result<serde_json::Value, String>; pub fn readiness_before_verification(readiness: &StudioVerifyReadiness, offline_fallback: bool, png: &[u8], target: [u32; 2], camera_viewport: Option<[u32; 2]>) -> Result<(), String>. Do NOT change existing signature/threshold of verify_device_png_evidence, viewport_evidence_verdict, device_profile_pass or poll_viewport_prep_ready.",
-    "A_wire": "LEAD call sites (lead-owned src/server.rs + src/agent.rs/teamwork.rs tool docs): verify_studio_device and verify_studio_audio (src/playtest.rs, A-owned) call await_studio_verify_readiness with req[\"readinessPolls\"] default 6 capped 20 BEFORE any MCP call; both include JSON field \"studioVerifyReadiness\" and keep \"studio_capture_readiness\" for compatibility. Studio embed config passes exact profile geometry into launch_private_xvfb_exact. No lead file is edited by A.",
-    "B_rust": "src/asset_forge.rs: pub const FORGE_AUTOPRODUCE_SHEET_PX: [u32; 2] = [1536, 512]; #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)] #[serde(rename_all = \"camelCase\")] pub struct AutoproduceRequest { pub asset: String, pub mode: String, pub subject: Option<String>, pub reference: Option<String>, pub style: Option<String>, pub seed: u64 }; #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)] #[serde(rename_all = \"camelCase\")] pub struct AutoproduceReceipt { pub ok: bool, pub action: String, pub asset: String, pub mode: String, pub builder: String, pub sheet_path: Option<String>, pub sheet_sha256: Option<String>, pub sheet_validation: Option<serde_json::Value>, pub mesh_path: Option<String>, pub mesh_sha256: Option<String>, pub parity: Option<serde_json::Value>, pub parity_passed: bool, pub uploaded: bool, pub errors: Vec<String>, pub elapsed_ms: u64 }; pub fn autoproduce_asset(mgr: &mut ForgeManager, body: &serde_json::Value, project_dir: &Path) -> Result<AutoproduceReceipt, String>; pub fn handle_forge_autoproduce(mgr: &mut ForgeManager, body: &serde_json::Value, project_dir: &Path) -> Result<serde_json::Value, String>; add \"autoproduce\" to FORGE_ACTIONS.",
-    "B_wire": "LEAD call sites: src/server.rs try_route_project_forge adds forge_action \"autoproduce\" to the allowlist and calls crate::asset_forge::handle_forge_autoproduce(&mut guard, &body, &proj_dir); src/agent.rs registers tool \"asset_forge_autoproduce\" with args {asset, mode, subject?, reference?, style?, seed?} and teamwork.rs role tool docs mention it (lead-owned glue). Lead does not implement the pipeline.",
-    "B_json": "HTTP: POST /api/projects/:id/assets/forge/autoproduce. Request (camelCase) {\"asset\":\"hero-knight\",\"mode\":\"character|prop\",\"subject\":\"...\",\"reference\":\"art/.../refs/ref.png\",\"style\":\"...\",\"seed\":42}. Response receipt (camelCase) {\"ok\":bool,\"action\":\"forge/autoproduce\",\"asset\":\"...\",\"mode\":\"character|prop\",\"builder\":\"hunyuan3d2_rocm|hard_surface_blender\",\"sheetPath\":\"art/forge/<key>/sheet.png|null\",\"sheetSha256\":\"...|null\",\"sheetValidation\":{...}|null,\"meshPath\":\"...|null\",\"meshSha256\":\"...|null\",\"parity\":{...}|null,\"parityPassed\":false,\"uploaded\":false,\"errors\":[],\"elapsedMs\":0}. sheet gen writes SHEET_JSON:{\"schema\":\"openro-forge-sheet-gen/v1\",\"generator\":\"local-rocm\",\"modelId\":\"<non-empty>\",\"device\":\"cuda\",\"hfHome\":\"/home/cayleb/Work/scratch/hf-cache\",\"seed\":42,\"width\":1536,\"height\":512,\"panels\":[\"front\",\"side\",\"back\"],\"background\":\"#808080\",\"panelBorder\":false,\"synthetic\":false,\"sha256\":\"...\"}; any synthetic/placeholder output or missing real model is a hard error.",
-    "B_ts": "frontend/src/app/AssetForgePanel.tsx: reuse existing projUrl(slug, \"/assets/forge/\" + action) and call<T>() helpers; add exactly one button with aria-label=\"Autoproduce 3D asset\" and onClick posting {asset, mode, subject, reference, style, seed} to action \"autoproduce\"; render receipt fields sheetPath / builder / parityPassed / errors with existing Button/UI tokens; no new shared components, no new state library, no theme control.",
-    "C_rust": "src/swarm_default.rs: pub const SWARM_RUNS_DIR_REL: &str = \".openro/swarm\"; pub fn safe_swarm_run_path(project_dir: &Path, id: &str) -> Result<PathBuf, String>; pub fn save_swarm_run(project_dir: &Path, state: &SwarmState) -> Result<PathBuf, String>; pub fn load_swarm_run(project_dir: &Path, id: &str) -> Result<SwarmState, String>; pub fn list_saved_swarm_runs(project_dir: &Path) -> Vec<serde_json::Value>; pub fn mark_swarm_resumed(state: &mut SwarmState, now_ms: u64) -> serde_json::Value; new SwarmState fields id: Option<String>, project_id: Option<String>, saved_at_ms: u64 are #[serde(default)] and binary-compatible with v1.51.0 snapshots. src/teamwork.rs: #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)] pub struct DrainReport { pub run_id: String, pub in_flight_before: u32, pub mutations_drained: u32, pub settled: bool, pub timed_out_ms: u64 }; pub fn drain_in_flight_mutations(shared: &Arc<Shared>, run_id: &str, timeout_ms: u64) -> Result<DrainReport, String>; pub fn resume_run_now(shared: &Arc<Shared>, run_id: &str) -> Result<serde_json::Value, String>; pub fn dissolve_run_now(shared: &Arc<Shared>, run_id: &str) -> Result<serde_json::Value, String>; #[derive(Clone, Copy, Debug, PartialEq, Eq)] pub enum ContractDirective { GetFirst, InitAllowed }; pub fn director_contract_directive(contract_get: &serde_json::Value) -> ContractDirective; #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)] #[serde(rename_all = \"camelCase\")] pub struct VerifierSweep { pub taste_audit: bool, pub verify_ui_craft: bool, pub verify_device: bool, pub verify_audio: bool, pub publish_guard: bool, pub evidence: Vec<String> }; pub fn verifier_sweep_gate(sweep: &VerifierSweep) -> Result<(), String>.",
-    "C_wire": "LEAD call sites: src/server.rs adds POST /api/swarm/default/resume body {\"id\":run_id} -> load_swarm_run + mark_swarm_resumed + crate::teamwork::resume_run_now, responds {\"ok\":true,\"resumed\":true,\"id\":...,\"board\":BoardSnapshot,\"teamRunId\":...,\"openBoard\":\"/?tab=swarm&id=...\"}; dissolve route calls crate::teamwork::dissolve_run_now which must include drain report. src/agent.rs contract_init guard calls crate::teamwork::director_contract_directive(&crate::contract::contract_get(&proj).map_err(|e| e.msg)?) and refuses InitAllowed=>GetFirst; contract_verify_update for ui/device feature ids requires args[\"sweep\"] and crate::teamwork::verifier_sweep_gate(&sweep). No lead file edited by C.",
-    "C_json": "Resume: POST /api/swarm/default/resume {\"id\":\"<run>\"} -> {\"ok\":true,\"resumed\":true,\"id\":\"<run>\",\"board\":{...},\"teamRunId\":\"...|null\",\"openBoard\":\"/?tab=swarm&id=<run>\"} (failure: {\"ok\":false,\"resumed\":false,\"error\":\"...\"}). Verifier sweep object (camelCase): {\"tasteAudit\":true,\"verifyUiCraft\":true,\"verifyDevice\":true,\"verifyAudio\":true,\"publishGuard\":true,\"evidence\":[\"...\"]}; all five booleans and non-empty evidence required. Drain: {\"ok\":true,\"drain\":{\"runId\":\"...\",\"inFlightBefore\":0,\"mutationsDrained\":0,\"settled\":true,\"timedOutMs\":0}}; settled=false is a failure, never success.",
-    "A_tests": "tests/v152_studio_capture_readiness.rs (new, A only). Required test names: exact_xvfb_screen_spec_is_launched_not_shrunk, play_pending_is_never_ready, blocking_modal_is_never_ready, jpeg_bytes_fail_provenance, undersized_ihdr_fails_even_with_matching_camera, offline_fallback_true_fails, camera_viewport_mismatch_fails_closed, live_rendered_frame_required, bounded_readiness_poll_is_deterministic. Fixtures: synthetic JSON state values + in-memory PNG bytes only under CARGO_TARGET_DIR/v152-readiness-tests; NO real production IDs, NO secrets.",
-    "B_tests": "tests/v152_forge_autoproduce.rs (new, B only). Required test names: bordered_sheet_is_rejected_before_gpu, synthetic_generator_is_rejected, parity_failure_never_uploads_mesh, receipt_field_names_are_camel_case, hard_surface_uses_blender_blueprint_first, organic_uses_hunyuan3d_predecimate_before_paint. Fixtures: generated sheets/receipts only under scratch_root()/v152-autoproduce-tests; real generation evidence may be recorded under .harness/verify-evidence/ by LEAD only.",
-    "C_tests": "tests/v152_swarm_resume_and_contract.rs (new, C only). Required test names: swarm_run_survives_restart_load, one_click_resume_rebinds_teamwork_run, verified_contract_never_reinitialized, verifier_sweep_gates_ui_and_device_items, dissolve_drains_in_flight_mutations. Fixtures: temporary project dirs with .harness/contract.json and .openro/swarm/... written only under scratch_root()/v152-swarm-tests.",
-    "fixtures": "Only new files listed in ownership A/B/C may be created. Builders may write scratch fixtures under /home/cayleb/Work/scratch/ (never /tmp) and may NOT write .harness/**, baseline.json, planted-bugs.log, CHANGELOG.md, src/lib.rs, Cargo.toml, src/server.rs, src/agent.rs or pre-existing tests."
-  },
-  "verify_cmd": "cd /home/cayleb/Work/scratch/openro-v1.52.0 && node -e 'const b=require(process.cwd()+\"/.harness/baseline.json\"); if(b.base_commit!==\"0d770c5020ef39e07ac072898f4d3fc84740fafc\"||!b.open_ro_sha256) process.exit(1)' && grep -q 'version = \"1.52.0\"' Cargo.toml && cargo check --all-targets --offline && cargo test --offline && cargo xwin check --target x86_64-pc-windows-msvc --locked --offline && (cd frontend && npm run check:ui) && test -z \"$(git diff -- src/bin/asset_forge_parity.py)\" && test \"$(git -C /home/cayleb/Work/projects/open-ro rev-parse HEAD)\" = \"200f70e55c41901a88e6c73fa3ec4b9d1459c2b4\" && test -z \"$(git -C /home/cayleb/Work/projects/open-ro status --porcelain)\" && bash .harness/verify-evidence/run-planted-bugs.sh && grep -q 'ALL_PLANTED_BUGS_DETECTED' .harness/verify-evidence/planted-bugs.log && bash .harness/verify-evidence/check-invariants.sh"
+  "features": [
+    {
+      "id": "V153-B1",
+      "title": "Head-to-head benchmark recorded for each candidate engine on the reframed dragon v4 sheet",
+      "passes": false
+    },
+    {
+      "id": "V153-B2",
+      "title": "Default autoproduce engine chosen by honest parity result; receipt says parityPassed truthfully",
+      "passes": false
+    },
+    {
+      "id": "V153-B3",
+      "title": "Colour-correlation root cause measured and fixed outside asset_forge_parity.py",
+      "passes": false
+    },
+    {
+      "id": "V153-B4",
+      "title": "Reframed sheet provenance fails closed (missing or malformed .reframe.json) with planted-bug tests",
+      "passes": false
+    },
+    {
+      "id": "V153-B5",
+      "title": "Exact Camera.ViewportSize 1920x1080 and 844x390 with genuine PNG evidence",
+      "passes": false
+    },
+    {
+      "id": "V153-C1",
+      "title": "Anime Crusaders X craft skill wired into Director, Designer and Builder prompts",
+      "passes": false
+    },
+    {
+      "id": "V153-C2",
+      "title": "Swarm default resolves to openai / gpt-6-luna (Codex account via OpenCode, high, text-only); no Antigravity, Gemini or retired hy4 default",
+      "passes": false
+    },
+    {
+      "id": "V153-G1",
+      "title": "All release gates green with fresh runs; version 1.53.0; commit local; openro-rs 1.53.0 installed",
+      "passes": false
+    }
+  ],
+  "owner_direction": [
+    "2026-11-30 mid-session: hy4-flash-free is no longer free; swap the model and the swarm to openai gpt-6-luna on the owner's Codex account."
+  ]
 }

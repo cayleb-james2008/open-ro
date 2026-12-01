@@ -81,6 +81,33 @@ type Parity = {
 
 type ParityVerdict = "APPROVED" | "REJECTED" | "NOT VERIFIED";
 
+/** Reframed-sheet identity the Rust side writes as `sheetProvenance` (an object, or null). Every field is optional. */
+type SheetProvenance = {
+  schema?: string | null;
+  generator?: string | null;
+  artSourceSha256?: string | null;
+};
+
+/** Plain parity word. "passed" only for exactly true, "failed" only for exactly false, otherwise "not run". */
+function receiptParityWord(passed: unknown): "passed" | "failed" | "not run" {
+  return passed === true ? "passed" : passed === false ? "failed" : "not run";
+}
+
+/** Plain upload word. "no upload" only for exactly false; a missing value is never read as "no upload". */
+function receiptUploadWord(uploaded: unknown): "uploaded" | "no upload" | "upload not reported" {
+  return uploaded === true ? "uploaded" : uploaded === false ? "no upload" : "upload not reported";
+}
+
+/** A value the Rust side writes as a string, or null. Anything else counts as absent. */
+function textOrNull(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+/** The first 12 characters of a hash. The full value stays in a title attribute. */
+function shortHash(value: string): string {
+  return value.slice(0, 12);
+}
+
 type AutoproduceReceipt = {
   ok?: boolean;
   action?: string;
@@ -93,8 +120,9 @@ type AutoproduceReceipt = {
   meshPath?: string | null;
   meshSha256?: string | null;
   parity?: Parity | null;
-  parityPassed?: boolean;
-  uploaded?: boolean;
+  parityPassed?: boolean | null;
+  uploaded?: boolean | null;
+  sheetProvenance?: SheetProvenance | null;
   errors?: string[];
   elapsedMs?: number;
 };
@@ -575,9 +603,8 @@ export function AssetForgePanel({ projectId }: { projectId?: string | null }) {
       }
       setAutoproduceReceipt(r);
       setMessage(
-        r.parityPassed
-          ? "Autoproduce finished. Parity passed; nothing was uploaded."
-          : "Autoproduce finished. Parity did not pass; no mesh was uploaded.",
+        "Autoproduce finished. Parity " + receiptParityWord(r.parityPassed) +
+          (r.uploaded === false ? "; nothing was uploaded." : "."),
       );
       if (r.sheetPath) setSheetPath(r.sheetPath);
       if (r.parity) setParity(r.parity);
@@ -643,6 +670,14 @@ export function AssetForgePanel({ projectId }: { projectId?: string | null }) {
   const reasons = parityReasons(parity);
   const compareUrl = preview(parityComparePath(parity, assetKey));
   const verdict = parityVerdict(parity);
+  const receiptProv = autoproduceReceipt?.sheetProvenance ?? null;
+  const receiptParity = receiptParityWord(autoproduceReceipt?.parityPassed);
+  const receiptUpload = receiptUploadWord(autoproduceReceipt?.uploaded);
+  const receiptSheetSha = textOrNull(autoproduceReceipt?.sheetSha256);
+  const receiptMeshSha = textOrNull(autoproduceReceipt?.meshSha256);
+  const provSchema = textOrNull(receiptProv?.schema);
+  const provGenerator = textOrNull(receiptProv?.generator);
+  const provArtSha = textOrNull(receiptProv?.artSourceSha256);
 
   return (
     <div data-asset-forge-panel className="flex h-full min-h-0 flex-col gap-2 bg-surface text-sm text-ink">
@@ -1117,16 +1152,39 @@ export function AssetForgePanel({ projectId }: { projectId?: string | null }) {
             {autoproduceReceipt && (
               <div data-autoproduce-receipt className="flex flex-col gap-1 rounded-sm border border-hairline bg-surface p-2 text-xs text-ink-2">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <Badge className={"border-transparent px-2 py-0.5 text-xs " +
-                    (autoproduceReceipt.parityPassed ? "bg-pill-active-bg text-pill-active-fg" : "bg-pill-pro-bg text-pill-pro-fg")}>
-                    Parity {autoproduceReceipt.parityPassed ? "passed" : "not passed"}
+                  <Badge data-parity-state={receiptParity}
+                    className={"px-2 py-0.5 text-xs " + (receiptParity === "passed"
+                      ? "border-transparent bg-pill-active-bg text-pill-active-fg"
+                      : receiptParity === "failed"
+                        ? "border-transparent bg-pill-pro-bg text-pill-pro-fg"
+                        : "border-hairline bg-surface")}>
+                    Parity {receiptParity}
                   </Badge>
-                  <Badge className="border-hairline bg-surface px-2 py-0.5 text-xs">
-                    Uploaded {autoproduceReceipt.uploaded ? "yes" : "no"}
+                  <Badge data-upload-state={receiptUpload} className="border-hairline bg-surface px-2 py-0.5 text-xs">
+                    {receiptUpload}
                   </Badge>
                 </div>
-                <span>Sheet: {autoproduceReceipt.sheetPath || "—"}</span>
+                <span className="break-words">Sheet: {autoproduceReceipt.sheetPath || "—"}</span>
                 <span>Builder: {autoproduceReceipt.builder || "—"}</span>
+                {(receiptSheetSha || receiptMeshSha) && (
+                  <div className="flex flex-wrap gap-x-3 gap-y-0.5">
+                    {receiptSheetSha && (
+                      <span>Sheet sha256 <code className="font-mono text-ink" title={receiptSheetSha}>{shortHash(receiptSheetSha)}</code></span>
+                    )}
+                    {receiptMeshSha && (
+                      <span>Mesh sha256 <code className="font-mono text-ink" title={receiptMeshSha}>{shortHash(receiptMeshSha)}</code></span>
+                    )}
+                  </div>
+                )}
+                {receiptProv && (
+                  <div role="group" aria-label="Sheet provenance" className="flex flex-wrap gap-x-3 gap-y-0.5">
+                    {provSchema && <span>Schema: {provSchema}</span>}
+                    {provGenerator && <span>Generator: {provGenerator}</span>}
+                    {provArtSha && (
+                      <span>Reframe source sha256 <code className="font-mono text-ink" title={provArtSha}>{shortHash(provArtSha)}</code></span>
+                    )}
+                  </div>
+                )}
                 {!!autoproduceReceipt.errors?.length && (
                   <ul aria-label="Autoproduce errors" className="flex flex-col gap-0.5 text-pill-pro-fg">
                     {autoproduceReceipt.errors.map((err, i) => <li key={i}>{err}</li>)}

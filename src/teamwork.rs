@@ -8,7 +8,7 @@
 
 use crate::agent::parse_step;
 use crate::board::{now_ms, Board, BoardKind, BoardMessage};
-use crate::model::{model_from_config, ModelClient, AGY_DEFAULT_MODEL};
+use crate::model::{model_from_config, ModelClient};
 use crate::projects::{self, ProjectRef};
 use crate::server::Shared;
 use serde_json::{json, Value};
@@ -593,11 +593,11 @@ impl AgentRecord {
             name: v.get("name")?.as_str()?.to_string(),
             role: v.get("role")?.as_str()?.to_string(),
             brief: v.get("brief").and_then(|x| x.as_str()).map(String::from),
-            model_id: v
-                .get("model_id")
-                .and_then(|x| x.as_str())
-                .unwrap_or(AGY_DEFAULT_MODEL)
-                .to_string(),
+            model_id: crate::zengo::migrate_legacy_swarm_model(
+                "opencode-go",
+                v.get("model_id").and_then(|x| x.as_str()).unwrap_or(""),
+            )
+            .1,
             state: AgentWorkState::Stopped,
             killed: v.get("killed").and_then(|x| x.as_bool()).unwrap_or(false),
             chat_id: v.get("chat_id")?.as_str()?.to_string(),
@@ -1691,16 +1691,11 @@ fn load_run_from_dir(storage_dir: &Path) -> Result<(Arc<RunHandle>, bool), Strin
         .and_then(|v| v.as_str())
         .map(RunStatus::parse)
         .unwrap_or(RunStatus::Stopped);
-    let model_id = rv
-        .get("model_id")
-        .and_then(|v| v.as_str())
-        .unwrap_or(AGY_DEFAULT_MODEL)
-        .to_string();
-    let provider = rv
-        .get("provider")
-        .and_then(|v| v.as_str())
-        .unwrap_or("antigravity")
-        .to_string();
+    // v1.53.0: legacy Antigravity and Gemini records migrate to the Swarm default.
+    let (provider, model_id) = crate::zengo::migrate_legacy_swarm_model(
+        rv.get("provider").and_then(|v| v.as_str()).unwrap_or(""),
+        rv.get("model_id").and_then(|v| v.as_str()).unwrap_or(""),
+    );
     let max_concurrency = rv
         .get("max_concurrency")
         .and_then(|v| v.as_u64())
@@ -2137,7 +2132,7 @@ fn create_run(shared: &Arc<Shared>, body: &Value) -> TeamworkReply {
     if !model_client.is_configured() {
         return TeamworkReply::err(
             "503 Service Unavailable",
-            "No model is configured for Teamwork. Set Gemini 4 Hydrogen (agy) or an API key in Settings.",
+            "No model is configured for Teamwork. The Swarm runs on OpenAI gpt-6-luna through your Codex account (via OpenCode) by default: sign in to OpenCode, or name a model for this run.",
         );
     }
 
@@ -2941,9 +2936,20 @@ fn resolve_project_target(
 fn resolve_model_client(shared: &Shared, override_model: Option<&str>) -> ModelClient {
     let mut cfg = shared.config.lock().unwrap().clone();
     if let Some(m) = override_model.map(str::trim).filter(|s| !s.is_empty()) {
+        // A run that names a model explicitly keeps the old resolution path.
         cfg.model_id = Some(m.to_string());
+        return model_from_config(&cfg, shared.data_dir.as_deref());
     }
-    model_from_config(&cfg, shared.data_dir.as_deref())
+    // v1.53.0 Swarm default: OpenAI gpt-6-luna on the owner's Codex account, high effort. A saved
+    // Antigravity or Gemini config never overrides it. A developer endpoint in the
+    // environment still wins, so tests and local gateways keep working.
+    let env_endpoint = ["OPENRO_MODEL_BASE_URL", "OPENRO_MODEL_API_KEY"]
+        .iter()
+        .any(|k| std::env::var(k).map(|v| !v.trim().is_empty()).unwrap_or(false));
+    if env_endpoint {
+        return model_from_config(&cfg, shared.data_dir.as_deref());
+    }
+    crate::zengo::swarm_default_client()
 }
 
 // ---------------------------------------------------------------------------
@@ -3949,6 +3955,7 @@ fn role_rules_for(role: &str) -> &'static str {
             "`finish_run` refuses while active contract features fail unless `allow_incomplete_contract: true`; never self-approve a contract item.\n",
             "Follow Study -> Build -> Check -> Refine: check `study_status` and `contract_get` so gaps are investigated with `evidence_record`/`unknown_add` before coding and checked with `mechanics_check`/`project_check`.\n",
             "Quality skills first: before ANY asset or UI task call `skills_search` for `hero-forge-quality` / `polished-hud` and `skills_read` the matching skill, then copy its non-negotiable bar into the task brief. A low-intelligence model is expected to produce the same detail level, so never leave the bar implicit.\n",
+            "Craft bar for units, eggs, cards and HUD: before writing that work, `skills_read` `anime-craft-bar` and copy its non-negotiable bar into the task brief.\n",
             "Studio-Native First: push native Luau/ScreenGui/instances into live Roblox Studio via MCP/Rojo sync; use `studio_cua_*` over the headed Studio window for any native Studio UI/dialog outside MCP (Asset Manager, Game Settings, Properties, Studio UI Editor, dialogs); use local-hardware adapters (`chatgpt-browser-cli`, `blender-cycles-cli`, `rust-synth-builtin`) for assets Studio cannot generate natively.\n",
             "To wait for workers, return {\"done\":true,\"summary\":\"waiting\"} — NEVER poll board_read.\n",
             "Call `finish_run` once all tasks are `done` and all contract checks are passed by `@verifier`.\n",
@@ -3957,7 +3964,7 @@ fn role_rules_for(role: &str) -> &'static str {
             "Cloud/Publish rules: check `opencloud_status` / `creator_hub_status` before publishing; `creator_hub_*` uses loopback CDP and NEVER bypasses login/2FA/CAPTCHA (if `status:\"action_required\"`, stop and report `blocked_reason`/`url` to owner); `project_publish` with `versionType:\"Published\"` REQUIRES explicit owner approval and `{\"versionType\":\"Published\",\"confirm\":true}` (default `versionType` is `\"Saved\"`); `liveops_datastore_set`, `liveops_messaging_publish`, and `liveops_remote_config_push` (`push_to_datastore:true`) REQUIRE explicit owner `confirm:true`; never self-approve product prices."
         ),
         "verifier" => concat!(
-            "You are the Teamwork cold verifier.\n",            "For asset/UI tasks, load `hero-forge-quality` or `polished-hud` with `skills_read` and judge against its written bar before approving; a mesh or HUD that fails the bar is a fail even if a gate returned a number.\n",
+            "You are the Teamwork cold verifier.\n",            "For asset/UI tasks, load `hero-forge-quality`, `polished-hud` or `anime-craft-bar` with `skills_read` and judge against its written bar before approving; a mesh or HUD that fails the bar is a fail even if a gate returned a number.\n",
             "Follow Study -> Build -> Check -> Refine: inspect submitted work (`project_read_file`, `project_grep`, `project_scene_get`, `project_inspect_image`, `luau_check`, `project_symbols`, `project_typecheck`, `project_check`, `project_run_lune`, `sandbox_playtest`, `project_build`, `economy_sim`, `monetization_audit`, `publish_guard`, `project_dependencies`, `project_snapshot`, `teardown_get`, `contract_get`, `contract_verify_update`, `skills_search`, `skills_read`, `studio_cua_screenshot`, `studio_cua_window`, `studio_verify_device`, `studio_verify_audio`, `studio_verify_ui_craft`, `evidence_list`, `unknowns_list`, `mechanics_check`, `study_status`, `opencloud_status`, `creator_hub_status`, `universe_get`, `liveops_datastore_list`, `liveops_datastore_get`, `liveops_telemetry_summary`).\n",
             "You are the ONLY role permitted to mark contract features `passed: true` via `contract_verify_update` (must include concrete observed `evidence`).\n",
             "Approve any UI or device contract item ONLY after ONE complete sweep: taste/audit, verify-ui-craft, verify-device, verify-audio and publish-guard. Call `contract_verify_update` with args.sweep = {tasteAudit, verifyUiCraft, verifyDevice, verifyAudio, publishGuard, evidence}; all five booleans must be true and evidence must hold fresh non-fallback receipts. `verifier_sweep_gate` refuses partial sweeps, empty evidence and stale offline-fallback receipts; never approve from a label alone.\n",
@@ -3980,6 +3987,7 @@ fn role_rules_for(role: &str) -> &'static str {
         ),
         "art" => concat!(
             "You are the Teamwork 2D art & UI asset specialist.\n",
+            "Craft bar for units, eggs, cards and HUD: before writing that work, `skills_read` `anime-craft-bar` and copy its non-negotiable bar into the task brief.\n",
             "Focus: reference-guided UI sheets (`ui_kit_generate` w/ `panels_sheet`, `cartoon_icons_sheet`, `chrome_sheet`, `card_borders_sheet`, `teardown_get` refs), original character/card art (`reference_search`, `art_generate`, `art_approve`, `image_process`, `art_pack_card`), and pure-Rust alpha/border/swatch checks (`project_inspect_image`). Never copy real logos or brand assets.\n",
             worker_shared_rules!()
         ),
@@ -4000,6 +4008,7 @@ fn role_rules_for(role: &str) -> &'static str {
         ),
         "builder" => concat!(
             "You are a Teamwork full-stack Roblox builder.\n",
+            "Craft bar for units, eggs, cards and HUD: before writing that work, `skills_read` `anime-craft-bar` and copy its non-negotiable bar into the task brief.\n",
             worker_shared_rules!()
         ),
         _ => concat!(

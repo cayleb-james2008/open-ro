@@ -19,6 +19,45 @@ use std::path::{Path, PathBuf};
 pub const ZEN_PROVIDER_ID: &str = "opencode";
 pub const GO_PROVIDER_ID: &str = "opencode-go";
 pub const TARGET_MODEL_ID: &str = "hy4-flash-free";
+/// v1.53.0 Swarm default: OpenCode Go, hy4-flash-free, high effort. Every Swarm
+/// fallback reads these constants. Antigravity and Gemini are never a fallback.
+/// OpenAI on the owner's Codex account, reached through the local OpenCode CLI.
+pub const CODEX_PROVIDER_ID: &str = "openai-codex";
+pub const CODEX_MODEL_ID: &str = "gpt-6-luna";
+pub const SWARM_DEFAULT_PROVIDER: &str = CODEX_PROVIDER_ID;
+pub const SWARM_DEFAULT_MODEL_ID: &str = CODEX_MODEL_ID;
+pub const SWARM_DEFAULT_EFFORT: Effort = Effort::High;
+
+/// Map a persisted Swarm record onto the Swarm default. Legacy Antigravity records,
+/// Gemini model ids, and records missing either field migrate. An explicit
+/// non-Gemini provider and model are kept as saved.
+pub fn migrate_legacy_swarm_model(provider: &str, model_id: &str) -> (String, String) {
+    let p = provider.trim();
+    let m = model_id.trim();
+    let legacy = p.is_empty()
+        || p.eq_ignore_ascii_case("antigravity")
+        || p.eq_ignore_ascii_case("opencode-go")
+        || p.eq_ignore_ascii_case("opencode")
+        || m.eq_ignore_ascii_case(TARGET_MODEL_ID)
+        || m.is_empty()
+        || m.to_ascii_lowercase().starts_with("gemini-");
+    if legacy {
+        (SWARM_DEFAULT_PROVIDER.to_string(), SWARM_DEFAULT_MODEL_ID.to_string())
+    } else {
+        (p.to_string(), m.to_string())
+    }
+}
+
+/// One Swarm turn through the local OpenCode CLI on the owner's OpenAI (Codex)
+/// login. The CLI runs the text-only `openro-swarm` agent (model.rs).
+pub fn codex_cli_client(model: &str, effort: &str) -> crate::model::ModelClient {
+    crate::model::ModelClient::opencode_cli(format!("openai/{model}"), effort)
+}
+
+/// The Swarm client. It never falls back to Gemini or OpenCode Go.
+pub fn swarm_default_client() -> crate::model::ModelClient {
+    codex_cli_client(SWARM_DEFAULT_MODEL_ID, SWARM_DEFAULT_EFFORT.as_str())
+}
 pub const EFFORT_CONFIG_KEY: &str = "reasoningEffort";
 pub const ZEN_SOURCE_LABEL: &str = "OpenCode Zen";
 pub const GO_SOURCE_LABEL: &str = "OpenCode Go";

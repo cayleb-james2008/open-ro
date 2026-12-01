@@ -121,6 +121,11 @@ pub struct AutoproduceRequest {
     /// Explicit builder override so a hard-surface-looking asset can be tried
     /// through the local sculpting path and compared under the same frozen gate.
     pub builder: Option<String>,
+    /// Owner directive: an external sheet (ChatGPT image art reframed to the
+    /// frozen spec) may replace the Blender sheet. Provenance is checked.
+    pub sheet_source: Option<String>,
+    /// v1.53.0: "turbo" selects the measured passing ChatGPT-art variant; default is the standard hero config.
+    pub quality: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -141,6 +146,7 @@ pub struct AutoproduceReceipt {
     pub uploaded: bool,
     pub errors: Vec<String>,
     pub elapsed_ms: u64,
+    pub sheet_provenance: Option<Value>,
 }
 
 /// Wire field names, spelled out so the frozen camelCase contract is testable
@@ -149,12 +155,12 @@ pub fn autoproduce_receipt_field_names() -> Vec<&'static str> {
     vec![
         "ok", "action", "asset", "mode", "builder", "sheetPath", "sheetSha256",
         "sheetValidation", "meshPath", "meshSha256", "parity", "parityPassed",
-        "uploaded", "errors", "elapsedMs",
+        "uploaded", "errors", "elapsedMs", "sheetProvenance",
     ]
 }
 
 pub fn autoproduce_request_field_names() -> Vec<&'static str> {
-    vec!["asset", "mode", "subject", "reference", "style", "seed", "builder"]
+    vec!["asset", "mode", "subject", "reference", "style", "seed", "builder", "sheetSource", "quality"]
 }
 
 /// Builder selection is a pure function of asset key and mode. Props and any
@@ -215,8 +221,14 @@ pub fn autoproduce_sheet_acceptable(
     if generated.get("schema").and_then(Value::as_str) != Some(SHEET_GEN_SCHEMA) {
         return Err(format!("sheet generator emitted an unknown schema: {generated}"));
     }
-    if generated.get("generator").and_then(Value::as_str) != Some("local-blender-orthographic") {
-        return Err("sheet was not produced by the local Blender orthographic renderer".to_string());
+    let generator = generated.get("generator").and_then(Value::as_str).unwrap_or("");
+    if generator == CHATGPT_ART_GENERATOR {
+        let source = generated.get("artSourceSha256").and_then(Value::as_str).unwrap_or("");
+        if source.len() != 64 || !source.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err("reframed ChatGPT art sheet has no valid source art hash".to_string());
+        }
+    } else if generator != "local-blender-orthographic" {
+        return Err("sheet was not produced by the local Blender renderer or a reframed ChatGPT art sheet".to_string());
     }
     if generated.get("synthetic").and_then(Value::as_bool) != Some(false) {
         return Err("synthetic or placeholder sheet output is refused".to_string());
@@ -1796,6 +1808,12 @@ fn run_local_rocm_generation(
     let mut args = vec![work.join("asset_forge_sota3d.py").to_string_lossy().to_string()];
     if let Some(values) = plan["adapter_args"].as_array() {
         args.extend(values.iter().filter_map(Value::as_str).map(str::to_string));
+    }
+    if body.get("delight").and_then(Value::as_bool).unwrap_or(false) {
+        args.push("--delight".to_string());
+    }
+    if body.get("quality").and_then(Value::as_str) == Some("turbo") {
+        args = with_turbo_variant(&args);
     }
     let log_path = work.join("generation.log");
     let outcome = run_tracked(&python, &args, &work, &log_path, LOCAL_ROCM_GENERATE_TIMEOUT_SECS)?;
@@ -4367,6 +4385,56 @@ fn run_blueprint_blender(
 
 /// Run the checked-in real Blender sheet generator with the verified local
 /// python. No synthetic pixels, no download, no /tmp scratch.
+/// Import an external 1536x512 sheet (ChatGPT art reframed to the frozen spec).
+/// Requires the reframe receipt that hashes the raw generated art; the
+/// unmodified validator and parity gate still decide the outcome.
+fn import_external_sheet(
+    project_dir: &Path,
+    key: &str,
+    source: &str,
+) -> Result<(String, String, Value), String> {
+    reject_tmp(project_dir)?;
+    let src = PathBuf::from(source.trim());
+    reject_tmp(&src)?;
+    if src.extension().and_then(|e| e.to_str()) != Some("png") {
+        return Err("external sheet must be a PNG".to_string());
+    }
+    let bytes = std::fs::read(&src).map_err(|e| format!("read external sheet: {e}"))?;
+    let dims = crate::studio_embed::png_dimensions(&bytes)
+        .ok_or_else(|| "external sheet is not a readable PNG".to_string())?;
+    if dims != (FORGE_AUTOPRODUCE_SHEET_PX[0], FORGE_AUTOPRODUCE_SHEET_PX[1]) {
+        return Err(format!("external sheet must be 1536x512, got {}x{}", dims.0, dims.1));
+    }
+    let receipt_path = PathBuf::from(format!("{}.reframe.json", src.to_string_lossy()));
+    let receipt: Value = std::fs::read_to_string(&receipt_path)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .ok_or_else(|| "external sheet needs its reframe receipt (<sheet>.reframe.json) that hashes the raw art".to_string())?;
+    let art_sha = receipt.get("sourceArtSha256").and_then(Value::as_str).unwrap_or("");
+    if art_sha.len() != 64 || !art_sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("reframe receipt carries no valid sourceArtSha256".to_string());
+    }
+    let dir = forge_dir(project_dir, key)?.join("autoproduce");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("create autoproduce dir: {e}"))?;
+    let out = dir.join("sheet.png");
+    std::fs::write(&out, &bytes).map_err(|e| format!("write external sheet: {e}"))?;
+    let sha = hash_file(&out)?;
+    let generated = json!({
+        "schema": SHEET_GEN_SCHEMA,
+        "generator": CHATGPT_ART_GENERATOR,
+        "modelId": "chatgpt-image-gen + reframe",
+        "synthetic": false,
+        "panelBorder": false,
+        "width": FORGE_AUTOPRODUCE_SHEET_PX[0],
+        "height": FORGE_AUTOPRODUCE_SHEET_PX[1],
+        "panels": ["front", "side", "back"],
+        "sha256": sha,
+        "artSourceSha256": art_sha,
+        "reframeReceipt": receipt_path.to_string_lossy(),
+    });
+    Ok((rel_to(project_dir, &out), sha, generated))
+}
+
 fn generate_autoproduce_sheet(
     project_dir: &Path,
     key: &str,
@@ -4458,6 +4526,33 @@ fn generate_autoproduce_sheet(
 // FRONT/SIDE/BACK cells of the same genuine sheet; parity stays byte-frozen.
 // ---------------------------------------------------------------------------
 
+pub const CHATGPT_ART_GENERATOR: &str = "chatgpt-image-gen-reframed";
+
+/// v1.53.0: the measured passing hero variant for ChatGPT art is Hunyuan3D-2mv turbo
+/// (5 steps, octree 380). Rewrites the variant, steps and octree flags; every other
+/// planned argument is kept.
+pub fn with_turbo_variant(args: &[String]) -> Vec<String> {
+    let mut out = Vec::with_capacity(args.len() + 6);
+    let mut skip_value = false;
+    for a in args {
+        if skip_value {
+            skip_value = false;
+            continue;
+        }
+        match a.as_str() {
+            "--variant" | "--steps" | "--octree" => skip_value = true,
+            _ => out.push(a.clone()),
+        }
+    }
+    out.extend(["--variant", "turbo", "--steps", "5", "--octree", "380"].map(str::to_string));
+    out
+}
+
+/// v1.53.0: soft-lit ChatGPT art carries its shading in the pixels, so the paint
+/// stage must de-light before it bakes albedo. Flat Blender sheets keep the identity path.
+pub fn sheet_needs_delight(generated: &Value) -> bool {
+    generated.get("generator").and_then(Value::as_str) == Some(CHATGPT_ART_GENERATOR)
+}
 pub const AUTOPRODUCE_TRELLIS2_BUILDER: &str = "trellis2_multiview";
 pub const TRELLIS2_MODEL_ID: &str = "microsoft/TRELLIS.2-4B";
 
@@ -4637,6 +4732,12 @@ pub fn autoproduce_asset(
         style: body.get("style").and_then(Value::as_str).map(str::to_string),
         seed: body.get("seed").and_then(Value::as_u64).unwrap_or(42),
         builder: body.get("builder").and_then(Value::as_str).map(str::to_string),
+        sheet_source: body
+            .get("sheetSource")
+            .or_else(|| body.get("sheet_source"))
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        quality: body.get("quality").and_then(Value::as_str).map(str::to_string),
     };
     let builder = request
         .builder
@@ -4659,6 +4760,7 @@ pub fn autoproduce_asset(
         uploaded: false,
         errors: Vec::new(),
         elapsed_ms: 0,
+        sheet_provenance: None,
     };
     let close = |r: &mut AutoproduceReceipt| {
         r.elapsed_ms = started.elapsed().as_millis() as u64;
@@ -4685,7 +4787,11 @@ pub fn autoproduce_asset(
     let stage_before_sheet = session.stage;
 
     // 1. Genuine local Blender render sheet.
-    let (sheet_rel, sheet_sha, generated) = match generate_autoproduce_sheet(project_dir, &key, &request) {
+    let produced = match request.sheet_source.as_deref() {
+        Some(source) => import_external_sheet(project_dir, &key, source),
+        None => generate_autoproduce_sheet(project_dir, &key, &request),
+    };
+    let (sheet_rel, sheet_sha, generated) = match produced {
         Ok(value) => value,
         Err(err) => {
             receipt.errors.push(err);
@@ -4693,6 +4799,12 @@ pub fn autoproduce_asset(
             return Ok(receipt);
         }
     };
+    receipt.sheet_provenance = Some(json!({
+        "generator": generated.get("generator").cloned().unwrap_or(Value::Null),
+        "sheetSha256": sheet_sha,
+        "artSourceSha256": generated.get("artSourceSha256").cloned().unwrap_or(Value::Null),
+        "uploaded": false,
+    }));
     session.sheet_path = Some(sheet_rel.clone());
     session.sheet_sha256 = Some(sheet_sha.clone());
     if stage_before_sheet != ForgeStage::Sheet {
@@ -4751,6 +4863,8 @@ pub fn autoproduce_asset(
         "asset": key,
         "mode": mode,
         "sheet_path": sheet_rel,
+        "delight": sheet_needs_delight(&generated),
+        "quality": request.quality.clone(),
     });
     let builder_before = session.stage;
     let built = if builder == AUTOPRODUCE_TRELLIS2_BUILDER {

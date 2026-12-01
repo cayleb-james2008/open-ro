@@ -5824,7 +5824,15 @@ fn apply_config(shared: &Shared, body: &Value) -> Result<Value, String> {
             cfg.model_id = Some(crate::zengo::TARGET_MODEL_ID.to_string());
             cfg.api_key = None;
         }
-        Some(other) => return Err(format!("invalid provider '{other}' (expected antigravity, openai, opencode or opencode-go)")),
+        Some("openai-codex") => {
+            // v1.53.0: OpenAI on the owner's Codex account through the local OpenCode CLI.
+            // Only the public provider id and model are stored; the CLI owns the login.
+            cfg.provider = Some(crate::zengo::CODEX_PROVIDER_ID.to_string());
+            cfg.base_url = Some(crate::zengo::CLI_BASE_URL.to_string());
+            cfg.model_id = Some(crate::zengo::CODEX_MODEL_ID.to_string());
+            cfg.api_key = None;
+        }
+        Some(other) => return Err(format!("invalid provider '{other}' (expected antigravity, openai, openai-codex, opencode or opencode-go)")),
         None => {}
     }
     let base_url = match body.get("base_url").and_then(|v| v.as_str()) {

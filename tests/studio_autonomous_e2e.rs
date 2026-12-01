@@ -740,7 +740,12 @@ for raw in sys.stdin:
             res = {{"content": [{{"type": "text", "text": "[]"}}], "isError": False}}
         elif name == "execute_luau":
             code = args.get("code", "")
-            if "-- openro:v132:verify_device" in code:
+            if "-- openro:v153:camera_viewport" in code:
+                # v1.53.0: the mock Play session's Camera.ViewportSize. It is the same
+                # viewport the verify result below reports (the requested phone profile),
+                # so the calibration read agrees with the verdict.
+                text = "OPENRO_V011:" + json.dumps({{"ok": True, "viewport": {{"width": 844, "height": 390}}}})
+            elif "-- openro:v132:verify_device" in code:
                 payload = cfg.get("device_result", {{
                     "ok": True,
                     "profile": "phone_844x390",

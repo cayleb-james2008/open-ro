@@ -34,6 +34,23 @@ const AGY_USER_RETAIN_MAX_TURNS: usize = 8;
 const AGY_DENY_SETTINGS: &str = r#"{"permissions":{"deny":["write_file(*)","read_file(*)","command(*)","mcp(*)","read_url(*)","execute_url(*)","download_url(*)"]}}"#;
 const AGY_TEXT_ONLY: &str = "[Text-only mode]\nYou are the language model inside the OpenRO game builder. You have no tools: never read or write files, never run commands, never browse. The host application performs every action for you. Reply only with the plain text (or JSON) the instructions below ask for.\n\n";
 
+/// v1.53.0: the OpenCode CLI bridge runs one text-only agent with every tool
+/// permission denied, so a turn can never read, write, run or browse. Written as
+/// the project config of the bridge working directory before each call.
+pub const OC_TEXT_ONLY_CONFIG: &str = r#"{
+  "$schema": "https://opencode.ai/config.json",
+  "default_agent": "openro-swarm",
+  "agents": {
+    "openro-swarm": {
+      "mode": "primary",
+      "description": "OpenRO text-only swarm turn",
+      "system": "You are a text-only language model inside the OpenRO swarm. You have no tools. Never read or write files, run commands, or browse. Reply only with the protocol text the host asks for.",
+      "permissions": [{ "action": "*", "resource": "*", "effect": "deny" }]
+    }
+  }
+}
+"#;
+
 pub const DEFAULT_BASE_URL: &str = "https://opencode.ai/inference/openai/v1";
 pub const DEFAULT_MODEL_ID: &str = "deepseek-v4.1-flash";
 pub const USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 \
@@ -766,7 +783,17 @@ impl ModelClient {
 
     /// `"antigravity"` or `"openai"`.
     pub fn provider(&self) -> &'static str {
-        if self.is_antigravity() { "antigravity" } else { "openai" }
+        if self.is_antigravity() {
+            "antigravity"
+        } else if self.is_opencode_cli() && self.model_id.starts_with("openai/") {
+            crate::zengo::CODEX_PROVIDER_ID
+        } else if crate::zengo::base_url_for_provider(crate::zengo::GO_PROVIDER_ID)
+            .is_some_and(|go| self.base_url.trim_end_matches('/') == go.trim_end_matches('/'))
+        {
+            crate::zengo::GO_PROVIDER_ID
+        } else {
+            "openai"
+        }
     }
 
     /// Build from the environment (`OPENRO_MODEL_BASE_URL`, `OPENRO_MODEL_ID`,
@@ -1065,7 +1092,18 @@ pub fn model_from_config(
         || cfg.base_url.as_deref().is_some_and(is_agy_url);
     let saved_is_openai = cfg.provider.as_deref() == Some("openai");
 
-    let model = if env_base.is_some() || env_key.is_some() {
+    let model = if cfg.provider.as_deref() == Some(crate::zengo::CODEX_PROVIDER_ID)
+        && env_base.is_none()
+        && env_key.is_none()
+    {
+        let codex_model = cfg
+            .model_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|m| !m.is_empty())
+            .unwrap_or(crate::zengo::CODEX_MODEL_ID);
+        crate::zengo::codex_cli_client(codex_model, "high")
+    } else if env_base.is_some() || env_key.is_some() {
         let base = env_base.unwrap_or_else(|| DEFAULT_BASE_URL.to_string());
         let def_model = if is_agy_url(&base) { AGY_DEFAULT_MODEL } else { DEFAULT_MODEL_ID };
         ModelClient::new(base, env_model.unwrap_or_else(|| def_model.to_string()), env_key)
@@ -1160,6 +1198,7 @@ impl ModelClient {
             "The local OpenCode CLI is not available, so nothing was built.".to_string()
         })?;
         let _ = std::fs::create_dir_all(&self.oc_dir);
+        let _ = std::fs::write(self.oc_dir.join("opencode.json"), OC_TEXT_ONLY_CONFIG);
         let mut prompt = flatten_messages(messages);
         if prompt.len() > AGY_MAX_PROMPT_BYTES {
             prompt.truncate(AGY_MAX_PROMPT_BYTES);
@@ -1168,6 +1207,7 @@ impl ModelClient {
         }
         let mut child = Command::new(&bin)
             .arg("run")
+            .arg("--agent").arg("openro-swarm")
             .arg("--model").arg(cli_model_ref(self.oc_model.as_deref().unwrap_or(&self.model_id), self.reasoning_effort.as_deref()))
             .arg("--format").arg("json")
             .arg("--archived")

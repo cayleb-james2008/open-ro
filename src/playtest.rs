@@ -6058,25 +6058,104 @@ pub fn verify_device_png_evidence(
     })
 }
 
-/// Capture genuine device-proof PNG bytes from OpenRO's PRIVATE Xvfb:
-/// 1) size the confined framebuffer to the exact profile geometry,
-/// 2) grab ONE frame directly from the X11 framebuffer via ffmpeg x11grab and
-///    PNG-encode it (no source JPEG, no scaling, no re-encode of lossy data),
-/// 3) stamp in-band provenance and validate signature/IHDR/non-blank pixels.
+/// Capture genuine device-proof PNG bytes of Studio's 3D viewport from OpenRO's
+/// PRIVATE Xvfb (v1.53.0):
+/// 1) locate the viewport by its own X11 geometry: the mapped window whose size is
+///    exactly target_w x target_h (fails closed when Studio is not at the profile),
+/// 2) grab ONE frame directly from the framebuffer via ffmpeg x11grab and crop it 1:1
+///    to that rectangle (no source JPEG, no scaling, no re-encode of lossy data),
+/// 3) stamp in-band provenance and validate signature, IHDR and non-blank pixels.
 pub fn capture_device_png_direct(
     display: &str,
     target_w: u32,
     target_h: u32,
 ) -> Result<(Vec<u8>, DevicePngEvidence), String> {
     let valid = crate::studio_embed::require_private_x11_display(display)?;
-    // v1.45.0: resize for the exact profile and restore the original Studio
-    // framebuffer afterwards, even on capture failure (RAII).
-    let raw = crate::studio_embed::capture_exact_viewport_png_with_restore(
-        &valid, target_w, target_h,
-    )?;
-    let stamped = crate::studio_embed::stamp_device_png_provenance(&raw)?;
-    let evidence = verify_device_png_evidence(&stamped, target_w, target_h)?;
-    Ok((stamped, evidence))
+    let viewport = crate::studio_embed::probe_viewport_window(&valid, target_w, target_h)?;
+    capture_device_png_direct_in_rect(&valid, viewport.rect, target_w, target_h)
+}
+
+/// v1.53.0 B5: Studio's live Camera.ViewportSize, read in the Client DataModel. The
+/// marker and JSON shape match the existing verify Luau, so extract_result parses it.
+const CAMERA_VIEWPORT_LUAU: &str = "-- openro:v153:camera_viewport\n\
+local HttpService = game:GetService(\"HttpService\")\n\
+local cam = workspace.CurrentCamera\n\
+local vp = cam and cam.ViewportSize or Vector2.new(0, 0)\n\
+return \"OPENRO_V011:\" .. HttpService:JSONEncode({ ok = true, viewport = { width = math.floor(vp.X + 0.5), height = math.floor(vp.Y + 0.5) } })\n";
+
+/// Pure: Camera.ViewportSize from a parsed probe result (viewport.width / height).
+pub fn parse_camera_viewport(v: &Value) -> Option<(u32, u32)> {
+    let vp = v.get("viewport").unwrap_or(v);
+    let w = u32::try_from(vp.get("width")?.as_u64()?).ok()?;
+    let h = u32::try_from(vp.get("height")?.as_u64()?).ok()?;
+    Some((w, h))
+}
+
+pub fn read_camera_viewport(mcp: &mut McpClient) -> Result<(u32, u32), String> {
+    let raw = mcp.execute_luau(CAMERA_VIEWPORT_LUAU)?;
+    let parsed = extract_result(&raw)
+        .ok_or_else(|| "Studio answered without a Camera.ViewportSize result".to_string())?;
+    parse_camera_viewport(&parsed)
+        .ok_or_else(|| format!("Camera.ViewportSize was not reported: {parsed}"))
+}
+
+/// v1.53.0 B5: size Studio's own 3D viewport EXACTLY to the requested profile on the
+/// owned private display, then re-earn the readiness verdict on the new layout. Runs
+/// only after readiness was satisfied (live Play, no modal, rendered frame). Every
+/// resize is measured against Camera.ViewportSize; nothing is assumed.
+pub fn calibrate_live_viewport(
+    mcp: &mut McpClient,
+    display: &str,
+    target: (u32, u32),
+    readiness_polls: u32,
+    poll_delay_ms: u64,
+    stream_frame_seq: u64,
+) -> Result<StudioVerifyReadiness, String> {
+    let prev_dm = mcp.datamodel_type().to_string();
+    mcp.set_datamodel_type("Client");
+    let calibrated = crate::studio_embed::calibrate_studio_viewport(
+        display,
+        target,
+        || read_camera_viewport(mcp),
+        crate::studio_embed::DEVICE_CALIBRATION_STEPS,
+    );
+    mcp.set_datamodel_type(&prev_dm);
+    let _resized = calibrated.map_err(|e| {
+        format!(
+            "Studio 3D viewport could not be calibrated to {}x{}: {e}",
+            target.0, target.1
+        )
+    })?;
+    await_live_studio_readiness(mcp, readiness_polls, poll_delay_ms, stream_frame_seq)
+}
+
+/// The bounded readiness gate used by the device verifier, for live callers. The
+/// frame counter comes from OpenRO's own x11grab pump; without it no rendered frame
+/// is ever proven, so readiness stays unsatisfied.
+pub fn await_live_studio_readiness(
+    mcp: &mut McpClient,
+    readiness_polls: u32,
+    poll_delay_ms: u64,
+    stream_frame_seq: u64,
+) -> Result<StudioVerifyReadiness, String> {
+    let mut polls = 0u32;
+    await_studio_verify_readiness(
+        || {
+            if polls > 0 && poll_delay_ms > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(poll_delay_ms));
+            }
+            polls += 1;
+            let observed = mcp.get_studio_state()?;
+            if stream_frame_seq > 0 && !studio_verify_frame_signal(&observed) {
+                let mut enriched = observed;
+                enriched["frame_seq"] = json!(stream_frame_seq);
+                Ok(enriched)
+            } else {
+                Ok(observed)
+            }
+        },
+        readiness_polls,
+    )
 }
 
 fn studio_is_playing(mcp: &mut McpClient) -> bool {
@@ -6579,6 +6658,33 @@ pub fn verify_studio_device(
                             rendered_frame: false,
                             error: Some(e),
                         });
+                    }
+                }
+                // v1.53.0 B5: size Studio's own 3D viewport to the exact profile BEFORE the
+                // Luau verification and the capture. Needs a satisfied readiness gate and the
+                // owned private display; otherwise nothing is calibrated and the capture gate
+                // below stays closed.
+                if readiness_error.is_none() {
+                    if let Some(display) = direct_display.as_deref() {
+                        match calibrate_live_viewport(
+                            mcp,
+                            display,
+                            (target_w, target_h),
+                            readiness_polls,
+                            poll_delay,
+                            stream_frame_seq,
+                        ) {
+                            Ok(r) => {
+                                readiness_attempts = readiness_attempts.saturating_add(r.polls);
+                                if !r.satisfied {
+                                    readiness_error = Some(r.error.clone().unwrap_or_else(|| {
+                                        "Studio verify readiness was not satisfied after calibration".to_string()
+                                    }));
+                                }
+                                verify_readiness = Some(r);
+                            }
+                            Err(e) => readiness_error = Some(e),
+                        }
                     }
                 }
                 let prev_dm = mcp.datamodel_type().to_string();
@@ -8518,9 +8624,13 @@ pub fn capture_device_png_direct_in_rect(
 ) -> Result<(Vec<u8>, DevicePngEvidence), String> {
     let valid = crate::studio_embed::require_private_x11_display(display)?;
     let (frame_w, frame_h) = crate::studio_embed::framebuffer_geometry_for_rect(rect)?;
-    let raw = crate::studio_embed::capture_exact_viewport_png_with_restore(
-        &valid, frame_w, frame_h,
-    )?;
+    // Readback only (v1.53.0): the framebuffer must already contain the rect. RandR is
+    // never used: xrandr --fb erases the live Studio render and cannot shrink a
+    // connected output.
+    let [root_w, root_h] = crate::studio_embed::probe_x11_resolution(&valid)
+        .ok_or_else(|| format!("could not read the framebuffer size of {valid}"))?;
+    crate::studio_embed::validate_device_viewport_rect(root_w, root_h, rect, target_w, target_h)?;
+    let raw = crate::studio_embed::capture_exact_viewport_png(&valid, frame_w, frame_h)?;
     let cropped = crate::studio_embed::crop_device_viewport_png(&raw, rect, target_w, target_h)?;
     let stamped = crate::studio_embed::stamp_device_png_provenance(&cropped)?;
     let evidence = verify_device_png_evidence(&stamped, target_w, target_h)?;
