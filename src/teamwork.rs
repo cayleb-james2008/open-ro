@@ -4637,13 +4637,66 @@ fn compact_user_message_entry(
     (content.len() != raw.len()).then(|| content.to_string())
 }
 
-/// Compact large assistant write payloads older than 2 turns and retain a
-/// byte-budgeted window (~56 KiB / up to 8 recent turns) of `tool_result`
-/// messages intact before compacting older turns (#59), keeping `agents/<name>.json`
-/// and model prompts well under `model.rs`'s 96 KiB `-p` cap.
-fn compact_agent_history(messages: &mut [Value]) {
+fn fold_old_history_tail(messages: &mut Vec<Value>, keep_tail: usize) {
+    if messages.len() <= keep_tail + 2 {
+        return;
+    }
+    let split_idx = messages.len() - keep_tail;
+    let mut prior_summary = String::new();
+    let mut folded_lines: Vec<String> = Vec::new();
+    for m in &messages[1..split_idx] {
+        let role = m.get("role").and_then(|r| r.as_str()).unwrap_or("");
+        let raw = m.get("content").and_then(|v| v.as_str()).unwrap_or("").trim();
+        if raw.is_empty() {
+            continue;
+        }
+        if raw.starts_with("[compacted history:") {
+            prior_summary = raw.to_string();
+            continue;
+        }
+        if role == "user" {
+            let line = if raw.starts_with("tool_result (") || raw.starts_with("skill_result:") {
+                summarize_tool_result_line(raw)
+            } else {
+                single_line_truncate(raw, 120)
+            };
+            if !line.is_empty() {
+                folded_lines.push(line);
+            }
+        }
+    }
+    let mut summary = String::from("[compacted history: earlier turns folded]\n");
+    if !prior_summary.is_empty() {
+        for line in prior_summary.lines().skip(1).take(12) {
+            summary.push_str(line);
+            summary.push('\n');
+        }
+    }
+    let start_tail = folded_lines.len().saturating_sub(24);
+    for line in &folded_lines[start_tail..] {
+        if summary.len() + line.len() + 2 > 3_800 {
+            break;
+        }
+        summary.push_str("- ");
+        summary.push_str(line);
+        summary.push('\n');
+    }
+    let folded_msg = json!({ "role": "user", "content": summary.trim_end() });
+    messages.splice(1..split_idx, std::iter::once(folded_msg));
+}
+
+/// Compact large assistant write payloads older than 2 turns, fold dead stubs
+/// beyond the recent 24 messages into one rolling summary, and retain a
+/// byte-budgeted window (`64 KiB` / up to `8` recent turns) of `tool_result`
+/// messages intact before compacting older turns (#59, #309).
+fn compact_agent_history(messages: &mut Vec<Value>) {
     if messages.len() <= 1 {
         return;
+    }
+    // Fold long-running histories (e.g. 175+ dead stub turns) before measuring base_bytes
+    // so stale `[compacted]` pairs never starve fresh tool_result reads (#309).
+    if messages.len() > 28 {
+        fold_old_history_tail(messages, 24);
     }
     let latest_board_wake_idx = messages
         .iter()
@@ -8032,13 +8085,34 @@ pub fn run_visual_self_critique(
         }
     }
 
+    let mut latest_src_mtime: Option<std::time::SystemTime> = None;
+    for (rel_path, _) in &luau_files {
+        if let Ok(m) = std::fs::metadata(rel_path).and_then(|meta| meta.modified()) {
+            if latest_src_mtime.is_none_or(|prev| m > prev) {
+                latest_src_mtime = Some(m);
+            }
+        }
+    }
+
     let mut inspected: Vec<Value> = Vec::new();
     let mut abs_pngs: Vec<PathBuf> = Vec::new();
+    let mut stale_captures: Vec<String> = Vec::new();
     for rel in &image_paths {
         match crate::image_ops::inspect_project_image(project_dir, &json!({ "path": rel })) {
             Ok(info) => {
                 inspected.push(info);
                 if let Ok(abs) = crate::opencloud::safe_rel(project_dir, rel) {
+                    if let (Some(src_m), Ok(png_m)) = (
+                        latest_src_mtime,
+                        std::fs::metadata(&abs).and_then(|meta| meta.modified()),
+                    ) {
+                        if png_m < src_m {
+                            stale_captures.push(rel.clone());
+                            static_defects.push(format!(
+                                "Stale screenshot {rel}: modified before latest src/ edit — run project_build + project_sync + studio_verify_device before visual_critique!"
+                            ));
+                        }
+                    }
                     abs_pngs.push(abs);
                 }
             }
@@ -8053,7 +8127,12 @@ pub fn run_visual_self_critique(
     let mut vision_error: Option<String> = None;
     let allow_vision = args.get("vision").and_then(Value::as_bool) != Some(false);
     let client = resolve_model_client(shared, None);
-    if !abs_pngs.is_empty() && allow_vision && client.is_antigravity() && client.is_configured() {
+    if !abs_pngs.is_empty()
+        && stale_captures.is_empty()
+        && allow_vision
+        && client.is_antigravity()
+        && client.is_configured()
+    {
         let reports_dir = project_dir.join("build/reports");
         let file_list: Vec<String> = abs_pngs.iter().map(|p| p.display().to_string()).collect();
         let prompt = format!(
@@ -8107,6 +8186,8 @@ pub fn run_visual_self_critique(
     Ok(json!({
         "ok": true,
         "passed": passed,
+        "stale": !stale_captures.is_empty(),
+        "stale_captures": stale_captures,
         "score_10": score_10,
         "defects": all_defects,
         "static_defects": static_defects,
@@ -8499,6 +8580,32 @@ mod tests {
         let big_snapshot = big_msgs.clone();
         compact_agent_history(&mut big_msgs);
         assert_eq!(big_msgs, big_snapshot);
+
+        // #309: 175+ dead stub pairs (~100 KiB) fold into one rolling summary so a
+        // fresh 35 KiB file read from 1 turn ago is NEVER compacted out.
+        let mut long_msgs = vec![json!({ "role": "system", "content": "sys" })];
+        for i in 0..85 {
+            long_msgs.push(json!({
+                "role": "assistant",
+                "content": format!(r#"{{"tool":"project_read_file","args":{{"path":"src/old_{i}.luau"}}}}"#)
+            }));
+            long_msgs.push(json!({
+                "role": "user",
+                "content": format!("[compacted tool_result (project_read_file, 2000 bytes) for src/old_{i}.luau; {}]", "s".repeat(900))
+            }));
+        }
+        let hud_read = format!("tool_result (project_read_file): {{\"path\":\"src/client/Hud.luau\",\"content\":\"HUD_SENTINEL_{}\"}}", "h".repeat(34_000));
+        let kit_read = format!("tool_result (project_read_file): {{\"path\":\"src/shared/UiKit.luau\",\"content\":\"KIT_SENTINEL_{}\"}}", "k".repeat(12_000));
+        long_msgs.push(json!({ "role": "assistant", "content": r#"{"tool":"project_read_file","args":{"path":"src/client/Hud.luau"}}"# }));
+        long_msgs.push(json!({ "role": "user", "content": hud_read }));
+        long_msgs.push(json!({ "role": "assistant", "content": r#"{"tool":"project_read_file","args":{"path":"src/shared/UiKit.luau"}}"# }));
+        long_msgs.push(json!({ "role": "user", "content": kit_read }));
+
+        compact_agent_history(&mut long_msgs);
+        assert!(long_msgs.len() <= 27, "expected folding, len={}", long_msgs.len());
+        let joined: String = long_msgs.iter().filter_map(|m| m["content"].as_str()).collect::<Vec<_>>().join("\n");
+        assert!(joined.contains("HUD_SENTINEL_"), "35 KiB Hud read 1 turn ago must stay intact");
+        assert!(joined.contains("KIT_SENTINEL_"), "12 KiB UiKit read must stay intact");
     }
 
     #[test]

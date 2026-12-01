@@ -157,7 +157,24 @@ fn visual_self_critique_flags_lollipop_trees_uncapped_billboards_and_missing_uis
         "local gui = Instance.new('ScreenGui') local sc = Instance.new('UIScale', gui)\n",
     ).unwrap();
 
+    // Captures older than the latest src/ edit must be flagged stale.
+    std::thread::sleep(std::time::Duration::from_millis(15));
+    std::fs::write(
+        proj.join("src/client/Hud.luau"),
+        "local gui = Instance.new('ScreenGui') local sc = Instance.new('UIScale', gui)\n",
+    ).unwrap();
+    let stale_res = run_visual_self_critique(&shared, &proj, &json!({ "vision": false }))
+        .expect("critique stale");
+    assert_eq!(stale_res["stale"], json!(true), "{stale_res}");
+    assert_eq!(stale_res["passed"], json!(false), "{stale_res}");
+
+    // Re-capturing fresh PNGs after the final edit clears both static and stale defects.
+    std::thread::sleep(std::time::Duration::from_millis(15));
+    std::fs::write(proj.join("build/reports/studio-device-desktop_1920x1080.png"), &png).unwrap();
+    std::fs::write(proj.join("build/reports/studio-device-phone_844x390.png"), &png).unwrap();
+
     let ok = run_visual_self_critique(&shared, &proj, &json!({ "vision": false }))
         .expect("critique good");
+    assert_eq!(ok["stale"], json!(false), "{ok}");
     assert!(ok["static_defects"].as_array().unwrap().is_empty(), "{ok}");
 }
