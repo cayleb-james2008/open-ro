@@ -177,4 +177,38 @@ fn visual_self_critique_flags_lollipop_trees_uncapped_billboards_and_missing_uis
         .expect("critique good");
     assert_eq!(ok["stale"], json!(false), "{ok}");
     assert!(ok["static_defects"].as_array().unwrap().is_empty(), "{ok}");
+
+    // Top-right HUD without disabling CoreGui PlayerList must be flagged statically.
+    std::thread::sleep(std::time::Duration::from_millis(15));
+    std::fs::write(
+        proj.join("src/client/Hud.luau"),
+        "local gui = Instance.new('ScreenGui')\nlocal sc = Instance.new('UIScale', gui)\nlocal topRight = Instance.new('Frame', gui)\ntopRight.AnchorPoint = Vector2.new(1, 0)\ntopRight.Position = UDim2.new(1, -24, 0, 64)\n",
+    ).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(15));
+    std::fs::write(proj.join("build/reports/studio-device-desktop_1920x1080.png"), &png).unwrap();
+    std::fs::write(proj.join("build/reports/studio-device-phone_844x390.png"), &png).unwrap();
+    let tr_bad = run_visual_self_critique(&shared, &proj, &json!({ "vision": false }))
+        .expect("critique top-right overlap");
+    assert_eq!(tr_bad["passed"], json!(false), "{tr_bad}");
+    assert!(
+        tr_bad["static_defects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d.as_str().unwrap_or("").contains("PlayerList")),
+        "{tr_bad}"
+    );
+
+    // Disabling CoreGui.PlayerList clears the static overlap defect.
+    std::thread::sleep(std::time::Duration::from_millis(15));
+    std::fs::write(
+        proj.join("src/client/Hud.luau"),
+        "local StarterGui = game:GetService('StarterGui')\nStarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false)\nlocal gui = Instance.new('ScreenGui')\nlocal sc = Instance.new('UIScale', gui)\nlocal topRight = Instance.new('Frame', gui)\ntopRight.AnchorPoint = Vector2.new(1, 0)\ntopRight.Position = UDim2.new(1, -24, 0, 64)\n",
+    ).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(15));
+    std::fs::write(proj.join("build/reports/studio-device-desktop_1920x1080.png"), &png).unwrap();
+    std::fs::write(proj.join("build/reports/studio-device-phone_844x390.png"), &png).unwrap();
+    let tr_ok = run_visual_self_critique(&shared, &proj, &json!({ "vision": false }))
+        .expect("critique top-right suppressed");
+    assert!(tr_ok["static_defects"].as_array().unwrap().is_empty(), "{tr_ok}");
 }

@@ -7651,6 +7651,7 @@ fn luau_for_verify_ui_craft() -> &'static str {
     r#"-- openro:v135:verify_ui_craft
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
+local StarterGui = game:GetService("StarterGui")
 local ok, res = pcall(function()
 	local player = Players.LocalPlayer
 	if not player then
@@ -7660,6 +7661,12 @@ local ok, res = pcall(function()
 	if not pgui then
 		return { ok = false, error = "LocalPlayer has no PlayerGui" }
 	end
+	local playerListEnabled = true
+	pcall(function()
+		playerListEnabled = StarterGui:GetCoreGuiEnabled(Enum.CoreGuiType.PlayerList)
+	end)
+	local cam = workspace.CurrentCamera
+	local vp = (cam and cam.ViewportSize) or Vector2.new(1280, 720)
 	local EXCLUDED = { Chat = true, BubbleChat = true, Freecam = true, TouchGui = true }
 	local CHROME = { SliceChrome = true, PanelChrome = true, RarityBorder = true, TitleRibbon = true }
 	local function isRendered(inst)
@@ -7698,9 +7705,58 @@ local ok, res = pcall(function()
 		end
 		return "PlayerGui." .. table.concat(parts, ".")
 	end
+	local function hasNonWhitespaceText(obj)
+		local txt = obj.Text
+		return type(txt) == "string" and string.match(txt, "%S") ~= nil and obj.TextTransparency < 0.9
+	end
+	local function isBlankButton(btn, btnSize)
+		local maxBgZ = -999999
+		if btn.BackgroundTransparency < 0.85 then
+			maxBgZ = btn.ZIndex
+		end
+		local occludedOwnText = false
+		for _, d in ipairs(btn:GetDescendants()) do
+			if d:IsA("GuiObject") and isRendered(d) then
+				local ds = d.AbsoluteSize
+				local coversHalf = ds.X >= btnSize.X * 0.5 and ds.Y >= btnSize.Y * 0.5
+				local isOpaqueFill = d:IsA("Frame") and d.BackgroundTransparency < 0.25 and coversHalf
+				local isBackingImg = (d:IsA("ImageLabel") or d:IsA("ImageButton"))
+					and (CHROME[d.Name] or isChromeImage(d))
+					and d.ImageTransparency < 0.85
+					and coversHalf
+				if isOpaqueFill or isBackingImg then
+					if d.ZIndex > maxBgZ then
+						maxBgZ = d.ZIndex
+					end
+					if isOpaqueFill and d.ZIndex > btn.ZIndex then
+						occludedOwnText = true
+					end
+				end
+			end
+		end
+		if btn:IsA("TextButton") and hasNonWhitespaceText(btn) and not occludedOwnText then
+			return false
+		end
+		if btn:IsA("ImageButton") and hasImage(btn) and btn.ImageTransparency < 0.9 and not isChromeImage(btn) then
+			return false
+		end
+		for _, d in ipairs(btn:GetDescendants()) do
+			if d:IsA("GuiObject") and isRendered(d) and d.ZIndex >= maxBgZ then
+				if d:IsA("TextLabel") and hasNonWhitespaceText(d) then
+					return false
+				end
+				if d:IsA("ImageLabel") and hasImage(d) and d.ImageTransparency < 0.9 and not CHROME[d.Name] and not isChromeImage(d) then
+					return false
+				end
+			end
+		end
+		return true
+	end
 	local imagesBound, sliceChrome, imageButtons, bareButtons = 0, 0, 0, 0
+	local blankButtons, opaqueBlackEmptyBoxes, playerListOverlaps = 0, 0, 0
 	local candidates, covered = 0, 0
 	local violations, bare, screens = {}, {}, {}
+	local blankPaths, blackBoxPaths, overlapPaths = {}, {}, {}
 	for _, sg in ipairs(pgui:GetChildren()) do
 		if sg:IsA("ScreenGui") and sg.Enabled and not EXCLUDED[sg.Name] then
 			table.insert(screens, sg.Name)
@@ -7719,6 +7775,7 @@ local ok, res = pcall(function()
 						end
 					end
 					local size = obj.AbsoluteSize
+					local pos = obj.AbsolutePosition
 					local bigEnough = size.X >= 24 and size.Y >= 16
 					if obj:IsA("GuiButton") then
 						candidates += 1
@@ -7731,6 +7788,12 @@ local ok, res = pcall(function()
 								table.insert(bare, pathOf(obj))
 							end
 						end
+						if bigEnough and isBlankButton(obj, size) then
+							blankButtons += 1
+							if #blankPaths < 50 then
+								table.insert(blankPaths, pathOf(obj))
+							end
+						end
 					elseif (obj:IsA("Frame") or obj:IsA("ScrollingFrame") or obj:IsA("CanvasGroup") or obj:IsA("TextLabel")) and bigEnough then
 						local chrome = chromeChild(obj)
 						if chrome or obj.BackgroundTransparency < 1 then
@@ -7739,11 +7802,38 @@ local ok, res = pcall(function()
 								covered += 1
 							end
 						end
+						if (obj:IsA("Frame") or obj:IsA("ScrollingFrame") or obj:IsA("CanvasGroup")) and obj.BackgroundTransparency < 0.2 then
+							local col = obj.BackgroundColor3
+							if col.R < 0.08 and col.G < 0.08 and col.B < 0.08 then
+								local hasVisibleChild = false
+								for _, c in ipairs(obj:GetChildren()) do
+									if c:IsA("GuiObject") and c.Visible then
+										hasVisibleChild = true
+										break
+									end
+								end
+								if not hasVisibleChild then
+									opaqueBlackEmptyBoxes += 1
+									if #blackBoxPaths < 50 then
+										table.insert(blackBoxPaths, pathOf(obj))
+									end
+								end
+							end
+						end
 					elseif obj:IsA("ImageLabel") and isChromeImage(obj) and bigEnough and not CHROME[obj.Name] then
 						local parentHasChrome = parent and parent:IsA("GuiObject") and chromeChild(parent) ~= nil
 						if not parentHasChrome then
 							candidates += 1
 							covered += 1
+						end
+					end
+					if playerListEnabled and bigEnough then
+						local hasPaint = obj:IsA("GuiButton") or obj:IsA("TextLabel") or obj:IsA("ImageLabel") or obj.BackgroundTransparency < 0.99
+						if hasPaint and (pos.X + size.X > vp.X - 240) and (pos.Y < 120) and (pos.Y + size.Y > 0) and (pos.X >= vp.X * 0.55) then
+							playerListOverlaps += 1
+							if #overlapPaths < 50 then
+								table.insert(overlapPaths, pathOf(obj))
+							end
 						end
 					end
 				end
@@ -7760,6 +7850,13 @@ local ok, res = pcall(function()
 		image_backed_buttons = imageButtons,
 		bare_buttons = bareButtons,
 		bare_button_paths = bare,
+		blank_buttons = blankButtons,
+		blank_button_paths = blankPaths,
+		opaque_black_empty_boxes = opaqueBlackEmptyBoxes,
+		opaque_black_empty_paths = blackBoxPaths,
+		coregui_playerlist_enabled = playerListEnabled,
+		coregui_playerlist_overlaps = playerListOverlaps,
+		coregui_playerlist_overlap_paths = overlapPaths,
 		panel_candidates = candidates,
 		panel_covered = covered,
 	}
@@ -8191,6 +8288,12 @@ pub fn verify_studio_ui_craft(
         );
     };
 
+    let report = build_live_ui_craft_report(r, &parsed);
+    write_ui_craft_receipt(r, &report)?;
+    Ok(report)
+}
+
+fn build_live_ui_craft_report(r: &projects::ProjectRef, parsed: &Value) -> Value {
     let luau_ok = parsed.get("ok").and_then(Value::as_bool).unwrap_or(false);
     let num = |k: &str| parsed.get(k).and_then(Value::as_u64).unwrap_or(0);
     let ui_images_bound = num("ui_images_bound");
@@ -8202,6 +8305,26 @@ pub fn verify_studio_ui_craft(
         .unwrap_or(0);
     let image_backed_buttons = num("image_backed_buttons");
     let bare_buttons = num("bare_buttons");
+    let blank_buttons = parsed
+        .get("blank_buttons")
+        .and_then(Value::as_u64)
+        .or_else(|| parsed.get("blank_button_paths").and_then(Value::as_array).map(|a| a.len() as u64))
+        .unwrap_or(0);
+    let opaque_black_empty_boxes = parsed
+        .get("opaque_black_empty_boxes")
+        .and_then(Value::as_u64)
+        .or_else(|| parsed.get("opaque_black_empty_paths").and_then(Value::as_array).map(|a| a.len() as u64))
+        .unwrap_or(0);
+    let coregui_playerlist_overlaps = parsed
+        .get("coregui_playerlist_overlaps")
+        .and_then(Value::as_u64)
+        .or_else(|| {
+            parsed
+                .get("coregui_playerlist_overlap_paths")
+                .and_then(Value::as_array)
+                .map(|a| a.len() as u64)
+        })
+        .unwrap_or(0);
     let panel_coverage_pct = match (
         parsed.get("panel_candidates").and_then(Value::as_u64),
         parsed.get("panel_covered").and_then(Value::as_u64),
@@ -8219,9 +8342,12 @@ pub fn verify_studio_ui_craft(
     let taste_blocks = taste.get("blocks").and_then(Value::as_u64).unwrap_or(0);
     let passed = luau_ok
         && ui_craft_gate(ui_images_bound, slice_chrome_active, opaque_parent_violations, panel_coverage_pct)
+        && blank_buttons == 0
+        && opaque_black_empty_boxes == 0
+        && coregui_playerlist_overlaps == 0
         && (!taste_gate_enforced(&taste) || taste_blocks == 0);
 
-    let report = json!({
+    json!({
         "ok": true,
         "taste": taste,
         "mode": "live_studio",
@@ -8235,6 +8361,10 @@ pub fn verify_studio_ui_craft(
         "opaque_parent_violations": opaque_parent_violations,
         "image_backed_buttons": image_backed_buttons,
         "bare_buttons": bare_buttons,
+        "blank_buttons": blank_buttons,
+        "opaque_black_empty_boxes": opaque_black_empty_boxes,
+        "coregui_playerlist_enabled": parsed.get("coregui_playerlist_enabled").cloned().unwrap_or(Value::Null),
+        "coregui_playerlist_overlaps": coregui_playerlist_overlaps,
         "panel_coverage_pct": panel_coverage_pct,
         "thresholds": ui_craft_thresholds_json(),
         "report_path": UI_CRAFT_REPORT_REL,
@@ -8243,15 +8373,16 @@ pub fn verify_studio_ui_craft(
             "screen_guis": parsed.get("screen_guis").cloned().unwrap_or_else(|| json!([])),
             "violations": parsed.get("violations").cloned().unwrap_or_else(|| json!([])),
             "bare_button_paths": parsed.get("bare_button_paths").cloned().unwrap_or_else(|| json!([])),
+            "blank_button_paths": parsed.get("blank_button_paths").cloned().unwrap_or_else(|| json!([])),
+            "opaque_black_empty_paths": parsed.get("opaque_black_empty_paths").cloned().unwrap_or_else(|| json!([])),
+            "coregui_playerlist_overlap_paths": parsed.get("coregui_playerlist_overlap_paths").cloned().unwrap_or_else(|| json!([])),
             "panel_candidates": parsed.get("panel_candidates").cloned().unwrap_or(Value::Null),
             "panel_covered": parsed.get("panel_covered").cloned().unwrap_or(Value::Null),
             "excluded_screen_guis": ["Chat", "BubbleChat", "Freecam", "TouchGui"],
         },
         "error": parsed.get("error").cloned().unwrap_or(Value::Null),
         "at": crate::opencloud::now_iso(),
-    });
-    write_ui_craft_receipt(r, &report)?;
-    Ok(report)
+    })
 }
 
 // --- v1.45.0 device-proof helpers ---
@@ -9542,5 +9673,60 @@ return EconomyModel
         assert!(fixed > 0 && !modified.is_empty(), "apply must modify script");
         let after_rep = evaluate_economy_sim(&bad_scripts, &json!({}));
         assert_eq!(after_rep["balanced"], json!(true), "after apply must balance: {after_rep}");
+    }
+
+    #[test]
+    fn ui_craft_probe_checks_blank_buttons_black_boxes_and_playerlist_overlap() {
+        let luau = luau_for_verify_ui_craft();
+        assert!(luau.contains("GetCoreGuiEnabled(Enum.CoreGuiType.PlayerList)"));
+        assert!(luau.contains("isBlankButton"));
+        assert!(luau.contains("opaque_black_empty_boxes"));
+        assert!(luau.contains("coregui_playerlist_overlaps"));
+        assert!(luau.contains("vp.X - 240") && luau.contains("vp.X * 0.55"));
+
+        let scratch_dir = std::path::PathBuf::from("/home/cayleb/Work/scratch")
+            .join(format!("openro-ui-craft-wave4-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&scratch_dir);
+        std::fs::create_dir_all(&scratch_dir).unwrap();
+        let proj = projects::ProjectRef {
+            id: "wave4-probe-test".to_string(),
+            dir: scratch_dir.clone(),
+        };
+
+        let clean = build_live_ui_craft_report(
+            &proj,
+            &json!({
+                "ok": true,
+                "ui_images_bound": 8,
+                "slice_chrome_active": 5,
+                "opaque_parent_violations": 0,
+                "panel_candidates": 10,
+                "panel_covered": 8,
+                "blank_buttons": 0,
+                "opaque_black_empty_boxes": 0,
+                "coregui_playerlist_enabled": false,
+                "coregui_playerlist_overlaps": 0,
+            }),
+        );
+        assert_eq!(clean["passed"], json!(true), "{clean}");
+
+        for (field, val) in [
+            ("blank_button_paths", json!(["PlayerGui.Hud.SummonBtn"])),
+            ("opaque_black_empty_paths", json!(["PlayerGui.Hud.PlaceholderFrame"])),
+            ("coregui_playerlist_overlap_paths", json!(["PlayerGui.Hud.TopRightCash"])),
+        ] {
+            let mut payload = json!({
+                "ok": true,
+                "ui_images_bound": 8,
+                "slice_chrome_active": 5,
+                "opaque_parent_violations": 0,
+                "panel_candidates": 10,
+                "panel_covered": 8,
+            });
+            payload[field] = val;
+            let rep = build_live_ui_craft_report(&proj, &payload);
+            assert_eq!(rep["passed"], json!(false), "{field} must fail gate: {rep}");
+        }
+        let _ = std::fs::remove_dir_all(&scratch_dir);
     }
 }

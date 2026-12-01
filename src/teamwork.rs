@@ -4258,7 +4258,7 @@ fn role_rules_for(role: &str) -> &'static str {
         ),
         "ui" | "designer" => concat!(
             "You are the Teamwork UI/UX specialist.\n",
-            "Focus: read `polished-hud` first (`skills_read`); ScreenDoc v1 (`gui_save`, `gui_compile`), sliced PNG UI Craft (`ui_kit_generate`, `teardown_get`, `project_inspect_image`), responsive `UIScale` for `844x390` safe-area clearance, WCAG >=5.25:1 contrast, and live verification (`studio_verify_ui_craft`, `studio_verify_device`, `visual_critique`).\n",
+            "Focus: read `polished-hud` first (`skills_read`); ScreenDoc v1 (`gui_save`, `gui_compile`), sliced PNG UI Craft (`ui_kit_generate`, `teardown_get`, `project_inspect_image`), responsive `UIScale` for `844x390` safe-area clearance, `StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false)` + >=56px topbar clearance whenever using top-right stat cards/panels, non-blank buttons (label/icon at `ZIndex >=` backing) with zero opaque `#000` empty placeholder `Frame`s, WCAG >=5.25:1 contrast, and live verification (`studio_verify_ui_craft`, `studio_verify_device`, `visual_critique`).\n",
             worker_shared_rules!()
         ),
         "systems" | "coder" | "tycoon" => concat!(
@@ -8012,6 +8012,8 @@ pub fn run_visual_self_critique(
     let mut has_world_builder = false;
     let mut has_ui_scale = false;
     let mut has_client_ui = false;
+    let mut has_top_right_hud = false;
+    let mut disables_playerlist = false;
     for (path, text) in &luau_files {
         let low = text.to_ascii_lowercase();
         if low.contains("lighting") && (low.contains("clocktime") || low.contains("atmosphere")) {
@@ -8025,6 +8027,16 @@ pub fn run_visual_self_critique(
             if low.contains("uiscale") || low.contains("viewportsize") {
                 has_ui_scale = true;
             }
+            if low.contains("udim2.new(1,")
+                || low.contains("udim2.fromscale(1")
+                || low.contains("vector2.new(1, 0)")
+                || low.contains("vector2.new(1,0)")
+            {
+                has_top_right_hud = true;
+            }
+        }
+        if low.contains("setcoreguienabled") && low.contains("playerlist") && low.contains("false") {
+            disables_playerlist = true;
         }
         // Detect classic lollipop tree construction (single Ball/Sphere on Cylinder without multi-cluster/MeshPart).
         if (low.contains("tree") || low.contains("foliage"))
@@ -8063,6 +8075,11 @@ pub fn run_visual_self_critique(
     }
     if has_client_ui && !has_ui_scale {
         static_defects.push("Missing responsive UIScale / ViewportSize handling for 844x390 mobile HUD.".to_string());
+    }
+    if has_top_right_hud && !disables_playerlist {
+        static_defects.push(
+            "Top-right HUD overlaps Roblox CoreGui PlayerList: call StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false) and keep >=56px topbar clearance.".to_string(),
+        );
     }
 
     let mut image_paths: Vec<String> = args
