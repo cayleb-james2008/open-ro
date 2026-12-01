@@ -32,19 +32,18 @@ const AGY_USER_RETAIN_MAX_TURNS: usize = 8;
 /// that tries to write a file, run a command or open a URL is refused by agy
 /// itself, whatever the prompt says.
 const AGY_DENY_SETTINGS: &str = r#"{"permissions":{"deny":["write_file(*)","read_file(*)","command(*)","mcp(*)","read_url(*)","execute_url(*)","download_url(*)"]}}"#;
-const AGY_TEXT_ONLY: &str = "[Text-only mode]\nYou are the language model inside the OpenRO game builder. You have no tools: never read or write files, never run commands, never browse. The host application performs every action for you. Reply only with the plain text (or JSON) the instructions below ask for.\n\n";
+const AGY_TEXT_ONLY: &str = "[Host JSON tool protocol]\nNative shell/IDE tools are disabled in this sandbox; instead, you DO have OpenRO host tools (project_read_file, project_write_file, project_edit_file, project_check, asset_forge, Studio, etc.) executed for you via JSON replies as specified in your System Instructions ({\"tool\":\"...\",\"args\":{...}} or {\"steps\":[...]}). Never refuse claiming a text-only session or lack of tools; reply ONLY with the JSON protocol asked for.\n\n";
 
-/// v1.53.0: the OpenCode CLI bridge runs one text-only agent with every tool
-/// permission denied, so a turn can never read, write, run or browse. Written as
-/// the project config of the bridge working directory before each call.
+/// v1.53.0: the OpenCode CLI bridge runs one sandboxed agent with native CLI/IDE tool
+/// permissions denied so every tool execution goes through OpenRO's host JSON protocol.
 pub const OC_TEXT_ONLY_CONFIG: &str = r#"{
   "$schema": "https://opencode.ai/config.json",
   "default_agent": "openro-swarm",
   "agents": {
     "openro-swarm": {
       "mode": "primary",
-      "description": "OpenRO text-only swarm turn",
-      "system": "You are a text-only language model inside the OpenRO swarm. You have no tools. Never read or write files, run commands, or browse. Reply only with the protocol text the host asks for.",
+      "description": "OpenRO JSON-tool swarm turn",
+      "system": "Native CLI/IDE tools are disabled in this sandbox, and you DO have OpenRO host tools (file edits, builds, forge, Studio) executed via JSON protocol replies in your System Instructions ({\"tool\":\"...\",\"args\":{...}} or {\"steps\":[...]}). Reply ONLY with valid protocol JSON and never refuse as a text-only session or claim no tools.",
       "permissions": [{ "action": "*", "resource": "*", "effect": "deny" }]
     }
   }

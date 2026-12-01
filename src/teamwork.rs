@@ -588,6 +588,7 @@ impl AgentRecord {
             .and_then(|x| x.as_array())
             .cloned()
             .unwrap_or_default();
+        prune_poisoned_tool_refusals(&mut messages);
         compact_agent_history(&mut messages);
         Some(AgentRecord {
             name: v.get("name")?.as_str()?.to_string(),
@@ -2726,6 +2727,8 @@ fn resume_run(shared: &Arc<Shared>, id: &str) -> TeamworkReply {
                 a.generation += 1;
                 a.state = AgentWorkState::Waiting;
                 a.last_error = None;
+                a.parked_at_seq = None;
+                prune_poisoned_tool_refusals(&mut a.messages);
                 a.updated_at_ms = ts;
                 woken.push(a.name.clone());
             }
@@ -3299,6 +3302,7 @@ fn run_agent_wake_cycle(
     let mut parse_failures = 0usize;
     let mut transient_retries = 0usize;
     let mut credential_retries = 0usize;
+    let mut tool_refusal_retries = 0usize;
     let mut consecutive_read_only_turns = 0usize;
     let mut recent_reads: VecDeque<(u64, String, u64, u64)> = VecDeque::new();
     for _step in 0..MAX_AGENT_STEPS_PER_WAKE {
@@ -3508,6 +3512,40 @@ fn run_agent_wake_cycle(
                 return Err(err);
             }
         };
+
+        if is_text_only_tool_refusal(&reply) {
+            tool_refusal_retries += 1;
+            {
+                let mut st = handle.state.lock().unwrap();
+                if let Some(idx) = st.agent_index(agent_name) {
+                    if pending_cursor > st.roster[idx].cursor_seq {
+                        st.roster[idx].cursor_seq = pending_cursor;
+                    }
+                    st.roster[idx].turns = turn_num;
+                    st.roster[idx].updated_at_ms = now_ms();
+                    prune_poisoned_tool_refusals(&mut st.roster[idx].messages);
+                    append_tool_refusal_reminder(&mut st.roster[idx].messages);
+                    st.append_trace(
+                        agent_name,
+                        turn_num,
+                        "tool_refusal_retry",
+                        "Rejected text-only tool refusal; reminded host JSON tool protocol",
+                        json!({
+                            "attempt": tool_refusal_retries,
+                            "preview": reply.chars().take(200).collect::<String>()
+                        }),
+                    );
+                    st.save_agent_file(agent_name);
+                }
+            }
+            if tool_refusal_retries >= 3 {
+                return Err(
+                    "agent repeatedly refused OpenRO JSON tool protocol as text-only".to_string(),
+                );
+            }
+            continue;
+        }
+        tool_refusal_retries = 0;
 
         {
             let mut st = handle.state.lock().unwrap();
@@ -4232,7 +4270,93 @@ fn compact_step_args_obj(step: &mut serde_json::Map<String, Value>) -> bool {
     changed
 }
 
-fn compact_user_message_entry(raw: &str, compact_tool_entries: bool) -> Option<String> {
+const TOOL_REFUSAL_REMINDER_PREFIX: &str = "[OpenRO tool reminder]";
+const TOOL_REFUSAL_REMINDER: &str = "[OpenRO tool reminder] Native shell/IDE tools are disabled, and you DO have OpenRO host tools executed via the JSON step protocol in your System Instructions ({\"tool\":\"...\",\"args\":{...}} or {\"steps\":[...]}). Never say you lack tools or are in a text-only session; emit a JSON tool call for your assigned tasks now.";
+
+/// True when an assistant reply contains NO tool/steps JSON call and refuses
+/// action by claiming it is in a text-only session or lacks file/project tools.
+pub fn is_text_only_tool_refusal(reply: &str) -> bool {
+    if let Ok(step) = parse_step(reply) {
+        let has_tool = step.get("tool").and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty());
+        let has_steps = step
+            .get("steps")
+            .and_then(Value::as_array)
+            .is_some_and(|arr| !arr.is_empty());
+        if has_tool || has_steps {
+            return false;
+        }
+    }
+    let normalized = reply.replace('\u{2019}', "'").replace('\u{2018}', "'").to_ascii_lowercase();
+    let mentions_text_only = normalized.contains("text-only") || normalized.contains("text only");
+    let mentions_no_tools = normalized.contains("no tools")
+        || normalized.contains("do not have tools")
+        || normalized.contains("don't have tools")
+        || normalized.contains("lack tools")
+        || normalized.contains("without tools")
+        || normalized.contains("no access to tools")
+        || normalized.contains("can't edit files")
+        || normalized.contains("cannot edit files")
+        || normalized.contains("can't run project tools")
+        || normalized.contains("cannot run project tools");
+    let mentions_refusal = mentions_no_tools
+        || normalized.contains("can't ")
+        || normalized.contains("cannot ")
+        || normalized.contains("unable to");
+    mentions_no_tools || (mentions_text_only && mentions_refusal)
+}
+
+fn append_tool_refusal_reminder(messages: &mut Vec<Value>) {
+    let already_reminded = messages
+        .last()
+        .and_then(|m| m.get("content").and_then(Value::as_str))
+        .is_some_and(|s| s.starts_with(TOOL_REFUSAL_REMINDER_PREFIX));
+    if !already_reminded {
+        messages.push(json!({ "role": "user", "content": TOOL_REFUSAL_REMINDER }));
+    }
+}
+
+/// Remove poisoned assistant "text-only / no tools" refusal turns (and any paired
+/// reminder/parse-error user turns) from `messages`, returning how many assistant
+/// refusals were pruned. When `pruned > 0`, appends one tool reminder so the
+/// agent resumes emitting JSON tool steps cleanly.
+pub fn prune_poisoned_tool_refusals(messages: &mut Vec<Value>) -> usize {
+    if messages.len() <= 1 {
+        return 0;
+    }
+    let mut kept = Vec::with_capacity(messages.len());
+    kept.push(messages[0].clone());
+    let mut pruned = 0usize;
+    let mut skip_paired_reminder = false;
+    for m in messages.iter().skip(1) {
+        let role = m.get("role").and_then(Value::as_str).unwrap_or("");
+        let content = m.get("content").and_then(Value::as_str).unwrap_or("");
+        if role == "assistant" && is_text_only_tool_refusal(content) {
+            pruned += 1;
+            skip_paired_reminder = true;
+            continue;
+        }
+        if role == "user"
+            && (content.starts_with(TOOL_REFUSAL_REMINDER_PREFIX)
+                || (skip_paired_reminder && content.starts_with("Step parse error:")))
+        {
+            skip_paired_reminder = false;
+            continue;
+        }
+        skip_paired_reminder = false;
+        kept.push(m.clone());
+    }
+    if pruned > 0 {
+        append_tool_refusal_reminder(&mut kept);
+    }
+    *messages = kept;
+    pruned
+}
+
+fn compact_user_message_entry(
+    raw: &str,
+    compact_tool_entries: bool,
+    keep_recent_board_update: bool,
+) -> Option<String> {
     if raw.starts_with("[compacted ") {
         return None;
     }
@@ -4280,6 +4404,9 @@ fn compact_user_message_entry(raw: &str, compact_tool_entries: bool) -> Option<S
             single_line_truncate(content, 140)
         ));
     }
+    if keep_recent_board_update && content.len() <= 4_096 {
+        return (content.len() != raw.len()).then(|| content.to_string());
+    }
     if content.len() > 1_200 {
         return Some(format!(
             "[compacted update ({} bytes): {}]",
@@ -4298,6 +4425,19 @@ fn compact_agent_history(messages: &mut [Value]) {
     if messages.len() <= 1 {
         return;
     }
+    let latest_board_wake_idx = messages
+        .iter()
+        .enumerate()
+        .skip(1)
+        .rev()
+        .find(|(_, m)| {
+            m.get("role").and_then(|r| r.as_str()) == Some("user")
+                && m.get("content")
+                    .and_then(|v| v.as_str())
+                    .map(|raw| raw.split("\n\nTasks:\n").next().unwrap_or(raw))
+                    .is_some_and(|c| c.starts_with("New board messages:") && c.len() <= 4_096)
+        })
+        .map(|(i, _)| i);
     let asst_indices: Vec<usize> = messages
         .iter()
         .enumerate()
@@ -4310,7 +4450,8 @@ fn compact_agent_history(messages: &mut [Value]) {
         1
     };
 
-    for m in &mut messages[1..asst_cutoff] {
+    for (offset, m) in messages[1..asst_cutoff].iter_mut().enumerate() {
+        let abs_idx = 1 + offset;
         let role = m.get("role").and_then(|r| r.as_str()).unwrap_or("");
         let Some(raw) = m.get("content").and_then(|v| v.as_str()).map(String::from) else {
             continue;
@@ -4351,7 +4492,11 @@ fn compact_agent_history(messages: &mut [Value]) {
             let is_tool_msg =
                 trimmed.starts_with("tool_result (") || trimmed.starts_with("skill_result:");
             if !is_tool_msg {
-                if let Some(next) = compact_user_message_entry(&raw, false) {
+                if let Some(next) = compact_user_message_entry(
+                    &raw,
+                    false,
+                    Some(abs_idx) == latest_board_wake_idx,
+                ) {
                     m["content"] = Value::String(next);
                 }
             }
@@ -4405,7 +4550,7 @@ fn compact_agent_history(messages: &mut [Value]) {
             }
         } else {
             hit_cutoff = true;
-            if let Some(compacted) = compact_user_message_entry(&raw, true) {
+            if let Some(compacted) = compact_user_message_entry(&raw, true, false) {
                 base_bytes += compacted.len();
                 m["content"] = Value::String(compacted);
             }
@@ -7826,6 +7971,71 @@ mod tests {
         let big_snapshot = big_msgs.clone();
         compact_agent_history(&mut big_msgs);
         assert_eq!(big_msgs, big_snapshot);
+    }
+
+    #[test]
+    fn poisoned_text_only_refusal_is_detected_pruned_and_latest_board_wake_retained() {
+        // Curly and straight apostrophe text-only refusals are rejected.
+        let curly = "{\"done\":true,\"summary\":\"I can\u{2019}t edit files or run project tools in this text-only session, so I can\u{2019}t complete or submit t10/t11.\"}";
+        assert!(is_text_only_tool_refusal(curly));
+        assert!(is_text_only_tool_refusal("{\"done\":false,\"summary\":\"You have no tools here, cannot edit files\"}"));
+        // Real tool steps must never be treated as a refusal even if args mention text-only.
+        assert!(!is_text_only_tool_refusal("{\"tool\":\"project_write_file\",\"args\":{\"path\":\"docs/note.md\",\"content\":\"text-only check\"}}"));
+        assert!(!is_text_only_tool_refusal("{\"done\":true,\"summary\":\"All tasks verified and complete.\"}"));
+
+        let steer_1600 = format!("New board messages:\n#63 director: {}", "Keep going. ".repeat(140));
+        assert!(steer_1600.len() > 1_200 && steer_1600.len() < 4_096);
+        let persisted = json!({
+            "name": "builder",
+            "role": "builder",
+            "chat_id": "chat-1",
+            "messages": [
+                { "role": "system", "content": "sys" },
+                { "role": "user", "content": format!("New board messages:\n#1 old: {}", "Old text. ".repeat(160)) },
+                { "role": "assistant", "content": "{\"tool\":\"project_read_file\",\"args\":{\"path\":\"a.luau\"}}" },
+                { "role": "user", "content": "tool_result (project_read_file): {\"ok\":true}" },
+                { "role": "user", "content": format!("{steer_1600}\n\nTasks:\n- t10 [changes_requested]") },
+                { "role": "assistant", "content": "{\"tool\":\"project_read_file\",\"args\":{\"path\":\"b.luau\"}}" },
+                { "role": "user", "content": "tool_result (project_read_file): {\"ok\":true}" },
+                { "role": "assistant", "content": "{\"tool\":\"project_read_file\",\"args\":{\"path\":\"c.luau\"}}" },
+                { "role": "user", "content": "tool_result (project_read_file): {\"ok\":true}" },
+                { "role": "assistant", "content": curly },
+                { "role": "assistant", "content": "{\"done\":true,\"summary\":\"I cannot edit files in this text-only session.\"}" },
+                { "role": "user", "content": "Continue your assigned work." }
+            ]
+        });
+
+        let rec = AgentRecord::from_persisted_json(&persisted).expect("parse persisted agent");
+        // Both poisoned assistant refusals pruned; tool reminder appended.
+        assert!(
+            rec.messages.iter().all(|m| {
+                let c = m["content"].as_str().unwrap_or("");
+                !(m["role"] == "assistant" && is_text_only_tool_refusal(c))
+            }),
+            "poisoned refusals must be pruned on load: {:?}",
+            rec.messages
+        );
+        assert!(
+            rec.messages
+                .last()
+                .and_then(|m| m["content"].as_str())
+                .is_some_and(|c| c.starts_with(TOOL_REFUSAL_REMINDER_PREFIX)),
+            "tool reminder should be appended after pruning: {:?}",
+            rec.messages
+        );
+        // Latest New board messages: prompt (~1.6 KiB <= 4 KiB) stayed uncompacted while older >1.2 KiB board update compacted.
+        assert!(
+            rec.messages[1]["content"].as_str().unwrap().starts_with("[compacted update"),
+            "older >1.2 KiB update should still compact: {}",
+            rec.messages[1]["content"]
+        );
+        assert!(
+            rec.messages
+                .iter()
+                .any(|m| m["content"].as_str().is_some_and(|c| c.starts_with("New board messages:\n#63 director:"))),
+            "latest <=4 KiB New board messages prompt must stay uncompacted: {:?}",
+            rec.messages
+        );
     }
 
     #[test]

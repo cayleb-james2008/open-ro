@@ -49,6 +49,14 @@ fn swarm_turns_run_a_text_only_agent_with_every_permission_denied() {
         "the bridge agent must deny every action"
     );
     assert!(!OC_TEXT_ONLY_CONFIG.contains("\"allow\""), "no allow rule may appear in the text-only config");
+    assert!(
+        OC_TEXT_ONLY_CONFIG.contains("OpenRO host tools") && OC_TEXT_ONLY_CONFIG.contains("JSON protocol"),
+        "bridge config must affirm OpenRO host JSON tool protocol instead of telling the model it has no tools"
+    );
+    assert!(
+        !OC_TEXT_ONLY_CONFIG.contains("You have no tools"),
+        "bridge config must not tell the model it has no tools"
+    );
 }
 
 
