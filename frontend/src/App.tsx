@@ -139,11 +139,12 @@ import {
   type WorkspaceMeshEntry,
 } from "./app/ship/api";
 import { type SwarmBoardSnapshot } from "./app/SwarmBoard";
-import { SwarmWorkspacePanel } from "./app/SwarmWorkspacePanel";
+import { SwarmWorkspacePanel, useToolAcquire } from "./app/SwarmWorkspacePanel";
 import { AgentRunsPanel } from "./app/AgentRunsPanel";
 import { LeftExplorerTree, StudioChip } from "./app/Shelf";
 import { StudioBottomDrawer, type BottomDrawerTab } from "./app/StudioBottomDrawer";
 import { ProjectSwitcher } from "./app/shell/ProjectSwitcher";
+import { Group, Panel, Separator, useDefaultLayout } from "react-resizable-panels";
 import { AgentLiveHeader, LiveSteps } from "./app/shell/LiveSteps";
 import { AgentToolViewport, detectAgentTool, type AgentToolId } from "./app/shell/AgentToolViewport";
 import { TeamCard } from "./app/shell/TeamCard";
@@ -241,6 +242,12 @@ function readChatModel(): ChatModelChoice {
     return DEFAULT_CHAT_MODEL;
   }
 }
+
+// Split sizes survive reloads; storage can be blocked (private windows), so never throw.
+const layoutStorage = {
+  getItem: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } },
+  setItem: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* not saved */ } },
+};
 
 // Which swarm run belongs to which chat, so a reload or a chat switch shows the right team.
 const SWARM_RUNS_KEY = "openro-swarm-runs";
@@ -662,6 +669,7 @@ export function App() {
   const [swarmBoard, setSwarmBoard] = useState<SwarmBoardSnapshot | null>(null);
   const [swarmFocus, setSwarmFocus] = useState<{ member: string | null; nonce: number } | undefined>(undefined);
   const [watchMember, setWatchMember] = useState<string | null>(null);
+  const chatSplit = useDefaultLayout({ id: "openro-chat-agents", storage: layoutStorage });
   const [manualTool, setManualTool] = useState<AgentToolId | null>(null);
   // v1.50.1 — watching the Coordinator (or no pinned worker) auto-follows the
   // most active / most prevalent running subagent. Clicking a ninja pins it.
@@ -781,6 +789,7 @@ export function App() {
 
   const update = useUpdate(showUpdateRef);
   const ship = useShip(true);
+  const toolAcquire = useToolAcquire(ship.activeId ?? undefined);
   const shipActiveIdRef = useRef<string | null>(ship.activeId);
   shipActiveIdRef.current = ship.activeId;
 
@@ -3777,6 +3786,7 @@ export function App() {
                 onBounce={(id, note) => { if (swarmRunId) void bounceDefaultBrief(id, note); }}
                 onDissolve={() => { if (swarmRunId) void dissolveDefaultSwarm(swarmRunId); }}
                 projectId={ship.activeId ?? undefined}
+                toolAcquire={toolAcquire}
               />
             </div>
           ) : centerTab === "assets" ? (
@@ -3924,7 +3934,7 @@ export function App() {
     <main
       aria-label="OpenRO Studio Chat"
       data-ropilot-chat
-      className="flex min-h-0 min-w-0 flex-1 flex-col bg-canvas text-ink xl:w-[26%] xl:flex-none"
+      className="flex min-h-0 min-w-0 flex-1 flex-col bg-canvas text-ink"
     >
       {/* Chat Header */}
       <div className="flex h-12 flex-none items-center justify-between gap-2 px-4 max-md:px-2">
@@ -4095,6 +4105,7 @@ export function App() {
         {swarmBoard && (
           <TeamCard
             snapshot={swarmBoard}
+            toolAcquire={toolAcquire}
             onOpen={() => {
               setCenterTab("swarm");
               setRightDockCollapsed(false);
@@ -4480,27 +4491,24 @@ export function App() {
           )}
         </AnimatePresence>
 
-        {/* Pane 2: Focused Central Chat Thread */}
-        {(!narrow || mobilePane === "chat") && centerChat}
-
-        {/* Pane 3: Tabbed Right Studio Workbench */}
-        {!narrow ? (
-          <AnimatePresence initial={false}>
-            {!rightDockCollapsed && (
-              <m.div
-                key="right-workbench-pane"
-                initial={reduceMotion ? { opacity: 1 } : { opacity: 0, x: 6 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={reduceMotion ? { opacity: 0 } : { opacity: 0, x: 6 }}
-                transition={reduceMotion ? instant : dialogSpring}
-                className="flex w-[460px] flex-none border-l border-hairline xl:w-auto xl:flex-1"
-              >
-                {rightWorkbench}
-              </m.div>
-            )}
-          </AnimatePresence>
+        {/* Panes 2 and 3: chat and agents sidebar share one resizable split (react-resizable-panels); the size is remembered. */}
+        {!narrow && !rightDockCollapsed ? (
+          <Group orientation="horizontal" className="min-w-0 flex-1" {...chatSplit}>
+            <Panel id="chat" defaultSize="34" minSize={340} className="flex min-w-0">
+              {centerChat}
+            </Panel>
+            <Separator
+              aria-label="Resize chat and agents sidebar"
+              className="w-px bg-hairline outline-none transition hover:bg-blue focus-visible:bg-blue data-[separator=active]:bg-blue"
+            />
+            <Panel id="agents" minSize={380} className="flex min-w-0">
+              {rightWorkbench}
+            </Panel>
+          </Group>
+        ) : narrow && mobilePane === "studio" ? (
+          rightWorkbench
         ) : (
-          mobilePane === "studio" && rightWorkbench
+          centerChat
         )}
       </div>
 

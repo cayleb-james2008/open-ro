@@ -49,7 +49,7 @@ export function AgentLiveHeader({
           <span className="text-ink-2">{" in " + toolLabel(activeTool)}</span>
         </p>
         {status ? (
-          <span data-live-marker className={"flex-none rounded-chip border border-hairline bg-board px-2 py-0.5 font-mono text-xs " + (status === "LIVE" ? "text-dot-green" : status === "STALLED" ? "text-dot-amber" : "text-ink-3")}>{status}</span>
+          <span data-live-marker className={"flex-none rounded-chip border border-hairline bg-board px-2 py-0.5 text-xs " + (status === "LIVE" ? "text-pill-active-fg" : status === "STALLED" ? "text-pill-warn-fg" : "text-ink-3")}>{status.charAt(0) + status.slice(1).toLowerCase()}</span>
         ) : null}
         {following && (
           <span data-live-auto-tag className="flex-none rounded-full border border-hairline bg-board px-2 py-0.5 text-[11px] text-ink-2">

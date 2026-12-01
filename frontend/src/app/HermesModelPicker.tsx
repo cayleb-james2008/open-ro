@@ -171,7 +171,7 @@ function PickerBadge({ badge, onCurrent }: { badge: PickerBadge; onCurrent: bool
       title={badge.title}
       className={cn(
         "inline-flex shrink-0 items-center rounded-chip px-1.5 py-0.5 text-xs font-medium normal-case tracking-normal",
-        onCurrent ? "bg-blue-fg/20 text-blue-fg" : BADGE_TONE[badge.tone],
+        onCurrent ? "bg-surface text-blue" : BADGE_TONE[badge.tone],
       )}
     >
       {badge.label}
@@ -394,7 +394,7 @@ export function HermesModelPicker({
                     )}
                   </span>
                   {entry.row.meta && (
-                    <span className={cn("shrink-0 text-xs", isCurrent ? "text-blue-fg/70" : "text-ink-3")}>
+                    <span className={cn("shrink-0 text-xs", isCurrent ? "text-blue-fg" : "text-ink-3")}>
                       {entry.row.meta}
                     </span>
                   )}
