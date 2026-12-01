@@ -1194,11 +1194,22 @@ impl ModelClient {
     /// One turn through the local OpenCode CLI. Same saved Zen/Go credential,
     /// but the CLI owns it: no key value enters an OpenRO error, log or type.
     fn chat_opencode_cli(&self, messages: &[Value]) -> Result<String, String> {
+        self.chat_opencode_cli_attempt(messages, false)
+    }
+
+    fn chat_opencode_cli_attempt(&self, messages: &[Value], retried: bool) -> Result<String, String> {
         let bin = self.oc_bin.clone().filter(|b| b.is_file()).ok_or_else(|| {
             "The local OpenCode CLI is not available, so nothing was built.".to_string()
         })?;
         let _ = std::fs::create_dir_all(&self.oc_dir);
-        let _ = std::fs::write(self.oc_dir.join("opencode.json"), OC_TEXT_ONLY_CONFIG);
+        // v1.53.0: write the agent config only when it changes. Rewriting it on every
+        // turn makes OpenCode reload its agent registry mid-run, which returned
+        // "Agent not found: openro-swarm" under concurrent swarm workers.
+        let cfg_path = self.oc_dir.join("opencode.json");
+        let current = std::fs::read_to_string(&cfg_path).unwrap_or_default();
+        if current != OC_TEXT_ONLY_CONFIG {
+            let _ = std::fs::write(&cfg_path, OC_TEXT_ONLY_CONFIG);
+        }
         let mut prompt = flatten_messages(messages);
         if prompt.len() > AGY_MAX_PROMPT_BYTES {
             prompt.truncate(AGY_MAX_PROMPT_BYTES);
@@ -1206,6 +1217,10 @@ impl ModelClient {
             prompt.push_str("\n[older turns trimmed to fit]");
         }
         let mut child = Command::new(&bin)
+            // v1.53.0: a private OpenCode server per turn. The shared background service
+            // resolves agents against its own project registry and intermittently answered
+            // "Agent not found: openro-swarm" for the same directory and config.
+            .arg("--standalone")
             .arg("run")
             .arg("--agent").arg("openro-swarm")
             .arg("--model").arg(cli_model_ref(self.oc_model.as_deref().unwrap_or(&self.model_id), self.reasoning_effort.as_deref()))
@@ -1248,8 +1263,8 @@ impl ModelClient {
                 }
             }
         }
-        let _ = child.wait();
-        let _ = err_thread.join().unwrap_or_default();
+        let status = child.wait();
+        let stderr_text = err_thread.join().unwrap_or_default();
         let mut text = String::new();
         for line in &lines {
             if let Ok(v) = serde_json::from_str::<Value>(line) {
@@ -1260,8 +1275,21 @@ impl ModelClient {
                 }
             }
         }
+        if text.trim().is_empty() && !retried
+            && lines.iter().any(|l| l.contains("Agent not found"))
+        {
+            // v1.53.0: the shared OpenCode service resolves a newly written project
+            // agent one call late. Retry that transient registry miss exactly once.
+            std::thread::sleep(Duration::from_millis(750));
+            return self.chat_opencode_cli_attempt(messages, true);
+        }
         if text.trim().is_empty() {
-            Err(self.scrub_key("The local OpenCode CLI returned no text, so nothing was built."))
+            // v1.53.0: never swallow the CLI's own explanation. Bounded and secret-scrubbed.
+            let detail: String = stderr_text.trim().chars().take(400).collect();
+            let tail: String = lines.iter().rev().take(2).cloned().collect::<Vec<_>>().join(" | ");
+            Err(self.scrub_key(&format!(
+                "The local OpenCode CLI returned no text, so nothing was built. (Details: status={status:?} stderr={detail} events={tail})"
+            )))
         } else {
             Ok(text)
         }
