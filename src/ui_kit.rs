@@ -178,10 +178,10 @@ pub fn ui_craft_rules() -> Vec<UiCraftRule> {
         UiCraftRule {
             id: "modern-roblox-pop-gradients",
             number: 10,
-            title: "Top-Grossing Roblox Pop-Anime Gradients & Bold-Ink Icons",
-            rule: "Match top-grossing anime Roblox UI with matte dark dot-matrix panels, vibrant vertical UIGradient header ribbons and pills (electric lime, sky cyan, gold, crimson), thick 2.5-3px black UIStroke comic outlines, breaking-out cartoon icons (cartoon_icons_sheet), colorful icon+label left rail tabs, glossy red [X] buttons, and frameless bold-outlined floating HUD counters + gradient pity bars.",
-            roblox_binding: "Skin 'anime-pop-dark' + cartoon_icons_sheet + UIGradient headers/pills + UIStroke (Thickness 2-3px, #05070B) + Blender FileMesh sanctum props/floor via blender_build_map",
-            anti_pattern: "Heavy medieval metallic bevel plates, pointy diamond heraldic spikes, or flat block-part arenas.",
+            title: "Anime Crusaders X Cel-Arcade Glass & Bold-Ink Icons",
+            rule: "Match top-grossing Anime Crusaders X Roblox UI with deep midnight royal-indigo and dark-violet glass (#0D1022/#141933), chamfered specular corner accents, vibrant royal blue (#2563EB), electric cyan (#38BDF8), amethyst (#A855F7), mythic gold (#FACC15), and secret crimson (#F43F5E) rarity slot frames, crisp 2.5-3px #05070B comic ink outlines, breaking-out cartoon icons (cartoon_icons_sheet), glossy crimson [X] close buttons, frameless floating currency pills with overlapping icons, and square rarity-framed bottom hotbar slots (ZERO lime-green wireframe borders).",
+            roblox_binding: "Skins 'anime-crusader-cel' / 'anime-pop-dark' + cartoon_icons_sheet + UIGradient headers/pills + UIStroke (Thickness 2.5-3px, #05070B) + Blender FileMesh sanctum props/floor via blender_build_map",
+            anti_pattern: "Muddy lime-green wireframe borders, plain text-only monochrome rectangle buttons without icons, heavy medieval shields, or flat block-part arenas.",
         },
     ]
 }
@@ -402,24 +402,24 @@ pub fn visual_skins() -> Vec<UiSkinSpec> {
             },
         },
         UiSkinSpec {
-            id: "anime-pop-dark",
-            name: "Anime Pop Dark",
-            mood: "top-grossing Roblox anime game UI, matte dark dot-matrix surfaces, vibrant electric-lime & azure gradient pills, thick black comic ink outlines, cel-shaded gloss",
+            id: "anime-crusader-cel",
+            name: "Anime Crusader Cel",
+            mood: "Anime Crusaders X cel-arcade UI: deep midnight royal-indigo and dark-violet glass (#0D1022/#141933), chamfered specular corner accents, vibrant royal blue (#2563EB), electric cyan (#38BDF8), amethyst (#A855F7), mythic gold (#FACC15), secret crimson (#F43F5E), crisp 2.5-3px #05070B comic ink outlines, glossy crimson [X] close buttons, frameless floating currency pills, square rarity-framed bottom hotbar slots, zero lime-green wireframe borders",
             chroma_key: "#FF00FF",
             dark: SkinTokens {
-                bg: "#0B0D14",
-                surface: "#13151C",
-                surface_elevated: "#1B1F2B",
+                bg: "#070A16",
+                surface: "#0D1022",
+                surface_elevated: "#141933",
                 text: "#F8FAFC",
                 text_muted: "#CBD5E1",
-                accent: "#7CFF00",
-                accent_fg: "#090B10",
-                rim: "#2DD4BF",
+                accent: "#38BDF8",
+                accent_fg: "#05070B",
+                rim: "#2563EB",
                 stroke_dark: "#05070B",
-                danger: "#B91C1C",
+                danger: "#BE123C",
                 danger_fg: "#FFFFFF",
-                crest_fill: "#22C55E",
-                crest_trim: "#7CFF00",
+                crest_fill: "#1E1B4B",
+                crest_trim: "#FACC15",
             },
             light: SkinTokens {
                 bg: "#E2E8F0",
@@ -427,14 +427,50 @@ pub fn visual_skins() -> Vec<UiSkinSpec> {
                 surface_elevated: "#FFFFFF",
                 text: "#090B10",
                 text_muted: "#334155",
-                accent: "#65E600",
-                accent_fg: "#090B10",
-                rim: "#0EA5E9",
+                accent: "#38BDF8",
+                accent_fg: "#05070B",
+                rim: "#2563EB",
+                stroke_dark: "#05070B",
+                danger: "#BE123C",
+                danger_fg: "#FFFFFF",
+                crest_fill: "#DBEAFE",
+                crest_trim: "#CA8A04",
+            },
+        },
+        UiSkinSpec {
+            id: "anime-pop-dark",
+            name: "Anime Pop Dark",
+            mood: "top-grossing Roblox anime game UI, midnight royal-indigo dot-matrix glass, vibrant electric-cyan, royal blue & gold gradient pills, thick black comic ink outlines, cel-shaded gloss, zero muddy lime borders",
+            chroma_key: "#FF00FF",
+            dark: SkinTokens {
+                bg: "#0B0D14",
+                surface: "#13151C",
+                surface_elevated: "#1B1F2B",
+                text: "#F8FAFC",
+                text_muted: "#CBD5E1",
+                accent: "#38BDF8",
+                accent_fg: "#05070B",
+                rim: "#A855F7",
+                stroke_dark: "#05070B",
+                danger: "#B91C1C",
+                danger_fg: "#FFFFFF",
+                crest_fill: "#2563EB",
+                crest_trim: "#FACC15",
+            },
+            light: SkinTokens {
+                bg: "#E2E8F0",
+                surface: "#F8FAFC",
+                surface_elevated: "#FFFFFF",
+                text: "#090B10",
+                text_muted: "#334155",
+                accent: "#38BDF8",
+                accent_fg: "#05070B",
+                rim: "#2563EB",
                 stroke_dark: "#090B10",
                 danger: "#B91C1C",
                 danger_fg: "#FFFFFF",
-                crest_fill: "#DCFCE7",
-                crest_trim: "#15803D",
+                crest_fill: "#DBEAFE",
+                crest_trim: "#CA8A04",
             },
         },
         UiSkinSpec {
@@ -828,8 +864,11 @@ pub fn build_ui_sheet_prompt(skin_id: &str, sheet_id: &str) -> Result<String, St
     } else {
         skin.chroma_key
     };
-    let style_clause = if skin.id == "anime-pop-dark" || recipe.id == "cartoon_icons_sheet" {
-        "clean modern top-grossing Roblox game UI flat rounded matte dark dot-matrix panels (#13151C) and vibrant glossy cel-shaded vertical gradient bars and chunky icons with thick crisp #000000 comic ink outlines, ZERO medieval bevel shields, ZERO metal spikes, ZERO gothic stone frames"
+    let is_acx = skin.id == "anime-crusader-cel"
+        || skin.id == "anime-pop-dark"
+        || recipe.id == "cartoon_icons_sheet";
+    let style_clause = if is_acx {
+        "Anime Crusaders X cel-arcade style: deep midnight royal-indigo and dark-violet beveled glass panels (#0D1022/#141933) with chamfered specular corner accents and subtle dot-matrix shading, glowing rarity slot borders (royal blue #2563EB, electric cyan #38BDF8, amethyst #A855F7, mythic gold #FACC15, secret crimson #F43F5E), glossy crimson [X] close buttons, frameless floating currency pills, and glossy stylized anime-arcade icons (katana, shuriken, crystal gem, coin, bag, scroll, crown, gear, lightning finisher) with thick crisp 2.5-3px #05070B comic ink outlines; ZERO medieval bevel shields, ZERO lime-green wireframe borders, ZERO plain monochrome rectangle buttons, ZERO gothic stone frames"
     } else {
         "razor-sharp crisp vector-painted bevels and cel-shaded highlights"
     };
@@ -886,10 +925,18 @@ pub fn build_ui_variant_prompt(
     } else {
         format!("In '{theme_desc}' theme ({palette_desc})")
     };
+    let acx_spec = if skin.id == "anime-crusader-cel"
+        || skin.id == "anime-pop-dark"
+        || recipe.id == "cartoon_icons_sheet"
+    {
+        "Anime Crusaders X cel-arcade beveled midnight royal-indigo/dark-violet glass panels (#0D1022/#141933) with chamfered specular corners, glowing rarity slot borders (royal blue #2563EB, electric cyan #38BDF8, amethyst #A855F7, mythic gold #FACC15, secret crimson #F43F5E), glossy stylized anime-arcade icons (katana, shuriken, crystal/gem, coin, bag, scroll, crown, gear, lightning/finisher), crisp 2.5-3px #05070B comic ink outlines, glossy crimson close orbs, and ZERO lime-green wireframe borders"
+    } else {
+        skin.mood
+    };
     let raw = format!(
         "{ref_clause}, formatted as a 2D game UI sprite sheet in {} aesthetic ({}), evenly spaced {}x{} grid with generous gutters on a flat uniform {} chroma-key background for clean alpha cutout, containing: {}, strictly zero text, no letters, no numbers, no watermarks, and no copied logos",
         skin.name,
-        skin.mood,
+        acx_spec,
         recipe.cols,
         recipe.rows,
         chroma,
@@ -1011,7 +1058,7 @@ pub fn presets_json() -> Value {
 }
 
 pub fn prompt_guidance() -> &'static str {
-    "UI Craft (10 Rules, zero copying): ui_kit_presets/ui_kit_generate -> 9-slice transparent PNGs + AssetIds.slices (chrome_sheet, panels_sheet, icons_sheet, cartoon_icons_sheet, card_borders_sheet -> card-borders/*), BlurEffect modal depth, >=5.25:1 Dark/Light glass, >=44px CTA + UIStroke numerals, Master-Detail + 844x390 safe; render full-bleed edge-to-edge ImageLabel portraits (UDim2.fromScale(1, 1), Enum.ScaleType.Crop) overlaid with sleek card-borders/* + Anime Nexus RNG X perimeter icon docks + bottom hotbar, using skins 'anime-pop-dark' or 'meme-pop-arcade' matte dark panels, vibrant vertical UIGradient headers/pills, chunky #000000-outlined cartoon_icons_sheet icons, frameless glowing HUD counters/pity bars, and Blender 3D maps via blender_build_map (NEVER heavy medieval metallic shields or dated medieval bevel chrome). Image-Gen-First & Reference Variants: when a live game teardown has reference screenshots, ui_kit_generate defaults use_teardown_reference=true to pass up to 3 screenshots into ChatGPT (--mode edit --ref-image ...) as layout hierarchy/weight/outline/gloss guides while producing a tweaked original variant (variant_theme, NEVER a 1:1 clone) with character_art=false; generate cartoon_icons_sheet, panels_sheet, chrome_sheet, and card_borders_sheet via ui_kit_generate {\"provider\":\"chatgpt-browser-cli\",\"procedural_fallback\":false}; bind >=70% to sliced PNGs with BackgroundTransparency = 1 on slice-backed parents; verify via studio_verify_ui_craft."
+    "UI Craft (10 Rules, zero copying): ui_kit_presets/ui_kit_generate -> 9-slice transparent PNGs + AssetIds.slices (chrome_sheet, panels_sheet, icons_sheet, cartoon_icons_sheet, card_borders_sheet -> card-borders/*), BlurEffect modal depth, >=5.25:1 Dark/Light glass, >=44px CTA + UIStroke numerals, Master-Detail + 844x390 safe; render full-bleed edge-to-edge ImageLabel portraits (UDim2.fromScale(1, 1), Enum.ScaleType.Crop) overlaid with sleek card-borders/* + Anime Crusaders X perimeter icon docks + square rarity-framed bottom hotbar, using flagship skin 'anime-crusader-cel' (or 'anime-pop-dark'/'meme-pop-arcade') midnight royal-indigo beveled glass, vibrant cyan/royal-blue/amethyst/gold UIGradient headers/pills, chunky #05070B-outlined cartoon_icons_sheet icons, frameless glowing currency badges/pity bars, and sculpted/Blender 3D maps (NEVER lime-green wireframe borders, plain text-only rectangle buttons, or dated medieval bevel chrome). Image-Gen-First & Reference Variants: when a live game teardown has reference screenshots, ui_kit_generate defaults use_teardown_reference=true to pass up to 3 screenshots into ChatGPT (--mode edit --ref-image ...) as layout hierarchy/weight/outline/gloss guides while producing a tweaked original variant (variant_theme, NEVER a 1:1 clone) with character_art=false; generate cartoon_icons_sheet, panels_sheet, chrome_sheet, and card_borders_sheet via ui_kit_generate {\"skin\":\"anime-crusader-cel\",\"provider\":\"chatgpt-browser-cli\",\"procedural_fallback\":false}; bind >=70% to sliced PNGs with BackgroundTransparency = 1 on slice-backed parents; verify via studio_verify_ui_craft."
 }
 
 fn collect_explicit_ui_refs(body: &Value) -> Vec<String> {
@@ -1049,7 +1096,7 @@ pub fn generate_ui_kit(
     let skin_id = body
         .get("skin")
         .and_then(Value::as_str)
-        .unwrap_or("obsidian-prism");
+        .unwrap_or("anime-crusader-cel");
     let skin = find_skin(skin_id).map_err(|msg| Oc { status: 400, msg })?;
 
     let sheet_id = body
@@ -1110,13 +1157,24 @@ pub fn generate_ui_kit(
             .and_then(Value::as_str)
             .is_some_and(|p| p.eq_ignore_ascii_case("procedural"));
 
-    let (sheet_rel, gen_meta) = if let Some(existing) = body
+    let (sheet_rel, gen_meta, sheet_source) = if let Some(existing) = body
         .get("sheet_path")
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
-        (existing.to_string(), json!({ "source": "sheet_path", "path": existing }))
+        let src = body
+            .get("sheet_source")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("sheet_path")
+            .to_string();
+        (
+            existing.to_string(),
+            json!({ "source": src, "path": existing }),
+            src,
+        )
     } else if procedural_fallback {
         let pal = if theme_mode.eq_ignore_ascii_case("light") {
             skin.light.to_json()
@@ -1138,6 +1196,7 @@ pub fn generate_ui_kit(
             Ok(rendered) => (
                 default_sheet_rel.clone(),
                 json!({ "source": "procedural_fallback", "master": rendered }),
+                "procedural_fallback".to_string(),
             ),
             Err(oc) if oc.status == 500 || oc.status == 503 => {
                 // Zero-dependency pure-Rust RGBA PNG fallback when Pillow is absent (e.g. minimal CI sandbox).
@@ -1156,6 +1215,7 @@ pub fn generate_ui_kit(
                     obj.insert("reference_images".into(), json!(reference_images));
                     obj.insert("variant_mode".into(), json!(variant_mode));
                     obj.insert("variant_theme".into(), json!(variant_theme));
+                    obj.insert("sheet_source".into(), json!("procedural_fallback"));
                 }
                 return Ok(res);
             }
@@ -1229,7 +1289,12 @@ pub fn generate_ui_kit(
             .and_then(Value::as_str)
             .unwrap_or(&default_sheet_rel)
             .to_string();
-        (path, json!({ "source": raw_provider, "generation": gen_res }))
+        let src = if raw_provider.to_ascii_lowercase().contains("chatgpt") {
+            "chatgpt".to_string()
+        } else {
+            raw_provider.to_string()
+        };
+        (path, json!({ "source": raw_provider, "sheet_source": src, "generation": gen_res }), src)
     };
 
     let mut slice_body = json!({
@@ -1237,6 +1302,7 @@ pub fn generate_ui_kit(
         "input": sheet_rel,
         "skin": skin.id,
         "sheet": sheet_id,
+        "sheet_source": sheet_source,
     });
     if let Some(out_dir) = body.get("out_dir").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
         slice_body["out_dir"] = json!(out_dir);
@@ -1274,6 +1340,7 @@ pub fn generate_ui_kit(
         "reference_images": reference_images,
         "variant_mode": variant_mode,
         "variant_theme": variant_theme,
+        "sheet_source": sheet_source,
         "generation": gen_meta,
         "slices_json": sliced.get("slices_json").cloned().unwrap_or(Value::Null),
         "sliced_count": sliced.get("sliced_count").cloned().unwrap_or(json!(0)),
@@ -1409,7 +1476,7 @@ fn generate_rust_fallback_kit(
                 (w - pad - rim_w - 8) as i64,
                 (h - pad - rim_w - 8) as i64,
             ];
-            update_slices_json(root, slices_rel, &rel, &sl, u64::from(w), u64::from(h))?;
+            update_slices_json(root, slices_rel, &rel, &sl, u64::from(w), u64::from(h), Some("procedural_fallback"))?;
             nine_slice_count += 1;
             json!(sl)
         } else {
@@ -1469,7 +1536,8 @@ fn generate_rust_fallback_kit(
         "theme_mode": theme_mode,
         "prompt": prompt,
         "sheet_path": format!("art/ui/sheets/{}_{}.png", skin.id, sheet_id),
-        "generation": { "source": "procedural_fallback_rust", "project_id": project_id },
+        "sheet_source": "procedural_fallback",
+        "generation": { "source": "procedural_fallback", "project_id": project_id },
         "slices_json": if nine_slice_count > 0 { json!(slices_rel) } else { Value::Null },
         "sliced_count": out_items.len(),
         "nine_slice_count": nine_slice_count,
@@ -1477,4 +1545,111 @@ fn generate_rust_fallback_kit(
         "screen_doc": screen_doc.to_json(),
         "saved_screen": saved_screen,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn anime_crusader_cel_skin_prompt_renderer_and_sheet_source() {
+        let acx = find_skin("anime-crusader-cel").expect("anime-crusader-cel skin");
+        assert_eq!(acx.dark.surface, "#0D1022");
+        assert_eq!(acx.dark.surface_elevated, "#141933");
+        for (mode, tok) in [("dark", &acx.dark), ("light", &acx.light)] {
+            assert!(wcag_contrast_ratio(tok.text, tok.surface) >= 5.25, "acx {mode} text");
+            assert!(wcag_contrast_ratio(tok.text_muted, tok.surface) >= 5.25, "acx {mode} muted");
+            assert!(wcag_contrast_ratio(tok.accent_fg, tok.accent) >= 5.25, "acx {mode} accent");
+            assert!(wcag_contrast_ratio(tok.danger_fg, tok.danger) >= 5.25, "acx {mode} danger");
+        }
+
+        let pop = find_skin("anime-pop-dark").expect("anime-pop-dark skin");
+        assert!(!pop.dark.accent.eq_ignore_ascii_case("#7CFF00"));
+        assert!(!pop.dark.crest_trim.eq_ignore_ascii_case("#7CFF00"));
+
+        let prompt = build_ui_variant_prompt("anime-crusader-cel", "panels_sheet", Some("ACX Cel"), 1).unwrap();
+        assert!(!prompt.contains('\n'));
+        assert!(prompt.contains("Anime Crusaders X"));
+        assert!(prompt.contains("ZERO lime-green wireframe borders"));
+
+        let dir = crate::config::scratch_root().join(format!("openro-ui-kit-w6-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let proj = dir.join("proj");
+        std::fs::create_dir_all(&proj).unwrap();
+        let store = SecretStore::for_data_dir(&dir);
+
+        let res = generate_ui_kit(
+            &proj,
+            &store,
+            None,
+            &json!({
+                "skin": "anime-crusader-cel",
+                "sheet": "panels_sheet",
+                "procedural_fallback": true,
+            }),
+        )
+        .expect("procedural panels_sheet");
+        assert_eq!(res["ok"], true);
+        assert_eq!(res["skin"], "anime-crusader-cel");
+        assert_eq!(res["sheet_source"], "procedural_fallback");
+        let slices: Value = serde_json::from_str(
+            &std::fs::read_to_string(proj.join("art/ui/slices.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(slices["sheet_source"], "procedural_fallback");
+        assert_eq!(
+            slices["anime-crusader-cel/modal_glass"]["sheet_source"],
+            "procedural_fallback"
+        );
+
+        let icons = generate_ui_kit(
+            &proj,
+            &store,
+            None,
+            &json!({
+                "skin": "anime-crusader-cel",
+                "sheet": "cartoon_icons_sheet",
+                "procedural_fallback": true,
+            }),
+        )
+        .expect("procedural cartoon_icons_sheet");
+        assert_eq!(icons["ok"], true);
+        assert!(proj.join("art/ui/anime-crusader-cel/icon_clover.png").is_file());
+
+        // Verify chatgpt-sourced sheet metadata propagation via existing sheet_path + sheet_source.
+        let chatgpt_res = generate_ui_kit(
+            &proj,
+            &store,
+            None,
+            &json!({
+                "skin": "anime-crusader-cel",
+                "sheet": "panels_sheet",
+                "sheet_path": "art/ui/sheets/anime-crusader-cel_panels_sheet.png",
+                "sheet_source": "chatgpt",
+            }),
+        )
+        .expect("chatgpt sheet_path slice");
+        assert_eq!(chatgpt_res["sheet_source"], "chatgpt");
+        let slices2: Value = serde_json::from_str(
+            &std::fs::read_to_string(proj.join("art/ui/slices.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(slices2["sheet_source"], "chatgpt");
+        assert_eq!(slices2["anime-crusader-cel/modal_glass"]["sheet_source"], "chatgpt");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn click_modality_focus_guard_wired_in_frontend_entry_and_css() {
+        let main_tsx = include_str!("../frontend/src/main.tsx");
+        let index_css = include_str!("../frontend/src/index.css");
+        let composer_tsx = include_str!("../frontend/src/app/ChatComposer.tsx");
+        assert!(main_tsx.contains("inputModality = \"pointer\""));
+        assert!(main_tsx.contains("inputModality = \"keyboard\""));
+        assert!(index_css.contains("html[data-input-modality=\"pointer\"]"));
+        assert!(index_css.contains("html[data-input-modality=\"keyboard\"] :focus-visible"));
+        assert!(!composer_tsx.contains("focus-within:border-focus"));
+        assert!(!composer_tsx.contains("focus-within:ring-focus"));
+    }
 }

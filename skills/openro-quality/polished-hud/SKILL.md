@@ -9,8 +9,9 @@ Read this before any UI work on a game.
 
 ## Non-negotiable bar
 
-- A HUD is never bare text on a transparent background. Every panel has: a translucent glass plate, one-pixel hairline border, a title in the body face, a value/figure in a tabular face, and a subtle depth shadow.
-- Layout: a top status cluster, a bottom action dock, a left icon rail (Store / Units / Items / Events / Play / Areas / Summon / Trade / Quests with small keyboard-shortcut letters) and a right context rail (Battlepass / Guide / Guilds / Profile / Wiki). Nothing overlaps; no negative-X anchors; no text overflow.
+- A HUD is never bare text on a transparent background. Every panel has: a translucent glass plate, chamfered bevel or hairline border, crisp `#05070B` `2.5-3px` comic ink `UIStroke`, a title with vertical `UIGradient`, tabular numerals, and subtle depth shadow.
+- **Anime Crusaders X HUD Bar (`anime-crusader-cel`):** Use deep midnight royal-indigo/dark-violet glass (`#0D1022`/`#141933`) accented with royal blue (`#2563EB`), electric cyan (`#38BDF8`), amethyst (`#A855F7`), mythic gold (`#FACC15`), and glossy crimson `[X]` close buttons (`#F43F5E`). Every HUD rail and bottom hotbar slot MUST include crisp icon art (`ImageLabel` from `cartoon_icons_sheet` / `icons_sheet`) + rarity/accent bevel frame + keybind pill + bold `UIStroke` + vertical `UIGradient` typography, plus frameless floating currency pills with overlapping icons. ZERO plain text-only monochrome rectangle buttons and ZERO muddy lime-green wireframe borders.
+- Layout: a top status cluster, a bottom rarity-framed hotbar/action dock, a left icon rail (Store / Units / Items / Events / Play / Areas / Summon / Trade / Quests with icon art + keyboard-shortcut letters) and a right context rail (Battlepass / Guide / Guilds / Profile / Wiki). Nothing overlaps; no negative-X anchors; no text overflow.
 - **CoreGui PlayerList suppression & top-bar clearance:** Whenever a HUD places any stat card, currency pill, menu button, or panel in the top-right quadrant (`AnchorPoint` near `(1, 0)` or `X` near `1.0`, `Y < 120px`), you MUST disable Roblox's built-in leaderboard at client startup (`StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false)`) and maintain `>= 56px` vertical clearance below Roblox's topbar controls so CoreGui never covers HUD buttons or counters.
 - **Zero blank buttons or opaque black placeholder frames:** Every visible `GuiButton` (`>= 24x16`) MUST display either non-empty readable `.Text` (with `TextTransparency < 0.9`) or at least one visible child `TextLabel` (non-empty text) / icon `ImageLabel` at `ZIndex >=` any opaque background fill (never hide labels underneath a `ZIndex` backing frame). Never leave opaque `#000` (`BackgroundTransparency < 0.2`, near-black) empty `Frame`/`ScrollingFrame`/`CanvasGroup` boxes with zero visible children in live `PlayerGui`.
 - Collection panels use a dense card grid where each card has a rarity-coloured frame (common green, epic purple, legendary gold, hero/crusader special), a level chip in the corner, a price/roll-cost chip, a lock overlay when unavailable, and a small NEW ribbon. The selected card opens a detail panel with a large unit render, level/progress bar, and a wide primary action button. This is the reference bar from top-tier anime games, not a bare list of text labels.
@@ -30,5 +31,5 @@ Read this before any UI work on a game.
 
 ## Anti-goals
 
-- No red text on bright backgrounds, no bare buttons, no nested duplicate card borders.
+- No red text on bright backgrounds, no bare text-only rectangle buttons without icons, no muddy lime-green wireframe borders, no nested duplicate card borders.
 - No hand-editing Luau files outside OpenRO tools.

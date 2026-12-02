@@ -11,21 +11,23 @@ This skill is clean-room. It describes a visual style in our own words. It copie
 
 ## Non-negotiable bar
 
+- **Anime Crusaders X Cel-Arcade Visual Bar:** Use deep midnight royal-indigo and dark-violet beveled glass panels (`#0D1022` / `#141933`) with chamfered specular corner accents, vibrant royal blue (`#2563EB`), electric cyan (`#38BDF8`), amethyst (`#A855F7`), mythic gold (`#FACC15`), and secret crimson (`#F43F5E`), crisp `2.5-3px` `#05070B` comic ink outlines, glossy crimson `[X]` close buttons, frameless floating currency pills with overlapping icons, and square rarity-framed bottom ability/unit hotbar slots.
+- **Icon-Backed Controls (Zero Plain Text Rectangles):** Every HUD rail and bottom hotbar slot MUST include crisp icon art (`ImageLabel` from `cartoon_icons_sheet` / `icons_sheet`), a rarity/accent bevel frame, compact keybind pill, bold `UIStroke`, and vertical `UIGradient` typography. NEVER ship plain text-only monochrome rectangle buttons or muddy lime-green wireframe borders.
 - Card grids are rarity-framed. Each rarity tier has its own frame (bevel, trim colour and weight), so the tier reads before the label does.
 - Icon rails are beveled and evenly spaced. Every icon shows a hover, a pressed and a selected state, and the selected one is clearly lit.
-- Panels are gold and black and embossed: a near-black body, an inner highlight along the top edge, and a 1-2 px gold trim. No flat single-colour panel.
+- Panels are beveled indigo-gold or obsidian-cyan with an inner highlight along the top edge and crisp comic ink trim. No flat single-colour panel.
 - Level and price badges are crisp and high-contrast, sit fully inside the frame, and are never clipped by it.
-- Units and eggs are sculpted, never primitives. The front view has an expressive face: eyes with pupil and catchlight, a brow, and a mouth.
-- Every unit has layered silhouette detail: an outer shell, an inner core and a trim ring. It stands on a plinth in a different material.
-- Each piece uses at least three contrasting materials (for example matte, gloss and metal).
+- Units, weapons, rivals, and eggs are sculpted 3D meshes (`asset_forge_autoproduce` / Blender kits), never blocky `Part` stacks or primitive box-and-sticker models. The front view of characters/eggs has an expressive anime face: eyes with pupil and catchlight, a brow, and a mouth, enhanced with Roblox `Highlight` cel-outlines (`OutlineColor = Color3.fromRGB(10, 12, 22)`, `OutlineTransparency = 0.15`, `FillTransparency = 1`).
+- Every hero model has layered silhouette detail: an outer shell/cloak, an inner core and a trim ring, contrasting finishes (matte, gloss, metal), and stands on a plinth in a different material.
 - Layout passes at 1920x1080 and at 844x390 with zero overlap, zero clipping and zero off-screen rects.
 - Text contrast is at least 5.25:1 against its background (the repo floor).
 
 ## Anti-goals
 
 - No copied, traced or screenshot-derived art from any existing game or franchise.
+- No muddy lime-green wireframe borders or plain text-only monochrome rectangle HUD buttons.
+- No blocky `Part`-stack buildings, NPCs, or primitive box-and-sticker hero units.
 - No named characters, logos, mascots or memes.
-- No primitive box-and-sticker hero units.
 - No decorative slop: no sparkle overlays, no glow for its own sake, no stock gradients.
 - No Light/Dark toggle outside Settings (#67).
 - No user-facing "Rune" wording (#155).

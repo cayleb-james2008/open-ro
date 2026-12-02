@@ -555,9 +555,19 @@ fn teardown_engine_and_ui_variant_end_to_end_offline() {
     assert!(!default_refs.is_empty() && default_refs.len() <= 3);
     assert!(default_refs[0].starts_with("refs/teardowns/99887766/screenshots/"));
 
-    // 7. Gap #94: meme-pop-arcade skin + WCAG >= 5.25 + reference-guided UI variant default
-    assert_eq!(visual_skins().len(), 7);
-    assert_eq!(presets_json()["skins"].as_array().unwrap().len(), 7);
+    // 7. Gap #94: meme-pop-arcade + anime-crusader-cel skins + WCAG >= 5.25 + reference-guided UI variant default
+    assert_eq!(visual_skins().len(), 8);
+    assert_eq!(presets_json()["skins"].as_array().unwrap().len(), 8);
+    let acx_skin = find_skin("anime-crusader-cel").expect("anime-crusader-cel skin");
+    for (mode, tok) in [("dark", &acx_skin.dark), ("light", &acx_skin.light)] {
+        assert!(wcag_contrast_ratio(tok.text, tok.surface) >= 5.25, "acx {mode} text");
+        assert!(wcag_contrast_ratio(tok.text_muted, tok.surface) >= 5.25, "acx {mode} muted");
+        assert!(wcag_contrast_ratio(tok.accent_fg, tok.accent) >= 5.25, "acx {mode} accent");
+        assert!(wcag_contrast_ratio(tok.danger_fg, tok.danger) >= 5.25, "acx {mode} danger");
+    }
+    let acx_prompt = build_ui_variant_prompt("anime-crusader-cel", "panels_sheet", Some("Anime Crusaders X Cel"), 1).unwrap();
+    assert!(acx_prompt.contains("Anime Crusaders X"));
+    assert!(acx_prompt.contains("ZERO lime-green wireframe borders"));
     let meme_skin = find_skin("meme-pop-arcade").expect("meme-pop-arcade skin");
     for (mode, tok) in [("dark", &meme_skin.dark), ("light", &meme_skin.light)] {
         assert!(wcag_contrast_ratio(tok.text, tok.surface) >= 5.25, "{mode} text");

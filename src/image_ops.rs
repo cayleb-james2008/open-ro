@@ -856,7 +856,15 @@ fn slice_key_for_path(target_rel: &str) -> String {
         .to_string()
 }
 
-pub(crate) fn update_slices_json(root: &Path, slices_rel: &str, target_rel: &str, slice: &[i64; 4], w: u64, h: u64) -> R<String> {
+pub(crate) fn update_slices_json(
+    root: &Path,
+    slices_rel: &str,
+    target_rel: &str,
+    slice: &[i64; 4],
+    w: u64,
+    h: u64,
+    sheet_source: Option<&str>,
+) -> R<String> {
     let abs = safe_rel(root, slices_rel)?;
     if let Some(p) = abs.parent() {
         std::fs::create_dir_all(p).or_else(|e| err(500, format!("create slices dir: {e}")))?;
@@ -867,11 +875,16 @@ pub(crate) fn update_slices_json(root: &Path, slices_rel: &str, target_rel: &str
         .filter(Value::is_object)
         .unwrap_or_else(|| json!({}));
     let key = slice_key_for_path(target_rel);
-    doc[key] = json!({
+    let mut entry = json!({
         "slice": slice,
         "size": [w, h],
         "path": target_rel,
     });
+    if let Some(src) = sheet_source.map(str::trim).filter(|s| !s.is_empty()) {
+        entry["sheet_source"] = json!(src);
+        doc["sheet_source"] = json!(src);
+    }
+    doc[key] = entry;
     let text = serde_json::to_string_pretty(&doc).map_err(|e| Oc { status: 500, msg: format!("encode slices: {e}") })?;
     let tmp = abs.with_extension("json.tmp-openro");
     std::fs::write(&tmp, format!("{text}\n"))
@@ -1034,6 +1047,7 @@ pub fn process(root: &Path, body: &Value) -> R<Value> {
                 &sl,
                 res.get("width").and_then(Value::as_u64).unwrap_or(0),
                 res.get("height").and_then(Value::as_u64).unwrap_or(0),
+                body.get("sheet_source").and_then(Value::as_str),
             )?;
             slices_updated = json!(updated);
         }
@@ -1318,6 +1332,11 @@ pub fn slice_ui_sheet(root: &Path, body: &Value) -> R<Value> {
     let mut out_items = Vec::with_capacity(sliced_items.len());
     let mut slice_count = 0usize;
 
+    let sheet_source = body
+        .get("sheet_source")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
     for mut item in sliced_items {
         let item_path = item.get("path").and_then(Value::as_str).unwrap_or("").to_string();
         let w = item.get("width").and_then(Value::as_u64).unwrap_or(0);
@@ -1331,7 +1350,7 @@ pub fn slice_ui_sheet(root: &Path, body: &Value) -> R<Value> {
                         arr[2].as_i64().unwrap_or((w as i64).saturating_sub(16)),
                         arr[3].as_i64().unwrap_or((h as i64).saturating_sub(16)),
                     ];
-                    update_slices_json(root, slices_rel, &item_path, &sl, w, h)?;
+                    update_slices_json(root, slices_rel, &item_path, &sl, w, h, sheet_source)?;
                     slice_count += 1;
                 }
             }
@@ -1354,6 +1373,24 @@ pub fn slice_ui_sheet(root: &Path, body: &Value) -> R<Value> {
             }),
         );
         out_items.push(item);
+    }
+    if let Some(src) = sheet_source {
+        let abs = safe_rel(root, slices_rel)?;
+        if let Some(p) = abs.parent() {
+            std::fs::create_dir_all(p).or_else(|e| err(500, format!("create slices dir: {e}")))?;
+        }
+        let mut doc: Value = std::fs::read_to_string(&abs)
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .filter(Value::is_object)
+            .unwrap_or_else(|| json!({}));
+        doc["sheet_source"] = json!(src);
+        let text = serde_json::to_string_pretty(&doc)
+            .map_err(|e| Oc { status: 500, msg: format!("encode slices: {e}") })?;
+        let tmp = abs.with_extension("json.tmp-openro");
+        std::fs::write(&tmp, format!("{text}\n"))
+            .and_then(|_| std::fs::rename(&tmp, &abs))
+            .or_else(|e| err(500, format!("write {slices_rel}: {e}")))?;
     }
 
     Ok(json!({

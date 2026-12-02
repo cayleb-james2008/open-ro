@@ -581,14 +581,17 @@ def do_render_ui_sheet(req):
         cx, cy = 0, ch
         draw_bevel_panel(d, (cx + 100, cy + 250, cx + cw - 100, cy + ch - 250), 36, danger, lerp_col(danger, stroke, 0.28), (252, 165, 165, 255), stroke, rim_w=6)
 
-        # (1,1) close_orb
+        # (1,1) close_orb — glossy secret-crimson ACX cel-arcade close medallion
         cx, cy = cw, ch
         mx, my = cx + cw // 2, cy + ch // 2
         r = 220
-        d.ellipse((mx - r, my - r, mx + r, my + r), fill=elevated, outline=stroke, width=10)
-        d.ellipse((mx - r + 14, my - r + 14, mx + r - 14, my + r - 14), outline=rim, width=8)
-        d.line([(mx - 85, my - 85), (mx + 85, my + 85)], fill=text_col, width=26)
-        d.line([(mx + 85, my - 85), (mx - 85, my + 85)], fill=text_col, width=26)
+        d.ellipse((mx - r, my - r, mx + r, my + r), fill=(190, 18, 60, 255), outline=stroke, width=14)
+        d.ellipse((mx - r + 18, my - r + 18, mx + r - 18, my + r - 18), fill=(244, 63, 94, 255), outline=(254, 205, 211, 220), width=8)
+        d.pieslice((mx - r + 32, my - r + 28, mx + r - 32, my - 10), 190, 350, fill=(255, 255, 255, 110))
+        d.line([(mx - 78, my - 78), (mx + 78, my + 78)], fill=stroke, width=42)
+        d.line([(mx + 78, my - 78), (mx - 78, my + 78)], fill=stroke, width=42)
+        d.line([(mx - 76, my - 76), (mx + 76, my + 76)], fill=(248, 250, 252, 255), width=24)
+        d.line([(mx + 76, my - 76), (mx - 76, my + 76)], fill=(248, 250, 252, 255), width=24)
 
         # (2,1) progress_track
         cx, cy = cw * 2, ch
@@ -746,118 +749,184 @@ def do_render_ui_sheet(req):
                 yy = y0 + (y1 - y0) * (k + 2) // 10
                 d.line([(x0 + 48, yy), (x1 - 48, yy)], fill=lerp_col(top, bot, 0.18 + 0.08 * (k % 2)), width=2)
 
-        # (0,0) modal_glass: jet-black obsidian/dot-matrix glass + thin neon-gradient outer rim glow
+        # (0,0) modal_glass: midnight royal-indigo / dark-violet glass + halftone dot-matrix + chamfered specular corners
+        obsidian = (13, 16, 34, 255)
+        obsidian_hi = (20, 25, 51, 255)
+        cyan_glow = (56, 189, 248, 255)
+        royal_blue = (37, 99, 235, 255)
+        amethyst = (168, 85, 247, 255)
+
+        def draw_halftone_matrix(box, dot_col, step=28, dot_r=3):
+            x0, y0, x1, y1 = box
+            for yy in range(y0 + 36, y1 - 36, step):
+                offset = (step // 2) if ((yy // step) % 2) else 0
+                for xx in range(x0 + 36 + offset, x1 - 36, step):
+                    d.ellipse((xx - dot_r, yy - dot_r, xx + dot_r, yy + dot_r), fill=dot_col)
+
+        def draw_chamfer_accents(box, col_hi, col_lo):
+            x0, y0, x1, y1 = box
+            s = 34
+            for (px, py, dx, dy) in [
+                (x0 + 18, y0 + 18, 1, 1),
+                (x1 - 18, y0 + 18, -1, 1),
+                (x0 + 18, y1 - 18, 1, -1),
+                (x1 - 18, y1 - 18, -1, -1),
+            ]:
+                pts = [(px, py), (px + dx * s, py), (px, py + dy * s)]
+                d.polygon(pts, fill=col_hi, outline=col_lo)
+
         box = cell_box(0, 0, 880, 550)
-        glossy_plate(box, 44, obsidian_hi, obsidian, accent, 5, sheen=False)
+        glossy_plate(box, 44, obsidian_hi, obsidian, cyan_glow, 6, sheen=False)
         x0, y0, x1, y1 = box
-        d.rounded_rectangle((x0 + 4, y0 + 4, x1 - 4, y1 - 4), radius=40, outline=lerp_col(accent, crest_trim, 0.5), width=3)
-        d.rounded_rectangle((x0 + 18, y0 + 18, x1 - 18, y1 - 18), radius=30, outline=lerp_col(crest_trim, obsidian, 0.55), width=2)
-        d.line([(x0 + 80, y0 + 38), (x1 - 80, y0 + 38)], fill=lerp_col(obsidian_hi, white, 0.35), width=3)
+        draw_halftone_matrix(box, (30, 38, 76, 140))
+        d.rounded_rectangle((x0 + 6, y0 + 6, x1 - 6, y1 - 6), radius=38, outline=royal_blue, width=4)
+        d.rounded_rectangle((x0 + 18, y0 + 18, x1 - 18, y1 - 18), radius=30, outline=amethyst, width=2)
+        d.polygon([(x0 + 44, y0 + 18), (x0 + 320, y0 + 18), (x0 + 210, y0 + 110), (x0 + 44, y0 + 110)], fill=(56, 189, 248, 34))
+        d.line([(x0 + 72, y0 + 30), (x1 - 72, y0 + 30)], fill=(224, 242, 254, 150), width=4)
+        draw_chamfer_accents(box, cyan_glow, stroke)
 
-        # (1,0) title_ribbon: clean glossy top-grossing gradient pill header bar (zero metallic bevel spikes)
+        # (1,0) title_ribbon: ACX cel-arcade royal-indigo/cyan bevel ribbon with mythic gold crest accent
         box = cell_box(1, 0, 880, 230)
-        glossy_plate(box, 36, crest_trim, crest_fill, accent, 6, sheen=True)
+        glossy_plate(box, 36, royal_blue, (18, 24, 58, 255), gold_hi, 6, sheen=True)
+        draw_chamfer_accents(box, gold_hi, stroke)
 
-        # (2,0) tab_active: glossy gradient segmented filter tab plate
+        # (2,0) tab_active: electric-cyan / gold beveled active tab plate
         box = cell_box(2, 0, 840, 315)
         glossy_plate(box, 30, gold_hi, gold_lo, (254, 243, 199, 255), 6)
         brushed_lines(box, gold_hi, gold_lo)
 
-        # (3,0) tab_inactive: brushed dark titanium/steel tab plate
+        # (3,0) tab_inactive: brushed dark royal-slate tab plate
         box = cell_box(3, 0, 840, 315)
-        glossy_plate(box, 30, titan_hi, titan_lo, (148, 163, 184, 255), 5, sheen=False)
-        brushed_lines(box, titan_hi, titan_lo)
+        glossy_plate(box, 30, (36, 44, 82, 255), obsidian, (99, 102, 241, 255), 5, sheen=False)
+        brushed_lines(box, titan_hi, obsidian)
 
-        # (0,1) btn_emerald / (1,1) btn_gold: glossy CTA buttons with top specular sheen
-        glossy_plate(cell_box(0, 1, 860, 300), 44, emerald_hi, emerald_lo, (167, 243, 208, 255), 6)
+        # (0,1) btn_emerald / (1,1) btn_gold: glossy CTA buttons with top specular sheen + comic outline
+        glossy_plate(cell_box(0, 1, 860, 300), 44, (56, 189, 248, 255), royal_blue, (186, 230, 253, 255), 6)
         glossy_plate(cell_box(1, 1, 860, 300), 44, gold_hi, gold_lo, (254, 243, 199, 255), 6)
 
-        # (2,1) dock_tile: glossy obsidian square hotkey tile + diagonal glass reflection
+        # (2,1) dock_tile: ACX square rarity-framed dark-indigo hotbar tile + diagonal glass reflection
         box = cell_box(2, 1, 700, 700)
-        glossy_plate(box, 64, obsidian_hi, obsidian, rim, 7, sheen=False)
+        glossy_plate(box, 64, obsidian_hi, obsidian, cyan_glow, 8, sheen=False)
         x0, y0, x1, y1 = box
-        d.polygon([(x0 + 40, y0 + 40), (x0 + 360, y0 + 40), (x0 + 40, y0 + 360)], fill=lerp_col(obsidian_hi, white, 0.16))
-        d.rounded_rectangle((x0 + 22, y0 + 22, x1 - 22, y1 - 22), radius=48, outline=lerp_col(crest_trim, obsidian, 0.3), width=3)
+        draw_halftone_matrix(box, (30, 38, 76, 120), step=26, dot_r=3)
+        d.polygon([(x0 + 36, y0 + 36), (x0 + 380, y0 + 36), (x0 + 36, y0 + 380)], fill=(186, 230, 253, 44))
+        d.rounded_rectangle((x0 + 20, y0 + 20, x1 - 20, y1 - 20), radius=48, outline=gold_hi, width=3)
+        draw_chamfer_accents(box, cyan_glow, stroke)
 
-        # (3,1) inspector_card: dark translucent detail sub-panel with glowing accent edge
+        # (3,1) inspector_card: midnight-indigo/violet detail panel with amethyst/cyan accent rail
         box = cell_box(3, 1, 840, 610)
-        glossy_plate(box, 32, elevated, surface, accent, 5, sheen=False)
+        glossy_plate(box, 32, obsidian_hi, obsidian, royal_blue, 6, sheen=False)
         x0, y0, x1, y1 = box
-        d.line([(x0 + 28, y0 + 64), (x0 + 28, y1 - 64)], fill=crest_trim, width=10)
-        d.rounded_rectangle((x0 + 18, y0 + 18, x1 - 18, y1 - 18), radius=20, outline=lerp_col(accent, surface, 0.5), width=2)
+        draw_halftone_matrix(box, (30, 38, 76, 110))
+        d.line([(x0 + 28, y0 + 56), (x0 + 28, y1 - 56)], fill=amethyst, width=10)
+        d.rounded_rectangle((x0 + 18, y0 + 18, x1 - 18, y1 - 18), radius=20, outline=cyan_glow, width=2)
 
         out_img = canvas.resize((w, h), Image.Resampling.LANCZOS)
     elif sheet == "cartoon_icons_sheet":
-        # v1.36.0 Pop-Anime 4x3 Cartoon Icons Sheet procedural fallback (12 thick-ink cartoon icons).
+        # ACX Cel-Arcade 4x3 Cartoon Icons Sheet procedural fallback (12 multi-layered cel-shaded icons).
         w, h = 2048, 1536
         cols, rows = 4, 3
         cw, ch = (w * ss) // cols, (h * ss) // rows
         canvas = Image.new("RGBA", (w * ss, h * ss), chroma)
         d = ImageDraw.Draw(canvas)
-        ink = (9, 11, 16, 255)
-        sw = 20
+        ink = (5, 7, 11, 255)
+        sw = 22
         white = (255, 255, 255, 255)
+        cyan = (56, 189, 248, 255)
+        cyan_lo = (37, 99, 235, 255)
+        gold = (250, 204, 21, 255)
+        gold_lo = (202, 138, 4, 255)
+        amethyst = (168, 85, 247, 255)
+        amethyst_lo = (107, 33, 168, 255)
+        crimson = (244, 63, 94, 255)
+        crimson_lo = (159, 18, 57, 255)
         for idx in range(12):
             r, c = divmod(idx, cols)
             cx, cy = c * cw, r * ch
             mx, my = cx + cw // 2, cy + ch // 2
-            if idx == 0:  # icon_backpack
-                d.rounded_rectangle((mx - 170, my - 140, mx + 170, my + 180), radius=54, fill=(217, 119, 6, 255), outline=ink, width=sw)
-                d.rounded_rectangle((mx - 150, my - 140, mx + 150, my + 15), radius=44, fill=(245, 158, 11, 255), outline=ink, width=sw)
-                d.rounded_rectangle((mx - 90, my + 40, mx + 90, my + 150), radius=24, fill=(180, 83, 9, 255), outline=ink, width=12)
-                d.ellipse((mx - 110, my - 105, mx - 50, my - 55), fill=white)
-            elif idx == 1:  # icon_summon
-                pts = [(mx, my - 210), (mx + 145, my), (mx, my + 210), (mx - 145, my)]
-                d.polygon(pts, fill=(139, 92, 246, 255), outline=ink)
+            # Subtle dark-indigo contact shadow under every icon
+            d.ellipse((mx - 155, my + 125, mx + 155, my + 195), fill=(8, 11, 24, 150))
+            if idx == 0:  # icon_backpack: indigo-gold tactical inventory pack
+                d.rounded_rectangle((mx - 170, my - 135, mx + 170, my + 175), radius=54, fill=cyan_lo, outline=ink, width=sw)
+                d.rounded_rectangle((mx - 155, my - 135, mx + 155, my + 20), radius=46, fill=cyan, outline=ink, width=sw)
+                d.rounded_rectangle((mx - 95, my + 35, mx + 95, my + 150), radius=24, fill=(30, 41, 89, 255), outline=ink, width=14)
+                d.rounded_rectangle((mx - 42, my - 22, mx + 42, my + 50), radius=14, fill=gold, outline=ink, width=12)
+                d.polygon([(mx - 125, my - 108), (mx - 20, my - 108), (mx - 65, my - 58), (mx - 125, my - 58)], fill=(224, 242, 254, 220))
+            elif idx == 1:  # icon_summon: faceted amethyst/cyan summon crystal + aura shards
+                pts = [(mx, my - 215), (mx + 148, my), (mx, my + 215), (mx - 148, my)]
+                d.polygon(pts, fill=amethyst_lo, outline=ink)
+                d.polygon([(mx, my - 215), (mx + 148, my), (mx, my + 25), (mx - 70, my - 10)], fill=amethyst, outline=ink)
+                d.polygon([(mx, my - 165), (mx + 72, my - 25), (mx, my + 30)], fill=cyan)
                 d.line(pts + [pts[0]], fill=ink, width=sw)
-                d.polygon([(mx, my - 135), (mx + 80, my - 10), (mx, my + 100)], fill=(56, 189, 248, 255))
-            elif idx == 2:  # icon_swords
-                d.line([(mx - 170, my + 170), (mx + 170, my - 170)], fill=ink, width=64)
-                d.line([(mx - 165, my + 165), (mx + 165, my - 165)], fill=(56, 189, 248, 255), width=36)
-                d.line([(mx - 170, my - 170), (mx + 170, my + 170)], fill=ink, width=64)
-                d.line([(mx - 165, my - 165), (mx + 165, my + 165)], fill=(250, 204, 21, 255), width=36)
-                d.ellipse((mx - 48, my - 48, mx + 48, my + 48), fill=white, outline=ink, width=14)
-            elif idx == 3:  # icon_shop
-                d.rounded_rectangle((mx - 160, my - 50, mx + 160, my + 175), radius=52, fill=(34, 197, 94, 255), outline=ink, width=sw)
-                d.polygon([(mx - 90, my - 175), (mx + 90, my - 175), (mx + 125, my - 50), (mx - 125, my - 50)], fill=(250, 204, 21, 255), outline=ink)
-                d.line([(mx - 90, my - 175), (mx + 90, my - 175), (mx + 125, my - 50), (mx - 125, my - 50), (mx - 90, my - 175)], fill=ink, width=sw)
-            elif idx == 4:  # icon_coin
-                d.rounded_rectangle((mx - 190, my - 115, mx + 190, my + 115), radius=28, fill=(34, 197, 94, 255), outline=ink, width=sw)
-                d.rounded_rectangle((mx - 150, my - 75, mx + 150, my + 75), radius=18, fill=(134, 239, 172, 255), outline=ink, width=10)
-                d.ellipse((mx - 65, my - 65, mx + 65, my + 65), fill=(250, 204, 21, 255), outline=ink, width=12)
-            elif idx == 5:  # icon_gem
-                pts = [(mx - 115, my - 145), (mx + 115, my - 145), (mx + 195, my - 15), (mx, my + 190), (mx - 195, my - 15)]
-                d.polygon(pts, fill=(236, 72, 153, 255), outline=ink)
+                d.polygon([(mx - 195, my - 35), (mx - 125, my - 5), (mx - 145, my + 75)], fill=cyan, outline=ink)
+                d.polygon([(mx + 195, my - 35), (mx + 125, my - 5), (mx + 145, my + 75)], fill=cyan, outline=ink)
+            elif idx == 2:  # icon_swords: crossed anime katanas with tsuba guards & dual cel edge
+                d.line([(mx - 175, my + 175), (mx + 175, my - 175)], fill=ink, width=66)
+                d.line([(mx - 170, my + 170), (mx + 170, my - 170)], fill=cyan, width=38)
+                d.line([(mx - 155, my + 155), (mx + 155, my - 155)], fill=white, width=10)
+                d.line([(mx - 175, my - 175), (mx + 175, my + 175)], fill=ink, width=66)
+                d.line([(mx - 170, my - 170), (mx + 170, my + 170)], fill=gold, width=38)
+                d.line([(mx - 155, my - 155), (mx + 155, my + 155)], fill=white, width=10)
+                d.ellipse((mx - 54, my - 54, mx + 54, my + 54), fill=gold_lo, outline=ink, width=16)
+                d.ellipse((mx - 28, my - 28, mx + 28, my + 28), fill=crimson, outline=ink, width=10)
+            elif idx == 3:  # icon_shop: ACX royal-blue/gold arcade pavilion
+                d.rounded_rectangle((mx - 160, my - 45, mx + 160, my + 170), radius=42, fill=(20, 25, 51, 255), outline=ink, width=sw)
+                d.rounded_rectangle((mx - 110, my + 10, mx + 110, my + 125), radius=20, fill=cyan, outline=ink, width=12)
+                d.polygon([(mx - 190, my - 45), (mx - 125, my - 175), (mx + 125, my - 175), (mx + 190, my - 45)], fill=gold, outline=ink)
+                d.polygon([(mx - 60, my - 175), (mx + 60, my - 175), (mx + 78, my - 45), (mx - 78, my - 45)], fill=crimson, outline=ink)
+                d.line([(mx - 190, my - 45), (mx - 125, my - 175), (mx + 125, my - 175), (mx + 190, my - 45), (mx - 190, my - 45)], fill=ink, width=sw)
+            elif idx == 4:  # icon_coin: embossed mythic gold coin with diamond core
+                d.ellipse((mx - 185, my - 185, mx + 185, my + 185), fill=gold_lo, outline=ink, width=sw)
+                d.ellipse((mx - 148, my - 148, mx + 148, my + 148), fill=gold, outline=ink, width=12)
+                d.polygon([(mx, my - 92), (mx + 72, my), (mx, my + 92), (mx - 72, my)], fill=(254, 243, 199, 255), outline=ink)
+                d.pieslice((mx - 135, my - 135, mx + 135, my + 10), 200, 340, fill=(255, 255, 255, 110))
+            elif idx == 5:  # icon_gem: multi-faceted secret-crimson/cyan crystal gem
+                pts = [(mx - 118, my - 150), (mx + 118, my - 150), (mx + 195, my - 15), (mx, my + 190), (mx - 195, my - 15)]
+                d.polygon(pts, fill=crimson_lo, outline=ink)
+                d.polygon([(mx - 118, my - 150), (mx + 118, my - 150), (mx + 140, my - 15), (mx - 140, my - 15)], fill=crimson)
+                d.polygon([(mx - 72, my - 128), (mx + 44, my - 128), (mx + 20, my - 35), (mx - 88, my - 35)], fill=white)
                 d.line(pts + [pts[0]], fill=ink, width=sw)
-                d.polygon([(mx - 70, my - 120), (mx + 30, my - 120), (mx - 20, my - 25)], fill=white)
-            elif idx == 6:  # icon_clover
-                for dx, dy in [(-75, -75), (75, -75), (-75, 75), (75, 75)]:
-                    d.ellipse((mx + dx - 86, my + dy - 86, mx + dx + 86, my + dy + 86), fill=(124, 255, 0, 255), outline=ink, width=sw)
-                d.ellipse((mx - 38, my - 38, mx + 38, my + 38), fill=(34, 197, 94, 255))
-            elif idx == 7:  # icon_potion
-                d.rounded_rectangle((mx - 140, my - 55, mx + 140, my + 185), radius=70, fill=(56, 189, 248, 255), outline=ink, width=sw)
-                d.rounded_rectangle((mx - 58, my - 155, mx + 58, my - 45), radius=14, fill=(217, 119, 6, 255), outline=ink, width=16)
-                d.ellipse((mx - 90, my - 10, mx - 25, my + 55), fill=white)
-            elif idx == 8:  # icon_crown
-                pts = [(mx - 180, my + 130), (mx - 195, my - 120), (mx - 85, my + 10), (mx, my - 165), (mx + 85, my + 10), (mx + 195, my - 120), (mx + 180, my + 130)]
-                d.polygon(pts, fill=(250, 204, 21, 255), outline=ink)
+            elif idx == 6:  # icon_clover: faceted 4-point lucky arcane star-emblem (no MS-Paint circles!)
+                star = [
+                    (mx, my - 195), (mx + 56, my - 56), (mx + 195, my), (mx + 56, my + 56),
+                    (mx, my + 195), (mx - 56, my + 56), (mx - 195, my), (mx - 56, my - 56),
+                ]
+                d.polygon(star, fill=(16, 185, 129, 255), outline=ink)
+                d.line(star + [star[0]], fill=ink, width=sw)
+                d.polygon([(mx, my - 110), (mx + 34, my - 34), (mx + 110, my), (mx, my)], fill=cyan)
+                d.ellipse((mx - 42, my - 42, mx + 42, my + 42), fill=gold, outline=ink, width=12)
+            elif idx == 7:  # icon_potion: alchemical flask with cyan elixir & specular rim
+                d.rounded_rectangle((mx - 145, my - 55, mx + 145, my + 185), radius=72, fill=cyan_lo, outline=ink, width=sw)
+                d.rounded_rectangle((mx - 125, my + 15, mx + 125, my + 165), radius=58, fill=cyan, outline=ink, width=10)
+                d.rounded_rectangle((mx - 58, my - 165, mx + 58, my - 45), radius=16, fill=gold, outline=ink, width=16)
+                d.ellipse((mx - 95, my - 20, mx - 25, my + 45), fill=white)
+            elif idx == 8:  # icon_crown: 5-point mythic gold crown with amethyst/cyan jewels
+                pts = [(mx - 180, my + 135), (mx - 195, my - 120), (mx - 85, my + 10), (mx, my - 170), (mx + 85, my + 10), (mx + 195, my - 120), (mx + 180, my + 135)]
+                d.polygon(pts, fill=gold, outline=ink)
+                d.polygon([(mx - 180, my + 60), (mx + 180, my + 60), (mx + 175, my + 135), (mx - 175, my + 135)], fill=gold_lo, outline=ink)
                 d.line(pts + [pts[0]], fill=ink, width=sw)
-                d.ellipse((mx - 34, my + 24, mx + 34, my + 92), fill=(56, 189, 248, 255), outline=ink, width=10)
-            elif idx == 9:  # icon_scroll
+                d.ellipse((mx - 36, my + 16, mx + 36, my + 88), fill=cyan, outline=ink, width=12)
+                d.ellipse((mx - 122, my + 24, mx - 68, my + 78), fill=amethyst, outline=ink, width=10)
+                d.ellipse((mx + 68, my + 24, mx + 122, my + 78), fill=crimson, outline=ink, width=10)
+            elif idx == 9:  # icon_scroll: rolled dojo scroll with royal-blue endcaps + crimson seal
                 d.rounded_rectangle((mx - 155, my - 150, mx + 155, my + 150), radius=30, fill=(254, 243, 199, 255), outline=ink, width=sw)
-                d.ellipse((mx - 55, my + 15, mx + 55, my + 125), fill=(239, 68, 68, 255), outline=ink, width=14)
-                d.line([(mx - 95, my - 70), (mx + 95, my - 70)], fill=ink, width=16)
-            elif idx == 10:  # icon_portal
-                d.ellipse((mx - 190, my - 190, mx + 190, my + 190), fill=(37, 99, 235, 255), outline=ink, width=sw)
-                d.ellipse((mx - 120, my - 120, mx + 120, my + 120), fill=(56, 189, 248, 255), outline=ink, width=14)
-                d.ellipse((mx - 55, my - 55, mx + 55, my + 55), fill=white)
-            else:  # icon_gear
+                d.rounded_rectangle((mx - 185, my - 170, mx + 185, my - 110), radius=24, fill=cyan_lo, outline=ink, width=14)
+                d.ellipse((mx - 58, my + 18, mx + 58, my + 134), fill=crimson, outline=ink, width=14)
+                d.line([(mx - 95, my - 65), (mx + 95, my - 65)], fill=ink, width=18)
+                d.line([(mx - 95, my - 10), (mx + 55, my - 10)], fill=ink, width=16)
+            elif idx == 10:  # icon_portal: swirling cyan/amethyst finisher vortex
+                d.ellipse((mx - 190, my - 190, mx + 190, my + 190), fill=cyan_lo, outline=ink, width=sw)
+                d.ellipse((mx - 140, my - 140, mx + 140, my + 140), fill=amethyst, outline=ink, width=14)
+                d.ellipse((mx - 90, my - 90, mx + 90, my + 90), fill=cyan, outline=ink, width=12)
+                d.ellipse((mx - 42, my - 42, mx + 42, my + 42), fill=white)
+            else:  # icon_gear: chamfered dark-indigo/titanium gear with cyan energy core
                 for k in range(6):
                     ang = k * math.pi / 3
                     gx, gy = mx + int(math.cos(ang) * 150), my + int(math.sin(ang) * 150)
-                    d.ellipse((gx - 50, gy - 50, gx + 50, gy + 50), fill=(148, 163, 184, 255), outline=ink, width=16)
-                d.ellipse((mx - 140, my - 140, mx + 140, my + 140), fill=(203, 213, 225, 255), outline=ink, width=sw)
-                d.ellipse((mx - 58, my - 58, mx + 58, my + 58), fill=(56, 189, 248, 255), outline=ink, width=14)
+                    d.ellipse((gx - 50, gy - 50, gx + 50, gy + 50), fill=(100, 116, 139, 255), outline=ink, width=16)
+                d.ellipse((mx - 145, my - 145, mx + 145, my + 145), fill=(203, 213, 225, 255), outline=ink, width=sw)
+                d.ellipse((mx - 68, my - 68, mx + 68, my + 68), fill=cyan, outline=ink, width=14)
+                d.ellipse((mx - 30, my - 30, mx + 10, my + 10), fill=white)
         out_img = canvas.resize((w, h), Image.Resampling.LANCZOS)
     else:
         fail(f"Unknown UI sheet recipe '{sheet}'.")

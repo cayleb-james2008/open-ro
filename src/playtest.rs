@@ -7985,6 +7985,9 @@ fn load_ui_slice_entries(project_dir: &Path) -> Vec<(String, Value)> {
         };
         let Some(obj) = doc.as_object() else { return };
         for (k, v) in obj {
+            if k == "sheet_source" || k.starts_with('_') || !v.is_object() {
+                continue;
+            }
             let key = match prefix {
                 Some(p) if !k.contains('/') => format!("{p}/{k}"),
                 _ => k.clone(),
