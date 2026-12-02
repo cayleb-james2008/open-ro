@@ -39,7 +39,7 @@ pub fn default_triposr_root() -> PathBuf {
 /// Bounded timeout for the local image-to-3D process.
 pub const MESH_TIMEOUT_SECS: u64 = 240;
 /// Bounded timeout for one headless Blender polish run.
-pub const POLISH_TIMEOUT_SECS: u64 = 300;
+pub const POLISH_TIMEOUT_SECS: u64 = 600;
 /// Default target span after scale normalisation (Roblox studs).
 pub const DEFAULT_TARGET_SPAN: f64 = 2.0;
 /// Default turntable angles.

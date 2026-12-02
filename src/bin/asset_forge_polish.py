@@ -25,6 +25,7 @@ from datetime import datetime, timezone
 
 import bmesh
 import bpy
+import numpy as np
 from mathutils import Euler, Vector
 
 # Roblox prop budget: 300-4000 triangles. TripoSR at --mc-resolution 256
@@ -343,18 +344,21 @@ def mesh_axis_ratio(objects):
         mesh = ev.to_mesh()
         if mesh is None:
             continue
-        mesh.calc_loop_triangles()
-        world = obj.matrix_world
-        for tri in mesh.loop_triangles:
-            a, b, c = [world @ mesh.vertices[i].co for i in tri.vertices]
-            n = (b - a).cross(c - a)
-            area = 0.5 * n.length
-            if area < 1e-10:
-                continue
-            n.normalize()
-            total_area += area
-            if max(abs(n.x), abs(n.y), abs(n.z)) > 0.98:
-                axis_area += area
+        n_poly = len(mesh.polygons)
+        if n_poly > 0:
+            mesh.transform(obj.matrix_world)
+            normals = np.empty(n_poly * 3, dtype=np.float64)
+            areas = np.empty(n_poly, dtype=np.float64)
+            mesh.polygons.foreach_get("normal", normals)
+            mesh.polygons.foreach_get("area", areas)
+            normals = normals.reshape((n_poly, 3))
+            valid = areas >= 1e-10
+            if np.any(valid):
+                a_v = areas[valid]
+                n_v = normals[valid]
+                max_comp = np.max(np.abs(n_v), axis=1)
+                total_area += float(np.sum(a_v))
+                axis_area += float(np.sum(a_v[max_comp > 0.98]))
         ev.to_mesh_clear()
     return axis_area / total_area if total_area > 1e-10 else 1.0
 
@@ -403,18 +407,17 @@ def protect_silhouette_group(obj):
             if others and min(fn.dot(n) for n in others) < 0.82:
                 curved.add(vert.index)
     if boundary or curved:
-        for index in boundary | curved:
-            group.add([index], 1.0, "REPLACE")
+        group.add(list(boundary | curved), 1.0, "REPLACE")
     bm.free()
     return len(boundary | curved)
 
 
 def smart_decimate(objects, target=SOTA_TARGET_TRIANGLES):
     """Silhouette-preserving collapse until the whole model fits the budget."""
-    protected = sum(protect_silhouette_group(o) for o in objects)
-    passes = 0
     before = tri_count(objects)
     ratio = min(1.0, target / float(max(before, 1)))
+    protected = sum(protect_silhouette_group(o) for o in objects) if ratio >= 0.5 else 0
+    passes = 0
     # v1.44.0: recompute the ratio from the CURRENT triangle count on every
     # pass. A dense SOTA mesh (600k+ tris) has an initial ratio below the old
     # 0.02 floor, which silently skipped decimation and broke the 10k budget.
@@ -1468,17 +1471,48 @@ def main():
     if abs(pre_rotate_x) > 1e-6:
         rot_mat = Euler((math.radians(pre_rotate_x), 0.0, 0.0), "XYZ").to_matrix().to_4x4()
         for o in objs:
-            bm_rot = bmesh.new()
-            bm_rot.from_mesh(o.data)
-            bm_rot.transform(rot_mat)
-            bm_rot.to_mesh(o.data)
-            bm_rot.free()
+            o.data.transform(rot_mat)
             o.data.update()
     axis_ratio = refuse_blockout(src, objs, kind)
     images_before = len(bpy.data.images)
     materials_before = len([m for m in bpy.data.materials if m.users > 0])
     colors_before = color_layer_counts(objs)
     tris_before = tri_count(objs)
+    if tris_before > 120_000:
+        for o in objs:
+            if not o.data.polygons:
+                continue
+            select_only([o])
+            has_surface_data = bool(o.data.uv_layers) or bool(o.data.color_attributes)
+            if not has_surface_data:
+                # Untextured 1M-3M+ marching-cubes / dual-contouring meshes stall DECIMATE(COLLAPSE)
+                # for >120s; C++ VOXEL remesh cuts 2.6M -> ~45k manifold tris in ~1s cleanly.
+                dim = max(max(o.dimensions), 1e-4)
+                mod = o.modifiers.new(name="ForgeFastVoxelPrePass", type="REMESH")
+                mod.mode = "VOXEL"
+                mod.voxel_size = dim / 110.0
+                mod.use_smooth_shade = False
+                try:
+                    bpy.ops.object.modifier_apply(modifier=mod.name)
+                    bm_tri = bmesh.new()
+                    bm_tri.from_mesh(o.data)
+                    bmesh.ops.triangulate(bm_tri, faces=bm_tri.faces[:])
+                    bm_tri.to_mesh(o.data)
+                    bm_tri.free()
+                    o.data.update()
+                    continue
+                except RuntimeError:
+                    if mod.name in o.modifiers:
+                        o.modifiers.remove(mod)
+            pre_ratio = max(0.01, min(1.0, 60000.0 / float(max(len(o.data.polygons), 1))))
+            mod = o.modifiers.new(name="ForgeFastPreDecimate", type="DECIMATE")
+            mod.decimate_type = "COLLAPSE"
+            mod.ratio = pre_ratio
+            mod.use_collapse_triangulate = True
+            try:
+                bpy.ops.object.modifier_apply(modifier=mod.name)
+            except RuntimeError:
+                o.modifiers.remove(mod)
     clean_stats = [clean_topology(o) for o in objs]
     non_manifold_before = sum(non_manifold_edges(o) for o in objs)
     holes_repaired = sum(repair_small_holes(o) for o in objs)
