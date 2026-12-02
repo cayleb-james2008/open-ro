@@ -45,7 +45,7 @@ fn role_block<'a>(src: &'a str, start: &str, end: &str) -> &'a str {
 /// The craft roles whose prompt block does not name the craft skill.
 fn roles_missing_craft_marker(src: &str) -> Vec<&'static str> {
     let roles: [(&'static str, &str); 3] = [
-        ("coordinator (Director)", role_block(src, "\"coordinator\" => concat!(", "\"verifier\" => concat!(")),
+        ("coordinator (Director)", role_block(src, "\"coordinator\" => concat!(", "\"verifier\" | \"tester\" | \"tester_2\" => concat!(")),
         ("art (Designer)", role_block(src, "\"art\" => concat!(", "\"audio\" => concat!(")),
         ("builder", role_block(src, "\"builder\" => concat!(", "_ => concat!(")),
     ];

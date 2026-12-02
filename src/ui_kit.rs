@@ -816,6 +816,22 @@ pub fn sheet_recipes() -> Vec<UiSheetRecipe> {
                 SheetItemSpec { name: "icon_gear", row: 2, col: 3, is_9slice: false, cutout_interior: false, target_size: [256, 256], prompt_desc: "sleek cool silver steel settings cogwheel with azure center hub, thick black comic ink outline" },
             ],
         },
+        UiSheetRecipe {
+            id: "anime_faces_sheet",
+            name: "Cel-Shaded Anime Face Decals Sheet (8 Expressive Character Faces)",
+            cols: 4,
+            rows: 2,
+            items: vec![
+                SheetItemSpec { name: "face_hero_determined", row: 0, col: 0, is_9slice: false, cutout_interior: true, target_size: [256, 256], prompt_desc: "determined shonen hero anime face decal with sapphire-cyan eyes, crisp white catchlights, sharp brows, and confident mouth" },
+                SheetItemSpec { name: "face_hero_smirk", row: 0, col: 1, is_9slice: false, cutout_interior: true, target_size: [256, 256], prompt_desc: "bold smirking anime warrior face decal with sky-blue gradient irises, angled brows, and playful grin" },
+                SheetItemSpec { name: "face_rival_fierce", row: 0, col: 2, is_9slice: false, cutout_interior: true, target_size: [256, 256], prompt_desc: "intense anime rival face decal with glowing electric-cyan narrowed eyes, furrowed brows, and battle scowl" },
+                SheetItemSpec { name: "face_rival_crimson", row: 0, col: 3, is_9slice: false, cutout_interior: true, target_size: [256, 256], prompt_desc: "crimson-eyed anime boss face decal with ruby-gold iris gradient, sharp lashes, and fierce smirk" },
+                SheetItemSpec { name: "face_merchant_cheerful", row: 1, col: 0, is_9slice: false, cutout_interior: true, target_size: [256, 256], prompt_desc: "cheerful anime shopkeeper face decal with bright emerald eyes, open smile, and subtle cheek blush" },
+                SheetItemSpec { name: "face_mage_calm", row: 1, col: 1, is_9slice: false, cutout_interior: true, target_size: [256, 256], prompt_desc: "calm mystical anime mage face decal with amethyst-violet luminous eyes and serene smile" },
+                SheetItemSpec { name: "face_crusader_gold", row: 1, col: 2, is_9slice: false, cutout_interior: true, target_size: [256, 256], prompt_desc: "celestial crusader anime face decal with radiant gold eyes, sharp heroic brows, and stoic mouth" },
+                SheetItemSpec { name: "face_shadow_glow", row: 1, col: 3, is_9slice: false, cutout_interior: true, target_size: [256, 256], prompt_desc: "shadow-slayer anime face decal with dark-masked lower shadow and glowing ice-cyan eyes" },
+            ],
+        },
     ]
 }
 
@@ -1689,9 +1705,43 @@ mod tests {
         assert_eq!(panels["ok"], true);
         assert_eq!(panels["sliced_count"], 8);
 
+        let faces = generate_ui_kit(
+            &proj,
+            &store,
+            None,
+            &json!({
+                "skin": "anime-crusader-cel",
+                "sheet": "anime_faces_sheet",
+                "procedural_fallback": true,
+            }),
+        )
+        .expect("procedural anime_faces_sheet");
+        assert_eq!(faces["ok"], true);
+        assert_eq!(faces["sliced_count"], 8);
+
+        let chrome = generate_ui_kit(
+            &proj,
+            &store,
+            None,
+            &json!({
+                "skin": "anime-crusader-cel",
+                "sheet": "chrome_sheet",
+                "procedural_fallback": true,
+            }),
+        )
+        .expect("procedural chrome_sheet");
+        assert_eq!(chrome["ok"], true);
+        assert_eq!(chrome["sliced_count"], 8);
+
         for rel in [
             "art/ui/anime-crusader-cel/icon_swords.png",
             "art/ui/anime-crusader-cel/modal_glass.png",
+            "art/ui/anime-crusader-cel/title_ribbon.png",
+            "art/ui/anime-crusader-cel/close_orb.png",
+            "art/ui/anime-crusader-cel/face_hero_determined.png",
+            "art/ui/anime-crusader-cel/face_rival_fierce.png",
+            "art/ui/anime-crusader-cel/face_merchant_cheerful.png",
+            "art/ui/anime-crusader-cel/face_shadow_glow.png",
         ] {
             let png_bytes = std::fs::read(proj.join(rel)).unwrap();
             let (w, h, has_alpha, rgba) =

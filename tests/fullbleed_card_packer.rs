@@ -291,11 +291,11 @@ fn card_borders_sheet_generates_7_sleek_edge_hugging_borders_and_packs_cleanly()
 
     // 1. Recipe & prompt checks across all visual skins
     let recipes = sheet_recipes();
-    assert_eq!(recipes.len(), 6, "expected 6 recipes including card_borders_sheet, panels_sheet, cartoon_icons_sheet");
+    assert_eq!(recipes.len(), 7, "expected 7 recipes including card_borders_sheet, panels_sheet, cartoon_icons_sheet, anime_faces_sheet");
     let borders = recipes.iter().find(|r| r.id == "card_borders_sheet").expect("card_borders_sheet");
     assert_eq!(borders.items.len(), 7);
     let presets = presets_json();
-    assert_eq!(presets["sheets"].as_array().unwrap().len(), 6);
+    assert_eq!(presets["sheets"].as_array().unwrap().len(), 7);
 
     for skin in visual_skins() {
         let prompt = build_ui_sheet_prompt(skin.id, "card_borders_sheet").unwrap();

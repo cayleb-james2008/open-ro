@@ -858,6 +858,11 @@ const MAX_OSS_SKILL_BYTES: u64 = 512 * 1024;
 /// does not contain `openro-quality/*`.
 const BUILTIN_QUALITY_SKILLS: &[(&str, &str, &str)] = &[
     (
+        "openro-quality/acx-monetization-and-pages/SKILL.md",
+        "acx-monetization-and-pages",
+        include_str!("../skills/openro-quality/acx-monetization-and-pages/SKILL.md"),
+    ),
+    (
         "openro-quality/anime-craft-bar/SKILL.md",
         "anime-craft-bar",
         include_str!("../skills/openro-quality/anime-craft-bar/SKILL.md"),

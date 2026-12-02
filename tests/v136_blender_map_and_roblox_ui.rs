@@ -176,7 +176,7 @@ fn pop_anime_skin_craft_rule_and_cartoon_icons_sheet() {
     let presets = presets_json();
     assert_eq!(presets["craft_rules"].as_array().unwrap().len(), 10);
     assert_eq!(presets["skins"].as_array().unwrap().len(), 8);
-    assert_eq!(presets["sheets"].as_array().unwrap().len(), 6);
+    assert_eq!(presets["sheets"].as_array().unwrap().len(), 7);
 }
 
 #[test]
@@ -337,6 +337,9 @@ fn build_map_kit_anime_crusader_sanctum_generates_all_models_and_floor() {
     .unwrap();
     std::fs::write(proj.join("src/shared/content/AssetIds.luau"), "return {}\n").unwrap();
 
+    let plaza_alias = openro_rs::mesh::map_kit_prop_specs("anime-crusader-plaza").expect("anime-crusader-plaza alias");
+    assert_eq!(plaza_alias.len(), 17);
+
     let res = build_map_kit(
         &dir,
         Some(&proj),
@@ -345,7 +348,7 @@ fn build_map_kit_anime_crusader_sanctum_generates_all_models_and_floor() {
     )
     .expect("build_map_kit anime-crusader-sanctum");
     assert_eq!(res["ok"], true);
-    assert_eq!(res["prop_count"], 9);
+    assert_eq!(res["prop_count"], 17);
     let expected_props = [
         "anime_torii_portal",
         "anime_pagoda_shrine",
@@ -356,6 +359,14 @@ fn build_map_kit_anime_crusader_sanctum_generates_all_models_and_floor() {
         "anime_hero_samurai",
         "anime_tower_citadel",
         "anime_vista_island",
+        "anime_star_plaza_center",
+        "anime_colonnade_arch",
+        "anime_spirit_brazier",
+        "anime_street_lamp",
+        "anime_spiky_hair_hero",
+        "anime_samurai_kabuto",
+        "anime_haori_cape",
+        "anime_spirit_katana",
     ];
     for prop in expected_props {
         let mesh_bytes = std::fs::read(proj.join(format!("assets/meshes/{prop}.mesh"))).unwrap();
@@ -369,6 +380,15 @@ fn build_map_kit_anime_crusader_sanctum_generates_all_models_and_floor() {
     for prop in expected_props {
         let tris = manifest[prop]["tris"].as_u64().unwrap_or(0);
         assert!(tris > 0 && tris <= 16_000, "{prop} tris out of budget: {tris}");
+    }
+    for acc in [
+        "anime_spiky_hair_hero",
+        "anime_samurai_kabuto",
+        "anime_haori_cape",
+        "anime_spirit_katana",
+    ] {
+        let tris = manifest[acc]["tris"].as_u64().unwrap_or(0);
+        assert!(tris > 0 && tris <= 4_000, "R15 accessory {acc} exceeds 4000 tris: {tris}");
     }
 
     // Verify anime_hero_samurai has clean grounded feet with NO wide base plinth disc under y <= 0.15

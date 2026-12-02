@@ -1377,25 +1377,25 @@ fn run_chatgpt_cli(
             Command::new(bin)
         }
     } else {
-        let py = custom_py
-            .map(PathBuf::from)
-            .or_else(crate::tool_adapters::resolve_shared_browser_python)
-            .ok_or_else(|| {
-                "Shared browser Python not found. Use 'gemini' or 'openai' provider, configure a custom image adapter, or install shared-browser.".to_string()
-            })?;
-        if !py.is_file() {
-            return Err(format!(
-                "Shared browser Python not found at {}. Use 'gemini' or 'openai' provider, or install shared-browser.",
-                py.display()
-            ));
-        }
         let driver = crate::tool_adapters::resolve_chatgpt_imagegen_bin().ok_or_else(|| {
-            "ChatGPT image driver (chatgpt-camoufox-imagegen) not found via OPENRO_CHATGPT_IMAGEGEN_BIN, $HOME/.agents/skills/chatgpt-image-gen, or PATH.".to_string()
+            "ChatGPT image driver (chatgpt-imagegen) not found via OPENRO_CHATGPT_IMAGEGEN_BIN, $HOME/.agents/skills/chatgpt-image-gen, or PATH.".to_string()
         })?;
         if !driver.is_file() {
             return Err(format!(
                 "ChatGPT image driver not found at {}.",
                 driver.display()
+            ));
+        }
+        let py = custom_py
+            .map(PathBuf::from)
+            .or_else(crate::tool_adapters::resolve_python3_bin)
+            .ok_or_else(|| {
+                "Python 3 runtime not found for chatgpt-imagegen. Install python3 or set OPENRO_SHARED_BROWSER_PY.".to_string()
+            })?;
+        if !py.is_file() {
+            return Err(format!(
+                "Python 3 runtime not found at {}.",
+                py.display()
             ));
         }
         let mut c = Command::new(py);
@@ -1430,7 +1430,7 @@ fn run_chatgpt_cli(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
-    let mut child = cmd.spawn().map_err(|e| format!("failed to launch chatgpt-camoufox-imagegen: {e}"))?;
+    let mut child = cmd.spawn().map_err(|e| format!("failed to launch chatgpt-imagegen: {e}"))?;
     let started = Instant::now();
     let hard_cap = Duration::from_secs(timeout_s.saturating_add(60));
     loop {

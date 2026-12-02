@@ -558,49 +558,163 @@ def _svg_chamfer_brackets(x, y, w, h, sz, fill, stroke):
     )
 
 
-def _svg_panel(uid, x, y, w, h, rx, top_col, bot_col, rim_col, accent_col, ink, halftone=False, gloss=True, brackets=True):
+def _svg_panel(uid, x, y, w, h, rx, top_col, bot_col, rim_col, accent_col, ink, fill_op=0.92, rim_w=2.5, gloss=True, hairline=False):
     defs = [
         f'<linearGradient id="g_{uid}" x1="0" y1="0" x2="0" y2="1">'
-        f'<stop offset="0%" stop-color="{top_col}"/><stop offset="100%" stop-color="{bot_col}"/></linearGradient>',
+        f'<stop offset="0%" stop-color="{top_col}" stop-opacity="{fill_op}"/>'
+        f'<stop offset="100%" stop-color="{bot_col}" stop-opacity="{fill_op}"/></linearGradient>',
         f'<linearGradient id="rim_{uid}" x1="0" y1="0" x2="1" y2="1">'
         f'<stop offset="0%" stop-color="{rim_col}"/><stop offset="50%" stop-color="{accent_col}"/><stop offset="100%" stop-color="{rim_col}"/></linearGradient>',
         f'<clipPath id="clip_{uid}"><rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{rx}" ry="{rx}"/></clipPath>',
     ]
-    if halftone:
-        defs.append(
-            f'<pattern id="ht_{uid}" width="16" height="16" patternUnits="userSpaceOnUse">'
-            f'<circle cx="4" cy="4" r="1.6" fill="#38BDF8" fill-opacity="0.11"/>'
-            f'<circle cx="12" cy="12" r="1.4" fill="#A855F7" fill-opacity="0.09"/></pattern>'
-        )
     body = [f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{rx}" ry="{rx}" fill="url(#g_{uid})"/>']
     inner = []
-    if halftone:
-        inner.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="url(#ht_{uid})"/>')
     if gloss:
         inner.append(
-            f'<path d="M {x} {y} L {x + w * 0.72:.1f} {y} L {x + w * 0.36:.1f} {y + h * 0.48:.1f} L {x} {y + h * 0.48:.1f} Z" '
-            f'fill="#FFFFFF" fill-opacity="0.12"/>'
+            f'<path d="M {x} {y} L {x + w * 0.78:.1f} {y} L {x + w * 0.44:.1f} {y + h * 0.44:.1f} L {x} {y + h * 0.44:.1f} Z" '
+            f'fill="#FFFFFF" fill-opacity="0.16"/>'
         )
         inner.append(
-            f'<rect x="{x + 14}" y="{y + 10}" width="{max(16, w - 28)}" height="{max(8, min(22, h * 0.18)):.1f}" '
-            f'rx="{max(4, rx // 2)}" fill="#FFFFFF" fill-opacity="0.18"/>'
+            f'<rect x="{x + 12}" y="{y + 6}" width="{max(16, w - 24)}" height="{max(5, min(14, h * 0.14)):.1f}" '
+            f'rx="{max(3, rx // 2)}" fill="#FFFFFF" fill-opacity="0.22"/>'
         )
     else:
         inner.append(
-            f'<rect x="{x + 18}" y="{y + 8}" width="{max(20, w - 36)}" height="4" rx="2" fill="#E0F2FE" fill-opacity="0.35"/>'
+            f'<rect x="{x + 16}" y="{y + 6}" width="{max(20, w - 32)}" height="3" rx="1.5" fill="#E0F2FE" fill-opacity="0.24"/>'
         )
     body.append(f'<g clip-path="url(#clip_{uid})">{"".join(inner)}</g>')
-    body.append(
-        f'<rect x="{x + 4}" y="{y + 4}" width="{w - 8}" height="{h - 8}" rx="{max(4, rx - 3)}" ry="{max(4, rx - 3)}" '
-        f'fill="none" stroke="url(#rim_{uid})" stroke-width="5"/>'
-    )
+    if hairline:
+        body.append(
+            f'<rect x="{x + 2}" y="{y + 2}" width="{w - 4}" height="{h - 4}" rx="{max(4, rx - 2)}" ry="{max(4, rx - 2)}" '
+            f'fill="none" stroke="{rim_col}" stroke-width="1.6" stroke-opacity="0.52"/>'
+        )
+    else:
+        body.append(
+            f'<rect x="{x + 2}" y="{y + 2}" width="{w - 4}" height="{h - 4}" rx="{max(4, rx - 2)}" ry="{max(4, rx - 2)}" '
+            f'fill="none" stroke="url(#rim_{uid})" stroke-width="{rim_w}"/>'
+        )
     body.append(
         f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{rx}" ry="{rx}" '
-        f'fill="none" stroke="{ink}" stroke-width="4.5"/>'
+        f'fill="none" stroke="{ink}" stroke-width="2.2"/>'
     )
-    if brackets:
-        body.append(_svg_chamfer_brackets(x + 10, y + 10, w - 20, h - 20, min(20, w // 14), accent_col, ink))
     return "".join(defs), "".join(body)
+
+
+def _svg_winged_ribbon(uid, cx, cy, cw, ch, ink):
+    """ACX sweeping diagonal winged crest banner (overhanging sharp left crest + tapering banner)."""
+    mx, my = cx + cw / 2.0, cy + ch / 2.0
+    x0, x1 = cx + 22, cx + cw - 22
+    y0, y1 = my - 64, my + 64
+    defs = [
+        f'<linearGradient id="rb_{uid}" x1="0" y1="0" x2="1" y2="0">'
+        f'<stop offset="0%" stop-color="#FEF08A"/><stop offset="52%" stop-color="#FACC15"/><stop offset="100%" stop-color="#38BDF8"/></linearGradient>',
+        f'<linearGradient id="cr_{uid}" x1="0" y1="0" x2="1" y2="1">'
+        f'<stop offset="0%" stop-color="#1E293B"/><stop offset="100%" stop-color="#05070B"/></linearGradient>',
+    ]
+    body = [
+        # Sweeping wing-tail banner tapering slightly rightward
+        f'<polygon points="{x0 + 58},{y0 + 18} {x1},{y0 + 6} {x1 - 24},{y1 - 8} {x0 + 46},{y1 - 12}" '
+        f'fill="url(#rb_{uid})" stroke="{ink}" stroke-width="5" stroke-linejoin="round"/>',
+        f'<polygon points="{x0 + 64},{y0 + 24} {x1 - 16},{y0 + 14} {x1 - 30},{my - 4} {x0 + 56},{my - 6}" '
+        f'fill="#FFFFFF" fill-opacity="0.28"/>',
+        # Left sharp diagonal wing crest finial + glowing diamond inlay
+        f'<polygon points="{x0},{my + 4} {x0 + 46},{y0 - 16} {x0 + 82},{y0 + 16} {x0 + 96},{my + 4} {x0 + 68},{y1 + 14} {x0 + 28},{y1 - 6}" '
+        f'fill="url(#cr_{uid})" stroke="#FACC15" stroke-width="3" stroke-linejoin="round"/>',
+        f'<polygon points="{x0 + 46},{my - 28} {x0 + 70},{my} {x0 + 46},{my + 28} {x0 + 22},{my}" '
+        f'fill="#38BDF8" stroke="{ink}" stroke-width="3"/>',
+    ]
+    return "".join(defs), "".join(body)
+
+
+def _svg_spirit_flame_close_orb(uid, omx, omy, ink):
+    """ACX glowing spirit-flame [X] orb with rising crimson-magenta & gold flame wisps."""
+    defs = [
+        f'<linearGradient id="fl_{uid}" x1="0" y1="1" x2="1" y2="0">'
+        f'<stop offset="0%" stop-color="#BE123C"/><stop offset="55%" stop-color="#F97316"/><stop offset="100%" stop-color="#FDE047"/></linearGradient>',
+        f'<radialGradient id="ob_{uid}" cx="38%" cy="32%" r="68%">'
+        f'<stop offset="0%" stop-color="#FB7185"/><stop offset="65%" stop-color="#E11D48"/><stop offset="100%" stop-color="#881337"/></radialGradient>',
+    ]
+    body = [
+        # Outer rising spirit flames (top/right/left licks)
+        f'<path d="M {omx - 122} {omy + 12} C {omx - 134} {omy - 64} {omx - 74} {omy - 140} {omx - 26} {omy - 154} '
+        f'C {omx - 42} {omy - 110} {omx - 12} {omy - 124} {omx + 14} {omy - 166} '
+        f'C {omx + 30} {omy - 116} {omx + 68} {omy - 142} {omx + 92} {omy - 160} '
+        f'C {omx + 104} {omy - 96} {omx + 136} {omy - 54} {omx + 120} {omy + 16} '
+        f'A 122 122 0 1 1 {omx - 122} {omy + 12} Z" fill="url(#fl_{uid})" fill-opacity="0.88" stroke="{ink}" stroke-width="6" stroke-linejoin="round"/>',
+        # Inner bright orb
+        f'<circle cx="{omx}" cy="{omy}" r="96" fill="url(#ob_{uid})" stroke="{ink}" stroke-width="6"/>',
+        f'<circle cx="{omx}" cy="{omy}" r="86" fill="none" stroke="#FDE047" stroke-width="2.5" stroke-opacity="0.85"/>',
+        f'<path d="M {omx - 66} {omy - 32} A 76 76 0 0 1 {omx + 66} {omy - 32} Z" fill="#FFFFFF" fill-opacity="0.34"/>',
+        # Crisp bold [X] glyph
+        f'<line x1="{omx - 36}" y1="{omy - 36}" x2="{omx + 36}" y2="{omy + 36}" stroke="{ink}" stroke-width="24" stroke-linecap="round"/>',
+        f'<line x1="{omx + 36}" y1="{omy - 36}" x2="{omx - 36}" y2="{omy + 36}" stroke="{ink}" stroke-width="24" stroke-linecap="round"/>',
+        f'<line x1="{omx - 36}" y1="{omy - 36}" x2="{omx + 36}" y2="{omy + 36}" stroke="#FFFFFF" stroke-width="14" stroke-linecap="round"/>',
+        f'<line x1="{omx + 36}" y1="{omy - 36}" x2="{omx - 36}" y2="{omy + 36}" stroke="#FFFFFF" stroke-width="14" stroke-linecap="round"/>',
+    ]
+    return "".join(defs), "".join(body)
+
+
+def _svg_anime_face_cell(idx, cx, cy, cw, ch):
+    """Expressive cel-shaded Roblox anime Decal face on native transparent alpha (256x256 cell)."""
+    mx, my = cx + cw / 2.0, cy + ch / 2.0
+    ink = "#05070B"
+    # (name_idx, iris_top, iris_bot, brow_tilt, pupil_scale, mouth_kind, mask_lower)
+    specs = [
+        ("#38BDF8", "#1D4ED8", -12, 1.0, "determined", False),  # 0: face_hero_determined
+        ("#60A5FA", "#1E40AF", -8,  0.95, "smirk",     False),  # 1: face_hero_smirk
+        ("#22D3EE", "#0E7490", -18, 0.80, "scowl",     False),  # 2: face_rival_fierce
+        ("#FB7185", "#9F1239", -16, 0.85, "smirk",     False),  # 3: face_rival_crimson
+        ("#34D399", "#047857", 8,   1.05, "cheerful",  False),  # 4: face_merchant_cheerful
+        ("#C084FC", "#6B21A8", 4,   0.98, "serene",    False),  # 5: face_mage_calm
+        ("#FDE047", "#B45309", -10, 0.90, "determined", False), # 6: face_crusader_gold
+        ("#38BDF8", "#0284C7", -18, 0.72, "scowl",     True),   # 7: face_shadow_glow
+    ]
+    ir_hi, ir_lo, brow_tilt, p_sc, mouth_kind, mask_lower = specs[idx % len(specs)]
+    defs = [
+        f'<linearGradient id="fi_{idx}" x1="0" y1="0" x2="0" y2="1">'
+        f'<stop offset="0%" stop-color="{ir_lo}"/><stop offset="55%" stop-color="{ir_hi}"/><stop offset="100%" stop-color="#E0F2FE"/></linearGradient>',
+    ]
+    g = [f'<g transform="translate({mx:.1f},{my:.1f})">']
+    for side in (-1, 1):
+        ex = side * 46
+        ey = -10
+        # Eyebrow
+        bx0, by0 = ex - side * 24, ey - 36 + (brow_tilt * 0.45 if side < 0 else brow_tilt * 0.45)
+        bx1, by1 = ex + side * 24, ey - 36 - (brow_tilt * 0.45)
+        g.append(f'<path d="M {bx0:.1f} {by0:.1f} Q {ex:.1f} {ey - 44:.1f} {bx1:.1f} {by1:.1f}" fill="none" stroke="{ink}" stroke-width="7.5" stroke-linecap="round"/>')
+        # Eye sclera + upper shadow + thick anime upper lash
+        g.append(f'<ellipse cx="{ex}" cy="{ey}" rx="23" ry="26" fill="#FFFFFF" stroke="{ink}" stroke-width="3"/>')
+        g.append(f'<path d="M {ex - 23} {ey - 6} A 23 26 0 0 1 {ex + 23} {ey - 6} L {ex + 23} {ey - 2} L {ex - 23} {ey - 2} Z" fill="#CBD5E1" fill-opacity="0.55"/>')
+        # Gradient iris + pupil + highlight catchlights
+        g.append(f'<ellipse cx="{ex - side * 2}" cy="{ey + 2}" rx="15" ry="21" fill="url(#fi_{idx})" stroke="{ink}" stroke-width="2.6"/>')
+        pr = 7.5 * p_sc
+        g.append(f'<ellipse cx="{ex - side * 2}" cy="{ey + 3}" rx="{pr:.1f}" ry="{pr * 1.2:.1f}" fill="{ink}"/>')
+        g.append(f'<circle cx="{ex - side * 2 - 6}" cy="{ey - 8}" r="5.5" fill="#FFFFFF"/>')
+        g.append(f'<circle cx="{ex - side * 2 + 6}" cy="{ey + 10}" r="2.8" fill="#FFFFFF" fill-opacity="0.9"/>')
+        # Thick upper eyelash sweep
+        g.append(
+            f'<path d="M {ex - side * 26} {ey - 6} Q {ex} {ey - 33} {ex + side * 27} {ey - 10}" '
+            f'fill="none" stroke="{ink}" stroke-width="8.5" stroke-linecap="round"/>'
+        )
+    # Subtle anime nose shadow
+    g.append(f'<polygon points="-2,26 5,32 -1,35" fill="#475569" fill-opacity="0.55"/>')
+    if mask_lower:
+        g.append(f'<path d="M -68 38 Q 0 26 68 38 L 58 88 Q 0 100 -58 88 Z" fill="#0F172A" stroke="{ink}" stroke-width="5" stroke-linejoin="round"/>')
+        g.append('<path d="M -38 56 L 38 56" stroke="#38BDF8" stroke-width="3" stroke-opacity="0.65" stroke-linecap="round"/>')
+    elif mouth_kind == "smirk":
+        g.append(f'<path d="M -20 58 Q 4 64 26 48" fill="none" stroke="{ink}" stroke-width="5.5" stroke-linecap="round"/>')
+    elif mouth_kind == "scowl":
+        g.append(f'<path d="M -22 60 Q 0 48 22 60" fill="none" stroke="{ink}" stroke-width="5.5" stroke-linecap="round"/>')
+    elif mouth_kind == "cheerful":
+        g.append(f'<path d="M -24 50 Q 0 54 24 50 Q 18 76 0 76 Q -18 76 -24 50 Z" fill="#FB7185" stroke="{ink}" stroke-width="4.5" stroke-linejoin="round"/>')
+        g.append('<path d="M -18 52 L 18 52 L 14 58 L -14 58 Z" fill="#FFFFFF"/>')
+    elif mouth_kind == "serene":
+        g.append(f'<path d="M -16 54 Q 0 62 16 54" fill="none" stroke="{ink}" stroke-width="4.5" stroke-linecap="round"/>')
+    else:  # determined
+        g.append(f'<path d="M -20 56 Q 0 52 20 56" fill="none" stroke="{ink}" stroke-width="5.5" stroke-linecap="round"/>')
+        g.append('<line x1="-10" y1="64" x2="10" y2="64" stroke="#475569" stroke-width="2.5" stroke-linecap="round"/>')
+    g.append("</g>")
+    return "".join(defs), "".join(g)
 
 
 def _svg_icon_cell(idx, cx, cy, cw, ch, variant="cartoon"):
@@ -647,27 +761,27 @@ def _svg_icon_cell(idx, cx, cy, cw, ch, variant="cartoon"):
             g.append(f'<rect x="42" y="64" width="66" height="22" rx="8" transform="rotate(-45 75 75)" fill="#38BDF8" stroke="{ink}" stroke-width="10"/>')
             g.append(f'<circle cx="0" cy="-16" r="26" fill="#F43F5E" stroke="{ink}" stroke-width="11"/>')
             g.append('<circle cx="-6" cy="-22" r="9" fill="#FFFFFF" fill-opacity="0.75"/>')
-        elif idx == 3:  # icon_shop: crimson/gold striped awning over glowing indigo stall
-            g.append(f'<rect x="-126" y="-26" width="252" height="162" rx="28" fill="#141933" stroke="{ink}" stroke-width="15"/>')
-            g.append(f'<rect x="-92" y="18" width="184" height="86" rx="16" fill="#38BDF8" stroke="{ink}" stroke-width="10"/>')
-            g.append('<path d="M -78 30 L 18 30 L -32 92 L -78 92 Z" fill="#E0F2FE" fill-opacity="0.45"/>')
-            g.append(f'<polygon points="-152,-26 -104,-138 104,-138 152,-26" fill="#FACC15" stroke="{ink}" stroke-width="15" stroke-linejoin="round"/>')
-            for sx in (-104, -34, 36):
-                g.append(f'<polygon points="{sx},-138 {sx + 38},-138 {sx + 52},-26 {sx - 10},-26" fill="#F43F5E" stroke="{ink}" stroke-width="8" stroke-linejoin="round"/>')
-            g.append(f'<circle cx="102" cy="96" r="42" fill="#FACC15" stroke="{ink}" stroke-width="11"/>')
-            g.append(f'<polygon points="102,72 120,96 102,120 84,96" fill="#FEF9C3" stroke="{ink}" stroke-width="5"/>')
-        elif idx == 4:  # icon_coin: embossed mythic gold coin w/ diamond core
-            defs.append('<radialGradient id="cn_g" cx="35%" cy="30%" r="70%"><stop offset="0%" stop-color="#FEF08A"/><stop offset="55%" stop-color="#FACC15"/><stop offset="100%" stop-color="#CA8A04"/></radialGradient>')
-            g.append(f'<circle cx="0" cy="0" r="144" fill="#B45309" stroke="{ink}" stroke-width="16"/>')
-            g.append(f'<circle cx="0" cy="-6" r="118" fill="url(#cn_g)" stroke="{ink}" stroke-width="11"/>')
-            g.append(f'<polygon points="0,-78 56,-6 0,66 -56,-6" fill="#FFFBEB" stroke="{ink}" stroke-width="10" stroke-linejoin="round"/>')
-            g.append('<path d="M -88 -74 C -44 -116 44 -116 88 -74" fill="none" stroke="#FFFFFF" stroke-width="12" stroke-linecap="round" stroke-opacity="0.7"/>')
-        elif idx == 5:  # icon_gem: faceted crimson/cyan crystal gem
-            defs.append('<linearGradient id="gm_g" x1="0" y1="-1" x2="0" y2="1"><stop offset="0%" stop-color="#FB7185"/><stop offset="50%" stop-color="#F43F5E"/><stop offset="100%" stop-color="#9F1239"/></linearGradient>')
-            g.append(f'<polygon points="-92,-126 92,-126 156,-22 0,152 -156,-22" fill="url(#gm_g)" stroke="{ink}" stroke-width="16" stroke-linejoin="round"/>')
-            g.append(f'<polygon points="-92,-126 92,-126 112,-22 -112,-22" fill="#FDA4AF" fill-opacity="0.45" stroke="{ink}" stroke-width="8"/>')
-            g.append('<polygon points="-66,-110 26,-110 8,-36 -82,-36" fill="#FFFFFF" fill-opacity="0.78"/>')
-            g.append(f'<polygon points="-112,-22 112,-22 0,152" fill="#BE123C" fill-opacity="0.5" stroke="{ink}" stroke-width="7"/>')
+        elif idx == 3:  # icon_shop: ACX pink-crimson woven shopping basket w/ handles
+            defs.append('<linearGradient id="sp_b" x1="0" y1="-1" x2="0" y2="1"><stop offset="0%" stop-color="#FB7185"/><stop offset="60%" stop-color="#E11D48"/><stop offset="100%" stop-color="#881337"/></linearGradient>')
+            g.append(f'<path d="M -92 -38 L -42 -136 M 92 -38 L 42 -136" fill="none" stroke="{ink}" stroke-width="28" stroke-linecap="round"/>')
+            g.append('<path d="M -92 -38 L -42 -136 M 92 -38 L 42 -136" fill="none" stroke="#F8FAFC" stroke-width="14" stroke-linecap="round"/>')
+            g.append(f'<polygon points="-142,-36 142,-36 112,126 -112,126" fill="url(#sp_b)" stroke="{ink}" stroke-width="16" stroke-linejoin="round"/>')
+            g.append(f'<rect x="-158" y="-56" width="316" height="44" rx="18" fill="#FDA4AF" stroke="{ink}" stroke-width="14"/>')
+            for bx in (-66, 0, 66):
+                g.append(f'<line x1="{bx}" y1="12" x2="{int(bx * 0.84)}" y2="96" stroke="#881337" stroke-width="16" stroke-linecap="round"/>')
+            g.append('<rect x="-132" y="-46" width="164" height="14" rx="7" fill="#FFFFFF" fill-opacity="0.55"/>')
+        elif idx == 4:  # icon_coin: ACX stacked gleaming gold ingot bars
+            defs.append('<linearGradient id="ig_t" x1="0" y1="-1" x2="1" y2="1"><stop offset="0%" stop-color="#FEF9C3"/><stop offset="55%" stop-color="#FACC15"/><stop offset="100%" stop-color="#CA8A04"/></linearGradient>')
+            for gx, gy in [(-56, 36), (56, 36), (0, -34)]:
+                g.append(f'<polygon points="{gx - 88},{gy + 42} {gx + 88},{gy + 42} {gx + 68},{gy - 22} {gx - 68},{gy - 22}" fill="url(#ig_t)" stroke="{ink}" stroke-width="14" stroke-linejoin="round"/>')
+                g.append(f'<polygon points="{gx - 62},{gy - 16} {gx + 62},{gy - 16} {gx + 48},{gy - 48} {gx - 48},{gy - 48}" fill="#FEF08A" stroke="{ink}" stroke-width="12" stroke-linejoin="round"/>')
+                g.append(f'<line x1="{gx - 40}" y1="{gy - 32}" x2="{gx + 40}" y2="{gy - 32}" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round" stroke-opacity="0.75"/>')
+        elif idx == 5:  # icon_gem: ACX faceted amethyst-cyan-magenta star crystal gem
+            defs.append('<linearGradient id="gm_g" x1="-1" y1="-1" x2="1" y2="1"><stop offset="0%" stop-color="#67E8F9"/><stop offset="50%" stop-color="#A855F7"/><stop offset="100%" stop-color="#EC4899"/></linearGradient>')
+            g.append(f'<polygon points="-86,-134 86,-134 154,-24 0,152 -154,-24" fill="url(#gm_g)" stroke="{ink}" stroke-width="16" stroke-linejoin="round"/>')
+            g.append(f'<polygon points="-86,-134 86,-134 110,-24 -110,-24" fill="#E0F2FE" fill-opacity="0.42" stroke="{ink}" stroke-width="8"/>')
+            g.append('<polygon points="-64,-116 24,-116 8,-36 -80,-36" fill="#FFFFFF" fill-opacity="0.82"/>')
+            g.append(f'<polygon points="-110,-24 110,-24 0,152" fill="#4C1D95" fill-opacity="0.42" stroke="{ink}" stroke-width="7"/>')
         elif idx == 6:  # icon_clover: faceted emerald-cyan lucky star-crest (no blob circles)
             defs.append('<linearGradient id="cl_g" x1="-1" y1="-1" x2="1" y2="1"><stop offset="0%" stop-color="#34D399"/><stop offset="60%" stop-color="#10B981"/><stop offset="100%" stop-color="#047857"/></linearGradient>')
             g.append(f'<path d="M 0 -158 L 44 -44 L 158 0 L 44 44 L 0 158 L -44 44 L -158 0 L -44 -44 Z" fill="url(#cl_g)" stroke="{ink}" stroke-width="16" stroke-linejoin="round"/>')
@@ -766,42 +880,42 @@ def _svg_icon_cell(idx, cx, cy, cw, ch, variant="cartoon"):
 def _svg_hollow_frame(idx, cx, cy, cw, ch, is_card_border=False):
     ink = "#05070B"
     tiers = [
-        ("#CBD5E1", "#475569", "#F1F5F9"),  # common
-        ("#34D399", "#047857", "#A7F3D0"),  # uncommon
-        ("#38BDF8", "#1D4ED8", "#BAE6FD"),  # rare
-        ("#C084FC", "#6B21A8", "#E9D5FF"),  # epic
-        ("#FACC15", "#B45309", "#FEF08A"),  # legendary
-        ("#22D3EE", "#E11D48", "#FACC15"),  # mythic
-        ("#FEF3C7", "#CA8A04", "#FFFFFF"),  # legacy
+        ("#CBD5E1", "#64748B", "#F8FAFC"),  # common steel-silver
+        ("#4ADE80", "#16A34A", "#DCFCE7"),  # uncommon emerald
+        ("#38BDF8", "#2563EB", "#E0F2FE"),  # rare sky-blue
+        ("#C084FC", "#7E22CE", "#F3E8FF"),  # epic vivid-violet
+        ("#FDE047", "#CA8A04", "#FEF9C3"),  # legendary radiant-gold
+        ("#22D3EE", "#EC4899", "#FDE047"),  # mythic prismatic cyan-magenta-gold
+        ("#FB7185", "#B45309", "#FEF08A"),  # legacy crimson-gold
     ]
     hi, lo, glint = tiers[idx % len(tiers)]
-    pad_x = 24 if is_card_border else 44
-    pad_y = 24 if is_card_border else 40
+    pad_x = 24 if is_card_border else 42
+    pad_y = 24 if is_card_border else 38
     fx0, fy0 = cx + pad_x, cy + pad_y
     fw, fh = cw - 2 * pad_x, ch - 2 * pad_y
-    # Keep border thickness cleanly <=17px on card_borders_sheet so >=88% transparent window holds.
-    sw = 11 if is_card_border else 24
-    rx = 22 if is_card_border else 30
-    ink_sw = sw + 5 if is_card_border else sw + 8
+    # Razor-thin luminous glowing ACX border frames keeping >=89% transparent center for ViewportFrame cards
+    sw = 8 if is_card_border else 12
+    rx = 18 if is_card_border else 24
+    ink_sw = sw + 4
     defs = [
         f'<linearGradient id="fr_{idx}" x1="0" y1="0" x2="1" y2="1">'
-        f'<stop offset="0%" stop-color="{hi}"/><stop offset="50%" stop-color="{lo}"/><stop offset="100%" stop-color="{hi}"/></linearGradient>',
+        f'<stop offset="0%" stop-color="{hi}"/><stop offset="50%" stop-color="{lo}"/><stop offset="100%" stop-color="{glint}"/></linearGradient>',
     ]
     body = [
         f'<rect x="{fx0}" y="{fy0}" width="{fw}" height="{fh}" rx="{rx}" ry="{rx}" fill="none" stroke="{ink}" stroke-width="{ink_sw}"/>',
         f'<rect x="{fx0}" y="{fy0}" width="{fw}" height="{fh}" rx="{rx}" ry="{rx}" fill="none" stroke="url(#fr_{idx})" stroke-width="{sw}"/>',
-        f'<rect x="{fx0 + 2}" y="{fy0 + 2}" width="{fw - 4}" height="{fh - 4}" rx="{max(8, rx - 3)}" ry="{max(8, rx - 3)}" fill="none" stroke="{glint}" stroke-width="2.5" stroke-opacity="0.85"/>',
+        f'<rect x="{fx0 + 1.5}" y="{fy0 + 1.5}" width="{fw - 3}" height="{fh - 3}" rx="{max(6, rx - 2)}" ry="{max(6, rx - 2)}" fill="none" stroke="{glint}" stroke-width="1.8" stroke-opacity="0.9"/>',
     ]
-    if idx >= 2:
-        bsz = (16 + idx * 2) if is_card_border else (24 + idx * 2)
+    if idx >= 3:
+        bsz = (14 + idx * 1.5) if is_card_border else (18 + idx * 2)
         body.append(_svg_chamfer_brackets(fx0 - 1, fy0 - 1, fw + 2, fh + 2, bsz, hi, ink))
     if idx >= 4:
         mx = cx + cw / 2.0
-        cw_c = 28 if is_card_border else 42
-        ch_c = 12 if is_card_border else 18
+        cw_c = 22 if is_card_border else 32
+        ch_c = 9 if is_card_border else 14
         body.append(
-            f'<polygon points="{mx - cw_c},{fy0 + 2} {mx},{fy0 - ch_c} {mx + cw_c},{fy0 + 2} {mx},{fy0 + ch_c}" '
-            f'fill="{glint}" stroke="{ink}" stroke-width="4" stroke-linejoin="round"/>'
+            f'<polygon points="{mx - cw_c},{fy0 + 1} {mx},{fy0 - ch_c} {mx + cw_c},{fy0 + 1} {mx},{fy0 + ch_c}" '
+            f'fill="{glint}" stroke="{ink}" stroke-width="3" stroke-linejoin="round"/>'
         )
     return "".join(defs), "".join(body)
 
@@ -816,63 +930,54 @@ def build_svg_sheet(sheet, pal):
     if sheet == "panels_sheet":
         w, h, cols, rows = 2048, 1024, 4, 2
         cw, ch = w // cols, h // rows
-        # 8 panels fitting cleanly inside 512x512 cells with >=24px margin & >=0.75 opaque ratio
+        # (0,0) modal_glass: obsidian glass + razor-thin 2.5px luminous cyan-sapphire outer rim (zero dot-matrix)
+        ds, bs = _svg_panel("p0", (cw - 456) // 2, (ch - 310) // 2, 456, 310, 22, "#07080D", "#0C0F1A", "#67E8F9", "#2563EB", ink, fill_op=0.92, rim_w=2.5, gloss=False)
+        all_defs.append(ds); all_body.append(bs)
+        # (1,0) title_ribbon: ACX sweeping diagonal winged crest banner
+        ds, bs = _svg_winged_ribbon("p1", cw, 0, cw, ch, ink)
+        all_defs.append(ds); all_body.append(bs)
+        # (2,0) tab_active, (3,0) tab_inactive, (0,1) btn_emerald, (1,1) btn_gold, (2,1) dock_tile, (3,1) inspector_card
         specs = [
-            ("modal_glass", 0, 0, 448, 300, 28, "#141933", "#0D1022", "#38BDF8", "#2563EB", True, False, True),
-            ("title_ribbon", 1, 0, 448, 160, 26, "#2563EB", "#141933", "#FACC15", "#38BDF8", False, True, True),
-            ("tab_active", 2, 0, 432, 180, 22, "#FACC15", "#CA8A04", "#FEF08A", "#FACC15", False, True, False),
-            ("tab_inactive", 3, 0, 432, 180, 22, "#1E293B", "#0F172A", "#64748B", "#38BDF8", False, False, False),
-            ("btn_emerald", 0, 1, 440, 184, 28, "#38BDF8", "#1D4ED8", "#BAE6FD", "#38BDF8", False, True, False),
-            ("btn_gold", 1, 1, 440, 184, 28, "#FACC15", "#B45309", "#FEF08A", "#FACC15", False, True, False),
-            ("dock_tile", 2, 1, 376, 376, 36, "#141933", "#0D1022", "#38BDF8", "#A855F7", True, True, True),
-            ("inspector_card", 3, 1, 432, 340, 26, "#141933", "#0D1022", "#A855F7", "#38BDF8", True, False, True),
+            (2, 0, 432, 176, 20, "#60A5FA", "#2563EB", "#E0F2FE", "#38BDF8", 0.96, 2.4, True, False),
+            (3, 0, 432, 176, 20, "#0E111B", "#090B12", "#E2E8F0", "#64748B", 0.90, 1.6, False, True),
+            (0, 1, 444, 184, 24, "#4ADE80", "#16A34A", "#DCFCE7", "#22C55E", 0.98, 2.5, True, False),
+            (1, 1, 444, 184, 24, "#FDE047", "#CA8A04", "#FEF9C3", "#FACC15", 0.98, 2.5, True, False),
+            (2, 1, 384, 384, 26, "#0A0D16", "#070910", "#38BDF8", "#A855F7", 0.92, 2.5, False, False),
+            (3, 1, 440, 344, 20, "#0F121D", "#090C14", "#94A3B8", "#38BDF8", 0.92, 1.6, False, True),
         ]
-        for idx, (_nm, col, row, bw, bh, rx, top_c, bot_c, rim_c, acc_c, ht, gl, brk) in enumerate(specs):
+        for idx, (col, row, bw, bh, rx, top_c, bot_c, rim_c, acc_c, fop, rw, gl, hl) in enumerate(specs, start=2):
             px = col * cw + (cw - bw) // 2
             py = row * ch + (ch - bh) // 2
-            d_s, b_s = _svg_panel(f"p{idx}", px, py, bw, bh, rx, top_c, bot_c, rim_c, acc_c, ink, halftone=ht, gloss=gl, brackets=brk)
+            d_s, b_s = _svg_panel(f"p{idx}", px, py, bw, bh, rx, top_c, bot_c, rim_c, acc_c, ink, fill_op=fop, rim_w=rw, gloss=gl, hairline=hl)
             all_defs.append(d_s)
             all_body.append(b_s)
     elif sheet == "chrome_sheet":
         w, h, cols, rows = 2048, 1024, 4, 2
         cw, ch = w // cols, h // rows
-        # (0,0) modal_panel
-        d_s, b_s = _svg_panel("c0", 32, 96, cw - 64, ch - 192, 28, "#141933", "#0D1022", rim, accent, ink, halftone=True, gloss=False, brackets=True)
+        # (0,0) modal_panel: sleek dark obsidian glass w/ razor-thin cyan-sapphire rim
+        d_s, b_s = _svg_panel("c0", 30, 92, cw - 60, ch - 184, 22, "#07080D", "#0C0F1A", "#67E8F9", rim, ink, fill_op=0.92, rim_w=2.5, gloss=False)
         all_defs.append(d_s); all_body.append(b_s)
         # (1,0) header_crest
-        mx, my = cw + cw / 2.0, ch / 2.0
-        all_defs.append(f'<linearGradient id="hc_g" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#38BDF8"/><stop offset="100%" stop-color="#2563EB"/></linearGradient>')
-        all_body.append(
-            f'<polygon points="{mx - 190},{my + 14} {mx - 126},{my - 68} {mx},{my - 102} {mx + 126},{my - 68} {mx + 190},{my + 14} {mx + 136},{my + 74} {mx - 136},{my + 74}" '
-            f'fill="url(#hc_g)" stroke="{ink}" stroke-width="6" stroke-linejoin="round"/>'
-            f'<polygon points="{mx},{my - 54} {mx + 38},{my} {mx},{my + 54} {mx - 38},{my}" fill="#FACC15" stroke="{ink}" stroke-width="5"/>'
-        )
+        ds, bs = _svg_winged_ribbon("c1", cw, 0, cw, ch, ink)
+        all_defs.append(ds); all_body.append(bs)
         # (2,0) btn_primary, (3,0) btn_secondary, (0,1) btn_danger
-        for idx, (col, row, bw, bh, t_c, b_c, r_c, a_c) in enumerate([
-            (2, 0, 424, 176, "#38BDF8", "#2563EB", "#BAE6FD", "#FACC15"),
-            (3, 0, 424, 176, "#1E2647", "#0D1022", "#64748B", "#38BDF8"),
-            (0, 1, 424, 176, "#F43F5E", danger, "#FECDD3", "#F43F5E"),
+        for idx, (col, row, bw, bh, t_c, b_c, r_c, a_c, gl, hl) in enumerate([
+            (2, 0, 428, 176, "#4ADE80", "#16A34A", "#DCFCE7", "#22C55E", True, False),
+            (3, 0, 428, 176, "#0E111B", "#080A10", "#CBD5E1", "#64748B", False, True),
+            (0, 1, 428, 176, "#FB7185", danger, "#FECDD3", "#F43F5E", True, False),
         ]):
             px = col * cw + (cw - bw) // 2
             py = row * ch + (ch - bh) // 2
-            ds, bs = _svg_panel(f"cb{idx}", px, py, bw, bh, 26, t_c, b_c, r_c, a_c, ink, halftone=False, gloss=True, brackets=False)
+            ds, bs = _svg_panel(f"cb{idx}", px, py, bw, bh, 22, t_c, b_c, r_c, a_c, ink, fill_op=0.95, rim_w=2.4, gloss=gl, hairline=hl)
             all_defs.append(ds); all_body.append(bs)
-        # (1,1) close_orb
+        # (1,1) close_orb: ACX glowing spirit-flame [X] orb
         omx, omy = cw + cw / 2.0, ch + ch / 2.0
-        all_defs.append(f'<linearGradient id="orb_g" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FB7185"/><stop offset="100%" stop-color="#BE123C"/></linearGradient>')
-        all_body.append(
-            f'<circle cx="{omx}" cy="{omy}" r="126" fill="url(#orb_g)" stroke="{ink}" stroke-width="10"/>'
-            f'<circle cx="{omx}" cy="{omy}" r="110" fill="none" stroke="#FECDD3" stroke-width="5" stroke-opacity="0.85"/>'
-            f'<path d="M {omx - 84} {omy - 40} A 96 96 0 0 1 {omx + 84} {omy - 40} Z" fill="#FFFFFF" fill-opacity="0.3"/>'
-            f'<line x1="{omx - 46}" y1="{omy - 46}" x2="{omx + 46}" y2="{omy + 46}" stroke="{ink}" stroke-width="28" stroke-linecap="round"/>'
-            f'<line x1="{omx + 46}" y1="{omy - 46}" x2="{omx - 46}" y2="{omy + 46}" stroke="{ink}" stroke-width="28" stroke-linecap="round"/>'
-            f'<line x1="{omx - 46}" y1="{omy - 46}" x2="{omx + 46}" y2="{omy + 46}" stroke="#F8FAFC" stroke-width="16" stroke-linecap="round"/>'
-            f'<line x1="{omx + 46}" y1="{omy - 46}" x2="{omx - 46}" y2="{omy + 46}" stroke="#F8FAFC" stroke-width="16" stroke-linecap="round"/>'
-        )
-        # (2,1) progress_track, (3,1) progress_fill
-        ds, bs = _svg_panel("pt0", 2 * cw + 36, ch + 186, cw - 72, 140, 24, "#0B1020", "#05070B", "#334155", "#38BDF8", ink, halftone=False, gloss=False, brackets=False)
+        ds, bs = _svg_spirit_flame_close_orb("co0", omx, omy + 16, ink)
         all_defs.append(ds); all_body.append(bs)
-        ds, bs = _svg_panel("pf0", 3 * cw + 42, ch + 194, cw - 84, 124, 22, "#38BDF8", "#2563EB", "#E0F2FE", "#FACC15", ink, halftone=False, gloss=True, brackets=False)
+        # (2,1) progress_track (razor-thin dark bar), (3,1) progress_fill (sleek emerald-to-cyan gradient)
+        ds, bs = _svg_panel("pt0", 2 * cw + 34, ch + 214, cw - 68, 84, 16, "#070910", "#05070B", "#475569", "#38BDF8", ink, fill_op=0.94, rim_w=1.8, gloss=False, hairline=True)
+        all_defs.append(ds); all_body.append(bs)
+        ds, bs = _svg_panel("pf0", 3 * cw + 40, ch + 220, cw - 80, 72, 14, "#4ADE80", "#22D3EE", "#DCFCE7", "#38BDF8", ink, fill_op=0.98, rim_w=2.0, gloss=True)
         all_defs.append(ds); all_body.append(bs)
     elif sheet in ("cartoon_icons_sheet", "icons_sheet"):
         w, h, cols, rows = 2048, 1536, 4, 3
@@ -888,6 +993,13 @@ def build_svg_sheet(sheet, pal):
         for idx in range(7):
             r, c = divmod(idx, cols)
             ds, bs = _svg_hollow_frame(idx, c * cw, r * ch, cw, ch, is_card_border=(sheet == "card_borders_sheet"))
+            all_defs.append(ds); all_body.append(bs)
+    elif sheet == "anime_faces_sheet":
+        w, h, cols, rows = 1024, 512, 4, 2
+        cw, ch = w // cols, h // rows
+        for idx in range(8):
+            r, c = divmod(idx, cols)
+            ds, bs = _svg_anime_face_cell(idx, c * cw, r * ch, cw, ch)
             all_defs.append(ds); all_body.append(bs)
     else:
         return None, None, None
@@ -1002,6 +1114,22 @@ def do_render_ui_sheet(req):
         for idx in range(8):
             r, c = divmod(idx, cols)
             draw_bevel_panel(d, (c * cw + 80, r * ch + 140, (c + 1) * cw - 80, (r + 1) * ch - 140), 40, elevated, surface, rim, stroke, rim_w=6)
+        out_img = canvas.resize((w, h), Image.Resampling.LANCZOS)
+    elif sheet == "anime_faces_sheet":
+        w, h = 1024, 512
+        cols, rows = 4, 2
+        cw, ch = (w * ss) // cols, (h * ss) // rows
+        canvas = Image.new("RGBA", (w * ss, h * ss), (0, 0, 0, 0))
+        d = ImageDraw.Draw(canvas)
+        for idx in range(8):
+            r, c = divmod(idx, cols)
+            mx, my = c * cw + cw // 2, r * ch + ch // 2
+            for sx in (-88, 88):
+                d.ellipse((mx + sx - 42, my - 64, mx + sx + 42, my + 24), fill=(255, 255, 255, 255), outline=stroke, width=8)
+                d.ellipse((mx + sx - 24, my - 48, mx + sx + 24, my + 14), fill=accent, outline=stroke, width=6)
+                d.ellipse((mx + sx - 10, my - 32, mx + sx + 10, my - 4), fill=stroke)
+                d.ellipse((mx + sx - 18, my - 42, mx + sx - 4, my - 28), fill=(255, 255, 255, 255))
+            d.arc((mx - 44, my + 56, mx + 44, my + 104), start=15, end=165, fill=stroke, width=10)
         out_img = canvas.resize((w, h), Image.Resampling.LANCZOS)
     else:
         fail(f"Unknown UI sheet recipe '{sheet}'.")

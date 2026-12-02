@@ -90,7 +90,7 @@ pub fn resolve_cli_binary(raw: &str) -> Option<PathBuf> {
     None
 }
 
-/// Dynamically locate `chatgpt-camoufox-imagegen` via env override, `$HOME`, or `PATH`.
+/// Dynamically locate `chatgpt-imagegen` (Chromium CDP 9222, never Camoufox) via env override, `$HOME/.agents/skills`, or `PATH`.
 pub fn resolve_chatgpt_imagegen_bin() -> Option<PathBuf> {
     if let Ok(p) = std::env::var("OPENRO_CHATGPT_IMAGEGEN_BIN") {
         let t = p.trim();
@@ -99,16 +99,26 @@ pub fn resolve_chatgpt_imagegen_bin() -> Option<PathBuf> {
         }
     }
     if let Some(home) = user_home_dir() {
-        let skill_bin = home
-            .join(".agents")
-            .join("skills")
-            .join("chatgpt-image-gen")
-            .join("chatgpt-camoufox-imagegen");
-        if skill_bin.is_file() {
-            return Some(skill_bin);
+        for cand in ["chatgpt-imagegen", "chatgpt-camoufox-imagegen"] {
+            let skill_bin = home
+                .join(".agents")
+                .join("skills")
+                .join("chatgpt-image-gen")
+                .join(cand);
+            if skill_bin.is_file() {
+                return Some(skill_bin);
+            }
         }
     }
-    resolve_cli_binary("chatgpt-camoufox-imagegen")
+    resolve_cli_binary("chatgpt-imagegen")
+        .or_else(|| resolve_cli_binary("chatgpt-camoufox-imagegen"))
+}
+
+/// Resolve Python 3 for external image/CDP skills (system `python3`/`python`, or `OPENRO_SHARED_BROWSER_PY` override).
+pub fn resolve_python3_bin() -> Option<PathBuf> {
+    resolve_shared_browser_python()
+        .or_else(|| resolve_cli_binary("python3"))
+        .or_else(|| resolve_cli_binary("python"))
 }
 
 /// Dynamically locate the shared-browser Python runtime via env override or `$HOME`.
@@ -3653,4 +3663,44 @@ pub fn route(
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_chatgpt_imagegen_prefers_chromium_driver_and_python3_exists() {
+        let dir = crate::config::scratch_root().join(format!("openro-chatgpt-bin-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let skill_dir = dir.join(".agents/skills/chatgpt-image-gen");
+        std::fs::create_dir_all(&skill_dir).unwrap();
+        let new_bin = skill_dir.join("chatgpt-imagegen");
+        let old_bin = skill_dir.join("chatgpt-camoufox-imagegen");
+        std::fs::write(&new_bin, "#!/usr/bin/env python3\n").unwrap();
+        std::fs::write(&old_bin, "#!/usr/bin/env python3\n").unwrap();
+
+        let prev_env = std::env::var_os("OPENRO_CHATGPT_IMAGEGEN_BIN");
+        let prev_home = std::env::var_os("HOME");
+        std::env::remove_var("OPENRO_CHATGPT_IMAGEGEN_BIN");
+        std::env::set_var("HOME", &dir);
+
+        let resolved = resolve_chatgpt_imagegen_bin().expect("resolved chatgpt-imagegen");
+        assert_eq!(
+            resolved.file_name().and_then(|n| n.to_str()),
+            Some("chatgpt-imagegen"),
+            "must prefer chatgpt-imagegen over chatgpt-camoufox-imagegen: {resolved:?}"
+        );
+        assert!(resolve_python3_bin().is_some(), "system python3 should be discoverable");
+
+        match prev_env {
+            Some(v) => std::env::set_var("OPENRO_CHATGPT_IMAGEGEN_BIN", v),
+            None => std::env::remove_var("OPENRO_CHATGPT_IMAGEGEN_BIN"),
+        }
+        match prev_home {
+            Some(v) => std::env::set_var("HOME", v),
+            None => std::env::remove_var("HOME"),
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

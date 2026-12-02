@@ -507,7 +507,7 @@ fn external_ui_gen_adapters_and_http_routes() {
     assert_eq!(presets["layouts"].as_array().unwrap().len(), 4);
     assert_eq!(presets["skins"].as_array().unwrap().len(), 8);
     let sheets = presets["sheets"].as_array().unwrap();
-    assert_eq!(sheets.len(), 6);
+    assert_eq!(sheets.len(), 7);
     let preset_sheet_ids: Vec<&str> = sheets
         .iter()
         .filter_map(|s| s["id"].as_str())
@@ -517,6 +517,7 @@ fn external_ui_gen_adapters_and_http_routes() {
         "icons_sheet",
         "rarity_frames_sheet",
         "card_borders_sheet",
+        "anime_faces_sheet",
     ] {
         assert!(
             preset_sheet_ids.contains(&expected),

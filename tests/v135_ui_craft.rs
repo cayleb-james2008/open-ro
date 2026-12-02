@@ -177,9 +177,9 @@ fn nine_craft_rules_include_image_gen_coverage_and_dense_master_detail() {
 #[test]
 fn panels_sheet_recipe_slicing_and_prompts() {
     let recipes = sheet_recipes();
-    assert_eq!(recipes.len(), 6);
+    assert_eq!(recipes.len(), 7);
     let ids: Vec<&str> = recipes.iter().map(|r| r.id).collect();
-    for expected in ["chrome_sheet", "icons_sheet", "rarity_frames_sheet", "card_borders_sheet", "panels_sheet"] {
+    for expected in ["chrome_sheet", "icons_sheet", "rarity_frames_sheet", "card_borders_sheet", "panels_sheet", "anime_faces_sheet"] {
         assert!(ids.contains(&expected), "missing {expected}");
     }
 
