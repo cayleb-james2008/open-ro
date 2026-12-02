@@ -54,6 +54,7 @@ export type AgentState = {
   last_post_seq?: number | null;
   last_error?: string | null;
   updated_at_ms?: number;
+  current_thought?: string;
 };
 
 export type VerifyReport = {
@@ -129,5 +130,7 @@ export const resumeRun = (id: string) => call<{ run: RunSummary; woken: string[]
 export const killAgent = (id: string, name: string) => call<{ agent: AgentState }>(teamUrl(id, `/agents/${enc(name)}/kill`), {});
 export const restartAgent = (id: string, name: string, reset = false) =>
   call<{ agent: AgentState }>(teamUrl(id, `/agents/${enc(name)}/restart`), { reset });
-export const getAgentTrace = (id: string, name: string) =>
-  call<{ agent: AgentState; trace: TraceEntry[]; messages: ChatMessage[] }>(teamUrl(id, `/agents/${enc(name)}/trace`));
+export const getAgentTrace = (id: string, name: string, since = 0) =>
+  call<{ agent: AgentState; trace: TraceEntry[]; messages: ChatMessage[] }>(
+    teamUrl(id, `/agents/${enc(name)}/trace${since > 0 ? `?since=${since}` : ""}`),
+  );

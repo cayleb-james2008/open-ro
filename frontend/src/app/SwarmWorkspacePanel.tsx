@@ -372,8 +372,16 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
                     className="flex min-w-0 flex-wrap items-baseline gap-1.5 text-xs"
                   >
                     <PixelNinja name={a.agent_id} size={18} />
-                    <span className="min-w-0 flex-none font-medium text-ink">@{a.agent_id}</span>
+                    <button
+                      type="button"
+                      onClick={() => onWatch?.(a.agent_id)}
+                      title={`Open @${a.agent_id}'s live session`}
+                      className="min-w-0 flex-none cursor-pointer font-medium text-ink hover:text-blue hover:underline focus-visible:outline-2 focus-visible:outline-focus"
+                    >
+                      @{a.agent_id}
+                    </button>
                     <span className="min-w-0 flex-none whitespace-normal font-mono text-ink-3 [overflow-wrap:anywhere]">{model}</span>
+                    {a.turns ? <span className="flex-none font-mono tabular-nums text-ink-3">t{a.turns}</span> : null}
                     {a.current_tool ? <span className="min-w-0 whitespace-normal font-mono text-ink [overflow-wrap:anywhere]">{a.current_tool}</span> : null}
                     {a.target_path_or_arg ? <span className="min-w-0 whitespace-normal font-mono text-ink-3 [overflow-wrap:anywhere]">{a.target_path_or_arg}</span> : null}
                     <span className="ms-auto flex-none text-ink-2">{activityStateLabel(a.state)}</span>
@@ -396,15 +404,29 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
                         Retry
                       </Button>
                     ) : null}
+                    {a.thinking ? (
+                      <p className="w-full truncate pl-6 text-xs text-ink-2">{a.thinking}</p>
+                    ) : null}
                   </div>
                 );
               })}
               {(() => {
                 const waiting = snapshot.activity.filter((a) => !isBusy(a));
                 return waiting.length ? (
-                  <p className="truncate text-xs text-ink-2">
-                    {waiting.length} waiting: {waiting.map((a) => "@" + a.agent_id).join(", ")}
-                  </p>
+                  <div className="flex flex-wrap items-center gap-1 text-xs text-ink-2">
+                    <span>{waiting.length} waiting:</span>
+                    {waiting.map((a) => (
+                      <button
+                        key={a.agent_id}
+                        type="button"
+                        onClick={() => onWatch?.(a.agent_id)}
+                        title={`Open @${a.agent_id}'s session`}
+                        className="cursor-pointer rounded-sm px-1 py-0.5 font-medium text-ink-2 hover:bg-board hover:text-ink"
+                      >
+                        @{a.agent_id}
+                      </button>
+                    ))}
+                  </div>
                 ) : null;
               })()}
             </section>
@@ -583,8 +605,10 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
                         <div className="min-w-0 flex-1">
                           <p className="text-sm text-ink">@{m.name}</p>
                           <p className="truncate text-xs text-ink-3">{a?.current_tool ? a.current_tool + " " + a.target_path_or_arg : m.current_brief || m.role}</p>
+                          {a?.thinking ? <p className="truncate text-xs text-ink-2">{a.thinking}</p> : null}
                           {a ? <p className="truncate text-xs text-ink-2">{activityStateLabel(a.state)} {formatElapsed(a.elapsed_ms)}</p> : null}
                         </div>
+                        {a?.turns ? <span className="font-mono text-xs tabular-nums text-ink-3">t{a.turns}</span> : null}
                         <span className="max-w-[7rem] truncate font-mono text-xs text-ink-3">{model}</span>
                         <span className="font-mono text-xs tabular-nums text-ink-3">#{m.cursor_seq}</span>
                       </button>

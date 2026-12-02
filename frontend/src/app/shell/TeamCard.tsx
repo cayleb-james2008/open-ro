@@ -135,7 +135,7 @@ export function TeamCard({
       (m) => m.name !== snapshot.director && m.name !== "human" && m.name !== "owner",
     );
     const list = workers.length > 0 ? workers : snapshot.roster;
-    return list.slice(0, 5).map((m) => {
+    return list.map((m) => {
       const act = snapshot.activity.find((a) => a.agent_id === m.name);
       const ownedBriefs = snapshot.briefs.filter((b) => b.owner === m.name);
       const hasRunning =
@@ -151,6 +151,7 @@ export function TeamCard({
         id: m.name,
         name: m.name,
         role: m.role,
+        turns: act?.turns ?? 0,
         state: hasRunning ? "active" : allDone ? "done" : "idle",
         avatar: (
           <span className="rounded-sm ring-1 ring-surface">
@@ -160,6 +161,18 @@ export function TeamCard({
       };
     });
   }, [live, snapshot.activity, snapshot.briefs, snapshot.director, snapshot.roster]);
+
+  const activeWorkerRows = useMemo(() => {
+    if (!live) return [];
+    return snapshot.activity
+      .filter((a) => a.agent_id !== snapshot.director && a.agent_id !== "human")
+      .sort((a, b) => {
+        const score = (x: typeof a) =>
+          x.state === "running_tool" ? 0 : x.state === "thinking" || x.state === "retrying" ? 1 : x.thinking ? 2 : 3;
+        return score(a) - score(b);
+      })
+      .slice(0, 6);
+  }, [live, snapshot.activity, snapshot.director]);
 
   const liveActivity = useMemo<RelayLiveActivity | null>(() => {
     if (!live) return null;
@@ -172,6 +185,8 @@ export function TeamCard({
         tool: active.current_tool || undefined,
         target: active.target_path_or_arg || undefined,
         summary: active.last_action_summary || undefined,
+        thinking: active.thinking || undefined,
+        turns: active.turns ?? 0,
       };
     }
     if (running) {
@@ -263,11 +278,80 @@ export function TeamCard({
           live={live}
           statusTitle={
             live
-              ? (running ? `Thinking · ${running.title}` : `Thinking · ${snapshot.roster.length} agents`)
-              : `Worked for ${formatWorkDuration(approxDurationSec)}`
+              ? (total > 0
+                  ? `Working · ${done}/${total} tasks verified`
+                  : `Working · ${relayAgents.length} agents`)
+              : `Worked for ${formatWorkDuration(approxDurationSec)} · ${done}/${total} tasks`
           }
           stepSummaryCount={stepSummaryCount}
           liveActivity={liveActivity}
+          liveFeed={
+            live && (activeWorkerRows.length > 0 || orderedBriefs.length > 0) ? (
+              <div data-multi-agent-feed aria-live="polite" className="flex flex-col gap-1.5 border-t border-hairline/50 pt-2">
+                {activeWorkerRows.length > 0 && (
+                  <ul className="m-0 flex list-none flex-col gap-1 p-0">
+                    {activeWorkerRows.map((w) => (
+                      <li key={w.agent_id}>
+                        <button
+                          type="button"
+                          onClick={() => (onWatchMember ? onWatchMember(w.agent_id) : onOpen())}
+                          title={`Open @${w.agent_id}'s live session`}
+                          className="flex w-full min-w-0 cursor-pointer flex-col gap-0.5 rounded-lg px-2 py-1 text-left text-xs transition hover:bg-board/70 focus-visible:outline-2 focus-visible:outline-focus"
+                        >
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            <span className="font-medium text-ink">@{w.agent_id}</span>
+                            {w.turns ? <span className="font-mono text-[11px] tabular-nums text-ink-3">t{w.turns}</span> : null}
+                            {w.current_tool ? (
+                              <code className="rounded-sm bg-board px-1 py-0.5 font-mono text-[11px] text-ink">{w.current_tool}</code>
+                            ) : (
+                              <span className="text-ink-3">{w.state.replace(/_/g, " ")}</span>
+                            )}
+                            {w.target_path_or_arg && (
+                              <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-ink-3">{w.target_path_or_arg}</span>
+                            )}
+                          </div>
+                          {w.thinking ? (
+                            <p className="line-clamp-2 text-[11px] leading-snug text-ink-2">{w.thinking}</p>
+                          ) : w.last_action_summary ? (
+                            <p className="truncate text-[11px] text-ink-3">{w.last_action_summary}</p>
+                          ) : null}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {orderedBriefs.length > 0 && (
+                  <div className="flex flex-wrap gap-1 pt-0.5">
+                    {orderedBriefs.slice(0, 6).map((b) => {
+                      const cls =
+                        b.status === "verified"
+                          ? "text-dot-green border-hairline/60 bg-board/40"
+                          : b.status === "changes_requested"
+                            ? "text-dot-amber border-hairline bg-board/60"
+                            : b.status === "in_progress" || b.status === "awaiting_verification"
+                              ? "text-ink border-blue/35 bg-blue-soft/30"
+                              : "text-ink-3 border-hairline/50 bg-transparent";
+                      return (
+                        <button
+                          key={b.id}
+                          type="button"
+                          onClick={() => (onWatchMember ? onWatchMember(b.owner) : onOpen())}
+                          title={`${b.title} (${b.status.replace(/_/g, " ")}) — click to inspect @${b.owner}`}
+                          className={`inline-flex max-w-[14rem] cursor-pointer items-center gap-1 rounded-chip border px-2 py-0.5 text-[11px] transition hover:bg-board ${cls}`}
+                        >
+                          <span className="font-medium">@{b.owner}</span>
+                          <span className="truncate">{b.title}</span>
+                          <span className="flex-none opacity-75">
+                            · {b.status === "verified" ? "verified" : b.status === "pending" ? "queued" : "working"}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ) : null
+          }
           expanded={expanded}
           onToggleExpand={() => setExpanded((v) => !v)}
           onSelectAgent={(name) => (onWatchMember ? onWatchMember(name) : onOpen())}

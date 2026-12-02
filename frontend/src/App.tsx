@@ -162,7 +162,7 @@ const DEFAULT_ZENGO_STATUS: ZengoProviderStatus = {
 import { ThreadFeed } from "./app/Thread";
 import { BlueprintWorkbench } from "./app/Blueprints";
 import { PanelErrorBoundary } from "./components/PanelErrorBoundary";
-import { LiquidGlassDefs, useLiquidGlassPointer } from "./components/LiquidGlassDefs";
+import { LiquidGlassDefs } from "./components/LiquidGlassDefs";
 import { AutonomyDial, AutonomyTriggerButton, AUTONOMY_META, type AutonomyLevel } from "./app/affect/AutonomyDial";
 
 const SettingsDialog = lazy(() =>
@@ -354,7 +354,12 @@ function normalizeSwarmBoard(raw: unknown): SwarmBoardSnapshot | null {
     dissolution: b.dissolution && typeof b.dissolution === "object"
       ? (b.dissolution as SwarmBoardSnapshot["dissolution"])
       : null,
-    activity: list<SwarmBoardSnapshot["activity"][number]>(b.activity),
+    activity: list<SwarmBoardSnapshot["activity"][number]>(b.activity).map((a) => ({
+      ...a,
+      thinking: typeof a?.thinking === "string" && a.thinking.trim() ? a.thinking.trim() : null,
+      turns: typeof a?.turns === "number" ? a.turns : 0,
+    })),
+    team_run_id: typeof b.team_run_id === "string" && b.team_run_id.trim() ? b.team_run_id.trim() : null,
     awaiting_user: b.awaiting_user === true,
     clarifying_questions: list<NonNullable<SwarmBoardSnapshot["clarifying_questions"]>[number]>(b.clarifying_questions),
     clarify_answers: b.clarify_answers && typeof b.clarify_answers === "object"
@@ -471,7 +476,6 @@ export function App() {
     document.documentElement.setAttribute("data-surface", s);
     (window as ShellWindow).openroSetSurface?.(s);
   };
-  useLiquidGlassPointer(surface === "glass");
 
   const [autonomy, setAutonomyState] = useState<AutonomyLevel>(readAutonomy);
   const [autonomyOpen, setAutonomyOpen] = useState(false);
@@ -708,11 +712,26 @@ export function App() {
     const board = swarmBoard;
     if (!board) return null;
     const score = new Map<string, number>();
+    const rosterSet = new Set(board.roster.map((m) => m.name));
+    const isCoordOrHuman = (name: string) =>
+      !name ||
+      name === board.director ||
+      name === "director" ||
+      name === "coordinator" ||
+      name === "human" ||
+      name === "owner";
     const bump = (name: string, n: number) => {
-      // The human owner and the Coordinator are not subagents to follow.
-      if (!name || name === board.director || name === "human" || name === "owner") return;
+      // Only auto-follow actual subagents on the roster, never the director/coordinator/human.
+      if (isCoordOrHuman(name) || !rosterSet.has(name)) return;
       score.set(name, (score.get(name) ?? 0) + n);
     };
+    for (const act of board.activity) {
+      if (act.state === "running_tool" || act.state === "thinking" || act.state === "retrying" || act.current_tool) {
+        bump(act.agent_id, 10);
+      } else if (act.state === "waiting_verifier") {
+        bump(act.agent_id, 4);
+      }
+    }
     for (const brief of board.briefs) {
       if (brief.status === "in_progress" || brief.status === "awaiting_verification" || brief.status === "changes_requested") bump(brief.owner, 6);
       else if (brief.status === "verified") bump(brief.owner, 1);
@@ -726,12 +745,10 @@ export function App() {
     });
     if (ranked.length > 0) return ranked[0][0];
     // A fresh team may not have posted yet: fall back to the first real worker.
-    const worker = board.roster.find(
-      (m) => m.name !== board.director && m.name !== "human" && m.name !== "owner",
-    );
+    const worker = board.roster.find((m) => !isCoordOrHuman(m.name));
     return worker?.name ?? null;
   }, [swarmBoard]);
-  const coordinatorView = !watchMember || watchMember === directorName;
+  const coordinatorView = !watchMember || watchMember === "director";
   const liveFollowMember = coordinatorView ? (mostActiveMember ?? watchMember) : watchMember;
   const activeLiveTool: AgentToolId = manualTool ?? detectAgentTool(swarmBoard, liveFollowMember);
   const [swarmBusy, setSwarmBusy] = useState(false);
@@ -834,6 +851,10 @@ export function App() {
 
   const update = useUpdate(showUpdateRef);
   const ship = useShip(true);
+  useEffect(() => {
+    const projectName = (ship.active?.name || shell.gameName || "").trim();
+    document.title = projectName ? `OpenRO: ${projectName}` : "OpenRO";
+  }, [ship.active?.name, shell.gameName]);
   const toolAcquire = useToolAcquire(ship.activeId ?? undefined);
   const shipActiveIdRef = useRef<string | null>(ship.activeId);
   shipActiveIdRef.current = ship.activeId;
@@ -4187,7 +4208,7 @@ export function App() {
               <AutonomyTriggerButton value={autonomy} open={autonomyOpen} />
             </Popover.Trigger>
             <Popover.Portal>
-              <Popover.Content side="top" align="start" sideOffset={6} className="z-50 w-[min(92vw,360px)] rounded-dialog border border-hairline bg-surface shadow-lift focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">
+              <Popover.Content role="dialog" aria-label="Agent autonomy" data-autonomy-dialog side="top" align="start" sideOffset={6} collisionPadding={12} className="z-50 w-80 max-w-[92dvw] sm:w-[360px] rounded-dialog border border-hairline bg-surface shadow-lift focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">
                 <AutonomyDial value={autonomy} onChange={setAutonomy} />
               </Popover.Content>
             </Popover.Portal>
@@ -4196,7 +4217,7 @@ export function App() {
         modelSlot={
           <Popover.Root open={modelPickerOpen} onOpenChange={setModelPickerOpen}>
             <Popover.Trigger asChild>
-              <Button size="xs" variant="ghost" aria-label="Model and reasoning effort" className="gap-1 text-ink-2 hover:text-ink max-md:min-h-11">
+              <Button size="xs" variant="ghost" aria-label="Model and reasoning effort" className="min-w-0 max-w-[190px] gap-1 overflow-hidden text-ink-2 hover:text-ink max-md:min-h-11">
                 {(chatModel.provider === "antigravity"
                   ? antigravityAvailable
                   : zengoProviders.find((p) => p.provider === chatModel.provider)?.connected) ? (
@@ -4204,8 +4225,8 @@ export function App() {
                 ) : (
                   <Clock3 className="size-3 shrink-0 text-dot-amber" strokeWidth={2} aria-hidden />
                 )}
-                <span className="font-mono text-ink">{chatModel.model}</span>
-                <span className="hidden text-xs capitalize text-ink-3 sm:inline">
+                <span className="min-w-0 truncate font-mono text-ink">{chatModel.model}</span>
+                <span className="hidden shrink-0 text-xs capitalize text-ink-3 sm:inline">
                   {chatModel.provider === "antigravity" ? "Antigravity" : chatModel.provider === "opencode" ? "Zen" : "Go"} · {chatModel.effort}
                 </span>
                 <ChevronDown className="size-3.5 shrink-0 text-icon" strokeWidth={1.5} aria-hidden />
@@ -4284,7 +4305,7 @@ export function App() {
       {/* Slim 44px Top Chrome */}
       <header
         data-top-chrome
-        className="flex h-11 flex-none items-center justify-between gap-2 border-b border-hairline bg-board px-3 max-md:h-12"
+        className="flex h-11 flex-none items-center justify-between gap-2 border-b border-hairline/35 bg-canvas px-3 max-md:h-12"
       >
         <div className="flex min-w-0 items-center gap-2">
           {narrow ? (
@@ -4341,11 +4362,12 @@ export function App() {
           )}
 
           <div className="flex min-w-0 items-center gap-2">
-            <span className="grid size-7 flex-none place-items-center rounded-lg border border-hairline bg-board max-[359px]:hidden">
+            <span className="grid size-6 flex-none place-items-center max-[359px]:hidden">
               <OpenRoLogo className="size-5" />
             </span>
             <h1 className="truncate text-sm font-medium text-ink max-md:sr-only">OpenRO</h1>
-            <span className="hidden truncate rounded-chip bg-board px-2 py-0.5 text-xs text-ink-2 sm:inline-block" title={ship.active?.name || shell.gameName}>
+            <span className="hidden text-xs text-ink-3/60 sm:inline" aria-hidden>/</span>
+            <span className="hidden truncate text-xs text-ink-3 sm:inline-block" title={ship.active?.name || shell.gameName}>
               {ship.active?.name || shell.gameName}
             </span>
           </div>

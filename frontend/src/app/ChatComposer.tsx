@@ -183,10 +183,10 @@ export const ChatComposer = memo(function ChatComposer({
         onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
         onDragLeave={() => setDragOver(false)}
         onDrop={(e) => onDrop(e as unknown as DragEvent<HTMLDivElement>)}
-        className={`mx-auto flex w-full max-w-[720px] flex-col gap-1.5 rounded-2xl border bg-surface px-3 pt-2.5 pb-2 transition-[border-color,background-color,box-shadow] duration-(--dur-press) ease-(--ease-house) ${dragOver ? "border-blue bg-blue-soft/30" : "border-hairline"}`}
+        className={`mx-auto flex w-full max-w-[720px] flex-col gap-0.5 rounded-2xl border bg-board/85 px-3.5 pt-1 pb-1 transition-[border-color,background-color,box-shadow] duration-(--dur-press) ease-(--ease-house) focus-within:border-focus focus-within:ring-1 focus-within:ring-focus/35 ${dragOver ? "border-blue bg-blue-soft/30" : "border-[var(--field-border)]"}`}
       >
         {contextPaths.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1 pt-1">
             {contextPaths.map((p) => (
               <Pill key={p} data-context-chip={p} className="gap-1 bg-tag-sky-bg py-0.5 pl-2 pr-1 font-mono text-xs text-tag-sky-fg">
                 <AtSign className="size-3 shrink-0" strokeWidth={1.5} aria-hidden />
@@ -212,7 +212,7 @@ export const ChatComposer = memo(function ChatComposer({
           placeholder="Describe your game or @ mention a file…"
           disabled={busy}
           aria-label="Describe your game idea"
-          className="min-h-[44px] max-h-44 w-full min-w-0 resize-none rounded-xl border border-ink-3 bg-surface px-2.5 py-1.5 text-sm leading-6 text-ink placeholder:text-ink-3 focus-visible:border-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:text-ink-3"
+          className="min-h-[44px] max-h-44 w-full min-w-0 resize-none border-0 bg-transparent px-1 py-1.5 text-sm leading-6 text-ink placeholder:text-ink-3 focus-visible:outline-none disabled:cursor-not-allowed disabled:text-ink-3"
         />
 
         <input
@@ -228,8 +228,8 @@ export const ChatComposer = memo(function ChatComposer({
         />
 
         {/* Compact Single Footer Row */}
-        <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
-          <div className="flex min-w-0 items-center gap-1">
+        <div className="flex flex-nowrap items-center justify-between gap-1">
+          <div className="flex min-w-0 shrink-0 items-center gap-1">
             <Popover.Root open={attachOpen} onOpenChange={setAttachOpen}>
               <Popover.Trigger asChild>
                 <Button variant="ghost" size="icon-sm" aria-label="Attach reference or file" className="shrink-0 rounded-full text-ink-2 hover:text-ink max-md:size-11">
@@ -282,7 +282,7 @@ export const ChatComposer = memo(function ChatComposer({
             )}
           </div>
 
-          <div className="ml-auto flex items-center gap-1.5">
+          <div className="ml-auto flex min-w-0 items-center gap-1">
             {modelSlot}
 
             {canStop && onStopSwarm && !text.trim() ? (

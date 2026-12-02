@@ -54,6 +54,8 @@ export type AgentActivity = {
   elapsed_ms: number;
   active_model_call: ActiveModelCall | null;
   steps: ActivityStep[];
+  thinking?: string | null;
+  turns?: number;
 };
 
 export type SwarmPost = {
@@ -100,6 +102,7 @@ export type SwarmBoardSnapshot = {
   dissolved: boolean;
   dissolution: DissolutionSummary | null;
   activity: AgentActivity[];
+  team_run_id?: string | null;
   awaiting_user?: boolean;
   clarifying_questions?: ClarifyQuestion[];
   clarify_answers?: Record<string, string> | null;
