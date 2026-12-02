@@ -8404,7 +8404,7 @@ pub fn run_visual_self_critique(
              3) Missing atmosphere/depth/lighting;\n\
              4) Primitive cube/sphere hero props instead of sculpted/textured models;\n\
              5) HUD text clipping, button crowding, low contrast, or missing safe-area margin at 844x390.\n\n\
-             Reply ONLY with compact JSON: {{\"passed\":bool,\"score_10\":int,\"defects\":[\"...\"],\"world_notes\":\"...\",\"hud_notes\":\"...\",\"asset_notes\":\"...\"}}. Pass ONLY if score_10 >= 7 and there are zero major defects.",
+             Reply ONLY with compact JSON: {{\"passed\":bool,\"score_10\":int,\"defects\":[\"...\"],\"world_notes\":\"...\",\"hud_notes\":\"...\",\"asset_notes\":\"...\"}}. Pass ONLY if score_10 >= 7 and there are zero major defects. Prefix optional non-blocking polish notes with 'Minor: ' so passed=true when score_10 >= 7 and zero major defects exist.",
             file_list.join("\n")
         );
         match client.vision_critique_agy(&reports_dir, &prompt) {
@@ -8424,10 +8424,38 @@ pub fn run_visual_self_critique(
         }
     }
 
-    let mut all_defects = static_defects.clone();
+    let (passed, score_10, vision_passed, all_defects, blocking_defects) =
+        evaluate_visual_critique_outcome(&static_defects, vision_json.as_ref());
+    Ok(json!({
+        "ok": true,
+        "passed": passed,
+        "vision_passed": vision_passed,
+        "stale": !stale_captures.is_empty(),
+        "stale_captures": stale_captures,
+        "score_10": score_10,
+        "defects": all_defects,
+        "blocking_defects": blocking_defects,
+        "static_defects": static_defects,
+        "inspected_images": inspected,
+        "vision_critique": vision_json,
+        "vision_error": vision_error,
+    }))
+}
+
+fn is_minor_polish_note(defect: &str) -> bool {
+    defect.trim_start().to_ascii_lowercase().starts_with("minor:")
+}
+
+fn evaluate_visual_critique_outcome(
+    static_defects: &[String],
+    vision_json: Option<&Value>,
+) -> (bool, u32, bool, Vec<String>, Vec<String>) {
+    let mut all_defects = static_defects.to_vec();
+    let mut blocking_defects = static_defects.to_vec();
     let mut score_10 = if static_defects.is_empty() { 8 } else { 4 };
     let mut vision_passed = static_defects.is_empty();
-    if let Some(vj) = &vision_json {
+    let mut has_blocking_vision_defect = false;
+    if let Some(vj) = vision_json {
         if let Some(s) = vj.get("score_10").and_then(Value::as_u64) {
             score_10 = s as u32;
         }
@@ -8439,23 +8467,19 @@ pub fn run_visual_self_critique(
                 let t = d.trim();
                 if !t.is_empty() {
                     all_defects.push(t.to_string());
+                    if !is_minor_polish_note(t) {
+                        has_blocking_vision_defect = true;
+                        blocking_defects.push(t.to_string());
+                    }
                 }
             }
         }
     }
-    let passed = static_defects.is_empty() && vision_passed && score_10 >= 7 && all_defects.is_empty();
-    Ok(json!({
-        "ok": true,
-        "passed": passed,
-        "stale": !stale_captures.is_empty(),
-        "stale_captures": stale_captures,
-        "score_10": score_10,
-        "defects": all_defects,
-        "static_defects": static_defects,
-        "inspected_images": inspected,
-        "vision_critique": vision_json,
-        "vision_error": vision_error,
-    }))
+    let passed = static_defects.is_empty()
+        && vision_passed
+        && score_10 >= 7
+        && !has_blocking_vision_defect;
+    (passed, score_10, vision_passed, all_defects, blocking_defects)
 }
 
 fn defect_relevant_to_role(role: &str, defect: &str) -> bool {
@@ -8463,14 +8487,16 @@ fn defect_relevant_to_role(role: &str, defect: &str) -> bool {
     if low.contains("stale") {
         return true;
     }
-    // Strip spatial references like "behind the currency HUD" so 3D world occlusion
-    // defects describing a mesh/slab behind a HUD overlay do not block `@ui`.
+    // Strip spatial references ("behind the currency HUD") and HUD-vs-world palette
+    // comparison clauses ("with the world's ... neon palette") so defects stay scoped
+    // to the role that actually owns the fix.
     let scrubbed = low
         .replace("behind the currency hud", "behind_overlay")
         .replace("behind currency hud", "behind_overlay")
         .replace("behind the hud", "behind_overlay")
         .replace("behind hud", "behind_overlay");
     let has_explicit_hud = scrubbed.contains("hud")
+        || low.contains("panel border")
         || low.contains("uiscale")
         || low.contains("viewportsize")
         || low.contains("playerlist")
@@ -8491,7 +8517,7 @@ fn defect_relevant_to_role(role: &str, defect: &str) -> bool {
         || low.contains("[b]")
         || low.contains("[g]")
         || low.contains("hp ");
-    let has_world = low.contains("tree")
+    let has_physical_world = low.contains("tree")
         || low.contains("lollipop")
         || low.contains("foliage")
         || low.contains("billboard")
@@ -8499,32 +8525,47 @@ fn defect_relevant_to_role(role: &str, defect: &str) -> bool {
         || low.contains("clocktime")
         || low.contains("atmosphere")
         || low.contains("terrain")
-        || low.contains("arena")
         || low.contains("mesh")
         || low.contains("prop")
         || low.contains("landmark")
         || low.contains("spawn")
-        || low.contains("world")
         || low.contains("sky")
-        || low.contains("dojo")
         || low.contains("building")
         || low.contains("geometry")
         || low.contains("camera")
         || low.contains("framing")
         || low.contains("curb")
-        || low.contains("character")
         || low.contains("lantern")
         || low.contains("crystal")
-        || low.contains("palette")
         || low.contains("midday")
         || low.contains("dusk")
         || low.contains("fog")
         || low.contains("silhouette")
         || low.contains("slab")
-        || low.contains("neon")
         || low.contains("torii")
         || low.contains("beam")
         || low.contains("pillar");
+    let has_vfx_or_combat = !has_physical_world
+        && !has_explicit_hud
+        && (low.contains("vfx")
+            || low.contains("aura")
+            || low.contains("shield")
+            || low.contains("torso")
+            || low.contains("sphere")
+            || low.contains("hitbox")
+            || low.contains("shuriken"));
+    if has_vfx_or_combat && matches!(role.to_ascii_lowercase().as_str(), "world" | "ui" | "designer") {
+        return false;
+    }
+    let scrubbed_world = low
+        .replace("with the world's", "with_backdrop")
+        .replace("with world's", "with_backdrop");
+    let has_ambient_world_ref = scrubbed_world.contains("world")
+        || scrubbed_world.contains("arena")
+        || scrubbed_world.contains("dojo")
+        || scrubbed_world.contains("palette")
+        || scrubbed_world.contains("neon");
+    let has_world = has_physical_world || (!has_explicit_hud && has_ambient_world_ref);
     let has_ui = has_explicit_hud
         || (!has_world
             && (low.contains("contrast") || low.contains("844x390") || low.contains("phone")));
@@ -8551,8 +8592,15 @@ fn tool_visual_critique(
     };
     let mut res = run_visual_self_critique(shared, &project_dir, args)?;
     let passed = res.get("passed").and_then(Value::as_bool).unwrap_or(true);
+    let vision_passed = res.get("vision_passed").and_then(Value::as_bool).unwrap_or(passed);
+    let score_10 = res.get("score_10").and_then(Value::as_u64).unwrap_or(0);
+    let source_key = if !passed && vision_passed && score_10 >= 7 {
+        "blocking_defects"
+    } else {
+        "defects"
+    };
     let raw_defects: Vec<String> = res
-        .get("defects")
+        .get(source_key)
         .and_then(Value::as_array)
         .map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect())
         .unwrap_or_default();
@@ -10543,6 +10591,62 @@ if args.action == "configure":
             "ui",
             "Giant unstyled solid-cyan neon slab/geometry clips across the entire upper-right viewport behind the currency HUD in both desktop and phone views"
         ));
+        assert!(!defect_relevant_to_role(
+            "world",
+            "HUD lime-olive panel borders slightly clash with the world's cyan/magenta neon palette"
+        ));
+        assert!(defect_relevant_to_role(
+            "ui",
+            "HUD lime-olive panel borders slightly clash with the world's cyan/magenta neon palette"
+        ));
+        assert!(!defect_relevant_to_role(
+            "world",
+            "Minor: mobile screenshot shows a simple translucent yellow sphere VFX around the character torso"
+        ));
+        assert!(!defect_relevant_to_role(
+            "ui",
+            "Minor: mobile screenshot shows a simple translucent yellow sphere VFX around the character torso"
+        ));
+
+        // 6. Minor: vision polish notes at score_10 >= 7 with vision passed=true pass the gate,
+        // while major defects, low scores, vision_passed=false, or static defects still block.
+        let (minor_pass, s1, _, all1, blk1) = evaluate_visual_critique_outcome(
+            &[],
+            Some(&json!({
+                "passed": true,
+                "score_10": 7,
+                "defects": ["Minor: slight bloom halo on left lantern"]
+            })),
+        );
+        assert!(minor_pass && s1 == 7 && all1.len() == 1 && blk1.is_empty());
+
+        let (major_fail, _, _, _, blk2) = evaluate_visual_critique_outcome(
+            &[],
+            Some(&json!({
+                "passed": true,
+                "score_10": 7,
+                "defects": ["Minor: polish note", "Giant unstyled solid-cyan neon slab"]
+            })),
+        );
+        assert!(!major_fail && blk2 == vec!["Giant unstyled solid-cyan neon slab"]);
+
+        let (static_fail, _, _, _, _) = evaluate_visual_critique_outcome(
+            &["Missing responsive UIScale".to_string()],
+            Some(&json!({ "passed": true, "score_10": 9, "defects": [] })),
+        );
+        assert!(!static_fail);
+
+        let (vision_false_fail, _, _, _, _) = evaluate_visual_critique_outcome(
+            &[],
+            Some(&json!({ "passed": false, "score_10": 7, "defects": ["Minor: polish"] })),
+        );
+        assert!(!vision_false_fail);
+
+        let (low_score_fail, _, _, _, _) = evaluate_visual_critique_outcome(
+            &[],
+            Some(&json!({ "passed": true, "score_10": 6, "defects": ["Minor: polish"] })),
+        );
+        assert!(!low_score_fail);
 
         let _ = std::fs::remove_dir_all(&root);
     }
