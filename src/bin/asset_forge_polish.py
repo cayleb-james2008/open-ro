@@ -334,6 +334,135 @@ def normalise(objs, target_span):
     return factor, lo, hi
 
 
+def auto_level_flat_base(objs, target_span, lo, hi):
+    """Correct mild X-pitch tilt on props with a clear flat bottom base."""
+    height = max(hi.z - lo.z, 1e-6)
+    z_thresh = lo.z + 0.18 * height
+    total_area = 0.0
+    down_area = 0.0
+    n_sum = Vector((0.0, 0.0, 0.0))
+
+    for obj in objs:
+        mesh = obj.data
+        if not mesh or not mesh.polygons:
+            continue
+        mw = obj.matrix_world
+        rot3 = mw.to_3x3()
+        scale_sq = max(abs(rot3.determinant()), 1e-12) ** (2.0 / 3.0)
+        for poly in mesh.polygons:
+            area = poly.area * scale_sq
+            total_area += area
+            w_center = mw @ poly.center
+            w_n = (rot3 @ poly.normal).normalized()
+            if w_center.z < z_thresh and w_n.z < -0.70:
+                down_area += area
+                n_sum += w_n * area
+
+    if total_area <= 1e-9 or down_area < 0.03 * total_area:
+        return 0.0, 1.0, lo, hi
+    n_mag = n_sum.length
+    if down_area <= 1e-9 or (n_mag / down_area) < 0.88:
+        return 0.0, 1.0, lo, hi
+
+    avg_n = n_sum / n_mag
+    pitch_rad = math.atan2(-avg_n.y, -avg_n.z)
+    pitch_deg = math.degrees(pitch_rad)
+    if not (2.0 <= abs(pitch_deg) <= 22.0):
+        return 0.0, 1.0, lo, hi
+
+    select_only(objs)
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    rot_mat = Euler((pitch_rad, 0.0, 0.0), "XYZ").to_matrix().to_4x4()
+    for obj in objs:
+        obj.data.transform(rot_mat)
+        obj.data.update()
+    factor2, lo2, hi2 = normalise(objs, target_span)
+    return round(pitch_deg, 4), factor2, lo2, hi2
+
+
+def calibrate_albedo_to_reference(objs, ref_sheet_path, blend=0.90):
+    """Quantile-match Base Color albedo texels to the stylized reference sheet foreground."""
+    if not ref_sheet_path or not os.path.isfile(ref_sheet_path):
+        return False
+
+    albedo_imgs = []
+    seen_names = set()
+    for obj in objs:
+        for slot in obj.data.materials:
+            if slot is None or not slot.use_nodes or slot.node_tree is None:
+                continue
+            shader = next((n for n in slot.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+            if shader is None:
+                continue
+            base_in = shader.inputs.get("Base Color")
+            if not base_in or not base_in.is_linked:
+                continue
+            for link in base_in.links:
+                node = link.from_node
+                if node and node.type == "TEX_IMAGE" and node.image is not None:
+                    img = node.image
+                    if img.name not in seen_names:
+                        seen_names.add(img.name)
+                        albedo_imgs.append(img)
+
+    if not albedo_imgs:
+        return False
+
+    ref_img = bpy.data.images.load(os.path.abspath(ref_sheet_path), check_existing=False)
+    try:
+        try:
+            ref_img.colorspace_settings.name = "sRGB"
+        except (TypeError, ValueError):
+            pass
+        rw, rh = ref_img.size
+        if rw <= 1 or rh <= 1:
+            return False
+        ref_px = np.empty(rw * rh * 4, dtype=np.float32)
+        ref_img.pixels.foreach_get(ref_px)
+        ref_rgba = ref_px.reshape((rh, rw, 4))
+        ref_rgb = np.clip(ref_rgba[:, :, :3], 0.0, 1.0)
+        corners = np.array(
+            [ref_rgb[0, 0], ref_rgb[0, -1], ref_rgb[-1, 0], ref_rgb[-1, -1]],
+            dtype=np.float32,
+        )
+        bg = corners.mean(axis=0)
+        fg_mask = np.max(np.abs(ref_rgb - bg), axis=-1) > 0.06
+        ref_fg = ref_rgb[fg_mask]
+        if len(ref_fg) < 64:
+            return False
+    finally:
+        bpy.data.images.remove(ref_img)
+
+    q_grid = np.linspace(0.0, 1.0, 256)
+    calibrated_any = False
+    for img in albedo_imgs:
+        w, h = img.size
+        if w <= 0 or h <= 0:
+            continue
+        px = np.empty(w * h * 4, dtype=np.float32)
+        img.pixels.foreach_get(px)
+        rgba = px.reshape((h, w, 4)).copy()
+        alpha = rgba[:, :, 3]
+        rgb = np.clip(rgba[:, :, :3], 0.0, 1.0)
+        active = (alpha > 0.5) & (np.max(rgb, axis=-1) > 0.015)
+        if int(np.count_nonzero(active)) < 64:
+            continue
+        for c in range(3):
+            src_vals = rgb[:, :, c][active]
+            src_q = np.quantile(src_vals, q_grid)
+            ref_q = np.quantile(ref_fg[:, c], q_grid)
+            matched = np.interp(src_vals, src_q, ref_q)
+            blended = np.clip((1.0 - blend) * src_vals + blend * matched, 0.0, 1.0)
+            chan = rgba[:, :, c]
+            chan[active] = blended
+        img.pixels.foreach_set(rgba.ravel())
+        img.update()
+        img.pack()
+        calibrated_any = True
+
+    return calibrated_any
+
+
 def mesh_axis_ratio(objects):
     """Area-weighted fraction of faces aligned to an axis (box/sticker tell)."""
     axis_area = 0.0
@@ -1438,6 +1567,7 @@ def main():
     args = [a for a in args if a != "--require-manifold"]
     kind = take_flag(args, "--kind") or "character"
     pre_rotate_x = float(take_flag(args, "--pre-rotate-x") or "0")
+    ref_sheet_path = take_flag(args, "--reference-sheet")
     palette_path = take_flag(args, "--palette")
     hero_png = take_flag(args, "--hero-png")
     k_raw = take_flag(args, "--k")
@@ -1533,8 +1663,11 @@ def main():
         objs, target=MAX_TRIANGLES)
 
     factor, lo, hi = normalise(objs, target_span)
+    base_level_pitch_deg, level_factor, lo, hi = auto_level_flat_base(objs, target_span, lo, hi)
+    factor *= level_factor
     weighted_normals = apply_weighted_normals(objs)
     sota_materials_normalized = normalize_sota_materials(objs) if sota_mode else 0
+    albedo_calibrated = calibrate_albedo_to_reference(objs, ref_sheet_path) if sota_mode else False
     tris_after = tri_count(objs)
     materials_after = len([m for m in bpy.data.materials if m.users > 0])
     images_after = len(bpy.data.images)
@@ -1575,6 +1708,8 @@ def main():
         "max_triangles": MAX_TRIANGLES,
         "sota_input": sota_mode,
         "sota_materials_normalized": sota_materials_normalized,
+        "albedo_calibrated_to_reference": albedo_calibrated,
+        "base_level_pitch_deg": base_level_pitch_deg,
         "sota_material_defaults": {
             "metallic": 0.0, "roughness": 0.85,
             "double_sided": False, "base_color_space": "sRGB",

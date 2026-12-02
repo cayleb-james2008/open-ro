@@ -4932,6 +4932,8 @@ fn run_trellis_family_builder(
         "--require-manifold".to_string(),
         "--pre-rotate-x".to_string(),
         "90".to_string(),
+        "--reference-sheet".to_string(),
+        sheet_path.to_string_lossy().to_string(),
     ];
     let polish_log = work.join("polish.log");
     let polish_outcome = run_tracked(&blender, &polish_args, &work, &polish_log, POLISH_TIMEOUT_SECS)?;
