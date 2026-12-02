@@ -61,7 +61,8 @@ fn plan_seed_still_fails_closed_with_real_agent_binding_fields() {
             "goal",
             "posts",
             "roster",
-            "size"
+            "size",
+            "team_run_id"
         ]
     );
 }

@@ -490,9 +490,10 @@ pub struct AgentRecord {
     pub current_tool: String,
     pub current_target: String,
     pub current_summary: String,
+    pub current_thought: String,
     pub current_started_ms: u64,
     pub active_model_call: Option<Value>,
-    /// Last 8 trace steps, oldest first, shaped for ActivityStep.
+    /// Last 20 trace steps, oldest first, shaped for ActivityStep.
     pub recent_steps: Vec<Value>,
     /// Bounded budget for auto-resuming a worker stopped by a rotated credential.
     pub credential_resumes: u32,
@@ -534,8 +535,8 @@ impl AgentRecord {
             "summary": summary,
             "ok": ok,
         }));
-        if self.recent_steps.len() > 8 {
-            self.recent_steps.drain(..self.recent_steps.len() - 8);
+        if self.recent_steps.len() > 20 {
+            self.recent_steps.drain(..self.recent_steps.len() - 20);
         }
     }
 
@@ -557,6 +558,7 @@ impl AgentRecord {
             "current_tool": self.current_tool,
             "current_target": self.current_target,
             "current_summary": self.current_summary,
+            "current_thought": self.current_thought,
             "current_started_ms": self.current_started_ms,
             "active_model_call": self.active_model_call,
             "recent_steps": self.recent_steps,
@@ -619,6 +621,7 @@ impl AgentRecord {
             current_tool: String::new(),
             current_target: String::new(),
             current_summary: String::new(),
+            current_thought: String::new(),
             current_started_ms: 0,
             active_model_call: None,
             recent_steps: Vec::new(),
@@ -1256,7 +1259,23 @@ impl RunState {
                     "started_at_ms": at_ms,
                 }));
             }
-            "model_reply" => a.active_model_call = None,
+            "model_reply" => {
+                a.active_model_call = None;
+                if let Some(thought) = entry.data.get("thought").and_then(Value::as_str) {
+                    let clean = thought.trim();
+                    if !clean.is_empty() {
+                        a.current_thought = clean.to_string();
+                        let dup = a
+                            .recent_steps
+                            .last()
+                            .and_then(|s| s.get("summary").and_then(Value::as_str))
+                            == Some(clean);
+                        if !dup {
+                            a.push_activity_step(at_ms, "thought", "", "", clean, true);
+                        }
+                    }
+                }
+            }
             "tool_call" => {
                 let target = trace_target(&entry.data);
                 a.current_tool = tool.to_string();
@@ -2333,6 +2352,7 @@ fn build_initial_roster(
                 current_target: String::new(),
                 current_summary: String::new(),
                 current_started_ms: 0,
+                current_thought: String::new(),
                 active_model_call: None,
                 recent_steps: Vec::new(),
                 credential_resumes: 0,
@@ -2413,6 +2433,7 @@ fn build_initial_roster(
             current_target: String::new(),
             current_summary: String::new(),
             current_started_ms: 0,
+            current_thought: String::new(),
             active_model_call: None,
             recent_steps: Vec::new(),
             credential_resumes: 0,
@@ -3668,6 +3689,7 @@ fn run_agent_wake_cycle(
         }
         tool_refusal_retries = 0;
 
+        let thought = extract_assistant_thought(&reply);
         {
             let mut st = handle.state.lock().unwrap();
             if let Some(idx) = st.agent_index(agent_name) {
@@ -3679,12 +3701,19 @@ fn run_agent_wake_cycle(
                 st.roster[idx].updated_at_ms = now_ms();
                 st.roster[idx].messages.push(json!({ "role": "assistant", "content": reply }));
                 compact_agent_history(&mut st.roster[idx].messages);
+                let mut reply_data = json!({
+                    "bytes": reply.len(),
+                    "preview": reply.chars().take(200).collect::<String>(),
+                });
+                if !thought.is_empty() {
+                    reply_data["thought"] = json!(thought);
+                }
                 st.append_trace(
                     agent_name,
                     turn_num,
                     "model_reply",
                     "Received model step",
-                    json!({ "bytes": reply.len(), "preview": reply.chars().take(200).collect::<String>() }),
+                    reply_data,
                 );
                 st.save_agent_file(agent_name);
             }
@@ -4439,6 +4468,71 @@ fn build_live_tasks_block(st: &RunState, idx: usize) -> Option<String> {
     } else {
         Some(format!("Tasks:\n{}", relevant_tasks.join("\n")))
     }
+}
+
+fn sanitize_thought_text(raw: &str) -> String {
+    let mut scrubbed = String::with_capacity(raw.len().min(320));
+    for word in raw.split_whitespace() {
+        let lower = word.to_ascii_lowercase();
+        if word.starts_with("sk-")
+            || word.starts_with("AIza")
+            || word.starts_with("ghp_")
+            || word.starts_with("xoxb-")
+            || lower.contains("bearer")
+            || lower.contains("api_key=")
+            || lower.contains("apikey=")
+            || lower.contains("token=")
+        {
+            scrubbed.push_str("[redacted]");
+        } else {
+            scrubbed.push_str(word);
+        }
+        scrubbed.push(' ');
+    }
+    let clean = scrubbed.trim();
+    if clean.is_empty() || clean.starts_with('{') || clean.starts_with('[') {
+        return String::new();
+    }
+    single_line_truncate(clean, 240)
+}
+
+fn extract_assistant_thought(reply: &str) -> String {
+    let trimmed = reply.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    // 1. Collect any narration/reasoning prose outside JSON / fenced JSON blocks.
+    if let Some(brace) = trimmed.find('{') {
+        let before = trimmed[..brace]
+            .trim()
+            .trim_end_matches("```json")
+            .trim_end_matches("```")
+            .trim();
+        let cleaned = sanitize_thought_text(before);
+        if !cleaned.is_empty() {
+            return cleaned;
+        }
+    }
+    // 2. Check structured thought/reasoning/summary keys in parsed JSON step.
+    if let Ok(step) = parse_step(trimmed) {
+        for key in ["thought", "thinking", "reasoning", "rationale", "summary", "note", "message"] {
+            if let Some(s) = step.get(key).and_then(Value::as_str) {
+                let cleaned = sanitize_thought_text(s);
+                if !cleaned.is_empty() {
+                    return cleaned;
+                }
+            }
+        }
+        if step.get("tool").and_then(Value::as_str) == Some("board_post") {
+            if let Some(s) = step.get("args").and_then(|a| a.get("text")).and_then(Value::as_str) {
+                let cleaned = sanitize_thought_text(s);
+                if !cleaned.is_empty() {
+                    return cleaned;
+                }
+            }
+        }
+    }
+    String::new()
 }
 
 fn single_line_truncate(s: &str, max_chars: usize) -> String {
@@ -9175,7 +9269,7 @@ mod tests {
     }
 
     #[test]
-    fn activity_step_ring_is_bounded_to_eight() {
+    fn activity_step_ring_is_bounded_to_twenty() {
         let mut a = AgentRecord {
             name: "builder".into(), role: "builder".into(), brief: None,
             model_id: "test".into(), state: AgentWorkState::Working, killed: false,
@@ -9183,16 +9277,16 @@ mod tests {
             last_post_seq: None, current_task_id: None, last_error: None,
             updated_at_ms: 0, generation: 1, parked_at_seq: None, messages: Vec::new(),
             current_tool: String::new(), current_target: String::new(),
-            current_summary: String::new(), current_started_ms: 0,
+            current_summary: String::new(), current_thought: String::new(), current_started_ms: 0,
             active_model_call: None, recent_steps: Vec::new(), credential_resumes: 0,
         };
-        for i in 0..10 {
+        for i in 0..25 {
             a.push_activity_step(i, "tool_call", "project_read_file", "x.luau", "reading", true);
         }
-        assert_eq!(a.recent_steps.len(), 8);
-        assert_eq!(a.recent_steps[0]["at_ms"], json!(2));
-        assert_eq!(a.recent_steps[7]["at_ms"], json!(9));
-        assert_eq!(a.to_json()["recent_steps"].as_array().unwrap().len(), 8);
+        assert_eq!(a.recent_steps.len(), 20);
+        assert_eq!(a.recent_steps[0]["at_ms"], json!(5));
+        assert_eq!(a.recent_steps[19]["at_ms"], json!(24));
+        assert_eq!(a.to_json()["recent_steps"].as_array().unwrap().len(), 20);
     }
 
     #[test]
@@ -9213,7 +9307,7 @@ mod tests {
             last_post_seq: None, current_task_id: None, last_error: None,
             updated_at_ms: 1, generation: 1, parked_at_seq: None, messages: Vec::new(),
             current_tool: String::new(), current_target: String::new(),
-            current_summary: String::new(), current_started_ms: 0,
+            current_summary: String::new(), current_thought: String::new(), current_started_ms: 0,
             active_model_call: None, recent_steps: Vec::new(), credential_resumes: 0,
         }];
         let mut st = RunState {
@@ -9595,6 +9689,7 @@ if args.action == "configure":
                 current_target: String::new(),
                 current_summary: String::new(),
                 current_started_ms: 0,
+                current_thought: String::new(),
                 active_model_call: None,
                 recent_steps: Vec::new(),
                 credential_resumes: 0,
@@ -9621,6 +9716,7 @@ if args.action == "configure":
                 current_target: String::new(),
                 current_summary: String::new(),
                 current_started_ms: 0,
+                current_thought: String::new(),
                 active_model_call: None,
                 recent_steps: Vec::new(),
                 credential_resumes: 0,
@@ -10061,6 +10157,7 @@ if args.action == "configure":
                 current_target: String::new(),
                 current_summary: String::new(),
                 current_started_ms: 0,
+                current_thought: String::new(),
                 active_model_call: None,
                 recent_steps: Vec::new(),
                 credential_resumes: 0,
@@ -10087,6 +10184,7 @@ if args.action == "configure":
                 current_target: String::new(),
                 current_summary: String::new(),
                 current_started_ms: 0,
+                current_thought: String::new(),
                 active_model_call: None,
                 recent_steps: Vec::new(),
                 credential_resumes: 0,
@@ -10276,6 +10374,7 @@ if args.action == "configure":
                 current_target: String::new(),
                 current_summary: String::new(),
                 current_started_ms: 0,
+                current_thought: String::new(),
                 active_model_call: None,
                 recent_steps: Vec::new(),
                 credential_resumes: 0,
@@ -10302,6 +10401,7 @@ if args.action == "configure":
                 current_target: String::new(),
                 current_summary: String::new(),
                 current_started_ms: 0,
+                current_thought: String::new(),
                 active_model_call: None,
                 recent_steps: Vec::new(),
                 credential_resumes: 0,
@@ -10443,6 +10543,7 @@ if args.action == "configure":
             current_target: String::new(),
             current_summary: String::new(),
             current_started_ms: 0,
+            current_thought: String::new(),
             active_model_call: None,
             recent_steps: Vec::new(),
             credential_resumes: 0,
@@ -10647,6 +10748,21 @@ if args.action == "configure":
             Some(&json!({ "passed": true, "score_10": 6, "defects": ["Minor: polish"] })),
         );
         assert!(!low_score_fail);
+
+        // 7. Assistant reasoning extraction strips JSON/secrets and caps recent_steps at 20.
+        let t1 = extract_assistant_thought("Inspecting CombatService for nil reference sk-secret12345\n{\"tool\":\"project_read_file\",\"args\":{\"path\":\"src/server/CombatService.luau\"}}");
+        assert!(t1.contains("Inspecting CombatService") && !t1.contains("sk-secret") && !t1.contains("\"tool\""));
+        let t2 = extract_assistant_thought("{\"thought\":\"Check UIScale math\",\"tool\":\"project_edit_file\",\"args\":{}}");
+        assert_eq!(t2, "Check UIScale math");
+        assert!(extract_assistant_thought("{\"tool\":\"project_files\",\"args\":{}}").is_empty());
+
+        let mut rec = handle.state.lock().unwrap().roster[0].clone();
+        for i in 0..25 {
+            rec.push_activity_step(1000 + i, "thought", "", "", &format!("Thought {i}"), true);
+        }
+        assert_eq!(rec.recent_steps.len(), 20);
+        assert_eq!(rec.recent_steps[0]["summary"], json!("Thought 5"));
+        assert_eq!(rec.recent_steps[19]["summary"], json!("Thought 24"));
 
         let _ = std::fs::remove_dir_all(&root);
     }

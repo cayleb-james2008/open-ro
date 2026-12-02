@@ -336,6 +336,7 @@ impl Shared {
             sober: Mutex::new(crate::sober_runner::SoberManager::new()),
         });
         shared.teamwork.resume_pending_runs(&shared);
+        disambiguate_chat_swarm_runs(&shared);
         shared
     }
 
@@ -12126,6 +12127,130 @@ fn bind_teamwork_run(
         }
     }
     start_swarm_monitor(shared);
+    mirror_teamwork_posts(shared, state);
+}
+
+fn candidate_project_dirs(shared: &Shared) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(d) = shared.active_project_dir() {
+        dirs.push(d);
+    }
+    if let Ok(store) = shared.projects.lock() {
+        for p in &store.opened {
+            if !dirs.contains(p) {
+                dirs.push(p.clone());
+            }
+        }
+    }
+    if let Some(dd) = &shared.data_dir {
+        if let Ok(entries) = std::fs::read_dir(dd.join("projects")) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.is_dir() && !dirs.contains(&p) {
+                    dirs.push(p);
+                }
+            }
+        }
+    }
+    dirs
+}
+
+fn clean_goal_prefix(raw: &str) -> String {
+    let s = raw
+        .split("\n\n[Locked Game Spec]")
+        .next()
+        .unwrap_or(raw)
+        .trim();
+    s.trim_start_matches("You: ")
+        .trim_start_matches("@director ")
+        .trim_start_matches("Goal: ")
+        .trim()
+        .to_ascii_lowercase()
+}
+
+fn chat_matches_swarm(chat: &Chat, sw: &crate::swarm_default::SwarmState) -> bool {
+    if let Some(cid) = sw.chat_id.as_deref() {
+        return cid == chat.id;
+    }
+    let goal = clean_goal_prefix(&sw.plan.goal);
+    if goal.is_empty() {
+        return false;
+    }
+    let title = chat.title.trim().to_ascii_lowercase();
+    if title != "new chat" && title.len() >= 6 {
+        let t_prefix: String = title.chars().take(24).collect();
+        if goal.starts_with(&t_prefix) || goal.contains(&t_prefix) {
+            return true;
+        }
+    }
+    chat.lines.iter().any(|l| {
+        let lp = clean_goal_prefix(l);
+        !lp.is_empty() && (lp == goal || lp.starts_with(&goal.chars().take(32).collect::<String>()))
+    })
+}
+
+fn disambiguate_chat_swarm_runs(shared: &Shared) {
+    let dirs = candidate_project_dirs(shared);
+    let mut disk_swarms: Vec<(PathBuf, String, crate::swarm_default::SwarmState)> = Vec::new();
+    for dir in &dirs {
+        let root = dir.join(crate::swarm_default::SWARM_RUNS_DIR_REL);
+        let Ok(entries) = std::fs::read_dir(&root) else { continue };
+        for entry in entries.flatten() {
+            if !entry.path().is_dir() {
+                continue;
+            }
+            let sid = entry.file_name().to_string_lossy().into_owned();
+            if let Ok(sw) = crate::swarm_default::load_swarm_run(dir, &sid) {
+                disk_swarms.push((dir.clone(), sid, sw));
+            }
+        }
+    }
+
+    let mut changed = false;
+    {
+        let mut chats = shared.chats.lock().unwrap();
+        let mut run_counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+        for c in chats.iter() {
+            if let Some(r) = &c.swarm_run_id {
+                *run_counts.entry(r.clone()).or_insert(0) += 1;
+            }
+        }
+        let mut claimed_runs: std::collections::HashSet<String> = std::collections::HashSet::new();
+        for c in chats.iter_mut() {
+            if c.title == "New chat" && c.lines.is_empty() {
+                if c.swarm_run_id.is_some() {
+                    c.swarm_run_id = None;
+                    changed = true;
+                }
+                continue;
+            }
+            let Some(cur_id) = c.swarm_run_id.clone() else { continue };
+            let collides = run_counts.get(&cur_id).copied().unwrap_or(0) > 1;
+            let matching_cur = disk_swarms
+                .iter()
+                .filter(|(_, sid, _)| sid == &cur_id)
+                .any(|(_, _, sw)| chat_matches_swarm(c, sw));
+            let any_cur_on_disk = disk_swarms.iter().any(|(_, sid, _)| sid == &cur_id);
+            if (!any_cur_on_disk && collides) || (any_cur_on_disk && !matching_cur) || (collides && claimed_runs.contains(&cur_id)) {
+                // Find an exact match for this chat by chat_id or goal/title among persisted runs.
+                let replacement = disk_swarms
+                    .iter()
+                    .find(|(_, sid, sw)| !claimed_runs.contains(sid) && sw.chat_id.as_deref() == Some(c.id.as_str()))
+                    .or_else(|| disk_swarms.iter().find(|(_, sid, sw)| !claimed_runs.contains(sid) && chat_matches_swarm(c, sw)))
+                    .map(|(_, sid, _)| sid.clone());
+                if c.swarm_run_id != replacement {
+                    c.swarm_run_id = replacement;
+                    changed = true;
+                }
+            }
+            if let Some(kept) = &c.swarm_run_id {
+                claimed_runs.insert(kept.clone());
+            }
+        }
+    }
+    if changed {
+        shared.save();
+    }
 }
 
 /// Mirror real worker posts from Teamwork's append-only board onto the one
@@ -12144,12 +12269,12 @@ fn mirror_teamwork_posts(shared: &Arc<Shared>, state: &mut crate::swarm_default:
         return;
     }
     let detail: Value = serde_json::from_slice(&reply.body).unwrap_or(json!({}));
-    // Antigravity-grade live activity: mirror real per-agent tool-level state onto the board.
+    // Antigravity-grade live activity: mirror real per-agent tool/task/reasoning state onto the board.
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0);
-    state.activity = crate::swarm_default::activity_from_teamwork_detail(&detail, now);
+    crate::swarm_default::sync_swarm_from_teamwork_detail(state, &detail, now);
     let mut max_seq = state.team_last_seq;
     if let Some(items) = detail["board"].as_array() {
         for msg in items {
@@ -12360,12 +12485,14 @@ fn try_route_swarm_default(
                     }
                 }
             }
-            let id = format!("sw-{}", SWARM_RUN_SEQ.fetch_add(1, Ordering::Relaxed));
-            state.id = Some(id.clone());
-            state.project_id = proj_arg.map(str::to_string)
-                .or_else(|| shared.active_project_dir().and_then(|d| d.file_name().map(|n| n.to_string_lossy().into_owned())));
             let now_ms = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
+            let chat_id = body.get("chat_id").or_else(|| body.get("chatId")).and_then(Value::as_str);
+            let id = format!("sw-{now_ms}-{}", SWARM_RUN_SEQ.fetch_add(1, Ordering::Relaxed));
+            state.id = Some(id.clone());
+            state.chat_id = chat_id.map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+            state.project_id = proj_arg.map(str::to_string)
+                .or_else(|| shared.active_project_dir().and_then(|d| d.file_name().map(|n| n.to_string_lossy().into_owned())));
             state.saved_at_ms = now_ms;
             if let Some(d) = &persist_dir {
                 let _ = crate::swarm_default::save_swarm_run(d, &state);
@@ -12378,7 +12505,6 @@ fn try_route_swarm_default(
                 respond_err(stream, "500 Internal Server Error", "run id collision");
                 return true;
             }
-            let chat_id = body.get("chat_id").or_else(|| body.get("chatId")).and_then(Value::as_str);
             shared.bind_chat_swarm(chat_id, &id, task);
             respond_json(stream, "200 OK", &json!({
                 "ok": true,
@@ -12459,28 +12585,26 @@ fn try_route_swarm_default(
             };
             let mut guard = runs.lock().unwrap();
             if !guard.contains_key(id) {
-                let mut candidate_dirs: Vec<PathBuf> = Vec::new();
-                if let Some(d) = shared.active_project_dir() {
-                    candidate_dirs.push(d);
-                }
-                if let Ok(store) = shared.projects.lock() {
-                    for p in &store.opened {
-                        if !candidate_dirs.contains(p) {
-                            candidate_dirs.push(p.clone());
-                        }
+                let active_chat_id = shared.active_chat.lock().unwrap().clone();
+                let mut loaded_matches: Vec<crate::swarm_default::SwarmState> = Vec::new();
+                for dir in candidate_project_dirs(shared) {
+                    if let Ok(loaded) = crate::swarm_default::load_swarm_run(&dir, id) {
+                        loaded_matches.push(loaded);
                     }
                 }
-                for dir in candidate_dirs {
-                    if let Ok(mut loaded) = crate::swarm_default::load_swarm_run(&dir, id) {
-                        if let Some(tr_id) = loaded.team_run_id.as_deref() {
-                            if shared.teamwork.get(tr_id).is_none() {
-                                shared.teamwork.resume_pending_runs(shared);
-                            }
+                if let Some(mut loaded) = loaded_matches
+                    .iter()
+                    .position(|s| s.chat_id.as_deref() == Some(active_chat_id.as_str()))
+                    .map(|idx| loaded_matches.remove(idx))
+                    .or_else(|| (!loaded_matches.is_empty()).then(|| loaded_matches.remove(0)))
+                {
+                    if let Some(tr_id) = loaded.team_run_id.as_deref() {
+                        if shared.teamwork.get(tr_id).is_none() {
+                            shared.teamwork.resume_pending_runs(shared);
                         }
-                        mirror_teamwork_posts(shared, &mut loaded);
-                        guard.insert(id.to_string(), loaded);
-                        break;
                     }
+                    mirror_teamwork_posts(shared, &mut loaded);
+                    guard.insert(id.to_string(), loaded);
                 }
             }
             match guard.get_mut(id) {
@@ -12714,5 +12838,59 @@ fn try_route_swarm_default(
         _ => unreachable!(),
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unique_swarm_ids_and_chat_disambiguation_prevent_sw1_collisions() {
+        let now_ms = 1_796_176_000_000u64;
+        let id_a = format!("sw-{now_ms}-{}", SWARM_RUN_SEQ.fetch_add(1, Ordering::Relaxed));
+        let id_b = format!("sw-{now_ms}-{}", SWARM_RUN_SEQ.fetch_add(1, Ordering::Relaxed));
+        assert_ne!(id_a, id_b);
+        assert!(is_stale_swarm_id(&id_a));
+        assert!(!id_a.eq("sw-1"));
+
+        let data_dir = crate::config::scratch_root().join(format!("openro-srv-wave5-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data_dir);
+        let proj_a = data_dir.join("projects/alpha");
+        let proj_b = data_dir.join("projects/beta");
+        std::fs::create_dir_all(&proj_a).unwrap();
+        std::fs::create_dir_all(&proj_b).unwrap();
+
+        let mut sw_a = crate::swarm_default::plan_to_state(crate::swarm_default::plan_from_chat("Build anime egg")).unwrap();
+        sw_a.id = Some("sw-1".into());
+        sw_a.project_id = Some("alpha".into());
+        sw_a.chat_id = Some("chat-a".into());
+        crate::swarm_default::save_swarm_run(&proj_a, &sw_a).unwrap();
+
+        let mut sw_b = crate::swarm_default::plan_to_state(crate::swarm_default::plan_from_chat("Build neon dojo")).unwrap();
+        sw_b.id = Some("sw-1796176000000-99".into());
+        sw_b.project_id = Some("beta".into());
+        sw_b.chat_id = Some("chat-b".into());
+        crate::swarm_default::save_swarm_run(&proj_b, &sw_b).unwrap();
+
+        let chats_json = json!({
+            "active": "chat-new",
+            "chats": [
+                { "id": "chat-a", "title": "Build anime egg", "lines": ["You: Build anime egg"], "swarm_run_id": "sw-1" },
+                { "id": "chat-b", "title": "Build neon dojo", "lines": ["You: Build neon dojo"], "swarm_run_id": "sw-1" },
+                { "id": "chat-new", "title": "New chat", "lines": [], "swarm_run_id": "sw-1" },
+                { "id": "chat-orphan", "title": "Random unrelated", "lines": ["You: Hello world"], "swarm_run_id": "sw-1" }
+            ]
+        });
+        std::fs::write(data_dir.join("chats.json"), chats_json.to_string()).unwrap();
+
+        let shared = Shared::with_data_dir(None, "Test".into(), data_dir.clone());
+        let chats = shared.chats.lock().unwrap();
+        assert_eq!(chats[0].swarm_run_id.as_deref(), Some("sw-1"));
+        assert_eq!(chats[1].swarm_run_id.as_deref(), Some("sw-1796176000000-99"));
+        assert_eq!(chats[2].swarm_run_id, None, "New chat must stay null");
+        assert_eq!(chats[3].swarm_run_id, None, "Colliding unrelated chat cleared");
+        drop(chats);
+        let _ = std::fs::remove_dir_all(&data_dir);
+    }
 }
 

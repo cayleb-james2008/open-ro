@@ -107,6 +107,7 @@ fn agent_activity_json_reaches_the_roster_contract() {
         current_tool: "project_write_file".into(),
         current_target: "src/client/UI.luau".into(),
         current_summary: "Writing ScreenGui".into(),
+        current_thought: "Designing ScreenGui layout".into(),
         current_started_ms: 41,
         active_model_call: Some(json!({
             "model_id": "hy4-flash-free", "turn": 1,
@@ -121,8 +122,8 @@ fn agent_activity_json_reaches_the_roster_contract() {
     assert_eq!(a.state.as_str(), "retrying");
     let v = a.to_json();
     for key in [
-        "current_tool", "current_target", "current_summary", "current_started_ms",
-        "active_model_call", "recent_steps",
+        "current_tool", "current_target", "current_summary", "current_thought",
+        "current_started_ms", "active_model_call", "recent_steps",
     ] {
         assert!(v.get(key).is_some(), "roster is missing {key}: {v}");
     }

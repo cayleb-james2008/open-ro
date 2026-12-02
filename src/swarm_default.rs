@@ -29,11 +29,19 @@ pub enum TaskSize {
 #[serde(rename_all = "snake_case")]
 pub enum Role {
     Director,
+    Coordinator,
     Worker,
     Builder,
     Coder,
     Designer,
     Tester,
+    Verifier,
+    Researcher,
+    World,
+    Art,
+    Audio,
+    Ui,
+    Systems,
     Tycoon,
     Growth,
     Monitor,
@@ -41,23 +49,65 @@ pub enum Role {
 }
 
 impl Role {
-    /// Only authoring roles may write files. Director, Tester, Monitor and Narrator never do.
+    /// Only authoring roles may write files. Director, Coordinator, Tester, Verifier, Monitor and Narrator never do.
     pub fn may_write_files(self) -> bool {
         matches!(
             self,
-            Role::Worker | Role::Builder | Role::Coder | Role::Designer | Role::Tycoon | Role::Growth
+            Role::Worker
+                | Role::Builder
+                | Role::Coder
+                | Role::Designer
+                | Role::Researcher
+                | Role::World
+                | Role::Art
+                | Role::Audio
+                | Role::Ui
+                | Role::Systems
+                | Role::Tycoon
+                | Role::Growth
         )
+    }
+
+    pub fn parse(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "director" => Role::Director,
+            "coordinator" => Role::Coordinator,
+            "builder" => Role::Builder,
+            "coder" => Role::Coder,
+            "designer" => Role::Designer,
+            "tester" | "tester_2" => Role::Tester,
+            "verifier" => Role::Verifier,
+            "researcher" => Role::Researcher,
+            "world" => Role::World,
+            "art" => Role::Art,
+            "audio" => Role::Audio,
+            "ui" => Role::Ui,
+            "systems" => Role::Systems,
+            "tycoon" => Role::Tycoon,
+            "growth" => Role::Growth,
+            "monitor" => Role::Monitor,
+            "narrator" => Role::Narrator,
+            _ => Role::Worker,
+        }
     }
 
     /// Stable wire name for the public roster and for binding real Teamwork workers.
     pub fn as_str(self) -> &'static str {
         match self {
             Role::Director => "director",
+            Role::Coordinator => "coordinator",
             Role::Worker => "worker",
             Role::Builder => "builder",
             Role::Coder => "coder",
             Role::Designer => "designer",
             Role::Tester => "tester",
+            Role::Verifier => "verifier",
+            Role::Researcher => "researcher",
+            Role::World => "world",
+            Role::Art => "art",
+            Role::Audio => "audio",
+            Role::Ui => "ui",
+            Role::Systems => "systems",
             Role::Tycoon => "tycoon",
             Role::Growth => "growth",
             Role::Monitor => "monitor",
@@ -199,6 +249,9 @@ pub struct SwarmState {
     /// v1.52.0 — owning project id, recorded on the snapshot for one-click resume.
     #[serde(default)]
     pub project_id: Option<String>,
+    /// Owning chat session id, preventing cross-chat swarm collisions.
+    #[serde(default)]
+    pub chat_id: Option<String>,
     /// v1.52.0 — ms timestamp supplied by the caller when the snapshot was written.
     #[serde(default)]
     pub saved_at_ms: u64,
@@ -231,6 +284,7 @@ impl Default for SwarmState {
             activity: Vec::new(),
             id: None,
             project_id: None,
+            chat_id: None,
             saved_at_ms: 0,
             awaiting_user: false,
             clarifying_questions: Vec::new(),
@@ -288,6 +342,10 @@ pub struct AgentActivity {
     pub elapsed_ms: u64,
     pub active_model_call: Option<ActiveModelCall>,
     pub steps: Vec<ActivityStep>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking: Option<String>,
+    #[serde(default)]
+    pub turns: u64,
 }
 
 impl Default for AgentActivity {
@@ -296,7 +354,7 @@ impl Default for AgentActivity {
             agent_id: String::new(), role: String::new(), state: "sleeping".to_string(),
             current_tool: String::new(), target_path_or_arg: String::new(),
             last_action_summary: String::new(), started_at_ms: 0, elapsed_ms: 0,
-            active_model_call: None, steps: Vec::new(),
+            active_model_call: None, steps: Vec::new(), thinking: None, turns: 0,
         }
     }
 }
@@ -314,6 +372,8 @@ pub struct BoardSnapshot {
     /// Live per-agent tool-level activity, mirrored from the bound Teamwork run.
     #[serde(default)]
     pub activity: Vec<AgentActivity>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team_run_id: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub awaiting_user: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -825,6 +885,7 @@ pub fn plan_to_state(plan: SwarmPlan) -> Result<SwarmState, SwarmError> {
         activity: Vec::new(),
         id: None,
         project_id: None,
+        chat_id: None,
         saved_at_ms: 0,
         awaiting_user: false,
         clarifying_questions: Vec::new(),
@@ -1135,6 +1196,13 @@ pub fn activity_from_teamwork_detail(detail: &serde_json::Value, now_ms: u64) ->
                         .collect()
                 })
                 .unwrap_or_default();
+            let thinking = a
+                .get("current_thought")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            let turns = a.get("turns").and_then(Value::as_u64).unwrap_or(0);
             AgentActivity {
                 agent_id: a.get("name").and_then(Value::as_str).unwrap_or("worker").to_string(),
                 role: a.get("role").and_then(Value::as_str).unwrap_or("").to_string(),
@@ -1146,9 +1214,152 @@ pub fn activity_from_teamwork_detail(detail: &serde_json::Value, now_ms: u64) ->
                 elapsed_ms: if started_at_ms == 0 { 0 } else { now_ms.saturating_sub(started_at_ms) },
                 active_model_call,
                 steps,
+                thinking,
+                turns,
             }
         })
         .collect()
+}
+
+fn map_teamwork_task_status(raw: &str) -> BriefStatus {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "done" | "verified" => BriefStatus::Verified,
+        "awaiting_verification" | "submitted" => BriefStatus::AwaitingVerification,
+        "changes_requested" | "failed" => BriefStatus::ChangesRequested,
+        "in_progress" => BriefStatus::InProgress,
+        _ => BriefStatus::Pending,
+    }
+}
+
+/// Sync real Teamwork roster, tasks, reasoning, and completion state onto the public
+/// Swarm board so the UI shows actual active agents/cards instead of stale planning stubs.
+pub fn sync_swarm_from_teamwork_detail(
+    state: &mut SwarmState,
+    detail: &serde_json::Value,
+    now_ms: u64,
+) {
+    use serde_json::Value;
+    state.activity = activity_from_teamwork_detail(detail, now_ms);
+
+    if let Some(roster) = detail.get("roster").and_then(Value::as_array) {
+        if !roster.is_empty() {
+            if let Some(coord) = roster.iter().find(|a| {
+                a.get("role").and_then(Value::as_str).is_some_and(|r| r.eq_ignore_ascii_case("coordinator"))
+            }) {
+                if let Some(cname) = coord.get("name").and_then(Value::as_str) {
+                    state.plan.director = cname.to_string();
+                }
+            }
+            state.plan.roster = roster
+                .iter()
+                .map(|a| {
+                    let name = a.get("name").and_then(Value::as_str).unwrap_or("worker").to_string();
+                    let role = Role::parse(a.get("role").and_then(Value::as_str).unwrap_or(&name));
+                    let state_raw = a.get("state").and_then(Value::as_str).unwrap_or("waiting");
+                    let tool = a.get("current_tool").and_then(Value::as_str).unwrap_or("");
+                    let active_call = a.get("active_model_call").is_some_and(|v| v.is_object());
+                    let mstate = if state_raw == "working" || !tool.is_empty() || active_call {
+                        MemberState::Active
+                    } else {
+                        MemberState::Sleeping
+                    };
+                    Member {
+                        name,
+                        role,
+                        state: mstate,
+                        cursor_seq: a.get("cursor_seq").and_then(Value::as_u64).unwrap_or(0),
+                        current_brief: a.get("current_task_id").and_then(Value::as_str).map(str::to_string),
+                    }
+                })
+                .collect();
+        }
+    }
+
+    if let Some(tasks) = detail.get("tasks").and_then(Value::as_array) {
+        if !tasks.is_empty() {
+            state.plan.briefs = tasks
+                .iter()
+                .map(|t| {
+                    let owner = t.get("owner").and_then(Value::as_str).unwrap_or("worker").to_string();
+                    let role = state
+                        .plan
+                        .roster
+                        .iter()
+                        .find(|m| m.name.eq_ignore_ascii_case(&owner))
+                        .map(|m| m.role)
+                        .unwrap_or_else(|| Role::parse(&owner));
+                    let mut owns: Vec<String> = t
+                        .get("claimed_files")
+                        .and_then(Value::as_array)
+                        .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+                        .unwrap_or_default();
+                    if let Some(wf) = t.get("written_files").and_then(Value::as_array) {
+                        for p in wf.iter().filter_map(Value::as_str) {
+                            if !owns.iter().any(|x| x == p) {
+                                owns.push(p.to_string());
+                            }
+                        }
+                    }
+                    let verify_report = t.get("verify_report").filter(|v| v.is_object());
+                    let rejected = verify_report
+                        .and_then(|vr| vr.get("passed").and_then(Value::as_bool))
+                        == Some(false);
+                    let status = map_teamwork_task_status(
+                        t.get("status").and_then(Value::as_str).unwrap_or("pending"),
+                    );
+                    let done_criteria = verify_report
+                        .and_then(|vr| vr.get("notes").and_then(Value::as_str))
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .or_else(|| t.get("result_summary").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()))
+                        .or_else(|| t.get("description").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()))
+                        .unwrap_or_else(|| t.get("title").and_then(Value::as_str).unwrap_or(""))
+                        .to_string();
+                    OwnershipBrief {
+                        id: t.get("id").and_then(Value::as_str).unwrap_or("t").to_string(),
+                        title: t.get("title").and_then(Value::as_str).unwrap_or("Task").to_string(),
+                        owner,
+                        role,
+                        verifier: t.get("verifier").and_then(Value::as_str).unwrap_or("verifier").to_string(),
+                        owns,
+                        must_not_touch: Vec::new(),
+                        done_criteria,
+                        status,
+                        mention_thread: Vec::new(),
+                        bounce_count: u32::from(rejected),
+                        wake_pending: matches!(status, BriefStatus::InProgress | BriefStatus::ChangesRequested),
+                    }
+                })
+                .collect();
+        }
+    }
+
+    if let Some(run_status) = detail
+        .get("run")
+        .and_then(|r| r.get("status"))
+        .and_then(Value::as_str)
+    {
+        match run_status {
+            "completed" | "stopped" | "failed" => {
+                state.dissolved = true;
+                if state.dissolution.is_none() {
+                    let bounce_total: u32 = state.plan.briefs.iter().map(|b| b.bounce_count).sum();
+                    state.dissolution = Some(DissolutionSummary {
+                        goal: state.plan.goal.clone(),
+                        brief_count: state.plan.briefs.len(),
+                        bounce_total,
+                        final_seq: state.log.last().map(|p| p.seq).unwrap_or(0),
+                        tick: state.tick,
+                    });
+                }
+            }
+            "running" => {
+                state.dissolved = false;
+                state.dissolution = None;
+            }
+            _ => {}
+        }
+    }
 }
 
 /// Single public board snapshot for REST responses and SSE payloads.
@@ -1163,6 +1374,7 @@ pub fn board_snapshot(state: &SwarmState) -> BoardSnapshot {
         dissolved: state.dissolved,
         dissolution: state.dissolution.clone(),
         activity: state.activity.clone(),
+        team_run_id: state.team_run_id.clone(),
         awaiting_user: state.awaiting_user,
         clarifying_questions: state.clarifying_questions.clone(),
         clarify_answers: state.clarify_answers.clone(),
@@ -1359,10 +1571,68 @@ mod v151_activity_tests {
     #[test]
     fn board_snapshot_carries_activity() {
         let mut state = plan_to_state(plan_from_chat("build a small fix")).unwrap();
+        state.team_run_id = Some("team-123".into());
         state.activity = activity_from_teamwork_detail(&detail(), 1000);
         let snap = board_snapshot(&state);
         assert_eq!(snap.activity.len(), 1);
         assert_eq!(snap.activity[0].current_tool, "write_file");
+        assert_eq!(snap.team_run_id.as_deref(), Some("team-123"));
+    }
+
+    #[test]
+    fn sync_swarm_from_teamwork_detail_replaces_stubs_with_real_roster_tasks_and_thinking() {
+        let mut state = plan_to_state(plan_from_chat("build an anime dojo")).unwrap();
+        state.team_run_id = Some("team-real-1".into());
+        let detail = json!({
+            "run": { "id": "team-real-1", "status": "running" },
+            "roster": [
+                {
+                    "name": "coordinator", "role": "coordinator", "state": "waiting",
+                    "killed": false, "cursor_seq": 2, "turns": 3, "current_task_id": null,
+                    "current_tool": "", "current_target": "", "current_summary": "",
+                    "current_thought": "Waiting on world and ui tasks", "current_started_ms": 0,
+                    "active_model_call": null, "recent_steps": []
+                },
+                {
+                    "name": "world", "role": "world", "state": "working",
+                    "killed": false, "cursor_seq": 5, "turns": 14, "current_task_id": "t2",
+                    "current_tool": "project_edit_file", "current_target": "src/server/World.luau",
+                    "current_summary": "Editing World.luau",
+                    "current_thought": "Adding dusk skybox and sculpted torii pillars",
+                    "current_started_ms": 950,
+                    "active_model_call": null, "recent_steps": []
+                }
+            ],
+            "tasks": [
+                {
+                    "id": "t1", "title": "Combat loop", "owner": "systems", "verifier": "verifier",
+                    "status": "done", "claimed_files": ["src/server/Combat.luau"],
+                    "written_files": ["src/server/Combat.luau"], "result_summary": "Verified 0 errors"
+                },
+                {
+                    "id": "t2", "title": "Cyber dojo skyline", "owner": "world", "verifier": "verifier",
+                    "status": "in_progress", "claimed_files": ["src/server/World.luau"],
+                    "written_files": [], "description": "Build dusk arena"
+                }
+            ]
+        });
+        sync_swarm_from_teamwork_detail(&mut state, &detail, 1000);
+        assert_eq!(state.plan.director, "coordinator");
+        assert_eq!(state.plan.roster.len(), 2);
+        assert_eq!(state.plan.roster[1].role, Role::World);
+        assert_eq!(state.plan.roster[1].state, MemberState::Active);
+        assert_eq!(state.plan.briefs.len(), 2);
+        assert_eq!(state.plan.briefs[0].status, BriefStatus::Verified);
+        assert_eq!(state.plan.briefs[1].status, BriefStatus::InProgress);
+        assert_eq!(state.activity[1].thinking.as_deref(), Some("Adding dusk skybox and sculpted torii pillars"));
+        assert_eq!(state.activity[1].turns, 14);
+        assert!(!state.dissolved);
+
+        let mut completed = detail.clone();
+        completed["run"]["status"] = json!("completed");
+        sync_swarm_from_teamwork_detail(&mut state, &completed, 1100);
+        assert!(state.dissolved);
+        assert!(state.dissolution.is_some());
     }
 }
 

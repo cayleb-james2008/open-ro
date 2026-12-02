@@ -416,11 +416,19 @@ impl ZengoModelConfig {
 pub fn config_for_role(role: SwarmRole) -> ZengoModelConfig {
     match role {
         SwarmRole::Director
+        | SwarmRole::Coordinator
         | SwarmRole::Worker
         | SwarmRole::Builder
         | SwarmRole::Coder
         | SwarmRole::Designer
         | SwarmRole::Tester
+        | SwarmRole::Verifier
+        | SwarmRole::Researcher
+        | SwarmRole::World
+        | SwarmRole::Art
+        | SwarmRole::Audio
+        | SwarmRole::Ui
+        | SwarmRole::Systems
         | SwarmRole::Tycoon
         | SwarmRole::Growth
         | SwarmRole::Monitor
