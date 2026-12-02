@@ -12168,30 +12168,63 @@ fn clean_goal_prefix(raw: &str) -> String {
         .to_ascii_lowercase()
 }
 
-fn chat_matches_swarm(chat: &Chat, sw: &crate::swarm_default::SwarmState) -> bool {
+fn score_chat_swarm_match(
+    chat: &Chat,
+    sw: &crate::swarm_default::SwarmState,
+    is_active_chat: bool,
+) -> u32 {
+    if chat.title == "New chat" && chat.lines.is_empty() {
+        return 0;
+    }
     if let Some(cid) = sw.chat_id.as_deref() {
-        return cid == chat.id;
+        return if cid == chat.id {
+            10_000 + u32::from(is_active_chat) * 100
+        } else {
+            0
+        };
     }
     let goal = clean_goal_prefix(&sw.plan.goal);
     if goal.is_empty() {
-        return false;
+        return 0;
     }
+    let mut score = 0u32;
     let title = chat.title.trim().to_ascii_lowercase();
-    if title != "new chat" && title.len() >= 6 {
-        let t_prefix: String = title.chars().take(24).collect();
-        if goal.starts_with(&t_prefix) || goal.contains(&t_prefix) {
-            return true;
+    if title != "new chat" && title.chars().count() >= 6 {
+        let t_pref: String = title.chars().take(24).collect();
+        let g_pref: String = goal.chars().take(24).collect();
+        if goal.starts_with(&t_pref) || title.starts_with(&g_pref) {
+            score += 2_000;
+        } else if goal.contains(&t_pref) {
+            score += 1_000;
         }
     }
-    chat.lines.iter().any(|l| {
+    let g32: String = goal.chars().take(32).collect();
+    if chat.lines.iter().any(|l| {
         let lp = clean_goal_prefix(l);
-        !lp.is_empty() && (lp == goal || lp.starts_with(&goal.chars().take(32).collect::<String>()))
-    })
+        let l32: String = lp.chars().take(32).collect();
+        !lp.is_empty()
+            && (lp == goal
+                || (g32.chars().count() >= 8
+                    && (lp.starts_with(&g32) || goal.starts_with(&l32))))
+    }) {
+        score += 1_500;
+    }
+    if score == 0 {
+        return 0;
+    }
+    if is_active_chat {
+        score += 200;
+    }
+    if chat.swarm_run_id.as_deref() == sw.id.as_deref() {
+        score += 50;
+    }
+    score
 }
 
 fn disambiguate_chat_swarm_runs(shared: &Shared) {
     let dirs = candidate_project_dirs(shared);
-    let mut disk_swarms: Vec<(PathBuf, String, crate::swarm_default::SwarmState)> = Vec::new();
+    let mut primary_swarms: Vec<(String, crate::swarm_default::SwarmState)> = Vec::new();
+    let mut seen_sids: std::collections::HashSet<String> = std::collections::HashSet::new();
     for dir in &dirs {
         let root = dir.join(crate::swarm_default::SWARM_RUNS_DIR_REL);
         let Ok(entries) = std::fs::read_dir(&root) else { continue };
@@ -12200,23 +12233,55 @@ fn disambiguate_chat_swarm_runs(shared: &Shared) {
                 continue;
             }
             let sid = entry.file_name().to_string_lossy().into_owned();
+            if seen_sids.contains(&sid) {
+                continue;
+            }
             if let Ok(sw) = crate::swarm_default::load_swarm_run(dir, &sid) {
-                disk_swarms.push((dir.clone(), sid, sw));
+                seen_sids.insert(sid.clone());
+                primary_swarms.push((sid, sw));
             }
         }
     }
 
+    let active_chat_id = shared.active_chat.lock().unwrap().clone();
     let mut changed = false;
     {
         let mut chats = shared.chats.lock().unwrap();
         let mut run_counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
         for c in chats.iter() {
+            if c.title == "New chat" && c.lines.is_empty() {
+                continue;
+            }
             if let Some(r) = &c.swarm_run_id {
                 *run_counts.entry(r.clone()).or_insert(0) += 1;
             }
         }
-        let mut claimed_runs: std::collections::HashSet<String> = std::collections::HashSet::new();
-        for c in chats.iter_mut() {
+
+        let mut scored: Vec<(u32, usize, String)> = Vec::new();
+        for (chat_idx, c) in chats.iter().enumerate() {
+            let is_active = c.id == active_chat_id;
+            for (sid, sw) in &primary_swarms {
+                let s = score_chat_swarm_match(c, sw, is_active);
+                if s > 0 {
+                    scored.push((s, chat_idx, sid.clone()));
+                }
+            }
+        }
+        scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+
+        let mut assigned: std::collections::HashMap<usize, String> = std::collections::HashMap::new();
+        let mut claimed_chats: std::collections::HashSet<usize> = std::collections::HashSet::new();
+        let mut claimed_sids: std::collections::HashSet<String> = std::collections::HashSet::new();
+        for (_s, chat_idx, sid) in scored {
+            if claimed_chats.contains(&chat_idx) || claimed_sids.contains(&sid) {
+                continue;
+            }
+            claimed_chats.insert(chat_idx);
+            claimed_sids.insert(sid.clone());
+            assigned.insert(chat_idx, sid);
+        }
+
+        for (chat_idx, c) in chats.iter_mut().enumerate() {
             if c.title == "New chat" && c.lines.is_empty() {
                 if c.swarm_run_id.is_some() {
                     c.swarm_run_id = None;
@@ -12224,27 +12289,18 @@ fn disambiguate_chat_swarm_runs(shared: &Shared) {
                 }
                 continue;
             }
-            let Some(cur_id) = c.swarm_run_id.clone() else { continue };
-            let collides = run_counts.get(&cur_id).copied().unwrap_or(0) > 1;
-            let matching_cur = disk_swarms
-                .iter()
-                .filter(|(_, sid, _)| sid == &cur_id)
-                .any(|(_, _, sw)| chat_matches_swarm(c, sw));
-            let any_cur_on_disk = disk_swarms.iter().any(|(_, sid, _)| sid == &cur_id);
-            if (!any_cur_on_disk && collides) || (any_cur_on_disk && !matching_cur) || (collides && claimed_runs.contains(&cur_id)) {
-                // Find an exact match for this chat by chat_id or goal/title among persisted runs.
-                let replacement = disk_swarms
-                    .iter()
-                    .find(|(_, sid, sw)| !claimed_runs.contains(sid) && sw.chat_id.as_deref() == Some(c.id.as_str()))
-                    .or_else(|| disk_swarms.iter().find(|(_, sid, sw)| !claimed_runs.contains(sid) && chat_matches_swarm(c, sw)))
-                    .map(|(_, sid, _)| sid.clone());
-                if c.swarm_run_id != replacement {
-                    c.swarm_run_id = replacement;
+            if let Some(best_sid) = assigned.get(&chat_idx) {
+                if c.swarm_run_id.as_deref() != Some(best_sid.as_str()) {
+                    c.swarm_run_id = Some(best_sid.clone());
                     changed = true;
                 }
-            }
-            if let Some(kept) = &c.swarm_run_id {
-                claimed_runs.insert(kept.clone());
+            } else if let Some(cur_id) = c.swarm_run_id.as_deref() {
+                let exists_on_disk = seen_sids.contains(cur_id);
+                let collides = run_counts.get(cur_id).copied().unwrap_or(0) > 1;
+                if exists_on_disk || collides {
+                    c.swarm_run_id = None;
+                    changed = true;
+                }
             }
         }
     }
@@ -12889,6 +12945,80 @@ mod tests {
         assert_eq!(chats[1].swarm_run_id.as_deref(), Some("sw-1796176000000-99"));
         assert_eq!(chats[2].swarm_run_id, None, "New chat must stay null");
         assert_eq!(chats[3].swarm_run_id, None, "Colliding unrelated chat cleared");
+        drop(chats);
+        let _ = std::fs::remove_dir_all(&data_dir);
+    }
+
+    #[test]
+    fn disambiguate_chat_swarm_runs_keeps_best_goal_match_on_active_chat() {
+        let data_dir = crate::config::scratch_root().join(format!("openro-srv-wave5c-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data_dir);
+        let proj_old = data_dir.join("projects/anime-egg");
+        let proj_active = data_dir.join("projects/neon-dojo");
+        std::fs::create_dir_all(&proj_old).unwrap();
+        std::fs::create_dir_all(&proj_active).unwrap();
+        std::fs::write(
+            proj_old.join("openro.project.json"),
+            r#"{"name":"Anime Egg","rojoProject":"default.project.json","version":1}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            proj_active.join("openro.project.json"),
+            r#"{"name":"Neon Dojo","rojoProject":"default.project.json","version":1}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            data_dir.join("projects.json"),
+            json!({
+                "active": "neon-dojo",
+                "opened": [proj_old, proj_active],
+                "roots": [data_dir.join("projects")],
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        // Both legacy projects persisted sw-1 without chat_id; active project is proj_active.
+        let mut sw_old = crate::swarm_default::plan_to_state(crate::swarm_default::plan_from_chat(
+            "Finish Anime Egg: Pixal3D, Mesh & Polish.",
+        ))
+        .unwrap();
+        sw_old.id = Some("sw-1".into());
+        sw_old.chat_id = None;
+        crate::swarm_default::save_swarm_run(&proj_old, &sw_old).unwrap();
+
+        let mut sw_active = crate::swarm_default::plan_to_state(crate::swarm_default::plan_from_chat(
+            "Make an anime rooftop shuriken and katana arena game",
+        ))
+        .unwrap();
+        sw_active.id = Some("sw-1".into());
+        sw_active.chat_id = None;
+        crate::swarm_default::save_swarm_run(&proj_active, &sw_active).unwrap();
+
+        // Earlier chat-1 wrongly still holds sw-1 while active chat-2 was previously cleared to null.
+        let chats_json = json!({
+            "active": "chat-2",
+            "chats": [
+                {
+                    "id": "chat-1",
+                    "title": "Finish Anime Egg: Pixal3D, Mesh & Polish.",
+                    "lines": ["You: Finish Anime Egg: Pixal3D, Mesh & Polish."],
+                    "swarm_run_id": "sw-1"
+                },
+                {
+                    "id": "chat-2",
+                    "title": "Make an anime rooftop shuriken and katana arena",
+                    "lines": ["You: Make an anime rooftop shuriken and katana arena game"],
+                    "swarm_run_id": null
+                }
+            ]
+        });
+        std::fs::write(data_dir.join("chats.json"), chats_json.to_string()).unwrap();
+
+        let shared = Shared::with_data_dir(None, "Neon Dojo".into(), data_dir.clone());
+        let chats = shared.chats.lock().unwrap();
+        assert_eq!(chats[0].swarm_run_id, None, "Earlier non-matching chat-1 must not steal active sw-1");
+        assert_eq!(chats[1].swarm_run_id.as_deref(), Some("sw-1"), "Active chat-2 re-binds to matching sw-1");
         drop(chats);
         let _ = std::fs::remove_dir_all(&data_dir);
     }
