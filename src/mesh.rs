@@ -517,6 +517,16 @@ fn read_capped<R: Read>(mut reader: R, limit: usize) -> Vec<u8> {
     out
 }
 
+fn make_absolute_path(p: &Path) -> PathBuf {
+    if p.is_absolute() {
+        p.to_path_buf()
+    } else if let Ok(cwd) = std::env::current_dir() {
+        cwd.join(p)
+    } else {
+        p.to_path_buf()
+    }
+}
+
 fn run_blender_with_timeout(
     blender_exe: &str,
     script_path: &Path,
@@ -525,6 +535,10 @@ fn run_blender_with_timeout(
     work_dir: &Path,
     timeout: Duration,
 ) -> Result<(std::process::ExitStatus, String, String), String> {
+    let script_abs = make_absolute_path(script_path);
+    let spec_abs = make_absolute_path(spec_path);
+    let stage_abs = make_absolute_path(stage_dir);
+    let work_abs = make_absolute_path(work_dir);
     let mut child = Command::new(blender_exe)
         .args([
             "--background",
@@ -533,11 +547,11 @@ fn run_blender_with_timeout(
             "1",
             "--python",
         ])
-        .arg(script_path)
+        .arg(&script_abs)
         .arg("--")
-        .arg(spec_path)
-        .arg(stage_dir)
-        .current_dir(work_dir)
+        .arg(&spec_abs)
+        .arg(&stage_abs)
+        .current_dir(&work_abs)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -803,9 +817,11 @@ pub fn generate(
         .unwrap_or_default()
         .as_millis();
     let seq = RUN_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let scratch_root = data_dir
-        .join("meshes-scratch")
-        .join(format!("run-{now_ms}-{seq}"));
+    let scratch_root = make_absolute_path(
+        &data_dir
+            .join("meshes-scratch")
+            .join(format!("run-{now_ms}-{seq}")),
+    );
     let stage_dir = scratch_root.join("stage");
     let work_dir = scratch_root.join("work");
     std::fs::create_dir_all(&stage_dir).map_err(|e| format!("create scratch stage dir: {e}"))?;
@@ -1549,4 +1565,19 @@ fn find_python() -> Option<String> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn make_absolute_path_resolves_relative_scratch_before_blender_chdir() {
+        let rel = Path::new("openro-data/meshes-scratch/run-1/mesh_lib.py");
+        let abs = make_absolute_path(rel);
+        assert!(abs.is_absolute(), "expected absolute path, got {abs:?}");
+        assert!(abs.ends_with("openro-data/meshes-scratch/run-1/mesh_lib.py"));
+        let already = Path::new("/tmp/existing/mesh_lib.py");
+        assert_eq!(make_absolute_path(already), already);
+    }
 }
