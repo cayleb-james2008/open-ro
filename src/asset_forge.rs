@@ -4711,9 +4711,15 @@ fn build_trellis_family_plan_with_quality(
         }
     }
     let _ = (&side, &back);
-    let shape_res = match quality.map(|q| q.trim().to_ascii_lowercase()).as_deref() {
-        Some("roblox") | Some("fast") => "512",
-        _ => "1024",
+    // Pixal3D only ships pixal3d_tex_flow_1024.gguf (no res-512 texture flow),
+    // so pixal3d must stay at --res 1024 to emit textured materials.
+    let shape_res = if family.eq_ignore_ascii_case("pixal3d") {
+        "1024"
+    } else {
+        match quality.map(|q| q.trim().to_ascii_lowercase()).as_deref() {
+            Some("roblox") | Some("fast") => "512",
+            _ => "1024",
+        }
     };
     let args = vec![
         front.to_string_lossy().to_string(),
@@ -7168,8 +7174,19 @@ bpy.ops.export_scene.gltf(filepath=sys.argv[sys.argv.index("--")+1], export_form
             .filter_map(Value::as_str)
             .collect::<Vec<_>>()
             .join(" ");
-        assert!(joined.contains("--res 512"), "{joined}");
+        assert!(joined.contains("--res 1024"), "{joined}");
         assert!(joined.contains("--tex-res 1024"), "{joined}");
+
+        let trellis_fast = trellis2_pipeline_plan_with_quality(&dir, "celestial_pet", &views, &out, 42, "character", Some("fast"))
+            .expect("trellis2 fast plan");
+        let trellis_joined = trellis_fast["args"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(trellis_joined.contains("--res 512"), "{trellis_joined}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -1482,28 +1482,41 @@ def main():
         for o in objs:
             if not o.data.polygons:
                 continue
-            select_only([o])
             has_surface_data = bool(o.data.uv_layers) or bool(o.data.color_attributes)
-            if not has_surface_data:
-                # Untextured 1M-3M+ marching-cubes / dual-contouring meshes stall DECIMATE(COLLAPSE)
-                # for >120s; C++ VOXEL remesh cuts 2.6M -> ~45k manifold tris in ~1s cleanly.
-                dim = max(max(o.dimensions), 1e-4)
-                mod = o.modifiers.new(name="ForgeFastVoxelPrePass", type="REMESH")
-                mod.mode = "VOXEL"
-                mod.voxel_size = dim / 110.0
-                mod.use_smooth_shade = False
-                try:
-                    bpy.ops.object.modifier_apply(modifier=mod.name)
-                    bm_tri = bmesh.new()
-                    bm_tri.from_mesh(o.data)
-                    bmesh.ops.triangulate(bm_tri, faces=bm_tri.faces[:])
-                    bm_tri.to_mesh(o.data)
-                    bm_tri.free()
-                    o.data.update()
-                    continue
-                except RuntimeError:
-                    if mod.name in o.modifiers:
-                        o.modifiers.remove(mod)
+            if has_surface_data:
+                # Textured/UV glTFs split vertices across seams; weld in clean_topology BEFORE decimating.
+                continue
+            # Untextured 1M-3M+ marching-cubes / dual-contouring meshes stall DECIMATE(COLLAPSE)
+            # for >120s; C++ VOXEL remesh cuts 2.6M -> ~45k manifold tris in ~1s cleanly.
+            select_only([o])
+            dim = max(max(o.dimensions), 1e-4)
+            mod = o.modifiers.new(name="ForgeFastVoxelPrePass", type="REMESH")
+            mod.mode = "VOXEL"
+            mod.voxel_size = dim / 110.0
+            mod.use_smooth_shade = False
+            try:
+                bpy.ops.object.modifier_apply(modifier=mod.name)
+                bm_tri = bmesh.new()
+                bm_tri.from_mesh(o.data)
+                bmesh.ops.triangulate(bm_tri, faces=bm_tri.faces[:])
+                bm_tri.to_mesh(o.data)
+                bm_tri.free()
+                o.data.update()
+            except RuntimeError:
+                if mod.name in o.modifiers:
+                    o.modifiers.remove(mod)
+    clean_stats = [clean_topology(o) for o in objs]
+    non_manifold_before = sum(non_manifold_edges(o) for o in objs)
+    holes_repaired = sum(repair_small_holes(o) for o in objs)
+    non_manifold_after = sum(non_manifold_edges(o) for o in objs)
+    if require_manifold and non_manifold_after > 0:
+        raise RuntimeError("non-manifold edges remain after cleanup: %d" % non_manifold_after)
+
+    if tri_count(objs) > 120_000:
+        for o in objs:
+            if len(o.data.polygons) <= 60_000:
+                continue
+            select_only([o])
             pre_ratio = max(0.01, min(1.0, 60000.0 / float(max(len(o.data.polygons), 1))))
             mod = o.modifiers.new(name="ForgeFastPreDecimate", type="DECIMATE")
             mod.decimate_type = "COLLAPSE"
@@ -1512,13 +1525,8 @@ def main():
             try:
                 bpy.ops.object.modifier_apply(modifier=mod.name)
             except RuntimeError:
-                o.modifiers.remove(mod)
-    clean_stats = [clean_topology(o) for o in objs]
-    non_manifold_before = sum(non_manifold_edges(o) for o in objs)
-    holes_repaired = sum(repair_small_holes(o) for o in objs)
-    non_manifold_after = sum(non_manifold_edges(o) for o in objs)
-    if require_manifold and non_manifold_after > 0:
-        raise RuntimeError("non-manifold edges remain after cleanup: %d" % non_manifold_after)
+                if mod.name in o.modifiers:
+                    o.modifiers.remove(mod)
 
     ratio = min(1.0, MAX_TRIANGLES / float(max(tris_before, 1)))
     dec_before, dec_after, decimated, protected_vertices = smart_decimate(
