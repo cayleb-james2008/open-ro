@@ -7709,6 +7709,59 @@ local ok, res = pcall(function()
 		local txt = obj.Text
 		return type(txt) == "string" and string.match(txt, "%S") ~= nil and obj.TextTransparency < 0.9
 	end
+	local function srgbToLin(c)
+		if c <= 0.04045 then
+			return c / 12.92
+		end
+		return math.pow((c + 0.055) / 1.055, 2.4)
+	end
+	local function relLum(col)
+		return 0.2126 * srgbToLin(col.R) + 0.7152 * srgbToLin(col.G) + 0.0722 * srgbToLin(col.B)
+	end
+	local function contrastRatio(c1, c2)
+		local l1, l2 = relLum(c1), relLum(c2)
+		return (math.max(l1, l2) + 0.05) / (math.min(l1, l2) + 0.05)
+	end
+	local function hasHighContrastStroke(obj)
+		for _, c in ipairs(obj:GetChildren()) do
+			if c:IsA("UIStroke") and c.Enabled and c.Thickness >= 1 and c.Transparency < 0.5 then
+				if contrastRatio(obj.TextColor3, c.Color) >= 3.0 then
+					return true
+				end
+			end
+		end
+		return false
+	end
+	local function checkSolidTextContrast(obj)
+		if hasHighContrastStroke(obj) then
+			return true
+		end
+		local cur = obj
+		while cur and cur:IsA("GuiObject") do
+			if cur:IsA("ImageLabel") or cur:IsA("ImageButton") then
+				if hasImage(cur) and cur.ImageTransparency < 0.85 then
+					return true
+				end
+			end
+			if chromeChild(cur) ~= nil then
+				return true
+			end
+			if cur.BackgroundTransparency < 0.45 then
+				local grad = cur:FindFirstChildOfClass("UIGradient")
+				if grad and grad.Enabled and grad.Color and grad.Color.Keypoints then
+					for _, kp in ipairs(grad.Color.Keypoints) do
+						if contrastRatio(obj.TextColor3, kp.Value) >= 3.0 then
+							return true
+						end
+					end
+					return false
+				end
+				return contrastRatio(obj.TextColor3, cur.BackgroundColor3) >= 3.0
+			end
+			cur = cur.Parent
+		end
+		return true
+	end
 	local function isBlankButton(btn, btnSize)
 		local maxBgZ = -999999
 		if btn.BackgroundTransparency < 0.85 then
@@ -7753,10 +7806,10 @@ local ok, res = pcall(function()
 		return true
 	end
 	local imagesBound, sliceChrome, imageButtons, bareButtons = 0, 0, 0, 0
-	local blankButtons, opaqueBlackEmptyBoxes, playerListOverlaps = 0, 0, 0
+	local blankButtons, opaqueBlackEmptyBoxes, playerListOverlaps, lowContrastTexts = 0, 0, 0, 0
 	local candidates, covered = 0, 0
 	local violations, bare, screens = {}, {}, {}
-	local blankPaths, blackBoxPaths, overlapPaths = {}, {}, {}
+	local blankPaths, blackBoxPaths, overlapPaths, lowContrastPaths = {}, {}, {}, {}
 	for _, sg in ipairs(pgui:GetChildren()) do
 		if sg:IsA("ScreenGui") and sg.Enabled and not EXCLUDED[sg.Name] then
 			table.insert(screens, sg.Name)
@@ -7827,6 +7880,14 @@ local ok, res = pcall(function()
 							covered += 1
 						end
 					end
+					if (obj:IsA("TextLabel") or obj:IsA("TextButton")) and bigEnough and hasNonWhitespaceText(obj) then
+						if not checkSolidTextContrast(obj) then
+							lowContrastTexts += 1
+							if #lowContrastPaths < 50 then
+								table.insert(lowContrastPaths, pathOf(obj))
+							end
+						end
+					end
 					if playerListEnabled and bigEnough then
 						local hasPaint = obj:IsA("GuiButton") or obj:IsA("TextLabel") or obj:IsA("ImageLabel") or obj.BackgroundTransparency < 0.99
 						if hasPaint and (pos.X + size.X > vp.X - 240) and (pos.Y < 120) and (pos.Y + size.Y > 0) and (pos.X >= vp.X * 0.55) then
@@ -7857,6 +7918,8 @@ local ok, res = pcall(function()
 		coregui_playerlist_enabled = playerListEnabled,
 		coregui_playerlist_overlaps = playerListOverlaps,
 		coregui_playerlist_overlap_paths = overlapPaths,
+		low_contrast_texts = lowContrastTexts,
+		low_contrast_text_paths = lowContrastPaths,
 		panel_candidates = candidates,
 		panel_covered = covered,
 	}
@@ -8325,6 +8388,16 @@ fn build_live_ui_craft_report(r: &projects::ProjectRef, parsed: &Value) -> Value
                 .map(|a| a.len() as u64)
         })
         .unwrap_or(0);
+    let low_contrast_texts = parsed
+        .get("low_contrast_texts")
+        .and_then(Value::as_u64)
+        .or_else(|| {
+            parsed
+                .get("low_contrast_text_paths")
+                .and_then(Value::as_array)
+                .map(|a| a.len() as u64)
+        })
+        .unwrap_or(0);
     let panel_coverage_pct = match (
         parsed.get("panel_candidates").and_then(Value::as_u64),
         parsed.get("panel_covered").and_then(Value::as_u64),
@@ -8345,6 +8418,7 @@ fn build_live_ui_craft_report(r: &projects::ProjectRef, parsed: &Value) -> Value
         && blank_buttons == 0
         && opaque_black_empty_boxes == 0
         && coregui_playerlist_overlaps == 0
+        && low_contrast_texts == 0
         && (!taste_gate_enforced(&taste) || taste_blocks == 0);
 
     json!({
@@ -8365,6 +8439,7 @@ fn build_live_ui_craft_report(r: &projects::ProjectRef, parsed: &Value) -> Value
         "opaque_black_empty_boxes": opaque_black_empty_boxes,
         "coregui_playerlist_enabled": parsed.get("coregui_playerlist_enabled").cloned().unwrap_or(Value::Null),
         "coregui_playerlist_overlaps": coregui_playerlist_overlaps,
+        "low_contrast_texts": low_contrast_texts,
         "panel_coverage_pct": panel_coverage_pct,
         "thresholds": ui_craft_thresholds_json(),
         "report_path": UI_CRAFT_REPORT_REL,
@@ -8376,6 +8451,7 @@ fn build_live_ui_craft_report(r: &projects::ProjectRef, parsed: &Value) -> Value
             "blank_button_paths": parsed.get("blank_button_paths").cloned().unwrap_or_else(|| json!([])),
             "opaque_black_empty_paths": parsed.get("opaque_black_empty_paths").cloned().unwrap_or_else(|| json!([])),
             "coregui_playerlist_overlap_paths": parsed.get("coregui_playerlist_overlap_paths").cloned().unwrap_or_else(|| json!([])),
+            "low_contrast_text_paths": parsed.get("low_contrast_text_paths").cloned().unwrap_or_else(|| json!([])),
             "panel_candidates": parsed.get("panel_candidates").cloned().unwrap_or(Value::Null),
             "panel_covered": parsed.get("panel_covered").cloned().unwrap_or(Value::Null),
             "excluded_screen_guis": ["Chat", "BubbleChat", "Freecam", "TouchGui"],
@@ -9682,6 +9758,8 @@ return EconomyModel
         assert!(luau.contains("isBlankButton"));
         assert!(luau.contains("opaque_black_empty_boxes"));
         assert!(luau.contains("coregui_playerlist_overlaps"));
+        assert!(luau.contains("checkSolidTextContrast"));
+        assert!(luau.contains("low_contrast_texts"));
         assert!(luau.contains("vp.X - 240") && luau.contains("vp.X * 0.55"));
 
         let scratch_dir = std::path::PathBuf::from("/home/cayleb/Work/scratch")
@@ -9706,6 +9784,7 @@ return EconomyModel
                 "opaque_black_empty_boxes": 0,
                 "coregui_playerlist_enabled": false,
                 "coregui_playerlist_overlaps": 0,
+                "low_contrast_texts": 0,
             }),
         );
         assert_eq!(clean["passed"], json!(true), "{clean}");
@@ -9714,6 +9793,7 @@ return EconomyModel
             ("blank_button_paths", json!(["PlayerGui.Hud.SummonBtn"])),
             ("opaque_black_empty_paths", json!(["PlayerGui.Hud.PlaceholderFrame"])),
             ("coregui_playerlist_overlap_paths", json!(["PlayerGui.Hud.TopRightCash"])),
+            ("low_contrast_text_paths", json!(["PlayerGui.Hud.ArsenalBtn"])),
         ] {
             let mut payload = json!({
                 "ok": true,

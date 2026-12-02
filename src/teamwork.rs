@@ -1235,6 +1235,7 @@ impl RunState {
         }
         self.updated_at_ms = msg.ts_ms;
         self.emit_event("board", json!({ "ts_ms": msg.ts_ms, "message": msg.to_json() }));
+        auto_reopen_done_tasks_for_message(self, author, kind, text, &msg.mentions);
         Ok(msg)
     }
 
@@ -3259,6 +3260,7 @@ fn is_write_or_submit_tool(tool: &str) -> bool {
             | "studio_cua_keyboard"
             | "studio_cua_window"
             | "create_task"
+            | "reopen_task"
             | "verify_task"
             | "finish_run"
             | "evidence_record"
@@ -3806,19 +3808,33 @@ fn run_agent_wake_cycle(
                 if ok && matches!(tool.as_str(), "visual_critique" | "project_check" | "sandbox_playtest") {
                     if let Ok(v) = &tool_out {
                         if v.get("passed").and_then(Value::as_bool) == Some(false) {
-                            let defects = v
+                            let caller_role = {
+                                let st = handle.state.lock().unwrap();
+                                st.agent_index(agent_name)
+                                    .map(|i| st.roster[i].role.clone())
+                                    .unwrap_or_else(|| agent_name.to_string())
+                            };
+                            let raw_defects: Vec<&str> = v
                                 .get("defects")
                                 .and_then(Value::as_array)
-                                .map(|a| {
-                                    a.iter()
-                                        .filter_map(Value::as_str)
-                                        .take(3)
-                                        .collect::<Vec<_>>()
-                                        .join("; ")
-                                })
-                                .filter(|s| !s.is_empty())
-                                .unwrap_or_else(|| "returned passed=false".to_string());
-                            batch_gate_failed = Some(format!("{tool} failed in this turn ({defects})"));
+                                .map(|a| a.iter().filter_map(Value::as_str).collect())
+                                .unwrap_or_default();
+                            let relevant: Vec<&str> = if tool == "visual_critique" && !raw_defects.is_empty() {
+                                raw_defects
+                                    .into_iter()
+                                    .filter(|d| defect_relevant_to_role(&caller_role, d))
+                                    .collect()
+                            } else {
+                                raw_defects
+                            };
+                            if tool != "visual_critique" || !relevant.is_empty() || v.get("defects").and_then(Value::as_array).is_none_or(|a| a.is_empty()) {
+                                let defects = if relevant.is_empty() {
+                                    "returned passed=false".to_string()
+                                } else {
+                                    relevant.into_iter().take(3).collect::<Vec<_>>().join("; ")
+                                };
+                                batch_gate_failed = Some(format!("{tool} failed in this turn ({defects})"));
+                            }
                         }
                     }
                 }
@@ -3878,6 +3894,34 @@ fn run_agent_wake_cycle(
                     Err(e) => format!("tool_result ({tool}) error: {e}"),
                 });
                 let mut st = handle.state.lock().unwrap();
+                if let Err(err_msg) = &tool_out {
+                    let is_done_lock = err_msg.contains("has no active task")
+                        || (err_msg.starts_with("task '") && err_msg.ends_with("' is done"));
+                    if is_done_lock
+                        && !st
+                            .agent_index(agent_name)
+                            .is_some_and(|i| st.roster[i].role == "coordinator")
+                    {
+                        let tag = format!("[blocked_done_lock] @{agent_name}");
+                        let recently_notified = st
+                            .board
+                            .all()
+                            .iter()
+                            .rev()
+                            .take(4)
+                            .any(|m| m.text.contains(&tag));
+                        if !recently_notified {
+                            let _ = st.append_board(
+                                "system",
+                                BoardKind::System,
+                                &format!(
+                                    "@coordinator {tag} failed `{tool}` with `{err_msg}`. Call `reopen_task` on their finished task or `create_task` for a follow-up fix so @{agent_name} can edit."
+                                ),
+                                None,
+                            );
+                        }
+                    }
+                }
                 st.append_trace(
                     agent_name,
                     turn_num,
@@ -4217,7 +4261,7 @@ fn role_rules_for(role: &str) -> &'static str {
             "Studio-Native First & Open-Cloud-First Low-Host-Tax Dev Default: prefer Open Cloud (`opencloud_luau_execute`, `assets_upload`, `project_publish`) + lightweight local CLI checks (`project_check`, `project_build`, `sandbox_playtest`); launch heavy local Studio/Sober strictly on-demand for visual captures. Push native Luau/ScreenGui/instances into live Roblox Studio via MCP/Rojo sync; use `studio_cua_*` over the headed Studio window for any native Studio UI/dialog outside MCP; use local-hardware adapters (`chatgpt-browser-cli`, `blender-cycles-cli`, `rust-synth-builtin`) for assets Studio cannot generate natively.\n",
             "To wait for workers, return {\"done\":true,\"summary\":\"waiting\"} — NEVER poll board_read.\n",
             "Require `verifier` to run `studio_verify_device` (`desktop_1920x1080` + `phone_844x390`) and `visual_critique` (`passed: true`, `score_10 >= 7`) and iterate on any visual/UX defects before calling `finish_run`.\n",
-            "Tools: create_task, board_post, board_read, project_files, project_read_file, project_grep, project_scene_get, study_status, unknowns_list, evidence_list, studio_cua_screenshot, studio_cua_mouse, studio_cua_keyboard, studio_cua_window, studio_stage_content, studio_verify_device, studio_verify_audio, studio_verify_ui_craft, visual_critique, opencloud_status, opencloud_luau_execute, creator_hub_status, creator_hub_setup, creator_hub_configure, assets_authorise, assets_upload, assets_moderation_poll, assets_codegen, products_sync, products_codegen, project_publish, universe_get, universe_set, liveops_datastore_list, liveops_datastore_get, liveops_datastore_set, liveops_messaging_publish, liveops_remote_config_push, liveops_telemetry_codegen, liveops_telemetry_sync, liveops_telemetry_summary, finish_run.\n",
+            "Tools: create_task, reopen_task, board_post, board_read, project_files, project_read_file, project_grep, project_scene_get, study_status, unknowns_list, evidence_list, studio_cua_screenshot, studio_cua_mouse, studio_cua_keyboard, studio_cua_window, studio_stage_content, studio_verify_device, studio_verify_audio, studio_verify_ui_craft, visual_critique, opencloud_status, opencloud_luau_execute, creator_hub_status, creator_hub_setup, creator_hub_configure, assets_authorise, assets_upload, assets_moderation_poll, assets_codegen, products_sync, products_codegen, project_publish, universe_get, universe_set, liveops_datastore_list, liveops_datastore_get, liveops_datastore_set, liveops_messaging_publish, liveops_remote_config_push, liveops_telemetry_codegen, liveops_telemetry_sync, liveops_telemetry_summary, finish_run.\n",
             parity_tools_line!(),
             "Cloud/Publish rules: check `opencloud_status` / `creator_hub_status` before publishing; `creator_hub_*` uses loopback CDP and NEVER bypasses login/2FA/CAPTCHA (if `status:\"action_required\"`, stop and report `blocked_reason`/`url` to owner); `project_publish` with `versionType:\"Published\"` REQUIRES explicit owner approval and `{\"versionType\":\"Published\",\"confirm\":true}` (default `versionType` is `\"Saved\"`); `liveops_datastore_set`, `liveops_messaging_publish`, and `liveops_remote_config_push` (`push_to_datastore:true`) REQUIRE explicit owner `confirm:true`; never self-approve product prices."
         ),
@@ -4892,6 +4936,7 @@ fn execute_agent_tool(
             Ok(msg.to_json())
         }
         "create_task" => tool_create_task(handle, agent_name, args),
+        "reopen_task" => tool_reopen_task(handle, agent_name, args),
         "claim_files" => tool_claim_files(handle, agent_name, args),
         "release_files" => tool_release_files(handle, agent_name, args),
         "submit_task" => tool_submit_task(handle, agent_name, args),
@@ -5571,7 +5616,11 @@ fn tool_create_task(handle: &Arc<RunHandle>, caller: &str, args: &Value) -> Resu
         out["note"] = json!("stripped openro.project.json from files; use project_update_manifest instead");
     }
     st.tasks.push(task);
-    if st.roster[o_idx].current_task_id.is_none() {
+    let replace_cur = st.roster[o_idx].current_task_id.as_deref().is_none_or(|cur| {
+        !st.task_index(cur)
+            .is_some_and(|i| st.tasks[i].status.holds_claims())
+    });
+    if replace_cur {
         st.roster[o_idx].current_task_id = Some(id.clone());
     }
     st.save_tasks_file();
@@ -5581,6 +5630,201 @@ fn tool_create_task(handle: &Arc<RunHandle>, caller: &str, args: &Value) -> Resu
         BoardKind::Brief,
         &format!("@{owner} Assigned task {id}: {title} (files: {norm_files:?})"),
         Some(id),
+    );
+    Ok(out)
+}
+
+fn reopen_task_state(
+    st: &mut RunState,
+    task_id: &str,
+    actor: &str,
+    reason: Option<&str>,
+) -> Result<Value, String> {
+    let t_idx = st
+        .task_index(task_id)
+        .ok_or_else(|| format!("unknown task '{task_id}'"))?;
+    if st.tasks[t_idx].status.holds_claims() {
+        return Err(format!(
+            "task '{}' is already {} and open for edits",
+            task_id,
+            st.tasks[t_idx].status.as_str()
+        ));
+    }
+    if st.tasks[t_idx].status == TaskStatus::AwaitingVerification {
+        return Err(format!(
+            "task '{}' is awaiting_verification; use verify_task(passed:false) instead",
+            task_id
+        ));
+    }
+    let ts = now_ms();
+    let owner = st.tasks[t_idx].owner.clone();
+    st.tasks[t_idx].status = TaskStatus::ChangesRequested;
+    st.tasks[t_idx].updated_at_ms = ts;
+    if let Some(note) = reason.map(str::trim).filter(|s| !s.is_empty()) {
+        st.tasks[t_idx].verify_report = Some(VerifyReport {
+            passed: false,
+            verifier: actor.to_string(),
+            playtest_passed: None,
+            console_errors: 0,
+            notes: note.to_string(),
+            at_ms: ts,
+        });
+    }
+
+    // Re-claim previously touched/owned files when unclaimed by another active task.
+    let mut to_claim: Vec<String> = st.tasks[t_idx].claimed_files.clone();
+    for wf in &st.tasks[t_idx].written_files {
+        if !to_claim.contains(wf) {
+            to_claim.push(wf.clone());
+        }
+    }
+    for nf in to_claim {
+        if !st.claims.contains_key(&nf) {
+            st.claims.insert(
+                nf.clone(),
+                FileClaim {
+                    path: nf,
+                    task_id: task_id.to_string(),
+                    owner: owner.clone(),
+                    claimed_at_ms: ts,
+                },
+            );
+        }
+    }
+    if let Some(o_idx) = st.agent_index(&owner) {
+        st.roster[o_idx].current_task_id = Some(task_id.to_string());
+    }
+    let out = st.tasks[t_idx].to_json();
+    st.save_tasks_file();
+    st.emit_event("task", json!({ "ts_ms": ts, "task": out.clone() }));
+    Ok(out)
+}
+
+fn auto_reopen_done_tasks_for_message(
+    st: &mut RunState,
+    author: &str,
+    kind: BoardKind,
+    text: &str,
+    mentions: &[String],
+) {
+    if !matches!(kind, BoardKind::Human | BoardKind::Post | BoardKind::Verdict)
+        || mentions.is_empty()
+        || crate::board::is_done_post(text)
+    {
+        return;
+    }
+    let trusted_author = author.eq_ignore_ascii_case("human")
+        || st
+            .agent_index(author)
+            .is_some_and(|i| matches!(st.roster[i].role.as_str(), "verifier" | "coordinator"));
+    if !trusted_author {
+        return;
+    }
+    let low = text.to_ascii_lowercase();
+    let has_defect_kw = low.contains("error")
+        || low.contains("nil")
+        || low.contains("attempt to")
+        || low.contains("fail")
+        || low.contains("fix")
+        || low.contains("bug")
+        || low.contains("broken")
+        || low.contains("regression")
+        || low.contains("overlap")
+        || low.contains("contrast")
+        || low.contains("black box")
+        || low.contains("crash")
+        || low.contains("stack")
+        || low.contains("reopen")
+        || low.contains("missing");
+    let positive_only = (low.contains("lgtm")
+        || low.contains("looks good")
+        || low.contains("verified")
+        || low.contains("passed"))
+        && !has_defect_kw;
+    if positive_only {
+        return;
+    }
+    let note = single_line_truncate(text, 400);
+    for m in mentions {
+        if m.eq_ignore_ascii_case("all") {
+            continue;
+        }
+        let Some(o_idx) = st.agent_index(m) else {
+            continue;
+        };
+        if matches!(st.roster[o_idx].role.as_str(), "coordinator" | "verifier") || st.roster[o_idx].killed {
+            continue;
+        }
+        let owner = st.roster[o_idx].name.clone();
+        if st.tasks
+            .iter()
+            .any(|t| t.owner.eq_ignore_ascii_case(&owner) && t.status.holds_claims())
+        {
+            continue;
+        }
+        let mut best_by_file: Option<(u64, String)> = None;
+        let mut latest_done: Option<(u64, String)> = None;
+        for t in st
+            .tasks
+            .iter()
+            .filter(|t| t.owner.eq_ignore_ascii_case(&owner) && t.status == TaskStatus::Done)
+        {
+            let key = (t.updated_at_ms, t.id.clone());
+            if latest_done.as_ref().is_none_or(|cur| key.0 >= cur.0) {
+                latest_done = Some(key.clone());
+            }
+            let mentions_file = t.written_files.iter().chain(t.claimed_files.iter()).any(|f| {
+                let fl = f.to_ascii_lowercase();
+                let base = std::path::Path::new(f)
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .map(|s| s.to_ascii_lowercase())
+                    .unwrap_or_default();
+                (!fl.is_empty() && low.contains(&fl)) || (!base.is_empty() && low.contains(&base))
+            });
+            if mentions_file && best_by_file.as_ref().is_none_or(|cur| key.0 >= cur.0) {
+                best_by_file = Some(key);
+            }
+        }
+        if best_by_file.is_none() && !has_defect_kw {
+            continue;
+        }
+        if let Some((_, tid)) = best_by_file.or(latest_done) {
+            let _ = reopen_task_state(st, &tid, author, Some(&note));
+        }
+    }
+}
+
+fn tool_reopen_task(handle: &Arc<RunHandle>, caller: &str, args: &Value) -> Result<Value, String> {
+    let mut st = handle.state.lock().unwrap();
+    let Some(c_idx) = st.agent_index(caller) else {
+        return Err("unknown caller".to_string());
+    };
+    if !matches!(st.roster[c_idx].role.as_str(), "coordinator" | "verifier") {
+        return Err("only the coordinator or verifier can reopen tasks".to_string());
+    }
+    let task_id = args
+        .get("task_id")
+        .or_else(|| args.get("id"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or("reopen_task requires args.task_id")?;
+    let reason = args
+        .get("reason")
+        .or_else(|| args.get("notes"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Reopened for follow-up fix.");
+    let out = reopen_task_state(&mut st, task_id, caller, Some(reason))?;
+    let owner = out.get("owner").and_then(Value::as_str).unwrap_or("");
+    let title = out.get("title").and_then(Value::as_str).unwrap_or("");
+    let _ = st.append_board(
+        caller,
+        BoardKind::Verdict,
+        &format!("@{owner} [reopened] Task {task_id} ({title}) reopened: {reason}"),
+        Some(task_id.to_string()),
     );
     Ok(out)
 }
@@ -8214,30 +8458,95 @@ pub fn run_visual_self_critique(
     }))
 }
 
+fn defect_relevant_to_role(role: &str, defect: &str) -> bool {
+    let low = defect.to_ascii_lowercase();
+    if low.contains("stale") {
+        return true;
+    }
+    let has_ui = low.contains("hud")
+        || low.contains("uiscale")
+        || low.contains("viewportsize")
+        || low.contains("playerlist")
+        || low.contains("screengui")
+        || low.contains("button")
+        || low.contains("textlabel")
+        || low.contains("textbutton")
+        || low.contains("contrast")
+        || low.contains("dock")
+        || low.contains("rail")
+        || low.contains("combo")
+        || low.contains("844x390")
+        || low.contains("phone")
+        || low.contains("src/client")
+        || low.contains("[q]")
+        || low.contains("[f]")
+        || low.contains("[e]")
+        || low.contains("[b]")
+        || low.contains("[g]")
+        || low.contains("hp ");
+    let has_world = low.contains("tree")
+        || low.contains("lollipop")
+        || low.contains("foliage")
+        || low.contains("billboard")
+        || low.contains("lighting")
+        || low.contains("clocktime")
+        || low.contains("atmosphere")
+        || low.contains("terrain")
+        || low.contains("arena")
+        || low.contains("mesh")
+        || low.contains("prop")
+        || low.contains("landmark")
+        || low.contains("spawn")
+        || low.contains("world")
+        || low.contains("sky")
+        || low.contains("dojo")
+        || low.contains("building");
+    match role.to_ascii_lowercase().as_str() {
+        "world" => has_world || !has_ui,
+        "ui" | "designer" => has_ui || !has_world,
+        _ => true,
+    }
+}
+
 fn tool_visual_critique(
     shared: &Arc<Shared>,
     handle: &Arc<RunHandle>,
     caller: &str,
     args: &Value,
 ) -> Result<Value, String> {
-    let project_dir = handle.state.lock().unwrap().project_dir.clone();
-    let res = run_visual_self_critique(shared, &project_dir, args)?;
+    let (project_dir, caller_role) = {
+        let st = handle.state.lock().unwrap();
+        let role = st
+            .agent_index(caller)
+            .map(|i| st.roster[i].role.clone())
+            .unwrap_or_else(|| caller.to_string());
+        (st.project_dir.clone(), role)
+    };
+    let mut res = run_visual_self_critique(shared, &project_dir, args)?;
     let passed = res.get("passed").and_then(Value::as_bool).unwrap_or(true);
-    let defects_summary = res
+    let raw_defects: Vec<String> = res
         .get("defects")
         .and_then(Value::as_array)
-        .map(|a| {
-            a.iter()
-                .filter_map(Value::as_str)
-                .take(3)
-                .collect::<Vec<_>>()
-                .join("; ")
-        })
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "visual_critique failed".to_string());
+        .map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect())
+        .unwrap_or_default();
+    let domain_defects: Vec<String> = raw_defects
+        .iter()
+        .filter(|d| defect_relevant_to_role(&caller_role, d))
+        .cloned()
+        .collect();
+    let domain_blocked = !passed && (!domain_defects.is_empty() || raw_defects.is_empty());
+    let defects_summary = if domain_defects.is_empty() {
+        "visual_critique failed".to_string()
+    } else {
+        domain_defects.iter().take(3).cloned().collect::<Vec<_>>().join("; ")
+    };
+    if let Some(obj) = res.as_object_mut() {
+        obj.insert("domain_passed".to_string(), json!(!domain_blocked));
+        obj.insert("domain_relevant_defects".to_string(), json!(domain_defects));
+    }
     let mut st = handle.state.lock().unwrap();
     if let Some(tid) = st.roster.iter().find(|a| a.name.eq_ignore_ascii_case(caller)).and_then(|a| a.current_task_id.clone()) {
-        if passed {
+        if !domain_blocked {
             st.visual_critique_blocks.remove(&tid);
         } else {
             st.visual_critique_blocks.insert(tid, defects_summary);
@@ -10018,6 +10327,172 @@ if args.action == "configure":
         let tasks_block = build_live_tasks_block(&st, 0).unwrap();
         assert!(tasks_block.contains("last_reject=WorldBuilder.luau:42 missing Atmosphere"), "{tasks_block}");
         drop(st);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn wave4b_done_task_reopens_on_regression_mention_and_reopen_task_tool() {
+        let root = std::path::PathBuf::from("/home/cayleb/Work/scratch")
+            .join(format!("openro-tw-wave4b-{}", now_ms()));
+        let project_dir = root.join("proj");
+        let run_dir = root.join("run");
+        std::fs::create_dir_all(project_dir.join("src/server")).unwrap();
+        std::fs::create_dir_all(&run_dir).unwrap();
+        std::fs::write(
+            project_dir.join("src/server/CombatService.luau"),
+            "local M = {}\nfunction M.hit() return 1 end\nreturn M\n",
+        )
+        .unwrap();
+
+        let mut board = Board::open(run_dir.join("board.jsonl")).unwrap();
+        let _ = board.append("human", BoardKind::Goal, "Fix regression", None);
+        let make_agent = |name: &str, role: &str, tid: Option<&str>| AgentRecord {
+            name: name.into(),
+            role: role.into(),
+            brief: None,
+            model_id: "test".into(),
+            state: AgentWorkState::Waiting,
+            killed: false,
+            chat_id: format!("c-{name}"),
+            cursor_seq: 0,
+            turns: 0,
+            trace_count: 0,
+            last_post_seq: None,
+            current_task_id: tid.map(String::from),
+            last_error: None,
+            updated_at_ms: 1,
+            generation: 1,
+            parked_at_seq: None,
+            messages: Vec::new(),
+            current_tool: String::new(),
+            current_target: String::new(),
+            current_summary: String::new(),
+            current_started_ms: 0,
+            active_model_call: None,
+            recent_steps: Vec::new(),
+            credential_resumes: 0,
+        };
+        let roster = vec![
+            make_agent("coordinator", "coordinator", None),
+            make_agent("systems", "systems", Some("t1")),
+            make_agent("verifier", "verifier", None),
+        ];
+        let done_task = Task {
+            id: "t1".into(),
+            title: "Combat & Shuriken".into(),
+            description: "Combat".into(),
+            kind: TaskKind::GameCode,
+            owner: "systems".into(),
+            verifier: "verifier".into(),
+            status: TaskStatus::Done,
+            claimed_files: vec!["src/server/CombatService.luau".into()],
+            written_files: vec!["src/server/CombatService.luau".into()],
+            depends_on: Vec::new(),
+            result_summary: Some("done".into()),
+            verify_report: None,
+            last_playtest: None,
+            last_sandbox: None,
+            last_lune: None,
+            commit_sha: None,
+            created_at_ms: 100,
+            updated_at_ms: 100,
+            last_edit_ms: 100,
+        };
+        let state = RunState {
+            id: "team-wave4b".into(),
+            goal: "Test done reopen".into(),
+            project_id: None,
+            project_dir: project_dir.clone(),
+            storage_dir: run_dir,
+            status: RunStatus::Running,
+            model_id: "test".into(),
+            provider: "test".into(),
+            created_at_ms: 100,
+            updated_at_ms: 100,
+            board,
+            roster,
+            tasks: vec![done_task],
+            claims: BTreeMap::new(),
+            next_task_num: 2,
+            events: VecDeque::new(),
+            next_event_seq: 1,
+            stop_requested: false,
+            visual_critique_blocks: BTreeMap::new(),
+        };
+        let handle = Arc::new(RunHandle {
+            state: Mutex::new(state),
+            wake_cv: Condvar::new(),
+            sse_cv: Condvar::new(),
+            scheduler: Arc::new(QuotaScheduler::new(2)),
+            sse_clients: AtomicUsize::new(0),
+        });
+
+        // 1. Before any regression mention, systems has only Done t1 -> edit fails cleanly.
+        let err = tool_project_edit_file(
+            &handle,
+            "systems",
+            &json!({ "path": "src/server/CombatService.luau", "target": "return 1", "replacement": "return 2" }),
+        )
+        .unwrap_err();
+        assert!(err.contains("has no active task"), "{err}");
+
+        // 2. Verifier/human regression @mention automatically reopens Done t1 and re-claims CombatService.luau.
+        {
+            let mut st = handle.state.lock().unwrap();
+            let _ = st
+                .append_board(
+                    "verifier",
+                    BoardKind::Post,
+                    "@systems Playtest failed: ServerScriptService.Server.ShurikenService:293: attempt to call a nil value (CombatService.luau:2)",
+                    None,
+                )
+                .unwrap();
+            assert_eq!(st.tasks[0].status, TaskStatus::ChangesRequested);
+            assert!(st.claims.contains_key("src/server/CombatService.luau"));
+        }
+
+        // 3. Now systems can immediately edit CombatService.luau without deadlocking!
+        let ok_edit = tool_project_edit_file(
+            &handle,
+            "systems",
+            &json!({ "path": "src/server/CombatService.luau", "target": "return 1", "replacement": "return 2" }),
+        )
+        .expect("reopened task allows systems edit");
+        assert_eq!(ok_edit["task_id"], json!("t1"));
+
+        // 4. Coordinator can also manually reopen a Done task via tool_reopen_task (and specialists cannot).
+        {
+            let mut st = handle.state.lock().unwrap();
+            st.tasks[0].status = TaskStatus::Done;
+            st.claims.clear();
+        }
+        assert!(tool_reopen_task(&handle, "systems", &json!({ "task_id": "t1" })).is_err());
+        let reopened = tool_reopen_task(
+            &handle,
+            "coordinator",
+            &json!({ "task_id": "t1", "reason": "Fix ShurikenService:293 nil call" }),
+        )
+        .expect("coordinator reopen_task");
+        assert_eq!(reopened["status"], json!("changes_requested"));
+
+        // 5. Domain scoping keeps world unblocked by pure-HUD defects while blocking UI.
+        assert!(!defect_relevant_to_role(
+            "world",
+            "HP 48/100 low contrast; COMBO x1.00 bar overlap; [Q]/[F]/[E] overlap on phone_844x390"
+        ));
+        assert!(defect_relevant_to_role(
+            "ui",
+            "HP 48/100 low contrast; COMBO x1.00 bar overlap; [Q]/[F]/[E] overlap on phone_844x390"
+        ));
+        assert!(defect_relevant_to_role(
+            "world",
+            "Lollipop tree anti-pattern without sculpted foliage"
+        ));
+        assert!(!defect_relevant_to_role(
+            "ui",
+            "Lollipop tree anti-pattern without sculpted foliage"
+        ));
+
         let _ = std::fs::remove_dir_all(&root);
     }
 }
