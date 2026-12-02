@@ -6090,6 +6090,34 @@ pub fn collect_studio_content_files(project_dir: &Path) -> Vec<(String, PathBuf)
     collect_flat("assets/images/replacements", &["png"], &mut push_checked);
     // 6. assets/audio/*.{wav,ogg,mp3}
     collect_flat("assets/audio", &["wav", "ogg", "mp3"], &mut push_checked);
+    // 6b. art/vfx/*.png (Effekseer-style 4x4 animated VFX flipbooks)
+    collect_flat("art/vfx", &["png"], &mut push_checked);
+    // 6c. assets/materials/*/*.png (4-map PBR MaterialVariant / SurfaceAppearance packs)
+    {
+        let mats_dir = project_dir.join("assets/materials");
+        if std::fs::symlink_metadata(&mats_dir)
+            .ok()
+            .is_some_and(|m| !m.file_type().is_symlink() && m.is_dir())
+        {
+            if let Ok(rd) = std::fs::read_dir(&mats_dir) {
+                for entry in rd.flatten() {
+                    let Ok(ft) = entry.file_type() else { continue };
+                    if ft.is_symlink() || !ft.is_dir() {
+                        continue;
+                    }
+                    let mat_name = entry.file_name().to_string_lossy().to_string();
+                    if is_superseded_or_hidden_name(&mat_name) {
+                        continue;
+                    }
+                    collect_flat(
+                        &format!("assets/materials/{mat_name}"),
+                        &["png"],
+                        &mut push_checked,
+                    );
+                }
+            }
+        }
+    }
     // 7. assets/meshes/*.{mesh,png,glb} (excluding preview renders; #92)
     {
         let meshes_dir = project_dir.join("assets/meshes");

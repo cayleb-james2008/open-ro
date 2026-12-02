@@ -1699,6 +1699,74 @@ pub fn ensure_agent_hooks(shared: &Arc<Shared>, agent: &mut Agent) {
             crate::mesh::build_map_kit(data_dir, proj.as_deref(), args, None)
         }));
     }
+    if agent.hooks.vfx_flipbook_generate.is_none() {
+        let srv = Arc::clone(shared);
+        agent.hooks.vfx_flipbook_generate = Some(Arc::new(move |args| {
+            let proj = args
+                .get("project")
+                .and_then(|v| v.as_str())
+                .and_then(|id| resolve_project_dir(&srv, id))
+                .or_else(|| srv.active_project_dir())
+                .unwrap_or_else(|| srv.assets_root.clone());
+            crate::vfx_forge::vfx_flipbook_generate(&proj, args)
+        }));
+    }
+    if agent.hooks.pbr_material_generate.is_none() {
+        let srv = Arc::clone(shared);
+        agent.hooks.pbr_material_generate = Some(Arc::new(move |args| {
+            let proj = args
+                .get("project")
+                .and_then(|v| v.as_str())
+                .and_then(|id| resolve_project_dir(&srv, id))
+                .or_else(|| srv.active_project_dir())
+                .unwrap_or_else(|| srv.assets_root.clone());
+            crate::vfx_forge::pbr_material_generate(&proj, args)
+        }));
+    }
+    if agent.hooks.blender_session_exec.is_none() {
+        let srv = Arc::clone(shared);
+        agent.hooks.blender_session_exec = Some(Arc::new(move |args| {
+            let proj = args
+                .get("project")
+                .and_then(|v| v.as_str())
+                .and_then(|id| resolve_project_dir(&srv, id))
+                .or_else(|| srv.active_project_dir())
+                .unwrap_or_else(|| srv.assets_root.clone());
+            crate::mesh::blender_session_exec(&proj, args, None)
+        }));
+    }
+    if agent.hooks.blender_session_export.is_none() {
+        let srv = Arc::clone(shared);
+        agent.hooks.blender_session_export = Some(Arc::new(move |args| {
+            let proj = args
+                .get("project")
+                .and_then(|v| v.as_str())
+                .and_then(|id| resolve_project_dir(&srv, id))
+                .or_else(|| srv.active_project_dir())
+                .unwrap_or_else(|| srv.assets_root.clone());
+            crate::mesh::blender_session_export(&proj, args, None)
+        }));
+    }
+    if agent.hooks.polyhaven_search.is_none() {
+        let srv = Arc::clone(shared);
+        agent.hooks.polyhaven_search = Some(Arc::new(move |args| {
+            let data_dir = srv.data_dir.as_deref().unwrap_or(&srv.assets_root);
+            crate::polyhaven::polyhaven_search(data_dir, args)
+        }));
+    }
+    if agent.hooks.polyhaven_import.is_none() {
+        let srv = Arc::clone(shared);
+        agent.hooks.polyhaven_import = Some(Arc::new(move |args| {
+            let proj = args
+                .get("project")
+                .and_then(|v| v.as_str())
+                .and_then(|id| resolve_project_dir(&srv, id))
+                .or_else(|| srv.active_project_dir())
+                .unwrap_or_else(|| srv.assets_root.clone());
+            let data_dir = srv.data_dir.as_deref().unwrap_or(&srv.assets_root);
+            crate::polyhaven::polyhaven_import(data_dir, &proj, args)
+        }));
+    }
     if agent.hooks.audio_generate.is_none() {
         let srv = Arc::clone(shared);
         agent.hooks.audio_generate = Some(Arc::new(move |args| {
@@ -2461,6 +2529,11 @@ fn handle(
 
     // Gap #92 project-scoped Blender 3D Map & Architecture Kit route.
     if try_route_project_blender(&mut stream, shared, &req, path) {
+        break 'req_done;
+    }
+
+    // Wave 12 project-scoped VFX flipbook & 4-map PBR routes.
+    if try_route_project_vfx_and_materials(&mut stream, shared, &req, path) {
         break 'req_done;
     }
 
@@ -7766,6 +7839,77 @@ fn try_route_project_dna_ui(
         "200 OK"
     };
     respond_json(stream, code, &out);
+    true
+}
+
+fn try_route_project_vfx_and_materials(
+    stream: &mut TcpStream,
+    shared: &Shared,
+    req: &Request,
+    path: &str,
+) -> bool {
+    let Some(rest) = path.strip_prefix("/api/projects/") else {
+        return false;
+    };
+    let segs: Vec<&str> = rest.split('/').collect();
+    if segs.len() != 3 {
+        return false;
+    }
+    let id = segs[0];
+    let is_vfx = segs[1] == "vfx" && segs[2] == "flipbook";
+    let is_pbr = segs[1] == "materials" && segs[2] == "pbr";
+    let is_bsess_exec = segs[1] == "blender-session" && segs[2] == "exec";
+    let is_bsess_export = segs[1] == "blender-session" && segs[2] == "export";
+    let is_ph_search = segs[1] == "polyhaven" && segs[2] == "search";
+    let is_ph_import = segs[1] == "polyhaven" && segs[2] == "import";
+    if !is_vfx && !is_pbr && !is_bsess_exec && !is_bsess_export && !is_ph_search && !is_ph_import {
+        return false;
+    }
+    if req.method != "POST" {
+        respond_err(stream, "405 Method Not Allowed", "use POST for this endpoint");
+        return true;
+    }
+    if !host_allowed(&req.host, &[]) {
+        respond_err(
+            stream,
+            "403 Forbidden",
+            "generating VFX/material/Blender session assets is only allowed from this machine (loopback)",
+        );
+        return true;
+    }
+    let body: Value = if req.body.is_empty() {
+        json!({})
+    } else {
+        match serde_json::from_slice::<Value>(&req.body) {
+            Ok(v) if v.is_object() => v,
+            _ => {
+                respond_err(stream, "400 Bad Request", "invalid JSON body");
+                return true;
+            }
+        }
+    };
+    let Some(proj_dir) = resolve_project_dir(shared, id) else {
+        respond_err(stream, "404 Not Found", &format!("unknown project '{id}'"));
+        return true;
+    };
+    let data_dir = shared.data_dir.as_deref().unwrap_or(&shared.assets_root);
+    let res = if is_vfx {
+        crate::vfx_forge::vfx_flipbook_generate(&proj_dir, &body)
+    } else if is_pbr {
+        crate::vfx_forge::pbr_material_generate(&proj_dir, &body)
+    } else if is_bsess_exec {
+        crate::mesh::blender_session_exec(&proj_dir, &body, None)
+    } else if is_bsess_export {
+        crate::mesh::blender_session_export(&proj_dir, &body, None)
+    } else if is_ph_search {
+        crate::polyhaven::polyhaven_search(data_dir, &body)
+    } else {
+        crate::polyhaven::polyhaven_import(data_dir, &proj_dir, &body)
+    };
+    match res {
+        Ok(v) => respond_json(stream, "200 OK", &v),
+        Err(e) => respond_err(stream, "400 Bad Request", &e),
+    }
     true
 }
 

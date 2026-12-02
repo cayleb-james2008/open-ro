@@ -1586,8 +1586,23 @@ fn luau_str(s: &str) -> String {
 fn short_asset_key(rel: &str) -> String {
     let fname = rel.rsplit('/').next().unwrap_or(rel);
     let stem = fname.rsplit_once('.').map(|(s, _)| s).unwrap_or(fname);
-    // Avoid collisions when a folder has art.png / icon.png / full.png inside art/cards/<id>/...
-    if matches!(stem, "art" | "icon" | "full" | "base" | "glow" | "ornament" | "border" | "shimmer" | "backdrop") {
+    // Avoid collisions when a folder has art.png / icon.png / full.png inside art/cards/<id>/ or PBR maps inside assets/materials/<name>/
+    if matches!(
+        stem,
+        "art"
+            | "icon"
+            | "full"
+            | "base"
+            | "glow"
+            | "ornament"
+            | "border"
+            | "shimmer"
+            | "backdrop"
+            | "albedo"
+            | "normal"
+            | "roughness"
+            | "metalness"
+    ) {
         let parts: Vec<&str> = rel.split('/').collect();
         if parts.len() >= 2 {
             return format!("{}_{}", parts[parts.len() - 2], stem);

@@ -858,6 +858,11 @@ const MAX_OSS_SKILL_BYTES: u64 = 512 * 1024;
 /// does not contain `openro-quality/*`.
 const BUILTIN_QUALITY_SKILLS: &[(&str, &str, &str)] = &[
     (
+        "openro-quality/aaa-roblox-workflows/SKILL.md",
+        "aaa-roblox-workflows",
+        include_str!("../skills/openro-quality/aaa-roblox-workflows/SKILL.md"),
+    ),
+    (
         "openro-quality/acx-monetization-and-pages/SKILL.md",
         "acx-monetization-and-pages",
         include_str!("../skills/openro-quality/acx-monetization-and-pages/SKILL.md"),

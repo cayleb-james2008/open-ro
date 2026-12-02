@@ -3271,6 +3271,11 @@ fn is_write_or_submit_tool(tool: &str) -> bool {
             | "sheet_from_art"
             | "blender_generate"
             | "blender_build_map"
+            | "blender_session_exec"
+            | "blender_session_export"
+            | "polyhaven_import"
+            | "vfx_flipbook_generate"
+            | "pbr_material_generate"
             | "audio_generate"
             | "sfx_pack_install"
             | "sfx_pack_use"
@@ -4187,7 +4192,7 @@ macro_rules! worker_shared_rules {
             taste_first_pass_rules!(),
             "Follow Study -> Build -> Check -> Refine: check `study_status`/`unknowns_list`/`contract_get`, inspect OSS packs with `skills_search`/`skills_read`, record verified behavior with `evidence_record`/`unknown_add`/`unknown_update` (capping guesswork), cite `ev_*` IDs in `docs/mechanics.json` (`mechanics_check`), build, check (`project_check`/`project_playtest`/`project_inspect_image`, pass `\"force\":true` to bypass `KeptChecks`), and refine.\n",
             "Studio-Native First & Open-Cloud-First Low-Host-Tax Dev Default: default to Open Cloud (`opencloud_luau_execute`, `assets_upload`, `project_publish`) + lightweight local CLI checks (`project_check`, `project_build`, `sandbox_playtest`); launch heavy local Studio/Sober strictly on-demand for visual captures (`studio_verify_ui_craft`, `studio_verify_device`, `studio_verify_audio`). Push native Luau/ScreenGui/instances into live Roblox Studio via MCP/Rojo sync (`project_sync`, `project_scene_mutate`, `gui_compile`); use `studio_cua_*` for native Studio UI outside MCP; use local-hardware adapters (`chatgpt-browser-cli`, `blender-cycles-cli`, `rust-synth-builtin`, `adapter_invoke`) for asset generation Studio cannot do natively.\n",
-            "Use `project_files`, `project_read_file`, `project_grep`, `project_write_file`, `project_edit_file`, `project_delete_file`, `project_update_manifest`, `project_scene_get`, `project_scene_mutate`, `gui_save`, `gui_compile`, `luau_check`, `project_symbols`, `project_typecheck`, `project_format`, `project_check`, `project_run_lune`, `sandbox_playtest`, `project_build`, `project_sync`, `project_sync_pull`, `project_playtest`, `studio_cua_screenshot`, `studio_cua_mouse`, `studio_cua_keyboard`, `studio_cua_window`, `studio_stage_content`, `studio_verify_device`, `studio_verify_audio`, `studio_verify_ui_craft`, `visual_critique`, `research_roblox_game`, `teardown_game`, `teardown_get`, `teardown_screenshot`, `teardown_spec`, `teardown_play_live`, `teardown_youtube_frames`, `market_taste_snapshot`, `market_taste_refresh`, `economy_sim`, `monetization_audit`, `publish_guard`, `project_dependencies`, `project_snapshot`, `contract_init`, `contract_get`, `contract_verify_update`, `project_inspect_image`, `skills_search`, `skills_read`, `web_search`, `web_fetch`, `evidence_record`, `evidence_list`, `unknown_add`, `unknown_update`, `unknowns_list`, `mechanics_check`, `study_status`, `reference_search`, `reference_select`, `art_generate`, `art_approve`, `image_process`, `art_pack_card`, `ui_kit_presets`, `ui_kit_generate`, `sheet_from_art`, `sheet_validate`, `asset_forge_autoproduce`, `mesh_generate`, `blender_generate`, `blender_build_map`, `audio_generate`, `sfx_pack_list`, `sfx_pack_install`, `sfx_pack_search`, `sfx_pack_use`, `music_search`, `music_import`, `adapter_list`, `adapter_invoke`, `opencloud_status`, `opencloud_luau_execute`, `creator_hub_status`, `creator_hub_setup`, `creator_hub_configure`, `assets_authorise`, `assets_codegen`, `assets_upload`, `assets_moderation_poll`, `products_sync`, `products_codegen`, `project_publish`, `universe_get`, `universe_set`, `liveops_datastore_list`, `liveops_datastore_get`, `liveops_datastore_set`, `liveops_messaging_publish`, `liveops_remote_config_push`, `liveops_telemetry_codegen`, `liveops_telemetry_sync`, `liveops_telemetry_summary`.\n",
+            "Use `project_files`, `project_read_file`, `project_grep`, `project_write_file`, `project_edit_file`, `project_delete_file`, `project_update_manifest`, `project_scene_get`, `project_scene_mutate`, `gui_save`, `gui_compile`, `luau_check`, `project_symbols`, `project_typecheck`, `project_format`, `project_check`, `project_run_lune`, `sandbox_playtest`, `project_build`, `project_sync`, `project_sync_pull`, `project_playtest`, `studio_cua_screenshot`, `studio_cua_mouse`, `studio_cua_keyboard`, `studio_cua_window`, `studio_stage_content`, `studio_verify_device`, `studio_verify_audio`, `studio_verify_ui_craft`, `visual_critique`, `research_roblox_game`, `teardown_game`, `teardown_get`, `teardown_screenshot`, `teardown_spec`, `teardown_play_live`, `teardown_youtube_frames`, `market_taste_snapshot`, `market_taste_refresh`, `economy_sim`, `monetization_audit`, `publish_guard`, `project_dependencies`, `project_snapshot`, `contract_init`, `contract_get`, `contract_verify_update`, `project_inspect_image`, `skills_search`, `skills_read`, `web_search`, `web_fetch`, `evidence_record`, `evidence_list`, `unknown_add`, `unknown_update`, `unknowns_list`, `mechanics_check`, `study_status`, `reference_search`, `reference_select`, `art_generate`, `art_approve`, `image_process`, `art_pack_card`, `ui_kit_presets`, `ui_kit_generate`, `sheet_from_art`, `sheet_validate`, `asset_forge_autoproduce`, `blender_session_exec`, `blender_session_export`, `polyhaven_search`, `polyhaven_import`, `vfx_flipbook_generate`, `pbr_material_generate`, `mesh_generate`, `blender_generate`, `blender_build_map`, `audio_generate`, `sfx_pack_list`, `sfx_pack_install`, `sfx_pack_search`, `sfx_pack_use`, `music_search`, `music_import`, `adapter_list`, `adapter_invoke`, `opencloud_status`, `opencloud_luau_execute`, `creator_hub_status`, `creator_hub_setup`, `creator_hub_configure`, `assets_authorise`, `assets_codegen`, `assets_upload`, `assets_moderation_poll`, `products_sync`, `products_codegen`, `project_publish`, `universe_get`, `universe_set`, `liveops_datastore_list`, `liveops_datastore_get`, `liveops_datastore_set`, `liveops_messaging_publish`, `liveops_remote_config_push`, `liveops_telemetry_codegen`, `liveops_telemetry_sync`, `liveops_telemetry_summary`.\n",
             "Live Studio CUA & Bridge signatures: `studio_cua_screenshot {\"label\":\"viewport\"}`, `studio_cua_mouse {\"action\":\"click|double_click|right_click|move|drag|scroll\",\"x\":0.5,\"y\":0.5,\"to_x\":0.7,\"to_y\":0.7,\"normalized\":true}`, `studio_cua_keyboard {\"hotkey\":[\"ctrl\",\"s\"]}`, `studio_cua_window {\"action\":\"status|launch|attach|transfer|stop|pause|resume\",\"place_file\":\"...?\"}` (run `transfer` before live Studio verify when switching to a new project), `studio_stage_content {}`, `studio_verify_device {\"profile\":\"phone_844x390|tablet_1024x768|desktop_1920x1080\"}`, `studio_verify_audio {}`, `studio_verify_ui_craft {\"offline\":false}`, `visual_critique {\"paths\":[\"build/reports/studio-device-desktop_1920x1080.png\",\"build/reports/studio-device-phone_844x390.png\"]}`.\n",
             "Zero-Lollipop World & Billboard Craft (`world-craft-bar`): NEVER build single sphere-on-cylinder or flat-disc lollipop trees, washed-out white sakura blossoms (`Brightness > 2.4`), rigid plinth-glued static NPCs (prefer animated R15/R6 Humanoid rigs w/ `anime_faces_sheet` face decals, painted Shirt/Pants, and neural-sculpted hair/kabuto/haori/katana accessories), flat untextured green/dark baseplate slabs, garish neon laser-tag floor grid lines, giant unstyled Neon pads, single-post T gates, empty arena edges dropping into a sky void, or primitive `primitive_cube_add`/`primitive_cylinder_add`/`primitive_uv_sphere_add` Blender templates (`sim_*`, `anime_hero_samurai`, `mesh_generate` primitives) for focal 3D assets! MANDATE `asset_forge_autoproduce` (`builder:\"pixal3d_rocm\"`, ChatGPT 3:1 turnaround -> Pixal3D-1024 ROCm -> Blender polish -> Roblox `.mesh` v2.00 + 1024px albedo `.png` -> unmodified `asset_forge_parity.py`) for ALL focal 3D assets (eggs, incubators, pets, chests, portals, altars, kiosks, shrines, weapons, hair, armor, bosses) featuring carved bronze-gold filigree, stained sapphire glass, gothic-anime spires & dense multi-cluster foliage; reserve Roblox Parts/Terrain/Lighting + `blender_build_map` strictly for seamless plaza floor geometry, aurora skyboxes (`Lighting.ClockTime ~ 20.0`, `Lighting.Brightness <= 2.4`, `Atmosphere`, subtle `BloomEffect`), `ParticleEmitter`/`Beam`/`Trail` VFX, and clamp `BillboardGui.MaxDistance <= 40` (interactables) / `<= 65` (zone headers).\n",
             "UI Craft (10 Rules, Empirical ACX Bar — read `acx-monetization-and-pages`): use `ui_kit_presets` / `ui_kit_generate` (`panels_sheet`, `chrome_sheet`, `cartoon_icons_sheet`, `card_borders_sheet`, `anime_faces_sheet` under flagship `anime-crusader-cel`): smooth dark obsidian translucent glass (`#07080D`/`#0C0F1A`, ZERO dot-matrix noise) with razor-thin `1.5–2.5px` luminous cyan-sapphire outer gradient rims, overhanging winged crest `title_ribbon`s, glowing spirit-flame `[X]` `close_orb`s, bright lime-emerald CTAs (`btn_emerald`), wide top `Store` pill `[F]` above a 2-col square glowing left icon rail (`dock_tile`), frameless bottom-center currency counters above full-bleed 3D `ViewportFrame` rarity cards + razor-thin emerald-cyan XP/HP bar, AND multi-page monetizable modals (Collection 5-col `ViewportFrame` grid + 3D Inspector, Summon/Store w/ Featured Banner + pity + `1x/10x` + `2x3` Robux Pack/Pass grid wired to configurable `MarketplaceService` IDs, Battlepass/Quests), >=5.25:1 contrast, `Lighting.BlurEffect`, >=44px touch targets, 844x390 safe-area clearance; ZERO plain text-only rectangle buttons, ZERO muddy lime-green wireframe borders, ZERO giant empty dark HUD boxes or thin hollow `HP 0/100` bars, and ZERO wide bars overlapping mobile center viewport.\n",
@@ -4201,6 +4206,10 @@ macro_rules! worker_shared_rules {
             "- project_inspect_image: {\"path\":\"art/ui/x.png\"} (pure-Rust dimensions/sha256/alpha%/border-chroma/dominant hex swatches)\n",
             "- sheet_from_art: {\"asset\":\"<key>\",\"source\":\"art/forge/<key>/turnaround.png\",\"out\":\"art/forge/<key>/reframed_sheet.png?\"} -> reframes 3:1 art to 1536x512 + .reframe.json; sheet_validate: {\"asset\":\"<key>\",\"sheet_path\":\"...\"}; asset_forge_autoproduce: {\"asset\":\"<key>\",\"mode\":\"character|prop\",\"subject\":\"...\",\"sheetSource\":\"...\",\"builder\":\"pixal3d_rocm|trellis2_multiview|hunyuan3d2_rocm|hard_surface_blender\",\"seed\":42}\n",
             "- mesh_generate: {\"name\":\"PropName\",\"parts\":[{\"shape\":\"box|cylinder|sphere|cone|torus|wedge\",\"size\":[w,d,h],\"pos\":[x,y,z],\"color\":\"#hex\"}],\"script\":\"...?\"}\n",
+            "- vfx_flipbook_generate: {\"name\":\"hero_slash\",\"preset\":\"slash_arc|aura_flames|magic_circle|lightning_burst|impact_starburst|egg_hatch_burst\",\"primary_color\":\"#38BDF8\",\"secondary_color\":\"#FACC15\",\"fps\":24,\"mode\":\"OneShot|Loop\"}\n",
+            "- pbr_material_generate: {\"name\":\"plaza_star_tile\",\"preset\":\"celestial_star_tile|carved_gold_filigree|obsidian_temple_stone|sakura_bark|crystal_vein_rock\",\"base_material\":\"Marble|Metal|Slate|Wood|Rock\"}\n",
+            "- blender_session_exec: {\"session\":\"arch_kit\",\"script\":\"...\",\"reset\":false} -> persistent .blend + 4-angle inspection PNGs; blender_session_export: {\"session\":\"arch_kit\",\"name\":\"arch_kit\",\"texture_size\":512} -> Roblox .mesh v2.00 + AssetIds\n",
+            "- polyhaven_search: {\"kind\":\"models|textures\",\"query\":\"...\",\"limit\":12} -> polyhaven_import: {\"asset_id\":\"...\",\"kind\":\"model|texture\",\"resolution\":\"1k\"}\n",
             "- audio_generate: {\"name\":\"sfx_name\",\"preset\":\"summon_roll|mythic_fanfare|battle_crit|potion_drink|ui_click|level_up\",\"duration_ms\":1200,\"out_path\":\"assets/audio/sfx.wav\"}\n",
             "- sfx_pack_list: {} / sfx_pack_install: {\"pack_id\":\"kenney-ui-sfx\"} / sfx_pack_search: {\"query\":\"click\",\"limit\":20} / sfx_pack_use: {\"pack_id\":\"kenney-ui-sfx\",\"clip\":\"...\",\"out_name\":\"ui_click\"}\n",
             "- music_search: {\"genre\":\"jazz-rap|lofi|trap|carti-type-beat|pluggnb|anime-hiphop|synthwave\",\"limit\":10} / music_import: {\"url\":\"https://www.youtube.com/watch?v=<id>\",\"genre\":\"lofi\",\"out_name\":\"lobby_music\",\"max_duration_s\":90} (copyright-free YouTube BGM, zero dubstep, never oscillator music)\n",
@@ -4305,7 +4314,7 @@ fn role_rules_for(role: &str) -> &'static str {
             "Contract first: when .harness/contract.json exists, ALWAYS call `contract_get` as your FIRST contract action (director_contract_directive == GetFirst); NEVER call `contract_init` on an existing/verified contract because it wipes evidence. Call `contract_init` (`features: [{id, title, verify_hint}]`) ONLY when `contract_get` reports a genuinely absent/empty contract (director_contract_directive == InitAllowed).\n",
             "`finish_run` refuses while active contract features fail unless `allow_incomplete_contract: true`; never self-approve a contract item.\n",
             "Follow Study -> Build -> Check -> Refine: check `study_status` and `contract_get` so gaps are investigated with `evidence_record`/`unknown_add` before coding and checked with `mechanics_check`/`project_check`.\n",
-            "Quality skills first: before ANY asset, world, or UI task call `skills_search` / `skills_read` for `world-craft-bar`, `hero-forge-quality`, `polished-hud`, `anime-craft-bar`, `acx-monetization-and-pages`, and (for simulator/collector/gacha prompts) `trending-simulator-systems`, then copy their non-negotiable bar (enclosed twilight star plaza / 360° colonnade arches / `anime-simulator-world` props, animated R15 rigs w/ anime face decals + sculpted accessories, zero-lollipop trees, 1920x1080 + 844x390 obsidian-glass HUD, multi-page Collection/Summon-Store/Battlepass monetization, and session-locked DataStore + idempotent `ProcessReceipt`) into each task brief.\n",
+            "Quality skills first: before ANY asset, world, or UI task call `skills_search` / `skills_read` for `world-craft-bar`, `hero-forge-quality`, `polished-hud`, `anime-craft-bar`, `acx-monetization-and-pages`, `aaa-roblox-workflows`, and (for simulator/collector/gacha prompts) `trending-simulator-systems`, then copy their non-negotiable bar (enclosed twilight star plaza / 360° colonnade arches / `anime-simulator-world` props, `vfx_flipbook_generate` Grid4x4 VFX, `pbr_material_generate` 4-map PBR, animated R15 rigs w/ anime face decals + sculpted accessories, zero-lollipop trees, 1920x1080 + 844x390 obsidian-glass HUD, multi-page Collection/Summon-Store/Battlepass monetization, and session-locked DataStore + idempotent `ProcessReceipt`) into each task brief.\n",
             "Studio-Native First & Open-Cloud-First Low-Host-Tax Dev Default: prefer Open Cloud (`opencloud_luau_execute`, `assets_upload`, `project_publish`) + lightweight local CLI checks (`project_check`, `project_build`, `sandbox_playtest`); launch heavy local Studio/Sober strictly on-demand for visual captures. Push native Luau/ScreenGui/instances into live Roblox Studio via MCP/Rojo sync; use `studio_cua_*` over the headed Studio window for any native Studio UI/dialog outside MCP; use local-hardware adapters (`chatgpt-browser-cli`, `blender-cycles-cli`, `rust-synth-builtin`) for assets Studio cannot generate natively.\n",
             "To wait for workers, return {\"done\":true,\"summary\":\"waiting\"} — NEVER poll board_read.\n",
             "Require `verifier` to run `studio_verify_device` (`desktop_1920x1080` + `phone_844x390`) and `visual_critique` (`passed: true`, `score_10 >= 7`) and iterate on any visual/UX defects before calling `finish_run`.\n",
@@ -4316,7 +4325,7 @@ fn role_rules_for(role: &str) -> &'static str {
         "verifier" | "tester" | "tester_2" => concat!(
             "You are the Teamwork cold verifier.\n",
             "Idle guard: if NO task assigned to you currently has status `awaiting_verification`, immediately return {\"done\":true,\"summary\":\"waiting for submitted tasks\"} instead of scanning an incomplete workspace.\n",
-            "For asset/world/UI/simulator tasks, load `world-craft-bar`, `hero-forge-quality`, `polished-hud`, `anime-craft-bar`, `acx-monetization-and-pages`, or `trending-simulator-systems` with `skills_read` and judge against its written bar before approving; a mesh, world, system, or HUD that fails visual/production quality is a fail even if a numeric check passed.\n",
+            "For asset/world/UI/simulator tasks, load `world-craft-bar`, `hero-forge-quality`, `polished-hud`, `anime-craft-bar`, `acx-monetization-and-pages`, `aaa-roblox-workflows`, or `trending-simulator-systems` with `skills_read` and judge against its written bar before approving; a mesh, world, system, or HUD that fails visual/production quality is a fail even if a numeric check passed.\n",
             "Follow Study -> Build -> Check -> Refine: inspect submitted work (`project_read_file`, `project_grep`, `project_scene_get`, `project_inspect_image`, `luau_check`, `project_symbols`, `project_typecheck`, `project_check`, `project_run_lune`, `sandbox_playtest`, `project_build`, `economy_sim`, `monetization_audit`, `publish_guard`, `project_dependencies`, `project_snapshot`, `teardown_get`, `contract_get`, `contract_verify_update`, `skills_search`, `skills_read`, `studio_cua_screenshot`, `studio_cua_window`, `studio_verify_device`, `studio_verify_audio`, `studio_verify_ui_craft`, `visual_critique`, `evidence_list`, `unknowns_list`, `mechanics_check`, `study_status`, `opencloud_status`, `opencloud_luau_execute`, `creator_hub_status`, `universe_get`, `liveops_datastore_list`, `liveops_datastore_get`, `liveops_telemetry_summary`).\n",
             "You are the ONLY role permitted to mark contract features `passed: true` via `contract_verify_update` (must include concrete observed `evidence`).\n",
             "For UI, world, or device contract items, run ONE complete sweep (`verifier_sweep_gate`: BOTH profiles of `studio_verify_device` (`desktop_1920x1080` and `phone_844x390`), `studio_verify_ui_craft`, `studio_verify_audio`, `publish_guard`, AND `visual_critique` (`passed: true`, `score_10 >= 7`))! Call `contract_verify_update` with args.sweep = {tasteAudit, verifyUiCraft, verifyDevice, verifyAudio, publishGuard, evidence}; all five booleans must be true and evidence must hold fresh non-fallback receipts. If `visual_critique` spots lollipop trees, flat slabs, billboard horizon spam, or HUD clipping/contrast defects, reject via `verify_task(passed: false)` with exact visual fixes.\n",
@@ -5211,6 +5220,41 @@ fn execute_agent_tool(
             let res = run_with_timeout(Duration::from_secs(600), "blender_build_map", move || {
                 tool_blender_build_map(&shared_c, &handle_c, &args_c)
             })?;
+            record_generated_asset_files(handle, agent_name, tool, args, &res);
+            Ok(res)
+        }
+        "vfx_flipbook_generate" => {
+            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let res = crate::vfx_forge::vfx_flipbook_generate(&project_dir, args)?;
+            record_generated_asset_files(handle, agent_name, tool, args, &res);
+            Ok(res)
+        }
+        "pbr_material_generate" => {
+            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let res = crate::vfx_forge::pbr_material_generate(&project_dir, args)?;
+            record_generated_asset_files(handle, agent_name, tool, args, &res);
+            Ok(res)
+        }
+        "blender_session_exec" => {
+            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let res = crate::mesh::blender_session_exec(&project_dir, args, None)?;
+            record_generated_asset_files(handle, agent_name, tool, args, &res);
+            Ok(res)
+        }
+        "blender_session_export" => {
+            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let res = crate::mesh::blender_session_export(&project_dir, args, None)?;
+            record_generated_asset_files(handle, agent_name, tool, args, &res);
+            Ok(res)
+        }
+        "polyhaven_search" => {
+            let data_dir = shared.data_dir.as_deref().unwrap_or(&shared.assets_root);
+            crate::polyhaven::polyhaven_search(data_dir, args)
+        }
+        "polyhaven_import" => {
+            let data_dir = shared.data_dir.as_deref().unwrap_or(&shared.assets_root);
+            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let res = crate::polyhaven::polyhaven_import(data_dir, &project_dir, args)?;
             record_generated_asset_files(handle, agent_name, tool, args, &res);
             Ok(res)
         }
@@ -8140,13 +8184,22 @@ fn collect_generated_asset_paths(tool: &str, res: &Value) -> Vec<String> {
         }
     };
     match tool {
-        "mesh_generate" | "blender_generate" | "blender_build_map" => {
+        "mesh_generate"
+        | "blender_generate"
+        | "blender_build_map"
+        | "blender_session_exec"
+        | "blender_session_export"
+        | "polyhaven_import"
+        | "vfx_flipbook_generate"
+        | "pbr_material_generate" => {
             if let Some(arr) = res.get("project_files").and_then(Value::as_array) {
                 for item in arr {
                     push_str(&mut raw, item.as_str());
                 }
             }
             push_str(&mut raw, res.get("project_manifest").and_then(Value::as_str));
+            push_str(&mut raw, res.get("manifest_path").and_then(Value::as_str));
+            push_str(&mut raw, res.get("luau_module").and_then(Value::as_str));
             push_str(&mut raw, res.get("map_kit_manifest").and_then(Value::as_str));
             push_str(
                 &mut raw,

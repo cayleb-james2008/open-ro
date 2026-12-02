@@ -323,7 +323,7 @@ RESEARCH, ART, 3D, AUDIO & UPLOAD TOOLS:\n\
 - economy_sim / monetization_audit / publish_guard {{autofix?}} / project_dependencies {{prune?}} / project_snapshot {{action:\"list|create|restore\"}} / project_inspect_image {{path}} / skills_search {{query?}} / skills_read {{path}} / contract_init {{features}} / contract_get / contract_verify_update {{id,passed,evidence}}\n\
 - art_generate {{prompt,out_path,references}} (ChatGPT default; never Higgsfield) / image_process {{input,output,ops}} / art_pack_card {{card_id}}\n\
 - ui_kit_presets {{}} / ui_kit_generate {{layout,skin,sheet}} (UI Craft (10 Rules): panels_sheet+cartoon_icons_sheet+card_borders_sheet; >=70% sliced PNGs w/ BackgroundTransparency=1; studio_verify_ui_craft)\n\
-- asset_forge_autoproduce {{asset,mode:\"prop|character\",subject,builder:\"pixal3d_rocm\"}} (MANDATORY for ALL focal 3D assets — eggs, incubators, pets, chests, portals, altars, kiosks, shrines, weapons, hair, armor, bosses: ChatGPT 3:1 turnaround -> Pixal3D-1024 ROCm -> Blender polish -> Roblox .mesh v2.00 + 1024px .png; NEVER primitive cube/cylinder templates!) / mesh_generate {{name,description,script}} (structural floor/base layout ONLY) / blender_build_map {{preset:\"anime-simulator-world|anime-crusader-sanctum|arcane-dungeon-sanctum\"}} / audio_generate {{name,preset,recipe,duration_ms}} / sfx_pack_list|install|search|use / music_search|import / adapter_list|invoke\n\
+- asset_forge_autoproduce {{asset,mode:\"prop|character\",subject,builder:\"pixal3d_rocm\"}} (MANDATORY for ALL focal 3D assets — eggs, incubators, pets, chests, portals, altars, kiosks, shrines, weapons, hair, armor, bosses: ChatGPT 3:1 turnaround -> Pixal3D-1024 ROCm -> Blender polish -> Roblox .mesh v2.00 + 1024px .png; NEVER primitive cube/cylinder templates!) / blender_session_exec {{session,script,reset?}} -> blender_session_export {{session,name}} (iterative .blend architecture + 4-angle visual refinement) / polyhaven_search {{kind:\"models|textures\",query,limit?}} -> polyhaven_import {{asset_id,kind:\"model|texture\",resolution?}} / vfx_flipbook_generate {{name,preset:\"slash_arc|aura_flames|magic_circle|lightning_burst|impact_starburst|egg_hatch_burst\",primary_color,secondary_color,fps,mode:\"OneShot|Loop\"}} / pbr_material_generate {{name,preset:\"celestial_star_tile|carved_gold_filigree|obsidian_temple_stone|sakura_bark|crystal_vein_rock\",base_material?}} / mesh_generate {{name,description,script}} (structural floor/base layout ONLY) / blender_build_map {{preset:\"anime-simulator-world|anime-crusader-sanctum|arcane-dungeon-sanctum\"}} (read `aaa-roblox-workflows`) / audio_generate {{name,preset,recipe,duration_ms}} / sfx_pack_list|install|search|use / music_search|import / adapter_list|invoke\n\\
 - opencloud_status / opencloud_luau_execute / creator_hub_status / creator_hub_setup / creator_hub_configure / assets_authorise / assets_upload / assets_moderation_poll / assets_codegen / products_sync / products_codegen / universe_get / universe_set\n\
 - liveops_datastore_list / liveops_datastore_get / liveops_datastore_set {{confirm:true}} / liveops_messaging_publish {{confirm:true}} / liveops_remote_config_push / liveops_telemetry_codegen / liveops_telemetry_sync / liveops_telemetry_summary / project_publish {{versionType:\"Saved\"}} (Published needs confirm:true)\n\n\
 STUDY & EVIDENCE (Study -> Build -> Check -> Refine):\n\
@@ -556,6 +556,12 @@ pub struct AgentHooks {
     pub ui_kit_generate: Option<HookFn>,
     pub mesh_generate: Option<HookFn>,
     pub blender_build_map: Option<HookFn>,
+    pub blender_session_exec: Option<HookFn>,
+    pub blender_session_export: Option<HookFn>,
+    pub polyhaven_search: Option<HookFn>,
+    pub polyhaven_import: Option<HookFn>,
+    pub vfx_flipbook_generate: Option<HookFn>,
+    pub pbr_material_generate: Option<HookFn>,
     pub audio_generate: Option<HookFn>,
     pub sfx_pack_list: Option<HookFn>,
     pub sfx_pack_install: Option<HookFn>,
@@ -5491,6 +5497,93 @@ impl Agent {
                 thread.push(format!("Generated Blender 3D map kit {preset}."));
                 Ok(format!("tool_result: blender_build_map: {text}"))
             }
+            "vfx_flipbook_generate" => {
+                let res = if let Some(hook) = &self.hooks.vfx_flipbook_generate {
+                    hook(args)?
+                } else {
+                    let root = self
+                        .effective_project_root()
+                        .unwrap_or_else(|| self.effective_assets_root());
+                    crate::vfx_forge::vfx_flipbook_generate(&root, args)?
+                };
+                let text = res.to_string();
+                let name = res.get("name").and_then(|v| v.as_str()).unwrap_or("vfx");
+                transcript.push(format!("tool vfx_flipbook_generate -> {text}"));
+                thread.push(format!("Generated 4x4 VFX flipbook {name}."));
+                Ok(format!("tool_result: vfx_flipbook_generate: {text}"))
+            }
+            "pbr_material_generate" => {
+                let res = if let Some(hook) = &self.hooks.pbr_material_generate {
+                    hook(args)?
+                } else {
+                    let root = self
+                        .effective_project_root()
+                        .unwrap_or_else(|| self.effective_assets_root());
+                    crate::vfx_forge::pbr_material_generate(&root, args)?
+                };
+                let text = res.to_string();
+                let name = res.get("name").and_then(|v| v.as_str()).unwrap_or("material");
+                transcript.push(format!("tool pbr_material_generate -> {text}"));
+                thread.push(format!("Generated 4-map PBR material pack {name}."));
+                Ok(format!("tool_result: pbr_material_generate: {text}"))
+            }
+            "blender_session_exec" => {
+                let res = if let Some(hook) = &self.hooks.blender_session_exec {
+                    hook(args)?
+                } else {
+                    let root = self
+                        .effective_project_root()
+                        .unwrap_or_else(|| self.effective_assets_root());
+                    crate::mesh::blender_session_exec(&root, args, None)?
+                };
+                let text = res.to_string();
+                let sess = res.get("session").and_then(|v| v.as_str()).unwrap_or("default");
+                transcript.push(format!("tool blender_session_exec -> {text}"));
+                thread.push(format!("Executed Blender session {sess}."));
+                Ok(format!("tool_result: blender_session_exec: {text}"))
+            }
+            "blender_session_export" => {
+                let res = if let Some(hook) = &self.hooks.blender_session_export {
+                    hook(args)?
+                } else {
+                    let root = self
+                        .effective_project_root()
+                        .unwrap_or_else(|| self.effective_assets_root());
+                    crate::mesh::blender_session_export(&root, args, None)?
+                };
+                let text = res.to_string();
+                let name = res.get("name").and_then(|v| v.as_str()).unwrap_or("mesh");
+                transcript.push(format!("tool blender_session_export -> {text}"));
+                thread.push(format!("Exported Blender session {name} to Roblox .mesh."));
+                Ok(format!("tool_result: blender_session_export: {text}"))
+            }
+            "polyhaven_search" => {
+                let res = if let Some(hook) = &self.hooks.polyhaven_search {
+                    hook(args)?
+                } else {
+                    let data_dir = self.effective_assets_root();
+                    crate::polyhaven::polyhaven_search(&data_dir, args)?
+                };
+                let text = res.to_string();
+                transcript.push(format!("tool polyhaven_search -> {text}"));
+                Ok(format!("tool_result: polyhaven_search: {text}"))
+            }
+            "polyhaven_import" => {
+                let res = if let Some(hook) = &self.hooks.polyhaven_import {
+                    hook(args)?
+                } else {
+                    let root = self
+                        .effective_project_root()
+                        .unwrap_or_else(|| self.effective_assets_root());
+                    let data_dir = self.effective_assets_root();
+                    crate::polyhaven::polyhaven_import(&data_dir, &root, args)?
+                };
+                let text = res.to_string();
+                let aid = res.get("asset_id").and_then(|v| v.as_str()).unwrap_or("asset");
+                transcript.push(format!("tool polyhaven_import -> {text}"));
+                thread.push(format!("Imported PolyHaven CC0 asset {aid}."));
+                Ok(format!("tool_result: polyhaven_import: {text}"))
+            }
             "audio_generate" => {
                 let res = if let Some(hook) = &self.hooks.audio_generate {
                     hook(args)?
@@ -6333,6 +6426,11 @@ fn is_mutating_agent_tool(tool: &str, args: &Value) -> bool {
                 | "asset_forge_autoproduce"
                 | "blender_generate"
                 | "blender_build_map"
+                | "blender_session_exec"
+                | "blender_session_export"
+                | "polyhaven_import"
+                | "vfx_flipbook_generate"
+                | "pbr_material_generate"
                 | "audio_generate"
                 | "sfx_pack_install"
                 | "sfx_pack_use"

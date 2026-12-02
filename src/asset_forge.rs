@@ -4683,7 +4683,7 @@ fn pixal3d_root() -> PathBuf {
     home.join("Work").join("scratch").join("pixal3d-local")
 }
 
-fn build_trellis_family_plan(
+fn build_trellis_family_plan_with_quality(
     project_dir: &Path,
     key: &str,
     views_dir: &Path,
@@ -4695,6 +4695,7 @@ fn build_trellis_family_plan(
     provider: &str,
     schema: &str,
     models: &Path,
+    quality: Option<&str>,
 ) -> Result<Value, String> {
     reject_tmp(project_dir)?;
     if !valid_key(key) {
@@ -4710,6 +4711,10 @@ fn build_trellis_family_plan(
         }
     }
     let _ = (&side, &back);
+    let shape_res = match quality.map(|q| q.trim().to_ascii_lowercase()).as_deref() {
+        Some("roblox") | Some("fast") => "512",
+        _ => "1024",
+    };
     let args = vec![
         front.to_string_lossy().to_string(),
         out_glb.to_string_lossy().to_string(),
@@ -4717,7 +4722,7 @@ fn build_trellis_family_plan(
         "--model".to_string(), family.to_string(),
         "--backend".to_string(), "ROCm".to_string(),
         "--webp".to_string(), "off".to_string(),
-        "--res".to_string(), "1024".to_string(),
+        "--res".to_string(), shape_res.to_string(),
         "--band".to_string(), "2".to_string(),
         "--tex-res".to_string(), "1024".to_string(),
         "--seed".to_string(), seed.to_string(),
@@ -4731,9 +4736,28 @@ fn build_trellis_family_plan(
         "args": args,
         "views": ["front:0"],
         "mode": mode,
+        "quality": quality.unwrap_or("default"),
         "upload": false,
         "parity": {"script": PARITY_SCRIPT, "unmodified": true},
     }))
+}
+
+fn build_trellis_family_plan(
+    project_dir: &Path,
+    key: &str,
+    views_dir: &Path,
+    out_glb: &Path,
+    seed: u64,
+    mode: &str,
+    family: &str,
+    model_id: &str,
+    provider: &str,
+    schema: &str,
+    models: &Path,
+) -> Result<Value, String> {
+    build_trellis_family_plan_with_quality(
+        project_dir, key, views_dir, out_glb, seed, mode, family, model_id, provider, schema, models, None,
+    )
 }
 
 /// Pure argv plan for TRELLIS.2-4B ROCm.
@@ -4745,8 +4769,20 @@ pub fn trellis2_pipeline_plan(
     seed: u64,
     mode: &str,
 ) -> Result<Value, String> {
+    trellis2_pipeline_plan_with_quality(project_dir, key, views_dir, out_glb, seed, mode, None)
+}
+
+pub fn trellis2_pipeline_plan_with_quality(
+    project_dir: &Path,
+    key: &str,
+    views_dir: &Path,
+    out_glb: &Path,
+    seed: u64,
+    mode: &str,
+    quality: Option<&str>,
+) -> Result<Value, String> {
     let models = trellis2_root().join("models");
-    build_trellis_family_plan(
+    build_trellis_family_plan_with_quality(
         project_dir,
         key,
         views_dir,
@@ -4758,6 +4794,7 @@ pub fn trellis2_pipeline_plan(
         "trellis2_multiview_local",
         "openro-trellis2-plan/v1",
         &models,
+        quality,
     )
 }
 
@@ -4770,8 +4807,20 @@ pub fn pixal3d_pipeline_plan(
     seed: u64,
     mode: &str,
 ) -> Result<Value, String> {
+    pixal3d_pipeline_plan_with_quality(project_dir, key, views_dir, out_glb, seed, mode, None)
+}
+
+pub fn pixal3d_pipeline_plan_with_quality(
+    project_dir: &Path,
+    key: &str,
+    views_dir: &Path,
+    out_glb: &Path,
+    seed: u64,
+    mode: &str,
+    quality: Option<&str>,
+) -> Result<Value, String> {
     let models = pixal3d_root().join("models");
-    build_trellis_family_plan(
+    build_trellis_family_plan_with_quality(
         project_dir,
         key,
         views_dir,
@@ -4783,6 +4832,7 @@ pub fn pixal3d_pipeline_plan(
         "pixal3d_rocm_local",
         "openro-pixal3d-plan/v1",
         &models,
+        quality,
     )
 }
 
@@ -4824,10 +4874,11 @@ fn run_trellis_family_builder(
     }
     let raw_glb = work.join(format!("{sub}.glb"));
     let seed = body.get("seed").and_then(Value::as_u64).unwrap_or(42);
+    let quality = body.get("quality").and_then(Value::as_str);
     let plan = if use_pixal3d {
-        pixal3d_pipeline_plan(project_dir, key, &views_dir, &raw_glb, seed, &mode)?
+        pixal3d_pipeline_plan_with_quality(project_dir, key, &views_dir, &raw_glb, seed, &mode, quality)?
     } else {
-        trellis2_pipeline_plan(project_dir, key, &views_dir, &raw_glb, seed, &mode)?
+        trellis2_pipeline_plan_with_quality(project_dir, key, &views_dir, &raw_glb, seed, &mode, quality)?
     };
     let cli = PathBuf::from(plan["cli"].as_str().unwrap_or_default());
     if !cli.is_file() {
@@ -5182,9 +5233,16 @@ fn build_chatgpt_turnaround_prompt(req: &AutoproduceRequest) -> String {
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .unwrap_or("cel-shaded front-page anime action-RPG");
+        .unwrap_or("stylized Roblox UGC / Anime Crusaders X / Pet Simulator 99 3D game asset — chunky clean mid-poly Roblox proportions, bold beveled color blocks, smooth matte-satin hand-painted stylized anime shading, vibrant clean colors, thick simplified gold/crystal trim");
+    let char_clause = if req.mode.eq_ignore_ascii_case("character")
+        || subject.to_ascii_lowercase().contains("pet")
+    {
+        "chunky stylized Roblox toy-figurine / R6-R15 anime proportions with bold sculpted chunks (hair spikes, ears, tails, collars) instead of realistic anatomy, "
+    } else {
+        ""
+    };
     format!(
-        "3:1 horizontal 3-view orthographic turnaround sheet showing Front view on left, Left side profile in center, Back view on right, exact same geometry proportions and colors across all three views, stylized anime 3D game asset ({style}) of {subject}, sculpted silhouette with crisp painted details, eye-level centered framing with generous margin, flat solid neutral grey #808080 studio background, zero text labels dividers borders drop-shadows or pedestal clutter"
+        "3:1 horizontal 3-view orthographic turnaround sheet showing Front view on left, Left side profile in center, Back view on right, exact same geometry proportions and colors across all three views, {style}, {char_clause}subject: {subject}, eye-level centered framing with generous margin, flat solid neutral grey #808080 studio background, zero text labels dividers borders drop-shadows or pedestal clutter, strictly NO hyper-realistic Diablo or Unreal Engine realism, NO fine gritty micro-scales, NO realistic weathered metallic reflections, NO dark grimdark gothic statue detail"
     )
     .replace(['\r', '\n'], " ")
 }
@@ -7031,5 +7089,46 @@ bpy.ops.export_scene.gltf(filepath=sys.argv[sys.argv.index("--")+1], export_form
         let content_luau = std::fs::read_to_string(proj.join("src/shared/content/AssetIds.luau")).unwrap();
         assert!(content_luau.contains("test_relic.mesh"), "{content_luau}");
         let _ = std::fs::remove_dir_all(&proj);
+    }
+
+    #[test]
+    fn roblox_native_turnaround_prompt_and_quality_roblox_plan() {
+        let req = AutoproduceRequest {
+            asset: "celestial_pet".to_string(),
+            mode: "character".to_string(),
+            subject: Some("chibi sapphire dragon pet".to_string()),
+            reference: None,
+            style: None,
+            seed: 42,
+            builder: None,
+            sheet_source: None,
+            quality: Some("roblox".to_string()),
+        };
+        let prompt = build_chatgpt_turnaround_prompt(&req);
+        assert!(prompt.contains("Roblox UGC"));
+        assert!(prompt.contains("Pet Simulator 99"));
+        assert!(prompt.contains("NO hyper-realistic Diablo"));
+        assert!(prompt.contains("chunky stylized Roblox toy-figurine"));
+
+        let dir = crate::config::scratch_root().join(format!("quality-roblox-plan-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let views = dir.join("views");
+        std::fs::create_dir_all(&views).unwrap();
+        for v in ["front", "left", "back"] {
+            std::fs::write(views.join(format!("{v}.png")), b"png").unwrap();
+        }
+        let out = dir.join("out.glb");
+        let plan = pixal3d_pipeline_plan_with_quality(&dir, "celestial_pet", &views, &out, 42, "character", Some("roblox"))
+            .expect("roblox quality plan");
+        let joined = plan["args"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(joined.contains("--res 512"), "{joined}");
+        assert!(joined.contains("--tex-res 1024"), "{joined}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

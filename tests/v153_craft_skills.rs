@@ -89,6 +89,7 @@ fn quality_skills_resolve_in_arbitrary_project_dir_without_disk_packs() {
         ("polished-hud", "844x390"),
         ("hero-forge-quality", "eyes with iris/pupil/catchlight"),
         ("trending-simulator-systems", "DataStoreService:UpdateAsync"),
+        ("aaa-roblox-workflows", "CrowdNavService"),
     ] {
         let search = search_oss_skill_packs_in(slug, 10, Some(&ext_project));
         assert_eq!(search["count"], json!(1), "search missing {slug}: {search}");

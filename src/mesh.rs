@@ -3008,6 +3008,414 @@ pub fn build_map_kit(
     }))
 }
 
+const BLENDER_SESSION_DRIVER_PY: &str = r##"import json, math, os, sys
+import bpy, bmesh
+import numpy as np
+from mathutils import Euler, Matrix, Vector
+
+_sess_dir = os.path.dirname(os.path.abspath(__file__))
+if _sess_dir not in sys.path:
+    sys.path.insert(0, _sess_dir)
+_CLI_ARGS = sys.argv[sys.argv.index("--") + 1:]
+sys.argv = [sys.argv[0]]
+import mesh_lib
+
+
+def _user_ns():
+    return {
+        "bpy": bpy,
+        "bmesh": bmesh,
+        "math": math,
+        "np": np,
+        "Vector": Vector,
+        "Matrix": Matrix,
+        "Euler": Euler,
+        "material_for": mesh_lib.material_for,
+        "make_stone_material": mesh_lib.make_stone_material,
+        "make_metallic_material": mesh_lib.make_metallic_material,
+        "make_glow_material": mesh_lib.make_glow_material,
+        "make_cel_material": mesh_lib.make_cel_material,
+        "make_foliage_material": mesh_lib.make_foliage_material,
+        "make_wood_material": mesh_lib.make_wood_material,
+        "bevel_obj": mesh_lib.bevel_obj,
+        "assign_material": mesh_lib.assign_material,
+        "smooth_obj": mesh_lib.smooth_obj,
+        "bmesh_obj": mesh_lib.bmesh_obj,
+        "__name__": "openro_session",
+    }
+
+
+def _render_4views(obs, views_dir, res=384):
+    os.makedirs(views_dir, exist_ok=True)
+    sc = bpy.context.scene
+    sc.render.engine = "CYCLES"
+    sc.cycles.samples = 16
+    sc.cycles.use_denoising = False
+    sc.render.resolution_x = sc.render.resolution_y = res
+    if not sc.world:
+        w = bpy.data.worlds.new("sess_world")
+        wnt = mesh_lib.ensure_nodes(w)
+        bg = next((n for n in wnt.nodes if n.type == "BACKGROUND"), None) or wnt.nodes.new("ShaderNodeBackground")
+        wout = next((n for n in wnt.nodes if n.type == "OUTPUT_WORLD"), None) or wnt.nodes.new("ShaderNodeOutputWorld")
+        wnt.links.new(bg.outputs["Background"], wout.inputs["Surface"])
+        bg.inputs[0].default_value = (0.58, 0.72, 0.94, 1.0)
+        bg.inputs[1].default_value = 1.0
+        sc.world = w
+    lo, hi = mesh_lib.bounds(obs)
+    centre = (lo + hi) / 2.0
+    size = max((hi - lo).length, 1.0)
+    sun = bpy.data.objects.new("sess_sun", bpy.data.lights.new("sess_sun", "SUN"))
+    sun.data.energy = 3.2
+    sun.rotation_euler = (math.radians(50), math.radians(10), math.radians(-30))
+    sc.collection.objects.link(sun)
+    cam = bpy.data.objects.new("sess_cam", bpy.data.cameras.new("sess_cam"))
+    cam.data.lens = 50
+    sc.collection.objects.link(cam)
+    sc.camera = cam
+    out = {}
+    for label, elev, yaw in [
+        ("front", 12, 0),
+        ("three_quarter", 28, 35),
+        ("side", 15, 90),
+        ("top", 82, 0),
+    ]:
+        d = size * 1.55
+        cam.location = centre + Vector((
+            d * math.cos(math.radians(elev)) * math.sin(math.radians(yaw)),
+            -d * math.cos(math.radians(elev)) * math.cos(math.radians(yaw)),
+            d * math.sin(math.radians(elev)),
+        ))
+        cam.rotation_euler = (centre - cam.location).to_track_quat("-Z", "Y").to_euler()
+        p = os.path.join(views_dir, f"{label}.png")
+        sc.render.filepath = p
+        bpy.ops.render.render(write_still=True)
+        out[label] = p
+    return out
+
+
+def cmd_exec():
+    blend_abs, script_path, views_dir, reset_flag = _CLI_ARGS[:4]
+    reset = (reset_flag == "1") or (not os.path.isfile(blend_abs))
+    if reset:
+        mesh_lib.reset()
+    else:
+        bpy.ops.wm.open_mainfile(filepath=blend_abs)
+    with open(script_path, encoding="utf-8") as fh:
+        src = fh.read()
+    mesh_lib.run_user_script(src, _user_ns(), 120)
+    os.makedirs(os.path.dirname(os.path.abspath(blend_abs)), exist_ok=True)
+    bpy.ops.wm.save_as_mainfile(filepath=blend_abs)
+
+    obs = [o for o in bpy.context.scene.objects if o.type == "MESH" and o.data and len(o.data.polygons) > 0]
+    tris = sum(mesh_lib.tri_count(o.data) for o in obs)
+    if obs:
+        _render_4views(obs, views_dir, 384)
+    print("SESSION_EXEC_JSON:" + json.dumps({
+        "ok": True,
+        "reset": reset,
+        "object_count": len(obs),
+        "tris": tris,
+    }))
+
+
+def cmd_export():
+    blend_abs, out_dir, name, tex_size_s = _CLI_ARGS[:4]
+    tex_size = int(tex_size_s)
+    if not os.path.isfile(blend_abs):
+        raise RuntimeError(f"Blender session file missing: {blend_abs}")
+    bpy.ops.wm.open_mainfile(filepath=blend_abs)
+    sc = bpy.context.scene
+    sc.render.engine = "CYCLES"
+    sc.cycles.device = "CPU"
+    os.makedirs(out_dir, exist_ok=True)
+
+    solid, glow, anchors = mesh_lib.collect(name)
+    if solid is None and glow is None:
+        raise RuntimeError("Blender session contains no meshes to export")
+    obs = [o for o in (solid, glow) if o]
+    for o in obs:
+        mesh_lib.unwrap(o)
+    tex = {}
+    if solid:
+        tex["solid"] = mesh_lib.bake(solid, os.path.join(out_dir, name + ".png"), tex_size, 0.75, 24)
+        mesh_lib.export_obj(solid, os.path.join(out_dir, name + ".obj"))
+        mesh_lib.export_roblox_mesh_v2(solid, os.path.join(out_dir, name + ".mesh"))
+        mesh_lib.export_glb(solid, os.path.join(out_dir, name + ".glb"))
+    if glow:
+        tex["glow"] = mesh_lib.bake(glow, os.path.join(out_dir, name + "_glow.png"), min(tex_size, 512), 0.0, 16, with_ao=False)
+        mesh_lib.export_obj(glow, os.path.join(out_dir, name + "_glow.obj"))
+        mesh_lib.export_roblox_mesh_v2(glow, os.path.join(out_dir, name + "_glow.mesh"))
+        mesh_lib.export_glb(glow, os.path.join(out_dir, name + "_glow.glb"))
+    if solid:
+        mesh_lib.preview_material(solid, os.path.join(out_dir, name + ".png"), False)
+    if glow:
+        mesh_lib.preview_material(glow, os.path.join(out_dir, name + "_glow.png"), True)
+    previews = mesh_lib.render_previews(obs, os.path.join(out_dir, name + "_preview.png"), 512)
+    lo, hi = mesh_lib.bounds(obs)
+    tris = (mesh_lib.tri_count(solid.data) if solid else 0) + (mesh_lib.tri_count(glow.data) if glow else 0)
+    manifest = {
+        "schema": "openro-mesh/v1",
+        "name": name,
+        "provider": "blender_session_export",
+        "tris": tris,
+        "bounds": {
+            "min": [mesh_lib.r3(lo.x), mesh_lib.r3(lo.z), mesh_lib.r3(-hi.y)],
+            "max": [mesh_lib.r3(hi.x), mesh_lib.r3(hi.z), mesh_lib.r3(-lo.y)],
+        },
+        "files": {
+            "roblox_mesh": f"{name}.mesh",
+            "obj": f"{name}.obj",
+            "glb": f"{name}.glb",
+            "texture": f"{name}.png",
+            "previews": previews,
+        },
+    }
+    with open(os.path.join(out_dir, f"{name}.manifest.json"), "w", encoding="utf-8") as fh:
+        json.dump(manifest, fh, indent=2)
+    print("SESSION_EXPORT_JSON:" + json.dumps(manifest))
+
+
+if __name__ == "__main__":
+    mode = _CLI_ARGS.pop(0)
+    if mode == "exec":
+        cmd_exec()
+    elif mode == "export":
+        cmd_export()
+    else:
+        raise SystemExit(f"unknown mode: {mode}")
+"##;
+
+fn valid_session_slug(raw: &str, fallback: &str) -> String {
+    let s: String = raw
+        .trim()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' })
+        .collect();
+    let trimmed = s.trim_matches('_').to_string();
+    if trimmed.is_empty() { fallback.to_string() } else { trimmed }
+}
+
+/// Execute a sandboxed Blender Python script inside a persistent `.openro/blender-sessions/<session>.blend`
+/// scene and render 4-angle inspection PNGs (`front`, `three_quarter`, `side`, `top`).
+pub fn blender_session_exec(
+    project_root: &Path,
+    args: &Value,
+    blender_override: Option<&str>,
+) -> Result<Value, String> {
+    if project_root == Path::new("/tmp") || project_root.starts_with("/tmp") {
+        return Err("project_root cannot live under /tmp".to_string());
+    }
+    let session = valid_session_slug(
+        args.get("session").and_then(Value::as_str).unwrap_or("default"),
+        "default",
+    );
+    let script = args
+        .get("script")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "blender_session_exec requires a non-empty 'script'".to_string())?;
+    validate_script(script)?;
+    let reset = args.get("reset").and_then(Value::as_bool).unwrap_or(false);
+
+    let det = crate::library::detect_blender(blender_override);
+    if !det.detected {
+        return Err("Blender executable not found for blender_session_exec".to_string());
+    }
+    let sess_root = project_root.join(".openro/blender-sessions");
+    let work_dir = sess_root.join(&session);
+    let views_dir = work_dir.join("views");
+    std::fs::create_dir_all(&views_dir).map_err(|e| format!("create session dir: {e}"))?;
+    std::fs::write(work_dir.join("mesh_lib.py"), MESH_LIB_PY)
+        .map_err(|e| format!("write mesh_lib.py: {e}"))?;
+    let driver = work_dir.join("session_driver.py");
+    std::fs::write(&driver, BLENDER_SESSION_DRIVER_PY)
+        .map_err(|e| format!("write session_driver.py: {e}"))?;
+    let user_script = work_dir.join("turn_script.py");
+    std::fs::write(&user_script, script).map_err(|e| format!("write turn script: {e}"))?;
+    let blend_abs = sess_root.join(format!("{session}.blend"));
+
+    let blender_bin = det
+        .path
+        .as_deref()
+        .ok_or_else(|| "Blender executable path missing for blender_session_exec".to_string())?;
+    let out = Command::new(blender_bin)
+        .args([
+            "--background",
+            "--factory-startup",
+            "--python-exit-code",
+            "1",
+            "--python",
+            driver.to_string_lossy().as_ref(),
+            "--",
+            "exec",
+            blend_abs.to_string_lossy().as_ref(),
+            user_script.to_string_lossy().as_ref(),
+            views_dir.to_string_lossy().as_ref(),
+            if reset { "1" } else { "0" },
+        ])
+        .output()
+        .map_err(|e| format!("launch Blender session exec: {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "blender_session_exec failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let meta: Value = stdout
+        .lines()
+        .rev()
+        .find_map(|l| l.strip_prefix("SESSION_EXEC_JSON:"))
+        .and_then(|s| serde_json::from_str(s).ok())
+        .unwrap_or_else(|| json!({}));
+
+    let mut views = Map::new();
+    let mut project_files = vec![format!(".openro/blender-sessions/{session}.blend")];
+    for label in ["front", "three_quarter", "side", "top"] {
+        let rel = format!(".openro/blender-sessions/{session}/views/{label}.png");
+        if project_root.join(&rel).is_file() {
+            views.insert(label.to_string(), json!(rel));
+            project_files.push(rel);
+        }
+    }
+
+    Ok(json!({
+        "ok": true,
+        "session": session,
+        "blend_path": format!(".openro/blender-sessions/{session}.blend"),
+        "reset": meta.get("reset").cloned().unwrap_or(json!(reset)),
+        "object_count": meta.get("object_count").cloned().unwrap_or(json!(0)),
+        "tris": meta.get("tris").cloned().unwrap_or(json!(0)),
+        "views": Value::Object(views),
+        "project_files": project_files,
+    }))
+}
+
+/// Bake and export a persistent `.blend` session into Roblox `.mesh v2.00` + `.glb` + `.obj` + `.png`
+/// under `assets/meshes/`, merging `manifest.json` and regenerating `AssetIds.luau`.
+pub fn blender_session_export(
+    project_root: &Path,
+    args: &Value,
+    blender_override: Option<&str>,
+) -> Result<Value, String> {
+    if project_root == Path::new("/tmp") || project_root.starts_with("/tmp") {
+        return Err("project_root cannot live under /tmp".to_string());
+    }
+    let session = valid_session_slug(
+        args.get("session").and_then(Value::as_str).unwrap_or("default"),
+        "default",
+    );
+    let name = valid_session_slug(
+        args.get("name").and_then(Value::as_str).unwrap_or(&session),
+        &session,
+    );
+    let tex_size = args
+        .get("texture_size")
+        .and_then(Value::as_u64)
+        .unwrap_or(512)
+        .clamp(256, 1024);
+
+    let det = crate::library::detect_blender(blender_override);
+    if !det.detected {
+        return Err("Blender executable not found for blender_session_export".to_string());
+    }
+    let sess_root = project_root.join(".openro/blender-sessions");
+    let blend_abs = sess_root.join(format!("{session}.blend"));
+    if !blend_abs.is_file() {
+        return Err(format!(
+            "Blender session '{session}' does not exist yet; run blender_session_exec first"
+        ));
+    }
+    let work_dir = sess_root.join(&session);
+    std::fs::create_dir_all(&work_dir).map_err(|e| format!("create session work dir: {e}"))?;
+    std::fs::write(work_dir.join("mesh_lib.py"), MESH_LIB_PY)
+        .map_err(|e| format!("write mesh_lib.py: {e}"))?;
+    let driver = work_dir.join("session_driver.py");
+    std::fs::write(&driver, BLENDER_SESSION_DRIVER_PY)
+        .map_err(|e| format!("write session_driver.py: {e}"))?;
+
+    let proj_meshes = project_root.join("assets/meshes");
+    std::fs::create_dir_all(&proj_meshes).map_err(|e| format!("create assets/meshes dir: {e}"))?;
+
+    let blender_bin = det
+        .path
+        .as_deref()
+        .ok_or_else(|| "Blender executable path missing for blender_session_exec".to_string())?;
+    let out = Command::new(blender_bin)
+        .args([
+            "--background",
+            "--factory-startup",
+            "--python-exit-code",
+            "1",
+            "--python",
+            driver.to_string_lossy().as_ref(),
+            "--",
+            "export",
+            blend_abs.to_string_lossy().as_ref(),
+            proj_meshes.to_string_lossy().as_ref(),
+            &name,
+            &tex_size.to_string(),
+        ])
+        .output()
+        .map_err(|e| format!("launch Blender session export: {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "blender_session_export failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+
+    let mesh_rel = format!("assets/meshes/{name}.mesh");
+    let obj_rel = format!("assets/meshes/{name}.obj");
+    let glb_rel = format!("assets/meshes/{name}.glb");
+    let tex_rel = format!("assets/meshes/{name}.png");
+    let preview_rel = format!("assets/meshes/{name}_preview_0.png");
+    let mesh_bytes = std::fs::read(project_root.join(&mesh_rel))
+        .map_err(|e| format!("missing exported {mesh_rel}: {e}"))?;
+    if !mesh_bytes.starts_with(b"version 2.00\n") {
+        return Err(format!("{mesh_rel} is not valid Roblox FileMesh v2.00"));
+    }
+
+    let manifest_entry_path = proj_meshes.join(format!("{name}.manifest.json"));
+    let entry: Value = std::fs::read_to_string(&manifest_entry_path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_else(|| json!({ "name": name }));
+    let _ = merge_dir_manifest(&proj_meshes, &name, &entry);
+    let asset_ids_luau = crate::vfx_forge::regenerate_asset_ids(project_root);
+
+    let mut project_files = vec![
+        mesh_rel.clone(),
+        obj_rel.clone(),
+        glb_rel.clone(),
+        tex_rel.clone(),
+        preview_rel.clone(),
+        "assets/meshes/manifest.json".to_string(),
+    ];
+    if let Some(p) = asset_ids_luau
+        .as_ref()
+        .and_then(|v| v.get("path").and_then(Value::as_str))
+    {
+        project_files.push(p.to_string());
+    }
+
+    Ok(json!({
+        "ok": true,
+        "session": session,
+        "name": name,
+        "tris": entry.get("tris").cloned().unwrap_or(json!(0)),
+        "roblox_mesh_path": mesh_rel,
+        "obj_path": obj_rel,
+        "glb_path": glb_rel,
+        "texture_path": tex_rel,
+        "preview_path": preview_rel,
+        "project_manifest": "assets/meshes/manifest.json",
+        "asset_ids_luau": asset_ids_luau,
+        "project_files": project_files,
+    }))
+}
+
 fn find_python() -> Option<String> {
     for cand in ["python3", "python"] {
         if Command::new(cand)
@@ -3034,5 +3442,68 @@ mod tests {
         assert!(abs.ends_with("openro-data/meshes-scratch/run-1/mesh_lib.py"));
         let already = Path::new("/tmp/existing/mesh_lib.py");
         assert_eq!(make_absolute_path(already), already);
+    }
+
+    #[test]
+    fn blender_session_exec_persists_across_turns_and_exports_roblox_v2() {
+        if !crate::library::detect_blender(None).detected {
+            return;
+        }
+        let proj = crate::config::scratch_root().join(format!("blender-session-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&proj);
+        std::fs::create_dir_all(proj.join("src/shared/content")).unwrap();
+        std::fs::write(
+            proj.join("default.project.json"),
+            json!({"name":"sess-test","tree":{"$className":"DataModel"}}).to_string(),
+        )
+        .unwrap();
+        std::fs::write(proj.join("src/shared/content/AssetIds.luau"), "return {}\n").unwrap();
+
+        // Turn 1: create base pillar cleanly
+        let r1 = blender_session_exec(
+            &proj,
+            &json!({
+                "session": "shrine_arch",
+                "reset": true,
+                "script": "stone = make_cel_material('stone', '#1E293B', '#0B1120', '#475569', 0.6)\nbpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=1.2, depth=2.0, location=(0,0,1.0))\nassign_material(bpy.context.active_object, stone)"
+            }),
+            None,
+        )
+        .expect("turn 1 exec");
+        assert_eq!(r1["object_count"], json!(1));
+        assert!(proj.join(".openro/blender-sessions/shrine_arch.blend").is_file());
+        for view in ["front", "three_quarter", "side", "top"] {
+            assert!(proj.join(format!(".openro/blender-sessions/shrine_arch/views/{view}.png")).is_file());
+        }
+
+        // Turn 2: persist across turns (add golden crown WITHOUT reset)
+        let r2 = blender_session_exec(
+            &proj,
+            &json!({
+                "session": "shrine_arch",
+                "reset": false,
+                "script": "gold = make_cel_material('gold', '#FACC15', '#B45309', '#FEF08A', 0.45)\nbpy.ops.mesh.primitive_torus_add(major_segments=16, minor_segments=6, major_radius=1.35, minor_radius=0.18, location=(0,0,2.1))\nassign_material(bpy.context.active_object, gold)"
+            }),
+            None,
+        )
+        .expect("turn 2 exec");
+        assert_eq!(r2["object_count"], json!(2));
+
+        // Export to Roblox .mesh v2.00 + .png + AssetIds.luau
+        let exp = blender_session_export(
+            &proj,
+            &json!({ "session": "shrine_arch", "name": "shrine_arch_final", "texture_size": 256 }),
+            None,
+        )
+        .expect("blender_session_export");
+        assert_eq!(exp["roblox_mesh_path"], json!("assets/meshes/shrine_arch_final.mesh"));
+        let mesh_bytes = std::fs::read(proj.join("assets/meshes/shrine_arch_final.mesh")).unwrap();
+        assert!(mesh_bytes.starts_with(b"version 2.00\n"));
+        assert!(proj.join("assets/meshes/shrine_arch_final.png").is_file());
+        assert!(proj.join("assets/meshes/shrine_arch_final_preview_0.png").is_file());
+        let luau = std::fs::read_to_string(proj.join("src/shared/content/AssetIds.luau")).unwrap();
+        assert!(luau.contains("shrine_arch_final.mesh"), "{luau}");
+
+        let _ = std::fs::remove_dir_all(&proj);
     }
 }
