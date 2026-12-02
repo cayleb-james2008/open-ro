@@ -1461,21 +1461,165 @@ fn run_chatgpt_cli(
     }
 }
 
+struct PendingAngleStaged {
+    cand_rel: String,
+    cand_meta_rel: String,
+    sha: String,
+    width: u32,
+    height: u32,
+    bytes_len: usize,
+    meta: Value,
+}
+
+fn stage_pending_angle_candidate(
+    root: &Path,
+    target_rel: &str,
+    staged_out: &Path,
+    cli_json: &Value,
+    kind: &str,
+    prompt: &str,
+    ref_rels: &[String],
+) -> ArtRes<PendingAngleStaged> {
+    let _ = std::fs::remove_file(staged_out);
+    let staged_cand = cli_json
+        .pointer("/angle_review/candidate_path")
+        .and_then(Value::as_str)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(format!("{}.pending-angle.png", staged_out.display())));
+    if !staged_cand.is_file() {
+        return art_err(502, "ChatGPT driver exited 9 (ANGLE_REVIEW_REQUIRED) but staged candidate PNG is missing.");
+    }
+    let bytes = std::fs::read(&staged_cand)
+        .or_else(|e| art_err(500, format!("read staged candidate: {e}")))?;
+    let _ = detect_image_mime(&bytes).map_err(|e| Oc { status: 502, msg: e })?;
+    let sha = sha256_hex(&bytes);
+    let short_sha = &sha[..12.min(sha.len())];
+    let out_stem = target_rel.rsplit_once('.').map(|(s, _)| s).unwrap_or(target_rel);
+    let cand_rel = format!("{out_stem}.pending-angle.{short_sha}.png");
+    let cand_abs = safe_rel(root, &cand_rel)?;
+    if let Some(parent) = cand_abs.parent() {
+        std::fs::create_dir_all(parent).or_else(|e| art_err(500, format!("create candidate dir: {e}")))?;
+    }
+    if staged_cand != cand_abs {
+        let _ = std::fs::remove_file(&cand_abs);
+        std::fs::rename(&staged_cand, &cand_abs)
+            .or_else(|e| art_err(500, format!("move staged candidate: {e}")))?;
+    }
+    let (width, height) = image_dimensions(&bytes).unwrap_or((
+        cli_json.pointer("/angle_review/width").and_then(Value::as_u64).unwrap_or(0) as u32,
+        cli_json.pointer("/angle_review/height").and_then(Value::as_u64).unwrap_or(0) as u32,
+    ));
+    let cand_meta_rel = meta_path_for(&cand_rel);
+    let meta = json!({
+        "version": 1,
+        "status": "pending_review",
+        "provider": "chatgpt",
+        "model": cli_json.get("model_ui").cloned().unwrap_or_else(|| json!("chatgpt-shared-browser")),
+        "kind": kind,
+        "prompt": prompt,
+        "reference_images": ref_rels,
+        "requested_path": target_rel,
+        "candidate_path": cand_rel,
+        "candidate_sha256": sha,
+        "bytes": bytes.len(),
+        "width": width,
+        "height": height,
+        "angle_review": {
+            "status": "PENDING_VISION",
+            "candidate_path": cand_rel,
+            "candidate_sha256": sha,
+            "width": width,
+            "height": height,
+        },
+        "created_at": now_iso(),
+    });
+    write_meta_atomic(&safe_rel(root, &cand_meta_rel)?, &meta)?;
+    Ok(PendingAngleStaged {
+        cand_rel,
+        cand_meta_rel,
+        sha,
+        width,
+        height,
+        bytes_len: bytes.len(),
+        meta,
+    })
+}
+
+pub(crate) enum TurnaroundOutcome {
+    Ready,
+    PendingReview {
+        candidate_rel: String,
+        candidate_sha256: String,
+        target_rel: String,
+        meta_rel: String,
+        width: u32,
+        height: u32,
+    },
+}
+
+/// Returns `true` only when `raw_rel` resolves inside `project_dir` to a non-symlink
+/// regular PNG file and its sidecar `.meta.json` has `status == "approved"` with a
+/// `sha256` matching the actual file bytes.
+pub(crate) fn approved_turnaround_ready(project_dir: &Path, raw_rel: &str) -> bool {
+    let Ok(raw_abs) = safe_rel(project_dir, raw_rel) else {
+        return false;
+    };
+    let Ok(raw_meta) = std::fs::symlink_metadata(&raw_abs) else {
+        return false;
+    };
+    if raw_meta.file_type().is_symlink() || !raw_meta.is_file() {
+        return false;
+    }
+    let Ok(bytes) = std::fs::read(&raw_abs) else {
+        return false;
+    };
+    if !matches!(detect_image_mime(&bytes), Ok(("image/png", _)))
+        || image_dimensions(&bytes).is_none()
+    {
+        return false;
+    }
+    let meta_rel = meta_path_for(raw_rel);
+    let Ok(meta_abs) = safe_rel(project_dir, &meta_rel) else {
+        return false;
+    };
+    let Ok(meta_fs) = std::fs::symlink_metadata(&meta_abs) else {
+        return false;
+    };
+    if meta_fs.file_type().is_symlink() || !meta_fs.is_file() {
+        return false;
+    }
+    let Ok(meta_str) = std::fs::read_to_string(&meta_abs) else {
+        return false;
+    };
+    let Ok(meta) = serde_json::from_str::<Value>(&meta_str) else {
+        return false;
+    };
+    if meta.get("status").and_then(Value::as_str) != Some("approved") {
+        return false;
+    }
+    let actual_sha = sha256_hex(&bytes);
+    meta.get("sha256")
+        .and_then(Value::as_str)
+        .is_some_and(|s| s.eq_ignore_ascii_case(&actual_sha))
+}
+
 /// Generate a single PNG via Cayleb's ChatGPT Chromium CDP `:9222` driver (`chatgpt-imagegen`)
 /// serialized by `CHATGPT_SERIAL_LOCK`, auto-launching Chromium `:9222` if needed.
 pub(crate) fn run_chatgpt_turnaround_image(
+    project_dir: &Path,
+    raw_rel: &str,
     prompt: &str,
-    out_path: &Path,
     character_art: bool,
     timeout_s: u64,
-) -> Result<(), String> {
-    if let Some(parent) = out_path.parent() {
+) -> Result<TurnaroundOutcome, String> {
+    let raw_abs = safe_rel(project_dir, raw_rel).map_err(|e| e.msg)?;
+    if let Some(parent) = raw_abs.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("create turnaround dir: {e}"))?;
     }
     let lock = CHATGPT_SERIAL_LOCK.get_or_init(|| Mutex::new(()));
     let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
-    let parent = out_path.parent().unwrap_or_else(|| Path::new("."));
-    let stem = out_path.file_stem().and_then(|s| s.to_str()).unwrap_or("turnaround");
+    let parent = raw_abs.parent().unwrap_or(project_dir);
+    let stem = raw_abs.file_stem().and_then(|s| s.to_str()).unwrap_or("turnaround");
     let staged_out = parent.join(format!(".openro_turn_{stem}_{}.png", now_ms()));
     let _ = std::fs::remove_file(&staged_out);
     let (code, stdout, stderr) = run_chatgpt_cli(
@@ -1486,19 +1630,65 @@ pub(crate) fn run_chatgpt_turnaround_image(
         timeout_s,
         "keyboard-button",
     )?;
+    let cli_json: Value = serde_json::from_slice(&stdout).unwrap_or_else(|_| {
+        let err_txt = String::from_utf8_lossy(&stderr);
+        json!({
+            "ok": false,
+            "exit_code": code,
+            "error_kind": "DRIVER",
+            "error": err_txt.trim(),
+        })
+    });
+    if code == 9 {
+        let kind = if character_art { "character_turnaround" } else { "prop_turnaround" };
+        let staged = stage_pending_angle_candidate(
+            project_dir,
+            raw_rel,
+            &staged_out,
+            &cli_json,
+            kind,
+            prompt,
+            &[],
+        )
+        .map_err(|e| e.msg)?;
+        let _ = append_art_log(
+            project_dir,
+            &json!({
+                "at": now_iso(),
+                "action": "turnaround",
+                "status": "pending_review",
+                "provider": "chatgpt",
+                "candidate_path": staged.cand_rel,
+                "requested_path": raw_rel,
+                "candidate_sha256": staged.sha,
+                "width": staged.width,
+                "height": staged.height,
+                "bytes": staged.bytes_len,
+            }),
+        );
+        return Ok(TurnaroundOutcome::PendingReview {
+            candidate_rel: staged.cand_rel,
+            candidate_sha256: staged.sha,
+            target_rel: raw_rel.to_string(),
+            meta_rel: staged.cand_meta_rel,
+            width: staged.width,
+            height: staged.height,
+        });
+    }
     if code != 0 || !staged_out.is_file() {
         let _ = std::fs::remove_file(&staged_out);
-        let cli_err = serde_json::from_slice::<Value>(&stdout)
-            .ok()
-            .and_then(|v| v.get("error").and_then(Value::as_str).map(str::to_string))
+        let cli_err = cli_json
+            .get("error")
+            .and_then(Value::as_str)
+            .map(str::to_string)
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| String::from_utf8_lossy(&stderr).trim().to_string());
         return Err(format!("chatgpt-imagegen failed (exit {code}): {cli_err}"));
     }
     let bytes = std::fs::read(&staged_out).map_err(|e| format!("read turnaround PNG: {e}"))?;
     let _ = detect_image_mime(&bytes)?;
-    std::fs::rename(&staged_out, out_path).map_err(|e| format!("save turnaround PNG: {e}"))?;
-    Ok(())
+    std::fs::rename(&staged_out, &raw_abs).map_err(|e| format!("save turnaround PNG: {e}"))?;
+    Ok(TurnaroundOutcome::Ready)
 }
 
 /// Reference-image art generation (`POST /api/art/generate`).
@@ -1775,67 +1965,26 @@ pub fn art_generate(store: &SecretStore, root: &Path, body: &Value) -> ArtRes<Va
                 }
                 9 => {
                     // Exit 9 = ANGLE_REVIEW_REQUIRED: real verified PNG staged pending independent pixel review.
-                    let _ = std::fs::remove_file(&staged_out);
-                    let staged_cand = cli_json
-                        .pointer("/angle_review/candidate_path")
-                        .and_then(Value::as_str)
-                        .map(PathBuf::from)
-                        .unwrap_or_else(|| PathBuf::from(format!("{}.pending-angle.png", staged_out.display())));
-                    if !staged_cand.is_file() {
-                        return art_err(502, "ChatGPT driver exited 9 (ANGLE_REVIEW_REQUIRED) but staged candidate PNG is missing.");
-                    }
-                    let bytes = std::fs::read(&staged_cand)
-                        .or_else(|e| art_err(500, format!("read staged candidate: {e}")))?;
-                    let _ = detect_image_mime(&bytes).map_err(|e| Oc { status: 502, msg: e })?;
-                    let sha = sha256_hex(&bytes);
-                    let short_sha = &sha[..12.min(sha.len())];
-                    let out_stem = out_rel.rsplit_once('.').map(|(s, _)| s).unwrap_or(&out_rel);
-                    let cand_rel = format!("{out_stem}.pending-angle.{short_sha}.png");
-                    let cand_abs = safe_rel(root, &cand_rel)?;
-                    if staged_cand != cand_abs {
-                        std::fs::rename(&staged_cand, &cand_abs)
-                            .or_else(|e| art_err(500, format!("move staged candidate: {e}")))?;
-                    }
-                    let (w, h) = image_dimensions(&bytes).unwrap_or((
-                        cli_json.pointer("/angle_review/width").and_then(Value::as_u64).unwrap_or(0) as u32,
-                        cli_json.pointer("/angle_review/height").and_then(Value::as_u64).unwrap_or(0) as u32,
-                    ));
-                    let cand_meta_rel = meta_path_for(&cand_rel);
-                    let meta = json!({
-                        "version": 1,
-                        "status": "pending_review",
-                        "provider": "chatgpt",
-                        "model": cli_json.get("model_ui").cloned().unwrap_or_else(|| json!("chatgpt-shared-browser")),
-                        "kind": kind,
-                        "prompt": prompt,
-                        "reference_images": ref_rels,
-                        "requested_path": out_rel,
-                        "candidate_path": cand_rel,
-                        "candidate_sha256": sha,
-                        "bytes": bytes.len(),
-                        "width": w,
-                        "height": h,
-                        "angle_review": {
-                            "status": "PENDING_VISION",
-                            "candidate_path": cand_rel,
-                            "candidate_sha256": sha,
-                            "width": w,
-                            "height": h,
-                        },
-                        "created_at": now_iso(),
-                    });
-                    write_meta_atomic(&safe_rel(root, &cand_meta_rel)?, &meta)?;
+                    let staged = stage_pending_angle_candidate(
+                        root,
+                        &out_rel,
+                        &staged_out,
+                        &cli_json,
+                        kind,
+                        &prompt,
+                        &ref_rels,
+                    )?;
                     let _ = append_art_log(root, &json!({
                         "at": now_iso(),
                         "action": "generate",
                         "status": "pending_review",
                         "provider": "chatgpt",
-                        "candidate_path": cand_rel,
+                        "candidate_path": staged.cand_rel,
                         "requested_path": out_rel,
-                        "candidate_sha256": sha,
-                        "width": w,
-                        "height": h,
-                        "bytes": bytes.len(),
+                        "candidate_sha256": staged.sha,
+                        "width": staged.width,
+                        "height": staged.height,
+                        "bytes": staged.bytes_len,
                         "reference_images": ref_rels,
                     }));
                     let ref_urls: Vec<String> = ref_rels.iter().map(|r| art_image_url(project_param, r)).collect();
@@ -1844,19 +1993,19 @@ pub fn art_generate(store: &SecretStore, root: &Path, body: &Value) -> ArtRes<Va
                         "status": "pending_review",
                         "pending_review": true,
                         "refused": false,
-                        "candidate_path": cand_rel,
-                        "candidate_url": art_image_url(project_param, &cand_rel),
-                        "candidate_sha256": sha,
+                        "candidate_path": staged.cand_rel,
+                        "candidate_url": art_image_url(project_param, &staged.cand_rel),
+                        "candidate_sha256": staged.sha,
                         "requested_path": out_rel,
-                        "meta_path": cand_meta_rel,
+                        "meta_path": staged.cand_meta_rel,
                         "provider": "chatgpt",
-                        "model": meta["model"],
-                        "width": w,
-                        "height": h,
-                        "bytes": bytes.len(),
+                        "model": staged.meta["model"],
+                        "width": staged.width,
+                        "height": staged.height,
+                        "bytes": staged.bytes_len,
                         "reference_images": ref_rels,
                         "reference_urls": ref_urls,
-                        "angle_review": meta["angle_review"],
+                        "angle_review": staged.meta["angle_review"],
                         "note": "Verified character candidate staged for pixel review; inspect candidate vs reference and call POST /api/art/approve to promote.",
                     }))
                 }

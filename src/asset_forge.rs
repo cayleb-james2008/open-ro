@@ -5247,21 +5247,50 @@ fn build_chatgpt_turnaround_prompt(req: &AutoproduceRequest) -> String {
     .replace(['\r', '\n'], " ")
 }
 
+enum ChatgptSheetOutcome {
+    Ready((String, String, Value)),
+    PendingReview(Value),
+}
+
 fn generate_chatgpt_turnaround_sheet(
     project_dir: &Path,
     key: &str,
     request: &AutoproduceRequest,
-) -> Result<(String, String, Value), String> {
+) -> Result<ChatgptSheetOutcome, String> {
     let raw_rel = format!("art/forge/{key}/turnaround.png");
     let reframed_rel = format!("art/forge/{key}/reframed_sheet.png");
-    let raw_abs = safe_rel(project_dir, &raw_rel).map_err(|e| e.msg)?;
-    let prompt = build_chatgpt_turnaround_prompt(request);
-    crate::assets::run_chatgpt_turnaround_image(
-        &prompt,
-        &raw_abs,
-        request.mode.eq_ignore_ascii_case("character"),
-        240,
-    )?;
+    if !crate::assets::approved_turnaround_ready(project_dir, &raw_rel) {
+        let prompt = build_chatgpt_turnaround_prompt(request);
+        match crate::assets::run_chatgpt_turnaround_image(
+            project_dir,
+            &raw_rel,
+            &prompt,
+            request.mode.eq_ignore_ascii_case("character"),
+            240,
+        )? {
+            crate::assets::TurnaroundOutcome::Ready => {}
+            crate::assets::TurnaroundOutcome::PendingReview {
+                candidate_rel,
+                candidate_sha256,
+                target_rel,
+                meta_rel,
+                width,
+                height,
+            } => {
+                return Ok(ChatgptSheetOutcome::PendingReview(json!({
+                    "status": "pending_review",
+                    "generator": CHATGPT_ART_GENERATOR,
+                    "candidatePath": candidate_rel,
+                    "candidateSha256": candidate_sha256,
+                    "targetPath": target_rel,
+                    "metaPath": meta_rel,
+                    "width": width,
+                    "height": height,
+                    "approveEndpoint": "/api/art/approve",
+                })));
+            }
+        }
+    }
     let _ = reframe_sheet_from_art(
         project_dir,
         &json!({
@@ -5270,7 +5299,7 @@ fn generate_chatgpt_turnaround_sheet(
             "out": reframed_rel,
         }),
     )?;
-    import_external_sheet(project_dir, key, &reframed_rel)
+    import_external_sheet(project_dir, key, &reframed_rel).map(ChatgptSheetOutcome::Ready)
 }
 
 pub fn autoproduce_asset(
@@ -5379,7 +5408,7 @@ pub fn autoproduce_asset(
     let no_auto = std::env::var("OPENRO_NO_AUTO_LAUNCH_BROWSER").ok().as_deref() == Some("1");
     let has_chatgpt = crate::tool_adapters::resolve_chatgpt_imagegen_bin().is_some();
     let produced = match request.sheet_source.as_deref() {
-        Some(source) => import_external_sheet(project_dir, &key, source),
+        Some(source) => import_external_sheet(project_dir, &key, source).map(ChatgptSheetOutcome::Ready),
         None if should_use_chatgpt_turnaround(
             &key,
             request.sheet_source.as_deref(),
@@ -5391,10 +5420,22 @@ pub fn autoproduce_asset(
         {
             generate_chatgpt_turnaround_sheet(project_dir, &key, &request)
         }
-        None => generate_autoproduce_sheet(project_dir, &key, &request),
+        None => generate_autoproduce_sheet(project_dir, &key, &request).map(ChatgptSheetOutcome::Ready),
     };
     let (sheet_rel, sheet_sha, generated) = match produced {
-        Ok(value) => value,
+        Ok(ChatgptSheetOutcome::Ready(value)) => value,
+        Ok(ChatgptSheetOutcome::PendingReview(prov)) => {
+            let cand_path = prov.get("candidatePath").and_then(Value::as_str).unwrap_or("");
+            let cand_sha = prov.get("candidateSha256").and_then(Value::as_str).unwrap_or("");
+            let target_path = prov.get("targetPath").and_then(Value::as_str).unwrap_or("");
+            receipt.ok = false;
+            receipt.sheet_provenance = Some(prov.clone());
+            receipt.errors.push(format!(
+                "ANGLE_REVIEW_REQUIRED: inspect '{cand_path}' (sha256={cand_sha}) and call POST /api/art/approve (or art_approve) to promote to '{target_path}', then re-run asset_forge_autoproduce."
+            ));
+            close(&mut receipt);
+            return Ok(receipt);
+        }
         Err(err) => {
             receipt.errors.push(err);
             close(&mut receipt);
@@ -7130,5 +7171,216 @@ bpy.ops.export_scene.gltf(filepath=sys.argv[sys.argv.index("--")+1], export_form
         assert!(joined.contains("--res 512"), "{joined}");
         assert!(joined.contains("--tex-res 1024"), "{joined}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    const TINY_PNG: &[u8] = &[
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, // PNG sig
+        0x00, 0x00, 0x00, 0x0D, b'I', b'H', b'D', b'R', // IHDR len + tag
+        0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, // 1x1
+        0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, // 8-bit RGBA + CRC
+        0x00, 0x00, 0x00, 0x0D, b'I', b'D', b'A', b'T', // IDAT
+        0x08, 0xD7, 0x63, 0x60, 0x60, 0x60, 0x60, 0x00, 0x00, 0x00, 0x05, 0x00, 0x01, 0x5E, 0xF3, 0x2A, 0x3A,
+        0x00, 0x00, 0x00, 0x00, b'I', b'E', b'N', b'D', 0xAE, 0x42, 0x60, 0x82, // IEND
+    ];
+
+    #[test]
+    fn approved_turnaround_ready_enforces_strict_provenance() {
+        let proj = crate::config::scratch_root().join(format!("approved-turnaround-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&proj);
+        let forge_sub = proj.join("art/forge/test_egg");
+        std::fs::create_dir_all(&forge_sub).unwrap();
+        let raw_rel = "art/forge/test_egg/turnaround.png";
+        let raw_abs = proj.join(raw_rel);
+        let meta_abs = proj.join("art/forge/test_egg/turnaround.meta.json");
+
+        // Missing file -> false
+        assert!(!crate::assets::approved_turnaround_ready(&proj, raw_rel));
+
+        // PNG without metadata -> false
+        std::fs::write(&raw_abs, TINY_PNG).unwrap();
+        assert!(!crate::assets::approved_turnaround_ready(&proj, raw_rel));
+
+        // Unapproved metadata -> false
+        let sha = sha256_hex(TINY_PNG);
+        std::fs::write(
+            &meta_abs,
+            serde_json::to_string(&json!({ "status": "pending_review", "sha256": sha })).unwrap(),
+        )
+        .unwrap();
+        assert!(!crate::assets::approved_turnaround_ready(&proj, raw_rel));
+
+        // Approved status with mismatched sha -> false
+        std::fs::write(
+            &meta_abs,
+            serde_json::to_string(&json!({ "status": "approved", "sha256": "0".repeat(64) })).unwrap(),
+        )
+        .unwrap();
+        assert!(!crate::assets::approved_turnaround_ready(&proj, raw_rel));
+
+        // Valid approved PNG + matching sha -> true
+        std::fs::write(
+            &meta_abs,
+            serde_json::to_string(&json!({ "status": "approved", "sha256": sha })).unwrap(),
+        )
+        .unwrap();
+        assert!(crate::assets::approved_turnaround_ready(&proj, raw_rel));
+
+        // Symlinked PNG -> false
+        #[cfg(unix)]
+        {
+            let link_rel = "art/forge/test_egg/turnaround_link.png";
+            let link_meta = proj.join("art/forge/test_egg/turnaround_link.meta.json");
+            std::os::unix::fs::symlink(&raw_abs, proj.join(link_rel)).unwrap();
+            std::fs::write(
+                &link_meta,
+                serde_json::to_string(&json!({ "status": "approved", "sha256": sha })).unwrap(),
+            )
+            .unwrap();
+            assert!(!crate::assets::approved_turnaround_ready(&proj, link_rel));
+        }
+
+        let _ = std::fs::remove_dir_all(&proj);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn autoproduce_exit9_stages_pending_angle_review_without_bypass() {
+        use std::os::unix::fs::PermissionsExt;
+
+        struct EnvRestore {
+            bin: Option<std::ffi::OsString>,
+            no_auto: Option<std::ffi::OsString>,
+            shared_py: Option<std::ffi::OsString>,
+        }
+        impl Drop for EnvRestore {
+            fn drop(&mut self) {
+                match &self.bin {
+                    Some(v) => std::env::set_var("OPENRO_CHATGPT_IMAGEGEN_BIN", v),
+                    None => std::env::remove_var("OPENRO_CHATGPT_IMAGEGEN_BIN"),
+                }
+                match &self.no_auto {
+                    Some(v) => std::env::set_var("OPENRO_NO_AUTO_LAUNCH_BROWSER", v),
+                    None => std::env::remove_var("OPENRO_NO_AUTO_LAUNCH_BROWSER"),
+                }
+                match &self.shared_py {
+                    Some(v) => std::env::set_var("OPENRO_SHARED_BROWSER_PY", v),
+                    None => std::env::remove_var("OPENRO_SHARED_BROWSER_PY"),
+                }
+            }
+        }
+
+        let proj = crate::config::scratch_root().join(format!("autoproduce-exit9-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&proj);
+        std::fs::create_dir_all(&proj).unwrap();
+
+        let mock_bin = proj.join("mock_chatgpt_exit9.py");
+        std::fs::write(
+            &mock_bin,
+            r#"#!/usr/bin/env python3
+import json, pathlib, sys
+
+out = None
+args = sys.argv[1:]
+for i, a in enumerate(args):
+    if a == "-o" and i + 1 < len(args):
+        out = args[i + 1]
+        break
+assert out, "missing -o arg"
+cand = out + ".pending-angle.png"
+pathlib.Path(cand).write_bytes(bytes([
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+    0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+    0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89,
+    0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41, 0x54,
+    0x08, 0xD7, 0x63, 0x60, 0x60, 0x60, 0x60, 0x00,
+    0x00, 0x00, 0x05, 0x00, 0x01, 0x5E, 0xF3, 0x2A, 0x3A,
+    0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+]))
+print(json.dumps({
+    "ok": False,
+    "exit_code": 9,
+    "angle_review": {
+        "candidate_path": cand,
+        "width": 1,
+        "height": 1,
+    },
+}))
+sys.exit(9)
+"#,
+        )
+        .unwrap();
+        let mut perms = std::fs::metadata(&mock_bin).unwrap().permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&mock_bin, perms).unwrap();
+
+        let _env = EnvRestore {
+            bin: std::env::var_os("OPENRO_CHATGPT_IMAGEGEN_BIN"),
+            no_auto: std::env::var_os("OPENRO_NO_AUTO_LAUNCH_BROWSER"),
+            shared_py: std::env::var_os("OPENRO_SHARED_BROWSER_PY"),
+        };
+        std::env::set_var("OPENRO_CHATGPT_IMAGEGEN_BIN", &mock_bin);
+        std::env::remove_var("OPENRO_NO_AUTO_LAUNCH_BROWSER");
+        std::env::remove_var("OPENRO_SHARED_BROWSER_PY");
+
+        let mut mgr = ForgeManager::new();
+        let receipt = autoproduce_asset(
+            &mut mgr,
+            &json!({
+                "asset": "mock_dragon_egg",
+                "mode": "prop",
+                "subject": "golden anime dragon egg",
+            }),
+            &proj,
+        )
+        .expect("exit 9 must return structured receipt");
+
+        assert!(!receipt.ok);
+        assert!(!receipt.uploaded);
+        assert!(
+            receipt.errors.iter().any(|e| e.contains("ANGLE_REVIEW_REQUIRED")),
+            "expected ANGLE_REVIEW_REQUIRED error, got {:?}",
+            receipt.errors
+        );
+        let prov = receipt
+            .sheet_provenance
+            .as_ref()
+            .expect("sheet_provenance must be populated");
+        assert_eq!(prov.get("status").and_then(Value::as_str), Some("pending_review"));
+        let cand_rel = prov["candidatePath"].as_str().unwrap();
+        let cand_sha = prov["candidateSha256"].as_str().unwrap();
+        let meta_rel = prov["metaPath"].as_str().unwrap();
+        let target_rel = prov["targetPath"].as_str().unwrap();
+        assert!(cand_rel.starts_with("art/forge/mock_dragon_egg/turnaround.pending-angle."), "{cand_rel}");
+        assert!(cand_rel.ends_with(".png"), "{cand_rel}");
+        assert_eq!(target_rel, "art/forge/mock_dragon_egg/turnaround.png");
+        assert_eq!(cand_sha.len(), 64);
+        assert!(proj.join(cand_rel).is_file());
+        assert!(!proj.join(target_rel).exists(), "turnaround.png must not be created before approval");
+
+        let meta_val: Value = serde_json::from_str(&std::fs::read_to_string(proj.join(meta_rel)).unwrap()).unwrap();
+        assert_eq!(meta_val["status"], json!("pending_review"));
+        assert_eq!(meta_val["candidate_sha256"], json!(cand_sha));
+
+        let serialized = serde_json::to_value(&receipt).unwrap();
+        let mut actual_keys: Vec<String> = serialized.as_object().unwrap().keys().cloned().collect();
+        actual_keys.sort();
+        let mut expected_keys: Vec<String> = autoproduce_receipt_field_names().into_iter().map(str::to_string).collect();
+        expected_keys.sort();
+        assert_eq!(actual_keys, expected_keys);
+
+        let approved = crate::assets::art_approve(
+            &proj,
+            &json!({
+                "candidate_path": cand_rel,
+                "reviewer": "unit-test",
+                "verdict": "pass",
+            }),
+        )
+        .expect("art_approve should promote staged candidate");
+        assert_eq!(approved["status"], json!("approved"));
+        assert!(crate::assets::approved_turnaround_ready(&proj, target_rel));
+
+        let _ = std::fs::remove_dir_all(&proj);
     }
 }

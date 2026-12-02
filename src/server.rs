@@ -8042,7 +8042,7 @@ fn try_route_project_forge(
         forge_action,
         "reference" | "sheet" | "blueprint" | "rebuild" | "mesh" | "polish" | "parts"
             | "qc" | "native_qc" | "sheet_validate" | "cold_review" | "parity_gate" | "sota3d" | "status"
-            | "approve" | "reject" | "manifest" | "autoproduce"
+            | "approve" | "reject" | "manifest" | "autoproduce" | "reframe"
             | "character_blueprint_blender" | "prop_blueprint_blender"
     ) {
         return false;
@@ -8081,6 +8081,13 @@ fn try_route_project_forge(
     if forge_action == "native_qc" {
         let dna = crate::taste::load_or_baseline(&proj_dir, id);
         match asset_forge_native_qc::route(&proj_dir, &dna.model3d, &body) {
+            Ok(value) => respond_json(stream, "200 OK", &value),
+            Err(e) => respond_err(stream, "400 Bad Request", &e),
+        }
+        return true;
+    }
+    if forge_action == "reframe" {
+        match crate::asset_forge::reframe_sheet_from_art(&proj_dir, &body) {
             Ok(value) => respond_json(stream, "200 OK", &value),
             Err(e) => respond_err(stream, "400 Bad Request", &e),
         }
