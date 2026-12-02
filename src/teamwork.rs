@@ -8463,7 +8463,14 @@ fn defect_relevant_to_role(role: &str, defect: &str) -> bool {
     if low.contains("stale") {
         return true;
     }
-    let has_explicit_hud = low.contains("hud")
+    // Strip spatial references like "behind the currency HUD" so 3D world occlusion
+    // defects describing a mesh/slab behind a HUD overlay do not block `@ui`.
+    let scrubbed = low
+        .replace("behind the currency hud", "behind_overlay")
+        .replace("behind currency hud", "behind_overlay")
+        .replace("behind the hud", "behind_overlay")
+        .replace("behind hud", "behind_overlay");
+    let has_explicit_hud = scrubbed.contains("hud")
         || low.contains("uiscale")
         || low.contains("viewportsize")
         || low.contains("playerlist")
@@ -8512,7 +8519,12 @@ fn defect_relevant_to_role(role: &str, defect: &str) -> bool {
         || low.contains("midday")
         || low.contains("dusk")
         || low.contains("fog")
-        || low.contains("silhouette");
+        || low.contains("silhouette")
+        || low.contains("slab")
+        || low.contains("neon")
+        || low.contains("torii")
+        || low.contains("beam")
+        || low.contains("pillar");
     let has_ui = has_explicit_hud
         || (!has_world
             && (low.contains("contrast") || low.contains("844x390") || low.contains("phone")));
@@ -10522,6 +10534,14 @@ if args.action == "configure":
         assert!(defect_relevant_to_role(
             "world",
             "Awkward geometry and camera framing: foreground stone curb blocks the lower half of the character in both views"
+        ));
+        assert!(defect_relevant_to_role(
+            "world",
+            "Giant unstyled solid-cyan neon slab/geometry clips across the entire upper-right viewport behind the currency HUD in both desktop and phone views"
+        ));
+        assert!(!defect_relevant_to_role(
+            "ui",
+            "Giant unstyled solid-cyan neon slab/geometry clips across the entire upper-right viewport behind the currency HUD in both desktop and phone views"
         ));
 
         let _ = std::fs::remove_dir_all(&root);
