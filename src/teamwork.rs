@@ -8463,7 +8463,7 @@ fn defect_relevant_to_role(role: &str, defect: &str) -> bool {
     if low.contains("stale") {
         return true;
     }
-    let has_ui = low.contains("hud")
+    let has_explicit_hud = low.contains("hud")
         || low.contains("uiscale")
         || low.contains("viewportsize")
         || low.contains("playerlist")
@@ -8471,12 +8471,12 @@ fn defect_relevant_to_role(role: &str, defect: &str) -> bool {
         || low.contains("button")
         || low.contains("textlabel")
         || low.contains("textbutton")
-        || low.contains("contrast")
+        || low.contains("text overflow")
         || low.contains("dock")
         || low.contains("rail")
         || low.contains("combo")
-        || low.contains("844x390")
-        || low.contains("phone")
+        || low.contains("safe_area")
+        || low.contains("bar overlap")
         || low.contains("src/client")
         || low.contains("[q]")
         || low.contains("[f]")
@@ -8500,7 +8500,22 @@ fn defect_relevant_to_role(role: &str, defect: &str) -> bool {
         || low.contains("world")
         || low.contains("sky")
         || low.contains("dojo")
-        || low.contains("building");
+        || low.contains("building")
+        || low.contains("geometry")
+        || low.contains("camera")
+        || low.contains("framing")
+        || low.contains("curb")
+        || low.contains("character")
+        || low.contains("lantern")
+        || low.contains("crystal")
+        || low.contains("palette")
+        || low.contains("midday")
+        || low.contains("dusk")
+        || low.contains("fog")
+        || low.contains("silhouette");
+    let has_ui = has_explicit_hud
+        || (!has_world
+            && (low.contains("contrast") || low.contains("844x390") || low.contains("phone")));
     match role.to_ascii_lowercase().as_str() {
         "world" => has_world || !has_ui,
         "ui" | "designer" => has_ui || !has_world,
@@ -10491,6 +10506,22 @@ if args.action == "configure":
         assert!(!defect_relevant_to_role(
             "ui",
             "Lollipop tree anti-pattern without sculpted foliage"
+        ));
+        assert!(!defect_relevant_to_role(
+            "ui",
+            "Missing cyber-dojo atmosphere and lighting depth: harsh bright midday lighting washes out the neon palette"
+        ));
+        assert!(!defect_relevant_to_role(
+            "ui",
+            "Awkward geometry and camera framing: foreground stone curb blocks the lower half of the character in both views"
+        ));
+        assert!(defect_relevant_to_role(
+            "world",
+            "Missing cyber-dojo atmosphere and lighting depth: harsh bright midday lighting washes out the neon palette"
+        ));
+        assert!(defect_relevant_to_role(
+            "world",
+            "Awkward geometry and camera framing: foreground stone curb blocks the lower half of the character in both views"
         ));
 
         let _ = std::fs::remove_dir_all(&root);
