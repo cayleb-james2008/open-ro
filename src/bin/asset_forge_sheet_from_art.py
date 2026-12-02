@@ -7,14 +7,15 @@ BACK. Only background, cropping and scale change; every subject pixel comes from
 the original generated PNG. The original is never overwritten. Writes a
 <out>.reframe.json receipt that hashes the raw art.
 """
-import hashlib, json, os, subprocess, sys
+import hashlib, json, math, os, subprocess, sys
 from pathlib import Path
 from PIL import Image
 
 SHEET_SIZE = (1536, 512)
 GROUND_Y = 0.90      # fraction of cell height where every base sits
-MAX_FILL = 0.66      # tallest subject may occupy this fraction of the cell height
-MAX_WIDTH = 0.92     # widest subject may occupy this fraction of the cell width
+MAX_FILL = 0.62      # tallest subject may occupy this fraction of the cell height
+MAX_WIDTH = 0.84     # widest subject may occupy this fraction of the cell width
+MAX_SHEET_FG = 0.215 # total sheet foreground ceiling (< 0.25 Stage-0 validator gate)
 
 src = Path(sys.argv[1]); out = Path(sys.argv[2]); work = Path(sys.argv[3])
 work.mkdir(parents=True, exist_ok=True)
@@ -50,6 +51,10 @@ for i, name in enumerate(('front', 'side', 'back')):
 tallest = max(s.height for _, s in subjects)
 widest = max(s.width for _, s in subjects)
 scale = min((MAX_FILL * out_cell) / tallest, (MAX_WIDTH * out_cell) / widest)
+raw_fg_px = sum(sum(1 for a in s.getchannel('A').getdata() if a >= 128) for _, s in subjects)
+est_fg_frac = (raw_fg_px * scale * scale) / float(SHEET_SIZE[0] * SHEET_SIZE[1])
+if est_fg_frac > MAX_SHEET_FG:
+    scale *= math.sqrt(MAX_SHEET_FG / est_fg_frac)
 
 cells = []
 layout = {}
