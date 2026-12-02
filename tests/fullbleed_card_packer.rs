@@ -434,7 +434,7 @@ print(json.dumps({
     assert!(guidance.contains("UDim2.fromScale(1, 1)"));
     assert!(guidance.contains("ScaleType.Crop"));
     assert!(guidance.contains("card-borders/"));
-    assert!(guidance.contains("Anime Nexus RNG X"));
+    assert!(guidance.contains("Anime Crusaders X"));
     assert!(guidance.contains("hotbar"));
     let g_low = guidance.to_ascii_lowercase();
     assert!(!g_low.contains("rune") && !g_low.contains("unmistakably recognizable") && !g_low.contains("anime-homage"));

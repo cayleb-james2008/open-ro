@@ -1652,4 +1652,59 @@ mod tests {
         assert!(!composer_tsx.contains("focus-within:border-focus"));
         assert!(!composer_tsx.contains("focus-within:ring-focus"));
     }
+
+    #[test]
+    fn anime_crusader_cel_svg_sheets_slice_cleanly_with_zero_magenta_leak() {
+        let dir = crate::config::scratch_root().join(format!("openro-ui-kit-w7-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let proj = dir.join("proj");
+        std::fs::create_dir_all(&proj).unwrap();
+        let store = SecretStore::for_data_dir(&dir);
+
+        let icons = generate_ui_kit(
+            &proj,
+            &store,
+            None,
+            &json!({
+                "skin": "anime-crusader-cel",
+                "sheet": "cartoon_icons_sheet",
+                "procedural_fallback": true,
+            }),
+        )
+        .expect("procedural cartoon_icons_sheet");
+        assert_eq!(icons["ok"], true);
+        assert_eq!(icons["sliced_count"], 12);
+
+        let panels = generate_ui_kit(
+            &proj,
+            &store,
+            None,
+            &json!({
+                "skin": "anime-crusader-cel",
+                "sheet": "panels_sheet",
+                "procedural_fallback": true,
+            }),
+        )
+        .expect("procedural panels_sheet");
+        assert_eq!(panels["ok"], true);
+        assert_eq!(panels["sliced_count"], 8);
+
+        for rel in [
+            "art/ui/anime-crusader-cel/icon_swords.png",
+            "art/ui/anime-crusader-cel/modal_glass.png",
+        ] {
+            let png_bytes = std::fs::read(proj.join(rel)).unwrap();
+            let (w, h, has_alpha, rgba) =
+                crate::image_ops::decode_png_rgba_pure(&png_bytes).expect(rel);
+            assert!(w > 0 && h > 0, "{rel}: empty dimensions");
+            assert!(has_alpha, "{rel}: missing alpha channel");
+            let magenta_leaks = rgba
+                .iter()
+                .filter(|px| px[0] >= 220 && px[2] >= 220 && px[1] <= 35 && px[3] > 16)
+                .count();
+            assert_eq!(magenta_leaks, 0, "{rel}: unexpected #FF00FF chroma leak pixels");
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

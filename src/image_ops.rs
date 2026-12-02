@@ -1217,7 +1217,12 @@ pub fn render_procedural_ui_sheet(
         "chroma": chroma,
         "max_bytes": DEFAULT_MAX_PNG_BYTES,
     });
-    let driver = if sheet == "card_borders_sheet" {
+    let driver = if sheet == "card_borders_sheet"
+        && !Command::new("rsvg-convert")
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success())
+    {
         PY_CARD_BORDERS_DRIVER
     } else {
         PY_UI_SHEET_DRIVER
@@ -1426,7 +1431,7 @@ fn paeth_pred(a: u8, b: u8, c: u8) -> u8 {
     }
 }
 
-fn decode_png_rgba_pure(bytes: &[u8]) -> Result<(u32, u32, bool, Vec<[u8; 4]>), String> {
+pub(crate) fn decode_png_rgba_pure(bytes: &[u8]) -> Result<(u32, u32, bool, Vec<[u8; 4]>), String> {
     use flate2::read::ZlibDecoder;
     use std::io::Read;
 

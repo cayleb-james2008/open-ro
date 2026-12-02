@@ -152,6 +152,83 @@ def make_glow_material(name, hex_col, strength=3.0):
     return m
 
 
+def _to_srgb_tuple(hex_col):
+    r, g, b = (srgb_to_linear(v) for v in parse_hex(hex_col))
+    return (r, g, b, 1.0)
+
+
+def make_cel_material(name, base_hex, shadow_hex, highlight_hex=None, roughness=0.58):
+    """Clean stylized anime cel gradient (Generated Z + LayerWeight Facing, zero noise speckle)."""
+    if name in bpy.data.materials:
+        return bpy.data.materials[name]
+    m = bpy.data.materials.new(name)
+    nt, bsdf = ensure_principled(m)
+    bsdf.inputs["Roughness"].default_value = float(roughness)
+    tex = nt.nodes.new("ShaderNodeTexCoord")
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    lw = nt.nodes.new("ShaderNodeLayerWeight")
+    lw.inputs["Blend"].default_value = 0.35
+    inv = nt.nodes.new("ShaderNodeMath")
+    inv.operation = "SUBTRACT"
+    inv.inputs[0].default_value = 1.0
+    wz = nt.nodes.new("ShaderNodeMath")
+    wz.operation = "MULTIPLY"
+    wz.inputs[1].default_value = 0.68
+    wf = nt.nodes.new("ShaderNodeMath")
+    wf.operation = "MULTIPLY"
+    wf.inputs[1].default_value = 0.32
+    add = nt.nodes.new("ShaderNodeMath")
+    add.operation = "ADD"
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].position = 0.16
+    ramp.color_ramp.elements[0].color = _to_srgb_tuple(shadow_hex)
+    ramp.color_ramp.elements[1].position = 0.62 if highlight_hex else 0.78
+    ramp.color_ramp.elements[1].color = _to_srgb_tuple(base_hex)
+    if highlight_hex:
+        hi_el = ramp.color_ramp.elements.new(0.88)
+        hi_el.color = _to_srgb_tuple(highlight_hex)
+    nt.links.new(tex.outputs["Generated"], sep.inputs["Vector"])
+    nt.links.new(lw.outputs["Facing"], inv.inputs[1])
+    nt.links.new(sep.outputs["Z"], wz.inputs[0])
+    nt.links.new(inv.outputs["Value"], wf.inputs[0])
+    nt.links.new(wz.outputs["Value"], add.inputs[0])
+    nt.links.new(wf.outputs["Value"], add.inputs[1])
+    nt.links.new(add.outputs["Value"], ramp.inputs["Fac"])
+    nt.links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
+    return m
+
+
+def make_foliage_material(name, top_hex, mid_hex, shadow_hex):
+    """Soft pastel/vibrant anime cel foliage gradient."""
+    return make_cel_material(name, mid_hex, shadow_hex, highlight_hex=top_hex, roughness=0.72)
+
+
+def make_wood_material(name, light_hex, dark_hex):
+    """Stylized warm anime timber with subtle vertical grain (zero harsh noise speckle)."""
+    if name in bpy.data.materials:
+        return bpy.data.materials[name]
+    m = bpy.data.materials.new(name)
+    nt, bsdf = ensure_principled(m)
+    bsdf.inputs["Roughness"].default_value = 0.66
+    tex = nt.nodes.new("ShaderNodeTexCoord")
+    wave = nt.nodes.new("ShaderNodeTexWave")
+    wave.wave_type = "BANDS"
+    wave.bands_direction = "Z"
+    wave.wave_profile = "SIN"
+    wave.inputs["Scale"].default_value = 5.5
+    wave.inputs["Distortion"].default_value = 2.4
+    wave.inputs["Detail"].default_value = 2.0
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].position = 0.25
+    ramp.color_ramp.elements[0].color = _to_srgb_tuple(dark_hex)
+    ramp.color_ramp.elements[1].position = 0.78
+    ramp.color_ramp.elements[1].color = _to_srgb_tuple(light_hex)
+    nt.links.new(tex.outputs["Object"], wave.inputs["Vector"])
+    nt.links.new(wave.outputs["Fac"], ramp.inputs["Fac"])
+    nt.links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
+    return m
+
+
 def bevel_obj(ob, width=0.06, segments=2):
     mod = ob.modifiers.new("Bevel", "BEVEL")
     mod.width = float(width)
@@ -641,6 +718,9 @@ def main(spec, out_dir):
         "make_stone_material": make_stone_material,
         "make_metallic_material": make_metallic_material,
         "make_glow_material": make_glow_material,
+        "make_cel_material": make_cel_material,
+        "make_foliage_material": make_foliage_material,
+        "make_wood_material": make_wood_material,
         "bevel_obj": bevel_obj,
         "assign_material": assign_material,
         "__name__": "openro_script",

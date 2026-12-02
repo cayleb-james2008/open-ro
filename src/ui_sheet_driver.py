@@ -3,6 +3,7 @@ import io
 import json
 import math
 import os
+import subprocess
 import sys
 from collections import deque
 from pathlib import Path
@@ -31,11 +32,11 @@ def parse_color(val, default=(0, 0, 0, 255)):
 def sample_bg_color(img):
     w, h = img.size
     px = img.load()
-    pts = [
-        (0, 0),
-        (w - 1, 0),
-        (0, h - 1),
-        (w - 1, h - 1),
+    corners = [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)]
+    avg_corner_a = sum(px[x, y][3] for x, y in corners) / 4.0
+    if avg_corner_a <= 12:
+        return (0, 0, 0, 0)
+    pts = corners + [
         (w // 2, 0),
         (w // 2, h - 1),
         (0, h // 2),
@@ -45,7 +46,10 @@ def sample_bg_color(img):
     rs = sorted(c[0] for c in samples)
     gs = sorted(c[1] for c in samples)
     bs = sorted(c[2] for c in samples)
+    as_ = sorted(c[3] for c in samples)
     mid = len(samples) // 2
+    if as_[mid] <= 12:
+        return (0, 0, 0, 0)
     return (rs[mid], gs[mid], bs[mid], 255)
 
 
@@ -53,7 +57,22 @@ def color_dist(a, b):
     return max(abs(a[0] - b[0]), abs(a[1] - b[1]), abs(a[2] - b[2]))
 
 
-def remove_bg_defringe(img, bg_color=None, method="auto", tol=42, cutout_interior=False, defringe=True):
+def _is_pure_chroma(col):
+    r, g, b = col[0], col[1], col[2]
+    is_magenta = r >= 215 and b >= 215 and g <= 45
+    is_green = g >= 215 and r <= 45 and b <= 45
+    return is_magenta or is_green
+
+
+def remove_bg_defringe(
+    img,
+    bg_color=None,
+    method="auto",
+    tol=42,
+    cutout_interior=False,
+    defringe=True,
+    allow_interior_chroma_sweep=False,
+):
     img = img.convert("RGBA")
     w, h = img.size
     px = img.load()
@@ -62,7 +81,10 @@ def remove_bg_defringe(img, bg_color=None, method="auto", tol=42, cutout_interio
     else:
         bg_color = parse_color(bg_color, (0, 255, 0, 255))
 
-    # Keep already-transparent pixels transparent.
+    # Native-alpha PNGs (e.g., SVG-rendered sheets) preserve crisp antialiased RGBA untouched.
+    if bg_color[3] <= 12:
+        return img
+
     mask = Image.new("L", (w, h), 255)
     mpx = mask.load()
 
@@ -73,7 +95,6 @@ def remove_bg_defringe(img, bg_color=None, method="auto", tol=42, cutout_interio
                 if c[3] <= 12 or color_dist(c, bg_color) <= tol:
                     mpx[x, y] = 0
     else:
-        # Outer corner + perimeter flood fill
         visited = bytearray(w * h)
         q = deque()
         border_seeds = []
@@ -108,6 +129,14 @@ def remove_bg_defringe(img, bg_color=None, method="auto", tol=42, cutout_interio
                         c = px[x, y]
                         if c[3] <= 12 or color_dist(c, bg_color) <= tol:
                             mpx[x, y] = 0
+        elif allow_interior_chroma_sweep and _is_pure_chroma(bg_color):
+            # Sweep exact pure-chroma interior holes inside non-9-slice icons/crests.
+            for y in range(h):
+                for x in range(w):
+                    if mpx[x, y] > 0:
+                        c = px[x, y]
+                        if c[3] <= 12 or color_dist(c, bg_color) <= 18:
+                            mpx[x, y] = 0
 
     out = img.copy()
     orig_a = img.getchannel("A")
@@ -116,9 +145,7 @@ def remove_bg_defringe(img, bg_color=None, method="auto", tol=42, cutout_interio
     if defringe:
         opx = out.load()
         apx = final_a.load()
-        bg_r, bg_g, bg_b = bg_color[0], bg_color[1], bg_color[2]
         halo_tol = tol + 48
-        # Soft-decontaminate 1px fringe adjacent to transparent pixels
         updates = []
         for y in range(h):
             for x in range(w):
@@ -147,13 +174,12 @@ def remove_bg_defringe(img, bg_color=None, method="auto", tol=42, cutout_interio
                     elif best_neighbor is not None:
                         updates.append((x, y, (best_neighbor[0], best_neighbor[1], best_neighbor[2], min(a, 210))))
                 else:
-                    # Despill strong chroma green or magenta edge tint
                     r, g, b = c[0], c[1], c[2]
+                    bg_r, bg_g, bg_b = bg_color[0], bg_color[1], bg_color[2]
                     if bg_g > 200 and bg_r < 60 and bg_b < 60 and g > max(r, b) + 28 and near_bg:
                         g_new = max(r, b)
                         updates.append((x, y, (r, g_new, b, a)))
                     elif bg_r > 200 and bg_b > 200 and bg_g < 60 and min(r, b) > g + 28 and near_bg:
-                        avg = (r + b) // 2
                         updates.append((x, y, (min(r, g + 16), g, min(b, g + 16), a)))
         for x, y, col in updates:
             opx[x, y] = col
@@ -233,7 +259,6 @@ def compute_slice_center(img, cutout_interior=False):
             if 0 < l < r < w and 0 < t < b < h:
                 return [int(l), int(t), int(r), int(b)]
 
-    # Scan opaque outer margins + safe bevel inset
     my = h // 2
     mx = w // 2
     left_edge = 0
@@ -459,6 +484,7 @@ def do_slice_sheet(req):
             y1 = min(sh, int(round((r + 1) * ch_f)) - gutter)
         cell = src.crop((x0, y0, max(x0 + 4, x1), max(y0 + 4, y1)))
         cutout_interior = bool(item.get("cutout_interior", False))
+        is_9slice = bool(item.get("is_9slice", False))
         cleaned = remove_bg_defringe(
             cell,
             bg_color=bg_color,
@@ -466,12 +492,12 @@ def do_slice_sheet(req):
             tol=tol,
             cutout_interior=cutout_interior,
             defringe=defringe,
+            allow_interior_chroma_sweep=(not is_9slice),
         )
         bbox = connected_bbox(cleaned)
         if bbox is None:
             fail(f"Sliced cell '{name}' contained no foreground pixels after background removal.")
         cropped = cleaned.crop(bbox)
-        is_9slice = bool(item.get("is_9slice", False))
         tight_fit = bool(item.get("tight_fit", is_9slice and not cutout_interior))
         target_size = item.get("target_size")
         default_pad = 2 if tight_fit else 4
@@ -493,6 +519,388 @@ def do_slice_sheet(req):
     print(json.dumps({"ok": True, "items": results}))
 
 
+# ---------------------------------------------------------------- SVG Vector UI Sheet Renderer (rsvg-convert)
+
+def render_svg_to_png(svg_str, width, height):
+    try:
+        res = subprocess.run(
+            ["rsvg-convert", "-w", str(width), "-h", str(height), "-f", "png"],
+            input=svg_str.encode("utf-8"),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            check=True,
+            timeout=30,
+        )
+        img = Image.open(io.BytesIO(res.stdout)).convert("RGBA")
+        if img.size != (width, height):
+            img = img.resize((width, height), Image.Resampling.LANCZOS)
+        return img
+    except Exception:
+        return None
+
+
+def _hex(col_rgba, fallback="#38BDF8"):
+    if isinstance(col_rgba, str) and col_rgba.startswith("#"):
+        return col_rgba[:7]
+    return "#{:02X}{:02X}{:02X}".format(*col_rgba[:3]) if col_rgba else fallback
+
+
+def _svg_chamfer_brackets(x, y, w, h, sz, fill, stroke):
+    pts = [
+        f"{x},{y} {x + sz},{y} {x},{y + sz}",
+        f"{x + w},{y} {x + w - sz},{y} {x + w},{y + sz}",
+        f"{x},{y + h} {x + sz},{y + h} {x},{y + h - sz}",
+        f"{x + w},{y + h} {x + w - sz},{y + h} {x + w},{y + h - sz}",
+    ]
+    return "".join(
+        f'<polygon points="{p}" fill="{fill}" stroke="{stroke}" stroke-width="2.5" stroke-linejoin="round"/>'
+        for p in pts
+    )
+
+
+def _svg_panel(uid, x, y, w, h, rx, top_col, bot_col, rim_col, accent_col, ink, halftone=False, gloss=True, brackets=True):
+    defs = [
+        f'<linearGradient id="g_{uid}" x1="0" y1="0" x2="0" y2="1">'
+        f'<stop offset="0%" stop-color="{top_col}"/><stop offset="100%" stop-color="{bot_col}"/></linearGradient>',
+        f'<linearGradient id="rim_{uid}" x1="0" y1="0" x2="1" y2="1">'
+        f'<stop offset="0%" stop-color="{rim_col}"/><stop offset="50%" stop-color="{accent_col}"/><stop offset="100%" stop-color="{rim_col}"/></linearGradient>',
+        f'<clipPath id="clip_{uid}"><rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{rx}" ry="{rx}"/></clipPath>',
+    ]
+    if halftone:
+        defs.append(
+            f'<pattern id="ht_{uid}" width="16" height="16" patternUnits="userSpaceOnUse">'
+            f'<circle cx="4" cy="4" r="1.6" fill="#38BDF8" fill-opacity="0.11"/>'
+            f'<circle cx="12" cy="12" r="1.4" fill="#A855F7" fill-opacity="0.09"/></pattern>'
+        )
+    body = [f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{rx}" ry="{rx}" fill="url(#g_{uid})"/>']
+    inner = []
+    if halftone:
+        inner.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="url(#ht_{uid})"/>')
+    if gloss:
+        inner.append(
+            f'<path d="M {x} {y} L {x + w * 0.72:.1f} {y} L {x + w * 0.36:.1f} {y + h * 0.48:.1f} L {x} {y + h * 0.48:.1f} Z" '
+            f'fill="#FFFFFF" fill-opacity="0.12"/>'
+        )
+        inner.append(
+            f'<rect x="{x + 14}" y="{y + 10}" width="{max(16, w - 28)}" height="{max(8, min(22, h * 0.18)):.1f}" '
+            f'rx="{max(4, rx // 2)}" fill="#FFFFFF" fill-opacity="0.18"/>'
+        )
+    else:
+        inner.append(
+            f'<rect x="{x + 18}" y="{y + 8}" width="{max(20, w - 36)}" height="4" rx="2" fill="#E0F2FE" fill-opacity="0.35"/>'
+        )
+    body.append(f'<g clip-path="url(#clip_{uid})">{"".join(inner)}</g>')
+    body.append(
+        f'<rect x="{x + 4}" y="{y + 4}" width="{w - 8}" height="{h - 8}" rx="{max(4, rx - 3)}" ry="{max(4, rx - 3)}" '
+        f'fill="none" stroke="url(#rim_{uid})" stroke-width="5"/>'
+    )
+    body.append(
+        f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{rx}" ry="{rx}" '
+        f'fill="none" stroke="{ink}" stroke-width="4.5"/>'
+    )
+    if brackets:
+        body.append(_svg_chamfer_brackets(x + 10, y + 10, w - 20, h - 20, min(20, w // 14), accent_col, ink))
+    return "".join(defs), "".join(body)
+
+
+def _svg_icon_cell(idx, cx, cy, cw, ch, variant="cartoon"):
+    mx, my = cx + cw / 2.0, cy + ch / 2.0
+    ink = "#05070B"
+    defs = []
+    # Keep all illustration coordinates cleanly inside +/-185 of cell center (512x512 cell)
+    g = [f'<g transform="translate({mx:.1f},{my:.1f})">']
+    g.append('<ellipse cx="0" cy="148" rx="126" ry="26" fill="#05070B" fill-opacity="0.22"/>')
+
+    if variant == "cartoon":
+        # 0: backpack, 1: summon, 2: swords, 3: shop, 4: coin, 5: gem, 6: clover, 7: potion, 8: crown, 9: scroll, 10: portal, 11: gear
+        if idx == 0:  # icon_backpack
+            defs.append('<linearGradient id="bp_b" x1="0" y1="-1" x2="0" y2="1"><stop offset="0%" stop-color="#38BDF8"/><stop offset="100%" stop-color="#1D4ED8"/></linearGradient>')
+            defs.append('<linearGradient id="bp_l" x1="0" y1="-1" x2="0" y2="1"><stop offset="0%" stop-color="#60A5FA"/><stop offset="100%" stop-color="#2563EB"/></linearGradient>')
+            g.append(f'<path d="M -54 -130 C -54 -168 54 -168 54 -130" fill="none" stroke="{ink}" stroke-width="26" stroke-linecap="round"/>')
+            g.append('<path d="M -54 -130 C -54 -168 54 -168 54 -130" fill="none" stroke="#FACC15" stroke-width="12" stroke-linecap="round"/>')
+            g.append(f'<rect x="-126" y="-120" width="252" height="260" rx="52" fill="url(#bp_b)" stroke="{ink}" stroke-width="16"/>')
+            g.append(f'<rect x="-134" y="-128" width="268" height="126" rx="44" fill="url(#bp_l)" stroke="{ink}" stroke-width="16"/>')
+            g.append(f'<rect x="-86" y="24" width="172" height="92" rx="22" fill="#1E1B4B" stroke="{ink}" stroke-width="12"/>')
+            g.append(f'<rect x="-34" y="-32" width="68" height="58" rx="14" fill="#FACC15" stroke="{ink}" stroke-width="12"/>')
+            g.append('<path d="M -100 -104 L 40 -104 L 10 -72 L -100 -72 Z" fill="#E0F2FE" fill-opacity="0.55"/>')
+        elif idx == 1:  # icon_summon: faceted amethyst-cyan summon crystal + golden arcane ring
+            defs.append('<linearGradient id="sm_g" x1="0" y1="-1" x2="1" y2="1"><stop offset="0%" stop-color="#38BDF8"/><stop offset="55%" stop-color="#A855F7"/><stop offset="100%" stop-color="#4C1D95"/></linearGradient>')
+            g.append(f'<ellipse cx="0" cy="0" rx="164" ry="56" transform="rotate(-22)" fill="none" stroke="{ink}" stroke-width="20"/>')
+            g.append('<ellipse cx="0" cy="0" rx="164" ry="56" transform="rotate(-22)" fill="none" stroke="#FACC15" stroke-width="10"/>')
+            g.append(f'<polygon points="0,-168 112,-14 0,164 -112,-14" fill="url(#sm_g)" stroke="{ink}" stroke-width="16" stroke-linejoin="round"/>')
+            g.append('<polygon points="0,-168 112,-14 0,24 -42,-28" fill="#E0F2FE" fill-opacity="0.32"/>')
+            g.append(f'<polygon points="-146,-46 -94,-24 -118,34" fill="#38BDF8" stroke="{ink}" stroke-width="10" stroke-linejoin="round"/>')
+            g.append(f'<polygon points="146,-46 94,-24 118,34" fill="#FACC15" stroke="{ink}" stroke-width="10" stroke-linejoin="round"/>')
+            g.append('<path d="M -118 -118 L -110 -142 L -102 -118 L -78 -110 L -102 -102 L -110 -78 L -118 -102 L -142 -110 Z" fill="#FACC15" stroke="#05070B" stroke-width="5"/>')
+        elif idx == 2:  # icon_swords: crossed curved anime katanas + golden tsuba + cyan/gold slash arcs
+            defs.append('<linearGradient id="sw_c" x1="-1" y1="1" x2="1" y2="-1"><stop offset="0%" stop-color="#2563EB"/><stop offset="60%" stop-color="#38BDF8"/><stop offset="100%" stop-color="#E0F2FE"/></linearGradient>')
+            defs.append('<linearGradient id="sw_g" x1="-1" y1="-1" x2="1" y2="1"><stop offset="0%" stop-color="#FEF08A"/><stop offset="60%" stop-color="#FACC15"/><stop offset="100%" stop-color="#B45309"/></linearGradient>')
+            # Cyan slash swoosh behind
+            g.append('<path d="M -154 -34 C -112 -152 46 -178 148 -98 C 52 -136 -74 -110 -124 -14 Z" fill="#38BDF8" fill-opacity="0.72" stroke="#05070B" stroke-width="7"/>')
+            # Blade 1 (bottom-left to top-right)
+            g.append(f'<path d="M -138 148 L -78 88 L 136 -142 L 154 -152 L 134 -102 L -56 108 Z" fill="url(#sw_c)" stroke="{ink}" stroke-width="14" stroke-linejoin="round"/>')
+            g.append('<path d="M -62 92 L 138 -134" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round"/>')
+            g.append(f'<rect x="-108" y="64" width="66" height="22" rx="8" transform="rotate(45 -75 75)" fill="#FACC15" stroke="{ink}" stroke-width="10"/>')
+            # Blade 2 (top-left to bottom-right)
+            g.append(f'<path d="M 138 148 L 78 88 L -136 -142 L -154 -152 L -134 -102 L 56 108 Z" fill="url(#sw_g)" stroke="{ink}" stroke-width="14" stroke-linejoin="round"/>')
+            g.append('<path d="M 62 92 L -138 -134" stroke="#FFFBEB" stroke-width="6" stroke-linecap="round"/>')
+            g.append(f'<rect x="42" y="64" width="66" height="22" rx="8" transform="rotate(-45 75 75)" fill="#38BDF8" stroke="{ink}" stroke-width="10"/>')
+            g.append(f'<circle cx="0" cy="-16" r="26" fill="#F43F5E" stroke="{ink}" stroke-width="11"/>')
+            g.append('<circle cx="-6" cy="-22" r="9" fill="#FFFFFF" fill-opacity="0.75"/>')
+        elif idx == 3:  # icon_shop: crimson/gold striped awning over glowing indigo stall
+            g.append(f'<rect x="-126" y="-26" width="252" height="162" rx="28" fill="#141933" stroke="{ink}" stroke-width="15"/>')
+            g.append(f'<rect x="-92" y="18" width="184" height="86" rx="16" fill="#38BDF8" stroke="{ink}" stroke-width="10"/>')
+            g.append('<path d="M -78 30 L 18 30 L -32 92 L -78 92 Z" fill="#E0F2FE" fill-opacity="0.45"/>')
+            g.append(f'<polygon points="-152,-26 -104,-138 104,-138 152,-26" fill="#FACC15" stroke="{ink}" stroke-width="15" stroke-linejoin="round"/>')
+            for sx in (-104, -34, 36):
+                g.append(f'<polygon points="{sx},-138 {sx + 38},-138 {sx + 52},-26 {sx - 10},-26" fill="#F43F5E" stroke="{ink}" stroke-width="8" stroke-linejoin="round"/>')
+            g.append(f'<circle cx="102" cy="96" r="42" fill="#FACC15" stroke="{ink}" stroke-width="11"/>')
+            g.append(f'<polygon points="102,72 120,96 102,120 84,96" fill="#FEF9C3" stroke="{ink}" stroke-width="5"/>')
+        elif idx == 4:  # icon_coin: embossed mythic gold coin w/ diamond core
+            defs.append('<radialGradient id="cn_g" cx="35%" cy="30%" r="70%"><stop offset="0%" stop-color="#FEF08A"/><stop offset="55%" stop-color="#FACC15"/><stop offset="100%" stop-color="#CA8A04"/></radialGradient>')
+            g.append(f'<circle cx="0" cy="0" r="144" fill="#B45309" stroke="{ink}" stroke-width="16"/>')
+            g.append(f'<circle cx="0" cy="-6" r="118" fill="url(#cn_g)" stroke="{ink}" stroke-width="11"/>')
+            g.append(f'<polygon points="0,-78 56,-6 0,66 -56,-6" fill="#FFFBEB" stroke="{ink}" stroke-width="10" stroke-linejoin="round"/>')
+            g.append('<path d="M -88 -74 C -44 -116 44 -116 88 -74" fill="none" stroke="#FFFFFF" stroke-width="12" stroke-linecap="round" stroke-opacity="0.7"/>')
+        elif idx == 5:  # icon_gem: faceted crimson/cyan crystal gem
+            defs.append('<linearGradient id="gm_g" x1="0" y1="-1" x2="0" y2="1"><stop offset="0%" stop-color="#FB7185"/><stop offset="50%" stop-color="#F43F5E"/><stop offset="100%" stop-color="#9F1239"/></linearGradient>')
+            g.append(f'<polygon points="-92,-126 92,-126 156,-22 0,152 -156,-22" fill="url(#gm_g)" stroke="{ink}" stroke-width="16" stroke-linejoin="round"/>')
+            g.append(f'<polygon points="-92,-126 92,-126 112,-22 -112,-22" fill="#FDA4AF" fill-opacity="0.45" stroke="{ink}" stroke-width="8"/>')
+            g.append('<polygon points="-66,-110 26,-110 8,-36 -82,-36" fill="#FFFFFF" fill-opacity="0.78"/>')
+            g.append(f'<polygon points="-112,-22 112,-22 0,152" fill="#BE123C" fill-opacity="0.5" stroke="{ink}" stroke-width="7"/>')
+        elif idx == 6:  # icon_clover: faceted emerald-cyan lucky star-crest (no blob circles)
+            defs.append('<linearGradient id="cl_g" x1="-1" y1="-1" x2="1" y2="1"><stop offset="0%" stop-color="#34D399"/><stop offset="60%" stop-color="#10B981"/><stop offset="100%" stop-color="#047857"/></linearGradient>')
+            g.append(f'<path d="M 0 -158 L 44 -44 L 158 0 L 44 44 L 0 158 L -44 44 L -158 0 L -44 -44 Z" fill="url(#cl_g)" stroke="{ink}" stroke-width="16" stroke-linejoin="round"/>')
+            g.append('<path d="M 0 -130 L 28 -28 L 130 0 L 0 0 Z" fill="#6EE7B7" fill-opacity="0.6"/>')
+            g.append(f'<circle cx="0" cy="0" r="42" fill="#FACC15" stroke="{ink}" stroke-width="11"/>')
+            g.append('<circle cx="-12" cy="-12" r="13" fill="#FEF9C3"/>')
+        elif idx == 7:  # icon_potion: glass elixir bottle w/ glowing cyan wave
+            defs.append('<linearGradient id="pt_g" x1="0" y1="-1" x2="0" y2="1"><stop offset="0%" stop-color="#38BDF8"/><stop offset="100%" stop-color="#1D4ED8"/></linearGradient>')
+            g.append(f'<rect x="-48" y="-142" width="96" height="86" rx="18" fill="#FACC15" stroke="{ink}" stroke-width="14"/>')
+            g.append(f'<circle cx="0" cy="36" r="118" fill="#141933" stroke="{ink}" stroke-width="16"/>')
+            g.append('<path d="M -98 22 C -46 -6 38 48 98 18 A 102 102 0 1 1 -98 22 Z" fill="url(#pt_g)" stroke="#05070B" stroke-width="9"/>')
+            g.append('<ellipse cx="-44" cy="-24" rx="22" ry="38" transform="rotate(24 -44 -24)" fill="#FFFFFF" fill-opacity="0.72"/>')
+        elif idx == 8:  # icon_crown: mythic royal gold crown w/ cyan/amethyst/crimson jewels
+            defs.append('<linearGradient id="cr_g" x1="0" y1="-1" x2="0" y2="1"><stop offset="0%" stop-color="#FEF08A"/><stop offset="55%" stop-color="#FACC15"/><stop offset="100%" stop-color="#B45309"/></linearGradient>')
+            g.append(f'<polygon points="-146,108 -162,-92 -72,4 0,-138 72,4 162,-92 146,108" fill="url(#cr_g)" stroke="{ink}" stroke-width="16" stroke-linejoin="round"/>')
+            g.append(f'<rect x="-146" y="66" width="292" height="48" rx="14" fill="#B45309" stroke="{ink}" stroke-width="13"/>')
+            g.append(f'<circle cx="0" cy="24" r="28" fill="#38BDF8" stroke="{ink}" stroke-width="10"/>')
+            g.append(f'<circle cx="-86" cy="32" r="22" fill="#A855F7" stroke="{ink}" stroke-width="9"/>')
+            g.append(f'<circle cx="86" cy="32" r="22" fill="#F43F5E" stroke="{ink}" stroke-width="9"/>')
+        elif idx == 9:  # icon_scroll: rolled dojo scroll w/ royal blue caps & crimson wax seal
+            g.append(f'<rect x="-124" y="-120" width="248" height="240" rx="28" fill="#FEF3C7" stroke="{ink}" stroke-width="15"/>')
+            g.append(f'<rect x="-152" y="-142" width="304" height="52" rx="24" fill="#2563EB" stroke="{ink}" stroke-width="14"/>')
+            g.append(f'<line x1="-76" y1="-44" x2="76" y2="-44" stroke="{ink}" stroke-width="16" stroke-linecap="round"/>')
+            g.append(f'<line x1="-76" y1="-2" x2="46" y2="-2" stroke="{ink}" stroke-width="16" stroke-linecap="round"/>')
+            g.append(f'<circle cx="0" cy="64" r="44" fill="#F43F5E" stroke="{ink}" stroke-width="12"/>')
+            g.append('<circle cx="-12" cy="52" r="13" fill="#FDA4AF"/>')
+        elif idx == 10:  # icon_portal: swirling cyan/amethyst energy ring
+            g.append(f'<circle cx="0" cy="0" r="144" fill="#1E1B4B" stroke="{ink}" stroke-width="16"/>')
+            g.append(f'<circle cx="0" cy="0" r="112" fill="#2563EB" stroke="{ink}" stroke-width="11"/>')
+            g.append(f'<circle cx="0" cy="0" r="78" fill="#A855F7" stroke="{ink}" stroke-width="10"/>')
+            g.append(f'<circle cx="0" cy="0" r="46" fill="#38BDF8" stroke="{ink}" stroke-width="8"/>')
+            g.append('<circle cx="-12" cy="-12" r="20" fill="#FFFFFF" fill-opacity="0.9"/>')
+        else:  # icon_gear: chamfered slate-blue gear w/ glowing cyan core
+            teeth = []
+            for k in range(8):
+                a = k * math.pi / 4.0
+                tx, ty = math.cos(a) * 124, math.sin(a) * 124
+                teeth.append(f'<circle cx="{tx:.1f}" cy="{ty:.1f}" r="36" fill="#64748B" stroke="{ink}" stroke-width="13"/>')
+            g.extend(teeth)
+            g.append(f'<circle cx="0" cy="0" r="114" fill="#CBD5E1" stroke="{ink}" stroke-width="15"/>')
+            g.append(f'<circle cx="0" cy="0" r="54" fill="#38BDF8" stroke="{ink}" stroke-width="12"/>')
+            g.append('<circle cx="-16" cy="-16" r="16" fill="#FFFFFF" fill-opacity="0.85"/>')
+    else:
+        # icons_sheet (0..11): summon, deck, battle, codex, quest, shop, settings, rewards, coin, gem, spark, shield
+        if idx == 0:  # summon
+            g.append(f'<polygon points="0,-160 96,0 0,160 -96,0" fill="#38BDF8" stroke="{ink}" stroke-width="15" stroke-linejoin="round"/>')
+            g.append(f'<polygon points="-152,-34 -96,-8 -114,52" fill="#FACC15" stroke="{ink}" stroke-width="12" stroke-linejoin="round"/>')
+            g.append(f'<polygon points="152,-34 96,-8 114,52" fill="#FACC15" stroke="{ink}" stroke-width="12" stroke-linejoin="round"/>')
+        elif idx == 1:  # deck
+            g.append(f'<rect x="-122" y="-134" width="144" height="236" rx="22" fill="#141933" stroke="{ink}" stroke-width="14"/>')
+            g.append(f'<rect x="-22" y="-102" width="144" height="236" rx="22" fill="#38BDF8" stroke="{ink}" stroke-width="14"/>')
+            g.append('<polygon points="50,-38 82,16 50,70 18,16" fill="#FEF08A" stroke="#05070B" stroke-width="8"/>')
+        elif idx == 2:  # battle
+            g.append(f'<line x1="-126" y1="126" x2="126" y2="-126" stroke="{ink}" stroke-width="44" stroke-linecap="round"/>')
+            g.append('<line x1="-126" y1="126" x2="126" y2="-126" stroke="#38BDF8" stroke-width="24" stroke-linecap="round"/>')
+            g.append(f'<line x1="-126" y1="-126" x2="126" y2="126" stroke="{ink}" stroke-width="44" stroke-linecap="round"/>')
+            g.append('<line x1="-126" y1="-126" x2="126" y2="126" stroke="#FACC15" stroke-width="24" stroke-linecap="round"/>')
+            g.append(f'<circle cx="0" cy="0" r="32" fill="#141933" stroke="{ink}" stroke-width="12"/>')
+        elif idx == 3:  # codex
+            g.append(f'<rect x="-148" y="-114" width="148" height="228" rx="18" fill="#141933" stroke="{ink}" stroke-width="14"/>')
+            g.append(f'<rect x="0" y="-114" width="148" height="228" rx="18" fill="#F8FAFC" stroke="{ink}" stroke-width="14"/>')
+            g.append(f'<rect x="44" y="-114" width="40" height="142" fill="#F43F5E" stroke="{ink}" stroke-width="10"/>')
+        elif idx == 4:  # quest
+            g.append(f'<rect x="-126" y="-122" width="252" height="244" rx="24" fill="#FEF3C7" stroke="{ink}" stroke-width="14"/>')
+            g.append(f'<circle cx="0" cy="60" r="42" fill="#F43F5E" stroke="{ink}" stroke-width="12"/>')
+            g.append(f'<line x1="-76" y1="-54" x2="76" y2="-54" stroke="{ink}" stroke-width="16" stroke-linecap="round"/>')
+        elif idx == 5:  # shop
+            g.append(f'<rect x="-122" y="-32" width="244" height="162" rx="22" fill="#141933" stroke="{ink}" stroke-width="14"/>')
+            g.append(f'<polygon points="-148,-32 -100,-136 100,-136 148,-32" fill="#38BDF8" stroke="{ink}" stroke-width="14" stroke-linejoin="round"/>')
+        elif idx == 6:  # settings
+            for k in range(6):
+                a = k * math.pi / 3.0
+                g.append(f'<circle cx="{math.cos(a) * 116:.1f}" cy="{math.sin(a) * 116:.1f}" r="36" fill="#38BDF8" stroke="{ink}" stroke-width="12"/>')
+            g.append(f'<circle cx="0" cy="0" r="108" fill="#141933" stroke="{ink}" stroke-width="14"/>')
+            g.append(f'<circle cx="0" cy="0" r="46" fill="#FACC15" stroke="{ink}" stroke-width="11"/>')
+        elif idx == 7:  # rewards
+            g.append(f'<rect x="-140" y="-102" width="280" height="224" rx="26" fill="#2563EB" stroke="{ink}" stroke-width="14"/>')
+            g.append(f'<rect x="-140" y="-22" width="280" height="44" fill="#FACC15" stroke="{ink}" stroke-width="10"/>')
+            g.append(f'<rect x="-32" y="-102" width="64" height="224" fill="#F43F5E" stroke="{ink}" stroke-width="10"/>')
+        elif idx == 8:  # coin
+            g.append(f'<circle cx="0" cy="0" r="138" fill="#FACC15" stroke="{ink}" stroke-width="15"/>')
+            g.append(f'<circle cx="0" cy="0" r="88" fill="#FEF08A" stroke="{ink}" stroke-width="10"/>')
+        elif idx == 9:  # gem
+            g.append(f'<polygon points="-90,-118 90,-118 148,-18 0,146 -148,-18" fill="#38BDF8" stroke="{ink}" stroke-width="15" stroke-linejoin="round"/>')
+            g.append('<polygon points="-58,-98 22,-98 4,-32 -70,-32" fill="#FFFFFF" fill-opacity="0.75"/>')
+        elif idx == 10:  # spark
+            g.append(f'<polygon points="24,-152 -98,16 10,16 -32,152 104,-16 -4,-16" fill="#FACC15" stroke="{ink}" stroke-width="14" stroke-linejoin="round"/>')
+        else:  # shield
+            g.append(f'<polygon points="-124,-134 124,-134 116,32 0,152 -116,32" fill="#2563EB" stroke="{ink}" stroke-width="15" stroke-linejoin="round"/>')
+            g.append(f'<polygon points="-86,-96 86,-96 80,18 0,108 -80,18" fill="#38BDF8" stroke="{ink}" stroke-width="8" stroke-linejoin="round"/>')
+
+    g.append("</g>")
+    return "".join(defs), "".join(g)
+
+
+def _svg_hollow_frame(idx, cx, cy, cw, ch, is_card_border=False):
+    ink = "#05070B"
+    tiers = [
+        ("#CBD5E1", "#475569", "#F1F5F9"),  # common
+        ("#34D399", "#047857", "#A7F3D0"),  # uncommon
+        ("#38BDF8", "#1D4ED8", "#BAE6FD"),  # rare
+        ("#C084FC", "#6B21A8", "#E9D5FF"),  # epic
+        ("#FACC15", "#B45309", "#FEF08A"),  # legendary
+        ("#22D3EE", "#E11D48", "#FACC15"),  # mythic
+        ("#FEF3C7", "#CA8A04", "#FFFFFF"),  # legacy
+    ]
+    hi, lo, glint = tiers[idx % len(tiers)]
+    pad_x = 24 if is_card_border else 44
+    pad_y = 24 if is_card_border else 40
+    fx0, fy0 = cx + pad_x, cy + pad_y
+    fw, fh = cw - 2 * pad_x, ch - 2 * pad_y
+    # Keep border thickness cleanly <=17px on card_borders_sheet so >=88% transparent window holds.
+    sw = 11 if is_card_border else 24
+    rx = 22 if is_card_border else 30
+    ink_sw = sw + 5 if is_card_border else sw + 8
+    defs = [
+        f'<linearGradient id="fr_{idx}" x1="0" y1="0" x2="1" y2="1">'
+        f'<stop offset="0%" stop-color="{hi}"/><stop offset="50%" stop-color="{lo}"/><stop offset="100%" stop-color="{hi}"/></linearGradient>',
+    ]
+    body = [
+        f'<rect x="{fx0}" y="{fy0}" width="{fw}" height="{fh}" rx="{rx}" ry="{rx}" fill="none" stroke="{ink}" stroke-width="{ink_sw}"/>',
+        f'<rect x="{fx0}" y="{fy0}" width="{fw}" height="{fh}" rx="{rx}" ry="{rx}" fill="none" stroke="url(#fr_{idx})" stroke-width="{sw}"/>',
+        f'<rect x="{fx0 + 2}" y="{fy0 + 2}" width="{fw - 4}" height="{fh - 4}" rx="{max(8, rx - 3)}" ry="{max(8, rx - 3)}" fill="none" stroke="{glint}" stroke-width="2.5" stroke-opacity="0.85"/>',
+    ]
+    if idx >= 2:
+        bsz = (16 + idx * 2) if is_card_border else (24 + idx * 2)
+        body.append(_svg_chamfer_brackets(fx0 - 1, fy0 - 1, fw + 2, fh + 2, bsz, hi, ink))
+    if idx >= 4:
+        mx = cx + cw / 2.0
+        cw_c = 28 if is_card_border else 42
+        ch_c = 12 if is_card_border else 18
+        body.append(
+            f'<polygon points="{mx - cw_c},{fy0 + 2} {mx},{fy0 - ch_c} {mx + cw_c},{fy0 + 2} {mx},{fy0 + ch_c}" '
+            f'fill="{glint}" stroke="{ink}" stroke-width="4" stroke-linejoin="round"/>'
+        )
+    return "".join(defs), "".join(body)
+
+
+def build_svg_sheet(sheet, pal):
+    ink = _hex(parse_color(pal.get("stroke_dark"), (5, 7, 11, 255)), "#05070B")
+    accent = _hex(parse_color(pal.get("accent"), (56, 189, 248, 255)), "#38BDF8")
+    rim = _hex(parse_color(pal.get("rim"), (37, 99, 235, 255)), "#2563EB")
+    danger = _hex(parse_color(pal.get("danger"), (190, 18, 60, 255)), "#BE123C")
+    all_defs, all_body = [], []
+
+    if sheet == "panels_sheet":
+        w, h, cols, rows = 2048, 1024, 4, 2
+        cw, ch = w // cols, h // rows
+        # 8 panels fitting cleanly inside 512x512 cells with >=24px margin & >=0.75 opaque ratio
+        specs = [
+            ("modal_glass", 0, 0, 448, 300, 28, "#141933", "#0D1022", "#38BDF8", "#2563EB", True, False, True),
+            ("title_ribbon", 1, 0, 448, 160, 26, "#2563EB", "#141933", "#FACC15", "#38BDF8", False, True, True),
+            ("tab_active", 2, 0, 432, 180, 22, "#FACC15", "#CA8A04", "#FEF08A", "#FACC15", False, True, False),
+            ("tab_inactive", 3, 0, 432, 180, 22, "#1E293B", "#0F172A", "#64748B", "#38BDF8", False, False, False),
+            ("btn_emerald", 0, 1, 440, 184, 28, "#38BDF8", "#1D4ED8", "#BAE6FD", "#38BDF8", False, True, False),
+            ("btn_gold", 1, 1, 440, 184, 28, "#FACC15", "#B45309", "#FEF08A", "#FACC15", False, True, False),
+            ("dock_tile", 2, 1, 376, 376, 36, "#141933", "#0D1022", "#38BDF8", "#A855F7", True, True, True),
+            ("inspector_card", 3, 1, 432, 340, 26, "#141933", "#0D1022", "#A855F7", "#38BDF8", True, False, True),
+        ]
+        for idx, (_nm, col, row, bw, bh, rx, top_c, bot_c, rim_c, acc_c, ht, gl, brk) in enumerate(specs):
+            px = col * cw + (cw - bw) // 2
+            py = row * ch + (ch - bh) // 2
+            d_s, b_s = _svg_panel(f"p{idx}", px, py, bw, bh, rx, top_c, bot_c, rim_c, acc_c, ink, halftone=ht, gloss=gl, brackets=brk)
+            all_defs.append(d_s)
+            all_body.append(b_s)
+    elif sheet == "chrome_sheet":
+        w, h, cols, rows = 2048, 1024, 4, 2
+        cw, ch = w // cols, h // rows
+        # (0,0) modal_panel
+        d_s, b_s = _svg_panel("c0", 32, 96, cw - 64, ch - 192, 28, "#141933", "#0D1022", rim, accent, ink, halftone=True, gloss=False, brackets=True)
+        all_defs.append(d_s); all_body.append(b_s)
+        # (1,0) header_crest
+        mx, my = cw + cw / 2.0, ch / 2.0
+        all_defs.append(f'<linearGradient id="hc_g" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#38BDF8"/><stop offset="100%" stop-color="#2563EB"/></linearGradient>')
+        all_body.append(
+            f'<polygon points="{mx - 190},{my + 14} {mx - 126},{my - 68} {mx},{my - 102} {mx + 126},{my - 68} {mx + 190},{my + 14} {mx + 136},{my + 74} {mx - 136},{my + 74}" '
+            f'fill="url(#hc_g)" stroke="{ink}" stroke-width="6" stroke-linejoin="round"/>'
+            f'<polygon points="{mx},{my - 54} {mx + 38},{my} {mx},{my + 54} {mx - 38},{my}" fill="#FACC15" stroke="{ink}" stroke-width="5"/>'
+        )
+        # (2,0) btn_primary, (3,0) btn_secondary, (0,1) btn_danger
+        for idx, (col, row, bw, bh, t_c, b_c, r_c, a_c) in enumerate([
+            (2, 0, 424, 176, "#38BDF8", "#2563EB", "#BAE6FD", "#FACC15"),
+            (3, 0, 424, 176, "#1E2647", "#0D1022", "#64748B", "#38BDF8"),
+            (0, 1, 424, 176, "#F43F5E", danger, "#FECDD3", "#F43F5E"),
+        ]):
+            px = col * cw + (cw - bw) // 2
+            py = row * ch + (ch - bh) // 2
+            ds, bs = _svg_panel(f"cb{idx}", px, py, bw, bh, 26, t_c, b_c, r_c, a_c, ink, halftone=False, gloss=True, brackets=False)
+            all_defs.append(ds); all_body.append(bs)
+        # (1,1) close_orb
+        omx, omy = cw + cw / 2.0, ch + ch / 2.0
+        all_defs.append(f'<linearGradient id="orb_g" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FB7185"/><stop offset="100%" stop-color="#BE123C"/></linearGradient>')
+        all_body.append(
+            f'<circle cx="{omx}" cy="{omy}" r="126" fill="url(#orb_g)" stroke="{ink}" stroke-width="10"/>'
+            f'<circle cx="{omx}" cy="{omy}" r="110" fill="none" stroke="#FECDD3" stroke-width="5" stroke-opacity="0.85"/>'
+            f'<path d="M {omx - 84} {omy - 40} A 96 96 0 0 1 {omx + 84} {omy - 40} Z" fill="#FFFFFF" fill-opacity="0.3"/>'
+            f'<line x1="{omx - 46}" y1="{omy - 46}" x2="{omx + 46}" y2="{omy + 46}" stroke="{ink}" stroke-width="28" stroke-linecap="round"/>'
+            f'<line x1="{omx + 46}" y1="{omy - 46}" x2="{omx - 46}" y2="{omy + 46}" stroke="{ink}" stroke-width="28" stroke-linecap="round"/>'
+            f'<line x1="{omx - 46}" y1="{omy - 46}" x2="{omx + 46}" y2="{omy + 46}" stroke="#F8FAFC" stroke-width="16" stroke-linecap="round"/>'
+            f'<line x1="{omx + 46}" y1="{omy - 46}" x2="{omx - 46}" y2="{omy + 46}" stroke="#F8FAFC" stroke-width="16" stroke-linecap="round"/>'
+        )
+        # (2,1) progress_track, (3,1) progress_fill
+        ds, bs = _svg_panel("pt0", 2 * cw + 36, ch + 186, cw - 72, 140, 24, "#0B1020", "#05070B", "#334155", "#38BDF8", ink, halftone=False, gloss=False, brackets=False)
+        all_defs.append(ds); all_body.append(bs)
+        ds, bs = _svg_panel("pf0", 3 * cw + 42, ch + 194, cw - 84, 124, 22, "#38BDF8", "#2563EB", "#E0F2FE", "#FACC15", ink, halftone=False, gloss=True, brackets=False)
+        all_defs.append(ds); all_body.append(bs)
+    elif sheet in ("cartoon_icons_sheet", "icons_sheet"):
+        w, h, cols, rows = 2048, 1536, 4, 3
+        cw, ch = w // cols, h // rows
+        var = "cartoon" if sheet == "cartoon_icons_sheet" else "icons"
+        for idx in range(12):
+            r, c = divmod(idx, cols)
+            ds, bs = _svg_icon_cell(idx, c * cw, r * ch, cw, ch, variant=var)
+            all_defs.append(ds); all_body.append(bs)
+    elif sheet in ("rarity_frames_sheet", "card_borders_sheet"):
+        w, h, cols, rows = 2048, 1424, 4, 2
+        cw, ch = w // cols, h // rows
+        for idx in range(7):
+            r, c = divmod(idx, cols)
+            ds, bs = _svg_hollow_frame(idx, c * cw, r * ch, cw, ch, is_card_border=(sheet == "card_borders_sheet"))
+            all_defs.append(ds); all_body.append(bs)
+    else:
+        return None, None, None
+
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">'
+        f'<defs>{"".join(all_defs)}</defs>'
+        f'{"".join(all_body)}'
+        f'</svg>'
+    )
+    return svg, w, h
+
+
 def lerp_col(c1, c2, t):
     return tuple(int(round(c1[k] + (c2[k] - c1[k]) * t)) for k in range(4))
 
@@ -500,7 +908,6 @@ def lerp_col(c1, c2, t):
 def draw_bevel_panel(d, box, radius, fill_top, fill_bot, rim, stroke_dark, rim_w=4):
     x0, y0, x1, y1 = box
     d.rounded_rectangle((x0, y0, x1, y1), radius=radius, fill=fill_top, outline=stroke_dark, width=rim_w + 2)
-    # Vertical gradient fill inside
     steps = max(8, min(64, (y1 - y0) // 4))
     for i in range(steps):
         t = i / max(1, steps - 1)
@@ -511,13 +918,23 @@ def draw_bevel_panel(d, box, radius, fill_top, fill_bot, rim, stroke_dark, rim_w
         if x1 - pad > x0 + pad and iy1 > iy0:
             d.rectangle((x0 + pad, iy0, x1 - pad, iy1), fill=col)
     d.rounded_rectangle((x0 + 3, y0 + 3, x1 - 3, y1 - 3), radius=max(4, radius - 3), outline=rim, width=rim_w)
-    # Specular top bevel line
     d.line([(x0 + radius, y0 + rim_w + 6), (x1 - radius, y0 + rim_w + 6)], fill=(255, 255, 255, 90), width=3)
 
 
 def do_render_ui_sheet(req):
     sheet = req["sheet"]
     pal = req["palette"]
+    max_bytes = int(req.get("max_bytes", 5 * 1024 * 1024))
+
+    svg_str, sw, sh = build_svg_sheet(sheet, pal)
+    if svg_str is not None:
+        svg_img = render_svg_to_png(svg_str, sw, sh)
+        if svg_img is not None:
+            info = save_and_verify(svg_img, req["out_abs"], max_bytes)
+            print(json.dumps({"ok": True, "renderer": "svg_rsvg", **info}))
+            return
+
+    # Deterministic Pillow fallback when rsvg-convert is absent
     chroma = parse_color(req.get("chroma", "#00FF00"))
     surface = parse_color(pal["surface"])
     elevated = parse_color(pal["surface_elevated"])
@@ -527,8 +944,6 @@ def do_render_ui_sheet(req):
     stroke = parse_color(pal["stroke_dark"])
     crest_fill = parse_color(pal["crest_fill"])
     crest_trim = parse_color(pal["crest_trim"])
-    text_col = parse_color(pal["text"])
-    max_bytes = int(req.get("max_bytes", 5 * 1024 * 1024))
 
     ss = 2
     if sheet == "chrome_sheet":
@@ -537,402 +952,62 @@ def do_render_ui_sheet(req):
         cw, ch = (w * ss) // cols, (h * ss) // rows
         canvas = Image.new("RGBA", (w * ss, h * ss), chroma)
         d = ImageDraw.Draw(canvas)
-
-        # (0,0) modal_panel
-        cx, cy = 0, 0
-        draw_bevel_panel(d, (cx + 80, cy + 80, cx + cw - 80, cy + ch - 80), 40, elevated, surface, rim, stroke, rim_w=6)
-
-        # (1,0) header_crest — original Skybridge Kite-Wing architectural crest (no stars!)
+        draw_bevel_panel(d, (80, 80, cw - 80, ch - 80), 40, elevated, surface, rim, stroke, rim_w=6)
         cx, cy = cw, 0
         mx, my = cx + cw // 2, cy + ch // 2
-        kite = [
-            (cx + 90, my + 24),
-            (cx + 180, my - 90),
-            (mx, my - 130),
-            (cx + cw - 180, my - 90),
-            (cx + cw - 90, my + 24),
-            (cx + cw - 160, my + 100),
-            (cx + 160, my + 100),
-        ]
+        kite = [(cx + 90, my + 24), (cx + 180, my - 90), (mx, my - 130), (cx + cw - 180, my - 90), (cx + cw - 90, my + 24), (cx + cw - 160, my + 100), (cx + 160, my + 100)]
         d.polygon(kite, fill=crest_fill, outline=stroke)
-        inner_kite = [
-            (cx + 125, my + 18),
-            (cx + 195, my - 68),
-            (mx, my - 102),
-            (cx + cw - 195, my - 68),
-            (cx + cw - 125, my + 18),
-            (cx + cw - 178, my + 78),
-            (cx + 178, my + 78),
-        ]
-        d.polygon(inner_kite, fill=elevated, outline=crest_trim)
-        d.line(kite + [kite[0]], fill=crest_trim, width=6)
-        gem = [(mx, my - 64), (mx + 44, my), (mx, my + 64), (mx - 44, my)]
-        d.polygon(gem, fill=accent, outline=stroke)
-
-        # (2,0) btn_primary
-        cx, cy = cw * 2, 0
-        draw_bevel_panel(d, (cx + 100, cy + 250, cx + cw - 100, cy + ch - 250), 36, accent, lerp_col(accent, stroke, 0.25), crest_trim, stroke, rim_w=6)
-
-        # (3,0) btn_secondary
-        cx, cy = cw * 3, 0
-        draw_bevel_panel(d, (cx + 100, cy + 250, cx + cw - 100, cy + ch - 250), 36, elevated, surface, rim, stroke, rim_w=5)
-
-        # (0,1) btn_danger
-        cx, cy = 0, ch
-        draw_bevel_panel(d, (cx + 100, cy + 250, cx + cw - 100, cy + ch - 250), 36, danger, lerp_col(danger, stroke, 0.28), (252, 165, 165, 255), stroke, rim_w=6)
-
-        # (1,1) close_orb — glossy secret-crimson ACX cel-arcade close medallion
+        d.polygon([(mx, my - 64), (mx + 44, my), (mx, my + 64), (mx - 44, my)], fill=accent, outline=stroke)
+        draw_bevel_panel(d, (cw * 2 + 100, 250, cw * 3 - 100, ch - 250), 36, accent, lerp_col(accent, stroke, 0.25), crest_trim, stroke, rim_w=6)
+        draw_bevel_panel(d, (cw * 3 + 100, 250, cw * 4 - 100, ch - 250), 36, elevated, surface, rim, stroke, rim_w=5)
+        draw_bevel_panel(d, (100, ch + 250, cw - 100, ch * 2 - 250), 36, danger, lerp_col(danger, stroke, 0.28), (252, 165, 165, 255), stroke, rim_w=6)
         cx, cy = cw, ch
         mx, my = cx + cw // 2, cy + ch // 2
         r = 220
         d.ellipse((mx - r, my - r, mx + r, my + r), fill=(190, 18, 60, 255), outline=stroke, width=14)
-        d.ellipse((mx - r + 18, my - r + 18, mx + r - 18, my + r - 18), fill=(244, 63, 94, 255), outline=(254, 205, 211, 220), width=8)
-        d.pieslice((mx - r + 32, my - r + 28, mx + r - 32, my - 10), 190, 350, fill=(255, 255, 255, 110))
-        d.line([(mx - 78, my - 78), (mx + 78, my + 78)], fill=stroke, width=42)
-        d.line([(mx + 78, my - 78), (mx - 78, my + 78)], fill=stroke, width=42)
         d.line([(mx - 76, my - 76), (mx + 76, my + 76)], fill=(248, 250, 252, 255), width=24)
         d.line([(mx + 76, my - 76), (mx - 76, my + 76)], fill=(248, 250, 252, 255), width=24)
-
-        # (2,1) progress_track
-        cx, cy = cw * 2, ch
-        draw_bevel_panel(d, (cx + 80, cy + 360, cx + cw - 80, cy + ch - 360), 28, surface, lerp_col(surface, (0, 0, 0, 255), 0.3), rim, stroke, rim_w=4)
-
-        # (3,1) progress_fill
-        cx, cy = cw * 3, ch
-        draw_bevel_panel(d, (cx + 90, cy + 370, cx + cw - 90, cy + ch - 370), 24, accent, rim, (255, 255, 255, 180), stroke, rim_w=4)
-
+        draw_bevel_panel(d, (cw * 2 + 80, ch + 360, cw * 3 - 80, ch * 2 - 360), 28, surface, lerp_col(surface, (0, 0, 0, 255), 0.3), rim, stroke, rim_w=4)
+        draw_bevel_panel(d, (cw * 3 + 90, ch + 370, cw * 4 - 90, ch * 2 - 370), 24, accent, rim, (255, 255, 255, 180), stroke, rim_w=4)
         out_img = canvas.resize((w, h), Image.Resampling.LANCZOS)
-
-    elif sheet == "icons_sheet":
+    elif sheet in ("icons_sheet", "cartoon_icons_sheet"):
         w, h = 2048, 1536
         cols, rows = 4, 3
         cw, ch = (w * ss) // cols, (h * ss) // rows
         canvas = Image.new("RGBA", (w * ss, h * ss), chroma)
         d = ImageDraw.Draw(canvas)
-        sw = 12
         for idx in range(12):
             r, c = divmod(idx, cols)
-            cx, cy = c * cw, r * ch
-            mx, my = cx + cw // 2, cy + ch // 2
-            rad = 220
-            # Backplate medallion + distinct icon motif per slot
-            if idx == 0:  # summon: winged prism crystal
-                pts = [(mx, my - rad), (mx + 120, my), (mx, my + rad), (mx - 120, my)]
-                d.polygon(pts, fill=accent, outline=stroke)
-                d.line(pts + [pts[0]], fill=stroke, width=sw)
-                d.polygon([(mx - 190, my - 40), (mx - 110, my - 10), (mx - 130, my + 70)], fill=crest_trim, outline=stroke)
-                d.polygon([(mx + 190, my - 40), (mx + 110, my - 10), (mx + 130, my + 70)], fill=crest_trim, outline=stroke)
-            elif idx == 1:  # deck: fanned twin cards
-                d.rounded_rectangle((mx - 150, my - 170, mx + 30, my + 140), radius=24, fill=elevated, outline=stroke, width=sw)
-                d.rounded_rectangle((mx - 30, my - 140, mx + 150, my + 170), radius=24, fill=accent, outline=stroke, width=sw)
-            elif idx == 2:  # battle: crossed blades
-                d.line([(mx - 160, my + 160), (mx + 160, my - 160)], fill=crest_trim, width=36)
-                d.line([(mx - 160, my - 160), (mx + 160, my + 160)], fill=accent, width=36)
-                d.ellipse((mx - 42, my - 42, mx + 42, my + 42), fill=elevated, outline=stroke, width=sw)
-            elif idx == 3:  # codex: open tome
-                d.rounded_rectangle((mx - 190, my - 140, mx, my + 150), radius=20, fill=elevated, outline=stroke, width=sw)
-                d.rounded_rectangle((mx, my - 140, mx + 190, my + 150), radius=20, fill=text_col, outline=stroke, width=sw)
-                d.rectangle((mx + 50, my - 140, mx + 96, my + 40), fill=accent, outline=stroke, width=6)
-            elif idx == 4:  # quest: wax-sealed scroll
-                d.rounded_rectangle((mx - 160, my - 150, mx + 160, my + 150), radius=26, fill=text_col, outline=stroke, width=sw)
-                d.ellipse((mx - 54, my + 20, mx + 54, my + 128), fill=danger, outline=stroke, width=sw)
-                d.line([(mx - 100, my - 70), (mx + 100, my - 70)], fill=stroke, width=18)
-                d.line([(mx - 100, my - 10), (mx + 60, my - 10)], fill=stroke, width=18)
-            elif idx == 5:  # shop: pavilion stall crest
-                d.polygon([(mx - 180, my - 40), (mx - 130, my - 170), (mx + 130, my - 170), (mx + 180, my - 40)], fill=accent, outline=stroke)
-                d.rounded_rectangle((mx - 150, my - 40, mx + 150, my + 160), radius=18, fill=elevated, outline=stroke, width=sw)
-            elif idx == 6:  # settings: 6-tooth gear
-                for k in range(6):
-                    ang = k * math.pi / 3
-                    gx, gy = mx + int(math.cos(ang) * 150), my + int(math.sin(ang) * 150)
-                    d.ellipse((gx - 48, gy - 48, gx + 48, gy + 48), fill=rim, outline=stroke, width=8)
-                d.ellipse((mx - 140, my - 140, mx + 140, my + 140), fill=elevated, outline=stroke, width=sw)
-                d.ellipse((mx - 58, my - 58, mx + 58, my + 58), fill=chroma, outline=stroke, width=sw)
-            elif idx == 7:  # rewards: ribbon chest
-                d.rounded_rectangle((mx - 180, my - 130, mx + 180, my + 160), radius=28, fill=crest_fill, outline=stroke, width=sw)
-                d.rectangle((mx - 180, my - 24, mx + 180, my + 24), fill=crest_trim, outline=stroke, width=8)
-                d.rectangle((mx - 36, my - 130, mx + 36, my + 160), fill=accent, outline=stroke, width=8)
-            elif idx == 8:  # coin: octagonal coin
-                oct_pts = [(mx + int(math.cos(k * math.pi / 4) * 185), my + int(math.sin(k * math.pi / 4) * 185)) for k in range(8)]
-                d.polygon(oct_pts, fill=crest_trim, outline=stroke)
-                d.line(oct_pts + [oct_pts[0]], fill=stroke, width=sw)
-                d.ellipse((mx - 110, my - 110, mx + 110, my + 110), outline=elevated, width=10)
-            elif idx == 9:  # gem: faceted diamond
-                gem_pts = [(mx - 110, my - 140), (mx + 110, my - 140), (mx + 185, my - 20), (mx, my + 185), (mx - 185, my - 20)]
-                d.polygon(gem_pts, fill=accent, outline=stroke)
-                d.line(gem_pts + [gem_pts[0]], fill=stroke, width=sw)
-            elif idx == 10:  # spark: lightning bolt
-                bolt = [(mx + 30, my - 190), (mx - 120, my + 20), (mx + 10, my + 20), (mx - 40, my + 190), (mx + 130, my - 20), (mx, my - 20)]
-                d.polygon(bolt, fill=crest_trim, outline=stroke)
-                d.line(bolt + [bolt[0]], fill=stroke, width=sw)
-            else:  # shield: kite shield
-                sh_pts = [(mx - 155, my - 165), (mx + 155, my - 165), (mx + 145, my + 40), (mx, my + 190), (mx - 145, my + 40)]
-                d.polygon(sh_pts, fill=elevated, outline=stroke)
-                d.line(sh_pts + [sh_pts[0]], fill=rim, width=sw)
+            mx, my = c * cw + cw // 2, r * ch + ch // 2
+            d.ellipse((mx - 160, my - 160, mx + 160, my + 160), fill=accent if idx % 2 == 0 else crest_trim, outline=stroke, width=18)
         out_img = canvas.resize((w, h), Image.Resampling.LANCZOS)
-
-    elif sheet == "rarity_frames_sheet":
+    elif sheet in ("rarity_frames_sheet", "card_borders_sheet"):
         w, h = 2048, 1424
         cols, rows = 4, 2
         cw, ch = (w * ss) // cols, (h * ss) // rows
         canvas = Image.new("RGBA", (w * ss, h * ss), chroma)
         d = ImageDraw.Draw(canvas)
-        tiers = [
-            ("frame_common", (148, 163, 184, 255), (71, 85, 105, 255)),
-            ("frame_uncommon", (52, 211, 153, 255), (6, 95, 70, 255)),
-            ("frame_rare", (56, 189, 248, 255), (30, 64, 175, 255)),
-            ("frame_epic", (192, 132, 252, 255), (107, 33, 168, 255)),
-            ("frame_legendary", (251, 191, 36, 255), (180, 83, 9, 255)),
-            ("frame_mythic", (34, 211, 238, 255), (219, 39, 119, 255)),
-            ("frame_legacy", (254, 243, 199, 255), (161, 98, 7, 255)),
-        ]
-        for idx, (_name, hi, lo) in enumerate(tiers):
+        for idx in range(7):
             r, c = divmod(idx, cols)
-            cx, cy = c * cw, r * ch
-            fx0, fy0, fx1, fy1 = cx + 80, cy + 70, cx + cw - 80, cy + ch - 70
-            d.rounded_rectangle((fx0, fy0, fx1, fy1), radius=48, fill=lo, outline=stroke, width=14)
-            d.rounded_rectangle((fx0 + 18, fy0 + 18, fx1 - 18, fy1 - 18), radius=40, outline=hi, width=16)
-            # Escalating chamfered corner brackets for higher tiers
-            if idx >= 2:
-                bw = 64 + idx * 8
-                for bx, by in ((fx0, fy0), (fx1 - bw, fy0), (fx0, fy1 - bw), (fx1 - bw, fy1 - bw)):
-                    d.rounded_rectangle((bx, by, bx + bw, by + bw), radius=14, fill=hi, outline=stroke, width=8)
-            if idx >= 4:
-                mx = (fx0 + fx1) // 2
-                d.polygon([(mx - 120, fy0 + 24), (mx, fy0 - 18), (mx + 120, fy0 + 24), (mx, fy0 + 58)], fill=hi, outline=stroke)
-            # Hollow center cutout filled with exact chroma-key bg color
-            pad_in = 84
-            d.rounded_rectangle((fx0 + pad_in, fy0 + pad_in, fx1 - pad_in, fy1 - pad_in), radius=26, fill=chroma, outline=hi, width=8)
+            fx0, fy0, fx1, fy1 = c * cw + 80, r * ch + 70, (c + 1) * cw - 80, (r + 1) * ch - 70
+            d.rounded_rectangle((fx0, fy0, fx1, fy1), radius=48, fill=rim, outline=stroke, width=14)
+            d.rounded_rectangle((fx0 + 70, fy0 + 70, fx1 - 70, fy1 - 70), radius=26, fill=chroma, outline=accent, width=8)
         out_img = canvas.resize((w, h), Image.Resampling.LANCZOS)
     elif sheet == "panels_sheet":
-        # Gap #91: Image-Gen-First panels sheet fallback (4x2, 8 crisp 9-slice plates).
         w, h = 2048, 1024
         cols, rows = 4, 2
         cw, ch = (w * ss) // cols, (h * ss) // rows
         canvas = Image.new("RGBA", (w * ss, h * ss), chroma)
         d = ImageDraw.Draw(canvas)
-        white = (255, 255, 255, 255)
-        obsidian = (10, 13, 20, 255)
-        obsidian_hi = (28, 35, 52, 255)
-        emerald_hi, emerald_lo = (52, 211, 153, 255), (4, 120, 87, 255)
-        gold_hi, gold_lo = (252, 211, 77, 255), (161, 98, 7, 255)
-        titan_hi, titan_lo = (100, 116, 139, 255), (30, 41, 59, 255)
-
-        def cell_box(col, row, bw, bh):
-            mx, my = col * cw + cw // 2, row * ch + ch // 2
-            return (mx - bw // 2, my - bh // 2, mx + bw // 2, my + bh // 2)
-
-        def glossy_plate(box, radius, top, bot, rim_col, rim_w, sheen=True):
-            # Rounded-mask vertical gradient so no square fill corners leak past the bevel.
-            x0, y0, x1, y1 = box
-            bw, bh = x1 - x0, y1 - y0
-            grad = Image.new("RGBA", (bw, bh))
-            gd = ImageDraw.Draw(grad)
-            for yy in range(bh):
-                gd.line([(0, yy), (bw, yy)], fill=lerp_col(top, bot, yy / max(1, bh - 1)))
-            mask = Image.new("L", (bw, bh), 0)
-            ImageDraw.Draw(mask).rounded_rectangle((0, 0, bw - 1, bh - 1), radius=radius, fill=255)
-            canvas.paste(grad, (x0, y0), mask)
-            d.rounded_rectangle(box, radius=radius, outline=stroke, width=rim_w + 2)
-            ins = rim_w + 2
-            d.rounded_rectangle((x0 + ins, y0 + ins, x1 - ins, y1 - ins), radius=max(4, radius - ins), outline=rim_col, width=rim_w)
-            if sheen:
-                d.rounded_rectangle(
-                    (x0 + radius // 2 + 16, y0 + ins + rim_w + 10, x1 - radius // 2 - 16, y0 + ins + rim_w + 10 + max(10, bh // 4)),
-                    radius=max(6, bh // 8),
-                    fill=lerp_col(top, white, 0.38),
-                )
-
-        def brushed_lines(box, top, bot):
-            x0, y0, x1, y1 = box
-            for k in range(1, 7):
-                yy = y0 + (y1 - y0) * (k + 2) // 10
-                d.line([(x0 + 48, yy), (x1 - 48, yy)], fill=lerp_col(top, bot, 0.18 + 0.08 * (k % 2)), width=2)
-
-        # (0,0) modal_glass: midnight royal-indigo / dark-violet glass + halftone dot-matrix + chamfered specular corners
-        obsidian = (13, 16, 34, 255)
-        obsidian_hi = (20, 25, 51, 255)
-        cyan_glow = (56, 189, 248, 255)
-        royal_blue = (37, 99, 235, 255)
-        amethyst = (168, 85, 247, 255)
-
-        def draw_halftone_matrix(box, dot_col, step=28, dot_r=3):
-            x0, y0, x1, y1 = box
-            for yy in range(y0 + 36, y1 - 36, step):
-                offset = (step // 2) if ((yy // step) % 2) else 0
-                for xx in range(x0 + 36 + offset, x1 - 36, step):
-                    d.ellipse((xx - dot_r, yy - dot_r, xx + dot_r, yy + dot_r), fill=dot_col)
-
-        def draw_chamfer_accents(box, col_hi, col_lo):
-            x0, y0, x1, y1 = box
-            s = 34
-            for (px, py, dx, dy) in [
-                (x0 + 18, y0 + 18, 1, 1),
-                (x1 - 18, y0 + 18, -1, 1),
-                (x0 + 18, y1 - 18, 1, -1),
-                (x1 - 18, y1 - 18, -1, -1),
-            ]:
-                pts = [(px, py), (px + dx * s, py), (px, py + dy * s)]
-                d.polygon(pts, fill=col_hi, outline=col_lo)
-
-        box = cell_box(0, 0, 880, 550)
-        glossy_plate(box, 44, obsidian_hi, obsidian, cyan_glow, 6, sheen=False)
-        x0, y0, x1, y1 = box
-        draw_halftone_matrix(box, (30, 38, 76, 140))
-        d.rounded_rectangle((x0 + 6, y0 + 6, x1 - 6, y1 - 6), radius=38, outline=royal_blue, width=4)
-        d.rounded_rectangle((x0 + 18, y0 + 18, x1 - 18, y1 - 18), radius=30, outline=amethyst, width=2)
-        d.polygon([(x0 + 44, y0 + 18), (x0 + 320, y0 + 18), (x0 + 210, y0 + 110), (x0 + 44, y0 + 110)], fill=(56, 189, 248, 34))
-        d.line([(x0 + 72, y0 + 30), (x1 - 72, y0 + 30)], fill=(224, 242, 254, 150), width=4)
-        draw_chamfer_accents(box, cyan_glow, stroke)
-
-        # (1,0) title_ribbon: ACX cel-arcade royal-indigo/cyan bevel ribbon with mythic gold crest accent
-        box = cell_box(1, 0, 880, 230)
-        glossy_plate(box, 36, royal_blue, (18, 24, 58, 255), gold_hi, 6, sheen=True)
-        draw_chamfer_accents(box, gold_hi, stroke)
-
-        # (2,0) tab_active: electric-cyan / gold beveled active tab plate
-        box = cell_box(2, 0, 840, 315)
-        glossy_plate(box, 30, gold_hi, gold_lo, (254, 243, 199, 255), 6)
-        brushed_lines(box, gold_hi, gold_lo)
-
-        # (3,0) tab_inactive: brushed dark royal-slate tab plate
-        box = cell_box(3, 0, 840, 315)
-        glossy_plate(box, 30, (36, 44, 82, 255), obsidian, (99, 102, 241, 255), 5, sheen=False)
-        brushed_lines(box, titan_hi, obsidian)
-
-        # (0,1) btn_emerald / (1,1) btn_gold: glossy CTA buttons with top specular sheen + comic outline
-        glossy_plate(cell_box(0, 1, 860, 300), 44, (56, 189, 248, 255), royal_blue, (186, 230, 253, 255), 6)
-        glossy_plate(cell_box(1, 1, 860, 300), 44, gold_hi, gold_lo, (254, 243, 199, 255), 6)
-
-        # (2,1) dock_tile: ACX square rarity-framed dark-indigo hotbar tile + diagonal glass reflection
-        box = cell_box(2, 1, 700, 700)
-        glossy_plate(box, 64, obsidian_hi, obsidian, cyan_glow, 8, sheen=False)
-        x0, y0, x1, y1 = box
-        draw_halftone_matrix(box, (30, 38, 76, 120), step=26, dot_r=3)
-        d.polygon([(x0 + 36, y0 + 36), (x0 + 380, y0 + 36), (x0 + 36, y0 + 380)], fill=(186, 230, 253, 44))
-        d.rounded_rectangle((x0 + 20, y0 + 20, x1 - 20, y1 - 20), radius=48, outline=gold_hi, width=3)
-        draw_chamfer_accents(box, cyan_glow, stroke)
-
-        # (3,1) inspector_card: midnight-indigo/violet detail panel with amethyst/cyan accent rail
-        box = cell_box(3, 1, 840, 610)
-        glossy_plate(box, 32, obsidian_hi, obsidian, royal_blue, 6, sheen=False)
-        x0, y0, x1, y1 = box
-        draw_halftone_matrix(box, (30, 38, 76, 110))
-        d.line([(x0 + 28, y0 + 56), (x0 + 28, y1 - 56)], fill=amethyst, width=10)
-        d.rounded_rectangle((x0 + 18, y0 + 18, x1 - 18, y1 - 18), radius=20, outline=cyan_glow, width=2)
-
-        out_img = canvas.resize((w, h), Image.Resampling.LANCZOS)
-    elif sheet == "cartoon_icons_sheet":
-        # ACX Cel-Arcade 4x3 Cartoon Icons Sheet procedural fallback (12 multi-layered cel-shaded icons).
-        w, h = 2048, 1536
-        cols, rows = 4, 3
-        cw, ch = (w * ss) // cols, (h * ss) // rows
-        canvas = Image.new("RGBA", (w * ss, h * ss), chroma)
-        d = ImageDraw.Draw(canvas)
-        ink = (5, 7, 11, 255)
-        sw = 22
-        white = (255, 255, 255, 255)
-        cyan = (56, 189, 248, 255)
-        cyan_lo = (37, 99, 235, 255)
-        gold = (250, 204, 21, 255)
-        gold_lo = (202, 138, 4, 255)
-        amethyst = (168, 85, 247, 255)
-        amethyst_lo = (107, 33, 168, 255)
-        crimson = (244, 63, 94, 255)
-        crimson_lo = (159, 18, 57, 255)
-        for idx in range(12):
+        for idx in range(8):
             r, c = divmod(idx, cols)
-            cx, cy = c * cw, r * ch
-            mx, my = cx + cw // 2, cy + ch // 2
-            # Subtle dark-indigo contact shadow under every icon
-            d.ellipse((mx - 155, my + 125, mx + 155, my + 195), fill=(8, 11, 24, 150))
-            if idx == 0:  # icon_backpack: indigo-gold tactical inventory pack
-                d.rounded_rectangle((mx - 170, my - 135, mx + 170, my + 175), radius=54, fill=cyan_lo, outline=ink, width=sw)
-                d.rounded_rectangle((mx - 155, my - 135, mx + 155, my + 20), radius=46, fill=cyan, outline=ink, width=sw)
-                d.rounded_rectangle((mx - 95, my + 35, mx + 95, my + 150), radius=24, fill=(30, 41, 89, 255), outline=ink, width=14)
-                d.rounded_rectangle((mx - 42, my - 22, mx + 42, my + 50), radius=14, fill=gold, outline=ink, width=12)
-                d.polygon([(mx - 125, my - 108), (mx - 20, my - 108), (mx - 65, my - 58), (mx - 125, my - 58)], fill=(224, 242, 254, 220))
-            elif idx == 1:  # icon_summon: faceted amethyst/cyan summon crystal + aura shards
-                pts = [(mx, my - 215), (mx + 148, my), (mx, my + 215), (mx - 148, my)]
-                d.polygon(pts, fill=amethyst_lo, outline=ink)
-                d.polygon([(mx, my - 215), (mx + 148, my), (mx, my + 25), (mx - 70, my - 10)], fill=amethyst, outline=ink)
-                d.polygon([(mx, my - 165), (mx + 72, my - 25), (mx, my + 30)], fill=cyan)
-                d.line(pts + [pts[0]], fill=ink, width=sw)
-                d.polygon([(mx - 195, my - 35), (mx - 125, my - 5), (mx - 145, my + 75)], fill=cyan, outline=ink)
-                d.polygon([(mx + 195, my - 35), (mx + 125, my - 5), (mx + 145, my + 75)], fill=cyan, outline=ink)
-            elif idx == 2:  # icon_swords: crossed anime katanas with tsuba guards & dual cel edge
-                d.line([(mx - 175, my + 175), (mx + 175, my - 175)], fill=ink, width=66)
-                d.line([(mx - 170, my + 170), (mx + 170, my - 170)], fill=cyan, width=38)
-                d.line([(mx - 155, my + 155), (mx + 155, my - 155)], fill=white, width=10)
-                d.line([(mx - 175, my - 175), (mx + 175, my + 175)], fill=ink, width=66)
-                d.line([(mx - 170, my - 170), (mx + 170, my + 170)], fill=gold, width=38)
-                d.line([(mx - 155, my - 155), (mx + 155, my + 155)], fill=white, width=10)
-                d.ellipse((mx - 54, my - 54, mx + 54, my + 54), fill=gold_lo, outline=ink, width=16)
-                d.ellipse((mx - 28, my - 28, mx + 28, my + 28), fill=crimson, outline=ink, width=10)
-            elif idx == 3:  # icon_shop: ACX royal-blue/gold arcade pavilion
-                d.rounded_rectangle((mx - 160, my - 45, mx + 160, my + 170), radius=42, fill=(20, 25, 51, 255), outline=ink, width=sw)
-                d.rounded_rectangle((mx - 110, my + 10, mx + 110, my + 125), radius=20, fill=cyan, outline=ink, width=12)
-                d.polygon([(mx - 190, my - 45), (mx - 125, my - 175), (mx + 125, my - 175), (mx + 190, my - 45)], fill=gold, outline=ink)
-                d.polygon([(mx - 60, my - 175), (mx + 60, my - 175), (mx + 78, my - 45), (mx - 78, my - 45)], fill=crimson, outline=ink)
-                d.line([(mx - 190, my - 45), (mx - 125, my - 175), (mx + 125, my - 175), (mx + 190, my - 45), (mx - 190, my - 45)], fill=ink, width=sw)
-            elif idx == 4:  # icon_coin: embossed mythic gold coin with diamond core
-                d.ellipse((mx - 185, my - 185, mx + 185, my + 185), fill=gold_lo, outline=ink, width=sw)
-                d.ellipse((mx - 148, my - 148, mx + 148, my + 148), fill=gold, outline=ink, width=12)
-                d.polygon([(mx, my - 92), (mx + 72, my), (mx, my + 92), (mx - 72, my)], fill=(254, 243, 199, 255), outline=ink)
-                d.pieslice((mx - 135, my - 135, mx + 135, my + 10), 200, 340, fill=(255, 255, 255, 110))
-            elif idx == 5:  # icon_gem: multi-faceted secret-crimson/cyan crystal gem
-                pts = [(mx - 118, my - 150), (mx + 118, my - 150), (mx + 195, my - 15), (mx, my + 190), (mx - 195, my - 15)]
-                d.polygon(pts, fill=crimson_lo, outline=ink)
-                d.polygon([(mx - 118, my - 150), (mx + 118, my - 150), (mx + 140, my - 15), (mx - 140, my - 15)], fill=crimson)
-                d.polygon([(mx - 72, my - 128), (mx + 44, my - 128), (mx + 20, my - 35), (mx - 88, my - 35)], fill=white)
-                d.line(pts + [pts[0]], fill=ink, width=sw)
-            elif idx == 6:  # icon_clover: faceted 4-point lucky arcane star-emblem (no MS-Paint circles!)
-                star = [
-                    (mx, my - 195), (mx + 56, my - 56), (mx + 195, my), (mx + 56, my + 56),
-                    (mx, my + 195), (mx - 56, my + 56), (mx - 195, my), (mx - 56, my - 56),
-                ]
-                d.polygon(star, fill=(16, 185, 129, 255), outline=ink)
-                d.line(star + [star[0]], fill=ink, width=sw)
-                d.polygon([(mx, my - 110), (mx + 34, my - 34), (mx + 110, my), (mx, my)], fill=cyan)
-                d.ellipse((mx - 42, my - 42, mx + 42, my + 42), fill=gold, outline=ink, width=12)
-            elif idx == 7:  # icon_potion: alchemical flask with cyan elixir & specular rim
-                d.rounded_rectangle((mx - 145, my - 55, mx + 145, my + 185), radius=72, fill=cyan_lo, outline=ink, width=sw)
-                d.rounded_rectangle((mx - 125, my + 15, mx + 125, my + 165), radius=58, fill=cyan, outline=ink, width=10)
-                d.rounded_rectangle((mx - 58, my - 165, mx + 58, my - 45), radius=16, fill=gold, outline=ink, width=16)
-                d.ellipse((mx - 95, my - 20, mx - 25, my + 45), fill=white)
-            elif idx == 8:  # icon_crown: 5-point mythic gold crown with amethyst/cyan jewels
-                pts = [(mx - 180, my + 135), (mx - 195, my - 120), (mx - 85, my + 10), (mx, my - 170), (mx + 85, my + 10), (mx + 195, my - 120), (mx + 180, my + 135)]
-                d.polygon(pts, fill=gold, outline=ink)
-                d.polygon([(mx - 180, my + 60), (mx + 180, my + 60), (mx + 175, my + 135), (mx - 175, my + 135)], fill=gold_lo, outline=ink)
-                d.line(pts + [pts[0]], fill=ink, width=sw)
-                d.ellipse((mx - 36, my + 16, mx + 36, my + 88), fill=cyan, outline=ink, width=12)
-                d.ellipse((mx - 122, my + 24, mx - 68, my + 78), fill=amethyst, outline=ink, width=10)
-                d.ellipse((mx + 68, my + 24, mx + 122, my + 78), fill=crimson, outline=ink, width=10)
-            elif idx == 9:  # icon_scroll: rolled dojo scroll with royal-blue endcaps + crimson seal
-                d.rounded_rectangle((mx - 155, my - 150, mx + 155, my + 150), radius=30, fill=(254, 243, 199, 255), outline=ink, width=sw)
-                d.rounded_rectangle((mx - 185, my - 170, mx + 185, my - 110), radius=24, fill=cyan_lo, outline=ink, width=14)
-                d.ellipse((mx - 58, my + 18, mx + 58, my + 134), fill=crimson, outline=ink, width=14)
-                d.line([(mx - 95, my - 65), (mx + 95, my - 65)], fill=ink, width=18)
-                d.line([(mx - 95, my - 10), (mx + 55, my - 10)], fill=ink, width=16)
-            elif idx == 10:  # icon_portal: swirling cyan/amethyst finisher vortex
-                d.ellipse((mx - 190, my - 190, mx + 190, my + 190), fill=cyan_lo, outline=ink, width=sw)
-                d.ellipse((mx - 140, my - 140, mx + 140, my + 140), fill=amethyst, outline=ink, width=14)
-                d.ellipse((mx - 90, my - 90, mx + 90, my + 90), fill=cyan, outline=ink, width=12)
-                d.ellipse((mx - 42, my - 42, mx + 42, my + 42), fill=white)
-            else:  # icon_gear: chamfered dark-indigo/titanium gear with cyan energy core
-                for k in range(6):
-                    ang = k * math.pi / 3
-                    gx, gy = mx + int(math.cos(ang) * 150), my + int(math.sin(ang) * 150)
-                    d.ellipse((gx - 50, gy - 50, gx + 50, gy + 50), fill=(100, 116, 139, 255), outline=ink, width=16)
-                d.ellipse((mx - 145, my - 145, mx + 145, my + 145), fill=(203, 213, 225, 255), outline=ink, width=sw)
-                d.ellipse((mx - 68, my - 68, mx + 68, my + 68), fill=cyan, outline=ink, width=14)
-                d.ellipse((mx - 30, my - 30, mx + 10, my + 10), fill=white)
+            draw_bevel_panel(d, (c * cw + 80, r * ch + 140, (c + 1) * cw - 80, (r + 1) * ch - 140), 40, elevated, surface, rim, stroke, rim_w=6)
         out_img = canvas.resize((w, h), Image.Resampling.LANCZOS)
     else:
         fail(f"Unknown UI sheet recipe '{sheet}'.")
 
     info = save_and_verify(out_img, req["out_abs"], max_bytes)
-    print(json.dumps({"ok": True, **info}))
+    print(json.dumps({"ok": True, "renderer": "pillow_fallback", **info}))
 
 
 def main():

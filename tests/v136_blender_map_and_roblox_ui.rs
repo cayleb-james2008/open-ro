@@ -321,3 +321,57 @@ fn build_map_kit_runs_headless_blender_when_installed() {
     assert!(luau.contains("arena_floor_arcane.png"), "{luau}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn build_map_kit_anime_crusader_sanctum_generates_all_models_and_floor() {
+    if !openro_rs::library::detect_blender(None).detected {
+        return;
+    }
+    let dir = scratch("blender-acx-sanctum");
+    let proj = dir.join("proj");
+    std::fs::create_dir_all(proj.join("src/shared/content")).unwrap();
+    std::fs::write(
+        proj.join("default.project.json"),
+        json!({ "name": "acx-sanctum", "tree": { "$className": "DataModel" } }).to_string(),
+    )
+    .unwrap();
+    std::fs::write(proj.join("src/shared/content/AssetIds.luau"), "return {}\n").unwrap();
+
+    let res = build_map_kit(
+        &dir,
+        Some(&proj),
+        &json!({ "preset": "anime-crusader-sanctum" }),
+        None,
+    )
+    .expect("build_map_kit anime-crusader-sanctum");
+    assert_eq!(res["ok"], true);
+    assert_eq!(res["prop_count"], 8);
+    let expected_props = [
+        "anime_torii_portal",
+        "anime_pagoda_shrine",
+        "anime_sakura_tree",
+        "anime_pine_tree",
+        "anime_summon_dais",
+        "anime_shrine_lantern",
+        "anime_hero_samurai",
+        "anime_tower_citadel",
+    ];
+    for prop in expected_props {
+        let mesh_bytes = std::fs::read(proj.join(format!("assets/meshes/{prop}.mesh"))).unwrap();
+        assert!(mesh_bytes.starts_with(b"version 2.00\n"), "{prop}.mesh");
+        assert!(proj.join(format!("assets/meshes/{prop}.png")).is_file(), "{prop}.png");
+    }
+    assert!(proj.join("assets/meshes/arena_floor_anime_sanctum.png").is_file());
+    let manifest: Value =
+        serde_json::from_str(&std::fs::read_to_string(proj.join("assets/meshes/manifest.json")).unwrap())
+            .unwrap();
+    for prop in expected_props {
+        let tris = manifest[prop]["tris"].as_u64().unwrap_or(0);
+        assert!(tris > 0 && tris <= 20_000, "{prop} tris out of budget: {tris}");
+    }
+    let luau = std::fs::read_to_string(proj.join("src/shared/content/AssetIds.luau")).unwrap();
+    assert!(luau.contains("anime_pagoda_shrine.mesh"), "{luau}");
+    assert!(luau.contains("anime_hero_samurai.mesh"), "{luau}");
+    assert!(luau.contains("arena_floor_anime_sanctum.png"), "{luau}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
