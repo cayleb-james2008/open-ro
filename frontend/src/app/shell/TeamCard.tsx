@@ -210,7 +210,7 @@ export function TeamCard({
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <h3 className="text-sm font-medium text-ink">Quick design check before building</h3>
-              <p className="text-xs text-ink-2">Pick your preferences or add a note — I’ll lock the game spec and start the team.</p>
+              <p className="text-xs text-ink-2">Pick your preferences or add a note: I’ll lock the game spec and start the team.</p>
             </div>
           </div>
 

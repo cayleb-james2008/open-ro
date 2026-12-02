@@ -298,7 +298,7 @@ function renderInlineMarkdown(
             key={key}
             href={safeHref}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             className="text-blue underline decoration-blue/40 underline-offset-2 hover:decoration-blue"
           >
             {label}

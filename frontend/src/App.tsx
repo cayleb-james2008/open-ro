@@ -9,6 +9,7 @@ import {
   type ChangeEvent,
   type DragEvent,
   type FormEvent,
+  type ReactNode,
 } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { AnimatePresence, LayoutGroup, LazyMotion, MotionConfig, domMax, m, useReducedMotion } from "motion/react";
@@ -317,6 +318,74 @@ const useMedia = (q: string) => {
   return m;
 };
 
+type SafeBannerTag = "div" | "span" | "strong" | "code" | "button";
+type SafeBannerNode =
+  | string
+  | {
+      tag: SafeBannerTag;
+      id?: string;
+      className?: string;
+      role?: string;
+      type?: "button";
+      dismiss?: string;
+      children: SafeBannerNode[];
+    };
+
+const ALLOWED_BANNER_TAGS = new Set<string>(["div", "span", "strong", "code", "button"]);
+
+function readSafeBannerNode(node: ChildNode): SafeBannerNode | null {
+  if (node.nodeType === Node.TEXT_NODE) return node.textContent || "";
+  if (node.nodeType !== Node.ELEMENT_NODE) return null;
+  const el = node as Element;
+  const tag = el.tagName.toLowerCase();
+  if (!ALLOWED_BANNER_TAGS.has(tag)) return el.textContent || "";
+  const children: SafeBannerNode[] = [];
+  el.childNodes.forEach((c) => {
+    const parsed = readSafeBannerNode(c);
+    if (parsed !== null) children.push(parsed);
+  });
+  const btnType = el.getAttribute("type");
+  return {
+    tag: tag as SafeBannerTag,
+    id: el.getAttribute("id") || undefined,
+    className: el.getAttribute("class") || undefined,
+    role: el.getAttribute("role") || undefined,
+    type: tag === "button" && btnType === "button" ? "button" : undefined,
+    dismiss: el.getAttribute("data-dismiss") || undefined,
+    children,
+  };
+}
+
+function readSafeBanners(): SafeBannerNode[] {
+  const host = document.getElementById("server-banners");
+  if (!host) return [];
+  const out: SafeBannerNode[] = [];
+  host.childNodes.forEach((c) => {
+    const parsed = readSafeBannerNode(c);
+    if (parsed !== null) out.push(parsed);
+  });
+  return out;
+}
+
+function renderSafeBanners(nodes: SafeBannerNode[], prefix = "sb"): ReactNode {
+  return nodes.map((node, idx) => {
+    const key = `${prefix}-${idx}`;
+    if (typeof node === "string") return node;
+    const props: Record<string, unknown> = { key };
+    if (node.id) props.id = node.id;
+    if (node.className) props.className = node.className;
+    if (node.role) props.role = node.role;
+    if (node.type) props.type = node.type;
+    if (node.dismiss) props["data-dismiss"] = node.dismiss;
+    const kids = renderSafeBanners(node.children, key);
+    if (node.tag === "div") return <div {...props}>{kids}</div>;
+    if (node.tag === "span") return <span {...props}>{kids}</span>;
+    if (node.tag === "strong") return <strong {...props}>{kids}</strong>;
+    if (node.tag === "code") return <code {...props}>{kids}</code>;
+    return <button {...props}>{kids}</button>;
+  });
+}
+
 function readShell() {
   const s = document.getElementById("server-state");
   const rawMode = s?.dataset.workspaceMode;
@@ -335,7 +404,7 @@ function readShell() {
     canBuild: s?.dataset.canBuild === "true",
     studio: s?.dataset.studio === "true",
     workspaceMode,
-    bannerHtml: document.getElementById("server-banners")?.innerHTML || "",
+    banners: readSafeBanners(),
   };
 }
 
@@ -3695,7 +3764,7 @@ export function App() {
           <a
             href={RELEASES_URL + (version || "1.32.0")}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             className="inline-flex min-h-7 items-center gap-1 rounded-sm text-xs text-ink-2 outline-none hover:text-ink hover:underline active:opacity-80 focus-visible:ring-2 focus-visible:ring-focus max-md:min-h-11"
           >
             <span>v<span className="font-mono">{version || "1.32.0"}</span></span>
@@ -4546,11 +4615,9 @@ export function App() {
         </div>
       </header>
 
-      <div
-        ref={bannersRef}
-        className="server-banners"
-        dangerouslySetInnerHTML={{ __html: shell.bannerHtml }}
-      />
+      <div ref={bannersRef} className="server-banners">
+        {renderSafeBanners(shell.banners)}
+      </div>
       {update.show && <UpdateStrip u={update} />}
 
       {/* Main 3-Pane Studio Chat IDE */}

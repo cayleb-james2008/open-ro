@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 1040 440" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="openro-architecture-title openro-architecture-desc" id="openro-architecture-root">
+      <title id="openro-architecture-title">OpenRO Architecture</title>
+      <desc id="openro-architecture-desc">Three-pane React 19 UI, Rust server, WebGL2 scene, ScreenGui designer, Lune sandbox, LiveOps, and Studio sync.</desc>
+      <defs>
+      <style>@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Serif:ital@0;1&amp;family=Noto+Sans+KR:wght@400;500;600&amp;family=Noto+Serif+KR:wght@400&amp;family=Noto+Sans+TC:wght@400;500;600&amp;family=Noto+Serif+TC:wght@400&amp;display=swap');
+      #openro-architecture-root { --color-paper: #f6f4f8;
+      --color-ink: #16131c;
+      --color-muted: #57526a;
+      --color-accent: #bf4520;
+      --font-sans: 'Geist', ui-sans-serif, system-ui, sans-serif;
+      --font-mono: 'Geist Mono', ui-monospace, monospace; }
+      #openro-architecture-root { font-family: var(--font-sans); color: var(--color-ink); }</style>
+        <pattern id="openro-architecture-dots" width="22" height="22" patternUnits="userSpaceOnUse">
+          <circle cx="1" cy="1" r="0.9" fill="#16131c" fill-opacity="0.09"/>
+        </pattern>
+        <marker id="openro-architecture-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+          <polygon points="0 0, 8 3, 0 6" fill="#57526a"/>
+        </marker>
+        <marker id="openro-architecture-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+          <polygon points="0 0, 8 3, 0 6" fill="#bf4520"/>
+        </marker>
+        <marker id="openro-architecture-arrow-sec" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+          <polygon points="0 0, 8 3, 0 6" fill="#5b3fd6"/>
+        </marker>
+      </defs>
+      <rect width="100%" height="100%" rx="12" fill="#f6f4f8"/>
+      <rect width="100%" height="100%" rx="12" fill="url(#openro-architecture-dots)" opacity="0.6"/>
+      <rect x="24" y="34" width="232" height="366" rx="10" fill="#16131c" fill-opacity="0.025" stroke="#16131c" stroke-opacity="0.14" stroke-width="1"/>
+      <rect x="40" y="40" width="130" height="14" rx="3" fill="#f6f4f8"/>
+      <text x="105" y="50" fill="#57526a" font-size="9" font-family="Geist Mono, ui-monospace, monospace" text-anchor="middle" letter-spacing="0.12em">CLIENT WORKBENCH</text>
+      <rect x="284" y="34" width="248" height="366" rx="10" fill="#16131c" fill-opacity="0.025" stroke="#16131c" stroke-opacity="0.14" stroke-width="1"/>
+      <rect x="300" y="40" width="130" height="14" rx="3" fill="#f6f4f8"/>
+      <text x="365" y="50" fill="#57526a" font-size="9" font-family="Geist Mono, ui-monospace, monospace" text-anchor="middle" letter-spacing="0.12em">RUST CORE SERVER</text>
+      <rect x="560" y="34" width="456" height="366" rx="10" fill="#16131c" fill-opacity="0.025" stroke="#16131c" stroke-opacity="0.14" stroke-width="1"/>
+      <rect x="576" y="40" width="165" height="14" rx="3" fill="#f6f4f8"/>
+      <text x="658" y="50" fill="#57526a" font-size="9" font-family="Geist Mono, ui-monospace, monospace" text-anchor="middle" letter-spacing="0.12em">ENGINES &amp; RUNTIME</text>
+      <line x1="236" y1="216" x2="306" y2="216" stroke="#bf4520" stroke-width="1.5" marker-end="url(#openro-architecture-arrow-accent)"/>
+      <path d="M 508,194 H 542 Q 550,194 550,186 V 104 Q 550,96 558,96 H 580" fill="none" stroke="#57526a" stroke-width="1.3" marker-end="url(#openro-architecture-arrow)"/>
+      <line x1="508" y1="216" x2="580" y2="216" stroke="#57526a" stroke-width="1.3" marker-end="url(#openro-architecture-arrow)"/>
+      <path d="M 508,238 H 542 Q 550,238 550,246 V 328 Q 550,336 558,336 H 580" fill="none" stroke="#57526a" stroke-width="1.3" marker-end="url(#openro-architecture-arrow)"/>
+      <line x1="774" y1="96" x2="808" y2="96" stroke="#57526a" stroke-width="1.3" marker-end="url(#openro-architecture-arrow)"/>
+      <line x1="774" y1="216" x2="808" y2="216" stroke="#57526a" stroke-width="1.3" marker-end="url(#openro-architecture-arrow)"/>
+      <line x1="774" y1="336" x2="808" y2="336" stroke="#57526a" stroke-width="1.3" marker-end="url(#openro-architecture-arrow)"/>
+      <rect x="239" y="196" width="64" height="15" rx="3" fill="#f6f4f8"/><text x="271" y="207" fill="#bf4520" font-size="9" font-family="Geist Mono, monospace" text-anchor="middle">HTTP/SSE</text>
+      <rect x="44" y="166" width="190" height="100" rx="8" fill="#faf8ff" stroke="#5b3fd6" stroke-opacity="0.9" stroke-width="1.6"/>
+      <text x="139" y="200" fill="#16131c" font-size="13.5" font-family="Geist, system-ui, sans-serif" font-weight="600" text-anchor="middle">3-Pane React 19 UI</text>
+      <text x="139" y="220" fill="#57526a" font-size="10.5" font-family="Geist Mono, ui-monospace, monospace" text-anchor="middle">Explorer, Thread, Viewport</text>
+      <rect x="308" y="166" width="198" height="100" rx="8" fill="#fff7f5" stroke="#bf4520" stroke-opacity="0.9" stroke-width="1.6"/>
+      <rect x="320" y="176" width="34" height="16" rx="4" fill="#bf4520" fill-opacity="0.12"/>
+      <text x="327" y="187" fill="#bf4520" font-size="9" font-family="Geist Mono, ui-monospace, monospace" font-weight="600">HUB</text>
+      <text x="407" y="210" fill="#16131c" font-size="13.5" font-family="Geist, system-ui, sans-serif" font-weight="600" text-anchor="middle">openro-rs Server</text>
+      <text x="407" y="229" fill="#57526a" font-size="10.5" font-family="Geist Mono, ui-monospace, monospace" text-anchor="middle">src/server.rs + Loopback</text>
+      <rect x="582" y="58" width="190" height="76" rx="8" fill="#ffffff" stroke="#16131c" stroke-opacity="0.22" stroke-width="1.1"/>
+      <text x="677" y="92" fill="#16131c" font-size="13.5" font-family="Geist, system-ui, sans-serif" font-weight="600" text-anchor="middle">WebGL2 &amp; Scene</text>
+      <text x="677" y="112" fill="#57526a" font-size="10.5" font-family="Geist Mono, ui-monospace, monospace" text-anchor="middle">scene.rs + asset_forge.rs</text>
+      <rect x="810" y="58" width="186" height="76" rx="8" fill="#ffffff" stroke="#16131c" stroke-opacity="0.22" stroke-width="1.1"/>
+      <text x="903" y="92" fill="#16131c" font-size="13.5" font-family="Geist, system-ui, sans-serif" font-weight="600" text-anchor="middle">ScreenGui Designer</text>
+      <text x="903" y="112" fill="#57526a" font-size="10.5" font-family="Geist Mono, ui-monospace, monospace" text-anchor="middle">gui_designer.rs -> Luau</text>
+      <rect x="582" y="178" width="190" height="76" rx="8" fill="#ffffff" stroke="#16131c" stroke-opacity="0.22" stroke-width="1.1"/>
+      <text x="677" y="212" fill="#16131c" font-size="13.5" font-family="Geist, system-ui, sans-serif" font-weight="600" text-anchor="middle">Lune 0.11.1 Sandbox</text>
+      <text x="677" y="232" fill="#57526a" font-size="10.5" font-family="Geist Mono, ui-monospace, monospace" text-anchor="middle">sandbox_runtime.luau</text>
+      <rect x="810" y="178" width="186" height="76" rx="8" fill="#ffffff" stroke="#16131c" stroke-opacity="0.22" stroke-width="1.1"/>
+      <text x="903" y="212" fill="#16131c" font-size="13.5" font-family="Geist, system-ui, sans-serif" font-weight="600" text-anchor="middle">Luau Typechecker</text>
+      <text x="903" y="232" fill="#57526a" font-size="10.5" font-family="Geist Mono, ui-monospace, monospace" text-anchor="middle">luau_check.rs + Symbols</text>
+      <rect x="582" y="298" width="190" height="76" rx="8" fill="#ffffff" stroke="#16131c" stroke-opacity="0.22" stroke-width="1.1"/>
+      <text x="677" y="332" fill="#16131c" font-size="13.5" font-family="Geist, system-ui, sans-serif" font-weight="600" text-anchor="middle">LiveOps &amp; OpenCloud</text>
+      <text x="677" y="352" fill="#57526a" font-size="10.5" font-family="Geist Mono, ui-monospace, monospace" text-anchor="middle">liveops.rs + opencloud.rs</text>
+      <rect x="810" y="298" width="186" height="76" rx="8" fill="#ffffff" stroke="#16131c" stroke-opacity="0.22" stroke-width="1.1"/>
+      <text x="903" y="332" fill="#16131c" font-size="13.5" font-family="Geist, system-ui, sans-serif" font-weight="600" text-anchor="middle">Studio Sync &amp; MCP</text>
+      <text x="903" y="352" fill="#57526a" font-size="10.5" font-family="Geist Mono, ui-monospace, monospace" text-anchor="middle">studio_embed + 13 tools</text>
+    </svg>
