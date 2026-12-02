@@ -138,13 +138,38 @@ function wrappedTask.desynchronize() end
 local Signal = {}
 Signal.__index = Signal
 
+local RT = {
+	signals = setmetatable({}, { __mode = "v" }),
+	signalCount = 0,
+	nextId = 0,
+}
+
 local function newSignal(name)
 	local self = setmetatable({
 		_name = name or "Signal",
 		_conns = {},
 		_waiters = {},
 	}, Signal)
+	RT.signalCount += 1
+	RT.signals[RT.signalCount] = self
 	return tagType(self, "RBXScriptSignal")
+end
+
+RT.disconnectPlayerSignals = function(player)
+	if not player then
+		return
+	end
+	for _, sig in pairs(RT.signals) do
+		if sig and type(sig._conns) == "table" then
+			for i = #sig._conns, 1, -1 do
+				local conn = sig._conns[i]
+				if conn and conn._meta and conn._meta.player == player then
+					conn.Connected = false
+					table.remove(sig._conns, i)
+				end
+			end
+		end
+	end
 end
 
 function Signal:Connect(fn, metaTag)
@@ -928,6 +953,10 @@ registerEnum("UserInputType", { MouseButton1 = 0, MouseButton2 = 1, MouseButton3
 registerEnum("UserInputState", { Begin = 0, Change = 1, End = 2, Cancel = 3, None = 4 })
 registerEnum("RaycastFilterType", { Exclude = 0, Include = 1, Blacklist = 0, Whitelist = 1 })
 registerEnum("PlaybackState", { Begin = 0, Delayed = 1, Playing = 2, Paused = 3, Completed = 4, Cancelled = 5 })
+registerEnum("HumanoidRigType", { R6 = 0, R15 = 1 })
+registerEnum("HumanoidDisplayDistanceType", { Viewer = 0, Subject = 1, None = 2 })
+registerEnum("HumanoidHealthDisplayType", { DisplayWhenDamaged = 0, AlwaysOn = 1, AlwaysOff = 2 })
+registerEnum("MeshType", { Head = 0, Torso = 1, Wedge = 2, Sphere = 3, Cylinder = 4, FileMesh = 5, Brick = 6 })
 registerEnum("KeyCode", {
 	Unknown = 0,
 	Backspace = 8,
@@ -1082,7 +1111,23 @@ local CLASS_DEFAULTS = {
 	CornerWedgePart = { Anchored = false, CanCollide = true, CanQuery = true, CanTouch = true, Transparency = 0, Material = Enum.Material.Plastic, Size = Vector3.new(4, 1, 2), Position = Vector3.zero, CFrame = CFrame.identity },
 	Seat = { Anchored = false, CanCollide = true, CanQuery = true, CanTouch = true, Transparency = 0, Material = Enum.Material.Plastic, Size = Vector3.new(2, 1, 2), Position = Vector3.zero, CFrame = CFrame.identity },
 	VehicleSeat = { Anchored = false, CanCollide = true, CanQuery = true, CanTouch = true, Transparency = 0, Material = Enum.Material.Plastic, Size = Vector3.new(2, 1, 2), Position = Vector3.zero, CFrame = CFrame.identity },
-	Humanoid = { Health = 100, MaxHealth = 100, WalkSpeed = 16, JumpPower = 50, JumpHeight = 7.2 },
+	Humanoid = { Health = 100, MaxHealth = 100, WalkSpeed = 16, JumpPower = 50, JumpHeight = 7.2, HipHeight = 2.0, RigType = Enum.HumanoidRigType.R15 },
+	HumanoidDescription = {
+		HeadColor = Color3.fromRGB(255, 224, 198),
+		TorsoColor = Color3.fromRGB(48, 60, 96),
+		LeftArmColor = Color3.fromRGB(255, 224, 198),
+		RightArmColor = Color3.fromRGB(255, 224, 198),
+		LeftLegColor = Color3.fromRGB(36, 44, 70),
+		RightLegColor = Color3.fromRGB(36, 44, 70),
+		Shirt = 0,
+		Pants = 0,
+		Face = 0,
+		Head = 0,
+		HeightScale = 1,
+		WidthScale = 1,
+		DepthScale = 1,
+		HeadScale = 1,
+	},
 	Camera = { ViewportSize = Vector2.new(1280, 720), FieldOfView = 70, CFrame = CFrame.identity },
 	ProximityPrompt = { Enabled = true, ActionText = "Interact", ObjectText = "", HoldDuration = 0, MaxActivationDistance = 10 },
 	ClickDetector = { MaxActivationDistance = 32, CursorIcon = "" },
@@ -1474,6 +1519,70 @@ local CLASS_METHODS = {
 				st.Died:Fire()
 			end
 		end,
+		ApplyDescription = function(self, desc)
+			if isInstance(desc) then
+				local existing = self:FindFirstChildOfClass("HumanoidDescription")
+				if existing then
+					existing:Destroy()
+				end
+				local copy = desc:Clone()
+				copy.Parent = self
+			end
+		end,
+		GetAppliedDescription = function(self)
+			local existing = self:FindFirstChildOfClass("HumanoidDescription")
+			if existing then
+				return existing:Clone()
+			end
+			return createInstance("HumanoidDescription", nil, "HumanoidDescription")
+		end,
+		LoadAnimation = function(_self, _anim)
+			return {
+				IsPlaying = false,
+				Length = 1,
+				Looped = false,
+				Speed = 1,
+				Stopped = newSignal("AnimationTrack.Stopped"),
+				Play = function(t)
+					t.IsPlaying = true
+				end,
+				Stop = function(t)
+					t.IsPlaying = false
+					t.Stopped:Fire()
+				end,
+				AdjustSpeed = function(t, spd)
+					t.Speed = spd or 1
+				end,
+				AdjustWeight = function() end,
+				Destroy = function() end,
+			}
+		end,
+	},
+	Animator = {
+		LoadAnimation = function(_self, _anim)
+			return {
+				IsPlaying = false,
+				Length = 1,
+				Looped = false,
+				Speed = 1,
+				Stopped = newSignal("AnimationTrack.Stopped"),
+				Play = function(t)
+					t.IsPlaying = true
+				end,
+				Stop = function(t)
+					t.IsPlaying = false
+					t.Stopped:Fire()
+				end,
+				AdjustSpeed = function(t, spd)
+					t.Speed = spd or 1
+				end,
+				AdjustWeight = function() end,
+				Destroy = function() end,
+			}
+		end,
+		GetPlayingAnimationTracks = function()
+			return {}
+		end,
 	},
 	Model = {
 		GetPivot = function(self)
@@ -1694,6 +1803,7 @@ local InstanceMeta = {
 }
 
 createInstance = function(className, parent, initialName)
+	RT.nextId += 1
 	local inst = {}
 	local props = {
 		Name = initialName or className,
@@ -1705,6 +1815,7 @@ createInstance = function(className, parent, initialName)
 		end
 	end
 	local st = {
+		id = RT.nextId,
 		className = className,
 		parent = nil,
 		children = {},
@@ -2321,6 +2432,91 @@ INST_STATE[Players].customMethods = {
 	end,
 	GetUserThumbnailAsync = function()
 		return "", true
+	end,
+	CreateHumanoidModelFromDescription = function(_self, desc, rigType)
+		local effectiveRig = rigType or Enum.HumanoidRigType.R15
+		local model = createInstance("Model", nil, "HumanoidModel")
+		model:SetAttribute("AuthenticHumanoidRig", true)
+
+		local descProps = if isInstance(desc) then INST_STATE[desc].props else {}
+		local headCol = descProps.HeadColor or Color3.fromRGB(255, 224, 198)
+		local torsoCol = descProps.TorsoColor or Color3.fromRGB(48, 60, 96)
+		local lArmCol = descProps.LeftArmColor or headCol
+		local rArmCol = descProps.RightArmColor or headCol
+		local lLegCol = descProps.LeftLegColor or Color3.fromRGB(36, 44, 70)
+		local rLegCol = descProps.RightLegColor or Color3.fromRGB(36, 44, 70)
+
+		local function addRigPart(name, size, pos, col, collide, trans)
+			local p = createInstance("Part", model, name)
+			p.Anchored = false
+			p.CanCollide = collide == true
+			p.Size = size
+			p.CFrame = CFrame.new(pos)
+			p.Color = col
+			if trans ~= nil then
+				p.Transparency = trans
+			end
+			return p
+		end
+
+		local function addMotor(name, parentPart, p0, p1, c0, c1)
+			local m = createInstance("Motor6D", parentPart, name)
+			m.Part0 = p0
+			m.Part1 = p1
+			m.C0 = c0 or CFrame.identity
+			m.C1 = c1 or CFrame.identity
+			return m
+		end
+
+		-- Feet sit cleanly at Y = 0.0 (foot center Y = 0.2, height = 0.4)
+		local hrp = addRigPart("HumanoidRootPart", Vector3.new(2.0, 2.0, 1.0), Vector3.new(0, 3.0, 0), torsoCol, false, 1)
+		local lowerTorso = addRigPart("LowerTorso", Vector3.new(1.9, 0.7, 1.0), Vector3.new(0, 2.55, 0), torsoCol, true, 0)
+		local upperTorso = addRigPart("UpperTorso", Vector3.new(2.0, 1.4, 1.05), Vector3.new(0, 3.6, 0), torsoCol, true, 0)
+		local head = addRigPart("Head", Vector3.new(1.2, 1.2, 1.2), Vector3.new(0, 4.9, 0), headCol, true, 0)
+
+		local lUA = addRigPart("LeftUpperArm", Vector3.new(0.8, 1.0, 0.8), Vector3.new(-1.4, 3.8, 0), lArmCol, false, 0)
+		local lLA = addRigPart("LeftLowerArm", Vector3.new(0.75, 0.9, 0.75), Vector3.new(-1.4, 2.9, 0), lArmCol, false, 0)
+		local lHand = addRigPart("LeftHand", Vector3.new(0.7, 0.4, 0.7), Vector3.new(-1.4, 2.25, 0), lArmCol, false, 0)
+		local rUA = addRigPart("RightUpperArm", Vector3.new(0.8, 1.0, 0.8), Vector3.new(1.4, 3.8, 0), rArmCol, false, 0)
+		local rLA = addRigPart("RightLowerArm", Vector3.new(0.75, 0.9, 0.75), Vector3.new(1.4, 2.9, 0), rArmCol, false, 0)
+		local rHand = addRigPart("RightHand", Vector3.new(0.7, 0.4, 0.7), Vector3.new(1.4, 2.25, 0), rArmCol, false, 0)
+
+		local lUL = addRigPart("LeftUpperLeg", Vector3.new(0.85, 1.05, 0.85), Vector3.new(-0.5, 1.675, 0), lLegCol, false, 0)
+		local lLL = addRigPart("LeftLowerLeg", Vector3.new(0.8, 0.9, 0.8), Vector3.new(-0.5, 0.75, 0), lLegCol, false, 0)
+		local lFoot = addRigPart("LeftFoot", Vector3.new(0.8, 0.4, 1.0), Vector3.new(-0.5, 0.2, 0), lLegCol, false, 0)
+		local rUL = addRigPart("RightUpperLeg", Vector3.new(0.85, 1.05, 0.85), Vector3.new(0.5, 1.675, 0), rLegCol, false, 0)
+		local rLL = addRigPart("RightLowerLeg", Vector3.new(0.8, 0.9, 0.8), Vector3.new(0.5, 0.75, 0), rLegCol, false, 0)
+		local rFoot = addRigPart("RightFoot", Vector3.new(0.8, 0.4, 1.0), Vector3.new(0.5, 0.2, 0), rLegCol, false, 0)
+
+		addMotor("Root", lowerTorso, hrp, lowerTorso, CFrame.new(0, -0.45, 0), CFrame.identity)
+		addMotor("Waist", upperTorso, lowerTorso, upperTorso, CFrame.new(0, 0.35, 0), CFrame.new(0, -0.7, 0))
+		addMotor("Neck", head, upperTorso, head, CFrame.new(0, 0.7, 0), CFrame.new(0, -0.6, 0))
+		addMotor("LeftShoulder", lUA, upperTorso, lUA, CFrame.new(-1.4, 0.45, 0), CFrame.new(0, 0.35, 0))
+		addMotor("LeftElbow", lLA, lUA, lLA, CFrame.new(0, -0.45, 0), CFrame.new(0, 0.45, 0))
+		addMotor("LeftWrist", lHand, lLA, lHand, CFrame.new(0, -0.45, 0), CFrame.new(0, 0.2, 0))
+		addMotor("RightShoulder", rUA, upperTorso, rUA, CFrame.new(1.4, 0.45, 0), CFrame.new(0, 0.35, 0))
+		addMotor("RightElbow", rLA, rUA, rLA, CFrame.new(0, -0.45, 0), CFrame.new(0, 0.45, 0))
+		addMotor("RightWrist", rHand, rLA, rHand, CFrame.new(0, -0.45, 0), CFrame.new(0, 0.2, 0))
+		addMotor("LeftHip", lUL, lowerTorso, lUL, CFrame.new(-0.5, -0.35, 0), CFrame.new(0, 0.525, 0))
+		addMotor("LeftKnee", lLL, lUL, lLL, CFrame.new(0, -0.525, 0), CFrame.new(0, 0.45, 0))
+		addMotor("LeftAnkle", lFoot, lLL, lFoot, CFrame.new(0, -0.45, 0), CFrame.new(0, 0.2, 0))
+		addMotor("RightHip", rUL, lowerTorso, rUL, CFrame.new(0.5, -0.35, 0), CFrame.new(0, 0.525, 0))
+		addMotor("RightKnee", rLL, rUL, rLL, CFrame.new(0, -0.525, 0), CFrame.new(0, 0.45, 0))
+		addMotor("RightAnkle", rFoot, rLL, rFoot, CFrame.new(0, -0.45, 0), CFrame.new(0, 0.2, 0))
+
+		local hum = createInstance("Humanoid", model, "Humanoid")
+		hum.RigType = effectiveRig
+		hum.HipHeight = 2.0
+		createInstance("Animator", hum, "Animator")
+		if isInstance(desc) then
+			local clonedDesc = desc:Clone()
+			clonedDesc.Parent = hum
+		else
+			createInstance("HumanoidDescription", hum, "HumanoidDescription")
+		end
+
+		model.PrimaryPart = hrp
+		return model
 	end,
 }
 
@@ -3316,7 +3512,8 @@ requireModule = function(target, isClient, localPlayer)
 	if not isInstance(target) or INST_STATE[target].className ~= "ModuleScript" then
 		error("Attempted to require a non-ModuleScript: " .. tostring(target))
 	end
-	local cacheKey = tostring(target) .. (if isClient then ":client:" .. tostring(localPlayer and localPlayer.UserId or 0) else ":server")
+	local st = INST_STATE[target]
+	local cacheKey = tostring(st.id) .. (if isClient then ":client:" .. tostring(localPlayer and localPlayer.UserId or 0) else ":server")
 	if moduleCache[cacheKey] ~= nil then
 		return moduleCache[cacheKey]
 	end
@@ -3324,7 +3521,6 @@ requireModule = function(target, isClient, localPlayer)
 		error("Cyclic require detected for " .. target:GetFullName())
 	end
 	moduleLoading[cacheKey] = true
-	local st = INST_STATE[target]
 	local debugName = st.sourceFile or target:GetFullName()
 	local env = buildScriptEnv(target, isClient, localPlayer)
 	local src = if type(st.props.Source) == "string" then st.props.Source else tostring(st.props.Source or "")
@@ -3583,6 +3779,8 @@ local function spawnPlayer(spec)
 
 	-- Character model in Workspace
 	local char = createInstance("Model", Workspace, name)
+	char:SetAttribute("IsPlayerCharacter", true)
+	char:SetAttribute("AuthenticHumanoidRig", true)
 	local hrp = createInstance("Part", char, "HumanoidRootPart")
 	INST_STATE[hrp].props.Size = Vector3.new(2, 2, 1)
 	local hum = createInstance("Humanoid", char, "Humanoid")
@@ -3618,6 +3816,19 @@ local function removePlayer(uid)
 	end
 	INST_STATE[Players].PlayerRemoving:Fire(player)
 	tickFrames(3)
+	RT.disconnectPlayerSignals(player)
+	local clientSuffix = ":client:" .. tostring(uid)
+	local suffixLen = #clientSuffix
+	for k in pairs(moduleCache) do
+		if type(k) == "string" and #k >= suffixLen and string.sub(k, -suffixLen) == clientSuffix then
+			moduleCache[k] = nil
+		end
+	end
+	for k in pairs(moduleLoading) do
+		if type(k) == "string" and #k >= suffixLen and string.sub(k, -suffixLen) == clientSuffix then
+			moduleLoading[k] = nil
+		end
+	end
 	if player.Character then
 		player.Character:Destroy()
 	end
@@ -3709,6 +3920,600 @@ local function snapshotPlayerGuiTree()
 		end
 	end
 	return trees
+end
+
+function RT.hasNonEmptyPlayerGui(trees)
+	for _, pt in ipairs(trees) do
+		if type(pt.children) == "table" and #pt.children > 0 then
+			return true
+		end
+	end
+	return false
+end
+
+function RT.hasClientUiScriptsInPlace()
+	if #StarterGui:GetChildren() > 0 then
+		return true
+	end
+	local function scan(root)
+		for _, desc in ipairs(root:GetDescendants()) do
+			local st = INST_STATE[desc]
+			if st and (st.className == "LocalScript" or st.className == "ModuleScript") then
+				local src = tostring(st.props.Source or "")
+				if string.find(src, "ScreenGui", 1, true) or string.find(src, "PlayerGui", 1, true) then
+					return true
+				end
+			end
+		end
+		return false
+	end
+	return scan(StarterPlayerScripts) or scan(StarterGui)
+end
+
+RT.LIMB_NAME_SET = {
+	UpperTorso = true,
+	LowerTorso = true,
+	LeftUpperArm = true,
+	RightUpperArm = true,
+	LeftLowerArm = true,
+	RightLowerArm = true,
+	LeftHand = true,
+	RightHand = true,
+	LeftUpperLeg = true,
+	RightUpperLeg = true,
+	LeftLowerLeg = true,
+	RightLowerLeg = true,
+	LeftFoot = true,
+	RightFoot = true,
+	Torso = true,
+	["Left Arm"] = true,
+	["Right Arm"] = true,
+	["Left Leg"] = true,
+	["Right Leg"] = true,
+}
+
+function RT.nameLooksLikeFloorModel(name)
+	local low = string.lower(tostring(name or ""))
+	if string.find(low, "centerpiece", 1, true)
+		or string.find(low, "shrine", 1, true)
+		or string.find(low, "portal", 1, true)
+		or string.find(low, "dais", 1, true)
+		or string.find(low, "altar", 1, true)
+		or string.find(low, "cliff", 1, true)
+		or string.find(low, "brazier", 1, true)
+		or string.find(low, "lamp", 1, true)
+		or string.find(low, "tree", 1, true)
+		or string.find(low, "colonnade", 1, true)
+		or string.find(low, "npc", 1, true)
+		or string.find(low, "tower", 1, true)
+	then
+		return false
+	end
+	for _, kw in ipairs({
+		"deck",
+		"floor",
+		"baseplate",
+		"ground",
+		"courtyard",
+		"overlook",
+		"garden",
+		"plaza",
+		"platform",
+		"terrace",
+		"stage",
+		"stair",
+		"step",
+		"bridge",
+		"ramp",
+		"walkway",
+		"road",
+		"lane",
+		"path",
+		"slab",
+		"terrain",
+	}) do
+		if string.find(low, kw, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+function RT.isPartWideHorizontalFloor(part, entry)
+	local st = INST_STATE[part]
+	if not st or st.props.Anchored ~= true or st.props.CanCollide == false then
+		return false
+	end
+	local sx = entry.maxX - entry.minX
+	local sy = entry.maxY - entry.minY
+	local sz = entry.maxZ - entry.minZ
+	local low = string.lower(tostring(st.props.Name or ""))
+	if string.find(low, "coping", 1, true) or string.find(low, "curb", 1, true) or string.find(low, "trim", 1, true) then
+		return false
+	end
+	if string.find(low, "cliff", 1, true) or string.find(low, "wall", 1, true) or string.find(low, "roof", 1, true) then
+		return false
+	end
+	if sx >= 12 and sz >= 12 and sy <= 24 then
+		return true
+	end
+	if RT.nameLooksLikeFloorModel(st.props.Name) and sx >= 6 and sz >= 6 and sy <= 16 then
+		return true
+	end
+	return false
+end
+
+function RT.makeFloorSnapshotEntry(part, entry)
+	local st = INST_STATE[part]
+	local shape = st.props.Shape
+	local shapeName = if type(shape) == "table" and shape.Name then shape.Name else "Block"
+	local isCylDisc = (shapeName == "Cylinder") and (math.abs(entry.cf._r10) > 0.85)
+	local radius = if isCylDisc then math.max(entry.hy, entry.hz) else nil
+	return {
+		kind = "floor",
+		name = st.props.Name,
+		path = part:GetFullName(),
+		class_name = st.className,
+		min = { entry.minX, entry.minY, entry.minZ },
+		max = { entry.maxX, entry.maxY, entry.maxZ },
+		center = { (entry.minX + entry.maxX) * 0.5, (entry.minY + entry.maxY) * 0.5, (entry.minZ + entry.maxZ) * 0.5 },
+		size = { entry.maxX - entry.minX, entry.maxY - entry.minY, entry.maxZ - entry.minZ },
+		shape = shapeName,
+		is_cylinder_disc = isCylDisc,
+		radius = radius,
+		anchored = true,
+		can_collide = true,
+		is_floor = true,
+	}
+end
+
+function RT.isPromptWired(prompt)
+	local pst = INST_STATE[prompt]
+	if not pst then
+		return false
+	end
+	local direct = pst.Triggered and type(pst.Triggered._conns) == "table" and #pst.Triggered._conns > 0
+	local svcSig = INST_STATE[ProximityPromptService].PromptTriggered
+	local globalWired = svcSig and type(svcSig._conns) == "table" and #svcSig._conns > 0
+	return direct or globalWired
+end
+
+function RT.snapshotWorkspaceSpatial()
+	local items = {}
+	local activeCharSet = {}
+	for _, p in ipairs(Players:GetPlayers()) do
+		local ch = INST_STATE[p].props.Character
+		if ch then
+			activeCharSet[ch] = true
+		end
+	end
+
+	-- 1. Export all ProximityPrompts anywhere in Workspace
+	for _, desc in ipairs(Workspace:GetDescendants()) do
+		local dst = INST_STATE[desc]
+		if dst and dst.className == "ProximityPrompt" then
+			table.insert(items, {
+				kind = "prompt",
+				name = dst.props.Name,
+				path = desc:GetFullName(),
+				class_name = "ProximityPrompt",
+				prompt_enabled = dst.props.Enabled ~= false,
+				has_triggered_listener = RT.isPromptWired(desc),
+			})
+		end
+	end
+
+	-- 2. Walk Workspace container Folders to inspect top-level Models & standalone BaseParts
+	local function visitContainer(container)
+		local cst = INST_STATE[container]
+		if not cst then
+			return
+		end
+		for _, child in ipairs(cst.children) do
+			local st = INST_STATE[child]
+			if not st or st.destroyed then
+				continue
+			end
+			if st.className == "Folder" then
+				visitContainer(child)
+			elseif st.className == "Model" then
+				local isPlayerChar = activeCharSet[child] == true or child:GetAttribute("IsPlayerCharacter") == true
+				local hum = child:FindFirstChildOfClass("Humanoid")
+				local hasHum = hum ~= nil
+				local hasHumDesc = false
+				local limbNames = {}
+				local limbCount = 0
+				local minX, minY, minZ = math.huge, math.huge, math.huge
+				local maxX, maxY, maxZ = -math.huge, -math.huge, -math.huge
+				local partCount = 0
+				local anyAnchored = false
+				local anyCollide = false
+				local minTrans = 1.0
+				local floorParts = {}
+				local hasWideFloorPart = false
+
+				for _, desc in ipairs(child:GetDescendants()) do
+					local dst = INST_STATE[desc]
+					if not dst then
+						continue
+					end
+					if dst.className == "HumanoidDescription" then
+						hasHumDesc = true
+					elseif isBasePartClass(dst.className) then
+						syncSpatialPart(desc)
+						local entry = SPATIAL_PARTS[desc]
+						if entry then
+							partCount += 1
+							minX = math.min(minX, entry.minX)
+							minY = math.min(minY, entry.minY)
+							minZ = math.min(minZ, entry.minZ)
+							maxX = math.max(maxX, entry.maxX)
+							maxY = math.max(maxY, entry.maxY)
+							maxZ = math.max(maxZ, entry.maxZ)
+							if dst.props.Anchored == true then
+								anyAnchored = true
+							end
+							if dst.props.CanCollide ~= false then
+								anyCollide = true
+							end
+							local tr = tonumber(dst.props.Transparency) or 0
+							if tr < minTrans then
+								minTrans = tr
+							end
+							if RT.LIMB_NAME_SET[dst.props.Name] and not limbNames[dst.props.Name] then
+								limbNames[dst.props.Name] = true
+								limbCount += 1
+							end
+							if not hasHum and RT.isPartWideHorizontalFloor(desc, entry) then
+								hasWideFloorPart = true
+								table.insert(floorParts, { part = desc, entry = entry })
+							end
+						end
+					end
+				end
+
+				if partCount == 0 then
+					continue
+				end
+
+				local modelIsFloor = (not hasHum) and (not isPlayerChar) and (RT.nameLooksLikeFloorModel(st.props.Name) and hasWideFloorPart)
+				if modelIsFloor then
+					for _, fp in ipairs(floorParts) do
+						table.insert(items, RT.makeFloorSnapshotEntry(fp.part, fp.entry))
+					end
+				else
+					local authRig = child:GetAttribute("AuthenticHumanoidRig") == true or hasHumDesc
+					table.insert(items, {
+						kind = "model",
+						name = st.props.Name,
+						path = child:GetFullName(),
+						class_name = "Model",
+						min = { minX, minY, minZ },
+						max = { maxX, maxY, maxZ },
+						center = { (minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5 },
+						size = { maxX - minX, maxY - minY, maxZ - minZ },
+						shape = "Block",
+						anchored = anyAnchored,
+						can_collide = anyCollide,
+						transparency = minTrans,
+						allow_floating = child:GetAttribute("AllowFloating") == true,
+						allow_overhang = child:GetAttribute("AllowOverhang") == true,
+						allow_overlap = child:GetAttribute("AllowOverlap") == true,
+						is_floor = false,
+						is_player_character = isPlayerChar,
+						has_humanoid = hasHum,
+						authentic_humanoid_rig = authRig,
+						has_humanoid_description = hasHumDesc,
+						limb_part_count = limbCount,
+					})
+				end
+			elseif isBasePartClass(st.className) then
+				syncSpatialPart(child)
+				local entry = SPATIAL_PARTS[child]
+				if entry then
+					if RT.isPartWideHorizontalFloor(child, entry) then
+						table.insert(items, RT.makeFloorSnapshotEntry(child, entry))
+					else
+						local shape = st.props.Shape
+						local shapeName = if type(shape) == "table" and shape.Name then shape.Name else "Block"
+						local isCylDisc = (shapeName == "Cylinder") and (math.abs(entry.cf._r10) > 0.85)
+						table.insert(items, {
+							kind = "part",
+							name = st.props.Name,
+							path = child:GetFullName(),
+							class_name = st.className,
+							min = { entry.minX, entry.minY, entry.minZ },
+							max = { entry.maxX, entry.maxY, entry.maxZ },
+							center = { (entry.minX + entry.maxX) * 0.5, (entry.minY + entry.maxY) * 0.5, (entry.minZ + entry.maxZ) * 0.5 },
+							size = { entry.maxX - entry.minX, entry.maxY - entry.minY, entry.maxZ - entry.minZ },
+							shape = shapeName,
+							is_cylinder_disc = isCylDisc,
+							anchored = st.props.Anchored == true,
+							can_collide = st.props.CanCollide ~= false,
+							transparency = tonumber(st.props.Transparency) or 0,
+							allow_floating = child:GetAttribute("AllowFloating") == true,
+							allow_overhang = child:GetAttribute("AllowOverhang") == true,
+							allow_overlap = child:GetAttribute("AllowOverlap") == true,
+							is_floor = false,
+							is_player_character = false,
+							has_humanoid = false,
+							authentic_humanoid_rig = false,
+							has_humanoid_description = false,
+							limb_part_count = 0,
+						})
+					end
+				end
+			end
+		end
+	end
+
+	visitContainer(Workspace)
+	return items
+end
+
+function RT.isCandidateHudNavButton(inst)
+	local st = INST_STATE[inst]
+	if not st or (st.className ~= "TextButton" and st.className ~= "ImageButton") then
+		return false
+	end
+	local name = tostring(st.props.Name or "")
+	local low = string.lower(name)
+	-- Skip close/cancel and currency/inventory-mutating action buttons during automatic nav sweep
+	for _, skipKw in ipairs({
+		"close",
+		"cancel",
+		"roll",
+		"reroll",
+		"buy",
+		"purchase",
+		"sell",
+		"delete",
+		"reset",
+		"confirm",
+		"equip",
+		"upgrade",
+		"hatch",
+		"claim",
+		"redeem",
+		"robux",
+	}) do
+		if string.find(low, skipKw, 1, true) then
+			return false
+		end
+	end
+	for _, kw in ipairs({
+		"pill",
+		"tile",
+		"dock",
+		"nav",
+		"menu",
+		"modal",
+		"store",
+		"summon",
+		"units",
+		"shop",
+		"traits",
+		"quests",
+		"codes",
+		"battlepass",
+		"profile",
+		"arsenal",
+		"inventory",
+		"items",
+		"events",
+		"areas",
+		"trade",
+		"guilds",
+		"wiki",
+		"guide",
+		"settings",
+		"play",
+		"open",
+		"tab",
+	}) do
+		if string.find(low, kw, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+function RT.snapshotGuiVisibility(pg)
+	local vis = {}
+	if not pg then
+		return vis
+	end
+	for _, desc in ipairs(pg:GetDescendants()) do
+		local st = INST_STATE[desc]
+		if st then
+			if st.className == "ScreenGui" then
+				vis[desc] = st.props.Enabled ~= false
+			elseif st.className == "Frame" or st.className == "ScrollingFrame" or st.className == "CanvasGroup" then
+				vis[desc] = st.props.Visible ~= false
+			end
+		end
+	end
+	return vis
+end
+
+function RT.collectNewlyOpenedModals(pg, beforeVis, modalsOpenedSet, modalsOpenedList)
+	if not pg then
+		return 0
+	end
+	local openedNow = 0
+	for _, desc in ipairs(pg:GetDescendants()) do
+		local st = INST_STATE[desc]
+		if st then
+			local isNowVisible = false
+			if st.className == "ScreenGui" then
+				isNowVisible = (st.props.Enabled ~= false)
+			elseif st.className == "Frame" or st.className == "ScrollingFrame" or st.className == "CanvasGroup" then
+				isNowVisible = (st.props.Visible ~= false)
+			else
+				continue
+			end
+			local wasVisible = beforeVis[desc]
+			if isNowVisible and (wasVisible == false or wasVisible == nil) then
+				local label = st.props.Name
+				if not modalsOpenedSet[label] then
+					modalsOpenedSet[label] = true
+					table.insert(modalsOpenedList, label)
+					openedNow += 1
+				end
+			end
+		end
+	end
+	return openedNow
+end
+
+function RT.runInteractiveAudit(player, activeClickAndTrigger)
+	local hasClientUi = RT.hasClientUiScriptsInPlace()
+	local pg = player and player:FindFirstChild("PlayerGui")
+	local guiTreeNow = snapshotPlayerGuiTree()
+	local hasGuiNow = RT.hasNonEmptyPlayerGui(guiTreeNow)
+
+	local buttonsDiscovered = 0
+	local buttonsClicked = 0
+	local buttonsWired = 0
+	local failedButtons = {}
+	local modalsOpenedSet = {}
+	local modalsOpenedList = {}
+	local hotkeysTested = {}
+	local promptsFound = 0
+	local promptsWired = 0
+	local unwiredPrompts = {}
+
+	-- 1. Inspect & click HUD navigation / modal buttons
+	if pg then
+		local candidates = {}
+		for _, desc in ipairs(pg:GetDescendants()) do
+			if RT.isCandidateHudNavButton(desc) then
+				table.insert(candidates, desc)
+			end
+		end
+		buttonsDiscovered = #candidates
+		for idx = 1, math.min(#candidates, 32) do
+			local btn = candidates[idx]
+			local st = INST_STATE[btn]
+			local hasAct = st.Activated and #st.Activated._conns > 0
+			local hasClick = st.MouseButton1Click and #st.MouseButton1Click._conns > 0
+			local hasDown = st.MouseButton1Down and #st.MouseButton1Down._conns > 0
+			if hasAct or hasClick or hasDown then
+				buttonsWired += 1
+			end
+			if activeClickAndTrigger then
+				local beforeVis = RT.snapshotGuiVisibility(pg)
+				local errBefore = #consoleErrors
+				buttonsClicked += 1
+				if hasAct then
+					st.Activated:Fire()
+				elseif hasClick then
+					st.MouseButton1Click:Fire()
+				else
+					if st.MouseButton1Down then
+						st.MouseButton1Down:Fire()
+					end
+					if st.MouseButton1Click then
+						st.MouseButton1Click:Fire()
+					end
+					if st.Activated then
+						st.Activated:Fire()
+					end
+					if st.MouseButton1Up then
+						st.MouseButton1Up:Fire()
+					end
+				end
+				tickFrames(2)
+				RT.collectNewlyOpenedModals(pg, beforeVis, modalsOpenedSet, modalsOpenedList)
+				if #consoleErrors > errBefore then
+					table.insert(failedButtons, btn:GetFullName())
+				end
+			end
+		end
+	end
+
+	-- 2. Probe standard HUD modal hotkeys if UserInputService.InputBegan is bound
+	if activeClickAndTrigger and pg and #INST_STATE[UserInputService].InputBegan._conns > 0 then
+		for _, keyName in ipairs({ "F", "H", "U", "T", "G", "C", "B" }) do
+			local kc = Enum.KeyCode[keyName]
+			if kc then
+				local beforeVis = RT.snapshotGuiVisibility(pg)
+				local errBefore = #consoleErrors
+				table.insert(hotkeysTested, keyName)
+				local inputDown = tagType({
+					UserInputType = Enum.UserInputType.Keyboard,
+					KeyCode = kc,
+					UserInputState = Enum.UserInputState.Begin,
+				}, "InputObject")
+				local inputUp = tagType({
+					UserInputType = Enum.UserInputType.Keyboard,
+					KeyCode = kc,
+					UserInputState = Enum.UserInputState.End,
+				}, "InputObject")
+				INST_STATE[UserInputService].InputBegan:Fire(inputDown, false)
+				tickFrames(2)
+				INST_STATE[UserInputService].InputEnded:Fire(inputUp, false)
+				tickFrames(1)
+				RT.collectNewlyOpenedModals(pg, beforeVis, modalsOpenedSet, modalsOpenedList)
+				if #consoleErrors > errBefore then
+					table.insert(failedButtons, "Hotkey:" .. keyName)
+				end
+			end
+		end
+	end
+
+	-- 3. Discover and exercise ALL enabled ProximityPrompts in Workspace
+	for _, desc in ipairs(Workspace:GetDescendants()) do
+		local pst = INST_STATE[desc]
+		if pst and pst.className == "ProximityPrompt" and pst.props.Enabled ~= false then
+			promptsFound += 1
+			if RT.isPromptWired(desc) then
+				promptsWired += 1
+				if activeClickAndTrigger and player then
+					local beforeVis = RT.snapshotGuiVisibility(pg)
+					local errBefore = #consoleErrors
+					if pst.Triggered then
+						pst.Triggered:Fire(player)
+					end
+					INST_STATE[ProximityPromptService].PromptTriggered:Fire(desc, player)
+					if pst.TriggerEnded then
+						pst.TriggerEnded:Fire(player)
+					end
+					tickFrames(2)
+					RT.collectNewlyOpenedModals(pg, beforeVis, modalsOpenedSet, modalsOpenedList)
+					if #consoleErrors > errBefore then
+						table.insert(failedButtons, "Prompt:" .. desc:GetFullName())
+					end
+				end
+			else
+				table.insert(unwiredPrompts, desc:GetFullName())
+			end
+		end
+	end
+
+	local missingGui = hasClientUi and (not hasGuiNow)
+	local deadButtons = activeClickAndTrigger and (buttonsDiscovered > 0) and (buttonsWired == 0)
+	local ok = (#unwiredPrompts == 0)
+		and (#failedButtons == 0)
+		and (not missingGui)
+		and (not deadButtons)
+		and (#consoleErrors == 0)
+
+	return {
+		has_client_ui_scripts = hasClientUi,
+		pre_rejoin_has_gui = hasGuiNow,
+		post_rejoin_has_gui = hasGuiNow,
+		buttons_discovered = buttonsDiscovered,
+		buttons_clicked = buttonsClicked,
+		buttons_wired = buttonsWired,
+		failed_buttons = failedButtons,
+		modals_opened = modalsOpenedList,
+		hotkeys_tested = hotkeysTested,
+		prompts_found = promptsFound,
+		prompts_wired = promptsWired,
+		unwired_prompts = unwiredPrompts,
+		passed = ok,
+	}
 end
 
 local function resolveInstancePath(rawPath, startInst)
@@ -4529,6 +5334,32 @@ local function executeStep(idx, step)
 			value = resVal,
 			error = errMsg,
 		})
+	elseif op == "interactive_audit" then
+		local pid = tonumber(step.player_id) or 1001
+		local player = activePlayersById[pid] or Players:GetPlayers()[1]
+		local aName = tostring(step.name or "interactive_audit")
+		local auditRes = RT.runInteractiveAudit(player, true)
+		ok = auditRes.passed == true
+		resVal = auditRes
+		if not ok then
+			if #auditRes.unwired_prompts > 0 then
+				errMsg = "Unwired ProximityPrompt(s): " .. table.concat(auditRes.unwired_prompts, ", ")
+			elseif auditRes.has_client_ui_scripts and not auditRes.pre_rejoin_has_gui then
+				errMsg = "PlayerGui is empty despite client UI scripts"
+			elseif #auditRes.failed_buttons > 0 then
+				errMsg = "Interactive UI/hotkey/prompt error(s): " .. table.concat(auditRes.failed_buttons, ", ")
+			elseif auditRes.buttons_discovered > 0 and auditRes.buttons_wired == 0 then
+				errMsg = "HUD buttons found but 0 buttons have Activated/MouseButton1Click listeners"
+			else
+				errMsg = "Interactive audit failed with console errors"
+			end
+		end
+		table.insert(assertionResults, {
+			name = aName,
+			passed = ok,
+			value = resVal,
+			error = errMsg,
+		})
 	else
 		ok = false
 		errMsg = "Unknown journey op: " .. op
@@ -4579,6 +5410,7 @@ end
 
 -- 3. Execute explicit journey OR default auto-journey (bounded by MAX_JOURNEY_STEPS = 200)
 local isAutoJourney = (inputData.auto_journey == true) or (type(inputData.journey) ~= "table")
+local interactiveAudit = nil
 
 if isAutoJourney then
 	local primaryPid = tonumber(playerSpecs[1].user_id) or 1001
@@ -4598,6 +5430,50 @@ if isAutoJourney then
 			result = mvRes,
 			error = mvErr,
 		})
+	end
+
+	-- Step A0: Automatic Interactive UI, Hotkey & ProximityPrompt Audit (before rejoin)
+	if primaryPlayer then
+		local tUi = os.clock()
+		interactiveAudit = RT.runInteractiveAudit(primaryPlayer, true)
+		local uiErr = nil
+		if not interactiveAudit.passed then
+			if #interactiveAudit.unwired_prompts > 0 then
+				uiErr = "Unwired ProximityPrompt(s): " .. table.concat(interactiveAudit.unwired_prompts, ", ")
+			elseif interactiveAudit.has_client_ui_scripts and not interactiveAudit.pre_rejoin_has_gui then
+				uiErr = "PlayerGui is empty despite client UI scripts"
+			elseif #interactiveAudit.failed_buttons > 0 then
+				uiErr = "Interactive button/hotkey/prompt error(s): " .. table.concat(interactiveAudit.failed_buttons, ", ")
+			elseif interactiveAudit.buttons_discovered > 0 and interactiveAudit.buttons_wired == 0 then
+				uiErr = "HUD buttons found but 0 buttons have Activated/MouseButton1Click listeners"
+			else
+				uiErr = "Interactive UI/prompt audit failed with console errors"
+			end
+		end
+		table.insert(stepResults, {
+			index = #stepResults,
+			op = "auto_interactive_ui",
+			passed = interactiveAudit.passed == true,
+			duration_ms = math.max(0, math.round((os.clock() - tUi) * 1000)),
+			result = interactiveAudit,
+			error = uiErr,
+		})
+		if interactiveAudit.has_client_ui_scripts and not interactiveAudit.pre_rejoin_has_gui then
+			table.insert(assertionResults, {
+				name = "interactive_ui_presence",
+				passed = false,
+				value = interactiveAudit,
+				error = "PlayerGui is empty before rejoin despite client UI scripts",
+			})
+		end
+		if #interactiveAudit.unwired_prompts > 0 then
+			table.insert(assertionResults, {
+				name = "proximity_prompts_wired",
+				passed = false,
+				value = interactiveAudit.unwired_prompts,
+				error = "Unwired ProximityPrompt(s): " .. table.concat(interactiveAudit.unwired_prompts, ", "),
+			})
+		end
 	end
 
 	-- Step A: ProcessReceipt idempotency check if ProcessReceipt is registered
@@ -4711,11 +5587,34 @@ end
 
 -- 4. Build final structured report
 local guiTrees = snapshotPlayerGuiTree()
-local hasGui = false
-for _, pt in ipairs(guiTrees) do
-	if type(pt.children) == "table" and #pt.children > 0 then
-		hasGui = true
-		break
+local hasGui = RT.hasNonEmptyPlayerGui(guiTrees)
+local hasClientUi = RT.hasClientUiScriptsInPlace()
+local workspaceSpatial = RT.snapshotWorkspaceSpatial()
+
+if interactiveAudit == nil then
+	local primaryPid = tonumber(playerSpecs[1].user_id) or 1001
+	local primaryPlayer = activePlayersById[primaryPid] or Players:GetPlayers()[1]
+	interactiveAudit = RT.runInteractiveAudit(primaryPlayer, false)
+	if #interactiveAudit.unwired_prompts > 0 then
+		table.insert(assertionResults, {
+			name = "proximity_prompts_wired",
+			passed = false,
+			value = interactiveAudit.unwired_prompts,
+			error = "Unwired ProximityPrompt(s): " .. table.concat(interactiveAudit.unwired_prompts, ", "),
+		})
+	end
+else
+	interactiveAudit.post_rejoin_has_gui = hasGui
+	if hasClientUi and not hasGui then
+		interactiveAudit.passed = false
+		table.insert(assertionResults, {
+			name = "rejoin_hud_rendered",
+			passed = false,
+			value = { pre_rejoin_has_gui = interactiveAudit.pre_rejoin_has_gui, post_rejoin_has_gui = hasGui },
+			error = "PlayerGui is empty after rejoin despite client UI scripts",
+		})
+	elseif #consoleErrors > 0 then
+		interactiveAudit.passed = false
 	end
 end
 
@@ -4734,14 +5633,15 @@ for _, a in ipairs(assertionResults) do
 	end
 end
 
-local passed = (#consoleErrors == 0) and allStepsPassed and allAssertionsPassed
+local passed = (#consoleErrors == 0) and allStepsPassed and allAssertionsPassed and (interactiveAudit.passed == true)
 
 local moveTested = (movePlayerCount > 0) or (humanoidMoveToCount > 0)
 local movePassed = moveTested and moveAllPassed and (#consoleErrors == 0)
 local actTested = (remotesFiredCount > 0) or (#receiptsProcessed > 0) or (#stepResults > 0)
 local actPassed = actTested and allStepsPassed and (#consoleErrors == 0)
-local hudTested = hasGui or (#collectScripts(StarterGui, "LocalScript") > 0) or (#StarterGui:GetChildren() > 0)
-local hudPassed = hudTested and (#consoleErrors == 0)
+local hudTested = hasGui or hasClientUi or (#collectScripts(StarterGui, "LocalScript") > 0) or (#StarterGui:GetChildren() > 0)
+local hudRenderedBoth = hasGui and (if isAutoJourney and hasClientUi then interactiveAudit.pre_rejoin_has_gui == true else true)
+local hudPassed = hudTested and hudRenderedBoth and (#consoleErrors == 0) and (#interactiveAudit.failed_buttons == 0)
 
 local report = {
 	ok = true,
@@ -4757,6 +5657,7 @@ local report = {
 		warnings = consoleWarnings,
 	},
 	telemetry_events = telemetryEvents,
+	interactive_audit = interactiveAudit,
 	state_snapshot = {
 		leaderstats = snapshotLeaderstats(),
 		datastores = snapshotDataStores(),
@@ -4765,6 +5666,7 @@ local report = {
 		player_gui_tree = guiTrees,
 		telemetry_events = telemetryEvents,
 		http_requests = httpMockLog,
+		workspace_spatial = workspaceSpatial,
 	},
 	core_loop = {
 		move = {
@@ -4784,7 +5686,9 @@ local report = {
 		hud = {
 			status = if not hudTested
 				then "not tested"
-				elseif hudPassed then "rendered" else "errors during render",
+				elseif hudPassed then "rendered"
+				elseif not hudRenderedBoth then "empty PlayerGui"
+				else "errors during render",
 			tested = hudTested,
 			passed = hudPassed,
 		},

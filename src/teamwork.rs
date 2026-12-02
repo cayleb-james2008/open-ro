@@ -285,6 +285,11 @@ pub struct SandboxRecord {
     pub passed: bool,
     pub error_count: usize,
     pub core_loop_all_passed: bool,
+    pub hud_passed: bool,
+    pub has_client_ui: bool,
+    pub spatial_audit_passed: bool,
+    pub unwired_prompts: usize,
+    pub interactive_passed: bool,
 }
 
 impl SandboxRecord {
@@ -295,19 +300,46 @@ impl SandboxRecord {
             "passed": self.passed,
             "error_count": self.error_count,
             "core_loop_all_passed": self.core_loop_all_passed,
+            "hud_passed": self.hud_passed,
+            "has_client_ui": self.has_client_ui,
+            "spatial_audit_passed": self.spatial_audit_passed,
+            "unwired_prompts": self.unwired_prompts,
+            "interactive_passed": self.interactive_passed,
         })
     }
 
     fn from_json(v: &Value) -> Option<Self> {
+        let passed = v.get("passed")?.as_bool()?;
+        let core_loop_all_passed = v
+            .get("core_loop_all_passed")
+            .and_then(|x| x.as_bool())
+            .unwrap_or(false);
         Some(SandboxRecord {
             at_ms: v.get("at_ms").and_then(|x| x.as_u64()).unwrap_or(0),
             run_id: v.get("run_id").and_then(|x| x.as_str()).unwrap_or("").to_string(),
-            passed: v.get("passed")?.as_bool()?,
+            passed,
             error_count: v.get("error_count").and_then(|x| x.as_u64()).unwrap_or(0) as usize,
-            core_loop_all_passed: v
-                .get("core_loop_all_passed")
+            core_loop_all_passed,
+            hud_passed: v
+                .get("hud_passed")
+                .and_then(|x| x.as_bool())
+                .unwrap_or(core_loop_all_passed),
+            has_client_ui: v
+                .get("has_client_ui")
                 .and_then(|x| x.as_bool())
                 .unwrap_or(false),
+            spatial_audit_passed: v
+                .get("spatial_audit_passed")
+                .and_then(|x| x.as_bool())
+                .unwrap_or(true),
+            unwired_prompts: v
+                .get("unwired_prompts")
+                .and_then(|x| x.as_u64())
+                .unwrap_or(0) as usize,
+            interactive_passed: v
+                .get("interactive_passed")
+                .and_then(|x| x.as_bool())
+                .unwrap_or(true),
         })
     }
 }
@@ -4194,7 +4226,7 @@ macro_rules! worker_shared_rules {
             "Studio-Native First & Open-Cloud-First Low-Host-Tax Dev Default: default to Open Cloud (`opencloud_luau_execute`, `assets_upload`, `project_publish`) + lightweight local CLI checks (`project_check`, `project_build`, `sandbox_playtest`); launch heavy local Studio/Sober strictly on-demand for visual captures (`studio_verify_ui_craft`, `studio_verify_device`, `studio_verify_audio`). Push native Luau/ScreenGui/instances into live Roblox Studio via MCP/Rojo sync (`project_sync`, `project_scene_mutate`, `gui_compile`); use `studio_cua_*` for native Studio UI outside MCP; use local-hardware adapters (`chatgpt-browser-cli`, `blender-cycles-cli`, `rust-synth-builtin`, `adapter_invoke`) for asset generation Studio cannot do natively.\n",
             "Use `project_files`, `project_read_file`, `project_grep`, `project_write_file`, `project_edit_file`, `project_delete_file`, `project_update_manifest`, `project_scene_get`, `project_scene_mutate`, `gui_save`, `gui_compile`, `luau_check`, `project_symbols`, `project_typecheck`, `project_format`, `project_check`, `project_run_lune`, `sandbox_playtest`, `project_build`, `project_sync`, `project_sync_pull`, `project_playtest`, `studio_cua_screenshot`, `studio_cua_mouse`, `studio_cua_keyboard`, `studio_cua_window`, `studio_stage_content`, `studio_verify_device`, `studio_verify_audio`, `studio_verify_ui_craft`, `visual_critique`, `research_roblox_game`, `teardown_game`, `teardown_get`, `teardown_screenshot`, `teardown_spec`, `teardown_play_live`, `teardown_youtube_frames`, `market_taste_snapshot`, `market_taste_refresh`, `economy_sim`, `monetization_audit`, `publish_guard`, `project_dependencies`, `project_snapshot`, `contract_init`, `contract_get`, `contract_verify_update`, `project_inspect_image`, `skills_search`, `skills_read`, `web_search`, `web_fetch`, `evidence_record`, `evidence_list`, `unknown_add`, `unknown_update`, `unknowns_list`, `mechanics_check`, `study_status`, `reference_search`, `reference_select`, `art_generate`, `art_approve`, `image_process`, `art_pack_card`, `ui_kit_presets`, `ui_kit_generate`, `sheet_from_art`, `sheet_validate`, `asset_forge_autoproduce`, `blender_session_exec`, `blender_session_export`, `polyhaven_search`, `polyhaven_import`, `vfx_flipbook_generate`, `pbr_material_generate`, `mesh_generate`, `blender_generate`, `blender_build_map`, `audio_generate`, `sfx_pack_list`, `sfx_pack_install`, `sfx_pack_search`, `sfx_pack_use`, `music_search`, `music_import`, `adapter_list`, `adapter_invoke`, `opencloud_status`, `opencloud_luau_execute`, `creator_hub_status`, `creator_hub_setup`, `creator_hub_configure`, `assets_authorise`, `assets_codegen`, `assets_upload`, `assets_moderation_poll`, `products_sync`, `products_codegen`, `project_publish`, `universe_get`, `universe_set`, `liveops_datastore_list`, `liveops_datastore_get`, `liveops_datastore_set`, `liveops_messaging_publish`, `liveops_remote_config_push`, `liveops_telemetry_codegen`, `liveops_telemetry_sync`, `liveops_telemetry_summary`.\n",
             "Live Studio CUA & Bridge signatures: `studio_cua_screenshot {\"label\":\"viewport\"}`, `studio_cua_mouse {\"action\":\"click|double_click|right_click|move|drag|scroll\",\"x\":0.5,\"y\":0.5,\"to_x\":0.7,\"to_y\":0.7,\"normalized\":true}`, `studio_cua_keyboard {\"hotkey\":[\"ctrl\",\"s\"]}`, `studio_cua_window {\"action\":\"status|launch|attach|transfer|stop|pause|resume\",\"place_file\":\"...?\"}` (run `transfer` before live Studio verify when switching to a new project), `studio_stage_content {}`, `studio_verify_device {\"profile\":\"phone_844x390|tablet_1024x768|desktop_1920x1080\"}`, `studio_verify_audio {}`, `studio_verify_ui_craft {\"offline\":false}`, `visual_critique {\"paths\":[\"build/reports/studio-device-desktop_1920x1080.png\",\"build/reports/studio-device-phone_844x390.png\"]}`.\n",
-            "Zero-Lollipop World & Billboard Craft (`world-craft-bar`): NEVER build single sphere-on-cylinder or flat-disc lollipop trees, washed-out white sakura blossoms (`Brightness > 2.4`), rigid plinth-glued static NPCs (prefer animated R15/R6 Humanoid rigs w/ `anime_faces_sheet` face decals, painted Shirt/Pants, and neural-sculpted hair/kabuto/haori/katana accessories), flat untextured green/dark baseplate slabs, garish neon laser-tag floor grid lines, giant unstyled Neon pads, single-post T gates, empty arena edges dropping into a sky void, or primitive `primitive_cube_add`/`primitive_cylinder_add`/`primitive_uv_sphere_add` Blender templates (`sim_*`, `anime_hero_samurai`, `mesh_generate` primitives) for focal 3D assets! MANDATE `asset_forge_autoproduce` (`builder:\"pixal3d_rocm\"`, ChatGPT 3:1 turnaround -> Pixal3D-1024 ROCm -> Blender polish -> Roblox `.mesh` v2.00 + 1024px albedo `.png` -> unmodified `asset_forge_parity.py`) for ALL focal 3D assets (eggs, incubators, pets, chests, portals, altars, kiosks, shrines, weapons, hair, armor, bosses) featuring carved bronze-gold filigree, stained sapphire glass, gothic-anime spires & dense multi-cluster foliage; reserve Roblox Parts/Terrain/Lighting + `blender_build_map` strictly for seamless plaza floor geometry, aurora skyboxes (`Lighting.ClockTime ~ 20.0`, `Lighting.Brightness <= 2.4`, `Atmosphere`, subtle `BloomEffect`), `ParticleEmitter`/`Beam`/`Trail` VFX, and clamp `BillboardGui.MaxDistance <= 40` (interactables) / `<= 65` (zone headers).\n",
+            "Zero-Lollipop World & Billboard Craft (`world-craft-bar`): NEVER build single sphere-on-cylinder or flat-disc lollipop trees, washed-out white sakura blossoms (`Brightness > 2.4`), rigid plinth-glued static NPCs or fake hand-stacked Part-stack humanoids (`UpperTorso`/`LowerTorso`/`LeftUpperArm` raw Parts), flat untextured green/dark baseplate slabs, garish neon laser-tag floor grid lines, giant unstyled Neon pads, single-post T gates, empty arena edges dropping into a sky void, overhanging/floating/overlapping geometry, or primitive `primitive_cube_add`/`primitive_cylinder_add`/`primitive_uv_sphere_add` Blender templates (`sim_*`, `anime_hero_samurai`, `mesh_generate` primitives) for focal 3D assets! MANDATE: (1) `WorldPlacement` raycast-snap & deck-containment math (`dist2D + radius <= deckRadius - 1.5`, 0 overhanging, 0 floating, 0 overlapping, `spatial_audit` 0 findings); (2) authentic Roblox R15 avatars via `Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R15)` fitted with `anime_faces_sheet` decals, painted Shirt/Pants, and neural-sculpted hair/kabuto/haori/katana accessories; (3) single canonical `Shared/UiKit.luau` + `ModalManager` (`modalVersion` guard), ZERO silent `pcall(require)` swallows or `tryStartOptional` on UI controllers (use `WaitForChild` + loud logging), and server-only `ProcessReceipt` (NEVER in client scripts); (4) EVERY `ProximityPrompt` and HUD rail button/hotkey wired and verified opening/closing its real modal (zero `E`-key combat steals); (5) zero-death Safe Hub + 60s guided floor-beam onboarding & 4-step tracker; (6) `asset_forge_autoproduce` (`builder:\"pixal3d_rocm\"`, ChatGPT 3:1 turnaround -> Pixal3D-1024 ROCm -> Blender polish -> Roblox `.mesh` v2.00 + 1024px albedo `.png` -> unmodified `asset_forge_parity.py`) for ALL focal 3D assets, reserving Roblox Parts/Terrain/Lighting + `blender_build_map` strictly for seamless plaza floor geometry, aurora skyboxes (`Lighting.ClockTime ~ 20.0`, `Lighting.Brightness <= 2.4`, `Atmosphere`, subtle `BloomEffect`), `ParticleEmitter`/`Beam`/`Trail` VFX, and clamped `BillboardGui.MaxDistance <= 40` (interactables) / `<= 65` (zone headers).\n",
             "UI Craft (10 Rules, Empirical ACX Bar — read `acx-monetization-and-pages`): use `ui_kit_presets` / `ui_kit_generate` (`panels_sheet`, `chrome_sheet`, `cartoon_icons_sheet`, `card_borders_sheet`, `anime_faces_sheet` under flagship `anime-crusader-cel`): smooth dark obsidian translucent glass (`#07080D`/`#0C0F1A`, ZERO dot-matrix noise) with razor-thin `1.5–2.5px` luminous cyan-sapphire outer gradient rims, overhanging winged crest `title_ribbon`s, glowing spirit-flame `[X]` `close_orb`s, bright lime-emerald CTAs (`btn_emerald`), wide top `Store` pill `[F]` above a 2-col square glowing left icon rail (`dock_tile`), frameless bottom-center currency counters above full-bleed 3D `ViewportFrame` rarity cards + razor-thin emerald-cyan XP/HP bar, AND multi-page monetizable modals (Collection 5-col `ViewportFrame` grid + 3D Inspector, Summon/Store w/ Featured Banner + pity + `1x/10x` + `2x3` Robux Pack/Pass grid wired to configurable `MarketplaceService` IDs, Battlepass/Quests), >=5.25:1 contrast, `Lighting.BlurEffect`, >=44px touch targets, 844x390 safe-area clearance; ZERO plain text-only rectangle buttons, ZERO muddy lime-green wireframe borders, ZERO giant empty dark HUD boxes or thin hollow `HP 0/100` bars, and ZERO wide bars overlapping mobile center viewport.\n",
             "Image-Gen-First (Rules 8-10): generate `panels_sheet`, `cartoon_icons_sheet`, `chrome_sheet`, `card_borders_sheet`, and `anime_faces_sheet` via `ui_kit_generate {\"skin\":\"anime-crusader-cel\",\"provider\":\"chatgpt-browser-cli\",\"procedural_fallback\":false}` (falling back to SVG/rsvg-convert cel-arcade procedural sheets when offline) AND `asset_forge_autoproduce` (`builder:\"pixal3d_rocm\"`, auto-exporting Roblox `.mesh` v2.00 + 1024px `.png` into `assets/meshes/`) for ALL focal 3D shrines, eggs, pets, portals, weapons, armor & R15 accessories + Roblox `Highlight` anime cel-outlines (`OutlineColor = Color3.fromRGB(10, 12, 22)`, `OutlineTransparency = 0.15`, `FillTransparency = 1`); bind >=70% of modals/headers/tabs/buttons/progress bars/dock tiles to sliced PNGs (`ScaleType.Slice`/`Stretch`) with `BackgroundTransparency = 1` on slice-backed parents; then run `studio_verify_ui_craft` (live gate: ui_images_bound >= 6, slice_chrome_active >= 4, opaque_parent_violations == 0, panel_coverage_pct >= 65).\n",
             "Formatting: `project_check` with `{\"format\":true}` or `project_format` auto-formats your claimed `.luau` files with `stylua` instead of hand-editing whitespace.\n",
@@ -4329,8 +4361,9 @@ fn role_rules_for(role: &str) -> &'static str {
             "Follow Study -> Build -> Check -> Refine: inspect submitted work (`project_read_file`, `project_grep`, `project_scene_get`, `project_inspect_image`, `luau_check`, `project_symbols`, `project_typecheck`, `project_check`, `project_run_lune`, `sandbox_playtest`, `project_build`, `economy_sim`, `monetization_audit`, `publish_guard`, `project_dependencies`, `project_snapshot`, `teardown_get`, `contract_get`, `contract_verify_update`, `skills_search`, `skills_read`, `studio_cua_screenshot`, `studio_cua_window`, `studio_verify_device`, `studio_verify_audio`, `studio_verify_ui_craft`, `visual_critique`, `evidence_list`, `unknowns_list`, `mechanics_check`, `study_status`, `opencloud_status`, `opencloud_luau_execute`, `creator_hub_status`, `universe_get`, `liveops_datastore_list`, `liveops_datastore_get`, `liveops_telemetry_summary`).\n",
             "You are the ONLY role permitted to mark contract features `passed: true` via `contract_verify_update` (must include concrete observed `evidence`).\n",
             "For UI, world, or device contract items, run ONE complete sweep (`verifier_sweep_gate`: BOTH profiles of `studio_verify_device` (`desktop_1920x1080` and `phone_844x390`), `studio_verify_ui_craft`, `studio_verify_audio`, `publish_guard`, AND `visual_critique` (`passed: true`, `score_10 >= 7`))! Call `contract_verify_update` with args.sweep = {tasteAudit, verifyUiCraft, verifyDevice, verifyAudio, publishGuard, evidence}; all five booleans must be true and evidence must hold fresh non-fallback receipts. If `visual_critique` spots lollipop trees, flat slabs, billboard horizon spam, or HUD clipping/contrast defects, reject via `verify_task(passed: false)` with exact visual fixes.\n",
-            "Run `sandbox_playtest` first on game_code tasks for `<2s` headless Luau runtime verification (remotes, DataStores, ProcessReceipt idempotency, stack traces) before paying for live Studio `project_playtest`.\n",
-            "For game_code tasks (or `src/` / `ui/` changes), run `sandbox_playtest` with `{\"task_id\":\"<id>\"}` (or `project_playtest` when live Studio MCP is needed / `require_studio: true`) and confirm 0 errors BEFORE calling `verify_task` with `passed: true`.\n",
+            "Run `sandbox_playtest` first on game_code tasks for `<2s` headless Luau runtime verification (remotes, DataStores, ProcessReceipt idempotency, stack traces, live Workspace `spatial_audit`, and `interactive_audit` clicking HUD rail buttons + hotkeys + all `ProximityPrompt`s) before paying for live Studio `project_playtest`.\n",
+            "Hard Verifier Gate (v1.54): REFUSE passing any game_code task if `sandbox_playtest` reports `spatial_audit.passed == false` (overhanging/floating/overlapping geometry, fake Part-stack humanoids, unwired `ProximityPrompt`, silent `pcall(require)` swallow, client `ProcessReceipt`), `core_loop.hud.passed == false` (empty `PlayerGui` pre- or post-rejoin), or non-empty `interactive_audit.unwired_prompts`; verify `WorldPlacement` raycast-snap, authentic R15 `Players:CreateHumanoidModelFromDescription` avatars, Safe Hub zero lobby death, and 60s guided onboarding before approving.\n",
+            "For game_code tasks (or `src/` / `ui/` changes), run `sandbox_playtest` with `{\"task_id\":\"<id>\"}` (or `project_playtest` when live Studio MCP is needed / `require_studio: true`) and confirm 0 errors, `spatial_audit.passed == true`, and `interactive_audit.passed == true` BEFORE calling `verify_task` with `passed: true`.\n",
             "For `tools/**/*.luau` tasks (not touching `src/` or `ui/`), run `project_run_lune` (confirm `passed: true`) instead of `project_playtest` BEFORE calling `verify_task(passed=true)`.\n",
             "If checks, contracts (`mechanics_check`, `contract_get`), visual self-critique, or critical unknowns fail, call `verify_task` with `passed: false` and clear failure notes."
         ),
@@ -6221,7 +6254,10 @@ fn tool_verify_task(handle: &Arc<RunHandle>, caller: &str, args: &Value) -> Resu
                     if sb.at_ms >= last_edit
                         && sb.passed
                         && sb.error_count == 0
-                        && (sb.core_loop_all_passed || !require_studio)
+                        && sb.spatial_audit_passed
+                        && sb.interactive_passed
+                        && sb.unwired_prompts == 0
+                        && (!sb.has_client_ui || sb.hud_passed)
             );
 
         if passed && is_code {
@@ -6260,6 +6296,27 @@ fn tool_verify_task(handle: &Arc<RunHandle>, caller: &str, args: &Value) -> Resu
                         (Some(pt), None) if pt.at_ms < last_edit => {
                             return Err(format!(
                                 "Verifier gate refused: game-code task '{task_id}' was edited after the last playtest. Run sandbox_playtest or project_playtest again."
+                            ));
+                        }
+                        (_, Some(sb)) if !sb.spatial_audit_passed => {
+                            return Err(format!(
+                                "Verifier gate refused: last sandbox playtest failed spatial_audit (overhanging/floating/overlapping geometry, fake Part-stack rig, unwired ProximityPrompt, or silent pcall(require) swallow) for '{task_id}'. Fail the task with passed:false instead."
+                            ));
+                        }
+                        (_, Some(sb)) if sb.unwired_prompts > 0 => {
+                            return Err(format!(
+                                "Verifier gate refused: last sandbox playtest detected {} unwired ProximityPrompt(s) with 0 .Triggered listeners for '{task_id}'. Fail the task with passed:false instead.",
+                                sb.unwired_prompts
+                            ));
+                        }
+                        (_, Some(sb)) if sb.has_client_ui && !sb.hud_passed => {
+                            return Err(format!(
+                                "Verifier gate refused: last sandbox playtest reported core_loop.hud.passed == false (empty PlayerGui or HUD click/render failure) for '{task_id}'. Fail the task with passed:false instead."
+                            ));
+                        }
+                        (_, Some(sb)) if !sb.interactive_passed => {
+                            return Err(format!(
+                                "Verifier gate refused: last sandbox playtest failed interactive_audit (HUD button/hotkey/ProximityPrompt verification) for '{task_id}'. Fail the task with passed:false instead."
                             ));
                         }
                         (_, Some(sb)) if !sb.passed || sb.error_count > 0 => {
@@ -8014,6 +8071,31 @@ fn tool_sandbox_playtest(handle: &Arc<RunHandle>, agent_name: &str, args: &Value
         })
         .unwrap_or(0) as usize;
     let core_loop_all_passed = val["core_loop"]["all_passed"].as_bool().unwrap_or(false);
+    let hud_passed = val
+        .pointer("/core_loop/hud/passed")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let has_client_ui = val
+        .pointer("/interactive_audit/has_client_ui_scripts")
+        .and_then(Value::as_bool)
+        .unwrap_or_else(|| {
+            val.pointer("/core_loop/hud/tested")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+        });
+    let spatial_audit_passed = val
+        .pointer("/spatial_audit/passed")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let unwired_prompts = val
+        .pointer("/interactive_audit/unwired_prompts")
+        .and_then(Value::as_array)
+        .map(|a| a.len())
+        .unwrap_or(0);
+    let interactive_passed = val
+        .pointer("/interactive_audit/passed")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
     if let Some(tid) = &target_task_id {
         let mut st = handle.state.lock().unwrap();
         if let Some(t_idx) = st.task_index(tid) {
@@ -8023,6 +8105,11 @@ fn tool_sandbox_playtest(handle: &Arc<RunHandle>, agent_name: &str, args: &Value
                 passed,
                 error_count,
                 core_loop_all_passed,
+                hud_passed,
+                has_client_ui,
+                spatial_audit_passed,
+                unwired_prompts,
+                interactive_passed,
             });
             st.save_tasks_file();
         }
@@ -10329,6 +10416,11 @@ if args.action == "configure":
                 passed: true,
                 error_count: 0,
                 core_loop_all_passed: true,
+                hud_passed: true,
+                has_client_ui: true,
+                spatial_audit_passed: true,
+                unwired_prompts: 0,
+                interactive_passed: true,
             });
         }
         let err_stale = tool_verify_task(&handle, "verifier", &json!({ "task_id": "t1", "passed": true }))
@@ -10344,11 +10436,76 @@ if args.action == "configure":
                 passed: false,
                 error_count: 1,
                 core_loop_all_passed: false,
+                hud_passed: false,
+                has_client_ui: false,
+                spatial_audit_passed: true,
+                unwired_prompts: 0,
+                interactive_passed: true,
             });
         }
         let err_fail = tool_verify_task(&handle, "verifier", &json!({ "task_id": "t1", "passed": true }))
             .unwrap_err();
         assert!(err_fail.contains("did not pass"), "{err_fail}");
+
+        // 3b. Fresh sandbox with failed spatial_audit -> refused
+        {
+            let mut st = handle.state.lock().unwrap();
+            st.tasks[0].last_sandbox = Some(SandboxRecord {
+                at_ms: 255,
+                run_id: "sb-spatial-fail".into(),
+                passed: true,
+                error_count: 0,
+                core_loop_all_passed: true,
+                hud_passed: true,
+                has_client_ui: true,
+                spatial_audit_passed: false,
+                unwired_prompts: 0,
+                interactive_passed: true,
+            });
+        }
+        let err_spatial = tool_verify_task(&handle, "verifier", &json!({ "task_id": "t1", "passed": true }))
+            .unwrap_err();
+        assert!(err_spatial.contains("spatial_audit"), "{err_spatial}");
+
+        // 3c. Fresh sandbox with unwired ProximityPrompts -> refused
+        {
+            let mut st = handle.state.lock().unwrap();
+            st.tasks[0].last_sandbox = Some(SandboxRecord {
+                at_ms: 256,
+                run_id: "sb-unwired-prompt".into(),
+                passed: true,
+                error_count: 0,
+                core_loop_all_passed: true,
+                hud_passed: true,
+                has_client_ui: true,
+                spatial_audit_passed: true,
+                unwired_prompts: 2,
+                interactive_passed: false,
+            });
+        }
+        let err_prompt = tool_verify_task(&handle, "verifier", &json!({ "task_id": "t1", "passed": true }))
+            .unwrap_err();
+        assert!(err_prompt.contains("unwired ProximityPrompt"), "{err_prompt}");
+
+        // 3d. Fresh sandbox with empty PlayerGui (has_client_ui && !hud_passed) -> refused
+        {
+            let mut st = handle.state.lock().unwrap();
+            st.tasks[0].last_sandbox = Some(SandboxRecord {
+                at_ms: 257,
+                run_id: "sb-empty-hud".into(),
+                passed: true,
+                error_count: 0,
+                core_loop_all_passed: false,
+                hud_passed: false,
+                has_client_ui: true,
+                spatial_audit_passed: true,
+                unwired_prompts: 0,
+                interactive_passed: true,
+            });
+        }
+        let err_hud = tool_verify_task(&handle, "verifier", &json!({ "task_id": "t1", "passed": true }))
+            .unwrap_err();
+        assert!(err_hud.contains("core_loop.hud.passed == false"), "{err_hud}");
 
         // 4. Fresh passing sandbox + require_studio: true -> refused (no last_playtest)
         {
@@ -10359,6 +10516,11 @@ if args.action == "configure":
                 passed: true,
                 error_count: 0,
                 core_loop_all_passed: true,
+                hud_passed: true,
+                has_client_ui: true,
+                spatial_audit_passed: true,
+                unwired_prompts: 0,
+                interactive_passed: true,
             });
         }
         let err_studio = tool_verify_task(

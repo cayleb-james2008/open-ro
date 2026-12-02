@@ -256,14 +256,23 @@ def repair_small_holes(obj, max_sides=64):
     return filled
 
 
-def apply_weighted_normals(objects):
-    """Crisp weighted normals without changing topology, UVs or vertex colours."""
+def apply_weighted_normals(objects, sharp_angle_deg=42.0):
+    """Crisp weighted normals preserving sharp crystal/bevel creases without changing topology, UVs or vertex colours."""
     applied = 0
+    sharp_rad = math.radians(sharp_angle_deg)
     for obj in objects:
         if not obj.data.polygons:
             continue
-        for poly in obj.data.polygons:
-            poly.use_smooth = True
+        bm = bmesh.new()
+        bm.from_mesh(obj.data)
+        for face in bm.faces:
+            face.smooth = True
+        for edge in bm.edges:
+            if len(edge.link_faces) == 2:
+                edge.smooth = edge.calc_face_angle(0.0) <= sharp_rad
+        bm.to_mesh(obj.data)
+        bm.free()
+        obj.data.update()
         mod = obj.modifiers.new(name="ForgeWeightedNormals", type="WEIGHTED_NORMAL")
         mod.weight = 50
         mod.keep_sharp = True
@@ -380,11 +389,8 @@ def auto_level_flat_base(objs, target_span, lo, hi):
     return round(pitch_deg, 4), factor2, lo2, hi2
 
 
-def calibrate_albedo_to_reference(objs, ref_sheet_path, blend=0.90):
-    """Quantile-match Base Color albedo texels to the stylized reference sheet foreground."""
-    if not ref_sheet_path or not os.path.isfile(ref_sheet_path):
-        return False
-
+def _find_base_color_images(objs):
+    """Return unique ShaderNodeTexImage datablocks linked to Principled BSDF Base Color."""
     albedo_imgs = []
     seen_names = set()
     for obj in objs:
@@ -404,10 +410,13 @@ def calibrate_albedo_to_reference(objs, ref_sheet_path, blend=0.90):
                     if img.name not in seen_names:
                         seen_names.add(img.name)
                         albedo_imgs.append(img)
+    return albedo_imgs
 
-    if not albedo_imgs:
-        return False
 
+def _extract_reference_fg(ref_sheet_path):
+    """Load a stylized reference sheet and return foreground sRGB pixels (N, 3) or None."""
+    if not ref_sheet_path or not os.path.isfile(ref_sheet_path):
+        return None
     ref_img = bpy.data.images.load(os.path.abspath(ref_sheet_path), check_existing=False)
     try:
         try:
@@ -416,7 +425,7 @@ def calibrate_albedo_to_reference(objs, ref_sheet_path, blend=0.90):
             pass
         rw, rh = ref_img.size
         if rw <= 1 or rh <= 1:
-            return False
+            return None
         ref_px = np.empty(rw * rh * 4, dtype=np.float32)
         ref_img.pixels.foreach_get(ref_px)
         ref_rgba = ref_px.reshape((rh, rw, 4))
@@ -429,9 +438,262 @@ def calibrate_albedo_to_reference(objs, ref_sheet_path, blend=0.90):
         fg_mask = np.max(np.abs(ref_rgb - bg), axis=-1) > 0.06
         ref_fg = ref_rgb[fg_mask]
         if len(ref_fg) < 64:
-            return False
+            return None
+        return ref_fg.copy()
     finally:
         bpy.data.images.remove(ref_img)
+
+
+def _box_blur_2d(arr, radius):
+    """Exact separable O(H*W) box blur via cumsum on (H, W) or (H, W, C) float32 array."""
+    r = int(radius)
+    if r <= 0:
+        return arr.astype(np.float32, copy=True)
+    k = 2 * r + 1
+    extra = ((0, 0),) * (arr.ndim - 2)
+    pad_x = np.pad(arr, ((0, 0), (r, r)) + extra, mode="edge")
+    cs_x = np.cumsum(pad_x, axis=1, dtype=np.float64)
+    z_x = np.zeros((pad_x.shape[0], 1) + pad_x.shape[2:], dtype=np.float64)
+    cs_x = np.concatenate([z_x, cs_x], axis=1)
+    tmp = (cs_x[:, k:] - cs_x[:, :-k]) / float(k)
+
+    pad_y = np.pad(tmp, ((r, r), (0, 0)) + extra, mode="edge")
+    cs_y = np.cumsum(pad_y, axis=0, dtype=np.float64)
+    z_y = np.zeros((1, pad_y.shape[1]) + pad_y.shape[2:], dtype=np.float64)
+    cs_y = np.concatenate([z_y, cs_y], axis=0)
+    out = (cs_y[k:, :] - cs_y[:-k, :]) / float(k)
+    return out.astype(np.float32)
+
+
+def _delight_rgba(rgba, ref_fg=None):
+    """Lift occluded muddy-brown/olive and broad dark-crease shadows on painted UV islands."""
+    out = rgba.copy()
+    h, w, _ = out.shape
+    alpha = out[:, :, 3]
+    rgb = np.clip(out[:, :, :3], 0.0, 1.0)
+    active = (alpha > 0.5) & (np.max(rgb, axis=-1) > 0.015)
+    active_count = int(np.count_nonzero(active))
+    if active_count < 64:
+        return out, {"active_px": active_count, "delighted_px": 0, "delighted_pct": 0.0}
+
+    r_ch = rgb[:, :, 0]
+    g_ch = rgb[:, :, 1]
+    b_ch = rgb[:, :, 2]
+    luma = 0.2126 * r_ch + 0.7152 * g_ch + 0.0722 * b_ch
+    max_c = np.maximum(np.maximum(r_ch, g_ch), b_ch)
+    min_c = np.minimum(np.minimum(r_ch, g_ch), b_ch)
+    sat = (max_c - min_c) / np.maximum(max_c, 1e-5)
+
+    if ref_fg is not None and len(ref_fg) >= 64:
+        rr, rg, rb = ref_fg[:, 0], ref_fg[:, 1], ref_fg[:, 2]
+        ref_luma = 0.2126 * rr + 0.7152 * rg + 0.0722 * rb
+        ref_luma_p05 = float(np.quantile(ref_luma, 0.05))
+        ref_luma_p50 = float(np.quantile(ref_luma, 0.50))
+        ref_mud = (ref_luma < 0.42) & (np.maximum(rr, rg) > rb + 0.05) & (rb < 0.28)
+        ref_mud_frac = float(np.mean(ref_mud))
+        mud_gain = float(np.clip(1.0 - max(0.0, ref_mud_frac - 0.08) / 0.14, 0.0, 1.0))
+        clean_ref = ref_fg[ref_luma >= max(0.32, ref_luma_p05)]
+        ref_clean_mean = (
+            clean_ref.mean(axis=0).astype(np.float32)
+            if len(clean_ref) >= 16
+            else ref_fg.mean(axis=0).astype(np.float32)
+        )
+    else:
+        act_luma = luma[active]
+        ref_luma_p05 = float(np.quantile(act_luma, 0.08))
+        ref_luma_p50 = float(np.quantile(act_luma, 0.50))
+        mud_gain = 0.85 if ref_luma_p50 >= 0.42 else 0.0
+        clean_act = rgb[active & (luma >= max(0.32, ref_luma_p05))]
+        ref_clean_mean = (
+            clean_act.mean(axis=0).astype(np.float32)
+            if len(clean_act) >= 16
+            else rgb[active].mean(axis=0).astype(np.float32)
+        )
+
+    # 1) Detect occluded muddy brown/olive/khaki shadows (neural baked AO artifacts) smoothly.
+    #    Preserves vibrant luminous gold (R > 0.72, luma > 0.52), vivid blue/cyan, and crisp black ink.
+    mud_ceiling = min(0.50, max(0.32, ref_luma_p05 + 0.08))
+    if ref_luma_p50 < 0.38:
+        mud_ceiling *= ref_luma_p50 / 0.38
+    warm_cast = np.maximum(r_ch, g_ch) - b_ch
+    w_warm = np.clip((warm_cast - 0.04) / 0.07, 0.0, 1.0)
+    w_low_b = np.clip((0.32 - b_ch) / 0.12, 0.0, 1.0)
+    w_low_l = np.clip((mud_ceiling - luma) / 0.14, 0.0, 1.0)
+    w_not_bright_gold = np.clip((0.72 - max_c) / 0.12, 0.0, 1.0)
+    w_not_ink = np.clip((luma - 0.045) / 0.045, 0.0, 1.0)
+    w_mud = (mud_gain * w_warm * w_low_b * w_low_l * w_not_bright_gold * w_not_ink) * active.astype(np.float32)
+    # Smoothly feather muddy-occlusion masks across thin rusty-tan transition rims
+    # (without touching clean white/cyan pixels or bright saturated gold trim).
+    if mud_gain > 0.05 and int(np.count_nonzero(w_mud > 0.15)) >= 32:
+        r_halo = max(3, min(h, w) // 256)
+        w_mud_spread = np.clip(_box_blur_2d(w_mud, r_halo) * 2.8, 0.0, 1.0)
+        w_halo_gate = (
+            np.clip((warm_cast - 0.02) / 0.05, 0.0, 1.0)
+            * np.clip((0.78 - luma) / 0.16, 0.0, 1.0)
+            * np.clip((0.68 - sat) / 0.14, 0.0, 1.0)
+            * w_not_ink
+            * active.astype(np.float32)
+        )
+        w_mud = np.maximum(w_mud, w_mud_spread * w_halo_gate)
+
+    # 2) Detect broad overly dark neutral occluded creases on bright stylized assets
+    #    while sparing crisp thin black facial ink and vivid dark-blue eyes.
+    w_dark = np.zeros((h, w), dtype=np.float32)
+    if ref_luma_p05 >= 0.24 and ref_luma_p50 >= 0.45:
+        is_dark_neutral = (
+            active
+            & (luma < 0.28)
+            & (luma > 0.05)
+            & (b_ch <= r_ch + 0.06)
+            & (sat < 0.55)
+        )
+        if int(np.count_nonzero(is_dark_neutral)) >= 32:
+            r_patch = max(3, min(h, w) // 256)
+            dark_density = _box_blur_2d(is_dark_neutral.astype(np.float32), r_patch)
+            w_dark = (
+                np.clip((0.28 - luma) / 0.12, 0.0, 1.0)
+                * np.clip((dark_density - 0.22) / 0.25, 0.0, 1.0)
+                * is_dark_neutral.astype(np.float32)
+            )
+
+    w_blend = np.clip(np.maximum(w_mud * 0.96, w_dark * 0.65), 0.0, 0.97)
+    delighted_px = int(np.count_nonzero(w_blend > 0.05))
+    if delighted_px > 0:
+        clean_floor = min(0.36, max(0.24, ref_luma_p05 * 0.85))
+        # Exclude muddy/tan halo borders from clean donor pool so brown never bleeds back into creases.
+        not_muddy_donor = ~((warm_cast > 0.08) & (luma < mud_ceiling + 0.06) & (b_ch < 0.34))
+        clean_mask = active & (w_mud < 0.08) & (w_dark < 0.08) & (luma >= clean_floor) & not_muddy_donor
+        # On predominantly bright cool/white assets (e.g. white spirit pets), slightly down-weight
+        # narrow saturated yellow/gold trim strips in the donor pool so white fur creases stay crisp
+        # icy-white instead of picking up khaki gold-white mixtures.
+        clean_w = clean_mask.astype(np.float32)
+        if ref_luma_p50 >= 0.72 and float(ref_clean_mean[2]) >= float(ref_clean_mean[0]) - 0.05:
+            gold_trim = (r_ch - b_ch > 0.28) & (sat > 0.50)
+            clean_w = np.where(gold_trim, clean_w * 0.22, clean_w)
+        clean_w = clean_w[..., None]
+
+        # Local normalized neighborhood diffusion (zero UV gutter bleed).
+        r1 = max(8, min(h, w) // 48)
+        num1 = _box_blur_2d(rgb * clean_w, r1)
+        den1 = _box_blur_2d(clean_w, r1)
+        local1 = num1 / np.maximum(den1, 1e-5)
+
+        # Broad multi-scale neighborhood infill for wide occluded pockets (e.g. undersides / deep tail folds).
+        stride = 4 if min(h, w) >= 256 else 2
+        small_rgb = rgb[::stride, ::stride, :]
+        small_w = clean_w[::stride, ::stride, :]
+        sh, sw = small_rgb.shape[:2]
+        r2 = max(12, min(sh, sw) // 7)
+        s_num = _box_blur_2d(_box_blur_2d(small_rgb * small_w, r2), r2)
+        s_den = _box_blur_2d(_box_blur_2d(small_w, r2), r2)
+        s_clean = np.where(s_den > 1e-4, s_num / np.maximum(s_den, 1e-4), ref_clean_mean[None, None, :])
+        local2 = np.repeat(np.repeat(s_clean, stride, axis=0), stride, axis=1)[:h, :w, :]
+        local2 = _box_blur_2d(local2, max(2, stride))
+
+        c1 = np.clip(den1 / 0.10, 0.0, 1.0)
+        local_clean = c1 * local1 + (1.0 - c1) * local2
+
+        # Preserve soft stylized shadow depth instead of flat fill; warm gold vs cool anime shadow tint.
+        shade = np.clip(0.84 + 0.14 * (luma / max(mud_ceiling, 0.25)), 0.82, 0.96)[..., None]
+        warm_neigh = np.clip((local_clean[:, :, 0] - local_clean[:, :, 2] - 0.12) / 0.14, 0.0, 1.0)[..., None]
+        cool_tint = np.array([0.93, 0.96, 1.05], dtype=np.float32)[None, None, :]
+        warm_tint = np.array([1.03, 0.96, 0.85], dtype=np.float32)[None, None, :]
+        tint = (1.0 - warm_neigh) * cool_tint + warm_neigh * warm_tint
+        target_rgb = np.clip(local_clean * shade * tint, 0.0, 1.0)
+        rgb = np.where(
+            active[..., None],
+            rgb * (1.0 - w_blend[..., None]) + target_rgb * w_blend[..., None],
+            rgb,
+        )
+
+    out[:, :, :3] = np.clip(rgb, 0.0, 1.0)
+    return out, {
+        "active_px": active_count,
+        "delighted_px": delighted_px,
+        "delighted_pct": round(100.0 * delighted_px / float(max(active_count, 1)), 2),
+    }
+
+
+def _sharpen_rgba(rgba, sharp_amount=0.45):
+    """Apply edge-preserving unsharp mask strictly inside painted UV islands (zero gutter bleed)."""
+    out = rgba.copy()
+    if sharp_amount <= 0.0:
+        return out, False
+    h, w, _ = out.shape
+    alpha = out[:, :, 3]
+    rgb = np.clip(out[:, :, :3], 0.0, 1.0)
+    active = (alpha > 0.5) & (np.max(rgb, axis=-1) > 0.015)
+    if int(np.count_nonzero(active)) < 64:
+        return out, False
+    r_s = 2 if min(h, w) >= 1024 else 1
+    act_f = active.astype(np.float32)[..., None]
+    b_num = _box_blur_2d(_box_blur_2d(rgb * act_f, r_s), r_s)
+    b_den = _box_blur_2d(_box_blur_2d(act_f, r_s), r_s)
+    blurred = np.where(b_den > 1e-4, b_num / np.maximum(b_den, 1e-4), rgb)
+    detail = np.tanh((rgb - blurred) / 0.18) * 0.18
+    rgb = np.where(active[..., None], np.clip(rgb + float(sharp_amount) * detail, 0.0, 1.0), rgb)
+    out[:, :, :3] = rgb
+    return out, True
+
+
+def _delight_and_sharpen_rgba(rgba, ref_fg=None, sharp_amount=0.45):
+    """Delight occluded muddy-brown shadows and apply island-masked edge-preserving sharpening."""
+    delighted, stats = _delight_rgba(rgba, ref_fg=ref_fg)
+    sharpened, did_sharp = _sharpen_rgba(delighted, sharp_amount=sharp_amount)
+    stats["sharpened"] = did_sharp
+    stats["sharp_amount"] = round(float(sharp_amount), 3)
+    return sharpened, stats
+
+
+def delight_and_sharpen_stylized_albedo(objs, ref_sheet_path=None, sharp_amount=0.45, do_delight=True, do_sharpen=True):
+    """Delight occluded muddy creases and/or crisp up stylized UV albedos (SOTA path only)."""
+    albedo_imgs = _find_base_color_images(objs)
+    if not albedo_imgs:
+        return {"applied": False, "images": 0, "delighted_px": 0, "delighted_pct": 0.0, "sharp_amount": 0.0}
+    ref_fg = _extract_reference_fg(ref_sheet_path) if do_delight else None
+    total_delighted = 0
+    total_active = 0
+    processed = 0
+    for img in albedo_imgs:
+        w, h = img.size
+        if w <= 0 or h <= 0:
+            continue
+        px = np.empty(w * h * 4, dtype=np.float32)
+        img.pixels.foreach_get(px)
+        rgba = px.reshape((h, w, 4)).copy()
+        delighted_px = 0
+        active_px = int(np.count_nonzero((rgba[:, :, 3] > 0.5) & (np.max(rgba[:, :, :3], axis=-1) > 0.015)))
+        if active_px < 64:
+            continue
+        if do_delight:
+            rgba, d_stats = _delight_rgba(rgba, ref_fg=ref_fg)
+            delighted_px = d_stats["delighted_px"]
+            active_px = d_stats["active_px"]
+        if do_sharpen and sharp_amount > 0.0:
+            rgba, _ = _sharpen_rgba(rgba, sharp_amount=sharp_amount)
+        img.pixels.foreach_set(rgba.ravel())
+        img.update()
+        img.pack()
+        total_delighted += delighted_px
+        total_active += active_px
+        processed += 1
+    return {
+        "applied": processed > 0,
+        "images": processed,
+        "delighted_px": total_delighted,
+        "delighted_pct": round(100.0 * total_delighted / float(max(total_active, 1)), 2),
+        "sharp_amount": round(float(sharp_amount if do_sharpen else 0.0), 3),
+    }
+
+
+def calibrate_albedo_to_reference(objs, ref_sheet_path, blend=0.90):
+    """Quantile-match Base Color albedo texels to the stylized reference sheet foreground."""
+    albedo_imgs = _find_base_color_images(objs)
+    if not albedo_imgs:
+        return False
+    ref_fg = _extract_reference_fg(ref_sheet_path)
+    if ref_fg is None:
+        return False
 
     q_grid = np.linspace(0.0, 1.0, 256)
     calibrated_any = False
@@ -1667,7 +1929,24 @@ def main():
     factor *= level_factor
     weighted_normals = apply_weighted_normals(objs)
     sota_materials_normalized = normalize_sota_materials(objs) if sota_mode else 0
+    albedo_delight_pre = (
+        delight_and_sharpen_stylized_albedo(
+            objs, ref_sheet_path=ref_sheet_path, sharp_amount=0.0, do_delight=True, do_sharpen=False
+        )
+        if sota_mode
+        else {"applied": False, "images": 0, "delighted_px": 0, "delighted_pct": 0.0, "sharp_amount": 0.0}
+    )
     albedo_calibrated = calibrate_albedo_to_reference(objs, ref_sheet_path) if sota_mode else False
+    albedo_delight = (
+        delight_and_sharpen_stylized_albedo(
+            objs, ref_sheet_path=ref_sheet_path, sharp_amount=0.45, do_delight=True, do_sharpen=True
+        )
+        if sota_mode
+        else {"applied": False, "images": 0, "delighted_px": 0, "delighted_pct": 0.0, "sharp_amount": 0.0}
+    )
+    if sota_mode and albedo_delight_pre.get("delighted_px", 0) > 0:
+        albedo_delight["delighted_px_pre_calib"] = albedo_delight_pre["delighted_px"]
+        albedo_delight["delighted_pct_pre_calib"] = albedo_delight_pre["delighted_pct"]
     tris_after = tri_count(objs)
     materials_after = len([m for m in bpy.data.materials if m.users > 0])
     images_after = len(bpy.data.images)
@@ -1709,6 +1988,7 @@ def main():
         "sota_input": sota_mode,
         "sota_materials_normalized": sota_materials_normalized,
         "albedo_calibrated_to_reference": albedo_calibrated,
+        "albedo_delighted_and_sharpened": albedo_delight,
         "base_level_pitch_deg": base_level_pitch_deg,
         "sota_material_defaults": {
             "metallic": 0.0, "roughness": 0.85,

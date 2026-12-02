@@ -1809,6 +1809,18 @@ pub fn analyze_place(
         }
     }
 
+    // 4. Open-Ro v1.54 spatial, rig, prompt, silent-require & client-receipt audit
+    let spatial = crate::spatial_audit::audit_place_scripts(scripts, instances);
+    for finding in spatial.findings {
+        diagnostics.push(Diagnostic {
+            path: finding.path,
+            line: finding.line,
+            severity: finding.severity,
+            code: finding.code,
+            message: finding.message,
+        });
+    }
+
     AnalysisReport { diagnostics }
 }
 

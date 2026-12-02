@@ -620,6 +620,29 @@ pub fn needs_clarifying_questions(task: &str) -> bool {
     trimmed.len() < 320 && newline_sections < 4
 }
 
+/// True when a prompt describes a tower defense or Anime Crusaders X-style wave defense game.
+pub fn is_tower_defense_prompt(task: &str) -> bool {
+    let low = task.to_ascii_lowercase();
+    category_hits(
+        &low,
+        &[
+            "tower defense",
+            "tower-defense",
+            "wave defense",
+            "anime crusaders",
+            "acx_tower_defense",
+            "acx tower defense",
+            "crusaders td",
+            " td ",
+            "td game",
+            "unit placement",
+            "place units",
+            "defend the core",
+            "defend the base",
+        ],
+    ) || low.ends_with(" td")
+}
+
 /// True when a prompt describes a simulator, clicker, hatcher, collector, or gacha progression game.
 pub fn is_simulator_prompt(task: &str) -> bool {
     let low = task.to_ascii_lowercase();
@@ -648,6 +671,54 @@ pub fn is_simulator_prompt(task: &str) -> bool {
 
 /// Build 4 crisp, clickable clarifying questions tailored to a barebones game prompt.
 pub fn build_clarifying_questions(task: &str) -> Vec<ClarifyQuestion> {
+    if is_tower_defense_prompt(task) {
+        return vec![
+            ClarifyQuestion {
+                id: "theme_art".into(),
+                header: "Visual Style".into(),
+                question: "Which cel-shaded anime world style should lead the Safe Hub & Defense Stages?".into(),
+                allow_custom: true,
+                options: vec![
+                    ClarifyOption { id: "acx_celestial_plaza".into(), label: "ACX Twilight Star Plaza & Sanctum Stage (Recommended)".into(), description: "Circular twilight obsidian-gold star plaza Safe Hub + glowing portal into multi-lane Sanctum defense stage with obsidian-glass ACX HUD.".into() },
+                    ClarifyOption { id: "sunlit_shrine_td".into(), label: "Sunlit Sakura Shrine & Bridge Stage".into(), description: "Golden-hour shrine courtyard hub with carved stone ramparts and blossom-lined enemy paths.".into() },
+                    ClarifyOption { id: "cyber_nexus_td".into(), label: "Neon Cyber Citadel Defense".into(), description: "Dusk skyline command hub with holographic placement pads and cyan/amethyst energy lanes.".into() },
+                ],
+            },
+            ClarifyQuestion {
+                id: "core_loop".into(),
+                header: "Core Loop".into(),
+                question: "Which tower defense & summon loop should anchor gameplay?".into(),
+                allow_custom: true,
+                options: vec![
+                    ClarifyOption { id: "acx_tower_defense".into(), label: "Anime Crusaders X Tower Defense — Safe Hub + Wave Defense Stage + R15 Summon Heroes + Traits (Recommended)".into(), description: "Zero-death Safe Hub with guided 60s onboarding beam -> Summon R15 heroes & reroll Traits -> enter in-place Stage portal -> place/upgrade Ground & Hill heroes across 10+ waves & Bosses.".into() },
+                    ClarifyOption { id: "endless_boss_rush_td".into(), label: "Endless Wave & Boss Rush TD".into(), description: "Escalating infinite waves, timed raid bosses, and live damage/wave leaderboards.".into() },
+                    ClarifyOption { id: "coop_story_acts_td".into(), label: "Story Acts + Nightmare Modifiers".into(), description: "Multi-act stage progression with selectable challenge modifiers and first-clear gem bonuses.".into() },
+                ],
+            },
+            ClarifyQuestion {
+                id: "companion_depth".into(),
+                header: "Heroes & Traits".into(),
+                question: "How should R15 hero summoning, traits, and upgrades deepen progression?".into(),
+                allow_custom: true,
+                options: vec![
+                    ClarifyOption { id: "summon_pity_traits".into(), label: "1x/10x Summon Banners + Pity + Trait Rerolls (Recommended)".into(), description: "Authentic R15 HumanoidDescription anime heroes, Legendary/Mythic pity counters, Auto-Sell filter, and weighted DPS/SPA/Range traits.".into() },
+                    ClarifyOption { id: "evolve_relics".into(), label: "Hero Evolution + Relics + Synergy Buffs".into(), description: "Craft evolution materials from stage drops to unlock mythic forms and elemental team buffs.".into() },
+                    ClarifyOption { id: "shiny_ascension".into(), label: "Shiny Variants & Ascension Ranks".into(), description: "Duplicate-fuse ascension tiers, aura trails, and showcase companions in the Safe Hub.".into() },
+                ],
+            },
+            ClarifyQuestion {
+                id: "progression".into(),
+                header: "Progression & Monetization".into(),
+                question: "How should retention, battlepass, and Robux passes be structured?".into(),
+                allow_custom: true,
+                options: vec![
+                    ClarifyOption { id: "acx_monetization_pass".into(), label: "Battlepass + Quests + Codes + 2x Speed / VIP / Gem Packs (Recommended)".into(), description: "Server-only idempotent ProcessReceipt, Starter Pack, 2x Speed, 2x Gems, 3x Summon, Auto-Skip, Daily Quests, and starter Codes.".into() },
+                    ClarifyOption { id: "f2p_fair_cosmetics".into(), label: "100% Earnable F2P + Cosmetics".into(), description: "All QoL speeds and slots unlock via stage milestones; Robux passes stay strictly cosmetic/VIP.".into() },
+                    ClarifyOption { id: "competitive_leaderboards".into(), label: "Global Endless Ranks & Weekly Challenges".into(), description: "OrderedDataStore wave/DPS leaderboards with rotating weekly trait token challenges.".into() },
+                ],
+            },
+        ];
+    }
     if is_simulator_prompt(task) {
         return vec![
             ClarifyQuestion {
@@ -668,6 +739,7 @@ pub fn build_clarifying_questions(task: &str) -> Vec<ClarifyQuestion> {
                 allow_custom: true,
                 options: vec![
                     ClarifyOption { id: "breakables_autofarm".into(), label: "Breakables + Auto-Farm + Coin Magnet (Recommended)".into(), description: "Send equipped companions to shatter chests & crystals, scoop magnetized drops, and toggle hands-free Auto-Farm.".into() },
+                    ClarifyOption { id: "acx_tower_defense".into(), label: "Anime Crusaders X Tower Defense — Safe Hub + Wave Defense Stage + R15 Summon Heroes + Traits".into(), description: "Safe Hub with 60s guided onboarding, R15 HumanoidDescription hero summons & Trait rerolls, and in-place Wave Defense Stage.".into() },
                     ClarifyOption { id: "clicker_boss_rush".into(), label: "Power Clicker + Boss Gates".into(), description: "Tap/slash to stack power fast, burst timed zone guardians, and smash gate barriers.".into() },
                     ClarifyOption { id: "steal_collector_tycoon".into(), label: "Harvest, Fuse & Base Showcase".into(), description: "Collect rare spawns, slot them onto income pedestals, and upgrade your home shrine.".into() },
                 ],
@@ -734,6 +806,7 @@ pub fn build_clarifying_questions(task: &str) -> Vec<ClarifyQuestion> {
                 ClarifyOption { id: "fast_action".into(), label: "Fast Skill + High-Risk Rewards (Recommended)".into(), description: "Snappy movement/abilities, escalating streaks, and clear landmark objectives.".into() },
                 ClarifyOption { id: "coop_boss".into(), label: "Co-op Objectives & Bosses".into(), description: "Team up against timed arena threats and shared world events.".into() },
                 ClarifyOption { id: "builder_tycoon".into(), label: "Upgrade & Unlock Loop".into(), description: "Steady resource gathering, base upgrades, and new zone unlocks.".into() },
+                ClarifyOption { id: "acx_tower_defense".into(), label: "Anime Crusaders X Tower Defense — Safe Hub + Wave Defense Stage + R15 Summon Heroes + Traits".into(), description: "Safe Hub with 60s guided onboarding, R15 HumanoidDescription hero summons & Trait rerolls, and in-place Wave Defense Stage.".into() },
             ],
         }
     };
@@ -827,7 +900,7 @@ pub fn apply_clarify_answers(state: &mut SwarmState, answers: &serde_json::Value
 
     let base_goal = state.plan.goal.trim().to_string();
     let enriched = format!(
-        "{base_goal}\n\n[Locked Game Spec]\n{}\n\nNon-negotiable bar: Zero-lollipop sculpted/layered foliage & landmarks, textured terrain & Lighting/Atmosphere, non-overlapping proximity billboards (MaxDistance <= 40), polished dark-glass/gold HUD verified at both 1920x1080 and 844x390 via studio_verify_device + visual_critique.",
+        "{base_goal}\n\n[Locked Game Spec]\n{}\n\nNon-negotiable bar: Zero-lollipop sculpted/layered foliage & landmarks, `WorldPlacement` raycast-snap & deck-containment math (0 overhanging, 0 floating, 0 overlapping, `spatial_audit` 0 findings), authentic R15 `Players:CreateHumanoidModelFromDescription` avatars (ZERO fake Part-stack humanoids), Safe Hub with zero lobby damage + 60s guided floor-beam onboarding & 4-step objective tracker, single canonical `Shared/UiKit.luau` + `ModalManager` (ZERO duplicate `Client/UiKit.luau`, ZERO silent `pcall(require)` swallows, server-only `ProcessReceipt`), 100% interactive menu/hotkey/`ProximityPrompt` verification (`sandbox_playtest` `interactive_audit.passed == true`, `unwired_prompts == []`, `core_loop.hud.passed == true`), textured terrain & Lighting/Atmosphere, non-overlapping proximity billboards (MaxDistance <= 40), polished obsidian-glass HUD verified at both 1920x1080 and 844x390 via studio_verify_device + visual_critique.",
         lines.join("\n")
     );
     state.awaiting_user = false;
@@ -916,13 +989,26 @@ pub fn plan_from_chat(task: &str) -> SwarmPlan {
             (briefs, roster)
         }
         TaskSize::FullStudio => {
+            let is_td = is_tower_defense_prompt(&goal);
+            let t1_title = if is_td {
+                "ACX Safe Hub, Wave Defense Stage & R15 server systems"
+            } else {
+                "Systems, Safe Hub world & R15 server code"
+            };
+            let t1_done = if is_td {
+                "Safe Hub + in-place Wave Defense Stage built with WorldPlacement raycast-snap (0 overhang/float/overlap), R15 Players:CreateHumanoidModelFromDescription heroes/NPCs (zero Part-stack rigs), server-authoritative Summon/Trait/Wave services, all ProximityPrompts wired, spatial_audit=0 findings, and Tester verified with sandbox_playtest.".to_string()
+            } else {
+                "Systems build with WorldPlacement raycast-snap (0 overhang/float/overlap), R15 Players:CreateHumanoidModelFromDescription avatars (zero Part-stack rigs), Safe Hub zero lobby damage, all ProximityPrompts wired, spatial_audit=0 findings, and Tester verified with sandbox_playtest.".to_string()
+            };
+            let t2_done = "Single canonical Shared/UiKit.luau + ModalManager (zero duplicate Client/UiKit.luau, zero silent pcall(require) swallows, zero E-key prompt collisions), 60s guided floor-beam onboarding + 4-step tracker, 100% interactive HUD buttons/hotkeys/prompts open real modals with 0 console errors pre- & post-rejoin, and Tester signed off.".to_string();
+            let t4_done = "Server-only MonetizationService (ProcessReceipt NEVER in client scripts) with PurchaseId ring-buffer dedup, DataStoreService:UpdateAsync + BindToClose, starter codes, and economy/offer checks pass with no live spend.".to_string();
             let mut briefs = vec![
-                new_brief("t1", "Systems and server code", "builder", Role::Builder, "tester", vec!["src/server/".into(), "src/shared/".into()], "Systems build and project checks pass; Tester verified with a confined playtest.".to_string()),
-                new_brief("t2", "Client scripts and gameplay", "coder", Role::Coder, "tester_2", vec!["src/client/".into()], "Client scripts run with 0 console errors and Tester signed off.".to_string()),
-                new_brief("t3", "UI and art", "designer", Role::Designer, "tester", vec!["art/ui/".into(), "src/ui/".into()], "UI craft audit passes and visual diff is on the board.".to_string()),
-                new_brief("t4", "Monetization", "tycoon", Role::Tycoon, "tester_2", vec!["src/monetization/".into()], "Economy and offer checks pass with no live spend.".to_string()),
+                new_brief("t1", t1_title, "builder", Role::Builder, "tester", vec!["src/server/".into(), "src/shared/".into()], t1_done),
+                new_brief("t2", "Client controllers, onboarding & interactive HUD", "coder", Role::Coder, "tester_2", vec!["src/client/".into()], t2_done),
+                new_brief("t3", "UI and art", "designer", Role::Designer, "tester", vec!["art/ui/".into(), "src/ui/".into()], "UI craft audit passes at 1920x1080 and 844x390 with obsidian-glass ACX bar and visual diff on the board.".to_string()),
+                new_brief("t4", "Monetization", "tycoon", Role::Tycoon, "tester_2", vec!["src/monetization/".into()], t4_done),
                 new_brief("t5", "Store and marketing", "growth", Role::Growth, "tester", vec!["docs/store/".into(), "docs/marketing/".into()], "Store copy and launch notes pass the taste audit.".to_string()),
-                new_brief("t6", "Integration and scaffolding", "builder", Role::Builder, "tester_2", vec!["src/integration/".into()], "All other cards merge cleanly and full gate passes.".to_string()),
+                new_brief("t6", "Integration and scaffolding", "builder", Role::Builder, "tester_2", vec!["src/integration/".into()], "All cards merge cleanly, spatial_audit + interactive_audit + sandbox_playtest pass with 0 violations.".to_string()),
             ];
             fill_must_not_touch(&mut briefs);
             let roster = vec![
@@ -1720,7 +1806,27 @@ mod v151_activity_tests {
         let ids: Vec<&str> = sim_qs.iter().map(|q| q.id.as_str()).collect();
         assert_eq!(ids, vec!["theme_art", "core_loop", "companion_depth", "progression"]);
         assert!(sim_qs[1].options.iter().any(|o| o.id == "breakables_autofarm"));
+        assert!(sim_qs[1].options.iter().any(|o| o.id == "acx_tower_defense"));
         assert!(sim_qs[2].options.iter().any(|o| o.id == "pets_and_fusing"));
+    }
+
+    #[test]
+    fn acx_tower_defense_intake_and_hardened_briefs() {
+        let prompt = "Build an Anime Crusaders X tower defense game with hero summons and traits";
+        assert!(is_tower_defense_prompt(prompt));
+        assert_eq!(classify_size(prompt), TaskSize::FullStudio);
+        let qs = build_clarifying_questions(prompt);
+        assert_eq!(qs.len(), 4);
+        assert_eq!(qs[1].id, "core_loop");
+        assert_eq!(qs[1].options[0].id, "acx_tower_defense");
+
+        let plan = plan_from_chat(prompt);
+        assert!(plan.briefs[0].done_criteria.contains("CreateHumanoidModelFromDescription"));
+        assert!(plan.briefs[0].done_criteria.contains("WorldPlacement"));
+        assert!(plan.briefs[0].done_criteria.contains("spatial_audit"));
+        assert!(plan.briefs[1].done_criteria.contains("Shared/UiKit.luau"));
+        assert!(plan.briefs[1].done_criteria.contains("60s guided floor-beam onboarding"));
+        assert!(plan.briefs[3].done_criteria.contains("ProcessReceipt"));
     }
 }
 

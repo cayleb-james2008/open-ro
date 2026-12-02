@@ -298,6 +298,7 @@ fn empty_state_snapshot() -> Value {
         "remotes_fired": 0,
         "player_gui_tree": [],
         "telemetry_events": [],
+        "workspace_spatial": [],
     })
 }
 
@@ -475,10 +476,76 @@ fn normalize_report_json(report: &mut Value) {
         ensure_array_field(snap, "receipts_processed");
         ensure_array_field(snap, "player_gui_tree");
         ensure_array_field(snap, "telemetry_events");
+        ensure_array_field(snap, "workspace_spatial");
         if let Some(Value::Array(trees)) = snap.get_mut("player_gui_tree") {
             for t in trees {
                 normalize_gui_children(t);
             }
+        }
+    }
+    if let Some(ia) = obj.get_mut("interactive_audit").and_then(Value::as_object_mut) {
+        ensure_array_field(ia, "modals_opened");
+        ensure_array_field(ia, "unwired_prompts");
+        ensure_array_field(ia, "failed_buttons");
+        ensure_array_field(ia, "hotkeys_tested");
+    }
+}
+
+fn attach_spatial_audit(
+    report: &mut Value,
+    static_report: crate::spatial_audit::SpatialAuditReport,
+) {
+    if report.get("ok").and_then(Value::as_bool) != Some(true) {
+        return;
+    }
+    normalize_report_json(report);
+    let ws_items: Vec<Value> = report
+        .pointer("/state_snapshot/workspace_spatial")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let runtime_findings = crate::spatial_audit::audit_workspace_snapshot(&ws_items);
+
+    let static_count = static_report.findings.len();
+    let runtime_count = runtime_findings.len();
+    let mut combined = static_report.findings;
+    combined.extend(runtime_findings);
+
+    let mut metrics = static_report.metrics;
+    if let Some(mobj) = metrics.as_object_mut() {
+        mobj.insert("static_findings".to_string(), json!(static_count));
+        mobj.insert("runtime_findings".to_string(), json!(runtime_count));
+        mobj.insert("workspace_items_audited".to_string(), json!(ws_items.len()));
+    }
+    let merged = crate::spatial_audit::SpatialAuditReport::from_findings(combined, metrics);
+    let spatial_json = merged.to_json();
+
+    if let Some(obj) = report.as_object_mut() {
+        obj.insert("spatial_audit".to_string(), spatial_json);
+        if merged.error_count > 0 {
+            obj.insert("passed".to_string(), json!(false));
+            let codes: Vec<&str> = merged.findings.iter().map(|f| f.code).collect();
+            let err_summary = format!(
+                "Spatial/rig/prompt audit failed with {} error(s): {}",
+                merged.error_count,
+                codes.join(", ")
+            );
+            if let Some(Value::Array(assertions)) = obj.get_mut("assertions") {
+                assertions.push(json!({
+                    "name": "spatial_audit",
+                    "passed": false,
+                    "value": { "error_count": merged.error_count, "codes": codes },
+                    "error": err_summary,
+                }));
+            }
+        }
+        if obj
+            .get("interactive_audit")
+            .and_then(|v| v.get("passed"))
+            .and_then(Value::as_bool)
+            == Some(false)
+        {
+            obj.insert("passed".to_string(), json!(false));
         }
     }
 }
@@ -968,7 +1035,20 @@ pub fn latest_verified_summary(project_dir: &Path) -> Option<Value> {
         })
         .unwrap_or(0);
     let core_loop_all_passed = rep["core_loop"]["all_passed"].as_bool().unwrap_or(false);
-    let verified = fresh && passed && error_count == 0 && core_loop_all_passed;
+    let spatial_passed = rep
+        .pointer("/spatial_audit/passed")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let interactive_passed = rep
+        .pointer("/interactive_audit/passed")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let verified = fresh
+        && passed
+        && error_count == 0
+        && core_loop_all_passed
+        && spatial_passed
+        && interactive_passed;
     Some(json!({
         "run_id": rep["run_id"],
         "at_ms": rep["at_ms"],
@@ -978,6 +1058,8 @@ pub fn latest_verified_summary(project_dir: &Path) -> Option<Value> {
         "verified": verified,
         "project_fingerprint": rep["project_fingerprint"],
         "core_loop": rep["core_loop"],
+        "spatial_audit": rep.get("spatial_audit").cloned().unwrap_or(Value::Null),
+        "interactive_audit": rep.get("interactive_audit").cloned().unwrap_or(Value::Null),
         "duration_ms": rep["duration_ms"],
     }))
 }
@@ -1006,6 +1088,10 @@ pub fn run_project_sandbox_with_lune(
         "services": services,
     });
     let mut report = run_lune_sandbox(&tree.name, tree_json, product_ids, req, lune_override)?;
+    let static_spatial = crate::spatial_audit::audit_project_dir(project_dir).unwrap_or_else(|_| {
+        crate::spatial_audit::SpatialAuditReport::from_findings(Vec::new(), json!({}))
+    });
+    attach_spatial_audit(&mut report, static_spatial);
     let at_ms = now_ms();
     let seq = RUN_SEQ.fetch_add(1, Ordering::Relaxed);
     let run_id = format!("sb-{at_ms}-{seq}");
@@ -1034,6 +1120,8 @@ pub fn run_local_place_sandbox_with_lune(
 ) -> Result<Value, String> {
     let tree_json = materialize_local_place_tree(game_name, scripts, instances);
     let mut report = run_lune_sandbox(game_name, tree_json, Vec::new(), req, lune_override)?;
+    let static_spatial = crate::spatial_audit::audit_place_scripts(scripts, instances);
+    attach_spatial_audit(&mut report, static_spatial);
     let at_ms = now_ms();
     let seq = RUN_SEQ.fetch_add(1, Ordering::Relaxed);
     let run_id = format!("sb-{at_ms}-{seq}");

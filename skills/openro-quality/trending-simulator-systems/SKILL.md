@@ -33,13 +33,23 @@ Read this alongside `acx-monetization-and-pages`, `anime-craft-bar`, `world-craf
   - Server validates every claim/hatch/buy/damage request against player position, cooldowns, zone unlocks, and balance (`>= 0`, finite integer checks — never `NaN` or negative quantities).
   - Respect `StreamingEnabled` and mobile frame budgets (`<= 20,000` tris/mesh, `<= 12` non-shadow `PointLight`s, `<= 40` active `ParticleEmitter`s, pooled VFX).
   - Keep a **12–16 stud Spawn-Plaza Safe-Zone** completely unobstructed around `SpawnLocation` with Egg Incubators, Kiosks, Enchant Anvil, Rebirth Altar, Leaderboard Monument, and Zone Portal facing inward along the plaza perimeter (`BillboardGui.MaxDistance <= 40` / `<= 65`).
+- **Anime Crusaders X Tower Defense Gameplay & Safe Hub Architecture:**
+  - Separate the **Safe Lobby Hub** (zero combat/damage/deaths while summoning, browsing modals, or talking to NPCs!) from the **Wave Defense Stage** placed cleanly in-place (e.g. offset at `(600, 0, 0)`) so stepping into the `PLAY` portal warps cleanly with zero `TeleportService` failures.
+  - Server-authoritative `SummonService.luau` (`1x` / `10x`, Legendary/Mythic pity counters, Auto-Sell), `TraitService.luau` (weighted DPS/SPA/Range traits), and `StageDefenseService.luau` (Ground/Hill placement pads, smooth enemy wave + Boss pathing toward Core Crystal HP, `First`/`Strongest`/`Closest`/`Last` targeting, Upgrade/Sell, `1x`/`2x` speed, Auto-Skip, Victory/Defeat rewards).
+  - Build ALL NPCs, heroes, and enemies using authentic **`Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R15)`** rigs (NEVER hand-stacked raw `Part` boxes for `UpperTorso`/`LowerTorso`/`LeftUpperArm`!).
+  - Wire EVERY Hub NPC `ProximityPrompt` through a real `.Triggered` or `ProximityPromptService.PromptTriggered` listener opening its real client modal via `RemoteEvent` (and NEVER steal `Enum.KeyCode.E` for unrelated combat actions!).
+  - Ship a **60s guided onboarding** flow: glowing cyan floor guide `Beam` + 4-step top objective pill (`Summon -> Equip -> Enter PLAY Portal -> Deploy & Clear Wave 1`) with starter free Gems + starter Redeemable Codes.
+  - Keep `MarketplaceService.ProcessReceipt` strictly inside `ServerScriptService` (`MonetizationService.luau`) — NEVER assign `ProcessReceipt` in any client script!
+  - Verify EVERY system with `project_check` + `sandbox_playtest` (`spatial_audit.passed == true`, `interactive_audit.passed == true`, `unwired_prompts == []`, `core_loop.hud.passed == true`).
 - **Neural Image-to-3D Focal Assets (`asset_forge_autoproduce` `pixal3d_rocm`):**
   - Generate ALL focal simulator 3D models (eggs, incubators, pets, breakable chests/crystals, zone portals, rebirth altars, enchant anvils, kiosks, weapons, bosses) with `asset_forge_autoproduce` (`builder:"pixal3d_rocm"`, optional `quality:"roblox"`, ChatGPT 3:1 turnaround -> Pixal3D-1024 ROCm -> Blender polish -> Roblox `.mesh` v2.00 + 1024px albedo `.png` -> unmodified `asset_forge_parity.py`) using chunky clean mid-poly Roblox UGC / Pet Simulator 99 silhouettes & bold hand-painted color blocks (zero hyper-realistic Diablo grit, zero primitive `sim_*` cube/cylinder Blender templates!). Reserve Parts/Terrain/Lighting strictly for seamless plaza floors, aurora skyboxes, and `ParticleEmitter`/`Beam`/`Trail` VFX.
 
 ## Anti-goals
 
 - NEVER store player data with unguarded `SetAsync` or omit `BindToClose` / `UpdateAsync` session locking.
-- NEVER grant Robux DevProducts without persisting `PurchaseId` deduplication first.
+- NEVER grant Robux DevProducts without persisting `PurchaseId` deduplication first, and NEVER place `ProcessReceipt` in any client script.
+- NEVER build fake Part-stack humanoid rigs (`UpperTorso`/`LowerTorso` boxes), unwired `ProximityPrompt`s, or silent `pcall(require)` swallows.
+- NEVER allow enemies or combat damage inside the Safe Lobby Hub.
 - NEVER trust client-reported damage, coin amounts, pet IDs, or hatch results on the server.
 - NEVER fire uncapped per-frame `RemoteEvent`s for coin pickups, damage ticks, or pet `CFrame` updates.
 - NEVER block `SpawnLocation` with oversized plinths, stacked NPCs, or overlapping `BillboardGui` horizon spam.

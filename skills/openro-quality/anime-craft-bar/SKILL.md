@@ -17,7 +17,8 @@ This skill is clean-room. It describes a visual style in our own words. It copie
 - Icon rails are beveled and evenly spaced. Every icon shows a hover, a pressed and a selected state, and the selected one is clearly lit.
 - Panels are obsidian-cyan or beveled indigo-gold with an inner highlight along the top edge and crisp comic ink trim. No flat single-colour panel.
 - Level and price badges are crisp and high-contrast, sit fully inside the frame, and are never clipped by it.
-- Units, weapons, rivals, and NPCs use **articulated R15 Humanoid rigs** fitted with sculpted Blender accessories (`anime_spiky_hair_hero`, `anime_samurai_kabuto`, `anime_haori_cape`, `anime_spirit_katana`) or sculpted 3D meshes (`asset_forge_autoproduce` `hunyuan3d2_rocm` / Blender kits), never rigid plinth statues, blocky `Part` stacks, or primitive box-and-sticker models. The front view of characters/eggs has an expressive anime face (`anime_faces_sheet` decals: eyes with pupil and catchlight, a brow, and a mouth), enhanced with Roblox `Highlight` cel-outlines (`OutlineColor = Color3.fromRGB(10, 12, 22)`, `OutlineTransparency = 0.15`, `FillTransparency = 1`).
+- Units, weapons, rivals, and NPCs use **authentic articulated Roblox R15 Humanoid rigs built via `Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R15)`** fitted with sculpted Blender/Pixal3D accessories (`anime_spiky_hair_hero`, `anime_samurai_kabuto`, `anime_haori_cape`, `anime_spirit_katana`) or sculpted 3D meshes (`asset_forge_autoproduce` `pixal3d_rocm`), NEVER fake hand-stacked `Part` rigs (`UpperTorso`/`LowerTorso`/`LeftUpperArm` raw boxes), rigid plinth statues, or primitive box-and-sticker models. The front view of characters/eggs has an expressive anime face (`anime_faces_sheet` decals: eyes with pupil and catchlight, a brow, and a mouth), enhanced with Roblox `Highlight` cel-outlines (`OutlineColor = Color3.fromRGB(10, 12, 22)`, `OutlineTransparency = 0.15`, `FillTransparency = 1`).
+- **Single Canonical `Shared/UiKit.luau` + Interactive Verification:** Use ONE canonical `Shared/UiKit.luau` and centralized `ModalManager` with a monotonic `modalVersion` guard (ZERO duplicate `Client/UiKit.luau`, ZERO `ModalOut` close/open tween races, ZERO silent `pcall(require)` swallows or `tryStartOptional` on UI controllers). Verify every HUD rail button, hotkey, and `ProximityPrompt` opens/closes its real modal cleanly in `sandbox_playtest` (`interactive_audit.passed == true`) before signoff.
 - Every hero model has layered silhouette detail: an outer shell/cloak, an inner core and a trim ring, and contrasting finishes (matte, gloss, metal). (Showcase statues/collectibles may use stepped plinths; walking combat NPCs stand grounded cleanly on their feet.)
 - Layout passes at 1920x1080 and at 844x390 with zero overlap, zero clipping and zero off-screen rects.
 - Text contrast is at least 5.25:1 against its background (the repo floor).
@@ -26,7 +27,8 @@ This skill is clean-room. It describes a visual style in our own words. It copie
 
 - No copied, traced or screenshot-derived art from any existing game or franchise.
 - No muddy lime-green wireframe borders or plain text-only monochrome rectangle HUD buttons.
-- No blocky `Part`-stack buildings, NPCs, or primitive box-and-sticker hero units.
+- No fake hand-stacked `Part` humanoids (`UpperTorso`/`LowerTorso` boxes), blocky `Part`-stack buildings, or primitive box-and-sticker hero units.
+- No duplicate `Client/UiKit.luau` modules, silent `pcall(require)` swallows, or unwired `ProximityPrompt`s.
 - No named characters, logos, mascots or memes.
 - No decorative slop: no sparkle overlays, no glow for its own sake, no stock gradients.
 - No Light/Dark toggle outside Settings (#67).

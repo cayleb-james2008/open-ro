@@ -18,18 +18,22 @@ Read this before any UI work on a game.
 - Depth: thick dark outline, gold hairline trim, embossed title, gradient primary action, drop-shadow dividers. Never semi-transparent slate for the main panel; use a solid dark canvas with a 4px corner and 3.5px outer stroke.
 - Responsive: the same ScreenDoc must be checked at 1920x1080 and 844x390 with `studio_verify_device`; phone profile reserves a 44px safe area.
 - Theme follows the project's own Theme.luau (Settings-only Light/Dark). Never add a second theme switch. Plain wording: no internal jargon in player-facing text.
+- **Single Canonical `Shared/UiKit.luau`, `ModalManager` & Zero Silent Swallows:** Maintain ONE canonical `src/shared/UiKit.luau` (ZERO duplicate `src/client/UiKit.luau`!). Route all modal open/close transitions through a single `ModalManager` carrying a `modalVersion` counter so a finishing `ModalOut` tween NEVER hides a freshly opened modal. Client bootstrap (`Main.client.luau`) MUST use `WaitForChild` + loud error logging for every UI controller (`HudController`, `ShopController`, `SummonStoreController`, `UnitsController`, `TraitsController`) — **ZERO `tryStartOptional` / `FindFirstChild` races and ZERO silent `pcall(require)` swallows!**
+- **60s Guided Onboarding Objective Pill:** Pair the HUD with a crisp top-center 4-step objective pill (e.g., `1. Summon Starter Hero -> 2. Equip Unit [H] -> 3. Enter PLAY Portal -> 4. Deploy Hero [1] & Clear Wave 1`) synchronized with a glowing floor guide `Beam` so first-time players immediately know what to do in the first 60 seconds.
+- **Mandatory Interactive Click, Hotkey & `ProximityPrompt` Signoff:** Before signing off any HUD or client task, run `sandbox_playtest` and confirm `core_loop.hud.passed == true` (both pre-rejoin AND post-rejoin `PlayerGui` non-empty), `interactive_audit.passed == true` (every HUD rail button, hotkey, and `ProximityPrompt` clicked/triggered with `0` console errors and `unwired_prompts == []`), and ZERO combat keybinds stealing `Enum.KeyCode.E` from `ProximityPrompt`s.
 - Accessibility: minimum 14px body / 12px smallest label, ≥4.5:1 contrast, visible focus state, target size ≥44px on touch.
 
 ## Tool loop
 
 1. `skills_read {"name":"polished-hud"}` (this file).
 2. Inspect the current tree with `project_scene_get` / `project_read_file` / `project_inspect_image`. List every PlayerGui node with its AbsoluteSize.
-3. Build or revise the ScreenDoc with `gui_compile` / `gui_save`; use the project's existing UI kit and asset slices, not new bare frames.
-4. Run `studio_verify_ui_craft` then `studio_verify_device` for both profiles. Require `offline_fallback=false`, zero offscreen bounds, zero text overflow, zero safe-area violations.
+3. Build or revise the ScreenDoc with `gui_compile` / `gui_save`; use the project's single canonical `Shared/UiKit.luau` and asset slices, not new bare frames or duplicate `Client/UiKit.luau`.
+4. Run `project_check` + `sandbox_playtest` (`spatial_audit.passed == true`, `interactive_audit.passed == true`, `core_loop.hud.passed == true` pre- & post-rejoin), then `studio_verify_ui_craft` and `studio_verify_device` for both profiles (`1920x1080` and `844x390`). Require `offline_fallback=false`, zero offscreen bounds, zero text overflow, zero safe-area violations.
 5. Only mark a UI/device contract item passed after the full five-part verifier sweep: taste/audit, verify-ui-craft, verify-device, verify-audio, publish-guard.
 6. If a check fails, fix the layout or copy and re-run. Never relax a threshold or crop a wrong-size screenshot into a pass.
 
 ## Anti-goals
 
 - No red text on bright backgrounds, no bare text-only rectangle buttons without icons, no muddy lime-green wireframe borders, no nested duplicate card borders.
+- No duplicate `Client/UiKit.luau`, no `ModalOut` close/open races, no silent `pcall(require)` swallows, and no `ProcessReceipt` inside client UI scripts.
 - No hand-editing Luau files outside OpenRO tools.
