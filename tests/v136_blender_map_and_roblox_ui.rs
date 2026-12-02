@@ -427,3 +427,83 @@ fn build_map_kit_anime_crusader_sanctum_generates_all_models_and_floor() {
     assert!(luau.contains("arena_floor_anime_sanctum.png"), "{luau}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn build_map_kit_anime_simulator_world_generates_all_16_models_and_floor() {
+    let sim_specs = openro_rs::mesh::map_kit_prop_specs("anime-simulator-world")
+        .expect("anime-simulator-world specs");
+    assert_eq!(sim_specs.len(), 16);
+    assert_eq!(
+        openro_rs::mesh::map_kit_prop_specs("simulator-world").unwrap().len(),
+        16
+    );
+    assert_eq!(
+        openro_rs::mesh::map_kit_prop_specs("anime-simulator-plaza").unwrap().len(),
+        16
+    );
+
+    if !openro_rs::library::detect_blender(None).detected {
+        return;
+    }
+    let dir = scratch("blender-sim-world");
+    let proj = dir.join("proj");
+    std::fs::create_dir_all(proj.join("src/shared/content")).unwrap();
+    std::fs::write(
+        proj.join("default.project.json"),
+        json!({ "name": "sim-world", "tree": { "$className": "DataModel" } }).to_string(),
+    )
+    .unwrap();
+    std::fs::write(proj.join("src/shared/content/AssetIds.luau"), "return {}\n").unwrap();
+
+    let res = build_map_kit(
+        &dir,
+        Some(&proj),
+        &json!({ "preset": "anime-simulator-world" }),
+        None,
+    )
+    .expect("build_map_kit anime-simulator-world");
+    assert_eq!(res["ok"], true);
+    assert_eq!(res["prop_count"], 16);
+
+    let expected_props = [
+        "sim_egg_incubator",
+        "sim_egg_capsule",
+        "sim_zone_portal_gate",
+        "sim_breakable_chest",
+        "sim_breakable_crystal",
+        "sim_rebirth_altar",
+        "sim_enchant_anvil",
+        "sim_leaderboard_monument",
+        "sim_pet_spirit_orb",
+        "sim_shop_kiosk",
+        "anime_star_plaza_center",
+        "anime_colonnade_arch",
+        "anime_sakura_tree",
+        "anime_spirit_brazier",
+        "anime_street_lamp",
+        "anime_vista_island",
+    ];
+    let manifest: Value = serde_json::from_str(
+        &std::fs::read_to_string(proj.join("assets/meshes/manifest.json")).unwrap(),
+    )
+    .unwrap();
+    for name in expected_props {
+        let mesh_bytes = std::fs::read(proj.join(format!("assets/meshes/{name}.mesh"))).unwrap();
+        assert!(mesh_bytes.starts_with(b"version 2.00\n"), "{name}.mesh");
+        assert!(proj.join(format!("assets/meshes/{name}.obj")).is_file(), "missing {name}.obj");
+        assert!(proj.join(format!("assets/meshes/{name}.png")).is_file(), "missing {name}.png");
+        assert!(
+            dir.join(format!("game-assets/meshes/{name}_preview_0.png")).is_file(),
+            "missing {name}_preview_0.png"
+        );
+        let tris = manifest[name]["tris"].as_u64().unwrap_or(0);
+        assert!(tris > 0 && tris <= 16_000, "{name} tris out of budget: {tris}");
+    }
+    assert!(proj.join("assets/meshes/arena_floor_anime_sanctum.png").is_file());
+    let luau = std::fs::read_to_string(proj.join("src/shared/content/AssetIds.luau")).unwrap();
+    assert!(luau.contains("sim_egg_incubator.mesh"), "{luau}");
+    assert!(luau.contains("sim_zone_portal_gate.mesh"), "{luau}");
+    assert!(luau.contains("sim_pet_spirit_orb.mesh"), "{luau}");
+    assert!(luau.contains("arena_floor_anime_sanctum.png"), "{luau}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

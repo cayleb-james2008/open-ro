@@ -878,6 +878,11 @@ const BUILTIN_QUALITY_SKILLS: &[(&str, &str, &str)] = &[
         include_str!("../skills/openro-quality/polished-hud/SKILL.md"),
     ),
     (
+        "openro-quality/trending-simulator-systems/SKILL.md",
+        "trending-simulator-systems",
+        include_str!("../skills/openro-quality/trending-simulator-systems/SKILL.md"),
+    ),
+    (
         "openro-quality/world-craft-bar/SKILL.md",
         "world-craft-bar",
         include_str!("../skills/openro-quality/world-craft-bar/SKILL.md"),

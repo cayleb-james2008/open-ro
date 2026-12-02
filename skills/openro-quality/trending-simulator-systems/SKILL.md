@@ -1,0 +1,43 @@
+---
+name: trending-simulator-systems
+description: Production architecture bar for front-page 10k-100k CCU Roblox simulator, collector, and gacha games: session-locked DataStores, ProcessReceipt dedup, auto-farm + pooled drops, 1x/3x/8x egg/summon hatch + pity + fuse + traits, multi-zone progression, rebirths, retention liveops, and hub spawn safety.
+---
+
+# Trending Simulator Production Systems Bar (Clean-Room)
+
+Read this alongside `acx-monetization-and-pages`, `anime-craft-bar`, `world-craft-bar`, and `polished-hud` before designing or writing server/client Luau modules for any simulator, clicker, pet/unit hatcher, RNG collector, or multi-zone progression game.
+
+## Non-negotiable bar
+
+- **Session-Locked DataStore Persistence (`SaveService.luau`):**
+  - Load/save via `DataStoreService:UpdateAsync` with versioned schema migration (`SchemaVersion`), bounded exponential backoff retries, session-lock ownership checks (`SessionJobId` + timestamp lease), and `game:BindToClose` flush that saves all active players cleanly before shutdown.
+  - Never overwrite newer saves with stale cache (`UpdateAsync` compares `SaveId` / `SessionJobId`); dirty-flag periodic autosaves (`>= 60s`).
+- **Idempotent Robux Monetization (`MonetizationConfig.luau` + `ReceiptService.luau`):**
+  - Keep ALL GamePass IDs, DevProduct IDs, Egg/Pack odds, boost durations, and tier costs in ONE configurable `MonetizationConfig.luau` / `ProductIds.luau` module (`0` placeholder IDs fall back gracefully in Studio test mode with explicit `[TestMode]` notices instead of failing silently).
+  - `MarketplaceService.ProcessReceipt` MUST deduplicate `receiptInfo.PurchaseId` inside an atomic `DataStore` / player `ProcessedReceipts` ring buffer BEFORE returning `Enum.ProductPurchaseDecision.PurchaseGranted`, flushing dirty data immediately (`UpdateAsync`).
+  - Cache `UserOwnsGamePassAsync` per player (`x2 Coins`, `x3 Hatch`, `Auto Hatch`, `Magnet`, `VIP`, `Luck+`) AND listen to `MarketplaceService.PromptGamePassPurchaseFinished` so purchased passes unlock live without rejoining.
+- **Breakables, Auto-Farm & Pooled Coin Magnet (`FarmService.luau` + `DropFXController.client.luau`):**
+  - Zone breakables (chests, crystals, shrines) respawn on deterministic timers with weighted normal/gold/giant variants and server-authoritative HP + distance/cooldown validation.
+  - Auto-Farm toggles clean target acquisition within the player's highest unlocked zone and dispatches equipped pets/units on fixed ticks (`>= 0.2s` server attack interval; zero uncapped per-frame `RemoteEvent` fire spam).
+  - Spawn currency orbs/drops cleanly on the client from compact server reward packets, magnetize smoothly with quadratic easing into the player's torso, and reuse pooled floating damage/drop `TextLabel`s.
+- **Egg / Summon Gacha & Companion Depth (`HatchService.luau` + `PetService.luau`):**
+  - Support `1x`, `3x`, `8x` (GamePass-gated) multi-hatch, `Auto-Hatch`, `Skip Animation` toggle, guaranteed mythic/secret **Pity Counter**, **Auto-Delete** rarity filter (converts unwanted hatches cleanly or skips adding to bag), and **Collection Index** milestones granting permanent account-wide multipliers.
+  - Equip-Best algorithm sorts by effective power (`BasePower * RarityMult * VariantMult * TraitMult`); pets/units follow in an arc/grid `CFrame` or `AlignPosition` formation behind the player with subtle bobbing and zero collision lag (`CanCollide = false`, `Massless = true`).
+  - Support Shiny / Golden / Rainbow **Fuse & Upgrade** machines (`EnchantAnvil` / `RebirthAltar`) plus **Trait Reroll** tokens.
+- **Multi-Zone Gates & Rebirth Curves (`ZoneService.luau` + `RebirthService.luau`):**
+  - World progression gates (`ZonePortalGate`) check currency thresholds server-side, persist `UnlockedZones`, and stream/teleport cleanly between Hub Plaza and Zone 2..N.
+  - Rebirth resets temporary grind currencies for permanent multiplier scaling (`1 + Rebirths * Step`), unlocks higher-tier bonuses/auras, and preserves Robux GamePasses, Collection Index, and Codes.
+- **Retention & LiveOps (`RetentionService.luau` + `LeaderboardService.luau`):**
+  - Daily Login 7-day reward streak, Daily/Weekly Quests (`Breakables`, `Hatches`, `Rebirths`), server-validated one-time Redeemable Codes, multi-tier Free + Premium Battlepass tracks, and `OrderedDataStore` global leaderboards synced periodically to world `LeaderboardMonument` displays.
+- **Security, Mobile Perf & Hub Spawn Safe-Zone:**
+  - Server validates every claim/hatch/buy/damage request against player position, cooldowns, zone unlocks, and balance (`>= 0`, finite integer checks — never `NaN` or negative quantities).
+  - Respect `StreamingEnabled` and mobile frame budgets (`<= 20,000` tris/mesh, `<= 12` non-shadow `PointLight`s, `<= 40` active `ParticleEmitter`s, pooled VFX).
+  - Keep a **12–16 stud Spawn-Plaza Safe-Zone** completely unobstructed around `SpawnLocation` with Egg Incubators, Kiosks, Enchant Anvil, Rebirth Altar, Leaderboard Monument, and Zone Portal facing inward along the plaza perimeter (`BillboardGui.MaxDistance <= 40` / `<= 65`).
+
+## Anti-goals
+
+- NEVER store player data with unguarded `SetAsync` or omit `BindToClose` / `UpdateAsync` session locking.
+- NEVER grant Robux DevProducts without persisting `PurchaseId` deduplication first.
+- NEVER trust client-reported damage, coin amounts, pet IDs, or hatch results on the server.
+- NEVER fire uncapped per-frame `RemoteEvent`s for coin pickups, damage ticks, or pet `CFrame` updates.
+- NEVER block `SpawnLocation` with oversized plinths, stacked NPCs, or overlapping `BillboardGui` horizon spam.

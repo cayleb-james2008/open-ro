@@ -620,8 +620,82 @@ pub fn needs_clarifying_questions(task: &str) -> bool {
     trimmed.len() < 320 && newline_sections < 4
 }
 
+/// True when a prompt describes a simulator, clicker, hatcher, collector, or gacha progression game.
+pub fn is_simulator_prompt(task: &str) -> bool {
+    let low = task.to_ascii_lowercase();
+    category_hits(
+        &low,
+        &[
+            "simulator",
+            "clicker",
+            "hatch",
+            "pet",
+            "egg",
+            "rebirth",
+            "prestige",
+            "auto-farm",
+            "autofarm",
+            "zone",
+            "grind",
+            "rng",
+            "tycoon",
+            "collector",
+            "summon",
+            "gacha",
+        ],
+    )
+}
+
 /// Build 4 crisp, clickable clarifying questions tailored to a barebones game prompt.
 pub fn build_clarifying_questions(task: &str) -> Vec<ClarifyQuestion> {
+    if is_simulator_prompt(task) {
+        return vec![
+            ClarifyQuestion {
+                id: "theme_art".into(),
+                header: "Visual Style".into(),
+                question: "Which visual world style & cel-shaded simulator kit should lead the hub & zones?".into(),
+                allow_custom: true,
+                options: vec![
+                    ClarifyOption { id: "anime_twilight_sim".into(), label: "Twilight Anime Plaza & Floating Islands (Recommended)".into(), description: "Enclosed obsidian-stone star plaza, sculpted sakura & spirit trees, glowing zone portals, and obsidian-glass ACX HUD.".into() },
+                    ClarifyOption { id: "neon_cyber_sim".into(), label: "Neon Cyber Arcade Hub".into(), description: "Dusk neon skyline, holographic incubators, cyan/emerald breakables, and sleek tactical HUD.".into() },
+                    ClarifyOption { id: "arcane_fantasy_sim".into(), label: "Sunlit Jade Sanctum".into(), description: "Warm golden-hour shrine ruins, carved stone breakable vaults, and luminous fantasy relics.".into() },
+                ],
+            },
+            ClarifyQuestion {
+                id: "core_loop".into(),
+                header: "Core Grind Loop".into(),
+                question: "What should power the main second-to-second simulator farm loop?".into(),
+                allow_custom: true,
+                options: vec![
+                    ClarifyOption { id: "breakables_autofarm".into(), label: "Breakables + Auto-Farm + Coin Magnet (Recommended)".into(), description: "Send equipped companions to shatter chests & crystals, scoop magnetized drops, and toggle hands-free Auto-Farm.".into() },
+                    ClarifyOption { id: "clicker_boss_rush".into(), label: "Power Clicker + Boss Gates".into(), description: "Tap/slash to stack power fast, burst timed zone guardians, and smash gate barriers.".into() },
+                    ClarifyOption { id: "steal_collector_tycoon".into(), label: "Harvest, Fuse & Base Showcase".into(), description: "Collect rare spawns, slot them onto income pedestals, and upgrade your home shrine.".into() },
+                ],
+            },
+            ClarifyQuestion {
+                id: "companion_depth".into(),
+                header: "Companions & Gacha".into(),
+                question: "Which companion, hatching, and upgrade mechanics should headline progression?".into(),
+                allow_custom: true,
+                options: vec![
+                    ClarifyOption { id: "pets_and_fusing".into(), label: "1x/3x/8x Eggs + Pity + Shiny/Fuse (Recommended)".into(), description: "Multi-egg incubators with guaranteed pity, Auto-Delete filter, Equip-Best formation, and Enchant Anvil fusing.".into() },
+                    ClarifyOption { id: "anime_units_traits".into(), label: "Summon Heroes + Trait Rerolls + Evolve".into(), description: "Animated R15/3D anime companions with passive auras, trait rolls, and rarity upgrades.".into() },
+                    ClarifyOption { id: "rng_relics_aura".into(), label: "RNG Aura Rolls + Craft Gear".into(), description: "Luck-boosted aura rolls with craftable charms, pity tiers, and showcase titles.".into() },
+                ],
+            },
+            ClarifyQuestion {
+                id: "progression".into(),
+                header: "Progression & Retention".into(),
+                question: "How should zones, rebirths, and monetization feel?".into(),
+                allow_custom: true,
+                options: vec![
+                    ClarifyOption { id: "zones_rebirth_pass".into(), label: "Multi-Zone Unlocks + Rebirths + Battlepass (Recommended)".into(), description: "Unlock escalating zones, Rebirth for permanent multipliers, plus Daily Login, Quests, Codes, and optional Robux passes.".into() },
+                    ClarifyOption { id: "f2p_fair_cosmetics".into(), label: "100% Earnable F2P + Cosmetics".into(), description: "All multipliers and auto-QoL unlock in-game; optional VIP/cosmetic passes stay strictly non-P2W.".into() },
+                    ClarifyOption { id: "infinite_prestige".into(), label: "Endless Rebirth Ranks & Global Leaderboards".into(), description: "Rapid prestige tiers, zone mastery badges, and competitive OrderedDataStore ranks.".into() },
+                ],
+            },
+        ];
+    }
     let low = task.to_ascii_lowercase();
     let is_combat = category_hits(&low, &["katana", "sword", "arena", "combat", "battle", "fight", "dash", "boss", "pvp"]);
     let is_collector = category_hits(&low, &["egg", "pet", "hatch", "card", "collect", "gacha", "steal", "spirit", "unit"]);
@@ -1633,6 +1707,20 @@ mod v151_activity_tests {
         sync_swarm_from_teamwork_detail(&mut state, &completed, 1100);
         assert!(state.dissolved);
         assert!(state.dissolution.is_some());
+    }
+
+    #[test]
+    fn simulator_prompt_and_clarify_questions_tailored() {
+        assert!(is_simulator_prompt("Build a trending anime pet simulator with egg hatching and rebirth zones"));
+        assert!(is_simulator_prompt("Create an RNG aura gacha clicker with auto-farm"));
+        assert!(!is_simulator_prompt("Make a sky island katana arena game where you fight rivals with dash slashes and collect crystal bounties"));
+
+        let sim_qs = build_clarifying_questions("Make a trending anime pet simulator with egg hatching");
+        assert_eq!(sim_qs.len(), 4);
+        let ids: Vec<&str> = sim_qs.iter().map(|q| q.id.as_str()).collect();
+        assert_eq!(ids, vec!["theme_art", "core_loop", "companion_depth", "progression"]);
+        assert!(sim_qs[1].options.iter().any(|o| o.id == "breakables_autofarm"));
+        assert!(sim_qs[2].options.iter().any(|o| o.id == "pets_and_fusing"));
     }
 }
 

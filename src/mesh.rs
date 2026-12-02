@@ -1220,6 +1220,383 @@ img.save(out_path, "PNG", optimize=True)
 
 pub fn map_kit_prop_specs(preset: &str) -> Result<Vec<(&'static str, &'static str, &'static str)>, String> {
     let norm = preset.trim().to_ascii_lowercase().replace('_', "-");
+    if norm == "anime-simulator-world" || norm == "simulator-world" || norm == "anime-simulator-plaza" {
+        let shared_plaza: Vec<(&'static str, &'static str, &'static str)> =
+            map_kit_prop_specs("anime-crusader-sanctum")?
+                .into_iter()
+                .filter(|(name, _, _)| {
+                    matches!(
+                        *name,
+                        "anime_star_plaza_center"
+                            | "anime_colonnade_arch"
+                            | "anime_sakura_tree"
+                            | "anime_spirit_brazier"
+                            | "anime_street_lamp"
+                            | "anime_vista_island"
+                    )
+                })
+                .collect();
+        let mut props: Vec<(&'static str, &'static str, &'static str)> = vec![
+            (
+                "sim_egg_incubator",
+                "Octagonal obsidian-and-gold celestial egg incubator cradle with 3 curved containment claws, twin glowing cyan energy rings, and floating rune chevrons",
+                r##"
+stone = make_cel_material("stone", "#1E293B", "#0B1120", "#475569", 0.60)
+sapphire = make_cel_material("sapphire", "#1D4ED8", "#0F172A", "#38BDF8", 0.45)
+gold = make_cel_material("gold", "#FACC15", "#92400E", "#FEF08A", 0.44)
+glow = make_glow_material("glow", "#38BDF8", 4.6)
+
+# Stepped octagonal base plinth + gold collar
+bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=2.7, depth=0.45, location=(0, 0, 0.225))
+b1 = bpy.context.active_object; bevel_obj(b1, 0.05, 1); assign_material(b1, stone)
+bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=2.15, depth=0.55, location=(0, 0, 0.72))
+b2 = bpy.context.active_object; bevel_obj(b2, 0.05, 1); assign_material(b2, sapphire)
+bpy.ops.mesh.primitive_torus_add(major_segments=24, minor_segments=8, major_radius=1.85, minor_radius=0.14, location=(0, 0, 1.04))
+g_ring = bpy.context.active_object; smooth_obj(g_ring); assign_material(g_ring, gold)
+bpy.ops.mesh.primitive_torus_add(major_segments=24, minor_segments=8, major_radius=1.52, minor_radius=0.10, location=(0, 0, 1.12))
+pad_glow = bpy.context.active_object; smooth_obj(pad_glow); pad_glow['glow'] = True; assign_material(pad_glow, glow)
+
+# 3 curved containment cradle ribs wrapping the hatch bay
+for k in range(3):
+    a = k * (2.0 * math.pi / 3.0)
+    bm = bmesh.new()
+    rings = []
+    for i in range(9):
+        t = i / 8.0
+        r = 1.95 - 0.55 * math.sin(t * math.pi * 0.72) + (0.28 if t > 0.78 else 0.0)
+        z = 0.95 + t * 3.65
+        w = 0.24 * (1.0 - 0.35 * t)
+        d = 0.28 * (1.0 - 0.30 * t)
+        pts = [(r - d, -w, z), (r + d, -w, z), (r + d, w, z), (r - d, w, z)]
+        rings.append([bm.verts.new(p) for p in pts])
+    for i in range(8):
+        r0, r1 = rings[i], rings[i + 1]
+        for s in range(4):
+            sn = (s + 1) % 4
+            bm.faces.new([r0[s], r1[s], r1[sn], r0[sn]])
+    bm.faces.new(list(reversed(rings[0]))); bm.faces.new(rings[-1])
+    claw = bmesh_obj(f"inc_claw_{k}", bm, gold, smooth=False)
+    claw.rotation_euler = (0, 0, a)
+
+# Floating luminous top halo & capsule spire
+bpy.ops.mesh.primitive_torus_add(major_segments=24, minor_segments=8, major_radius=1.35, minor_radius=0.11, location=(0, 0, 4.45))
+top_r = bpy.context.active_object; smooth_obj(top_r); top_r['glow'] = True; assign_material(top_r, glow)
+bpy.ops.mesh.primitive_cone_add(vertices=6, radius1=0.65, radius2=0.08, depth=0.9, location=(0, 0, 5.10))
+spire = bpy.context.active_object; bevel_obj(spire, 0.03, 1); assign_material(spire, gold)
+"##,
+            ),
+            (
+                "sim_egg_capsule",
+                "Sculpted cel-shaded anime gacha egg with golden crown chalice base, embossed equatorial belt, diamond rarity studs, and glowing cyan crest gem",
+                r##"
+shell = make_cel_material("shell", "#F8FAFC", "#94A3B8", "#FFFFFF", 0.52)
+sapphire = make_cel_material("sapphire", "#2563EB", "#1E3A8A", "#60A5FA", 0.45)
+gold = make_cel_material("gold", "#FACC15", "#B45309", "#FEF08A", 0.42)
+glow = make_glow_material("glow", "#38BDF8", 4.8)
+
+# Beveled golden egg cup base
+bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=1.05, depth=0.32, location=(0, 0, 0.16))
+cup = bpy.context.active_object; bevel_obj(cup, 0.04, 1); assign_material(cup, gold)
+
+# Sculpted lathe ovoid egg body (20 segs x 14 rings)
+bm = bmesh.new()
+segs = 20
+rings = []
+for i in range(15):
+    t = i / 14.0
+    ang = t * math.pi
+    taper = 1.0 - 0.24 * t
+    r = max(0.05, math.sin(ang) * 1.42 * taper)
+    z = 0.28 + t * 3.10
+    ring = []
+    for s in range(segs):
+        a = s * 2.0 * math.pi / segs
+        ring.append(bm.verts.new((r * math.cos(a), r * math.sin(a), z)))
+    rings.append(ring)
+for i in range(14):
+    r0, r1 = rings[i], rings[i + 1]
+    for s in range(segs):
+        sn = (s + 1) % segs
+        bm.faces.new([r0[s], r0[sn], r1[sn], r1[s]])
+bm.faces.new(list(reversed(rings[0]))); bm.faces.new(rings[-1])
+egg = bmesh_obj("egg_shell", bm, shell, smooth=True)
+
+# Equatorial gilded trim belt + sapphire band + front crest gem
+bpy.ops.mesh.primitive_torus_add(major_segments=24, minor_segments=8, major_radius=1.28, minor_radius=0.14, location=(0, 0, 1.62))
+belt = bpy.context.active_object; smooth_obj(belt); assign_material(belt, gold)
+bpy.ops.mesh.primitive_torus_add(major_segments=24, minor_segments=8, major_radius=1.22, minor_radius=0.09, location=(0, 0, 1.82))
+band = bpy.context.active_object; smooth_obj(band); assign_material(band, sapphire)
+
+for k in range(4):
+    a = k * math.pi / 2.0
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=0.22, location=(1.36 * math.cos(a), 1.36 * math.sin(a), 1.62))
+    gem = bpy.context.active_object
+    gem.scale = (0.7, 0.7, 1.35); bpy.ops.object.transform_apply(scale=True)
+    gem['glow'] = True; assign_material(gem, glow)
+"##,
+            ),
+            (
+                "sim_zone_portal_gate",
+                "Monumental twin curved obsidian-and-gold anime zone unlock gate with top celestial spire crest and glowing cyan teleport vortex curtain",
+                r##"
+stone = make_cel_material("stone", "#1E293B", "#0B1120", "#475569", 0.62)
+sapphire = make_cel_material("sapphire", "#1D4ED8", "#0F172A", "#38BDF8", 0.45)
+gold = make_cel_material("gold", "#FACC15", "#92400E", "#FEF08A", 0.44)
+glow = make_glow_material("glow", "#22D3EE", 4.5)
+
+# Grounded threshold dais
+bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0, 0.35))
+base = bpy.context.active_object; base.scale = (11.6, 3.8, 0.7); bpy.ops.object.transform_apply(scale=True); bevel_obj(base, 0.06, 2); assign_material(base, stone)
+
+# Twin swept inward arch pillars
+for side in (-1.0, 1.0):
+    bm = bmesh.new()
+    rings = []
+    for i in range(11):
+        t = i / 10.0
+        x = side * (4.6 - 3.9 * (t * t * 0.72))
+        z = 0.65 + t * 9.4
+        w = 0.85 * (1.0 - 0.32 * t)
+        d = 0.95 * (1.0 - 0.25 * t)
+        pts = [(x - w, -d, z), (x + w, -d, z), (x + w, d, z), (x - w, d, z)]
+        rings.append([bm.verts.new(p) for p in pts])
+    for i in range(10):
+        r0, r1 = rings[i], rings[i + 1]
+        for s in range(4):
+            sn = (s + 1) % 4
+            bm.faces.new([r0[s], r1[s], r1[sn], r0[sn]])
+    bm.faces.new(list(reversed(rings[0]))); bm.faces.new(rings[-1])
+    pillar = bmesh_obj(f"gate_arch_{int(side)}", bm, sapphire, smooth=False)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=1.15, depth=1.1, location=(side * 4.6, 0, 0.9))
+    foot = bpy.context.active_object; bevel_obj(foot, 0.05, 1); assign_material(foot, gold)
+
+# Crown crest + glowing central portal curtain
+bpy.ops.mesh.primitive_cone_add(vertices=6, radius1=1.45, radius2=0.12, depth=2.3, location=(0, 0, 10.9))
+crest = bpy.context.active_object; bevel_obj(crest, 0.04, 1); assign_material(crest, gold)
+bpy.ops.mesh.primitive_cylinder_add(vertices=20, radius=3.5, depth=0.18, location=(0, 0, 4.9), rotation=(math.pi / 2.0, 0, 0))
+portal = bpy.context.active_object; portal.scale = (0.95, 1.0, 1.28); bpy.ops.object.transform_apply(scale=True)
+portal['glow'] = True; assign_material(portal, glow)
+"##,
+            ),
+            (
+                "sim_breakable_chest",
+                "Reinforced dark-sapphire and gilded-gold anime treasure chest with arched lid, winged lock clasp, and overflowing glowing emerald-cyan gem mound",
+                r##"
+wood = make_cel_material("wood", "#1E3A8A", "#0F172A", "#60A5FA", 0.52)
+stone = make_cel_material("stone", "#1E293B", "#0B1120", "#475569", 0.58)
+gold = make_cel_material("gold", "#FACC15", "#B45309", "#FEF08A", 0.42)
+glow = make_glow_material("glow", "#34D399", 4.6)
+
+# Chest lower body + gold corner/strap framing
+bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0, 0.95))
+body = bpy.context.active_object; body.scale = (4.2, 2.8, 1.9); bpy.ops.object.transform_apply(scale=True); bevel_obj(body, 0.07, 2); assign_material(body, wood)
+for sx in (-1.65, 0.0, 1.65):
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(sx, 0, 0.98))
+    strap = bpy.context.active_object; strap.scale = (0.34, 2.94, 1.96); bpy.ops.object.transform_apply(scale=True); bevel_obj(strap, 0.03, 1); assign_material(strap, gold)
+
+# Sculpted arched lid tilted back cleanly to reveal glowing crystal hoard
+bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=1.42, depth=4.26, location=(0, 0.88, 2.38), rotation=(0, math.pi / 2.0, 0))
+lid = bpy.context.active_object; lid.scale = (0.95, 1.0, 1.0); bpy.ops.object.transform_apply(scale=True); bevel_obj(lid, 0.04, 1)
+lid.rotation_euler = (-0.52, 0, 0); assign_material(lid, stone)
+
+# Winged front clasp + glowing crystal treasure heap
+bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, -1.48, 1.52))
+clasp = bpy.context.active_object; clasp.scale = (0.78, 0.24, 0.85); bpy.ops.object.transform_apply(scale=True); bevel_obj(clasp, 0.04, 1); assign_material(clasp, gold)
+for k, (cx, cy, cz, sc) in enumerate([(-1.05, -0.55, 2.04, 0.56), (0.0, -0.50, 2.20, 0.76), (1.05, -0.55, 2.02, 0.54), (-0.45, -0.10, 2.08, 0.50)]):
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=sc, location=(cx, cy, cz))
+    gem = bpy.context.active_object; gem['glow'] = True; assign_material(gem, glow)
+"##,
+            ),
+            (
+                "sim_breakable_crystal",
+                "Clustered hexagonal sapphire-and-emerald energy crystal cluster erupting from a jagged dark obsidian rock base for simulator farm zones",
+                r##"
+rock = make_cel_material("rock", "#1E293B", "#090D16", "#475569", 0.65)
+sapphire = make_cel_material("sapphire", "#0284C7", "#0C4A6E", "#7DD3FC", 0.38)
+glow = make_glow_material("glow", "#22D3EE", 4.8)
+
+# Beveled rock crater base
+bpy.ops.mesh.primitive_cylinder_add(vertices=9, radius=2.55, depth=0.85, location=(0, 0, 0.425))
+base = bpy.context.active_object; bevel_obj(base, 0.08, 2); assign_material(base, rock)
+
+# 7 angled faceted crystal spires (tallest central spire + 6 radial shards)
+shards = [
+    (0.0, 0.0, 0.6, 0.82, 5.1, (0.04, -0.06, 0.2), True),
+    (1.15, 0.35, 0.5, 0.56, 3.6, (0.34, 0.28, 0.5), False),
+    (-1.10, 0.55, 0.5, 0.54, 3.3, (0.28, -0.35, 1.1), False),
+    (0.30, -1.15, 0.5, 0.52, 3.4, (-0.36, 0.14, 2.0), True),
+    (-0.75, -0.95, 0.5, 0.46, 2.8, (-0.30, -0.26, 2.8), False),
+    (1.05, -0.65, 0.45, 0.42, 2.5, (-0.22, 0.38, 3.6), False),
+    (-0.35, 1.12, 0.45, 0.44, 2.7, (0.36, -0.10, 4.4), True),
+]
+for idx, (x, y, z, rad, h, rot, is_glow) in enumerate(shards):
+    bpy.ops.mesh.primitive_cone_add(vertices=6, radius1=rad, radius2=rad * 0.14, depth=h, location=(x, y, z + h * 0.45), rotation=rot)
+    c = bpy.context.active_object; bevel_obj(c, 0.02, 1)
+    if is_glow:
+        c['glow'] = True; assign_material(c, glow)
+    else:
+        assign_material(c, sapphire)
+"##,
+            ),
+            (
+                "sim_rebirth_altar",
+                "Tiered celestial rebirth altar with 4 inward-curving rune monoliths, interlocking gilded astrolabe rings, and radiant magenta-gold ascension core",
+                r##"
+stone = make_cel_material("stone", "#1E293B", "#0B1120", "#475569", 0.60)
+gold = make_cel_material("gold", "#FACC15", "#92400E", "#FEF08A", 0.42)
+magenta_glow = make_glow_material("magenta_glow", "#E879F9", 4.6)
+
+bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=4.6, depth=0.55, location=(0, 0, 0.275))
+s1 = bpy.context.active_object; bevel_obj(s1, 0.06, 2); assign_material(s1, stone)
+bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=3.3, depth=0.55, location=(0, 0, 0.82))
+s2 = bpy.context.active_object; bevel_obj(s2, 0.05, 1); assign_material(s2, stone)
+bpy.ops.mesh.primitive_torus_add(major_segments=24, minor_segments=8, major_radius=3.15, minor_radius=0.14, location=(0, 0, 1.12))
+trim = bpy.context.active_object; smooth_obj(trim); assign_material(trim, gold)
+
+# 4 angled rune monoliths framing the floating astrolabe
+for k in range(4):
+    a = k * math.pi / 2.0 + math.pi / 4.0
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(2.95 * math.cos(a), 2.95 * math.sin(a), 2.85))
+    ob = bpy.context.active_object; ob.scale = (0.72, 0.72, 3.9); bpy.ops.object.transform_apply(scale=True)
+    ob.rotation_euler = (0.14 * math.sin(a), -0.14 * math.cos(a), a)
+    bevel_obj(ob, 0.05, 1); assign_material(ob, stone)
+
+# Interlocking golden astrolabe rings + floating magenta ascension core
+for rx, ry, rad in [(0.55, 0.25, 1.55), (-0.65, 0.50, 1.22)]:
+    bpy.ops.mesh.primitive_torus_add(major_segments=28, minor_segments=8, major_radius=rad, minor_radius=0.10, location=(0, 0, 3.65), rotation=(rx, ry, 0))
+    ring = bpy.context.active_object; smooth_obj(ring); assign_material(ring, gold)
+bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=0.72, location=(0, 0, 3.65))
+core = bpy.context.active_object; smooth_obj(core); core['glow'] = True; assign_material(core, magenta_glow)
+"##,
+            ),
+            (
+                "sim_enchant_anvil",
+                "Heroic anime fantasy forge anvil on a banded dark-iron pedestal with glowing cyan arcane rune veins and floating gilded crest hammer",
+                r##"
+iron = make_cel_material("iron", "#334155", "#0F172A", "#94A3B8", 0.44)
+wood = make_wood_material("wood", "#451A03", "#1C0A00")
+gold = make_cel_material("gold", "#FACC15", "#B45309", "#FEF08A", 0.40)
+glow = make_glow_material("glow", "#38BDF8", 4.6)
+
+# Banded oak forge stump + gold rings
+bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=1.55, depth=1.35, location=(0, 0, 0.675))
+stump = bpy.context.active_object; bevel_obj(stump, 0.05, 1); assign_material(stump, wood)
+bpy.ops.mesh.primitive_torus_add(major_segments=20, minor_segments=6, major_radius=1.56, minor_radius=0.09, location=(0, 0, 1.18))
+band = bpy.context.active_object; smooth_obj(band); assign_material(band, gold)
+
+# Anvil foot, waist, top face, tapered horn & arcane glow inlay
+bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0, 1.56))
+foot = bpy.context.active_object; foot.scale = (2.6, 1.45, 0.44); bpy.ops.object.transform_apply(scale=True); bevel_obj(foot, 0.05, 1); assign_material(foot, iron)
+bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0, 2.02))
+waist = bpy.context.active_object; waist.scale = (1.8, 1.05, 0.56); bpy.ops.object.transform_apply(scale=True); bevel_obj(waist, 0.04, 1); assign_material(waist, iron)
+bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.25, 0, 2.48))
+top = bpy.context.active_object; top.scale = (2.75, 1.38, 0.46); bpy.ops.object.transform_apply(scale=True); bevel_obj(top, 0.05, 2); assign_material(top, iron)
+bpy.ops.mesh.primitive_cone_add(vertices=8, radius1=0.58, radius2=0.10, depth=1.55, location=(-1.72, 0, 2.46), rotation=(0, -math.pi / 2.0, 0))
+horn = bpy.context.active_object; bevel_obj(horn, 0.03, 1); assign_material(horn, iron)
+bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.25, 0, 2.02))
+rune = bpy.context.active_object; rune.scale = (1.88, 1.12, 0.16); bpy.ops.object.transform_apply(scale=True); rune['glow'] = True; assign_material(rune, glow)
+
+# Floating gilded spirit hammer poised above the anvil face
+bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.09, depth=1.6, location=(0.45, 0, 3.65), rotation=(0, 0.55, 0))
+haft = bpy.context.active_object; assign_material(haft, gold)
+bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.05, 0, 4.18), rotation=(0, 0.55, 0))
+head = bpy.context.active_object; head.scale = (0.72, 0.56, 1.15); bpy.ops.object.transform_apply(scale=True); bevel_obj(head, 0.05, 1); assign_material(head, gold)
+"##,
+            ),
+            (
+                "sim_leaderboard_monument",
+                "Grand twilight obsidian-and-gold leaderboard monolith with winged crest crown, glowing rank display backboard, and tiered top-3 podium steps",
+                r##"
+stone = make_cel_material("stone", "#1E293B", "#0B1120", "#475569", 0.62)
+slate = make_cel_material("slate", "#0F172A", "#05070B", "#334155", 0.52)
+gold = make_cel_material("gold", "#FACC15", "#B45309", "#FEF08A", 0.42)
+glow = make_glow_material("glow", "#38BDF8", 4.2)
+
+# Ground base + giant display monolith
+bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0, 0.35))
+base = bpy.context.active_object; base.scale = (10.4, 4.4, 0.7); bpy.ops.object.transform_apply(scale=True); bevel_obj(base, 0.06, 2); assign_material(base, stone)
+bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0.9, 4.4))
+board = bpy.context.active_object; board.scale = (8.8, 1.1, 7.6); bpy.ops.object.transform_apply(scale=True); bevel_obj(board, 0.08, 2); assign_material(board, slate)
+bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0.38, 4.4))
+frame = bpy.context.active_object; frame.scale = (8.1, 0.16, 6.8); bpy.ops.object.transform_apply(scale=True); frame['glow'] = True; assign_material(frame, glow)
+bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0.85, 8.35))
+crown = bpy.context.active_object; crown.scale = (5.4, 1.28, 0.72); bpy.ops.object.transform_apply(scale=True); bevel_obj(crown, 0.05, 1); assign_material(crown, gold)
+
+# Front #1, #2, #3 winner podiums
+for px, pz, h, mat in [(0.0, 1.35, 1.3, gold), (-2.6, 1.10, 0.85, stone), (2.6, 1.10, 0.70, stone)]:
+    bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=1.05, depth=h, location=(px, -1.15, 0.65 + h * 0.5))
+    pod = bpy.context.active_object; bevel_obj(pod, 0.04, 1); assign_material(pod, mat)
+"##,
+            ),
+            (
+                "sim_pet_spirit_orb",
+                "Cute cel-shaded celestial fox-spirit companion orb with twin swept ears, gilded bell collar, luminous brow gem, and 3 floating aura tails",
+                r##"
+body_c = make_cel_material("body_c", "#38BDF8", "#1D4ED8", "#E0F2FE", 0.42)
+belly = make_cel_material("belly", "#F8FAFC", "#CBD5E1", "#FFFFFF", 0.50)
+gold = make_cel_material("gold", "#FACC15", "#B45309", "#FEF08A", 0.40)
+glow = make_glow_material("glow", "#67E8F9", 4.8)
+
+# Sculpted plump chibi spirit body + cream chest tuft
+bpy.ops.mesh.primitive_uv_sphere_add(segments=20, ring_count=12, radius=1.12, location=(0, 0, 1.48))
+torso = bpy.context.active_object; torso.scale = (1.05, 1.0, 0.96); bpy.ops.object.transform_apply(scale=True); smooth_obj(torso); assign_material(torso, body_c)
+bpy.ops.mesh.primitive_uv_sphere_add(segments=14, ring_count=10, radius=0.68, location=(0, -0.58, 1.32))
+chest = bpy.context.active_object; smooth_obj(chest); assign_material(chest, belly)
+
+# Twin swept pointed fox ears + golden bell collar + forehead spirit gem
+for side in (-1.0, 1.0):
+    bpy.ops.mesh.primitive_cone_add(vertices=8, radius1=0.42, radius2=0.04, depth=1.18, location=(side * 0.74, 0.08, 2.50), rotation=(-0.18, side * 0.42, 0))
+    ear = bpy.context.active_object; bevel_obj(ear, 0.02, 1); assign_material(ear, body_c)
+bpy.ops.mesh.primitive_torus_add(major_segments=20, minor_segments=6, major_radius=0.88, minor_radius=0.11, location=(0, 0, 0.68))
+collar = bpy.context.active_object; smooth_obj(collar); assign_material(collar, gold)
+bpy.ops.mesh.primitive_uv_sphere_add(segments=10, ring_count=8, radius=0.24, location=(0, -0.94, 0.58))
+bell = bpy.context.active_object; smooth_obj(bell); assign_material(bell, gold)
+bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=0.20, location=(0, -1.04, 1.82))
+brow = bpy.context.active_object; brow['glow'] = True; assign_material(brow, glow)
+
+# 3 fanned glowing spirit tail wisps
+for k, (tx, tz, rot_y) in enumerate([(-0.65, 1.40, -0.45), (0.0, 1.74, 0.0), (0.65, 1.40, 0.45)]):
+    bpy.ops.mesh.primitive_cone_add(vertices=8, radius1=0.34, radius2=0.05, depth=1.25, location=(tx, 1.18, tz), rotation=(-0.95, rot_y, 0))
+    tail = bpy.context.active_object; smooth_obj(tail); tail['glow'] = True; assign_material(tail, glow)
+"##,
+            ),
+            (
+                "sim_shop_kiosk",
+                "Curved obsidian-and-emerald anime marketplace kiosk with gilded counter bar, twin lantern posts, scalloped canopy roof, and floating glowing star sign",
+                r##"
+stone = make_cel_material("stone", "#1E293B", "#0B1120", "#475569", 0.60)
+emerald = make_cel_material("emerald", "#10B981", "#065F46", "#6EE7B7", 0.44)
+gold = make_cel_material("gold", "#FACC15", "#B45309", "#FEF08A", 0.42)
+glow = make_glow_material("glow", "#34D399", 4.4)
+
+# Stepped merchant counter + gold trim rail
+bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0, 0.75))
+counter = bpy.context.active_object; counter.scale = (6.2, 2.4, 1.5); bpy.ops.object.transform_apply(scale=True); bevel_obj(counter, 0.06, 2); assign_material(counter, stone)
+bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0, 1.58))
+top = bpy.context.active_object; top.scale = (6.5, 2.7, 0.24); bpy.ops.object.transform_apply(scale=True); bevel_obj(top, 0.04, 1); assign_material(top, gold)
+
+# Twin corner support columns + tilted scalloped awning canopy
+for sx in (-2.75, 2.75):
+    bpy.ops.mesh.primitive_cylinder_add(vertices=10, radius=0.22, depth=3.4, location=(sx, 0.85, 3.2))
+    post = bpy.context.active_object; bevel_obj(post, 0.02, 1); assign_material(post, gold)
+
+bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0.15, 4.95))
+roof = bpy.context.active_object; roof.scale = (6.8, 3.5, 0.36); bpy.ops.object.transform_apply(scale=True); bevel_obj(roof, 0.05, 1)
+roof.rotation_euler = (0.22, 0, 0); assign_material(roof, emerald)
+for k in range(5):
+    bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.52, depth=0.32, location=(-2.4 + k * 1.2, -1.50, 4.44), rotation=(math.pi / 2.0, 0, 0))
+    scallop = bpy.context.active_object; assign_material(scallop, gold if k % 2 == 0 else emerald)
+
+# Glowing emerald marquee crest atop the awning
+bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=0.55, location=(0, 0.25, 5.55))
+crest = bpy.context.active_object; crest.scale = (1.5, 0.45, 0.9); bpy.ops.object.transform_apply(scale=True)
+crest['glow'] = True; assign_material(crest, glow)
+"##,
+            ),
+        ];
+        props.extend(shared_plaza);
+        return Ok(props);
+    }
     if norm == "anime-crusader-sanctum" || norm == "anime-crusader-plaza" {
         return Ok(vec![
             (
@@ -2551,7 +2928,12 @@ pub fn build_map_kit(
 
     let mut floor_texture: Option<String> = None;
     let norm_preset = preset.trim().to_ascii_lowercase().replace('_', "-");
-    let (floor_name, floor_py) = if norm_preset == "anime-crusader-sanctum" || norm_preset == "anime-crusader-plaza" {
+    let (floor_name, floor_py) = if norm_preset == "anime-crusader-sanctum"
+        || norm_preset == "anime-crusader-plaza"
+        || norm_preset == "anime-simulator-world"
+        || norm_preset == "simulator-world"
+        || norm_preset == "anime-simulator-plaza"
+    {
         ("arena_floor_anime_sanctum.png", ARENA_FLOOR_ANIME_SANCTUM_PY)
     } else {
         ("arena_floor_arcane.png", ARENA_FLOOR_ARCANE_PY)

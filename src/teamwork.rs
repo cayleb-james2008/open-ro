@@ -26,13 +26,31 @@ const MAX_SSE_RING: usize = 256;
 const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(15);
 const DEFAULT_MAX_CONCURRENCY: usize = 8;
 const STALLED_WORKER_TIMEOUT_MS: u64 = 240_000;
+const HEAVY_TOOL_TIMEOUT_MS: u64 = 720_000;
 const MAX_AGENT_STEPS_PER_WAKE: usize = 24;
 const MAX_TRANSIENT_MODEL_RETRIES: usize = 2;
 /// Bounded store-refresh attempts for a rejected saved OpenCode credential.
 /// A permanently invalid key fails all attempts and then stops.
 const MAX_CREDENTIAL_REFRESHES: usize = 2;
-/// Bounded auto-resume budget for a worker stopped by a rotated credential.
-const MAX_CREDENTIAL_AUTO_RESUMES: u32 = 1;
+/// Bounded auto-resume budget for a worker stopped by a rotated credential (24-48h runs).
+const MAX_CREDENTIAL_AUTO_RESUMES: u32 = 48;
+
+pub(crate) fn stall_timeout_for_tool(tool: &str) -> u64 {
+    match tool.trim() {
+        "asset_forge_autoproduce"
+        | "blender_build_map"
+        | "mesh_generate"
+        | "blender_generate"
+        | "ui_kit_generate"
+        | "art_generate"
+        | "project_playtest"
+        | "studio_verify_device"
+        | "studio_verify_ui_craft"
+        | "studio_verify_audio"
+        | "teardown_game" => HEAVY_TOOL_TIMEOUT_MS,
+        _ => STALLED_WORKER_TIMEOUT_MS,
+    }
+}
 const TEAMWORK_READ_FILE_MAX_BYTES: usize = 8 * 1024;
 const MAX_TURN_TOOL_RESULT_BYTES: usize = 28 * 1024;
 const READ_ONLY_SPIN_THRESHOLD: usize = 3;
@@ -1568,17 +1586,18 @@ impl TeamworkManager {
                 if st.status != RunStatus::Running || st.stop_requested {
                     continue;
                 }
-                let mut stalled_names: Vec<(String, String, u64)> = Vec::new();
+                let mut stalled_names: Vec<(String, String, u64, u64)> = Vec::new();
                 for a in &st.roster {
                     if a.killed || a.state != AgentWorkState::Working || a.current_started_ms == 0 {
                         continue;
                     }
                     let elapsed = now.saturating_sub(a.current_started_ms);
-                    if elapsed >= STALLED_WORKER_TIMEOUT_MS {
-                        stalled_names.push((a.name.clone(), a.current_tool.clone(), elapsed));
+                    let timeout_ms = stall_timeout_for_tool(&a.current_tool);
+                    if elapsed >= timeout_ms {
+                        stalled_names.push((a.name.clone(), a.current_tool.clone(), elapsed, timeout_ms));
                     }
                 }
-                for (name, tool, elapsed) in stalled_names {
+                for (name, tool, elapsed, timeout_ms) in stalled_names {
                     let Some(idx) = st.agent_index(&name) else { continue };
                     st.roster[idx].generation += 1;
                     let new_gen = st.roster[idx].generation;
@@ -1587,7 +1606,7 @@ impl TeamworkManager {
                     let tool_label = if tool.is_empty() { "model_turn" } else { tool.as_str() };
                     let msg = format!(
                         "{name} stalled in {tool_label} for {secs}s (> {}s cap); auto-restarting generation {new_gen}",
-                        STALLED_WORKER_TIMEOUT_MS / 1000
+                        timeout_ms / 1000
                     );
                     st.roster[idx].last_error = Some(msg.clone());
                     st.roster[idx].current_tool.clear();
@@ -4170,7 +4189,7 @@ macro_rules! worker_shared_rules {
             "Studio-Native First & Open-Cloud-First Low-Host-Tax Dev Default: default to Open Cloud (`opencloud_luau_execute`, `assets_upload`, `project_publish`) + lightweight local CLI checks (`project_check`, `project_build`, `sandbox_playtest`); launch heavy local Studio/Sober strictly on-demand for visual captures (`studio_verify_ui_craft`, `studio_verify_device`, `studio_verify_audio`). Push native Luau/ScreenGui/instances into live Roblox Studio via MCP/Rojo sync (`project_sync`, `project_scene_mutate`, `gui_compile`); use `studio_cua_*` for native Studio UI outside MCP; use local-hardware adapters (`chatgpt-browser-cli`, `blender-cycles-cli`, `rust-synth-builtin`, `adapter_invoke`) for asset generation Studio cannot do natively.\n",
             "Use `project_files`, `project_read_file`, `project_grep`, `project_write_file`, `project_edit_file`, `project_delete_file`, `project_update_manifest`, `project_scene_get`, `project_scene_mutate`, `gui_save`, `gui_compile`, `luau_check`, `project_symbols`, `project_typecheck`, `project_format`, `project_check`, `project_run_lune`, `sandbox_playtest`, `project_build`, `project_sync`, `project_sync_pull`, `project_playtest`, `studio_cua_screenshot`, `studio_cua_mouse`, `studio_cua_keyboard`, `studio_cua_window`, `studio_stage_content`, `studio_verify_device`, `studio_verify_audio`, `studio_verify_ui_craft`, `visual_critique`, `research_roblox_game`, `teardown_game`, `teardown_get`, `teardown_screenshot`, `teardown_spec`, `teardown_play_live`, `teardown_youtube_frames`, `market_taste_snapshot`, `market_taste_refresh`, `economy_sim`, `monetization_audit`, `publish_guard`, `project_dependencies`, `project_snapshot`, `contract_init`, `contract_get`, `contract_verify_update`, `project_inspect_image`, `skills_search`, `skills_read`, `web_search`, `web_fetch`, `evidence_record`, `evidence_list`, `unknown_add`, `unknown_update`, `unknowns_list`, `mechanics_check`, `study_status`, `reference_search`, `reference_select`, `art_generate`, `art_approve`, `image_process`, `art_pack_card`, `ui_kit_presets`, `ui_kit_generate`, `sheet_from_art`, `sheet_validate`, `asset_forge_autoproduce`, `mesh_generate`, `blender_generate`, `blender_build_map`, `audio_generate`, `sfx_pack_list`, `sfx_pack_install`, `sfx_pack_search`, `sfx_pack_use`, `music_search`, `music_import`, `adapter_list`, `adapter_invoke`, `opencloud_status`, `opencloud_luau_execute`, `creator_hub_status`, `creator_hub_setup`, `creator_hub_configure`, `assets_authorise`, `assets_codegen`, `assets_upload`, `assets_moderation_poll`, `products_sync`, `products_codegen`, `project_publish`, `universe_get`, `universe_set`, `liveops_datastore_list`, `liveops_datastore_get`, `liveops_datastore_set`, `liveops_messaging_publish`, `liveops_remote_config_push`, `liveops_telemetry_codegen`, `liveops_telemetry_sync`, `liveops_telemetry_summary`.\n",
             "Live Studio CUA & Bridge signatures: `studio_cua_screenshot {\"label\":\"viewport\"}`, `studio_cua_mouse {\"action\":\"click|double_click|right_click|move|drag|scroll\",\"x\":0.5,\"y\":0.5,\"to_x\":0.7,\"to_y\":0.7,\"normalized\":true}`, `studio_cua_keyboard {\"hotkey\":[\"ctrl\",\"s\"]}`, `studio_cua_window {\"action\":\"status|launch|attach|transfer|stop|pause|resume\",\"place_file\":\"...?\"}` (run `transfer` before live Studio verify when switching to a new project), `studio_stage_content {}`, `studio_verify_device {\"profile\":\"phone_844x390|tablet_1024x768|desktop_1920x1080\"}`, `studio_verify_audio {}`, `studio_verify_ui_craft {\"offline\":false}`, `visual_critique {\"paths\":[\"build/reports/studio-device-desktop_1920x1080.png\",\"build/reports/studio-device-phone_844x390.png\"]}`.\n",
-            "Zero-Lollipop World & Billboard Craft (`world-craft-bar`): NEVER build single sphere-on-cylinder or flat-disc lollipop trees, washed-out white sakura blossoms (`Brightness > 2.4`), rigid plinth-glued static NPCs (prefer animated R15 Humanoid rigs w/ `anime_faces_sheet` face decals + sculpted hair/kabuto/haori/katana accessories), flat untextured green/dark baseplate slabs, garish neon laser-tag floor grid lines, giant unstyled Neon pads, single-post T gates, empty arena edges dropping into a sky void (enclose 360° with `anime_colonnade_arch` bays + `anime_vista_island` cliffs), or boxy `Part`-stack buildings/robots. Default to Twilight Celestial Plaza via `blender_build_map {\"preset\":\"anime-crusader-sanctum\"}` (`anime_star_plaza_center`, `anime_colonnade_arch`, `anime_spirit_brazier`, `anime_street_lamp`) + `asset_forge_autoproduce` (`hunyuan3d2_rocm` for custom hero/boss sculpts), `Lighting.ClockTime ~ 20.0`, `Lighting.Brightness <= 2.4`, `Atmosphere`, subtle `BloomEffect`, and clamp `BillboardGui.MaxDistance <= 40` (interactables) / `<= 65` (zone headers).\n",
+            "Zero-Lollipop World & Billboard Craft (`world-craft-bar`): NEVER build single sphere-on-cylinder or flat-disc lollipop trees, washed-out white sakura blossoms (`Brightness > 2.4`), rigid plinth-glued static NPCs (prefer animated R15 Humanoid rigs w/ `anime_faces_sheet` face decals + sculpted hair/kabuto/haori/katana accessories), flat untextured green/dark baseplate slabs, garish neon laser-tag floor grid lines, giant unstyled Neon pads, single-post T gates, empty arena edges dropping into a sky void (enclose 360° with `anime_colonnade_arch` bays + `anime_vista_island` cliffs), or boxy `Part`-stack buildings/robots. Default to Twilight Celestial Plaza via `blender_build_map {\"preset\":\"anime-crusader-sanctum\"}` or for simulator/collector games `blender_build_map {\"preset\":\"anime-simulator-world\"}` (`sim_egg_incubator`, `sim_zone_portal_gate`, `sim_breakable_chest`, `sim_rebirth_altar`, `sim_enchant_anvil`, `sim_leaderboard_monument`, `anime_star_plaza_center`, `anime_colonnade_arch`) + `asset_forge_autoproduce` (`hunyuan3d2_rocm` for custom hero/pet/boss sculpts), `Lighting.ClockTime ~ 20.0`, `Lighting.Brightness <= 2.4`, `Atmosphere`, subtle `BloomEffect`, and clamp `BillboardGui.MaxDistance <= 40` (interactables) / `<= 65` (zone headers).\n",
             "UI Craft (10 Rules, Empirical ACX Bar — read `acx-monetization-and-pages`): use `ui_kit_presets` / `ui_kit_generate` (`panels_sheet`, `chrome_sheet`, `cartoon_icons_sheet`, `card_borders_sheet`, `anime_faces_sheet` under flagship `anime-crusader-cel`): smooth dark obsidian translucent glass (`#07080D`/`#0C0F1A`, ZERO dot-matrix noise) with razor-thin `1.5–2.5px` luminous cyan-sapphire outer gradient rims, overhanging winged crest `title_ribbon`s, glowing spirit-flame `[X]` `close_orb`s, bright lime-emerald CTAs (`btn_emerald`), wide top `Store` pill `[F]` above a 2-col square glowing left icon rail (`dock_tile`), frameless bottom-center currency counters above full-bleed 3D `ViewportFrame` rarity cards + razor-thin emerald-cyan XP/HP bar, AND multi-page monetizable modals (Collection 5-col `ViewportFrame` grid + 3D Inspector, Summon/Store w/ Featured Banner + pity + `1x/10x` + `2x3` Robux Pack/Pass grid wired to configurable `MarketplaceService` IDs, Battlepass/Quests), >=5.25:1 contrast, `Lighting.BlurEffect`, >=44px touch targets, 844x390 safe-area clearance; ZERO plain text-only rectangle buttons, ZERO muddy lime-green wireframe borders, ZERO giant empty dark HUD boxes or thin hollow `HP 0/100` bars, and ZERO wide bars overlapping mobile center viewport.\n",
             "Image-Gen-First (Rules 8-10): generate `panels_sheet`, `cartoon_icons_sheet`, `chrome_sheet`, `card_borders_sheet`, and `anime_faces_sheet` via `ui_kit_generate {\"skin\":\"anime-crusader-cel\",\"provider\":\"chatgpt-browser-cli\",\"procedural_fallback\":false}` (falling back to SVG/rsvg-convert cel-arcade procedural sheets when offline) and `blender_build_map {\"preset\":\"anime-crusader-sanctum\"}` / `asset_forge_autoproduce` (`hunyuan3d2_rocm`) for sculpted `.mesh` shrines/plazas/R15 accessories + Roblox `Highlight` anime cel-outlines (`OutlineColor = Color3.fromRGB(10, 12, 22)`, `OutlineTransparency = 0.15`, `FillTransparency = 1`); bind >=70% of modals/headers/tabs/buttons/progress bars/dock tiles to sliced PNGs (`ScaleType.Slice`/`Stretch`) with `BackgroundTransparency = 1` on slice-backed parents; then run `studio_verify_ui_craft` (live gate: ui_images_bound >= 6, slice_chrome_active >= 4, opaque_parent_violations == 0, panel_coverage_pct >= 65).\n",
             "Formatting: `project_check` with `{\"format\":true}` or `project_format` auto-formats your claimed `.luau` files with `stylua` instead of hand-editing whitespace.\n",
@@ -4286,7 +4305,7 @@ fn role_rules_for(role: &str) -> &'static str {
             "Contract first: when .harness/contract.json exists, ALWAYS call `contract_get` as your FIRST contract action (director_contract_directive == GetFirst); NEVER call `contract_init` on an existing/verified contract because it wipes evidence. Call `contract_init` (`features: [{id, title, verify_hint}]`) ONLY when `contract_get` reports a genuinely absent/empty contract (director_contract_directive == InitAllowed).\n",
             "`finish_run` refuses while active contract features fail unless `allow_incomplete_contract: true`; never self-approve a contract item.\n",
             "Follow Study -> Build -> Check -> Refine: check `study_status` and `contract_get` so gaps are investigated with `evidence_record`/`unknown_add` before coding and checked with `mechanics_check`/`project_check`.\n",
-            "Quality skills first: before ANY asset, world, or UI task call `skills_search` / `skills_read` for `world-craft-bar`, `hero-forge-quality`, `polished-hud`, `anime-craft-bar`, and `acx-monetization-and-pages`, then copy their non-negotiable bar (enclosed twilight star plaza / 360° colonnade arches, animated R15 rigs w/ anime face decals + sculpted accessories, zero-lollipop trees, 1920x1080 + 844x390 obsidian-glass HUD, and multi-page Collection/Summon-Store/Battlepass monetization) into each task brief.\n",
+            "Quality skills first: before ANY asset, world, or UI task call `skills_search` / `skills_read` for `world-craft-bar`, `hero-forge-quality`, `polished-hud`, `anime-craft-bar`, `acx-monetization-and-pages`, and (for simulator/collector/gacha prompts) `trending-simulator-systems`, then copy their non-negotiable bar (enclosed twilight star plaza / 360° colonnade arches / `anime-simulator-world` props, animated R15 rigs w/ anime face decals + sculpted accessories, zero-lollipop trees, 1920x1080 + 844x390 obsidian-glass HUD, multi-page Collection/Summon-Store/Battlepass monetization, and session-locked DataStore + idempotent `ProcessReceipt`) into each task brief.\n",
             "Studio-Native First & Open-Cloud-First Low-Host-Tax Dev Default: prefer Open Cloud (`opencloud_luau_execute`, `assets_upload`, `project_publish`) + lightweight local CLI checks (`project_check`, `project_build`, `sandbox_playtest`); launch heavy local Studio/Sober strictly on-demand for visual captures. Push native Luau/ScreenGui/instances into live Roblox Studio via MCP/Rojo sync; use `studio_cua_*` over the headed Studio window for any native Studio UI/dialog outside MCP; use local-hardware adapters (`chatgpt-browser-cli`, `blender-cycles-cli`, `rust-synth-builtin`) for assets Studio cannot generate natively.\n",
             "To wait for workers, return {\"done\":true,\"summary\":\"waiting\"} — NEVER poll board_read.\n",
             "Require `verifier` to run `studio_verify_device` (`desktop_1920x1080` + `phone_844x390`) and `visual_critique` (`passed: true`, `score_10 >= 7`) and iterate on any visual/UX defects before calling `finish_run`.\n",
@@ -4297,7 +4316,7 @@ fn role_rules_for(role: &str) -> &'static str {
         "verifier" | "tester" | "tester_2" => concat!(
             "You are the Teamwork cold verifier.\n",
             "Idle guard: if NO task assigned to you currently has status `awaiting_verification`, immediately return {\"done\":true,\"summary\":\"waiting for submitted tasks\"} instead of scanning an incomplete workspace.\n",
-            "For asset/world/UI tasks, load `world-craft-bar`, `hero-forge-quality`, `polished-hud`, `anime-craft-bar`, or `acx-monetization-and-pages` with `skills_read` and judge against its written bar before approving; a mesh, world, or HUD that fails visual quality is a fail even if a numeric check passed.\n",
+            "For asset/world/UI/simulator tasks, load `world-craft-bar`, `hero-forge-quality`, `polished-hud`, `anime-craft-bar`, `acx-monetization-and-pages`, or `trending-simulator-systems` with `skills_read` and judge against its written bar before approving; a mesh, world, system, or HUD that fails visual/production quality is a fail even if a numeric check passed.\n",
             "Follow Study -> Build -> Check -> Refine: inspect submitted work (`project_read_file`, `project_grep`, `project_scene_get`, `project_inspect_image`, `luau_check`, `project_symbols`, `project_typecheck`, `project_check`, `project_run_lune`, `sandbox_playtest`, `project_build`, `economy_sim`, `monetization_audit`, `publish_guard`, `project_dependencies`, `project_snapshot`, `teardown_get`, `contract_get`, `contract_verify_update`, `skills_search`, `skills_read`, `studio_cua_screenshot`, `studio_cua_window`, `studio_verify_device`, `studio_verify_audio`, `studio_verify_ui_craft`, `visual_critique`, `evidence_list`, `unknowns_list`, `mechanics_check`, `study_status`, `opencloud_status`, `opencloud_luau_execute`, `creator_hub_status`, `universe_get`, `liveops_datastore_list`, `liveops_datastore_get`, `liveops_telemetry_summary`).\n",
             "You are the ONLY role permitted to mark contract features `passed: true` via `contract_verify_update` (must include concrete observed `evidence`).\n",
             "For UI, world, or device contract items, run ONE complete sweep (`verifier_sweep_gate`: BOTH profiles of `studio_verify_device` (`desktop_1920x1080` and `phone_844x390`), `studio_verify_ui_craft`, `studio_verify_audio`, `publish_guard`, AND `visual_critique` (`passed: true`, `score_10 >= 7`))! Call `contract_verify_update` with args.sweep = {tasteAudit, verifyUiCraft, verifyDevice, verifyAudio, publishGuard, evidence}; all five booleans must be true and evidence must hold fresh non-fallback receipts. If `visual_critique` spots lollipop trees, flat slabs, billboard horizon spam, or HUD clipping/contrast defects, reject via `verify_task(passed: false)` with exact visual fixes.\n",
@@ -4315,7 +4334,7 @@ fn role_rules_for(role: &str) -> &'static str {
         ),
         "world" => concat!(
             "You are the Teamwork 3D world & environment specialist.\n",
-            "Focus: read `world-craft-bar` and `acx-monetization-and-pages` first (`skills_read`); default to enclosed Twilight Celestial Plaza (`blender_build_map {\"preset\":\"anime-crusader-sanctum\"}`: `anime_star_plaza_center`, 360° `anime_colonnade_arch` bays, `anime_spirit_brazier`, `anime_street_lamp`, `anime_pagoda_shrine`, `anime_summon_dais`, `anime_sakura_tree`, `anime_vista_island`) + `asset_forge_autoproduce` (`hunyuan3d2_rocm` for custom hero/boss sculpts) (NEVER boxy `Part`-stack buildings/pagodas/robots/NPCs, glued NPC plinths, empty floating sky-void edges, or garish neon laser-tag floor stripes!), Roblox `Highlight` anime cel-outlines (`OutlineColor = Color3.fromRGB(10, 12, 22)`, `OutlineTransparency = 0.15`, `FillTransparency = 1`), twilight plaza atmosphere (`Lighting.ClockTime ~ 20.0`, `Lighting.Brightness <= 2.4`, `Atmosphere`, subtle `BloomEffect`), zero sphere-on-cylinder or flat-disc lollipop trees, compact world billboards (`MaxDistance <= 40` / `<= 65`), StreamingEnabled budgets (<=20k tris/mesh, <=12 non-shadow lights, <=40 ParticleEmitters), upright cylinders (`CFrame.Angles(0, 0, math.rad(90))`), and `project_inspect_image` / `visual_critique`.\n",
+            "Focus: read `world-craft-bar`, `acx-monetization-and-pages`, and (for simulators) `trending-simulator-systems` first (`skills_read`); default to enclosed Twilight Celestial Plaza (`blender_build_map {\"preset\":\"anime-crusader-sanctum\"}` or for simulator/collector games `{\"preset\":\"anime-simulator-world\"}`: `sim_egg_incubator`, `sim_zone_portal_gate`, `sim_breakable_chest`, `sim_breakable_crystal`, `sim_rebirth_altar`, `sim_enchant_anvil`, `sim_leaderboard_monument`, `sim_pet_spirit_orb`, `sim_shop_kiosk`, `anime_star_plaza_center`, 360° `anime_colonnade_arch`, `anime_sakura_tree`, `anime_spirit_brazier`, `anime_street_lamp`, `anime_vista_island`) + `asset_forge_autoproduce` (`hunyuan3d2_rocm` for custom hero/pet/boss sculpts) (NEVER boxy `Part`-stack buildings/pagodas/robots/NPCs, glued NPC plinths, empty floating sky-void edges, or garish neon laser-tag floor stripes!), 12-16 stud clear SpawnLocation safe-zone, Roblox `Highlight` anime cel-outlines (`OutlineColor = Color3.fromRGB(10, 12, 22)`, `OutlineTransparency = 0.15`, `FillTransparency = 1`), twilight plaza atmosphere (`Lighting.ClockTime ~ 20.0`, `Lighting.Brightness <= 2.4`, `Atmosphere`, subtle `BloomEffect`), zero sphere-on-cylinder or flat-disc lollipop trees, compact world billboards (`MaxDistance <= 40` / `<= 65`), StreamingEnabled budgets (<=20k tris/mesh, <=12 non-shadow lights, <=40 ParticleEmitters), upright cylinders (`CFrame.Angles(0, 0, math.rad(90))`), and `project_inspect_image` / `visual_critique`.\n",
             worker_shared_rules!()
         ),
         "art" => concat!(
@@ -4336,12 +4355,12 @@ fn role_rules_for(role: &str) -> &'static str {
         ),
         "systems" | "coder" | "tycoon" => concat!(
             "You are the Teamwork Luau gameplay & economy systems specialist.\n",
-            "Focus: --!strict server/client Luau architecture, responsive combat/gameplay feel (VFX, SFX, hitstop, dash combos), animated R15 Humanoid NPCs/Rivals fitted with `anime_faces_sheet` decals + sculpted accessories + pulsing spirit auras (NOT rigid static plinth statues!), configurable `MarketplaceService` Robux Pack/Pass `ProcessReceipt` monetization (`acx-monetization-and-pages`), economy balancing (`economy_sim`), monetization safety (`monetization_audit`), pre-publish hygiene (`publish_guard`, `project_dependencies`, `project_snapshot`), headless verification (`sandbox_playtest`, `project_run_lune`), and contract compliance (`contract_get`).\n",
+            "Focus: read `trending-simulator-systems` and `acx-monetization-and-pages` first (`skills_read`); --!strict server/client Luau architecture, session-locked `DataStoreService:UpdateAsync` + `BindToClose`, single `MonetizationConfig.luau`, idempotent `ProcessReceipt` (`PurchaseId` ring-buffer dedup) + cached `UserOwnsGamePassAsync`, breakables + Auto-Farm + pooled Coin Magnet, `1x/3x/8x` Hatch + pity + Auto-Delete + Collection Index, Equip-Best formation + Shiny/Fuse + Traits, multi-zone gates & Rebirths, Daily Login/Quests/Codes/Battlepass/`OrderedDataStore`, animated R15 Humanoid NPCs/Rivals fitted with `anime_faces_sheet` decals + sculpted accessories + pulsing spirit auras (NOT rigid static plinth statues!), economy balancing (`economy_sim`), monetization safety (`monetization_audit`), pre-publish hygiene (`publish_guard`, `project_dependencies`, `project_snapshot`), headless verification (`sandbox_playtest`, `project_run_lune`), and contract compliance (`contract_get`).\n",
             worker_shared_rules!()
         ),
         "builder" => concat!(
             "You are a Teamwork full-stack Roblox builder.\n",
-            "Craft bar for units, eggs, cards, world landmarks and HUD: before writing that work, `skills_read` `world-craft-bar`, `anime-craft-bar`, and `acx-monetization-and-pages` and copy their non-negotiable bar into the task brief. Assemble animated R15 NPCs/Rivals with `anime_faces_sheet` decals + `anime_spiky_hair_hero`/`anime_samurai_kabuto`/`anime_haori_cape`/`anime_spirit_katana` accessories (`asset_forge_autoproduce` `hunyuan3d2_rocm` for custom hero/boss sculpts), Roblox `Highlight` anime cel-outlines (`OutlineColor = Color3.fromRGB(10, 12, 22)`, `OutlineTransparency = 0.15`, `FillTransparency = 1`), and stylized anime `Beam`/`Trail`/`ParticleEmitter` slash arcs & trait/charge auras.\n",
+            "Craft bar for units, eggs, cards, world landmarks and HUD: before writing that work, `skills_read` `world-craft-bar`, `anime-craft-bar`, `acx-monetization-and-pages`, and `trending-simulator-systems` and copy their non-negotiable bar into the task brief. Assemble animated R15 NPCs/Rivals with `anime_faces_sheet` decals + `anime_spiky_hair_hero`/`anime_samurai_kabuto`/`anime_haori_cape`/`anime_spirit_katana` accessories (`asset_forge_autoproduce` `hunyuan3d2_rocm` for custom hero/pet/boss sculpts), Roblox `Highlight` anime cel-outlines (`OutlineColor = Color3.fromRGB(10, 12, 22)`, `OutlineTransparency = 0.15`, `FillTransparency = 1`), and stylized anime `Beam`/`Trail`/`ParticleEmitter` slash arcs & trait/charge auras.\n",
             worker_shared_rules!()
         ),
         _ => concat!(
@@ -5163,7 +5182,7 @@ fn execute_agent_tool(
             let project_dir = handle.state.lock().unwrap().project_dir.clone();
             let _forge_pause = shared.studio_stream.begin_heavy_forge();
             let args_c = args.clone();
-            let res = run_with_timeout(Duration::from_secs(240), "asset_forge_autoproduce", move || {
+            let res = run_with_timeout(Duration::from_secs(600), "asset_forge_autoproduce", move || {
                 // Use an isolated ForgeManager per call so a hung subprocess never
                 // deadlocks sibling workers on a shared mutex.
                 let mut g = crate::asset_forge::ForgeManager::new();
@@ -5189,7 +5208,7 @@ fn execute_agent_tool(
             let args_c = args.clone();
             let shared_c = Arc::clone(shared);
             let handle_c = Arc::clone(handle);
-            let res = run_with_timeout(Duration::from_secs(180), "blender_build_map", move || {
+            let res = run_with_timeout(Duration::from_secs(600), "blender_build_map", move || {
                 tool_blender_build_map(&shared_c, &handle_c, &args_c)
             })?;
             record_generated_asset_files(handle, agent_name, tool, args, &res);
@@ -10765,5 +10784,15 @@ if args.action == "configure":
         assert_eq!(rec.recent_steps[19]["summary"], json!("Thought 24"));
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn heavy_tool_timeout_and_credential_resume_cap_for_long_runs() {
+        assert_eq!(stall_timeout_for_tool("asset_forge_autoproduce"), 720_000);
+        assert_eq!(stall_timeout_for_tool("blender_build_map"), 720_000);
+        assert_eq!(stall_timeout_for_tool("studio_verify_ui_craft"), 720_000);
+        assert_eq!(stall_timeout_for_tool("project_write_file"), 240_000);
+        assert_eq!(stall_timeout_for_tool(""), 240_000);
+        assert_eq!(MAX_CREDENTIAL_AUTO_RESUMES, 48);
     }
 }
