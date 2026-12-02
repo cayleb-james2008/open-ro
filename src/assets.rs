@@ -1398,6 +1398,12 @@ fn run_chatgpt_cli(
                 py.display()
             ));
         }
+        let cdp_url = std::env::var("CHATGPT_IMAGEGEN_CDP_URL")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "http://127.0.0.1:9222".to_string());
+        let _ = crate::creator_hub::ensure_loopback_cdp_browser(&cdp_url);
         let mut c = Command::new(py);
         c.arg(driver);
         c
@@ -1453,6 +1459,46 @@ fn run_chatgpt_cli(
             }
         }
     }
+}
+
+/// Generate a single PNG via Cayleb's ChatGPT Chromium CDP `:9222` driver (`chatgpt-imagegen`)
+/// serialized by `CHATGPT_SERIAL_LOCK`, auto-launching Chromium `:9222` if needed.
+pub(crate) fn run_chatgpt_turnaround_image(
+    prompt: &str,
+    out_path: &Path,
+    character_art: bool,
+    timeout_s: u64,
+) -> Result<(), String> {
+    if let Some(parent) = out_path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("create turnaround dir: {e}"))?;
+    }
+    let lock = CHATGPT_SERIAL_LOCK.get_or_init(|| Mutex::new(()));
+    let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let parent = out_path.parent().unwrap_or_else(|| Path::new("."));
+    let stem = out_path.file_stem().and_then(|s| s.to_str()).unwrap_or("turnaround");
+    let staged_out = parent.join(format!(".openro_turn_{stem}_{}.png", now_ms()));
+    let _ = std::fs::remove_file(&staged_out);
+    let (code, stdout, stderr) = run_chatgpt_cli(
+        prompt,
+        &[],
+        &staged_out,
+        character_art,
+        timeout_s,
+        "keyboard-button",
+    )?;
+    if code != 0 || !staged_out.is_file() {
+        let _ = std::fs::remove_file(&staged_out);
+        let cli_err = serde_json::from_slice::<Value>(&stdout)
+            .ok()
+            .and_then(|v| v.get("error").and_then(Value::as_str).map(str::to_string))
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| String::from_utf8_lossy(&stderr).trim().to_string());
+        return Err(format!("chatgpt-imagegen failed (exit {code}): {cli_err}"));
+    }
+    let bytes = std::fs::read(&staged_out).map_err(|e| format!("read turnaround PNG: {e}"))?;
+    let _ = detect_image_mime(&bytes)?;
+    std::fs::rename(&staged_out, out_path).map_err(|e| format!("save turnaround PNG: {e}"))?;
+    Ok(())
 }
 
 /// Reference-image art generation (`POST /api/art/generate`).

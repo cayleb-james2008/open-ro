@@ -226,6 +226,105 @@ fn probe_cdp_version(cdp_url: &str) -> Option<String> {
     )
 }
 
+pub(crate) fn parse_singleton_lock_pid(target: &str) -> Option<u32> {
+    let (_, pid_str) = target.trim().rsplit_once('-')?;
+    pid_str.parse::<u32>().ok().filter(|p| *p > 0)
+}
+
+pub(crate) fn cleanup_stale_chromium_locks_in(config_chromium_dir: &Path, proc_root: &Path) -> bool {
+    let lock_path = config_chromium_dir.join("SingletonLock");
+    let Ok(target) = std::fs::read_link(&lock_path) else {
+        return false;
+    };
+    let Some(pid) = parse_singleton_lock_pid(&target.to_string_lossy()) else {
+        return false;
+    };
+    if proc_root.join(pid.to_string()).exists() {
+        return false;
+    }
+    for name in ["SingletonLock", "SingletonSocket", "SingletonCookie"] {
+        let _ = std::fs::remove_file(config_chromium_dir.join(name));
+    }
+    true
+}
+
+pub(crate) fn resolve_auto_launch_chromium_bin(
+    cdp_url: &str,
+    mock_override: bool,
+    no_auto_launch: bool,
+    has_display: bool,
+    env_bin: Option<&str>,
+    home_dir: Option<&Path>,
+) -> Option<PathBuf> {
+    if mock_override || no_auto_launch || !has_display {
+        return None;
+    }
+    let normalized = validate_loopback_cdp_url(cdp_url).ok()?;
+    if !normalized.ends_with(":9222") {
+        return None;
+    }
+    let candidate = env_bin
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| home_dir.map(|h| h.join(".local/bin/chromium")))?;
+    if candidate.is_file() {
+        Some(candidate)
+    } else {
+        None
+    }
+}
+
+/// Ensure Cayleb's loopback Chromium CDP `:9222` browser is reachable, safely auto-launching
+/// `~/.local/bin/chromium` (only when non-mocked, display-backed, not disabled by
+/// `OPENRO_NO_AUTO_LAUNCH_BROWSER=1`, and never killing live Chromium processes).
+pub(crate) fn ensure_loopback_cdp_browser(cdp_url: &str) -> bool {
+    if probe_cdp_version(cdp_url).is_some() {
+        return true;
+    }
+    let has_display = std::env::var("DISPLAY").ok().is_some_and(|s| !s.trim().is_empty())
+        || std::env::var("WAYLAND_DISPLAY").ok().is_some_and(|s| !s.trim().is_empty());
+    let no_auto = std::env::var("OPENRO_NO_AUTO_LAUNCH_BROWSER").ok().as_deref() == Some("1");
+    let env_bin = std::env::var("OPENRO_CHROMIUM_BIN").ok();
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let Some(bin) = resolve_auto_launch_chromium_bin(
+        cdp_url,
+        mock_cmd_override().is_some(),
+        no_auto,
+        has_display,
+        env_bin.as_deref(),
+        home.as_deref(),
+    ) else {
+        return false;
+    };
+
+    if let Some(ref h) = home {
+        let _ = cleanup_stale_chromium_locks_in(&h.join(".config/chromium"), Path::new("/proc"));
+    }
+
+    let Ok(mut child) = Command::new(&bin)
+        .arg("--no-first-run")
+        .arg("--no-default-browser-check")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+
+    for _ in 0..40 {
+        if probe_cdp_version(cdp_url).is_some() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    false
+}
+
 fn mock_cmd_override() -> Option<String> {
     std::env::var("OPENRO_CREATOR_HUB_CMD")
         .ok()
@@ -416,6 +515,7 @@ pub fn status(
             Duration::from_secs(30),
         )?
     } else {
+        let _ = ensure_loopback_cdp_browser(&cdp_url);
         let Some(browser_version) = probe_cdp_version(&cdp_url) else {
             return Ok(json!({
                 "ok": true,
@@ -538,6 +638,9 @@ pub fn setup(ctx: &Ctx, project_root: Option<&Path>, body: &Value) -> Result<Val
     let existing_key = ctx.store.get(OPENCLOUD_KEY);
     let need_key = force_new_key || existing_key.is_none();
 
+    if mock_cmd_override().is_none() {
+        let _ = ensure_loopback_cdp_browser(&cdp_url);
+    }
     if mock_cmd_override().is_none() && probe_cdp_version(&cdp_url).is_none() {
         return err(
             503,
@@ -782,6 +885,9 @@ pub fn configure(ctx: &Ctx, project_root: &Path, body: &Value) -> Result<Value, 
         None
     };
 
+    if mock_cmd_override().is_none() {
+        let _ = ensure_loopback_cdp_browser(&cdp_url);
+    }
     if mock_cmd_override().is_none() && probe_cdp_version(&cdp_url).is_none() {
         return err(
             503,
@@ -955,5 +1061,53 @@ mod tests {
                 "expected rejection for {bad_url:?}"
             );
         }
+    }
+
+    #[test]
+    fn ensure_loopback_cdp_browser_respects_safety_guards_and_stale_locks() {
+        let base = crate::config::scratch_root().join(format!("cdp-guard-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let cfg = base.join("chromium");
+        let proc_dir = base.join("proc");
+        let bin = base.join("fake-chromium");
+        std::fs::create_dir_all(&cfg).unwrap();
+        std::fs::create_dir_all(&proc_dir).unwrap();
+        std::fs::write(&bin, b"#!/bin/sh\n").unwrap();
+
+        // Safety guards block auto-launch under mock, OPENRO_NO_AUTO_LAUNCH_BROWSER=1, missing display, or non-9222 port.
+        assert!(resolve_auto_launch_chromium_bin("http://127.0.0.1:9222", true, false, true, Some(bin.to_str().unwrap()), Some(&base)).is_none());
+        assert!(resolve_auto_launch_chromium_bin("http://127.0.0.1:9222", false, true, true, Some(bin.to_str().unwrap()), Some(&base)).is_none());
+        assert!(resolve_auto_launch_chromium_bin("http://127.0.0.1:9222", false, false, false, Some(bin.to_str().unwrap()), Some(&base)).is_none());
+        assert!(resolve_auto_launch_chromium_bin("http://127.0.0.1:9333", false, false, true, Some(bin.to_str().unwrap()), Some(&base)).is_none());
+        assert_eq!(
+            resolve_auto_launch_chromium_bin("http://localhost:9222", false, false, true, Some(bin.to_str().unwrap()), Some(&base)),
+            Some(bin.clone())
+        );
+
+        // Live SingletonLock PID is NEVER deleted; stale PID IS cleaned up cleanly.
+        assert_eq!(parse_singleton_lock_pid("omarchy-4242"), Some(4242));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("omarchy-55555", cfg.join("SingletonLock")).unwrap();
+            std::fs::write(cfg.join("SingletonSocket"), b"").unwrap();
+            std::fs::create_dir_all(proc_dir.join("55555")).unwrap();
+            assert!(!cleanup_stale_chromium_locks_in(&cfg, &proc_dir));
+            assert!(std::fs::symlink_metadata(cfg.join("SingletonLock")).is_ok());
+
+            let _ = std::fs::remove_dir_all(proc_dir.join("55555"));
+            assert!(cleanup_stale_chromium_locks_in(&cfg, &proc_dir));
+            assert!(std::fs::symlink_metadata(cfg.join("SingletonLock")).is_err());
+            assert!(!cfg.join("SingletonSocket").exists());
+        }
+
+        // Real ensure_loopback_cdp_browser fails fast when OPENRO_NO_AUTO_LAUNCH_BROWSER=1 and port is unbound.
+        let prev = std::env::var_os("OPENRO_NO_AUTO_LAUNCH_BROWSER");
+        std::env::set_var("OPENRO_NO_AUTO_LAUNCH_BROWSER", "1");
+        assert!(!ensure_loopback_cdp_browser("http://127.0.0.1:19999"));
+        match prev {
+            Some(v) => std::env::set_var("OPENRO_NO_AUTO_LAUNCH_BROWSER", v),
+            None => std::env::remove_var("OPENRO_NO_AUTO_LAUNCH_BROWSER"),
+        }
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

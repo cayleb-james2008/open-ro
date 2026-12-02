@@ -33,6 +33,8 @@ Read this alongside `acx-monetization-and-pages`, `anime-craft-bar`, `world-craf
   - Server validates every claim/hatch/buy/damage request against player position, cooldowns, zone unlocks, and balance (`>= 0`, finite integer checks — never `NaN` or negative quantities).
   - Respect `StreamingEnabled` and mobile frame budgets (`<= 20,000` tris/mesh, `<= 12` non-shadow `PointLight`s, `<= 40` active `ParticleEmitter`s, pooled VFX).
   - Keep a **12–16 stud Spawn-Plaza Safe-Zone** completely unobstructed around `SpawnLocation` with Egg Incubators, Kiosks, Enchant Anvil, Rebirth Altar, Leaderboard Monument, and Zone Portal facing inward along the plaza perimeter (`BillboardGui.MaxDistance <= 40` / `<= 65`).
+- **Neural Image-to-3D Focal Assets (`asset_forge_autoproduce` `pixal3d_rocm`):**
+  - Generate ALL focal simulator 3D models (eggs, incubators, pets, breakable chests/crystals, zone portals, rebirth altars, enchant anvils, kiosks, weapons, bosses) with `asset_forge_autoproduce` (`builder:"pixal3d_rocm"`, ChatGPT 3:1 turnaround -> Pixal3D-1024 ROCm -> Blender polish -> Roblox `.mesh` v2.00 + 1024px albedo `.png` -> unmodified `asset_forge_parity.py`). FORBID primitive `primitive_cube_add`/`primitive_cylinder_add`/`primitive_uv_sphere_add` Blender templates (`sim_*`, `mesh_generate` primitives) for focal 3D assets; reserve Parts/Terrain/Lighting strictly for seamless plaza floors, aurora skyboxes, and `ParticleEmitter`/`Beam`/`Trail` VFX.
 
 ## Anti-goals
 

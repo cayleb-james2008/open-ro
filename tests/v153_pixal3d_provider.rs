@@ -40,7 +40,7 @@ fn pixal3d_plan_uses_rocm_webp_off_and_unmodified_parity() {
     assert!(joined.contains("--webp off"), "{joined}");
     assert!(joined.contains("--res 1024"), "{joined}");
     assert!(joined.contains("--band 2"), "{joined}");
-    assert!(joined.contains("--tex-res 512"), "{joined}");
+    assert!(joined.contains("--tex-res 1024"), "{joined}");
     assert!(!joined.contains("http"), "{joined}");
 
     let t2 = trellis2_pipeline_plan(&project, "dragon_aura_egg", &views, &out, 42, "character")

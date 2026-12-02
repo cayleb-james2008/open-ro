@@ -145,6 +145,9 @@ pub struct AutoproduceReceipt {
     pub sheet_validation: Option<Value>,
     pub mesh_path: Option<String>,
     pub mesh_sha256: Option<String>,
+    pub roblox_mesh_path: Option<String>,
+    pub texture_path: Option<String>,
+    pub preview_path: Option<String>,
     pub parity: Option<Value>,
     pub parity_passed: bool,
     pub uploaded: bool,
@@ -158,7 +161,8 @@ pub struct AutoproduceReceipt {
 pub fn autoproduce_receipt_field_names() -> Vec<&'static str> {
     vec![
         "ok", "action", "asset", "mode", "builder", "sheetPath", "sheetSha256",
-        "sheetValidation", "meshPath", "meshSha256", "parity", "parityPassed",
+        "sheetValidation", "meshPath", "meshSha256", "robloxMeshPath",
+        "texturePath", "previewPath", "parity", "parityPassed",
         "uploaded", "errors", "elapsedMs", "sheetProvenance",
     ]
 }
@@ -199,6 +203,60 @@ pub fn autoproduce_builder_for(asset: &str, mode: &str) -> &'static str {
     autoproduce_builder_for_roots(
         asset,
         mode,
+        &pixal3d_root().join("models"),
+        &t2.join("runtime").join("trellis-cli"),
+        &t2.join("models"),
+    )
+}
+
+/// Effective builder routing for `autoproduce_asset`:
+/// only the 3 named blueprint presets (`stonks_kiosk`, `meme_pack_arch`, `anime_egg_pedestal`)
+/// or an explicit `builder="hard_surface_blender"` take the Blender blueprint path.
+/// All bespoke props & characters automatically route to the strongest local ROCm
+/// neural image-to-3D engine (`pixal3d_rocm` -> `trellis2_multiview` -> `hunyuan3d2_rocm`).
+pub fn autoproduce_effective_builder_for_roots(
+    asset: &str,
+    _mode: &str,
+    explicit_builder: Option<&str>,
+    pixal3d_models: &Path,
+    trellis_cli: &Path,
+    trellis2_models: &Path,
+) -> &'static str {
+    if let Some(b) = explicit_builder {
+        match b {
+            AUTOPRODUCE_PIXAL3D_BUILDER => return AUTOPRODUCE_PIXAL3D_BUILDER,
+            AUTOPRODUCE_TRELLIS2_BUILDER => return AUTOPRODUCE_TRELLIS2_BUILDER,
+            AUTOPRODUCE_ORGANIC_BUILDER => return AUTOPRODUCE_ORGANIC_BUILDER,
+            AUTOPRODUCE_HARD_SURFACE_BUILDER => return AUTOPRODUCE_HARD_SURFACE_BUILDER,
+            _ => {}
+        }
+    }
+    let norm = asset.trim().to_ascii_lowercase();
+    if matches!(
+        norm.as_str(),
+        "stonks_kiosk" | "meme_pack_arch" | "anime_egg_pedestal"
+    ) {
+        return AUTOPRODUCE_HARD_SURFACE_BUILDER;
+    }
+    if trellis_cli.is_file() && pixal3d_models.join("pixal3d_ss_flow.gguf").is_file() {
+        return AUTOPRODUCE_PIXAL3D_BUILDER;
+    }
+    if trellis_cli.is_file() && trellis2_models.join("ss_flow.gguf").is_file() {
+        return AUTOPRODUCE_TRELLIS2_BUILDER;
+    }
+    AUTOPRODUCE_ORGANIC_BUILDER
+}
+
+pub fn autoproduce_effective_builder(
+    asset: &str,
+    mode: &str,
+    explicit_builder: Option<&str>,
+) -> &'static str {
+    let t2 = trellis2_root();
+    autoproduce_effective_builder_for_roots(
+        asset,
+        mode,
+        explicit_builder,
         &pixal3d_root().join("models"),
         &t2.join("runtime").join("trellis-cli"),
         &t2.join("models"),
@@ -4661,7 +4719,7 @@ fn build_trellis_family_plan(
         "--webp".to_string(), "off".to_string(),
         "--res".to_string(), "1024".to_string(),
         "--band".to_string(), "2".to_string(),
-        "--tex-res".to_string(), "512".to_string(),
+        "--tex-res".to_string(), "1024".to_string(),
         "--seed".to_string(), seed.to_string(),
     ];
     Ok(json!({
@@ -4853,6 +4911,310 @@ fn run_trellis_family_builder(
     }))
 }
 
+const EXPORT_GLB_TO_ROBLOX_MESH_PY: &str = r##"import json, os, shutil, sys
+import bpy
+
+export_dir = os.path.dirname(os.path.abspath(__file__))
+if export_dir not in sys.path:
+    sys.path.insert(0, export_dir)
+_CLI_ARGS = sys.argv[sys.argv.index("--") + 1:]
+sys.argv = [sys.argv[0]]
+import mesh_lib
+
+
+def _extract_albedo_image():
+    preferred = None
+    fallback = None
+    for mat in bpy.data.materials:
+        if not mat or not mat.use_nodes or not mat.node_tree:
+            continue
+        bsdf = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+        if bsdf:
+            inp = bsdf.inputs.get("Base Color")
+            if inp and inp.is_linked:
+                src_node = inp.links[0].from_node
+                if src_node and src_node.type == "TEX_IMAGE" and getattr(src_node, "image", None):
+                    preferred = src_node.image
+                    break
+        for n in mat.node_tree.nodes:
+            if n.type == "TEX_IMAGE" and getattr(n, "image", None):
+                fallback = fallback or n.image
+    return preferred or fallback
+
+
+def _save_image_as_png(img, tex_path):
+    w, h = img.size[0], img.size[1]
+    if w <= 0 or h <= 0:
+        return False
+    try:
+        img.colorspace_settings.name = "sRGB"
+    except Exception:
+        pass
+    try:
+        out_img = bpy.data.images.new(os.path.basename(tex_path), w, h, alpha=True)
+        out_img.pixels = list(img.pixels[:])
+        out_img.filepath_raw = tex_path
+        out_img.file_format = "PNG"
+        out_img.save()
+        bpy.data.images.remove(out_img)
+        if os.path.isfile(tex_path) and os.path.getsize(tex_path) >= 64:
+            return True
+    except Exception:
+        pass
+    try:
+        img.filepath_raw = tex_path
+        img.file_format = "PNG"
+        img.save()
+        return os.path.isfile(tex_path) and os.path.getsize(tex_path) >= 64
+    except Exception:
+        return False
+
+
+def main():
+    argv = _CLI_ARGS
+    glb_abs, out_dir, slug, preview_res_s = argv[:4]
+    preview_res = int(preview_res_s)
+    os.makedirs(out_dir, exist_ok=True)
+    mesh_lib.reset()
+    bpy.ops.import_scene.gltf(filepath=glb_abs)
+
+    for ob in list(bpy.context.scene.objects):
+        if ob.type != "MESH":
+            bpy.data.objects.remove(ob, do_unlink=True)
+    meshes = [o for o in bpy.context.scene.objects if o.type == "MESH" and o.data and len(o.data.polygons) > 0]
+    if not meshes:
+        raise RuntimeError("polished.glb contained no mesh geometry")
+
+    img = _extract_albedo_image()
+    baked = []
+    for o in meshes:
+        me = o.data.copy()
+        me.transform(o.matrix_world)
+        nob = bpy.data.objects.new(o.name + "_bake", me)
+        bpy.context.scene.collection.objects.link(nob)
+        baked.append(nob)
+    for o in meshes:
+        bpy.data.objects.remove(o, do_unlink=True)
+    if len(baked) > 1:
+        with bpy.context.temp_override(
+            active_object=baked[0],
+            object=baked[0],
+            selected_objects=baked,
+            selected_editable_objects=baked,
+        ):
+            bpy.ops.object.join()
+    ob = baked[0]
+    ob.name = slug
+    ob.data.name = slug
+    if not ob.data.uv_layers:
+        mesh_lib.unwrap(ob)
+
+    tex_path = os.path.join(out_dir, f"{slug}.png")
+    saved_tex = _save_image_as_png(img, tex_path) if img is not None else False
+    if not saved_tex:
+        if not ob.data.materials:
+            ob.data.materials.append(mesh_lib.material_for("#88aaff"))
+        mesh_lib.bake(ob, tex_path, 512, 0.25, 16, with_ao=True)
+
+    mesh_out = os.path.join(out_dir, f"{slug}.mesh")
+    obj_out = os.path.join(out_dir, f"{slug}.obj")
+    glb_out = os.path.join(out_dir, f"{slug}.glb")
+    mesh_lib.export_roblox_mesh_v2(ob, mesh_out)
+    mesh_lib.export_obj(ob, obj_out)
+    shutil.copyfile(glb_abs, glb_out)
+
+    lo, hi = mesh_lib.bounds([ob])
+    min_y_up = [round(float(lo.x), 4), round(float(lo.z), 4), round(float(-hi.y), 4)]
+    max_y_up = [round(float(hi.x), 4), round(float(hi.z), 4), round(float(-lo.y), 4)]
+    size_studs = [round(max_y_up[i] - min_y_up[i], 4) for i in range(3)]
+
+    mesh_lib.preview_material(ob, tex_path, False)
+    previews = mesh_lib.render_previews([ob], os.path.join(out_dir, f"{slug}_preview.png"), preview_res)
+
+    manifest = {
+        "schema": "openro-mesh/v1",
+        "name": slug,
+        "provider": "asset_forge_autoproduce",
+        "tris": mesh_lib.tri_count(ob.data),
+        "verts": len(ob.data.vertices),
+        "bounds": {"min": min_y_up, "max": max_y_up, "size_studs": size_studs},
+        "files": {
+            "roblox_mesh": os.path.basename(mesh_out),
+            "obj": os.path.basename(obj_out),
+            "glb": os.path.basename(glb_out),
+            "texture": os.path.basename(tex_path),
+            "previews": previews,
+        },
+    }
+    with open(os.path.join(out_dir, f"{slug}.manifest.json"), "w", encoding="utf-8") as fh:
+        json.dump(manifest, fh, indent=2)
+    print("EXPORT_JSON:" + json.dumps(manifest))
+
+
+if __name__ == "__main__":
+    main()
+"##;
+
+pub fn export_polished_glb_to_project_meshes(
+    project_dir: &Path,
+    key: &str,
+    glb_rel: &str,
+) -> Result<Value, String> {
+    reject_tmp(project_dir)?;
+    if !valid_key(key) {
+        return Err(format!("invalid forge asset key '{key}'"));
+    }
+    let glb_abs = safe_rel(project_dir, glb_rel).map_err(|e| e.msg)?;
+    if !glb_abs.is_file() {
+        return Err(format!("polished GLB missing for Roblox export: {glb_rel}"));
+    }
+    let blender = env_path("OPENRO_BLENDER_BIN").unwrap_or_else(|| PathBuf::from(DEFAULT_BLENDER));
+    reject_tmp(&blender)?;
+    if !blender.is_file() {
+        return Err(format!("Blender executable missing for Roblox .mesh export: {}", blender.display()));
+    }
+    let export_work = forge_dir(project_dir, key)?.join("roblox_export");
+    std::fs::create_dir_all(&export_work).map_err(|e| format!("create roblox export dir: {e}"))?;
+    std::fs::write(export_work.join("mesh_lib.py"), crate::mesh::MESH_LIB_PY)
+        .map_err(|e| format!("write mesh_lib.py: {e}"))?;
+    let script_path = export_work.join("export_glb_to_roblox.py");
+    std::fs::write(&script_path, EXPORT_GLB_TO_ROBLOX_MESH_PY)
+        .map_err(|e| format!("write export_glb_to_roblox.py: {e}"))?;
+
+    let proj_meshes = project_dir.join("assets").join("meshes");
+    std::fs::create_dir_all(&proj_meshes).map_err(|e| format!("create assets/meshes dir: {e}"))?;
+
+    let args = vec![
+        "--background".to_string(),
+        "--factory-startup".to_string(),
+        "--python-exit-code".to_string(),
+        "1".to_string(),
+        "--python".to_string(),
+        script_path.to_string_lossy().to_string(),
+        "--".to_string(),
+        glb_abs.to_string_lossy().to_string(),
+        proj_meshes.to_string_lossy().to_string(),
+        key.to_string(),
+        "512".to_string(),
+    ];
+    let log = export_work.join("export.log");
+    let outcome = run_tracked(&blender, &args, &export_work, &log, POLISH_TIMEOUT_SECS)?;
+    if !outcome.success {
+        return Err(format!(
+            "Blender GLB->Roblox .mesh export failed ({}): {}",
+            outcome.status, outcome.log_tail
+        ));
+    }
+
+    let mesh_out = proj_meshes.join(format!("{key}.mesh"));
+    let tex_out = proj_meshes.join(format!("{key}.png"));
+    let preview_out = proj_meshes.join(format!("{key}_preview_0.png"));
+    let mesh_bytes = std::fs::read(&mesh_out)
+        .map_err(|e| format!("missing exported Roblox .mesh {}: {e}", mesh_out.display()))?;
+    if !mesh_bytes.starts_with(b"version 2.00\n") {
+        return Err(format!("exported {} is not valid Roblox FileMesh v2.00", mesh_out.display()));
+    }
+    if !tex_out.is_file() {
+        return Err(format!("missing exported albedo PNG {}", tex_out.display()));
+    }
+    if !preview_out.is_file() {
+        return Err(format!("missing exported turntable preview {}", preview_out.display()));
+    }
+
+    let manifest_path = proj_meshes.join(format!("{key}.manifest.json"));
+    if let Ok(entry) = std::fs::read_to_string(&manifest_path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .ok_or(())
+    {
+        let _ = crate::mesh::merge_dir_manifest(&proj_meshes, key, &entry);
+    }
+
+    let _ = crate::opencloud::assets_codegen(project_dir, &json!({ "out": "src/shared/AssetIds.luau" }));
+    if project_dir.join("src/shared/content/AssetIds.luau").is_file() {
+        let _ = crate::opencloud::assets_codegen(
+            project_dir,
+            &json!({ "out": "src/shared/content/AssetIds.luau" }),
+        );
+    }
+
+    Ok(json!({
+        "roblox_mesh_path": rel_to(project_dir, &mesh_out),
+        "texture_path": rel_to(project_dir, &tex_out),
+        "preview_path": rel_to(project_dir, &preview_out),
+    }))
+}
+
+pub(crate) fn should_use_chatgpt_turnaround(
+    key: &str,
+    sheet_source: Option<&str>,
+    subject: Option<&str>,
+    sheet_provider: Option<&str>,
+    no_auto_launch: bool,
+    has_chatgpt_driver: bool,
+) -> bool {
+    if sheet_source.is_some() {
+        return false;
+    }
+    let has_subject = subject.map(str::trim).is_some_and(|s| !s.is_empty());
+    if !has_subject {
+        return false;
+    }
+    let prov = sheet_provider.map(|s| s.trim().to_ascii_lowercase());
+    if prov.as_deref() == Some("blender") {
+        return false;
+    }
+    if prov.as_deref() != Some("chatgpt")
+        && matches!(
+            key,
+            "dragon_aura_egg" | "stonks_kiosk" | "meme_pack_arch" | "anime_egg_pedestal"
+        )
+    {
+        return false;
+    }
+    !no_auto_launch && has_chatgpt_driver
+}
+
+fn build_chatgpt_turnaround_prompt(req: &AutoproduceRequest) -> String {
+    let subject = req.subject.as_deref().unwrap_or(&req.asset).trim();
+    let style = req
+        .style
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("cel-shaded front-page anime action-RPG");
+    format!(
+        "3:1 horizontal 3-view orthographic turnaround sheet showing Front view on left, Left side profile in center, Back view on right, exact same geometry proportions and colors across all three views, stylized anime 3D game asset ({style}) of {subject}, sculpted silhouette with crisp painted details, eye-level centered framing with generous margin, flat solid neutral grey #808080 studio background, zero text labels dividers borders drop-shadows or pedestal clutter"
+    )
+    .replace(['\r', '\n'], " ")
+}
+
+fn generate_chatgpt_turnaround_sheet(
+    project_dir: &Path,
+    key: &str,
+    request: &AutoproduceRequest,
+) -> Result<(String, String, Value), String> {
+    let raw_rel = format!("art/forge/{key}/turnaround.png");
+    let reframed_rel = format!("art/forge/{key}/reframed_sheet.png");
+    let raw_abs = safe_rel(project_dir, &raw_rel).map_err(|e| e.msg)?;
+    let prompt = build_chatgpt_turnaround_prompt(request);
+    crate::assets::run_chatgpt_turnaround_image(
+        &prompt,
+        &raw_abs,
+        request.mode.eq_ignore_ascii_case("character"),
+        240,
+    )?;
+    let _ = reframe_sheet_from_art(
+        project_dir,
+        &json!({
+            "asset": key,
+            "source": raw_rel,
+            "out": reframed_rel,
+        }),
+    )?;
+    import_external_sheet(project_dir, key, &reframed_rel)
+}
+
 pub fn autoproduce_asset(
     mgr: &mut ForgeManager,
     body: &Value,
@@ -4895,19 +5257,7 @@ pub fn autoproduce_asset(
             .map(str::to_string),
         quality: body.get("quality").and_then(Value::as_str).map(str::to_string),
     };
-    let builder = request
-        .builder
-        .as_deref()
-        .filter(|b| {
-            matches!(
-                *b,
-                AUTOPRODUCE_PIXAL3D_BUILDER
-                    | AUTOPRODUCE_TRELLIS2_BUILDER
-                    | AUTOPRODUCE_ORGANIC_BUILDER
-                    | AUTOPRODUCE_HARD_SURFACE_BUILDER
-            )
-        })
-        .unwrap_or_else(|| autoproduce_builder_for(&key, &mode));
+    let builder = autoproduce_effective_builder(&key, &mode, request.builder.as_deref());
     if builder == AUTOPRODUCE_HARD_SURFACE_BUILDER
         && named_meme_lock(&key).is_none()
         && !key.contains("kiosk")
@@ -4918,6 +5268,10 @@ pub fn autoproduce_asset(
             "asset_forge_autoproduce refused '{key}': hard_surface_blender only builds named blueprint presets (stonks_kiosk, meme_pack_arch, pedestal) and would emit an unrelated kiosk fallback. Use mesh_generate / blender_generate for bespoke procedural props/weapons, or pass builder=\"pixal3d_rocm\" / \"trellis2_multiview\" with a turnaround sheet."
         ));
     }
+    let sheet_provider = body
+        .get("sheetProvider")
+        .or_else(|| body.get("sheet_provider"))
+        .and_then(Value::as_str);
     let mut receipt = AutoproduceReceipt {
         ok: false,
         action: "forge/autoproduce".to_string(),
@@ -4929,6 +5283,9 @@ pub fn autoproduce_asset(
         sheet_validation: None,
         mesh_path: None,
         mesh_sha256: None,
+        roblox_mesh_path: None,
+        texture_path: None,
+        preview_path: None,
         parity: None,
         parity_passed: false,
         uploaded: false,
@@ -4960,9 +5317,22 @@ pub fn autoproduce_asset(
     }
     let stage_before_sheet = session.stage;
 
-    // 1. Genuine local Blender render sheet.
+    // 1. Genuine ChatGPT 3:1 turnaround (reframing -> 1536x512) or offline local Blender render sheet.
+    let no_auto = std::env::var("OPENRO_NO_AUTO_LAUNCH_BROWSER").ok().as_deref() == Some("1");
+    let has_chatgpt = crate::tool_adapters::resolve_chatgpt_imagegen_bin().is_some();
     let produced = match request.sheet_source.as_deref() {
         Some(source) => import_external_sheet(project_dir, &key, source),
+        None if should_use_chatgpt_turnaround(
+            &key,
+            request.sheet_source.as_deref(),
+            request.subject.as_deref(),
+            sheet_provider,
+            no_auto,
+            has_chatgpt,
+        ) =>
+        {
+            generate_chatgpt_turnaround_sheet(project_dir, &key, &request)
+        }
         None => generate_autoproduce_sheet(project_dir, &key, &request),
     };
     let (sheet_rel, sheet_sha, generated) = match produced {
@@ -5114,6 +5484,27 @@ pub fn autoproduce_asset(
     if !parity_passed {
         close(&mut receipt);
         return Ok(receipt);
+    }
+    match export_polished_glb_to_project_meshes(project_dir, &key, &mesh_rel) {
+        Ok(exported) => {
+            receipt.roblox_mesh_path = exported
+                .get("roblox_mesh_path")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            receipt.texture_path = exported
+                .get("texture_path")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            receipt.preview_path = exported
+                .get("preview_path")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+        }
+        Err(err) => {
+            receipt.errors.push(format!("Roblox .mesh export failed: {err}"));
+            close(&mut receipt);
+            return Ok(receipt);
+        }
     }
     receipt.ok = true;
     close(&mut receipt);
@@ -6511,5 +6902,134 @@ mod tests {
         assert!(!p.contains("AIzaSECRET"));
         assert!(p.contains("orthographic"));
         assert!(p.contains("2 x 1 x 3.5 studs"));
+    }
+
+    #[test]
+    fn bespoke_props_route_to_neural_while_named_presets_keep_blender() {
+        let dir = crate::config::scratch_root().join(format!("neural-prop-route-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let cli = dir.join("trellis-cli");
+        let p3d = dir.join("pixal3d-models");
+        let t2 = dir.join("trellis2-models");
+        std::fs::create_dir_all(&p3d).unwrap();
+        std::fs::create_dir_all(&t2).unwrap();
+        std::fs::write(&cli, b"bin").unwrap();
+        std::fs::write(p3d.join("pixal3d_ss_flow.gguf"), b"gguf").unwrap();
+        std::fs::write(t2.join("ss_flow.gguf"), b"gguf").unwrap();
+
+        // Bespoke props & characters default to Pixal3D when installed; 3 named presets keep hard_surface_blender.
+        assert_eq!(
+            autoproduce_effective_builder_for_roots("cyber_egg_incubator", "prop", None, &p3d, &cli, &t2),
+            AUTOPRODUCE_PIXAL3D_BUILDER
+        );
+        assert_eq!(
+            autoproduce_effective_builder_for_roots("celestial_blade", "prop", None, &p3d, &cli, &t2),
+            AUTOPRODUCE_PIXAL3D_BUILDER
+        );
+        assert_eq!(
+            autoproduce_effective_builder_for_roots("stonks_kiosk", "prop", None, &p3d, &cli, &t2),
+            AUTOPRODUCE_HARD_SURFACE_BUILDER
+        );
+        assert_eq!(
+            autoproduce_effective_builder_for_roots("meme_pack_arch", "prop", None, &p3d, &cli, &t2),
+            AUTOPRODUCE_HARD_SURFACE_BUILDER
+        );
+        assert_eq!(
+            autoproduce_effective_builder_for_roots("anime_egg_pedestal", "prop", None, &p3d, &cli, &t2),
+            AUTOPRODUCE_HARD_SURFACE_BUILDER
+        );
+        // Explicit override wins.
+        assert_eq!(
+            autoproduce_effective_builder_for_roots("custom_shrine", "prop", Some("hunyuan3d2_rocm"), &p3d, &cli, &t2),
+            AUTOPRODUCE_ORGANIC_BUILDER
+        );
+
+        // ChatGPT turnaround gate keeps offline unit keys on Blender unless explicitly overridden.
+        assert!(should_use_chatgpt_turnaround("crimson_phoenix_egg", None, Some("crimson anime phoenix egg"), None, false, true));
+        assert!(!should_use_chatgpt_turnaround("crimson_phoenix_egg", None, Some("crimson anime phoenix egg"), None, true, true));
+        assert!(!should_use_chatgpt_turnaround("dragon_aura_egg", None, Some("dragon egg"), None, false, true));
+        assert!(should_use_chatgpt_turnaround("dragon_aura_egg", None, Some("dragon egg"), Some("chatgpt"), false, true));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn export_polished_glb_to_project_meshes_produces_roblox_v2_and_png() {
+        let blender = env_path("OPENRO_BLENDER_BIN").unwrap_or_else(|| PathBuf::from(DEFAULT_BLENDER));
+        if !blender.is_file() {
+            return;
+        }
+        let proj = crate::config::scratch_root().join(format!("glb-roblox-export-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&proj);
+        std::fs::create_dir_all(proj.join("art/forge/test_relic/polish")).unwrap();
+        std::fs::create_dir_all(proj.join("src/shared/content")).unwrap();
+        std::fs::write(
+            proj.join("default.project.json"),
+            json!({"name":"glb-export-test","tree":{"$className":"DataModel"}}).to_string(),
+        )
+        .unwrap();
+        std::fs::write(proj.join("src/shared/content/AssetIds.luau"), "return {}\n").unwrap();
+
+        let glb_abs = proj.join("art/forge/test_relic/polish/polished.glb");
+        let make_glb_py = proj.join("make_test_glb.py");
+        std::fs::write(
+            &make_glb_py,
+            r##"import bpy, sys
+bpy.ops.wm.read_factory_settings(use_empty=True)
+bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=1.2)
+ob = bpy.context.active_object
+mat = bpy.data.materials.new("albedo_mat")
+mat.use_nodes = True
+nt = mat.node_tree
+bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+img = bpy.data.images.new("albedo_tex", 64, 64, alpha=True)
+img.pixels = [0.22, 0.58, 0.96, 1.0] * (64 * 64)
+tex = nt.nodes.new("ShaderNodeTexImage")
+tex.image = img
+nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+ob.data.materials.append(mat)
+bpy.ops.export_scene.gltf(filepath=sys.argv[sys.argv.index("--")+1], export_format="GLB", export_materials="EXPORT")
+"##,
+        )
+        .unwrap();
+        let out = Command::new(&blender)
+            .args([
+                "--background",
+                "--factory-startup",
+                "--python-exit-code",
+                "1",
+                "--python",
+                make_glb_py.to_str().unwrap(),
+                "--",
+                glb_abs.to_str().unwrap(),
+            ])
+            .output()
+            .expect("make_test_glb blender run");
+        assert!(out.status.success(), "make_test_glb failed: {}", String::from_utf8_lossy(&out.stderr));
+
+        let exported = export_polished_glb_to_project_meshes(
+            &proj,
+            "test_relic",
+            "art/forge/test_relic/polish/polished.glb",
+        )
+        .expect("export_polished_glb_to_project_meshes");
+        assert_eq!(exported["roblox_mesh_path"], json!("assets/meshes/test_relic.mesh"));
+        assert_eq!(exported["texture_path"], json!("assets/meshes/test_relic.png"));
+        assert_eq!(exported["preview_path"], json!("assets/meshes/test_relic_preview_0.png"));
+
+        let mesh_bytes = std::fs::read(proj.join("assets/meshes/test_relic.mesh")).unwrap();
+        assert!(mesh_bytes.starts_with(b"version 2.00\n"));
+        let png_bytes = std::fs::read(proj.join("assets/meshes/test_relic.png")).unwrap();
+        assert!(png_bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+        assert!(proj.join("assets/meshes/test_relic_preview_0.png").is_file());
+        let manifest: Value = serde_json::from_str(
+            &std::fs::read_to_string(proj.join("assets/meshes/manifest.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(manifest["test_relic"]["provider"], json!("asset_forge_autoproduce"));
+        let shared_luau = std::fs::read_to_string(proj.join("src/shared/AssetIds.luau")).unwrap();
+        assert!(shared_luau.contains("test_relic.mesh"), "{shared_luau}");
+        let content_luau = std::fs::read_to_string(proj.join("src/shared/content/AssetIds.luau")).unwrap();
+        assert!(content_luau.contains("test_relic.mesh"), "{content_luau}");
+        let _ = std::fs::remove_dir_all(&proj);
     }
 }

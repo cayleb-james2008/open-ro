@@ -52,7 +52,7 @@ pub const SCRIPT_DENYLIST: &[&str] = &[
     "http.client",
 ];
 
-const MESH_LIB_PY: &str = include_str!("mesh_lib.py");
+pub(crate) const MESH_LIB_PY: &str = include_str!("mesh_lib.py");
 const PNG_MAGIC: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
 
 static RUN_COUNTER: AtomicU64 = AtomicU64::new(1);
@@ -617,7 +617,7 @@ fn move_file_overwrite(src: &Path, dst: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn merge_dir_manifest(out_dir: &Path, slug: &str, entry: &Value) -> Result<PathBuf, String> {
+pub(crate) fn merge_dir_manifest(out_dir: &Path, slug: &str, entry: &Value) -> Result<PathBuf, String> {
     let _guard = MANIFEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let manifest_path = out_dir.join("manifest.json");
     let mut root: Map<String, Value> = if manifest_path.is_file() {
