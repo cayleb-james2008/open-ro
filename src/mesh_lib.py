@@ -164,6 +164,8 @@ def make_cel_material(name, base_hex, shadow_hex, highlight_hex=None, roughness=
     m = bpy.data.materials.new(name)
     nt, bsdf = ensure_principled(m)
     bsdf.inputs["Roughness"].default_value = float(roughness)
+    if "Specular IOR Level" in bsdf.inputs:
+        bsdf.inputs["Specular IOR Level"].default_value = 0.16
     tex = nt.nodes.new("ShaderNodeTexCoord")
     sep = nt.nodes.new("ShaderNodeSeparateXYZ")
     lw = nt.nodes.new("ShaderNodeLayerWeight")
@@ -242,6 +244,28 @@ def bevel_obj(ob, width=0.06, segments=2):
 def assign_material(ob, mat):
     ob.data.materials.clear()
     ob.data.materials.append(mat)
+    return ob
+
+
+def smooth_obj(ob):
+    for p in ob.data.polygons:
+        p.use_smooth = True
+    return ob
+
+
+def bmesh_obj(name, bm, mat=None, smooth=True, glow=False):
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    ob = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(ob)
+    if smooth:
+        smooth_obj(ob)
+    if mat is not None:
+        assign_material(ob, mat)
+    if glow:
+        ob["glow"] = True
     return ob
 
 
@@ -723,6 +747,8 @@ def main(spec, out_dir):
         "make_wood_material": make_wood_material,
         "bevel_obj": bevel_obj,
         "assign_material": assign_material,
+        "smooth_obj": smooth_obj,
+        "bmesh_obj": bmesh_obj,
         "__name__": "openro_script",
     }
     for p in spec.get("parts") or []:

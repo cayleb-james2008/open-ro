@@ -345,7 +345,7 @@ fn build_map_kit_anime_crusader_sanctum_generates_all_models_and_floor() {
     )
     .expect("build_map_kit anime-crusader-sanctum");
     assert_eq!(res["ok"], true);
-    assert_eq!(res["prop_count"], 8);
+    assert_eq!(res["prop_count"], 9);
     let expected_props = [
         "anime_torii_portal",
         "anime_pagoda_shrine",
@@ -355,6 +355,7 @@ fn build_map_kit_anime_crusader_sanctum_generates_all_models_and_floor() {
         "anime_shrine_lantern",
         "anime_hero_samurai",
         "anime_tower_citadel",
+        "anime_vista_island",
     ];
     for prop in expected_props {
         let mesh_bytes = std::fs::read(proj.join(format!("assets/meshes/{prop}.mesh"))).unwrap();
@@ -367,11 +368,42 @@ fn build_map_kit_anime_crusader_sanctum_generates_all_models_and_floor() {
             .unwrap();
     for prop in expected_props {
         let tris = manifest[prop]["tris"].as_u64().unwrap_or(0);
-        assert!(tris > 0 && tris <= 20_000, "{prop} tris out of budget: {tris}");
+        assert!(tris > 0 && tris <= 16_000, "{prop} tris out of budget: {tris}");
     }
+
+    // Verify anime_hero_samurai has clean grounded feet with NO wide base plinth disc under y <= 0.15
+    let hero_obj = std::fs::read_to_string(proj.join("assets/meshes/anime_hero_samurai.obj")).unwrap();
+    let mut min_y = f64::INFINITY;
+    let mut ground_xs = Vec::new();
+    let mut ground_zs = Vec::new();
+    for line in hero_obj.lines() {
+        if let Some(rest) = line.strip_prefix("v ") {
+            let nums: Vec<f64> = rest.split_whitespace().filter_map(|s| s.parse().ok()).collect();
+            if nums.len() == 3 {
+                if nums[1] < min_y {
+                    min_y = nums[1];
+                }
+                if nums[1] <= 0.15 {
+                    ground_xs.push(nums[0]);
+                    ground_zs.push(nums[2]);
+                }
+            }
+        }
+    }
+    assert!(min_y.abs() <= 0.05, "samurai feet must sit flush at y=0, got min_y={min_y}");
+    let span_x = ground_xs.iter().copied().fold(f64::NEG_INFINITY, f64::max)
+        - ground_xs.iter().copied().fold(f64::INFINITY, f64::min);
+    let span_z = ground_zs.iter().copied().fold(f64::NEG_INFINITY, f64::max)
+        - ground_zs.iter().copied().fold(f64::INFINITY, f64::min);
+    assert!(
+        span_x < 2.2 && span_z < 2.2,
+        "samurai grounded foot span too wide (base plinth regression?): span_x={span_x:.2}, span_z={span_z:.2}"
+    );
+
     let luau = std::fs::read_to_string(proj.join("src/shared/content/AssetIds.luau")).unwrap();
     assert!(luau.contains("anime_pagoda_shrine.mesh"), "{luau}");
     assert!(luau.contains("anime_hero_samurai.mesh"), "{luau}");
+    assert!(luau.contains("anime_vista_island.mesh"), "{luau}");
     assert!(luau.contains("arena_floor_anime_sanctum.png"), "{luau}");
     let _ = std::fs::remove_dir_all(&dir);
 }

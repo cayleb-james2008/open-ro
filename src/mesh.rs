@@ -1224,185 +1224,366 @@ pub fn map_kit_prop_specs(preset: &str) -> Result<Vec<(&'static str, &'static st
         return Ok(vec![
             (
                 "anime_torii_portal",
-                "Curved vermilion-crimson and gilded-gold anime Torii summon arch with stone footings, upturned kasagi eaves, gold crest plaque, and glowing cyan-gold summon halo",
+                "Curved vermilion-crimson and gilded-gold anime Torii summon arch with stone kamebara footings, concave double-lintel kasagi eaves, hanging lanterns, gold crest plaque, and glowing cyan summon halo",
                 r##"
 stone = make_cel_material("stone", "#CBD5E1", "#64748B", "#F8FAFC", 0.68)
+dark_wood = make_wood_material("dark_wood", "#334155", "#0F172A")
 verm = make_cel_material("vermilion", "#EF4444", "#991B1B", "#FCA5A5", 0.50)
 gold = make_cel_material("gold", "#FACC15", "#B45309", "#FEF08A", 0.50)
 glow = make_glow_material("glow", "#38BDF8", 4.2)
 
 for sx in (-6.2, 6.2):
-    bpy.ops.mesh.primitive_cylinder_add(vertices=10, radius=1.55, depth=2.0, location=(sx, 0, 1.0))
-    foot = bpy.context.active_object; bevel_obj(foot, 0.06, 2); assign_material(foot, stone)
-    bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=1.05, depth=13.5, location=(sx * 0.96, 0, 8.2))
+    # Multi-tier octagonal kamebara stone pedestals + wedged base rings
+    bpy.ops.mesh.primitive_cylinder_add(vertices=10, radius=1.75, depth=1.1, location=(sx, 0, 0.55))
+    f1 = bpy.context.active_object; bevel_obj(f1, 0.06, 2); assign_material(f1, stone)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=10, radius=1.42, depth=1.35, location=(sx, 0, 1.75))
+    f2 = bpy.context.active_object; bevel_obj(f2, 0.06, 2); assign_material(f2, dark_wood)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=14, radius=1.02, depth=13.4, location=(sx * 0.96, 0, 8.6))
     col = bpy.context.active_object
     col.rotation_euler = (0, math.radians(-3.2 if sx < 0 else 3.2), 0)
-    bevel_obj(col, 0.04, 1); assign_material(col, verm)
+    smooth_obj(col); assign_material(col, verm)
+    # Kasagi wedge collars (kusabi) around nuki joint
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(sx * 0.94, 0, 11.4)); wed = bpy.context.active_object
+    wed.scale = (2.5, 1.8, 0.72); bpy.ops.object.transform_apply(scale=True); bevel_obj(wed, 0.05, 1); assign_material(wed, dark_wood)
 
-# Nuki crossbeam + curved segmented kasagi top arch with upturned tips
+# Lower nuki crossbeam + central wooden/gold gakuzuka plaque + hanging lanterns
 bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0, 11.4)); nuki = bpy.context.active_object
-nuki.scale = (16.2, 1.5, 1.25); bpy.ops.object.transform_apply(scale=True); bevel_obj(nuki, 0.06, 2); assign_material(nuki, verm)
+nuki.scale = (16.6, 1.45, 1.18); bpy.ops.object.transform_apply(scale=True); bevel_obj(nuki, 0.06, 2); assign_material(nuki, verm)
+bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0, 13.15)); plaque = bpy.context.active_object
+plaque.scale = (2.5, 0.95, 2.75); bpy.ops.object.transform_apply(scale=True); bevel_obj(plaque, 0.06, 2); assign_material(plaque, dark_wood)
+bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0, 13.15)); trim = bpy.context.active_object
+trim.scale = (1.85, 1.08, 2.05); bpy.ops.object.transform_apply(scale=True); bevel_obj(trim, 0.05, 1); assign_material(trim, gold)
 
-segs = 9
-for i in range(segs):
-    t = -1.0 + 2.0 * i / (segs - 1)
-    bx = t * 8.6
-    bz = 14.8 + 1.05 * (t ** 2)
-    tilt = math.atan2(2.1 * t / 8.6, 1.0)
-    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(bx, 0, bz)); beam = bpy.context.active_object
-    beam.scale = (2.35, 2.7, 1.25); bpy.ops.object.transform_apply(scale=True)
-    beam.rotation_euler = (0, -tilt, 0)
-    bevel_obj(beam, 0.05, 1); assign_material(beam, stone if abs(t) > 0.72 else verm)
+# Sweeping curved concave double-lintel kasagi + shimaki built via bmesh
+def make_lintel(bm_name, z_base, height, half_span, half_depth, lift, mat):
+    bm = bmesh.new()
+    nx = 18
+    rings = []
+    for i in range(nx + 1):
+        u = -1.0 + 2.0 * i / nx
+        x = u * half_span
+        zc = z_base + lift * (u * u) + 0.35 * (abs(u) ** 3)
+        w = half_depth * (1.0 + 0.14 * (u * u))
+        h = height * (1.0 + 0.18 * (u * u))
+        pts = [(x, -w, zc), (x, w, zc), (x, w * 1.08, zc + h), (x, -w * 1.08, zc + h)]
+        rings.append([bm.verts.new(p) for p in pts])
+    for i in range(nx):
+        r0, r1 = rings[i], rings[i + 1]
+        for k in range(4):
+            kn = (k + 1) % 4
+            bm.faces.new([r0[k], r1[k], r1[kn], r0[kn]])
+    bm.faces.new(list(reversed(rings[0])))
+    bm.faces.new(rings[-1])
+    bmesh_obj(bm_name, bm, mat, smooth=False)
 
-bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0.45, 13.1)); plaque = bpy.context.active_object
-plaque.scale = (2.4, 0.65, 2.7); bpy.ops.object.transform_apply(scale=True); bevel_obj(plaque, 0.05, 1); assign_material(plaque, gold)
-bpy.ops.mesh.primitive_torus_add(major_segments=22, minor_segments=8, major_radius=4.5, minor_radius=0.28, location=(0, 0, 6.4), rotation=(math.pi / 2, 0, 0))
+make_lintel("shimaki", 13.85, 0.85, 8.8, 1.05, 1.05, verm)
+make_lintel("kasagi", 14.65, 1.05, 9.8, 1.45, 1.45, dark_wood)
+make_lintel("kasagi_ridge", 15.65, 0.45, 10.0, 0.85, 1.50, gold)
+
+for sx in (-9.9, 9.9):
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(sx, 0, 16.55)); cap = bpy.context.active_object
+    cap.scale = (0.75, 2.75, 1.25); bpy.ops.object.transform_apply(scale=True)
+    cap.rotation_euler = (0, math.radians(-18 if sx < 0 else 18), 0)
+    bevel_obj(cap, 0.05, 1); assign_material(cap, gold)
+
+for lx in (-4.4, 4.4):
+    bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.14, depth=1.4, location=(lx, 0, 10.2))
+    ch = bpy.context.active_object; assign_material(ch, dark_wood)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.68, depth=0.25, location=(lx, 0, 9.45))
+    lt_top = bpy.context.active_object; assign_material(lt_top, gold)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.52, depth=1.05, location=(lx, 0, 8.8))
+    lt_core = bpy.context.active_object; lt_core['glow'] = True; assign_material(lt_core, glow)
+
+bpy.ops.mesh.primitive_torus_add(major_segments=28, minor_segments=8, major_radius=4.35, minor_radius=0.25, location=(0, 0, 6.2), rotation=(math.pi / 2, 0, 0))
 halo = bpy.context.active_object; halo['glow'] = True; assign_material(halo, glow)
 "##,
             ),
             (
                 "anime_pagoda_shrine",
-                "Multi-tiered sculpted anime sanctum pagoda on stepped stone plinth with warm ivory shoji walls, royal-indigo and vermilion upturned roofs, gold finial spire, and warm lantern core",
+                "Multi-tiered sculpted anime sanctum pagoda with stepped stone plinth and stairs, shoji timber walls with golden lantern glow, crimson railings, true bmesh concave upturned roofs, corner bells, and multi-ring gilded sorin spire",
                 r##"
-stone = make_cel_material("stone", "#E2E8F0", "#64748B", "#FFFFFF", 0.66)
-ivory = make_cel_material("ivory", "#FEFCE8", "#CBD5E1", "#FFFFFF", 0.60)
-wood = make_wood_material("wood", "#B45309", "#451A03")
-roof_c = make_cel_material("roof", "#1E3A8A", "#0F172A", "#38BDF8", 0.46)
+stone = make_cel_material("stone", "#CBD5E1", "#64748B", "#F8FAFC", 0.68)
+ivory = make_cel_material("ivory", "#FEFCE8", "#CBD5E1", "#FFFFFF", 0.62)
+wood = make_wood_material("wood", "#78350F", "#3B1806")
+roof_c = make_cel_material("roof", "#1E3A8A", "#0F172A", "#38BDF8", 0.44)
 trim_r = make_cel_material("trim", "#DC2626", "#7F1D1D", "#F87171", 0.50)
-gold = make_cel_material("gold", "#FACC15", "#B45309", "#FEF08A", 0.50)
-glow = make_glow_material("glow", "#FDE047", 4.0)
+gold = make_cel_material("gold", "#FACC15", "#B45309", "#FEF08A", 0.48)
+glow = make_glow_material("glow", "#FDE047", 4.2)
 
-# Stepped octagonal plinth
-bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=11.0, depth=1.2, location=(0, 0, 0.6))
+# Stepped octagonal carved plinth + front (-Y) approach staircase
+bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=11.4, depth=1.1, location=(0, 0, 0.55))
 p1 = bpy.context.active_object; bevel_obj(p1, 0.06, 2); assign_material(p1, stone)
-bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=9.4, depth=1.0, location=(0, 0, 1.7))
+bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=9.6, depth=1.0, location=(0, 0, 1.6))
 p2 = bpy.context.active_object; bevel_obj(p2, 0.06, 2); assign_material(p2, stone)
+for step_i in range(4):
+    sy = -11.4 + step_i * 0.72
+    sz = 0.25 + step_i * 0.48
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, sy, sz)); stp = bpy.context.active_object
+    stp.scale = (4.8, 0.9, 0.50); bpy.ops.object.transform_apply(scale=True); bevel_obj(stp, 0.04, 1); assign_material(stp, stone)
+for cx in (-2.6, 2.6):
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(cx, -10.3, 1.05)); rail = bpy.context.active_object
+    rail.scale = (0.48, 3.2, 0.85); rail.rotation_euler = (math.radians(28), 0, 0)
+    bpy.ops.object.transform_apply(scale=True); bevel_obj(rail, 0.04, 1); assign_material(rail, trim_r)
 
-tiers = [(7.4, 5.2, 4.8, 10.6), (5.6, 4.2, 10.4, 8.4), (4.0, 3.2, 15.0, 6.2)]
-for body_r, body_h, z0, roof_w in tiers:
+def build_curved_pagoda_roof(bm_name, z_eave, top_half, eave_half, roof_h, upturn, mat):
+    bm = bmesh.new()
+    segs = 4  # subdivs per side -> 16 verts per square ring
+    def square_ring(half_sz, z_lvl, sag, hip_up):
+        pts = []
+        side_pts = [(-1.0 + 2.0 * k / segs) for k in range(segs)]
+        edges = (
+            [(s, -1.0) for s in side_pts]
+            + [(1.0, s) for s in side_pts]
+            + [(-s, 1.0) for s in side_pts]
+            + [(-1.0, -s) for s in side_pts]
+        )
+        for u, v in edges:
+            corner = max(abs(u), abs(v))
+            diag = (abs(u) * abs(v))
+            flare = 1.0 + 0.12 * diag
+            z = z_lvl + sag + hip_up * diag
+            pts.append(bm.verts.new((u * half_sz * flare, v * half_sz * flare, z)))
+        return pts
+
+    top_rings = []
+    bot_rings = []
+    n_levels = 5
+    for lv in range(n_levels):
+        t = lv / (n_levels - 1)
+        hs = eave_half * (1.0 - t) + top_half * t
+        z = z_eave + roof_h * (t ** 1.55)
+        hip_up = upturn * ((1.0 - t) ** 1.9)
+        top_rings.append(square_ring(hs, z, 0.0, hip_up))
+        bot_rings.append(square_ring(hs * 0.98, z - 0.34, 0.0, hip_up * 0.92))
+
+    m = len(top_rings[0])
+    for lv in range(n_levels - 1):
+        r0, r1 = top_rings[lv], top_rings[lv + 1]
+        b0, b1 = bot_rings[lv], bot_rings[lv + 1]
+        for k in range(m):
+            kn = (k + 1) % m
+            bm.faces.new([r0[k], r0[kn], r1[kn], r1[k]])
+            bm.faces.new([b0[kn], b0[k], b1[k], b1[kn]])
+    # Eave outer rim + top cap + underside cap
+    r_out, b_out = top_rings[0], bot_rings[0]
+    for k in range(m):
+        kn = (k + 1) % m
+        bm.faces.new([b_out[k], b_out[kn], r_out[kn], r_out[k]])
+    bm.faces.new(top_rings[-1])
+    bm.faces.new(list(reversed(bot_rings[-1])))
+    bmesh_obj(bm_name, bm, mat, smooth=True)
+
+tiers = [(5.0, 4.8, 4.5, 8.2, 3.0, 1.15), (3.8, 3.9, 9.7, 6.5, 2.6, 1.0), (2.7, 3.1, 14.1, 4.9, 2.2, 0.85)]
+for ti, (body_r, body_h, z0, roof_eave, roof_h, upturn) in enumerate(tiers):
     bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0, z0))
-    wall = bpy.context.active_object; wall.scale = (body_r * 1.45, body_r * 1.45, body_h)
-    bpy.ops.object.transform_apply(scale=True); bevel_obj(wall, 0.06, 1); assign_material(wall, ivory)
-    for px in (-body_r * 0.72, body_r * 0.72):
-        for py in (-body_r * 0.72, body_r * 0.72):
-            bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.42, depth=body_h + 0.3, location=(px, py, z0))
-            post = bpy.context.active_object; assign_material(post, trim_r)
-    rz = z0 + body_h * 0.5 + 0.9
-    bpy.ops.mesh.primitive_cone_add(vertices=4, radius1=roof_w * 0.78, radius2=body_r * 0.72, depth=2.4, location=(0, 0, rz), rotation=(0, 0, math.pi / 4))
-    roof = bpy.context.active_object; bevel_obj(roof, 0.06, 1); assign_material(roof, roof_c)
-    # Attached upturned hip-corner ornaments anchored cleanly into each roof corner
-    hip_r = roof_w * 0.73
+    wall = bpy.context.active_object; wall.scale = (body_r * 2.0, body_r * 2.0, body_h)
+    bpy.ops.object.transform_apply(scale=True); bevel_obj(wall, 0.05, 1); assign_material(wall, ivory)
+    # Corner red pillars + crimson veranda rail + dark-wood underside eaves + warm glowing shoji windows
+    for px in (-body_r, body_r):
+        for py in (-body_r, body_r):
+            bpy.ops.mesh.primitive_cylinder_add(vertices=10, radius=0.38, depth=body_h + 0.35, location=(px, py, z0))
+            post = bpy.context.active_object; smooth_obj(post); assign_material(post, trim_r)
+    if ti < 2:
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0, z0 - body_h * 0.42)); rail = bpy.context.active_object
+        rail.scale = (body_r * 2.38, body_r * 2.38, 0.48); bpy.ops.object.transform_apply(scale=True); bevel_obj(rail, 0.04, 1); assign_material(rail, trim_r)
+    for ang_k in range(4):
+        a = ang_k * math.pi / 2.0
+        wx, wy = math.cos(a) * (body_r + 0.06), math.sin(a) * (body_r + 0.06)
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(wx, wy, z0)); frm = bpy.context.active_object
+        frm.scale = (0.28, body_r * 0.92, body_h * 0.56); frm.rotation_euler = (0, 0, a)
+        bpy.ops.object.transform_apply(scale=True); assign_material(frm, wood)
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(wx * 1.02, wy * 1.02, z0)); pane = bpy.context.active_object
+        pane.scale = (0.16, body_r * 0.72, body_h * 0.42); pane.rotation_euler = (0, 0, a)
+        bpy.ops.object.transform_apply(scale=True); pane['glow'] = True; assign_material(pane, glow)
+
+    z_eave = z0 + body_h * 0.5 - 0.15
+    top_half = tiers[ti + 1][0] * 1.04 if ti < 2 else 1.25
+    build_curved_pagoda_roof(f"roof_{ti}", z_eave, top_half, roof_eave, roof_h, upturn, roof_c)
+
+    # Dark wood under-eave collar + curved hip ridge crests + hanging corner bells
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0, z_eave - 0.18)); soff = bpy.context.active_object
+    soff.scale = (body_r * 2.28, body_r * 2.28, 0.35); bpy.ops.object.transform_apply(scale=True); assign_material(soff, wood)
     for ang_deg in (45, 135, 225, 315):
         a = math.radians(ang_deg)
-        bpy.ops.mesh.primitive_cone_add(vertices=6, radius1=0.42, radius2=0.14, depth=1.55, location=(math.cos(a) * hip_r, math.sin(a) * hip_r, rz - 0.92))
-        eave = bpy.context.active_object
-        eave.rotation_euler = (0, math.radians(62), a)
-        assign_material(eave, gold)
+        tip_x, tip_y = math.cos(a) * roof_eave * 1.08, math.sin(a) * roof_eave * 1.08
+        tip_z = z_eave + upturn
+        bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.22, depth=0.65, location=(tip_x, tip_y, tip_z - 0.42))
+        bell = bpy.context.active_object; assign_material(bell, gold)
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=8, ring_count=6, radius=0.26, location=(tip_x, tip_y, tip_z + 0.12))
+        cap_b = bpy.context.active_object; assign_material(cap_b, gold)
 
-bpy.ops.mesh.primitive_cone_add(vertices=8, radius1=0.75, radius2=0.12, depth=3.8, location=(0, 0, 19.8))
-spire = bpy.context.active_object; assign_material(spire, gold)
-bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0, 4.8)); core = bpy.context.active_object
-core.scale = (3.8, 3.8, 2.8); bpy.ops.object.transform_apply(scale=True); core['glow'] = True; assign_material(core, glow)
+# Multi-ring gilded sorin spire atop top tier
+z_spire = tiers[-1][2] + tiers[-1][1] * 0.5 + tiers[-1][4] - 0.15
+bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=1.35, depth=0.65, location=(0, 0, z_spire + 0.25))
+roban = bpy.context.active_object; bevel_obj(roban, 0.04, 1); assign_material(roban, gold)
+bpy.ops.mesh.primitive_cylinder_add(vertices=10, radius=0.24, depth=4.4, location=(0, 0, z_spire + 2.4))
+pole = bpy.context.active_object; assign_material(pole, gold)
+for ri in range(5):
+    bpy.ops.mesh.primitive_torus_add(major_segments=16, minor_segments=6, major_radius=0.58 - ri * 0.06, minor_radius=0.10, location=(0, 0, z_spire + 1.15 + ri * 0.48))
+    ring = bpy.context.active_object; assign_material(ring, gold)
+bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=8, radius=0.45, location=(0, 0, z_spire + 4.75))
+orb = bpy.context.active_object; orb['glow'] = True; assign_material(orb, glow)
 "##,
             ),
             (
                 "anime_sakura_tree",
-                "Organic twisting warm-bark sakura tree with flared roots, forked boughs, and 14 sculpted overlapping pastel blossom cloud clusters",
+                "Organic S-curved gnarled bark sakura tree with flared roots, forked spreading boughs, and 24 lush vibrant pink cel-shaded smooth canopy puffs",
                 r##"
-bark = make_wood_material("bark", "#8B5A3C", "#422415")
-blossom_hi = make_foliage_material("blossom_hi", "#FFF1F2", "#FDA4AF", "#E11D48")
-blossom_lo = make_foliage_material("blossom_lo", "#FFE4E6", "#FB7185", "#BE123C")
+bark = make_wood_material("bark", "#7C4A2D", "#3B1E10")
+blossom_hi = make_foliage_material("blossom_hi", "#F9A8D4", "#F472B6", "#BE185D")
+blossom_lo = make_foliage_material("blossom_lo", "#FDA4AF", "#FB7185", "#9F1239")
 
-# Root flares + curved trunk + 3 boughs
-for rx, ry, ang in [(-1.3, -0.7, 0.4), (1.3, -0.6, 2.6), (0.0, 1.4, 1.5)]:
-    bpy.ops.mesh.primitive_cone_add(vertices=8, radius1=0.95, radius2=0.45, depth=3.0, location=(rx, ry, 1.2))
-    rt = bpy.context.active_object; rt.rotation_euler = (math.radians(24), math.radians(-18 if rx > 0 else 18), ang); assign_material(rt, bark)
+def sweep_branch(bm_name, pts_r, segs, mat):
+    bm = bmesh.new()
+    rings = []
+    for idx, (px, py, pz, rad) in enumerate(pts_r):
+        if idx < len(pts_r) - 1:
+            dx, dy, dz = pts_r[idx + 1][0] - px, pts_r[idx + 1][1] - py, pts_r[idx + 1][2] - pz
+        else:
+            dx, dy, dz = px - pts_r[idx - 1][0], py - pts_r[idx - 1][1], pz - pts_r[idx - 1][2]
+        tangent = Vector((dx, dy, dz)).normalized()
+        up_ref = Vector((1, 0, 0)) if abs(tangent.x) < 0.8 else Vector((0, 1, 0))
+        binorm = tangent.cross(up_ref).normalized()
+        norm = binorm.cross(tangent).normalized()
+        ring = []
+        for s in range(segs):
+            a = 2.0 * math.pi * s / segs
+            p = Vector((px, py, pz)) + (binorm * math.cos(a) + norm * math.sin(a)) * rad
+            ring.append(bm.verts.new(p))
+        rings.append(ring)
+    for i in range(len(rings) - 1):
+        r0, r1 = rings[i], rings[i + 1]
+        for s in range(segs):
+            sn = (s + 1) % segs
+            bm.faces.new([r0[s], r0[sn], r1[sn], r1[s]])
+    bm.faces.new(list(reversed(rings[0])))
+    bm.faces.new(rings[-1])
+    bmesh_obj(bm_name, bm, mat, smooth=True)
 
-bpy.ops.mesh.primitive_cone_add(vertices=10, radius1=1.45, radius2=0.85, depth=7.5, location=(0, 0, 3.6))
-tr = bpy.context.active_object; tr.rotation_euler = (math.radians(6), math.radians(-5), 0); assign_material(tr, bark)
+# S-curved organic tapered trunk + 4 root buttresses + 5 forked spreading boughs
+sweep_branch("trunk", [
+    (0.0, 0.0, 0.0, 1.55),
+    (0.25, -0.15, 1.6, 1.12),
+    (0.55, 0.18, 3.4, 0.94),
+    (0.15, 0.35, 5.2, 0.82),
+    (-0.22, 0.10, 7.0, 0.68),
+], 10, bark)
 
-for bx, by, bz, tilt_x, tilt_y in [
-    (-2.0, 0.6, 8.2, -24, -22),
-    (2.2, -0.5, 8.6, 20, 26),
-    (0.2, 2.0, 8.4, -28, 10),
-]:
-    bpy.ops.mesh.primitive_cone_add(vertices=8, radius1=0.68, radius2=0.28, depth=4.6, location=(bx, by, bz))
-    br = bpy.context.active_object; br.rotation_euler = (math.radians(tilt_x), math.radians(tilt_y), 0); assign_material(br, bark)
+for rx, ry in [(-1.35, -0.75), (1.45, -0.65), (-0.65, 1.35), (0.85, 1.25)]:
+    sweep_branch(f"root_{rx}", [(rx * 1.15, ry * 1.15, 0.0, 0.42), (rx * 0.55, ry * 0.55, 1.0, 0.58), (0.1, 0.0, 2.0, 0.72)], 7, bark)
 
+boughs = [
+    [(-0.1, 0.15, 6.4, 0.56), (-1.6, 0.75, 8.1, 0.42), (-3.2, 1.35, 9.6, 0.24)],
+    [(0.0, 0.12, 6.5, 0.56), (1.7, -0.65, 8.3, 0.42), (3.4, -1.25, 9.9, 0.24)],
+    [(0.1, 0.22, 6.3, 0.52), (0.5, 1.95, 8.0, 0.38), (0.9, 3.35, 9.4, 0.22)],
+    [(-0.05, 0.05, 6.2, 0.52), (-0.8, -1.85, 7.8, 0.36), (-1.5, -3.25, 9.1, 0.22)],
+    [(-0.18, 0.12, 6.8, 0.48), (0.15, 0.35, 9.2, 0.32), (0.35, 0.45, 11.2, 0.18)],
+]
+for bi, pts in enumerate(boughs):
+    sweep_branch(f"bough_{bi}", pts, 8, bark)
+
+# 24 smooth-shaded varied overlapping sakura blossom cloud puffs
 clouds = [
-    (0.0, 0.0, 11.4, 3.3, True),
-    (-2.8, 0.9, 10.2, 2.6, False),
-    (3.0, -0.6, 10.5, 2.7, True),
-    (0.4, 2.8, 10.1, 2.5, False),
-    (-1.4, -2.5, 9.8, 2.4, True),
-    (1.9, 2.2, 10.8, 2.2, True),
-    (-2.4, -1.2, 11.1, 2.1, False),
-    (2.2, -2.4, 9.7, 2.1, False),
-    (-0.5, 0.5, 12.6, 2.4, True),
-    (-4.2, 0.4, 9.4, 1.9, False),
-    (4.3, 0.3, 9.6, 1.9, True),
-    (0.2, 4.0, 9.3, 1.8, True),
-    (0.0, -3.5, 9.2, 1.8, False),
-    (1.2, -0.8, 12.2, 2.0, False),
+    (0.0, 0.2, 12.2, 3.1, True), (-2.6, 0.9, 10.7, 2.5, False), (2.9, -0.8, 10.9, 2.6, True),
+    (0.6, 2.8, 10.4, 2.4, False), (-1.3, -2.7, 10.1, 2.4, True), (1.9, 2.2, 11.4, 2.2, True),
+    (-2.3, -1.3, 11.5, 2.1, False), (2.2, -2.4, 9.9, 2.1, False), (-0.5, 0.4, 13.4, 2.2, True),
+    (-4.2, 1.2, 9.6, 2.0, True), (4.3, -0.6, 9.8, 2.0, False), (0.8, 4.1, 9.4, 1.9, True),
+    (-1.4, -3.9, 9.2, 1.9, False), (1.3, -0.6, 12.8, 2.0, False), (-1.9, 2.6, 10.6, 2.1, True),
+    (2.9, 1.2, 10.2, 2.0, False), (-3.5, -0.4, 9.9, 1.8, False), (3.4, -2.1, 9.5, 1.8, True),
+    (-0.2, -1.4, 11.8, 2.2, True), (-2.9, 2.1, 9.5, 1.7, False), (1.1, 3.4, 10.9, 1.8, True),
+    (-0.8, 1.8, 12.5, 1.9, False), (2.4, 0.3, 11.8, 2.0, True), (-1.6, -0.1, 10.9, 2.3, True),
 ]
 for idx, (cx, cy, cz, rad, hi) in enumerate(clouds):
     bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=rad, location=(cx, cy, cz))
     cl = bpy.context.active_object
-    cl.scale = (1.15, 1.10, 0.72 + (idx % 3) * 0.06)
+    cl.scale = (1.18, 1.12, 0.66 + (idx % 4) * 0.06)
     bpy.ops.object.transform_apply(scale=True)
-    assign_material(cl, blossom_hi if hi else blossom_lo)
+    smooth_obj(cl); assign_material(cl, blossom_hi if hi else blossom_lo)
 "##,
             ),
             (
                 "anime_pine_tree",
-                "Gnarled warm timber trunk with four sweeping emerald-jade cel-shaded bough tiers",
+                "Gnarled warm timber trunk with flared roots and four sweeping emerald-jade cel-shaded bough tiers",
                 r##"
 bark = make_wood_material("bark", "#784C30", "#3B2010")
-pine_hi = make_foliage_material("pine_hi", "#6EE7B7", "#10B981", "#065F46")
+pine_hi = make_foliage_material("pine_hi", "#4ADE80", "#10B981", "#065F46")
 pine_lo = make_foliage_material("pine_lo", "#34D399", "#059669", "#064E3B")
 
-bpy.ops.mesh.primitive_cone_add(vertices=10, radius1=1.25, radius2=0.45, depth=10.5, location=(0, 0, 5.2))
-tr = bpy.context.active_object; assign_material(tr, bark)
+bpy.ops.mesh.primitive_cone_add(vertices=10, radius1=1.35, radius2=0.45, depth=10.5, location=(0, 0, 5.25))
+tr = bpy.context.active_object; smooth_obj(tr); assign_material(tr, bark)
+for rx, ry in [(-1.0, -0.6), (1.0, -0.6), (0.0, 1.1)]:
+    bpy.ops.mesh.primitive_cone_add(vertices=8, radius1=0.62, radius2=0.2, depth=2.4, location=(rx * 0.7, ry * 0.7, 1.0))
+    rt = bpy.context.active_object; rt.rotation_euler = (math.radians(-ry * 22), math.radians(rx * 22), 0); smooth_obj(rt); assign_material(rt, bark)
 for tier_i, (r, h, z, ox, oy) in enumerate([
-    (4.5, 3.2, 5.4, 0.15, -0.1),
-    (3.7, 3.0, 7.8, -0.2, 0.18),
-    (2.8, 2.8, 10.1, 0.12, 0.12),
+    (4.6, 3.2, 5.4, 0.15, -0.1),
+    (3.8, 3.0, 7.8, -0.2, 0.18),
+    (2.9, 2.8, 10.1, 0.12, 0.12),
     (1.9, 2.5, 12.1, 0.0, 0.0),
 ]):
-    bpy.ops.mesh.primitive_cone_add(vertices=10, radius1=r, radius2=r * 0.18, depth=h, location=(ox, oy, z))
-    cn = bpy.context.active_object; assign_material(cn, pine_hi if tier_i % 2 == 0 else pine_lo)
+    bpy.ops.mesh.primitive_cone_add(vertices=12, radius1=r, radius2=r * 0.16, depth=h, location=(ox, oy, z))
+    cn = bpy.context.active_object; smooth_obj(cn); assign_material(cn, pine_hi if tier_i % 2 == 0 else pine_lo)
 "##,
             ),
             (
                 "anime_summon_dais",
-                "Stepped ivory-stone and sapphire octagonal summon altar with gilded outer collar, four rune pylons, and floating glowing crystal core",
+                "Monumental carved anime summoning sanctuary with stepped limestone-sapphire stairs, gilded bronze rune collar, 4 tapered stone-and-gold obelisk pillars with floating crystal finials, central pedestal chalice, and orbiting crystalline summon core",
                 r##"
-ivory = make_cel_material("ivory", "#F1F5F9", "#94A3B8", "#FFFFFF", 0.56)
+ivory = make_cel_material("ivory", "#E2E8F0", "#64748B", "#F8FAFC", 0.58)
 sapphire = make_cel_material("sapphire", "#2563EB", "#1E1B4B", "#38BDF8", 0.44)
-gold = make_cel_material("gold", "#FACC15", "#B45309", "#FEF08A", 0.50)
+gold = make_cel_material("gold", "#FACC15", "#B45309", "#FEF08A", 0.48)
 glow = make_glow_material("glow", "#38BDF8", 4.6)
 
-bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=6.8, depth=0.9, location=(0, 0, 0.45))
+# Stepped octagonal courtyard stairs + cardinal stair ramps + bronze rune collar
+bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=7.6, depth=0.85, location=(0, 0, 0.425))
 d1 = bpy.context.active_object; bevel_obj(d1, 0.06, 2); assign_material(d1, ivory)
-bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=5.2, depth=0.9, location=(0, 0, 1.35))
+bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=6.0, depth=0.85, location=(0, 0, 1.275))
 d2 = bpy.context.active_object; bevel_obj(d2, 0.06, 2); assign_material(d2, sapphire)
-bpy.ops.mesh.primitive_torus_add(major_segments=24, minor_segments=8, major_radius=4.6, minor_radius=0.26, location=(0, 0, 1.85))
-collar = bpy.context.active_object; assign_material(collar, gold)
+bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=4.6, depth=0.55, location=(0, 0, 1.95))
+d3 = bpy.context.active_object; bevel_obj(d3, 0.05, 1); assign_material(d3, ivory)
+bpy.ops.mesh.primitive_torus_add(major_segments=28, minor_segments=8, major_radius=4.35, minor_radius=0.22, location=(0, 0, 2.25))
+collar = bpy.context.active_object; smooth_obj(collar); assign_material(collar, gold)
+
+for ang_k in range(4):
+    a = ang_k * math.pi / 2.0
+    for si in range(2):
+        rr = 7.7 - si * 1.15
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(math.cos(a) * rr, math.sin(a) * rr, 0.42 + si * 0.65))
+        stp = bpy.context.active_object; stp.scale = (1.25, 2.6, 0.52); stp.rotation_euler = (0, 0, a)
+        bpy.ops.object.transform_apply(scale=True); bevel_obj(stp, 0.04, 1); assign_material(stp, ivory)
+
+# 4 tapered carved stone-and-gold obelisk pillars with ornate flared capitals & floating cyan crystal finials
 for k in range(4):
     a = k * math.pi / 2.0 + math.pi / 4.0
-    px, py = math.cos(a) * 5.1, math.sin(a) * 5.1
-    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(px, py, 2.7))
-    pyl = bpy.context.active_object; pyl.scale = (0.9, 0.9, 2.8); pyl.rotation_euler = (0, 0, a)
-    bpy.ops.object.transform_apply(scale=True); bevel_obj(pyl, 0.05, 1); assign_material(pyl, ivory)
-bpy.ops.mesh.primitive_cone_add(vertices=6, radius1=1.25, radius2=0.0, depth=2.1, location=(0, 0, 4.8))
+    px, py = math.cos(a) * 5.65, math.sin(a) * 5.65
+    bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.95, depth=0.95, location=(px, py, 1.85))
+    pb = bpy.context.active_object; bevel_obj(pb, 0.05, 1); assign_material(pb, ivory)
+    bpy.ops.mesh.primitive_cone_add(vertices=8, radius1=0.68, radius2=0.44, depth=4.4, location=(px, py, 4.45))
+    ob = bpy.context.active_object; bevel_obj(ob, 0.04, 1); assign_material(ob, ivory)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.78, depth=0.48, location=(px, py, 6.75))
+    cap = bpy.context.active_object; bevel_obj(cap, 0.04, 1); assign_material(cap, gold)
+    bpy.ops.mesh.primitive_cone_add(vertices=6, radius1=0.38, radius2=0.0, depth=0.95, location=(px, py, 8.2))
+    ct = bpy.context.active_object; ct['glow'] = True; assign_material(ct, glow)
+    bpy.ops.mesh.primitive_cone_add(vertices=6, radius1=0.38, radius2=0.0, depth=0.72, location=(px, py, 7.4), rotation=(math.pi, 0, 0))
+    cb = bpy.context.active_object; cb['glow'] = True; assign_material(cb, glow)
+
+# Central sculpted chalice pedestal + orbiting multi-ring crystalline summon core
+bpy.ops.mesh.primitive_cone_add(vertices=12, radius1=1.45, radius2=0.62, depth=1.65, location=(0, 0, 2.95))
+chal_stem = bpy.context.active_object; smooth_obj(chal_stem); assign_material(chal_stem, sapphire)
+bpy.ops.mesh.primitive_cone_add(vertices=12, radius1=0.65, radius2=1.65, depth=0.85, location=(0, 0, 4.1))
+chal_cup = bpy.context.active_object; assign_material(chal_cup, gold)
+
+bpy.ops.mesh.primitive_cone_add(vertices=6, radius1=1.22, radius2=0.0, depth=2.3, location=(0, 0, 7.15))
 c_top = bpy.context.active_object; c_top['glow'] = True; assign_material(c_top, glow)
-bpy.ops.mesh.primitive_cone_add(vertices=6, radius1=1.25, radius2=0.0, depth=1.6, location=(0, 0, 3.0), rotation=(math.pi, 0, 0))
+bpy.ops.mesh.primitive_cone_add(vertices=6, radius1=1.22, radius2=0.0, depth=1.75, location=(0, 0, 5.2), rotation=(math.pi, 0, 0))
 c_bot = bpy.context.active_object; c_bot['glow'] = True; assign_material(c_bot, glow)
+for tilt_x, tilt_y, rr in [(28, 16, 2.05), (-32, -24, 2.55)]:
+    bpy.ops.mesh.primitive_torus_add(major_segments=26, minor_segments=6, major_radius=rr, minor_radius=0.12, location=(0, 0, 6.05), rotation=(math.radians(tilt_x), math.radians(tilt_y), 0))
+    orb_r = bpy.context.active_object; orb_r['glow'] = True; assign_material(orb_r, glow)
 "##,
             ),
             (
                 "anime_shrine_lantern",
-                "Carved limestone toro lantern with flared pedestal, chamfered shaft, gilded brackets, curved cap, and warm glowing core",
+                "Carved limestone toro lantern with flared pedestal, chamfered shaft, gilded brackets, curved concave cap, and warm glowing core",
                 r##"
 stone = make_cel_material("stone", "#E2E8F0", "#64748B", "#FFFFFF", 0.65)
 gold = make_cel_material("gold", "#FACC15", "#B45309", "#FEF08A", 0.50)
@@ -1416,107 +1597,306 @@ bpy.ops.mesh.primitive_cylinder_add(vertices=6, radius=1.25, depth=0.45, locatio
 tray = bpy.context.active_object; bevel_obj(tray, 0.04, 1); assign_material(tray, gold)
 bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0, 6.25)); core = bpy.context.active_object
 core.scale = (1.15, 1.15, 1.35); bpy.ops.object.transform_apply(scale=True); core['glow'] = True; assign_material(core, glow)
-bpy.ops.mesh.primitive_cone_add(vertices=6, radius1=1.95, radius2=0.35, depth=1.35, location=(0, 0, 7.6))
+bpy.ops.mesh.primitive_cone_add(vertices=6, radius1=2.05, radius2=0.32, depth=1.35, location=(0, 0, 7.6))
 cap = bpy.context.active_object; bevel_obj(cap, 0.05, 1); assign_material(cap, stone)
 bpy.ops.mesh.primitive_uv_sphere_add(segments=10, ring_count=6, radius=0.36, location=(0, 0, 8.45))
-fin = bpy.context.active_object; assign_material(fin, gold)
+fin = bpy.context.active_object; smooth_obj(fin); assign_material(fin, gold)
 "##,
             ),
             (
                 "anime_hero_samurai",
-                "Stylized Anime Crusaders X cel-shaded samurai warrior with spiky anime hair, horned kabuto crest, glowing cyan cel visor, layered pauldrons, flared haori cloak, belted hakama, and armored greaves",
+                "Grounded Anime Crusaders X cel-shaded samurai warrior (zero base plinth) in dynamic combat stance with layered crimson-gold sode pauldrons, contoured cobalt-ivory cuirass, draped haori scarf, curved kabuto with crescent maedate crest, framing anime hair locks, glowing cyan cel visor, and curved katana",
                 r##"
 cobalt = make_cel_material("cobalt", "#2563EB", "#1E1B4B", "#60A5FA", 0.46)
 ivory = make_cel_material("ivory", "#F8FAFC", "#94A3B8", "#FFFFFF", 0.52)
-crimson = make_cel_material("crimson", "#DC2626", "#7F1D1D", "#F87171", 0.50)
+crimson = make_cel_material("crimson", "#DC2626", "#7F1D1D", "#F87171", 0.48)
 hair_c = make_cel_material("hair", "#1E293B", "#090D16", "#38BDF8", 0.42)
-gold = make_cel_material("gold", "#FACC15", "#B45309", "#FEF08A", 0.50)
+gold = make_cel_material("gold", "#FACC15", "#B45309", "#FEF08A", 0.46)
 glow = make_glow_material("glow", "#38BDF8", 4.8)
 
-# Sculpted plinth + front-facing (-Y) boots/greaves + belted hakama
-bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=1.9, depth=0.45, location=(0, 0, 0.225))
-pl = bpy.context.active_object; bevel_obj(pl, 0.04, 1); assign_material(pl, ivory)
-for lx in (-0.52, 0.52):
-    bpy.ops.mesh.primitive_cylinder_add(vertices=10, radius=0.36, depth=2.1, location=(lx, 0, 1.5))
-    leg = bpy.context.active_object; bevel_obj(leg, 0.03, 1); assign_material(leg, cobalt)
-    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(lx, -0.16, 0.65)); boot = bpy.context.active_object
-    boot.scale = (0.72, 1.05, 0.55); bpy.ops.object.transform_apply(scale=True); bevel_obj(boot, 0.04, 1); assign_material(boot, ivory)
+# Grounded combat-stance feet (z = 0.0, NO wide plinth!), greaves & thigh armor
+for lx, ly, lpitch in [(-0.56, -0.28, -8), (0.58, 0.24, 10)]:
+    # Armored foot sabaton resting flush at z = 0
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(lx, ly - 0.14, 0.24)); foot = bpy.context.active_object
+    foot.scale = (0.56, 0.96, 0.48); bpy.ops.object.transform_apply(scale=True); bevel_obj(foot, 0.08, 2); assign_material(foot, ivory)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=10, radius=0.34, depth=1.95, location=(lx, ly, 1.32))
+    leg = bpy.context.active_object; leg.rotation_euler = (math.radians(lpitch), 0, 0); smooth_obj(leg); assign_material(leg, cobalt)
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(lx, ly - 0.30, 1.48)); knee = bpy.context.active_object
+    knee.scale = (0.46, 0.24, 0.52); bpy.ops.object.transform_apply(scale=True); bevel_obj(knee, 0.05, 1); assign_material(knee, gold)
 
-bpy.ops.mesh.primitive_cone_add(vertices=12, radius1=1.22, radius2=0.82, depth=1.65, location=(0, 0, 3.0))
-hak = bpy.context.active_object; assign_material(hak, ivory)
-bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=0.90, depth=0.34, location=(0, 0, 3.72))
-belt = bpy.context.active_object; assign_material(belt, gold)
+# Contoured hakama skirt + layered kusazuri armor tasset plates + obi sash
+bpy.ops.mesh.primitive_cone_add(vertices=14, radius1=1.18, radius2=0.78, depth=1.55, location=(0, 0, 2.85))
+hak = bpy.context.active_object; smooth_obj(hak); assign_material(hak, ivory)
+for tx, ty, rot_x, rot_y in [(0, -0.88, -14, 0), (-0.88, 0, 0, 14), (0.88, 0, 0, -14)]:
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(tx, ty, 2.95)); tass = bpy.context.active_object
+    tass.scale = (0.85 if tx == 0 else 0.22, 0.22 if tx == 0 else 0.85, 1.15)
+    tass.rotation_euler = (math.radians(rot_x), math.radians(rot_y), 0)
+    bpy.ops.object.transform_apply(scale=True); bevel_obj(tass, 0.05, 1); assign_material(tass, cobalt)
+bpy.ops.mesh.primitive_cylinder_add(vertices=14, radius=0.86, depth=0.38, location=(0, 0, 3.65))
+obi = bpy.context.active_object; smooth_obj(obi); assign_material(obi, crimson)
+bpy.ops.mesh.primitive_cylinder_add(vertices=14, radius=0.89, depth=0.16, location=(0, 0, 3.68))
+belt_g = bpy.context.active_object; smooth_obj(belt_g); assign_material(belt_g, gold)
 
-# Cuirass torso + front chest armor (-Y) + flared haori cape behind (+Y)
-bpy.ops.mesh.primitive_cone_add(vertices=12, radius1=0.84, radius2=1.06, depth=1.95, location=(0, 0, 4.72))
-tor = bpy.context.active_object; assign_material(tor, cobalt)
-bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, -0.62, 4.75)); chest_pl = bpy.context.active_object
-chest_pl.scale = (1.35, 0.50, 1.40); bpy.ops.object.transform_apply(scale=True); bevel_obj(chest_pl, 0.06, 2); assign_material(chest_pl, ivory)
-bpy.ops.mesh.primitive_cone_add(vertices=10, radius1=1.65, radius2=0.88, depth=3.5, location=(0, 0.96, 3.65))
-cape = bpy.context.active_object; cape.scale = (0.82, 0.35, 1.0); bpy.ops.object.transform_apply(scale=True)
-cape.rotation_euler = (math.radians(16), 0, 0); assign_material(cape, crimson)
+# Contoured cobalt do cuirass + sculpted ivory/gold breastplate + 5-panel haori coat & flowing scarf behind (+Y)
+bpy.ops.mesh.primitive_cone_add(vertices=14, radius1=0.76, radius2=0.94, depth=1.95, location=(0, 0, 4.68))
+tor = bpy.context.active_object; smooth_obj(tor); assign_material(tor, cobalt)
+bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, -0.74, 4.72)); chest = bpy.context.active_object
+chest.scale = (1.26, 0.44, 1.32); bpy.ops.object.transform_apply(scale=True); bevel_obj(chest, 0.09, 2); assign_material(chest, ivory)
+bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, -0.94, 4.92)); emblem = bpy.context.active_object
+emblem.scale = (0.68, 0.18, 0.54); emblem.rotation_euler = (0, 0, math.pi / 4); bpy.ops.object.transform_apply(scale=True)
+bevel_obj(emblem, 0.03, 1); assign_material(emblem, gold)
 
-# Layered cel-gold shoulder sode pauldrons + gauntleted arms + diagonal katana across back
-for sx in (-1.34, 1.34):
-    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(sx, 0, 5.48)); sh = bpy.context.active_object
-    sh.scale = (0.95, 1.12, 0.62); bpy.ops.object.transform_apply(scale=True)
-    sh.rotation_euler = (0, math.radians(18 if sx < 0 else -18), 0)
-    bevel_obj(sh, 0.08, 2); assign_material(sh, gold)
-    bpy.ops.mesh.primitive_cylinder_add(vertices=10, radius=0.28, depth=1.65, location=(sx * 1.04, -0.14, 4.35))
-    arm = bpy.context.active_object; arm.rotation_euler = (math.radians(-14), math.radians(10 if sx < 0 else -10), 0); assign_material(arm, ivory)
+# Multi-panel draped haori cloak behind (+Y) + swept anime scarf tail
+for ci, (cx, yaw_c, tilt_c) in enumerate([(-0.78, -22, 16), (0.0, 0, 18), (0.78, 22, 16)]):
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(cx, 0.88 + (0.08 if ci == 1 else 0.0), 3.65)); panel = bpy.context.active_object
+    panel.scale = (0.78, 0.16, 2.95); bpy.ops.object.transform_apply(scale=True)
+    panel.rotation_euler = (math.radians(tilt_c), 0, math.radians(yaw_c))
+    bevel_obj(panel, 0.04, 1); assign_material(panel, crimson)
+bpy.ops.mesh.primitive_torus_add(major_segments=16, minor_segments=6, major_radius=0.82, minor_radius=0.22, location=(0, 0.02, 5.68))
+collar_sc = bpy.context.active_object; smooth_obj(collar_sc); assign_material(collar_sc, crimson)
 
+# Multi-tier 3-lame crimson/gold sode shoulder armor + forward-posed arms & fists
+for sx in (-1.28, 1.28):
+    sign = -1 if sx < 0 else 1
+    for tier_i in range(3):
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(sx + sign * tier_i * 0.12, 0, 5.56 - tier_i * 0.28))
+        lame = bpy.context.active_object
+        lame.scale = (0.76 + tier_i * 0.08, 1.05, 0.22); bpy.ops.object.transform_apply(scale=True)
+        lame.rotation_euler = (0, math.radians(-sign * (22 + tier_i * 6)), 0)
+        bevel_obj(lame, 0.04, 1); assign_material(lame, gold if tier_i == 0 else crimson)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=10, radius=0.26, depth=1.55, location=(sx * 0.98, -0.22, 4.38))
+    arm = bpy.context.active_object; arm.rotation_euler = (math.radians(-26), math.radians(-sign * 10), 0); smooth_obj(arm); assign_material(arm, ivory)
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=8, ring_count=6, radius=0.28, location=(sx * 0.94, -0.58, 3.62))
+    fist = bpy.context.active_object; smooth_obj(fist); assign_material(fist, gold)
+
+# Sculpted curved katana slung behind back (+Y) + golden tsuba + curved glowing spirit edge
+bm_k = bmesh.new()
 k_theta = math.radians(36)
-kx0, ky0, kz0 = 0.0, 0.72, 4.65
-bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.11, depth=4.8, location=(kx0, ky0, kz0))
-katana = bpy.context.active_object; katana.rotation_euler = (0, k_theta, 0); assign_material(katana, hair_c)
-bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.24, depth=0.16, location=(kx0 + 2.42 * math.sin(k_theta), ky0, kz0 + 2.42 * math.cos(k_theta)))
+kx0, ky0, kz0 = 0.0, 0.74, 4.55
+k_rings = []
+for i in range(11):
+    t = -1.0 + 2.0 * i / 10.0
+    curve_bend = 0.22 * (t * t)
+    s_ax = t * 2.55
+    px = kx0 + s_ax * math.sin(k_theta) + curve_bend * math.cos(k_theta)
+    pz = kz0 + s_ax * math.cos(k_theta) - curve_bend * math.sin(k_theta)
+    w = 0.14 if i < 9 else 0.04
+    pts = [(px - w * math.cos(k_theta), ky0 - 0.06, pz + w * math.sin(k_theta)),
+           (px + w * math.cos(k_theta), ky0 - 0.06, pz - w * math.sin(k_theta)),
+           (px + w * math.cos(k_theta), ky0 + 0.06, pz - w * math.sin(k_theta)),
+           (px - w * math.cos(k_theta), ky0 + 0.06, pz + w * math.sin(k_theta))]
+    k_rings.append([bm_k.verts.new(p) for p in pts])
+for i in range(10):
+    r0, r1 = k_rings[i], k_rings[i + 1]
+    for k in range(4):
+        kn = (k + 1) % 4
+        bm_k.faces.new([r0[k], r1[k], r1[kn], r0[kn]])
+bm_k.faces.new(list(reversed(k_rings[0])))
+bm_k.faces.new(k_rings[-1])
+bmesh_obj("katana_blade", bm_k, hair_c, smooth=False)
+
+bpy.ops.mesh.primitive_cylinder_add(vertices=10, radius=0.26, depth=0.14, location=(kx0 + 1.85 * math.sin(k_theta), ky0, kz0 + 1.85 * math.cos(k_theta)))
 tsuba = bpy.context.active_object; tsuba.rotation_euler = (0, k_theta, 0); assign_material(tsuba, gold)
-bpy.ops.mesh.primitive_cylinder_add(vertices=6, radius=0.12, depth=1.05, location=(kx0 + 2.95 * math.sin(k_theta), ky0, kz0 + 2.95 * math.cos(k_theta)))
-blade_glow = bpy.context.active_object; blade_glow.rotation_euler = (0, k_theta, 0); blade_glow['glow'] = True; assign_material(blade_glow, glow)
+bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.13, depth=1.15, location=(kx0 + 2.45 * math.sin(k_theta), ky0, kz0 + 2.45 * math.cos(k_theta)))
+hilt = bpy.context.active_object; hilt.rotation_euler = (0, k_theta, 0); hilt['glow'] = True; assign_material(hilt, glow)
 
-# Sculpted head + kabuto helmet bowl + front (-Y) glowing cel visor + kuwagata horns + back (+Y) spiky hair
-bpy.ops.mesh.primitive_uv_sphere_add(segments=14, ring_count=10, radius=0.70, location=(0, -0.05, 6.45))
-hd = bpy.context.active_object; assign_material(hd, ivory)
-bpy.ops.mesh.primitive_uv_sphere_add(segments=14, ring_count=8, radius=0.82, location=(0, 0.02, 6.72))
-kabuto = bpy.context.active_object; kabuto.scale = (1.06, 1.08, 0.72); bpy.ops.object.transform_apply(scale=True); assign_material(kabuto, cobalt)
-bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, -0.66, 6.38)); visor = bpy.context.active_object
-visor.scale = (0.98, 0.24, 0.26); bpy.ops.object.transform_apply(scale=True); visor['glow'] = True; assign_material(visor, glow)
+# Sculpted anime head, menpo half-mask, glowing cyan cel eye-visor, curved kabuto helmet + crescent-moon maedate crest + framing anime hair locks
+bpy.ops.mesh.primitive_uv_sphere_add(segments=14, ring_count=10, radius=0.66, location=(0, -0.05, 6.38))
+hd = bpy.context.active_object; smooth_obj(hd); assign_material(hd, ivory)
+bpy.ops.mesh.primitive_cone_add(vertices=10, radius1=0.58, radius2=0.40, depth=0.45, location=(0, -0.20, 6.08))
+menpo = bpy.context.active_object; smooth_obj(menpo); assign_material(menpo, hair_c)
+bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, -0.64, 6.36)); visor = bpy.context.active_object
+visor.scale = (0.94, 0.22, 0.24); bpy.ops.object.transform_apply(scale=True); visor['glow'] = True; assign_material(visor, glow)
 
-for ang_deg, tilt, len_s in [(-45, 22, 0.95), (0, 26, 1.15), (45, 22, 0.95), (-72, 16, 0.85), (72, 16, 0.85)]:
-    a = math.radians(ang_deg)
-    bpy.ops.mesh.primitive_cone_add(vertices=6, radius1=0.30, radius2=0.04, depth=len_s, location=(math.sin(a) * 0.62, math.cos(a) * 0.56, 6.68))
-    sp = bpy.context.active_object; sp.rotation_euler = (math.radians(tilt), 0, -a); assign_material(sp, hair_c)
+# Curved kabuto bowl + flared shikoro neck guard
+bm_h = bmesh.new()
+h_rings = []
+for rz, rrad in [(6.18, 0.96), (6.46, 0.86), (6.78, 0.84), (7.12, 0.58), (7.28, 0.18)]:
+    ring = []
+    for k in range(14):
+        a = 2.0 * math.pi * k / 14.0
+        # Open slightly in front (-Y) at lower rim so face/visor is crisp
+        y_off = 0.08 if rz < 6.5 and math.sin(a) < -0.3 else 0.0
+        ring.append(bm_h.verts.new((math.cos(a) * rrad, math.sin(a) * rrad + y_off, rz)))
+    h_rings.append(ring)
+for i in range(len(h_rings) - 1):
+    r0, r1 = h_rings[i], h_rings[i + 1]
+    for k in range(14):
+        kn = (k + 1) % 14
+        bm_h.faces.new([r0[k], r0[kn], r1[kn], r1[k]])
+bm_h.faces.new(h_rings[-1])
+bmesh_obj("kabuto", bm_h, cobalt, smooth=True)
 
-for hx in (-0.42, 0.42):
-    bpy.ops.mesh.primitive_cone_add(vertices=6, radius1=0.18, radius2=0.03, depth=1.35, location=(hx, -0.45, 7.38))
-    horn = bpy.context.active_object; horn.rotation_euler = (math.radians(22), math.radians(-26 if hx < 0 else 26), 0); assign_material(horn, gold)
+# Sweeping golden crescent-moon maedate samurai crest on brow (-Y)
+bm_m = bmesh.new()
+m_rings = []
+for i in range(9):
+    u = -1.0 + 2.0 * i / 8.0
+    mx = u * 0.92
+    mz = 7.05 + 0.72 * (u * u)
+    w = 0.16 * (1.0 - 0.72 * abs(u))
+    pts = [(mx, -0.82, mz - w), (mx, -0.72, mz - w), (mx, -0.72, mz + w), (mx, -0.82, mz + w)]
+    m_rings.append([bm_m.verts.new(p) for p in pts])
+for i in range(8):
+    r0, r1 = m_rings[i], m_rings[i + 1]
+    for k in range(4):
+        kn = (k + 1) % 4
+        bm_m.faces.new([r0[k], r1[k], r1[kn], r0[kn]])
+bm_m.faces.new(list(reversed(m_rings[0])))
+bm_m.faces.new(m_rings[-1])
+bmesh_obj("maedate_crest", bm_m, gold, smooth=False)
+
+# Framing spiky anime hair locks (sideburns framing temples + back mane spikes)
+for hx, hy, hz, tx, tz in [
+    (-0.62, -0.45, 6.26, 18, -22),
+    (0.62, -0.45, 6.26, 18, 22),
+    (-0.56, 0.52, 6.32, -26, -34),
+    (0.0, 0.68, 6.36, -32, 0),
+    (0.56, 0.52, 6.32, -26, 34),
+]:
+    bpy.ops.mesh.primitive_cone_add(vertices=6, radius1=0.22, radius2=0.03, depth=0.98, location=(hx, hy, hz))
+    lk = bpy.context.active_object; lk.rotation_euler = (math.radians(tx), 0, math.radians(tz)); smooth_obj(lk); assign_material(lk, hair_c)
 "##,
             ),
             (
                 "anime_tower_citadel",
-                "Sunlit-ivory and royal-indigo anime sanctuary spire tower with arched windows, upturned eaves, gilded balcony bands, and glowing sky-crystal finial",
+                "Sunlit-ivory and royal-indigo anime sanctuary spire tower with concave curved bmesh tiered roofs, stone buttresses, recessed warm-glow arched windows, gilded balcony bands, and soaring sky-crystal finial",
                 r##"
 ivory = make_cel_material("ivory", "#F8FAFC", "#94A3B8", "#FFFFFF", 0.58)
 indigo = make_cel_material("indigo", "#1E3A8A", "#0F172A", "#38BDF8", 0.45)
-gold = make_cel_material("gold", "#FACC15", "#B45309", "#FEF08A", 0.50)
+wood = make_wood_material("wood", "#78350F", "#3B1806")
+gold = make_cel_material("gold", "#FACC15", "#B45309", "#FEF08A", 0.48)
 glow = make_glow_material("glow", "#38BDF8", 4.6)
 
-bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=5.6, depth=1.6, location=(0, 0, 0.8))
+bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=5.8, depth=1.8, location=(0, 0, 0.9))
 base = bpy.context.active_object; bevel_obj(base, 0.06, 2); assign_material(base, ivory)
-bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=3.8, depth=12.5, location=(0, 0, 7.85))
+bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=3.85, depth=12.6, location=(0, 0, 8.1))
 shaft = bpy.context.active_object; bevel_obj(shaft, 0.05, 1); assign_material(shaft, ivory)
-for bz in (6.5, 11.8):
-    bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=4.35, depth=0.65, location=(0, 0, bz))
+
+for k in range(4):
+    a = k * math.pi / 2.0 + math.pi / 4.0
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(math.cos(a) * 4.4, math.sin(a) * 4.4, 3.8))
+    but = bpy.context.active_object; but.scale = (1.1, 0.85, 4.6); but.rotation_euler = (0, 0, a)
+    bpy.ops.object.transform_apply(scale=True); bevel_obj(but, 0.05, 1); assign_material(but, ivory)
+
+for bz in (6.4, 11.8):
+    bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=4.45, depth=0.65, location=(0, 0, bz))
     band = bpy.context.active_object; bevel_obj(band, 0.04, 1); assign_material(band, gold)
+
 for k in range(4):
     a = k * math.pi / 2.0
-    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(math.cos(a) * 3.55, math.sin(a) * 3.55, 9.2))
-    win = bpy.context.active_object; win.scale = (0.55, 1.4, 3.0); win.rotation_euler = (0, 0, a)
+    wx, wy = math.cos(a) * 3.65, math.sin(a) * 3.65
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(wx, wy, 9.2))
+    wfrm = bpy.context.active_object; wfrm.scale = (0.48, 1.75, 3.35); wfrm.rotation_euler = (0, 0, a)
+    bpy.ops.object.transform_apply(scale=True); bevel_obj(wfrm, 0.04, 1); assign_material(wfrm, wood)
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(wx * 1.03, wy * 1.03, 9.2))
+    win = bpy.context.active_object; win.scale = (0.28, 1.32, 2.75); win.rotation_euler = (0, 0, a)
     bpy.ops.object.transform_apply(scale=True); win['glow'] = True; assign_material(win, glow)
-bpy.ops.mesh.primitive_cone_add(vertices=8, radius1=5.4, radius2=0.8, depth=4.4, location=(0, 0, 16.3))
-roof = bpy.context.active_object; bevel_obj(roof, 0.05, 1); assign_material(roof, indigo)
-bpy.ops.mesh.primitive_cone_add(vertices=6, radius1=0.95, radius2=0.0, depth=2.6, location=(0, 0, 19.6))
+
+def concave_oct_roof(bm_name, z0, r_bot, r_top, height, flare, mat):
+    bm = bmesh.new()
+    top_rings, bot_rings = [], []
+    for lv in range(5):
+        t = lv / 4.0
+        r = r_bot * (1.0 - t) + r_top * t
+        z = z0 + height * (t ** 1.65) + flare * ((1.0 - t) ** 2.0)
+        top_rings.append([bm.verts.new((math.cos(k * math.pi / 4.0) * r, math.sin(k * math.pi / 4.0) * r, z)) for k in range(8)])
+        bot_rings.append([bm.verts.new((math.cos(k * math.pi / 4.0) * r * 0.96, math.sin(k * math.pi / 4.0) * r * 0.96, z - 0.32)) for k in range(8)])
+    for lv in range(4):
+        r0, r1 = top_rings[lv], top_rings[lv + 1]
+        b0, b1 = bot_rings[lv], bot_rings[lv + 1]
+        for k in range(8):
+            kn = (k + 1) % 8
+            bm.faces.new([r0[k], r0[kn], r1[kn], r1[k]])
+            bm.faces.new([b0[kn], b0[k], b1[k], b1[kn]])
+    for k in range(8):
+        kn = (k + 1) % 8
+        bm.faces.new([bot_rings[0][k], bot_rings[0][kn], top_rings[0][kn], top_rings[0][k]])
+    bm.faces.new(top_rings[-1])
+    bm.faces.new(list(reversed(bot_rings[-1])))
+    bmesh_obj(bm_name, bm, mat, smooth=True)
+
+concave_oct_roof("skirt_roof", 12.15, 5.85, 4.15, 1.65, 0.75, indigo)
+concave_oct_roof("spire_roof", 14.35, 6.15, 0.95, 4.55, 0.95, indigo)
+
+bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.18, depth=2.6, location=(0, 0, 20.1))
+sp_pole = bpy.context.active_object; assign_material(sp_pole, gold)
+bpy.ops.mesh.primitive_cone_add(vertices=6, radius1=0.72, radius2=0.0, depth=2.2, location=(0, 0, 21.8))
 fin = bpy.context.active_object; fin['glow'] = True; assign_material(fin, glow)
+"##,
+            ),
+            (
+                "anime_vista_island",
+                "Sculpted jagged cel-shaded floating anime sky-island cliff crag with emerald cel-shaded grass crown, miniature stylized pines, stone shrine marker, and glowing cyan spirit-crystal underside veins",
+                r##"
+rock = make_cel_material("rock", "#94A3B8", "#334155", "#E2E8F0", 0.72)
+grass = make_foliage_material("grass", "#4ADE80", "#16A34A", "#14532D")
+bark = make_wood_material("bark", "#784C30", "#3B2010")
+pine = make_foliage_material("pine", "#34D399", "#059669", "#064E3B")
+stone = make_cel_material("stone", "#E2E8F0", "#64748B", "#FFFFFF", 0.62)
+glow = make_glow_material("glow", "#38BDF8", 4.6)
+
+# Faceted jagged floating rocky crag tapering to spire underside
+bm_r = bmesh.new()
+segs = 12
+levels = [
+    (-11.5, 0.45, 0.12),
+    (-7.5, 2.9, 0.28),
+    (-3.8, 6.2, 0.24),
+    (-0.6, 8.8, 0.18),
+    (0.8, 9.2, 0.10),
+]
+rings = []
+for li, (rz, rrad, jag) in enumerate(levels):
+    ring = []
+    for k in range(segs):
+        a = 2.0 * math.pi * k / segs
+        wobble = 1.0 + jag * math.sin(a * 3.0 + li * 1.4) + 0.12 * math.cos(a * 5.0 - li)
+        ring.append(bm_r.verts.new((math.cos(a) * rrad * wobble, math.sin(a) * rrad * wobble, rz)))
+    rings.append(ring)
+for i in range(len(rings) - 1):
+    r0, r1 = rings[i], rings[i + 1]
+    for k in range(segs):
+        kn = (k + 1) % segs
+        bm_r.faces.new([r0[k], r0[kn], r1[kn], r1[k]])
+bm_r.faces.new(list(reversed(rings[0])))
+bm_r.faces.new(rings[-1])
+bmesh_obj("cliff_crag", bm_r, rock, smooth=False)
+
+# Emerald cel-shaded grass crown draped over cliff rim
+bm_g = bmesh.new()
+g_rings = []
+for gi, (gz, grad, jag) in enumerate([(0.35, 9.55, 0.10), (1.35, 9.45, 0.08), (2.25, 7.2, 0.05), (2.65, 2.8, 0.02)]):
+    ring = []
+    for k in range(segs):
+        a = 2.0 * math.pi * k / segs
+        wobble = 1.0 + jag * math.sin(a * 3.0 + 4.2)
+        ring.append(bm_g.verts.new((math.cos(a) * grad * wobble, math.sin(a) * grad * wobble, gz)))
+    g_rings.append(ring)
+for i in range(len(g_rings) - 1):
+    r0, r1 = g_rings[i], g_rings[i + 1]
+    for k in range(segs):
+        kn = (k + 1) % segs
+        bm_g.faces.new([r0[k], r0[kn], r1[kn], r1[k]])
+bm_g.faces.new(g_rings[-1])
+bmesh_obj("grass_crown", bm_g, grass, smooth=True)
+
+# 3 miniature stylized pines + miniature shrine stone marker atop island
+for px, py, pz, sc in [(-3.4, 2.2, 2.3, 1.05), (3.8, -1.6, 2.2, 0.90), (-1.2, -3.5, 2.1, 0.80)]:
+    bpy.ops.mesh.primitive_cone_add(vertices=8, radius1=0.45 * sc, radius2=0.16 * sc, depth=3.0 * sc, location=(px, py, pz + 1.5 * sc))
+    tr = bpy.context.active_object; smooth_obj(tr); assign_material(tr, bark)
+    for ti_i, (cr, ch, cz) in enumerate([(1.9, 1.6, 1.9), (1.45, 1.4, 3.0), (0.95, 1.2, 4.0)]):
+        bpy.ops.mesh.primitive_cone_add(vertices=8, radius1=cr * sc, radius2=0.22 * sc, depth=ch * sc, location=(px, py, pz + cz * sc))
+        cn = bpy.context.active_object; smooth_obj(cn); assign_material(cn, pine)
+
+bpy.ops.mesh.primitive_cylinder_add(vertices=6, radius=1.05, depth=1.6, location=(1.4, 1.8, 2.8))
+mk = bpy.context.active_object; assign_material(mk, stone)
+
+# Glowing cyan spirit-crystal underside veins piercing crag underside
+for vx, vy, vz, pitch, yaw in [(-3.2, -2.1, -5.8, 22, 35), (3.5, 1.8, -6.2, -20, -40), (0.4, 3.6, -7.2, 18, 95), (0.0, -0.4, -11.4, 4, 0)]:
+    bpy.ops.mesh.primitive_cone_add(vertices=5, radius1=0.82, radius2=0.05, depth=3.8, location=(vx, vy, vz))
+    crys = bpy.context.active_object; crys.rotation_euler = (math.radians(180 + pitch), 0, math.radians(yaw))
+    crys['glow'] = True; assign_material(crys, glow)
 "##,
             ),
         ]);
