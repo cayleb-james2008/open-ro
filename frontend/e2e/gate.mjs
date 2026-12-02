@@ -217,11 +217,12 @@ try {
   const sheetIds = Array.isArray(uiKitApiRes.pr?.sheets) ? uiKitApiRes.pr.sheets.map((x) => x.id) : [];
   const skinIds = Array.isArray(uiKitApiRes.pr?.skins) ? uiKitApiRes.pr.skins.map((x) => x.id) : [];
   check(
-    "GET /api/ui-kit/presets returns 10 rules, 4 layouts, 7 skins, 6 sheets (incl. anime-pop-dark, meme-pop-arcade, cartoon_icons_sheet, card_borders_sheet & panels_sheet)",
+    "GET /api/ui-kit/presets returns 10 rules, 4 layouts, 8 skins, 6 sheets (incl. anime-crusader-cel, anime-pop-dark, meme-pop-arcade, cartoon_icons_sheet, card_borders_sheet & panels_sheet)",
     uiKitApiRes.pr?.ok === true &&
       uiKitApiRes.pr?.craft_rules?.length === 10 &&
       uiKitApiRes.pr?.layouts?.length === 4 &&
-      uiKitApiRes.pr?.skins?.length === 7 &&
+      uiKitApiRes.pr?.skins?.length === 8 &&
+      skinIds.includes("anime-crusader-cel") &&
       skinIds.includes("meme-pop-arcade") &&
       uiKitApiRes.pr?.sheets?.length === 6 &&
       sheetIds.includes("card_borders_sheet") &&
@@ -786,6 +787,11 @@ try {
   await p.getByRole("button", { name: "New chat" }).first().click();
   await p.locator("#composer-input").fill("/swarm Finish Anime Egg: Pixal3D, Mesh, Textures & Polish Arena");
   await p.locator('button[aria-label="Send"]').click();
+  // v1.53 intake gate: short barebones prompts surface 4 clarifying questions before launching workers.
+  await p.locator("[data-clarify-card], [data-swarm-board]").first().waitFor({ state: "visible", timeout: UI_READY_TIMEOUT });
+  if (await p.locator("[data-clarify-card]").isVisible().catch(() => false)) {
+    await p.locator('[data-clarify-card] button:has-text("Start Building")').click();
+  }
   await p.locator("[data-swarm-board]").waitFor({ state: "visible", timeout: UI_READY_TIMEOUT });
 
   // Verify auto-titled long swarm chat (>= 45 chars) wraps cleanly inside sidebar Button.chat-btn without horizontal leak

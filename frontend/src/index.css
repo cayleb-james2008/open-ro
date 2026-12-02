@@ -5,6 +5,7 @@
 @source "../src";
 @import "./tokens.css";
 @import "./theme.css";
+@import "./glass.css";
 @import "./fonts.css";
 
 @utility transition {
@@ -49,7 +50,23 @@ button, a, [role="button"], input, select, textarea, summary {
 @layer base {
   h1, h2, h3 { text-wrap: balance; }
 }
-:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+:focus-visible { outline: none; }
+html[data-input-modality="keyboard"] :focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+html[data-input-modality="keyboard"] #composer-input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+html[data-input-modality="pointer"] *:focus,
+html[data-input-modality="pointer"] *:focus-visible,
+html:not([data-input-modality="keyboard"]) *:focus,
+html:not([data-input-modality="keyboard"]) *:focus-visible {
+  outline: none !important;
+  outline-offset: 0 !important;
+  --tw-ring-shadow: 0 0 #0000 !important;
+}
 
 .skip {
   position: absolute;
@@ -100,7 +117,7 @@ button, a, [role="button"], input, select, textarea, summary {
   .server-banners .banner .btn { min-height: 32px; }
 }
 .server-banners .banner .btn:hover { background: var(--board); }
-.server-banners .banner .btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+html[data-input-modality="keyboard"] .server-banners .banner .btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .server-banners code { font-family: var(--font-mono); font-size: 13px; }
 
 .card-stock {
@@ -108,6 +125,38 @@ button, a, [role="button"], input, select, textarea, summary {
   border: 1px solid var(--hairline);
   background: var(--surface);
   color: var(--ink);
+}
+
+/* Modern Web Guidance: scrollability affordance shadows on vertical chat scroller */
+.thread-scroller {
+  container-type: scroll-state;
+}
+.thread-scroller::before,
+.thread-scroller::after {
+  content: "";
+  display: block;
+  position: sticky;
+  block-size: 0.75rem;
+  z-index: 5;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--dur-reveal) var(--ease-house);
+}
+.thread-scroller::before {
+  inset-block-start: 3rem;
+  margin-block-end: -0.75rem;
+  background: radial-gradient(farthest-side at 50% 0, var(--scroll-hint-shade), transparent);
+}
+.thread-scroller::after {
+  inset-block-end: 0;
+  margin-block-start: -0.75rem;
+  background: radial-gradient(farthest-side at 50% 100%, var(--scroll-hint-shade), transparent);
+}
+@container scroll-state(scrollable: block-start) {
+  .thread-scroller::before { opacity: 1; }
+}
+@container scroll-state(scrollable: block-end) {
+  .thread-scroller::after { opacity: 1; }
 }
 
 /* Asset Forge parity: default single-column stack, side-by-side only when the
@@ -132,7 +181,7 @@ button, a, [role="button"], input, select, textarea, summary {
 dialog:modal { overscroll-behavior: contain; }
 dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
 dialog[open] { outline: none; }
-dialog[open]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+html[data-input-modality="keyboard"] dialog[open]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 /* Swarm board has two long independent lists; isolate their layout work. */
 .swarm-board-region ol[aria-label="Ownership cards"] > li,

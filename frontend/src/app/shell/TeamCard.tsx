@@ -256,7 +256,7 @@ export function TeamCard({
               onChange={(e) => setClarifyCustom(e.target.value)}
               placeholder="Optional custom twist or style note…"
               aria-label="Optional custom note"
-              className="h-8 min-w-44 flex-1 rounded-md border border-hairline bg-board/60 px-2.5 text-xs text-ink placeholder:text-ink-3 focus:outline-2 focus:outline-focus max-md:h-11"
+              className="h-8 min-w-44 flex-1 rounded-md border border-hairline bg-board/60 px-2.5 text-xs text-ink placeholder:text-ink-3 outline-none focus:outline-none max-md:h-11"
             />
             <Button
               type="button"

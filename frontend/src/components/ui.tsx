@@ -59,7 +59,7 @@ export function Button({
       disabled={isDisabled}
       aria-disabled={loading || undefined}
       className={cn(
-        "relative inline-flex shrink-0 cursor-pointer items-center justify-center whitespace-nowrap border font-medium transition-[color,background-color,border-color,opacity,transform] duration-(--dur-press) ease-(--ease-house) active:translate-y-px motion-reduce:transition-none motion-reduce:active:translate-y-0 focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:pointer-events-none disabled:cursor-not-allowed disabled:border-hairline disabled:bg-track disabled:text-ink-3 disabled:shadow-none [&_svg]:pointer-events-none [&_svg]:shrink-0",
+        "relative inline-flex shrink-0 cursor-pointer items-center justify-center whitespace-nowrap border font-medium transition-[color,background-color,opacity,transform] duration-(--dur-press) ease-(--ease-house) active:translate-y-px motion-reduce:transition-none motion-reduce:active:translate-y-0 focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:pointer-events-none disabled:cursor-not-allowed disabled:border-hairline disabled:bg-track disabled:text-ink-3 disabled:shadow-none [&_svg]:pointer-events-none [&_svg]:shrink-0",
         VARIANT_CLS[variant],
         SIZE_CLS[size],
         className,
@@ -110,7 +110,7 @@ export function Input({
     <input
       ref={ref}
       className={cn(
-        "h-9 w-full min-w-0 rounded-lg border border-[var(--field-border)] bg-surface px-3 text-sm text-ink placeholder:text-ink-3 transition-[border-color,background-color] duration-(--dur-press) ease-(--ease-house) focus-visible:border-focus focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-0 disabled:cursor-not-allowed disabled:bg-track disabled:text-ink-3",
+        "h-9 w-full min-w-0 rounded-lg border border-[var(--field-border)] bg-surface px-3 text-sm text-ink placeholder:text-ink-3 transition-[background-color] duration-(--dur-press) ease-(--ease-house) outline-none focus:outline-none disabled:cursor-not-allowed disabled:bg-track disabled:text-ink-3",
         className,
       )}
       {...props}
@@ -127,7 +127,7 @@ export function Textarea({
     <textarea
       ref={ref}
       className={cn(
-        "w-full min-w-0 rounded-lg border border-[var(--field-border)] bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-3 transition-[border-color,background-color] duration-(--dur-press) ease-(--ease-house) focus-visible:border-focus focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-0 disabled:cursor-not-allowed disabled:bg-track disabled:text-ink-3",
+        "w-full min-w-0 rounded-lg border border-[var(--field-border)] bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-3 transition-[background-color] duration-(--dur-press) ease-(--ease-house) outline-none focus:outline-none disabled:cursor-not-allowed disabled:bg-track disabled:text-ink-3",
         className,
       )}
       {...props}
@@ -143,7 +143,7 @@ export function InputGroup({
   return (
     <div
       className={cn(
-        "flex w-full items-center rounded-lg border border-[var(--field-border)] bg-surface text-ink transition-[border-color,background-color] duration-(--dur-press) ease-(--ease-house) focus-within:border-focus",
+        "flex w-full items-center rounded-lg border border-[var(--field-border)] bg-surface text-ink transition-[background-color] duration-(--dur-press) ease-(--ease-house)",
         className,
       )}
       {...props}
@@ -175,7 +175,7 @@ export function InputGroupInput({
     <input
       ref={ref}
       className={cn(
-        "h-8 w-full min-w-0 flex-1 rounded-md bg-transparent px-2 text-sm text-ink placeholder:text-ink-3 focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-[-1px]",
+        "h-8 w-full min-w-0 flex-1 rounded-md bg-transparent px-2 text-sm text-ink placeholder:text-ink-3 outline-none focus:outline-none",
         className,
       )}
       {...props}
@@ -192,7 +192,7 @@ export function InputGroupTextarea({
     <textarea
       ref={ref}
       className={cn(
-        "w-full min-w-0 flex-1 resize-none rounded-md bg-transparent px-2.5 py-2 text-sm text-ink placeholder:text-ink-3 focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-[-1px]",
+        "w-full min-w-0 flex-1 resize-none rounded-md bg-transparent px-2.5 py-2 text-sm text-ink placeholder:text-ink-3 outline-none focus:outline-none",
         className,
       )}
       {...props}

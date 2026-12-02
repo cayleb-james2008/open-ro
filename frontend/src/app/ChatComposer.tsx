@@ -183,7 +183,7 @@ export const ChatComposer = memo(function ChatComposer({
         onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
         onDragLeave={() => setDragOver(false)}
         onDrop={(e) => onDrop(e as unknown as DragEvent<HTMLDivElement>)}
-        className={`mx-auto flex w-full max-w-[720px] flex-col gap-0.5 rounded-2xl border bg-board/85 px-3.5 pt-1 pb-1 transition-[border-color,background-color,box-shadow] duration-(--dur-press) ease-(--ease-house) focus-within:border-focus focus-within:ring-1 focus-within:ring-focus/35 ${dragOver ? "border-blue bg-blue-soft/30" : "border-[var(--field-border)]"}`}
+        className={`mx-auto flex w-full max-w-[720px] flex-col gap-0.5 rounded-2xl border bg-board/85 px-3.5 pt-1 pb-1 transition-[background-color] duration-(--dur-press) ease-(--ease-house) ${dragOver ? "border-blue bg-blue-soft/30" : "border-[var(--field-border)]"}`}
       >
         {contextPaths.length > 0 && (
           <div className="flex flex-wrap items-center gap-1 pt-1">
@@ -212,7 +212,7 @@ export const ChatComposer = memo(function ChatComposer({
           placeholder="Describe your game or @ mention a file…"
           disabled={busy}
           aria-label="Describe your game idea"
-          className="min-h-[44px] max-h-44 w-full min-w-0 resize-none border-0 bg-transparent px-1 py-1.5 text-sm leading-6 text-ink placeholder:text-ink-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:text-ink-3"
+          className="min-h-[44px] max-h-44 w-full min-w-0 resize-none border-0 bg-transparent px-1 py-1.5 text-sm leading-6 text-ink placeholder:text-ink-3 outline-none focus:outline-none disabled:cursor-not-allowed disabled:text-ink-3"
         />
 
         <input
