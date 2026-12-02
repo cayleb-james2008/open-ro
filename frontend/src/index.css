@@ -26,6 +26,10 @@ body {
   margin: 0;
 }
 input, textarea, [contenteditable="true"] { caret-color: var(--blue); }
+button, a, [role="button"], input, select, textarea, summary {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
 * {
   scrollbar-width: thin;
   scrollbar-color: color-mix(in oklab, var(--ink-3) 35%, transparent) transparent;

@@ -149,16 +149,7 @@ OpenRO is a single-binary Roblox Studio IDE written in Rust with a React 19 inte
 
 ## Architecture
 
-```mermaid
-flowchart LR
-  UI["3-Pane React 19 UI<br/>(gz shell + pre-gz /chunks/*.js & .woff2)"] -->|HTTP + SSE| SRV["openro-rs Server<br/>(Rust, Loopback Guard, Mallopt)"]
-  SRV --> LP["WebGL2 Scene, Terrain &amp; Lighting<br/>scene/workspace.model.json + terrain.json + CWE-22 /mesh-asset"]
-  SRV --> GD["ScreenGui Designer &amp; Compiler<br/>12-Class Allowlist + Safe-Area + --!strict Luau"]
-  SRV --> SB["Headless Luau Runtime Sandbox<br/>Lune 0.11.1 DataModel/DataStore/Receipt Shim"]
-  SRV --> LO["LiveOps Control Plane &amp; Telemetry<br/>Open Cloud DataStores + Messaging + LiveConfig.luau"]
-  SRV --> PJ["Rojo Project &amp; Ship Pack<br/>ZIP CRC-32 + Playtest Assertions"]
-  SRV --> MCP["Roblox Studio MCP &amp; Open Cloud<br/>13 Live Tools + Price Approval Gate"]
-```
+![OpenRO Architecture](docs/architecture.svg)
 
 ## Verified benchmarks (`v1.30.0` vs `v1.2.0`)
 

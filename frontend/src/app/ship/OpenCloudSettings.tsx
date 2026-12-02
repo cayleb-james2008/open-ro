@@ -107,7 +107,7 @@ export function OpenCloudSettings({ onChanged }: { onChanged?: () => void }) {
         <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-hairline bg-pill-warn-bg px-3 py-2 text-sm text-pill-warn-fg" data-creator-hub-action>
           <span>{hubPrompt.text}</span>
           {hubPrompt.url && (
-            <a href={hubPrompt.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium underline">
+            <a href={hubPrompt.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium underline">
               Open Creator Hub <ExternalLink className="size-3.5" strokeWidth={1.5} aria-hidden />
             </a>
           )}

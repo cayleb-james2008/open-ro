@@ -227,7 +227,7 @@ export function AgentAssetsGallery({
                     <p className="mt-1 truncate font-mono text-xs text-ink" title={f.path}>
                       {f.path}
                     </p>
-                    <p className="mt-0.5 text-xs text-ink-3 uppercase">{kind}</p>
+                    <p className="mt-0.5 text-xs text-ink-3">{kind}</p>
                   </div>
                 </div>
 

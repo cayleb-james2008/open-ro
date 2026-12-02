@@ -252,7 +252,7 @@ export function UpdateStrip({ u }: { u: ReturnType<typeof useUpdate> }) {
             <a
               href={whatsNewHref}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-hairline bg-board px-3 text-sm font-medium text-ink transition-[color,background-color,border-color] duration-(--dur-press) ease-(--ease-house) hover:bg-track focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus md:min-h-8"
             >
               What&apos;s new
