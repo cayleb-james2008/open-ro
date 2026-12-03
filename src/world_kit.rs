@@ -24,6 +24,7 @@ pub const WORLD_KIT_ASSETS: &[&str] = &[
     "ornate_summon_shrine",
     "village_lantern_post",
     "crate_prop_cluster",
+    "courtyard_planter_bed",
     "hair_spiky_shonen",
     "hair_swept_rival",
     "hair_ronin_tail",
@@ -453,13 +454,15 @@ mod tests {
 
         let out = world_kit_generate(
             &root,
-            &json!({ "assets": ["village_lantern_post", "hair_spiky_shonen"], "tex_size": 256 }),
+            &json!({ "assets": ["village_lantern_post", "courtyard_planter_bed", "hair_spiky_shonen"], "tex_size": 256 }),
         )
         .expect("world kit generates cleanly");
         assert_eq!(out["ok"], json!(true));
-        assert_eq!(out["count"], json!(2));
+        assert_eq!(out["count"], json!(3));
         assert!(root.join("assets/meshes/village_lantern_post.mesh").is_file());
         assert!(root.join("assets/meshes/village_lantern_post.png").is_file());
+        assert!(root.join("assets/meshes/courtyard_planter_bed.mesh").is_file());
+        assert!(root.join("assets/meshes/courtyard_planter_bed.png").is_file());
         assert!(root.join("assets/meshes/hair_spiky_shonen.mesh").is_file());
         assert!(root.join("assets/meshes/hair_spiky_shonen.png").is_file());
         let _ = std::fs::remove_dir_all(&root);

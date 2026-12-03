@@ -7808,10 +7808,12 @@ local ok, res = pcall(function()
 	local imagesBound, sliceChrome, imageButtons, bareButtons = 0, 0, 0, 0
 	local blankButtons, opaqueBlackEmptyBoxes, playerListOverlaps, lowContrastTexts = 0, 0, 0, 0
 	local textTruncated, modalHudCollisions, emptyViewports, edgeOverflows = 0, 0, 0, 0
+	local billboardPixelBloats, modalHighlightBleeds = 0, 0
 	local candidates, covered = 0, 0
 	local violations, bare, screens = {}, {}, {}
 	local blankPaths, blackBoxPaths, overlapPaths, lowContrastPaths = {}, {}, {}, {}
 	local truncatedPaths, modalCollisionPaths, emptyViewportPaths, edgeOverflowPaths = {}, {}, {}, {}
+	local billboardPixelBloatPaths, modalHighlightBleedPaths = {}, {}
 	local modalRoots = {}
 	local hudControls = {}
 	local function isClippedByAncestor(obj)
@@ -8041,6 +8043,25 @@ local ok, res = pcall(function()
 			end
 		end
 	end
+	for _, wdesc in ipairs(workspace:GetDescendants()) do
+		if wdesc:IsA("BillboardGui") and wdesc.Enabled then
+			local bsz = wdesc.Size
+			local dist = wdesc.MaxDistance
+			if bsz.X.Offset > 140 or bsz.Y.Offset > 55 or dist <= 0 or dist > 65 then
+				billboardPixelBloats += 1
+				if #billboardPixelBloatPaths < 50 then
+					table.insert(billboardPixelBloatPaths, wdesc:GetFullName())
+				end
+			end
+		elseif #modalRoots > 0 and wdesc:IsA("Highlight") and wdesc.Enabled then
+			if wdesc.DepthMode == Enum.HighlightDepthMode.AlwaysOnTop then
+				modalHighlightBleeds += 1
+				if #modalHighlightBleedPaths < 50 then
+					table.insert(modalHighlightBleedPaths, wdesc:GetFullName())
+				end
+			end
+		end
+	end
 	return {
 		ok = true,
 		screen_guis = screens,
@@ -8068,6 +8089,10 @@ local ok, res = pcall(function()
 		empty_viewport_paths = emptyViewportPaths,
 		edge_overflows = edgeOverflows,
 		edge_overflow_paths = edgeOverflowPaths,
+		billboard_pixel_bloats = billboardPixelBloats,
+		billboard_pixel_bloat_paths = billboardPixelBloatPaths,
+		modal_highlight_bleeds = modalHighlightBleeds,
+		modal_highlight_bleed_paths = modalHighlightBleedPaths,
 		panel_candidates = candidates,
 		panel_covered = covered,
 	}
@@ -8530,6 +8555,8 @@ pub fn build_live_ui_craft_report(r: &projects::ProjectRef, parsed: &Value) -> V
     let modal_hud_collisions = count_or_paths("modal_hud_collisions", "modal_hud_collision_paths");
     let empty_viewports = count_or_paths("empty_viewports", "empty_viewport_paths");
     let edge_overflows = count_or_paths("edge_overflows", "edge_overflow_paths");
+    let billboard_pixel_bloats = count_or_paths("billboard_pixel_bloats", "billboard_pixel_bloat_paths");
+    let modal_highlight_bleeds = count_or_paths("modal_highlight_bleeds", "modal_highlight_bleed_paths");
     let panel_coverage_pct = match (
         parsed.get("panel_candidates").and_then(Value::as_u64),
         parsed.get("panel_covered").and_then(Value::as_u64),
@@ -8558,6 +8585,12 @@ pub fn build_live_ui_craft_report(r: &projects::ProjectRef, parsed: &Value) -> V
     if edge_overflows > 0 {
         fail_codes.push("UI.EDGE_OVERFLOW");
     }
+    if billboard_pixel_bloats > 0 {
+        fail_codes.push("UI.BILLBOARD_PIXEL_BLOAT");
+    }
+    if modal_highlight_bleeds > 0 {
+        fail_codes.push("UI.MODAL_HIGHLIGHT_BLEED");
+    }
     let passed = luau_ok
         && ui_craft_gate(ui_images_bound, slice_chrome_active, opaque_parent_violations, panel_coverage_pct)
         && blank_buttons == 0
@@ -8568,6 +8601,8 @@ pub fn build_live_ui_craft_report(r: &projects::ProjectRef, parsed: &Value) -> V
         && modal_hud_collisions == 0
         && empty_viewports == 0
         && edge_overflows == 0
+        && billboard_pixel_bloats == 0
+        && modal_highlight_bleeds == 0
         && (!taste_gate_enforced(&taste) || taste_blocks == 0);
 
     json!({
@@ -8594,6 +8629,8 @@ pub fn build_live_ui_craft_report(r: &projects::ProjectRef, parsed: &Value) -> V
         "modal_hud_collisions": modal_hud_collisions,
         "empty_viewports": empty_viewports,
         "edge_overflows": edge_overflows,
+        "billboard_pixel_bloats": billboard_pixel_bloats,
+        "modal_highlight_bleeds": modal_highlight_bleeds,
         "panel_coverage_pct": panel_coverage_pct,
         "thresholds": ui_craft_thresholds_json(),
         "report_path": UI_CRAFT_REPORT_REL,
@@ -8610,6 +8647,8 @@ pub fn build_live_ui_craft_report(r: &projects::ProjectRef, parsed: &Value) -> V
             "modal_hud_collision_paths": parsed.get("modal_hud_collision_paths").cloned().unwrap_or_else(|| json!([])),
             "empty_viewport_paths": parsed.get("empty_viewport_paths").cloned().unwrap_or_else(|| json!([])),
             "edge_overflow_paths": parsed.get("edge_overflow_paths").cloned().unwrap_or_else(|| json!([])),
+            "billboard_pixel_bloat_paths": parsed.get("billboard_pixel_bloat_paths").cloned().unwrap_or_else(|| json!([])),
+            "modal_highlight_bleed_paths": parsed.get("modal_highlight_bleed_paths").cloned().unwrap_or_else(|| json!([])),
             "panel_candidates": parsed.get("panel_candidates").cloned().unwrap_or(Value::Null),
             "panel_covered": parsed.get("panel_covered").cloned().unwrap_or(Value::Null),
             "excluded_screen_guis": ["Chat", "BubbleChat", "Freecam", "TouchGui"],

@@ -3,10 +3,11 @@
 
 Clean-room procedural bmesh builder generating UV-mapped Roblox FileMesh v2.00
 (.mesh) + stylized cel-shaded diffuse (.png) pairs in <15s under headless Blender:
-  World/Architecture (9):
+  World/Architecture (10):
     village_house_timber, grand_shrine_tower, arched_village_bridge,
     cliff_backdrop_segment, layered_sakura_tree, layered_pine_tree,
-    ornate_summon_shrine, village_lantern_post, crate_prop_cluster
+    ornate_summon_shrine, village_lantern_post, crate_prop_cluster,
+    courtyard_planter_bed
   R15 Anime Hair Accessories (3):
     hair_spiky_shonen, hair_swept_rival, hair_ronin_tail
 
@@ -39,6 +40,7 @@ WORLD_KIT_ASSETS = [
     "ornate_summon_shrine",
     "village_lantern_post",
     "crate_prop_cluster",
+    "courtyard_planter_bed",
     "hair_spiky_shonen",
     "hair_swept_rival",
     "hair_ronin_tail",
@@ -127,10 +129,20 @@ def make_zone_atlas(tex_size: int, zones: list[dict]) -> np.ndarray:
             tile = base[None, None, :] + strand[:, :, None] * 14.0 + (hi - base)[None, None, :] * (band[:, :, None] * 0.85)
             tile = np.where(yn[:, :, None] > 0.76, lo[None, None, :], tile)
         elif pattern == "cliff":
-            strata = np.sin(yn * 26.0 + np.sin(xn * 9.0) * 0.8)
-            cel = np.where(yn < 0.22, 1.0, np.where(strata > 0.2, 0.65, 0.25))[:, :, None]
+            # Vertical fluted rock crevices + dappled moss veins + organic lush grass crest (no horizontal zebra bands)
+            crevice = np.sin(xn * 17.0 + np.sin(yn * 6.5) * 1.15) * 0.6 + np.cos(xn * 33.0 - yn * 3.5) * 0.4
+            rock_shade = np.where(crevice > 0.28, 0.72, np.where(crevice > -0.25, 0.48, 0.22))
+            grass_edge = 0.21 + 0.055 * np.sin(xn * 11.5) + 0.025 * np.cos(xn * 23.0)
+            is_grass = yn < grass_edge
+            moss_vein = (yn < grass_edge + 0.14) & (crevice > 0.15)
             grass_hi = np.array(spec.get("cap", hi), dtype=np.float32)
-            tile = np.where((yn < 0.22)[:, :, None], grass_hi[None, None, :], lo[None, None, :] * (1.0 - cel) + base[None, None, :] * cel)
+            moss_lo = grass_hi * 0.76
+            rock_col = lo[None, None, :] * (1.0 - rock_shade[:, :, None]) + hi[None, None, :] * rock_shade[:, :, None]
+            tile = np.where(
+                is_grass[:, :, None],
+                grass_hi[None, None, :],
+                np.where(moss_vein[:, :, None], moss_lo[None, None, :], rock_col),
+            )
 
         img[y0:y1, x0:x1] = np.clip(tile, 0, 255).astype(np.uint8)
     return img
@@ -180,13 +192,16 @@ def add_cone_or_cyl(bm: bmesh.types.BMesh, center: tuple[float, float, float], r
 
 def add_icosphere(bm: bmesh.types.BMesh, center: tuple[float, float, float], scale: tuple[float, float, float],
                   subdivs: int = 2, rot_deg: tuple[float, float, float] = (0.0, 0.0, 0.0),
-                  noise_amp: float = 0.0, seed: int = 0, zone: int = 0) -> None:
+                  noise_amp: float = 0.0, seed: int = 0, zone: int = 0, smooth: bool = False) -> None:
     mat = Matrix.Translation(Vector(center)) @ Euler([math.radians(a) for a in rot_deg], "XYZ").to_matrix().to_4x4()
     res = bmesh.ops.create_icosphere(bm, subdivisions=subdivs, radius=1.0)
     verts = res["verts"]
     for i, v in enumerate(verts):
         if noise_amp > 0.0:
-            n = 1.0 + noise_amp * math.sin(v.co.x * 3.7 + seed) * math.cos(v.co.y * 4.1 - seed * 0.7) * math.sin(v.co.z * 3.3 + seed * 1.3)
+            n = 1.0 + noise_amp * (
+                0.65 * math.sin(v.co.x * 3.7 + seed) * math.cos(v.co.y * 4.1 - seed * 0.7) * math.sin(v.co.z * 2.7 + seed * 1.3)
+                + 0.35 * math.cos(v.co.x * 6.3 - v.co.y * 5.2 + seed * 1.9)
+            )
             v.co *= n
         v.co.x *= scale[0]
         v.co.y *= scale[1]
@@ -194,6 +209,7 @@ def add_icosphere(bm: bmesh.types.BMesh, center: tuple[float, float, float], sca
         v.co = mat @ v.co
     for f in {f for v in verts for f in v.link_faces}:
         f.material_index = zone
+        f.smooth = smooth
 
 
 def add_upturned_roof(bm: bmesh.types.BMesh, z_base: float, width: float, depth: float, height: float,
@@ -337,11 +353,12 @@ def export_bmesh_to_roblox_v2(bm: bmesh.types.BMesh, path: str) -> tuple[int, in
             continue
         f_idx = []
         nrm_f = tri.normal
+        smooth_tri = tri.use_smooth
         for k in range(3):
             li = tri.loops[k]
             vi = tri.vertices[k]
             co = me.vertices[vi].co
-            vno = nrm_f
+            vno = me.vertices[vi].normal if smooth_tri else nrm_f
             # Y-up Roblox coordinates: (x, z, -y)
             px, py, pz = float(co.x), float(co.z), float(-co.y)
             nx, ny, nz = float(vno.x), float(vno.z), float(-vno.y)
@@ -380,68 +397,75 @@ def export_bmesh_to_roblox_v2(bm: bmesh.types.BMesh, path: str) -> tuple[int, in
 
 def build_village_house_timber() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
-    # Zone 0: warm cream plaster walls, Zone 1: dark stained timber beams, Zone 2: slate-indigo roof shingles, Zone 3: glowing shoji + stone plinth
-    # Stone foundation plinth + front steps
-    add_box(bm, (0.0, 0.0, 0.6), (11.2, 9.2, 1.2), zone=3, bevel=0.06)
-    add_box(bm, (0.0, -5.0, 0.35), (3.4, 1.2, 0.7), zone=3)
-    # Ground floor plaster mass
-    add_box(bm, (0.0, 0.0, 3.3), (10.2, 8.2, 4.2), zone=0)
-    # Corner & cross timber framing
+    # Zone 0: warm cream plaster walls, Zone 1: rich warm timber beams, Zone 2: deep slate/crimson roof tiles, Zone 3: glowing amber shoji + carved stone foundation
+    # Raised carved stone foundation plinth + front staircase
+    add_box(bm, (0.0, 0.0, 0.75), (14.4, 11.4, 1.5), zone=3, bevel=0.08)
+    add_box(bm, (0.0, -6.2, 0.52), (4.4, 1.4, 1.04), zone=3, bevel=0.05)
+    add_box(bm, (0.0, -6.9, 0.28), (4.6, 0.9, 0.56), zone=3, bevel=0.04)
+    # Ground floor plaster mass (larger bold village guild footprint)
+    add_box(bm, (0.0, 0.0, 4.1), (13.0, 10.0, 5.2), zone=0)
+    # Corner & cross timber framing + porch posts
     for sx in (-1.0, 1.0):
         for sy in (-1.0, 1.0):
-            add_box(bm, (sx * 5.05, sy * 4.05, 3.3), (0.5, 0.5, 4.4), zone=1)
-        add_box(bm, (sx * 5.15, 0.0, 3.3), (0.32, 8.2, 0.38), zone=1)
-    # Front doorway + warm glowing shoji windows
-    add_box(bm, (0.0, -4.15, 2.55), (2.2, 0.25, 2.7), zone=1)
-    add_box(bm, (0.0, -4.22, 2.5), (1.7, 0.16, 2.35), zone=3)
-    for wx in (-3.1, 3.1):
-        add_box(bm, (wx, -4.16, 3.3), (1.9, 0.22, 1.7), zone=1)
-        add_box(bm, (wx, -4.22, 3.3), (1.5, 0.14, 1.3), zone=3)
-    # Lower eave roof
-    add_upturned_roof(bm, 5.2, 10.6, 8.6, 2.0, overhang=1.1, flare=0.42, zone_roof=2, zone_trim=1)
-    # Second story recessed timber loft + balcony
-    add_box(bm, (0.0, 0.2, 7.6), (7.6, 6.4, 3.2), zone=0)
+            add_box(bm, (sx * 6.45, sy * 4.95, 4.1), (0.64, 0.64, 5.4), zone=1)
+        add_box(bm, (sx * 6.55, 0.0, 4.1), (0.4, 10.0, 0.48), zone=1)
+        add_box(bm, (sx * 2.2, -5.65, 3.3), (0.46, 0.46, 4.0), zone=1)
+    # Entry porch canopy + doorway + glowing amber shoji windows
+    add_upturned_roof(bm, 5.05, 5.0, 2.2, 1.25, overhang=0.55, flare=0.28, zone_roof=2, zone_trim=1)
+    add_box(bm, (0.0, -5.05, 3.1), (2.7, 0.3, 3.3), zone=1)
+    add_box(bm, (0.0, -5.14, 3.05), (2.15, 0.18, 2.95), zone=3)
+    for wx in (-4.1, 4.1):
+        add_box(bm, (wx, -5.06, 4.1), (2.5, 0.26, 2.2), zone=1)
+        add_box(bm, (wx, -5.14, 4.1), (2.0, 0.16, 1.75), zone=3)
+    # Lower grand upturned eave roof
+    add_upturned_roof(bm, 6.6, 13.8, 10.8, 2.5, overhang=1.45, flare=0.56, zone_roof=2, zone_trim=1)
+    # Bold second story timber loft + wraparound balcony + twin side gables
+    add_box(bm, (0.0, 0.25, 9.6), (9.8, 8.0, 4.0), zone=0)
     for sx in (-1.0, 1.0):
         for sy in (-1.0, 1.0):
-            add_box(bm, (sx * 3.75, 0.2 + sy * 3.15, 7.6), (0.42, 0.42, 3.3), zone=1)
-    add_box(bm, (0.0, -3.15, 7.5), (4.2, 0.22, 1.45), zone=3)
-    add_box(bm, (0.0, -3.55, 6.25), (4.6, 1.0, 0.28), zone=1)
-    add_upturned_roof(bm, 9.1, 8.0, 6.8, 2.8, overhang=1.0, flare=0.5, zone_roof=2, zone_trim=1)
+            add_box(bm, (sx * 4.85, 0.25 + sy * 3.95, 9.6), (0.54, 0.54, 4.1), zone=1)
+        add_box(bm, (sx * 2.5, -3.85, 9.5), (2.1, 0.26, 1.9), zone=1)
+        add_box(bm, (sx * 2.5, -3.92, 9.5), (1.7, 0.16, 1.55), zone=3)
+    add_box(bm, (0.0, -4.45, 7.85), (6.8, 1.25, 0.36), zone=1)
+    add_upturned_roof(bm, 11.5, 10.4, 8.6, 3.5, overhang=1.35, flare=0.68, zone_roof=2, zone_trim=1)
     zones = [
-        {"base": [232, 218, 192], "hi": [246, 236, 214], "lo": [186, 168, 138], "pattern": "stone"},
-        {"base": [92, 56, 36], "hi": [126, 78, 48], "lo": [54, 32, 20], "pattern": "planks"},
-        {"base": [52, 72, 108], "hi": [78, 104, 148], "lo": [32, 46, 74], "pattern": "shingles"},
-        {"base": [244, 198, 108], "hi": [255, 228, 152], "lo": [158, 128, 92], "pattern": "shoji"},
+        {"base": [228, 212, 184], "hi": [244, 232, 208], "lo": [174, 154, 124], "pattern": "stone"},
+        {"base": [98, 56, 34], "hi": [134, 78, 46], "lo": [52, 28, 18], "pattern": "planks"},
+        {"base": [40, 48, 78], "hi": [64, 76, 118], "lo": [24, 28, 48], "pattern": "shingles"},
+        {"base": [252, 194, 88], "hi": [255, 228, 140], "lo": [162, 128, 86], "pattern": "shoji"},
     ]
     return bm, zones
 
 
 def build_grand_shrine_tower() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
-    # Zone 0: crimson-lacquer pillars, Zone 1: carved dark wood & gold trim, Zone 2: royal azure/gold pagoda roof, Zone 3: stone stepped base
-    # 2-tier stepped stone dais
-    add_cone_or_cyl(bm, (0.0, 0.0, 0.6), 9.6, 9.1, 1.2, segs=8, zone=3)
-    add_cone_or_cyl(bm, (0.0, 0.0, 1.7), 7.8, 7.4, 1.0, segs=8, zone=3)
-    # Tier 1 sanctum hall + 8 pillars
-    add_box(bm, (0.0, 0.0, 4.4), (8.6, 8.6, 4.4), zone=0)
+    # Zone 0: crimson-lacquer pillars/walls, Zone 1: warm timber & gilded gold trim + glowing amber windows, Zone 2: dark slate/crimson pagoda tiles, Zone 3: stone stepped base
+    # 2-tier stepped stone dais + ceremonial front staircase
+    add_cone_or_cyl(bm, (0.0, 0.0, 0.75), 11.8, 11.2, 1.5, segs=8, zone=3)
+    add_cone_or_cyl(bm, (0.0, 0.0, 2.1), 9.6, 9.1, 1.2, segs=8, zone=3)
+    add_box(bm, (0.0, -10.8, 0.65), (5.2, 2.4, 1.3), zone=3, bevel=0.06)
+    # Tier 1 sanctum hall + 8 colonnade pillars + glowing amber doors
+    add_box(bm, (0.0, 0.0, 5.4), (10.6, 10.6, 5.4), zone=0)
+    add_box(bm, (0.0, -5.36, 5.0), (3.4, 0.25, 3.6), zone=1)
     for ang in range(0, 360, 45):
         rad = math.radians(ang)
-        add_cone_or_cyl(bm, (math.cos(rad) * 5.2, math.sin(rad) * 5.2, 4.4), 0.42, 0.36, 4.6, segs=8, zone=0)
-    add_upturned_roof(bm, 6.6, 10.2, 10.2, 2.4, overhang=1.4, flare=0.6, zone_roof=2, zone_trim=1)
-    # Tier 2 upper tower
-    add_box(bm, (0.0, 0.0, 10.6), (6.4, 6.4, 3.6), zone=0)
-    add_box(bm, (0.0, -3.28, 10.6), (2.8, 0.2, 2.1), zone=1)
-    add_upturned_roof(bm, 12.4, 7.8, 7.8, 2.2, overhang=1.2, flare=0.55, zone_roof=2, zone_trim=1)
-    # Tier 3 belfry & golden spire finial
-    add_box(bm, (0.0, 0.0, 15.8), (4.2, 4.2, 2.6), zone=1)
-    add_upturned_roof(bm, 17.1, 5.2, 5.2, 2.0, overhang=1.0, flare=0.5, zone_roof=2, zone_trim=1)
-    add_cone_or_cyl(bm, (0.0, 0.0, 20.6), 0.65, 0.08, 3.4, segs=8, zone=1)
-    add_icosphere(bm, (0.0, 0.0, 20.2), (0.65, 0.65, 0.65), subdivs=1, zone=1)
+        add_cone_or_cyl(bm, (math.cos(rad) * 6.5, math.sin(rad) * 6.5, 5.4), 0.52, 0.44, 5.6, segs=10, zone=0)
+    add_upturned_roof(bm, 8.1, 12.6, 12.6, 3.0, overhang=1.8, flare=0.76, zone_roof=2, zone_trim=1)
+    # Tier 2 upper shrine hall + glowing amber lattice balconies
+    add_box(bm, (0.0, 0.0, 13.0), (8.0, 8.0, 4.4), zone=0)
+    for sy in (-4.06, 4.06):
+        add_box(bm, (0.0, sy, 13.0), (3.6, 0.24, 2.5), zone=1)
+    add_upturned_roof(bm, 15.2, 9.8, 9.8, 2.8, overhang=1.55, flare=0.68, zone_roof=2, zone_trim=1)
+    # Tier 3 belfry & tall gilded finial spire
+    add_box(bm, (0.0, 0.0, 19.6), (5.4, 5.4, 3.4), zone=1)
+    add_upturned_roof(bm, 21.3, 6.8, 6.8, 2.6, overhang=1.3, flare=0.62, zone_roof=2, zone_trim=1)
+    add_cone_or_cyl(bm, (0.0, 0.0, 25.8), 0.78, 0.1, 4.4, segs=10, zone=1)
+    add_icosphere(bm, (0.0, 0.0, 25.1), (0.82, 0.82, 0.82), subdivs=2, zone=1, smooth=True)
     zones = [
-        {"base": [178, 46, 42], "hi": [216, 72, 62], "lo": [116, 28, 26], "pattern": "planks"},
-        {"base": [214, 168, 64], "hi": [248, 208, 96], "lo": [132, 92, 32], "pattern": "shoji"},
-        {"base": [44, 66, 114], "hi": [68, 98, 162], "lo": [26, 40, 74], "pattern": "shingles"},
-        {"base": [168, 158, 142], "hi": [198, 188, 172], "lo": [112, 104, 92], "pattern": "stone"},
+        {"base": [168, 40, 38], "hi": [208, 64, 54], "lo": [104, 22, 22], "pattern": "planks"},
+        {"base": [232, 178, 66], "hi": [255, 220, 112], "lo": [134, 92, 32], "pattern": "shoji"},
+        {"base": [34, 42, 72], "hi": [54, 68, 112], "lo": [20, 24, 44], "pattern": "shingles"},
+        {"base": [156, 148, 136], "hi": [188, 180, 166], "lo": [98, 92, 82], "pattern": "stone"},
     ]
     return bm, zones
 
@@ -482,24 +506,23 @@ def build_arched_village_bridge() -> tuple[bmesh.types.BMesh, list[dict]]:
 
 def build_cliff_backdrop_segment() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
-    # Zone 0: warm sandstone cliff w/ lush grass top, Zone 1: dark rock shadow face, Zone 2: moss terrace, Zone 3: accent boulders
-    # Layered dramatic anime massif peaks + terraced ledges
+    # Smooth-shaded organic anime massif ridges + terraced mossy ledges
     peaks = [
-        ((0.0, 0.0, 14.0), (14.0, 9.0, 15.0), 0.24, 11, 0),
-        ((-11.0, 1.2, 9.5), (10.0, 7.5, 10.5), 0.22, 23, 0),
-        ((11.5, 0.8, 10.5), (10.5, 7.8, 11.2), 0.22, 37, 0),
-        ((-5.5, -3.5, 5.2), (8.5, 6.0, 5.8), 0.18, 51, 1),
-        ((6.0, -3.2, 4.8), (8.2, 5.8, 5.4), 0.18, 67, 1),
+        ((0.0, 0.0, 14.5), (15.0, 9.6, 15.8), 0.22, 11, 0),
+        ((-11.5, 1.4, 10.2), (10.6, 8.0, 11.2), 0.20, 23, 0),
+        ((12.0, 1.0, 11.0), (11.2, 8.2, 11.8), 0.20, 37, 0),
+        ((-5.8, -3.6, 5.5), (8.8, 6.4, 6.0), 0.16, 51, 1),
+        ((6.4, -3.4, 5.1), (8.6, 6.2, 5.7), 0.16, 67, 1),
     ]
     for ctr, sc, amp, sd, zn in peaks:
-        add_icosphere(bm, ctr, sc, subdivs=2, noise_amp=amp, seed=sd, zone=zn)
+        add_icosphere(bm, ctr, sc, subdivs=3, noise_amp=amp, seed=sd, zone=zn, smooth=True)
     # Flatten bottom below z=0 so it grounds cleanly
     for v in bm.verts:
         if v.co.z < 0.0:
             v.co.z = 0.0
     zones = [
-        {"base": [134, 112, 92], "hi": [168, 142, 116], "lo": [82, 68, 56], "cap": [84, 156, 72], "pattern": "cliff"},
-        {"base": [104, 88, 76], "hi": [132, 112, 96], "lo": [64, 54, 46], "cap": [72, 142, 64], "pattern": "cliff"},
+        {"base": [132, 110, 90], "hi": [166, 142, 118], "lo": [78, 66, 54], "cap": [84, 158, 74], "pattern": "cliff"},
+        {"base": [104, 88, 76], "hi": [134, 114, 98], "lo": [64, 54, 46], "cap": [72, 142, 64], "pattern": "cliff"},
         {"base": [82, 154, 72], "hi": [114, 186, 94], "lo": [52, 108, 48], "pattern": "foliage"},
         {"base": [122, 110, 98], "hi": [148, 136, 122], "lo": [78, 70, 62], "pattern": "stone"},
     ]
@@ -723,6 +746,38 @@ def build_hair_ronin_tail() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
+def build_courtyard_planter_bed() -> tuple[bmesh.types.BMesh, list[dict]]:
+    bm = bmesh.new()
+    # Zone 0: carved stone curb + corner bollards, Zone 1: lush grass & leafy shrubs, Zone 2: sakura blossom tufts, Zone 3: golden marigold accents
+    add_box(bm, (0.0, 0.0, 0.45), (9.4, 5.2, 0.9), zone=0, bevel=0.07)
+    add_box(bm, (0.0, 0.0, 0.65), (8.4, 4.2, 0.72), zone=1)
+    for sx in (-4.45, 4.45):
+        for sy in (-2.35, 2.35):
+            add_box(bm, (sx, sy, 0.75), (0.68, 0.68, 1.5), zone=0, bevel=0.05)
+    # Sculpted lush shrub mounds + blooming flower clusters
+    shrubs = [
+        ((-2.6, 0.0, 1.25), (1.75, 1.45, 0.95), 11, 1),
+        ((0.0, 0.25, 1.45), (2.05, 1.65, 1.15), 23, 1),
+        ((2.6, -0.1, 1.25), (1.7, 1.4, 0.95), 37, 1),
+        ((-1.2, -0.8, 1.15), (1.25, 1.05, 0.78), 47, 1),
+        ((1.3, 0.85, 1.15), (1.25, 1.05, 0.78), 59, 1),
+    ]
+    for ctr, sc, sd, zn in shrubs:
+        add_icosphere(bm, ctr, sc, subdivs=2, noise_amp=0.18, seed=sd, zone=zn, smooth=True)
+    for fx, fy, fz, zn, sd in [
+        (-2.8, 0.4, 2.05, 2, 13), (-0.4, 0.1, 2.45, 2, 29), (2.4, 0.3, 2.05, 2, 43),
+        (-1.4, -0.7, 1.8, 3, 61), (1.5, -0.5, 1.85, 3, 73), (0.5, 0.9, 2.1, 3, 89),
+    ]:
+        add_icosphere(bm, (fx, fy, fz), (0.52, 0.52, 0.42), subdivs=1, noise_amp=0.14, seed=sd, zone=zn, smooth=True)
+    zones = [
+        {"base": [162, 154, 142], "hi": [194, 186, 174], "lo": [104, 98, 88], "pattern": "stone"},
+        {"base": [62, 148, 72], "hi": [96, 188, 102], "lo": [34, 96, 44], "pattern": "foliage"},
+        {"base": [244, 138, 182], "hi": [255, 198, 224], "lo": [196, 86, 136], "pattern": "foliage"},
+        {"base": [248, 196, 74], "hi": [255, 228, 128], "lo": [194, 132, 34], "pattern": "foliage"},
+    ]
+    return bm, zones
+
+
 BUILDERS = {
     "village_house_timber": build_village_house_timber,
     "grand_shrine_tower": build_grand_shrine_tower,
@@ -733,6 +788,7 @@ BUILDERS = {
     "ornate_summon_shrine": build_ornate_summon_shrine,
     "village_lantern_post": build_village_lantern_post,
     "crate_prop_cluster": build_crate_prop_cluster,
+    "courtyard_planter_bed": build_courtyard_planter_bed,
     "hair_spiky_shonen": build_hair_spiky_shonen,
     "hair_swept_rival": build_hair_swept_rival,
     "hair_ronin_tail": build_hair_ronin_tail,

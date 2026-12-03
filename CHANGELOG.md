@@ -1,3 +1,8 @@
+## [1.56.1] - 2026-12-03
+
+- Upgraded `src/bin/anime_world_kit.py` & `src/world_kit.rs` (`13` assets): smooth-shaded organic `cliff_backdrop_segment` ridges with vertical crevice/moss/grass shading (eliminating horizontal zebra bands), scaled multi-story `village_house_timber` & `grand_shrine_tower` silhouettes with darker slate tiles and warm timber/glowing shoji windows, and new `courtyard_planter_bed` (carved stone curb + sculpted lush shrubs & flowers).
+- Added two zero-tolerance live UI craft / E2E proof fail gates (`src/playtest.rs`, `src/e2e_prove.rs`, `tests/v156_e2e_prove_gate.rs`): `UI.BILLBOARD_PIXEL_BLOAT` (Workspace `BillboardGui` with `Size.X.Offset > 140`, `Size.Y.Offset > 55`, or missing `MaxDistance <= 65`) and `UI.MODAL_HIGHLIGHT_BLEED` (enabled `AlwaysOnTop` `Highlight` instances while a modal is open).
+
 ## [1.56.0] - 2026-12-03
 
 - Killed fake companion-plugin playtest pass (`src/studio_plugin.rs`): `playtest` and `start_stop_play` now verify `RunService:IsRunning()` and refuse edit-mode calls with `playtest_requires_live_play_solo`.

@@ -33,6 +33,8 @@ fn clean_ui_parsed() -> Value {
         "modal_hud_collisions": 0,
         "empty_viewports": 0,
         "edge_overflows": 0,
+        "billboard_pixel_bloats": 0,
+        "modal_highlight_bleeds": 0,
         "panel_candidates": 12,
         "panel_covered": 11,
     })
@@ -140,6 +142,8 @@ fn planted_ui_craft_fail_gates_block_truncation_collisions_empty_viewports_and_o
         ("modal_hud_collisions", "modal_hud_collision_paths", "UI.MODAL_HUD_COLLISION"),
         ("empty_viewports", "empty_viewport_paths", "UI.EMPTY_VIEWPORT"),
         ("edge_overflows", "edge_overflow_paths", "UI.EDGE_OVERFLOW"),
+        ("billboard_pixel_bloats", "billboard_pixel_bloat_paths", "UI.BILLBOARD_PIXEL_BLOAT"),
+        ("modal_highlight_bleeds", "modal_highlight_bleed_paths", "UI.MODAL_HIGHLIGHT_BLEED"),
     ] {
         let mut bad = clean_ui_parsed();
         bad[field] = json!(1);
@@ -153,7 +157,16 @@ fn planted_ui_craft_fail_gates_block_truncation_collisions_empty_viewports_and_o
     }
 
     let luau = luau_for_verify_ui_craft();
-    for marker in ["TextFits", "modalHudCollisions", "emptyViewports", "edgeOverflows"] {
+    for marker in [
+        "TextFits",
+        "modalHudCollisions",
+        "emptyViewports",
+        "edgeOverflows",
+        "billboardPixelBloats",
+        "modalHighlightBleeds",
+        "AlwaysOnTop",
+        "MaxDistance",
+    ] {
         assert!(luau.contains(marker), "missing {marker} in luau_for_verify_ui_craft");
     }
 
@@ -207,8 +220,21 @@ fn planted_world_density_lighting_and_bundle_gates_fail_closed() {
     assert!(bundle_fail["fail_codes"].as_array().unwrap().contains(&json!("CONSOLE.RUNTIME_ERRORS")));
 
     let j_ok = json!({ "ok": true, "console_error_count": 0, "failed_asset_load_count": 0 });
-    let bundle_ok = evaluate_e2e_prove_bundle(&proj, &ui_ok, &good_world, &[px_ok], &j_ok);
+    let bundle_ok = evaluate_e2e_prove_bundle(&proj, &ui_ok, &good_world, &[px_ok.clone()], &j_ok);
     assert_eq!(bundle_ok["passed"], json!(true), "{bundle_ok}");
+
+    // Bundle propagation checks for v1.56.1 UI gates
+    for (field, code) in [
+        ("billboard_pixel_bloats", "UI.BILLBOARD_PIXEL_BLOAT"),
+        ("modal_highlight_bleeds", "UI.MODAL_HIGHLIGHT_BLEED"),
+    ] {
+        let mut bad_ui = clean_ui_parsed();
+        bad_ui[field] = json!(1);
+        let ui_bad = build_live_ui_craft_report(&proj, &bad_ui);
+        let bundle_bad = evaluate_e2e_prove_bundle(&proj, &ui_bad, &good_world, &[px_ok.clone()], &j_ok);
+        assert_eq!(bundle_bad["passed"], json!(false), "{bundle_bad}");
+        assert!(bundle_bad["fail_codes"].as_array().unwrap().contains(&json!(code)), "{bundle_bad}");
+    }
 
     assert!(luau_for_world_craft_audit().contains("OPENRO_V011:"));
     assert!(luau_for_functional_e2e_journey().contains("OPENRO_V011:"));
