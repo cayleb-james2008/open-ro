@@ -238,7 +238,7 @@ fn anime_card_battles_apex_blueprint_builds_binds_art_and_roundtrips_rbxlx() {
     // else TINY_PNG fallback so test stays 100% hermetic in CI!)
     let dir = fresh_temp_dir("apex-bind");
     let mgr = AssetManager::open(&dir);
-    let staged_dir = PathBuf::from("/home/cayleb/Work/scratch/swarm-v060/card-art");
+    let staged_dir = std::env::temp_dir().join("openro-staged-art");
     for guide in art_knowledge::anime_archetypes() {
         let filename = format!("{}.png", guide.card_id);
         let candidate = staged_dir.join(&filename);

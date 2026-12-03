@@ -8,4 +8,4 @@
 Flags (`npm run check:ui -- --skip-build --shots --lints`):
 - `--skip-build`: reuse the existing build.
 - `--shots`: capture `1440x900` and `390x844` Light/Dark screenshots into `e2e/.out/shots/`.
-- `--lints`: run report-only external linters (`taste`, `impeccable`, `Hallmark sloplint`).
+- `--lints`: run optional external UI lint hooks configured via env vars.

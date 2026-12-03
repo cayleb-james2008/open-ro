@@ -1,6 +1,6 @@
 # rune/used: hand edits to copied parts
 
-`frontend/scripts/sync-used.mjs` keeps every file listed here instead of copying the starter over it. Each edit is the smallest change that clears a Hallmark FAIL or accessibility/focus defect. Paths:
+`frontend/scripts/sync-used.mjs` preserves every file listed here across starter refreshes. Each edit addresses accessibility, contrast, or focus defects. Paths:
 
 - `components/ProgressCircle/ProgressCircle.tsx`
 - `components/kibo-ui/pill/index.tsx`

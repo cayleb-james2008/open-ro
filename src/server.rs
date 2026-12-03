@@ -12309,11 +12309,6 @@ fn serve_chunk_asset(stream: &mut TcpStream, req: &Request, name: &str) -> bool 
     true
 }
 
-/* hallmark-rune override log — OpenRO elevation (18 Nov 2026)
-   override · R9 · guard: the chat list is the primary navigation between a game's build sessions and is used constantly; the phone face collapses the rail to a top bar with a horizontal chat row in this same pass · reason: in OpenRO the rail is the session list, not chrome — the BAR's DIRECTION v1 fixes this shell and familiarity outranks novelty
-   override · R1 (borderline) · guard: thread step lines render the build ledger — data returned by the API (skills run, scripts written, verdicts) · reason: mono carries the ledger because the ledger is data; UI labels, pitches and prose stay in the body face
-*/
-
 /// v1.41.0 Antigravity-style swarm: the public board is backed by real
 /// Teamwork agents, not a static simulation. These statics are module-level so
 /// the server-side monitor can tick runs without a browser tab being open.
@@ -13495,4 +13490,3 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 }
-

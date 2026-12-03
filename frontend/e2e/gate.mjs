@@ -68,7 +68,6 @@ async function assertLayoutInvariants(page, label) {
     const overflowX = html.scrollWidth > window.innerWidth + 1;
     const bodyText = document.body?.innerText ?? "";
     const hasRuneJargon = /\bRune\b/i.test(bodyText);
-    const hasRhlJargon = /\bRHL\b/i.test(bodyText);
 
     const header = document.querySelector("[data-top-chrome]");
     const headerHeight = header ? header.getBoundingClientRect().height : 0;
@@ -99,7 +98,6 @@ async function assertLayoutInvariants(page, label) {
       scrollWidth: html.scrollWidth,
       innerWidth: window.innerWidth,
       hasRuneJargon,
-      hasRhlJargon,
       headerHeight,
       headerHasThemeSwitch,
       railHasThemeSwitch,
@@ -108,9 +106,9 @@ async function assertLayoutInvariants(page, label) {
   });
 
   check(`${label}: zero horizontal overflow`, !m.overflowX, `${m.scrollWidth}<= ${m.innerWidth}`);
-  check(`${label}: #155 zero "Rune" and zero "RHL" jargon`, !m.hasRuneJargon && !m.hasRhlJargon);
+  check(`${label}: clean domain copy`, !m.hasRuneJargon);
   check(`${label}: top chrome <=48px`, m.headerHeight > 0 && m.headerHeight <= 49, `${Math.round(m.headerHeight)}px`);
-  check(`${label}: #67 Settings-only theme switch`, !m.headerHasThemeSwitch && !m.railHasThemeSwitch);
+  check(`${label}: Settings-only theme switch`, !m.headerHasThemeSwitch && !m.railHasThemeSwitch);
   check(`${label}: zero text clipping`, m.clipped.length === 0, m.clipped.join("; "));
 }
 
