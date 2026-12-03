@@ -3972,24 +3972,54 @@ RT.LIMB_NAME_SET = {
 	["Right Leg"] = true,
 }
 
-function RT.nameLooksLikeFloorModel(name)
+function RT.nameLooksLikePropOrBuildingModel(name)
 	local low = string.lower(tostring(name or ""))
-	if string.find(low, "centerpiece", 1, true)
-		or string.find(low, "shrine", 1, true)
-		or string.find(low, "portal", 1, true)
-		or string.find(low, "dais", 1, true)
-		or string.find(low, "altar", 1, true)
-		or string.find(low, "cliff", 1, true)
-		or string.find(low, "brazier", 1, true)
-		or string.find(low, "lamp", 1, true)
-		or string.find(low, "tree", 1, true)
-		or string.find(low, "colonnade", 1, true)
-		or string.find(low, "npc", 1, true)
-		or string.find(low, "tower", 1, true)
-	then
+	for _, kw in ipairs({
+		"vista",
+		"centerpiece",
+		"shrine",
+		"portal",
+		"dais",
+		"altar",
+		"cliff",
+		"brazier",
+		"lamp",
+		"tree",
+		"colonnade",
+		"npc",
+		"tower",
+		"shop",
+		"kiosk",
+		"stall",
+		"booth",
+		"stand",
+		"arch",
+		"gate",
+		"house",
+		"pavilion",
+		"temple",
+		"statue",
+		"monument",
+	}) do
+		if string.find(low, kw, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+function RT.nameHasFloorOrZoneKeyword(name)
+	local low = string.lower(tostring(name or ""))
+	if string.find(low, "vista", 1, true) then
 		return false
 	end
 	for _, kw in ipairs({
+		"island",
+		"world",
+		"zone",
+		"hub",
+		"lobby",
+		"arena",
 		"deck",
 		"floor",
 		"baseplate",
@@ -4019,9 +4049,17 @@ function RT.nameLooksLikeFloorModel(name)
 	return false
 end
 
+function RT.nameLooksLikeFloorModel(name)
+	local low = string.lower(tostring(name or ""))
+	if RT.nameLooksLikePropOrBuildingModel(low) then
+		return false
+	end
+	return RT.nameHasFloorOrZoneKeyword(low)
+end
+
 function RT.isPartWideHorizontalFloor(part, entry)
 	local st = INST_STATE[part]
-	if not st or st.props.Anchored ~= true or st.props.CanCollide == false then
+	if not st or st.className == "SpawnLocation" or st.props.Anchored ~= true or st.props.CanCollide == false then
 		return false
 	end
 	local sx = entry.maxX - entry.minX
@@ -4034,7 +4072,7 @@ function RT.isPartWideHorizontalFloor(part, entry)
 	if string.find(low, "cliff", 1, true) or string.find(low, "wall", 1, true) or string.find(low, "roof", 1, true) then
 		return false
 	end
-	if sx >= 12 and sz >= 12 and sy <= 24 then
+	if sx >= 12 and sz >= 12 and sy <= 24 and (sy <= 6 or math.min(sx, sz) >= sy * 1.5) then
 		return true
 	end
 	if RT.nameLooksLikeFloorModel(st.props.Name) and sx >= 6 and sz >= 6 and sy <= 16 then
@@ -4129,8 +4167,18 @@ function RT.snapshotWorkspaceSpatial()
 				local anyAnchored = false
 				local anyCollide = false
 				local minTrans = 1.0
-				local floorParts = {}
 				local hasWideFloorPart = false
+				local hasLargeFloorPart = false
+				local hasHugeFloorPart = false
+				local hasSubContainer = false
+
+				for _, sub in ipairs(st.children) do
+					local subst = INST_STATE[sub]
+					if subst and not subst.destroyed and (subst.className == "Folder" or subst.className == "Model") then
+						hasSubContainer = true
+						break
+					end
+				end
 
 				for _, desc in ipairs(child:GetDescendants()) do
 					local dst = INST_STATE[desc]
@@ -4164,9 +4212,16 @@ function RT.snapshotWorkspaceSpatial()
 								limbNames[dst.props.Name] = true
 								limbCount += 1
 							end
-							if not hasHum and RT.isPartWideHorizontalFloor(desc, entry) then
+							if not hasHum and not isPlayerChar and RT.isPartWideHorizontalFloor(desc, entry) then
 								hasWideFloorPart = true
-								table.insert(floorParts, { part = desc, entry = entry })
+								local fsx = entry.maxX - entry.minX
+								local fsz = entry.maxZ - entry.minZ
+								if fsx >= 24 and fsz >= 24 then
+									hasLargeFloorPart = true
+								end
+								if fsx >= 32 and fsz >= 32 then
+									hasHugeFloorPart = true
+								end
 							end
 						end
 					end
@@ -4176,11 +4231,21 @@ function RT.snapshotWorkspaceSpatial()
 					continue
 				end
 
-				local modelIsFloor = (not hasHum) and (not isPlayerChar) and (RT.nameLooksLikeFloorModel(st.props.Name) and hasWideFloorPart)
-				if modelIsFloor then
-					for _, fp in ipairs(floorParts) do
-						table.insert(items, RT.makeFloorSnapshotEntry(fp.part, fp.entry))
-					end
+				local isPropOrBuilding = RT.nameLooksLikePropOrBuildingModel(st.props.Name)
+				local hasZoneKeyword = RT.nameHasFloorOrZoneKeyword(st.props.Name)
+				local isFloorContainer = (not hasHum)
+					and (not isPlayerChar)
+					and hasWideFloorPart
+					and (
+						hasHugeFloorPart
+						or (isPropOrBuilding and hasZoneKeyword)
+						or ((not isPropOrBuilding) and (hasSubContainer or hasLargeFloorPart or hasZoneKeyword))
+					)
+				if isFloorContainer then
+					-- Recurse into island/zone/floor container Models so every qualifying floor
+					-- BasePart registers in `floors` AND non-floor child Models/Parts/Folders are
+					-- individually audited rather than swallowed into one solid model box.
+					visitContainer(child)
 				else
 					local authRig = child:GetAttribute("AuthenticHumanoidRig") == true or hasHumDesc
 					table.insert(items, {
@@ -4213,6 +4278,9 @@ function RT.snapshotWorkspaceSpatial()
 				if entry then
 					if RT.isPartWideHorizontalFloor(child, entry) then
 						table.insert(items, RT.makeFloorSnapshotEntry(child, entry))
+						if #st.children > 0 then
+							visitContainer(child)
+						end
 					else
 						local shape = st.props.Shape
 						local shapeName = if type(shape) == "table" and shape.Name then shape.Name else "Block"

@@ -858,3 +858,174 @@ fn swarm_intake_and_quality_skills_enforce_v154_hardening_standards() {
     assert!(world.contains("WorldPlacement.SnapToGround"));
     assert!(world.contains("dist2D + propRadius <= deckRadius - 1.5"));
 }
+
+#[test]
+fn sky_island_model_extracts_cylinder_deck_floors_while_catching_overhanging_shop_model() {
+    require_lune();
+
+    // Case A: Circular rotated Cylinder deck + plaza inside a Model (`Island_1_hub_island`)
+    // plus elevated stepping-stone Folder and cleanly snapped props -> 0 SPATIAL_OVERHANG!
+    let dir_clean = temp_project("sky-island-model-clean");
+    write_rojo_skeleton(&dir_clean, "SkyIslandModelClean");
+    write_file(
+        &dir_clean.join("src/server/SkyIsland.server.luau"),
+        r#"local Workspace = game:GetService("Workspace")
+
+local root = Instance.new("Folder")
+root.Name = "WorldRoot"
+root.Parent = Workspace
+
+local island = Instance.new("Model")
+island.Name = "Island_1_hub_island"
+island.Parent = root
+
+-- Rotated Cylinder deck (radius 60, topY = 0)
+local mainDeck = Instance.new("Part")
+mainDeck.Name = "MainDeck"
+mainDeck.Shape = Enum.PartType.Cylinder
+mainDeck.Anchored = true
+mainDeck.CanCollide = true
+mainDeck.Size = Vector3.new(4, 120, 120)
+mainDeck.CFrame = CFrame.new(0, -2, 0) * CFrame.Angles(0, 0, math.rad(90))
+mainDeck.Parent = island
+
+-- Central plaza disc (radius 26, topY = 0.4)
+local plaza = Instance.new("Part")
+plaza.Name = "CentralPlaza"
+plaza.Shape = Enum.PartType.Cylinder
+plaza.Anchored = true
+plaza.CanCollide = true
+plaza.Size = Vector3.new(0.4, 52, 52)
+plaza.CFrame = CFrame.new(0, 0.2, 0) * CFrame.Angles(0, 0, math.rad(90))
+plaza.Parent = island
+
+-- Elevated cloud stepping-stone in a sibling Folder (like CloudBridge_1_to_2)
+local bridge = Instance.new("Folder")
+bridge.Name = "CloudBridge_1_to_2"
+bridge.Parent = root
+local cloudStep = Instance.new("Part")
+cloudStep.Name = "CloudStep_1"
+cloudStep.Shape = Enum.PartType.Cylinder
+cloudStep.Anchored = true
+cloudStep.CanCollide = true
+cloudStep.Size = Vector3.new(1.8, 12, 12)
+cloudStep.CFrame = CFrame.new(75, 14, 0) * CFrame.Angles(0, 0, math.rad(90))
+cloudStep.Parent = bridge
+
+-- Props snapped cleanly inside Island_1_hub_island (one inside the Model, one in sibling Folder)
+local stand = Instance.new("Model")
+stand.Name = "SakuraEggStand"
+stand.Parent = island
+local standPart = Instance.new("Part")
+standPart.Name = "MeshBody"
+standPart.Anchored = true
+standPart.CanCollide = true
+standPart.Size = Vector3.new(6, 6, 6)
+standPart.CFrame = CFrame.new(-16, 3.4, -12)
+standPart.Parent = stand
+
+local props = Instance.new("Folder")
+props.Name = "IslandProps"
+props.Parent = root
+local tree = Instance.new("Model")
+tree.Name = "SakuraTree_1"
+tree.Parent = props
+local treePart = Instance.new("Part")
+treePart.Name = "MeshBody"
+treePart.Anchored = true
+treePart.CanCollide = true
+treePart.Size = Vector3.new(6, 12, 6)
+treePart.CFrame = CFrame.new(35, 6, -20)
+treePart.Parent = tree
+"#,
+    );
+
+    let rep_clean = run_project_sandbox(&dir_clean, &json!({})).expect("run clean sky island");
+    let ws_items = rep_clean["state_snapshot"]["workspace_spatial"]
+        .as_array()
+        .expect("workspace_spatial array");
+    let main_deck_floor = ws_items.iter().find(|it| {
+        it["kind"] == json!("floor")
+            && it["name"] == json!("MainDeck")
+            && it["is_cylinder_disc"] == json!(true)
+    });
+    assert!(
+        main_deck_floor.is_some(),
+        "MainDeck inside Island_1_hub_island Model must register in floors as cylinder disc: {ws_items:?}"
+    );
+    assert!(
+        (main_deck_floor.unwrap()["radius"].as_f64().unwrap_or(0.0) - 60.0).abs() < 0.01,
+        "MainDeck radius must be 60: {:?}",
+        main_deck_floor
+    );
+    let overhang_clean: Vec<&serde_json::Value> = rep_clean["spatial_audit"]["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["code"] == json!("SPATIAL_OVERHANG"))
+        .collect();
+    assert!(
+        overhang_clean.is_empty(),
+        "props snapped onto Island_1_hub_island deck must have 0 SPATIAL_OVERHANG findings, got {overhang_clean:?}"
+    );
+    assert_eq!(rep_clean["spatial_audit"]["passed"], json!(true), "{rep_clean}");
+
+    // Case B: Adding a genuine overhanging shop Model (even with a 14x1x14 ShopFloor slab)
+    // MUST still trigger SPATIAL_OVERHANG!
+    let dir_overhang = temp_project("sky-island-model-overhang-shop");
+    write_rojo_skeleton(&dir_overhang, "SkyIslandModelOverhangShop");
+    write_file(
+        &dir_overhang.join("src/server/SkyIslandOverhang.server.luau"),
+        r#"local Workspace = game:GetService("Workspace")
+
+local island = Instance.new("Model")
+island.Name = "Island_1_hub_island"
+island.Parent = Workspace
+
+local mainDeck = Instance.new("Part")
+mainDeck.Name = "MainDeck"
+mainDeck.Shape = Enum.PartType.Cylinder
+mainDeck.Anchored = true
+mainDeck.CanCollide = true
+mainDeck.Size = Vector3.new(4, 120, 120)
+mainDeck.CFrame = CFrame.new(0, -2, 0) * CFrame.Angles(0, 0, math.rad(90))
+mainDeck.Parent = island
+
+-- Genuine overhanging shop Model jutting off the radius-60 deck rim at X = 64
+local shop = Instance.new("Model")
+shop.Name = "OverhangShop"
+shop.Parent = island
+local shopFloor = Instance.new("Part")
+shopFloor.Name = "ShopFloor"
+shopFloor.Anchored = true
+shopFloor.CanCollide = true
+shopFloor.Size = Vector3.new(14, 1, 14)
+shopFloor.CFrame = CFrame.new(64, 0.5, 0)
+shopFloor.Parent = shop
+local shopWall = Instance.new("Part")
+shopWall.Name = "BackWall"
+shopWall.Anchored = true
+shopWall.CanCollide = true
+shopWall.Size = Vector3.new(14, 10, 1)
+shopWall.CFrame = CFrame.new(64, 6, -6.5)
+shopWall.Parent = shop
+"#,
+    );
+
+    let rep_bad = run_project_sandbox(&dir_overhang, &json!({})).expect("run overhanging shop");
+    assert_eq!(rep_bad["spatial_audit"]["passed"], json!(false), "{rep_bad}");
+    let bad_overhangs: Vec<&str> = rep_bad["spatial_audit"]["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["code"] == json!("SPATIAL_OVERHANG"))
+        .filter_map(|f| f["message"].as_str())
+        .collect();
+    assert!(
+        bad_overhangs.iter().any(|m| m.contains("OverhangShop")),
+        "expected OverhangShop to trigger SPATIAL_OVERHANG, got {bad_overhangs:?} (full={rep_bad})"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir_clean);
+    let _ = std::fs::remove_dir_all(&dir_overhang);
+}
