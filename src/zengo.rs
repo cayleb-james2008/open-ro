@@ -432,6 +432,14 @@ pub fn config_for_role(role: SwarmRole) -> ZengoModelConfig {
         | SwarmRole::Tycoon
         | SwarmRole::Growth
         | SwarmRole::Monitor
-        | SwarmRole::Narrator => ZengoModelConfig::zen_default(),
+        | SwarmRole::Narrator
+        | SwarmRole::Architect
+        | SwarmRole::Sculptor
+        | SwarmRole::Lookdev
+        | SwarmRole::Artisan
+        | SwarmRole::Engineer
+        | SwarmRole::Juice
+        | SwarmRole::Economist
+        | SwarmRole::Critic => ZengoModelConfig::zen_default(),
     }
 }

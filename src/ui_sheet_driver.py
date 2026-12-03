@@ -601,7 +601,7 @@ def _svg_panel(uid, x, y, w, h, rx, top_col, bot_col, rim_col, accent_col, ink, 
 
 
 def _svg_winged_ribbon(uid, cx, cy, cw, ch, ink):
-    """ACX sweeping diagonal winged crest banner (overhanging sharp left crest + tapering banner)."""
+    """Sweeping diagonal winged crest banner (overhanging sharp left crest + tapering banner)."""
     mx, my = cx + cw / 2.0, cy + ch / 2.0
     x0, x1 = cx + 22, cx + cw - 22
     y0, y1 = my - 64, my + 64
@@ -627,7 +627,7 @@ def _svg_winged_ribbon(uid, cx, cy, cw, ch, ink):
 
 
 def _svg_spirit_flame_close_orb(uid, omx, omy, ink):
-    """ACX glowing spirit-flame [X] orb with rising crimson-magenta & gold flame wisps."""
+    """Glowing spirit-flame [X] orb with rising crimson-magenta & gold flame wisps."""
     defs = [
         f'<linearGradient id="fl_{uid}" x1="0" y1="1" x2="1" y2="0">'
         f'<stop offset="0%" stop-color="#BE123C"/><stop offset="55%" stop-color="#F97316"/><stop offset="100%" stop-color="#FDE047"/></linearGradient>',
@@ -761,7 +761,7 @@ def _svg_icon_cell(idx, cx, cy, cw, ch, variant="cartoon"):
             g.append(f'<rect x="42" y="64" width="66" height="22" rx="8" transform="rotate(-45 75 75)" fill="#38BDF8" stroke="{ink}" stroke-width="10"/>')
             g.append(f'<circle cx="0" cy="-16" r="26" fill="#F43F5E" stroke="{ink}" stroke-width="11"/>')
             g.append('<circle cx="-6" cy="-22" r="9" fill="#FFFFFF" fill-opacity="0.75"/>')
-        elif idx == 3:  # icon_shop: ACX pink-crimson woven shopping basket w/ handles
+        elif idx == 3:  # icon_shop: pink-crimson woven shopping basket w/ handles
             defs.append('<linearGradient id="sp_b" x1="0" y1="-1" x2="0" y2="1"><stop offset="0%" stop-color="#FB7185"/><stop offset="60%" stop-color="#E11D48"/><stop offset="100%" stop-color="#881337"/></linearGradient>')
             g.append(f'<path d="M -92 -38 L -42 -136 M 92 -38 L 42 -136" fill="none" stroke="{ink}" stroke-width="28" stroke-linecap="round"/>')
             g.append('<path d="M -92 -38 L -42 -136 M 92 -38 L 42 -136" fill="none" stroke="#F8FAFC" stroke-width="14" stroke-linecap="round"/>')
@@ -770,13 +770,13 @@ def _svg_icon_cell(idx, cx, cy, cw, ch, variant="cartoon"):
             for bx in (-66, 0, 66):
                 g.append(f'<line x1="{bx}" y1="12" x2="{int(bx * 0.84)}" y2="96" stroke="#881337" stroke-width="16" stroke-linecap="round"/>')
             g.append('<rect x="-132" y="-46" width="164" height="14" rx="7" fill="#FFFFFF" fill-opacity="0.55"/>')
-        elif idx == 4:  # icon_coin: ACX stacked gleaming gold ingot bars
+        elif idx == 4:  # icon_coin: stacked gleaming gold ingot bars
             defs.append('<linearGradient id="ig_t" x1="0" y1="-1" x2="1" y2="1"><stop offset="0%" stop-color="#FEF9C3"/><stop offset="55%" stop-color="#FACC15"/><stop offset="100%" stop-color="#CA8A04"/></linearGradient>')
             for gx, gy in [(-56, 36), (56, 36), (0, -34)]:
                 g.append(f'<polygon points="{gx - 88},{gy + 42} {gx + 88},{gy + 42} {gx + 68},{gy - 22} {gx - 68},{gy - 22}" fill="url(#ig_t)" stroke="{ink}" stroke-width="14" stroke-linejoin="round"/>')
                 g.append(f'<polygon points="{gx - 62},{gy - 16} {gx + 62},{gy - 16} {gx + 48},{gy - 48} {gx - 48},{gy - 48}" fill="#FEF08A" stroke="{ink}" stroke-width="12" stroke-linejoin="round"/>')
                 g.append(f'<line x1="{gx - 40}" y1="{gy - 32}" x2="{gx + 40}" y2="{gy - 32}" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round" stroke-opacity="0.75"/>')
-        elif idx == 5:  # icon_gem: ACX faceted amethyst-cyan-magenta star crystal gem
+        elif idx == 5:  # icon_gem: faceted amethyst-cyan-magenta star crystal gem
             defs.append('<linearGradient id="gm_g" x1="-1" y1="-1" x2="1" y2="1"><stop offset="0%" stop-color="#67E8F9"/><stop offset="50%" stop-color="#A855F7"/><stop offset="100%" stop-color="#EC4899"/></linearGradient>')
             g.append(f'<polygon points="-86,-134 86,-134 154,-24 0,152 -154,-24" fill="url(#gm_g)" stroke="{ink}" stroke-width="16" stroke-linejoin="round"/>')
             g.append(f'<polygon points="-86,-134 86,-134 110,-24 -110,-24" fill="#E0F2FE" fill-opacity="0.42" stroke="{ink}" stroke-width="8"/>')
@@ -893,7 +893,7 @@ def _svg_hollow_frame(idx, cx, cy, cw, ch, is_card_border=False):
     pad_y = 24 if is_card_border else 38
     fx0, fy0 = cx + pad_x, cy + pad_y
     fw, fh = cw - 2 * pad_x, ch - 2 * pad_y
-    # Razor-thin luminous glowing ACX border frames keeping >=89% transparent center for ViewportFrame cards
+    # Razor-thin luminous glowing border frames keeping >=89% transparent center for ViewportFrame cards
     sw = 8 if is_card_border else 12
     rx = 18 if is_card_border else 24
     ink_sw = sw + 4
@@ -933,7 +933,7 @@ def build_svg_sheet(sheet, pal):
         # (0,0) modal_glass: obsidian glass + razor-thin 2.5px luminous cyan-sapphire outer rim (zero dot-matrix)
         ds, bs = _svg_panel("p0", (cw - 456) // 2, (ch - 310) // 2, 456, 310, 22, "#07080D", "#0C0F1A", "#67E8F9", "#2563EB", ink, fill_op=0.92, rim_w=2.5, gloss=False)
         all_defs.append(ds); all_body.append(bs)
-        # (1,0) title_ribbon: ACX sweeping diagonal winged crest banner
+        # (1,0) title_ribbon: sweeping diagonal winged crest banner
         ds, bs = _svg_winged_ribbon("p1", cw, 0, cw, ch, ink)
         all_defs.append(ds); all_body.append(bs)
         # (2,0) tab_active, (3,0) tab_inactive, (0,1) btn_emerald, (1,1) btn_gold, (2,1) dock_tile, (3,1) inspector_card
@@ -970,7 +970,7 @@ def build_svg_sheet(sheet, pal):
             py = row * ch + (ch - bh) // 2
             ds, bs = _svg_panel(f"cb{idx}", px, py, bw, bh, 22, t_c, b_c, r_c, a_c, ink, fill_op=0.95, rim_w=2.4, gloss=gl, hairline=hl)
             all_defs.append(ds); all_body.append(bs)
-        # (1,1) close_orb: ACX glowing spirit-flame [X] orb
+        # (1,1) close_orb: glowing spirit-flame [X] orb
         omx, omy = cw + cw / 2.0, ch + ch / 2.0
         ds, bs = _svg_spirit_flame_close_orb("co0", omx, omy + 16, ink)
         all_defs.append(ds); all_body.append(bs)

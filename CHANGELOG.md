@@ -1,3 +1,13 @@
+## [2.0.0] - 2026-12-03
+
+- **Olympus Studio Architecture (`v2.0.0`):**
+  - Added SmoothVoxel Biome Terrain Engine (`src/terrain.rs`, `terrain_sculpt`, `POST /api/projects/:id/terrain/sculpt`) generating `--!strict` multi-biome `Terrain` sculptors across all 6 canonical backend presets (`olympus`, `aegean`, `helios`, `tartarus`, `arcadia`, `aether`) with natural English UI display names (`Sunlit Sanctuary`, `Coastal Harbor`, `Twilight Metropolis`, `Obsidian Vault`, `Highland Valley`, `Sky Citadel`).
+  - Added Structured 3D Scene Graph Planner & Auditor (`src/scene_graph.rs`, `scene_graph_plan`, `scene_graph_audit`, `POST /api/projects/:id/scene-graph/{plan,audit}`) enforcing `>= 35`-stud unobstructed spawn sightlines to monumental `hero_focal_landmark`s, zero pairwise AABB overlaps, hero provenance (`hunyuan3d`/`polyhaven`/`blender_session`), and `pbr_required`.
+  - Upgraded Blender World Kit (`src/bin/olympus_world_kit.py`, `src/world_kit.rs`), 5 UI Kit skins (`athena`, `apollo`, `iris`, `hephaestus`, `nyx`), clean-room quality skills (`olympus-craft-bar`, `hermes-monetization-and-pages`, `olympus-studio-pipeline`), default taste pack (`kalos-prime`), and market taste classifiers/frontend labels (`frontend/src/app/marketTaste.ts`) with paired `_albedo`/`_normal`/`_roughness` PBR maps and zero third-party game references.
+  - Upgraded Swarm Orchestration (`src/swarm_default.rs`, `src/teamwork.rs`, `src/server.rs`, `src/zengo.rs`) to 9 phased Olympus Studio departments (`director` -> `architect` -> `sculptor`/`artisan` -> `lookdev`/`engineer`/`juice`/`economist` -> `critic`) with fail-closed `depends_on` claim enforcement in `apply_board_event`.
+  - Upgraded E2E Game Proof (`src/e2e_prove.rs`, `openro.e2e_prove.v2`) with 8-axis Kalos Critic (`kalos_score`, `kalos_grade`, targeted `kalos_bounces`), 6 anti-primitive runtime gates (`WORLD.SPAWN_OBSTRUCTED`, `WORLD.FLAT_PLASTIC_SLAB`, `WORLD.LOW_PBR_FIDELITY`, `WORLD.BALD_MANNEQUIN_NPC`, `UI.STALE_OR_EMPTY_STATE`, `VFX.NO_LIVE_FEEL`), and mandatory side-by-side `visual_compare` (`reference_paths` + `.openro/visual_refs/`).
+  - Added `tests/v200_olympus_studio_and_kalos_gate.rs` and `docs/v200-olympus-architecture.md`.
+
 ## [1.57.0] - 2026-12-03
 
 - Upgraded `src/bin/anime_world_kit.py` & `src/world_kit.rs` with 4 clean-room smooth-shaded Blender `.mesh` v2.00 + diffuse `.png` biome kits (`WORLD_KIT_THEMES`, `theme` arg validated via `sanitize_slug`):

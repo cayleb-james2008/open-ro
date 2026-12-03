@@ -85,12 +85,12 @@ export const BASELINE_MARKET_NICHES: MarketTasteNiche[] = [
     craft_bar:
       "Ship top-trending Roblox craft across ANY genre: instant under-10-second core verb right in front of SpawnLocation, sunlit stylized 3D worlds with clean silhouettes (never dark flat baseplates), non-overlapping HUDs, snappy TweenService juice, server-authoritative DataStore saving, and fresh twists.",
     games: [
-      { name: "Steal An Egg", universe_id: 10563114921, ccu: 963000, like_ratio: 92.4, sort: "top-trending", hook: "Viral raid/steal tycoon loop + rare mutations + timed base locks" },
-      { name: "Brookhaven RP", universe_id: 1686885941, ccu: 564000, like_ratio: 90.4, sort: "top-playing-now", hook: "Zero-friction town houses, vehicles, props & expressive roleplay" },
-      { name: "Throw Food For Animals", universe_id: 10688120401, ccu: 361000, like_ratio: 93.1, sort: "up-and-coming", hook: "Tactile physical throw verb + escalating giant evolutions" },
-      { name: "Blox Fruits", universe_id: 994732206, ccu: 312000, like_ratio: 93.4, sort: "top-playing-now", hook: "Multi-island progression + elemental ability mastery + sea boss raids" },
-      { name: "Dandy's World", universe_id: 5721456859, ccu: 206000, like_ratio: 95.1, sort: "fun-with-friends", hook: "Co-op floor extraction + stylized mascot roster + skill checks" },
-      { name: "RIVALS", universe_id: 6035872082, ccu: 175000, like_ratio: 94.9, sort: "top-playing-now", hook: "Sub-5-second 1v1/2v2 duel queues + crisp parry/hit feedback" },
+      { name: "Collection Tycoon", universe_id: 10563114921, ccu: 963000, like_ratio: 92.4, sort: "top-trending", hook: "Raid/collect tycoon loop + rare mutations + timed base locks" },
+      { name: "Town Roleplay Studio", universe_id: 1686885941, ccu: 564000, like_ratio: 90.4, sort: "top-playing-now", hook: "Zero-friction town houses, vehicles, props & expressive roleplay" },
+      { name: "Collection Feeder Tycoon", universe_id: 10688120401, ccu: 361000, like_ratio: 93.1, sort: "up-and-coming", hook: "Tactile physical throw verb + escalating giant evolutions" },
+      { name: "Action RPG", universe_id: 994732206, ccu: 312000, like_ratio: 93.4, sort: "top-playing-now", hook: "Multi-island progression + elemental ability mastery + sea boss raids" },
+      { name: "Co-op Raid", universe_id: 5721456859, ccu: 206000, like_ratio: 95.1, sort: "fun-with-friends", hook: "Co-op floor extraction + stylized companion roster + skill checks" },
+      { name: "Arena Combat", universe_id: 6035872082, ccu: 175000, like_ratio: 94.9, sort: "top-playing-now", hook: "Sub-5-second 1v1/2v2 duel queues + crisp parry/hit feedback" },
     ],
     gameplay_loop: [
       "First-10-second rule: spawn directly facing an interactive verb (starter pedestal, duel pad, stunt ramp, quest giver, or shared vehicle)",
@@ -148,15 +148,15 @@ export const BASELINE_MARKET_NICHES: MarketTasteNiche[] = [
   {
     id: "anime-rng-cards",
     template_id: "anime-card-battles-apex",
-    name: "Anime RNG & Cards",
-    tagline: "Weighted multi-tier gacha summons, foil variants, 4v4 synergy clash, weather storms & boss towers.",
+    name: "Creature Battler & Card RNG",
+    tagline: "Weighted multi-tier summons, foil variants, 4v4 synergy clash, weather storms & boss towers.",
     craft_bar:
-      "Sunlit vibrant anime floating archipelago with sculpted Torii Summon Shrine, translucent light beams, crisp non-overlapping 3:4 cel-shaded cards, and punchy 4v4 Chain Overdrive combat.",
+      "Sunlit floating archipelago with sculpted Summon Shrine, translucent light beams, crisp non-overlapping 3:4 stylized cards, and punchy 4v4 Chain Overdrive combat.",
     games: [
-      { name: "Anime Card Battles: Rebirth", universe_id: 10092619788, ccu: 84200, like_ratio: 94.6, sort: "top-revisited", hook: "Torii roll spectacle + 7-weather luck multipliers + 4v4 strategic card clashes" },
-      { name: "Fisch", universe_id: 5750914919, ccu: 91000, like_ratio: 92.1, sort: "top-playing-now", hook: "Tactile RNG rarity hunts paired with weather totems, mutation index, and social flexing" },
-      { name: "Sol's RNG", universe_id: 5361032378, ccu: 112400, like_ratio: 91.2, sort: "top-playing-now", hook: "High-drama aura reveal cutscenes, biome rarity boosts, and luck-stacking gauntlets" },
-      { name: "Anime Vanguards", universe_id: 6299805723, ccu: 95800, like_ratio: 93.8, sort: "top-trending", hook: "Trait rerolls + pity banner + mythic raid bosses" },
+      { name: "Creature Battler", universe_id: 10092619788, ccu: 84200, like_ratio: 94.6, sort: "top-revisited", hook: "Shrine roll spectacle + 7-weather luck multipliers + 4v4 strategic squad clashes" },
+      { name: "Coastal Luck Harvest", universe_id: 5750914919, ccu: 91000, like_ratio: 92.1, sort: "top-playing-now", hook: "Tactile RNG rarity hunts paired with weather totems, mutation index, and social flexing" },
+      { name: "Aura Reveal Gacha", universe_id: 5361032378, ccu: 112400, like_ratio: 91.2, sort: "top-playing-now", hook: "High-drama aura reveal cutscenes, biome rarity boosts, and luck-stacking gauntlets" },
+      { name: "Co-op Raid Summoner", universe_id: 6299805723, ccu: 95800, like_ratio: 93.8, sort: "top-trending", hook: "Trait rerolls + pity banner + mythic raid bosses" },
     ],
     gameplay_loop: [
       "5-second core loop: Roll at the Torii Shrine -> reveal foil rarity + trait -> auto-equip strongest 4-card squad -> clash bosses for Coins & Luck Potions",
@@ -209,19 +209,19 @@ export const BASELINE_MARKET_NICHES: MarketTasteNiche[] = [
       "Modal-aware HUD layering + instant pity/weather telemetry strip with crisp TweenService transitions",
     ],
     pitch_prompt:
-      "Build Untitled Anime Card Game: a sunlit floating-archipelago Anime RNG & Card Battler with a sculpted 3D Torii Summon Shrine, translucent summon beam, 6 weighted rarity tiers with 1/50 pity, Luck & Speed potions, 7 rotating weather biomes plus Fusion Weather Storms (Crimson Eclipse 5x Luck), 4v4 auto-battle with Chain Overdrive [SPACE] timing finisher, Living 3D Lead-Card Guardian Aura, and retry DataStore persistence.",
+      "Build a sunlit floating-archipelago Creature Battler & Card RNG game with a sculpted 3D Summon Shrine, translucent summon beam, 6 weighted rarity tiers with 1/50 pity, Luck & Speed potions, 7 rotating weather biomes plus Fusion Weather Storms (Crimson Eclipse 5x Luck), 4v4 auto-battle with Chain Overdrive [SPACE] timing finisher, Living 3D Lead-Card Guardian Aura, and retry DataStore persistence.",
   },
   {
     id: "viral-sim-tycoon",
     template_id: "viral-sim-tycoon-template",
-    name: "Viral Sim & Tycoon",
-    tagline: "Ultra-tactile collect-steal-upgrade loops with instant first-10-second dopamine and rebirth scaling.",
+    name: "Collection Tycoon",
+    tagline: "Ultra-tactile collect-raid-upgrade loops with instant first-10-second dopamine and rebirth scaling.",
     craft_bar:
-      "Bright toy-like stylized world with unmistakable 10-second base-income feedback, active physical steal/throw verb, juicy coin arcs, and zero empty click-and-wait baseplates.",
+      "Bright stylized world with unmistakable 10-second base-income feedback, active physical raid/throw verb, juicy coin arcs, and zero empty click-and-wait baseplates.",
     games: [
-      { name: "Steal An Egg", universe_id: 10563114921, ccu: 963000, like_ratio: 92.4, sort: "top-trending", hook: "Viral raid/steal base loop + rare egg mutations + base locks" },
-      { name: "Throw Food For Animals", universe_id: 10688120401, ccu: 361000, like_ratio: 93.1, sort: "up-and-coming", hook: "Instant physical throw feedback + giant pet evolution + feeding frenzy" },
-      { name: "Pet Simulator 99", universe_id: 3317771874, ccu: 142000, like_ratio: 94.0, sort: "top-revisited", hook: "Huge pet hatches + zone rebirths + player trading plaza" },
+      { name: "Collection Tycoon", universe_id: 10563114921, ccu: 963000, like_ratio: 92.4, sort: "top-trending", hook: "Raid/collect base loop + rare egg mutations + base locks" },
+      { name: "Toss & Evolve Simulator", universe_id: 10688120401, ccu: 361000, like_ratio: 93.1, sort: "up-and-coming", hook: "Instant physical throw feedback + giant pet evolution + feeding frenzy" },
+      { name: "Companion Hatch Plaza", universe_id: 3317771874, ccu: 142000, like_ratio: 94.0, sort: "top-revisited", hook: "Huge pet hatches + zone rebirths + player trading plaza" },
     ],
     gameplay_loop: [
       "First-10-second hook: spawn directly facing glowing starter pedestal + live floating $/sec ticker",
@@ -278,14 +278,14 @@ export const BASELINE_MARKET_NICHES: MarketTasteNiche[] = [
   },
   {
     id: "physics-crash-ragdoll",
-    name: "Physics Crash & Ragdoll",
-    tagline: "Destructible vehicles, exaggerated ragdoll stunts, and hilarious shareable multiplayer chaos.",
+    name: "Movement Obby & Physics Sandbox",
+    tagline: "Destructible courses, kinetic stunts, and shareable multiplayer physics challenges.",
     craft_bar:
       "Crisp sunlit stunt arena with spawn-facing mega ramp, breakable physics props, snappy slow-mo impact camera, and rock-solid 60Hz debris cleanup.",
     games: [
-      { name: "Hyper Realistic Ragdoll", universe_id: 10512883901, ccu: 149000, like_ratio: 90.8, sort: "top-trending", hook: "Tactile ragdoll physics playgrounds + stunt cannons + viral clips" },
-      { name: "BloxNG Crash Physics", universe_id: 10644912300, ccu: 56000, like_ratio: 91.5, sort: "up-and-coming", hook: "Deformable vehicle crashes + mega ramps + slow-motion replay" },
-      { name: "Natural Disaster Survival", universe_id: 65241, ccu: 48500, like_ratio: 93.2, sort: "top-revisited", hook: "60-second chaotic physics rounds + iconic destructible maps" },
+      { name: "Kinetic Ragdoll Sandbox", universe_id: 10512883901, ccu: 149000, like_ratio: 90.8, sort: "top-trending", hook: "Tactile ragdoll physics playgrounds + stunt cannons + highlight clips" },
+      { name: "Movement Obby", universe_id: 10644912300, ccu: 56000, like_ratio: 91.5, sort: "up-and-coming", hook: "Deformable vehicle crashes + mega ramps + slow-motion replay" },
+      { name: "Dynamic Hazard Survival", universe_id: 65241, ccu: 48500, like_ratio: 93.2, sort: "top-revisited", hook: "60-second chaotic physics rounds + destructible maps" },
     ],
     gameplay_loop: [
       "Under-5-second fun: spawn facing a giant launch ramp, cannon, and breakable brick tower",
@@ -347,9 +347,9 @@ export const BASELINE_MARKET_NICHES: MarketTasteNiche[] = [
     craft_bar:
       "Atmospheric sunlit-to-dusk wilderness journey anchored to one shared upgradable vehicle/raft with clear milestone checkpoints and dramatic day/night threat contrast.",
     games: [
-      { name: "100 Miles Down the River", universe_id: 10599221800, ccu: 72000, like_ratio: 92.7, sort: "up-and-coming", hook: "Co-op raft expedition + day/night river hazards + salvage upgrades" },
-      { name: "Dead Rails", universe_id: 7018190066, ccu: 138000, like_ratio: 94.3, sort: "top-playing-now", hook: "Armored train survival + town looting + class perks" },
-      { name: "99 Nights in the Forest", universe_id: 7326934954, ccu: 91000, like_ratio: 91.9, sort: "fun-with-friends", hook: "Campfire defense + escalating night threats + co-op revives" },
+      { name: "River Expedition", universe_id: 10599221800, ccu: 72000, like_ratio: 92.7, sort: "up-and-coming", hook: "Co-op raft expedition + day/night river hazards + salvage upgrades" },
+      { name: "Armored Convoy Run", universe_id: 7018190066, ccu: 138000, like_ratio: 94.3, sort: "top-playing-now", hook: "Armored train survival + town looting + class perks" },
+      { name: "Wilderness Camp Survival", universe_id: 7326934954, ccu: 91000, like_ratio: 91.9, sort: "fun-with-friends", hook: "Campfire defense + escalating night threats + co-op revives" },
     ],
     gameplay_loop: [
       "Day phase: steer the shared raft/train, stop at scenic outposts to scavenge fuel, scrap & relics",
@@ -406,14 +406,14 @@ export const BASELINE_MARKET_NICHES: MarketTasteNiche[] = [
   },
   {
     id: "horror-coop-mascot",
-    name: "Co-op Horror & Mascot",
-    tagline: "Stylized mascot-horror co-op floors with distinct character abilities, generators & chase tension.",
+    name: "Co-op Extraction",
+    tagline: "Stylized co-op extraction floors with distinct character abilities, objectives & chase tension.",
     craft_bar:
-      "Stylized high-contrast mascot horror with readable moody rim lighting (never pitch-black soup), fair audio-telegraphed chases, and snappy 2-minute elevator floor cycles.",
+      "Stylized high-contrast extraction floors with readable moody rim lighting (never pitch-black soup), fair audio-telegraphed chases, and snappy 2-minute elevator floor cycles.",
     games: [
-      { name: "Dandy's World", universe_id: 5721456859, ccu: 206000, like_ratio: 95.1, sort: "fun-with-friends", hook: "Co-op machine extraction + collectible mascot roster + floor scaling" },
-      { name: "DOORS", universe_id: 2440500124, ccu: 89000, like_ratio: 94.8, sort: "top-revisited", hook: "Audio-telegraphed entity encounters + room progression + revives" },
-      { name: "Piggy", universe_id: 1720936166, ccu: 44000, like_ratio: 92.0, sort: "top-revisited", hook: "Chapter story maps + asymmetric chase + trap skins" },
+      { name: "Co-op Floor Extraction", universe_id: 5721456859, ccu: 206000, like_ratio: 95.1, sort: "fun-with-friends", hook: "Co-op machine extraction + collectible companion roster + floor scaling" },
+      { name: "Doorway Hazard Survival", universe_id: 2440500124, ccu: 89000, like_ratio: 94.8, sort: "top-revisited", hook: "Audio-telegraphed entity encounters + room progression + revives" },
+      { name: "Asymmetric Chase Chapters", universe_id: 1720936166, ccu: 44000, like_ratio: 92.0, sort: "top-revisited", hook: "Chapter story maps + asymmetric chase + trap skins" },
     ],
     gameplay_loop: [
       "2-minute floor loop: exit elevator -> complete skill-check generators -> sprint back before elevator doors close",
@@ -470,14 +470,14 @@ export const BASELINE_MARKET_NICHES: MarketTasteNiche[] = [
   },
   {
     id: "tactical-arena-pvp",
-    name: "Tactical Arena PvP",
+    name: "Arena Combat",
     tagline: "Snappy 1v1 to 4v4 skill-based rounds with crisp hit feedback, loadouts, killstreaks & ranked ladders.",
     craft_bar:
       "Razor-sharp symmetrical sunlit arena with unambiguous team silhouettes, sub-5-second rematch tempo, server-validated hit/parry timing, and zero visual noise.",
     games: [
-      { name: "RIVALS", universe_id: 6035872082, ccu: 175000, like_ratio: 94.9, sort: "top-playing-now", hook: "Ultra-fast 1v1/2v2 duel queues + crisp weapon skins + ranked Elo" },
-      { name: "STAND OUT", universe_id: 10540998112, ccu: 35000, like_ratio: 91.4, sort: "up-and-coming", hook: "Stylized anime ability arena + clean parries + ranked queues" },
-      { name: "BedWars", universe_id: 2619619496, ccu: 62000, like_ratio: 91.8, sort: "top-revisited", hook: "Kit rotation + squad objective defense + battle pass" },
+      { name: "Arena Combat", universe_id: 6035872082, ccu: 175000, like_ratio: 94.9, sort: "top-playing-now", hook: "Ultra-fast 1v1/2v2 duel queues + crisp weapon skins + ranked Elo" },
+      { name: "Ability Clash Arena", universe_id: 10540998112, ccu: 35000, like_ratio: 91.4, sort: "up-and-coming", hook: "Stylized ability arena + clean parries + ranked queues" },
+      { name: "Squad Objective Wars", universe_id: 2619619496, ccu: 62000, like_ratio: 91.8, sort: "top-revisited", hook: "Kit rotation + squad objective defense + battle pass" },
     ],
     gameplay_loop: [
       "Walk onto a 1v1/2v2 Duel Pad -> instant teleport into symmetrical arena -> best-of-5 crisp rounds",
@@ -535,14 +535,14 @@ export const BASELINE_MARKET_NICHES: MarketTasteNiche[] = [
   {
     id: "anime-action-rpg-td",
     template_id: "anime-action-rpg-td-template",
-    name: "Anime Action RPG & TD",
-    tagline: "Progression islands, elemental fruit/ability mastery, wave defense & mythic boss raids.",
+    name: "Action RPG & Co-op Raid",
+    tagline: "Progression realms, elemental ability mastery, wave defense & mythic boss raids.",
     craft_bar:
-      "Vibrant multi-island anime adventure with crisp quest waypoints, responsive elemental combo abilities, hourly stock refresh anticipation, and co-op boss raid portals.",
+      "Vibrant multi-island adventure with crisp quest waypoints, responsive elemental combo abilities, hourly stock refresh anticipation, and co-op boss raid portals.",
     games: [
-      { name: "Blox Fruits", universe_id: 994732206, ccu: 312000, like_ratio: 93.4, sort: "top-playing-now", hook: "Island progression + rare ability fruits + sea boss raids" },
-      { name: "Anime Defenders", universe_id: 5836869368, ccu: 64000, like_ratio: 92.1, sort: "top-revisited", hook: "Unit banners + mythic evolutions + infinite wave mode" },
-      { name: "Fruit Battlegrounds", universe_id: 3457700596, ccu: 47000, like_ratio: 93.0, sort: "top-revisited", hook: "Spin ability rarities + high-impact combo arenas" },
+      { name: "Action RPG", universe_id: 994732206, ccu: 312000, like_ratio: 93.4, sort: "top-playing-now", hook: "Island progression + elemental mastery + sea boss raids" },
+      { name: "Co-op Raid", universe_id: 5836869368, ccu: 64000, like_ratio: 92.1, sort: "top-revisited", hook: "Unit banners + mythic evolutions + infinite wave mode" },
+      { name: "Elemental Arena", universe_id: 3457700596, ccu: 47000, like_ratio: 93.0, sort: "top-revisited", hook: "Spin ability rarities + high-impact combo arenas" },
     ],
     gameplay_loop: [
       "Accept island NPC quest -> clear elemental mobs/bosses with Z/X/C/V ability combos -> earn Level & Mastery XP",
@@ -604,9 +604,9 @@ export const BASELINE_MARKET_NICHES: MarketTasteNiche[] = [
     craft_bar:
       "Warm golden-hour cozy town & photography-grade runway plaza with zero-grind avatar expression, silky mobile-friendly wardrobe menus, and 4-minute social voting rounds.",
     games: [
-      { name: "Brookhaven RP", universe_id: 1686885941, ccu: 564000, like_ratio: 90.4, sort: "top-playing-now", hook: "Zero-friction town houses, vehicles, props & roleplay jobs" },
-      { name: "Dress to Impress", universe_id: 5203828273, ccu: 184000, like_ratio: 93.7, sort: "fun-with-friends", hook: "5-minute themed fashion runway + live podium voting + rank tiers" },
-      { name: "Berry Avenue", universe_id: 3179796787, ccu: 51000, like_ratio: 91.6, sort: "top-revisited", hook: "Modern house customization + school/cafe social props" },
+      { name: "Town Roleplay Studio", universe_id: 1686885941, ccu: 564000, like_ratio: 90.4, sort: "top-playing-now", hook: "Zero-friction town houses, vehicles, props & roleplay jobs" },
+      { name: "Runway Fashion Showcase", universe_id: 5203828273, ccu: 184000, like_ratio: 93.7, sort: "fun-with-friends", hook: "5-minute themed fashion runway + live podium voting + rank tiers" },
+      { name: "Neighborhood Town Sandbox", universe_id: 3179796787, ccu: 51000, like_ratio: 91.6, sort: "top-revisited", hook: "Modern house customization + cafe social props" },
     ],
     gameplay_loop: [
       "Zero-grind entry: spawn straight into a sunlit plaza with instant free outfit/prop/vehicle presets",

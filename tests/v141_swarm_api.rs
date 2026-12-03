@@ -112,14 +112,14 @@ fn swarm_default_full_game_has_standing_roles_and_disjoint_briefs() {
         .iter()
         .filter_map(|m| m["name"].as_str())
         .collect();
-    for role in ["director", "builder", "coder", "designer", "tester", "tycoon", "growth", "monitor"] {
+    for role in ["director", "architect", "sculptor", "artisan", "lookdev", "engineer", "juice", "economist", "critic", "monitor"] {
         assert!(names.contains(&role), "missing standing role {role}: {names:?}");
     }
     let briefs = board["briefs"].as_array().unwrap();
     assert!(briefs.len() >= 4, "full studio needs several briefs: {briefs:?}");
     for b in briefs {
         let owner = b["owner"].as_str().unwrap();
-        assert!(!matches!(owner, "director" | "tester" | "monitor"), "non-author owns brief: {b}");
+        assert!(!matches!(owner, "director" | "tester" | "critic" | "critic_2" | "monitor"), "non-author owns brief: {b}");
         let owns = b["owns"].as_array().unwrap();
         assert!(!owns.is_empty(), "brief must own something: {b}");
     }

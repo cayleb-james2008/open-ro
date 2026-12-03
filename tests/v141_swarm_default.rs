@@ -49,11 +49,22 @@ fn full_game_is_full_studio_with_watchdog() {
     let state = full();
     assert_eq!(state.plan.size, TaskSize::FullStudio);
     let roles: Vec<Role> = state.plan.roster.iter().map(|m| m.role).collect();
-    for expected in [Role::Director, Role::Builder, Role::Coder, Role::Designer, Role::Tester, Role::Tycoon, Role::Growth, Role::Monitor] {
+    for expected in [
+        Role::Director,
+        Role::Architect,
+        Role::Sculptor,
+        Role::Artisan,
+        Role::Lookdev,
+        Role::Engineer,
+        Role::Juice,
+        Role::Economist,
+        Role::Critic,
+        Role::Monitor,
+    ] {
         assert!(roles.contains(&expected), "missing {expected:?}");
     }
-    assert!(roles.iter().filter(|r| **r == Role::Tester).count() >= 2, "tester ~1 per 2-4 workers");
-    assert_eq!(state.plan.briefs.len(), 6);
+    assert!(roles.iter().filter(|r| **r == Role::Critic).count() >= 2, "critic ~1 per 2-4 workers");
+    assert_eq!(state.plan.briefs.len(), 7);
     assert!(state.plan.roster.iter().any(|m| m.name == "monitor" && m.state == MemberState::Sleeping));
 }
 
@@ -96,12 +107,12 @@ fn overlapping_ownership_is_rejected() {
 #[test]
 fn coordinator_and_non_authors_never_write() {
     let mut state = full();
-    for who in ["director", "tester", "tester_2", "monitor"] {
+    for who in ["director", "critic", "critic_2", "monitor"] {
         let err = apply_board_event(&mut state, BoardEvent::Write { member: who.into(), paths: vec!["src/server/Main.luau".into()] }).unwrap_err();
         assert!(matches!(err, SwarmError::ForbiddenWrite(_)), "{who} wrote a file");
     }
     assert!(state.plan.briefs.iter().all(|b| b.role.may_write_files() && b.owner != state.plan.director));
-    let err = apply_board_event(&mut state, BoardEvent::Write { member: "coder".into(), paths: vec!["src/server/Main.luau".into()] }).unwrap_err();
+    let err = apply_board_event(&mut state, BoardEvent::Write { member: "artisan".into(), paths: vec!["src/server/Main.luau".into()] }).unwrap_err();
     assert!(matches!(err, SwarmError::ForbiddenWrite(_)));
 }
 
@@ -166,27 +177,27 @@ fn bounce_limit_escalates_to_director() {
 fn monitor_wakes_stalled_member_once() {
     let mut state = full();
     let id = "t1".to_string();
-    apply_board_event(&mut state, BoardEvent::Claim { task_id: id.clone(), member: "builder".into() }).unwrap();
-    apply_board_event(&mut state, BoardEvent::SubmitForVerification { task_id: id.clone(), verifier: "tester".into() }).unwrap();
+    apply_board_event(&mut state, BoardEvent::Claim { task_id: id.clone(), member: "architect".into() }).unwrap();
+    apply_board_event(&mut state, BoardEvent::SubmitForVerification { task_id: id.clone(), verifier: "critic".into() }).unwrap();
     let wakes = monitor_tick(&mut state);
     assert_eq!(wakes.len(), 1);
     assert_eq!(wakes[0].author, "monitor");
-    assert!(wakes[0].mentions.contains(&"tester".to_string()));
+    assert!(wakes[0].mentions.contains(&"critic".to_string()));
     assert_eq!(state.tick, 1);
-    assert!(state.plan.roster.iter().any(|m| m.name == "tester" && m.state == MemberState::Active));
+    assert!(state.plan.roster.iter().any(|m| m.name == "critic" && m.state == MemberState::Active));
     assert!(monitor_tick(&mut state).is_empty());
 }
 
 #[test]
 fn idle_member_sleeps_then_wakes_on_mention() {
     let mut state = full();
-    let m = state.plan.roster.iter_mut().find(|m| m.name == "coder").unwrap();
+    let m = state.plan.roster.iter_mut().find(|m| m.name == "engineer").unwrap();
     m.state = MemberState::Sleeping;
     assert!(monitor_tick(&mut state).is_empty());
-    assert_eq!(state.plan.roster.iter().find(|m| m.name == "coder").unwrap().state, MemberState::Sleeping);
-    post_to_worker(&mut state, "monitor", "coder", "client card needs a diff update");
+    assert_eq!(state.plan.roster.iter().find(|m| m.name == "engineer").unwrap().state, MemberState::Sleeping);
+    post_to_worker(&mut state, "monitor", "engineer", "client card needs a diff update");
     monitor_tick(&mut state);
-    assert_eq!(state.plan.roster.iter().find(|m| m.name == "coder").unwrap().state, MemberState::Active);
+    assert_eq!(state.plan.roster.iter().find(|m| m.name == "engineer").unwrap().state, MemberState::Active);
 }
 
 #[test]
@@ -205,14 +216,14 @@ fn clean_dissolution_only_when_all_cards_verified() {
     let mut full_state = full();
     verify_all(&mut full_state);
     let s = dissolve_if_complete(&mut full_state).unwrap();
-    assert_eq!(s.brief_count, 6);
+    assert_eq!(s.brief_count, 7);
 }
 
 #[test]
 fn deterministic_sequence_is_reproducible_without_clock() {
     fn run() -> Value {
         let mut s = full();
-        apply_board_event(&mut s, BoardEvent::Claim { task_id: "t1".into(), member: "builder".into() }).unwrap();
+        apply_board_event(&mut s, BoardEvent::Claim { task_id: "t1".into(), member: "architect".into() }).unwrap();
         monitor_tick(&mut s);
         bounce_to_author(&mut s, "t1", "recheck").ok();
         monitor_tick(&mut s);
@@ -226,7 +237,7 @@ fn board_sequence_is_strictly_monotonic() {
     let mut state = full();
     let start = state.log.len();
     for i in 0..40 {
-        apply_board_event(&mut state, BoardEvent::Post { author: "builder".into(), text: format!("update {i}") }).unwrap();
+        apply_board_event(&mut state, BoardEvent::Post { author: "architect".into(), text: format!("update {i}") }).unwrap();
     }
     let seqs: Vec<u64> = state.log.iter().map(|p| p.seq).collect();
     for (i, seq) in seqs.iter().enumerate() {

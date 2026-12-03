@@ -42,8 +42,8 @@ pub use reference_blueprint::{
     generate_blueprint, validate_blueprint, write_blueprint, BLUEPRINT_REL, BLUEPRINT_SCHEMA,
 };
 
-const DEFAULT_QUALIFIERS: &str = "anime action battle scene dynamic pose";
-const DEFAULT_PROP_QUALIFIERS: &str = "weapon anime wiki prop reference";
+const DEFAULT_QUALIFIERS: &str = "stylized action battle scene dynamic pose";
+const DEFAULT_PROP_QUALIFIERS: &str = "weapon stylized wiki prop reference";
 const MAX_CANDIDATES: usize = 12;
 const MAX_CANDIDATE_BYTES: usize = 10 * 1024 * 1024;
 
@@ -835,7 +835,7 @@ pub fn search(root: &Path, body: &Value) -> R<Value> {
     match ref_kind {
         ReferenceKind::Character => {
             if character.is_empty() || show.is_empty() {
-                return bad("Send both 'character' and 'show' (e.g. {\"character\":\"Naruto Uzumaki\",\"show\":\"Naruto Shippuden\"}).");
+                return bad("Send both 'character' and 'show' (e.g. {\"character\":\"Sunlit Knight\",\"show\":\"Celestial Vanguard\"}).");
             }
         }
         ReferenceKind::Prop => {
@@ -1101,32 +1101,32 @@ mod tests {
     #[test]
     fn ranks_action_scenes_above_standing_character_sheets() {
         let sheet = RawCandidate {
-            image_url: "https://example.com/naruto-character-sheet.png".into(),
-            source_url: "https://wiki.example.com/naruto".into(),
-            title: "Naruto official character sheet standing pose".into(),
+            image_url: "https://example.com/knight-character-sheet.png".into(),
+            source_url: "https://wiki.example.com/knight".into(),
+            title: "Sunlit Knight official character sheet standing pose".into(),
             width: 800,
             height: 1200,
             local_file: None,
         };
         let cutout = RawCandidate {
-            image_url: "https://pngwing.com/naruto-render.png".into(),
+            image_url: "https://pngwing.com/knight-render.png".into(),
             source_url: "https://pngwing.com/123".into(),
-            title: "Naruto transparent png render".into(),
+            title: "Sunlit Knight transparent png render".into(),
             width: 350,
             height: 900,
             local_file: None,
         };
         let action = RawCandidate {
-            image_url: "https://cdn.example.com/naruto-rasengan-battle.jpg".into(),
-            source_url: "https://anime.example.com/ep476".into(),
-            title: "Naruto Shippuden dynamic battle action scene sakuga frame".into(),
+            image_url: "https://cdn.example.com/knight-starburst-battle.jpg".into(),
+            source_url: "https://studio.example.com/ep476".into(),
+            title: "Celestial Vanguard dynamic battle action scene sakuga frame".into(),
             width: 1280,
             height: 720,
             local_file: None,
         };
         let ranked = rank_candidates(vec![sheet, cutout, action]);
         assert!(ranked[0].rejected_reason.is_none());
-        assert!(ranked[0].raw.image_url.contains("rasengan-battle"));
+        assert!(ranked[0].raw.image_url.contains("starburst-battle"));
         assert!(ranked[1].rejected_reason.is_some());
         assert!(ranked[2].rejected_reason.is_some());
     }
@@ -1134,12 +1134,12 @@ mod tests {
     #[test]
     fn parses_bing_html_and_stops_on_captcha() {
         let html = r#"
-            <a class="iusc" m="{&quot;murl&quot;:&quot;https://cdn.example/goku-battle.png&quot;,&quot;purl&quot;:&quot;https://anime.example/ep&quot;,&quot;t&quot;:&quot;Goku dynamic battle action scene&quot;,&quot;w&quot;:1280,&quot;h&quot;:720}"></a>
-            <a class="iusc" m="{&quot;murl&quot;:&quot;https://wiki.example/sheet.png&quot;,&quot;purl&quot;:&quot;https://wiki.example/goku&quot;,&quot;t&quot;:&quot;Goku official character sheet&quot;,&quot;w&quot;:600,&quot;h&quot;:1200}"></a>
+            <a class="iusc" m="{&quot;murl&quot;:&quot;https://cdn.example/warden-battle.png&quot;,&quot;purl&quot;:&quot;https://studio.example/ep&quot;,&quot;t&quot;:&quot;Solar Warden dynamic battle action scene&quot;,&quot;w&quot;:1280,&quot;h&quot;:720}"></a>
+            <a class="iusc" m="{&quot;murl&quot;:&quot;https://wiki.example/sheet.png&quot;,&quot;purl&quot;:&quot;https://wiki.example/warden&quot;,&quot;t&quot;:&quot;Solar Warden official character sheet&quot;,&quot;w&quot;:600,&quot;h&quot;:1200}"></a>
         "#;
         let parsed = parse_http_image_candidates(html, 8).unwrap();
         assert_eq!(parsed.len(), 2);
-        assert_eq!(parsed[0].image_url, "https://cdn.example/goku-battle.png");
+        assert_eq!(parsed[0].image_url, "https://cdn.example/warden-battle.png");
         assert_eq!(parsed[0].width, 1280);
 
         let captcha_html = "<html><body>Please verify you are human to continue</body></html>";
@@ -1149,9 +1149,9 @@ mod tests {
     #[test]
     fn ranks_isolated_prop_refs_above_action_scenes_and_watermarks() {
         let action_scene = RawCandidate {
-            image_url: "https://anime.example/ep12-battle-screenshot.jpg".into(),
-            source_url: "https://anime.example/ep12".into(),
-            title: "Sasuke battle scene episode screenshot sakuga clash".into(),
+            image_url: "https://studio.example/ep12-battle-screenshot.jpg".into(),
+            source_url: "https://studio.example/ep12".into(),
+            title: "Rival battle scene episode screenshot sakuga clash".into(),
             width: 1280,
             height: 720,
             local_file: None,
@@ -1167,15 +1167,15 @@ mod tests {
         let low_res = RawCandidate {
             image_url: "https://wiki.example/tiny-sword.png".into(),
             source_url: "https://fandom.com/wiki/Sword".into(),
-            title: "Kusanagi sword wiki weapon render".into(),
+            title: "Astral sword wiki weapon render".into(),
             width: 120,
             height: 120,
             local_file: None,
         };
         let wiki_prop = RawCandidate {
-            image_url: "https://static.wikia.nocookie.net/naruto/images/kusanagi-render.png".into(),
-            source_url: "https://naruto.fandom.com/wiki/Sword_of_Kusanagi".into(),
-            title: "Sword of Kusanagi isolated weapon prop reference sheet blade hilt scabbard".into(),
+            image_url: "https://static.wikia.nocookie.net/vanguard/images/astral-blade-render.png".into(),
+            source_url: "https://vanguard.fandom.com/wiki/Astral_Blade".into(),
+            title: "Astral Blade isolated weapon prop reference sheet blade hilt scabbard".into(),
             width: 1100,
             height: 360,
             local_file: None,
@@ -1186,7 +1186,7 @@ mod tests {
             ReferenceKind::Prop,
         );
         assert!(ranked[0].rejected_reason.is_none());
-        assert!(ranked[0].raw.image_url.contains("kusanagi-render"));
+        assert!(ranked[0].raw.image_url.contains("astral-blade-render"));
         assert!(ranked[0].score > ranked[1].score);
         // Watermarked and low-res candidates must be rejected
         assert!(ranked.iter().any(|c| c.raw.image_url.contains("shutterstock") && c.rejected_reason.is_some()));

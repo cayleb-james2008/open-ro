@@ -357,16 +357,16 @@ fn market_taste_live_explore_refresh_niche_classifier_cache_and_prompt() {
         ("Throw Food For Animals", "Simulation", "viral-sim-tycoon"),
         ("Brookhaven RP", "Roleplay & Avatar Sim", "social-rp-fashion"),
         ("Dress To Impress", "Roleplay & Avatar Sim", "social-rp-fashion"),
-        ("Dandy's World [1.0]", "Survival", "horror-coop-mascot"),
+        ("Monster Extraction Nightmare", "Survival", "horror-coop-mascot"),
         ("Hyper Realistic Ragdoll", "Simulation", "physics-crash-ragdoll"),
-        ("BloxNG Crash Physics", "Sports & Racing", "physics-crash-ragdoll"),
-        ("100 Miles Down the River", "Survival", "survival-expedition"),
+        ("Crash Physics Arena", "Sports & Racing", "physics-crash-ragdoll"),
+        ("Wilderness Raft Expedition", "Survival", "survival-expedition"),
         ("99 Nights in the Forest", "Survival", "survival-expedition"),
-        ("RIVALS", "Shooter", "tactical-arena-pvp"),
-        ("STAND OUT", "Action", "tactical-arena-pvp"),
-        ("Blox Fruits", "RPG", "anime-action-rpg-td"),
-        ("Anime Card Battles: Rebirth", "Simulation", "anime-rng-cards"),
-        ("Fisch", "Simulation", "anime-rng-cards"),
+        ("Tactical Arena PvP", "Shooter", "tactical-arena-pvp"),
+        ("Combat Duel Arena", "Action", "tactical-arena-pvp"),
+        ("Katana Raid RPG", "RPG", "anime-action-rpg-td"),
+        ("Card Summon Rebirth", "Simulation", "anime-rng-cards"),
+        ("Aura Luck Roll", "Simulation", "anime-rng-cards"),
     ];
     for (title, genre, expected) in cases {
         assert_eq!(
@@ -475,7 +475,7 @@ fn market_taste_live_explore_refresh_niche_classifier_cache_and_prompt() {
     assert_eq!(baseline_snap["active_niche"], "top-trending");
     assert_eq!(baseline_snap["niches"].as_array().unwrap().len(), 9);
     assert_eq!(baseline_snap["niches"][0]["id"], "top-trending");
-    assert_eq!(baseline_snap["niche"]["top_games"][0]["name"], "Steal An Egg");
+    assert_eq!(baseline_snap["niche"]["top_games"][0]["name"], "Collection Tycoon Benchmark");
 
     // Refresh against mock loopback Explore API
     let url = format!("http://{addr}/explore-api/v1/get-sorts?sessionId=test");
@@ -534,8 +534,8 @@ fn market_taste_live_explore_refresh_niche_classifier_cache_and_prompt() {
 
     // Standalone prompt_section helper works cleanly too
     let standalone_prompt = prompt_section(Some("physics-crash-ragdoll"));
-    assert!(standalone_prompt.contains("Hyper Realistic Ragdoll"));
-    assert!(standalone_prompt.contains("BloxNG Crash Physics"));
+    assert!(standalone_prompt.contains("Physics, Crash & Ragdoll Playgrounds"));
+    assert!(standalone_prompt.contains("STUNT CHAIN MULTIPLIER"));
 
     let _ = std::fs::remove_dir_all(&tmp);
 }

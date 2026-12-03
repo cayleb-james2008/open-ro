@@ -12,7 +12,7 @@ fn director_loads_quality_skills_before_asset_or_ui_work() {
     assert!(ROLE_RULES.contains("hero-forge-quality"), "Director must discover the hero forge bar");
     assert!(ROLE_RULES.contains("polished-hud"), "Director must discover the HUD bar");
     let coordinator_start = ROLE_RULES
-        .find("\"coordinator\" => concat!")
+        .find("\"coordinator\" | \"director\" => concat!")
         .expect("coordinator role must exist");
     let coordinator = &ROLE_RULES[coordinator_start..];
     let position = coordinator

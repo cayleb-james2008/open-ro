@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fmt;
 
-pub const DEFAULT_PACK_ID: &str = "arcade-punch";
+pub const DEFAULT_PACK_ID: &str = "kalos-prime";
 pub const SELECTABLE_AXES: [&str; 5] = ["ui", "ux", "animation", "model3d", "map"];
 pub const ALL_AXES: [&str; 7] = [
     "ui",
@@ -27,8 +27,16 @@ pub const ALL_AXES: [&str; 7] = [
 ];
 pub const RESOLVER_VERSION: &str = "openro-taste-packs/1.0.0";
 
-const ARCADE_PUNCH_PACK_JSON: &str = include_str!("../taste-packs/arcade-punch/pack.json");
-const EMBEDDED_PACKS: [(&str, &str); 1] = [(DEFAULT_PACK_ID, ARCADE_PUNCH_PACK_JSON)];
+const KALOS_PRIME_PACK_JSON: &str = include_str!("../taste-packs/kalos-prime/pack.json");
+const EMBEDDED_PACKS: [(&str, &str); 1] = [(DEFAULT_PACK_ID, KALOS_PRIME_PACK_JSON)];
+
+fn canonical_pack_id(id: &str) -> &str {
+    if id.eq_ignore_ascii_case("arcade-punch") {
+        DEFAULT_PACK_ID
+    } else {
+        id
+    }
+}
 
 /// Canonical SHA-256 of a pack: all fields except sha256, serialized as compact
 /// JSON with sorted keys (serde_json Value uses a Map of sorted keys).
@@ -138,11 +146,12 @@ pub fn builtin_pack_ids() -> &'static [&'static str] {
 }
 
 pub fn builtin_pack(id: &str) -> Option<Pack> {
+    let target = canonical_pack_id(id);
     EMBEDDED_PACKS
         .iter()
-        .find(|(embedded_id, _)| *embedded_id == id)
+        .find(|(embedded_id, _)| *embedded_id == target)
         .and_then(|(_, text)| Pack::parse(text).ok())
-        .filter(|pack| pack.id() == id)
+        .filter(|pack| pack.id() == target)
 }
 
 pub fn builtin_packs() -> Vec<Pack> {
@@ -218,7 +227,7 @@ impl Selection {
                 .as_str()
                 .ok_or_else(|| format!("selection.{axis} must be a pack id string"))?;
             if !id.is_empty() {
-                set_axis(&mut selection, axis, id);
+                set_axis(&mut selection, axis, canonical_pack_id(id));
             }
         }
         Ok(selection)

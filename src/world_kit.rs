@@ -1,9 +1,10 @@
-//! OpenRO v1.56.0 Stylized Anime World Kit, Hair & Face Decal Generators.
+//! OpenRO v2.0.0 Olympus World Kit, Sculpted Architecture, Hair & Face Decal Generators.
 //!
-//! - `world_kit_generate`: invokes headless Blender 5.x (`anime_world_kit.py`)
+//! - `world_kit_generate`: invokes headless Blender 5.x (`olympus_world_kit.py`)
 //!   to build clean-room, UV-mapped Roblox FileMesh v2.00 (`.mesh`) +
-//!   cel-shaded diffuse (`.png`) packs into `assets/meshes/`.
-//! - `anime_face_generate`: pure-Rust `512x512` cel-shaded expressive anime
+//!   paired PBR maps (`_albedo.png`, `_normal.png`, `_roughness.png`) and diffuse
+//!   (`.png`) packs into `assets/meshes/`.
+//! - `anime_face_generate`: pure-Rust `512x512` cel-shaded expressive character
 //!   face decal generator writing transparent RGBA PNGs into `art/ui/faces/`.
 
 use crate::opencloud::safe_rel;
@@ -12,71 +13,110 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-pub const ANIME_WORLD_KIT_SCRIPT: &str = include_str!("bin/anime_world_kit.py");
+pub const OLYMPUS_WORLD_KIT_SCRIPT: &str = include_str!("bin/olympus_world_kit.py");
+pub const DEFAULT_REALM_PRESET: &str = "olympus";
 
 pub const WORLD_KIT_THEMES: &[&str] = &[
-    "sakura_sanctum",
-    "vault_raid",
-    "corsair_harbor",
-    "neon_ward",
+    "olympus",
+    "aegean",
+    "helios",
+    "tartarus",
+    "arcadia",
+    "aether",
 ];
 
-pub const WORLD_KIT_ASSETS: &[&str] = &[
-    "village_house_timber",
-    "grand_shrine_tower",
-    "arched_village_bridge",
-    "cliff_backdrop_segment",
-    "layered_sakura_tree",
-    "layered_pine_tree",
-    "ornate_summon_shrine",
-    "village_lantern_post",
-    "crate_prop_cluster",
-    "courtyard_planter_bed",
-    "hair_spiky_shonen",
-    "hair_swept_rival",
-    "hair_ronin_tail",
+pub const OLYMPUS_ASSETS: &[&str] = &[
+    "olympus_sanctum_hall",
+    "olympus_marble_colonnade",
+    "olympus_arched_bridge",
+    "olympus_craggy_cliff",
+    "olympus_cypress_cluster",
+    "olympus_olive_tree",
+    "olympus_summon_altar",
+    "olympus_brazier_post",
+    "olympus_amphora_cluster",
+    "olympus_terrace_planter",
+    "olympus_hero_crown_crest",
+    "olympus_hero_swept_lock",
+    "olympus_hero_laurel_braid",
 ];
 
-pub const VAULT_RAID_ASSETS: &[&str] = &[
-    "vault_obsidian_door",
-    "vault_relic_pedestal",
-    "vault_laser_arch",
-    "vault_bunker_wall",
-    "vault_gold_chest",
-    "vault_extract_beacon",
-    "vault_neon_pillar",
-    "vault_tactical_crates",
+pub const AEGEAN_ASSETS: &[&str] = &[
+    "aegean_timber_pier",
+    "aegean_harbor_villa",
+    "aegean_watchtower",
+    "aegean_sea_cliff",
+    "aegean_palm_groves",
+    "aegean_trireme_prow",
+    "aegean_harbor_lantern",
+    "aegean_cargo_barrels",
 ];
 
-pub const CORSAIR_HARBOR_ASSETS: &[&str] = &[
-    "harbor_timber_pier",
-    "harbor_tavern_house",
-    "harbor_cannon_tower",
-    "harbor_sea_cliff",
-    "harbor_palm_cluster",
-    "harbor_galleon_bow",
-    "harbor_lantern_post",
-    "harbor_barrel_stack",
+pub const HELIOS_ASSETS: &[&str] = &[
+    "helios_citadel_tower",
+    "helios_sun_archway",
+    "helios_astral_kiosk",
+    "helios_skywalk_span",
+    "helios_torch_pylon",
+    "helios_brass_orrery",
+    "helios_court_planter",
+    "helios_basalt_cliff",
 ];
 
-pub const NEON_WARD_ASSETS: &[&str] = &[
-    "neon_shophouse_tower",
-    "neon_archway_gate",
-    "neon_holo_kiosk",
-    "neon_skywalk_bridge",
-    "neon_streetlamp",
-    "neon_rooftop_vents",
-    "neon_cyber_planter",
-    "neon_cliff_wall",
+pub const TARTARUS_ASSETS: &[&str] = &[
+    "tartarus_obsidian_gate",
+    "tartarus_relic_plinth",
+    "tartarus_ward_arch",
+    "tartarus_bastion_wall",
+    "tartarus_gilded_coffer",
+    "tartarus_soul_beacon",
+    "tartarus_rune_pillar",
+    "tartarus_iron_crates",
+];
+
+pub const ARCADIA_ASSETS: &[&str] = &[
+    "arcadia_ruined_arch",
+    "arcadia_mossy_pavilion",
+    "arcadia_vine_oak",
+    "arcadia_waterfall_cliff",
+    "arcadia_stone_bridge",
+    "arcadia_waystone_obelisk",
+    "arcadia_flower_planter",
+    "arcadia_shepherd_lantern",
+];
+
+pub const AETHER_ASSETS: &[&str] = &[
+    "aether_sky_spires",
+    "aether_celestial_gate",
+    "aether_floating_dais",
+    "aether_star_bridge",
+    "aether_crystal_pillar",
+    "aether_cloud_cliff",
+    "aether_astrarium_orb",
+    "aether_lumina_brazier",
 ];
 
 pub fn theme_assets(theme: &str) -> Option<&'static [&'static str]> {
     match theme {
-        "sakura_sanctum" => Some(WORLD_KIT_ASSETS),
-        "vault_raid" => Some(VAULT_RAID_ASSETS),
-        "corsair_harbor" => Some(CORSAIR_HARBOR_ASSETS),
-        "neon_ward" => Some(NEON_WARD_ASSETS),
+        "olympus" => Some(OLYMPUS_ASSETS),
+        "aegean" => Some(AEGEAN_ASSETS),
+        "helios" => Some(HELIOS_ASSETS),
+        "tartarus" => Some(TARTARUS_ASSETS),
+        "arcadia" => Some(ARCADIA_ASSETS),
+        "aether" => Some(AETHER_ASSETS),
         _ => None,
+    }
+}
+
+pub fn realm_display_name(theme: &str) -> &'static str {
+    match theme {
+        "olympus" => "Sunlit Sanctuary",
+        "aegean" => "Coastal Harbor",
+        "helios" => "Twilight Metropolis",
+        "tartarus" => "Obsidian Vault",
+        "arcadia" => "Highland Valley",
+        "aether" => "Sky Citadel",
+        _ => "Sunlit Sanctuary",
     }
 }
 
@@ -157,9 +197,9 @@ pub fn world_kit_generate(project_dir: &Path, args: &Value) -> Result<Value, Str
             }
             clean
         }
-        None => "sakura_sanctum".to_string(),
+        None => DEFAULT_REALM_PRESET.to_string(),
     };
-    let default_assets = theme_assets(&theme).unwrap_or(WORLD_KIT_ASSETS);
+    let default_assets = theme_assets(&theme).unwrap_or(OLYMPUS_ASSETS);
 
     let mut requested: Vec<String> = Vec::new();
     if let Some(arr) = args.get("assets").and_then(Value::as_array) {
@@ -182,8 +222,8 @@ pub fn world_kit_generate(project_dir: &Path, args: &Value) -> Result<Value, Str
 
     let scratch = crate::config::scratch_root();
     let _ = std::fs::create_dir_all(&scratch);
-    let script_path = scratch.join(format!("openro_world_kit_{}.py", std::process::id()));
-    std::fs::write(&script_path, ANIME_WORLD_KIT_SCRIPT)
+    let script_path = scratch.join(format!("olympus_world_kit_{}.py", std::process::id()));
+    std::fs::write(&script_path, OLYMPUS_WORLD_KIT_SCRIPT)
         .map_err(|e| format!("write world_kit script: {e}"))?;
 
     let mut cmd = Command::new(&blender);
@@ -210,7 +250,7 @@ pub fn world_kit_generate(project_dir: &Path, args: &Value) -> Result<Value, Str
         let stderr = String::from_utf8_lossy(&output.stderr);
         let stdout = String::from_utf8_lossy(&output.stdout);
         return Err(format!(
-            "anime_world_kit.py failed (exit {:?}): {} {}",
+            "olympus_world_kit.py failed (exit {:?}): {} {}",
             output.status.code(),
             stdout.trim(),
             stderr.trim()
@@ -229,10 +269,10 @@ pub fn world_kit_generate(project_dir: &Path, args: &Value) -> Result<Value, Str
                 None
             }
         })
-        .ok_or_else(|| format!("anime_world_kit.py emitted no JSON payload: {stdout}"))?;
+        .ok_or_else(|| format!("olympus_world_kit.py emitted no JSON payload: {stdout}"))?;
 
     if parsed.get("ok").and_then(Value::as_bool) != Some(true) {
-        return Err(format!("anime_world_kit.py returned failure: {parsed}"));
+        return Err(format!("olympus_world_kit.py returned failure: {parsed}"));
     }
 
     let expected: Vec<String> = if requested.is_empty() {
@@ -241,30 +281,60 @@ pub fn world_kit_generate(project_dir: &Path, args: &Value) -> Result<Value, Str
         requested
     };
     let mut verified_files = Vec::new();
+    let rel_prefix = rel_out.trim_end_matches('/');
+    let validate_png = |file_path: &Path| -> Result<(), String> {
+        let png_bytes = std::fs::read(file_path)
+            .map_err(|e| format!("missing generated texture {}: {e}", file_path.display()))?;
+        if !png_bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+            return Err(format!("{} invalid PNG header", file_path.display()));
+        }
+        Ok(())
+    };
     for name in &expected {
         let mesh_file = out_abs.join(format!("{name}.mesh"));
-        let png_file = out_abs.join(format!("{name}.png"));
         let mesh_bytes = std::fs::read(&mesh_file)
             .map_err(|e| format!("missing generated mesh {}: {e}", mesh_file.display()))?;
         if !mesh_bytes.starts_with(b"version 2.00\n") {
             return Err(format!("{} missing Roblox version 2.00 header", mesh_file.display()));
         }
-        let png_bytes = std::fs::read(&png_file)
-            .map_err(|e| format!("missing generated texture {}: {e}", png_file.display()))?;
-        if !png_bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-            return Err(format!("{} invalid PNG header", png_file.display()));
+        verified_files.push(format!("{rel_prefix}/{name}.mesh"));
+        for suffix in [".png", "_albedo.png", "_normal.png", "_roughness.png"] {
+            let tex_file = out_abs.join(format!("{name}{suffix}"));
+            validate_png(&tex_file)?;
+            verified_files.push(format!("{rel_prefix}/{name}{suffix}"));
         }
-        verified_files.push(format!("{rel_out}/{name}.mesh"));
-        verified_files.push(format!("{rel_out}/{name}.png"));
+    }
+
+    let mut enriched_assets = parsed
+        .get("assets")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    for entry in &mut enriched_assets {
+        if let Some(obj) = entry.as_object_mut() {
+            let name = obj
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            if !name.is_empty() {
+                obj.insert("mesh_path".into(), json!(format!("{rel_prefix}/{name}.mesh")));
+                obj.insert("texture_path".into(), json!(format!("{rel_prefix}/{name}.png")));
+                obj.insert("albedo_path".into(), json!(format!("{rel_prefix}/{name}_albedo.png")));
+                obj.insert("normal_path".into(), json!(format!("{rel_prefix}/{name}_normal.png")));
+                obj.insert("roughness_path".into(), json!(format!("{rel_prefix}/{name}_roughness.png")));
+            }
+        }
     }
 
     Ok(json!({
         "ok": true,
         "theme": theme,
+        "display_name": realm_display_name(&theme),
         "out_dir": rel_out,
         "count": expected.len(),
         "elapsed_ms": parsed.get("elapsed_ms").cloned().unwrap_or(json!(0)),
-        "assets": parsed.get("assets").cloned().unwrap_or(json!([])),
+        "assets": enriched_assets,
         "files": verified_files,
     }))
 }
@@ -508,12 +578,12 @@ mod tests {
 
         let out = anime_face_generate(
             &root,
-            &json!({ "name": "shonen_hero", "style": "hero_determined", "eye_color": "#2A94F6" }),
+            &json!({ "name": "olympus_hero", "style": "hero_determined", "eye_color": "#2A94F6" }),
         )
         .expect("face generation succeeds");
         assert_eq!(out["ok"], json!(true));
-        assert_eq!(out["path"], json!("art/ui/faces/shonen_hero.png"));
-        let bytes = std::fs::read(root.join("art/ui/faces/shonen_hero.png")).unwrap();
+        assert_eq!(out["path"], json!("art/ui/faces/olympus_hero.png"));
+        let bytes = std::fs::read(root.join("art/ui/faces/olympus_hero.png")).unwrap();
         let (w, h, px) = crate::png_io::decode_rgba(&bytes).unwrap();
         assert_eq!((w, h), (512, 512));
         let opaque = px.iter().filter(|p| p[3] > 200).count();
@@ -522,24 +592,34 @@ mod tests {
     }
 
     #[test]
-    fn world_kit_generate_builds_requested_blender_mesh_v2_and_png() {
+    fn world_kit_generate_builds_requested_blender_mesh_v2_and_pbr_maps() {
         let root = std::env::temp_dir().join(format!("openro-wkit-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
 
         let out = world_kit_generate(
             &root,
-            &json!({ "assets": ["village_lantern_post", "courtyard_planter_bed", "hair_spiky_shonen"], "tex_size": 256 }),
+            &json!({
+                "theme": "olympus",
+                "assets": ["olympus_brazier_post", "olympus_terrace_planter", "olympus_hero_crown_crest"],
+                "tex_size": 256
+            }),
         )
         .expect("world kit generates cleanly");
         assert_eq!(out["ok"], json!(true));
         assert_eq!(out["count"], json!(3));
-        assert!(root.join("assets/meshes/village_lantern_post.mesh").is_file());
-        assert!(root.join("assets/meshes/village_lantern_post.png").is_file());
-        assert!(root.join("assets/meshes/courtyard_planter_bed.mesh").is_file());
-        assert!(root.join("assets/meshes/courtyard_planter_bed.png").is_file());
-        assert!(root.join("assets/meshes/hair_spiky_shonen.mesh").is_file());
-        assert!(root.join("assets/meshes/hair_spiky_shonen.png").is_file());
+        assert_eq!(out["display_name"], json!("Sunlit Sanctuary"));
+        for name in ["olympus_brazier_post", "olympus_terrace_planter", "olympus_hero_crown_crest"] {
+            assert!(root.join(format!("assets/meshes/{name}.mesh")).is_file());
+            assert!(root.join(format!("assets/meshes/{name}.png")).is_file());
+            assert!(root.join(format!("assets/meshes/{name}_albedo.png")).is_file());
+            assert!(root.join(format!("assets/meshes/{name}_normal.png")).is_file());
+            assert!(root.join(format!("assets/meshes/{name}_roughness.png")).is_file());
+        }
+        let assets = out["assets"].as_array().unwrap();
+        assert_eq!(assets[0]["albedo_path"], json!("assets/meshes/olympus_brazier_post_albedo.png"));
+        assert_eq!(assets[0]["normal_path"], json!("assets/meshes/olympus_brazier_post_normal.png"));
+        assert_eq!(assets[0]["roughness_path"], json!("assets/meshes/olympus_brazier_post_roughness.png"));
         let _ = std::fs::remove_dir_all(&root);
     }
 }

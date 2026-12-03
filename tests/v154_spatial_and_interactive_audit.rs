@@ -827,20 +827,20 @@ hum.Parent = npc
 
 #[test]
 fn swarm_intake_and_quality_skills_enforce_v154_hardening_standards() {
-    assert!(is_tower_defense_prompt("Make an Anime Crusaders X tower defense game"));
+    assert!(is_tower_defense_prompt("Make a hero summon tower defense game"));
     let qs = build_clarifying_questions("Make a tower defense anime summon game");
     assert_eq!(qs.len(), 4);
-    assert!(qs[1].options.iter().any(|o| o.id == "acx_tower_defense"));
+    assert!(qs[1].options.iter().any(|o| o.id == "wave_defense_sanctuary"));
 
-    let plan = plan_from_chat("Make an Anime Crusaders X tower defense game");
-    assert!(plan.briefs[0].done_criteria.contains("CreateHumanoidModelFromDescription"));
-    assert!(plan.briefs[0].done_criteria.contains("WorldPlacement"));
-    assert!(plan.briefs[1].done_criteria.contains("Shared/UiKit.luau"));
+    let plan = plan_from_chat("Make a hero summon tower defense game");
+    assert!(plan.briefs[1].done_criteria.contains("CreateHumanoidModelFromDescription"));
+    assert!(plan.briefs[1].done_criteria.contains("WorldPlacement"));
+    assert!(plan.briefs[2].done_criteria.contains("Shared/UiKit.luau"));
 
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("skills/openro-quality");
-    let anime = std::fs::read_to_string(root.join("anime-craft-bar/SKILL.md")).unwrap();
-    assert!(anime.contains("CreateHumanoidModelFromDescription"));
-    assert!(!anime.to_ascii_lowercase().contains("anime crusaders"));
+    let craft = std::fs::read_to_string(root.join("olympus-craft-bar/SKILL.md")).unwrap();
+    assert!(craft.contains("CreateHumanoidModelFromDescription"));
+    assert!(!craft.to_ascii_lowercase().contains("anime crusaders"));
 
     let hud = std::fs::read_to_string(root.join("polished-hud/SKILL.md")).unwrap();
     assert!(hud.contains("Shared/UiKit.luau"));
@@ -850,9 +850,9 @@ fn swarm_intake_and_quality_skills_enforce_v154_hardening_standards() {
     assert!(sim.contains("CreateHumanoidModelFromDescription"));
     assert!(sim.contains("Safe Lobby Hub"));
 
-    let acx = std::fs::read_to_string(root.join("acx-monetization-and-pages/SKILL.md")).unwrap();
-    assert!(acx.contains("WorldPlacement.SnapToGround"));
-    assert!(acx.contains("ModalManager"));
+    let hermes = std::fs::read_to_string(root.join("hermes-monetization-and-pages/SKILL.md")).unwrap();
+    assert!(hermes.contains("ProcessReceipt"));
+    assert!(hermes.contains("ModalManager"));
 
     let world = std::fs::read_to_string(root.join("world-craft-bar/SKILL.md")).unwrap();
     assert!(world.contains("WorldPlacement.SnapToGround"));

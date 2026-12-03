@@ -7709,6 +7709,12 @@ fn try_route_project_v156_prove_and_kit(
         (segs[0], "world-kit")
     } else if segs.len() == 3 && segs[1] == "anime-face" && segs[2] == "generate" {
         (segs[0], "anime-face")
+    } else if segs.len() == 3 && segs[1] == "terrain" && segs[2] == "sculpt" {
+        (segs[0], "terrain-sculpt")
+    } else if segs.len() == 3 && segs[1] == "scene-graph" && segs[2] == "plan" {
+        (segs[0], "scene-graph-plan")
+    } else if segs.len() == 3 && segs[1] == "scene-graph" && segs[2] == "audit" {
+        (segs[0], "scene-graph-audit")
     } else {
         return false;
     };
@@ -7749,6 +7755,18 @@ fn try_route_project_v156_prove_and_kit(
             Err(e) => respond_err(stream, "400 Bad Request", &e),
         },
         "anime-face" => match crate::world_kit::anime_face_generate(&proj_ref.dir, &body) {
+            Ok(v) => respond_json(stream, "200 OK", &v),
+            Err(e) => respond_err(stream, "400 Bad Request", &e),
+        },
+        "terrain-sculpt" => match crate::terrain::terrain_sculpt(&proj_ref.dir, &body) {
+            Ok(v) => respond_json(stream, "200 OK", &v),
+            Err(e) => respond_err(stream, "400 Bad Request", &e),
+        },
+        "scene-graph-plan" => match crate::scene_graph::scene_graph_plan(&proj_ref.dir, &body) {
+            Ok(v) => respond_json(stream, "200 OK", &v),
+            Err(e) => respond_err(stream, "400 Bad Request", &e),
+        },
+        "scene-graph-audit" => match crate::scene_graph::scene_graph_audit(&proj_ref.dir, &body) {
             Ok(v) => respond_json(stream, "200 OK", &v),
             Err(e) => respond_err(stream, "400 Bad Request", &e),
         },
@@ -12341,16 +12359,18 @@ fn ensure_game_spec_and_contract(
                 "world-craft-bar",
                 "hero-forge-quality",
                 "polished-hud",
-                "anime-craft-bar",
-                "acx-monetization-and-pages"
+                "olympus-craft-bar",
+                "hermes-monetization-and-pages",
+                "olympus-studio-pipeline"
             ])
         } else {
             json!([
                 "world-craft-bar",
                 "hero-forge-quality",
                 "polished-hud",
-                "anime-craft-bar",
-                "acx-monetization-and-pages"
+                "olympus-craft-bar",
+                "hermes-monetization-and-pages",
+                "olympus-studio-pipeline"
             ])
         };
         let spec = json!({
@@ -12381,12 +12401,12 @@ fn ensure_game_spec_and_contract(
                     },
                     {
                         "id": "F3_simulator_world_and_3d_assets",
-                        "title": "Enclosed Twilight Hub Plaza & multi-zone world (anime-simulator-world 16-prop kit + hunyuan3d2_rocm hero/pet sculpts, <=40/<=65 billboards, 12-16 stud Spawn safe-zone)",
-                        "verify_hint": "world-craft-bar, hero-forge-quality, project_scene_get, studio_verify_device (zero lollipop trees & clear Spawn safe-zone)"
+                        "title": "SmoothVoxel Terrain, Scene Graph Sightlines, & Focal 3D Landmarks (world_kit_generate + hunyuan3d2_rocm sculpts, <=40/<=65 billboards, 12-16 stud Spawn safe-zone)",
+                        "verify_hint": "terrain_sculpt, scene_graph_audit, world-craft-bar, hero-forge-quality, project_scene_get, studio_verify_device (zero lollipop trees, zero flat slabs, >=35 stud sightline)"
                     },
                     {
-                        "id": "F4_acx_hud_and_multi_page_modals",
-                        "title": "ACX obsidian-glass HUD (ViewportFrame pet cards, Auto-Farm/Auto-Hatch toggles, bottom currency counters, left rail) + multi-page Hatch/Bag/Index/Zones/Rebirth/Store modals at 1920x1080 & 844x390",
+                        "id": "F4_kalos_hud_and_multi_page_modals",
+                        "title": "Kalos obsidian-glass HUD (ViewportFrame pet cards, Auto-Farm/Auto-Hatch toggles, bottom currency counters, left rail) + multi-page Hatch/Bag/Index/Zones/Rebirth/Store modals at 1920x1080 & 844x390",
                         "verify_hint": "studio_verify_ui_craft, studio_verify_device (1920x1080 & 844x390), visual_critique"
                     },
                     {
@@ -12396,8 +12416,8 @@ fn ensure_game_spec_and_contract(
                     },
                     {
                         "id": "F6_live_studio_qa_and_hygiene",
-                        "title": "Audio BGM/SFX integration, live Studio playtest, publish_guard clean, and 5-part verifier sweep + visual self-critique pass",
-                        "verify_hint": "project_playtest + studio_verify_audio + publish_guard + verifier_sweep_gate (5/5) + visual_critique passed=true score_10>=7"
+                        "title": "Audio BGM/SFX integration, live Studio playtest, publish_guard clean, and 5-part verifier sweep + side-by-side Kalos E2E critique pass",
+                        "verify_hint": "project_playtest + studio_verify_audio + publish_guard + e2e_prove_game (kalos_score, 0 anti-primitive fail_codes) + verifier_sweep_gate (5/5) + visual_critique passed=true score_10>=7"
                     }
                 ]
             })
@@ -12411,18 +12431,18 @@ fn ensure_game_spec_and_contract(
                     },
                     {
                         "id": "F2_world_craft_and_assets",
-                        "title": "Zero-lollipop sculpted/layered world landmarks, lighting/atmosphere, forged 3D hero/props, and audio",
-                        "verify_hint": "world-craft-bar, hero-forge-quality, studio_verify_audio, visual_critique"
+                        "title": "SmoothVoxel terrain, scene_graph >=35-stud unobstructed landmark sightline, zero-lollipop sculpted/layered world, lighting/PBR, forged 3D hero/props, and audio",
+                        "verify_hint": "terrain_sculpt, scene_graph_audit, world-craft-bar, hero-forge-quality, studio_verify_audio, visual_critique"
                     },
                     {
                         "id": "F3_polished_responsive_hud",
-                        "title": "Polished anime-pop dark glass HUD responsive at both 1920x1080 and 844x390 with 0 overlaps",
+                        "title": "Polished obsidian-glass HUD & visual card modals responsive at both 1920x1080 and 844x390 with 0 overlaps",
                         "verify_hint": "studio_verify_ui_craft, studio_verify_device (1920x1080 & 844x390), visual_critique"
                     },
                     {
                         "id": "F4_live_studio_qa_and_hygiene",
-                        "title": "Live Studio playtest, publish_guard, monetization_audit, and visual self-critique pass",
-                        "verify_hint": "verifier_sweep_gate (5/5) + visual_critique passed=true score_10>=7"
+                        "title": "Live Studio playtest, publish_guard, monetization_audit, and side-by-side Kalos E2E critique pass",
+                        "verify_hint": "verifier_sweep_gate (5/5) + e2e_prove_game (kalos_score, 0 fail_codes) + visual_critique passed=true score_10>=7"
                     }
                 ]
             })
@@ -12441,6 +12461,7 @@ fn bind_teamwork_run(
         .and_then(|s| resolve_project_dir(shared, s))
         .or_else(|| shared.active_project_dir());
     let is_sim = crate::swarm_default::is_simulator_prompt(task);
+    let realm_preset = crate::swarm_default::infer_realm_preset(task);
     if state.plan.size == crate::swarm_default::TaskSize::FullStudio {
         if let Some(ref dir) = target_dir {
             ensure_game_spec_and_contract(dir, task, state.clarify_answers.as_ref());
@@ -12449,25 +12470,25 @@ fn bind_teamwork_run(
     let roles: Vec<Value> = if state.plan.size == crate::swarm_default::TaskSize::FullStudio {
         if is_sim {
             vec![
-                json!({ "name": "researcher", "role": "researcher", "brief": "Study trending simulator loops, egg/zone/rebirth curves & market taste quickly (<=2 turns), record docs/mechanics.json + taste.dna.json, then hand off." }),
-                json!({ "name": "world", "role": "world", "brief": "Use `asset_forge_autoproduce` (`builder:\"pixal3d_rocm\"`, ChatGPT 3:1 turnaround -> Pixal3D-1024 ROCm -> Blender polish -> Roblox `.mesh` v2.00 + 1024px `.png` -> unmodified `asset_forge_parity.py`) for ALL focal 3D simulator landmarks & props (egg incubator, egg capsule, zone portal gate, breakable chest/crystal, rebirth altar, enchant anvil, leaderboard monument, shop kiosk, shrine, dense multi-cluster sakura/foliage). FORBID primitive `primitive_cube_add`/`primitive_cylinder_add`/`primitive_uv_sphere_add` Blender templates (`sim_*`, `mesh_generate` primitives) for focal 3D assets! Reserve Roblox Parts/Terrain/Lighting + `blender_build_map` base plaza floor/enclosure for seamless ground geometry, aurora skyboxes (`ClockTime ~ 20.0`, `Brightness <= 2.4`, `Atmosphere`, `BloomEffect`), 12-16 stud Spawn safe-zone, `ParticleEmitter`/`Beam`/`Trail` VFX, `Highlight` cel-outlines (`#0A0C16`), and `MaxDistance <= 40` billboards (`world-craft-bar`, `trending-simulator-systems`)." }),
-                json!({ "name": "art", "role": "art", "brief": "Forge empirical ACX UI slices (`ui_kit_generate` with `skin:\"anime-crusader-cel\"`, `provider:\"chatgpt-browser-cli\"` first, SVG/rsvg-convert obsidian-glass fallback otherwise for `panels_sheet`, `chrome_sheet`, `cartoon_icons_sheet`, `card_borders_sheet`, and `anime_faces_sheet` decals, zero `#FF00FF` chroma leaks) + painted R6/R15 Shirt/Pants textures, AND produce custom 3D pets, eggs, companions, weapons, hair & armor via `asset_forge_autoproduce` (`builder:\"pixal3d_rocm\"`, ChatGPT 3:1 turnaround -> Pixal3D-1024 -> `.mesh` + 1024px `.png`, zero primitive cubes/cylinders), and inspect images (`hero-forge-quality`, `anime-craft-bar`)." }),
-                json!({ "name": "audio", "role": "audio", "brief": "Add looping BGM (`music_search`/`music_import`) + crisp simulator SFX (egg crack, mythic hatch fanfare, coin magnet chime, breakable shatter, rebirth burst, UI clicks via `sfx_pack_*`/`audio_generate`, verified by `studio_verify_audio`)." }),
-                json!({ "name": "ui", "role": "ui", "brief": "Build empirical ACX obsidian-glass Simulator HUD & multi-page modals (`skin:\"anime-crusader-cel\"`, `polished-hud`, `anime-craft-bar`, `acx-monetization-and-pages`, `trending-simulator-systems`): Auto-Farm & Auto-Hatch pills, wide `Store` pill `[F]` above 2-col square left icon rail (`dock_tile`), bottom-center currency counters above full-bleed `ViewportFrame` pet/companion rarity cards + XP/Rebirth bar, plus multi-page Egg Hatch (`1x/3x/8x`/Auto/Skip/Pity/Auto-Delete), Pet Bag + 5-col Collection Index (`ViewportFrame` + Shiny/Fuse/Trait Anvil), Zone Teleport/Unlock, Rebirth, Store Robux 2x3 Pass/Pack grid (`MarketplaceService`), Daily Login, Quests, Promo Codes & Battlepass cleanly verified at 1920x1080 and 844x390." }),
-                json!({ "name": "systems", "role": "systems", "brief": "Read `trending-simulator-systems` & `acx-monetization-and-pages`; implement --!strict `SaveService` (`DataStoreService:UpdateAsync` + session lock + retry + `BindToClose`), single `MonetizationConfig.luau`, idempotent `ProcessReceipt` (`PurchaseId` ring-buffer dedup), cached `UserOwnsGamePassAsync` + live unlock, `FarmService` (zone breakables + Auto-Farm + pooled client Coin Magnet), `HatchService` (`1x/3x/8x` + pity + Auto-Delete + Index multipliers), `PetService` (Equip-Best + arc formation + Shiny/Fuse + Trait Reroll), `ZoneService`, `RebirthService`, `RetentionService` (Daily Login, Quests, Codes, Battlepass), `LeaderboardService` (`OrderedDataStore`), server anti-exploit validation, and balanced `economy_sim`." }),
-                json!({ "name": "builder", "role": "builder", "brief": "Integrate client Auto-Farm/Coin-Magnet/DamageFX pooling, animated R15/R6 NPCs & companions fitted with `asset_forge_autoproduce` (`builder:\"pixal3d_rocm\"`) sculpted `.mesh` hair/armor/weapons/companions + painted Shirt/Pants + `anime_faces_sheet` decals (NEVER `anime_hero_samurai` or primitive cube Blender meshes!), interactive hub kiosks/incubators/anvils/portals (`MaxDistance <= 40` ProximityPrompts around 12-16 stud Spawn safe-zone), Roblox `Highlight` cel-outlines, and Rojo tree (`default.project.json`)." }),
-                json!({ "name": "verifier", "role": "verifier", "brief": "Wait until tasks submit; verify all 6 simulator contract items F1..F6 via `sandbox_playtest`, `economy_sim`, `monetization_audit`, `publish_guard`, `studio_verify_ui_craft`, `studio_verify_audio`, `studio_verify_device` (1920x1080 & 844x390), `project_playtest`, and `visual_critique` enforcing `trending-simulator-systems`, ACX obsidian-glass HUD/pages & Pixal3D `.mesh` assets." }),
+                json!({ "name": "architect", "role": "architect", "brief": format!("Phase 2 Lead: Study trending simulator curves & record docs/mechanics.json + taste.dna.json, sculpt SmoothVoxel terrain via `terrain_sculpt` (`realm:\"{realm_preset}\"`), and lock `scene/scene_graph.json` via `scene_graph_plan` + `scene_graph_audit` (unobstructed >=35-stud spawn sightline to monumental 40-120+ stud `hero_focal_landmark`, 0 AABB overlaps) so Phase 3 builders can proceed.") }),
+                json!({ "name": "sculptor", "role": "sculptor", "brief": format!("Phase 3 3D Craft: Generate realm landmarks & props via `world_kit_generate` (`theme:\"{realm_preset}\"`) + `asset_forge_autoproduce` (`builder:\"pixal3d_rocm\"`, ChatGPT 3:1 turnaround -> 3D -> Blender polish -> Roblox `.mesh` v2.00 + 1024px `.png` -> unmodified `asset_forge_parity.py`) for ALL focal landmarks, incubators, portals, breakables, weapons & companions, plus dressed R15 `CreateHumanoidModelFromDescription` NPCs (`r15_clothing_generate`, `SpecialMesh.Offset = Vector3.zero`). FORBID primitive cone cliffs, lollipop trees, flat plastic slabs, or bald mannequin NPCs!") }),
+                json!({ "name": "artisan", "role": "artisan", "brief": "Phase 3/4 UI & Modals: Forge clean-room UI slices (`ui_kit_generate` with `skin:\"athena\"`, `provider:\"chatgpt-browser-cli\"` first, SVG/rsvg-convert fallback otherwise for `panels_sheet`, `chrome_sheet`, `cartoon_icons_sheet`, `card_borders_sheet`, and `anime_faces_sheet` decals, zero `#FF00FF` chroma leaks) + build Kalos obsidian-glass HUD & visual-card multi-page Egg Hatch/Bag/Index/Zones/Rebirth/Store modals (`polished-hud`, `olympus-craft-bar`, `hermes-monetization-and-pages`), single canonical `Shared/UiKit.luau` + `ModalManager` (muting Workspace Highlights on open), stud-scaled billboards (`UDim2.fromScale`, `MaxDistance <= 52`), verified at 1920x1080 and 844x390." }),
+                json!({ "name": "lookdev", "role": "lookdev", "brief": format!("Phase 4 Lookdev & Surfaces: Configure sunlit golden-hour/realm Lighting (`ClockTime = 14.5`, azure Atmosphere, Clouds, SunRaysEffect — zero dark void or runtime `MaterialVariant` writes), generate PBR texture maps (`pbr_material_generate` / `SurfaceAppearance` albedo+normal+roughness) and character faces (`anime_face_generate`), and verify zero `WORLD.LOW_PBR_FIDELITY` or `WORLD.FLAT_PLASTIC_SLAB` findings in `{realm_preset}`.") }),
+                json!({ "name": "engineer", "role": "engineer", "brief": "Phase 4 Core Luau: Read `trending-simulator-systems`; implement --!strict `SaveService` (`DataStoreService:UpdateAsync` + session lock + retry + `BindToClose`), `FarmService`, `HatchService` (`1x/3x/8x` + pity + Auto-Delete + Index), `PetService` (Equip-Best + arc formation + Shiny/Fuse + Traits), `ZoneService`, `RebirthService`, `RetentionService` (Daily Login, Quests, Codes, Battlepass), `LeaderboardService` (`OrderedDataStore`), Safe Hub zero lobby damage, 60s guided onboarding, and Rojo tree (`default.project.json`)." }),
+                json!({ "name": "juice", "role": "juice", "brief": "Phase 4 Feel & Audio: Add copyright-free looping BGM (`music_search`/`music_import`) + crisp simulator SFX (egg crack, mythic hatch fanfare, coin magnet chime, breakable shatter, rebirth burst, UI clicks via `sfx_pack_*`/`audio_generate`, verified by `studio_verify_audio`) + stylized `Beam`/`Trail`/`ParticleEmitter` combat/hatch VFX and hitstop." }),
+                json!({ "name": "economist", "role": "economist", "brief": "Phase 4 Economy & Store: Read `hermes-monetization-and-pages` & `trending-simulator-systems`; author single canonical `MonetizationConfig.luau`, server-only idempotent `ProcessReceipt` (`PurchaseId` ring-buffer dedup), cached `UserOwnsGamePassAsync`, balanced `economy_sim`, `monetization_audit`, and clean-room `docs/store/` & `docs/marketing/` metadata." }),
+                json!({ "name": "critic", "role": "critic", "brief": "Phase 5 Cold Critic: Wait until tasks submit; verify all 6 simulator contract items F1..F6 via `scene_graph_audit`, `sandbox_playtest`, `economy_sim`, `monetization_audit`, `publish_guard`, `studio_verify_ui_craft`, `studio_verify_audio`, `studio_verify_device` (1920x1080 & 844x390), `project_playtest`, `e2e_prove_game` (`kalos_score`, 0 anti-primitive fail_codes), and side-by-side `visual_critique`." }),
             ]
         } else {
             vec![
-                json!({ "name": "researcher", "role": "researcher", "brief": "Study mechanics & market taste quickly (<=2 turns), record docs/mechanics.json + taste.dna.json, then hand off." }),
-                json!({ "name": "world", "role": "world", "brief": "Use `asset_forge_autoproduce` (`builder:\"pixal3d_rocm\"`, ChatGPT 3:1 turnaround -> Pixal3D-1024 ROCm -> Blender polish -> Roblox `.mesh` v2.00 + 1024px `.png` -> unmodified `asset_forge_parity.py`) for ALL focal 3D assets (shrines, portals, kiosks, weapons, bosses, carved bronze-gold filigree & stained sapphire glass landmarks). FORBID primitive `primitive_cube_add`/`primitive_cylinder_add`/`primitive_uv_sphere_add` Blender templates (`sim_*`, `anime_hero_samurai`, `mesh_generate` primitives) for focal 3D assets! Reserve Roblox Parts/Terrain/Lighting + `blender_build_map {\"preset\":\"anime-crusader-sanctum\"}` for seamless plaza floor geometry, 360° perimeter vista/skyboxes (`ClockTime ~ 20.0`, `Brightness <= 2.4`, `Atmosphere`, subtle `BloomEffect`), `ParticleEmitter`/`Beam`/`Trail` VFX, `Highlight` cel-outlines (`#0A0C16`), and `MaxDistance <= 40` billboards (`world-craft-bar`, `acx-monetization-and-pages`)." }),
-                json!({ "name": "art", "role": "art", "brief": "Forge empirical ACX UI slices (`ui_kit_generate` with `skin:\"anime-crusader-cel\"`, `provider:\"chatgpt-browser-cli\"` first, SVG/rsvg-convert obsidian-glass fallback otherwise for `panels_sheet`, `chrome_sheet`, `cartoon_icons_sheet`, `card_borders_sheet`, and `anime_faces_sheet` decals, zero `#FF00FF` chroma leaks) + painted R6/R15 Shirt/Pants textures, AND sculpt all focal 3D heroes, bosses, weapons, eggs, R15 hair/armor & shrines via `asset_forge_autoproduce` (`builder:\"pixal3d_rocm\"`, ChatGPT 3:1 turnaround -> Pixal3D-1024 -> `.mesh` + 1024px `.png`; zero primitive cubes!), and inspect images (`hero-forge-quality`)." }),
-                json!({ "name": "audio", "role": "audio", "brief": "Add looping BGM (`music_search`/`music_import`) + responsive SFX (`sfx_pack_*`/`audio_generate`) wired to actions (`studio_verify_audio`)." }),
-                json!({ "name": "ui", "role": "ui", "brief": "Build empirical ACX obsidian-glass HUD & multi-page modals (`skin:\"anime-crusader-cel\"`, `polished-hud`, `anime-craft-bar`, `acx-monetization-and-pages`): pitch-dark translucent obsidian glass w/ razor-thin `1.5-2.5px` luminous cyan-sapphire outer rim (zero dot-matrix), overhanging winged crest `title_ribbon`, spirit-flame `[X]` `close_orb`, wide `Store` pill `[F]` above 2-col square left icon rail (`dock_tile`), frameless bottom-center currency counters above full-bleed `ViewportFrame` rarity cards + razor-thin emerald-cyan XP/HP bar, plus multi-page Collection (5-col `ViewportFrame` grid + 3D Inspector), Summon/Store (Featured Banner + pity + `1x/10x` + 2x3 Robux Pack/Pass grid wired to configurable `MarketplaceService` IDs), and Battlepass/Quests cleanly verified at 1920x1080 and 844x390." }),
-                json!({ "name": "systems", "role": "systems", "brief": "Implement --!strict server/client gameplay loops, remotes, combat/collection, progression, configurable `MarketplaceService` Robux Store `ProcessReceipt` idempotency (`acx-monetization-and-pages`), animated R15 Humanoid NPCs/Rivals w/ `anime_faces_sheet` decals + sculpted accessories + pulsing aura VFX, and balanced economy (`economy_sim`)." }),
-                json!({ "name": "builder", "role": "builder", "brief": "Integrate client input/camera feel, animated R15/R6 NPC/Rival assemblies w/ `anime_faces_sheet` decals + painted Shirt/Pants + `asset_forge_autoproduce` (`builder:\"pixal3d_rocm\"`) sculpted `.mesh` hair/armor/weapons (NEVER primitive cube Blender `anime_hero_samurai` or `sim_*` templates!), Roblox `Highlight` cel-outlines (`OutlineColor = Color3.fromRGB(10, 12, 22)`), stylized anime `Beam`/`Trail`/`ParticleEmitter` slash arcs & charge auras, and Rojo tree (`default.project.json`)." }),
-                json!({ "name": "verifier", "role": "verifier", "brief": "Wait until tasks submit; verify via `sandbox_playtest`, `studio_verify_ui_craft`, `studio_verify_audio`, `studio_verify_device` (1920x1080 & 844x390), and `visual_critique` enforcing empirical ACX obsidian-glass HUD/pages + Pixal3D `.mesh` assets + articulated R15 rigs." }),
+                json!({ "name": "architect", "role": "architect", "brief": format!("Phase 2 Lead: Study mechanics & market taste, record docs/mechanics.json + taste.dna.json, sculpt SmoothVoxel terrain via `terrain_sculpt` (`realm:\"{realm_preset}\"`), and lock `scene/scene_graph.json` via `scene_graph_plan` + `scene_graph_audit` (`>= 35`-stud unobstructed sightline to monumental 40-120+ stud `hero_focal_landmark`, 0 AABB overlaps) so Phase 3 builders proceed cleanly.") }),
+                json!({ "name": "sculptor", "role": "sculptor", "brief": format!("Phase 3 3D Craft: Generate realm landmarks, shrines, portals & props via `world_kit_generate` (`theme:\"{realm_preset}\"`) + `asset_forge_autoproduce` (`builder:\"pixal3d_rocm\"`, ChatGPT 3:1 turnaround -> 3D -> Blender polish -> Roblox `.mesh` v2.00 + 1024px `.png` -> unmodified `asset_forge_parity.py`) for ALL focal 3D assets, plus dressed R15 `CreateHumanoidModelFromDescription` heroes/rivals (`r15_clothing_generate`, `SpecialMesh.Offset = Vector3.zero`). FORBID primitive cone cliffs, lollipop trees, flat plastic slabs, or bald mannequin NPCs!") }),
+                json!({ "name": "artisan", "role": "artisan", "brief": "Phase 3/4 UI & Modals: Forge clean-room obsidian-glass UI slices (`ui_kit_generate` with `skin:\"athena\"`, `provider:\"chatgpt-browser-cli\"` first, SVG/rsvg-convert fallback otherwise for `panels_sheet`, `chrome_sheet`, `cartoon_icons_sheet`, `card_borders_sheet`, and `anime_faces_sheet` decals, zero `#FF00FF` chroma leaks) + build responsive Kalos obsidian-glass HUD & visual-card Collection/Summon/Store/Battlepass modals (`polished-hud`, `olympus-craft-bar`, `hermes-monetization-and-pages`), single canonical `Shared/UiKit.luau` + `ModalManager` (muting Workspace Highlights on open), stud-scaled billboards (`UDim2.fromScale`, `MaxDistance <= 52`), verified at 1920x1080 and 844x390." }),
+                json!({ "name": "lookdev", "role": "lookdev", "brief": format!("Phase 4 Lookdev & Lighting: Establish bright sunlit `ClockTime = 14.5` atmosphere/Clouds/SunRays (or explicit night horizon vista), procedural PBR materials (`pbr_material_generate` / `SurfaceAppearance`, zero runtime `MaterialVariant` map writes), character faces (`anime_face_generate`), and live pixel framing in `{realm_preset}`.") }),
+                json!({ "name": "engineer", "role": "engineer", "brief": "Phase 4 Core Luau: Implement --!strict server/client gameplay loops, remotes, combat/collection, progression, DataStoreService:UpdateAsync + BindToClose, Safe Hub zero lobby damage, 60s guided onboarding, WorldPlacement raycast-snap, all ProximityPrompts wired, and Rojo tree (`default.project.json`)." }),
+                json!({ "name": "juice", "role": "juice", "brief": "Phase 4 Audio & VFX: Add copyright-free looping BGM (`music_search`/`music_import`), crisp SFX (`sfx_pack_*`/`audio_generate`, `studio_verify_audio`), and stylized `Beam`/`Trail`/`ParticleEmitter` slash arcs, impact bursts, and camera feel (`VFX.NO_LIVE_FEEL` absent)." }),
+                json!({ "name": "economist", "role": "economist", "brief": "Phase 4 Economy & Store: Read `hermes-monetization-and-pages`; implement single `MonetizationConfig.luau`, server-only idempotent `ProcessReceipt` (`PurchaseId` dedup), cached GamePasses, balanced `economy_sim`, `monetization_audit`, and clean-room `docs/store/` & `docs/marketing/` copy." }),
+                json!({ "name": "critic", "role": "critic", "brief": "Phase 5 Cold Critic: Wait until tasks submit; verify via `scene_graph_audit`, `sandbox_playtest`, `studio_verify_ui_craft`, `studio_verify_audio`, `studio_verify_device` (1920x1080 & 844x390), `e2e_prove_game` (`kalos_score`, 0 anti-primitive fail_codes), and side-by-side `visual_critique`." }),
             ]
         }
     } else {
@@ -13475,7 +13496,7 @@ mod tests {
                 "F1_core_farm_and_datastore",
                 "F2_gacha_pets_and_progression",
                 "F3_simulator_world_and_3d_assets",
-                "F4_acx_hud_and_multi_page_modals",
+                "F4_kalos_hud_and_multi_page_modals",
                 "F5_monetization_retention_and_liveops",
                 "F6_live_studio_qa_and_hygiene",
             ]

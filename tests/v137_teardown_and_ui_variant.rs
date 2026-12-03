@@ -555,21 +555,21 @@ fn teardown_engine_and_ui_variant_end_to_end_offline() {
     assert!(!default_refs.is_empty() && default_refs.len() <= 3);
     assert!(default_refs[0].starts_with("refs/teardowns/99887766/screenshots/"));
 
-    // 7. Gap #94: meme-pop-arcade + anime-crusader-cel skins + WCAG >= 5.25 + reference-guided UI variant default
-    assert_eq!(visual_skins().len(), 8);
-    assert_eq!(presets_json()["skins"].as_array().unwrap().len(), 8);
-    let acx_skin = find_skin("anime-crusader-cel").expect("anime-crusader-cel skin");
-    for (mode, tok) in [("dark", &acx_skin.dark), ("light", &acx_skin.light)] {
-        assert!(wcag_contrast_ratio(tok.text, tok.surface) >= 5.25, "acx {mode} text");
-        assert!(wcag_contrast_ratio(tok.text_muted, tok.surface) >= 5.25, "acx {mode} muted");
-        assert!(wcag_contrast_ratio(tok.accent_fg, tok.accent) >= 5.25, "acx {mode} accent");
-        assert!(wcag_contrast_ratio(tok.danger_fg, tok.danger) >= 5.25, "acx {mode} danger");
+    // 7. v2.00 Olympus skins (athena + iris) + WCAG >= 5.25 + reference-guided UI variant default
+    assert_eq!(visual_skins().len(), 5);
+    assert_eq!(presets_json()["skins"].as_array().unwrap().len(), 5);
+    let athena_skin = find_skin("athena").expect("athena skin");
+    for (mode, tok) in [("dark", &athena_skin.dark), ("light", &athena_skin.light)] {
+        assert!(wcag_contrast_ratio(tok.text, tok.surface) >= 5.25, "athena {mode} text");
+        assert!(wcag_contrast_ratio(tok.text_muted, tok.surface) >= 5.25, "athena {mode} muted");
+        assert!(wcag_contrast_ratio(tok.accent_fg, tok.accent) >= 5.25, "athena {mode} accent");
+        assert!(wcag_contrast_ratio(tok.danger_fg, tok.danger) >= 5.25, "athena {mode} danger");
     }
-    let acx_prompt = build_ui_variant_prompt("anime-crusader-cel", "panels_sheet", Some("Anime Crusaders X Cel"), 1).unwrap();
-    assert!(acx_prompt.contains("Anime Crusaders X"));
-    assert!(acx_prompt.contains("ZERO lime-green wireframe borders"));
-    let meme_skin = find_skin("meme-pop-arcade").expect("meme-pop-arcade skin");
-    for (mode, tok) in [("dark", &meme_skin.dark), ("light", &meme_skin.light)] {
+    let athena_prompt = build_ui_variant_prompt("athena", "panels_sheet", Some("Obsidian Glass"), 1).unwrap();
+    assert!(athena_prompt.contains("Obsidian Glass"));
+    assert!(athena_prompt.contains("ZERO lime-green wireframe borders"));
+    let iris_skin = find_skin("iris").expect("iris skin");
+    for (mode, tok) in [("dark", &iris_skin.dark), ("light", &iris_skin.light)] {
         assert!(wcag_contrast_ratio(tok.text, tok.surface) >= 5.25, "{mode} text");
         assert!(wcag_contrast_ratio(tok.text_muted, tok.surface) >= 5.25, "{mode} muted");
         assert!(wcag_contrast_ratio(tok.accent_fg, tok.accent) >= 5.25, "{mode} accent");
@@ -577,11 +577,11 @@ fn teardown_engine_and_ui_variant_end_to_end_offline() {
     }
 
     let var_prompt =
-        build_ui_variant_prompt("meme-pop-arcade", "panels_sheet", Some("Meme Arcade Pop"), 2)
+        build_ui_variant_prompt("iris", "panels_sheet", Some("Crimson Arcade"), 2)
             .unwrap();
     assert!(!var_prompt.contains('\n'));
     assert!(var_prompt.contains("NOT a 1:1 clone"));
-    assert!(var_prompt.contains("Meme Arcade Pop"));
+    assert!(var_prompt.contains("Crimson Arcade"));
 
     // Mock ChatGPT imagegen CLI to verify `--mode edit --ref-image ...` and zero `--character-art`
     let captured_argv_json = dir.join("captured_argv.json");
@@ -617,17 +617,17 @@ print(json.dumps({{"ok": True, "path": out}}))
         &json!({
             "data_dir": data_dir.to_string_lossy(),
             "provider": "chatgpt-browser-cli",
-            "skin": "meme-pop-arcade",
+            "skin": "iris",
             "sheet": "panels_sheet",
             "layout": "skybridge-crest",
-            "variant_theme": "Meme Arcade Pop"
+            "variant_theme": "Crimson Arcade"
         }),
     )
     .expect("generate_ui_kit reference variant");
     assert_eq!(ui_res["ok"], true);
     assert_eq!(ui_res["reference_guided"], true);
     assert_eq!(ui_res["variant_mode"], "reference_variant");
-    assert_eq!(ui_res["variant_theme"], "Meme Arcade Pop");
+    assert_eq!(ui_res["variant_theme"], "Crimson Arcade");
     assert!(!ui_res["reference_images"].as_array().unwrap().is_empty());
 
     let captured_argv: Vec<String> =
@@ -644,7 +644,7 @@ print(json.dumps({{"ok": True, "path": out}}))
         &json!({
             "data_dir": data_dir.to_string_lossy(),
             "provider": "chatgpt-browser-cli",
-            "skin": "meme-pop-arcade",
+            "skin": "iris",
             "sheet": "panels_sheet",
             "use_teardown_reference": false
         }),

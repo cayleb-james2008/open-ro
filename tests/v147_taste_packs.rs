@@ -10,10 +10,10 @@
 use openro_rs::taste_packs::*;
 use serde_json::{json, Value};
 
-const EXPECTED_SHA256: &str = "7b463f9e8311b6a5286a34d2b844d851c385da44871025a4899a08e86772c819";
+const EXPECTED_SHA256: &str = "255966fb306f609ff2a7ba4875c527c261832ffcc7f18ebec54c725b5df636b1";
 
 fn builtin() -> Pack {
-    builtin_pack(DEFAULT_PACK_ID).expect("arcade-punch is embedded")
+    builtin_pack(DEFAULT_PACK_ID).expect("kalos-prime is embedded")
 }
 
 fn duration(doc: &Value, name: &str) -> f64 {
@@ -37,12 +37,12 @@ fn default_is_arcade_punch_on_all_axes() {
 #[test]
 fn pack_hash_verifies() {
     let pack = builtin();
-    assert_eq!(pack.name(), "Arcade Punch");
-    assert_eq!(pack.id(), "arcade-punch");
+    assert_eq!(pack.name(), "Kalos Prime");
+    assert_eq!(pack.id(), "kalos-prime");
     assert_eq!(pack.declared_sha256(), EXPECTED_SHA256);
     assert_eq!(pack.compute_sha256(), EXPECTED_SHA256);
     assert_eq!(pack.verify(), Ok(()));
-    assert_eq!(builtin_pack_ids(), &["arcade-punch"]);
+    assert_eq!(builtin_pack_ids(), &["kalos-prime"]);
     assert_eq!(builtin_packs().len(), 1);
     let list = list_packs_json();
     assert_eq!(list["packs"][0]["verified"], json!(true));
@@ -91,7 +91,7 @@ fn mix_and_match_resolves() {
     assert_eq!(resolved.selection.animation, "quiet-glide");
     assert_eq!(resolved.document["button_geometry"]["stroke_px"], json!(4.0));
     assert_eq!(resolved.document["color"]["accent"], json!("#58F703"));
-    assert_eq!(resolved.document["packs"]["ui"], json!("arcade-punch"));
+    assert_eq!(resolved.document["packs"]["ui"], json!("kalos-prime"));
     assert_eq!(resolved.document["packs"]["animation"], json!("quiet-glide"));
     assert_eq!(duration(resolved.document(), "hover"), 0.3);
     assert_eq!(
@@ -206,12 +206,12 @@ fn planted_bug_negatives_and_canonical_sections() {
 fn route_matchers_are_pure_and_offline() {
     let (status, body) = route("GET", "/api/taste/packs", b"", true).unwrap();
     assert_eq!(status, "200 OK");
-    assert_eq!(body["packs"][0]["id"], json!("arcade-punch"));
+    assert_eq!(body["packs"][0]["id"], json!("kalos-prime"));
 
     let (status, body) = route(
         "POST",
         "/api/projects/demo/taste/packs/resolve",
-        br#"{"ui":"arcade-punch"}"#,
+        br#"{"ui":"kalos-prime"}"#,
         true,
     )
     .unwrap();

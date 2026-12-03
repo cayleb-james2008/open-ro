@@ -46,10 +46,18 @@ pub enum Role {
     Growth,
     Monitor,
     Narrator,
+    Architect,
+    Sculptor,
+    Lookdev,
+    Artisan,
+    Engineer,
+    Juice,
+    Economist,
+    Critic,
 }
 
 impl Role {
-    /// Only authoring roles may write files. Director, Coordinator, Tester, Verifier, Monitor and Narrator never do.
+    /// Only authoring roles may write files. Director, Coordinator, Tester, Verifier, Critic, Monitor and Narrator never do.
     pub fn may_write_files(self) -> bool {
         matches!(
             self,
@@ -65,6 +73,13 @@ impl Role {
                 | Role::Systems
                 | Role::Tycoon
                 | Role::Growth
+                | Role::Architect
+                | Role::Sculptor
+                | Role::Lookdev
+                | Role::Artisan
+                | Role::Engineer
+                | Role::Juice
+                | Role::Economist
         )
     }
 
@@ -77,6 +92,14 @@ impl Role {
             "designer" => Role::Designer,
             "tester" | "tester_2" => Role::Tester,
             "verifier" => Role::Verifier,
+            "critic" | "critic_2" => Role::Critic,
+            "architect" => Role::Architect,
+            "sculptor" => Role::Sculptor,
+            "lookdev" => Role::Lookdev,
+            "artisan" => Role::Artisan,
+            "engineer" => Role::Engineer,
+            "juice" => Role::Juice,
+            "economist" => Role::Economist,
             "researcher" => Role::Researcher,
             "world" => Role::World,
             "art" => Role::Art,
@@ -112,6 +135,14 @@ impl Role {
             Role::Growth => "growth",
             Role::Monitor => "monitor",
             Role::Narrator => "narrator",
+            Role::Architect => "architect",
+            Role::Sculptor => "sculptor",
+            Role::Lookdev => "lookdev",
+            Role::Artisan => "artisan",
+            Role::Engineer => "engineer",
+            Role::Juice => "juice",
+            Role::Economist => "economist",
+            Role::Critic => "critic",
         }
     }
 }
@@ -133,6 +164,10 @@ pub enum MemberState {
     Sleeping,
 }
 
+fn default_phase() -> u8 {
+    1
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OwnershipBrief {
     pub id: String,
@@ -150,6 +185,12 @@ pub struct OwnershipBrief {
     pub bounce_count: u32,
     /// True once Monitor has woken someone for this card, until a new post arrives.
     pub wake_pending: bool,
+    /// Optional upstream brief IDs that must be `Verified` before this brief may be claimed.
+    #[serde(default)]
+    pub depends_on: Vec<String>,
+    /// Execution phase (1=Direction, 2=World/ScenePlan, 3=3D/UI, 4=Lookdev/Code/Juice/Economy, 5=Verification).
+    #[serde(default = "default_phase")]
+    pub phase: u8,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -620,7 +661,7 @@ pub fn needs_clarifying_questions(task: &str) -> bool {
     trimmed.len() < 320 && newline_sections < 4
 }
 
-/// True when a prompt describes a tower defense or Anime Crusaders X-style wave defense game.
+/// True when a prompt describes a tower defense or wave defense hero game.
 pub fn is_tower_defense_prompt(task: &str) -> bool {
     let low = task.to_ascii_lowercase();
     category_hits(
@@ -629,10 +670,9 @@ pub fn is_tower_defense_prompt(task: &str) -> bool {
             "tower defense",
             "tower-defense",
             "wave defense",
-            "anime crusaders",
-            "acx_tower_defense",
-            "acx tower defense",
-            "crusaders td",
+            "td_wave_defense",
+            "hero defense",
+            "lane defense",
             " td ",
             "td game",
             "unit placement",
@@ -676,23 +716,23 @@ pub fn build_clarifying_questions(task: &str) -> Vec<ClarifyQuestion> {
             ClarifyQuestion {
                 id: "theme_art".into(),
                 header: "Visual Style".into(),
-                question: "Which cel-shaded anime world style should lead the Safe Hub & Defense Stages?".into(),
+                question: "Which world setting and lighting direction should lead the Safe Hub & Defense Stages?".into(),
                 allow_custom: true,
                 options: vec![
-                    ClarifyOption { id: "acx_celestial_plaza".into(), label: "ACX Twilight Star Plaza & Sanctum Stage (Recommended)".into(), description: "Circular twilight obsidian-gold star plaza Safe Hub + glowing portal into multi-lane Sanctum defense stage with obsidian-glass ACX HUD.".into() },
-                    ClarifyOption { id: "sunlit_shrine_td".into(), label: "Sunlit Sakura Shrine & Bridge Stage".into(), description: "Golden-hour shrine courtyard hub with carved stone ramparts and blossom-lined enemy paths.".into() },
-                    ClarifyOption { id: "cyber_nexus_td".into(), label: "Neon Cyber Citadel Defense".into(), description: "Dusk skyline command hub with holographic placement pads and cyan/amethyst energy lanes.".into() },
+                    ClarifyOption { id: "sunlit_sanctuary_plaza".into(), label: "Sunlit Sanctuary Plaza & Courtyard Stage (Recommended)".into(), description: "Sculpted marble terrace plaza Safe Hub with coastal horizon vistas and a glowing portal into a multi-lane defense courtyard.".into() },
+                    ClarifyOption { id: "highland_valley_td".into(), label: "Highland Valley Ramparts & Bridge Stage".into(), description: "Golden-hour stone courtyard hub with terraced terrain cliffs and wind-carved enemy lanes.".into() },
+                    ClarifyOption { id: "twilight_metropolis_td".into(), label: "Twilight Metropolis Command Citadel".into(), description: "Warm sunset skyline command hub with tiered placement pads and cyan/amber energy lanes.".into() },
                 ],
             },
             ClarifyQuestion {
                 id: "core_loop".into(),
                 header: "Core Loop".into(),
-                question: "Which tower defense & summon loop should anchor gameplay?".into(),
+                question: "Which wave defense & unit summon loop should anchor gameplay?".into(),
                 allow_custom: true,
                 options: vec![
-                    ClarifyOption { id: "acx_tower_defense".into(), label: "Anime Crusaders X Tower Defense — Safe Hub + Wave Defense Stage + R15 Summon Heroes + Traits (Recommended)".into(), description: "Zero-death Safe Hub with guided 60s onboarding beam -> Summon R15 heroes & reroll Traits -> enter in-place Stage portal -> place/upgrade Ground & Hill heroes across 10+ waves & Bosses.".into() },
+                    ClarifyOption { id: "wave_defense_sanctuary".into(), label: "Hero Wave Defense — Safe Hub + Defense Stage + R15 Summons + Traits (Recommended)".into(), description: "Zero-death Safe Hub with guided 60s onboarding beam -> Summon R15 heroes & reroll Traits -> enter in-place Stage portal -> place/upgrade Ground & Hill heroes across 10+ waves & Bosses.".into() },
                     ClarifyOption { id: "endless_boss_rush_td".into(), label: "Endless Wave & Boss Rush TD".into(), description: "Escalating infinite waves, timed raid bosses, and live damage/wave leaderboards.".into() },
-                    ClarifyOption { id: "coop_story_acts_td".into(), label: "Story Acts + Nightmare Modifiers".into(), description: "Multi-act stage progression with selectable challenge modifiers and first-clear gem bonuses.".into() },
+                    ClarifyOption { id: "coop_story_acts_td".into(), label: "Story Acts + Challenge Modifiers".into(), description: "Multi-act stage progression with selectable challenge modifiers and first-clear gem bonuses.".into() },
                 ],
             },
             ClarifyQuestion {
@@ -701,7 +741,7 @@ pub fn build_clarifying_questions(task: &str) -> Vec<ClarifyQuestion> {
                 question: "How should R15 hero summoning, traits, and upgrades deepen progression?".into(),
                 allow_custom: true,
                 options: vec![
-                    ClarifyOption { id: "summon_pity_traits".into(), label: "1x/10x Summon Banners + Pity + Trait Rerolls (Recommended)".into(), description: "Authentic R15 HumanoidDescription anime heroes, Legendary/Mythic pity counters, Auto-Sell filter, and weighted DPS/SPA/Range traits.".into() },
+                    ClarifyOption { id: "summon_pity_traits".into(), label: "1x/10x Summon Banners + Pity + Trait Rerolls (Recommended)".into(), description: "Dressed R15 HumanoidDescription heroes, Legendary/Mythic pity counters, Auto-Sell filter, and weighted DPS/SPA/Range traits.".into() },
                     ClarifyOption { id: "evolve_relics".into(), label: "Hero Evolution + Relics + Synergy Buffs".into(), description: "Craft evolution materials from stage drops to unlock mythic forms and elemental team buffs.".into() },
                     ClarifyOption { id: "shiny_ascension".into(), label: "Shiny Variants & Ascension Ranks".into(), description: "Duplicate-fuse ascension tiers, aura trails, and showcase companions in the Safe Hub.".into() },
                 ],
@@ -712,7 +752,7 @@ pub fn build_clarifying_questions(task: &str) -> Vec<ClarifyQuestion> {
                 question: "How should retention, battlepass, and Robux passes be structured?".into(),
                 allow_custom: true,
                 options: vec![
-                    ClarifyOption { id: "acx_monetization_pass".into(), label: "Battlepass + Quests + Codes + 2x Speed / VIP / Gem Packs (Recommended)".into(), description: "Server-only idempotent ProcessReceipt, Starter Pack, 2x Speed, 2x Gems, 3x Summon, Auto-Skip, Daily Quests, and starter Codes.".into() },
+                    ClarifyOption { id: "obsidian_monetization_pass".into(), label: "Battlepass + Quests + Codes + 2x Speed / VIP / Gem Packs (Recommended)".into(), description: "Server-only idempotent ProcessReceipt, Starter Pack, 2x Speed, 2x Gems, 3x Summon, Auto-Skip, Daily Quests, and starter Codes.".into() },
                     ClarifyOption { id: "f2p_fair_cosmetics".into(), label: "100% Earnable F2P + Cosmetics".into(), description: "All QoL speeds and slots unlock via stage milestones; Robux passes stay strictly cosmetic/VIP.".into() },
                     ClarifyOption { id: "competitive_leaderboards".into(), label: "Global Endless Ranks & Weekly Challenges".into(), description: "OrderedDataStore wave/DPS leaderboards with rotating weekly trait token challenges.".into() },
                 ],
@@ -724,12 +764,12 @@ pub fn build_clarifying_questions(task: &str) -> Vec<ClarifyQuestion> {
             ClarifyQuestion {
                 id: "theme_art".into(),
                 header: "Visual Style".into(),
-                question: "Which visual world style & cel-shaded simulator kit should lead the hub & zones?".into(),
+                question: "Which world setting and visual style should lead the hub & zones?".into(),
                 allow_custom: true,
                 options: vec![
-                    ClarifyOption { id: "anime_twilight_sim".into(), label: "Twilight Anime Plaza & Floating Islands (Recommended)".into(), description: "Enclosed obsidian-stone star plaza, sculpted sakura & spirit trees, glowing zone portals, and obsidian-glass ACX HUD.".into() },
-                    ClarifyOption { id: "neon_cyber_sim".into(), label: "Neon Cyber Arcade Hub".into(), description: "Dusk neon skyline, holographic incubators, cyan/emerald breakables, and sleek tactical HUD.".into() },
-                    ClarifyOption { id: "arcane_fantasy_sim".into(), label: "Sunlit Jade Sanctum".into(), description: "Warm golden-hour shrine ruins, carved stone breakable vaults, and luminous fantasy relics.".into() },
+                    ClarifyOption { id: "sunlit_sanctuary_sim".into(), label: "Sunlit Sanctuary Plaza & Coastal Islands (Recommended)".into(), description: "Terraced limestone star plaza, sculpted canopy trees, glowing zone portals, and obsidian-glass HUD.".into() },
+                    ClarifyOption { id: "twilight_metropolis_sim".into(), label: "Twilight Metropolis Hub".into(), description: "Golden-dusk skyline avenue, holographic incubators, cyan/emerald breakables, and sleek tactical HUD.".into() },
+                    ClarifyOption { id: "highland_valley_sim".into(), label: "Highland Valley Sanctum".into(), description: "Sunlit terraced ridges, carved stone breakable vaults, and luminous fantasy relics.".into() },
                 ],
             },
             ClarifyQuestion {
@@ -739,7 +779,7 @@ pub fn build_clarifying_questions(task: &str) -> Vec<ClarifyQuestion> {
                 allow_custom: true,
                 options: vec![
                     ClarifyOption { id: "breakables_autofarm".into(), label: "Breakables + Auto-Farm + Coin Magnet (Recommended)".into(), description: "Send equipped companions to shatter chests & crystals, scoop magnetized drops, and toggle hands-free Auto-Farm.".into() },
-                    ClarifyOption { id: "acx_tower_defense".into(), label: "Anime Crusaders X Tower Defense — Safe Hub + Wave Defense Stage + R15 Summon Heroes + Traits".into(), description: "Safe Hub with 60s guided onboarding, R15 HumanoidDescription hero summons & Trait rerolls, and in-place Wave Defense Stage.".into() },
+                    ClarifyOption { id: "wave_defense_sanctuary".into(), label: "Hero Wave Defense — Safe Hub + Defense Stage + R15 Summons + Traits".into(), description: "Safe Hub with 60s guided onboarding, R15 HumanoidDescription hero summons & Trait rerolls, and in-place Wave Defense Stage.".into() },
                     ClarifyOption { id: "clicker_boss_rush".into(), label: "Power Clicker + Boss Gates".into(), description: "Tap/slash to stack power fast, burst timed zone guardians, and smash gate barriers.".into() },
                     ClarifyOption { id: "steal_collector_tycoon".into(), label: "Harvest, Fuse & Base Showcase".into(), description: "Collect rare spawns, slot them onto income pedestals, and upgrade your home shrine.".into() },
                 ],
@@ -806,7 +846,7 @@ pub fn build_clarifying_questions(task: &str) -> Vec<ClarifyQuestion> {
                 ClarifyOption { id: "fast_action".into(), label: "Fast Skill + High-Risk Rewards (Recommended)".into(), description: "Snappy movement/abilities, escalating streaks, and clear landmark objectives.".into() },
                 ClarifyOption { id: "coop_boss".into(), label: "Co-op Objectives & Bosses".into(), description: "Team up against timed arena threats and shared world events.".into() },
                 ClarifyOption { id: "builder_tycoon".into(), label: "Upgrade & Unlock Loop".into(), description: "Steady resource gathering, base upgrades, and new zone unlocks.".into() },
-                ClarifyOption { id: "acx_tower_defense".into(), label: "Anime Crusaders X Tower Defense — Safe Hub + Wave Defense Stage + R15 Summon Heroes + Traits".into(), description: "Safe Hub with 60s guided onboarding, R15 HumanoidDescription hero summons & Trait rerolls, and in-place Wave Defense Stage.".into() },
+                ClarifyOption { id: "wave_defense_sanctuary".into(), label: "Hero Wave Defense — Safe Hub + Defense Stage + R15 Summons + Traits".into(), description: "Safe Hub with 60s guided onboarding, R15 HumanoidDescription hero summons & Trait rerolls, and in-place Wave Defense Stage.".into() },
             ],
         }
     };
@@ -927,6 +967,14 @@ fn brief_mut<'a>(plan: &'a mut SwarmPlan, id: &str) -> Option<&'a mut OwnershipB
     plan.briefs.iter_mut().find(|b| b.id == id)
 }
 
+impl OwnershipBrief {
+    pub fn with_phase(mut self, phase: u8, depends_on: Vec<String>) -> Self {
+        self.phase = phase;
+        self.depends_on = depends_on;
+        self
+    }
+}
+
 pub fn new_brief(id: &str, title: &str, owner: &str, role: Role, verifier: &str, owns: Vec<String>, done: String) -> OwnershipBrief {
     OwnershipBrief {
         id: id.to_string(),
@@ -941,6 +989,8 @@ pub fn new_brief(id: &str, title: &str, owner: &str, role: Role, verifier: &str,
         mention_thread: Vec::new(),
         bounce_count: 0,
         wake_pending: false,
+        depends_on: Vec::new(),
+        phase: 1,
     }
 }
 
@@ -961,36 +1011,65 @@ pub fn fill_must_not_touch(briefs: &mut [OwnershipBrief]) {
     }
 }
 
-/// Infer clean-room Blender world kit biome theme for a project goal.
-pub fn infer_biome_theme(goal: &str) -> &'static str {
+/// Infer canonical Greek backend realm preset (`olympus|aegean|helios|tartarus|arcadia|aether`)
+/// for a project goal (user-facing titles stay natural English in world_kit / UI).
+pub fn infer_realm_preset(goal: &str) -> &'static str {
     let low = goal.to_ascii_lowercase();
-    if low.contains("vault")
+    if low.contains("tartarus")
+        || low.contains("vault")
         || low.contains("raid")
         || low.contains("heist")
-        || low.contains("relic")
-        || low.contains("bunker")
+        || low.contains("crypt")
+        || low.contains("obsidian")
+        || low.contains("dungeon")
+        || low.contains("shadow")
     {
-        "vault_raid"
-    } else if low.contains("corsair")
+        "tartarus"
+    } else if low.contains("aegean")
+        || low.contains("corsair")
         || low.contains("pirate")
         || low.contains("harbor")
+        || low.contains("coastal")
         || low.contains("cove")
         || low.contains("galleon")
     {
-        "corsair_harbor"
-    } else if low.contains("neon")
+        "aegean"
+    } else if low.contains("helios")
+        || low.contains("neon")
         || low.contains("cyber")
-        || low.contains("shibuya")
-        || low.contains("meme")
+        || low.contains("twilight")
+        || low.contains("metropolis")
         || low.contains("city")
+        || low.contains("sunset")
     {
-        "neon_ward"
+        "helios"
+    } else if low.contains("arcadia")
+        || low.contains("highland")
+        || low.contains("valley")
+        || low.contains("forest")
+        || low.contains("meadow")
+        || low.contains("ruins")
+    {
+        "arcadia"
+    } else if low.contains("aether")
+        || low.contains("sky")
+        || low.contains("cloud")
+        || low.contains("citadel")
+        || low.contains("celestial")
+        || low.contains("floating")
+    {
+        "aether"
     } else {
-        "sakura_sanctum"
+        "olympus"
     }
 }
 
-/// Decompose any chat task into a Director-owned public plan with disjoint briefs.
+/// Compatibility alias returning canonical backend realm preset IDs.
+pub fn infer_biome_theme(goal: &str) -> &'static str {
+    infer_realm_preset(goal)
+}
+
+/// Decompose any chat task into a Director-owned public plan with phased, disjoint briefs.
 pub fn plan_from_chat(task: &str) -> SwarmPlan {
     let goal = task.trim().to_string();
     let size = classify_size(&goal);
@@ -1019,37 +1098,50 @@ pub fn plan_from_chat(task: &str) -> SwarmPlan {
         }
         TaskSize::FullStudio => {
             let is_td = is_tower_defense_prompt(&goal);
-            let biome_theme = infer_biome_theme(&goal);
+            let realm_preset = infer_realm_preset(&goal);
             let t1_title = if is_td {
-                "ACX Safe Hub, Wave Defense Stage & R15 server systems"
+                "Wave Defense Sanctuary terrain & spatial scene graph"
             } else {
-                "Systems, Safe Hub world & R15 server code"
+                "Realm terrain & spatial scene graph"
             };
-            let t1_done = if is_td {
-                format!("Safe Hub + in-place Wave Defense Stage built via `world_kit_generate` (theme=`{biome_theme}`), `anime_face_generate`, `r15_clothing_generate`, WorldPlacement raycast-snap (0 overhang/float/overlap), R15 Players:CreateHumanoidModelFromDescription heroes/NPCs (zero Part-stack rigs), server-authoritative Summon/Trait/Wave services, all ProximityPrompts wired, spatial_audit=0 findings, and Tester verified with sandbox_playtest.")
+            let t1_done = format!(
+                "Generate SmoothVoxel terrain via `terrain_sculpt` (`realm:\"{realm_preset}\"`) and lock `scene/scene_graph.json` via `scene_graph_plan` + `scene_graph_audit` (passed=true, >=35-stud unobstructed spawn sightline to hero focal landmark, zero AABB overlap); `critic` signs off Phase 2 before Phase 3 begins."
+            );
+            let t2_done = format!(
+                "Build focal 3D landmarks, world props via `world_kit_generate` (theme:`{realm_preset}`) + `asset_forge_autoproduce`, and dressed R15 Players:CreateHumanoidModelFromDescription NPCs (`r15_clothing_generate`, `SpecialMesh.Offset = Vector3.zero`, zero Part-stack/bald mannequins); `WorldPlacement` raycast-snap, `spatial_audit` 0 findings."
+            );
+            let t3_done = "Forge clean-room UI sheets (`ui_kit_generate`, zero `#FF00FF` leaks), build single canonical `Shared/UiKit.luau` + `ModalManager` (muting Workspace `Highlight`s on open), stud-scaled `BillboardGui`s (`UDim2.fromScale`, `MaxDistance <= 52`), responsive HUD at 1920x1080 & 844x390, zero clipped buttons/stale empty modals.".to_string();
+            let t4_done = format!(
+                "Configure golden-hour/realm Lighting (`ClockTime = 14.5`, Atmosphere, SunRays, realm `{realm_preset}` palette), procedural PBR textures (`pbr_material_generate`, never runtime `MaterialVariant` map writes), character faces (`anime_face_generate`), and live pixel framing ready for Critic lookdev review."
+            );
+            let t5_done = if is_td {
+                "Implement --!strict server/client Wave Defense loops, R15 Summon/Trait services, Safe Hub zero lobby damage, 60s guided floor-beam onboarding, DataStoreService:UpdateAsync + BindToClose, 100% wired buttons/hotkeys/ProximityPrompts, and 0 console errors pre/post rejoin.".to_string()
             } else {
-                format!("Systems build via `world_kit_generate` (theme=`{biome_theme}`), `anime_face_generate`, `r15_clothing_generate`, WorldPlacement raycast-snap (0 overhang/float/overlap), R15 Players:CreateHumanoidModelFromDescription avatars (zero Part-stack rigs), Safe Hub zero lobby damage, all ProximityPrompts wired, spatial_audit=0 findings, and Tester verified with sandbox_playtest.")
+                "Implement --!strict server/client gameplay loops, Safe Hub zero lobby damage, 60s guided floor-beam onboarding, DataStoreService:UpdateAsync + BindToClose, 100% wired buttons/hotkeys/ProximityPrompts, and 0 console errors pre/post rejoin.".to_string()
             };
-            let t2_done = "Single canonical Shared/UiKit.luau + ModalManager with Workspace `Highlight` muting while modals are open (zero duplicate Client/UiKit.luau, zero silent pcall(require) swallows, zero E-key prompt collisions), 60s guided floor-beam onboarding + 4-step tracker, 100% interactive HUD buttons/hotkeys/prompts open real modals with 0 console errors pre- & post-rejoin, and Tester signed off.".to_string();
-            let t4_done = "Server-only MonetizationService (ProcessReceipt NEVER in client scripts) with PurchaseId ring-buffer dedup, DataStoreService:UpdateAsync + BindToClose, starter codes, and economy/offer checks pass with no live spend.".to_string();
+            let t6_done = "Add copyright-free looping BGM (`music_import`), crisp action/UI SFX (`sfx_pack_*`/`audio_generate`), stylized `Beam`/`Trail`/`ParticleEmitter` combat/hatch VFX & camera feel (`studio_verify_audio` passed, `VFX.NO_LIVE_FEEL` absent).".to_string();
+            let t7_done = "Server-only `MonetizationService` (`ProcessReceipt` NEVER in client scripts) with `PurchaseId` ring-buffer dedup, cached GamePasses, `economy_sim` balanced, `monetization_audit` & store metadata pass taste/publish gates.".to_string();
             let mut briefs = vec![
-                new_brief("t1", t1_title, "builder", Role::Builder, "tester", vec!["src/server/".into(), "src/shared/".into()], t1_done),
-                new_brief("t2", "Client controllers, onboarding & interactive HUD", "coder", Role::Coder, "tester_2", vec!["src/client/".into()], t2_done),
-                new_brief("t3", "UI and art", "designer", Role::Designer, "tester", vec!["art/ui/".into(), "src/ui/".into()], "Generate `anime_face_generate` decals + `r15_clothing_generate` outfits, convert all Workspace `BillboardGui`s to stud-scaled `UDim2.fromScale` (`MaxDistance <= 52`, zero pixel bloat), mute Workspace `Highlight`s inside `ModalManager` on modal open, and pass UI craft audit at 1920x1080 and 844x390 with obsidian-glass ACX bar and visual diff on the board.".to_string()),
-                new_brief("t4", "Monetization", "tycoon", Role::Tycoon, "tester_2", vec!["src/monetization/".into()], t4_done),
-                new_brief("t5", "Store and marketing", "growth", Role::Growth, "tester", vec!["docs/store/".into(), "docs/marketing/".into()], "Store copy and launch notes pass the taste audit.".to_string()),
-                new_brief("t6", "Integration and scaffolding", "builder", Role::Builder, "tester_2", vec!["src/integration/".into()], "All cards merge cleanly; spatial_audit + interactive_audit + sandbox_playtest + final `e2e_prove_game` pass with 0 violations and mobile JPEG previews (`build/reports/e2e-prove-previews/*.jpg`).".to_string()),
+                new_brief("t1", t1_title, "architect", Role::Architect, "critic", vec!["scene/".into(), "src/terrain/".into()], t1_done).with_phase(2, vec![]),
+                new_brief("t2", "3D landmarks, hero props & dressed R15 rigs", "sculptor", Role::Sculptor, "critic", vec!["assets/meshes/".into(), "models/".into(), "src/world/".into()], t2_done).with_phase(3, vec!["t1".into()]),
+                new_brief("t3", "Obsidian-glass UI sheets, HUD & modals", "artisan", Role::Artisan, "critic_2", vec!["art/ui/".into(), "src/ui/".into()], t3_done).with_phase(3, vec!["t1".into()]),
+                new_brief("t4", "Atmosphere, PBR materials & lookdev pass", "lookdev", Role::Lookdev, "critic", vec!["art/materials/".into(), "art/faces/".into(), "src/lighting/".into()], t4_done).with_phase(4, vec!["t1".into(), "t2".into()]),
+                new_brief("t5", "Core gameplay systems, remotes & client loop", "engineer", Role::Engineer, "critic_2", vec!["src/server/".into(), "src/shared/".into(), "src/client/".into()], t5_done).with_phase(4, vec!["t1".into(), "t3".into()]),
+                new_brief("t6", "VFX flipbooks, beams, audio BGM/SFX & feel", "juice", Role::Juice, "critic", vec!["assets/audio/".into(), "src/vfx/".into()], t6_done).with_phase(4, vec!["t2".into()]),
+                new_brief("t7", "Monetization, economy balance & store copy", "economist", Role::Economist, "critic_2", vec!["src/monetization/".into(), "docs/store/".into(), "docs/marketing/".into()], t7_done).with_phase(4, vec!["t5".into()]),
             ];
             fill_must_not_touch(&mut briefs);
             let roster = vec![
                 Member { name: director.clone(), role: Role::Director, state: MemberState::Active, cursor_seq: 0, current_brief: None },
-                Member { name: "builder".into(), role: Role::Builder, state: MemberState::Active, cursor_seq: 0, current_brief: None },
-                Member { name: "coder".into(), role: Role::Coder, state: MemberState::Active, cursor_seq: 0, current_brief: None },
-                Member { name: "designer".into(), role: Role::Designer, state: MemberState::Active, cursor_seq: 0, current_brief: None },
-                Member { name: "tycoon".into(), role: Role::Tycoon, state: MemberState::Active, cursor_seq: 0, current_brief: None },
-                Member { name: "growth".into(), role: Role::Growth, state: MemberState::Active, cursor_seq: 0, current_brief: None },
-                Member { name: "tester".into(), role: Role::Tester, state: MemberState::Active, cursor_seq: 0, current_brief: None },
-                Member { name: "tester_2".into(), role: Role::Tester, state: MemberState::Active, cursor_seq: 0, current_brief: None },
+                Member { name: "architect".into(), role: Role::Architect, state: MemberState::Active, cursor_seq: 0, current_brief: None },
+                Member { name: "sculptor".into(), role: Role::Sculptor, state: MemberState::Active, cursor_seq: 0, current_brief: None },
+                Member { name: "artisan".into(), role: Role::Artisan, state: MemberState::Active, cursor_seq: 0, current_brief: None },
+                Member { name: "lookdev".into(), role: Role::Lookdev, state: MemberState::Active, cursor_seq: 0, current_brief: None },
+                Member { name: "engineer".into(), role: Role::Engineer, state: MemberState::Active, cursor_seq: 0, current_brief: None },
+                Member { name: "juice".into(), role: Role::Juice, state: MemberState::Active, cursor_seq: 0, current_brief: None },
+                Member { name: "economist".into(), role: Role::Economist, state: MemberState::Active, cursor_seq: 0, current_brief: None },
+                Member { name: "critic".into(), role: Role::Critic, state: MemberState::Active, cursor_seq: 0, current_brief: None },
+                Member { name: "critic_2".into(), role: Role::Critic, state: MemberState::Active, cursor_seq: 0, current_brief: None },
                 Member { name: "monitor".into(), role: Role::Monitor, state: MemberState::Sleeping, cursor_seq: 0, current_brief: None },
                 Member { name: "narrator".into(), role: Role::Narrator, state: MemberState::Sleeping, cursor_seq: 0, current_brief: None },
             ];
@@ -1162,12 +1254,20 @@ pub fn apply_board_event(state: &mut SwarmState, event: BoardEvent) -> Result<Pu
             if !m.role.may_write_files() {
                 return Err(SwarmError::ForbiddenWrite(format!("{} cannot claim work", m.name)));
             }
-            let (owner, status) = {
+            let (owner, status, depends_on) = {
                 let b = brief(&state.plan, &task_id).ok_or_else(|| SwarmError::UnknownBrief(task_id.clone()))?;
-                (b.owner.clone(), b.status)
+                (b.owner.clone(), b.status, b.depends_on.clone())
             };
             if !owner.eq_ignore_ascii_case(&m.name) {
                 return Err(SwarmError::ForbiddenWrite(format!("{} does not own {task_id}", m.name)));
+            }
+            for dep_id in &depends_on {
+                let dep_status = brief(&state.plan, dep_id).map(|d| d.status);
+                if dep_status != Some(BriefStatus::Verified) {
+                    return Err(SwarmError::ForbiddenWrite(format!(
+                        "cannot claim {task_id}: dependency {dep_id} is not yet Verified"
+                    )));
+                }
             }
             if !matches!(status, BriefStatus::Pending | BriefStatus::ChangesRequested) {
                 return Err(SwarmError::InvalidTransition(task_id, status, BriefStatus::InProgress));
@@ -1216,8 +1316,8 @@ pub fn apply_board_event(state: &mut SwarmState, event: BoardEvent) -> Result<Pu
                 return Err(SwarmError::InvalidTransition(task_id, status, BriefStatus::Verified));
             }
             let v = find_member(&state.plan, &verifier).ok_or_else(|| SwarmError::UnknownMember(verifier.clone()))?.clone();
-            if v.role != Role::Tester || !v.name.eq_ignore_ascii_case(&expected) {
-                return Err(SwarmError::ForbiddenWrite(format!("{verifier} is not the assigned Tester for {task_id}")));
+            if !matches!(v.role, Role::Tester | Role::Verifier | Role::Critic) || !v.name.eq_ignore_ascii_case(&expected) {
+                return Err(SwarmError::ForbiddenWrite(format!("{verifier} is not the assigned verifier for {task_id}")));
             }
             if passed {
                 if let Some(b) = brief_mut(&mut state.plan, &task_id) {
@@ -1518,6 +1618,12 @@ pub fn sync_swarm_from_teamwork_detail(
                         mention_thread: Vec::new(),
                         bounce_count: u32::from(rejected),
                         wake_pending: matches!(status, BriefStatus::InProgress | BriefStatus::ChangesRequested),
+                        depends_on: t
+                            .get("depends_on")
+                            .and_then(Value::as_array)
+                            .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+                            .unwrap_or_default(),
+                        phase: t.get("phase").and_then(Value::as_u64).map(|p| p as u8).unwrap_or(1),
                     }
                 })
                 .collect();
@@ -1836,27 +1942,39 @@ mod v151_activity_tests {
         let ids: Vec<&str> = sim_qs.iter().map(|q| q.id.as_str()).collect();
         assert_eq!(ids, vec!["theme_art", "core_loop", "companion_depth", "progression"]);
         assert!(sim_qs[1].options.iter().any(|o| o.id == "breakables_autofarm"));
-        assert!(sim_qs[1].options.iter().any(|o| o.id == "acx_tower_defense"));
+        assert!(sim_qs[1].options.iter().any(|o| o.id == "wave_defense_sanctuary"));
         assert!(sim_qs[2].options.iter().any(|o| o.id == "pets_and_fusing"));
     }
 
     #[test]
-    fn acx_tower_defense_intake_and_hardened_briefs() {
-        let prompt = "Build an Anime Crusaders X tower defense game with hero summons and traits";
+    fn wave_defense_intake_and_olympus_phased_briefs() {
+        let prompt = "Build a stylized tower defense game with hero summons and traits";
         assert!(is_tower_defense_prompt(prompt));
         assert_eq!(classify_size(prompt), TaskSize::FullStudio);
         let qs = build_clarifying_questions(prompt);
         assert_eq!(qs.len(), 4);
         assert_eq!(qs[1].id, "core_loop");
-        assert_eq!(qs[1].options[0].id, "acx_tower_defense");
+        assert_eq!(qs[1].options[0].id, "wave_defense_sanctuary");
 
         let plan = plan_from_chat(prompt);
-        assert!(plan.briefs[0].done_criteria.contains("CreateHumanoidModelFromDescription"));
-        assert!(plan.briefs[0].done_criteria.contains("WorldPlacement"));
-        assert!(plan.briefs[0].done_criteria.contains("spatial_audit"));
-        assert!(plan.briefs[1].done_criteria.contains("Shared/UiKit.luau"));
-        assert!(plan.briefs[1].done_criteria.contains("60s guided floor-beam onboarding"));
-        assert!(plan.briefs[3].done_criteria.contains("ProcessReceipt"));
+        assert_eq!(plan.briefs.len(), 7);
+        assert_eq!(plan.briefs[0].role, Role::Architect);
+        assert_eq!(plan.briefs[0].phase, 2);
+        assert!(plan.briefs[0].done_criteria.contains("terrain_sculpt"));
+        assert!(plan.briefs[0].done_criteria.contains("scene_graph_plan"));
+        assert!(plan.briefs[1].done_criteria.contains("CreateHumanoidModelFromDescription"));
+        assert!(plan.briefs[2].done_criteria.contains("Shared/UiKit.luau"));
+        assert!(plan.briefs[4].done_criteria.contains("60s guided floor-beam onboarding"));
+        assert!(plan.briefs[6].done_criteria.contains("ProcessReceipt"));
+
+        let mut st = plan_to_state(plan).expect("valid phased plan");
+        let early = apply_board_event(&mut st, BoardEvent::Claim { task_id: "t2".into(), member: "sculptor".into() });
+        assert!(early.is_err(), "Phase 3 t2 must be blocked until Phase 2 t1 is Verified");
+
+        apply_board_event(&mut st, BoardEvent::Claim { task_id: "t1".into(), member: "architect".into() }).unwrap();
+        apply_board_event(&mut st, BoardEvent::SubmitForVerification { task_id: "t1".into(), verifier: "critic".into() }).unwrap();
+        apply_board_event(&mut st, BoardEvent::Verify { task_id: "t1".into(), verifier: "critic".into(), passed: true }).unwrap();
+        apply_board_event(&mut st, BoardEvent::Claim { task_id: "t2".into(), member: "sculptor".into() }).expect("t2 should unlock once t1 is Verified");
     }
 }
 

@@ -1,8 +1,8 @@
 //! OpenRO UI Kit Pipeline (Gap #80, Gap #91):
-//! - 9 Dissected AAA UI Craft Rules (incl. #8 image-gen panel coverage, #9 dense master-detail taste)
+//! - 10 Dissected AAA UI Craft Rules (incl. #8 image-gen panel coverage, #9 dense master-detail taste)
 //! - 4 Mixable Layout Topologies (`skybridge-crest`, `perimeter-command`, `workshop-ribbon`, `compact-mobile-split`)
-//! - 5 Original Visual Skins (`obsidian-prism`, `skybridge-gilded`, `sakura-lacquer`, `cyber-forge`, `clean-monochrome`)
-//! - 5 Cohesive UI Asset Sheet Recipes (`chrome_sheet`, `icons_sheet`, `rarity_frames_sheet`, `card_borders_sheet`, `panels_sheet`)
+//! - 5 Original Visual Skins (`athena`, `apollo`, `iris`, `hephaestus`, `nyx`)
+//! - 7 Cohesive UI Asset Sheet Recipes (`chrome_sheet`, `icons_sheet`, `cartoon_icons_sheet`, `rarity_frames_sheet`, `card_borders_sheet`, `panels_sheet`, `anime_faces_sheet`)
 //! - Single-line `character_art = false` ChatGPT Image Gen prompts + deterministic 2x Pillow `procedural_fallback`
 //! - Auto-slicer integration (`image_ops::slice_ui_sheet`) -> `art/ui/<skin>/*.png` + `art/ui/slices.json`
 
@@ -133,7 +133,7 @@ pub fn ui_craft_rules() -> Vec<UiCraftRule> {
             title: "Original Architectural Header Crests",
             rule: "Crown modal and HUD headers with original architectural crest geometry (kite-wing, chamfered architrave, forged bracket, or lacquer eave) tailored to the game world.",
             roblox_binding: "HeaderCrest ImageLabel with ScaleType.Slice overlapping top panel seam",
-            anti_pattern: "Copied ANRX crimson 4-point-star ribbons or any franchise crest.",
+            anti_pattern: "Copied franchise crest ribbons or generic placeholder banners.",
         },
         UiCraftRule {
             id: "glossy-buttons-outlined-numerals",
@@ -178,10 +178,10 @@ pub fn ui_craft_rules() -> Vec<UiCraftRule> {
         UiCraftRule {
             id: "modern-roblox-pop-gradients",
             number: 10,
-            title: "Anime Crusaders X Cel-Arcade Glass & Bold-Ink Icons",
-            rule: "Match top-grossing Anime Crusaders X Roblox UI with deep midnight royal-indigo and dark-violet glass (#0D1022/#141933), chamfered specular corner accents, vibrant royal blue (#2563EB), electric cyan (#38BDF8), amethyst (#A855F7), mythic gold (#FACC15), and secret crimson (#F43F5E) rarity slot frames, crisp 2.5-3px #05070B comic ink outlines, breaking-out cartoon icons (cartoon_icons_sheet), glossy crimson [X] close buttons, frameless floating currency pills with overlapping icons, and square rarity-framed bottom hotbar slots (ZERO lime-green wireframe borders).",
-            roblox_binding: "Skins 'anime-crusader-cel' / 'anime-pop-dark' + cartoon_icons_sheet + UIGradient headers/pills + UIStroke (Thickness 2.5-3px, #05070B) + Blender FileMesh sanctum props/floor via blender_build_map",
-            anti_pattern: "Muddy lime-green wireframe borders, plain text-only monochrome rectangle buttons without icons, heavy medieval shields, or flat block-part arenas.",
+            title: "Cel-Arcade Obsidian Glass & Bold-Ink Icons",
+            rule: "Craft top-tier Roblox simulator and action UI with deep midnight royal-indigo and dark-violet glass (#0D1022/#141933), chamfered specular corner accents, vibrant royal blue (#2563EB), electric cyan (#38BDF8), amethyst (#A855F7), mythic gold (#FACC15), and secret crimson (#F43F5E) rarity slot frames, crisp 2.5-3px #05070B comic ink outlines, breaking-out cartoon icons (cartoon_icons_sheet), glossy crimson [X] close buttons, frameless floating currency pills with overlapping icons, and square rarity-framed bottom hotbar slots (ZERO lime-green wireframe borders).",
+            roblox_binding: "Skins 'athena' / 'apollo' / 'iris' + cartoon_icons_sheet + UIGradient headers/pills + UIStroke (Thickness 2.5-3px, #05070B) + Blender PBR world props via olympus_world_kit",
+            anti_pattern: "Muddy lime-green wireframe borders, plain text-only monochrome rectangle buttons without icons, heavy flat bevels, or flat block-part arenas.",
         },
     ]
 }
@@ -222,189 +222,9 @@ pub fn layout_topologies() -> Vec<LayoutTopologySpec> {
 pub fn visual_skins() -> Vec<UiSkinSpec> {
     vec![
         UiSkinSpec {
-            id: "obsidian-prism",
-            name: "Obsidian Prism",
-            mood: "Deep obsidian glass with refracted cyan-sapphire chromatic rim glow and machined slate crests",
-            chroma_key: "#00FF00",
-            dark: SkinTokens {
-                bg: "#07090F",
-                surface: "#0A0D14",
-                surface_elevated: "#131926",
-                text: "#F4F7FC",
-                text_muted: "#B6C2D9",
-                accent: "#38BDF8",
-                accent_fg: "#08101C",
-                rim: "#38BDF8",
-                stroke_dark: "#05070B",
-                danger: "#B91C1C",
-                danger_fg: "#FFFFFF",
-                crest_fill: "#172033",
-                crest_trim: "#7DD3FC",
-            },
-            light: SkinTokens {
-                bg: "#EEF2F7",
-                surface: "#F7F8FA",
-                surface_elevated: "#FFFFFF",
-                text: "#0F172A",
-                text_muted: "#475569",
-                accent: "#0369A1",
-                accent_fg: "#FFFFFF",
-                rim: "#0284C7",
-                stroke_dark: "#0F172A",
-                danger: "#B91C1C",
-                danger_fg: "#FFFFFF",
-                crest_fill: "#E2E8F0",
-                crest_trim: "#0369A1",
-            },
-        },
-        UiSkinSpec {
-            id: "skybridge-gilded",
-            name: "Skybridge Gilded",
-            mood: "Midnight navy-slate glass framed by sunlit brass architrave bevels and amber highlights",
-            chroma_key: "#00FF00",
-            dark: SkinTokens {
-                bg: "#080D18",
-                surface: "#0B1220",
-                surface_elevated: "#141F33",
-                text: "#F8FAFC",
-                text_muted: "#CBD5E1",
-                accent: "#F59E0B",
-                accent_fg: "#0B1220",
-                rim: "#FBBF24",
-                stroke_dark: "#070B14",
-                danger: "#B91C1C",
-                danger_fg: "#FFFFFF",
-                crest_fill: "#1B2840",
-                crest_trim: "#FCD34D",
-            },
-            light: SkinTokens {
-                bg: "#F1EFEA",
-                surface: "#F7F8FA",
-                surface_elevated: "#FFFFFF",
-                text: "#0F172A",
-                text_muted: "#475569",
-                accent: "#92400E",
-                accent_fg: "#FFFFFF",
-                rim: "#B45309",
-                stroke_dark: "#1E293B",
-                danger: "#B91C1C",
-                danger_fg: "#FFFFFF",
-                crest_fill: "#F3EAD8",
-                crest_trim: "#92400E",
-            },
-        },
-        UiSkinSpec {
-            id: "sakura-lacquer",
-            name: "Sakura Lacquer",
-            mood: "Plum-obsidian lacquer glass with rose-quartz trim and warm ivory typography",
-            chroma_key: "#00FF00",
-            dark: SkinTokens {
-                bg: "#0D0810",
-                surface: "#120B14",
-                surface_elevated: "#1F1424",
-                text: "#FDF2F8",
-                text_muted: "#E2C6D8",
-                accent: "#F472B6",
-                accent_fg: "#120B14",
-                rim: "#F472B6",
-                stroke_dark: "#09050B",
-                danger: "#B91C1C",
-                danger_fg: "#FFFFFF",
-                crest_fill: "#2A1A30",
-                crest_trim: "#F9A8D4",
-            },
-            light: SkinTokens {
-                bg: "#F5EEF2",
-                surface: "#FAF6F8",
-                surface_elevated: "#FFFFFF",
-                text: "#1E101A",
-                text_muted: "#5B4152",
-                accent: "#9D174D",
-                accent_fg: "#FFFFFF",
-                rim: "#BE185D",
-                stroke_dark: "#1E101A",
-                danger: "#B91C1C",
-                danger_fg: "#FFFFFF",
-                crest_fill: "#F5DFEB",
-                crest_trim: "#9D174D",
-            },
-        },
-        UiSkinSpec {
-            id: "cyber-forge",
-            name: "Cyber Forge",
-            mood: "Graphite foundry plates with crisp teal-emerald telemetry edges and machined chamfers",
-            chroma_key: "#FF00FF",
-            dark: SkinTokens {
-                bg: "#060B0D",
-                surface: "#090F12",
-                surface_elevated: "#111D22",
-                text: "#ECFDF5",
-                text_muted: "#A7F3D0",
-                accent: "#2DD4BF",
-                accent_fg: "#090F12",
-                rim: "#14B8A6",
-                stroke_dark: "#04080A",
-                danger: "#B91C1C",
-                danger_fg: "#FFFFFF",
-                crest_fill: "#152830",
-                crest_trim: "#5EEAD4",
-            },
-            light: SkinTokens {
-                bg: "#EBF2F4",
-                surface: "#F4F8F9",
-                surface_elevated: "#FFFFFF",
-                text: "#0C1A1F",
-                text_muted: "#3B525A",
-                accent: "#0F766E",
-                accent_fg: "#FFFFFF",
-                rim: "#0D9488",
-                stroke_dark: "#0C1A1F",
-                danger: "#B91C1C",
-                danger_fg: "#FFFFFF",
-                crest_fill: "#D8ECEF",
-                crest_trim: "#0F766E",
-            },
-        },
-        UiSkinSpec {
-            id: "clean-monochrome",
-            name: "Clean Monochrome",
-            mood: "Minimal architectural obsidian-and-alabaster ink chrome with silver hairline bevels",
-            chroma_key: "#00FF00",
-            dark: SkinTokens {
-                bg: "#06080D",
-                surface: "#0A0D14",
-                surface_elevated: "#141923",
-                text: "#F7F8FA",
-                text_muted: "#B8C0CC",
-                accent: "#E2E8F0",
-                accent_fg: "#0A0D14",
-                rim: "#94A3B8",
-                stroke_dark: "#05070B",
-                danger: "#B91C1C",
-                danger_fg: "#FFFFFF",
-                crest_fill: "#1C2330",
-                crest_trim: "#CBD5E1",
-            },
-            light: SkinTokens {
-                bg: "#ECEFF4",
-                surface: "#F7F8FA",
-                surface_elevated: "#FFFFFF",
-                text: "#0A0D14",
-                text_muted: "#475569",
-                accent: "#1E293B",
-                accent_fg: "#FFFFFF",
-                rim: "#334155",
-                stroke_dark: "#0A0D14",
-                danger: "#B91C1C",
-                danger_fg: "#FFFFFF",
-                crest_fill: "#E2E8F0",
-                crest_trim: "#1E293B",
-            },
-        },
-        UiSkinSpec {
-            id: "anime-crusader-cel",
-            name: "Anime Crusader Cel",
-            mood: "Anime Crusaders X cel-arcade UI: deep midnight royal-indigo and dark-violet glass (#0D1022/#141933), chamfered specular corner accents, vibrant royal blue (#2563EB), electric cyan (#38BDF8), amethyst (#A855F7), mythic gold (#FACC15), secret crimson (#F43F5E), crisp 2.5-3px #05070B comic ink outlines, glossy crimson [X] close buttons, frameless floating currency pills, square rarity-framed bottom hotbar slots, zero lime-green wireframe borders",
+            id: "athena",
+            name: "Obsidian Glass",
+            mood: "Deep midnight obsidian and royal-indigo translucent glass (#0D1022/#141933) with chamfered specular corners, electric cyan (#38BDF8), royal blue (#2563EB), amethyst (#A855F7), and mythic gold (#FACC15) accents, crisp 2.5-3px #05070B outlines, zero muddy lime wireframe borders",
             chroma_key: "#FF00FF",
             dark: SkinTokens {
                 bg: "#070A16",
@@ -438,75 +258,147 @@ pub fn visual_skins() -> Vec<UiSkinSpec> {
             },
         },
         UiSkinSpec {
-            id: "anime-pop-dark",
-            name: "Anime Pop Dark",
-            mood: "top-grossing Roblox anime game UI, midnight royal-indigo dot-matrix glass, vibrant electric-cyan, royal blue & gold gradient pills, thick black comic ink outlines, cel-shaded gloss, zero muddy lime borders",
-            chroma_key: "#FF00FF",
+            id: "apollo",
+            name: "Gilded Daylight",
+            mood: "Midnight navy-slate glass framed by sunlit brass architrave bevels and amber highlights, shifting cleanly to warm alabaster daylight panels",
+            chroma_key: "#00FF00",
             dark: SkinTokens {
-                bg: "#0B0D14",
-                surface: "#13151C",
-                surface_elevated: "#1B1F2B",
+                bg: "#080D18",
+                surface: "#0B1220",
+                surface_elevated: "#141F33",
                 text: "#F8FAFC",
                 text_muted: "#CBD5E1",
-                accent: "#38BDF8",
-                accent_fg: "#05070B",
-                rim: "#A855F7",
-                stroke_dark: "#05070B",
+                accent: "#F59E0B",
+                accent_fg: "#0B1220",
+                rim: "#FBBF24",
+                stroke_dark: "#070B14",
                 danger: "#B91C1C",
                 danger_fg: "#FFFFFF",
-                crest_fill: "#2563EB",
-                crest_trim: "#FACC15",
+                crest_fill: "#1B2840",
+                crest_trim: "#FCD34D",
             },
             light: SkinTokens {
-                bg: "#E2E8F0",
-                surface: "#F8FAFC",
+                bg: "#F1EFEA",
+                surface: "#F7F8FA",
                 surface_elevated: "#FFFFFF",
-                text: "#090B10",
-                text_muted: "#334155",
-                accent: "#38BDF8",
-                accent_fg: "#05070B",
-                rim: "#2563EB",
-                stroke_dark: "#090B10",
+                text: "#0F172A",
+                text_muted: "#475569",
+                accent: "#92400E",
+                accent_fg: "#FFFFFF",
+                rim: "#B45309",
+                stroke_dark: "#1E293B",
                 danger: "#B91C1C",
                 danger_fg: "#FFFFFF",
-                crest_fill: "#DBEAFE",
-                crest_trim: "#CA8A04",
+                crest_fill: "#F3EAD8",
+                crest_trim: "#92400E",
             },
         },
         UiSkinSpec {
-            id: "meme-pop-arcade",
-            name: "Meme Pop Arcade",
-            mood: "chunky meme-arcade pop Roblox UI, glossy cel-shaded emerald & gold pills, crisp #000000 ink outlines, high-contrast rounded HUD plates",
-            chroma_key: "#FF00FF",
+            id: "iris",
+            name: "Crimson Lacquer",
+            mood: "Plum-obsidian crimson lacquer glass with rose-gold trim and warm ivory typography",
+            chroma_key: "#00FF00",
             dark: SkinTokens {
-                bg: "#0B0E17",
-                surface: "#121520",
-                surface_elevated: "#1B2030",
-                text: "#F8FAFC",
-                text_muted: "#CBD5E1",
-                accent: "#22C55E",
-                accent_fg: "#052E16",
-                rim: "#FACC15",
-                stroke_dark: "#000000",
+                bg: "#0D0810",
+                surface: "#120B14",
+                surface_elevated: "#1F1424",
+                text: "#FDF2F8",
+                text_muted: "#E2C6D8",
+                accent: "#F472B6",
+                accent_fg: "#120B14",
+                rim: "#F472B6",
+                stroke_dark: "#09050B",
                 danger: "#B91C1C",
                 danger_fg: "#FFFFFF",
-                crest_fill: "#1E293B",
-                crest_trim: "#38BDF8",
+                crest_fill: "#2A1A30",
+                crest_trim: "#F9A8D4",
             },
             light: SkinTokens {
-                bg: "#EDF1F7",
-                surface: "#F6F8FC",
+                bg: "#F5EEF2",
+                surface: "#FAF6F8",
                 surface_elevated: "#FFFFFF",
-                text: "#0F172A",
-                text_muted: "#334155",
-                accent: "#16A34A",
-                accent_fg: "#04120A",
-                rim: "#CA8A04",
-                stroke_dark: "#000000",
+                text: "#1E101A",
+                text_muted: "#5B4152",
+                accent: "#9D174D",
+                accent_fg: "#FFFFFF",
+                rim: "#BE185D",
+                stroke_dark: "#1E101A",
+                danger: "#B91C1C",
+                danger_fg: "#FFFFFF",
+                crest_fill: "#F5DFEB",
+                crest_trim: "#9D174D",
+            },
+        },
+        UiSkinSpec {
+            id: "hephaestus",
+            name: "Forged Steel",
+            mood: "Forged graphite foundry plates with crisp teal-emerald telemetry edges, molten ember alerts, and machined chamfers",
+            chroma_key: "#FF00FF",
+            dark: SkinTokens {
+                bg: "#060B0D",
+                surface: "#090F12",
+                surface_elevated: "#111D22",
+                text: "#ECFDF5",
+                text_muted: "#A7F3D0",
+                accent: "#2DD4BF",
+                accent_fg: "#090F12",
+                rim: "#14B8A6",
+                stroke_dark: "#04080A",
+                danger: "#B91C1C",
+                danger_fg: "#FFFFFF",
+                crest_fill: "#152830",
+                crest_trim: "#5EEAD4",
+            },
+            light: SkinTokens {
+                bg: "#EBF2F4",
+                surface: "#F4F8F9",
+                surface_elevated: "#FFFFFF",
+                text: "#0C1A1F",
+                text_muted: "#3B525A",
+                accent: "#0F766E",
+                accent_fg: "#FFFFFF",
+                rim: "#0D9488",
+                stroke_dark: "#0C1A1F",
+                danger: "#B91C1C",
+                danger_fg: "#FFFFFF",
+                crest_fill: "#D8ECEF",
+                crest_trim: "#0F766E",
+            },
+        },
+        UiSkinSpec {
+            id: "nyx",
+            name: "Midnight Minimal",
+            mood: "Minimal architectural obsidian-and-alabaster ink chrome with silver hairline bevels",
+            chroma_key: "#00FF00",
+            dark: SkinTokens {
+                bg: "#06080D",
+                surface: "#0A0D14",
+                surface_elevated: "#141923",
+                text: "#F7F8FA",
+                text_muted: "#B8C0CC",
+                accent: "#E2E8F0",
+                accent_fg: "#0A0D14",
+                rim: "#94A3B8",
+                stroke_dark: "#05070B",
+                danger: "#B91C1C",
+                danger_fg: "#FFFFFF",
+                crest_fill: "#1C2330",
+                crest_trim: "#CBD5E1",
+            },
+            light: SkinTokens {
+                bg: "#ECEFF4",
+                surface: "#F7F8FA",
+                surface_elevated: "#FFFFFF",
+                text: "#0A0D14",
+                text_muted: "#475569",
+                accent: "#1E293B",
+                accent_fg: "#FFFFFF",
+                rim: "#334155",
+                stroke_dark: "#0A0D14",
                 danger: "#B91C1C",
                 danger_fg: "#FFFFFF",
                 crest_fill: "#E2E8F0",
-                crest_trim: "#15803D",
+                crest_trim: "#1E293B",
             },
         },
     ]
@@ -880,16 +772,15 @@ pub fn build_ui_sheet_prompt(skin_id: &str, sheet_id: &str) -> Result<String, St
     } else {
         skin.chroma_key
     };
-    let is_acx = skin.id == "anime-crusader-cel"
-        || skin.id == "anime-pop-dark"
+    let is_flagship_glass = skin.id == "athena"
         || recipe.id == "cartoon_icons_sheet";
-    let style_clause = if is_acx {
-        "Anime Crusaders X cel-arcade style: deep midnight royal-indigo and dark-violet beveled glass panels (#0D1022/#141933) with chamfered specular corner accents and subtle dot-matrix shading, glowing rarity slot borders (royal blue #2563EB, electric cyan #38BDF8, amethyst #A855F7, mythic gold #FACC15, secret crimson #F43F5E), glossy crimson [X] close buttons, frameless floating currency pills, and glossy stylized anime-arcade icons (katana, shuriken, crystal gem, coin, bag, scroll, crown, gear, lightning finisher) with thick crisp 2.5-3px #05070B comic ink outlines; ZERO medieval bevel shields, ZERO lime-green wireframe borders, ZERO plain monochrome rectangle buttons, ZERO gothic stone frames"
+    let style_clause = if is_flagship_glass {
+        "Cel-arcade obsidian glass style: deep midnight royal-indigo and dark-violet beveled glass panels (#0D1022/#141933) with chamfered specular corner accents, glowing rarity slot borders (royal blue #2563EB, electric cyan #38BDF8, amethyst #A855F7, mythic gold #FACC15, secret crimson #F43F5E), glossy crimson [X] close buttons, frameless floating currency pills, and glossy stylized RPG icons (blade, orb, crystal gem, coin, bag, scroll, crown, gear, lightning finisher) with thick crisp 2.5-3px #05070B ink outlines; ZERO lime-green wireframe borders, ZERO plain monochrome rectangle buttons"
     } else {
         "razor-sharp crisp vector-painted bevels and cel-shaded highlights"
     };
     let raw = format!(
-        "2D game UI sprite sheet in {} aesthetic ({}), cleanly arranged in an evenly spaced {}x{} grid with generous gutters on a flat uniform {} chroma-key background for clean alpha cutout, {}, containing: {}, strictly zero text, no letters, no numbers, no watermarks, no logos, original geometric shapes with zero anime franchise likenesses and zero crimson star ribbons",
+        "2D game UI sprite sheet in {} aesthetic ({}), cleanly arranged in an evenly spaced {}x{} grid with generous gutters on a flat uniform {} chroma-key background for clean alpha cutout, {}, containing: {}, strictly zero text, no letters, no numbers, no watermarks, no logos, original geometric shapes with zero third-party franchise likenesses",
         skin.name,
         skin.mood,
         recipe.cols,
@@ -941,18 +832,15 @@ pub fn build_ui_variant_prompt(
     } else {
         format!("In '{theme_desc}' theme ({palette_desc})")
     };
-    let acx_spec = if skin.id == "anime-crusader-cel"
-        || skin.id == "anime-pop-dark"
-        || recipe.id == "cartoon_icons_sheet"
-    {
-        "Anime Crusaders X cel-arcade beveled midnight royal-indigo/dark-violet glass panels (#0D1022/#141933) with chamfered specular corners, glowing rarity slot borders (royal blue #2563EB, electric cyan #38BDF8, amethyst #A855F7, mythic gold #FACC15, secret crimson #F43F5E), glossy stylized anime-arcade icons (katana, shuriken, crystal/gem, coin, bag, scroll, crown, gear, lightning/finisher), crisp 2.5-3px #05070B comic ink outlines, glossy crimson close orbs, and ZERO lime-green wireframe borders"
+    let skin_spec = if skin.id == "athena" || recipe.id == "cartoon_icons_sheet" {
+        "Cel-arcade beveled midnight royal-indigo/dark-violet obsidian glass panels (#0D1022/#141933) with chamfered specular corners, glowing rarity slot borders (royal blue #2563EB, electric cyan #38BDF8, amethyst #A855F7, mythic gold #FACC15, secret crimson #F43F5E), glossy stylized RPG icons (blade, orb, crystal/gem, coin, bag, scroll, crown, gear, lightning/finisher), crisp 2.5-3px #05070B ink outlines, glossy crimson close orbs, and ZERO lime-green wireframe borders"
     } else {
         skin.mood
     };
     let raw = format!(
         "{ref_clause}, formatted as a 2D game UI sprite sheet in {} aesthetic ({}), evenly spaced {}x{} grid with generous gutters on a flat uniform {} chroma-key background for clean alpha cutout, containing: {}, strictly zero text, no letters, no numbers, no watermarks, and no copied logos",
         skin.name,
-        acx_spec,
+        skin_spec,
         recipe.cols,
         recipe.rows,
         chroma,
@@ -1074,7 +962,7 @@ pub fn presets_json() -> Value {
 }
 
 pub fn prompt_guidance() -> &'static str {
-    "UI Craft (10 Rules, zero copying): ui_kit_presets/ui_kit_generate -> 9-slice transparent PNGs + AssetIds.slices (chrome_sheet, panels_sheet, icons_sheet, cartoon_icons_sheet, card_borders_sheet -> card-borders/*), BlurEffect modal depth, >=5.25:1 Dark/Light glass, >=44px CTA + UIStroke numerals, Master-Detail + 844x390 safe; render full-bleed edge-to-edge ImageLabel portraits (UDim2.fromScale(1, 1), Enum.ScaleType.Crop) overlaid with sleek card-borders/* + Anime Crusaders X perimeter icon docks + square rarity-framed bottom hotbar, using flagship skin 'anime-crusader-cel' (or 'anime-pop-dark'/'meme-pop-arcade') midnight royal-indigo beveled glass, vibrant cyan/royal-blue/amethyst/gold UIGradient headers/pills, chunky #05070B-outlined cartoon_icons_sheet icons, frameless glowing currency badges/pity bars, and sculpted/Blender 3D maps (NEVER lime-green wireframe borders, plain text-only rectangle buttons, or dated medieval bevel chrome). Image-Gen-First & Reference Variants: when a live game teardown has reference screenshots, ui_kit_generate defaults use_teardown_reference=true to pass up to 3 screenshots into ChatGPT (--mode edit --ref-image ...) as layout hierarchy/weight/outline/gloss guides while producing a tweaked original variant (variant_theme, NEVER a 1:1 clone) with character_art=false; generate cartoon_icons_sheet, panels_sheet, chrome_sheet, and card_borders_sheet via ui_kit_generate {\"skin\":\"anime-crusader-cel\",\"provider\":\"chatgpt-browser-cli\",\"procedural_fallback\":false}; bind >=70% to sliced PNGs with BackgroundTransparency = 1 on slice-backed parents; verify via studio_verify_ui_craft."
+    "UI Craft (10 Rules, zero copying): ui_kit_presets/ui_kit_generate -> 9-slice transparent PNGs + AssetIds.slices (chrome_sheet, panels_sheet, icons_sheet, cartoon_icons_sheet, card_borders_sheet -> card-borders/*), BlurEffect modal depth, >=5.25:1 Dark/Light glass, >=44px CTA + UIStroke numerals, Master-Detail + 844x390 safe; render full-bleed edge-to-edge ImageLabel portraits (UDim2.fromScale(1, 1), Enum.ScaleType.Crop) overlaid with sleek card-borders/* + clean perimeter icon docks + square rarity-framed bottom hotbar, using default skin 'athena' (\"Obsidian Glass\") or 'apollo'|'iris'|'hephaestus'|'nyx', vibrant cyan/royal-blue/amethyst/gold UIGradient headers/pills, chunky #05070B-outlined cartoon_icons_sheet icons, frameless glowing currency badges/pity bars, and sculpted PBR worlds (NEVER lime-green wireframe borders or plain text-only rectangle buttons). Image-Gen-First & Reference Variants: when a live teardown has reference screenshots, ui_kit_generate defaults use_teardown_reference=true to pass up to 3 screenshots into ChatGPT (--mode edit --ref-image ...) as layout hierarchy/weight/outline/gloss guides while producing a tweaked original variant (variant_theme, NEVER a 1:1 clone) with character_art=false; generate cartoon_icons_sheet, panels_sheet, chrome_sheet, and card_borders_sheet via ui_kit_generate {\"skin\":\"athena\",\"provider\":\"chatgpt-browser-cli\",\"procedural_fallback\":false}; bind >=70% to sliced PNGs with BackgroundTransparency = 1 on slice-backed parents; verify via studio_verify_ui_craft."
 }
 
 fn collect_explicit_ui_refs(body: &Value) -> Vec<String> {
@@ -1112,7 +1000,7 @@ pub fn generate_ui_kit(
     let skin_id = body
         .get("skin")
         .and_then(Value::as_str)
-        .unwrap_or("anime-crusader-cel");
+        .unwrap_or("athena");
     let skin = find_skin(skin_id).map_err(|msg| Oc { status: 400, msg })?;
 
     let sheet_id = body
@@ -1568,24 +1456,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn anime_crusader_cel_skin_prompt_renderer_and_sheet_source() {
-        let acx = find_skin("anime-crusader-cel").expect("anime-crusader-cel skin");
-        assert_eq!(acx.dark.surface, "#0D1022");
-        assert_eq!(acx.dark.surface_elevated, "#141933");
-        for (mode, tok) in [("dark", &acx.dark), ("light", &acx.light)] {
-            assert!(wcag_contrast_ratio(tok.text, tok.surface) >= 5.25, "acx {mode} text");
-            assert!(wcag_contrast_ratio(tok.text_muted, tok.surface) >= 5.25, "acx {mode} muted");
-            assert!(wcag_contrast_ratio(tok.accent_fg, tok.accent) >= 5.25, "acx {mode} accent");
-            assert!(wcag_contrast_ratio(tok.danger_fg, tok.danger) >= 5.25, "acx {mode} danger");
+    fn athena_and_greek_skins_prompt_renderer_and_sheet_source() {
+        let athena = find_skin("athena").expect("athena skin");
+        assert_eq!(athena.name, "Obsidian Glass");
+        assert_eq!(athena.dark.surface, "#0D1022");
+        assert_eq!(athena.dark.surface_elevated, "#141933");
+        for skin_id in ["athena", "apollo", "iris", "hephaestus", "nyx"] {
+            let sk = find_skin(skin_id).unwrap_or_else(|e| panic!("missing skin {skin_id}: {e}"));
+            assert!(!sk.dark.accent.eq_ignore_ascii_case("#7CFF00"));
+            assert!(!sk.dark.crest_trim.eq_ignore_ascii_case("#7CFF00"));
+            for (mode, tok) in [("dark", &sk.dark), ("light", &sk.light)] {
+                assert!(wcag_contrast_ratio(tok.text, tok.surface) >= 5.25, "{skin_id} {mode} text");
+                assert!(wcag_contrast_ratio(tok.text_muted, tok.surface) >= 5.25, "{skin_id} {mode} muted");
+                assert!(wcag_contrast_ratio(tok.accent_fg, tok.accent) >= 5.25, "{skin_id} {mode} accent");
+                assert!(wcag_contrast_ratio(tok.danger_fg, tok.danger) >= 5.25, "{skin_id} {mode} danger");
+            }
         }
 
-        let pop = find_skin("anime-pop-dark").expect("anime-pop-dark skin");
-        assert!(!pop.dark.accent.eq_ignore_ascii_case("#7CFF00"));
-        assert!(!pop.dark.crest_trim.eq_ignore_ascii_case("#7CFF00"));
-
-        let prompt = build_ui_variant_prompt("anime-crusader-cel", "panels_sheet", Some("ACX Cel"), 1).unwrap();
+        let prompt = build_ui_variant_prompt("athena", "panels_sheet", Some("Obsidian Cel"), 1).unwrap();
         assert!(!prompt.contains('\n'));
-        assert!(prompt.contains("Anime Crusaders X"));
+        assert!(prompt.contains("Obsidian Glass"));
         assert!(prompt.contains("ZERO lime-green wireframe borders"));
 
         let dir = crate::config::scratch_root().join(format!("openro-ui-kit-w6-{}", std::process::id()));
@@ -1599,14 +1489,14 @@ mod tests {
             &store,
             None,
             &json!({
-                "skin": "anime-crusader-cel",
+                "skin": "athena",
                 "sheet": "panels_sheet",
                 "procedural_fallback": true,
             }),
         )
         .expect("procedural panels_sheet");
         assert_eq!(res["ok"], true);
-        assert_eq!(res["skin"], "anime-crusader-cel");
+        assert_eq!(res["skin"], "athena");
         assert_eq!(res["sheet_source"], "procedural_fallback");
         let slices: Value = serde_json::from_str(
             &std::fs::read_to_string(proj.join("art/ui/slices.json")).unwrap(),
@@ -1614,7 +1504,7 @@ mod tests {
         .unwrap();
         assert_eq!(slices["sheet_source"], "procedural_fallback");
         assert_eq!(
-            slices["anime-crusader-cel/modal_glass"]["sheet_source"],
+            slices["athena/modal_glass"]["sheet_source"],
             "procedural_fallback"
         );
 
@@ -1623,14 +1513,14 @@ mod tests {
             &store,
             None,
             &json!({
-                "skin": "anime-crusader-cel",
+                "skin": "athena",
                 "sheet": "cartoon_icons_sheet",
                 "procedural_fallback": true,
             }),
         )
         .expect("procedural cartoon_icons_sheet");
         assert_eq!(icons["ok"], true);
-        assert!(proj.join("art/ui/anime-crusader-cel/icon_clover.png").is_file());
+        assert!(proj.join("art/ui/athena/icon_clover.png").is_file());
 
         // Verify chatgpt-sourced sheet metadata propagation via existing sheet_path + sheet_source.
         let chatgpt_res = generate_ui_kit(
@@ -1638,9 +1528,9 @@ mod tests {
             &store,
             None,
             &json!({
-                "skin": "anime-crusader-cel",
+                "skin": "athena",
                 "sheet": "panels_sheet",
-                "sheet_path": "art/ui/sheets/anime-crusader-cel_panels_sheet.png",
+                "sheet_path": "art/ui/sheets/athena_panels_sheet.png",
                 "sheet_source": "chatgpt",
             }),
         )
@@ -1651,7 +1541,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(slices2["sheet_source"], "chatgpt");
-        assert_eq!(slices2["anime-crusader-cel/modal_glass"]["sheet_source"], "chatgpt");
+        assert_eq!(slices2["athena/modal_glass"]["sheet_source"], "chatgpt");
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1670,7 +1560,7 @@ mod tests {
     }
 
     #[test]
-    fn anime_crusader_cel_svg_sheets_slice_cleanly_with_zero_magenta_leak() {
+    fn athena_svg_sheets_slice_cleanly_with_zero_magenta_leak() {
         let dir = crate::config::scratch_root().join(format!("openro-ui-kit-w7-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let proj = dir.join("proj");
@@ -1682,7 +1572,7 @@ mod tests {
             &store,
             None,
             &json!({
-                "skin": "anime-crusader-cel",
+                "skin": "athena",
                 "sheet": "cartoon_icons_sheet",
                 "procedural_fallback": true,
             }),
@@ -1696,7 +1586,7 @@ mod tests {
             &store,
             None,
             &json!({
-                "skin": "anime-crusader-cel",
+                "skin": "athena",
                 "sheet": "panels_sheet",
                 "procedural_fallback": true,
             }),
@@ -1710,7 +1600,7 @@ mod tests {
             &store,
             None,
             &json!({
-                "skin": "anime-crusader-cel",
+                "skin": "athena",
                 "sheet": "anime_faces_sheet",
                 "procedural_fallback": true,
             }),
@@ -1724,7 +1614,7 @@ mod tests {
             &store,
             None,
             &json!({
-                "skin": "anime-crusader-cel",
+                "skin": "athena",
                 "sheet": "chrome_sheet",
                 "procedural_fallback": true,
             }),
@@ -1734,14 +1624,14 @@ mod tests {
         assert_eq!(chrome["sliced_count"], 8);
 
         for rel in [
-            "art/ui/anime-crusader-cel/icon_swords.png",
-            "art/ui/anime-crusader-cel/modal_glass.png",
-            "art/ui/anime-crusader-cel/title_ribbon.png",
-            "art/ui/anime-crusader-cel/close_orb.png",
-            "art/ui/anime-crusader-cel/face_hero_determined.png",
-            "art/ui/anime-crusader-cel/face_rival_fierce.png",
-            "art/ui/anime-crusader-cel/face_merchant_cheerful.png",
-            "art/ui/anime-crusader-cel/face_shadow_glow.png",
+            "art/ui/athena/icon_swords.png",
+            "art/ui/athena/modal_glass.png",
+            "art/ui/athena/title_ribbon.png",
+            "art/ui/athena/close_orb.png",
+            "art/ui/athena/face_hero_determined.png",
+            "art/ui/athena/face_rival_fierce.png",
+            "art/ui/athena/face_merchant_cheerful.png",
+            "art/ui/athena/face_shadow_glow.png",
         ] {
             let png_bytes = std::fs::read(proj.join(rel)).unwrap();
             let (w, h, has_alpha, rgba) =

@@ -3,14 +3,14 @@
 //! Planted bug (run in scratch, never in the repo): a copy of teamwork.rs with the Builder marker
 //! removed must make the role test fail.
 
-const SKILL: &str = include_str!("../skills/openro-quality/anime-craft-bar/SKILL.md");
+const SKILL: &str = include_str!("../skills/openro-quality/olympus-craft-bar/SKILL.md");
 const TEAMWORK: &str = include_str!("../src/teamwork.rs");
-const CRAFT_MARKER: &str = "anime-craft-bar";
+const CRAFT_MARKER: &str = "olympus-craft-bar";
 
 #[test]
 fn skill_has_frontmatter_bar_and_clean_room_statement() {
     assert!(SKILL.starts_with("---\n"), "skill must open with YAML frontmatter");
-    assert!(SKILL.contains("name: anime-craft-bar"), "frontmatter must name the skill");
+    assert!(SKILL.contains("name: olympus-craft-bar"), "frontmatter must name the skill");
     assert!(SKILL.contains("description:"), "frontmatter must carry a description");
     assert!(SKILL.contains("Non-negotiable bar"), "missing the Non-negotiable bar section");
     assert!(SKILL.contains("Anti-goals"), "missing the Anti-goals section");
@@ -20,7 +20,7 @@ fn skill_has_frontmatter_bar_and_clean_room_statement() {
 #[test]
 fn skill_names_the_craft_markers() {
     let body = SKILL.to_lowercase();
-    for marker in ["rarity", "beveled", "embossed", "badge", "expressive", "trim"] {
+    for marker in ["rarity", "beveled", "badge", "obsidian", "smoothvoxel", "world.low_pbr_fidelity"] {
         assert!(body.contains(marker), "skill is missing the craft marker `{marker}`");
     }
 }
@@ -45,8 +45,8 @@ fn role_block<'a>(src: &'a str, start: &str, end: &str) -> &'a str {
 /// The craft roles whose prompt block does not name the craft skill.
 fn roles_missing_craft_marker(src: &str) -> Vec<&'static str> {
     let roles: [(&'static str, &str); 3] = [
-        ("coordinator (Director)", role_block(src, "\"coordinator\" => concat!(", "\"verifier\" | \"tester\" | \"tester_2\" => concat!(")),
-        ("art (Designer)", role_block(src, "\"art\" => concat!(", "\"audio\" => concat!(")),
+        ("coordinator (Director)", role_block(src, "\"coordinator\" | \"director\" => concat!(", "\"verifier\" | \"tester\" | \"tester_2\" | \"critic\" | \"critic_2\" => concat!(")),
+        ("art (Designer)", role_block(src, "\"art\" => concat!(", "\"juice\" | \"audio\" => concat!(")),
         ("builder", role_block(src, "\"builder\" => concat!(", "_ => concat!(")),
     ];
     roles
@@ -85,7 +85,7 @@ fn quality_skills_resolve_in_arbitrary_project_dir_without_disk_packs() {
     std::env::set_var("OPENRO_SKILL_PACKS_DIR", &empty_packs);
 
     for (slug, marker) in [
-        ("anime-craft-bar", "Card grids are rarity-framed"),
+        ("olympus-craft-bar", "card grids"),
         ("polished-hud", "844x390"),
         ("hero-forge-quality", "eyes with iris/pupil/catchlight"),
         ("trending-simulator-systems", "DataStoreService:UpdateAsync"),
@@ -105,15 +105,19 @@ fn quality_skills_resolve_in_arbitrary_project_dir_without_disk_packs() {
             let res = read_oss_skill_pack_in(&req, Some(&ext_project))
                 .unwrap_or_else(|e| panic!("failed reading {slug} via {req}: {}", e.msg));
             assert!(
-                res["content"].as_str().unwrap_or("").contains(marker),
+                res["content"]
+                    .as_str()
+                    .unwrap_or("")
+                    .to_ascii_lowercase()
+                    .contains(&marker.to_ascii_lowercase()),
                 "unexpected content for {slug} via {req}: {res}"
             );
         }
     }
 
     // Security invariants must remain intact even with built-in fallback.
-    assert!(read_oss_skill_pack_in(&json!({ "path": "../anime-craft-bar" }), Some(&ext_project)).is_err());
-    assert!(read_oss_skill_pack_in(&json!({ "path": "%2e%2e/anime-craft-bar" }), Some(&ext_project)).is_err());
+    assert!(read_oss_skill_pack_in(&json!({ "path": "../olympus-craft-bar" }), Some(&ext_project)).is_err());
+    assert!(read_oss_skill_pack_in(&json!({ "path": "%2e%2e/olympus-craft-bar" }), Some(&ext_project)).is_err());
 
     match prev {
         Some(v) => std::env::set_var("OPENRO_SKILL_PACKS_DIR", v),

@@ -278,7 +278,7 @@ fn panels_sheet_procedural_fallback_slices_transparent_9slice_pngs() {
     std::fs::create_dir_all(proj.join("art")).unwrap();
     let store = SecretStore::for_data_dir(&dir);
 
-    for skin in ["obsidian-prism", "cyber-forge"] {
+    for skin in ["athena", "hephaestus"] {
         let res = generate_ui_kit(
             &proj,
             &store,
@@ -307,7 +307,7 @@ fn panels_sheet_procedural_fallback_slices_transparent_9slice_pngs() {
     let slices: Value =
         serde_json::from_str(&std::fs::read_to_string(proj.join("art/ui/slices.json")).unwrap()).unwrap();
     for name in PANELS_SHEET_ITEMS {
-        let entry = &slices[format!("obsidian-prism/{name}")];
+        let entry = &slices[format!("athena/{name}")];
         let rect = entry["slice"].as_array().unwrap_or_else(|| panic!("no slice for {name}: {slices}"));
         let size = entry["size"].as_array().unwrap();
         let (w, h) = (size[0].as_i64().unwrap(), size[1].as_i64().unwrap());
@@ -321,7 +321,7 @@ fn panels_sheet_procedural_fallback_slices_transparent_9slice_pngs() {
     assert_eq!(cg["ok"], true);
     let luau = std::fs::read_to_string(proj.join("src/shared/AssetIds.luau")).unwrap();
     for name in ["modal_glass", "btn_emerald", "title_ribbon"] {
-        assert!(luau.contains(&format!("obsidian-prism/{name}")), "AssetIds missing {name}: {luau}");
+        assert!(luau.contains(&format!("athena/{name}")), "AssetIds missing {name}: {luau}");
     }
 
     let audit = offline_ui_craft_audit(&proj);

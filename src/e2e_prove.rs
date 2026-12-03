@@ -1,12 +1,13 @@
-//! OpenRO v1.56.0 Real Fail-Closed E2E Game Proof Engine.
+//! OpenRO v2.0.0 ("Olympus Studio Architecture") Fail-Closed Kalos E2E Game Proof Engine.
 //!
 //! Combines:
-//! - `luau_for_world_craft_audit`: live Workspace & Lighting density/quality check
-//! - `audit_screenshot_pixels`: pure-Rust exposure/glare/void/contrast & ACHX distance audit
+//! - `luau_for_world_craft_audit`: live Workspace & Lighting density/quality + 6 anti-primitive gates
+//! - `audit_screenshot_pixels`: pure-Rust exposure/glare/void/contrast & Kalos style benchmark
 //! - `luau_for_functional_e2e_journey`: live Play Solo locomotion, prompts, gameplay delta,
-//!   companion MeshPart check, modal-by-modal UI craft cycling, and console/asset error check
+//!   companion MeshPart check, statefulness, and console/asset error check
+//! - 8-axis Kalos Critic (`kalos_score`, `kalos_grade`, `kalos_critic`, `kalos_bounces`)
 //! - `run_e2e_prove`: orchestrates live Play Solo proof and saves
-//!   `build/reports/e2e-prove-latest.{json,html}` inside the project.
+//!   `build/reports/e2e-prove-latest.{json,html}` + `build/reports/e2e-prove-previews/*.jpg`.
 
 use crate::opencloud::safe_rel;
 use crate::playtest::build_live_ui_craft_report;
@@ -16,11 +17,6 @@ use crate::server::Shared;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-
-fn default_achx_ref_paths() -> [PathBuf; 2] {
-    let base = crate::config::scratch_root().join("achx-references");
-    [base.join("achx_thumb_1.png"), base.join("achx_thumb_2.png")]
-}
 
 #[derive(Clone, Copy, Debug)]
 struct ImageStats {
@@ -88,7 +84,7 @@ fn compute_image_stats(bytes: &[u8]) -> Result<ImageStats, String> {
     })
 }
 
-fn achx_baseline_stats(reference_paths: &[&Path]) -> (f64, f64, f64, usize) {
+fn kalos_baseline_stats(reference_paths: &[&Path]) -> (f64, f64, f64, usize) {
     let mut refs = Vec::new();
     for p in reference_paths {
         if let Ok(bytes) = std::fs::read(p) {
@@ -98,7 +94,7 @@ fn achx_baseline_stats(reference_paths: &[&Path]) -> (f64, f64, f64, usize) {
         }
     }
     if refs.is_empty() {
-        // Empirical ACHX reference thumb baseline (achx_thumb_1 & achx_thumb_2)
+        // Empirical Kalos balanced AA exposure/contrast/saturation baseline
         return (120.77, 50.42, 0.457, 0);
     }
     let m = refs.len() as f64;
@@ -108,26 +104,16 @@ fn achx_baseline_stats(reference_paths: &[&Path]) -> (f64, f64, f64, usize) {
     (luma, std, sat, refs.len())
 }
 
-/// Pure-Rust screenshot pixel exposure, void, contrast, and ACHX style distance audit.
+/// Pure-Rust screenshot pixel exposure, void, contrast, and Kalos visual benchmark audit.
 pub fn audit_screenshot_pixels(png_bytes: &[u8], reference_paths: &[&Path]) -> Result<Value, String> {
     let st = compute_image_stats(png_bytes)?;
-    let default_owned = if reference_paths.is_empty() {
-        default_achx_ref_paths().to_vec()
-    } else {
-        Vec::new()
-    };
-    let ref_slice: Vec<&Path> = if reference_paths.is_empty() {
-        default_owned.iter().map(|p| p.as_path()).collect()
-    } else {
-        reference_paths.to_vec()
-    };
-    let (ref_luma, ref_std, ref_sat, ref_count) = achx_baseline_stats(&ref_slice);
+    let (ref_luma, ref_std, ref_sat, ref_count) = kalos_baseline_stats(reference_paths);
 
     let dl = (st.luma_mean - ref_luma).abs() / 128.0;
     let ds = (st.luma_stddev - ref_std).abs() / 64.0;
     let dsat = (st.sat_mean - ref_sat).abs() / 0.5;
-    let achx_distance = (dl * 0.45 + ds * 0.25 + dsat * 0.30).clamp(0.0, 2.0);
-    let achx_similarity_score = (100.0 * (1.0 - (achx_distance * 0.65).min(1.0))).round();
+    let style_distance = (dl * 0.45 + ds * 0.25 + dsat * 0.30).clamp(0.0, 2.0);
+    let kalos_pixel_score = (100.0 * (1.0 - (style_distance * 0.65).min(1.0))).round();
 
     let mut fail_codes: Vec<&'static str> = Vec::new();
     let mut reasons: Vec<String> = Vec::new();
@@ -175,9 +161,9 @@ pub fn audit_screenshot_pixels(png_bytes: &[u8], reference_paths: &[&Path]) -> R
         "luma_mean": round2(st.luma_mean),
         "luma_stddev": round2(st.luma_stddev),
         "sat_mean": (st.sat_mean * 1000.0).round() / 1000.0,
-        "achx_distance": (achx_distance * 1000.0).round() / 1000.0,
-        "achx_similarity_score": achx_similarity_score,
-        "achx_refs_used": ref_count,
+        "kalos_pixel_score": kalos_pixel_score,
+        "kalos_style_distance": (style_distance * 1000.0).round() / 1000.0,
+        "kalos_refs_used": ref_count,
     }))
 }
 
@@ -191,12 +177,14 @@ pub fn audit_screenshot_file(path: &Path) -> Result<Value, String> {
 }
 
 /// Luau snippet executed in live Studio to inspect World density, mesh variety,
-/// horizon enclosure, lighting atmosphere, dressed NPCs, and zero-lollipop trees.
+/// horizon enclosure, lighting atmosphere, dressed/3D-hair NPCs, zero-lollipop trees,
+/// spawn sightline, terrain richness, PBR fidelity, and live VFX/Sound activity.
 pub fn luau_for_world_craft_audit() -> &'static str {
-    r#"-- openro:v156:world_craft_audit
+    r#"-- openro:v200:world_craft_audit
 local HttpService = game:GetService("HttpService")
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
+local SoundService = game:GetService("SoundService")
 local ok, res = pcall(function()
 	local charSet = {}
 	for _, plr in ipairs(Players:GetPlayers()) do
@@ -210,7 +198,13 @@ local ok, res = pcall(function()
 	local quadCoverage = { false, false, false, false }
 	local hasExplicitEnclosure = false
 	local undressedNpcs = {}
+	local baldMannequinNpcs = {}
 	local lollipopTrees = {}
+	local archMeshCount, archPbrCount = 0, 0
+	local giantPlasticPerimeterWalls = 0
+	local texturedGroundParts = 0
+	local flatPlasticGroundParts = 0
+	local vfxCount, soundCount = 0, 0
 
 	local function recordMesh(idStr)
 		if type(idStr) == "string" and idStr ~= "" and idStr ~= "rbxasset://" then
@@ -222,10 +216,31 @@ local ok, res = pcall(function()
 	end
 
 	for _, desc in ipairs(workspace:GetDescendants()) do
-		if desc:IsA("MeshPart") then
+		if desc:IsA("ParticleEmitter") or desc:IsA("Beam") or desc:IsA("Trail") then
+			vfxCount += 1
+		elseif desc:IsA("Sound") then
+			soundCount += 1
+		elseif desc:IsA("MeshPart") then
 			recordMesh(desc.MeshId)
+			if not charSet[desc.Parent] and desc.Size.Magnitude >= 3.0 then
+				archMeshCount += 1
+				if desc:FindFirstChildOfClass("SurfaceAppearance") ~= nil or (type(desc.TextureID) == "string" and desc.TextureID ~= "") then
+					archPbrCount += 1
+				end
+			end
 		elseif desc:IsA("SpecialMesh") then
 			recordMesh(desc.MeshId)
+			if desc.Parent and desc.Parent:IsA("BasePart") and not charSet[desc.Parent.Parent] and desc.Parent.Size.Magnitude >= 3.0 then
+				archMeshCount += 1
+				if type(desc.TextureId) == "string" and desc.TextureId ~= "" then
+					archPbrCount += 1
+				end
+			end
+		end
+	end
+	for _, s in ipairs(SoundService:GetDescendants()) do
+		if s:IsA("Sound") then
+			soundCount += 1
 		end
 	end
 
@@ -250,6 +265,31 @@ local ok, res = pcall(function()
 					if not (hasShirt and hasPants) and not descDressed then
 						table.insert(undressedNpcs, child.Name)
 					end
+					local hasHair = false
+					for _, acc in ipairs(child:GetChildren()) do
+						if acc:IsA("Accessory") then
+							if acc.AccessoryType == Enum.AccessoryType.Hair or string.find(string.lower(acc.Name), "hair", 1, true) then
+								hasHair = true
+								break
+							end
+						elseif (acc:IsA("MeshPart") or acc:IsA("BasePart")) and string.find(string.lower(acc.Name), "hair", 1, true) then
+							hasHair = true
+							break
+						end
+					end
+					local head = child:FindFirstChild("Head")
+					local hasFaceDecal = false
+					if head then
+						for _, dec in ipairs(head:GetChildren()) do
+							if dec:IsA("Decal") and type(dec.Texture) == "string" and dec.Texture ~= "" then
+								hasFaceDecal = true
+								break
+							end
+						end
+					end
+					if not ((hasShirt and hasPants) or descDressed) or not hasHair or not hasFaceDecal then
+						table.insert(baldMannequinNpcs, child.Name)
+					end
 				else
 					local partCount, meshCount, maxSpan = 0, 0, 0
 					local pos = Vector3.new(0, 0, 0)
@@ -268,6 +308,13 @@ local ok, res = pcall(function()
 							partCount += 1
 							if d:IsA("MeshPart") or d:FindFirstChildOfClass("SpecialMesh") then
 								meshCount += 1
+							end
+							local isPlainPlastic = (d.Material == Enum.Material.Plastic or d.Material == Enum.Material.SmoothPlastic)
+								and not d:IsA("MeshPart")
+								and d:FindFirstChildOfClass("Texture") == nil
+								and d:FindFirstChildOfClass("SurfaceAppearance") == nil
+							if isPlainPlastic and math.max(d.Size.X, d.Size.Z) >= 40 and d.Size.Y >= 8 and d.Transparency < 0.9 then
+								giantPlasticPerimeterWalls += 1
 							end
 						end
 					end
@@ -290,7 +337,20 @@ local ok, res = pcall(function()
 			elseif child:IsA("BasePart") then
 				local sz = child.Size
 				local pos = child.Position
-				local isFlatFloor = sz.Y <= 2.5 and sz.X >= 25 and sz.Z >= 25
+				local isFlatFloor = sz.Y <= 3.0 and sz.X >= 25 and sz.Z >= 25
+				local isPlainPlastic = (child.Material == Enum.Material.Plastic or child.Material == Enum.Material.SmoothPlastic)
+					and not child:IsA("MeshPart")
+					and child:FindFirstChildOfClass("Texture") == nil
+					and child:FindFirstChildOfClass("SurfaceAppearance") == nil
+				if isFlatFloor then
+					if isPlainPlastic then
+						flatPlasticGroundParts += 1
+					else
+						texturedGroundParts += 1
+					end
+				elseif isPlainPlastic and math.max(sz.X, sz.Z) >= 40 and sz.Y >= 8 and child.Transparency < 0.9 then
+					giantPlasticPerimeterWalls += 1
+				end
 				if not isFlatFloor and (child:IsA("MeshPart") or child:FindFirstChildOfClass("SpecialMesh")) and sz.Magnitude >= 3 then
 					architecturalLandmarks += 1
 				end
@@ -303,6 +363,45 @@ local ok, res = pcall(function()
 			end
 		end
 	end
+
+	-- Forward spawn camera sightline check (< 18 studs solid obstacle check)
+	local spawnObstructed = false
+	local spawnRayHit = nil
+	local spawnOrigin = Vector3.new(0, 4, 28)
+	local lookDir = Vector3.new(0, 0, -1)
+	local spawnLoc = workspace:FindFirstChildOfClass("SpawnLocation")
+	if spawnLoc then
+		spawnOrigin = spawnLoc.Position + Vector3.new(0, 4.5, 0)
+		lookDir = Vector3.new(spawnLoc.CFrame.LookVector.X, 0, spawnLoc.CFrame.LookVector.Z)
+	elseif Players.LocalPlayer and Players.LocalPlayer.Character and Players.LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
+		local hrp = Players.LocalPlayer.Character.HumanoidRootPart
+		spawnOrigin = hrp.Position + Vector3.new(0, 2.0, 0)
+		lookDir = Vector3.new(hrp.CFrame.LookVector.X, 0, hrp.CFrame.LookVector.Z)
+	end
+	if lookDir.Magnitude < 0.05 then
+		lookDir = Vector3.new(0, 0, -1)
+	else
+		lookDir = lookDir.Unit
+	end
+	local rparams = RaycastParams.new()
+	rparams.FilterType = Enum.RaycastFilterType.Exclude
+	local excl = { workspace.Terrain }
+	for ch, _ in pairs(charSet) do
+		table.insert(excl, ch)
+	end
+	rparams.FilterDescendantsInstances = excl
+	local rayHit = workspace:Raycast(spawnOrigin, lookDir * 18, rparams)
+	if rayHit and rayHit.Instance and rayHit.Instance:IsA("BasePart") and rayHit.Instance.CanCollide and rayHit.Distance < 18 then
+		spawnObstructed = true
+		spawnRayHit = rayHit.Instance:GetFullName()
+	end
+
+	local terrainCells = 0
+	pcall(function()
+		terrainCells = workspace.Terrain:CountCells()
+	end)
+	local flatPlasticSlab = giantPlasticPerimeterWalls > 0 or (terrainCells == 0 and flatPlasticGroundParts > 0 and texturedGroundParts == 0)
+	local pbrRatio = if archMeshCount > 0 then (archPbrCount / archMeshCount) else 1.0
 
 	local quads = 0
 	for _, hit in ipairs(quadCoverage) do
@@ -330,7 +429,17 @@ local ok, res = pcall(function()
 		has_bloom = hasBloom,
 		has_sun_rays = hasSunRays,
 		undressed_npcs = undressedNpcs,
+		bald_mannequin_npcs = baldMannequinNpcs,
 		lollipop_trees = lollipopTrees,
+		spawn_obstructed = spawnObstructed,
+		spawn_ray_hit = spawnRayHit,
+		terrain_cells = terrainCells,
+		flat_plastic_slab = flatPlasticSlab,
+		arch_mesh_count = archMeshCount,
+		arch_pbr_count = archPbrCount,
+		pbr_fidelity_ratio = pbrRatio,
+		vfx_instance_count = vfxCount,
+		sound_instance_count = soundCount,
 	}
 end)
 if ok then
@@ -353,7 +462,24 @@ pub fn evaluate_world_craft_audit(parsed: &Value) -> Value {
     let has_bloom = parsed.get("has_bloom").and_then(Value::as_bool).unwrap_or(false);
     let has_sun_rays = parsed.get("has_sun_rays").and_then(Value::as_bool).unwrap_or(false);
     let undressed = parsed.get("undressed_npcs").and_then(Value::as_array).map(|a| a.len()).unwrap_or(0);
+    let bald_mannequins = parsed
+        .get("bald_mannequin_npcs")
+        .and_then(Value::as_array)
+        .map(|a| a.len())
+        .unwrap_or(0);
     let lollipops = parsed.get("lollipop_trees").and_then(Value::as_array).map(|a| a.len()).unwrap_or(0);
+    let spawn_obstructed = parsed
+        .get("spawn_obstructed")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let flat_plastic_slab = parsed
+        .get("flat_plastic_slab")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let arch_mesh_count = parsed.get("arch_mesh_count").and_then(Value::as_u64);
+    let pbr_fidelity_ratio = parsed.get("pbr_fidelity_ratio").and_then(Value::as_f64);
+    let vfx_count = parsed.get("vfx_instance_count").and_then(Value::as_u64);
+    let sound_count = parsed.get("sound_instance_count").and_then(Value::as_u64);
 
     let mut fail_codes: Vec<&'static str> = Vec::new();
     let mut reasons: Vec<String> = Vec::new();
@@ -381,9 +507,40 @@ pub fn evaluate_world_craft_audit(parsed: &Value) -> Value {
         fail_codes.push("WORLD.UNDRESSED_NPC");
         reasons.push(format!("{undressed} undressed NPC(s) lacking Shirt/Pants"));
     }
+    if bald_mannequins > 0 {
+        fail_codes.push("WORLD.BALD_MANNEQUIN_NPC");
+        reasons.push(format!(
+            "{bald_mannequins} NPC(s) missing 3D hair Accessory, custom face decal, or clothing"
+        ));
+    }
     if lollipops > 0 {
         fail_codes.push("WORLD.LOLLIPOP_TREE");
         reasons.push(format!("{lollipops} primitive lollipop tree(s) detected"));
+    }
+    if spawn_obstructed {
+        fail_codes.push("WORLD.SPAWN_OBSTRUCTED");
+        let hit = parsed.get("spawn_ray_hit").and_then(Value::as_str).unwrap_or("solid obstacle");
+        reasons.push(format!("forward spawn camera raycast blocked <18 studs by {hit}"));
+    }
+    if flat_plastic_slab {
+        fail_codes.push("WORLD.FLAT_PLASTIC_SLAB");
+        reasons.push("flat untextured Plastic/SmoothPlastic ground slab or giant box perimeter wall detected without sculpted Terrain".to_string());
+    }
+    if let Some(ratio) = pbr_fidelity_ratio {
+        if arch_mesh_count.unwrap_or(1) > 0 && ratio < 0.35 {
+            fail_codes.push("WORLD.LOW_PBR_FIDELITY");
+            reasons.push(format!(
+                "low architectural PBR coverage: {:.1}% < 35.0%",
+                ratio * 100.0
+            ));
+        }
+    }
+    if vfx_count == Some(0) || sound_count == Some(0) {
+        fail_codes.push("VFX.NO_LIVE_FEEL");
+        reasons.push(format!(
+            "missing live audio/VFX feel: vfx_instance_count={:?}, sound_instance_count={:?}",
+            vfx_count, sound_count
+        ));
     }
 
     let passed = fail_codes.is_empty();
@@ -396,6 +553,11 @@ pub fn evaluate_world_craft_audit(parsed: &Value) -> Value {
         "architectural_landmarks": landmarks,
         "unique_mesh_assets": unique_meshes,
         "horizon_enclosure": horizon_enclosure,
+        "spawn_obstructed": spawn_obstructed,
+        "flat_plastic_slab": flat_plastic_slab,
+        "pbr_fidelity_ratio": pbr_fidelity_ratio.unwrap_or(1.0),
+        "vfx_instance_count": vfx_count,
+        "sound_instance_count": sound_count,
         "lighting": {
             "global_shadows": global_shadows,
             "sky": has_sky,
@@ -405,6 +567,7 @@ pub fn evaluate_world_craft_audit(parsed: &Value) -> Value {
             "sun_rays": has_sun_rays,
         },
         "undressed_npcs": parsed.get("undressed_npcs").cloned().unwrap_or_else(|| json!([])),
+        "bald_mannequin_npcs": parsed.get("bald_mannequin_npcs").cloned().unwrap_or_else(|| json!([])),
         "lollipop_trees": parsed.get("lollipop_trees").cloned().unwrap_or_else(|| json!([])),
     })
 }
@@ -521,7 +684,35 @@ local ok, res = pcall(function()
 		end
 	end
 
-	-- 4. Inspect LogService for Lua runtime errors and failed rbxassetid loads
+	-- 4. Inspect active modal card lists & zone header responsiveness (UI.STALE_OR_EMPTY_STATE)
+	local uiStaleOrEmpty = false
+	for _, guiObj in ipairs(pgui:GetDescendants()) do
+		if (guiObj:IsA("ScrollingFrame") or guiObj:FindFirstChildOfClass("UIGridLayout")) and guiObj.Visible then
+			local anc = guiObj
+			local modalOpen = false
+			while anc and anc ~= pgui do
+				local an = string.lower(anc.Name)
+				if (string.find(an, "modal", 1, true) or string.find(an, "shop", 1, true) or string.find(an, "store", 1, true) or string.find(an, "pets", 1, true) or string.find(an, "collection", 1, true) or string.find(an, "worlds", 1, true)) and anc:IsA("GuiObject") and anc.Visible then
+					modalOpen = true
+					break
+				end
+				anc = anc.Parent
+			end
+			if modalOpen then
+				local cardItems = 0
+				for _, ch in ipairs(guiObj:GetChildren()) do
+					if ch:IsA("GuiObject") and ch.Visible and not ch:IsA("UIListLayout") and not ch:IsA("UIGridLayout") then
+						cardItems += 1
+					end
+				end
+				if cardItems == 0 then
+					uiStaleOrEmpty = true
+				end
+			end
+		end
+	end
+
+	-- 5. Inspect LogService for Lua runtime errors and failed rbxassetid loads
 	local consoleErrors, failedAssetLoads = {}, {}
 	for _, entry in ipairs(LogService:GetLogHistory()) do
 		local msg = tostring(entry.message or "")
@@ -542,6 +733,7 @@ local ok, res = pcall(function()
 		gameplay_fired = gameplayFired,
 		state_delta = stateDelta,
 		companion_models_with_mesh = companionModelsWithMesh,
+		ui_stale_or_empty = uiStaleOrEmpty,
 		console_error_count = #consoleErrors,
 		console_errors = consoleErrors,
 		failed_asset_load_count = #failedAssetLoads,
@@ -555,8 +747,182 @@ return "OPENRO_V011:" .. HttpService:JSONEncode({ ok = false, error = tostring(r
 "#
 }
 
-/// Pure aggregator combining UI craft, World craft, Pixel audit, and Functional journey
-/// into one fail-closed E2E verdict.
+/// Route fail codes directly to owning Olympus studio departments for targeted bounce loops.
+pub fn map_fail_codes_to_bounces(fail_codes: &[String]) -> Vec<Value> {
+    let mut bounces: Vec<Value> = Vec::new();
+    let mut seen: Vec<(&'static str, String)> = Vec::new();
+    for code in fail_codes {
+        let depts: &[&str] = match code.as_str() {
+            "WORLD.SPAWN_OBSTRUCTED"
+            | "WORLD.FLAT_PLASTIC_SLAB"
+            | "WORLD.NO_HORIZON_ENCLOSURE"
+            | "WORLD.LOW_DENSITY" => &["architect", "lookdev"],
+            "WORLD.LOW_PBR_FIDELITY" => &["sculptor", "lookdev"],
+            "WORLD.BALD_MANNEQUIN_NPC" | "WORLD.UNDRESSED_NPC" | "WORLD.LOLLIPOP_TREE" => {
+                &["lookdev", "sculptor"]
+            }
+            "WORLD.VISUAL_COMPARE_FAILED" => &["lookdev", "sculptor", "artisan"],
+            "WORLD.LIGHTING_INCOMPLETE" => &["lookdev"],
+            "VFX.NO_LIVE_FEEL" => &["juice"],
+            "UI.STALE_OR_EMPTY_STATE" => &["artisan", "engineer"],
+            c if c.starts_with("UI.") => &["artisan"],
+            c if c.starts_with("PIXEL.") => &["lookdev"],
+            c if c.starts_with("SCENE.") => &["architect"],
+            _ => &["engineer"],
+        };
+        for &dept in depts {
+            let key = (dept, code.clone());
+            if !seen.contains(&key) {
+                seen.push(key);
+                bounces.push(json!({
+                    "department": dept,
+                    "reason_code": code,
+                    "action": format!("Fix {code} and re-submit for Critic verification"),
+                }));
+            }
+        }
+    }
+    bounces
+}
+
+/// Deterministic 8-axis Kalos Studio craft rubric (`0..=100`, grade `S|A|B|C|F`).
+pub fn evaluate_kalos_critic(
+    ui_craft: &Value,
+    world_craft: &Value,
+    pixel_audits: &[Value],
+    journey: &Value,
+    fail_codes: &[String],
+    vlm_critic: Option<&Value>,
+) -> Value {
+    let has_code = |c: &str| fail_codes.iter().any(|x| x == c);
+    let score_if = |cond: bool, pass_v: f64, fail_v: f64| if cond { pass_v } else { fail_v };
+
+    let landmarks = world_craft
+        .get("architectural_landmarks")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let meshes = world_craft
+        .get("unique_mesh_assets")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let pbr_ratio = world_craft
+        .get("pbr_fidelity_ratio")
+        .and_then(Value::as_f64)
+        .unwrap_or(1.0);
+
+    let geometry_fidelity = if has_code("WORLD.LOW_PBR_FIDELITY") || has_code("WORLD.LOW_DENSITY") {
+        42.0
+    } else {
+        (76.0 + (meshes.min(20) as f64) * 0.8 + pbr_ratio * 8.0).min(100.0)
+    };
+    let terrain_richness = score_if(!has_code("WORLD.FLAT_PLASTIC_SLAB"), 92.0, 20.0);
+    let composition_sightlines = if has_code("WORLD.SPAWN_OBSTRUCTED") || has_code("WORLD.NO_HORIZON_ENCLOSURE") {
+        32.0
+    } else {
+        (82.0 + (landmarks.min(24) as f64) * 0.5).min(98.0)
+    };
+    let pixel_avg = if pixel_audits.is_empty() {
+        70.0
+    } else {
+        pixel_audits
+            .iter()
+            .filter_map(|p| p.get("kalos_pixel_score").and_then(Value::as_f64))
+            .sum::<f64>()
+            / pixel_audits.len() as f64
+    };
+    let lighting_atmosphere = if has_code("WORLD.LIGHTING_INCOMPLETE")
+        || has_code("PIXEL.EXPOSURE_GLARE")
+        || has_code("PIXEL.BLACK_VOID")
+    {
+        35.0
+    } else {
+        (pixel_avg * 0.4 + 58.0).min(98.0)
+    };
+    let character_craft = score_if(
+        !(has_code("WORLD.BALD_MANNEQUIN_NPC") || has_code("WORLD.UNDRESSED_NPC")),
+        92.0,
+        30.0,
+    );
+    let ui_polish = score_if(
+        ui_craft.get("passed").and_then(Value::as_bool) == Some(true)
+            && !has_code("UI.STALE_OR_EMPTY_STATE"),
+        93.0,
+        36.0,
+    );
+    let vfx_juice = score_if(!has_code("VFX.NO_LIVE_FEEL"), 90.0, 28.0);
+    let anti_primitive = score_if(
+        !(has_code("WORLD.LOLLIPOP_TREE")
+            || has_code("WORLD.FLAT_PLASTIC_SLAB")
+            || has_code("WORLD.SPAWN_OBSTRUCTED")
+            || has_code("WORLD.LOW_PBR_FIDELITY")
+            || has_code("WORLD.BALD_MANNEQUIN_NPC")),
+        95.0,
+        24.0,
+    );
+
+    let det_mean = (geometry_fidelity
+        + terrain_richness
+        + composition_sightlines
+        + lighting_atmosphere
+        + character_craft
+        + ui_polish
+        + vfx_juice
+        + anti_primitive)
+        / 8.0;
+
+    let mut final_score = det_mean;
+    if let Some(vlm) = vlm_critic {
+        if let Some(vlm_s) = vlm.get("kalos_score").and_then(Value::as_f64) {
+            final_score = det_mean * 0.55 + vlm_s.clamp(0.0, 100.0) * 0.45;
+        } else if let Some(s10) = vlm.get("score_10").and_then(Value::as_f64) {
+            final_score = det_mean * 0.55 + (s10.clamp(0.0, 10.0) * 10.0) * 0.45;
+        }
+    }
+    if !fail_codes.is_empty() {
+        final_score = final_score.min(68.0);
+    }
+    if journey.get("ok").and_then(Value::as_bool) != Some(true) {
+        final_score = final_score.min(52.0);
+    }
+    let rounded = final_score.round().clamp(0.0, 100.0) as u64;
+    let grade = if !fail_codes.is_empty() {
+        if rounded >= 55 {
+            "C"
+        } else {
+            "F"
+        }
+    } else if rounded >= 92 {
+        "S"
+    } else if rounded >= 82 {
+        "A"
+    } else if rounded >= 70 {
+        "B"
+    } else if rounded >= 55 {
+        "C"
+    } else {
+        "F"
+    };
+
+    json!({
+        "rubric": "kalos_8axis_v1",
+        "kalos_score": rounded,
+        "kalos_grade": grade,
+        "axes": {
+            "geometry_fidelity": geometry_fidelity.round(),
+            "terrain_richness": terrain_richness.round(),
+            "composition_sightlines": composition_sightlines.round(),
+            "lighting_atmosphere": lighting_atmosphere.round(),
+            "character_craft": character_craft.round(),
+            "ui_polish": ui_polish.round(),
+            "vfx_juice": vfx_juice.round(),
+            "anti_primitive": anti_primitive.round(),
+        },
+        "vlm_vision": vlm_critic.cloned().unwrap_or(Value::Null),
+    })
+}
+
+/// Pure aggregator combining UI craft, World craft, Pixel audit, Functional journey,
+/// and 8-axis Kalos Critic + targeted department bounces into one fail-closed E2E verdict.
 pub fn evaluate_e2e_prove_bundle(
     r: &ProjectRef,
     ui_craft: &Value,
@@ -605,8 +971,12 @@ pub fn evaluate_e2e_prove_bundle(
     let j_ok = journey.get("ok").and_then(Value::as_bool).unwrap_or(false);
     let console_errs = journey.get("console_error_count").and_then(Value::as_u64).unwrap_or(0);
     let failed_assets = journey.get("failed_asset_load_count").and_then(Value::as_u64).unwrap_or(0);
+    let ui_stale = journey.get("ui_stale_or_empty").and_then(Value::as_bool) == Some(true);
     if !j_ok {
         fail_codes.push("JOURNEY.FAILED".to_string());
+    }
+    if ui_stale {
+        fail_codes.push("UI.STALE_OR_EMPTY_STATE".to_string());
     }
     if console_errs > 0 {
         fail_codes.push("CONSOLE.RUNTIME_ERRORS".to_string());
@@ -616,13 +986,22 @@ pub fn evaluate_e2e_prove_bundle(
     }
 
     let passed = fail_codes.is_empty();
+    let kalos_critic = evaluate_kalos_critic(ui_craft, world_craft, pixel_audits, journey, &fail_codes, None);
+    let kalos_score = kalos_critic["kalos_score"].as_u64().unwrap_or(0);
+    let kalos_grade = kalos_critic["kalos_grade"].as_str().unwrap_or("F");
+    let kalos_bounces = map_fail_codes_to_bounces(&fail_codes);
+
     json!({
-        "schema": "openro.e2e_prove.v1",
+        "schema": "openro.e2e_prove.v2",
         "ok": true,
         "project": r.id,
         "passed": passed,
         "status": if passed { "PASS" } else { "FAIL" },
         "fail_codes": fail_codes,
+        "kalos_score": kalos_score,
+        "kalos_grade": kalos_grade,
+        "kalos_critic": kalos_critic,
+        "kalos_bounces": kalos_bounces,
         "ui_craft": ui_craft,
         "world_craft": world_craft,
         "pixel_audits": pixel_audits,
@@ -912,6 +1291,7 @@ pub fn run_e2e_prove(shared: &Shared, r: &ProjectRef, body: &Value) -> Result<Va
     if started_play && !keep_playing {
         let _ = mcp.start_stop_play("stop");
     }
+    drop(guard);
 
     let ui_parsed = ui_raw
         .ok()
@@ -921,20 +1301,126 @@ pub fn run_e2e_prove(shared: &Shared, r: &ProjectRef, body: &Value) -> Result<Va
 
     let world_parsed = world_raw
         .ok()
-        .and_then(|v| extract_tagged_json(&v, "OPENRO_V156_WORLD:"))
+        .and_then(|v| extract_tagged_json(&v, "OPENRO_V011:"))
         .unwrap_or_else(|| json!({ "ok": false, "error": "no world craft probe result from live Play Solo" }));
     let world_craft = evaluate_world_craft_audit(&world_parsed);
 
     let journey = journey_raw
         .ok()
-        .and_then(|v| extract_tagged_json(&v, "OPENRO_V156_JOURNEY:"))
+        .and_then(|v| extract_tagged_json(&v, "OPENRO_V011:"))
         .unwrap_or_else(|| json!({ "ok": false, "error": "no functional journey result from live Play Solo" }));
 
-    let mut report = evaluate_e2e_prove_bundle(r, &ui_craft, &world_craft, &pixel_audits, &journey);
     let preview_jpegs = emit_e2e_mobile_previews(r, &screenshot_sources, live_capture_png.as_deref());
+    let mut report = evaluate_e2e_prove_bundle(r, &ui_craft, &world_craft, &pixel_audits, &journey);
+
+    let reference_abs = collect_visual_reference_paths(r, body);
+    let visual_compare_required = body
+        .get("visual_compare_required")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let allow_vision = body.get("vision").and_then(Value::as_bool).unwrap_or(visual_compare_required);
+    let mut visual_compare_meta = json!({
+        "visual_compare_required": visual_compare_required,
+        "reference_paths": reference_abs.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
+        "vlm_ran": false,
+    });
+    if allow_vision && !preview_jpegs.is_empty() {
+        let preview_abs: Vec<PathBuf> = preview_jpegs
+            .iter()
+            .filter_map(|p| p.get("path").and_then(Value::as_str))
+            .filter_map(|rel| safe_rel(&r.dir, rel).ok())
+            .collect();
+        if let Some(vlm) = crate::teamwork::run_kalos_vlm_critic(shared, r, &preview_abs, &reference_abs) {
+            if let Some(m) = visual_compare_meta.as_object_mut() {
+                m.insert("vlm_ran".to_string(), json!(true));
+                m.insert("vlm_passed".to_string(), vlm["passed"].clone());
+            }
+            let mut fail_codes_vec: Vec<String> = report["fail_codes"]
+                .as_array()
+                .map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect())
+                .unwrap_or_default();
+            let vlm_passed = vlm.get("passed").and_then(Value::as_bool).unwrap_or(true);
+            let vlm_s10 = vlm.get("score_10").and_then(Value::as_u64).unwrap_or(10);
+            if (!vlm_passed || vlm_s10 < 7) && !fail_codes_vec.iter().any(|c| c == "WORLD.VISUAL_COMPARE_FAILED") {
+                fail_codes_vec.push("WORLD.VISUAL_COMPARE_FAILED".to_string());
+            }
+            if let Some(arr) = vlm.get("fail_codes").and_then(Value::as_array) {
+                for code in arr.iter().filter_map(Value::as_str) {
+                    if !fail_codes_vec.iter().any(|c| c == code) {
+                        fail_codes_vec.push(code.to_string());
+                    }
+                }
+            }
+            let kalos_critic = evaluate_kalos_critic(
+                &ui_craft,
+                &world_craft,
+                &pixel_audits,
+                &journey,
+                &fail_codes_vec,
+                Some(&vlm),
+            );
+            let kalos_bounces = map_fail_codes_to_bounces(&fail_codes_vec);
+            let overall_passed = fail_codes_vec.is_empty();
+            if let Some(obj) = report.as_object_mut() {
+                obj.insert("passed".to_string(), json!(overall_passed));
+                obj.insert("status".to_string(), json!(if overall_passed { "PASS" } else { "FAIL" }));
+                obj.insert("fail_codes".to_string(), json!(fail_codes_vec));
+                obj.insert("kalos_score".to_string(), kalos_critic["kalos_score"].clone());
+                obj.insert("kalos_grade".to_string(), kalos_critic["kalos_grade"].clone());
+                obj.insert("kalos_critic".to_string(), kalos_critic);
+                obj.insert("kalos_bounces".to_string(), json!(kalos_bounces));
+            }
+        }
+    }
+
     if let Some(obj) = report.as_object_mut() {
+        obj.insert("visual_compare".to_string(), visual_compare_meta);
         obj.insert("preview_jpegs".to_string(), json!(preview_jpegs));
     }
     save_e2e_reports(r, &mut report)?;
     Ok(report)
+}
+
+/// Collect target craft reference frames from `body.reference_paths` plus `.openro/visual_refs/`.
+pub fn collect_visual_reference_paths(r: &ProjectRef, body: &Value) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    if let Some(arr) = body.get("reference_paths").and_then(Value::as_array) {
+        for item in arr {
+            if let Some(p) = item.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                let resolved = if Path::new(p).is_absolute() {
+                    Some(PathBuf::from(p))
+                } else {
+                    safe_rel(&r.dir, p).ok()
+                };
+                if let Some(path) = resolved.filter(|x| x.is_file()) {
+                    if !out.contains(&path) {
+                        out.push(path);
+                    }
+                }
+            }
+        }
+    }
+    for rel_dir in [".openro/visual_refs", ".openro/references"] {
+        let dir = r.dir.join(rel_dir);
+        if let Ok(rd) = std::fs::read_dir(&dir) {
+            let mut entries: Vec<PathBuf> = rd
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.is_file()
+                        && matches!(
+                            p.extension().and_then(|e| e.to_str()).map(|s| s.to_ascii_lowercase()).as_deref(),
+                            Some("png" | "jpg" | "jpeg" | "webp")
+                        )
+                })
+                .collect();
+            entries.sort();
+            for p in entries.into_iter().take(4) {
+                if !out.contains(&p) {
+                    out.push(p);
+                }
+            }
+        }
+    }
+    out
 }
