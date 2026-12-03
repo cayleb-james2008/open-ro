@@ -3295,6 +3295,7 @@ fn rollback_unsent_board_turn(st: &mut RunState, agent_name: &str, pushed_board_
 fn canonical_tool_name(tool: &str) -> &str {
     match tool {
         "read_board" => "board_read",
+        "post_message" => "board_post",
         "task_create" => "create_task",
         other => other,
     }
@@ -3353,6 +3354,7 @@ fn is_write_or_submit_tool(tool: &str) -> bool {
             | "create_task"
             | "task_create"
             | "board_post"
+            | "post_message"
             | "reopen_task"
             | "verify_task"
             | "finish_run"
@@ -4011,7 +4013,7 @@ fn run_agent_wake_cycle(
                     did_write_or_submit = true;
                     wake_took_action = true;
                 }
-                if ok && tool == "board_post" {
+                if ok && canonical_tool_name(&tool) == "board_post" {
                     wake_took_action = true;
                 }
                 if ok && is_active_build_or_verify_tool(&tool) {
@@ -4050,7 +4052,11 @@ fn run_agent_wake_cycle(
                         }
                     }
                 }
-                if ok && !action_required && (is_write_or_submit_tool_with_args(&tool, &args) || tool == "board_post") {
+                if ok
+                    && !action_required
+                    && (is_write_or_submit_tool_with_args(&tool, &args)
+                        || canonical_tool_name(&tool) == "board_post")
+                {
                     recent_reads.clear();
                     dup_read_in_turn = None;
                 }
@@ -4770,8 +4776,17 @@ fn extract_assistant_thought(reply: &str) -> String {
                 }
             }
         }
-        if step.get("tool").and_then(Value::as_str) == Some("board_post") {
-            if let Some(s) = step.get("args").and_then(|a| a.get("text")).and_then(Value::as_str) {
+        if step
+            .get("tool")
+            .and_then(Value::as_str)
+            .map(canonical_tool_name)
+            == Some("board_post")
+        {
+            if let Some(s) = step
+                .get("args")
+                .and_then(|a| a.get("text").or_else(|| a.get("message")))
+                .and_then(Value::as_str)
+            {
                 let cleaned = sanitize_thought_text(s);
                 if !cleaned.is_empty() {
                     return cleaned;
@@ -5248,9 +5263,23 @@ fn execute_agent_tool(
     .then(|| STUDIO_TOOL_MUTEX.get_or_init(|| Mutex::new(())).lock().unwrap());
     match tool {
         "board_read" | "read_board" => {
-            let since = args.get("since").and_then(|v| v.as_u64()).unwrap_or(0);
+            let since = args
+                .get("since")
+                .or_else(|| args.get("since_seq"))
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0);
+            let limit = args
+                .get("limit")
+                .and_then(|v| v.as_u64())
+                .map(|n| n as usize);
             let mut st = handle.state.lock().unwrap();
-            let msgs: Vec<Value> = st.board.since(since).into_iter().map(|m| m.to_json()).collect();
+            let mut msgs: Vec<Value> = st.board.since(since).into_iter().map(|m| m.to_json()).collect();
+            if let Some(lim) = limit {
+                if lim > 0 && msgs.len() > lim {
+                    let start = msgs.len() - lim;
+                    msgs.drain(..start);
+                }
+            }
             let head = st.board.latest_seq();
             if let Some(idx) = st.agent_index(agent_name) {
                 if head > st.roster[idx].cursor_seq {
@@ -5259,9 +5288,10 @@ fn execute_agent_tool(
             }
             Ok(json!({ "head": head, "messages": msgs }))
         }
-        "board_post" => {
+        "board_post" | "post_message" => {
             let text = args
                 .get("text")
+                .or_else(|| args.get("message"))
                 .and_then(|v| v.as_str())
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
@@ -11555,6 +11585,219 @@ if args.action == "configure":
         )
         .expect_err("expected timeout");
         assert!(err.contains("timed out"), "{err}");
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn board_read_respects_since_seq_and_tail_limit() {
+        let root = std::env::var("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| crate::config::scratch_root())
+            .join(format!("teamwork-board-read-since-limit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let data_dir = root.join("data");
+        std::fs::create_dir_all(&data_dir).unwrap();
+
+        let shared = Arc::new(Shared::with_data_dir(None, "TestGame".into(), data_dir));
+        let mgr = Arc::clone(&shared.teamwork);
+        let mut board = Board::open(root.join("board.jsonl")).unwrap();
+        for idx in 1..=6 {
+            let _ = board
+                .append("coordinator", BoardKind::Post, &format!("msg-{idx}"), None)
+                .unwrap();
+        }
+
+        let worker = AgentRecord {
+            name: "world".into(),
+            role: "world".into(),
+            brief: None,
+            model_id: "test-model".into(),
+            state: AgentWorkState::Working,
+            killed: false,
+            chat_id: "chat-world".into(),
+            cursor_seq: 0,
+            turns: 0,
+            trace_count: 0,
+            last_post_seq: None,
+            current_task_id: None,
+            last_error: None,
+            updated_at_ms: 1,
+            generation: 1,
+            parked_at_seq: None,
+            messages: Vec::new(),
+            current_tool: String::new(),
+            current_target: String::new(),
+            current_summary: String::new(),
+            current_started_ms: 0,
+            current_thought: String::new(),
+            active_model_call: None,
+            recent_steps: Vec::new(),
+            credential_resumes: 0,
+        };
+        let state = RunState {
+            id: "team-since-limit".into(),
+            goal: "Test since_seq and limit".into(),
+            project_id: Some("p".into()),
+            project_dir: root.clone(),
+            storage_dir: root.clone(),
+            status: RunStatus::Running,
+            model_id: "test-model".into(),
+            provider: "test".into(),
+            created_at_ms: 1,
+            updated_at_ms: 1,
+            board,
+            roster: vec![worker],
+            tasks: vec![],
+            claims: BTreeMap::new(),
+            next_task_num: 1,
+            events: VecDeque::new(),
+            next_event_seq: 1,
+            stop_requested: false,
+            visual_critique_blocks: BTreeMap::new(),
+        };
+        let handle = Arc::new(RunHandle {
+            state: Mutex::new(state),
+            wake_cv: Condvar::new(),
+            sse_cv: Condvar::new(),
+            scheduler: Arc::new(QuotaScheduler::new(2)),
+            sse_clients: AtomicUsize::new(0),
+        });
+
+        // 1. since_seq skips older messages (seq <= 3 -> returns seq 4, 5, 6)
+        let after_3 = execute_agent_tool(
+            &shared,
+            &mgr,
+            &handle,
+            "world",
+            1,
+            "board_read",
+            &json!({ "since_seq": 3 }),
+        )
+        .expect("board_read with since_seq must succeed");
+        assert_eq!(after_3["head"], json!(6));
+        let seqs_after_3: Vec<u64> = after_3["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|m| m.get("seq").and_then(Value::as_u64))
+            .collect();
+        assert_eq!(seqs_after_3, vec![4, 5, 6]);
+
+        // 2. limit keeps the newest (tail) N messages so latest critiques are never truncated off
+        let tail_2 = execute_agent_tool(
+            &shared,
+            &mgr,
+            &handle,
+            "world",
+            1,
+            "read_board",
+            &json!({ "since_seq": 1, "limit": 2 }),
+        )
+        .expect("read_board with since_seq + limit must succeed");
+        assert_eq!(tail_2["head"], json!(6));
+        let seqs_tail_2: Vec<u64> = tail_2["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|m| m.get("seq").and_then(Value::as_u64))
+            .collect();
+        assert_eq!(seqs_tail_2, vec![5, 6]);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn post_message_alias_dispatches_with_message_arg() {
+        assert_eq!(canonical_tool_name("post_message"), "board_post");
+        assert!(is_write_or_submit_tool("post_message"));
+
+        let root = std::env::var("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| crate::config::scratch_root())
+            .join(format!("teamwork-post-message-alias-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let data_dir = root.join("data");
+        std::fs::create_dir_all(&data_dir).unwrap();
+
+        let shared = Arc::new(Shared::with_data_dir(None, "TestGame".into(), data_dir));
+        let mgr = Arc::clone(&shared.teamwork);
+        let board = Board::open(root.join("board.jsonl")).unwrap();
+
+        let worker = AgentRecord {
+            name: "systems".into(),
+            role: "systems".into(),
+            brief: None,
+            model_id: "test-model".into(),
+            state: AgentWorkState::Working,
+            killed: false,
+            chat_id: "chat-systems".into(),
+            cursor_seq: 0,
+            turns: 0,
+            trace_count: 0,
+            last_post_seq: None,
+            current_task_id: None,
+            last_error: None,
+            updated_at_ms: 1,
+            generation: 1,
+            parked_at_seq: None,
+            messages: Vec::new(),
+            current_tool: String::new(),
+            current_target: String::new(),
+            current_summary: String::new(),
+            current_started_ms: 0,
+            current_thought: String::new(),
+            active_model_call: None,
+            recent_steps: Vec::new(),
+            credential_resumes: 0,
+        };
+        let state = RunState {
+            id: "team-post-msg-alias".into(),
+            goal: "Test post_message alias".into(),
+            project_id: Some("p".into()),
+            project_dir: root.clone(),
+            storage_dir: root.clone(),
+            status: RunStatus::Running,
+            model_id: "test-model".into(),
+            provider: "test".into(),
+            created_at_ms: 1,
+            updated_at_ms: 1,
+            board,
+            roster: vec![worker],
+            tasks: vec![],
+            claims: BTreeMap::new(),
+            next_task_num: 1,
+            events: VecDeque::new(),
+            next_event_seq: 1,
+            stop_requested: false,
+            visual_critique_blocks: BTreeMap::new(),
+        };
+        let handle = Arc::new(RunHandle {
+            state: Mutex::new(state),
+            wake_cv: Condvar::new(),
+            sse_cv: Condvar::new(),
+            scheduler: Arc::new(QuotaScheduler::new(2)),
+            sse_clients: AtomicUsize::new(0),
+        });
+
+        let posted = execute_agent_tool(
+            &shared,
+            &mgr,
+            &handle,
+            "systems",
+            1,
+            "post_message",
+            &json!({ "message": "@coordinator [done] fixed HatchService costTaps" }),
+        )
+        .expect("post_message alias with args.message must succeed");
+        assert_eq!(posted["seq"], json!(1));
+        assert_eq!(posted["author"], json!("systems"));
+        assert_eq!(
+            posted["text"],
+            json!("@coordinator [done] fixed HatchService costTaps")
+        );
 
         let _ = std::fs::remove_dir_all(&root);
     }
