@@ -6090,8 +6090,12 @@ pub fn collect_studio_content_files(project_dir: &Path) -> Vec<(String, PathBuf)
     collect_flat("assets/images/replacements", &["png"], &mut push_checked);
     // 6. assets/audio/*.{wav,ogg,mp3}
     collect_flat("assets/audio", &["wav", "ogg", "mp3"], &mut push_checked);
-    // 6b. art/vfx/*.png (Effekseer-style 4x4 animated VFX flipbooks)
+    // 6b. art/vfx/*.png & assets/vfx/*.png (Effekseer-style 4x4 animated VFX flipbooks)
     collect_flat("art/vfx", &["png"], &mut push_checked);
+    collect_flat("assets/vfx", &["png"], &mut push_checked);
+    // 6b2. art/clothes/*.png & assets/clothes/*.png (585x559 R15 Shirt/Pants textures; art/ui/clothes/** is covered by step 2)
+    collect_flat("art/clothes", &["png"], &mut push_checked);
+    collect_flat("assets/clothes", &["png"], &mut push_checked);
     // 6c. assets/materials/*/*.png (4-map PBR MaterialVariant / SurfaceAppearance packs)
     {
         let mats_dir = project_dir.join("assets/materials");
@@ -6789,5 +6793,67 @@ mod v145_tests {
         let mut cfg = EmbedConfig::default();
         apply_fresh_viewport_policy(&mut cfg).expect("fresh viewport policy");
         assert_eq!((cfg.width, cfg.height), DEVICE_XVFB_HEADROOM);
+    }
+
+    #[test]
+    fn v154_collect_studio_content_files_includes_assets_vfx_and_clothes() {
+        let base = std::env::var("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| crate::config::scratch_root())
+            .join(format!("v154-stage-content-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        for rel in [
+            "art/vfx/hit_art.png",
+            "assets/vfx/slash_arc_flipbook_4x4.png",
+            "assets/vfx/manifest.json",
+            "art/clothes/hero_shirt.png",
+            "assets/clothes/hero_pants.png",
+            "art/ui/clothes/crusader_robe.png",
+        ] {
+            let p = base.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, b"png-stub").unwrap();
+        }
+        #[cfg(unix)]
+        {
+            let outside = base.parent().unwrap().join(format!("v154-outside-{}.png", std::process::id()));
+            std::fs::write(&outside, b"secret").unwrap();
+            let _ = std::os::unix::fs::symlink(&outside, base.join("assets/vfx/evil_link.png"));
+            let _ = std::os::unix::fs::symlink(&outside, base.join("art/clothes/evil_link.png"));
+            let _ = std::os::unix::fs::symlink(&outside, base.join("assets/clothes/evil_link.png"));
+        }
+
+        let collected = collect_studio_content_files(&base);
+        let rels: Vec<String> = collected.iter().map(|(r, _)| r.clone()).collect();
+        for expected in [
+            "art/vfx/hit_art.png",
+            "assets/vfx/slash_arc_flipbook_4x4.png",
+            "art/clothes/hero_shirt.png",
+            "assets/clothes/hero_pants.png",
+            "art/ui/clothes/crusader_robe.png",
+        ] {
+            assert!(
+                rels.iter().any(|r| r == expected),
+                "missing expected staged file `{expected}` in {rels:?}"
+            );
+        }
+        assert!(
+            !rels.iter().any(|r| r.ends_with("manifest.json")),
+            "non-PNG manifest must not be staged: {rels:?}"
+        );
+        assert!(
+            !rels.iter().any(|r| r.contains("evil_link")),
+            "symlinks must never be staged (CWE-59): {rels:?}"
+        );
+        // Zero duplicates
+        let unique: std::collections::HashSet<&String> = rels.iter().collect();
+        assert_eq!(unique.len(), rels.len(), "duplicate staged entries: {rels:?}");
+
+        let _ = std::fs::remove_dir_all(&base);
+        #[cfg(unix)]
+        {
+            let outside = base.parent().unwrap().join(format!("v154-outside-{}.png", std::process::id()));
+            let _ = std::fs::remove_file(&outside);
+        }
     }
 }
