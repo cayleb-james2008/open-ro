@@ -1029,3 +1029,86 @@ shopWall.Parent = shop
     let _ = std::fs::remove_dir_all(&dir_clean);
     let _ = std::fs::remove_dir_all(&dir_overhang);
 }
+
+#[test]
+fn sandbox_sound_ended_once_and_connect_run_with_zero_errors() {
+    require_lune();
+    let dir = temp_project("sound-ended-signal");
+    write_rojo_skeleton(&dir, "SoundEndedSignal");
+
+    write_file(
+        &dir.join("src/server/Main.server.luau"),
+        r#"local Workspace = game:GetService("Workspace")
+local floor = Instance.new("Part")
+floor.Name = "HubDeck"
+floor.Anchored = true
+floor.CanCollide = true
+floor.Size = Vector3.new(60, 4, 60)
+floor.Position = Vector3.new(0, -2, 0)
+floor.Parent = Workspace
+"#,
+    );
+
+    write_file(
+        &dir.join("src/client/AudioClient.client.luau"),
+        r#"local Players = game:GetService("Players")
+local SoundService = game:GetService("SoundService")
+
+local template = Instance.new("Sound")
+template.Name = "TapClick"
+template.SoundId = "rbxasset://openro/test/tap.wav"
+template.Volume = 0.75
+template.Parent = SoundService
+
+local onceFired = 0
+local connectFired = 0
+
+local clone = template:Clone()
+clone.Parent = SoundService
+clone.Ended:Once(function()
+	onceFired += 1
+	clone:Destroy()
+end)
+clone:Play()
+
+local s2 = Instance.new("Sound")
+s2.Name = "LevelUpSfx"
+s2.SoundId = "rbxasset://openro/test/levelup.wav"
+s2.Parent = SoundService
+s2.Ended:Connect(function()
+	connectFired += 1
+end)
+SoundService:PlayLocalSound(s2)
+
+-- Looped BGM should remain Playing without firing Ended prematurely
+local bgm = Instance.new("Sound")
+bgm.Name = "HubBgm"
+bgm.Looped = true
+bgm.Parent = SoundService
+bgm:Play()
+
+local pg = Players.LocalPlayer:WaitForChild("PlayerGui")
+local gui = Instance.new("ScreenGui")
+gui.Name = "AudioTestHud"
+gui.Parent = pg
+local lbl = Instance.new("TextLabel")
+lbl.Name = "AudioStatus"
+lbl.Text = "ok"
+lbl.Parent = gui
+
+task.defer(function()
+	task.defer(function()
+		lbl:SetAttribute("OnceFired", onceFired)
+		lbl:SetAttribute("ConnectFired", connectFired)
+		lbl:SetAttribute("BgmPlaying", bgm.Playing)
+	end)
+end)
+"#,
+    );
+
+    let rep = run_project_sandbox(&dir, &json!({})).expect("run sandbox sound ended test");
+    assert_eq!(rep["error_count"], json!(0), "Sound.Ended:Once/Connect must run with 0 Lua errors: {rep}");
+    assert_eq!(rep["passed"], json!(true), "sandbox should pass cleanly: {rep}");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

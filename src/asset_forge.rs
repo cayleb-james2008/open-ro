@@ -2064,26 +2064,58 @@ fn is_active_forge_cancelled() -> bool {
     })
 }
 
-/// Acquires the process-wide ROCm GPU lock, yielding cleanly if cancelled while waiting.
+fn read_log_tail_compact(log_path: &Path, max_lines: usize) -> String {
+    let raw = std::fs::read_to_string(log_path).unwrap_or_default();
+    let lines: Vec<&str> = raw
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .rev()
+        .take(max_lines)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    if lines.is_empty() {
+        "<no output>".to_string()
+    } else {
+        lines.join(" | ")
+    }
+}
+
+/// Acquires the process-wide ROCm GPU lock, yielding cleanly if cancelled while waiting
+/// and always recovering cleanly from a poisoned mutex if a prior holder unwound.
 fn acquire_rocm_gpu_lock() -> Result<MutexGuard<'static, ()>, String> {
     let lock = ROCM_FORGE_GPU_LOCK.get_or_init(|| Mutex::new(()));
+    let waited = Instant::now();
     loop {
         if is_active_forge_cancelled() {
-            return Err("ROCm GPU job cancelled while waiting for GPU lock".to_string());
+            return Err(format!(
+                "ROCm GPU job cancelled while waiting for ROCM_FORGE_GPU_LOCK after {}s",
+                waited.elapsed().as_secs()
+            ));
         }
         match lock.try_lock() {
             Ok(guard) => {
                 if is_active_forge_cancelled() {
                     drop(guard);
-                    return Err("ROCm GPU job cancelled while waiting for GPU lock".to_string());
+                    return Err(format!(
+                        "ROCm GPU job cancelled while waiting for ROCM_FORGE_GPU_LOCK after {}s",
+                        waited.elapsed().as_secs()
+                    ));
                 }
                 return Ok(guard);
             }
             Err(TryLockError::Poisoned(poisoned)) => {
+                // Recover cleanly on unwind so a panicked job never permanently poisons the GPU lock.
                 let guard = poisoned.into_inner();
+                lock.clear_poison();
                 if is_active_forge_cancelled() {
                     drop(guard);
-                    return Err("ROCm GPU job cancelled while waiting for GPU lock".to_string());
+                    return Err(format!(
+                        "ROCm GPU job cancelled while waiting for ROCM_FORGE_GPU_LOCK after {}s",
+                        waited.elapsed().as_secs()
+                    ));
                 }
                 return Ok(guard);
             }
@@ -2163,6 +2195,10 @@ fn run_tracked(
     let stderr_file = stdout_file
         .try_clone()
         .map_err(|e| format!("clone provider log: {e}"))?;
+    let prog_name = program
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("subprocess");
     let child = Command::new(program)
         .args(args)
         .current_dir(cwd)
@@ -2170,7 +2206,7 @@ fn run_tracked(
         .stdout(Stdio::from(stdout_file))
         .stderr(Stdio::from(stderr_file))
         .spawn()
-        .map_err(|e| format!("could not start {}: {e}", program.display()))?;
+        .map_err(|e| format!("could not start {prog_name} ({}): {e}", program.display()))?;
     let mut child_guard = TrackedChildGuard::new(child);
     let pid = child_guard.id();
     let started = Instant::now();
@@ -2184,20 +2220,32 @@ fn run_tracked(
             Ok(None) => {
                 if is_active_forge_cancelled() {
                     child_guard.kill_and_wait();
-                    return Err(format!("process {pid} cancelled and was stopped"));
+                    let tail = read_log_tail_compact(log_path, 8);
+                    return Err(format!(
+                        "process {pid} cancelled and was stopped [program={prog_name}, elapsed_s={}, log={}, last_step={tail}]",
+                        started.elapsed().as_secs(),
+                        log_path.display()
+                    ));
                 }
                 if started.elapsed() >= cap {
                     child_guard.kill_and_wait();
+                    let tail = read_log_tail_compact(log_path, 8);
                     return Err(format!(
-                        "process {pid} exceeded {}s and was stopped",
-                        timeout_secs
+                        "process {pid} exceeded {timeout_secs}s and was stopped [program={prog_name}, elapsed_s={}, log={}, last_step={tail}]",
+                        started.elapsed().as_secs(),
+                        log_path.display()
                     ));
                 }
                 sleep(Duration::from_millis(100));
             }
             Err(e) => {
                 child_guard.kill_and_wait();
-                return Err(format!("could not wait for process {pid}: {e}"));
+                let tail = read_log_tail_compact(log_path, 8);
+                return Err(format!(
+                    "could not wait for process {pid} [program={prog_name}, elapsed_s={}, log={}, last_step={tail}]: {e}",
+                    started.elapsed().as_secs(),
+                    log_path.display()
+                ));
             }
         }
     };
@@ -7651,5 +7699,50 @@ sys.exit(9)
         assert!(!pid_alive(pid3), "dropped TrackedChildGuard child PID {pid3} must not remain alive");
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rocm_gpu_lock_recovers_after_unwind_and_run_tracked_reports_step_context() {
+        // 1. A panicking holder must never permanently poison ROCM_FORGE_GPU_LOCK.
+        let _ = std::thread::spawn(|| {
+            let _guard = acquire_rocm_gpu_lock().expect("acquire before panic");
+            panic!("simulated unwind inside ROCm GPU lock");
+        })
+        .join();
+
+        let recovered = acquire_rocm_gpu_lock().expect("lock must recover cleanly after unwind");
+        drop(recovered);
+
+        // 2. Timeout diagnostic includes program name, elapsed_s, log path, and last step output.
+        #[cfg(unix)]
+        {
+            let sh_bin = [Path::new("/usr/bin/sh"), Path::new("/bin/sh")]
+                .into_iter()
+                .find(|p| p.is_file())
+                .expect("sh binary must exist on unix")
+                .to_path_buf();
+            let dir = std::env::var("CARGO_TARGET_DIR")
+                .map(PathBuf::from)
+                .unwrap_or_else(|_| crate::config::scratch_root())
+                .join(format!("asset-forge-step-ctx-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let log_path = dir.join("trellis_step.log");
+            let err = run_tracked(
+                &sh_bin,
+                &[
+                    "-c".to_string(),
+                    "echo 'Step 7/12 latent decode'; sleep 15".to_string(),
+                ],
+                &dir,
+                &log_path,
+                1,
+            )
+            .expect_err("expected 1s timeout");
+            assert!(err.contains("program=sh"), "{err}");
+            assert!(err.contains("elapsed_s="), "{err}");
+            assert!(err.contains("Step 7/12 latent decode"), "{err}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 }

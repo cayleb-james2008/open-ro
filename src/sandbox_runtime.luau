@@ -1485,13 +1485,33 @@ local CLASS_METHODS = {
 	},
 	Sound = {
 		Play = function(self)
-			INST_STATE[self].props.Playing = true
+			local st = INST_STATE[self]
+			st.props.Playing = true
+			if st.Played then
+				st.Played:Fire(st.props.SoundId or "")
+			end
+			if not st.props.Looped and st.Ended then
+				local sid = st.props.SoundId or ""
+				task.defer(function()
+					if not st.destroyed and st.props.Playing then
+						st.props.Playing = false
+						st.Ended:Fire(sid)
+					end
+				end)
+			end
 		end,
 		Stop = function(self)
-			INST_STATE[self].props.Playing = false
+			local st = INST_STATE[self]
+			st.props.Playing = false
+			if st.Stopped then
+				st.Stopped:Fire(st.props.SoundId or "")
+			end
 		end,
 		Pause = function(self)
 			INST_STATE[self].props.Playing = false
+		end,
+		Resume = function(self)
+			INST_STATE[self].props.Playing = true
 		end,
 	},
 	Humanoid = {
@@ -1902,6 +1922,15 @@ createInstance = function(className, parent, initialName)
 		st.CharacterRemoving = newSignal("Player.CharacterRemoving")
 		st.signals.CharacterAdded = st.CharacterAdded
 		st.signals.CharacterRemoving = st.CharacterRemoving
+	elseif className == "Sound" then
+		st.Ended = newSignal("Sound.Ended")
+		st.Played = newSignal("Sound.Played")
+		st.Stopped = newSignal("Sound.Stopped")
+		st.DidLoop = newSignal("Sound.DidLoop")
+		st.signals.Ended = st.Ended
+		st.signals.Played = st.Played
+		st.signals.Stopped = st.Stopped
+		st.signals.DidLoop = st.DidLoop
 	end
 
 	INST_STATE[inst] = st
@@ -2540,6 +2569,13 @@ local Lighting = createInstance("Lighting", dataModel, "Lighting")
 INST_STATE[Lighting].props.ClockTime = 14
 INST_STATE[Lighting].props.Brightness = 2
 local SoundService = createInstance("SoundService", dataModel, "SoundService")
+INST_STATE[SoundService].customMethods = {
+	PlayLocalSound = function(_, snd)
+		if isInstance(snd) and snd.Play then
+			snd:Play()
+		end
+	end,
+}
 local Teams = createInstance("Teams", dataModel, "Teams")
 
 local DataStoreService = createInstance("DataStoreService", dataModel, "DataStoreService")

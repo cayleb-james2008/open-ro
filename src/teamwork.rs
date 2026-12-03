@@ -3297,6 +3297,7 @@ fn canonical_tool_name(tool: &str) -> &str {
         "read_board" => "board_read",
         "post_message" => "board_post",
         "task_create" => "create_task",
+        "generate_r15_clothing" | "clothing_generate" => "r15_clothing_generate",
         other => other,
     }
 }
@@ -3331,6 +3332,9 @@ fn is_write_or_submit_tool(tool: &str) -> bool {
             | "image_process"
             | "art_pack_card"
             | "ui_kit_generate"
+            | "r15_clothing_generate"
+            | "generate_r15_clothing"
+            | "clothing_generate"
             | "assets_authorise"
             | "assets_codegen"
             | "assets_upload"
@@ -4415,7 +4419,7 @@ macro_rules! worker_shared_rules {
             taste_first_pass_rules!(),
             "Follow Study -> Build -> Check -> Refine: check `study_status`/`unknowns_list`/`contract_get`, inspect OSS packs with `skills_search`/`skills_read`, record verified behavior with `evidence_record`/`unknown_add`/`unknown_update` (capping guesswork), cite `ev_*` IDs in `docs/mechanics.json` (`mechanics_check`), build, check (`project_check`/`project_playtest`/`project_inspect_image`, pass `\"force\":true` to bypass `KeptChecks`), and refine.\n",
             "Studio-Native First & Open-Cloud-First Low-Host-Tax Dev Default: default to Open Cloud (`opencloud_luau_execute`, `assets_upload`, `project_publish`) + lightweight local CLI checks (`project_check`, `project_build`, `sandbox_playtest`); launch heavy local Studio/Sober strictly on-demand for visual captures (`studio_verify_ui_craft`, `studio_verify_device`, `studio_verify_audio`). Push native Luau/ScreenGui/instances into live Roblox Studio via MCP/Rojo sync (`project_sync`, `project_scene_mutate`, `gui_compile`); use `studio_cua_*` for native Studio UI outside MCP; use local-hardware adapters (`chatgpt-browser-cli`, `blender-cycles-cli`, `rust-synth-builtin`, `adapter_invoke`) for asset generation Studio cannot do natively.\n",
-            "Use `project_files`, `project_read_file`, `project_grep`, `project_write_file`, `project_edit_file`, `project_delete_file`, `project_update_manifest`, `project_scene_get`, `project_scene_mutate`, `gui_save`, `gui_compile`, `luau_check`, `project_symbols`, `project_typecheck`, `project_format`, `project_check`, `project_run_lune`, `sandbox_playtest`, `project_build`, `project_sync`, `project_sync_pull`, `project_playtest`, `studio_cua_screenshot`, `studio_cua_mouse`, `studio_cua_keyboard`, `studio_cua_window`, `studio_stage_content`, `studio_verify_device`, `studio_verify_audio`, `studio_verify_ui_craft`, `visual_critique`, `research_roblox_game`, `teardown_game`, `teardown_get`, `teardown_screenshot`, `teardown_spec`, `teardown_play_live`, `teardown_youtube_frames`, `market_taste_snapshot`, `market_taste_refresh`, `economy_sim`, `monetization_audit`, `publish_guard`, `project_dependencies`, `project_snapshot`, `contract_init`, `contract_get`, `contract_verify_update`, `project_inspect_image`, `skills_search`, `skills_read`, `web_search`, `web_fetch`, `evidence_record`, `evidence_list`, `unknown_add`, `unknown_update`, `unknowns_list`, `mechanics_check`, `study_status`, `reference_search`, `reference_select`, `art_generate`, `art_approve`, `image_process`, `art_pack_card`, `ui_kit_presets`, `ui_kit_generate`, `sheet_from_art`, `sheet_validate`, `asset_forge_autoproduce`, `blender_session_exec`, `blender_session_export`, `polyhaven_search`, `polyhaven_import`, `vfx_flipbook_generate`, `pbr_material_generate`, `mesh_generate`, `blender_generate`, `blender_build_map`, `audio_generate`, `sfx_pack_list`, `sfx_pack_install`, `sfx_pack_search`, `sfx_pack_use`, `music_search`, `music_import`, `adapter_list`, `adapter_invoke`, `opencloud_status`, `opencloud_luau_execute`, `creator_hub_status`, `creator_hub_setup`, `creator_hub_configure`, `assets_authorise`, `assets_codegen`, `assets_upload`, `assets_moderation_poll`, `products_sync`, `products_codegen`, `project_publish`, `universe_get`, `universe_set`, `liveops_datastore_list`, `liveops_datastore_get`, `liveops_datastore_set`, `liveops_messaging_publish`, `liveops_remote_config_push`, `liveops_telemetry_codegen`, `liveops_telemetry_sync`, `liveops_telemetry_summary`.\n",
+            "Use `project_files`, `project_read_file`, `project_grep`, `project_write_file`, `project_edit_file`, `project_delete_file`, `project_update_manifest`, `project_scene_get`, `project_scene_mutate`, `gui_save`, `gui_compile`, `luau_check`, `project_symbols`, `project_typecheck`, `project_format`, `project_check`, `project_run_lune`, `sandbox_playtest`, `project_build`, `project_sync`, `project_sync_pull`, `project_playtest`, `studio_cua_screenshot`, `studio_cua_mouse`, `studio_cua_keyboard`, `studio_cua_window`, `studio_stage_content`, `studio_verify_device`, `studio_verify_audio`, `studio_verify_ui_craft`, `visual_critique`, `research_roblox_game`, `teardown_game`, `teardown_get`, `teardown_screenshot`, `teardown_spec`, `teardown_play_live`, `teardown_youtube_frames`, `market_taste_snapshot`, `market_taste_refresh`, `economy_sim`, `monetization_audit`, `publish_guard`, `project_dependencies`, `project_snapshot`, `contract_init`, `contract_get`, `contract_verify_update`, `project_inspect_image`, `skills_search`, `skills_read`, `web_search`, `web_fetch`, `evidence_record`, `evidence_list`, `unknown_add`, `unknown_update`, `unknowns_list`, `mechanics_check`, `study_status`, `reference_search`, `reference_select`, `art_generate`, `art_approve`, `image_process`, `art_pack_card`, `ui_kit_presets`, `ui_kit_generate`, `r15_clothing_generate`, `sheet_from_art`, `sheet_validate`, `asset_forge_autoproduce`, `blender_session_exec`, `blender_session_export`, `polyhaven_search`, `polyhaven_import`, `vfx_flipbook_generate`, `pbr_material_generate`, `mesh_generate`, `blender_generate`, `blender_build_map`, `audio_generate`, `sfx_pack_list`, `sfx_pack_install`, `sfx_pack_search`, `sfx_pack_use`, `music_search`, `music_import`, `adapter_list`, `adapter_invoke`, `opencloud_status`, `opencloud_luau_execute`, `creator_hub_status`, `creator_hub_setup`, `creator_hub_configure`, `assets_authorise`, `assets_codegen`, `assets_upload`, `assets_moderation_poll`, `products_sync`, `products_codegen`, `project_publish`, `universe_get`, `universe_set`, `liveops_datastore_list`, `liveops_datastore_get`, `liveops_datastore_set`, `liveops_messaging_publish`, `liveops_remote_config_push`, `liveops_telemetry_codegen`, `liveops_telemetry_sync`, `liveops_telemetry_summary`.\n",
             "Live Studio CUA & Bridge signatures: `studio_cua_screenshot {\"label\":\"viewport\"}`, `studio_cua_mouse {\"action\":\"click|double_click|right_click|move|drag|scroll\",\"x\":0.5,\"y\":0.5,\"to_x\":0.7,\"to_y\":0.7,\"normalized\":true}`, `studio_cua_keyboard {\"hotkey\":[\"ctrl\",\"s\"]}`, `studio_cua_window {\"action\":\"status|launch|attach|transfer|stop|pause|resume\",\"place_file\":\"...?\"}` (run `transfer` before live Studio verify when switching to a new project), `studio_stage_content {}`, `studio_verify_device {\"profile\":\"phone_844x390|tablet_1024x768|desktop_1920x1080\"}`, `studio_verify_audio {}`, `studio_verify_ui_craft {\"offline\":false}`, `visual_critique {\"paths\":[\"build/reports/studio-device-desktop_1920x1080.png\",\"build/reports/studio-device-phone_844x390.png\"]}`.\n",
             "Zero-Lollipop World, Lighting & R15 Craft (`world-craft-bar`): NEVER build single sphere-on-cylinder or flat-disc lollipop trees, rigid plinth-glued static NPCs or fake hand-stacked Part-stack humanoids (`UpperTorso`/`LowerTorso`/`LeftUpperArm` raw Parts), dark `ClockTime ~ 20.0` void or pitch-black floors (unless the user asks for horror/night), runtime Studio-only `MaterialVariant` map writes inside `pcall`, garish neon laser-tag floor grid lines, raw neon `Part` landmark boxes, overhanging/floating/overlapping geometry, coplanar Z-fighting slabs, or scripted Blender UV-sphere/cone/cube primitive meshes (`sim_*`, `anime_hero_samurai`, `mesh_generate` primitives) for focal 3D assets! MANDATE ALL 6 STUDIO-PROVEN LAWS: (1) Bright Sunlit Anime/Simulator Lighting by default (`Lighting.ClockTime = 14.5`, azure `Atmosphere`, `Clouds`, `SunRaysEffect`, vivid bright grass/cobble `Texture`s — NEVER dark void or runtime `MaterialVariant` map writes inside `pcall`); (2) Focal 3D pets, eggs, shrines, trees, portals, weapons MUST use `asset_forge_autoproduce` (`builder:\"pixal3d_rocm\"`, ChatGPT 3:1 turnaround -> Pixal3D-1024 ROCm -> Blender polish -> Roblox `.mesh` v2.00 + 1024px albedo `.png` -> unmodified `asset_forge_parity.py`) or verified high-craft `.mesh` assets; (3) Dressed R15 Anime NPCs via `Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R15)` + classic `585x559` painted `Shirt` & `Pants` PNGs (`art/ui/clothes/` / `art/clothes/` / `assets/clothes/`) + `anime_faces_sheet` face decals + `SpecialMesh.Offset = Vector3.zero` on bottom-anchored (`bounds.min.Y == 0`) head/hand/back accessories (NEVER `-part.Size.Y * 0.5` which sinks hair & crowns inside the head!); (4) `WorldPlacement` raycast-snap & deck-containment math (`dist2D + radius <= deckRadius - 1.5`, 0 overhanging, 0 floating, 0 overlapping, `spatial_audit` 0 findings), minimum `>= 0.25` stud vertical separation between stacked horizontal pads/trims (zero coplanar Z-fighting), and portal/landmark billboards mounted clear above lintels (`StudsOffset.Y >= 5.0`, `BillboardGui.MaxDistance <= 40` interactables / `<= 65` zone headers); (5) Single canonical `Shared/UiKit.luau` + token-guarded `ModalManager` (`modalVersion`), ZERO silent `pcall(require)` swallows or `tryStartOptional` on UI controllers (`WaitForChild` + loud logging), server-only `ProcessReceipt` (NEVER in client scripts), EVERY `ProximityPrompt` & HUD rail button/hotkey wired & verified (zero `E`-key combat steals), plus zero-death Safe Hub & 60s guided floor-beam onboarding; (6) Mandatory `studio_stage_content` + `sandbox_playtest` (`spatial_audit: 0`, `interactive_audit: 100%`) before `@verifier` signs off!\n",
             "UI Craft (10 Rules, Glossy High-Contrast ACX Bar — read `polished-hud` & `acx-monetization-and-pages`): use `ui_kit_presets` / `ui_kit_generate` (`panels_sheet`, `chrome_sheet`, `cartoon_icons_sheet`, `card_borders_sheet`, `anime_faces_sheet` under flagship `anime-crusader-cel`): smooth obsidian translucent glass (`#07080D`/`#0C0F1A`, ZERO dot-matrix noise) with razor-thin `1.5–2.5px` luminous cyan-sapphire outer gradient rims, overhanging winged crest `title_ribbon`s, glowing spirit-flame `[X]` `close_orb`s, bright lime-emerald CTAs (`btn_emerald`), EVERY button, tab, and toggle MUST use bold `#FFFFFF` or `#FFE066` text with `>= 2.5px` `#05070B` `UIStroke` (ZERO black-on-green or dark-on-dark text!), colorful rarity sunburst backdrops behind unclipped bounding-box-framed 3D `ViewportFrame`s, wide top `Store` pill `[F]` above a 2-col square glowing left icon rail (`dock_tile`), frameless bottom-center currency counters above full-bleed 3D `ViewportFrame` rarity cards + razor-thin emerald-cyan XP/HP bar, AND multi-page monetizable modals (Collection 5-col `ViewportFrame` grid + 3D Inspector, Summon/Store w/ Featured Banner + pity + `1x/10x` + `2x3` Robux Pack/Pass grid wired to configurable `MarketplaceService` IDs, Battlepass/Quests), >=5.25:1 contrast, `Lighting.BlurEffect`, >=44px touch targets, 844x390 safe-area clearance; ZERO plain text-only rectangle buttons, ZERO muddy lime-green wireframe borders, ZERO giant empty dark HUD boxes or thin hollow `HP 0/100` bars, and ZERO wide bars overlapping mobile center viewport.\n",
@@ -4427,6 +4431,7 @@ macro_rules! worker_shared_rules {
             "- art_generate: {\"prompt\":\"single-line eye-level three-quarter prompt\",\"out_path\":\"art/cards/x/art.png\",\"references\":[\"art/references/...\"]}\n",
             "- image_process: {\"output\":\"art/ui/x.png\",\"input\":\"...?\",\"ops\":[{\"op\":\"canvas\",\"width\":256,\"height\":256,\"color\":\"#00000000\"},{\"op\":\"draw\",\"shapes\":[...]}]} (or \"script\")\n",
             "- project_inspect_image: {\"path\":\"art/ui/x.png\"} (pure-Rust dimensions/sha256/alpha%/border-chroma/dominant hex swatches)\n",
+            "- r15_clothing_generate: {\"name\":\"naruto_orange\",\"style\":\"shinobi|jujutsu|gi|haori|kimono|paladin\",\"primary\":\"#FF7A1A\",\"secondary\":\"#1A1E2E\",\"accent\":\"#FFE066\",\"emblem\":\"spiral|star|crest|none\"} -> writes valid UV-mapped 585x559 art/ui/clothes/<name>_{shirt,pants}.png\n",
             "- sheet_from_art: {\"asset\":\"<key>\",\"source\":\"art/forge/<key>/turnaround.png\",\"out\":\"art/forge/<key>/reframed_sheet.png?\"} -> reframes 3:1 art to 1536x512 + .reframe.json; sheet_validate: {\"asset\":\"<key>\",\"sheet_path\":\"...\"}; asset_forge_autoproduce: {\"asset\":\"<key>\",\"mode\":\"character|prop\",\"subject\":\"...\",\"sheetSource\":\"...\",\"builder\":\"pixal3d_rocm|trellis2_multiview|hunyuan3d2_rocm|hard_surface_blender\",\"seed\":42}\n",
             "- mesh_generate: {\"name\":\"PropName\",\"parts\":[{\"shape\":\"box|cylinder|sphere|cone|torus|wedge\",\"size\":[w,d,h],\"pos\":[x,y,z],\"color\":\"#hex\"}],\"script\":\"...?\"}\n",
             "- vfx_flipbook_generate: {\"name\":\"hero_slash\",\"preset\":\"slash_arc|aura_flames|magic_circle|lightning_burst|impact_starburst|egg_hatch_burst\",\"primary_color\":\"#38BDF8\",\"secondary_color\":\"#FACC15\",\"fps\":24,\"mode\":\"OneShot|Loop\"}\n",
@@ -4556,6 +4561,7 @@ fn role_rules_for(role: &str) -> &'static str {
             "Run `sandbox_playtest` first on game_code tasks for `<2s` headless Luau runtime verification (remotes, DataStores, ProcessReceipt idempotency, stack traces, live Workspace `spatial_audit`, and `interactive_audit` clicking HUD rail buttons + hotkeys + all `ProximityPrompt`s) before paying for live Studio `project_playtest`.\n",
             "Hard Verifier Gate (v1.54): MANDATE `studio_stage_content` + `sandbox_playtest` (`spatial_audit: 0`, `interactive_audit: 100%`) before signing off! REFUSE passing any game_code task if `sandbox_playtest` reports `spatial_audit.passed == false` (overhanging/floating/overlapping geometry, fake Part-stack humanoids, unwired `ProximityPrompt`, silent `pcall(require)` swallow, client `ProcessReceipt`), `core_loop.hud.passed == false` (empty `PlayerGui` pre- or post-rejoin), or non-empty `interactive_audit.unwired_prompts`; verify bright sunlit `ClockTime = 14.5` lighting (unless horror/night requested, zero runtime `MaterialVariant` map writes), `WorldPlacement` raycast-snap & `>= 0.25` stud pad vertical separation (zero coplanar Z-fighting), `StudsOffset.Y >= 5.0` unclipped portal/landmark billboards, dressed R15 `Players:CreateHumanoidModelFromDescription` NPCs with `585x559` painted `Shirt`/`Pants` PNGs & `SpecialMesh.Offset = Vector3.zero` bottom-anchored accessories, high-contrast `#FFFFFF`/`#FFE066` + `>= 2.5px` `#05070B` `UIStroke` buttons/tabs with rarity sunburst `ViewportFrame`s, Safe Hub zero lobby death, and 60s guided onboarding before approving.\n",
             "For game_code tasks (or `src/` / `ui/` changes), run `sandbox_playtest` with `{\"task_id\":\"<id>\"}` (or `project_playtest` when live Studio MCP is needed / `require_studio: true`) and confirm 0 errors, `spatial_audit.passed == true`, and `interactive_audit.passed == true` BEFORE calling `verify_task` with `passed: true`.\n",
+            "Verifier Non-Interference & Clean Closure: close every `awaiting_verification` task promptly via `sandbox_playtest` + `verify_task` as soon as headless checks pass; NEVER invoke `studio_verify_device` in tight retry loops, toggle Play/Edit repeatedly, or steal interactive Studio focus (run live `studio_verify_device` at most once per final sweep after headless `sandbox_playtest` passes).\n",
             "For `tools/**/*.luau` tasks (not touching `src/` or `ui/`), run `project_run_lune` (confirm `passed: true`) instead of `project_playtest` BEFORE calling `verify_task(passed=true)`.\n",
             "If checks, contracts (`mechanics_check`, `contract_get`), visual self-critique, or critical unknowns fail, call `verify_task` with `passed: false` and clear failure notes."
         ),
@@ -4568,13 +4574,13 @@ fn role_rules_for(role: &str) -> &'static str {
         ),
         "world" => concat!(
             "You are the Teamwork 3D world & environment specialist.\n",
-            "Focus: read `world-craft-bar`, `acx-monetization-and-pages`, and (for simulators) `trending-simulator-systems` first (`skills_read`); MANDATE `asset_forge_autoproduce` (`builder:\"pixal3d_rocm\"`, ChatGPT 3:1 turnaround -> Pixal3D-1024 ROCm -> Blender polish -> Roblox `.mesh` v2.00 + 1024px albedo `.png` -> unmodified `asset_forge_parity.py`) or verified high-craft `.mesh` assets for ALL focal 3D props & landmarks (pets, eggs, shrines, trees, portals, altars, kiosks, weapons, dense multi-cluster sakura/foliage). FORBID scripted Blender UV-sphere/cone/cube primitive meshes (`sim_*`, `anime_hero_samurai`, `mesh_generate` primitives) and raw neon `Part` landmark boxes! Default to Bright Sunlit Anime/Simulator Lighting (`Lighting.ClockTime = 14.5`, azure `Atmosphere`, `Clouds`, `SunRaysEffect`, vivid bright grass/cobble `Texture`s — NEVER dark `ClockTime ~ 20.0` void or pitch-black floors unless horror/night is explicitly requested, and NEVER write Studio-only `MaterialVariant` map properties at runtime inside `pcall`!). Enforce `>= 0.25` stud vertical separation between stacked horizontal pads/trims (zero coplanar Z-fighting), mount portal & landmark billboards clear above lintels (`StudsOffset.Y >= 5.0`, `BillboardGui.MaxDistance <= 40` / `<= 65`), keep a 12-16 stud SpawnLocation safe-zone, use Roblox `Highlight` cel-outlines (`OutlineColor = Color3.fromRGB(10, 12, 22)`, `OutlineTransparency = 0.15`, `FillTransparency = 1`), StreamingEnabled budgets (<=20k tris/mesh, <=12 non-shadow lights, <=40 ParticleEmitters), and run `studio_stage_content` + `sandbox_playtest` + `project_inspect_image` / `visual_critique`.\n",
+            "Focus: read `world-craft-bar`, `acx-monetization-and-pages`, and (for simulators) `trending-simulator-systems` first (`skills_read`); MANDATE `asset_forge_autoproduce` (`builder:\"pixal3d_rocm\"`, ChatGPT 3:1 turnaround -> Pixal3D-1024 ROCm -> Blender polish -> Roblox `.mesh` v2.00 + 1024px albedo `.png` -> unmodified `asset_forge_parity.py`) or verified high-craft `.mesh` assets for ALL focal 3D props & landmarks (pets, eggs, shrines, trees, portals, altars, kiosks, weapons, dense multi-cluster sakura/foliage), and use `r15_clothing_generate` for classic UV-mapped `585x559` R15 NPC `Shirt`/`Pants` PNGs (`art/ui/clothes/`). FORBID scripted Blender UV-sphere/cone/cube primitive meshes (`sim_*`, `anime_hero_samurai`, `mesh_generate` primitives) and raw neon `Part` landmark boxes! Default to Bright Sunlit Anime/Simulator Lighting (`Lighting.ClockTime = 14.5`, azure `Atmosphere`, `Clouds`, `SunRaysEffect`, vivid bright grass/cobble `Texture`s — NEVER dark `ClockTime ~ 20.0` void or pitch-black floors unless horror/night is explicitly requested, and NEVER write Studio-only `MaterialVariant` map properties at runtime inside `pcall`!). Enforce `>= 0.25` stud vertical separation between stacked horizontal pads/trims (zero coplanar Z-fighting), mount portal & landmark billboards clear above lintels (`StudsOffset.Y >= 5.0`, `BillboardGui.MaxDistance <= 40` / `<= 65`), keep a 12-16 stud SpawnLocation safe-zone, use Roblox `Highlight` cel-outlines (`OutlineColor = Color3.fromRGB(10, 12, 22)`, `OutlineTransparency = 0.15`, `FillTransparency = 1`), StreamingEnabled budgets (<=20k tris/mesh, <=12 non-shadow lights, <=40 ParticleEmitters), and run `studio_stage_content` + `sandbox_playtest` + `project_inspect_image` / `visual_critique`.\n",
             worker_shared_rules!()
         ),
         "art" => concat!(
             "You are the Teamwork 2D art & UI asset specialist.\n",
             "Craft bar for units, eggs, cards, world props and HUD: before writing that work, `skills_read` `anime-craft-bar` / `acx-monetization-and-pages` / `hero-forge-quality` / `world-craft-bar` and copy its non-negotiable bar into the task brief.\n",
-            "Focus: reference-guided Anime UI sheets (`ui_kit_generate` defaulting `skin:\"anime-crusader-cel\"` with `provider:\"chatgpt-browser-cli\"` first and SVG/rsvg-convert obsidian-glass fallback otherwise for `panels_sheet`, `cartoon_icons_sheet`, `chrome_sheet`, `card_borders_sheet`, AND `anime_faces_sheet` decals, zero `#FF00FF`/`#00FF00` chroma-key leak pixels, `teardown_get` refs) + classic `585x559` painted R15 `Shirt` & `Pants` PNGs (`art/ui/clothes/` / `art/clothes/` / `assets/clothes/`), original character/card art (`reference_search`, `art_generate`, `art_approve`, `image_process`, `art_pack_card`), AND sculpted 3D pets/eggs/weapons/R15 accessories/shrines/trees/portals via `asset_forge_autoproduce` (`builder:\"pixal3d_rocm\"`, ChatGPT 3:1 turnaround -> Pixal3D-1024 -> `.mesh` v2.00 + 1024px `.png`; FORBID scripted Blender UV-sphere/cone/cube primitive meshes! If `asset_forge_autoproduce` returns `sheetProvenance.status == \"pending_review\"`, inspect the candidate pixels, call `art_approve`, and re-call `asset_forge_autoproduce`), plus pure-Rust alpha/border/swatch checks (`project_inspect_image`) and `studio_stage_content`. Never copy real logos or brand assets.\n",
+            "Focus: reference-guided Anime UI sheets (`ui_kit_generate` defaulting `skin:\"anime-crusader-cel\"` with `provider:\"chatgpt-browser-cli\"` first and SVG/rsvg-convert obsidian-glass fallback otherwise for `panels_sheet`, `cartoon_icons_sheet`, `chrome_sheet`, `card_borders_sheet`, AND `anime_faces_sheet` decals, zero `#FF00FF`/`#00FF00` chroma-key leak pixels, `teardown_get` refs) + built-in `r15_clothing_generate` (`{\"name\":\"...\",\"style\":\"shinobi|jujutsu|gi|haori|kimono|paladin\",\"primary\":\"#...\",\"secondary\":\"#...\",\"accent\":\"#...\",\"emblem\":\"spiral|star|crest|none\"}`) for classic UV-mapped `585x559` painted R15 `Shirt` & `Pants` PNGs (`art/ui/clothes/`), original character/card art (`reference_search`, `art_generate`, `art_approve`, `image_process`, `art_pack_card`), AND sculpted 3D pets/eggs/weapons/R15 accessories/shrines/trees/portals via `asset_forge_autoproduce` (`builder:\"pixal3d_rocm\"`, ChatGPT 3:1 turnaround -> Pixal3D-1024 -> `.mesh` v2.00 + 1024px `.png`; FORBID scripted Blender UV-sphere/cone/cube primitive meshes! If `asset_forge_autoproduce` returns `sheetProvenance.status == \"pending_review\"`, inspect the candidate pixels, call `art_approve`, and re-call `asset_forge_autoproduce`), plus pure-Rust alpha/border/swatch checks (`project_inspect_image`) and `studio_stage_content`. Never copy real logos or brand assets.\n",
             worker_shared_rules!()
         ),
         "audio" => concat!(
@@ -5601,6 +5607,12 @@ fn execute_agent_tool(
                     &args_c,
                 )
             })?;
+            record_generated_asset_files(handle, agent_name, tool, args, &res);
+            Ok(res)
+        }
+        "r15_clothing_generate" | "generate_r15_clothing" | "clothing_generate" => {
+            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let res = tool_r15_clothing_generate(&project_dir, args)?;
             record_generated_asset_files(handle, agent_name, tool, args, &res);
             Ok(res)
         }
@@ -8619,6 +8631,10 @@ fn collect_generated_asset_paths(tool: &str, res: &Value) -> Vec<String> {
             push_str(&mut raw, res.get("meta_path").and_then(Value::as_str));
             raw.push("art/ART-LOG.jsonl".to_string());
         }
+        "r15_clothing_generate" | "generate_r15_clothing" | "clothing_generate" => {
+            push_str(&mut raw, res.get("shirt_path").and_then(Value::as_str));
+            push_str(&mut raw, res.get("pants_path").and_then(Value::as_str));
+        }
         "adapter_invoke" => {
             push_str(&mut raw, res.pointer("/result/path").and_then(Value::as_str));
             push_str(&mut raw, res.get("path").and_then(Value::as_str));
@@ -8662,6 +8678,632 @@ fn teamwork_forge_manager() -> &'static std::sync::Mutex<crate::asset_forge::For
     static FORGE_MGR: std::sync::OnceLock<std::sync::Mutex<crate::asset_forge::ForgeManager>> =
         std::sync::OnceLock::new();
     FORGE_MGR.get_or_init(|| std::sync::Mutex::new(crate::asset_forge::ForgeManager::new()))
+}
+
+// ---------------------------------------------------------------------------
+// Built-in Pure-Rust Roblox Classic 585x559 R15 Shirt & Pants Generator
+// ---------------------------------------------------------------------------
+
+const R15_CLOTHING_W: u32 = 585;
+const R15_CLOTHING_H: u32 = 559;
+
+struct RgbaCanvas {
+    w: u32,
+    h: u32,
+    pixels: Vec<[u8; 4]>,
+}
+
+impl RgbaCanvas {
+    fn new(w: u32, h: u32) -> Self {
+        Self {
+            w,
+            h,
+            pixels: vec![[0, 0, 0, 0]; (w as usize) * (h as usize)],
+        }
+    }
+
+    fn set(&mut self, x: i32, y: i32, c: [u8; 4]) {
+        if x < 0 || y < 0 || x >= self.w as i32 || y >= self.h as i32 {
+            return;
+        }
+        self.pixels[(y as usize) * (self.w as usize) + (x as usize)] = c;
+    }
+
+    fn fill_rect(&mut self, x: i32, y: i32, w: i32, h: i32, c: [u8; 4]) {
+        if w <= 0 || h <= 0 {
+            return;
+        }
+        let x0 = x.max(0);
+        let y0 = y.max(0);
+        let x1 = (x + w).min(self.w as i32);
+        let y1 = (y + h).min(self.h as i32);
+        for py in y0..y1 {
+            let row = (py as usize) * (self.w as usize);
+            for px in x0..x1 {
+                self.pixels[row + (px as usize)] = c;
+            }
+        }
+    }
+
+    fn fill_vgrad(&mut self, x: i32, y: i32, w: i32, h: i32, top: [u8; 4], bottom: [u8; 4]) {
+        if w <= 0 || h <= 0 {
+            return;
+        }
+        let denom = (h - 1).max(1) as f32;
+        for dy in 0..h {
+            let t = dy as f32 / denom;
+            let c = lerp_rgba(top, bottom, t);
+            self.fill_rect(x, y + dy, w, 1, c);
+        }
+    }
+
+    fn draw_border(&mut self, x: i32, y: i32, w: i32, h: i32, thick: i32, c: [u8; 4]) {
+        self.fill_rect(x, y, w, thick, c);
+        self.fill_rect(x, y + h - thick, w, thick, c);
+        self.fill_rect(x, y, thick, h, c);
+        self.fill_rect(x + w - thick, y, thick, h, c);
+    }
+
+    fn fill_circle(&mut self, cx: i32, cy: i32, r: i32, c: [u8; 4]) {
+        let r2 = r * r;
+        for dy in -r..=r {
+            for dx in -r..=r {
+                if dx * dx + dy * dy <= r2 {
+                    self.set(cx + dx, cy + dy, c);
+                }
+            }
+        }
+    }
+
+    fn draw_ring(&mut self, cx: i32, cy: i32, r_outer: i32, r_inner: i32, c: [u8; 4]) {
+        let ro2 = r_outer * r_outer;
+        let ri2 = r_inner.max(0) * r_inner.max(0);
+        for dy in -r_outer..=r_outer {
+            for dx in -r_outer..=r_outer {
+                let d2 = dx * dx + dy * dy;
+                if d2 <= ro2 && d2 >= ri2 {
+                    self.set(cx + dx, cy + dy, c);
+                }
+            }
+        }
+    }
+
+    fn draw_thick_line(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, radius: i32, c: [u8; 4]) {
+        let dx = x1 - x0;
+        let dy = y1 - y0;
+        let steps = dx.abs().max(dy.abs()).ceil().max(1.0) as i32;
+        for i in 0..=steps {
+            let t = i as f32 / steps as f32;
+            let px = (x0 + dx * t).round() as i32;
+            let py = (y0 + dy * t).round() as i32;
+            self.fill_circle(px, py, radius, c);
+        }
+    }
+}
+
+fn shade_rgba(c: [u8; 4], factor: f32) -> [u8; 4] {
+    [
+        ((c[0] as f32 * factor).clamp(0.0, 255.0)).round() as u8,
+        ((c[1] as f32 * factor).clamp(0.0, 255.0)).round() as u8,
+        ((c[2] as f32 * factor).clamp(0.0, 255.0)).round() as u8,
+        c[3],
+    ]
+}
+
+fn lerp_rgba(a: [u8; 4], b: [u8; 4], t: f32) -> [u8; 4] {
+    let t = t.clamp(0.0, 1.0);
+    let inv = 1.0 - t;
+    [
+        (a[0] as f32 * inv + b[0] as f32 * t).round() as u8,
+        (a[1] as f32 * inv + b[1] as f32 * t).round() as u8,
+        (a[2] as f32 * inv + b[2] as f32 * t).round() as u8,
+        (a[3] as f32 * inv + b[3] as f32 * t).round() as u8,
+    ]
+}
+
+fn parse_hex_color(raw: &str, fallback: [u8; 4]) -> [u8; 4] {
+    let s = raw.trim().trim_start_matches('#');
+    if s.len() == 6 {
+        if let (Ok(r), Ok(g), Ok(b)) = (
+            u8::from_str_radix(&s[0..2], 16),
+            u8::from_str_radix(&s[2..4], 16),
+            u8::from_str_radix(&s[4..6], 16),
+        ) {
+            return [r, g, b, 255];
+        }
+    } else if s.len() == 3 {
+        if let (Ok(r), Ok(g), Ok(b)) = (
+            u8::from_str_radix(&s[0..1], 16),
+            u8::from_str_radix(&s[1..2], 16),
+            u8::from_str_radix(&s[2..3], 16),
+        ) {
+            return [r * 17, g * 17, b * 17, 255];
+        }
+    }
+    fallback
+}
+
+fn sanitize_clothing_name(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.contains("..") || trimmed.contains('/') || trimmed.contains('\\') {
+        return Err("r15_clothing_generate requires a safe non-empty args.name (e.g. 'naruto_orange')".into());
+    }
+    let cleaned: String = trimmed
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' {
+                ch.to_ascii_lowercase()
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let cleaned = cleaned.trim_matches('_').to_string();
+    if cleaned.is_empty() {
+        return Err("r15_clothing_generate args.name produced empty identifier".into());
+    }
+    Ok(cleaned)
+}
+
+fn draw_r15_emblem(
+    canvas: &mut RgbaCanvas,
+    cx: i32,
+    cy: i32,
+    radius: i32,
+    emblem: &str,
+    accent: [u8; 4],
+    ink: [u8; 4],
+) {
+    match emblem {
+        "none" => {}
+        "spiral" => {
+            canvas.fill_circle(cx, cy, radius + 3, ink);
+            canvas.fill_circle(cx, cy, radius + 1, shade_rgba(accent, 0.25));
+            canvas.draw_ring(cx, cy, radius, radius - 3, accent);
+            let mut prev = (cx as f32, cy as f32);
+            let turns = 2.4f32;
+            let steps = 96;
+            for i in 1..=steps {
+                let t = i as f32 / steps as f32;
+                let angle = t * turns * std::f32::consts::TAU;
+                let r = t * (radius as f32 - 3.5);
+                let nx = cx as f32 + angle.cos() * r;
+                let ny = cy as f32 + angle.sin() * r;
+                let stroke_r = (radius / 11).clamp(1, 3);
+                canvas.draw_thick_line(prev.0, prev.1, nx, ny, stroke_r, accent);
+                prev = (nx, ny);
+            }
+        }
+        "star" => {
+            canvas.fill_circle(cx, cy, radius + 2, ink);
+            canvas.draw_ring(cx, cy, radius + 1, radius - 2, shade_rgba(accent, 0.85));
+            let mut pts = Vec::with_capacity(10);
+            for i in 0..10 {
+                let a = -std::f32::consts::FRAC_PI_2 + (i as f32) * std::f32::consts::PI / 5.0;
+                let r = if i % 2 == 0 {
+                    radius as f32 * 0.92
+                } else {
+                    radius as f32 * 0.42
+                };
+                pts.push((cx as f32 + a.cos() * r, cy as f32 + a.sin() * r));
+            }
+            let min_y = (cy - radius).max(0);
+            let max_y = (cy + radius).min(canvas.h as i32 - 1);
+            let min_x = (cx - radius).max(0);
+            let max_x = (cx + radius).min(canvas.w as i32 - 1);
+            for py in min_y..=max_y {
+                for px in min_x..=max_x {
+                    let mut inside = false;
+                    let mut j = pts.len() - 1;
+                    for i in 0..pts.len() {
+                        let (xi, yi) = pts[i];
+                        let (xj, yj) = pts[j];
+                        let intersect = ((yi > py as f32) != (yj > py as f32))
+                            && ((px as f32) < (xj - xi) * (py as f32 - yi) / ((yj - yi) + 1e-6) + xi);
+                        if intersect {
+                            inside = !inside;
+                        }
+                        j = i;
+                    }
+                    if inside {
+                        canvas.set(px, py, accent);
+                    }
+                }
+            }
+            canvas.fill_circle(cx, cy, (radius / 5).max(2), shade_rgba(accent, 1.18));
+        }
+        _ => {
+            // "crest" heraldic shield/diamond emblem
+            for dy in -radius..=radius {
+                let half = if dy < 0 {
+                    ((radius + dy) as f32 * 0.88) as i32
+                } else {
+                    ((radius - dy) as f32 * 0.88) as i32
+                };
+                canvas.fill_rect(cx - half - 2, cy + dy, (half + 2) * 2 + 1, 1, ink);
+                canvas.fill_rect(cx - half, cy + dy, half * 2 + 1, 1, accent);
+            }
+            let inner = (radius * 2) / 3;
+            for dy in -inner..=inner {
+                let half = ((inner - dy.abs()) as f32 * 0.82) as i32;
+                canvas.fill_rect(cx - half, cy + dy, half * 2 + 1, 1, shade_rgba(accent, 0.45));
+            }
+            canvas.fill_rect(cx - 2, cy - inner, 5, inner * 2 + 1, accent);
+            canvas.fill_rect(cx - inner / 2, cy - 2, inner + 1, 5, accent);
+            canvas.fill_circle(cx, cy, (radius / 5).max(2), [255, 255, 255, 255]);
+        }
+    }
+}
+
+fn render_r15_shirt_png(
+    style: &str,
+    primary: [u8; 4],
+    secondary: [u8; 4],
+    accent: [u8; 4],
+    emblem: &str,
+) -> Vec<u8> {
+    let mut c = RgbaCanvas::new(R15_CLOTHING_W, R15_CLOTHING_H);
+    let ink = [12, 15, 24, 255];
+    let p_hi = shade_rgba(primary, 1.16);
+    let p_lo = shade_rgba(primary, 0.74);
+    let s_hi = shade_rgba(secondary, 1.18);
+    let s_lo = shade_rgba(secondary, 0.72);
+    let a_hi = shade_rgba(accent, 1.15);
+
+    // Official Roblox Classic 585x559 Torso UV rectangles
+    let torso_up = (231, 8, 128, 64);
+    let torso_front = (231, 74, 128, 128);
+    let torso_down = (231, 204, 128, 64);
+    let torso_r = (165, 74, 64, 128);
+    let torso_l = (361, 74, 64, 128);
+    let torso_back = (427, 74, 128, 128);
+
+    // Base torso gradient + subtle cel seam borders
+    c.fill_vgrad(torso_up.0, torso_up.1, torso_up.2, torso_up.3, s_hi, secondary);
+    c.fill_vgrad(torso_down.0, torso_down.1, torso_down.2, torso_down.3, secondary, s_lo);
+    for &(x, y, w, h) in &[torso_front, torso_r, torso_l, torso_back] {
+        c.fill_vgrad(x, y, w, h, p_hi, p_lo);
+        c.draw_border(x, y, w, h, 2, ink);
+    }
+
+    // Neck cutout on Torso Up (transparent center so head/neck blends cleanly)
+    c.fill_rect(torso_up.0 + 36, torso_up.1 + 14, 56, 36, [0, 0, 0, 0]);
+    c.draw_border(torso_up.0 + 34, torso_up.1 + 12, 60, 40, 3, accent);
+
+    // Style-specific torso front, back, and sides detailing
+    let (fx, fy, fw, fh) = torso_front;
+    let (bx, by, bw, bh) = torso_back;
+    match style {
+        "shinobi" => {
+            // Dark upper yoke across shoulders + center metallic zipper + angled collar lapels
+            for &(x, y, w, _) in &[torso_front, torso_r, torso_l, torso_back] {
+                c.fill_vgrad(x + 2, y + 2, w - 4, 34, s_hi, s_lo);
+                c.fill_rect(x + 2, y + 36, w - 4, 4, accent);
+                c.fill_rect(x + 2, y + 40, w - 4, 2, ink);
+                // Bottom ribbed hem
+                c.fill_rect(x + 2, y + 108, w - 4, 18, secondary);
+                c.fill_rect(x + 2, y + 106, w - 4, 3, accent);
+            }
+            // High collar + vertical center zipper on front
+            c.fill_rect(fx + 36, fy + 2, 56, 16, secondary);
+            c.draw_border(fx + 36, fy + 2, 56, 16, 2, accent);
+            c.fill_rect(fx + fw / 2 - 4, fy + 16, 8, fh - 18, ink);
+            c.fill_rect(fx + fw / 2 - 2, fy + 16, 4, fh - 18, [225, 232, 245, 255]);
+            for dy in (20..112).step_by(8) {
+                c.fill_rect(fx + fw / 2 - 3, fy + dy, 6, 2, accent);
+            }
+        }
+        "jujutsu" => {
+            // Sleek standing collar uniform + asymmetric double-breasted front + gold buttons
+            for &(x, y, w, _) in &[torso_front, torso_r, torso_l, torso_back] {
+                c.fill_rect(x + 2, y + 2, w - 4, 16, s_lo);
+                c.fill_rect(x + 2, y + 18, w - 4, 2, accent);
+                c.fill_rect(x + 2, y + 114, w - 4, 12, s_lo);
+                c.fill_rect(x + 2, y + 112, w - 4, 2, accent);
+            }
+            c.fill_rect(fx + 40, fy + 2, 48, 22, secondary);
+            c.draw_border(fx + 40, fy + 2, 48, 22, 2, accent);
+            // Diagonal front lapel seam + vertical buttons
+            c.draw_thick_line(
+                (fx + 52) as f32,
+                (fy + 22) as f32,
+                (fx + 74) as f32,
+                (fy + 112) as f32,
+                2,
+                ink,
+            );
+            for dy in [36, 56, 76, 96] {
+                c.fill_circle(fx + 68, fy + dy, 4, ink);
+                c.fill_circle(fx + 68, fy + dy, 3, a_hi);
+            }
+        }
+        "gi" => {
+            // Martial arts crossover V-neck undershirt + thick obi waist sash
+            for dy in 0..46 {
+                let half = (30 - (dy * 26) / 46).max(4);
+                c.fill_rect(fx + fw / 2 - half - 4, fy + dy, (half + 4) * 2, 1, accent);
+                c.fill_rect(fx + fw / 2 - half, fy + dy, half * 2, 1, secondary);
+            }
+            // Diagonal crossover fold lines
+            c.draw_thick_line((fx + 36) as f32, (fy + 4) as f32, (fx + 78) as f32, (fy + 92) as f32, 2, ink);
+            c.draw_thick_line((fx + 92) as f32, (fy + 4) as f32, (fx + 56) as f32, (fy + 62) as f32, 2, ink);
+            // Thick obi sash across bottom of torso
+            for &(x, y, w, _) in &[torso_front, torso_r, torso_l, torso_back] {
+                c.fill_vgrad(x + 2, y + 96, w - 4, 22, s_hi, s_lo);
+                c.fill_rect(x + 2, y + 94, w - 4, 3, accent);
+                c.fill_rect(x + 2, y + 118, w - 4, 3, accent);
+            }
+            // Obi knot center
+            c.fill_rect(fx + fw / 2 - 12, fy + 94, 24, 26, s_hi);
+            c.draw_border(fx + fw / 2 - 12, fy + 94, 24, 26, 2, accent);
+        }
+        "haori" => {
+            // Open haori outer robe over dark inner uniform + checkered hem pattern
+            c.fill_vgrad(fx + 38, fy + 2, 52, fh - 4, s_hi, s_lo);
+            c.fill_rect(fx + 34, fy + 2, 6, fh - 4, accent);
+            c.fill_rect(fx + 88, fy + 2, 6, fh - 4, accent);
+            // Cord tie across chest
+            c.fill_rect(fx + 38, fy + 44, 52, 5, a_hi);
+            c.fill_circle(fx + fw / 2, fy + 46, 5, ink);
+            c.fill_circle(fx + fw / 2, fy + 46, 3, a_hi);
+            // Geometric check pattern along lower panels of haori
+            for &(x, y, w, _) in &[torso_r, torso_l, torso_back] {
+                for row in 0..3 {
+                    for col in 0..(w / 16) {
+                        if (row + col) % 2 == 0 {
+                            c.fill_rect(x + 2 + col * 16, y + 80 + row * 15, 14, 13, secondary);
+                        }
+                    }
+                }
+                c.fill_rect(x + 2, y + 76, w - 4, 3, accent);
+            }
+        }
+        "kimono" => {
+            // Crossover kimono lapels + wide ornate obi sash
+            for dy in 0..64 {
+                let x_l = fx + 26 + (dy * 42) / 64;
+                let x_r = fx + 102 - (dy * 42) / 64;
+                c.fill_rect(x_l - 5, fy + dy, 10, 1, accent);
+                c.fill_rect(x_r - 5, fy + dy, 10, 1, accent);
+                if x_r > x_l + 5 {
+                    c.fill_rect(x_l + 5, fy + dy, x_r - x_l - 10, 1, secondary);
+                }
+            }
+            for &(x, y, w, _) in &[torso_front, torso_r, torso_l, torso_back] {
+                c.fill_vgrad(x + 2, y + 86, w - 4, 30, s_hi, s_lo);
+                c.fill_rect(x + 2, y + 84, w - 4, 4, accent);
+                c.fill_rect(x + 2, y + 99, w - 4, 5, a_hi);
+                c.fill_rect(x + 2, y + 116, w - 4, 4, accent);
+            }
+        }
+        _ => {
+            // "paladin" cel-shaded anime armor tunic with breastplate plates + gold trim
+            for &(x, y, w, _) in &[torso_front, torso_r, torso_l, torso_back] {
+                c.fill_vgrad(x + 4, y + 6, w - 8, 56, shade_rgba(primary, 1.25), primary);
+                c.draw_border(x + 4, y + 6, w - 8, 56, 3, accent);
+                // Specular cel band across armor plate
+                c.fill_rect(x + 10, y + 16, w - 20, 7, shade_rgba(primary, 1.38));
+                // Lower armored tassets & ornate belt
+                c.fill_vgrad(x + 2, y + 90, w - 4, 18, s_hi, s_lo);
+                c.fill_rect(x + 2, y + 88, w - 4, 3, accent);
+                c.fill_rect(x + 2, y + 108, w - 4, 3, accent);
+            }
+            // Center belt buckle jewel
+            c.fill_rect(fx + fw / 2 - 11, fy + 88, 22, 22, accent);
+            c.draw_border(fx + fw / 2 - 11, fy + 88, 22, 22, 2, ink);
+            c.fill_circle(fx + fw / 2, fy + 99, 5, [120, 230, 255, 255]);
+        }
+    }
+
+    // Crisp back hero emblem + chest crest badge
+    if emblem != "none" {
+        draw_r15_emblem(&mut c, bx + bw / 2, by + 54, 24, emblem, accent, ink);
+        draw_r15_emblem(&mut c, fx + 94, fy + 42, 11, emblem, accent, ink);
+    }
+
+    // Right Arm & Left Arm UV islands
+    let arm_tops = [(217, 289, 64, 64), (308, 289, 64, 64)];
+    let arm_sides = [
+        (217, 355, 64, 128),
+        (151, 355, 64, 128),
+        (85, 355, 64, 128),
+        (19, 355, 64, 128),
+        (308, 355, 64, 128),
+        (374, 355, 64, 128),
+        (440, 355, 64, 128),
+        (506, 355, 64, 128),
+    ];
+    for &(x, y, w, h) in &arm_tops {
+        c.fill_vgrad(x, y, w, h, s_hi, secondary);
+        c.draw_border(x, y, w, h, 3, accent);
+    }
+    let sleeve_len = if style == "gi" { 62 } else { 104 };
+    for &(x, y, w, _) in &arm_sides {
+        // Upper sleeve body
+        c.fill_vgrad(x, y, w, sleeve_len, p_hi, p_lo);
+        // Shoulder stripe / pauldron plate
+        c.fill_vgrad(x, y, w, 26, s_hi, secondary);
+        c.fill_rect(x, y + 26, w, 4, accent);
+        // Sleeve cuff band
+        c.fill_rect(x, y + sleeve_len - 16, w, 16, secondary);
+        c.fill_rect(x, y + sleeve_len - 18, w, 3, accent);
+        c.draw_border(x, y, w, sleeve_len, 2, ink);
+        // For gi: athletic wrist-wrap bands lower on forearm (leaving skin exposed between)
+        if style == "gi" {
+            c.fill_vgrad(x, y + 84, w, 22, accent, shade_rgba(accent, 0.78));
+            c.draw_border(x, y + 84, w, 22, 2, ink);
+        }
+    }
+
+    crate::png_io::encode_rgba(R15_CLOTHING_W, R15_CLOTHING_H, &c.pixels)
+}
+
+fn render_r15_pants_png(
+    style: &str,
+    primary: [u8; 4],
+    secondary: [u8; 4],
+    accent: [u8; 4],
+) -> Vec<u8> {
+    let mut c = RgbaCanvas::new(R15_CLOTHING_W, R15_CLOTHING_H);
+    let ink = [12, 15, 24, 255];
+    // Pants use deep trousers base (secondary-leaning for shinobi/jujutsu/haori, primary-blended for gi/paladin)
+    let leg_base = match style {
+        "gi" | "kimono" => lerp_rgba(primary, secondary, 0.25),
+        "paladin" => lerp_rgba(secondary, primary, 0.35),
+        _ => lerp_rgba(secondary, primary, 0.14),
+    };
+    let l_hi = shade_rgba(leg_base, 1.16);
+    let l_lo = shade_rgba(leg_base, 0.72);
+    let boot_col = shade_rgba(secondary, 0.55);
+    let boot_hi = shade_rgba(secondary, 0.85);
+
+    // Waistband / lower hip wrap across Torso Down + lower 28px of Torso Front/Back/Sides
+    c.fill_vgrad(231, 204, 128, 64, l_hi, l_lo);
+    c.draw_border(231, 204, 128, 64, 2, ink);
+    for &(x, y, w) in &[(231, 174, 128), (165, 174, 64), (361, 174, 64), (427, 174, 128)] {
+        c.fill_vgrad(x, y, w, 28, secondary, shade_rgba(secondary, 0.72));
+        c.fill_rect(x, y, w, 4, accent);
+        c.fill_rect(x, y + 24, w, 3, ink);
+    }
+    // Center belt buckle on lower front waist
+    c.fill_rect(231 + 52, 176, 24, 20, accent);
+    c.draw_border(231 + 52, 176, 24, 20, 2, ink);
+    c.fill_rect(231 + 58, 182, 12, 8, secondary);
+
+    // Right Leg & Left Leg UV islands
+    let leg_tops = [(217, 289, 64, 64), (308, 289, 64, 64)];
+    let leg_soles = [(217, 485, 64, 64), (308, 485, 64, 64)];
+    let leg_sides = [
+        (217, 355, 64, 128),
+        (151, 355, 64, 128),
+        (85, 355, 64, 128),
+        (19, 355, 64, 128),
+        (308, 355, 64, 128),
+        (374, 355, 64, 128),
+        (440, 355, 64, 128),
+        (506, 355, 64, 128),
+    ];
+
+    for &(x, y, w, h) in &leg_tops {
+        c.fill_vgrad(x, y, w, h, l_hi, l_lo);
+        c.draw_border(x, y, w, h, 2, ink);
+    }
+    for &(x, y, w, h) in &leg_soles {
+        c.fill_vgrad(x, y, w, h, boot_hi, boot_col);
+        c.draw_border(x, y, w, h, 3, ink);
+    }
+    for (idx, &(x, y, w, h)) in leg_sides.iter().enumerate() {
+        c.fill_vgrad(x, y, w, h, l_hi, l_lo);
+        // Side accent stripe on outer thighs
+        if idx == 1 || idx == 5 {
+            c.fill_rect(x + 26, y + 4, 12, 84, primary);
+            c.fill_rect(x + 28, y + 4, 8, 84, accent);
+        }
+        // Knee trim / guard band
+        if style == "paladin" {
+            c.fill_vgrad(x + 6, y + 48, w - 12, 22, shade_rgba(primary, 1.2), primary);
+            c.draw_border(x + 6, y + 48, w - 12, 22, 3, accent);
+        } else {
+            c.fill_rect(x + 2, y + 54, w - 4, 6, shade_rgba(leg_base, 0.58));
+            c.fill_rect(x + 2, y + 60, w - 4, 3, accent);
+        }
+        // Shin wrap / bandage cuff (characteristic anime shinobi/martial silhouette)
+        if matches!(style, "shinobi" | "gi" | "haori" | "kimono") {
+            let wrap = if style == "shinobi" {
+                [238, 240, 248, 255]
+            } else {
+                shade_rgba(accent, 0.92)
+            };
+            c.fill_vgrad(x + 2, y + 76, w - 4, 22, wrap, shade_rgba(wrap, 0.82));
+            for wy in [81, 87, 93] {
+                c.fill_rect(x + 2, y + wy, w - 4, 2, ink);
+            }
+        }
+        // Structured lower boots + cuff trim
+        c.fill_vgrad(x + 2, y + 98, w - 4, 28, boot_hi, boot_col);
+        c.fill_rect(x + 2, y + 96, w - 4, 4, accent);
+        c.fill_rect(x + 2, y + 120, w - 4, 6, ink);
+        c.draw_border(x, y, w, h, 2, ink);
+    }
+
+    crate::png_io::encode_rgba(R15_CLOTHING_W, R15_CLOTHING_H, &c.pixels)
+}
+
+fn tool_r15_clothing_generate(project_dir: &Path, args: &Value) -> Result<Value, String> {
+    let raw_name = args
+        .get("name")
+        .and_then(Value::as_str)
+        .ok_or("r15_clothing_generate requires args.name")?;
+    let name = sanitize_clothing_name(raw_name)?;
+    let style = args
+        .get("style")
+        .and_then(Value::as_str)
+        .unwrap_or("shinobi")
+        .trim()
+        .to_ascii_lowercase();
+    if !matches!(
+        style.as_str(),
+        "shinobi" | "jujutsu" | "gi" | "haori" | "kimono" | "paladin"
+    ) {
+        return Err(format!(
+            "r15_clothing_generate unsupported style '{style}'; expected one of shinobi|jujutsu|gi|haori|kimono|paladin"
+        ));
+    }
+    let emblem = args
+        .get("emblem")
+        .and_then(Value::as_str)
+        .unwrap_or("spiral")
+        .trim()
+        .to_ascii_lowercase();
+    if !matches!(emblem.as_str(), "spiral" | "star" | "crest" | "none") {
+        return Err(format!(
+            "r15_clothing_generate unsupported emblem '{emblem}'; expected one of spiral|star|crest|none"
+        ));
+    }
+    let primary_hex = args
+        .get("primary")
+        .and_then(Value::as_str)
+        .unwrap_or("#FF7A1A");
+    let secondary_hex = args
+        .get("secondary")
+        .and_then(Value::as_str)
+        .unwrap_or("#1A1E2E");
+    let accent_hex = args
+        .get("accent")
+        .and_then(Value::as_str)
+        .unwrap_or("#FFE066");
+    let primary = parse_hex_color(primary_hex, [255, 122, 26, 255]);
+    let secondary = parse_hex_color(secondary_hex, [26, 30, 46, 255]);
+    let accent = parse_hex_color(accent_hex, [255, 224, 102, 255]);
+
+    let shirt_png = render_r15_shirt_png(&style, primary, secondary, accent, &emblem);
+    let pants_png = render_r15_pants_png(&style, primary, secondary, accent);
+
+    let out_dir = project_dir.join("art").join("ui").join("clothes");
+    std::fs::create_dir_all(&out_dir)
+        .map_err(|e| format!("create art/ui/clothes dir: {e}"))?;
+    let shirt_rel = format!("art/ui/clothes/{name}_shirt.png");
+    let pants_rel = format!("art/ui/clothes/{name}_pants.png");
+    std::fs::write(project_dir.join(&shirt_rel), &shirt_png)
+        .map_err(|e| format!("write {shirt_rel}: {e}"))?;
+    std::fs::write(project_dir.join(&pants_rel), &pants_png)
+        .map_err(|e| format!("write {pants_rel}: {e}"))?;
+
+    Ok(json!({
+        "ok": true,
+        "name": name,
+        "style": style,
+        "emblem": emblem,
+        "width": R15_CLOTHING_W,
+        "height": R15_CLOTHING_H,
+        "shirt_path": shirt_rel,
+        "pants_path": pants_rel,
+        "shirt_bytes": shirt_png.len(),
+        "pants_bytes": pants_png.len(),
+        "primary": primary_hex,
+        "secondary": secondary_hex,
+        "accent": accent_hex,
+    }))
 }
 
 fn tool_blender_generate(
@@ -11798,6 +12440,166 @@ if args.action == "configure":
             posted["text"],
             json!("@coordinator [done] fixed HatchService costTaps")
         );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn r15_clothing_generate_writes_valid_non_monochrome_585x559_rgba_pngs() {
+        assert_eq!(canonical_tool_name("r15_clothing_generate"), "r15_clothing_generate");
+        assert_eq!(canonical_tool_name("generate_r15_clothing"), "r15_clothing_generate");
+        assert!(is_write_or_submit_tool("r15_clothing_generate"));
+
+        // Verify art, world, and verifier prompts carry the new guidance.
+        let proj = Path::new("/tmp/openro-clothing-prompt-check");
+        assert!(teamwork_role_prompt_preview("art", "Dress NPCs", proj).contains("r15_clothing_generate"));
+        assert!(teamwork_role_prompt_preview("world", "Dress NPCs", proj).contains("r15_clothing_generate"));
+        let verifier_prompt = teamwork_role_prompt_preview("verifier", "Verify tasks", proj);
+        assert!(
+            verifier_prompt.contains("Verifier Non-Interference")
+                && verifier_prompt.contains("tight retry loops"),
+            "verifier prompt missing non-interference rule: {verifier_prompt}"
+        );
+
+        let root = std::env::var("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| crate::config::scratch_root())
+            .join(format!("teamwork-r15-clothing-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let data_dir = root.join("data");
+        std::fs::create_dir_all(&data_dir).unwrap();
+
+        let shared = Arc::new(Shared::with_data_dir(None, "TestGame".into(), data_dir));
+        let mgr = Arc::clone(&shared.teamwork);
+        let board = Board::open(root.join("board.jsonl")).unwrap();
+        let art = AgentRecord {
+            name: "art".into(),
+            role: "art".into(),
+            brief: None,
+            model_id: "test-model".into(),
+            state: AgentWorkState::Working,
+            killed: false,
+            chat_id: "chat-art".into(),
+            cursor_seq: 0,
+            turns: 0,
+            trace_count: 0,
+            last_post_seq: None,
+            current_task_id: None,
+            last_error: None,
+            updated_at_ms: 1,
+            generation: 1,
+            parked_at_seq: None,
+            messages: Vec::new(),
+            current_tool: String::new(),
+            current_target: String::new(),
+            current_summary: String::new(),
+            current_started_ms: 0,
+            current_thought: String::new(),
+            active_model_call: None,
+            recent_steps: Vec::new(),
+            credential_resumes: 0,
+        };
+        let state = RunState {
+            id: "team-r15-clothing".into(),
+            goal: "Generate R15 clothing".into(),
+            project_id: Some("p".into()),
+            project_dir: root.clone(),
+            storage_dir: root.clone(),
+            status: RunStatus::Running,
+            model_id: "test-model".into(),
+            provider: "test".into(),
+            created_at_ms: 1,
+            updated_at_ms: 1,
+            board,
+            roster: vec![art],
+            tasks: vec![],
+            claims: BTreeMap::new(),
+            next_task_num: 1,
+            events: VecDeque::new(),
+            next_event_seq: 1,
+            stop_requested: false,
+            visual_critique_blocks: BTreeMap::new(),
+        };
+        let handle = Arc::new(RunHandle {
+            state: Mutex::new(state),
+            wake_cv: Condvar::new(),
+            sse_cv: Condvar::new(),
+            scheduler: Arc::new(QuotaScheduler::new(2)),
+            sse_clients: AtomicUsize::new(0),
+        });
+
+        let out = execute_agent_tool(
+            &shared,
+            &mgr,
+            &handle,
+            "art",
+            1,
+            "r15_clothing_generate",
+            &json!({
+                "name": "naruto_orange",
+                "style": "shinobi",
+                "primary": "#FF7A1A",
+                "secondary": "#1A1E2E",
+                "accent": "#FFE066",
+                "emblem": "spiral"
+            }),
+        )
+        .expect("r15_clothing_generate must succeed");
+
+        assert_eq!(out["ok"], json!(true));
+        assert_eq!(out["width"], json!(585));
+        assert_eq!(out["height"], json!(559));
+        let shirt_rel = out["shirt_path"].as_str().unwrap();
+        let pants_rel = out["pants_path"].as_str().unwrap();
+        assert_eq!(shirt_rel, "art/ui/clothes/naruto_orange_shirt.png");
+        assert_eq!(pants_rel, "art/ui/clothes/naruto_orange_pants.png");
+
+        for rel in [shirt_rel, pants_rel] {
+            let bytes = std::fs::read(root.join(rel)).expect("read generated png");
+            assert!(bytes.len() > 256, "{rel} too small: {}", bytes.len());
+            // Verify raw PNG signature + IHDR dimensions (585x559) + 8-bit RGBA color type (6)
+            assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n", "{rel} bad PNG signature");
+            assert_eq!(&bytes[12..16], b"IHDR", "{rel} missing IHDR");
+            let ihdr_w = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+            let ihdr_h = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+            assert_eq!((ihdr_w, ihdr_h), (585, 559), "{rel} wrong dimensions");
+            assert_eq!(bytes[24], 8, "{rel} expected 8-bit depth");
+            assert_eq!(bytes[25], 6, "{rel} expected RGBA color type 6");
+
+            // Decode with png_io and prove non-empty & non-monochrome
+            let (dw, dh, pixels) = crate::png_io::decode_rgba(&bytes).expect("decode RGBA PNG");
+            assert_eq!((dw, dh), (585, 559));
+            let mut opaque_colors: BTreeSet<[u8; 3]> = BTreeSet::new();
+            let mut opaque_count = 0usize;
+            for p in &pixels {
+                if p[3] >= 250 {
+                    opaque_count += 1;
+                    opaque_colors.insert([p[0], p[1], p[2]]);
+                }
+            }
+            assert!(
+                opaque_count > 40_000,
+                "{rel} expected substantial UV island coverage, got {opaque_count}"
+            );
+            assert!(
+                opaque_colors.len() >= 6,
+                "{rel} must be non-monochrome (>=6 distinct colors), got {}",
+                opaque_colors.len()
+            );
+        }
+
+        // Reject path traversal names
+        let bad = execute_agent_tool(
+            &shared,
+            &mgr,
+            &handle,
+            "art",
+            1,
+            "r15_clothing_generate",
+            &json!({ "name": "../escape" }),
+        );
+        assert!(bad.is_err());
 
         let _ = std::fs::remove_dir_all(&root);
     }
