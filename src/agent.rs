@@ -257,10 +257,10 @@ RESEARCH, ART, 3D, AUDIO & UPLOAD TOOLS:\n\
 - {{\"tool\": \"art_generate\", \"args\": {{\"prompt\": \"single-line eye-level three-quarter prompt\", \"out_path\": \"art/cards/x/art.png\", \"references\": [\"art/references/...\"]}}}} generates art (ChatGPT shared browser default; never Higgsfield)\n\
 - {{\"tool\": \"image_process\", \"args\": {{\"input\": \"...\", \"output\": \"...\", \"ops\": [...]}}}} crops/resizes/composites/removes background on PNGs\n\
 - {{\"tool\": \"art_pack_card\", \"args\": {{\"card_id\": \"...\"}}}} packs card art/icon/full variants + contact sheet\n\
-- {{\"tool\": \"ui_kit_presets\", \"args\": {{}}}} lists 10 UI Craft rules, 4 mixable layouts, 5 visual skins (`athena`, `apollo`, `iris`, `hephaestus`, `nyx`), and 6 UI sheet recipes (incl. `cartoon_icons_sheet`)\n\
-- {{\"tool\": \"ui_kit_generate\", \"args\": {{\"layout\": \"skybridge-crest|perimeter-command|workshop-ribbon|compact-mobile-split\", \"skin\": \"athena|apollo|iris|hephaestus|nyx\", \"sheet\": \"chrome_sheet|panels_sheet|icons_sheet|cartoon_icons_sheet|rarity_frames_sheet|card_borders_sheet\", \"procedural_fallback\": false}}}} generates & auto-slices transparent 9-slice UI chrome/icons/frames into art/ui/<skin>/ + art/ui/slices.json\n\
-- {{\"tool\": \"terrain_sculpt\", \"args\": {{\"realm\": \"olympus|aegean|helios|tartarus|arcadia|aether\", \"seed\": 42, \"radius\": 220}}}} generates SmoothVoxel terrain script (`src/server/TerrainSculpt.server.luau`)\n\
-- {{\"tool\": \"scene_graph_plan\", \"args\": {{\"realm\": \"olympus|aegean|helios|tartarus|arcadia|aether\"}}}} / {{\"tool\": \"scene_graph_audit\", \"args\": {{}}}} plans & enforces >=35-stud unobstructed hero sightlines and zero AABB overlaps\n\
+- {{\"tool\": \"ui_kit_presets\", \"args\": {{}}}} lists 10 UI Craft rules, 4 mixable layouts, 5 visual skins (`obsidian`, `daylight`, `crimson`, `steel`, `minimal`), and 6 UI sheet recipes (incl. `cartoon_icons_sheet`)\n\
+- {{\"tool\": \"ui_kit_generate\", \"args\": {{\"layout\": \"skybridge-crest|perimeter-command|workshop-ribbon|compact-mobile-split\", \"skin\": \"obsidian|daylight|crimson|steel|minimal\", \"sheet\": \"chrome_sheet|panels_sheet|icons_sheet|cartoon_icons_sheet|rarity_frames_sheet|card_borders_sheet\", \"procedural_fallback\": false}}}} generates & auto-slices transparent 9-slice UI chrome/icons/frames into art/ui/<skin>/ + art/ui/slices.json\n\
+- {{\"tool\": \"terrain_sculpt\", \"args\": {{\"realm\": \"sanctuary|harbor|metro|citadel|valley|skyisland\", \"seed\": 42, \"radius\": 220}}}} generates SmoothVoxel terrain script (`src/server/TerrainSculpt.server.luau`)\n\
+- {{\"tool\": \"scene_graph_plan\", \"args\": {{\"realm\": \"sanctuary|harbor|metro|citadel|valley|skyisland\"}}}} / {{\"tool\": \"scene_graph_audit\", \"args\": {{}}}} plans & enforces >=35-stud unobstructed hero sightlines and zero AABB overlaps\n\
 - {{\"tool\": \"mesh_generate\", \"args\": {{\"name\": \"PropName\", \"description\": \"...\", \"script\": \"...\"}}}} (alias `blender_generate`) generates smart-UV AO-baked .mesh + .obj + .glb + PNG + manifest.json (<=20k tris) into assets/meshes/\n\
 - {{\"tool\": \"blender_build_map\", \"args\": {{\"preset\": \"arcane-dungeon-sanctum\"}}}} builds a complete 5-prop Blender 3D architecture kit (.mesh/.obj/.glb/PNG) + checkered arcane floor PNG + map_kit.json + AssetIds.meshes codegen\n\
 - {{\"tool\": \"audio_generate\", \"args\": {{\"name\": \"SfxName\", \"preset\": \"...\", \"recipe\": {{...}}, \"duration_ms\": 1200}}}} synthesizes 44.1kHz WAV into assets/audio/\n\
@@ -329,7 +329,7 @@ RESEARCH, ART, 3D, AUDIO & LIVEOPS:\n\
 - research_roblox_game / teardown_game / teardown_get / teardown_play_live / teardown_youtube_frames / teardown_screenshot / teardown_spec / market_taste_snapshot / market_taste_refresh / web_search / web_fetch / reference_search\n\
 - economy_sim / monetization_audit / publish_guard {{autofix?}} / project_dependencies / project_snapshot / project_inspect_image / skills_search / skills_read / contract_init / contract_get / contract_verify_update\n\
 - art_generate {{prompt,out_path,references}} / image_process / art_pack_card / ui_kit_presets / ui_kit_generate {{layout,skin,sheet}} (10 Rules: panels_sheet, cartoon_icons_sheet, card_borders_sheet; >=70% sliced PNGs w/ BackgroundTransparency=1)\n\
-- asset_forge_autoproduce {{asset,mode:\"prop|character\",subject,builder:\"pixal3d_rocm\"}} / terrain_sculpt / scene_graph_plan / scene_graph_audit / blender_session_exec / blender_session_export / polyhaven_search / polyhaven_import / library_search / library_import / library_index_local / vfx_effect_generate / vfx_flipbook_generate / pbr_material_generate / mesh_generate / blender_build_map {{preset}} / audio_generate / sfx_pack_list|install|search|use / music_search|import / adapter_list|invoke\n\
+- asset_forge_autoproduce {{asset,mode:\"prop|character\",subject,builder:\"pixal3d_rocm\"}} / custom_characters_compile / terrain_sculpt / scene_graph_plan / scene_graph_audit / blender_session_exec / blender_session_export / polyhaven_search / polyhaven_import / library_search / library_import / library_index_local / vfx_effect_generate / vfx_flipbook_generate / pbr_material_generate / mesh_generate / blender_build_map {{preset}} / audio_generate / sfx_pack_list|install|search|use / music_search|import / adapter_list|invoke\n\
 - opencloud_status / opencloud_luau_execute / creator_hub_status / creator_hub_setup / creator_hub_configure / assets_authorise / assets_upload / assets_moderation_poll / assets_codegen / products_sync / products_codegen / universe_get / universe_set\n\
 - liveops_datastore_list / liveops_datastore_get / liveops_datastore_set / liveops_messaging_publish / liveops_remote_config_push / liveops_telemetry_codegen / liveops_telemetry_sync / liveops_telemetry_summary / liveops_analytics_get / liveops_thumbnails_status / project_publish\n\n\
 STUDY & RULES (Study -> Build -> Check -> Refine):\n\
@@ -5591,6 +5591,14 @@ impl Agent {
                 transcript.push(format!("tool scene_graph_audit -> {text}"));
                 Ok(format!("tool_result: scene_graph_audit: {text}"))
             }
+            "custom_characters_compile" => {
+                let root = self.require_project_root()?;
+                let res = crate::world_kit::custom_characters_compile(&root, args)?;
+                let text = res.to_string();
+                transcript.push(format!("tool custom_characters_compile -> {text}"));
+                thread.push("Compiled local custom characters into src/shared/CustomCharacters.luau.".to_string());
+                Ok(format!("tool_result: custom_characters_compile: {text}"))
+            }
             "blender_session_exec" => {
                 let res = if let Some(hook) = &self.hooks.blender_session_exec {
                     hook(args)?
@@ -6559,6 +6567,7 @@ fn is_mutating_agent_tool(tool: &str, args: &Value) -> bool {
                 | "vfx_effect_generate"
                 | "vfx_flipbook_generate"
                 | "pbr_material_generate"
+                | "custom_characters_compile"
                 | "terrain_sculpt"
                 | "scene_graph_plan"
                 | "audio_generate"

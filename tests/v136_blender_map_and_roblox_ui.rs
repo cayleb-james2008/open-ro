@@ -123,20 +123,20 @@ fn pop_anime_skin_craft_rule_and_cartoon_icons_sheet() {
         .find(|r| r.id == "modern-roblox-pop-gradients")
         .expect("rule #10");
     assert_eq!(r10.number, 10);
-    assert!(r10.roblox_binding.contains("athena"));
-    assert!(r10.roblox_binding.contains("olympus_world_kit"));
+    assert!(r10.roblox_binding.contains("obsidian"));
+    assert!(r10.roblox_binding.contains("world_kit"));
 
     let skins = visual_skins();
     assert_eq!(skins.len(), 5);
-    let pop = find_skin("athena").expect("athena");
+    let pop = find_skin("obsidian").expect("obsidian");
     for (mode, tok) in [("dark", &pop.dark), ("light", &pop.light)] {
         assert!(
             wcag_contrast_ratio(tok.text, tok.surface) >= 5.25,
-            "athena {mode} text/surface contrast"
+            "obsidian {mode} text/surface contrast"
         );
         assert!(
             wcag_contrast_ratio(tok.accent_fg, tok.accent) >= 5.25,
-            "athena {mode} accent contrast"
+            "obsidian {mode} accent contrast"
         );
     }
 
@@ -144,7 +144,7 @@ fn pop_anime_skin_craft_rule_and_cartoon_icons_sheet() {
     assert_eq!((recipe.cols, recipe.rows), (4, 3));
     assert_eq!(recipe.items.len(), 12);
 
-    let icon_prompt = build_ui_sheet_prompt("athena", "cartoon_icons_sheet").unwrap();
+    let icon_prompt = build_ui_sheet_prompt("obsidian", "cartoon_icons_sheet").unwrap();
     assert!(!icon_prompt.contains('\n'));
     assert!(icon_prompt.contains("ZERO lime-green wireframe borders"));
     assert!(icon_prompt.to_ascii_lowercase().contains("zero text"));
@@ -158,7 +158,7 @@ fn pop_anime_skin_craft_rule_and_cartoon_icons_sheet() {
         &store,
         None,
         &json!({
-            "skin": "athena",
+            "skin": "obsidian",
             "sheet": "cartoon_icons_sheet",
             "procedural_fallback": true
         }),
@@ -168,7 +168,7 @@ fn pop_anime_skin_craft_rule_and_cartoon_icons_sheet() {
     assert_eq!(gen["sliced_count"], 12);
     for item in recipe.items {
         assert!(
-            proj.join(format!("art/ui/athena/{}.png", item.name)).is_file(),
+            proj.join(format!("art/ui/obsidian/{}.png", item.name)).is_file(),
             "missing sliced icon {}",
             item.name
         );

@@ -18,10 +18,10 @@ fn scratch_dir(tag: &str) -> PathBuf {
 }
 
 #[test]
-fn world_kit_generates_all_six_greek_realm_presets_with_pbr_maps() {
+fn world_kit_generates_all_six_studio_realm_presets_with_pbr_maps() {
     assert_eq!(
         WORLD_KIT_THEMES,
-        &["olympus", "aegean", "helios", "tartarus", "arcadia", "aether"]
+        &["sanctuary", "harbor", "metro", "citadel", "valley", "skyisland"]
     );
     let root = scratch_dir("themes");
 
@@ -123,12 +123,12 @@ fn e2e_prove_mobile_jpeg_preview_is_bounded_and_progressive() {
 
 #[test]
 fn swarm_default_enforces_biome_world_kit_faces_clothing_billboards_and_e2e_prove() {
-    assert_eq!(infer_realm_preset("Build a stealth vault relic raid game"), "tartarus");
-    assert_eq!(infer_realm_preset("Build a pirate corsair harbor simulator"), "aegean");
-    assert_eq!(infer_realm_preset("Build a cyberpunk neon metropolis battler"), "helios");
-    assert_eq!(infer_realm_preset("Build a highland meadow ruins simulator"), "arcadia");
-    assert_eq!(infer_realm_preset("Build a floating sky citadel simulator"), "aether");
-    assert_eq!(infer_biome_theme("Build a stylized tap simulator"), "olympus");
+    assert_eq!(infer_realm_preset("Build a stealth vault relic raid game"), "citadel");
+    assert_eq!(infer_realm_preset("Build a pirate corsair harbor simulator"), "harbor");
+    assert_eq!(infer_realm_preset("Build a cyberpunk neon metropolis battler"), "metro");
+    assert_eq!(infer_realm_preset("Build a highland meadow ruins simulator"), "valley");
+    assert_eq!(infer_realm_preset("Build a floating sky citadel simulator"), "skyisland");
+    assert_eq!(infer_biome_theme("Build a stylized tap simulator"), "sanctuary");
 
     let plan = plan_from_chat("build a full stylized vault relic raid simulator with UI, systems and monetization");
     assert_eq!(plan.size, TaskSize::FullStudio);
@@ -136,11 +136,11 @@ fn swarm_default_enforces_biome_world_kit_faces_clothing_billboards_and_e2e_prov
     let t1 = plan.briefs.iter().find(|b| b.id == "t1").expect("t1 brief");
     assert!(t1.done_criteria.contains("terrain_sculpt"), "{}", t1.done_criteria);
     assert!(t1.done_criteria.contains("scene_graph_plan"), "{}", t1.done_criteria);
-    assert!(t1.done_criteria.contains("tartarus"), "{}", t1.done_criteria);
+    assert!(t1.done_criteria.contains("citadel"), "{}", t1.done_criteria);
 
     let t2 = plan.briefs.iter().find(|b| b.id == "t2").expect("t2 brief");
     assert!(t2.done_criteria.contains("world_kit_generate"), "{}", t2.done_criteria);
-    assert!(t2.done_criteria.contains("tartarus"), "{}", t2.done_criteria);
+    assert!(t2.done_criteria.contains("citadel"), "{}", t2.done_criteria);
     assert!(t2.done_criteria.contains("r15_clothing_generate"), "{}", t2.done_criteria);
 
     let t3 = plan.briefs.iter().find(|b| b.id == "t3").expect("t3 brief");

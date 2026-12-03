@@ -1,3 +1,14 @@
+## [2.0.1] - 2026-12-03
+
+- **Clean Studio Naming & Tool Refactor (`v2.0.1`):**
+  - Replaced Greek mythology backend codenames with intuitive Roblox Studio tool names across APIs, CLI/tools, skills, taste packs, critic schemas, and documentation:
+    - Terrain & World Kit presets (`src/terrain.rs`, `src/world_kit.rs`, `src/bin/world_kit.py`, `src/scene_graph.rs`, `src/swarm_default.rs`): `sanctuary` (*Sunlit Sanctuary*, default), `harbor` (*Coastal Harbor*), `metro` (*Twilight Metropolis*), `citadel` (*Obsidian Citadel*), `valley` (*Highland Valley*), `skyisland` (*Sky Islands*), plus `world_kit` asset/provenance naming (keeping tiny silent input aliases for backwards compatibility with older projects).
+    - UI Kit skins (`src/ui_kit.rs`): `obsidian` (*Obsidian Glass*, default), `daylight` (*Gilded Daylight*), `crimson` (*Crimson Lacquer*), `steel` (*Forged Steel*), `minimal` (*Midnight Minimal*).
+    - Taste pack (`taste-packs/studio-default/pack.json`, `src/taste_packs.rs`): `studio-default` (*Studio Default*) with recomputed canonical SHA-256.
+    - Embedded quality skills (`skills/openro-quality/`, `src/skills.rs`): `monetization-and-pages`, `roblox-craft-bar`, and `studio-pipeline`.
+    - Visual Critic outputs (`src/e2e_prove.rs`, `src/teamwork.rs`, `src/server.rs`): `craft_score`, `craft_grade`, `visual_critic`, `critic_bounces`, and `run_visual_critic`.
+  - Updated docs (`docs/v200-studio-architecture.md`) and added clean-naming assertions in `tests/v200_studio_pipeline_and_craft_gate.rs`.
+
 ## [2.0.0] - 2026-12-03
 
 - **Olympus Studio Architecture (`v2.0.0`):**

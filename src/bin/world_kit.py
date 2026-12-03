@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""OpenRO v2.0.0 Olympus Stylized World, Architecture & PBR Kit (Blender 5.x).
+"""OpenRO v2.0.1 Roblox Studio World, Architecture & PBR Kit (Blender 5.x).
 
 Generates UV-mapped Roblox FileMesh v2.00 (.mesh) + paired PBR texture atlases:
   - <asset>.png           (albedo copy for MeshPart.TextureID compatibility)
@@ -7,16 +7,16 @@ Generates UV-mapped Roblox FileMesh v2.00 (.mesh) + paired PBR texture atlases:
   - <asset>_normal.png    (2x2 tangent-space normal map derived from material heightfield)
   - <asset>_roughness.png (2x2 PBR roughness map for SurfaceAppearance)
 
-Canonical Greek realm presets (`--theme`):
-  - olympus  (13 assets, default highland sanctuary + hero hair crowns)
-  - aegean   (8 assets, coastal archipelago & harbor)
-  - helios   (8 assets, luminous urban twilight)
-  - tartarus (8 assets, subterranean obsidian & gilded vault)
-  - arcadia  (8 assets, organic valley ruins)
-  - aether   (8 assets, celestial sky-citadel)
+Canonical Studio biome presets (`--theme`):
+  - sanctuary (13 assets, default sunlit sanctuary + hero hair crowns)
+  - harbor    (8 assets, coastal harbor & archipelago)
+  - metro     (8 assets, twilight urban district)
+  - citadel   (8 assets, obsidian bastion vault)
+  - valley    (8 assets, lush highland valley ruins)
+  - skyisland (8 assets, floating sky islands)
 
 Usage:
-  /usr/bin/blender --background --python olympus_world_kit.py -- --out-dir <dir> [--theme olympus] [--assets a,b] [--tex-size 512]
+  /usr/bin/blender --background --python world_kit.py -- --out-dir <dir> [--theme sanctuary] [--assets a,b] [--tex-size 512]
 """
 
 import argparse
@@ -34,20 +34,20 @@ import numpy as np
 from mathutils import Euler, Matrix, Vector
 
 
-OLYMPUS_DEFAULT_ASSETS = [
-    "olympus_sanctum_hall",
-    "olympus_marble_colonnade",
-    "olympus_arched_bridge",
-    "olympus_craggy_cliff",
-    "olympus_cypress_cluster",
-    "olympus_olive_tree",
-    "olympus_summon_altar",
-    "olympus_brazier_post",
-    "olympus_amphora_cluster",
-    "olympus_terrace_planter",
-    "olympus_hero_crown_crest",
-    "olympus_hero_swept_lock",
-    "olympus_hero_laurel_braid",
+SANCTUARY_DEFAULT_ASSETS = [
+    "sanctuary_sanctum_hall",
+    "sanctuary_marble_colonnade",
+    "sanctuary_arched_bridge",
+    "sanctuary_craggy_cliff",
+    "sanctuary_cypress_cluster",
+    "sanctuary_olive_tree",
+    "sanctuary_summon_altar",
+    "sanctuary_brazier_post",
+    "sanctuary_amphora_cluster",
+    "sanctuary_terrace_planter",
+    "sanctuary_hero_crown_crest",
+    "sanctuary_hero_swept_lock",
+    "sanctuary_hero_laurel_braid",
 ]
 
 
@@ -435,7 +435,7 @@ def export_bmesh_to_roblox_v2(bm: bmesh.types.BMesh, path: str) -> tuple[int, in
     ground_and_center_bmesh(bm)
     bmesh.ops.triangulate(bm, faces=bm.faces[:])
 
-    me = bpy.data.meshes.new("OlympusKitTmp")
+    me = bpy.data.meshes.new("WorldKitTmp")
     bm.to_mesh(me)
     me.calc_loop_triangles()
     uv_layer = me.uv_layers.active.data if me.uv_layers.active else None
@@ -490,9 +490,9 @@ def export_bmesh_to_roblox_v2(bm: bmesh.types.BMesh, path: str) -> tuple[int, in
     return vert_count, face_count
 
 
-# --- OLYMPUS PRESET (Highland Sanctuary + Hero Hair Crowns) ---
+# --- SANCTUARY PRESET (Sunlit Sanctuary + Hero Hair Crowns) ---
 
-def build_olympus_sanctum_hall() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_sanctuary_sanctum_hall() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     # Stepped marble stylobate + front stairs
     add_box(bm, (0.0, 0.0, 0.55), (15.0, 12.2, 1.1), zone=0, bevel=0.08)
@@ -521,7 +521,7 @@ def build_olympus_sanctum_hall() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-def build_olympus_marble_colonnade() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_sanctuary_marble_colonnade() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     add_box(bm, (0.0, 0.0, 0.50), (14.4, 5.4, 1.0), zone=3, bevel=0.08)
     for cx in (-5.4, -1.8, 1.8, 5.4):
@@ -538,7 +538,7 @@ def build_olympus_marble_colonnade() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-def build_olympus_arched_bridge() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_sanctuary_arched_bridge() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     segments = 9
     span = 14.0
@@ -564,7 +564,7 @@ def build_olympus_arched_bridge() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-def build_olympus_craggy_cliff() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_sanctuary_craggy_cliff() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     add_sculpted_crag(bm, seed=17, width=22.0, depth=14.0, height=28.0, zone_rock=0, zone_trim=1, zone_cap=2)
     zones = [
@@ -576,7 +576,7 @@ def build_olympus_craggy_cliff() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-def build_olympus_cypress_cluster() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_sanctuary_cypress_cluster() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     # Organic multi-limb flared trunk + layered sculpted canopy lobes (zero single-sphere lollipop!)
     add_cone_or_cyl(bm, (0.0, 0.0, 2.2), 0.72, 0.34, 4.4, segs=9, zone=0, smooth=True)
@@ -600,7 +600,7 @@ def build_olympus_cypress_cluster() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-def build_olympus_olive_tree() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_sanctuary_olive_tree() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     # Gnarled wide olive trunk + 3 twisted limbs + 6 overlapping silvery-green canopy clusters
     add_cone_or_cyl(bm, (0.0, 0.0, 1.9), 0.92, 0.46, 3.8, segs=9, rot_deg=(3, -4, 0), zone=0, smooth=True)
@@ -626,7 +626,7 @@ def build_olympus_olive_tree() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-def build_olympus_summon_altar() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_sanctuary_summon_altar() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     add_box(bm, (0.0, 0.0, 0.45), (10.4, 10.4, 0.9), zone=0, bevel=0.08)
     add_box(bm, (0.0, 0.0, 1.15), (8.2, 8.2, 0.5), zone=1, bevel=0.06)
@@ -646,7 +646,7 @@ def build_olympus_summon_altar() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-def build_olympus_brazier_post() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_sanctuary_brazier_post() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     add_box(bm, (0.0, 0.0, 0.40), (1.7, 1.7, 0.8), zone=0, bevel=0.06)
     add_classical_column(bm, 0.0, 0.0, 0.80, 4.4, radius=0.28, zone_col=0, zone_trim=1)
@@ -661,7 +661,7 @@ def build_olympus_brazier_post() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-def build_olympus_amphora_cluster() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_sanctuary_amphora_cluster() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     add_box(bm, (-0.8, 0.2, 0.72), (1.5, 1.5, 1.44), zone=0, bevel=0.05)
     for ax, ay, sc in ((0.75, 0.35, 1.0), (0.55, -0.82, 0.82), (-0.75, -0.78, 0.74)):
@@ -677,7 +677,7 @@ def build_olympus_amphora_cluster() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-def build_olympus_terrace_planter() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_sanctuary_terrace_planter() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     add_box(bm, (0.0, 0.0, 0.55), (5.8, 2.8, 1.1), zone=0, bevel=0.06)
     add_box(bm, (0.0, 0.0, 1.18), (6.1, 3.1, 0.24), zone=1, bevel=0.04)
@@ -694,7 +694,7 @@ def build_olympus_terrace_planter() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-def build_olympus_hero_crown_crest() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_sanctuary_hero_crown_crest() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     add_icosphere(bm, (0.0, 0.05, 0.70), (0.72, 0.74, 0.56), subdivs=2, noise_amp=0.08, seed=1, zone=0, smooth=True)
     locks = [
@@ -718,7 +718,7 @@ def build_olympus_hero_crown_crest() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-def build_olympus_hero_swept_lock() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_sanctuary_hero_swept_lock() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     add_icosphere(bm, (0.0, 0.06, 0.72), (0.70, 0.72, 0.54), subdivs=2, noise_amp=0.07, seed=3, zone=0, smooth=True)
     locks = [
@@ -738,7 +738,7 @@ def build_olympus_hero_swept_lock() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-def build_olympus_hero_laurel_braid() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_sanctuary_hero_laurel_braid() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     add_icosphere(bm, (0.0, 0.02, 0.72), (0.70, 0.70, 0.54), subdivs=2, noise_amp=0.06, seed=5, zone=0, smooth=True)
     add_hair_lock(bm, (0.0, 0.58, 0.72), (0.0, 1.18, -0.05), (0.0, 0.42, 0.18), 0.22, 0.16, zone=0)
@@ -754,9 +754,9 @@ def build_olympus_hero_laurel_braid() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-# --- AEGEAN PRESET (Coastal Archipelago & Harbor) ---
+# --- HARBOR PRESET (Coastal Harbor & Archipelago) ---
 
-def build_aegean_timber_pier() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_harbor_timber_pier() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     for px in (-6.0, -2.0, 2.0, 6.0):
         for py in (-2.4, 2.4):
@@ -774,7 +774,7 @@ def build_aegean_timber_pier() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-def build_aegean_harbor_villa() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_harbor_harbor_villa() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     add_box(bm, (0.0, 0.0, 0.7), (14.0, 11.0, 1.4), zone=3, bevel=0.08)
     add_box(bm, (0.0, 0.0, 3.8), (12.6, 9.6, 4.8), zone=0, bevel=0.05)
@@ -792,7 +792,7 @@ def build_aegean_harbor_villa() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-def build_aegean_watchtower() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_harbor_watchtower() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     add_cone_or_cyl(bm, (0.0, 0.0, 1.0), 4.0, 3.7, 2.0, segs=12, zone=0)
     add_cone_or_cyl(bm, (0.0, 0.0, 6.2), 3.4, 2.9, 8.4, segs=12, zone=0, smooth=True)
@@ -810,7 +810,7 @@ def build_aegean_watchtower() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-def build_aegean_sea_cliff() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_harbor_sea_cliff() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     add_sculpted_crag(bm, seed=31, width=22.0, depth=14.0, height=27.0, zone_rock=0, zone_trim=1, zone_cap=2)
     zones = [
@@ -822,7 +822,7 @@ def build_aegean_sea_cliff() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-def build_aegean_palm_groves() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_harbor_palm_groves() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     # Twin curved multi-segment trunks + arched palm fronds (no sphere crown!)
     for tx, ty, lean_y, hscale in ((-0.7, 0.2, 8.0, 1.0), (0.85, -0.35, -10.0, 0.84)):
@@ -848,7 +848,7 @@ def build_aegean_palm_groves() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-def build_aegean_trireme_prow() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_harbor_ship_prow() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     add_box(bm, (0.0, 0.0, 1.2), (4.6, 7.6, 2.4), zone=0, bevel=0.18)
     add_box(bm, (0.0, -4.6, 2.0), (2.2, 4.4, 1.8), rot_deg=(-14.0, 0.0, 0.0), zone=1, bevel=0.12)
@@ -864,7 +864,7 @@ def build_aegean_trireme_prow() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-def build_aegean_harbor_lantern() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_harbor_harbor_lantern() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     add_box(bm, (0.0, 0.0, 0.38), (1.3, 1.3, 0.76), zone=0, bevel=0.06)
     add_cone_or_cyl(bm, (0.0, 0.0, 3.1), 0.18, 0.14, 4.8, segs=10, zone=1)
@@ -880,7 +880,7 @@ def build_aegean_harbor_lantern() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-def build_aegean_cargo_barrels() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_harbor_cargo_barrels() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     for bx, by, bz in ((-0.75, -0.35, 0.9), (0.72, -0.25, 0.9), (0.0, 0.82, 0.9), (0.0, 0.12, 2.5)):
         add_cone_or_cyl(bm, (bx, by, bz), 0.64, 0.56, 1.75, segs=12, zone=0, smooth=True)
@@ -895,9 +895,9 @@ def build_aegean_cargo_barrels() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-# --- HELIOS PRESET (Luminous Urban Twilight) ---
+# --- METRO PRESET (Twilight Urban District) ---
 
-def build_helios_citadel_tower() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_metro_citadel_tower() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     add_box(bm, (0.0, 0.0, 0.8), (11.2, 11.2, 1.6), zone=0, bevel=0.10)
     add_box(bm, (0.0, 0.0, 5.2), (8.8, 8.8, 7.2), zone=0, bevel=0.08)
@@ -915,7 +915,7 @@ def build_helios_citadel_tower() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-def build_helios_sun_archway() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_metro_sun_archway() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     for sx in (-4.4, 4.4):
         add_classical_column(bm, sx, 0.0, 0.0, 7.4, radius=0.55, zone_col=0, zone_trim=1)
@@ -931,7 +931,7 @@ def build_helios_sun_archway() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-def build_helios_astral_kiosk() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_metro_astral_kiosk() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     add_box(bm, (0.0, 0.0, 0.5), (5.4, 4.4, 1.0), zone=0, bevel=0.06)
     add_box(bm, (0.0, 0.0, 2.6), (4.6, 3.6, 3.2), zone=0, bevel=0.05)
@@ -946,7 +946,7 @@ def build_helios_astral_kiosk() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-def build_helios_skywalk_span() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_metro_skywalk_span() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     add_box(bm, (0.0, 0.0, 0.45), (14.4, 4.8, 0.9), zone=0, bevel=0.06)
     for sy in (-2.2, 2.2):
@@ -961,7 +961,7 @@ def build_helios_skywalk_span() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-def build_helios_torch_pylon() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_metro_torch_pylon() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     add_box(bm, (0.0, 0.0, 0.45), (1.8, 1.8, 0.9), zone=0, bevel=0.06)
     add_cone_or_cyl(bm, (0.0, 0.0, 3.8), 0.56, 0.32, 5.8, segs=8, zone=0)
@@ -976,7 +976,7 @@ def build_helios_torch_pylon() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-def build_helios_brass_orrery() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_metro_brass_orrery() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     add_box(bm, (0.0, 0.0, 0.45), (3.4, 3.4, 0.9), zone=0, bevel=0.06)
     add_cone_or_cyl(bm, (0.0, 0.0, 1.45), 0.88, 0.62, 1.1, segs=12, zone=1, smooth=True)
@@ -991,7 +991,7 @@ def build_helios_brass_orrery() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-def build_helios_court_planter() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_metro_court_planter() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     add_box(bm, (0.0, 0.0, 0.55), (5.6, 2.8, 1.1), zone=0, bevel=0.06)
     add_box(bm, (0.0, 0.0, 1.18), (5.9, 3.1, 0.22), zone=1, bevel=0.04)
@@ -1006,7 +1006,7 @@ def build_helios_court_planter() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-def build_helios_basalt_cliff() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_metro_basalt_cliff() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     add_sculpted_crag(bm, seed=53, width=22.0, depth=14.0, height=28.0, zone_rock=0, zone_trim=1, zone_cap=2)
     zones = [
@@ -1018,9 +1018,9 @@ def build_helios_basalt_cliff() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-# --- TARTARUS PRESET (Subterranean Obsidian & Gilded Vault) ---
+# --- CITADEL PRESET (Obsidian Vault Bastion) ---
 
-def build_tartarus_obsidian_gate() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_citadel_obsidian_gate() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     add_box(bm, (0.0, 0.0, 0.55), (13.4, 4.4, 1.1), zone=0, bevel=0.08)
     for sx in (-4.4, 4.4):
@@ -1038,7 +1038,7 @@ def build_tartarus_obsidian_gate() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-def build_tartarus_relic_plinth() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_citadel_relic_plinth() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     add_box(bm, (0.0, 0.0, 0.45), (4.6, 4.6, 0.9), zone=0, bevel=0.08)
     add_box(bm, (0.0, 0.0, 1.4), (3.4, 3.4, 1.1), zone=1, bevel=0.06)
@@ -1053,7 +1053,7 @@ def build_tartarus_relic_plinth() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-def build_tartarus_ward_arch() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_citadel_ward_arch() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     for sx in (-3.6, 3.6):
         add_box(bm, (sx, 0.0, 4.4), (1.3, 1.6, 8.8), zone=0, bevel=0.06)
@@ -1068,7 +1068,7 @@ def build_tartarus_ward_arch() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-def build_tartarus_bastion_wall() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_citadel_bastion_wall() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     add_box(bm, (0.0, 0.0, 0.65), (14.4, 3.6, 1.3), zone=0, bevel=0.08)
     add_box(bm, (0.0, 0.0, 4.8), (13.6, 2.6, 7.2), zone=0, bevel=0.06)
@@ -1084,7 +1084,7 @@ def build_tartarus_bastion_wall() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-def build_tartarus_gilded_coffer() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_citadel_gilded_coffer() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     add_box(bm, (0.0, 0.0, 1.05), (4.2, 2.8, 2.1), zone=0, bevel=0.08)
     add_cone_or_cyl(bm, (0.0, 0.0, 2.25), 1.42, 1.42, 4.28, segs=12, rot_deg=(0.0, 90.0, 0.0), zone=1, smooth=True)
@@ -1100,7 +1100,7 @@ def build_tartarus_gilded_coffer() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-def build_tartarus_soul_beacon() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_citadel_soul_beacon() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     add_box(bm, (0.0, 0.0, 0.45), (5.2, 5.2, 0.9), zone=0, bevel=0.08)
     add_cone_or_cyl(bm, (0.0, 0.0, 1.45), 2.1, 1.5, 1.1, segs=12, zone=1)
@@ -1117,7 +1117,7 @@ def build_tartarus_soul_beacon() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-def build_tartarus_rune_pillar() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_citadel_rune_pillar() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     add_box(bm, (0.0, 0.0, 0.55), (2.8, 2.8, 1.1), zone=0, bevel=0.08)
     add_box(bm, (0.0, 0.0, 5.8), (1.85, 1.85, 9.4), zone=0, bevel=0.08)
@@ -1132,7 +1132,7 @@ def build_tartarus_rune_pillar() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-def build_tartarus_iron_crates() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_citadel_iron_crates() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     add_box(bm, (-0.85, -0.35, 0.85), (1.7, 1.7, 1.7), zone=0, bevel=0.06)
     add_box(bm, (0.95, 0.25, 0.72), (1.44, 1.44, 1.44), rot_deg=(0.0, 0.0, 18.0), zone=1, bevel=0.06)
@@ -1146,9 +1146,9 @@ def build_tartarus_iron_crates() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-# --- ARCADIA PRESET (Organic Valley Ruins) ---
+# --- VALLEY PRESET (Highland Valley Ruins) ---
 
-def build_arcadia_ruined_arch() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_valley_ruined_arch() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     add_classical_column(bm, -3.4, 0.0, 0.0, 6.8, radius=0.48, zone_col=0, zone_trim=1)
     add_classical_column(bm, 3.4, 0.0, 0.0, 5.2, radius=0.48, zone_col=0, zone_trim=1)
@@ -1164,7 +1164,7 @@ def build_arcadia_ruined_arch() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-def build_arcadia_mossy_pavilion() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_valley_mossy_pavilion() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     add_box(bm, (0.0, 0.0, 0.65), (12.0, 12.0, 1.3), zone=0, bevel=0.08)
     for sx in (-4.4, 4.4):
@@ -1181,19 +1181,19 @@ def build_arcadia_mossy_pavilion() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-def build_arcadia_vine_oak() -> tuple[bmesh.types.BMesh, list[dict]]:
-    return build_olympus_olive_tree()
+def build_valley_vine_oak() -> tuple[bmesh.types.BMesh, list[dict]]:
+    return build_sanctuary_olive_tree()
 
 
-def build_arcadia_waterfall_cliff() -> tuple[bmesh.types.BMesh, list[dict]]:
-    return build_olympus_craggy_cliff()
+def build_valley_waterfall_cliff() -> tuple[bmesh.types.BMesh, list[dict]]:
+    return build_sanctuary_craggy_cliff()
 
 
-def build_arcadia_stone_bridge() -> tuple[bmesh.types.BMesh, list[dict]]:
-    return build_olympus_arched_bridge()
+def build_valley_stone_bridge() -> tuple[bmesh.types.BMesh, list[dict]]:
+    return build_sanctuary_arched_bridge()
 
 
-def build_arcadia_waystone_obelisk() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_valley_waystone_obelisk() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     add_box(bm, (0.0, 0.0, 0.55), (3.0, 3.0, 1.1), zone=0, bevel=0.08)
     add_cone_or_cyl(bm, (0.0, 0.0, 4.4), 1.1, 0.65, 6.6, segs=4, rot_deg=(0.0, 0.0, 45.0), zone=0)
@@ -1208,17 +1208,17 @@ def build_arcadia_waystone_obelisk() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-def build_arcadia_flower_planter() -> tuple[bmesh.types.BMesh, list[dict]]:
-    return build_olympus_terrace_planter()
+def build_valley_flower_planter() -> tuple[bmesh.types.BMesh, list[dict]]:
+    return build_sanctuary_terrace_planter()
 
 
-def build_arcadia_shepherd_lantern() -> tuple[bmesh.types.BMesh, list[dict]]:
-    return build_olympus_brazier_post()
+def build_valley_shepherd_lantern() -> tuple[bmesh.types.BMesh, list[dict]]:
+    return build_sanctuary_brazier_post()
 
 
-# --- AETHER PRESET (Celestial Sky-Citadel) ---
+# --- SKYISLAND PRESET (Floating Sky Islands) ---
 
-def build_aether_sky_spires() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_skyisland_sky_spires() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     add_box(bm, (0.0, 0.0, 0.8), (11.6, 11.6, 1.6), zone=0, bevel=0.10)
     add_cone_or_cyl(bm, (0.0, 0.0, 7.6), 2.4, 0.9, 12.0, segs=8, zone=0, smooth=True)
@@ -1235,11 +1235,11 @@ def build_aether_sky_spires() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-def build_aether_celestial_gate() -> tuple[bmesh.types.BMesh, list[dict]]:
-    return build_helios_sun_archway()
+def build_skyisland_celestial_gate() -> tuple[bmesh.types.BMesh, list[dict]]:
+    return build_metro_sun_archway()
 
 
-def build_aether_floating_dais() -> tuple[bmesh.types.BMesh, list[dict]]:
+def build_skyisland_floating_dais() -> tuple[bmesh.types.BMesh, list[dict]]:
     bm = bmesh.new()
     add_cone_or_cyl(bm, (0.0, 0.0, 1.2), 2.2, 4.8, 2.4, segs=12, zone=0, smooth=True)
     add_cone_or_cyl(bm, (0.0, 0.0, 2.65), 4.9, 4.9, 0.5, segs=12, zone=1, smooth=True)
@@ -1253,105 +1253,105 @@ def build_aether_floating_dais() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
-def build_aether_star_bridge() -> tuple[bmesh.types.BMesh, list[dict]]:
-    return build_olympus_arched_bridge()
+def build_skyisland_star_bridge() -> tuple[bmesh.types.BMesh, list[dict]]:
+    return build_sanctuary_arched_bridge()
 
 
-def build_aether_crystal_pillar() -> tuple[bmesh.types.BMesh, list[dict]]:
-    return build_arcadia_waystone_obelisk()
+def build_skyisland_crystal_pillar() -> tuple[bmesh.types.BMesh, list[dict]]:
+    return build_valley_waystone_obelisk()
 
 
-def build_aether_cloud_cliff() -> tuple[bmesh.types.BMesh, list[dict]]:
-    return build_olympus_craggy_cliff()
+def build_skyisland_cloud_cliff() -> tuple[bmesh.types.BMesh, list[dict]]:
+    return build_sanctuary_craggy_cliff()
 
 
-def build_aether_astrarium_orb() -> tuple[bmesh.types.BMesh, list[dict]]:
-    return build_helios_brass_orrery()
+def build_skyisland_astrarium_orb() -> tuple[bmesh.types.BMesh, list[dict]]:
+    return build_metro_brass_orrery()
 
 
-def build_aether_lumina_brazier() -> tuple[bmesh.types.BMesh, list[dict]]:
-    return build_olympus_brazier_post()
+def build_skyisland_lumina_brazier() -> tuple[bmesh.types.BMesh, list[dict]]:
+    return build_sanctuary_brazier_post()
 
 
 THEME_ASSETS = {
-    "olympus": list(OLYMPUS_DEFAULT_ASSETS),
-    "aegean": [
-        "aegean_timber_pier", "aegean_harbor_villa", "aegean_watchtower", "aegean_sea_cliff",
-        "aegean_palm_groves", "aegean_trireme_prow", "aegean_harbor_lantern", "aegean_cargo_barrels",
+    "sanctuary": list(SANCTUARY_DEFAULT_ASSETS),
+    "harbor": [
+        "harbor_timber_pier", "harbor_harbor_villa", "harbor_watchtower", "harbor_sea_cliff",
+        "harbor_palm_groves", "harbor_ship_prow", "harbor_harbor_lantern", "harbor_cargo_barrels",
     ],
-    "helios": [
-        "helios_citadel_tower", "helios_sun_archway", "helios_astral_kiosk", "helios_skywalk_span",
-        "helios_torch_pylon", "helios_brass_orrery", "helios_court_planter", "helios_basalt_cliff",
+    "metro": [
+        "metro_citadel_tower", "metro_sun_archway", "metro_astral_kiosk", "metro_skywalk_span",
+        "metro_torch_pylon", "metro_brass_orrery", "metro_court_planter", "metro_basalt_cliff",
     ],
-    "tartarus": [
-        "tartarus_obsidian_gate", "tartarus_relic_plinth", "tartarus_ward_arch", "tartarus_bastion_wall",
-        "tartarus_gilded_coffer", "tartarus_soul_beacon", "tartarus_rune_pillar", "tartarus_iron_crates",
+    "citadel": [
+        "citadel_obsidian_gate", "citadel_relic_plinth", "citadel_ward_arch", "citadel_bastion_wall",
+        "citadel_gilded_coffer", "citadel_soul_beacon", "citadel_rune_pillar", "citadel_iron_crates",
     ],
-    "arcadia": [
-        "arcadia_ruined_arch", "arcadia_mossy_pavilion", "arcadia_vine_oak", "arcadia_waterfall_cliff",
-        "arcadia_stone_bridge", "arcadia_waystone_obelisk", "arcadia_flower_planter", "arcadia_shepherd_lantern",
+    "valley": [
+        "valley_ruined_arch", "valley_mossy_pavilion", "valley_vine_oak", "valley_waterfall_cliff",
+        "valley_stone_bridge", "valley_waystone_obelisk", "valley_flower_planter", "valley_shepherd_lantern",
     ],
-    "aether": [
-        "aether_sky_spires", "aether_celestial_gate", "aether_floating_dais", "aether_star_bridge",
-        "aether_crystal_pillar", "aether_cloud_cliff", "aether_astrarium_orb", "aether_lumina_brazier",
+    "skyisland": [
+        "skyisland_sky_spires", "skyisland_celestial_gate", "skyisland_floating_dais", "skyisland_star_bridge",
+        "skyisland_crystal_pillar", "skyisland_cloud_cliff", "skyisland_astrarium_orb", "skyisland_lumina_brazier",
     ],
 }
 
 
 BUILDERS = {
-    "olympus_sanctum_hall": build_olympus_sanctum_hall,
-    "olympus_marble_colonnade": build_olympus_marble_colonnade,
-    "olympus_arched_bridge": build_olympus_arched_bridge,
-    "olympus_craggy_cliff": build_olympus_craggy_cliff,
-    "olympus_cypress_cluster": build_olympus_cypress_cluster,
-    "olympus_olive_tree": build_olympus_olive_tree,
-    "olympus_summon_altar": build_olympus_summon_altar,
-    "olympus_brazier_post": build_olympus_brazier_post,
-    "olympus_amphora_cluster": build_olympus_amphora_cluster,
-    "olympus_terrace_planter": build_olympus_terrace_planter,
-    "olympus_hero_crown_crest": build_olympus_hero_crown_crest,
-    "olympus_hero_swept_lock": build_olympus_hero_swept_lock,
-    "olympus_hero_laurel_braid": build_olympus_hero_laurel_braid,
-    "aegean_timber_pier": build_aegean_timber_pier,
-    "aegean_harbor_villa": build_aegean_harbor_villa,
-    "aegean_watchtower": build_aegean_watchtower,
-    "aegean_sea_cliff": build_aegean_sea_cliff,
-    "aegean_palm_groves": build_aegean_palm_groves,
-    "aegean_trireme_prow": build_aegean_trireme_prow,
-    "aegean_harbor_lantern": build_aegean_harbor_lantern,
-    "aegean_cargo_barrels": build_aegean_cargo_barrels,
-    "helios_citadel_tower": build_helios_citadel_tower,
-    "helios_sun_archway": build_helios_sun_archway,
-    "helios_astral_kiosk": build_helios_astral_kiosk,
-    "helios_skywalk_span": build_helios_skywalk_span,
-    "helios_torch_pylon": build_helios_torch_pylon,
-    "helios_brass_orrery": build_helios_brass_orrery,
-    "helios_court_planter": build_helios_court_planter,
-    "helios_basalt_cliff": build_helios_basalt_cliff,
-    "tartarus_obsidian_gate": build_tartarus_obsidian_gate,
-    "tartarus_relic_plinth": build_tartarus_relic_plinth,
-    "tartarus_ward_arch": build_tartarus_ward_arch,
-    "tartarus_bastion_wall": build_tartarus_bastion_wall,
-    "tartarus_gilded_coffer": build_tartarus_gilded_coffer,
-    "tartarus_soul_beacon": build_tartarus_soul_beacon,
-    "tartarus_rune_pillar": build_tartarus_rune_pillar,
-    "tartarus_iron_crates": build_tartarus_iron_crates,
-    "arcadia_ruined_arch": build_arcadia_ruined_arch,
-    "arcadia_mossy_pavilion": build_arcadia_mossy_pavilion,
-    "arcadia_vine_oak": build_arcadia_vine_oak,
-    "arcadia_waterfall_cliff": build_arcadia_waterfall_cliff,
-    "arcadia_stone_bridge": build_arcadia_stone_bridge,
-    "arcadia_waystone_obelisk": build_arcadia_waystone_obelisk,
-    "arcadia_flower_planter": build_arcadia_flower_planter,
-    "arcadia_shepherd_lantern": build_arcadia_shepherd_lantern,
-    "aether_sky_spires": build_aether_sky_spires,
-    "aether_celestial_gate": build_aether_celestial_gate,
-    "aether_floating_dais": build_aether_floating_dais,
-    "aether_star_bridge": build_aether_star_bridge,
-    "aether_crystal_pillar": build_aether_crystal_pillar,
-    "aether_cloud_cliff": build_aether_cloud_cliff,
-    "aether_astrarium_orb": build_aether_astrarium_orb,
-    "aether_lumina_brazier": build_aether_lumina_brazier,
+    "sanctuary_sanctum_hall": build_sanctuary_sanctum_hall,
+    "sanctuary_marble_colonnade": build_sanctuary_marble_colonnade,
+    "sanctuary_arched_bridge": build_sanctuary_arched_bridge,
+    "sanctuary_craggy_cliff": build_sanctuary_craggy_cliff,
+    "sanctuary_cypress_cluster": build_sanctuary_cypress_cluster,
+    "sanctuary_olive_tree": build_sanctuary_olive_tree,
+    "sanctuary_summon_altar": build_sanctuary_summon_altar,
+    "sanctuary_brazier_post": build_sanctuary_brazier_post,
+    "sanctuary_amphora_cluster": build_sanctuary_amphora_cluster,
+    "sanctuary_terrace_planter": build_sanctuary_terrace_planter,
+    "sanctuary_hero_crown_crest": build_sanctuary_hero_crown_crest,
+    "sanctuary_hero_swept_lock": build_sanctuary_hero_swept_lock,
+    "sanctuary_hero_laurel_braid": build_sanctuary_hero_laurel_braid,
+    "harbor_timber_pier": build_harbor_timber_pier,
+    "harbor_harbor_villa": build_harbor_harbor_villa,
+    "harbor_watchtower": build_harbor_watchtower,
+    "harbor_sea_cliff": build_harbor_sea_cliff,
+    "harbor_palm_groves": build_harbor_palm_groves,
+    "harbor_ship_prow": build_harbor_ship_prow,
+    "harbor_harbor_lantern": build_harbor_harbor_lantern,
+    "harbor_cargo_barrels": build_harbor_cargo_barrels,
+    "metro_citadel_tower": build_metro_citadel_tower,
+    "metro_sun_archway": build_metro_sun_archway,
+    "metro_astral_kiosk": build_metro_astral_kiosk,
+    "metro_skywalk_span": build_metro_skywalk_span,
+    "metro_torch_pylon": build_metro_torch_pylon,
+    "metro_brass_orrery": build_metro_brass_orrery,
+    "metro_court_planter": build_metro_court_planter,
+    "metro_basalt_cliff": build_metro_basalt_cliff,
+    "citadel_obsidian_gate": build_citadel_obsidian_gate,
+    "citadel_relic_plinth": build_citadel_relic_plinth,
+    "citadel_ward_arch": build_citadel_ward_arch,
+    "citadel_bastion_wall": build_citadel_bastion_wall,
+    "citadel_gilded_coffer": build_citadel_gilded_coffer,
+    "citadel_soul_beacon": build_citadel_soul_beacon,
+    "citadel_rune_pillar": build_citadel_rune_pillar,
+    "citadel_iron_crates": build_citadel_iron_crates,
+    "valley_ruined_arch": build_valley_ruined_arch,
+    "valley_mossy_pavilion": build_valley_mossy_pavilion,
+    "valley_vine_oak": build_valley_vine_oak,
+    "valley_waterfall_cliff": build_valley_waterfall_cliff,
+    "valley_stone_bridge": build_valley_stone_bridge,
+    "valley_waystone_obelisk": build_valley_waystone_obelisk,
+    "valley_flower_planter": build_valley_flower_planter,
+    "valley_shepherd_lantern": build_valley_shepherd_lantern,
+    "skyisland_sky_spires": build_skyisland_sky_spires,
+    "skyisland_celestial_gate": build_skyisland_celestial_gate,
+    "skyisland_floating_dais": build_skyisland_floating_dais,
+    "skyisland_star_bridge": build_skyisland_star_bridge,
+    "skyisland_crystal_pillar": build_skyisland_crystal_pillar,
+    "skyisland_cloud_cliff": build_skyisland_cloud_cliff,
+    "skyisland_astrarium_orb": build_skyisland_astrarium_orb,
+    "skyisland_lumina_brazier": build_skyisland_lumina_brazier,
 }
 
 
@@ -1359,12 +1359,12 @@ def main() -> int:
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     ap = argparse.ArgumentParser()
     ap.add_argument("--out-dir", required=True)
-    ap.add_argument("--theme", default="olympus")
+    ap.add_argument("--theme", default="sanctuary")
     ap.add_argument("--assets", default="")
     ap.add_argument("--tex-size", type=int, default=512)
     args = ap.parse_args(argv)
 
-    theme = (args.theme or "olympus").strip().lower()
+    theme = (args.theme or "sanctuary").strip().lower()
     if theme not in THEME_ASSETS:
         print(json.dumps({"ok": False, "error": f"unknown theme '{theme}'"}), file=sys.stderr)
         return 2

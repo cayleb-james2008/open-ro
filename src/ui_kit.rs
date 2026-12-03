@@ -1,7 +1,7 @@
 //! OpenRO UI Kit Pipeline (Gap #80, Gap #91):
 //! - 10 Dissected AAA UI Craft Rules (incl. #8 image-gen panel coverage, #9 dense master-detail taste)
 //! - 4 Mixable Layout Topologies (`skybridge-crest`, `perimeter-command`, `workshop-ribbon`, `compact-mobile-split`)
-//! - 5 Original Visual Skins (`athena`, `apollo`, `iris`, `hephaestus`, `nyx`)
+//! - 5 Original Visual Skins (`obsidian`, `daylight`, `crimson`, `steel`, `minimal`)
 //! - 7 Cohesive UI Asset Sheet Recipes (`chrome_sheet`, `icons_sheet`, `cartoon_icons_sheet`, `rarity_frames_sheet`, `card_borders_sheet`, `panels_sheet`, `anime_faces_sheet`)
 //! - Single-line `character_art = false` ChatGPT Image Gen prompts + deterministic 2x Pillow `procedural_fallback`
 //! - Auto-slicer integration (`image_ops::slice_ui_sheet`) -> `art/ui/<skin>/*.png` + `art/ui/slices.json`
@@ -180,7 +180,7 @@ pub fn ui_craft_rules() -> Vec<UiCraftRule> {
             number: 10,
             title: "Cel-Arcade Obsidian Glass & Bold-Ink Icons",
             rule: "Craft top-tier Roblox simulator and action UI with deep midnight royal-indigo and dark-violet glass (#0D1022/#141933), chamfered specular corner accents, vibrant royal blue (#2563EB), electric cyan (#38BDF8), amethyst (#A855F7), mythic gold (#FACC15), and secret crimson (#F43F5E) rarity slot frames, crisp 2.5-3px #05070B comic ink outlines, breaking-out cartoon icons (cartoon_icons_sheet), glossy crimson [X] close buttons, frameless floating currency pills with overlapping icons, and square rarity-framed bottom hotbar slots (ZERO lime-green wireframe borders).",
-            roblox_binding: "Skins 'athena' / 'apollo' / 'iris' + cartoon_icons_sheet + UIGradient headers/pills + UIStroke (Thickness 2.5-3px, #05070B) + Blender PBR world props via olympus_world_kit",
+            roblox_binding: "Skins 'obsidian' / 'daylight' / 'crimson' + cartoon_icons_sheet + UIGradient headers/pills + UIStroke (Thickness 2.5-3px, #05070B) + Blender PBR world props via world_kit",
             anti_pattern: "Muddy lime-green wireframe borders, plain text-only monochrome rectangle buttons without icons, heavy flat bevels, or flat block-part arenas.",
         },
     ]
@@ -222,7 +222,7 @@ pub fn layout_topologies() -> Vec<LayoutTopologySpec> {
 pub fn visual_skins() -> Vec<UiSkinSpec> {
     vec![
         UiSkinSpec {
-            id: "athena",
+            id: "obsidian",
             name: "Obsidian Glass",
             mood: "Deep midnight obsidian and royal-indigo translucent glass (#0D1022/#141933) with chamfered specular corners, electric cyan (#38BDF8), royal blue (#2563EB), amethyst (#A855F7), and mythic gold (#FACC15) accents, crisp 2.5-3px #05070B outlines, zero muddy lime wireframe borders",
             chroma_key: "#FF00FF",
@@ -258,7 +258,7 @@ pub fn visual_skins() -> Vec<UiSkinSpec> {
             },
         },
         UiSkinSpec {
-            id: "apollo",
+            id: "daylight",
             name: "Gilded Daylight",
             mood: "Midnight navy-slate glass framed by sunlit brass architrave bevels and amber highlights, shifting cleanly to warm alabaster daylight panels",
             chroma_key: "#00FF00",
@@ -294,7 +294,7 @@ pub fn visual_skins() -> Vec<UiSkinSpec> {
             },
         },
         UiSkinSpec {
-            id: "iris",
+            id: "crimson",
             name: "Crimson Lacquer",
             mood: "Plum-obsidian crimson lacquer glass with rose-gold trim and warm ivory typography",
             chroma_key: "#00FF00",
@@ -330,7 +330,7 @@ pub fn visual_skins() -> Vec<UiSkinSpec> {
             },
         },
         UiSkinSpec {
-            id: "hephaestus",
+            id: "steel",
             name: "Forged Steel",
             mood: "Forged graphite foundry plates with crisp teal-emerald telemetry edges, molten ember alerts, and machined chamfers",
             chroma_key: "#FF00FF",
@@ -366,7 +366,7 @@ pub fn visual_skins() -> Vec<UiSkinSpec> {
             },
         },
         UiSkinSpec {
-            id: "nyx",
+            id: "minimal",
             name: "Midnight Minimal",
             mood: "Minimal architectural obsidian-and-alabaster ink chrome with silver hairline bevels",
             chroma_key: "#00FF00",
@@ -404,8 +404,19 @@ pub fn visual_skins() -> Vec<UiSkinSpec> {
     ]
 }
 
+pub fn canonical_skin_id(raw: &str) -> &str {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "athena" => "obsidian",
+        "apollo" => "daylight",
+        "iris" => "crimson",
+        "hephaestus" => "steel",
+        "nyx" => "minimal",
+        _ => raw,
+    }
+}
+
 pub fn find_skin(skin_id: &str) -> Result<UiSkinSpec, String> {
-    let key = skin_id.trim().to_ascii_lowercase();
+    let key = canonical_skin_id(skin_id).trim().to_ascii_lowercase();
     visual_skins()
         .into_iter()
         .find(|s| s.id == key)
@@ -772,7 +783,7 @@ pub fn build_ui_sheet_prompt(skin_id: &str, sheet_id: &str) -> Result<String, St
     } else {
         skin.chroma_key
     };
-    let is_flagship_glass = skin.id == "athena"
+    let is_flagship_glass = skin.id == "obsidian"
         || recipe.id == "cartoon_icons_sheet";
     let style_clause = if is_flagship_glass {
         "Cel-arcade obsidian glass style: deep midnight royal-indigo and dark-violet beveled glass panels (#0D1022/#141933) with chamfered specular corner accents, glowing rarity slot borders (royal blue #2563EB, electric cyan #38BDF8, amethyst #A855F7, mythic gold #FACC15, secret crimson #F43F5E), glossy crimson [X] close buttons, frameless floating currency pills, and glossy stylized RPG icons (blade, orb, crystal gem, coin, bag, scroll, crown, gear, lightning finisher) with thick crisp 2.5-3px #05070B ink outlines; ZERO lime-green wireframe borders, ZERO plain monochrome rectangle buttons"
@@ -832,7 +843,7 @@ pub fn build_ui_variant_prompt(
     } else {
         format!("In '{theme_desc}' theme ({palette_desc})")
     };
-    let skin_spec = if skin.id == "athena" || recipe.id == "cartoon_icons_sheet" {
+    let skin_spec = if skin.id == "obsidian" || recipe.id == "cartoon_icons_sheet" {
         "Cel-arcade beveled midnight royal-indigo/dark-violet obsidian glass panels (#0D1022/#141933) with chamfered specular corners, glowing rarity slot borders (royal blue #2563EB, electric cyan #38BDF8, amethyst #A855F7, mythic gold #FACC15, secret crimson #F43F5E), glossy stylized RPG icons (blade, orb, crystal/gem, coin, bag, scroll, crown, gear, lightning/finisher), crisp 2.5-3px #05070B ink outlines, glossy crimson close orbs, and ZERO lime-green wireframe borders"
     } else {
         skin.mood
@@ -962,7 +973,7 @@ pub fn presets_json() -> Value {
 }
 
 pub fn prompt_guidance() -> &'static str {
-    "UI Craft (10 Rules, zero copying): ui_kit_presets/ui_kit_generate -> 9-slice transparent PNGs + AssetIds.slices (chrome_sheet, panels_sheet, icons_sheet, cartoon_icons_sheet, card_borders_sheet -> card-borders/*), BlurEffect modal depth, >=5.25:1 Dark/Light glass, >=44px CTA + UIStroke numerals, Master-Detail + 844x390 safe; render full-bleed edge-to-edge ImageLabel portraits (UDim2.fromScale(1, 1), Enum.ScaleType.Crop) overlaid with sleek card-borders/* + clean perimeter icon docks + square rarity-framed bottom hotbar, using default skin 'athena' (\"Obsidian Glass\") or 'apollo'|'iris'|'hephaestus'|'nyx', vibrant cyan/royal-blue/amethyst/gold UIGradient headers/pills, chunky #05070B-outlined cartoon_icons_sheet icons, frameless glowing currency badges/pity bars, and sculpted PBR worlds (NEVER lime-green wireframe borders or plain text-only rectangle buttons). Image-Gen-First & Reference Variants: when a live teardown has reference screenshots, ui_kit_generate defaults use_teardown_reference=true to pass up to 3 screenshots into ChatGPT (--mode edit --ref-image ...) as layout hierarchy/weight/outline/gloss guides while producing a tweaked original variant (variant_theme, NEVER a 1:1 clone) with character_art=false; generate cartoon_icons_sheet, panels_sheet, chrome_sheet, and card_borders_sheet via ui_kit_generate {\"skin\":\"athena\",\"provider\":\"chatgpt-browser-cli\",\"procedural_fallback\":false}; bind >=70% to sliced PNGs with BackgroundTransparency = 1 on slice-backed parents; verify via studio_verify_ui_craft."
+    "UI Craft (10 Rules, zero copying): ui_kit_presets/ui_kit_generate -> 9-slice transparent PNGs + AssetIds.slices (chrome_sheet, panels_sheet, icons_sheet, cartoon_icons_sheet, card_borders_sheet -> card-borders/*), BlurEffect modal depth, >=5.25:1 Dark/Light glass, >=44px CTA + UIStroke numerals, Master-Detail + 844x390 safe; render full-bleed edge-to-edge ImageLabel portraits (UDim2.fromScale(1, 1), Enum.ScaleType.Crop) overlaid with sleek card-borders/* + clean perimeter icon docks + square rarity-framed bottom hotbar, using default skin 'obsidian' (\"Obsidian Glass\") or 'daylight'|'crimson'|'steel'|'minimal', vibrant cyan/royal-blue/amethyst/gold UIGradient headers/pills, chunky #05070B-outlined cartoon_icons_sheet icons, frameless glowing currency badges/pity bars, and sculpted PBR worlds (NEVER lime-green wireframe borders or plain text-only rectangle buttons). Image-Gen-First & Reference Variants: when a live teardown has reference screenshots, ui_kit_generate defaults use_teardown_reference=true to pass up to 3 screenshots into ChatGPT (--mode edit --ref-image ...) as layout hierarchy/weight/outline/gloss guides while producing a tweaked original variant (variant_theme, NEVER a 1:1 clone) with character_art=false; generate cartoon_icons_sheet, panels_sheet, chrome_sheet, and card_borders_sheet via ui_kit_generate {\"skin\":\"obsidian\",\"provider\":\"chatgpt-browser-cli\",\"procedural_fallback\":false}; bind >=70% to sliced PNGs with BackgroundTransparency = 1 on slice-backed parents; verify via studio_verify_ui_craft."
 }
 
 fn collect_explicit_ui_refs(body: &Value) -> Vec<String> {
@@ -1000,7 +1011,7 @@ pub fn generate_ui_kit(
     let skin_id = body
         .get("skin")
         .and_then(Value::as_str)
-        .unwrap_or("athena");
+        .unwrap_or("obsidian");
     let skin = find_skin(skin_id).map_err(|msg| Oc { status: 400, msg })?;
 
     let sheet_id = body
@@ -1456,12 +1467,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn athena_and_greek_skins_prompt_renderer_and_sheet_source() {
-        let athena = find_skin("athena").expect("athena skin");
-        assert_eq!(athena.name, "Obsidian Glass");
-        assert_eq!(athena.dark.surface, "#0D1022");
-        assert_eq!(athena.dark.surface_elevated, "#141933");
-        for skin_id in ["athena", "apollo", "iris", "hephaestus", "nyx"] {
+    fn obsidian_and_studio_skins_prompt_renderer_and_sheet_source() {
+        let obsidian = find_skin("obsidian").expect("obsidian skin");
+        assert_eq!(obsidian.name, "Obsidian Glass");
+        assert_eq!(obsidian.dark.surface, "#0D1022");
+        assert_eq!(obsidian.dark.surface_elevated, "#141933");
+        for skin_id in ["obsidian", "daylight", "crimson", "steel", "minimal"] {
             let sk = find_skin(skin_id).unwrap_or_else(|e| panic!("missing skin {skin_id}: {e}"));
             assert!(!sk.dark.accent.eq_ignore_ascii_case("#7CFF00"));
             assert!(!sk.dark.crest_trim.eq_ignore_ascii_case("#7CFF00"));
@@ -1473,7 +1484,7 @@ mod tests {
             }
         }
 
-        let prompt = build_ui_variant_prompt("athena", "panels_sheet", Some("Obsidian Cel"), 1).unwrap();
+        let prompt = build_ui_variant_prompt("obsidian", "panels_sheet", Some("Obsidian Cel"), 1).unwrap();
         assert!(!prompt.contains('\n'));
         assert!(prompt.contains("Obsidian Glass"));
         assert!(prompt.contains("ZERO lime-green wireframe borders"));
@@ -1489,14 +1500,14 @@ mod tests {
             &store,
             None,
             &json!({
-                "skin": "athena",
+                "skin": "obsidian",
                 "sheet": "panels_sheet",
                 "procedural_fallback": true,
             }),
         )
         .expect("procedural panels_sheet");
         assert_eq!(res["ok"], true);
-        assert_eq!(res["skin"], "athena");
+        assert_eq!(res["skin"], "obsidian");
         assert_eq!(res["sheet_source"], "procedural_fallback");
         let slices: Value = serde_json::from_str(
             &std::fs::read_to_string(proj.join("art/ui/slices.json")).unwrap(),
@@ -1504,7 +1515,7 @@ mod tests {
         .unwrap();
         assert_eq!(slices["sheet_source"], "procedural_fallback");
         assert_eq!(
-            slices["athena/modal_glass"]["sheet_source"],
+            slices["obsidian/modal_glass"]["sheet_source"],
             "procedural_fallback"
         );
 
@@ -1513,14 +1524,14 @@ mod tests {
             &store,
             None,
             &json!({
-                "skin": "athena",
+                "skin": "obsidian",
                 "sheet": "cartoon_icons_sheet",
                 "procedural_fallback": true,
             }),
         )
         .expect("procedural cartoon_icons_sheet");
         assert_eq!(icons["ok"], true);
-        assert!(proj.join("art/ui/athena/icon_clover.png").is_file());
+        assert!(proj.join("art/ui/obsidian/icon_clover.png").is_file());
 
         // Verify chatgpt-sourced sheet metadata propagation via existing sheet_path + sheet_source.
         let chatgpt_res = generate_ui_kit(
@@ -1528,9 +1539,9 @@ mod tests {
             &store,
             None,
             &json!({
-                "skin": "athena",
+                "skin": "obsidian",
                 "sheet": "panels_sheet",
-                "sheet_path": "art/ui/sheets/athena_panels_sheet.png",
+                "sheet_path": "art/ui/sheets/obsidian_panels_sheet.png",
                 "sheet_source": "chatgpt",
             }),
         )
@@ -1541,7 +1552,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(slices2["sheet_source"], "chatgpt");
-        assert_eq!(slices2["athena/modal_glass"]["sheet_source"], "chatgpt");
+        assert_eq!(slices2["obsidian/modal_glass"]["sheet_source"], "chatgpt");
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1560,7 +1571,7 @@ mod tests {
     }
 
     #[test]
-    fn athena_svg_sheets_slice_cleanly_with_zero_magenta_leak() {
+    fn obsidian_svg_sheets_slice_cleanly_with_zero_magenta_leak() {
         let dir = crate::config::scratch_root().join(format!("openro-ui-kit-w7-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let proj = dir.join("proj");
@@ -1572,7 +1583,7 @@ mod tests {
             &store,
             None,
             &json!({
-                "skin": "athena",
+                "skin": "obsidian",
                 "sheet": "cartoon_icons_sheet",
                 "procedural_fallback": true,
             }),
@@ -1586,7 +1597,7 @@ mod tests {
             &store,
             None,
             &json!({
-                "skin": "athena",
+                "skin": "obsidian",
                 "sheet": "panels_sheet",
                 "procedural_fallback": true,
             }),
@@ -1600,7 +1611,7 @@ mod tests {
             &store,
             None,
             &json!({
-                "skin": "athena",
+                "skin": "obsidian",
                 "sheet": "anime_faces_sheet",
                 "procedural_fallback": true,
             }),
@@ -1614,7 +1625,7 @@ mod tests {
             &store,
             None,
             &json!({
-                "skin": "athena",
+                "skin": "obsidian",
                 "sheet": "chrome_sheet",
                 "procedural_fallback": true,
             }),
@@ -1624,14 +1635,14 @@ mod tests {
         assert_eq!(chrome["sliced_count"], 8);
 
         for rel in [
-            "art/ui/athena/icon_swords.png",
-            "art/ui/athena/modal_glass.png",
-            "art/ui/athena/title_ribbon.png",
-            "art/ui/athena/close_orb.png",
-            "art/ui/athena/face_hero_determined.png",
-            "art/ui/athena/face_rival_fierce.png",
-            "art/ui/athena/face_merchant_cheerful.png",
-            "art/ui/athena/face_shadow_glow.png",
+            "art/ui/obsidian/icon_swords.png",
+            "art/ui/obsidian/modal_glass.png",
+            "art/ui/obsidian/title_ribbon.png",
+            "art/ui/obsidian/close_orb.png",
+            "art/ui/obsidian/face_hero_determined.png",
+            "art/ui/obsidian/face_rival_fierce.png",
+            "art/ui/obsidian/face_merchant_cheerful.png",
+            "art/ui/obsidian/face_shadow_glow.png",
         ] {
             let png_bytes = std::fs::read(proj.join(rel)).unwrap();
             let (w, h, has_alpha, rgba) =

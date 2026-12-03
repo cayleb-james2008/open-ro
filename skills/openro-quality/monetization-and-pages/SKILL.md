@@ -1,11 +1,11 @@
 ---
-name: hermes-monetization-and-pages
+name: monetization-and-pages
 description: Clean-room obsidian-glass HUD, multi-page Collection/Summon-Store/Battlepass UI flows, configurable MarketplaceService Robux monetization, multi-realm plaza architecture, and articulated R15 character systems. Read before building Roblox action, simulator, or collection hubs.
 ---
 
 # Monetization, Multi-Page Modals & Production Plaza Bar
 
-Read this alongside `polished-hud`, `olympus-craft-bar`, `olympus-studio-pipeline`, and `world-craft-bar` when architecting lobby HUDs, Store/Summon monetization flows, Collection grids, Battlepass/Quest pages, or enclosed hubs.
+Read this alongside `polished-hud`, `roblox-craft-bar`, `studio-pipeline`, and `world-craft-bar` when architecting lobby HUDs, Store/Summon monetization flows, Collection grids, Battlepass/Quest pages, or enclosed hubs.
 
 ## Non-negotiable bar
 
@@ -24,7 +24,7 @@ Read this alongside `polished-hud`, `olympus-craft-bar`, `olympus-studio-pipelin
 - **60s Guided Floor-Beam Onboarding & Safe Hub Flow:**
   - Spawn every new player in the zero-death Safe Hub with a glowing cyan floor guide `Beam` + 4-step top objective pill (`1. Summon Starter Hero -> 2. Equip Unit [H] -> 3. Enter PLAY Portal -> 4. Deploy Hero [1] & Clear Wave 1`), warping into an in-place Stage without dying in the lobby.
 - **PBR World Integration & Authentic R15 Character Rigs:**
-  - Ground SmoothVoxel terrain (`terrain_sculpt`) and focal architectural/hero props (`asset_forge_autoproduce`, `polyhaven_import`, `olympus_world_kit` with PBR `SurfaceAppearance`) with unobstructed `>= 35`-stud spawn sightlines (`scene_graph_audit`).
+  - Ground SmoothVoxel terrain (`terrain_sculpt`) and focal architectural/hero props (`asset_forge_autoproduce`, `polyhaven_import`, `world_kit` with PBR `SurfaceAppearance`) with unobstructed `>= 35`-stud spawn sightlines (`scene_graph_audit`).
   - Build ALL NPCs, heroes, and rivals using authentic **`Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R15)`** rigs fitted with sculpted `.mesh` hair/armor/weapon accessories, painted `Shirt`/`Pants` textures, expressive `anime_faces_sheet` face `Decal`s on `Head`, and subtle pulsing spirit `Highlight`/`ParticleEmitter` auras — STRICTLY ZERO fake hand-stacked `Part` rigs (`UpperTorso`/`LowerTorso` boxes), rigid static plinth statues, or bald mannequins (`WORLD.BALD_MANNEQUIN_NPC`).
 
 ## Anti-goals

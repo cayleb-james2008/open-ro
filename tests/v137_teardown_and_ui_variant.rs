@@ -555,21 +555,21 @@ fn teardown_engine_and_ui_variant_end_to_end_offline() {
     assert!(!default_refs.is_empty() && default_refs.len() <= 3);
     assert!(default_refs[0].starts_with("refs/teardowns/99887766/screenshots/"));
 
-    // 7. v2.00 Olympus skins (athena + iris) + WCAG >= 5.25 + reference-guided UI variant default
+    // 7. v2.01 Studio skins (obsidian + crimson) + WCAG >= 5.25 + reference-guided UI variant default
     assert_eq!(visual_skins().len(), 5);
     assert_eq!(presets_json()["skins"].as_array().unwrap().len(), 5);
-    let athena_skin = find_skin("athena").expect("athena skin");
-    for (mode, tok) in [("dark", &athena_skin.dark), ("light", &athena_skin.light)] {
-        assert!(wcag_contrast_ratio(tok.text, tok.surface) >= 5.25, "athena {mode} text");
-        assert!(wcag_contrast_ratio(tok.text_muted, tok.surface) >= 5.25, "athena {mode} muted");
-        assert!(wcag_contrast_ratio(tok.accent_fg, tok.accent) >= 5.25, "athena {mode} accent");
-        assert!(wcag_contrast_ratio(tok.danger_fg, tok.danger) >= 5.25, "athena {mode} danger");
+    let obsidian_skin = find_skin("obsidian").expect("obsidian skin");
+    for (mode, tok) in [("dark", &obsidian_skin.dark), ("light", &obsidian_skin.light)] {
+        assert!(wcag_contrast_ratio(tok.text, tok.surface) >= 5.25, "obsidian {mode} text");
+        assert!(wcag_contrast_ratio(tok.text_muted, tok.surface) >= 5.25, "obsidian {mode} muted");
+        assert!(wcag_contrast_ratio(tok.accent_fg, tok.accent) >= 5.25, "obsidian {mode} accent");
+        assert!(wcag_contrast_ratio(tok.danger_fg, tok.danger) >= 5.25, "obsidian {mode} danger");
     }
-    let athena_prompt = build_ui_variant_prompt("athena", "panels_sheet", Some("Obsidian Glass"), 1).unwrap();
-    assert!(athena_prompt.contains("Obsidian Glass"));
-    assert!(athena_prompt.contains("ZERO lime-green wireframe borders"));
-    let iris_skin = find_skin("iris").expect("iris skin");
-    for (mode, tok) in [("dark", &iris_skin.dark), ("light", &iris_skin.light)] {
+    let obsidian_prompt = build_ui_variant_prompt("obsidian", "panels_sheet", Some("Obsidian Glass"), 1).unwrap();
+    assert!(obsidian_prompt.contains("Obsidian Glass"));
+    assert!(obsidian_prompt.contains("ZERO lime-green wireframe borders"));
+    let crimson_skin = find_skin("crimson").expect("crimson skin");
+    for (mode, tok) in [("dark", &crimson_skin.dark), ("light", &crimson_skin.light)] {
         assert!(wcag_contrast_ratio(tok.text, tok.surface) >= 5.25, "{mode} text");
         assert!(wcag_contrast_ratio(tok.text_muted, tok.surface) >= 5.25, "{mode} muted");
         assert!(wcag_contrast_ratio(tok.accent_fg, tok.accent) >= 5.25, "{mode} accent");
@@ -577,7 +577,7 @@ fn teardown_engine_and_ui_variant_end_to_end_offline() {
     }
 
     let var_prompt =
-        build_ui_variant_prompt("iris", "panels_sheet", Some("Crimson Arcade"), 2)
+        build_ui_variant_prompt("crimson", "panels_sheet", Some("Crimson Arcade"), 2)
             .unwrap();
     assert!(!var_prompt.contains('\n'));
     assert!(var_prompt.contains("NOT a 1:1 clone"));

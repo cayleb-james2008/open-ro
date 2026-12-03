@@ -1,14 +1,14 @@
-//! OpenRO v2.0.0 ("Olympus Studio Architecture") — Structured 3D Scene Graph Planner & Auditor.
+//! OpenRO v2.0.1 ("Studio Pipeline") — Structured 3D Scene Graph Planner & Auditor.
 //!
 //! Manages `scene/scene_graph.json` (`scene_graph_plan` & `scene_graph_audit`):
-//! - Enforces valid canonical Greek `realm_preset`
+//! - Enforces valid canonical Studio `realm_preset`
 //! - Enforces `hunyuan3d` / `polyhaven` / `blender_session` provenance on `hero_focal_landmark`
 //! - Enforces clear `>= 35`-stud unobstructed spawn sightline from `spawn_origin` to `hero_focal_landmark`
 //! - Enforces zero pairwise AABB overlaps across scene nodes
 //! - Enforces `pbr_required: true` on focal & architectural structures.
 
 use crate::opencloud::safe_rel;
-use crate::terrain::TERRAIN_BIOMES;
+use crate::terrain::{canonical_terrain_biome, TERRAIN_BIOMES};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::Path;
@@ -48,7 +48,8 @@ pub struct SceneGraphDoc {
 }
 
 fn is_valid_realm_preset(s: &str) -> bool {
-    TERRAIN_BIOMES.contains(&s)
+    let canon = canonical_terrain_biome(s);
+    TERRAIN_BIOMES.contains(&canon.as_str())
 }
 
 fn is_hero_provenance(prov: &str) -> bool {
@@ -61,7 +62,7 @@ fn is_hero_provenance(prov: &str) -> bool {
 fn is_allowed_provenance(prov: &str) -> bool {
     matches!(
         prov.trim().to_ascii_lowercase().as_str(),
-        "hunyuan3d" | "polyhaven" | "blender_session" | "olympus_kit"
+        "hunyuan3d" | "polyhaven" | "blender_session" | "world_kit" | "olympus_kit"
     )
 }
 
@@ -117,16 +118,17 @@ fn aabb_overlap(a: &SceneNode, b: &SceneNode) -> Option<[f64; 3]> {
     Some(ov)
 }
 
-/// Default clean-room structured scene graph for any Greek realm preset.
+/// Default clean-room structured scene graph for any Studio realm preset.
 pub fn default_scene_graph(realm_preset: &str) -> SceneGraphDoc {
-    let preset = if is_valid_realm_preset(realm_preset) {
-        realm_preset
+    let normalized = canonical_terrain_biome(realm_preset);
+    let preset = if TERRAIN_BIOMES.contains(&normalized.as_str()) {
+        normalized
     } else {
-        "olympus"
+        "sanctuary".to_string()
     };
     SceneGraphDoc {
         schema: "openro.scene_graph.v1".to_string(),
-        realm_preset: preset.to_string(),
+        realm_preset: preset,
         spawn_origin: [0.0, 4.0, 28.0],
         spawn_look_dir: [0.0, 0.0, -1.0],
         hero_focal_landmark: "hero_sanctum_monument".to_string(),
@@ -143,7 +145,7 @@ pub fn default_scene_graph(realm_preset: &str) -> SceneGraphDoc {
             SceneNode {
                 id: "west_artisan_hall".to_string(),
                 kind: "architecture".to_string(),
-                provenance: "olympus_kit".to_string(),
+                provenance: "world_kit".to_string(),
                 position: [-34.0, 7.5, -8.0],
                 size: [14.0, 15.0, 12.0],
                 pbr_required: true,
@@ -170,7 +172,7 @@ pub fn default_scene_graph(realm_preset: &str) -> SceneGraphDoc {
             SceneNode {
                 id: "west_grove_foliage".to_string(),
                 kind: "foliage".to_string(),
-                provenance: "olympus_kit".to_string(),
+                provenance: "world_kit".to_string(),
                 position: [-38.0, 5.0, 18.0],
                 size: [10.0, 10.0, 10.0],
                 pbr_required: true,
@@ -179,7 +181,7 @@ pub fn default_scene_graph(realm_preset: &str) -> SceneGraphDoc {
             SceneNode {
                 id: "east_grove_foliage".to_string(),
                 kind: "foliage".to_string(),
-                provenance: "olympus_kit".to_string(),
+                provenance: "world_kit".to_string(),
                 position: [38.0, 5.0, 18.0],
                 size: [10.0, 10.0, 10.0],
                 pbr_required: true,
@@ -194,13 +196,13 @@ pub fn audit_scene_graph_doc(doc: &SceneGraphDoc) -> Value {
     let mut fail_codes: Vec<&'static str> = Vec::new();
     let mut findings: Vec<Value> = Vec::new();
 
-    if !is_valid_realm_preset(&doc.realm_preset) {
-        fail_codes.push("SCENE.INVALID_REALM_PRESET");
-        findings.push(json!({
-            "code": "SCENE.INVALID_REALM_PRESET",
-            "message": format!("realm_preset '{}' is not a valid Greek biome preset", doc.realm_preset),
-        }));
-    }
+        if !is_valid_realm_preset(&doc.realm_preset) {
+            fail_codes.push("SCENE.INVALID_REALM_PRESET");
+            findings.push(json!({
+                "code": "SCENE.INVALID_REALM_PRESET",
+                "message": format!("realm_preset '{}' is not a valid Studio biome preset", doc.realm_preset),
+            }));
+        }
 
     if doc.nodes.is_empty() {
         fail_codes.push("SCENE.EMPTY");
@@ -320,10 +322,10 @@ pub fn scene_graph_plan(project_dir: &Path, args: &Value) -> Result<Value, Strin
         .or_else(|| args.get("preset"))
         .or_else(|| args.get("theme"))
         .and_then(Value::as_str)
-        .map(|s| s.trim().to_ascii_lowercase())
+        .map(canonical_terrain_biome)
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "olympus".to_string());
-    if !is_valid_realm_preset(&preset_raw) {
+        .unwrap_or_else(|| "sanctuary".to_string());
+    if !TERRAIN_BIOMES.contains(&preset_raw.as_str()) {
         return Err(format!(
             "invalid realm_preset '{preset_raw}' (supported: {})",
             TERRAIN_BIOMES.join(", ")
@@ -409,7 +411,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
 
-        let planned = scene_graph_plan(&root, &json!({ "realm_preset": "aegean" })).unwrap();
+        let planned = scene_graph_plan(&root, &json!({ "realm_preset": "harbor" })).unwrap();
         assert_eq!(planned["audit"]["passed"], json!(true), "{planned}");
         assert!(root.join(SCENE_GRAPH_REL).is_file());
 
@@ -418,12 +420,12 @@ mod tests {
         assert!(audited["sightline_distance"].as_f64().unwrap() >= 35.0);
 
         // Planted blocker in spawn sightline + overlap + weak provenance
-        let mut bad = default_scene_graph("olympus");
-        bad.nodes[0].provenance = "olympus_kit".to_string();
+        let mut bad = default_scene_graph("sanctuary");
+        bad.nodes[0].provenance = "world_kit".to_string();
         bad.nodes.push(SceneNode {
             id: "blocker_wall".to_string(),
             kind: "architecture".to_string(),
-            provenance: "olympus_kit".to_string(),
+            provenance: "world_kit".to_string(),
             position: [0.0, 8.0, 6.0],
             size: [14.0, 16.0, 4.0],
             pbr_required: true,

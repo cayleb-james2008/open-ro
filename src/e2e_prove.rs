@@ -1,11 +1,11 @@
-//! OpenRO v2.0.0 ("Olympus Studio Architecture") Fail-Closed Kalos E2E Game Proof Engine.
+//! OpenRO v2.0.1 ("Studio Pipeline") Fail-Closed Visual Craft & E2E Game Proof Engine.
 //!
 //! Combines:
 //! - `luau_for_world_craft_audit`: live Workspace & Lighting density/quality + 6 anti-primitive gates
-//! - `audit_screenshot_pixels`: pure-Rust exposure/glare/void/contrast & Kalos style benchmark
+//! - `audit_screenshot_pixels`: pure-Rust exposure/glare/void/contrast & Studio style benchmark
 //! - `luau_for_functional_e2e_journey`: live Play Solo locomotion, prompts, gameplay delta,
 //!   companion MeshPart check, statefulness, and console/asset error check
-//! - 8-axis Kalos Critic (`kalos_score`, `kalos_grade`, `kalos_critic`, `kalos_bounces`)
+//! - 8-axis Visual Critic (`craft_score`, `craft_grade`, `visual_critic`, `critic_bounces`)
 //! - `run_e2e_prove`: orchestrates live Play Solo proof and saves
 //!   `build/reports/e2e-prove-latest.{json,html}` + `build/reports/e2e-prove-previews/*.jpg`.
 
@@ -84,7 +84,7 @@ fn compute_image_stats(bytes: &[u8]) -> Result<ImageStats, String> {
     })
 }
 
-fn kalos_baseline_stats(reference_paths: &[&Path]) -> (f64, f64, f64, usize) {
+fn craft_baseline_stats(reference_paths: &[&Path]) -> (f64, f64, f64, usize) {
     let mut refs = Vec::new();
     for p in reference_paths {
         if let Ok(bytes) = std::fs::read(p) {
@@ -94,7 +94,7 @@ fn kalos_baseline_stats(reference_paths: &[&Path]) -> (f64, f64, f64, usize) {
         }
     }
     if refs.is_empty() {
-        // Empirical Kalos balanced AA exposure/contrast/saturation baseline
+        // Empirical Studio balanced AA exposure/contrast/saturation baseline
         return (120.77, 50.42, 0.457, 0);
     }
     let m = refs.len() as f64;
@@ -104,16 +104,16 @@ fn kalos_baseline_stats(reference_paths: &[&Path]) -> (f64, f64, f64, usize) {
     (luma, std, sat, refs.len())
 }
 
-/// Pure-Rust screenshot pixel exposure, void, contrast, and Kalos visual benchmark audit.
+/// Pure-Rust screenshot pixel exposure, void, contrast, and Studio visual benchmark audit.
 pub fn audit_screenshot_pixels(png_bytes: &[u8], reference_paths: &[&Path]) -> Result<Value, String> {
     let st = compute_image_stats(png_bytes)?;
-    let (ref_luma, ref_std, ref_sat, ref_count) = kalos_baseline_stats(reference_paths);
+    let (ref_luma, ref_std, ref_sat, ref_count) = craft_baseline_stats(reference_paths);
 
     let dl = (st.luma_mean - ref_luma).abs() / 128.0;
     let ds = (st.luma_stddev - ref_std).abs() / 64.0;
     let dsat = (st.sat_mean - ref_sat).abs() / 0.5;
     let style_distance = (dl * 0.45 + ds * 0.25 + dsat * 0.30).clamp(0.0, 2.0);
-    let kalos_pixel_score = (100.0 * (1.0 - (style_distance * 0.65).min(1.0))).round();
+    let craft_pixel_score = (100.0 * (1.0 - (style_distance * 0.65).min(1.0))).round();
 
     let mut fail_codes: Vec<&'static str> = Vec::new();
     let mut reasons: Vec<String> = Vec::new();
@@ -161,9 +161,9 @@ pub fn audit_screenshot_pixels(png_bytes: &[u8], reference_paths: &[&Path]) -> R
         "luma_mean": round2(st.luma_mean),
         "luma_stddev": round2(st.luma_stddev),
         "sat_mean": (st.sat_mean * 1000.0).round() / 1000.0,
-        "kalos_pixel_score": kalos_pixel_score,
-        "kalos_style_distance": (style_distance * 1000.0).round() / 1000.0,
-        "kalos_refs_used": ref_count,
+        "craft_pixel_score": craft_pixel_score,
+        "craft_style_distance": (style_distance * 1000.0).round() / 1000.0,
+        "craft_refs_used": ref_count,
     }))
 }
 
@@ -747,7 +747,7 @@ return "OPENRO_V011:" .. HttpService:JSONEncode({ ok = false, error = tostring(r
 "#
 }
 
-/// Route fail codes directly to owning Olympus studio departments for targeted bounce loops.
+/// Route fail codes directly to owning Studio departments for targeted bounce loops.
 pub fn map_fail_codes_to_bounces(fail_codes: &[String]) -> Vec<Value> {
     let mut bounces: Vec<Value> = Vec::new();
     let mut seen: Vec<(&'static str, String)> = Vec::new();
@@ -785,8 +785,8 @@ pub fn map_fail_codes_to_bounces(fail_codes: &[String]) -> Vec<Value> {
     bounces
 }
 
-/// Deterministic 8-axis Kalos Studio craft rubric (`0..=100`, grade `S|A|B|C|F`).
-pub fn evaluate_kalos_critic(
+/// Deterministic 8-axis Studio craft rubric (`0..=100`, grade `S|A|B|C|F`).
+pub fn evaluate_visual_critic(
     ui_craft: &Value,
     world_craft: &Value,
     pixel_audits: &[Value],
@@ -826,7 +826,7 @@ pub fn evaluate_kalos_critic(
     } else {
         pixel_audits
             .iter()
-            .filter_map(|p| p.get("kalos_pixel_score").and_then(Value::as_f64))
+            .filter_map(|p| p.get("craft_pixel_score").and_then(Value::as_f64))
             .sum::<f64>()
             / pixel_audits.len() as f64
     };
@@ -872,7 +872,7 @@ pub fn evaluate_kalos_critic(
 
     let mut final_score = det_mean;
     if let Some(vlm) = vlm_critic {
-        if let Some(vlm_s) = vlm.get("kalos_score").and_then(Value::as_f64) {
+        if let Some(vlm_s) = vlm.get("craft_score").and_then(Value::as_f64) {
             final_score = det_mean * 0.55 + vlm_s.clamp(0.0, 100.0) * 0.45;
         } else if let Some(s10) = vlm.get("score_10").and_then(Value::as_f64) {
             final_score = det_mean * 0.55 + (s10.clamp(0.0, 10.0) * 10.0) * 0.45;
@@ -904,9 +904,9 @@ pub fn evaluate_kalos_critic(
     };
 
     json!({
-        "rubric": "kalos_8axis_v1",
-        "kalos_score": rounded,
-        "kalos_grade": grade,
+        "rubric": "studio_craft_8axis_v1",
+        "craft_score": rounded,
+        "craft_grade": grade,
         "axes": {
             "geometry_fidelity": geometry_fidelity.round(),
             "terrain_richness": terrain_richness.round(),
@@ -922,7 +922,7 @@ pub fn evaluate_kalos_critic(
 }
 
 /// Pure aggregator combining UI craft, World craft, Pixel audit, Functional journey,
-/// and 8-axis Kalos Critic + targeted department bounces into one fail-closed E2E verdict.
+/// and 8-axis Visual Critic + targeted department bounces into one fail-closed E2E verdict.
 pub fn evaluate_e2e_prove_bundle(
     r: &ProjectRef,
     ui_craft: &Value,
@@ -986,10 +986,10 @@ pub fn evaluate_e2e_prove_bundle(
     }
 
     let passed = fail_codes.is_empty();
-    let kalos_critic = evaluate_kalos_critic(ui_craft, world_craft, pixel_audits, journey, &fail_codes, None);
-    let kalos_score = kalos_critic["kalos_score"].as_u64().unwrap_or(0);
-    let kalos_grade = kalos_critic["kalos_grade"].as_str().unwrap_or("F");
-    let kalos_bounces = map_fail_codes_to_bounces(&fail_codes);
+    let visual_critic = evaluate_visual_critic(ui_craft, world_craft, pixel_audits, journey, &fail_codes, None);
+    let craft_score = visual_critic["craft_score"].as_u64().unwrap_or(0);
+    let craft_grade = visual_critic["craft_grade"].as_str().unwrap_or("F");
+    let critic_bounces = map_fail_codes_to_bounces(&fail_codes);
 
     json!({
         "schema": "openro.e2e_prove.v2",
@@ -998,10 +998,10 @@ pub fn evaluate_e2e_prove_bundle(
         "passed": passed,
         "status": if passed { "PASS" } else { "FAIL" },
         "fail_codes": fail_codes,
-        "kalos_score": kalos_score,
-        "kalos_grade": kalos_grade,
-        "kalos_critic": kalos_critic,
-        "kalos_bounces": kalos_bounces,
+        "craft_score": craft_score,
+        "craft_grade": craft_grade,
+        "visual_critic": visual_critic,
+        "critic_bounces": critic_bounces,
         "ui_craft": ui_craft,
         "world_craft": world_craft,
         "pixel_audits": pixel_audits,
@@ -1330,7 +1330,7 @@ pub fn run_e2e_prove(shared: &Shared, r: &ProjectRef, body: &Value) -> Result<Va
             .filter_map(|p| p.get("path").and_then(Value::as_str))
             .filter_map(|rel| safe_rel(&r.dir, rel).ok())
             .collect();
-        if let Some(vlm) = crate::teamwork::run_kalos_vlm_critic(shared, r, &preview_abs, &reference_abs) {
+        if let Some(vlm) = crate::teamwork::run_visual_critic(shared, r, &preview_abs, &reference_abs) {
             if let Some(m) = visual_compare_meta.as_object_mut() {
                 m.insert("vlm_ran".to_string(), json!(true));
                 m.insert("vlm_passed".to_string(), vlm["passed"].clone());
@@ -1351,7 +1351,7 @@ pub fn run_e2e_prove(shared: &Shared, r: &ProjectRef, body: &Value) -> Result<Va
                     }
                 }
             }
-            let kalos_critic = evaluate_kalos_critic(
+            let visual_critic = evaluate_visual_critic(
                 &ui_craft,
                 &world_craft,
                 &pixel_audits,
@@ -1359,16 +1359,16 @@ pub fn run_e2e_prove(shared: &Shared, r: &ProjectRef, body: &Value) -> Result<Va
                 &fail_codes_vec,
                 Some(&vlm),
             );
-            let kalos_bounces = map_fail_codes_to_bounces(&fail_codes_vec);
+            let critic_bounces = map_fail_codes_to_bounces(&fail_codes_vec);
             let overall_passed = fail_codes_vec.is_empty();
             if let Some(obj) = report.as_object_mut() {
                 obj.insert("passed".to_string(), json!(overall_passed));
                 obj.insert("status".to_string(), json!(if overall_passed { "PASS" } else { "FAIL" }));
                 obj.insert("fail_codes".to_string(), json!(fail_codes_vec));
-                obj.insert("kalos_score".to_string(), kalos_critic["kalos_score"].clone());
-                obj.insert("kalos_grade".to_string(), kalos_critic["kalos_grade"].clone());
-                obj.insert("kalos_critic".to_string(), kalos_critic);
-                obj.insert("kalos_bounces".to_string(), json!(kalos_bounces));
+                obj.insert("craft_score".to_string(), visual_critic["craft_score"].clone());
+                obj.insert("craft_grade".to_string(), visual_critic["craft_grade"].clone());
+                obj.insert("visual_critic".to_string(), visual_critic);
+                obj.insert("critic_bounces".to_string(), json!(critic_bounces));
             }
         }
     }

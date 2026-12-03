@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fmt;
 
-pub const DEFAULT_PACK_ID: &str = "kalos-prime";
+pub const DEFAULT_PACK_ID: &str = "studio-default";
 pub const SELECTABLE_AXES: [&str; 5] = ["ui", "ux", "animation", "model3d", "map"];
 pub const ALL_AXES: [&str; 7] = [
     "ui",
@@ -27,11 +27,11 @@ pub const ALL_AXES: [&str; 7] = [
 ];
 pub const RESOLVER_VERSION: &str = "openro-taste-packs/1.0.0";
 
-const KALOS_PRIME_PACK_JSON: &str = include_str!("../taste-packs/kalos-prime/pack.json");
-const EMBEDDED_PACKS: [(&str, &str); 1] = [(DEFAULT_PACK_ID, KALOS_PRIME_PACK_JSON)];
+const STUDIO_DEFAULT_PACK_JSON: &str = include_str!("../taste-packs/studio-default/pack.json");
+const EMBEDDED_PACKS: [(&str, &str); 1] = [(DEFAULT_PACK_ID, STUDIO_DEFAULT_PACK_JSON)];
 
 fn canonical_pack_id(id: &str) -> &str {
-    if id.eq_ignore_ascii_case("arcade-punch") {
+    if id.eq_ignore_ascii_case("arcade-punch") || id.eq_ignore_ascii_case("kalos-prime") {
         DEFAULT_PACK_ID
     } else {
         id

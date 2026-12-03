@@ -1011,11 +1011,18 @@ pub fn fill_must_not_touch(briefs: &mut [OwnershipBrief]) {
     }
 }
 
-/// Infer canonical Greek backend realm preset (`olympus|aegean|helios|tartarus|arcadia|aether`)
+/// Infer canonical Studio biome realm preset (`sanctuary|harbor|metro|citadel|valley|skyisland`)
 /// for a project goal (user-facing titles stay natural English in world_kit / UI).
 pub fn infer_realm_preset(goal: &str) -> &'static str {
     let low = goal.to_ascii_lowercase();
-    if low.contains("tartarus")
+    if low.contains("skyisland")
+        || low.contains("sky")
+        || low.contains("cloud")
+        || low.contains("celestial")
+        || low.contains("floating")
+    {
+        "skyisland"
+    } else if low.contains("citadel")
         || low.contains("vault")
         || low.contains("raid")
         || low.contains("heist")
@@ -1024,17 +1031,16 @@ pub fn infer_realm_preset(goal: &str) -> &'static str {
         || low.contains("dungeon")
         || low.contains("shadow")
     {
-        "tartarus"
-    } else if low.contains("aegean")
+        "citadel"
+    } else if low.contains("harbor")
         || low.contains("corsair")
         || low.contains("pirate")
-        || low.contains("harbor")
         || low.contains("coastal")
         || low.contains("cove")
         || low.contains("galleon")
     {
-        "aegean"
-    } else if low.contains("helios")
+        "harbor"
+    } else if low.contains("metro")
         || low.contains("neon")
         || low.contains("cyber")
         || low.contains("twilight")
@@ -1042,25 +1048,16 @@ pub fn infer_realm_preset(goal: &str) -> &'static str {
         || low.contains("city")
         || low.contains("sunset")
     {
-        "helios"
-    } else if low.contains("arcadia")
+        "metro"
+    } else if low.contains("valley")
         || low.contains("highland")
-        || low.contains("valley")
         || low.contains("forest")
         || low.contains("meadow")
         || low.contains("ruins")
     {
-        "arcadia"
-    } else if low.contains("aether")
-        || low.contains("sky")
-        || low.contains("cloud")
-        || low.contains("citadel")
-        || low.contains("celestial")
-        || low.contains("floating")
-    {
-        "aether"
+        "valley"
     } else {
-        "olympus"
+        "sanctuary"
     }
 }
 
@@ -1947,7 +1944,7 @@ mod v151_activity_tests {
     }
 
     #[test]
-    fn wave_defense_intake_and_olympus_phased_briefs() {
+    fn wave_defense_intake_and_studio_phased_briefs() {
         let prompt = "Build a stylized tower defense game with hero summons and traits";
         assert!(is_tower_defense_prompt(prompt));
         assert_eq!(classify_size(prompt), TaskSize::FullStudio);

@@ -838,7 +838,7 @@ fn swarm_intake_and_quality_skills_enforce_v154_hardening_standards() {
     assert!(plan.briefs[2].done_criteria.contains("Shared/UiKit.luau"));
 
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("skills/openro-quality");
-    let craft = std::fs::read_to_string(root.join("olympus-craft-bar/SKILL.md")).unwrap();
+    let craft = std::fs::read_to_string(root.join("roblox-craft-bar/SKILL.md")).unwrap();
     assert!(craft.contains("CreateHumanoidModelFromDescription"));
     assert!(!craft.to_ascii_lowercase().contains("anime crusaders"));
 
@@ -850,9 +850,9 @@ fn swarm_intake_and_quality_skills_enforce_v154_hardening_standards() {
     assert!(sim.contains("CreateHumanoidModelFromDescription"));
     assert!(sim.contains("Safe Lobby Hub"));
 
-    let hermes = std::fs::read_to_string(root.join("hermes-monetization-and-pages/SKILL.md")).unwrap();
-    assert!(hermes.contains("ProcessReceipt"));
-    assert!(hermes.contains("ModalManager"));
+    let monetization = std::fs::read_to_string(root.join("monetization-and-pages/SKILL.md")).unwrap();
+    assert!(monetization.contains("ProcessReceipt"));
+    assert!(monetization.contains("ModalManager"));
 
     let world = std::fs::read_to_string(root.join("world-craft-bar/SKILL.md")).unwrap();
     assert!(world.contains("WorldPlacement.SnapToGround"));

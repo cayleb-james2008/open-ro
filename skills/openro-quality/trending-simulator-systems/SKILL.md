@@ -5,7 +5,7 @@ description: Production architecture bar for front-page 10k-100k CCU Roblox simu
 
 # Trending Simulator Production Systems Bar (Clean-Room)
 
-Read this alongside `hermes-monetization-and-pages`, `olympus-craft-bar`, `world-craft-bar`, and `polished-hud` before designing or writing server/client Luau modules for any simulator, clicker, pet/unit hatcher, RNG collector, or multi-zone progression game.
+Read this alongside `monetization-and-pages`, `roblox-craft-bar`, `world-craft-bar`, and `polished-hud` before designing or writing server/client Luau modules for any simulator, clicker, pet/unit hatcher, RNG collector, or multi-zone progression game.
 
 ## Non-negotiable bar
 

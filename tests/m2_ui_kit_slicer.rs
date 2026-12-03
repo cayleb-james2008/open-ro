@@ -185,11 +185,11 @@ fn ui_craft_rules_skins_topologies_and_originality_prompts() {
     let skins = visual_skins();
     let skin_ids: Vec<&str> = skins.iter().map(|s| s.id).collect();
     for expected in [
-        "athena",
-        "apollo",
-        "iris",
-        "hephaestus",
-        "nyx",
+        "obsidian",
+        "daylight",
+        "crimson",
+        "steel",
+        "minimal",
     ] {
         assert!(skin_ids.contains(&expected), "missing skin {expected}");
     }
@@ -293,7 +293,7 @@ fn procedural_sheet_slicer_alpha_cutout_slice_center_and_codegen() {
         &store,
         None,
         &json!({
-            "skin": "athena",
+            "skin": "obsidian",
             "sheet": "chrome_sheet",
             "procedural_fallback": true,
         }),
@@ -303,7 +303,7 @@ fn procedural_sheet_slicer_alpha_cutout_slice_center_and_codegen() {
     let sliced = chrome_res["sliced"].as_array().unwrap();
     assert!(sliced.len() >= 8, "expected >=8 sliced chrome items, got {}", sliced.len());
 
-    let modal_panel_rel = "art/ui/athena/modal_panel.png";
+    let modal_panel_rel = "art/ui/obsidian/modal_panel.png";
     let modal_panel_abs = proj.join(modal_panel_rel);
     assert!(modal_panel_abs.is_file(), "missing {modal_panel_rel}");
     let (w, h, corner_alpha, center_alpha) = inspect_png_alpha(&modal_panel_abs);
@@ -315,7 +315,7 @@ fn procedural_sheet_slicer_alpha_cutout_slice_center_and_codegen() {
     let slices_raw: Value =
         serde_json::from_str(&std::fs::read_to_string(proj.join("art/ui/slices.json")).unwrap())
             .unwrap();
-    let mp_slice = slices_raw["athena/modal_panel"]["slice"]
+    let mp_slice = slices_raw["obsidian/modal_panel"]["slice"]
         .as_array()
         .unwrap();
     let l = mp_slice[0].as_i64().unwrap();
@@ -331,7 +331,7 @@ fn procedural_sheet_slicer_alpha_cutout_slice_center_and_codegen() {
         &store,
         None,
         &json!({
-            "skin": "apollo",
+            "skin": "daylight",
             "sheet": "rarity_frames_sheet",
             "procedural_fallback": true,
         }),
@@ -339,7 +339,7 @@ fn procedural_sheet_slicer_alpha_cutout_slice_center_and_codegen() {
     .unwrap();
     assert_eq!(frames_res["ok"], true);
     assert_eq!(frames_res["sliced"].as_array().unwrap().len(), 7);
-    let mythic_abs = proj.join("art/ui/apollo/frame_mythic.png");
+    let mythic_abs = proj.join("art/ui/daylight/frame_mythic.png");
     let (_, _, f_corner_a, f_center_a) = inspect_png_alpha(&mythic_abs);
     assert_eq!(f_corner_a, 0, "rarity frame corner must be transparent");
     assert_eq!(f_center_a, 0, "rarity frame center cutout MUST be transparent");
@@ -350,7 +350,7 @@ fn procedural_sheet_slicer_alpha_cutout_slice_center_and_codegen() {
         &store,
         None,
         &json!({
-            "skin": "hephaestus",
+            "skin": "steel",
             "sheet": "icons_sheet",
             "procedural_fallback": true,
         }),
@@ -364,7 +364,7 @@ fn procedural_sheet_slicer_alpha_cutout_slice_center_and_codegen() {
         proj.join("assets.lock.json"),
         json!({
             "assets": {
-                "art/ui/athena/modal_panel.png": {
+                "art/ui/obsidian/modal_panel.png": {
                     "state": "locked",
                     "assetId": "900112233",
                     "imageAssetId": "900112233"
@@ -378,7 +378,7 @@ fn procedural_sheet_slicer_alpha_cutout_slice_center_and_codegen() {
     assert_eq!(cg["ok"], true);
     let luau = std::fs::read_to_string(proj.join("src/shared/AssetIds.luau")).unwrap();
     assert!(luau.contains("AssetIds.slices = {"), "{luau}");
-    assert!(luau.contains("athena/modal_panel"), "{luau}");
+    assert!(luau.contains("obsidian/modal_panel"), "{luau}");
     assert!(luau.contains("rbxassetid://900112233"), "{luau}");
     assert!(luau.contains("Rect.new("), "{luau}");
     check_stylua(&proj, &luau);
@@ -391,8 +391,8 @@ fn procedural_sheet_slicer_alpha_cutout_slice_center_and_codegen() {
     let reslice = slice_ui_sheet(
         &proj,
         &json!({
-            "input": "art/ui/sheets/athena_chrome_sheet.png",
-            "skin": "athena",
+            "input": "art/ui/sheets/obsidian_chrome_sheet.png",
+            "skin": "obsidian",
             "sheet": "chrome_sheet",
         }),
     )
@@ -418,11 +418,11 @@ fn mixable_layouts_pass_three_viewports_and_compile_luau_slice_blur_stroke() {
         "compact-mobile-split",
     ] {
         for skin in [
-            "athena",
-            "apollo",
-            "iris",
-            "hephaestus",
-            "nyx",
+            "obsidian",
+            "daylight",
+            "crimson",
+            "steel",
+            "minimal",
         ] {
             for mode in ["dark", "light"] {
                 let doc = ui_kit_screen_doc(layout, skin, Some(mode), None).unwrap();
@@ -437,7 +437,7 @@ fn mixable_layouts_pass_three_viewports_and_compile_luau_slice_blur_stroke() {
     }
 
     // Verify ScaleType=Slice, SliceCenter, UIStroke, and modal_blur Luau compilation
-    let mut modal_doc = ui_kit_screen_doc("skybridge-crest", "athena", Some("dark"), None).unwrap();
+    let mut modal_doc = ui_kit_screen_doc("skybridge-crest", "obsidian", Some("dark"), None).unwrap();
     modal_doc.modal_blur = true;
     let luau = compile_screen_to_luau("skybridge-modal", &modal_doc).unwrap();
     assert!(luau.contains("Enum.ScaleType.Slice"), "{luau}");
@@ -531,14 +531,14 @@ fn external_ui_gen_adapters_and_http_routes() {
         &format!("/api/projects/{proj_id}/ui-kit/generate"),
         Some(&json!({
             "layout": "perimeter-command",
-            "skin": "iris",
+            "skin": "crimson",
             "sheet": "chrome_sheet",
             "procedural_fallback": true,
         })),
     );
     assert_eq!(st_gen, 200, "project ui-kit generate failed: {gen_res}");
     assert_eq!(gen_res["ok"], true);
-    assert!(proj.join("art/ui/iris/modal_panel.png").is_file());
+    assert!(proj.join("art/ui/crimson/modal_panel.png").is_file());
 
     let (st_studio, studio_res) = http_req(
         port,
@@ -546,7 +546,7 @@ fn external_ui_gen_adapters_and_http_routes() {
         "/api/studio/ui-kit/generate",
         Some(&json!({
             "layout": "compact-mobile-split",
-            "skin": "nyx",
+            "skin": "minimal",
             "sheet": "icons_sheet",
             "procedural_fallback": true,
         })),
@@ -572,7 +572,7 @@ fn external_ui_gen_adapters_and_http_routes() {
         "",
         &json!({
             "layout": "perimeter-command",
-            "skin": "athena",
+            "skin": "obsidian",
             "sheet": "panels_sheet",
             "procedural_fallback": true,
         }),
@@ -582,7 +582,7 @@ fn external_ui_gen_adapters_and_http_routes() {
         openro_rs::opencloud::Reply::Json(code, val) => {
             assert_eq!(code, 200, "unexpected opencloud ui-kit error: {val}");
             assert_eq!(val["ok"], true);
-            assert_eq!(val["skin"], "athena");
+            assert_eq!(val["skin"], "obsidian");
         }
         _ => panic!("unexpected non-JSON reply from opencloud::route"),
     }

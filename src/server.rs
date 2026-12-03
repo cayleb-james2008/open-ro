@@ -7693,6 +7693,7 @@ fn try_route_project_e2e(
 /// - `POST /api/projects/:id/e2e-prove`
 /// - `POST /api/projects/:id/world-kit/generate`
 /// - `POST /api/projects/:id/anime-face/generate`
+/// - `POST /api/projects/:id/characters/compile-local`
 fn try_route_project_v156_prove_and_kit(
     stream: &mut TcpStream,
     shared: &Shared,
@@ -7709,6 +7710,8 @@ fn try_route_project_v156_prove_and_kit(
         (segs[0], "world-kit")
     } else if segs.len() == 3 && segs[1] == "anime-face" && segs[2] == "generate" {
         (segs[0], "anime-face")
+    } else if segs.len() == 3 && segs[1] == "characters" && segs[2] == "compile-local" {
+        (segs[0], "characters-compile-local")
     } else if segs.len() == 3 && segs[1] == "terrain" && segs[2] == "sculpt" {
         (segs[0], "terrain-sculpt")
     } else if segs.len() == 3 && segs[1] == "scene-graph" && segs[2] == "plan" {
@@ -7758,6 +7761,12 @@ fn try_route_project_v156_prove_and_kit(
             Ok(v) => respond_json(stream, "200 OK", &v),
             Err(e) => respond_err(stream, "400 Bad Request", &e),
         },
+        "characters-compile-local" => {
+            match crate::world_kit::custom_characters_compile(&proj_ref.dir, &body) {
+                Ok(v) => respond_json(stream, "200 OK", &v),
+                Err(e) => respond_err(stream, "400 Bad Request", &e),
+            }
+        }
         "terrain-sculpt" => match crate::terrain::terrain_sculpt(&proj_ref.dir, &body) {
             Ok(v) => respond_json(stream, "200 OK", &v),
             Err(e) => respond_err(stream, "400 Bad Request", &e),
@@ -12359,18 +12368,18 @@ fn ensure_game_spec_and_contract(
                 "world-craft-bar",
                 "hero-forge-quality",
                 "polished-hud",
-                "olympus-craft-bar",
-                "hermes-monetization-and-pages",
-                "olympus-studio-pipeline"
+                "roblox-craft-bar",
+                "monetization-and-pages",
+                "studio-pipeline"
             ])
         } else {
             json!([
                 "world-craft-bar",
                 "hero-forge-quality",
                 "polished-hud",
-                "olympus-craft-bar",
-                "hermes-monetization-and-pages",
-                "olympus-studio-pipeline"
+                "roblox-craft-bar",
+                "monetization-and-pages",
+                "studio-pipeline"
             ])
         };
         let spec = json!({
@@ -12405,8 +12414,8 @@ fn ensure_game_spec_and_contract(
                         "verify_hint": "terrain_sculpt, scene_graph_audit, world-craft-bar, hero-forge-quality, project_scene_get, studio_verify_device (zero lollipop trees, zero flat slabs, >=35 stud sightline)"
                     },
                     {
-                        "id": "F4_kalos_hud_and_multi_page_modals",
-                        "title": "Kalos obsidian-glass HUD (ViewportFrame pet cards, Auto-Farm/Auto-Hatch toggles, bottom currency counters, left rail) + multi-page Hatch/Bag/Index/Zones/Rebirth/Store modals at 1920x1080 & 844x390",
+                        "id": "F4_studio_hud_and_multi_page_modals",
+                        "title": "Obsidian-glass HUD (ViewportFrame pet cards, Auto-Farm/Auto-Hatch toggles, bottom currency counters, left rail) + multi-page Hatch/Bag/Index/Zones/Rebirth/Store modals at 1920x1080 & 844x390",
                         "verify_hint": "studio_verify_ui_craft, studio_verify_device (1920x1080 & 844x390), visual_critique"
                     },
                     {
@@ -12416,8 +12425,8 @@ fn ensure_game_spec_and_contract(
                     },
                     {
                         "id": "F6_live_studio_qa_and_hygiene",
-                        "title": "Audio BGM/SFX integration, live Studio playtest, publish_guard clean, and 5-part verifier sweep + side-by-side Kalos E2E critique pass",
-                        "verify_hint": "project_playtest + studio_verify_audio + publish_guard + e2e_prove_game (kalos_score, 0 anti-primitive fail_codes) + verifier_sweep_gate (5/5) + visual_critique passed=true score_10>=7"
+                        "title": "Audio BGM/SFX integration, live Studio playtest, publish_guard clean, and 5-part verifier sweep + side-by-side Visual Critic E2E pass",
+                        "verify_hint": "project_playtest + studio_verify_audio + publish_guard + e2e_prove_game (craft_score, 0 anti-primitive fail_codes) + verifier_sweep_gate (5/5) + visual_critique passed=true score_10>=7"
                     }
                 ]
             })
@@ -12441,8 +12450,8 @@ fn ensure_game_spec_and_contract(
                     },
                     {
                         "id": "F4_live_studio_qa_and_hygiene",
-                        "title": "Live Studio playtest, publish_guard, monetization_audit, and side-by-side Kalos E2E critique pass",
-                        "verify_hint": "verifier_sweep_gate (5/5) + e2e_prove_game (kalos_score, 0 fail_codes) + visual_critique passed=true score_10>=7"
+                        "title": "Live Studio playtest, publish_guard, monetization_audit, and side-by-side Visual Critic E2E pass",
+                        "verify_hint": "verifier_sweep_gate (5/5) + e2e_prove_game (craft_score, 0 fail_codes) + visual_critique passed=true score_10>=7"
                     }
                 ]
             })
@@ -12472,23 +12481,23 @@ fn bind_teamwork_run(
             vec![
                 json!({ "name": "architect", "role": "architect", "brief": format!("Phase 2 Lead: Study trending simulator curves & record docs/mechanics.json + taste.dna.json, sculpt SmoothVoxel terrain via `terrain_sculpt` (`realm:\"{realm_preset}\"`), and lock `scene/scene_graph.json` via `scene_graph_plan` + `scene_graph_audit` (unobstructed >=35-stud spawn sightline to monumental 40-120+ stud `hero_focal_landmark`, 0 AABB overlaps) so Phase 3 builders can proceed.") }),
                 json!({ "name": "sculptor", "role": "sculptor", "brief": format!("Phase 3 3D Craft: Generate realm landmarks & props via `world_kit_generate` (`theme:\"{realm_preset}\"`) + `asset_forge_autoproduce` (`builder:\"pixal3d_rocm\"`, ChatGPT 3:1 turnaround -> 3D -> Blender polish -> Roblox `.mesh` v2.00 + 1024px `.png` -> unmodified `asset_forge_parity.py`) for ALL focal landmarks, incubators, portals, breakables, weapons & companions, plus dressed R15 `CreateHumanoidModelFromDescription` NPCs (`r15_clothing_generate`, `SpecialMesh.Offset = Vector3.zero`). FORBID primitive cone cliffs, lollipop trees, flat plastic slabs, or bald mannequin NPCs!") }),
-                json!({ "name": "artisan", "role": "artisan", "brief": "Phase 3/4 UI & Modals: Forge clean-room UI slices (`ui_kit_generate` with `skin:\"athena\"`, `provider:\"chatgpt-browser-cli\"` first, SVG/rsvg-convert fallback otherwise for `panels_sheet`, `chrome_sheet`, `cartoon_icons_sheet`, `card_borders_sheet`, and `anime_faces_sheet` decals, zero `#FF00FF` chroma leaks) + build Kalos obsidian-glass HUD & visual-card multi-page Egg Hatch/Bag/Index/Zones/Rebirth/Store modals (`polished-hud`, `olympus-craft-bar`, `hermes-monetization-and-pages`), single canonical `Shared/UiKit.luau` + `ModalManager` (muting Workspace Highlights on open), stud-scaled billboards (`UDim2.fromScale`, `MaxDistance <= 52`), verified at 1920x1080 and 844x390." }),
+                json!({ "name": "artisan", "role": "artisan", "brief": "Phase 3/4 UI & Modals: Forge clean-room UI slices (`ui_kit_generate` with `skin:\"obsidian\"`, `provider:\"chatgpt-browser-cli\"` first, SVG/rsvg-convert fallback otherwise for `panels_sheet`, `chrome_sheet`, `cartoon_icons_sheet`, `card_borders_sheet`, and `anime_faces_sheet` decals, zero `#FF00FF` chroma leaks) + build obsidian-glass HUD & visual-card multi-page Egg Hatch/Bag/Index/Zones/Rebirth/Store modals (`polished-hud`, `roblox-craft-bar`, `monetization-and-pages`), single canonical `Shared/UiKit.luau` + `ModalManager` (muting Workspace Highlights on open), stud-scaled billboards (`UDim2.fromScale`, `MaxDistance <= 52`), verified at 1920x1080 and 844x390." }),
                 json!({ "name": "lookdev", "role": "lookdev", "brief": format!("Phase 4 Lookdev & Surfaces: Configure sunlit golden-hour/realm Lighting (`ClockTime = 14.5`, azure Atmosphere, Clouds, SunRaysEffect — zero dark void or runtime `MaterialVariant` writes), generate PBR texture maps (`pbr_material_generate` / `SurfaceAppearance` albedo+normal+roughness) and character faces (`anime_face_generate`), and verify zero `WORLD.LOW_PBR_FIDELITY` or `WORLD.FLAT_PLASTIC_SLAB` findings in `{realm_preset}`.") }),
                 json!({ "name": "engineer", "role": "engineer", "brief": "Phase 4 Core Luau: Read `trending-simulator-systems`; implement --!strict `SaveService` (`DataStoreService:UpdateAsync` + session lock + retry + `BindToClose`), `FarmService`, `HatchService` (`1x/3x/8x` + pity + Auto-Delete + Index), `PetService` (Equip-Best + arc formation + Shiny/Fuse + Traits), `ZoneService`, `RebirthService`, `RetentionService` (Daily Login, Quests, Codes, Battlepass), `LeaderboardService` (`OrderedDataStore`), Safe Hub zero lobby damage, 60s guided onboarding, and Rojo tree (`default.project.json`)." }),
                 json!({ "name": "juice", "role": "juice", "brief": "Phase 4 Feel & Audio: Add copyright-free looping BGM (`music_search`/`music_import`) + crisp simulator SFX (egg crack, mythic hatch fanfare, coin magnet chime, breakable shatter, rebirth burst, UI clicks via `sfx_pack_*`/`audio_generate`, verified by `studio_verify_audio`) + stylized `Beam`/`Trail`/`ParticleEmitter` combat/hatch VFX and hitstop." }),
-                json!({ "name": "economist", "role": "economist", "brief": "Phase 4 Economy & Store: Read `hermes-monetization-and-pages` & `trending-simulator-systems`; author single canonical `MonetizationConfig.luau`, server-only idempotent `ProcessReceipt` (`PurchaseId` ring-buffer dedup), cached `UserOwnsGamePassAsync`, balanced `economy_sim`, `monetization_audit`, and clean-room `docs/store/` & `docs/marketing/` metadata." }),
-                json!({ "name": "critic", "role": "critic", "brief": "Phase 5 Cold Critic: Wait until tasks submit; verify all 6 simulator contract items F1..F6 via `scene_graph_audit`, `sandbox_playtest`, `economy_sim`, `monetization_audit`, `publish_guard`, `studio_verify_ui_craft`, `studio_verify_audio`, `studio_verify_device` (1920x1080 & 844x390), `project_playtest`, `e2e_prove_game` (`kalos_score`, 0 anti-primitive fail_codes), and side-by-side `visual_critique`." }),
+                json!({ "name": "economist", "role": "economist", "brief": "Phase 4 Economy & Store: Read `monetization-and-pages` & `trending-simulator-systems`; author single canonical `MonetizationConfig.luau`, server-only idempotent `ProcessReceipt` (`PurchaseId` ring-buffer dedup), cached `UserOwnsGamePassAsync`, balanced `economy_sim`, `monetization_audit`, and clean-room `docs/store/` & `docs/marketing/` metadata." }),
+                json!({ "name": "critic", "role": "critic", "brief": "Phase 5 Cold Critic: Wait until tasks submit; verify all 6 simulator contract items F1..F6 via `scene_graph_audit`, `sandbox_playtest`, `economy_sim`, `monetization_audit`, `publish_guard`, `studio_verify_ui_craft`, `studio_verify_audio`, `studio_verify_device` (1920x1080 & 844x390), `project_playtest`, `e2e_prove_game` (`craft_score`, 0 anti-primitive fail_codes), and side-by-side `visual_critique`." }),
             ]
         } else {
             vec![
                 json!({ "name": "architect", "role": "architect", "brief": format!("Phase 2 Lead: Study mechanics & market taste, record docs/mechanics.json + taste.dna.json, sculpt SmoothVoxel terrain via `terrain_sculpt` (`realm:\"{realm_preset}\"`), and lock `scene/scene_graph.json` via `scene_graph_plan` + `scene_graph_audit` (`>= 35`-stud unobstructed sightline to monumental 40-120+ stud `hero_focal_landmark`, 0 AABB overlaps) so Phase 3 builders proceed cleanly.") }),
                 json!({ "name": "sculptor", "role": "sculptor", "brief": format!("Phase 3 3D Craft: Generate realm landmarks, shrines, portals & props via `world_kit_generate` (`theme:\"{realm_preset}\"`) + `asset_forge_autoproduce` (`builder:\"pixal3d_rocm\"`, ChatGPT 3:1 turnaround -> 3D -> Blender polish -> Roblox `.mesh` v2.00 + 1024px `.png` -> unmodified `asset_forge_parity.py`) for ALL focal 3D assets, plus dressed R15 `CreateHumanoidModelFromDescription` heroes/rivals (`r15_clothing_generate`, `SpecialMesh.Offset = Vector3.zero`). FORBID primitive cone cliffs, lollipop trees, flat plastic slabs, or bald mannequin NPCs!") }),
-                json!({ "name": "artisan", "role": "artisan", "brief": "Phase 3/4 UI & Modals: Forge clean-room obsidian-glass UI slices (`ui_kit_generate` with `skin:\"athena\"`, `provider:\"chatgpt-browser-cli\"` first, SVG/rsvg-convert fallback otherwise for `panels_sheet`, `chrome_sheet`, `cartoon_icons_sheet`, `card_borders_sheet`, and `anime_faces_sheet` decals, zero `#FF00FF` chroma leaks) + build responsive Kalos obsidian-glass HUD & visual-card Collection/Summon/Store/Battlepass modals (`polished-hud`, `olympus-craft-bar`, `hermes-monetization-and-pages`), single canonical `Shared/UiKit.luau` + `ModalManager` (muting Workspace Highlights on open), stud-scaled billboards (`UDim2.fromScale`, `MaxDistance <= 52`), verified at 1920x1080 and 844x390." }),
+                json!({ "name": "artisan", "role": "artisan", "brief": "Phase 3/4 UI & Modals: Forge clean-room obsidian-glass UI slices (`ui_kit_generate` with `skin:\"obsidian\"`, `provider:\"chatgpt-browser-cli\"` first, SVG/rsvg-convert fallback otherwise for `panels_sheet`, `chrome_sheet`, `cartoon_icons_sheet`, `card_borders_sheet`, and `anime_faces_sheet` decals, zero `#FF00FF` chroma leaks) + build responsive obsidian-glass HUD & visual-card Collection/Summon/Store/Battlepass modals (`polished-hud`, `roblox-craft-bar`, `monetization-and-pages`), single canonical `Shared/UiKit.luau` + `ModalManager` (muting Workspace Highlights on open), stud-scaled billboards (`UDim2.fromScale`, `MaxDistance <= 52`), verified at 1920x1080 and 844x390." }),
                 json!({ "name": "lookdev", "role": "lookdev", "brief": format!("Phase 4 Lookdev & Lighting: Establish bright sunlit `ClockTime = 14.5` atmosphere/Clouds/SunRays (or explicit night horizon vista), procedural PBR materials (`pbr_material_generate` / `SurfaceAppearance`, zero runtime `MaterialVariant` map writes), character faces (`anime_face_generate`), and live pixel framing in `{realm_preset}`.") }),
                 json!({ "name": "engineer", "role": "engineer", "brief": "Phase 4 Core Luau: Implement --!strict server/client gameplay loops, remotes, combat/collection, progression, DataStoreService:UpdateAsync + BindToClose, Safe Hub zero lobby damage, 60s guided onboarding, WorldPlacement raycast-snap, all ProximityPrompts wired, and Rojo tree (`default.project.json`)." }),
                 json!({ "name": "juice", "role": "juice", "brief": "Phase 4 Audio & VFX: Add copyright-free looping BGM (`music_search`/`music_import`), crisp SFX (`sfx_pack_*`/`audio_generate`, `studio_verify_audio`), and stylized `Beam`/`Trail`/`ParticleEmitter` slash arcs, impact bursts, and camera feel (`VFX.NO_LIVE_FEEL` absent)." }),
-                json!({ "name": "economist", "role": "economist", "brief": "Phase 4 Economy & Store: Read `hermes-monetization-and-pages`; implement single `MonetizationConfig.luau`, server-only idempotent `ProcessReceipt` (`PurchaseId` dedup), cached GamePasses, balanced `economy_sim`, `monetization_audit`, and clean-room `docs/store/` & `docs/marketing/` copy." }),
-                json!({ "name": "critic", "role": "critic", "brief": "Phase 5 Cold Critic: Wait until tasks submit; verify via `scene_graph_audit`, `sandbox_playtest`, `studio_verify_ui_craft`, `studio_verify_audio`, `studio_verify_device` (1920x1080 & 844x390), `e2e_prove_game` (`kalos_score`, 0 anti-primitive fail_codes), and side-by-side `visual_critique`." }),
+                json!({ "name": "economist", "role": "economist", "brief": "Phase 4 Economy & Store: Read `monetization-and-pages`; implement single `MonetizationConfig.luau`, server-only idempotent `ProcessReceipt` (`PurchaseId` dedup), cached GamePasses, balanced `economy_sim`, `monetization_audit`, and clean-room `docs/store/` & `docs/marketing/` copy." }),
+                json!({ "name": "critic", "role": "critic", "brief": "Phase 5 Cold Critic: Wait until tasks submit; verify via `scene_graph_audit`, `sandbox_playtest`, `studio_verify_ui_craft`, `studio_verify_audio`, `studio_verify_device` (1920x1080 & 844x390), `e2e_prove_game` (`craft_score`, 0 anti-primitive fail_codes), and side-by-side `visual_critique`." }),
             ]
         }
     } else {
@@ -13496,7 +13505,7 @@ mod tests {
                 "F1_core_farm_and_datastore",
                 "F2_gacha_pets_and_progression",
                 "F3_simulator_world_and_3d_assets",
-                "F4_kalos_hud_and_multi_page_modals",
+                "F4_studio_hud_and_multi_page_modals",
                 "F5_monetization_retention_and_liveops",
                 "F6_live_studio_qa_and_hygiene",
             ]

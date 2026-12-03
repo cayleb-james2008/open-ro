@@ -3,14 +3,14 @@
 //! Planted bug (run in scratch, never in the repo): a copy of teamwork.rs with the Builder marker
 //! removed must make the role test fail.
 
-const SKILL: &str = include_str!("../skills/openro-quality/olympus-craft-bar/SKILL.md");
+const SKILL: &str = include_str!("../skills/openro-quality/roblox-craft-bar/SKILL.md");
 const TEAMWORK: &str = include_str!("../src/teamwork.rs");
-const CRAFT_MARKER: &str = "olympus-craft-bar";
+const CRAFT_MARKER: &str = "roblox-craft-bar";
 
 #[test]
 fn skill_has_frontmatter_bar_and_clean_room_statement() {
     assert!(SKILL.starts_with("---\n"), "skill must open with YAML frontmatter");
-    assert!(SKILL.contains("name: olympus-craft-bar"), "frontmatter must name the skill");
+    assert!(SKILL.contains("name: roblox-craft-bar"), "frontmatter must name the skill");
     assert!(SKILL.contains("description:"), "frontmatter must carry a description");
     assert!(SKILL.contains("Non-negotiable bar"), "missing the Non-negotiable bar section");
     assert!(SKILL.contains("Anti-goals"), "missing the Anti-goals section");
@@ -85,7 +85,7 @@ fn quality_skills_resolve_in_arbitrary_project_dir_without_disk_packs() {
     std::env::set_var("OPENRO_SKILL_PACKS_DIR", &empty_packs);
 
     for (slug, marker) in [
-        ("olympus-craft-bar", "card grids"),
+        ("roblox-craft-bar", "card grids"),
         ("polished-hud", "844x390"),
         ("hero-forge-quality", "eyes with iris/pupil/catchlight"),
         ("trending-simulator-systems", "DataStoreService:UpdateAsync"),
@@ -116,8 +116,8 @@ fn quality_skills_resolve_in_arbitrary_project_dir_without_disk_packs() {
     }
 
     // Security invariants must remain intact even with built-in fallback.
-    assert!(read_oss_skill_pack_in(&json!({ "path": "../olympus-craft-bar" }), Some(&ext_project)).is_err());
-    assert!(read_oss_skill_pack_in(&json!({ "path": "%2e%2e/olympus-craft-bar" }), Some(&ext_project)).is_err());
+    assert!(read_oss_skill_pack_in(&json!({ "path": "../roblox-craft-bar" }), Some(&ext_project)).is_err());
+    assert!(read_oss_skill_pack_in(&json!({ "path": "%2e%2e/roblox-craft-bar" }), Some(&ext_project)).is_err());
 
     match prev {
         Some(v) => std::env::set_var("OPENRO_SKILL_PACKS_DIR", v),

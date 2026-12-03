@@ -863,19 +863,19 @@ const BUILTIN_QUALITY_SKILLS: &[(&str, &str, &str)] = &[
         include_str!("../skills/openro-quality/aaa-roblox-workflows/SKILL.md"),
     ),
     (
-        "openro-quality/hermes-monetization-and-pages/SKILL.md",
-        "hermes-monetization-and-pages",
-        include_str!("../skills/openro-quality/hermes-monetization-and-pages/SKILL.md"),
+        "openro-quality/monetization-and-pages/SKILL.md",
+        "monetization-and-pages",
+        include_str!("../skills/openro-quality/monetization-and-pages/SKILL.md"),
     ),
     (
-        "openro-quality/olympus-craft-bar/SKILL.md",
-        "olympus-craft-bar",
-        include_str!("../skills/openro-quality/olympus-craft-bar/SKILL.md"),
+        "openro-quality/roblox-craft-bar/SKILL.md",
+        "roblox-craft-bar",
+        include_str!("../skills/openro-quality/roblox-craft-bar/SKILL.md"),
     ),
     (
-        "openro-quality/olympus-studio-pipeline/SKILL.md",
-        "olympus-studio-pipeline",
-        include_str!("../skills/openro-quality/olympus-studio-pipeline/SKILL.md"),
+        "openro-quality/studio-pipeline/SKILL.md",
+        "studio-pipeline",
+        include_str!("../skills/openro-quality/studio-pipeline/SKILL.md"),
     ),
     (
         "openro-quality/hero-forge-quality/SKILL.md",
@@ -1367,7 +1367,7 @@ pub fn read_oss_skill_pack_in(
         }
     }
 
-    // Short skill name resolution (e.g. `{"skill":"olympus-craft-bar"}`, `{"name":"polished-hud"}`, or `{"path":"world-craft-bar/SKILL.md"}`).
+    // Short skill name resolution (e.g. `{"skill":"roblox-craft-bar"}`, `{"name":"polished-hud"}`, or `{"path":"world-craft-bar/SKILL.md"}`).
     let short_candidate = raw_path
         .strip_suffix("/SKILL.md")
         .or_else(|| raw_path.strip_suffix("/skill.md"))

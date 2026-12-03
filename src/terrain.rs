@@ -1,23 +1,36 @@
-//! OpenRO v2.0.0 ("Olympus Studio Architecture") — SmoothVoxel Biome Terrain Engine.
+//! OpenRO v2.0.1 ("Studio Pipeline") — SmoothVoxel Biome Terrain Engine.
 //!
 //! Generates `--!strict` Roblox Luau SmoothVoxel `Terrain` sculptors
-//! (`src/server/TerrainSculpt.server.luau`) for all 6 canonical Greek biomes:
-//! `olympus`, `aegean`, `helios`, `tartarus`, `arcadia`, `aether`.
+//! (`src/server/TerrainSculpt.server.luau`) for all 6 canonical Studio biomes:
+//! `sanctuary`, `harbor`, `metro`, `citadel`, `valley`, `skyisland`.
 
 use crate::opencloud::safe_rel;
 use serde_json::{json, Value};
 use std::path::Path;
 
-pub const DEFAULT_TERRAIN_BIOME: &str = "olympus";
+pub const DEFAULT_TERRAIN_BIOME: &str = "sanctuary";
 
 pub const TERRAIN_BIOMES: &[&str] = &[
-    "olympus",
-    "aegean",
-    "helios",
-    "tartarus",
-    "arcadia",
-    "aether",
+    "sanctuary",
+    "harbor",
+    "metro",
+    "citadel",
+    "valley",
+    "skyisland",
 ];
+
+/// Map any legacy alias silently to the canonical Studio biome preset ID.
+pub fn canonical_terrain_biome(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "olympus" => "sanctuary".to_string(),
+        "aegean" => "harbor".to_string(),
+        "helios" => "metro".to_string(),
+        "tartarus" => "citadel".to_string(),
+        "arcadia" => "valley".to_string(),
+        "aether" => "skyisland".to_string(),
+        other => other.to_string(),
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct BiomeTerrainSpec {
@@ -40,10 +53,11 @@ pub struct BiomeTerrainSpec {
 }
 
 pub fn biome_terrain_spec(preset: &str) -> Option<BiomeTerrainSpec> {
-    match preset {
-        "olympus" => Some(BiomeTerrainSpec {
-            id: "olympus",
-            label: "Olympus Highland Sanctuary",
+    let canonical = canonical_terrain_biome(preset);
+    match canonical.as_str() {
+        "sanctuary" => Some(BiomeTerrainSpec {
+            id: "sanctuary",
+            label: "Sunlit Sanctuary",
             base_material: "Grass",
             cliff_material: "Rock",
             accent_material: "Sandstone",
@@ -59,9 +73,9 @@ pub fn biome_terrain_spec(preset: &str) -> Option<BiomeTerrainSpec> {
             ground_rgb: [142, 114, 84],
             slate_rgb: [118, 126, 140],
         }),
-        "aegean" => Some(BiomeTerrainSpec {
-            id: "aegean",
-            label: "Aegean Coastal Archipelago",
+        "harbor" => Some(BiomeTerrainSpec {
+            id: "harbor",
+            label: "Coastal Harbor",
             base_material: "Sand",
             cliff_material: "Limestone",
             accent_material: "Grass",
@@ -77,9 +91,9 @@ pub fn biome_terrain_spec(preset: &str) -> Option<BiomeTerrainSpec> {
             ground_rgb: [154, 132, 98],
             slate_rgb: [104, 126, 146],
         }),
-        "helios" => Some(BiomeTerrainSpec {
-            id: "helios",
-            label: "Helios Luminous Urban District",
+        "metro" => Some(BiomeTerrainSpec {
+            id: "metro",
+            label: "Twilight Metropolis",
             base_material: "Ground",
             cliff_material: "Basalt",
             accent_material: "Slate",
@@ -95,9 +109,9 @@ pub fn biome_terrain_spec(preset: &str) -> Option<BiomeTerrainSpec> {
             ground_rgb: [84, 88, 108],
             slate_rgb: [54, 62, 86],
         }),
-        "tartarus" => Some(BiomeTerrainSpec {
-            id: "tartarus",
-            label: "Tartarus Obsidian Vault Chasm",
+        "citadel" => Some(BiomeTerrainSpec {
+            id: "citadel",
+            label: "Obsidian Citadel",
             base_material: "Basalt",
             cliff_material: "Slate",
             accent_material: "CrackedLava",
@@ -113,9 +127,9 @@ pub fn biome_terrain_spec(preset: &str) -> Option<BiomeTerrainSpec> {
             ground_rgb: [46, 44, 58],
             slate_rgb: [34, 36, 48],
         }),
-        "arcadia" => Some(BiomeTerrainSpec {
-            id: "arcadia",
-            label: "Arcadia Verdant Valley Ruins",
+        "valley" => Some(BiomeTerrainSpec {
+            id: "valley",
+            label: "Highland Valley",
             base_material: "LeafyGrass",
             cliff_material: "Rock",
             accent_material: "Mud",
@@ -131,9 +145,9 @@ pub fn biome_terrain_spec(preset: &str) -> Option<BiomeTerrainSpec> {
             ground_rgb: [116, 92, 64],
             slate_rgb: [98, 108, 102],
         }),
-        "aether" => Some(BiomeTerrainSpec {
-            id: "aether",
-            label: "Aether Celestial Sky-Citadel",
+        "skyisland" => Some(BiomeTerrainSpec {
+            id: "skyisland",
+            label: "Sky Islands",
             base_material: "Grass",
             cliff_material: "Marble",
             accent_material: "Glacier",
@@ -157,7 +171,7 @@ fn sanitize_biome(raw: Option<&str>) -> Result<String, String> {
     let Some(s) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
         return Ok(DEFAULT_TERRAIN_BIOME.to_string());
     };
-    let clean = s.to_ascii_lowercase();
+    let clean = canonical_terrain_biome(s);
     if !TERRAIN_BIOMES.contains(&clean.as_str()) {
         return Err(format!(
             "unknown terrain biome '{s}' (supported: {})",
@@ -451,7 +465,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn terrain_sculpt_generates_all_six_greek_biomes_cleanly() {
+    fn terrain_sculpt_generates_all_six_studio_biomes_cleanly() {
         let root = crate::config::scratch_root()
             .join(format!("openro-terrain-unit-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);

@@ -1,6 +1,6 @@
-//! OpenRO v2.0.0 Olympus World Kit, Sculpted Architecture, Hair & Face Decal Generators.
+//! OpenRO v2.0.1 Studio World Kit, Sculpted Architecture, Hair & Face Decal Generators.
 //!
-//! - `world_kit_generate`: invokes headless Blender 5.x (`olympus_world_kit.py`)
+//! - `world_kit_generate`: invokes headless Blender 5.x (`world_kit.py`)
 //!   to build clean-room, UV-mapped Roblox FileMesh v2.00 (`.mesh`) +
 //!   paired PBR maps (`_albedo.png`, `_normal.png`, `_roughness.png`) and diffuse
 //!   (`.png`) packs into `assets/meshes/`.
@@ -9,113 +9,143 @@
 
 use crate::opencloud::safe_rel;
 use crate::png_io::encode_rgba;
+use crate::terrain::canonical_terrain_biome;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-pub const OLYMPUS_WORLD_KIT_SCRIPT: &str = include_str!("bin/olympus_world_kit.py");
-pub const DEFAULT_REALM_PRESET: &str = "olympus";
+pub const WORLD_KIT_SCRIPT: &str = include_str!("bin/world_kit.py");
+pub const DEFAULT_REALM_PRESET: &str = "sanctuary";
 
 pub const WORLD_KIT_THEMES: &[&str] = &[
-    "olympus",
-    "aegean",
-    "helios",
-    "tartarus",
-    "arcadia",
-    "aether",
+    "sanctuary",
+    "harbor",
+    "metro",
+    "citadel",
+    "valley",
+    "skyisland",
 ];
 
-pub const OLYMPUS_ASSETS: &[&str] = &[
-    "olympus_sanctum_hall",
-    "olympus_marble_colonnade",
-    "olympus_arched_bridge",
-    "olympus_craggy_cliff",
-    "olympus_cypress_cluster",
-    "olympus_olive_tree",
-    "olympus_summon_altar",
-    "olympus_brazier_post",
-    "olympus_amphora_cluster",
-    "olympus_terrace_planter",
-    "olympus_hero_crown_crest",
-    "olympus_hero_swept_lock",
-    "olympus_hero_laurel_braid",
+pub const SANCTUARY_ASSETS: &[&str] = &[
+    "sanctuary_sanctum_hall",
+    "sanctuary_marble_colonnade",
+    "sanctuary_arched_bridge",
+    "sanctuary_craggy_cliff",
+    "sanctuary_cypress_cluster",
+    "sanctuary_olive_tree",
+    "sanctuary_summon_altar",
+    "sanctuary_brazier_post",
+    "sanctuary_amphora_cluster",
+    "sanctuary_terrace_planter",
+    "sanctuary_hero_crown_crest",
+    "sanctuary_hero_swept_lock",
+    "sanctuary_hero_laurel_braid",
 ];
 
-pub const AEGEAN_ASSETS: &[&str] = &[
-    "aegean_timber_pier",
-    "aegean_harbor_villa",
-    "aegean_watchtower",
-    "aegean_sea_cliff",
-    "aegean_palm_groves",
-    "aegean_trireme_prow",
-    "aegean_harbor_lantern",
-    "aegean_cargo_barrels",
+pub const HARBOR_ASSETS: &[&str] = &[
+    "harbor_timber_pier",
+    "harbor_harbor_villa",
+    "harbor_watchtower",
+    "harbor_sea_cliff",
+    "harbor_palm_groves",
+    "harbor_ship_prow",
+    "harbor_harbor_lantern",
+    "harbor_cargo_barrels",
 ];
 
-pub const HELIOS_ASSETS: &[&str] = &[
-    "helios_citadel_tower",
-    "helios_sun_archway",
-    "helios_astral_kiosk",
-    "helios_skywalk_span",
-    "helios_torch_pylon",
-    "helios_brass_orrery",
-    "helios_court_planter",
-    "helios_basalt_cliff",
+pub const METRO_ASSETS: &[&str] = &[
+    "metro_citadel_tower",
+    "metro_sun_archway",
+    "metro_astral_kiosk",
+    "metro_skywalk_span",
+    "metro_torch_pylon",
+    "metro_brass_orrery",
+    "metro_court_planter",
+    "metro_basalt_cliff",
 ];
 
-pub const TARTARUS_ASSETS: &[&str] = &[
-    "tartarus_obsidian_gate",
-    "tartarus_relic_plinth",
-    "tartarus_ward_arch",
-    "tartarus_bastion_wall",
-    "tartarus_gilded_coffer",
-    "tartarus_soul_beacon",
-    "tartarus_rune_pillar",
-    "tartarus_iron_crates",
+pub const CITADEL_ASSETS: &[&str] = &[
+    "citadel_obsidian_gate",
+    "citadel_relic_plinth",
+    "citadel_ward_arch",
+    "citadel_bastion_wall",
+    "citadel_gilded_coffer",
+    "citadel_soul_beacon",
+    "citadel_rune_pillar",
+    "citadel_iron_crates",
 ];
 
-pub const ARCADIA_ASSETS: &[&str] = &[
-    "arcadia_ruined_arch",
-    "arcadia_mossy_pavilion",
-    "arcadia_vine_oak",
-    "arcadia_waterfall_cliff",
-    "arcadia_stone_bridge",
-    "arcadia_waystone_obelisk",
-    "arcadia_flower_planter",
-    "arcadia_shepherd_lantern",
+pub const VALLEY_ASSETS: &[&str] = &[
+    "valley_ruined_arch",
+    "valley_mossy_pavilion",
+    "valley_vine_oak",
+    "valley_waterfall_cliff",
+    "valley_stone_bridge",
+    "valley_waystone_obelisk",
+    "valley_flower_planter",
+    "valley_shepherd_lantern",
 ];
 
-pub const AETHER_ASSETS: &[&str] = &[
-    "aether_sky_spires",
-    "aether_celestial_gate",
-    "aether_floating_dais",
-    "aether_star_bridge",
-    "aether_crystal_pillar",
-    "aether_cloud_cliff",
-    "aether_astrarium_orb",
-    "aether_lumina_brazier",
+pub const SKYISLAND_ASSETS: &[&str] = &[
+    "skyisland_sky_spires",
+    "skyisland_celestial_gate",
+    "skyisland_floating_dais",
+    "skyisland_star_bridge",
+    "skyisland_crystal_pillar",
+    "skyisland_cloud_cliff",
+    "skyisland_astrarium_orb",
+    "skyisland_lumina_brazier",
 ];
+
+fn canonical_world_asset_name(raw: &str) -> String {
+    let s = raw.trim().to_ascii_lowercase();
+    if let Some(rest) = s.strip_prefix("olympus_") {
+        return format!("sanctuary_{rest}");
+    }
+    if let Some(rest) = s.strip_prefix("aegean_") {
+        return if rest == "trireme_prow" {
+            "harbor_ship_prow".to_string()
+        } else {
+            format!("harbor_{rest}")
+        };
+    }
+    if let Some(rest) = s.strip_prefix("helios_") {
+        return format!("metro_{rest}");
+    }
+    if let Some(rest) = s.strip_prefix("tartarus_") {
+        return format!("citadel_{rest}");
+    }
+    if let Some(rest) = s.strip_prefix("arcadia_") {
+        return format!("valley_{rest}");
+    }
+    if let Some(rest) = s.strip_prefix("aether_") {
+        return format!("skyisland_{rest}");
+    }
+    s
+}
 
 pub fn theme_assets(theme: &str) -> Option<&'static [&'static str]> {
-    match theme {
-        "olympus" => Some(OLYMPUS_ASSETS),
-        "aegean" => Some(AEGEAN_ASSETS),
-        "helios" => Some(HELIOS_ASSETS),
-        "tartarus" => Some(TARTARUS_ASSETS),
-        "arcadia" => Some(ARCADIA_ASSETS),
-        "aether" => Some(AETHER_ASSETS),
+    let canon = canonical_terrain_biome(theme);
+    match canon.as_str() {
+        "sanctuary" => Some(SANCTUARY_ASSETS),
+        "harbor" => Some(HARBOR_ASSETS),
+        "metro" => Some(METRO_ASSETS),
+        "citadel" => Some(CITADEL_ASSETS),
+        "valley" => Some(VALLEY_ASSETS),
+        "skyisland" => Some(SKYISLAND_ASSETS),
         _ => None,
     }
 }
 
 pub fn realm_display_name(theme: &str) -> &'static str {
-    match theme {
-        "olympus" => "Sunlit Sanctuary",
-        "aegean" => "Coastal Harbor",
-        "helios" => "Twilight Metropolis",
-        "tartarus" => "Obsidian Vault",
-        "arcadia" => "Highland Valley",
-        "aether" => "Sky Citadel",
+    let canon = canonical_terrain_biome(theme);
+    match canon.as_str() {
+        "sanctuary" => "Sunlit Sanctuary",
+        "harbor" => "Coastal Harbor",
+        "metro" => "Twilight Metropolis",
+        "citadel" => "Obsidian Citadel",
+        "valley" => "Highland Valley",
+        "skyisland" => "Sky Islands",
         _ => "Sunlit Sanctuary",
     }
 }
@@ -188,7 +218,8 @@ pub fn world_kit_generate(project_dir: &Path, args: &Value) -> Result<Value, Str
 
     let theme = match args.get("theme").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
         Some(raw) => {
-            let clean = sanitize_slug(raw, "theme")?;
+            let slug = sanitize_slug(raw, "theme")?;
+            let clean = canonical_terrain_biome(&slug);
             if !WORLD_KIT_THEMES.contains(&clean.as_str()) {
                 return Err(format!(
                     "unknown world_kit theme '{clean}' (supported: {})",
@@ -199,17 +230,18 @@ pub fn world_kit_generate(project_dir: &Path, args: &Value) -> Result<Value, Str
         }
         None => DEFAULT_REALM_PRESET.to_string(),
     };
-    let default_assets = theme_assets(&theme).unwrap_or(OLYMPUS_ASSETS);
+    let default_assets = theme_assets(&theme).unwrap_or(SANCTUARY_ASSETS);
 
     let mut requested: Vec<String> = Vec::new();
     if let Some(arr) = args.get("assets").and_then(Value::as_array) {
         for item in arr {
             if let Some(s) = item.as_str().map(str::trim).filter(|s| !s.is_empty()) {
-                if !is_known_world_kit_asset(s) {
+                let canon_asset = canonical_world_asset_name(s);
+                if !is_known_world_kit_asset(&canon_asset) {
                     return Err(format!("unknown world_kit asset '{s}'"));
                 }
-                if !requested.iter().any(|x| x == s) {
-                    requested.push(s.to_string());
+                if !requested.iter().any(|x| x == &canon_asset) {
+                    requested.push(canon_asset);
                 }
             }
         }
@@ -222,8 +254,8 @@ pub fn world_kit_generate(project_dir: &Path, args: &Value) -> Result<Value, Str
 
     let scratch = crate::config::scratch_root();
     let _ = std::fs::create_dir_all(&scratch);
-    let script_path = scratch.join(format!("olympus_world_kit_{}.py", std::process::id()));
-    std::fs::write(&script_path, OLYMPUS_WORLD_KIT_SCRIPT)
+    let script_path = scratch.join(format!("world_kit_{}.py", std::process::id()));
+    std::fs::write(&script_path, WORLD_KIT_SCRIPT)
         .map_err(|e| format!("write world_kit script: {e}"))?;
 
     let mut cmd = Command::new(&blender);
@@ -566,6 +598,405 @@ pub fn anime_face_generate(project_dir: &Path, args: &Value) -> Result<Value, St
     }))
 }
 
+const CUSTOM_CHARACTER_GLB_COMPILER_PY: &str = r#"import argparse, json, math, os, struct, sys, zlib
+import bpy, bmesh
+import numpy as np
+
+def write_png_rgb(path, rgb):
+    h, w, _ = rgb.shape
+    raw = b"".join(b"\x00" + rgb[y].tobytes() for y in range(h))
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+    ihdr = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b"")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(png)
+
+def main():
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--glb", required=True)
+    ap.add_argument("--out-prefix", required=True)
+    ap.add_argument("--sheet", default="")
+    ap.add_argument("--max-tris", type=int, default=9500)
+    ap.add_argument("--target-height", type=float, default=6.5)
+    ap.add_argument("--tex-size", type=int, default=512)
+    args = ap.parse_args(argv)
+
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=args.glb)
+    meshes = [o for o in bpy.context.scene.objects if o.type == "MESH"]
+    if not meshes:
+        raise RuntimeError(f"no mesh nodes in {args.glb}")
+    bpy.ops.object.select_all(action="DESELECT")
+    for m in meshes:
+        m.select_set(True)
+    bpy.context.view_layer.objects.active = meshes[0]
+    if len(meshes) > 1:
+        bpy.ops.object.join()
+    obj = bpy.context.active_object
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+
+    coords = np.empty(len(obj.data.vertices) * 3, dtype=np.float64)
+    obj.data.vertices.foreach_get("co", coords)
+    pts = coords.reshape((-1, 3))
+    mn, mx = pts.min(axis=0), pts.max(axis=0)
+    pts[:, 0] -= (mn[0] + mx[0]) * 0.5
+    pts[:, 1] -= (mn[1] + mx[1]) * 0.5
+    pts[:, 2] -= mn[2]
+    span_z = float(mx[2] - mn[2])
+    if args.target_height > 0.0 and span_z > 1e-5:
+        pts *= (args.target_height / span_z)
+    obj.data.vertices.foreach_set("co", pts.ravel().tolist())
+    obj.data.update()
+    fmin, fmax = pts.min(axis=0), pts.max(axis=0)
+    bbox = [round(float(fmax[0] - fmin[0]), 3), round(float(fmax[2] - fmin[2]), 3), round(float(fmax[1] - fmin[1]), 3)]
+
+    tri_mod = obj.modifiers.new(name="Triangulate", type="TRIANGULATE")
+    bpy.ops.object.modifier_apply(modifier=tri_mod.name)
+    cur_tris = len(obj.data.polygons)
+    if cur_tris > args.max_tris:
+        dec = obj.modifiers.new(name="Decimate", type="DECIMATE")
+        dec.decimate_type = "COLLAPSE"
+        dec.ratio = args.max_tris / float(cur_tris)
+        dec.use_collapse_triangulate = True
+        bpy.ops.object.modifier_apply(modifier=dec.name)
+
+    mesh = obj.data
+    mesh.calc_loop_triangles()
+    uv_layer = mesh.uv_layers.active.data if mesh.uv_layers.active else None
+    cn = mesh.corner_normals
+    vcache, vblob, fblob = {}, bytearray(), bytearray()
+    vcnt, fcnt = 0, 0
+    for tri in mesh.loop_triangles:
+        f_idx = []
+        for l_idx, v_idx in zip(tri.loops, tri.vertices):
+            co = mesh.vertices[v_idx].co
+            nrm = cn[l_idx].vector if l_idx < len(cn) else mesh.vertices[v_idx].normal
+            uv = uv_layer[l_idx].uv if uv_layer is not None else (0.0, 0.0)
+            u_v, v_v = float(uv[0]), float(uv[1])
+            key = (v_idx, int(round(u_v * 2048.0)), int(round(v_v * 2048.0)))
+            m_idx = vcache.get(key)
+            if m_idx is None:
+                m_idx = vcnt
+                vcache[key] = m_idx
+                vcnt += 1
+                px, py, pz = float(co.x), float(co.z), float(-co.y)
+                nx, ny, nz = float(nrm.x), float(nrm.z), float(-nrm.y)
+                nl = math.sqrt(nx * nx + ny * ny + nz * nz) or 1.0
+                vblob.extend(struct.pack("<8f4b", px, py, pz, nx / nl, ny / nl, nz / nl, u_v, 1.0 - v_v, 127, 0, 0, 127))
+            f_idx.append(m_idx)
+        fblob.extend(struct.pack("<3I", f_idx[0], f_idx[1], f_idx[2]))
+        fcnt += 1
+
+    mesh_path = f"{args.out_prefix}.mesh"
+    os.makedirs(os.path.dirname(mesh_path), exist_ok=True)
+    with open(mesh_path, "wb") as f:
+        f.write(b"version 2.00\n" + struct.pack("<HBBII", 12, 36, 12, vcnt, fcnt) + bytes(vblob) + bytes(fblob))
+
+    img = None
+    for slot in obj.material_slots:
+        mat = slot.material
+        if mat and mat.node_tree:
+            for node in mat.node_tree.nodes:
+                if node.type == "TEX_IMAGE" and node.image is not None:
+                    img = node.image
+                    break
+        if img is not None:
+            break
+    if img is None and args.sheet and os.path.isfile(args.sheet):
+        img = bpy.data.images.load(args.sheet)
+
+    ts = max(128, min(1024, args.tex_size))
+    if img is not None:
+        if img.size[0] != ts or img.size[1] != ts:
+            img.scale(ts, ts)
+        buf = np.empty(ts * ts * 4, dtype=np.float32)
+        img.pixels.foreach_get(buf)
+        rgb = (np.flipud(buf.reshape((ts, ts, 4))[:, :, :3]).clip(0.0, 1.0) * 255.0).astype(np.uint8)
+    else:
+        rgb = np.full((ts, ts, 3), 210, dtype=np.uint8)
+
+    write_png_rgb(f"{args.out_prefix}.png", rgb)
+    write_png_rgb(f"{args.out_prefix}_albedo.png", rgb)
+    rf = rgb.astype(np.float32) / 255.0
+    lum = 0.299 * rf[:, :, 0] + 0.587 * rf[:, :, 1] + 0.114 * rf[:, :, 2]
+    dx = (np.roll(lum, -1, axis=1) - np.roll(lum, 1, axis=1)) * 2.4
+    dy = (np.roll(lum, -1, axis=0) - np.roll(lum, 1, axis=0)) * 2.4
+    nx, ny, nz = -dx, dy, np.ones_like(lum)
+    inv = 1.0 / np.sqrt(nx * nx + ny * ny + nz * nz)
+    nrgb = np.stack([(nx * inv * 0.5 + 0.5) * 255.0, (ny * inv * 0.5 + 0.5) * 255.0, (nz * inv * 0.5 + 0.5) * 255.0], axis=-1).clip(0, 255).astype(np.uint8)
+    write_png_rgb(f"{args.out_prefix}_normal.png", nrgb)
+    r_u8 = ((0.58 + (0.5 - lum) * 0.2).clip(0.2, 0.92) * 255.0).astype(np.uint8)
+    write_png_rgb(f"{args.out_prefix}_roughness.png", np.stack([r_u8, r_u8, r_u8], axis=-1))
+    print("COMPILED_CHAR:" + json.dumps({"verts": vcnt, "tris": fcnt, "bbox_studs": bbox}))
+
+if __name__ == "__main__":
+    main()
+"#;
+
+fn display_name_from_slug(slug: &str) -> String {
+    slug.split(['_', '-'])
+        .filter(|s| !s.is_empty())
+        .map(|part| {
+            let mut ch = part.chars();
+            match ch.next() {
+                None => String::new(),
+                Some(first) => first.to_ascii_uppercase().to_string() + ch.as_str(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Scan `art/custom-characters/<slug>/` for local `sheet.png` or `.glb` models, compile local `.glb`
+/// files to Roblox `.mesh` v2.00 + PBR PNGs via Blender (100% local, zero external upload), and
+/// emit `--!strict` `src/shared/CustomCharacters.luau`.
+pub fn custom_characters_compile(project_dir: &Path, args: &Value) -> Result<Value, String> {
+    let custom_dir = safe_rel(project_dir, "art/custom-characters").map_err(|oc| oc.msg)?;
+    let meshes_dir = safe_rel(project_dir, "assets/meshes").map_err(|oc| oc.msg)?;
+    let images_dir = safe_rel(project_dir, "assets/images").map_err(|oc| oc.msg)?;
+    let studio_slug = crate::studio_embed::default_studio_project_slug(project_dir);
+
+    let max_tris = args
+        .get("max_tris")
+        .and_then(Value::as_u64)
+        .unwrap_or(9500)
+        .clamp(500, 20_000);
+    let target_height = args
+        .get("target_height")
+        .and_then(Value::as_f64)
+        .unwrap_or(6.5)
+        .clamp(1.0, 120.0);
+    let tex_size = args
+        .get("tex_size")
+        .and_then(Value::as_u64)
+        .unwrap_or(512)
+        .clamp(128, 1024);
+
+    let mut compiled: Vec<Value> = Vec::new();
+    let mut written_files: Vec<String> = Vec::new();
+
+    if custom_dir.is_dir() {
+        let mut slug_dirs: Vec<(String, PathBuf)> = Vec::new();
+        let rd = std::fs::read_dir(&custom_dir).map_err(|e| format!("read art/custom-characters: {e}"))?;
+        for entry in rd.flatten() {
+            let Ok(ft) = entry.file_type() else { continue };
+            if ft.is_symlink() || !ft.is_dir() {
+                continue;
+            }
+            let raw_name = entry.file_name().to_string_lossy().to_string();
+            if raw_name.starts_with('.') {
+                continue;
+            }
+            let slug = sanitize_slug(&raw_name, "custom character")?;
+            slug_dirs.push((slug, entry.path()));
+        }
+        slug_dirs.sort_by(|a, b| a.0.cmp(&b.0));
+
+        let scratch = crate::config::scratch_root();
+        let _ = std::fs::create_dir_all(&scratch);
+        let script_path = scratch.join(format!("openro_compile_char_{}.py", std::process::id()));
+
+        for (slug, dir_path) in slug_dirs {
+            let sheet_src = dir_path.join("sheet.png");
+            let has_sheet = sheet_src.is_file();
+
+            let mut glb_candidates: Vec<PathBuf> = std::fs::read_dir(&dir_path)
+                .ok()
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.is_file()
+                        && p.extension()
+                            .and_then(|s| s.to_str())
+                            .is_some_and(|ext| ext.eq_ignore_ascii_case("glb"))
+                })
+                .collect();
+            glb_candidates.sort();
+
+            if !has_sheet && glb_candidates.is_empty() {
+                continue;
+            }
+
+            let mut sheet_uri = String::new();
+            if has_sheet {
+                std::fs::create_dir_all(&images_dir).map_err(|e| format!("create assets/images: {e}"))?;
+                let img_rel = format!("assets/images/{slug}_sheet.png");
+                let img_dst = images_dir.join(format!("{slug}_sheet.png"));
+                std::fs::copy(&sheet_src, &img_dst)
+                    .map_err(|e| format!("stage custom character sheet {}: {e}", sheet_src.display()))?;
+                sheet_uri = format!("rbxasset://openro/{studio_slug}/{img_rel}");
+                written_files.push(img_rel);
+            }
+
+            let mut has_mesh = false;
+            let mut mesh_uri = String::new();
+            let mut albedo_uri = String::new();
+            let mut normal_uri = String::new();
+            let mut roughness_uri = String::new();
+            let mut tris = 0u64;
+            let mut bbox_studs = vec![4.0, target_height, 4.0];
+
+            if let Some(glb_path) = glb_candidates.first() {
+                let blender = blender_bin();
+                if !blender.is_file() {
+                    return Err(format!("Blender executable not found at {}", blender.display()));
+                }
+                std::fs::create_dir_all(&meshes_dir).map_err(|e| format!("create assets/meshes: {e}"))?;
+                std::fs::write(&script_path, CUSTOM_CHARACTER_GLB_COMPILER_PY)
+                    .map_err(|e| format!("write character compiler script: {e}"))?;
+                let out_prefix = meshes_dir.join(&slug);
+                let mut cmd = Command::new(&blender);
+                cmd.arg("--background")
+                    .arg("--python")
+                    .arg(&script_path)
+                    .arg("--")
+                    .arg("--glb")
+                    .arg(glb_path)
+                    .arg("--out-prefix")
+                    .arg(&out_prefix)
+                    .arg("--max-tris")
+                    .arg(max_tris.to_string())
+                    .arg("--target-height")
+                    .arg(format!("{target_height:.2}"))
+                    .arg("--tex-size")
+                    .arg(tex_size.to_string());
+                if has_sheet {
+                    cmd.arg("--sheet").arg(&sheet_src);
+                }
+                let output = cmd.output().map_err(|e| format!("run Blender character compiler: {e}"))?;
+                if !output.status.success() {
+                    let stderr = String::from_utf8_lossy(&output.stderr);
+                    let stdout = String::from_utf8_lossy(&output.stdout);
+                    return Err(format!("Blender character compiler failed for {slug}: {stdout} {stderr}"));
+                }
+                let stdout = String::from_utf8_lossy(&output.stdout);
+                if let Some(meta) = stdout
+                    .lines()
+                    .find_map(|l| l.trim().strip_prefix("COMPILED_CHAR:"))
+                    .and_then(|j| serde_json::from_str::<Value>(j).ok())
+                {
+                    tris = meta.get("tris").and_then(Value::as_u64).unwrap_or(0);
+                    if let Some(arr) = meta.get("bbox_studs").and_then(Value::as_array) {
+                        bbox_studs = arr.iter().filter_map(Value::as_f64).collect();
+                    }
+                }
+                has_mesh = true;
+                for suf in [".mesh", ".png", "_albedo.png", "_normal.png", "_roughness.png"] {
+                    written_files.push(format!("assets/meshes/{slug}{suf}"));
+                }
+                mesh_uri = format!("rbxasset://openro/{studio_slug}/assets/meshes/{slug}.mesh");
+                albedo_uri = format!("rbxasset://openro/{studio_slug}/assets/meshes/{slug}_albedo.png");
+                normal_uri = format!("rbxasset://openro/{studio_slug}/assets/meshes/{slug}_normal.png");
+                roughness_uri = format!("rbxasset://openro/{studio_slug}/assets/meshes/{slug}_roughness.png");
+            }
+
+            compiled.push(json!({
+                "slug": slug,
+                "display_name": display_name_from_slug(&slug),
+                "has_mesh": has_mesh,
+                "has_sheet": has_sheet,
+                "mesh_id": mesh_uri,
+                "albedo_id": albedo_uri,
+                "normal_id": normal_uri,
+                "roughness_id": roughness_uri,
+                "sheet_id": sheet_uri,
+                "tris": tris,
+                "bbox_studs": bbox_studs,
+            }));
+        }
+        let _ = std::fs::remove_file(&script_path);
+    }
+
+    let script_rel = "src/shared/CustomCharacters.luau";
+    let script_abs = safe_rel(project_dir, script_rel).map_err(|oc| oc.msg)?;
+    if let Some(parent) = script_abs.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("create src/shared dir: {e}"))?;
+    }
+
+    let mut entries_luau = String::new();
+    let mut list_luau = String::new();
+    for item in &compiled {
+        let slug = item["slug"].as_str().unwrap_or("");
+        let display_name = item["display_name"].as_str().unwrap_or(slug);
+        let has_mesh = item["has_mesh"].as_bool().unwrap_or(false);
+        let has_sheet = item["has_sheet"].as_bool().unwrap_or(false);
+        let mesh_id = item["mesh_id"].as_str().unwrap_or("");
+        let albedo_id = item["albedo_id"].as_str().unwrap_or("");
+        let normal_id = item["normal_id"].as_str().unwrap_or("");
+        let roughness_id = item["roughness_id"].as_str().unwrap_or("");
+        let sheet_id = item["sheet_id"].as_str().unwrap_or("");
+        let tris = item["tris"].as_u64().unwrap_or(0);
+        let bbox = item["bbox_studs"].as_array();
+        let bx = bbox.and_then(|a| a.first()).and_then(Value::as_f64).unwrap_or(4.0);
+        let by = bbox.and_then(|a| a.get(1)).and_then(Value::as_f64).unwrap_or(target_height);
+        let bz = bbox.and_then(|a| a.get(2)).and_then(Value::as_f64).unwrap_or(4.0);
+
+        entries_luau.push_str(&format!(
+            "\t[\"{slug}\"] = {{\n\
+\t\tslug = \"{slug}\",\n\
+\t\tdisplayName = \"{display_name}\",\n\
+\t\thasMesh = {has_mesh},\n\
+\t\thasSheet = {has_sheet},\n\
+\t\tmeshId = \"{mesh_id}\",\n\
+\t\talbedoId = \"{albedo_id}\",\n\
+\t\tnormalId = \"{normal_id}\",\n\
+\t\troughnessId = \"{roughness_id}\",\n\
+\t\tsheetId = \"{sheet_id}\",\n\
+\t\ttris = {tris},\n\
+\t\tbboxStuds = Vector3.new({bx:.3}, {by:.3}, {bz:.3}),\n\
+\t}},\n"
+        ));
+        list_luau.push_str(&format!("\t\"{slug}\",\n"));
+    }
+
+    let luau_body = format!(
+        "--!strict\n\
+-- Auto-generated by OpenRO `custom_characters_compile` from art/custom-characters/.\n\n\
+export type CustomCharacterEntry = {{\n\
+\tslug: string,\n\
+\tdisplayName: string,\n\
+\thasMesh: boolean,\n\
+\thasSheet: boolean,\n\
+\tmeshId: string,\n\
+\talbedoId: string,\n\
+\tnormalId: string,\n\
+\troughnessId: string,\n\
+\tsheetId: string,\n\
+\ttris: number,\n\
+\tbboxStuds: Vector3,\n\
+}}\n\n\
+local CustomCharacters = {{}}\n\n\
+CustomCharacters.bySlug = {{\n\
+{entries_luau}}} :: {{ [string]: CustomCharacterEntry }}\n\n\
+CustomCharacters.list = {{\n\
+{list_luau}}} :: {{ string }}\n\n\
+function CustomCharacters.get(slug: string): CustomCharacterEntry?\n\
+\treturn CustomCharacters.bySlug[slug]\n\
+end\n\n\
+return CustomCharacters\n"
+    );
+
+    let tmp = script_abs.with_extension("luau.tmp-openro");
+    std::fs::write(&tmp, luau_body.as_bytes())
+        .and_then(|_| std::fs::rename(&tmp, &script_abs))
+        .map_err(|e| format!("write {script_rel}: {e}"))?;
+    written_files.push(script_rel.to_string());
+
+    Ok(json!({
+        "ok": true,
+        "compiled_count": compiled.len(),
+        "script_path": script_rel,
+        "studio_project_slug": studio_slug,
+        "characters": compiled,
+        "files": written_files,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -578,12 +1009,12 @@ mod tests {
 
         let out = anime_face_generate(
             &root,
-            &json!({ "name": "olympus_hero", "style": "hero_determined", "eye_color": "#2A94F6" }),
+            &json!({ "name": "studio_hero", "style": "hero_determined", "eye_color": "#2A94F6" }),
         )
         .expect("face generation succeeds");
         assert_eq!(out["ok"], json!(true));
-        assert_eq!(out["path"], json!("art/ui/faces/olympus_hero.png"));
-        let bytes = std::fs::read(root.join("art/ui/faces/olympus_hero.png")).unwrap();
+        assert_eq!(out["path"], json!("art/ui/faces/studio_hero.png"));
+        let bytes = std::fs::read(root.join("art/ui/faces/studio_hero.png")).unwrap();
         let (w, h, px) = crate::png_io::decode_rgba(&bytes).unwrap();
         assert_eq!((w, h), (512, 512));
         let opaque = px.iter().filter(|p| p[3] > 200).count();
@@ -600,8 +1031,8 @@ mod tests {
         let out = world_kit_generate(
             &root,
             &json!({
-                "theme": "olympus",
-                "assets": ["olympus_brazier_post", "olympus_terrace_planter", "olympus_hero_crown_crest"],
+                "theme": "sanctuary",
+                "assets": ["sanctuary_brazier_post", "sanctuary_terrace_planter", "sanctuary_hero_crown_crest"],
                 "tex_size": 256
             }),
         )
@@ -609,7 +1040,7 @@ mod tests {
         assert_eq!(out["ok"], json!(true));
         assert_eq!(out["count"], json!(3));
         assert_eq!(out["display_name"], json!("Sunlit Sanctuary"));
-        for name in ["olympus_brazier_post", "olympus_terrace_planter", "olympus_hero_crown_crest"] {
+        for name in ["sanctuary_brazier_post", "sanctuary_terrace_planter", "sanctuary_hero_crown_crest"] {
             assert!(root.join(format!("assets/meshes/{name}.mesh")).is_file());
             assert!(root.join(format!("assets/meshes/{name}.png")).is_file());
             assert!(root.join(format!("assets/meshes/{name}_albedo.png")).is_file());
@@ -617,9 +1048,9 @@ mod tests {
             assert!(root.join(format!("assets/meshes/{name}_roughness.png")).is_file());
         }
         let assets = out["assets"].as_array().unwrap();
-        assert_eq!(assets[0]["albedo_path"], json!("assets/meshes/olympus_brazier_post_albedo.png"));
-        assert_eq!(assets[0]["normal_path"], json!("assets/meshes/olympus_brazier_post_normal.png"));
-        assert_eq!(assets[0]["roughness_path"], json!("assets/meshes/olympus_brazier_post_roughness.png"));
+        assert_eq!(assets[0]["albedo_path"], json!("assets/meshes/sanctuary_brazier_post_albedo.png"));
+        assert_eq!(assets[0]["normal_path"], json!("assets/meshes/sanctuary_brazier_post_normal.png"));
+        assert_eq!(assets[0]["roughness_path"], json!("assets/meshes/sanctuary_brazier_post_roughness.png"));
         let _ = std::fs::remove_dir_all(&root);
     }
 }
