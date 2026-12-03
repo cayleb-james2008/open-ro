@@ -961,6 +961,35 @@ pub fn fill_must_not_touch(briefs: &mut [OwnershipBrief]) {
     }
 }
 
+/// Infer clean-room Blender world kit biome theme for a project goal.
+pub fn infer_biome_theme(goal: &str) -> &'static str {
+    let low = goal.to_ascii_lowercase();
+    if low.contains("vault")
+        || low.contains("raid")
+        || low.contains("heist")
+        || low.contains("relic")
+        || low.contains("bunker")
+    {
+        "vault_raid"
+    } else if low.contains("corsair")
+        || low.contains("pirate")
+        || low.contains("harbor")
+        || low.contains("cove")
+        || low.contains("galleon")
+    {
+        "corsair_harbor"
+    } else if low.contains("neon")
+        || low.contains("cyber")
+        || low.contains("shibuya")
+        || low.contains("meme")
+        || low.contains("city")
+    {
+        "neon_ward"
+    } else {
+        "sakura_sanctum"
+    }
+}
+
 /// Decompose any chat task into a Director-owned public plan with disjoint briefs.
 pub fn plan_from_chat(task: &str) -> SwarmPlan {
     let goal = task.trim().to_string();
@@ -990,25 +1019,26 @@ pub fn plan_from_chat(task: &str) -> SwarmPlan {
         }
         TaskSize::FullStudio => {
             let is_td = is_tower_defense_prompt(&goal);
+            let biome_theme = infer_biome_theme(&goal);
             let t1_title = if is_td {
                 "ACX Safe Hub, Wave Defense Stage & R15 server systems"
             } else {
                 "Systems, Safe Hub world & R15 server code"
             };
             let t1_done = if is_td {
-                "Safe Hub + in-place Wave Defense Stage built with WorldPlacement raycast-snap (0 overhang/float/overlap), R15 Players:CreateHumanoidModelFromDescription heroes/NPCs (zero Part-stack rigs), server-authoritative Summon/Trait/Wave services, all ProximityPrompts wired, spatial_audit=0 findings, and Tester verified with sandbox_playtest.".to_string()
+                format!("Safe Hub + in-place Wave Defense Stage built via `world_kit_generate` (theme=`{biome_theme}`), `anime_face_generate`, `r15_clothing_generate`, WorldPlacement raycast-snap (0 overhang/float/overlap), R15 Players:CreateHumanoidModelFromDescription heroes/NPCs (zero Part-stack rigs), server-authoritative Summon/Trait/Wave services, all ProximityPrompts wired, spatial_audit=0 findings, and Tester verified with sandbox_playtest.")
             } else {
-                "Systems build with WorldPlacement raycast-snap (0 overhang/float/overlap), R15 Players:CreateHumanoidModelFromDescription avatars (zero Part-stack rigs), Safe Hub zero lobby damage, all ProximityPrompts wired, spatial_audit=0 findings, and Tester verified with sandbox_playtest.".to_string()
+                format!("Systems build via `world_kit_generate` (theme=`{biome_theme}`), `anime_face_generate`, `r15_clothing_generate`, WorldPlacement raycast-snap (0 overhang/float/overlap), R15 Players:CreateHumanoidModelFromDescription avatars (zero Part-stack rigs), Safe Hub zero lobby damage, all ProximityPrompts wired, spatial_audit=0 findings, and Tester verified with sandbox_playtest.")
             };
-            let t2_done = "Single canonical Shared/UiKit.luau + ModalManager (zero duplicate Client/UiKit.luau, zero silent pcall(require) swallows, zero E-key prompt collisions), 60s guided floor-beam onboarding + 4-step tracker, 100% interactive HUD buttons/hotkeys/prompts open real modals with 0 console errors pre- & post-rejoin, and Tester signed off.".to_string();
+            let t2_done = "Single canonical Shared/UiKit.luau + ModalManager with Workspace `Highlight` muting while modals are open (zero duplicate Client/UiKit.luau, zero silent pcall(require) swallows, zero E-key prompt collisions), 60s guided floor-beam onboarding + 4-step tracker, 100% interactive HUD buttons/hotkeys/prompts open real modals with 0 console errors pre- & post-rejoin, and Tester signed off.".to_string();
             let t4_done = "Server-only MonetizationService (ProcessReceipt NEVER in client scripts) with PurchaseId ring-buffer dedup, DataStoreService:UpdateAsync + BindToClose, starter codes, and economy/offer checks pass with no live spend.".to_string();
             let mut briefs = vec![
                 new_brief("t1", t1_title, "builder", Role::Builder, "tester", vec!["src/server/".into(), "src/shared/".into()], t1_done),
                 new_brief("t2", "Client controllers, onboarding & interactive HUD", "coder", Role::Coder, "tester_2", vec!["src/client/".into()], t2_done),
-                new_brief("t3", "UI and art", "designer", Role::Designer, "tester", vec!["art/ui/".into(), "src/ui/".into()], "UI craft audit passes at 1920x1080 and 844x390 with obsidian-glass ACX bar and visual diff on the board.".to_string()),
+                new_brief("t3", "UI and art", "designer", Role::Designer, "tester", vec!["art/ui/".into(), "src/ui/".into()], "Generate `anime_face_generate` decals + `r15_clothing_generate` outfits, convert all Workspace `BillboardGui`s to stud-scaled `UDim2.fromScale` (`MaxDistance <= 52`, zero pixel bloat), mute Workspace `Highlight`s inside `ModalManager` on modal open, and pass UI craft audit at 1920x1080 and 844x390 with obsidian-glass ACX bar and visual diff on the board.".to_string()),
                 new_brief("t4", "Monetization", "tycoon", Role::Tycoon, "tester_2", vec!["src/monetization/".into()], t4_done),
                 new_brief("t5", "Store and marketing", "growth", Role::Growth, "tester", vec!["docs/store/".into(), "docs/marketing/".into()], "Store copy and launch notes pass the taste audit.".to_string()),
-                new_brief("t6", "Integration and scaffolding", "builder", Role::Builder, "tester_2", vec!["src/integration/".into()], "All cards merge cleanly, spatial_audit + interactive_audit + sandbox_playtest pass with 0 violations.".to_string()),
+                new_brief("t6", "Integration and scaffolding", "builder", Role::Builder, "tester_2", vec!["src/integration/".into()], "All cards merge cleanly; spatial_audit + interactive_audit + sandbox_playtest + final `e2e_prove_game` pass with 0 violations and mobile JPEG previews (`build/reports/e2e-prove-previews/*.jpg`).".to_string()),
             ];
             fill_must_not_touch(&mut briefs);
             let roster = vec![

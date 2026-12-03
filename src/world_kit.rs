@@ -14,6 +14,13 @@ use std::process::Command;
 
 pub const ANIME_WORLD_KIT_SCRIPT: &str = include_str!("bin/anime_world_kit.py");
 
+pub const WORLD_KIT_THEMES: &[&str] = &[
+    "sakura_sanctum",
+    "vault_raid",
+    "corsair_harbor",
+    "neon_ward",
+];
+
 pub const WORLD_KIT_ASSETS: &[&str] = &[
     "village_house_timber",
     "grand_shrine_tower",
@@ -29,6 +36,56 @@ pub const WORLD_KIT_ASSETS: &[&str] = &[
     "hair_swept_rival",
     "hair_ronin_tail",
 ];
+
+pub const VAULT_RAID_ASSETS: &[&str] = &[
+    "vault_obsidian_door",
+    "vault_relic_pedestal",
+    "vault_laser_arch",
+    "vault_bunker_wall",
+    "vault_gold_chest",
+    "vault_extract_beacon",
+    "vault_neon_pillar",
+    "vault_tactical_crates",
+];
+
+pub const CORSAIR_HARBOR_ASSETS: &[&str] = &[
+    "harbor_timber_pier",
+    "harbor_tavern_house",
+    "harbor_cannon_tower",
+    "harbor_sea_cliff",
+    "harbor_palm_cluster",
+    "harbor_galleon_bow",
+    "harbor_lantern_post",
+    "harbor_barrel_stack",
+];
+
+pub const NEON_WARD_ASSETS: &[&str] = &[
+    "neon_shophouse_tower",
+    "neon_archway_gate",
+    "neon_holo_kiosk",
+    "neon_skywalk_bridge",
+    "neon_streetlamp",
+    "neon_rooftop_vents",
+    "neon_cyber_planter",
+    "neon_cliff_wall",
+];
+
+pub fn theme_assets(theme: &str) -> Option<&'static [&'static str]> {
+    match theme {
+        "sakura_sanctum" => Some(WORLD_KIT_ASSETS),
+        "vault_raid" => Some(VAULT_RAID_ASSETS),
+        "corsair_harbor" => Some(CORSAIR_HARBOR_ASSETS),
+        "neon_ward" => Some(NEON_WARD_ASSETS),
+        _ => None,
+    }
+}
+
+fn is_known_world_kit_asset(name: &str) -> bool {
+    WORLD_KIT_THEMES
+        .iter()
+        .filter_map(|t| theme_assets(t))
+        .any(|list| list.contains(&name))
+}
 
 pub const ANIME_FACE_STYLES: &[&str] = &[
     "hero_determined",
@@ -89,11 +146,26 @@ pub fn world_kit_generate(project_dir: &Path, args: &Value) -> Result<Value, Str
         .unwrap_or(512)
         .clamp(128, 1024);
 
+    let theme = match args.get("theme").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => {
+            let clean = sanitize_slug(raw, "theme")?;
+            if !WORLD_KIT_THEMES.contains(&clean.as_str()) {
+                return Err(format!(
+                    "unknown world_kit theme '{clean}' (supported: {})",
+                    WORLD_KIT_THEMES.join(", ")
+                ));
+            }
+            clean
+        }
+        None => "sakura_sanctum".to_string(),
+    };
+    let default_assets = theme_assets(&theme).unwrap_or(WORLD_KIT_ASSETS);
+
     let mut requested: Vec<String> = Vec::new();
     if let Some(arr) = args.get("assets").and_then(Value::as_array) {
         for item in arr {
             if let Some(s) = item.as_str().map(str::trim).filter(|s| !s.is_empty()) {
-                if !WORLD_KIT_ASSETS.contains(&s) {
+                if !is_known_world_kit_asset(s) {
                     return Err(format!("unknown world_kit asset '{s}'"));
                 }
                 if !requested.iter().any(|x| x == s) {
@@ -121,6 +193,8 @@ pub fn world_kit_generate(project_dir: &Path, args: &Value) -> Result<Value, Str
         .arg("--")
         .arg("--out-dir")
         .arg(&out_abs)
+        .arg("--theme")
+        .arg(&theme)
         .arg("--tex-size")
         .arg(tex_size.to_string());
     if !requested.is_empty() {
@@ -161,8 +235,8 @@ pub fn world_kit_generate(project_dir: &Path, args: &Value) -> Result<Value, Str
         return Err(format!("anime_world_kit.py returned failure: {parsed}"));
     }
 
-    let expected = if requested.is_empty() {
-        WORLD_KIT_ASSETS.iter().map(|s| (*s).to_string()).collect()
+    let expected: Vec<String> = if requested.is_empty() {
+        default_assets.iter().map(|s| (*s).to_string()).collect()
     } else {
         requested
     };
@@ -186,6 +260,7 @@ pub fn world_kit_generate(project_dir: &Path, args: &Value) -> Result<Value, Str
 
     Ok(json!({
         "ok": true,
+        "theme": theme,
         "out_dir": rel_out,
         "count": expected.len(),
         "elapsed_ms": parsed.get("elapsed_ms").cloned().unwrap_or(json!(0)),

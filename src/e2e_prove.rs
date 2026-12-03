@@ -656,6 +656,28 @@ fn render_e2e_html(report: &Value) -> String {
     let project = report.get("project").and_then(Value::as_str).unwrap_or("project");
     let status = report.get("status").and_then(Value::as_str).unwrap_or("FAIL");
     let badge_col = if status == "PASS" { "#16a34a" } else { "#dc2626" };
+    let previews_html: String = report
+        .get("preview_jpegs")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|p| {
+                    let rel = p.get("path").and_then(Value::as_str)?;
+                    let bytes = p.get("bytes").and_then(Value::as_u64).unwrap_or(0);
+                    let w = p.get("width").and_then(Value::as_u64).unwrap_or(0);
+                    let h = p.get("height").and_then(Value::as_u64).unwrap_or(0);
+                    let rel_from_reports = rel.strip_prefix("build/reports/").unwrap_or(rel);
+                    let esc_rel = rel_from_reports.replace('"', "&quot;");
+                    Some(format!(
+                        "<figure style=\"margin:0 12px 12px 0;display:inline-block\">\
+<img src=\"{esc_rel}\" alt=\"{esc_rel}\" style=\"max-width:360px;border-radius:8px;border:1px solid #374151\"/>\
+<figcaption style=\"font-size:11px;color:#9ca3af\">{esc_rel} ({w}x{h}, {bytes} B)</figcaption></figure>"
+                    ))
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .unwrap_or_default();
     let pretty = serde_json::to_string_pretty(report).unwrap_or_default();
     format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"/>\
@@ -664,9 +686,123 @@ fn render_e2e_html(report: &Value) -> String {
 .badge{{display:inline-block;padding:4px 12px;border-radius:999px;background:{badge_col};color:#fff;font-weight:700}}\
 pre{{background:#111827;border:1px solid #1f2937;border-radius:10px;padding:16px;overflow:auto;font-size:12px}}</style>\
 </head><body><h1>OpenRO E2E Proof: {project} <span class=\"badge\">{status}</span></h1>\
+{previews_html}\
 <pre>{}</pre></body></html>",
         pretty.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
     )
+}
+
+/// Encode `png_bytes` to a phone-friendly `<= 800px` wide progressive JPEG under `< 90 KB`.
+pub fn save_mobile_jpeg_preview(png_bytes: &[u8], out_jpg_path: &Path) -> Result<Value, String> {
+    if png_bytes.is_empty() {
+        return Err("cannot create JPEG preview from empty PNG".to_string());
+    }
+    if let Some(parent) = out_jpg_path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("create preview dir: {e}"))?;
+    }
+    let scratch = crate::config::scratch_root();
+    let _ = std::fs::create_dir_all(&scratch);
+    static PREVIEW_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let seq = PREVIEW_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp_png = scratch.join(format!("openro_e2e_preview_{}_{seq}.png", std::process::id()));
+    std::fs::write(&tmp_png, png_bytes).map_err(|e| format!("write temp png: {e}"))?;
+
+    let py_script = r#"import io, json, sys
+from PIL import Image
+src, dst = sys.argv[1], sys.argv[2]
+im = Image.open(src).convert("RGB")
+if im.width > 800:
+    nh = max(1, round(im.height * 800 / im.width))
+    im = im.resize((800, nh), Image.Resampling.LANCZOS)
+best = None
+for target_im, quals in ((im, (84, 76, 68, 60, 52, 44)), (im.resize((min(640, im.width), max(1, round(im.height * min(640, im.width) / im.width))), Image.Resampling.LANCZOS), (68, 56, 44, 36))):
+    for q in quals:
+        buf = io.BytesIO()
+        target_im.save(buf, format="JPEG", quality=q, optimize=True, progressive=True)
+        data = buf.getvalue()
+        best = (data, target_im.width, target_im.height, q)
+        if len(data) < 90 * 1024:
+            break
+    if best and len(best[0]) < 90 * 1024:
+        break
+with open(dst, "wb") as f:
+    f.write(best[0])
+print(json.dumps({"width": best[1], "height": best[2], "bytes": len(best[0]), "quality": best[3], "progressive": True}))
+"#;
+
+    let out = std::process::Command::new("python3")
+        .arg("-c")
+        .arg(py_script)
+        .arg(&tmp_png)
+        .arg(out_jpg_path)
+        .output();
+    let _ = std::fs::remove_file(&tmp_png);
+
+    match out {
+        Ok(res) if res.status.success() => {
+            let stdout = String::from_utf8_lossy(&res.stdout);
+            let meta: Value = serde_json::from_str(stdout.trim())
+                .map_err(|e| format!("parse preview metadata '{stdout}': {e}"))?;
+            Ok(meta)
+        }
+        Ok(res) => Err(format!(
+            "python3/PIL mobile JPEG conversion failed: {}",
+            String::from_utf8_lossy(&res.stderr).trim()
+        )),
+        Err(e) => Err(format!("spawn python3 for JPEG preview: {e}")),
+    }
+}
+
+/// Emit `build/reports/e2e-prove-previews/*.jpg` mobile progressive previews (`<=800px`, `<90 KB`).
+pub fn emit_e2e_mobile_previews(
+    r: &ProjectRef,
+    png_sources: &[PathBuf],
+    live_png: Option<&[u8]>,
+) -> Vec<Value> {
+    let mut emitted = Vec::new();
+    let mut idx = 0usize;
+    if let Some(bytes) = live_png.filter(|b| !b.is_empty()) {
+        if let Ok(live_abs) = safe_rel(&r.dir, "build/reports/e2e-prove-live.png") {
+            if let Some(p) = live_abs.parent() {
+                let _ = std::fs::create_dir_all(p);
+            }
+            let _ = std::fs::write(&live_abs, bytes);
+        }
+        let rel = "build/reports/e2e-prove-previews/live_play_solo.jpg";
+        if let Ok(jpg_abs) = safe_rel(&r.dir, rel) {
+            if let Ok(mut meta) = save_mobile_jpeg_preview(bytes, &jpg_abs) {
+                if let Some(obj) = meta.as_object_mut() {
+                    obj.insert("path".to_string(), json!(rel));
+                }
+                emitted.push(meta);
+            }
+        }
+    }
+    for src in png_sources {
+        let Ok(bytes) = std::fs::read(src) else { continue };
+        idx += 1;
+        let stem = src
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .map(|s| {
+                s.chars()
+                    .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+                    .collect::<String>()
+            })
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| format!("shot_{idx:02}"));
+        let rel = format!("build/reports/e2e-prove-previews/{stem}.jpg");
+        if let Ok(jpg_abs) = safe_rel(&r.dir, &rel) {
+            if let Ok(mut meta) = save_mobile_jpeg_preview(&bytes, &jpg_abs) {
+                if let Some(obj) = meta.as_object_mut() {
+                    obj.insert("path".to_string(), json!(rel));
+                    obj.insert("source".to_string(), json!(src.display().to_string()));
+                }
+                emitted.push(meta);
+            }
+        }
+    }
+    emitted
 }
 
 fn save_e2e_reports(r: &ProjectRef, report: &mut Value) -> Result<(), (u16, String)> {
@@ -698,6 +834,7 @@ pub fn run_e2e_prove(shared: &Shared, r: &ProjectRef, body: &Value) -> Result<Va
     let keep_playing = body.get("keep_playing").and_then(Value::as_bool).unwrap_or(false);
 
     let mut pixel_audits: Vec<Value> = Vec::new();
+    let mut screenshot_sources: Vec<PathBuf> = Vec::new();
     if let Some(arr) = body.get("screenshot_paths").and_then(Value::as_array) {
         for item in arr {
             if let Some(p) = item.as_str().map(str::trim).filter(|s| !s.is_empty()) {
@@ -707,6 +844,7 @@ pub fn run_e2e_prove(shared: &Shared, r: &ProjectRef, body: &Value) -> Result<Va
                     safe_rel(&r.dir, p).map_err(|oc| (400, oc.msg))?
                 };
                 pixel_audits.push(audit_screenshot_file(&path).map_err(|e| (400, e))?);
+                screenshot_sources.push(path);
             }
         }
     }
@@ -758,12 +896,14 @@ pub fn run_e2e_prove(shared: &Shared, r: &ProjectRef, body: &Value) -> Result<Va
     let world_raw = mcp.execute_luau(luau_for_world_craft_audit());
     let journey_raw = mcp.execute_luau(luau_for_functional_e2e_journey());
 
+    let mut live_capture_png: Option<Vec<u8>> = None;
     if pixel_audits.is_empty() {
         if let Ok(cap) = mcp.screen_capture() {
             if !cap.bytes.is_empty() {
                 if let Ok(pa) = audit_screenshot_pixels(&cap.bytes, &[]) {
                     pixel_audits.push(pa);
                 }
+                live_capture_png = Some(cap.bytes);
             }
         }
     }
@@ -791,6 +931,10 @@ pub fn run_e2e_prove(shared: &Shared, r: &ProjectRef, body: &Value) -> Result<Va
         .unwrap_or_else(|| json!({ "ok": false, "error": "no functional journey result from live Play Solo" }));
 
     let mut report = evaluate_e2e_prove_bundle(r, &ui_craft, &world_craft, &pixel_audits, &journey);
+    let preview_jpegs = emit_e2e_mobile_previews(r, &screenshot_sources, live_capture_png.as_deref());
+    if let Some(obj) = report.as_object_mut() {
+        obj.insert("preview_jpegs".to_string(), json!(preview_jpegs));
+    }
     save_e2e_reports(r, &mut report)?;
     Ok(report)
 }

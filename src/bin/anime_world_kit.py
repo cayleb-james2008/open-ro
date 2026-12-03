@@ -1,18 +1,15 @@
 #!/usr/bin/env python3
-"""OpenRO v1.56.0 Stylized Anime Champions World, Foliage & Hair Kit (Blender 5.x).
+"""OpenRO v1.57.0 Stylized Clean-Room Biome World, Architecture & Hair Kit (Blender 5.x).
 
-Clean-room procedural bmesh builder generating UV-mapped Roblox FileMesh v2.00
-(.mesh) + stylized cel-shaded diffuse (.png) pairs in <15s under headless Blender:
-  World/Architecture (10):
-    village_house_timber, grand_shrine_tower, arched_village_bridge,
-    cliff_backdrop_segment, layered_sakura_tree, layered_pine_tree,
-    ornate_summon_shrine, village_lantern_post, crate_prop_cluster,
-    courtyard_planter_bed
-  R15 Anime Hair Accessories (3):
-    hair_spiky_shonen, hair_swept_rival, hair_ronin_tail
+Generates UV-mapped Roblox FileMesh v2.00 (.mesh) + stylized cel-shaded diffuse (.png)
+pairs in <15s per theme under headless Blender across 4 themes (`--theme`):
+  - sakura_sanctum (13 assets, default)
+  - vault_raid (8 assets)
+  - corsair_harbor (8 assets)
+  - neon_ward (8 assets)
 
 Usage:
-  /usr/bin/blender --background --python anime_world_kit.py -- --out-dir <dir> [--assets a,b] [--tex-size 512]
+  /usr/bin/blender --background --python anime_world_kit.py -- --out-dir <dir> [--theme sakura_sanctum] [--assets a,b] [--tex-size 512]
 """
 
 import argparse
@@ -143,6 +140,11 @@ def make_zone_atlas(tex_size: int, zones: list[dict]) -> np.ndarray:
                 grass_hi[None, None, :],
                 np.where(moss_vein[:, :, None], moss_lo[None, None, :], rock_col),
             )
+        elif pattern == "neon":
+            rim = (yy < 12) | (yy > half - 13) | (xx < 12) | (xx > half - 13)
+            scan = ((yy % 36) < 3) & ((xn > 0.14) & (xn < 0.86))
+            tile = base[None, None, :] * (0.85 + 0.15 * (1.0 - yn[:, :, None]))
+            tile[rim | scan] = hi
 
         img[y0:y1, x0:x1] = np.clip(tile, 0, 255).astype(np.uint8)
     return img
@@ -180,7 +182,7 @@ def add_box(bm: bmesh.types.BMesh, center: tuple[float, float, float], size: tup
 
 
 def add_cone_or_cyl(bm: bmesh.types.BMesh, center: tuple[float, float, float], r1: float, r2: float, height: float,
-                    segs: int = 10, rot_deg: tuple[float, float, float] = (0.0, 0.0, 0.0), zone: int = 0) -> None:
+                    segs: int = 10, rot_deg: tuple[float, float, float] = (0.0, 0.0, 0.0), zone: int = 0, smooth: bool = False) -> None:
     mat = Matrix.Translation(Vector(center)) @ Euler([math.radians(a) for a in rot_deg], "XYZ").to_matrix().to_4x4()
     res = bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=segs, radius1=r1, radius2=r2, depth=height)
     verts = res["verts"]
@@ -188,6 +190,7 @@ def add_cone_or_cyl(bm: bmesh.types.BMesh, center: tuple[float, float, float], r
         v.co = mat @ v.co
     for f in {f for v in verts for f in v.link_faces}:
         f.material_index = zone
+        f.smooth = smooth and abs(f.normal.z) < 0.92
 
 
 def add_icosphere(bm: bmesh.types.BMesh, center: tuple[float, float, float], scale: tuple[float, float, float],
@@ -778,6 +781,380 @@ def build_courtyard_planter_bed() -> tuple[bmesh.types.BMesh, list[dict]]:
     return bm, zones
 
 
+# --- vault_raid (8 assets) ---
+
+def _vault_zones() -> list[dict]:
+    return [
+        {"base": [34, 40, 56], "hi": [64, 76, 104], "lo": [18, 22, 32], "pattern": "stone"},
+        {"base": [78, 86, 108], "hi": [114, 128, 158], "lo": [44, 48, 64], "pattern": "stone"},
+        {"base": [228, 178, 56], "hi": [255, 224, 108], "lo": [146, 104, 24], "pattern": "shoji"},
+        {"base": [18, 28, 46], "hi": [56, 224, 255], "lo": [12, 16, 28], "pattern": "neon"},
+    ]
+
+
+def build_vault_obsidian_door() -> tuple[bmesh.types.BMesh, list[dict]]:
+    bm = bmesh.new()
+    # Heavy circular/octagonal vault blast door inside chamfered obsidian bulkhead frame
+    add_box(bm, (0.0, 0.0, 0.5), (14.4, 3.8, 1.0), zone=0, bevel=0.08)
+    for sx in (-5.6, 5.6):
+        add_box(bm, (sx, 0.0, 6.2), (2.4, 3.2, 11.4), zone=0, bevel=0.08)
+        add_box(bm, (sx * 0.85, -1.65, 6.2), (0.45, 0.28, 9.8), zone=3)
+    add_box(bm, (0.0, 0.0, 11.4), (13.6, 3.4, 2.2), zone=1, bevel=0.08)
+    # Recessed blast wheel door & hydraulic ring
+    add_box(bm, (0.0, 0.15, 5.7), (9.2, 1.4, 9.4), zone=1, bevel=0.1)
+    add_cone_or_cyl(bm, (0.0, -0.75, 5.7), 3.6, 3.4, 0.9, segs=12, rot_deg=(90.0, 0.0, 0.0), zone=2, smooth=True)
+    add_cone_or_cyl(bm, (0.0, -1.25, 5.7), 2.3, 2.1, 0.55, segs=12, rot_deg=(90.0, 0.0, 0.0), zone=0, smooth=True)
+    add_icosphere(bm, (0.0, -1.55, 5.7), (1.05, 0.55, 1.05), subdivs=2, zone=3, smooth=True)
+    for ang in range(0, 360, 45):
+        rad = math.radians(ang)
+        add_box(bm, (math.cos(rad) * 2.9, -1.05, 5.7 + math.sin(rad) * 2.9), (0.42, 0.5, 1.15), rot_deg=(0.0, ang + 90.0, 0.0), zone=2)
+    return bm, _vault_zones()
+
+
+def build_vault_relic_pedestal() -> tuple[bmesh.types.BMesh, list[dict]]:
+    bm = bmesh.new()
+    add_cone_or_cyl(bm, (0.0, 0.0, 0.45), 3.8, 3.4, 0.9, segs=8, zone=0, smooth=True)
+    add_cone_or_cyl(bm, (0.0, 0.0, 1.45), 2.7, 2.3, 1.1, segs=8, zone=1, smooth=True)
+    add_cone_or_cyl(bm, (0.0, 0.0, 2.65), 1.85, 2.05, 1.3, segs=8, zone=0, smooth=True)
+    for ang in range(0, 360, 90):
+        rad = math.radians(ang)
+        add_box(bm, (math.cos(rad) * 2.05, math.sin(rad) * 2.05, 2.2), (0.42, 0.42, 2.2), zone=2)
+    # Suspended glowing diamond relic
+    add_cone_or_cyl(bm, (0.0, 0.0, 5.2), 0.95, 0.06, 1.65, segs=6, zone=3)
+    add_cone_or_cyl(bm, (0.0, 0.0, 3.85), 0.06, 0.95, 1.15, segs=6, zone=3)
+    return bm, _vault_zones()
+
+
+def build_vault_laser_arch() -> tuple[bmesh.types.BMesh, list[dict]]:
+    bm = bmesh.new()
+    for sx in (-4.4, 4.4):
+        add_box(bm, (sx, 0.0, 0.5), (2.2, 2.2, 1.0), zone=0, bevel=0.06)
+        add_box(bm, (sx, 0.0, 4.8), (1.35, 1.35, 7.6), zone=1, bevel=0.05)
+        for z in (2.2, 4.4, 6.6):
+            add_box(bm, (sx - (0.68 if sx > 0 else -0.68), 0.0, z), (0.28, 0.45, 0.45), zone=3)
+    add_box(bm, (0.0, 0.0, 8.9), (11.2, 1.8, 1.35), zone=0, bevel=0.08)
+    add_box(bm, (0.0, 0.0, 9.75), (7.6, 1.1, 0.6), zone=2)
+    for z in (2.2, 4.4, 6.6):
+        add_cone_or_cyl(bm, (0.0, 0.0, z), 0.09, 0.09, 7.6, segs=8, rot_deg=(0.0, 90.0, 0.0), zone=3, smooth=True)
+    return bm, _vault_zones()
+
+
+def build_vault_bunker_wall() -> tuple[bmesh.types.BMesh, list[dict]]:
+    bm = bmesh.new()
+    add_box(bm, (0.0, 0.0, 0.7), (16.0, 4.6, 1.4), zone=0, bevel=0.08)
+    add_box(bm, (0.0, 0.0, 5.2), (15.6, 3.2, 7.6), zone=1)
+    for sx in (-6.2, 0.0, 6.2):
+        add_box(bm, (sx, -1.65, 4.6), (1.6, 1.1, 8.0), rot_deg=(-8.0, 0.0, 0.0), zone=0, bevel=0.06)
+        add_box(bm, (sx, -2.15, 5.2), (0.42, 0.22, 5.6), zone=3)
+    add_box(bm, (0.0, 0.0, 9.35), (16.2, 4.2, 0.9), zone=2, bevel=0.06)
+    return bm, _vault_zones()
+
+
+def build_vault_gold_chest() -> tuple[bmesh.types.BMesh, list[dict]]:
+    bm = bmesh.new()
+    add_box(bm, (0.0, 0.0, 1.15), (4.4, 2.8, 2.3), zone=0, bevel=0.08)
+    for sx in (-1.9, 0.0, 1.9):
+        add_box(bm, (sx, 0.0, 1.25), (0.38, 2.95, 2.4), zone=2)
+    add_box(bm, (0.0, 0.25, 2.85), (4.55, 2.95, 1.3), rot_deg=(-12.0, 0.0, 0.0), zone=1, bevel=0.1)
+    add_box(bm, (0.0, -1.48, 2.1), (0.85, 0.3, 0.95), zone=2)
+    add_icosphere(bm, (0.0, -1.65, 2.1), (0.34, 0.2, 0.42), subdivs=2, zone=3, smooth=True)
+    return bm, _vault_zones()
+
+
+def build_vault_extract_beacon() -> tuple[bmesh.types.BMesh, list[dict]]:
+    bm = bmesh.new()
+    add_cone_or_cyl(bm, (0.0, 0.0, 0.45), 5.6, 5.1, 0.9, segs=12, zone=0, smooth=True)
+    add_cone_or_cyl(bm, (0.0, 0.0, 1.05), 3.9, 3.6, 0.45, segs=12, zone=3, smooth=True)
+    for ang in (0, 120, 240):
+        rad = math.radians(ang)
+        add_box(bm, (math.cos(rad) * 2.4, math.sin(rad) * 2.4, 3.6), (0.62, 0.62, 5.4), rot_deg=(0.0, 0.0, ang), zone=1, bevel=0.05)
+    add_cone_or_cyl(bm, (0.0, 0.0, 6.2), 1.4, 0.95, 1.2, segs=10, zone=2, smooth=True)
+    add_icosphere(bm, (0.0, 0.0, 8.1), (1.1, 1.1, 1.6), subdivs=2, zone=3, smooth=True)
+    return bm, _vault_zones()
+
+
+def build_vault_neon_pillar() -> tuple[bmesh.types.BMesh, list[dict]]:
+    bm = bmesh.new()
+    add_cone_or_cyl(bm, (0.0, 0.0, 0.65), 2.3, 2.0, 1.3, segs=8, zone=0, smooth=True)
+    add_cone_or_cyl(bm, (0.0, 0.0, 6.0), 1.45, 1.35, 9.6, segs=8, zone=1, smooth=True)
+    for z in (3.2, 6.2, 9.2):
+        add_cone_or_cyl(bm, (0.0, 0.0, z), 1.65, 1.65, 0.45, segs=8, zone=3, smooth=True)
+    add_cone_or_cyl(bm, (0.0, 0.0, 11.4), 1.75, 2.25, 1.2, segs=8, zone=2, smooth=True)
+    return bm, _vault_zones()
+
+
+def build_vault_tactical_crates() -> tuple[bmesh.types.BMesh, list[dict]]:
+    bm = bmesh.new()
+    add_box(bm, (-0.95, 0.0, 0.95), (2.2, 1.9, 1.9), rot_deg=(0.0, 0.0, 10.0), zone=0, bevel=0.06)
+    add_box(bm, (-0.95, 0.0, 1.75), (2.28, 1.98, 0.25), rot_deg=(0.0, 0.0, 10.0), zone=2)
+    add_box(bm, (1.15, 0.4, 0.75), (1.6, 1.5, 1.5), rot_deg=(0.0, 0.0, -16.0), zone=1, bevel=0.05)
+    add_box(bm, (-0.35, 0.1, 2.55), (1.35, 1.2, 1.3), rot_deg=(0.0, 0.0, 28.0), zone=1, bevel=0.05)
+    add_cone_or_cyl(bm, (0.7, -1.15, 0.9), 0.58, 0.58, 1.8, segs=10, zone=0, smooth=True)
+    add_cone_or_cyl(bm, (0.7, -1.15, 1.4), 0.62, 0.62, 0.2, segs=10, zone=3, smooth=True)
+    return bm, _vault_zones()
+
+
+# --- corsair_harbor (8 assets) ---
+
+def _harbor_zones() -> list[dict]:
+    return [
+        {"base": [146, 98, 62], "hi": [182, 128, 84], "lo": [88, 56, 34], "pattern": "planks"},
+        {"base": [156, 146, 132], "hi": [194, 184, 168], "lo": [96, 88, 78], "pattern": "stone"},
+        {"base": [148, 52, 44], "hi": [194, 78, 64], "lo": [88, 28, 24], "pattern": "shingles"},
+        {"base": [250, 206, 96], "hi": [255, 236, 152], "lo": [168, 122, 42], "pattern": "shoji"},
+    ]
+
+
+def build_harbor_timber_pier() -> tuple[bmesh.types.BMesh, list[dict]]:
+    bm = bmesh.new()
+    # Weathered dock deck planks + pilings + mooring cleats
+    add_box(bm, (0.0, 0.0, 2.2), (16.0, 7.2, 0.65), zone=0, bevel=0.04)
+    for sx in (-7.2, -2.4, 2.4, 7.2):
+        for sy in (-3.1, 3.1):
+            add_cone_or_cyl(bm, (sx, sy, 1.9), 0.44, 0.40, 3.8, segs=10, zone=0, smooth=True)
+            add_cone_or_cyl(bm, (sx, sy, 3.65), 0.5, 0.48, 0.25, segs=10, zone=3, smooth=True)
+    add_box(bm, (0.0, -3.5, 1.15), (3.6, 1.8, 1.8), zone=1, bevel=0.06)
+    return bm, _harbor_zones()
+
+
+def build_harbor_tavern_house() -> tuple[bmesh.types.BMesh, list[dict]]:
+    bm = bmesh.new()
+    add_box(bm, (0.0, 0.0, 0.7), (13.8, 10.6, 1.4), zone=1, bevel=0.08)
+    add_box(bm, (0.0, 0.0, 3.9), (12.4, 9.2, 5.0), zone=1)
+    for sx in (-6.15, 6.15):
+        for sy in (-4.55, 4.55):
+            add_box(bm, (sx, sy, 4.0), (0.6, 0.6, 5.2), zone=0)
+    add_box(bm, (0.0, -4.68, 2.9), (2.4, 0.25, 3.0), zone=0)
+    add_box(bm, (0.0, -4.74, 2.9), (1.85, 0.16, 2.65), zone=3)
+    for wx in (-3.8, 3.8):
+        add_box(bm, (wx, -4.68, 3.9), (2.1, 0.24, 1.8), zone=0)
+        add_box(bm, (wx, -4.74, 3.9), (1.65, 0.16, 1.4), zone=3)
+    add_upturned_roof(bm, 6.4, 13.0, 9.8, 2.6, overhang=1.2, flare=0.45, zone_roof=2, zone_trim=0)
+    add_box(bm, (0.0, 0.0, 9.1), (8.2, 6.8, 3.2), zone=0)
+    add_box(bm, (0.0, -3.45, 9.1), (3.4, 0.22, 1.7), zone=3)
+    add_upturned_roof(bm, 10.7, 8.8, 7.4, 3.0, overhang=1.1, flare=0.52, zone_roof=2, zone_trim=0)
+    return bm, _harbor_zones()
+
+
+def build_harbor_cannon_tower() -> tuple[bmesh.types.BMesh, list[dict]]:
+    bm = bmesh.new()
+    add_cone_or_cyl(bm, (0.0, 0.0, 0.8), 5.6, 5.2, 1.6, segs=12, zone=1, smooth=True)
+    add_cone_or_cyl(bm, (0.0, 0.0, 5.8), 4.6, 3.9, 8.4, segs=12, zone=1, smooth=True)
+    add_cone_or_cyl(bm, (0.0, 0.0, 10.6), 4.5, 4.6, 1.3, segs=12, zone=0, smooth=True)
+    for ang in range(0, 360, 45):
+        rad = math.radians(ang)
+        add_box(bm, (math.cos(rad) * 4.2, math.sin(rad) * 4.2, 11.7), (1.05, 0.75, 1.0), rot_deg=(0.0, 0.0, ang), zone=1)
+    add_cone_or_cyl(bm, (0.0, -4.4, 9.0), 0.45, 0.35, 3.2, segs=10, rot_deg=(90.0, 0.0, 0.0), zone=3, smooth=True)
+    add_upturned_roof(bm, 12.1, 6.8, 6.8, 2.8, overhang=0.95, flare=0.42, zone_roof=2, zone_trim=0)
+    return bm, _harbor_zones()
+
+
+def build_harbor_sea_cliff() -> tuple[bmesh.types.BMesh, list[dict]]:
+    bm = bmesh.new()
+    for ctr, sc, amp, sd, zn in [
+        ((0.0, 0.0, 13.0), (14.5, 9.2, 14.5), 0.22, 19, 0),
+        ((-10.5, 1.2, 9.0), (10.0, 7.6, 10.0), 0.19, 31, 0),
+        ((10.8, 0.9, 9.6), (10.2, 7.8, 10.6), 0.19, 43, 1),
+    ]:
+        add_icosphere(bm, ctr, sc, subdivs=3, noise_amp=amp, seed=sd, zone=zn, smooth=True)
+    for v in bm.verts:
+        if v.co.z < 0.0:
+            v.co.z = 0.0
+    zones = [
+        {"base": [96, 98, 104], "hi": [132, 134, 140], "lo": [54, 56, 62], "cap": [66, 158, 86], "pattern": "cliff"},
+        {"base": [78, 82, 90], "hi": [112, 116, 124], "lo": [44, 46, 54], "cap": [54, 144, 74], "pattern": "cliff"},
+        {"base": [66, 158, 86], "hi": [98, 194, 114], "lo": [38, 104, 52], "pattern": "foliage"},
+        {"base": [146, 98, 62], "hi": [182, 128, 84], "lo": [88, 56, 34], "pattern": "planks"},
+    ]
+    return bm, zones
+
+
+def build_harbor_palm_cluster() -> tuple[bmesh.types.BMesh, list[dict]]:
+    bm = bmesh.new()
+    # Two curved segmented trunks + arched smooth palm frond blades
+    for dx, dy, lean_x, lean_y, hscale in [(-0.8, 0.0, -1.6, 0.8, 1.0), (1.1, 0.5, 1.8, -0.7, 0.82)]:
+        top = Vector((dx + lean_x, dy + lean_y, 9.2 * hscale))
+        for seg in range(5):
+            t = (seg + 0.5) / 5.0
+            cx = dx + lean_x * (t ** 1.4)
+            cy = dy + lean_y * (t ** 1.4)
+            cz = (t * 9.2 * hscale)
+            r = (0.58 - 0.28 * t) * hscale
+            add_cone_or_cyl(bm, (cx, cy, cz), r * 1.12, r * 0.9, 2.0 * hscale, segs=8, rot_deg=(-lean_y * 3.0, lean_x * 3.0, 0.0), zone=0, smooth=True)
+        for k in range(6):
+            ang = math.radians(k * 60.0)
+            tip = top + Vector((math.cos(ang) * 4.2 * hscale, math.sin(ang) * 4.2 * hscale, -1.2 * hscale))
+            add_hair_spike(bm, tuple(top), tuple(tip), (math.cos(ang) * 1.1, math.sin(ang) * 1.1, 1.35), 0.78 * hscale, 0.14 * hscale, zone=1)
+    zones = [
+        {"base": [132, 92, 58], "hi": [168, 122, 78], "lo": [82, 54, 34], "pattern": "planks"},
+        {"base": [52, 152, 74], "hi": [92, 198, 104], "lo": [28, 96, 44], "pattern": "foliage"},
+        {"base": [224, 174, 72], "hi": [248, 208, 112], "lo": [146, 108, 38], "pattern": "stone"},
+        {"base": [52, 152, 74], "hi": [92, 198, 104], "lo": [28, 96, 44], "pattern": "foliage"},
+    ]
+    return bm, zones
+
+
+def build_harbor_galleon_bow() -> tuple[bmesh.types.BMesh, list[dict]]:
+    bm = bmesh.new()
+    add_box(bm, (0.0, 0.0, 0.6), (8.4, 12.0, 1.2), zone=1, bevel=0.08)
+    add_box(bm, (0.0, 1.0, 3.2), (6.4, 9.0, 4.2), zone=0, bevel=0.12)
+    add_cone_or_cyl(bm, (0.0, -5.8, 3.4), 2.8, 0.6, 5.6, segs=8, rot_deg=(72.0, 0.0, 0.0), zone=0, smooth=True)
+    add_cone_or_cyl(bm, (0.0, -7.8, 6.2), 0.36, 0.14, 7.6, segs=10, rot_deg=(72.0, 0.0, 0.0), zone=3, smooth=True)
+    add_box(bm, (0.0, 1.0, 5.5), (6.8, 8.8, 0.55), zone=2)
+    return bm, _harbor_zones()
+
+
+def build_harbor_lantern_post() -> tuple[bmesh.types.BMesh, list[dict]]:
+    bm = bmesh.new()
+    add_cone_or_cyl(bm, (0.0, 0.0, 0.55), 0.95, 0.8, 1.1, segs=8, zone=1, smooth=True)
+    add_cone_or_cyl(bm, (0.0, 0.0, 3.8), 0.34, 0.28, 5.6, segs=8, zone=0, smooth=True)
+    add_box(bm, (0.85, 0.0, 6.3), (2.1, 0.32, 0.32), zone=0)
+    add_cone_or_cyl(bm, (1.55, 0.0, 5.25), 0.52, 0.42, 1.25, segs=8, zone=3, smooth=True)
+    add_cone_or_cyl(bm, (1.55, 0.0, 6.05), 0.72, 0.14, 0.55, segs=8, zone=2, smooth=True)
+    return bm, _harbor_zones()
+
+
+def build_harbor_barrel_stack() -> tuple[bmesh.types.BMesh, list[dict]]:
+    bm = bmesh.new()
+    for bx, by, bz in [(-0.85, 0.0, 1.05), (0.95, 0.25, 1.05), (0.0, -0.3, 2.95)]:
+        add_cone_or_cyl(bm, (bx, by, bz), 0.88, 0.82, 2.1, segs=12, zone=0, smooth=True)
+        for rz in (bz - 0.55, bz + 0.55):
+            add_cone_or_cyl(bm, (bx, by, rz), 0.92, 0.92, 0.16, segs=12, zone=1, smooth=True)
+    add_box(bm, (1.2, -1.25, 0.65), (1.3, 1.3, 1.3), rot_deg=(0.0, 0.0, 22.0), zone=2, bevel=0.04)
+    return bm, _harbor_zones()
+
+
+# --- neon_ward (8 assets) ---
+
+def _neon_zones() -> list[dict]:
+    return [
+        {"base": [34, 38, 54], "hi": [64, 72, 98], "lo": [18, 20, 30], "pattern": "stone"},
+        {"base": [20, 26, 44], "hi": [54, 228, 255], "lo": [12, 16, 28], "pattern": "neon"},
+        {"base": [44, 30, 58], "hi": [244, 78, 178], "lo": [22, 14, 34], "pattern": "neon"},
+        {"base": [252, 208, 102], "hi": [255, 240, 164], "lo": [174, 128, 46], "pattern": "shoji"},
+    ]
+
+
+def build_neon_shophouse_tower() -> tuple[bmesh.types.BMesh, list[dict]]:
+    bm = bmesh.new()
+    add_box(bm, (0.0, 0.0, 0.65), (13.6, 10.8, 1.3), zone=0, bevel=0.08)
+    add_box(bm, (0.0, 0.0, 4.2), (12.4, 9.6, 5.8), zone=0)
+    add_box(bm, (0.0, -4.9, 4.9), (11.2, 1.6, 0.55), rot_deg=(12.0, 0.0, 0.0), zone=2)
+    add_box(bm, (0.0, -4.85, 2.8), (6.4, 0.25, 3.2), zone=3)
+    add_box(bm, (0.0, 0.0, 9.8), (11.0, 8.6, 5.4), zone=1)
+    add_box(bm, (4.8, -4.45, 9.6), (1.8, 0.35, 4.2), zone=2)
+    add_box(bm, (-4.8, -4.45, 9.6), (1.8, 0.35, 4.2), zone=1)
+    add_upturned_roof(bm, 12.5, 11.4, 9.0, 2.8, overhang=1.1, flare=0.45, zone_roof=0, zone_trim=1)
+    return bm, _neon_zones()
+
+
+def build_neon_archway_gate() -> tuple[bmesh.types.BMesh, list[dict]]:
+    bm = bmesh.new()
+    for sx in (-4.8, 4.8):
+        add_box(bm, (sx, 0.0, 0.7), (2.4, 2.4, 1.4), zone=0, bevel=0.08)
+        add_box(bm, (sx, 0.0, 5.4), (1.4, 1.4, 8.2), zone=0, bevel=0.05)
+        add_box(bm, (sx, -0.75, 5.4), (0.45, 0.25, 7.2), zone=1)
+    add_box(bm, (0.0, 0.0, 8.6), (11.4, 1.3, 0.9), zone=2)
+    add_box(bm, (0.0, 0.0, 10.2), (13.2, 1.7, 1.1), zone=1, bevel=0.06)
+    add_box(bm, (0.0, -0.92, 10.2), (5.8, 0.25, 0.7), zone=3)
+    return bm, _neon_zones()
+
+
+def build_neon_holo_kiosk() -> tuple[bmesh.types.BMesh, list[dict]]:
+    bm = bmesh.new()
+    add_box(bm, (0.0, 0.0, 0.4), (5.2, 3.8, 0.8), zone=0, bevel=0.06)
+    add_box(bm, (0.0, 0.2, 2.7), (4.4, 2.8, 3.8), zone=0, bevel=0.05)
+    add_box(bm, (0.0, -1.25, 2.9), (3.4, 0.2, 2.2), zone=1)
+    add_box(bm, (0.0, -0.35, 4.9), (5.0, 3.6, 0.75), rot_deg=(10.0, 0.0, 0.0), zone=2)
+    add_box(bm, (0.0, -1.9, 5.5), (3.8, 0.24, 0.8), zone=3)
+    return bm, _neon_zones()
+
+
+def build_neon_skywalk_bridge() -> tuple[bmesh.types.BMesh, list[dict]]:
+    bm = bmesh.new()
+    add_box(bm, (0.0, 0.0, 0.65), (16.0, 5.8, 0.75), zone=0, bevel=0.05)
+    for sy in (-2.75, 2.75):
+        add_box(bm, (0.0, sy, 1.55), (15.8, 0.28, 1.25), zone=1)
+        for sx in (-6.5, -2.2, 2.2, 6.5):
+            add_box(bm, (sx, sy, 1.55), (0.38, 0.42, 1.55), zone=2)
+    return bm, _neon_zones()
+
+
+def build_neon_streetlamp() -> tuple[bmesh.types.BMesh, list[dict]]:
+    bm = bmesh.new()
+    add_cone_or_cyl(bm, (0.0, 0.0, 0.5), 0.9, 0.75, 1.0, segs=8, zone=0, smooth=True)
+    add_cone_or_cyl(bm, (0.0, 0.0, 4.3), 0.28, 0.22, 6.8, segs=8, zone=0, smooth=True)
+    add_box(bm, (1.1, 0.0, 7.6), (2.4, 0.3, 0.3), rot_deg=(0.0, -12.0, 0.0), zone=1)
+    add_box(bm, (2.05, 0.0, 7.75), (1.15, 0.65, 0.28), zone=1)
+    add_box(bm, (-0.5, 0.0, 5.2), (0.28, 0.22, 1.4), zone=2)
+    return bm, _neon_zones()
+
+
+def build_neon_rooftop_vents() -> tuple[bmesh.types.BMesh, list[dict]]:
+    bm = bmesh.new()
+    add_box(bm, (-0.9, 0.0, 1.05), (3.2, 2.6, 2.1), zone=0, bevel=0.06)
+    add_cone_or_cyl(bm, (-0.9, -1.35, 1.05), 0.85, 0.85, 0.35, segs=12, rot_deg=(90.0, 0.0, 0.0), zone=1, smooth=True)
+    add_box(bm, (1.8, 0.3, 0.75), (1.8, 1.8, 1.5), zone=0, bevel=0.05)
+    add_cone_or_cyl(bm, (1.8, 0.3, 2.1), 0.36, 0.32, 1.5, segs=10, zone=2, smooth=True)
+    return bm, _neon_zones()
+
+
+def build_neon_cyber_planter() -> tuple[bmesh.types.BMesh, list[dict]]:
+    bm = bmesh.new()
+    add_box(bm, (0.0, 0.0, 0.45), (9.0, 4.8, 0.9), zone=0, bevel=0.06)
+    add_box(bm, (0.0, 0.0, 0.82), (9.12, 4.92, 0.18), zone=1)
+    for ctr, sc, sd in [
+        ((-2.3, 0.0, 1.25), (1.65, 1.35, 0.95), 17),
+        ((0.0, 0.2, 1.45), (1.95, 1.55, 1.1), 31),
+        ((2.3, -0.1, 1.25), (1.65, 1.35, 0.95), 47),
+    ]:
+        add_icosphere(bm, ctr, sc, subdivs=2, noise_amp=0.16, seed=sd, zone=2, smooth=True)
+    zones = [
+        {"base": [36, 40, 56], "hi": [68, 76, 102], "lo": [20, 22, 32], "pattern": "stone"},
+        {"base": [18, 28, 46], "hi": [56, 228, 255], "lo": [12, 16, 28], "pattern": "neon"},
+        {"base": [44, 152, 92], "hi": [84, 214, 134], "lo": [24, 92, 54], "pattern": "foliage"},
+        {"base": [244, 78, 178], "hi": [255, 158, 222], "lo": [144, 34, 108], "pattern": "foliage"},
+    ]
+    return bm, zones
+
+
+def build_neon_cliff_wall() -> tuple[bmesh.types.BMesh, list[dict]]:
+    bm = bmesh.new()
+    for ctr, sc, amp, sd, zn in [
+        ((0.0, 0.0, 13.5), (14.5, 9.0, 14.8), 0.21, 13, 0),
+        ((-10.8, 1.1, 9.6), (10.2, 7.6, 10.6), 0.19, 29, 0),
+        ((11.0, 0.8, 10.2), (10.4, 7.8, 11.0), 0.19, 41, 1),
+    ]:
+        add_icosphere(bm, ctr, sc, subdivs=3, noise_amp=amp, seed=sd, zone=zn, smooth=True)
+    for v in bm.verts:
+        if v.co.z < 0.0:
+            v.co.z = 0.0
+    zones = [
+        {"base": [62, 68, 92], "hi": [96, 104, 138], "lo": [34, 38, 54], "cap": [54, 174, 122], "pattern": "cliff"},
+        {"base": [48, 52, 74], "hi": [78, 84, 114], "lo": [26, 28, 42], "cap": [46, 154, 108], "pattern": "cliff"},
+        {"base": [54, 174, 122], "hi": [88, 214, 154], "lo": [32, 108, 74], "pattern": "foliage"},
+        {"base": [20, 26, 44], "hi": [54, 228, 255], "lo": [12, 16, 28], "pattern": "neon"},
+    ]
+    return bm, zones
+
+
+THEME_ASSETS = {
+    "sakura_sanctum": list(WORLD_KIT_ASSETS),
+    "vault_raid": [
+        "vault_obsidian_door", "vault_relic_pedestal", "vault_laser_arch", "vault_bunker_wall",
+        "vault_gold_chest", "vault_extract_beacon", "vault_neon_pillar", "vault_tactical_crates",
+    ],
+    "corsair_harbor": [
+        "harbor_timber_pier", "harbor_tavern_house", "harbor_cannon_tower", "harbor_sea_cliff",
+        "harbor_palm_cluster", "harbor_galleon_bow", "harbor_lantern_post", "harbor_barrel_stack",
+    ],
+    "neon_ward": [
+        "neon_shophouse_tower", "neon_archway_gate", "neon_holo_kiosk", "neon_skywalk_bridge",
+        "neon_streetlamp", "neon_rooftop_vents", "neon_cyber_planter", "neon_cliff_wall",
+    ],
+}
+
+
 BUILDERS = {
     "village_house_timber": build_village_house_timber,
     "grand_shrine_tower": build_grand_shrine_tower,
@@ -792,6 +1169,30 @@ BUILDERS = {
     "hair_spiky_shonen": build_hair_spiky_shonen,
     "hair_swept_rival": build_hair_swept_rival,
     "hair_ronin_tail": build_hair_ronin_tail,
+    "vault_obsidian_door": build_vault_obsidian_door,
+    "vault_relic_pedestal": build_vault_relic_pedestal,
+    "vault_laser_arch": build_vault_laser_arch,
+    "vault_bunker_wall": build_vault_bunker_wall,
+    "vault_gold_chest": build_vault_gold_chest,
+    "vault_extract_beacon": build_vault_extract_beacon,
+    "vault_neon_pillar": build_vault_neon_pillar,
+    "vault_tactical_crates": build_vault_tactical_crates,
+    "harbor_timber_pier": build_harbor_timber_pier,
+    "harbor_tavern_house": build_harbor_tavern_house,
+    "harbor_cannon_tower": build_harbor_cannon_tower,
+    "harbor_sea_cliff": build_harbor_sea_cliff,
+    "harbor_palm_cluster": build_harbor_palm_cluster,
+    "harbor_galleon_bow": build_harbor_galleon_bow,
+    "harbor_lantern_post": build_harbor_lantern_post,
+    "harbor_barrel_stack": build_harbor_barrel_stack,
+    "neon_shophouse_tower": build_neon_shophouse_tower,
+    "neon_archway_gate": build_neon_archway_gate,
+    "neon_holo_kiosk": build_neon_holo_kiosk,
+    "neon_skywalk_bridge": build_neon_skywalk_bridge,
+    "neon_streetlamp": build_neon_streetlamp,
+    "neon_rooftop_vents": build_neon_rooftop_vents,
+    "neon_cyber_planter": build_neon_cyber_planter,
+    "neon_cliff_wall": build_neon_cliff_wall,
 }
 
 
@@ -799,16 +1200,22 @@ def main() -> int:
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     ap = argparse.ArgumentParser()
     ap.add_argument("--out-dir", required=True)
+    ap.add_argument("--theme", default="sakura_sanctum")
     ap.add_argument("--assets", default="")
     ap.add_argument("--tex-size", type=int, default=512)
     args = ap.parse_args(argv)
+
+    theme = (args.theme or "sakura_sanctum").strip().lower()
+    if theme not in THEME_ASSETS:
+        print(json.dumps({"ok": False, "error": f"unknown theme '{theme}'"}), file=sys.stderr)
+        return 2
 
     os.makedirs(args.out_dir, exist_ok=True)
     tex_size = max(128, min(1024, args.tex_size))
     if tex_size % 2 != 0:
         tex_size += 1
 
-    wanted = [a.strip() for a in args.assets.split(",") if a.strip()] if args.assets.strip() else list(WORLD_KIT_ASSETS)
+    wanted = [a.strip() for a in args.assets.split(",") if a.strip()] if args.assets.strip() else list(THEME_ASSETS[theme])
     for name in wanted:
         if name not in BUILDERS:
             print(json.dumps({"ok": False, "error": f"unknown asset '{name}'"}), file=sys.stderr)
@@ -834,6 +1241,7 @@ def main() -> int:
 
     print(json.dumps({
         "ok": True,
+        "theme": theme,
         "count": len(results),
         "elapsed_ms": int((time.time() - t0) * 1000),
         "assets": results,

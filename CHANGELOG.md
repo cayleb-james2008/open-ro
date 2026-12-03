@@ -1,3 +1,14 @@
+## [1.57.0] - 2026-12-03
+
+- Upgraded `src/bin/anime_world_kit.py` & `src/world_kit.rs` with 4 clean-room smooth-shaded Blender `.mesh` v2.00 + diffuse `.png` biome kits (`WORLD_KIT_THEMES`, `theme` arg validated via `sanitize_slug`):
+  - `sakura_sanctum` (`13` assets, default)
+  - `vault_raid` (`8` assets: `vault_obsidian_door`, `vault_relic_pedestal`, `vault_laser_arch`, `vault_bunker_wall`, `vault_gold_chest`, `vault_extract_beacon`, `vault_neon_pillar`, `vault_tactical_crates`)
+  - `corsair_harbor` (`8` assets: `harbor_timber_pier`, `harbor_tavern_house`, `harbor_cannon_tower`, `harbor_sea_cliff`, `harbor_palm_cluster`, `harbor_galleon_bow`, `harbor_lantern_post`, `harbor_barrel_stack`)
+  - `neon_ward` (`8` assets: `neon_shophouse_tower`, `neon_archway_gate`, `neon_holo_kiosk`, `neon_skywalk_bridge`, `neon_streetlamp`, `neon_rooftop_vents`, `neon_cyber_planter`, `neon_cliff_wall`)
+- Updated `src/e2e_prove.rs` (`save_mobile_jpeg_preview`, `emit_e2e_mobile_previews`) to automatically emit phone-friendly `<= 800px` wide progressive JPEG previews (`build/reports/e2e-prove-previews/*.jpg`, `< 90 KB`) alongside lossless Play Solo PNGs and reference them in `e2e-prove-latest.{json,html}`.
+- Updated `src/swarm_default.rs` (`infer_biome_theme`, `t1`, `t3`, `t6`) & `src/teamwork.rs` prompts so barebones default runs require `world_kit_generate` matching `--theme`, `anime_face_generate`, `r15_clothing_generate`, stud-scaled `BillboardGui`s (`UDim2.fromScale`, `MaxDistance <= 52`), `ModalManager` `Highlight` muting, and final `e2e_prove_game` verification.
+- Added integration test suite `tests/v157_biome_kits_and_autonomous_swarm.rs`.
+
 ## [1.56.1] - 2026-12-03
 
 - Upgraded `src/bin/anime_world_kit.py` & `src/world_kit.rs` (`13` assets): smooth-shaded organic `cliff_backdrop_segment` ridges with vertical crevice/moss/grass shading (eliminating horizontal zebra bands), scaled multi-story `village_house_timber` & `grand_shrine_tower` silhouettes with darker slate tiles and warm timber/glowing shoji windows, and new `courtyard_planter_bed` (carved stone curb + sculpted lush shrubs & flowers).
