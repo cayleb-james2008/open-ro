@@ -201,6 +201,11 @@ local ok, res = pcall(function()
 	local baldMannequinNpcs = {}
 	local lollipopTrees = {}
 	local archMeshCount, archPbrCount = 0, 0
+	local bakedMeshPartCount = 0
+	local npcCount = 0
+	local animatorCount = 0
+	local animationCount = 0
+	local pathfindingUsageCount = 0
 	local giantPlasticPerimeterWalls = 0
 	local texturedGroundParts = 0
 	local flatPlasticGroundParts = 0
@@ -220,8 +225,33 @@ local ok, res = pcall(function()
 			vfxCount += 1
 		elseif desc:IsA("Sound") then
 			soundCount += 1
+		elseif desc:IsA("Animator") then
+			local inPlayerChar = false
+			for ch, _ in pairs(charSet) do
+				if desc:IsDescendantOf(ch) then
+					inPlayerChar = true
+					break
+				end
+			end
+			if not inPlayerChar then
+				animatorCount += 1
+			end
+		elseif desc:IsA("Animation") then
+			if type(desc.AnimationId) == "string" and desc.AnimationId ~= "" and desc.AnimationId ~= "rbxassetid://" then
+				animationCount += 1
+			end
 		elseif desc:IsA("MeshPart") then
 			recordMesh(desc.MeshId)
+			local inPlayerChar = false
+			for ch, _ in pairs(charSet) do
+				if desc:IsDescendantOf(ch) then
+					inPlayerChar = true
+					break
+				end
+			end
+			if not inPlayerChar and type(desc.MeshId) == "string" and desc.MeshId ~= "" and desc.MeshId ~= "rbxasset://" then
+				bakedMeshPartCount += 1
+			end
 			if not charSet[desc.Parent] and desc.Size.Magnitude >= 3.0 then
 				archMeshCount += 1
 				if desc:FindFirstChildOfClass("SurfaceAppearance") ~= nil or (type(desc.TextureID) == "string" and desc.TextureID ~= "") then
@@ -258,6 +288,13 @@ local ok, res = pcall(function()
 			if child:IsA("Model") then
 				local hum = child:FindFirstChildOfClass("Humanoid")
 				if hum then
+					npcCount += 1
+					if hum:FindFirstChildOfClass("Animator") ~= nil then
+						-- counted via workspace descendants too; ensure non-zero if attached directly
+						if animatorCount == 0 then
+							animatorCount = 1
+						end
+					end
 					local hasShirt = child:FindFirstChildOfClass("Shirt") ~= nil
 					local hasPants = child:FindFirstChildOfClass("Pants") ~= nil
 					local hDesc = hum:FindFirstChildOfClass("HumanoidDescription")
@@ -416,10 +453,43 @@ local ok, res = pcall(function()
 	local hasSunRays = Lighting:FindFirstChildOfClass("SunRaysEffect") ~= nil
 	local globalShadows = Lighting.GlobalShadows == true
 
+	local ReplicatedStorage = game:GetService("ReplicatedStorage")
+	for _, rsDesc in ipairs(ReplicatedStorage:GetDescendants()) do
+		if rsDesc:IsA("Animation") and type(rsDesc.AnimationId) == "string" and rsDesc.AnimationId ~= "" and rsDesc.AnimationId ~= "rbxassetid://" then
+			animationCount += 1
+		elseif rsDesc:IsA("LuaSourceContainer") then
+			pcall(function()
+				local s = rsDesc.Source
+				if type(s) == "string" and (string.find(s, "PathfindingService", 1, true) or string.find(s, "CreatePath", 1, true)) then
+					pathfindingUsageCount += 1
+				end
+			end)
+		end
+	end
+	pcall(function()
+		local sss = game:GetService("ServerScriptService")
+		for _, srvDesc in ipairs(sss:GetDescendants()) do
+			if srvDesc:IsA("LuaSourceContainer") then
+				local s = srvDesc.Source
+				if type(s) == "string" and (string.find(s, "PathfindingService", 1, true) or string.find(s, "CreatePath", 1, true)) then
+					pathfindingUsageCount += 1
+				end
+			end
+		end
+	end)
+	if workspace:GetAttribute("OpenROPathfindingActive") == true or workspace:GetAttribute("OpenROPathfinding") == true then
+		pathfindingUsageCount = math.max(pathfindingUsageCount, 1)
+	end
+
 	return {
 		ok = true,
 		architectural_landmarks = architecturalLandmarks,
 		unique_mesh_assets = uniqueMeshCount,
+		baked_meshpart_count = bakedMeshPartCount,
+		npc_count = npcCount,
+		animator_count = animatorCount,
+		animation_count = animationCount,
+		pathfinding_usage_count = pathfindingUsageCount,
 		horizon_enclosure = horizonEnclosure,
 		quadrants_covered = quads,
 		global_shadows = globalShadows,
@@ -477,6 +547,11 @@ pub fn evaluate_world_craft_audit(parsed: &Value) -> Value {
         .and_then(Value::as_bool)
         .unwrap_or(false);
     let arch_mesh_count = parsed.get("arch_mesh_count").and_then(Value::as_u64);
+    let baked_meshpart_count = parsed.get("baked_meshpart_count").and_then(Value::as_u64);
+    let npc_count = parsed.get("npc_count").and_then(Value::as_u64).unwrap_or(0);
+    let animator_count = parsed.get("animator_count").and_then(Value::as_u64);
+    let animation_count = parsed.get("animation_count").and_then(Value::as_u64);
+    let pathfinding_usage_count = parsed.get("pathfinding_usage_count").and_then(Value::as_u64);
     let pbr_fidelity_ratio = parsed.get("pbr_fidelity_ratio").and_then(Value::as_f64);
     let vfx_count = parsed.get("vfx_instance_count").and_then(Value::as_u64);
     let sound_count = parsed.get("sound_instance_count").and_then(Value::as_u64);
@@ -542,6 +617,22 @@ pub fn evaluate_world_craft_audit(parsed: &Value) -> Value {
             vfx_count, sound_count
         ));
     }
+    if baked_meshpart_count == Some(0) {
+        fail_codes.push("WORLD.NO_BAKED_MESHPARTS");
+        reasons.push("zero baked MeshPart instances with non-empty MeshId in Workspace".to_string());
+    }
+    if npc_count > 0 && (animator_count == Some(0) || animation_count == Some(0)) {
+        fail_codes.push("WORLD.NO_ANIMATIONS");
+        reasons.push(format!(
+            "world has {npc_count} NPC(s) but lacks active Animator/Animation rigs (animator_count={animator_count:?}, animation_count={animation_count:?})"
+        ));
+    }
+    if npc_count > 0 && pathfinding_usage_count == Some(0) {
+        fail_codes.push("WORLD.NO_PATHFINDING");
+        reasons.push(format!(
+            "world has {npc_count} NPC(s) with 0 PathfindingService / CreatePath usage"
+        ));
+    }
 
     let passed = fail_codes.is_empty();
     json!({
@@ -552,6 +643,11 @@ pub fn evaluate_world_craft_audit(parsed: &Value) -> Value {
         "reasons": reasons,
         "architectural_landmarks": landmarks,
         "unique_mesh_assets": unique_meshes,
+        "baked_meshpart_count": baked_meshpart_count,
+        "npc_count": npc_count,
+        "animator_count": animator_count,
+        "animation_count": animation_count,
+        "pathfinding_usage_count": pathfinding_usage_count,
         "horizon_enclosure": horizon_enclosure,
         "spawn_obstructed": spawn_obstructed,
         "flat_plastic_slab": flat_plastic_slab,
@@ -758,9 +854,12 @@ pub fn map_fail_codes_to_bounces(fail_codes: &[String]) -> Vec<Value> {
             | "WORLD.NO_HORIZON_ENCLOSURE"
             | "WORLD.LOW_DENSITY" => &["architect", "lookdev"],
             "WORLD.LOW_PBR_FIDELITY" => &["sculptor", "lookdev"],
+            "WORLD.NO_BAKED_MESHPARTS" => &["sculptor", "architect"],
             "WORLD.BALD_MANNEQUIN_NPC" | "WORLD.UNDRESSED_NPC" | "WORLD.LOLLIPOP_TREE" => {
                 &["lookdev", "sculptor"]
             }
+            "WORLD.NO_ANIMATIONS" => &["lookdev", "juice"],
+            "WORLD.NO_PATHFINDING" => &["engineer"],
             "WORLD.VISUAL_COMPARE_FAILED" => &["lookdev", "sculptor", "artisan"],
             "WORLD.LIGHTING_INCOMPLETE" => &["lookdev"],
             "VFX.NO_LIVE_FEEL" => &["juice"],
@@ -810,7 +909,10 @@ pub fn evaluate_visual_critic(
         .and_then(Value::as_f64)
         .unwrap_or(1.0);
 
-    let geometry_fidelity = if has_code("WORLD.LOW_PBR_FIDELITY") || has_code("WORLD.LOW_DENSITY") {
+    let geometry_fidelity = if has_code("WORLD.LOW_PBR_FIDELITY")
+        || has_code("WORLD.LOW_DENSITY")
+        || has_code("WORLD.NO_BAKED_MESHPARTS")
+    {
         42.0
     } else {
         (76.0 + (meshes.min(20) as f64) * 0.8 + pbr_ratio * 8.0).min(100.0)
@@ -839,7 +941,10 @@ pub fn evaluate_visual_critic(
         (pixel_avg * 0.4 + 58.0).min(98.0)
     };
     let character_craft = score_if(
-        !(has_code("WORLD.BALD_MANNEQUIN_NPC") || has_code("WORLD.UNDRESSED_NPC")),
+        !(has_code("WORLD.BALD_MANNEQUIN_NPC")
+            || has_code("WORLD.UNDRESSED_NPC")
+            || has_code("WORLD.NO_ANIMATIONS")
+            || has_code("WORLD.NO_PATHFINDING")),
         92.0,
         30.0,
     );
@@ -855,6 +960,7 @@ pub fn evaluate_visual_critic(
             || has_code("WORLD.FLAT_PLASTIC_SLAB")
             || has_code("WORLD.SPAWN_OBSTRUCTED")
             || has_code("WORLD.LOW_PBR_FIDELITY")
+            || has_code("WORLD.NO_BAKED_MESHPARTS")
             || has_code("WORLD.BALD_MANNEQUIN_NPC")),
         95.0,
         24.0,

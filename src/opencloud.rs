@@ -1872,7 +1872,17 @@ fn rewrite_scene_node_uris(
     };
     let mut rewrites = 0usize;
     if let Some(props) = obj.get_mut("properties").and_then(Value::as_object_mut) {
-        for key in ["MeshId", "TextureId"] {
+        for key in [
+            "MeshId",
+            "TextureId",
+            "TextureID",
+            "ColorMap",
+            "MetalnessMap",
+            "NormalMap",
+            "RoughnessMap",
+            "Image",
+            "SoundId",
+        ] {
             let Some(current) = props.get(key).and_then(Value::as_str).map(str::to_string) else {
                 continue;
             };
@@ -1882,10 +1892,20 @@ fn rewrite_scene_node_uris(
             else {
                 continue;
             };
-            let Some(locked) = path_to_uri
+            let locked = path_to_uri
                 .get(rel)
                 .filter(|uri| uri.starts_with("rbxassetid://"))
-            else {
+                .or_else(|| {
+                    rel.strip_suffix(".mesh").and_then(|stem| {
+                        ["glb", "fbx", "gltf"].iter().find_map(|ext| {
+                            let cand = format!("{stem}.{ext}");
+                            path_to_uri
+                                .get(&cand)
+                                .filter(|uri| uri.starts_with("rbxassetid://"))
+                        })
+                    })
+                });
+            let Some(locked) = locked else {
                 continue;
             };
             props.insert(key.to_string(), json!(locked.clone()));

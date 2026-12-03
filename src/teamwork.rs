@@ -60,13 +60,13 @@ pub(crate) fn stall_timeout_for_tool(tool: &str) -> u64 {
         _ => STALLED_WORKER_TIMEOUT_MS,
     }
 }
-const TEAMWORK_READ_FILE_MAX_BYTES: usize = 8 * 1024;
-const MAX_TURN_TOOL_RESULT_BYTES: usize = 28 * 1024;
+const TEAMWORK_READ_FILE_MAX_BYTES: usize = 48 * 1024;
+const MAX_TURN_TOOL_RESULT_BYTES: usize = 96 * 1024;
 const READ_ONLY_SPIN_THRESHOLD: usize = 3;
 const DUPLICATE_READ_WINDOW_TURNS: u64 = 6;
-const HISTORY_TOOL_RESULT_BUDGET_BYTES: usize = 64 * 1024;
-const HISTORY_RETAIN_TURNS: usize = 8;
-const HISTORY_TOTAL_PROMPT_BUDGET_BYTES: usize = 112 * 1024;
+const HISTORY_TOOL_RESULT_BUDGET_BYTES: usize = 256 * 1024;
+const HISTORY_RETAIN_TURNS: usize = 24;
+const HISTORY_TOTAL_PROMPT_BUDGET_BYTES: usize = 384 * 1024;
 const MAX_FILE_BYTES: usize = 1_048_576;
 
 const DEFAULT_ROLES: [&str; 4] = ["researcher", "builder", "art", "verifier"];
@@ -4429,7 +4429,7 @@ macro_rules! worker_shared_rules {
             taste_first_pass_rules!(),
             "Follow Study -> Build -> Check -> Refine: check `study_status`/`unknowns_list`/`contract_get`, inspect OSS packs with `skills_search`/`skills_read`, record verified behavior with `evidence_record`/`unknown_add`/`unknown_update` (capping guesswork), cite `ev_*` IDs in `docs/mechanics.json` (`mechanics_check`), build, check (`project_check`/`project_playtest`/`project_inspect_image`, pass `\"force\":true` to bypass `KeptChecks`), and refine.\n",
             "Studio-Native First & Open-Cloud-First Low-Host-Tax Dev Default: default to Open Cloud (`opencloud_luau_execute`, `assets_upload`, `project_publish`) + lightweight local CLI checks (`project_check`, `project_build`, `sandbox_playtest`); launch heavy local Studio/Sober strictly on-demand for visual captures (`studio_verify_ui_craft`, `studio_verify_device`, `studio_verify_audio`). Push native Luau/ScreenGui/instances into live Roblox Studio via MCP/Rojo sync (`project_sync`, `project_scene_mutate`, `gui_compile`); use `studio_cua_*` for native Studio UI outside MCP; use local-hardware adapters (`chatgpt-browser-cli`, `blender-cycles-cli`, `rust-synth-builtin`, `adapter_invoke`) for asset generation Studio cannot do natively.\n",
-            "Use `project_files`, `project_read_file`, `project_grep`, `project_write_file`, `project_edit_file`, `project_delete_file`, `project_update_manifest`, `project_scene_get`, `project_scene_mutate`, `gui_save`, `gui_compile`, `luau_check`, `project_symbols`, `project_typecheck`, `project_format`, `project_check`, `project_run_lune`, `sandbox_playtest`, `project_build`, `project_sync`, `project_sync_pull`, `project_playtest`, `studio_cua_screenshot`, `studio_cua_mouse`, `studio_cua_keyboard`, `studio_cua_window`, `studio_stage_content`, `studio_verify_device`, `studio_verify_audio`, `studio_verify_ui_craft`, `e2e_prove_game`, `visual_critique`, `research_roblox_game`, `teardown_game`, `teardown_get`, `teardown_screenshot`, `teardown_spec`, `teardown_play_live`, `teardown_youtube_frames`, `market_taste_snapshot`, `market_taste_refresh`, `economy_sim`, `monetization_audit`, `publish_guard`, `project_dependencies`, `project_snapshot`, `contract_init`, `contract_get`, `contract_verify_update`, `project_inspect_image`, `skills_search`, `skills_read`, `web_search`, `web_fetch`, `evidence_record`, `evidence_list`, `unknown_add`, `unknown_update`, `unknowns_list`, `mechanics_check`, `study_status`, `reference_search`, `reference_select`, `art_generate`, `art_approve`, `image_process`, `art_pack_card`, `ui_kit_presets`, `ui_kit_generate`, `r15_clothing_generate`, `world_kit_generate`, `custom_characters_compile`, `terrain_sculpt`, `scene_graph_plan`, `scene_graph_audit`, `anime_face_generate`, `sheet_from_art`, `sheet_validate`, `asset_forge_autoproduce`, `blender_session_exec`, `blender_session_export`, `polyhaven_search`, `polyhaven_import`, `vfx_flipbook_generate`, `pbr_material_generate`, `mesh_generate`, `blender_generate`, `blender_build_map`, `audio_generate`, `sfx_pack_list`, `sfx_pack_install`, `sfx_pack_search`, `sfx_pack_use`, `music_search`, `music_import`, `adapter_list`, `adapter_invoke`, `opencloud_status`, `opencloud_luau_execute`, `creator_hub_status`, `creator_hub_setup`, `creator_hub_configure`, `assets_authorise`, `assets_codegen`, `assets_upload`, `assets_moderation_poll`, `products_sync`, `products_codegen`, `project_publish`, `universe_get`, `universe_set`, `liveops_datastore_list`, `liveops_datastore_get`, `liveops_datastore_set`, `liveops_messaging_publish`, `liveops_remote_config_push`, `liveops_telemetry_codegen`, `liveops_telemetry_sync`, `liveops_telemetry_summary`.\n",
+            "Use `project_files`, `project_read_file`, `project_grep`, `project_write_file`, `project_edit_file`, `project_delete_file`, `project_update_manifest`, `project_packages_install`, `project_scene_get`, `project_scene_mutate`, `gui_save`, `gui_compile`, `luau_check`, `project_symbols`, `project_typecheck`, `project_format`, `project_check`, `project_run_lune`, `sandbox_playtest`, `project_build`, `project_sync`, `project_sync_pull`, `project_playtest`, `studio_cua_screenshot`, `studio_cua_mouse`, `studio_cua_keyboard`, `studio_cua_window`, `studio_stage_content`, `studio_verify_device`, `studio_verify_audio`, `studio_verify_ui_craft`, `e2e_prove_game`, `visual_critique`, `research_roblox_game`, `teardown_game`, `teardown_get`, `teardown_screenshot`, `teardown_spec`, `teardown_play_live`, `teardown_youtube_frames`, `market_taste_snapshot`, `market_taste_refresh`, `economy_sim`, `monetization_audit`, `publish_guard`, `project_dependencies`, `project_snapshot`, `contract_init`, `contract_get`, `contract_verify_update`, `project_inspect_image`, `skills_search`, `skills_read`, `web_search`, `web_fetch`, `evidence_record`, `evidence_list`, `unknown_add`, `unknown_update`, `unknowns_list`, `mechanics_check`, `study_status`, `reference_search`, `reference_select`, `art_generate`, `art_approve`, `image_process`, `art_pack_card`, `ui_kit_presets`, `ui_kit_generate`, `r15_clothing_generate`, `world_kit_generate`, `custom_characters_compile`, `terrain_sculpt`, `scene_graph_plan`, `scene_graph_audit`, `anime_face_generate`, `sheet_from_art`, `sheet_validate`, `asset_forge_autoproduce`, `blender_session_exec`, `blender_session_export`, `polyhaven_search`, `polyhaven_import`, `vfx_flipbook_generate`, `pbr_material_generate`, `mesh_generate`, `blender_generate`, `blender_build_map`, `audio_generate`, `sfx_pack_list`, `sfx_pack_install`, `sfx_pack_search`, `sfx_pack_use`, `music_search`, `music_import`, `adapter_list`, `adapter_invoke`, `opencloud_status`, `opencloud_luau_execute`, `creator_hub_status`, `creator_hub_setup`, `creator_hub_configure`, `assets_authorise`, `assets_codegen`, `assets_upload`, `assets_moderation_poll`, `products_sync`, `products_codegen`, `project_publish`, `universe_get`, `universe_set`, `liveops_datastore_list`, `liveops_datastore_get`, `liveops_datastore_set`, `liveops_messaging_publish`, `liveops_remote_config_push`, `liveops_telemetry_codegen`, `liveops_telemetry_sync`, `liveops_telemetry_summary`.\n",
             "Live Studio CUA & Bridge signatures: `studio_cua_screenshot {\"label\":\"viewport\"}`, `studio_cua_mouse {\"action\":\"click|double_click|right_click|move|drag|scroll\",\"x\":0.5,\"y\":0.5,\"to_x\":0.7,\"to_y\":0.7,\"normalized\":true}`, `studio_cua_keyboard {\"hotkey\":[\"ctrl\",\"s\"]}`, `studio_cua_window {\"action\":\"status|launch|attach|transfer|stop|pause|resume\",\"place_file\":\"...?\"}` (run `transfer` before live Studio verify when switching to a new project), `studio_stage_content {}`, `studio_verify_device {\"profile\":\"phone_844x390|tablet_1024x768|desktop_1920x1080\"}`, `studio_verify_audio {}`, `studio_verify_ui_craft {\"offline\":false}`, `visual_critique {\"paths\":[\"build/reports/studio-device-desktop_1920x1080.png\",\"build/reports/studio-device-phone_844x390.png\"],\"reference_paths\":[\".openro/visual_refs/...\"]}`, `terrain_sculpt {\"realm\":\"sanctuary|harbor|metro|citadel|valley|skyisland\",\"seed\":42,\"radius\":220}`, `scene_graph_plan {\"realm\":\"sanctuary|harbor|metro|citadel|valley|skyisland\"}`, `scene_graph_audit {}`.\n",
             "Zero-Lollipop World, Lighting & R15 Craft (`world-craft-bar`): NEVER build single sphere-on-cylinder or flat-disc lollipop trees, rigid plinth-glued static NPCs or fake hand-stacked Part-stack humanoids (`UpperTorso`/`LowerTorso`/`LeftUpperArm` raw Parts), dark `ClockTime ~ 20.0` void or pitch-black floors (unless the user asks for horror/night), runtime Studio-only `MaterialVariant` map writes inside `pcall`, garish neon laser-tag floor grid lines, raw neon `Part` landmark boxes, overhanging/floating/overlapping geometry, coplanar Z-fighting slabs, or scripted Blender UV-sphere/cone/cube primitive meshes (`sim_*`, `mesh_generate` primitives) for focal 3D assets! MANDATE ALL 6 STUDIO-PROVEN LAWS: (1) Bright Sunlit Lighting by default (`Lighting.ClockTime = 14.5`, azure `Atmosphere`, `Clouds`, `SunRaysEffect`, vivid bright grass/cobble `Texture`s — NEVER dark void or runtime `MaterialVariant` map writes inside `pcall`); (2) Focal 3D pets, eggs, shrines, trees, portals, weapons MUST use `asset_forge_autoproduce` (`builder:\"pixal3d_rocm\"` / `hunyuan3d2_rocm`, ChatGPT 3:1 turnaround -> 3D -> Blender polish -> Roblox `.mesh` v2.00 + 1024px albedo `.png` -> unmodified `asset_forge_parity.py`) or verified high-craft `.mesh` assets; (3) Dressed R15 NPCs via `Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R15)` + classic `585x559` painted `Shirt` & `Pants` PNGs (`art/ui/clothes/` / `art/clothes/` / `assets/clothes/`) + face decals + `SpecialMesh.Offset = Vector3.zero` on bottom-anchored (`bounds.min.Y == 0`) head/hand/back accessories (NEVER `-part.Size.Y * 0.5` which sinks hair & crowns inside the head!); (4) `WorldPlacement` raycast-snap & deck-containment math (`dist2D + radius <= deckRadius - 1.5`, 0 overhanging, 0 floating, 0 overlapping, `spatial_audit` 0 findings), minimum `>= 0.25` stud vertical separation between stacked horizontal pads/trims (zero coplanar Z-fighting), clear `>= 35`-stud spawn sightline to `hero_focal_landmark`, and portal/landmark billboards mounted clear above lintels (`StudsOffset.Y >= 5.0`, `BillboardGui.MaxDistance <= 40` interactables / `<= 65` zone headers); (5) Single canonical `Shared/UiKit.luau` + token-guarded `ModalManager` (`modalVersion`), ZERO silent `pcall(require)` swallows or `tryStartOptional` on UI controllers (`WaitForChild` + loud logging), server-only `ProcessReceipt` (NEVER in client scripts), EVERY `ProximityPrompt` & HUD rail button/hotkey wired & verified (zero `E`-key combat steals), plus zero-death Safe Hub & 60s guided floor-beam onboarding; (6) Mandatory `studio_stage_content` + `sandbox_playtest` (`spatial_audit: 0`, `interactive_audit: 100%`) before `@verifier` / `@critic` signs off!\n",
             "UI Craft (10 Rules, Glossy High-Contrast Obsidian-Glass Bar — read `polished-hud` & `monetization-and-pages`): use `ui_kit_presets` / `ui_kit_generate` (`panels_sheet`, `chrome_sheet`, `cartoon_icons_sheet`, `card_borders_sheet`, `anime_faces_sheet` under flagship `obsidian`): smooth obsidian translucent glass (`#07080D`/`#0C0F1A`, ZERO dot-matrix noise) with razor-thin `1.5–2.5px` luminous cyan-sapphire outer gradient rims, overhanging winged crest `title_ribbon`s, glowing spirit-flame `[X]` `close_orb`s, bright lime-emerald CTAs (`btn_emerald`), EVERY button, tab, and toggle MUST use bold `#FFFFFF` or `#FFE066` text with `>= 2.5px` `#05070B` `UIStroke` (ZERO black-on-green or dark-on-dark text!), colorful rarity sunburst backdrops behind unclipped bounding-box-framed 3D `ViewportFrame`s, wide top `Store` pill `[F]` above a 2-col square glowing left icon rail (`dock_tile`), frameless bottom-center currency counters above full-bleed 3D `ViewportFrame` rarity cards + razor-thin emerald-cyan XP/HP bar, AND multi-page monetizable modals (Collection 5-col `ViewportFrame` grid + 3D Inspector, Summon/Store w/ Featured Banner + pity + `1x/10x` + `2x3` Robux Pack/Pass grid wired to configurable `MarketplaceService` IDs, Battlepass/Quests), >=5.25:1 contrast, `Lighting.BlurEffect`, >=44px touch targets, 844x390 safe-area clearance; ZERO plain text-only rectangle buttons, ZERO muddy lime-green wireframe borders, ZERO giant empty dark HUD boxes or thin hollow `HP 0/100` bars, and ZERO wide bars overlapping mobile center viewport.\n",
@@ -4682,6 +4682,37 @@ pub fn taste_brief_for_project(project_dir: &Path) -> String {
     )
 }
 
+/// Pin critical project contracts into every worker turn's system prompt so
+/// long swarm compaction never erases core specifications or dependencies.
+pub fn build_pinned_project_contracts(project_dir: &Path) -> String {
+    let mut blocks: Vec<String> = Vec::new();
+    for (rel, max_bytes) in [
+        (".openro/game_contract.json", 6 * 1024usize),
+        ("wally.toml", 4 * 1024usize),
+        ("scene/scene_graph.json", 6 * 1024usize),
+    ] {
+        let p = project_dir.join(rel);
+        if let Ok(raw) = std::fs::read_to_string(&p) {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let snippet = utf8_prefix_max_bytes(trimmed, max_bytes);
+            let suffix = if snippet.len() < trimmed.len() {
+                "\n... [truncated]"
+            } else {
+                ""
+            };
+            blocks.push(format!("Pinned `{rel}`:\n{snippet}{suffix}"));
+        }
+    }
+    if blocks.is_empty() {
+        String::new()
+    } else {
+        format!("\n{}\n", blocks.join("\n\n"))
+    }
+}
+
 fn build_role_system_prompt(st: &RunState, idx: usize) -> String {
     let a = &st.roster[idx];
     let roster_list: Vec<String> = st
@@ -4691,6 +4722,7 @@ fn build_role_system_prompt(st: &RunState, idx: usize) -> String {
         .collect();
     let role_rules = role_rules_for(a.role.as_str());
     let taste_brief = taste_brief_for_project(&st.project_dir);
+    let pinned_brief = build_pinned_project_contracts(&st.project_dir);
     let custom_brief = a
         .brief
         .as_deref()
@@ -4703,6 +4735,7 @@ fn build_role_system_prompt(st: &RunState, idx: usize) -> String {
          Roster: {}\n\
          {custom_brief}\n\
          {taste_brief}\n\
+         {pinned_brief}\n\
          {role_rules}\n\
          Note: `project_write_file` / `project_edit_file` automatically claim unclaimed files onto your active task.\n\
          Keep every JSON reply compact (<= 14 KiB; batch at most 1-2 `project_write_file` steps per turn so JSON never breaks or truncates): {{\"steps\":[{{\"tool\":\"...\",\"args\":{{...}}}},...],\"done\":true,\"summary\":\"...\"}}, or omit \"done\" to inspect tool outputs next turn; single {{\"tool\":\"<name>\",\"args\":{{...}}}} or {{\"done\":true,\"summary\":\"...\"}} also work.",
@@ -5129,8 +5162,8 @@ fn fold_old_history_tail(messages: &mut Vec<Value>, keep_tail: usize) {
 }
 
 /// Compact large assistant write payloads older than 2 turns, fold dead stubs
-/// beyond the recent 24 messages into one rolling summary, and retain a
-/// byte-budgeted window (`64 KiB` / up to `8` recent turns) of `tool_result`
+/// beyond the recent 48 messages into one rolling summary, and retain a
+/// byte-budgeted window (`256 KiB` / up to `24` recent turns) of `tool_result`
 /// messages intact before compacting older turns (#59, #309).
 fn compact_agent_history(messages: &mut Vec<Value>) {
     if messages.len() <= 1 {
@@ -5138,8 +5171,8 @@ fn compact_agent_history(messages: &mut Vec<Value>) {
     }
     // Fold long-running histories (e.g. 175+ dead stub turns) before measuring base_bytes
     // so stale `[compacted]` pairs never starve fresh tool_result reads (#309).
-    if messages.len() > 28 {
-        fold_old_history_tail(messages, 24);
+    if messages.len() > 64 {
+        fold_old_history_tail(messages, 48);
     }
     let latest_board_wake_idx = messages
         .iter()
@@ -5692,6 +5725,15 @@ fn execute_agent_tool(
             let args_c = args.clone();
             let res = run_with_timeout(Duration::from_secs(120), "custom_characters_compile", move || {
                 crate::world_kit::custom_characters_compile(&project_dir, &args_c)
+            })?;
+            record_generated_asset_files(handle, agent_name, tool, args, &res);
+            Ok(res)
+        }
+        "project_packages_install" => {
+            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let args_c = args.clone();
+            let res = run_with_timeout(Duration::from_secs(120), "project_packages_install", move || {
+                crate::projects::install_wally_packages_with_options(&project_dir, &args_c)
             })?;
             record_generated_asset_files(handle, agent_name, tool, args, &res);
             Ok(res)
@@ -8703,7 +8745,7 @@ fn collect_generated_asset_paths(tool: &str, res: &Value) -> Vec<String> {
                 }
             }
         }
-        "terrain_sculpt" | "scene_graph_plan" | "custom_characters_compile" => {
+        "terrain_sculpt" | "scene_graph_plan" | "custom_characters_compile" | "project_packages_install" => {
             push_str(&mut raw, res.get("script_path").and_then(Value::as_str));
             push_str(&mut raw, res.get("path").and_then(Value::as_str));
             if let Some(arr) = res.get("files").and_then(Value::as_array) {
@@ -10283,14 +10325,14 @@ mod tests {
         assert!(msgs[4]["content"].as_str().unwrap().contains(&recent_doc));
         assert!(msgs[5]["content"].as_str().unwrap().starts_with("tool_result (project_write_file):"));
 
-        // Pushing total tool_result bytes over the 56 KiB retention window compacts oldest turns
-        // while keeping the newest turns intact and total prompt well below 96 KiB.
+        // Pushing total tool_result bytes over the 256 KiB retention window compacts oldest turns
+        // while keeping the newest turns intact and total prompt well below 384 KiB.
         let mut big_msgs = vec![json!({ "role": "system", "content": "sys" })];
         for i in 0..8 {
             big_msgs.push(json!({ "role": "assistant", "content": format!("{{\"tool\":\"project_read_file\",\"args\":{{\"path\":\"src/f{i}.luau\"}}}}") }));
             big_msgs.push(json!({
                 "role": "user",
-                "content": format!("tool_result (project_read_file): {{\"path\":\"src/f{i}.luau\",\"content\":\"M{i}_{}\"}}", "Z".repeat(10_000))
+                "content": format!("tool_result (project_read_file): {{\"path\":\"src/f{i}.luau\",\"content\":\"M{i}_{}\"}}", "Z".repeat(40_000))
             }));
         }
         compact_agent_history(&mut big_msgs);
@@ -10306,9 +10348,9 @@ mod tests {
             .sum();
         assert!(total_bytes <= HISTORY_TOTAL_PROMPT_BUDGET_BYTES, "total={total_bytes}");
 
-        // Exceeding 8 recent turns also compacts older turns even when each tool_result is small.
+        // Exceeding 24 recent turns also compacts older turns even when each tool_result is small.
         let mut many_turns = vec![json!({ "role": "system", "content": "sys" })];
-        for i in 0..11 {
+        for i in 0..27 {
             many_turns.push(json!({ "role": "assistant", "content": "{\"done\":false}" }));
             many_turns.push(json!({
                 "role": "user",
@@ -10316,7 +10358,7 @@ mod tests {
             }));
         }
         compact_agent_history(&mut many_turns);
-        // Turns 0, 1, 2 exceed the 8-turn retention cap -> compacted; turns 3..=10 (8 turns) kept!
+        // Turns 0, 1, 2 exceed the 24-turn retention cap -> compacted; turns 3..=26 (24 turns) kept!
         assert!(many_turns[2]["content"].as_str().unwrap().starts_with("[compacted tool_result"), "{}", many_turns[2]);
         assert!(many_turns[6]["content"].as_str().unwrap().starts_with("[compacted tool_result"), "{}", many_turns[6]);
         assert!(many_turns[8]["content"].as_str().unwrap().starts_with("tool_result (project_read_file):"), "{}", many_turns[8]);
@@ -10350,7 +10392,7 @@ mod tests {
         long_msgs.push(json!({ "role": "user", "content": kit_read }));
 
         compact_agent_history(&mut long_msgs);
-        assert!(long_msgs.len() <= 27, "expected folding, len={}", long_msgs.len());
+        assert!(long_msgs.len() <= 51, "expected folding, len={}", long_msgs.len());
         let joined: String = long_msgs.iter().filter_map(|m| m["content"].as_str()).collect::<Vec<_>>().join("\n");
         assert!(joined.contains("HUD_SENTINEL_"), "35 KiB Hud read 1 turn ago must stay intact");
         assert!(joined.contains("KIT_SENTINEL_"), "12 KiB UiKit read must stay intact");

@@ -489,6 +489,56 @@ fn normalize_report_json(report: &mut Value) {
         ensure_array_field(ia, "failed_buttons");
         ensure_array_field(ia, "hotkeys_tested");
     }
+    enforce_sandbox_fail_closed(obj);
+}
+
+fn enforce_sandbox_fail_closed(obj: &mut serde_json::Map<String, Value>) {
+    let error_count = obj
+        .get("error_count")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let interactive_failed = obj
+        .get("interactive_audit")
+        .and_then(|v| v.get("passed"))
+        .and_then(Value::as_bool)
+        == Some(false);
+    let core_loop_failed = obj
+        .get("core_loop")
+        .and_then(|v| v.get("all_passed"))
+        .and_then(Value::as_bool)
+        == Some(false);
+    let core_loop_required = obj.get("auto_journey").and_then(Value::as_bool) == Some(true)
+        || obj
+            .get("core_loop")
+            .and_then(|v| v.get("move"))
+            .and_then(|v| v.get("tested"))
+            .and_then(Value::as_bool)
+            == Some(true);
+
+    let mut reasons: Vec<&str> = Vec::new();
+    if error_count > 0 {
+        reasons.push("runtime console errors > 0");
+    }
+    if interactive_failed {
+        reasons.push("interactive_audit.passed is false");
+    }
+    if core_loop_required && core_loop_failed {
+        reasons.push("core_loop.all_passed is false");
+    }
+    if !reasons.is_empty() {
+        obj.insert("passed".to_string(), json!(false));
+        let needs_reason = obj
+            .get("fail_reason")
+            .is_none_or(|v| v.is_null() || v.as_str().is_some_and(str::is_empty));
+        if needs_reason {
+            obj.insert("fail_reason".to_string(), json!(reasons.join("; ")));
+        }
+    }
+}
+
+/// Normalize a headless sandbox report and enforce fail-closed pass gates.
+pub fn normalize_sandbox_report(report: &mut Value) {
+    normalize_report_json(report);
 }
 
 fn attach_spatial_audit(

@@ -5737,8 +5737,6 @@ for _, a in ipairs(assertionResults) do
 	end
 end
 
-local passed = (#consoleErrors == 0) and allStepsPassed and allAssertionsPassed and (interactiveAudit.passed == true)
-
 local moveTested = (movePlayerCount > 0) or (humanoidMoveToCount > 0)
 local movePassed = moveTested and moveAllPassed and (#consoleErrors == 0)
 local actTested = (remotesFiredCount > 0) or (#receiptsProcessed > 0) or (#stepResults > 0)
@@ -5746,10 +5744,18 @@ local actPassed = actTested and allStepsPassed and (#consoleErrors == 0)
 local hudTested = hasGui or hasClientUi or (#collectScripts(StarterGui, "LocalScript") > 0) or (#StarterGui:GetChildren() > 0)
 local hudRenderedBoth = hasGui and (if isAutoJourney and hasClientUi then interactiveAudit.pre_rejoin_has_gui == true else true)
 local hudPassed = hudTested and hudRenderedBoth and (#consoleErrors == 0) and (#interactiveAudit.failed_buttons == 0)
+local coreLoopAllPassed = movePassed and actPassed and hudPassed
+
+local passed = (#consoleErrors == 0)
+	and allStepsPassed
+	and allAssertionsPassed
+	and (interactiveAudit.passed == true)
+	and (if isAutoJourney or moveTested then coreLoopAllPassed else true)
 
 local report = {
 	ok = true,
 	engine = "lune_roblox_shim",
+	auto_journey = isAutoJourney,
 	passed = passed,
 	duration_ms = math.max(1, math.round((os.clock() - runStart) * 1000)),
 	error_count = #consoleErrors,
@@ -5796,7 +5802,7 @@ local report = {
 			tested = hudTested,
 			passed = hudPassed,
 		},
-		all_passed = movePassed and actPassed and hudPassed,
+		all_passed = coreLoopAllPassed,
 	},
 }
 

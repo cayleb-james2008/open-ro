@@ -3824,6 +3824,42 @@ fn obj_mesh_guard_issue(
     }))
 }
 
+const SCENE_ASSET_URI_PROPS: [&str; 9] = [
+    "MeshId",
+    "TextureId",
+    "TextureID",
+    "ColorMap",
+    "MetalnessMap",
+    "NormalMap",
+    "RoughnessMap",
+    "Image",
+    "SoundId",
+];
+
+fn local_openro_uri_guard_issue(
+    prop_key: &str,
+    uri: &str,
+    place_path: &str,
+    file: &str,
+) -> Option<Value> {
+    if !uri.contains("rbxasset://openro/") {
+        return None;
+    }
+    Some(json!({
+        "id": format!("guard:asset:local_openro_uri:{place_path}:{prop_key}"),
+        "category": "assets",
+        "severity": "error",
+        "title": format!("Local Studio-only rbxasset://openro/ URI in {prop_key}"),
+        "detail": "rbxasset://openro/ paths resolve only on this local workstation and break for live players. Upload the asset via Open Cloud and run assets/codegen before publishing.",
+        "file": file,
+        "place_path": place_path,
+        "line": 1,
+        "autofixable": false,
+        "fix_action": "upload_and_lock_assets",
+        "fix_hint": "Upload assets via Open Cloud (`assets_upload`) and lock URIs via `assets_codegen`.",
+    }))
+}
+
 fn scene_mesh_issues(node: &Value, path_prefix: &str, out: &mut Vec<Value>) {
     let Some(obj) = node.as_object() else {
         return;
@@ -3839,15 +3875,27 @@ fn scene_mesh_issues(node: &Value, path_prefix: &str, out: &mut Vec<Value>) {
         (false, true) => path_prefix.to_string(),
         (false, false) => format!("{path_prefix}.{name}"),
     };
-    if let Some(mesh_id) = obj
-        .get("properties")
-        .and_then(|p| p.get("MeshId"))
-        .and_then(Value::as_str)
-    {
-        if let Some(issue) =
-            obj_mesh_guard_issue(class, mesh_id, &path, crate::scene::SCENE_MODEL_REL)
-        {
-            out.push(issue);
+    if let Some(props) = obj.get("properties").and_then(Value::as_object) {
+        for prop_key in SCENE_ASSET_URI_PROPS {
+            let Some(raw_val) = props.get(prop_key).and_then(Value::as_str) else {
+                continue;
+            };
+            if prop_key == "MeshId" {
+                if let Some(issue) =
+                    obj_mesh_guard_issue(class, raw_val, &path, crate::scene::SCENE_MODEL_REL)
+                {
+                    out.push(issue);
+                    continue;
+                }
+            }
+            if let Some(issue) = local_openro_uri_guard_issue(
+                prop_key,
+                raw_val,
+                &path,
+                crate::scene::SCENE_MODEL_REL,
+            ) {
+                out.push(issue);
+            }
         }
     }
     if let Some(kids) = obj.get("children").and_then(Value::as_array) {
@@ -3942,6 +3990,22 @@ pub fn evaluate_publish_guard_with_scene(
                     "autofixable": true,
                     "fix_action": "sync_asset_ids",
                     "fix_hint": "Comment unsafe local path reference cleanly.",
+                }));
+            }
+            if trimmed.contains("rbxasset://openro/") {
+                assets_ok = false;
+                issues.push(json!({
+                    "id": format!("guard:asset:local_openro_uri:{path}:{line_no}"),
+                    "category": "assets",
+                    "severity": "error",
+                    "title": "Local Studio-only rbxasset://openro/ URI in Luau",
+                    "detail": "rbxasset://openro/ paths resolve only on this local workstation and break for live players.",
+                    "file": path,
+                    "place_path": place_path,
+                    "line": line_no,
+                    "autofixable": false,
+                    "fix_action": "upload_and_lock_assets",
+                    "fix_hint": "Upload assets via Open Cloud (`assets_upload`) and regenerate `AssetIds.luau` with locked `rbxassetid://` URIs.",
                 }));
             }
             if let Some(asset_src) = asset_ids_src {
@@ -4392,15 +4456,30 @@ pub fn studio_publish_guard_from_tree(tree: &Value) -> Value {
                 .get("class_name")
                 .and_then(Value::as_str)
                 .unwrap_or("");
-            if let Some(mesh_id) = node
-                .get("properties")
-                .and_then(|p| p.get("MeshId"))
-                .and_then(Value::as_str)
-            {
-                if let Some(issue) =
-                    obj_mesh_guard_issue(class, mesh_id, dot, "scene/workspace.model.json")
-                {
-                    scene_issues.push(issue);
+            if let Some(props) = node.get("properties").and_then(Value::as_object) {
+                for prop_key in SCENE_ASSET_URI_PROPS {
+                    let Some(raw_val) = props.get(prop_key).and_then(Value::as_str) else {
+                        continue;
+                    };
+                    if prop_key == "MeshId" {
+                        if let Some(issue) = obj_mesh_guard_issue(
+                            class,
+                            raw_val,
+                            dot,
+                            crate::scene::SCENE_MODEL_REL,
+                        ) {
+                            scene_issues.push(issue);
+                            continue;
+                        }
+                    }
+                    if let Some(issue) = local_openro_uri_guard_issue(
+                        prop_key,
+                        raw_val,
+                        dot,
+                        crate::scene::SCENE_MODEL_REL,
+                    ) {
+                        scene_issues.push(issue);
+                    }
                 }
             }
         }

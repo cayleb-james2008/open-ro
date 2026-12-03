@@ -1077,6 +1077,18 @@ fn check_datastore_safety(path: &str, tokens: &[Token], out: &mut Vec<Diagnostic
             if ident == "BindToClose" {
                 has_bind_to_close = true;
             }
+            if tok.is_member && ident == "SetAsync" {
+                out.push(Diagnostic {
+                    path: path.to_string(),
+                    line: tok.line,
+                    severity: Severity::Warning,
+                    code: "RAW_DATASTORE_SETASYNC",
+                    message: format!(
+                        "{path}:{}: direct DataStore:SetAsync() risks session-locking races; prefer ProfileStore from ReplicatedStorage.Packages",
+                        tok.line
+                    ),
+                });
+            }
             if tok.is_member
                 && DATASTORE_ASYNC_METHODS.contains(&ident)
                 && protected_depths.is_empty()
@@ -1223,7 +1235,26 @@ fn param_is_validated(param: &str, body: &[Token]) -> bool {
         {
             return true;
         }
-        // 2. Explicit `if` / `elseif` condition directly inspecting `param`
+        // 2. Explicit `t.<validator>(param)` type-guard checks (Wally `osyrisrblx/t`)
+        if !tok.is_member
+            && tok.ident() == Some("t")
+            && body.get(idx + 1).is_some_and(|t| t.is_punct("."))
+            && body.get(idx + 3).is_some_and(|t| t.is_punct("("))
+        {
+            let mut k = idx + 4;
+            let mut paren_depth = 1usize;
+            while k < body.len() && paren_depth > 0 {
+                if body[k].is_punct("(") {
+                    paren_depth += 1;
+                } else if body[k].is_punct(")") {
+                    paren_depth -= 1;
+                } else if !body[k].is_member && body[k].ident() == Some(param) {
+                    return true;
+                }
+                k += 1;
+            }
+        }
+        // 3. Explicit `if` / `elseif` condition directly inspecting `param`
         if tok.is_kw("if") || tok.is_kw("elseif") {
             let mut j = idx + 1;
             while j < body.len() && !body[j].is_kw("then") {
@@ -4050,7 +4081,16 @@ fn detect_require_cycles(
 }
 
 pub fn find_luau_analyze() -> Option<std::path::PathBuf> {
-    crate::projects::find_tool("luau-analyze", "OPENRO_LUAU_ANALYZE")
+    if let Ok(raw) = std::env::var("OPENRO_LUAU_ANALYZE") {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        let p = std::path::PathBuf::from(trimmed);
+        return p.is_file().then_some(p);
+    }
+    crate::projects::find_tool("luau-analyze", "")
+        .or_else(|| crate::projects::find_tool("luau-lsp", "OPENRO_LUAU_LSP"))
 }
 
 fn parse_luau_analyze_line(line: &str, dir: &Path) -> Option<WorkspaceDiagnostic> {
@@ -4111,7 +4151,10 @@ fn parse_luau_analyze_line(line: &str, dir: &Path) -> Option<WorkspaceDiagnostic
 
 fn classify_luau_analyze_msg(rest: &str) -> (Severity, String) {
     let lower = rest.to_ascii_lowercase();
-    let severity = if lower.starts_with("warning:") {
+    let severity = if lower.starts_with("warning:")
+        || lower.starts_with("localunused:")
+        || lower.starts_with("unused")
+    {
         Severity::Warning
     } else if lower.starts_with("info:") {
         Severity::Info
@@ -4152,6 +4195,8 @@ fn run_luau_analyze_bin(
         .filter(|f| {
             (f.ends_with(".luau") || f.ends_with(".lua"))
                 && !f.starts_with('-')
+                && !f.starts_with("Packages/")
+                && !f.contains("/Packages/")
                 && normalize_luau_rel_path(f).is_some()
                 && crate::projects::safe_join(dir, f).is_ok()
         })
@@ -4166,9 +4211,48 @@ fn run_luau_analyze_bin(
         .iter()
         .map(|(s, f)| (f.as_str(), s.as_str()))
         .collect();
-    let Ok((_code, timed_out, _ms, stdout, stderr)) =
-        crate::projects::run_bounded(bin, dir, &files, 30)
-    else {
+
+    let is_luau_lsp = bin
+        .file_name()
+        .and_then(|s| s.to_str())
+        .is_some_and(|n| n.starts_with("luau-lsp"));
+    let mut tmp_sourcemap: Option<std::path::PathBuf> = None;
+    let mut args: Vec<String> = Vec::new();
+    if is_luau_lsp {
+        args.push("analyze".to_string());
+        if dir.join("default.project.json").is_file() {
+            if let Some(rojo_bin) = crate::projects::find_rojo() {
+                let openro_dir = dir.join(".openro");
+                let _ = std::fs::create_dir_all(&openro_dir);
+                let sm_path = openro_dir.join(format!(".tmp_sourcemap_{}.json", std::process::id()));
+                let sm_str = sm_path.to_string_lossy().to_string();
+                if let Ok((0, false, _, _, _)) = crate::projects::run_bounded(
+                    &rojo_bin,
+                    dir,
+                    &[
+                        "sourcemap".to_string(),
+                        "default.project.json".to_string(),
+                        "--output".to_string(),
+                        sm_str.clone(),
+                    ],
+                    15,
+                ) {
+                    if sm_path.is_file() {
+                        args.push("--sourcemap".to_string());
+                        args.push(sm_str);
+                        tmp_sourcemap = Some(sm_path);
+                    }
+                }
+            }
+        }
+    }
+    args.extend(files);
+
+    let run_res = crate::projects::run_bounded(bin, dir, &args, 30);
+    if let Some(sm) = tmp_sourcemap {
+        let _ = std::fs::remove_file(sm);
+    }
+    let Ok((code, timed_out, _ms, stdout, stderr)) = run_res else {
         return Vec::new();
     };
     if timed_out {
@@ -4191,6 +4275,30 @@ fn run_luau_analyze_bin(
             }
             out.push(diag);
         }
+    }
+    if code != 0 && !out.iter().any(|d| d.severity == Severity::Error) {
+        let detail = stderr
+            .lines()
+            .chain(stdout.lines())
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with("[INFO]") && !l.starts_with("WARNING:"))
+            .take(3)
+            .collect::<Vec<_>>()
+            .join(" | ");
+        out.push(WorkspaceDiagnostic {
+            path: String::new(),
+            service_path: None,
+            line: 1,
+            col: None,
+            severity: Severity::Error,
+            code: "LUAU_ANALYZE_EXIT".to_string(),
+            source: "luau-analyze".to_string(),
+            message: if detail.is_empty() {
+                format!("luau analyzer exited with non-zero status {code}")
+            } else {
+                format!("luau analyzer exited {code}: {detail}")
+            },
+        });
     }
     out
 }

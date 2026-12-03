@@ -2794,3 +2794,289 @@ pub fn mutate_scene(dir: &Path, project_id: &str, body: &Value) -> Result<Value,
         "modified_files": modified_files,
     }))
 }
+
+fn scene_project_slug(dir: &Path) -> String {
+    let manifest_name = projects::manifest(dir)
+        .ok()
+        .and_then(|m| m.get("name").and_then(Value::as_str).map(String::from))
+        .unwrap_or_else(|| {
+            dir.file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("project")
+                .to_string()
+        });
+    let mut out = String::new();
+    let mut prev_dash = true;
+    for ch in manifest_name.chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch.to_ascii_lowercase());
+            prev_dash = false;
+        } else if !prev_dash {
+            out.push('-');
+            prev_dash = true;
+        }
+    }
+    let clean = out.trim_matches('-').to_string();
+    if clean.is_empty() {
+        "project".to_string()
+    } else {
+        clean
+    }
+}
+
+fn resolve_scene_asset_uri(dir: &Path, slug: &str, rel: &str, lock: Option<&Value>) -> String {
+    if let Some(lock_doc) = lock {
+        if let Some(entry) = lock_doc.get("assets").and_then(|a| a.get(rel)) {
+            let id = entry
+                .get("imageAssetId")
+                .or_else(|| entry.get("assetId"))
+                .and_then(|v| {
+                    v.as_str()
+                        .map(String::from)
+                        .or_else(|| v.as_u64().map(|n| n.to_string()))
+                });
+            if let Some(id_str) = id.filter(|s| !s.is_empty() && s != "0") {
+                return if id_str.starts_with("rbxassetid://") {
+                    id_str
+                } else {
+                    format!("rbxassetid://{id_str}")
+                };
+            }
+        }
+    }
+    let _ = dir;
+    format!("rbxasset://openro/{slug}/{rel}")
+}
+
+/// Bake generated `.mesh` kits (`assets/meshes/*.mesh` or `assets/meshes/manifest.json`) into
+/// `scene/workspace.model.json` as real `MeshPart` + child `SurfaceAppearance` nodes so `rojo build`
+/// embeds real `MeshPart` instances inside the compiled `.rbxlx` place file.
+pub fn bake_meshparts_into_scene_model(project_dir: &Path) -> Result<Value, String> {
+    let _guard = SCENE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let meshes_dir = safe_project_path(project_dir, "assets/meshes")?;
+    if !meshes_dir.is_dir() {
+        return Ok(json!({
+            "ok": true,
+            "baked_meshparts": 0,
+            "scene_model": SCENE_MODEL_REL,
+            "names": [],
+        }));
+    }
+
+    let slug = scene_project_slug(project_dir);
+    let lock_val: Option<Value> = std::fs::read_to_string(project_dir.join("assets.lock.json"))
+        .ok()
+        .and_then(|raw| serde_json::from_str(&raw).ok());
+
+    let mut mesh_names: Vec<String> = Vec::new();
+    let manifest_path = meshes_dir.join("manifest.json");
+    if let Ok(raw) = std::fs::read_to_string(&manifest_path) {
+        if let Ok(doc) = serde_json::from_str::<Value>(&raw) {
+            if let Some(arr) = doc.get("assets").and_then(Value::as_array) {
+                for item in arr {
+                    if let Some(name) = item
+                        .get("name")
+                        .or_else(|| item.get("id"))
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                    {
+                        if meshes_dir.join(format!("{name}.mesh")).is_file()
+                            && !mesh_names.iter().any(|n| n == name)
+                        {
+                            mesh_names.push(name.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if let Ok(rd) = std::fs::read_dir(&meshes_dir) {
+        let mut disk_names: Vec<String> = rd
+            .flatten()
+            .filter_map(|e| {
+                let p = e.path();
+                if p.extension().and_then(|s| s.to_str()) == Some("mesh") {
+                    p.file_stem()
+                        .and_then(|s| s.to_str())
+                        .map(String::from)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        disk_names.sort();
+        for name in disk_names {
+            if !mesh_names.iter().any(|n| n == &name) {
+                mesh_names.push(name);
+            }
+        }
+    }
+
+    if mesh_names.is_empty() {
+        return Ok(json!({
+            "ok": true,
+            "baked_meshparts": 0,
+            "scene_model": SCENE_MODEL_REL,
+            "names": [],
+        }));
+    }
+
+    let (mut ws_model, _) = load_workspace_model(project_dir)?;
+    let mut children: Vec<Value> = Vec::with_capacity(mesh_names.len());
+    for (idx, name) in mesh_names.iter().enumerate() {
+        let mesh_rel = format!("assets/meshes/{name}.mesh");
+        let mesh_uri = resolve_scene_asset_uri(project_dir, &slug, &mesh_rel, lock_val.as_ref());
+
+        let albedo_rel = if meshes_dir.join(format!("{name}_albedo.png")).is_file() {
+            Some(format!("assets/meshes/{name}_albedo.png"))
+        } else if meshes_dir.join(format!("{name}.png")).is_file() {
+            Some(format!("assets/meshes/{name}.png"))
+        } else {
+            None
+        };
+        let tex_rel = if meshes_dir.join(format!("{name}.png")).is_file() {
+            Some(format!("assets/meshes/{name}.png"))
+        } else {
+            albedo_rel.clone()
+        };
+        let normal_rel = meshes_dir
+            .join(format!("{name}_normal.png"))
+            .is_file()
+            .then(|| format!("assets/meshes/{name}_normal.png"));
+        let rough_rel = meshes_dir
+            .join(format!("{name}_roughness.png"))
+            .is_file()
+            .then(|| format!("assets/meshes/{name}_roughness.png"));
+
+        let col = (idx % 6) as f64;
+        let row = (idx / 6) as f64;
+        let x = -45.0 + col * 18.0;
+        let z = -30.0 + row * 18.0;
+
+        let mut mesh_props = serde_json::Map::new();
+        mesh_props.insert("MeshId".into(), json!(mesh_uri));
+        if let Some(trel) = tex_rel {
+            mesh_props.insert(
+                "TextureID".into(),
+                json!(resolve_scene_asset_uri(
+                    project_dir,
+                    &slug,
+                    &trel,
+                    lock_val.as_ref()
+                )),
+            );
+        }
+        mesh_props.insert("Anchored".into(), json!(true));
+        mesh_props.insert("CanCollide".into(), json!(true));
+        mesh_props.insert("Size".into(), json!([8.0, 8.0, 8.0]));
+        mesh_props.insert(
+            "CFrame".into(),
+            cframe_to_rojo_json([x, 4.0, z, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]),
+        );
+
+        let mut sa_props = serde_json::Map::new();
+        if let Some(arel) = albedo_rel {
+            sa_props.insert(
+                "ColorMap".into(),
+                json!(resolve_scene_asset_uri(
+                    project_dir,
+                    &slug,
+                    &arel,
+                    lock_val.as_ref()
+                )),
+            );
+        }
+        if let Some(nrel) = normal_rel {
+            sa_props.insert(
+                "NormalMap".into(),
+                json!(resolve_scene_asset_uri(
+                    project_dir,
+                    &slug,
+                    &nrel,
+                    lock_val.as_ref()
+                )),
+            );
+        }
+        if let Some(rrel) = rough_rel {
+            sa_props.insert(
+                "RoughnessMap".into(),
+                json!(resolve_scene_asset_uri(
+                    project_dir,
+                    &slug,
+                    &rrel,
+                    lock_val.as_ref()
+                )),
+            );
+        }
+
+        let mut node_kids = Vec::new();
+        if !sa_props.is_empty() {
+            node_kids.push(json!({
+                "className": "SurfaceAppearance",
+                "name": "SurfaceAppearance",
+                "properties": Value::Object(sa_props),
+                "children": []
+            }));
+        }
+
+        children.push(json!({
+            "className": "MeshPart",
+            "name": name,
+            "properties": Value::Object(mesh_props),
+            "children": node_kids
+        }));
+    }
+
+    let folder_node = json!({
+        "className": "Folder",
+        "name": "WorldKitMeshes",
+        "properties": {},
+        "children": children
+    });
+
+    let ws_obj = ws_model
+        .as_object_mut()
+        .ok_or_else(|| format!("{SCENE_MODEL_REL} root must be an object"))?;
+    let kids = ws_obj
+        .entry("children")
+        .or_insert_with(|| json!([]))
+        .as_array_mut()
+        .ok_or_else(|| format!("{SCENE_MODEL_REL} children must be an array"))?;
+    if let Some(existing) = kids
+        .iter_mut()
+        .find(|n| n.get("name").and_then(Value::as_str) == Some("WorldKitMeshes"))
+    {
+        *existing = folder_node;
+    } else {
+        kids.push(folder_node);
+    }
+
+    let scene_full = safe_project_path(project_dir, SCENE_MODEL_REL)?;
+    let ws_text = serde_json::to_string_pretty(&ws_model).map_err(|e| e.to_string())? + "\n";
+    write_atomic_str(&scene_full, &ws_text)?;
+
+    // Ensure default.project.json wires Workspace -> scene/workspace.model.json
+    let rojo_rel = projects::manifest(project_dir)
+        .ok()
+        .and_then(|m| m.get("rojoProject").and_then(Value::as_str).map(String::from))
+        .unwrap_or_else(|| projects::DEFAULT_ROJO_FILE.to_string());
+    if let Ok(rojo_full) = safe_project_path(project_dir, &rojo_rel) {
+        if let Ok(rojo_raw) = std::fs::read_to_string(&rojo_full) {
+            if let Ok(mut rojo_val) = serde_json::from_str::<Value>(&rojo_raw) {
+                if ensure_rojo_autowire(&mut rojo_val) {
+                    if let Ok(pretty) = serde_json::to_string_pretty(&rojo_val) {
+                        let _ = write_atomic_str(&rojo_full, &format!("{pretty}\n"));
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(json!({
+        "ok": true,
+        "baked_meshparts": mesh_names.len(),
+        "scene_model": SCENE_MODEL_REL,
+        "names": mesh_names,
+    }))
+}

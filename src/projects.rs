@@ -19,6 +19,8 @@ pub const DEFAULT_ROJO_FILE: &str = "default.project.json";
 pub const GITIGNORE_CONTENT: &str = concat!(
     "# OpenRO clean-room Roblox project\n",
     "/.openro/\n",
+    "/Packages/\n",
+    "/Packages/_Index/\n",
     "/build/\n",
     "/scratch/\n",
     "/tmp/\n",
@@ -517,7 +519,7 @@ impl ProjectStore {
         write("src/server/Main.server.luau", "print(\"server ready\")\n".into())?;
         write("src/client/Main.client.luau", "print(\"client ready\")\n".into())?;
         write("src/shared/Config/init.luau", "return {}\n".into())?;
-        write("selene.toml", "std = \"roblox\"\n".into())?;
+        write("selene.toml", "std = \"roblox\"\nexclude = [\"Packages/**\", \"Packages/_Index/**\"]\n".into())?;
         write(
             "stylua.toml",
             "syntax = \"Luau\"\ncolumn_width = 120\nline_endings = \"Unix\"\nindent_type = \"Tabs\"\nindent_width = 4\nquote_style = \"AutoPreferDouble\"\n".into(),
@@ -2471,6 +2473,8 @@ fn is_blocked_format_rel(rel: &str) -> bool {
         || clean.split('/').any(|s| s == ".git")
         || clean == ".openro"
         || clean.starts_with(".openro/")
+        || clean == "Packages"
+        || clean.starts_with("Packages/")
         || clean == "build"
         || clean.starts_with("build/")
 }
@@ -2545,7 +2549,7 @@ pub fn format_project(dir: &Path, paths: Option<&[String]>) -> Result<Value, Str
     let targets = resolve_format_targets(dir, paths)?;
     match find_tool("stylua", "OPENRO_STYLUA") {
         Some(bin) => {
-            let mut args = vec!["--".to_string()];
+            let mut args = vec!["--glob=!Packages/**".to_string(), "--".to_string()];
             args.extend(targets.iter().cloned());
             match run_bounded(&bin, dir, &args, 60) {
                 Ok((code, timed_out, ms, out, err)) => Ok(json!({
@@ -2692,7 +2696,12 @@ pub fn check_project_with_full_options(
                 let seq = SELENE_CFG_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 let cfg_path = std::env::temp_dir()
                     .join(format!("openro-selene-{}-{seq}.toml", std::process::id()));
-                if std::fs::write(&cfg_path, "std = \"roblox\"\n").is_ok() {
+                if std::fs::write(
+                    &cfg_path,
+                    "std = \"roblox\"\nexclude = [\"Packages/**\", \"Packages/_Index/**\"]\n",
+                )
+                .is_ok()
+                {
                     args.push("--config".to_string());
                     args.push(cfg_path.to_string_lossy().into_owned());
                     TempSeleneConfig(Some(cfg_path))
@@ -2721,7 +2730,11 @@ pub fn check_project_with_full_options(
 
     let stylua_json = match find_tool("stylua", "OPENRO_STYLUA") {
         Some(bin) => {
-            let mut args = vec!["--check".to_string(), "--".to_string()];
+            let mut args = vec![
+                "--check".to_string(),
+                "--glob=!Packages/**".to_string(),
+                "--".to_string(),
+            ];
             args.extend(targets.iter().cloned());
             match run_bounded(&bin, dir, &args, 60) {
                 Ok((code, timed_out, ms, out, err)) => json!({
@@ -4451,6 +4464,188 @@ pub fn import_prefab_model(
         "wired_service": wired_service,
         "warnings": warnings,
     }))
+}
+
+/// Locate the Wally Roblox package manager binary (`wally` or `OPENRO_WALLY`).
+pub fn find_wally() -> Option<PathBuf> {
+    find_tool("wally", "OPENRO_WALLY")
+}
+
+/// Scaffold `wally.toml`, wire `ReplicatedStorage.Packages -> Packages` in
+/// `default.project.json`, and configure `selene.toml` / `.styluaignore` so
+/// third-party code in `Packages/_Index` is excluded from lint/format checks.
+pub fn init_wally_manifest(dir: &Path, profile: &str) -> Result<Value, String> {
+    let profile_lower = profile.trim().to_ascii_lowercase();
+    let mut deps = vec![
+        ("Trove", "sleitnick/trove@1.8.0"),
+        ("t", "osyrisrblx/t@3.1.1"),
+        ("Signal", "sleitnick/signal@2.0.3"),
+        ("ProfileStore", "lm-loleris/profilestore@1.0.3"),
+    ];
+    if profile_lower.contains("fusion") {
+        deps.push(("Fusion", "elttob/fusion@0.3.0"));
+    }
+    if profile_lower.contains("vide") {
+        deps.push(("Vide", "centau/vide@0.4.1"));
+    }
+
+    let wally_path = dir.join("wally.toml");
+    let mut created_manifest = false;
+    if !wally_path.is_file() {
+        let mut toml_text = String::from(
+            "[package]\n\
+             name = \"openro/game\"\n\
+             version = \"0.1.0\"\n\
+             registry = \"https://github.com/UpliftGames/wally-index\"\n\
+             realm = \"shared\"\n\n\
+             [dependencies]\n",
+        );
+        for (k, v) in &deps {
+            toml_text.push_str(&format!("{k} = \"{v}\"\n"));
+        }
+        std::fs::write(&wally_path, toml_text)
+            .map_err(|e| format!("write wally.toml: {e}"))?;
+        created_manifest = true;
+    }
+
+    // Ensure Packages directory exists so `rojo build` / `rojo sourcemap` never fails
+    // on a freshly wired `ReplicatedStorage.Packages -> { "$path": "Packages" }`.
+    let packages_dir = dir.join("Packages");
+    std::fs::create_dir_all(&packages_dir)
+        .map_err(|e| format!("mkdir Packages: {e}"))?;
+
+    let mut rojo_wired = false;
+    let rojo_path = dir.join(DEFAULT_ROJO_FILE);
+    if rojo_path.is_file() {
+        let raw = std::fs::read_to_string(&rojo_path)
+            .map_err(|e| format!("read {DEFAULT_ROJO_FILE}: {e}"))?;
+        let mut rojo: Value = serde_json::from_str(&raw)
+            .map_err(|e| format!("parse {DEFAULT_ROJO_FILE}: {e}"))?;
+        if let Some(tree) = rojo.get_mut("tree").and_then(Value::as_object_mut) {
+            let rs_entry = tree
+                .entry("ReplicatedStorage")
+                .or_insert_with(|| json!({ "$ignoreUnknownInstances": true }));
+            if let Some(rs_obj) = rs_entry.as_object_mut() {
+                if !rs_obj.contains_key("Packages") {
+                    rs_obj.insert("Packages".to_string(), json!({ "$path": "Packages" }));
+                    rojo_wired = true;
+                    let pretty = serde_json::to_string_pretty(&rojo)
+                        .map_err(|e| e.to_string())?
+                        + "\n";
+                    std::fs::write(&rojo_path, pretty)
+                        .map_err(|e| format!("write {DEFAULT_ROJO_FILE}: {e}"))?;
+                } else {
+                    rojo_wired = true;
+                }
+            }
+        }
+    }
+
+    // Ensure selene.toml excludes Packages/_Index
+    let selene_path = dir.join("selene.toml");
+    if selene_path.is_file() {
+        if let Ok(sel) = std::fs::read_to_string(&selene_path) {
+            if !sel.contains("Packages") {
+                let updated = format!(
+                    "{}\nexclude = [\"Packages/**\", \"Packages/_Index/**\"]\n",
+                    sel.trim_end()
+                );
+                let _ = std::fs::write(&selene_path, updated);
+            }
+        }
+    } else {
+        let _ = std::fs::write(
+            &selene_path,
+            "std = \"roblox\"\nexclude = [\"Packages/**\", \"Packages/_Index/**\"]\n",
+        );
+    }
+
+    // Ensure .styluaignore excludes Packages/
+    let styluaignore_path = dir.join(".styluaignore");
+    if styluaignore_path.is_file() {
+        if let Ok(existing) = std::fs::read_to_string(&styluaignore_path) {
+            if !existing.lines().any(|l| l.trim().starts_with("Packages")) {
+                let _ = std::fs::write(
+                    &styluaignore_path,
+                    format!("{}\nPackages/\n", existing.trim_end()),
+                );
+            }
+        }
+    } else {
+        let _ = std::fs::write(&styluaignore_path, "Packages/\n");
+    }
+
+    let manifest_text = std::fs::read_to_string(&wally_path).unwrap_or_default();
+    let declared_packages: Vec<String> = manifest_text
+        .lines()
+        .filter_map(|line| {
+            let trimmed = line.trim();
+            if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with('[') {
+                return None;
+            }
+            let (name, rhs) = trimmed.split_once('=')?;
+            if rhs.contains('/') && rhs.contains('@') {
+                Some(name.trim().to_string())
+            } else {
+                None
+            }
+        })
+        .collect();
+
+    Ok(json!({
+        "ok": true,
+        "wally_toml_path": "wally.toml",
+        "created_manifest": created_manifest,
+        "packages_wired": rojo_wired,
+        "packages": declared_packages,
+        "wally_available": find_wally().is_some(),
+    }))
+}
+
+/// Initialize `wally.toml` / `default.project.json` if needed and install OSS packages
+/// via `wally install`, keeping `Packages/_Index` excluded from lint/format checks.
+pub fn install_wally_packages_with_options(dir: &Path, args: &Value) -> Result<Value, String> {
+    let profile = args
+        .get("profile")
+        .and_then(Value::as_str)
+        .unwrap_or("default");
+    let init_info = init_wally_manifest(dir, profile)?;
+    let Some(wally_bin) = find_wally() else {
+        return Ok(json!({
+            "ok": false,
+            "wally_available": false,
+            "installed": false,
+            "manifest": init_info,
+            "error": "wally binary not found on PATH or OPENRO_WALLY",
+        }));
+    };
+    let install_args = vec!["install".to_string()];
+    let (code, timed_out, ms, stdout, stderr) = run_bounded(&wally_bin, dir, &install_args, 90)?;
+    let ok = code == 0 && !timed_out;
+    let index_entries = std::fs::read_dir(dir.join("Packages"))
+        .ok()
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| e.file_name().into_string().ok())
+        .collect::<Vec<_>>();
+    Ok(json!({
+        "ok": ok,
+        "wally_available": true,
+        "installed": ok,
+        "exit_code": code,
+        "timed_out": timed_out,
+        "duration_ms": ms,
+        "packages_dir_entries": index_entries,
+        "manifest": init_info,
+        "stdout": stdout,
+        "stderr": stderr,
+    }))
+}
+
+/// Initialize `wally.toml` with the default OSS bundle and run `wally install`.
+pub fn install_wally_packages(dir: &Path) -> Result<Value, String> {
+    install_wally_packages_with_options(dir, &json!({}))
 }
 
 #[cfg(test)]

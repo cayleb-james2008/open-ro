@@ -7718,6 +7718,8 @@ fn try_route_project_v156_prove_and_kit(
         (segs[0], "scene-graph-plan")
     } else if segs.len() == 3 && segs[1] == "scene-graph" && segs[2] == "audit" {
         (segs[0], "scene-graph-audit")
+    } else if segs.len() == 3 && segs[1] == "packages" && segs[2] == "install" {
+        (segs[0], "packages-install")
     } else {
         return false;
     };
@@ -7779,6 +7781,12 @@ fn try_route_project_v156_prove_and_kit(
             Ok(v) => respond_json(stream, "200 OK", &v),
             Err(e) => respond_err(stream, "400 Bad Request", &e),
         },
+        "packages-install" => {
+            match crate::projects::install_wally_packages_with_options(&proj_ref.dir, &body) {
+                Ok(v) => respond_json(stream, "200 OK", &v),
+                Err(e) => respond_err(stream, "400 Bad Request", &e),
+            }
+        }
         _ => return false,
     }
     true

@@ -359,6 +359,8 @@ pub fn world_kit_generate(project_dir: &Path, args: &Value) -> Result<Value, Str
         }
     }
 
+    let baked_scene = crate::scene::bake_meshparts_into_scene_model(project_dir).ok();
+
     Ok(json!({
         "ok": true,
         "theme": theme,
@@ -368,6 +370,7 @@ pub fn world_kit_generate(project_dir: &Path, args: &Value) -> Result<Value, Str
         "elapsed_ms": parsed.get("elapsed_ms").cloned().unwrap_or(json!(0)),
         "assets": enriched_assets,
         "files": verified_files,
+        "baked_scene": baked_scene,
     }))
 }
 

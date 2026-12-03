@@ -684,9 +684,20 @@ fn v125_teamwork_verify_task_sandbox_gate_and_stale_edit() {
   "name": "TeamworkSandboxGame",
   "tree": {
     "$className": "DataModel",
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "Shared": { "$path": "src/shared" }
+    },
     "ServerScriptService": {
       "$className": "ServerScriptService",
       "Server": { "$path": "src/server" }
+    },
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "Client": { "$path": "src/client" }
+      }
     }
   }
 }"#,
@@ -698,6 +709,28 @@ fn v125_teamwork_verify_task_sandbox_gate_and_stale_edit() {
     write_file(
         &pdir.join("src/server/Main.server.luau"),
         "local x = 1\n",
+    );
+    write_file(
+        &pdir.join("src/shared/Config.luau"),
+        "return { Ready = true }\n",
+    );
+    write_file(
+        &pdir.join("src/client/Hud.client.luau"),
+        r#"local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local pg = Players.LocalPlayer:WaitForChild("PlayerGui")
+local sg = Instance.new("ScreenGui")
+sg.Name = "MainHud"
+sg.Parent = pg
+local lbl = Instance.new("TextLabel")
+lbl.Name = "Status"
+lbl.Text = "Ready"
+lbl.Parent = sg
+local ev = ReplicatedStorage:FindFirstChild("ActionEvent") or ReplicatedStorage:WaitForChild("ActionEvent", 2)
+if ev and ev:IsA("RemoteEvent") then
+	ev:FireServer()
+end
+"#,
     );
 
     // Mock LLM orchestrating:
@@ -785,7 +818,7 @@ fn v125_teamwork_verify_task_sandbox_gate_and_stale_edit() {
                         "tool": "project_write_file",
                         "args": {
                             "path": "src/server/Main.server.luau",
-                            "content": "local Players = game:GetService('Players')\nPlayers.PlayerAdded:Connect(function() end)\n"
+                            "content": "local Players = game:GetService('Players')\nlocal RS = game:GetService('ReplicatedStorage')\nlocal ev = Instance.new('RemoteEvent')\nev.Name = 'ActionEvent'\nev.Parent = RS\nev.OnServerEvent:Connect(function() end)\nPlayers.PlayerAdded:Connect(function() end)\n"
                         }
                     })
                 } else if !body_str.contains("tool_result (submit_task)") {

@@ -1819,7 +1819,7 @@ pub fn optional_preset_adapters() -> Vec<ToolAdapter> {
                 command: "luau-lsp".into(),
                 argv: vec![
                     "analyze".into(),
-                    "{{?arg:target}}".into(),
+                    "{{?arg:target|src}}".into(),
                 ],
                 env_secrets: BTreeMap::new(),
                 cwd: "project".into(),
@@ -2814,11 +2814,20 @@ fn invoke_cli(ctx: &InvokeCtx, adapter: &ToolAdapter, params: &Value) -> Result<
     // Render strict argv array — NEVER invoke a shell.
     let mut rendered_argv: Vec<String> = Vec::with_capacity(cfg.argv.len());
     for token in &cfg.argv {
-        if let Some(opt_key) = token
+        if let Some(opt_spec) = token
             .strip_prefix("{{?")
             .and_then(|s| s.strip_suffix("}}"))
         {
-            let val = vars.get(opt_key.trim()).cloned().unwrap_or_default();
+            let (opt_key, default_val) = match opt_spec.split_once('|') {
+                Some((k, d)) => (k.trim(), Some(d.trim())),
+                None => (opt_spec.trim(), None),
+            };
+            let val = vars
+                .get(opt_key)
+                .cloned()
+                .filter(|v| !v.is_empty())
+                .or_else(|| default_val.map(ToString::to_string))
+                .unwrap_or_default();
             if val.is_empty() {
                 if rendered_argv.last().is_some_and(|prev| prev.starts_with('-')) {
                     rendered_argv.pop();

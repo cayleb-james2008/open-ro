@@ -318,7 +318,7 @@ BATCHED STEPS (saves turns/quota): \
 {{\"steps\":[{{\"tool\":\"...\",\"args\":{{...}}}},...],\"done\":true,\"summary\":\"...\"}}\n\
 Steps run in order and stop on first error; omit \"done\" to inspect. Single {{\"tool\":\"...\",\"args\":{{...}}}} or {{\"done\":true,\"summary\":\"...\"}} also work.\n\n\
 PROJECT TOOLS:\n\
-- project_list {{}} / project_files {{dir}} / project_read_file {{path,start_line?,end_line?}} / project_write_file {{path,content}} / project_edit_file {{path,edits}} / project_delete_file {{path}} / project_grep {{query,dir?}} / project_update_manifest {{patch}}\n\
+- project_list {{}} / project_files {{dir}} / project_read_file {{path,start_line?,end_line?}} / project_write_file {{path,content}} / project_edit_file {{path,edits}} / project_delete_file {{path}} / project_grep {{query,dir?}} / project_update_manifest {{patch}} / project_packages_install {{profile?}}\n\
 - project_check {{}} / project_symbols {{path?}} / project_typecheck {{}} / project_run_lune {{script}} / sandbox_playtest {{timeout_secs,journey?}} / project_build {{engine}}\n\
 - project_scene_get {{}} / project_scene_mutate {{ops}} (upsert|delete|duplicate|reparent|set_lighting|set_terrain|undo|redo; Part|Model|MeshPart|PointLight|SpotLight|SurfaceLight|ParticleEmitter|Sound|SurfaceAppearance)\n\
 - gui_save {{slug,doc|preset}} / gui_compile {{slug}} / project_sync {{prune}} / project_sync_pull {{strategy}} / project_playtest {{sync_first,suite}}\n\n\
@@ -5599,6 +5599,14 @@ impl Agent {
                 thread.push("Compiled local custom characters into src/shared/CustomCharacters.luau.".to_string());
                 Ok(format!("tool_result: custom_characters_compile: {text}"))
             }
+            "project_packages_install" => {
+                let root = self.require_project_root()?;
+                let res = crate::projects::install_wally_packages_with_options(&root, args)?;
+                let text = res.to_string();
+                transcript.push(format!("tool project_packages_install -> {text}"));
+                thread.push("Scaffolded wally.toml and installed Wally packages into Packages/.".to_string());
+                Ok(format!("tool_result: project_packages_install: {text}"))
+            }
             "blender_session_exec" => {
                 let res = if let Some(hook) = &self.hooks.blender_session_exec {
                     hook(args)?
@@ -6568,6 +6576,7 @@ fn is_mutating_agent_tool(tool: &str, args: &Value) -> bool {
                 | "vfx_flipbook_generate"
                 | "pbr_material_generate"
                 | "custom_characters_compile"
+                | "project_packages_install"
                 | "terrain_sculpt"
                 | "scene_graph_plan"
                 | "audio_generate"
@@ -7101,8 +7110,8 @@ fn build_whole_game_context(tree: &Value, context_paths: &[String], compact: boo
     }
 
     if !context_paths.is_empty() {
-        let max_per_file = if compact { 2048 } else { 8192 };
-        let max_total = if compact { 4096 } else { 24576 };
+        let max_per_file = if compact { 8192 } else { 49152 };
+        let max_total = if compact { 24576 } else { 131072 };
         let mut used = 0usize;
         let mut seen = BTreeSet::new();
         for raw in context_paths {
