@@ -2578,6 +2578,11 @@ fn handle(
         break 'req_done;
     }
 
+    // v1.56.0 fail-closed live E2E prove & Blender world/face kit routes.
+    if try_route_project_v156_prove_and_kit(&mut stream, shared, &req, path) {
+        break 'req_done;
+    }
+
     // Gap #92 project-scoped Blender 3D Map & Architecture Kit route.
     if try_route_project_blender(&mut stream, shared, &req, path) {
         break 'req_done;
@@ -7680,6 +7685,74 @@ fn try_route_project_e2e(
     match crate::e2e_dashboard::handle_dashboard_action(action, &body) {
         Ok(v) => respond_json(stream, "200 OK", &v),
         Err(e) => respond_err(stream, "400 Bad Request", &e),
+    }
+    true
+}
+
+/// v1.56.0 routes:
+/// - `POST /api/projects/:id/e2e-prove`
+/// - `POST /api/projects/:id/world-kit/generate`
+/// - `POST /api/projects/:id/anime-face/generate`
+fn try_route_project_v156_prove_and_kit(
+    stream: &mut TcpStream,
+    shared: &Shared,
+    req: &Request,
+    path: &str,
+) -> bool {
+    let Some(rest) = path.strip_prefix("/api/projects/") else {
+        return false;
+    };
+    let segs: Vec<&str> = rest.split('/').collect();
+    let (id, kind) = if segs.len() == 2 && segs[1] == "e2e-prove" {
+        (segs[0], "e2e-prove")
+    } else if segs.len() == 3 && segs[1] == "world-kit" && segs[2] == "generate" {
+        (segs[0], "world-kit")
+    } else if segs.len() == 3 && segs[1] == "anime-face" && segs[2] == "generate" {
+        (segs[0], "anime-face")
+    } else {
+        return false;
+    };
+    if req.method != "POST" {
+        respond_err(stream, "405 Method Not Allowed", "use POST for this endpoint");
+        return true;
+    }
+    if !host_allowed(&req.host, &[]) {
+        respond_err(
+            stream,
+            "403 Forbidden",
+            "v1.56 endpoints are only allowed from loopback",
+        );
+        return true;
+    }
+    let Some(proj_ref) = shared.projects.lock().unwrap().find(id) else {
+        respond_err(stream, "404 Not Found", &format!("no project '{id}'"));
+        return true;
+    };
+    let body: Value = if req.body.is_empty() {
+        json!({})
+    } else {
+        match serde_json::from_slice::<Value>(&req.body) {
+            Ok(v) if v.is_object() => v,
+            _ => {
+                respond_err(stream, "400 Bad Request", "invalid JSON body");
+                return true;
+            }
+        }
+    };
+    match kind {
+        "e2e-prove" => match crate::e2e_prove::run_e2e_prove(shared, &proj_ref, &body) {
+            Ok(v) => respond_json(stream, "200 OK", &v),
+            Err((code, msg)) => respond_err(stream, status_line_for_code(code), &msg),
+        },
+        "world-kit" => match crate::world_kit::world_kit_generate(&proj_ref.dir, &body) {
+            Ok(v) => respond_json(stream, "200 OK", &v),
+            Err(e) => respond_err(stream, "400 Bad Request", &e),
+        },
+        "anime-face" => match crate::world_kit::anime_face_generate(&proj_ref.dir, &body) {
+            Ok(v) => respond_json(stream, "200 OK", &v),
+            Err(e) => respond_err(stream, "400 Bad Request", &e),
+        },
+        _ => return false,
     }
     true
 }

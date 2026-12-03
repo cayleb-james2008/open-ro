@@ -7647,7 +7647,7 @@ fn coverage_pct(covered: u64, candidates: u64) -> f64 {
     }
 }
 
-fn luau_for_verify_ui_craft() -> &'static str {
+pub fn luau_for_verify_ui_craft() -> &'static str {
     r#"-- openro:v135:verify_ui_craft
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
@@ -7807,9 +7807,52 @@ local ok, res = pcall(function()
 	end
 	local imagesBound, sliceChrome, imageButtons, bareButtons = 0, 0, 0, 0
 	local blankButtons, opaqueBlackEmptyBoxes, playerListOverlaps, lowContrastTexts = 0, 0, 0, 0
+	local textTruncated, modalHudCollisions, emptyViewports, edgeOverflows = 0, 0, 0, 0
 	local candidates, covered = 0, 0
 	local violations, bare, screens = {}, {}, {}
 	local blankPaths, blackBoxPaths, overlapPaths, lowContrastPaths = {}, {}, {}, {}
+	local truncatedPaths, modalCollisionPaths, emptyViewportPaths, edgeOverflowPaths = {}, {}, {}, {}
+	local modalRoots = {}
+	local hudControls = {}
+	local function isClippedByAncestor(obj)
+		local cur = obj.Parent
+		local op = obj.AbsolutePosition
+		local osz = obj.AbsoluteSize
+		while cur and cur:IsA("GuiObject") do
+			if cur.ClipsDescendants then
+				local cp = cur.AbsolutePosition
+				local csz = cur.AbsoluteSize
+				if (op.X + osz.X) <= cp.X or op.X >= (cp.X + csz.X) or (op.Y + osz.Y) <= cp.Y or op.Y >= (cp.Y + csz.Y) then
+					return true
+				end
+			end
+			cur = cur.Parent
+		end
+		return false
+	end
+	local function isModalName(name)
+		local low = string.lower(name)
+		return string.find(low, "modal", 1, true) ~= nil
+			or string.find(low, "dialog", 1, true) ~= nil
+			or string.find(low, "shop", 1, true) ~= nil
+			or string.find(low, "store", 1, true) ~= nil
+			or string.find(low, "pets", 1, true) ~= nil
+			or string.find(low, "forge", 1, true) ~= nil
+			or string.find(low, "rebirth", 1, true) ~= nil
+			or string.find(low, "worlds", 1, true) ~= nil
+			or string.find(low, "summon", 1, true) ~= nil
+	end
+	local function isCenteredLargeModal(obj, pos, size)
+		if size.X < 180 or size.Y < 140 then
+			return false
+		end
+		if obj.ZIndex >= 10 then
+			local cx = pos.X + size.X * 0.5
+			local cy = pos.Y + size.Y * 0.5
+			return math.abs(cx - vp.X * 0.5) <= vp.X * 0.25 and math.abs(cy - vp.Y * 0.5) <= vp.Y * 0.25
+		end
+		return false
+	end
 	for _, sg in ipairs(pgui:GetChildren()) do
 		if sg:IsA("ScreenGui") and sg.Enabled and not EXCLUDED[sg.Name] then
 			table.insert(screens, sg.Name)
@@ -7830,6 +7873,63 @@ local ok, res = pcall(function()
 					local size = obj.AbsoluteSize
 					local pos = obj.AbsolutePosition
 					local bigEnough = size.X >= 24 and size.Y >= 16
+					local clippedOut = isClippedByAncestor(obj)
+					local isPainted = obj:IsA("GuiButton") or obj:IsA("TextLabel") or obj:IsA("ImageLabel") or obj:IsA("ViewportFrame") or obj.BackgroundTransparency < 0.95
+					if not clippedOut and size.X >= 8 and size.Y >= 8 then
+						if (isModalName(obj.Name) and size.X >= 120 and size.Y >= 100) or isCenteredLargeModal(obj, pos, size) then
+							local hasAnc = false
+							for _, existing in ipairs(modalRoots) do
+								if obj:IsDescendantOf(existing) then
+									hasAnc = true
+									break
+								end
+							end
+							if not hasAnc then
+								table.insert(modalRoots, obj)
+							end
+						elseif isPainted then
+							table.insert(hudControls, obj)
+						end
+					end
+					if not clippedOut and isPainted and size.X >= 4 and size.Y >= 4 then
+						if pos.X < -2 or pos.Y < -2 or (pos.X + size.X) > vp.X + 2 or (pos.Y + size.Y) > vp.Y + 2 then
+							edgeOverflows += 1
+							if #edgeOverflowPaths < 50 then
+								table.insert(edgeOverflowPaths, pathOf(obj))
+							end
+						end
+					end
+					if (obj:IsA("TextLabel") or obj:IsA("TextButton")) and hasNonWhitespaceText(obj) and size.X >= 4 and size.Y >= 4 and not clippedOut then
+						local okFits, fits = pcall(function()
+							return obj.TextFits
+						end)
+						if okFits and fits == false then
+							local tb = obj.TextBounds
+							local roundingOnly = tb.X > 0 and tb.Y > 0 and tb.X <= size.X + 1 and tb.Y <= size.Y + 1 and obj.TextTruncate == Enum.TextTruncate.None
+							if not roundingOnly then
+								textTruncated += 1
+								if #truncatedPaths < 50 then
+									table.insert(truncatedPaths, pathOf(obj))
+								end
+							end
+						end
+					end
+					if obj:IsA("ViewportFrame") and size.X >= 16 and size.Y >= 16 and not clippedOut then
+						local camOk = obj.CurrentCamera ~= nil
+						local meshCount = 0
+						for _, vd in ipairs(obj:GetDescendants()) do
+							if vd:IsA("BasePart") or vd:IsA("MeshPart") then
+								meshCount += 1
+								break
+							end
+						end
+						if not camOk or meshCount == 0 then
+							emptyViewports += 1
+							if #emptyViewportPaths < 50 then
+								table.insert(emptyViewportPaths, pathOf(obj))
+							end
+						end
+					end
 					if obj:IsA("GuiButton") then
 						candidates += 1
 						if hasImage(obj) or chromeChild(obj) then
@@ -7901,6 +8001,46 @@ local ok, res = pcall(function()
 			end
 		end
 	end
+	for _, modalRoot in ipairs(modalRoots) do
+		local mp = modalRoot.AbsolutePosition
+		local ms = modalRoot.AbsoluteSize
+		local minX, minY, maxX, maxY = mp.X, mp.Y, mp.X + ms.X, mp.Y + ms.Y
+		for _, md in ipairs(modalRoot:GetDescendants()) do
+			if md:IsA("GuiObject") and isRendered(md) then
+				local dp = md.AbsolutePosition
+				local ds = md.AbsoluteSize
+				if ds.X >= 4 and ds.Y >= 4 then
+					if dp.X < minX then minX = dp.X end
+					if dp.Y < minY then minY = dp.Y end
+					if dp.X + ds.X > maxX then maxX = dp.X + ds.X end
+					if dp.Y + ds.Y > maxY then maxY = dp.Y + ds.Y end
+				end
+			end
+		end
+		for _, ctrl in ipairs(hudControls) do
+			if ctrl ~= modalRoot and not ctrl:IsDescendantOf(modalRoot) and not modalRoot:IsDescendantOf(ctrl) then
+				local inModal = false
+				for _, om in ipairs(modalRoots) do
+					if ctrl == om or ctrl:IsDescendantOf(om) then
+						inModal = true
+						break
+					end
+				end
+				if not inModal then
+					local cp = ctrl.AbsolutePosition
+					local cs = ctrl.AbsoluteSize
+					local ow = math.min(maxX, cp.X + cs.X) - math.max(minX, cp.X)
+					local oh = math.min(maxY, cp.Y + cs.Y) - math.max(minY, cp.Y)
+					if ow > 4 and oh > 4 then
+						modalHudCollisions += 1
+						if #modalCollisionPaths < 50 then
+							table.insert(modalCollisionPaths, pathOf(modalRoot) .. " <-> " .. pathOf(ctrl))
+						end
+					end
+				end
+			end
+		end
+	end
 	return {
 		ok = true,
 		screen_guis = screens,
@@ -7920,6 +8060,14 @@ local ok, res = pcall(function()
 		coregui_playerlist_overlap_paths = overlapPaths,
 		low_contrast_texts = lowContrastTexts,
 		low_contrast_text_paths = lowContrastPaths,
+		text_truncated = textTruncated,
+		text_truncated_paths = truncatedPaths,
+		modal_hud_collisions = modalHudCollisions,
+		modal_hud_collision_paths = modalCollisionPaths,
+		empty_viewports = emptyViewports,
+		empty_viewport_paths = emptyViewportPaths,
+		edge_overflows = edgeOverflows,
+		edge_overflow_paths = edgeOverflowPaths,
 		panel_candidates = candidates,
 		panel_covered = covered,
 	}
@@ -8359,48 +8507,29 @@ pub fn verify_studio_ui_craft(
     Ok(report)
 }
 
-fn build_live_ui_craft_report(r: &projects::ProjectRef, parsed: &Value) -> Value {
+pub fn build_live_ui_craft_report(r: &projects::ProjectRef, parsed: &Value) -> Value {
     let luau_ok = parsed.get("ok").and_then(Value::as_bool).unwrap_or(false);
     let num = |k: &str| parsed.get(k).and_then(Value::as_u64).unwrap_or(0);
+    let count_or_paths = |cnt_k: &str, path_k: &str| {
+        parsed
+            .get(cnt_k)
+            .and_then(Value::as_u64)
+            .or_else(|| parsed.get(path_k).and_then(Value::as_array).map(|a| a.len() as u64))
+            .unwrap_or(0)
+    };
     let ui_images_bound = num("ui_images_bound");
     let slice_chrome_active = num("slice_chrome_active");
-    let opaque_parent_violations = parsed
-        .get("opaque_parent_violations")
-        .and_then(Value::as_u64)
-        .or_else(|| parsed.get("violations").and_then(Value::as_array).map(|a| a.len() as u64))
-        .unwrap_or(0);
+    let opaque_parent_violations = count_or_paths("opaque_parent_violations", "violations");
     let image_backed_buttons = num("image_backed_buttons");
     let bare_buttons = num("bare_buttons");
-    let blank_buttons = parsed
-        .get("blank_buttons")
-        .and_then(Value::as_u64)
-        .or_else(|| parsed.get("blank_button_paths").and_then(Value::as_array).map(|a| a.len() as u64))
-        .unwrap_or(0);
-    let opaque_black_empty_boxes = parsed
-        .get("opaque_black_empty_boxes")
-        .and_then(Value::as_u64)
-        .or_else(|| parsed.get("opaque_black_empty_paths").and_then(Value::as_array).map(|a| a.len() as u64))
-        .unwrap_or(0);
-    let coregui_playerlist_overlaps = parsed
-        .get("coregui_playerlist_overlaps")
-        .and_then(Value::as_u64)
-        .or_else(|| {
-            parsed
-                .get("coregui_playerlist_overlap_paths")
-                .and_then(Value::as_array)
-                .map(|a| a.len() as u64)
-        })
-        .unwrap_or(0);
-    let low_contrast_texts = parsed
-        .get("low_contrast_texts")
-        .and_then(Value::as_u64)
-        .or_else(|| {
-            parsed
-                .get("low_contrast_text_paths")
-                .and_then(Value::as_array)
-                .map(|a| a.len() as u64)
-        })
-        .unwrap_or(0);
+    let blank_buttons = count_or_paths("blank_buttons", "blank_button_paths");
+    let opaque_black_empty_boxes = count_or_paths("opaque_black_empty_boxes", "opaque_black_empty_paths");
+    let coregui_playerlist_overlaps = count_or_paths("coregui_playerlist_overlaps", "coregui_playerlist_overlap_paths");
+    let low_contrast_texts = count_or_paths("low_contrast_texts", "low_contrast_text_paths");
+    let text_truncated = count_or_paths("text_truncated", "text_truncated_paths");
+    let modal_hud_collisions = count_or_paths("modal_hud_collisions", "modal_hud_collision_paths");
+    let empty_viewports = count_or_paths("empty_viewports", "empty_viewport_paths");
+    let edge_overflows = count_or_paths("edge_overflows", "edge_overflow_paths");
     let panel_coverage_pct = match (
         parsed.get("panel_candidates").and_then(Value::as_u64),
         parsed.get("panel_covered").and_then(Value::as_u64),
@@ -8416,12 +8545,29 @@ fn build_live_ui_craft_report(r: &projects::ProjectRef, parsed: &Value) -> Value
     };
     let taste = taste_ui_craft_section(r);
     let taste_blocks = taste.get("blocks").and_then(Value::as_u64).unwrap_or(0);
+    let mut fail_codes: Vec<&'static str> = Vec::new();
+    if text_truncated > 0 {
+        fail_codes.push("UI.TEXT_TRUNCATED");
+    }
+    if modal_hud_collisions > 0 {
+        fail_codes.push("UI.MODAL_HUD_COLLISION");
+    }
+    if empty_viewports > 0 {
+        fail_codes.push("UI.EMPTY_VIEWPORT");
+    }
+    if edge_overflows > 0 {
+        fail_codes.push("UI.EDGE_OVERFLOW");
+    }
     let passed = luau_ok
         && ui_craft_gate(ui_images_bound, slice_chrome_active, opaque_parent_violations, panel_coverage_pct)
         && blank_buttons == 0
         && opaque_black_empty_boxes == 0
         && coregui_playerlist_overlaps == 0
         && low_contrast_texts == 0
+        && text_truncated == 0
+        && modal_hud_collisions == 0
+        && empty_viewports == 0
+        && edge_overflows == 0
         && (!taste_gate_enforced(&taste) || taste_blocks == 0);
 
     json!({
@@ -8433,6 +8579,7 @@ fn build_live_ui_craft_report(r: &projects::ProjectRef, parsed: &Value) -> Value
         "at_ms": projects::now_ms(),
         "live_studio_connected": true,
         "passed": passed,
+        "fail_codes": fail_codes,
         "ui_images_bound": ui_images_bound,
         "slice_chrome_active": slice_chrome_active,
         "opaque_parent_violations": opaque_parent_violations,
@@ -8443,6 +8590,10 @@ fn build_live_ui_craft_report(r: &projects::ProjectRef, parsed: &Value) -> Value
         "coregui_playerlist_enabled": parsed.get("coregui_playerlist_enabled").cloned().unwrap_or(Value::Null),
         "coregui_playerlist_overlaps": coregui_playerlist_overlaps,
         "low_contrast_texts": low_contrast_texts,
+        "text_truncated": text_truncated,
+        "modal_hud_collisions": modal_hud_collisions,
+        "empty_viewports": empty_viewports,
+        "edge_overflows": edge_overflows,
         "panel_coverage_pct": panel_coverage_pct,
         "thresholds": ui_craft_thresholds_json(),
         "report_path": UI_CRAFT_REPORT_REL,
@@ -8455,6 +8606,10 @@ fn build_live_ui_craft_report(r: &projects::ProjectRef, parsed: &Value) -> Value
             "opaque_black_empty_paths": parsed.get("opaque_black_empty_paths").cloned().unwrap_or_else(|| json!([])),
             "coregui_playerlist_overlap_paths": parsed.get("coregui_playerlist_overlap_paths").cloned().unwrap_or_else(|| json!([])),
             "low_contrast_text_paths": parsed.get("low_contrast_text_paths").cloned().unwrap_or_else(|| json!([])),
+            "text_truncated_paths": parsed.get("text_truncated_paths").cloned().unwrap_or_else(|| json!([])),
+            "modal_hud_collision_paths": parsed.get("modal_hud_collision_paths").cloned().unwrap_or_else(|| json!([])),
+            "empty_viewport_paths": parsed.get("empty_viewport_paths").cloned().unwrap_or_else(|| json!([])),
+            "edge_overflow_paths": parsed.get("edge_overflow_paths").cloned().unwrap_or_else(|| json!([])),
             "panel_candidates": parsed.get("panel_candidates").cloned().unwrap_or(Value::Null),
             "panel_covered": parsed.get("panel_covered").cloned().unwrap_or(Value::Null),
             "excluded_screen_guis": ["Chat", "BubbleChat", "Freecam", "TouchGui"],
@@ -9765,7 +9920,7 @@ return EconomyModel
         assert!(luau.contains("low_contrast_texts"));
         assert!(luau.contains("vp.X - 240") && luau.contains("vp.X * 0.55"));
 
-        let scratch_dir = std::path::PathBuf::from("/home/cayleb/Work/scratch")
+        let scratch_dir = crate::config::scratch_root()
             .join(format!("openro-ui-craft-wave4-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&scratch_dir);
         std::fs::create_dir_all(&scratch_dir).unwrap();

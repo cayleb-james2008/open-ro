@@ -1462,9 +1462,16 @@ local function handleCommand(tool: string, args: { [string]: any }): (boolean, a
 		local lines = collectConsoleLines()
 		return true, { ok = true, lines = lines, console = table.concat(lines, "\n") }, nil
 	elseif tool == "playtest" or tool == "start_stop_play" then
+		local isRunning = false
+		pcall(function()
+			isRunning = RunService:IsRunning()
+		end)
+		if not isRunning then
+			return false, nil, "playtest_requires_live_play_solo: built-in edit plugin cannot fake playtest pass"
+		end
 		local lines = collectConsoleLines()
 		local consoleText = table.concat(lines, "\n")
-		return true, { status = "passed", console = consoleText, lines = lines }, nil
+		return true, { status = "running", is_running = true, console = consoleText, lines = lines }, nil
 	elseif tool == "execute_luau" then
 		local code = tostring(args.code or "")
 		local fn, loadErr = loadstring(code)

@@ -1969,7 +1969,7 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
-        let dir = PathBuf::from("/home/cayleb/Work/scratch")
+        let dir = crate::config::scratch_root()
             .join(format!("openro-lib-test-{tag}-{}-{nanos}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         dir

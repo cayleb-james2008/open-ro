@@ -1,3 +1,11 @@
+## [1.56.0] - 2026-12-03
+
+- Killed fake companion-plugin playtest pass (`src/studio_plugin.rs`): `playtest` and `start_stop_play` now verify `RunService:IsRunning()` and refuse edit-mode calls with `playtest_requires_live_play_solo`.
+- Added 4 zero-tolerance live UI craft fail gates (`src/playtest.rs`: `UI.TEXT_TRUNCATED` via `TextFits == false`, `UI.MODAL_HUD_COLLISION`, `UI.EMPTY_VIEWPORT`, `UI.EDGE_OVERFLOW`).
+- Added fail-closed E2E Game Proof Engine (`src/e2e_prove.rs`, `POST /api/projects/:id/e2e-prove`, `e2e_prove_game` tool): `luau_for_world_craft_audit` (landmark/mesh density, 360-degree horizon enclosure, Lighting/Atmosphere stack, dressed NPCs, zero-lollipop trees), pure-Rust `audit_screenshot_pixels` (blown-out glare, black void, blank variance, ACHX reference distance), `luau_for_functional_e2e_journey` (locomotion, ProximityPrompts, state delta, MeshPart companions, zero console/asset errors), and saved `build/reports/e2e-prove-latest.{json,html}`.
+- Added Blender 5.x Stylized Anime World, Foliage & Hair Kit (`src/bin/anime_world_kit.py`, `src/world_kit.rs`, `world_kit_generate` / `POST /api/projects/:id/world-kit/generate`), `anime_face_generate` (`512x512` cel-shaded face decals), and enhanced cel-shaded `r15_clothing_generate`.
+- Added planted-bug gate tests in `tests/v156_e2e_prove_gate.rs`.
+
 ## [1.55.0] - 2026-12-03
 
 - Integrated parallel-session Asset Library (`src/asset_library.rs`: Polyfork/CC0/Creator Store indexer & glossy UI icon generator, `FreeAssetLibrary`), `AssetCreateStudio`, `LiveOpsGrowthPanel` (`where_players_leave` / `brought_to_attention` telemetry funnel diagnostics), `vfx_forge` Luau effect presets (`EFFECT_PRESETS` / `vfx_luau_effect_generate`), tiered `audio_synth` presets, and Snell liquid-glass / affective checkpoint frontend UI (`assets/` rebuilt).

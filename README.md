@@ -1,4 +1,4 @@
-# <img src="docs/logo.svg" alt="OpenRO Studio logo" width="28" height="28" align="absmiddle" /> OpenRO (`v1.30.0`)
+# <img src="docs/logo.svg" alt="OpenRO Studio logo" width="28" height="28" align="absmiddle" /> OpenRO (`v1.56.0`)
 
 [![Release](https://img.shields.io/github/v/release/cayleb-james2008/open-ro)](https://github.com/cayleb-james2008/open-ro/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/cayleb-james2008/open-ro/release.yml?branch=main&label=build)](https://github.com/cayleb-james2008/open-ro/actions)
@@ -33,6 +33,8 @@ OpenRO is a single-binary Roblox Studio IDE written in Rust with a React 19 inte
 - Playable snapshots track script diffs and assertion deltas between checkpoints so you can roll back to a verified build after taking an automatic safety checkpoint.
 - The dependency audit and monetization tools inspect `require()` edges, remove unused ModuleScripts or orphan remotes, run deterministic economy funnel projections (`ARPDAU`, `D1`/`D7` retention, GamePass conversion), and keep Robux pricing gated until an owner approves it (`priceApproved: false`).
 - Deterministic playtest suites verify Luau syntax, runtime logs, core loop checks, and economy wiring, with one-click fixes that rebuild `.rbxl` and verify Ship Pack `.zip` archives.
+- The fail-closed E2E Game Proof Engine (`src/e2e_prove.rs`, `POST /api/projects/:id/e2e-prove`, `e2e_prove_game`) enforces real Play Solo `RunService:IsRunning()` checks (`src/studio_plugin.rs`), zero-tolerance UI craft gates (`UI.TEXT_TRUNCATED`, `UI.MODAL_HUD_COLLISION`, `UI.EMPTY_VIEWPORT`, `UI.EDGE_OVERFLOW`), World density & Lighting/Atmosphere audits, pure-Rust screenshot glare/void/contrast & ACHX style checks, and live functional locomotion/prompt/companion/console verification (`build/reports/e2e-prove-latest.{json,html}`).
+- The Blender Stylized Anime World, Foliage & Hair Kit (`src/bin/anime_world_kit.py`, `src/world_kit.rs`, `world_kit_generate`, `anime_face_generate`) builds 12 clean-room UV-mapped `.mesh v2.00` + diffuse `.png` assets (`village_house_timber`, `grand_shrine_tower`, `arched_village_bridge`, `cliff_backdrop_segment`, `layered_sakura_tree`, `layered_pine_tree`, `ornate_summon_shrine`, `village_lantern_post`, `crate_prop_cluster`, `hair_spiky_shonen`, `hair_swept_rival`, `hair_ronin_tail`) plus `512x512` cel-shaded face decals (`art/ui/faces/*.png`).
 
 ## Feature gallery
 
