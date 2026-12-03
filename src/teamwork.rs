@@ -27,7 +27,9 @@ const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(15);
 const DEFAULT_MAX_CONCURRENCY: usize = 8;
 const STALLED_WORKER_TIMEOUT_MS: u64 = 240_000;
 const HEAVY_TOOL_TIMEOUT_MS: u64 = 720_000;
-const MAX_AGENT_STEPS_PER_WAKE: usize = 24;
+const MAX_AGENT_STEPS_PER_WAKE: usize = 40;
+/// Bounded automatic re-wakes when Coordinator exhausts MAX_AGENT_STEPS_PER_WAKE with 0 tasks.
+const MAX_COORDINATOR_EMPTY_TASK_STEP_CAP_REWAKES: usize = 2;
 const MAX_TRANSIENT_MODEL_RETRIES: usize = 2;
 /// Bounded store-refresh attempts for a rejected saved OpenCode credential.
 /// A permanently invalid key fails all attempts and then stops.
@@ -3337,6 +3339,8 @@ fn is_write_or_submit_tool(tool: &str) -> bool {
             | "studio_cua_keyboard"
             | "studio_cua_window"
             | "create_task"
+            | "task_create"
+            | "board_post"
             | "reopen_task"
             | "verify_task"
             | "finish_run"
@@ -3476,6 +3480,113 @@ fn cap_turn_tool_results(results_lines: &[String], batch_aborted: bool, batched:
     out
 }
 
+/// Returns a dispatch nudge when Coordinator has spun on read-only turns while 0 tasks exist.
+fn coordinator_empty_task_read_spin_nudge(
+    role: &str,
+    tasks_empty: bool,
+    consecutive_read_only_turns: usize,
+) -> Option<String> {
+    if role == "coordinator"
+        && tasks_empty
+        && consecutive_read_only_turns >= READ_ONLY_SPIN_THRESHOLD
+    {
+        Some(format!(
+            "Stop reading and dispatch the team now! You have run {consecutive_read_only_turns} consecutive read-only turns with 0 tasks created. Call `create_task` for your parallel workers (`world`, `art`, `audio`, `ui`, `systems`, `builder`) and `board_post` @mentions on this turn."
+        ))
+    } else {
+        None
+    }
+}
+
+/// Decides whether a `board_read`-only poll with an unchanged board head should auto-park.
+/// NEVER auto-parks Coordinator when 0 tasks exist (prevents silent swarm deadlock) or when
+/// all tasks are already finished and ready for `finish_run`.
+fn should_auto_park_on_board_read_spin(
+    role: &str,
+    tasks: &[Task],
+    board_latest_seq: u64,
+    head: u64,
+) -> bool {
+    if board_latest_seq != head {
+        return false;
+    }
+    if role == "coordinator" {
+        if tasks.is_empty() {
+            return false;
+        }
+        let all_done = tasks
+            .iter()
+            .all(|t| matches!(t.status, TaskStatus::Done | TaskStatus::Cancelled));
+        if all_done {
+            return false;
+        }
+    }
+    true
+}
+
+/// Handle Coordinator reaching `MAX_AGENT_STEPS_PER_WAKE` with 0 tasks created:
+/// clears `parked_at_seq`, appends an immediate dispatch nudge + `step_cap_reached` trace,
+/// and posts a bounded `@coordinator` system re-wake (preventing both silent deadlock and
+/// unbounded tight loops). Returns `true` if a bounded re-wake was scheduled.
+fn handle_coordinator_empty_task_step_cap(
+    st: &mut RunState,
+    agent_name: &str,
+    turn_num: u64,
+) -> bool {
+    let Some(idx) = st.agent_index(agent_name) else {
+        return false;
+    };
+    if st.roster[idx].role != "coordinator" || !st.tasks.is_empty() {
+        return false;
+    }
+    let nudge = "Step limit reached with 0 tasks created — call `create_task` for your parallel workers (`world`, `art`, `audio`, `ui`, `systems`, `builder`) and `board_post` immediately.";
+    st.roster[idx].parked_at_seq = None;
+    st.roster[idx]
+        .messages
+        .push(json!({ "role": "user", "content": nudge }));
+    let prior_rewakes = st
+        .board
+        .all()
+        .iter()
+        .filter(|m| m.text.contains("[step_cap_reached] @coordinator"))
+        .count();
+    let will_rewake = prior_rewakes < MAX_COORDINATOR_EMPTY_TASK_STEP_CAP_REWAKES;
+    st.append_trace(
+        agent_name,
+        turn_num,
+        "step_cap_reached",
+        nudge,
+        json!({
+            "max_steps": MAX_AGENT_STEPS_PER_WAKE,
+            "tasks": 0,
+            "prior_rewakes": prior_rewakes,
+            "rewake_scheduled": will_rewake,
+        }),
+    );
+    if will_rewake {
+        let attempt = prior_rewakes + 1;
+        let _ = st.append_board(
+            "system",
+            BoardKind::System,
+            &format!(
+                "[step_cap_reached] @coordinator Wake step cap ({MAX_AGENT_STEPS_PER_WAKE}) reached with 0 tasks created (re-wake {attempt}/{MAX_COORDINATOR_EMPTY_TASK_STEP_CAP_REWAKES}). Stop reading and call `create_task` + `board_post` immediately."
+            ),
+            None,
+        );
+    } else {
+        let _ = st.append_board(
+            "system",
+            BoardKind::System,
+            &format!(
+                "[step_cap_exhausted] Coordinator reached step cap ({MAX_AGENT_STEPS_PER_WAKE}) {MAX_COORDINATOR_EMPTY_TASK_STEP_CAP_REWAKES} times with 0 tasks created; awaiting human direction."
+            ),
+            None,
+        );
+    }
+    st.save_agent_file(agent_name);
+    will_rewake
+}
+
 fn run_agent_wake_cycle(
     shared: &Arc<Shared>,
     mgr: &Arc<TeamworkManager>,
@@ -3488,6 +3599,7 @@ fn run_agent_wake_cycle(
     let mut credential_retries = 0usize;
     let mut tool_refusal_retries = 0usize;
     let mut consecutive_read_only_turns = 0usize;
+    let mut last_turn_num = 0u64;
     let mut wake_requires_action = false;
     let mut wake_took_action = false;
     let mut wake_action_nudged = false;
@@ -3573,6 +3685,7 @@ fn run_agent_wake_cycle(
             );
             (client, msgs, head_seq, turn, pushed_board_msg)
         };
+        last_turn_num = turn_num;
 
         let reply_res = loop {
             let permit = handle
@@ -4044,14 +4157,23 @@ fn run_agent_wake_cycle(
                             t.verifier.eq_ignore_ascii_case(agent_name)
                                 && t.status == TaskStatus::AwaitingVerification
                         });
-                    if has_worker_task || has_verifier_task {
+                    let coordinator_nudge = coordinator_empty_task_read_spin_nudge(
+                        role,
+                        st.tasks.is_empty(),
+                        consecutive_read_only_turns,
+                    );
+                    if has_worker_task || has_verifier_task || coordinator_nudge.is_some() {
                         let mut parts: Vec<String> = Vec::new();
                         if let Some((ref d_path, d_start, d_end)) = dup_read_in_turn {
-                            parts.push(format!(
-                                "Stop re-reading; write/edit/verify/submit now — `{d_path}` lines {d_start}..={d_end} was already read within the last {DUPLICATE_READ_WINDOW_TURNS} turns and remains in history."
-                            ));
+                            if has_worker_task || has_verifier_task {
+                                parts.push(format!(
+                                    "Stop re-reading; write/edit/verify/submit now — `{d_path}` lines {d_start}..={d_end} was already read within the last {DUPLICATE_READ_WINDOW_TURNS} turns and remains in history."
+                                ));
+                            }
                         }
-                        if consecutive_read_only_turns >= READ_ONLY_SPIN_THRESHOLD {
+                        if let Some(cnudge) = coordinator_nudge {
+                            parts.push(cnudge);
+                        } else if consecutive_read_only_turns >= READ_ONLY_SPIN_THRESHOLD {
                             if has_worker_task {
                                 parts.push(format!(
                                     "Stop reading, write your files now! You have run {consecutive_read_only_turns} consecutive turns with 0 writes or submissions; emit project_write_file/project_edit_file or submit_task on this turn."
@@ -4087,13 +4209,25 @@ fn run_agent_wake_cycle(
                         .push(json!({ "role": "user", "content": combined }));
                     compact_agent_history(&mut st.roster[idx].messages);
                     if let Some(head) = spin_park_head {
-                        let all_done = st.roster[idx].role == "coordinator"
-                            && !st.tasks.is_empty()
-                            && st
-                                .tasks
-                                .iter()
-                                .all(|t| matches!(t.status, TaskStatus::Done | TaskStatus::Cancelled));
-                        if !all_done && st.board.latest_seq() == head {
+                        if st.roster[idx].role == "coordinator" && st.tasks.is_empty() {
+                            let nudge = "Do NOT park or poll `board_read` while 0 tasks exist — workers are idle waiting for assignments! Call `create_task` for your parallel workers (`world`, `art`, `audio`, `ui`, `systems`, `builder`) and `board_post` @mentions right now.";
+                            st.roster[idx].parked_at_seq = None;
+                            st.roster[idx]
+                                .messages
+                                .push(json!({ "role": "user", "content": nudge }));
+                            st.append_trace(
+                                agent_name,
+                                turn_num,
+                                "coordinator_empty_task_unpark",
+                                nudge,
+                                json!({ "head": head, "tasks": 0 }),
+                            );
+                        } else if should_auto_park_on_board_read_spin(
+                            st.roster[idx].role.as_str(),
+                            &st.tasks,
+                            st.board.latest_seq(),
+                            head,
+                        ) {
                             st.roster[idx].parked_at_seq = Some(head);
                             st.append_trace(
                                 agent_name,
@@ -4118,6 +4252,34 @@ fn run_agent_wake_cycle(
         }
 
         if !batch_aborted && step.get("done").and_then(|v| v.as_bool()) == Some(true) {
+            let coordinator_empty_done_nudge = if !wake_action_nudged {
+                let st = handle.state.lock().unwrap();
+                st.agent_index(agent_name).is_some_and(|i| {
+                    st.roster[i].role == "coordinator" && st.tasks.is_empty()
+                })
+            } else {
+                false
+            };
+            if coordinator_empty_done_nudge {
+                wake_action_nudged = true;
+                let mut st = handle.state.lock().unwrap();
+                if let Some(idx) = st.agent_index(agent_name) {
+                    let nudge = "Do NOT park {\"done\":true} with 0 tasks created — no workers have been dispatched yet! Call `create_task` for your parallel workers (`world`, `art`, `audio`, `ui`, `systems`, `builder`) and `board_post` @mentions right now.";
+                    st.roster[idx].parked_at_seq = None;
+                    st.roster[idx]
+                        .messages
+                        .push(json!({ "role": "user", "content": nudge }));
+                    st.append_trace(
+                        agent_name,
+                        turn_num,
+                        "coordinator_empty_task_unpark",
+                        nudge,
+                        json!({ "tasks": 0, "reason": "done_with_zero_tasks" }),
+                    );
+                    st.save_agent_file(agent_name);
+                }
+                continue;
+            }
             if wake_requires_action
                 && !wake_took_action
                 && !wake_action_nudged
@@ -4192,6 +4354,15 @@ fn run_agent_wake_cycle(
                 "content": "Unrecognized step. Reply with {\"tool\":\"...\",\"args\":{...}}, {\"steps\":[...]}, or {\"done\":true,\"summary\":\"...\"}."
             }));
         }
+    }
+    // Wake step cap reached without an explicit `done` / park return:
+    // prevent silent Coordinator abandonment when 0 tasks were created.
+    let need_notify = {
+        let mut st = handle.state.lock().unwrap();
+        handle_coordinator_empty_task_step_cap(&mut st, agent_name, last_turn_num)
+    };
+    if need_notify {
+        handle.notify_all();
     }
     Ok(())
 }
@@ -4341,6 +4512,7 @@ fn role_rules_for(role: &str) -> &'static str {
     match role {
         "coordinator" => concat!(
             "You are the Teamwork coordinator.\n",
+            "Create parallel initial tasks via `create_task` + `board_post` within your FIRST 2–3 turns; do NOT read every skill or project subdirectory sequentially upfront (workers read their own skills & files in parallel).\n",
             "Split the goal into concrete non-overlapping tasks with `create_task` (specify owner, verifier, kind, and non-overlapping `files`); spread tasks across ALL available specialist workers (`world`, `art`, `audio`, `ui`, `systems`, `builder`) in parallel instead of stacking everything onto one worker.\n",
             "NEVER create an active QA task owned by `verifier` before builders finish; `@verifier` is woken automatically when builders call `submit_task`.\n",
             "Contract first: when .harness/contract.json exists, ALWAYS call `contract_get` as your FIRST contract action (director_contract_directive == GetFirst); NEVER call `contract_init` on an existing/verified contract because it wipes evidence. Call `contract_init` (`features: [{id, title, verify_hint}]`) ONLY when `contract_get` reports a genuinely absent/empty contract (director_contract_directive == InitAllowed).\n",
@@ -5090,7 +5262,7 @@ fn execute_agent_tool(
             let msg = st.append_board(agent_name, kind, text, task_id)?;
             Ok(msg.to_json())
         }
-        "create_task" => tool_create_task(handle, agent_name, args),
+        "create_task" | "task_create" => tool_create_task(handle, agent_name, args),
         "reopen_task" => tool_reopen_task(handle, agent_name, args),
         "claim_files" => tool_claim_files(handle, agent_name, args),
         "release_files" => tool_release_files(handle, agent_name, args),
@@ -11052,5 +11224,171 @@ if args.action == "configure":
                 "{role} prompt missing mandatory studio_stage_content + sandbox_playtest gate"
             );
         }
+    }
+
+    #[test]
+    fn coordinator_with_empty_tasks_does_not_autopark_on_board_read() {
+        // 1. Empty tasks: Coordinator MUST NOT auto-park on board_read with unchanged head!
+        assert!(!should_auto_park_on_board_read_spin("coordinator", &[], 2, 2));
+        // Workers without tasks still auto-park cleanly on unchanged head polls.
+        assert!(should_auto_park_on_board_read_spin("world", &[], 2, 2));
+        // Changed head never auto-parks anyone.
+        assert!(!should_auto_park_on_board_read_spin("world", &[], 3, 2));
+
+        let make_task = |status: TaskStatus| Task {
+            id: "t1".into(),
+            title: "Build Hub".into(),
+            description: "Build hub".into(),
+            kind: TaskKind::GameCode,
+            owner: "world".into(),
+            verifier: "verifier".into(),
+            status,
+            claimed_files: vec![],
+            written_files: vec![],
+            depends_on: vec![],
+            result_summary: None,
+            verify_report: None,
+            last_playtest: None,
+            last_sandbox: None,
+            last_lune: None,
+            commit_sha: None,
+            created_at_ms: 1,
+            updated_at_ms: 1,
+            last_edit_ms: 1,
+        };
+
+        // Active in-progress task: Coordinator MAY auto-park while waiting on workers.
+        assert!(should_auto_park_on_board_read_spin(
+            "coordinator",
+            &[make_task(TaskStatus::InProgress)],
+            2,
+            2
+        ));
+        // All tasks done: Coordinator MUST NOT auto-park so it calls finish_run.
+        assert!(!should_auto_park_on_board_read_spin(
+            "coordinator",
+            &[make_task(TaskStatus::Done)],
+            2,
+            2
+        ));
+
+        // 2. Step-cap handler prevents silent abandonment with 0 tasks AND stays strictly bounded.
+        let root = std::env::var("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| crate::config::scratch_root())
+            .join(format!("teamwork-coord-stepcap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let board = Board::open(root.join("board.jsonl")).unwrap();
+        let coord = AgentRecord {
+            name: "coordinator".into(),
+            role: "coordinator".into(),
+            brief: None,
+            model_id: "test-model".into(),
+            state: AgentWorkState::Working,
+            killed: false,
+            chat_id: "chat-coord".into(),
+            cursor_seq: 0,
+            turns: 0,
+            trace_count: 0,
+            last_post_seq: None,
+            current_task_id: None,
+            last_error: None,
+            updated_at_ms: 1,
+            generation: 1,
+            parked_at_seq: Some(2),
+            messages: Vec::new(),
+            current_tool: String::new(),
+            current_target: String::new(),
+            current_summary: String::new(),
+            current_thought: String::new(),
+            current_started_ms: 0,
+            active_model_call: None,
+            recent_steps: Vec::new(),
+            credential_resumes: 0,
+        };
+        let mut st = RunState {
+            id: "team-stepcap".into(),
+            goal: "Build game".into(),
+            project_id: Some("p".into()),
+            project_dir: root.clone(),
+            storage_dir: root.clone(),
+            status: RunStatus::Running,
+            model_id: "test-model".into(),
+            provider: "test".into(),
+            created_at_ms: 1,
+            updated_at_ms: 1,
+            board,
+            roster: vec![coord],
+            tasks: vec![],
+            claims: BTreeMap::new(),
+            next_task_num: 1,
+            events: VecDeque::new(),
+            next_event_seq: 1,
+            stop_requested: false,
+            visual_critique_blocks: BTreeMap::new(),
+        };
+
+        // Re-wakes cleanly up to MAX_COORDINATOR_EMPTY_TASK_STEP_CAP_REWAKES times
+        for attempt in 1..=MAX_COORDINATOR_EMPTY_TASK_STEP_CAP_REWAKES {
+            let scheduled = handle_coordinator_empty_task_step_cap(&mut st, "coordinator", 40 * attempt as u64);
+            assert!(scheduled, "expected bounded re-wake #{attempt}");
+            assert_eq!(st.roster[0].parked_at_seq, None);
+            assert!(
+                st.agent_has_work(0),
+                "coordinator must be re-woken via @coordinator system post"
+            );
+            assert!(
+                st.roster[0]
+                    .messages
+                    .last()
+                    .and_then(|m| m.get("content"))
+                    .and_then(Value::as_str)
+                    .is_some_and(|c| c.contains("Step limit reached with 0 tasks created") && c.contains("create_task"))
+            );
+            st.roster[0].cursor_seq = st.board.latest_seq();
+        }
+        // Exhausting budget must stop scheduling @coordinator re-wakes (no infinite tight loop).
+        let over_budget = handle_coordinator_empty_task_step_cap(&mut st, "coordinator", 999);
+        assert!(!over_budget, "re-wake budget must be bounded");
+        assert!(
+            !st.agent_has_work(0),
+            "exhausted step-cap diagnostic must not @mention coordinator into an infinite loop"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn coordinator_empty_tasks_read_spin_nudge_triggers() {
+        assert_eq!(MAX_AGENT_STEPS_PER_WAKE, 40);
+        // Dispatch tools must reset consecutive_read_only_turns.
+        assert!(is_write_or_submit_tool("create_task"));
+        assert!(is_write_or_submit_tool("task_create"));
+        assert!(is_write_or_submit_tool("board_post"));
+
+        // Below threshold -> no nudge
+        assert_eq!(coordinator_empty_task_read_spin_nudge("coordinator", true, 2), None);
+        // Tasks already created -> no empty-task nudge
+        assert_eq!(coordinator_empty_task_read_spin_nudge("coordinator", false, 5), None);
+        // Non-coordinator role -> handled by worker/verifier paths, not coordinator empty-task nudge
+        assert_eq!(coordinator_empty_task_read_spin_nudge("world", true, 5), None);
+        // Threshold hit with 0 tasks -> crisp dispatch nudge!
+        let nudge = coordinator_empty_task_read_spin_nudge("coordinator", true, 3)
+            .expect("expected coordinator empty-task read-spin nudge at 3 turns");
+        assert!(nudge.contains("Stop reading and dispatch the team now!"), "{nudge}");
+        assert!(nudge.contains("3 consecutive read-only turns"), "{nudge}");
+        assert!(nudge.contains("create_task"), "{nudge}");
+        assert!(nudge.contains("board_post"), "{nudge}");
+
+        // Coordinator prompt carries FIRST 2-3 turns dispatch instruction.
+        let coord_prompt = teamwork_role_prompt_preview(
+            "coordinator",
+            "Build an anime game",
+            Path::new("/tmp/openro-coord-prompt"),
+        );
+        assert!(
+            coord_prompt.contains("FIRST 2–3 turns") && coord_prompt.contains("create_task"),
+            "coordinator prompt missing fast-dispatch instruction: {coord_prompt}"
+        );
     }
 }
