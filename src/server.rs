@@ -13243,7 +13243,8 @@ fn try_route_swarm_default(
                     )
                 }
                 "dissolve" => {
-                    let drain = match crate::teamwork::dissolve_run_now(shared, id) {
+                    let dissolve_target = state.team_run_id.as_deref().unwrap_or(id);
+                    let drain = match crate::teamwork::dissolve_run_now(shared, dissolve_target) {
                         Ok(v) => v,
                         Err(e) => { respond_err(stream, "409 Conflict", &e); return true; }
                     };

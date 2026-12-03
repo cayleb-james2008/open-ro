@@ -494,7 +494,24 @@ fn v138_oss_skills_discovery_reading_and_security() {
 
     std::env::set_var("OPENRO_SKILL_PACKS_DIR", &packs_dir);
     let search_all = search_oss_skill_packs("roblox", 10);
-    assert_eq!(search_all["count"], 2, "search_all: {search_all}");
+    let pack_matches: Vec<&str> = search_all["skills"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter(|s| s["pack"] == "roblox")
+                .filter_map(|s| s["name"].as_str())
+                .collect()
+        })
+        .unwrap_or_default();
+    assert_eq!(pack_matches.len(), 2, "search_all roblox pack matches: {search_all}");
+    assert!(
+        pack_matches.contains(&"roblox-luau") && pack_matches.contains(&"roblox-datastores"),
+        "missing expected fixture skills: {search_all}"
+    );
+    assert!(
+        search_all["count"].as_u64().unwrap_or(0) >= 2,
+        "search_all count should include fixture + built-in quality skills: {search_all}"
+    );
     let read_ok = read_oss_skill_pack(&json!({ "path": "roblox/roblox-luau/SKILL.md", "max_chars": 500 })).unwrap();
     assert!(read_ok["content"].as_str().unwrap().contains("Always use --!strict"));
 

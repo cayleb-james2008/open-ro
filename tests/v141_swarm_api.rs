@@ -80,9 +80,18 @@ fn swarm_default_small_fix_has_director_worker_tester() {
     let board = &body["board"];
     assert_eq!(board["size"], "small_scoped_fix", "wrong team size: {board}");
     let roster = board["roster"].as_array().expect("roster");
-    assert_eq!(roster.len(), 3, "small fix must be Director + Worker + Tester: {roster:?}");
+    assert_eq!(
+        roster.len(),
+        4,
+        "small fix bound to teamwork must have Coordinator + Worker + Tester + Verifier: {roster:?}"
+    );
     let names: Vec<&str> = roster.iter().filter_map(|m| m["name"].as_str()).collect();
-    assert!(names.contains(&"director") && names.contains(&"worker") && names.contains(&"tester"));
+    assert!(
+        names.contains(&"coordinator")
+            && names.contains(&"worker")
+            && names.contains(&"tester")
+            && names.contains(&"verifier")
+    );
     assert_eq!(board["briefs"].as_array().unwrap().len(), 1);
     assert!(board["posts"].as_array().unwrap().len() >= 1, "board must be seeded publicly");
 }
@@ -216,7 +225,11 @@ fn verifier_bounce_is_public_and_limited() {
     );
     assert_eq!(s, 200, "bounce limit escalates publicly: {v}");
     let escalation = v["post"]["text"].as_str().unwrap();
-    assert!(escalation.contains("[escalate]") && escalation.contains("@director"), "missing escalation: {escalation}");
+    assert!(
+        escalation.contains("[escalate]")
+            && (escalation.contains("@coordinator") || escalation.contains("@director")),
+        "missing escalation: {escalation}"
+    );
     let (s, board_body) = api(port, "GET", &format!("/api/swarm/default/board{q}"), None);
     assert_eq!(s, 200);
     let bounces = board_body["board"]["posts"]
