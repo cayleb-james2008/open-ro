@@ -1,179 +1,122 @@
 {
+  "schema": "openro.contract.v1",
   "active": true,
-  "release": "v1.53.0",
-  "worktree": "/home/cayleb/Work/scratch/openro-v1.53.0",
-  "base_commit": "e9baed50bfe22bba2b0376e2df6ef981724822d0",
-  "base_branch": "release/v1.52.0",
-  "work_branch": "release/v1.53.0",
-  "goal": "Strongest local ROCm ChatGPT-sheet-to-3D engine chosen by a head-to-head benchmark on the dragon_aura_egg v4 sheet and wired as the default autoproduce engine; exact 1920x1080 and 844x390 Studio device capture with genuine PNG bytes; Anime Crusaders X craft skill wired into swarm prompts; swarm default pinned to opencode-go/hy4-flash-free high.",
-  "signature_moment": "One 'Autoproduce 3D asset' action in Asset Forge takes a reframed ChatGPT 3-view sheet, validates it unmodified, generates a mesh on the local 64 GiB Radeon, runs the unmodified parity gate, and shows a receipt with sheetProvenance, builder, parityPassed and uploaded=false.",
-  "morning_test": "Open Asset Forge, pick dragon_aura_egg, press Autoproduce: receipt shows sheetSha256, meshSha256, parityPassed (true or an honest false with scores), and a genuine sheet PNG.",
-  "bar": [
-    "B1 Benchmark: each candidate engine (Hunyuan3D-2mv turbo and standard, TRELLIS.2-4B f16 at 1024 and 1536, Pixal3D only if weights are verified on disk or on the HF hub) run sequentially on the GPU on the same reframed dragon_aura_egg v4 sheet; every run has a receipt with exit code, wall time, sha256 of the GLB, and the unmodified parity scores.",
-    "B2 Winner: the default engine is the one with the best honest parity result; if none passes, the default is the best and the receipt says parityPassed=false. No score is invented.",
-    "B3 Colour root cause: the 0.24-0.51 vs 0.55 colour-correlation gap is diagnosed with a measured cause (WebP decode, linear vs sRGB, specular glare, PBR material) and fixed in the export or sheet path only.",
-    "B4 Provenance: reframed ChatGPT sheets need a .reframe.json binding the raw art sha256; a missing or malformed receipt fails closed; tests prove it.",
-    "B5 Viewport: the private Xvfb and Studio device path reach an exact Camera.ViewportSize of 1920x1080 and 844x390 with genuine PNG bytes (IHDR matches, not JPEG, not PlayPending) or the feature is reported not done.",
-    "B6 Craft skill: Anime Crusaders X craft guidance (rarity-framed card grids, beveled icon rails, gold/black embossed panels, badges) is wired into Director, Designer and Builder swarm prompts, clean-room, no copied assets or names.",
-    "B7 Model lock: the Swarm default resolves to openai / gpt-6-luna through the owner's Codex account via the local OpenCode CLI, high effort, text-only agent with every permission denied. OpenCode Go hy4-flash-free is retired (no longer free). No Antigravity or Gemini default survives.",
-    "B8 Gates: cargo test exits 0 on two clean runs; cargo xwin check --target x86_64-pc-windows-msvc --locked --offline exits 0; npm run check:ui exits 0 on two clean runs; Hallmark sloplint reports 0 FAIL on changed UI."
+  "release": "v1.54.0-acx-hardening",
+  "repo": "/home/cayleb/Work/projects/open-ro",
+  "base_branch": "main",
+  "base_commit": "8420bfb83ba30ee5b734567026f3560bd023bea0",
+  "goal": "Permanently eliminate all live-graded Roblox Studio quality regressions (overhanging/floating/overlapping world geometry, fake Part-stack humanoids, unwired ProximityPrompts, silent pcall(require) menu swallows, sandbox moduleCache/rejoin UI blindness, underbaked occluded 3D textures) while preserving all uncommitted parallel-session edits and keeping frozen parity/sheet validator scripts byte-identical.",
+  "signature_moment": "Running project_check and sandbox_playtest on any Open-Ro Roblox project catches overhanging/floating/overlapping props, fake Part-stack rigs, unwired ProximityPrompts, and silent pcall(require) swallows with zero false passes, automatically clicks every HUD rail button + triggers every ProximityPrompt in headless sandbox, and Asset Forge --sota produces crisp, shadow-delighted Roblox UGC textures verified against unmodified asset_forge_parity.py.",
+  "morning_test": "Run cargo test --lib, cargo test --test v154_spatial_and_interactive_audit, cargo xwin check --target x86_64-pc-windows-msvc, and project_check + sandbox_playtest against both Neon Dojo (must flag exact spatial/rig/prompt/swallow defects) and Celestial Crusaders TD (must pass with 0 violations, 0 console errors, and 100% interactive menu/prompt pass).",
+  "frozen_checksums": {
+    "src/bin/asset_forge_parity.py": "2306b3d06c587c865e2e38a54b518b30b938026e58c9501d3abf276a43311cd5",
+    "src/bin/asset_forge_sheet_validate.py": "18a4035a70013d8e50c7e03df4ea517bff42813226490861a1ee9127959cde1b"
+  },
+  "preserved_parallel_wip": [
+    "src/audio_synth.rs",
+    "src/vfx_forge.rs",
+    "src/liveops.rs",
+    "src/projects.rs",
+    "src/studio_plugin.rs",
+    "src/agent.rs",
+    "src/server.rs",
+    "src/asset_library.rs",
+    "src/lib.rs (preserve existing `+pub mod asset_library;` diff)",
+    "frontend/",
+    "assets/"
   ],
+  "non_overlapping_ownership": {
+    "openro-3d-baker": [
+      "src/bin/asset_forge_polish.py"
+    ],
+    "openro-hardener": [
+      "src/spatial_audit.rs",
+      "src/lib.rs (1-line additive `pub mod spatial_audit;` only)",
+      "src/luau_check.rs",
+      "src/sandbox.rs",
+      "src/sandbox_runtime.luau",
+      "src/teamwork.rs",
+      "src/swarm_default.rs",
+      "skills/openro-quality/anime-craft-bar/SKILL.md",
+      "skills/openro-quality/polished-hud/SKILL.md",
+      "skills/openro-quality/trending-simulator-systems/SKILL.md",
+      "skills/openro-quality/acx-monetization-and-pages/SKILL.md",
+      "skills/openro-quality/world-craft-bar/SKILL.md",
+      "tests/v154_spatial_and_interactive_audit.rs"
+    ]
+  },
   "riskiest_traps": [
     {
       "id": "T1",
-      "desc": "Parity gate or thresholds weakened to pass a mesh.",
-      "guard": "git diff src/bin/asset_forge_parity.py must be empty and its sha256 must equal 2306b3d06c587c865e2e38a54b518b30b938026e58c9501d3abf276a43311cd5; verify-device thresholds unchanged."
+      "desc": "Frozen parity or sheet validation scripts edited to loosen 3D quality gates.",
+      "guard": "sha256sum of src/bin/asset_forge_parity.py and src/bin/asset_forge_sheet_validate.py must exactly match frozen_checksums."
     },
     {
       "id": "T2",
-      "desc": "Device evidence trusted by label: a JPEG renamed .png, a wrong IHDR, offline_fallback=true, or a PlayPending/modal frame reported as a pass.",
-      "guard": "verify_device_png_evidence, viewport_evidence_verdict and device_profile_pass stay byte-strict; planted-bug tests must fail on each of those inputs."
+      "desc": "Uncommitted parallel-session edits in audio_synth/vfx_forge/liveops/projects/studio_plugin/agent/server/frontend/assets reverted or overwritten.",
+      "guard": "openro-hardener hooks spatial_audit into src/luau_check.rs (called by projects::check_project), src/sandbox.rs, and src/teamwork.rs without editing src/projects.rs, src/agent.rs, or src/server.rs; git diff on preserved_parallel_wip files remains intact."
     },
     {
       "id": "T3",
-      "desc": "A stale or pre-existing sheet or mesh presented as this run's output.",
-      "guard": "Every receipt binds a sha256 computed in this run; the reframe receipt must match the raw art bytes."
+      "desc": "sandbox_playtest silently passes with empty PlayerGui (moduleCache UiKit name collision or stale client module cache across rejoin) or without clicking menus/prompts.",
+      "guard": "sandbox_runtime.luau keys moduleCache by unique instance ID (st.id), clears client cache on player remove/rejoin, and auto-verifies HUD presence + button clicks + ProximityPrompts; teamwork verifier refuses pass when spatial_audit or interactive UI/prompt checks fail."
     },
     {
       "id": "T4",
-      "desc": "Pixal3D reported as tested without weights on disk.",
-      "guard": "Pixal3D is BLOCKED with the exact path check output unless weights are verified by sha or a hub listing."
+      "desc": "spatial_audit produces false positives on valid Celestial Crusaders TD or misses planted Neon Dojo defects.",
+      "guard": "Planted-bug unit + integration tests in src/spatial_audit.rs and tests/v154_spatial_and_interactive_audit.rs prove every detector catches exact Neon Dojo patterns (overhang, float, overlap, Part-stack rig, unwired ProximityPrompt, silent pcall(require)) and yields 0 violations on valid fixtures."
     },
     {
       "id": "T5",
-      "desc": "The main open-ro checkout is mutated.",
-      "guard": "Main checkout fingerprint before and after: HEAD, git status, git diff, git diff --cached, stash count. Only git worktree metadata may change."
-    },
-    {
-      "id": "T6",
-      "desc": "Default model silently reverts to Antigravity or Gemini via a persisted config or fallback.",
-      "guard": "Unit test on the resolved default plus a grep gate over src/ for antigravity/gemini default assignments."
-    },
-    {
-      "id": "T7",
-      "desc": "Unrelated processes killed (openbell, Xvfb :90 to :99, shared-browser, playwright).",
-      "guard": "Only exact PIDs that this session launched are stopped; never pkill -f or killall."
-    },
-    {
-      "id": "T8",
-      "desc": "Secrets read or printed.",
-      "guard": "Never open .env*, .credentials.json, .bifrost, auth.json, opencloud-key.sh or the SecretStore; never print them."
-    },
-    {
-      "id": "T9",
-      "desc": "Scratch or build artifacts written to /tmp.",
-      "guard": "Only /home/cayleb/Work/scratch and CARGO_TARGET_DIR=/home/cayleb/Work/scratch/cargo-target-openro-1530."
+      "desc": "asset_forge_polish.py breaks existing v153_asset_quality tests (debris_faces / v.link_edges) or bleeds black UV gutter into islands during delighting/sharpening.",
+      "guard": "cargo test --test v153_asset_quality passes; delight/sharpen operates strictly on painted island texels (alpha > 0.5, max(rgb) > 0.015) and only under --sota."
     }
   ],
-  "invariants_must_not_break": [
-    "asset_forge_parity.py byte-identical (sha256 2306b3d0...).",
-    "verify-device strictness: JPEG magic, IHDR size, offline_fallback and PlayPending are rejected.",
-    "The Settings-only Light/Dark rule (#67) and the no-user-facing 'Rune' jargon rule (#155); zero public 'RHL'.",
-    "No git push anywhere; commits stay local on release/v1.53.0.",
-    "No external spend, no public post, no Roblox publish."
+  "invariants": [
+    "No Rust or Python edit may weaken existing checks, security guards (CWE-22/CWE-59), or frozen parity thresholds.",
+    "Non-/tmp CARGO_TARGET_DIR used for all Rust builds; no git push to remote; no killing unrelated systemd/daemon processes.",
+    "Only role 'verifier' may flip feature passed/passes to true with fresh observed command output."
   ],
-  "ownership": {
-    "lane_A_3d_engine": [
-      "src/asset_forge.rs",
-      "src/server.rs (autoproduce route allowlist only)",
-      "src/bin/asset_forge_sota3d.py",
-      "src/bin/asset_forge_sheet_from_art.py",
-      "src/bin/asset_forge_mv_shape.py",
-      "src/bin/asset_forge_mv_paint.py",
-      "src/bin/asset_forge_predecimate.py",
-      "src/bin/asset_forge_polish.py",
-      "tests/v152_*.rs",
-      "tests/v153_asset_*.rs",
-      "scratch: /home/cayleb/Work/scratch/taste-audit/anime-egg/forge-v153/"
-    ],
-    "lane_B_viewport": [
-      "src/studio_embed.rs",
-      "src/playtest.rs",
-      "src/studio_confinement.rs",
-      "tests/v153_exact_viewport_capture.rs",
-      "scratch: /home/cayleb/Work/scratch/taste-audit/anime-egg/device-v153/"
-    ],
-    "lane_C_craft_model_ui": [
-      "src/swarm_default.rs",
-      "src/skills.rs",
-      "src/model.rs (default model resolution only)",
-      "src/anime_craft.rs (new, if needed)",
-      "frontend/src/** (AssetForgePanel.tsx and the autoproduce receipt view)",
-      "tests/v153_craft_skills.rs",
-      "tests/v153_model_lock.rs"
-    ],
-    "lead_only": [
-      "Cargo.toml",
-      "Cargo.lock",
-      "package.json",
-      "frontend/package.json",
-      "src/lib.rs",
-      "src/main.rs",
-      ".harness/contract.json",
-      "CHANGELOG*",
-      "all git add / commit / install steps"
-    ]
-  },
   "features": [
     {
-      "id": "V153-B1",
-      "title": "Head-to-head benchmark recorded for each candidate engine on the reframed dragon v4 sheet",
-      "passes": true,
+      "id": "F1_spatial_world_and_rig_auditor",
+      "title": "Standalone src/spatial_audit.rs wired into project_check (via luau_check::analyze_place) and sandbox_playtest catching overhangs, floats, overlaps, fake Part-stack humanoids, unwired ProximityPrompts, and silent pcall(require) swallows",
+      "owner": "openro-hardener",
       "passed": true,
-      "evidence": "Head-to-head recorded in /home/cayleb/Work/scratch/taste-audit/anime-egg/forge-v153/benchmark-summary.json: hunyuan3d2_rocm turbo (no delight) 0.4996 FAIL, standard (no delight) 0.4365 FAIL, standard+delight 0.5420 FAIL, turbo+delight 0.6822 PASS and 0.7161 PASS (repeat), pedestal standard+delight 0.3509 FAIL, pedestal turbo+delight 0.3163 FAIL, shonen standard+delight 0.2273 FAIL. TRELLIS.2 f16 @1024 stopped by exact PID (exit 143): its remesh produced 18,446,040 faces with no decimation step before parity. TRELLIS.2 @1536 BLOCKED: only shape_flow_512.gguf and shape_flow_1024.gguf exist. Pixal3D BLOCKED: no weights on disk and no authorised download."
+      "passes": true,
+      "verified_by": "acx-cold-verifier",
+      "evidence": "2026-12-02: cargo test --locked -j 4 --test v154_spatial_and_interactive_audit PASS (7/7); live POST /api/projects/neon-dojo-shuriken-clash/check (force=true) failed as expected with 20 luau errors (SPATIAL_OVERHANG:5, SPATIAL_FLOATING:2, SPATIAL_OVERLAP:3, RIG_FAKE_PART_STACK:2, PROMPT_UNWIRED:1, SILENT_REQUIRE_SWALLOW:6, CLIENT_PROCESS_RECEIPT:1); live POST /api/projects/celestial-crusaders-td/check + /api/studio/sandbox/run (project_id=celestial-crusaders-td) passed with spatial_audit.error_count=0 across 33 scripts and 161 workspace items.",
+      "verify_hint": "cargo test --lib spatial_audit && cargo test --test v154_spatial_and_interactive_audit; confirm running spatial_audit on neon-dojo-shuriken-clash flags overhang, float, fake Part-stack rig, unwired InteractPrompt, and Main.client.luau silent pcall(require) swallow, while valid fixtures pass with 0 violations."
     },
     {
-      "id": "V153-B2",
-      "title": "Default autoproduce engine chosen by honest parity result; receipt says parityPassed truthfully",
-      "passes": true,
+      "id": "F2_interactive_ui_and_prompt_verifier",
+      "title": "Upgraded sandbox_playtest/sandbox_runtime.luau (unique moduleCache IDs, rejoin cache clear, R15 CreateHumanoidModelFromDescription shim, live Workspace spatial pass, auto GUI click + hotkey + ProximityPrompt pass), teamwork.rs verifier gate, swarm_default.rs ACX TD intake, and openro-quality skills",
+      "owner": "openro-hardener",
       "passed": true,
-      "evidence": "Default engine wired as the measured passing configuration: Hunyuan3D-2mv local ROCm, turbo variant, with the de-light paint step for ChatGPT-art provenance (sheet_needs_delight). parityPassed in the autoproduce receipt is exactly what the unmodified gate printed (true only on a real pass). Two identical runs of the same configuration produced different meshes (862,748 vs 902,370 triangles) and colour correlation 0.6822/0.7161 vs 0.4977/0.4680, so the pass is a rate (2 of 4 observed), not a guarantee."
+      "passes": true,
+      "verified_by": "acx-cold-verifier",
+      "evidence": "2026-12-02: cargo test --locked -j 4 --lib -- --test-threads=1 PASS (209/209) + v154_spatial_and_interactive_audit PASS (7/7); live POST /api/studio/sandbox/run (project_id=celestial-crusaders-td) passed with error_count=0, interactive_audit.passed=true, prompts=9/9, buttons=21/21, hotkeys=7, modals_opened=34, pre_rejoin_has_gui=true, post_rejoin_has_gui=true, process_receipt_idempotency=true, rejoin_persistence=true.",
+      "verify_hint": "cargo test --lib sandbox && cargo test --lib teamwork && cargo test --lib swarm_default && cargo test --test v154_spatial_and_interactive_audit; verify sandbox_playtest catches empty PlayerGui, unwired ProximityPrompts, and failing HUD button clicks instead of false-passing."
     },
     {
-      "id": "V153-B3",
-      "title": "Colour-correlation root cause measured and fixed outside asset_forge_parity.py",
-      "passes": true,
+      "id": "F3_3d_polish_delight_and_crisp_bake",
+      "title": "asset_forge_polish.py --sota occluded shadow delighting + muddy-brown crease lift + UV-island-safe stylized crispness pass verified against unmodified asset_forge_parity.py and tests/v153_asset_quality.rs",
+      "owner": "openro-3d-baker",
       "passed": true,
-      "evidence": "Root cause measured, not inferred: the paint stage deliberately bypassed de-lighting because it was written for flat, even-lit Blender sheets, so soft-lit ChatGPT art kept its shading inside the baked albedo and the parity renderer lit it a second time. Enabling --delight moved the dragon sheet colour correlation from 0.4996 to 0.6822. Fixed in asset_forge_sota3d.py and asset_forge.rs only; asset_forge_parity.py is byte-identical."
+      "passes": true,
+      "verified_by": "acx-cold-verifier",
+      "evidence": "2026-12-02: Frozen hashes verified unchanged (asset_forge_parity.py=2306b3d06c587c865e2e38a54b518b30b938026e58c9501d3abf276a43311cd5; asset_forge_sheet_validate.py=18a4035a70013d8e50c7e03df4ea517bff42813226490861a1ee9127959cde1b); cargo test --locked -j 4 --test v153_asset_quality PASS (2/2); visually inspected star_egg_parity_v3/parity_compare.png, spirit_fox_parity_v3/parity_compare.png, roblox_star_egg_stand_preview_0.png, roblox_spirit_fox_pet_preview_{0,1}.png AND live Studio renders (/home/cayleb/Work/scratch/acx-studio-qa/lobby_altar_closeup.png, lobby_fox_closeup.png): bright, crisp, shadow-delighted UGC quality.",
+      "verify_hint": "sha256sum src/bin/asset_forge_parity.py == 2306b3d06c587c865e2e38a54b518b30b938026e58c9501d3abf276a43311cd5; sha256sum src/bin/asset_forge_sheet_validate.py == 18a4035a70013d8e50c7e03df4ea517bff42813226490861a1ee9127959cde1b; cargo test --test v153_asset_quality; visually inspect upgraded roblox_star_egg_stand and roblox_spirit_fox_pet 1024px renders."
     },
     {
-      "id": "V153-B4",
-      "title": "Reframed sheet provenance fails closed (missing or malformed .reframe.json) with planted-bug tests",
-      "passes": true,
+      "id": "F4_parallel_wip_preserved_and_clean_release",
+      "title": "All parallel uncommitted edits preserved intact, cargo test --lib passes, cargo xwin check --target x86_64-pc-windows-msvc passes, cargo build --release succeeds, and :18837 daemon health is green",
+      "owner": "openro-hardener",
       "passed": true,
-      "evidence": "tests/v153_asset_delight.rs and the carried tests/v152_external_sheet_provenance.rs: a reframed sheet without a .reframe.json, or with a malformed sourceArtSha256, is refused. Planted bug (flipping the generator comparison) failed 0/3 then passed 3/3 after restore."
-    },
-    {
-      "id": "V153-B5",
-      "title": "Exact Camera.ViewportSize 1920x1080 and 844x390 with genuine PNG evidence",
-      "passes": false,
-      "passed": false,
-      "evidence": "NOT ACHIEVED, and not claimed. Code landed: private Xvfb headroom, live Camera.ViewportSize calibration, 1:1 window crop, unchanged strict PNG/IHDR/PlayPending gates; tests/v153_exact_viewport_capture.rs is 11/11 with each of the 5 targeted gates proven fail-then-pass. No live proof: the Studio launch was blocked by an environment guard, so no Camera.ViewportSize was observed for 1920x1080 or 844x390 and there is no device PNG. An e2e regression it caused (tests/studio_autonomous_e2e.rs:889) was fixed fixture-only, 7/7 twice."
-    },
-    {
-      "id": "V153-C1",
-      "title": "Anime Crusaders X craft skill wired into Director, Designer and Builder prompts",
       "passes": true,
-      "passed": true,
-      "evidence": "skills/openro-quality/anime-craft-bar/SKILL.md created clean-room (no game or franchise name in the body) and wired into the Director (coordinator), Designer (art) and Builder role rules in src/teamwork.rs. tests/v153_craft_skills.rs 4/4 with a planted-bug proof that the role wiring is real."
-    },
-    {
-      "id": "V153-C2",
-      "title": "Swarm default resolves to openai / gpt-6-luna (Codex account via OpenCode, high, text-only); no Antigravity, Gemini or retired hy4 default",
-      "passes": true,
-      "passed": true,
-      "evidence": "Swarm default is openai / gpt-6-luna through the local OpenCode CLI on the owner Codex account, effort high, provider label openai-codex. Legacy Antigravity, Gemini and retired hy4-flash-free records migrate. Every CLI turn runs the openro-swarm agent with every permission denied (proven: zero tool events, no file created). tests/v153_model_lock.rs 6/6 with a planted-bug proof (3/6 fail on the retired default)."
-    },
-    {
-      "id": "V153-G1",
-      "title": "All release gates green with fresh runs; version 1.53.0; commit local; openro-rs 1.53.0 installed",
-      "passes": true,
-      "passed": true,
-      "evidence": "cargo test exit 0 on two clean runs of the final tree (runs 6 and 7, 114 result blocks each, 0 failures); cargo xwin check --target x86_64-pc-windows-msvc --locked --offline exit 0, warning-free; npm run check:ui exit 0 twice (321/321 + 17/17); Hallmark sloplint 0 FAIL on the changed UI. Version 1.53.0, openro-rs 1.53.0 installed, commits local on release/v1.53.0, no push."
+      "verified_by": "acx-cold-verifier",
+      "evidence": "2026-12-02: Local-only commit a3aebf1be9c900b7afa727560d53cf0e99de3f69 (ahead 86, no push); git status -sb + git diff -- src/lib.rs confirm all parallel WIP files (audio_synth/vfx_forge/liveops/projects/studio_plugin/agent/server/asset_library/frontend/assets + unstaged +pub mod asset_library;) preserved intact; cargo test --lib 209/209 PASS; cargo xwin check --locked --target x86_64-pc-windows-msvc PASS (0 errors); :18837 /api/health ok:true and /api/creator-hub/status ok:true (userId 1170918805, cdp_reachable:true). Follow-up note: src/studio_embed.rs:6094 only stages art/vfx and omits assets/vfx.",
+      "verify_hint": "git diff --stat confirms preserved_parallel_wip intact; cargo test --lib; cargo xwin check --target x86_64-pc-windows-msvc; cargo build --release; curl -sf http://127.0.0.1:18837/api/health."
     }
-  ],
-  "owner_direction": [
-    "2026-11-30 mid-session: hy4-flash-free is no longer free; swap the model and the swarm to openai gpt-6-luna on the owner's Codex account."
-  ],
-  "feature_states_note": "Flipped by the lead with observed evidence; live device proof (V153-B5) remains false."
+  ]
 }

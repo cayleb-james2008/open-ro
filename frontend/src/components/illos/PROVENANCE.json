@@ -1,0 +1,22 @@
+{
+  "items": {
+    "illos/hud/monitoring": {
+      "name": "illos/hud/monitoring",
+      "source": "https://illos.dev/r/hud/monitoring.json",
+      "page": "https://illos.dev/library/hud/monitoring",
+      "license": "Illos Free (https://illos.dev/license)",
+      "dependencies": []
+    },
+    "illos/hud/audit-log": {
+      "name": "illos/hud/audit-log",
+      "source": "https://illos.dev/r/hud/audit-log.json",
+      "page": "https://illos.dev/library/hud/audit-log",
+      "license": "Illos Free (https://illos.dev/license)",
+      "dependencies": []
+    }
+  },
+  "registry": "https://illos.dev/catalog.json",
+  "license": "Illos Free (https://illos.dev/license)",
+  "bridgePreset": "open-ro",
+  "updatedAt": "2026-12-02T19:36:26.932Z"
+}

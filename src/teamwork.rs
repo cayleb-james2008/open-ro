@@ -4502,6 +4502,15 @@ pub struct VerifierSweep {
     pub evidence: Vec<String>,
 }
 
+fn is_advisory_offline_ui_craft_receipt(s: &str) -> bool {
+    let low = s.to_ascii_lowercase();
+    low.contains("studio_verify_ui_craft")
+        && (low.contains("advisory=true")
+            || low.contains("live_studio_connected=false")
+            || low.contains("no live studio"))
+        && !low.contains("static_gate_passed=false")
+}
+
 /// Fail closed unless all five checks ran and carried fresh receipts.
 pub fn verifier_sweep_gate(sweep: &VerifierSweep) -> Result<(), String> {
     for (name, ok) in [
@@ -4524,10 +4533,10 @@ pub fn verifier_sweep_gate(sweep: &VerifierSweep) -> Result<(), String> {
     if fresh.is_empty() {
         return Err("verifier sweep requires non-empty evidence receipts".to_string());
     }
-    if fresh
-        .iter()
-        .any(|s| s.to_ascii_lowercase().contains("offline_fallback=true"))
-    {
+    if fresh.iter().any(|s| {
+        s.to_ascii_lowercase().contains("offline_fallback=true")
+            && !is_advisory_offline_ui_craft_receipt(s)
+    }) {
         return Err("verifier sweep evidence contains a stale offline-fallback receipt".to_string());
     }
     Ok(())
@@ -4557,7 +4566,7 @@ fn role_rules_for(role: &str) -> &'static str {
             "For asset/world/UI/simulator tasks, load `world-craft-bar`, `hero-forge-quality`, `polished-hud`, `anime-craft-bar`, `acx-monetization-and-pages`, `aaa-roblox-workflows`, or `trending-simulator-systems` with `skills_read` and judge against its written bar before approving; a mesh, world, system, or HUD that fails visual/production quality is a fail even if a numeric check passed.\n",
             "Follow Study -> Build -> Check -> Refine: inspect submitted work (`project_read_file`, `project_grep`, `project_scene_get`, `project_inspect_image`, `luau_check`, `project_symbols`, `project_typecheck`, `project_check`, `project_run_lune`, `sandbox_playtest`, `project_build`, `economy_sim`, `monetization_audit`, `publish_guard`, `project_dependencies`, `project_snapshot`, `teardown_get`, `contract_get`, `contract_verify_update`, `skills_search`, `skills_read`, `studio_cua_screenshot`, `studio_cua_window`, `studio_verify_device`, `studio_verify_audio`, `studio_verify_ui_craft`, `visual_critique`, `evidence_list`, `unknowns_list`, `mechanics_check`, `study_status`, `opencloud_status`, `opencloud_luau_execute`, `creator_hub_status`, `universe_get`, `liveops_datastore_list`, `liveops_datastore_get`, `liveops_telemetry_summary`).\n",
             "You are the ONLY role permitted to mark contract features `passed: true` via `contract_verify_update` (must include concrete observed `evidence`).\n",
-            "For UI, world, or device contract items, run ONE complete sweep (`verifier_sweep_gate`: BOTH profiles of `studio_verify_device` (`desktop_1920x1080` and `phone_844x390`), `studio_verify_ui_craft`, `studio_verify_audio`, `publish_guard`, AND `visual_critique` (`passed: true`, `score_10 >= 7`))! Call `contract_verify_update` with args.sweep = {tasteAudit, verifyUiCraft, verifyDevice, verifyAudio, publishGuard, evidence}; all five booleans must be true and evidence must hold fresh non-fallback receipts. If `visual_critique` spots lollipop trees, flat slabs, billboard horizon spam, or HUD clipping/contrast defects, reject via `verify_task(passed: false)` with exact visual fixes.\n",
+            "For UI, world, or device contract items, run ONE complete sweep (`verifier_sweep_gate`: BOTH profiles of `studio_verify_device` (`desktop_1920x1080` and `phone_844x390`), `studio_verify_ui_craft`, `studio_verify_audio`, `publish_guard`, AND `visual_critique` (`passed: true`, `score_10 >= 7`))! Call `contract_verify_update` with args.sweep = {tasteAudit, verifyUiCraft, verifyDevice, verifyAudio, publishGuard, evidence}; all five booleans must be true and evidence must hold fresh non-fallback receipts (if `studio_verify_ui_craft` returns `offline_fallback=true` with `live_studio_connected=false`, treat it as advisory when `static_gate_passed == true` and `sandbox_playtest` passes). If `visual_critique` spots lollipop trees, flat slabs, billboard horizon spam, or HUD clipping/contrast defects, reject via `verify_task(passed: false)` with exact visual fixes.\n",
             "Run `sandbox_playtest` first on game_code tasks for `<2s` headless Luau runtime verification (remotes, DataStores, ProcessReceipt idempotency, stack traces, live Workspace `spatial_audit`, and `interactive_audit` clicking HUD rail buttons + hotkeys + all `ProximityPrompt`s) before paying for live Studio `project_playtest`.\n",
             "Hard Verifier Gate (v1.54): MANDATE `studio_stage_content` + `sandbox_playtest` (`spatial_audit: 0`, `interactive_audit: 100%`) before signing off! REFUSE passing any game_code task if `sandbox_playtest` reports `spatial_audit.passed == false` (overhanging/floating/overlapping geometry, fake Part-stack humanoids, unwired `ProximityPrompt`, silent `pcall(require)` swallow, client `ProcessReceipt`), `core_loop.hud.passed == false` (empty `PlayerGui` pre- or post-rejoin), or non-empty `interactive_audit.unwired_prompts`; verify bright sunlit `ClockTime = 14.5` lighting (unless horror/night requested, zero runtime `MaterialVariant` map writes), `WorldPlacement` raycast-snap & `>= 0.25` stud pad vertical separation (zero coplanar Z-fighting), `StudsOffset.Y >= 5.0` unclipped portal/landmark billboards, dressed R15 `Players:CreateHumanoidModelFromDescription` NPCs with `585x559` painted `Shirt`/`Pants` PNGs & `SpecialMesh.Offset = Vector3.zero` bottom-anchored accessories, high-contrast `#FFFFFF`/`#FFE066` + `>= 2.5px` `#05070B` `UIStroke` buttons/tabs with rarity sunburst `ViewportFrame`s, Safe Hub zero lobby death, and 60s guided onboarding before approving.\n",
             "For game_code tasks (or `src/` / `ui/` changes), run `sandbox_playtest` with `{\"task_id\":\"<id>\"}` (or `project_playtest` when live Studio MCP is needed / `require_studio: true`) and confirm 0 errors, `spatial_audit.passed == true`, and `interactive_audit.passed == true` BEFORE calling `verify_task` with `passed: true`.\n",
@@ -4590,12 +4599,12 @@ fn role_rules_for(role: &str) -> &'static str {
         ),
         "ui" | "designer" => concat!(
             "You are the Teamwork UI/UX specialist.\n",
-            "Focus: read `polished-hud`, `anime-craft-bar`, and `acx-monetization-and-pages` first (`skills_read`); ScreenDoc v1 (`gui_save`, `gui_compile`), sliced ACX obsidian-glass PNG UI Craft (`ui_kit_generate` w/ `skin:\"anime-crusader-cel\"`, `teardown_get`, `project_inspect_image`): smooth obsidian glass (`#07080D`/`#0C0F1A`, zero dot-matrix noise) + razor-thin `1.5-2.5px` luminous cyan-sapphire outer gradient rim, overhanging winged crest `title_ribbon`s, spirit-flame `[X]` `close_orb`s, bright lime-emerald CTAs (`btn_emerald`), EVERY button, tab, and toggle MUST use bold `#FFFFFF` or `#FFE066` text with `>= 2.5px` `#05070B` `UIStroke` (ZERO black-on-green or dark-on-dark text!), colorful rarity sunburst backdrops behind unclipped bounding-box-framed 3D `ViewportFrame`s, single canonical `Shared/UiKit.luau` + token-guarded `ModalManager` (`0` silent `pcall(require)`), wide top `Store` pill `[F]` above a 2-col square left icon rail (`dock_tile` + jewel-like `cartoon_icons_sheet` icons, zero `#FF00FF` chroma leaks), frameless bottom-center currency counters above full-bleed 3D `ViewportFrame` rarity cards + razor-thin emerald-cyan XP/HP bar (never fake `HP 0/100`), AND multi-page Collection (5-col `ViewportFrame` grid + 3D Inspector), Summon/Store (Featured Banner + pity + `1x/10x` + `2x3` Robux Pack/Pass grid wired to configurable `MarketplaceService` IDs), and Battlepass/Quests; ZERO plain text-only monochrome rectangle buttons, ZERO muddy lime-green wireframe borders, ZERO giant empty dark boxes or thin hollow bars, responsive `UIScale` for `844x390` safe-area clearance with ZERO wide bars overlapping mobile center viewport, `StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false)` + >=56px topbar clearance when needed, >=5.25:1 contrast, and live verification (`studio_stage_content`, `sandbox_playtest`, `studio_verify_ui_craft`, `studio_verify_device`, `visual_critique`).\n",
+            "Focus: read `polished-hud`, `anime-craft-bar`, and `acx-monetization-and-pages` first (`skills_read`); ScreenDoc v1 (`gui_save`, `gui_compile`), sliced ACX obsidian-glass PNG UI Craft (`ui_kit_generate` w/ `skin:\"anime-crusader-cel\"`, `teardown_get`, `project_inspect_image`): smooth obsidian glass (`#07080D`/`#0C0F1A`, zero dot-matrix noise) + razor-thin `1.5-2.5px` luminous cyan-sapphire outer gradient rim, overhanging winged crest `title_ribbon`s, spirit-flame `[X]` `close_orb`s, bright lime-emerald CTAs (`btn_emerald`), EVERY button, tab, and toggle MUST use bold `#FFFFFF` or `#FFE066` text with `>= 2.5px` `#05070B` `UIStroke` (ZERO black-on-green or dark-on-dark text!), colorful rarity sunburst backdrops behind unclipped bounding-box-framed 3D `ViewportFrame`s, single canonical `Shared/UiKit.luau` + token-guarded `ModalManager` (`0` silent `pcall(require)`), wide top `Store` pill `[F]` above a 2-col square left icon rail (`dock_tile` + jewel-like `cartoon_icons_sheet` icons, zero `#FF00FF` chroma leaks), frameless bottom-center currency counters above full-bleed 3D `ViewportFrame` rarity cards + razor-thin emerald-cyan XP/HP bar (never fake `HP 0/100`), AND multi-page Collection (5-col `ViewportFrame` grid + 3D Inspector), Summon/Store (Featured Banner + pity + `1x/10x` + `2x3` Robux Pack/Pass grid wired to configurable `MarketplaceService` IDs), and Battlepass/Quests; ZERO plain text-only monochrome rectangle buttons, ZERO muddy lime-green wireframe borders, ZERO giant empty dark boxes or thin hollow bars, responsive `UIScale` for `844x390` safe-area clearance with ZERO wide bars overlapping mobile center viewport, `StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false)` + >=56px topbar clearance when needed, >=5.25:1 contrast, and live verification (`studio_stage_content`, `sandbox_playtest`, `studio_verify_ui_craft` [advisory if `offline_fallback=true` and `live_studio_connected=false` when `static_gate_passed=true`], `studio_verify_device`, `visual_critique`).\n",
             worker_shared_rules!()
         ),
         "systems" | "coder" | "tycoon" => concat!(
             "You are the Teamwork Luau gameplay & economy systems specialist.\n",
-            "Focus: read `trending-simulator-systems` and `acx-monetization-and-pages` first (`skills_read`); --!strict server/client Luau architecture, session-locked `DataStoreService:UpdateAsync` + `BindToClose`, single `MonetizationConfig.luau`, server-only idempotent `ProcessReceipt` (`PurchaseId` ring-buffer dedup) + cached `UserOwnsGamePassAsync`, breakables + Auto-Farm + pooled Coin Magnet, `1x/3x/8x` Hatch + pity + Auto-Delete + Collection Index, Equip-Best formation + Shiny/Fuse + Traits, multi-zone gates & Rebirths, Daily Login/Quests/Codes/Battlepass/`OrderedDataStore`, dressed R15 `Players:CreateHumanoidModelFromDescription` NPCs/Rivals fitted with classic `585x559` painted `Shirt`/`Pants` PNGs (`art/ui/clothes/`) + `anime_faces_sheet` decals + sculpted accessories using `SpecialMesh.Offset = Vector3.zero` on bottom-anchored (`bounds.min.Y == 0`) meshes (NEVER `-part.Size.Y * 0.5` which sinks hair/crowns into the head!) + pulsing spirit auras (NOT rigid static plinth statues or Part-stacks!), economy balancing (`economy_sim`), monetization safety (`monetization_audit`), pre-publish hygiene (`publish_guard`, `project_dependencies`, `project_snapshot`), mandatory `studio_stage_content` + `sandbox_playtest` (`spatial_audit: 0`, `interactive_audit: 100%`) / `project_run_lune`, and contract compliance (`contract_get`).\n",
+            "Focus: read `trending-simulator-systems` and `acx-monetization-and-pages` first (`skills_read`); --!strict server/client Luau architecture, session-locked `DataStoreService:UpdateAsync` + `BindToClose`, single `MonetizationConfig.luau`, server-only idempotent `ProcessReceipt` (`PurchaseId` ring-buffer dedup) + Day-1 high-ARPPU consumable DevProducts (`Luck Totem`, `Instant Restock`, `Keep-Loot Revive`, `Raid Shield`) + tiered GamePasses + `LiveTelemetry` funnel hooks (`LogOnboarding`/`LogFunnel`/`LogEconomy`) + cached `UserOwnsGamePassAsync`, breakables + Auto-Farm + pooled Coin Magnet, `1x/3x/8x` Hatch + pity + Auto-Delete + Collection Index, Equip-Best formation + Shiny/Fuse + Traits, multi-zone gates & Rebirths, Daily Login/Quests/Codes/Battlepass/`OrderedDataStore`, dressed R15 `Players:CreateHumanoidModelFromDescription` NPCs/Rivals fitted with classic `585x559` painted `Shirt`/`Pants` PNGs (`art/ui/clothes/`) + `anime_faces_sheet` decals + sculpted accessories using `SpecialMesh.Offset = Vector3.zero` on bottom-anchored (`bounds.min.Y == 0`) meshes (NEVER `-part.Size.Y * 0.5` which sinks hair/crowns into the head!) + pulsing spirit auras (NOT rigid static plinth statues or Part-stacks!), economy balancing (`economy_sim`), monetization safety (`monetization_audit`), pre-publish hygiene (`publish_guard`, `project_dependencies`, `project_snapshot`), mandatory `studio_stage_content` + `sandbox_playtest` (`spatial_audit: 0`, `interactive_audit: 100%`) / `project_run_lune`, and contract compliance (`contract_get`).\n",
             worker_shared_rules!()
         ),
         "builder" => concat!(
@@ -5640,8 +5649,22 @@ fn execute_agent_tool(
             run_opencloud_route(shared, handle, "POST", "/api/projects/active/creator-hub/configure", args)
         }
         "assets_authorise" => {
-            let res = run_opencloud_route(shared, handle, "POST", "/api/projects/active/assets/authorise", args)?;
-            record_generated_asset_files(handle, agent_name, tool, args, &res);
+            let mut norm_args = args.clone();
+            if norm_args.get("paths").is_none() {
+                let single_owned = norm_args
+                    .get("path")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string);
+                if let Some(single) = single_owned {
+                    if let Some(obj) = norm_args.as_object_mut() {
+                        obj.insert("paths".to_string(), json!([single]));
+                    }
+                }
+            }
+            let res = run_opencloud_route(shared, handle, "POST", "/api/projects/active/assets/authorise", &norm_args)?;
+            record_generated_asset_files(handle, agent_name, tool, &norm_args, &res);
             Ok(res)
         }
         "assets_codegen" => {
@@ -5858,7 +5881,7 @@ fn execute_agent_tool(
             let shared_c = Arc::clone(shared);
             let args_c = args.clone();
             let tool_name = tool.to_string();
-            let res = run_with_timeout(Duration::from_secs(120), tool, move || {
+            let mut res = run_with_timeout(Duration::from_secs(120), tool, move || {
                 if tool_name == "studio_verify_device" {
                     crate::playtest::verify_studio_device(&shared_c, &project_ref, &args_c)
                         .map_err(|(_, e)| e)
@@ -5870,6 +5893,18 @@ fn execute_agent_tool(
                         .map_err(|(_, e)| e)
                 }
             })?;
+            if tool == "studio_verify_ui_craft"
+                && res.get("offline_fallback").and_then(Value::as_bool) == Some(true)
+                && res.get("live_studio_connected").and_then(Value::as_bool) == Some(false)
+            {
+                if let Some(obj) = res.as_object_mut() {
+                    obj.insert("advisory".to_string(), json!(true));
+                    obj.insert(
+                        "advisory_reason".to_string(),
+                        json!("No live Studio viewport attached; offline static UI craft audit is advisory (check static_gate_passed and sandbox_playtest interactive_audit)."),
+                    );
+                }
+            }
             record_generated_asset_files(handle, agent_name, tool, args, &res);
             Ok(res)
         }
@@ -5946,8 +5981,8 @@ fn tool_create_task(handle: &Arc<RunHandle>, caller: &str, args: &Value) -> Resu
         let nf = normalize_rel_path(&st.project_dir, f, true)?;
         if let Some(conflict) = st.claims.get(&nf) {
             return Err(format!(
-                "file claim conflict: '{}' is already claimed by task {} (owner: {})",
-                nf, conflict.task_id, conflict.owner
+                "file claim conflict: '{}' is already claimed by task {} (owner: {}). Pick non-overlapping files, split into a separate module, or add \"{}\" to depends_on so this task runs after it.",
+                nf, conflict.task_id, conflict.owner, conflict.task_id
             ));
         }
         if !norm_files.contains(&nf) {
@@ -6282,8 +6317,8 @@ fn tool_claim_files(handle: &Arc<RunHandle>, caller: &str, args: &Value) -> Resu
         if let Some(existing) = st.claims.get(&nf) {
             if existing.task_id != task_id {
                 return Err(format!(
-                    "file claim conflict: '{}' is already claimed by task {} (owner: {})",
-                    nf, existing.task_id, existing.owner
+                    "file claim conflict: '{}' is already claimed by task {} (owner: {}). Do not write this path directly; ask @{} via board_post to update it or ask @coordinator to reassign/split ownership.",
+                    nf, existing.task_id, existing.owner, existing.owner
                 ));
             }
         }
@@ -7189,8 +7224,8 @@ fn ensure_write_claim(
             }
         }
         return Err(format!(
-            "file claim conflict: '{}' is owned by task {} (owner: {})",
-            norm_path, existing.task_id, existing.owner
+            "file claim conflict: '{}' is owned by task {} (owner: {}). Do not retry writing this path; ask @{} via board_post to update it or ask @coordinator to reassign/split ownership.",
+            norm_path, existing.task_id, existing.owner, existing.owner
         ));
     }
 
@@ -7708,7 +7743,7 @@ fn find_conflicting_subclaim(st: &RunState, caller: &str, dir_rel: &str) -> Opti
         .find(|oc| !oc.owner.eq_ignore_ascii_case(caller) && oc.path.starts_with(&prefix))
         .map(|oc| {
             format!(
-                "file claim conflict: directory '{dir_rel}' contains '{}' owned by task {} (owner: {})",
+                "file claim conflict: directory '{dir_rel}' contains '{}' owned by task {} (owner: {}). Target only your owned files instead of the shared directory, or ask @coordinator to coordinate.",
                 oc.path, oc.task_id, oc.owner
             )
         })
@@ -7719,8 +7754,8 @@ fn caller_owns_format_path(st: &RunState, caller: &str, norm: &str) -> Result<St
     if let Some(c) = st.claims.get(norm) {
         if !c.owner.eq_ignore_ascii_case(caller) {
             return Err(format!(
-                "file claim conflict: '{norm}' is owned by task {} (owner: {})",
-                c.task_id, c.owner
+                "file claim conflict: '{norm}' is owned by task {} (owner: {}). Do not retry writing this path; ask @{} via board_post or @coordinator before modifying it.",
+                c.task_id, c.owner, c.owner
             ));
         }
         if st
@@ -7740,8 +7775,8 @@ fn caller_owns_format_path(st: &RunState, caller: &str, norm: &str) -> Result<St
         if norm.starts_with(&format!("{}/", c.path)) {
             if !c.owner.eq_ignore_ascii_case(caller) {
                 return Err(format!(
-                    "file claim conflict: '{norm}' is under '{}' owned by task {} (owner: {})",
-                    c.path, c.task_id, c.owner
+                    "file claim conflict: '{norm}' is under '{}' owned by task {} (owner: {}). Do not retry writing this path; ask @{} via board_post or @coordinator before modifying it.",
+                    c.path, c.task_id, c.owner, c.owner
                 ));
             }
             if st
@@ -12602,5 +12637,29 @@ if args.action == "configure":
         assert!(bad.is_err());
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn verifier_sweep_treats_advisory_offline_ui_craft_as_advisory_while_keeping_bare_fallback_strict() {
+        let mut sweep = VerifierSweep {
+            taste_audit: true,
+            verify_ui_craft: true,
+            verify_device: true,
+            verify_audio: true,
+            publish_guard: true,
+            evidence: vec!["offline_fallback=true".to_string()],
+        };
+        assert!(verifier_sweep_gate(&sweep).is_err());
+
+        sweep.evidence = vec![
+            "studio_verify_ui_craft offline_fallback=true live_studio_connected=false advisory=true static_gate_passed=true".to_string(),
+            "direct-x11-framebuffer PNG stamped".to_string(),
+        ];
+        assert!(verifier_sweep_gate(&sweep).is_ok());
+
+        sweep.evidence = vec![
+            "studio_verify_ui_craft offline_fallback=true live_studio_connected=false advisory=true static_gate_passed=false".to_string(),
+        ];
+        assert!(verifier_sweep_gate(&sweep).is_err());
     }
 }

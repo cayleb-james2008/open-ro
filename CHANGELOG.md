@@ -1,3 +1,19 @@
+## [1.55.0] - 2026-12-03
+
+- Integrated parallel-session Asset Library (`src/asset_library.rs`: Polyfork/CC0/Creator Store indexer & glossy UI icon generator, `FreeAssetLibrary`), `AssetCreateStudio`, `LiveOpsGrowthPanel` (`where_players_leave` / `brought_to_attention` telemetry funnel diagnostics), `vfx_forge` Luau effect presets (`EFFECT_PRESETS` / `vfx_luau_effect_generate`), tiered `audio_synth` presets, and Snell liquid-glass / affective checkpoint frontend UI (`assets/` rebuilt).
+- Fixed Teamwork & OpenCloud UX gaps (`src/teamwork.rs`, `src/opencloud.rs`): clearer actionable `file claim conflict` messages, singular `path` alias on `assets_authorise`, and advisory handling for `studio_verify_ui_craft` `offline_fallback=true` when no live Studio viewport is attached (`live_studio_connected=false`, `static_gate_passed=true`).
+- Upgraded `/api/monetization/pack` (`src/opencloud.rs`) and `openro-quality` monetization skills to default generated games to Day-1 high-ARPPU consumable DevProducts (`Luck Totem`, `Instant Restock`, `Keep-Loot Revive`, `Raid Shield`, `Starter Pack`) + tiered GamePasses + idempotent `ProcessReceipt` + `LiveTelemetry` funnel hooks.
+- Fixed clippy diagnostics in `src/asset_forge.rs` and `src/asset_library.rs`.
+
+## [1.54.0] - 2026-12-02
+
+- Added standalone `src/spatial_audit.rs` wired into `luau_check` and `sandbox.rs` (`SPATIAL_OVERHANG`, `SPATIAL_FLOATING`, `SPATIAL_OVERLAP`, `RIG_FAKE_PART_STACK`, `PROMPT_UNWIRED`, `SILENT_REQUIRE_SWALLOW`, `CLIENT_PROCESS_RECEIPT`) plus `sandbox_runtime.luau` unique `moduleCache` IDs, rejoin cache clear, R15 `CreateHumanoidModelFromDescription` shim, `Sound.Ended` signals, and interactive HUD button/prompt verification (`v1.54.0`–`v1.54.6`).
+- Serialized ROCm GPU forge runs (`ROCM_FORGE_GPU_LOCK`), raised forge timeouts to `1500s`, added `r15_clothing_generate` (`585x559` Roblox Shirt/Pants PNG generator), `--sota` shadow delighting in `asset_forge_polish.py`, and Coordinator/board read-spin deadlock fixes.
+
+## [1.53.0] - 2026-12-01
+
+- Added Pixal3D-1024 + TRELLIS.2-4B local ROCm 3D asset forge pipeline, ChatGPT-art-to-3D turnaround workflow, Open-Cloud-first `luau_exec`, resizable chat split, team graph (`xyflow`), chat tool approvals, live Studio viewport input forwarding, and WM-reparented Xvfb viewport capture (`release/v1.53.0`).
+
 # v1.52.0 (2026-11-30)
 
 - Deterministic Studio capture readiness: bounded Play-DataModel wait before verify-device/verify-audio, exact-geometry private Xvfb per device profile, genuine direct-X11 PNG evidence with provenance (thresholds unchanged).

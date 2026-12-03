@@ -10,6 +10,7 @@ import {
   FileCode,
   FileDiff,
   GitPullRequest,
+  PencilLine,
   RefreshCw,
   Terminal,
   Trash2,
@@ -18,6 +19,9 @@ import {
 import { TextShimmer } from "@/components/ui";
 import { Button } from "@/components/ui/button";
 import { AdaptiveAgentCards } from "./AdaptiveAgentCards";
+import { ApprovalGateCard } from "./affect/ApprovalGateCard";
+import { CheckpointTimeline, type CheckpointNode } from "./affect/CheckpointTimeline";
+import { OpenRoLogo } from "./OpenRoLogo";
 import type { CreatorHubSetupResult } from "./ship/api";
 import { Spinner } from "@/components/ui/spinner";
 import { Pill } from "@/components/kibo-ui/pill";
@@ -579,7 +583,13 @@ export function WorkingBanner({ label, phase }: { label: string; phase?: BuildSt
   );
 }
 
-export function CollapsibleUserBubble({ text }: { text: string }) {
+export function CollapsibleUserBubble({
+  text,
+  onEditPrompt,
+}: {
+  text: string;
+  onEditPrompt?: (text: string) => void;
+}) {
   const [expanded, setExpanded] = useState(false);
   const bodyId = useId();
   const lines = text.split("\n");
@@ -593,8 +603,11 @@ export function CollapsibleUserBubble({ text }: { text: string }) {
       : text;
 
   return (
-    <div className="flex w-full justify-end">
-      <div className="ml-auto flex max-w-[82%] flex-col gap-1 rounded-panel rounded-2xl border border-hairline bg-board/80 px-3.5 py-2.5 text-sm leading-relaxed text-ink">
+    <div className="group/user flex w-full flex-col items-end gap-1">
+      <div
+        data-user-bubble
+        className="ml-auto flex max-w-[82%] flex-col gap-1 rounded-panel rounded-2xl border border-hairline bg-board/80 px-3.5 py-2.5 text-sm leading-relaxed text-ink"
+      >
         <div
           id={bodyId}
           className="whitespace-pre-wrap [overflow-wrap:anywhere]"
@@ -613,12 +626,34 @@ export function CollapsibleUserBubble({ text }: { text: string }) {
           </button>
         )}
       </div>
+
+      <div className="flex items-center gap-1 opacity-0 transition-opacity duration-(--dur-press) ease-(--ease-house) group-hover/user:opacity-100 group-focus-within/user:opacity-100 [@media(hover:none)]:opacity-100">
+        <CopyButton text={text} label="Copy prompt" />
+        {onEditPrompt && (
+          <button
+            type="button"
+            onClick={() => onEditPrompt(text)}
+            aria-label="Edit and reuse prompt"
+            className="inline-flex min-h-6 cursor-pointer items-center gap-1 rounded-sm px-1.5 text-xs text-ink-3 transition-[background-color,color] duration-(--dur-press) hover:bg-board hover:text-ink focus-visible:outline-2 focus-visible:outline-focus max-md:min-h-11"
+          >
+            <PencilLine className="size-3" strokeWidth={1.5} aria-hidden />
+            <span>Reuse</span>
+          </button>
+        )}
+      </div>
     </div>
   );
 }
 
-export function UserPrompt({ text }: { text: string; fresh?: boolean }) {
-  return <CollapsibleUserBubble text={text} />;
+export function UserPrompt({
+  text,
+  onEditPrompt,
+}: {
+  text: string;
+  fresh?: boolean;
+  onEditPrompt?: (text: string) => void;
+}) {
+  return <CollapsibleUserBubble text={text} onEditPrompt={onEditPrompt} />;
 }
 
 export function AgentMessage({
@@ -657,6 +692,15 @@ export function AgentMessage({
           : "group/msg flex flex-col gap-2 py-0.5 text-sm leading-6 text-ink"
       }
     >
+      {!bad && (
+        <div className="flex items-center gap-2 text-xs text-ink-3">
+          <span className="grid size-5 place-items-center rounded-md border border-hairline bg-surface">
+            <OpenRoLogo className="size-3.5" />
+          </span>
+          <span className="font-medium text-ink-2">OpenRO</span>
+          <RelativeTime tsMs={tsMs} />
+        </div>
+      )}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           {bad ? (
@@ -720,11 +764,13 @@ export function BuildTrace({
   working = false,
   fileDiffs = [],
   onOpenScriptDiff,
+  onRewindBuild,
 }: {
   rows: Row[];
   working?: boolean;
   fileDiffs?: ScriptFileDiff[];
   onOpenScriptDiff?: (path: string) => void;
+  onRewindBuild?: () => void;
 }) {
   const rawSteps = rows.filter((r): r is Extract<Row, { kind: "step" }> => r.kind === "step");
   const verdict = rows.find((r): r is Extract<Row, { kind: "verdict" }> => r.kind === "verdict");
@@ -842,40 +888,26 @@ export function BuildTrace({
           )}
 
           {displaySteps.length > 0 && (
-            <ol className="m-0 flex list-none flex-col gap-1 p-0">
-              {displaySteps.map(({ raw, info }, idx) => {
-                const Icon = STEP_ICONS[info.icon];
+            <CheckpointTimeline
+              title="Checkpoints"
+              totalDurationLabel={formatWorkDuration(approxSec)}
+              nodes={displaySteps.map(({ raw, info }, idx): CheckpointNode => {
                 const matchedDiff = info.target ? diffByPath.get(info.target) : undefined;
-                const isScriptStep = Boolean(info.target && (info.stamp === "saved" || matchedDiff));
-                return (
-                  <li key={idx}>
-                    <details className="ag-disclosure">
-                      <summary className="flex min-h-7 cursor-pointer items-center gap-2 rounded-sm px-1 py-0.5 text-xs text-ink-2 outline-none transition hover:bg-board/50 hover:text-ink focus-visible:outline-2 focus-visible:outline-focus max-md:min-h-11">
-                        <Icon className="size-3.5 shrink-0 text-icon" strokeWidth={1.5} aria-hidden />
-                        <span className="min-w-0 truncate [overflow-wrap:anywhere]">{info.label}</span>
-                        {info.target && isScriptStep && onOpenScriptDiff ? (
-                          <FileChipButton
-                            path={info.target}
-                            additions={matchedDiff?.additions}
-                            deletions={matchedDiff?.deletions}
-                            onOpenScriptDiff={onOpenScriptDiff}
-                          />
-                        ) : info.target ? (
-                          <code className="max-w-[12rem] truncate rounded-sm bg-board/70 px-1.5 py-0.5 font-mono text-xs text-ink-3">
-                            {info.target}
-                          </code>
-                        ) : null}
-                        <span className="ms-auto flex-none text-xs text-ink-3">{info.result}</span>
-                        <ChevronDown className="ag-chevron size-3 shrink-0 text-ink-3" strokeWidth={1.5} aria-hidden />
-                      </summary>
-                      <pre className="mt-1 whitespace-pre-wrap break-all rounded-sm bg-board p-2 font-mono text-xs text-ink-2">
-                        {raw}
-                      </pre>
-                    </details>
-                  </li>
-                );
+                const isLast = idx === displaySteps.length - 1;
+                return {
+                  id: `step-${idx}`,
+                  label: info.label,
+                  status: working && isLast ? "running" : "done",
+                  target: info.target || undefined,
+                  fileCount: matchedDiff ? 1 : undefined,
+                  durationLabel: info.result || undefined,
+                  detail: raw,
+                  canRewind: Boolean(onRewindBuild && !working),
+                  onRewind: onRewindBuild,
+                  onInspectTarget: onOpenScriptDiff,
+                };
               })}
-            </ol>
+            />
           )}
 
           {verdict && (
@@ -930,113 +962,87 @@ export function ProposalDiffCard({
         : { label: "Pending review", cls: "bg-pill-warn-bg text-pill-warn-fg" };
 
   return (
-    <section
-      data-proposal-card={proposal.id}
-      aria-label={`Proposed change set ${proposal.id}`}
-      className={`overflow-hidden rounded-card border bg-surface ${
-        isPending ? "border-focus/45" : "border-hairline"
-      }`}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-board/60 px-3.5 py-2.5">
-        <div className="flex min-w-0 items-center gap-2">
-          <GitPullRequest className="size-4 shrink-0 text-blue" strokeWidth={1.5} aria-hidden />
-          <span className="truncate text-xs font-medium text-ink">Proposed Studio Changes</span>
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5">
+    <ApprovalGateCard
+      title="Proposed Studio Changes"
+      sourceAvatar={<GitPullRequest className="size-4 shrink-0 text-blue" strokeWidth={1.5} aria-hidden />}
+      risk={errCount > 0 ? "high" : isPending ? "medium" : "low"}
+      statusPill={
+        <>
           <Pill className="bg-board px-1.5 py-0 font-mono text-xs capitalize text-ink-2">
             {proposal.mode || "plan"}
           </Pill>
           <Pill className={`px-2 py-0 text-xs font-medium ${statusTone.cls}`}>{statusTone.label}</Pill>
-        </div>
-      </div>
+        </>
+      }
+      dataAttr={{ "data-proposal-card": proposal.id }}
+      ariaLabel={`Proposed change set ${proposal.id}`}
+      className={isPending ? "border-focus/45" : undefined}
+      approveLabel={isPending ? "Accept & Apply" : undefined}
+      approveAriaLabel={`Accept and apply proposal ${proposal.id}`}
+      denyLabel={isPending ? "Reject" : undefined}
+      denyAriaLabel={`Reject proposal ${proposal.id}`}
+      busy={busy}
+      onApprove={isPending ? () => onApply(proposal.id) : undefined}
+      onDeny={isPending ? () => onReject(proposal.id) : undefined}
+      secondaryActions={
+        <Button
+          variant="outline"
+          size="xs"
+          onClick={() => onInspect(proposal.id, proposal.file_diffs[0]?.path)}
+          aria-label={`Inspect diff for proposal ${proposal.id}`}
+          className="bg-surface max-md:min-h-11"
+        >
+          <FileDiff className="size-3.5" strokeWidth={1.5} aria-hidden />
+          Inspect Diff
+        </Button>
+      }
+    >
+      <p className="text-xs leading-relaxed text-ink [overflow-wrap:anywhere]">{proposal.summary}</p>
 
-      <div className="flex flex-col gap-2.5 p-3.5">
-        <p className="text-xs leading-relaxed text-ink [overflow-wrap:anywhere]">{proposal.summary}</p>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Pill className="bg-board px-2 py-0.5 font-mono text-xs tabular-nums text-ink-2">
-            {proposal.file_diffs.length} {proposal.file_diffs.length === 1 ? "script" : "scripts"}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Pill className="bg-board px-2 py-0.5 font-mono text-xs tabular-nums text-ink-2">
+          {proposal.file_diffs.length} {proposal.file_diffs.length === 1 ? "script" : "scripts"}
+        </Pill>
+        {instancesAdded > 0 && (
+          <Pill className="bg-tag-mint-bg px-2 py-0.5 text-xs tabular-nums text-tag-mint-fg">
+            +{instancesAdded} parts
           </Pill>
-          {instancesAdded > 0 && (
-            <Pill className="bg-tag-mint-bg px-2 py-0.5 text-xs tabular-nums text-tag-mint-fg">
-              +{instancesAdded} parts
-            </Pill>
-          )}
-          <Pill className="bg-pill-active-bg px-2 py-0.5 font-mono text-xs tabular-nums text-pill-active-fg">
-            +{totalAdded}
-          </Pill>
-          <Pill className="bg-pill-pro-bg px-2 py-0.5 font-mono text-xs tabular-nums text-pill-pro-fg">
-            -{totalRemoved}
-          </Pill>
-          <Pill
-            className={`px-2 py-0.5 font-mono text-xs ${
-              errCount > 0 ? "bg-pill-pro-bg text-pill-pro-fg" : "bg-pill-active-bg text-pill-active-fg"
-            }`}
-          >
-            {errCount > 0 ? `${errCount} err` : "0 Luau err"}
-          </Pill>
-        </div>
-
-        {proposal.file_diffs.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {proposal.file_diffs.map((fd) => (
-              <Button
-                key={fd.path}
-                variant="outline"
-                size="xs"
-                onClick={() => onInspect(proposal.id, fd.path)}
-                aria-label={`Inspect diff for ${fd.path}`}
-                className="gap-1.5 bg-board/55 font-mono text-xs max-md:min-h-11"
-              >
-                <FileDiff className="size-3 text-icon" strokeWidth={1.5} aria-hidden />
-                <span className="max-w-[11rem] truncate">{fd.path.split(".").pop() || fd.path}</span>
-                <span className="text-pill-active-fg">+{fd.additions}</span>
-                <span className="text-pill-pro-fg">-{fd.deletions}</span>
-              </Button>
-            ))}
-          </div>
         )}
-
-        <div className="flex flex-wrap items-center gap-1.5 border-t border-hairline pt-2.5">
-          <Button
-            variant="outline"
-            size="xs"
-            onClick={() => onInspect(proposal.id, proposal.file_diffs[0]?.path)}
-            aria-label={`Inspect diff for proposal ${proposal.id}`}
-            className="bg-surface max-md:min-h-11"
-          >
-            <FileDiff className="size-3.5" strokeWidth={1.5} aria-hidden />
-            Inspect Diff
-          </Button>
-          {isPending && (
-            <>
-              <Button
-                variant="default"
-                size="xs"
-                disabled={busy}
-                onClick={() => onApply(proposal.id)}
-                aria-label={`Accept and apply proposal ${proposal.id}`}
-                className="max-md:min-h-11"
-              >
-                <Check className="size-3.5" strokeWidth={2} aria-hidden />
-                Accept &amp; Apply
-              </Button>
-              <Button
-                variant="outline"
-                size="xs"
-                disabled={busy}
-                onClick={() => onReject(proposal.id)}
-                aria-label={`Reject proposal ${proposal.id}`}
-                className="bg-surface text-pill-pro-fg max-md:min-h-11"
-              >
-                <X className="size-3.5" strokeWidth={1.5} aria-hidden />
-                Reject
-              </Button>
-            </>
-          )}
-        </div>
+        <Pill className="bg-pill-active-bg px-2 py-0.5 font-mono text-xs tabular-nums text-pill-active-fg">
+          +{totalAdded}
+        </Pill>
+        <Pill className="bg-pill-pro-bg px-2 py-0.5 font-mono text-xs tabular-nums text-pill-pro-fg">
+          -{totalRemoved}
+        </Pill>
+        <Pill
+          className={`px-2 py-0.5 font-mono text-xs ${
+            errCount > 0 ? "bg-pill-pro-bg text-pill-pro-fg" : "bg-pill-active-bg text-pill-active-fg"
+          }`}
+        >
+          {errCount > 0 ? `${errCount} err` : "0 Luau err"}
+        </Pill>
       </div>
-    </section>
+
+      {proposal.file_diffs.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {proposal.file_diffs.map((fd) => (
+            <Button
+              key={fd.path}
+              variant="outline"
+              size="xs"
+              onClick={() => onInspect(proposal.id, fd.path)}
+              aria-label={`Inspect diff for ${fd.path}`}
+              className="gap-1.5 bg-board/55 font-mono text-xs max-md:min-h-11"
+            >
+              <FileDiff className="size-3 text-icon" strokeWidth={1.5} aria-hidden />
+              <span className="max-w-[11rem] truncate">{fd.path.split(".").pop() || fd.path}</span>
+              <span className="text-pill-active-fg">+{fd.additions}</span>
+              <span className="text-pill-pro-fg">-{fd.deletions}</span>
+            </Button>
+          ))}
+        </div>
+      )}
+    </ApprovalGateCard>
   );
 }
 
@@ -1116,7 +1122,10 @@ export const ThreadFeed = memo(function ThreadFeed({
   proposals = [],
   projectId,
   updatedAtMs,
+  suppressUserTexts,
   onPrefillPrompt,
+  onEditPrompt,
+  onRewindBuild,
   onQuickCreatorHubSetup,
   onOpenShip,
   onBuild,
@@ -1140,7 +1149,10 @@ export const ThreadFeed = memo(function ThreadFeed({
   proposals?: PendingProposal[];
   projectId?: string | null;
   updatedAtMs?: number | null;
+  suppressUserTexts?: ReadonlySet<string>;
   onPrefillPrompt?: (prompt: string) => void;
+  onEditPrompt?: (text: string) => void;
+  onRewindBuild?: () => void;
   onQuickCreatorHubSetup?: () => Promise<CreatorHubSetupResult | void>;
   onOpenShip?: () => void;
   onBuild: (idea: Idea) => void;
@@ -1184,6 +1196,7 @@ export const ThreadFeed = memo(function ThreadFeed({
         rows={traceBuffer}
         fileDiffs={isLatestTrace ? latestFileDiffs : undefined}
         onOpenScriptDiff={onOpenScriptDiff}
+        onRewindBuild={isLatestTrace ? onRewindBuild : undefined}
       />,
     );
     traceBuffer = [];
@@ -1240,7 +1253,11 @@ export const ThreadFeed = memo(function ThreadFeed({
     }
     flushPitched(`pitched-${idx}`);
     if (it.kind === "user") {
-      out.push(<UserPrompt key={`u-${idx}`} text={it.text} fresh={fresh} />);
+      const normalizedUser = it.text.replace(/^\/swarm\b\s*/i, "").trim();
+      if (suppressUserTexts && (suppressUserTexts.has(it.text.trim()) || suppressUserTexts.has(normalizedUser))) {
+        return;
+      }
+      out.push(<UserPrompt key={`u-${idx}`} text={it.text} fresh={fresh} onEditPrompt={onEditPrompt} />);
     } else if (it.kind === "agent") {
       if (/^Building it now,\s*these are my built-in steps/i.test(it.text)) {
         return;
@@ -1285,9 +1302,13 @@ export const ThreadFeed = memo(function ThreadFeed({
   const tailAgentText = items.filter((r): r is Extract<Row, { kind: "agent" }> => r.kind === "agent").pop()?.text;
   notices.forEach((n, i) => {
     if (!n.user && tailAgentText && plain(n.text) === tailAgentText) return;
+    if (n.user && suppressUserTexts) {
+      const norm = n.text.replace(/^\/swarm\b\s*/i, "").trim();
+      if (suppressUserTexts.has(n.text.trim()) || suppressUserTexts.has(norm)) return;
+    }
     out.push(
       n.user ? (
-        <UserPrompt key={`n-${i}`} text={n.text} fresh />
+        <UserPrompt key={`n-${i}`} text={n.text} fresh onEditPrompt={onEditPrompt} />
       ) : (
         <AgentMessage
           key={`n-${i}`}

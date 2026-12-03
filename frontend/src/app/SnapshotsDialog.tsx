@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { Download, History, Plus, RotateCcw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ConfirmMorph } from "@/components/arc/confirm-morph";
 import { Input } from "@/components/ui/input";
 import { Pill } from "@/components/kibo-ui/pill";
+import { IllosAuditLog } from "@/components/illos/audit-log";
 import {
   MorphingDialog,
   MorphingDialogClose,
@@ -117,9 +119,12 @@ export function SnapshotsDialog({
 
             <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-5 py-4">
               {snapshots.length === 0 ? (
-                <p className="rounded-card border border-hairline bg-board p-4 text-sm text-ink-2">
-                  No snapshots saved yet. Build a blueprint, import a .rbxlx file, or click Save snapshot above to create your first restore point.
-                </p>
+                <div className="flex flex-col items-center rounded-card border border-hairline bg-board p-4 text-center">
+                  <IllosAuditLog className="mx-auto mb-2 w-44 max-w-full" />
+                  <p className="text-sm text-ink-2">
+                    No snapshots saved yet. Build a blueprint, import a .rbxlx file, or click Save snapshot above to create your first restore point.
+                  </p>
+                </div>
               ) : (
                 snapshots.map((snap) => {
                   const addN = snap.diff?.added.length ?? 0;
@@ -160,17 +165,18 @@ export function SnapshotsDialog({
                       </div>
 
                       <div className="flex shrink-0 items-center gap-1.5">
-                        <Button
-                          variant="outline"
-                          size="xs"
+                        <ConfirmMorph
+                          label="Restore"
+                          prompt={`Restore ${snap.label}?`}
+                          confirmLabel="Confirm restore"
+                          cancelLabel="Cancel"
+                          pendingLabel="Restoring"
+                          doneLabel="Restored"
+                          tone="neutral"
                           disabled={busy}
-                          onClick={() => onRestoreSnapshot(snap)}
-                          aria-label={`Restore snapshot ${snap.label}`}
-                          className="bg-surface max-md:min-h-11"
-                        >
-                          <RotateCcw className="size-3.5" strokeWidth={1.5} aria-hidden />
-                          Restore
-                        </Button>
+                          icon={<RotateCcw className="size-3.5" strokeWidth={1.5} aria-hidden />}
+                          onConfirm={() => onRestoreSnapshot(snap)}
+                        />
                         <Button
                           variant="ghost"
                           size="xs"

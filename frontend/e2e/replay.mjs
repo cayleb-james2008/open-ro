@@ -27,6 +27,10 @@ try {
   // Default mode is Swarm: the first task plans a run and opens the one public board.
   await page.locator("#composer-input").fill("/swarm Build a glowing checkpoint obby stage");
   await page.locator('button[aria-label="Send"]').click();
+  await page.locator("[data-clarify-card], [data-swarm-board]").first().waitFor({ state: "visible", timeout: 15000 });
+  if (await page.locator("[data-clarify-card]").isVisible().catch(() => false)) {
+    await page.locator('[data-clarify-card] button:has-text("Start Building")').click();
+  }
   await page.locator("[data-swarm-board]").waitFor({ state: "visible", timeout: 15000 });
   const swarmPersisted = await page.evaluate(() => ({
     briefs: document.querySelectorAll('[data-swarm-board] ol[aria-label="Ownership cards"] > li').length,
@@ -73,8 +77,10 @@ try {
   const assetsOverflowDark = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
   check("Assets gallery Dark theme has 0px overflow", !assetsOverflowDark);
 
-  // Live view tab is Sober-only; no Live Studio / Viewport / Code / UI sub-tabs remain.
+  // Live view tab renders the active agent tool viewport; switch to Sober to verify Sovereign panel.
   await page.getByRole("button", { name: "Live", exact: true }).first().click();
+  const tools = page.locator('[role="tablist"][aria-label="Agent tool live view"]');
+  if ((await tools.count()) > 0) await tools.getByRole("tab", { name: "Sober" }).click();
   await page.locator("[data-sober-panel]").waitFor({ state: "visible", timeout: 8000 });
   check("Studio tab renders Sober panel only", await page.locator("[data-sober-panel]").isVisible());
   const soberOverflowDark = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);

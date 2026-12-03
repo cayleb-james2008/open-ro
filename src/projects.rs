@@ -2915,12 +2915,12 @@ const ALLOWED_PREFAB_SERVICES: [&str; 9] = [
 ];
 
 #[derive(Clone, Debug)]
-struct ImportedNode {
-    class_name: String,
-    name: String,
-    properties: BTreeMap<String, Value>,
-    source: Option<String>,
-    children: Vec<ImportedNode>,
+pub(crate) struct ImportedNode {
+    pub(crate) class_name: String,
+    pub(crate) name: String,
+    pub(crate) properties: BTreeMap<String, Value>,
+    pub(crate) source: Option<String>,
+    pub(crate) children: Vec<ImportedNode>,
 }
 
 fn prefab_write_atomic(dir: &Path, rel: &str, content: &str) -> Result<(), String> {
@@ -3665,7 +3665,7 @@ fn token_to_material_name(tok: u32) -> Option<&'static str> {
     })
 }
 
-fn parse_prefab_xml_items(bytes: &[u8]) -> Result<Vec<ImportedNode>, String> {
+pub(crate) fn parse_prefab_xml_items(bytes: &[u8]) -> Result<Vec<ImportedNode>, String> {
     if bytes.len() > MAX_PREFAB_BYTES {
         return Err(format!("XML exceeds {MAX_PREFAB_BYTES} byte limit"));
     }
@@ -3808,7 +3808,7 @@ fn read_rbxm_referents(bytes: &[u8], off: &mut usize, count: usize) -> Result<Ve
     Ok(out)
 }
 
-fn parse_rbxm_binary(bytes: &[u8], fallback_name: &str) -> Result<(Vec<ImportedNode>, Vec<String>), String> {
+pub(crate) fn parse_rbxm_binary(bytes: &[u8], fallback_name: &str) -> Result<(Vec<ImportedNode>, Vec<String>), String> {
     const ROBLOX_BIN_MAGIC: &[u8; 14] = b"<roblox!\x89\xff\x0d\x0a\x1a\x0a";
     if bytes.len() < 32 {
         return Err("invalid .rbxm binary: header smaller than 32 bytes".to_string());

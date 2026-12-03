@@ -278,6 +278,12 @@ RESEARCH, ART, 3D, AUDIO & UPLOAD TOOLS:\n\
 - {{\"tool\": \"liveops_telemetry_codegen\", \"args\": {{\"mode\": \"opencloud_datastore|webhook_relay\", \"store_name\": \"OpenRO_LiveTelemetry\", \"flush_interval_secs\": 60, \"relay_url\": \"https://...?\"}}}} generates `--!strict` `src/shared/LiveTelemetry.luau` & `src/server/LiveTelemetryFlush.server.luau`\n\
 - {{\"tool\": \"liveops_telemetry_sync\", \"args\": {{\"source\": \"opencloud_datastore|creator_analytics\", \"store_name\": \"OpenRO_LiveTelemetry\", \"days\": 7}}}} syncs unread production telemetry shards & aggregates live errors\n\
 - {{\"tool\": \"liveops_telemetry_summary\", \"args\": {{\"source\": \"all|live_opencloud|sandbox\"}}}} summarizes player onboarding/funnel drop-off, ARPDAU Robux, top economy sinks, and live errors\n\
+- {{\"tool\": \"liveops_analytics_get\", \"args\": {{}}}} reads Open Cloud Analytics/Benchmarks merged with local where-players-leave drop-off diagnostics\n\
+- {{\"tool\": \"liveops_thumbnails_status\", \"args\": {{}}}} inspects Store Thumbnail Autopilot slots, approved queue, and evaluation gate\n\
+- {{\"tool\": \"library_search\", \"args\": {{\"query\": \"...\", \"sources\": [\"local\", \"polyfork\", \"creator_store\", \"icons\", \"cc0_packs\"], \"kind\": \"all|3d|ui|audio\", \"limit\": 18}}}} searches free local, Polyfork CC BY 4.0, Roblox Creator Store, and glossy icon libraries BEFORE forging from scratch\n\
+- {{\"tool\": \"library_import\", \"args\": {{\"source\": \"polyfork|creator_store|icons|polyhaven|local\", \"asset_id\": \"...\", \"glyph\": \"...?\", \"palette\": \"...?\", \"strip_scripts\": true}}}} imports a free library asset or generates a glossy UI icon into the project\n\
+- {{\"tool\": \"library_index_local\", \"args\": {{}}}} indexes local .rbxm/.rbxmx/.rbxlx/.glb/.obj/art/audio files with stud dimensions and palettes\n\
+- {{\"tool\": \"vfx_effect_generate\", \"args\": {{\"name\": \"...\", \"preset\": \"crimson_katana_slash|ice_ground_slam|abyssal_tide_aura|steel_gunshot|cosmic_egg_hatch|lightning_dash|holy_heal_ring|custom\", \"primary_color\": \"#EF4444\", \"secondary_color\": \"#FCA5A5\", \"scale\": 1.0, \"duration_s\": 1.2, \"looping\": false}}}} writes a `--!strict` procedural ParticleEmitter+Beam Luau VFX module\n\
 - {{\"tool\": \"project_publish\", \"args\": {{\"versionType\": \"Saved\"}}}} publishes built `.rbxlx` (`versionType: \"Published\"` requires `confirm: true` ONLY after explicit owner approval)\n\
 - {{\"tool\": \"evidence_record\", \"args\": {{\"summary\": \"...\", \"confidence\": \"observed|derived|inferred\", \"kind\": \"...\", \"source\": \"...\"}}}} appends canonical SHA-256 evidence (`ev_*`) to `.openro/investigation/evidence.jsonl`\n\
 - {{\"tool\": \"evidence_list\", \"args\": {{\"confidence\": \"...?\", \"kind\": \"...?\", \"limit\": 50}}}} lists recorded investigation evidence\n\
@@ -323,9 +329,9 @@ RESEARCH, ART, 3D, AUDIO & UPLOAD TOOLS:\n\
 - economy_sim / monetization_audit / publish_guard {{autofix?}} / project_dependencies {{prune?}} / project_snapshot {{action:\"list|create|restore\"}} / project_inspect_image {{path}} / skills_search {{query?}} / skills_read {{path}} / contract_init {{features}} / contract_get / contract_verify_update {{id,passed,evidence}}\n\
 - art_generate {{prompt,out_path,references}} (ChatGPT default; never Higgsfield) / image_process {{input,output,ops}} / art_pack_card {{card_id}}\n\
 - ui_kit_presets {{}} / ui_kit_generate {{layout,skin,sheet}} (UI Craft (10 Rules): panels_sheet+cartoon_icons_sheet+card_borders_sheet; >=70% sliced PNGs w/ BackgroundTransparency=1; studio_verify_ui_craft)\n\
-- asset_forge_autoproduce {{asset,mode:\"prop|character\",subject,builder:\"pixal3d_rocm\"}} (MANDATORY for ALL focal 3D assets — eggs, incubators, pets, chests, portals, altars, kiosks, shrines, weapons, hair, armor, bosses: ChatGPT 3:1 turnaround -> Pixal3D-1024 ROCm -> Blender polish -> Roblox .mesh v2.00 + 1024px .png; NEVER primitive cube/cylinder templates!) / blender_session_exec {{session,script,reset?}} -> blender_session_export {{session,name}} (iterative .blend architecture + 4-angle visual refinement) / polyhaven_search {{kind:\"models|textures\",query,limit?}} -> polyhaven_import {{asset_id,kind:\"model|texture\",resolution?}} / vfx_flipbook_generate {{name,preset:\"slash_arc|aura_flames|magic_circle|lightning_burst|impact_starburst|egg_hatch_burst\",primary_color,secondary_color,fps,mode:\"OneShot|Loop\"}} / pbr_material_generate {{name,preset:\"celestial_star_tile|carved_gold_filigree|obsidian_temple_stone|sakura_bark|crystal_vein_rock\",base_material?}} / mesh_generate {{name,description,script}} (structural floor/base layout ONLY) / blender_build_map {{preset:\"anime-simulator-world|anime-crusader-sanctum|arcane-dungeon-sanctum\"}} (read `aaa-roblox-workflows`) / audio_generate {{name,preset,recipe,duration_ms}} / sfx_pack_list|install|search|use / music_search|import / adapter_list|invoke\n\\
+- asset_forge_autoproduce {{asset,mode:\"prop|character\",subject,builder:\"pixal3d_rocm\"}} (MANDATORY for ALL focal 3D assets — eggs, incubators, pets, chests, portals, altars, kiosks, shrines, weapons, hair, armor, bosses: ChatGPT 3:1 turnaround -> Pixal3D-1024 ROCm -> Blender polish -> Roblox .mesh v2.00 + 1024px .png; NEVER primitive cube/cylinder templates!) / blender_session_exec {{session,script,reset?}} -> blender_session_export {{session,name}} (iterative .blend architecture + 4-angle visual refinement) / polyhaven_search {{kind:\"models|textures\",query,limit?}} -> polyhaven_import {{asset_id,kind:\"model|texture\",resolution?}} / library_search {{query,sources?,kind?,limit?}} -> library_import {{source,asset_id,glyph?,palette?,strip_scripts?}} / library_index_local {{}} (check free Library + local assets before forging meshes!) / vfx_effect_generate {{name,preset,primary_color,secondary_color,scale?,duration_s?,looping?}} / vfx_flipbook_generate {{name,preset:\"slash_arc|aura_flames|magic_circle|lightning_burst|impact_starburst|egg_hatch_burst\",primary_color,secondary_color,fps,mode:\"OneShot|Loop\"}} / pbr_material_generate {{name,preset:\"celestial_star_tile|carved_gold_filigree|obsidian_temple_stone|sakura_bark|crystal_vein_rock\",base_material?}} / mesh_generate {{name,description,script}} (structural floor/base layout ONLY) / blender_build_map {{preset:\"anime-simulator-world|anime-crusader-sanctum|arcane-dungeon-sanctum\"}} (read `aaa-roblox-workflows`) / audio_generate {{name,preset,recipe,duration_ms}} / sfx_pack_list|install|search|use / music_search|import / adapter_list|invoke\n\\
 - opencloud_status / opencloud_luau_execute / creator_hub_status / creator_hub_setup / creator_hub_configure / assets_authorise / assets_upload / assets_moderation_poll / assets_codegen / products_sync / products_codegen / universe_get / universe_set\n\
-- liveops_datastore_list / liveops_datastore_get / liveops_datastore_set {{confirm:true}} / liveops_messaging_publish {{confirm:true}} / liveops_remote_config_push / liveops_telemetry_codegen / liveops_telemetry_sync / liveops_telemetry_summary / project_publish {{versionType:\"Saved\"}} (Published needs confirm:true)\n\n\
+- liveops_datastore_list / liveops_datastore_get / liveops_datastore_set {{confirm:true}} / liveops_messaging_publish {{confirm:true}} / liveops_remote_config_push / liveops_telemetry_codegen / liveops_telemetry_sync / liveops_telemetry_summary / liveops_analytics_get / liveops_thumbnails_status / project_publish {{versionType:\"Saved\"}} (Published needs confirm:true)\n\n\
 STUDY & EVIDENCE (Study -> Build -> Check -> Refine):\n\
 - evidence_record {{summary,confidence,kind,source}} / evidence_list / unknown_add / unknowns_list / unknown_update {{id,expected_revision,status,resolution,evidence_for}} / mechanics_check {{path,strict?}} / study_status {{}}\n\n\
 3D, VFX & UI GUARDRAILS:\n\
@@ -560,6 +566,12 @@ pub struct AgentHooks {
     pub blender_session_export: Option<HookFn>,
     pub polyhaven_search: Option<HookFn>,
     pub polyhaven_import: Option<HookFn>,
+    pub library_search: Option<HookFn>,
+    pub library_import: Option<HookFn>,
+    pub library_index_local: Option<HookFn>,
+    pub vfx_effect_generate: Option<HookFn>,
+    pub liveops_analytics_get: Option<HookFn>,
+    pub liveops_thumbnails_status: Option<HookFn>,
     pub vfx_flipbook_generate: Option<HookFn>,
     pub pbr_material_generate: Option<HookFn>,
     pub audio_generate: Option<HookFn>,
@@ -5460,6 +5472,38 @@ impl Agent {
                 transcript.push(format!("tool liveops_telemetry_summary -> {text}"));
                 Ok(format!("tool_result: liveops_telemetry_summary: {text}"))
             }
+            "liveops_analytics_get" => {
+                let res = if let Some(hook) = &self.hooks.liveops_analytics_get {
+                    hook(args)?
+                } else {
+                    let _ = self.require_project_root()?;
+                    self.invoke_opencloud_local(
+                        "GET",
+                        "/api/projects/_active/liveops/analytics",
+                        "",
+                        args,
+                    )?
+                };
+                let text = res.to_string();
+                transcript.push(format!("tool liveops_analytics_get -> {text}"));
+                Ok(format!("tool_result: liveops_analytics_get: {text}"))
+            }
+            "liveops_thumbnails_status" => {
+                let res = if let Some(hook) = &self.hooks.liveops_thumbnails_status {
+                    hook(args)?
+                } else {
+                    let _ = self.require_project_root()?;
+                    self.invoke_opencloud_local(
+                        "GET",
+                        "/api/projects/_active/liveops/thumbnails",
+                        "",
+                        args,
+                    )?
+                };
+                let text = res.to_string();
+                transcript.push(format!("tool liveops_thumbnails_status -> {text}"));
+                Ok(format!("tool_result: liveops_thumbnails_status: {text}"))
+            }
             "blender_generate" | "mesh_generate" => {
                 let res = if let Some(hook) = &self.hooks.mesh_generate {
                     hook(args)?
@@ -5583,6 +5627,67 @@ impl Agent {
                 transcript.push(format!("tool polyhaven_import -> {text}"));
                 thread.push(format!("Imported PolyHaven CC0 asset {aid}."));
                 Ok(format!("tool_result: polyhaven_import: {text}"))
+            }
+            "library_search" => {
+                let res = if let Some(hook) = &self.hooks.library_search {
+                    hook(args)?
+                } else {
+                    let root = self
+                        .effective_project_root()
+                        .unwrap_or_else(|| self.effective_assets_root());
+                    let data_dir = self.effective_assets_root();
+                    crate::asset_library::library_search(&data_dir, &root, args)?
+                };
+                let text = res.to_string();
+                transcript.push(format!("tool library_search -> {text}"));
+                Ok(format!("tool_result: library_search: {text}"))
+            }
+            "library_import" => {
+                let res = if let Some(hook) = &self.hooks.library_import {
+                    hook(args)?
+                } else {
+                    let root = self
+                        .effective_project_root()
+                        .unwrap_or_else(|| self.effective_assets_root());
+                    let data_dir = self.effective_assets_root();
+                    crate::asset_library::library_import(&data_dir, &root, None, args)?
+                };
+                let text = res.to_string();
+                let src = res.get("source").and_then(|v| v.as_str()).unwrap_or("library");
+                transcript.push(format!("tool library_import -> {text}"));
+                thread.push(format!("Imported free {src} asset into project."));
+                Ok(format!("tool_result: library_import: {text}"))
+            }
+            "library_index_local" => {
+                let res = if let Some(hook) = &self.hooks.library_index_local {
+                    hook(args)?
+                } else {
+                    let root = self
+                        .effective_project_root()
+                        .unwrap_or_else(|| self.effective_assets_root());
+                    let data_dir = self.effective_assets_root();
+                    crate::asset_library::index_local_assets(&data_dir, &root)?
+                };
+                let text = res.to_string();
+                let count = res.get("count").and_then(|v| v.as_u64()).unwrap_or(0);
+                transcript.push(format!("tool library_index_local -> {text}"));
+                thread.push(format!("Indexed {count} local project assets."));
+                Ok(format!("tool_result: library_index_local: {text}"))
+            }
+            "vfx_effect_generate" => {
+                let res = if let Some(hook) = &self.hooks.vfx_effect_generate {
+                    hook(args)?
+                } else {
+                    let root = self
+                        .effective_project_root()
+                        .unwrap_or_else(|| self.effective_assets_root());
+                    crate::vfx_forge::vfx_luau_effect_generate(&root, args)?
+                };
+                let text = res.to_string();
+                let name = res.get("name").and_then(|v| v.as_str()).unwrap_or("vfx");
+                transcript.push(format!("tool vfx_effect_generate -> {text}"));
+                thread.push(format!("Generated procedural Luau VFX module {name}."));
+                Ok(format!("tool_result: vfx_effect_generate: {text}"))
             }
             "audio_generate" => {
                 let res = if let Some(hook) = &self.hooks.audio_generate {
@@ -6429,6 +6534,9 @@ fn is_mutating_agent_tool(tool: &str, args: &Value) -> bool {
                 | "blender_session_exec"
                 | "blender_session_export"
                 | "polyhaven_import"
+                | "library_import"
+                | "library_index_local"
+                | "vfx_effect_generate"
                 | "vfx_flipbook_generate"
                 | "pbr_material_generate"
                 | "audio_generate"
@@ -6830,6 +6938,9 @@ fn is_read_only_tool(tool: &str) -> bool {
             | "liveops_datastore_list"
             | "liveops_datastore_get"
             | "liveops_telemetry_summary"
+            | "liveops_analytics_get"
+            | "liveops_thumbnails_status"
+            | "library_search"
     )
 }
 

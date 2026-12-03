@@ -1,0 +1,31 @@
+{
+  "items": {
+    "copy-button": {
+      "name": "copy-button",
+      "source": "https://uiarc.dev/r/copy-button.json",
+      "license": "MIT",
+      "dependencies": [
+        "motion"
+      ]
+    },
+    "confirm-morph": {
+      "name": "confirm-morph",
+      "source": "https://uiarc.dev/r/confirm-morph.json",
+      "license": "MIT",
+      "dependencies": [
+        "lucide-react",
+        "motion"
+      ]
+    },
+    "arc-motion-tokens": {
+      "name": "arc-motion-tokens",
+      "source": "https://uiarc.dev/r/arc-motion-tokens.json",
+      "license": "MIT",
+      "dependencies": []
+    }
+  },
+  "registry": "https://uiarc.dev/r/registry.json",
+  "license": "MIT",
+  "bridgePreset": "open-ro",
+  "updatedAt": "2026-12-02T14:43:27.851Z"
+}

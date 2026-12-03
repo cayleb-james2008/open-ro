@@ -15,6 +15,17 @@ pub const VFX_PRESETS: &[&str] = &[
     "egg_hatch_burst",
 ];
 
+pub const EFFECT_PRESETS: &[&str] = &[
+    "crimson_katana_slash",
+    "ice_ground_slam",
+    "abyssal_tide_aura",
+    "steel_gunshot",
+    "cosmic_egg_hatch",
+    "lightning_dash",
+    "holy_heal_ring",
+    "custom",
+];
+
 pub const PBR_PRESETS: &[&str] = &[
     "celestial_star_tile",
     "carved_gold_filigree",
@@ -406,6 +417,297 @@ pub fn pbr_material_generate(project_root: &Path, args: &Value) -> Result<Value,
     }))
 }
 
+fn validate_hex_rgb(raw: Option<&str>, fallback: &str) -> Result<(String, u8, u8, u8), String> {
+    let s = raw.unwrap_or(fallback).trim();
+    let hex = s.strip_prefix('#').unwrap_or(s);
+    if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(format!("invalid hex color '{s}'; expected #RRGGBB"));
+    }
+    let r = u8::from_str_radix(&hex[0..2], 16).map_err(|e| format!("bad red hex: {e}"))?;
+    let g = u8::from_str_radix(&hex[2..4], 16).map_err(|e| format!("bad green hex: {e}"))?;
+    let b = u8::from_str_radix(&hex[4..6], 16).map_err(|e| format!("bad blue hex: {e}"))?;
+    Ok((format!("#{}", hex.to_ascii_uppercase()), r, g, b))
+}
+
+fn default_effect_colors(preset: &str) -> (&'static str, &'static str, bool, bool) {
+    // (primary_hex, secondary_hex, default_looping, uses_beam_or_trail)
+    match preset {
+        "crimson_katana_slash" => ("#EF4444", "#FCA5A5", false, true),
+        "ice_ground_slam" => ("#38BDF8", "#E0F2FE", false, false),
+        "abyssal_tide_aura" => ("#0EA5E9", "#6366F1", true, true),
+        "steel_gunshot" => ("#FACC15", "#F97316", false, true),
+        "cosmic_egg_hatch" => ("#A855F7", "#FDE047", false, false),
+        "lightning_dash" => ("#22D3EE", "#E0F2FE", false, true),
+        "holy_heal_ring" => ("#34D399", "#FDE047", true, true),
+        _ => ("#38BDF8", "#FACC15", false, true),
+    }
+}
+
+/// Generate a pure `--!strict` procedural Luau VFX module (`ParticleEmitter`, `Beam`/`Trail`, `PointLight`)
+/// at `src/shared/vfx/<slug>.luau` and verify it via `luau_check::check_luau_syntax`.
+pub fn vfx_luau_effect_generate(project_dir: &Path, args: &Value) -> Result<Value, String> {
+    if project_dir == Path::new("/tmp") || project_dir.starts_with("/tmp") {
+        return Err("project_dir cannot live under /tmp".to_string());
+    }
+    let raw_preset = args
+        .get("preset")
+        .and_then(Value::as_str)
+        .unwrap_or("crimson_katana_slash")
+        .trim()
+        .to_ascii_lowercase();
+    let preset = if EFFECT_PRESETS.contains(&raw_preset.as_str()) {
+        raw_preset
+    } else {
+        return Err(format!(
+            "unknown vfx effect preset '{}'; valid: {}",
+            raw_preset,
+            EFFECT_PRESETS.join(", ")
+        ));
+    };
+
+    let (def_p, def_s, def_loop, has_beam) = default_effect_colors(&preset);
+    let (primary_hex, pr, pg, pb) =
+        validate_hex_rgb(args.get("primary_color").and_then(Value::as_str), def_p)?;
+    let (secondary_hex, sr, sg, sb) =
+        validate_hex_rgb(args.get("secondary_color").and_then(Value::as_str), def_s)?;
+
+    let name = valid_slug(
+        args.get("name").and_then(Value::as_str).unwrap_or(&preset),
+        &preset,
+    );
+    let description = args
+        .get("description")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Procedural Roblox ParticleEmitter + Beam VFX effect")
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(240)
+        .collect::<String>();
+
+    let scale = args
+        .get("scale")
+        .and_then(Value::as_f64)
+        .unwrap_or(1.0)
+        .clamp(0.2, 8.0);
+    let intensity = args
+        .get("intensity")
+        .and_then(Value::as_f64)
+        .unwrap_or(1.0)
+        .clamp(0.2, 4.0);
+    let duration_s = args
+        .get("duration_s")
+        .and_then(Value::as_f64)
+        .unwrap_or(1.2)
+        .clamp(0.1, 30.0);
+    let looping = args
+        .get("looping")
+        .and_then(Value::as_bool)
+        .unwrap_or(def_loop);
+
+    let burst_count = (18.0 * intensity).round() as u32;
+    let spark_count = (12.0 * intensity).round() as u32;
+    let loop_rate = if looping { (14.0 * intensity).round() as u32 } else { 0 };
+    let lifetime_min = (duration_s * 0.45).max(0.15);
+    let lifetime_max = duration_s.max(0.25);
+    let spread = match preset.as_str() {
+        "crimson_katana_slash" => 24.0,
+        "ice_ground_slam" | "holy_heal_ring" => 180.0,
+        "steel_gunshot" => 18.0,
+        _ => 75.0,
+    };
+
+    let mut layers = vec!["CoreEmitter", "SparkEmitter", "FlashLight"];
+    if has_beam {
+        layers.push("AccentBeam");
+        layers.push("MotionTrail");
+    }
+
+    let beam_block = if has_beam {
+        format!(
+            r#"	local attB = Instance.new("Attachment")
+	attB.Name = "EndPoint"
+	attB.Position = Vector3.new(0, 0, -4.5 * {scale:.2})
+	attB.Parent = anchor
+
+	local beam = Instance.new("Beam")
+	beam.Name = "AccentBeam"
+	beam.Attachment0 = attA
+	beam.Attachment1 = attB
+	beam.Color = ColorSequence.new(PRIMARY_COLOR, SECONDARY_COLOR)
+	beam.Width0 = 1.6 * {scale:.2}
+	beam.Width1 = 0.25 * {scale:.2}
+	beam.LightEmission = 1
+	beam.Transparency = NumberSequence.new({{
+		NumberSequenceKeypoint.new(0, 0.1),
+		NumberSequenceKeypoint.new(1, 0.85),
+	}})
+	beam.Parent = folder
+
+	local trail = Instance.new("Trail")
+	trail.Name = "MotionTrail"
+	trail.Attachment0 = attA
+	trail.Attachment1 = attB
+	trail.Color = ColorSequence.new(PRIMARY_COLOR, SECONDARY_COLOR)
+	trail.Lifetime = {duration_s:.2} * 0.45
+	trail.LightEmission = 1
+	trail.Parent = folder
+"#
+        )
+    } else {
+        String::new()
+    };
+
+    let emit_block = if looping {
+        format!(
+            r#"	core.Rate = {loop_rate}
+	sparks.Rate = {loop_rate}
+	core.Enabled = true
+	sparks.Enabled = true"#
+        )
+    } else {
+        format!(
+            r#"	core.Rate = 0
+	sparks.Rate = 0
+	core.Enabled = false
+	sparks.Enabled = false
+	core:Emit({burst_count})
+	sparks:Emit({spark_count})"#
+        )
+    };
+
+    let cleanup_block = if looping {
+        String::new()
+    } else {
+        format!("\tDebris:AddItem(model, {duration_s:.2} + 0.6)\n")
+    };
+
+    let luau = format!(
+        r#"--!strict
+-- Auto-generated by OpenRO Effect Engine ({preset}): {description}
+local Debris = game:GetService("Debris")
+
+local PRIMARY_COLOR = Color3.fromRGB({pr}, {pg}, {pb})
+local SECONDARY_COLOR = Color3.fromRGB({sr}, {sg}, {sb})
+
+local Effect = {{}}
+Effect.Preset = "{preset}"
+Effect.Looping = {looping}
+
+local function buildEmitters(anchor: BasePart, folder: Folder): (ParticleEmitter, ParticleEmitter, PointLight)
+	local attA = Instance.new("Attachment")
+	attA.Name = "Origin"
+	attA.Parent = anchor
+
+	local core = Instance.new("ParticleEmitter")
+	core.Name = "CoreEmitter"
+	core.Color = ColorSequence.new(PRIMARY_COLOR, SECONDARY_COLOR)
+	core.LightEmission = 1
+	core.Lifetime = NumberRange.new({lifetime_min:.2}, {lifetime_max:.2})
+	core.Speed = NumberRange.new(8 * {scale:.2}, 20 * {scale:.2})
+	core.SpreadAngle = Vector2.new({spread:.1}, {spread:.1})
+	core.Squash = NumberSequence.new(0, 0.35)
+	core.Size = NumberSequence.new({{
+		NumberSequenceKeypoint.new(0, 0.4 * {scale:.2}),
+		NumberSequenceKeypoint.new(0.25, 1.8 * {scale:.2}),
+		NumberSequenceKeypoint.new(1, 0),
+	}})
+	core.Transparency = NumberSequence.new({{
+		NumberSequenceKeypoint.new(0, 0.05),
+		NumberSequenceKeypoint.new(0.75, 0.35),
+		NumberSequenceKeypoint.new(1, 1),
+	}})
+	core.Parent = attA
+
+	local sparks = Instance.new("ParticleEmitter")
+	sparks.Name = "SparkEmitter"
+	sparks.Color = ColorSequence.new(SECONDARY_COLOR)
+	sparks.LightEmission = 1
+	sparks.Lifetime = NumberRange.new({lifetime_min:.2} * 0.7, {lifetime_max:.2} * 0.85)
+	sparks.Speed = NumberRange.new(14 * {scale:.2}, 32 * {scale:.2})
+	sparks.SpreadAngle = Vector2.new({spread:.1}, {spread:.1})
+	sparks.Size = NumberSequence.new(0.45 * {scale:.2}, 0)
+	sparks.Parent = attA
+
+	local light = Instance.new("PointLight")
+	light.Name = "FlashLight"
+	light.Color = PRIMARY_COLOR
+	light.Brightness = 2.4 * {intensity:.2}
+	light.Range = 14 * {scale:.2}
+	light.Parent = anchor
+
+{beam_block}{emit_block}
+	return core, sparks, light
+end
+
+function Effect.attach(adornPart: BasePart): Folder
+	local folder = Instance.new("Folder")
+	folder.Name = "Vfx_{name}"
+	folder.Parent = adornPart
+	buildEmitters(adornPart, folder)
+	return folder
+end
+
+function Effect.spawn(originCFrame: CFrame, parent: Instance?): Model
+	local model = Instance.new("Model")
+	model.Name = "Vfx_{name}"
+
+	local anchor = Instance.new("Part")
+	anchor.Name = "Root"
+	anchor.Anchored = true
+	anchor.CanCollide = false
+	anchor.CanQuery = false
+	anchor.CanTouch = false
+	anchor.Transparency = 1
+	anchor.Size = Vector3.new(0.5, 0.5, 0.5)
+	anchor.CFrame = originCFrame
+	anchor.Parent = model
+
+	local folder = Instance.new("Folder")
+	folder.Name = "Layers"
+	folder.Parent = anchor
+
+	buildEmitters(anchor, folder)
+	model.PrimaryPart = anchor
+	model.Parent = parent or workspace
+{cleanup_block}	return model
+end
+
+return Effect
+"#
+    );
+
+    let luau_ok = crate::luau_check::check_luau_syntax(&luau).is_ok();
+    let rel = format!("src/shared/vfx/{name}.luau");
+    let full = project_dir.join(&rel);
+    if let Some(parent) = full.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("create src/shared/vfx dir: {e}"))?;
+    }
+    std::fs::write(&full, &luau).map_err(|e| format!("write {rel}: {e}"))?;
+
+    Ok(json!({
+        "ok": true,
+        "name": name,
+        "preset": preset,
+        "path": rel,
+        "primary_color": primary_hex,
+        "secondary_color": secondary_hex,
+        "scale": scale,
+        "intensity": intensity,
+        "duration_s": duration_s,
+        "looping": looping,
+        "luau_ok": luau_ok,
+        "layers": layers,
+        "preview_summary": format!(
+            "{preset} ({name}) · {} · {:.1}x scale · {:.1}s",
+            if looping { "Loop" } else { "OneShot" },
+            scale,
+            duration_s
+        ),
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -480,6 +782,38 @@ mod tests {
         let asset_ids = std::fs::read_to_string(proj.join("src/shared/AssetIds.luau")).unwrap();
         assert!(asset_ids.contains("plaza_star_tile_albedo"), "{asset_ids}");
         assert!(asset_ids.contains("plaza_star_tile_normal"), "{asset_ids}");
+
+        let _ = std::fs::remove_dir_all(&proj);
+    }
+
+    #[test]
+    fn vfx_luau_effect_generates_strict_module_passing_luau_check() {
+        let proj = crate::config::scratch_root().join(format!("vfx-effect-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&proj);
+        std::fs::create_dir_all(&proj).unwrap();
+
+        let res = vfx_luau_effect_generate(
+            &proj,
+            &json!({
+                "name": "katana_crimson",
+                "preset": "crimson_katana_slash",
+                "description": "A crimson katana slash with sparks",
+                "primary_color": "#EF4444",
+                "secondary_color": "#FCA5A5",
+                "scale": 1.4,
+                "duration_s": 0.9
+            }),
+        )
+        .expect("vfx_luau_effect_generate");
+        assert_eq!(res["ok"], json!(true));
+        assert_eq!(res["luau_ok"], json!(true));
+        let rel = res["path"].as_str().unwrap();
+        let src = std::fs::read_to_string(proj.join(rel)).unwrap();
+        assert!(src.starts_with("--!strict\n"));
+        assert!(src.contains("ParticleEmitter"));
+        assert!(src.contains("Beam"));
+        assert!(src.contains("function Effect.spawn"));
+        assert!(crate::luau_check::check_luau_syntax(&src).is_ok());
 
         let _ = std::fs::remove_dir_all(&proj);
     }

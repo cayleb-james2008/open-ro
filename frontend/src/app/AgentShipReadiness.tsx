@@ -3,8 +3,13 @@ import { Check, Lock, PackageCheck, RefreshCw, ShieldCheck, Wrench } from "lucid
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Pill } from "@/components/kibo-ui/pill";
+import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
+import { TelemetryGateStrip } from "@/components/telemetry/TelemetryGateStrip";
+import { LiveOpsGrowthPanel } from "./LiveOpsGrowthPanel";
 import { call, projUrl, type ProjectReadiness } from "./ship/api";
 import type { Ship } from "./ship/useShip";
+
+type ShipSection = "readiness" | "dropoff" | "thumbnails";
 
 const SAFETY_LOCKS = [
   "PRIVATE visibility",
@@ -23,6 +28,7 @@ export function AgentShipReadiness({
   onAskSwarm: (prompt: string) => void;
 }) {
   const [readiness, setReadiness] = useState<ProjectReadiness | null>(null);
+  const [section, setSection] = useState<ShipSection>("readiness");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [customIntent, setCustomIntent] = useState("");
@@ -100,6 +106,8 @@ export function AgentShipReadiness({
           ))}
         </div>
 
+        <TelemetryGateStrip passed={checks.length} blocked={blockers.length} locks={SAFETY_LOCKS.length} />
+
         <p className="text-xs text-ink-2">
           {ship.cloud?.has_key
             ? "Creator Cloud connected (private staging only; public publishing and paid promos stay locked)."
@@ -107,7 +115,35 @@ export function AgentShipReadiness({
         </p>
       </section>
 
-      <section className="flex flex-col gap-2 rounded-card border border-hairline bg-surface p-3">
+      <SegmentedControl aria-label="Ship section" size="sm" className="w-fit flex-none">
+        {(
+          [
+            ["readiness", "Readiness"],
+            ["dropoff", "Where Players Leave"],
+            ["thumbnails", "Store Thumbnails"],
+          ] as const
+        ).map(([id, label]) => (
+          <SegmentedControlItem
+            key={id}
+            data-checked={section === id ? "" : undefined}
+            aria-pressed={section === id}
+            onClick={() => setSection(id)}
+            className="text-xs max-md:!h-11"
+          >
+            {label}
+          </SegmentedControlItem>
+        ))}
+      </SegmentedControl>
+
+      {section !== "readiness" ? (
+        <LiveOpsGrowthPanel
+          projectId={projectId}
+          view={section}
+          onAskSwarm={onAskSwarm}
+        />
+      ) : (
+        <>
+          <section className="flex flex-col gap-2 rounded-card border border-hairline bg-surface p-3">
         <h3 className="text-xs font-medium text-ink-3">One-click agent intents</h3>
         <div className="flex flex-wrap gap-1.5">
           <Button
@@ -212,6 +248,8 @@ export function AgentShipReadiness({
             ))}
           </ul>
         </section>
+      )}
+        </>
       )}
     </div>
   );

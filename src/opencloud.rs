@@ -645,9 +645,26 @@ fn valid_glob_entry(s: &str) -> bool {
 }
 
 fn assets_authorise(root: &Path, body: &Value) -> R<Value> {
-    let paths = str_list(body.get("paths"));
+    let mut paths = str_list(body.get("paths"));
+    if paths.is_empty() {
+        if let Some(single) = body.get("paths").and_then(Value::as_str) {
+            if !single.trim().is_empty() {
+                paths.push(single.trim().to_string());
+            }
+        }
+    }
+    if paths.is_empty() {
+        paths = str_list(body.get("path"));
+        if paths.is_empty() {
+            if let Some(single) = body.get("path").and_then(Value::as_str) {
+                if !single.trim().is_empty() {
+                    paths.push(single.trim().to_string());
+                }
+            }
+        }
+    }
     if paths.is_empty() || !paths.iter().all(|p| valid_glob_entry(p)) {
-        return bad("Send paths: [..] as project-relative paths or globs (no '..', no absolute paths).");
+        return bad("Send paths: [..] (or singular path: \"...\") as project-relative paths or globs (no '..', no absolute paths).");
     }
     let revoke = body.get("revoke").and_then(Value::as_bool).unwrap_or(false);
     let mut result = Vec::new();
@@ -3114,27 +3131,37 @@ pub struct MonetizationTierSpec {
 }
 
 const STARTER_OBBY_DRAFTS: &[(&str, &str, &str, &str, u64)] = &[
-    ("vip_pass", "game_pass", "VIP & 2x Currency", "2x rewards, chat tag, and VIP badge", 149),
-    ("speed_coil", "game_pass", "Coil / Speed Boost", "Permanent movement speed coil", 79),
-    ("starter_pack", "developer_product", "Starter Pack", "Starter bundle + currency boost", 99),
-    ("currency_pouch", "developer_product", "500 Currency Pouch", "Instant 500 currency top-up", 49),
-    ("skip_stage", "developer_product", "Skip Stage / Revive", "Instant checkpoint advance or revive", 25),
+    ("vip_pass", "game_pass", "VIP & 2x Currency", "2x rewards, chat tag, and VIP badge", 399),
+    ("double_cash", "game_pass", "2x Currency Boost", "Permanent double currency earnings", 249),
+    ("extra_slots", "game_pass", "Extra Vault / Bag Slots", "Expand inventory and loadout capacity", 199),
+    ("luck_totem", "developer_product", "Server-Wide 2x Luck Totem", "Boosts drop luck server-wide for 15 minutes", 79),
+    ("instant_restock", "developer_product", "Instant Shop Restock", "Immediately refreshes shop and banner stock", 99),
+    ("keep_loot_revive", "developer_product", "Keep-Loot Revive", "Revive immediately without losing carried loot", 49),
+    ("raid_shield", "developer_product", "Raid Shield (10m)", "Protects your base from raids for 10 minutes", 69),
+    ("starter_pack", "developer_product", "Starter Pack", "Starter bundle + currency boost", 149),
 ];
 
 const ANIME_GACHA_DRAFTS: &[(&str, &str, &str, &str, u64)] = &[
-    ("vip_banner_luck", "game_pass", "VIP Banner Luck", "+25% rare drop luck and VIP aura", 299),
-    ("auto_open_storage", "game_pass", "Auto-Open & Storage+", "Faster multi-roll & +100 inventory slots", 149),
+    ("vip_banner_luck", "game_pass", "VIP Banner Luck", "+25% rare drop luck and VIP aura", 399),
+    ("auto_open_storage", "game_pass", "Auto-Open & Storage+", "Faster multi-roll & +100 inventory slots", 249),
+    ("double_gems", "game_pass", "2x Gems Pass", "Permanent double gem & drop earnings", 299),
+    ("luck_totem", "developer_product", "Server-Wide 2x Luck Totem", "Boosts summon & drop luck server-wide for 15 minutes", 79),
+    ("instant_restock", "developer_product", "Instant Banner Restock", "Immediately refreshes shop and summon stock", 99),
+    ("keep_loot_revive", "developer_product", "Keep-Loot Revive", "Revive immediately without losing stage loot", 49),
+    ("raid_shield", "developer_product", "Raid Shield (10m)", "Shields base or streak for 10 minutes", 69),
     ("hero_starter_bundle", "developer_product", "Hero Starter Bundle", "Starter unit + summon currency pack", 199),
     ("summon_pack_10x", "developer_product", "10x Summon Pack", "Full 10-pull banner summon bundle", 399),
-    ("gem_crate", "developer_product", "500 Currency Crate", "Instant 500 summon currency pack", 99),
 ];
 
 const COMPETITIVE_ARENA_DRAFTS: &[(&str, &str, &str, &str, u64)] = &[
-    ("pro_battle_pass", "game_pass", "Pro Battle Pass", "Season pass track + 2x match XP", 249),
-    ("loadout_slot_plus", "game_pass", "Loadout Slot+", "Extra custom weapon loadout slots", 129),
+    ("pro_battle_pass", "game_pass", "Pro Battle Pass", "Season pass track + 2x match XP", 399),
+    ("loadout_slot_plus", "game_pass", "Loadout Slot+", "Extra custom weapon loadout slots", 199),
+    ("double_xp_pass", "game_pass", "2x Match Currency", "Permanent double arena credits per match", 249),
+    ("luck_totem", "developer_product", "Server-Wide 2x Luck Totem", "Boosts arena drop luck server-wide for 15 minutes", 79),
+    ("instant_restock", "developer_product", "Instant Armory Restock", "Immediately refreshes armory and crate stock", 99),
+    ("keep_loot_revive", "developer_product", "Keep-Loot Revive", "Instant combat revive keeping streak loot", 49),
+    ("raid_shield", "developer_product", "Raid Shield (10m)", "Protects base or bounty streak for 10 minutes", 69),
     ("season_starter_kit", "developer_product", "Season Starter Kit", "Starter skin + currency boost", 149),
-    ("xp_booster_1h", "developer_product", "XP Booster (1h)", "Double match XP for 60 minutes", 49),
-    ("crate_key", "developer_product", "Arena Crate Key", "Unlock cosmetic reward crate", 79),
 ];
 
 pub fn resolve_tier_preset(preset_id: Option<&str>) -> MonetizationTierSpec {
@@ -3561,7 +3588,7 @@ pub fn monetization_pack_luau_scripts_with_preset(
 
     let config_luau = format!(
         "--!strict\n\
--- Generated by OpenRO v1.16.0 Monetization & Retention Pack\n\
+-- Generated by OpenRO v1.55.0 High-ARPPU Monetization & Retention Pack\n\
 local MonetizationConfig = {{\n\
 \tTierPreset = {preset_lit},\n\
 \tCurrency = {curr},\n\
@@ -3569,6 +3596,18 @@ local MonetizationConfig = {{\n\
 \tStarterPackProductId = {starter_pack_id},\n\
 \tComebackThresholdHours = 48,\n\
 \tComebackMultiplier = {comeback_mult},\n\
+\tGamePasses = {{\n\
+\t\tVip = {{ Key = \"vip_pass\", PriceRobux = 399, Id = {vip_pass_id} }},\n\
+\t\tDoubleCurrency = {{ Key = \"double_cash\", PriceRobux = 249, Id = 0 }},\n\
+\t\tExtraSlots = {{ Key = \"extra_slots\", PriceRobux = 199, Id = 0 }},\n\
+\t}},\n\
+\tConsumableProducts = {{\n\
+\t\tLuckTotem = {{ Key = \"luck_totem\", PriceRobux = 79, DurationSecs = 900, Id = 0 }},\n\
+\t\tInstantRestock = {{ Key = \"instant_restock\", PriceRobux = 99, Tokens = 1, Id = 0 }},\n\
+\t\tKeepLootRevive = {{ Key = \"keep_loot_revive\", PriceRobux = 49, Tokens = 1, Id = 0 }},\n\
+\t\tRaidShield = {{ Key = \"raid_shield\", PriceRobux = 69, DurationSecs = 600, Id = 0 }},\n\
+\t\tStarterPack = {{ Key = \"starter_pack\", PriceRobux = 149, CurrencyGrant = 1000, Id = {starter_pack_id} }},\n\
+\t}},\n\
 \tDailyRewards = {{\n\
 \t\t[1] = {r1},\n\
 \t\t[2] = {r2},\n\
@@ -3594,7 +3633,7 @@ return MonetizationConfig\n",
 
     let service_luau = format!(
         "--!strict\n\
--- Server-authoritative GamePass + ProcessReceipt idempotency + PolicyService compliance.\n\
+-- Server-authoritative GamePass + ProcessReceipt idempotency + PolicyService + LiveTelemetry funnel hooks.\n\
 local DataStoreService = game:GetService(\"DataStoreService\")\n\
 local MarketplaceService = game:GetService(\"MarketplaceService\")\n\
 local Players = game:GetService(\"Players\")\n\
@@ -3606,6 +3645,36 @@ local STARTER_PACK_ID = {starter_pack_id}\n\
 local receiptStore = DataStoreService:GetDataStore(\"OpenRO_Receipts_v1\")\n\
 local passCache: {{ [number]: {{ [number]: boolean }} }} = {{}}\n\
 local policyCache: {{ [number]: boolean }} = {{}}\n\n\
+local function getTelemetry(): any\n\
+\tlocal sharedFolder = ReplicatedStorage:FindFirstChild(\"Shared\")\n\
+\tlocal mod = (if sharedFolder then sharedFolder:FindFirstChild(\"LiveTelemetry\") else nil)\n\
+\t\tor ReplicatedStorage:FindFirstChild(\"LiveTelemetry\")\n\
+\tif mod and mod:IsA(\"ModuleScript\") then\n\
+\t\treturn require(mod)\n\
+\tend\n\
+\treturn nil\n\
+end\n\n\
+local function logFunnel(player: Player?, step: string)\n\
+\tlocal tel = getTelemetry()\n\
+\tif tel and type(tel.LogFunnel) == \"function\" then\n\
+\t\ttel.LogFunnel(player, step)\n\
+\tend\n\
+end\n\n\
+local function logEconomy(player: Player?, currencyName: string, amount: number, sku: string)\n\
+\tlocal tel = getTelemetry()\n\
+\tif tel and type(tel.LogEconomy) == \"function\" then\n\
+\t\ttel.LogEconomy(player, currencyName, amount, \"monetization_purchase\", sku)\n\
+\tend\n\
+end\n\n\
+local function getConfig(): any\n\
+\tlocal sharedFolder = ReplicatedStorage:FindFirstChild(\"Shared\")\n\
+\tlocal mod = (if sharedFolder then sharedFolder:FindFirstChild(\"MonetizationConfig\") else nil)\n\
+\t\tor ReplicatedStorage:FindFirstChild(\"MonetizationConfig\")\n\
+\tif mod and mod:IsA(\"ModuleScript\") then\n\
+\t\treturn require(mod)\n\
+\tend\n\
+\treturn nil\n\
+end\n\n\
 local function ensureRemotes()\n\
 \tlocal folder = ReplicatedStorage:FindFirstChild(\"MonetizationRemotes\")\n\
 \tif not folder then\n\
@@ -3628,6 +3697,38 @@ local function grantCurrency(player: Player, amount: number)\n\
 \tif val and val:IsA(\"IntValue\") then\n\
 \t\tval.Value += amount\n\
 \tend\n\
+end\n\n\
+local function grantConsumableProduct(player: Player, productId: number): string\n\
+\tlocal cfg = getConfig()\n\
+\tlocal consumables = if cfg and type(cfg.ConsumableProducts) == \"table\" then cfg.ConsumableProducts else nil\n\
+\tlocal now = os.time()\n\
+\tif consumables then\n\
+\t\tif consumables.LuckTotem and consumables.LuckTotem.Id == productId and productId > 0 then\n\
+\t\t\tlocal dur = tonumber(consumables.LuckTotem.DurationSecs) or 900\n\
+\t\t\tlocal expires = now + dur\n\
+\t\t\tplayer:SetAttribute(\"LuckTotemExpiresAt\", expires)\n\
+\t\t\tworkspace:SetAttribute(\"ServerLuckTotemExpiresAt\", expires)\n\
+\t\t\treturn \"luck_totem\"\n\
+\t\telseif consumables.InstantRestock and consumables.InstantRestock.Id == productId and productId > 0 then\n\
+\t\t\tlocal prev = tonumber(player:GetAttribute(\"RestockTokens\")) or 0\n\
+\t\t\tplayer:SetAttribute(\"RestockTokens\", prev + 1)\n\
+\t\t\treturn \"instant_restock\"\n\
+\t\telseif consumables.KeepLootRevive and consumables.KeepLootRevive.Id == productId and productId > 0 then\n\
+\t\t\tlocal prev = tonumber(player:GetAttribute(\"KeepLootReviveTokens\")) or 0\n\
+\t\t\tplayer:SetAttribute(\"KeepLootReviveTokens\", prev + 1)\n\
+\t\t\treturn \"keep_loot_revive\"\n\
+\t\telseif consumables.RaidShield and consumables.RaidShield.Id == productId and productId > 0 then\n\
+\t\t\tlocal dur = tonumber(consumables.RaidShield.DurationSecs) or 600\n\
+\t\t\tplayer:SetAttribute(\"RaidShieldExpiresAt\", now + dur)\n\
+\t\t\treturn \"raid_shield\"\n\
+\t\tend\n\
+\tend\n\
+\tif productId == STARTER_PACK_ID and STARTER_PACK_ID > 0 then\n\
+\t\tgrantCurrency(player, 1000)\n\
+\t\treturn \"starter_pack\"\n\
+\tend\n\
+\tgrantCurrency(player, 250)\n\
+\treturn \"currency_pack\"\n\
 end\n\n\
 local function checkPaidRandomAllowed(player: Player): boolean\n\
 \tif policyCache[player.UserId] ~= nil then\n\
@@ -3661,6 +3762,8 @@ MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player: Playe
 \t\tpassCache[player.UserId] = passCache[player.UserId] or {{}}\n\
 \t\tpassCache[player.UserId][passId] = true\n\
 \t\tplayer:SetAttribute(\"OwnsVipPass\", passId == VIP_PASS_ID or player:GetAttribute(\"OwnsVipPass\") == true)\n\
+\t\tlogFunnel(player, \"GamePassUnlocked_\" .. tostring(passId))\n\
+\t\tlogEconomy(player, \"Robux\", 1, \"pass_\" .. tostring(passId))\n\
 \tend\n\
 end)\n\n\
 MarketplaceService.ProcessReceipt = function(receiptInfo)\n\
@@ -3684,11 +3787,10 @@ MarketplaceService.ProcessReceipt = function(receiptInfo)\n\
 \t\treturn Enum.ProductPurchaseDecision.NotProcessedYet\n\
 \tend\n\
 \tif not alreadyGranted then\n\
-\t\tif receiptInfo.ProductId == STARTER_PACK_ID then\n\
-\t\t\tgrantCurrency(player, 1000)\n\
-\t\telse\n\
-\t\t\tgrantCurrency(player, 250)\n\
-\t\tend\n\
+\t\tlocal sku = grantConsumableProduct(player, receiptInfo.ProductId)\n\
+\t\tlocal spent = tonumber(receiptInfo.CurrencySpent) or 0\n\
+\t\tlogFunnel(player, \"PurchaseGranted_\" .. sku)\n\
+\t\tlogEconomy(player, \"Robux\", spent, sku)\n\
 \tend\n\
 \treturn Enum.ProductPurchaseDecision.PurchaseGranted\n\
 end\n\n\
@@ -3702,12 +3804,14 @@ promptRemote.OnServerEvent:Connect(function(player: Player, kind: unknown, targe
 \tend\n\
 \tif kind == \"pass\" then\n\
 \t\tif not playerOwnsPass(player, idNum) then\n\
+\t\t\tlogFunnel(player, \"PromptGamePass_\" .. tostring(idNum))\n\
 \t\t\tpcall(function()\n\
 \t\t\t\tMarketplaceService:PromptGamePassPurchase(player, idNum)\n\
 \t\t\tend)\n\
 \t\tend\n\
 \telseif kind == \"product\" then\n\
 \t\tlocal _ = checkPaidRandomAllowed(player)\n\
+\t\tlogFunnel(player, \"PromptProduct_\" .. tostring(idNum))\n\
 \t\tpcall(function()\n\
 \t\t\tMarketplaceService:PromptProductPurchase(player, idNum)\n\
 \t\tend)\n\
@@ -3716,6 +3820,7 @@ end)\n\n\
 Players.PlayerAdded:Connect(function(player: Player)\n\
 \tplayer:SetAttribute(\"OwnsVipPass\", playerOwnsPass(player, VIP_PASS_ID))\n\
 \tplayer:SetAttribute(\"PaidRandomAllowed\", checkPaidRandomAllowed(player))\n\
+\tlogFunnel(player, \"MonetizationPlayerReady\")\n\
 end)\n\n\
 Players.PlayerRemoving:Connect(function(player: Player)\n\
 \tpassCache[player.UserId] = nil\n\
@@ -3729,7 +3834,7 @@ end)\n",
 
     let retention_luau = format!(
         "--!strict\n\
--- Daily login streak + 48h comeback bonus + escalating retention curve with DataStore persistence.\n\
+-- Daily login streak + 48h comeback bonus + escalating retention curve with DataStore & LiveTelemetry hooks.\n\
 local DataStoreService = game:GetService(\"DataStoreService\")\n\
 local Players = game:GetService(\"Players\")\n\
 local ReplicatedStorage = game:GetService(\"ReplicatedStorage\")\n\n\
@@ -3745,6 +3850,17 @@ folder.Parent = ReplicatedStorage\n\n\
 local claimFn = Instance.new(\"RemoteFunction\")\n\
 claimFn.Name = \"ClaimDailyReward\"\n\
 claimFn.Parent = folder\n\n\
+local function logRetentionFunnel(player: Player, step: string)\n\
+\tlocal sharedFolder = ReplicatedStorage:FindFirstChild(\"Shared\")\n\
+\tlocal mod = (if sharedFolder then sharedFolder:FindFirstChild(\"LiveTelemetry\") else nil)\n\
+\t\tor ReplicatedStorage:FindFirstChild(\"LiveTelemetry\")\n\
+\tif mod and mod:IsA(\"ModuleScript\") then\n\
+\t\tlocal tel: any = require(mod)\n\
+\t\tif tel and type(tel.LogFunnel) == \"function\" then\n\
+\t\t\ttel.LogFunnel(player, step)\n\
+\t\tend\n\
+\tend\n\
+end\n\n\
 local function award(player: Player, amount: number)\n\
 \tlocal stats = player:FindFirstChild(\"leaderstats\")\n\
 \tlocal val = stats and stats:FindFirstChild(CURRENCY)\n\
@@ -3780,6 +3896,7 @@ claimFn.OnServerInvoke = function(player: Player)\n\
 \t\taward(player, granted)\n\
 \t\tplayer:SetAttribute(\"DailyStreak\", streakOut)\n\
 \t\tplayer:SetAttribute(\"ComebackBonusActive\", comebackBonus)\n\
+\t\tlogRetentionFunnel(player, \"DailyRewardClaimed_Day\" .. tostring(streakOut))\n\
 \t\treturn {{ claimed = true, reward = granted, streak = streakOut, comebackBonus = comebackBonus }}\n\
 \tend\n\
 \treturn {{ claimed = false, reward = 0, streak = streakOut, comebackBonus = false }}\n\
@@ -4022,6 +4139,9 @@ local Shared = ReplicatedStorage:FindFirstChild(\"Shared\")\n\
 local ProductIdsModule = if Shared then Shared:FindFirstChild(\"ProductIds\") else nil\n\
 local ProductIds = if ProductIdsModule and ProductIdsModule:IsA(\"ModuleScript\") then require(ProductIdsModule) else {{ byKey = {{}}, gamePasses = {{}}, developerProducts = {{}} }}\n\
 \n\
+local TelemetryModule = if Shared then Shared:FindFirstChild(\"LiveTelemetry\") else nil\n\
+local LiveTelemetry: any = if TelemetryModule and TelemetryModule:IsA(\"ModuleScript\") then require(TelemetryModule) else nil\n\
+\n\
 local remotesFolder = ReplicatedStorage:FindFirstChild(\"MonetizationRemotes\")\n\
 if not remotesFolder then\n\
 \tlocal f = Instance.new(\"Folder\")\n\
@@ -4093,10 +4213,16 @@ if promptEvent:IsA(\"RemoteEvent\") then\n\
 \t\t\treturn\n\
 \t\tend\n\
 \t\tif GAME_PASS_KEYS[rawKey] then\n\
+\t\t\tif LiveTelemetry and type(LiveTelemetry.LogFunnel) == \"function\" then\n\
+\t\t\t\tLiveTelemetry.LogFunnel(player, \"ShopPrompt_\" .. rawKey)\n\
+\t\t\tend\n\
 \t\t\tpcall(function()\n\
 \t\t\t\tMarketplaceService:PromptGamePassPurchase(player, idNum)\n\
 \t\t\tend)\n\
 \t\telseif DEV_PRODUCT_GRANTS[rawKey] ~= nil then\n\
+\t\t\tif LiveTelemetry and type(LiveTelemetry.LogFunnel) == \"function\" then\n\
+\t\t\t\tLiveTelemetry.LogFunnel(player, \"ShopPrompt_\" .. rawKey)\n\
+\t\t\tend\n\
 \t\t\tpcall(function()\n\
 \t\t\t\tMarketplaceService:PromptProductPurchase(player, idNum)\n\
 \t\t\tend)\n\
@@ -5871,6 +5997,31 @@ mod tests {
             "Open Cloud key leaked in output: {serialized}"
         );
 
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn assets_authorise_accepts_singular_path_and_monetization_pack_includes_consumables() {
+        let root = std::env::temp_dir().join(format!("openro-oc-ux-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("openro.project.json"), "{}").unwrap();
+
+        let res = assets_authorise(&root, &json!({ "path": "art/ui/clothes/**" })).unwrap();
+        assert_eq!(res["ok"], json!(true));
+        assert_eq!(res["authorised"], json!(["art/ui/clothes/**"]));
+
+        let pack = monetization_pack_luau_scripts_with_preset(Some("anime_gacha_rpg"), "Gems", 101, 202, 150);
+        assert_eq!(pack.len(), 3);
+        let cfg = &pack[0].3;
+        assert!(cfg.contains("LuckTotem") && cfg.contains("InstantRestock"));
+        assert!(cfg.contains("KeepLootRevive") && cfg.contains("RaidShield"));
+        let svc = &pack[1].3;
+        assert!(svc.contains("ProcessReceipt") && svc.contains("LiveTelemetry"));
+        for (place_path, _rel, _cls, src) in &pack {
+            let rep = crate::luau_check::analyze_script(place_path, src);
+            assert!(rep.is_ok() && rep.warning_count() == 0, "{place_path}: {:?}", rep.diagnostics);
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 }

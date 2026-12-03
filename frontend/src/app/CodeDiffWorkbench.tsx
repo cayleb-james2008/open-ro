@@ -6,7 +6,6 @@ import {
   Check,
   CheckSquare,
   Compass,
-  Copy,
   FileCode,
   FileDiff,
   ListTree,
@@ -20,6 +19,7 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { CopyButton } from "@/components/arc/copy-button";
 import { Input } from "@/components/ui/input";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
 import { Textarea } from "@/components/ui/textarea";
@@ -646,16 +646,6 @@ export const CodeDiffWorkbench = memo(function CodeDiffWorkbench({
     }
   };
 
-  const handleCopy = async () => {
-    if (!draft) return;
-    try {
-      await navigator.clipboard.writeText(draft);
-      toast.success(`Copied ${currentPath ? shortName(currentPath) : "Luau"} to clipboard`);
-    } catch {
-      toast.error("Could not copy Luau source.");
-    }
-  };
-
   const handleAcceptProposal = async () => {
     if (!activeProposal || applying) return;
     const selected = [...checkedPaths];
@@ -890,16 +880,12 @@ export const CodeDiffWorkbench = memo(function CodeDiffWorkbench({
                 <AtSign className="size-3" strokeWidth={1.5} aria-hidden />
                 Context
               </Button>
-              <Button
-                variant="outline"
-                size="xs"
-                aria-label="Copy Luau source"
-                onClick={() => void handleCopy()}
-                className="bg-surface max-md:min-h-11"
-              >
-                <Copy className="size-3" strokeWidth={1.5} aria-hidden />
-                Copy
-              </Button>
+              <CopyButton
+                value={draft}
+                label="Copy"
+                disabled={!draft}
+                onCopied={() => toast.success(`Copied ${currentPath ? shortName(currentPath) : "Luau"} to clipboard`)}
+              />
               <Button
                 variant={dirty ? "default" : "outline"}
                 size="xs"

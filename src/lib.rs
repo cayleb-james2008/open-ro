@@ -3,6 +3,7 @@
 pub mod agent;
 pub mod art_knowledge;
 pub mod asset_forge;
+pub mod asset_library;
 pub mod assets;
 pub mod audio_library;
 pub mod audio_synth;

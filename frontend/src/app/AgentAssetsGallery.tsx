@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Box, Check, Image as ImageIcon, Music, RefreshCw, RotateCcw, X } from "lucide-react";
+import { Box, Check, FolderSearch, Image as ImageIcon, Music, RefreshCw, RotateCcw, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Pill } from "@/components/kibo-ui/pill";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
+import { IllosMonitoring } from "@/components/illos/monitoring";
+import { FreeAssetLibrary, type LibraryItem } from "./FreeAssetLibrary";
+import { AssetCreateStudio } from "./AssetCreateStudio";
 import { call, prettyBytes, projUrl, type AssetFile } from "./ship/api";
 
+type GalleryMode = "yours" | "library" | "create";
 type GalleryFilter = "all" | "art" | "3d" | "audio";
 
 function isImagePath(p: string): boolean {
@@ -48,8 +52,11 @@ export function AgentAssetsGallery({
 }) {
   const [files, setFiles] = useState<AssetFile[] | null>(null);
   const [error, setError] = useState("");
+  const [mode, setMode] = useState<GalleryMode>("yours");
   const [filter, setFilter] = useState<GalleryFilter>("all");
   const [busyPath, setBusyPath] = useState<string | null>(null);
+  const [indexing, setIndexing] = useState(false);
+  const [localMeta, setLocalMeta] = useState<Record<string, LibraryItem>>({});
   const [brokenImgs, setBrokenImgs] = useState<Record<string, boolean>>({});
 
   const load = useCallback(async () => {
@@ -108,6 +115,29 @@ export function AgentAssetsGallery({
     }
   };
 
+  const indexLocal = async () => {
+    if (!projectId || indexing) return;
+    setIndexing(true);
+    try {
+      const r = await call<{ count?: number; items?: LibraryItem[] }>(
+        projUrl(projectId, "/library/index-local"),
+        {},
+      );
+      if (!r.ok) {
+        toast.error(r.error || "Could not index local project assets.");
+        return;
+      }
+      const next: Record<string, LibraryItem> = {};
+      for (const item of Array.isArray(r.items) ? r.items : []) {
+        if (item.path) next[item.path] = item;
+      }
+      setLocalMeta(next);
+      toast.success(`Indexed ${r.count ?? Object.keys(next).length} local project assets.`);
+    } finally {
+      setIndexing(false);
+    }
+  };
+
   return (
     <div data-assets-gallery className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-1">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-hairline bg-surface px-3 py-2.5">
@@ -120,6 +150,18 @@ export function AgentAssetsGallery({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            loading={indexing}
+            disabled={!projectId}
+            onClick={() => void indexLocal()}
+            className="gap-1 bg-surface max-md:min-h-11"
+          >
+            <FolderSearch className="size-3.5" strokeWidth={1.5} aria-hidden />
+            <span>Index local</span>
+          </Button>
           <Button
             type="button"
             variant="outline"
@@ -144,7 +186,41 @@ export function AgentAssetsGallery({
         </div>
       </div>
 
-      <SegmentedControl aria-label="Filter asset gallery" size="sm" className="w-fit flex-none">
+      <SegmentedControl aria-label="Asset workspace mode" size="sm" className="w-fit flex-none">
+        {(
+          [
+            ["yours", `Your Assets (${list.length})`],
+            ["library", "Free Library"],
+            ["create", "Create"],
+          ] as const
+        ).map(([id, label]) => (
+          <SegmentedControlItem
+            key={id}
+            data-checked={mode === id ? "" : undefined}
+            aria-pressed={mode === id}
+            onClick={() => setMode(id)}
+            className="text-xs max-md:!h-11"
+          >
+            {label}
+          </SegmentedControlItem>
+        ))}
+      </SegmentedControl>
+
+      {mode === "library" ? (
+        <FreeAssetLibrary
+          projectId={projectId}
+          onImported={() => void load()}
+          onAskSwarm={onAskSwarm}
+        />
+      ) : mode === "create" ? (
+        <AssetCreateStudio
+          projectId={projectId}
+          onCreated={() => void load()}
+          onAskSwarm={onAskSwarm}
+        />
+      ) : (
+        <>
+          <SegmentedControl aria-label="Filter asset gallery" size="sm" className="w-fit flex-none">
         {(
           [
             ["all", `All (${list.length})`],
@@ -177,6 +253,7 @@ export function AgentAssetsGallery({
         </div>
       ) : files !== null && shown.length === 0 ? (
         <div className="flex flex-col items-center gap-2 rounded-card border border-hairline bg-board/50 px-4 py-6 text-center">
+          <IllosMonitoring className="mx-auto w-44 max-w-full" />
           <p className="text-sm text-ink-2">No assets in this view yet.</p>
           <Button
             type="button"
@@ -190,7 +267,7 @@ export function AgentAssetsGallery({
         </div>
       ) : (
         <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2" aria-label="Project assets">
-          {shown.map((f) => {
+          {shown.map((f, idx) => {
             const kind = assetKind(f);
             const status = assetStatus(f);
             const showThumb = isImagePath(f.path) && !brokenImgs[f.path] && Boolean(projectId);
@@ -207,7 +284,7 @@ export function AgentAssetsGallery({
                       <img
                         src={projUrl(projectId, `/preview?path=${encodeURIComponent(f.path)}`)}
                         alt={f.path}
-                        loading="lazy"
+                        loading={idx === 0 ? undefined : "lazy"}
                         onError={() => setBrokenImgs((prev) => ({ ...prev, [f.path]: true }))}
                         className="h-full w-full object-contain"
                       />
@@ -227,7 +304,15 @@ export function AgentAssetsGallery({
                     <p className="mt-1 truncate font-mono text-xs text-ink" title={f.path}>
                       {f.path}
                     </p>
-                    <p className="mt-0.5 text-xs text-ink-3">{kind}</p>
+                    <p className="mt-0.5 text-xs text-ink-3">
+                      {kind}
+                      {localMeta[f.path]?.stud_bounds && localMeta[f.path]!.stud_bounds!.length === 3
+                        ? ` · ${localMeta[f.path]!.stud_bounds![0]}×${localMeta[f.path]!.stud_bounds![1]}×${localMeta[f.path]!.stud_bounds![2]} st`
+                        : ""}
+                      {typeof localMeta[f.path]?.triangles === "number" && (localMeta[f.path]!.triangles ?? 0) > 0
+                        ? ` · ${localMeta[f.path]!.triangles} tris`
+                        : ""}
+                    </p>
                   </div>
                 </div>
 
@@ -273,6 +358,8 @@ export function AgentAssetsGallery({
             );
           })}
         </ul>
+      )}
+        </>
       )}
     </div>
   );

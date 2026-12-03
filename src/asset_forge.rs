@@ -988,8 +988,8 @@ pub fn isolate_hero_input(sheet_png: &[u8], canvas: u32) -> Result<HeroInput, St
     // Sample the four corners of the chosen cell; a sheet has a flat mid-grey
     // field, an isolated hero may have true alpha.
     let corners = [
-        rgba[0 * w as usize + 0],
-        rgba[0 * w as usize + (cell_w - 1) as usize],
+        rgba[0],
+        rgba[(cell_w - 1) as usize],
         rgba[(h - 1) as usize * w as usize],
         rgba[(h - 1) as usize * w as usize + (cell_w - 1) as usize],
     ];

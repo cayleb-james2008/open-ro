@@ -756,6 +756,7 @@ fn include_str_companion_lua() -> &'static str {
 
 local HttpService = game:GetService("HttpService")
 local ChangeHistoryService = game:GetService("ChangeHistoryService")
+local InsertService = game:GetService("InsertService")
 local Selection = game:GetService("Selection")
 local LogService = game:GetService("LogService")
 local RunService = game:GetService("RunService")
@@ -1475,6 +1476,72 @@ local function handleCommand(tool: string, args: { [string]: any }): (boolean, a
 			return false, nil, "Luau runtime error: " .. tostring(res)
 		end
 		return true, { ok = true, output = tostring(res or "") }, nil
+	elseif tool == "insert_creator_store_model" then
+		local assetId = tonumber(args.asset_id)
+		if not assetId or assetId <= 0 or math.floor(assetId) ~= assetId then
+			return false, nil, "invalid asset_id for Creator Store import"
+		end
+		local parentPath = tostring(args.parent or "Workspace")
+		local parentInst = resolvePath(parentPath, true)
+		if not parentInst then
+			return false, nil, "parent not found: " .. parentPath
+		end
+		local stripScripts = args.strip_scripts ~= false
+		local loaded: Instance? = nil
+		local okLoad, resLoad = pcall(function()
+			return InsertService:LoadAsset(assetId)
+		end)
+		if okLoad and resLoad then
+			loaded = resLoad
+		else
+			local okObj, objs = pcall(function()
+				return game:GetObjects("rbxassetid://" .. tostring(assetId))
+			end)
+			if okObj and type(objs) == "table" and objs[1] then
+				loaded = objs[1]
+			end
+		end
+		if not loaded then
+			return false, nil, "failed to load rbxassetid://" .. tostring(assetId)
+		end
+		local strippedScripts = 0
+		local refusedSuspicious = 0
+		local partCount = 0
+		local meshCount = 0
+		local descendants = loaded:GetDescendants()
+		for _, desc in ipairs(descendants) do
+			if desc:IsA("LuaSourceContainer") then
+				if stripScripts then
+					strippedScripts += 1
+					desc:Destroy()
+				end
+			elseif desc:IsA("StringValue") then
+				local val = string.lower(desc.Value)
+				if string.find(val, "getfenv", 1, true) or string.find(val, "loadstring", 1, true) then
+					refusedSuspicious += 1
+					desc:Destroy()
+				end
+			elseif desc:IsA("MeshPart") or desc:IsA("SpecialMesh") or desc:IsA("UnionOperation") then
+				meshCount += 1
+				partCount += 1
+			elseif desc:IsA("BasePart") then
+				partCount += 1
+			end
+		end
+		loaded.Name = "CreatorStore_" .. tostring(assetId)
+		loaded.Parent = parentInst
+		pcall(function()
+			ChangeHistoryService:SetWaypoint("OpenRO Creator Store import")
+		end)
+		return true, {
+			ok = true,
+			asset_id = assetId,
+			path = parentPath .. "." .. loaded.Name,
+			part_count = partCount,
+			mesh_count = meshCount,
+			stripped_scripts = strippedScripts,
+			refused_suspicious = refusedSuspicious,
+		}, nil
 	end
 	return false, nil, "unsupported plugin command: " .. tool
 end
@@ -1712,5 +1779,14 @@ mod tests {
         }
         assert!(lua.contains("anyInst.CFrame = CFrame.new("));
         assert!(lua.contains("anyTarget.Source = source"));
+    }
+
+    #[test]
+    fn companion_plugin_includes_safe_creator_store_importer() {
+        let lua = render_companion_lua(18837, "abcdef0123456789abcdef0123456789");
+        assert!(lua.contains("insert_creator_store_model"));
+        assert!(lua.contains("InsertService:LoadAsset"));
+        assert!(lua.contains("LuaSourceContainer"));
+        assert!(lua.contains("OpenRO Creator Store import"));
     }
 }

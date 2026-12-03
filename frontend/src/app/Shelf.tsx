@@ -23,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { CopyButton } from "@/components/arc/copy-button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { SlidingNumber } from "@/components/ui/sliding-number";
 import { Pill, PillIndicator, PillStatus } from "@/components/kibo-ui/pill";
@@ -988,18 +989,14 @@ export const LeftExplorerTree = memo(function LeftExplorerTree({
                     Ask AI
                   </Button>
                 )}
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label={`Copy path ${activeEntry.path}`}
-                  onClick={() => {
-                    void navigator.clipboard?.writeText(activeEntry.path);
-                    toast.success("Copied path");
-                  }}
-                  className="ms-auto size-7 text-ink-2 hover:text-ink max-md:size-11"
-                >
-                  <Copy className="size-3.5" strokeWidth={1.5} aria-hidden />
-                </Button>
+                <CopyButton
+                  iconOnly
+                  variant="plain"
+                  className="ms-auto"
+                  value={activeEntry.path}
+                  label={`Copy path ${activeEntry.path}`}
+                  onCopied={() => toast.success("Copied path")}
+                />
               </div>
             </>
           ) : (

@@ -74,6 +74,11 @@ pub fn route(
         ("POST", ["telemetry", "sync"]) => Some(telemetry_sync(ctx, root, body).map(ok_json)),
         ("GET", ["telemetry", "summary"]) => Some(telemetry_summary(root, query).map(ok_json)),
         ("GET", ["errors"]) => Some(liveops_errors(root, query).map(ok_json)),
+        ("GET", ["analytics"]) => Some(analytics_get(ctx, root, query).map(ok_json)),
+        ("GET", ["thumbnails"]) => Some(thumbnails_get(root).map(ok_json)),
+        ("POST", ["thumbnails", "queue"]) => Some(thumbnails_queue(root, body).map(ok_json)),
+        ("POST", ["thumbnails", "config"]) => Some(thumbnails_config(root, body).map(ok_json)),
+        ("POST", ["thumbnails", "evaluate"]) => Some(thumbnails_evaluate(ctx, root, body).map(ok_json)),
         _ => None,
     }
 }
@@ -1160,13 +1165,26 @@ fn normalize_telemetry_event(
                 String::new()
             }
         });
-    if !matches!(raw_kind.as_str(), "onboarding" | "funnel" | "economy" | "custom" | "error") {
+    if !matches!(
+        raw_kind.as_str(),
+        "onboarding" | "funnel" | "economy" | "custom" | "error" | "session_end"
+    ) {
         return bad(format!(
-            "{prefix}kind must be one of: onboarding, funnel, economy, custom, error."
+            "{prefix}kind must be one of: onboarding, funnel, economy, custom, error, session_end."
         ));
     }
     let user_id = normalize_optional_user_id(obj.get("user_id"), raw_kind == "error")?;
     let step = opt_clean_str(obj, "step", 128)?;
+    let zone = opt_clean_str(obj, "zone", 64)?;
+    let tutorial_step = opt_clean_str(obj, "tutorial_step", 64)?;
+    let session_secs = match obj.get("session_secs") {
+        None | Some(Value::Null) => None,
+        Some(v) => match v.as_f64() {
+            Some(n) if n.is_finite() && n >= 0.0 => Some(n),
+            _ => return bad(format!("{prefix}session_secs must be a non-negative finite number.")),
+        },
+    };
+    let first_session = obj.get("first_session").and_then(Value::as_bool);
     let currency = opt_clean_str(obj, "currency", 64)?;
     let amount = match obj.get("amount") {
         None | Some(Value::Null) => None,
@@ -1202,6 +1220,18 @@ fn normalize_telemetry_event(
     out.insert("user_id".to_string(), json!(user_id));
     if let Some(s) = step {
         out.insert("step".to_string(), json!(s));
+    }
+    if let Some(z) = zone {
+        out.insert("zone".to_string(), json!(z));
+    }
+    if let Some(ts_step) = tutorial_step {
+        out.insert("tutorial_step".to_string(), json!(ts_step));
+    }
+    if let Some(ss) = session_secs {
+        out.insert("session_secs".to_string(), json!(ss));
+    }
+    if let Some(fs_flag) = first_session {
+        out.insert("first_session".to_string(), json!(fs_flag));
     }
     if let Some(c) = currency {
         out.insert("currency".to_string(), json!(c));
@@ -1532,12 +1562,17 @@ pub fn generate_live_telemetry_luau() -> String {
     "--!strict
 -- Generated deterministically by OpenRO Live-Ops Telemetry Codegen. Do not edit by hand.
 
+local Players = game:GetService(\"Players\")
 local RunService = game:GetService(\"RunService\")
 
 export type TelemetryEvent = {
 	kind: string,
 	user_id: string,
 	step: string?,
+	zone: string?,
+	tutorial_step: string?,
+	session_secs: number?,
+	first_session: boolean?,
 	currency: string?,
 	amount: number?,
 	flow_type: string?,
@@ -1552,6 +1587,11 @@ local MAX_RING_BUFFER = 200
 local buffer: { TelemetryEvent } = {}
 local droppedCount = 0
 local errorHooked = false
+local sessionHooked = false
+local playerJoinAt: { [number]: number } = {}
+local playerZone: { [number]: string } = {}
+local playerTutorialStep: { [number]: string } = {}
+local playerReturning: { [number]: boolean } = {}
 
 local LiveTelemetry = {}
 LiveTelemetry.MAX_BUFFER_SIZE = MAX_RING_BUFFER
@@ -1680,6 +1720,64 @@ function LiveTelemetry.HookScriptErrors()
 	end)
 end
 
+function LiveTelemetry.SetPlayerZone(player: Player, zone: string)
+	if typeof(player) == \"Instance\" and player:IsA(\"Player\") and type(zone) == \"string\" and #zone > 0 then
+		playerZone[player.UserId] = string.sub(zone, 1, 64)
+	end
+end
+
+function LiveTelemetry.SetTutorialStep(player: Player, step: string)
+	if typeof(player) == \"Instance\" and player:IsA(\"Player\") and type(step) == \"string\" and #step > 0 then
+		playerTutorialStep[player.UserId] = string.sub(step, 1, 64)
+	end
+end
+
+function LiveTelemetry.MarkReturningPlayer(player: Player)
+	if typeof(player) == \"Instance\" and player:IsA(\"Player\") then
+		playerReturning[player.UserId] = true
+	end
+end
+
+function LiveTelemetry.HookSessionDropoff()
+	if sessionHooked or not RunService:IsServer() then
+		return
+	end
+	sessionHooked = true
+	for _, p in ipairs(Players:GetPlayers()) do
+		playerJoinAt[p.UserId] = os.clock()
+		if playerZone[p.UserId] == nil then
+			playerZone[p.UserId] = \"Just spawned\"
+		end
+	end
+	Players.PlayerAdded:Connect(function(player: Player)
+		playerJoinAt[player.UserId] = os.clock()
+		if playerZone[player.UserId] == nil then
+			playerZone[player.UserId] = \"Just spawned\"
+		end
+	end)
+	Players.PlayerRemoving:Connect(function(player: Player)
+		local uid = player.UserId
+		local joined = playerJoinAt[uid]
+		local elapsed = if joined ~= nil then math.max(0, os.clock() - joined) else 0
+		local zone = playerZone[uid] or \"Just spawned\"
+		local tutStep = playerTutorialStep[uid] or \"step: spawn\"
+		local isFirst = playerReturning[uid] ~= true
+		pushEvent({
+			kind = \"session_end\",
+			user_id = tostring(uid),
+			zone = zone,
+			tutorial_step = tutStep,
+			session_secs = math.floor(elapsed * 10 + 0.5) / 10,
+			first_session = isFirst,
+			ts = nowIso(),
+		})
+		playerJoinAt[uid] = nil
+		playerZone[uid] = nil
+		playerTutorialStep[uid] = nil
+		playerReturning[uid] = nil
+	end)
+end
+
 function LiveTelemetry.PeekCount(): number
 	return #buffer
 end
@@ -1734,6 +1832,7 @@ end
 
 local LiveTelemetry = require(telemetryModule) :: any
 LiveTelemetry.HookScriptErrors()
+LiveTelemetry.HookSessionDropoff()
 
 local flushing = false
 
@@ -1819,6 +1918,7 @@ end
 
 local LiveTelemetry = require(telemetryModule) :: any
 LiveTelemetry.HookScriptErrors()
+LiveTelemetry.HookSessionDropoff()
 
 local telemetryStore = DataStoreService:GetDataStore(STORE_NAME)
 local flushing = false
@@ -2773,6 +2873,14 @@ fn compute_telemetry_summary_from_events(
         }));
     }
 
+    let where_players_leave = compute_where_players_leave(events, &funnel_steps, dau_sample);
+    let brought_to_attention = compute_brought_to_attention(
+        &where_players_leave,
+        &funnel_steps,
+        error_count,
+        None,
+    );
+
     json!({
         "ok": true,
         "source": filter.as_str(),
@@ -2785,7 +2893,780 @@ fn compute_telemetry_summary_from_events(
         "top_sinks": top_sinks,
         "sync_state": sync_state,
         "alerts": alerts,
+        "where_players_leave": where_players_leave,
+        "brought_to_attention": brought_to_attention,
     })
+}
+
+fn sorted_count_pct_rows(map: HashMap<String, usize>, total: usize, key_name: &str) -> Vec<Value> {
+    let mut rows: Vec<(String, usize)> = map.into_iter().collect();
+    rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    rows.into_iter()
+        .take(12)
+        .map(|(k, count)| {
+            let pct = if total > 0 {
+                round1((count as f64 / total as f64) * 100.0)
+            } else {
+                0.0
+            };
+            json!({
+                key_name: k,
+                "count": count,
+                "pct": pct,
+            })
+        })
+        .collect()
+}
+
+fn compute_where_players_leave(
+    events: &[Value],
+    funnel_steps: &[Value],
+    dau_sample: usize,
+) -> Value {
+    let mut first_zone_counts: HashMap<String, usize> = HashMap::new();
+    let mut all_zone_counts: HashMap<String, usize> = HashMap::new();
+    let mut tut_counts: HashMap<String, usize> = HashMap::new();
+    let mut first_secs: Vec<f64> = Vec::new();
+    let mut first_session_total = 0usize;
+    let mut all_session_total = 0usize;
+
+    let bucket_labels = [
+        "0-1 min",
+        "1-3 min",
+        "3-5 min",
+        "5-10 min",
+        "10-20 min",
+        "20-40 min",
+        "40 min+",
+    ];
+    let mut bucket_counts = [0usize; 7];
+
+    for ev in events {
+        if ev.get("kind").and_then(Value::as_str) != Some("session_end") {
+            continue;
+        }
+        all_session_total += 1;
+        let zone = ev
+            .get("zone")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("Just spawned")
+            .to_string();
+        let tut = ev
+            .get("tutorial_step")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("step: spawn")
+            .to_string();
+        let is_first = ev.get("first_session").and_then(Value::as_bool).unwrap_or(true);
+        let secs = ev
+            .get("session_secs")
+            .and_then(Value::as_f64)
+            .filter(|v| v.is_finite() && *v >= 0.0)
+            .unwrap_or(0.0);
+
+        *all_zone_counts.entry(zone.clone()).or_insert(0) += 1;
+        *tut_counts.entry(tut).or_insert(0) += 1;
+
+        if is_first {
+            first_session_total += 1;
+            *first_zone_counts.entry(zone).or_insert(0) += 1;
+            first_secs.push(secs);
+            let mins = secs / 60.0;
+            let b_idx = if mins < 1.0 {
+                0
+            } else if mins < 3.0 {
+                1
+            } else if mins < 5.0 {
+                2
+            } else if mins < 10.0 {
+                3
+            } else if mins < 20.0 {
+                4
+            } else if mins < 40.0 {
+                5
+            } else {
+                6
+            };
+            bucket_counts[b_idx] += 1;
+        }
+    }
+
+    first_secs.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let median_first_session_mins = if first_secs.is_empty() {
+        0.0
+    } else {
+        let mid = first_secs.len() / 2;
+        let med_s = if first_secs.len() % 2 == 1 {
+            first_secs[mid]
+        } else {
+            (first_secs[mid - 1] + first_secs[mid]) * 0.5
+        };
+        round1(med_s / 60.0)
+    };
+
+    let sample_sessions = if first_session_total > 0 {
+        first_session_total
+    } else {
+        dau_sample
+    };
+    let early_read = sample_sessions < 500;
+
+    let mut first_session_by_zone = sorted_count_pct_rows(first_zone_counts, first_session_total, "zone");
+    let all_sessions_by_zone = sorted_count_pct_rows(all_zone_counts, all_session_total, "zone");
+    let mut by_tutorial_step = sorted_count_pct_rows(tut_counts, all_session_total, "step");
+
+    // Fallback to onboarding/funnel steps when no session_end events have arrived yet.
+    if by_tutorial_step.is_empty() && !funnel_steps.is_empty() {
+        for f in funnel_steps.iter().take(10) {
+            by_tutorial_step.push(json!({
+                "step": f["step"],
+                "count": f["users"],
+                "pct": f["drop_off_pct"],
+            }));
+        }
+        if first_session_by_zone.is_empty() {
+            if let Some(first_f) = funnel_steps.first() {
+                first_session_by_zone.push(json!({
+                    "zone": first_f["step"],
+                    "count": first_f["users"],
+                    "pct": 100.0,
+                }));
+            }
+        }
+    }
+
+    let session_length_buckets: Vec<Value> = bucket_labels
+        .iter()
+        .enumerate()
+        .map(|(i, label)| {
+            let count = bucket_counts[i];
+            let pct = if first_session_total > 0 {
+                round1((count as f64 / first_session_total as f64) * 100.0)
+            } else {
+                0.0
+            };
+            json!({
+                "label": label,
+                "count": count,
+                "pct": pct,
+            })
+        })
+        .collect();
+
+    json!({
+        "sample_sessions": sample_sessions,
+        "all_session_count": all_session_total,
+        "early_read": early_read,
+        "median_first_session_mins": median_first_session_mins,
+        "first_session_by_zone": first_session_by_zone,
+        "all_sessions_by_zone": all_sessions_by_zone,
+        "by_tutorial_step": by_tutorial_step,
+        "session_length_buckets": session_length_buckets,
+    })
+}
+
+fn compute_brought_to_attention(
+    where_leave: &Value,
+    funnel_steps: &[Value],
+    error_count: usize,
+    recommendation_ctr_pct: Option<f64>,
+) -> Vec<Value> {
+    let mut out = Vec::new();
+    if let Some(zones) = where_leave.get("first_session_by_zone").and_then(Value::as_array) {
+        if let Some(spawn) = zones.iter().find(|z| {
+            z.get("zone")
+                .and_then(Value::as_str)
+                .is_some_and(|s| s.eq_ignore_ascii_case("just spawned"))
+        }) {
+            let pct = spawn.get("pct").and_then(Value::as_f64).unwrap_or(0.0);
+            if pct >= 35.0 {
+                out.push(json!({
+                    "id": "spawn_dropoff",
+                    "severity": "high",
+                    "title": format!("Start here — {pct:.0}% of new players leave right after spawning"),
+                    "detail": format!("{pct:.1}% of first-session exits happen in 'Just spawned' before reaching the first core loop."),
+                    "likely_causes": [
+                        "First objective or glowing path isn't visible within 3 seconds of spawn",
+                        "Spawn tutorial blocks movement or takes too many clicks",
+                    ],
+                    "suggested_fix": "Place the first interactive loop prop within 12 studs of SpawnLocation with a clear arrow beam and instant reward.",
+                    "swarm_prompt": format!("Fix early spawn drop-off ({pct:.1}% leaving at Just spawned): streamline onboarding in first 15s and guide players right into the core loop."),
+                }));
+            }
+        }
+    }
+
+    if let Some(tut) = where_leave.get("by_tutorial_step").and_then(Value::as_array) {
+        if let Some(top_step) = tut.first() {
+            let pct = top_step.get("pct").and_then(Value::as_f64).unwrap_or(0.0);
+            let step_name = top_step.get("step").and_then(Value::as_str).unwrap_or("tutorial");
+            if pct >= 25.0 {
+                out.push(json!({
+                    "id": "tutorial_step_bottleneck",
+                    "severity": "warning",
+                    "title": format!("{pct:.0}% of exits stall at '{step_name}'"),
+                    "detail": format!("Highest tutorial exit share occurs at '{step_name}'."),
+                    "likely_causes": [
+                        "Target prompt or UI button isn't obvious on mobile/desktop",
+                        "Step requires too many repetitions before payoff",
+                    ],
+                    "suggested_fix": format!("Shorten '{step_name}' and highlight the target with a floating indicator."),
+                    "swarm_prompt": format!("Fix tutorial bottleneck at '{step_name}' where {pct:.1}% of new players leave."),
+                }));
+            }
+        }
+    }
+
+    for fs in funnel_steps {
+        let drop = fs.get("drop_off_pct").and_then(Value::as_f64).unwrap_or(0.0);
+        let step = fs.get("step").and_then(Value::as_str).unwrap_or("step");
+        if drop >= 50.0 {
+            out.push(json!({
+                "id": format!("funnel_{step}"),
+                "severity": "warning",
+                "title": format!("High funnel drop before '{step}' ({drop:.0}%)"),
+                "detail": format!("{drop:.1}% of players never reach '{step}'."),
+                "likely_causes": ["Progression pacing wall or unclear next goal"],
+                "suggested_fix": format!("Reduce friction leading into '{step}' and surface an early milestone reward."),
+                "swarm_prompt": format!("Investigate and fix {drop:.1}% funnel drop-off before '{step}'."),
+            }));
+            break;
+        }
+    }
+
+    if let Some(ctr) = recommendation_ctr_pct {
+        if ctr < 2.5 {
+            out.push(json!({
+                "id": "low_recommendation_ctr",
+                "severity": "warning",
+                "title": format!("Low store click-through from recommendations ({ctr:.1}%)"),
+                "detail": "Players see the thumbnail on Roblox Home/Discover but don't click.",
+                "likely_causes": [
+                    "Icon doesn't read clearly at small mobile sizes",
+                    "Thumbnail doesn't show the game's most exciting action moment",
+                ],
+                "suggested_fix": "Queue higher-contrast action thumbnails in Store Thumbnails and enable Autopilot.",
+                "swarm_prompt": "Design 3 high-contrast action thumbnails focused on the core game hook to lift recommendation CTR above 2.5%.",
+            }));
+        }
+    }
+
+    if error_count > 0 {
+        out.push(json!({
+            "id": "live_server_errors",
+            "severity": "high",
+            "title": format!("{error_count} live server script error(s) recorded"),
+            "detail": "Unhandled server exceptions disconnect or soft-lock active players.",
+            "likely_causes": ["Nil reference or unguarded RemoteEvent / DataStore call"],
+            "suggested_fix": "Inspect top errors and add nil-guards + pcall wrappers.",
+            "swarm_prompt": format!("Fix the {error_count} live server error(s) reported in LiveOps telemetry."),
+        }));
+    }
+
+    out
+}
+
+fn now_epoch_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+pub fn telemetry_summary_for_project(root: &Path) -> R<Value> {
+    telemetry_summary(root, "")
+}
+
+pub fn analytics_for_project(ctx: &Ctx, root: &Path) -> R<Value> {
+    analytics_get(ctx, root, "")
+}
+
+fn analytics_get(ctx: &Ctx, root: &Path, query: &str) -> R<Value> {
+    let local_summary = telemetry_summary(root, query)?;
+    let manifest = read_manifest(root);
+    let Ok(uid) = universe_id(&manifest) else {
+        return Ok(json!({
+            "ok": true,
+            "configured": false,
+            "source": "local_telemetry",
+            "message": "Set universeId in Project Settings to pull Roblox Open Cloud Analytics & Benchmarks.",
+            "local_summary": local_summary,
+        }));
+    };
+    let Ok(client) = Client::new(ctx) else {
+        return Ok(json!({
+            "ok": true,
+            "configured": false,
+            "universe_id": uid,
+            "source": "local_telemetry",
+            "message": "Add an Open Cloud API key (with universe.analytics:read) in Settings to pull Roblox Analytics.",
+            "local_summary": local_summary,
+        }));
+    };
+
+    let cache_rel = ".openro/liveops/analytics-cache.json";
+    if let Ok(cache_abs) = safe_rel(root, cache_rel) {
+        if let Ok(meta) = std::fs::metadata(&cache_abs) {
+            if let Ok(modified) = meta.modified() {
+                if let Ok(age) = SystemTime::now().duration_since(modified) {
+                    if age.as_secs() <= 900 {
+                        if let Ok(raw) = std::fs::read_to_string(&cache_abs) {
+                            if let Ok(mut cached) = serde_json::from_str::<Value>(&raw) {
+                                cached["local_summary"] = local_summary;
+                                cached["cached"] = json!(true);
+                                return Ok(cached);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let end_iso = now_iso();
+    let start_secs = now_epoch_secs().saturating_sub(7 * 86_400) as i64;
+    let (days, rem) = (start_secs.div_euclid(86_400), start_secs.rem_euclid(86_400));
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    let start_iso = format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60
+    );
+
+    let mut warnings: Vec<String> = Vec::new();
+    let mut metrics: Map<String, Value> = Map::new();
+    for metric_name in [
+        "DailyActiveUsers",
+        "Day1Retention",
+        "Day7Retention",
+        "AverageSessionTimeMinutes",
+    ] {
+        let path = format!("/analytics-query-api/v1/universes/{uid}/metrics");
+        let payload = serde_json::to_vec(&json!({
+            "metric": metric_name,
+            "granularity": "OneDay",
+            "startTime": start_iso,
+            "endTime": end_iso,
+        }))
+        .unwrap_or_default();
+        match client.json("POST", &path, Some("application/json"), Some(&payload)) {
+            Ok(val) => {
+                metrics.insert(metric_name.to_string(), val);
+            }
+            Err(e) => {
+                warnings.push(format!("{metric_name}: {}", e.msg));
+            }
+        }
+    }
+
+    let benchmarks = match client.json(
+        "GET",
+        &format!("/analytics-benchmark/v1/universes/{uid}/benchmarks"),
+        None,
+        None,
+    ) {
+        Ok(b) => Some(b),
+        Err(e) => {
+            warnings.push(format!("benchmarks: {}", e.msg));
+            None
+        }
+    };
+
+    let result = json!({
+        "ok": true,
+        "configured": true,
+        "universe_id": uid,
+        "source": if metrics.is_empty() { "local_telemetry" } else { "opencloud_analytics" },
+        "metrics": metrics,
+        "benchmarks": benchmarks,
+        "warnings": warnings,
+        "fetched_at": end_iso,
+        "local_summary": local_summary,
+    });
+    if let Ok(cache_abs) = safe_rel(root, cache_rel) {
+        if let Some(parent) = cache_abs.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = write_json_atomic(&cache_abs, &result);
+    }
+    Ok(result)
+}
+
+// ------------------------------------------- Store Thumbnail Autopilot (fail-closed)
+
+const THUMBNAIL_AUTOPILOT_REL: &str = ".openro/liveops/thumbnail-autopilot.json";
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ThumbnailSlot {
+    pub slot: u32,
+    pub id: String,
+    pub label: String,
+    pub path: Option<String>,
+    pub views_7d: u64,
+    pub ctr_pct: f64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ApprovedThumbnail {
+    pub id: String,
+    pub path: String,
+    pub label: String,
+    pub approved_at: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SwapRecord {
+    pub at: String,
+    pub replaced_slot: u32,
+    pub old_ctr_pct: f64,
+    pub new_id: String,
+    pub new_path: String,
+    pub mode: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ThumbnailAutopilotState {
+    pub enabled: bool,
+    pub game_is_private: bool,
+    pub min_views_per_slot: u64,
+    pub min_gap_pct: f64,
+    pub max_swaps_per_day: u32,
+    pub last_swap_epoch: Option<u64>,
+    pub last_swap_at: Option<String>,
+    pub active_slots: Vec<ThumbnailSlot>,
+    pub approved_queue: Vec<ApprovedThumbnail>,
+    pub swap_history: Vec<SwapRecord>,
+}
+
+impl Default for ThumbnailAutopilotState {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            game_is_private: true,
+            min_views_per_slot: 3000,
+            min_gap_pct: 0.5,
+            max_swaps_per_day: 1,
+            last_swap_epoch: None,
+            last_swap_at: None,
+            active_slots: Vec::new(),
+            approved_queue: Vec::new(),
+            swap_history: Vec::new(),
+        }
+    }
+}
+
+pub fn evaluate_thumbnail_autopilot(state: &ThumbnailAutopilotState, now_secs: u64) -> Value {
+    if state.game_is_private {
+        return json!({
+            "action": "blocked",
+            "reason": "Game is private on Roblox; thumbnails receive no public impressions.",
+            "can_swap": false,
+        });
+    }
+    if !state.enabled {
+        return json!({
+            "action": "paused",
+            "reason": "Thumbnail Autopilot is paused.",
+            "can_swap": false,
+        });
+    }
+    if state.approved_queue.is_empty() {
+        return json!({
+            "action": "blocked",
+            "reason": "No owner-approved thumbnails waiting in queue.",
+            "can_swap": false,
+        });
+    }
+    if let Some(last) = state.last_swap_epoch {
+        if now_secs.saturating_sub(last) < 86_400 {
+            return json!({
+                "action": "cooldown",
+                "reason": "Autopilot allows at most 1 thumbnail swap every 24 hours.",
+                "can_swap": false,
+            });
+        }
+    }
+    if state.active_slots.len() < 2
+        || state
+            .active_slots
+            .iter()
+            .any(|s| s.views_7d < state.min_views_per_slot)
+    {
+        return json!({
+            "action": "waiting_views",
+            "reason": format!(
+                "Every active thumbnail needs at least {} views this week before swapping.",
+                state.min_views_per_slot
+            ),
+            "can_swap": false,
+        });
+    }
+    let mut weakest = &state.active_slots[0];
+    let mut best = &state.active_slots[0];
+    for s in &state.active_slots[1..] {
+        if s.ctr_pct < weakest.ctr_pct {
+            weakest = s;
+        }
+        if s.ctr_pct > best.ctr_pct {
+            best = s;
+        }
+    }
+    let gap = best.ctr_pct - weakest.ctr_pct;
+    if gap < state.min_gap_pct {
+        return json!({
+            "action": "no_clear_loser",
+            "reason": format!(
+                "CTR gap ({gap:.2}%) is below minimum {:.2}% threshold.",
+                state.min_gap_pct
+            ),
+            "can_swap": false,
+            "weakest_slot": weakest.slot,
+            "best_slot": best.slot,
+        });
+    }
+    let next = &state.approved_queue[0];
+    json!({
+        "action": "swap_ready",
+        "can_swap": true,
+        "weakest_slot": weakest.slot,
+        "weakest_label": weakest.label,
+        "weakest_ctr_pct": weakest.ctr_pct,
+        "best_slot": best.slot,
+        "best_ctr_pct": best.ctr_pct,
+        "next_approved_id": next.id,
+        "next_approved_path": next.path,
+        "reason": format!(
+            "Slot #{} ({:.2}% CTR) trails slot #{} ({:.2}% CTR) and can be replaced with '{}'.",
+            weakest.slot, weakest.ctr_pct, best.slot, best.ctr_pct, next.label
+        ),
+    })
+}
+
+fn load_thumbnail_state(root: &Path) -> R<ThumbnailAutopilotState> {
+    let abs = safe_rel(root, THUMBNAIL_AUTOPILOT_REL)?;
+    if !abs.is_file() {
+        return Ok(ThumbnailAutopilotState::default());
+    }
+    let raw = std::fs::read_to_string(&abs)
+        .map_err(|e| Oc { status: 500, msg: format!("read thumbnail autopilot state: {e}") })?;
+    serde_json::from_str::<ThumbnailAutopilotState>(&raw)
+        .map_err(|e| Oc { status: 500, msg: format!("parse thumbnail autopilot state: {e}") })
+}
+
+fn save_thumbnail_state(root: &Path, state: &ThumbnailAutopilotState) -> R<()> {
+    let abs = safe_rel(root, THUMBNAIL_AUTOPILOT_REL)?;
+    if let Some(parent) = abs.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| Oc { status: 500, msg: format!("create liveops dir: {e}") })?;
+    }
+    let v = serde_json::to_value(state)
+        .map_err(|e| Oc { status: 500, msg: format!("serialize thumbnail autopilot: {e}") })?;
+    write_json_atomic(&abs, &v)
+}
+
+pub fn thumbnails_status_for_project(root: &Path) -> R<Value> {
+    thumbnails_get(root)
+}
+
+fn thumbnails_get(root: &Path) -> R<Value> {
+    let state = load_thumbnail_state(root)?;
+    let eval = evaluate_thumbnail_autopilot(&state, now_epoch_secs());
+    Ok(json!({
+        "ok": true,
+        "state": state,
+        "evaluation": eval,
+    }))
+}
+
+fn thumbnails_queue(root: &Path, body: &Value) -> R<Value> {
+    let mut state = load_thumbnail_state(root)?;
+    let action = body
+        .get("action")
+        .and_then(Value::as_str)
+        .unwrap_or("add")
+        .trim()
+        .to_ascii_lowercase();
+    if action == "remove" {
+        let id = body.get("id").and_then(Value::as_str).unwrap_or("").trim();
+        state.approved_queue.retain(|q| q.id != id);
+        save_thumbnail_state(root, &state)?;
+        let eval = evaluate_thumbnail_autopilot(&state, now_epoch_secs());
+        return Ok(json!({ "ok": true, "state": state, "evaluation": eval }));
+    }
+
+    if !body.get("approved").and_then(Value::as_bool).unwrap_or(false) {
+        return bad("Queuing a store thumbnail requires explicit owner approval (approved: true).");
+    }
+    let rel_path = body
+        .get("path")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| Oc { status: 400, msg: "path is required".into() })?;
+    let abs = safe_rel(root, rel_path)?;
+    if !abs.is_file() {
+        return bad(format!("Thumbnail image '{rel_path}' does not exist in project."));
+    }
+    let low = rel_path.to_ascii_lowercase();
+    if !(low.ends_with(".png") || low.ends_with(".jpg") || low.ends_with(".jpeg") || low.ends_with(".webp")) {
+        return bad("Thumbnail image must be .png, .jpg, or .webp.");
+    }
+    let label = body
+        .get("label")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(rel_path)
+        .chars()
+        .take(96)
+        .collect::<String>();
+    let id = format!("thumb-{}", &sha256_hex(rel_path.as_bytes())[..12]);
+    if !state.approved_queue.iter().any(|q| q.id == id) {
+        state.approved_queue.push(ApprovedThumbnail {
+            id,
+            path: rel_path.to_string(),
+            label,
+            approved_at: now_iso(),
+        });
+    }
+    save_thumbnail_state(root, &state)?;
+    let eval = evaluate_thumbnail_autopilot(&state, now_epoch_secs());
+    Ok(json!({ "ok": true, "state": state, "evaluation": eval }))
+}
+
+fn thumbnails_config(root: &Path, body: &Value) -> R<Value> {
+    let mut state = load_thumbnail_state(root)?;
+    if let Some(en) = body.get("enabled").and_then(Value::as_bool) {
+        state.enabled = en;
+    }
+    if let Some(priv_flag) = body.get("game_is_private").and_then(Value::as_bool) {
+        state.game_is_private = priv_flag;
+    }
+    if let Some(mv) = body.get("min_views_per_slot").and_then(Value::as_u64) {
+        state.min_views_per_slot = mv.clamp(1000, 100_000);
+    }
+    if let Some(gap) = body.get("min_gap_pct").and_then(Value::as_f64) {
+        if gap.is_finite() {
+            state.min_gap_pct = gap.clamp(0.1, 20.0);
+        }
+    }
+    if let Some(slots) = body.get("active_slots").and_then(Value::as_array) {
+        let mut parsed_slots = Vec::new();
+        for (i, s) in slots.iter().take(5).enumerate() {
+            parsed_slots.push(ThumbnailSlot {
+                slot: s.get("slot").and_then(Value::as_u64).unwrap_or((i + 1) as u64) as u32,
+                id: s
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .unwrap_or(&format!("slot-{}", i + 1))
+                    .to_string(),
+                label: s
+                    .get("label")
+                    .and_then(Value::as_str)
+                    .unwrap_or(&format!("Thumbnail #{}", i + 1))
+                    .to_string(),
+                path: s.get("path").and_then(Value::as_str).map(str::to_string),
+                views_7d: s.get("views_7d").and_then(Value::as_u64).unwrap_or(0),
+                ctr_pct: s.get("ctr_pct").and_then(Value::as_f64).unwrap_or(0.0),
+            });
+        }
+        state.active_slots = parsed_slots;
+    }
+    save_thumbnail_state(root, &state)?;
+    let eval = evaluate_thumbnail_autopilot(&state, now_epoch_secs());
+    Ok(json!({ "ok": true, "state": state, "evaluation": eval }))
+}
+
+fn thumbnails_evaluate(ctx: &Ctx, root: &Path, body: &Value) -> R<Value> {
+    let mut state = load_thumbnail_state(root)?;
+    let now_secs = now_epoch_secs();
+    let eval = evaluate_thumbnail_autopilot(&state, now_secs);
+    let apply = body.get("apply").and_then(Value::as_bool).unwrap_or(false);
+    if !apply {
+        return Ok(json!({
+            "ok": true,
+            "applied": false,
+            "state": state,
+            "evaluation": eval,
+        }));
+    }
+    if !body.get("confirm").and_then(Value::as_bool).unwrap_or(false) {
+        return bad("Applying a store thumbnail swap requires confirm: true.");
+    }
+    if eval.get("can_swap").and_then(Value::as_bool) != Some(true) {
+        return bad(
+            eval.get("reason")
+                .and_then(Value::as_str)
+                .unwrap_or("Thumbnail Autopilot gate is not swap_ready."),
+        );
+    }
+
+    let weakest_slot_num = eval["weakest_slot"].as_u64().unwrap_or(1) as u32;
+    let old_ctr = eval["weakest_ctr_pct"].as_f64().unwrap_or(0.0);
+    let next_thumb = state.approved_queue.remove(0);
+
+    let manifest = read_manifest(root);
+    let mut mode = "queued_handoff".to_string();
+    if let (Ok(uid), Ok(client)) = (universe_id(&manifest), Client::new(ctx)) {
+        let api_path = format!("/thumbnail-personalization-api/v1/universes/{uid}/thumbnails");
+        let payload = serde_json::to_vec(&json!({
+            "slot": weakest_slot_num,
+            "replacementPath": next_thumb.path,
+            "label": next_thumb.label,
+        }))
+        .unwrap_or_default();
+        if client
+            .json("POST", &api_path, Some("application/json"), Some(&payload))
+            .is_ok()
+        {
+            mode = "opencloud_applied".to_string();
+        }
+    }
+
+    if let Some(slot) = state
+        .active_slots
+        .iter_mut()
+        .find(|s| s.slot == weakest_slot_num)
+    {
+        slot.id = next_thumb.id.clone();
+        slot.label = next_thumb.label.clone();
+        slot.path = Some(next_thumb.path.clone());
+        slot.views_7d = 0;
+        slot.ctr_pct = 0.0;
+    }
+
+    let ts = now_iso();
+    state.last_swap_epoch = Some(now_secs);
+    state.last_swap_at = Some(ts.clone());
+    state.swap_history.push(SwapRecord {
+        at: ts,
+        replaced_slot: weakest_slot_num,
+        old_ctr_pct: old_ctr,
+        new_id: next_thumb.id,
+        new_path: next_thumb.path,
+        mode: mode.clone(),
+    });
+    save_thumbnail_state(root, &state)?;
+    let next_eval = evaluate_thumbnail_autopilot(&state, now_secs);
+    Ok(json!({
+        "ok": true,
+        "applied": true,
+        "mode": mode,
+        "state": state,
+        "evaluation": next_eval,
+    }))
 }
 
 fn telemetry_summary(root: &Path, query: &str) -> R<Value> {
@@ -3197,5 +4078,67 @@ mod tests {
         assert!(flush_wh.contains("https://telemetry.example.com/ingest"));
         let rep_wh = crate::luau_check::analyze_script("ServerScriptService.Server.LiveTelemetryFlush", &flush_wh);
         assert!(rep_wh.diagnostics.is_empty(), "LiveTelemetryFlush WH diagnostics: {:?}", rep_wh.diagnostics);
+    }
+
+    #[test]
+    fn where_players_leave_and_diagnostics_compute_dropoff() {
+        let events = vec![
+            json!({ "kind": "session_end", "user_id": "1", "zone": "Just spawned", "tutorial_step": "step: roll", "session_secs": 32.0, "first_session": true }),
+            json!({ "kind": "session_end", "user_id": "2", "zone": "Just spawned", "tutorial_step": "step: roll", "session_secs": 45.0, "first_session": true }),
+            json!({ "kind": "session_end", "user_id": "3", "zone": "dunes", "tutorial_step": "step: move", "session_secs": 210.0, "first_session": true }),
+        ];
+        let summary = compute_telemetry_summary_from_events(&events, TelemetrySourceFilter::All, None);
+        let w = &summary["where_players_leave"];
+        assert_eq!(w["sample_sessions"], json!(3));
+        assert_eq!(w["early_read"], json!(true));
+        assert_eq!(w["first_session_by_zone"][0]["zone"], json!("Just spawned"));
+        assert_eq!(w["session_length_buckets"][0]["label"], json!("0-1 min"));
+        assert_eq!(w["session_length_buckets"][0]["count"], json!(2));
+        let attn = summary["brought_to_attention"].as_array().unwrap();
+        assert!(attn.iter().any(|a| a["id"] == "spawn_dropoff"));
+    }
+
+    #[test]
+    fn thumbnail_autopilot_fails_closed_until_all_gates_pass() {
+        let base_slots = vec![
+            ThumbnailSlot { slot: 1, id: "s1".into(), label: "A".into(), path: None, views_7d: 4000, ctr_pct: 4.5 },
+            ThumbnailSlot { slot: 2, id: "s2".into(), label: "B".into(), path: None, views_7d: 3500, ctr_pct: 1.8 },
+        ];
+        let mut st = ThumbnailAutopilotState {
+            enabled: true,
+            game_is_private: true,
+            min_views_per_slot: 3000,
+            min_gap_pct: 0.5,
+            max_swaps_per_day: 1,
+            last_swap_epoch: None,
+            last_swap_at: None,
+            active_slots: base_slots.clone(),
+            approved_queue: vec![ApprovedThumbnail {
+                id: "q1".into(),
+                path: "art/thumb1.png".into(),
+                label: "Hero".into(),
+                approved_at: "2026-12-02T00:00:00Z".into(),
+            }],
+            swap_history: vec![],
+        };
+        assert_eq!(evaluate_thumbnail_autopilot(&st, 200_000)["action"], json!("blocked"));
+
+        st.game_is_private = false;
+        st.enabled = false;
+        assert_eq!(evaluate_thumbnail_autopilot(&st, 200_000)["action"], json!("paused"));
+
+        st.enabled = true;
+        st.last_swap_epoch = Some(190_000);
+        assert_eq!(evaluate_thumbnail_autopilot(&st, 200_000)["action"], json!("cooldown"));
+
+        st.last_swap_epoch = Some(100_000);
+        st.active_slots[1].views_7d = 500;
+        assert_eq!(evaluate_thumbnail_autopilot(&st, 200_000)["action"], json!("waiting_views"));
+
+        st.active_slots[1].views_7d = 3500;
+        let ready = evaluate_thumbnail_autopilot(&st, 200_000);
+        assert_eq!(ready["action"], json!("swap_ready"));
+        assert_eq!(ready["can_swap"], json!(true));
+        assert_eq!(ready["weakest_slot"], json!(2));
     }
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { Check, Cpu, Globe, History, Image as ImageIcon, KeyRound, Laptop, Moon, Plug, RefreshCw, Rocket, Server, SlidersHorizontal, Sun, X } from "lucide-react";
+import { Check, Cpu, Droplets, Globe, History, Image as ImageIcon, KeyRound, Laptop, Layers, Moon, Plug, RefreshCw, Rocket, Server, SlidersHorizontal, Sun, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
@@ -21,6 +21,8 @@ import { OpenCloudSettings } from "./ship/OpenCloudSettings";
 export function SettingsDialog({
   theme,
   onThemeChange,
+  surface = "classic",
+  onSurfaceChange,
   open,
   onOpenChange,
   onApplied,
@@ -37,6 +39,8 @@ export function SettingsDialog({
 }: {
   theme: "light" | "dark";
   onThemeChange: (t: "light" | "dark") => void;
+  surface?: "classic" | "glass";
+  onSurfaceChange?: (s: "classic" | "glass") => void;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onApplied: (next: {
@@ -258,32 +262,65 @@ export function SettingsDialog({
             </div>
 
             <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 py-4">
-              {/* 1. Appearance (Light / Dark moved inside Settings per owner ruling) */}
-              <section aria-label="Appearance settings" className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-hairline bg-board/50 p-3.5">
-                <div className="min-w-0">
-                  <h3 className="text-sm font-medium text-ink">Appearance</h3>
-                  <p className="text-xs text-ink-2">Saved to this browser for Light and Dark modes.</p>
+              {/* 1. Appearance (Light / Dark + Surface Style inside Settings per #67) */}
+              <section aria-label="Appearance settings" className="flex flex-col gap-3 rounded-card border border-hairline bg-board/50 p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-medium text-ink">Appearance</h3>
+                    <p className="text-xs text-ink-2">Saved to this browser for Light and Dark modes.</p>
+                  </div>
+                  <SegmentedControl aria-label="Appearance" size="sm">
+                    <SegmentedControlItem
+                      data-checked={theme === "light" ? "" : undefined}
+                      aria-pressed={theme === "light"}
+                      onClick={() => onThemeChange("light")}
+                      className="gap-1.5 max-md:!h-11 max-md:px-3"
+                    >
+                      <Sun className="size-3.5" strokeWidth={1.5} aria-hidden />
+                      Light
+                    </SegmentedControlItem>
+                    <SegmentedControlItem
+                      data-checked={theme === "dark" ? "" : undefined}
+                      aria-pressed={theme === "dark"}
+                      onClick={() => onThemeChange("dark")}
+                      className="gap-1.5 max-md:!h-11 max-md:px-3"
+                    >
+                      <Moon className="size-3.5" strokeWidth={1.5} aria-hidden />
+                      Dark
+                    </SegmentedControlItem>
+                  </SegmentedControl>
                 </div>
-                <SegmentedControl aria-label="Appearance" size="sm">
-                  <SegmentedControlItem
-                    data-checked={theme === "light" ? "" : undefined}
-                    aria-pressed={theme === "light"}
-                    onClick={() => onThemeChange("light")}
-                    className="gap-1.5 max-md:!h-11 max-md:px-3"
-                  >
-                    <Sun className="size-3.5" strokeWidth={1.5} aria-hidden />
-                    Light
-                  </SegmentedControlItem>
-                  <SegmentedControlItem
-                    data-checked={theme === "dark" ? "" : undefined}
-                    aria-pressed={theme === "dark"}
-                    onClick={() => onThemeChange("dark")}
-                    className="gap-1.5 max-md:!h-11 max-md:px-3"
-                  >
-                    <Moon className="size-3.5" strokeWidth={1.5} aria-hidden />
-                    Dark
-                  </SegmentedControlItem>
-                </SegmentedControl>
+
+                {onSurfaceChange && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-3">
+                    <div className="min-w-0">
+                      <h4 className="text-sm font-medium text-ink">Surface style</h4>
+                      <p className="text-xs text-ink-2">Liquid Glass adds optical edge refraction on panels and buttons.</p>
+                    </div>
+                    <SegmentedControl aria-label="Surface style" size="sm">
+                      <SegmentedControlItem
+                        data-surface-option="classic"
+                        data-checked={surface === "classic" ? "" : undefined}
+                        aria-pressed={surface === "classic"}
+                        onClick={() => onSurfaceChange("classic")}
+                        className="gap-1.5 max-md:!h-11 max-md:px-3"
+                      >
+                        <Layers className="size-3.5" strokeWidth={1.5} aria-hidden />
+                        Classic
+                      </SegmentedControlItem>
+                      <SegmentedControlItem
+                        data-surface-option="glass"
+                        data-checked={surface === "glass" ? "" : undefined}
+                        aria-pressed={surface === "glass"}
+                        onClick={() => onSurfaceChange("glass")}
+                        className="gap-1.5 max-md:!h-11 max-md:px-3"
+                      >
+                        <Droplets className="size-3.5" strokeWidth={1.5} aria-hidden />
+                        Liquid Glass
+                      </SegmentedControlItem>
+                    </SegmentedControl>
+                  </div>
+                )}
               </section>
 
               {children}

@@ -42,6 +42,13 @@ pub const AUDIO_PRESETS: &[&str] = &[
     "button_hover",
     "error_buzz",
     "ambient_plaza",
+    "ground_crack",
+    "shield_flicker",
+    "storm_wall",
+    "ground_pulse",
+    "rotor_pulse",
+    "sand_shift",
+    "worm_rise",
 ];
 
 /// In-memory synthesized `.wav` buffer and audio metadata.
@@ -76,6 +83,13 @@ pub fn normalize_audio_preset(raw: &str) -> Result<&'static str, String> {
         "button_hover" | "hover" | "tick" => Ok("button_hover"),
         "error_buzz" | "error" | "denied" => Ok("error_buzz"),
         "ambient_plaza" | "ambient" | "plaza_loop" => Ok("ambient_plaza"),
+        "ground_crack" | "title_hit" | "seismic_hit" => Ok("ground_crack"),
+        "shield_flicker" | "lights_on" | "hologram_flicker" => Ok("shield_flicker"),
+        "storm_wall" | "speed_ramp" | "cinematic_whoosh" => Ok("storm_wall"),
+        "ground_pulse" | "text_pop" | "sub_pop" => Ok("ground_pulse"),
+        "rotor_pulse" | "drone_shot" | "engine_pulse" => Ok("rotor_pulse"),
+        "sand_shift" | "slide_in" | "granular_whoosh" => Ok("sand_shift"),
+        "worm_rise" | "big_reveal" | "cinematic_riser" => Ok("worm_rise"),
         other => Err(format!(
             "unknown audio preset '{other}' (supported: {}; or pass a custom 'layers' recipe)",
             AUDIO_PRESETS.join(", ")
@@ -146,6 +160,13 @@ pub fn synthesize_wav(preset: &str, duration_override_ms: Option<u32>) -> Result
         "button_hover" => 55,
         "error_buzz" => 320,
         "ambient_plaza" => 6_000,
+        "ground_crack" => 1_150,
+        "shield_flicker" => 1_250,
+        "storm_wall" => 1_400,
+        "ground_pulse" => 420,
+        "rotor_pulse" => 1_600,
+        "sand_shift" => 950,
+        "worm_rise" => 1_800,
         _ => 800,
     };
     let duration_ms = duration_override_ms.unwrap_or(default_ms).clamp(50, MAX_DURATION_MS);
@@ -170,6 +191,13 @@ pub fn synthesize_wav(preset: &str, duration_override_ms: Option<u32>) -> Result
         "button_hover" => synth_button_hover(&mut pcm),
         "error_buzz" => synth_error_buzz(&mut pcm),
         "ambient_plaza" => synth_ambient_plaza(&mut pcm),
+        "ground_crack" => synth_ground_crack(&mut pcm),
+        "shield_flicker" => synth_shield_flicker(&mut pcm),
+        "storm_wall" => synth_storm_wall(&mut pcm),
+        "ground_pulse" => synth_ground_pulse(&mut pcm),
+        "rotor_pulse" => synth_rotor_pulse(&mut pcm),
+        "sand_shift" => synth_sand_shift(&mut pcm),
+        "worm_rise" => synth_worm_rise(&mut pcm),
         _ => synth_ui_click(&mut pcm),
     }
 
@@ -739,6 +767,163 @@ fn synth_ambient_plaza(buf: &mut [f64]) {
     }
 }
 
+#[inline]
+fn bp_tick(x: f64, freq: f64, q: f64, low: &mut f64, band: &mut f64) -> f64 {
+    let f = (2.0 * (PI * freq.clamp(20.0, 18_500.0) / (SAMPLE_RATE as f64)).sin()).min(0.95);
+    let inv_q = 1.0 / q.max(0.4);
+    *low = (*low + f * *band).clamp(-4.0, 4.0);
+    let high = x - *low - inv_q * *band;
+    *band = (f * high + *band).clamp(-4.0, 4.0);
+    *band
+}
+
+fn synth_ground_crack(buf: &mut [f64]) {
+    let sr = SAMPLE_RATE as f64;
+    let mut rng: u32 = 0x4E34_0001;
+    let (mut l1, mut b1, mut l2, mut b2) = (0.0, 0.0, 0.0, 0.0);
+    let cracks: &[(f64, f64, f64)] = &[(0.005, 3200.0, 0.06), (0.045, 2400.0, 0.09), (0.11, 4100.0, 0.07), (0.19, 1800.0, 0.11)];
+    for (i, sample) in buf.iter_mut().enumerate() {
+        let t = i as f64 / sr;
+        let sub_f = 42.0 + 98.0 * (-t * 15.0).exp();
+        let sub = (2.0 * PI * sub_f * t).sin() * (-t * 3.8).exp() * 0.78;
+        rng = rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let nz = ((rng >> 16) as f64 / 32_768.0) - 1.0;
+        let crunch = bp_tick(nz, 1500.0 + 2600.0 * (-t * 7.0).exp(), 1.4, &mut l1, &mut b1) * (-t * 6.0).exp() * 0.65;
+        let mut snap = 0.0;
+        for &(st_t, cf, dec) in cracks {
+            if t >= st_t {
+                snap += bp_tick(nz, cf, 2.2, &mut l2, &mut b2) * (-(t - st_t) / dec).exp() * 0.55;
+            }
+        }
+        *sample = sub + crunch + snap;
+    }
+}
+
+fn synth_shield_flicker(buf: &mut [f64]) {
+    let sr = SAMPLE_RATE as f64;
+    let mut rng: u32 = 0x4E34_0002;
+    let (mut l1, mut b1) = (0.0, 0.0);
+    let flickers: &[f64] = &[0.02, 0.11, 0.18, 0.31, 0.44, 0.49, 0.66, 0.85];
+    for (i, sample) in buf.iter_mut().enumerate() {
+        let t = i as f64 / sr;
+        let env_main = (t / 0.04).min(1.0) * (-t * 1.4).exp();
+        let hum = (0.55 * (2.0 * PI * 120.0 * t).sin() + 0.30 * (2.0 * PI * 240.0 * t).sin()) * env_main * 0.42;
+        let mut gate = 0.0;
+        for (idx, &ft) in flickers.iter().enumerate() {
+            let dt = t - ft;
+            if (0.0..0.09).contains(&dt) {
+                gate += (-dt * 42.0).exp() * if idx % 2 == 0 { 0.9 } else { 0.65 };
+            }
+        }
+        rng = rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let nz = ((rng >> 16) as f64 / 32_768.0) - 1.0;
+        let zap_f = 6400.0 + 4800.0 * (2.0 * PI * 11.0 * t).sin();
+        let spark = (bp_tick(nz, zap_f, 3.0, &mut l1, &mut b1) + 0.35 * (2.0 * PI * 7800.0 * t).sin()) * gate * 0.55;
+        *sample = hum + spark;
+    }
+}
+
+fn synth_storm_wall(buf: &mut [f64]) {
+    let sr = SAMPLE_RATE as f64;
+    let dur = (buf.len() as f64 / sr).max(0.2);
+    let mut rng: u32 = 0x4E34_0003;
+    let (mut l1, mut b1, mut l2, mut b2) = (0.0, 0.0, 0.0, 0.0);
+    for (i, sample) in buf.iter_mut().enumerate() {
+        let t = i as f64 / sr;
+        let p = (t / dur).clamp(0.0, 1.0);
+        let swell = (PI * p).sin().powf(1.35);
+        let cf = 220.0 + 930.0 * (PI * p).sin().powi(2);
+        rng = rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let nz = ((rng >> 16) as f64 / 32_768.0) - 1.0;
+        let body = bp_tick(nz, cf, 2.6, &mut l1, &mut b1) * swell * 0.95;
+        let air = bp_tick(nz, cf * 2.3, 1.5, &mut l2, &mut b2) * swell * 0.55;
+        let sub = (2.0 * PI * (48.0 + 52.0 * swell) * t).sin() * swell * 0.35;
+        *sample = body + air + sub;
+    }
+}
+
+fn synth_ground_pulse(buf: &mut [f64]) {
+    let sr = SAMPLE_RATE as f64;
+    let mut rng: u32 = 0x4E34_0004;
+    let (mut l1, mut b1) = (0.0, 0.0);
+    for (i, sample) in buf.iter_mut().enumerate() {
+        let t = i as f64 / sr;
+        let f = 52.0 + 73.0 * (-t * 28.0).exp();
+        let thump = (2.0 * PI * f * t).sin() * (-t * 11.0).exp() * 0.85;
+        rng = rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let nz = ((rng >> 16) as f64 / 32_768.0) - 1.0;
+        let air = ((2.0 * PI * (1800.0 - 650.0 * t) * t).sin() + 0.5 * bp_tick(nz, 2100.0, 2.0, &mut l1, &mut b1))
+            * (-t * 26.0).exp()
+            * 0.48;
+        *sample = thump + air;
+    }
+}
+
+fn synth_rotor_pulse(buf: &mut [f64]) {
+    let sr = SAMPLE_RATE as f64;
+    let dur = (buf.len() as f64 / sr).max(0.2);
+    let mut rng: u32 = 0x4E34_0005;
+    let (mut l1, mut b1) = (0.0, 0.0);
+    for (i, sample) in buf.iter_mut().enumerate() {
+        let t = i as f64 / sr;
+        let fade = (t / 0.14).min(1.0) * ((dur - t) / 0.22).clamp(0.0, 1.0);
+        let blade = 0.52 + 0.48 * (2.0 * PI * 7.5 * t).sin();
+        let sub = (0.68 * (2.0 * PI * 46.0 * t).sin()
+            + 0.36 * (2.0 * PI * 92.0 * t).sin()
+            + 0.16 * (2.0 * PI * 138.0 * t).sin())
+            * blade;
+        rng = rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let nz = ((rng >> 16) as f64 / 32_768.0) - 1.0;
+        let chop = bp_tick(nz, 620.0 + 380.0 * blade, 2.1, &mut l1, &mut b1) * (0.35 + 0.65 * blade) * 0.55;
+        *sample = (sub * 0.62 + chop) * fade;
+    }
+}
+
+fn synth_sand_shift(buf: &mut [f64]) {
+    let sr = SAMPLE_RATE as f64;
+    let dur = (buf.len() as f64 / sr).max(0.2);
+    let mut rng: u32 = 0x4E34_0006;
+    let (mut l1, mut b1, mut l2, mut b2) = (0.0, 0.0, 0.0, 0.0);
+    for (i, sample) in buf.iter_mut().enumerate() {
+        let t = i as f64 / sr;
+        let p = (t / dur).clamp(0.0, 1.0);
+        let env = (t / 0.05).min(1.0) * (-(t - 0.16).max(0.0) * 3.8).exp();
+        let cf = 320.0 + 1480.0 * (PI * p).sin();
+        rng = rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let nz = ((rng >> 16) as f64 / 32_768.0) - 1.0;
+        let grain = bp_tick(nz, cf, 1.3, &mut l1, &mut b1);
+        let shimmer = bp_tick(nz, cf * 1.9, 2.0, &mut l2, &mut b2) * 0.6;
+        *sample = (grain + shimmer) * env * 0.85;
+    }
+}
+
+fn synth_worm_rise(buf: &mut [f64]) {
+    let sr = SAMPLE_RATE as f64;
+    let dur = (buf.len() as f64 / sr).max(0.3);
+    let split = (dur * 0.82).max(0.2);
+    let mut rng: u32 = 0x4E34_0007;
+    let (mut l1, mut b1) = (0.0, 0.0);
+    for (i, sample) in buf.iter_mut().enumerate() {
+        let t = i as f64 / sr;
+        rng = rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let nz = ((rng >> 16) as f64 / 32_768.0) - 1.0;
+        if t < split {
+            let p = (t / split).clamp(0.0, 1.0);
+            let rise_env = p.powf(1.4);
+            let f = 45.0 + 120.0 * p.powf(1.8);
+            let swell = (0.65 * (2.0 * PI * f * t).sin() + 0.35 * (2.0 * PI * f * 2.0 * t).sin()) * rise_env;
+            let air = bp_tick(nz, 600.0 + 3600.0 * p, 2.2, &mut l1, &mut b1) * rise_env * 0.65;
+            *sample = swell * 0.72 + air;
+        } else {
+            let dt = t - split;
+            let drop_f = 44.0 + 96.0 * (-dt * 18.0).exp();
+            let drop = (2.0 * PI * drop_f * dt).sin() * (-dt * 4.5).exp() * 0.85;
+            let crest = bp_tick(nz, 2600.0, 1.6, &mut l1, &mut b1) * (-dt * 12.0).exp() * 0.55;
+            *sample = drop + crest;
+        }
+    }
+}
+
 /// Encode signed 16-bit mono PCM samples into a standards-compliant RIFF/WAVE file.
 pub fn encode_pcm16_wav(samples: &[i16], sample_rate: u32) -> Vec<u8> {
     let data_len = (samples.len() * 2) as u32;
@@ -764,4 +949,38 @@ pub fn encode_pcm16_wav(samples: &[i16], sample_rate: u32) -> Vec<u8> {
         out.extend_from_slice(&s.to_le_bytes());
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cinematic_n4_presets_and_aliases_synthesize_valid_wav() {
+        let pairs = [
+            ("ground_crack", "title_hit"),
+            ("shield_flicker", "lights_on"),
+            ("storm_wall", "speed_ramp"),
+            ("ground_pulse", "text_pop"),
+            ("rotor_pulse", "drone_shot"),
+            ("sand_shift", "slide_in"),
+            ("worm_rise", "big_reveal"),
+        ];
+        for (canonical, alias) in pairs {
+            assert!(AUDIO_PRESETS.contains(&canonical), "missing preset {canonical}");
+            let a = synthesize_wav(canonical, None).expect(canonical);
+            let b = synthesize_wav(alias, None).expect(alias);
+            assert_eq!(a.preset, canonical);
+            assert_eq!(b.preset, canonical);
+            assert!(a.wav_bytes.len() > 44 && &a.wav_bytes[..4] == b"RIFF");
+            assert_eq!(a.wav_bytes, b.wav_bytes);
+            assert!(!a.sha256.is_empty());
+            let max_amp = a.wav_bytes[44..]
+                .chunks_exact(2)
+                .map(|c| i16::from_le_bytes([c[0], c[1]]).unsigned_abs())
+                .max()
+                .unwrap_or(0);
+            assert!(max_amp > 500, "{canonical} too quiet: {max_amp}");
+        }
+    }
 }
