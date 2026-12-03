@@ -16,11 +16,14 @@ use crate::opencloud::{now_iso, safe_rel, sha256_hex};
 use crate::taste::Model3d;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
 use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, TryLockError};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -1913,7 +1916,7 @@ fn run_local_rocm_generation(
         args = with_turbo_variant(&args);
     }
     let log_path = work.join("generation.log");
-    let outcome = run_tracked(&python, &args, &work, &log_path, LOCAL_ROCM_GENERATE_TIMEOUT_SECS)?;
+    let outcome = run_tracked_rocm_gpu(&python, &args, &work, &log_path, LOCAL_ROCM_GENERATE_TIMEOUT_SECS)?;
     session.last_pid = Some(outcome.pid);
     let report: Value = std::fs::read_to_string(&log_path)
         .unwrap_or_default()
@@ -2024,6 +2027,124 @@ pub struct ProcessOutcome {
     pub elapsed_ms: u128,
 }
 
+/// Process-wide GPU serialization lock guarding active ROCm 3D subprocesses
+/// (`trellis-cli` / Pixal3D / Hunyuan3D-2 ROCm) so concurrent calls or retries
+/// never spawn two competing ROCm jobs on the same GPU at once.
+static ROCM_FORGE_GPU_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+
+thread_local! {
+    static ACTIVE_FORGE_CANCEL: RefCell<Option<Arc<AtomicBool>>> = const { RefCell::new(None) };
+}
+
+struct ForgeCancelGuard(Option<Arc<AtomicBool>>);
+
+impl Drop for ForgeCancelGuard {
+    fn drop(&mut self) {
+        let prev = self.0.take();
+        ACTIVE_FORGE_CANCEL.with(|slot| {
+            *slot.borrow_mut() = prev;
+        });
+    }
+}
+
+/// Installs a cooperative cancellation flag on the current thread so any
+/// `run_tracked` / `run_tracked_rocm_gpu` subprocess call kills and reaps its
+/// exact child PID immediately if an outer timeout wrapper aborts.
+pub fn with_forge_cancel<T, F: FnOnce() -> T>(cancel: Arc<AtomicBool>, f: F) -> T {
+    let prev = ACTIVE_FORGE_CANCEL.with(|slot| slot.borrow_mut().replace(cancel));
+    let _guard = ForgeCancelGuard(prev);
+    f()
+}
+
+fn is_active_forge_cancelled() -> bool {
+    ACTIVE_FORGE_CANCEL.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::Relaxed))
+    })
+}
+
+/// Acquires the process-wide ROCm GPU lock, yielding cleanly if cancelled while waiting.
+fn acquire_rocm_gpu_lock() -> Result<MutexGuard<'static, ()>, String> {
+    let lock = ROCM_FORGE_GPU_LOCK.get_or_init(|| Mutex::new(()));
+    loop {
+        if is_active_forge_cancelled() {
+            return Err("ROCm GPU job cancelled while waiting for GPU lock".to_string());
+        }
+        match lock.try_lock() {
+            Ok(guard) => {
+                if is_active_forge_cancelled() {
+                    drop(guard);
+                    return Err("ROCm GPU job cancelled while waiting for GPU lock".to_string());
+                }
+                return Ok(guard);
+            }
+            Err(TryLockError::Poisoned(poisoned)) => {
+                let guard = poisoned.into_inner();
+                if is_active_forge_cancelled() {
+                    drop(guard);
+                    return Err("ROCm GPU job cancelled while waiting for GPU lock".to_string());
+                }
+                return Ok(guard);
+            }
+            Err(TryLockError::WouldBlock) => sleep(Duration::from_millis(50)),
+        }
+    }
+}
+
+/// Drop-safe exact-PID child process guard: guarantees `child.kill(); child.wait();`
+/// on timeout, cancellation, wait error, or unexpected panic so orphaned GPU
+/// processes are never left running behind.
+struct TrackedChildGuard(Option<Child>);
+
+impl TrackedChildGuard {
+    fn new(child: Child) -> Self {
+        Self(Some(child))
+    }
+
+    fn id(&self) -> u32 {
+        self.0.as_ref().map(Child::id).unwrap_or(0)
+    }
+
+    fn try_wait(&mut self) -> std::io::Result<Option<ExitStatus>> {
+        match self.0.as_mut() {
+            Some(child) => child.try_wait(),
+            None => Ok(None),
+        }
+    }
+
+    fn disarm(&mut self) {
+        let _ = self.0.take();
+    }
+
+    fn kill_and_wait(&mut self) {
+        if let Some(mut child) = self.0.take() {
+            // Exact PID only: no process-name matching, no broad signals.
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+impl Drop for TrackedChildGuard {
+    fn drop(&mut self) {
+        self.kill_and_wait();
+    }
+}
+
+/// Spawn one ROCm GPU child serialized behind `ROCM_FORGE_GPU_LOCK`, poll by
+/// exact PID, and kill + reap only that PID on timeout, cancellation, or error.
+fn run_tracked_rocm_gpu(
+    program: &Path,
+    args: &[String],
+    cwd: &Path,
+    log_path: &Path,
+    timeout_secs: u64,
+) -> Result<ProcessOutcome, String> {
+    let _gpu_guard = acquire_rocm_gpu_lock()?;
+    run_tracked(program, args, cwd, log_path, timeout_secs)
+}
+
 /// Spawn one child, poll by exact PID, and kill only that PID on timeout.
 fn run_tracked(
     program: &Path,
@@ -2035,11 +2156,14 @@ fn run_tracked(
     reject_tmp(program)?;
     reject_tmp(cwd)?;
     reject_tmp(log_path)?;
+    if is_active_forge_cancelled() {
+        return Err(format!("cancelled before launching {}", program.display()));
+    }
     let stdout_file = File::create(log_path).map_err(|e| format!("create provider log: {e}"))?;
     let stderr_file = stdout_file
         .try_clone()
         .map_err(|e| format!("clone provider log: {e}"))?;
-    let mut child = Command::new(program)
+    let child = Command::new(program)
         .args(args)
         .current_dir(cwd)
         .stdin(Stdio::null())
@@ -2047,17 +2171,23 @@ fn run_tracked(
         .stderr(Stdio::from(stderr_file))
         .spawn()
         .map_err(|e| format!("could not start {}: {e}", program.display()))?;
-    let pid = child.id();
+    let mut child_guard = TrackedChildGuard::new(child);
+    let pid = child_guard.id();
     let started = Instant::now();
     let cap = Duration::from_secs(timeout_secs);
     let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
+        match child_guard.try_wait() {
+            Ok(Some(status)) => {
+                child_guard.disarm();
+                break status;
+            }
             Ok(None) => {
+                if is_active_forge_cancelled() {
+                    child_guard.kill_and_wait();
+                    return Err(format!("process {pid} cancelled and was stopped"));
+                }
                 if started.elapsed() >= cap {
-                    // Exact PID only: no process-name matching, no broad signals.
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    child_guard.kill_and_wait();
                     return Err(format!(
                         "process {pid} exceeded {}s and was stopped",
                         timeout_secs
@@ -2066,8 +2196,7 @@ fn run_tracked(
                 sleep(Duration::from_millis(100));
             }
             Err(e) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                child_guard.kill_and_wait();
                 return Err(format!("could not wait for process {pid}: {e}"));
             }
         }
@@ -4898,7 +5027,7 @@ fn run_trellis_family_builder(
         .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
         .unwrap_or_default();
     let log = work.join("generation.log");
-    let outcome = run_tracked(&cli, &args, &work, &log, TRELLIS2_GENERATE_TIMEOUT_SECS)?;
+    let outcome = run_tracked_rocm_gpu(&cli, &args, &work, &log, TRELLIS2_GENERATE_TIMEOUT_SECS)?;
     session.last_pid = Some(outcome.pid);
     if !outcome.success || !raw_glb.is_file() {
         return Err(format!("{label} failed: {}", outcome.log_tail));
@@ -7401,5 +7530,126 @@ sys.exit(9)
         assert!(crate::assets::approved_turnaround_ready(&proj, target_rel));
 
         let _ = std::fs::remove_dir_all(&proj);
+    }
+
+    #[test]
+    fn rocm_gpu_lock_serializes_concurrent_runs_and_respects_cancel() {
+        use std::sync::atomic::AtomicUsize;
+
+        let active = Arc::new(AtomicUsize::new(0));
+        let peak = Arc::new(AtomicUsize::new(0));
+
+        let mut handles = Vec::new();
+        for _ in 0..2 {
+            let active_c = Arc::clone(&active);
+            let peak_c = Arc::clone(&peak);
+            handles.push(std::thread::spawn(move || {
+                let _guard = acquire_rocm_gpu_lock().expect("lock acquired");
+                let now = active_c.fetch_add(1, Ordering::SeqCst) + 1;
+                peak_c.fetch_max(now, Ordering::SeqCst);
+                sleep(Duration::from_millis(90));
+                active_c.fetch_sub(1, Ordering::SeqCst);
+            }));
+        }
+        for h in handles {
+            h.join().expect("worker thread panicked");
+        }
+        assert_eq!(
+            peak.load(Ordering::SeqCst),
+            1,
+            "ROCM_FORGE_GPU_LOCK must serialize concurrent GPU jobs so peak concurrency stays 1"
+        );
+
+        // A cancelled waiter must bail immediately without waiting for the GPU lock holder.
+        let _holder = acquire_rocm_gpu_lock().expect("hold lock");
+        let cancel = Arc::new(AtomicBool::new(true));
+        let err = std::thread::spawn(move || {
+            with_forge_cancel(cancel, || acquire_rocm_gpu_lock().map(|_| ()))
+        })
+        .join()
+        .expect("waiter thread panicked")
+        .expect_err("cancelled waiter must not acquire GPU lock");
+        assert!(err.contains("cancelled"), "{err}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn run_tracked_kills_child_on_timeout_cancel_and_drop() {
+        let sleep_bin = [Path::new("/usr/bin/sleep"), Path::new("/bin/sleep")]
+            .into_iter()
+            .find(|p| p.is_file())
+            .expect("sleep binary must exist on unix")
+            .to_path_buf();
+
+        let dir = std::env::var("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| crate::config::scratch_root())
+            .join(format!("asset-forge-tracked-kill-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let pid_alive = |pid: u32| -> bool {
+            Command::new("kill")
+                .args(["-0", &pid.to_string()])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false)
+        };
+
+        // 1. Timeout path kills and reaps the exact spawned child PID.
+        let log1 = dir.join("timeout.log");
+        let err1 = run_tracked(&sleep_bin, &["30".to_string()], &dir, &log1, 1)
+            .expect_err("1s timeout must stop 30s sleep");
+        assert!(err1.contains("exceeded 1s and was stopped"), "{err1}");
+        let pid1: u32 = err1
+            .split_whitespace()
+            .nth(1)
+            .and_then(|s| s.parse().ok())
+            .expect("pid in timeout error");
+        assert!(!pid_alive(pid1), "timed-out child PID {pid1} must not remain alive");
+
+        // 2. Cooperative cancel path kills and reaps the exact spawned child PID immediately.
+        let log2 = dir.join("cancel.log");
+        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel_trigger = Arc::clone(&cancel);
+        let trigger_thread = std::thread::spawn(move || {
+            sleep(Duration::from_millis(150));
+            cancel_trigger.store(true, Ordering::SeqCst);
+        });
+        let started = Instant::now();
+        let err2 = with_forge_cancel(cancel, || {
+            run_tracked(&sleep_bin, &["30".to_string()], &dir, &log2, 30)
+        })
+        .expect_err("cancel flag must stop 30s sleep");
+        trigger_thread.join().unwrap();
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "cancel should stop child promptly, took {:?}",
+            started.elapsed()
+        );
+        assert!(err2.contains("cancelled and was stopped"), "{err2}");
+        let pid2: u32 = err2
+            .split_whitespace()
+            .nth(1)
+            .and_then(|s| s.parse().ok())
+            .expect("pid in cancel error");
+        assert!(!pid_alive(pid2), "cancelled child PID {pid2} must not remain alive");
+
+        // 3. TrackedChildGuard Drop cleans up a live child if dropped early.
+        let child = Command::new(&sleep_bin)
+            .arg("30")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn sleep");
+        let guard = TrackedChildGuard::new(child);
+        let pid3 = guard.id();
+        drop(guard);
+        assert!(!pid_alive(pid3), "dropped TrackedChildGuard child PID {pid3} must not remain alive");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

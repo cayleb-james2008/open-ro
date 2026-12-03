@@ -17,7 +17,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -26,7 +26,10 @@ const MAX_SSE_RING: usize = 256;
 const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(15);
 const DEFAULT_MAX_CONCURRENCY: usize = 8;
 const STALLED_WORKER_TIMEOUT_MS: u64 = 240_000;
-const HEAVY_TOOL_TIMEOUT_MS: u64 = 720_000;
+const HEAVY_TOOL_TIMEOUT_MS: u64 = 1_800_000;
+/// Bounded wall-clock budget for one `asset_forge_autoproduce` call (25 min — covers
+/// full Pixal3D-1024 ROCm generation + Blender polish + parity with headroom).
+const ASSET_FORGE_AUTOPRODUCE_TIMEOUT_SECS: u64 = 1500;
 const MAX_AGENT_STEPS_PER_WAKE: usize = 40;
 /// Bounded automatic re-wakes when Coordinator exhausts MAX_AGENT_STEPS_PER_WAKE with 0 tasks.
 const MAX_COORDINATOR_EMPTY_TASK_STEP_CAP_REWAKES: usize = 2;
@@ -3288,6 +3291,15 @@ fn rollback_unsent_board_turn(st: &mut RunState, agent_name: &str, pushed_board_
     }
 }
 
+/// Normalizes accepted tool name aliases to their canonical OpenRO tool name.
+fn canonical_tool_name(tool: &str) -> &str {
+    match tool {
+        "read_board" => "board_read",
+        "task_create" => "create_task",
+        other => other,
+    }
+}
+
 fn is_write_or_submit_tool(tool: &str) -> bool {
     matches!(
         tool,
@@ -3940,7 +3952,9 @@ fn run_agent_wake_cycle(
         if !batch.is_empty() {
             batch_ran = true;
             let batched = step.get("steps").is_some();
-            let only_board_read = batch.iter().all(|(t, _)| t == "board_read");
+            let only_board_read = batch
+                .iter()
+                .all(|(t, _)| canonical_tool_name(t) == "board_read");
             let mut last_board_read_head: Option<u64> = None;
             let mut did_write_or_submit = false;
             let mut did_active_build_or_verify = false;
@@ -4080,7 +4094,7 @@ fn run_agent_wake_cycle(
                         recent_reads.push_back((turn_num, path, start_line, end_line));
                     }
                 }
-                if ok && tool == "board_read" {
+                if ok && canonical_tool_name(&tool) == "board_read" {
                     last_board_read_head = tool_out
                         .as_ref()
                         .ok()
@@ -5233,7 +5247,7 @@ fn execute_agent_tool(
     )
     .then(|| STUDIO_TOOL_MUTEX.get_or_init(|| Mutex::new(())).lock().unwrap());
     match tool {
-        "board_read" => {
+        "board_read" | "read_board" => {
             let since = args.get("since").and_then(|v| v.as_u64()).unwrap_or(0);
             let mut st = handle.state.lock().unwrap();
             let msgs: Vec<Value> = st.board.since(since).into_iter().map(|m| m.to_json()).collect();
@@ -5396,12 +5410,16 @@ fn execute_agent_tool(
             let project_dir = handle.state.lock().unwrap().project_dir.clone();
             let _forge_pause = shared.studio_stream.begin_heavy_forge();
             let args_c = args.clone();
-            let res = run_with_timeout(Duration::from_secs(600), "asset_forge_autoproduce", move || {
-                // Use an isolated ForgeManager per call so a hung subprocess never
-                // deadlocks sibling workers on a shared mutex.
-                let mut g = crate::asset_forge::ForgeManager::new();
-                crate::asset_forge::handle_forge_autoproduce(&mut g, &args_c, &project_dir)
-            })?;
+            let res = run_with_timeout_cancellable(
+                Duration::from_secs(ASSET_FORGE_AUTOPRODUCE_TIMEOUT_SECS),
+                "asset_forge_autoproduce",
+                move || {
+                    // Use an isolated ForgeManager per call so a hung subprocess never
+                    // deadlocks sibling workers on a shared mutex.
+                    let mut g = crate::asset_forge::ForgeManager::new();
+                    crate::asset_forge::handle_forge_autoproduce(&mut g, &args_c, &project_dir)
+                },
+            )?;
             record_generated_asset_files(handle, agent_name, tool, args, &res);
             Ok(res)
         }
@@ -8655,6 +8673,34 @@ where
     }
 }
 
+/// Runs a blocking Asset Forge step with a cooperative cancellation flag wired into
+/// `crate::asset_forge::with_forge_cancel`, so an elapsed wrapper timeout immediately
+/// signals the worker thread to kill and reap any active child GPU process instead of
+/// leaving an orphaned subprocess running headless on the GPU.
+fn run_with_timeout_cancellable<T, F>(timeout: Duration, label: &str, f: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+{
+    let cancel = Arc::new(AtomicBool::new(false));
+    let cancel_thread = Arc::clone(&cancel);
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let res = crate::asset_forge::with_forge_cancel(cancel_thread, f);
+        let _ = tx.send(res);
+    });
+    match rx.recv_timeout(timeout) {
+        Ok(res) => res,
+        Err(_) => {
+            cancel.store(true, Ordering::SeqCst);
+            Err(format!(
+                "{label} timed out after {}s — signalled active forge job to terminate child process so worker can recover",
+                timeout.as_secs()
+            ))
+        }
+    }
+}
+
 fn collect_luau_sources(dir: &Path, out: &mut Vec<(String, String)>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for entry in entries.flatten() {
@@ -11178,11 +11224,12 @@ if args.action == "configure":
 
     #[test]
     fn heavy_tool_timeout_and_credential_resume_cap_for_long_runs() {
-        assert_eq!(stall_timeout_for_tool("asset_forge_autoproduce"), 720_000);
-        assert_eq!(stall_timeout_for_tool("blender_build_map"), 720_000);
-        assert_eq!(stall_timeout_for_tool("studio_verify_ui_craft"), 720_000);
+        assert_eq!(stall_timeout_for_tool("asset_forge_autoproduce"), 1_800_000);
+        assert_eq!(stall_timeout_for_tool("blender_build_map"), 1_800_000);
+        assert_eq!(stall_timeout_for_tool("studio_verify_ui_craft"), 1_800_000);
         assert_eq!(stall_timeout_for_tool("project_write_file"), 240_000);
         assert_eq!(stall_timeout_for_tool(""), 240_000);
+        assert!(ASSET_FORGE_AUTOPRODUCE_TIMEOUT_SECS >= 1500);
         assert_eq!(MAX_CREDENTIAL_AUTO_RESUMES, 48);
     }
 
@@ -11390,5 +11437,125 @@ if args.action == "configure":
             coord_prompt.contains("FIRST 2–3 turns") && coord_prompt.contains("create_task"),
             "coordinator prompt missing fast-dispatch instruction: {coord_prompt}"
         );
+    }
+
+    #[test]
+    fn read_board_alias_and_forge_timeout_budgets() {
+        assert_eq!(canonical_tool_name("read_board"), "board_read");
+        assert_eq!(canonical_tool_name("board_read"), "board_read");
+        assert_eq!(canonical_tool_name("task_create"), "create_task");
+        assert!(!is_write_or_submit_tool("read_board"));
+        assert!(HEAVY_TOOL_TIMEOUT_MS >= 1_800_000);
+        assert!(ASSET_FORGE_AUTOPRODUCE_TIMEOUT_SECS >= 1500);
+
+        let root = std::env::var("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| crate::config::scratch_root())
+            .join(format!("teamwork-read-board-alias-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let data_dir = root.join("data");
+        std::fs::create_dir_all(&data_dir).unwrap();
+
+        let shared = Arc::new(Shared::with_data_dir(None, "TestGame".into(), data_dir));
+        let mgr = Arc::clone(&shared.teamwork);
+        let mut board = Board::open(root.join("board.jsonl")).unwrap();
+        let _ = board.append("coordinator", BoardKind::Post, "@systems wire inventory", None).unwrap();
+
+        let systems = AgentRecord {
+            name: "systems".into(),
+            role: "systems".into(),
+            brief: None,
+            model_id: "test-model".into(),
+            state: AgentWorkState::Working,
+            killed: false,
+            chat_id: "chat-systems".into(),
+            cursor_seq: 0,
+            turns: 0,
+            trace_count: 0,
+            last_post_seq: None,
+            current_task_id: None,
+            last_error: None,
+            updated_at_ms: 1,
+            generation: 1,
+            parked_at_seq: None,
+            messages: Vec::new(),
+            current_tool: String::new(),
+            current_target: String::new(),
+            current_summary: String::new(),
+            current_started_ms: 0,
+            current_thought: String::new(),
+            active_model_call: None,
+            recent_steps: Vec::new(),
+            credential_resumes: 0,
+        };
+        let state = RunState {
+            id: "team-read-board-alias".into(),
+            goal: "Test read_board alias".into(),
+            project_id: Some("p".into()),
+            project_dir: root.clone(),
+            storage_dir: root.clone(),
+            status: RunStatus::Running,
+            model_id: "test-model".into(),
+            provider: "test".into(),
+            created_at_ms: 1,
+            updated_at_ms: 1,
+            board,
+            roster: vec![systems],
+            tasks: vec![],
+            claims: BTreeMap::new(),
+            next_task_num: 1,
+            events: VecDeque::new(),
+            next_event_seq: 1,
+            stop_requested: false,
+            visual_critique_blocks: BTreeMap::new(),
+        };
+        let handle = Arc::new(RunHandle {
+            state: Mutex::new(state),
+            wake_cv: Condvar::new(),
+            sse_cv: Condvar::new(),
+            scheduler: Arc::new(QuotaScheduler::new(2)),
+            sse_clients: AtomicUsize::new(0),
+        });
+
+        let via_alias = execute_agent_tool(
+            &shared,
+            &mgr,
+            &handle,
+            "systems",
+            1,
+            "read_board",
+            &json!({ "since": 0 }),
+        )
+        .expect("read_board alias must dispatch identically to board_read");
+        assert_eq!(via_alias["head"], json!(1));
+        assert_eq!(via_alias["messages"].as_array().map(|a| a.len()), Some(1));
+        assert_eq!(handle.state.lock().unwrap().roster[0].cursor_seq, 1);
+
+        let via_canonical = execute_agent_tool(
+            &shared,
+            &mgr,
+            &handle,
+            "systems",
+            1,
+            "board_read",
+            &json!({ "since": 0 }),
+        )
+        .expect("canonical board_read must continue working");
+        assert_eq!(via_alias, via_canonical);
+
+        // Timed-out cancellable wrapper must return Err without blocking.
+        let err = run_with_timeout_cancellable::<(), _>(
+            Duration::from_millis(60),
+            "asset_forge_autoproduce",
+            || {
+                std::thread::sleep(Duration::from_millis(300));
+                Ok(())
+            },
+        )
+        .expect_err("expected timeout");
+        assert!(err.contains("timed out"), "{err}");
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
