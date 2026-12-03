@@ -1000,6 +1000,42 @@ return CustomCharacters\n"
     }))
 }
 
+/// Write bundled `MaterialVariantsKit.luau` (and optionally `R15AvatarKit.luau`)
+/// into `src/shared/` so large studio architecture uses crisp modular PBR
+/// `MaterialVariant` parts + recessed `Neon` windows instead of stretched >15-stud meshes.
+pub fn emit_material_variants_luau(
+    project_dir: &Path,
+    include_avatar_kit: bool,
+) -> Result<Value, String> {
+    let shared_dir = project_dir.join("src/shared");
+    std::fs::create_dir_all(&shared_dir).map_err(|e| format!("create src/shared: {e}"))?;
+    let mut files: Vec<String> = Vec::new();
+
+    let mat_rel = "src/shared/MaterialVariantsKit.luau";
+    let mat_abs = project_dir.join(mat_rel);
+    let mat_tmp = mat_abs.with_extension("luau.tmp-openro");
+    std::fs::write(&mat_tmp, include_str!("templates/MaterialVariantsKit.luau").as_bytes())
+        .and_then(|_| std::fs::rename(&mat_tmp, &mat_abs))
+        .map_err(|e| format!("write {mat_rel}: {e}"))?;
+    files.push(mat_rel.to_string());
+
+    if include_avatar_kit {
+        let av_rel = "src/shared/R15AvatarKit.luau";
+        let av_abs = project_dir.join(av_rel);
+        let av_tmp = av_abs.with_extension("luau.tmp-openro");
+        std::fs::write(&av_tmp, include_str!("templates/R15AvatarKit.luau").as_bytes())
+            .and_then(|_| std::fs::rename(&av_tmp, &av_abs))
+            .map_err(|e| format!("write {av_rel}: {e}"))?;
+        files.push(av_rel.to_string());
+    }
+
+    Ok(json!({
+        "ok": true,
+        "path": mat_rel,
+        "files": files,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

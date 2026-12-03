@@ -296,6 +296,7 @@ fn procedural_sheet_slicer_alpha_cutout_slice_center_and_codegen() {
             "skin": "obsidian",
             "sheet": "chrome_sheet",
             "procedural_fallback": true,
+            "allow_dev_placeholder": true,
         }),
     )
     .unwrap();
@@ -334,6 +335,7 @@ fn procedural_sheet_slicer_alpha_cutout_slice_center_and_codegen() {
             "skin": "daylight",
             "sheet": "rarity_frames_sheet",
             "procedural_fallback": true,
+            "allow_dev_placeholder": true,
         }),
     )
     .unwrap();
@@ -353,6 +355,7 @@ fn procedural_sheet_slicer_alpha_cutout_slice_center_and_codegen() {
             "skin": "steel",
             "sheet": "icons_sheet",
             "procedural_fallback": true,
+            "allow_dev_placeholder": true,
         }),
     )
     .unwrap();
@@ -534,6 +537,7 @@ fn external_ui_gen_adapters_and_http_routes() {
             "skin": "crimson",
             "sheet": "chrome_sheet",
             "procedural_fallback": true,
+            "allow_dev_placeholder": true,
         })),
     );
     assert_eq!(st_gen, 200, "project ui-kit generate failed: {gen_res}");
@@ -549,6 +553,7 @@ fn external_ui_gen_adapters_and_http_routes() {
             "skin": "minimal",
             "sheet": "icons_sheet",
             "procedural_fallback": true,
+            "allow_dev_placeholder": true,
         })),
     );
     assert_eq!(st_studio, 200, "studio ui-kit generate failed: {studio_res}");
@@ -575,6 +580,7 @@ fn external_ui_gen_adapters_and_http_routes() {
             "skin": "obsidian",
             "sheet": "panels_sheet",
             "procedural_fallback": true,
+            "allow_dev_placeholder": true,
         }),
     )
     .expect("opencloud::route must handle /api/projects/active/ui-kit/generate");

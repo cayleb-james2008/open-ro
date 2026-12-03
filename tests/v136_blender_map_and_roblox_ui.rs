@@ -160,7 +160,8 @@ fn pop_anime_skin_craft_rule_and_cartoon_icons_sheet() {
         &json!({
             "skin": "obsidian",
             "sheet": "cartoon_icons_sheet",
-            "procedural_fallback": true
+            "procedural_fallback": true,
+            "allow_dev_placeholder": true
         }),
     )
     .expect("procedural cartoon_icons_sheet");

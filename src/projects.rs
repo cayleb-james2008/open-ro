@@ -4482,7 +4482,7 @@ pub fn init_wally_manifest(dir: &Path, profile: &str) -> Result<Value, String> {
         ("Signal", "sleitnick/signal@2.0.3"),
         ("ProfileStore", "lm-loleris/profilestore@1.0.3"),
     ];
-    if profile_lower.contains("fusion") {
+    if profile_lower == "ui" || profile_lower.contains("fusion") {
         deps.push(("Fusion", "elttob/fusion@0.3.0"));
     }
     if profile_lower.contains("vide") {

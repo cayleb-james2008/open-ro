@@ -224,7 +224,7 @@ pub fn visual_skins() -> Vec<UiSkinSpec> {
         UiSkinSpec {
             id: "obsidian",
             name: "Obsidian Glass",
-            mood: "Deep midnight obsidian and royal-indigo translucent glass (#0D1022/#141933) with chamfered specular corners, electric cyan (#38BDF8), royal blue (#2563EB), amethyst (#A855F7), and mythic gold (#FACC15) accents, crisp 2.5-3px #05070B outlines, zero muddy lime wireframe borders",
+            mood: "Deep midnight obsidian and royal-indigo translucent glass (#0D1022/#141933) with chamfered specular corners, electric cyan (#38BDF8), royal blue (#2563EB), amethyst (#A855F7), and mythic gold (#FACC15) accents, luminous 1.5px cyan-sapphire hairline rims, zero muddy lime wireframe borders",
             chroma_key: "#FF00FF",
             dark: SkinTokens {
                 bg: "#070A16",
@@ -701,22 +701,22 @@ pub fn sheet_recipes() -> Vec<UiSheetRecipe> {
         },
         UiSheetRecipe {
             id: "cartoon_icons_sheet",
-            name: "Pop-Anime Cartoon Icon Pack (12 Chunky Outlined Icons)",
+            name: "Stylized Anime RPG Icon Pack (12 Studio-Lit Icons)",
             cols: 4,
             rows: 3,
             items: vec![
-                SheetItemSpec { name: "icon_backpack", row: 0, col: 0, is_9slice: false, cutout_interior: false, target_size: [256, 256], prompt_desc: "chunky tan and brown leather adventure backpack with brass buckles and glossy highlight, thick black comic ink outline" },
-                SheetItemSpec { name: "icon_summon", row: 0, col: 1, is_9slice: false, cutout_interior: false, target_size: [256, 256], prompt_desc: "radiant violet-cyan star portal crystal with swirling energy spark, thick black comic ink outline" },
-                SheetItemSpec { name: "icon_swords", row: 0, col: 2, is_9slice: false, cutout_interior: false, target_size: [256, 256], prompt_desc: "crossed silver and azure anime broadswords with golden hilts and impact flash, thick black comic ink outline" },
-                SheetItemSpec { name: "icon_shop", row: 0, col: 3, is_9slice: false, cutout_interior: false, target_size: [256, 256], prompt_desc: "vibrant emerald and gold potion shop pouch with glossy ribbon tie, thick black comic ink outline" },
-                SheetItemSpec { name: "icon_coin", row: 1, col: 0, is_9slice: false, cutout_interior: false, target_size: [256, 256], prompt_desc: "chunky bright green-emerald cash bill stack and shiny gold emblem, thick black comic ink outline" },
-                SheetItemSpec { name: "icon_gem", row: 1, col: 1, is_9slice: false, cutout_interior: false, target_size: [256, 256], prompt_desc: "vivid magenta-violet faceted diamond crystal gem with crisp white specular facet, thick black comic ink outline" },
-                SheetItemSpec { name: "icon_clover", row: 1, col: 2, is_9slice: false, cutout_interior: false, target_size: [256, 256], prompt_desc: "bright neon lime-green glossy four-leaf luck clover with gold sparkle dots, thick black comic ink outline" },
-                SheetItemSpec { name: "icon_potion", row: 1, col: 3, is_9slice: false, cutout_interior: false, target_size: [256, 256], prompt_desc: "glowing sky-blue wing-emblem speed potion bottle with cork stopper and bubbles, thick black comic ink outline" },
-                SheetItemSpec { name: "icon_crown", row: 2, col: 0, is_9slice: false, cutout_interior: false, target_size: [256, 256], prompt_desc: "chunky bright gold royal crown with sapphire center jewel, thick black comic ink outline" },
-                SheetItemSpec { name: "icon_scroll", row: 2, col: 1, is_9slice: false, cutout_interior: false, target_size: [256, 256], prompt_desc: "warm parchment quest scroll bound with crimson wax seal and gold rod caps, thick black comic ink outline" },
-                SheetItemSpec { name: "icon_portal", row: 2, col: 2, is_9slice: false, cutout_interior: false, target_size: [256, 256], prompt_desc: "electric cyan swirling dungeon vortex ring over dark stone base, thick black comic ink outline" },
-                SheetItemSpec { name: "icon_gear", row: 2, col: 3, is_9slice: false, cutout_interior: false, target_size: [256, 256], prompt_desc: "sleek cool silver steel settings cogwheel with azure center hub, thick black comic ink outline" },
+                SheetItemSpec { name: "icon_backpack", row: 0, col: 0, is_9slice: false, cutout_interior: false, target_size: [512, 512], prompt_desc: "sleek obsidian leather and brass adventure backpack with crisp specular bevels and subtle rim highlight" },
+                SheetItemSpec { name: "icon_summon", row: 0, col: 1, is_9slice: false, cutout_interior: false, target_size: [512, 512], prompt_desc: "radiant violet-cyan crystal summon star prism with inner luminescence and polished facet highlights" },
+                SheetItemSpec { name: "icon_swords", row: 0, col: 2, is_9slice: false, cutout_interior: false, target_size: [512, 512], prompt_desc: "crossed brushed silver and sapphire anime blades with sculpted gold hilts and clean rim light" },
+                SheetItemSpec { name: "icon_shop", row: 0, col: 3, is_9slice: false, cutout_interior: false, target_size: [512, 512], prompt_desc: "emerald and gold merchant gift pouch with silk ribbon and frosted crystal clasp" },
+                SheetItemSpec { name: "icon_coin", row: 1, col: 0, is_9slice: false, cutout_interior: false, target_size: [512, 512], prompt_desc: "beveled minted gold emblem coin with subtle brushed metal rim sheen" },
+                SheetItemSpec { name: "icon_gem", row: 1, col: 1, is_9slice: false, cutout_interior: false, target_size: [512, 512], prompt_desc: "faceted amethyst-cyan crystal gem with crisp internal refraction and specular edge" },
+                SheetItemSpec { name: "icon_clover", row: 1, col: 2, is_9slice: false, cutout_interior: false, target_size: [512, 512], prompt_desc: "sculpted translucent emerald luck charm clover with gold core filigree" },
+                SheetItemSpec { name: "icon_potion", row: 1, col: 3, is_9slice: false, cutout_interior: false, target_size: [512, 512], prompt_desc: "glowing sapphire glass elixir vial with cork stopper and luminous liquid core" },
+                SheetItemSpec { name: "icon_crown", row: 2, col: 0, is_9slice: false, cutout_interior: false, target_size: [512, 512], prompt_desc: "sculpted royal gold and sapphire spire crown with crisp metallic bevels" },
+                SheetItemSpec { name: "icon_scroll", row: 2, col: 1, is_9slice: false, cutout_interior: false, target_size: [512, 512], prompt_desc: "rolled ivory quest parchment bound with ruby crystal wax seal and gold end-caps" },
+                SheetItemSpec { name: "icon_portal", row: 2, col: 2, is_9slice: false, cutout_interior: false, target_size: [512, 512], prompt_desc: "electric cyan crystal gateway ring swirling around an obsidian stone vortex" },
+                SheetItemSpec { name: "icon_gear", row: 2, col: 3, is_9slice: false, cutout_interior: false, target_size: [512, 512], prompt_desc: "precision-milled brushed titanium mechanical gear with glowing sapphire core hub" },
             ],
         },
         UiSheetRecipe {
@@ -786,12 +786,12 @@ pub fn build_ui_sheet_prompt(skin_id: &str, sheet_id: &str) -> Result<String, St
     let is_flagship_glass = skin.id == "obsidian"
         || recipe.id == "cartoon_icons_sheet";
     let style_clause = if is_flagship_glass {
-        "Cel-arcade obsidian glass style: deep midnight royal-indigo and dark-violet beveled glass panels (#0D1022/#141933) with chamfered specular corner accents, glowing rarity slot borders (royal blue #2563EB, electric cyan #38BDF8, amethyst #A855F7, mythic gold #FACC15, secret crimson #F43F5E), glossy crimson [X] close buttons, frameless floating currency pills, and glossy stylized RPG icons (blade, orb, crystal gem, coin, bag, scroll, crown, gear, lightning finisher) with thick crisp 2.5-3px #05070B ink outlines; ZERO lime-green wireframe borders, ZERO plain monochrome rectangle buttons"
+        "Sleek anime obsidian glass style: deep midnight indigo and dark slate translucent panels (#0D1022/#141933) with razor-thin 1.5px luminous outer rim highlights (electric cyan #38BDF8, royal blue #2563EB, amethyst #A855F7, mythic gold #FACC15, secret crimson #F43F5E), glossy crimson crystal [X] close orb, subtle gradient sheen, and studio-lit beveled metallic/crystal RPG icons; ZERO lime-green wireframe borders, ZERO thick black comic outlines, ZERO monochrome flat rectangles"
     } else {
-        "razor-sharp crisp vector-painted bevels and cel-shaded highlights"
+        "razor-sharp crisp vector-painted bevels and studio-lit specular highlights"
     };
     let raw = format!(
-        "2D game UI sprite sheet in {} aesthetic ({}), cleanly arranged in an evenly spaced {}x{} grid with generous gutters on a flat uniform {} chroma-key background for clean alpha cutout, {}, containing: {}, strictly zero text, no letters, no numbers, no watermarks, no logos, original geometric shapes with zero third-party franchise likenesses",
+        "2D game UI asset set in {} aesthetic ({}), cleanly arranged in an evenly spaced {}x{} grid with generous gutters on a flat uniform {} chroma-key background for clean alpha cutout, {}, containing: {}, strictly zero text, no letters, no numbers, no watermarks, no logos, original geometric shapes with zero third-party franchise likenesses",
         skin.name,
         skin.mood,
         recipe.cols,
@@ -804,6 +804,32 @@ pub fn build_ui_sheet_prompt(skin_id: &str, sheet_id: &str) -> Result<String, St
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" "))
+}
+
+/// Build a single-line transparent 512x512 studio-lit prompt for one individual UI icon
+/// (`mode: "per_icon"` — avoids sprite-sheet packing bleed and magenta chroma artifacts).
+pub fn build_single_icon_prompt(
+    skin_id: &str,
+    icon_name: &str,
+    variant_theme: Option<&str>,
+) -> Result<String, String> {
+    let skin = find_skin(skin_id)?;
+    let key = icon_name.trim().to_ascii_lowercase();
+    let desc = sheet_recipes()
+        .into_iter()
+        .flat_map(|r| r.items.into_iter())
+        .find(|it| it.name == key)
+        .map(|it| it.prompt_desc.to_string())
+        .unwrap_or_else(|| format!("stylized 3D anime RPG emblem for {}", key.replace('_', " ")));
+    let theme_label = variant_theme
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(skin.name);
+    let raw = format!(
+        "Single centered 512x512 3D anime RPG game UI icon of {desc} in '{theme_label}' aesthetic ({mood}), sculpted glossy PBR glass and brushed metal shaders, studio key plus cyan/gold rim lighting, soft inner radiance, transparent RGBA background, zero magenta backdrop, strictly zero text, no letters, no numbers, no watermarks, zero trademarked emblems",
+        mood = skin.mood,
+    );
+    Ok(raw.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
 /// Build a single-line prompt for reference-screenshot-guided UI kit variants (`--mode edit --ref-image ...`).
@@ -844,7 +870,7 @@ pub fn build_ui_variant_prompt(
         format!("In '{theme_desc}' theme ({palette_desc})")
     };
     let skin_spec = if skin.id == "obsidian" || recipe.id == "cartoon_icons_sheet" {
-        "Cel-arcade beveled midnight royal-indigo/dark-violet obsidian glass panels (#0D1022/#141933) with chamfered specular corners, glowing rarity slot borders (royal blue #2563EB, electric cyan #38BDF8, amethyst #A855F7, mythic gold #FACC15, secret crimson #F43F5E), glossy stylized RPG icons (blade, orb, crystal/gem, coin, bag, scroll, crown, gear, lightning/finisher), crisp 2.5-3px #05070B ink outlines, glossy crimson close orbs, and ZERO lime-green wireframe borders"
+        "Sleek anime obsidian glass panels (#0D1022/#141933) with 1.5px luminous cyan/royal-blue/amethyst/gold gradient rims, chamfered specular corners, studio-lit metallic/crystal RPG icons, glossy crimson close orb, ZERO lime-green wireframe borders, and ZERO thick comic outlines"
     } else {
         skin.mood
     };
@@ -973,7 +999,7 @@ pub fn presets_json() -> Value {
 }
 
 pub fn prompt_guidance() -> &'static str {
-    "UI Craft (10 Rules, zero copying): ui_kit_presets/ui_kit_generate -> 9-slice transparent PNGs + AssetIds.slices (chrome_sheet, panels_sheet, icons_sheet, cartoon_icons_sheet, card_borders_sheet -> card-borders/*), BlurEffect modal depth, >=5.25:1 Dark/Light glass, >=44px CTA + UIStroke numerals, Master-Detail + 844x390 safe; render full-bleed edge-to-edge ImageLabel portraits (UDim2.fromScale(1, 1), Enum.ScaleType.Crop) overlaid with sleek card-borders/* + clean perimeter icon docks + square rarity-framed bottom hotbar, using default skin 'obsidian' (\"Obsidian Glass\") or 'daylight'|'crimson'|'steel'|'minimal', vibrant cyan/royal-blue/amethyst/gold UIGradient headers/pills, chunky #05070B-outlined cartoon_icons_sheet icons, frameless glowing currency badges/pity bars, and sculpted PBR worlds (NEVER lime-green wireframe borders or plain text-only rectangle buttons). Image-Gen-First & Reference Variants: when a live teardown has reference screenshots, ui_kit_generate defaults use_teardown_reference=true to pass up to 3 screenshots into ChatGPT (--mode edit --ref-image ...) as layout hierarchy/weight/outline/gloss guides while producing a tweaked original variant (variant_theme, NEVER a 1:1 clone) with character_art=false; generate cartoon_icons_sheet, panels_sheet, chrome_sheet, and card_borders_sheet via ui_kit_generate {\"skin\":\"obsidian\",\"provider\":\"chatgpt-browser-cli\",\"procedural_fallback\":false}; bind >=70% to sliced PNGs with BackgroundTransparency = 1 on slice-backed parents; verify via studio_verify_ui_craft."
+    "UI Craft (10 Rules, zero copying): ui_kit_presets/ui_kit_generate -> transparent 512px Blender/AI icons & 9-slice chrome + AssetIds.slices (chrome_sheet, panels_sheet, icons_sheet, cartoon_icons_sheet, card_borders_sheet -> card-borders/*), BlurEffect modal depth, >=5.25:1 Dark/Light glass, >=44px CTA + clean paired fonts, Master-Detail + 844x390 safe; render full-bleed edge-to-edge ImageLabel portraits (UDim2.fromScale(1, 1), Enum.ScaleType.Crop) overlaid with sleek card-borders/* + clean perimeter icon docks + square rarity-framed bottom hotbar, using default skin 'obsidian' (\"Obsidian Glass\") or 'daylight'|'crimson'|'steel'|'minimal', native 1.5px UIGradient hairline rims, studio-lit PBR icons (provider:\"blender_studio_3d\" or mode:\"per_icon\"), frameless glowing currency pills, and sculpted PBR worlds (NEVER lime-green wireframe borders or procedural placeholder icons). Image-Gen-First & Reference Variants: pass reference_paths (world/ + ui/) when available; generate real UI icons via ui_kit_generate {\"skin\":\"obsidian\",\"provider\":\"blender_studio_3d\"} or {\"skin\":\"obsidian\",\"provider\":\"chatgpt-browser-cli\",\"mode\":\"per_icon\",\"procedural_fallback\":false}; bind >=70% to sliced/studio PNGs with BackgroundTransparency = 1 on slice-backed parents; verify via studio_verify_ui_craft."
 }
 
 fn collect_explicit_ui_refs(body: &Value) -> Vec<String> {
@@ -1071,6 +1097,54 @@ pub fn generate_ui_kit(
             .get("provider")
             .and_then(Value::as_str)
             .is_some_and(|p| p.eq_ignore_ascii_case("procedural"));
+    let allow_dev_placeholder = body
+        .get("allow_dev_placeholder")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+        || std::env::var("OPENRO_ALLOW_PROCEDURAL_UI_FALLBACK")
+            .ok()
+            .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
+
+    if procedural_fallback && !allow_dev_placeholder {
+        return Err(Oc {
+            status: 422,
+            msg: "procedural_fallback UI sheets/icons are disabled in production (use provider=\"blender_studio_3d\", mode=\"per_icon\", or real AI sheet_path; set allow_dev_placeholder=true only for slicer unit tests)".into(),
+        });
+    }
+
+    let raw_provider = body
+        .get("provider")
+        .or_else(|| body.get("adapter_id"))
+        .and_then(Value::as_str)
+        .unwrap_or("chatgpt-browser-cli");
+    let gen_mode = body
+        .get("mode")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or("sheet");
+
+    if raw_provider.eq_ignore_ascii_case("blender_studio_3d") {
+        return run_blender_studio_ui_icons(root, &skin, layout_id, theme_mode, project_id, body);
+    }
+
+    if !procedural_fallback
+        && body.get("sheet_path").and_then(Value::as_str).map(str::trim).unwrap_or("").is_empty()
+        && gen_mode.eq_ignore_ascii_case("per_icon")
+    {
+        return run_per_icon_ui_generation(
+            root,
+            store,
+            project_id,
+            &skin,
+            sheet_id,
+            layout_id,
+            theme_mode,
+            variant_theme,
+            raw_provider,
+            &reference_images,
+            body,
+        );
+    }
 
     let (sheet_rel, gen_meta, sheet_source) = if let Some(existing) = body
         .get("sheet_path")
@@ -1462,6 +1536,439 @@ fn generate_rust_fallback_kit(
     }))
 }
 
+fn resolve_ui_icon_studio_script(root: &Path) -> Result<std::path::PathBuf, Oc> {
+    let manifest_cand = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("src/bin/ui_icon_studio.py");
+    if manifest_cand.is_file() {
+        return Ok(manifest_cand);
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(parent) = exe.parent() {
+            for rel in ["ui_icon_studio.py", "src/bin/ui_icon_studio.py", "../../src/bin/ui_icon_studio.py"] {
+                let cand = parent.join(rel);
+                if cand.is_file() {
+                    return Ok(cand);
+                }
+            }
+        }
+    }
+    let staged = root.join("build/ui_icon_studio.py");
+    if let Some(parent) = staged.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    std::fs::write(&staged, include_str!("bin/ui_icon_studio.py").as_bytes())
+        .map_err(|e| Oc { status: 500, msg: format!("stage ui_icon_studio.py: {e}") })?;
+    Ok(staged)
+}
+
+fn run_blender_studio_ui_icons(
+    root: &Path,
+    skin: &UiSkinSpec,
+    layout_id: &str,
+    theme_mode: &str,
+    project_id: Option<&str>,
+    body: &Value,
+) -> Result<Value, Oc> {
+    let blender = std::env::var_os("OPENRO_BLENDER_BIN")
+        .filter(|v| !v.is_empty())
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from("/usr/bin/blender"));
+    if !blender.is_file() {
+        return Err(Oc {
+            status: 503,
+            msg: format!("Blender binary not found at {}", blender.display()),
+        });
+    }
+    let script = resolve_ui_icon_studio_script(root)?;
+    let out_rel = format!("art/ui/{}", skin.id);
+    let out_abs = safe_rel(root, &out_rel)?;
+    std::fs::create_dir_all(&out_abs)
+        .map_err(|e| Oc { status: 500, msg: format!("create {out_rel}: {e}") })?;
+
+    let normalize_studio_icon = |raw: &str| -> String {
+        let low = raw.trim().to_ascii_lowercase();
+        match low.as_str() {
+            "all" | "corner_bracket" | "header_crest" | "close_orb" | "rarity_sunburst" => low,
+            "diamond" | "gem" => "icon_gem".to_string(),
+            "pets" | "pet" | "summon" => "icon_summon".to_string(),
+            "settings" => "icon_gear".to_string(),
+            "bag" | "inventory" => "icon_backpack".to_string(),
+            _ if low.starts_with("icon_") => low,
+            _ => format!("icon_{low}"),
+        }
+    };
+    let icons_arg = body
+        .get("icons")
+        .and_then(|v| {
+            v.as_str()
+                .map(|s| {
+                    s.split(',')
+                        .map(normalize_studio_icon)
+                        .filter(|p| !p.is_empty())
+                        .collect::<Vec<_>>()
+                        .join(",")
+                })
+                .or_else(|| {
+                    v.as_array().map(|arr| {
+                        arr.iter()
+                            .filter_map(Value::as_str)
+                            .map(normalize_studio_icon)
+                            .filter(|p| !p.is_empty())
+                            .collect::<Vec<_>>()
+                            .join(",")
+                    })
+                })
+        })
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "all".to_string());
+    let size = body
+        .get("size")
+        .and_then(Value::as_u64)
+        .unwrap_or(512)
+        .clamp(128, 1024);
+
+    let out = std::process::Command::new(&blender)
+        .arg("--background")
+        .arg("--python")
+        .arg(&script)
+        .arg("--")
+        .arg("--out-dir")
+        .arg(&out_abs)
+        .arg("--skin")
+        .arg(skin.id)
+        .arg("--icons")
+        .arg(&icons_arg)
+        .arg("--size")
+        .arg(size.to_string())
+        .output()
+        .map_err(|e| Oc { status: 500, msg: format!("launch blender studio icons: {e}") })?;
+
+    if !out.status.success() {
+        return Err(Oc {
+            status: 500,
+            msg: format!(
+                "ui_icon_studio.py failed (exit {:?}): {} {}",
+                out.status.code(),
+                String::from_utf8_lossy(&out.stdout).trim(),
+                String::from_utf8_lossy(&out.stderr).trim()
+            ),
+        });
+    }
+
+    let slices_rel = "art/ui/slices.json";
+    let local_slices_path = out_abs.join("slices.json");
+    let mut rendered_items: Vec<Value> = Vec::new();
+    let mut merged_doc = std::fs::read_to_string(root.join(slices_rel))
+        .ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .filter(|v| v.is_object())
+        .unwrap_or_else(|| json!({}));
+    if let Some(m) = merged_doc.as_object_mut() {
+        m.insert("sheet_source".into(), json!("blender_studio_3d"));
+    }
+
+    if let Ok(raw_local) = std::fs::read_to_string(&local_slices_path) {
+        if let Ok(local_val) = serde_json::from_str::<Value>(&raw_local) {
+            if let Some(obj) = local_val.as_object() {
+                for (k, v) in obj {
+                    if k == "sheet_source" || k == "version" {
+                        continue;
+                    }
+                    if v.is_object() {
+                        let mut entry = v.clone();
+                        if let Some(eo) = entry.as_object_mut() {
+                            eo.insert("sheet_source".into(), json!("blender_studio_3d"));
+                        }
+                        let merged_key = if k.contains('/') {
+                            k.clone()
+                        } else {
+                            format!("{}/{k}", skin.id)
+                        };
+                        if let Some(m) = merged_doc.as_object_mut() {
+                            m.insert(merged_key, entry.clone());
+                        }
+                        rendered_items.push(entry);
+                    }
+                }
+            }
+        }
+    }
+    let slices_abs = safe_rel(root, slices_rel)?;
+    if let Some(parent) = slices_abs.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    std::fs::write(
+        &slices_abs,
+        serde_json::to_string_pretty(&merged_doc).unwrap_or_else(|_| "{}".into()) + "\n",
+    )
+    .map_err(|e| Oc { status: 500, msg: format!("write {slices_rel}: {e}") })?;
+
+    let screen_doc = ui_kit_screen_doc(
+        layout_id,
+        skin.id,
+        Some(theme_mode),
+        body.get("slug").and_then(Value::as_str),
+    )
+    .map_err(|msg| Oc { status: 400, msg })?;
+
+    Ok(json!({
+        "ok": true,
+        "provider": "blender_studio_3d",
+        "sheet_source": "blender_studio_3d",
+        "skin": skin.id,
+        "layout": layout_id,
+        "theme_mode": theme_mode,
+        "out_dir": out_rel,
+        "slices_json": slices_rel,
+        "sliced_count": rendered_items.len(),
+        "sliced": rendered_items,
+        "generation": { "source": "blender_studio_3d", "project_id": project_id },
+        "screen_doc": screen_doc.to_json(),
+    }))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_per_icon_ui_generation(
+    root: &Path,
+    store: &SecretStore,
+    project_id: Option<&str>,
+    skin: &UiSkinSpec,
+    sheet_id: &str,
+    layout_id: &str,
+    theme_mode: &str,
+    variant_theme: Option<&str>,
+    raw_provider: &str,
+    reference_images: &[String],
+    body: &Value,
+) -> Result<Value, Oc> {
+    let recipe = find_sheet_recipe(sheet_id).map_err(|msg| Oc { status: 400, msg })?;
+    let requested_icons: Vec<String> = body
+        .get("icons")
+        .and_then(|v| {
+            v.as_array().map(|arr| {
+                arr.iter()
+                    .filter_map(Value::as_str)
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+            })
+        })
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| recipe.items.iter().map(|it| it.name.to_string()).collect());
+
+    let data_dir = body
+        .get("data_dir")
+        .and_then(Value::as_str)
+        .map(Path::new)
+        .unwrap_or(root);
+    let explicit_adapter = body.get("adapter_id").and_then(Value::as_str).or_else(|| {
+        let low = raw_provider.to_ascii_lowercase();
+        if low == "chatgpt-browser-cli" || low == "chatgpt" {
+            None
+        } else {
+            Some(raw_provider)
+        }
+    });
+    let actx = InvokeCtx {
+        data_dir,
+        assets_root: data_dir,
+        store,
+        project_dir: Some(root),
+    };
+    let sheet_source = if raw_provider.to_ascii_lowercase().contains("chatgpt") {
+        "chatgpt".to_string()
+    } else {
+        raw_provider.to_string()
+    };
+
+    let slices_rel = "art/ui/slices.json";
+    let slices_abs = safe_rel(root, slices_rel)?;
+    let mut slices_doc = std::fs::read_to_string(&slices_abs)
+        .ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .filter(|v| v.is_object())
+        .unwrap_or_else(|| json!({}));
+    if let Some(m) = slices_doc.as_object_mut() {
+        m.insert("sheet_source".into(), json!(sheet_source));
+        m.insert("mode".into(), json!("per_icon"));
+    }
+
+    let mut generated = Vec::new();
+    for icon_name in &requested_icons {
+        let prompt = build_single_icon_prompt(skin.id, icon_name, variant_theme)
+            .map_err(|msg| Oc { status: 400, msg })?;
+        let out_rel = format!("art/ui/{}/{icon_name}.png", skin.id);
+        let mut gen_body = json!({
+            "project": project_id.unwrap_or(""),
+            "provider": raw_provider,
+            "kind": "ui_icon",
+            "character_art": false,
+            "size": "512x512",
+            "prompt": prompt,
+            "out_path": out_rel,
+            "transparent": true,
+        });
+        if !reference_images.is_empty() {
+            gen_body["reference_images"] = json!(reference_images);
+        }
+        let gen_res = if let Some(res) = maybe_invoke_override(&actx, "image_gen", explicit_adapter, &gen_body) {
+            res.map_err(|msg| Oc { status: 502, msg })?
+        } else {
+            let mut b = gen_body.clone();
+            if raw_provider.eq_ignore_ascii_case("chatgpt-browser-cli") {
+                b["provider"] = json!("chatgpt");
+            }
+            art_generate(store, root, &b)?
+        };
+        if gen_res.get("ok").and_then(Value::as_bool) != Some(true) {
+            return Ok(json!({
+                "ok": false,
+                "mode": "per_icon",
+                "failed_icon": icon_name,
+                "generation": gen_res,
+            }));
+        }
+        let entry = json!({
+            "path": out_rel,
+            "width": 512,
+            "height": 512,
+            "sheet_source": sheet_source,
+            "mode": "per_icon",
+        });
+        if let Some(m) = slices_doc.as_object_mut() {
+            m.insert(format!("{}/{icon_name}", skin.id), entry.clone());
+        }
+        generated.push(entry);
+    }
+
+    if let Some(parent) = slices_abs.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    std::fs::write(
+        &slices_abs,
+        serde_json::to_string_pretty(&slices_doc).unwrap_or_else(|_| "{}".into()) + "\n",
+    )
+    .map_err(|e| Oc { status: 500, msg: format!("write {slices_rel}: {e}") })?;
+
+    let screen_doc = ui_kit_screen_doc(
+        layout_id,
+        skin.id,
+        Some(theme_mode),
+        body.get("slug").and_then(Value::as_str),
+    )
+    .map_err(|msg| Oc { status: 400, msg })?;
+
+    Ok(json!({
+        "ok": true,
+        "mode": "per_icon",
+        "skin": skin.id,
+        "sheet": sheet_id,
+        "sheet_source": sheet_source,
+        "slices_json": slices_rel,
+        "sliced_count": generated.len(),
+        "sliced": generated,
+        "screen_doc": screen_doc.to_json(),
+    }))
+}
+
+fn is_procedural_ui_source(src: &str) -> bool {
+    let low = src.trim().to_ascii_lowercase();
+    matches!(
+        low.as_str(),
+        "procedural_fallback" | "procedural" | "rust_fallback" | "dev_placeholder" | "procedural_svg"
+    )
+}
+
+/// Inspect `art/ui/**/slices.json` for procedural/placeholder fallback UI sprites.
+pub fn detect_procedural_ui_slop(project_dir: &Path) -> Vec<String> {
+    let mut hits: Vec<String> = Vec::new();
+    let mut candidates = vec![project_dir.join("art/ui/slices.json")];
+    if let Ok(rd) = std::fs::read_dir(project_dir.join("art/ui")) {
+        for entry in rd.flatten() {
+            let sub = entry.path().join("slices.json");
+            if sub.is_file() && !candidates.contains(&sub) {
+                candidates.push(sub);
+            }
+        }
+    }
+    for cand in candidates {
+        let Ok(raw) = std::fs::read_to_string(&cand) else {
+            continue;
+        };
+        let Ok(doc) = serde_json::from_str::<Value>(&raw) else {
+            continue;
+        };
+        let rel = cand
+            .strip_prefix(project_dir)
+            .unwrap_or(&cand)
+            .to_string_lossy()
+            .replace('\\', "/");
+        if let Some(obj) = doc.as_object() {
+            for field in ["sheet_source", "source", "provider"] {
+                if let Some(src) = obj.get(field).and_then(Value::as_str) {
+                    if is_procedural_ui_source(src) {
+                        hits.push(format!("{rel} ({field}={src})"));
+                    }
+                }
+            }
+            for (k, v) in obj {
+                if let Some(item_obj) = v.as_object() {
+                    for field in ["sheet_source", "source", "provider"] {
+                        if let Some(src) = item_obj.get(field).and_then(Value::as_str) {
+                            if is_procedural_ui_source(src) {
+                                hits.push(format!("{rel}:{k} ({field}={src})"));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    hits.sort();
+    hits.dedup();
+    hits
+}
+
+/// Scaffold `src/shared/AnimeUiKit.luau`, `src/shared/R15AvatarKit.luau`, and
+/// `src/shared/MaterialVariantsKit.luau` into a project, and optionally initialize
+/// `wally.toml` with the `ui` profile (`Fusion = "elttob/fusion@0.3.0"`).
+pub fn scaffold_anime_ui_kit(dir: &Path, with_wally_fusion: bool) -> Result<Value, String> {
+    let shared_dir = dir.join("src/shared");
+    std::fs::create_dir_all(&shared_dir).map_err(|e| format!("create src/shared: {e}"))?;
+
+    let templates: [(&str, &str); 3] = [
+        ("src/shared/AnimeUiKit.luau", include_str!("templates/AnimeUiKit.luau")),
+        ("src/shared/R15AvatarKit.luau", include_str!("templates/R15AvatarKit.luau")),
+        (
+            "src/shared/MaterialVariantsKit.luau",
+            include_str!("templates/MaterialVariantsKit.luau"),
+        ),
+    ];
+
+    let mut files: Vec<String> = Vec::with_capacity(3);
+    for (rel, contents) in templates {
+        let abs = dir.join(rel);
+        let tmp = abs.with_extension("luau.tmp-openro");
+        std::fs::write(&tmp, contents.as_bytes())
+            .and_then(|_| std::fs::rename(&tmp, &abs))
+            .map_err(|e| format!("write {rel}: {e}"))?;
+        files.push(rel.to_string());
+    }
+
+    let wally = if with_wally_fusion {
+        Some(crate::projects::init_wally_manifest(dir, "ui")?)
+    } else {
+        None
+    };
+
+    Ok(json!({
+        "ok": true,
+        "path": "src/shared/AnimeUiKit.luau",
+        "files": files,
+        "wally": wally,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1503,6 +2010,7 @@ mod tests {
                 "skin": "obsidian",
                 "sheet": "panels_sheet",
                 "procedural_fallback": true,
+                "allow_dev_placeholder": true,
             }),
         )
         .expect("procedural panels_sheet");
@@ -1527,6 +2035,7 @@ mod tests {
                 "skin": "obsidian",
                 "sheet": "cartoon_icons_sheet",
                 "procedural_fallback": true,
+                "allow_dev_placeholder": true,
             }),
         )
         .expect("procedural cartoon_icons_sheet");
@@ -1586,6 +2095,7 @@ mod tests {
                 "skin": "obsidian",
                 "sheet": "cartoon_icons_sheet",
                 "procedural_fallback": true,
+                "allow_dev_placeholder": true,
             }),
         )
         .expect("procedural cartoon_icons_sheet");
@@ -1600,6 +2110,7 @@ mod tests {
                 "skin": "obsidian",
                 "sheet": "panels_sheet",
                 "procedural_fallback": true,
+                "allow_dev_placeholder": true,
             }),
         )
         .expect("procedural panels_sheet");
@@ -1614,6 +2125,7 @@ mod tests {
                 "skin": "obsidian",
                 "sheet": "anime_faces_sheet",
                 "procedural_fallback": true,
+                "allow_dev_placeholder": true,
             }),
         )
         .expect("procedural anime_faces_sheet");
@@ -1628,6 +2140,7 @@ mod tests {
                 "skin": "obsidian",
                 "sheet": "chrome_sheet",
                 "procedural_fallback": true,
+                "allow_dev_placeholder": true,
             }),
         )
         .expect("procedural chrome_sheet");

@@ -283,7 +283,7 @@ fn panels_sheet_procedural_fallback_slices_transparent_9slice_pngs() {
             &proj,
             &store,
             None,
-            &json!({ "skin": skin, "sheet": "panels_sheet", "procedural_fallback": true }),
+            &json!({ "skin": skin, "sheet": "panels_sheet", "procedural_fallback": true, "allow_dev_placeholder": true }),
         )
         .unwrap();
         assert_eq!(res["ok"], true, "{res}");

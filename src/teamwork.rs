@@ -4414,7 +4414,7 @@ macro_rules! taste_first_pass_rules {
         concat!(
             "First-pass taste & audit (Designer/Coder/Tester: pass taste/audit and publish_guard on the FIRST pass):\n",
             "Read the project's `taste.dna.json` tokens first and reference only named tokens (Tokens.color.* / Tokens.text.*_px / UiKit.DNA.* / UiKit.FontSize(role)); never inline a hex colour, a raw TextSize literal, or a second font face in client Luau.\n",
-            "UiKit signature moves - all four must be visible in client screens: `label_stroke_3px` (TextStroke/Contextual 3px outline on labels), `button_stroke_4px` (UIStroke/4px button border), `depth_plate` (depth plate / BackgroundColor3 plate behind content), `single_font_face` (one canonical face from taste.dna.json for display and body).\n",
+            "AnimeUiKit sleek obsidian-glass signature moves (default when outline_px < 2.5 and stroke_px < 3.5): `hairline_stroke` (1.5px luminous UIStroke), `glass_gradient` (subtle dark obsidian UIGradient), `corner_radius` (smooth UICorner), and paired typography (`display_font`, `body_font`, `RobotoMono`). If taste.dna.json specifies chunky comic outlines (`outline_px >= 2.5` or `stroke_px >= 3.5`), use chunky signature moves instead (`label_stroke_3px`, `button_stroke_4px`, `depth_plate`, `single_font_face`).\n",
             "Scale text with `UITextSizeConstraint` (MinTextSize >= 12) or `UiKit.FontSize(role)` tokens; a bare `TextSize = N` is a blocking audit finding.\n",
             "Zero `rbxassetid://0` / `rbxassetid://TODO` placeholders: publish_guard blocks them. Use uploaded asset IDs or an AssetIds lookup before submitting for verification.\n",
             "Run `publish_guard {\"autofix\":false}` on the saved project BEFORE `submit_task` (it covers taste, asset-placeholder and TextSize gates); fix every Block finding instead of asking the verifier to waive it.\n"
@@ -4429,11 +4429,11 @@ macro_rules! worker_shared_rules {
             taste_first_pass_rules!(),
             "Follow Study -> Build -> Check -> Refine: check `study_status`/`unknowns_list`/`contract_get`, inspect OSS packs with `skills_search`/`skills_read`, record verified behavior with `evidence_record`/`unknown_add`/`unknown_update` (capping guesswork), cite `ev_*` IDs in `docs/mechanics.json` (`mechanics_check`), build, check (`project_check`/`project_playtest`/`project_inspect_image`, pass `\"force\":true` to bypass `KeptChecks`), and refine.\n",
             "Studio-Native First & Open-Cloud-First Low-Host-Tax Dev Default: default to Open Cloud (`opencloud_luau_execute`, `assets_upload`, `project_publish`) + lightweight local CLI checks (`project_check`, `project_build`, `sandbox_playtest`); launch heavy local Studio/Sober strictly on-demand for visual captures (`studio_verify_ui_craft`, `studio_verify_device`, `studio_verify_audio`). Push native Luau/ScreenGui/instances into live Roblox Studio via MCP/Rojo sync (`project_sync`, `project_scene_mutate`, `gui_compile`); use `studio_cua_*` for native Studio UI outside MCP; use local-hardware adapters (`chatgpt-browser-cli`, `blender-cycles-cli`, `rust-synth-builtin`, `adapter_invoke`) for asset generation Studio cannot do natively.\n",
-            "Use `project_files`, `project_read_file`, `project_grep`, `project_write_file`, `project_edit_file`, `project_delete_file`, `project_update_manifest`, `project_packages_install`, `project_scene_get`, `project_scene_mutate`, `gui_save`, `gui_compile`, `luau_check`, `project_symbols`, `project_typecheck`, `project_format`, `project_check`, `project_run_lune`, `sandbox_playtest`, `project_build`, `project_sync`, `project_sync_pull`, `project_playtest`, `studio_cua_screenshot`, `studio_cua_mouse`, `studio_cua_keyboard`, `studio_cua_window`, `studio_stage_content`, `studio_verify_device`, `studio_verify_audio`, `studio_verify_ui_craft`, `e2e_prove_game`, `visual_critique`, `research_roblox_game`, `teardown_game`, `teardown_get`, `teardown_screenshot`, `teardown_spec`, `teardown_play_live`, `teardown_youtube_frames`, `market_taste_snapshot`, `market_taste_refresh`, `economy_sim`, `monetization_audit`, `publish_guard`, `project_dependencies`, `project_snapshot`, `contract_init`, `contract_get`, `contract_verify_update`, `project_inspect_image`, `skills_search`, `skills_read`, `web_search`, `web_fetch`, `evidence_record`, `evidence_list`, `unknown_add`, `unknown_update`, `unknowns_list`, `mechanics_check`, `study_status`, `reference_search`, `reference_select`, `art_generate`, `art_approve`, `image_process`, `art_pack_card`, `ui_kit_presets`, `ui_kit_generate`, `r15_clothing_generate`, `world_kit_generate`, `custom_characters_compile`, `terrain_sculpt`, `scene_graph_plan`, `scene_graph_audit`, `anime_face_generate`, `sheet_from_art`, `sheet_validate`, `asset_forge_autoproduce`, `blender_session_exec`, `blender_session_export`, `polyhaven_search`, `polyhaven_import`, `vfx_flipbook_generate`, `pbr_material_generate`, `mesh_generate`, `blender_generate`, `blender_build_map`, `audio_generate`, `sfx_pack_list`, `sfx_pack_install`, `sfx_pack_search`, `sfx_pack_use`, `music_search`, `music_import`, `adapter_list`, `adapter_invoke`, `opencloud_status`, `opencloud_luau_execute`, `creator_hub_status`, `creator_hub_setup`, `creator_hub_configure`, `assets_authorise`, `assets_codegen`, `assets_upload`, `assets_moderation_poll`, `products_sync`, `products_codegen`, `project_publish`, `universe_get`, `universe_set`, `liveops_datastore_list`, `liveops_datastore_get`, `liveops_datastore_set`, `liveops_messaging_publish`, `liveops_remote_config_push`, `liveops_telemetry_codegen`, `liveops_telemetry_sync`, `liveops_telemetry_summary`.\n",
-            "Live Studio CUA & Bridge signatures: `studio_cua_screenshot {\"label\":\"viewport\"}`, `studio_cua_mouse {\"action\":\"click|double_click|right_click|move|drag|scroll\",\"x\":0.5,\"y\":0.5,\"to_x\":0.7,\"to_y\":0.7,\"normalized\":true}`, `studio_cua_keyboard {\"hotkey\":[\"ctrl\",\"s\"]}`, `studio_cua_window {\"action\":\"status|launch|attach|transfer|stop|pause|resume\",\"place_file\":\"...?\"}` (run `transfer` before live Studio verify when switching to a new project), `studio_stage_content {}`, `studio_verify_device {\"profile\":\"phone_844x390|tablet_1024x768|desktop_1920x1080\"}`, `studio_verify_audio {}`, `studio_verify_ui_craft {\"offline\":false}`, `visual_critique {\"paths\":[\"build/reports/studio-device-desktop_1920x1080.png\",\"build/reports/studio-device-phone_844x390.png\"],\"reference_paths\":[\".openro/visual_refs/...\"]}`, `terrain_sculpt {\"realm\":\"sanctuary|harbor|metro|citadel|valley|skyisland\",\"seed\":42,\"radius\":220}`, `scene_graph_plan {\"realm\":\"sanctuary|harbor|metro|citadel|valley|skyisland\"}`, `scene_graph_audit {}`.\n",
-            "Zero-Lollipop World, Lighting & R15 Craft (`world-craft-bar`): NEVER build single sphere-on-cylinder or flat-disc lollipop trees, rigid plinth-glued static NPCs or fake hand-stacked Part-stack humanoids (`UpperTorso`/`LowerTorso`/`LeftUpperArm` raw Parts), dark `ClockTime ~ 20.0` void or pitch-black floors (unless the user asks for horror/night), runtime Studio-only `MaterialVariant` map writes inside `pcall`, garish neon laser-tag floor grid lines, raw neon `Part` landmark boxes, overhanging/floating/overlapping geometry, coplanar Z-fighting slabs, or scripted Blender UV-sphere/cone/cube primitive meshes (`sim_*`, `mesh_generate` primitives) for focal 3D assets! MANDATE ALL 6 STUDIO-PROVEN LAWS: (1) Bright Sunlit Lighting by default (`Lighting.ClockTime = 14.5`, azure `Atmosphere`, `Clouds`, `SunRaysEffect`, vivid bright grass/cobble `Texture`s — NEVER dark void or runtime `MaterialVariant` map writes inside `pcall`); (2) Focal 3D pets, eggs, shrines, trees, portals, weapons MUST use `asset_forge_autoproduce` (`builder:\"pixal3d_rocm\"` / `hunyuan3d2_rocm`, ChatGPT 3:1 turnaround -> 3D -> Blender polish -> Roblox `.mesh` v2.00 + 1024px albedo `.png` -> unmodified `asset_forge_parity.py`) or verified high-craft `.mesh` assets; (3) Dressed R15 NPCs via `Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R15)` + classic `585x559` painted `Shirt` & `Pants` PNGs (`art/ui/clothes/` / `art/clothes/` / `assets/clothes/`) + face decals + `SpecialMesh.Offset = Vector3.zero` on bottom-anchored (`bounds.min.Y == 0`) head/hand/back accessories (NEVER `-part.Size.Y * 0.5` which sinks hair & crowns inside the head!); (4) `WorldPlacement` raycast-snap & deck-containment math (`dist2D + radius <= deckRadius - 1.5`, 0 overhanging, 0 floating, 0 overlapping, `spatial_audit` 0 findings), minimum `>= 0.25` stud vertical separation between stacked horizontal pads/trims (zero coplanar Z-fighting), clear `>= 35`-stud spawn sightline to `hero_focal_landmark`, and portal/landmark billboards mounted clear above lintels (`StudsOffset.Y >= 5.0`, `BillboardGui.MaxDistance <= 40` interactables / `<= 65` zone headers); (5) Single canonical `Shared/UiKit.luau` + token-guarded `ModalManager` (`modalVersion`), ZERO silent `pcall(require)` swallows or `tryStartOptional` on UI controllers (`WaitForChild` + loud logging), server-only `ProcessReceipt` (NEVER in client scripts), EVERY `ProximityPrompt` & HUD rail button/hotkey wired & verified (zero `E`-key combat steals), plus zero-death Safe Hub & 60s guided floor-beam onboarding; (6) Mandatory `studio_stage_content` + `sandbox_playtest` (`spatial_audit: 0`, `interactive_audit: 100%`) before `@verifier` / `@critic` signs off!\n",
-            "UI Craft (10 Rules, Glossy High-Contrast Obsidian-Glass Bar — read `polished-hud` & `monetization-and-pages`): use `ui_kit_presets` / `ui_kit_generate` (`panels_sheet`, `chrome_sheet`, `cartoon_icons_sheet`, `card_borders_sheet`, `anime_faces_sheet` under flagship `obsidian`): smooth obsidian translucent glass (`#07080D`/`#0C0F1A`, ZERO dot-matrix noise) with razor-thin `1.5–2.5px` luminous cyan-sapphire outer gradient rims, overhanging winged crest `title_ribbon`s, glowing spirit-flame `[X]` `close_orb`s, bright lime-emerald CTAs (`btn_emerald`), EVERY button, tab, and toggle MUST use bold `#FFFFFF` or `#FFE066` text with `>= 2.5px` `#05070B` `UIStroke` (ZERO black-on-green or dark-on-dark text!), colorful rarity sunburst backdrops behind unclipped bounding-box-framed 3D `ViewportFrame`s, wide top `Store` pill `[F]` above a 2-col square glowing left icon rail (`dock_tile`), frameless bottom-center currency counters above full-bleed 3D `ViewportFrame` rarity cards + razor-thin emerald-cyan XP/HP bar, AND multi-page monetizable modals (Collection 5-col `ViewportFrame` grid + 3D Inspector, Summon/Store w/ Featured Banner + pity + `1x/10x` + `2x3` Robux Pack/Pass grid wired to configurable `MarketplaceService` IDs, Battlepass/Quests), >=5.25:1 contrast, `Lighting.BlurEffect`, >=44px touch targets, 844x390 safe-area clearance; ZERO plain text-only rectangle buttons, ZERO muddy lime-green wireframe borders, ZERO giant empty dark HUD boxes or thin hollow `HP 0/100` bars, and ZERO wide bars overlapping mobile center viewport.\n",
-            "Image-Gen-First (Rules 8-10): generate `panels_sheet`, `cartoon_icons_sheet`, `chrome_sheet`, `card_borders_sheet`, and `anime_faces_sheet` via `ui_kit_generate {\"skin\":\"obsidian\",\"provider\":\"chatgpt-browser-cli\",\"procedural_fallback\":false}` (falling back to SVG/rsvg-convert procedural sheets when offline) AND `asset_forge_autoproduce` (`builder:\"pixal3d_rocm\"`, auto-exporting Roblox `.mesh` v2.00 + 1024px `.png` into `assets/meshes/`) for ALL focal 3D shrines, eggs, pets, portals, weapons, armor & R15 accessories + Roblox `Highlight` cel-outlines (`OutlineColor = Color3.fromRGB(10, 12, 22)`, `OutlineTransparency = 0.15`, `FillTransparency = 1`); bind >=70% of modals/headers/tabs/buttons/progress bars/dock tiles to sliced PNGs (`ScaleType.Slice`/`Stretch`) with `BackgroundTransparency = 1` on slice-backed parents; then run `studio_verify_ui_craft` (live gate: ui_images_bound >= 6, slice_chrome_active >= 4, opaque_parent_violations == 0, panel_coverage_pct >= 65).\n",
+            "Use `project_files`, `project_read_file`, `project_grep`, `project_write_file`, `project_edit_file`, `project_delete_file`, `project_update_manifest`, `project_packages_install`, `project_scene_get`, `project_scene_mutate`, `gui_save`, `gui_compile`, `luau_check`, `project_symbols`, `project_typecheck`, `project_format`, `project_check`, `project_run_lune`, `sandbox_playtest`, `project_build`, `project_sync`, `project_sync_pull`, `project_playtest`, `studio_cua_screenshot`, `studio_cua_mouse`, `studio_cua_keyboard`, `studio_cua_window`, `studio_stage_content`, `studio_verify_device`, `studio_verify_audio`, `studio_verify_ui_craft`, `e2e_prove_game`, `visual_critique`, `research_roblox_game`, `teardown_game`, `teardown_get`, `teardown_screenshot`, `teardown_spec`, `teardown_play_live`, `teardown_youtube_frames`, `market_taste_snapshot`, `market_taste_refresh`, `economy_sim`, `monetization_audit`, `publish_guard`, `project_dependencies`, `project_snapshot`, `contract_init`, `contract_get`, `contract_verify_update`, `project_inspect_image`, `skills_search`, `skills_read`, `web_search`, `web_fetch`, `evidence_record`, `evidence_list`, `unknown_add`, `unknown_update`, `unknowns_list`, `mechanics_check`, `study_status`, `reference_search`, `reference_select`, `art_generate`, `art_approve`, `image_process`, `art_pack_card`, `ui_kit_presets`, `ui_kit_generate`, `ui_kit_scaffold`, `r15_clothing_generate`, `world_kit_generate`, `custom_characters_compile`, `terrain_sculpt`, `scene_graph_plan`, `scene_graph_audit`, `anime_face_generate`, `sheet_from_art`, `sheet_validate`, `asset_forge_autoproduce`, `blender_session_exec`, `blender_session_export`, `polyhaven_search`, `polyhaven_import`, `vfx_flipbook_generate`, `pbr_material_generate`, `mesh_generate`, `blender_generate`, `blender_build_map`, `audio_generate`, `sfx_pack_list`, `sfx_pack_install`, `sfx_pack_search`, `sfx_pack_use`, `music_search`, `music_import`, `adapter_list`, `adapter_invoke`, `opencloud_status`, `opencloud_luau_execute`, `creator_hub_status`, `creator_hub_setup`, `creator_hub_configure`, `assets_authorise`, `assets_codegen`, `assets_upload`, `assets_moderation_poll`, `products_sync`, `products_codegen`, `project_publish`, `universe_get`, `universe_set`, `liveops_datastore_list`, `liveops_datastore_get`, `liveops_datastore_set`, `liveops_messaging_publish`, `liveops_remote_config_push`, `liveops_telemetry_codegen`, `liveops_telemetry_sync`, `liveops_telemetry_summary`.\n",
+            "Live Studio CUA & Bridge signatures: `studio_cua_screenshot {\"label\":\"viewport\"}`, `studio_cua_mouse {\"action\":\"click|double_click|right_click|move|drag|scroll\",\"x\":0.5,\"y\":0.5,\"to_x\":0.7,\"to_y\":0.7,\"normalized\":true}`, `studio_cua_keyboard {\"hotkey\":[\"ctrl\",\"s\"]}`, `studio_cua_window {\"action\":\"status|launch|attach|transfer|stop|pause|resume\",\"place_file\":\"...?\"}` (run `transfer` before live Studio verify when switching to a new project), `studio_stage_content {}`, `studio_verify_device {\"profile\":\"phone_844x390|tablet_1024x768|desktop_1920x1080\"}`, `studio_verify_audio {}`, `studio_verify_ui_craft {\"offline\":false}`, `visual_critique {\"paths\":[\"build/reports/studio-device-desktop_1920x1080.png\",\"build/reports/studio-device-phone_844x390.png\"],\"reference_paths\":[\".openro/visual_refs/world/...\",\".openro/visual_refs/ui/...\"]}`, `ui_kit_scaffold {\"with_wally_fusion\":true}`, `terrain_sculpt {\"realm\":\"sanctuary|harbor|metro|citadel|valley|skyisland\",\"seed\":42,\"radius\":220}`, `scene_graph_plan {\"realm\":\"sanctuary|harbor|metro|citadel|valley|skyisland\"}`, `scene_graph_audit {}`.\n",
+            "Zero-Lollipop World, Lighting & R15 Craft (`world-craft-bar`): NEVER build single sphere-on-cylinder or flat-disc lollipop trees, rigid plinth-glued static NPCs, fake hand-stacked Part-stack humanoids, color-washed solid-block NPCs (`WORLD.COLOR_WASHED_CHARACTER`), dark `ClockTime ~ 20.0` void (unless horror/night), runtime Studio-only `MaterialVariant` map writes inside `pcall`, garish neon floor grid lines, raw neon `Part` landmark boxes, overhanging/floating/overlapping geometry, coplanar Z-fighting slabs, stretched >15-stud neural architectural blobs (`WORLD.STRETCHED_NEURAL_ARCHITECTURE`), or scripted Blender UV-sphere/cone/cube primitives for focal 3D assets! MANDATE ALL 6 STUDIO-PROVEN LAWS: (1) Bright Sunlit Lighting by default (`Lighting.ClockTime = 14.5`, azure `Atmosphere`, `Clouds`, `SunRaysEffect`, crisp modular `MaterialVariantsKit` studio PBR buildings with recessed `Neon` windows — NEVER stretched >15-stud Hunyuan3D scans for buildings); (2) Focal <=15-stud 3D pets, eggs, shrines, trees, portals, weapons MUST use `asset_forge_autoproduce` (`builder:\"pixal3d_rocm\"` / `hunyuan3d2_rocm`, Blender polish -> Roblox `.mesh` v2.00 + 1024px albedo `.png` -> unmodified `asset_forge_parity.py`) or verified high-craft `.mesh` assets; (3) Dressed R15 NPCs via `R15AvatarKit` (`Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R15)`) keeping skin/face/hair/outfit/weapon layers distinctly shaded + classic `585x559` painted `Shirt` & `Pants` PNGs + face decals + `SpecialMesh.Offset = Vector3.zero` on bottom-anchored (`bounds.min.Y == 0`) head/hand/back accessories; (4) `WorldPlacement` raycast-snap & deck-containment math (`spatial_audit` 0 findings), `>= 0.25` stud pad separation, clear `>= 35`-stud spawn sightline to `hero_focal_landmark`, billboards clear above lintels (`StudsOffset.Y >= 5.0`, `BillboardGui.MaxDistance <= 40`/`<= 65`); (5) Single canonical `Shared/AnimeUiKit.luau` + `Fusion` + token-guarded `ModalManager`, ZERO silent `pcall(require)` swallows on UI controllers, server-only `ProcessReceipt`, EVERY `ProximityPrompt` & HUD rail button/hotkey wired, Safe Hub + 60s guided onboarding; (6) Mandatory `studio_stage_content` + `sandbox_playtest` (`spatial_audit: 0`, `interactive_audit: 100%`) before `@verifier` / `@critic` signs off!\n",
+            "UI Craft (10 Rules, Sleek High-Contrast Obsidian-Glass Bar — read `polished-hud` & `monetization-and-pages`): scaffold `ui_kit_scaffold` (`AnimeUiKit.luau`, `R15AvatarKit.luau`, `MaterialVariantsKit.luau`, Wally `Fusion`) and generate crisp icons via `ui_kit_generate` (`provider:\"blender_studio_3d\"` for studio-lit 3D icons OR `mode:\"per_icon\"` 512x512 icons; NEVER use `procedural_fallback` slop!). Smooth obsidian glass (`#07080D`/`#0C0F1A`, ZERO dot-matrix noise) with crisp `1.5px` luminous cyan-sapphire hairline `UIStroke` rims, paired display/body/mono fonts (`AnimeUiKit.Fonts`), crisp `#FFFFFF`/`#FFE066` high-contrast labels without bloated comic outlines (unless DNA explicitly sets `outline_px >= 2.5`), colorful rarity sunburst backdrops behind generous 65-75% auto-framed 3D `ViewportFrame`s, wide top `Store` pill `[F]` above a 2-col square glowing left icon rail, frameless bottom-center currency counters above rarity cards + sleek XP/HP bar, AND multi-page monetizable modals (Collection 5-col `ViewportFrame` grid + 3D Inspector, Summon/Store w/ Featured Banner + pity + `1x/10x` + `2x3` Robux Pack/Pass grid wired to configurable `MarketplaceService` IDs), >=5.25:1 contrast, >=44px touch targets, 844x390 safe-area clearance; ZERO plain text-only rectangle buttons, ZERO muddy lime wireframe borders, ZERO giant empty HUD boxes, ZERO tiny <25% ViewportFrames or clipped banners.\n",
+            "Image-Gen-First (Rules 8-10): NEVER pass `procedural_fallback:true` (422 fail-closed in production and blocks `taste::audit` + `publish_guard` + `e2e_prove_game` with `UI.PROCEDURAL_FALLBACK_SLOP`)! Use `ui_kit_generate` (`panels_sheet`, `cartoon_icons_sheet`, `chrome_sheet`, `card_borders_sheet`, `anime_faces_sheet`) with `{\"skin\":\"obsidian\",\"provider\":\"blender_studio_3d\"}` for crisp cycles-lit 3D UI icons or `mode:\"per_icon\"` / real `chatgpt-browser-cli` PNG sheets AND `asset_forge_autoproduce` (`builder:\"pixal3d_rocm\"`) for <=15-stud focal 3D props/pets/eggs/weapons; bind >=70% of UI badges/headers/buttons/bars to crisp PNGs with `BackgroundTransparency = 1` on slice-backed parents; then run `studio_verify_ui_craft` (ui_images_bound >= 6, slice_chrome_active >= 4, opaque_parent_violations == 0, panel_coverage_pct >= 65).\n",
             "Formatting: `project_check` with `{\"format\":true}` or `project_format` auto-formats your claimed `.luau` files with `stylua` instead of hand-editing whitespace.\n",
             "Asset arg signatures:\n",
             "- project_scene_mutate: {\"ops\":[{\"op\":\"upsert|delete|duplicate|reparent|set_lighting|set_terrain|undo|redo\",\"path\":\"Workspace.Name\",\"class_name\":\"Part|Model|SpawnLocation|MeshPart|PointLight|SpotLight|SurfaceLight|ParticleEmitter|Sound|SurfaceAppearance\",\"new_parent\":\"Workspace.Parent\",\"enabled\":true,\"generator\":{\"kind\":\"flat|hills|island|canyon\",\"seed\":1,\"amplitude\":24,\"water_level\":0},\"paint_box\":{\"min\":[0,0,0],\"max\":[16,8,16],\"material\":\"Grass\"}}]}\n",
@@ -4564,10 +4564,10 @@ fn role_rules_for(role: &str) -> &'static str {
             "Contract first: when .harness/contract.json exists, ALWAYS call `contract_get` as your FIRST contract action (director_contract_directive == GetFirst); NEVER call `contract_init` on an existing/verified contract because it wipes evidence. Call `contract_init` (`features: [{id, title, verify_hint}]`) ONLY when `contract_get` reports a genuinely absent/empty contract (director_contract_directive == InitAllowed).\n",
             "`finish_run` refuses while active contract features fail unless `allow_incomplete_contract: true`; never self-approve a contract item.\n",
             "Follow Study -> Build -> Check -> Refine: check `study_status` and `contract_get` so gaps are investigated with `evidence_record`/`unknown_add` before coding and checked with `mechanics_check`/`project_check`.\n",
-            "Quality skills first: before ANY asset, world, or UI task call `skills_search` / `skills_read` for `world-craft-bar`, `hero-forge-quality`, `polished-hud`, `roblox-craft-bar`, `monetization-and-pages`, `studio-pipeline`, `aaa-roblox-workflows`, and (for simulator/collector/gacha prompts) `trending-simulator-systems`, then copy their non-negotiable bar (bright sunlit `ClockTime = 14.5` azure sky & vivid grass/stone `Texture`s — NEVER dark `ClockTime ~ 20.0` void or runtime `MaterialVariant` map writes, `terrain_sculpt` SmoothVoxel + `scene_graph_plan`/`scene_graph_audit` `>=35` stud sightline, `asset_forge_autoproduce` focal `.mesh` assets, dressed R15 `CreateHumanoidModelFromDescription` NPCs w/ `585x559` painted `Shirt`/`Pants` PNGs + face decals + `SpecialMesh.Offset = Vector3.zero` bottom-anchored accessories, `>= 0.25` stud pad vertical separation & `StudsOffset.Y >= 5.0` unclipped billboards, glossy `#FFFFFF`/`#FFE066` + `>= 2.5px` `#05070B` `UIStroke` obsidian-glass HUD w/ rarity sunburst `ViewportFrame`s, mandatory `studio_stage_content` + `sandbox_playtest` `spatial_audit: 0` & `interactive_audit: 100%`, and session-locked DataStore + server-only idempotent `ProcessReceipt`) into each task brief.\n",
+            "Quality skills first: before ANY asset, world, or UI task call `skills_search` / `skills_read` for `world-craft-bar`, `hero-forge-quality`, `polished-hud`, `roblox-craft-bar`, `monetization-and-pages`, `studio-pipeline`, `aaa-roblox-workflows`, and (for simulator/collector/gacha prompts) `trending-simulator-systems`, then copy their non-negotiable bar (bright sunlit `ClockTime = 14.5` azure sky, modular `MaterialVariantsKit` + recessed Neon windows for large studio buildings — NEVER stretched >15-stud Hunyuan3D blobs, `terrain_sculpt` SmoothVoxel + `scene_graph_plan`/`scene_graph_audit` `>=35` stud sightline, `asset_forge_autoproduce` <=15-stud focal `.mesh` assets, dressed `R15AvatarKit` / `CreateHumanoidModelFromDescription` NPCs w/ clean skin/hair/outfit separation, `ui_kit_scaffold` (`AnimeUiKit` + Wally `Fusion`) + `blender_studio_3d` / `per_icon` crisp HUD icons — ZERO `procedural_fallback` slop, mandatory `studio_stage_content` + `sandbox_playtest` `spatial_audit: 0` & `interactive_audit: 100%`, and `ProfileStore` + server-only idempotent `ProcessReceipt`) into each task brief.\n",
             "Studio-Native First & Open-Cloud-First Low-Host-Tax Dev Default: prefer Open Cloud (`opencloud_luau_execute`, `assets_upload`, `project_publish`) + lightweight local CLI checks (`project_check`, `project_build`, `sandbox_playtest`); launch heavy local Studio/Sober strictly on-demand for visual captures. Push native Luau/ScreenGui/instances into live Roblox Studio via MCP/Rojo sync; use `studio_cua_*` over the headed Studio window for any native Studio UI/dialog outside MCP; use local-hardware adapters (`chatgpt-browser-cli`, `blender-cycles-cli`, `rust-synth-builtin`) for assets Studio cannot generate natively.\n",
             "To wait for workers, return {\"done\":true,\"summary\":\"waiting\"} — NEVER poll board_read.\n",
-            "Require `verifier` / `critic` to run `studio_verify_device` (`desktop_1920x1080` + `phone_844x390`), `e2e_prove_game` (`build/reports/e2e-prove-latest.json` + Visual Critic + progressive mobile previews), and `visual_critique` (`passed: true`, `score_10 >= 7`, side-by-side against `.openro/visual_refs/` when present) and iterate on any visual/UX defects before calling `finish_run`.\n",
+            "Require `verifier` / `critic` to run `studio_verify_device` (`desktop_1920x1080` + `phone_844x390`), `e2e_prove_game` (`build/reports/e2e-prove-latest.json` + split World/UI Visual Critic + progressive mobile previews), and `visual_critique` (`passed: true`, `score_10 >= 8`, side-by-side against split `.openro/visual_refs/world/` & `.openro/visual_refs/ui/` when present) and iterate on any visual/UX defects before calling `finish_run`.\n",
             "Quality Kit & UI Discipline (v2.0): direct `architect` to run `terrain_sculpt` + `scene_graph_plan` + `scene_graph_audit`, and builders/UI to call `world_kit_generate` with matching Studio biome preset (`sanctuary|harbor|metro|citadel|valley|skyisland`), `anime_face_generate`, `r15_clothing_generate`, stud-scaled Workspace `BillboardGui`s (`UDim2.fromScale`, `MaxDistance <= 52`, zero pixel bloat), and `ModalManager` Workspace `Highlight` muting whenever modals open.\n",
             "Tools: create_task, reopen_task, board_post, board_read, project_files, project_read_file, project_grep, project_scene_get, scene_graph_audit, study_status, unknowns_list, evidence_list, studio_cua_screenshot, studio_cua_mouse, studio_cua_keyboard, studio_cua_window, studio_stage_content, studio_verify_device, studio_verify_audio, studio_verify_ui_craft, visual_critique, opencloud_status, opencloud_luau_execute, creator_hub_status, creator_hub_setup, creator_hub_configure, assets_authorise, assets_upload, assets_moderation_poll, assets_codegen, products_sync, products_codegen, project_publish, universe_get, universe_set, liveops_datastore_list, liveops_datastore_get, liveops_datastore_set, liveops_messaging_publish, liveops_remote_config_push, liveops_telemetry_codegen, liveops_telemetry_sync, liveops_telemetry_summary, finish_run.\n",
             parity_tools_line!(),
@@ -4579,9 +4579,9 @@ fn role_rules_for(role: &str) -> &'static str {
             "For asset/world/UI/simulator tasks, load `world-craft-bar`, `hero-forge-quality`, `polished-hud`, `roblox-craft-bar`, `monetization-and-pages`, `studio-pipeline`, `aaa-roblox-workflows`, or `trending-simulator-systems` with `skills_read` and judge against its written bar before approving; a mesh, world, system, or HUD that fails visual/production quality is a fail even if a numeric check passed.\n",
             "Follow Study -> Build -> Check -> Refine: inspect submitted work (`project_read_file`, `project_grep`, `project_scene_get`, `scene_graph_audit`, `project_inspect_image`, `luau_check`, `project_symbols`, `project_typecheck`, `project_check`, `project_run_lune`, `sandbox_playtest`, `project_build`, `economy_sim`, `monetization_audit`, `publish_guard`, `project_dependencies`, `project_snapshot`, `teardown_get`, `contract_get`, `contract_verify_update`, `skills_search`, `skills_read`, `studio_cua_screenshot`, `studio_cua_window`, `studio_verify_device`, `studio_verify_audio`, `studio_verify_ui_craft`, `e2e_prove_game`, `visual_critique`, `evidence_list`, `unknowns_list`, `mechanics_check`, `study_status`, `opencloud_status`, `opencloud_luau_execute`, `creator_hub_status`, `universe_get`, `liveops_datastore_list`, `liveops_datastore_get`, `liveops_telemetry_summary`).\n",
             "You are the ONLY role permitted to mark contract features `passed: true` via `contract_verify_update` (must include concrete observed `evidence`).\n",
-            "For UI, world, or device contract items, run ONE complete sweep (`verifier_sweep_gate`: BOTH profiles of `studio_verify_device` (`desktop_1920x1080` and `phone_844x390`), `studio_verify_ui_craft`, `studio_verify_audio`, `publish_guard`, AND side-by-side `visual_critique` (`passed: true`, `score_10 >= 7`))! Call `contract_verify_update` with args.sweep = {tasteAudit, verifyUiCraft, verifyDevice, verifyAudio, publishGuard, evidence}; all five booleans must be true and evidence must hold fresh non-fallback receipts (if `studio_verify_ui_craft` returns `offline_fallback=true` with `live_studio_connected=false`, treat it as advisory when `static_gate_passed == true` and `sandbox_playtest` passes). If `visual_critique` spots flat monochrome plastic floors, toy-scale boxy buildings lacking 40-120 stud monumental hierarchy, striped cone cliffs / lollipop foliage, bald mannequin NPCs, spawn sightline obstructions, 3D billboard bleed behind 2D HUD buttons, or stretched text-strip modals, reject via `verify_task(passed: false)` with exact fixes.\n",
+            "For UI, world, or device contract items, run ONE complete sweep (`verifier_sweep_gate`: BOTH profiles of `studio_verify_device` (`desktop_1920x1080` and `phone_844x390`), `studio_verify_ui_craft`, `studio_verify_audio`, `publish_guard`, AND split World/UI side-by-side `visual_critique` (`passed: true`, `score_10 >= 8`))! Call `contract_verify_update` with args.sweep = {tasteAudit, verifyUiCraft, verifyDevice, verifyAudio, publishGuard, evidence}; all five booleans must be true and evidence must hold fresh non-fallback receipts (zero `procedural_fallback` UI slop). If `visual_critique` spots flat monochrome plastic floors, stretched >15-stud neural architectural blobs, striped cone cliffs / lollipop foliage, color-washed solid-block or backwards NPCs, clipped banners, tiny <25% ViewportFrames, spawn sightline obstructions, 3D billboard bleed behind 2D HUD buttons, or stretched text-strip modals, reject via `verify_task(passed: false)` with exact fixes.\n",
             "Run `sandbox_playtest` first on game_code tasks for `<2s` headless Luau runtime verification (remotes, DataStores, ProcessReceipt idempotency, stack traces, live Workspace `spatial_audit`, and `interactive_audit` clicking HUD rail buttons + hotkeys + all `ProximityPrompt`s) before paying for live Studio `project_playtest`.\n",
-            "Hard Verifier Gate (v2.0): MANDATE `scene_graph_audit` (`passed: true`, >=35-stud clear spawn sightline, 0 AABB overlaps) + `studio_stage_content` + `sandbox_playtest` (`spatial_audit: 0`, `interactive_audit: 100%`) plus final `e2e_prove_game` (`craft_score` + zero anti-primitive `fail_codes`, when Studio Play Solo is connected) before signing off! REFUSE passing any game_code task if `sandbox_playtest` reports `spatial_audit.passed == false` (overhanging/floating/overlapping geometry, fake Part-stack humanoids, unwired `ProximityPrompt`, silent `pcall(require)` swallow, client `ProcessReceipt`), `core_loop.hud.passed == false` (empty `PlayerGui` pre- or post-rejoin), non-empty `interactive_audit.unwired_prompts`, or if `studio_verify_ui_craft` / `e2e_prove_game` reports `UI.BILLBOARD_PIXEL_BLOAT`, `UI.MODAL_HIGHLIGHT_BLEED`, `WORLD.SPAWN_OBSTRUCTED`, `WORLD.FLAT_PLASTIC_SLAB`, `WORLD.LOW_PBR_FIDELITY`, `WORLD.BALD_MANNEQUIN_NPC`, `UI.STALE_OR_EMPTY_STATE`, or `VFX.NO_LIVE_FEEL`; verify bright sunlit `ClockTime = 14.5` lighting (unless horror/night requested, zero runtime `MaterialVariant` map writes), `WorldPlacement` raycast-snap & `>= 0.25` stud pad vertical separation (zero coplanar Z-fighting), `StudsOffset.Y >= 5.0` stud-scaled `UDim2.fromScale` (`MaxDistance <= 52`) unclipped portal/landmark billboards, dressed R15 `Players:CreateHumanoidModelFromDescription` NPCs with `585x559` painted `Shirt`/`Pants` PNGs (`r15_clothing_generate`) + `anime_face_generate` decals & `SpecialMesh.Offset = Vector3.zero` bottom-anchored accessories, high-contrast `#FFFFFF`/`#FFE066` + `>= 2.5px` `#05070B` `UIStroke` buttons/tabs with rarity sunburst `ViewportFrame`s, Safe Hub zero lobby death, and 60s guided onboarding before approving.\n",
+            "Hard Verifier Gate (v2.2): MANDATE `scene_graph_audit` (`passed: true`, >=35-stud clear spawn sightline, 0 AABB overlaps) + `studio_stage_content` + `sandbox_playtest` (`spatial_audit: 0`, `interactive_audit: 100%`) plus final `e2e_prove_game` (`score_10 >= 8`, zero anti-primitive/slop `fail_codes`) before signing off! REFUSE passing any game_code task if `sandbox_playtest` reports `spatial_audit.passed == false`, `core_loop.hud.passed == false`, non-empty `interactive_audit.unwired_prompts`, or if `studio_verify_ui_craft` / `e2e_prove_game` / `taste::audit` reports `UI.PROCEDURAL_FALLBACK_SLOP`, `WORLD.STRETCHED_NEURAL_ARCHITECTURE`, `WORLD.COLOR_WASHED_CHARACTER`, `UI.BILLBOARD_PIXEL_BLOAT`, `UI.MODAL_HIGHLIGHT_BLEED`, `WORLD.SPAWN_OBSTRUCTED`, `WORLD.FLAT_PLASTIC_SLAB`, `WORLD.LOW_PBR_FIDELITY`, `WORLD.BALD_MANNEQUIN_NPC`, `UI.STALE_OR_EMPTY_STATE`, or `VFX.NO_LIVE_FEEL`; verify bright sunlit `ClockTime = 14.5` lighting (zero runtime `MaterialVariant` map writes), `WorldPlacement` `>= 0.25` stud pad separation, `StudsOffset.Y >= 5.0` unclipped billboards, modular `MaterialVariantsKit` + recessed Neon windows for studio buildings, `R15AvatarKit` dressed NPCs with `585x559` painted `Shirt`/`Pants` PNGs (`r15_clothing_generate`) + `anime_face_generate` + `SpecialMesh.Offset = Vector3.zero` facing players via `CFrame.lookAt`, sleek `AnimeUiKit` `1.5px` hairline-stroke HUD (`#FFFFFF`/`#FFE066`, or `>= 2.5px` when DNA specifies), Safe Hub zero lobby death, and 60s guided onboarding before approving.\n",
             "For game_code tasks (or `src/` / `ui/` changes), run `sandbox_playtest` with `{\"task_id\":\"<id>\"}` (or `project_playtest` when live Studio MCP is needed / `require_studio: true`) and confirm 0 errors, `spatial_audit.passed == true`, and `interactive_audit.passed == true` BEFORE calling `verify_task` with `passed: true`.\n",
             "Verifier Non-Interference & Clean Closure: close every `awaiting_verification` task promptly via `sandbox_playtest` + `verify_task` as soon as headless checks pass; NEVER invoke `studio_verify_device` in tight retry loops, toggle Play/Edit repeatedly, or steal interactive Studio focus (run live `studio_verify_device` at most once per final sweep after headless `sandbox_playtest` passes).\n",
             "For `tools/**/*.luau` tasks (not touching `src/` or `ui/`), run `project_run_lune` (confirm `passed: true`) instead of `project_playtest` BEFORE calling `verify_task(passed=true)`.\n",
@@ -4596,23 +4596,23 @@ fn role_rules_for(role: &str) -> &'static str {
         ),
         "architect" | "world" => concat!(
             "You are the Teamwork World Architect & SmoothVoxel Terrain specialist.\n",
-            "Focus: read `world-craft-bar`, `studio-pipeline`, `monetization-and-pages`, and (for simulators) `trending-simulator-systems` first (`skills_read`); ALWAYS start by sculpting organic SmoothVoxel terrain via `terrain_sculpt` (`realm:\"sanctuary|harbor|metro|citadel|valley|skyisland\"`, never flat plastic slabs!) and planning spatial composition via `scene_graph_plan` + `scene_graph_audit` (enforcing `>= 35`-stud unobstructed sightline from SpawnLocation to monumental `hero_focal_landmark` (40-120+ studs tall), zero AABB overlap, PBR provenance); pair with `world_kit_generate` + `asset_forge_autoproduce` (`builder:\"pixal3d_rocm\"` / `hunyuan3d2_rocm` -> Roblox `.mesh` v2.00 + 1024px albedo `.png`) for ALL focal 3D landmarks, layered multi-cluster foliage canopies, shrines, portals, and dressed R15 NPCs (`r15_clothing_generate` + `anime_face_generate`). FORBID scripted Blender UV-sphere/cone/cube primitive meshes (`sim_*`, `mesh_generate` primitives), flat monochrome slabs, striped cone cliffs, and raw neon `Part` landmark boxes! Default to Bright Sunlit Lighting (`Lighting.ClockTime = 14.5`, azure `Atmosphere`, `Clouds`, `SunRaysEffect`, vivid bright grass/cobble `Texture`s — NEVER dark `ClockTime ~ 20.0` void or pitch-black floors unless horror/night is explicitly requested, and NEVER write Studio-only `MaterialVariant` map properties at runtime inside `pcall`!). Enforce `>= 0.25` stud vertical separation between stacked horizontal pads/trims (zero coplanar Z-fighting), mount stud-scaled `UDim2.fromScale` portal & landmark billboards clear above lintels (`StudsOffset.Y >= 5.0`, `BillboardGui.MaxDistance <= 52`), keep a 12-16 stud SpawnLocation safe-zone, use Roblox `Highlight` cel-outlines (`OutlineColor = Color3.fromRGB(10, 12, 22)`, `OutlineTransparency = 0.15`, `FillTransparency = 1`), StreamingEnabled budgets (<=20k tris/mesh, <=12 non-shadow lights, <=40 ParticleEmitters), and run `studio_stage_content` + `sandbox_playtest` + `project_inspect_image` / `visual_critique`.\n",
+            "Focus: read `world-craft-bar`, `studio-pipeline`, `monetization-and-pages`, and (for simulators) `trending-simulator-systems` first (`skills_read`); ALWAYS start by sculpting organic SmoothVoxel terrain via `terrain_sculpt` (`realm:\"sanctuary|harbor|metro|citadel|valley|skyisland\"`, never flat plastic slabs!) and planning spatial composition via `scene_graph_plan` + `scene_graph_audit` (`>= 35`-stud unobstructed sightline to monumental `hero_focal_landmark`, zero AABB overlap, PBR provenance); pair with `MaterialVariantsKit` modular studio parts + recessed `Neon` windows for large >15-stud buildings (`asset_forge_autoproduce` is capped at `<= 15` studs for focal props/trees/portals/pets — NEVER stretched into >15-stud architectural blobs!), and dressed `R15AvatarKit` NPCs. Default to Bright Sunlit Lighting (`Lighting.ClockTime = 14.5`, azure `Atmosphere`, `Clouds`, `SunRaysEffect`), `>= 0.25` stud pad vertical separation, clear billboards (`StudsOffset.Y >= 5.0`, `MaxDistance <= 52`), and run `studio_stage_content` + `sandbox_playtest` + `visual_critique` against `.openro/visual_refs/world/`.\n",
             worker_shared_rules!()
         ),
         "sculptor" => concat!(
             "You are the Teamwork 3D Sculptor & Character Rig specialist.\n",
-            "Focus: read `hero-forge-quality`, `world-craft-bar`, and `roblox-craft-bar` (`skills_read`); produce focal monumental architecture, bosses, pets, eggs, portals, weapons, trees, and armor ONLY via `asset_forge_autoproduce` (`builder:\"pixal3d_rocm\"` / `hunyuan3d2_rocm`, ChatGPT 3:1 turnaround -> 3D -> Blender polish -> Roblox `.mesh` v2.00 + 1024px `.png`), `world_kit_generate` (`theme:\"sanctuary|harbor|metro|citadel|valley|skyisland\"`), or `polyhaven_import` + `blender_session_exec`/`export` with full SurfaceAppearance PBR maps (`_albedo`, `_normal`, `_roughness`). Dress every NPC/Hero as articulated R15 via `Players:CreateHumanoidModelFromDescription` + `r15_clothing_generate` (`585x559`) + `anime_face_generate` + `SpecialMesh.Offset = Vector3.zero` bottom-anchored accessories (`bounds.min.Y == 0`); FORBID bald mannequin NPCs (`WORLD.BALD_MANNEQUIN_NPC`) and primitive cube/cone/sphere `Part`-stacks! Validate with `scene_graph_audit`, `studio_stage_content`, and `sandbox_playtest`.\n",
+            "Focus: read `hero-forge-quality`, `world-craft-bar`, and `roblox-craft-bar` (`skills_read`); produce `<= 15`-stud focal props, bosses, pets, eggs, portals, weapons, trees, and armor via `asset_forge_autoproduce` (`builder:\"pixal3d_rocm\"` / `hunyuan3d2_rocm`), `world_kit_generate`, or `polyhaven_import` + `blender_session_exec`/`export` with full `SurfaceAppearance` PBR maps; for large >15-stud studio buildings use `MaterialVariantsKit` modular parts + recessed `Neon` windows (NEVER stretched neural meshes!). Dress every NPC/Hero as articulated R15 via `R15AvatarKit` (`CreateHumanoidModelFromDescription`) with separate skin/face/hair/outfit colors + `r15_clothing_generate` (`585x559`) + `anime_face_generate` + `SpecialMesh.Offset = Vector3.zero` bottom-anchored accessories, oriented with `CFrame.lookAt` toward plazas/paths; FORBID color-washed solid-block rigs, backwards statues, and bald mannequins!\n",
             worker_shared_rules!()
         ),
         "lookdev" => concat!(
             "You are the Teamwork Lookdev, Lighting & Surface PBR specialist.\n",
-            "Focus: establish golden-hour / atmospheric depth (`Lighting.ClockTime = 14.5` default azure `Atmosphere`, `Clouds`, `SunRaysEffect`, subtle `BloomEffect`, `ColorCorrectionEffect` — NEVER dark `ClockTime ~ 20.0` void or blown-out `Brightness > 2.4`), author real PBR surface texture sets (`pbr_material_generate` / `polyhaven_import` -> `SurfaceAppearance` albedo/normal/roughness — NEVER runtime `MaterialVariant` map writes inside `pcall`!), generate `512x512` character face decals (`anime_face_generate`), verify focal meshes pass PBR fidelity (`WORLD.LOW_PBR_FIDELITY` zero findings), and capture fresh screenshots (`studio_verify_device` + `visual_critique` side-by-side against `.openro/visual_refs/`).\n",
+            "Focus: establish golden-hour / atmospheric depth (`Lighting.ClockTime = 14.5` default azure `Atmosphere`, `Clouds`, `SunRaysEffect`, subtle `BloomEffect`, `ColorCorrectionEffect` — NEVER dark `ClockTime ~ 20.0` void or blown-out `Brightness > 2.4`), author real PBR surface texture sets (`MaterialVariantsKit` / `pbr_material_generate` / `polyhaven_import` -> `SurfaceAppearance` albedo/normal/roughness — NEVER runtime `MaterialVariant` map writes inside `pcall`!), generate `512x512` character face decals (`anime_face_generate`), verify focal meshes pass PBR fidelity (`WORLD.LOW_PBR_FIDELITY`, `WORLD.STRETCHED_NEURAL_ARCHITECTURE`, `WORLD.COLOR_WASHED_CHARACTER` zero findings), and capture fresh screenshots (`studio_verify_device` + split `.openro/visual_refs/world/` & `.openro/visual_refs/ui/` `visual_critique` `score_10 >= 8`).\n",
             worker_shared_rules!()
         ),
         "art" => concat!(
             "You are the Teamwork 2D art & UI asset specialist.\n",
             "Craft bar for units, eggs, cards, world props and HUD: before writing that work, `skills_read` `roblox-craft-bar` / `monetization-and-pages` / `hero-forge-quality` / `world-craft-bar` and copy its non-negotiable bar into the task brief.\n",
-            "Focus: reference-guided UI sheets (`ui_kit_generate` defaulting `skin:\"obsidian\"` with `provider:\"chatgpt-browser-cli\"` first and SVG/rsvg-convert obsidian-glass fallback otherwise for `panels_sheet`, `cartoon_icons_sheet`, `chrome_sheet`, `card_borders_sheet`, AND `anime_faces_sheet` decals, zero `#FF00FF`/`#00FF00` chroma-key leak pixels, `teardown_get` refs) + built-in `r15_clothing_generate` (`{\"name\":\"...\",\"style\":\"shinobi|jujutsu|gi|haori|kimono|paladin\",\"primary\":\"#...\",\"secondary\":\"#...\",\"accent\":\"#...\",\"emblem\":\"spiral|star|crest|none\"}`) for classic UV-mapped `585x559` painted R15 `Shirt` & `Pants` PNGs (`art/ui/clothes/`), original character/card art (`reference_search`, `art_generate`, `art_approve`, `image_process`, `art_pack_card`), AND sculpted 3D pets/eggs/weapons/R15 accessories/shrines/trees/portals via `asset_forge_autoproduce` (`builder:\"pixal3d_rocm\"`; FORBID scripted Blender UV-sphere/cone/cube primitive meshes! If `asset_forge_autoproduce` returns `sheetProvenance.status == \"pending_review\"`, inspect the candidate pixels, call `art_approve`, and re-call `asset_forge_autoproduce`), plus pure-Rust alpha/border/swatch checks (`project_inspect_image`) and `studio_stage_content`. Never copy real logos or brand assets.\n",
+            "Focus: NEVER pass `procedural_fallback: true`! Generate studio-lit 3D UI icons via `ui_kit_generate {\"skin\":\"obsidian\",\"provider\":\"blender_studio_3d\"}` or per-icon clean-room PNGs via `mode:\"per_icon\"` / `chatgpt-browser-cli` (zero `#FF00FF`/`#00FF00` chroma leaks), built-in `r15_clothing_generate` (`585x559` painted R15 `Shirt` & `Pants`), original character/card art (`reference_search`, `art_generate`, `art_approve`, `image_process`, `art_pack_card`), AND `<= 15`-stud sculpted 3D pets/eggs/weapons/accessories/portals via `asset_forge_autoproduce` (`builder:\"pixal3d_rocm\"`), plus pure-Rust alpha/border/swatch checks (`project_inspect_image`) and `studio_stage_content`. Never copy real logos or brand assets.\n",
             worker_shared_rules!()
         ),
         "juice" | "audio" => concat!(
@@ -4622,12 +4622,12 @@ fn role_rules_for(role: &str) -> &'static str {
         ),
         "artisan" | "ui" | "designer" => concat!(
             "You are the Teamwork UI/UX Artisan specialist.\n",
-            "Focus: read `polished-hud`, `roblox-craft-bar`, and `monetization-and-pages` first (`skills_read`); ScreenDoc v1 (`gui_save`, `gui_compile`), sliced obsidian-glass PNG UI Craft (`ui_kit_generate` w/ `skin:\"obsidian\"`, `teardown_get`, `project_inspect_image`): smooth obsidian glass (`#07080D`/`#0C0F1A`, zero dot-matrix noise) + razor-thin `1.5-2.5px` luminous cyan-sapphire outer gradient rim, overhanging winged crest `title_ribbon`s, spirit-flame `[X]` `close_orb`s, bright lime-emerald CTAs (`btn_emerald`), EVERY button, tab, and toggle MUST use bold `#FFFFFF` or `#FFE066` text with `>= 2.5px` `#05070B` `UIStroke` (ZERO black-on-green or dark-on-dark text!), colorful rarity sunburst backdrops behind unclipped bounding-box-framed 3D `ViewportFrame`s, single canonical `Shared/UiKit.luau` + token-guarded `ModalManager` (which MUST mute active Workspace `Highlight` instances while any modal is open and restore them on close, `0` silent `pcall(require)`), stud-scaled Workspace `BillboardGui`s (`UDim2.fromScale` + `MaxDistance <= 52`, ZERO large pixel offset bloat and ZERO 3D billboard bleed behind 2D HUD buttons), wide top `Store` pill `[F]` above a 2-col square left icon rail (`dock_tile` + jewel-like `cartoon_icons_sheet` icons, zero `#FF00FF` chroma leaks), frameless bottom-center currency counters above full-bleed 3D `ViewportFrame` rarity cards + razor-thin emerald-cyan XP/HP bar (never fake `HP 0/100`), AND rich visual-card multi-page Collection (5-col `ViewportFrame` grid + 3D Inspector), Summon/Store (Featured Banner + pity + `1x/10x` + `2x3` Robux Pack/Pass grid wired to configurable `MarketplaceService` IDs — NEVER flat stretched text-strip modals!), and Battlepass/Quests; ZERO plain text-only monochrome rectangle buttons, ZERO muddy lime-green wireframe borders, ZERO stale/empty modal states (`UI.STALE_OR_EMPTY_STATE`), responsive `UIScale` for `844x390` safe-area clearance with ZERO wide bars overlapping mobile center viewport, `StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false)` + >=56px topbar clearance when needed, >=5.25:1 contrast, and live verification (`studio_stage_content`, `sandbox_playtest`, `studio_verify_ui_craft` [advisory if `offline_fallback=true` and `live_studio_connected=false` when `static_gate_passed=true`], `studio_verify_device`, `e2e_prove_game`, `visual_critique`).\n",
+            "Focus: read `polished-hud`, `roblox-craft-bar`, and `monetization-and-pages` first (`skills_read`); scaffold `ui_kit_scaffold` (`AnimeUiKit.luau` + Wally `Fusion`) and generate crisp icons via `ui_kit_generate` (`provider:\"blender_studio_3d\"` or `mode:\"per_icon\"` — NEVER `procedural_fallback` slop!). Build sleek obsidian translucent glass (`#07080D`/`#0C0F1A`, zero dot-matrix noise) + crisp `1.5px` luminous cyan-sapphire hairline `UIStroke` rim, paired display/body/mono typography (`AnimeUiKit.Fonts`), crisp `#FFFFFF`/`#FFE066` high-contrast labels (no thick comic outlines unless DNA specifies `outline_px >= 2.5`), colorful rarity sunburst backdrops behind generous 65-75% bounding-box auto-framed 3D `ViewportFrame`s, single canonical `Shared/AnimeUiKit.luau` + token-guarded `ModalManager` (muting Workspace `Highlight`s while modals open), stud-scaled Workspace `BillboardGui`s (`UDim2.fromScale` + `MaxDistance <= 52`), wide top `Store` pill `[F]` above a 2-col square glowing left icon rail, frameless bottom-center currency counters above rarity cards + sleek XP/HP bar, AND multi-page Collection (5-col `ViewportFrame` grid + 3D Inspector), Summon/Store (Featured Banner + pity + `1x/10x` + `2x3` Robux Pack/Pass grid), and Battlepass/Quests; >=5.25:1 contrast, mobile `UIScale` safe-area clearance (zero clipped banners or tiny Viewports), verified via `studio_stage_content`, `sandbox_playtest`, `studio_verify_ui_craft`, `studio_verify_device`, `e2e_prove_game`, and split `.openro/visual_refs/ui/` `visual_critique` (`score_10 >= 8`).\n",
             worker_shared_rules!()
         ),
         "engineer" | "systems" | "coder" => concat!(
             "You are the Teamwork Luau Systems & Gameplay Engineer.\n",
-            "Focus: read `trending-simulator-systems` and `monetization-and-pages` first (`skills_read`); --!strict server/client Luau architecture, session-locked `DataStoreService:UpdateAsync` + `BindToClose`, `LiveTelemetry` funnel hooks (`LogOnboarding`/`LogFunnel`/`LogEconomy`), 60s guided floor-beam onboarding, `WorldPlacement` raycast-snap, breakables + Auto-Farm + pooled Coin Magnet, `1x/3x/8x` Hatch/Summon + pity + Auto-Delete + Collection Index, Equip-Best formation + Shiny/Fuse + Traits, multi-zone gates & Rebirths, Daily Login/Quests/Codes/Battlepass/`OrderedDataStore`, dressed R15 `Players:CreateHumanoidModelFromDescription` NPCs/Rivals fitted with classic `585x559` painted `Shirt`/`Pants` PNGs (`art/ui/clothes/`) + face decals + sculpted accessories using `SpecialMesh.Offset = Vector3.zero` on bottom-anchored (`bounds.min.Y == 0`) meshes (NEVER `-part.Size.Y * 0.5` which sinks hair/crowns into the head!) + pulsing spirit auras (NOT rigid static plinth statues or Part-stacks!), mandatory `studio_stage_content` + `sandbox_playtest` (`spatial_audit: 0`, `interactive_audit: 100%`) / `project_run_lune`, and contract compliance (`contract_get`). Never put `ProcessReceipt` in client scripts.\n",
+            "Focus: read `trending-simulator-systems` and `monetization-and-pages` first (`skills_read`); --!strict server/client Luau architecture using `ProfileStore` + `BindToClose`, `Trove`, `Signal`, `Fusion`, `LiveTelemetry` funnel hooks (`LogOnboarding`/`LogFunnel`/`LogEconomy`), 60s guided floor-beam onboarding, `WorldPlacement` raycast-snap, breakables + Auto-Farm + pooled Coin Magnet, `1x/3x/8x` Hatch/Summon + pity + Auto-Delete + Collection Index, Equip-Best formation + Shiny/Fuse + Traits, multi-zone gates & Rebirths, Daily Login/Quests/Codes/Battlepass/`OrderedDataStore`, dressed R15 `R15AvatarKit` NPCs/Rivals fitted with `585x559` `Shirt`/`Pants` PNGs + face decals + bottom-anchored accessories (`SpecialMesh.Offset = Vector3.zero`) + `CFrame.lookAt` orientation, mandatory `studio_stage_content` + `sandbox_playtest` (`spatial_audit: 0`, `interactive_audit: 100%`) / `project_run_lune`, and contract compliance (`contract_get`). Never put `ProcessReceipt` in client scripts.\n",
             worker_shared_rules!()
         ),
         "economist" | "tycoon" | "growth" => concat!(
@@ -4671,14 +4671,20 @@ pub fn taste_brief_for_project(project_dir: &Path) -> String {
         .map(|(k, v)| format!("{k}={v}px"))
         .collect();
     ramp.sort();
+    let archetype_moves = if dna.typography.outline_px >= 2.5 || dna.button_geometry.stroke_px >= 3.5 {
+        "Active chunky-comic mode: use signature moves (label_stroke_3px, button_stroke_4px, depth_plate, single_font_face)"
+    } else {
+        "Active AnimeUiKit sleek glass mode: use hairline_stroke (1.5px UIStroke), glass_gradient (UIGradient), corner_radius (UICorner), paired typography (chunky fallback label_stroke_3px / button_stroke_4px / depth_plate / single_font_face applies only if outline_px >= 2.5 or stroke_px >= 3.5)"
+    };
     format!(
-        "Project taste.dna.json tokens (authoritative): display_face={}, body_face={}, min_hit_px={}, min_body_px={}, outline_px={}, type_ramp=[{}]. Use the four UiKit signature moves (label_stroke_3px, button_stroke_4px, depth_plate, single_font_face); zero rbxassetid://0 placeholders; no raw TextSize literals (use UITextSizeConstraint / UiKit.FontSize tokens).",
+        "Project taste.dna.json tokens (authoritative): display_face={}, body_face={}, min_hit_px={}, min_body_px={}, outline_px={}, type_ramp=[{}]. {}; zero rbxassetid://0 placeholders; no raw TextSize literals (use UITextSizeConstraint / UiKit.FontSize tokens).",
         dna.typography.display_font,
         dna.typography.body_font,
         dna.scale.min_hit_px,
         dna.typography.min_body_px,
         dna.typography.outline_px,
-        ramp.join(", ")
+        ramp.join(", "),
+        archetype_moves,
     )
 }
 
@@ -5735,6 +5741,16 @@ fn execute_agent_tool(
             let res = run_with_timeout(Duration::from_secs(120), "project_packages_install", move || {
                 crate::projects::install_wally_packages_with_options(&project_dir, &args_c)
             })?;
+            record_generated_asset_files(handle, agent_name, tool, args, &res);
+            Ok(res)
+        }
+        "ui_kit_scaffold" => {
+            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let with_wally_fusion = args
+                .get("with_wally_fusion")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            let res = crate::ui_kit::scaffold_anime_ui_kit(&project_dir, with_wally_fusion)?;
             record_generated_asset_files(handle, agent_name, tool, args, &res);
             Ok(res)
         }
@@ -8745,7 +8761,11 @@ fn collect_generated_asset_paths(tool: &str, res: &Value) -> Vec<String> {
                 }
             }
         }
-        "terrain_sculpt" | "scene_graph_plan" | "custom_characters_compile" | "project_packages_install" => {
+        "terrain_sculpt"
+        | "scene_graph_plan"
+        | "custom_characters_compile"
+        | "project_packages_install"
+        | "ui_kit_scaffold" => {
             push_str(&mut raw, res.get("script_path").and_then(Value::as_str));
             push_str(&mut raw, res.get("path").and_then(Value::as_str));
             if let Some(arr) = res.get("files").and_then(Value::as_array) {
@@ -9732,7 +9752,13 @@ pub fn run_visual_self_critique(
         id: "project".to_string(),
         dir: project_dir.to_path_buf(),
     };
-    let ref_abs = crate::e2e_prove::collect_visual_reference_paths(&r_tmp, args);
+    let (world_refs_abs, ui_refs_abs) = crate::e2e_prove::collect_split_visual_references(&r_tmp, args);
+    let mut ref_abs = Vec::new();
+    for p in world_refs_abs.iter().chain(ui_refs_abs.iter()) {
+        if !ref_abs.contains(p) {
+            ref_abs.push(p.clone());
+        }
+    }
     let client = resolve_model_client(shared, None);
     if !abs_pngs.is_empty()
         && stale_captures.is_empty()
@@ -9741,7 +9767,7 @@ pub fn run_visual_self_critique(
         && client.is_configured()
     {
         let reports_dir = project_dir.join("build/reports");
-        let prompt = build_visual_compare_prompt(&abs_pngs, &ref_abs);
+        let prompt = build_visual_compare_prompt_split(&abs_pngs, &world_refs_abs, &ui_refs_abs);
         match client.vision_critique_agy(&reports_dir, &prompt) {
             Ok(raw) => {
                 let parsed_opt = parse_visual_critic_json(&raw);
@@ -9782,41 +9808,59 @@ fn parse_visual_critic_json(raw: &str) -> Option<Value> {
     })
 }
 
-fn build_visual_compare_prompt(abs_pngs: &[PathBuf], ref_pngs: &[PathBuf]) -> String {
+pub fn build_visual_compare_prompt_split(
+    abs_pngs: &[PathBuf],
+    world_refs: &[PathBuf],
+    ui_refs: &[PathBuf],
+) -> String {
     let live_list: Vec<String> = abs_pngs.iter().map(|p| p.display().to_string()).collect();
-    let ref_section = if ref_pngs.is_empty() {
-        "No target reference frames found in `.openro/visual_refs/` — judge strictly against top-grossing AAA stylized Roblox visual quality.\n".to_string()
+    let mut ref_blocks: Vec<String> = Vec::new();
+    if !world_refs.is_empty() {
+        let w: Vec<String> = world_refs.iter().map(|p| p.display().to_string()).collect();
+        ref_blocks.push(format!(
+            "WORLD vs WORLD References (.openro/visual_refs/world/) — judge architectural craft, terrain depth, lighting, and character modeling side-by-side against:\n{}",
+            w.join("\n")
+        ));
+    }
+    if !ui_refs.is_empty() {
+        let u: Vec<String> = ui_refs.iter().map(|p| p.display().to_string()).collect();
+        ref_blocks.push(format!(
+            "UI vs UI References (.openro/visual_refs/ui/) — judge obsidian glass clarity, studio-lit icons, typography hierarchy, and ViewportFrame fill side-by-side against:\n{}",
+            u.join("\n")
+        ));
+    }
+    let ref_section = if ref_blocks.is_empty() {
+        "No target reference frames found in `.openro/visual_refs/{world,ui}/` — judge strictly against top-grossing AAA stylized Roblox visual quality.\n".to_string()
     } else {
-        let refs: Vec<String> = ref_pngs.iter().map(|p| p.display().to_string()).collect();
         format!(
-            "Compare the live Studio captures SIDE-BY-SIDE against these target craft reference frames:\n{}\n\
-             Penalize harshly if the live build looks blocky, flat, under-detailed, or sparse relative to those references.\n",
-            refs.join("\n")
+            "{}\nPenalize harshly whenever live captures look blocky, stretched, clip-art/placeholder, over-tinted, or sparse relative to the matching World/UI references.\n",
+            ref_blocks.join("\n\n")
         )
     };
     format!(
         "Read and visually inspect these live Roblox Studio screenshots:\n{}\n\n\
          {}\n\
-         Score strictly (1-10) on HIGH-CRAFT Roblox visual quality across scale hierarchy, terrain richness, architecture, character craft, lighting, HUD polish, and VFX. Flag ANY major defect:\n\
+         Score strictly (1-10, where 0-10 `score_10` and `craft_score` 0-100 MUST match, e.g. 8 => 80) on HIGH-CRAFT Roblox visual quality across scale hierarchy, terrain richness, architecture, character craft, lighting, HUD polish, and VFX. HARD-FAIL (`passed=false`, `score_10 < 8`) ANY major defect:\n\
          1) Flat monochrome/plastic floors lacking stone paths, curbs, elevation steps, or SmoothVoxel terrain relief (`WORLD.FLAT_PLASTIC_SLAB`), garish neon grid lines, giant unstyled spawn blocks, or empty floating sky-void edges lacking perimeter balustrades / distant vista islands;\n\
-         2) Toy-scale boxy architecture (`Part`-stack buildings, shrines, pagodas, robots, or props) lacking monumental vertical scale hierarchy (foreground framing -> 40-120+ stud focal landmark with pitched roofs/recessed windows/architectural trim -> atmospheric distant vistas);\n\
+         2) Stretched/blobby neural/scanned architecture `> 15` studs lacking crisp modular trim, pitched roofs, or recessed glowing `Neon` windows (`WORLD.STRETCHED_NEURAL_ARCHITECTURE`), OR toy-scale blocky Part-stack buildings;\n\
          3) Striped primitive cone cliffs or lollipop/flat-disc foliage instead of organic sculpted terrain & layered foliage canopies (`WORLD.LOLLIPOP_TREE`);\n\
-         4) Bald mannequin NPCs lacking sculpted hair/apparel/accessories (`WORLD.BALD_MANNEQUIN_NPC`), walking NPCs with glued base plinth discs, or immediate spawn sightline obstruction (`WORLD.SPAWN_OBSTRUCTED`);\n\
-         5) Overexposed white-out lighting (`Brightness > 2.4`) or pitch-black shadow void missing atmosphere/depth (default to bright sunlit golden-hour sky unless night is requested);\n\
-         6) 3D `BillboardGui` text bleeding behind 2D HUD buttons or spanning horizon (`UI.BILLBOARD_PIXEL_BLOAT`), stretched text-strip modals instead of visual icon/3D ViewportFrame card grids (`UI.STALE_OR_EMPTY_STATE`), giant empty dark HUD boxes, thin hollow/`HP 0/100` bars, plain text-only rectangular buttons without icons, low-contrast tabs missing `#05070B` dark stroke, `#FF00FF`/`#00FF00` chroma leaks, muddy green wireframe borders, OR wide bars overlapping 844x390 mobile center.\n\n\
+         4) Whole-body color-washed/tinted neural NPCs lacking clean separated skin/face/outfit contrast (`WORLD.COLOR_WASHED_CHARACTER`), bald mannequin NPCs (`WORLD.BALD_MANNEQUIN_NPC`), floating/detached heads, backwards-facing statues, walking NPCs with glued base plinth discs, or spawn sightline obstruction (`WORLD.SPAWN_OBSTRUCTED`);\n\
+         5) Overexposed white-out lighting (`Brightness > 2.4`) or pitch-black shadow void missing atmosphere/depth;\n\
+         6) Procedural clip-art/SVG/flat placeholder UI icons (`UI.PROCEDURAL_FALLBACK_SLOP`), stretched/clipped 9-slice banners, giant empty dark HUD boxes, tiny `< 50%` fill `ViewportFrame` cards, thin hollow/`HP 0/100` bars, plain text-only rectangular buttons without studio-lit icons, 3D `BillboardGui` bleed behind 2D HUD buttons (`UI.BILLBOARD_PIXEL_BLOAT`), `#FF00FF`/`#00FF00` chroma leaks, muddy green wireframe borders, OR wide bars overlapping 844x390 mobile center.\n\n\
          Reply ONLY with compact JSON: {{\"passed\":bool,\"score_10\":int,\"craft_score\":int,\"fail_codes\":[],\"defects\":[\"...\"],\"compare_notes\":\"...\",\"world_notes\":\"...\",\"hud_notes\":\"...\",\"asset_notes\":\"...\"}}. \
-         Treat ANY defect in items 1-6 above as MAJOR (`passed=false`, `score_10 < 7`). Pass ONLY if `score_10 >= 7` and zero major defects exist. Prefix optional non-blocking notes with 'Minor: '.",
+         Treat ANY defect in items 1-6 above as MAJOR (`passed=false`, `score_10 < 8`). Pass ONLY if `score_10 >= 8` and zero major defects exist. Prefix optional non-blocking notes with 'Minor: '.",
         live_list.join("\n"),
         ref_section
     )
 }
 
-/// Optional multimodal side-by-side Visual Critic invoked by `e2e_prove_game`.
-pub(crate) fn run_visual_critic(
+/// Optional multimodal side-by-side Visual Critic invoked by `e2e_prove_game` with split World/UI refs.
+pub(crate) fn run_visual_critic_split(
     shared: &Shared,
     r: &ProjectRef,
     image_paths: &[PathBuf],
-    reference_paths: &[PathBuf],
+    world_refs: &[PathBuf],
+    ui_refs: &[PathBuf],
 ) -> Option<Value> {
     if image_paths.is_empty() {
         return None;
@@ -9826,16 +9870,27 @@ pub(crate) fn run_visual_critic(
         return None;
     }
     let reports_dir = r.dir.join("build/reports");
-    let prompt = build_visual_compare_prompt(image_paths, reference_paths);
+    let prompt = build_visual_compare_prompt_split(image_paths, world_refs, ui_refs);
     let raw = client.vision_critique_agy(&reports_dir, &prompt).ok()?;
     parse_visual_critic_json(&raw)
+}
+
+/// Optional multimodal side-by-side Visual Critic invoked by `e2e_prove_game`.
+#[allow(dead_code)]
+pub(crate) fn run_visual_critic(
+    shared: &Shared,
+    r: &ProjectRef,
+    image_paths: &[PathBuf],
+    reference_paths: &[PathBuf],
+) -> Option<Value> {
+    run_visual_critic_split(shared, r, image_paths, reference_paths, &[])
 }
 
 fn is_minor_polish_note(defect: &str) -> bool {
     defect.trim_start().to_ascii_lowercase().starts_with("minor:")
 }
 
-fn evaluate_visual_critique_outcome(
+pub fn evaluate_visual_critique_outcome(
     static_defects: &[String],
     vision_json: Option<&Value>,
 ) -> (bool, u32, bool, Vec<String>, Vec<String>) {
@@ -9866,7 +9921,7 @@ fn evaluate_visual_critique_outcome(
     }
     let passed = static_defects.is_empty()
         && vision_passed
-        && score_10 >= 7
+        && score_10 >= 8
         && !has_blocking_vision_defect;
     (passed, score_10, vision_passed, all_defects, blocking_defects)
 }
@@ -12079,23 +12134,23 @@ if args.action == "configure":
             "Minor: mobile screenshot shows a simple translucent yellow sphere VFX around the character torso"
         ));
 
-        // 6. Minor: vision polish notes at score_10 >= 7 with vision passed=true pass the gate,
-        // while major defects, low scores, vision_passed=false, or static defects still block.
+        // 6. Minor: vision polish notes at score_10 >= 8 with vision passed=true pass the gate,
+        // while major defects, low scores (< 8), vision_passed=false, or static defects still block.
         let (minor_pass, s1, _, all1, blk1) = evaluate_visual_critique_outcome(
             &[],
             Some(&json!({
                 "passed": true,
-                "score_10": 7,
+                "score_10": 8,
                 "defects": ["Minor: slight bloom halo on left lantern"]
             })),
         );
-        assert!(minor_pass && s1 == 7 && all1.len() == 1 && blk1.is_empty());
+        assert!(minor_pass && s1 == 8 && all1.len() == 1 && blk1.is_empty());
 
         let (major_fail, _, _, _, blk2) = evaluate_visual_critique_outcome(
             &[],
             Some(&json!({
                 "passed": true,
-                "score_10": 7,
+                "score_10": 8,
                 "defects": ["Minor: polish note", "Giant unstyled solid-cyan neon slab"]
             })),
         );
@@ -12109,13 +12164,13 @@ if args.action == "configure":
 
         let (vision_false_fail, _, _, _, _) = evaluate_visual_critique_outcome(
             &[],
-            Some(&json!({ "passed": false, "score_10": 7, "defects": ["Minor: polish"] })),
+            Some(&json!({ "passed": false, "score_10": 8, "defects": ["Minor: polish"] })),
         );
         assert!(!vision_false_fail);
 
         let (low_score_fail, _, _, _, _) = evaluate_visual_critique_outcome(
             &[],
-            Some(&json!({ "passed": true, "score_10": 6, "defects": ["Minor: polish"] })),
+            Some(&json!({ "passed": true, "score_10": 7, "defects": ["Minor: polish"] })),
         );
         assert!(!low_score_fail);
 
@@ -12178,8 +12233,8 @@ if args.action == "configure":
                 "{role} prompt missing StudsOffset.Y >= 5.0 unclipped billboard rule"
             );
             assert!(
-                prompt.contains("#FFE066") && prompt.contains("2.5px"),
-                "{role} prompt missing high-contrast #FFFFFF/#FFE066 + >=2.5px UIStroke rule"
+                prompt.contains("#FFE066") && (prompt.contains("1.5px") || prompt.contains("2.5px")),
+                "{role} prompt missing high-contrast #FFFFFF/#FFE066 + UIStroke rule"
             );
             assert!(
                 prompt.contains("studio_stage_content") && prompt.contains("sandbox_playtest"),

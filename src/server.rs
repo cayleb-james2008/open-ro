@@ -7720,6 +7720,8 @@ fn try_route_project_v156_prove_and_kit(
         (segs[0], "scene-graph-audit")
     } else if segs.len() == 3 && segs[1] == "packages" && segs[2] == "install" {
         (segs[0], "packages-install")
+    } else if segs.len() == 3 && segs[1] == "ui-kit" && segs[2] == "scaffold" {
+        (segs[0], "ui-kit-scaffold")
     } else {
         return false;
     };
@@ -7783,6 +7785,16 @@ fn try_route_project_v156_prove_and_kit(
         },
         "packages-install" => {
             match crate::projects::install_wally_packages_with_options(&proj_ref.dir, &body) {
+                Ok(v) => respond_json(stream, "200 OK", &v),
+                Err(e) => respond_err(stream, "400 Bad Request", &e),
+            }
+        }
+        "ui-kit-scaffold" => {
+            let with_wally_fusion = body
+                .get("with_wally_fusion")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            match crate::ui_kit::scaffold_anime_ui_kit(&proj_ref.dir, with_wally_fusion) {
                 Ok(v) => respond_json(stream, "200 OK", &v),
                 Err(e) => respond_err(stream, "400 Bad Request", &e),
             }
@@ -12434,7 +12446,7 @@ fn ensure_game_spec_and_contract(
                     {
                         "id": "F6_live_studio_qa_and_hygiene",
                         "title": "Audio BGM/SFX integration, live Studio playtest, publish_guard clean, and 5-part verifier sweep + side-by-side Visual Critic E2E pass",
-                        "verify_hint": "project_playtest + studio_verify_audio + publish_guard + e2e_prove_game (craft_score, 0 anti-primitive fail_codes) + verifier_sweep_gate (5/5) + visual_critique passed=true score_10>=7"
+                        "verify_hint": "project_playtest + studio_verify_audio + publish_guard + e2e_prove_game (craft_score, 0 anti-primitive fail_codes) + verifier_sweep_gate (5/5) + visual_critique passed=true score_10>=8"
                     }
                 ]
             })
@@ -12459,7 +12471,7 @@ fn ensure_game_spec_and_contract(
                     {
                         "id": "F4_live_studio_qa_and_hygiene",
                         "title": "Live Studio playtest, publish_guard, monetization_audit, and side-by-side Visual Critic E2E pass",
-                        "verify_hint": "verifier_sweep_gate (5/5) + e2e_prove_game (craft_score, 0 fail_codes) + visual_critique passed=true score_10>=7"
+                        "verify_hint": "verifier_sweep_gate (5/5) + e2e_prove_game (craft_score, 0 fail_codes) + visual_critique passed=true score_10>=8"
                     }
                 ]
             })

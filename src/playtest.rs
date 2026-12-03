@@ -3905,15 +3905,31 @@ fn scene_mesh_issues(node: &Value, path_prefix: &str, out: &mut Vec<Value>) {
     }
 }
 
-fn workspace_model_guard_issues(root: &std::path::Path) -> Vec<Value> {
-    let Ok(raw) = std::fs::read_to_string(root.join(crate::scene::SCENE_MODEL_REL)) else {
-        return Vec::new();
-    };
-    let Ok(model) = serde_json::from_str::<Value>(&raw) else {
-        return Vec::new();
-    };
+pub fn workspace_model_guard_issues(root: &std::path::Path) -> Vec<Value> {
     let mut out = Vec::new();
-    scene_mesh_issues(&model, "", &mut out);
+    if let Ok(raw) = std::fs::read_to_string(root.join(crate::scene::SCENE_MODEL_REL)) {
+        if let Ok(model) = serde_json::from_str::<Value>(&raw) {
+            scene_mesh_issues(&model, "", &mut out);
+        }
+    }
+    for (idx, hit) in crate::ui_kit::detect_procedural_ui_slop(root)
+        .into_iter()
+        .enumerate()
+    {
+        out.push(json!({
+            "id": format!("guard:ui:procedural_fallback_slop:{idx}"),
+            "category": "assets",
+            "severity": "error",
+            "title": "Procedural UI fallback placeholder detected in art/ui/slices.json",
+            "detail": format!("Found non-production procedural UI placeholder ({hit}). Re-generate UI icons/chrome via blender_studio_3d, per_icon AI, or real AI sheet PNGs before publishing."),
+            "file": "art/ui/slices.json",
+            "place_path": hit,
+            "line": 1,
+            "autofixable": false,
+            "fix_action": "regenerate_ui_icons",
+            "fix_hint": "Run ui_kit_generate with provider=\"blender_studio_3d\" or mode=\"per_icon\" without procedural_fallback.",
+        }));
+    }
     out
 }
 
@@ -4182,6 +4198,28 @@ pub fn evaluate_publish_guard_with_scene(
             "fix_action": "seed_spawn_and_shop_hooks",
             "fix_hint": "Wire a safe ProcessReceipt guard into the shop service.",
         }));
+    }
+
+    if let Some(raw_slices) = scripts.get("art/ui/slices.json") {
+        if raw_slices.contains("procedural_fallback")
+            || raw_slices.contains("rust_fallback")
+            || raw_slices.contains("dev_placeholder")
+        {
+            assets_ok = false;
+            issues.push(json!({
+                "id": "guard:ui:procedural_fallback_slop:slices",
+                "category": "assets",
+                "severity": "error",
+                "title": "Procedural UI fallback placeholder detected in art/ui/slices.json",
+                "detail": "Procedural UI fallback sprites are blocked from publish. Use blender_studio_3d or per_icon AI icons.",
+                "file": "art/ui/slices.json",
+                "place_path": "art/ui/slices.json",
+                "line": 1,
+                "autofixable": false,
+                "fix_action": "regenerate_ui_icons",
+                "fix_hint": "Regenerate UI assets via ui_kit_generate {\"provider\":\"blender_studio_3d\"}.",
+            }));
+        }
     }
 
     for issue in scene_issues {

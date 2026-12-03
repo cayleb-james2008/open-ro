@@ -10,7 +10,7 @@
 use openro_rs::taste_packs::*;
 use serde_json::{json, Value};
 
-const EXPECTED_SHA256: &str = "b687d68cc34e73e34533e499c7664b213e095695e4c633e7095af68df644fe4a";
+const EXPECTED_SHA256: &str = "2c9f1f42790bb66a3cfc2a78314325c9ecfb29cc0cd1a0b0d557f0809342bec9";
 
 fn builtin() -> Pack {
     builtin_pack(DEFAULT_PACK_ID).expect("studio-default is embedded")
@@ -89,7 +89,7 @@ fn mix_and_match_resolves() {
     selection.animation = "quiet-glide".to_string();
     let resolved = resolve_with(&selection, &[arcade, quiet.clone()]).unwrap();
     assert_eq!(resolved.selection.animation, "quiet-glide");
-    assert_eq!(resolved.document["button_geometry"]["stroke_px"], json!(4.0));
+    assert_eq!(resolved.document["button_geometry"]["stroke_px"], json!(1.5));
     assert_eq!(resolved.document["color"]["accent"], json!("#58F703"));
     assert_eq!(resolved.document["packs"]["ui"], json!("studio-default"));
     assert_eq!(resolved.document["packs"]["animation"], json!("quiet-glide"));
@@ -185,11 +185,12 @@ fn planted_bug_negatives_and_canonical_sections() {
     assert_ne!(duration(doc, "modal_in"), 0.28);
     assert_ne!(duration(doc, "reveal_burst"), 0.45);
 
-    assert_eq!(doc["button_geometry"]["stroke_px"], json!(4.0));
+    assert_eq!(doc["button_geometry"]["stroke_px"], json!(1.5));
     assert_eq!(doc["button_geometry"]["depth_px"], json!(8.0));
     assert_eq!(doc["button_geometry"]["corner_radius_ratio"], json!(0.3));
-    assert_eq!(doc["typography"]["outline_px"], json!(3.0));
-    assert_eq!(doc["typography"]["body_font"], json!("FredokaOne"));
+    assert_eq!(doc["typography"]["outline_px"], json!(1.5));
+    assert_eq!(doc["typography"]["body_font"], json!("SourceSans"));
+    assert_eq!(doc["typography"]["display_font"], json!("GothamBold"));
     assert_eq!(doc["color"]["accent"], json!("#58F703"));
     assert_eq!(doc["layout"]["safe_margin_px"], json!(20.0));
     assert_eq!(doc["layout"]["zindex_behavior"], json!("Sibling"));
@@ -198,7 +199,7 @@ fn planted_bug_negatives_and_canonical_sections() {
     assert_eq!(doc["model3d"]["world_lighting"]["mood"], json!("bright-cartoon"));
     assert_eq!(doc["model3d"]["turntable_angles"].as_array().unwrap().len(), 8);
     assert_eq!(doc["references"].as_array().unwrap().len(), 29);
-    assert_eq!(doc["conformance"]["thresholds"]["stroke_px"], json!(4.0));
+    assert_eq!(doc["conformance"]["thresholds"]["stroke_px"], json!(1.5));
     assert_eq!(doc["conformance"]["reference_count"], json!(29));
 }
 
@@ -216,7 +217,7 @@ fn route_matchers_are_pure_and_offline() {
     )
     .unwrap();
     assert_eq!(status, "200 OK");
-    assert_eq!(body["resolved"]["button_geometry"]["stroke_px"], json!(4.0));
+    assert_eq!(body["resolved"]["button_geometry"]["stroke_px"], json!(1.5));
 
     assert_eq!(route("GET", "/api/taste/packs", b"", false).unwrap().0, "403 Forbidden");
     assert!(route("GET", "/api/unknown", b"", true).is_none());

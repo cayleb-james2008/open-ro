@@ -258,7 +258,8 @@ RESEARCH, ART, 3D, AUDIO & UPLOAD TOOLS:\n\
 - {{\"tool\": \"image_process\", \"args\": {{\"input\": \"...\", \"output\": \"...\", \"ops\": [...]}}}} crops/resizes/composites/removes background on PNGs\n\
 - {{\"tool\": \"art_pack_card\", \"args\": {{\"card_id\": \"...\"}}}} packs card art/icon/full variants + contact sheet\n\
 - {{\"tool\": \"ui_kit_presets\", \"args\": {{}}}} lists 10 UI Craft rules, 4 mixable layouts, 5 visual skins (`obsidian`, `daylight`, `crimson`, `steel`, `minimal`), and 6 UI sheet recipes (incl. `cartoon_icons_sheet`)\n\
-- {{\"tool\": \"ui_kit_generate\", \"args\": {{\"layout\": \"skybridge-crest|perimeter-command|workshop-ribbon|compact-mobile-split\", \"skin\": \"obsidian|daylight|crimson|steel|minimal\", \"sheet\": \"chrome_sheet|panels_sheet|icons_sheet|cartoon_icons_sheet|rarity_frames_sheet|card_borders_sheet\", \"procedural_fallback\": false}}}} generates & auto-slices transparent 9-slice UI chrome/icons/frames into art/ui/<skin>/ + art/ui/slices.json\n\
+- {{\"tool\": \"ui_kit_generate\", \"args\": {{\"layout\": \"skybridge-crest|perimeter-command|workshop-ribbon|compact-mobile-split\", \"skin\": \"obsidian|daylight|crimson|steel|minimal\", \"sheet\": \"chrome_sheet|panels_sheet|icons_sheet|cartoon_icons_sheet|rarity_frames_sheet|card_borders_sheet\", \"provider\": \"blender_studio_3d|chatgpt-browser-cli\", \"mode\": \"sheet|per_icon\"}}}} generates studio 3D icons (`blender_studio_3d`), clean-room per-icon PNGs (`per_icon`), or sliced sheets into art/ui/<skin>/ + art/ui/slices.json (`procedural_fallback` is disabled in production)\n\
+- {{\"tool\": \"ui_kit_scaffold\", \"args\": {{\"with_wally_fusion\": true}}}} writes `src/shared/AnimeUiKit.luau`, `src/shared/R15AvatarKit.luau`, and `src/shared/MaterialVariantsKit.luau` plus `wally.toml` `ui` profile (`Fusion = \"elttob/fusion@0.3.0\"`)\n\
 - {{\"tool\": \"terrain_sculpt\", \"args\": {{\"realm\": \"sanctuary|harbor|metro|citadel|valley|skyisland\", \"seed\": 42, \"radius\": 220}}}} generates SmoothVoxel terrain script (`src/server/TerrainSculpt.server.luau`)\n\
 - {{\"tool\": \"scene_graph_plan\", \"args\": {{\"realm\": \"sanctuary|harbor|metro|citadel|valley|skyisland\"}}}} / {{\"tool\": \"scene_graph_audit\", \"args\": {{}}}} plans & enforces >=35-stud unobstructed hero sightlines and zero AABB overlaps\n\
 - {{\"tool\": \"mesh_generate\", \"args\": {{\"name\": \"PropName\", \"description\": \"...\", \"script\": \"...\"}}}} (alias `blender_generate`) generates smart-UV AO-baked .mesh + .obj + .glb + PNG + manifest.json (<=20k tris) into assets/meshes/\n\
@@ -328,8 +329,8 @@ Studio-Native & Open Cloud Default:\n\
 RESEARCH, ART, 3D, AUDIO & LIVEOPS:\n\
 - research_roblox_game / teardown_game / teardown_get / teardown_play_live / teardown_youtube_frames / teardown_screenshot / teardown_spec / market_taste_snapshot / market_taste_refresh / web_search / web_fetch / reference_search\n\
 - economy_sim / monetization_audit / publish_guard {{autofix?}} / project_dependencies / project_snapshot / project_inspect_image / skills_search / skills_read / contract_init / contract_get / contract_verify_update\n\
-- art_generate {{prompt,out_path,references}} / image_process / art_pack_card / ui_kit_presets / ui_kit_generate {{layout,skin,sheet}} (10 Rules: panels_sheet, cartoon_icons_sheet, card_borders_sheet; >=70% sliced PNGs w/ BackgroundTransparency=1)\n\
-- asset_forge_autoproduce {{asset,mode:\"prop|character\",subject,builder:\"pixal3d_rocm\"}} / custom_characters_compile / terrain_sculpt / scene_graph_plan / scene_graph_audit / blender_session_exec / blender_session_export / polyhaven_search / polyhaven_import / library_search / library_import / library_index_local / vfx_effect_generate / vfx_flipbook_generate / pbr_material_generate / mesh_generate / blender_build_map {{preset}} / audio_generate / sfx_pack_list|install|search|use / music_search|import / adapter_list|invoke\n\
+- art_generate {{prompt,out_path,references}} / image_process / art_pack_card / ui_kit_presets / ui_kit_generate {{layout,skin,sheet,provider?,mode?}} / ui_kit_scaffold {{with_wally_fusion?}} (10 Rules: panels_sheet, cartoon_icons_sheet, card_borders_sheet; `AnimeUiKit` + `R15AvatarKit` + `MaterialVariantsKit` + `Fusion`; `blender_studio_3d`/`per_icon`, zero `procedural_fallback`; >=70% crisp PNGs w/ BackgroundTransparency=1)\n\
+- asset_forge_autoproduce {{asset,mode:\"prop|character\",subject,builder:\"pixal3d_rocm\"}} (NEVER stretch neural meshes >15 studs for buildings; use `MaterialVariantsKit` + recessed Neon windows for large architecture) / custom_characters_compile / terrain_sculpt / scene_graph_plan / scene_graph_audit / blender_session_exec / blender_session_export / polyhaven_search / polyhaven_import / library_search / library_import / library_index_local / vfx_effect_generate / vfx_flipbook_generate / pbr_material_generate / mesh_generate / blender_build_map {{preset}} / audio_generate / sfx_pack_list|install|search|use / music_search|import / adapter_list|invoke\n\
 - opencloud_status / opencloud_luau_execute / creator_hub_status / creator_hub_setup / creator_hub_configure / assets_authorise / assets_upload / assets_moderation_poll / assets_codegen / products_sync / products_codegen / universe_get / universe_set\n\
 - liveops_datastore_list / liveops_datastore_get / liveops_datastore_set / liveops_messaging_publish / liveops_remote_config_push / liveops_telemetry_codegen / liveops_telemetry_sync / liveops_telemetry_summary / liveops_analytics_get / liveops_thumbnails_status / project_publish\n\n\
 STUDY & RULES (Study -> Build -> Check -> Refine):\n\
@@ -5065,6 +5066,18 @@ impl Agent {
                 thread.push("Generated and sliced UI Kit asset sheet.".to_string());
                 Ok(format!("tool_result: ui_kit_generate: {text}"))
             }
+            "ui_kit_scaffold" => {
+                let root = self.require_project_root()?;
+                let with_wally_fusion = args
+                    .get("with_wally_fusion")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
+                let res = crate::ui_kit::scaffold_anime_ui_kit(&root, with_wally_fusion)?;
+                let text = res.to_string();
+                transcript.push(format!("tool ui_kit_scaffold -> {text}"));
+                thread.push("Scaffolded AnimeUiKit, R15AvatarKit, MaterialVariantsKit into src/shared/.".to_string());
+                Ok(format!("tool_result: ui_kit_scaffold: {text}"))
+            }
             "studio_cua_screenshot" | "studio_cua_mouse" | "studio_cua_keyboard"
             | "studio_cua_window" => {
                 let hook = match tool {
@@ -6563,6 +6576,7 @@ fn is_mutating_agent_tool(tool: &str, args: &Value) -> bool {
                 | "image_process"
                 | "art_pack_card"
                 | "ui_kit_generate"
+                | "ui_kit_scaffold"
                 | "mesh_generate"
                 | "asset_forge_autoproduce"
                 | "blender_generate"

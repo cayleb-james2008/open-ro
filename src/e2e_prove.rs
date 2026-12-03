@@ -854,15 +854,19 @@ pub fn map_fail_codes_to_bounces(fail_codes: &[String]) -> Vec<Value> {
             | "WORLD.NO_HORIZON_ENCLOSURE"
             | "WORLD.LOW_DENSITY" => &["architect", "lookdev"],
             "WORLD.LOW_PBR_FIDELITY" => &["sculptor", "lookdev"],
-            "WORLD.NO_BAKED_MESHPARTS" => &["sculptor", "architect"],
-            "WORLD.BALD_MANNEQUIN_NPC" | "WORLD.UNDRESSED_NPC" | "WORLD.LOLLIPOP_TREE" => {
-                &["lookdev", "sculptor"]
+            "WORLD.NO_BAKED_MESHPARTS" | "WORLD.STRETCHED_NEURAL_ARCHITECTURE" => {
+                &["sculptor", "architect"]
             }
+            "WORLD.BALD_MANNEQUIN_NPC"
+            | "WORLD.UNDRESSED_NPC"
+            | "WORLD.LOLLIPOP_TREE" => &["lookdev", "sculptor"],
+            "WORLD.COLOR_WASHED_CHARACTER" => &["sculptor", "lookdev"],
             "WORLD.NO_ANIMATIONS" => &["lookdev", "juice"],
             "WORLD.NO_PATHFINDING" => &["engineer"],
             "WORLD.VISUAL_COMPARE_FAILED" => &["lookdev", "sculptor", "artisan"],
             "WORLD.LIGHTING_INCOMPLETE" => &["lookdev"],
             "VFX.NO_LIVE_FEEL" => &["juice"],
+            "UI.PROCEDURAL_FALLBACK_SLOP" => &["artisan"],
             "UI.STALE_OR_EMPTY_STATE" => &["artisan", "engineer"],
             c if c.starts_with("UI.") => &["artisan"],
             c if c.starts_with("PIXEL.") => &["lookdev"],
@@ -894,7 +898,6 @@ pub fn evaluate_visual_critic(
     vlm_critic: Option<&Value>,
 ) -> Value {
     let has_code = |c: &str| fail_codes.iter().any(|x| x == c);
-    let score_if = |cond: bool, pass_v: f64, fail_v: f64| if cond { pass_v } else { fail_v };
 
     let landmarks = world_craft
         .get("architectural_landmarks")
@@ -908,20 +911,55 @@ pub fn evaluate_visual_critic(
         .get("pbr_fidelity_ratio")
         .and_then(Value::as_f64)
         .unwrap_or(1.0);
+    let terrain_cells = world_craft
+        .get("terrain_cells")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let vfx_count = world_craft
+        .get("vfx_instance_count")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let sound_count = world_craft
+        .get("sound_instance_count")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let npc_count = world_craft
+        .get("npc_count")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let animator_count = world_craft
+        .get("animator_count")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let ui_images = ui_craft
+        .get("ui_images_bound")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let slice_chrome = ui_craft
+        .get("slice_chrome_active")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
 
-    let geometry_fidelity = if has_code("WORLD.LOW_PBR_FIDELITY")
+    let mut geometry_fidelity = if has_code("WORLD.LOW_PBR_FIDELITY")
         || has_code("WORLD.LOW_DENSITY")
         || has_code("WORLD.NO_BAKED_MESHPARTS")
+        || has_code("WORLD.STRETCHED_NEURAL_ARCHITECTURE")
     {
-        42.0
+        38.0
     } else {
-        (76.0 + (meshes.min(20) as f64) * 0.8 + pbr_ratio * 8.0).min(100.0)
+        (74.0 + (meshes.min(20) as f64) * 0.7 + pbr_ratio * 10.0).min(96.0)
     };
-    let terrain_richness = score_if(!has_code("WORLD.FLAT_PLASTIC_SLAB"), 92.0, 20.0);
-    let composition_sightlines = if has_code("WORLD.SPAWN_OBSTRUCTED") || has_code("WORLD.NO_HORIZON_ENCLOSURE") {
+    let mut terrain_richness = if has_code("WORLD.FLAT_PLASTIC_SLAB") {
+        20.0
+    } else if terrain_cells > 0 {
+        (78.0 + ((terrain_cells.min(12_000) as f64) / 12_000.0) * 14.0).min(94.0)
+    } else {
+        84.0
+    };
+    let mut composition_sightlines = if has_code("WORLD.SPAWN_OBSTRUCTED") || has_code("WORLD.NO_HORIZON_ENCLOSURE") {
         32.0
     } else {
-        (82.0 + (landmarks.min(24) as f64) * 0.5).min(98.0)
+        (78.0 + (landmarks.min(24) as f64) * 0.6).min(95.0)
     };
     let pixel_avg = if pixel_audits.is_empty() {
         70.0
@@ -932,39 +970,52 @@ pub fn evaluate_visual_critic(
             .sum::<f64>()
             / pixel_audits.len() as f64
     };
-    let lighting_atmosphere = if has_code("WORLD.LIGHTING_INCOMPLETE")
+    let mut lighting_atmosphere = if has_code("WORLD.LIGHTING_INCOMPLETE")
         || has_code("PIXEL.EXPOSURE_GLARE")
         || has_code("PIXEL.BLACK_VOID")
     {
         35.0
     } else {
-        (pixel_avg * 0.4 + 58.0).min(98.0)
+        (pixel_avg * 0.45 + 48.0).min(95.0)
     };
-    let character_craft = score_if(
-        !(has_code("WORLD.BALD_MANNEQUIN_NPC")
-            || has_code("WORLD.UNDRESSED_NPC")
-            || has_code("WORLD.NO_ANIMATIONS")
-            || has_code("WORLD.NO_PATHFINDING")),
-        92.0,
-        30.0,
-    );
-    let ui_polish = score_if(
-        ui_craft.get("passed").and_then(Value::as_bool) == Some(true)
-            && !has_code("UI.STALE_OR_EMPTY_STATE"),
-        93.0,
-        36.0,
-    );
-    let vfx_juice = score_if(!has_code("VFX.NO_LIVE_FEEL"), 90.0, 28.0);
-    let anti_primitive = score_if(
-        !(has_code("WORLD.LOLLIPOP_TREE")
-            || has_code("WORLD.FLAT_PLASTIC_SLAB")
-            || has_code("WORLD.SPAWN_OBSTRUCTED")
-            || has_code("WORLD.LOW_PBR_FIDELITY")
-            || has_code("WORLD.NO_BAKED_MESHPARTS")
-            || has_code("WORLD.BALD_MANNEQUIN_NPC")),
-        95.0,
-        24.0,
-    );
+    let mut character_craft = if has_code("WORLD.BALD_MANNEQUIN_NPC")
+        || has_code("WORLD.UNDRESSED_NPC")
+        || has_code("WORLD.NO_ANIMATIONS")
+        || has_code("WORLD.NO_PATHFINDING")
+        || has_code("WORLD.COLOR_WASHED_CHARACTER")
+    {
+        30.0
+    } else if npc_count > 0 {
+        (78.0 + ((animator_count.min(npc_count) as f64) / (npc_count as f64)) * 12.0).min(94.0)
+    } else {
+        85.0
+    };
+    let mut ui_polish = if ui_craft.get("passed").and_then(Value::as_bool) != Some(true)
+        || has_code("UI.STALE_OR_EMPTY_STATE")
+        || has_code("UI.PROCEDURAL_FALLBACK_SLOP")
+    {
+        34.0
+    } else {
+        (76.0 + (ui_images.min(16) as f64) * 0.8 + (slice_chrome.min(8) as f64) * 0.6).min(95.0)
+    };
+    let mut vfx_juice = if has_code("VFX.NO_LIVE_FEEL") {
+        28.0
+    } else {
+        (74.0 + ((vfx_count + sound_count).min(20) as f64) * 0.8).min(94.0)
+    };
+    let mut anti_primitive = if has_code("WORLD.LOLLIPOP_TREE")
+        || has_code("WORLD.FLAT_PLASTIC_SLAB")
+        || has_code("WORLD.SPAWN_OBSTRUCTED")
+        || has_code("WORLD.LOW_PBR_FIDELITY")
+        || has_code("WORLD.NO_BAKED_MESHPARTS")
+        || has_code("WORLD.STRETCHED_NEURAL_ARCHITECTURE")
+        || has_code("WORLD.COLOR_WASHED_CHARACTER")
+        || has_code("WORLD.BALD_MANNEQUIN_NPC")
+    {
+        24.0
+    } else {
+        (78.0 + pbr_ratio * 12.0).min(95.0)
+    };
 
     let det_mean = (geometry_fidelity
         + terrain_richness
@@ -976,13 +1027,31 @@ pub fn evaluate_visual_critic(
         + anti_primitive)
         / 8.0;
 
-    let mut final_score = det_mean;
-    if let Some(vlm) = vlm_critic {
-        if let Some(vlm_s) = vlm.get("craft_score").and_then(Value::as_f64) {
-            final_score = det_mean * 0.55 + vlm_s.clamp(0.0, 100.0) * 0.45;
-        } else if let Some(s10) = vlm.get("score_10").and_then(Value::as_f64) {
-            final_score = det_mean * 0.55 + (s10.clamp(0.0, 10.0) * 10.0) * 0.45;
+    let vlm_score_100: Option<f64> = vlm_critic.and_then(|vlm| {
+        if let Some(cs) = vlm.get("craft_score").and_then(Value::as_f64) {
+            Some(if cs <= 10.0 { cs * 10.0 } else { cs }.clamp(0.0, 100.0))
+        } else {
+            vlm.get("score_10")
+                .and_then(Value::as_f64)
+                .map(|s10| (s10.clamp(0.0, 10.0) * 10.0))
         }
+    });
+
+    if let Some(v100) = vlm_score_100 {
+        let axis_cap = (v100 + 10.0).clamp(0.0, 100.0);
+        geometry_fidelity = geometry_fidelity.min(axis_cap);
+        terrain_richness = terrain_richness.min(axis_cap);
+        composition_sightlines = composition_sightlines.min(axis_cap);
+        lighting_atmosphere = lighting_atmosphere.min(axis_cap);
+        character_craft = character_craft.min(axis_cap);
+        ui_polish = ui_polish.min(axis_cap);
+        vfx_juice = vfx_juice.min(axis_cap);
+        anti_primitive = anti_primitive.min(axis_cap);
+    }
+
+    let mut final_score = det_mean;
+    if let Some(v100) = vlm_score_100 {
+        final_score = det_mean * 0.55 + v100 * 0.45;
     }
     if !fail_codes.is_empty() {
         final_score = final_score.min(68.0);
@@ -1089,6 +1158,12 @@ pub fn evaluate_e2e_prove_bundle(
     }
     if failed_assets > 0 {
         fail_codes.push("ASSET.FAILED_LOAD".to_string());
+    }
+
+    if !crate::ui_kit::detect_procedural_ui_slop(&r.dir).is_empty()
+        && !fail_codes.iter().any(|c| c == "UI.PROCEDURAL_FALLBACK_SLOP")
+    {
+        fail_codes.push("UI.PROCEDURAL_FALLBACK_SLOP".to_string());
     }
 
     let passed = fail_codes.is_empty();
@@ -1419,6 +1494,7 @@ pub fn run_e2e_prove(shared: &Shared, r: &ProjectRef, body: &Value) -> Result<Va
     let preview_jpegs = emit_e2e_mobile_previews(r, &screenshot_sources, live_capture_png.as_deref());
     let mut report = evaluate_e2e_prove_bundle(r, &ui_craft, &world_craft, &pixel_audits, &journey);
 
+    let (world_refs_abs, ui_refs_abs) = collect_split_visual_references(r, body);
     let reference_abs = collect_visual_reference_paths(r, body);
     let visual_compare_required = body
         .get("visual_compare_required")
@@ -1427,6 +1503,10 @@ pub fn run_e2e_prove(shared: &Shared, r: &ProjectRef, body: &Value) -> Result<Va
     let allow_vision = body.get("vision").and_then(Value::as_bool).unwrap_or(visual_compare_required);
     let mut visual_compare_meta = json!({
         "visual_compare_required": visual_compare_required,
+        "world_reference_count": world_refs_abs.len(),
+        "ui_reference_count": ui_refs_abs.len(),
+        "world_reference_paths": world_refs_abs.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
+        "ui_reference_paths": ui_refs_abs.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
         "reference_paths": reference_abs.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
         "vlm_ran": false,
     });
@@ -1436,7 +1516,13 @@ pub fn run_e2e_prove(shared: &Shared, r: &ProjectRef, body: &Value) -> Result<Va
             .filter_map(|p| p.get("path").and_then(Value::as_str))
             .filter_map(|rel| safe_rel(&r.dir, rel).ok())
             .collect();
-        if let Some(vlm) = crate::teamwork::run_visual_critic(shared, r, &preview_abs, &reference_abs) {
+        if let Some(vlm) = crate::teamwork::run_visual_critic_split(
+            shared,
+            r,
+            &preview_abs,
+            &world_refs_abs,
+            &ui_refs_abs,
+        ) {
             if let Some(m) = visual_compare_meta.as_object_mut() {
                 m.insert("vlm_ran".to_string(), json!(true));
                 m.insert("vlm_passed".to_string(), vlm["passed"].clone());
@@ -1447,7 +1533,7 @@ pub fn run_e2e_prove(shared: &Shared, r: &ProjectRef, body: &Value) -> Result<Va
                 .unwrap_or_default();
             let vlm_passed = vlm.get("passed").and_then(Value::as_bool).unwrap_or(true);
             let vlm_s10 = vlm.get("score_10").and_then(Value::as_u64).unwrap_or(10);
-            if (!vlm_passed || vlm_s10 < 7) && !fail_codes_vec.iter().any(|c| c == "WORLD.VISUAL_COMPARE_FAILED") {
+            if (!vlm_passed || vlm_s10 < 8) && !fail_codes_vec.iter().any(|c| c == "WORLD.VISUAL_COMPARE_FAILED") {
                 fail_codes_vec.push("WORLD.VISUAL_COMPARE_FAILED".to_string());
             }
             if let Some(arr) = vlm.get("fail_codes").and_then(Value::as_array) {
@@ -1487,9 +1573,77 @@ pub fn run_e2e_prove(shared: &Shared, r: &ProjectRef, body: &Value) -> Result<Va
     Ok(report)
 }
 
-/// Collect target craft reference frames from `body.reference_paths` plus `.openro/visual_refs/`.
-pub fn collect_visual_reference_paths(r: &ProjectRef, body: &Value) -> Vec<PathBuf> {
-    let mut out = Vec::new();
+fn is_ref_image_file(p: &Path) -> bool {
+    p.is_file()
+        && matches!(
+            p.extension()
+                .and_then(|e| e.to_str())
+                .map(|s| s.to_ascii_lowercase())
+                .as_deref(),
+            Some("png" | "jpg" | "jpeg" | "webp")
+        )
+}
+
+fn push_unique_ref_dir(dir: &Path, dst: &mut Vec<PathBuf>, cap: usize) {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut entries: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| is_ref_image_file(p)).collect();
+    entries.sort();
+    for p in entries.into_iter().take(cap) {
+        if !dst.contains(&p) {
+            dst.push(p);
+        }
+    }
+}
+
+/// Collect separate World and UI craft references (`(world_refs, ui_refs)`) from
+/// `.openro/visual_refs/world/`, `.openro/visual_refs/ui/`, request arrays, and top-level `.openro/visual_refs/`.
+pub fn collect_split_visual_references(r: &ProjectRef, body: &Value) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let mut world_refs = Vec::new();
+    let mut ui_refs = Vec::new();
+
+    for (key, target) in [
+        ("world_reference_paths", &mut world_refs),
+        ("ui_reference_paths", &mut ui_refs),
+    ] {
+        if let Some(arr) = body.get(key).and_then(Value::as_array) {
+            for item in arr {
+                if let Some(p) = item.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                    let resolved = if Path::new(p).is_absolute() {
+                        Some(PathBuf::from(p))
+                    } else {
+                        safe_rel(&r.dir, p).ok()
+                    };
+                    if let Some(path) = resolved.filter(|x| is_ref_image_file(x)) {
+                        if !target.contains(&path) {
+                            target.push(path);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    push_unique_ref_dir(&r.dir.join(".openro/visual_refs/world"), &mut world_refs, 4);
+    push_unique_ref_dir(&r.dir.join(".openro/visual_refs/ui"), &mut ui_refs, 4);
+
+    let classify_as_ui = |p: &Path| -> bool {
+        let name = p
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        name.contains("ui")
+            || name.contains("hud")
+            || name.contains("shop")
+            || name.contains("modal")
+            || name.contains("menu")
+            || name.contains("screen")
+            || name.contains("inventory")
+            || name.contains("collection")
+    };
+
     if let Some(arr) = body.get("reference_paths").and_then(Value::as_array) {
         for item in arr {
             if let Some(p) = item.as_str().map(str::trim).filter(|s| !s.is_empty()) {
@@ -1498,34 +1652,45 @@ pub fn collect_visual_reference_paths(r: &ProjectRef, body: &Value) -> Vec<PathB
                 } else {
                     safe_rel(&r.dir, p).ok()
                 };
-                if let Some(path) = resolved.filter(|x| x.is_file()) {
-                    if !out.contains(&path) {
-                        out.push(path);
+                if let Some(path) = resolved.filter(|x| is_ref_image_file(x)) {
+                    let dst = if classify_as_ui(&path) {
+                        &mut ui_refs
+                    } else {
+                        &mut world_refs
+                    };
+                    if !dst.contains(&path) {
+                        dst.push(path);
                     }
                 }
             }
         }
     }
+
     for rel_dir in [".openro/visual_refs", ".openro/references"] {
-        let dir = r.dir.join(rel_dir);
-        if let Ok(rd) = std::fs::read_dir(&dir) {
-            let mut entries: Vec<PathBuf> = rd
-                .flatten()
-                .map(|e| e.path())
-                .filter(|p| {
-                    p.is_file()
-                        && matches!(
-                            p.extension().and_then(|e| e.to_str()).map(|s| s.to_ascii_lowercase()).as_deref(),
-                            Some("png" | "jpg" | "jpeg" | "webp")
-                        )
-                })
-                .collect();
-            entries.sort();
-            for p in entries.into_iter().take(4) {
-                if !out.contains(&p) {
-                    out.push(p);
-                }
+        let mut flat = Vec::new();
+        push_unique_ref_dir(&r.dir.join(rel_dir), &mut flat, 6);
+        for p in flat {
+            let dst = if classify_as_ui(&p) {
+                &mut ui_refs
+            } else {
+                &mut world_refs
+            };
+            if !dst.contains(&p) {
+                dst.push(p);
             }
+        }
+    }
+
+    (world_refs, ui_refs)
+}
+
+/// Collect target craft reference frames from `body.reference_paths` plus `.openro/visual_refs/`.
+pub fn collect_visual_reference_paths(r: &ProjectRef, body: &Value) -> Vec<PathBuf> {
+    let (world_refs, ui_refs) = collect_split_visual_references(r, body);
+    let mut out = Vec::new();
+    for p in world_refs.into_iter().chain(ui_refs.into_iter()) {
+        if !out.contains(&p) {
+            out.push(p);
         }
     }
     out

@@ -924,6 +924,20 @@ pub fn audit(project_dir: &Path, dna: &TasteDna) -> AuditReport {
     // --- v1.47 UI token consistency + signature moves ----------------------
     v147_ui_consistency_rules(&mut report, &file_texts, dna);
 
+    // --- v2.2.0 Block procedural UI fallback slop -------------------------
+    for hit in crate::ui_kit::detect_procedural_ui_slop(project_dir) {
+        report.findings.push(Finding {
+            rule_id: "UI.PROCEDURAL_FALLBACK_SLOP".to_string(),
+            severity: Severity::Block,
+            file: "art/ui/slices.json".to_string(),
+            line: 1,
+            element: hit,
+            measured: "procedural or rust_fallback placeholder UI sprites detected".to_string(),
+            expected: "blender_studio_3d, per_icon AI, or real AI sheet PNGs".to_string(),
+            fix_hint: "Regenerate UI icons via ui_kit_generate {\"provider\":\"blender_studio_3d\"} or mode=\"per_icon\" without procedural_fallback.".to_string(),
+        });
+    }
+
     // --- 3D asset rules -----------------------------------------------------
     for (file, m) in crate::mesh_audit::audit_project_meshes(project_dir) {
         let name = m.get("file").and_then(Value::as_str).unwrap_or("?").to_string();
@@ -1109,9 +1123,10 @@ fn line_of(text: &str, needles: &[&str]) -> usize {
 }
 
 /// Signature moves that are defined in the shared UiKit by convention.
-fn signature_moves(text: &str, expected_face: &str) -> Vec<&'static str> {
+fn signature_moves(text: &str, dna: &TasteDna, expected_face: &str) -> Vec<&'static str> {
     let mut missing = Vec::new();
     let lines: Vec<&str> = text.lines().collect();
+    let is_chunky_comic = dna.typography.outline_px >= 2.5 || dna.button_geometry.stroke_px >= 3.5;
     let has_stroke_px = |needles: &[&str], px: &str| -> bool {
         let mentions_px = |text: &str| {
             text.lines().any(|l| {
@@ -1133,24 +1148,39 @@ fn signature_moves(text: &str, expected_face: &str) -> Vec<&'static str> {
         }
         false
     };
-    // Canonical DNA: 3px text outline, 4px button stroke.
-    if !has_stroke_px(&["addtextstroke", "textstroke", "contextual"], "3") {
-        missing.push("label_stroke_3px");
-    }
-    if !has_stroke_px(&["addstroke", "border"], "4") {
-        missing.push("button_stroke_4px");
-    }
-    let has_depth_plate = lines.iter().any(|line| {
-        let low = line.to_ascii_lowercase();
-        low.contains("depth")
-            && (low.contains("plate") || low.contains("backgroundcolor3") || low.contains("adddepthplate"))
-    });
-    if !has_depth_plate {
-        missing.push("depth_plate");
-    }
-    let faces: Vec<String> = lines.iter().filter_map(|l| font_name_in_line(l)).collect();
-    if faces.is_empty() || faces.iter().any(|f| f != expected_face) {
-        missing.push("single_font_face");
+
+    if is_chunky_comic {
+        // Chunky cel-comic archetype: 3px text outline, 4px button stroke, black depth plate, single font face.
+        if !has_stroke_px(&["addtextstroke", "textstroke", "contextual"], "3") {
+            missing.push("label_stroke_3px");
+        }
+        if !has_stroke_px(&["addstroke", "border"], "4") {
+            missing.push("button_stroke_4px");
+        }
+        let has_depth_plate = lines.iter().any(|line| {
+            let low = line.to_ascii_lowercase();
+            low.contains("depth")
+                && (low.contains("plate") || low.contains("backgroundcolor3") || low.contains("adddepthplate"))
+        });
+        if !has_depth_plate {
+            missing.push("depth_plate");
+        }
+        let faces: Vec<String> = lines.iter().filter_map(|l| font_name_in_line(l)).collect();
+        if faces.is_empty() || faces.iter().any(|f| f != expected_face) {
+            missing.push("single_font_face");
+        }
+    } else {
+        // Sleek anime obsidian glass archetype: 1-1.5px hairline UIStroke, UIGradient, UICorner, paired typography.
+        let low_all = text.to_ascii_lowercase();
+        if !low_all.contains("uistroke") {
+            missing.push("hairline_stroke");
+        }
+        if !low_all.contains("uigradient") {
+            missing.push("glass_gradient");
+        }
+        if !low_all.contains("uicorner") {
+            missing.push("corner_radius");
+        }
     }
     missing
 }
@@ -1160,7 +1190,10 @@ fn signature_line(text: &str, move_name: &str) -> usize {
         "label_stroke_3px" => line_of(text, &["addtextstroke", "contextual", "textstroke"]),
         "button_stroke_4px" => line_of(text, &["addstroke", "uistroke", "border"]),
         "depth_plate" => line_of(text, &["depth", "plate"]),
-        _ => line_of(text, &["enum.font."]),
+        "hairline_stroke" => line_of(text, &["uistroke", "thickness"]),
+        "glass_gradient" => line_of(text, &["uigradient"]),
+        "corner_radius" => line_of(text, &["uicorner"]),
+        _ => line_of(text, &["enum.font.", "font.fromname", "font.new"]),
     }
 }
 
@@ -1170,6 +1203,16 @@ fn v147_ui_consistency_rules(report: &mut AuditReport, file_texts: &BTreeMap<Str
     } else {
         dna.typography.display_font.as_str()
     };
+    let is_chunky_comic = dna.typography.outline_px >= 2.5 || dna.button_geometry.stroke_px >= 3.5;
+    let allowed_faces: Vec<String> = [
+        dna.typography.display_font.trim(),
+        dna.typography.body_font.trim(),
+        "RobotoMono",
+    ]
+    .into_iter()
+    .filter(|f| !f.is_empty())
+    .map(String::from)
+    .collect();
 
     for (rel, text) in file_texts {
         if !is_client_luau(rel) || is_token_table_file(rel) {
@@ -1205,7 +1248,12 @@ fn v147_ui_consistency_rules(report: &mut AuditReport, file_texts: &BTreeMap<Str
                 });
             }
             if let Some(font) = font_name_in_line(line) {
-                if font != expected_face {
+                let font_ok = if is_chunky_comic {
+                    font == expected_face
+                } else {
+                    font == expected_face || allowed_faces.iter().any(|f| f == &font)
+                };
+                if !font_ok {
                     report.findings.push(Finding {
                         rule_id: RULE_TOKENIZED.to_string(),
                         severity: Severity::Block,
@@ -1213,8 +1261,12 @@ fn v147_ui_consistency_rules(report: &mut AuditReport, file_texts: &BTreeMap<Str
                         line: idx + 1,
                         element: font.clone(),
                         measured: format!("font face '{font}' bypasses the canonical face '{expected_face}'"),
-                        expected: format!("single project face '{expected_face}'"),
-                        fix_hint: "Use the shared UiKit text helper (one face for display and body).".to_string(),
+                        expected: if is_chunky_comic {
+                            format!("single project face '{expected_face}'")
+                        } else {
+                            format!("paired DNA fonts ({})", allowed_faces.join(", "))
+                        },
+                        fix_hint: "Use the shared UiKit text helper with Taste DNA paired fonts.".to_string(),
                     });
                 }
             }
@@ -1224,11 +1276,12 @@ fn v147_ui_consistency_rules(report: &mut AuditReport, file_texts: &BTreeMap<Str
     // Shared UiKit signature moves: defined once in the factory, not per screen.
     let mut uikit: Option<(&String, &String)> = None;
     for (rel, text) in file_texts {
-        if !is_client_luau(rel) {
+        let r = rel.replace('\\', "/");
+        if !(is_client_luau(rel) || (r.starts_with("src/shared/") && (r.ends_with(".luau") || r.ends_with(".lua")))) {
             continue;
         }
         let name = rel.rsplit('/').next().unwrap_or(rel).to_ascii_lowercase();
-        if name == "uikit.luau" || text.contains("function UiKit.") {
+        if name == "uikit.luau" || name == "animeuikit.luau" || text.contains("function UiKit.") || text.contains("function AnimeUiKit.") {
             uikit = Some((rel, text));
             break;
         }
@@ -1240,7 +1293,7 @@ fn v147_ui_consistency_rules(report: &mut AuditReport, file_texts: &BTreeMap<Str
     };
     match uikit {
         Some((rel, text)) if !signature_exempt(text) => {
-            for move_name in signature_moves(text, expected_face) {
+            for move_name in signature_moves(text, dna, expected_face) {
                 report.findings.push(Finding {
                     rule_id: RULE_SIGNATURE.to_string(),
                     severity: Severity::Block,
@@ -1248,7 +1301,11 @@ fn v147_ui_consistency_rules(report: &mut AuditReport, file_texts: &BTreeMap<Str
                     line: signature_line(text, move_name),
                     element: move_name.to_string(),
                     measured: format!("UiKit is missing the {move_name} signature move"),
-                    expected: "3px label stroke, 4px button stroke, black depth plate, one FredokaOne face".to_string(),
+                    expected: if is_chunky_comic {
+                        "3px label stroke, 4px button stroke, black depth plate, one FredokaOne face".to_string()
+                    } else {
+                        "1.5px hairline UIStroke, UIGradient, UICorner, paired typography".to_string()
+                    },
                     fix_hint: format!("Implement {move_name} inside UiKit so every composed screen inherits it."),
                 });
             }
@@ -1432,6 +1489,7 @@ pub fn rule_ids() -> BTreeSet<String> {
         "MOD.RESOLUTION",
         "UI.TOKENIZED",
         "UI.SIGNATURE",
+        "UI.PROCEDURAL_FALLBACK_SLOP",
     ]
     .iter()
     .map(|s| s.to_string())
@@ -1644,7 +1702,6 @@ t:Play()
 
     #[test]
     fn v151_server_service_is_not_a_motion_target_but_ui_file_still_is() {
-        use std::path::PathBuf;
         let scratch = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .unwrap_or_else(|| Path::new("."));
