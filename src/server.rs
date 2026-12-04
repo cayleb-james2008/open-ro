@@ -6488,6 +6488,7 @@ fn status_line_for_code(code: u16) -> &'static str {
         404 => "404 Not Found",
         405 => "405 Method Not Allowed",
         409 => "409 Conflict",
+        422 => "422 Unprocessable Entity",
         423 => "423 Locked",
         429 => "429 Too Many Requests",
         502 => "502 Bad Gateway",

@@ -682,7 +682,15 @@ local ok, res = pcall(function()
 	if not player then
 		return { ok = false, error = "Players.LocalPlayer is nil; live Play Solo required" }
 	end
-	local char = player.Character or player.CharacterAdded:Wait()
+	local char = player.Character
+	local deadline = time() + 5
+	while not char and time() < deadline do
+		task.wait(0.1)
+		char = player.Character
+	end
+	if not char then
+		return { ok = false, error = "Character did not spawn within 5 seconds; this journey requires a playable character" }
+	end
 	local hum = char:FindFirstChildOfClass("Humanoid")
 	local hrp = char:FindFirstChild("HumanoidRootPart")
 	local pgui = player:WaitForChild("PlayerGui", 5)
@@ -1386,6 +1394,13 @@ fn save_e2e_reports(r: &ProjectRef, report: &mut Value) -> Result<(), (u16, Stri
 
 /// Live fail-closed E2E Game Proof orchestrator (`POST /api/projects/{id}/e2e-prove`).
 pub fn run_e2e_prove(shared: &Shared, r: &ProjectRef, body: &Value) -> Result<Value, (u16, String)> {
+    let manifest = crate::projects::manifest(&r.dir).map_err(|error| (400, error))?;
+    if manifest["pure_2d"].as_bool() == Some(true) {
+        return Err((
+            422,
+            "e2e_prove_game requires a 3D world and playable character. For a pure_2d project, use project_playtest in Studio Play Solo with explicit GUI actions, gameplay state checks, and screenshots.".to_string(),
+        ));
+    }
     let settle_ms = body
         .get("settle_ms")
         .and_then(Value::as_u64)
