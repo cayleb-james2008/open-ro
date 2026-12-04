@@ -15,16 +15,19 @@ Use this skill by default whenever building anime card games, anime simulator ic
 2. **Direct Style Transfer — Zero Generic AI Style Buzzwords**
    - Pass `--mode edit --ref-image <ref_path> --character-art` and explicitly instruct the generator to **copy the exact brushwork, linework, palette, lighting, and simplified atmosphere directly from the attached reference**.
    - NEVER inject generic style buzzwords (`"gouache"`, `"impasto"`, `"chiaroscuro"`, `"cel shaded generic"`) that fight or wash out the reference's real style.
-3. **Mandatory Camera Angle Diversity**
+3. **Original IP Fail-Closed (Owner Decision):**
+   - `scripts/anime_art_forge.py` rejects objectively third-party franchise/character names and unmistakable derivative epithets in `--subject`, `--camera-angle`, `--ref-image` paths, and generated prompts; generic fantasy words are allowed.
+   - Every generated prompt carries an explicit `100% original character ... zero resemblance to any third-party franchise character, signature weapon, costume, or logo` clause plus neutral camera language and zero baked text/borders. Card and poster kinds must pass an explicit `--camera-angle`; the default framing is rejected for roster diversity.
+4. **Mandatory Camera Angle Diversity**
    - Explicitly assign varied camera framing across character cards (`over-the-shoulder`, `top-down`, `side profile`, `Dutch-angle zoom`, `overhead diorama`, `close-up`, `low three-quarter`, etc.) — NEVER leave cards defaulting to identical upward low-angle shots.
-4. **Strict 1-Poster-Per-Asset Store Thumbnails**
+5. **Strict 1-Poster-Per-Asset Store Thumbnails**
    - For Roblox store icons and thumbnails (`assets/store/*.png`), pass the layout poster ref AND canonical `r6_base_mannequin_ref.png` via repeatable `--ref-image`, enforcing **ONE movie-poster layout per generated image** with R6 blocky character proportions.
-5. **Chained `3 × (2x2)` 12-Frame @ `24 FPS` (`0.50s`) Stop-Motion & Zero-Slowdown Combat**
+6. **Chained `3 × (2x2)` 12-Frame @ `24 FPS` (`0.50s`) Stop-Motion & Zero-Slowdown Combat**
    - Generate 12-frame impact cinematics and `#00FF00` chroma-keyed transparent Stand Attacks using 3 sequential `2x2` sheets (`Sheet 1 -> ref 2 into Sheet 2 -> ref 2 into Sheet 3`) via `scripts/anime_art_forge.py --kind chained-12f-stand` / `chained-12f-cinematic`.
    - Slice all 12 frames (`f1..f12`) with edge-flood `#00FF00` removal + clean RGB alpha-bleed defringe, inspect contact sheets via `read_file`, and drive them through `StandAttackPlayerKit.luau` (3-slot concurrent non-blocking pool at `24 FPS`) with `FX: FULL | FAST | OFF` auto-switching to `FAST` during `autoRematch` or `>=2x` speed so AFK farming sees `0.00ms` slowdown.
-6. **Anatomy, Canonical Weapons & Roblox Moderation QA Gate**
+7. **Anatomy, Canonical Weapons & Roblox Moderation QA Gate**
    - Visually inspect every single card, poster, and animation contact sheet (`read_file`) before staging: strictly **2 arms / 2 hands** per character (no extra limbs), exact canonical weapons, zero `"Rune"` terminology (`#155`), mature shonen action (`zero graphic gore/entrails/skulls`, while permitting restrained crimson/petal energy so art never turns cartoonishly pastel).
-7. **Close Tabs By Default (`NEVER --keep-tab`)**
+8. **Close Tabs By Default (`NEVER --keep-tab`)**
    - NEVER pass `--keep-tab` to `chatgpt-imagegen` or leave automation tabs open on `127.0.0.1:9222`; preserve pre-existing user tabs and close any automation tab immediately after generation.
 
 ## Default OpenRO Templates & CLI Tooling

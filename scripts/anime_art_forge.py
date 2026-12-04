@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -29,10 +30,125 @@ FORBIDDEN_STYLE_BUZZWORDS = (
     "ai art",
 )
 FORBIDDEN_GORE_TERMS = ("graphic gore", "severed", "decapitat", "entrails")
+FORBIDDEN_MODERATION_TERMS = (
+    "skull",
+    "cigarette",
+    "tobacco",
+    "profanity",
+    "blood",
+    "bleeding",
+    "gore",
+)
+FORBIDDEN_BAKED_TERMS = (
+    "baked text",
+    "watermark",
+    "logo",
+    "card border",
+    "baked frame",
+    "poster border",
+)
 BAD_REF_MARKERS = ("youtube", "yt_", "midjourney", "civitai", "ai_slop")
+DEFAULT_CAMERA_ANGLE = "three-quarter over-the-shoulder medium close-up"
+
+# Objective third-party IP only (franchise character names, franchise titles, and
+# unmistakable signature epithets). Generic fantasy words are deliberately absent.
+THIRD_PARTY_IP_NAMES = (
+    "Sukuna",
+    "Satoru Gojo",
+    "Gojo Satoru",
+    "Gojo",
+    "Toji Fushiguro",
+    "Toji",
+    "Choso",
+    "Mahoraga",
+    "Yuji Itadori",
+    "Megumi Fushiguro",
+    "Nobara Kugisaki",
+    "Maki Zenin",
+    "Hakari Kinji",
+    "Son Goku",
+    "Goku",
+    "Vegeta",
+    "Naruto Uzumaki",
+    "Sasuke Uchiha",
+    "Kakashi Hatake",
+    "Monkey D. Luffy",
+    "Luffy",
+    "Roronoa Zoro",
+    "Zoro",
+    "Sanji",
+    "Tanjiro Kamado",
+    "Nezuko Kamado",
+    "Ichigo Kurosaki",
+    "Kenpachi Zaraki",
+    "Jotaro Kujo",
+    "Dio Brando",
+    "Eren Yeager",
+    "Mikasa Ackerman",
+    "Frieren",
+    "Jinwoo Sung",
+    "Sung Jin-Woo",
+    "Igris",
+    "Pikachu",
+    "Jujutsu Kaisen",
+    "Demon Slayer",
+    "One Piece",
+    "Dragon Ball",
+    "Attack on Titan",
+    "Solo Leveling",
+    "Genshin Impact",
+    "Six Eyes",
+    "King of Curses",
+    "Inverted Spear of Heaven",
+    "Split-Soul Katana",
+    "Shadow Monarch",
+    "Joyful Sun Emperor",
+    "Hollow Purple",
+    "Black Flash",
+    "Rasengan",
+    "Sharingan",
+    "Gear Fifth",
+    "Bankai",
+)
+
+ORIGINAL_CHARACTER_CLAUSE = (
+    "100% original character design with zero resemblance to any third-party franchise "
+    "character, signature weapon, costume, or logo; original silhouette, palette, and lore."
+)
 
 
-def validate_inputs(kind: str, subject: str, refs: list[str], allow_missing_refs: bool) -> None:
+def _normalize(text: str) -> str:
+    return " ".join(re.findall(r"[a-z0-9]+", text.lower()))
+
+
+def find_third_party_ip(text: str) -> list[str]:
+    """Return objective third-party IP names/aliases present in a prompt or path."""
+    norm = _normalize(text)
+    hits: list[str] = []
+    for name in THIRD_PARTY_IP_NAMES:
+        needle = _normalize(name)
+        if re.search(rf"(?<![a-z0-9]){re.escape(needle)}(?![a-z0-9])", norm):
+            hits.append(name)
+    return hits
+
+
+def validate_original_ip(*texts: str) -> None:
+    for text in texts:
+        hits = find_third_party_ip(text)
+        if hits:
+            raise ValueError(
+                f"Third-party IP name/alias {hits} is forbidden; emit an original character "
+                "with zero franchise resemblance."
+            )
+
+
+def validate_inputs(
+    kind: str,
+    subject: str,
+    refs: list[str],
+    allow_missing_refs: bool,
+    camera_angle: str | None = None,
+) -> None:
     if not refs:
         raise ValueError("Direct style transfer requires >= 1 --ref-image path.")
     for r in refs:
@@ -48,21 +164,34 @@ def validate_inputs(kind: str, subject: str, refs: list[str], allow_missing_refs
             raise ValueError(
                 f"Generic style buzzword '{buzz}' forbidden — copy style directly from --ref-image."
             )
-    for gore in FORBIDDEN_GORE_TERMS:
+    for gore in FORBIDDEN_GORE_TERMS + FORBIDDEN_MODERATION_TERMS:
         if gore in low:
-            raise ValueError(f"Forbidden gore term '{gore}' violates Roblox moderation safety.")
+            raise ValueError(f"Forbidden gore/moderation term '{gore}' violates Roblox safety.")
+    for baked in FORBIDDEN_BAKED_TERMS:
+        if baked in low:
+            raise ValueError(
+                f"Forbidden baked UI term '{baked}' — Roblox UI draws text, logos and borders natively."
+            )
+    if kind in ("card", "store-poster") and camera_angle == DEFAULT_CAMERA_ANGLE:
+        raise ValueError(
+            "Camera-angle diversity requires an explicit --camera-angle per card/poster "
+            "(never reuse the default framing across a roster)."
+        )
+    validate_original_ip(subject, camera_angle or "", *refs)
     if "rune" in low.split():
         raise ValueError("Forbidden term 'Rune' (#155); use Arcane/Spirit/Sigil instead.")
     if kind == "store-poster" and ("collage" in low or "split grid" in low):
         raise ValueError("Store thumbnails must be strictly 1 poster layout per image.")
 
 
-def build_prompt(kind: str, subject: str, camera_angle: str, sheet_idx: int = 1) -> str:
+def _build_prompt_base(kind: str, subject: str, camera_angle: str, sheet_idx: int = 1) -> str:
     if kind == "store-poster":
         return (
-            f"Copy the exact movie poster composition, color blocking, typography silhouette, and blocky Roblox R6 character styling "
+            f"Copy the exact movie poster composition, color blocking, and title-area negative space "
             f"from the attached refs. Generate ONE single cohesive movie poster only. Camera: {camera_angle}. "
-            f"Strictly 2 arms and 2 hands total, canonical weapon, mature shonen energy without gore. Subject: {subject}"
+            f"Strictly 2 arms and 2 hands total, canonical weapon, mature shonen energy without gore. "
+            f"Zero text, zero baked text, zero logos, zero watermarks, zero card borders, zero baked frames "
+            f"(Roblox UI draws typography and frames natively). Subject: {subject}"
         )
     if kind == "card-border":
         return (
@@ -90,7 +219,8 @@ def build_prompt(kind: str, subject: str, camera_angle: str, sheet_idx: int = 1)
         )
         return (
             f"Copy the exact art style, linework, palette, and character likeness from ref 1, {chain_clause} for {f_range} "
-            f"ordered TL->TR->BL->BR. Scene: {bg_clause}, camera: {camera_angle}. "
+            f"ordered TL->TR->BL->BR. This is 1 of 3 chained 2x2 sheets = 12 frames total at 24 FPS (0.50s playback). "
+            f"Scene: {bg_clause}, camera: {camera_angle}. "
             f"Constraints: strictly 2 arms and 2 hands total per character in every panel (never 3 arms), canonical weapon silhouette, "
             f"zero text, zero numbers, zero graphic gore or skulls. Subject: {subject}"
         )
@@ -99,6 +229,39 @@ def build_prompt(kind: str, subject: str, camera_angle: str, sheet_idx: int = 1)
         f"Camera angle: {camera_angle}. Strictly 2 arms and 2 hands total, canonical weapon silhouette, "
         f"mature shonen tone without graphic gore, zero text, zero borders, zero watermarks. Subject: {subject}"
     )
+
+
+def build_prompt(kind: str, subject: str, camera_angle: str, sheet_idx: int = 1) -> str:
+    """Prompt with the original-IP no-resemblance clause appended to every kind."""
+    base = _build_prompt_base(kind, subject, camera_angle, sheet_idx=sheet_idx)
+    return f"{base} {ORIGINAL_CHARACTER_CLAUSE}"
+
+
+def validate_generated_prompt(kind: str, prompt: str) -> None:
+    """Fail closed if a generated prompt lost a craft lesson from the game notes."""
+    low = prompt.lower()
+    if kind == "store-poster":
+        required = (
+            "one single cohesive movie poster",
+            "zero baked text",
+            "zero logos",
+            "zero card borders",
+            "2 arms and 2 hands",
+        )
+    elif kind == "card":
+        required = ("zero text", "zero borders", "zero watermarks", "2 arms and 2 hands")
+    elif kind in ("chained-12f-cinematic", "chained-12f-stand"):
+        required = ("2x2", "12 frames total at 24 fps", "zero text", "2 arms and 2 hands")
+    elif kind == "card-border":
+        required = ("#00ff00", "zero text")
+    else:  # icon-sheet
+        required = ("#00ff00", "zero grid lines", "zero text")
+    missing = [token for token in required if token not in low]
+    if missing:
+        raise ValueError(f"Forge prompt lost required craft constraints: {missing}")
+    if "zero resemblance to any third-party franchise" not in low:
+        raise ValueError("Forge prompt must demand an original character with zero IP resemblance")
+    validate_original_ip(prompt)
 
 
 IMAGEGEN_ENV_VAR = "CHATGPT_IMAGEGEN"
@@ -188,7 +351,11 @@ def main() -> int:
         ],
     )
     parser.add_argument("--ref-image", action="append", default=[], dest="ref_images")
-    parser.add_argument("--camera-angle", default="three-quarter over-the-shoulder medium close-up")
+    parser.add_argument(
+        "--camera-angle",
+        default=DEFAULT_CAMERA_ANGLE,
+        help="Distinct framing per card/poster; the default is rejected for card and poster kinds",
+    )
     parser.add_argument("--subject", required=True)
     parser.add_argument("--sheet-index", type=int, default=1, choices=[1, 2, 3])
     parser.add_argument("--out", required=True)
@@ -198,8 +365,15 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
-        validate_inputs(args.kind, args.subject, args.ref_images, allow_missing_refs=args.dry_run)
+        validate_inputs(
+            args.kind,
+            args.subject,
+            args.ref_images,
+            allow_missing_refs=args.dry_run,
+            camera_angle=args.camera_angle,
+        )
         prompt = build_prompt(args.kind, args.subject, args.camera_angle, sheet_idx=args.sheet_index)
+        validate_generated_prompt(args.kind, prompt)
         cmd = build_imagegen_cmd(
             prompt, args.ref_images, args.out, character_art=not args.no_character_art
         )

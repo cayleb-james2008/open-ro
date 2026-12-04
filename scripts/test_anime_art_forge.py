@@ -154,6 +154,8 @@ def test_cli_fails_closed_end_to_end(tmp_path: Path) -> None:
             "card",
             "--ref-image",
             "refs/card_ref.jpg",
+            "--camera-angle",
+            "low three-quarter portrait",
             "--subject",
             "katana duel on a shrine rooftop",
             "--out",
@@ -186,6 +188,106 @@ def test_skill_doc_flags_still_match_the_cli(tmp_path: Path) -> None:
         assert kind in skill, f"{kind} missing from SKILL.md"
 
 
+def test_third_party_ip_names_and_aliases_fail_closed(tmp_path: Path) -> None:
+    for subject in [
+        "Sukuna slash on a rooftop",
+        "a Goku cameo",
+        "Six Eyes Sorcerer card",
+        "Jujutsu Kaisen poster",
+        "Roronoa Zoro duel",
+        "Shadow Monarch portrait",
+    ]:
+        try:
+            forge.validate_inputs(
+                "card", subject, ["refs/original_ref.jpg"], True, "low three-quarter"
+            )
+        except ValueError as err:
+            assert "Third-party IP" in str(err), str(err)
+        else:
+            raise AssertionError(f"third-party IP subject must fail closed: {subject}")
+
+
+def test_generic_fantasy_names_are_allowed(tmp_path: Path) -> None:
+    for subject in [
+        "Astral Blade Empress",
+        "Storm Herald",
+        "Velvet Bell Warden",
+        "Cinder Sail Navigator",
+    ]:
+        forge.validate_inputs(
+            "card", subject, ["refs/original_ref.jpg"], True, "low three-quarter"
+        )
+
+
+def test_prompts_demand_original_no_resemblance_and_neutral_camera(tmp_path: Path) -> None:
+    for kind in KINDS:
+        prompt = forge.build_prompt(kind, "Astral Blade Empress", "top-down", sheet_idx=2)
+        low = prompt.lower()
+        assert "100% original character design" in low, kind
+        assert "zero resemblance to any third-party franchise" in low, kind
+        assert "zero text" in low, kind
+        if kind in ("card", "store-poster", "chained-12f-cinematic", "chained-12f-stand"):
+            assert "camera" in low, kind
+        forge.validate_generated_prompt(kind, prompt)
+        assert forge.find_third_party_ip(prompt) == []
+
+
+def test_camera_angle_must_be_explicit_and_honored(tmp_path: Path) -> None:
+    try:
+        forge.validate_inputs(
+            "card", "Original hero", ["refs/original_ref.jpg"], True, forge.DEFAULT_CAMERA_ANGLE
+        )
+    except ValueError as err:
+        assert "Camera-angle diversity" in str(err), str(err)
+    else:
+        raise AssertionError("default camera angle must be rejected for card kinds")
+    top = forge.build_prompt("card", "Original hero", "top-down diorama")
+    side = forge.build_prompt("card", "Original hero", "side profile")
+    assert top != side and "top-down diorama" in top and "side profile" in side
+
+
+def test_chained_sheet_reference_carryover_and_frame_ranges(tmp_path: Path) -> None:
+    p1 = forge.build_prompt("chained-12f-stand", "Original slash", "side lunge", 1)
+    p2 = forge.build_prompt("chained-12f-stand", "Original slash", "side lunge", 2)
+    p3 = forge.build_prompt("chained-12f-stand", "Original slash", "side lunge", 3)
+    assert "Frames 1, 2, 3, 4" in p1 and "ref 2" not in p1.lower()
+    assert "Frames 5, 6, 7, 8" in p2 and "ref 2" in p2.lower()
+    assert "Frames 9, 10, 11, 12" in p3 and "ref 2" in p3.lower()
+    for p in (p1, p2, p3):
+        assert "12 frames total at 24 FPS" in p
+        assert "2x2" in p
+
+
+def test_cli_dry_run_rejects_third_party_ip(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir(parents=True, exist_ok=True)
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(MODULE_PATH),
+            "--kind",
+            "card",
+            "--ref-image",
+            "refs/original_ref.jpg",
+            "--camera-angle",
+            "low three-quarter",
+            "--subject",
+            "Sukuna portrait",
+            "--out",
+            str(tmp_path / "out.png"),
+            "--dry-run",
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        env={"PATH": "", "HOME": str(home)},
+    )
+    assert proc.returncode != 0, proc.stdout
+    payload = json.loads(proc.stderr)
+    assert payload["ok"] is False
+    assert "Third-party IP" in payload["error"], payload
+
+
 TESTS = [
     test_env_var_wins,
     test_path_wins_over_home_fallback,
@@ -195,6 +297,12 @@ TESTS = [
     test_command_uses_resolved_executable_and_never_keeps_tab,
     test_cli_fails_closed_end_to_end,
     test_skill_doc_flags_still_match_the_cli,
+    test_third_party_ip_names_and_aliases_fail_closed,
+    test_generic_fantasy_names_are_allowed,
+    test_prompts_demand_original_no_resemblance_and_neutral_camera,
+    test_camera_angle_must_be_explicit_and_honored,
+    test_chained_sheet_reference_carryover_and_frame_ranges,
+    test_cli_dry_run_rejects_third_party_ip,
 ]
 
 
