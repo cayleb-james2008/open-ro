@@ -23,6 +23,7 @@ pub mod image_ops;
 pub mod library;
 pub mod liveops;
 pub mod luau_check;
+pub mod lesson_sample;
 pub mod market_taste;
 pub mod mcp;
 pub mod mesh;

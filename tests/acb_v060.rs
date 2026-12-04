@@ -57,14 +57,14 @@ fn fresh_temp_dir(tag: &str) -> PathBuf {
 }
 
 #[test]
-fn all_28_systems_registered_and_6_card_battler_systems_pass_static_prover_with_zero_warnings() {
+fn all_30_systems_registered_and_6_card_battler_systems_pass_static_prover_with_zero_warnings() {
     let reg = skills::registry();
-    assert_eq!(reg.len(), 28);
+    assert_eq!(reg.len(), 30);
 
     // Every single catalog entry must have zero user-facing "Rune" wording
     let catalog = skills::catalog_json();
     let arr = catalog.as_array().unwrap();
-    assert_eq!(arr.len(), 28);
+    assert_eq!(arr.len(), 30);
     for entry in arr {
         let s = entry.to_string().to_ascii_lowercase();
         assert!(

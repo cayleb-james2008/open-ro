@@ -40,6 +40,8 @@ const CARD_BATTLE_ARENA_RN: &str = include_str!("card_battle_arena.rn");
 const TOWER_PROGRESSION_RN: &str = include_str!("tower_progression.rn");
 const POTIONS_WEATHER_RN: &str = include_str!("potions_weather.rn");
 const CARD_GALLERY_WORLD_RN: &str = include_str!("card_gallery_world.rn");
+const CRAFT_UI_BUNDLE_RN: &str = include_str!("craft_ui_bundle.rn");
+const ASSET_IDS_BUNDLE_RN: &str = include_str!("asset_ids_bundle.rn");
 
 #[derive(Clone, Copy)]
 pub struct SkillDef {
@@ -376,6 +378,28 @@ const REGISTRY: &[SkillDef] = &[
             source: CARD_GALLERY_WORLD_RN,
             entry: "generate_card_gallery_world",
         },
+        SkillDef {
+            name: "craft_ui_bundle",
+            title: "Craft Lesson HUD Bundle",
+            category: "UI",
+            description: "a LessonHud LocalScript (StarterPlayerScripts): dual ScreenGui split (static HUD + transient cut-in overlay), no persistent CanvasGroup and no weak-key theme cache, an AutomaticSize.X clipping guard, and a 3-slot non-blocking 24 FPS 12-frame stand-attack/cinematic player with FX FULL/FAST/OFF",
+            params: "{\"title\": string, \"currency\": string}",
+            default_path: "StarterPlayerScripts.LessonHud",
+            default_args: "{\"title\": \"Anime RNG Card Battler\", \"currency\": \"Coins\"}",
+            source: CRAFT_UI_BUNDLE_RN,
+            entry: "generate_craft_ui_bundle",
+        },
+        SkillDef {
+            name: "asset_ids_bundle",
+            title: "Non-Zero Asset Bindings",
+            category: "Assets",
+            description: "an AssetIds ModuleScript (ReplicatedStorage.Shared): non-zero rbxasset://openro-assets bindings and 9-slice chrome rows matching the real files in assets/, so the shipped manifest never has asset_count 0",
+            params: "{\"prefix\": string, \"count\": int}",
+            default_path: "ReplicatedStorage.Shared.AssetIds",
+            default_args: "{\"prefix\": \"lesson-card-\", \"count\": 8}",
+            source: ASSET_IDS_BUNDLE_RN,
+            entry: "generate_asset_ids_bundle",
+        },
 ];
 
 /// Find a registered game system definition by name.
@@ -383,7 +407,7 @@ pub fn find(name: &str) -> Option<SkillDef> {
     REGISTRY.iter().copied().find(|d| d.name == name)
 }
 
-/// JSON catalog of all 28 registered game systems for HTTP endpoints and UI Blueprint Library browsing.
+/// JSON catalog of all 30 registered game systems for HTTP endpoints and UI Blueprint Library browsing.
 pub fn catalog_json() -> Value {
     let items: Vec<Value> = REGISTRY
         .iter()
@@ -799,6 +823,19 @@ pub fn generate(skill: &str, args: &Value) -> Result<String, String> {
                     create_structures,
                 ),
             )
+        }
+        "craft_ui_bundle" => {
+            let title = arg_string(args, "title", "Anime RNG Card Battler")?;
+            let currency = arg_string(args, "currency", "Coins")?;
+            run_skill(def.source, def.entry, (title, currency))
+        }
+        "asset_ids_bundle" => {
+            let prefix = arg_string(args, "prefix", "lesson-card-")?;
+            if prefix.is_empty() || prefix.contains('/') || prefix.contains('\\') {
+                return Err("skill arg 'prefix' must be a plain filename prefix".into());
+            }
+            let count = arg_i64_range(args, "count", 8, 1, 64)?;
+            run_skill(def.source, def.entry, (prefix, count))
         }
         _ => unreachable!("registry and dispatch are kept in step"),
     }
