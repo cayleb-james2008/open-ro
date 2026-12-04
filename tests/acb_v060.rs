@@ -16,7 +16,7 @@ use openro_rs::luau_check::{analyze_place, analyze_script};
 use openro_rs::place::{LocalPlace, Place};
 use openro_rs::{ideas, skills};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::PathBuf;
@@ -502,4 +502,59 @@ fn asset_manager_security_sanitization_magic_bytes_symlinks_and_live_clients() {
     assert_eq!(generated.bytes, TINY_PNG.len());
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Regression: the apex blueprint must have ONE source of truth for its hub landmarks.
+/// Before the fix, static `create_instance` Parts and the generated `CardGalleryWorld`
+/// Luau both built the same solid landmarks, producing SPATIAL_OVERLAP playtest errors.
+#[test]
+fn apex_blueprint_never_builds_same_landmark_statically_and_from_generated_luau() {
+    let idea = ideas::find("anime-card-battles-apex").expect("apex blueprint registered");
+
+    let mut static_parts: BTreeSet<String> = BTreeSet::new();
+    let mut gallery_args = None;
+    for step in &idea.plan {
+        if step["tool"].as_str() == Some("create_instance") {
+            let args = &step["args"];
+            if args["class_name"].as_str() == Some("Part")
+                && args["parent"]
+                    .as_str()
+                    .is_some_and(|p| p.starts_with("Workspace"))
+                && args["properties"]["CanCollide"].as_bool() == Some(true)
+            {
+                if let Some(name) = args["name"].as_str() {
+                    static_parts.insert(name.to_string());
+                }
+            }
+        }
+        if step["skill"].as_str() == Some("card_gallery_world") {
+            gallery_args = Some(step["args"].clone());
+        }
+    }
+    let gallery_args = gallery_args.expect("card_gallery_world skill step");
+    let src = skills::generate("card_gallery_world", &gallery_args).expect("gallery Luau");
+
+    let mut script_parts: BTreeSet<String> = BTreeSet::new();
+    for call in src.split("makePart(").skip(1) {
+        let Some(second_arg) = call.splitn(3, ',').nth(1) else {
+            continue;
+        };
+        let Some(open) = second_arg.find('"') else {
+            continue;
+        };
+        let Some(close) = second_arg[open + 1..].find('"') else {
+            continue;
+        };
+        script_parts.insert(second_arg[open + 1..open + 1 + close].to_string());
+    }
+
+    let mut duplicates: Vec<String> = static_parts
+        .intersection(&script_parts)
+        .cloned()
+        .collect();
+    duplicates.sort();
+    assert!(
+        duplicates.is_empty(),
+        "apex blueprint builds landmarks twice (static + generated): {duplicates:?}"
+    );
 }
