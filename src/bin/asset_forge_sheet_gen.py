@@ -442,7 +442,6 @@ def main():
     parser.add_argument("--blender", required=True)
     parser.add_argument("--work-dir", required=True)
     parser.add_argument("--out", required=True)
-    parser.add_argument("--hf-home", default="")
     parser.add_argument("--version", default="5.2.2")
     args = parser.parse_args()
 
@@ -540,7 +539,6 @@ def main():
         "generator": GENERATOR,
         "modelId": "blender-%s/%s" % (args.version, design),
         "device": "blender-eevee-headless",
-        "hfHome": args.hf_home,
         "seed": args.seed,
         "width": WIDTH,
         "height": HEIGHT,

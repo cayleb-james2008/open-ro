@@ -242,10 +242,10 @@ fn apex_hub_world_instances() -> Vec<Value> {
         part_at("EmblemTrimS", "Workspace.ApexLobby", [0.0, 2.02, 17.0], [35.0, 0.2, 0.9], "#0EA5E9", "Neon"),
         part_at("EmblemTrimE", "Workspace.ApexLobby", [17.0, 2.02, 0.0], [0.9, 0.2, 35.0], "#0EA5E9", "Neon"),
         part_at("EmblemTrimW", "Workspace.ApexLobby", [-17.0, 2.02, 0.0], [0.9, 0.2, 35.0], "#0EA5E9", "Neon"),
-        part_at("KoiMoatNorth", "Workspace.ApexLobby", [0.0, 0.4, -55.0], [124.0, 0.6, 14.0], "#22D3EE", "Glass"),
-        part_at("KoiMoatSouth", "Workspace.ApexLobby", [0.0, 0.4, 52.0], [124.0, 0.6, 10.0], "#22D3EE", "Glass"),
-        part_at("KoiMoatEast", "Workspace.ApexLobby", [55.0, 0.4, 0.0], [14.0, 0.6, 124.0], "#22D3EE", "Glass"),
-        part_at("KoiMoatWest", "Workspace.ApexLobby", [-55.0, 0.4, 0.0], [14.0, 0.6, 124.0], "#22D3EE", "Glass"),
+        decor_at("KoiMoatNorth", "Workspace.ApexLobby", [0.0, 0.4, -55.0], [124.0, 0.6, 14.0], "#22D3EE", "Glass"),
+        decor_at("KoiMoatSouth", "Workspace.ApexLobby", [0.0, 0.4, 52.0], [124.0, 0.6, 10.0], "#22D3EE", "Glass"),
+        decor_at("KoiMoatEast", "Workspace.ApexLobby", [55.0, 0.4, 0.0], [14.0, 0.6, 124.0], "#22D3EE", "Glass"),
+        decor_at("KoiMoatWest", "Workspace.ApexLobby", [-55.0, 0.4, 0.0], [14.0, 0.6, 124.0], "#22D3EE", "Glass"),
         part_at("NorthBridgeDeck", "Workspace.ApexLobby", [0.0, 2.0, -44.0], [12.0, 1.0, 36.0], "#EDE4D3", "Marble"),
         part_at("NorthBridgeRailL", "Workspace.ApexLobby", [-6.2, 2.9, -44.0], [0.8, 1.2, 36.0], "#F59E0B", "Neon"),
         part_at("NorthBridgeRailR", "Workspace.ApexLobby", [6.2, 2.9, -44.0], [0.8, 1.2, 36.0], "#F59E0B", "Neon"),
@@ -263,19 +263,19 @@ fn apex_hub_world_instances() -> Vec<Value> {
         part_at("ToriiPillarR", "Workspace.ApexLobby", [9.5, 13.5, -71.0], [2.4, 16.5, 2.4], "#DC2626", "SmoothPlastic"),
         part_at("ToriiNukiBeam", "Workspace.ApexLobby", [0.0, 17.5, -71.0], [25.0, 1.4, 1.4], "#DC2626", "SmoothPlastic"),
         part_at("ToriiShimakiBeam", "Workspace.ApexLobby", [0.0, 21.4, -71.0], [27.5, 1.4, 2.0], "#DC2626", "SmoothPlastic"),
-        part_at("ToriiKasagiCenter", "Workspace.ApexLobby", [0.0, 22.9, -71.0], [20.0, 1.5, 2.8], "#29201B", "Wood"),
-        part_at("ToriiPlaque", "Workspace.ApexLobby", [0.0, 19.5, -71.0], [3.4, 3.4, 1.8], "#FACC15", "Metal"),
+        decor_at("ToriiKasagiCenter", "Workspace.ApexLobby", [0.0, 22.9, -71.0], [20.0, 1.5, 2.8], "#29201B", "Wood"),
+        decor_at("ToriiPlaque", "Workspace.ApexLobby", [0.0, 19.5, -71.0], [3.4, 3.4, 1.8], "#FACC15", "Metal"),
         part_at("SummonLightBeam", "Workspace.ApexLobby", [0.0, 18.0, -71.0], [4.0, 30.0, 4.0], "#7DD3FC", "Neon"),
-        part_at("ToriiHaloOuter", "Workspace.ApexLobby", [0.0, 12.5, -71.0], [10.5, 0.7, 10.5], "#38BDF8", "Neon"),
-        part_at("ToriiHaloInner", "Workspace.ApexLobby", [0.0, 12.5, -71.0], [7.2, 0.6, 7.2], "#FACC15", "Neon"),
+        decor_at("ToriiHaloOuter", "Workspace.ApexLobby", [0.0, 12.5, -71.0], [10.5, 0.7, 10.5], "#38BDF8", "Neon"),
+        decor_at("ToriiHaloInner", "Workspace.ApexLobby", [0.0, 12.5, -71.0], [7.2, 0.6, 7.2], "#FACC15", "Neon"),
         // Boss Raid Colosseum + Champion Statue + Damage Pillar
         part_at("ColosseumFloor", "Workspace.ApexLobby", [80.0, 1.4, -18.0], [46.0, 2.0, 46.0], "#E6D5B8", "Sand"),
         part_at("ColosseumInnerRing", "Workspace.ApexLobby", [80.0, 2.6, -18.0], [28.0, 0.6, 28.0], "#991B1B", "Marble"),
         part_at("StatuePlinth", "Workspace.ApexLobby", [80.0, 4.2, -24.0], [8.0, 3.2, 8.0], "#D6C5A9", "Marble"),
         part_at("StatueTorso", "Workspace.ApexLobby", [80.0, 11.4, -24.0], [4.8, 4.4, 2.8], "#DC2626", "Metal"),
         part_at("StatueHelm", "Workspace.ApexLobby", [80.0, 15.2, -24.0], [2.8, 2.8, 2.8], "#FACC15", "Metal"),
-        part_at("StatueSwordL", "Workspace.ApexLobby", [75.2, 11.0, -22.5], [0.7, 9.0, 1.0], "#EF4444", "Neon"),
-        part_at("StatueSwordR", "Workspace.ApexLobby", [84.8, 11.0, -22.5], [0.7, 9.0, 1.0], "#EF4444", "Neon"),
+        decor_at("StatueSwordL", "Workspace.ApexLobby", [75.2, 11.0, -22.5], [0.7, 9.0, 1.0], "#EF4444", "Neon"),
+        decor_at("StatueSwordR", "Workspace.ApexLobby", [84.8, 11.0, -22.5], [0.7, 9.0, 1.0], "#EF4444", "Neon"),
         part_at("DamagePillar", "Workspace.ApexLobby", [66.0, 7.5, -18.0], [5.5, 10.5, 2.2], "#334155", "SmoothPlastic"),
         // Infinite Tower Plinth + Alchemist Cauldron Pavilion + PvP Duel Arena + Hall Promenade
         part_at("TowerPlinth", "Workspace.ApexLobby", [-80.0, 1.4, -18.0], [44.0, 2.0, 44.0], "#E2E8F0", "Marble"),
@@ -287,7 +287,7 @@ fn apex_hub_world_instances() -> Vec<Value> {
         part_at("DuelArenaStage", "Workspace.ApexLobby", [76.0, 1.4, 30.0], [46.0, 2.0, 36.0], "#F1F5F9", "Marble"),
         part_at("ClashCenterPlatform", "Workspace.ApexLobby", [76.0, 2.7, 30.0], [12.0, 0.8, 12.0], "#FACC15", "Neon"),
         part_at("HallPromenade", "Workspace.ApexLobby", [0.0, 1.4, 65.0], [96.0, 2.0, 28.0], "#EDE4D3", "Marble"),
-        part_at("LeaderboardWall", "Workspace.ApexLobby", [0.0, 15.5, 79.0], [34.0, 13.0, 2.2], "#1E293B", "SmoothPlastic"),
+        decor_at("LeaderboardWall", "Workspace.ApexLobby", [0.0, 15.5, 79.0], [34.0, 13.0, 2.2], "#1E293B", "SmoothPlastic"),
     ];
 
     for (idx, (cx, cz)) in [(-40.0, -40.0), (40.0, -40.0), (-40.0, 40.0), (40.0, 40.0)]
@@ -333,13 +333,21 @@ fn apex_hub_world_instances() -> Vec<Value> {
     {
         let n = tidx + 1;
         out.push(part_at(&format!("SakuraTrunk{n}"), "Workspace.ApexLobby", [tx, 6.2, tz], [2.2, 9.2, 2.2], "#5C3A21", "Wood"));
-        out.push(part_at(&format!("SakuraCanopyMain{n}"), "Workspace.ApexLobby", [tx, 11.8, tz], [9.0, 6.0, 9.0], "#F472B6", "SmoothPlastic"));
-        out.push(part_at(&format!("SakuraCanopyL{n}"), "Workspace.ApexLobby", [tx - 2.6, 10.6, tz + 1.4], [5.8, 4.5, 5.8], "#F9A8D4", "SmoothPlastic"));
-        out.push(part_at(&format!("SakuraCanopyR{n}"), "Workspace.ApexLobby", [tx + 2.5, 10.9, tz - 1.5], [6.0, 4.5, 6.0], "#EC4899", "SmoothPlastic"));
-        out.push(part_at(&format!("SakuraLantern{n}"), "Workspace.ApexLobby", [tx, 8.2, tz - 2.5], [1.4, 1.8, 1.4], "#FBBF24", "Neon"));
+        out.push(decor_at(&format!("SakuraCanopyMain{n}"), "Workspace.ApexLobby", [tx, 11.8, tz], [9.0, 6.0, 9.0], "#F472B6", "SmoothPlastic"));
+        out.push(decor_at(&format!("SakuraCanopyL{n}"), "Workspace.ApexLobby", [tx - 2.6, 10.6, tz + 1.4], [5.8, 4.5, 5.8], "#F9A8D4", "SmoothPlastic"));
+        out.push(decor_at(&format!("SakuraCanopyR{n}"), "Workspace.ApexLobby", [tx + 2.5, 10.9, tz - 1.5], [6.0, 4.5, 6.0], "#EC4899", "SmoothPlastic"));
+        out.push(decor_at(&format!("SakuraLantern{n}"), "Workspace.ApexLobby", [tx, 8.2, tz - 2.5], [1.4, 1.8, 1.4], "#FBBF24", "Neon"));
     }
 
     out
+}
+
+/// `part_at` for decor that hangs in the air by design (foliage, halos, signs, water):
+/// non-collidable, so players pass through it and the spatial audit leaves it alone.
+fn decor_at(name: &str, parent: &str, pos: [f64; 3], size: [f64; 3], color: &str, material: &str) -> Value {
+    let mut part = part_at(name, parent, pos, size, color, material);
+    part["args"]["properties"]["CanCollide"] = json!(false);
+    part
 }
 
 fn spawn_pad() -> Value {

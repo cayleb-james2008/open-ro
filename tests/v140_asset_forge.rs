@@ -8,8 +8,7 @@
 
 use openro_rs::asset_forge::{
     audit_geometry, build_sheet_prompt, ensure_transition, handle_forge_action, hash_file,
-    plan_stage, valid_transitions, ForgeManager, ForgeSession, ForgeStage,
-    ImageTo3dProvider, FORGE_REL,
+    plan_stage, valid_transitions, ForgeManager, ForgeSession, ForgeStage, FORGE_REL,
 };
 use openro_rs::config::scratch_root;
 use openro_rs::taste::TasteDna;
@@ -242,9 +241,6 @@ fn no_work_path_uses_tmp() {
 
     let tmp_project = PathBuf::from("/tmp/openro-forge-should-never-exist");
     assert!(handle_forge_action(&mut ForgeManager::new(), "forge/status", &json!({}), &tmp_project).is_err());
-
-    assert!(ImageTo3dProvider::parse("hosted").is_ok());
-    assert_eq!(ImageTo3dProvider::Hosted.as_str(), "hosted");
 }
 
 #[test]

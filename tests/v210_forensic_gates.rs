@@ -406,7 +406,9 @@ fn v210_pillar5_world_craft_enforces_baked_meshparts_animations_and_pathfinding(
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let cargo_toml = std::fs::read_to_string(manifest_dir.join("Cargo.toml")).unwrap();
     assert!(
-        cargo_toml.contains("version = \"2.1.0\"") || cargo_toml.contains("version = \"2.2.0\""),
+        cargo_toml.contains("version = \"2.1.0\"")
+            || cargo_toml.contains("version = \"2.2.0\"")
+            || cargo_toml.contains("version = \"2.3.0\""),
         "{cargo_toml}"
     );
 

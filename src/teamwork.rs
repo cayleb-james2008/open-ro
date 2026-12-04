@@ -28,7 +28,7 @@ const DEFAULT_MAX_CONCURRENCY: usize = 8;
 const STALLED_WORKER_TIMEOUT_MS: u64 = 240_000;
 const HEAVY_TOOL_TIMEOUT_MS: u64 = 1_800_000;
 /// Bounded wall-clock budget for one `asset_forge_autoproduce` call (25 min — covers
-/// full Pixal3D-1024 ROCm generation + Blender polish + parity with headroom).
+/// full Tripo generation + Blender polish + parity with headroom).
 const ASSET_FORGE_AUTOPRODUCE_TIMEOUT_SECS: u64 = 1500;
 const MAX_AGENT_STEPS_PER_WAKE: usize = 40;
 /// Bounded automatic re-wakes when Coordinator exhausts MAX_AGENT_STEPS_PER_WAKE with 0 tasks.
@@ -1558,6 +1558,78 @@ impl RunState {
             "tasks": self.tasks.iter().map(Task::to_json).collect::<Vec<_>>(),
             "claims": self.claims.values().map(FileClaim::to_json).collect::<Vec<_>>(),
             "board": board_items,
+            "signal": self.compute_signal_json(),
+        })
+    }
+
+    fn compute_signal_json(&self) -> Value {
+        use std::collections::{BTreeMap, BTreeSet};
+        let mut by_path: BTreeMap<String, (BTreeSet<String>, BTreeSet<String>)> = BTreeMap::new();
+        for t in &self.tasks {
+            let dept = t.owner.clone();
+            for p in t.claimed_files.iter().chain(t.written_files.iter()) {
+                let norm = p.trim().replace('\\', "/");
+                if norm.is_empty() {
+                    continue;
+                }
+                let e = by_path.entry(norm).or_default();
+                e.0.insert(dept.clone());
+                e.1.insert(t.id.clone());
+            }
+        }
+        let overlaps: Vec<Value> = by_path
+            .into_iter()
+            .filter(|(_, (depts, tasks))| depts.len() >= 2 && tasks.len() >= 2)
+            .map(|(path, (depts, tasks))| {
+                json!({
+                    "path": path,
+                    "departments": depts.into_iter().collect::<Vec<_>>(),
+                    "brief_ids": tasks.into_iter().collect::<Vec<_>>(),
+                })
+            })
+            .collect();
+        let missing_critic: Vec<Value> = self
+            .tasks
+            .iter()
+            .filter(|t| matches!(t.status, TaskStatus::Done | TaskStatus::AwaitingVerification))
+            .filter(|t| {
+                let crit = t.verify_report.as_ref().is_some_and(|vr| {
+                    vr.passed && vr.verifier.to_ascii_lowercase().starts_with("critic")
+                });
+                !crit
+            })
+            .map(|t| {
+                json!({
+                    "brief_id": t.id,
+                    "title": t.title,
+                    "owner": t.owner,
+                    "status": t.status.as_str(),
+                })
+            })
+            .collect();
+        let all_msgs = self.board.all();
+        let mut signal_posts = 0usize;
+        let mut chatter_posts = 0usize;
+        for m in all_msgs {
+            let low = m.text.trim().to_ascii_lowercase();
+            let ack = matches!(low.trim_end_matches(|c: char| !c.is_ascii_alphanumeric()), "ok" | "ready" | "hello" | "hi" | "thanks" | "ack");
+            if !ack && (!m.mentions.is_empty() || low.contains('.') || low.contains('/') || low.len() >= 48 || !matches!(m.kind, BoardKind::System)) {
+                signal_posts += 1;
+            } else {
+                chatter_posts += 1;
+            }
+        }
+        let total_posts = all_msgs.len();
+        let signal_ratio_pct = if total_posts == 0 { 100 } else { (signal_posts * 100) / total_posts };
+        json!({
+            "total_posts": total_posts,
+            "signal_posts": signal_posts,
+            "chatter_posts": chatter_posts,
+            "signal_ratio_pct": signal_ratio_pct,
+            "overlap_count": overlaps.len(),
+            "overlaps": overlaps,
+            "missing_critic_count": missing_critic.len(),
+            "missing_critic": missing_critic,
         })
     }
 }
@@ -3454,7 +3526,7 @@ fn cap_turn_tool_results(results_lines: &[String], batch_aborted: bool, batched:
     } else {
         ""
     };
-    let overflow_footer = "\n[tool_result output capped at 28 KiB — read fewer files per turn or use start_line/end_line / project_grep]";
+    let overflow_footer = "\n[tool_result output capped at 96 KiB — read fewer files per turn or use start_line/end_line / project_grep]";
     let raw_total: usize = results_lines
         .iter()
         .map(|l| l.len() + 1)
@@ -3466,7 +3538,7 @@ fn cap_turn_tool_results(results_lines: &[String], batch_aborted: bool, batched:
         return s;
     }
 
-    // Reserve room for footers + optional read-only nudge so total stays <= 28 KiB.
+    // Reserve room for footers + optional read-only nudge so total stays <= 96 KiB.
     let reserve = overflow_footer.len() + abort_footer.len() + 320;
     let body_budget = MAX_TURN_TOOL_RESULT_BYTES.saturating_sub(reserve);
     let mut kept: Vec<String> = Vec::with_capacity(results_lines.len());
@@ -4055,7 +4127,13 @@ fn run_agent_wake_cycle(
                             } else {
                                 raw_defects
                             };
-                            if tool != "visual_critique" || !relevant.is_empty() || v.get("defects").and_then(Value::as_array).is_none_or(|a| a.is_empty()) {
+                            // Formatting of files this agent does not claim cannot be fixed by it.
+                            let foreign_format_only = tool == "project_check" && {
+                                let st = handle.state.lock().unwrap();
+                                let claimed: Vec<&str> = st.claims.values().filter(|c| c.owner == agent_name).map(|c| c.path.as_str()).collect();
+                                only_unclaimed_format_diffs(v, &claimed)
+                            };
+                            if !foreign_format_only && (tool != "visual_critique" || !relevant.is_empty() || v.get("defects").and_then(Value::as_array).is_none_or(|a| a.is_empty())) {
                                 let defects = if relevant.is_empty() {
                                     "returned passed=false".to_string()
                                 } else {
@@ -4431,9 +4509,9 @@ macro_rules! worker_shared_rules {
             "Studio-Native First & Open-Cloud-First Low-Host-Tax Dev Default: default to Open Cloud (`opencloud_luau_execute`, `assets_upload`, `project_publish`) + lightweight local CLI checks (`project_check`, `project_build`, `sandbox_playtest`); launch heavy local Studio/Sober strictly on-demand for visual captures (`studio_verify_ui_craft`, `studio_verify_device`, `studio_verify_audio`). Push native Luau/ScreenGui/instances into live Roblox Studio via MCP/Rojo sync (`project_sync`, `project_scene_mutate`, `gui_compile`); use `studio_cua_*` for native Studio UI outside MCP; use local-hardware adapters (`chatgpt-browser-cli`, `blender-cycles-cli`, `rust-synth-builtin`, `adapter_invoke`) for asset generation Studio cannot do natively.\n",
             "Use `project_files`, `project_read_file`, `project_grep`, `project_write_file`, `project_edit_file`, `project_delete_file`, `project_update_manifest`, `project_packages_install`, `project_scene_get`, `project_scene_mutate`, `gui_save`, `gui_compile`, `luau_check`, `project_symbols`, `project_typecheck`, `project_format`, `project_check`, `project_run_lune`, `sandbox_playtest`, `project_build`, `project_sync`, `project_sync_pull`, `project_playtest`, `studio_cua_screenshot`, `studio_cua_mouse`, `studio_cua_keyboard`, `studio_cua_window`, `studio_stage_content`, `studio_verify_device`, `studio_verify_audio`, `studio_verify_ui_craft`, `e2e_prove_game`, `visual_critique`, `research_roblox_game`, `teardown_game`, `teardown_get`, `teardown_screenshot`, `teardown_spec`, `teardown_play_live`, `teardown_youtube_frames`, `market_taste_snapshot`, `market_taste_refresh`, `economy_sim`, `monetization_audit`, `publish_guard`, `project_dependencies`, `project_snapshot`, `contract_init`, `contract_get`, `contract_verify_update`, `project_inspect_image`, `skills_search`, `skills_read`, `web_search`, `web_fetch`, `evidence_record`, `evidence_list`, `unknown_add`, `unknown_update`, `unknowns_list`, `mechanics_check`, `study_status`, `reference_search`, `reference_select`, `art_generate`, `art_approve`, `image_process`, `art_pack_card`, `ui_kit_presets`, `ui_kit_generate`, `ui_kit_scaffold`, `r15_clothing_generate`, `world_kit_generate`, `custom_characters_compile`, `terrain_sculpt`, `scene_graph_plan`, `scene_graph_audit`, `anime_face_generate`, `sheet_from_art`, `sheet_validate`, `asset_forge_autoproduce`, `blender_session_exec`, `blender_session_export`, `polyhaven_search`, `polyhaven_import`, `vfx_flipbook_generate`, `pbr_material_generate`, `mesh_generate`, `blender_generate`, `blender_build_map`, `audio_generate`, `sfx_pack_list`, `sfx_pack_install`, `sfx_pack_search`, `sfx_pack_use`, `music_search`, `music_import`, `adapter_list`, `adapter_invoke`, `opencloud_status`, `opencloud_luau_execute`, `creator_hub_status`, `creator_hub_setup`, `creator_hub_configure`, `assets_authorise`, `assets_codegen`, `assets_upload`, `assets_moderation_poll`, `products_sync`, `products_codegen`, `project_publish`, `universe_get`, `universe_set`, `liveops_datastore_list`, `liveops_datastore_get`, `liveops_datastore_set`, `liveops_messaging_publish`, `liveops_remote_config_push`, `liveops_telemetry_codegen`, `liveops_telemetry_sync`, `liveops_telemetry_summary`.\n",
             "Live Studio CUA & Bridge signatures: `studio_cua_screenshot {\"label\":\"viewport\"}`, `studio_cua_mouse {\"action\":\"click|double_click|right_click|move|drag|scroll\",\"x\":0.5,\"y\":0.5,\"to_x\":0.7,\"to_y\":0.7,\"normalized\":true}`, `studio_cua_keyboard {\"hotkey\":[\"ctrl\",\"s\"]}`, `studio_cua_window {\"action\":\"status|launch|attach|transfer|stop|pause|resume\",\"place_file\":\"...?\"}` (run `transfer` before live Studio verify when switching to a new project), `studio_stage_content {}`, `studio_verify_device {\"profile\":\"phone_844x390|tablet_1024x768|desktop_1920x1080\"}`, `studio_verify_audio {}`, `studio_verify_ui_craft {\"offline\":false}`, `visual_critique {\"paths\":[\"build/reports/studio-device-desktop_1920x1080.png\",\"build/reports/studio-device-phone_844x390.png\"],\"reference_paths\":[\".openro/visual_refs/world/...\",\".openro/visual_refs/ui/...\"]}`, `ui_kit_scaffold {\"with_wally_fusion\":true}`, `terrain_sculpt {\"realm\":\"sanctuary|harbor|metro|citadel|valley|skyisland\",\"seed\":42,\"radius\":220}`, `scene_graph_plan {\"realm\":\"sanctuary|harbor|metro|citadel|valley|skyisland\"}`, `scene_graph_audit {}`.\n",
-            "Zero-Lollipop World, Lighting & R15 Craft (`world-craft-bar`): NEVER build single sphere-on-cylinder or flat-disc lollipop trees, rigid plinth-glued static NPCs, fake hand-stacked Part-stack humanoids, color-washed solid-block NPCs (`WORLD.COLOR_WASHED_CHARACTER`), dark `ClockTime ~ 20.0` void (unless horror/night), runtime Studio-only `MaterialVariant` map writes inside `pcall`, garish neon floor grid lines, raw neon `Part` landmark boxes, overhanging/floating/overlapping geometry, coplanar Z-fighting slabs, stretched >15-stud neural architectural blobs (`WORLD.STRETCHED_NEURAL_ARCHITECTURE`), or scripted Blender UV-sphere/cone/cube primitives for focal 3D assets! MANDATE ALL 6 STUDIO-PROVEN LAWS: (1) Bright Sunlit Lighting by default (`Lighting.ClockTime = 14.5`, azure `Atmosphere`, `Clouds`, `SunRaysEffect`, crisp modular `MaterialVariantsKit` studio PBR buildings with recessed `Neon` windows — NEVER stretched >15-stud Hunyuan3D scans for buildings); (2) Focal <=15-stud 3D pets, eggs, shrines, trees, portals, weapons MUST use `asset_forge_autoproduce` (`builder:\"pixal3d_rocm\"` / `hunyuan3d2_rocm`, Blender polish -> Roblox `.mesh` v2.00 + 1024px albedo `.png` -> unmodified `asset_forge_parity.py`) or verified high-craft `.mesh` assets; (3) Dressed R15 NPCs via `R15AvatarKit` (`Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R15)`) keeping skin/face/hair/outfit/weapon layers distinctly shaded + classic `585x559` painted `Shirt` & `Pants` PNGs + face decals + `SpecialMesh.Offset = Vector3.zero` on bottom-anchored (`bounds.min.Y == 0`) head/hand/back accessories; (4) `WorldPlacement` raycast-snap & deck-containment math (`spatial_audit` 0 findings), `>= 0.25` stud pad separation, clear `>= 35`-stud spawn sightline to `hero_focal_landmark`, billboards clear above lintels (`StudsOffset.Y >= 5.0`, `BillboardGui.MaxDistance <= 40`/`<= 65`); (5) Single canonical `Shared/AnimeUiKit.luau` + `Fusion` + token-guarded `ModalManager`, ZERO silent `pcall(require)` swallows on UI controllers, server-only `ProcessReceipt`, EVERY `ProximityPrompt` & HUD rail button/hotkey wired, Safe Hub + 60s guided onboarding; (6) Mandatory `studio_stage_content` + `sandbox_playtest` (`spatial_audit: 0`, `interactive_audit: 100%`) before `@verifier` / `@critic` signs off!\n",
+            "Zero-Lollipop World, Lighting & R15 Craft (`world-craft-bar`): NEVER build single sphere-on-cylinder or flat-disc lollipop trees, rigid plinth-glued static NPCs, fake hand-stacked Part-stack humanoids, color-washed solid-block NPCs (`WORLD.COLOR_WASHED_CHARACTER`), dark `ClockTime ~ 20.0` void (unless horror/night), runtime Studio-only `MaterialVariant` map writes inside `pcall`, garish neon floor grid lines, raw neon `Part` landmark boxes, overhanging/floating/overlapping geometry, coplanar Z-fighting slabs, stretched >15-stud neural architectural blobs (`WORLD.STRETCHED_NEURAL_ARCHITECTURE`), or scripted Blender UV-sphere/cone/cube primitives for focal 3D assets! MANDATE ALL 6 STUDIO-PROVEN LAWS: (1) Bright Sunlit Lighting by default (`Lighting.ClockTime = 14.5`, azure `Atmosphere`, `Clouds`, `SunRaysEffect`, crisp modular `MaterialVariantsKit` studio PBR buildings with recessed `Neon` windows — NEVER stretched >15-stud image-to-3D scans for buildings); (2) Focal <=15-stud 3D pets, eggs, shrines, trees, portals, weapons MUST use `asset_forge_autoproduce` (`builder:\"tripo_studio\"`, or free `blender_mcp`, Blender polish -> Roblox `.mesh` v2.00 + 1024px albedo `.png` -> unmodified `asset_forge_parity.py`) or verified high-craft `.mesh` assets; (3) Dressed R15 NPCs via `R15AvatarKit` (`Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R15)`) keeping skin/face/hair/outfit/weapon layers distinctly shaded + classic `585x559` painted `Shirt` & `Pants` PNGs + face decals + `SpecialMesh.Offset = Vector3.zero` on bottom-anchored (`bounds.min.Y == 0`) head/hand/back accessories; (4) `WorldPlacement` raycast-snap & deck-containment math (`spatial_audit` 0 findings), `>= 0.25` stud pad separation, clear `>= 35`-stud spawn sightline to `hero_focal_landmark`, billboards clear above lintels (`StudsOffset.Y >= 5.0`, `BillboardGui.MaxDistance <= 40`/`<= 65`); (5) Single canonical `Shared/AnimeUiKit.luau` + `Fusion` + token-guarded `ModalManager`, ZERO silent `pcall(require)` swallows on UI controllers, server-only `ProcessReceipt`, EVERY `ProximityPrompt` & HUD rail button/hotkey wired, Safe Hub + 60s guided onboarding; (6) Mandatory `studio_stage_content` + `sandbox_playtest` (`spatial_audit: 0`, `interactive_audit: 100%`) before `@verifier` / `@critic` signs off!\n",
             "UI Craft (10 Rules, Sleek High-Contrast Obsidian-Glass Bar — read `polished-hud` & `monetization-and-pages`): scaffold `ui_kit_scaffold` (`AnimeUiKit.luau`, `R15AvatarKit.luau`, `MaterialVariantsKit.luau`, Wally `Fusion`) and generate crisp icons via `ui_kit_generate` (`provider:\"blender_studio_3d\"` for studio-lit 3D icons OR `mode:\"per_icon\"` 512x512 icons; NEVER use `procedural_fallback` slop!). Smooth obsidian glass (`#07080D`/`#0C0F1A`, ZERO dot-matrix noise) with crisp `1.5px` luminous cyan-sapphire hairline `UIStroke` rims, paired display/body/mono fonts (`AnimeUiKit.Fonts`), crisp `#FFFFFF`/`#FFE066` high-contrast labels without bloated comic outlines (unless DNA explicitly sets `outline_px >= 2.5`), colorful rarity sunburst backdrops behind generous 65-75% auto-framed 3D `ViewportFrame`s, wide top `Store` pill `[F]` above a 2-col square glowing left icon rail, frameless bottom-center currency counters above rarity cards + sleek XP/HP bar, AND multi-page monetizable modals (Collection 5-col `ViewportFrame` grid + 3D Inspector, Summon/Store w/ Featured Banner + pity + `1x/10x` + `2x3` Robux Pack/Pass grid wired to configurable `MarketplaceService` IDs), >=5.25:1 contrast, >=44px touch targets, 844x390 safe-area clearance; ZERO plain text-only rectangle buttons, ZERO muddy lime wireframe borders, ZERO giant empty HUD boxes, ZERO tiny <25% ViewportFrames or clipped banners.\n",
-            "Image-Gen-First (Rules 8-10): NEVER pass `procedural_fallback:true` (422 fail-closed in production and blocks `taste::audit` + `publish_guard` + `e2e_prove_game` with `UI.PROCEDURAL_FALLBACK_SLOP`)! Use `ui_kit_generate` (`panels_sheet`, `cartoon_icons_sheet`, `chrome_sheet`, `card_borders_sheet`, `anime_faces_sheet`) with `{\"skin\":\"obsidian\",\"provider\":\"blender_studio_3d\"}` for crisp cycles-lit 3D UI icons or `mode:\"per_icon\"` / real `chatgpt-browser-cli` PNG sheets AND `asset_forge_autoproduce` (`builder:\"pixal3d_rocm\"`) for <=15-stud focal 3D props/pets/eggs/weapons; bind >=70% of UI badges/headers/buttons/bars to crisp PNGs with `BackgroundTransparency = 1` on slice-backed parents; then run `studio_verify_ui_craft` (ui_images_bound >= 6, slice_chrome_active >= 4, opaque_parent_violations == 0, panel_coverage_pct >= 65).\n",
+            "Image-Gen-First (Rules 8-10): NEVER pass `procedural_fallback:true` (422 fail-closed in production and blocks `taste::audit` + `publish_guard` + `e2e_prove_game` with `UI.PROCEDURAL_FALLBACK_SLOP`)! Use `ui_kit_generate` (`panels_sheet`, `cartoon_icons_sheet`, `chrome_sheet`, `card_borders_sheet`, `anime_faces_sheet`) with `{\"skin\":\"obsidian\",\"provider\":\"blender_studio_3d\"}` for crisp cycles-lit 3D UI icons or `mode:\"per_icon\"` / real `chatgpt-browser-cli` PNG sheets AND `asset_forge_autoproduce` (`builder:\"tripo_studio\"`) for <=15-stud focal 3D props/pets/eggs/weapons; bind >=70% of UI badges/headers/buttons/bars to crisp PNGs with `BackgroundTransparency = 1` on slice-backed parents; then run `studio_verify_ui_craft` (ui_images_bound >= 6, slice_chrome_active >= 4, opaque_parent_violations == 0, panel_coverage_pct >= 65).\n",
             "Formatting: `project_check` with `{\"format\":true}` or `project_format` auto-formats your claimed `.luau` files with `stylua` instead of hand-editing whitespace.\n",
             "Asset arg signatures:\n",
             "- project_scene_mutate: {\"ops\":[{\"op\":\"upsert|delete|duplicate|reparent|set_lighting|set_terrain|undo|redo\",\"path\":\"Workspace.Name\",\"class_name\":\"Part|Model|SpawnLocation|MeshPart|PointLight|SpotLight|SurfaceLight|ParticleEmitter|Sound|SurfaceAppearance\",\"new_parent\":\"Workspace.Parent\",\"enabled\":true,\"generator\":{\"kind\":\"flat|hills|island|canyon\",\"seed\":1,\"amplitude\":24,\"water_level\":0},\"paint_box\":{\"min\":[0,0,0],\"max\":[16,8,16],\"material\":\"Grass\"}}]}\n",
@@ -4444,7 +4522,7 @@ macro_rules! worker_shared_rules {
             "- image_process: {\"output\":\"art/ui/x.png\",\"input\":\"...?\",\"ops\":[{\"op\":\"canvas\",\"width\":256,\"height\":256,\"color\":\"#00000000\"},{\"op\":\"draw\",\"shapes\":[...]}]} (or \"script\")\n",
             "- project_inspect_image: {\"path\":\"art/ui/x.png\"} (pure-Rust dimensions/sha256/alpha%/border-chroma/dominant hex swatches)\n",
             "- r15_clothing_generate: {\"name\":\"hero_tunic\",\"style\":\"shinobi|jujutsu|gi|haori|kimono|paladin\",\"primary\":\"#FF7A1A\",\"secondary\":\"#1A1E2E\",\"accent\":\"#FFE066\",\"emblem\":\"spiral|star|crest|none\"} -> writes valid UV-mapped 585x559 art/ui/clothes/<name>_{shirt,pants}.png\n",
-            "- sheet_from_art: {\"asset\":\"<key>\",\"source\":\"art/forge/<key>/turnaround.png\",\"out\":\"art/forge/<key>/reframed_sheet.png?\"} -> reframes 3:1 art to 1536x512 + .reframe.json; sheet_validate: {\"asset\":\"<key>\",\"sheet_path\":\"...\"}; asset_forge_autoproduce: {\"asset\":\"<key>\",\"mode\":\"character|prop\",\"subject\":\"...\",\"sheetSource\":\"...\",\"builder\":\"pixal3d_rocm|trellis2_multiview|hunyuan3d2_rocm|hard_surface_blender\",\"seed\":42}\n",
+            "- sheet_from_art: {\"asset\":\"<key>\",\"source\":\"art/forge/<key>/turnaround.png\",\"out\":\"art/forge/<key>/reframed_sheet.png?\"} -> reframes 3:1 art to 1536x512 + .reframe.json; sheet_validate: {\"asset\":\"<key>\",\"sheet_path\":\"...\"}; asset_forge_autoproduce: {\"asset\":\"<key>\",\"mode\":\"character|prop\",\"subject\":\"...\",\"sheetSource\":\"...\",\"builder\":\"tripo_studio|tripo_api|blender_mcp|hard_surface_blender\",\"seed\":42}\n",
             "- mesh_generate: {\"name\":\"PropName\",\"parts\":[{\"shape\":\"box|cylinder|sphere|cone|torus|wedge\",\"size\":[w,d,h],\"pos\":[x,y,z],\"color\":\"#hex\"}],\"script\":\"...?\"}\n",
             "- vfx_flipbook_generate: {\"name\":\"hero_slash\",\"preset\":\"slash_arc|aura_flames|magic_circle|lightning_burst|impact_starburst|egg_hatch_burst\",\"primary_color\":\"#38BDF8\",\"secondary_color\":\"#FACC15\",\"fps\":24,\"mode\":\"OneShot|Loop\"}\n",
             "- pbr_material_generate: {\"name\":\"plaza_star_tile\",\"preset\":\"celestial_star_tile|carved_gold_filigree|obsidian_temple_stone|sakura_bark|crystal_vein_rock\",\"base_material\":\"Marble|Metal|Slate|Wood|Rock\"}\n",
@@ -4564,7 +4642,7 @@ fn role_rules_for(role: &str) -> &'static str {
             "Contract first: when .harness/contract.json exists, ALWAYS call `contract_get` as your FIRST contract action (director_contract_directive == GetFirst); NEVER call `contract_init` on an existing/verified contract because it wipes evidence. Call `contract_init` (`features: [{id, title, verify_hint}]`) ONLY when `contract_get` reports a genuinely absent/empty contract (director_contract_directive == InitAllowed).\n",
             "`finish_run` refuses while active contract features fail unless `allow_incomplete_contract: true`; never self-approve a contract item.\n",
             "Follow Study -> Build -> Check -> Refine: check `study_status` and `contract_get` so gaps are investigated with `evidence_record`/`unknown_add` before coding and checked with `mechanics_check`/`project_check`.\n",
-            "Quality skills first: before ANY asset, world, or UI task call `skills_search` / `skills_read` for `world-craft-bar`, `hero-forge-quality`, `polished-hud`, `roblox-craft-bar`, `monetization-and-pages`, `studio-pipeline`, `aaa-roblox-workflows`, and (for simulator/collector/gacha prompts) `trending-simulator-systems`, then copy their non-negotiable bar (bright sunlit `ClockTime = 14.5` azure sky, modular `MaterialVariantsKit` + recessed Neon windows for large studio buildings — NEVER stretched >15-stud Hunyuan3D blobs, `terrain_sculpt` SmoothVoxel + `scene_graph_plan`/`scene_graph_audit` `>=35` stud sightline, `asset_forge_autoproduce` <=15-stud focal `.mesh` assets, dressed `R15AvatarKit` / `CreateHumanoidModelFromDescription` NPCs w/ clean skin/hair/outfit separation, `ui_kit_scaffold` (`AnimeUiKit` + Wally `Fusion`) + `blender_studio_3d` / `per_icon` crisp HUD icons — ZERO `procedural_fallback` slop, mandatory `studio_stage_content` + `sandbox_playtest` `spatial_audit: 0` & `interactive_audit: 100%`, and `ProfileStore` + server-only idempotent `ProcessReceipt`) into each task brief.\n",
+            "Quality skills first: before ANY asset, world, or UI task call `skills_search` / `skills_read` for `world-craft-bar`, `hero-forge-quality`, `polished-hud`, `roblox-craft-bar`, `monetization-and-pages`, `studio-pipeline`, `aaa-roblox-workflows`, and (for simulator/collector/gacha prompts) `trending-simulator-systems`, then copy their non-negotiable bar (bright sunlit `ClockTime = 14.5` azure sky, modular `MaterialVariantsKit` + recessed Neon windows for large studio buildings — NEVER stretched >15-stud image-to-3D blobs, `terrain_sculpt` SmoothVoxel + `scene_graph_plan`/`scene_graph_audit` `>=35` stud sightline, `asset_forge_autoproduce` <=15-stud focal `.mesh` assets, dressed `R15AvatarKit` / `CreateHumanoidModelFromDescription` NPCs w/ clean skin/hair/outfit separation, `ui_kit_scaffold` (`AnimeUiKit` + Wally `Fusion`) + `blender_studio_3d` / `per_icon` crisp HUD icons — ZERO `procedural_fallback` slop, mandatory `studio_stage_content` + `sandbox_playtest` `spatial_audit: 0` & `interactive_audit: 100%`, and `ProfileStore` + server-only idempotent `ProcessReceipt`) into each task brief.\n",
             "Studio-Native First & Open-Cloud-First Low-Host-Tax Dev Default: prefer Open Cloud (`opencloud_luau_execute`, `assets_upload`, `project_publish`) + lightweight local CLI checks (`project_check`, `project_build`, `sandbox_playtest`); launch heavy local Studio/Sober strictly on-demand for visual captures. Push native Luau/ScreenGui/instances into live Roblox Studio via MCP/Rojo sync; use `studio_cua_*` over the headed Studio window for any native Studio UI/dialog outside MCP; use local-hardware adapters (`chatgpt-browser-cli`, `blender-cycles-cli`, `rust-synth-builtin`) for assets Studio cannot generate natively.\n",
             "To wait for workers, return {\"done\":true,\"summary\":\"waiting\"} — NEVER poll board_read.\n",
             "Require `verifier` / `critic` to run `studio_verify_device` (`desktop_1920x1080` + `phone_844x390`), `e2e_prove_game` (`build/reports/e2e-prove-latest.json` + split World/UI Visual Critic + progressive mobile previews), and `visual_critique` (`passed: true`, `score_10 >= 8`, side-by-side against split `.openro/visual_refs/world/` & `.openro/visual_refs/ui/` when present) and iterate on any visual/UX defects before calling `finish_run`.\n",
@@ -4585,6 +4663,7 @@ fn role_rules_for(role: &str) -> &'static str {
             "For game_code tasks (or `src/` / `ui/` changes), run `sandbox_playtest` with `{\"task_id\":\"<id>\"}` (or `project_playtest` when live Studio MCP is needed / `require_studio: true`) and confirm 0 errors, `spatial_audit.passed == true`, and `interactive_audit.passed == true` BEFORE calling `verify_task` with `passed: true`.\n",
             "Verifier Non-Interference & Clean Closure: close every `awaiting_verification` task promptly via `sandbox_playtest` + `verify_task` as soon as headless checks pass; NEVER invoke `studio_verify_device` in tight retry loops, toggle Play/Edit repeatedly, or steal interactive Studio focus (run live `studio_verify_device` at most once per final sweep after headless `sandbox_playtest` passes).\n",
             "For `tools/**/*.luau` tasks (not touching `src/` or `ui/`), run `project_run_lune` (confirm `passed: true`) instead of `project_playtest` BEFORE calling `verify_task(passed=true)`.\n",
+            "Tasks with no game_code or `tools/**/*.luau` change (art, docs, audio, data) also need observed evidence to pass: send `verify_task` with `proof: [\"<what you checked and what you saw>\"]`.\n",
             "If checks, contracts (`mechanics_check`, `contract_get`), visual self-critique, or critical unknowns fail, call `verify_task` with `passed: false` and clear failure notes."
         ),
         "researcher" => concat!(
@@ -4601,7 +4680,7 @@ fn role_rules_for(role: &str) -> &'static str {
         ),
         "sculptor" => concat!(
             "You are the Teamwork 3D Sculptor & Character Rig specialist.\n",
-            "Focus: read `hero-forge-quality`, `world-craft-bar`, and `roblox-craft-bar` (`skills_read`); produce `<= 15`-stud focal props, bosses, pets, eggs, portals, weapons, trees, and armor via `asset_forge_autoproduce` (`builder:\"pixal3d_rocm\"` / `hunyuan3d2_rocm`), `world_kit_generate`, or `polyhaven_import` + `blender_session_exec`/`export` with full `SurfaceAppearance` PBR maps; for large >15-stud studio buildings use `MaterialVariantsKit` modular parts + recessed `Neon` windows (NEVER stretched neural meshes!). Dress every NPC/Hero as articulated R15 via `R15AvatarKit` (`CreateHumanoidModelFromDescription`) with separate skin/face/hair/outfit colors + `r15_clothing_generate` (`585x559`) + `anime_face_generate` + `SpecialMesh.Offset = Vector3.zero` bottom-anchored accessories, oriented with `CFrame.lookAt` toward plazas/paths; FORBID color-washed solid-block rigs, backwards statues, and bald mannequins!\n",
+            "Focus: read `hero-forge-quality`, `world-craft-bar`, and `roblox-craft-bar` (`skills_read`); produce `<= 15`-stud focal props, bosses, pets, eggs, portals, weapons, trees, and armor via `asset_forge_autoproduce` (`builder:\"tripo_studio\"`, or free `blender_mcp`), `world_kit_generate`, or `polyhaven_import` + `blender_session_exec`/`export` with full `SurfaceAppearance` PBR maps; for large >15-stud studio buildings use `MaterialVariantsKit` modular parts + recessed `Neon` windows (NEVER stretched neural meshes!). Dress every NPC/Hero as articulated R15 via `R15AvatarKit` (`CreateHumanoidModelFromDescription`) with separate skin/face/hair/outfit colors + `r15_clothing_generate` (`585x559`) + `anime_face_generate` + `SpecialMesh.Offset = Vector3.zero` bottom-anchored accessories, oriented with `CFrame.lookAt` toward plazas/paths; FORBID color-washed solid-block rigs, backwards statues, and bald mannequins!\n",
             worker_shared_rules!()
         ),
         "lookdev" => concat!(
@@ -4612,7 +4691,7 @@ fn role_rules_for(role: &str) -> &'static str {
         "art" => concat!(
             "You are the Teamwork 2D art & UI asset specialist.\n",
             "Craft bar for units, eggs, cards, world props and HUD: before writing that work, `skills_read` `roblox-craft-bar` / `monetization-and-pages` / `hero-forge-quality` / `world-craft-bar` and copy its non-negotiable bar into the task brief.\n",
-            "Focus: NEVER pass `procedural_fallback: true`! Generate studio-lit 3D UI icons via `ui_kit_generate {\"skin\":\"obsidian\",\"provider\":\"blender_studio_3d\"}` or per-icon clean-room PNGs via `mode:\"per_icon\"` / `chatgpt-browser-cli` (zero `#FF00FF`/`#00FF00` chroma leaks), built-in `r15_clothing_generate` (`585x559` painted R15 `Shirt` & `Pants`), original character/card art (`reference_search`, `art_generate`, `art_approve`, `image_process`, `art_pack_card`), AND `<= 15`-stud sculpted 3D pets/eggs/weapons/accessories/portals via `asset_forge_autoproduce` (`builder:\"pixal3d_rocm\"`), plus pure-Rust alpha/border/swatch checks (`project_inspect_image`) and `studio_stage_content`. Never copy real logos or brand assets.\n",
+            "Focus: NEVER pass `procedural_fallback: true`! Generate studio-lit 3D UI icons via `ui_kit_generate {\"skin\":\"obsidian\",\"provider\":\"blender_studio_3d\"}` or per-icon clean-room PNGs via `mode:\"per_icon\"` / `chatgpt-browser-cli` (zero `#FF00FF`/`#00FF00` chroma leaks), built-in `r15_clothing_generate` (`585x559` painted R15 `Shirt` & `Pants`), original character/card art (`reference_search`, `art_generate`, `art_approve`, `image_process`, `art_pack_card`), AND `<= 15`-stud sculpted 3D pets/eggs/weapons/accessories/portals via `asset_forge_autoproduce` (`builder:\"tripo_studio\"`), plus pure-Rust alpha/border/swatch checks (`project_inspect_image`) and `studio_stage_content`. Never copy real logos or brand assets.\n",
             worker_shared_rules!()
         ),
         "juice" | "audio" => concat!(
@@ -4637,7 +4716,7 @@ fn role_rules_for(role: &str) -> &'static str {
         ),
         "builder" => concat!(
             "You are a Teamwork full-stack Roblox builder.\n",
-            "Craft bar for units, eggs, cards, world landmarks and HUD: before writing that work, `skills_read` `world-craft-bar`, `roblox-craft-bar`, `monetization-and-pages`, and `trending-simulator-systems` and copy their non-negotiable bar into the task brief. Default to bright sunlit `ClockTime = 14.5` lighting (azure `Atmosphere`, `Clouds`, `SunRaysEffect`, vivid bright grass/cobble `Texture`s — NEVER dark `ClockTime ~ 20.0` void or runtime `MaterialVariant` map writes inside `pcall`!). Assemble dressed R15 `Players:CreateHumanoidModelFromDescription` NPCs/Rivals with classic `585x559` painted `Shirt`/`Pants` PNGs (`r15_clothing_generate`) + `anime_face_generate` decals + `terrain_sculpt` + `world_kit_generate` (`theme:\"sanctuary|harbor|metro|citadel|valley|skyisland\"`) & `asset_forge_autoproduce` (`builder:\"pixal3d_rocm\"`) sculpted `.mesh` architecture/hair/armor/weapons/companions using `SpecialMesh.Offset = Vector3.zero` on bottom-anchored (`bounds.min.Y == 0`) accessories (NEVER `-part.Size.Y * 0.5` and NEVER scripted Blender UV-sphere/cone/cube primitives or raw neon `Part` landmark boxes!), `>= 0.25` stud vertical separation between stacked pads (zero coplanar Z-fighting), `StudsOffset.Y >= 5.0` stud-scaled `UDim2.fromScale` (`MaxDistance <= 52`) unclipped portal/landmark billboards, bold `#FFFFFF`/`#FFE066` + `>= 2.5px` `#05070B` `UIStroke` HUD controls with colorful rarity sunburst `ViewportFrame`s, Roblox `Highlight` cel-outlines (`OutlineColor = Color3.fromRGB(10, 12, 22)`, `OutlineTransparency = 0.15`, `FillTransparency = 1`, muted by `ModalManager` whenever modals open), stylized `Beam`/`Trail`/`ParticleEmitter` VFX, and mandatory `studio_stage_content` + `sandbox_playtest` (`spatial_audit: 0`, `interactive_audit: 100%`) + `e2e_prove_game`.\n",
+            "Craft bar for units, eggs, cards, world landmarks and HUD: before writing that work, `skills_read` `world-craft-bar`, `roblox-craft-bar`, `monetization-and-pages`, and `trending-simulator-systems` and copy their non-negotiable bar into the task brief. Default to bright sunlit `ClockTime = 14.5` lighting (azure `Atmosphere`, `Clouds`, `SunRaysEffect`, vivid bright grass/cobble `Texture`s — NEVER dark `ClockTime ~ 20.0` void or runtime `MaterialVariant` map writes inside `pcall`!). Assemble dressed R15 `Players:CreateHumanoidModelFromDescription` NPCs/Rivals with classic `585x559` painted `Shirt`/`Pants` PNGs (`r15_clothing_generate`) + `anime_face_generate` decals + `terrain_sculpt` + `world_kit_generate` (`theme:\"sanctuary|harbor|metro|citadel|valley|skyisland\"`) & `asset_forge_autoproduce` (`builder:\"tripo_studio\"`) sculpted `.mesh` architecture/hair/armor/weapons/companions using `SpecialMesh.Offset = Vector3.zero` on bottom-anchored (`bounds.min.Y == 0`) accessories (NEVER `-part.Size.Y * 0.5` and NEVER scripted Blender UV-sphere/cone/cube primitives or raw neon `Part` landmark boxes!), `>= 0.25` stud vertical separation between stacked pads (zero coplanar Z-fighting), `StudsOffset.Y >= 5.0` stud-scaled `UDim2.fromScale` (`MaxDistance <= 52`) unclipped portal/landmark billboards, bold `#FFFFFF`/`#FFE066` + `>= 2.5px` `#05070B` `UIStroke` HUD controls with colorful rarity sunburst `ViewportFrame`s, Roblox `Highlight` cel-outlines (`OutlineColor = Color3.fromRGB(10, 12, 22)`, `OutlineTransparency = 0.15`, `FillTransparency = 1`, muted by `ModalManager` whenever modals open), stylized `Beam`/`Trail`/`ParticleEmitter` VFX, and mandatory `studio_stage_content` + `sandbox_playtest` (`spatial_audit: 0`, `interactive_audit: 100%`) + `e2e_prove_game`.\n",
             worker_shared_rules!()
         ),
         _ => concat!(
@@ -4711,6 +4790,10 @@ pub fn build_pinned_project_contracts(project_dir: &Path) -> String {
             };
             blocks.push(format!("Pinned `{rel}`:\n{snippet}{suffix}"));
         }
+    }
+    let ro_ctx = crate::project_context::read_context_prompt_bundle(project_dir, 4 * 1024);
+    if !ro_ctx.trim().is_empty() {
+        blocks.push(format!("Read-only synthesized context (`.openro/context/*.md`):\n{}", ro_ctx.trim()));
     }
     if blocks.is_empty() {
         String::new()
@@ -6771,6 +6854,31 @@ fn tool_verify_task(handle: &Arc<RunHandle>, caller: &str, args: &Value) -> Resu
             }
         }
 
+        if passed && !is_code && !is_lune {
+            let has_explicit_proof = args
+                .get("proof")
+                .and_then(Value::as_array)
+                .is_some_and(|arr| arr.iter().filter_map(Value::as_str).any(|s| !s.trim().is_empty()));
+            let notes_low = notes.to_ascii_lowercase();
+            let has_check_note = [
+                "luau_check",
+                "spatial_audit",
+                "playtest",
+                "scene_graph_audit",
+                "mesh_audit",
+                "studio_verify",
+                "visual_critique",
+                "lune",
+            ]
+            .iter()
+            .any(|k| notes_low.contains(k));
+            if !pt_ok && !sb_ok && !has_explicit_proof && !has_check_note {
+                return Err(format!(
+                    "Verifier gate refused: task '{task_id}' requires observed check proof (e.g. args.proof or passing playtest/spatial_audit/luau_check) before passing."
+                ));
+            }
+        }
+
         let ts = now_ms();
         let (rep_passed, rep_errors) = if pt_ok || sb_ok {
             (Some(true), 0)
@@ -7314,7 +7422,7 @@ fn tool_project_read_file(handle: &Arc<RunHandle>, args: &Value) -> Result<Value
         }));
     }
 
-    // Cap individual read outputs to ~8 KiB and guide pagination via start_line/end_line.
+    // Cap individual read outputs at TEAMWORK_READ_FILE_MAX_BYTES and guide pagination via start_line/end_line.
     let slice_lines: Vec<&str> = sliced.lines().collect();
     let mut kept_lines = Vec::new();
     let mut used = 0usize;
@@ -8234,6 +8342,16 @@ fn tool_mechanics_check(handle: &Arc<RunHandle>, args: &Value) -> Result<Value, 
 fn tool_study_status(handle: &Arc<RunHandle>) -> Result<Value, String> {
     let project_dir = handle.state.lock().unwrap().project_dir.clone();
     crate::study_check::study_status(&project_dir).map_err(|e| e.message)
+}
+
+/// True when a failed `project_check` has no analyzer or selene fault and every
+/// stylua diff is in a file outside `claimed`.
+fn only_unclaimed_format_diffs(check: &Value, claimed: &[&str]) -> bool {
+    check.pointer("/luau/passed") == Some(&Value::Bool(true))
+        && check.pointer("/selene/passed") == Some(&Value::Bool(true))
+        && check.pointer("/stylua/stdout").and_then(Value::as_str).is_some_and(|out| {
+            out.contains("Diff in ") && !claimed.iter().any(|path| out.contains(&format!("Diff in {path}")))
+        })
 }
 
 fn tool_project_check(handle: &Arc<RunHandle>, caller: &str, args: &Value) -> Result<Value, String> {
@@ -10713,7 +10831,7 @@ mod tests {
         assert!(is_write_or_submit_tool("submit_task"));
         assert!(is_write_or_submit_tool("adapter_invoke"));
 
-        // 19 x 6 KB reads (~114 KB) get capped <= 28 KiB while summarizing overflowed steps.
+        // 19 x 6 KB reads (~114 KB) get capped <= 96 KiB while summarizing overflowed steps.
         let batch: Vec<String> = (0..19)
             .map(|i| {
                 format!(
@@ -10724,10 +10842,10 @@ mod tests {
             .collect();
         let capped = cap_turn_tool_results(&batch, false, true);
         assert!(capped.len() <= MAX_TURN_TOOL_RESULT_BYTES, "len={}", capped.len());
-        assert!(capped.contains("capped at 28 KiB"));
+        assert!(capped.contains("capped at 96 KiB"));
         assert!(capped.contains("[omitted overflow:"));
 
-        // Single huge 40 KB result also stays UTF-8 safe & <= 28 KiB.
+        // Single huge 40 KB result also stays UTF-8 safe & <= 96 KiB.
         let huge = vec![format!("tool_result (project_files): {}", "é".repeat(20_000))];
         let capped_single = cap_turn_tool_results(&huge, false, false);
         assert!(capped_single.len() <= MAX_TURN_TOOL_RESULT_BYTES);
@@ -11469,6 +11587,16 @@ if args.action == "configure":
         let _ = oc_thread.join();
         shared.teamwork.shutdown();
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn format_gate_still_blocks_faults_the_agent_can_fix() {
+        let check = |luau: bool, diff: &str| json!({ "luau": { "passed": luau }, "selene": { "passed": true }, "stylua": { "stdout": diff } });
+        let own = ["src/server/Mine.server.luau"];
+        assert!(only_unclaimed_format_diffs(&check(true, "Diff in src/shared/Other.luau:\n"), &own));
+        assert!(!only_unclaimed_format_diffs(&check(true, "Diff in src/server/Mine.server.luau:\n"), &own));
+        assert!(!only_unclaimed_format_diffs(&check(false, "Diff in src/shared/Other.luau:\n"), &own));
+        assert!(!only_unclaimed_format_diffs(&check(true, ""), &own));
     }
 
     #[test]

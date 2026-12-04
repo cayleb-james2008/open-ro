@@ -9,7 +9,7 @@ use openro_rs::png_io::encode_rgba;
 use openro_rs::projects::ProjectRef;
 use openro_rs::studio_plugin::render_companion_lua;
 use serde_json::{json, Value};
-use std::path::Path;
+use std::path::PathBuf;
 
 fn make_solid_png(w: u32, h: u32, px: [u8; 4]) -> Vec<u8> {
     encode_rgba(w, h, &vec![px; (w * h) as usize])
@@ -60,13 +60,14 @@ fn clean_world_parsed() -> Value {
 
 #[test]
 fn screenshot_pixel_audit_rejects_glare_and_void_and_passes_achx_references() {
-    let tapsim_plaza = Path::new("/home/cayleb/Work/scratch/tapsim-studio-qa/01_hub_plaza.png");
-    let acx_stage = Path::new("/home/cayleb/Work/scratch/acx-studio-qa/stage.png");
-    let achx_1 = Path::new("/home/cayleb/Work/scratch/achx-references/achx_thumb_1.png");
-    let achx_2 = Path::new("/home/cayleb/Work/scratch/achx-references/achx_thumb_2.png");
+    let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
+    let tapsim_plaza = home.join("Work/scratch/tapsim-studio-qa/01_hub_plaza.png");
+    let acx_stage = home.join("Work/scratch/acx-studio-qa/stage.png");
+    let achx_1 = home.join("Work/scratch/achx-references/achx_thumb_1.png");
+    let achx_2 = home.join("Work/scratch/achx-references/achx_thumb_2.png");
 
     if tapsim_plaza.is_file() {
-        let rep = audit_screenshot_file(tapsim_plaza).expect("decode tapsim 01_hub_plaza.png");
+        let rep = audit_screenshot_file(&tapsim_plaza).expect("decode tapsim 01_hub_plaza.png");
         assert_eq!(rep["passed"], json!(false), "blown-out plaza must fail: {rep}");
         assert!(
             rep["fail_codes"].as_array().unwrap().contains(&json!("PIXEL.EXPOSURE_GLARE")),
@@ -75,7 +76,7 @@ fn screenshot_pixel_audit_rejects_glare_and_void_and_passes_achx_references() {
     }
 
     if acx_stage.is_file() {
-        let rep = audit_screenshot_file(acx_stage).expect("decode acx stage.png");
+        let rep = audit_screenshot_file(&acx_stage).expect("decode acx stage.png");
         assert_eq!(rep["passed"], json!(false), "dark void stage must fail: {rep}");
         assert!(
             rep["fail_codes"].as_array().unwrap().contains(&json!("PIXEL.BLACK_VOID")),
@@ -84,8 +85,8 @@ fn screenshot_pixel_audit_rejects_glare_and_void_and_passes_achx_references() {
     }
 
     if achx_1.is_file() && achx_2.is_file() {
-        let r1 = audit_screenshot_file(achx_1).expect("decode achx_thumb_1.png");
-        let r2 = audit_screenshot_file(achx_2).expect("decode achx_thumb_2.png");
+        let r1 = audit_screenshot_file(&achx_1).expect("decode achx_thumb_1.png");
+        let r2 = audit_screenshot_file(&achx_2).expect("decode achx_thumb_2.png");
         assert_eq!(r1["passed"], json!(true), "achx_thumb_1 must pass: {r1}");
         assert_eq!(r2["passed"], json!(true), "achx_thumb_2 must pass: {r2}");
     }

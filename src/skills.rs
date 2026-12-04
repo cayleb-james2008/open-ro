@@ -897,6 +897,11 @@ const BUILTIN_QUALITY_SKILLS: &[(&str, &str, &str)] = &[
         "world-craft-bar",
         include_str!("../skills/openro-quality/world-craft-bar/SKILL.md"),
     ),
+    (
+        "openro-quality/anime-art-forge/SKILL.md",
+        "anime-art-forge",
+        include_str!("../skills/openro-quality/anime-art-forge/SKILL.md"),
+    ),
 ];
 
 pub fn resolve_skill_packs_dir() -> Option<std::path::PathBuf> {

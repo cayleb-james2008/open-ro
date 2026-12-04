@@ -152,13 +152,15 @@ makePart(lobby, "EastBridgeDeck", Vector3.new(36, 1, 12), CFrame.new(44, 2, -14)
 makePart(lobby, "WestBridgeDeck", Vector3.new(36, 1, 12), CFrame.new(-44, 2, -14), Color3.fromRGB(237, 228, 211), Enum.Material.Marble)
 
 -- 3. Japanese Torii Summon Shrine (Translucent Light Beam = 0.76)
-local rollPedestal = makePart(lobby, "RollPedestal", Vector3.new(12, 1, 12), CFrame.new(0, 3.8, -61), Color3.fromRGB(56, 189, 248), Enum.Material.Neon, Enum.PartType.Cylinder)
+local rollPedestal = makePart(lobby, "RollPedestal", Vector3.new(12, 1, 12), CFrame.new(0, 3.0, -61), Color3.fromRGB(56, 189, 248), Enum.Material.Neon, Enum.PartType.Cylinder)
 addLight(rollPedestal, Color3.fromRGB(56, 189, 248), 1.5, 28)
 addBillboard(rollPedestal, "JAPANESE TORII SUMMON SHRINE", Color3.fromRGB(255, 196, 60), 23.5)
+makePart(lobby, "ToriiBaseL", Vector3.new(3.4, 5.2, 3.4), CFrame.new(-9.5, 2.7, -71), Color3.fromRGB(71, 85, 105), Enum.Material.Marble)
+makePart(lobby, "ToriiBaseR", Vector3.new(3.4, 5.2, 3.4), CFrame.new(9.5, 2.7, -71), Color3.fromRGB(71, 85, 105), Enum.Material.Marble)
 makePart(lobby, "ToriiPillarL", Vector3.new(2.4, 16.5, 2.4), CFrame.new(-9.5, 13.5, -71), Color3.fromRGB(220, 38, 38), Enum.Material.SmoothPlastic, Enum.PartType.Cylinder)
 makePart(lobby, "ToriiPillarR", Vector3.new(2.4, 16.5, 2.4), CFrame.new(9.5, 13.5, -71), Color3.fromRGB(220, 38, 38), Enum.Material.SmoothPlastic, Enum.PartType.Cylinder)
 makePart(lobby, "ToriiNukiBeam", Vector3.new(25, 1.4, 1.4), CFrame.new(0, 17.5, -71), Color3.fromRGB(220, 38, 38), Enum.Material.SmoothPlastic)
-makePart(lobby, "ToriiKasagiTop", Vector3.new(28, 1.6, 2.8), CFrame.new(0, 22.8, -71), Color3.fromRGB(41, 32, 27), Enum.Material.Wood)
+makePart(lobby, "ToriiKasagiTop", Vector3.new(28, 1.6, 2.8), CFrame.new(0, 22.8, -71), Color3.fromRGB(41, 32, 27), Enum.Material.Wood, Enum.PartType.Block, false)
 local holoRing = makePart(lobby, "HoloRing", Vector3.new(10, 0.7, 10), CFrame.new(0, 12.5, -71), Color3.fromRGB(56, 189, 248), Enum.Material.Neon, Enum.PartType.Block, false, 0.35)
 makePart(lobby, "SummonLightBeam", Vector3.new(4.0, 30, 4.0), CFrame.new(0, 18, -71), Color3.fromRGB(125, 211, 252), Enum.Material.Neon, Enum.PartType.Cylinder, false, 0.76)
 
@@ -166,9 +168,9 @@ makePart(lobby, "SummonLightBeam", Vector3.new(4.0, 30, 4.0), CFrame.new(0, 18, 
 makePart(lobby, "ColosseumFloor", Vector3.new(46, 2, 46), CFrame.new(80, 1.4, -18), Color3.fromRGB(230, 213, 184), Enum.Material.Sand)
 local bossShrine = makePart(lobby, "BossRaidShrine", Vector3.new(18, 10, 6), CFrame.new(80, 7.5, -36), Color3.fromRGB(194, 65, 12), Enum.Material.Marble)
 addBillboard(bossShrine, "BOSS RAID COLOSSEUM", Color3.fromRGB(239, 68, 68), 11.5)
-makePart(lobby, "ChampionStatue", Vector3.new(5, 11, 3), CFrame.new(80, 9.5, -24), Color3.fromRGB(250, 204, 21), Enum.Material.Metal)
+makePart(lobby, "ChampionStatue", Vector3.new(5, 11, 3), CFrame.new(80, 7.9, -24), Color3.fromRGB(250, 204, 21), Enum.Material.Metal)
 
-local towerPortal = makePart(lobby, "TowerPortalGate", Vector3.new(7.5, 38, 7.5), CFrame.new(-80, 21, -18), Color3.fromRGB(56, 189, 248), Enum.Material.Neon, Enum.PartType.Cylinder, true, 0.42)
+local towerPortal = makePart(lobby, "TowerPortalGate", Vector3.new(7.5, 40, 7.5), CFrame.new(-80, 20, -18), Color3.fromRGB(56, 189, 248), Enum.Material.Neon, Enum.PartType.Cylinder, true, 0.42)
 addBillboard(towerPortal, "INFINITE TOWER SPIRE", Color3.fromRGB(56, 189, 248), 22)
 for s = 1, 12 do
     local ang = math.rad(s * 30)
@@ -197,7 +199,7 @@ for tidx, tpos in ipairs({ Vector3.new(-31, 6, -31), Vector3.new(31, 6, -31), Ve
 end
 
 -- 5. Hall of Legends 3D Card Showcases (Decal + SurfaceGui ImageLabel + Particle + Light + Billboard + Highlight)
-local boardWall = makePart(lobby, "LeaderboardWall", Vector3.new(34, 13.0, 2.2), CFrame.new(0, 15.5, 79), Color3.fromRGB(30, 41, 59), Enum.Material.SmoothPlastic)
+local boardWall = makePart(lobby, "LeaderboardWall", Vector3.new(34, 13.0, 2.2), CFrame.new(0, 15.5, 79), Color3.fromRGB(30, 41, 59), Enum.Material.SmoothPlastic, Enum.PartType.Block, false)
 local galleryFolder = lobby:FindFirstChild("CardShowcases")
 if not galleryFolder then
     galleryFolder = Instance.new("Folder")

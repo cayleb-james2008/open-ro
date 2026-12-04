@@ -1101,7 +1101,7 @@ fn parse_decks_from_scripts(
             let Some(name) = unquote_literal(args[1]) else {
                 continue;
             };
-            let collide_false = args.get(6).is_some_and(|a| a.trim() == "false");
+            let collide_false = args.iter().skip(6).any(|a| a.trim() == "false");
             if collide_false {
                 continue;
             }
@@ -1111,10 +1111,11 @@ fn parse_decks_from_scripts(
             let Some(center) = parse_cframe_pos(args[3]) else {
                 continue;
             };
-            let looks_like_floor = size[0] >= 12.0
-                && size[2] >= 12.0
-                && size[1] <= 12.0
-                && is_connector_or_floor_name(&name);
+            // Same rule as the instance-tree path: a broad shallow slab is ground
+            // whatever it is called.
+            let looks_like_floor = size[1] <= 12.0
+                && ((size[0] >= 16.0 && size[2] >= 16.0)
+                    || (size[0] >= 12.0 && size[2] >= 12.0 && is_connector_or_floor_name(&name)));
             if looks_like_floor {
                 decks.push(SupportSurface {
                     name,
@@ -1380,7 +1381,7 @@ fn parse_static_props_from_scripts(
                 .and_then(|a| parse_number_prefix(a))
                 .map(|(v, _)| v)
                 .unwrap_or(1.0);
-            let collide = !args.get(6).is_some_and(|a| a.trim() == "false");
+            let collide = !args.iter().skip(6).any(|a| a.trim() == "false");
 
             if let Some((_, base_pos)) = parse_vector3_literals(args[3]).into_iter().next() {
                 let raw_size = asset_key
@@ -1613,7 +1614,7 @@ fn parse_static_props_from_scripts(
             {
                 continue;
             }
-            let collide = !args.get(6).is_some_and(|a| a.trim() == "false");
+            let collide = !args.iter().skip(6).any(|a| a.trim() == "false");
             if !collide {
                 continue;
             }
@@ -1761,17 +1762,18 @@ fn evaluate_static_props(
                     .filter(|d| d.contains_2d(prop.cx, prop.cz, 0.5) && d.max_y <= prop.min_y + 0.6)
                     .max_by(|a, b| a.max_y.total_cmp(&b.max_y));
                 if let Some(deck) = best_deck {
-                    // Also check if another larger solid prop sits directly underneath this prop
+                    // Also check whether a solid prop (same model or not) carries this one: it
+                    // starts lower and reaches up to, or into, this prop's underside. The
+                    // lowest part of a floating assembly has no such carrier and is flagged.
                     let best_under_prop = props
                         .iter()
                         .filter(|other| {
-                            other.model_group != prop.model_group
-                                && other.can_collide
-                                && other.max_y <= prop.min_y + 0.6
+                            other.can_collide
+                                && other.min_y < prop.min_y - 0.05
                                 && (prop.cx - other.cx).abs() <= other.hx + 0.5
                                 && (prop.cz - other.cz).abs() <= other.hz + 0.5
                         })
-                        .map(|o| o.max_y)
+                        .map(|o| o.max_y.min(prop.min_y))
                         .fold(deck.max_y, f64::max);
                     let gap = prop.min_y - best_under_prop;
                     if gap > 0.75 {

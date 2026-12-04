@@ -40,7 +40,7 @@ fn scratch(tag: &str) -> DirCleanup {
         .unwrap()
         .as_nanos();
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let path = PathBuf::from("/home/cayleb/Work/scratch").join(format!(
+    let path = openro_rs::config::scratch_root().join(format!(
         "openro-v150-{}-{}-{}",
         tag,
         nanos,

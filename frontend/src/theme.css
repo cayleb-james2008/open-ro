@@ -81,7 +81,6 @@
   --glass-rim-bottom: rgba(255, 255, 255, 0.42);
   --glass-rim-tint: rgba(255, 255, 255, 0.72);
   --glass-inner-glow: rgba(255, 255, 255, 0.48);
-  --glass-surface-sheen: rgba(255, 255, 255, 0.54);
   --glass-canvas-glow-1: rgba(255, 255, 255, 0.96);
   --glass-canvas-glow-2: rgba(232, 224, 238, 0.65);
   --glass-cta-rim: rgba(255, 255, 255, 0.36);
@@ -169,7 +168,6 @@
   --glass-rim-bottom: rgba(255, 255, 255, 0.12);
   --glass-rim-tint: rgba(255, 255, 255, 0.2);
   --glass-inner-glow: rgba(255, 255, 255, 0.075);
-  --glass-surface-sheen: rgba(255, 255, 255, 0.085);
   --glass-canvas-glow-1: rgba(255, 255, 255, 0.085);
   --glass-canvas-glow-2: rgba(236, 230, 244, 0.05);
   --glass-cta-rim: rgba(255, 255, 255, 0.38);

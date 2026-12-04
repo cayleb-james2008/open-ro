@@ -189,7 +189,7 @@ try {
   await p.locator('[aria-label="Filter asset gallery"]').getByRole("button", { name: /^All/ }).click();
   check(
     "Asset Gallery shows filter controls and swarm forge action",
-    await p.getByRole("button", { name: "Ask swarm to forge assets" }).isVisible(),
+    await p.getByRole("button", { name: "Generate missing assets" }).isVisible(),
   );
 
   const uiKitApiRes = await p.evaluate(async () => {

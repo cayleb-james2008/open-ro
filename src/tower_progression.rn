@@ -131,7 +131,7 @@ local function saveFloor(player)
     local key = "Player_" .. player.UserId
     local best = math.max(1, floorVal.Value)
     pcall(function()
-        towerBoard:SetAsync(key, best)
+        towerBoard:UpdateAsync(key, function() return best end)
     end)
 end
 

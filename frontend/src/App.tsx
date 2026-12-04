@@ -434,6 +434,9 @@ function normalizeSwarmBoard(raw: unknown): SwarmBoardSnapshot | null {
     clarify_answers: b.clarify_answers && typeof b.clarify_answers === "object"
       ? (b.clarify_answers as Record<string, string>)
       : null,
+    signal: b.signal && typeof b.signal === "object"
+      ? (b.signal as SwarmBoardSnapshot["signal"])
+      : null,
   };
 }
 
@@ -581,7 +584,7 @@ export function App() {
       const p = window.location.pathname;
       if (p === "/play" || h === "#/lab" || h === "#/play" || h === "#/ship") return "ship";
     } catch {}
-    return "swarm";
+    return "studio";
   });
   const [codeDiffOpen, setCodeDiffOpen] = useState(false);
   const codeDiffDialogRef = useRef<HTMLDialogElement>(null);
@@ -2091,7 +2094,7 @@ export function App() {
       const nextBoard = normalizeSwarmBoard(res.board);
       setSwarmBoard(nextBoard);
       if (!nextBoard?.awaiting_user) {
-        setCenterTab("swarm");
+        setCenterTab("studio");
         setRightDockCollapsed(false);
         if (window.matchMedia("(max-width: 1099px)").matches) setMobilePane("studio");
       }
@@ -2155,7 +2158,7 @@ export function App() {
         return;
       }
       if (res.board) setSwarmBoard(normalizeSwarmBoard(res.board));
-      setCenterTab("swarm");
+      setCenterTab("studio");
       setRightDockCollapsed(false);
       if (window.matchMedia("(max-width: 1099px)").matches) setMobilePane("studio");
       void refreshChats();
@@ -3782,29 +3785,20 @@ export function App() {
       data-studio-workspace
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface"
     >
-      {/* Agents sidebar: four clean agent-native tabs (Swarm, Live, Assets, Ship) */}
+      {/* Clean creator-focused tabs: Live | Assets | Ship */}
       <div className="flex flex-none items-center gap-2 border-b border-hairline px-3.5 max-sm:px-2.5">
         <div role="group" aria-label="Studio workbench tab" className="flex min-w-0 items-center gap-4 max-sm:gap-3">
             <button
               type="button"
-              aria-pressed={centerTab === "swarm"}
-              onClick={() => { setWatchMember(null); setManualTool(null); setCenterTab("swarm"); }}
-              className={"relative -mb-px inline-flex h-11 items-center gap-1.5 border-b-2 px-0.5 text-sm font-medium transition disabled:pointer-events-none disabled:text-ink-3 " + (centerTab === "swarm" ? "border-blue text-ink" : "border-transparent text-ink-2 hover:text-ink")}
-            >
-              <Users className="size-3.5 max-sm:hidden" strokeWidth={1.5} aria-hidden />
-              <span>Swarm</span>
-              {swarmRunId && !swarmBoard?.dissolved && (
-                <Pill className="bg-pill-active-bg px-1.5 py-0 text-xs text-pill-active-fg">Live</Pill>
-              )}
-            </button>
-            <button
-              type="button"
-              aria-pressed={centerTab === "studio"}
+              aria-pressed={centerTab === "studio" || centerTab === "swarm"}
               onClick={() => { setWatchMember(null); setManualTool(null); openStudio(); }}
-              className={"relative -mb-px inline-flex h-11 items-center gap-1.5 border-b-2 px-0.5 text-sm font-medium transition " + (centerTab === "studio" ? "border-blue text-ink" : "border-transparent text-ink-2 hover:text-ink")}
+              className={"relative -mb-px inline-flex h-11 items-center gap-1.5 border-b-2 px-0.5 text-sm font-medium transition " + (centerTab === "studio" || centerTab === "swarm" ? "border-blue text-ink" : "border-transparent text-ink-2 hover:text-ink")}
             >
               <Monitor className="size-3.5 max-sm:hidden" strokeWidth={1.5} aria-hidden />
               <span>Live</span>
+              {swarmRunId && !swarmBoard?.dissolved && (
+                <Pill className="bg-pill-active-bg px-1.5 py-0 text-xs text-pill-active-fg">Live</Pill>
+              )}
             </button>
             <button
               type="button"
@@ -3883,7 +3877,7 @@ export function App() {
                 member={liveFollowMember}
                 activeTool={activeLiveTool}
                 following={coordinatorView && Boolean(liveFollowMember)}
-                onBack={() => { setWatchMember(null); setManualTool(null); setCenterTab("swarm"); }}
+                onBack={() => { setWatchMember(null); setManualTool(null); openStudio(); }}
               />
               <AgentToolViewport
                 tool={activeLiveTool}
@@ -3911,7 +3905,7 @@ export function App() {
                   onSelectMember={(m) => { setWatchMember(m); setManualTool(null); }}
                   onOpenMember={(member) => {
                     setSwarmFocus({ member, nonce: Date.now() });
-                    setCenterTab("swarm");
+                    openStudio();
                   }}
                 />
               </div>
@@ -4141,6 +4135,7 @@ export function App() {
                 { label: "Anime card battler", prompt: "Build a polished anime card battle game with packs, equip deck, and NPC fights" },
                 { label: "Obby with coins", prompt: "Build an obby with 4 checkpoints, jump pads, and coin leaderstats" },
                 { label: "Boss fight arena", prompt: "Build a boss fight arena with melee sword, health bar, and wave phases" },
+                { label: "Design R6 Anime Character", prompt: "Design a modular PBR R6 anime character kit anchored on assets/r6_reference/r6_base_mannequin_ref.png and mount it into the game" },
                 { label: "VIP GamePass & daily streak", prompt: "Add a VIP GamePass, ProcessReceipt developer product, and 7-day daily reward streak" },
               ].map((chip) => (
                 <Button
@@ -4213,7 +4208,7 @@ export function App() {
             onSubmitClarifyAnswers={(answers, extra) => void submitClarifyAnswers(answers, extra)}
             onOpenScriptDiff={(p) => handleOpenScriptInCodeDiff(p)}
             onOpen={() => {
-              setCenterTab("swarm");
+              setCenterTab("studio");
               setRightDockCollapsed(false);
               setMobilePane("studio");
             }}
@@ -4694,6 +4689,7 @@ export function App() {
                     />
                     <SystemLibrary
                       place={place}
+                      projectId={ship.activeId}
                       canBuild={canBuild}
                       busy={busy}
                       buildingTitle={building?.build}
@@ -4825,6 +4821,7 @@ export function App() {
               onOpenWizard={() => setWizardOpen(true)}
               canCheckUpdate={update.canCheck}
               onCheckUpdate={() => void update.check()}
+              activeProjectId={ship.activeId}
               onApplied={({ studioConnected, modelConfigured, workspaceMode: nextMode, modelId: nextModelId, antigravityIssue: nextIssue }) => {
                 setStudioOk(studioConnected);
                 setModelOk(modelConfigured);

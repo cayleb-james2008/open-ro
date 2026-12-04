@@ -51,6 +51,12 @@ pub struct RuntimeConfig {
     pub openai_image_api_key: Option<String>,
     /// `"auto"` | `"gemini"` | `"openai"`
     pub image_provider: Option<String>,
+    /// `"tripo_studio"` (default shared Camoufox) | `"tripo_api"` (OpenAPI v3) | `"blender_mcp"` (free).
+    pub model3d_provider: Option<String>,
+    /// Tripo model version (`v3.1-20260211`, `v3.0-20250812`, `P2-20260801`, `P1-20260311`).
+    pub tripo_model: Option<String>,
+    /// Optional Tripo Agentic Canvas project URL (`https://studio.tripo3d.ai/canvas/projects/...`).
+    pub tripo_canvas_url: Option<String>,
 }
 
 impl RuntimeConfig {
@@ -79,6 +85,9 @@ impl RuntimeConfig {
             gemini_api_key: str_opt("gemini_api_key"),
             openai_image_api_key: str_opt("openai_image_api_key"),
             image_provider: str_opt("image_provider"),
+            model3d_provider: str_opt("model3d_provider"),
+            tripo_model: str_opt("tripo_model"),
+            tripo_canvas_url: str_opt("tripo_canvas_url"),
         }
     }
 
@@ -97,6 +106,9 @@ impl RuntimeConfig {
             "gemini_api_key": self.gemini_api_key,
             "openai_image_api_key": self.openai_image_api_key,
             "image_provider": self.image_provider,
+            "model3d_provider": self.model3d_provider,
+            "tripo_model": self.tripo_model,
+            "tripo_canvas_url": self.tripo_canvas_url,
         });
         let body = serde_json::to_string_pretty(&val)
             .map_err(|e| format!("serialize config: {e}"))?;

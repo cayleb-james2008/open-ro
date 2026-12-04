@@ -1,3 +1,33 @@
+## [2.3.0] - 2026-12-04
+
+- **Anime Art Forge Default Pipeline (`skills/openro-quality/anime-art-forge/SKILL.md`, `scripts/anime_art_forge.py`, `src/templates/*.luau`):**
+  - New built-in default pipeline for high-craft anime art: direct style transfer from verified human references (zero AI-art or YouTube-facecam refs, zero generic style buzzwords), mandatory camera-angle diversity, 2-arm canonical anatomy QA, and strict one-poster-per-asset R6 store thumbnails.
+  - `scripts/anime_art_forge.py` is the forge CLI (`card`, `store-poster`, `card-border`, `icon-sheet`, `chained-12f-cinematic`, `chained-12f-stand`) with repeatable `--ref-image` grounding, `--camera-angle`, `--sheet-index`, `--dry-run`, and `--json`. The `chatgpt-imagegen` executable is now resolved fail-closed (`$CHATGPT_IMAGEGEN` -> `PATH` -> `~/.agents/skills/chatgpt-image-gen/chatgpt-imagegen`) instead of assuming a bare command name, and `--dry-run` reports the resolved path.
+  - Chained `3 x (2x2)` 12-frame `24 FPS` (`0.50s`) stop-motion cinematics and `#00FF00` chroma-keyed Stand Attacks drive the new Luau kits: `StandAttackPlayerKit.luau` (3-slot concurrent non-blocking pool with `FX: FULL | FAST | OFF` auto-`FAST` AFK bypass), `CinematicCutInKit.luau`, `SanctumBackdropKit.luau`, and `SkillTreeKit.luau`.
+  - Wired as the `anime_2d_card_stopmotion` default Studio playbook (`src/game_playbooks.rs`), a built-in quality skill (`src/skills.rs`), and Law 11 prompt guidance (`src/ui_kit.rs`); gated by `tests/v149_anime_2d_craft.rs` and `scripts/test_anime_art_forge.py`.
+- **Wave-2 Studio Goal Loops, Triage, Precedents & Claim-Requires-Proof (`src/server.rs`, `src/task_triage.rs`, `src/game_playbooks.rs`, `src/teamwork.rs`):**
+  - Verifiable Studio goal loops (`GET/POST /api/projects/:id/goals`, `/goals/:idx/tick`, `/goals/stop`), fast calibrated task triage (`POST /api/projects/:id/triage`), structured design precedents (`GET/POST /api/projects/:id/decisions` with `.openro/context/decisions.md`), and fail-closed claim-requires-proof lifecycle graduation (`BoardEvent::Verify`, `POST /api/playbooks/graduate`).
+- **Local Image-to-3D Removed (3D is Tripo; Blender MCP for free work):**
+  - Deleted the local TripoSR / Hunyuan3D / TRELLIS.2 / Pixal3D code in `src/asset_forge.rs`, its four Python workers, and the tests that only covered it. Old builder names are still refused with directions to `tripo_studio`, `tripo_api`, or `blender_mcp`.
+  - Skills and swarm prompts no longer tell agents to call `pixal3d_rocm` (which the forge refused); `hero_focal_landmark` now accepts Tripo provenance.
+  - The ChatGPT turnaround reframer cuts the flat studio background with Pillow instead of the removed TRELLIS tool, and the Blender sheet generator runs on the system `python3` instead of the removed venv.
+- **Fixes Found While Testing This Release:**
+  - The `studio-default` taste pack hash is re-declared after the host-path scrub, and UI guidance keeps the "10 Rules" label alongside Law 11.
+  - Structured Blender requests (`parts`, `script`, `preset`, `map_kit`) stay on the free local pipeline instead of being routed to the paid Tripo canvas driver.
+  - The verifier prompt now documents the `proof` array that non-code tasks need to pass.
+  - `project_check` no longer blocks a submit over formatting in files the agent does not claim; the read-cap notice states the real 96 KiB limit.
+  - Spatial audit: a part in the same model can carry another, broad slabs count as ground in script worlds, and `collide = false` is honoured wherever it sits in `makePart`.
+  - Built-in `currency` and `tower_progression` systems use `UpdateAsync`; hanging decor in the card-battler world no longer collides and several floating parts now rest on supports.
+  - Removed the linear gradients from the Glass theme.
+- **Repository Hygiene & Release Hardening:**
+  - Untracked the local-only agent working artifacts (`docs/JOB.md`, `docs/ROLE-COVERAGE.md`) and made the two consumers that read them tolerate a fresh checkout.
+  - Scrubbed every hardcoded workstation path from tracked sources, tests, docs, taste-pack provenance, and `assets/r6_kits/*/audit.json` in favour of `openro_rs::config::scratch_root()`, `$HOME`-relative optional fixtures, and repo-relative provenance.
+  - Assembled the synthetic redaction/security test tokens at runtime, so static secret scanning reports zero working-tree leaks while the same regexes and redaction paths stay under test.
+  - Removed every `template-injection` finding from `.github/workflows/release.yml` by passing the planned version through `env: VERSION` instead of inline `${{ }}` expansion (actionlint and zizmor clean).
+- **Known Issues:**
+  - The 1-click "Anime Card Battles" template fails its own playtest: the blueprint and the `card_gallery_world` script both build several landmarks, so the build reports overlapping parts. Five tests that cover it fail.
+  - The `check-ui` end-to-end gate does not pass (it was already failing in 2.2.0) and still expects the removed Swarm tab.
+
 ## [2.2.0] - 2026-12-03
 
 - **Craft Overhaul: 3D Blender Studio UI Icons, Fail-Closed Procedural UI Ban, Sleek AnimeUiKit & R15/Architectural Craft Kits, Split Visual Critic (`v2.2.0`):**
