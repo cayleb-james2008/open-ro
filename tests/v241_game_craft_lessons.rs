@@ -172,3 +172,126 @@ fn forge_cli_enforces_original_ip_and_no_baked_ui_in_code() {
         );
     }
 }
+
+/// Fail-closed proof that a freshly generated OpenRO project — not just a
+/// shipped skill doc or a kit template — carries every UI/animation lesson
+/// into its Luau and JSON. Before the lesson skills were registered, this
+/// generated project had one ScreenGui, no kits, and asset_count 0.
+#[test]
+fn generated_lesson_sample_project_carries_ui_and_animation_lessons() {
+    let dir = PathBuf::from("/home/cayleb/Work/scratch/cardgame-handoff/openro-v241-test")
+        .join(format!("sample-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let summary = openro_rs::lesson_sample::build(&dir)
+        .unwrap_or_else(|e| panic!("lesson sample generation failed: {e}"));
+
+    let read_gen = |rel: &str| -> String {
+        std::fs::read_to_string(dir.join(rel))
+            .unwrap_or_else(|e| panic!("{rel}: {e}"))
+    };
+    let hud = read_gen("src/client/LessonHud.client.luau");
+
+    // Dual ScreenGui split; no persistent CanvasGroup anywhere in the HUD;
+    // no weak-key theme cache; explicit AutomaticSize.X floor guard.
+    assert_eq!(
+        hud.matches("Instance.new(\"ScreenGui\")").count(),
+        2,
+        "generated HUD must have a dual ScreenGui split: {hud}"
+    );
+    assert!(
+        hud.contains("ApexHudSplit") && hud.contains("ApexCutInOverlaySplit"),
+        "generated HUD must name both split layers"
+    );
+    assert!(
+        !hud.contains("Instance.new(\"CanvasGroup\")"),
+        "generated HUD must own no persistent CanvasGroup"
+    );
+    assert!(
+        !hud.contains("__mode"),
+        "generated HUD must not use a weak-key instance cache"
+    );
+    let hud_audit = analyze_script("StarterPlayer.StarterPlayerScripts.LessonHud", &hud);
+    assert!(
+        !hud_audit.has_code("E_PERSISTENT_CANVASGROUP"),
+        "detector must stay clean on generated HUD: {:?}",
+        hud_audit.errors()
+    );
+    assert!(
+        !hud_audit.has_code("E_WEAK_KEY_INSTANCE_CACHE"),
+        "detector must stay clean on generated theme table: {:?}",
+        hud_audit.errors()
+    );
+    assert!(
+        hud.contains("AutomaticSize.X") && hud.contains("guardAutomaticSizeX"),
+        "generated HUD must guard AutomaticSize.X against clipping"
+    );
+
+    // 3-slot, 24 FPS, 12-frame stand attack + cinematic with FX modes.
+    for marker in [
+        "3-slot",
+        "STAND_SLOTS = 3",
+        "24 FPS",
+        "FPS = 24",
+        "FRAMES_PER_SEQUENCE = 12",
+        "FULL",
+        "FAST",
+        "OFF",
+        "StandAttackPlayerKit",
+        "CinematicCutInKit",
+    ] {
+        assert!(
+            hud.contains(marker),
+            "generated HUD lost animation marker {marker:?}"
+        );
+    }
+
+    // The canonical kits are actually emitted into the project, and the
+    // generated HUD requires each of them.
+    for kit in [
+        "AnimeUiKit",
+        "StandAttackPlayerKit",
+        "CinematicCutInKit",
+        "SkillTreeKit",
+        "SanctumBackdropKit",
+    ] {
+        let src = read_gen(&format!("src/shared/{kit}.luau"));
+        assert!(
+            hud.contains(&format!("require(Shared.{kit})")),
+            "generated HUD does not require {kit}"
+        );
+        assert!(src.contains("--!strict"), "{kit} is not strict Luau");
+    }
+
+    // Non-zero asset bindings in both the module and the manifest.
+    let asset_ids = read_gen("src/shared/AssetIds.luau");
+    let bindings = asset_ids.matches("key = \"lesson/card-").count();
+    assert!(
+        bindings > 0,
+        "generated AssetIds has zero non-zero asset bindings"
+    );
+    let manifest: serde_json::Value =
+        serde_json::from_str(&read_gen("asset-manifest.json")).expect("asset manifest JSON");
+    let asset_count = manifest["asset_count"].as_u64().unwrap_or(0);
+    assert!(asset_count > 0, "generated asset-manifest.json has asset_count 0");
+    assert_eq!(asset_count as usize, bindings, "manifest and module disagree");
+    for entry in manifest["assets"].as_array().unwrap() {
+        let file = entry["filename"].as_str().unwrap();
+        let bytes = std::fs::read(dir.join("assets").join(file))
+            .unwrap_or_else(|e| panic!("shipped asset {file}: {e}"));
+        assert!(bytes.starts_with(&[0x89, b'P', b'N', b'G']), "{file} is not a real PNG");
+    }
+
+    let markers: serde_json::Value =
+        serde_json::from_str(&read_gen("lesson-markers.json")).expect("lesson markers JSON");
+    assert_eq!(markers["dual_screengui_count"], 2);
+    assert_eq!(markers["persistent_canvas_group"], false);
+    assert_eq!(markers["weak_key_theme_cache"], false);
+    assert_eq!(markers["automatic_size_x_guard"], true);
+    assert_eq!(markers["stand_slots"], 3);
+    assert_eq!(markers["fps"], 24);
+    assert_eq!(markers["frames_per_sequence"], 12);
+    assert_eq!(markers["idea_playtest_passed"], true);
+    assert_eq!(markers["audit_error_count"], 0, "generated sample has Luau audit errors");
+    assert_eq!(markers["audit_warning_count"], 0, "generated sample has Luau audit warnings");
+    assert_eq!(summary["asset_count"], asset_count);
+}
