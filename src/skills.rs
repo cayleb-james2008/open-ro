@@ -1060,7 +1060,7 @@ fn collect_skill_files_no_symlinks(
     depth: usize,
     out: &mut Vec<std::path::PathBuf>,
 ) {
-    if depth > 3 || out.len() >= 500 {
+    if depth > 8 || out.len() >= 500 {
         return;
     }
     let Ok(rd) = std::fs::read_dir(cur) else {
