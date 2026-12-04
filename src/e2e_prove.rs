@@ -1429,19 +1429,7 @@ pub fn run_e2e_prove(shared: &Shared, r: &ProjectRef, body: &Value) -> Result<Va
     };
 
     let mut started_play = false;
-    let is_playing = mcp
-        .get_studio_state()
-        .ok()
-        .is_some_and(|st| {
-            st.get("playing").and_then(Value::as_bool) == Some(true)
-                || st.get("is_playing").and_then(Value::as_bool) == Some(true)
-                || st
-                    .get("active_datamodel")
-                    .or_else(|| st.get("datamodel_type"))
-                    .and_then(Value::as_str)
-                    .is_some_and(|dm| dm.eq_ignore_ascii_case("Client") || dm.eq_ignore_ascii_case("Server"))
-        });
-    if !is_playing {
+    if !crate::playtest::studio_is_playing(mcp) {
         mcp.start_stop_play("start_play")
             .map_err(|e| (502, format!("could not start Play Solo for e2e-prove: {e}")))?;
         started_play = true;

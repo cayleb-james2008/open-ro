@@ -6453,14 +6453,22 @@ pub fn await_live_studio_readiness(
     )
 }
 
-fn studio_is_playing(mcp: &mut McpClient) -> bool {
-    if !mcp.has_exact_tool("get_studio_state") {
+pub(crate) fn studio_is_playing(mcp: &mut McpClient) -> bool {
+    if !mcp.has_tool("get_studio_state") {
         return false;
     }
     let Ok(val) = mcp.get_studio_state() else {
         return false;
     };
-    if val.get("playing").and_then(Value::as_bool) == Some(true) {
+    studio_state_is_playing(&val)
+}
+
+fn studio_state_is_playing(val: &Value) -> bool {
+    let val = normalize_studio_state(val);
+    if ["playing", "is_playing"]
+        .iter()
+        .any(|key| val.get(key).and_then(Value::as_bool) == Some(true))
+    {
         return true;
     }
     let dm = val
@@ -9086,7 +9094,7 @@ pub struct StudioVerifyReadiness {
 /// text under "output" (e.g. "- Current Studio Mode: Edit"). Normalize that
 /// text into the same fields the pure readiness gate already checks. No fact
 /// is invented: Edit stays Edit, Play stays Play.
-fn normalize_studio_state_for_readiness(state: &Value) -> Value {
+fn normalize_studio_state(state: &Value) -> Value {
     let Some(text) = state.get("output").and_then(Value::as_str) else {
         return state.clone();
     };
@@ -9174,7 +9182,7 @@ where
     let mut last_error = "no Studio state observed".to_string();
     let mut polls = 0u32;
     for _ in 1..=attempts {
-        let observed = normalize_studio_state_for_readiness(&poll()?);
+        let observed = normalize_studio_state(&poll()?);
         polls += 1;
         last_state = readiness_state_label(&observed);
         last_dm = readiness_datamodel(&observed);
@@ -9937,6 +9945,24 @@ pub fn verify_studio_ui_golden(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn studio_play_ownership_recognizes_live_mcp_text_and_structured_state() {
+        let playing = json!({
+            "output": "- Current Studio Mode: Play\n- Available DataModels: Client, Server\n- Focused DataModel in the viewport: Client",
+        });
+        let editing = json!({
+            "output": "- Current Studio Mode: Edit\n- Available DataModels: Edit\n- Focused DataModel in the viewport: Edit",
+        });
+
+        assert!(studio_state_is_playing(&playing));
+        assert!(!studio_state_is_playing(&editing));
+        assert!(studio_state_is_playing(&json!({"playing": true})));
+        assert!(studio_state_is_playing(&json!({"is_playing": true})));
+        assert!(studio_state_is_playing(&json!({"datamodel_type": "server"})));
+        assert!(studio_state_is_playing(&json!({"studio_mode": "run_server"})));
+        assert!(!studio_state_is_playing(&json!({"mode": "edit"})));
+    }
 
     #[test]
     fn error_lines() {
