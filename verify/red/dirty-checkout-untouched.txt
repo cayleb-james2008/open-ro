@@ -1,3 +1,0 @@
-FAIL (seeded defect: scratch tree file modified)
-clean=655abc4f5fcc8737481d6fe1305998ac93ed2ccd00191cecc994bb0bac5e6b81  -
-dirty=66f51cf913d47365607a9d7fe47cdbf98e24b77d8b82db2a4153b29b6b4b69d8  -

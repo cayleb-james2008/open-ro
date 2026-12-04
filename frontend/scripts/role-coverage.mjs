@@ -17,7 +17,7 @@ const SRC = path.join(FRONTEND, "src");
 
 const issues = [];
 
-const roleMdPath = path.join(ROOT, "ROLE-COVERAGE.md");
+const roleMdPath = path.join(ROOT, "docs", "ROLE-COVERAGE.md");
 if (!fs.existsSync(roleMdPath)) {
   issues.push("ROLE-COVERAGE.md is missing");
 }
