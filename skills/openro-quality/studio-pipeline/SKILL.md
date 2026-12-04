@@ -25,3 +25,18 @@ Read this before launching or executing a full multi-department Roblox game buil
    - `economist`: Server-authoritative `ProcessReceipt` (`MonetizationConfig.luau`), `economy_sim` balancing, strictly `Private` & `forSale: false`.
 5. **Phase 5 — `critic` & Playtest Verification (`depends_on: lookdev, engineer, juice, economist`):**
    - Stages assets (`studio_stage_content` `force: true`), boots live Roblox Studio Play Solo, and runs `e2e_prove_game` with **split `visual_compare` references** (`.openro/visual_refs/world/` for world/hub/terrain frames, `.openro/visual_refs/ui/` for HUD/modal frames), the 6 hard anti-primitive checks (`WORLD.SPAWN_OBSTRUCTED`, `WORLD.FLAT_PLASTIC_SLAB`, `WORLD.LOW_PBR_FIDELITY`, `WORLD.BALD_MANNEQUIN_NPC`, `UI.STALE_OR_EMPTY_STATE`, `VFX.NO_LIVE_FEEL`), and `visual_critic` targeted bounces back to the exact responsible department (`architect`, `sculptor`, `lookdev`, `artisan`, `engineer`, `juice`) until `craft_score` and every functional gate PASS.
+
+## Executable sample gate (do not sign off on prose alone)
+
+The UI/animation lessons are only "done" when a freshly generated project contains their markers in Luau and JSON. Build one locally with the offline CLI, which runs the same `ideas::find("anime-card-battles-apex")` plan and Rune skills as `POST /api/ideas/build`, then binds real local art:
+
+```
+CARGO_TARGET_DIR=<scratch-target> CARGO_BUILD_JOBS=2 cargo run --offline --bin build-lesson-sample -- <sample-dir>
+```
+
+Concrete acceptance values in that generated directory:
+
+- `src/client/LessonHud.client.luau`: exactly **two** `Instance.new("ScreenGui")` (`ApexHudSplit` static layer + `ApexCutInOverlaySplit` transient layer), **zero** `Instance.new("CanvasGroup")`, no `__mode` weak-key theme table, and a `guardAutomaticSizeX()` that floors `AutomaticSize.X` with an explicit minimum width before measuring text. The static-analysis detectors `E_PERSISTENT_CANVASGROUP` and `E_WEAK_KEY_INSTANCE_CACHE` must be clean on this script.
+- Same script: `STAND_SLOTS = 3`, `FPS = 24` with `FRAME_MS = 1000 / FPS`, `FRAMES_PER_SEQUENCE = 12` (0.50 s per sequence), and FX modes `FULL` / `FAST` / `OFF` with an AFK downgrade to `FAST`; it requires the canonical `AnimeUiKit`, `SkillTreeKit`, `StandAttackPlayerKit`, `CinematicCutInKit`, `SanctumBackdropKit` from `ReplicatedStorage.Shared`. The cut-in's `CanvasGroup` is transient and destroyed when the 12-frame sequence ends.
+- `src/shared/AssetIds.luau`: non-zero `rbxasset://openro-assets/` rows matching real PNG bytes under `assets/`; `asset-manifest.json` has `asset_count > 0` (never 0). `lesson-markers.json` records every value above plus `audit_error_count` and `audit_warning_count`, both of which must be 0.
+- Fail-closed test: `CARGO_TARGET_DIR=<scratch-target> CARGO_BUILD_JOBS=2 cargo test --offline --test v241_game_craft_lessons`. Before the lesson skills were registered this generated sample had one ScreenGui, no kits and `asset_count: 0`; the test fails on those assertions. A pass on shipped kit templates alone is not evidence — assert the generated project.
