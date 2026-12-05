@@ -1,3 +1,19 @@
+## [Unreleased]
+
+- **Growth panel: Discord and Roblox Ads (`src/growth.rs`, `src/discord.rs`, `src/roblox_ads.rs`, `frontend/src/app/GrowthPanel.tsx`):**
+  - New Growth section in the Ship panel. Discord: token saved through Settings (`discord_bot_token`, masked, added to every scrub list), server ids, setup preview and apply, pause, change log, a Discord-only helper, and an owner switch for the helper to read member messages (off by default, pending the terms check in the README).
+  - `/api/discord/*` and `/api/ads/*` are loopback only and answer only same-origin requests from the app's page. `/api/ads/status` now reports the real gate state (it was a hardcoded reply in `v148_routes.rs`) and why real spend is off.
+  - Discord upkeep runs about once a minute and the ads optimiser is offered a pass every minute, each on its own thread from boot.
+  - The offline browser build says Discord and Ads need the desktop app and shows no numbers.
+- **Protection of secrets and Discord state:** agent file tools, project file routes, git init and commit-all skip the secrets folder and `<data_dir>/discord/`; reverting a commit that touches them is refused. Lune scripts, the sandbox runner, rojo builds and CLI adapters run under bubblewrap with those folders hidden.
+- **Behaviour changes (off by default; turn back on with `OPENRO_ALLOW_LOCAL_PROGRAMS=1` at start, which also blocks ad approvals):**
+  - CLI tool adapters do not run, test or count as available, and saving a new or changed CLI command is refused. This covers the built-in presets `tripo-agentic-canvas-cli`, `youtube-nocopyright-music-cli`, `audioldm-s-local-cli`, `stable-audio-small-cli`, `tangoflux-sfx-cli`, `audioldm2-sfx-cli`, `stable-audio-open-cli`, `playwright-cdp-cli`, `craft-anything-cli`, `rea-cli`, `blender-mcp-oss`, `luau-lsp-cli`, `darklua-cli`, `asphalt-cli` and `rokit-cli`, and the `custom-cli` template. A capability then uses the next enabled HTTP adapter, if there is one.
+  - A Studio MCP bridge command is started only if it is `OPENRO_MCP_COMMAND`, `OPENRO_AUTO_OPEN_MCP_CMD`, `~/.local/bin/roblox-studio-mcp` or the bridge this machine already detects. Other commands sent by a request, or saved in Settings (`mcp_command`) and started at boot, are refused.
+  - Without bubblewrap (non-Linux, or user namespaces off), Lune scripts are refused.
+  - With bubblewrap, Lune scripts and the sandbox runner have no network.
+  - No built-in CLI preset was shown safe to keep on: a Lune script can write to the home folder, so a preset's program on `PATH` or in `<data_dir>/bin` can be replaced.
+- **Fixes:** Settings rejected the `discord_bot_token` key the ads/Discord branches expected.
+
 ## [2.3.0] - 2026-12-04
 
 - **Anime Art Forge Default Pipeline (`skills/openro-quality/anime-art-forge/SKILL.md`, `scripts/anime_art_forge.py`, `src/templates/*.luau`):**

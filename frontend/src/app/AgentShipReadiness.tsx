@@ -6,10 +6,11 @@ import { Pill } from "@/components/kibo-ui/pill";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
 import { TelemetryGateStrip } from "@/components/telemetry/TelemetryGateStrip";
 import { LiveOpsGrowthPanel } from "./LiveOpsGrowthPanel";
+import { GrowthPanel } from "./GrowthPanel";
 import { call, projUrl, type ProjectReadiness } from "./ship/api";
 import type { Ship } from "./ship/useShip";
 
-type ShipSection = "readiness" | "dropoff" | "thumbnails";
+type ShipSection = "readiness" | "dropoff" | "thumbnails" | "growth";
 
 const SAFETY_LOCKS = [
   "PRIVATE visibility",
@@ -115,12 +116,13 @@ export function AgentShipReadiness({
         </p>
       </section>
 
-      <SegmentedControl aria-label="Ship section" size="sm" className="w-fit flex-none">
+      <SegmentedControl aria-label="Ship section" size="sm" className="w-fit max-w-full flex-none overflow-x-auto">
         {(
           [
             ["readiness", "Readiness"],
             ["dropoff", "Where Players Leave"],
             ["thumbnails", "Store Thumbnails"],
+            ["growth", "Growth"],
           ] as const
         ).map(([id, label]) => (
           <SegmentedControlItem
@@ -128,14 +130,16 @@ export function AgentShipReadiness({
             data-checked={section === id ? "" : undefined}
             aria-pressed={section === id}
             onClick={() => setSection(id)}
-            className="text-xs max-md:!h-11"
+            className="shrink-0 text-xs max-md:!h-11"
           >
             {label}
           </SegmentedControlItem>
         ))}
       </SegmentedControl>
 
-      {section !== "readiness" ? (
+      {section === "growth" ? (
+        <GrowthPanel />
+      ) : section !== "readiness" ? (
         <LiveOpsGrowthPanel
           projectId={projectId}
           view={section}

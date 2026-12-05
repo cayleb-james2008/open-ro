@@ -3247,6 +3247,20 @@ export function installWebEngine() {
     if (!Array.isArray(chat.consoleLogs)) chat.consoleLogs = [];
     if (!chat.playMode) chat.playMode = "edit";
 
+    // Growth (Discord + Roblox Ads) needs the desktop app: it holds the bot token, the
+    // Open Cloud key and the spend gate. The browser version says so and shows no numbers.
+    if (u.pathname.startsWith("/api/discord/") || u.pathname.startsWith("/api/ads/")) {
+      return jsonResponse(
+        {
+          ok: false,
+          offline: true,
+          error:
+            "Discord and Roblox Ads run in the OpenRO desktop app on this computer. The browser version does not connect to them.",
+        },
+        503,
+      );
+    }
+
     if (method === "GET" && u.pathname === "/api/version") {
       return jsonResponse({ name: "openro-rs", version: "1.30.0" });
     }

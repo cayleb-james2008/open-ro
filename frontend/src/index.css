@@ -349,3 +349,36 @@ dialog::backdrop {
   overscroll-behavior: contain;
   background: var(--scrim);
 }
+
+/* Growth change log: a table on wide containers, stacked rows when narrow. */
+.growth-table {
+  container-type: inline-size;
+}
+@container (width < 480px) {
+  .growth-table table,
+  .growth-table thead,
+  .growth-table tbody,
+  .growth-table tr,
+  .growth-table th,
+  .growth-table td {
+    display: block;
+  }
+  .growth-table thead {
+    display: none;
+  }
+  .growth-table tr {
+    border-block-end: 1px solid var(--color-hairline, currentColor);
+    padding-block: 0.25rem;
+  }
+  .growth-table td::before {
+    content: attr(data-label) ": ";
+    color: var(--color-ink-3, inherit);
+  }
+  .growth-table td {
+    max-width: none;
+    white-space: normal;
+  }
+  .growth-table td:empty {
+    display: none;
+  }
+}

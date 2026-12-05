@@ -414,7 +414,7 @@ impl Discord {
             "ping_roles": PING_ROLES,
             "owner_steps": [
                 "Create the server yourself; a bot cannot.",
-                "Create an app with a bot in the Discord Developer Portal and save its token in Settings.",
+                "Create an app with a bot in the Discord Developer Portal and save its bot token in the Growth panel.",
                 INTENT_STEP,
                 "Invite the bot with the invite URL.",
             ],
@@ -450,10 +450,10 @@ impl Discord {
 
     /// One exchange; a 429 is retried after the time Discord asks for.
     fn request(&self, method: &str, path: &str, body: Option<&Value>, reason: Option<&str>) -> R<Value> {
-        let token = self.store.get(DISCORD_BOT_KEY).ok_or("Add the Discord bot token in Settings first.")?;
+        let token = self.store.get(DISCORD_BOT_KEY).ok_or("Save the Discord bot token in the Growth panel first.")?;
         let key = sha256_hex(format!("{}{token}", self.base).as_bytes());
         if REJECTED.lock().unwrap_or_else(|e| e.into_inner()).contains(&key) {
-            return Err("Discord rejected the bot token. Save a new one in Settings.".to_string());
+            return Err("Discord rejected the bot token. Save a new one in the Growth panel.".to_string());
         }
         for attempt in 0..4 {
             if method != "GET" && self.paused() {
@@ -489,7 +489,7 @@ impl Discord {
             }
             if status == 401 {
                 REJECTED.lock().unwrap_or_else(|e| e.into_inner()).push(key);
-                return Err("Discord rejected the bot token. Save a new one in Settings.".to_string());
+                return Err("Discord rejected the bot token. Save a new one in the Growth panel.".to_string());
             }
             if status >= 300 {
                 let detail: String = text(&value["message"]).chars().take(200).collect();
