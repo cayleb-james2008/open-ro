@@ -374,10 +374,38 @@ impl Discord {
         result.map_err(|e| format!("pause switch: {e}"))
     }
 
+    /// A token is saved and a server is chosen.
+    pub fn configured(&self) -> bool {
+        self.store.has(DISCORD_BOT_KEY) && self.state().is_ok_and(|st| !st.guild_id.is_empty())
+    }
+
+    /// Owner switch: may an AI agent read member messages and threads? Off unless the
+    /// flag file exists, so a missing or unreadable flag keeps reading off.
+    pub fn agent_may_read_messages(&self) -> bool {
+        self.dir.join("agent_reads_messages").is_file()
+    }
+
+    /// Owner switch; deliberately not an agent tool.
+    pub fn set_agent_may_read_messages(&self, on: bool) -> R<()> {
+        let flag = self.dir.join("agent_reads_messages");
+        let result = if on {
+            std::fs::create_dir_all(&self.dir).and_then(|_| std::fs::write(&flag, b""))
+        } else {
+            match std::fs::remove_file(&flag) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+                _ => Ok(()),
+            }
+        };
+        result.map_err(|e| format!("message reading switch: {e}"))
+    }
+
     pub fn status(&self) -> Value {
         let st = self.state().unwrap_or_default();
         json!({
             "has_token": self.store.has(DISCORD_BOT_KEY),
+            "configured": self.configured(),
+            "application_id": st.application_id,
+            "agent_reads_messages": self.agent_may_read_messages(),
             "paused": self.paused(),
             "guild_id": st.guild_id,
             "invite_url": invite_url(&st.application_id, Some(&st.guild_id)).ok(),
@@ -1209,6 +1237,30 @@ pub fn tool_definitions() -> Vec<Value> {
         tool("discord_close_ticket", "Close an open ticket thread.", &[("thread_id", "string", true)]),
         tool("discord_action_log", "Recent changes made to the server.", &[("limit", "integer", false)]),
     ]
+}
+
+/// Tools that hand member-written text to the caller.
+pub const MEMBER_TEXT_TOOLS: [&str; 2] = ["discord_read_messages", "discord_list_threads"];
+
+/// What an AI agent is offered: [`tool_definitions`], without the member-text reads
+/// unless the owner switched them on ([`Discord::set_agent_may_read_messages`]).
+pub fn agent_tool_definitions(d: &Discord) -> Vec<Value> {
+    let reads = d.agent_may_read_messages();
+    tool_definitions()
+        .into_iter()
+        .filter(|t| reads || !MEMBER_TEXT_TOOLS.contains(&t["name"].as_str().unwrap_or("")))
+        .collect()
+}
+
+/// The agent's only way to act: a name outside [`agent_tool_definitions`] is refused.
+pub fn call_agent_tool(d: &Discord, name: &str, args: &Value) -> R<Value> {
+    if MEMBER_TEXT_TOOLS.contains(&name) && !d.agent_may_read_messages() {
+        return Err("Reading member messages is off. The owner can turn it on in the Growth panel.".to_string());
+    }
+    if !tool_definitions().iter().any(|t| t["name"] == name) {
+        return Err(format!("'{name}' is not a Discord tool; only Discord tools are available here"));
+    }
+    call_tool(d, name, args)
 }
 
 pub fn call_tool(d: &Discord, name: &str, args: &Value) -> R<Value> {

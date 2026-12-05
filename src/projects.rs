@@ -111,6 +111,9 @@ pub fn safe_join(root: &Path, rel: &str) -> Result<PathBuf, String> {
     if !canon.starts_with(&root_canon) {
         return Err(format!("path '{rel}' must stay inside the project folder"));
     }
+    if crate::secrets::is_protected(&joined) {
+        return Err(format!("'{rel}': {}", crate::secrets::PROTECTED_MSG));
+    }
     Ok(joined)
 }
 
@@ -2433,6 +2436,56 @@ pub fn git_log(dir: &Path, limit: usize) -> Result<Vec<Value>, String> {
 
 const TOOL_OUT_CAP: usize = 65_536;
 
+/// `bwrap` when it is installed and works here (user namespaces can be switched off).
+fn bubblewrap() -> Option<&'static Path> {
+    static BWRAP: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    BWRAP
+        .get_or_init(|| {
+            if !cfg!(target_os = "linux") {
+                return None;
+            }
+            let bin = find_tool("bwrap", "")?;
+            let ok = std::process::Command::new(&bin)
+                .args(["--dev-bind", "/", "/", "--unshare-pid", "--proc", "/proc", "--die-with-parent", "true"])
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success());
+            ok.then_some(bin)
+        })
+        .as_deref()
+}
+
+/// Whether project programs run with OpenRO's secrets and Discord state hidden.
+pub fn program_sandbox_available() -> bool {
+    crate::secrets::protected_dirs().is_empty() || bubblewrap().is_some()
+}
+
+/// The command for a project program. With protected folders registered and bubblewrap
+/// available, the program sees an empty scratch folder in place of each of them (and
+/// its own process list only, so it cannot reach them through `/proc/<pid>/root`).
+pub(crate) fn guarded_command<A: AsRef<std::ffi::OsStr>>(bin: &Path, dir: &Path, args: &[A]) -> std::process::Command {
+    let protected = crate::secrets::protected_dirs();
+    match bubblewrap().filter(|_| !protected.is_empty()) {
+        Some(bwrap) => {
+            let mut cmd = std::process::Command::new(bwrap);
+            cmd.args(["--dev-bind", "/", "/", "--unshare-pid", "--proc", "/proc", "--die-with-parent"]);
+            for d in &protected {
+                let _ = std::fs::create_dir_all(d);
+                cmd.arg("--tmpfs").arg(d);
+            }
+            cmd.arg("--chdir").arg(dir).arg("--").arg(bin).args(args);
+            cmd
+        }
+        None => {
+            let mut cmd = std::process::Command::new(bin);
+            cmd.args(args);
+            cmd
+        }
+    }
+}
+
 pub(crate) fn run_bounded(
     bin: &Path,
     dir: &Path,
@@ -2440,8 +2493,7 @@ pub(crate) fn run_bounded(
     timeout_secs: u64,
 ) -> Result<(i32, bool, u64, String, String), String> {
     let started = std::time::Instant::now();
-    let mut child = std::process::Command::new(bin)
-        .args(args)
+    let mut child = guarded_command(bin, dir, args)
         .current_dir(dir)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
@@ -2925,6 +2977,14 @@ pub fn run_lune(
     }
     if extra_args.iter().any(|a| a.contains('\0')) {
         return Err("script arguments cannot contain NUL bytes".into());
+    }
+    // A Lune script is any program. Without a sandbox it could read the bot token or
+    // delete the Discord pause flag, so it needs the owner's switch.
+    if !program_sandbox_available() && !crate::tool_adapters::local_programs_allowed() {
+        return Err(format!(
+            "Lune scripts run only inside a sandbox that hides OpenRO's secrets, and none is available here (Linux with bubblewrap). To run them anyway, start OpenRO with {}=1",
+            crate::tool_adapters::ALLOW_LOCAL_PROGRAMS_ENV
+        ));
     }
     let cap_secs = timeout_secs.clamp(1, 120);
     let mut args = vec!["run".to_string(), rel.clone()];

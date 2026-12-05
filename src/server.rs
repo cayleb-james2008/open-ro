@@ -256,6 +256,7 @@ impl Shared {
     /// inside `data_dir`.
     pub fn with_data_dir(agent: Option<Agent>, game_name: String, data_dir: PathBuf) -> Arc<Shared> {
         let _ = std::fs::create_dir_all(&data_dir);
+        crate::secrets::protect_data_dir(&data_dir);
         let updater = crate::update::Updater::from_env("OPENRO", "openro-rs", env!("CARGO_PKG_VERSION"), "cayleb-james2008/open-ro", true);
         let mut agent = agent;
         let undoable = Arc::new(std::sync::Mutex::new(std::collections::HashSet::new()));
@@ -5964,6 +5965,7 @@ fn config_snapshot(shared: &Shared) -> Value {
         .as_ref()
         .and_then(|s| s.get(crate::secrets::OPENCLOUD_KEY));
     let tripo_key = crate::tripo::resolve_tripo_api_key(store.as_ref());
+    let discord_token = store.as_ref().and_then(|s| s.get(crate::secrets::DISCORD_BOT_KEY));
     let opencloud_creator = store
         .as_ref()
         .map(crate::opencloud::creator_json)
@@ -6009,6 +6011,8 @@ fn config_snapshot(shared: &Shared) -> Value {
         "has_opencloud_key": opencloud_key.is_some(),
         "opencloud_key_masked": opencloud_key.as_deref().map(crate::secrets::mask),
         "opencloud_creator": opencloud_creator,
+        "has_discord_bot_token": discord_token.is_some(),
+        "discord_bot_token_masked": discord_token.as_deref().map(crate::secrets::mask),
         "secrets_dir_shared": secrets_dir_shared,
     })
 }
@@ -6296,6 +6300,23 @@ fn apply_config(shared: &Shared, body: &Value) -> Result<Value, String> {
             crate::tripo::register_secrets_dir(s.dir().to_path_buf());
         }
     }
+    if body
+        .get("clear_discord_bot_token")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+    {
+        if let Some(s) = &secret_store {
+            s.clear(crate::secrets::DISCORD_BOT_KEY)?;
+        }
+    } else if let Some(k) = body.get("discord_bot_token").and_then(|v| v.as_str()) {
+        let t = k.trim();
+        if !t.is_empty() {
+            let Some(s) = &secret_store else {
+                return Err("saving the Discord bot token requires a persistent data directory".to_string());
+            };
+            s.set(crate::secrets::DISCORD_BOT_KEY, t)?;
+        }
+    }
 
     if let Some(auto_plugin) = body.get("auto_install_plugin").and_then(|v| v.as_bool()) {
         crate::studio_plugin::set_auto_install_pref(shared.data_dir.as_deref(), auto_plugin)?;
@@ -6506,6 +6527,7 @@ fn collect_known_secrets(shared: &Shared) -> Vec<String> {
         crate::secrets::OPENCLOUD_KEY,
         crate::secrets::GEMINI_KEY,
         crate::secrets::OPENAI_IMAGE_KEY,
+        crate::secrets::DISCORD_BOT_KEY,
     ] {
         if let Some(v) = store.get(key) {
             out.push(v);

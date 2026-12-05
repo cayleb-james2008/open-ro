@@ -13,6 +13,60 @@ pub const OPENAI_IMAGE_KEY: &str = "openai_image_api_key";
 pub const TRIPO_KEY: &str = "tripo_api_key";
 pub const DISCORD_BOT_KEY: &str = "discord_bot_token";
 
+/// Folders that agent file tools and the programs they start must never reach: the
+/// secrets folder and `<data_dir>/discord/` (its pause flag and action log are what
+/// keep the Discord bot paused and capped). Registered when a server starts.
+static PROTECTED: std::sync::RwLock<Vec<PathBuf>> = std::sync::RwLock::new(Vec::new());
+
+/// Full path with symlinks resolved as far as the path exists.
+fn resolved(path: &Path) -> PathBuf {
+    let abs = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    abs.ancestors()
+        .find_map(|a| Some(std::fs::canonicalize(a).ok()?.join(abs.strip_prefix(a).ok()?)))
+        .unwrap_or(abs)
+}
+
+/// Protect the secrets folder and the Discord state folder of `data_dir`. The folders
+/// are created so a sandbox can mask them before anything is written there.
+pub fn protect_data_dir(data_dir: &Path) {
+    let store = SecretStore::for_data_dir(data_dir);
+    let _ = store.ensure_dir();
+    let _ = std::fs::create_dir_all(data_dir.join("discord"));
+    for dir in [store.dir().to_path_buf(), data_dir.join("discord")] {
+        let dir = resolved(&dir);
+        let mut list = PROTECTED.write().unwrap_or_else(|e| e.into_inner());
+        if !list.contains(&dir) {
+            list.push(dir);
+        }
+    }
+}
+
+pub fn protected_dirs() -> Vec<PathBuf> {
+    PROTECTED.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// True when `path` is, or is inside, a protected folder (after resolving symlinks).
+pub fn is_protected(path: &Path) -> bool {
+    let list = PROTECTED.read().unwrap_or_else(|e| e.into_inner());
+    if list.is_empty() {
+        return false;
+    }
+    let p = resolved(path);
+    list.iter().any(|d| p.starts_with(d))
+}
+
+/// True when `path` is protected or holds a protected folder somewhere below it.
+pub fn touches_protected(path: &Path) -> bool {
+    let list = PROTECTED.read().unwrap_or_else(|e| e.into_inner());
+    if list.is_empty() {
+        return false;
+    }
+    let p = resolved(path);
+    list.iter().any(|d| p.starts_with(d) || d.starts_with(&p))
+}
+
+pub const PROTECTED_MSG: &str = "that path is OpenRO's own secrets or Discord state and is off limits";
+
 #[derive(Clone, Debug)]
 pub struct SecretStore {
     dir: PathBuf,

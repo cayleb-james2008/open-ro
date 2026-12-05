@@ -267,6 +267,7 @@ fn is_openro_file(ctx: &InvokeCtx, path: &Path) -> bool {
     };
     let (path, data) = (real(path), real(ctx.data_dir));
     path.starts_with(real(ctx.store.dir())) || path.starts_with(data.join("bin")) || path.parent() == Some(data.as_path())
+        || crate::secrets::is_protected(&path)
 }
 
 /// Resolve a CLI executable path inside an optional `<data_dir>/bin/<command>`
@@ -946,8 +947,9 @@ fn normalize_secret_key_name(name: &str) -> Result<String, String> {
         && norm
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
-    // The Open Cloud key can publish and buy ads: no adapter may send or replace it.
-    if [secrets::OPENCLOUD_KEY, crate::opencloud::CREATOR_SECRET].contains(&norm.as_str()) {
+    // The Open Cloud key can publish and buy ads, and the Discord bot token can ban
+    // members: no adapter may send or replace either.
+    if [secrets::OPENCLOUD_KEY, crate::opencloud::CREATOR_SECRET, secrets::DISCORD_BOT_KEY].contains(&norm.as_str()) {
         return Err(format!("secret '{norm}' is reserved for OpenRO and not available to adapters"));
     }
     if ok {

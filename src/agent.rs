@@ -7447,6 +7447,9 @@ pub fn project_safe_path(
     if !canon_probe.starts_with(&canon_root) {
         return Err(format!("path '{rel}' escapes project root"));
     }
+    if crate::secrets::is_protected(&full) || (for_write && crate::secrets::touches_protected(&full)) {
+        return Err(format!("'{norm}': {}", crate::secrets::PROTECTED_MSG));
+    }
     Ok((norm, full))
 }
 
@@ -7481,6 +7484,9 @@ fn collect_project_files(
             continue;
         }
         let path = entry.path();
+        if crate::secrets::is_protected(&path) {
+            continue;
+        }
         if let Ok(meta) = entry.metadata() {
             if meta.is_dir() {
                 collect_project_files(root, &path, out, cap);
@@ -7599,6 +7605,9 @@ pub fn project_files_list(root: &std::path::Path, dir: &str) -> Result<Value, St
         }
         let Ok(meta) = entry.metadata() else { continue };
         let path = entry.path();
+        if crate::secrets::is_protected(&path) {
+            continue;
+        }
         let rel = path
             .strip_prefix(&canon_root)
             .unwrap_or(&path)

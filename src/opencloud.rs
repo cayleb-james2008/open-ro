@@ -5616,6 +5616,7 @@ fn scrub_error_reply(ctx: &Ctx, reply: Reply) -> Reply {
                 secrets::OPENCLOUD_KEY,
                 secrets::GEMINI_KEY,
                 secrets::OPENAI_IMAGE_KEY,
+                secrets::DISCORD_BOT_KEY,
             ]
             .into_iter()
             .filter_map(|k| ctx.store.get(k))

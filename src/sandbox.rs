@@ -13,7 +13,7 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::io::{BufWriter, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
@@ -698,11 +698,8 @@ fn run_lune_sandbox(
     }
 
     let started = Instant::now();
-    let mut child = Command::new(&bin)
-        .arg("run")
-        .arg(&runtime_path)
-        .arg(&input_path)
-        .arg(&report_path)
+    let run_args = [Path::new("run"), runtime_path.as_path(), input_path.as_path(), report_path.as_path()];
+    let mut child = projects::guarded_command(&bin, &scratch_dir, &run_args)
         .current_dir(&scratch_dir)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
