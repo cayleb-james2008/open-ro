@@ -9,7 +9,7 @@
 use crate::assets::{append_art_log, sanitize_art_slug};
 use crate::opencloud::{now_iso, safe_rel, Oc};
 use serde_json::{json, Value};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -50,9 +50,30 @@ fn python_bin() -> String {
 fn run_python_json(script: &str, payload: &Value, cwd: &Path, timeout_s: u64) -> R<Value> {
     let payload_bytes =
         serde_json::to_vec(payload).map_err(|e| Oc { status: 500, msg: format!("encode payload: {e}") })?;
-    let mut cmd = Command::new(python_bin());
-    cmd.arg("-c")
-        .arg(script)
+    // The current folder is taken off `sys.path` (an `art/json.py` must not be imported),
+    // and a script the agent wrote runs in the offline sandbox with only the project
+    // writable: the word denylist is easy to get round.
+    let source = format!("{}{script}", crate::vfx_forge::SAFE_SYS_PATH_PY);
+    let py = PathBuf::from(python_bin());
+    let agent_code = payload.get("mode").and_then(Value::as_str) == Some("script");
+    let sandbox_dir = cwd.parent().unwrap_or(cwd).to_path_buf();
+    // bwrap leaves an empty `.git` mount point in a project without one.
+    struct TidyGit(PathBuf, bool);
+    impl Drop for TidyGit {
+        fn drop(&mut self) {
+            crate::projects::tidy_git_mountpoint(&self.0, self.1);
+        }
+    }
+    let _tidy = agent_code.then(|| TidyGit(sandbox_dir.clone(), sandbox_dir.join(".git").exists()));
+    let mut cmd = if agent_code {
+        crate::projects::guarded_script_command(&py, &sandbox_dir, cwd, &[std::ffi::OsStr::new("-c"), std::ffi::OsStr::new(&source)], true)
+            .map_err(|msg| Oc { status: 403, msg })?
+    } else {
+        let mut c = Command::new(&py);
+        c.arg("-c").arg(&source);
+        c
+    };
+    cmd.env("PYTHONSAFEPATH", "1")
         .current_dir(cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

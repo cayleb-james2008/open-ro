@@ -79,8 +79,8 @@ fn http_req(
         format!("{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n")
     } else {
         format!(
-            "{method} {path} HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-            body.len()
+            "{method} {path} HTTP/1.1\r\nHost: {host}\r\n{page}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len(), page = page_headers(path, &host.to_string())
         )
     };
     stream.write_all(header.as_bytes()).unwrap();
@@ -1165,4 +1165,13 @@ print(json.dumps({{"ok": True, "out": out, "width": 1, "height": 1, "model_ui": 
     }
 
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// What OpenRO's own page sends: the Open Cloud key route wants it.
+fn page_headers(path: &str, host: &str) -> String {
+    if path == "/api/opencloud/key" {
+        format!("Sec-Fetch-Site: same-origin\r\nOrigin: http://{host}\r\n")
+    } else {
+        String::new()
+    }
 }

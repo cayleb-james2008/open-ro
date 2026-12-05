@@ -528,6 +528,7 @@ fn make_absolute_path(p: &Path) -> PathBuf {
 }
 
 fn run_blender_with_timeout(
+    agent_code: bool,
     blender_exe: &str,
     script_path: &Path,
     spec_path: &Path,
@@ -539,18 +540,26 @@ fn run_blender_with_timeout(
     let spec_abs = make_absolute_path(spec_path);
     let stage_abs = make_absolute_path(stage_dir);
     let work_abs = make_absolute_path(work_dir);
-    let mut child = Command::new(blender_exe)
-        .args([
-            "--background",
-            "--factory-startup",
-            "--python-exit-code",
-            "1",
-            "--python",
-        ])
-        .arg(&script_abs)
-        .arg("--")
-        .arg(&spec_abs)
-        .arg(&stage_abs)
+    // The spec can carry an agent-written script: Blender runs in the offline sandbox
+    // with only this run's scratch folder writable.
+    let scratch_abs = script_abs.parent().unwrap_or(&work_abs).to_path_buf();
+    let mut child = crate::projects::guarded_script_command(
+        Path::new(blender_exe),
+        &scratch_abs,
+        &work_abs,
+        &[
+            std::ffi::OsStr::new("--background"),
+            std::ffi::OsStr::new("--factory-startup"),
+            std::ffi::OsStr::new("--python-exit-code"),
+            std::ffi::OsStr::new("1"),
+            std::ffi::OsStr::new("--python"),
+            script_abs.as_os_str(),
+            std::ffi::OsStr::new("--"),
+            spec_abs.as_os_str(),
+            stage_abs.as_os_str(),
+        ],
+        agent_code,
+    )?
         .current_dir(&work_abs)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -850,6 +859,7 @@ pub fn generate(
     std::fs::write(&spec_path, spec_bytes).map_err(|e| format!("write mesh spec: {e}"))?;
 
     let (status, stdout, stderr) = run_blender_with_timeout(
+        spec.get("script").is_some_and(|v| !v.is_null()),
         blender_exe,
         &script_path,
         &spec_path,
@@ -3239,8 +3249,14 @@ pub fn blender_session_exec(
         .path
         .as_deref()
         .ok_or_else(|| "Blender executable path missing for blender_session_exec".to_string())?;
-    let out = Command::new(blender_bin)
-        .args([
+    // The script is agent-written Python: the word denylist is easy to get round, so
+    // Blender runs it in the offline sandbox with only the project writable.
+    let had_git = project_root.join(".git").exists();
+    let out = crate::projects::guarded_script_command(
+        Path::new(blender_bin),
+        project_root,
+        project_root,
+        &[
             "--background",
             "--factory-startup",
             "--python-exit-code",
@@ -3253,9 +3269,14 @@ pub fn blender_session_exec(
             user_script.to_string_lossy().as_ref(),
             views_dir.to_string_lossy().as_ref(),
             if reset { "1" } else { "0" },
-        ])
-        .output()
-        .map_err(|e| format!("launch Blender session exec: {e}"))?;
+        ],
+        true,
+    )?
+    .current_dir(project_root)
+    .stdin(Stdio::null())
+    .output();
+    crate::projects::tidy_git_mountpoint(project_root, had_git);
+    let out = out.map_err(|e| format!("launch Blender session exec: {e}"))?;
     if !out.status.success() {
         return Err(format!(
             "blender_session_exec failed: {}",
@@ -3342,8 +3363,13 @@ pub fn blender_session_export(
         .path
         .as_deref()
         .ok_or_else(|| "Blender executable path missing for blender_session_exec".to_string())?;
-    let out = Command::new(blender_bin)
-        .args([
+    // The `.blend` was built by agent scripts; open it in the same sandbox.
+    let had_git = project_root.join(".git").exists();
+    let out = crate::projects::guarded_script_command(
+        Path::new(blender_bin),
+        project_root,
+        project_root,
+        &[
             "--background",
             "--factory-startup",
             "--python-exit-code",
@@ -3356,8 +3382,14 @@ pub fn blender_session_export(
             proj_meshes.to_string_lossy().as_ref(),
             &name,
             &tex_size.to_string(),
-        ])
-        .output()
+        ],
+        false,
+    )?
+    .current_dir(project_root)
+    .stdin(Stdio::null())
+    .output();
+    crate::projects::tidy_git_mountpoint(project_root, had_git);
+    let out = out
         .map_err(|e| format!("launch Blender session export: {e}"))?;
     if !out.status.success() {
         return Err(format!(

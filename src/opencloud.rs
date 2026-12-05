@@ -363,6 +363,8 @@ fn status_json(ctx: &Ctx) -> Value {
         "low_host_tax": true,
         "opencloud_luau_exec_available": true,
         "cloud_first_ready": has_key,
+        // Changing the key then also needs the owner passphrase (see the server route).
+        "passphrase_set": crate::roblox_ads::owner_passphrase_set(&ctx.store),
     })
 }
 

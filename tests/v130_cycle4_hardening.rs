@@ -129,8 +129,8 @@ fn http_req(
     let payload = body.map(|b| b.to_string()).unwrap_or_default();
     let req = if body.is_some() {
         format!(
-            "{method} {path} HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
-            payload.len()
+            "{method} {path} HTTP/1.1\r\nHost: {host}\r\n{page}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+            payload.len(), page = page_headers(path, &host.to_string())
         )
     } else {
         format!("{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n")
@@ -926,4 +926,13 @@ fn luau_routes_block_double_encoded_traversal_and_filter_out_of_tree_analyzer_pa
         ModelClient::new("http://127.0.0.1:0".into(), "stub".into(), None),
         LocalPlace::in_memory("Stub".into()),
     );
+}
+
+/// What OpenRO's own page sends: the Open Cloud key route wants it.
+fn page_headers(path: &str, host: &str) -> String {
+    if path == "/api/opencloud/key" {
+        format!("Sec-Fetch-Site: same-origin\r\nOrigin: http://{host}\r\n")
+    } else {
+        String::new()
+    }
 }

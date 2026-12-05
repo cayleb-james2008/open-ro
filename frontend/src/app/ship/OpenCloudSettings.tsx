@@ -12,6 +12,7 @@ export function OpenCloudSettings({ onChanged }: { onChanged?: () => void }) {
   const [cloud, setCloud] = useState<OpenCloud | null>(null);
   const [off, setOff] = useState(false);
   const [key, setKey] = useState("");
+  const [pass, setPass] = useState("");
   const [who, setWho] = useState<"userId" | "groupId">("userId");
   const [num, setNum] = useState("");
   const [busy, setBusy] = useState("");
@@ -51,7 +52,11 @@ export function OpenCloudSettings({ onChanged }: { onChanged?: () => void }) {
     apply(r as OpenCloud); toast.success(ok);
     return true;
   };
-  const saveKey = async () => { if (await send("/api/opencloud/key", { api_key: key.trim() }, "key", "Open Cloud key saved")) setKey(""); };
+  // Once the owner passphrase is set, changing the key needs it too; the server checks it.
+  const withPass = <T extends object>(body: T) => (cloud?.passphrase_set ? { ...body, passphrase: pass } : body);
+  const needsPass = !!cloud?.passphrase_set && !pass.trim();
+  const saveKey = async () => { if (await send("/api/opencloud/key", withPass({ api_key: key.trim() }), "key", "Open Cloud key saved")) { setKey(""); setPass(""); } };
+  const clearKey = async () => { if (await send("/api/opencloud/key", withPass({ clear: true }), "clear", "Open Cloud key removed")) setPass(""); };
   const saveWho = () => send("/api/opencloud/settings", { creator: { [who]: Number(num.trim()) } }, "who", "Owner saved");
 
   const autoSetup = async () => {
@@ -117,13 +122,20 @@ export function OpenCloudSettings({ onChanged }: { onChanged?: () => void }) {
         <span className="inline-flex items-center gap-1"><KeyRound className="size-3.5 text-icon" strokeWidth={1.5} aria-hidden />{cloud?.has_key ? "Replace the key" : "Open Cloud API key"}</span>
         <Input type="password" name="openro-opencloud-key" autoComplete="new-password" spellCheck={false} value={key} onChange={(e) => setKey(e.target.value)} placeholder={cloud?.has_key ? "Type a new key to replace it" : "Paste your key"} className="font-mono" aria-describedby="opencloud-scopes" />
       </label>
+      {cloud?.passphrase_set && (
+        <label className="flex flex-col gap-1 text-sm font-medium text-ink-2">
+          <span>Owner passphrase</span>
+          <Input type="password" name="openro-opencloud-pass" autoComplete="off" spellCheck={false} value={pass} onChange={(e) => setPass(e.target.value)} placeholder="Needed to change or remove the key" aria-describedby="opencloud-pass-help" />
+          <span id="opencloud-pass-help" className="font-normal text-ink-2">The key decides which Roblox account OpenRO acts on, so changing it asks for the passphrase you set in a terminal.</span>
+        </label>
+      )}
       <div className="flex flex-wrap gap-2">
-        <Button variant="default" size="lg" disabled={!key.trim() || busy === "key"} onClick={() => void saveKey()} className="active:opacity-80 max-md:min-h-11">{busy === "key" ? "Saving…" : "Save key"}</Button>
+        <Button variant="default" size="lg" disabled={!key.trim() || needsPass || busy === "key"} onClick={() => void saveKey()} className="active:opacity-80 max-md:min-h-11">{busy === "key" ? "Saving…" : "Save key"}</Button>
         <Button variant="outline" size="lg" disabled={!!busy} onClick={() => void autoSetup()} data-auto-setup-browser className="active:opacity-80 max-md:min-h-11">
           <Globe className="size-4" strokeWidth={1.5} aria-hidden />
           {busy === "hub" ? "Connecting…" : "Auto-setup from open browser"}
         </Button>
-        {cloud?.has_key && <Button variant="outline" size="lg" disabled={!!busy} onClick={() => void send("/api/opencloud/key", { clear: true }, "clear", "Open Cloud key removed")} className="active:opacity-80 max-md:min-h-11">Remove key</Button>}
+        {cloud?.has_key && <Button variant="outline" size="lg" disabled={!!busy || needsPass} onClick={() => void clearKey()} className="active:opacity-80 max-md:min-h-11">Remove key</Button>}
       </div>
       {cloud?.scopes_needed && cloud.scopes_needed.length > 0 && (
         <p id="opencloud-scopes" className="text-sm text-ink-2">The key needs these permissions: <span className="font-mono">{cloud.scopes_needed.join(", ")}</span></p>

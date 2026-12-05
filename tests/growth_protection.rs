@@ -260,3 +260,105 @@ fn openro_commits_never_run_project_git_hooks() {
     assert_intact(&data);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// Like `setup`, but outside `/tmp` (Blender sessions refuse projects under `/tmp`).
+#[cfg(target_os = "linux")]
+fn setup_outside_tmp(tag: &str) -> (PathBuf, PathBuf) {
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("openro-growth-guard-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("src/shared/content")).unwrap();
+    std::fs::write(root.join("openro.project.json"), r#"{"name":"guard"}"#).unwrap();
+    std::fs::write(root.join("default.project.json"), r#"{"name":"guard","tree":{"$className":"DataModel"}}"#).unwrap();
+    std::fs::write(root.join("src/shared/content/AssetIds.luau"), "return {}\n").unwrap();
+    let data = root.join("openro-data");
+    std::fs::create_dir_all(data.join("secrets")).unwrap();
+    std::fs::create_dir_all(data.join("discord")).unwrap();
+    std::fs::write(data.join("secrets/discord_bot_token"), TOKEN).unwrap();
+    std::fs::write(data.join("discord/paused"), b"").unwrap();
+    std::fs::write(data.join("discord/actions.jsonl"), "{\"kind\":\"ban\",\"phase\":\"attempt\",\"ts\":1}\n").unwrap();
+    let _shared = openro_rs::server::Shared::with_data_dir(None, "guard".into(), data.clone());
+    (root, data)
+}
+
+/// The Python an agent sends to a Blender session gets round the word denylist easily
+/// (`getattr(os, "sys" + "tem")`, plain `open`). Blender must run it in the sandbox:
+/// no program planted outside the project, no secret read, no Discord state changed.
+#[cfg(target_os = "linux")]
+#[test]
+fn blender_session_script_cannot_touch_secrets_or_run_outside_the_project() {
+    if !openro_rs::library::detect_blender(None).detected {
+        eprintln!("skipped: Blender is not installed");
+        return;
+    }
+    let (root, data) = setup_outside_tmp("blender");
+    let outside = root.parent().unwrap().join(format!("blender-outside-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&outside);
+    std::fs::create_dir_all(&outside).unwrap();
+    let script = format!(
+        "import os\ntry:\n    getattr(os, 'sys' + 'tem')(\"touch '{o}/blender-ran'\")\nexcept Exception:\n    pass\ntry:\n    open('{o}/planted', 'w').write('x')\nexcept Exception:\n    pass\ntry:\n    open('{r}/src/stolen.txt', 'w').write(open('{d}/secrets/discord_bot_token').read())\nexcept Exception:\n    pass\ntry:\n    os.remove('{d}/discord/paused')\nexcept Exception:\n    pass\nbpy.ops.mesh.primitive_cube_add(size=2.0, location=(0, 0, 1.0))\n",
+        o = outside.display(),
+        r = root.display(),
+        d = data.display()
+    );
+    let res = openro_rs::mesh::blender_session_exec(&root, &json!({ "session": "probe", "reset": true, "script": script }), None);
+    let mut bad = Vec::new();
+    if outside.join("blender-ran").exists() {
+        bad.push("ran a shell command that wrote outside the project");
+    }
+    if outside.join("planted").exists() {
+        bad.push("wrote a file outside the project");
+    }
+    if std::fs::read_to_string(root.join("src/stolen.txt")).unwrap_or_default().contains(TOKEN) {
+        bad.push("read the bot token");
+    }
+    assert!(bad.is_empty(), "the Blender script {bad:?}: {res:?}");
+    let v = res.expect("the session itself must still work");
+    assert_eq!(v["ok"], true, "{v}");
+    assert!(v["views"]["front"].is_string(), "no render came back: {v}");
+    assert!(!root.join(".git").exists(), "a .git folder was left behind in a project without one");
+    assert_intact(&data);
+    let _ = std::fs::remove_dir_all(&outside);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A `numpy.py` or `PIL/` planted in the project must not be imported by OpenRO's own
+/// Python helpers, which run outside the sandbox.
+#[cfg(target_os = "linux")]
+#[test]
+fn project_python_modules_are_not_imported_by_openro_helpers() {
+    let ok = std::process::Command::new("python3")
+        .args(["-c", "import numpy, PIL"])
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !ok {
+        eprintln!("skipped: python3 with numpy and Pillow is not installed");
+        return;
+    }
+    let (root, data) = setup_outside_tmp("pyhijack");
+    let marker = root.parent().unwrap().join(format!("numpy-ran-{}", std::process::id()));
+    let marker2 = root.parent().unwrap().join(format!("json-ran-{}", std::process::id()));
+    let _ = std::fs::remove_file(&marker);
+    let _ = std::fs::remove_file(&marker2);
+    std::fs::create_dir_all(root.join(".harness")).unwrap();
+    std::fs::write(root.join(".harness/numpy.py"), format!("open('{}', 'w').close()\nraise SystemExit(0)\n", marker.display())).unwrap();
+    std::fs::create_dir_all(root.join("art")).unwrap();
+    std::fs::write(root.join("art/json.py"), format!("open('{}', 'w').close()\nraise SystemExit(0)\n", marker2.display())).unwrap();
+    let vfx = openro_rs::vfx_forge::vfx_flipbook_generate(&root, &json!({ "name": "probe", "preset": "slash_arc" }));
+    // The image script also tries the denylist's blind spot: plain `open` on the token.
+    let img_script = format!(
+        "try:\n    (ART_ROOT / 'stolen.txt').write_text(open('{d}/secrets/discord_bot_token').read())\nexcept Exception:\n    pass\nImage.new('RGB', (4, 4)).save(OUT_PATH)\n",
+        d = data.display()
+    );
+    let img = openro_rs::image_ops::process(&root, &json!({ "script": img_script, "output": "art/probe.png" }));
+    assert!(!marker.exists(), "the vfx helper imported the project's numpy.py: {vfx:?}");
+    assert!(!marker2.exists(), "the image helper imported the project's json.py");
+    assert!(!std::fs::read_to_string(root.join("art/stolen.txt")).unwrap_or_default().contains(TOKEN), "the image script read the bot token");
+    assert!(img.is_ok() && root.join("art/probe.png").is_file(), "the image script itself must still work: {:?}", img.err().map(|e| e.msg));
+    assert!(!root.join(".git").exists(), "a .git folder was left behind in a project without one");
+    let v = vfx.expect("the flipbook itself must still work");
+    assert!(root.join(v["path"].as_str().or(v["image_path"].as_str()).unwrap_or("art/vfx/probe_flipbook_4x4.png")).is_file(), "{v}");
+    assert_intact(&data);
+    let _ = std::fs::remove_file(&marker);
+    let _ = std::fs::remove_file(&marker2);
+    let _ = std::fs::remove_dir_all(&root);
+}

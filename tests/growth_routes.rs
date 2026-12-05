@@ -322,3 +322,48 @@ fn only_a_real_or_held_ads_pass_is_kept_for_the_panel() {
     assert!(keep_ads_tick(&json!({ "ran": true, "actions": [] })));
     assert!(keep_ads_tick(&json!({ "ran": false, "held": "the system clock is wrong" })));
 }
+
+/// The Open Cloud key decides which Roblox account uploads, publishing and ads act on.
+/// Settings (`/api/config`) no longer takes it; its own route wants the app page, and
+/// the owner passphrase once one is set. A program calling without them cannot swap
+/// or clear it.
+#[test]
+fn opencloud_key_cannot_be_swapped_by_another_program() {
+    let data = temp("ockey");
+    let port = start_server(data.clone());
+    let store = SecretStore::for_data_dir(&data);
+    let key = |s: &SecretStore| s.get(openro_rs::secrets::OPENCLOUD_KEY);
+    store.set(openro_rs::secrets::OPENCLOUD_KEY, "owner-key-0000000000").unwrap();
+
+    for body in [json!({ "opencloud_api_key": "attacker-key-0001" }), json!({ "clear_opencloud_api_key": true })] {
+        for ui in [false, true] {
+            let (code, r) = http(port, "POST", "/api/config", Some(body.clone()), ui);
+            assert_eq!(code, 400, "/api/config took {body} (ui={ui}): {r}");
+        }
+    }
+    let (code, r) = http(port, "POST", "/api/opencloud/key", Some(json!({ "api_key": "attacker-key-0001" })), false);
+    assert_eq!(code, 403, "a non-UI request set the key: {r}");
+    let (code, r) = http(port, "POST", "/api/opencloud/key", Some(json!({ "clear": true })), false);
+    assert_eq!(code, 403, "a non-UI request cleared the key: {r}");
+    assert_eq!(key(&store).as_deref(), Some("owner-key-0000000000"));
+
+    // Without a passphrase set, the app page can still save a key (first run).
+    let (code, r) = http(port, "POST", "/api/opencloud/key", Some(json!({ "api_key": "owner-key-1111111111" })), true);
+    assert_eq!(code, 200, "{r}");
+    assert_eq!(key(&store).as_deref(), Some("owner-key-1111111111"));
+
+    // Once the owner passphrase is set, forged page headers are not enough.
+    openro_rs::roblox_ads::set_owner_passphrase(&store, PASS).unwrap();
+    let (code, r) = http(port, "POST", "/api/opencloud/key", Some(json!({ "api_key": "attacker-key-0001" })), true);
+    assert_eq!(code, 403, "{r}");
+    let (code, r) = http(port, "POST", "/api/opencloud/key", Some(json!({ "clear": true, "passphrase": "wrong guess" })), true);
+    assert_eq!(code, 403, "{r}");
+    assert_eq!(key(&store).as_deref(), Some("owner-key-1111111111"));
+    let (code, r) = http(port, "POST", "/api/opencloud/key", Some(json!({ "api_key": "owner-key-2222222222", "passphrase": PASS })), true);
+    assert_eq!(code, 200, "{r}");
+    assert!(!r.to_string().contains(PASS) && !r.to_string().contains("owner-key-2222222222"), "{r}");
+    assert_eq!(key(&store).as_deref(), Some("owner-key-2222222222"));
+    let (_, oc) = http(port, "GET", "/api/opencloud", None, true);
+    assert_eq!(oc["passphrase_set"], true, "the page needs to know to ask: {oc}");
+    let _ = std::fs::remove_dir_all(&data);
+}

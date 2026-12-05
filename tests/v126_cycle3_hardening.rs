@@ -114,8 +114,8 @@ fn http_req(
     let payload = body.map(|b| b.to_string()).unwrap_or_default();
     let req = if body.is_some() {
         format!(
-            "{method} {path} HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
-            payload.len()
+            "{method} {path} HTTP/1.1\r\nHost: {host}\r\n{page}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+            payload.len(), page = page_headers(path, &host.to_string())
         )
     } else {
         format!("{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n")
@@ -1006,4 +1006,13 @@ sg.Parent = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
         saw_refusal.load(Ordering::SeqCst),
         "expected Verifier gate refusal after post-sandbox edit"
     );
+}
+
+/// What OpenRO's own page sends: the Open Cloud key route wants it.
+fn page_headers(path: &str, host: &str) -> String {
+    if path == "/api/opencloud/key" {
+        format!("Sec-Fetch-Site: same-origin\r\nOrigin: http://{host}\r\n")
+    } else {
+        String::new()
+    }
 }

@@ -6072,8 +6072,6 @@ const VALID_CONFIG_KEYS: &[&str] = &[
     "tripo_api_key",
     "clear_tripo_api_key",
     "auto_install_plugin",
-    "opencloud_api_key",
-    "clear_opencloud_api_key",
     "opencloud_creator",
     "opencloud_user_id",
     "opencloud_group_id",
@@ -6082,6 +6080,12 @@ const VALID_CONFIG_KEYS: &[&str] = &[
 fn apply_config(shared: &Shared, body: &Value) -> Result<Value, String> {
     if let Some(obj) = body.as_object() {
         for k in obj.keys() {
+            // The Open Cloud key decides which Roblox account OpenRO acts on: it is saved
+            // only through `POST /api/opencloud/key`, which wants the app page and the
+            // owner passphrase once one is set.
+            if k == "opencloud_api_key" || k == "clear_opencloud_api_key" {
+                return Err("the Open Cloud key is saved in Settings > Roblox Open Cloud, not here".to_string());
+            }
             if !VALID_CONFIG_KEYS.contains(&k.as_str()) {
                 return Err(format!(
                     "unknown setting key '{k}' (use workspace_mode, provider, model_id, base_url, mcp_command, image_provider, or auto_install_plugin)"
@@ -6253,23 +6257,6 @@ fn apply_config(shared: &Shared, body: &Value) -> Result<Value, String> {
             } else {
                 cfg.openai_image_api_key = Some(t.to_string());
             }
-        }
-    }
-    if body
-        .get("clear_opencloud_api_key")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false)
-    {
-        if let Some(s) = &secret_store {
-            s.clear(crate::secrets::OPENCLOUD_KEY)?;
-        }
-    } else if let Some(k) = body.get("opencloud_api_key").and_then(|v| v.as_str()) {
-        let t = k.trim();
-        if !t.is_empty() {
-            let Some(s) = &secret_store else {
-                return Err("saving Open Cloud keys requires a persistent data directory".to_string());
-            };
-            s.set(crate::secrets::OPENCLOUD_KEY, t)?;
         }
     }
     if let Some(prov) = body.get("image_provider").and_then(|v| v.as_str()) {
@@ -6945,6 +6932,28 @@ fn try_route_opencloud_assets(
                 || path.ends_with("/creator-hub/configure")));
     if !is_candidate {
         return false;
+    }
+    // Swapping or clearing the Open Cloud key points uploads, publishing and ads at
+    // another account: only from the app page, and with the owner passphrase once one
+    // is set (any program here can forge the page's headers).
+    if req.method == "POST" && path == "/api/opencloud/key" {
+        if !owner_ui_request(req) {
+            respond_err(stream, "403 Forbidden", "the Open Cloud key can only be changed from OpenRO's own page");
+            return true;
+        }
+        let data_dir = shared.data_dir.as_deref().unwrap_or(&shared.assets_root);
+        let store = crate::secrets::SecretStore::for_data_dir(data_dir);
+        if crate::roblox_ads::owner_passphrase_set(&store) {
+            let entered = serde_json::from_slice::<Value>(&req.body)
+                .ok()
+                .and_then(|v| v.get("passphrase").and_then(Value::as_str).map(str::to_string))
+                .unwrap_or_default();
+            let counter = data_dir.join("discord").join("owner_tries.json");
+            if let Err(e) = crate::roblox_ads::check_owner_passphrase(&store, &counter, &entered) {
+                respond_err(stream, "403 Forbidden", &e.to_string());
+                return true;
+            }
+        }
     }
     if (path.contains("/liveops/") || path.ends_with("/liveops") || path.ends_with("/opencloud/luau-exec"))
         && !host_allowed(&req.host, &[])

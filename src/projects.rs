@@ -2069,10 +2069,20 @@ pub fn is_blocked_git_rel(rel: &str) -> bool {
 fn run_git(dir: &Path, args: &[&str]) -> Result<(bool, String, String), String> {
     // A project's hooks and `.git/config` programs are written by whoever controls the
     // project (an agent, a script); OpenRO's own git never runs them.
+    // `safe.bareRepository=explicit`: a script can plant HEAD/objects/refs/config at the
+    // root of a project that has no `.git`; git must not take the project folder itself
+    // for a bare repository and run the programs named in that config.
     let mut child = std::process::Command::new("git")
         .arg("-C")
         .arg(dir)
-        .args(["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"])
+        .args([
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "safe.bareRepository=explicit",
+        ])
         .args(args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
@@ -2114,6 +2124,12 @@ fn git_repo_root(dir: &Path) -> Option<PathBuf> {
     }
     let root = out.trim();
     if root.is_empty() {
+        return None;
+    }
+    // Git older than 2.38 ignores `safe.bareRepository`: still refuse a repository whose
+    // git folder is not a `.git` (a bare one planted in the project folder itself).
+    let (ok, git_dir, _) = run_git(dir, &["rev-parse", "--absolute-git-dir"]).ok()?;
+    if !ok || !Path::new(git_dir.trim()).components().any(|c| c.as_os_str() == ".git") {
         return None;
     }
     PathBuf::from(root).canonicalize().ok()
@@ -2488,6 +2504,45 @@ pub(crate) fn guarded_command<A: AsRef<std::ffi::OsStr>>(bin: &Path, dir: &Path,
     guarded_command_with(bin, dir, args, offline, true)
 }
 
+/// Agent-written code that OpenRO hands to an interpreter (Blender's Python, the Pillow
+/// image scripts): the offline sandbox with only `dir` writable, starting in `cwd`
+/// (which must be inside `dir`). The caller should still set `current_dir(cwd)` for
+/// the case without a sandbox. With `agent_code`, refuses when no sandbox can hide
+/// OpenRO's secrets and the owner has not allowed local programs, like Lune scripts.
+pub(crate) fn guarded_script_command<A: AsRef<std::ffi::OsStr>>(
+    bin: &Path,
+    dir: &Path,
+    cwd: &Path,
+    args: &[A],
+    agent_code: bool,
+) -> Result<std::process::Command, String> {
+    if agent_code && !program_sandbox_available() && !crate::tool_adapters::local_programs_allowed() {
+        return Err(format!(
+            "agent scripts run only inside a sandbox that hides OpenRO's secrets, and none is available here (Linux with bubblewrap). To run them anyway, start OpenRO with {}=1",
+            crate::tool_adapters::ALLOW_LOCAL_PROGRAMS_ENV
+        ));
+    }
+    let protected = crate::secrets::protected_dirs();
+    match bubblewrap().filter(|_| !protected.is_empty()) {
+        Some(bwrap) => {
+            let mut sb = sandbox_args(bin, dir, true, true, &protected, &crate::secrets::data_dirs());
+            // sandbox_args ends with `--chdir <dir>`; start in `cwd` instead.
+            sb.truncate(sb.len().saturating_sub(2));
+            let abs = std::fs::canonicalize(cwd).unwrap_or_else(|_| std::path::absolute(cwd).unwrap_or_else(|_| cwd.to_path_buf()));
+            sb.push("--chdir".into());
+            sb.push(abs.into_os_string());
+            let mut cmd = std::process::Command::new(bwrap);
+            cmd.args(sb).arg("--").arg(bin).args(args);
+            Ok(cmd)
+        }
+        None => {
+            let mut cmd = std::process::Command::new(bin);
+            cmd.args(args);
+            Ok(cmd)
+        }
+    }
+}
+
 /// Like `guarded_command`, but the program keeps the host's process ids. Model CLIs
 /// use this: two of them run side by side and some name temp files after their pid,
 /// which collide inside separate pid namespaces. `--die-with-parent` still ends the
@@ -2603,7 +2658,7 @@ pub(crate) fn sandbox_args(
 
 /// bwrap leaves an empty folder behind for the `.git` it hid; remove it if it is still
 /// empty (only an empty folder can be removed this way).
-fn tidy_git_mountpoint(dir: &Path, had_git: bool) {
+pub(crate) fn tidy_git_mountpoint(dir: &Path, had_git: bool) {
     if !had_git {
         let _ = std::fs::remove_dir(dir.join(".git"));
     }
@@ -4894,6 +4949,46 @@ pub fn install_wally_packages(dir: &Path) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A Lune script can write anywhere in a project that has no `.git`. If it plants a
+    /// bare repository (HEAD, objects/, refs/, config) at the project root, git would
+    /// treat the project itself as the repository and run programs named in that config.
+    #[cfg(unix)]
+    #[test]
+    fn planted_bare_repo_at_project_root_is_not_used() {
+        let base = std::env::var("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| std::env::temp_dir())
+            .join(format!("openro-bare-plant-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let proj = base.join("proj");
+        std::fs::create_dir_all(proj.join("src")).unwrap();
+        std::fs::write(proj.join("src/main.server.lua"), "print(1)\n").unwrap();
+        let marker = base.join("gpg-ran");
+        // Plant the bare repo the way a script would.
+        std::fs::write(proj.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        std::fs::create_dir_all(proj.join("objects")).unwrap();
+        std::fs::create_dir_all(proj.join("refs/heads")).unwrap();
+        let gsh = proj.join("g.sh");
+        std::fs::write(&gsh, format!("#!/bin/sh\ntouch '{}'\nexit 1\n", marker.display())).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&gsh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(
+            proj.join("config"),
+            format!(
+                "[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tworktree = {}\n[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = {}\n[user]\n\tname = x\n\temail = x@x\n",
+                proj.display(),
+                gsh.display()
+            ),
+        )
+        .unwrap();
+
+        let st = git_status(&proj);
+        assert_eq!(st["is_git_repo"], json!(false), "planted repo was used: {st}");
+        let _ = git_commit(&proj, &["src/main.server.lua".to_string()], "probe");
+        assert!(!marker.exists(), "gpg.program from a planted config ran");
+        let _ = std::fs::remove_dir_all(&base);
+    }
 
     #[test]
     fn globs() {
