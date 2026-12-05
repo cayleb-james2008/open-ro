@@ -2481,11 +2481,27 @@ pub fn program_sandbox_available() -> bool {
 /// `offline` also gives it a network of its own, so it cannot call this server's owner
 /// routes on 127.0.0.1 (Lune scripts and the sandbox runner; not package installs).
 pub(crate) fn guarded_command<A: AsRef<std::ffi::OsStr>>(bin: &Path, dir: &Path, args: &[A], offline: bool) -> std::process::Command {
+    guarded_command_with(bin, dir, args, offline, true)
+}
+
+/// Like `guarded_command`, but the program keeps the host's process ids. Model CLIs
+/// use this: two of them run side by side and some name temp files after their pid,
+/// which collide inside separate pid namespaces. `--die-with-parent` still ends the
+/// program when the bwrap process is killed.
+pub(crate) fn guarded_command_shared_pids<A: AsRef<std::ffi::OsStr>>(bin: &Path, dir: &Path, args: &[A]) -> std::process::Command {
+    guarded_command_with(bin, dir, args, false, false)
+}
+
+fn guarded_command_with<A: AsRef<std::ffi::OsStr>>(bin: &Path, dir: &Path, args: &[A], offline: bool, own_pids: bool) -> std::process::Command {
     let protected = crate::secrets::protected_dirs();
     match bubblewrap().filter(|_| !protected.is_empty()) {
         Some(bwrap) => {
             let mut cmd = std::process::Command::new(bwrap);
-            cmd.args(["--dev-bind", "/", "/", "--unshare-pid", "--proc", "/proc", "--die-with-parent"]);
+            cmd.args(["--dev-bind", "/", "/"]);
+            if own_pids {
+                cmd.args(["--unshare-pid", "--proc", "/proc"]);
+            }
+            cmd.arg("--die-with-parent");
             if offline {
                 cmd.arg("--unshare-net");
             }

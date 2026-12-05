@@ -998,7 +998,7 @@ impl ModelClient {
         let _ = std::fs::create_dir_all(&self.agy_dir);
         let abs_agy_dir = std::fs::canonicalize(&self.agy_dir).unwrap_or_else(|_| self.agy_dir.clone());
         let abs_reports = std::fs::canonicalize(reports_dir).unwrap_or_else(|_| reports_dir.to_path_buf());
-        let mut child = crate::projects::guarded_command(&bin, &abs_agy_dir, &[] as &[&str], false)
+        let mut child = crate::projects::guarded_command_shared_pids(&bin, &abs_agy_dir, &[] as &[&str])
             .arg("-p")
             .arg(prompt)
             .arg("--model")
@@ -1074,7 +1074,7 @@ impl ModelClient {
         let _ = std::fs::create_dir_all(&self.agy_dir);
         let abs_agy_dir = std::fs::canonicalize(&self.agy_dir).unwrap_or_else(|_| self.agy_dir.clone());
         let prompt = flatten_messages(messages);
-        let mut child = crate::projects::guarded_command(&bin, &abs_agy_dir, &[] as &[&str], false)
+        let mut child = crate::projects::guarded_command_shared_pids(&bin, &abs_agy_dir, &[] as &[&str])
             .arg("-p")
             .arg(&prompt)
             .arg("--model")
@@ -1296,7 +1296,7 @@ impl ModelClient {
             prompt.push_str("\n[older turns trimmed to fit]");
         }
         let abs_oc_dir = std::fs::canonicalize(&self.oc_dir).unwrap_or_else(|_| self.oc_dir.clone());
-        let mut child = crate::projects::guarded_command(&bin, &abs_oc_dir, &[] as &[&str], false)
+        let mut child = crate::projects::guarded_command_shared_pids(&bin, &abs_oc_dir, &[] as &[&str])
             // v1.53.0: a private OpenCode server per turn. The shared background service
             // resolves agents against its own project registry and intermittently answered
             // "Agent not found: openro-swarm" for the same directory and config.
