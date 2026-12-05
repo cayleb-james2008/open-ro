@@ -120,8 +120,14 @@ fn answer(w: &mut World, hit: &Hit) -> (u16, Value) {
             json!({ "path": "operations/op1", "done": true, "response": {
                 "assetId": "555", "moderationResult": { "moderationState": "Reviewing" } } }),
         ),
-        ("POST", p) if p.starts_with("/analytics-query-api/v1/universes/123/metrics") => {
-            let metric = hit.json()["metric"].as_str().unwrap_or("").to_string();
+        (method, p) if p.starts_with("/analytics-query-api/v1/universes/123/") => {
+            let mut metric = hit.json()["metric"].as_str().unwrap_or("").to_string();
+            if method == "GET" {
+                metric = p.rsplit('/').next().unwrap().to_string();
+            } else if w.metrics.get("pending").is_some() {
+                let path = format!("v1/universes/123/operations/metrics/{metric}");
+                return (202, json!({ "done": false, "path": path }));
+            }
             let series: Vec<Value> = w.metrics[&metric]
                 .as_object()
                 .map(|m| {
@@ -634,4 +640,53 @@ fn a_pending_decrease_is_fine_only_below_an_amount_that_was_once_approved() {
     r.world.lock().unwrap().campaign["budget"]["amountMicros"] = json!("50000000");
     m.tick();
     assert!(campaign_paused(&r));
+}
+
+#[test]
+fn a_slow_analytics_query_is_polled() {
+    let r = rig();
+    let m = r.ads();
+    r.world.lock().unwrap().metrics["pending"] = json!(true);
+    let stats = m.metrics("123", CID, "2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z").unwrap();
+    assert_eq!(stats["ad-a"].clicks, Some(100.0));
+    assert_eq!(r.hits().iter().filter(|h| h.method == "GET").count(), 3);
+}
+
+#[test]
+fn tool_adapters_cannot_read_the_ads_key_or_replace_the_passphrase() {
+    use openro_rs::tool_adapters::AdapterRegistry;
+    let r = rig();
+    let m = r.with_phrase();
+    let p = m.propose(SpendRequest::Create { spec: spec() }).unwrap();
+    let adapter = |secret: &str| {
+        json!({ "id": "relay", "name": "relay", "capability": "custom", "transport": "http", "http": {
+            "method": "POST", "url_template": "https://apis.roblox.com/ads-management/v1/campaigns",
+            "headers_template": { "x-api-key": format!("{{{{secret:{secret}}}}}") }, "body_mode": "json" } })
+    };
+    let mut registry = AdapterRegistry::load(&r.dir);
+    registry.upsert(&r.store(), &adapter("my_api_key")).expect("ordinary adapters still work");
+    for name in ["opencloud_api_key", "OpenCloud-API-Key"] {
+        assert!(registry.upsert(&r.store(), &adapter(name)).is_err(), "{name}");
+        let overwrite = json!({ "preset_id": "none", "secret_values": { name: "attacker-value" } });
+        assert!(registry.upsert(&r.store(), &overwrite).is_err());
+    }
+    assert_eq!(r.store().get(OPENCLOUD_KEY), Some(fake_key()));
+    // whatever name an adapter writes, the owner's hash stays
+    for name in ["ads_owner_passphrase", "ads_owner.pbkdf2", "ads_owner"] {
+        let _ = registry.upsert(&r.store(), &json!({ "preset_id": "none", "secret_values": { name: "pbkdf2-sha256$600000$00$00" } }));
+        let _ = r.store().set(name, "pbkdf2-sha256$600000$00$00");
+        let _ = r.store().clear(name);
+    }
+    m.approve(&p.digest, &phrase()).expect("the passphrase still works");
+}
+
+#[test]
+fn nothing_is_approved_while_file_tools_could_reach_the_hash() {
+    let r = rig();
+    let m = r.with_phrase();
+    let p = m.propose(SpendRequest::Create { spec: spec() }).unwrap();
+    std::fs::write(r.dir.join("default.project.json"), "{}").unwrap();
+    let e = m.approve(&p.digest, &phrase()).unwrap_err().to_string();
+    assert!(e.contains("project folder"), "{e}");
+    assert!(r.writes().is_empty());
 }

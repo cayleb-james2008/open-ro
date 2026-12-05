@@ -920,6 +920,10 @@ fn normalize_secret_key_name(name: &str) -> Result<String, String> {
         && norm
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+    // The Open Cloud key can publish and buy ads: no adapter may send or replace it.
+    if [secrets::OPENCLOUD_KEY, crate::opencloud::CREATOR_SECRET].contains(&norm.as_str()) {
+        return Err(format!("secret '{norm}' is reserved for OpenRO and not available to adapters"));
+    }
     if ok {
         Ok(norm)
     } else {

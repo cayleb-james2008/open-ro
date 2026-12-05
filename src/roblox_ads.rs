@@ -29,9 +29,13 @@
 //! `HttpService` may reach this server on 127.0.0.1 (so it can send any HTTP
 //! request the UI can, including `confirm: true` bodies), and it has project file
 //! tools and agent-chosen strings (names, ids, paths).
-//! * It cannot approve: approval needs a passphrase that is never in the app's
-//!   files, replies, logs or errors. Only a salted PBKDF2-SHA256 hash (600k
-//!   rounds) is stored. No flag, token, config value or state file authorizes.
+//! * Through those two routes it cannot approve: approval needs a passphrase that
+//!   this module never stores, returns or logs. Only a salted PBKDF2-SHA256 hash
+//!   (600k rounds) is kept. No flag, token, config value or state file authorizes.
+//! * Routes that write or send secrets by name cannot reach it: the hash file is
+//!   not a `SecretStore` name, and tool adapters are refused the Open Cloud key.
+//! * Approval is refused while the data or secrets folder is inside a project,
+//!   where project file tools could rewrite the hash.
 //! * Guessing: five wrong tries, then a lockout that doubles, kept on disk.
 //! * First-time setting is not an HTTP action: it is read from a terminal
 //!   (`openro-rs --set-ads-passphrase`) and cannot be replaced afterwards without
@@ -48,6 +52,9 @@
 //! read the Open Cloud key and call Roblox directly, or rewrite the hash and state
 //! files. No check inside this process can stop that: those tools must be
 //! sandboxed away from the data and secrets folders before real money is enabled.
+//! Other server routes were not all audited: `/api/settings` can still replace or
+//! clear the Open Cloud key (which would stop the optimiser), and nothing here
+//! stops an agent with desktop control from using a passphrase it has seen typed.
 //!
 //! Creative variants in the planning half hold asset-forge **keys** only; no image
 //! data is embedded there.
@@ -325,7 +332,9 @@ impl AdsDraft {
 const ADS: &str = "/ads-management/v1";
 const ANALYTICS: &str = "/analytics-query-api";
 const STATE_FILE: &str = "ads_state.json";
-const PASSPHRASE_SECRET: &str = "ads_owner_passphrase";
+/// In the secrets folder, but with a dot: `SecretStore` (and so Settings and tool
+/// adapters, which write secrets by name) cannot read, replace or clear it.
+const PASSPHRASE_FILE: &str = "ads_owner.pbkdf2";
 const PBKDF2_ROUNDS: u32 = 600_000;
 const MIN_PASSPHRASE_CHARS: usize = 12;
 const FREE_ATTEMPTS: u32 = 5;
@@ -605,7 +614,8 @@ pub struct AdStats {
 /// For the terminal command and tests: **never expose this over HTTP or to the agent**.
 pub fn set_owner_passphrase(store: &SecretStore, passphrase: &str) -> Result<(), AdsError> {
     let _guard = lock();
-    let path = store.dir().join(PASSPHRASE_SECRET);
+    outside_projects(store.dir())?;
+    let path = store.dir().join(PASSPHRASE_FILE);
     if path.exists() {
         return denied(format!("a passphrase is already set; to reset it, delete {} by hand", path.display()));
     }
@@ -622,9 +632,37 @@ pub fn set_owner_passphrase(store: &SecretStore, passphrase: &str) -> Result<(),
         passphrase.as_bytes(),
         &mut hash,
     );
-    store
-        .set(PASSPHRASE_SECRET, &format!("pbkdf2-sha256${PBKDF2_ROUNDS}${}${}", hex(&salt), hex(&hash)))
-        .map_err(AdsError::State)
+    let record = format!("pbkdf2-sha256${PBKDF2_ROUNDS}${}${}", hex(&salt), hex(&hash));
+    write_new_private(store.dir(), &path, &record)
+        .map_err(|e| AdsError::State(format!("cannot save the passphrase hash: {e}")))
+}
+
+fn write_new_private(dir: &Path, path: &Path, text: &str) -> std::io::Result<()> {
+    let mut file = std::fs::OpenOptions::new();
+    file.write(true).create_new(true);
+    std::fs::create_dir_all(dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+        file.mode(0o600);
+    }
+    file.open(path)?.write_all(text.as_bytes())
+}
+
+/// Project file tools write anywhere under a project folder, so approval state
+/// inside one could be rewritten by the agent.
+fn outside_projects(dir: &Path) -> Result<(), AdsError> {
+    let full = std::fs::canonicalize(dir).or_else(|_| std::path::absolute(dir));
+    let full = full.map_err(|e| AdsError::State(format!("cannot resolve {}: {e}", dir.display())))?;
+    match full.ancestors().find(|a| crate::projects::is_project_dir(a)) {
+        Some(root) => denied(format!(
+            "{} is inside the project folder {}, where the agent can edit files; move the data folder out",
+            dir.display(),
+            root.display()
+        )),
+        None => Ok(()),
+    }
 }
 
 /// `openro-rs --set-ads-passphrase`: typed twice at a terminal, not echoed.
@@ -820,7 +858,7 @@ impl AdsManager {
             "proposals": state.proposals.iter()
                 .map(|p| json!({ "digest": p.digest, "summary": p.action.summary(), "created": p.created }))
                 .collect::<Vec<_>>(),
-            "passphrase_set": self.store.has(PASSPHRASE_SECRET),
+            "passphrase_set": self.store.dir().join(PASSPHRASE_FILE).is_file(),
             "locked_until": state.locked_until,
             "optimises_on": "cost_per_click",
             "error": error,
@@ -1145,7 +1183,9 @@ impl AdsManager {
         if now.saturating_sub(p.created) > PROPOSAL_TTL_SECS || p.created > now + CLOCK_SLACK_SECS {
             return denied("that proposal expired; make a new one");
         }
-        let Some(stored) = self.store.get(PASSPHRASE_SECRET) else {
+        outside_projects(&self.data_dir)?;
+        outside_projects(self.store.dir())?;
+        let Ok(stored) = std::fs::read_to_string(self.store.dir().join(PASSPHRASE_FILE)) else {
             return denied("no owner passphrase is set: run `openro-rs --set-ads-passphrase` in a terminal");
         };
         // Count the try before checking it, so interrupting cannot buy free guesses.
@@ -1154,7 +1194,7 @@ impl AdsManager {
             state.locked_until = now + (LOCK_SECS << (state.failed_attempts - FREE_ATTEMPTS).min(6));
         }
         self.save(&state)?;
-        if !passphrase_matches(&stored, passphrase) {
+        if !passphrase_matches(stored.trim(), passphrase) {
             return denied("wrong passphrase");
         }
         state.failed_attempts = 0;
