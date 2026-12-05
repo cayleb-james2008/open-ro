@@ -14,6 +14,8 @@
 //!   digest of one pending proposal. The proposal is consumed before the request
 //!   is sent, so a failed send needs a new approval.
 //! * Pausing and lowering a budget need no approval.
+//! * A campaign with no end date (`durationInDays` 0) is never approved, and an
+//!   approved one that becomes open-ended is paused.
 //! * Missing metrics, API errors and clock problems pause or hold. `tick` can
 //!   only ever send `{"status":"PAUSED"}`.
 //!
@@ -29,11 +31,23 @@
 //! `HttpService` may reach this server on 127.0.0.1 (so it can send any HTTP
 //! request the UI can, including `confirm: true` bodies), and it has project file
 //! tools and agent-chosen strings (names, ids, paths).
-//! * Through those two routes it cannot approve: approval needs a passphrase that
-//!   this module never stores, returns or logs. Only a salted PBKDF2-SHA256 hash
-//!   (600k rounds) is kept. No flag, token, config value or state file authorizes.
-//! * Routes that write or send secrets by name cannot reach it: the hash file is
-//!   not a `SecretStore` name, and tool adapters are refused the Open Cloud key.
+//!
+//! **It is not established that those routes cannot approve spend, so real spend is
+//! switched off** (`REAL_SPEND_ENABLED`): [`AdsManager::approve`] works only against
+//! a loopback test server. Reads, uploads, proposals and pausing work.
+//!
+//! Enforced today:
+//! * Approval needs a passphrase that this module never stores, returns or logs.
+//!   Only a salted PBKDF2-SHA256 hash (600k rounds) is kept. No flag, token, config
+//!   value or state file authorizes.
+//! * `SecretStore` names cannot reach the hash file, and tool adapters are refused
+//!   the Open Cloud key. HTTP adapters cannot write or upload the secrets folder,
+//!   the data folder's top-level files or its `bin/`.
+//! * CLI adapters run only when the server process was started with
+//!   `OPENRO_ALLOW_LOCAL_PROGRAMS=1`; so, in the app, does an MCP bridge command
+//!   other than the owner's environment or this machine's Studio bridge. Approval is
+//!   refused while that switch is on. It cannot undo what a program left behind in
+//!   an earlier run with the switch on.
 //! * Approval is refused while the data or secrets folder is inside a project,
 //!   where project file tools could rewrite the hash.
 //! * Guessing: five wrong tries, then a lockout that doubles, kept on disk.
@@ -41,20 +55,19 @@
 //!   (`openro-rs --set-ads-passphrase`) and cannot be replaced afterwards without
 //!   deleting the secret file by hand. Never route [`set_owner_passphrase`].
 //! * Proposals are not secret and anyone may create one. The digest covers the
-//!   whole action plus a nonce, and `summary` is generated here, so the owner
-//!   approves what they read. The passphrase must be typed into a password field
-//!   of the app, never into chat.
+//!   whole action plus a nonce, and `summary` is generated here, naming the budget,
+//!   the experience and the billed account. The passphrase must be typed into a
+//!   password field of the app, never into chat.
 //! * Ids are checked before they enter a URL; redirects are not followed.
 //! * It can lock approvals out by guessing (denial only; pausing still works).
 //!
-//! **Not covered:** code running as the owner's OS user. `project_run_lune`, CLI
-//! adapters or any shell the agent can reach runs unsandboxed today; such code can
-//! read the Open Cloud key and call Roblox directly, or rewrite the hash and state
-//! files. No check inside this process can stop that: those tools must be
-//! sandboxed away from the data and secrets folders before real money is enabled.
-//! Other server routes were not all audited: `/api/settings` can still replace or
-//! clear the Open Cloud key (which would stop the optimiser), and nothing here
-//! stops an agent with desktop control from using a passphrase it has seen typed.
+//! **Still open, and why spend is off:** `POST /api/projects/{id}/run-lune` and the
+//! agent's `project_run_lune` tool run a project script with `lune run`,
+//! unsandboxed. Such code can read the Open Cloud key and call Roblox directly, or
+//! rewrite the hash and state files. Gate or sandbox both, and audit the other server
+//! routes for process launches and file writes (`/api/settings` can still replace or
+//! clear the key), before turning spend on. Nothing here stops an agent with desktop
+//! control from using a passphrase it has seen typed.
 //!
 //! Creative variants in the planning half hold asset-forge **keys** only; no image
 //! data is embedded there.
