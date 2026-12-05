@@ -262,6 +262,8 @@ fn mock() -> Mock {
         everyone_permissions: (1 << 17) | (1 << 35) | (1 << 11),
         channels: vec![
             json!({"id": OWNER_CHANNEL, "guild_id": GUILD, "name": "owner-notes", "type": 0, "permission_overwrites": []}),
+            // A new server also ships a voice channel called "General".
+            json!({"id": "900000000000000014", "guild_id": GUILD, "name": "General", "type": 2, "permission_overwrites": []}),
             json!({"id": OWNER_GENERAL, "guild_id": GUILD, "name": "general", "type": 0, "permission_overwrites": []}),
             json!({"id": SYSTEM, "guild_id": GUILD, "name": "joins", "type": 0, "permission_overwrites": []}),
             json!({"id": FOREIGN, "guild_id": "911111111111111111", "name": "elsewhere", "type": 0}),
@@ -342,6 +344,7 @@ fn preview_writes_nothing_and_apply_is_idempotent_and_never_deletes() {
     assert!(!plan.iter().any(|s| s.action == "create" && s.kind == "channel" && s.name == "general"), "existing channel recreated");
 
     let done = d.apply(&bp).unwrap();
+    assert_eq!(d.status()["managed"]["channel:general"], OWNER_GENERAL, "bound to the voice channel");
     assert_eq!(done, plan, "apply did something the preview did not show");
     assert!(m.writes().iter().all(|r| r.method != "DELETE"));
     assert!(!m.writes().iter().any(|r| r.path.ends_with(OWNER_CHANNEL)), "owner channel was touched");
@@ -351,7 +354,7 @@ fn preview_writes_nothing_and_apply_is_idempotent_and_never_deletes() {
         assert_eq!(g.events.len(), 1);
         assert_eq!(g.hooks.len(), 1);
         assert_eq!(g.everyone_permissions, 1 << 11);
-        assert_eq!(g.channels.iter().filter(|c| c["name"] == "general").count(), 1);
+        assert_eq!(g.channels.iter().filter(|c| c["name"] == "general" && c["type"] == 0).count(), 1);
         // PUT/PATCH replace whole lists, so owner entries must be carried over.
         assert_eq!(g.welcome["description"], "Owner words");
         assert_eq!(g.welcome["welcome_channels"].as_array().unwrap().len(), 5);
@@ -606,4 +609,31 @@ fn locking_an_existing_channel_grants_the_bot_first() {
     // Hiding it from @everyone first would hide it from the bot before it had its own allow.
     assert_eq!(targets.first().map(String::as_str), Some(BOT), "{targets:?}");
     assert_eq!(targets.last().map(String::as_str), Some(GUILD), "{targets:?}");
+}
+
+#[test]
+fn a_join_flood_gets_a_limited_number_of_welcome_pings() {
+    let m = mock();
+    let (d, _) = client("flood", &m);
+    d.apply(&discord::blueprint()).unwrap();
+    d.upkeep().unwrap();
+    let flood = |m: &Mock, from: u64| {
+        let mut g = m.guild.lock().unwrap();
+        for i in from..from + 100 {
+            g.messages.push(json!({"id": (1_900_000_000_000_000_000u64 + i).to_string(), "channel_id": SYSTEM, "type": 7,
+                "content": "", "author": {"id": (800_000_000_000_000_000u64 + i).to_string(), "username": "n"}}));
+        }
+    };
+    flood(&m, 0);
+    m.clear();
+    let out = d.upkeep().unwrap();
+    assert_eq!(out["welcomed"], 60, "{out}");
+    assert_eq!(m.writes().len(), 3);
+    // The skipped ones are not retried, and the rest of upkeep keeps working.
+    flood(&m, 100);
+    m.clear();
+    assert_eq!(d.upkeep().unwrap()["welcomed"], 0);
+    assert!(m.writes().is_empty(), "{:?}", m.writes());
+    d.upkeep().unwrap();
+    assert!(m.writes().is_empty(), "{:?}", m.writes());
 }

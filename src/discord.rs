@@ -249,6 +249,8 @@ fn cap(kind: &str) -> Option<(usize, u64)> {
         "ban" => Some((3, 86_400)),
         "kick" => Some((5, 86_400)),
         "mass_ping" => Some((2, 86_400)),
+        // Each welcome mentions up to 20 joiners, so a join flood is a mass ping too.
+        "welcome" => Some((3, 3_600)),
         "timeout" => Some((20, 3_600)),
         "delete" => Some((30, 3_600)),
         _ => None,
@@ -628,8 +630,11 @@ impl Discord {
                 category_ids.insert(spec.category, id);
             }
             let key = format!("channel:{}", spec.name);
+            // Same family only: a new server also has a voice channel named "General".
+            let family = |kind: u64| if kind == 5 { 0 } else { kind };
             let found = find(&channels, run.st.managed.get(&key), |v| {
-                v["type"] != 4 && text(&v["name"]).eq_ignore_ascii_case(spec.name)
+                v["type"].as_u64().map(family) == Some(family(spec.kind.into()))
+                    && text(&v["name"]).eq_ignore_ascii_case(spec.name)
             });
             let id = match found {
                 Some(v) => {
@@ -958,18 +963,25 @@ impl Discord {
             .filter(|id| seen.insert(*id))
             .collect();
         let rules = st.managed.get("channel:rules").map(|id| format!(" Start with <#{id}>.")).unwrap_or_default();
+        let mut welcomed = 0;
         for group in users.chunks(20) {
             let names: Vec<String> = group.iter().map(|id| format!("<@{id}>")).collect();
-            self.write("welcome", "POST", &format!("/channels/{general}/messages"), Some(&json!({
+            let sent = self.write("welcome", "POST", &format!("/channels/{general}/messages"), Some(&json!({
                 "content": format!("Welcome {}!{rules}", names.join(" ")),
                 "allowed_mentions": { "parse": [], "users": group },
-            })), None)?;
+            })), None);
+            match sent {
+                Ok(_) => welcomed += group.len(),
+                // Over the cap: skip the greeting, still move past these joins.
+                Err(e) if e.starts_with("welcome limit") => break,
+                Err(e) => return Err(e),
+            }
         }
         if let Some(newest) = list(&new).iter().filter_map(|m| text(&m["id"]).parse::<u64>().ok()).max() {
             st.welcome_cursor = Some(newest.to_string());
             self.save(st)?;
         }
-        Ok(users.len())
+        Ok(welcomed)
     }
 
     fn close_thread(&self, thread_id: &str) -> R<()> {
