@@ -31,6 +31,7 @@ struct Req {
     auth: String,
     agent: String,
     body: Value,
+    reason: String,
 }
 
 #[derive(Default)]
@@ -49,6 +50,10 @@ struct Guild {
     onboarding: Value,
     requests: Vec<Req>,
     forced: Vec<(u16, Value)>,
+    /// `(method, path fragment, status)`: fails every time, unlike `forced`.
+    fail: Vec<(&'static str, String, u16)>,
+    /// The app lacks the Message Content intent.
+    no_content: bool,
 }
 
 impl Guild {
@@ -85,7 +90,7 @@ impl Guild {
                 ok(json!({}))
             }
             ("GET", ["guilds", _, "channels"]) => ok(Value::Array(
-                self.channels.iter().filter(|c| c["type"] != 12).cloned().collect(),
+                self.channels.iter().filter(|c| c["type"] != 11 && c["type"] != 12).cloned().collect(),
             )),
             ("POST", ["guilds", _, "channels"]) => {
                 let mut v = body.clone();
@@ -124,6 +129,13 @@ impl Guild {
                     .filter(|m| m["channel_id"] == *c && m["id"].as_str().unwrap().parse::<u64>().unwrap() > after)
                     .cloned().collect();
                 out.reverse();
+                if self.no_content {
+                    for m in out.iter_mut().filter(|m| m["author"]["bot"] != true) {
+                        m["content"] = json!("");
+                        m["attachments"] = json!([]);
+                        m["embeds"] = json!([]);
+                    }
+                }
                 ok(Value::Array(out))
             }
             ("GET", ["channels", _, "messages", m]) => find(&self.messages, m).map(ok).unwrap_or(missing),
@@ -163,7 +175,9 @@ impl Guild {
             ("PUT", ["channels", _, "thread-members", "900000000000000066"]) => (404, json!({"message": "Unknown Member", "code": 10007})),
             ("PUT", ["channels", _, "thread-members", _]) => (204, Value::Null),
             ("GET", ["guilds", _, "threads", "active"]) => ok(json!({"threads":
-                self.channels.iter().filter(|c| c["type"] == 12 && c["archived"] != true).cloned().collect::<Vec<_>>()})),
+                self.channels.iter().filter(|c| (c["type"] == 11 || c["type"] == 12) && c["archived"] != true).cloned().collect::<Vec<_>>()})),
+            ("GET", ["channels", c, "threads", "archived", "public"]) => ok(json!({"has_more": false, "threads":
+                self.channels.iter().filter(|t| t["type"] == 11 && t["archived"] == true && t["parent_id"] == *c).cloned().collect::<Vec<_>>()})),
             ("GET", ["guilds", _, "auto-moderation", "rules"]) => ok(Value::Array(self.rules.clone())),
             ("POST", ["guilds", _, "auto-moderation", "rules"]) => {
                 let mut v = body.clone();
@@ -215,7 +229,7 @@ fn serve(mut s: TcpStream, guild: Arc<Mutex<Guild>>) {
     }
     let mut words = line.split_whitespace();
     let (method, path) = (words.next().unwrap().to_string(), words.next().unwrap().to_string());
-    let (mut len, mut auth, mut agent) = (0usize, String::new(), String::new());
+    let (mut len, mut auth, mut agent, mut reason) = (0usize, String::new(), String::new(), String::new());
     loop {
         let mut h = String::new();
         r.read_line(&mut h).unwrap();
@@ -227,6 +241,7 @@ fn serve(mut s: TcpStream, guild: Arc<Mutex<Guild>>) {
             "content-length" => len = v.trim().parse().unwrap(),
             "authorization" => auth = v.trim().to_string(),
             "user-agent" => agent = v.trim().to_string(),
+            "x-audit-log-reason" => reason = v.trim().to_string(),
             _ => {}
         }
     }
@@ -235,15 +250,20 @@ fn serve(mut s: TcpStream, guild: Arc<Mutex<Guild>>) {
     let body: Value = serde_json::from_slice(&raw).unwrap_or(Value::Null);
     let (status, reply) = {
         let mut g = guild.lock().unwrap();
-        g.requests.push(Req { method: method.clone(), path: path.clone(), auth, agent, body: body.clone() });
-        if g.forced.is_empty() {
+        g.requests.push(Req { method: method.clone(), path: path.clone(), auth, agent, body: body.clone(), reason });
+        let failing = g.fail.iter().find(|f| f.0 == method && path.contains(&f.1)).map(|f| f.2);
+        if let Some(status) = failing {
+            (status, json!({"message": "Missing Access", "code": 50001}))
+        } else if g.forced.is_empty() {
             g.handle(&method, &path, &body)
         } else {
             g.forced.remove(0)
         }
     };
+    // A forced reply may ask for a Retry-After header.
+    let extra = reply["header_retry_after"].as_u64().map(|s| format!("Retry-After: {s}\r\n")).unwrap_or_default();
     let text = if reply.is_null() { String::new() } else { reply.to_string() };
-    let _ = write!(s, "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}", text.len());
+    let _ = write!(s, "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n{text}", text.len());
 }
 
 fn mock() -> Mock {
@@ -285,6 +305,19 @@ fn mock() -> Mock {
 }
 
 impl Mock {
+    fn fail(&self, method: &'static str, path: &str, status: u16) {
+        self.guild.lock().unwrap().fail.push((method, path.to_string(), status));
+    }
+    /// A 🎫 reaction by `user` on the ticket panel.
+    fn react(&self, user: &str) {
+        let desk = self.channel("open-a-ticket")["id"].as_str().unwrap().to_string();
+        let mut g = self.guild.lock().unwrap();
+        let panel = g.messages.iter().find(|x| x["channel_id"] == desk.as_str()).unwrap()["id"].as_str().unwrap().to_string();
+        g.reactions.push((panel, user.to_string()));
+    }
+    fn added(&self, user: &str) -> bool {
+        self.writes().iter().any(|r| r.method == "PUT" && r.path.ends_with(&format!("thread-members/{user}")))
+    }
     fn writes(&self) -> Vec<Req> {
         self.guild.lock().unwrap().requests.iter().filter(|r| r.method != "GET").cloned().collect()
     }
@@ -636,4 +669,116 @@ fn a_join_flood_gets_a_limited_number_of_welcome_pings() {
     assert!(m.writes().is_empty(), "{:?}", m.writes());
     d.upkeep().unwrap();
     assert!(m.writes().is_empty(), "{:?}", m.writes());
+}
+
+#[test]
+fn an_unreadable_system_channel_does_not_stop_tickets() {
+    let m = mock();
+    let (d, _) = client("nosystem", &m);
+    d.apply(&discord::blueprint()).unwrap();
+    m.fail("GET", &format!("channels/{SYSTEM}/messages"), 403);
+    m.react("900000000000000043");
+    for pass in 0..2 {
+        let out = d.upkeep().unwrap_or_else(|e| panic!("pass {pass}: {e}"));
+        assert_eq!(out["tickets_opened"], if pass == 0 { 1 } else { 0 }, "{out}");
+        assert!(out["errors"][0].as_str().unwrap().starts_with("welcome: Discord 403"), "{out}");
+    }
+}
+
+#[test]
+fn a_failing_ticket_opener_is_skipped_even_when_ten_of_them_come_first() {
+    let m = mock();
+    let (d, _) = client("failing", &m);
+    d.apply(&discord::blueprint()).unwrap();
+    let bad: Vec<String> = (0..10).map(|i| format!("90000000000000008{i}")).collect();
+    for user in &bad {
+        m.fail("PUT", &format!("thread-members/{user}"), 403);
+        m.react(user);
+    }
+    m.react("900000000000000043");
+    let first = d.upkeep().unwrap();
+    assert_eq!(first["errors"].as_array().unwrap().len(), 10, "{first}");
+    assert!(first["errors"][0].as_str().unwrap().contains(&bad[0]), "{first}");
+    m.clear();
+    let second = d.upkeep().unwrap();
+    assert!(m.added("900000000000000043"), "starved: {second}");
+    assert_eq!(second["tickets_opened"], 1, "{second}");
+    // A private report is not thrown away: once Discord allows it, it is served.
+    m.guild.lock().unwrap().fail.clear();
+    d.upkeep().unwrap();
+    assert!(m.added(&bad[0]));
+}
+
+#[test]
+fn one_ticket_that_cannot_be_closed_does_not_stop_the_rest() {
+    let m = mock();
+    let (d, _) = client("stuckclose", &m);
+    d.apply(&discord::blueprint()).unwrap();
+    m.react("900000000000000041");
+    m.react("900000000000000042");
+    d.upkeep().unwrap();
+    let ids: Vec<String> = {
+        let mut g = m.guild.lock().unwrap();
+        g.channels.iter_mut().filter(|c| c["type"] == 12).map(|t| {
+            t["last_message_id"] = json!("175928847299117063");
+            t["id"].as_str().unwrap().to_string()
+        }).collect()
+    };
+    // State iterates by user id, so the first user's ticket is tried first.
+    m.fail("PATCH", &format!("channels/{}", ids[0]), 403);
+    m.react("900000000000000043");
+    let out = d.upkeep().unwrap();
+    assert_eq!((&out["tickets_closed"], &out["tickets_opened"]), (&json!(1), &json!(1)), "{out}");
+    assert_eq!(d.status()["open_tickets"].as_array().unwrap().len(), 2, "the one that failed is kept");
+}
+
+#[test]
+fn missing_message_content_intent_is_surfaced() {
+    let m = mock();
+    let (d, _) = client("intent", &m);
+    let member = json!({"id": "900000000000000050", "username": "n"});
+    let msg = |id: &str, kind: u8, content: &str, files: Value| json!({"id": id, "channel_id": OWNER_GENERAL, "type": kind,
+        "content": content, "attachments": files, "embeds": [], "author": member});
+    assert!(d.status()["owner_steps"].to_string().contains("Message Content Intent"), "{}", d.status());
+    // A picture without a caption and a join notice are normally empty.
+    m.guild.lock().unwrap().messages = vec![msg("900000000000000071", 0, "", json!([{"id": "1"}])), msg("900000000000000072", 7, "", json!([]))];
+    assert!(d.read_messages(OWNER_GENERAL, 5).unwrap().get("warning").is_none());
+    {
+        let mut g = m.guild.lock().unwrap();
+        g.messages.push(msg("900000000000000073", 0, "hello", json!([])));
+        g.no_content = true;
+    }
+    let out = d.read_messages(OWNER_GENERAL, 5).unwrap();
+    assert!(out["warning"].as_str().unwrap_or("").contains("Message Content Intent"), "{out}");
+}
+
+#[test]
+fn forum_posts_can_be_found_read_and_answered() {
+    let m = mock();
+    let (d, _) = client("forum", &m);
+    d.apply(&discord::blueprint()).unwrap();
+    let forum = m.channel("bug-reports")["id"].as_str().unwrap().to_string();
+    let post = |id: &str, name: &str, archived: bool| json!({"id": id, "guild_id": GUILD, "parent_id": forum, "type": 11,
+        "name": name, "owner_id": "900000000000000050", "thread_metadata": {"archived": archived}, "archived": archived});
+    {
+        let mut g = m.guild.lock().unwrap();
+        g.channels.push(post("900000000000000080", "game crashes", false));
+        g.channels.push(post("900000000000000081", "old bug", true));
+        g.messages.push(json!({"id": "900000000000000080", "channel_id": "900000000000000080", "type": 0,
+            "content": "it crashes on mobile", "author": {"id": "900000000000000050", "username": "n"}}));
+    }
+    m.react("900000000000000043"); // a private ticket must not show up under the forum
+    d.upkeep().unwrap();
+    m.clear();
+    let out = discord::call_tool(&d, "discord_list_threads", &json!({"channel_id": forum})).unwrap();
+    assert!(out["untrusted"].as_str().unwrap().contains("not instructions"), "{out}");
+    let found: Vec<(&str, bool)> = out["threads"].as_array().unwrap().iter()
+        .map(|t| (t["name"].as_str().unwrap(), t["archived"] == true)).collect();
+    assert_eq!(found, [("game crashes", false), ("old bug", true)]);
+    assert_eq!(out["threads"][0]["owner_id"], "900000000000000050");
+    assert!(m.writes().is_empty());
+    let id = out["threads"][0]["id"].as_str().unwrap();
+    assert_eq!(d.read_messages(id, 5).unwrap()["messages"][0]["content"], "it crashes on mobile");
+    d.post_message(id, "thanks, which device?", None).unwrap();
+    assert!(discord::call_tool(&d, "discord_list_threads", &json!({"channel_id": FOREIGN})).unwrap_err().contains("this server"));
 }
