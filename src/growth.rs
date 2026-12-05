@@ -74,11 +74,16 @@ pub fn start_workers(shared: &Arc<Shared>) {
         .spawn(move || loop {
             std::thread::sleep(ADS_TICK_EVERY);
             let result = AdsManager::new(&data_dir).tick();
-            if !result.is_null() {
+            if keep_ads_tick(&result) {
                 *LAST_ADS_TICK.lock().unwrap_or_else(|e| e.into_inner()) = Some(json!({ "at": now_secs(), "result": result }));
             }
         })
         .ok();
+}
+
+/// Whether a tick answer is worth showing: it made a pass, or says why it could not.
+pub fn keep_ads_tick(result: &Value) -> bool {
+    result["ran"] == true || result.get("held").is_some()
 }
 
 // ------------------------------------------------------------------ Discord agent

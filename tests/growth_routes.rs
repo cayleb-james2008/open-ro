@@ -312,3 +312,13 @@ fn upkeep_problems_include_failed_steps() {
     assert_eq!(errs.len(), 1, "{errs:?}");
     assert!(errs[0].contains("Discord 500"));
 }
+
+/// The optimiser is offered a pass every minute and mostly answers `ran: false`. Keeping
+/// those answers would wipe the last real pass, and what it paused, off the panel.
+#[test]
+fn only_a_real_or_held_ads_pass_is_kept_for_the_panel() {
+    use openro_rs::growth::keep_ads_tick;
+    assert!(!keep_ads_tick(&json!({ "ran": false })));
+    assert!(keep_ads_tick(&json!({ "ran": true, "actions": [] })));
+    assert!(keep_ads_tick(&json!({ "ran": false, "held": "the system clock is wrong" })));
+}

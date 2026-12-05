@@ -131,6 +131,34 @@ pub fn iso_from_unix(secs: i64) -> String {
     format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", rem / 3600, rem % 3600 / 60, rem % 60)
 }
 
+/// Seconds for a UTC RFC 3339 time (`Z` or `+00:00`); `None` for anything else.
+pub(crate) fn unix_from_iso(text: &str) -> Option<u64> {
+    if !text.is_ascii() || text.len() < 20 {
+        return None;
+    }
+    let (head, tail) = text.split_at(19);
+    let zone = match tail.strip_prefix('.') {
+        Some(fraction) => {
+            let zone = fraction.trim_start_matches(|c: char| c.is_ascii_digit());
+            (zone.len() < fraction.len()).then_some(zone)?
+        }
+        None => tail,
+    };
+    if zone != "Z" && zone != "+00:00" {
+        return None;
+    }
+    let part = |from: usize, to: usize| head.get(from..to)?.parse::<i64>().ok();
+    let (month, day) = (part(5, 7)?, part(8, 10)?);
+    // days-from-civil (Howard Hinnant)
+    let year = part(0, 4)? - i64::from(month <= 2);
+    let (era, yoe) = (year.div_euclid(400), year.rem_euclid(400));
+    let doy = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
+    let secs = days * 86_400 + part(11, 13)? * 3600 + part(14, 16)? * 60 + part(17, 19)?;
+    // Writing it back catches month 13, 30 February and wrong separators.
+    (secs >= 0 && iso_from_unix(secs).get(..19) == Some(head)).then_some(secs as u64)
+}
+
 // ---------------------------------------------------------------- multipart
 
 pub struct Multipart {
@@ -6073,5 +6101,24 @@ mod tests {
             assert!(rep.is_ok() && rep.warning_count() == 0, "{place_path}: {:?}", rep.diagnostics);
         }
         let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(test)]
+mod time_tests {
+    use super::{iso_from_unix, unix_from_iso};
+
+    #[test]
+    fn utc_times_round_trip_and_anything_else_is_refused() {
+        for secs in [0i64, 951_782_399, 951_782_400, 1_767_225_600, 4_102_444_799] {
+            assert_eq!(unix_from_iso(&iso_from_unix(secs)), Some(secs as u64), "{secs}");
+        }
+        assert_eq!(unix_from_iso("2026-01-01T00:00:00.123+00:00"), Some(1_767_225_600));
+        for bad in [
+            "", "2026-01-01", "2026-02-30T00:00:00Z", "2026-13-01T00:00:00Z", "2026-01-01T24:00:00Z",
+            "2026-01-01 00:00:00Z", "2026-01-01T00:00:00", "2026-01-01T00:00:00+01:00", "2026-01-01T00:00:00.Z",
+        ] {
+            assert_eq!(unix_from_iso(bad), None, "{bad}");
+        }
     }
 }

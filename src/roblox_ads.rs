@@ -22,9 +22,26 @@
 //! # Optimiser
 //! Plays per ad are NOT readable: only `SponsoredAdsImpressions`,
 //! `SponsoredAdsClicks` and `SponsoredAdsSpendUsd` carry the `AdId` dimension, and
-//! Roblox's guide says they report no plays. So the optimiser compares **cost per
-//! click**, a proxy for cost per play. "Rotating" thumbnails means all approved
+//! Roblox's guide says they report no plays. So the optimiser compares **click
+//! rates** (CTR), which may not follow plays: a person should check an ad's plays in
+//! Ads Manager before trusting a pause. "Rotating" thumbnails means all approved
 //! ones start serving and losers are paused; it never turns anything back on.
+//!
+//! An ad is paused for its click rate only when all of these hold (thresholds are
+//! this product's choice, not Roblox rules; they only delay or prevent a pause):
+//! * day 4 of serving or later, counted from the later of the schedule's start and
+//!   the first pass that saw it serving; never while Roblox reports `LEARNING`;
+//! * judged on whole UTC days that ended at least 48 hours ago;
+//! * every serving ad has readable data; the best click rate has 100 clicks on at
+//!   least 2,000 impressions;
+//! * the loser has 2,000 impressions, enough to expect 60 clicks at the best rate,
+//!   a rate below best / 1.5 and a two-proportion z of at least 2.58;
+//! * no other ad was paused for its click rate in the last 24 hours, and at least
+//!   two ads stay serving.
+//!
+//! Spend-protection pauses (over approval, unapproved thumbnail) have no such waits.
+//! Nothing raises a budget: [`AdsManager::status`] only suggests when a raise of up to
+//! 25% could be considered (after day 7, 3 days apart), and a raise needs approval.
 //!
 //! # Threat model
 //! The adversary is the in-app agent. It can run Luau in Studio whose
@@ -361,11 +378,20 @@ const CLOCK_SLACK_SECS: u64 = 5 * 60;
 const TICK_SECS: u64 = 15 * 60;
 const TICK_BUDGET: Duration = Duration::from_secs(60);
 const MAX_PAGES: usize = 50;
-// Minimum sample before an ad may be judged, and the margin that makes it a loser.
-const MIN_IMPRESSIONS: f64 = 1_000.0;
-const MIN_SPEND_USD: f64 = 2.0;
-const MIN_BENCHMARK_CLICKS: f64 = 20.0;
-const LOSER_COST_RATIO: f64 = 1.5;
+const DAY_SECS: u64 = 86_400;
+// When a click rate may be judged, and what makes an ad a loser (module doc, Optimiser).
+const PAUSE_AFTER_SECS: u64 = 3 * DAY_SECS;
+const DATA_LAG_SECS: u64 = 2 * DAY_SECS;
+const MIN_IMPRESSIONS: f64 = 2_000.0;
+const MIN_EXPECTED_CLICKS: f64 = 60.0;
+const MIN_BEST_CLICKS: f64 = 100.0;
+const LOSER_CTR_RATIO: f64 = 1.5;
+const LOSER_Z: f64 = 2.58;
+const MIN_LIVE_ADS: usize = 2;
+// Budget raises are only ever suggested.
+const RAISE_AFTER_SECS: u64 = 7 * DAY_SECS;
+const RAISE_GAP_SECS: u64 = 3 * DAY_SECS;
+const RAISE_STEP_PERCENT: u64 = 25;
 
 /// Serialises every read-modify-write of the state file, and passphrase checks.
 static STATE_LOCK: Mutex<()> = Mutex::new(());
@@ -609,7 +635,55 @@ struct Approved {
     peak_micros: u64,
     approval_digest: String,
     approved_at: u64,
+    /// First optimiser pass that saw it serving; cleared when it stops or is resumed.
+    #[serde(default)]
+    serving_since: Option<u64>,
+    #[serde(default)]
+    raised_at: Option<u64>,
+    #[serde(default)]
+    last_pause: Option<AdPause>,
 }
+
+impl Approved {
+    /// What the owner could consider, never something this module does.
+    fn next_raise(&self) -> Value {
+        let budget = self.terms.budget_micros;
+        let not_before = self.serving_since.map(|since| {
+            let after_raise = self.raised_at.map_or(0, |at| at.saturating_add(RAISE_GAP_SECS));
+            since.saturating_add(RAISE_AFTER_SECS).max(after_raise)
+        });
+        json!({
+            "max_budget_micros": budget.saturating_add(budget.saturating_mul(RAISE_STEP_PERCENT) / 100),
+            "not_before": not_before,
+        })
+    }
+}
+
+/// The last ad paused for its click rate, with the numbers behind it.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct AdPause {
+    at: u64,
+    ad_id: String,
+    impressions: f64,
+    clicks: f64,
+    best_ad_id: String,
+    best_impressions: f64,
+    best_clicks: f64,
+    /// End of the data judged.
+    data_until: String,
+    /// Roblox confirmed the pause. When false, check Ads Manager.
+    done: bool,
+}
+
+/// What an approval is for, as far as the optimiser's waits are concerned.
+#[derive(Clone, Copy)]
+enum Approval {
+    Create,
+    Resume,
+    Raise,
+}
+
+type Campaigns = BTreeMap<String, Approved>;
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -957,13 +1031,19 @@ impl AdsManager {
         json!({
             "mode": if state.campaigns.is_empty() { "dry_run" } else { "live" },
             "approved_cap_micros": cap,
-            "campaigns": state.campaigns,
+            "campaigns": state.campaigns.iter()
+                .map(|(id, a)| {
+                    let mut v = json!(a);
+                    v["next_raise"] = a.next_raise();
+                    (id.clone(), v)
+                })
+                .collect::<serde_json::Map<_, _>>(),
             "proposals": state.proposals.iter()
                 .map(|p| json!({ "digest": p.digest, "summary": p.action.summary(), "created": p.created }))
                 .collect::<Vec<_>>(),
             "passphrase_set": self.store.dir().join(PASSPHRASE_FILE).is_file(),
             "locked_until": state.locked_until,
-            "optimises_on": "cost_per_click",
+            "optimises_on": "click_through_rate",
             "real_spend_enabled": self.spend_enabled(),
             "error": error,
         })
@@ -1208,6 +1288,31 @@ impl AdsManager {
 
     // ------------------------------------------------------------ approval
 
+    /// Refuse a budget under the experience's minimum, as `campaign-options` gives it.
+    /// Without a readable minimum nothing is proposed.
+    fn check_minimum(&self, universe_id: &str, budget_type: &str, micros: u64, duration_days: u32) -> Result<(), AdsError> {
+        let options = self.campaign_options(universe_id)?;
+        let minimum = options["budgetConstraints"]
+            .as_array()
+            .and_then(|all| all.iter().find(|c| c["budgetType"] == budget_type))
+            .and_then(|c| c["minimumAmountMicros"].as_str()?.parse::<u64>().ok());
+        let Some(mut minimum) = minimum else {
+            return api_err("Roblox gave no readable minimum budget for this experience, so nothing was proposed");
+        };
+        // A lifetime minimum is per day of the schedule.
+        if budget_type == "LIFETIME" {
+            minimum = minimum.saturating_mul(duration_days.into());
+        }
+        if micros < minimum {
+            return Err(AdsError::InvalidCampaign(format!(
+                "{} is under Roblox's minimum budget of {} for this experience",
+                usd(micros),
+                usd(minimum)
+            )));
+        }
+        Ok(())
+    }
+
     /// Record what would be spent and return its digest. Spends nothing.
     pub fn propose(&self, request: SpendRequest) -> Result<Proposal, AdsError> {
         {
@@ -1216,6 +1321,8 @@ impl AdsManager {
         }
         let action = match request {
             SpendRequest::Create { spec } => {
+                spec.check()?;
+                self.check_minimum(&spec.target_universe_id, &spec.budget_type, spec.budget_micros, spec.duration_days)?;
                 let check = self.validate(&spec)?;
                 if check["valid"] != true {
                     return Err(AdsError::InvalidCampaign(format!("Roblox rejects it: {}", check["errors"])));
@@ -1236,7 +1343,9 @@ impl AdsManager {
                     return denied("that is not an increase; lowering needs no approval");
                 }
                 terms.budget_micros = to_micros;
-                Action::IncreaseBudget { campaign_id, payer: Payer::of(&current)?, from_micros, terms }
+                let payer = Payer::of(&current)?;
+                self.check_minimum(&payer.universe_id, &terms.budget_type, to_micros, terms.duration_days)?;
+                Action::IncreaseBudget { campaign_id, payer, from_micros, terms }
             }
             SpendRequest::ResumeAd { campaign_id, ad_id } => {
                 check_id(&ad_id)?;
@@ -1334,7 +1443,7 @@ impl AdsManager {
                 })?;
                 let id = text(&created, "/id")?;
                 check_id(id)?;
-                if let Err(e) = self.record(id, &spec.target_universe_id, spec.terms(), &digest) {
+                if let Err(e) = self.record(id, &spec.target_universe_id, spec.terms(), &digest, Approval::Create) {
                     // Unrecorded means unwatched: do not leave it running.
                     let paused = self.pause_campaign(id).is_ok();
                     return Err(AdsError::State(format!("{e}; campaign {id} paused: {paused}")));
@@ -1346,7 +1455,7 @@ impl AdsManager {
                 if live_terms(&current)? != terms || Payer::of(&current)? != payer {
                     return denied("the campaign changed since it was proposed; propose again");
                 }
-                self.record(&campaign_id, &payer.universe_id, terms, &digest)?;
+                self.record(&campaign_id, &payer.universe_id, terms, &digest, Approval::Resume)?;
                 Self::patch(&client, &campaign_id, json!({ "status": "ACTIVE" }))
             }
             Action::IncreaseBudget { campaign_id, payer, from_micros, terms } => {
@@ -1360,7 +1469,7 @@ impl AdsManager {
                     return denied("the campaign changed since it was proposed; propose again");
                 }
                 let amount = terms.budget_micros.to_string();
-                self.record(&campaign_id, &payer.universe_id, terms, &digest)?;
+                self.record(&campaign_id, &payer.universe_id, terms, &digest, Approval::Raise)?;
                 Self::patch(&client, &campaign_id, json!({ "budget": { "amountMicros": amount } }))
             }
             Action::ResumeAd { campaign_id, payer, ad_id, creative_asset_id } => {
@@ -1399,22 +1508,47 @@ impl AdsManager {
         }
     }
 
-    fn record(&self, campaign_id: &str, universe_id: &str, terms: Terms, digest: &str) -> Result<(), AdsError> {
+    fn record(
+        &self,
+        campaign_id: &str,
+        universe_id: &str,
+        terms: Terms,
+        digest: &str,
+        why: Approval,
+    ) -> Result<(), AdsError> {
         let _guard = lock();
         let mut state = self.load()?;
         let approved_at = state.clock()?;
-        state.campaigns.insert(
-            campaign_id.to_string(),
-            Approved {
-                universe_id: universe_id.to_string(),
-                total_micros: terms.total_micros(),
-                peak_micros: terms.budget_micros,
-                terms,
-                approval_digest: digest.to_string(),
-                approved_at,
-            },
-        );
+        let before = state.campaigns.remove(campaign_id);
+        let mut approved = Approved {
+            universe_id: universe_id.to_string(),
+            total_micros: terms.total_micros(),
+            peak_micros: terms.budget_micros,
+            terms,
+            approval_digest: digest.to_string(),
+            approved_at,
+            serving_since: before.as_ref().and_then(|a| a.serving_since),
+            raised_at: before.as_ref().and_then(|a| a.raised_at),
+            last_pause: before.and_then(|a| a.last_pause),
+        };
+        match why {
+            Approval::Create => {}
+            // A restart can restart Roblox's learning, so the days are counted again.
+            Approval::Resume => approved.serving_since = None,
+            Approval::Raise => approved.raised_at = Some(approved_at),
+        }
+        state.campaigns.insert(campaign_id.to_string(), approved);
         self.save(&state)
+    }
+
+    /// Change one approved campaign's record. `None` when it is no longer recorded.
+    fn update<T>(&self, campaign_id: &str, change: impl FnOnce(&mut Approved) -> T) -> Result<Option<T>, AdsError> {
+        let _guard = lock();
+        let mut state = self.load()?;
+        let Some(approved) = state.campaigns.get_mut(campaign_id) else { return Ok(None) };
+        let out = change(approved);
+        self.save(&state)?;
+        Ok(Some(out))
     }
 
     // ------------------------------------------------------------ optimiser
@@ -1422,9 +1556,9 @@ impl AdsManager {
     /// One bounded optimiser pass over approved campaigns. Call it as often as you
     /// like: it does nothing until `tick_every` has passed. It only pauses.
     pub fn tick(&self) -> Value {
-        let campaigns = {
+        let (campaigns, now) = {
             let _guard = lock();
-            let begin = || -> Result<Option<BTreeMap<String, Approved>>, AdsError> {
+            let begin = || -> Result<Option<(Campaigns, u64)>, AdsError> {
                 let mut state = self.load()?;
                 let now = state.clock()?;
                 if state.campaigns.is_empty() || now.saturating_sub(state.last_tick) < self.tick_secs {
@@ -1432,7 +1566,7 @@ impl AdsManager {
                 }
                 state.last_tick = now;
                 self.save(&state)?;
-                Ok(Some(state.campaigns))
+                Ok(Some((state.campaigns, now)))
             };
             match begin() {
                 Ok(Some(c)) => c,
@@ -1451,17 +1585,25 @@ impl AdsManager {
                 actions.push(json!({ "campaign_id": id, "action": "hold", "reason": "out of time this pass" }));
                 continue;
             }
-            if let Err(e) = Self::optimise(&client, id, approved, &mut actions) {
+            if let Err(e) = self.optimise(&client, id, approved, now, &mut actions) {
                 actions.push(json!({ "campaign_id": id, "action": "hold", "reason": e.to_string() }));
             }
         }
-        json!({ "ran": true, "metric": "cost_per_click", "actions": actions })
+        json!({ "ran": true, "metric": "click_through_rate", "actions": actions })
     }
 
-    fn optimise(client: &Client, id: &str, approved: &Approved, actions: &mut Vec<Value>) -> Result<(), AdsError> {
+    fn optimise(
+        &self,
+        client: &Client,
+        id: &str,
+        approved: &Approved,
+        now: u64,
+        actions: &mut Vec<Value>,
+    ) -> Result<(), AdsError> {
         check_id(id)?;
         let campaign = Self::send(client, "GET", &format!("{ADS}/campaigns/{id}"), None)?;
         if text(&campaign, "/status")? != "ACTIVE" {
+            self.update(id, |a| a.serving_since = None)?;
             return Ok(());
         }
         let pause = |actions: &mut Vec<Value>, ad: Option<&str>, reason: &str| {
@@ -1511,42 +1653,138 @@ impl AdsManager {
         }
 
         let start = text(&campaign, "/schedule/startTime")?;
-        let stats = Self::metrics_with(client, &approved.universe_id, id, start, &opencloud::now_iso())?;
-        let spent: f64 = stats.values().filter_map(|s| s.spend_usd).sum();
+        let spend = Self::metrics_with(client, &approved.universe_id, id, start, &opencloud::now_iso())?;
+        let spent: f64 = spend.values().filter_map(|s| s.spend_usd).sum();
         if spent * 1_000_000.0 >= approved.total_micros as f64 {
             pause(actions, None, "total spend reached the approved amount");
             return Ok(());
         }
+
+        // From here on only click rates are judged, and every doubt is a hold.
+        let serving: Vec<&str> = active
+            .iter()
+            .copied()
+            .filter(|id| ads.iter().any(|a| a["id"] == *id && a["deliveryStatus"] == "SERVING"))
+            .collect();
+        match self.judge(client, id, approved, &campaign, start, &serving, now)? {
+            Err(reason) => actions.push(json!({ "campaign_id": id, "action": "hold", "reason": reason })),
+            Ok(loser) => {
+                // Written down before it is sent: a failed save means no pause, and a
+                // failed send still uses up the day.
+                let ad = loser.ad_id.clone();
+                let claimed = self.update(id, |a| {
+                    let free = a.last_pause.as_ref().is_none_or(|p| now >= p.at.saturating_add(DAY_SECS));
+                    if free {
+                        a.last_pause = Some(loser);
+                    }
+                    free
+                })?;
+                if claimed != Some(true) {
+                    return Ok(());
+                }
+                pause(actions, Some(&ad), "click rate is far below the best thumbnail's; check its plays in Ads Manager");
+                if actions.last().is_some_and(|a| a["error"].is_null()) {
+                    self.update(id, |a| {
+                        if let Some(p) = &mut a.last_pause {
+                            p.done = true;
+                        }
+                    })?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The one ad to pause for its click rate, or why none is.
+    #[allow(clippy::too_many_arguments)]
+    fn judge(
+        &self,
+        client: &Client,
+        id: &str,
+        approved: &Approved,
+        campaign: &Value,
+        start: &str,
+        serving: &[&str],
+        now: u64,
+    ) -> Result<Result<AdPause, &'static str>, AdsError> {
+        if campaign["deliveryStatus"] != "SERVING" {
+            return Ok(Err("the campaign is not serving"));
+        }
+        let Some(since) = self.update(id, |a| *a.serving_since.get_or_insert(now))? else {
+            return Ok(Err("the campaign is no longer recorded as approved"));
+        };
         let learning = campaign["deliveryStatusReasons"]
             .as_array()
             .is_some_and(|r| r.iter().any(|v| v == "LEARNING"));
         if learning {
-            actions.push(json!({ "campaign_id": id, "action": "hold", "reason": "Roblox is still learning" }));
-            return Ok(());
+            return Ok(Err("Roblox is still learning"));
         }
-
-        // (ad, clicks, cost per click) for ads with a large enough sample.
-        let judged: Vec<(&str, f64, f64)> = active
+        let Some(started) = opencloud::unix_from_iso(start) else {
+            return Ok(Err("the campaign's start time is unreadable"));
+        };
+        if now < since.max(started).saturating_add(PAUSE_AFTER_SECS) {
+            return Ok(Err("waiting for day 4 of serving"));
+        }
+        if approved.last_pause.as_ref().is_some_and(|p| now < p.at.saturating_add(DAY_SECS)) {
+            return Ok(Err("one ad was already paused in the last day"));
+        }
+        if serving.len() <= MIN_LIVE_ADS {
+            return Ok(Err("two or fewer ads are serving"));
+        }
+        let cutoff = now.saturating_sub(DATA_LAG_SECS) / DAY_SECS * DAY_SECS;
+        if cutoff <= started {
+            return Ok(Err("no full day of data is 48 hours old yet"));
+        }
+        let until = opencloud::iso_from_unix(cutoff as i64);
+        let stats = Self::metrics_with(client, &approved.universe_id, id, start, &until)?;
+        // (ad, impressions, clicks). One unreadable ad could be the best one.
+        let mut rows = Vec::new();
+        for ad in serving {
+            let row = stats
+                .get(*ad)
+                .filter(|s| !s.suspect)
+                .and_then(|s| Some((*ad, s.impressions?, s.clicks?)))
+                .filter(|(_, shown, clicks)| *shown > 0.0 && clicks <= shown);
+            let Some(row) = row else { return Ok(Err("an ad has missing or unreadable data")) };
+            rows.push(row);
+        }
+        let rate = |(_, shown, clicks): &(&str, f64, f64)| clicks / shown;
+        let Some(&best) = rows.iter().max_by(|a, b| rate(a).total_cmp(&rate(b))) else {
+            return Ok(Err("no data"));
+        };
+        let (best_ad, best_shown, best_clicks) = best;
+        if best_shown < MIN_IMPRESSIONS || best_clicks < MIN_BEST_CLICKS {
+            return Ok(Err("the best click rate does not have enough views and clicks yet"));
+        }
+        let best_rate = rate(&best);
+        let loser = rows
             .iter()
-            .filter_map(|ad| {
-                let s = stats.get(*ad).filter(|s| !s.suspect)?;
-                let (shown, clicks, spend) = (s.impressions?, s.clicks?, s.spend_usd?);
-                (shown >= MIN_IMPRESSIONS && spend >= MIN_SPEND_USD)
-                    .then(|| (*ad, clicks, if clicks > 0.0 { spend / clicks } else { f64::INFINITY }))
+            .filter(|row| {
+                let (_, shown, clicks) = **row;
+                if shown < MIN_IMPRESSIONS || shown * best_rate < MIN_EXPECTED_CLICKS {
+                    return false;
+                }
+                if rate(row) * LOSER_CTR_RATIO >= best_rate {
+                    return false;
+                }
+                // Two-proportion z test with the pooled rate.
+                let pooled = (clicks + best_clicks) / (shown + best_shown);
+                let error = (pooled * (1.0 - pooled) * (1.0 / shown + 1.0 / best_shown)).sqrt();
+                error > 0.0 && (best_rate - rate(row)) / error >= LOSER_Z
             })
-            .collect();
-        let best = judged
-            .iter()
-            .filter(|(_, clicks, _)| *clicks >= MIN_BENCHMARK_CLICKS)
-            .map(|(_, _, cost)| *cost)
-            .fold(f64::INFINITY, f64::min);
-        // The best ad is never above the ratio, so one always keeps serving.
-        for (ad, _, cost) in judged {
-            if best.is_finite() && cost > best * LOSER_COST_RATIO {
-                pause(actions, Some(ad), "cost per click is far above the best thumbnail");
-            }
-        }
-        Ok(())
+            .min_by(|a, b| rate(a).total_cmp(&rate(b)));
+        let Some(&(ad, shown, clicks)) = loser else { return Ok(Err("no ad is clearly worse than the best")) };
+        Ok(Ok(AdPause {
+            at: now,
+            ad_id: ad.to_string(),
+            impressions: shown,
+            clicks,
+            best_ad_id: best_ad.to_string(),
+            best_impressions: best_shown,
+            best_clicks,
+            data_until: until,
+            done: false,
+        }))
     }
 }
 

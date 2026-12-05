@@ -26,6 +26,15 @@ type DiscordStatus = {
 type ActionEntry = { ts: number; kind: string; phase: string; method?: string; path?: string; note?: string; error?: string | null };
 type AgentReply = { summary?: string; steps?: { tool: string; ok: boolean; result?: string | null }[] };
 type Proposal = { digest: string; summary: string; created: number };
+type AdPause = { at: number; ad_id: string; impressions: number; clicks: number; best_ad_id: string; best_impressions: number; best_clicks: number; done: boolean };
+type ApprovedCampaign = {
+  universe_id: string;
+  total_micros: number;
+  terms?: { budget_type: string };
+  last_pause?: AdPause | null;
+  next_raise?: { max_budget_micros: number; not_before: number | null };
+};
+type TickResult = { held?: string; actions?: { campaign_id: string; ad_id?: string | null; action: string; reason: string; error?: string | null }[] };
 type AdsStatus = {
   mode?: string;
   real_spend_switch?: boolean;
@@ -35,9 +44,9 @@ type AdsStatus = {
   local_programs_on?: boolean;
   locked_until?: number;
   proposals?: Proposal[];
-  campaigns?: Record<string, { universe_id: string; total_micros: number }>;
+  campaigns?: Record<string, ApprovedCampaign>;
   optimises_on?: string;
-  last_tick?: { at: number; result: unknown } | null;
+  last_tick?: { at: number; result: TickResult } | null;
   error?: string | null;
 };
 type Campaign = { id?: string; name?: string; status?: string; targetUniverseId?: string };
@@ -46,6 +55,23 @@ const card = "flex flex-col gap-3 rounded-card border border-hairline bg-surface
 const sub = "text-sm text-ink-2";
 const when = (secs?: number) => (secs ? new Date(secs * 1000).toLocaleString() : "");
 const usd = (micros: number) => `$${(micros / 1_000_000).toFixed(2)}`;
+const rate = (clicks: number, views: number) => `${((clicks / views) * 100).toFixed(2)}%`;
+
+function pauseText(p: AdPause) {
+  const numbers = `${p.clicks.toLocaleString()} clicks from ${p.impressions.toLocaleString()} views (${rate(p.clicks, p.impressions)}), against ${rate(p.best_clicks, p.best_impressions)} for ad ${p.best_ad_id}`;
+  return p.done
+    ? `Paused ad ${p.ad_id} on ${when(p.at)}: ${numbers}. Check its plays in Ads Manager before you trust this.`
+    : `Tried to pause ad ${p.ad_id} on ${when(p.at)}: ${numbers}. Roblox did not confirm it, so check Ads Manager.`;
+}
+
+function raiseText(a: ApprovedCampaign) {
+  const next = a.next_raise;
+  if (!next) return null;
+  if (next.not_before === null) return "Budget: do not raise it yet. Wait until the campaign has been serving for 7 days.";
+  if (next.not_before * 1000 > Date.now()) return `Budget: do not raise it before ${when(next.not_before)}.`;
+  const most = `${usd(next.max_budget_micros)}${a.terms?.budget_type === "DAILY" ? " a day" : " in total"}`;
+  return `Budget: if plays and players coming back both hold up, you could raise it to at most ${most} (25% more), then wait 3 days. Nothing is raised without your approval.`;
+}
 
 function Toggle({ label, hint, checked, disabled, onChange }: { label: string; hint: string; checked: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
   const id = useId();
@@ -386,6 +412,7 @@ function AdsSection({ announce }: { announce: (m: string) => void }) {
   const proposals = st.proposals ?? [];
   const approved = Object.entries(st.campaigns ?? {});
   const lockedNow = (st.locked_until ?? 0) * 1000 > Date.now();
+  const lastActions = st.last_tick?.result?.actions ?? [];
   return (
     <section className={card} aria-labelledby="growth-ads">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -405,8 +432,18 @@ function AdsSection({ announce }: { announce: (m: string) => void }) {
         <li>{st.passphrase_set ? "Owner passphrase is set." : "No owner passphrase yet. Set it once from a terminal: openro-rs --set-ads-passphrase"}</li>
         {st.local_programs_on ? <li>Local programs are switched on (OPENRO_ALLOW_LOCAL_PROGRAMS=1), so approvals are refused.</li> : null}
         {lockedNow ? <li>Approvals are locked after wrong passphrases until {new Date((st.locked_until ?? 0) * 1000).toLocaleString()}.</li> : null}
-        <li>The optimiser only ever pauses ads, comparing cost per click. {st.last_tick ? `Last pass ${when(st.last_tick.at)}.` : "It has not run a pass yet."}</li>
+        <li>The optimiser only ever pauses. {st.last_tick ? `Last pass ${when(st.last_tick.at)}.` : "It has not run a pass yet."}{st.last_tick?.result?.held ? ` It was held: ${st.last_tick.result.held}` : ""}</li>
       </ul>
+
+      <div className="flex flex-col gap-2 border-t border-hairline pt-3">
+        <h4 className="text-sm font-medium text-ink">Before you trust a pause</h4>
+        <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-ink">
+          <li>Ads are judged on clicks, not plays. The optimiser cannot see plays for each ad, and a picture that gets clicks may bring few players.</li>
+          <li>A person should check that ad's plays in Ads Manager.</li>
+          <li>Players who come from ads do not count for Home recommendations.</li>
+        </ul>
+        <p className="text-xs text-ink-2">An ad is paused for its click rate only from day 4, using data at least 2 days old, with 2,000 views or more and a clear gap to the best ad. At most one such pause a day, and it never leaves fewer than two ads running. A campaign that goes over what you approved is paused without waiting.</p>
+      </div>
 
       <div className="flex flex-col gap-2 border-t border-hairline pt-3">
         <h4 className="text-sm font-medium text-ink">Waiting for your approval</h4>
@@ -434,9 +471,18 @@ function AdsSection({ announce }: { announce: (m: string) => void }) {
         {approved.length > 0 ? (
           <ul className="flex flex-col gap-1 text-sm">
             {approved.map(([id, a]) => (
-              <li key={id} className="flex flex-wrap items-center gap-2">
-                <span className="font-mono text-ink">{id}</span>
-                <span className="text-ink-2">approved up to {usd(a.total_micros)} for experience {a.universe_id}</span>
+              <li key={id} className="flex flex-col gap-1 rounded-lg border border-hairline p-3">
+                <p className="flex flex-wrap items-center gap-x-2">
+                  <span className="break-all font-mono text-ink">{id}</span>
+                  <span className="text-ink-2">approved up to {usd(a.total_micros)} for experience {a.universe_id}</span>
+                </p>
+                {lastActions.filter((x) => x.campaign_id === id).map((x, i) => (
+                  <p key={i} className="text-ink-2">
+                    Last pass: {x.action === "hold" ? "nothing paused" : x.action === "pause_ad" ? `asked to pause ad ${x.ad_id}` : "asked to pause the campaign"} ({x.reason}).{x.error ? ` It failed: ${x.error}` : ""}
+                  </p>
+                ))}
+                {a.last_pause ? <p className="text-ink">{pauseText(a.last_pause)}</p> : null}
+                <p className="text-xs text-ink-2">{raiseText(a)}</p>
               </li>
             ))}
           </ul>

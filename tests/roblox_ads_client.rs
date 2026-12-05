@@ -40,6 +40,8 @@ struct World {
     metrics: Value,
     fail: Vec<&'static str>,
     hits: Vec<Hit>,
+    /// What `campaign-options` answers.
+    options: Value,
     /// Answer campaign reads with a redirect to this address.
     redirect: Option<String>,
     /// Corrupt this file while Roblox is creating the campaign.
@@ -50,25 +52,46 @@ fn campaign(status: &str, daily_micros: &str) -> Value {
     json!({
         "id": CID, "name": "Launch", "status": status, "deliveryStatus": "SERVING",
         "deliveryStatusReasons": [], "targetUniverseId": "123",
-        "creativeAssetIds": ["111", "222"],
+        "creativeAssetIds": ["111", "222", "333", "444"],
         "budget": { "type": "DAILY", "amountMicros": daily_micros },
         "schedule": { "startTime": "2026-01-01T00:00:00Z", "durationInDays": 7 }
     })
 }
 
 fn ads() -> Value {
-    json!([
-        { "id": "ad-a", "creativeAssetId": "111", "status": "ACTIVE" },
-        { "id": "ad-b", "creativeAssetId": "222", "status": "ACTIVE" }
-    ])
+    let ad = |id: &str, creative: &str| json!({ "id": id, "creativeAssetId": creative, "status": "ACTIVE", "deliveryStatus": "SERVING" });
+    json!([ad("ad-a", "111"), ad("ad-b", "222"), ad("ad-c", "333")])
 }
 
-/// (impressions, clicks, spend) per ad.
-fn metrics(a: (f64, f64, f64), b: (f64, f64, f64)) -> Value {
+/// (impressions, clicks, spend) per ad, for ad-a, ad-b, ad-c, ad-d in order.
+fn metrics(rows: &[(f64, f64, f64)]) -> Value {
+    let column = |pick: fn(&(f64, f64, f64)) -> f64| -> Value {
+        ["ad-a", "ad-b", "ad-c", "ad-d"]
+            .iter()
+            .zip(rows)
+            .map(|(id, row)| (id.to_string(), json!(pick(row))))
+            .collect::<serde_json::Map<_, _>>()
+            .into()
+    };
     json!({
-        "SponsoredAdsImpressions": { "ad-a": a.0, "ad-b": b.0 },
-        "SponsoredAdsClicks": { "ad-a": a.1, "ad-b": b.1 },
-        "SponsoredAdsSpendUsd": { "ad-a": a.2, "ad-b": b.2 },
+        "SponsoredAdsImpressions": column(|r| r.0),
+        "SponsoredAdsClicks": column(|r| r.1),
+        "SponsoredAdsSpendUsd": column(|r| r.2),
+    })
+}
+
+/// ad-a 2.5%, ad-b 1.0% (a clear loser), ad-c 2.4%.
+fn one_loser() -> Value {
+    metrics(&[(10_000.0, 250.0, 10.0), (10_000.0, 100.0, 10.0), (10_000.0, 240.0, 10.0)])
+}
+
+fn options() -> Value {
+    json!({
+        "eligibility": { "eligible": true },
+        "budgetConstraints": [
+            { "budgetType": "DAILY", "minimumAmountMicros": "5000000", "maximumDurationInDays": 365 },
+            { "budgetType": "LIFETIME", "minimumAmountMicros": "5000000", "maximumDurationInDays": 365 }
+        ]
     })
 }
 
@@ -81,7 +104,7 @@ fn answer(w: &mut World, hit: &Hit) -> (u16, Value) {
     let p = path.strip_prefix("/ads-management/v1").unwrap_or(&path);
     match (hit.method.as_str(), p) {
         ("GET", "/advertisable-universes") => (200, json!({ "advertisableUniverses": [{ "universeId": "123" }] })),
-        ("GET", "/campaign-options") => (200, json!({ "eligibility": { "eligible": true } })),
+        ("GET", "/campaign-options") => (200, w.options.clone()),
         ("GET", "/billing-accounts") => (200, json!({ "billingAccounts": [{ "id": "b-1", "paymentStatus": "READY" }] })),
         ("GET", "/billing-accounts/b-1") => (200, json!({ "id": "b-1", "adCreditBalanceMicros": "9000000" })),
         ("GET", "/campaigns") => {
@@ -188,7 +211,8 @@ fn rig() -> Rig {
     let world = Arc::new(Mutex::new(World {
         campaign: campaign("ACTIVE", "20000000"),
         ads: ads(),
-        metrics: metrics((5000.0, 100.0, 10.0), (5000.0, 10.0, 10.0)),
+        metrics: one_loser(),
+        options: options(),
         fail: Vec::new(),
         hits: Vec::new(),
         redirect: None,
@@ -302,7 +326,32 @@ impl Rig {
     fn put_state(&self, v: &Value) {
         std::fs::write(self.dir.join("ads_state.json"), v.to_string()).unwrap();
     }
+    /// Pretend the optimiser first saw the campaign serving this long ago.
+    fn serving_for(&self, secs: u64) {
+        let mut s = self.state();
+        s["campaigns"][CID]["serving_since"] = json!(now_secs() - secs);
+        self.put_state(&s);
+    }
+    /// An approved campaign that is past day 4.
+    fn judged(&self) -> AdsManager {
+        let m = self.approved();
+        self.serving_for(4 * DAY);
+        m
+    }
+    fn set_metrics(&self, v: Value) {
+        self.world.lock().unwrap().metrics = v;
+    }
+    /// The end of every analytics query, in the order asked.
+    fn query_ends(&self) -> Vec<(String, String)> {
+        self.hits()
+            .iter()
+            .filter(|h| h.path.contains("analytics-query-api"))
+            .map(|h| (h.json()["startTime"].as_str().unwrap().into(), h.json()["endTime"].as_str().unwrap().into()))
+            .collect()
+    }
 }
+
+const DAY: u64 = 86_400;
 
 fn spec() -> CampaignSpec {
     CampaignSpec {
@@ -310,7 +359,7 @@ fn spec() -> CampaignSpec {
         objective: "PLAYS".into(),
         payment_type: "ADS_CREDIT".into(),
         target_universe_id: "123".into(),
-        creative_asset_ids: vec!["111".into(), "222".into()],
+        creative_asset_ids: vec!["111".into(), "222".into(), "333".into(), "444".into()],
         budget_type: "DAILY".into(),
         budget_micros: 20_000_000,
         start_time: "2026-01-01T00:00:00Z".into(),
@@ -342,7 +391,7 @@ fn default_is_dry_run_with_a_zero_cap_and_an_idle_tick() {
     assert_eq!(s["mode"], "dry_run");
     assert_eq!(s["approved_cap_micros"], 0);
     assert_eq!(s["passphrase_set"], false);
-    assert_eq!(s["optimises_on"], "cost_per_click");
+    assert_eq!(s["optimises_on"], "click_through_rate");
     m.tick();
     assert!(r.hits().is_empty(), "nothing approved, nothing to call");
 }
@@ -357,7 +406,7 @@ fn reads_send_the_key_and_follow_every_page() {
     assert_eq!(m.billing_account("b-1").unwrap()["adCreditBalanceMicros"], "9000000");
     let all = m.campaigns(Some("123")).unwrap();
     assert_eq!(all.iter().map(|c| c["id"].as_str().unwrap()).collect::<Vec<_>>(), ["c1", "c3"]);
-    assert_eq!(m.ads_of(CID).unwrap().len(), 2);
+    assert_eq!(m.ads_of(CID).unwrap().len(), 3);
     assert!(r.hits().iter().all(|h| h.head.to_ascii_lowercase().contains(&format!("x-api-key: {}", fake_key()))));
     assert!(r.hits().iter().any(|h| h.path.contains("targetUniverseIds=123")));
 }
@@ -551,48 +600,264 @@ fn an_approval_goes_stale_when_the_campaign_changes_underneath_it() {
 }
 
 #[test]
-fn tick_pauses_a_loser_only_after_the_minimum_sample() {
+fn tick_pauses_a_clear_loser_on_old_complete_days_only() {
     let r = rig();
-    let m = r.approved();
-    // ad-b is far worse but has not spent or been shown enough
-    r.world.lock().unwrap().metrics = metrics((5000.0, 100.0, 10.0), (900.0, 1.0, 10.0));
-    m.tick();
-    r.world.lock().unwrap().metrics = metrics((5000.0, 100.0, 10.0), (5000.0, 0.0, 1.0));
-    m.tick();
-    assert!(r.writes().is_empty());
-    // the benchmark itself needs enough clicks
-    r.world.lock().unwrap().metrics = metrics((5000.0, 5.0, 10.0), (5000.0, 0.0, 10.0));
-    m.tick();
-    assert!(r.writes().is_empty());
-
-    r.world.lock().unwrap().metrics = metrics((5000.0, 100.0, 10.0), (5000.0, 10.0, 10.0));
-    m.tick();
-    assert_eq!(paused_ads(&r), ["ad-b"]);
+    let m = r.judged();
+    let before = now_secs();
+    let out = m.tick();
+    assert_eq!(out["metric"], "click_through_rate");
+    assert_eq!(paused_ads(&r), ["ad-b"], "{out}");
     assert_eq!(r.writes().len(), 1);
-    m.tick();
-    assert_eq!(r.writes().len(), 1, "the survivor is never paused");
+    assert_eq!(r.writes()[0].2, json!({ "status": "PAUSED" }));
+
+    // The spend cap reads up to now; judging reads whole UTC days at least 48 h old.
+    let ends = r.query_ends();
+    assert_eq!(ends.len(), 6, "{ends:?}");
+    assert!(ends.iter().all(|(start, _)| start == "2026-01-01T00:00:00Z"), "{ends:?}");
+    let old = |end: &str| end.ends_with("T00:00:00Z") && end <= openro_rs::opencloud::iso_from_unix((before + 5 - 2 * DAY) as i64).as_str();
+    assert_eq!(ends.iter().filter(|(_, end)| old(end)).count(), 3, "{ends:?}");
+    let newest = openro_rs::opencloud::iso_from_unix((before - 3 * DAY) as i64);
+    assert!(ends.iter().all(|(_, end)| end.as_str() > newest.as_str()), "the window is not needlessly stale: {ends:?}");
     let q = r.hits().into_iter().find(|h| h.path.contains("analytics-query-api")).unwrap().json();
     assert_eq!(q["breakdown"], json!(["AdId"]));
     assert_eq!(q["filter"][0], json!({ "dimension": "CampaignId", "values": [CID], "operation": "In" }));
+
+    // The numbers behind the pause are kept for the owner to check.
+    let pause = m.status()["campaigns"][CID]["last_pause"].clone();
+    assert_eq!(pause["ad_id"], "ad-b", "{pause}");
+    assert_eq!((pause["clicks"].as_f64(), pause["impressions"].as_f64()), (Some(100.0), Some(10_000.0)), "{pause}");
+    assert_eq!((pause["best_clicks"].as_f64(), pause["best_impressions"].as_f64()), (Some(250.0), Some(10_000.0)), "{pause}");
+    assert_eq!((pause["best_ad_id"].as_str(), pause["done"].as_bool()), (Some("ad-a"), Some(true)), "{pause}");
 }
 
 #[test]
-fn tick_holds_on_learning_bad_metrics_and_api_errors() {
+fn nothing_is_paused_before_day_four_of_serving() {
     let r = rig();
     let m = r.approved();
-    r.world.lock().unwrap().campaign["deliveryStatusReasons"] = json!(["LEARNING"]);
+    // First sight of the campaign serving starts the clock, however old its schedule is.
     m.tick();
-    r.world.lock().unwrap().campaign["deliveryStatusReasons"] = json!([]);
-    r.world.lock().unwrap().metrics["status"] = json!("Projected");
-    m.tick();
-    r.world.lock().unwrap().metrics = json!({});
-    m.tick();
-    for broken in ["analytics-query-api", "9d/ads", CID] {
-        r.world.lock().unwrap().metrics = metrics((5000.0, 100.0, 10.0), (5000.0, 10.0, 10.0));
-        r.world.lock().unwrap().fail = vec![broken];
-        m.tick();
-    }
     assert!(r.writes().is_empty(), "{:?}", r.writes());
+    let seen = r.state()["campaigns"][CID]["serving_since"].as_u64().expect("recorded");
+    assert!(seen + 60 >= now_secs());
+    r.serving_for(3 * DAY - 600);
+    m.tick();
+    assert!(r.writes().is_empty(), "still day 3: {:?}", r.writes());
+    // A schedule that started two days ago is on day 3 whatever we saw before.
+    r.serving_for(30 * DAY);
+    r.world.lock().unwrap().campaign["schedule"]["startTime"] = json!(openro_rs::opencloud::iso_from_unix((now_secs() - 2 * DAY) as i64));
+    m.tick();
+    assert!(r.writes().is_empty(), "{:?}", r.writes());
+    // An unreadable start time holds.
+    for bad in ["soon", "2026-13-01T00:00:00Z", "2026-01-01T00:00:00+05:00", ""] {
+        r.world.lock().unwrap().campaign["schedule"]["startTime"] = json!(bad);
+        m.tick();
+        assert!(r.writes().is_empty(), "{bad}: {:?}", r.writes());
+    }
+    // Not serving: the clock is dropped, so a later restart waits again.
+    r.world.lock().unwrap().campaign["schedule"]["startTime"] = json!("2026-01-01T00:00:00.000+00:00");
+    r.world.lock().unwrap().campaign["status"] = json!("PAUSED");
+    m.tick();
+    assert!(r.state()["campaigns"][CID]["serving_since"].is_null());
+    r.world.lock().unwrap().campaign["status"] = json!("ACTIVE");
+    m.tick();
+    assert!(r.writes().is_empty(), "{:?}", r.writes());
+    r.serving_for(3 * DAY + 5);
+    m.tick();
+    assert_eq!(paused_ads(&r), ["ad-b"], "day 4");
+}
+
+#[test]
+fn a_loser_needs_the_whole_sample_and_a_clear_gap() {
+    let r = rig();
+    let m = r.judged();
+    let healthy = (10_000.0, 240.0, 10.0);
+    let cases: [(&str, Value); 6] = [
+        ("loser under 2000 impressions", metrics(&[(10_000.0, 250.0, 9.0), (1_999.0, 0.0, 9.0), healthy])),
+        // best CTR 2%: 2999 impressions expect 59.98 clicks
+        ("under 60 expected clicks", metrics(&[(10_000.0, 200.0, 9.0), (2_999.0, 0.0, 9.0), (10_000.0, 190.0, 9.0)])),
+        ("best has 99 clicks", metrics(&[(3_300.0, 99.0, 9.0), (10_000.0, 0.0, 9.0), (3_300.0, 90.0, 9.0)])),
+        // 2.5% against 1.8%: the best is only 1.39 times better
+        ("gap under 1.5x", metrics(&[(10_000.0, 250.0, 9.0), (10_000.0, 180.0, 9.0), healthy])),
+        // 3.0% against 1.95% on small samples: 1.54 times, but z is 2.33
+        ("gap not significant", metrics(&[(3_334.0, 100.0, 9.0), (2_000.0, 39.0, 9.0), (10_000.0, 240.0, 9.0)])),
+        // the highest click rate has too few clicks to be a yardstick
+        ("best rate too thin", metrics(&[(2_000.0, 90.0, 9.0), (10_000.0, 100.0, 9.0), (10_000.0, 240.0, 9.0)])),
+    ];
+    for (why, data) in cases {
+        r.set_metrics(data);
+        m.tick();
+        assert!(r.writes().is_empty(), "{why}: {:?}", r.writes());
+    }
+    // A creative with no clicks at all qualifies once it has the sample.
+    r.set_metrics(metrics(&[(10_000.0, 250.0, 9.0), (3_000.0, 0.0, 9.0), healthy]));
+    m.tick();
+    assert_eq!(paused_ads(&r), ["ad-b"]);
+}
+
+#[test]
+fn at_most_one_pause_a_day_and_two_ads_stay_live() {
+    let r = rig();
+    let m = r.judged();
+    {
+        let mut w = r.world.lock().unwrap();
+        w.ads.as_array_mut().unwrap().push(json!({ "id": "ad-d", "creativeAssetId": "444", "status": "ACTIVE", "deliveryStatus": "SERVING" }));
+        // b and d are both losers; d is the worse one
+        w.metrics = metrics(&[(10_000.0, 250.0, 9.0), (10_000.0, 100.0, 9.0), (10_000.0, 240.0, 9.0), (10_000.0, 50.0, 9.0)]);
+    }
+    m.tick();
+    assert_eq!(paused_ads(&r), ["ad-d"], "only the worst");
+    m.tick();
+    m.tick();
+    assert_eq!(paused_ads(&r), ["ad-d"], "one a day, across passes and restarts");
+    r.ads().tick();
+    assert_eq!(paused_ads(&r), ["ad-d"]);
+    let day_later = |r: &Rig| {
+        let mut s = r.state();
+        s["campaigns"][CID]["last_pause"]["at"] = json!(now_secs() - DAY - 5);
+        r.put_state(&s);
+    };
+    day_later(&r);
+    m.tick();
+    assert_eq!(paused_ads(&r), ["ad-d", "ad-b"]);
+    // a and c are left: however bad one becomes, two stay live.
+    day_later(&r);
+    r.set_metrics(metrics(&[(10_000.0, 250.0, 9.0), (10_000.0, 100.0, 9.0), (10_000.0, 0.0, 9.0), (10_000.0, 50.0, 9.0)]));
+    m.tick();
+    assert_eq!(paused_ads(&r), ["ad-d", "ad-b"]);
+}
+
+#[test]
+fn an_ad_that_is_not_serving_does_not_count_as_live() {
+    for delivery in [json!("REJECTED"), json!("IN_REVIEW"), json!("NOT_SERVING"), Value::Null] {
+        let r = rig();
+        let m = r.judged();
+        r.world.lock().unwrap().ads[2]["deliveryStatus"] = delivery.clone();
+        m.tick();
+        assert!(r.writes().is_empty(), "{delivery}: only two are live: {:?}", r.writes());
+    }
+}
+
+#[test]
+fn a_pause_that_fails_still_uses_up_the_day() {
+    let r = rig();
+    let m = r.judged();
+    r.world.lock().unwrap().fail = vec!["/ads/ad-"];
+    m.tick();
+    assert_eq!(paused_ads(&r), ["ad-b"], "asked once");
+    assert_eq!(m.status()["campaigns"][CID]["last_pause"]["done"], false);
+    r.world.lock().unwrap().fail.clear();
+    m.tick();
+    assert_eq!(r.writes().len(), 1, "no second try within a day: {:?}", r.writes());
+}
+
+#[test]
+fn tick_holds_on_learning_missing_data_and_api_errors() {
+    let r = rig();
+    let m = r.judged();
+    let nothing = |why: &str| {
+        let out = m.tick();
+        assert!(r.writes().is_empty(), "{why}: {:?} {out}", r.writes());
+    };
+    r.world.lock().unwrap().campaign["deliveryStatusReasons"] = json!(["LEARNING"]);
+    nothing("learning");
+    r.world.lock().unwrap().campaign["deliveryStatusReasons"] = json!([]);
+    r.world.lock().unwrap().campaign["deliveryStatus"] = json!("NOT_SERVING");
+    nothing("not serving");
+    r.world.lock().unwrap().campaign["deliveryStatus"] = json!("SERVING");
+    r.serving_for(4 * DAY);
+    r.world.lock().unwrap().metrics["status"] = json!("Projected");
+    nothing("projected data");
+    r.set_metrics(json!({}));
+    nothing("no data");
+    // one live ad is missing from the report: it could be the best one
+    r.set_metrics(metrics(&[(10_000.0, 250.0, 9.0), (10_000.0, 100.0, 9.0)]));
+    nothing("an ad without data");
+    r.set_metrics(metrics(&[(10_000.0, 250.0, 9.0), (10_000.0, 100.0, 9.0), (100.0, 500.0, 9.0)]));
+    nothing("more clicks than views");
+    r.set_metrics(one_loser());
+    for broken in ["analytics-query-api", "9d/ads", CID] {
+        r.world.lock().unwrap().fail = vec![broken];
+        nothing(broken);
+    }
+    r.world.lock().unwrap().fail.clear();
+    m.tick();
+    assert_eq!(paused_ads(&r), ["ad-b"], "the same data does pause once nothing is wrong");
+}
+
+#[test]
+fn a_resume_restarts_the_wait_but_a_budget_raise_does_not() {
+    let r = rig();
+    let m = r.judged();
+    let raise = m.propose(SpendRequest::IncreaseBudget { campaign_id: CID.into(), to_micros: 25_000_000 }).unwrap();
+    m.approve(&raise.digest, &phrase()).unwrap();
+    assert!(r.state()["campaigns"][CID]["serving_since"].as_u64().is_some_and(|t| t + 4 * DAY <= now_secs()));
+    let resume = m.propose(SpendRequest::Resume { campaign_id: CID.into() }).unwrap();
+    m.approve(&resume.digest, &phrase()).unwrap();
+    assert!(r.state()["campaigns"][CID]["serving_since"].is_null());
+    r.clear();
+    m.tick();
+    assert!(r.writes().is_empty(), "{:?}", r.writes());
+}
+
+#[test]
+fn a_budget_step_is_only_a_suggestion_after_day_seven_and_three_days_apart() {
+    let r = rig();
+    let m = r.approved();
+    let hint = || m.status()["campaigns"][CID]["next_raise"].clone();
+    assert_eq!(hint()["max_budget_micros"], 25_000_000u64, "+25%");
+    assert!(hint()["not_before"].is_null(), "never seen serving: {}", hint());
+    r.serving_for(2 * DAY);
+    let since = r.state()["campaigns"][CID]["serving_since"].as_u64().unwrap();
+    assert_eq!(hint()["not_before"], since + 7 * DAY);
+
+    r.serving_for(10 * DAY);
+    let raise = m.propose(SpendRequest::IncreaseBudget { campaign_id: CID.into(), to_micros: 25_000_000 }).unwrap();
+    r.clear();
+    m.tick();
+    assert!(r.writes().iter().all(|w| w.2 == json!({ "status": "PAUSED" })), "{:?}", r.writes());
+    m.approve(&raise.digest, &phrase()).unwrap();
+    let wait = hint()["not_before"].as_u64().unwrap();
+    assert!((3 * DAY - 30..=3 * DAY).contains(&(wait - now_secs())), "{}", wait - now_secs());
+}
+
+#[test]
+fn the_minimum_budget_comes_from_campaign_options() {
+    let r = rig();
+    let m = r.with_phrase();
+    let with = |kind: &str, micros: u64| {
+        let mut s = spec();
+        s.budget_type = kind.into();
+        s.budget_micros = micros;
+        m.propose(SpendRequest::Create { spec: s }).map(|p| p.summary).map_err(|e| e.to_string())
+    };
+    let e = with("DAILY", 4_999_999).unwrap_err();
+    assert!(e.contains("minimum") && e.contains("$5.00"), "{e}");
+    with("DAILY", 5_000_000).unwrap();
+    // LIFETIME minimums are per day of the schedule (7 days here).
+    let e = with("LIFETIME", 34_000_000).unwrap_err();
+    assert!(e.contains("$35.00"), "{e}");
+    with("LIFETIME", 35_000_000).unwrap();
+    // Roblox's number, not ours.
+    r.world.lock().unwrap().options["budgetConstraints"][0]["minimumAmountMicros"] = json!("30000000");
+    let e = with("DAILY", 20_000_000).unwrap_err();
+    assert!(e.contains("$30.00"), "{e}");
+    let e = m.propose(SpendRequest::IncreaseBudget { campaign_id: CID.into(), to_micros: 25_000_000 }).map(|p| p.summary).unwrap_err().to_string();
+    assert!(e.contains("$30.00"), "{e}");
+    assert!(r.hits().iter().any(|h| h.path.contains("campaign-options?universeId=123")));
+    // No readable minimum: nothing that could spend is proposed.
+    for bad in [json!({}), json!({ "budgetConstraints": [] }), json!({ "budgetConstraints": [{ "budgetType": "DAILY" }] }),
+        json!({ "budgetConstraints": [{ "budgetType": "DAILY", "minimumAmountMicros": "lots" }] })] {
+        r.world.lock().unwrap().options = bad.clone();
+        assert!(with("DAILY", 20_000_000).is_err(), "{bad}");
+        assert!(m.propose(SpendRequest::IncreaseBudget { campaign_id: CID.into(), to_micros: 25_000_000 }).is_err(), "{bad}");
+    }
+    r.world.lock().unwrap().options = options();
+    r.world.lock().unwrap().fail = vec!["campaign-options"];
+    assert!(with("DAILY", 20_000_000).is_err());
+    assert!(r.writes().is_empty());
+    // Lowering stays free and needs no options.
+    r.world.lock().unwrap().campaign = campaign("ACTIVE", "20000000");
+    m.lower_budget(CID, 1_000_000).unwrap();
 }
 
 #[test]
@@ -601,7 +866,7 @@ fn tick_pauses_a_campaign_that_exceeds_what_was_approved() {
     let cases: [(&str, Breakage); 3] = [
         ("budget raised elsewhere", |w| w.campaign["budget"]["amountMicros"] = json!("50000000")),
         ("schedule extended elsewhere", |w| w.campaign["schedule"]["durationInDays"] = json!(30)),
-        ("total spend over approval", |w| w.metrics = metrics((5000.0, 100.0, 100.0), (5000.0, 90.0, 60.0))),
+        ("total spend over approval", |w| w.metrics = metrics(&[(5000.0, 100.0, 100.0), (5000.0, 90.0, 60.0)])),
     ];
     for (why, breakage) in cases {
         let r = rig();
@@ -668,7 +933,7 @@ fn a_slow_analytics_query_is_polled() {
     let m = r.ads();
     r.world.lock().unwrap().metrics["pending"] = json!(true);
     let stats = m.metrics("123", CID, "2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z").unwrap();
-    assert_eq!(stats["ad-a"].clicks, Some(100.0));
+    assert_eq!(stats["ad-a"].clicks, Some(250.0));
     assert_eq!(r.hits().iter().filter(|h| h.method == "GET").count(), 3);
 }
 
