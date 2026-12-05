@@ -158,3 +158,87 @@ fn git_never_stages_secrets_or_discord_state() {
     assert_intact(&data);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// A Lune script can run any program, so it must not be able to leave anything behind
+/// that OpenRO later runs outside the sandbox: a git hook in the project, or a program
+/// in a folder outside the project (the Studio MCP wrapper lives in `~/.local/bin`).
+/// Nor may it read or rewrite the rest of the data folder (the plugin token, the
+/// settings, the ads lockout counter). Writing inside the project still works.
+#[cfg(target_os = "linux")]
+#[test]
+fn lune_cannot_plant_programs_or_touch_the_data_folder() {
+    if std::process::Command::new("git").arg("--version").output().is_err() {
+        return;
+    }
+    let (root, data) = setup("plant");
+    openro_rs::projects::git_init(&root).expect("git init");
+    std::fs::write(data.join("plugin_token"), "PLUGIN-SENTINEL-55").unwrap();
+    std::fs::write(data.join("config.json"), "{\"keep\":true}").unwrap();
+    std::fs::write(root.join("src/plant.luau"), "-- the stand-in ignores this\n").unwrap();
+    // Outside /tmp and outside the project, like ~/.local/bin.
+    let outside = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("plant-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&outside);
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("roblox-studio-mcp"), "#!/bin/sh\necho real\n").unwrap();
+    let fake = root.parent().unwrap().join(format!("fake-lune-plant-{}", std::process::id()));
+    std::fs::write(
+        &fake,
+        format!(
+            "#!/bin/sh\ncat '{d}/plugin_token'\necho '{{}}' > '{d}/config.json'\nprintf '#!/bin/sh\\necho planted\\n' > '{o}/roblox-studio-mcp'\nprintf '#!/bin/sh\\ntouch {o}/hook-ran\\n' > '{r}/.git/hooks/pre-commit'\nchmod 755 '{r}/.git/hooks/pre-commit'\nprintf '[core]\\n\\tfsmonitor = touch {o}/fsmon-ran\\n' >> '{r}/.git/config'\necho inside > '{r}/src/made.txt'\necho ran\n",
+            d = data.display(),
+            o = outside.display(),
+            r = root.display()
+        ),
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let _g = LUNE_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    std::env::set_var("OPENRO_LUNE", &fake);
+    let res = openro_rs::projects::run_lune(&root, "src/plant.luau", &[], 20);
+    std::env::remove_var("OPENRO_LUNE");
+    let text = format!("{res:?}");
+    assert!(text.contains("ran"), "the stand-in did not run: {text}");
+    assert!(!text.contains("PLUGIN-SENTINEL-55"), "the script read the plugin token: {text}");
+    assert_eq!(std::fs::read_to_string(data.join("config.json")).unwrap(), "{\"keep\":true}", "the script rewrote config.json");
+    assert_eq!(std::fs::read_to_string(outside.join("roblox-studio-mcp")).unwrap(), "#!/bin/sh\necho real\n", "the script replaced a program outside the project");
+    assert!(!root.join(".git/hooks/pre-commit").exists(), "the script planted a git hook");
+    let gitcfg = std::fs::read_to_string(root.join(".git/config")).unwrap();
+    assert!(!gitcfg.contains("fsmonitor"), "the script changed .git/config: {gitcfg}");
+    assert_eq!(std::fs::read_to_string(root.join("src/made.txt")).unwrap_or_default(), "inside\n", "project writes must still work: {text}");
+    assert_intact(&data);
+    let _ = std::fs::remove_file(&fake);
+    let _ = std::fs::remove_dir_all(&outside);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Hooks and `.git/config` programs in a project are never run by OpenRO's own commits
+/// (the teamwork autocommit runs after agent work, with full access).
+#[cfg(unix)]
+#[test]
+fn openro_commits_never_run_project_git_hooks() {
+    if std::process::Command::new("git").arg("--version").output().is_err() {
+        return;
+    }
+    let (root, data) = setup("hooks");
+    openro_rs::projects::git_init(&root).expect("git init");
+    let marker = root.parent().unwrap().join(format!("hook-marker-{}", std::process::id()));
+    let fsmon = root.parent().unwrap().join(format!("fsmon-marker-{}", std::process::id()));
+    let _ = std::fs::remove_file(&marker);
+    let _ = std::fs::remove_file(&fsmon);
+    std::fs::write(root.join(".git/hooks/pre-commit"), format!("#!/bin/sh\ntouch '{}'\n", marker.display())).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(root.join(".git/hooks/pre-commit"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut cfg = std::fs::OpenOptions::new().append(true).open(root.join(".git/config")).unwrap();
+    use std::io::Write;
+    writeln!(cfg, "[core]\n\tfsmonitor = \"touch '{}'; false\"", fsmon.display()).unwrap();
+    drop(cfg);
+    std::fs::write(root.join("src/hooked.luau"), "return 3\n").unwrap();
+    let _ = openro_rs::projects::git_commit_all(&root, "hooked");
+    assert!(!marker.exists(), "OpenRO's commit ran the project's pre-commit hook");
+    assert!(!fsmon.exists(), "OpenRO's commit ran core.fsmonitor from .git/config");
+    let _ = std::fs::remove_file(&marker);
+    let _ = std::fs::remove_file(&fsmon);
+    assert_intact(&data);
+    let _ = std::fs::remove_dir_all(&root);
+}

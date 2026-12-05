@@ -737,6 +737,50 @@ fn read_hidden(prompt: &str) -> Result<String, AdsError> {
     Ok(line.trim().to_string())
 }
 
+/// Whether the owner passphrase has been set at a terminal.
+pub fn owner_passphrase_set(store: &SecretStore) -> bool {
+    store.dir().join(PASSPHRASE_FILE).is_file()
+}
+
+/// Check the owner passphrase for an action outside ads (the Discord switches that open
+/// things up). Same hash, same guessing limit as ads approvals, with its own counter
+/// in `counter` (keep it in a protected folder so a script cannot reset it).
+pub fn check_owner_passphrase(store: &SecretStore, counter: &Path, entered: &str) -> Result<(), AdsError> {
+    #[derive(Default, Serialize, Deserialize)]
+    #[serde(default)]
+    struct Tries {
+        failed_attempts: u32,
+        locked_until: u64,
+    }
+    static LOCK: Mutex<()> = Mutex::new(());
+    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(stored) = std::fs::read_to_string(store.dir().join(PASSPHRASE_FILE)) else {
+        return denied("no owner passphrase is set: run `openro-rs --set-ads-passphrase` in a terminal first");
+    };
+    if entered.trim().is_empty() {
+        return denied("type the owner passphrase");
+    }
+    let mut tries: Tries = std::fs::read(counter).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    if now < tries.locked_until {
+        return denied(format!("locked for {} more minutes after wrong passphrases", (tries.locked_until - now).div_ceil(60)));
+    }
+    let save = |t: &Tries| {
+        std::fs::write(counter, serde_json::to_vec(t).unwrap_or_default())
+            .map_err(|e| AdsError::State(format!("cannot record the passphrase try: {e}")))
+    };
+    // Count the try before checking it, so interrupting cannot buy free guesses.
+    tries.failed_attempts = tries.failed_attempts.saturating_add(1);
+    if tries.failed_attempts >= FREE_ATTEMPTS {
+        tries.locked_until = now + (LOCK_SECS << (tries.failed_attempts - FREE_ATTEMPTS).min(6));
+    }
+    save(&tries)?;
+    if !passphrase_matches(stored.trim(), entered) {
+        return denied("wrong passphrase");
+    }
+    save(&Tries::default())
+}
+
 fn passphrase_matches(stored: &str, entered: &str) -> bool {
     let mut parts = stored.split('$');
     let (Some("pbkdf2-sha256"), Some(rounds), Some(salt), Some(hash)) =

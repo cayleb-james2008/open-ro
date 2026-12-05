@@ -2067,9 +2067,12 @@ pub fn is_blocked_git_rel(rel: &str) -> bool {
 }
 
 fn run_git(dir: &Path, args: &[&str]) -> Result<(bool, String, String), String> {
+    // A project's hooks and `.git/config` programs are written by whoever controls the
+    // project (an agent, a script); OpenRO's own git never runs them.
     let mut child = std::process::Command::new("git")
         .arg("-C")
         .arg(dir)
+        .args(["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"])
         .args(args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
@@ -2479,7 +2482,8 @@ pub fn program_sandbox_available() -> bool {
 /// available, the program sees an empty scratch folder in place of each of them (and
 /// its own process list only, so it cannot reach them through `/proc/<pid>/root`).
 /// `offline` also gives it a network of its own, so it cannot call this server's owner
-/// routes on 127.0.0.1 (Lune scripts and the sandbox runner; not package installs).
+/// routes on 127.0.0.1, and a read-only machine apart from `dir` (Lune scripts and the
+/// sandbox runner; not package installs). See [`sandbox_args`].
 pub(crate) fn guarded_command<A: AsRef<std::ffi::OsStr>>(bin: &Path, dir: &Path, args: &[A], offline: bool) -> std::process::Command {
     guarded_command_with(bin, dir, args, offline, true)
 }
@@ -2497,19 +2501,8 @@ fn guarded_command_with<A: AsRef<std::ffi::OsStr>>(bin: &Path, dir: &Path, args:
     match bubblewrap().filter(|_| !protected.is_empty()) {
         Some(bwrap) => {
             let mut cmd = std::process::Command::new(bwrap);
-            cmd.args(["--dev-bind", "/", "/"]);
-            if own_pids {
-                cmd.args(["--unshare-pid", "--proc", "/proc"]);
-            }
-            cmd.arg("--die-with-parent");
-            if offline {
-                cmd.arg("--unshare-net");
-            }
-            for d in &protected {
-                let _ = std::fs::create_dir_all(d);
-                cmd.arg("--tmpfs").arg(d);
-            }
-            cmd.arg("--chdir").arg(dir).arg("--").arg(bin).args(args);
+            cmd.args(sandbox_args(bin, dir, offline, own_pids, &protected, &crate::secrets::data_dirs()));
+            cmd.arg("--").arg(bin).args(args);
             cmd
         }
         None => {
@@ -2517,6 +2510,97 @@ fn guarded_command_with<A: AsRef<std::ffi::OsStr>>(bin: &Path, dir: &Path, args:
             cmd.args(args);
             cmd
         }
+    }
+}
+
+/// The bubblewrap arguments before `--`.
+///
+/// `offline` programs (Lune scripts and the sandbox runner: agent-written code) get a
+/// read-only view of the whole machine with only `dir` writable, a private `/tmp`,
+/// the project's `.git` read-only (no hooks or `.git/config` programs that OpenRO's
+/// own git would later run), and every OpenRO data folder replaced by an empty one.
+/// Without that, a script could plant a program somewhere OpenRO runs it later with
+/// full access (the Studio MCP wrapper in `~/.local/bin`, a git hook).
+///
+/// Other programs (model CLIs, rojo, wally, adapters) keep a writable host because
+/// they keep caches and settings in the home folder; `~/.local/bin` is read-only for
+/// them, and the protected folders are hidden from everyone.
+pub(crate) fn sandbox_args(
+    bin: &Path,
+    dir: &Path,
+    offline: bool,
+    own_pids: bool,
+    protected: &[PathBuf],
+    data_dirs: &[PathBuf],
+) -> Vec<std::ffi::OsString> {
+    use std::ffi::OsString;
+    let mut out: Vec<OsString> = Vec::new();
+    let push = |out: &mut Vec<OsString>, a: &str, p: &Path| {
+        out.push(a.into());
+        out.push(p.as_os_str().to_owned());
+    };
+    let push2 = |out: &mut Vec<OsString>, a: &str, p: &Path| {
+        out.push(a.into());
+        out.push(p.as_os_str().to_owned());
+        out.push(p.as_os_str().to_owned());
+    };
+    let abs = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf()));
+    if offline {
+        out.extend(["--ro-bind", "/", "/", "--dev", "/dev"].map(OsString::from));
+    } else {
+        out.extend(["--dev-bind", "/", "/"].map(OsString::from));
+    }
+    if own_pids || offline {
+        out.extend(["--unshare-pid", "--proc", "/proc"].map(OsString::from));
+    }
+    out.push("--die-with-parent".into());
+    if offline {
+        out.push("--unshare-net".into());
+        // Mounts go on shallowest first, so a project inside a data folder is bound
+        // back after the data folder is emptied, and a data folder inside the project
+        // is emptied after the project is made writable.
+        enum M {
+            Tmpfs,
+            Rw,
+            Ro,
+        }
+        let dir = abs(dir);
+        let mut mounts: Vec<(PathBuf, M)> = vec![(PathBuf::from("/tmp"), M::Tmpfs)];
+        mounts.extend(data_dirs.iter().map(|d| (d.clone(), M::Tmpfs)));
+        mounts.push((dir.clone(), M::Rw));
+        // A missing `.git` gets an empty scratch folder, so a script cannot create one.
+        let git = dir.join(".git");
+        mounts.push((git.clone(), if git.exists() { M::Ro } else { M::Tmpfs }));
+        if bin.is_absolute() && bin.exists() {
+            mounts.push((abs(bin), M::Ro));
+        }
+        mounts.sort_by_key(|(p, _)| p.components().count());
+        for (p, m) in &mounts {
+            match m {
+                M::Tmpfs => push(&mut out, "--tmpfs", p),
+                M::Rw => push2(&mut out, "--bind", p),
+                M::Ro => push2(&mut out, "--ro-bind", p),
+            }
+        }
+    } else if let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty()) {
+        let bin_dir = Path::new(&home).join(".local/bin");
+        if bin_dir.is_dir() {
+            push2(&mut out, "--ro-bind", &bin_dir);
+        }
+    }
+    for d in protected {
+        let _ = std::fs::create_dir_all(d);
+        push(&mut out, "--tmpfs", d);
+    }
+    push(&mut out, "--chdir", &abs(dir));
+    out
+}
+
+/// bwrap leaves an empty folder behind for the `.git` it hid; remove it if it is still
+/// empty (only an empty folder can be removed this way).
+fn tidy_git_mountpoint(dir: &Path, had_git: bool) {
+    if !had_git {
+        let _ = std::fs::remove_dir(dir.join(".git"));
     }
 }
 
@@ -2537,6 +2621,22 @@ fn run_bounded_with(
     offline: bool,
 ) -> Result<(i32, bool, u64, String, String), String> {
     let started = std::time::Instant::now();
+    let had_git = dir.join(".git").exists();
+    let result = run_bounded_inner(bin, dir, args, timeout_secs, offline, started);
+    if offline {
+        tidy_git_mountpoint(dir, had_git);
+    }
+    result
+}
+
+fn run_bounded_inner(
+    bin: &Path,
+    dir: &Path,
+    args: &[String],
+    timeout_secs: u64,
+    offline: bool,
+    started: std::time::Instant,
+) -> Result<(i32, bool, u64, String, String), String> {
     let mut child = guarded_command(bin, dir, args, offline)
         .current_dir(dir)
         .stdin(std::process::Stdio::null())
@@ -4863,6 +4963,39 @@ mod tests {
             assert!(res.is_err(), "expected escaping symlink refusal, got {res:?}");
         }
 
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// The Lune profile is read-only outside the project, hides data folders, keeps
+    /// `.git` read-only and has no network; mount order puts deeper paths last.
+    #[test]
+    fn offline_sandbox_args_lock_down_everything_but_the_project() {
+        let base = std::env::temp_dir().join(format!("openro-sbargs-{}", std::process::id()));
+        let proj = base.join("data/projects/p");
+        std::fs::create_dir_all(proj.join(".git")).unwrap();
+        let proj = std::fs::canonicalize(&proj).unwrap();
+        let data = proj.parent().unwrap().parent().unwrap().to_path_buf();
+        let secrets = data.join("secrets");
+        let args: Vec<String> = sandbox_args(Path::new("/bin/true"), &proj, true, true, std::slice::from_ref(&secrets), std::slice::from_ref(&data))
+            .into_iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        let pos = |seq: &[&str]| args.windows(seq.len()).position(|w| w == seq).unwrap_or_else(|| panic!("{seq:?} missing from {args:?}"));
+        let d = data.to_string_lossy().into_owned();
+        let p = proj.to_string_lossy().into_owned();
+        let g = proj.join(".git").to_string_lossy().into_owned();
+        let s = secrets.to_string_lossy().into_owned();
+        assert_eq!(&args[..3], ["--ro-bind", "/", "/"]);
+        assert!(!args.iter().any(|a| a == "--dev-bind"), "{args:?}");
+        pos(&["--unshare-net"]);
+        let (t, dt, pb, gb, st) = (pos(&["--tmpfs", "/tmp"]), pos(&["--tmpfs", &d]), pos(&["--bind", &p, &p]), pos(&["--ro-bind", &g, &g]), pos(&["--tmpfs", &s]));
+        assert!(t < pb && dt < pb && pb < gb && gb < st, "{args:?}");
+        let online: Vec<String> = sandbox_args(Path::new("/bin/true"), &proj, false, false, std::slice::from_ref(&secrets), std::slice::from_ref(&data))
+            .into_iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(&online[..3], ["--dev-bind", "/", "/"]);
+        assert!(!online.iter().any(|a| a == "--unshare-net" || a == &d), "{online:?}");
         let _ = std::fs::remove_dir_all(&base);
     }
 }

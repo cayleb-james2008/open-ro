@@ -6074,8 +6074,6 @@ const VALID_CONFIG_KEYS: &[&str] = &[
     "auto_install_plugin",
     "opencloud_api_key",
     "clear_opencloud_api_key",
-    "discord_bot_token",
-    "clear_discord_bot_token",
     "opencloud_creator",
     "opencloud_user_id",
     "opencloud_group_id",
@@ -6322,24 +6320,8 @@ fn apply_config(shared: &Shared, body: &Value) -> Result<Value, String> {
             crate::tripo::register_secrets_dir(s.dir().to_path_buf());
         }
     }
-    if body
-        .get("clear_discord_bot_token")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false)
-    {
-        if let Some(s) = &secret_store {
-            s.clear(crate::secrets::DISCORD_BOT_KEY)?;
-        }
-    } else if let Some(k) = body.get("discord_bot_token").and_then(|v| v.as_str()) {
-        let t = k.trim();
-        if !t.is_empty() {
-            let Some(s) = &secret_store else {
-                return Err("saving the Discord bot token requires a persistent data directory".to_string());
-            };
-            s.set(crate::secrets::DISCORD_BOT_KEY, t)?;
-        }
-    }
-
+    // The Discord bot token is saved through `/api/discord/token`, which also needs the
+    // owner passphrase; Settings only shows its mask.
     if let Some(auto_plugin) = body.get("auto_install_plugin").and_then(|v| v.as_bool()) {
         crate::studio_plugin::set_auto_install_pref(shared.data_dir.as_deref(), auto_plugin)?;
     }

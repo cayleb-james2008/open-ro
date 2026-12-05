@@ -18,6 +18,14 @@ pub const DISCORD_BOT_KEY: &str = "discord_bot_token";
 /// keep the Discord bot paused and capped). Registered when a server starts.
 static PROTECTED: std::sync::RwLock<Vec<PathBuf>> = std::sync::RwLock::new(Vec::new());
 
+/// Whole data folders of running servers. Lune scripts see an empty folder in their
+/// place (the plugin token, settings and ads lockout counter live there).
+static DATA_DIRS: std::sync::RwLock<Vec<PathBuf>> = std::sync::RwLock::new(Vec::new());
+
+pub fn data_dirs() -> Vec<PathBuf> {
+    DATA_DIRS.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 /// Full path with symlinks resolved as far as the path exists.
 fn resolved(path: &Path) -> PathBuf {
     let abs = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
@@ -32,6 +40,13 @@ pub fn protect_data_dir(data_dir: &Path) {
     let store = SecretStore::for_data_dir(data_dir);
     let _ = store.ensure_dir();
     let _ = std::fs::create_dir_all(data_dir.join("discord"));
+    {
+        let dir = resolved(data_dir);
+        let mut list = DATA_DIRS.write().unwrap_or_else(|e| e.into_inner());
+        if !list.contains(&dir) {
+            list.push(dir);
+        }
+    }
     for dir in [store.dir().to_path_buf(), data_dir.join("discord")] {
         let dir = resolved(&dir);
         let mut list = PROTECTED.write().unwrap_or_else(|e| e.into_inner());

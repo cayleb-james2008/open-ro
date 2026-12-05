@@ -18,7 +18,10 @@ type DiscordStatus = {
   open_tickets?: string[];
   owner_steps?: string[];
   last_upkeep?: { at: number; result?: Record<string, unknown>; error?: string } | null;
+  upkeep_problems?: string[];
   upkeep_every_secs?: number;
+  token_masked?: string | null;
+  passphrase_set?: boolean;
 };
 type ActionEntry = { ts: number; kind: string; phase: string; method?: string; path?: string; note?: string; error?: string | null };
 type AgentReply = { summary?: string; steps?: { tool: string; ok: boolean; result?: string | null }[] };
@@ -93,8 +96,8 @@ function StepList({ steps }: { steps: Step[] }) {
 function DiscordSection({ announce }: { announce: (m: string) => void }) {
   const [st, setSt] = useState<DiscordStatus | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [tokenMask, setTokenMask] = useState<string | null>(null);
   const [token, setToken] = useState("");
+  const [pass, setPass] = useState("");
   const [appId, setAppId] = useState("");
   const [guildId, setGuildId] = useState("");
   const [steps, setSteps] = useState<Step[] | null>(null);
@@ -104,9 +107,8 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
   const [busy, setBusy] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const [s, cfg, log] = await Promise.all([
+    const [s, log] = await Promise.all([
       call<DiscordStatus>("/api/discord/status"),
-      call<{ discord_bot_token_masked?: string | null }>("/api/config"),
       call<{ actions: ActionEntry[] }>("/api/discord/actions?limit=30"),
     ]);
     if (!s.ok) {
@@ -118,7 +120,6 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
     setSt(s);
     setAppId((v) => v || s.application_id || "");
     setGuildId((v) => v || s.guild_id || "");
-    setTokenMask(cfg.ok ? cfg.discord_bot_token_masked ?? null : null);
     setActions(log.ok ? log.actions ?? [] : null);
   }, []);
   useEffect(() => {
@@ -140,14 +141,27 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
     return r;
   };
 
+  // Changes that open Discord up need the owner passphrase; the server checks it.
+  const withPass = <T extends object>(body: T) => ({ ...body, passphrase: pass });
+  const needPass = () => {
+    if (pass.trim()) return false;
+    const m = "Type the owner passphrase first.";
+    setErr(m);
+    announce(m);
+    document.getElementById("growth-pass")?.focus();
+    return true;
+  };
   const saveToken = (e: FormEvent) => {
     e.preventDefault();
-    if (!token.trim()) return;
-    void run("token", () => call("/api/config", { discord_bot_token: token.trim() }), "Bot token saved.").then(() => setToken(""));
+    if (!token.trim() || needPass()) return;
+    void run("token", () => call("/api/discord/token", withPass({ token: token.trim() })), "Bot token saved.").then((r) => {
+      if (r.ok) setToken("");
+    });
   };
   const saveServer = (e: FormEvent) => {
     e.preventDefault();
-    void run("server", () => call("/api/discord/configure", { application_id: appId.trim(), guild_id: guildId.trim() }), "Server saved.");
+    if (needPass()) return;
+    void run("server", () => call("/api/discord/configure", withPass({ application_id: appId.trim(), guild_id: guildId.trim() })), "Server saved.");
   };
 
   if (!st) {
@@ -161,13 +175,14 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
   }
 
   const configured = Boolean(st.configured);
+  const problems = st.upkeep_problems ?? [];
   return (
     <section className={card} aria-labelledby="growth-discord">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id="growth-discord" className="flex items-center gap-2 text-base font-medium text-ink"><MessagesSquare className="size-4" strokeWidth={1.5} aria-hidden />Discord</h3>
         <div className="flex flex-wrap gap-1.5">
           <Pill><PillIndicator variant={configured ? "success" : "warning"} />{configured ? "Connected" : "Not set up"}</Pill>
-          {st.paused ? <Pill><PillIndicator variant="warning" />Paused</Pill> : configured ? <Pill><PillIndicator variant="success" />Running</Pill> : null}
+          {st.paused ? <Pill><PillIndicator variant="warning" />Paused</Pill> : configured ? (problems.length ? <Pill><PillIndicator variant="error" />Upkeep failing</Pill> : <Pill><PillIndicator variant="success" />Running</Pill>) : null}
         </div>
       </div>
       {err ? <Notice tone="error">{err}</Notice> : null}
@@ -178,9 +193,19 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
         </ol>
       ) : null}
 
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor="growth-pass" className="text-sm font-medium text-ink">Owner passphrase</label>
+        <p id="growth-pass-hint" className="text-xs text-ink-2">
+          {st.passphrase_set
+            ? "Needed to save the token or server, apply setup, resume changes or turn member reading on. Pausing never needs it."
+            : "Not set yet. Set it once from a terminal with openro-rs --set-ads-passphrase. Until then, Discord can be paused but not connected or resumed."}
+        </p>
+        <Input id="growth-pass" type="password" autoComplete="off" spellCheck={false} aria-describedby="growth-pass-hint" value={pass} onChange={(e) => setPass(e.target.value)} className="max-md:h-11 sm:max-w-sm" />
+      </div>
+
       <form onSubmit={saveToken} className="flex flex-col gap-1.5" aria-labelledby="growth-token-label">
         <label id="growth-token-label" htmlFor="growth-token" className="text-sm font-medium text-ink">Bot token</label>
-        <p id="growth-token-hint" className="text-xs text-ink-2">{tokenMask ? `Saved (${tokenMask}). Paste a new one to replace it.` : "Kept in OpenRO's secret store on this computer. It is never shown again."}</p>
+        <p id="growth-token-hint" className="text-xs text-ink-2">{st.token_masked ? `Saved (${st.token_masked}). Paste a new one to replace it.` : "Kept in OpenRO's secret store on this computer. It is never shown again."}</p>
         <div className="flex flex-col gap-2 sm:flex-row">
           <Input id="growth-token" type="password" autoComplete="off" spellCheck={false} aria-describedby="growth-token-hint" value={token} onChange={(e) => setToken(e.target.value)} className="max-md:h-11" />
           <Button type="submit" size="default" disabled={!token.trim()} loading={busy === "token"} className="max-md:min-h-11">Save token</Button>
@@ -210,14 +235,20 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
           hint="While paused, OpenRO and its helper change nothing on Discord. Reading still works."
           checked={Boolean(st.paused)}
           disabled={busy !== null}
-          onChange={(on) => void run("pause", () => call("/api/discord/pause", { paused: on }), on ? "Discord changes paused." : "Discord changes resumed.")}
+          onChange={(on) => {
+            if (!on && needPass()) return;
+            void run("pause", () => call("/api/discord/pause", on ? { paused: true } : withPass({ paused: false })), on ? "Discord changes paused." : "Discord changes resumed.");
+          }}
         />
         <Toggle
           label="Let the AI helper read member messages"
-          hint="Off by default. Turning it on sends members' messages to your AI model provider. Discord's developer terms allow that only if the provider has agreed in writing to use them just for you and not to train on them, your bot has a privacy policy, and the bot has the Message Content intent. A personal chat plan or a coding CLI subscription usually does not give that written promise. Check these first."
+          hint="Off by default. Turning it on sends members' messages to your AI model provider. Discord's developer terms neither allow nor ban this outright. As we read them (not legal advice), it is only OK if the provider has agreed in writing to use the messages just for you, with no training or reuse of its own, and deletes them when you stop. A personal chat plan, a free tier that trains on inputs, or a coding CLI subscription usually does not give that promise. Your bot also needs a privacy policy that names the provider, and the Message Content intent turned on in the Developer Portal. Telling members in the server that an AI reads messages is recommended."
           checked={Boolean(st.agent_reads_messages)}
           disabled={busy !== null}
-          onChange={(on) => void run("reads", () => call("/api/discord/member-reading", { on }), on ? "Member reading on." : "Member reading off.")}
+          onChange={(on) => {
+            if (on && needPass()) return;
+            void run("reads", () => call("/api/discord/member-reading", on ? withPass({ on }) : { on }), on ? "Member reading on." : "Member reading off.");
+          }}
         />
       </div>
 
@@ -230,8 +261,8 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
             if (r.ok) setSteps(r.steps ?? []);
             return r;
           })}>See changes</Button>
-          <Button size="sm" disabled={!configured || st.paused} loading={busy === "apply"} className="max-md:min-h-11" onClick={() => void run("apply", async () => {
-            const r = await call<{ steps: Step[] }>("/api/discord/apply", {}, { timeoutMs: 120000 });
+          <Button size="sm" disabled={!configured || st.paused} loading={busy === "apply"} className="max-md:min-h-11" onClick={() => !needPass() && void run("apply", async () => {
+            const r = await call<{ steps: Step[] }>("/api/discord/apply", withPass({}), { timeoutMs: 120000 });
             if (r.ok) setSteps(r.steps ?? []);
             return r;
           }, "Setup applied.")}>Apply setup</Button>
@@ -266,8 +297,13 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
       <div className="flex flex-col gap-2 border-t border-hairline pt-3">
         <h4 className="text-sm font-medium text-ink">Recent changes</h4>
         <p className="text-xs text-ink-2">
-          {st.last_upkeep ? `Last upkeep ${when(st.last_upkeep.at)}${st.last_upkeep.error ? `: ${st.last_upkeep.error}` : "."}` : "Upkeep (welcomes and tickets) runs about once a minute while connected and not paused. It has not run yet."}
+          {st.last_upkeep ? `Last upkeep ${when(st.last_upkeep.at)}${problems.length ? " had problems:" : "."}` : "Upkeep (welcomes and tickets) runs about once a minute while connected and not paused. It has not run yet."}
         </p>
+        {problems.length ? (
+          <Notice tone="error">
+            {problems.map((p, i) => <span key={i} className="block">{p}</span>)}
+          </Notice>
+        ) : null}
         {actions === null ? <p className={sub}>The change log could not be read.</p> : actions.length === 0 ? <p className={sub}>No changes yet.</p> : (
           <div tabIndex={0} role="region" aria-labelledby="growth-log-cap" className="growth-table max-h-72 overflow-auto rounded-lg border border-hairline">
             <table className="w-full border-separate border-spacing-0 text-sm">
@@ -432,7 +468,7 @@ export function GrowthPanel() {
   const [live, setLive] = useState("");
   return (
     <div className="flex flex-col gap-3">
-      <p className={sub}>Your game's Discord server and Roblox Ads. Owner controls only; the in-app agent cannot use this panel.</p>
+      <p className={sub}>Your game's Discord server and Roblox Ads. Owner controls. The in-app agent has no tools for this panel, and the Discord changes that open things up also need your owner passphrase.</p>
       <DiscordSection announce={setLive} />
       <AdsSection announce={setLive} />
       <p className="sr-only" role="status" aria-live="polite">{live}</p>

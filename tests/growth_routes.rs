@@ -211,22 +211,103 @@ fn owner_routes_refuse_requests_that_are_not_from_the_app_page() {
     assert!(ads["spend_off_reason"].as_str().unwrap_or("").contains("switched off"));
     assert_eq!(ads["mode"], "dry_run");
 
-    // Settings stores the token and only ever answers with a mask.
+    // Settings no longer takes the token: it goes through the Discord route with the
+    // owner passphrase, and is only ever answered with a mask.
     let (code, cfg) = http(port, "POST", "/api/config", Some(json!({ "discord_bot_token": token() })), true);
-    assert_eq!(code, 200, "{cfg}");
-    let text = cfg.to_string();
-    assert!(!text.contains(&token()), "Settings echoed the token: {text}");
-    assert_eq!(cfg["has_discord_bot_token"], true);
+    assert_eq!(code, 400, "{cfg}");
+    let (code, cfg) = http(port, "POST", "/api/config", Some(json!({ "clear_discord_bot_token": true })), false);
+    assert_eq!(code, 400, "{cfg}");
+    openro_rs::roblox_ads::set_owner_passphrase(&SecretStore::for_data_dir(&data), PASS).unwrap();
+    let (code, r) = http(port, "POST", "/api/discord/token", Some(json!({ "token": token(), "passphrase": PASS })), true);
+    assert_eq!(code, 200, "{r}");
+    assert!(!r.to_string().contains(&token()), "the route echoed the token: {r}");
     let (_, cfg2) = http(port, "GET", "/api/config", None, true);
     assert!(!cfg2.to_string().contains(&token()));
+    assert_eq!(cfg2["has_discord_bot_token"], true);
     assert_eq!(SecretStore::for_data_dir(&data).get(DISCORD_BOT_KEY).as_deref(), Some(token().as_str()));
     let (_, st2) = http(port, "GET", "/api/discord/status", None, true);
     assert!(!st2.to_string().contains(&token()));
+    assert!(st2["token_masked"].as_str().is_some(), "{st2}");
 
-    // Owner switches work from the page.
-    let (code, r) = http(port, "POST", "/api/discord/member-reading", Some(json!({ "on": true })), true);
+    // Owner switches work from the page with the passphrase.
+    let (code, r) = http(port, "POST", "/api/discord/member-reading", Some(json!({ "on": true, "passphrase": PASS })), true);
     assert_eq!((code, r["agent_reads_messages"].clone()), (200, json!(true)), "{r}");
-    let (code, r) = http(port, "POST", "/api/discord/pause", Some(json!({ "paused": false })), true);
+    let (code, r) = http(port, "POST", "/api/discord/pause", Some(json!({ "paused": false, "passphrase": PASS })), true);
     assert_eq!((code, r["paused"].clone()), (200, json!(false)), "{r}");
     let _ = std::fs::remove_dir_all(&data);
+}
+
+const PASS: &str = "correct horse battery staple";
+
+/// A program on this computer can forge the app page's headers, so the Discord changes
+/// that open things up also need the owner passphrase (set at a terminal, stored as a
+/// hash in the protected secrets folder). Without one set, they stay refused; pausing
+/// and turning member reading off never need it.
+#[test]
+fn discord_switches_that_open_things_up_need_the_owner_passphrase() {
+    let data = temp("pass");
+    let port = start_server(data.clone());
+    std::fs::write(data.join("discord/paused"), b"").unwrap();
+    let opening = |pass: Option<&str>| {
+        let with = |mut v: Value| {
+            if let Some(p) = pass {
+                v["passphrase"] = json!(p);
+            }
+            Some(v)
+        };
+        vec![
+            ("/api/discord/pause", with(json!({ "paused": false }))),
+            ("/api/discord/member-reading", with(json!({ "on": true }))),
+            ("/api/discord/configure", with(json!({ "application_id": APP, "guild_id": GUILD }))),
+            ("/api/discord/apply", with(json!({}))),
+            ("/api/discord/token", with(json!({ "token": "forged.token.value" }))),
+            ("/api/discord/token", with(json!({ "clear": true }))),
+        ]
+    };
+    let unchanged = |why: &str| {
+        assert!(data.join("discord/paused").is_file(), "{why}: unpaused");
+        assert!(!data.join("discord/agent_reads_messages").exists(), "{why}: member reading on");
+        assert!(SecretStore::for_data_dir(&data).get(DISCORD_BOT_KEY).is_none(), "{why}: token written");
+    };
+    // Forged page headers, no passphrase set yet.
+    for (path, body) in opening(None).into_iter().chain(opening(Some("anything at all"))) {
+        let (code, r) = http(port, "POST", path, body, true);
+        assert_eq!(code, 403, "{path} answered {code}: {r}");
+    }
+    unchanged("no passphrase set");
+    let (_, st) = http(port, "GET", "/api/discord/status", None, true);
+    assert_eq!(st["configured"], false, "configure went through: {st}");
+    assert_eq!(st["passphrase_set"], false);
+
+    openro_rs::roblox_ads::set_owner_passphrase(&SecretStore::for_data_dir(&data), PASS).unwrap();
+    for (path, body) in opening(None).into_iter().chain(opening(Some("wrong passphrase here"))) {
+        let (code, r) = http(port, "POST", path, body, true);
+        assert_eq!(code, 403, "{path} answered {code}: {r}");
+    }
+    unchanged("wrong or missing passphrase");
+    // Five wrong tries (an empty one is not a try) lock it, even for the right passphrase.
+    let (code, r) = http(port, "POST", "/api/discord/member-reading", Some(json!({ "on": true, "passphrase": PASS })), true);
+    assert_eq!(code, 403, "{r}");
+    assert!(r.to_string().contains("locked"), "{r}");
+    unchanged("locked");
+
+    // Closing things never needs it.
+    let (code, r) = http(port, "POST", "/api/discord/pause", Some(json!({ "paused": true })), true);
+    assert_eq!((code, r["paused"].clone()), (200, json!(true)), "{r}");
+    let (code, r) = http(port, "POST", "/api/discord/member-reading", Some(json!({ "on": false })), true);
+    assert_eq!((code, r["agent_reads_messages"].clone()), (200, json!(false)), "{r}");
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+/// Upkeep can run and still fail inside (Discord answering 500): the status must say so,
+/// so the panel does not show "Running" with no error.
+#[test]
+fn upkeep_problems_include_failed_steps() {
+    use openro_rs::growth::upkeep_problems;
+    assert!(upkeep_problems(&Value::Null).is_empty());
+    assert!(upkeep_problems(&json!({ "at": 1, "result": { "welcomed": 0, "errors": [] } })).is_empty());
+    assert_eq!(upkeep_problems(&json!({ "at": 1, "error": "token rejected" })), vec!["token rejected".to_string()]);
+    let errs = upkeep_problems(&json!({ "at": 1, "result": { "errors": ["welcome: Discord 500:  (code null) on GET /guilds/1"] } }));
+    assert_eq!(errs.len(), 1, "{errs:?}");
+    assert!(errs[0].contains("Discord 500"));
 }
