@@ -3879,6 +3879,44 @@ const SCENE_ASSET_URI_PROPS: [&str; 9] = [
     "SoundId",
 ];
 
+// Studio content bridges can use project-specific roots, not only `openro`.
+// Unknown roots need review because Roblox's own built-in content uses this
+// scheme too, and the set of built-in paths can change between client builds.
+fn unfamiliar_content_root(text: &str) -> Option<&str> {
+    for part in text.split("rbxasset://").skip(1) {
+        let root = part
+            .split(|c: char| c == '/' || c.is_whitespace() || c == '"' || c == '\'')
+            .next()
+            .unwrap_or("");
+        if root.is_empty() || !part[root.len()..].starts_with('/') {
+            continue;
+        }
+        let built_in_roots = [
+            "textures", "sounds", "fonts", "sky", "models", "scripts", "avatar", "content",
+            "shaders", "openro",
+        ];
+        if !built_in_roots.iter().any(|known| root.eq_ignore_ascii_case(known)) {
+            return Some(root);
+        }
+    }
+    None
+}
+
+fn unfamiliar_content_guard_issue(root: &str, location: &str, file: &str, line: usize) -> Value {
+    json!({
+        "id": format!("guard:asset:unfamiliar_content:{file}:{line}:{location}"),
+        "category": "assets",
+        "severity": "warning",
+        "title": format!("Unfamiliar rbxasset://{root}/ content root"),
+        "detail": "This may be a workstation-only Studio content bridge. Verify that live Roblox clients have this content, or upload it and replace the path with an authorized asset ID.",
+        "file": file,
+        "place_path": location,
+        "line": line,
+        "autofixable": false,
+        "fix_action": "verify_or_upload_assets",
+    })
+}
+
 fn local_openro_uri_guard_issue(
     prop_key: &str,
     uri: &str,
@@ -3938,6 +3976,11 @@ fn scene_mesh_issues(node: &Value, path_prefix: &str, out: &mut Vec<Value>) {
                 crate::scene::SCENE_MODEL_REL,
             ) {
                 out.push(issue);
+            }
+            if let Some(root) = unfamiliar_content_root(raw_val) {
+                out.push(unfamiliar_content_guard_issue(
+                    root, &path, crate::scene::SCENE_MODEL_REL, 1,
+                ));
             }
         }
     }
@@ -4066,6 +4109,11 @@ pub fn evaluate_publish_guard_with_scene(
                     "fix_action": "upload_and_lock_assets",
                     "fix_hint": "Upload assets via Open Cloud (`assets_upload`) and regenerate `AssetIds.luau` with locked `rbxassetid://` URIs.",
                 }));
+            }
+            if let Some(root) = unfamiliar_content_root(trimmed) {
+                issues.push(unfamiliar_content_guard_issue(
+                    root, &place_path, path, line_no,
+                ));
             }
             if let Some(asset_src) = asset_ids_src {
                 if !path.ends_with("AssetIds.luau") && !path.ends_with(".AssetIds") {
@@ -4596,6 +4644,11 @@ pub fn studio_publish_guard_from_tree(tree: &Value) -> Value {
                         crate::scene::SCENE_MODEL_REL,
                     ) {
                         scene_issues.push(issue);
+                    }
+                    if let Some(root) = unfamiliar_content_root(raw_val) {
+                        scene_issues.push(unfamiliar_content_guard_issue(
+                            root, dot, crate::scene::SCENE_MODEL_REL, 1,
+                        ));
                     }
                 }
             }
