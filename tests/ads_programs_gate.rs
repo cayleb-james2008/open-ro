@@ -107,12 +107,19 @@ fn the_server_binary_runs_no_program_named_over_http() {
         assert_eq!(std::fs::read_to_string(&hash).unwrap(), "ORIGINAL", "adapter {id} ran");
     }
 
-    for (n, (route, key)) in [("/api/studio/mcp/connect", "command"), ("/api/settings", "mcp_command")].into_iter().enumerate() {
+    let mut ran = Vec::new();
+    for (n, (route, key)) in [("/api/studio/mcp/connect", "command"), ("/api/config", "mcp_command")].into_iter().enumerate() {
         let marker = d.join(format!("ran-{n}"));
         let reply = post(port, route, &json!({ key: format!("touch {}", marker.display()) }));
         std::thread::sleep(Duration::from_millis(500));
-        assert!(!marker.exists(), "{route} ran the command: {reply}");
+        if marker.exists() {
+            ran.push(route);
+        } else {
+            // the route exists: the command was refused, not the request
+            assert!(!reply.starts_with("HTTP/1.1 404"), "{route}: {reply}");
+        }
     }
+    assert!(ran.is_empty(), "routes that ran the command: {ran:?}");
 }
 
 /// A server that answers everything with `body` and keeps what it was sent.
