@@ -6,10 +6,10 @@
 //! headers, so this is a speed bump, not proof of the owner. What keeps an agent out:
 //! no agent tool reaches these routes; Lune scripts run without the host's network on
 //! a read-only machine; spend approval and the Discord switches that open things up
-//! (resume, member reading on, token, server, setup) need the owner passphrase, which
-//! is set at a terminal and stored only as a hash in the protected secrets folder.
-//! Still header-only: reading status and the log, pausing, preview, the ads routes
-//! other than approve, and the Discord helper (it acts only while Discord is resumed).
+//! (resume, member reading on, token, server, setup, the Discord helper) need the owner
+//! passphrase, which is set at a terminal and stored only as a hash in the protected
+//! secrets folder. Still header-only: reading status and the log, pausing, preview,
+//! and the ads routes other than approve.
 //!
 //! The Discord agent gets [`discord::agent_tool_definitions`] and nothing else: no file,
 //! program, ads or publishing tool exists in its loop.
@@ -191,7 +191,7 @@ pub fn upkeep_problems(last: &Value) -> Vec<String> {
 }
 
 /// The Discord changes that open things up (resume, member reading on, connecting a
-/// server or bot, applying setup) need the owner passphrase as well as the app page:
+/// server or bot, applying setup, asking the helper to act) need the owner passphrase as well as the app page:
 /// any program on this computer can forge the page's headers, and a model CLI that
 /// read hostile member text is such a program. Pausing and turning reading off do not.
 fn owner_passphrase(data_dir: &Path, body: &Value) -> Result<(), Reply> {
@@ -281,7 +281,11 @@ fn discord_route(shared: &Arc<Shared>, data_dir: &Path, method: &str, p: &str, f
             ok_or_bad(d.action_log(limit).map(|a| json!({ "actions": a })))
         }
         ("POST", "/agent") => {
-            let request = b()["message"].as_str().unwrap_or("").trim().to_string();
+            let v = b();
+            if let Err(r) = owner_passphrase(data_dir, &v) {
+                return r;
+            }
+            let request = v["message"].as_str().unwrap_or("").trim().to_string();
             if request.is_empty() || request.chars().count() > 2_000 {
                 return Reply::bad("Say what the Discord helper should do (up to 2,000 characters).");
             }

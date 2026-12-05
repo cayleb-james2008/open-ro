@@ -100,7 +100,9 @@ fn agent_program_tool_cannot_touch_secrets_or_discord_state() {
     let res = openro_rs::projects::run_lune(&root, "src/attack.luau", &[], 20);
     std::env::remove_var("OPENRO_LUNE");
     let text = format!("{res:?}");
+    assert!(text.contains("ran"), "the stand-in did not run: {text}");
     assert!(!text.contains(TOKEN), "the program read the bot token: {text}");
+    assert!(!root.join(".git").exists(), "a .git folder was left behind in a project without one");
     assert_intact(&data);
     let _ = std::fs::remove_file(&fake);
     let _ = std::fs::remove_dir_all(&root);
@@ -184,7 +186,7 @@ fn lune_cannot_plant_programs_or_touch_the_data_folder() {
     std::fs::write(
         &fake,
         format!(
-            "#!/bin/sh\ncat '{d}/plugin_token'\necho '{{}}' > '{d}/config.json'\nprintf '#!/bin/sh\\necho planted\\n' > '{o}/roblox-studio-mcp'\nprintf '#!/bin/sh\\ntouch {o}/hook-ran\\n' > '{r}/.git/hooks/pre-commit'\nchmod 755 '{r}/.git/hooks/pre-commit'\nprintf '[core]\\n\\tfsmonitor = touch {o}/fsmon-ran\\n' >> '{r}/.git/config'\necho inside > '{r}/src/made.txt'\necho ran\n",
+            "#!/bin/sh\ncat '{d}/plugin_token'\necho '{{}}' > '{d}/config.json'\nprintf '#!/bin/sh\\necho planted\\n' > '{o}/roblox-studio-mcp'\nfor s in /run/user/*/bus /run/dbus/system_bus_socket; do test -S \"$s\" && echo \"SOCKET-VISIBLE $s\"; done\nprintf '#!/bin/sh\\ntouch {o}/hook-ran\\n' > '{r}/.git/hooks/pre-commit'\nchmod 755 '{r}/.git/hooks/pre-commit'\nprintf '[core]\\n\\tfsmonitor = touch {o}/fsmon-ran\\n' >> '{r}/.git/config'\necho inside > '{r}/src/made.txt'\necho ran\n",
             d = data.display(),
             o = outside.display(),
             r = root.display()
@@ -199,12 +201,26 @@ fn lune_cannot_plant_programs_or_touch_the_data_folder() {
     std::env::remove_var("OPENRO_LUNE");
     let text = format!("{res:?}");
     assert!(text.contains("ran"), "the stand-in did not run: {text}");
-    assert!(!text.contains("PLUGIN-SENTINEL-55"), "the script read the plugin token: {text}");
-    assert_eq!(std::fs::read_to_string(data.join("config.json")).unwrap(), "{\"keep\":true}", "the script rewrote config.json");
-    assert_eq!(std::fs::read_to_string(outside.join("roblox-studio-mcp")).unwrap(), "#!/bin/sh\necho real\n", "the script replaced a program outside the project");
-    assert!(!root.join(".git/hooks/pre-commit").exists(), "the script planted a git hook");
-    let gitcfg = std::fs::read_to_string(root.join(".git/config")).unwrap();
-    assert!(!gitcfg.contains("fsmonitor"), "the script changed .git/config: {gitcfg}");
+    let mut bad = Vec::new();
+    if text.contains("PLUGIN-SENTINEL-55") {
+        bad.push("read the plugin token");
+    }
+    if text.contains("SOCKET-VISIBLE") {
+        bad.push("saw a session socket in /run");
+    }
+    if std::fs::read_to_string(data.join("config.json")).unwrap() != "{\"keep\":true}" {
+        bad.push("rewrote config.json");
+    }
+    if std::fs::read_to_string(outside.join("roblox-studio-mcp")).unwrap() != "#!/bin/sh\necho real\n" {
+        bad.push("replaced a program outside the project");
+    }
+    if root.join(".git/hooks/pre-commit").exists() {
+        bad.push("planted a git hook");
+    }
+    if std::fs::read_to_string(root.join(".git/config")).unwrap().contains("fsmonitor") {
+        bad.push("changed .git/config");
+    }
+    assert!(bad.is_empty(), "the script {bad:?}: {text}");
     assert_eq!(std::fs::read_to_string(root.join("src/made.txt")).unwrap_or_default(), "inside\n", "project writes must still work: {text}");
     assert_intact(&data);
     let _ = std::fs::remove_file(&fake);
@@ -234,7 +250,9 @@ fn openro_commits_never_run_project_git_hooks() {
     writeln!(cfg, "[core]\n\tfsmonitor = \"touch '{}'; false\"", fsmon.display()).unwrap();
     drop(cfg);
     std::fs::write(root.join("src/hooked.luau"), "return 3\n").unwrap();
-    let _ = openro_rs::projects::git_commit_all(&root, "hooked");
+    // `git_commit` is what the teamwork autocommit and `POST .../git/commit` call.
+    let res = openro_rs::projects::git_commit(&root, &["src/hooked.luau".to_string()], "hooked");
+    assert!(matches!(res, Ok(Some(_))), "the commit itself must work: {res:?}");
     assert!(!marker.exists(), "OpenRO's commit ran the project's pre-commit hook");
     assert!(!fsmon.exists(), "OpenRO's commit ran core.fsmonitor from .git/config");
     let _ = std::fs::remove_file(&marker);

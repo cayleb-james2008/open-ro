@@ -135,7 +135,7 @@ fn main() {
             eprintln!("openro-rs: {e}");
             std::process::exit(1);
         }
-        println!("Owner passphrase saved. It is asked for before any new or higher ad spend, and before Discord changes that open things up (token, server, setup, resume, member reading).");
+        println!("Owner passphrase saved. It is asked for before any new or higher ad spend, and before Discord changes that open things up (token, server, setup, resume, member reading, the helper).");
         return;
     }
     // HTTP requests (and the agent behind them) must not choose what this process runs.

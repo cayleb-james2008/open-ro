@@ -8,8 +8,8 @@
 - **Protection of secrets and Discord state:** agent file tools, project file routes, git init and commit-all skip the secrets folder and `<data_dir>/discord/`; reverting a commit that touches them is refused. Lune scripts, the sandbox runner, rojo builds, CLI adapters and the Antigravity and OpenCode model backends run under bubblewrap with those folders hidden (model backends keep the host's process ids and network).
   - Lune scripts and the sandbox runner get a read-only view of the machine: only the project (or scratch) folder is writable, the project's `.git` is read-only (a missing one cannot be created), `/tmp` is private and every OpenRO data folder is empty. Before this, a script could rewrite `config.json` and `ads_state.json`, read `plugin_token`, and plant a git hook or replace `~/.local/bin/roblox-studio-mcp`, both of which OpenRO then ran outside the sandbox.
   - OpenRO's own git commands run with `core.hooksPath=/dev/null` and `core.fsmonitor=false`.
-  - Rojo, CLI adapters and the model backends see `~/.local/bin` read-only. They still have a writable home folder and the network.
-  - Discord changes that open things up (token, server, apply setup, resume, member reading on) need the owner passphrase from `openro-rs --set-ads-passphrase`, with its own five-try lockout kept in the protected `discord/` folder. Pause and reading off do not.
+  - Rojo, CLI adapters and the model backends see `~/.local/bin` read-only. They still have a writable home folder and the network, and renaming `~/.local` gets round that bind, so a model backend can still replace the Studio MCP wrapper that OpenRO starts unsandboxed.
+  - Discord changes that open things up (token, server, apply setup, resume, member reading on, the Discord helper) need the owner passphrase from `openro-rs --set-ads-passphrase`, with its own five-try lockout kept in the protected `discord/` folder. Pause and reading off do not.
   - The Discord status reports `upkeep_problems` (failed upkeep steps, not just a failed pass) and the panel shows them instead of "Running".
 - **Behaviour changes (off by default; turn back on with `OPENRO_ALLOW_LOCAL_PROGRAMS=1` at start, which also blocks ad approvals):**
   - CLI tool adapters do not run, test or count as available, and saving a new or changed CLI command is refused. This covers the built-in presets `tripo-agentic-canvas-cli`, `youtube-nocopyright-music-cli`, `audioldm-s-local-cli`, `stable-audio-small-cli`, `tangoflux-sfx-cli`, `audioldm2-sfx-cli`, `stable-audio-open-cli`, `playwright-cdp-cli`, `craft-anything-cli`, `rea-cli`, `blender-mcp-oss`, `luau-lsp-cli`, `darklua-cli`, `asphalt-cli` and `rokit-cli`, and the `custom-cli` template. A capability then uses the next enabled HTTP adapter, if there is one.
@@ -18,7 +18,7 @@
   - With bubblewrap, Lune scripts and the sandbox runner have no network and can write only inside their project or scratch folder; `@lune/process` still runs programs, inside that sandbox.
   - OpenRO's commits and other git commands skip the project's git hooks and `core.fsmonitor`. There is no switch to turn them back on.
   - `/api/config` no longer takes `discord_bot_token` or `clear_discord_bot_token` (they were added earlier on this branch, not on main); use the Growth panel.
-  - The Discord token, server, setup, resume and member-reading-on actions are refused until the owner passphrase is set at a terminal.
+  - The Discord token, server, setup, resume, member-reading-on and helper actions are refused until the owner passphrase is set at a terminal.
   - No built-in CLI preset was shown safe to keep on. Lune scripts can no longer write to the home folder, but the model backends can, so a preset's program on `PATH` or in `<data_dir>/bin` can still be replaced by them.
 - **Fixes:** Settings rejected the `discord_bot_token` key the ads/Discord branches expected.
 

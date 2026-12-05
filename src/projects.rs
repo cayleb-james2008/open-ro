@@ -2516,7 +2516,8 @@ fn guarded_command_with<A: AsRef<std::ffi::OsStr>>(bin: &Path, dir: &Path, args:
 /// The bubblewrap arguments before `--`.
 ///
 /// `offline` programs (Lune scripts and the sandbox runner: agent-written code) get a
-/// read-only view of the whole machine with only `dir` writable, a private `/tmp`,
+/// read-only view of the whole machine with only `dir` writable, a private `/tmp` and
+/// an empty `/run` (no session sockets),
 /// the project's `.git` read-only (no hooks or `.git/config` programs that OpenRO's
 /// own git would later run), and every OpenRO data folder replaced by an empty one.
 /// Without that, a script could plant a program somewhere OpenRO runs it later with
@@ -2524,7 +2525,8 @@ fn guarded_command_with<A: AsRef<std::ffi::OsStr>>(bin: &Path, dir: &Path, args:
 ///
 /// Other programs (model CLIs, rojo, wally, adapters) keep a writable host because
 /// they keep caches and settings in the home folder; `~/.local/bin` is read-only for
-/// them, and the protected folders are hidden from everyone.
+/// them (a speed bump only: renaming `~/.local` gets round it), and the protected
+/// folders are hidden from everyone.
 pub(crate) fn sandbox_args(
     bin: &Path,
     dir: &Path,
@@ -2565,7 +2567,10 @@ pub(crate) fn sandbox_args(
             Ro,
         }
         let dir = abs(dir);
-        let mut mounts: Vec<(PathBuf, M)> = vec![(PathBuf::from("/tmp"), M::Tmpfs)];
+        // `/run` holds the user's session sockets (D-Bus, the compositor): a read-only
+        // bind still lets a program connect to them and ask for a program to be started
+        // outside the sandbox. `/tmp` holds X11 sockets.
+        let mut mounts: Vec<(PathBuf, M)> = vec![(PathBuf::from("/tmp"), M::Tmpfs), (PathBuf::from("/run"), M::Tmpfs)];
         mounts.extend(data_dirs.iter().map(|d| (d.clone(), M::Tmpfs)));
         mounts.push((dir.clone(), M::Rw));
         // A missing `.git` gets an empty scratch folder, so a script cannot create one.
@@ -4988,6 +4993,7 @@ mod tests {
         assert_eq!(&args[..3], ["--ro-bind", "/", "/"]);
         assert!(!args.iter().any(|a| a == "--dev-bind"), "{args:?}");
         pos(&["--unshare-net"]);
+        pos(&["--tmpfs", "/run"]);
         let (t, dt, pb, gb, st) = (pos(&["--tmpfs", "/tmp"]), pos(&["--tmpfs", &d]), pos(&["--bind", &p, &p]), pos(&["--ro-bind", &g, &g]), pos(&["--tmpfs", &s]));
         assert!(t < pb && dt < pb && pb < gb && gb < st, "{args:?}");
         let online: Vec<String> = sandbox_args(Path::new("/bin/true"), &proj, false, false, std::slice::from_ref(&secrets), std::slice::from_ref(&data))

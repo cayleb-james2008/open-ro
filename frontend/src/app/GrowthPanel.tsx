@@ -197,7 +197,7 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
         <label htmlFor="growth-pass" className="text-sm font-medium text-ink">Owner passphrase</label>
         <p id="growth-pass-hint" className="text-xs text-ink-2">
           {st.passphrase_set
-            ? "Needed to save the token or server, apply setup, resume changes or turn member reading on. Pausing never needs it."
+            ? "Needed to save the token or server, apply setup, resume changes, turn member reading on or ask the helper. Pausing never needs it."
             : "Not set yet. Set it once from a terminal with openro-rs --set-ads-passphrase. Until then, Discord can be paused but not connected or resumed."}
         </p>
         <Input id="growth-pass" type="password" autoComplete="off" spellCheck={false} aria-describedby="growth-pass-hint" value={pass} onChange={(e) => setPass(e.target.value)} className="max-md:h-11 sm:max-w-sm" />
@@ -273,9 +273,9 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
 
       <form className="flex flex-col gap-2 border-t border-hairline pt-3" onSubmit={(e) => {
         e.preventDefault();
-        if (!ask.trim()) return;
+        if (!ask.trim() || needPass()) return;
         void run("ask", async () => {
-          const r = await call<AgentReply>("/api/discord/agent", { message: ask.trim() }, { timeoutMs: 180000 });
+          const r = await call<AgentReply>("/api/discord/agent", withPass({ message: ask.trim() }), { timeoutMs: 180000 });
           if (r.ok) setReply(r);
           return r;
         });

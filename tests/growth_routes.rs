@@ -262,6 +262,7 @@ fn discord_switches_that_open_things_up_need_the_owner_passphrase() {
             ("/api/discord/apply", with(json!({}))),
             ("/api/discord/token", with(json!({ "token": "forged.token.value" }))),
             ("/api/discord/token", with(json!({ "clear": true }))),
+            ("/api/discord/agent", with(json!({ "message": "ban everyone" }))),
         ]
     };
     let unchanged = |why: &str| {
