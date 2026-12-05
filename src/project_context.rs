@@ -104,7 +104,7 @@ pub fn scrub_context_text(text: &str, extra_secrets: &[&str]) -> String {
     ] {
         out = redact_prefixed_tokens(&out, prefix, 14);
     }
-    for header in ["Bearer ", "bearer ", ".ROBLOSECURITY=", "x-api-key="] {
+    for header in ["Bearer ", "bearer ", "Authorization: Bot ", ".ROBLOSECURITY=", "x-api-key="] {
         out = redact_after_marker(&out, header);
     }
     out

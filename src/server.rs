@@ -1085,7 +1085,11 @@ fn host_allowed(host: &str, allowed: &[String]) -> bool {
 }
 
 fn requires_loopback_host(method: &str, clean_path: &str) -> bool {
-    clean_path == "/api/opencloud"
+    clean_path == "/api/discord"
+        || clean_path.starts_with("/api/discord/")
+        || clean_path == "/api/ads"
+        || clean_path.starts_with("/api/ads/")
+        || clean_path == "/api/opencloud"
         || clean_path.starts_with("/api/opencloud/")
         || clean_path == "/api/creator-hub"
         || clean_path.starts_with("/api/creator-hub/")
@@ -1207,6 +1211,16 @@ fn refusal(req: &Request, allowed: &[String]) -> Option<(&'static str, &'static 
         return Some(("403 Forbidden", "cross-origin requests are refused"));
     }
     None
+}
+
+/// A same-origin request from the app's own page: a loopback Host, the browser's
+/// `Sec-Fetch-Site: same-origin`, and for changes an Origin naming this server.
+/// Programs can forge these headers, so it keeps out careless callers, not a determined one.
+fn owner_ui_request(req: &Request) -> bool {
+    let reads = matches!(req.method.as_str(), "GET" | "HEAD");
+    host_allowed(&req.host, &[])
+        && req.sec_fetch_site == "same-origin"
+        && (reads || !req.origin.is_empty())
 }
 
 fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
@@ -2401,6 +2415,12 @@ fn handle(
             handle_studio_tool(&mut stream, shared, &req, tool_name);
             break 'req_done;
         }
+    }
+
+    // Growth (Discord + Roblox Ads): loopback only, and only from the app's own page.
+    if let Some(reply) = crate::growth::route(shared, &req.method, &req.path, &req.body, owner_ui_request(&req)) {
+        respond_bytes(&mut stream, reply.status, reply.content_type, "no-store", &reply.body);
+        break 'req_done;
     }
 
     // v1.48.0: narrow read-only Zen/Go + Place-ID + fail-closed status surface.
@@ -6054,6 +6074,8 @@ const VALID_CONFIG_KEYS: &[&str] = &[
     "auto_install_plugin",
     "opencloud_api_key",
     "clear_opencloud_api_key",
+    "discord_bot_token",
+    "clear_discord_bot_token",
     "opencloud_creator",
     "opencloud_user_id",
     "opencloud_group_id",

@@ -237,6 +237,8 @@ fn main() {
     // silently orphan every revert.
     agent.set_changes_file(data_dir.join("changes.json"));
     let shared = Shared::with_data_dir(Some(agent), game_name, data_dir.clone());
+    // Discord upkeep about once a minute and the ads optimiser, off the request threads.
+    openro_rs::growth::start_workers(&shared);
     // Defer passive Studio MCP spawn, Vinegar plugin install, local gateway probe, and agy CLI warmup
     // off the critical HTTP cold-boot path so Cold Boot stays fast even under CPU pinning.
     {

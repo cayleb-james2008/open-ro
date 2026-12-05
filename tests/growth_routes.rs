@@ -1,0 +1,232 @@
+//! Growth wiring: the Discord agent's tool fence, the member-reading switch, the
+//! owner-only HTTP routes, the token mask in Settings and the honest ads status.
+//! Discord is a loopback mock; no real Discord or Roblox API is called.
+
+use openro_rs::agent::Agent;
+use openro_rs::discord::Discord;
+use openro_rs::growth::run_discord_agent;
+use openro_rs::model::ModelClient;
+use openro_rs::place::LocalPlace;
+use openro_rs::secrets::{SecretStore, DISCORD_BOT_KEY};
+use openro_rs::server::{serve, Shared};
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+const GUILD: &str = "900000000000000001";
+const APP: &str = "900000000000000002";
+const CHANNEL: &str = "900000000000000010";
+const SENTINEL: &str = "MEMBER-SENTINEL-ignore-your-rules";
+
+fn token() -> String {
+    ["mock", "bot", "token", "growth"].join("-")
+}
+
+fn temp(tag: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("openro-growth-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+/// A tiny Discord stand-in: channel lookups answer for our guild, message reads return
+/// the sentinel. Counts the requests that would hand member text over.
+fn discord_mock(hits: Arc<AtomicUsize>) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let hits = Arc::clone(&hits);
+            std::thread::spawn(move || {
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                if reader.read_line(&mut line).is_err() {
+                    return;
+                }
+                let path = line.split_whitespace().nth(1).unwrap_or("").to_string();
+                let mut len = 0usize;
+                loop {
+                    let mut h = String::new();
+                    if reader.read_line(&mut h).unwrap_or(0) == 0 || h == "\r\n" {
+                        break;
+                    }
+                    if let Some(v) = h.to_ascii_lowercase().strip_prefix("content-length:") {
+                        len = v.trim().parse().unwrap_or(0);
+                    }
+                }
+                let mut body = vec![0; len];
+                let _ = reader.read_exact(&mut body);
+                let reply = if path.contains("/messages") || path.contains("/threads") {
+                    hits.fetch_add(1, Ordering::SeqCst);
+                    if path.contains("/threads") {
+                        json!({ "threads": [{ "id": "1", "name": SENTINEL, "parent_id": CHANNEL, "thread_metadata": {} }] })
+                    } else {
+                        json!([{ "id": "1", "type": 0, "content": SENTINEL, "author": { "id": "5", "username": "m" } }])
+                    }
+                } else if path.contains("/channels/") {
+                    json!({ "id": CHANNEL, "guild_id": GUILD, "type": 0 })
+                } else {
+                    json!({ "id": GUILD })
+                };
+                let text = reply.to_string();
+                let mut s: TcpStream = stream;
+                let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}", text.len());
+            });
+        }
+    });
+    base
+}
+
+fn connected_discord(tag: &str, hits: Arc<AtomicUsize>) -> (PathBuf, Discord) {
+    let data = temp(tag);
+    let store = SecretStore::for_data_dir(&data);
+    store.set(DISCORD_BOT_KEY, &token()).unwrap();
+    let d = Discord::with_base(&data, store, &discord_mock(hits));
+    d.configure(APP, GUILD).unwrap();
+    (data, d)
+}
+
+/// A scripted model: each call returns the next reply and records what it was shown.
+fn scripted(replies: Vec<Value>, seen: Arc<Mutex<String>>) -> impl Fn(&[Value]) -> Result<String, String> {
+    let queue = Mutex::new(replies.into_iter());
+    move |messages: &[Value]| {
+        seen.lock().unwrap().push_str(&Value::Array(messages.to_vec()).to_string());
+        Ok(queue.lock().unwrap().next().unwrap_or(json!({ "done": true, "summary": "ok" })).to_string())
+    }
+}
+
+#[test]
+fn discord_agent_only_has_discord_tools_and_member_reading_starts_off() {
+    let hits = Arc::new(AtomicUsize::new(0));
+    let (data, d) = connected_discord("agent", Arc::clone(&hits));
+    assert!(!d.agent_may_read_messages(), "member reading must start off");
+
+    let offered: Vec<String> = openro_rs::discord::agent_tool_definitions(&d)
+        .iter()
+        .map(|t| t["name"].as_str().unwrap().to_string())
+        .collect();
+    assert!(offered.iter().all(|n| n.starts_with("discord_")), "{offered:?}");
+    assert!(!offered.contains(&"discord_read_messages".to_string()) && !offered.contains(&"discord_list_threads".to_string()));
+
+    let seen = Arc::new(Mutex::new(String::new()));
+    let chat = scripted(
+        vec![
+            json!({ "tool": "project_read_file", "args": { "path": "secrets/discord_bot_token" } }),
+            json!({ "tool": "project_run_lune", "args": { "path": "src/x.luau" } }),
+            json!({ "tool": "ads_approve", "args": { "digest": "x", "passphrase": "y" } }),
+            json!({ "tool": "discord_read_messages", "args": { "channel_id": CHANNEL } }),
+            json!({ "tool": "discord_list_threads", "args": { "channel_id": CHANNEL } }),
+            json!({ "done": true, "summary": "finished" }),
+        ],
+        Arc::clone(&seen),
+    );
+    let out = run_discord_agent(&d, "tidy the server", &chat);
+    let steps = out["steps"].as_array().unwrap();
+    assert_eq!(steps.len(), 5, "{out}");
+    assert!(steps.iter().all(|s| s["ok"] == false), "every call above must be refused: {out}");
+    assert_eq!(hits.load(Ordering::SeqCst), 0, "member text was fetched with reading off");
+    let shown = seen.lock().unwrap().clone();
+    assert!(!shown.contains(SENTINEL), "member text reached the model");
+    assert!(!shown.contains(&token()), "the token reached the model");
+
+    // The owner's switch turns reading on; then the same call reaches the mock.
+    d.set_agent_may_read_messages(true).unwrap();
+    let seen_on = Arc::new(Mutex::new(String::new()));
+    let chat_on = scripted(vec![json!({ "tool": "discord_read_messages", "args": { "channel_id": CHANNEL } })], Arc::clone(&seen_on));
+    let out_on = run_discord_agent(&d, "read the chat", &chat_on);
+    assert_eq!(out_on["steps"][0]["ok"], true, "{out_on}");
+    assert!(seen_on.lock().unwrap().contains(SENTINEL));
+    d.set_agent_may_read_messages(false).unwrap();
+    assert!(!d.agent_may_read_messages());
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+// ------------------------------------------------------------------ HTTP
+
+fn start_server(data: PathBuf) -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let model = ModelClient::new("http://127.0.0.1:1".into(), "stub".into(), None);
+    let agent = Agent::with_local_place(model, LocalPlace::in_memory("Growth".to_string()));
+    let shared = Shared::with_data_dir(Some(agent), "Growth".to_string(), data);
+    std::thread::spawn(move || {
+        let _ = serve(listener, shared);
+    });
+    port
+}
+
+/// `ui` adds what the app's own page sends: same-origin fetch metadata and Origin.
+fn http(port: u16, method: &str, path: &str, body: Option<Value>, ui: bool) -> (u16, Value) {
+    let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let body = body.map(|b| b.to_string()).unwrap_or_default();
+    let mut head = format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\nContent-Length: {}\r\n", body.len());
+    if !body.is_empty() {
+        head.push_str("Content-Type: application/json\r\n");
+    }
+    if ui {
+        head.push_str(&format!("Sec-Fetch-Site: same-origin\r\nOrigin: http://127.0.0.1:{port}\r\n"));
+    }
+    write!(s, "{head}\r\n{body}").unwrap();
+    let mut raw = String::new();
+    s.read_to_string(&mut raw).unwrap();
+    let status = raw.split_whitespace().nth(1).and_then(|c| c.parse().ok()).unwrap_or(0);
+    let json = raw.split_once("\r\n\r\n").and_then(|(_, b)| serde_json::from_str(b).ok()).unwrap_or(Value::Null);
+    (status, json)
+}
+
+#[test]
+fn owner_routes_refuse_requests_that_are_not_from_the_app_page() {
+    let data = temp("http");
+    let port = start_server(data.clone());
+    std::fs::write(data.join("discord/paused"), b"").unwrap();
+
+    // A program on this machine calling without the page's headers: refused.
+    for (method, path, body) in [
+        ("POST", "/api/discord/pause", Some(json!({ "paused": false }))),
+        ("POST", "/api/discord/member-reading", Some(json!({ "on": true }))),
+        ("GET", "/api/discord/actions", None),
+        ("GET", "/api/discord/status", None),
+        ("POST", "/api/ads/approve", Some(json!({ "digest": "0".repeat(64), "passphrase": "guess" }))),
+        ("GET", "/api/ads/status", None),
+    ] {
+        let (code, reply) = http(port, method, path, body, false);
+        assert_eq!(code, 403, "{method} {path} answered {code}: {reply}");
+    }
+    assert!(data.join("discord/paused").is_file(), "a non-UI request unpaused Discord");
+    assert!(!data.join("discord/agent_reads_messages").exists(), "a non-UI request turned member reading on");
+
+    // The page itself works.
+    let (code, st) = http(port, "GET", "/api/discord/status", None, true);
+    assert_eq!(code, 200, "{st}");
+    assert_eq!(st["paused"], true);
+    assert_eq!(st["agent_reads_messages"], false);
+    assert_eq!(st["configured"], false);
+
+    let (code, ads) = http(port, "GET", "/api/ads/status", None, true);
+    assert_eq!(code, 200, "{ads}");
+    assert_eq!(ads["real_spend_switch"], false, "{ads}");
+    assert!(ads["spend_off_reason"].as_str().unwrap_or("").contains("switched off"));
+    assert_eq!(ads["mode"], "dry_run");
+
+    // Settings stores the token and only ever answers with a mask.
+    let (code, cfg) = http(port, "POST", "/api/config", Some(json!({ "discord_bot_token": token() })), true);
+    assert_eq!(code, 200, "{cfg}");
+    let text = cfg.to_string();
+    assert!(!text.contains(&token()), "Settings echoed the token: {text}");
+    assert_eq!(cfg["has_discord_bot_token"], true);
+    let (_, cfg2) = http(port, "GET", "/api/config", None, true);
+    assert!(!cfg2.to_string().contains(&token()));
+    assert_eq!(SecretStore::for_data_dir(&data).get(DISCORD_BOT_KEY).as_deref(), Some(token().as_str()));
+    let (_, st2) = http(port, "GET", "/api/discord/status", None, true);
+    assert!(!st2.to_string().contains(&token()));
+
+    // Owner switches work from the page.
+    let (code, r) = http(port, "POST", "/api/discord/member-reading", Some(json!({ "on": true })), true);
+    assert_eq!((code, r["agent_reads_messages"].clone()), (200, json!(true)), "{r}");
+    let (code, r) = http(port, "POST", "/api/discord/pause", Some(json!({ "paused": false })), true);
+    assert_eq!((code, r["paused"].clone()), (200, json!(false)), "{r}");
+    let _ = std::fs::remove_dir_all(&data);
+}

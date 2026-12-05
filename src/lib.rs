@@ -42,6 +42,7 @@ pub mod projects;
 pub mod r6_craft;
 pub mod reference_search;
 pub mod roblox_ads;
+pub mod growth;
 pub mod rojo_export;
 pub mod sandbox;
 pub mod scene;

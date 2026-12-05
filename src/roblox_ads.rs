@@ -856,6 +856,12 @@ pub struct AdsManager {
     tick_secs: u64,
 }
 
+/// The build switch for real spend (false): approvals then work only against a loopback
+/// test server. [`AdsManager::status`]'s `real_spend_enabled` is also true there.
+pub fn real_spend_switch() -> bool {
+    REAL_SPEND_ENABLED
+}
+
 impl AdsManager {
     pub fn new(data_dir: &Path) -> Self {
         Self::with_base(data_dir, SecretStore::for_data_dir(data_dir), opencloud::base_url())
