@@ -13,6 +13,7 @@ pub mod config;
 pub mod contract;
 pub mod creator_hub;
 pub mod desktop;
+pub mod discord;
 pub mod e2e_dashboard;
 pub mod e2e_prove;
 pub mod game_playbooks;
