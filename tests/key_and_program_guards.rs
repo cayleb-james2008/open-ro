@@ -147,6 +147,12 @@ fn model_key_stays_with_the_address_it_was_saved_for() {
     assert_eq!(r["api_key_dropped"], true, "{r}");
     assert!(RuntimeConfig::load(&data).api_key.is_none());
 
+    // Addresses another URL parser could read as a different host are refused outright.
+    for tricky in [format!("{}\\@models.example.test/v1", thief.url()), format!("https://x@{}/v1", thief.url().trim_start_matches("http://"))] {
+        let (code, r) = http(port, "POST", "/api/config", Some(json!({ "base_url": tricky, "api_key": MODEL_KEY })), true);
+        assert_eq!(code, 400, "{tricky}: {r}");
+    }
+
     // Switching provider back to a plain OpenAI-compatible address does not bring it back.
     let (_, r) = http(port, "POST", "/api/config", Some(json!({ "provider": "openai" })), false);
     assert_eq!(r["has_api_key"], false, "{r}");

@@ -853,6 +853,9 @@ fn props_from(v: Option<&Value>) -> BTreeMap<String, Value> {
 }
 
 fn apply_meta(node: &mut Node, meta_path: &Path) -> Result<(), String> {
+    if is_link(meta_path) {
+        return Ok(());
+    }
     let Ok(text) = std::fs::read_to_string(meta_path) else { return Ok(()) };
     let v: Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", meta_path.display()))?;
     if let Some(c) = v.get("className").and_then(|c| c.as_str()) {
@@ -900,9 +903,19 @@ fn model_json_node(v: &Value, name_hint: Option<&str>, source_file: Option<&str>
     Ok(node)
 }
 
+fn is_link(p: &Path) -> bool {
+    std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink())
+}
+
 fn load_path(path: &Path, skipped: &mut Vec<String>, root: &Path) -> Result<Option<Node>, String> {
     let fname = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     if fname.starts_with('.') {
+        return Ok(None);
+    }
+    // A link can point anywhere on the machine; what is built, synced or published must
+    // come from the project folder itself.
+    if is_link(path) {
+        skipped.push(format!("{}: a link, not followed", rel_display(root, path)));
         return Ok(None);
     }
     if path.is_dir() {
@@ -920,11 +933,19 @@ fn load_path(path: &Path, skipped: &mut Vec<String>, root: &Path) -> Result<Opti
             .filter_map(|e| e.ok())
             .map(|e| e.path())
             .collect();
+        entries.retain(|e| {
+            let link = is_link(e);
+            if link {
+                skipped.push(format!("{}: a link, not followed", rel_display(root, e)));
+            }
+            !link
+        });
         entries.sort();
         // Wally packages contain a nested default.project.json whose tree uses `$path: "src"`.
         // Rojo maps that child folder into the package folder itself; mirror it so require() paths resolve.
         let mut transparent_child: Option<String> = None;
-        if let Ok(txt) = std::fs::read_to_string(path.join("default.project.json")) {
+        let nested = path.join("default.project.json");
+        if let Some(txt) = (!is_link(&nested)).then(|| std::fs::read_to_string(&nested).ok()).flatten() {
             if let Ok(v) = serde_json::from_str::<Value>(&txt) {
                 if let Some(p) = v.get("tree").and_then(|t| t.get("$path")).and_then(Value::as_str) {
                     if !p.is_empty() && !p.contains('/') && !p.contains("..") {
@@ -1905,6 +1926,102 @@ pub fn load_workspace_bundle(dir: &Path, project_id: &str) -> Result<Value, Stri
     }
 }
 
+/// Rojo follows every `$path` (string or `{ "optional": .. }`), nested `*.project.json`
+/// files and links on its own. Before it runs, check that everything it would read is a
+/// plain file or folder inside the project.
+pub(crate) fn rojo_inputs_stay_inside(dir: &Path, rojo_file: &str) -> Result<(), String> {
+    let root = dir.canonicalize().map_err(|e| format!("project folder: {e}"))?;
+    let mut budget = 50_000usize;
+    let mut pending = vec![safe_join(dir, rojo_file)?];
+    let mut seen = std::collections::HashSet::new();
+    while let Some(file) = pending.pop() {
+        if !seen.insert(file.clone()) {
+            continue;
+        }
+        let text = std::fs::read_to_string(&file).map_err(|e| format!("read {}: {e}", rel_display(dir, &file)))?;
+        let v: Value = serde_json::from_str(&text).map_err(|e| format!("{} is not valid JSON: {e}", rel_display(dir, &file)))?;
+        let base = file.parent().unwrap_or(dir).to_path_buf();
+        let mut targets = Vec::new();
+        collect_rojo_paths(v.get("tree").unwrap_or(&Value::Null), &mut targets);
+        for t in targets {
+            let rel_base = base.strip_prefix(dir).unwrap_or(Path::new(""));
+            let rel = normalize_rel(&rel_base.join(&t))
+                .ok_or(format!("{}: $path '{t}' must stay inside the project folder", rel_display(dir, &file)))?;
+            let full = if rel.as_os_str().is_empty() {
+                dir.to_path_buf()
+            } else {
+                safe_join(dir, &rel.to_string_lossy()).map_err(|e| format!("{}: $path '{t}': {e}", rel_display(dir, &file)))?
+            };
+            walk_rojo_input(&root, &full, &mut pending, &mut budget)?;
+        }
+    }
+    Ok(())
+}
+
+fn collect_rojo_paths(v: &Value, out: &mut Vec<String>) {
+    if let Some(o) = v.as_object() {
+        match o.get("$path") {
+            Some(Value::String(p)) => out.push(p.clone()),
+            Some(Value::Object(po)) => {
+                if let Some(p) = po.get("optional").and_then(Value::as_str) {
+                    out.push(p.to_string());
+                }
+            }
+            _ => {}
+        }
+        for (k, c) in o {
+            if !k.starts_with('$') {
+                collect_rojo_paths(c, out);
+            }
+        }
+    }
+}
+
+/// Resolve `.` and `..` without touching the disk; `None` if it climbs above the start.
+fn normalize_rel(p: &Path) -> Option<PathBuf> {
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            Component::Normal(s) => out.push(s),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !out.pop() {
+                    return None;
+                }
+            }
+            _ => return None,
+        }
+    }
+    Some(out)
+}
+
+fn walk_rojo_input(root: &Path, path: &Path, pending: &mut Vec<PathBuf>, budget: &mut usize) -> Result<(), String> {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return Ok(()); // a missing optional path; rojo reports missing required ones itself
+    };
+    if *budget == 0 {
+        return Err("the project has too many files to check before running rojo".into());
+    }
+    *budget -= 1;
+    let shown = path.strip_prefix(root).unwrap_or(path).display().to_string();
+    if meta.file_type().is_symlink() {
+        return Err(format!("{shown} is a link; rojo would follow it out of the project folder"));
+    }
+    if meta.is_dir() {
+        let mut entries: Vec<PathBuf> = std::fs::read_dir(path)
+            .map_err(|e| format!("read {shown}: {e}"))?
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .collect();
+        entries.sort();
+        for e in entries {
+            walk_rojo_input(root, &e, pending, budget)?;
+        }
+    } else if path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with(".project.json")) {
+        pending.push(path.to_path_buf());
+    }
+    Ok(())
+}
+
 /// Run `rojo build`, capped at two minutes.
 fn rojo_build(rojo: &Path, dir: &Path, rojo_file: &str, out: &Path) -> Result<(), String> {
     // A project file can point a `$path` anywhere; the build must not pack OpenRO's secrets.
@@ -1972,6 +2089,7 @@ pub fn build(dir: &Path, engine: &str, out_rel: Option<&str>) -> Result<Value, S
     if use_rojo {
         engine_used = "rojo";
         warnings.clear();
+        rojo_inputs_stay_inside(dir, &rojo_file)?;
         rojo_build(rojo.as_ref().unwrap(), dir, &rojo_file, &out)?;
     } else {
         engine_used = "builtin";
@@ -2501,7 +2619,27 @@ pub fn program_sandbox_available() -> bool {
 /// routes on 127.0.0.1, and a read-only machine apart from `dir` (Lune scripts and the
 /// sandbox runner; not package installs). See [`sandbox_args`].
 pub(crate) fn guarded_command<A: AsRef<std::ffi::OsStr>>(bin: &Path, dir: &Path, args: &[A], offline: bool) -> std::process::Command {
-    guarded_command_with(bin, dir, args, offline, true)
+    let mut cmd = guarded_command_with(bin, dir, args, offline, true);
+    if offline {
+        agent_code_env(&mut cmd);
+    }
+    cmd
+}
+
+/// Agent-written code gets a short, fixed environment instead of the server's: the
+/// server's may hold `OPENRO_MODEL_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY` and
+/// similar, which a script could copy into the project for the agent to read back.
+/// Callers add what a run needs afterwards.
+fn agent_code_env(cmd: &mut std::process::Command) {
+    const KEEP: &[&str] = &["PATH", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "USER", "LOGNAME", "TERM"];
+    let keep: Vec<(String, std::ffi::OsString)> =
+        KEEP.iter().filter_map(|k| std::env::var_os(k).map(|v| (k.to_string(), v))).collect();
+    let python = cmd.get_envs().any(|(k, v)| k == "PYTHONSAFEPATH" && v.is_some());
+    cmd.env_clear();
+    cmd.envs(keep);
+    if python {
+        cmd.env("PYTHONSAFEPATH", "1");
+    }
 }
 
 /// Agent-written code that OpenRO hands to an interpreter (Blender's Python, the Pillow
@@ -2522,6 +2660,14 @@ pub(crate) fn guarded_script_command<A: AsRef<std::ffi::OsStr>>(
             crate::tool_adapters::ALLOW_LOCAL_PROGRAMS_ENV
         ));
     }
+    let mut cmd = guarded_script_command_inner(bin, dir, cwd, args);
+    if agent_code {
+        agent_code_env(&mut cmd);
+    }
+    Ok(cmd)
+}
+
+fn guarded_script_command_inner<A: AsRef<std::ffi::OsStr>>(bin: &Path, dir: &Path, cwd: &Path, args: &[A]) -> std::process::Command {
     let protected = crate::secrets::protected_dirs();
     match bubblewrap().filter(|_| !protected.is_empty()) {
         Some(bwrap) => {
@@ -2535,12 +2681,12 @@ pub(crate) fn guarded_script_command<A: AsRef<std::ffi::OsStr>>(
             cmd.args(sb).arg("--").arg(bin);
             harden_inner(&mut cmd, bin);
             cmd.args(args);
-            Ok(cmd)
+            cmd
         }
         None => {
             let mut cmd = crate::spawn::host(bin);
             cmd.args(args);
-            Ok(cmd)
+            cmd
         }
     }
 }

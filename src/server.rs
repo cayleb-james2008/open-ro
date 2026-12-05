@@ -6148,6 +6148,9 @@ fn apply_config(shared: &Shared, body: &Value) -> Result<Value, String> {
             if !(trimmed.starts_with("http://") || trimmed.starts_with("https://") || crate::model::is_agy_url(trimmed)) {
                 return Err("base_url must start with http://, https:// or agy://".to_string());
             }
+            if !crate::model::is_agy_url(trimmed) && crate::config::url_origin(trimmed).is_none() {
+                return Err("base_url must be a plain address (no user@, backslashes, spaces or escapes in the host)".to_string());
+            }
             cfg.base_url = Some(trimmed.to_string());
             cfg.provider = Some(if crate::model::is_agy_url(trimmed) { "antigravity" } else { "openai" }.to_string());
             trimmed.to_string()
@@ -6203,6 +6206,11 @@ fn apply_config(shared: &Shared, body: &Value) -> Result<Value, String> {
     if api_key_dropped || cfg.api_key.is_none() {
         cfg.api_key = None;
         cfg.api_key_origin = None;
+    }
+    if api_key_dropped || clear_key {
+        if let Some(dir) = &shared.data_dir {
+            RuntimeConfig::clear_saved_model_key(dir)?;
+        }
     }
 
     if let Some(mcp) = body.get("mcp_command").and_then(|v| v.as_str()) {

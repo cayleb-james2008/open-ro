@@ -126,17 +126,23 @@ impl RuntimeConfig {
         }
         std::fs::rename(&tmp, &path).map_err(|e| format!("commit config: {e}"))?;
         let store = crate::secrets::SecretStore::for_data_dir(dir);
-        match (&self.api_key, &self.api_key_origin) {
-            (Some(k), Some(o)) => {
-                store.set(crate::secrets::MODEL_KEY, k)?;
-                store.set(crate::secrets::MODEL_KEY_ORIGIN, o)?;
-            }
-            _ => {
-                store.clear(crate::secrets::MODEL_KEY)?;
-                store.clear(crate::secrets::MODEL_KEY_ORIGIN)?;
-            }
+        // Only a key with its address is written. Clearing is explicit
+        // ([`RuntimeConfig::clear_saved_model_key`]): a config without a usable key (say
+        // another instance sharing `OPENRO_SECRETS_DIR` on another address) must not
+        // wipe the stored one.
+        if let (Some(k), Some(o)) = (&self.api_key, &self.api_key_origin) {
+            store.set(crate::secrets::MODEL_KEY, k)?;
+            store.set(crate::secrets::MODEL_KEY_ORIGIN, o)?;
         }
         Ok(())
+    }
+
+    /// Remove the stored model key and its address (Settings "clear", or a key dropped
+    /// because the model moved to another address).
+    pub fn clear_saved_model_key(dir: &Path) -> Result<(), String> {
+        let store = crate::secrets::SecretStore::for_data_dir(dir);
+        store.clear(crate::secrets::MODEL_KEY)?;
+        store.clear(crate::secrets::MODEL_KEY_ORIGIN)
     }
 
     /// The saved model key, if it belongs to `base_url`.
@@ -150,6 +156,12 @@ impl RuntimeConfig {
 /// bound to. `None` for anything that is not an http(s) URL.
 pub fn url_origin(url: &str) -> Option<String> {
     let url = url.trim();
+    // Refuse anything a URL parser could read differently from this one: a backslash
+    // (WHATWG treats it as `/` in http URLs, so `https://evil\\@good/` goes to `evil`),
+    // credentials, whitespace, control characters and percent-escapes in the host.
+    if url.chars().any(|c| c == '\\' || c.is_whitespace() || c.is_control()) {
+        return None;
+    }
     let (scheme, rest) = url.split_once("://")?;
     let scheme = scheme.to_ascii_lowercase();
     let default_port = match scheme.as_str() {
@@ -158,9 +170,11 @@ pub fn url_origin(url: &str) -> Option<String> {
         _ => return None,
     };
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    // Credentials in the URL are not part of where the request goes.
-    let host_port = authority.rsplit('@').next().unwrap_or("").to_ascii_lowercase();
-    if host_port.is_empty() {
+    if authority.contains('@') {
+        return None;
+    }
+    let host_port = authority.to_ascii_lowercase();
+    if host_port.is_empty() || !host_port.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']')) {
         return None;
     }
     let (host, port) = if let Some(end) = host_port.strip_prefix('[').and_then(|h| h.find(']')) {
@@ -234,7 +248,10 @@ mod tests {
         assert_eq!(url_origin("https://api.example.com:443/x"), url_origin("https://api.example.com"));
         assert_ne!(url_origin("https://api.example.com"), url_origin("http://api.example.com"));
         assert_ne!(url_origin("https://api.example.com"), url_origin("https://api.example.com.evil.test"));
-        assert_eq!(url_origin("https://user@evil.test/v1").as_deref(), Some("https://evil.test:443"));
+        assert_eq!(url_origin("https://user@evil.test/v1"), None);
+        assert_eq!(url_origin("https://evil.test\\@models.example.test/v1"), None);
+        assert_eq!(url_origin("https://evil.test%2f@models.example.test/v1"), None);
+        assert_eq!(url_origin("https://models.example.test /v1"), None);
         assert_eq!(url_origin("http://[::1]:8080/v1").as_deref(), Some("http://[::1]:8080"));
         assert_eq!(url_origin("agy://antigravity"), None);
     }
