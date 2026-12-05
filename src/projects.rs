@@ -291,7 +291,7 @@ pub struct ProjectRef {
     pub dir: PathBuf,
 }
 
-fn is_project_dir(dir: &Path) -> bool {
+pub(crate) fn is_project_dir(dir: &Path) -> bool {
     dir.join(MANIFEST_FILE).is_file() || dir.join(DEFAULT_ROJO_FILE).is_file()
 }
 

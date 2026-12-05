@@ -64,6 +64,7 @@ fn main() {
              --data-dir <PATH>     Data directory (default: $OPENRO_DATA_DIR or openro-data)\n  \
              --no-open             Start server without opening a desktop app window\n  \
              --headless            Alias for --no-open (headless/CI mode)\n  \
+             --set-ads-passphrase  Set the owner passphrase that approves ad spend, then exit\n  \
              -V, --version         Print version and exit\n  \
              -h, --help            Print help and exit",
             env!("CARGO_PKG_VERSION")
@@ -73,10 +74,14 @@ fn main() {
 
     let mut cli_port: Option<u16> = None;
     let mut cli_data_dir: Option<std::path::PathBuf> = None;
+    let mut set_ads_passphrase = false;
     let mut i = 1usize;
     while i < cli_args.len() {
         let arg = &cli_args[i];
         if arg == "--no-open" || arg == "--headless" {
+            i += 1;
+        } else if arg == "--set-ads-passphrase" {
+            set_ads_passphrase = true;
             i += 1;
         } else if arg == "--port" {
             let Some(val) = cli_args.get(i + 1) else {
@@ -124,6 +129,17 @@ fn main() {
         .or_else(|| env_nonempty("OPENRO_DATA_DIR").map(std::path::PathBuf::from))
         .unwrap_or_else(|| std::path::PathBuf::from("openro-data"));
     let _ = std::fs::create_dir_all(&data_dir);
+    if set_ads_passphrase {
+        let store = openro_rs::secrets::SecretStore::for_data_dir(&data_dir);
+        if let Err(e) = openro_rs::roblox_ads::set_owner_passphrase_from_terminal(&store) {
+            eprintln!("openro-rs: {e}");
+            std::process::exit(1);
+        }
+        println!("Ads owner passphrase saved. It is asked for before any new or higher ad spend.");
+        return;
+    }
+    // HTTP requests (and the agent behind them) must not choose what this process runs.
+    openro_rs::mcp::restrict_commands_to_owner();
     let saved_cfg = RuntimeConfig::load(&data_dir);
 
     let game_name = env_nonempty("OPENRO_GAME_NAME").unwrap_or_else(|| "Untitled Game".to_string());

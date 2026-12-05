@@ -243,6 +243,32 @@ pub fn resolve_rea_bin() -> Option<PathBuf> {
         .or_else(|| resolve_mise_shim("rea-agents"))
 }
 
+pub const ALLOW_LOCAL_PROGRAMS_ENV: &str = "OPENRO_ALLOW_LOCAL_PROGRAMS";
+
+/// Owner switch for running programs that a request can name (CLI adapters, and MCP
+/// bridge commands in the app). An environment variable of the server process, so no
+/// HTTP request can set it. Ad spend cannot be approved while it is on.
+pub fn local_programs_allowed() -> bool {
+    std::env::var(ALLOW_LOCAL_PROGRAMS_ENV).is_ok_and(|v| v.trim() == "1")
+}
+
+fn programs_off() -> String {
+    format!("CLI adapters run programs on this computer and are off. To use them, start OpenRO with {ALLOW_LOCAL_PROGRAMS_ENV}=1 (ad spend cannot be approved while it is set)")
+}
+
+/// Adapters are driven over HTTP, so they never read or write OpenRO's own files: the
+/// secrets folder, the data folder's top-level state and config, and its `bin/`.
+fn is_openro_file(ctx: &InvokeCtx, path: &Path) -> bool {
+    // Canonicalise the deepest existing ancestor; the file may not exist yet.
+    let real = |p: &Path| {
+        p.ancestors()
+            .find_map(|a| Some(std::fs::canonicalize(a).ok()?.join(p.strip_prefix(a).ok()?)))
+            .unwrap_or_else(|| p.to_path_buf())
+    };
+    let (path, data) = (real(path), real(ctx.data_dir));
+    path.starts_with(real(ctx.store.dir())) || path.starts_with(data.join("bin")) || path.parent() == Some(data.as_path())
+}
+
 /// Resolve a CLI executable path inside an optional `<data_dir>/bin/<command>`
 /// (or `$OPENRO_DATA_DIR/bin/<command>`) before checking dynamic preset resolvers and `PATH`.
 pub fn resolve_adapter_cli_binary_in(
@@ -920,6 +946,10 @@ fn normalize_secret_key_name(name: &str) -> Result<String, String> {
         && norm
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+    // The Open Cloud key can publish and buy ads: no adapter may send or replace it.
+    if [secrets::OPENCLOUD_KEY, crate::opencloud::CREATOR_SECRET].contains(&norm.as_str()) {
+        return Err(format!("secret '{norm}' is reserved for OpenRO and not available to adapters"));
+    }
     if ok {
         Ok(norm)
     } else {
@@ -2099,11 +2129,13 @@ fn adapter_endpoint_available_in(data_dir_opt: Option<&Path>, a: &ToolAdapter) -
                 .unwrap_or(false),
             _ => true,
         },
-        "cli" => a
-            .cli
-            .as_ref()
-            .and_then(|c| resolve_adapter_cli_binary_in(data_dir_opt, &a.id, &c.command))
-            .is_some(),
+        "cli" => {
+            local_programs_allowed()
+                && a.cli
+                    .as_ref()
+                    .and_then(|c| resolve_adapter_cli_binary_in(data_dir_opt, &a.id, &c.command))
+                    .is_some()
+        }
         "http" => true,
         _ => false,
     }
@@ -2342,6 +2374,14 @@ impl AdapterRegistry {
             }
         };
 
+        // A new or changed command line needs the owner's switch; toggles do not.
+        if adapter.transport == "cli" && !local_programs_allowed() {
+            let current = self.get(&adapter.id).and_then(|a| a.cli).map(|c| c.to_json());
+            if current != adapter.cli.as_ref().map(CliConfig::to_json) {
+                return Err(programs_off());
+            }
+        }
+
         let mut removed = self.read_removed_defaults();
         removed.retain(|r| r != &adapter.id);
         if let Some(existing) = self.adapters.iter_mut().find(|a| a.id == adapter.id) {
@@ -2388,6 +2428,7 @@ impl AdapterRegistry {
         self.adapters
             .iter()
             .filter(|a| a.capability == capability && a.enabled)
+            .filter(|a| a.transport != "cli" || local_programs_allowed())
             .min_by(|a, b| a.priority.cmp(&b.priority).then_with(|| a.id.cmp(&b.id)))
             .filter(|a| a.transport != "builtin")
             .cloned()
@@ -2494,6 +2535,15 @@ pub fn test_adapter(
                 "latency_ms": started.elapsed().as_millis() as u64,
             }))
         }
+        "cli" if !local_programs_allowed() => Ok(json!({
+            "ok": true,
+            "id": adapter.id,
+            "available": false,
+            "status": "local_programs_off",
+            "missing_secrets": [],
+            "details": programs_off(),
+            "latency_ms": started.elapsed().as_millis() as u64,
+        })),
         "cli" => {
             let cfg = adapter.cli.as_ref().unwrap();
             let Some(bin) = resolve_adapter_cli_binary_in(Some(data_dir), &adapter.id, &cfg.command) else {
@@ -2882,6 +2932,7 @@ fn build_vars(ctx: &InvokeCtx, params: &Value) -> Result<BuiltVars, InvokeErr> {
         if rel.starts_with(".git/")
             || rel.starts_with(".openro/")
             || rel.starts_with("art/references/")
+            || is_openro_file(ctx, &safe)
         {
             return Err(InvokeErr::Terminal(
                 "forbidden_path".into(),
@@ -2965,6 +3016,9 @@ fn build_vars(ctx: &InvokeCtx, params: &Value) -> Result<BuiltVars, InvokeErr> {
 }
 
 fn invoke_cli(ctx: &InvokeCtx, adapter: &ToolAdapter, params: &Value) -> Result<Value, InvokeErr> {
+    if !local_programs_allowed() {
+        return Err(InvokeErr::Fallback("local_programs_off".into(), programs_off()));
+    }
     let cfg = adapter.cli.as_ref().unwrap();
     let bin = resolve_adapter_cli_binary_in(Some(ctx.data_dir), &adapter.id, &cfg.command)
         .ok_or_else(|| {
@@ -3170,6 +3224,9 @@ fn invoke_http(ctx: &InvokeCtx, adapter: &ToolAdapter, params: &Value) -> Result
                     crate::projects::safe_join(base, fp)
                         .map_err(|e| InvokeErr::Terminal("invalid_path".into(), e))?
                 };
+                if is_openro_file(ctx, &safe_file) {
+                    return Err(InvokeErr::Terminal("forbidden_path".into(), format!("cannot upload protected file '{fp}'")));
+                }
                 let bytes = std::fs::read(&safe_file).map_err(|e| {
                     InvokeErr::Fallback("ref_read_error".into(), format!("read multipart file '{fp}': {e}"))
                 })?;

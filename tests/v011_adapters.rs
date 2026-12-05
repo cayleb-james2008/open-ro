@@ -295,6 +295,8 @@ fn no_hardcoded_personal_home_paths_in_src() {
 
 #[test]
 fn registry_crud_presets_secrets_loopback_and_prohibited_providers() {
+    // CLI adapters run only with the owner's switch (never unset: tests run in parallel).
+    std::env::set_var("OPENRO_ALLOW_LOCAL_PROGRAMS", "1");
     let dir = scratch("crud");
     let (port, data, _proj, _shared) = boot_server(&dir);
 
@@ -492,6 +494,8 @@ fn registry_crud_presets_secrets_loopback_and_prohibited_providers() {
 #[cfg(unix)]
 #[test]
 fn cli_adapter_strict_argv_no_shell_injection_exit_codes_and_output_modes() {
+    // CLI adapters run only with the owner's switch (never unset: tests run in parallel).
+    std::env::set_var("OPENRO_ALLOW_LOCAL_PROGRAMS", "1");
     use std::os::unix::fs::PermissionsExt;
 
     let dir = scratch("cli");
@@ -1144,6 +1148,8 @@ fn ordered_priority_fallback_capability_routing_and_agent_tools() {
 
 #[test]
 fn craft_anything_playwright_cdp_and_rea_presets_install_test_and_invoke() {
+    // CLI adapters run only with the owner's switch (never unset: tests run in parallel).
+    std::env::set_var("OPENRO_ALLOW_LOCAL_PROGRAMS", "1");
     let dir = scratch("craft-presets");
     let (port, data, _proj, _shared) = boot_server(&dir);
 
