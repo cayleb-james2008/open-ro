@@ -235,7 +235,15 @@ pub fn git_init(dir: &Path) -> Result<GitInitResult, String> {
         }
     }
 
-    let (ok, _, _) = run_git(&root, &["add", "-A"])?;
+    // Never stage OpenRO's secrets or Discord state when the data folder sits inside.
+    let excludes: Vec<String> = crate::secrets::protected_dirs()
+        .iter()
+        .filter_map(|d| d.strip_prefix(&root).ok())
+        .map(|rel| format!(":(exclude){}", rel.to_string_lossy().replace('\\', "/")))
+        .collect();
+    let mut add_args = vec!["add", "-A", "--", "."];
+    add_args.extend(excludes.iter().map(String::as_str));
+    let (ok, _, _) = run_git(&root, &add_args)?;
     if !ok {
         return Err("git add failed".to_string());
     }
@@ -1899,11 +1907,9 @@ pub fn load_workspace_bundle(dir: &Path, project_id: &str) -> Result<Value, Stri
 
 /// Run `rojo build`, capped at two minutes.
 fn rojo_build(rojo: &Path, dir: &Path, rojo_file: &str, out: &Path) -> Result<(), String> {
-    let mut child = std::process::Command::new(rojo)
-        .arg("build")
-        .arg(rojo_file)
-        .arg("-o")
-        .arg(out)
+    // A project file can point a `$path` anywhere; the build must not pack OpenRO's secrets.
+    let args: [&std::ffi::OsStr; 4] = ["build".as_ref(), rojo_file.as_ref(), "-o".as_ref(), out.as_os_str()];
+    let mut child = guarded_command(rojo, dir, &args, false)
         .current_dir(dir)
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())
@@ -2279,6 +2285,10 @@ pub fn git_commit(dir: &Path, files: &[String], message: &str) -> Result<Option<
         if is_blocked_git_rel(&rel) {
             continue;
         }
+        // A folder pathspec can expand into the secrets or Discord state: skip those.
+        if crate::secrets::is_protected(&dir.join(&rel)) {
+            continue;
+        }
         let full = safe_join(dir, &rel)?;
         if let Ok(meta) = std::fs::metadata(&full) {
             let limit = max_commit_bytes_for(&rel);
@@ -2378,6 +2388,9 @@ pub fn git_revert(dir: &Path, commit: &str) -> Result<String, String> {
     if touched.is_empty() {
         return Err(format!("commit '{c}' has no files to revert"));
     }
+    if let Some(p) = touched.iter().find(|p| crate::secrets::is_protected(&root.join(p))) {
+        return Err(format!("commit '{c}' touches '{p}': {}", crate::secrets::PROTECTED_MSG));
+    }
     if !prefix.is_empty() {
         let want_prefix = format!("{prefix}/");
         if let Some(outside) = touched.iter().find(|p| !p.starts_with(&want_prefix)) {
@@ -2446,7 +2459,7 @@ fn bubblewrap() -> Option<&'static Path> {
             }
             let bin = find_tool("bwrap", "")?;
             let ok = std::process::Command::new(&bin)
-                .args(["--dev-bind", "/", "/", "--unshare-pid", "--proc", "/proc", "--die-with-parent", "true"])
+                .args(["--dev-bind", "/", "/", "--unshare-pid", "--unshare-net", "--proc", "/proc", "--die-with-parent", "true"])
                 .stdin(std::process::Stdio::null())
                 .stdout(std::process::Stdio::null())
                 .stderr(std::process::Stdio::null())
@@ -2465,12 +2478,17 @@ pub fn program_sandbox_available() -> bool {
 /// The command for a project program. With protected folders registered and bubblewrap
 /// available, the program sees an empty scratch folder in place of each of them (and
 /// its own process list only, so it cannot reach them through `/proc/<pid>/root`).
-pub(crate) fn guarded_command<A: AsRef<std::ffi::OsStr>>(bin: &Path, dir: &Path, args: &[A]) -> std::process::Command {
+/// `offline` also gives it a network of its own, so it cannot call this server's owner
+/// routes on 127.0.0.1 (Lune scripts and the sandbox runner; not package installs).
+pub(crate) fn guarded_command<A: AsRef<std::ffi::OsStr>>(bin: &Path, dir: &Path, args: &[A], offline: bool) -> std::process::Command {
     let protected = crate::secrets::protected_dirs();
     match bubblewrap().filter(|_| !protected.is_empty()) {
         Some(bwrap) => {
             let mut cmd = std::process::Command::new(bwrap);
             cmd.args(["--dev-bind", "/", "/", "--unshare-pid", "--proc", "/proc", "--die-with-parent"]);
+            if offline {
+                cmd.arg("--unshare-net");
+            }
             for d in &protected {
                 let _ = std::fs::create_dir_all(d);
                 cmd.arg("--tmpfs").arg(d);
@@ -2492,8 +2510,18 @@ pub(crate) fn run_bounded(
     args: &[String],
     timeout_secs: u64,
 ) -> Result<(i32, bool, u64, String, String), String> {
+    run_bounded_with(bin, dir, args, timeout_secs, false)
+}
+
+fn run_bounded_with(
+    bin: &Path,
+    dir: &Path,
+    args: &[String],
+    timeout_secs: u64,
+    offline: bool,
+) -> Result<(i32, bool, u64, String, String), String> {
     let started = std::time::Instant::now();
-    let mut child = guarded_command(bin, dir, args)
+    let mut child = guarded_command(bin, dir, args, offline)
         .current_dir(dir)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
@@ -2990,7 +3018,7 @@ pub fn run_lune(
     let mut args = vec!["run".to_string(), rel.clone()];
     args.extend(extra_args.iter().cloned());
     let (exit_code, timed_out, duration_ms, stdout, stderr) =
-        run_bounded(&bin, dir, &args, cap_secs)?;
+        run_bounded_with(&bin, dir, &args, cap_secs, true)?;
     Ok(json!({
         "script": rel,
         "passed": exit_code == 0 && !timed_out,

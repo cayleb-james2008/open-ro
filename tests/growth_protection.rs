@@ -94,12 +94,67 @@ fn agent_program_tool_cannot_touch_secrets_or_discord_state() {
     .unwrap();
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let _g = LUNE_ENV.lock().unwrap_or_else(|e| e.into_inner());
     std::env::set_var("OPENRO_LUNE", &fake);
 
     let res = openro_rs::projects::run_lune(&root, "src/attack.luau", &[], 20);
+    std::env::remove_var("OPENRO_LUNE");
     let text = format!("{res:?}");
     assert!(!text.contains(TOKEN), "the program read the bot token: {text}");
     assert_intact(&data);
     let _ = std::fs::remove_file(&fake);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A project script must not reach this server's owner routes on 127.0.0.1: it runs
+/// with a network of its own. The stand-in tries to open a TCP connection to a
+/// listener in this test.
+#[cfg(target_os = "linux")]
+#[test]
+fn agent_program_tool_cannot_reach_loopback_routes() {
+    let (root, _data) = setup("net");
+    std::fs::write(root.join("src/net.luau"), "-- the stand-in ignores this\n").unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let fake = root.parent().unwrap().join(format!("fake-lune-net-{}", std::process::id()));
+    std::fs::write(
+        &fake,
+        format!("#!/bin/bash\nexec 3<>/dev/tcp/127.0.0.1/{port} && echo hit >&3\necho done\n"),
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // run_lune reads OPENRO_LUNE; keep this test's stand-in apart from the other one.
+    let _g = LUNE_ENV.lock().unwrap_or_else(|e| e.into_inner());
+    std::env::set_var("OPENRO_LUNE", &fake);
+    let res = openro_rs::projects::run_lune(&root, "src/net.luau", &[], 20);
+    std::env::remove_var("OPENRO_LUNE");
+    let reached = listener.accept().is_ok();
+    assert!(!reached, "the program reached a loopback listener: {res:?}");
+    let _ = std::fs::remove_file(&fake);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+static LUNE_ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Starting git in a project whose data folder sits inside it, and committing
+/// everything, must not put the token or the Discord state into history (a later
+/// revert could then delete the pause flag).
+#[test]
+fn git_never_stages_secrets_or_discord_state() {
+    if std::process::Command::new("git").arg("--version").output().is_err() {
+        return;
+    }
+    let (root, data) = setup("git");
+    openro_rs::projects::git_init(&root).expect("git init");
+    std::fs::write(data.join("discord/state.json"), "{}").unwrap();
+    std::fs::write(root.join("src/more.luau"), "return 2\n").unwrap();
+    let _ = openro_rs::projects::git_commit_all(&root, "more");
+    let out = std::process::Command::new("git").arg("-C").arg(&root).args(["ls-files"]).output().unwrap();
+    let tracked = String::from_utf8_lossy(&out.stdout).to_string();
+    assert!(tracked.contains("src/main.luau"), "ordinary files are committed: {tracked}");
+    assert!(!tracked.contains("openro-data/secrets") && !tracked.contains("openro-data/discord"), "tracked: {tracked}");
+    assert_intact(&data);
     let _ = std::fs::remove_dir_all(&root);
 }

@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -3532,9 +3532,9 @@ fn run_cli_raw(
     cwd: &Path,
     timeout: Duration,
 ) -> Result<(i32, String, String), String> {
-    let mut cmd = Command::new(bin);
-    cmd.args(argv)
-        .current_dir(cwd)
+    // Even with the owner's switch on, adapters never see the secrets or Discord state.
+    let mut cmd = crate::projects::guarded_command(bin, cwd, argv, false);
+    cmd.current_dir(cwd)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

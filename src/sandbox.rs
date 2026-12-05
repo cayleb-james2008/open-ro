@@ -699,7 +699,7 @@ fn run_lune_sandbox(
 
     let started = Instant::now();
     let run_args = [Path::new("run"), runtime_path.as_path(), input_path.as_path(), report_path.as_path()];
-    let mut child = projects::guarded_command(&bin, &scratch_dir, &run_args)
+    let mut child = projects::guarded_command(&bin, &scratch_dir, &run_args, true)
         .current_dir(&scratch_dir)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
