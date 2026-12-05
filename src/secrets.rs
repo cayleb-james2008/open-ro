@@ -11,6 +11,7 @@ pub const OPENCLOUD_KEY: &str = "opencloud_api_key";
 pub const GEMINI_KEY: &str = "gemini_api_key";
 pub const OPENAI_IMAGE_KEY: &str = "openai_image_api_key";
 pub const TRIPO_KEY: &str = "tripo_api_key";
+pub const DISCORD_BOT_KEY: &str = "discord_bot_token";
 
 #[derive(Clone, Debug)]
 pub struct SecretStore {
