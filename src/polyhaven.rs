@@ -3,7 +3,6 @@
 use serde_json::{json, Map, Value};
 use std::io::Read;
 use std::path::Path;
-use std::process::Command;
 use std::time::Duration;
 
 const POLYHAVEN_UA: &str = "OpenRO/1.53";
@@ -254,7 +253,7 @@ fn write_png_from_bytes(bytes: &[u8], out_png: &Path, grayscale: bool) -> Result
     std::fs::write(&tmp, bytes).map_err(|e| format!("write temp image: {e}"))?;
     let mode = if grayscale { "L" } else { "RGB" };
     let script = "import sys; from PIL import Image; im = Image.open(sys.argv[1]).convert(sys.argv[3]); im.save(sys.argv[2], 'PNG', optimize=True)";
-    let out = Command::new(&py)
+    let out = crate::spawn::host(&py)
         .args([
             "-c",
             script,
@@ -351,7 +350,7 @@ pub fn polyhaven_import(
             write_png_from_bytes(&bytes, &metal_out, true)?;
         } else {
             let py = crate::vfx_forge::find_python()?;
-            let _ = Command::new(&py)
+            let _ = crate::spawn::host(&py)
                 .args([
                     "-c",
                     "import sys; from PIL import Image; Image.new('L', (64, 64), 0).save(sys.argv[1], 'PNG')",

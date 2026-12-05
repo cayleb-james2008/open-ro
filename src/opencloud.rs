@@ -809,7 +809,7 @@ fn convert_wav_to_ogg(data_dir: &Path, abs: &Path, stem: &str) -> R<PreparedUplo
     let out_path = tmp.0.join(&out_name);
     let ffmpeg = crate::projects::find_tool("ffmpeg", "OPENRO_FFMPEG_BIN")
         .unwrap_or_else(|| PathBuf::from("ffmpeg"));
-    let out = std::process::Command::new(&ffmpeg)
+    let out = crate::spawn::host(&ffmpeg)
         .arg("-nostdin")
         .arg("-y")
         .arg("-v")
@@ -845,7 +845,7 @@ fn convert_obj_to_fbx(data_dir: &Path, abs: &Path, stem: &str) -> R<PreparedUplo
     let sibling_png = abs.with_extension("png");
     let blender = crate::projects::find_tool("blender", "OPENRO_BLENDER_BIN")
         .unwrap_or_else(|| PathBuf::from("blender"));
-    let mut cmd = std::process::Command::new(&blender);
+    let mut cmd = crate::spawn::host(&blender);
     cmd.args(["--background", "--python-expr", BLENDER_OBJ_TO_FBX_PY])
         .env("OPENRO_OBJ_IN", abs)
         .env("OPENRO_FBX_OUT", &out_path)
@@ -5761,7 +5761,7 @@ mod tests {
 
         let assert_stylua_clean = |root: &Path| {
             if let Some(stylua) = crate::projects::find_tool("stylua", "OPENRO_STYLUA") {
-                let out = std::process::Command::new(&stylua)
+                let out = crate::spawn::host(&stylua)
                     .current_dir(root)
                     .args(["--check", "--", "src/shared/AssetIds.luau"])
                     .output()
@@ -5948,7 +5948,7 @@ mod tests {
         assert!(ptxt.contains("[\"prod_gems\"] = 5001"), "got:\n{ptxt}");
         assert!(!ptxt.contains("unsynced"));
         if let Some(stylua) = crate::projects::find_tool("stylua", "OPENRO_STYLUA") {
-            let out = std::process::Command::new(&stylua)
+            let out = crate::spawn::host(&stylua)
                 .current_dir(&base)
                 .args(["--check", "--", "src/shared/ProductIds.luau"])
                 .output()

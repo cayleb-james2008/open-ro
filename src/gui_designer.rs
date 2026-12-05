@@ -12,7 +12,7 @@ use std::fmt::Write as _;
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub const UI_DIR_REL: &str = "ui";
@@ -2731,7 +2731,7 @@ fn run_stylua_stdin(
     source: &str,
     check_only: bool,
 ) -> Result<(bool, String, String), String> {
-    let mut cmd = Command::new(stylua_bin);
+    let mut cmd = crate::spawn::host(stylua_bin);
     if let Some(dir) = project_dir {
         let cfg = dir.join("stylua.toml");
         if cfg.is_file() {

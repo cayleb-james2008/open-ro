@@ -21,7 +21,7 @@ use std::collections::{HashMap, VecDeque};
 use std::io::Read;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -389,7 +389,7 @@ pub fn detect_linux_running_studio_display() -> (bool, Option<String>) {
 
 #[cfg(target_os = "macos")]
 fn detect_macos_studio_running() -> bool {
-    Command::new("pgrep")
+    crate::spawn::host("pgrep")
         .args(["-x", "RobloxStudio"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -401,7 +401,7 @@ fn detect_macos_studio_running() -> bool {
 
 #[cfg(windows)]
 fn detect_windows_studio_running() -> bool {
-    Command::new("tasklist")
+    crate::spawn::host("tasklist")
         .args(["/FI", "IMAGENAME eq RobloxStudioBeta.exe", "/NH"])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
@@ -1177,7 +1177,7 @@ pub fn spawn_x11grab_pump(
     {
         let args = build_x11grab_ffmpeg_args(&valid_display, w, h);
         let spawn_ffmpeg = move || -> Result<(Child, std::process::ChildStdout), String> {
-            let mut child = Command::new("ffmpeg")
+            let mut child = crate::spawn::host("ffmpeg")
                 .args(&args)
                 .stdin(Stdio::null())
                 .stdout(Stdio::piped())
@@ -1320,7 +1320,7 @@ h = x11.XDisplayHeight(dpy, scr)
 x11.XCloseDisplay(dpy)
 print(f"{w} {h}")
 "#;
-    let out = Command::new("python3")
+    let out = crate::spawn::host("python3")
         .args(["-c", script, &valid])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
@@ -1753,7 +1753,7 @@ elif action in ("wheel", "scroll"):
 x11.XFlush(dpy)
 x11.XCloseDisplay(dpy)
 "#;
-    let out = Command::new("python3")
+    let out = crate::spawn::host("python3")
         .args([
             "-c",
             script,
@@ -1908,7 +1908,7 @@ elif key:
 x11.XFlush(dpy)
 x11.XCloseDisplay(dpy)
 "#;
-    let out = Command::new("python3")
+    let out = crate::spawn::host("python3")
         .args([
             "-c",
             script,
@@ -2127,7 +2127,7 @@ pub fn launch_or_attach_live(
             // v1.39.0: agent-driven Studio is MUTED BY DEFAULT. Sound is only
             // restored by an explicit owner playtest via /api/studio/audio-mode.
             let _audio = crate::studio_audio::apply_mode(crate::studio_audio::AudioMode::Muted, &[]);
-            let mut cmd = Command::new("flatpak");
+            let mut cmd = crate::spawn::host("flatpak");
             crate::studio_confinement::detach_process_group(&mut cmd);
             let mut fargs = vec![
                 "run".to_string(),
@@ -2379,7 +2379,7 @@ pub fn launch_embedded_studio_with_hub(
         if config.launch_studio_process && (!is_vinegar_flatpak_running() || fresh) {
             // v1.39.0: mute by default for every agent-driven Studio launch.
             let _audio = crate::studio_audio::apply_mode(crate::studio_audio::AudioMode::Muted, &[]);
-            let mut cmd = Command::new("flatpak");
+            let mut cmd = crate::spawn::host("flatpak");
             crate::studio_confinement::detach_process_group(&mut cmd);
             let mut fargs = vec![
                 "run".to_string(),
@@ -2513,7 +2513,7 @@ pub fn launch_embedded_studio_with_hub(
 
         if config.launch_studio_process {
             if let Some(studio_exe) = paths.studio_exe.as_ref() {
-                let mut cmd = Command::new(studio_exe);
+                let mut cmd = crate::spawn::host(studio_exe);
                 if let Some(pf) = config.place_file.as_ref() {
                     cmd.args(["-task", "EditFile", "-localPlaceFile"]).arg(pf);
                 }
@@ -2577,7 +2577,7 @@ pub fn stop_embedded_studio(manager: &mut StudioEmbedManager) -> StudioEmbedStat
         if find_on_path("flatpak").is_some() {
             // `flatpak run` spawns a bubblewrap sandbox that can outlive the wrapper PID;
             // only kill the Vinegar sandbox we launched (never touching Sober or host apps).
-            let _ = Command::new("flatpak")
+            let _ = crate::spawn::host("flatpak")
                 .args(["kill", "org.vinegarhq.Vinegar"])
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
@@ -3007,7 +3007,7 @@ pub fn transfer_to_embedded_studio(
         if !x11_socket_exists(&display) {
             cleanup_stale_x11_lock(&display);
             let screen_spec = xvfb_screen_spec(opts.width, opts.height, DEFAULT_EMBED_DEPTH)?;
-            let mut xvfb_cmd = Command::new("Xvfb");
+            let mut xvfb_cmd = crate::spawn::host("Xvfb");
             crate::studio_confinement::apply_studio_spawn_env(&mut xvfb_cmd, &display);
             crate::studio_confinement::detach_process_group(&mut xvfb_cmd);
             let child = xvfb_cmd
@@ -3048,7 +3048,7 @@ pub fn transfer_to_embedded_studio(
         // Mute-by-default: establish the null sink and mute Studio streams
         // before the Flatpak child can inherit the owner's audio surface.
         let _audio = crate::studio_audio::apply_mode(TRANSFER_AUDIO_MODE, &[]);
-        let mut cmd = Command::new("flatpak");
+        let mut cmd = crate::spawn::host("flatpak");
         crate::studio_confinement::detach_process_group(&mut cmd);
         cmd.args(&args)
             .env_remove("WAYLAND_DISPLAY")
@@ -3227,7 +3227,7 @@ fn stop_vinegar_gracefully() {
             };
             let cmd_text = String::from_utf8_lossy(&cmd_bytes);
             if cmd_text.contains("RobloxStudioBeta.exe") && !cmd_text.contains("msedgewebview2.exe") {
-                let _ = Command::new("kill")
+                let _ = crate::spawn::host("kill")
                     .args(["-TERM", &pid_str])
                     .stdin(Stdio::null())
                     .stdout(Stdio::null())
@@ -3243,7 +3243,7 @@ fn stop_vinegar_gracefully() {
         std::thread::sleep(Duration::from_millis(200));
     }
     if is_vinegar_flatpak_running() || detect_linux_running_studio_display().0 {
-        let _ = Command::new("flatpak")
+        let _ = crate::spawn::host("flatpak")
             .args(["kill", "org.vinegarhq.Vinegar"])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -3369,7 +3369,7 @@ pub fn open_place_in_studio_inner(
                     "message": msg,
                 }));
             }
-            let mut cmd = Command::new(trimmed);
+            let mut cmd = crate::spawn::host(trimmed);
             #[cfg(unix)]
             crate::studio_confinement::apply_studio_spawn_env(&mut cmd, display_override.unwrap_or(DEFAULT_EMBED_DISPLAY));
             let child = cmd
@@ -3473,7 +3473,7 @@ pub fn open_place_in_studio_inner(
         }
 
         let _audio = crate::studio_audio::apply_mode(TRANSFER_AUDIO_MODE, &[]);
-        let mut cmd = Command::new("flatpak");
+        let mut cmd = crate::spawn::host("flatpak");
         crate::studio_confinement::detach_process_group(&mut cmd);
         cmd.args(&args)
             .env("DISPLAY", &display)
@@ -3560,7 +3560,7 @@ pub fn open_place_in_studio_inner(
                 "message": msg,
             }));
         }
-        let child = Command::new("open")
+        let child = crate::spawn::host("open")
             .args(&args)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -3644,7 +3644,7 @@ pub fn open_place_in_studio_inner(
                 "message": msg,
             }));
         }
-        let mut cmd = Command::new(&exe);
+        let mut cmd = crate::spawn::host(&exe);
         #[cfg(unix)]
         crate::studio_confinement::apply_studio_spawn_env(&mut cmd, &display_override);
         let child = cmd
@@ -4171,7 +4171,7 @@ fn is_wayland_desktop_display(display: &str) -> bool {
 
 #[cfg(unix)]
 fn is_vinegar_flatpak_running() -> bool {
-    let Ok(ps) = Command::new("flatpak")
+    let Ok(ps) = crate::spawn::host("flatpak")
         .args(["ps", "--columns=instance,application"])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
@@ -4203,7 +4203,7 @@ fn find_on_path(bin: &str) -> Option<PathBuf> {
 
 #[cfg(unix)]
 fn current_unix_uid() -> Option<String> {
-    let out = Command::new("id")
+    let out = crate::spawn::host("id")
         .arg("-u")
         .stdin(Stdio::null())
         .stderr(Stdio::null())
@@ -4479,7 +4479,7 @@ pub fn stamp_device_png_provenance(bytes: &[u8]) -> Result<Vec<u8>, String> {
 /// Nothing in OpenRO resizes a display with RandR any more; see the v1.53.0
 /// viewport section below.
 fn xrandr_current_geometry(display: &str) -> Result<(u32, u32), String> {
-    let probed = Command::new("xrandr")
+    let probed = crate::spawn::host("xrandr")
         .args(["-display", display, "--current"])
         .stdin(Stdio::null())
         .output()
@@ -4672,7 +4672,7 @@ finally:
 
 #[cfg(unix)]
 fn run_viewport_x11(mode: &str, display: &str, extra: &[String]) -> Result<String, String> {
-    let out = Command::new("python3")
+    let out = crate::spawn::host("python3")
         .arg("-c")
         .arg(VIEWPORT_X11_PY)
         .arg(mode)
@@ -5161,7 +5161,7 @@ fn spawn_managed_xvfb(
         manager.state.xvfb_pid = Some(pid);
     } else {
         let screen_spec = xvfb_screen_spec(width, height, depth)?;
-        let mut xvfb_cmd = Command::new("Xvfb");
+        let mut xvfb_cmd = crate::spawn::host("Xvfb");
         crate::studio_confinement::apply_studio_spawn_env(&mut xvfb_cmd, display);
         crate::studio_confinement::detach_process_group(&mut xvfb_cmd);
         let child = xvfb_cmd
@@ -5346,7 +5346,7 @@ pub fn convert_capture_to_png_at(bytes: &[u8], target_w: u32, target_h: u32) -> 
     }
     let input_fmt = "mjpeg";
     let scale = format!("scale={target_w}:{target_h}:flags=lanczos");
-    let mut child = Command::new("ffmpeg")
+    let mut child = crate::spawn::host("ffmpeg")
         .args(["-nostdin", "-loglevel", "error", "-f", input_fmt, "-i", "pipe:0",
                "-vf", &scale, "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1"])
         .stdin(Stdio::piped())
@@ -5615,7 +5615,7 @@ fn prune_cua_frames(cua_dir: &Path) {
 }
 
 fn convert_jpeg_to_png(jpeg_bytes: &[u8]) -> Result<Vec<u8>, String> {
-    if let Ok(mut child) = Command::new("ffmpeg")
+    if let Ok(mut child) = crate::spawn::host("ffmpeg")
         .args([
             "-nostdin",
             "-loglevel",
@@ -5646,7 +5646,7 @@ fn convert_jpeg_to_png(jpeg_bytes: &[u8]) -> Result<Vec<u8>, String> {
             }
         }
     }
-    let mut py = Command::new("python3")
+    let mut py = crate::spawn::host("python3")
         .args([
             "-c",
             "import sys,io; from PIL import Image; im=Image.open(io.BytesIO(sys.stdin.buffer.read())); buf=io.BytesIO(); im.save(buf, format='PNG'); sys.stdout.buffer.write(buf.getvalue())",
@@ -5680,7 +5680,7 @@ fn capture_x11_single_png(display: &str, resolution: [u32; 2]) -> Result<Vec<u8>
         resolution[0].clamp(320, 3840),
         resolution[1].clamp(200, 2160)
     );
-    let out = Command::new("ffmpeg")
+    let out = crate::spawn::host("ffmpeg")
         .args([
             "-nostdin",
             "-loglevel",
@@ -6735,7 +6735,7 @@ mod v145_tests {
         assert!(joined.contains("-threads 1"), "{joined}");
         assert!(joined.contains("-q:v 7"), "{joined}");
 
-        let child = Command::new("sh")
+        let child = crate::spawn::host("sh")
             .args(["-c", "sleep 30"])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -6761,7 +6761,7 @@ mod v145_tests {
 
     #[cfg(unix)]
     unsafe fn libc_kill_if_alive(pid: u32) {
-        let _ = Command::new("kill")
+        let _ = crate::spawn::host("kill")
             .args(["-TERM", &pid.to_string()])
             .status();
     }

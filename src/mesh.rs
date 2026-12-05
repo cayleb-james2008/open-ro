@@ -13,7 +13,7 @@
 use serde_json::{json, Map, Value};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -2954,7 +2954,7 @@ pub fn build_map_kit(
     if let Ok(()) = std::fs::create_dir_all(&floor_dir) {
         let floor_abs = floor_dir.join(floor_name);
         if let Some(py) = find_python() {
-            let out = Command::new(&py)
+            let out = crate::spawn::host(&py)
                 .arg("-c")
                 .arg(floor_py)
                 .arg(&floor_abs)
@@ -3450,7 +3450,7 @@ pub fn blender_session_export(
 
 fn find_python() -> Option<String> {
     for cand in ["python3", "python"] {
-        if Command::new(cand)
+        if crate::spawn::host(cand)
             .arg("-c")
             .arg("from PIL import Image")
             .output()

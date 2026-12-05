@@ -111,7 +111,7 @@ pub fn safe_join(root: &Path, rel: &str) -> Result<PathBuf, String> {
     if !canon.starts_with(&root_canon) {
         return Err(format!("path '{rel}' must stay inside the project folder"));
     }
-    if crate::secrets::is_protected(&joined) {
+    if crate::secrets::is_off_limits(&joined) {
         return Err(format!("'{rel}': {}", crate::secrets::PROTECTED_MSG));
     }
     Ok(joined)
@@ -2072,7 +2072,7 @@ fn run_git(dir: &Path, args: &[&str]) -> Result<(bool, String, String), String> 
     // `safe.bareRepository=explicit`: a script can plant HEAD/objects/refs/config at the
     // root of a project that has no `.git`; git must not take the project folder itself
     // for a bare repository and run the programs named in that config.
-    let mut child = std::process::Command::new("git")
+    let mut child = crate::spawn::host("git")
         .arg("-C")
         .arg(dir)
         .args([
@@ -2305,7 +2305,7 @@ pub fn git_commit(dir: &Path, files: &[String], message: &str) -> Result<Option<
             continue;
         }
         // A folder pathspec can expand into the secrets or Discord state: skip those.
-        if crate::secrets::is_protected(&dir.join(&rel)) {
+        if crate::secrets::is_off_limits(&dir.join(&rel)) {
             continue;
         }
         let full = safe_join(dir, &rel)?;
@@ -2407,7 +2407,7 @@ pub fn git_revert(dir: &Path, commit: &str) -> Result<String, String> {
     if touched.is_empty() {
         return Err(format!("commit '{c}' has no files to revert"));
     }
-    if let Some(p) = touched.iter().find(|p| crate::secrets::is_protected(&root.join(p))) {
+    if let Some(p) = touched.iter().find(|p| crate::secrets::is_off_limits(&root.join(p))) {
         return Err(format!("commit '{c}' touches '{p}': {}", crate::secrets::PROTECTED_MSG));
     }
     if !prefix.is_empty() {
@@ -2477,7 +2477,7 @@ fn bubblewrap() -> Option<&'static Path> {
                 return None;
             }
             let bin = find_tool("bwrap", "")?;
-            let ok = std::process::Command::new(&bin)
+            let ok = crate::spawn::host(&bin)
                 .args(["--dev-bind", "/", "/", "--unshare-pid", "--unshare-net", "--proc", "/proc", "--die-with-parent", "true"])
                 .stdin(std::process::Stdio::null())
                 .stdout(std::process::Stdio::null())
@@ -2531,12 +2531,14 @@ pub(crate) fn guarded_script_command<A: AsRef<std::ffi::OsStr>>(
             let abs = std::fs::canonicalize(cwd).unwrap_or_else(|_| std::path::absolute(cwd).unwrap_or_else(|_| cwd.to_path_buf()));
             sb.push("--chdir".into());
             sb.push(abs.into_os_string());
-            let mut cmd = std::process::Command::new(bwrap);
-            cmd.args(sb).arg("--").arg(bin).args(args);
+            let mut cmd = crate::spawn::host(bwrap);
+            cmd.args(sb).arg("--").arg(bin);
+            harden_inner(&mut cmd, bin);
+            cmd.args(args);
             Ok(cmd)
         }
         None => {
-            let mut cmd = std::process::Command::new(bin);
+            let mut cmd = crate::spawn::host(bin);
             cmd.args(args);
             Ok(cmd)
         }
@@ -2555,16 +2557,29 @@ fn guarded_command_with<A: AsRef<std::ffi::OsStr>>(bin: &Path, dir: &Path, args:
     let protected = crate::secrets::protected_dirs();
     match bubblewrap().filter(|_| !protected.is_empty()) {
         Some(bwrap) => {
-            let mut cmd = std::process::Command::new(bwrap);
+            let mut cmd = crate::spawn::host(bwrap);
             cmd.args(sandbox_args(bin, dir, offline, own_pids, &protected, &crate::secrets::data_dirs()));
-            cmd.arg("--").arg(bin).args(args);
-            cmd
-        }
-        None => {
-            let mut cmd = std::process::Command::new(bin);
+            cmd.arg("--").arg(bin);
+            harden_inner(&mut cmd, bin);
             cmd.args(args);
             cmd
         }
+        None => {
+            let mut cmd = crate::spawn::host(bin);
+            cmd.args(args);
+            cmd
+        }
+    }
+}
+
+/// The hardening `spawn::host` gives a program, for the one bubblewrap starts inside
+/// the sandbox (the outer command is bwrap itself).
+fn harden_inner(cmd: &mut std::process::Command, bin: &Path) {
+    if crate::spawn::is_python(bin.as_os_str()) {
+        cmd.env("PYTHONSAFEPATH", "1");
+    }
+    if crate::spawn::is_blender(bin.as_os_str()) {
+        cmd.arg("--disable-autoexec");
     }
 }
 

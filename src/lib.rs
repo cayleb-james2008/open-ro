@@ -50,6 +50,7 @@ pub mod scene_graph;
 pub mod secrets;
 pub mod server;
 pub mod skills;
+pub mod spawn;
 pub mod snapshots;
 pub mod sober_runner;
 pub mod spatial_audit;

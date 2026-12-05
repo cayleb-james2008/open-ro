@@ -39,7 +39,11 @@ pub struct RuntimeConfig {
     pub provider: Option<String>,
     pub base_url: Option<String>,
     pub model_id: Option<String>,
+    /// The model key. Kept in the protected secrets folder (not `config.json`, which the
+    /// programs OpenRO starts can read), together with the address it was saved for.
     pub api_key: Option<String>,
+    /// [`url_origin`] of the address `api_key` belongs to. The key is used only there.
+    pub api_key_origin: Option<String>,
     pub mcp_command: Option<String>,
     /// `"auto"` | `"local_place"` | `"studio_mcp"`
     pub workspace_mode: Option<String>,
@@ -74,11 +78,14 @@ impl RuntimeConfig {
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty())
         };
+        let base_url = str_opt("base_url");
+        let (api_key, api_key_origin) = load_model_key(dir, &v, base_url.as_deref());
         RuntimeConfig {
             provider: str_opt("provider"),
-            base_url: str_opt("base_url"),
+            base_url,
             model_id: str_opt("model_id"),
-            api_key: str_opt("api_key"),
+            api_key,
+            api_key_origin,
             mcp_command: str_opt("mcp_command"),
             workspace_mode: str_opt("workspace_mode"),
             studio_audio_mode: str_opt("studio_audio_mode"),
@@ -99,7 +106,6 @@ impl RuntimeConfig {
             "provider": self.provider,
             "base_url": self.base_url,
             "model_id": self.model_id,
-            "api_key": self.api_key,
             "mcp_command": self.mcp_command,
             "workspace_mode": self.workspace_mode,
             "studio_audio_mode": self.studio_audio_mode,
@@ -119,13 +125,119 @@ impl RuntimeConfig {
             let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
         }
         std::fs::rename(&tmp, &path).map_err(|e| format!("commit config: {e}"))?;
+        let store = crate::secrets::SecretStore::for_data_dir(dir);
+        match (&self.api_key, &self.api_key_origin) {
+            (Some(k), Some(o)) => {
+                store.set(crate::secrets::MODEL_KEY, k)?;
+                store.set(crate::secrets::MODEL_KEY_ORIGIN, o)?;
+            }
+            _ => {
+                store.clear(crate::secrets::MODEL_KEY)?;
+                store.clear(crate::secrets::MODEL_KEY_ORIGIN)?;
+            }
+        }
         Ok(())
+    }
+
+    /// The saved model key, if it belongs to `base_url`.
+    pub fn model_key_for(&self, base_url: &str) -> Option<String> {
+        let origin = url_origin(base_url)?;
+        (self.api_key_origin.as_deref() == Some(origin.as_str())).then(|| self.api_key.clone()).flatten()
+    }
+}
+
+/// `scheme://host:port`, lower-cased, with the default port filled in: the unit a key is
+/// bound to. `None` for anything that is not an http(s) URL.
+pub fn url_origin(url: &str) -> Option<String> {
+    let url = url.trim();
+    let (scheme, rest) = url.split_once("://")?;
+    let scheme = scheme.to_ascii_lowercase();
+    let default_port = match scheme.as_str() {
+        "http" => 80,
+        "https" => 443,
+        _ => return None,
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    // Credentials in the URL are not part of where the request goes.
+    let host_port = authority.rsplit('@').next().unwrap_or("").to_ascii_lowercase();
+    if host_port.is_empty() {
+        return None;
+    }
+    let (host, port) = if let Some(end) = host_port.strip_prefix('[').and_then(|h| h.find(']')) {
+        let host = &host_port[..end + 2];
+        let port = host_port[end + 2..].strip_prefix(':').map(str::to_string);
+        (host.to_string(), port)
+    } else {
+        match host_port.rsplit_once(':') {
+            Some((h, p)) => (h.to_string(), Some(p.to_string())),
+            None => (host_port.clone(), None),
+        }
+    };
+    let port: u16 = match port {
+        Some(p) => p.parse().ok()?,
+        None => default_port,
+    };
+    Some(format!("{scheme}://{host}:{port}"))
+}
+
+/// The model key and its address from the secrets folder. A key still in an older
+/// `config.json` moves there once, bound to the address saved beside it. A key whose
+/// address is not `base_url` (say `config.json` was edited to point elsewhere) is not
+/// returned.
+fn load_model_key(dir: &Path, json: &Value, base_url: Option<&str>) -> (Option<String>, Option<String>) {
+    let store = crate::secrets::SecretStore::for_data_dir(dir);
+    let effective = base_url.unwrap_or(crate::model::DEFAULT_BASE_URL);
+    let legacy = json.get("api_key").and_then(Value::as_str).map(str::trim).filter(|k| !k.is_empty());
+    if let Some(k) = legacy {
+        if store.get(crate::secrets::MODEL_KEY).is_none() {
+            if let Some(origin) = url_origin(effective) {
+                if store.set(crate::secrets::MODEL_KEY, k).is_ok() && store.set(crate::secrets::MODEL_KEY_ORIGIN, &origin).is_ok() {
+                    remove_legacy_key(dir, json);
+                }
+            }
+        } else {
+            remove_legacy_key(dir, json);
+        }
+    }
+    let key = store.get(crate::secrets::MODEL_KEY);
+    let origin = store.get(crate::secrets::MODEL_KEY_ORIGIN);
+    match (key, origin) {
+        (Some(k), Some(o)) if url_origin(effective).as_deref() == Some(o.as_str()) => (Some(k), Some(o)),
+        (Some(_), Some(o)) => {
+            eprintln!("openro: the saved model key belongs to {o}, not the model address in config.json, so it is not used");
+            (None, None)
+        }
+        _ => (None, None),
+    }
+}
+
+fn remove_legacy_key(dir: &Path, json: &Value) {
+    let mut v = json.clone();
+    if let Some(obj) = v.as_object_mut() {
+        obj.remove("api_key");
+    }
+    if let Ok(body) = serde_json::to_string_pretty(&v) {
+        let tmp = dir.join("config.json.tmp");
+        if std::fs::write(&tmp, body).is_ok() {
+            let _ = std::fs::rename(&tmp, dir.join("config.json"));
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn origins_compare_where_a_request_goes() {
+        assert_eq!(url_origin("https://API.example.com/v1").as_deref(), Some("https://api.example.com:443"));
+        assert_eq!(url_origin("https://api.example.com:443/x"), url_origin("https://api.example.com"));
+        assert_ne!(url_origin("https://api.example.com"), url_origin("http://api.example.com"));
+        assert_ne!(url_origin("https://api.example.com"), url_origin("https://api.example.com.evil.test"));
+        assert_eq!(url_origin("https://user@evil.test/v1").as_deref(), Some("https://evil.test:443"));
+        assert_eq!(url_origin("http://[::1]:8080/v1").as_deref(), Some("http://[::1]:8080"));
+        assert_eq!(url_origin("agy://antigravity"), None);
+    }
 
     #[test]
     fn scratch_root_is_never_tmp() {

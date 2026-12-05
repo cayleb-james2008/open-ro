@@ -59,7 +59,7 @@ pub(crate) fn find_python() -> Result<PathBuf, String> {
         }
     }
     for cand in ["python3", "python"] {
-        if let Ok(out) = Command::new(cand).arg("--version").output() {
+        if let Ok(out) = crate::spawn::host(cand).arg("--version").output() {
             if out.status.success() {
                 return Ok(PathBuf::from(cand));
             }
@@ -95,7 +95,7 @@ fn preset_base_material(preset: &str) -> &'static str {
 /// with the current folder taken off `sys.path`: a `numpy.py` or `PIL/` that an agent
 /// or a script put in the project must not be imported outside the sandbox.
 pub(crate) fn safe_python(py: &Path, source: &str) -> Command {
-    let mut cmd = Command::new(py);
+    let mut cmd = crate::spawn::host(py);
     cmd.env("PYTHONSAFEPATH", "1")
         .arg("-c")
         .arg(format!("{SAFE_SYS_PATH_PY}{source}"));

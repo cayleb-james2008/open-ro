@@ -657,7 +657,7 @@ fn fetch_candidates_via_browser(
     custom_bin: Option<String>,
 ) -> R<Vec<RawCandidate>> {
     let cmd = if let Some(bin) = custom_bin {
-        let mut c = Command::new(bin);
+        let mut c = crate::spawn::host(bin);
         c.arg(query)
             .arg(max_n.to_string())
             .arg(cand_dir.to_string_lossy().as_ref());
@@ -676,7 +676,7 @@ fn fetch_candidates_via_browser(
                 ),
             );
         }
-        let mut c = Command::new(py);
+        let mut c = crate::spawn::host(py);
         c.arg("-c")
             .arg(PY_REFERENCE_SEARCH)
             .arg(query)

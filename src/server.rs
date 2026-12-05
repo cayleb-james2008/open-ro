@@ -6185,13 +6185,24 @@ fn apply_config(shared: &Shared, body: &Value) -> Result<Value, String> {
         .get("clear_api_key")
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
+    // The key belongs to the address it was typed for. Moving the model to another
+    // address without typing a key for it drops the saved key instead of sending it
+    // there: this route is open to every program on this computer.
+    let new_origin = crate::config::url_origin(&base_url);
     if clear_key {
         cfg.api_key = None;
+        cfg.api_key_origin = None;
     } else if let Some(raw_key) = body.get("api_key").and_then(|v| v.as_str()) {
         let k = raw_key.trim();
         if !k.is_empty() {
             cfg.api_key = Some(k.to_string());
+            cfg.api_key_origin = new_origin.clone();
         }
+    }
+    let api_key_dropped = cfg.api_key.is_some() && cfg.api_key_origin != new_origin;
+    if api_key_dropped || cfg.api_key.is_none() {
+        cfg.api_key = None;
+        cfg.api_key_origin = None;
     }
 
     if let Some(mcp) = body.get("mcp_command").and_then(|v| v.as_str()) {
@@ -6429,7 +6440,11 @@ fn apply_config(shared: &Shared, body: &Value) -> Result<Value, String> {
         *shared.status_cache.lock().unwrap() = extract_status_from_agent(guard.as_mut());
     }
 
-    Ok(config_snapshot(shared))
+    let mut snap = config_snapshot(shared);
+    if api_key_dropped {
+        snap["api_key_dropped"] = json!(true);
+    }
+    Ok(snap)
 }
 
 fn migrate_config_secrets(data_dir: &std::path::Path, cfg: &mut RuntimeConfig) {
@@ -8715,6 +8730,12 @@ fn try_route_project_blender(
             }
         }
     };
+    if let Some(p) = body.get("binary_path").and_then(Value::as_str) {
+        if !crate::spawn::requested_program_allowed(p, crate::library::BLENDER_ENV) {
+            respond_err(stream, "403 Forbidden", &crate::spawn::requested_program_refused("Blender program", crate::library::BLENDER_ENV));
+            return true;
+        }
+    }
     let Some(proj_dir) = resolve_project_dir(shared, id) else {
         respond_err(stream, "404 Not Found", &format!("unknown project '{id}'"));
         return true;
@@ -10731,6 +10752,12 @@ fn handle_library_configure(stream: &mut TcpStream, shared: &Shared, req: &Reque
             return;
         }
     };
+    if let Some(p) = body.get("binary_path").and_then(Value::as_str) {
+        if !crate::spawn::requested_program_allowed(p, crate::library::BLENDER_ENV) {
+            respond_err(stream, "403 Forbidden", &crate::spawn::requested_program_refused("Blender program", crate::library::BLENDER_ENV));
+            return;
+        }
+    }
     let id = body.get("id").and_then(|v| v.as_str()).unwrap_or("");
     let res = shared.library.lock().unwrap().configure(id, &body);
     match res {
@@ -11453,6 +11480,12 @@ fn handle_tools_blender_generate(stream: &mut TcpStream, shared: &Shared, req: &
             }
         }
     };
+    if let Some(p) = body.get("binary_path").and_then(Value::as_str) {
+        if !crate::spawn::requested_program_allowed(p, crate::library::BLENDER_ENV) {
+            respond_err(stream, "403 Forbidden", &crate::spawn::requested_program_refused("Blender program", crate::library::BLENDER_ENV));
+            return;
+        }
+    }
     let blender_override = body
         .get("binary_path")
         .and_then(|v| v.as_str())

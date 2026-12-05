@@ -1683,7 +1683,7 @@ fn run_blender_studio_ui_icons(
         .unwrap_or(512)
         .clamp(128, 1024);
 
-    let out = std::process::Command::new(&blender)
+    let out = crate::spawn::host(&blender)
         .arg("--background")
         .arg("--python")
         .arg(&script)

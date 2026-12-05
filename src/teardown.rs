@@ -2063,7 +2063,7 @@ pub fn teardown_play_live(project_dir: &Path, body: &Value) -> Result<Value, Oc>
                     crate::studio_confinement::spawn_xvfb(&display, "1280x720x24")
                         .map_err(|e| err(503, format!("cannot contain the live player capture: {e}")))?,
                 );
-                let mut child = std::process::Command::new(&flatpak)
+                let mut child = crate::spawn::host(&flatpak)
                     .args([
                         "run",
                         "org.vinegarhq.Sober",

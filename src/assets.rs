@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -1370,11 +1370,11 @@ fn run_chatgpt_cli(
 
     let mut cmd = if let Some(bin) = custom_bin {
         if let Some(py) = custom_py {
-            let mut c = Command::new(py);
+            let mut c = crate::spawn::host(py);
             c.arg(bin);
             c
         } else {
-            Command::new(bin)
+            crate::spawn::host(bin)
         }
     } else {
         let driver = crate::tool_adapters::resolve_chatgpt_imagegen_bin().ok_or_else(|| {
@@ -1404,7 +1404,7 @@ fn run_chatgpt_cli(
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "http://127.0.0.1:9222".to_string());
         let _ = crate::creator_hub::ensure_loopback_cdp_browser(&cdp_url);
-        let mut c = Command::new(py);
+        let mut c = crate::spawn::host(py);
         c.arg(driver);
         c
     };
@@ -2134,13 +2134,13 @@ fn art_generate_gemini(
         .map(String::from)
         .or_else(|| std::env::var("OPENRO_GEMINI_IMAGE_MODEL").ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()))
         .unwrap_or_else(|| DEFAULT_GEMINI_IMAGE_MODEL.to_string());
-    let base = body
-        .get("base_url")
-        .and_then(Value::as_str)
-        .map(str::trim)
+    // The address comes from the owner's environment only, never from the request: the
+    // agent's `art_generate` tool passes its arguments straight through, and a
+    // `base_url` there would send the saved key wherever the agent chose.
+    let base = std::env::var("OPENRO_GEMINI_IMAGE_BASE")
+        .ok()
+        .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-        .map(String::from)
-        .or_else(|| std::env::var("OPENRO_GEMINI_IMAGE_BASE").ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()))
         .unwrap_or_else(|| "https://generativelanguage.googleapis.com".to_string());
 
     let mut parts: Vec<Value> = Vec::with_capacity(refs.len() + 1);
@@ -2340,13 +2340,13 @@ fn art_generate_openai(
         .filter(|m| !m.is_empty())
         .unwrap_or(DEFAULT_OPENAI_IMAGE_MODEL);
     let size = body.get("size").and_then(Value::as_str).unwrap_or("1024x1536");
-    let base = body
-        .get("base_url")
-        .and_then(Value::as_str)
-        .map(str::trim)
+    // The address comes from the owner's environment only, never from the request: the
+    // agent's `art_generate` tool passes its arguments straight through, and a
+    // `base_url` there would send the saved key wherever the agent chose.
+    let base = std::env::var("OPENRO_OPENAI_IMAGE_BASE")
+        .ok()
+        .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-        .map(String::from)
-        .or_else(|| std::env::var("OPENRO_OPENAI_IMAGE_BASE").ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()))
         .unwrap_or_else(|| "https://api.openai.com/v1".to_string());
 
     let want_transparent = body

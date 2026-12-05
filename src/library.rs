@@ -28,7 +28,7 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Instant;
 
 /// Canonical Blender 3D prop presets supported by `POST /api/tools/blender/generate`.
@@ -157,11 +157,21 @@ pub fn find_windows_blender_exe(program_files: &Path) -> Option<PathBuf> {
     found.into_iter().next().map(|(_, p)| p)
 }
 
+/// The owner's own Blender path, set in the environment before OpenRO starts.
+pub const BLENDER_ENV: &str = "OPENRO_BLENDER_BIN";
+
 /// Passively detect a local Blender executable and read its version string.
 pub fn detect_blender(override_path: Option<&str>) -> BlenderDetection {
     let mut candidates: Vec<PathBuf> = Vec::new();
+    // An override comes from a request or library.json, which other programs on this
+    // computer can write: it is run (with `--version`, then real work) only when the
+    // owner allows it. Otherwise detection carries on as if none was given.
     if let Some(ov) = override_path.map(str::trim).filter(|s| !s.is_empty()) {
-        candidates.push(PathBuf::from(ov));
+        if crate::spawn::requested_program_allowed(ov, BLENDER_ENV) {
+            candidates.push(PathBuf::from(ov));
+        } else {
+            eprintln!("openro: ignoring Blender path {ov}: {}", crate::spawn::requested_program_refused("Blender program", BLENDER_ENV));
+        }
     }
 
     #[cfg(unix)]
@@ -193,7 +203,7 @@ pub fn detect_blender(override_path: Option<&str>) -> BlenderDetection {
         if !candidate.is_file() {
             continue;
         }
-        let version = Command::new(&candidate)
+        let version = crate::spawn::host(&candidate)
             .arg("--version")
             .stdin(Stdio::null())
             .stderr(Stdio::null())
@@ -984,7 +994,7 @@ fn run_headless_blender_obj(
     std::fs::write(&script_path, BLENDER_GEN_SCRIPT)
         .map_err(|e| format!("write blender script: {e}"))?;
 
-    let status = Command::new(blender_exe)
+    let status = crate::spawn::host(blender_exe)
         .args([
             "--background",
             "--factory-startup",

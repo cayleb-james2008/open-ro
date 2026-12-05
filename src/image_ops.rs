@@ -10,7 +10,7 @@ use crate::assets::{append_art_log, sanitize_art_slug};
 use crate::opencloud::{now_iso, safe_rel, Oc};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 pub const DEFAULT_MAX_PNG_BYTES: u64 = 5 * 1024 * 1024;
@@ -69,7 +69,7 @@ fn run_python_json(script: &str, payload: &Value, cwd: &Path, timeout_s: u64) ->
         crate::projects::guarded_script_command(&py, &sandbox_dir, cwd, &[std::ffi::OsStr::new("-c"), std::ffi::OsStr::new(&source)], true)
             .map_err(|msg| Oc { status: 403, msg })?
     } else {
-        let mut c = Command::new(&py);
+        let mut c = crate::spawn::host(&py);
         c.arg("-c").arg(&source);
         c
     };
@@ -1239,7 +1239,7 @@ pub fn render_procedural_ui_sheet(
         "max_bytes": DEFAULT_MAX_PNG_BYTES,
     });
     let driver = if sheet == "card_borders_sheet"
-        && !Command::new("rsvg-convert")
+        && !crate::spawn::host("rsvg-convert")
             .arg("--version")
             .output()
             .is_ok_and(|o| o.status.success())

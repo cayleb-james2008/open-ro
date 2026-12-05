@@ -947,9 +947,10 @@ fn normalize_secret_key_name(name: &str) -> Result<String, String> {
         && norm
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
-    // The Open Cloud key can publish and buy ads, and the Discord bot token can ban
-    // members: no adapter may send or replace either.
-    if [secrets::OPENCLOUD_KEY, crate::opencloud::CREATOR_SECRET, secrets::DISCORD_BOT_KEY].contains(&norm.as_str()) {
+    // The Open Cloud key can publish and buy ads, the Discord bot token can ban members,
+    // and the model key belongs to the address it was saved for: no adapter may send or
+    // replace any of them. (Built-in presets may use the image and 3D keys; see `upsert`.)
+    if [secrets::OPENCLOUD_KEY, crate::opencloud::CREATOR_SECRET, secrets::DISCORD_BOT_KEY, secrets::MODEL_KEY, secrets::MODEL_KEY_ORIGIN].contains(&norm.as_str()) {
         return Err(format!("secret '{norm}' is reserved for OpenRO and not available to adapters"));
     }
     if ok {
@@ -959,6 +960,28 @@ fn normalize_secret_key_name(name: &str) -> Result<String, String> {
             "invalid secret name '{name}' (use letters, digits, and '_')"
         ))
     }
+}
+
+/// The first of OpenRO's reserved keys an adapter's templates, environment or required
+/// secrets name, if any.
+fn reserved_secret_used(adapter: &ToolAdapter) -> Result<Option<String>, String> {
+    fn walk(v: &Value, out: &mut Vec<String>) -> Result<(), String> {
+        match v {
+            Value::String(s) => collect_secret_refs(s, out),
+            Value::Array(a) => a.iter().try_for_each(|x| walk(x, out)),
+            Value::Object(o) => o.values().try_for_each(|x| walk(x, out)),
+            _ => Ok(()),
+        }
+    }
+    let mut names: Vec<String> = adapter.required_secrets.clone();
+    if let Some(cli) = &adapter.cli {
+        names.extend(cli.env_secrets.values().cloned());
+        walk(&cli.to_json(), &mut names)?;
+    }
+    if let Some(http) = &adapter.http {
+        walk(&http.to_json(), &mut names)?;
+    }
+    Ok(names.into_iter().find(|n| secrets::RESERVED_FOR_OPENRO.contains(&n.as_str())))
 }
 
 fn str_array_or(v: Option<&Value>, default: &[&str]) -> Vec<String> {
@@ -2375,6 +2398,25 @@ impl AdapterRegistry {
                 ToolAdapter::from_json(body)?
             }
         };
+
+        // OpenRO's own provider keys go only to the fixed addresses of the built-in
+        // presets. Any other definition (this route is open to every program on this
+        // computer) could send them to an address of its choosing.
+        let unchanged_preset = default_installed_adapters()
+            .into_iter()
+            .chain(optional_preset_adapters())
+            .find(|p| p.id == adapter.id)
+            .is_some_and(|p| {
+                p.http.as_ref().map(HttpConfig::to_json) == adapter.http.as_ref().map(HttpConfig::to_json)
+                    && p.cli.as_ref().map(CliConfig::to_json) == adapter.cli.as_ref().map(CliConfig::to_json)
+            });
+        if !unchanged_preset {
+            if let Some(k) = reserved_secret_used(&adapter)? {
+                return Err(format!(
+                    "secret '{k}' is one of OpenRO's own keys and only goes to the built-in providers; save a separate secret for this adapter"
+                ));
+            }
+        }
 
         // A new or changed command line needs the owner's switch; toggles do not.
         if adapter.transport == "cli" && !local_programs_allowed() {

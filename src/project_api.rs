@@ -1413,7 +1413,7 @@ fn delete_file(dir: &Path, body: &Value) -> Result<Reply, Reply> {
         {
             return Err(Reply::bad("cannot delete a folder containing protected project metadata"));
         }
-        if crate::secrets::touches_protected(&full) {
+        if crate::secrets::touches_off_limits(&full) {
             return Err(Reply::bad(crate::secrets::PROTECTED_MSG));
         }
         std::fs::remove_dir_all(&full).map_err(|e| Reply::bad(e.to_string()))?;

@@ -797,7 +797,7 @@ pub fn set_owner_passphrase_from_terminal(store: &SecretStore) -> Result<(), Ads
 }
 
 fn read_hidden(prompt: &str) -> Result<String, AdsError> {
-    let echo = |mode: &str| std::process::Command::new("stty").arg(mode).status().is_ok_and(|s| s.success());
+    let echo = |mode: &str| crate::spawn::host("stty").arg(mode).status().is_ok_and(|s| s.success());
     eprint!("{prompt}");
     let _ = std::io::stderr().flush();
     if !echo("-echo") {

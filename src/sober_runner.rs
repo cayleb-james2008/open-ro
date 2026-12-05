@@ -854,7 +854,7 @@ impl SoberManager {
 
         // 3. The Sober client.
         let (program, args) = self.sober_command(req.place_id.as_deref(), &plan);
-        let mut cmd = Command::new(&program);
+        let mut cmd = crate::spawn::host(&program);
         cmd.args(&args);
         plan.apply(&mut cmd);
         if let Some(dir) = &wayland_runtime_dir {
@@ -1404,7 +1404,7 @@ fn spawn_headless_compositor(
     runtime_dir: &Path,
 ) -> Result<Child, String> {
     let launch = headless_compositor_launch(binary, socket, runtime_dir)?;
-    let mut cmd = Command::new(&launch.program);
+    let mut cmd = crate::spawn::host(&launch.program);
     cmd.args(&launch.args);
     for (key, value) in &launch.env {
         cmd.env(key, value);
@@ -1429,7 +1429,7 @@ fn signal_pid(pid: u32, role: &str) -> StoppedPid {
             gone: true,
         };
     }
-    let _ = Command::new("kill")
+    let _ = crate::spawn::host("kill")
         .args(["-TERM", &pid.to_string()])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -1440,7 +1440,7 @@ fn signal_pid(pid: u32, role: &str) -> StoppedPid {
         std::thread::sleep(Duration::from_millis(100));
     }
     let signal = if pid_running(pid) {
-        let _ = Command::new("kill")
+        let _ = crate::spawn::host("kill")
             .args(["-KILL", &pid.to_string()])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -1570,7 +1570,7 @@ pub fn capture_screenshot(
         );
     };
     let result = if tool == "ffmpeg" {
-        Command::new("ffmpeg")
+        crate::spawn::host("ffmpeg")
             .args(["-y", "-f", "x11grab"])
             .arg("-video_size")
             .arg(format!("{width}x{height}"))
@@ -1584,7 +1584,7 @@ pub fn capture_screenshot(
             .stderr(Stdio::null())
             .status()
     } else {
-        Command::new("import")
+        crate::spawn::host("import")
             .args(["-display", display, "-window", "root"])
             .arg(out_path)
             .env("DISPLAY", display)
@@ -1813,7 +1813,7 @@ pub fn capture_wayland_screenshot(
     if let Some(parent) = out_path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    let status = Command::new("grim")
+    let status = crate::spawn::host("grim")
         .arg(out_path)
         .env("WAYLAND_DISPLAY", socket)
         .env("XDG_RUNTIME_DIR", runtime_dir)

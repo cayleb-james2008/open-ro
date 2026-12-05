@@ -1298,7 +1298,7 @@ with open(dst, "wb") as f:
 print(json.dumps({"width": best[1], "height": best[2], "bytes": len(best[0]), "quality": best[3], "progressive": True}))
 "#;
 
-    let out = std::process::Command::new("python3")
+    let out = crate::spawn::host("python3")
         .arg("-c")
         .arg(py_script)
         .arg(&tmp_png)

@@ -12,6 +12,14 @@ pub const GEMINI_KEY: &str = "gemini_api_key";
 pub const OPENAI_IMAGE_KEY: &str = "openai_image_api_key";
 pub const TRIPO_KEY: &str = "tripo_api_key";
 pub const DISCORD_BOT_KEY: &str = "discord_bot_token";
+/// The model provider key from Settings, and the address (scheme, host and port) it was
+/// saved for. OpenRO sends the key only to that address.
+pub const MODEL_KEY: &str = "model_api_key";
+pub const MODEL_KEY_ORIGIN: &str = "model_api_key_origin";
+
+/// Keys OpenRO itself sends to fixed providers. Adapters (registered over loopback HTTP,
+/// which any program on this computer can call) may not use them.
+pub const RESERVED_FOR_OPENRO: &[&str] = &[OPENCLOUD_KEY, DISCORD_BOT_KEY, GEMINI_KEY, OPENAI_IMAGE_KEY, TRIPO_KEY, MODEL_KEY, MODEL_KEY_ORIGIN];
 
 /// Folders that agent file tools and the programs they start must never reach: the
 /// secrets folder and `<data_dir>/discord/` (its pause flag and action log are what
@@ -80,7 +88,30 @@ pub fn touches_protected(path: &Path) -> bool {
     list.iter().any(|d| p.starts_with(d) || d.starts_with(&p))
 }
 
-pub const PROTECTED_MSG: &str = "that path is OpenRO's own secrets or Discord state and is off limits";
+/// True inside a running server's data folder but outside its `projects/` folder.
+fn in_data_area(p: &Path) -> bool {
+    let data = DATA_DIRS.read().unwrap_or_else(|e| e.into_inner());
+    data.iter().any(|d| p.starts_with(d) && !p.starts_with(d.join("projects")))
+}
+
+/// For agent file tools, project file routes and git staging: the protected folders and
+/// the rest of the data folder too (the plugin token, settings, `library.json` program
+/// paths and the helper scripts OpenRO runs), which matters when the data folder sits
+/// inside the open project. Projects kept in `<data>/projects/` stay reachable.
+pub fn is_off_limits(path: &Path) -> bool {
+    is_protected(path) || in_data_area(&resolved(path))
+}
+
+/// [`is_off_limits`], or holds such a folder somewhere below it.
+pub fn touches_off_limits(path: &Path) -> bool {
+    if touches_protected(path) {
+        return true;
+    }
+    let p = resolved(path);
+    in_data_area(&p) || DATA_DIRS.read().unwrap_or_else(|e| e.into_inner()).iter().any(|d| d.starts_with(&p))
+}
+
+pub const PROTECTED_MSG: &str = "that path is OpenRO's own data (secrets, settings, Discord state) and is off limits";
 
 #[derive(Clone, Debug)]
 pub struct SecretStore {

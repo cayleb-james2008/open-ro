@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use std::fmt;
 use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::mpsc;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -343,7 +343,7 @@ fn record_agy_issue(raw: &str, message: &str) {
 }
 
 fn run_agy_models(bin: &PathBuf) -> Vec<AgyModel> {
-    let Ok(mut child) = Command::new(bin)
+    let Ok(mut child) = crate::spawn::host(bin)
         .arg("models")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

@@ -23,6 +23,16 @@
   - `/api/config` no longer takes `discord_bot_token` or `clear_discord_bot_token` (they were added earlier on this branch, not on main); use the Growth panel.
   - The Discord token, server, setup, resume, member-reading-on and helper actions are refused until the owner passphrase is set at a terminal.
   - No built-in CLI preset was shown safe to keep on. Lune scripts can no longer write to the home folder, but the model backends can, so a preset's program on `PATH` or in `<data_dir>/bin` can still be replaced by them.
+- **One way to start programs (`src/spawn.rs`, `tests/spawn_inventory.rs`, `openro-spawn-inventory.md` in the review notes):**
+  - Every program OpenRO starts goes through `spawn::host` (own rights) or the sandboxed helpers in `projects.rs`. A test fails on any other `Command::new`, and on any change in the number of unsandboxed starts per file.
+  - Python always runs with `PYTHONSAFEPATH=1`: a module in the working folder or the script's folder is no longer imported. Blender always gets `--disable-autoexec`. yt-dlp always gets `--ignore-config`.
+- **Keys go only where they were saved for:**
+  - The model key is kept in the secrets folder with the address it was typed for, not in `config.json`. Changing the model address in Settings (or in `config.json`) without typing a key for the new address drops the saved key instead of sending it there; `/api/config` answers `api_key_dropped: true`. A key in an older `config.json` moves to the secrets folder on the next start.
+  - `art_generate` (agent tool and `/api/art/generate`) ignores a `base_url` in the request. The Gemini and OpenAI image addresses come only from `OPENRO_GEMINI_IMAGE_BASE` / `OPENRO_OPENAI_IMAGE_BASE` or the provider default. Before, an agent could send the saved image key anywhere.
+  - Adapters, other than unchanged built-in presets, may not use the Gemini, OpenAI image, Tripo or model keys. The model key is refused for every adapter.
+- **Requests cannot name a program:** `binary_path` in `/api/tools/blender/generate`, `/api/projects/:id/blender/*` and `/api/library/configure` is refused (403), and a `binary_path` in `library.json` is ignored, unless it equals `OPENRO_BLENDER_BIN` or OpenRO runs with `OPENRO_ALLOW_LOCAL_PROGRAMS=1`.
+- **The whole data folder is off limits to agent file tools, project file routes and git staging** when it sits inside the open project (it held `config.json`, `library.json`, the plugin token and the helper scripts OpenRO runs). Projects kept in `<data_dir>/projects/` are not affected.
+- The R6 kit route no longer looks for its Blender and Python scripts in the current folder.
 - **Fixes:** Settings rejected the `discord_bot_token` key the ads/Discord branches expected.
 
 ## [2.3.0] - 2026-12-04

@@ -12,7 +12,7 @@ use crate::assets::{decode_base64, detect_image_mime};
 use crate::studio_stream::StudioFrame;
 use serde_json::{json, Map, Value};
 use std::io::{BufRead, BufReader, BufWriter, Read, Write};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
@@ -330,7 +330,7 @@ impl McpClient {
             .first()
             .ok_or_else(|| "empty MCP command".to_string())?;
         let args = &parts[1..];
-        let mut child = Command::new(program)
+        let mut child = crate::spawn::host(program)
             .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -552,7 +552,7 @@ impl McpClient {
             if !candidate.is_file() {
                 return None;
             }
-            let ps = Command::new("flatpak")
+            let ps = crate::spawn::host("flatpak")
                 .args(["ps", "--columns=instance,application"])
                 .stdin(Stdio::null())
                 .stderr(Stdio::null())
