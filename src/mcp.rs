@@ -27,7 +27,7 @@ const TRANSIENT_RETRY_BACKOFF: Duration = Duration::from_millis(450);
 static OWNER_COMMANDS_ONLY: AtomicBool = AtomicBool::new(false);
 
 /// The app calls this at startup, because HTTP requests can name a bridge command.
-/// From then on only `OPENRO_MCP_COMMAND`, the Studio bridge this machine already has,
+/// From then on only `OPENRO_MCP_COMMAND` / `OPENRO_AUTO_OPEN_MCP_CMD`, the Studio bridge this machine already has,
 /// or (with `OPENRO_ALLOW_LOCAL_PROGRAMS=1`) any command is started.
 pub fn restrict_commands_to_owner() {
     OWNER_COMMANDS_ONLY.store(true, Ordering::SeqCst);
@@ -37,7 +37,9 @@ fn command_allowed(command: &str) -> bool {
     let command = command.trim();
     !OWNER_COMMANDS_ONLY.load(Ordering::SeqCst)
         || crate::tool_adapters::local_programs_allowed()
-        || std::env::var("OPENRO_MCP_COMMAND").is_ok_and(|c| c.trim() == command)
+        || ["OPENRO_MCP_COMMAND", "OPENRO_AUTO_OPEN_MCP_CMD"]
+            .iter()
+            .any(|name| std::env::var(name).is_ok_and(|c| c.trim() == command))
         || std::env::var_os("HOME")
             .is_some_and(|h| std::path::Path::new(&h).join(".local/bin/roblox-studio-mcp") == std::path::Path::new(command))
         || crate::studio_embed::detect_host_mcp_command().is_some_and(|c| c == command)
