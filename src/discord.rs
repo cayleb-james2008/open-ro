@@ -50,14 +50,12 @@ const ADD_REACTIONS: u64 = 1 << 6;
 const VIEW_CHANNEL: u64 = 1 << 10;
 const SEND_MESSAGES: u64 = 1 << 11;
 const MANAGE_MESSAGES: u64 = 1 << 13;
-const EMBED_LINKS: u64 = 1 << 14;
 const READ_HISTORY: u64 = 1 << 16;
 /// Discord's one permission for pinging roles members cannot ping. This module only ever
 /// sends it for the opt-in ping roles, never @everyone or @here.
 const MENTION_EVERYONE: u64 = 1 << 17;
 const MANAGE_ROLES: u64 = 1 << 28;
 const MANAGE_WEBHOOKS: u64 = 1 << 29;
-const MANAGE_EVENTS: u64 = 1 << 33;
 const MANAGE_THREADS: u64 = 1 << 34;
 const CREATE_PUBLIC_THREADS: u64 = 1 << 35;
 const CREATE_PRIVATE_THREADS: u64 = 1 << 36;
@@ -67,8 +65,8 @@ const CREATE_EVENTS: u64 = 1 << 44;
 
 /// Everything the bot asks for. Never Administrator (1 << 3).
 pub const BOT_PERMISSIONS: u64 = KICK_MEMBERS | BAN_MEMBERS | MANAGE_CHANNELS | MANAGE_GUILD | ADD_REACTIONS
-    | VIEW_CHANNEL | SEND_MESSAGES | MANAGE_MESSAGES | EMBED_LINKS | READ_HISTORY | MENTION_EVERYONE
-    | MANAGE_ROLES | MANAGE_WEBHOOKS | MANAGE_EVENTS | MANAGE_THREADS | CREATE_PUBLIC_THREADS
+    | VIEW_CHANNEL | SEND_MESSAGES | MANAGE_MESSAGES | READ_HISTORY | MENTION_EVERYONE
+    | MANAGE_ROLES | MANAGE_WEBHOOKS | MANAGE_THREADS | CREATE_PUBLIC_THREADS
     | CREATE_PRIVATE_THREADS | SEND_IN_THREADS | MODERATE_MEMBERS | CREATE_EVENTS;
 
 fn snowflake(id: &str) -> R<&str> {

@@ -353,7 +353,7 @@ fn invite_url_asks_for_what_the_blueprint_needs_and_never_administrator() {
     let bits: u64 = url.split("permissions=").nth(1).unwrap().split('&').next().unwrap().parse().unwrap();
     assert_eq!(bits & (1 << 3), 0, "ADMINISTRATOR requested");
     // Exactly these, so a new permission cannot slip in unnoticed.
-    let needed: u64 = [1, 2, 4, 5, 6, 10, 11, 13, 14, 16, 17, 28, 29, 33, 34, 35, 36, 38, 40, 44]
+    let needed: u64 = [1, 2, 4, 5, 6, 10, 11, 13, 16, 17, 28, 29, 34, 35, 36, 38, 40, 44]
         .iter().map(|b| 1u64 << b).sum();
     assert_eq!(bits, needed, "extra {:#x}, missing {:#x}", bits & !needed, needed & !bits);
     let bp = discord::blueprint();
@@ -708,8 +708,10 @@ fn a_failing_ticket_opener_is_skipped_even_when_ten_of_them_come_first() {
     assert_eq!(second["tickets_opened"], 1, "{second}");
     // A private report is not thrown away: once Discord allows it, it is served.
     m.guild.lock().unwrap().fail.clear();
-    d.upkeep().unwrap();
-    assert!(m.added(&bad[0]));
+    m.clear();
+    let third = d.upkeep().unwrap();
+    assert_eq!(third["errors"], json!([]));
+    assert!(m.writes().iter().any(|r| r.method == "DELETE" && r.path.ends_with(&format!("reactions/%F0%9F%8E%AB/{}", bad[0]))), "{third}");
 }
 
 #[test]
