@@ -1,15 +1,11 @@
-//! OpenRO v1.48 — evidence tests for ads spend lock and LiveOps auto-update.
+//! OpenRO v1.48 — evidence tests for ads drafts and LiveOps auto-update.
+//! The ads spend gate is covered by `roblox_ads_client.rs`.
 //! Every token below is a FAKE test value; no real credential or spend path is used.
 
 use openro_rs::liveops::*;
 use openro_rs::opencloud::sha256_hex;
 use openro_rs::roblox_ads::*;
 use serde_json::{json, Value};
-
-fn fake_owner_token() -> OwnerConfirmationToken {
-    OwnerConfirmationToken::from_interactive_owner_action("FAKE-owner-token-v148-test")
-        .expect("fake owner token")
-}
 
 fn fake_public_token() -> PublicApprovalToken {
     PublicApprovalToken::from_interactive_owner_action("FAKE-public-token-v148-test")
@@ -70,58 +66,6 @@ fn stages() -> Vec<PublishDescriptor> {
 }
 
 #[test]
-fn planted_bug_spend_flag_without_token_is_blocked() {
-    let draft = build_draft(&plan(), &pack());
-    let mut auth = SpendAuthorization::default();
-    assert!(!auth.spend_approved);
-    assert_eq!(auth.budget_cap_cents, 0);
-    // Planted bug: flip only the public flag and give a huge cap. No token exists.
-    auth.spend_approved = true;
-    auth.budget_cap_cents = 999_999;
-    assert!(!auth.is_live_authorized(), "flag alone must not authorize spend");
-    assert_eq!(
-        try_live_submit(&draft, &auth, simulate(1.0, 0.25, 100.0, 50.0)),
-        Err(AdsError::SpendNotApproved)
-    );
-}
-
-#[test]
-fn crafted_serde_payload_without_token_is_blocked() {
-    let crafted: Value = serde_json::from_str(
-        r#"{"spend_approved":true,"budget_cap_cents":9999999,"owner_confirmation_token":"FAKE-owner-token-v148-test"}"#,
-    )
-    .unwrap();
-    assert_eq!(crafted["spend_approved"], true);
-    let auth = SpendAuthorization::from_untrusted_json(&crafted);
-    assert!(!auth.spend_approved, "untrusted input must be ignored");
-    assert_eq!(auth.budget_cap_cents, 0);
-    let draft = build_draft(&plan(), &pack());
-    assert!(matches!(
-        try_live_submit(&draft, &auth, simulate(1.0, 0.25, 100.0, 50.0)),
-        Err(AdsError::SpendNotApproved)
-    ));
-}
-
-#[test]
-fn zero_budget_cap_is_blocked() {
-    assert!(approve_spend(fake_owner_token(), 0).is_err(), "zero cap cannot be approved");
-    let mut auth = approve_spend(fake_owner_token(), 5_000).unwrap();
-    // Planted bug: zero the cap after approval.
-    auth.budget_cap_cents = 0;
-    let draft = build_draft(&plan(), &pack());
-    assert!(matches!(
-        try_live_submit(&draft, &auth, simulate(1.0, 0.25, 100.0, 50.0)),
-        Err(AdsError::SpendNotApproved)
-    ));
-    // Cap below the plan daily budget is blocked too.
-    auth.budget_cap_cents = 100;
-    assert!(matches!(
-        try_live_submit(&draft, &auth, simulate(1.0, 0.25, 100.0, 50.0)),
-        Err(AdsError::SpendNotApproved)
-    ));
-}
-
-#[test]
 fn draft_build_always_succeeds_and_is_not_live_submittable() {
     let draft = build_draft(&plan(), &pack());
     assert_eq!(draft.mode, DraftMode::DryRun);
@@ -157,20 +101,6 @@ fn break_even_math_is_deterministic_including_zero_conversion() {
     assert_eq!(sim.break_even_cpi, 0.5);
     assert_eq!(sim.roas, 2.0);
     assert_eq!(sim, simulate(2.0, 0.25, 200.0, 100.0));
-}
-
-#[test]
-fn approved_fake_owner_token_produces_live_payload_without_leaking_token() {
-    let auth = approve_spend(fake_owner_token(), 100_000).unwrap();
-    assert!(auth.is_live_authorized());
-    let payload =
-        try_live_submit(&build_draft(&plan(), &pack()), &auth, simulate(2.0, 0.25, 200.0, 100.0))
-            .unwrap();
-    assert!(payload.live_submittable);
-    assert_eq!(payload.budget_cap_cents, 100_000);
-    assert_eq!(payload.owner_confirmation_fingerprint.len(), 64);
-    let dumped = serde_json::to_string(&payload).unwrap();
-    assert!(!dumped.contains("FAKE-owner-token-v148-test"), "raw token must never serialize");
 }
 
 #[test]

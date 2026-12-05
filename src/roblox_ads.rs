@@ -1,27 +1,68 @@
-//! OpenRO v1.48 — Roblox Ads & Growth Manager (draft-only by construction).
+//! Roblox Ads: offline planning, the client for Roblox's Ads API
+//! (`/ads-management/v1`) and Analytics Query API, the owner approval gate for
+//! spend, and a pause-only optimiser driven by [`AdsManager::tick`].
+//! Docs: <https://create.roblox.com/docs/cloud/guides/advertising>.
 //!
-//! Signature moment: an owner can plan campaigns, compare A/B creative variants
-//! and export a Creator Hub / Roblox Ads **draft**. A live-submittable payload
-//! can only come from `try_live_submit`, and that path is structurally sealed
-//! behind an interactive owner confirmation.
+//! The Open Cloud key is the one in `SecretStore` (`opencloud_api_key`). It needs
+//! `ad.campaign:read`, `ad.campaign:write`, `ad.billing:read`, `asset:read`,
+//! `asset:write` and `universe.analytics:read` on the advertised experience.
 //!
-//! Hard invariant (fail-closed):
-//!   `try_live_submit` succeeds only when `spend_approved == true`,
-//!   `budget_cap_cents > 0`, AND an `OwnerConfirmationToken` built by
-//!   `OwnerConfirmationToken::from_interactive_owner_action` is present.
-//!   Default, config, env, file and JSON input can never authorize spend:
-//!   `SpendAuthorization::default()` is unapproved with a zero cap, the token
-//!   has a private field with no `Default`/`Deserialize`, and
-//!   `SpendAuthorization::from_untrusted_json` deliberately ignores every
-//!   field and returns the default. No network call happens in this module;
-//!   the lead wires the actual Creator Hub / Ads API submission in Rust.
+//! # Owner rules
+//! * Nothing is approved by default: dry run, cap zero, `tick` makes no calls.
+//! * Creating a campaign, resuming a campaign or ad, and raising a budget happen
+//!   only inside [`AdsManager::approve`], which needs the owner passphrase and the
+//!   digest of one pending proposal. The proposal is consumed before the request
+//!   is sent, so a failed send needs a new approval.
+//! * Pausing and lowering a budget need no approval.
+//! * Missing metrics, API errors and clock problems pause or hold. `tick` can
+//!   only ever send `{"status":"PAUSED"}`.
 //!
-//! Creative variants hold asset-forge **keys** only. There is no byte field and
-//! no image data is embedded or transmitted by this module.
+//! # Optimiser
+//! Plays per ad are NOT readable: only `SponsoredAdsImpressions`,
+//! `SponsoredAdsClicks` and `SponsoredAdsSpendUsd` carry the `AdId` dimension, and
+//! Roblox's guide says they report no plays. So the optimiser compares **cost per
+//! click**, a proxy for cost per play. "Rotating" thumbnails means all approved
+//! ones start serving and losers are paused; it never turns anything back on.
+//!
+//! # Threat model
+//! The adversary is the in-app agent. It can run Luau in Studio whose
+//! `HttpService` may reach this server on 127.0.0.1 (so it can send any HTTP
+//! request the UI can, including `confirm: true` bodies), and it has project file
+//! tools and agent-chosen strings (names, ids, paths).
+//! * It cannot approve: approval needs a passphrase that is never in the app's
+//!   files, replies, logs or errors. Only a salted PBKDF2-SHA256 hash (600k
+//!   rounds) is stored. No flag, token, config value or state file authorizes.
+//! * Guessing: five wrong tries, then a lockout that doubles, kept on disk.
+//! * First-time setting is not an HTTP action: it is read from a terminal
+//!   (`openro-rs --set-ads-passphrase`) and cannot be replaced afterwards without
+//!   deleting the secret file by hand. Never route [`set_owner_passphrase`].
+//! * Proposals are not secret and anyone may create one. The digest covers the
+//!   whole action plus a nonce, and `summary` is generated here, so the owner
+//!   approves what they read. The passphrase must be typed into a password field
+//!   of the app, never into chat.
+//! * Ids are checked before they enter a URL; redirects are not followed.
+//! * It can lock approvals out by guessing (denial only; pausing still works).
+//!
+//! **Not covered:** code running as the owner's OS user. `project_run_lune`, CLI
+//! adapters or any shell the agent can reach runs unsandboxed today; such code can
+//! read the Open Cloud key and call Roblox directly, or rewrite the hash and state
+//! files. No check inside this process can stop that: those tools must be
+//! sandboxed away from the data and secrets folders before real money is enabled.
+//!
+//! Creative variants in the planning half hold asset-forge **keys** only; no image
+//! data is embedded there.
 
-use crate::opencloud::sha256_hex;
+use crate::opencloud::{self, sha256_hex, Client, Ctx};
+use crate::secrets::SecretStore;
+use ring::pbkdf2;
+use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use std::io::{IsTerminal, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const SCHEMA_VERSION: u32 = 1;
 const MAX_CAMPAIGN_NAME_BYTES: usize = 120;
@@ -32,22 +73,23 @@ const MAX_CREATIVE_VARIANTS: usize = 8;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AdsError {
-    /// Every live path returns this unless all three approval conditions hold.
-    SpendNotApproved,
     InvalidCampaign(String),
     InvalidCreative(String),
-    InvalidAuthorization(String),
+    /// The owner rules forbid it.
+    Denied(String),
+    /// Roblox refused, failed or answered something unreadable.
+    Api(String),
+    /// Local state or clock is not trustworthy.
+    State(String),
 }
 
 impl std::fmt::Display for AdsError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            AdsError::SpendNotApproved => {
-                write!(f, "spend is not approved: an interactive owner confirmation is required")
-            }
             AdsError::InvalidCampaign(m) => write!(f, "invalid campaign: {m}"),
             AdsError::InvalidCreative(m) => write!(f, "invalid creative: {m}"),
-            AdsError::InvalidAuthorization(m) => write!(f, "invalid authorization: {m}"),
+            AdsError::Denied(m) => write!(f, "not allowed: {m}"),
+            AdsError::Api(m) | AdsError::State(m) => f.write_str(m),
         }
     }
 }
@@ -219,91 +261,6 @@ impl CreativePack {
     }
 }
 
-// ------------------------------------------------------- spend authorization
-
-/// Capability that can only be created by an explicit interactive owner action.
-/// It has a private field and deliberately implements neither `Default` nor
-/// serde `Deserialize`, so no config/file/env/JSON value can forge one.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OwnerConfirmationToken {
-    value: String,
-}
-
-impl OwnerConfirmationToken {
-    /// ONLY constructor. The lead MUST call this from an interactive owner
-    /// confirmation (a UI prompt), never from config, env, a file, or a JSON
-    /// body. The argument is the value the owner typed at that prompt.
-    pub fn from_interactive_owner_action(entered: &str) -> Option<Self> {
-        let t = entered.trim();
-        let ok = t.len() >= 8 && !t.chars().any(char::is_control);
-        ok.then(|| Self { value: t.to_string() })
-    }
-
-    /// Stable audit id. Never returns the raw token.
-    pub fn fingerprint(&self) -> String {
-        sha256_hex(self.value.as_bytes())
-    }
-}
-
-/// Fail-closed spend gate. `spend_approved` and `budget_cap_cents` are public
-/// for inspection, but the confirmation token is private: flipping the flag
-/// alone can never satisfy the live gate.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SpendAuthorization {
-    pub spend_approved: bool,
-    pub budget_cap_cents: u64,
-    owner_confirmation_token: Option<OwnerConfirmationToken>,
-}
-
-impl Default for SpendAuthorization {
-    fn default() -> Self {
-        Self { spend_approved: false, budget_cap_cents: 0, owner_confirmation_token: None }
-    }
-}
-
-impl SpendAuthorization {
-    /// The only live-authorizing constructor. `token` must come from
-    /// `OwnerConfirmationToken::from_interactive_owner_action`; `budget_cap_cents`
-    /// must be a nonzero amount the owner explicitly approved.
-    pub fn approve_spend(
-        token: OwnerConfirmationToken,
-        budget_cap_cents: u64,
-    ) -> Result<Self, AdsError> {
-        if budget_cap_cents == 0 {
-            return Err(AdsError::InvalidAuthorization(
-                "an approved budget cap must be greater than zero".into(),
-            ));
-        }
-        Ok(Self {
-            spend_approved: true,
-            budget_cap_cents,
-            owner_confirmation_token: Some(token),
-        })
-    }
-
-    /// Untrusted JSON (config, file, env, HTTP body, datastore) can NEVER
-    /// authorize spend. Every field, including `spend_approved` and
-    /// `budget_cap_cents`, is ignored; this returns the default denial.
-    pub fn from_untrusted_json(_raw: &Value) -> Self {
-        Self::default()
-    }
-
-    fn live_gate(&self) -> Result<&OwnerConfirmationToken, AdsError> {
-        match (&self.owner_confirmation_token, self.spend_approved, self.budget_cap_cents) {
-            (Some(token), true, cap) if cap > 0 => Ok(token),
-            _ => Err(AdsError::SpendNotApproved),
-        }
-    }
-
-    pub fn is_live_authorized(&self) -> bool {
-        self.live_gate().is_ok()
-    }
-
-    pub fn confirmation_fingerprint(&self) -> Option<String> {
-        self.owner_confirmation_token.as_ref().map(|t| t.fingerprint())
-    }
-}
-
 // ------------------------------------------------------------ draft exporting
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -316,7 +273,7 @@ pub enum DraftMode {
 pub struct AdsDraft {
     pub schema_version: u32,
     pub mode: DraftMode,
-    /// Always false for a draft; checked again at the live gate.
+    /// Always false: a draft never spends. Live spend goes through `AdsManager::approve`.
     pub live_submittable: bool,
     pub plan: CampaignPlan,
     pub creatives: Vec<CreativeVariant>,
@@ -357,80 +314,1097 @@ pub fn validate_draft(draft: &AdsDraft) -> Result<(), AdsError> {
     Ok(())
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct LiveSubmissionPayload {
-    pub schema_version: u32,
-    pub live_submittable: bool,
-    pub campaign: CampaignPlan,
-    pub creatives: Vec<CreativeVariant>,
-    pub budget_cap_cents: u64,
-    /// Audit id only; the raw confirmation token is never serialized.
-    pub owner_confirmation_fingerprint: String,
-    pub simulation: CampaignSimulation,
-}
-
-/// The ONLY path to a live-submittable payload. Fails closed before doing any
-/// payload work unless spend approval, a nonzero cap and an interactive token
-/// are all present. This returns a descriptor only: the lead owns the actual
-/// network submission, which must call this first and honor the error.
-pub fn try_live_submit(
-    draft: &AdsDraft,
-    auth: &SpendAuthorization,
-    simulation: CampaignSimulation,
-) -> Result<LiveSubmissionPayload, AdsError> {
-    let token = auth.live_gate()?;
-    validate_draft(draft)?;
-    if auth.budget_cap_cents < draft.plan.daily_budget_cents {
-        return Err(AdsError::SpendNotApproved);
-    }
-    Ok(LiveSubmissionPayload {
-        schema_version: SCHEMA_VERSION,
-        live_submittable: true,
-        campaign: draft.plan.clone(),
-        creatives: draft.creatives.clone(),
-        budget_cap_cents: auth.budget_cap_cents,
-        owner_confirmation_fingerprint: token.fingerprint(),
-        simulation,
-    })
-}
-
-/// Convenience free function mirroring `SpendAuthorization::approve_spend`.
-/// It still requires an interactive owner token and a nonzero cap.
-pub fn approve_spend(
-    token: OwnerConfirmationToken,
-    budget_cap_cents: u64,
-) -> Result<SpendAuthorization, AdsError> {
-    SpendAuthorization::approve_spend(token, budget_cap_cents)
-}
-
 impl AdsDraft {
     pub fn to_json(&self) -> Value {
         serde_json::to_value(self).unwrap_or_else(|_| json!({ "mode": "dry_run", "live_submittable": false }))
     }
 }
 
+// ================================================================ live client
+
+const ADS: &str = "/ads-management/v1";
+const ANALYTICS: &str = "/analytics-query-api";
+const STATE_FILE: &str = "ads_state.json";
+const PASSPHRASE_SECRET: &str = "ads_owner_passphrase";
+const PBKDF2_ROUNDS: u32 = 600_000;
+const MIN_PASSPHRASE_CHARS: usize = 12;
+const FREE_ATTEMPTS: u32 = 5;
+const LOCK_SECS: u64 = 15 * 60;
+const PROPOSAL_TTL_SECS: u64 = 60 * 60;
+const MAX_PROPOSALS: usize = 20;
+const CLOCK_SLACK_SECS: u64 = 5 * 60;
+const TICK_SECS: u64 = 15 * 60;
+const TICK_BUDGET: Duration = Duration::from_secs(60);
+const MAX_PAGES: usize = 50;
+// Minimum sample before an ad may be judged, and the margin that makes it a loser.
+const MIN_IMPRESSIONS: f64 = 1_000.0;
+const MIN_SPEND_USD: f64 = 2.0;
+const MIN_BENCHMARK_CLICKS: f64 = 20.0;
+const LOSER_COST_RATIO: f64 = 1.5;
+
+/// Serialises every read-modify-write of the state file, and passphrase checks.
+static STATE_LOCK: Mutex<()> = Mutex::new(());
+
+fn lock() -> MutexGuard<'static, ()> {
+    STATE_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn denied<T>(msg: impl Into<String>) -> Result<T, AdsError> {
+    Err(AdsError::Denied(msg.into()))
+}
+
+fn api_err<T>(msg: impl Into<String>) -> Result<T, AdsError> {
+    Err(AdsError::Api(msg.into()))
+}
+
+/// A campaign as the Ads API creates it. Money is micro-USD (`5_000_000` = $5).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CampaignSpec {
+    pub name: String,
+    /// `PLAYS`, `ENGAGEMENT` or `ROBUX_SPEND`, as `campaign_options` allows.
+    pub objective: String,
+    /// `ADS_CREDIT` or `CREDIT_CARD`.
+    pub payment_type: String,
+    pub target_universe_id: String,
+    /// Roblox image asset ids: the approved thumbnails.
+    pub creative_asset_ids: Vec<String>,
+    /// `DAILY` or `LIFETIME`.
+    pub budget_type: String,
+    pub budget_micros: u64,
+    /// RFC 3339 UTC.
+    pub start_time: String,
+    pub duration_days: u32,
+    #[serde(default)]
+    pub billing_account_id: Option<String>,
+    #[serde(default)]
+    pub targeting: Option<Value>,
+}
+
+impl CampaignSpec {
+    fn check(&self) -> Result<(), AdsError> {
+        let bad = |m: &str| Err(AdsError::InvalidCampaign(m.into()));
+        let name = self.name.trim();
+        if name.is_empty() || name.len() > MAX_CAMPAIGN_NAME_BYTES || name.chars().any(char::is_control) {
+            return bad("name must be 1..=120 printable characters");
+        }
+        if !["PLAYS", "ENGAGEMENT", "ROBUX_SPEND"].contains(&self.objective.as_str()) {
+            return bad("objective must be PLAYS, ENGAGEMENT or ROBUX_SPEND");
+        }
+        if !["ADS_CREDIT", "CREDIT_CARD"].contains(&self.payment_type.as_str()) {
+            return bad("payment type must be ADS_CREDIT or CREDIT_CARD");
+        }
+        if !["DAILY", "LIFETIME"].contains(&self.budget_type.as_str()) || self.budget_micros == 0 {
+            return bad("budget must be DAILY or LIFETIME and greater than zero");
+        }
+        if !(1..=3650).contains(&self.duration_days) {
+            return bad("duration must be 1..=3650 days");
+        }
+        if self.start_time.is_empty() || self.start_time.len() > 40 || !self.start_time.bytes().all(|b| b.is_ascii_graphic()) {
+            return bad("start time must be an RFC 3339 UTC timestamp");
+        }
+        let unique: std::collections::BTreeSet<_> = self.creative_asset_ids.iter().collect();
+        if unique.is_empty() || unique.len() != self.creative_asset_ids.len() || unique.len() > MAX_CREATIVE_VARIANTS {
+            return bad("give 1..=8 different thumbnail asset ids");
+        }
+        for id in self.creative_asset_ids.iter().chain([&self.target_universe_id]) {
+            roblox_id(id)?;
+        }
+        if let Some(id) = &self.billing_account_id {
+            check_id(id)?;
+        }
+        if self.targeting.as_ref().is_some_and(|t| !t.is_object()) {
+            return bad("targeting must be an object");
+        }
+        Ok(())
+    }
+
+    fn body(&self) -> Value {
+        let mut body = json!({
+            "name": self.name.trim(),
+            "objective": self.objective,
+            "paymentType": self.payment_type,
+            "targetUniverseId": self.target_universe_id,
+            "creativeAssetIds": self.creative_asset_ids,
+            "budget": { "type": self.budget_type, "amountMicros": self.budget_micros.to_string() },
+            "schedule": { "startTime": self.start_time, "durationInDays": self.duration_days },
+            // Auto-reload converts more Robux into credit: never switched on here.
+            "autoReloadAdCreditEnabled": false,
+        });
+        if let Some(id) = &self.billing_account_id {
+            body["billingAccountId"] = json!(id);
+        }
+        if let Some(t) = &self.targeting {
+            body["targeting"] = t.clone();
+        }
+        body
+    }
+
+    fn terms(&self) -> Terms {
+        Terms {
+            budget_type: self.budget_type.clone(),
+            budget_micros: self.budget_micros,
+            duration_days: self.duration_days,
+            creative_asset_ids: sorted(&self.creative_asset_ids),
+        }
+    }
+
+    /// Same spec, same key: retrying after a timeout cannot make a second campaign
+    /// (Roblox returns the original for 24 hours).
+    fn idempotency_key(&self) -> String {
+        let h = sha256_hex(&serde_json::to_vec(&self.body()).unwrap_or_default());
+        format!("{}-{}-4{}-8{}-{}", &h[..8], &h[8..12], &h[13..16], &h[17..20], &h[20..32])
+    }
+}
+
+/// What an approval allows a campaign to be.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Terms {
+    budget_type: String,
+    budget_micros: u64,
+    duration_days: u32,
+    creative_asset_ids: Vec<String>,
+}
+
+impl Terms {
+    fn total_micros(&self) -> u64 {
+        match self.budget_type.as_str() {
+            "DAILY" => self.budget_micros.saturating_mul(self.duration_days.into()),
+            _ => self.budget_micros,
+        }
+    }
+
+    fn describe(&self) -> String {
+        format!(
+            "{} {} over {} days (at most {} in total), thumbnails {}",
+            self.budget_type,
+            usd(self.budget_micros),
+            self.duration_days,
+            usd(self.total_micros()),
+            self.creative_asset_ids.join(", ")
+        )
+    }
+}
+
+/// What the caller asks the owner to approve.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum SpendRequest {
+    Create { spec: CampaignSpec },
+    Resume { campaign_id: String },
+    IncreaseBudget { campaign_id: String, to_micros: u64 },
+    ResumeAd { campaign_id: String, ad_id: String },
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum Action {
+    Create { spec: CampaignSpec },
+    Resume { campaign_id: String, terms: Terms },
+    IncreaseBudget { campaign_id: String, from_micros: u64, terms: Terms },
+    ResumeAd { campaign_id: String, ad_id: String, creative_asset_id: String },
+}
+
+impl Action {
+    fn summary(&self) -> String {
+        match self {
+            Action::Create { spec } => format!(
+                "CREATE campaign {:?} for experience {}: {}; objective {}, paid by {}, starting {}, targeting {}",
+                spec.name.trim(),
+                spec.target_universe_id,
+                spec.terms().describe(),
+                spec.objective,
+                spec.payment_type,
+                spec.start_time,
+                spec.targeting.as_ref().map_or("everyone".to_string(), Value::to_string),
+            ),
+            Action::Resume { campaign_id, terms } => {
+                format!("RESUME campaign {campaign_id}: {}", terms.describe())
+            }
+            Action::IncreaseBudget { campaign_id, from_micros, terms } => format!(
+                "RAISE the budget of campaign {campaign_id} from {}: {}",
+                usd(*from_micros),
+                terms.describe()
+            ),
+            Action::ResumeAd { campaign_id, ad_id, creative_asset_id } => {
+                format!("RESUME ad {ad_id} (thumbnail {creative_asset_id}) in campaign {campaign_id}")
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Pending {
+    digest: String,
+    nonce: String,
+    created: u64,
+    action: Action,
+}
+
+impl Pending {
+    fn digest_of(nonce: &str, created: u64, action: &Action) -> String {
+        sha256_hex(&serde_json::to_vec(&(nonce, created, action)).unwrap_or_default())
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Approved {
+    universe_id: String,
+    terms: Terms,
+    total_micros: u64,
+    /// Largest budget amount approved; lowering leaves it, since a decrease is delayed.
+    peak_micros: u64,
+    approval_digest: String,
+    approved_at: u64,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct State {
+    proposals: Vec<Pending>,
+    campaigns: BTreeMap<String, Approved>,
+    failed_attempts: u32,
+    locked_until: u64,
+    clock_high_water: u64,
+    last_tick: u64,
+}
+
+impl State {
+    /// Current time, refused when it is earlier than a time already seen.
+    fn clock(&mut self) -> Result<u64, AdsError> {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        if now == 0 || now.saturating_add(CLOCK_SLACK_SECS) < self.clock_high_water {
+            return Err(AdsError::State(
+                "the system clock is earlier than a time already recorded; fix the clock first".into(),
+            ));
+        }
+        self.clock_high_water = self.clock_high_water.max(now);
+        Ok(now)
+    }
+}
+
+/// A pending approval, safe to show to anyone.
+#[derive(Clone, Debug, Serialize)]
+pub struct Proposal {
+    pub digest: String,
+    pub summary: String,
+    pub expires_in_secs: u64,
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize)]
+pub struct AdStats {
+    pub impressions: Option<f64>,
+    pub clicks: Option<f64>,
+    pub spend_usd: Option<f64>,
+    /// A point was projected, not significant or unreadable: do not judge.
+    pub suspect: bool,
+}
+
+// ---------------------------------------------------------------- passphrase
+
+/// Store the owner passphrase as a salted slow hash. Works only while none is set.
+/// For the terminal command and tests: **never expose this over HTTP or to the agent**.
+pub fn set_owner_passphrase(store: &SecretStore, passphrase: &str) -> Result<(), AdsError> {
+    let _guard = lock();
+    let path = store.dir().join(PASSPHRASE_SECRET);
+    if path.exists() {
+        return denied(format!("a passphrase is already set; to reset it, delete {} by hand", path.display()));
+    }
+    let passphrase = passphrase.trim();
+    if passphrase.chars().count() < MIN_PASSPHRASE_CHARS {
+        return denied(format!("use at least {MIN_PASSPHRASE_CHARS} characters"));
+    }
+    let salt: [u8; 16] = random()?;
+    let mut hash = [0u8; 32];
+    pbkdf2::derive(
+        pbkdf2::PBKDF2_HMAC_SHA256,
+        std::num::NonZeroU32::new(PBKDF2_ROUNDS).expect("nonzero"),
+        &salt,
+        passphrase.as_bytes(),
+        &mut hash,
+    );
+    store
+        .set(PASSPHRASE_SECRET, &format!("pbkdf2-sha256${PBKDF2_ROUNDS}${}${}", hex(&salt), hex(&hash)))
+        .map_err(AdsError::State)
+}
+
+/// `openro-rs --set-ads-passphrase`: typed twice at a terminal, not echoed.
+pub fn set_owner_passphrase_from_terminal(store: &SecretStore) -> Result<(), AdsError> {
+    if !std::io::stdin().is_terminal() {
+        return denied("the passphrase can only be typed at an interactive terminal");
+    }
+    let first = read_hidden("New ads passphrase (12 or more characters): ")?;
+    if first != read_hidden("Same passphrase again: ")? {
+        return denied("the two entries differ; nothing was saved");
+    }
+    set_owner_passphrase(store, &first)
+}
+
+fn read_hidden(prompt: &str) -> Result<String, AdsError> {
+    let echo = |mode: &str| std::process::Command::new("stty").arg(mode).status().is_ok_and(|s| s.success());
+    eprint!("{prompt}");
+    let _ = std::io::stderr().flush();
+    if !echo("-echo") {
+        return denied("cannot turn terminal echo off, so the passphrase was not read");
+    }
+    let mut line = String::new();
+    let read = std::io::stdin().read_line(&mut line);
+    echo("echo");
+    eprintln!();
+    read.map_err(|e| AdsError::Denied(format!("could not read: {e}")))?;
+    Ok(line.trim().to_string())
+}
+
+fn passphrase_matches(stored: &str, entered: &str) -> bool {
+    let mut parts = stored.split('$');
+    let (Some("pbkdf2-sha256"), Some(rounds), Some(salt), Some(hash)) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return false;
+    };
+    let rounds = rounds.parse::<u32>().ok().filter(|r| *r >= PBKDF2_ROUNDS);
+    let (Some(rounds), Some(salt), Some(hash)) =
+        (rounds.and_then(std::num::NonZeroU32::new), unhex(salt), unhex(hash))
+    else {
+        return false;
+    };
+    pbkdf2::verify(pbkdf2::PBKDF2_HMAC_SHA256, rounds, &salt, entered.trim().as_bytes(), &hash).is_ok()
+}
+
+fn random<const N: usize>() -> Result<[u8; N], AdsError> {
+    let mut out = [0u8; N];
+    SystemRandom::new()
+        .fill(&mut out)
+        .map_err(|_| AdsError::State("the system random source failed".into()))?;
+    Ok(out)
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn unhex(s: &str) -> Option<Vec<u8>> {
+    if !s.len().is_multiple_of(2) || !s.is_ascii() {
+        return None;
+    }
+    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok()).collect()
+}
+
+// ------------------------------------------------------------------- helpers
+
+/// Anything that goes into a URL path or query.
+fn check_id(id: &str) -> Result<(), AdsError> {
+    if id.is_empty() || id.len() > 64 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+        return Err(AdsError::InvalidCampaign("invalid id".into()));
+    }
+    Ok(())
+}
+
+/// Experience and asset ids are decimal numbers.
+fn roblox_id(id: &str) -> Result<(), AdsError> {
+    if id.is_empty() || id.len() > 20 || !id.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(AdsError::InvalidCampaign("experience and asset ids are numbers".into()));
+    }
+    Ok(())
+}
+
+fn usd(micros: u64) -> String {
+    format!("${}.{:02}", micros / 1_000_000, micros % 1_000_000 / 10_000)
+}
+
+fn sorted(ids: &[String]) -> Vec<String> {
+    let mut out = ids.to_vec();
+    out.sort();
+    out
+}
+
+fn text<'a>(v: &'a Value, pointer: &str) -> Result<&'a str, AdsError> {
+    v.pointer(pointer)
+        .and_then(Value::as_str)
+        .ok_or_else(|| AdsError::Api(format!("Roblox's answer has no {pointer}")))
+}
+
+/// A campaign's budget: `(type, amount now, pending decrease)`.
+fn budget(c: &Value) -> Result<(&str, u64, Option<u64>), AdsError> {
+    let micros = |s: &str| s.parse::<u64>().or_else(|_| api_err("unreadable budget amount"));
+    let pending = match c.pointer("/budget/scheduledAmountMicros").and_then(Value::as_str) {
+        Some(s) if !s.is_empty() => Some(micros(s)?),
+        _ => None,
+    };
+    Ok((text(c, "/budget/type")?, micros(text(c, "/budget/amountMicros")?)?, pending))
+}
+
+fn duration_days(c: &Value) -> Result<u32, AdsError> {
+    c.pointer("/schedule/durationInDays")
+        .and_then(Value::as_u64)
+        .and_then(|d| u32::try_from(d).ok())
+        .ok_or_else(|| AdsError::Api("Roblox's answer has no schedule length".into()))
+}
+
+/// The campaign's current terms, taking the larger amount while a decrease is pending.
+fn live_terms(c: &Value) -> Result<Terms, AdsError> {
+    let (kind, amount, pending) = budget(c)?;
+    let creatives = c
+        .get("creativeAssetIds")
+        .and_then(Value::as_array)
+        .and_then(|a| a.iter().map(|v| v.as_str().map(String::from)).collect::<Option<Vec<_>>>())
+        .ok_or_else(|| AdsError::Api("Roblox's answer has no thumbnails".into()))?;
+    if c.get("status").and_then(Value::as_str) == Some("CANCELLED") {
+        return denied("a cancelled campaign cannot be changed");
+    }
+    Ok(Terms {
+        budget_type: kind.to_string(),
+        budget_micros: amount.max(pending.unwrap_or(0)),
+        duration_days: duration_days(c)?,
+        creative_asset_ids: sorted(&creatives),
+    })
+}
+
+// ------------------------------------------------------------------- manager
+
+/// Cheap to build per request; all durable state lives in `<data_dir>/ads_state.json`.
+pub struct AdsManager {
+    data_dir: PathBuf,
+    store: SecretStore,
+    base: String,
+    tick_secs: u64,
+}
+
+impl AdsManager {
+    pub fn new(data_dir: &Path) -> Self {
+        Self::with_base(data_dir, SecretStore::for_data_dir(data_dir), opencloud::base_url())
+    }
+
+    pub fn with_base(data_dir: &Path, store: SecretStore, base: impl Into<String>) -> Self {
+        Self { data_dir: data_dir.to_path_buf(), store, base: base.into(), tick_secs: TICK_SECS }
+    }
+
+    /// Minimum seconds between optimiser passes (default 900).
+    pub fn tick_every(mut self, secs: u64) -> Self {
+        self.tick_secs = secs;
+        self
+    }
+
+    // ------------------------------------------------------------ state
+
+    fn load(&self) -> Result<State, AdsError> {
+        match std::fs::read(self.data_dir.join(STATE_FILE)) {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| {
+                AdsError::State(format!("{STATE_FILE} is unreadable; nothing can be approved until it is repaired"))
+            }),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(State::default()),
+            Err(e) => Err(AdsError::State(format!("cannot read {STATE_FILE}: {e}"))),
+        }
+    }
+
+    fn save(&self, state: &State) -> Result<(), AdsError> {
+        let fail = |e: std::io::Error| AdsError::State(format!("cannot save {STATE_FILE}: {e}"));
+        std::fs::create_dir_all(&self.data_dir).map_err(fail)?;
+        let tmp = self.data_dir.join(format!(".{STATE_FILE}.tmp"));
+        let bytes = serde_json::to_vec_pretty(state).map_err(|e| AdsError::State(e.to_string()))?;
+        std::fs::write(&tmp, bytes).map_err(fail)?;
+        std::fs::rename(&tmp, self.data_dir.join(STATE_FILE)).map_err(fail)
+    }
+
+    /// Mode, caps and pending approvals. No network, no secrets.
+    pub fn status(&self) -> Value {
+        let _guard = lock();
+        let (state, error) = match self.load() {
+            Ok(s) => (s, Value::Null),
+            Err(e) => (State::default(), json!(e.to_string())),
+        };
+        let cap = state.campaigns.values().fold(0u64, |sum, a| sum.saturating_add(a.terms.budget_micros));
+        json!({
+            "mode": if state.campaigns.is_empty() { "dry_run" } else { "live" },
+            "approved_cap_micros": cap,
+            "campaigns": state.campaigns,
+            "proposals": state.proposals.iter()
+                .map(|p| json!({ "digest": p.digest, "summary": p.action.summary(), "created": p.created }))
+                .collect::<Vec<_>>(),
+            "passphrase_set": self.store.has(PASSPHRASE_SECRET),
+            "locked_until": state.locked_until,
+            "optimises_on": "cost_per_click",
+            "error": error,
+        })
+    }
+
+    // ------------------------------------------------------------ HTTP
+
+    fn client(&self) -> Result<Client, AdsError> {
+        let resolve = |_: &str| None;
+        let ctx = Ctx { data_dir: &self.data_dir, store: self.store.clone(), resolve: &resolve, active_project: None };
+        Client::new_with_base(&ctx, self.base.clone()).map_err(|e| AdsError::Api(e.msg))
+    }
+
+    fn send(client: &Client, method: &str, path: &str, body: Option<&Value>) -> Result<Value, AdsError> {
+        let bytes = body.map(|b| b.to_string().into_bytes());
+        client
+            .json(method, path, body.map(|_| "application/json"), bytes.as_deref())
+            .map_err(|e| AdsError::Api(e.msg))
+    }
+
+    fn get(&self, path: &str) -> Result<Value, AdsError> {
+        Self::send(&self.client()?, "GET", path, None)
+    }
+
+    /// Follow `nextPageToken` to the end: a page may be empty while more remain.
+    fn pages(client: &Client, path: &str, field: &str) -> Result<Vec<Value>, AdsError> {
+        let mut out = Vec::new();
+        let mut token = String::new();
+        for _ in 0..MAX_PAGES {
+            let url = match token.is_empty() {
+                true => path.to_string(),
+                false => format!("{path}{}pageToken={}", if path.contains('?') { '&' } else { '?' }, encode(&token)),
+            };
+            let page = Self::send(client, "GET", &url, None)?;
+            if let Some(items) = page.get(field).and_then(Value::as_array) {
+                out.extend(items.iter().cloned());
+            }
+            match page.get("nextPageToken").and_then(Value::as_str) {
+                Some(next) if !next.is_empty() => token = next.to_string(),
+                _ => return Ok(out),
+            }
+        }
+        api_err("too many result pages")
+    }
+
+    // ------------------------------------------------------------ reads
+
+    pub fn advertisable_universes(&self) -> Result<Value, AdsError> {
+        self.get(&format!("{ADS}/advertisable-universes"))
+    }
+
+    pub fn campaign_options(&self, universe_id: &str) -> Result<Value, AdsError> {
+        roblox_id(universe_id)?;
+        self.get(&format!("{ADS}/campaign-options?universeId={universe_id}"))
+    }
+
+    pub fn billing_accounts(&self) -> Result<Vec<Value>, AdsError> {
+        Self::pages(&self.client()?, &format!("{ADS}/billing-accounts"), "billingAccounts")
+    }
+
+    pub fn billing_account(&self, id: &str) -> Result<Value, AdsError> {
+        check_id(id)?;
+        self.get(&format!("{ADS}/billing-accounts/{id}"))
+    }
+
+    pub fn campaigns(&self, universe_id: Option<&str>) -> Result<Vec<Value>, AdsError> {
+        let query = match universe_id {
+            Some(id) => {
+                roblox_id(id)?;
+                format!("?targetUniverseIds={id}")
+            }
+            None => String::new(),
+        };
+        Self::pages(&self.client()?, &format!("{ADS}/campaigns{query}"), "campaigns")
+    }
+
+    pub fn campaign(&self, campaign_id: &str) -> Result<Value, AdsError> {
+        check_id(campaign_id)?;
+        self.get(&format!("{ADS}/campaigns/{campaign_id}"))
+    }
+
+    pub fn ads_of(&self, campaign_id: &str) -> Result<Vec<Value>, AdsError> {
+        check_id(campaign_id)?;
+        Self::pages(&self.client()?, &format!("{ADS}/campaigns/{campaign_id}/ads"), "ads")
+    }
+
+    /// Per-ad totals between two RFC 3339 times.
+    pub fn metrics(
+        &self,
+        universe_id: &str,
+        campaign_id: &str,
+        start: &str,
+        end: &str,
+    ) -> Result<BTreeMap<String, AdStats>, AdsError> {
+        Self::metrics_with(&self.client()?, universe_id, campaign_id, start, end)
+    }
+
+    fn metrics_with(
+        client: &Client,
+        universe_id: &str,
+        campaign_id: &str,
+        start: &str,
+        end: &str,
+    ) -> Result<BTreeMap<String, AdStats>, AdsError> {
+        roblox_id(universe_id)?;
+        check_id(campaign_id)?;
+        let mut out: BTreeMap<String, AdStats> = BTreeMap::new();
+        let mut any_clicks = false;
+        for metric in ["SponsoredAdsImpressions", "SponsoredAdsClicks", "SponsoredAdsSpendUsd"] {
+            let query = json!({
+                "metric": metric,
+                "granularity": "None",
+                "startTime": start,
+                "endTime": end,
+                "breakdown": ["AdId"],
+                "filter": [{ "dimension": "CampaignId", "values": [campaign_id], "operation": "In" }],
+                "limit": 100,
+            });
+            let path = format!("{ANALYTICS}/v1/universes/{universe_id}/metrics");
+            let mut op = Self::send(client, "POST", &path, Some(&query))?;
+            for _ in 0..3 {
+                if op.get("done").and_then(Value::as_bool) == Some(true) {
+                    break;
+                }
+                let next = text(&op, "/path")?.trim_start_matches('/').to_string();
+                if !next.starts_with("v1/universes/") || next.contains("..") || next.contains(['?', '#']) {
+                    return api_err("unexpected analytics operation path");
+                }
+                std::thread::sleep(Duration::from_secs(1));
+                op = Self::send(client, "GET", &format!("{ANALYTICS}/{next}"), None)?;
+            }
+            let series = op
+                .pointer("/response/values")
+                .and_then(Value::as_array)
+                .filter(|_| op.get("done").and_then(Value::as_bool) == Some(true) && op.get("error").is_none())
+                .ok_or_else(|| AdsError::Api(format!("no result for {metric}")))?;
+            for s in series {
+                let ad = s
+                    .get("breakdowns")
+                    .and_then(Value::as_array)
+                    .and_then(|b| b.iter().find(|d| d["dimension"] == "AdId"))
+                    .and_then(|d| d["value"].as_str());
+                let (Some(ad), Some(points)) = (ad, s.get("dataPoints").and_then(Value::as_array)) else {
+                    return api_err(format!("unreadable series in {metric}"));
+                };
+                let stats = out.entry(ad.to_string()).or_default();
+                let mut sum = None;
+                for p in points {
+                    match p["value"].as_f64().filter(|v| v.is_finite() && *v >= 0.0) {
+                        Some(v) => sum = Some(sum.unwrap_or(0.0) + v),
+                        None => stats.suspect = true,
+                    }
+                    if p.get("status").is_some_and(|s| !s.is_null() && s != "Valid") {
+                        stats.suspect = true;
+                    }
+                }
+                match metric {
+                    "SponsoredAdsImpressions" => stats.impressions = sum,
+                    "SponsoredAdsClicks" => {
+                        stats.clicks = sum;
+                        any_clicks = true;
+                    }
+                    _ => stats.spend_usd = sum,
+                }
+            }
+        }
+        // An ad left out of a click report that lists other ads had none.
+        if any_clicks {
+            for s in out.values_mut() {
+                s.clicks.get_or_insert(0.0);
+            }
+        }
+        Ok(out)
+    }
+
+    // ------------------------------------------------------------ free actions
+
+    /// Roblox's dry run: every create check, nothing created.
+    pub fn validate(&self, spec: &CampaignSpec) -> Result<Value, AdsError> {
+        spec.check()?;
+        Self::send(&self.client()?, "POST", &format!("{ADS}/campaigns:validate"), Some(&spec.body()))
+    }
+
+    /// Upload a local image and register it as an ad creative. Spends nothing.
+    /// The caller must confine `path` to the project folder.
+    pub fn upload_creative(&self, path: &Path, universe_id: &str) -> Result<Value, AdsError> {
+        roblox_id(universe_id)?;
+        let client = self.client()?;
+        let (asset_id, moderation) = client.upload_image(&self.data_dir, path).map_err(|e| AdsError::Api(e.msg))?;
+        let body = json!({ "assetId": asset_id, "universeId": universe_id }).to_string();
+        let (status, answer) = client
+            .call("POST", &format!("{ADS}/creatives"), Some("application/json"), Some(body.as_bytes()))
+            .map_err(|e| AdsError::Api(e.msg))?;
+        // 409: already in the library.
+        if status != 409 {
+            client.check(status, &answer).map_err(|e| AdsError::Api(e.msg))?;
+        }
+        Ok(json!({ "asset_id": asset_id, "moderation": moderation }))
+    }
+
+    fn patch(client: &Client, path: &str, body: Value) -> Result<Value, AdsError> {
+        Self::send(client, "PATCH", &format!("{ADS}/campaigns/{path}"), Some(&body))
+    }
+
+    pub fn pause_campaign(&self, campaign_id: &str) -> Result<Value, AdsError> {
+        check_id(campaign_id)?;
+        Self::patch(&self.client()?, campaign_id, json!({ "status": "PAUSED" }))
+    }
+
+    pub fn pause_ad(&self, campaign_id: &str, ad_id: &str) -> Result<Value, AdsError> {
+        check_id(campaign_id)?;
+        check_id(ad_id)?;
+        Self::patch(&self.client()?, &format!("{campaign_id}/ads/{ad_id}"), json!({ "status": "PAUSED" }))
+    }
+
+    /// Lower a budget. Refused unless strictly below both the current amount and any
+    /// pending one; Roblox applies it at the next midnight of the billing time zone.
+    pub fn lower_budget(&self, campaign_id: &str, micros: u64) -> Result<Value, AdsError> {
+        let current = self.campaign(campaign_id)?;
+        let (_, amount, pending) = budget(&current)?;
+        let floor = pending.map_or(amount, |p| p.min(amount));
+        if micros == 0 || micros >= floor {
+            return denied(format!("a lower budget must be above zero and below {}", usd(floor)));
+        }
+        let answer = Self::patch(
+            &self.client()?,
+            campaign_id,
+            json!({ "budget": { "amountMicros": micros.to_string() } }),
+        )?;
+        let _guard = lock();
+        if let Ok(mut state) = self.load() {
+            if let Some(a) = state.campaigns.get_mut(campaign_id) {
+                a.terms.budget_micros = a.terms.budget_micros.min(micros);
+                if a.terms.budget_type == "LIFETIME" {
+                    a.total_micros = a.total_micros.min(micros);
+                }
+                self.save(&state)?;
+            }
+        }
+        Ok(answer)
+    }
+
+    // ------------------------------------------------------------ approval
+
+    /// Record what would be spent and return its digest. Spends nothing.
+    pub fn propose(&self, request: SpendRequest) -> Result<Proposal, AdsError> {
+        {
+            let _guard = lock();
+            self.load()?;
+        }
+        let action = match request {
+            SpendRequest::Create { spec } => {
+                let check = self.validate(&spec)?;
+                if check["valid"] != true {
+                    return Err(AdsError::InvalidCampaign(format!("Roblox rejects it: {}", check["errors"])));
+                }
+                Action::Create { spec }
+            }
+            SpendRequest::Resume { campaign_id } => {
+                let terms = live_terms(&self.campaign(&campaign_id)?)?;
+                Action::Resume { campaign_id, terms }
+            }
+            SpendRequest::IncreaseBudget { campaign_id, to_micros } => {
+                let current = self.campaign(&campaign_id)?;
+                let mut terms = live_terms(&current)?;
+                let (_, amount, pending) = budget(&current)?;
+                let from_micros = pending.map_or(amount, |p| p.min(amount));
+                if to_micros <= from_micros {
+                    return denied("that is not an increase; lowering needs no approval");
+                }
+                terms.budget_micros = to_micros;
+                Action::IncreaseBudget { campaign_id, from_micros, terms }
+            }
+            SpendRequest::ResumeAd { campaign_id, ad_id } => {
+                check_id(&ad_id)?;
+                let ads = self.ads_of(&campaign_id)?;
+                let ad = ads.iter().find(|a| a["id"] == ad_id.as_str());
+                let Some(ad) = ad else { return api_err("no such ad in that campaign") };
+                let creative_asset_id = text(ad, "/creativeAssetId")?.to_string();
+                Action::ResumeAd { campaign_id, ad_id, creative_asset_id }
+            }
+        };
+        let _guard = lock();
+        let mut state = self.load()?;
+        let created = state.clock()?;
+        let nonce = hex(&random::<16>()?);
+        let digest = Pending::digest_of(&nonce, created, &action);
+        let summary = action.summary();
+        state.proposals.retain(|p| created.saturating_sub(p.created) <= PROPOSAL_TTL_SECS);
+        state.proposals.push(Pending { digest: digest.clone(), nonce, created, action });
+        let excess = state.proposals.len().saturating_sub(MAX_PROPOSALS);
+        state.proposals.drain(..excess);
+        self.save(&state)?;
+        Ok(Proposal { digest, summary, expires_in_secs: PROPOSAL_TTL_SECS })
+    }
+
+    /// The only path that can start or raise spend. `passphrase` must come from the
+    /// owner's own keyboard; it is checked and dropped, never stored or echoed.
+    pub fn approve(&self, digest: &str, passphrase: &str) -> Result<Value, AdsError> {
+        let pending = self.consume(digest, passphrase)?;
+        self.execute(pending)
+    }
+
+    fn consume(&self, digest: &str, passphrase: &str) -> Result<Pending, AdsError> {
+        let _guard = lock();
+        let mut state = self.load()?;
+        let now = state.clock()?;
+        if now < state.locked_until {
+            return denied(format!(
+                "approvals are locked for {} more minutes after wrong passphrases",
+                (state.locked_until - now).div_ceil(60)
+            ));
+        }
+        let Some(index) = state.proposals.iter().position(|p| p.digest == digest) else {
+            return denied("no pending proposal has that digest (each is approved once)");
+        };
+        let p = &state.proposals[index];
+        if Pending::digest_of(&p.nonce, p.created, &p.action) != p.digest {
+            return denied("the proposal changed after it was made");
+        }
+        if now.saturating_sub(p.created) > PROPOSAL_TTL_SECS || p.created > now + CLOCK_SLACK_SECS {
+            return denied("that proposal expired; make a new one");
+        }
+        let Some(stored) = self.store.get(PASSPHRASE_SECRET) else {
+            return denied("no owner passphrase is set: run `openro-rs --set-ads-passphrase` in a terminal");
+        };
+        // Count the try before checking it, so interrupting cannot buy free guesses.
+        state.failed_attempts = state.failed_attempts.saturating_add(1);
+        if state.failed_attempts >= FREE_ATTEMPTS {
+            state.locked_until = now + (LOCK_SECS << (state.failed_attempts - FREE_ATTEMPTS).min(6));
+        }
+        self.save(&state)?;
+        if !passphrase_matches(&stored, passphrase) {
+            return denied("wrong passphrase");
+        }
+        state.failed_attempts = 0;
+        state.locked_until = 0;
+        let pending = state.proposals.remove(index);
+        self.save(&state)?;
+        Ok(pending)
+    }
+
+    fn execute(&self, pending: Pending) -> Result<Value, AdsError> {
+        let client = self.client()?;
+        let digest = pending.digest;
+        match pending.action {
+            Action::Create { spec } => {
+                let mut body = spec.body();
+                body["idempotencyKey"] = json!(spec.idempotency_key());
+                let created = Self::send(&client, "POST", &format!("{ADS}/campaigns"), Some(&body)).map_err(|e| {
+                    AdsError::Api(format!(
+                        "{e}. Check Ads Manager: the campaign may still exist. Approving the same plan again within 24 hours will not duplicate it"
+                    ))
+                })?;
+                let id = text(&created, "/id")?;
+                check_id(id)?;
+                if let Err(e) = self.record(id, &spec.target_universe_id, spec.terms(), &digest) {
+                    // Unrecorded means unwatched: do not leave it running.
+                    let paused = self.pause_campaign(id).is_ok();
+                    return Err(AdsError::State(format!("{e}; campaign {id} paused: {paused}")));
+                }
+                Ok(created)
+            }
+            Action::Resume { campaign_id, terms } => {
+                let current = self.campaign(&campaign_id)?;
+                if live_terms(&current)? != terms {
+                    return denied("the campaign changed since it was proposed; propose again");
+                }
+                let universe = text(&current, "/targetUniverseId")?;
+                self.record(&campaign_id, universe, terms, &digest)?;
+                Self::patch(&client, &campaign_id, json!({ "status": "ACTIVE" }))
+            }
+            Action::IncreaseBudget { campaign_id, from_micros, terms } => {
+                let current = self.campaign(&campaign_id)?;
+                let now = live_terms(&current)?;
+                let (_, amount, pending) = budget(&current)?;
+                if pending.map_or(amount, |p| p.min(amount)) != from_micros
+                    || (Terms { budget_micros: terms.budget_micros, ..now }) != terms
+                {
+                    return denied("the campaign changed since it was proposed; propose again");
+                }
+                let universe = text(&current, "/targetUniverseId")?;
+                let amount = terms.budget_micros.to_string();
+                self.record(&campaign_id, universe, terms, &digest)?;
+                Self::patch(&client, &campaign_id, json!({ "budget": { "amountMicros": amount } }))
+            }
+            Action::ResumeAd { campaign_id, ad_id, creative_asset_id } => {
+                let approved = {
+                    let _guard = lock();
+                    self.load()?.campaigns.get(&campaign_id).cloned()
+                };
+                let Some(approved) = approved else {
+                    return denied("resume the campaign itself through an approval first");
+                };
+                let current = self.campaign(&campaign_id)?;
+                if live_terms(&current)?.budget_micros > approved.terms.budget_micros {
+                    return denied("the campaign's budget is above what was approved");
+                }
+                if !self.ads_of(&campaign_id)?.iter().any(|a| {
+                    a["id"] == ad_id.as_str() && a["creativeAssetId"] == creative_asset_id.as_str()
+                }) {
+                    return denied("the ad changed since it was proposed");
+                }
+                {
+                    let _guard = lock();
+                    let mut state = self.load()?;
+                    if let Some(a) = state.campaigns.get_mut(&campaign_id) {
+                        if !a.terms.creative_asset_ids.contains(&creative_asset_id) {
+                            a.terms.creative_asset_ids.push(creative_asset_id);
+                            a.terms.creative_asset_ids.sort();
+                        }
+                    }
+                    self.save(&state)?;
+                }
+                Self::patch(&client, &format!("{campaign_id}/ads/{ad_id}"), json!({ "status": "ACTIVE" }))
+            }
+        }
+    }
+
+    fn record(&self, campaign_id: &str, universe_id: &str, terms: Terms, digest: &str) -> Result<(), AdsError> {
+        let _guard = lock();
+        let mut state = self.load()?;
+        let approved_at = state.clock()?;
+        state.campaigns.insert(
+            campaign_id.to_string(),
+            Approved {
+                universe_id: universe_id.to_string(),
+                total_micros: terms.total_micros(),
+                peak_micros: terms.budget_micros,
+                terms,
+                approval_digest: digest.to_string(),
+                approved_at,
+            },
+        );
+        self.save(&state)
+    }
+
+    // ------------------------------------------------------------ optimiser
+
+    /// One bounded optimiser pass over approved campaigns. Call it as often as you
+    /// like: it does nothing until `tick_every` has passed. It only pauses.
+    pub fn tick(&self) -> Value {
+        let campaigns = {
+            let _guard = lock();
+            let begin = || -> Result<Option<BTreeMap<String, Approved>>, AdsError> {
+                let mut state = self.load()?;
+                let now = state.clock()?;
+                if state.campaigns.is_empty() || now.saturating_sub(state.last_tick) < self.tick_secs {
+                    return Ok(None);
+                }
+                state.last_tick = now;
+                self.save(&state)?;
+                Ok(Some(state.campaigns))
+            };
+            match begin() {
+                Ok(Some(c)) => c,
+                Ok(None) => return json!({ "ran": false }),
+                Err(e) => return json!({ "ran": false, "held": e.to_string() }),
+            }
+        };
+        let client = match self.client() {
+            Ok(c) => c.quick(),
+            Err(e) => return json!({ "ran": false, "held": e.to_string() }),
+        };
+        let started = Instant::now();
+        let mut actions = Vec::new();
+        for (id, approved) in &campaigns {
+            if started.elapsed() > TICK_BUDGET {
+                actions.push(json!({ "campaign_id": id, "action": "hold", "reason": "out of time this pass" }));
+                continue;
+            }
+            if let Err(e) = Self::optimise(&client, id, approved, &mut actions) {
+                actions.push(json!({ "campaign_id": id, "action": "hold", "reason": e.to_string() }));
+            }
+        }
+        json!({ "ran": true, "metric": "cost_per_click", "actions": actions })
+    }
+
+    fn optimise(client: &Client, id: &str, approved: &Approved, actions: &mut Vec<Value>) -> Result<(), AdsError> {
+        check_id(id)?;
+        let campaign = Self::send(client, "GET", &format!("{ADS}/campaigns/{id}"), None)?;
+        if text(&campaign, "/status")? != "ACTIVE" {
+            return Ok(());
+        }
+        let pause = |actions: &mut Vec<Value>, ad: Option<&str>, reason: &str| {
+            let path = ad.map_or(id.to_string(), |ad| format!("{id}/ads/{ad}"));
+            let result = Self::patch(client, &path, json!({ "status": "PAUSED" }));
+            actions.push(json!({
+                "campaign_id": id,
+                "ad_id": ad,
+                "action": if ad.is_some() { "pause_ad" } else { "pause_campaign" },
+                "reason": reason,
+                "error": result.err().map(|e| e.to_string()),
+            }));
+        };
+
+        // A budget we cannot read counts as over. The amount in force may exceed a
+        // lowered cap until midnight, but never what was once approved.
+        let within = budget(&campaign).is_ok_and(|(kind, amount, pending)| {
+            kind == approved.terms.budget_type
+                && amount <= approved.peak_micros
+                && pending.unwrap_or(amount) <= approved.terms.budget_micros
+        }) && duration_days(&campaign).is_ok_and(|d| d <= approved.terms.duration_days);
+        if !within {
+            pause(actions, None, "budget or schedule is above what the owner approved");
+            return Ok(());
+        }
+
+        let ads = Self::pages(client, &format!("{ADS}/campaigns/{id}/ads"), "ads")?;
+        let mut active = Vec::new();
+        let mut unapproved = Vec::new();
+        for ad in ads.iter().filter(|a| a["status"] == "ACTIVE") {
+            let ad_id = text(ad, "/id")?;
+            check_id(ad_id)?;
+            let creative = ad["creativeAssetId"].as_str().unwrap_or("");
+            match approved.terms.creative_asset_ids.iter().any(|c| c == creative) {
+                true => active.push(ad_id),
+                false => unapproved.push(ad_id),
+            }
+        }
+        if !unapproved.is_empty() {
+            if active.is_empty() {
+                pause(actions, None, "no approved thumbnail is serving");
+                return Ok(());
+            }
+            for ad in unapproved {
+                pause(actions, Some(ad), "thumbnail was not approved");
+            }
+        }
+
+        let start = text(&campaign, "/schedule/startTime")?;
+        let stats = Self::metrics_with(client, &approved.universe_id, id, start, &opencloud::now_iso())?;
+        let spent: f64 = stats.values().filter_map(|s| s.spend_usd).sum();
+        if spent * 1_000_000.0 >= approved.total_micros as f64 {
+            pause(actions, None, "total spend reached the approved amount");
+            return Ok(());
+        }
+        let learning = campaign["deliveryStatusReasons"]
+            .as_array()
+            .is_some_and(|r| r.iter().any(|v| v == "LEARNING"));
+        if learning {
+            actions.push(json!({ "campaign_id": id, "action": "hold", "reason": "Roblox is still learning" }));
+            return Ok(());
+        }
+
+        // (ad, clicks, cost per click) for ads with a large enough sample.
+        let judged: Vec<(&str, f64, f64)> = active
+            .iter()
+            .filter_map(|ad| {
+                let s = stats.get(*ad).filter(|s| !s.suspect)?;
+                let (shown, clicks, spend) = (s.impressions?, s.clicks?, s.spend_usd?);
+                (shown >= MIN_IMPRESSIONS && spend >= MIN_SPEND_USD)
+                    .then(|| (*ad, clicks, if clicks > 0.0 { spend / clicks } else { f64::INFINITY }))
+            })
+            .collect();
+        let best = judged
+            .iter()
+            .filter(|(_, clicks, _)| *clicks >= MIN_BENCHMARK_CLICKS)
+            .map(|(_, _, cost)| *cost)
+            .fold(f64::INFINITY, f64::min);
+        // The best ad is never above the ratio, so one always keeps serving.
+        for (ad, _, cost) in judged {
+            if best.is_finite() && cost > best * LOSER_COST_RATIO {
+                pause(actions, Some(ad), "cost per click is far above the best thumbnail");
+            }
+        }
+        Ok(())
+    }
+}
+
+fn encode(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            b if b.is_ascii_alphanumeric() => (b as char).to_string(),
+            b => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn default_auth_never_authorizes_live_spend() {
-        let auth = SpendAuthorization::default();
-        assert!(!auth.spend_approved);
-        assert_eq!(auth.budget_cap_cents, 0);
-        assert!(!auth.is_live_authorized());
-    }
-
-    #[test]
-    fn untrusted_json_cannot_authorize_spend() {
-        let crafted = json!({
-            "spend_approved": true,
-            "budget_cap_cents": 9_999_999u64,
-            "owner_confirmation_token": "FAKE-unit-token-1480"
-        });
-        let auth = SpendAuthorization::from_untrusted_json(&crafted);
-        assert!(!auth.is_live_authorized());
-    }
 
     #[test]
     fn break_even_math_handles_zero_and_invalid_inputs() {

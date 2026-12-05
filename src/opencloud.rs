@@ -188,6 +188,8 @@ pub(crate) struct Client {
     key: String,
     creator: Option<Creator>,
     http: ureq::Agent,
+    /// 429 answers retried before giving up; 0 for callers that must not block.
+    retries: u32,
 }
 
 impl Client {
@@ -204,14 +206,14 @@ impl Client {
             .timeout(Duration::from_secs(120))
             .redirects(0) // never forward the key to another host
             .build();
-        Ok(Client { base, key, creator: read_creator(&ctx.store), http })
+        Ok(Client { base, key, creator: read_creator(&ctx.store), http, retries: 6 })
     }
 
     /// One HTTP exchange. Any HTTP status comes back as `(status, body)`; only a
     /// transport failure is an `Err`. A 429 is retried up to 6 times with backoff (#69).
     pub(crate) fn call(&self, method: &str, path: &str, content_type: Option<&str>, body: Option<&[u8]>) -> R<(u16, Vec<u8>)> {
         let url = format!("{}{}", self.base, path);
-        for attempt in 0..7u32 {
+        for attempt in 0..=self.retries {
             let mut rq = self.http.request(method, &url).set("x-api-key", &self.key);
             if let Some(ct) = content_type {
                 rq = rq.set("Content-Type", ct);
@@ -227,7 +229,7 @@ impl Client {
                     return err(502, self.scrub(&format!("Could not reach Roblox Open Cloud: {t}")));
                 }
             };
-            if status == 429 && attempt < 6 {
+            if status == 429 && attempt < self.retries {
                 let default_wait = 1u64.checked_shl(attempt.min(4)).unwrap_or(10);
                 let wait = resp
                     .header("retry-after")
@@ -247,6 +249,17 @@ impl Client {
 
     pub(crate) fn scrub(&self, s: &str) -> String {
         secrets::scrub(s, &[&self.key])
+    }
+
+    /// One short attempt per call, for background ticks.
+    pub(crate) fn quick(mut self) -> Client {
+        self.retries = 0;
+        self.http = ureq::AgentBuilder::new()
+            .timeout_connect(Duration::from_secs(5))
+            .timeout(Duration::from_secs(15))
+            .redirects(0)
+            .build();
+        self
     }
 
     /// Call and require a 2xx JSON (or empty) answer.
@@ -986,6 +999,19 @@ impl Client {
             asset_type: used,
             converted_format: prepared.converted_format,
         })
+    }
+
+    /// Upload a local image for an ad thumbnail: `(image asset id, moderation state)`.
+    pub(crate) fn upload_image(&self, data_dir: &Path, abs: &Path) -> R<(String, String)> {
+        let bytes = std::fs::read(abs).or_else(|e| bad(format!("Cannot read the image: {e}")))?;
+        let name = abs.file_name().and_then(|n| n.to_str()).unwrap_or("ad-thumbnail.png");
+        let up = self.upload_asset(data_dir, name, abs, "Image", &bytes)?;
+        let id = match (up.asset_type.as_str(), up.image_asset_id) {
+            ("Decal", Some(image)) => image,
+            ("Decal", None) => return err(502, "Roblox stored a Decal without a usable image id."),
+            _ => up.asset_id,
+        };
+        Ok((id, up.state))
     }
 
     fn poll_operation(&self, id: &str) -> R<Value> {

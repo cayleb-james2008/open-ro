@@ -517,6 +517,7 @@ name = "openro-rs"
 version = "2.3.0"
 dependencies = [
  "flate2",
+ "ring",
  "rune",
  "serde",
  "serde_json",
