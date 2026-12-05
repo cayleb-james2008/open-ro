@@ -138,6 +138,8 @@ fn main() {
         println!("Ads owner passphrase saved. It is asked for before any new or higher ad spend.");
         return;
     }
+    // HTTP requests (and the agent behind them) must not choose what this process runs.
+    openro_rs::mcp::restrict_commands_to_owner();
     let saved_cfg = RuntimeConfig::load(&data_dir);
 
     let game_name = env_nonempty("OPENRO_GAME_NAME").unwrap_or_else(|| "Untitled Game".to_string());

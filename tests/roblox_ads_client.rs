@@ -40,6 +40,10 @@ struct World {
     metrics: Value,
     fail: Vec<&'static str>,
     hits: Vec<Hit>,
+    /// Answer campaign reads with a redirect to this address.
+    redirect: Option<String>,
+    /// Corrupt this file while Roblox is creating the campaign.
+    corrupt_on_create: Option<PathBuf>,
 }
 
 fn campaign(status: &str, daily_micros: &str) -> Value {
@@ -91,7 +95,12 @@ fn answer(w: &mut World, hit: &Hit) -> (u16, Value) {
             }
         }
         ("POST", "/campaigns:validate") => (200, json!({ "valid": true, "errors": [], "warnings": [] })),
-        ("POST", "/campaigns") => (200, w.campaign.clone()),
+        ("POST", "/campaigns") => {
+            if let Some(file) = &w.corrupt_on_create {
+                std::fs::write(file, "{ not json").unwrap();
+            }
+            (200, w.campaign.clone())
+        }
         ("GET", p) if p.ends_with("/ads") => (200, json!({ "ads": w.ads.clone() })),
         ("GET", p) if p.starts_with("/campaigns/") => (200, w.campaign.clone()),
         ("PATCH", p) if p.contains("/ads/") => {
@@ -125,7 +134,10 @@ fn answer(w: &mut World, hit: &Hit) -> (u16, Value) {
             if method == "GET" {
                 metric = p.rsplit('/').next().unwrap().to_string();
             } else if w.metrics.get("pending").is_some() {
-                let path = format!("v1/universes/123/operations/metrics/{metric}");
+                let path = match w.metrics["pending"].as_str() {
+                    Some(p) => p.to_string(),
+                    None => format!("v1/universes/123/operations/metrics/{metric}"),
+                };
                 return (202, json!({ "done": false, "path": path }));
             }
             let series: Vec<Value> = w.metrics[&metric]
@@ -179,6 +191,8 @@ fn rig() -> Rig {
         metrics: metrics((5000.0, 100.0, 10.0), (5000.0, 10.0, 10.0)),
         fail: Vec::new(),
         hits: Vec::new(),
+        redirect: None,
+        corrupt_on_create: None,
     }));
     let served = Arc::clone(&world);
     std::thread::spawn(move || {
@@ -219,7 +233,13 @@ fn rig() -> Rig {
             let (status, body) = {
                 let mut w = served.lock().unwrap();
                 w.hits.push(hit.clone());
-                answer(&mut w, &hit)
+                match &w.redirect {
+                    Some(to) if hit.method == "GET" && hit.path.contains("/campaigns/") => {
+                        let _ = write!(s, "HTTP/1.1 302 X\r\nLocation: {to}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                        continue;
+                    }
+                    _ => answer(&mut w, &hit),
+                }
             };
             let body = body.to_string();
             let _ = write!(
@@ -689,4 +709,223 @@ fn nothing_is_approved_while_file_tools_could_reach_the_hash() {
     let e = m.approve(&p.digest, &phrase()).unwrap_err().to_string();
     assert!(e.contains("project folder"), "{e}");
     assert!(r.writes().is_empty());
+}
+
+// ------------------------------------------------- open-ended campaigns, payer
+
+#[test]
+fn a_campaign_with_no_end_date_is_never_approved_and_is_paused() {
+    let r = rig();
+    let m = r.approved();
+    r.world.lock().unwrap().campaign["schedule"]["durationInDays"] = json!(0);
+    for request in [
+        SpendRequest::Resume { campaign_id: CID.into() },
+        SpendRequest::IncreaseBudget { campaign_id: CID.into(), to_micros: 30_000_000 },
+        SpendRequest::ResumeAd { campaign_id: CID.into(), ad_id: "ad-b".into() },
+    ] {
+        let e = m.propose(request.clone()).map(|p| p.summary).expect_err("open-ended").to_string();
+        assert!(e.contains("no end date"), "{request:?}: {e}");
+    }
+    assert!(r.writes().is_empty());
+    m.tick();
+    assert!(campaign_paused(&r), "7 days became open-ended: {:?}", r.writes());
+}
+
+#[test]
+fn every_summary_names_who_pays_and_for_which_experience() {
+    let r = rig();
+    let m = r.with_phrase();
+    let personal = m.propose(SpendRequest::Create { spec: spec() }).unwrap().summary;
+    assert!(personal.contains("billed to your personal account"), "{personal}");
+    let mut group = spec();
+    group.billing_account_id = Some("9999aaaa-group-account".into());
+    let summary = m.propose(SpendRequest::Create { spec: group }).unwrap().summary;
+    assert!(summary.contains("billed to account 9999aaaa-group-account"), "{summary}");
+
+    r.world.lock().unwrap().campaign["billingAccountId"] = json!("9999aaaa-group-account");
+    let m = r.ads();
+    let p = m.propose(SpendRequest::Create { spec: spec() }).unwrap();
+    m.approve(&p.digest, &phrase()).unwrap();
+    for request in [
+        SpendRequest::Resume { campaign_id: CID.into() },
+        SpendRequest::IncreaseBudget { campaign_id: CID.into(), to_micros: 30_000_000 },
+        SpendRequest::ResumeAd { campaign_id: CID.into(), ad_id: "ad-b".into() },
+    ] {
+        let s = m.propose(request).unwrap().summary;
+        assert!(s.contains("experience 123") && s.contains("billed to account 9999aaaa-group-account"), "{s}");
+    }
+    // Roblox may leave the account out: say so rather than guess.
+    r.world.lock().unwrap().campaign.as_object_mut().unwrap().remove("billingAccountId");
+    let s = m.propose(SpendRequest::Resume { campaign_id: CID.into() }).unwrap().summary;
+    assert!(s.contains("billing account not reported"), "{s}");
+}
+
+#[test]
+fn an_approval_goes_stale_when_the_payer_changes_underneath_it() {
+    let r = rig();
+    let m = r.approved();
+    let requests = [
+        SpendRequest::Resume { campaign_id: CID.into() },
+        SpendRequest::IncreaseBudget { campaign_id: CID.into(), to_micros: 30_000_000 },
+        SpendRequest::ResumeAd { campaign_id: CID.into(), ad_id: "ad-b".into() },
+    ];
+    let proposals: Vec<_> = requests.into_iter().map(|q| m.propose(q).unwrap()).collect();
+    r.world.lock().unwrap().campaign["billingAccountId"] = json!("someone-else");
+    for p in proposals {
+        assert!(m.approve(&p.digest, &phrase()).is_err(), "{}", p.summary);
+    }
+    assert!(r.writes().is_empty(), "{:?}", r.writes());
+}
+
+// ------------------------------------------------- guards that had no test
+
+#[test]
+fn a_hostile_analytics_operation_path_is_never_requested() {
+    for path in ["ads-management/v1/campaigns", "v1/universes/../../x", "v1/universes/123/x?y=1", "v1/universes/123/x#y"] {
+        let r = rig();
+        let m = r.ads();
+        r.world.lock().unwrap().metrics["pending"] = json!(path);
+        let e = m.metrics("123", CID, "2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z").unwrap_err().to_string();
+        assert!(e.contains("unexpected analytics operation path"), "{path}: {e}");
+        assert!(r.hits().iter().all(|h| h.method == "POST"), "{path}: {:?}", r.hits());
+    }
+}
+
+#[test]
+fn resuming_an_ad_is_refused_over_budget_or_when_the_ad_changed() {
+    let r = rig();
+    let m = r.approved();
+    let resume_b = || SpendRequest::ResumeAd { campaign_id: CID.into(), ad_id: "ad-b".into() };
+    let p = m.propose(resume_b()).unwrap();
+    r.world.lock().unwrap().campaign["budget"]["amountMicros"] = json!("50000000");
+    let e = m.approve(&p.digest, &phrase()).unwrap_err().to_string();
+    assert!(e.contains("above what was approved"), "{e}");
+
+    r.world.lock().unwrap().campaign = campaign("ACTIVE", "20000000");
+    let p = m.propose(resume_b()).unwrap();
+    r.world.lock().unwrap().ads[1]["creativeAssetId"] = json!("999");
+    let e = m.approve(&p.digest, &phrase()).unwrap_err().to_string();
+    assert!(e.contains("ad changed"), "{e}");
+    assert!(r.writes().is_empty(), "{:?}", r.writes());
+}
+
+#[test]
+fn a_campaign_that_cannot_be_recorded_is_paused() {
+    let r = rig();
+    let m = r.with_phrase();
+    let p = m.propose(SpendRequest::Create { spec: spec() }).unwrap();
+    r.world.lock().unwrap().corrupt_on_create = Some(r.dir.join("ads_state.json"));
+    let e = m.approve(&p.digest, &phrase()).unwrap_err().to_string();
+    assert!(e.contains("paused: true"), "{e}");
+    assert!(campaign_paused(&r), "{:?}", r.writes());
+}
+
+#[test]
+fn a_created_campaign_id_that_is_not_an_id_is_never_recorded() {
+    let r = rig();
+    let m = r.with_phrase();
+    let p = m.propose(SpendRequest::Create { spec: spec() }).unwrap();
+    r.world.lock().unwrap().campaign["id"] = json!("../billing-accounts");
+    let e = m.approve(&p.digest, &phrase()).unwrap_err().to_string();
+    assert!(e.contains("invalid id"), "{e}");
+    assert_eq!(m.status()["mode"], "dry_run");
+}
+
+#[test]
+fn tick_pauses_a_campaign_with_no_approved_thumbnail_serving() {
+    let r = rig();
+    let m = r.approved();
+    for ad in r.world.lock().unwrap().ads.as_array_mut().unwrap() {
+        ad["creativeAssetId"] = json!("999");
+    }
+    let out = m.tick();
+    assert!(campaign_paused(&r), "{:?}", r.writes());
+    assert_eq!(out["actions"][0]["reason"], "no approved thumbnail is serving");
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()
+}
+
+#[test]
+fn the_lockout_lasts_fifteen_minutes_doubles_and_ends() {
+    let r = rig();
+    let m = r.with_phrase();
+    let p = m.propose(SpendRequest::Create { spec: spec() }).unwrap();
+    let miss = || assert!(m.approve(&p.digest, "not the right passphrase").is_err());
+    let locked_for = || r.state()["locked_until"].as_u64().unwrap().saturating_sub(now_secs());
+    let unlock = || {
+        let mut s = r.state();
+        s["locked_until"] = json!(now_secs() - 1);
+        r.put_state(&s);
+    };
+    for _ in 0..4 {
+        miss();
+    }
+    assert_eq!(r.state()["locked_until"], 0, "four tries are free");
+    miss();
+    assert!((880..=900).contains(&locked_for()), "{}", locked_for());
+    unlock();
+    miss();
+    assert!((1780..=1800).contains(&locked_for()), "{}", locked_for());
+    unlock();
+    m.approve(&p.digest, &phrase()).expect("the lock ends");
+}
+
+#[test]
+fn a_correct_passphrase_resets_the_failed_attempts() {
+    let r = rig();
+    let m = r.with_phrase();
+    for round in 0..2 {
+        let p = m.propose(SpendRequest::Create { spec: spec() }).unwrap();
+        for _ in 0..4 {
+            assert!(m.approve(&p.digest, "not the right passphrase").is_err());
+        }
+        m.approve(&p.digest, &phrase()).unwrap_or_else(|e| panic!("round {round}: {e}"));
+    }
+}
+
+#[test]
+fn a_secrets_folder_inside_a_project_is_refused() {
+    let r = rig();
+    let project = r.dir.with_extension("proj");
+    let _ = std::fs::remove_dir_all(&project);
+    let store = SecretStore::at(project.join("secrets"));
+    store.set(OPENCLOUD_KEY, &fake_key()).unwrap();
+    set_owner_passphrase(&store, &phrase()).unwrap();
+    // the data folder is clean; only the secrets folder sits in a project
+    let m = AdsManager::with_base(&r.dir, store.clone(), r.base.clone());
+    let p = m.propose(SpendRequest::Create { spec: spec() }).unwrap();
+    std::fs::write(project.join("default.project.json"), "{}").unwrap();
+    let e = m.approve(&p.digest, &phrase()).unwrap_err().to_string();
+    assert!(e.contains("project folder"), "{e}");
+    std::fs::remove_file(store.dir().join("ads_owner.pbkdf2")).unwrap();
+    let e = set_owner_passphrase(&store, &phrase()).unwrap_err().to_string();
+    assert!(e.contains("project folder"), "{e}");
+    assert!(r.writes().is_empty());
+}
+
+#[test]
+fn tick_does_not_follow_a_redirect_with_the_key() {
+    let r = rig();
+    let m = r.approved();
+    let elsewhere = bind();
+    elsewhere.set_nonblocking(true).unwrap();
+    r.world.lock().unwrap().redirect = Some(format!("http://{}/steal", elsewhere.local_addr().unwrap()));
+    // A follower would hang on the silent listener until its timeout, then still count.
+    m.tick();
+    assert!(elsewhere.accept().is_err(), "the tick client followed a redirect");
+    r.clear();
+    assert!(m.campaign(CID).is_err());
+    assert!(elsewhere.accept().is_err(), "the client followed a redirect");
+}
+
+#[test]
+fn real_spend_is_switched_off_until_the_other_routes_are_closed() {
+    let r = rig();
+    r.with_phrase();
+    let real = AdsManager::with_base(&r.dir, r.store(), "https://apis.example.invalid");
+    let e = real.approve("deadbeef", &phrase()).unwrap_err().to_string();
+    assert!(e.contains("switched off"), "{e}");
+    assert_eq!(real.status()["real_spend_enabled"], false);
 }

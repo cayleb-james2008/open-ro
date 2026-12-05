@@ -72,6 +72,9 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const SCHEMA_VERSION: u32 = 1;
+/// Off until no HTTP request can make this process run a program (see the threat
+/// model). While off, only a loopback test server can be approved against.
+const REAL_SPEND_ENABLED: bool = false;
 const MAX_CAMPAIGN_NAME_BYTES: usize = 120;
 const MAX_ASSET_KEY_BYTES: usize = 200;
 const MAX_CREATIVE_VARIANTS: usize = 8;
@@ -504,39 +507,68 @@ pub enum SpendRequest {
     ResumeAd { campaign_id: String, ad_id: String },
 }
 
+/// The experience a campaign advertises and the account billed for it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Payer {
+    universe_id: String,
+    /// As Roblox reports it; it may leave it out.
+    billing_account_id: Option<String>,
+}
+
+impl Payer {
+    fn of(campaign: &Value) -> Result<Payer, AdsError> {
+        Ok(Payer {
+            universe_id: text(campaign, "/targetUniverseId")?.to_string(),
+            billing_account_id: campaign["billingAccountId"].as_str().filter(|s| !s.is_empty()).map(String::from),
+        })
+    }
+
+    fn describe(&self) -> String {
+        let billed = self.billing_account_id.as_ref().map_or_else(
+            || "billing account not reported by Roblox (check Ads Manager)".to_string(),
+            |id| format!("billed to account {id}"),
+        );
+        format!("experience {}, {billed}", self.universe_id)
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Action {
     Create { spec: CampaignSpec },
-    Resume { campaign_id: String, terms: Terms },
-    IncreaseBudget { campaign_id: String, from_micros: u64, terms: Terms },
-    ResumeAd { campaign_id: String, ad_id: String, creative_asset_id: String },
+    Resume { campaign_id: String, payer: Payer, terms: Terms },
+    IncreaseBudget { campaign_id: String, payer: Payer, from_micros: u64, terms: Terms },
+    ResumeAd { campaign_id: String, payer: Payer, ad_id: String, creative_asset_id: String },
 }
 
 impl Action {
     fn summary(&self) -> String {
         match self {
             Action::Create { spec } => format!(
-                "CREATE campaign {:?} for experience {}: {}; objective {}, paid by {}, starting {}, targeting {}",
+                "CREATE campaign {:?} for experience {}, billed to {}: {}; objective {}, paid by {}, starting {}, targeting {}",
                 spec.name.trim(),
                 spec.target_universe_id,
+                // Roblox bills the key owner's personal account when none is named.
+                spec.billing_account_id.as_ref().map_or("your personal account".to_string(), |id| format!("account {id}")),
                 spec.terms().describe(),
                 spec.objective,
                 spec.payment_type,
                 spec.start_time,
                 spec.targeting.as_ref().map_or("everyone".to_string(), Value::to_string),
             ),
-            Action::Resume { campaign_id, terms } => {
-                format!("RESUME campaign {campaign_id}: {}", terms.describe())
+            Action::Resume { campaign_id, payer, terms } => {
+                format!("RESUME campaign {campaign_id} for {}: {}", payer.describe(), terms.describe())
             }
-            Action::IncreaseBudget { campaign_id, from_micros, terms } => format!(
-                "RAISE the budget of campaign {campaign_id} from {}: {}",
+            Action::IncreaseBudget { campaign_id, payer, from_micros, terms } => format!(
+                "RAISE the budget of campaign {campaign_id} for {} from {}: {}",
+                payer.describe(),
                 usd(*from_micros),
                 terms.describe()
             ),
-            Action::ResumeAd { campaign_id, ad_id, creative_asset_id } => {
-                format!("RESUME ad {ad_id} (thumbnail {creative_asset_id}) in campaign {campaign_id}")
-            }
+            Action::ResumeAd { campaign_id, payer, ad_id, creative_asset_id } => format!(
+                "RESUME ad {ad_id} (thumbnail {creative_asset_id}) in campaign {campaign_id} for {}",
+                payer.describe()
+            ),
         }
     }
 }
@@ -789,10 +821,14 @@ fn live_terms(c: &Value) -> Result<Terms, AdsError> {
     if c.get("status").and_then(Value::as_str) == Some("CANCELLED") {
         return denied("a cancelled campaign cannot be changed");
     }
+    let duration_days = duration_days(c)?;
+    if duration_days == 0 {
+        return denied("this campaign has no end date (durationInDays 0), so its cost has no limit; it cannot be approved");
+    }
     Ok(Terms {
         budget_type: kind.to_string(),
         budget_micros: amount.max(pending.unwrap_or(0)),
-        duration_days: duration_days(c)?,
+        duration_days,
         creative_asset_ids: sorted(&creatives),
     })
 }
@@ -820,6 +856,10 @@ impl AdsManager {
     pub fn tick_every(mut self, secs: u64) -> Self {
         self.tick_secs = secs;
         self
+    }
+
+    fn spend_enabled(&self) -> bool {
+        REAL_SPEND_ENABLED || self.base.starts_with("http://127.0.0.1:")
     }
 
     // ------------------------------------------------------------ state
@@ -861,6 +901,7 @@ impl AdsManager {
             "passphrase_set": self.store.dir().join(PASSPHRASE_FILE).is_file(),
             "locked_until": state.locked_until,
             "optimises_on": "cost_per_click",
+            "real_spend_enabled": self.spend_enabled(),
             "error": error,
         })
     }
@@ -1119,8 +1160,9 @@ impl AdsManager {
                 Action::Create { spec }
             }
             SpendRequest::Resume { campaign_id } => {
-                let terms = live_terms(&self.campaign(&campaign_id)?)?;
-                Action::Resume { campaign_id, terms }
+                let current = self.campaign(&campaign_id)?;
+                let terms = live_terms(&current)?;
+                Action::Resume { campaign_id, payer: Payer::of(&current)?, terms }
             }
             SpendRequest::IncreaseBudget { campaign_id, to_micros } => {
                 let current = self.campaign(&campaign_id)?;
@@ -1131,15 +1173,17 @@ impl AdsManager {
                     return denied("that is not an increase; lowering needs no approval");
                 }
                 terms.budget_micros = to_micros;
-                Action::IncreaseBudget { campaign_id, from_micros, terms }
+                Action::IncreaseBudget { campaign_id, payer: Payer::of(&current)?, from_micros, terms }
             }
             SpendRequest::ResumeAd { campaign_id, ad_id } => {
                 check_id(&ad_id)?;
+                let current = self.campaign(&campaign_id)?;
+                live_terms(&current)?;
                 let ads = self.ads_of(&campaign_id)?;
                 let ad = ads.iter().find(|a| a["id"] == ad_id.as_str());
                 let Some(ad) = ad else { return api_err("no such ad in that campaign") };
                 let creative_asset_id = text(ad, "/creativeAssetId")?.to_string();
-                Action::ResumeAd { campaign_id, ad_id, creative_asset_id }
+                Action::ResumeAd { campaign_id, payer: Payer::of(&current)?, ad_id, creative_asset_id }
             }
         };
         let _guard = lock();
@@ -1159,6 +1203,15 @@ impl AdsManager {
     /// The only path that can start or raise spend. `passphrase` must come from the
     /// owner's own keyboard; it is checked and dropped, never stored or echoed.
     pub fn approve(&self, digest: &str, passphrase: &str) -> Result<Value, AdsError> {
+        if !self.spend_enabled() {
+            return denied("real ad spend is switched off in this build: some HTTP routes can still run programs, which could forge an approval. Start campaigns in Roblox Ads Manager");
+        }
+        if crate::tool_adapters::local_programs_allowed() {
+            return denied(format!(
+                "{} is on, so requests can run local programs; restart without it to approve ad spend",
+                crate::tool_adapters::ALLOW_LOCAL_PROGRAMS_ENV
+            ));
+        }
         let pending = self.consume(digest, passphrase)?;
         self.execute(pending)
     }
@@ -1225,30 +1278,29 @@ impl AdsManager {
                 }
                 Ok(created)
             }
-            Action::Resume { campaign_id, terms } => {
+            Action::Resume { campaign_id, payer, terms } => {
                 let current = self.campaign(&campaign_id)?;
-                if live_terms(&current)? != terms {
+                if live_terms(&current)? != terms || Payer::of(&current)? != payer {
                     return denied("the campaign changed since it was proposed; propose again");
                 }
-                let universe = text(&current, "/targetUniverseId")?;
-                self.record(&campaign_id, universe, terms, &digest)?;
+                self.record(&campaign_id, &payer.universe_id, terms, &digest)?;
                 Self::patch(&client, &campaign_id, json!({ "status": "ACTIVE" }))
             }
-            Action::IncreaseBudget { campaign_id, from_micros, terms } => {
+            Action::IncreaseBudget { campaign_id, payer, from_micros, terms } => {
                 let current = self.campaign(&campaign_id)?;
                 let now = live_terms(&current)?;
                 let (_, amount, pending) = budget(&current)?;
                 if pending.map_or(amount, |p| p.min(amount)) != from_micros
                     || (Terms { budget_micros: terms.budget_micros, ..now }) != terms
+                    || Payer::of(&current)? != payer
                 {
                     return denied("the campaign changed since it was proposed; propose again");
                 }
-                let universe = text(&current, "/targetUniverseId")?;
                 let amount = terms.budget_micros.to_string();
-                self.record(&campaign_id, universe, terms, &digest)?;
+                self.record(&campaign_id, &payer.universe_id, terms, &digest)?;
                 Self::patch(&client, &campaign_id, json!({ "budget": { "amountMicros": amount } }))
             }
-            Action::ResumeAd { campaign_id, ad_id, creative_asset_id } => {
+            Action::ResumeAd { campaign_id, payer, ad_id, creative_asset_id } => {
                 let approved = {
                     let _guard = lock();
                     self.load()?.campaigns.get(&campaign_id).cloned()
@@ -1259,6 +1311,9 @@ impl AdsManager {
                 let current = self.campaign(&campaign_id)?;
                 if live_terms(&current)?.budget_micros > approved.terms.budget_micros {
                     return denied("the campaign's budget is above what was approved");
+                }
+                if Payer::of(&current)? != payer {
+                    return denied("the campaign changed since it was proposed; propose again");
                 }
                 if !self.ads_of(&campaign_id)?.iter().any(|a| {
                     a["id"] == ad_id.as_str() && a["creativeAssetId"] == creative_asset_id.as_str()
@@ -1364,7 +1419,7 @@ impl AdsManager {
             kind == approved.terms.budget_type
                 && amount <= approved.peak_micros
                 && pending.unwrap_or(amount) <= approved.terms.budget_micros
-        }) && duration_days(&campaign).is_ok_and(|d| d <= approved.terms.duration_days);
+        }) && duration_days(&campaign).is_ok_and(|d| d != 0 && d <= approved.terms.duration_days);
         if !within {
             pause(actions, None, "budget or schedule is above what the owner approved");
             return Ok(());
@@ -1445,6 +1500,30 @@ fn encode(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_old_or_future_dated_proposal_is_expired() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("no-such-test-dir");
+        let dir = std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from).unwrap_or(dir).join(format!("ads-expiry-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let m = AdsManager::with_base(&dir, SecretStore::at(dir.join("secrets")), "http://127.0.0.1:1");
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+        for created in [now - PROPOSAL_TTL_SECS - 5, now + CLOCK_SLACK_SECS + 60] {
+            let action = Action::ResumeAd {
+                campaign_id: "c".into(),
+                payer: Payer { universe_id: "1".into(), billing_account_id: None },
+                ad_id: "a".into(),
+                creative_asset_id: "1".into(),
+            };
+            let digest = Pending::digest_of("n", created, &action);
+            let mut state = State::default();
+            state.proposals.push(Pending { digest: digest.clone(), nonce: "n".into(), created, action });
+            m.save(&state).unwrap();
+            let e = m.approve(&digest, "irrelevant passphrase").unwrap_err().to_string();
+            assert!(e.contains("expired"), "{created}: {e}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn break_even_math_handles_zero_and_invalid_inputs() {
