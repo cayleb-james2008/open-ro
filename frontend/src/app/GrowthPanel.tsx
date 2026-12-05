@@ -214,7 +214,7 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
         />
         <Toggle
           label="Let the AI helper read member messages"
-          hint="Off by default. Turning it on sends members' messages to your AI model provider. Discord's developer terms allow that only if the provider has agreed in writing to use them just for you and not to train on them, your bot has a privacy policy, and the bot has the Message Content intent. Check these first."
+          hint="Off by default. Turning it on sends members' messages to your AI model provider. Discord's developer terms allow that only if the provider has agreed in writing to use them just for you and not to train on them, your bot has a privacy policy, and the bot has the Message Content intent. A personal chat plan or a coding CLI subscription usually does not give that written promise. Check these first."
           checked={Boolean(st.agent_reads_messages)}
           disabled={busy !== null}
           onChange={(on) => void run("reads", () => call("/api/discord/member-reading", { on }), on ? "Member reading on." : "Member reading off.")}

@@ -998,7 +998,7 @@ impl ModelClient {
         let _ = std::fs::create_dir_all(&self.agy_dir);
         let abs_agy_dir = std::fs::canonicalize(&self.agy_dir).unwrap_or_else(|_| self.agy_dir.clone());
         let abs_reports = std::fs::canonicalize(reports_dir).unwrap_or_else(|_| reports_dir.to_path_buf());
-        let mut child = Command::new(&bin)
+        let mut child = crate::projects::guarded_command(&bin, &abs_agy_dir, &[] as &[&str], false)
             .arg("-p")
             .arg(prompt)
             .arg("--model")
@@ -1064,6 +1064,8 @@ impl ModelClient {
 
     /// One turn through `agy -p`: stdin ignored (agy hangs on an open stdin),
     /// all tools denied, run in an empty sandbox directory, hard timeout.
+    // The CLI backends run with OpenRO's secrets and Discord state hidden as well, in
+    // case their own tool denials ever fail.
     fn chat_agy(&self, messages: &[Value]) -> Result<String, String> {
         if !self.is_configured() {
             return Err("Antigravity (agy) is not installed here, so nothing was built. Install it or pick another model in Settings.".to_string());
@@ -1072,7 +1074,7 @@ impl ModelClient {
         let _ = std::fs::create_dir_all(&self.agy_dir);
         let abs_agy_dir = std::fs::canonicalize(&self.agy_dir).unwrap_or_else(|_| self.agy_dir.clone());
         let prompt = flatten_messages(messages);
-        let mut child = Command::new(&bin)
+        let mut child = crate::projects::guarded_command(&bin, &abs_agy_dir, &[] as &[&str], false)
             .arg("-p")
             .arg(&prompt)
             .arg("--model")
@@ -1294,7 +1296,7 @@ impl ModelClient {
             prompt.push_str("\n[older turns trimmed to fit]");
         }
         let abs_oc_dir = std::fs::canonicalize(&self.oc_dir).unwrap_or_else(|_| self.oc_dir.clone());
-        let mut child = Command::new(&bin)
+        let mut child = crate::projects::guarded_command(&bin, &abs_oc_dir, &[] as &[&str], false)
             // v1.53.0: a private OpenCode server per turn. The shared background service
             // resolves agents against its own project registry and intermittently answered
             // "Agent not found: openro-swarm" for the same directory and config.
