@@ -201,7 +201,7 @@ import {
 } from "./app/marketTaste";
 import type { GameSystemDef } from "./app/systems";
 import { UpdateStrip, useUpdate } from "./app/Update";
-import type { AntigravityIssue } from "./app/data";
+import { ONBOARDING_KEY, type AntigravityIssue, type ConfigSnap } from "./app/data";
 
 type Pending = { message?: string; build?: string; undo?: boolean };
 type Notice = { text: string; bad?: boolean; user?: boolean };
@@ -626,6 +626,11 @@ export function App() {
     }
   });
   const [wizardOpen, setWizardOpen] = useState(false);
+  // First run with no AI set up: guide the beginner instead of leaving chat dead.
+  useEffect(() => {
+    try { if (localStorage.getItem(ONBOARDING_KEY) === "1") return; } catch { return; }
+    read<ConfigSnap>("/api/config").then((c) => { if (c && c.model_configured === false) setWizardOpen(true); }).catch(() => {});
+  }, []);
   const [twoWaySyncOpen, setTwoWaySyncOpen] = useState(false);
   const [projectsOpen, setProjectsOpen] = useState(false);
   const [openedDialogs, setOpenedDialogs] = useState<{

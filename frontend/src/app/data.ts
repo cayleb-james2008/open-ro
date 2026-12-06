@@ -81,6 +81,8 @@ export type PlaceInstance = { class_name?: string; properties?: Record<string, u
 export type Place = { scripts: Record<string, string>; instances: Record<string, PlaceInstance> };
 export type ChatList = { chats: Chat[]; active: string; can_undo: boolean; can_redo?: boolean };
 export type PartPreset = "block" | "sphere" | "cylinder" | "spawn" | "jump_pad" | "kill_brick" | "decal_board";
+export const ONBOARDING_KEY = "openro-onboarding-done";
+
 export type WorkspaceMode = "studio_mcp" | "plugin" | "local_place" | "browser_place" | "disconnected";
 
 export type ComposerMode = "swarm" | "agent" | "plan" | "ask";
