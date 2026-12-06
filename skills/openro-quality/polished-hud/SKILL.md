@@ -7,6 +7,8 @@ description: The quality bar and exact tool loop for a Roblox HUD in OpenRO. Use
 
 Read this before any UI work on a game.
 
+Also read `ui-style-recipes`: it picks the style from the player's references (glass is one style, not the only one) and holds the button, shop and motion recipes.
+
 ## Non-negotiable bar
 
 - A HUD is never bare text on a transparent background. Every panel is a **glass plate** in sleek anime obsidian glass (`Frame`/`CanvasGroup` with `#10141E` -> `#090B12` `UIGradient`, `12–14px` `UICorner`), a **razor-thin `1–1.5px` luminous gradient hairline `UIStroke`** (NO `>= 2.5px` comic ink borders or chunky `3.5px` outer plates), **paired typography** (`GothamBold` display + `SourceSans` body + `RobotoMono` tabular counters), and a soft depth shadow (`Offset(0, 4)`, `BackgroundTransparency = 0.45`).
