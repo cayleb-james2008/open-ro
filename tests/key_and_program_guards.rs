@@ -302,6 +302,16 @@ fn requests_cannot_name_a_program_to_run() {
     std::thread::sleep(Duration::from_millis(200));
     assert!(marker.exists(), "the Blender path saved in Tool Library was ignored: {r}");
 
+    // The Tool Library's address and provider fields save from the page, with or without
+    // the page's headers, as on main.
+    for ui in [true, false] {
+        let url = format!("https://images.example.test/v{}", u8::from(ui));
+        let (code, r) = http(port, "POST", "/api/library/configure", Some(json!({ "id": "blender-3d-pipeline", "base_url": url, "provider": "custom" })), ui);
+        assert_eq!(code, 200, "{r}");
+        assert_eq!(r["pack"]["base_url"], json!(url), "{r}");
+        assert_eq!(r["pack"]["provider"], "custom", "{r}");
+    }
+
     // Settings: the Studio MCP command and the no-sandbox switch save from the page only.
     for body in [json!({ "mcp_command": p }), json!({ "allow_unsandboxed_agent_code": true })] {
         let (code, r) = http(port, "POST", "/api/config", Some(body.clone()), false);

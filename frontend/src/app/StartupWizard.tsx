@@ -94,6 +94,7 @@ export function StartupWizard({
         api_key: provider === "openai" && apiKey.trim() ? apiKey.trim() : undefined,
       });
       if (res.ok === false) { toast.error(res.error || "Could not save model."); return; }
+      if (res.api_key_dropped) toast.warning("The saved model key was removed: it belonged to the old address. Type the key for this address in Settings.");
       onApplied({ studioConnected: res.studio_connected, modelConfigured: res.model_configured, workspaceMode: res.active_backend, modelId: res.model_id });
       setStep(2);
     } catch {

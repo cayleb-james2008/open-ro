@@ -44,6 +44,46 @@ fn model_stub(script: Vec<Value>) -> String {
     base
 }
 
+/// A Roblox Open Cloud stand-in: campaign options and validation answer; every request
+/// line is kept so a test can see that no campaign was created.
+fn opencloud_stub() -> (String, Arc<std::sync::Mutex<Vec<String>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let keep = Arc::clone(&seen);
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            let _ = reader.read_line(&mut line);
+            let mut len = 0usize;
+            loop {
+                let mut h = String::new();
+                if reader.read_line(&mut h).unwrap_or(0) == 0 || h == "\r\n" {
+                    break;
+                }
+                if let Some(v) = h.to_ascii_lowercase().strip_prefix("content-length:") {
+                    len = v.trim().parse().unwrap_or(0);
+                }
+            }
+            let mut body = vec![0; len];
+            let _ = reader.read_exact(&mut body);
+            keep.lock().unwrap().push(line.trim().to_string());
+            let reply = if line.contains("campaign-options") {
+                json!({ "budgetConstraints": [{ "budgetType": "DAILY", "minimumAmountMicros": "1000000" }] })
+            } else if line.contains("campaigns:validate") {
+                json!({ "valid": true, "errors": [] })
+            } else {
+                json!({ "id": "should-not-be-created" })
+            }
+            .to_string();
+            let mut s = stream;
+            let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}", reply.len());
+        }
+    });
+    (base, seen)
+}
+
 fn http(port: u16, method: &str, path: &str, body: Value) -> (u16, Value) {
     let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
     s.set_read_timeout(Some(Duration::from_secs(120))).unwrap();
@@ -66,8 +106,18 @@ fn chat_reaches_growth_tools_but_never_spend_or_settings() {
     let data = std::env::temp_dir().join(format!("openro-growth-chat-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&data);
     std::fs::create_dir_all(&data).unwrap();
+    let (oc_base, oc_seen) = opencloud_stub();
+    std::env::set_var("OPENRO_OPENCLOUD_BASE", &oc_base);
+    openro_rs::secrets::SecretStore::for_data_dir(&data).set(openro_rs::secrets::OPENCLOUD_KEY, "fake-chat-ads-key-0003").unwrap();
+    let spec = json!({
+        "name": "Launch", "objective": "PLAYS", "payment_type": "ADS_CREDIT", "target_universe_id": "123",
+        "creative_asset_ids": ["111"], "budget_type": "DAILY", "budget_micros": 5_000_000u64,
+        "start_time": "2027-01-01T00:00:00Z", "duration_days": 3
+    });
     let base = model_stub(vec![
         json!({ "steps": [{ "tool": "ads_status", "args": {} }, { "tool": "discord_status", "args": {} }] }),
+        json!({ "tool": "ads_propose", "args": { "request": { "action": "create", "spec": spec } } }),
+        json!({ "tool": "discord_ask", "args": { "message": "welcome the new players" } }),
         json!({ "tool": "discord_pause", "args": {} }),
         json!({ "tool": "ads_approve", "args": { "digest": "00" } }),
         json!({ "tool": "ads_set_cap", "args": { "amount": "9999" } }),
@@ -88,7 +138,7 @@ fn chat_reaches_growth_tools_but_never_spend_or_settings() {
     let (code, chat) = http(port, "POST", "/api/chat", json!({ "message": "Check the Discord server and the ads." }));
     assert_eq!(code, 200, "{chat}");
     let transcript = chat["transcript"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("\n")).unwrap_or_default();
-    for tool in ["ads_status", "discord_status", "discord_pause"] {
+    for tool in ["ads_status", "discord_status", "discord_pause", "ads_propose"] {
         assert!(transcript.contains(&format!("tool {tool} ->")), "{tool} was not reached: {transcript}");
     }
     for tool in ["ads_approve", "ads_set_cap", "discord_member_reading", "adapter_upsert"] {
@@ -96,6 +146,16 @@ fn chat_reaches_growth_tools_but_never_spend_or_settings() {
     }
     assert_eq!(transcript.matches("tool ads_status ->").count(), 2, "the script did not run to the end: {transcript}");
     assert!(data.join("discord/paused").is_file(), "discord_pause did not pause");
+    // The proposal waits in the panel; nothing was created on Roblox.
+    let (_, st) = http(port, "GET", "/api/ads/status", json!({}));
+    assert_eq!(st["proposals"].as_array().map(Vec::len), Some(1), "{st}");
+    assert!(st["proposals"][0]["summary"].as_str().unwrap_or("").contains("$15.00"), "{st}");
+    let lines = oc_seen.lock().unwrap().clone();
+    assert!(lines.iter().any(|l| l.contains("campaigns:validate")), "{lines:?}");
+    assert!(!lines.iter().any(|l| l.starts_with("POST /ads-management/v1/campaigns ")), "a campaign was created: {lines:?}");
+    // discord_ask reached the Discord helper, which needs a connected server.
+    assert!(chat.to_string().contains("Connect the Discord server first"), "{chat}");
+    std::env::remove_var("OPENRO_OPENCLOUD_BASE");
     assert!(!data.join("ads/spend_cap.json").exists(), "the chat set a spending cap");
     assert!(!data.join("discord/agent_reads_messages").exists(), "the chat turned member reading on");
     let adapters = std::fs::read_to_string(data.join("adapters.json")).unwrap_or_default();

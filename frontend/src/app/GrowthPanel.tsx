@@ -331,6 +331,8 @@ function AdsSection({ announce }: { announce: (m: string) => void }) {
   const [campaigns, setCampaigns] = useState<Campaign[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [cap, setCap] = useState("");
+  const [capDirty, setCapDirty] = useState(false);
+  const [capNote, setCapNote] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const s = await call<AdsStatus>("/api/ads/status");
@@ -342,6 +344,10 @@ function AdsSection({ announce }: { announce: (m: string) => void }) {
     setErr(s.error ?? null);
     setSt(s);
   }, []);
+  // The field shows the saved cap until the owner edits it.
+  useEffect(() => {
+    if (!capDirty && st) setCap(st.cap_micros ? (st.cap_micros / 1_000_000).toFixed(2) : "");
+  }, [st, capDirty]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -372,8 +378,9 @@ function AdsSection({ announce }: { announce: (m: string) => void }) {
     if (r.paused?.length) notes.push(`Paused ${r.paused.length === 1 ? "campaign" : "campaigns"} ${r.paused.join(", ")}, because more than the new cap was already committed.`);
     if (r.not_paused?.length) notes.push(`Could not pause ${r.not_paused.map((x) => `${x.campaign_id} (${x.error})`).join(", ")}. Pause ${r.not_paused.length === 1 ? "it" : "them"} in Ads Manager.`);
     if (r.unknown_creates?.length) notes.push(`Check Ads Manager for campaigns whose creation was never confirmed: ${r.unknown_creates.join("; ")}.`);
-    setErr(r.not_paused?.length || r.unknown_creates?.length ? notes.join(" ") : null);
-    setCap("");
+    setErr(null);
+    setCapNote(notes.length ? notes.join(" ") : null);
+    setCapDirty(false);
     announce(["Spending cap saved.", ...notes].join(" "));
     await load();
   };
@@ -422,9 +429,10 @@ function AdsSection({ announce }: { announce: (m: string) => void }) {
             : "Empty or 0 keeps ads a dry run: nothing can be approved. Roblox Ads budgets are in US dollars. The cap counts the most each approved campaign can spend, and pausing does not free room."}
         </p>
         <div className="flex flex-col gap-2 sm:flex-row">
-          <Input id="growth-cap" inputMode="decimal" autoComplete="off" spellCheck={false} placeholder={capMicros > 0 ? (capMicros / 1_000_000).toFixed(2) : "0"} aria-describedby="growth-cap-hint" value={cap} onChange={(e) => setCap(e.target.value)} className="font-mono max-md:h-11 sm:max-w-48" />
-          <Button type="submit" size="default" loading={busy === "cap"} className="max-md:min-h-11">Save cap</Button>
+          <Input id="growth-cap" inputMode="decimal" autoComplete="off" spellCheck={false} placeholder="0" aria-describedby="growth-cap-hint" value={cap} onChange={(e) => { setCap(e.target.value); setCapDirty(true); }} className="font-mono max-md:h-11 sm:max-w-48" />
+          <Button type="submit" size="default" disabled={!capDirty} loading={busy === "cap"} className="max-md:min-h-11">Save cap</Button>
         </div>
+        {capNote ? <Notice tone="error">{capNote}</Notice> : null}
         {unknown.length ? (
           <Notice tone="error">Never confirmed by Roblox, so still counted: {unknown.map((r) => `${r.summary} (${usd(r.micros)})`).join("; ")}. Check Ads Manager.</Notice>
         ) : null}
@@ -504,7 +512,7 @@ export function GrowthPanel() {
   const [live, setLive] = useState("");
   return (
     <div className="flex flex-col gap-3">
-      <p className={sub}>Your game's Discord server and Roblox Ads. Owner controls.</p>
+      <p className={sub}>Your game's Discord server and Roblox Ads. You can also ask the chat agent to check them, pause them or propose ads; spending still needs your approval here.</p>
       <DiscordSection announce={setLive} />
       <AdsSection announce={setLive} />
       <p className="sr-only" role="status" aria-live="polite">{live}</p>
