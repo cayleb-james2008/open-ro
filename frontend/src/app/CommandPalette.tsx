@@ -237,7 +237,7 @@ export function CommandPalette({
       out.push({
         kind: "action",
         id: "act-starters",
-        title: "Open Starters & 28 Game Systems",
+        title: `Open Starters & ${GAME_SYSTEMS.length} Game Systems`,
         subtitle: "Browse ready-to-build Roblox blueprints and parametric Luau game systems",
         badge: "Starters",
         badgeCls: "bg-tag-ops-bg text-tag-ops-fg",
@@ -339,7 +339,7 @@ export function CommandPalette({
       }
     }
 
-    // 3. All 28 Roblox Game Systems
+    // 3. All Roblox Game Systems
     for (const sys of GAME_SYSTEMS) {
       out.push({
         kind: "system",
@@ -413,7 +413,7 @@ export function CommandPalette({
                   Studio Command Palette
                 </MorphingDialogTitle>
                 <Pill className="bg-board px-2 py-0.5 text-xs tabular-nums text-ink-2">
-                  28 systems
+                  {GAME_SYSTEMS.length} systems
                 </Pill>
               </div>
               <MorphingDialogClose
@@ -424,7 +424,7 @@ export function CommandPalette({
               </MorphingDialogClose>
             </div>
             <MorphingDialogDescription className="sr-only">
-              Search 28 Roblox game systems, Explorer parts and scripts, Embedded Studio, Tool Library, and Studio workbench actions.
+              Search {GAME_SYSTEMS.length} Roblox game systems, Explorer parts and scripts, Embedded Studio, Tool Library, and Studio workbench actions.
             </MorphingDialogDescription>
 
             <div className="border-b border-hairline px-4 py-3">
@@ -441,8 +441,8 @@ export function CommandPalette({
                     setActiveIdx(0);
                   }}
                   onKeyDown={onInputKeyDown}
-                  aria-label="Search commands, parts, scripts, and 28 game systems"
-                  placeholder="Search 28 game systems, card art, parts, scripts, or actions…"
+                  aria-label={`Search commands, parts, scripts, and ${GAME_SYSTEMS.length} game systems`}
+                  placeholder={`Search ${GAME_SYSTEMS.length} game systems, card art, parts, scripts, or actions…`}
                   className="[&_input]:max-md:!min-h-11 [&_input]:md:!h-9"
                 />
                 {query ? (

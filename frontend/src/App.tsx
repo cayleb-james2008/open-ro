@@ -4660,14 +4660,14 @@ export function App() {
         )}
       </div>
 
-      {/* Starters & 28 Game Systems Dialog */}
+      {/* Starters & Game Systems Dialog */}
       <MorphingDialog open={startersOpen} onOpenChange={setStartersOpen} transition={dialogSpring}>
           <MorphingDialogContainer>
             <MorphingDialogContent className="relative mx-4 flex max-h-[86dvh] w-full max-w-[920px] flex-col overflow-hidden rounded-dialog border border-hairline bg-surface text-ink shadow-lift">
               <div className="flex flex-none items-center justify-between gap-2 border-b border-hairline bg-board/60 px-5 py-3.5">
                 <div className="min-w-0">
                   <MorphingDialogTitle className="text-base font-medium text-ink">
-                    Starters &amp; 28 Roblox Game Systems
+                    Starters &amp; Roblox Game Systems
                   </MorphingDialogTitle>
                   <MorphingDialogDescription className="text-xs text-ink-2">
                     Launch a full playable starter place or compose individual Luau systems directly into Studio.

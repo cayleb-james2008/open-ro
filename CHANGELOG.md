@@ -1,5 +1,6 @@
 ## [Unreleased]
 
+- **Game Systems count follows the catalog (`SystemLibrary.tsx`, `CommandPalette.tsx`, `App.tsx`):** the "28" in labels and placeholders is now the length of the catalog the screen lists; the Starters dialog title no longer carries a number.
 - **Settings and setup open fast (`src/model.rs`, `src/camoufox_browser.rs`):** `GET /api/config` took about a second because it probed local AI gateways and started up to six Python processes on every call. Both answers are now reused (20 s and 60 s); repeat calls take about 10 ms.
 - **Fix:** the Lesson HUD system installed to `StarterPlayerScripts.LessonHud`, which is not a valid Roblox path. It now uses `StarterPlayer.StarterPlayerScripts.LessonHud`. Tests that still counted 28 systems and 60 scripts now match the 30 systems and 62 scripts in the build.
 - **Long builds stay fast (`src/agent.rs`):** every agent step re-sent the whole conversation, so late steps were slow and costly. Tool results more than 8 messages old and over 3,000 characters are now cut to their first 1,200 characters with a note to re-read the file if needed.
