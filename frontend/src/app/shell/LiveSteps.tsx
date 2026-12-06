@@ -1,11 +1,15 @@
 /** Live feed of every agent step on the swarm board, shown under the live tool view.
  * Pick a ninja to follow one agent; any row opens that agent on the Swarm board. */
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft } from "lucide-react";
+import { Activity, ArrowLeft } from "lucide-react";
+import { doing } from "../affect/BuildBoard";
 import { TextShimmer } from "@/components/ui";
 import { PixelNinja, activityFor, activityStateLabel, activityStatus, formatElapsed } from "../SwarmWorkspacePanel";
 import { humanizeSwarmPost, type ActivityStep, type SwarmBoardSnapshot } from "../SwarmBoard";
 import { getAgentTrace, type AgentState, type TraceEntry } from "../teamwork/api";
+
+/** A step summary worth reading: not a raw request or a bare "tool -> ok" receipt. */
+const note = (text: string) => (/^\s*[{\[`]|^[\w.]+ -> ok$|^Calling [\w.]+$/.test(text) ? "" : text);
 
 function stepTime(ms: number): string {
   return ms > 0 ? new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "";
@@ -80,7 +84,7 @@ export function AgentLiveHeader({
           <ArrowLeft className="size-4" strokeWidth={1.5} aria-hidden />
         </button>
         {member && <PixelNinja name={member} size={28} />}
-        <p className="min-w-0 flex-1 truncate text-sm text-ink">
+        <p className="min-w-0 flex-1 truncate text-[15px] text-ink">
           <span className="font-medium">{member ? "@" + member : "All agents"}</span>
           <span className="text-ink-2">{" in " + toolLabel(activeTool)}</span>
         </p>
@@ -88,18 +92,19 @@ export function AgentLiveHeader({
           <span data-live-marker className={"flex-none rounded-chip border border-hairline bg-board px-2 py-0.5 text-xs " + (status === "LIVE" ? "text-pill-active-fg" : status === "STALLED" ? "text-pill-warn-fg" : "text-ink-3")}>{status.charAt(0) + status.slice(1).toLowerCase()}</span>
         ) : null}
         {following && (
-          <span data-live-auto-tag className="flex-none rounded-full border border-hairline bg-board px-2 py-0.5 text-[11px] text-ink-2">
+          <span data-live-auto-tag className="flex-none rounded-full border border-hairline bg-board px-2 py-0.5 text-xs text-ink-2">
             Following most active
           </span>
         )}
       </div>
       {activity ? (
-        <div className="flex min-w-0 items-baseline gap-2 pl-10 text-xs text-ink-2">
-          <span className="min-w-0 flex-none font-mono text-ink">{activity.current_tool || "idle"}</span>
-          <span className="min-w-0 truncate font-mono text-ink-3">{activity.target_path_or_arg || activity.last_action_summary}</span>
-          <span className="flex-none">{activityStateLabel(activity.state)}</span>
-          {model ? <span className="max-w-[8rem] flex-none truncate font-mono text-ink-3">{model}</span> : null}
-          <span className="ms-auto flex-none font-mono tabular-nums text-ink-3">{formatElapsed(activity.elapsed_ms)}</span>
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 pl-10 text-[13px] text-ink-2">
+          <span className="min-w-0 flex-1 truncate text-[15px] text-ink" title={activity.target_path_or_arg || undefined}>
+            {activity.current_tool ? doing(activity.current_tool, activity.target_path_or_arg) : note(activity.last_action_summary) || activityStateLabel(activity.state)}
+          </span>
+          {activity.current_tool || note(activity.last_action_summary) ? <span className="flex-none">{activityStateLabel(activity.state)}</span> : null}
+          {model ? <span className="max-w-[8rem] flex-none truncate font-mono">{model}</span> : null}
+          <span className="ms-auto flex-none tabular-nums">{formatElapsed(activity.elapsed_ms)}</span>
         </div>
       ) : null}
     </div>
@@ -214,7 +219,8 @@ export function LiveSteps({
   return (
     <section aria-label="What the team is doing" data-live-steps data-answers="5" className="flex min-h-0 flex-col border-t border-hairline">
       <div className="flex flex-none items-center gap-2 px-3 pt-3 pb-2">
-        <h2 className="min-w-0 truncate text-sm font-medium text-ink">What the team is doing</h2>
+        <Activity className="size-[18px] shrink-0 text-icon" strokeWidth={1.75} aria-hidden />
+        <h2 className="min-w-0 truncate text-base font-medium text-ink">What the team is doing</h2>
         {live && (
           <span className="inline-flex items-center gap-1.5 rounded-chip bg-pill-active-bg px-2 py-0.5 text-xs font-medium text-pill-active-fg">
             Live
@@ -228,7 +234,7 @@ export function LiveSteps({
       </div>
 
       {!snapshot ? (
-        <p className="px-3 pb-4 text-sm text-ink-2">
+        <p className="px-3 pb-4 text-[15px] text-ink-2">
           No team yet. Describe a game in the chat.
         </p>
       ) : (
@@ -260,32 +266,32 @@ export function LiveSteps({
           {snapshot ? (
             <>
               {who && (
-                <div data-agent-session-card className="mx-2 mb-2 flex flex-col gap-1.5 rounded-lg border border-hairline bg-board/50 p-2.5 text-xs">
+                <div data-agent-session-card className="mx-2 mb-2 flex flex-col gap-1.5 rounded-lg border border-hairline bg-board/50 p-2.5 text-[13px]">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="font-medium text-ink">@{who}</span>
-                    <span className="rounded-chip border border-hairline bg-surface px-1.5 py-0.5 text-[11px] text-ink-2">
+                    <span className="rounded-chip border border-hairline bg-surface px-1.5 py-0.5 text-xs text-ink-2">
                       {agentMeta?.state || activityStateLabel(activeActivity?.state ?? "waiting")}
                     </span>
-                    <span className="font-mono text-[11px] tabular-nums text-ink-3">
+                    <span className="font-mono text-xs tabular-nums text-ink-3">
                       {agentMeta?.turns ?? activeActivity?.turns ?? 0} turns
                     </span>
                     {activeActivity ? (
-                      <span className="font-mono text-[11px] tabular-nums text-ink-3">
+                      <span className="font-mono text-xs tabular-nums text-ink-3">
                         {formatElapsed(activeActivity.elapsed_ms)}
                       </span>
                     ) : null}
                     {(agentMeta?.model_id || activeActivity?.active_model_call?.model_id) ? (
-                      <span className="ms-auto max-w-[9rem] truncate font-mono text-[11px] text-ink-3">
+                      <span className="ms-auto max-w-[9rem] truncate font-mono text-xs text-ink-3">
                         {agentMeta?.model_id || activeActivity?.active_model_call?.model_id}
                       </span>
                     ) : null}
                   </div>
                   {activeBrief ? (
                     <p className="text-ink-2">
-                      <span className="font-medium text-ink">{activeBrief.id}:</span> {activeBrief.title}
+                      <span className="font-medium text-ink">Task:</span> {activeBrief.title}
                     </p>
                   ) : null}
-                  {activeActivity?.thinking ? (
+                  {activeActivity?.thinking && note(activeActivity.thinking) ? (
                     <p aria-live="polite" className="rounded-md bg-surface/80 px-2 py-1 text-ink-2">
                       {activeActivity.thinking}
                     </p>
@@ -295,35 +301,34 @@ export function LiveSteps({
 
               {who && traceEntries.length > 0 && (
                 <div className="px-2 pb-2">
-                  <p className="px-1 pb-1 text-xs font-medium text-ink-2">Session reasoning &amp; tool trace</p>
+                  <p className="px-1 pb-1 text-[13px] font-medium text-ink-2">Everything this agent did</p>
                   <ol data-agent-trace-log className="flex max-h-64 flex-col gap-1 overflow-y-auto pr-0.5">
-                    {[...traceEntries].reverse().map((e) => {
+                    {/* Plumbing (prompts sent, receipts for steps already listed) is not something the agent did. */}
+                    {traceEntries.filter((e) => e.kind === "tool_call" || e.kind === "error" || Boolean(note(traceThought(e))) || (e.kind === "tool_result" && (e.data as { ok?: boolean } | null)?.ok === false)).reverse().map((e) => {
                       const isReply = e.kind === "model_reply" || e.kind === "thought";
                       const isTool = e.kind === "tool_call" || e.kind === "tool_result";
-                      const thought = isReply ? traceThought(e) : "";
+                      const thought = isReply ? note(traceThought(e)) : "";
                       const tname = isTool ? traceToolName(e) : "";
                       const target = isTool ? traceTarget(e) : "";
                       const okFlag = e.data && typeof e.data === "object" && "ok" in (e.data as Record<string, unknown>)
                         ? (e.data as Record<string, unknown>).ok === true
                         : e.kind !== "error";
                       const payload = formatTracePayload(e.data);
+                      const label = isReply ? "Thought" : tname ? doing(tname, target) : e.kind.replace(/_/g, " ");
                       return (
-                        <li key={e.seq} className="rounded-md border border-hairline/70 bg-board/40 px-2 py-1 text-xs">
+                        <li key={e.seq} className="rounded-md border border-hairline/70 bg-board/40 px-2 py-1 text-[13px]">
                           <details>
                             <summary className="flex cursor-pointer items-center gap-1.5 py-0.5 text-ink focus-visible:outline-2 focus-visible:outline-focus">
-                              <span className="font-mono text-[11px] tabular-nums text-ink-3">#{e.seq}</span>
-                              <span className="rounded-sm bg-surface px-1 py-0.5 font-mono text-[11px] text-ink-2">
-                                {isReply ? "reasoning" : tname || e.kind}
-                              </span>
+                              <span className="flex-none text-ink">{label}</span>
                               <span className="min-w-0 flex-1 truncate text-ink-2">
-                                {thought || target || e.summary}
+                                {thought || (isTool ? "" : note(e.summary))}
                               </span>
                               {!okFlag && (
-                                <span className="flex-none text-[11px] font-medium text-pill-pro-fg">fail</span>
+                                <span className="flex-none text-xs font-medium text-pill-pro-fg">failed</span>
                               )}
                             </summary>
                             {payload && (
-                              <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-sm bg-surface p-1.5 font-mono text-[11px] text-ink-2">
+                              <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-sm bg-surface p-1.5 font-mono text-xs text-ink-2">
                                 {payload}
                               </pre>
                             )}
@@ -335,23 +340,22 @@ export function LiveSteps({
                 </div>
               )}
 
-              <p className="px-3 pb-1 text-xs font-medium text-ink-2">Recent tool steps</p>
+              <p className="px-3 pb-1 text-[13px] font-medium text-ink-2">Latest steps</p>
               <ol data-live-ring aria-label="Recent agent steps" className="flex flex-none flex-col gap-0.5 px-2 pb-2">
-                {ring.length === 0 ? <li className="px-2 py-2 text-xs text-ink-3">No tool steps yet.</li> : ring.map((s, i) => (
-                  <li key={i} data-live-step data-live-tool={s.tool} data-live-target={s.target} data-live-ok={String(s.ok)} className="flex min-w-0 items-baseline gap-1.5 rounded-md bg-board/40 px-2 py-1 text-xs">
+                {ring.length === 0 ? <li className="px-2 py-2 text-[13px] text-ink-2">No steps yet.</li> : ring.map((s, i) => (
+                  <li key={i} data-live-step data-live-tool={s.tool} data-live-target={s.target} data-live-ok={String(s.ok)} className="flex min-w-0 items-baseline gap-1.5 rounded-md bg-board/40 px-2 py-1 text-[13px]" title={`${s.tool} ${s.target}`}>
                     {!who ? <span className="min-w-0 flex-none font-medium text-ink">@{s.agent}</span> : null}
-                    <span className="min-w-0 flex-none font-mono text-ink">{s.tool}</span>
-                    <span className="min-w-0 max-w-[8rem] truncate font-mono text-ink-3">{s.target}</span>
-                    <span className="min-w-0 flex-1 truncate text-ink-2">{s.summary}</span>
-                    <span className="flex-none font-mono tabular-nums text-ink-3">{stepTime(s.at_ms)}</span>
+                    <span className="min-w-0 max-w-[60%] truncate text-ink">{s.kind === "thought" ? "Thought" : doing(s.tool, s.target)}</span>
+                    <span className="min-w-0 flex-1 truncate text-ink-2">{s.ok ? note(s.summary) : note(s.summary) || "Failed"}</span>
+                    <span className="flex-none tabular-nums text-ink-2">{stepTime(s.at_ms)}</span>
                   </li>
                 ))}
               </ol>
-              <p className="px-3 pb-1 text-xs font-medium text-ink-2">Board posts</p>
+              <p className="px-3 pb-1 text-[13px] font-medium text-ink-2">Team messages</p>
             </>
           ) : null}
           <ol className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-2">
-            {posts.length === 0 && <li className="px-2 py-3 text-sm text-ink-2">No steps yet.</li>}
+            {posts.length === 0 && <li className="px-2 py-3 text-[15px] text-ink-2">No messages yet.</li>}
             {posts.map((p, i) => {
               const summary = humanizeSwarmPost(p.text).summary || p.kind;
               return (
@@ -360,12 +364,11 @@ export function LiveSteps({
                     type="button"
                     title={p.text}
                     onClick={() => onOpenMember(p.author)}
-                    className={"flex w-full min-w-0 flex-col gap-0.5 rounded-lg px-2.5 py-2 text-left text-sm transition hover:bg-board " + (i === 0 && live ? "bg-board/70" : "")}
+                    className={"flex w-full min-w-0 flex-col gap-0.5 rounded-lg px-2.5 py-2 text-left text-[15px] transition hover:bg-board " + (i === 0 && live ? "bg-board/70" : "")}
                   >
                     <span className="flex min-w-0 items-baseline gap-1.5">
                       <span className="font-medium text-ink">@{p.author}</span>
-                      {p.mentions[0] && <span className="truncate text-xs text-ink-3">to @{p.mentions[0]}</span>}
-                      <span className="ms-auto flex-none font-mono text-xs tabular-nums text-ink-3">#{p.seq}</span>
+                      {p.mentions[0] && <span className="truncate text-[13px] text-ink-2">to @{p.mentions[0]}</span>}
                     </span>
                     {i === 0 && live ? (
                       <TextShimmer className="line-clamp-2">{summary}</TextShimmer>

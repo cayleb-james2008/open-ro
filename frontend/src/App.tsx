@@ -4121,7 +4121,7 @@ export function App() {
                 <span aria-hidden className="hidden shrink-0 text-xs text-ink-3 @[520px]:inline">/</span>
               </>
             )}
-            <h2 className="min-w-0 flex-1 truncate text-sm font-medium text-ink" title={activeTitle}>
+            <h2 className="min-w-0 flex-1 truncate text-base font-medium text-ink" title={activeTitle}>
               {activeTitle}
             </h2>
             {pendingProposalCount > 0 && (
