@@ -14,7 +14,7 @@
 //! - `roblox-market-taste` (live Roblox Explore charts, default `"top-trending"` across all 8 genres)
 //!
 //! One-click installable packs:
-//! - `image-gen-studio` (Gemini Nano Banana / OpenAI Image + Original Anime-Style Character Design Knowledge Point)
+//! - `image-gen-studio` (Gemini Nano Banana / OpenAI Image + Anime-Style Character Design Knowledge Point)
 //! - `model-3d-gen` (Local Blender / procedural `.obj` + Meshy / Tripo)
 //! - `video-gen-studio` (OpenMotion / Veo / Flow)
 //! - `audio-sfx-gen` (Built-in pure-Rust `.wav` synth + ElevenLabs / Lyria)
@@ -708,14 +708,14 @@ impl LibraryManager {
                     (
                         true,
                         format!(
-                            "Image generation API key configured (Gemini Nano Banana / OpenAI Image) + Original Anime-Style Character Design Knowledge Point loaded ({kp_count} archetype guides)."
+                            "Image generation API key configured (Gemini Nano Banana / OpenAI Image) + Anime-Style Character Design Knowledge Point loaded ({kp_count} archetype guides)."
                         ),
                     )
                 } else {
                     (
                         false,
                         format!(
-                            "Original Anime-Style Character Design Knowledge Point loaded ({kp_count} guides), but no GEMINI_API_KEY or OPENAI_API_KEY is configured yet."
+                            "Anime-Style Character Design Knowledge Point loaded ({kp_count} guides), but no GEMINI_API_KEY or OPENAI_API_KEY is configured yet."
                         ),
                     )
                 }
@@ -1528,10 +1528,10 @@ static PACK_SPECS: [PackSpec; 10] = [
         id: "character-parts-forge",
         name: "Character Parts & Accessory Forge",
         category: "3D Pipeline",
-        description: "Pre-installed agent-native workflow for turning a reference sheet into separate, equippable Roblox character parts (head, hair, shirt, pants, shoes, accessories) and split map props/terrain; humans delegate and watch the public board.",
+        description: "Streamlined Tripo Subscription (default via shared headless Camoufox or Tripo OpenAPI v3) + Free Blender MCP R6/prop workflow; local neural Image-to-3D is removed.",
         default_installed: true,
-        version: "1.42.0",
-        default_provider: "openro-asset-forge",
+        version: "2.2.0",
+        default_provider: "tripo-studio",
         tools: &[
             "assets_forge_reference",
             "assets_forge_sheet",
@@ -1540,22 +1540,21 @@ static PACK_SPECS: [PackSpec; 10] = [
             "assets_forge_qc",
         ],
         capabilities: &[
-            "character-part-blueprints",
-            "r6-accessory-attachment-specs",
-            "prop-terrain-part-split",
-            "agent-native-delegate-and-watch",
+            "tripo-studio-camoufox-default",
+            "tripo-openapi-v3",
+            "free-blender-mcp-roblox-stylized",
+            "r6-3d-and-image-references",
         ],
-        env_vars: &["OPENRO_TRIPOSR_ROOT", "OPENRO_BLENDER_PATH"],
-        skill_summary: "Agent-native per-part character blueprints and prop/terrain splitting: separate head/hair/shirt/pants/shoes/accessories with stud dimensions, pivots and attachment points; no human UI clicks required.",
-        skill_markdown: "- CHARACTERS: do NOT reconstruct a whole character mesh. From the approved 3-view sheet, call POST /api/projects/:slug/assets/forge/blueprint and ship one machine-readable part blueprint: each of head, hair, torso/shirt, pants, shoes and every accessory gets a plain name, target shape, palette colour, stud dimensions, pivot/attachment and its own isolated eye-level hero prompt plus the matching crop of the reference sheet. Base silhouette is classic chunky Roblox R6 with a SLIGHT cuboid bevel; vibrant colours; no text, logos or copyrighted likenesses. Each part becomes its own MeshPart/MeshId with its own rbxassetid:// entry.\n- PROPS & TERRAIN: rebuild solid geometry from the approved sheet in headless Blender (palette/silhouette to beveled prisms; terrain gets a solid heightmap volume) -> assets/forge/rebuild -> parts split -> 8-angle turntable pixel QC -> approve. Do not use ML image-to-3D: it produces slabs on this host.\n- Every part must pass the turntable gate (no pancake slab, no monochrome blob, no fragmented floaters) before upload. A part that fails gets a ready-to-run individual-regeneration prompt posted on the public board, never a silent downgrade.\n- Named real-world IP and named memes MUST NOT be skewed or renamed: preserve the recognisable character exactly (Luffy stays Luffy, Pepe stays Pepe). A deterministic TWIST (asymmetric trim, signature accent, emblem, unusual but readable silhouette beat) is allowed ONLY for generic/original props, terrain, screens and unnamed characters with no protected reference; default it OFF for named references.
-- This workflow is agent-native: the human delegates the task in chat and watches the shared Swarm board; no frontend editing or manual mesh button-clicking is a prerequisite. Only a visual sign-off card may ask the owner to look at rendered pixels.",
+        env_vars: &["TRIPO_API_KEY", "OPENRO_BLENDER_BIN"],
+        skill_summary: "Tripo subscription 3D generation + free Roblox-stylized Blender MCP with canonical R6 3D base meshes and character reference images.",
+        skill_markdown: "- CHARACTERS: Keep character bodies as official canonical R6 base meshes (`assets/r6_reference/*.mesh` + `assets/r6_reference/r6_base_mannequin_ref.png`) and use Tripo (`tripo_studio` default via shared headless Camoufox, or `tripo_api` OpenAPI v3) or free Blender MCP for isolated R6-proportioned wearables -> headless Blender retopo -> `.mesh` v2.00 + honest visual audit.\n- FREE BLENDER 3D DEFAULT: When generating 3D props/environments for free without Tripo credits, default to `blender-mcp` + Blender modeling skills with Roblox stylization defaults (1u = 1 stud, Y=0 ground pivot, `-Z` forward, crisp bevels, satin PBR roughness 0.62-0.85, zero foil blowout) and attach R6 3D/image references whenever sizing wearables or character-scaled assets.\n- Note: Local neural Image-to-3D (`Hunyuan3D`, `TRELLIS`, `Pixal3D`, `TripoSR`) is removed from Open-Ro.",
     },
     // --- 5 One-Click Installable Library Packs ---
     PackSpec {
         id: "image-gen-studio",
-        name: "Image Gen & Original Anime Art Studio",
+        name: "Image Gen & Anime Art Studio",
         category: "2D Art & Textures",
-        description: "Unlock AI textures, decals, and original anime-style character illustrations via Gemini (Nano Banana) or OpenAI Image, including the Original Anime-Style Character Design Knowledge Point.",
+        description: "Unlock AI textures, decals, and anime-style character illustrations via Gemini (Nano Banana) or OpenAI Image, including the Anime-Style Character Design Knowledge Point.",
         default_installed: false,
         version: "0.9.0",
         default_provider: "gemini-nano-banana",
@@ -1568,39 +1567,39 @@ static PACK_SPECS: [PackSpec; 10] = [
         capabilities: &[
             "gemini-nano-banana",
             "openai-image",
-            "original-anime-character-design",
-            "original-silhouettes-and-naming",
+            "anime-character-design",
+            "art-on-request",
             "decal-surfacegui-binding",
         ],
         env_vars: &["GEMINI_API_KEY", "OPENAI_API_KEY"],
-        skill_summary: "Generate textures, icons, decals, and 100% original anime-style character art with Gemini Nano Banana or OpenAI Image using original silhouettes, costumes, lore, and names.",
+        skill_summary: "Generate textures, icons, decals, and anime-style character art with Gemini Nano Banana or OpenAI Image, generating the art the owner asks for.",
         skill_markdown: "- Default to `reference_search` (pose/lighting mood references saved to gitignored `art/references/`) followed by `art_generate` (ChatGPT shared browser default, single-line prompt with eye-level / neutral three-quarter framing, never low-angle phrases, never Higgsfield Soul Cinema; Gemini and OpenAI optional).\n\
-- **Original Character Visual Design Rule:** All generated anime-style characters MUST be 100% original — original silhouettes, hair, costumes, props, and lore with zero copied likenesses from existing franchises.\n\
-- **Original Naming Rule:** Display names MUST be 100% original character names and titles (e.g., `Cinder-Sail Navigator`, `Prism-Rift Archivist`, `Velvet-Bell Warden`, `Amber-Crane Dancer`, `Gale-Lantern Fencer`, `Verdigris Glass Tinker`, `Basalt-Tide Anchorite`, `Helios Clockwork Paragon`) — never trademarked names or franchise look-alikes.\n\
+- **Art:** Generate the art the owner asks for, using the characters and names they give you.\n\
 - Save generated assets through `AssetManager` so SHA-256 manifests and Roblox `Decal`/`ImageLabel` bindings stay synchronized.",
     },
     PackSpec {
         id: "model-3d-gen",
         name: "3D Model Generator",
         category: "3D Modeling",
-        description: "Unlock one-click 3D prop generation powered by local Blender 5.x (with procedural .obj fallback) plus optional Meshy or Tripo cloud APIs.",
+        description: "Tripo 3D Subscription (default via shared headless Camoufox or Tripo OpenAPI v3) + Free Roblox-Stylized Blender MCP with canonical R6 3D & character image references.",
         default_installed: false,
-        version: "0.9.0",
-        default_provider: "blender-local",
+        version: "2.2.0",
+        default_provider: "tripo-studio",
         tools: &[
             "generate_3d_mesh",
-            "generate_torii_prop",
-            "export_obj_mesh",
+            "blender_mcp",
+            "export_roblox_mesh",
         ],
         capabilities: &[
-            "blender-procedural-props",
-            "meshy-3d",
-            "tripo-3d",
+            "tripo-studio-subscription",
+            "tripo-openapi-v3",
+            "free-blender-mcp-roblox-stylized",
+            "r6-references",
         ],
-        env_vars: &["MESHY_API_KEY", "TRIPO_API_KEY"],
-        skill_summary: "Generate Roblox-ready triangulated .obj hero props locally with Blender or remotely with Meshy/Tripo.",
-        skill_markdown: "- Prefer local Blender headless prop presets for instant deterministic Torii gates, pedestals, cauldrons, arches, and crystal obelisks.\n\
-- Keep Roblox prop triangle counts lean (<10k tris per hero prop) and export with normals and UVs enabled.",
+        env_vars: &["TRIPO_API_KEY"],
+        skill_summary: "Default AI 3D via Tripo Studio (shared headless Camoufox) / Tripo OpenAPI v3, or Free Roblox-stylized Blender MCP using canonical R6 3D & character image references.",
+        skill_markdown: "- Default AI Image-to-3D / Text-to-3D to Tripo (`tripo_studio` shared Camoufox session or `tripo_api` OpenAPI v3), then normalize scale/pivots and export Roblox `.mesh` v2.00 + PBR in Blender.\n\
+- Default free 3D modeling to `blender-mcp` + Blender modeling tools with Roblox stylization defaults (`1u = 1 stud`, Y=0 pivot, `-Z` forward, crisp silhouettes, satin PBR roughness 0.62-0.85, `<10k` tris) and canonical R6 3D/image references (`assets/r6_reference/*.mesh`, `r6_base_mannequin_ref.png`).",
     },
     PackSpec {
         id: "video-gen-studio",

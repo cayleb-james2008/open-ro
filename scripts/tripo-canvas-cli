@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""CLI-Anything entrypoint for Open-Ro Tripo Agentic Canvas + Shared Camoufox.
+
+Usage:
+  tripo-canvas-cli status [--check-tripo] [--canvas-url URL]
+  tripo-canvas-cli plan   --prompt TEXT [--image PATH ...] [--preset PRESET] [--canvas-url URL]
+  tripo-canvas-cli run    --out GLB [--prompt TEXT] [--image PATH ...] [--retopo-tris N] [--pbr] [--preset PRESET] [--canvas-url URL]
+  tripo-canvas-cli batch  --spec SPEC.json --out-dir DIR [--canvas-url URL]
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+
+def _resolve_python() -> str:
+    candidates = [
+        os.environ.get("OPENRO_CAMOUFOX_PYTHON", "").strip(),
+        os.environ.get("OPENRO_SHARED_BROWSER_PY", "").strip(),
+        str(Path.home() / "Work" / "services" / "shared-browser" / ".venv" / "bin" / "python"),
+        str(Path.home() / ".local" / "share" / "shared-browser" / "venv" / "bin" / "python"),
+    ]
+    for cand in candidates:
+        if cand and Path(cand).is_file():
+            return cand
+    return sys.executable
+
+
+def _resolve_camoufox_script() -> Path:
+    here = Path(__file__).resolve()
+    candidates = [
+        here.parent.parent / "src" / "camoufox_browser.py",
+        here.parent / "camoufox_browser.py",
+    ]
+    if os.environ.get("OPENRO_REPO_ROOT", "").strip():
+        candidates.insert(0, Path(os.environ["OPENRO_REPO_ROOT"].strip()) / "src" / "camoufox_browser.py")
+    candidates.extend([
+        Path.home() / "Work" / "projects" / "open-ro" / "src" / "camoufox_browser.py",
+        Path.home() / ".cache" / "openro" / "scratch" / "camoufox-runtime" / "camoufox_browser.py",
+    ])
+    for c in candidates:
+        if c.is_file():
+            return c
+    raise FileNotFoundError("Could not locate camoufox_browser.py (set OPENRO_REPO_ROOT)")
+
+
+def main() -> int:
+    script = _resolve_camoufox_script()
+    py = _resolve_python()
+    os.execv(py, [py, str(script), *sys.argv[1:]])
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

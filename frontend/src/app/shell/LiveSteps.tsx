@@ -76,7 +76,7 @@ export function AgentLiveHeader({
       className="flex flex-none flex-col gap-1 border-b border-hairline px-2.5 py-2"
     >
       <div className="flex items-center gap-2.5">
-        <button type="button" onClick={onBack} aria-label="Back to the swarm" className="grid size-8 place-items-center rounded-md text-ink-2 transition hover:bg-board hover:text-ink max-md:size-11">
+        <button type="button" onClick={onBack} aria-label="Back to Live view" className="grid size-8 place-items-center rounded-md text-ink-2 transition hover:bg-board hover:text-ink max-md:size-11">
           <ArrowLeft className="size-4" strokeWidth={1.5} aria-hidden />
         </button>
         {member && <PixelNinja name={member} size={28} />}

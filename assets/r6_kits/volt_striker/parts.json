@@ -1,0 +1,158 @@
+{
+  "preset": "volt_striker",
+  "display_name": "Volt Striker",
+  "pose": "r6_hero_upright",
+  "render_mode": "studio_pbr",
+  "face_plate": "face_volt_striker.png",
+  "skin_torso": "#161a24",
+  "skin": "#f5b889",
+  "pants": "#1f2532",
+  "sleeve": "#1a202c",
+  "collar": "#222938",
+  "belt": "#10141d",
+  "boot": "#141820",
+  "gold": "#00e5ff",
+  "trim": "#00e5ff",
+  "arm_style": "sleeved",
+  "leg_style": "trousers",
+  "arm_spacing_studs": 1.5,
+  "base_part_scales": {
+    "torso": [
+      0.56,
+      0.58,
+      0.86
+    ],
+    "leftleg": [
+      0.64,
+      0.64,
+      0.92
+    ],
+    "rightleg": [
+      0.64,
+      0.64,
+      0.92
+    ]
+  },
+  "parts": [
+    {
+      "id": "volt_jacket",
+      "glb": "volt_jacket.glb",
+      "attach_to": "Torso",
+      "attachment_name": "BodyFrontAttachment",
+      "mirror_x": false,
+      "fit_mode": "fit_bounds",
+      "target_size_studs": [
+        2.04,
+        1.32,
+        2.24
+      ],
+      "offset_studs": [
+        0.0,
+        -0.02,
+        -0.04
+      ],
+      "rot_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "material_profile": "cloth"
+    },
+    {
+      "id": "volt_cargo",
+      "glb": "volt_cargo.glb",
+      "attach_to": "Torso",
+      "attachment_name": "WaistCenterAttachment",
+      "mirror_x": false,
+      "fit_mode": "fit_bounds",
+      "target_size_studs": [
+        2.04,
+        1.28,
+        2.15
+      ],
+      "offset_studs": [
+        0.0,
+        0.0,
+        -1.72
+      ],
+      "rot_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "material_profile": "cloth"
+    },
+    {
+      "id": "volt_hair",
+      "glb": "volt_hair.glb",
+      "attach_to": "Head",
+      "attachment_name": "HairAttachment",
+      "mirror_x": false,
+      "fit_mode": "fit_bounds",
+      "target_size_studs": [
+        1.96,
+        1.72,
+        1.92
+      ],
+      "offset_studs": [
+        0.0,
+        0.14,
+        0.3
+      ],
+      "rot_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "material_profile": "hair"
+    },
+    {
+      "id": "volt_visor",
+      "glb": "volt_visor.glb",
+      "attach_to": "Head",
+      "attachment_name": "HatAttachment",
+      "mirror_x": false,
+      "fit_mode": "fit_bounds",
+      "target_size_studs": [
+        1.46,
+        1.24,
+        0.48
+      ],
+      "offset_studs": [
+        0.0,
+        -0.12,
+        0.28
+      ],
+      "rot_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "material_profile": "visor"
+    },
+    {
+      "id": "volt_sneaker",
+      "glb": "volt_sneaker.glb",
+      "attach_to": "LeftLeg",
+      "attachment_name": "LeftFootAttachment",
+      "mirror_x": true,
+      "fit_mode": "fit_bounds",
+      "target_size_studs": [
+        1.12,
+        1.34,
+        0.86
+      ],
+      "offset_studs": [
+        0.0,
+        -0.1,
+        -0.62
+      ],
+      "rot_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "material_profile": "cloth"
+    }
+  ]
+}

@@ -1952,6 +1952,140 @@ impl Drop for McpClient {
     }
 }
 
+/// Parse an `openro://project/<id>/context/<file>` URI, rejecting traversal, empty segments,
+/// non-allowlisted filenames, or unexpected query/fragment payloads.
+pub fn parse_context_resource_uri(uri: &str) -> Result<(String, String), String> {
+    let trimmed = uri.trim();
+    if trimmed.contains("..")
+        || trimmed.contains('\\')
+        || trimmed.contains('\0')
+        || trimmed.contains('?')
+        || trimmed.contains('#')
+        || trimmed.to_ascii_lowercase().contains("%2e")
+        || trimmed.to_ascii_lowercase().contains("%2f")
+        || trimmed.to_ascii_lowercase().contains("%5c")
+    {
+        return Err("invalid context resource URI (traversal rejected)".to_string());
+    }
+    let rest = trimmed
+        .strip_prefix("openro://project/")
+        .ok_or_else(|| "URI must start with openro://project/".to_string())?;
+    let mut parts = rest.split('/');
+    let project_id = parts.next().unwrap_or("");
+    let segment = parts.next().unwrap_or("");
+    let file_name = parts.next().unwrap_or("");
+    if parts.next().is_some() || segment != "context" {
+        return Err("URI must match openro://project/<id>/context/<file>".to_string());
+    }
+    if project_id.is_empty()
+        || project_id.len() > 64
+        || !project_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err("invalid project id in context URI".to_string());
+    }
+    if !crate::project_context::is_valid_context_filename(file_name) {
+        return Err(format!("unknown or disallowed context file '{file_name}'"));
+    }
+    Ok((project_id.to_string(), file_name.to_string()))
+}
+
+/// Handle a read-only MCP JSON-RPC 2.0 request for project context resources:
+/// `initialize`, `notifications/initialized`, `resources/list`, and `resources/read`.
+pub fn handle_context_mcp_request(
+    projects: &[(String, std::path::PathBuf)],
+    req: &Value,
+) -> Option<Value> {
+    let method = req.get("method").and_then(Value::as_str).unwrap_or("");
+    let id = req.get("id").cloned();
+
+    if method == "notifications/initialized" {
+        return None;
+    }
+
+    let ok_reply = |result: Value| -> Option<Value> {
+        Some(json!({
+            "jsonrpc": "2.0",
+            "id": id.clone().unwrap_or(Value::Null),
+            "result": result,
+        }))
+    };
+    let err_reply = |code: i64, message: &str| -> Option<Value> {
+        Some(json!({
+            "jsonrpc": "2.0",
+            "id": id.clone().unwrap_or(Value::Null),
+            "error": {
+                "code": code,
+                "message": message,
+            }
+        }))
+    };
+
+    match method {
+        "initialize" => ok_reply(json!({
+            "protocolVersion": "2024-11-05",
+            "capabilities": {
+                "resources": {
+                    "subscribe": false,
+                    "listChanged": false
+                }
+            },
+            "serverInfo": {
+                "name": "openro-project-context",
+                "version": env!("CARGO_PKG_VERSION"),
+            }
+        })),
+        "resources/list" => {
+            let mut resources = Vec::new();
+            for (proj_id, proj_dir) in projects {
+                for &file_name in crate::project_context::CONTEXT_FILES {
+                    let present = proj_dir
+                        .join(crate::project_context::CONTEXT_DIR_REL)
+                        .join(file_name)
+                        .is_file();
+                    if present {
+                        resources.push(json!({
+                            "uri": crate::project_context::context_resource_uri(proj_id, file_name),
+                            "name": format!("{proj_id}/{file_name}"),
+                            "description": format!("Read-only synthesized Open-Ro context ({file_name})"),
+                            "mimeType": "text/markdown",
+                        }));
+                    }
+                }
+            }
+            ok_reply(json!({ "resources": resources }))
+        }
+        "resources/read" => {
+            let Some(uri) = req
+                .get("params")
+                .and_then(|p| p.get("uri"))
+                .and_then(Value::as_str)
+            else {
+                return err_reply(-32602, "missing params.uri");
+            };
+            let (proj_id, file_name) = match parse_context_resource_uri(uri) {
+                Ok(parsed) => parsed,
+                Err(e) => return err_reply(-32602, &e),
+            };
+            let Some((_, proj_dir)) = projects.iter().find(|(id, _)| id == &proj_id) else {
+                return err_reply(-32002, &format!("unknown project '{proj_id}'"));
+            };
+            match crate::project_context::read_context_file(proj_dir, &file_name) {
+                Ok(text) => ok_reply(json!({
+                    "contents": [{
+                        "uri": crate::project_context::context_resource_uri(&proj_id, &file_name),
+                        "mimeType": "text/markdown",
+                        "text": text,
+                    }]
+                })),
+                Err(e) => err_reply(-32002, &e),
+            }
+        }
+        _ => err_reply(-32601, &format!("method not found: {method}")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2080,5 +2214,58 @@ mod v1381_tests {
 
         let long_ago = now - Duration::from_millis(5000);
         assert!(stop_cooldown_remaining(Some(long_ago), now, cooldown).is_zero());
+    }
+
+    #[test]
+    fn context_mcp_resources_list_read_and_reject_traversal() {
+        let root = crate::config::scratch_root().join(format!("openro-mcp-ctx-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let proj = root.join("arena-one");
+        std::fs::create_dir_all(&proj).unwrap();
+        std::fs::write(proj.join("openro.project.json"), r#"{"name":"Arena One","version":1}"#).unwrap();
+
+        crate::project_context::synthesize_project_context("arena-one", &proj, &[], &[]).unwrap();
+        let projects = vec![("arena-one".to_string(), proj.clone())];
+
+        let init = handle_context_mcp_request(
+            &projects,
+            &json!({"jsonrpc":"2.0","id":1,"method":"initialize"}),
+        )
+        .unwrap();
+        assert_eq!(init["result"]["serverInfo"]["name"], "openro-project-context");
+
+        let list = handle_context_mcp_request(
+            &projects,
+            &json!({"jsonrpc":"2.0","id":2,"method":"resources/list"}),
+        )
+        .unwrap();
+        let res_arr = list["result"]["resources"].as_array().unwrap();
+        assert_eq!(res_arr.len(), 5);
+        assert_eq!(res_arr[0]["uri"], "openro://project/arena-one/context/game-brief.md");
+
+        let read = handle_context_mcp_request(
+            &projects,
+            &json!({"jsonrpc":"2.0","id":3,"method":"resources/read","params":{"uri":"openro://project/arena-one/context/game-brief.md"}}),
+        )
+        .unwrap();
+        let txt = read["result"]["contents"][0]["text"].as_str().unwrap();
+        assert!(txt.contains("Arena One"));
+
+        for bad_uri in [
+            "openro://project/arena-one/context/../secrets",
+            "openro://project/arena-one/context/%2e%2e/secrets",
+            "openro://project/../etc/context/game-brief.md",
+            "openro://project/arena-one/context/unknown.md",
+            "file:///etc/passwd",
+        ] {
+            let err = handle_context_mcp_request(
+                &projects,
+                &json!({"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":bad_uri}}),
+            )
+            .unwrap();
+            assert!(err.get("error").is_some(), "expected error for {bad_uri}");
+        }
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

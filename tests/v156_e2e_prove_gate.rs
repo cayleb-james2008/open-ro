@@ -3,16 +3,40 @@
 use openro_rs::e2e_prove::{
     audit_screenshot_file, audit_screenshot_pixels, evaluate_e2e_prove_bundle,
     evaluate_world_craft_audit, luau_for_functional_e2e_journey, luau_for_world_craft_audit,
+    run_e2e_prove,
 };
 use openro_rs::playtest::{build_live_ui_craft_report, luau_for_verify_ui_craft};
 use openro_rs::png_io::encode_rgba;
-use openro_rs::projects::ProjectRef;
+use openro_rs::projects::{ProjectRef, MANIFEST_FILE};
+use openro_rs::server::Shared;
 use openro_rs::studio_plugin::render_companion_lua;
 use serde_json::{json, Value};
-use std::path::Path;
+use std::path::PathBuf;
 
 fn make_solid_png(w: u32, h: u32, px: [u8; 4]) -> Vec<u8> {
     encode_rgba(w, h, &vec![px; (w * h) as usize])
+}
+
+#[test]
+fn pure_2d_projects_are_directed_to_scripted_playtests_before_studio_or_capture() {
+    let dir = std::env::temp_dir().join(format!("openro-v156-pure-2d-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let project = ProjectRef {
+        id: "pure-2d".to_string(),
+        dir: dir.clone(),
+    };
+    let shared = Shared::new(None, "Pure 2D test".to_string());
+    // A missing screenshot stops the 3D path before any attempt to attach to Studio.
+    let body = json!({"screenshot_paths": ["missing.png"]});
+    std::fs::write(dir.join(MANIFEST_FILE), r#"{"pure_2d":true}"#).unwrap();
+    let (status_2d, message_2d) = run_e2e_prove(&shared, &project, &body).unwrap_err();
+    std::fs::write(dir.join(MANIFEST_FILE), r#"{"pure_2d":false}"#).unwrap();
+    let (status_3d, _) = run_e2e_prove(&shared, &project, &body).unwrap_err();
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    assert_eq!(status_2d, 422, "{message_2d}");
+    assert!(message_2d.contains("project_playtest"), "{message_2d}");
+    assert_eq!(status_3d, 400);
 }
 
 fn clean_ui_parsed() -> Value {
@@ -60,13 +84,14 @@ fn clean_world_parsed() -> Value {
 
 #[test]
 fn screenshot_pixel_audit_rejects_glare_and_void_and_passes_achx_references() {
-    let tapsim_plaza = Path::new("/home/cayleb/Work/scratch/tapsim-studio-qa/01_hub_plaza.png");
-    let acx_stage = Path::new("/home/cayleb/Work/scratch/acx-studio-qa/stage.png");
-    let achx_1 = Path::new("/home/cayleb/Work/scratch/achx-references/achx_thumb_1.png");
-    let achx_2 = Path::new("/home/cayleb/Work/scratch/achx-references/achx_thumb_2.png");
+    let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
+    let tapsim_plaza = home.join("Work/scratch/tapsim-studio-qa/01_hub_plaza.png");
+    let acx_stage = home.join("Work/scratch/acx-studio-qa/stage.png");
+    let achx_1 = home.join("Work/scratch/achx-references/achx_thumb_1.png");
+    let achx_2 = home.join("Work/scratch/achx-references/achx_thumb_2.png");
 
     if tapsim_plaza.is_file() {
-        let rep = audit_screenshot_file(tapsim_plaza).expect("decode tapsim 01_hub_plaza.png");
+        let rep = audit_screenshot_file(&tapsim_plaza).expect("decode tapsim 01_hub_plaza.png");
         assert_eq!(rep["passed"], json!(false), "blown-out plaza must fail: {rep}");
         assert!(
             rep["fail_codes"].as_array().unwrap().contains(&json!("PIXEL.EXPOSURE_GLARE")),
@@ -75,7 +100,7 @@ fn screenshot_pixel_audit_rejects_glare_and_void_and_passes_achx_references() {
     }
 
     if acx_stage.is_file() {
-        let rep = audit_screenshot_file(acx_stage).expect("decode acx stage.png");
+        let rep = audit_screenshot_file(&acx_stage).expect("decode acx stage.png");
         assert_eq!(rep["passed"], json!(false), "dark void stage must fail: {rep}");
         assert!(
             rep["fail_codes"].as_array().unwrap().contains(&json!("PIXEL.BLACK_VOID")),
@@ -84,8 +109,8 @@ fn screenshot_pixel_audit_rejects_glare_and_void_and_passes_achx_references() {
     }
 
     if achx_1.is_file() && achx_2.is_file() {
-        let r1 = audit_screenshot_file(achx_1).expect("decode achx_thumb_1.png");
-        let r2 = audit_screenshot_file(achx_2).expect("decode achx_thumb_2.png");
+        let r1 = audit_screenshot_file(&achx_1).expect("decode achx_thumb_1.png");
+        let r2 = audit_screenshot_file(&achx_2).expect("decode achx_thumb_2.png");
         assert_eq!(r1["passed"], json!(true), "achx_thumb_1 must pass: {r1}");
         assert_eq!(r2["passed"], json!(true), "achx_thumb_2 must pass: {r2}");
     }

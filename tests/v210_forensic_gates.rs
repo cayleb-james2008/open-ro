@@ -230,6 +230,70 @@ end)
 }
 
 #[test]
+fn publish_guard_reviews_custom_studio_content_without_flagging_builtin_paths() {
+    let mut scripts = BTreeMap::new();
+    scripts.insert(
+        "src/shared/AssetIds.luau".to_string(),
+        "return { builtin = \"rbxasset://textures/ui/icon.png\", localArt = \"rbxasset://uacg2/ui/portrait.png\" }".to_string(),
+    );
+    let report = evaluate_publish_guard_with_scene(&scripts, &json!({}), true, true, None, &[]);
+    assert_eq!(report["ready_to_publish"], json!(false), "{report}");
+    let issues = report["issues"].as_array().unwrap();
+    let custom: Vec<_> = issues
+        .iter()
+        .filter(|issue| {
+            issue["id"]
+                .as_str()
+                .unwrap_or("")
+                .starts_with("guard:asset:unfamiliar_content:")
+        })
+        .collect();
+    assert_eq!(custom.len(), 1, "{report}");
+    assert!(custom[0]["title"].as_str().unwrap().contains("uacg2"));
+
+    scripts.insert(
+        "src/shared/AssetIds.luau".to_string(),
+        "return { builtin = \"rbxasset://textures/ui/icon.png\" }".to_string(),
+    );
+    let builtin = evaluate_publish_guard_with_scene(&scripts, &json!({}), true, true, None, &[]);
+    assert!(
+        !builtin["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| issue["id"]
+                .as_str()
+                .unwrap_or("")
+                .starts_with("guard:asset:unfamiliar_content:")),
+        "{builtin}"
+    );
+
+    let dir = scratch_dir("custom-content-root");
+    let scene = dir.join(openro_rs::scene::SCENE_MODEL_REL);
+    std::fs::create_dir_all(scene.parent().unwrap()).unwrap();
+    std::fs::write(
+        &scene,
+        json!({
+            "name": "Workspace",
+            "children": [{
+                "name": "CardArt",
+                "className": "ImageLabel",
+                "properties": {"Image": "rbxasset://uacg2/ui/portrait.png"}
+            }]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let scene_issues = openro_rs::playtest::workspace_model_guard_issues(&dir);
+    assert!(
+        scene_issues
+            .iter()
+            .any(|issue| issue["title"].as_str().unwrap_or("").contains("uacg2")),
+        "{scene_issues:?}"
+    );
+}
+
+#[test]
 fn v210_pillar4_baked_meshparts_and_fail_closed_publish_guard() {
     // 1. AssetIds.luau or SurfaceAppearance with rbxasset://openro/ must fail publish_guard.
     let mut scripts = BTreeMap::new();
@@ -406,7 +470,9 @@ fn v210_pillar5_world_craft_enforces_baked_meshparts_animations_and_pathfinding(
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let cargo_toml = std::fs::read_to_string(manifest_dir.join("Cargo.toml")).unwrap();
     assert!(
-        cargo_toml.contains("version = \"2.1.0\"") || cargo_toml.contains("version = \"2.2.0\""),
+        cargo_toml.contains("version = \"2.1.0\"")
+            || cargo_toml.contains("version = \"2.2.0\"")
+            || cargo_toml.contains("version = \"2.3.0\""),
         "{cargo_toml}"
     );
 
