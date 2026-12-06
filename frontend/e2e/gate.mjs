@@ -280,7 +280,7 @@ try {
       const newProjTrigger = p.getByRole("button", { name: "New project", exact: true }).first();
       await newProjTrigger.waitFor({ state: "visible", timeout: 8000 });
       await newProjTrigger.click();
-      const nameInput = p.locator('input[placeholder="Untitled Anime Card Game"]').first();
+      const nameInput = p.locator('input[placeholder="My game"]').first();
       await nameInput.waitFor({ state: "visible", timeout: 5000 });
       await nameInput.fill("Sandbox Gate Place");
       await p.getByRole("button", { name: "Create project", exact: true }).click();
