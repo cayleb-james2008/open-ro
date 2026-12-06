@@ -509,7 +509,15 @@ export function FileDiffBar({
   );
 }
 
-export function WorkingBanner({ label, phase }: { label: string; phase?: BuildStreamPhase | null }) {
+export function WorkingBanner({
+  label,
+  phase,
+  live,
+}: {
+  label: string;
+  phase?: BuildStreamPhase | null;
+  live?: { thinking: string; text: string };
+}) {
   const reduce = useReducedMotion();
   const [elapsed, setElapsed] = useState(0);
   const activeIdx = phase ? Math.max(0, PHASE_ORDER.indexOf(phase.phase)) : 0;
@@ -539,6 +547,14 @@ export function WorkingBanner({ label, phase }: { label: string; phase?: BuildSt
           </span>
         )}
       </div>
+
+      {live?.thinking && (
+        <details open className="ag-disclosure text-xs text-ink-2">
+          <summary className="cursor-pointer select-none font-medium text-ink-3">Thinking</summary>
+          <p className="m-0 mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap border-l border-hairline pl-3 [overflow-wrap:anywhere]">{live.thinking}</p>
+        </details>
+      )}
+      {live?.text && <p className="m-0 whitespace-pre-wrap text-sm text-ink [overflow-wrap:anywhere]">{live.text}</p>}
 
       {phase && (
         <ol className="m-0 ml-1.5 flex list-none flex-col gap-1 border-l border-hairline pl-3.5 p-0">
@@ -1119,6 +1135,7 @@ export const ThreadFeed = memo(function ThreadFeed({
   freshFrom,
   lastTriedIdea,
   buildPhase,
+  liveReply,
   latestFileDiffs = [],
   proposals = [],
   projectId,
@@ -1146,6 +1163,7 @@ export const ThreadFeed = memo(function ThreadFeed({
   freshFrom: number;
   lastTriedIdea: Idea | null;
   buildPhase?: BuildStreamPhase | null;
+  liveReply?: { thinking: string; text: string };
   latestFileDiffs?: ScriptFileDiff[];
   proposals?: PendingProposal[];
   projectId?: string | null;
@@ -1354,6 +1372,7 @@ export const ThreadFeed = memo(function ThreadFeed({
       <WorkingBanner
         key="working"
         phase={pending.undo ? null : buildPhase}
+        live={liveReply}
         label={
           pending.build
             ? `Building ${pending.build} in Roblox Studio and running playtest…`

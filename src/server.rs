@@ -4345,6 +4345,7 @@ fn handle(
                 );
                 break 'req_done;
             }
+            let _live = crate::model::live_guard(live_chat_sink(shared.events.clone(), chat_id.clone()));
             let mut guard = shared.agent.lock().unwrap();
             if let Some(agent) = guard.as_mut() {
                 sync_agent_project(shared, agent, req_project_id.as_deref(), req_project_root.as_deref());
@@ -13070,6 +13071,44 @@ fn serve_chunk_asset(stream: &mut TcpStream, req: &Request, name: &str) -> bool 
         );
     }
     true
+}
+
+/// Forwards the coordinator's streamed reasoning and reply to the build stream,
+/// batched so a fast model cannot flood the ring. Flushes when it is dropped.
+fn live_chat_sink(hub: Arc<crate::sse::BuildEventHub>, chat_id: String) -> impl Fn(&str, &str) + 'static {
+    struct Batch {
+        hub: Arc<crate::sse::BuildEventHub>,
+        chat_id: String,
+        kind: String,
+        buf: String,
+        last: std::time::Instant,
+    }
+    impl Batch {
+        fn flush(&mut self) {
+            if !self.buf.is_empty() {
+                let phase = format!("stream_{}", self.kind);
+                self.hub.publish("", self.chat_id.as_str(), phase, "", std::mem::take(&mut self.buf), None, None, 0);
+            }
+            self.last = std::time::Instant::now();
+        }
+    }
+    impl Drop for Batch {
+        fn drop(&mut self) {
+            self.flush();
+        }
+    }
+    let batch = std::cell::RefCell::new(Batch { hub, chat_id, kind: String::new(), buf: String::new(), last: std::time::Instant::now() });
+    move |kind, delta| {
+        let mut b = batch.borrow_mut();
+        if b.kind != kind {
+            b.flush();
+            b.kind = kind.to_string();
+        }
+        b.buf.push_str(delta);
+        if b.buf.len() >= 400 || b.last.elapsed() >= std::time::Duration::from_millis(120) {
+            b.flush();
+        }
+    }
 }
 
 /// v1.41.0 Antigravity-style swarm: the public board is backed by real
