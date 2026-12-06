@@ -50,9 +50,9 @@ FORBIDDEN_BAKED_TERMS = (
 BAD_REF_MARKERS = ("youtube", "yt_", "midjourney", "civitai", "ai_slop")
 DEFAULT_CAMERA_ANGLE = "three-quarter over-the-shoulder medium close-up"
 
-# Objective third-party IP only (franchise character names, franchise titles, and
-# unmistakable signature epithets). Generic fantasy words are deliberately absent.
-THIRD_PARTY_IP_NAMES = (
+# Curated real anime IP names/aliases. These are the DEFAULT subject anchors:
+# direct style transfer preserves the real likeness; renaming happens in-game.
+REAL_IP_ANCHORS = (
     "Sukuna",
     "Satoru Gojo",
     "Gojo Satoru",
@@ -111,9 +111,10 @@ THIRD_PARTY_IP_NAMES = (
     "Bankai",
 )
 
-ORIGINAL_CHARACTER_CLAUSE = (
-    "100% original character design with zero resemblance to any third-party franchise "
-    "character, signature weapon, costume, or logo; original silhouette, palette, and lore."
+REAL_IP_RENAME_CLAUSE = (
+    "Copy the exact character likeness, linework, palette and lighting from the verified human "
+    "reference; keep the real character recognizable under a new in-game name and title that "
+    "differ from the source franchise; zero baked text, zero logos, zero watermarks."
 )
 
 
@@ -121,25 +122,24 @@ def _normalize(text: str) -> str:
     return " ".join(re.findall(r"[a-z0-9]+", text.lower()))
 
 
-def find_third_party_ip(text: str) -> list[str]:
-    """Return objective third-party IP names/aliases present in a prompt or path."""
+def find_real_ip_anchors(text: str) -> list[str]:
+    """Return curated real anime IP names/aliases present in a prompt or path."""
     norm = _normalize(text)
     hits: list[str] = []
-    for name in THIRD_PARTY_IP_NAMES:
+    for name in REAL_IP_ANCHORS:
         needle = _normalize(name)
         if re.search(rf"(?<![a-z0-9]){re.escape(needle)}(?![a-z0-9])", norm):
             hits.append(name)
     return hits
 
 
-def validate_original_ip(*texts: str) -> None:
+def validate_real_ip(*texts: str) -> None:
+    """Real anime IPs are the default; only unvetted sources are rejected."""
     for text in texts:
-        hits = find_third_party_ip(text)
-        if hits:
-            raise ValueError(
-                f"Third-party IP name/alias {hits} is forbidden; emit an original character "
-                "with zero franchise resemblance."
-            )
+        low = text.lower()
+        for bad in BAD_REF_MARKERS:
+            if bad in low:
+                raise ValueError(f"Unvetted reference {text!r} matched blocked source {bad!r}.")
 
 
 def validate_inputs(
@@ -177,7 +177,7 @@ def validate_inputs(
             "Camera-angle diversity requires an explicit --camera-angle per card/poster "
             "(never reuse the default framing across a roster)."
         )
-    validate_original_ip(subject, camera_angle or "", *refs)
+    validate_real_ip(subject, camera_angle or "", *refs)
     if "rune" in low.split():
         raise ValueError("Forbidden term 'Rune' (#155); use Arcane/Spirit/Sigil instead.")
     if kind == "store-poster" and ("collage" in low or "split grid" in low):
@@ -232,9 +232,9 @@ def _build_prompt_base(kind: str, subject: str, camera_angle: str, sheet_idx: in
 
 
 def build_prompt(kind: str, subject: str, camera_angle: str, sheet_idx: int = 1) -> str:
-    """Prompt with the original-IP no-resemblance clause appended to every kind."""
+    """Prompt with the real-IP likeness and rename clause appended to every kind."""
     base = _build_prompt_base(kind, subject, camera_angle, sheet_idx=sheet_idx)
-    return f"{base} {ORIGINAL_CHARACTER_CLAUSE}"
+    return f"{base} {REAL_IP_RENAME_CLAUSE}"
 
 
 def validate_generated_prompt(kind: str, prompt: str) -> None:
@@ -259,9 +259,9 @@ def validate_generated_prompt(kind: str, prompt: str) -> None:
     missing = [token for token in required if token not in low]
     if missing:
         raise ValueError(f"Forge prompt lost required craft constraints: {missing}")
-    if "zero resemblance to any third-party franchise" not in low:
-        raise ValueError("Forge prompt must demand an original character with zero IP resemblance")
-    validate_original_ip(prompt)
+    if "new in-game name and title" not in low:
+        raise ValueError("Forge prompt must keep the real likeness under a new in-game name and title")
+    validate_real_ip(prompt)
 
 
 IMAGEGEN_ENV_VAR = "CHATGPT_IMAGEGEN"

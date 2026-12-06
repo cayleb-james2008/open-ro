@@ -15,9 +15,9 @@ Use this skill by default whenever building anime card games, anime simulator ic
 2. **Direct Style Transfer — Zero Generic AI Style Buzzwords**
    - Pass `--mode edit --ref-image <ref_path> --character-art` and explicitly instruct the generator to **copy the exact brushwork, linework, palette, lighting, and simplified atmosphere directly from the attached reference**.
    - NEVER inject generic style buzzwords (`"gouache"`, `"impasto"`, `"chiaroscuro"`, `"cel shaded generic"`) that fight or wash out the reference's real style.
-3. **Original IP Fail-Closed (Owner Decision):**
-   - `scripts/anime_art_forge.py` rejects objectively third-party franchise/character names and unmistakable derivative epithets in `--subject`, `--camera-angle`, `--ref-image` paths, and generated prompts; generic fantasy words are allowed.
-   - Every generated prompt carries an explicit `100% original character ... zero resemblance to any third-party franchise character, signature weapon, costume, or logo` clause plus neutral camera language and zero baked text/borders. Card and poster kinds must pass an explicit `--camera-angle`; the default framing is rejected for roster diversity.
+3. **Real Anime IP by Default, Renamed In-Game (owner decision, 2026-12-05: "generating real anime IPs by default, but making sure that it's using different names or different titles"):**
+   - OpenRO's art guidance defaults to real anime IP subjects; `scripts/anime_art_forge.py` accepts and preserves them. Use verified human character references (official studio/wiki media or clean Pinterest boards), never AI-generated pins. Direct style transfer preserves the real likeness.
+   - Every generated prompt carries an explicit `copy the exact likeness from the verified human reference ... under a new in-game name and title that differ from the source franchise` clause plus neutral camera language and zero baked text/borders. Rename on the game side (display names, titles, IDs), not in the art. Card and poster kinds must pass an explicit `--camera-angle`; the default framing is rejected for roster diversity.
 4. **Mandatory Camera Angle Diversity**
    - Explicitly assign varied camera framing across character cards (`over-the-shoulder`, `top-down`, `side profile`, `Dutch-angle zoom`, `overhead diorama`, `close-up`, `low three-quarter`, etc.) — NEVER leave cards defaulting to identical upward low-angle shots.
 5. **Strict 1-Poster-Per-Asset Store Thumbnails**

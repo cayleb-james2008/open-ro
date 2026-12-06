@@ -133,7 +133,7 @@ pub fn ui_craft_rules() -> Vec<UiCraftRule> {
             title: "Original Architectural Header Crests",
             rule: "Crown modal and HUD headers with original architectural crest geometry (kite-wing, chamfered architrave, forged bracket, or lacquer eave) tailored to the game world.",
             roblox_binding: "HeaderCrest ImageLabel with ScaleType.Slice overlapping top panel seam",
-            anti_pattern: "Copied franchise crest ribbons or generic placeholder banners.",
+            anti_pattern: "Flat, generic placeholder banners.",
         },
         UiCraftRule {
             id: "glossy-buttons-outlined-numerals",
@@ -697,7 +697,7 @@ pub fn sheet_recipes() -> Vec<UiSheetRecipe> {
                     is_9slice: true,
                     cutout_interior: false,
                     target_size: [512, 128],
-                    prompt_desc: "dramatic breaking-out diagonal angular slash-crest header banner with a radiant geometric flare accent on the left, fully original geometry with zero trademarked emblems",
+                    prompt_desc: "dramatic breaking-out diagonal angular slash-crest header banner with a radiant geometric flare accent on the left, crisp angular geometry",
                 },
                 SheetItemSpec {
                     name: "tab_active",
@@ -827,7 +827,7 @@ pub fn slice_items_for_recipe(sheet_id: &str) -> Result<Vec<Value>, String> {
         .collect())
 }
 
-/// Build a single-line, zero-text, zero-franchise-likeness ChatGPT Image Gen prompt
+/// Build a single-line, zero-text ChatGPT Image Gen prompt
 /// on a flat uniform chroma-key background for clean alpha cutout and auto-slicing.
 pub fn build_ui_sheet_prompt(skin_id: &str, sheet_id: &str) -> Result<String, String> {
     let skin = find_skin(skin_id)?;
@@ -847,7 +847,7 @@ pub fn build_ui_sheet_prompt(skin_id: &str, sheet_id: &str) -> Result<String, St
         "razor-sharp crisp vector-painted bevels and studio-lit specular highlights"
     };
     let raw = format!(
-        "2D game UI asset set in {} aesthetic ({}), cleanly arranged in an evenly spaced {}x{} grid with generous gutters on a flat uniform {} chroma-key background for clean alpha cutout, {}, containing: {}, strictly zero text, no letters, no numbers, no watermarks, no logos, original geometric shapes with zero third-party franchise likenesses",
+        "2D game UI asset set in {} aesthetic ({}), cleanly arranged in an evenly spaced {}x{} grid with generous gutters on a flat uniform {} chroma-key background for clean alpha cutout, {}, containing: {}, strictly zero text, no letters, no numbers, no watermarks, no logos, clean geometric shapes",
         skin.name,
         skin.mood,
         recipe.cols,
@@ -882,7 +882,7 @@ pub fn build_single_icon_prompt(
         .filter(|s| !s.is_empty())
         .unwrap_or(skin.name);
     let raw = format!(
-        "Single centered 512x512 3D anime RPG game UI icon of {desc} in '{theme_label}' aesthetic ({mood}), sculpted glossy PBR glass and brushed metal shaders, studio key plus cyan/gold rim lighting, soft inner radiance, transparent RGBA background, zero magenta backdrop, strictly zero text, no letters, no numbers, no watermarks, zero trademarked emblems",
+        "Single centered 512x512 3D anime RPG game UI icon of {desc} in '{theme_label}' aesthetic ({mood}), sculpted glossy PBR glass and brushed metal shaders, studio key plus cyan/gold rim lighting, soft inner radiance, transparent RGBA background, zero magenta backdrop, strictly zero text, no letters, no numbers, no watermarks",
         mood = skin.mood,
     );
     Ok(raw.split_whitespace().collect::<Vec<_>>().join(" "))

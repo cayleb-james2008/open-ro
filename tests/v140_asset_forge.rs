@@ -66,7 +66,7 @@ fn prompt_character_sheet_has_base_turnaround_and_is_secret_free() {
     assert!(p.contains("R6"));
     assert!(p.contains("r6-turnaround.png"));
     assert!(p.contains("neutral mid-grey"));
-    assert!(p.contains("no copyrighted characters"));
+    assert!(!p.contains("copyrighted"));
     assert!(!p.contains("sk-LEAK"));
     assert!(!p.contains("AIzaLEAK"));
     assert!(!p.contains("api_key"));
