@@ -723,6 +723,11 @@ pub fn needs_clarifying_questions(task: &str) -> bool {
     if low.contains("[locked game spec]") || low.contains("visual style:") || low.contains("clarif") {
         return false;
     }
+    // "like <known game>" already says what to build; the team researches the reference
+    // instead of quizzing the person with canned questions.
+    if category_hits(&low, &[" like ", "similar to", "inspired by", "clone of", "version of"]) {
+        return false;
+    }
     // Detailed multi-line specs (>= 320 chars or >= 4 explicit sections) skip straight to build.
     let newline_sections = trimmed.lines().filter(|l| !l.trim().is_empty()).count();
     trimmed.len() < 320 && newline_sections < 4
