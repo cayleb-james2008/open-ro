@@ -15,6 +15,7 @@ type DiscordStatus = {
   paused?: boolean;
   agent_reads_messages?: boolean;
   announces_updates?: boolean;
+  alias?: string;
   ladder_on?: boolean;
   ban_review?: string[];
   invite_url?: string | null;
@@ -126,6 +127,7 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [token, setToken] = useState("");
+  const [alias, setAlias] = useState("");
   const [guilds, setGuilds] = useState<{ id: string; name: string }[]>([]);
   const [steps, setSteps] = useState<Step[] | null>(null);
   const [actions, setActions] = useState<ActionEntry[] | null>(null);
@@ -145,6 +147,7 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
     }
     setLoadErr(null);
     setSt(s);
+    setAlias((v) => v || s.alias || "");
     setActions(log.ok ? log.actions ?? [] : null);
   }, []);
   useEffect(() => {
@@ -249,6 +252,17 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
             {guilds.map((g) => <Button key={g.id} type="button" variant="outline" onClick={() => void chooseServer(g.id)} className="max-md:min-h-11">{g.name}</Button>)}
           </div>
         </div>
+      ) : null}
+
+      {configured ? (
+        <form className="flex flex-col gap-1.5" aria-labelledby="growth-alias-label" onSubmit={(e) => { e.preventDefault(); if (alias.trim()) void run("alias", () => call("/api/discord/alias", { name: alias.trim() }), "Helper renamed."); }}>
+          <label id="growth-alias-label" htmlFor="growth-alias" className="text-sm font-medium text-ink">What the server helper is called</label>
+          <p id="growth-alias-hint" className="text-xs text-ink-2">The helper runs the server under this name, so you can stay a separate person who chats when you like. It says it is an AI if asked and never speaks as you. Discord allows only a couple of renames an hour. Give yourself the Developer role in Discord to stand out.</p>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Input id="growth-alias" autoComplete="off" maxLength={32} aria-describedby="growth-alias-hint" value={alias} onChange={(e) => setAlias(e.target.value)} className="max-md:h-11" />
+            <Button type="submit" variant="outline" disabled={!alias.trim() || alias.trim() === st.alias} loading={busy === "alias"} className="max-md:min-h-11">Rename</Button>
+          </div>
+        </form>
       ) : null}
 
       <div className="flex flex-col gap-3 border-t border-hairline pt-3">

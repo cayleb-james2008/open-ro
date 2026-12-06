@@ -153,7 +153,7 @@ pub struct Blueprint {
 }
 
 /// Roles members opt into; the only things the bot may ping.
-pub const PING_ROLES: [&str; 3] = ["Update Ping", "Code Ping", "Event Ping"];
+pub const PING_ROLES: [&str; 5] = ["Update Ping", "Code Ping", "Event Ping", "Sneak Ping", "Poll Ping"];
 const PING_QUESTION: &str = "What should we ping you for?";
 
 /// The server for the anime card game.
@@ -164,12 +164,18 @@ pub fn blueprint() -> Blueprint {
     };
     let rule = |name, trigger_type, metadata, block, timeout_seconds| RuleSpec { name, trigger_type, metadata, block, timeout_seconds };
     let words = |list: &[&str]| json!({ "keyword_filter": list });
-    let mut roles = vec![RoleSpec { name: "Moderator", permissions: MODERATE_MEMBERS | MANAGE_MESSAGES | MANAGE_THREADS, hoist: true }];
+    // "Developer" has no powers: the person running the game gives it to themselves to show who they are.
+    let mut roles = vec![
+        RoleSpec { name: "Developer", permissions: 0, hoist: true },
+        RoleSpec { name: "Moderator", permissions: MODERATE_MEMBERS | MANAGE_MESSAGES | MANAGE_THREADS, hoist: true },
+    ];
     roles.extend(PING_ROLES.iter().map(|name| RoleSpec { name, permissions: 0, hoist: false }));
     let mut channels = vec![
         ch("START HERE", "rules", 0, Read, 0, true),
         ch("START HERE", "announcements", 5, Read, 0, true),
         ch("START HERE", "update-log", 0, Read, 0, true),
+        ch("START HERE", "sneaks", 0, Read, 0, false),
+        ch("START HERE", "polls", 0, Read, 0, false),
         ch("START HERE", "codes", 0, Read, 0, true),
         ch("START HERE", "faq", 0, Read, 0, true),
         ch("COMMUNITY", "general", 0, Send, 5, true),
@@ -184,8 +190,11 @@ pub fn blueprint() -> Blueprint {
         ch("STAFF", "automod-alerts", 0, Staff, 0, false),
         ch("STAFF", "staff-chat", 0, Staff, 0, false),
     ];
-    channels[10].tags = &["mobile", "PC", "data", "UI"];
-    channels[11].tags = &["planned", "shipped", "declined"];
+    let tags = |channels: &mut [ChannelSpec], name: &str, list: &'static [&'static str]| {
+        channels.iter_mut().find(|c| c.name == name).map(|c| c.tags = list);
+    };
+    tags(&mut channels, "bug-reports", &["mobile", "PC", "data", "UI"]);
+    tags(&mut channels, "suggestions", &["planned", "shipped", "declined"]);
     Blueprint {
         roles,
         channels,
@@ -248,6 +257,9 @@ struct State {
     /// Users whose ticket last failed; they queue behind everyone else.
     #[serde(default)]
     stuck: BTreeSet<String>,
+    /// What the helper goes by in the server.
+    #[serde(default)]
+    alias: String,
     /// Newest AutoMod alert already counted.
     #[serde(default)]
     alert_cursor: Option<String>,
@@ -271,6 +283,7 @@ fn cap(kind: &str) -> Option<(usize, u64)> {
         // Each welcome mentions up to 20 joiners, so a join flood is a mass ping too.
         "welcome" => Some((3, 3_600)),
         "timeout" => Some((20, 3_600)),
+        "alias" => Some((2, 3_600)),
         "delete" => Some((30, 3_600)),
         _ => None,
     }
@@ -432,6 +445,29 @@ impl Discord {
         result.map_err(|e| format!("message reading switch: {e}"))
     }
 
+    /// The name the helper goes by in the server, so the owner can stay a separate person.
+    /// Discord limits bot name changes, so this is capped hard.
+    pub fn set_alias(&self, name: &str) -> R<String> {
+        let name = name.trim();
+        let bad = name.chars().count() < 2 || name.chars().count() > 32
+            || name.chars().any(|c| c.is_control() || "@#:`".contains(c))
+            || ["discord", "everyone", "here"].iter().any(|w| name.to_lowercase().contains(w));
+        if bad {
+            return Err("Pick a name of 2 to 32 characters without @ # : ` and not containing discord, everyone or here.".to_string());
+        }
+        self.write("alias", "PATCH", "/users/@me", Some(&json!({ "username": name })), Some("owner renamed the helper"))?;
+        let _s = lock(&STATE);
+        let mut st = self.state()?;
+        st.alias = name.to_string();
+        self.save(&st)?;
+        Ok(st.alias)
+    }
+
+    /// The saved helper name, if the owner chose one.
+    pub fn alias(&self) -> Option<String> {
+        self.state().ok().map(|s| s.alias).filter(|a| !a.is_empty())
+    }
+
     /// Whether a published game update is posted to #update-log. On unless the owner turned it off.
     pub fn announces_updates(&self) -> bool {
         !self.dir.join("update_posts_off").try_exists().unwrap_or(true)
@@ -494,6 +530,7 @@ impl Discord {
             "agent_reads_messages": self.agent_may_read_messages(),
             "paused": self.paused(),
             "announces_updates": self.announces_updates(),
+            "alias": st.alias,
             "ladder_on": self.ladder_on(),
             "ban_review": st.review.iter().collect::<Vec<_>>(),
             "guild_id": st.guild_id,
@@ -1382,7 +1419,7 @@ pub fn tool_definitions() -> Vec<Value> {
             &[("channel_id", "string", true), ("limit", "integer", false)]),
         tool("discord_list_threads", "Threads and forum posts of a channel (bug-reports, suggestions). A post's id works as channel_id for reading and replying.",
             &[("channel_id", "string", true)]),
-        tool("discord_post_message", "Post a message. 'ping' may be Update Ping, Code Ping or Event Ping (limited per day).",
+        tool("discord_post_message", "Post a message. 'ping' may be Update Ping, Code Ping, Event Ping, Sneak Ping or Poll Ping (limited per day).",
             &[("channel_id", "string", true), ("content", "string", true), ("ping", "string", false)]),
         tool("discord_delete_message", "Delete a rule-breaking message.",
             &[("channel_id", "string", true), ("message_id", "string", true), ("reason", "string", true)]),
