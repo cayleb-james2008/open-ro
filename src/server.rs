@@ -5972,6 +5972,42 @@ fn extract_status_from_agent(agent: Option<&mut Agent>) -> StatusInfo {
     }
 }
 
+/// Connect to a Studio opened after the app started. Does nothing while anything is building (it
+/// would change where the game gets written mid-build) or when the person chose the built-in place.
+pub fn auto_connect_studio(shared: &Arc<Shared>) {
+    let idle = || shared.busy.load(Ordering::SeqCst) == 0 && !shared.teamwork.building();
+    let waiting = |agent: &Option<Agent>| {
+        agent.as_ref().is_some_and(|a| !matches!(a.studio, Some(PlaceBackend::Mcp(_))))
+    };
+    if !idle() || !shared.agent.try_lock().is_ok_and(|g| waiting(&g)) {
+        return;
+    }
+    let (mode, saved) = {
+        let cfg = shared.config.lock().unwrap();
+        (cfg.workspace_mode.clone(), cfg.mcp_command.clone())
+    };
+    if mode.as_deref() == Some("local_place") {
+        return;
+    }
+    let Some(cmd) = saved.or_else(McpClient::detect_vinegar_studio_mcp) else { return };
+    let Ok(mut client) = McpClient::spawn(&cmd) else { return };
+    if !client.has_live_studio() {
+        return;
+    }
+    {
+        let Ok(mut guard) = shared.agent.try_lock() else { return };
+        if !idle() || !waiting(&guard) {
+            return;
+        }
+        let Some(agent) = guard.as_mut() else { return };
+        agent.studio = Some(PlaceBackend::Mcp(client));
+        agent.attach_studio_stream(Arc::clone(&shared.studio_stream));
+    }
+    refresh_status_cache(shared);
+    prewarm_index_cache(shared);
+    eprintln!("openro: Studio connected via {cmd}");
+}
+
 pub fn refresh_status_cache(shared: &Shared) {
     let _ = status_info(shared);
 }

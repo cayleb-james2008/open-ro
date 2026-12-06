@@ -1666,6 +1666,14 @@ pub struct TeamworkManager {
 }
 
 impl TeamworkManager {
+    /// True while any team run is working.
+    pub fn building(&self) -> bool {
+        self.runs.lock().unwrap().values().any(|h| {
+            let st = h.state.lock().unwrap();
+            st.status == RunStatus::Running && !st.stop_requested
+        })
+    }
+
     pub fn in_memory() -> Arc<Self> {
         Arc::new(TeamworkManager {
             data_dir: None,

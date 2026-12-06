@@ -1,0 +1,57 @@
+//! Studio opened after the app: the app connects to it on its own.
+#![cfg(unix)]
+use std::io::{Read, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::time::{Duration, Instant};
+
+fn script(path: &std::path::Path, body: &str) {
+    std::fs::write(path, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn status(port: u16) -> String {
+    let mut out = String::new();
+    if let Ok(mut s) = std::net::TcpStream::connect(("127.0.0.1", port)) {
+        let _ = s.write_all(format!("GET /api/status HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n").as_bytes());
+        let _ = s.read_to_string(&mut out);
+    }
+    out
+}
+
+#[test]
+fn connects_to_studio_opened_after_the_app() {
+    let home = std::env::temp_dir().join(format!("openro-autoconnect-{}", std::process::id()));
+    let (bin, open) = (home.join(".local/bin"), home.join("studio-open"));
+    std::fs::create_dir_all(&bin).unwrap();
+    // Stand-ins: `flatpak ps` lists Vinegar only once the marker exists; the bridge is the mock Studio.
+    script(&bin.join("flatpak"), &format!("[ -f '{}' ] && echo '1 org.vinegarhq.Vinegar'; exit 0", open.display()));
+    script(&bin.join("roblox-studio-mcp"), &format!("exec '{}'", env!("CARGO_BIN_EXE_mock_studio")));
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let mut app = std::process::Command::new(env!("CARGO_BIN_EXE_openro-rs"))
+        .args(["--port", &port.to_string(), "--no-open"])
+        .env("HOME", &home)
+        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+        .env("OPENRO_DATA_DIR", home.join("data"))
+        .env_remove("OPENRO_MCP_COMMAND")
+        .env_remove("OPENRO_NO_STUDIO")
+        .spawn()
+        .unwrap();
+    let wait = |want: &str| {
+        let end = Instant::now() + Duration::from_secs(30);
+        while Instant::now() < end {
+            if status(port).contains(want) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        false
+    };
+    let before = wait("\"workspace_mode\":\"local_place\"");
+    std::fs::write(&open, "").unwrap();
+    let after = wait("\"workspace_mode\":\"studio_mcp\"");
+    let last = status(port);
+    let _ = app.kill();
+    let _ = app.wait();
+    let _ = std::fs::remove_dir_all(&home);
+    assert!(before && after, "before={before} after={after}: {last}");
+}
