@@ -3334,13 +3334,17 @@ fn worker_loop(
             let mut resume_with_gen = None;
             if let Some(idx) = st.agent_index(agent_name) {
                 if st.roster[idx].generation == gen && !st.stop_requested {
-                    // Only a rejected saved credential may auto-resume, and
-                    // only within the bounded budget. An intentionally killed
-                    // worker or stopped run is never resurrected.
-                    let credential_stop = crate::model::is_credential_retry_error(&err_msg)
+                    // A rejected saved credential, or for the coordinator a model that stayed slow past the
+                    // in-turn retries may auto-resume, within the bounded budget. An
+                    // intentionally killed worker or stopped run is never resurrected.
+                    let can_resume = crate::model::is_credential_retry_error(&err_msg)
+                        // Only the coordinator: without it the run sits "running" forever.
+                        || (st.roster[idx].role == "coordinator" && is_transient_model_error(&err_msg));
+                    let credential_stop = can_resume
                         && st.status == RunStatus::Running
                         && !st.roster[idx].killed
-                        && st.roster[idx].credential_resumes < MAX_CREDENTIAL_AUTO_RESUMES;
+                        && st.roster[idx].credential_resumes
+                            < if crate::model::is_credential_retry_error(&err_msg) { MAX_CREDENTIAL_AUTO_RESUMES } else { 3 };
                     st.roster[idx].last_error = Some(err_msg.clone());
                     let turns = st.roster[idx].turns;
                     st.append_trace(agent_name, turns, "error", &err_msg, json!({ "error": err_msg }));
@@ -3358,7 +3362,7 @@ fn worker_loop(
                             "retrying",
                             json!({
                                 "ts_ms": now_ms(), "agent": agent_name,
-                                "reason": "credential_rotation_auto_resume",
+                                "reason": if crate::model::is_credential_retry_error(&err_msg) { "credential_rotation_auto_resume" } else { "model_slow_auto_resume" },
                                 "attempt": attempt,
                             }),
                         );
@@ -3366,7 +3370,7 @@ fn worker_loop(
                         let _ = st.append_board(
                             "system",
                             BoardKind::System,
-                            &format!("@{agent_name} credential rejected; auto-resuming ({attempt}/{MAX_CREDENTIAL_AUTO_RESUMES})."),
+                            &format!("@{agent_name} {}; auto-resuming (attempt {attempt}).", if crate::model::is_credential_retry_error(&err_msg) { "credential rejected" } else { "model call failed" }),
                             None,
                         );
                     } else {
@@ -6744,7 +6748,7 @@ fn tool_verify_task(handle: &Arc<RunHandle>, caller: &str, args: &Value) -> Resu
         .to_string();
 
     // Validate verifier role, task state, and game-code playtest gate under lock.
-    let commit_plan: Option<(PathBuf, Vec<String>, String, String, String)> = {
+    let commit_plan: Option<(PathBuf, Vec<String>, String, String, String, String)> = {
         let mut st = handle.state.lock().unwrap();
         let Some(c_idx) = st.agent_index(caller) else {
             return Err("unknown verifier".to_string());
@@ -6954,7 +6958,15 @@ fn tool_verify_task(handle: &Arc<RunHandle>, caller: &str, args: &Value) -> Resu
         st.tasks[t_idx].verify_report = Some(report);
         st.tasks[t_idx].updated_at_ms = ts;
 
-        if !passed {
+        // A task rejected this many times is looping, not improving: hand it in with the gap
+        // on record instead of burning the run on one check.
+        let rejections = st
+            .board
+            .all()
+            .iter()
+            .filter(|m| m.task_id.as_deref() == Some(task_id.as_str()) && m.text.contains("[changes_requested]"))
+            .count();
+        if !passed && rejections < MAX_REWORK_ROUNDS {
             st.tasks[t_idx].status = TaskStatus::ChangesRequested;
             let owner = st.tasks[t_idx].owner.clone();
             let title = st.tasks[t_idx].title.clone();
@@ -7023,11 +7035,16 @@ fn tool_verify_task(handle: &Arc<RunHandle>, caller: &str, args: &Value) -> Resu
             }
         }
         st.save_tasks_file();
-        Some((st.project_dir.clone(), commit_files, msg, task_id, title))
+        let verdict = if passed {
+            "passed".to_string()
+        } else {
+            format!("NOT passed after {MAX_REWORK_ROUNDS} rework rounds; handed in with this gap:")
+        };
+        Some((st.project_dir.clone(), commit_files, msg, task_id, title, verdict))
     };
 
     // Run git auto-commit outside the state lock via @openro-core's project git hook.
-    let (project_dir, commit_files, commit_msg, task_id, title) = commit_plan.unwrap();
+    let (project_dir, commit_files, commit_msg, task_id, title, verdict) = commit_plan.unwrap();
     let commit_res = projects::git_commit(&project_dir, &commit_files, &commit_msg);
 
     let mut st = handle.state.lock().unwrap();
@@ -7049,13 +7066,15 @@ fn tool_verify_task(handle: &Arc<RunHandle>, caller: &str, args: &Value) -> Resu
         let _ = st.append_board(
             caller,
             BoardKind::Verdict,
-            &format!("@coordinator [done] Verified task {task_id} ({title}) passed.{commit_note} {notes}"),
+            &format!("@coordinator [done] Verified task {task_id} ({title}) {verdict}{commit_note} {notes}"),
             Some(task_id),
         );
         return Ok(out);
     }
     Err("task disappeared during verification".to_string())
 }
+
+const MAX_REWORK_ROUNDS: usize = 5;
 
 fn tool_finish_run(handle: &Arc<RunHandle>, caller: &str, args: &Value) -> Result<Value, String> {
     let mut st = handle.state.lock().unwrap();
@@ -7091,6 +7110,15 @@ fn tool_finish_run(handle: &Arc<RunHandle>, caller: &str, args: &Value) -> Resul
         .to_string();
     if !unpassed.is_empty() {
         summary = format!("Quality bar NOT met ({}). {summary}", unpassed.join(", "));
+    }
+    let gaps: Vec<&str> = st
+        .tasks
+        .iter()
+        .filter(|t| t.status == TaskStatus::Done && t.verify_report.as_ref().is_some_and(|r| !r.passed))
+        .map(|t| t.title.as_str())
+        .collect();
+    if !gaps.is_empty() {
+        summary = format!("Handed in with open gaps: {}. {summary}", gaps.join("; "));
     }
     Ok(finalize_completed_run(&mut st, handle, caller, &summary))
 }

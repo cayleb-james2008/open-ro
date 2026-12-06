@@ -3,6 +3,8 @@
 One small Vercel project per owner. It holds that owner's Discord bot and lets only their Open-Ro act on only their servers.
 Open-Ro's agent deploys this to the owner's own Vercel account; nothing here is shared between owners.
 
+Deploy only with `vercel deploy --prod` from this folder. Do not connect the Vercel project to a Git repository: a push would replace the helper with the repository root.
+
 Environment (set on the owner's Vercel project):
 
 | Name | What |

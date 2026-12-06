@@ -192,6 +192,10 @@ impl Guild {
             ("GET", ["channels", c, "threads", "archived", "public"]) => ok(json!({"has_more": false, "threads":
                 self.channels.iter().filter(|t| t["type"] == 11 && t["archived"] == true && t["parent_id"] == *c).cloned().collect::<Vec<_>>()})),
             ("GET", ["guilds", _, "auto-moderation", "rules"]) => ok(Value::Array(self.rules.clone())),
+            // Real Discord refuses the member-profile rule on a server without Community.
+            ("POST", ["guilds", _, "auto-moderation", "rules"]) if body["trigger_type"] == 6 && self.features.is_empty() => {
+                (403, json!({"message": "Missing Access", "code": 50001}))
+            }
             ("POST", ["guilds", _, "auto-moderation", "rules"]) => {
                 let mut v = body.clone();
                 v["id"] = json!(self.id());
@@ -455,6 +459,9 @@ fn without_community_those_parts_are_left_to_the_owner() {
     assert!(done.iter().any(|s| s.name == "bug-reports" && s.action == "blocked"));
     assert!(m.writes().iter().all(|r| !r.path.contains("onboarding") && !r.path.contains("welcome-screen")));
     assert!(m.guild.lock().unwrap().channels.iter().any(|c| c["name"] == "rules"));
+    // A refused rule is reported and the rest of the setup still happens.
+    assert!(done.iter().any(|s| s.name == "Staff impersonation" && s.action == "blocked"), "{done:?}");
+    assert!(m.writes().iter().any(|r| r.path.ends_with("/messages")));
 }
 
 #[test]
@@ -1101,9 +1108,14 @@ fn connect_walks_the_owner_one_step_at_a_time_then_builds_the_server() {
     assert!(r["open_url"].as_str().unwrap().contains(&format!("client_id={APP}")));
     m.guild.lock().unwrap().joined = vec![json!({"id": GUILD, "name": "Cards"})];
     assert!(m.writes().is_empty(), "waiting for the owner writes nothing");
+    // A build that stops half way is never reported as done; the next look finishes it.
+    m.fail("POST", "/scheduled-events", 500);
+    assert_eq!(d.connect(18960)["state"], "error");
+    assert_eq!(d.connect(18960)["state"], "error");
+    m.guild.lock().unwrap().fail.clear();
     let r = d.connect(18960);
     assert_eq!(r["state"], "connected");
-    assert!(r["built"].as_u64().unwrap() > 5);
+    assert!(r["built"].as_u64().unwrap() > 0);
     assert_eq!(d.connect(18960)["built"], 0, "already built: nothing is made twice");
     // A refused token is forgotten and the owner is sent back to paste a new one.
     m.fail("GET", "/applications/@me", 401);

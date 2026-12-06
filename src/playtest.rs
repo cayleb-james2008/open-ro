@@ -8511,12 +8511,14 @@ pub fn offline_ui_craft_audit(project_dir: &Path) -> Value {
     let mut text_buttons = 0u64;
     let mut frames = 0u64;
     let mut transparent_parent_sets = 0u64;
+    let mut bare_wrappers = 0u64;
     let mut violations: Vec<Value> = Vec::new();
     let mut files_with_ui = Vec::new();
     for (rel, text) in &sources {
         let mut bt: std::collections::HashMap<String, f64> = std::collections::HashMap::new();
         let mut chrome_vars: Vec<String> = Vec::new();
         let mut chrome_parent: Vec<(String, String)> = Vec::new();
+        let mut frame_vars: Vec<String> = Vec::new();
         let mut file_ui = false;
         for raw in text.lines() {
             let line = raw.trim();
@@ -8552,6 +8554,10 @@ pub fn offline_ui_craft_audit(project_dir: &Path) -> Value {
             {
                 frames += 1;
                 file_ui = true;
+                if let Some((lhs, _)) = line.split_once('=') {
+                    let var = lhs.rsplit(|c: char| !(c.is_alphanumeric() || c == '_')).find(|s| !s.is_empty()).unwrap_or("");
+                    frame_vars.push(var.to_string());
+                }
             }
             if let Some((lhs, rhs)) = line.split_once(".BackgroundTransparency") {
                 if let Some(val) = rhs.trim_start().strip_prefix('=').and_then(parse_bt_value) {
@@ -8601,12 +8607,20 @@ pub fn offline_ui_craft_audit(project_dir: &Path) -> Value {
                 }
             }
         }
+        // A fully transparent frame with no chrome on or inside it is a layout wrapper,
+        // not a visible panel that needs art.
+        bare_wrappers += frame_vars
+            .iter()
+            .filter(|v| bt.get(*v).is_some_and(|t| *t >= 0.999))
+            .filter(|v| !chrome_parent.iter().any(|(c, p)| p == *v && chrome_vars.contains(c)))
+            .filter(|v| !text.contains(&format!("ApplySlice({v},")))
+            .count() as u64;
         if file_ui {
             files_with_ui.push(rel.clone());
         }
     }
     let bare_buttons = text_buttons.saturating_sub(slice_chrome_active + stretch_chrome);
-    let candidates = frames + text_buttons + image_backed_buttons;
+    let candidates = (frames + text_buttons + image_backed_buttons).saturating_sub(bare_wrappers);
     let covered = (slice_chrome_active + stretch_chrome + image_backed_buttons).min(candidates);
     let panel_coverage_pct = coverage_pct(covered, candidates);
     let opaque = violations.len() as u64;

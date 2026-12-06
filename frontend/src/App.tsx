@@ -219,7 +219,7 @@ function readAutonomy(): AutonomyLevel {
   return "if_risky";
 }
 
-const DISCORD_INTENT = /\bdiscord\b.*\b(set ?up|add|automat\w*|connect|moderat\w*|manag\w*|community|server)\b|\b(set ?up|add|automat\w*|connect|moderat\w*|manag\w*|run)\b.*\bdiscord\b/i;
+const DISCORD_INTENT = /\bdiscord\b.*\b(set(ting)? ?up|add|automat\w*|connect|moderat\w*|manag\w*|community|server)\b|\b(set(ting)? ?up|add|automat\w*|connect|moderat\w*|manag\w*|run)\b.*\bdiscord\b/i;
 const noticeKey = (id: string) => "openro-notices:" + id;
 const draftKey = (id: string) => "openro-draft:" + id;
 
