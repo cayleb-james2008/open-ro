@@ -188,7 +188,6 @@ fn main() {
     let no_studio = env_flag("OPENRO_NO_STUDIO");
     let explicit_mcp = if no_studio { None } else { env_nonempty("OPENRO_MCP_COMMAND") };
     let saved_mode = saved_cfg.workspace_mode.as_deref().unwrap_or("auto").to_string();
-    let saved_mcp_cmd = saved_cfg.mcp_command.clone();
 
     let mut defer_mcp_probe = false;
     let backend: Option<PlaceBackend> = if let Some(cmd) = explicit_mcp {
@@ -259,24 +258,6 @@ fn main() {
                 }
             }
 
-            if defer_mcp_probe {
-                if let Some(cmd) = saved_mcp_cmd.or_else(McpClient::detect_vinegar_studio_mcp) {
-                    if let Ok(mut client) = McpClient::spawn(&cmd) {
-                        if client.has_live_studio() {
-                            if let Ok(mut guard) = bg_shared.agent.lock() {
-                                if let Some(a) = guard.as_mut() {
-                                    a.studio = Some(PlaceBackend::Mcp(client));
-                                    a.attach_studio_stream(std::sync::Arc::clone(&bg_shared.studio_stream));
-                                }
-                            }
-                            openro_rs::server::refresh_status_cache(&bg_shared);
-                            openro_rs::server::prewarm_index_cache(&bg_shared);
-                            eprintln!("openro: Studio connected via {cmd}");
-                        }
-                    }
-                }
-            }
-
             if let Some(installed) = openro_rs::studio_plugin::maybe_auto_install_vinegar_plugin(
                 &bg_shared.studio_plugin,
                 &bg_data_dir,
@@ -288,6 +269,15 @@ fn main() {
                     installed.display()
                 );
             }
+        });
+    }
+
+    // Studio can be opened before or after the app, so keep looking (cheap `flatpak ps` when closed).
+    if defer_mcp_probe {
+        let shared = std::sync::Arc::clone(&shared);
+        std::thread::spawn(move || loop {
+            openro_rs::server::auto_connect_studio(&shared);
+            std::thread::sleep(std::time::Duration::from_secs(5));
         });
     }
 
