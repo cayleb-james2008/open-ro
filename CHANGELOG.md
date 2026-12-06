@@ -1,3 +1,9 @@
+## [Unreleased]
+
+- **Art generation has no restrictions:**
+  - Removed the "original characters only" rules added on 2026-11-27 and 2026-12-04 from the art knowledge point, the Image Gen pack, market-taste text, UI-kit and 3D prompts, the quality skills and the bundled screens. The guidance now says to generate the art the owner asks for; sample designs stay as examples.
+  - Tests that asserted the old rules now assert their absence (`tests/art_direction_guidance.rs`).
+
 ## [2.3.0] - 2026-12-04
 
 - **Anime Art Forge Default Pipeline (`skills/openro-quality/anime-art-forge/SKILL.md`, `scripts/anime_art_forge.py`, `src/templates/*.luau`):**

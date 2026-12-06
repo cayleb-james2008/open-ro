@@ -83,6 +83,7 @@ local function pkg(name: string): any
 		if ok then
 			return res
 		end
+		warn("AnimeUiKit: optional package " .. name .. " failed to load: " .. tostring(res))
 	end
 	return nil
 end

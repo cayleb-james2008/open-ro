@@ -31,6 +31,7 @@ try {
   if (await page.locator("[data-clarify-card]").isVisible().catch(() => false)) {
     await page.locator('[data-clarify-card] button:has-text("Start Building")').click();
   }
+  await page.getByRole("button", { name: "Open swarm board" }).first().click();
   await page.locator("[data-swarm-board]").waitFor({ state: "visible", timeout: 15000 });
   const swarmPersisted = await page.evaluate(() => ({
     briefs: document.querySelectorAll('[data-swarm-board] ol[aria-label="Ownership cards"] > li').length,
@@ -78,7 +79,7 @@ try {
   check("Assets gallery Dark theme has 0px overflow", !assetsOverflowDark);
 
   // Live view tab renders the active agent tool viewport; switch to Sober to verify Sovereign panel.
-  await page.getByRole("button", { name: "Live", exact: true }).first().click();
+  await page.locator('[aria-label="Studio workbench tab"] button').filter({ hasText: /^Live/ }).first().click();
   const tools = page.locator('[role="tablist"][aria-label="Agent tool live view"]');
   if ((await tools.count()) > 0) await tools.getByRole("tab", { name: "Sober" }).click();
   await page.locator("[data-sober-panel]").waitFor({ state: "visible", timeout: 8000 });

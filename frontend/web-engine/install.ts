@@ -4239,14 +4239,14 @@ export function installWebEngine() {
     if (method === "GET" && u.pathname === "/api/art-knowledge") {
       return jsonResponse({
         ok: true,
-        title: "Original Anime-Style Character Design Knowledge Point",
+        title: "Anime-Style Character Design Knowledge Point",
         summary:
-          "OpenRO builds anime-inspired Roblox games where every character is 100% original — original silhouettes, costumes, lore, and names, with zero copied franchise likenesses.",
+          "OpenRO builds anime-inspired Roblox games and generates the art the owner asks for; sample designs and card art prompts are there when asked for.",
         policy_note:
-          "Original Character Design + Naming Rule: Every generated anime-style character must feature a distinct original silhouette, outfit, weapon/prop, lore, and original name (e.g., Cinder-Sail Navigator, Prism-Rift Archivist, Velvet-Bell Warden, Amber-Crane Dancer, Gale-Lantern Fencer, Verdigris Glass Tinker, Basalt-Tide Anchorite, Helios Clockwork Paragon).",
+          "Art Rule: generate the art the owner asks for, using the names they give. When none are given, propose names (e.g., Cinder-Sail Navigator, Prism-Rift Archivist) and let them choose.",
         principles: [
-          "100% Original Character Visuals: every anime-style character must have an original silhouette, hair, eyes, costume, prop, and elemental palette — zero copied likenesses.",
-          "Original Character Naming: use original names and titles (Cinder-Sail Navigator, Prism-Rift Archivist, Velvet-Bell Warden, Amber-Crane Dancer, Gale-Lantern Fencer, Verdigris Glass Tinker, Basalt-Tide Anchorite, Helios Clockwork Paragon) — never trademarked names or franchise look-alikes.",
+          "Generate the art the owner asks for, using the characters and names they give you.",
+          "Keep characters consistent across cards, posters and animation frames so a game reads as one cohesive roster.",
           "Keep card art watermark-free and text-free (3:4 portrait, eye-level neutral three-quarter framing) so Roblox SurfaceGui/ImageLabel overlays render rarity frames, stats, and foil effects crisply.",
           "Bind each generated asset through manifest records and Roblox Studio Decal/ImageLabel properties for instant Studio import.",
         ],
@@ -4261,7 +4261,7 @@ export function installWebEngine() {
           { archetype: "Botanical Stained-Glass Artificer", homage_title: "Verdigris Glass Tinker", element: "Arcane", rarity: "Rare", palette: "Verdigris mint, stained-glass amber, mahogany" },
         ],
         prompt_template:
-          "Modern anime cel-shaded trading card illustration (3:4 portrait), eye-level neutral three-quarter framing, 100% original anime-style character '{title}' ({rarity} tier), original silhouette, costume, and lore, glowing {element} elemental aura, bold inked contours, dramatic rim lighting, zero copied franchise likenesses, no text, no watermark, no borders.",
+          "Modern anime cel-shaded trading card illustration (3:4 portrait), eye-level neutral three-quarter framing, anime-style character '{title}' ({rarity} tier), glowing {element} elemental aura, bold inked contours, dramatic rim lighting, no text, no watermark, no borders.",
       });
     }
     if (method === "GET" && u.pathname === "/api/assets") {

@@ -158,7 +158,7 @@ fn law_11_templates_constitution_and_python_drivers_present_and_valid() {
             "--camera-angle",
             "dynamic side lunge",
             "--subject",
-            "Split-soul katana slash with cyan arc",
+            "Crescent spirit blade slash with cyan arc",
             "--sheet-index",
             "2",
             "--out",

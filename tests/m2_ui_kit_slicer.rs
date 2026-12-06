@@ -243,7 +243,7 @@ fn ui_craft_rules_skins_topologies_and_originality_prompts() {
         "rarity_frames_sheet must contain 6 escalating tiers + Legacy (7 frames)"
     );
 
-    // Prompts must be single-line, zero baked-in text, chroma-key bg, zero franchise/ANRX shapes.
+    // Prompts must be single-line, zero baked-in text, chroma-key bg, no ANRX shapes.
     for skin_id in &skin_ids {
         for sheet_id in &recipe_ids {
             let prompt = build_ui_sheet_prompt(skin_id, sheet_id).unwrap();

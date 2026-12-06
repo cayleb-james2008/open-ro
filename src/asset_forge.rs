@@ -867,7 +867,7 @@ pub fn build_sheet_prompt(
                 format!("Reference note: {}", redact_fragment(r, 512))
             }
         }
-        None => "Reference: original design, no copyrighted source".to_string(),
+        None => "Reference: none supplied".to_string(),
     };
 
     let mut lines: Vec<String> = Vec::new();
@@ -901,7 +901,7 @@ pub fn build_sheet_prompt(
             lines.push(format!("Reference blending: keep the meme/character recognisable in silhouette only; translate it into an original toy-like design."));
             let _ = meme;
         }
-        lines.push("Style: Roblox-safe stylized proportions, chunky toy forms, readable bevels, no realistic human anatomy, no photorealism, no gore, no logos, no copyrighted characters.".to_string());
+        lines.push("Style: Roblox-safe stylized proportions, chunky toy forms, readable bevels, no realistic human anatomy, no photorealism, no gore, no logos.".to_string());
     } else {
         let subject = string_field(tokens, &["subject", "prop", "tool", "map"])
             .unwrap_or_else(|| "an original stylized prop/tool".to_string());
@@ -928,7 +928,7 @@ pub fn build_sheet_prompt(
         if !style.is_empty() {
             lines.push(format!("Taste DNA tokens: {}.", style.join("; ")));
         }
-        lines.push("Style: original chunky toy/tool design, clean bevels, arcade palette, no branded marks, no text decals, no copyrighted objects.".to_string());
+        lines.push("Style: chunky toy/tool design, clean bevels, arcade palette, no text decals.".to_string());
     }
 
     lines.push("Output: one 1536x512 PNG, three cells exactly as described; no extra panels, no captions.".to_string());
@@ -963,7 +963,7 @@ pub fn build_hero_prompt(
                 format!("Design reference note only: {}", redact_fragment(r, 512))
             }
         }
-        None => "Design reference: original design, no copyrighted source".to_string(),
+        None => "Design reference: none supplied".to_string(),
     };
     let palette = dna_style_tokens(tokens);
     let mut lines = vec![
@@ -973,7 +973,7 @@ pub fn build_hero_prompt(
         "Composition: one centred object, classic 3/4-front view, eye-level chest-height camera, neutral three-quarter front view, full silhouette visible, object fills about 85% of frame height, no perspective crop.".to_string(),
         "Background: flat neutral mid-grey #808080, no floor shadow, no gradient, no props, no border, no panel, no text, no callouts, no labels, no watermark.".to_string(),
         "Lighting: soft three-point studio rig with a bright rim accent on both shoulders; vibrant baked diffuse/vertex colors readable in the flat input.".to_string(),
-        "Style: classic chunky Roblox R6 silhouette with a SLIGHT bevel on cuboid parts (not razor-sharp cuboids, not modern rounded R15); vibrant arcade colour blocking; zero featureless grey or white slabs; no realistic human anatomy, no logos, no copyrighted characters.".to_string(),
+        "Style: classic chunky Roblox R6 silhouette with a SLIGHT bevel on cuboid parts (not razor-sharp cuboids, not modern rounded R15); vibrant arcade colour blocking; zero featureless grey or white slabs; no realistic human anatomy, no logos.".to_string(),
     ];
     if !palette.is_empty() {
         lines.push(format!("Taste DNA: {}.", palette.join("; ")));

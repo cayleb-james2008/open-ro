@@ -910,6 +910,18 @@ fn load_path(path: &Path, skipped: &mut Vec<String>, root: &Path) -> Result<Opti
             .map(|e| e.path())
             .collect();
         entries.sort();
+        // Wally packages contain a nested default.project.json whose tree uses `$path: "src"`.
+        // Rojo maps that child folder into the package folder itself; mirror it so require() paths resolve.
+        let mut transparent_child: Option<String> = None;
+        if let Ok(txt) = std::fs::read_to_string(path.join("default.project.json")) {
+            if let Ok(v) = serde_json::from_str::<Value>(&txt) {
+                if let Some(p) = v.get("tree").and_then(|t| t.get("$path")).and_then(Value::as_str) {
+                    if !p.is_empty() && !p.contains('/') && !p.contains("..") {
+                        transparent_child = Some(p.to_string());
+                    }
+                }
+            }
+        }
         let mut init_names: Vec<String> = Vec::new();
         for e in &entries {
             let n = e.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -926,6 +938,28 @@ fn load_path(path: &Path, skipped: &mut Vec<String>, root: &Path) -> Result<Opti
         for e in entries {
             let n = e.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             if init_names.contains(&n) || n == "init.meta.json" || n.ends_with(".meta.json") {
+                continue;
+            }
+            if transparent_child.as_deref() == Some(n.as_str()) && e.is_file() {
+                if let Some(inner) = load_path(&e, skipped, root)? {
+                    node.class = inner.class;
+                    node.source = inner.source;
+                    node.source_file = inner.source_file;
+                }
+                continue;
+            }
+            if transparent_child.as_deref() == Some(n.as_str()) && e.is_dir() {
+                if let Some(inner) = load_path(&e, skipped, root)? {
+                    node.class = inner.class;
+                    node.source = inner.source;
+                    node.source_file = inner.source_file;
+                    for c in inner.children {
+                        if node.children.iter().any(|existing| existing.name == c.name) {
+                            return Err(format!("two items named '{}' in {}", c.name, rel_display(root, path)));
+                        }
+                        node.children.push(c);
+                    }
+                }
                 continue;
             }
             if let Some(child) = load_path(&e, skipped, root)? {
