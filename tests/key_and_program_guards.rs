@@ -146,6 +146,9 @@ fn model_key_stays_with_the_address_it_was_saved_for() {
     assert_eq!(r["has_api_key"], false, "the key followed the new address: {r}");
     assert_eq!(r["api_key_dropped"], true, "{r}");
     assert!(RuntimeConfig::load(&data).api_key.is_none());
+    // Gone from the secrets folder too, so another OpenRO sharing it cannot pick it up.
+    let store = SecretStore::for_data_dir(&data);
+    assert!(!store.has(openro_rs::secrets::MODEL_KEY), "the dropped key is still in {}", store.dir().display());
 
     // Addresses another URL parser could read as a different host are refused outright.
     for tricky in [format!("{}\\@models.example.test/v1", thief.url()), format!("https://x@{}/v1", thief.url().trim_start_matches("http://"))] {
