@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Check, CircleAlert, Circle, FileText, ScanSearch, Wrench } from "lucide-react";
 import { Spinner, TextShimmer } from "@/components/ui";
-import { PixelNinja } from "../SwarmWorkspacePanel";
+import { PixelNinja, activityStatus } from "../SwarmWorkspacePanel";
 import type { AgentActivity, SwarmBoardSnapshot, SwarmBrief } from "../SwarmBoard";
 
 const IMAGE_RE = /\.(png|jpe?g|webp)$/i;
@@ -44,7 +44,12 @@ function now(a?: AgentActivity): string | null {
   if (a.current_tool) return doing(a.current_tool, a.target_path_or_arg);
   const last = [...a.steps].reverse().find((s) => s.kind === "tool_result");
   if (last && !last.ok) return "That step failed, working out another way";
-  return words(a) ?? "Thinking about the next step";
+  if (words(a)) return words(a);
+  // Between tools, the last thing done says more than "thinking".
+  const call = [...a.steps].reverse().find((s) => s.kind === "tool_call");
+  if (!call) return "Thinking about the next step";
+  const did = doing(call.tool, call.target);
+  return `Just finished ${did[0].toLowerCase()}${did.slice(1)}`;
 }
 
 type RowState = "queued" | "working" | "waiting" | "fixing" | "done" | "halted";
@@ -87,12 +92,12 @@ function Pictures({ files, runId }: { files: string[]; runId: string }) {
   return (
     <ul data-made className="m-0 mt-2.5 flex list-none flex-wrap gap-2 p-0" aria-label="Pictures made so far">
       {shown.map((f) => {
-        const url = `/api/teamwork/${encodeURIComponent(runId)}/file?path=${f}`;
+        const url = `/api/teamwork/${encodeURIComponent(runId)}/file?path=${encodeURIComponent(f)}`;
         const label = f.split("/").slice(-2).join(" ").replace(/\.\w+$|[_-]/g, " ").replace(/^(vfx|materials) | albedo\b/g, "").trim();
         return (
           <li key={f}>
             <a href={url} target="_blank" rel="noreferrer" title={label} className="block rounded-lg focus-visible:outline-2 focus-visible:outline-focus">
-              <img src={url} alt={label} width={56} height={56} className="size-14 rounded-lg border border-hairline bg-board object-cover motion-safe:animate-[fade-in_.4s_ease-out]" />
+              <img src={url} alt={label} onError={(e) => e.currentTarget.closest("li")?.remove()} width={56} height={56} className="size-14 rounded-lg border border-hairline bg-board object-cover motion-safe:animate-[fade-in_.4s_ease-out]" />
             </a>
           </li>
         );
@@ -102,16 +107,17 @@ function Pictures({ files, runId }: { files: string[]; runId: string }) {
 }
 
 /** The newest script a task wrote; the rest are one tap away. */
-function Files({ files, onOpenScript }: { files: string[]; onOpenScript?: (path: string) => void }) {
+function Files({ files, openable, onOpenScript }: { files: string[]; openable: Set<string>; onOpenScript?: (path: string) => void }) {
   const [all, setAll] = useState(false);
   const list = files.filter((f) => !IMAGE_RE.test(f) && !NOISE_RE.test(f));
   if (!list.length) return null;
-  const chip = "inline-flex min-h-7 max-w-full cursor-pointer items-center gap-1 rounded-md border border-hairline bg-board/60 px-1.5 text-xs text-ink-2 hover:text-ink focus-visible:outline-2 focus-visible:outline-focus max-md:min-h-11";
+  const chip = "inline-flex min-h-7 max-w-full items-center gap-1 rounded-md border border-hairline bg-board/60 px-1.5 text-xs text-ink-2 enabled:cursor-pointer enabled:hover:text-ink focus-visible:outline-2 focus-visible:outline-focus max-md:min-h-11";
   return (
     <ul className="m-0 mt-1 flex list-none flex-wrap gap-1.5 p-0" aria-label="Files written">
       {(all ? list : list.slice(-1)).map((f) => (
         <li key={f} className="min-w-0 max-w-full">
-          <button type="button" onClick={() => onOpenScript?.(f)} title={f} className={`${chip} font-mono`}>
+          {/* Only a file the viewer holds can be opened; otherwise it would show an empty, unsaved script. */}
+          <button type="button" disabled={!openable.has(f)} onClick={() => onOpenScript?.(f)} title={f} className={`${chip} font-mono`}>
             <FileText className="size-3 shrink-0" strokeWidth={1.75} aria-hidden />
             <span className="truncate">{fileName(f)}</span>
           </button>
@@ -133,8 +139,10 @@ export function BuildBoard({
   stopped,
   actions,
   onWatch,
+  openable,
   onOpenScript,
 }: {
+  openable: Set<string>;
   snapshot: SwarmBoardSnapshot;
   stopped: boolean;
   actions: ReactNode;
@@ -149,7 +157,6 @@ export function BuildBoard({
   const done = rows.filter((r) => r.state === "done").length;
   const total = rows.length;
   const agent = (name: string) => snapshot.activity.find((a) => a.agent_id === name);
-  const anyoneBusy = snapshot.activity.some(busy);
 
   const start = Math.min(...briefs.map((b) => b.started_ms || Infinity));
   const end = Math.max(0, ...briefs.map((b) => b.done_ms ?? 0));
@@ -159,6 +166,9 @@ export function BuildBoard({
     const id = window.setInterval(() => setTick(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, [live]);
+  // Quiet only counts as stuck after a real pause: turns, retries and quota waits all leave short gaps.
+  const lastStep = Math.max(0, ...snapshot.activity.flatMap((a) => a.steps.map((s) => s.at_ms)));
+  const quiet = lastStep > 0 && tick - lastStep > 45_000 && !snapshot.activity.some((a) => busy(a) && activityStatus(a) === "LIVE");
   const elapsed = Number.isFinite(start) ? (live ? tick : end || start) - start : 0;
 
   const headline = stopped
@@ -202,7 +212,7 @@ export function BuildBoard({
       {planning && live && (
         <p className="m-0 mt-2 line-clamp-3 text-[15px] leading-[22px] text-ink-2 [overflow-wrap:anywhere]">{now(planner) ?? snapshot.activity.map(words).find(Boolean) ?? "Reading your idea"}</p>
       )}
-      {live && !planning && !anyoneBusy && done < total && (
+      {live && !planning && quiet && done < total && (
         <p className="m-0 mt-2 text-[13px] leading-[18px] text-pill-warn-fg">Nobody is working right now. Send a message to nudge the team.</p>
       )}
       {total > 0 && (
@@ -235,7 +245,7 @@ export function BuildBoard({
                   </button>
                   {line && <span data-now className="line-clamp-2 text-[13px] leading-[18px] text-ink [overflow-wrap:anywhere]">{line}</span>}
                   {state === "fixing" && b.done_criteria && <span className="mt-1 rounded-md bg-pill-warn-bg px-2 py-1 text-[13px] leading-[18px] text-pill-warn-fg [overflow-wrap:anywhere]">The check found: {b.done_criteria}</span>}
-                  <Files files={b.written ?? []} onOpenScript={onOpenScript} />
+                  <Files files={b.written ?? []} openable={openable} onOpenScript={onOpenScript} />
                 </div>
               </li>
             );

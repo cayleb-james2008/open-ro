@@ -2278,10 +2278,13 @@ pub fn image_file(shared: &Shared, full_path: &str) -> Option<Result<(&'static s
     let (path, query) = full_path.split_once('?')?;
     let id = path.strip_prefix("/api/teamwork/")?.strip_suffix("/file")?;
     let rel = query.split('&').find_map(|p| p.strip_prefix("path="))?;
+    if !rel.is_ascii() {
+        return Some(Err("not allowed"));
+    }
     let read = || {
         let handle = shared.teamwork.get(id).ok_or("unknown run")?;
         let dir = handle.state.lock().unwrap().project_dir.clone();
-        read_project_image(&dir, rel)
+        read_project_image(&dir, &crate::opencloud::percent_decode(rel))
     };
     Some(read())
 }

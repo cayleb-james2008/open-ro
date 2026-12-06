@@ -8,6 +8,7 @@ import { sandbox } from '../sim/sandbox.mjs'
 import { GOAL, replies } from './script.mjs'
 
 const label = process.argv[2] || 'run', seconds = Number(process.argv[3] || 120)
+const stopAt = Number(process.argv.find((a) => a.startsWith('--stop='))?.slice(7))
 const phone = process.argv.includes('--phone'), dark = process.argv.includes('--dark')
 const dir = path.join(OUT, 'live', label)
 fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true })
@@ -37,6 +38,7 @@ try {
   for (let s = 3; s <= seconds; s += 3) {
     await sleep(Math.max(0, t0 + s * 1000 - Date.now()))
     const name = String(s).padStart(3, '0')
+    if (s === stopAt) await page.getByRole('button', { name: 'Stop the team' }).click()
     await page.screenshot({ path: `${dir}/t${name}.png` })
     words.push({ s, text: await page.locator('#thread').innerText().catch(() => '') })
   }

@@ -71,7 +71,9 @@ export function TeamCard({
         return p.author !== "human" && isToolRequest(p) && (phase === "requested" || phase === "building");
       })
     : [];
-  const [stopped, setStopped] = useState(false);
+  // Remembered per run, so the next build in this chat gets a working Stop button.
+  const [stoppedRun, setStoppedRun] = useState<string | null>(null);
+  const stopped = Boolean(snapshot.team_run_id) && stoppedRun === snapshot.team_run_id;
   const [clarifyChoices, setClarifyChoices] = useState<Record<string, string>>({});
   const [clarifyCustom, setClarifyCustom] = useState("");
   const clarifyQuestions = snapshot.clarifying_questions ?? [];
@@ -184,11 +186,13 @@ export function TeamCard({
         </div>
       )}
 
-      {!awaitingUser && (
+      {/* A team that failed before it had any tasks has nothing to show beyond the alert above. */}
+      {!awaitingUser && !(stoppedMsg && !snapshot.briefs.some((b) => b.started_ms)) && (
         <BuildBoard
           snapshot={snapshot}
-          stopped={Boolean(stoppedMsg) || stopped}
+          stopped={Boolean(stoppedMsg)}
           onWatch={(name) => (onWatchMember ? onWatchMember(name) : onOpen())}
+          openable={new Set(fileDiffs.map((d) => d.path))}
           onOpenScript={onOpenScriptDiff}
           actions={
             <div className="flex items-center gap-1">
@@ -198,8 +202,8 @@ export function TeamCard({
                   size="xs"
                   disabled={stopped}
                   onClick={() => {
-                    setStopped(true);
-                    void stopRun(snapshot.team_run_id as string).catch(() => setStopped(false));
+                    setStoppedRun(snapshot.team_run_id ?? null);
+                    void stopRun(snapshot.team_run_id as string).catch(() => setStoppedRun(null));
                   }}
                   aria-label="Stop the team"
                   className="h-7 px-2 text-xs text-ink-2 hover:text-ink max-md:min-h-11"
