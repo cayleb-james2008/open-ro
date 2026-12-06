@@ -74,6 +74,32 @@ fn snowflake(id: &str) -> R<&str> {
     ok.then_some(id).ok_or_else(|| "that is not a Discord id".to_string())
 }
 
+const TOKEN_REJECTED: &str = "Discord did not accept that code. Press Reset Token on the Bot page again and paste the new one. Older codes stop working when you reset.";
+
+/// A plain-words problem with something pasted as the bot token, caught before Discord is
+/// asked: people paste the Application ID, the Public Key or the Client Secret by mistake.
+pub fn token_problem(pasted: &str) -> Option<&'static str> {
+    let t = pasted.trim();
+    let digits = t.bytes().all(|b| b.is_ascii_digit());
+    if t.is_empty() {
+        Some("Paste the code first.")
+    } else if digits && (17..=20).contains(&t.len()) {
+        Some("That is the Application ID, a number. You need the long secret code: on the Bot page press Reset Token, then Copy.")
+    } else if t.len() == 64 && t.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Some("That is the Public Key. You need the long secret code: on the Bot page press Reset Token, then Copy.")
+    } else if t.contains(char::is_whitespace) || t.matches('.').count() != 2 || t.len() < 50 {
+        Some("That does not look like the bot's secret code. It is one long line, about 70 characters, with two dots. On the Bot page press Reset Token, then Copy.")
+    } else {
+        None
+    }
+}
+
+/// What people paste around a token: quotes, spaces, a leading "Bot ".
+pub fn clean_token(pasted: &str) -> String {
+    let t = pasted.trim().trim_matches(|c| c == '"' || c == '\'' || c == '`').trim();
+    t.strip_prefix("Bot ").unwrap_or(t).trim().to_string()
+}
+
 pub fn invite_url(application_id: &str, guild_id: Option<&str>) -> R<String> {
     let mut url = format!(
         "https://discord.com/oauth2/authorize?client_id={}&scope=bot&permissions={BOT_PERMISSIONS}",
@@ -378,6 +404,52 @@ impl Discord {
         st.application_id = snowflake(application_id)?.to_string();
         st.guild_id = guild_id.to_string();
         self.save(&st)
+    }
+
+    /// The next thing the owner has to do in Discord, or the finished server. Never an error:
+    /// what went wrong becomes the state, so a chat card can show it. When the bot is in the
+    /// server and the intent is on, this builds the server (adds only), then reports it.
+    pub fn connect(&self) -> Value {
+        let needs = |step: &str, error: Option<String>, extra: Value| {
+            let mut v = json!({ "state": "needs_you", "step": step });
+            if let Some(e) = error {
+                v["error"] = json!(e);
+            }
+            if let Some(o) = extra.as_object() {
+                v.as_object_mut().unwrap().extend(o.clone());
+            }
+            v
+        };
+        if !self.store.has(DISCORD_BOT_KEY) {
+            return needs("token", None, json!({}));
+        }
+        let found = match self.detect() {
+            Ok(v) => v,
+            Err(e) if e.contains("rejected the bot token") => {
+                let _ = self.store.clear(DISCORD_BOT_KEY);
+                return needs("token", Some(TOKEN_REJECTED.to_string()), json!({}));
+            }
+            Err(e) => return json!({ "state": "waiting", "note": self.scrub(&e) }),
+        };
+        let url = |key: &str| found[key].clone();
+        if found["message_content"] != true {
+            return needs("intent", None, json!({ "open_url": url("intent_url") }));
+        }
+        if text(&found["guild_id"]).is_empty() {
+            let invite = self.status()["invite_url"].clone();
+            return needs("server", None, json!({ "open_url": invite, "guilds": found["guilds"], "application_id": found["application_id"] }));
+        }
+        if self.paused() {
+            return json!({ "state": "error", "error": PAUSED });
+        }
+        if self.state().map(|s| s.managed.is_empty()).unwrap_or(true) {
+            return match self.apply(&blueprint()) {
+                Ok(steps) => json!({ "state": "connected", "built": steps.iter().filter(|s| s.action == "create").count(),
+                    "blocked": steps.iter().filter(|s| s.action == "blocked").map(|s| s.name.clone()).collect::<Vec<_>>() }),
+                Err(e) => json!({ "state": "error", "error": e }),
+            };
+        }
+        json!({ "state": "connected", "built": 0, "blocked": [] })
     }
 
     /// Find the app, the server and whether the Message Content intent is on, from the saved

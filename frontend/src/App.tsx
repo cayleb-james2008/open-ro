@@ -215,6 +215,7 @@ function readAutonomy(): AutonomyLevel {
   return "if_risky";
 }
 
+const DISCORD_INTENT = /\bdiscord\b.*\b(set ?up|add|automat\w*|connect|moderat\w*|manag\w*|community|server)\b|\b(set ?up|add|automat\w*|connect|moderat\w*|manag\w*|run)\b.*\bdiscord\b/i;
 const noticeKey = (id: string) => "openro-notices:" + id;
 const draftKey = (id: string) => "openro-draft:" + id;
 
@@ -1989,6 +1990,14 @@ export function App() {
     // while a team is running the message goes to its Director on the public board.
     const goal = trimmed.replace(/^\/swarm\b\s*/i, "").trim();
     if (!goal) { toast.info("Describe what to build, for example: an anime egg game where players steal rare eggs"); return; }
+    // "Add Discord automation": the setup card takes over in chat, one step at a time.
+    if (goal.length < 240 && DISCORD_INTENT.test(goal)) {
+      const chatId = activeId || "default";
+      setText("");
+      addNotice(chatId, { text: goal, user: true });
+      addNotice(chatId, { text: "On it. I will set up your Discord server and run it. When I need you in Discord, I will say exactly what to do.\n\n```openro-ui\n{\"type\":\"discord_setup\"}\n```" });
+      return;
+    }
     const task = contextPaths.length ? `${goal}\n\nFocus on: ${contextPaths.join(", ")}` : goal;
     setText("");
     if (swarmRunId && !swarmBoard?.dissolved) void postDefaultBoard(task).then((ok) => { if (!ok) setText(trimmed); });
