@@ -148,7 +148,7 @@ export function SystemLibrary({
 
   return (
     <section
-      aria-label="28 Game Systems Library"
+      aria-label={`${GAME_SYSTEMS.length} Game Systems Library`}
       className="rounded-card border border-hairline bg-surface"
     >
       <Expandable
@@ -164,7 +164,7 @@ export function SystemLibrary({
                 <Layers className="size-4 text-icon" strokeWidth={1.5} aria-hidden />
                 <h3 className="text-ui font-medium text-ink">Game Systems Library</h3>
                 <Pill className="bg-tag-sky-bg px-2 py-0.5 text-xs tabular-nums text-tag-sky-fg">
-                  28 Game Systems
+                  {GAME_SYSTEMS.length} Game Systems
                 </Pill>
                 {installedCount > 0 && (
                   <Pill className="bg-pill-active-bg px-2 py-0.5 text-xs tabular-nums text-pill-active-fg">
@@ -174,10 +174,10 @@ export function SystemLibrary({
               </div>
 
               <ExpandableTrigger
-                aria-label={isExpanded ? "Hide 28 Game Systems Library" : "Browse all 28 Game Systems"}
+                aria-label={isExpanded ? `Hide ${GAME_SYSTEMS.length} Game Systems Library` : `Browse all ${GAME_SYSTEMS.length} Game Systems`}
                 className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-hairline bg-surface px-3 text-xs font-medium text-ink transition-[color,background-color,border-color] duration-(--dur-press) ease-(--ease-house) hover:bg-board focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus md:min-h-8"
               >
-                <span>{isExpanded ? "Hide library" : "Browse 28 systems"}</span>
+                <span>{isExpanded ? "Hide library" : `Browse ${GAME_SYSTEMS.length} systems`}</span>
                 <ChevronDown
                   className={`size-3.5 transition-transform duration-(--dur-swap) ease-(--ease-house) ${isExpanded ? "rotate-180" : ""}`}
                   strokeWidth={1.5}
@@ -275,7 +275,7 @@ export function SystemLibrary({
                       type="search"
                       value={query}
                       onChange={(e) => setQuery(e.target.value)}
-                      aria-label="Search 28 game systems"
+                      aria-label={`Search ${GAME_SYSTEMS.length} game systems`}
                       placeholder="Search systems…"
                       className="[&_input]:max-md:!min-h-11 [&_input]:md:!h-8"
                     />

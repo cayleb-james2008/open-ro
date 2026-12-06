@@ -1,4 +1,4 @@
-// Canonical catalog of all 28 OpenRO v0.6.0 Roblox game systems across 7 categories.
+// Canonical catalog of all v0.6.0 Roblox game systems across 7 categories.
 // Exact 1:1 parity with Rust backend generators (src/skills.rs) and standalone web-engine compilers.
 import type { Place } from "./data";
 
