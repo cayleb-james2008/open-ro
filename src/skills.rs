@@ -949,6 +949,11 @@ const BUILTIN_QUALITY_SKILLS: &[(&str, &str, &str)] = &[
         "anime-art-forge",
         include_str!("../skills/openro-quality/anime-art-forge/SKILL.md"),
     ),
+    (
+        "openro-quality/placeholder-art-slots/SKILL.md",
+        "placeholder-art-slots",
+        include_str!("../skills/openro-quality/placeholder-art-slots/SKILL.md"),
+    ),
 ];
 
 pub fn resolve_skill_packs_dir() -> Option<std::path::PathBuf> {
