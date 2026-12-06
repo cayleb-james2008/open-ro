@@ -1666,11 +1666,15 @@ pub struct TeamworkManager {
 }
 
 impl TeamworkManager {
-    /// True while any team run is working.
+    /// True while any team run is working. A run left open waiting for the person is not.
     pub fn building(&self) -> bool {
         self.runs.lock().unwrap().values().any(|h| {
             let st = h.state.lock().unwrap();
-            st.status == RunStatus::Running && !st.stop_requested
+            st.status == RunStatus::Running
+                && !st.stop_requested
+                && (st.roster.iter().any(|a| matches!(a.state, AgentWorkState::Working | AgentWorkState::Retrying))
+                    // A hand-off between agents can leave everyone waiting for a moment.
+                    || now_ms().saturating_sub(st.updated_at_ms) < 60_000)
         })
     }
 
