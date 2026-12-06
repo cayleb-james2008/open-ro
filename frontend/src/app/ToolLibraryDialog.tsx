@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
+  Blocks,
   Box,
   Check,
   ChevronDown,
   Cpu,
   DollarSign,
   Download,
+  Film,
   Flame,
   Gamepad2,
+  Image as ImageIcon,
   Layers,
   Music,
   Package,
@@ -16,6 +19,7 @@ import {
   Plug,
   Plus,
   RefreshCw,
+  Rocket,
   Search,
   Send,
   Settings2,
@@ -24,6 +28,7 @@ import {
   TrendingUp,
   Volume2,
   X,
+  type LucideIcon,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -263,6 +268,19 @@ const AUDIO_PRESETS = [
   { id: "level_up", label: "Level Up", desc: "Tri-tone victory flourish for rank & stage clears" },
 ] as const;
 
+/** Icon + tint per pack so a tool can be recognised at a glance. */
+function packVisual(pack: LibraryPack): { icon: LucideIcon; tint: string } {
+  const k = `${pack.id} ${pack.category}`.toLowerCase();
+  if (/video|trailer|motion/.test(k)) return { icon: Film, tint: "bg-tag-ops-bg text-tag-ops-fg" };
+  if (/rojo|publish|cloud|sync/.test(k)) return { icon: Rocket, tint: "bg-tag-sky-bg text-tag-sky-fg" };
+  if (/blender|3d|mesh|model/.test(k)) return { icon: Box, tint: "bg-tag-sky-bg text-tag-sky-fg" };
+  if (/market|taste|trend|intel/.test(k)) return { icon: TrendingUp, tint: "bg-tag-mint-bg text-tag-mint-fg" };
+  if (/audio|music|sfx|sound/.test(k)) return { icon: Music, tint: "bg-pill-warn-bg text-pill-warn-fg" };
+  if (/image|art|texture|icon/.test(k)) return { icon: ImageIcon, tint: "bg-pill-pro-bg text-pill-pro-fg" };
+  if (/studio|engine|core|roblox/.test(k)) return { icon: Blocks, tint: "bg-pill-active-bg text-pill-active-fg" };
+  return { icon: Package, tint: "bg-board text-ink-2" };
+}
+
 function PackCard({
   pack,
   busyId,
@@ -285,6 +303,7 @@ function PackCard({
   const [binaryPath, setBinaryPath] = useState(pack.detected_binary || "");
   const [testResult, setTestResult] = useState<{ passed: boolean; detail: string; latency_ms?: number } | null>(null);
   const busy = busyId === pack.id;
+  const visual = packVisual(pack);
 
   const handleSaveConfig = async () => {
     await onConfigure(pack.id, {
@@ -304,91 +323,68 @@ function PackCard({
   return (
     <article
       data-library-pack={pack.id}
-      className="flex flex-col gap-2.5 rounded-card border border-hairline bg-board/45 p-3.5"
+      className="flex flex-col gap-3 rounded-card border border-hairline bg-board/45 p-4"
     >
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <h3 className="text-sm font-medium text-ink">{pack.name}</h3>
-            <Badge className="border-transparent bg-surface px-2 py-0.5 text-xs font-medium text-ink-2">
-              {pack.category}
-            </Badge>
-            {pack.default_installed ? (
-              <Pill className="bg-pill-active-bg px-2 py-0.5 text-xs text-pill-active-fg">
-                <Check className="size-3" strokeWidth={1.5} aria-hidden />
-                Built-in
-              </Pill>
-            ) : pack.installed ? (
-              <Pill className="bg-tag-mint-bg px-2 py-0.5 text-xs text-tag-mint-fg">
-                <PillIndicator variant="success" />
-                Installed
-              </Pill>
-            ) : (
-              <Pill className="bg-surface px-2 py-0.5 text-xs text-ink-2">Available</Pill>
-            )}
-            {pack.masked_key && (
-              <Pill className="bg-tag-sky-bg px-2 py-0.5 text-xs text-tag-sky-fg">
-                Key <code className="font-mono">{pack.masked_key}</code>
-              </Pill>
-            )}
-          </div>
-          <p className="text-xs leading-relaxed text-ink-2">{pack.description}</p>
+      <div className="flex items-start gap-3">
+        <span className={`flex size-12 flex-none items-center justify-center rounded-xl ${visual.tint}`} aria-hidden>
+          <visual.icon className="size-6" strokeWidth={1.75} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h3 className="text-base font-medium leading-6 text-ink">{pack.name}</h3>
+          <p className="text-[13px] leading-[18px] text-ink-2">{pack.category}</p>
         </div>
-
-        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-          {!pack.default_installed && (
-            pack.installed ? (
-              <Button
-                variant="outline"
-                size="xs"
-                disabled={busy}
-                aria-label={`Remove ${pack.name}`}
-                onClick={() => void onUninstall(pack.id)}
-                className="bg-surface max-md:min-h-11"
-              >
-                <Trash2 className="size-3" strokeWidth={1.5} aria-hidden />
-                {busy ? "Removing…" : "Remove"}
-              </Button>
-            ) : (
-              <Button
-                variant="default"
-                size="xs"
-                disabled={busy}
-                aria-label={`Install ${pack.name}`}
-                onClick={() => void onInstall(pack.id)}
-                className="max-md:min-h-11"
-              >
-                <Package className="size-3" strokeWidth={1.5} aria-hidden />
-                {busy ? "Installing…" : "Install"}
-              </Button>
-            )
-          )}
-          <Button
-            variant="outline"
-            size="xs"
-            disabled={busy}
-            aria-label={`Test connection for ${pack.name}`}
-            onClick={() => void handleTestClick()}
-            className="bg-surface max-md:min-h-11"
-          >
-            <Plug className="size-3" strokeWidth={1.5} aria-hidden />
-            Test Connection
-          </Button>
-        </div>
+        {pack.default_installed ? (
+          <Pill className="flex-none bg-pill-active-bg px-2 py-0.5 text-[13px] text-pill-active-fg">
+            <Check className="size-3.5" strokeWidth={1.75} aria-hidden />
+            Built in
+          </Pill>
+        ) : pack.installed ? (
+          <Pill className="flex-none bg-tag-mint-bg px-2 py-0.5 text-[13px] text-tag-mint-fg">
+            <PillIndicator variant="success" />
+            Installed
+          </Pill>
+        ) : null}
       </div>
-
-      {/* Capabilities & Unlocked Agent Tools */}
-      <div className="flex flex-wrap items-center gap-1.5">
-        {pack.tools.map((t) => (
-          <Pill key={t} className="bg-surface px-2 py-0.5 font-mono text-xs text-ink-2">
-            {t}
-          </Pill>
-        ))}
-        {pack.detected_binary && (
-          <Pill className="bg-tag-ops-bg px-2 py-0.5 font-mono text-xs text-tag-ops-fg">
-            {pack.detected_binary}
-          </Pill>
+      <p className="line-clamp-3 text-[15px] leading-[22px] text-ink-2">{pack.description}</p>
+      <div className="mt-auto flex flex-wrap items-center gap-1.5">
+        {!pack.default_installed && (
+          pack.installed ? (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              aria-label={`Remove ${pack.name}`}
+              onClick={() => void onUninstall(pack.id)}
+              className="bg-surface max-md:min-h-11"
+            >
+              <Trash2 className="size-3.5" strokeWidth={1.75} aria-hidden />
+              {busy ? "Removing…" : "Remove"}
+            </Button>
+          ) : (
+            <Button
+              variant="default"
+              size="sm"
+              disabled={busy}
+              aria-label={`Install ${pack.name}`}
+              onClick={() => void onInstall(pack.id)}
+              className="max-md:min-h-11"
+            >
+              <Download className="size-3.5" strokeWidth={1.75} aria-hidden />
+              {busy ? "Installing…" : "Install"}
+            </Button>
+          )
         )}
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={busy}
+          aria-label={`Test connection for ${pack.name}`}
+          onClick={() => void handleTestClick()}
+          className="max-md:min-h-11"
+        >
+          <Plug className="size-3.5" strokeWidth={1.75} aria-hidden />
+          Test
+        </Button>
       </div>
 
       {testResult && (
@@ -416,14 +412,14 @@ function PackCard({
           <>
             <div className="flex items-center justify-between border-t border-hairline pt-2">
               <span className="text-xs text-ink-2">
-                {pack.skill_summary || "Provider credentials & binary path"}
+                Details and setup
               </span>
               <ExpandableTrigger
                 aria-label={`Configure ${pack.name}`}
                 className="inline-flex min-h-11 items-center gap-1 rounded-sm px-2 text-xs font-medium text-ink-2 hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus md:min-h-7"
               >
                 <Settings2 className="size-3" strokeWidth={1.5} aria-hidden />
-                <span>Configure</span>
+                <span>{isExpanded ? "Hide" : "Show"}</span>
                 <ChevronDown
                   className={`size-3 transition-transform duration-(--dur-swap) ease-(--ease-house) ${isExpanded ? "rotate-180" : ""}`}
                   strokeWidth={1.5}
@@ -432,7 +428,19 @@ function PackCard({
               </ExpandableTrigger>
             </div>
             <ExpandableContent preset="fade">
-              <div className="mt-2 grid gap-2 rounded-sm border border-hairline bg-surface p-2.5 sm:grid-cols-2">
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                {pack.tools.map((t) => (
+                  <Pill key={t} className="bg-surface px-2 py-0.5 font-mono text-[13px] text-ink-2">
+                    {t}
+                  </Pill>
+                ))}
+                {pack.detected_binary && (
+                  <Pill className="bg-tag-ops-bg px-2 py-0.5 font-mono text-[13px] text-tag-ops-fg">
+                    {pack.detected_binary}
+                  </Pill>
+                )}
+              </div>
+              <div className="mt-2 grid gap-2 rounded-sm border border-hairline bg-surface p-2.5">
                 <label className="flex flex-col gap-1 text-xs text-ink-2">
                   <span>Provider</span>
                   <Input
@@ -1357,7 +1365,7 @@ export function ToolLibraryDialog({
 
             <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
               {tab === "installed" && (
-                <div className="flex flex-col gap-2.5">
+                <div className="grid gap-3 md:grid-cols-2">
                   {defaultPacks.map((pack) => (
                     <PackCard
                       key={pack.id}
@@ -1373,7 +1381,7 @@ export function ToolLibraryDialog({
               )}
 
               {tab === "installable" && (
-                <div className="flex flex-col gap-2.5">
+                <div className="grid gap-3 md:grid-cols-2">
                   {installablePacks.map((pack) => (
                     <PackCard
                       key={pack.id}
