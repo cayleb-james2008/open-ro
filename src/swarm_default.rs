@@ -733,6 +733,24 @@ pub fn needs_clarifying_questions(task: &str) -> bool {
     trimmed.len() < 320 && newline_sections < 4
 }
 
+/// The game title a person gave in plain words: "call it X", "called X", "named X" or a quoted name.
+pub fn game_title_from_prompt(task: &str) -> Option<String> {
+    let low = task.to_ascii_lowercase();
+    let from = ["call it ", "called ", "named ", "name it ", "title it "]
+        .iter()
+        .filter_map(|k| low.find(k).map(|i| i + k.len()))
+        .min()?;
+    let rest = task[from..].trim_start_matches(['"', '\'', '“']);
+    let end = rest.find(|c: char| matches!(c, '.' | ',' | '!' | '?' | '"' | '”' | '\n' | ';')).unwrap_or(rest.len());
+    let title: String = rest[..end]
+        .trim()
+        .chars()
+        .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_'))
+        .collect();
+    let title = title.trim().to_string();
+    (!title.is_empty() && title.chars().count() <= 64).then_some(title)
+}
+
 /// True when a prompt describes a tower defense or wave defense hero game.
 pub fn is_tower_defense_prompt(task: &str) -> bool {
     let low = task.to_ascii_lowercase();
@@ -2139,6 +2157,13 @@ pub fn mark_swarm_resumed(state: &mut SwarmState, now_ms: u64) -> serde_json::Va
 
 #[cfg(test)]
 mod v151_activity_tests {
+    #[test]
+    fn game_title_is_read_from_plain_words() {
+        assert_eq!(game_title_from_prompt("a game like X. Call it Crush a Rock for Anime.").as_deref(), Some("Crush a Rock for Anime"));
+        assert_eq!(game_title_from_prompt("make a game called \"Lava Dash\" please").as_deref(), Some("Lava Dash"));
+        assert_eq!(game_title_from_prompt("make an obby"), None);
+    }
+
     use super::*;
     use serde_json::json;
 
