@@ -14,6 +14,7 @@ type DiscordStatus = {
   guild_id?: string;
   paused?: boolean;
   agent_reads_messages?: boolean;
+  announces_updates?: boolean;
   invite_url?: string | null;
   open_tickets?: string[];
   owner_steps?: string[];
@@ -244,6 +245,12 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
       ) : null}
 
       <div className="flex flex-col gap-3 border-t border-hairline pt-3">
+        <Toggle
+          label="Post game updates to Discord"
+          hint="When you publish the game live, #update-log gets the version and what shipped. It never pings anyone."
+          checked={Boolean(st.announces_updates)}
+          onChange={(on) => void run("announce", () => call("/api/discord/announce", { on }), on ? "Update posts on." : "Update posts off.")}
+        />
         <Toggle
           label="Pause all Discord changes"
           hint="While paused, OpenRO and its helper change nothing on Discord. Reading still works."
