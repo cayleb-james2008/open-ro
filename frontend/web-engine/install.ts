@@ -3248,7 +3248,7 @@ export function installWebEngine() {
     if (!chat.playMode) chat.playMode = "edit";
 
     // Growth (Discord + Roblox Ads) needs the desktop app: it holds the bot token, the
-    // Open Cloud key and the spend gate. The browser version says so and shows no numbers.
+    // Open Cloud key and the spending cap. The browser version says so and shows no numbers.
     if (u.pathname.startsWith("/api/discord/") || u.pathname.startsWith("/api/ads/")) {
       return jsonResponse(
         {
