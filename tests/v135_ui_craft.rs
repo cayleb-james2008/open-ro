@@ -239,7 +239,7 @@ fn panels_sheet_recipe_slicing_and_prompts() {
         assert!(prompt.contains("hotkey dock tile"));
         let low = prompt.to_ascii_lowercase();
         assert!(low.contains("zero text"));
-        assert!(low.contains("zero trademarked emblems"));
+        assert!(low.contains("no logos"));
         for banned in ["anrx", "anime nexus", "rune", "soul cinema"] {
             assert!(!low.contains(banned), "prompt leaked '{banned}': {prompt}");
         }
@@ -582,7 +582,7 @@ for raw in sys.stdin:
         if name == "list_roblox_studios":
             res = text(json.dumps({{"studios": [{{"studio_id": "s-ui-1", "place_name": "UiPlace", "datamodel_type": "Edit"}}]}}))
         elif name == "get_studio_state":
-            res = text(json.dumps({{"active_datamodel": "Edit", "mode": "edit", "place_open": c.get("place_open", True)}}))
+            res = text(c.get("studio_state_text") or json.dumps({{"active_datamodel": "Edit", "mode": "edit", "place_open": c.get("place_open", True)}}))
         elif name == "start_stop_play":
             res = text(json.dumps({{"ok": True, "mode": args.get("mode")}}))
         elif name == "get_console_output":
@@ -675,6 +675,23 @@ fn verify_ui_craft_live_studio_probe_pass_fail_and_offline_override() {
         assert!(calls.contains(needle), "probe missing {needle}");
     }
     assert!(calls.contains("\"start_play\"") && calls.contains("\"stop\""), "{calls}");
+
+    // A real text-mode response reports a user's existing Play session.
+    std::fs::write(
+        &state_file,
+        json!({
+            "studio_state_text": "- Current Studio Mode: Play\n- Available DataModels: Client, Server\n- Focused DataModel in the viewport: Client",
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let (st_play, res_play) = http_json(port, "POST", &route, Some(&json!({ "settle_ms": 0 })));
+    assert_eq!(st_play, 200, "{res_play}");
+    assert_eq!(res_play["passed"], true, "{res_play}");
+    let all_calls = std::fs::read_to_string(&log_file).unwrap();
+    let play_calls = all_calls.strip_prefix(&calls).expect("append-only tool log");
+    assert!(play_calls.contains("-- openro:v135:verify_ui_craft"), "{play_calls}");
+    assert!(!play_calls.contains("start_stop_play"), "{play_calls}");
 
     // 2. Live fail: an opaque parent behind PanelChrome + low coverage.
     std::fs::write(

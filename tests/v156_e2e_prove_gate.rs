@@ -3,16 +3,40 @@
 use openro_rs::e2e_prove::{
     audit_screenshot_file, audit_screenshot_pixels, evaluate_e2e_prove_bundle,
     evaluate_world_craft_audit, luau_for_functional_e2e_journey, luau_for_world_craft_audit,
+    run_e2e_prove,
 };
 use openro_rs::playtest::{build_live_ui_craft_report, luau_for_verify_ui_craft};
 use openro_rs::png_io::encode_rgba;
-use openro_rs::projects::ProjectRef;
+use openro_rs::projects::{ProjectRef, MANIFEST_FILE};
+use openro_rs::server::Shared;
 use openro_rs::studio_plugin::render_companion_lua;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
 fn make_solid_png(w: u32, h: u32, px: [u8; 4]) -> Vec<u8> {
     encode_rgba(w, h, &vec![px; (w * h) as usize])
+}
+
+#[test]
+fn pure_2d_projects_are_directed_to_scripted_playtests_before_studio_or_capture() {
+    let dir = std::env::temp_dir().join(format!("openro-v156-pure-2d-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let project = ProjectRef {
+        id: "pure-2d".to_string(),
+        dir: dir.clone(),
+    };
+    let shared = Shared::new(None, "Pure 2D test".to_string());
+    // A missing screenshot stops the 3D path before any attempt to attach to Studio.
+    let body = json!({"screenshot_paths": ["missing.png"]});
+    std::fs::write(dir.join(MANIFEST_FILE), r#"{"pure_2d":true}"#).unwrap();
+    let (status_2d, message_2d) = run_e2e_prove(&shared, &project, &body).unwrap_err();
+    std::fs::write(dir.join(MANIFEST_FILE), r#"{"pure_2d":false}"#).unwrap();
+    let (status_3d, _) = run_e2e_prove(&shared, &project, &body).unwrap_err();
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    assert_eq!(status_2d, 422, "{message_2d}");
+    assert!(message_2d.contains("project_playtest"), "{message_2d}");
+    assert_eq!(status_3d, 400);
 }
 
 fn clean_ui_parsed() -> Value {

@@ -136,7 +136,7 @@ end
 
 -- 2. Sunlit Floating Archipelago Courtyard, Cliff Undersides, Koi Moat & Stone Bridges
 makePart(lobby, "IslandBaseTier1", Vector3.new(176, 4.2, 176), CFrame.new(0, -2, 0), Color3.fromRGB(74, 222, 128), Enum.Material.Grass)
-makePart(lobby, "CliffTierUpper", Vector3.new(144, 6.4, 144), CFrame.new(0, -7.2, 0), Color3.fromRGB(166, 138, 100), Enum.Material.Rock)
+makePart(lobby, "CliffTierUpper", Vector3.new(144, 6.4, 144), CFrame.new(0, -7.2, 0), Color3.fromRGB(166, 138, 100), Enum.Material.Rock, nil, false)
 makePart(lobby, "SpawnCourtyard", Vector3.new(96, 1.6, 96), CFrame.new(0, 0.8, 0), Color3.fromRGB(245, 239, 230), Enum.Material.Marble)
 makePart(lobby, "CenterEmblemFloor", Vector3.new(34, 0.4, 34), CFrame.new(0, 1.8, 0), Color3.fromRGB(231, 222, 200), Enum.Material.Marble)
 for idx, pos in ipairs({ Vector3.new(-40, 8, -40), Vector3.new(40, 8, -40), Vector3.new(-40, 8, 40), Vector3.new(40, 8, 40) }) do
@@ -193,7 +193,7 @@ end
 -- Cherry-Blossom Lantern Trees
 for tidx, tpos in ipairs({ Vector3.new(-31, 6, -31), Vector3.new(31, 6, -31), Vector3.new(-31, 6, 31), Vector3.new(31, 6, 31) }) do
     makePart(lobby, "SakuraTrunk" .. tidx, Vector3.new(2.2, 9, 2.2), CFrame.new(tpos), Color3.fromRGB(110, 68, 38), Enum.Material.Wood, Enum.PartType.Cylinder)
-    makePart(lobby, "SakuraCanopy" .. tidx, Vector3.new(9, 6, 9), CFrame.new(tpos + Vector3.new(0, 5.8, 0)), Color3.fromRGB(244, 114, 182), Enum.Material.SmoothPlastic, Enum.PartType.Ball)
+    makePart(lobby, "SakuraCanopy" .. tidx, Vector3.new(9, 6, 9), CFrame.new(tpos + Vector3.new(0, 5.8, 0)), Color3.fromRGB(244, 114, 182), Enum.Material.SmoothPlastic, Enum.PartType.Ball, false)
     local lant = makePart(lobby, "SakuraLantern" .. tidx, Vector3.new(1.4, 1.8, 1.4), CFrame.new(tpos + Vector3.new(0, 2.2, -2.5)), Color3.fromRGB(251, 191, 36), Enum.Material.Neon)
     addLight(lant, Color3.fromRGB(251, 191, 36), 1.5, 24)
 end
@@ -214,7 +214,7 @@ for i = 1, SHOWCASE_COUNT do
         local stand = Instance.new("Part")
         stand.Name = standName
         stand.Size = Vector3.new(6.2, 8.6, 0.9)
-        stand.Position = Vector3.new((i - (SHOWCASE_COUNT + 1) / 2) * 10.5, 8.2, 64)
+        stand.Position = Vector3.new((i - (SHOWCASE_COUNT + 1) / 2) * 10.5, 6.7, 64)
         stand.Anchored = true
         stand.Material = Enum.Material.SmoothPlastic
         stand.Color = card.color
