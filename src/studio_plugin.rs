@@ -671,10 +671,12 @@ pub fn maybe_auto_install_vinegar_plugin(
     data_dir: &Path,
     port: u16,
 ) -> Option<PathBuf> {
-    if std::env::var("OPENRO_NO_AUTO_PLUGIN")
-        .ok()
-        .is_some_and(|v| v.trim() == "1" || v.trim().eq_ignore_ascii_case("true"))
-    {
+    let on = |name: &str| {
+        std::env::var(name)
+            .ok()
+            .is_some_and(|v| v.trim() == "1" || v.trim().eq_ignore_ascii_case("true"))
+    };
+    if on("OPENRO_NO_AUTO_PLUGIN") || on("OPENRO_NO_STUDIO") {
         return None;
     }
     if !auto_install_pref(Some(data_dir)) {

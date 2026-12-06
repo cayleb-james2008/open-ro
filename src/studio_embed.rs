@@ -2571,19 +2571,11 @@ pub fn stop_embedded_studio(manager: &mut StudioEmbedManager) -> StudioEmbedStat
     let prev_display = manager.state.display.clone();
     stop_owned_ffmpeg_child(manager);
     if let Some(mut child) = manager.studio_child.take() {
+        // Only the process tree this manager launched is stopped. Another Studio window
+        // (a different place or app on the same machine) is never touched.
+        terminate_process_tree(child.id());
         let _ = child.kill();
         let _ = child.wait();
-        #[cfg(unix)]
-        if find_on_path("flatpak").is_some() {
-            // `flatpak run` spawns a bubblewrap sandbox that can outlive the wrapper PID;
-            // only kill the Vinegar sandbox we launched (never touching Sober or host apps).
-            let _ = crate::spawn::host("flatpak")
-                .args(["kill", "org.vinegarhq.Vinegar"])
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
-        }
     }
     if let Some(mut child) = manager.xvfb_child.take() {
         #[cfg(unix)]
@@ -2979,6 +2971,7 @@ pub fn transfer_to_embedded_studio(
             let _ = prev.wait();
         }
         if let Some(mut prev_studio) = manager.studio_child.take() {
+            terminate_process_tree(prev_studio.id());
             let _ = prev_studio.kill();
             let _ = prev_studio.wait();
         }
@@ -2987,9 +2980,8 @@ pub fn transfer_to_embedded_studio(
         manager.state.x11grab_active = false;
         manager.state.studio_pid = None;
 
-        if already_running || is_vinegar_flatpak_running() {
-            stop_vinegar_gracefully();
-        }
+        // A Studio window that is already open (another place, another app) is left running;
+        // this launch opens its own window next to it.
 
         // Ensure isolated Xvfb display exists with >= requested headroom (2880x1800).
         // If an existing Xvfb display is smaller (e.g. a stale 1440x900 Xvfb),
@@ -3211,54 +3203,64 @@ pub fn transfer_to_embedded_studio(
     }
 }
 
-/// Gracefully ask any running `RobloxStudioBeta.exe` processes inside Vinegar to close
-/// (`SIGTERM`) before falling back to `flatpak kill org.vinegarhq.Vinegar`, so Studio
-/// can flush its auth/session state cleanly instead of losing cookies on SIGKILL (#51).
+/// All descendants of `root` (children, grandchildren, ...), read from `/proc`.
 #[cfg(target_os = "linux")]
-fn stop_vinegar_gracefully() {
+fn process_descendants(root: u32) -> Vec<u32> {
+    let mut parent_of: Vec<(u32, u32)> = Vec::new();
     if let Ok(entries) = std::fs::read_dir("/proc") {
         for entry in entries.flatten() {
-            let pid_str = entry.file_name().to_string_lossy().to_string();
-            if !pid_str.bytes().all(|b| b.is_ascii_digit()) {
-                continue;
-            }
-            let Ok(cmd_bytes) = std::fs::read(entry.path().join("cmdline")) else {
-                continue;
-            };
-            let cmd_text = String::from_utf8_lossy(&cmd_bytes);
-            if cmd_text.contains("RobloxStudioBeta.exe") && !cmd_text.contains("msedgewebview2.exe") {
-                let _ = crate::spawn::host("kill")
-                    .args(["-TERM", &pid_str])
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .status();
+            let Ok(pid) = entry.file_name().to_string_lossy().parse::<u32>() else { continue };
+            let Ok(stat) = std::fs::read_to_string(entry.path().join("stat")) else { continue };
+            // "pid (comm) S ppid ..." where comm may contain spaces and parentheses.
+            let Some(rest) = stat.rsplit_once(')').map(|(_, r)| r) else { continue };
+            if let Some(ppid) = rest.split_whitespace().nth(1).and_then(|v| v.parse::<u32>().ok()) {
+                parent_of.push((pid, ppid));
             }
         }
     }
-    let graceful_deadline = Instant::now() + Duration::from_secs(4);
-    while (is_vinegar_flatpak_running() || detect_linux_running_studio_display().0)
-        && Instant::now() < graceful_deadline
-    {
-        std::thread::sleep(Duration::from_millis(200));
+    let mut found = vec![root];
+    let mut i = 0;
+    while i < found.len() {
+        let cur = found[i];
+        for (pid, ppid) in &parent_of {
+            if *ppid == cur && !found.contains(pid) {
+                found.push(*pid);
+            }
+        }
+        i += 1;
     }
-    if is_vinegar_flatpak_running() || detect_linux_running_studio_display().0 {
-        let _ = crate::spawn::host("flatpak")
-            .args(["kill", "org.vinegarhq.Vinegar"])
+    found
+}
+
+/// Stop `root` and everything it started: SIGTERM first, SIGKILL for whatever is left
+/// after a few seconds. Never touches a process outside that tree.
+#[cfg(target_os = "linux")]
+fn terminate_process_tree(root: u32) {
+    let pids = process_descendants(root);
+    let signal = |sig: &str, pid: u32| {
+        let _ = crate::spawn::host("kill")
+            .args([sig, &pid.to_string()])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status();
-        let kill_deadline = Instant::now() + Duration::from_secs(5);
-        while (is_vinegar_flatpak_running() || detect_linux_running_studio_display().0)
-            && Instant::now() < kill_deadline
-        {
-            std::thread::sleep(Duration::from_millis(200));
+    };
+    for pid in pids.iter().rev() {
+        signal("-TERM", *pid);
+    }
+    let deadline = Instant::now() + Duration::from_secs(4);
+    while Instant::now() < deadline && pids.iter().any(|p| std::path::Path::new(&format!("/proc/{p}")).exists()) {
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    for pid in pids.iter().rev() {
+        if std::path::Path::new(&format!("/proc/{pid}")).exists() {
+            signal("-KILL", *pid);
         }
     }
-    // Brief settle so wineserver cleanly releases its prefix socket before relaunch.
-    std::thread::sleep(Duration::from_millis(600));
 }
+
+#[cfg(not(target_os = "linux"))]
+fn terminate_process_tree(_root: u32) {}
 
 /// Build `flatpak` arguments that pass a Wine Windows `C:\...` path cleanly to Vinegar (#50, #51).
 pub fn build_vinegar_open_args(windows_path: &str) -> Vec<String> {
@@ -6613,6 +6615,23 @@ pub fn compose_ui_golden_grid(
 #[cfg(test)]
 mod v145_tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn stopping_studio_ends_only_its_own_process_tree() {
+        // Another Studio window on the same machine must survive.
+        let mut other = std::process::Command::new("sleep").arg("60").spawn().unwrap();
+        let mut ours = std::process::Command::new("sh").args(["-c", "sleep 60 & sleep 60"]).spawn().unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        let tree = process_descendants(ours.id());
+        assert!(tree.len() >= 2, "{tree:?}");
+        terminate_process_tree(ours.id());
+        let _ = ours.wait();
+        assert!(tree.iter().skip(1).all(|p| !std::path::Path::new(&format!("/proc/{p}")).exists() || std::fs::read_to_string(format!("/proc/{p}/stat")).map(|s| s.contains(") Z")).unwrap_or(true)));
+        assert!(other.try_wait().unwrap().is_none(), "an unrelated process was stopped");
+        let _ = other.kill();
+        let _ = other.wait();
+    }
 
     fn display_num(d: &str) -> u32 {
         d.trim_start_matches(':').parse().expect("numeric display")

@@ -183,7 +183,10 @@ fn main() {
     //    explicit OPENRO_MCP_COMMAND stays synchronous (tests/CI); passive Vinegar/saved MCP
     //    detection + spawn runs asynchronously after listener bind so Cold Boot stays <50 ms.
     let no_local_place = env_flag("OPENRO_NO_LOCAL_PLACE");
-    let explicit_mcp = env_nonempty("OPENRO_MCP_COMMAND");
+    // OPENRO_NO_STUDIO=1: a copy that never reaches for any Studio window on this machine
+    // (for tests, demos and second copies running next to someone's real work).
+    let no_studio = env_flag("OPENRO_NO_STUDIO");
+    let explicit_mcp = if no_studio { None } else { env_nonempty("OPENRO_MCP_COMMAND") };
     let saved_mode = saved_cfg.workspace_mode.as_deref().unwrap_or("auto").to_string();
     let saved_mcp_cmd = saved_cfg.mcp_command.clone();
 
@@ -204,10 +207,10 @@ fn main() {
         eprintln!("openro: Local Place Engine ready ({})", data_dir.join("game.rbxlx").display());
         Some(PlaceBackend::Local(place))
     } else if no_local_place {
-        defer_mcp_probe = true;
+        defer_mcp_probe = !no_studio;
         None
     } else {
-        defer_mcp_probe = true;
+        defer_mcp_probe = !no_studio;
         let place = LocalPlace::open(data_dir.clone(), game_name.clone());
         Some(PlaceBackend::Local(place))
     };
