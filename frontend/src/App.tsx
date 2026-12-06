@@ -593,6 +593,11 @@ export function App() {
     setRightDockCollapsed(false);
     if (window.matchMedia("(max-width: 1099px)").matches) setMobilePane("studio");
   }, []);
+  const openSwarm = useCallback(() => {
+    setCenterTab("swarm");
+    setRightDockCollapsed(false);
+    if (window.matchMedia("(max-width: 1099px)").matches) setMobilePane("studio");
+  }, []);
   const openAssets = useCallback(() => {
     setCenterTab("assets");
     setRightDockCollapsed(false);
@@ -3905,7 +3910,7 @@ export function App() {
                   onSelectMember={(m) => { setWatchMember(m); setManualTool(null); }}
                   onOpenMember={(member) => {
                     setSwarmFocus({ member, nonce: Date.now() });
-                    openStudio();
+                    openSwarm();
                   }}
                 />
               </div>
@@ -4207,11 +4212,7 @@ export function App() {
             }}
             onSubmitClarifyAnswers={(answers, extra) => void submitClarifyAnswers(answers, extra)}
             onOpenScriptDiff={(p) => handleOpenScriptInCodeDiff(p)}
-            onOpen={() => {
-              setCenterTab("studio");
-              setRightDockCollapsed(false);
-              setMobilePane("studio");
-            }}
+            onOpen={openSwarm}
             onWatchMember={(name) => {
               setWatchMember(name);
               setManualTool(null);
