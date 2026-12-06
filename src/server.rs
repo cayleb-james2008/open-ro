@@ -13790,10 +13790,22 @@ fn try_route_swarm_default(
                     return true;
                 }
             };
+            // A person who just types an idea gets a project named after their game.
+            let auto_project: Option<String> = if shared.active_project_dir().is_none() {
+                crate::swarm_default::game_title_from_prompt(task).and_then(|title| {
+                    let mut store = shared.projects.lock().unwrap();
+                    let made = store.create(&title, None, None, None).ok()?;
+                    store.set_active(&made.id);
+                    Some(made.id)
+                })
+            } else {
+                None
+            };
             let proj_arg = body
                 .get("project_id")
                 .or_else(|| body.get("projectId"))
-                .and_then(Value::as_str);
+                .and_then(Value::as_str)
+                .or(auto_project.as_deref());
             if let Some(ans) = provided_answers {
                 state.clarifying_questions = crate::swarm_default::build_clarifying_questions(task);
                 let enriched = crate::swarm_default::apply_clarify_answers(&mut state, ans, None);
