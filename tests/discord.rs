@@ -926,7 +926,9 @@ fn detect_finds_the_app_and_the_only_server_from_the_token_alone() {
     m.guild.lock().unwrap().joined.push(json!({"id": FOREIGN, "name": "Other"}));
     assert_eq!(d.detect().unwrap()["guild_id"], GUILD);
     assert!(m.writes().is_empty(), "detect only reads");
+}
 
+#[test]
 fn a_published_update_is_posted_to_update_log_without_pinging_and_respects_the_switches() {
     let m = mock();
     let (d, _dir) = client("announce", &m);
