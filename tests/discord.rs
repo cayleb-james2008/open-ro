@@ -53,6 +53,8 @@ struct Guild {
     forced: Vec<(u16, Value)>,
     /// `(method, path fragment, status)`: fails every time, unlike `forced`.
     fail: Vec<(&'static str, String, u16)>,
+    /// Servers the bot has joined (`GET /users/@me/guilds`).
+    joined: Vec<Value>,
     /// The app lacks the Message Content intent.
     no_content: bool,
 }
@@ -72,6 +74,8 @@ impl Guild {
         let ok = |v: Value| (200u16, v);
         let missing = (404u16, json!({"message": "Unknown", "code": 10003}));
         match (method, p.as_slice()) {
+            ("GET", ["oauth2", "applications", "@me"]) => ok(json!({"id": APP, "name": "openro"})),
+            ("GET", ["users", "@me", "guilds"]) => ok(Value::Array(self.joined.clone())),
             ("GET", ["users", "@me"]) => ok(json!({"id": BOT, "username": "openro"})),
             ("GET", ["guilds", _]) => ok(json!({"id": GUILD, "name": "Cards", "features": self.features,
                 "system_channel_id": SYSTEM, "approximate_member_count": 3})),
@@ -896,4 +900,51 @@ fn automod_rules_block_alert_and_time_out_as_intended() {
         assert_eq!(rule["enabled"], true, "{name}");
         assert_eq!(rule["event_type"], if types == [4] { 2 } else { 1 }, "{name}");
     }
+}
+
+#[test]
+fn detect_finds_the_app_and_the_only_server_from_the_token_alone() {
+    let m = mock();
+    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("discord-detect-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let store = SecretStore::at(dir.join("secrets"));
+    store.set(DISCORD_BOT_KEY, &token()).unwrap();
+    let d = Discord::with_base(&dir, store, &m.base);
+    // Not invited yet: the app is known (so the invite link works), no server yet.
+    let r = d.detect().unwrap();
+    assert_eq!(r["application_id"], APP);
+    assert_eq!(r["guild_id"], "");
+    assert!(d.status()["invite_url"].as_str().unwrap().contains(&format!("client_id={APP}")));
+    assert!(!d.configured());
+    // Joined two servers: the owner chooses, nothing is guessed.
+    m.guild.lock().unwrap().joined = vec![json!({"id": GUILD, "name": "Cards"}), json!({"id": FOREIGN, "name": "Other"})];
+    assert_eq!(d.detect().unwrap()["guild_id"], "");
+    // Exactly one: picked, and a later detect keeps it.
+    m.guild.lock().unwrap().joined = vec![json!({"id": GUILD, "name": "Cards"})];
+    assert_eq!(d.detect().unwrap()["guild_id"], GUILD);
+    assert!(d.configured());
+    m.guild.lock().unwrap().joined.push(json!({"id": FOREIGN, "name": "Other"}));
+    assert_eq!(d.detect().unwrap()["guild_id"], GUILD);
+    assert!(m.writes().is_empty(), "detect only reads");
+
+fn a_published_update_is_posted_to_update_log_without_pinging_and_respects_the_switches() {
+    let m = mock();
+    let (d, _dir) = client("announce", &m);
+    assert!(d.announce_update(Some(7), "x").unwrap_err().contains("setup"), "needs the channel first");
+    d.apply(&discord::blueprint()).unwrap();
+    m.clear();
+    d.announce_update(Some(7), "New card pack. @everyone <@&1>").unwrap();
+    let log = m.channel("update-log")["id"].as_str().unwrap().to_string();
+    let post = &m.writes()[0];
+    assert_eq!((post.method.as_str(), post.path.as_str()), ("POST", format!("/api/v10/channels/{log}/messages").as_str()));
+    assert!(post.body["content"].as_str().unwrap().starts_with("**Update live** (version 7)\nNew card pack."));
+    assert_eq!(post.body["allowed_mentions"], json!({ "parse": [] }), "an update never pings");
+    // Owner switch off, then paused: nothing is sent either time.
+    m.clear();
+    d.set_announces_updates(false).unwrap();
+    assert!(d.announce_update(Some(8), "n").unwrap_err().contains("off"));
+    d.set_announces_updates(true).unwrap();
+    d.set_paused(true).unwrap();
+    assert!(d.announce_update(Some(8), "n").unwrap_err().contains("paused"));
+    assert!(m.writes().is_empty());
 }

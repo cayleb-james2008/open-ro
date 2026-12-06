@@ -14,6 +14,7 @@ type DiscordStatus = {
   guild_id?: string;
   paused?: boolean;
   agent_reads_messages?: boolean;
+  announces_updates?: boolean;
   invite_url?: string | null;
   open_tickets?: string[];
   owner_steps?: string[];
@@ -123,8 +124,7 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [token, setToken] = useState("");
-  const [appId, setAppId] = useState("");
-  const [guildId, setGuildId] = useState("");
+  const [guilds, setGuilds] = useState<{ id: string; name: string }[]>([]);
   const [steps, setSteps] = useState<Step[] | null>(null);
   const [actions, setActions] = useState<ActionEntry[] | null>(null);
   const [ask, setAsk] = useState("");
@@ -143,8 +143,6 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
     }
     setLoadErr(null);
     setSt(s);
-    setAppId((v) => v || s.application_id || "");
-    setGuildId((v) => v || s.guild_id || "");
     setActions(log.ok ? log.actions ?? [] : null);
   }, []);
   useEffect(() => {
@@ -166,17 +164,27 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
     return r;
   };
 
+  const find = () =>
+    run("find", async () => {
+      const r = await call<{ guild_id?: string; guilds?: { id: string; name: string }[] }>("/api/discord/detect", {});
+      if (r.ok) setGuilds(r.guild_id ? [] : r.guilds ?? []);
+      return r;
+    });
   const saveToken = (e: FormEvent) => {
     e.preventDefault();
     if (!token.trim()) return;
     void run("token", () => call("/api/discord/token", { token: token.trim() }), "Bot token saved.").then((r) => {
-      if (r.ok) setToken("");
+      if (!r.ok) return;
+      setToken("");
+      void find();
     });
   };
-  const saveServer = (e: FormEvent) => {
-    e.preventDefault();
-    void run("server", () => call("/api/discord/configure", { application_id: appId.trim(), guild_id: guildId.trim() }), "Server saved.");
-  };
+  const chooseServer = (id: string) =>
+    run("server", async () => {
+      const r = await call("/api/discord/configure", { application_id: st?.application_id ?? "", guild_id: id });
+      if (r.ok) setGuilds([]);
+      return r;
+    }, "Server saved.");
 
   if (!st) {
     return (
@@ -216,24 +224,33 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
         </div>
       </form>
 
-      <form onSubmit={saveServer} className="grid gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="growth-app" className="text-sm font-medium text-ink">Application id</label>
-          <Input id="growth-app" inputMode="numeric" autoComplete="off" spellCheck={false} value={appId} onChange={(e) => setAppId(e.target.value)} className="font-mono max-md:h-11" />
+      {st.has_token ? (
+        <div className="flex flex-wrap items-center gap-3">
+          {st.invite_url ? (
+            <a href={st.invite_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-sm text-blue underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">
+              Invite the bot to your server <ExternalLink className="size-3.5" strokeWidth={1.5} aria-hidden /><span className="sr-only">(opens Discord in a new tab)</span>
+            </a>
+          ) : null}
+          <Button type="button" variant="outline" onClick={() => void find()} loading={busy === "find"} className="max-md:min-h-11">{st.guild_id ? "Check the connection" : "Find my server"}</Button>
+          {st.guild_id ? <span className="text-xs text-ink-2">Server found.</span> : null}
         </div>
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="growth-guild" className="text-sm font-medium text-ink">Server id</label>
-          <Input id="growth-guild" inputMode="numeric" autoComplete="off" spellCheck={false} value={guildId} onChange={(e) => setGuildId(e.target.value)} className="font-mono max-md:h-11" />
+      ) : null}
+      {guilds.length > 1 ? (
+        <div className="flex flex-col gap-1.5" role="group" aria-label="Which server is the game's?">
+          <p className="text-sm font-medium text-ink">The bot is in more than one server. Which is the game's?</p>
+          <div className="flex flex-wrap gap-2">
+            {guilds.map((g) => <Button key={g.id} type="button" variant="outline" onClick={() => void chooseServer(g.id)} className="max-md:min-h-11">{g.name}</Button>)}
+          </div>
         </div>
-        <Button type="submit" variant="outline" disabled={!appId.trim() || !guildId.trim()} loading={busy === "server"} className="max-md:min-h-11">Save server</Button>
-      </form>
-      {st.invite_url ? (
-        <a href={st.invite_url} target="_blank" rel="noopener noreferrer" className="inline-flex w-fit items-center gap-1.5 text-sm text-blue underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">
-          Invite the bot to your server <ExternalLink className="size-3.5" strokeWidth={1.5} aria-hidden /><span className="sr-only">(opens Discord in a new tab)</span>
-        </a>
       ) : null}
 
       <div className="flex flex-col gap-3 border-t border-hairline pt-3">
+        <Toggle
+          label="Post game updates to Discord"
+          hint="When you publish the game live, #update-log gets the version and what shipped. It never pings anyone."
+          checked={Boolean(st.announces_updates)}
+          onChange={(on) => void run("announce", () => call("/api/discord/announce", { on }), on ? "Update posts on." : "Update posts off.")}
+        />
         <Toggle
           label="Pause all Discord changes"
           hint="While paused, OpenRO and its helper change nothing on Discord. Reading still works."

@@ -2848,10 +2848,16 @@ fn publish(ctx: &Ctx, root: &Path, body: &Value) -> R<Value> {
     let client = Client::new(ctx)?;
     let ct = if ext_of(&file.to_string_lossy()) == "rbxl" { "application/octet-stream" } else { "application/xml" };
     let v = client.json("POST", &format!("/universes/v1/{universe}/places/{place}/versions?versionType={version_type}"), Some(ct), Some(&bytes))?;
-    Ok(json!({
+    let mut out = json!({
         "ok": true, "versionNumber": v.get("versionNumber"), "versionType": version_type,
         "build_id": build_id, "bytes": bytes.len(),
-    }))
+    });
+    // Only a live update is news. `notes` is what the owner or agent says shipped.
+    if version_type == "Published" {
+        let notes = body.get("notes").and_then(Value::as_str).unwrap_or("");
+        out["discord"] = crate::growth::announce_published(ctx.data_dir, v.get("versionNumber").and_then(Value::as_u64), notes);
+    }
+    Ok(out)
 }
 
 // ----------------------------------------------------------------- products

@@ -355,6 +355,27 @@ impl Discord {
         self.save(&st)
     }
 
+    /// Find the app and server from the saved token, so the owner pastes nothing else.
+    /// Picks the server when the bot is in exactly one; otherwise lists them to choose from.
+    pub fn detect(&self) -> R<Value> {
+        let app = self.get("/oauth2/applications/@me")?;
+        let application_id = snowflake(text(&app["id"]))?.to_string();
+        let guilds: Vec<Value> = list(&self.get("/users/@me/guilds")?).iter()
+            .filter(|g| snowflake(text(&g["id"])).is_ok())
+            .map(|g| json!({ "id": g["id"], "name": text(&g["name"]).chars().take(100).collect::<String>() }))
+            .collect();
+        let _s = lock(&STATE);
+        let mut st = self.state()?;
+        if st.guild_id.is_empty() {
+            if let [only] = &guilds[..] {
+                st.guild_id = text(&only["id"]).to_string();
+            }
+        }
+        st.application_id = application_id;
+        self.save(&st)?;
+        Ok(json!({ "application_id": st.application_id, "guild_id": st.guild_id, "guilds": guilds }))
+    }
+
     /// An unreadable flag counts as paused.
     pub fn paused(&self) -> bool {
         self.dir.join("paused").try_exists().unwrap_or(true)
@@ -399,6 +420,40 @@ impl Discord {
         result.map_err(|e| format!("message reading switch: {e}"))
     }
 
+    /// Whether a published game update is posted to #update-log. On unless the owner turned it off.
+    pub fn announces_updates(&self) -> bool {
+        !self.dir.join("update_posts_off").try_exists().unwrap_or(true)
+    }
+
+    /// Owner switch; deliberately not an agent tool.
+    pub fn set_announces_updates(&self, on: bool) -> R<()> {
+        let flag = self.dir.join("update_posts_off");
+        let result = if on {
+            match std::fs::remove_file(&flag) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+                _ => Ok(()),
+            }
+        } else {
+            std::fs::create_dir_all(&self.dir).and_then(|_| std::fs::write(&flag, b""))
+        };
+        result.map_err(|e| format!("update posts switch: {e}"))
+    }
+
+    /// A game update went live: say so in #update-log. Only the version and the notes the
+    /// publisher wrote, never a ping. Goes through [`Discord::write`] like everything else.
+    pub fn announce_update(&self, version: Option<u64>, notes: &str) -> R<Value> {
+        if !self.configured() {
+            return Err("Discord is not set up".to_string());
+        }
+        if !self.announces_updates() {
+            return Err("update posts are off".to_string());
+        }
+        let channel = self.connected()?.managed.get("channel:update-log").cloned().ok_or("apply the Discord server setup first")?;
+        let notes: String = notes.trim().chars().take(1500).collect();
+        let head = version.map(|v| format!("**Update live** (version {v})")).unwrap_or_else(|| "**Update live**".to_string());
+        self.post_message(&channel, &if notes.is_empty() { head } else { format!("{head}\n{notes}") }, None)
+    }
+
     pub fn status(&self) -> Value {
         let st = self.state().unwrap_or_default();
         json!({
@@ -407,16 +462,17 @@ impl Discord {
             "application_id": st.application_id,
             "agent_reads_messages": self.agent_may_read_messages(),
             "paused": self.paused(),
+            "announces_updates": self.announces_updates(),
             "guild_id": st.guild_id,
-            "invite_url": invite_url(&st.application_id, Some(&st.guild_id)).ok(),
+            "invite_url": invite_url(&st.application_id, Some(st.guild_id.as_str()).filter(|g| !g.is_empty())).ok(),
             "managed": st.managed,
             "open_tickets": st.tickets.values().collect::<Vec<_>>(),
             "ping_roles": PING_ROLES,
             "owner_steps": [
-                "Create the server yourself; a bot cannot.",
-                "Create an app with a bot in the Discord Developer Portal and save its bot token in the Growth panel.",
+                "Create the server yourself in Discord (a bot cannot): the + button in the server list, then Create My Own.",
+                "In the Discord Developer Portal create an app, add a bot, and paste its token here.",
                 INTENT_STEP,
-                "Invite the bot with the invite URL.",
+                "Use the invite link, then press Find my server.",
             ],
         })
     }
