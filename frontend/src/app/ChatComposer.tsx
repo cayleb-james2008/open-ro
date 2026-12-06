@@ -282,7 +282,7 @@ export const ChatComposer = memo(function ChatComposer({
             )}
           </div>
 
-          <div className="ml-auto flex min-w-0 items-center gap-1">
+          <div className="ml-auto flex min-w-0 items-center gap-1 [&>*:not([type=submit])]:min-w-0 [&>*:not([type=submit])]:shrink [&>*:not([type=submit])]:overflow-hidden">
             {modelSlot}
 
             {canStop && onStopSwarm && !text.trim() ? (

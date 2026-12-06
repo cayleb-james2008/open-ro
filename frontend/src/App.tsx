@@ -2151,7 +2151,6 @@ export function App() {
       if (!nextBoard?.awaiting_user) {
         setCenterTab("studio");
         setRightDockCollapsed(false);
-        if (window.matchMedia("(max-width: 1099px)").matches) setMobilePane("studio");
       }
       void refreshChats();
       void refreshThread();
@@ -2216,7 +2215,6 @@ export function App() {
       if (res.board) setSwarmBoard(normalizeSwarmBoard(res.board));
       setCenterTab("studio");
       setRightDockCollapsed(false);
-      if (window.matchMedia("(max-width: 1099px)").matches) setMobilePane("studio");
       void refreshChats();
       void refreshThread();
     } catch {

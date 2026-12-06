@@ -19,7 +19,7 @@ const sb = await sandbox('live-' + label, { replies: replies(), appEnv: ({ stub 
 execFileSync('git', ['init', '-q', sb.dir])
 const browser = await launch()
 const viewport = phone ? { width: 390, height: 844 } : { width: 1440, height: 900 }
-const ctx = await browser.newContext({ viewport, colorScheme: dark ? 'dark' : 'light', recordVideo: { dir, size: viewport } })
+const ctx = await browser.newContext({ viewport, colorScheme: dark ? 'dark' : 'light', ...(phone ? { isMobile: true, hasTouch: true } : { recordVideo: { dir, size: viewport } }) })
 const page = await ctx.newPage(), errors = []
 page.on('pageerror', e => errors.push(String(e)))
 page.on('console', m => m.type() === 'error' && errors.push(m.text()))
@@ -32,6 +32,7 @@ try {
   await page.click('button[aria-label="Send"]')
   const go = page.getByRole('button', { name: 'Start Building' })
   await go.first().waitFor({ timeout: 15000 }); await sleep(1500); await go.first().click()
+  if (dark) await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
   const t0 = Date.now(), words = []
   for (let s = 3; s <= seconds; s += 3) {
     await sleep(Math.max(0, t0 + s * 1000 - Date.now()))
