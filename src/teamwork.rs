@@ -62,6 +62,8 @@ pub(crate) fn stall_timeout_for_tool(tool: &str) -> u64 {
 }
 const TEAMWORK_READ_FILE_MAX_BYTES: usize = 48 * 1024;
 const MAX_TURN_TOOL_RESULT_BYTES: usize = 96 * 1024;
+/// After this many turns a worker is told to hand in what it has instead of polishing further.
+const WORKER_TURN_BUDGET: u64 = 250;
 const READ_ONLY_SPIN_THRESHOLD: usize = 3;
 const DUPLICATE_READ_WINDOW_TURNS: u64 = 6;
 const HISTORY_TOOL_RESULT_BUDGET_BYTES: usize = 256 * 1024;
@@ -4285,6 +4287,11 @@ fn run_agent_wake_cycle(
                                     "Stop re-reading; write/edit/verify/submit now — `{d_path}` lines {d_start}..={d_end} was already read within the last {DUPLICATE_READ_WINDOW_TURNS} turns and remains in history."
                                 ));
                             }
+                        }
+                        if has_worker_task && turn_num >= WORKER_TURN_BUDGET && turn_num % 10 == 0 {
+                            parts.push(format!(
+                                "Turn budget spent: you are on turn {turn_num}. Stop polishing. Call submit_task now with what exists and list anything unfinished in the notes; the verifier and the person decide what to improve next."
+                            ));
                         }
                         if let Some(cnudge) = coordinator_nudge {
                             parts.push(cnudge);
