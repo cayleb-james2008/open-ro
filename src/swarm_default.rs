@@ -795,6 +795,9 @@ pub fn is_simulator_prompt(task: &str) -> bool {
             "collector",
             "summon",
             "gacha",
+            "for anime",
+            "throw a ",
+            "throw dice",
         ],
     )
 }
@@ -2302,6 +2305,7 @@ mod v151_activity_tests {
     fn simulator_prompt_and_clarify_questions_tailored() {
         assert!(is_simulator_prompt("Build a trending anime pet simulator with egg hatching and rebirth zones"));
         assert!(is_simulator_prompt("Create an RNG aura gacha clicker with auto-farm"));
+        assert!(is_simulator_prompt("a game like Throw a Devil Fruit for Anime but with a rock crusher"));
         assert!(!is_simulator_prompt("Make a sky island katana arena game where you fight rivals with dash slashes and collect crystal bounties"));
 
         let sim_qs = build_clarifying_questions("Make a trending anime pet simulator with egg hatching");
