@@ -39,7 +39,6 @@ pub mod polyhaven;
 pub mod project_api;
 pub mod project_context;
 pub mod projects;
-pub mod r6_craft;
 pub mod reference_search;
 pub mod roblox_ads;
 pub mod growth;

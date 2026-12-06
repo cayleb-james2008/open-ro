@@ -7,27 +7,10 @@ import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmente
 import { IllosMonitoring } from "@/components/illos/monitoring";
 import { FreeAssetLibrary, type LibraryItem } from "./FreeAssetLibrary";
 import { AssetCreateStudio } from "./AssetCreateStudio";
-import { GenerativeUiRenderer, type CharacterShowcaseBlock } from "./GenerativeUiRenderer";
 import { call, prettyBytes, projUrl, type AssetFile } from "./ship/api";
 
-type GalleryMode = "yours" | "r6" | "library" | "create";
+type GalleryMode = "yours" | "library" | "create";
 type GalleryFilter = "all" | "art" | "3d" | "audio";
-
-type InstalledR6Kit = {
-  id: string;
-  displayName: string;
-  partCount: number;
-  parts: string[];
-  grade?: string | null;
-  score?: number | null;
-  defectCount?: number | null;
-  tris?: number | null;
-  previews?: {
-    studioFrontBack?: string;
-    turnaround?: string;
-    showcase?: string;
-  };
-};
 
 function isImagePath(p: string): boolean {
   return /\.(png|jpe?g|webp|gif)$/i.test(p);
@@ -75,37 +58,6 @@ export function AgentAssetsGallery({
   const [indexing, setIndexing] = useState(false);
   const [localMeta, setLocalMeta] = useState<Record<string, LibraryItem>>({});
   const [brokenImgs, setBrokenImgs] = useState<Record<string, boolean>>({});
-  const [r6Kits, setR6Kits] = useState<InstalledR6Kit[]>([]);
-  const [buildingKitId, setBuildingKitId] = useState<string | null>(null);
-  const [kitManifests, setKitManifests] = useState<Record<string, CharacterShowcaseBlock>>({});
-
-  const loadR6Kits = useCallback(async () => {
-    const r = await call<{ kits?: InstalledR6Kit[] }>("/api/studio/r6-kits");
-    if (r.ok && Array.isArray(r.kits)) {
-      setR6Kits(r.kits);
-    }
-  }, []);
-
-  const buildR6Kit = async (kitId: string) => {
-    if (buildingKitId) return;
-    setBuildingKitId(kitId);
-    try {
-      const r = await call<{ generativeUi?: CharacterShowcaseBlock; error?: string }>(
-        "/api/studio/r6-character",
-        { kitId },
-      );
-      if (!r.ok || !r.generativeUi) {
-        toast.error(r.error || `Could not build R6 character '${kitId}'.`);
-        return;
-      }
-      setKitManifests((prev) => ({ ...prev, [kitId]: r.generativeUi! }));
-      await loadR6Kits();
-      toast.success(`Rendered modular R6 character '${r.generativeUi.title}'`);
-    } finally {
-      setBuildingKitId(null);
-    }
-  };
-
   const load = useCallback(async () => {
     if (!projectId) {
       setFiles([]);
@@ -126,8 +78,7 @@ export function AgentAssetsGallery({
     setFiles(null);
     setBrokenImgs({});
     void load();
-    void loadR6Kits();
-  }, [load, loadR6Kits]);
+  }, [load]);
 
   const list = files ?? [];
   const shown = useMemo(() => {
@@ -238,7 +189,6 @@ export function AgentAssetsGallery({
         {(
           [
             ["yours", `Your Assets (${list.length})`],
-            ["r6", `R6 Characters (${r6Kits.length})`],
             ["library", "Free Library"],
             ["create", "Create"],
           ] as const
@@ -255,49 +205,7 @@ export function AgentAssetsGallery({
         ))}
       </SegmentedControl>
 
-      {mode === "r6" ? (
-        <div className="flex flex-col gap-3" data-r6-characters-gallery>
-          {r6Kits.length === 0 ? (
-            <div className="rounded-card border border-hairline bg-board/50 px-4 py-6 text-center text-sm text-ink-2">
-              No modular R6 kits installed yet. Ask OpenRO in chat to design one from the canonical R6 mannequin reference.
-            </div>
-          ) : (
-            r6Kits.map((kit) => {
-              const liveCard = kitManifests[kit.id];
-              const cardBlock: CharacterShowcaseBlock = liveCard ?? {
-                type: "character_showcase",
-                kitId: kit.id,
-                title: kit.displayName,
-                grade: kit.grade ?? null,
-                score: kit.score ?? null,
-                defectCount: kit.defectCount ?? null,
-                tris: kit.tris ?? null,
-                previews: kit.previews,
-                slots: kit.parts.map((p) => ({ id: p })),
-              };
-              const busy = buildingKitId === kit.id;
-              return (
-                <div key={kit.id} className="flex flex-col gap-1.5">
-                  <div className="flex items-center justify-end">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="xs"
-                      disabled={Boolean(buildingKitId)}
-                      onClick={() => void buildR6Kit(kit.id)}
-                      className="gap-1"
-                    >
-                      <RotateCcw className={`size-3 ${busy ? "animate-spin" : ""}`} strokeWidth={1.5} aria-hidden />
-                      <span>{busy ? "Rendering R6 in Blender..." : "Build & Refresh Preview"}</span>
-                    </Button>
-                  </div>
-                  <GenerativeUiRenderer blocks={[cardBlock]} onAction={onAskSwarm} />
-                </div>
-              );
-            })
-          )}
-        </div>
-      ) : mode === "library" ? (
+      {mode === "library" ? (
         <FreeAssetLibrary
           projectId={projectId}
           onImported={() => void load()}

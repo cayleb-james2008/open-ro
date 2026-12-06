@@ -504,7 +504,7 @@ MATS = {}
 
 
 def character_base(tag, shoulder_scale=1.0):
-    """Chunky R6 body with rounded shoulders on a small grounded plinth."""
+    """Chunky body with rounded shoulders on a small grounded plinth."""
     finish(cylinder(tag + "_plinth", (0.0, 0.10, 0.09), 0.78, 0.18, vertices=24),
            MATS["frame"], bevel=0.03)
     for side, x in (("l", -0.33), ("r", 0.33)):

@@ -850,7 +850,7 @@ export function SettingsDialog({
                   </div>
 
                   <p className="text-xs text-ink-2">
-                    New swarms drive Tripo Agentic Canvas via CLI/API tools &amp; shared headless Camoufox. Local neural Image-to-3D is disabled; free mode uses Blender MCP + Roblox stylization + R6 references.
+                    New swarms drive Tripo Agentic Canvas via CLI/API tools &amp; shared headless Camoufox. Local neural Image-to-3D is disabled; free mode uses Blender MCP + Roblox stylization.
                   </p>
 
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -858,7 +858,7 @@ export function SettingsDialog({
                       [
                         { id: "tripo_studio", label: "Tripo Agentic Canvas", sub: "Shared Camoufox (Default)" },
                         { id: "tripo_api", label: "Tripo OpenAPI v3", sub: "API key (v3.1 / P2)" },
-                        { id: "blender_mcp", label: "Blender MCP (Free)", sub: "Roblox Stylized + R6 Refs" },
+                        { id: "blender_mcp", label: "Blender MCP (Free)", sub: "Roblox Stylized" },
                       ] as const
                     ).map((opt) => (
                       <Button

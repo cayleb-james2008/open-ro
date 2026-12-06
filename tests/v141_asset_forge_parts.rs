@@ -1,14 +1,14 @@
 //! OpenRO v1.41.0 — per-part character blueprints and prop/terrain mesh splits.
 //!
 //! Characters stop after the approved 3-view sheet: a deterministic, secret-free
-//! R6 blueprint is written with no image-to-3D or Blender call. Props and terrain
+//! character blueprint is written with no image-to-3D or Blender call. Props and terrain
 //! keep the full TripoSR -> Blender polish -> deterministic part split path.
 
 use openro_rs::asset_forge::{
     auto_palette, blueprint_part_prompt, blueprint_shape, ensure_transition, handle_forge_action,
     name_part, nearest_palette_index, palette_from_pixels, palette_colour, parse_hex_colour,
-    parse_palette, part_crop_region, part_prompt, part_qc, plan_stage, r6_attachment,
-    r6_dimensions, rgb_to_hex, sheet_cell_regions, validate_parts_manifest, ForgeManager,
+    parse_palette, part_crop_region, part_prompt, part_qc, plan_stage, part_attachment,
+    part_dimensions, rgb_to_hex, sheet_cell_regions, validate_parts_manifest, ForgeManager,
     ForgeStage, BLUEPRINT_SCHEMA, FORGE_REL, POLISH_SCRIPT,
 };
 use openro_rs::config::scratch_root;
@@ -212,12 +212,12 @@ fn stage_machine_keeps_old_edges_and_adds_blueprint_and_parts() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn r6_blueprint_specs_are_plain_and_style_locked() {
-    assert_eq!(r6_dimensions("head"), [1.0, 1.0, 1.0]);
-    assert_eq!(r6_dimensions("shoes"), [0.45, 0.8, 0.35]);
-    assert_eq!(r6_attachment("hair")["attachment"], "HatAttachment");
-    assert_eq!(r6_attachment("shirt")["base_limb"], "Torso");
-    assert_eq!(r6_attachment("shoes")["attachment"], "FootAttachment");
+fn blueprint_specs_are_plain_and_style_locked() {
+    assert_eq!(part_dimensions("head"), [1.0, 1.0, 1.0]);
+    assert_eq!(part_dimensions("shoes"), [0.45, 0.8, 0.35]);
+    assert_eq!(part_attachment("hair")["attachment"], "HatAttachment");
+    assert_eq!(part_attachment("shirt")["base_limb"], "Torso");
+    assert_eq!(part_attachment("shoes")["attachment"], "FootAttachment");
     let shape = blueprint_shape("shirt", &["#FF2200".to_string()]);
     assert!(shape.contains("slight bevel"));
     assert!(shape.contains("#FF2200"));

@@ -28,7 +28,6 @@ const HOST_SPAWNS: &[(&str, usize)] = &[
     ("src/opencloud.rs", 4),
     ("src/polyhaven.rs", 2),
     ("src/projects.rs", 6),
-    ("src/r6_craft.rs", 2),
     ("src/reference_search.rs", 2),
     ("src/sober_runner.rs", 7),
     ("src/studio_audio.rs", 2),

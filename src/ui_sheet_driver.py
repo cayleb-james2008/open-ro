@@ -1164,7 +1164,7 @@ def build_direct_style_prompt(
     if kind == "store_poster":
         base = (
             f"Copy the exact art style, linework, palette, and single movie poster composition from the refs. "
-            f"ONE poster only per image (R6 character likeness). Camera: {camera_angle}. Subject: {subject}."
+            f"ONE poster only per image (character likeness). Camera: {camera_angle}. Subject: {subject}."
         )
     elif kind == "card_border":
         base = (

@@ -87,7 +87,7 @@ export function AssetCreateStudio({
     const prefix =
       modelMode === "tripo"
         ? "Drive Tripo Agentic Canvas (adapter_invoke tripo-agentic-canvas-cli / POST /api/tripo/canvas / asset_forge_autoproduce builder=\"tripo_canvas\" -> Roblox .mesh v2.00 + parity): "
-        : "Generate a free Roblox-stylized 3D model using Blender MCP + Blender modeling skills (1u = 1 stud, Y=0 ground pivot, -Z forward, satin stylized PBR roughness 0.62-0.85, exported .glb/.mesh + AssetIds; consult canonical R6 3D meshes & character reference images in assets/r6_reference/ for character wearables or sizing): ";
+        : "Generate a free Roblox-stylized 3D model using Blender MCP + Blender modeling skills (1u = 1 stud, Y=0 ground pivot, -Z forward, satin stylized PBR roughness 0.62-0.85, exported .glb/.mesh + AssetIds): ";
     onAskSwarm(`${prefix}${desc}`);
     setModelPrompt("");
   };
@@ -408,14 +408,14 @@ export function AssetCreateStudio({
           <p className="text-xs text-ink-2">
             {modelMode === "tripo"
               ? "Drives your Tripo Agentic Canvas project workflow via CLI/API tools & shared headless Camoufox (or Tripo OpenAPI v3 in Settings) -> Roblox .mesh v2.00 + PBR."
-              : "Free Roblox-stylized Blender MCP & modeling skills (1u = 1 stud, satin PBR) paired with canonical R6 3D meshes & character reference images."}
+              : "Free Roblox-stylized Blender MCP & modeling skills (1u = 1 stud, satin PBR)."}
           </p>
           <Input
             name="model_prompt"
             value={modelPrompt}
             onChange={(e) => setModelPrompt(e.target.value)}
             aria-label="Describe the 3D model"
-            placeholder="e.g. Stylized cyber samurai helmet or R6 anime katana cloak"
+            placeholder="e.g. Stylized cyber samurai helmet or anime katana cloak"
             className="h-9 text-sm"
           />
           <div className="flex justify-end">

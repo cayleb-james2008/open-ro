@@ -1145,8 +1145,7 @@ fn requires_loopback_host(method: &str, clean_path: &str) -> bool {
                 || clean_path == "/api/studio/monetization-audit"
                 || (clean_path.starts_with("/api/snapshots/") && clean_path.ends_with("/restore-hooks"))
                 || clean_path == "/api/studio/capture"
-                || clean_path == "/api/studio/launch-and-continue"
-                || clean_path == "/api/studio/r6-character"))
+                || clean_path == "/api/studio/launch-and-continue"))
 }
 
 /// Why a request is refused before it reaches a handler, as (status,
@@ -2693,10 +2692,7 @@ fn handle(
         break 'req_done;
     }
 
-    // Modular Image-to-3D PBR R6 Character Kit routes + Tripo / Shared Camoufox routes.
-    if try_route_r6_craft(&mut stream, shared, &req, path) {
-        break 'req_done;
-    }
+    // Tripo / Shared Camoufox routes.
     if try_route_tripo_and_browser(&mut stream, shared, &req, path, query) {
         break 'req_done;
     }
@@ -10483,57 +10479,6 @@ fn try_route_studio_cua(
     true
 }
 
-fn try_route_r6_craft(stream: &mut TcpStream, shared: &Arc<Shared>, req: &Request, path: &str) -> bool {
-    let root = crate::r6_craft::resolve_repo_root();
-    if req.method == "GET" && path == "/api/studio/r6-kits" {
-        match crate::r6_craft::list_installed_r6_kits(&root) {
-            Ok(val) => respond_json(stream, "200 OK", &val),
-            Err(e) => respond_json(stream, "500 Internal Server Error", &json!({ "ok": false, "error": e })),
-        }
-        return true;
-    }
-    if req.method == "GET" && path.starts_with("/api/studio/r6-kits/") {
-        let rest = path.trim_start_matches("/api/studio/r6-kits/");
-        if let Some((kit_id, file)) = rest.split_once("/preview/") {
-            match crate::r6_craft::resolve_r6_preview_path(&root, kit_id, file) {
-                Ok(resolved) => match std::fs::read(&resolved) {
-                    Ok(bytes) => respond_bytes(stream, "200 OK", "image/png", "public, max-age=60", &bytes),
-                    Err(_) => respond_err(stream, "404 Not Found", "R6 preview not found"),
-                },
-                Err(msg) => respond_err(stream, "404 Not Found", &msg),
-            }
-            return true;
-        }
-        return false;
-    }
-    if req.method == "POST" && path == "/api/studio/r6-character" {
-        let _busy = BusyGuard::new(&shared.busy);
-        let body: Value = serde_json::from_slice(&req.body).unwrap_or_else(|_| json!({}));
-        let kit_id = body
-            .get("kitId")
-            .or_else(|| body.get("preset"))
-            .and_then(Value::as_str)
-            .unwrap_or("shrine_sovereign")
-            .trim();
-        let base_out = shared
-            .data_dir
-            .clone()
-            .unwrap_or_else(|| root.join(".openro-studio-data"))
-            .join("r6_renders")
-            .join(if crate::r6_craft::is_valid_slug(kit_id) { kit_id } else { "invalid" });
-        match crate::r6_craft::craft_r6_character(&root, kit_id, &base_out) {
-            Ok(val) => respond_json(stream, "200 OK", &val),
-            Err(e) => respond_json(stream, "400 Bad Request", &json!({ "ok": false, "error": e })),
-        }
-        return true;
-    }
-    if req.method == "GET" && path == "/api/studio/r6-references" {
-        respond_json(stream, "200 OK", &crate::tripo::r6_reference_context(&root));
-        return true;
-    }
-    false
-}
-
 fn try_route_tripo_and_browser(
     stream: &mut TcpStream,
     shared: &Arc<Shared>,
@@ -13271,7 +13216,7 @@ fn bind_teamwork_run(
         if is_sim {
             vec![
                 json!({ "name": "architect", "role": "architect", "brief": format!("Phase 2 Lead: Study trending simulator curves & record docs/mechanics.json + taste.dna.json, sculpt SmoothVoxel terrain via `terrain_sculpt` (`realm:\"{realm_preset}\"`), and lock `scene/scene_graph.json` via `scene_graph_plan` + `scene_graph_audit` (unobstructed >=35-stud spawn sightline to monumental 40-120+ stud `hero_focal_landmark`, 0 AABB overlaps) so Phase 3 builders can proceed.") }),
-                json!({ "name": "sculptor", "role": "sculptor", "brief": format!("Phase 3 3D Craft: Drive Tripo Agentic Canvas (`adapter_invoke` `tripo-agentic-canvas-cli` / `POST /api/tripo/canvas` / `asset_forge_autoproduce` `builder:\"tripo_canvas\"` or `tripo_api`), falling back to Free Blender MCP (`blender-mcp-oss` + `mesh_generate`) with Roblox stylization & R6 references (`assets/r6_reference/*.mesh` + `r6_base_mannequin_ref.png`) -> Blender polish -> Roblox `.mesh` v2.00 + 1024px `.png` + `world_kit_generate` (`theme:\"{realm_preset}\"`) for ALL focal landmarks, incubators, portals, breakables, weapons & companions, plus dressed R15 `CreateHumanoidModelFromDescription` NPCs (`r15_clothing_generate`, `SpecialMesh.Offset = Vector3.zero`). FORBID primitive cone cliffs, lollipop trees, flat plastic slabs, or bald mannequin NPCs!") }),
+                json!({ "name": "sculptor", "role": "sculptor", "brief": format!("Phase 3 3D Craft: Drive Tripo Agentic Canvas (`adapter_invoke` `tripo-agentic-canvas-cli` / `POST /api/tripo/canvas` / `asset_forge_autoproduce` `builder:\"tripo_canvas\"` or `tripo_api`), falling back to Free Blender MCP (`blender-mcp-oss` + `mesh_generate`) with Roblox stylization -> Blender polish -> Roblox `.mesh` v2.00 + 1024px `.png` + `world_kit_generate` (`theme:\"{realm_preset}\"`) for ALL focal landmarks, incubators, portals, breakables, weapons & companions, plus dressed R15 `CreateHumanoidModelFromDescription` NPCs (`r15_clothing_generate`, `SpecialMesh.Offset = Vector3.zero`). FORBID primitive cone cliffs, lollipop trees, flat plastic slabs, or bald mannequin NPCs!") }),
                 json!({ "name": "artisan", "role": "artisan", "brief": "Phase 3/4 UI & Modals: Forge clean-room UI slices (`ui_kit_generate` with `skin:\"obsidian\"`, `provider:\"chatgpt-browser-cli\"` first, SVG/rsvg-convert fallback otherwise for `panels_sheet`, `chrome_sheet`, `cartoon_icons_sheet`, `card_borders_sheet`, and `anime_faces_sheet` decals, zero `#FF00FF` chroma leaks) + build obsidian-glass HUD & visual-card multi-page Egg Hatch/Bag/Index/Zones/Rebirth/Store modals (`polished-hud`, `roblox-craft-bar`, `monetization-and-pages`), single canonical `Shared/UiKit.luau` + `ModalManager` (muting Workspace Highlights on open), stud-scaled billboards (`UDim2.fromScale`, `MaxDistance <= 52`), verified at 1920x1080 and 844x390." }),
                 json!({ "name": "lookdev", "role": "lookdev", "brief": format!("Phase 4 Lookdev & Surfaces: Configure sunlit golden-hour/realm Lighting (`ClockTime = 14.5`, azure Atmosphere, Clouds, SunRaysEffect — zero dark void or runtime `MaterialVariant` writes), generate PBR texture maps (`pbr_material_generate` / `SurfaceAppearance` albedo+normal+roughness) and character faces (`anime_face_generate`), and verify zero `WORLD.LOW_PBR_FIDELITY` or `WORLD.FLAT_PLASTIC_SLAB` findings in `{realm_preset}`.") }),
                 json!({ "name": "engineer", "role": "engineer", "brief": "Phase 4 Core Luau: Read `trending-simulator-systems`; implement --!strict `SaveService` (`DataStoreService:UpdateAsync` + session lock + retry + `BindToClose`), `FarmService`, `HatchService` (`1x/3x/8x` + pity + Auto-Delete + Index), `PetService` (Equip-Best + arc formation + Shiny/Fuse + Traits), `ZoneService`, `RebirthService`, `RetentionService` (Daily Login, Quests, Codes, Battlepass), `LeaderboardService` (`OrderedDataStore`), Safe Hub zero lobby damage, 60s guided onboarding, and Rojo tree (`default.project.json`)." }),
@@ -13282,7 +13227,7 @@ fn bind_teamwork_run(
         } else {
             vec![
                 json!({ "name": "architect", "role": "architect", "brief": format!("Phase 2 Lead: Study mechanics & market taste, record docs/mechanics.json + taste.dna.json, sculpt SmoothVoxel terrain via `terrain_sculpt` (`realm:\"{realm_preset}\"`), and lock `scene/scene_graph.json` via `scene_graph_plan` + `scene_graph_audit` (`>= 35`-stud unobstructed sightline to monumental 40-120+ stud `hero_focal_landmark`, 0 AABB overlaps) so Phase 3 builders proceed cleanly.") }),
-                json!({ "name": "sculptor", "role": "sculptor", "brief": format!("Phase 3 3D Craft: Drive Tripo Agentic Canvas (`adapter_invoke` `tripo-agentic-canvas-cli` / `POST /api/tripo/canvas` / `asset_forge_autoproduce` `builder:\"tripo_canvas\"` or `tripo_api`), falling back to Free Blender MCP (`blender-mcp-oss` + `mesh_generate`) with Roblox stylization & R6 references (`assets/r6_reference/*.mesh` + `r6_base_mannequin_ref.png`) -> Blender polish -> Roblox `.mesh` v2.00 + 1024px `.png` + `world_kit_generate` (`theme:\"{realm_preset}\"`) for ALL focal 3D assets, plus dressed R15 `CreateHumanoidModelFromDescription` heroes/rivals (`r15_clothing_generate`, `SpecialMesh.Offset = Vector3.zero`). FORBID primitive cone cliffs, lollipop trees, flat plastic slabs, or bald mannequin NPCs!") }),
+                json!({ "name": "sculptor", "role": "sculptor", "brief": format!("Phase 3 3D Craft: Drive Tripo Agentic Canvas (`adapter_invoke` `tripo-agentic-canvas-cli` / `POST /api/tripo/canvas` / `asset_forge_autoproduce` `builder:\"tripo_canvas\"` or `tripo_api`), falling back to Free Blender MCP (`blender-mcp-oss` + `mesh_generate`) with Roblox stylization -> Blender polish -> Roblox `.mesh` v2.00 + 1024px `.png` + `world_kit_generate` (`theme:\"{realm_preset}\"`) for ALL focal 3D assets, plus dressed R15 `CreateHumanoidModelFromDescription` heroes/rivals (`r15_clothing_generate`, `SpecialMesh.Offset = Vector3.zero`). FORBID primitive cone cliffs, lollipop trees, flat plastic slabs, or bald mannequin NPCs!") }),
                 json!({ "name": "artisan", "role": "artisan", "brief": "Phase 3/4 UI & Modals: Forge clean-room obsidian-glass UI slices (`ui_kit_generate` with `skin:\"obsidian\"`, `provider:\"chatgpt-browser-cli\"` first, SVG/rsvg-convert fallback otherwise for `panels_sheet`, `chrome_sheet`, `cartoon_icons_sheet`, `card_borders_sheet`, and `anime_faces_sheet` decals, zero `#FF00FF` chroma leaks) + build responsive obsidian-glass HUD & visual-card Collection/Summon/Store/Battlepass modals (`polished-hud`, `roblox-craft-bar`, `monetization-and-pages`), single canonical `Shared/UiKit.luau` + `ModalManager` (muting Workspace Highlights on open), stud-scaled billboards (`UDim2.fromScale`, `MaxDistance <= 52`), verified at 1920x1080 and 844x390." }),
                 json!({ "name": "lookdev", "role": "lookdev", "brief": format!("Phase 4 Lookdev & Lighting: Establish bright sunlit `ClockTime = 14.5` atmosphere/Clouds/SunRays (or explicit night horizon vista), procedural PBR materials (`pbr_material_generate` / `SurfaceAppearance`, zero runtime `MaterialVariant` map writes), character faces (`anime_face_generate`), and live pixel framing in `{realm_preset}`.") }),
                 json!({ "name": "engineer", "role": "engineer", "brief": "Phase 4 Core Luau: Implement --!strict server/client gameplay loops, remotes, combat/collection, progression, DataStoreService:UpdateAsync + BindToClose, Safe Hub zero lobby damage, 60s guided onboarding, WorldPlacement raycast-snap, all ProximityPrompts wired, and Rojo tree (`default.project.json`)." }),

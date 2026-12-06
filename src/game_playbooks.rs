@@ -206,7 +206,7 @@ fn default_verified_playbooks() -> Vec<StudioPlaybook> {
             id: "anime_2d_card_stopmotion".to_string(),
             title: "Anime 2D Card & 24 FPS Stop-Motion Stack".to_string(),
             category: "UI".to_string(),
-            summary: "Direct-style Pinterest/ref card art (diverse angles, 2-arm QA), 1-poster R6 store art, Dual Skill Trees, blurred SanctumBackdrop 90% glass, and 3-slot 24 FPS 12-frame Stand Attacks with FX: FULL/FAST/OFF zero-slowdown AFK bypass.".to_string(),
+            summary: "Direct-style Pinterest/ref card art (diverse angles, 2-arm QA), 1-poster store art, Dual Skill Trees, blurred SanctumBackdrop 90% glass, and 3-slot 24 FPS 12-frame Stand Attacks with FX: FULL/FAST/OFF zero-slowdown AFK bypass.".to_string(),
             biomes: vec!["sanctuary".into(), "citadel".into(), "metro".into()],
             tags: vec!["anime".into(), "cards".into(), "skill-tree".into(), "stop-motion".into(), "24fps".into()],
             script_patterns: vec!["StandAttackPlayerKit".into(), "SkillTreeKit".into(), "SanctumBackdropKit".into(), "CinematicCutInKit".into()],

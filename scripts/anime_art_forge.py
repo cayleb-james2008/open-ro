@@ -2,10 +2,10 @@
 """OpenRO built-in default Anime Art & 24 FPS Chained 12-Frame Forge CLI (Law 11).
 
 Implements the proven direct-style-transfer pipeline:
-  - Repeatable `--ref-image` human art & R6 mannequin grounding (zero AI/YouTube slop)
+  - Repeatable `--ref-image` human art grounding (zero AI/YouTube slop)
   - Zero generic AI style buzzwords (gouache, impasto, chiaroscuro)
   - Camera-angle diversity enforcement
-  - Strict 1-poster-per-asset R6 store thumbnails
+  - Strict 1-poster-per-asset store thumbnails
   - Chained 3x(2x2) -> 12-frame @ 24 FPS (0.50s) Cinematics & #00FF00 Stand Attacks
   - Close-tabs-by-default (NEVER passes --keep-tab)
 """
