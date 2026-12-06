@@ -122,7 +122,9 @@ export function TeamCard({
   const stepSummaryCount = total > 0 ? `${done}/${total} steps` : `${snapshot.roster.length} agents`;
   const finalAssistantSummary = latestPost && latestPost.is_done
     ? cleanUserSummary(humanizeSwarmPost(latestPost.text).summary)
-    : `All ${total} ${total === 1 ? "task" : "tasks"} finished and verified. Tell me what to build next.`;
+    : done < total
+      ? `Stopped with ${done} of ${total} ${total === 1 ? "task" : "tasks"} done. Tell me what to do next.`
+      : `All ${total} ${total === 1 ? "task" : "tasks"} finished and verified. Tell me what to build next.`;
 
   const resolvedChoices = useMemo(() => {
     const out: Record<string, string> = {};
