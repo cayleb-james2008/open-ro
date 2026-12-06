@@ -9,7 +9,11 @@ const JARGON_RE = new RegExp(`\\b(${JARGON.join('|')})\\b`, 'gi')
 
 // Runs in the page: text a person can actually see right now, plus layout facts.
 const SNAPSHOT = () => {
-  const vis = el => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth }
+  // Painted, not just present: inside the window, and not hidden under a clipped or collapsed parent.
+  const vis = el => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el)
+    if (!(r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth)) return false
+    const x = Math.min(innerWidth - 1, Math.max(0, r.left + Math.min(r.width, 40) / 2)), y = Math.min(innerHeight - 1, Math.max(0, r.top + Math.min(r.height, 12) / 2))
+    const top = document.elementFromPoint(x, y); return !!top && el.contains(top) }
   const texts = [], chrome = []
   const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
   for (let n; (n = w.nextNode());) { const t = n.textContent.trim(); if (t && n.parentElement && !/^(SCRIPT|STYLE)$/.test(n.parentElement.tagName) && vis(n.parentElement)) { texts.push(t); if (!n.parentElement.closest('#thread')) chrome.push(t) } }
@@ -59,8 +63,8 @@ export class Human {
     if (/Chat is off/i.test(s.text) && !s.modal && await this.page.evaluate(() => fetch('/api/status').then(r => r.json()).then(j => j.model_configured).catch(() => false)))
       this.hit('stale:chat-off-bar-after-setup', 4, `on "${screen}": bar says chat is off but the app has an AI`)
     const wc = s.text.split(/\s+/).length
-    // Chrome = everything but the conversation. The conversation is what the person asked for; the rest is what they have to read around.
-    if (s.chromeWords > 170 && !s.modal) this.hit('clutter:wall-of-text', 1, `${s.chromeWords} words of interface around the chat on "${screen}"`)
+    // What a beginner sees: every word on screen, chat included. A screen past 220 words is a wall.
+    if (wc > 220 && !s.modal) this.hit('clutter:wall-of-text', 2, `${wc} words on "${screen}"`)
     this.ev('look', `${screen} (${wc} words, ${s.controls} controls)`)
     return s
   }
