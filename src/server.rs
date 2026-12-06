@@ -286,7 +286,6 @@ impl Shared {
         let ideas = load_ideas(&data_dir, &mut recovered);
         let mut cfg = RuntimeConfig::load(&data_dir);
         migrate_config_secrets(&data_dir, &mut cfg);
-        crate::projects::set_unsandboxed_agent_code(cfg.allow_unsandboxed_agent_code);
         crate::camoufox_browser::set_tripo_canvas_url(cfg.tripo_canvas_url.clone());
         crate::tripo::register_secrets_dir(
             crate::secrets::SecretStore::for_data_dir(&data_dir)
@@ -6026,8 +6025,6 @@ fn config_snapshot(shared: &Shared) -> Value {
         "workspace_mode": cfg.workspace_mode.unwrap_or_else(|| "auto".to_string()),
         "active_backend": active_backend,
         "mcp_command": cfg.mcp_command.unwrap_or_default(),
-        "allow_unsandboxed_agent_code": cfg.allow_unsandboxed_agent_code,
-        "agent_sandbox_available": crate::projects::program_sandbox_available(),
         "vinegar_detected": vinegar.is_some(),
         "vinegar_mcp_path": vinegar,
         "auto_install_plugin": crate::studio_plugin::auto_install_pref(shared.data_dir.as_deref()),
@@ -6093,12 +6090,10 @@ const VALID_CONFIG_KEYS: &[&str] = &[
     "opencloud_creator",
     "opencloud_user_id",
     "opencloud_group_id",
-    "allow_unsandboxed_agent_code",
 ];
 
 /// `owner_ui`: the request came from the app's own page ([`owner_ui_request`]). Only
-/// then may it change what this computer runs: the Studio MCP command and the switch
-/// for agent scripts without a sandbox.
+/// then may it change what this computer runs: the Studio MCP command.
 fn apply_config(shared: &Shared, body: &Value, owner_ui: bool) -> Result<Value, String> {
     if let Some(obj) = body.as_object() {
         for k in obj.keys() {
@@ -6120,13 +6115,6 @@ fn apply_config(shared: &Shared, body: &Value, owner_ui: bool) -> Result<Value, 
         if new_mcp.is_some() && new_mcp != cfg.mcp_command.as_deref().map(str::trim) {
             return Err("the Studio MCP command can only be changed from OpenRO's own Settings window".to_string());
         }
-        if body.get("allow_unsandboxed_agent_code").is_some() {
-            return Err("running agent scripts without a sandbox can only be switched from OpenRO's own Settings window".to_string());
-        }
-    }
-    if let Some(on) = body.get("allow_unsandboxed_agent_code") {
-        let on = on.as_bool().ok_or("allow_unsandboxed_agent_code must be true or false")?;
-        cfg.allow_unsandboxed_agent_code = on;
     }
     let (active_base, active_model) = {
         let guard = shared.agent.lock().unwrap();
@@ -6454,7 +6442,6 @@ fn apply_config(shared: &Shared, body: &Value, owner_ui: bool) -> Result<Value, 
     if let Some(dir) = &shared.data_dir {
         cfg.save(dir)?;
     }
-    crate::projects::set_unsandboxed_agent_code(cfg.allow_unsandboxed_agent_code);
     *shared.config.lock().unwrap() = cfg;
 
     {

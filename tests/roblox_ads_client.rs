@@ -1224,6 +1224,33 @@ fn a_create_with_an_unknown_outcome_stays_counted_and_is_not_resent() {
 }
 
 #[test]
+fn the_owner_can_stop_counting_an_unknown_create_from_the_panel() {
+    let r = rig();
+    let m = r.ads();
+    m.set_cap(200_000_000).unwrap();
+    let p = m.propose(SpendRequest::Create { spec: spec() }).unwrap();
+    r.world.lock().unwrap().fail = vec!["/ads-management/v1/campaigns"];
+    assert!(m.approve(&p.digest).is_err());
+    r.world.lock().unwrap().fail.clear();
+    let st = m.status();
+    assert_eq!(st["reserved"][0]["digest"], p.digest.as_str(), "the panel needs the digest to name it: {st}");
+    // Only an unknown create can be released, and only once.
+    assert!(m.release_unknown("00").is_err());
+    m.release_unknown(&p.digest).unwrap();
+    assert_eq!(m.status()["committed_micros"], 0);
+    assert_eq!(m.status()["reserved"], json!([]));
+    assert!(m.release_unknown(&p.digest).is_err());
+    // Nothing was sent to Roblox by releasing it.
+    assert_eq!(r.writes().len(), 1, "only the first create was sent");
+    // A create still being sent (not unknown) cannot be released.
+    let mut st = r.state();
+    st["reserved"] = json!([{ "digest": "busy", "campaign_id": null, "micros": 5, "at": 1, "summary": "x", "unknown": false }]);
+    r.put_state(&st);
+    assert!(m.release_unknown("busy").is_err());
+    assert_eq!(m.status()["committed_micros"], 5);
+}
+
+#[test]
 fn a_corrupt_or_unreadable_cap_means_zero() {
     let r = rig();
     let m = r.ads();

@@ -80,7 +80,6 @@ export function SettingsDialog({
   const [mcpCommand, setMcpCommand] = useState("");
   const [wsMode, setWsMode] = useState("auto");
   const [autoInstallPlugin, setAutoInstallPlugin] = useState(true);
-  const [unsandboxed, setUnsandboxed] = useState(false);
   const [webMode, setWebMode] = useState<"browser" | "byok" | "local_server">("browser");
   const [localServerUrl, setLocalServerUrl] = useState("http://127.0.0.1:8077");
   const [imageProvider, setImageProvider] = useState<"chatgpt" | "auto" | "gemini" | "openai">("chatgpt");
@@ -145,7 +144,6 @@ export function SettingsDialog({
       setMcpCommand(data.mcp_command || "");
       setWsMode(data.workspace_mode || "auto");
       setAutoInstallPlugin(data.auto_install_plugin !== false);
-      setUnsandboxed(data.allow_unsandboxed_agent_code === true);
       if (data.web_mode) setWebMode(data.web_mode);
       if (data.local_server_url) setLocalServerUrl(data.local_server_url);
       if (
@@ -255,7 +253,6 @@ export function SettingsDialog({
             mcp_command: mcpCommand.trim(),
             workspace_mode: wsMode,
             auto_install_plugin: autoInstallPlugin,
-            ...(cfg?.agent_sandbox_available === false ? { allow_unsandboxed_agent_code: unsandboxed } : {}),
             ...imagePayload,
           };
       const res = await post<ConfigSnap & { ok?: boolean; error?: string }>("/api/config", payload);
@@ -810,28 +807,6 @@ export function SettingsDialog({
                         <code className="max-w-full truncate font-mono text-xs text-ink-3">{cfg.rbxlx_path}</code>
                       )}
                     </div>
-
-                    {cfg?.agent_sandbox_available === false && (
-                      <div className="flex flex-col gap-1.5 border-t border-hairline pt-2.5">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span id="settings-unsandboxed-label" className="text-xs text-ink-2">Run agent scripts without a sandbox</span>
-                          <Button
-                            variant={unsandboxed ? "default" : "outline"}
-                            size="sm"
-                            aria-pressed={unsandboxed}
-                            aria-labelledby="settings-unsandboxed-label"
-                            aria-describedby="settings-unsandboxed-hint"
-                            onClick={() => setUnsandboxed((v) => !v)}
-                            className="max-md:min-h-11"
-                          >
-                            {unsandboxed ? "On" : "Off"}
-                          </Button>
-                        </div>
-                        <p id="settings-unsandboxed-hint" className="text-xs text-ink-2">
-                          This computer cannot sandbox scripts the agent writes (Lune tests, Blender sessions, image scripts), so they are off. Turned on, they run with your account's access to files, including OpenRO's saved keys.
-                        </p>
-                      </div>
-                    )}
 
                     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-2.5">
                       <span className="text-xs text-ink-2">Auto-install Studio companion plugin on Vinegar launch</span>

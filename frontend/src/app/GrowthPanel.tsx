@@ -34,7 +34,7 @@ type ApprovedCampaign = {
   next_raise?: { max_budget_micros: number; not_before: number | null };
 };
 type TickResult = { held?: string; actions?: { campaign_id: string; ad_id?: string | null; action: string; reason: string; error?: string | null }[] };
-type Reservation = { summary: string; micros: number; at: number; unknown: boolean };
+type Reservation = { digest: string; summary: string; micros: number; at: number; unknown: boolean };
 type AdsStatus = {
   mode?: string;
   cap_micros?: number;
@@ -119,6 +119,8 @@ function StepList({ steps }: { steps: Step[] }) {
 
 function DiscordSection({ announce }: { announce: (m: string) => void }) {
   const [st, setSt] = useState<DiscordStatus | null>(null);
+  // The status reload sets loadErr only, so a refused action's message stays on screen.
+  const [loadErr, setLoadErr] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [token, setToken] = useState("");
   const [appId, setAppId] = useState("");
@@ -135,11 +137,11 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
       call<{ actions: ActionEntry[] }>("/api/discord/actions?limit=30"),
     ]);
     if (!s.ok) {
-      setErr(s.error || "Could not read the Discord status.");
+      setLoadErr(s.error || "Could not read the Discord status.");
       setSt(null);
       return;
     }
-    setErr(null);
+    setLoadErr(null);
     setSt(s);
     setAppId((v) => v || s.application_id || "");
     setGuildId((v) => v || s.guild_id || "");
@@ -180,7 +182,7 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
     return (
       <section className={card} aria-labelledby="growth-discord">
         <h3 id="growth-discord" className="flex items-center gap-2 text-base font-medium text-ink"><MessagesSquare className="size-4" strokeWidth={1.5} aria-hidden />Discord</h3>
-        {err ? <Notice tone="error">{err}</Notice> : <p className={sub}>Reading the Discord status…</p>}
+        {loadErr ? <Notice tone="error">{loadErr}</Notice> : <p className={sub}>Reading the Discord status…</p>}
         <Button variant="outline" size="sm" className="w-fit max-md:min-h-11" onClick={() => void load()}><RefreshCw className="size-3.5" strokeWidth={1.5} aria-hidden />Try again</Button>
       </section>
     );
@@ -327,7 +329,11 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
 
 function AdsSection({ announce }: { announce: (m: string) => void }) {
   const [st, setSt] = useState<AdsStatus | null>(null);
+  // The status reload sets loadErr only, so a refused approval's message stays on screen.
+  const [loadErr, setLoadErr] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [ask, setAsk] = useState("");
+  const [reply, setReply] = useState<string | null>(null);
   const [campaigns, setCampaigns] = useState<Campaign[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [cap, setCap] = useState("");
@@ -337,11 +343,11 @@ function AdsSection({ announce }: { announce: (m: string) => void }) {
   const load = useCallback(async () => {
     const s = await call<AdsStatus>("/api/ads/status");
     if (!s.ok) {
-      setErr(s.error || "Could not read the ads status.");
+      setLoadErr(s.error || "Could not read the ads status.");
       setSt(null);
       return;
     }
-    setErr(s.error ?? null);
+    setLoadErr(s.error ?? null);
     setSt(s);
   }, []);
   // The field shows the saved cap until the owner edits it.
@@ -352,9 +358,9 @@ function AdsSection({ announce }: { announce: (m: string) => void }) {
     void load();
   }, [load]);
 
-  const act = async (label: string, url: string, body: unknown, done: string) => {
+  const act = async (label: string, url: string, body: unknown, done: string, timeoutMs = 60000) => {
     setBusy(label);
-    const r = await call(url, body, { timeoutMs: 60000 });
+    const r = await call(url, body, { timeoutMs });
     setBusy(null);
     const msg = r.ok ? done : r.error || "That did not work.";
     setErr(r.ok ? null : msg);
@@ -402,7 +408,7 @@ function AdsSection({ announce }: { announce: (m: string) => void }) {
     return (
       <section className={card} aria-labelledby="growth-ads">
         {heading}
-        {err ? <Notice tone="error">{err}</Notice> : <p className={sub}>Reading the ads status…</p>}
+        {loadErr ? <Notice tone="error">{loadErr}</Notice> : <p className={sub}>Reading the ads status…</p>}
         <Button variant="outline" size="sm" className="w-fit max-md:min-h-11" onClick={() => void load()}><RefreshCw className="size-3.5" strokeWidth={1.5} aria-hidden />Try again</Button>
       </section>
     );
@@ -419,6 +425,7 @@ function AdsSection({ announce }: { announce: (m: string) => void }) {
         {heading}
         <Pill><PillIndicator variant={capMicros > 0 ? "warning" : "info"} />{capMicros > 0 ? `Cap ${usd(capMicros)}` : "Dry run"}</Pill>
       </div>
+      {loadErr ? <Notice tone="error">{loadErr}</Notice> : null}
       {err ? <Notice tone="error">{err}</Notice> : null}
 
       <form onSubmit={(e) => void saveCap(e)} className="flex flex-col gap-1.5">
@@ -433,9 +440,14 @@ function AdsSection({ announce }: { announce: (m: string) => void }) {
           <Button type="submit" size="default" disabled={!capDirty} loading={busy === "cap"} className="max-md:min-h-11">Save cap</Button>
         </div>
         {capNote ? <Notice tone="error">{capNote}</Notice> : null}
-        {unknown.length ? (
-          <Notice tone="error">Never confirmed by Roblox, so still counted: {unknown.map((r) => `${r.summary} (${usd(r.micros)})`).join("; ")}. Check Ads Manager.</Notice>
-        ) : null}
+        {unknown.map((r) => (
+          <div key={r.digest} className="flex flex-col gap-2 rounded-lg bg-pill-pro-bg px-3 py-2 text-sm text-destructive-foreground">
+            <p>Never confirmed by Roblox, so still counted: {r.summary} ({usd(r.micros)}). Check Ads Manager. If it is not there, stop counting it here; if it is, leave it.</p>
+            <Button variant="outline" size="sm" loading={busy === `release-${r.digest}`} className="w-fit max-md:min-h-11" onClick={() => void act(`release-${r.digest}`, "/api/ads/release-unknown", { digest: r.digest }, "No longer counted against the cap.")}>
+              Not in Ads Manager: stop counting it
+            </Button>
+          </div>
+        ))}
       </form>
 
       <ul className="flex flex-col gap-1 text-sm text-ink-2">
@@ -463,6 +475,25 @@ function AdsSection({ announce }: { announce: (m: string) => void }) {
           </div>
         ))}
       </div>
+
+      <form className="flex flex-col gap-2 border-t border-hairline pt-3" onSubmit={(e) => {
+        e.preventDefault();
+        const message = ask.trim();
+        if (!message) return;
+        setReply(null);
+        void act("ask", "/api/chat", { message }, "The agent answered.", 600000).then((r) => {
+          if (r.ok) {
+            setAsk("");
+            setReply(typeof r.summary === "string" && r.summary.trim() ? r.summary : "Done.");
+          }
+        });
+      }}>
+        <label htmlFor="growth-ads-ask" className="text-sm font-medium text-ink">Ask the agent</label>
+        <p id="growth-ads-ask-hint" className="text-xs text-ink-2">For example: propose a $5 a day campaign for 7 days, pause the campaign, or welcome new players on Discord. It cannot approve spend or change the cap; proposals wait above for you.</p>
+        <Textarea id="growth-ads-ask" rows={2} aria-describedby="growth-ads-ask-hint" value={ask} onChange={(e) => setAsk(e.target.value)} maxLength={2000} />
+        <Button type="submit" size="sm" disabled={!ask.trim()} loading={busy === "ask"} className="w-fit max-md:min-h-11"><Send className="size-3.5" strokeWidth={1.5} aria-hidden />Send</Button>
+        {reply ? <p className="rounded-lg bg-board px-3 py-2 text-sm text-ink">{reply}</p> : null}
+      </form>
 
       <div className="flex flex-col gap-2 border-t border-hairline pt-3">
         <h4 className="text-sm font-medium text-ink">Campaigns</h4>
@@ -512,7 +543,7 @@ export function GrowthPanel() {
   const [live, setLive] = useState("");
   return (
     <div className="flex flex-col gap-3">
-      <p className={sub}>Your game's Discord server and Roblox Ads. You can also ask the chat agent to check them, pause them or propose ads; spending still needs your approval here.</p>
+      <p className={sub}>Your game's Discord server and Roblox Ads. Use "Ask the agent" under Roblox Ads to check them, pause them or propose ads; spending still needs your approval here.</p>
       <DiscordSection announce={setLive} />
       <AdsSection announce={setLive} />
       <p className="sr-only" role="status" aria-live="polite">{live}</p>

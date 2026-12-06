@@ -390,6 +390,8 @@ fn ads_route(shared: &Arc<Shared>, data_dir: &Path, method: &str, p: &str, full_
             }
         }
         ("POST", "/approve") => ok_or_bad(m.approve(&s(&b(), "digest")).map_err(ads_err)),
+        // Page only, like the cap: no agent tool maps here.
+        ("POST", "/release-unknown") => ok_or_bad(m.release_unknown(&s(&b(), "digest")).map_err(ads_err)),
         ("POST", "/pause") => {
             let v = b();
             let (campaign, ad) = (s(&v, "campaign_id"), s(&v, "ad_id"));

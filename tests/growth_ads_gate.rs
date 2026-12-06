@@ -90,6 +90,7 @@ fn the_app_page_needs_nothing_more_and_other_callers_are_refused() {
         ("POST", "/api/ads/pause", json!({ "campaign_id": "c1" })),
         ("POST", "/api/ads/approve", json!({ "digest": "00" })),
         ("POST", "/api/ads/cap", json!({ "amount": "500" })),
+        ("POST", "/api/ads/release-unknown", json!({ "digest": "00" })),
     ] {
         let (code, r) = http(port, method, path, body, false);
         assert_eq!(code, 403, "{method} {path}: {r}");

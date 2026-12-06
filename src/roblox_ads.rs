@@ -961,7 +961,7 @@ impl AdsManager {
             "cap_micros": cap,
             "committed_micros": state.committed(),
             "reserved": state.reserved.iter()
-                .map(|r| json!({ "summary": r.summary, "micros": r.micros, "at": r.at, "unknown": r.unknown }))
+                .map(|r| json!({ "digest": r.digest, "summary": r.summary, "micros": r.micros, "at": r.at, "unknown": r.unknown }))
                 .collect::<Vec<_>>(),
             "campaigns": state.campaigns.iter()
                 .map(|(id, a)| {
@@ -1316,6 +1316,20 @@ impl AdsManager {
             }
         }
         result
+    }
+
+    /// Stop counting a create whose outcome was never confirmed, after the owner checked
+    /// Ads Manager and found no such campaign. Only the app's own page calls this
+    /// (`growth.rs`); nothing is sent to Roblox.
+    pub fn release_unknown(&self, digest: &str) -> Result<Value, AdsError> {
+        let _guard = lock();
+        let mut state = self.load()?;
+        let Some(i) = state.reserved.iter().position(|r| r.digest == digest && r.unknown && r.campaign_id.is_none()) else {
+            return denied("no unconfirmed campaign has that digest");
+        };
+        state.reserved.remove(i);
+        self.save(&state)?;
+        Ok(json!({ "committed_micros": state.committed() }))
     }
 
     fn mark_unknown(&self, digest: &str) {

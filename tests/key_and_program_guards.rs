@@ -312,8 +312,8 @@ fn requests_cannot_name_a_program_to_run() {
         assert_eq!(r["pack"]["provider"], "custom", "{r}");
     }
 
-    // Settings: the Studio MCP command and the no-sandbox switch save from the page only.
-    for body in [json!({ "mcp_command": p }), json!({ "allow_unsandboxed_agent_code": true })] {
+    // Settings: the Studio MCP command saves from the page only.
+    for body in [json!({ "mcp_command": p })] {
         let (code, r) = http(port, "POST", "/api/config", Some(body.clone()), false);
         assert_eq!(code, 400, "{body}: {r}");
         let (code, r) = http(port, "POST", "/api/config", Some(body.clone()), true);
@@ -321,8 +321,6 @@ fn requests_cannot_name_a_program_to_run() {
     }
     let (_, r) = http(port, "GET", "/api/config", None, true);
     assert_eq!(r["mcp_command"], json!(p), "{r}");
-    assert_eq!(r["allow_unsandboxed_agent_code"], true, "{r}");
-    let _ = http(port, "POST", "/api/config", Some(json!({ "allow_unsandboxed_agent_code": false })), true);
     let _ = std::fs::remove_dir_all(&data);
 }
 
