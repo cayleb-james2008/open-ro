@@ -1,8 +1,8 @@
-import { seal, loopbackPort } from "../lib/core.ts";
-import { env, json, PERMISSIONS } from "../lib/hub.ts";
+import { seal, loopbackPort } from "../lib/core.js";
+import { env, json, PERMISSIONS } from "../lib/hub.js";
 
 // Open-Ro opens this in the owner's browser: it sends them to Discord's own Authorize page.
-export function GET(req: Request) {
+export function GET(req ) {
   const u = new URL(req.url);
   const port = loopbackPort(u.searchParams.get("port"));
   const challenge = u.searchParams.get("challenge") ?? "";

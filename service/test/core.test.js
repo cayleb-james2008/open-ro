@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { makeCredential, readCredential, seal, open, challengeOf, decide, authorize, limiter, loopbackPort, type Env } from "../lib/core.ts";
+import { makeCredential, readCredential, seal, open, challengeOf, decide, authorize, limiter, loopbackPort, } from "../lib/core.js";
 
-const env: Env = { SECRET: "s".repeat(40), CLIENT_ID: "1" };
+const env = { SECRET: "s".repeat(40), CLIENT_ID: "1" };
 const A = "900000000000000001", B = "900000000000000002";
 
 test("a credential names one server and cannot be forged, voided or revoked", () => {

@@ -1,6 +1,6 @@
-import { proxy, json } from "../lib/hub.ts";
+import { proxy, json } from "../lib/hub.js";
 
 // vercel.json rewrites /api/v10/* here, so Open-Ro can point its Discord base address at this site.
-const handle = (req: Request) => proxy(req, "/" + (new URL(req.url).searchParams.get("p") ?? ""));
+const handle = (req ) => proxy(req, "/" + (new URL(req.url).searchParams.get("p") ?? ""));
 export const GET = handle, POST = handle, PUT = handle, PATCH = handle, DELETE = handle;
 export const OPTIONS = () => json(204, null);

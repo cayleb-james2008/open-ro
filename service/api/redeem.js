@@ -1,10 +1,10 @@
-import { open, challengeOf, makeCredential, limiter } from "../lib/core.ts";
-import { env, json } from "../lib/hub.ts";
+import { open, challengeOf, makeCredential, limiter } from "../lib/core.js";
+import { env, json } from "../lib/hub.js";
 
 const ok = limiter(30, 60_000);
 
 // Open-Ro trades the hand-back for the server's credential. Only the app that started the link holds the verifier.
-export async function POST(req: Request) {
+export async function POST(req ) {
   if (!ok(req.headers.get("x-forwarded-for") ?? "?")) return json(429, { message: "Slow down." });
   const e = env();
   const body = await req.json().catch(() => ({}));

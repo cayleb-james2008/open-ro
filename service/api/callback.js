@@ -1,14 +1,15 @@
-import { open, seal, allowed } from "../lib/core.ts";
-import { env, json } from "../lib/hub.ts";
+import { open, seal, allowed } from "../lib/core.js";
+import { env, json } from "../lib/hub.js";
 
 // Discord sends the owner back here. The server comes from Discord's answer to the code exchange,
 // never from the address, which anyone can edit.
-export async function GET(req: Request) {
+export async function GET(req ) {
   const u = new URL(req.url);
   const e = env();
   const st = open(e, "state", u.searchParams.get("state") ?? "");
   const code = u.searchParams.get("code");
   if (!st || !code) return json(400, { message: "That link expired. Start again from Open-Ro." });
+  if (!e.CLIENT_SECRET) return json(503, { message: "The helper is not configured yet." });
   const r = await fetch("https://discord.com/api/v10/oauth2/token", {
     method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ client_id: e.CLIENT_ID, client_secret: e.CLIENT_SECRET, grant_type: "authorization_code", code,
