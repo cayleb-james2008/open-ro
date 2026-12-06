@@ -854,7 +854,8 @@ export function App() {
   const [marketTaste, setMarketTaste] = useState<MarketTasteSnapshot>(() => defaultMarketTasteSnapshot());
   const [marketBusy, setMarketBusy] = useState(false);
   const [studioOk, setStudioOk] = useState(shell.studio);
-  const [modelOk, setModelOk] = useState(shell.canBuild || !shell.studio);
+  // The server page adds the no-key bar exactly when no AI is set up, so that is the truthful starting answer.
+  const [modelOk, setModelOk] = useState(!shell.banners.some((b) => typeof b !== "string" && b.id === "no-key-banner"));
   const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>(shell.workspaceMode);
   const [activeModelLabel, setActiveModelLabel] = useState("");
   const [antigravityIssue, setAntigravityIssue] = useState<AntigravityIssue | null>(null);
@@ -2004,6 +2005,11 @@ export function App() {
       setText("");
       addNotice(chatId, { text: goal, user: true });
       addNotice(chatId, { text: "On it. I will set up your Discord server and run it. When I need you in Discord, I will say exactly what to do.\n\n```openro-ui\n{\"type\":\"discord_setup\"}\n```" });
+      return;
+    }
+    // No AI yet: say so in the chat and keep their idea in the box. A queued team would sit there forever.
+    if (!modelOk) {
+      addNotice(activeId || "default", { text: "I need an AI connected before I can turn your idea into a game. Open Settings to connect one (about a minute), or pick a ready-made game from Starters, which works right now. Your idea is still in the box." });
       return;
     }
     const task = contextPaths.length ? `${goal}\n\nFocus on: ${contextPaths.join(", ")}` : goal;
@@ -4683,7 +4689,8 @@ export function App() {
       </header>
 
       <div ref={bannersRef} className="server-banners">
-        {renderSafeBanners(shell.banners)}
+        {/* The server page draws these bars once; they go away as soon as the app can do what they say it cannot. */}
+        {renderSafeBanners(shell.banners.filter((b) => typeof b === "string" || !((b.id === "no-key-banner" && modelOk) || (b.id === "no-studio-banner" && studioOk))))}
       </div>
       {update.show && <UpdateStrip u={update} />}
 
@@ -4904,15 +4911,7 @@ export function App() {
                 if (nextIssue !== undefined) {
                   setAntigravityIssue(nextIssue);
                 }
-                if (studioConnected) {
-                  const noStudio = document.getElementById("no-studio-banner");
-                  if (noStudio) noStudio.hidden = true;
-                  void refreshPlace();
-                }
-                if (modelConfigured) {
-                  const noKey = document.getElementById("no-key-banner");
-                  if (noKey) noKey.hidden = true;
-                }
+                if (studioConnected) void refreshPlace();
               }}
             >
             </SettingsDialog>
@@ -4928,7 +4927,7 @@ export function App() {
               activeProjectName={ship.active?.name}
               onApplied={({ studioConnected, modelConfigured, workspaceMode: nextMode, modelId: nextModelId }) => {
                 setStudioOk(studioConnected);
-                setModelOk(modelConfigured);
+                if (modelConfigured !== undefined) setModelOk(modelConfigured);
                 setWorkspaceMode(nextMode);
                 if (nextModelId) {
                   setActiveModelLabel(nextModelId.trim().split("/").pop() || nextModelId.trim());

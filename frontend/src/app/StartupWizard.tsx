@@ -24,7 +24,7 @@ export function StartupWizard({
   studioOk: boolean;
   activeProjectId?: string | null;
   activeProjectName?: string | null;
-  onApplied: (next: { studioConnected: boolean; modelConfigured: boolean; workspaceMode: WorkspaceMode; modelId?: string }) => void;
+  onApplied: (next: { studioConnected: boolean; modelConfigured?: boolean; workspaceMode: WorkspaceMode; modelId?: string }) => void;
   onDoneFocusComposer: () => void;
 }) {
   const [step, setStep] = useState<1 | 2>(1);
@@ -50,7 +50,7 @@ export function StartupWizard({
       setEmbed(norm);
       if (norm.mcp_connected || norm.phase === "connected") {
         setLiveStudio(true);
-        onAppliedRef.current({ studioConnected: true, modelConfigured: true, workspaceMode: "studio_mcp" });
+        onAppliedRef.current({ studioConnected: true, workspaceMode: "studio_mcp" });
       }
     } catch { /* ignore */ }
   }, []);
@@ -110,7 +110,7 @@ export function StartupWizard({
       setEmbed(norm);
       if (norm.mcp_connected || norm.phase === "connected" || t.connected === true || t.place_open === true) {
         setLiveStudio(true);
-        onAppliedRef.current({ studioConnected: true, modelConfigured: true, workspaceMode: "studio_mcp" });
+        onAppliedRef.current({ studioConnected: true, workspaceMode: "studio_mcp" });
         toast.success(activeProjectName ? `Opened ${activeProjectName} in Studio` : "Studio connected");
       } else if (norm.phase === "awaiting_signin") {
         toast("Sign in inside Studio to connect");
@@ -131,7 +131,7 @@ export function StartupWizard({
         setEmbed(norm);
         if (norm.mcp_connected || norm.phase === "connected") {
           setLiveStudio(true);
-          onAppliedRef.current({ studioConnected: true, modelConfigured: true, workspaceMode: "studio_mcp" });
+          onAppliedRef.current({ studioConnected: true, workspaceMode: "studio_mcp" });
           toast.success("Connected to Roblox Studio");
         } else if (norm.phase === "awaiting_signin") {
           toast("Sign in inside Studio to connect");
