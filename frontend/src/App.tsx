@@ -2134,6 +2134,7 @@ export function App() {
       }
       void refreshChats();
       void refreshThread();
+      void ship.refresh(); // the server may have opened a project named after the game
     } catch {
       toast.error("Could not reach the OpenRO server.");
       setText(task);
