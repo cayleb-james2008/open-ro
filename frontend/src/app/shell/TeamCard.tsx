@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { AlertTriangle, Check, Circle } from "lucide-react";
 import { Spinner } from "@/components/ui";
 import { Button } from "@/components/ui/button";
+import { stopRun } from "../teamwork/api";
 import { type ScriptFileDiff } from "../data";
 import {
   CollapsibleUserBubble,
@@ -82,6 +83,7 @@ export function TeamCard({
     : [];
   // Collapsed by default so the thread stays calm and scannable until clicked.
   const [expanded, setExpanded] = useState(false);
+  const [stopped, setStopped] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [clarifyChoices, setClarifyChoices] = useState<Record<string, string>>({});
   const [clarifyCustom, setClarifyCustom] = useState("");
@@ -120,7 +122,9 @@ export function TeamCard({
   const stepSummaryCount = total > 0 ? `${done}/${total} steps` : `${snapshot.roster.length} agents`;
   const finalAssistantSummary = latestPost && latestPost.is_done
     ? cleanUserSummary(humanizeSwarmPost(latestPost.text).summary)
-    : `All ${total} ${total === 1 ? "task" : "tasks"} finished and verified. Tell me what to build next.`;
+    : done < total
+      ? `Stopped with ${done} of ${total} ${total === 1 ? "task" : "tasks"} done. Tell me what to do next.`
+      : `All ${total} ${total === 1 ? "task" : "tasks"} finished and verified. Tell me what to build next.`;
 
   const resolvedChoices = useMemo(() => {
     const out: Record<string, string> = {};
@@ -346,15 +350,32 @@ export function TeamCard({
           onToggleExpand={() => setExpanded((v) => !v)}
           onSelectAgent={(name) => (onWatchMember ? onWatchMember(name) : onOpen())}
           headerAction={
-            <Button
-              variant="ghost"
-              size="xs"
-              onClick={onOpen}
-              aria-label="Open swarm board"
-              className="h-7 px-2 text-xs text-blue hover:text-ink max-md:min-h-11"
-            >
-              Open board
-            </Button>
+            <div className="flex items-center gap-1">
+              {live && snapshot.team_run_id && (
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  disabled={stopped}
+                  onClick={() => {
+                    setStopped(true);
+                    void stopRun(snapshot.team_run_id as string).catch(() => setStopped(false));
+                  }}
+                  aria-label="Stop the team"
+                  className="h-7 px-2 text-xs text-ink-2 hover:text-ink max-md:min-h-11"
+                >
+                  {stopped ? "Stopped" : "Stop"}
+                </Button>
+              )}
+              <Button
+                variant="ghost"
+                size="xs"
+                onClick={onOpen}
+                aria-label="Open swarm board"
+                className="h-7 px-2 text-xs text-blue hover:text-ink max-md:min-h-11"
+              >
+                Open board
+              </Button>
+            </div>
           }
         >
           <div className="ml-1 flex flex-col gap-2 border-l border-hairline pl-3">
