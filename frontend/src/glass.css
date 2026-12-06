@@ -78,7 +78,7 @@
 }
 
 /* Declaration #1: Crystal-clear Snell-refractive Glass panels & pills */
-:root[data-surface="glass"] [data-handoff-relay],
+:root[data-surface="glass"] [data-build-board],
 :root[data-surface="glass"] [data-proposal-card],
 :root[data-surface="glass"] [data-clarify-card],
 :root[data-surface="glass"] [data-chat-tool-request],
@@ -154,7 +154,7 @@
   :root[data-surface="glass"] [data-top-chrome],
   :root[data-surface="glass"] [data-chat-composer] form,
   :root[data-surface="glass"] [data-approval-gate],
-  :root[data-surface="glass"] [data-handoff-relay],
+  :root[data-surface="glass"] [data-build-board],
   :root[data-surface="glass"] [data-glass-pill] {
     background-color: Canvas !important;
     background-image: none !important;

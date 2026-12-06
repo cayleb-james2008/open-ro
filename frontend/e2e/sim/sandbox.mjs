@@ -11,7 +11,7 @@ const free = port => new Promise(res => { const s = net.createServer(); s.once('
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 async function pick(taken) { for (let p = 18975; p < 19000; p++) if (!taken.includes(p) && await free(p)) return p; throw new Error('no free sandbox port') }
 
-export async function sandbox(name, { modelDelayMs = 0, requireKey = '' } = {}) {
+export async function sandbox(name, { modelDelayMs = 0, requireKey = '', appEnv = {}, replies } = {}) {
   const dir = path.join(OUT, 'sim', name)
   fs.rmSync(dir, { recursive: true, force: true })
   for (const d of ['home', 'tmp', 'data']) fs.mkdirSync(path.join(dir, d), { recursive: true })
@@ -26,9 +26,9 @@ export async function sandbox(name, { modelDelayMs = 0, requireKey = '' } = {}) 
     const c = spawn(cmd, args, { cwd: ROOT, env: { ...env, ...extra }, detached: true, stdio: ['ignore', fd, fd] })
     fs.closeSync(fd); c.unref(); pids.push(c.pid)
   }
-  fs.writeFileSync(path.join(dir, 'replies.json'), JSON.stringify(['{"done":true,"summary":"Stub reply: done."}']))
+  fs.writeFileSync(path.join(dir, 'replies.json'), JSON.stringify(replies || ['{"done":true,"summary":"Stub reply: done."}']))
   run(process.execPath, [path.join(E2E, 'fixtures/stub-model.mjs'), String(stub), path.join(dir, 'replies.json')], { STUB_DELAY_MS: String(modelDelayMs), STUB_REQUIRE_KEY: requireKey }, 'stub.log')
-  run(BIN, [], { OPENRO_PORT: String(app), OPENRO_DATA_DIR: path.join(dir, 'data'), OPENRO_NO_AUTO_MODEL: '1', OPENRO_UPDATE_MODE: 'off' }, 'app.log')
+  run(BIN, [], { OPENRO_PORT: String(app), OPENRO_DATA_DIR: path.join(dir, 'data'), OPENRO_NO_AUTO_MODEL: '1', OPENRO_UPDATE_MODE: 'off', ...(typeof appEnv === 'function' ? appEnv({ stub, dir }) : appEnv) }, 'app.log')
   const base = `http://127.0.0.1:${app}/`
   for (let i = 0; i < 60 && !await fetch(base + 'api/status').then(r => r.ok, () => false); i++) await sleep(250)
   const stop = async () => { for (const pid of pids) try { process.kill(-pid, 'SIGTERM') } catch {} ; await sleep(300) }

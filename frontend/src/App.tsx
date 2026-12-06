@@ -1562,18 +1562,20 @@ export function App() {
   // Auto-scroll right Chat thread on new messages only when user is already near bottom
   const prevChatRef = useRef<string | null>(null);
   const prevLenRef = useRef(0);
+  // A running build grows in place (rows, files, pictures); follow it while the reader is at the bottom.
+  const boardGrowth = swarmBoard ? swarmBoard.briefs.reduce((n, b) => n + 1 + (b.written?.length ?? 0), swarmBoard.posts.length) : 0;
   useEffect(() => {
     const el = threadRef.current;
     if (!el) return;
     if (!hasConversation || prevChatRef.current !== activeId) {
       el.scrollTop = 0;
       wasNearBottomRef.current = true;
-    } else if (wasNearBottomRef.current && (lines.length > prevLenRef.current || Boolean(building) || proposals.length > 0)) {
+    } else if (wasNearBottomRef.current && (lines.length > prevLenRef.current || Boolean(building) || proposals.length > 0 || boardGrowth > 0)) {
       el.scrollTop = el.scrollHeight;
     }
     prevChatRef.current = activeId;
     prevLenRef.current = lines.length;
-  }, [activeId, lines.length, notices.length, Boolean(building), hasConversation, proposals.length]);
+  }, [activeId, lines.length, notices.length, Boolean(building), hasConversation, proposals.length, boardGrowth]);
 
   const ideShortcutRef = useRef<{
     selectedPath: string | null;
@@ -2149,7 +2151,6 @@ export function App() {
       if (!nextBoard?.awaiting_user) {
         setCenterTab("studio");
         setRightDockCollapsed(false);
-        if (window.matchMedia("(max-width: 1099px)").matches) setMobilePane("studio");
       }
       void refreshChats();
       void refreshThread();
@@ -2214,7 +2215,6 @@ export function App() {
       if (res.board) setSwarmBoard(normalizeSwarmBoard(res.board));
       setCenterTab("studio");
       setRightDockCollapsed(false);
-      if (window.matchMedia("(max-width: 1099px)").matches) setMobilePane("studio");
       void refreshChats();
       void refreshThread();
     } catch {

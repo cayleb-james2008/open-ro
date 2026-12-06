@@ -191,6 +191,14 @@ pub struct OwnershipBrief {
     /// Execution phase (1=Direction, 2=World/ScenePlan, 3=3D/UI, 4=Lookdev/Code/Juice/Economy, 5=Verification).
     #[serde(default = "default_phase")]
     pub phase: u8,
+    /// Files this card's owner has really written or generated (`owns` also lists mere claims).
+    #[serde(default)]
+    pub written: Vec<String>,
+    /// When the real team task started and finished (0 = planned card, not started yet / not finished).
+    #[serde(default)]
+    pub started_ms: u64,
+    #[serde(default)]
+    pub done_ms: u64,
     /// Observed verification proof checks (`luau_check`, `spatial_audit`, `playtest`, etc.).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub proof_checks: Vec<String>,
@@ -1085,6 +1093,9 @@ pub fn new_brief(id: &str, title: &str, owner: &str, role: Role, verifier: &str,
         depends_on: Vec::new(),
         phase: 1,
         proof_checks: Vec::new(),
+        written: Vec::new(),
+        started_ms: 0,
+        done_ms: 0,
     }
 }
 
@@ -1826,6 +1837,13 @@ pub fn sync_swarm_from_teamwork_detail(
                         status,
                         mention_thread: Vec::new(),
                         bounce_count: u32::from(rejected),
+                        written: t
+                            .get("written_files")
+                            .and_then(Value::as_array)
+                            .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+                            .unwrap_or_default(),
+                        started_ms: t.get("created_at_ms").and_then(Value::as_u64).unwrap_or(0),
+                        done_ms: if status == BriefStatus::Verified { t.get("updated_at_ms").and_then(Value::as_u64).unwrap_or(0) } else { 0 },
                         wake_pending: matches!(status, BriefStatus::InProgress | BriefStatus::ChangesRequested),
                         depends_on: t
                             .get("depends_on")
