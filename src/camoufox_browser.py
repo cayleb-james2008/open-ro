@@ -56,10 +56,6 @@ PRESET_DIRECTIVES = {
         "crisp beveled edges, vibrant stylized anime PBR colors, single manifold mesh, "
         "Y=0 bottom pivot facing -Z."
     ),
-    "roblox_r6_wearable": (
-        "Stylized Roblox R6 modular wearable asset sized cleanly for boxy 2x2x1 torso / 1x2x1 limbs: "
-        "crisp simplified trim, hollow interior fit, clean stylized PBR textures without foil shine."
-    ),
     "roblox_character_kit": (
         "Stylized Roblox anime hero bust/companion figurine: chunky sculpted chunks, "
         "matte-satin stylized PBR surface, clean quad/tri topology ready for Roblox MeshPart."

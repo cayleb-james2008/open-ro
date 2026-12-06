@@ -50,10 +50,10 @@ pub const ACCESSORY_BBOX_RATIO: f64 = 0.04;
 pub const MAX_AUTO_PALETTE: usize = 8;
 pub const KMEANS_ITERS: usize = 12;
 pub const MAX_PART_TRIANGLES: usize = 4000;
-/// Character blueprints describe R6 part swaps; they never call a 3D provider.
+/// Character blueprints describe part swaps; they never call a 3D provider.
 pub const BLUEPRINT_SCHEMA: &str = "openro-asset-forge-blueprint/v1";
-pub const R6_STYLE_LOCK: &str =
-    "classic chunky Roblox R6 silhouette with slight bevel, vibrant colours, no text or logos";
+pub const STYLE_LOCK: &str =
+    "stylised silhouette with slight bevel, vibrant colours, no text or logos";
 /// Checked-in headless Blender parity gate (embedded so the binary stands alone).
 pub const PARITY_SCRIPT: &str = include_str!("bin/asset_forge_parity.py");
 /// v1.47 Stage 0: pure/local sheet validator (stdlib PNG decode, no network).
@@ -973,7 +973,7 @@ pub fn build_hero_prompt(
         "Composition: one centred object, classic 3/4-front view, eye-level chest-height camera, neutral three-quarter front view, full silhouette visible, object fills about 85% of frame height, no perspective crop.".to_string(),
         "Background: flat neutral mid-grey #808080, no floor shadow, no gradient, no props, no border, no panel, no text, no callouts, no labels, no watermark.".to_string(),
         "Lighting: soft three-point studio rig with a bright rim accent on both shoulders; vibrant baked diffuse/vertex colors readable in the flat input.".to_string(),
-        "Style: classic chunky Roblox R6 silhouette with a SLIGHT bevel on cuboid parts (not razor-sharp cuboids, not modern rounded R15); vibrant arcade colour blocking; zero featureless grey or white slabs; no realistic human anatomy, no logos.".to_string(),
+        "Style: stylised silhouette with a SLIGHT bevel (never razor-sharp cuboids); vibrant colour blocking; zero featureless grey or white slabs; no realistic human anatomy, no logos.".to_string(),
     ];
     if !palette.is_empty() {
         lines.push(format!("Taste DNA: {}.", palette.join("; ")));
@@ -1002,7 +1002,7 @@ fn reject_tmp(path: &Path) -> Result<(), String> {
 }
 
 /// Capability report: Tripo Studio (default shared headless Camoufox), Tripo OpenAPI v3,
-/// and Free Blender MCP (Roblox stylized + R6 references). Local neural Image-to-3D is scrapped.
+/// and Free Blender MCP (Roblox stylized). Local neural Image-to-3D is scrapped.
 pub fn probe_capabilities() -> Value {
     let blender = env_path("OPENRO_BLENDER_BIN").unwrap_or_else(|| PathBuf::from(DEFAULT_BLENDER));
     let blender_ok = blender.is_file();
@@ -1038,7 +1038,7 @@ pub fn probe_capabilities() -> Value {
             "provider": "blender_mcp",
             "usable_now": blender_ok,
             "reason": if blender_ok {
-                "Free Blender MCP + headless Blender 5.x with Roblox stylization defaults & canonical R6 references"
+                "Free Blender MCP + headless Blender 5.x with Roblox stylization defaults"
             } else {
                 "Blender executable not found"
             },
@@ -1903,8 +1903,8 @@ pub fn palette_from_pixels(pixels: &[[u8; 4]], k: usize) -> Vec<[f32; 3]> {
     auto_palette(&samples, k)
 }
 
-/// Baseline R6 part dimensions in studs (width, depth, height).
-pub fn r6_dimensions(name: &str) -> [f64; 3] {
+/// Baseline part dimensions in studs (width, depth, height).
+pub fn part_dimensions(name: &str) -> [f64; 3] {
     match name {
         "head" => [1.0, 1.0, 1.0],
         "hair" => [1.05, 1.05, 0.35],
@@ -1915,8 +1915,8 @@ pub fn r6_dimensions(name: &str) -> [f64; 3] {
     }
 }
 
-/// Which base R6 limb or Accessory attachment a modelled part binds to.
-pub fn r6_attachment(name: &str) -> Value {
+/// Which base limb or Accessory attachment a modelled part binds to.
+pub fn part_attachment(name: &str) -> Value {
     match name {
         "head" => json!({ "base_limb": "Head", "attachment": "Head" }),
         "hair" => json!({ "base_limb": "Head", "attachment": "HatAttachment" }),
@@ -1927,14 +1927,14 @@ pub fn r6_attachment(name: &str) -> Value {
     }
 }
 
-/// Plain target shape description with the owner's R6 style lock baked in.
+/// Plain target shape description with the style lock baked in.
 pub fn blueprint_shape(name: &str, colours: &[String]) -> String {
     let summary = if colours.is_empty() {
         "use the approved palette".to_string()
     } else {
         format!("use {}", colours.join(" and "))
     };
-    format!("Chunky R6 {name} block, {summary}, {R6_STYLE_LOCK}.")
+    format!("Stylised {name} part, {summary}, {STYLE_LOCK}.")
 }
 
 /// Ready-to-run isolated hero prompt for one blueprint part.
@@ -3560,7 +3560,7 @@ fn run_blueprint_blender(
             "blueprint visual QC failed: {blocks} MOD.SILHOUETTE blocks, {bevel_warns} MOD.BEVEL warnings; {defects:?}"
         ));
     }
-    // Pixel-only slab/blob gate: an articulated R6 deliberately has many
+    // Pixel-only slab/blob gate: an articulated character deliberately has many
     // disconnected islands, which the reconstruction fragment-cloud rule
     // would misread as floaters. Geometry is gated on the proxy above.
     let turntable = evaluate_turntable(&turntable_frames(&audit_path, &audit), None);
@@ -4186,7 +4186,7 @@ fn build_chatgpt_turnaround_prompt(req: &AutoproduceRequest) -> String {
     let char_clause = if req.mode.eq_ignore_ascii_case("character")
         || subject.to_ascii_lowercase().contains("pet")
     {
-        "chunky stylized Roblox toy-figurine / R6-R15 anime proportions with bold sculpted chunks (hair spikes, ears, tails, collars) instead of realistic anatomy, "
+        "chunky stylized Roblox toy-figurine anime proportions with bold sculpted chunks (hair spikes, ears, tails, collars) instead of realistic anatomy, "
     } else {
         ""
     };
@@ -4296,7 +4296,7 @@ pub fn autoproduce_asset(
     if let Some(req_builder) = request.builder.as_deref() {
         if is_scrapped_local_image3d(req_builder) {
             return Err(format!(
-                "Local neural Image-to-3D ('{req_builder}') has been scrapped from Open-Ro. Use 'tripo_studio' (default Tripo subscription via shared Camoufox), 'tripo_api' (Tripo OpenAPI v3), or 'blender_mcp' (free Roblox-stylized Blender MCP + R6 references)."
+                "Local neural Image-to-3D ('{req_builder}') has been scrapped from Open-Ro. Use 'tripo_studio' (default Tripo subscription via shared Camoufox), 'tripo_api' (Tripo OpenAPI v3), or 'blender_mcp' (free Roblox-stylized Blender MCP)."
             ));
         }
     }
@@ -5094,7 +5094,7 @@ pub fn handle_forge_action(
                 if !colours.contains(&secondary) {
                     colours.push(secondary);
                 }
-                let base = r6_dimensions(name);
+                let base = part_dimensions(name);
                 let dims = [base[0] * scale, base[1] * scale, base[2] * scale];
                 let shape = blueprint_shape(name, &colours);
                 let prompt = blueprint_part_prompt(name, &shape, dims);
@@ -5133,18 +5133,18 @@ pub fn handle_forge_action(
                         "depth": (dims[1] * 100.0).round() / 100.0,
                         "height": (dims[2] * 100.0).round() / 100.0,
                     },
-                    "pivot": r6_attachment(name),
+                    "pivot": part_attachment(name),
                     "hero_prompt": prompt,
                     "sheet_region": region,
                     "reference_view": "front",
-                    "style_lock": R6_STYLE_LOCK,
+                    "style_lock": STYLE_LOCK,
                 }));
             }
             let blueprint = json!({
                 "schema": BLUEPRINT_SCHEMA,
                 "asset": session.key,
                 "mode": session.mode,
-                "style_lock": R6_STYLE_LOCK,
+                "style_lock": STYLE_LOCK,
                 "source_sheet": {
                     "path": sheet_rel,
                     "sha256": session.sheet_sha256,

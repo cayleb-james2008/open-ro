@@ -1385,7 +1385,7 @@ export const DEFAULT_LIBRARY_PACKS: LibraryPack[] = [
     id: "model-3d-gen",
     name: "3D Model & Mesh Studio",
     category: "3D & UV",
-    description: "Tripo Subscription (Default via shared headless Camoufox or Tripo OpenAPI v3) & Free Blender MCP (Roblox Stylized + canonical R6 3D/image references).",
+    description: "Tripo Subscription (Default via shared headless Camoufox or Tripo OpenAPI v3) & Free Blender MCP (Roblox Stylized).",
     default_installed: false,
     installed: false,
     configured: false,
@@ -1394,11 +1394,11 @@ export const DEFAULT_LIBRARY_PACKS: LibraryPack[] = [
     capabilities: [
       "Tripo Studio Shared Browser (Default)",
       "Tripo OpenAPI v3 (v3.1 / P2)",
-      "Free Blender MCP · Roblox Stylized + R6 Refs",
+      "Free Blender MCP · Roblox Stylized",
     ],
     env_vars: ["TRIPO_API_KEY"],
     provider: "tripo-studio",
-    skill_summary: "Generates stylized Roblox-ready .mesh v2.00 + PBR assets via Tripo Studio/OpenAPI or free Blender MCP with canonical R6 references.",
+    skill_summary: "Generates stylized Roblox-ready .mesh v2.00 + PBR assets via Tripo Studio/OpenAPI or free Blender MCP.",
   },
   {
     id: "video-gen-studio",

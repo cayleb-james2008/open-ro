@@ -7,8 +7,7 @@ one record per part (head, hair, torso/shirt, pants, shoes, accessory_N) with
 plain name, target shape, palette colour, stud dimensions, pivot/attachment,
 its isolated eye-level hero prompt and the matching crop of the reference sheet.
 Each part becomes its own Roblox MeshPart with its own `rbxassetid://` entry.
-Base silhouette: classic chunky R6 with a slight cuboid bevel, vibrant colours,
-no text/logos.
+Base silhouette: stylised with a slight bevel, vibrant colours, no text/logos.
 
 ## Prop / terrain lane
 ML image-to-3D is disabled as the default: it produced unreadable slabs on this

@@ -1,5 +1,5 @@
 //! Native Tripo 3D client (Tripo Studio shared Camoufox default + Tripo OpenAPI v3)
-//! and canonical R6 + Blender MCP reference context.
+//! and Blender MCP provider checks.
 //!
 //! Never echoes API keys in responses, manifests, or errors (`crate::secrets::scrub`).
 
@@ -483,7 +483,7 @@ pub fn tripo_status(
             "blender_mcp" => {
                 passed = blender_available && blender_mcp_available;
                 detail = if passed {
-                    "Free Blender MCP + headless Blender + canonical R6 references ready.".to_string()
+                    "Free Blender MCP + headless Blender ready.".to_string()
                 } else if blender_available {
                     "Blender installed; install `blender-mcp` (`uv tool install blender-mcp`) for MCP bridge, or use headless Blender skills directly.".to_string()
                 } else {
@@ -506,75 +506,6 @@ pub fn tripo_status(
         "blender_mcp_available": blender_mcp_available,
         "passed": passed,
         "detail": detail,
-    })
-}
-
-/// Canonical R6 3D base meshes + 2D character/mannequin reference images shipped with Open-Ro.
-pub fn r6_reference_context(repo_root: &Path) -> Value {
-    let ref_dir = repo_root.join("assets").join("r6_reference");
-    let mut base_meshes = Vec::new();
-    for name in [
-        "head.mesh",
-        "torso.mesh",
-        "leftarm.mesh",
-        "rightarm.mesh",
-        "leftleg.mesh",
-        "rightleg.mesh",
-    ] {
-        let p = ref_dir.join(name);
-        if p.is_file() {
-            base_meshes.push(format!("assets/r6_reference/{name}"));
-        }
-    }
-    let mannequin_image = ref_dir
-        .join("r6_base_mannequin_ref.png")
-        .is_file()
-        .then(|| "assets/r6_reference/r6_base_mannequin_ref.png".to_string());
-
-    let mut kit_reference_images = Vec::new();
-    let kits_dir = repo_root.join("assets").join("r6_kits");
-    if let Ok(entries) = std::fs::read_dir(&kits_dir) {
-        let mut dirs: Vec<PathBuf> = entries
-            .filter_map(|e| e.ok().map(|x| x.path()))
-            .filter(|p| p.is_dir())
-            .collect();
-        dirs.sort();
-        for kit in dirs {
-            let Some(kit_id) = kit.file_name().and_then(|s| s.to_str()) else {
-                continue;
-            };
-            let qa_dir = kit.join("qa");
-            for suffix in [
-                "studio_front_back.png",
-                "turnaround_1536x512.png",
-                "showcase_grade_5.png",
-            ] {
-                let fname = format!("{kit_id}_{suffix}");
-                if qa_dir.join(&fname).is_file() {
-                    kit_reference_images.push(json!({
-                        "kitId": kit_id,
-                        "path": format!("assets/r6_kits/{kit_id}/qa/{fname}"),
-                        "previewUrl": format!("/api/studio/r6-kits/{kit_id}/preview/{fname}"),
-                    }));
-                }
-            }
-        }
-    }
-
-    json!({
-        "ok": true,
-        "robloxStylizationDefaults": {
-            "scale": "1 Blender unit = 1 Roblox stud",
-            "forwardAxis": "-Z",
-            "upAxis": "+Y",
-            "groundPivot": "min.Y == 0 for props/architecture",
-            "materialProfile": "stylized satin/matte PBR roughness 0.62-0.85, zero foil blowout",
-            "exportFormats": [".mesh v2.00", ".glb", "SurfaceAppearance"],
-            "blenderMcp": "blender-mcp-oss"
-        },
-        "r6BaseMeshes": base_meshes,
-        "r6MannequinImage": mannequin_image,
-        "characterReferenceImages": kit_reference_images,
     })
 }
 
@@ -613,20 +544,10 @@ mod tests {
     }
 
     #[test]
-    fn valid_providers_and_r6_references_resolve() {
+    fn valid_providers_resolve() {
         assert!(is_valid_provider("tripo_studio"));
         assert!(is_valid_provider("tripo_api"));
         assert!(is_valid_provider("blender_mcp"));
         assert!(!is_valid_provider("hunyuan3d2_rocm"));
-
-        let root = crate::r6_craft::resolve_repo_root();
-        let refs = r6_reference_context(&root);
-        assert_eq!(refs["ok"], json!(true));
-        let meshes = refs["r6BaseMeshes"].as_array().unwrap();
-        assert!(meshes.iter().any(|m| m.as_str() == Some("assets/r6_reference/torso.mesh")));
-        assert_eq!(
-            refs["r6MannequinImage"],
-            json!("assets/r6_reference/r6_base_mannequin_ref.png")
-        );
     }
 }

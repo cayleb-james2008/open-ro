@@ -4154,7 +4154,7 @@ export function App() {
                 { label: "Anime card battler", prompt: "Build a polished anime card battle game with packs, equip deck, and NPC fights" },
                 { label: "Obby with coins", prompt: "Build an obby with 4 checkpoints, jump pads, and coin leaderstats" },
                 { label: "Boss fight arena", prompt: "Build a boss fight arena with melee sword, health bar, and wave phases" },
-                { label: "Design R6 Anime Character", prompt: "Design a modular PBR R6 anime character kit anchored on assets/r6_reference/r6_base_mannequin_ref.png and mount it into the game" },
+                { label: "Anime hero character", prompt: "Design an anime hero character from a reference image and mount it into the game" },
                 { label: "VIP GamePass & daily streak", prompt: "Add a VIP GamePass, ProcessReceipt developer product, and 7-day daily reward streak" },
               ].map((chip) => (
                 <Button

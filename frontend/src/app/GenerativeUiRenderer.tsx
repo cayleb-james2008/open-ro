@@ -4,23 +4,6 @@ import { Button } from "@/components/ui/button";
 import { Pill } from "@/components/kibo-ui/pill";
 import { DiscordSetupCard } from "./DiscordSetupCard";
 
-export type CharacterShowcaseBlock = {
-  type: "character_showcase";
-  kitId: string;
-  title: string;
-  grade?: string | null;
-  score?: number | null;
-  defectCount?: number | null;
-  tris?: number | null;
-  maxTris?: number | null;
-  previews?: {
-    studioFrontBack?: string;
-    turnaround?: string;
-    showcase?: string;
-  };
-  slots?: Array<{ id: string; attachTo?: string }>;
-};
-
 export type TuningControlSpec =
   | {
       kind: "slider";
@@ -77,7 +60,6 @@ export type DiscordSetupBlock = { type: "discord_setup" };
 
 export type GenerativeUiBlock =
   | DiscordSetupBlock
-  | CharacterShowcaseBlock
   | TuningPanelBlock
   | ChoiceCardsBlock
   | HtmlWidgetBlock;
@@ -101,7 +83,6 @@ export function parseGenerativeUiBlocks(text: string): GenerativeUiBlock[] {
         if (!item || typeof item !== "object") continue;
         const kind = (item as { type?: unknown }).type;
         if (
-          kind === "character_showcase" ||
           kind === "tuning_panel" ||
           kind === "choice_cards" ||
           kind === "html_widget" ||
@@ -115,233 +96,6 @@ export function parseGenerativeUiBlocks(text: string): GenerativeUiBlock[] {
     }
   }
   return out;
-}
-
-function CharacterShowcaseCard({
-  block,
-  onAction,
-}: {
-  block: CharacterShowcaseBlock;
-  onAction?: (prompt: string) => void;
-}) {
-  const views = useMemo(
-    () =>
-      [
-        { key: "studioFrontBack", label: "Front & Back", url: block.previews?.studioFrontBack },
-        { key: "turnaround", label: "Turnaround", url: block.previews?.turnaround },
-        { key: "showcase", label: "Showcase", url: block.previews?.showcase },
-      ].filter((v): v is { key: string; label: string; url: string } => Boolean(v.url)),
-    [block.previews],
-  );
-  const [activeKey, setActiveKey] = useState<string>(views[0]?.key ?? "studioFrontBack");
-  const [modalOpen, setModalOpen] = useState(false);
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
-  const activeView = views.find((v) => v.key === activeKey) ?? views[0];
-
-  const closeModal = useCallback(() => {
-    const d = dialogRef.current;
-    if (d?.open) d.close();
-    setModalOpen(false);
-  }, []);
-
-  useEffect(() => {
-    const d = dialogRef.current;
-    if (!d) return;
-    if (modalOpen && !d.open) d.showModal();
-    else if (!modalOpen && d.open) d.close();
-  }, [modalOpen]);
-
-  useEffect(() => {
-    if (!modalOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        closeModal();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [modalOpen, closeModal]);
-
-  const tris = block.tris ?? 0;
-  const maxTris = block.maxTris ?? 20000;
-  const pct = maxTris > 0 ? Math.min(100, Math.round((tris / maxTris) * 100)) : 0;
-
-  return (
-    <div className="flex flex-col gap-2.5 rounded-card border border-hairline bg-surface p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <Sparkles className="size-3.5 shrink-0 text-blue" strokeWidth={1.5} aria-hidden />
-          <span className="truncate text-sm font-medium text-ink">{block.title}</span>
-          {block.grade ? (
-            <Pill
-              className={
-                "px-2 py-0.5 text-xs " +
-                (block.grade === "S" && (block.defectCount ?? 0) === 0
-                  ? "bg-pill-active-bg text-pill-active-fg"
-                  : (block.defectCount ?? 0) > 0 || block.grade === "C" || block.grade === "F"
-                    ? "bg-pill-pro-bg text-pill-pro-fg"
-                    : "bg-pill-warn-bg text-pill-warn-fg")
-              }
-            >
-              Grade {block.grade}
-              {typeof block.score === "number" ? ` · ${block.score}` : ""}
-              {(block.defectCount ?? 0) > 0
-                ? ` · ${block.defectCount} defect${block.defectCount === 1 ? "" : "s"}`
-                : ""}
-            </Pill>
-          ) : (
-            <Pill className="bg-pill-inactive-bg px-2 py-0.5 text-xs text-pill-inactive-fg">
-              Pending audit
-            </Pill>
-          )}
-        </div>
-        {views.length > 1 && (
-          <div className="flex items-center gap-1" role="group" aria-label="Character view">
-            {views.map((v) => (
-              <button
-                key={v.key}
-                type="button"
-                onClick={() => setActiveKey(v.key)}
-                className={
-                  "cursor-pointer rounded-md px-2 py-1 text-xs font-medium transition " +
-                  (v.key === activeView?.key
-                    ? "bg-board text-ink border border-hairline"
-                    : "text-ink-2 hover:text-ink")
-                }
-              >
-                {v.label}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {activeView && (
-        <div className="relative overflow-hidden rounded-lg border border-hairline bg-board">
-          <img
-            src={activeView.url}
-            alt={`${block.title} ${activeView.label}`}
-            className="max-h-60 w-full object-contain bg-canvas"
-          />
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            onClick={() => setModalOpen(true)}
-            className="absolute right-2 bottom-2 bg-surface/95 gap-1"
-            aria-label={`Expand ${block.title} preview`}
-          >
-            <Maximize2 className="size-3" strokeWidth={1.5} aria-hidden />
-            <span>Inspect</span>
-          </Button>
-        </div>
-      )}
-
-      {tris > 0 && (
-        <div className="flex items-center gap-2 text-xs text-ink-2">
-          <span>Triangle budget</span>
-          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-track">
-            <div className="h-full rounded-full bg-blue" style={{ width: `${pct}%` }} />
-          </div>
-          <span className="font-mono tabular-nums text-ink">
-            {tris.toLocaleString()} / {maxTris.toLocaleString()}
-          </span>
-        </div>
-      )}
-
-      {block.slots && block.slots.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {block.slots.map((s) => (
-            <Pill key={s.id} className="bg-board px-2 py-0.5 text-xs text-ink-2">
-              <span className="font-mono text-ink">{s.id}</span>
-              {s.attachTo ? <span className="text-ink-3">→ {s.attachTo}</span> : null}
-            </Pill>
-          ))}
-        </div>
-      )}
-
-      {onAction && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Button
-            type="button"
-            variant="default"
-            size="xs"
-            onClick={() =>
-              onAction(
-                `Add modular R6 character '${block.kitId}' into the active Roblox project with R6 animations and clean AssetIds.`,
-              )
-            }
-          >
-            Add to Game
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            onClick={() =>
-              onAction(
-                `Customize the outfit or color trim for modular R6 character '${block.kitId}' while keeping the canonical R6 rig.`,
-              )
-            }
-          >
-            Customize Outfit
-          </Button>
-        </div>
-      )}
-
-      <dialog
-        ref={dialogRef}
-        {...({ closedby: "any" } as Record<string, unknown>)}
-        aria-labelledby={titleId}
-        onCancel={(e) => {
-          e.preventDefault();
-          closeModal();
-        }}
-        onClick={(e) => {
-          if (e.target === dialogRef.current) closeModal();
-        }}
-        className="m-auto w-[min(88vw,920px)] max-h-[84dvh] overflow-hidden rounded-dialog border border-hairline bg-surface p-0 text-ink shadow-lift backdrop:bg-(--scrim)"
-      >
-        {modalOpen && activeView && (
-          <div className="flex max-h-[84dvh] flex-col">
-            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-hairline px-4 py-2.5">
-              <h2 id={titleId} className="truncate text-sm font-medium text-ink">
-                {block.title} — {activeView.label}
-              </h2>
-              <div className="flex items-center gap-1.5">
-                <Button type="button" variant="outline" size="xs" onClick={closeModal}>
-                  Close
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  onClick={closeModal}
-                  aria-label="Close character preview"
-                >
-                  <X className="size-4" strokeWidth={1.5} />
-                </Button>
-              </div>
-            </div>
-            <div
-              onClick={(e) => {
-                if (e.target === e.currentTarget) closeModal();
-              }}
-              className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-canvas p-4"
-            >
-              <img
-                src={activeView.url}
-                alt={`${block.title} full view`}
-                className="max-h-[68dvh] w-auto max-w-full rounded-md border border-hairline object-contain"
-              />
-            </div>
-          </div>
-        )}
-      </dialog>
-    </div>
-  );
 }
 
 function TuningPanelCard({
@@ -579,9 +333,6 @@ export function GenerativeUiRenderer({
     <div className="flex flex-col gap-2" data-generative-ui>
       {blocks.map((block, idx) => {
         if (block.type === "discord_setup") return <DiscordSetupCard key={`discord-${idx}`} />;
-        if (block.type === "character_showcase") {
-          return <CharacterShowcaseCard key={`${block.kitId}-${idx}`} block={block} onAction={onAction} />;
-        }
         if (block.type === "tuning_panel") {
           return <TuningPanelCard key={`${block.title}-${idx}`} block={block} onAction={onAction} />;
         }
