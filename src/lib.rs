@@ -61,6 +61,7 @@ pub mod studio_embed;
 pub mod studio_plugin;
 pub mod studio_stream;
 pub mod studio_sync;
+pub mod quality_gate;
 pub mod study_check;
 pub mod task_triage;
 pub mod taste;

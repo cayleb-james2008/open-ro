@@ -6620,8 +6620,8 @@ mod v145_tests {
     #[test]
     fn stopping_studio_ends_only_its_own_process_tree() {
         // Another Studio window on the same machine must survive.
-        let mut other = std::process::Command::new("sleep").arg("60").spawn().unwrap();
-        let mut ours = std::process::Command::new("sh").args(["-c", "sleep 60 & sleep 60"]).spawn().unwrap();
+        let mut other = crate::spawn::host("sleep").arg("60").spawn().unwrap();
+        let mut ours = crate::spawn::host("sh").args(["-c", "sleep 60 & sleep 60"]).spawn().unwrap();
         std::thread::sleep(Duration::from_millis(300));
         let tree = process_descendants(ours.id());
         assert!(tree.len() >= 2, "{tree:?}");
