@@ -1015,6 +1015,17 @@ export function App() {
     bump((x) => x + 1);
   }, []);
 
+  // Back from Discord's Authorize page: the address carries the hand-back for the shared helper.
+  useEffect(() => {
+    const blob = new URLSearchParams(window.location.hash.slice(1)).get("discord_link");
+    if (!blob || !activeId) return;
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    void post<{ ok?: boolean; error?: string }>("/api/discord/link", { blob }).then((r) => {
+      const card = "\n\n```openro-ui\n{\"type\":\"discord_setup\"}\n```";
+      addNotice(activeId, r.ok === true ? { text: "Connected to Discord. Building your server now." + card } : { text: (r.error || "Discord did not finish connecting.") + card, bad: true });
+    });
+  }, [activeId, addNotice]);
+
   const begin = (chatId: string, p: Pending) => {
     slotWrite(noticeKey(chatId || "default"), "");
     setInflight((s) => ({ ...s, [chatId || "default"]: p }));

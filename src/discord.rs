@@ -74,6 +74,18 @@ fn snowflake(id: &str) -> R<&str> {
     ok.then_some(id).ok_or_else(|| "that is not a Discord id".to_string())
 }
 
+/// Where this owner's own hub lives: their `discord/hub_url` file (set by their agent once it has deployed one to
+/// their own Vercel account) or `OPENRO_DISCORD_HUB`. No address is built in: with none, setup uses the owner's own bot.
+pub fn hub_url(dir: &Path) -> Option<String> {
+    let v = std::env::var("OPENRO_DISCORD_HUB").ok()
+        .or_else(|| std::fs::read_to_string(dir.join("discord").join("hub_url")).ok())?;
+    let v = v.trim().trim_end_matches('/').to_string();
+    (v.starts_with("https://") || v.starts_with("http://127.0.0.1:")).then_some(v)
+}
+fn base64url(bytes: &[u8]) -> String {
+    base64(bytes).replace('+', "-").replace('/', "_").trim_end_matches('=').to_string()
+}
+
 /// An image file for Discord: png, jpg, gif or webp, up to 8 MB.
 fn read_image(path: &str) -> R<(&'static str, Vec<u8>)> {
     let p = std::path::Path::new(path);
@@ -380,6 +392,8 @@ fn find<'a>(items: &'a Value, id: Option<&String>, by_name: impl Fn(&Value) -> b
 
 pub struct Discord {
     base: String,
+    /// The Open-Ro hub (one shared bot for many servers), when this server is linked through it.
+    hub: Option<String>,
     dir: PathBuf,
     store: SecretStore,
     http: ureq::Agent,
@@ -392,7 +406,32 @@ impl Discord {
             .timeout(Duration::from_secs(30))
             .redirects(0) // never forward the token to another host
             .build();
-        Discord { base: API_BASE.to_string(), dir: data_dir.join("discord"), store, http }
+        let dir = data_dir.join("discord");
+        // Linked through the hub: Discord calls go to it, with the server credential as the token.
+        let hub = hub_url(data_dir).filter(|_| dir.join("hub").try_exists().unwrap_or(false));
+        let base = hub.as_ref().map(|h| format!("{h}/api/v10")).unwrap_or_else(|| API_BASE.to_string());
+        Discord { base, hub, dir, store, http }
+    }
+
+    /// Test seam: a loopback stand-in for the hub.
+    pub fn with_hub(data_dir: &Path, store: SecretStore, hub: &str) -> Self {
+        assert!(hub.starts_with("http://127.0.0.1:"), "mock hub must be loopback");
+        let d = Self::new(data_dir, store);
+        Discord { base: format!("{hub}/api/v10"), hub: Some(hub.to_string()), ..d }
+    }
+
+    /// The owner's agent records the address of the hub it deployed to the owner's own account.
+    pub fn set_hub_url(&self, url: &str) -> R<()> {
+        let u = url.trim().trim_end_matches('/');
+        if !u.starts_with("https://") || u.len() > 200 || u.chars().any(|c| c.is_whitespace() || c.is_control() || "?#@\"'<>".contains(c)) {
+            return Err("The helper service address must be a plain https:// address.".to_string());
+        }
+        std::fs::create_dir_all(&self.dir).and_then(|_| std::fs::write(self.dir.join("hub_url"), u)).map_err(|e| format!("save hub address: {e}"))
+    }
+
+    /// Whether this server is run through the shared bot.
+    pub fn is_hub(&self) -> bool {
+        self.dir.join("hub").try_exists().unwrap_or(false)
     }
 
     /// Test seam: a loopback mock only, so the token cannot be pointed anywhere else.
@@ -437,10 +476,57 @@ impl Discord {
         self.save(&st)
     }
 
+    /// The hub's sign-in address for this app, with a fresh secret only this app knows.
+    fn link_url(&self, port: u16) -> Option<String> {
+        let hub = self.hub.clone().or_else(|| hub_url(self.dir.parent()?))?;
+        let path = self.dir.join("link_verifier");
+        let verifier = match std::fs::read_to_string(&path) {
+            Ok(v) if v.len() >= 32 => v,
+            _ => {
+                let v = crate::studio_plugin::generate_csprng_token();
+                std::fs::create_dir_all(&self.dir).ok()?;
+                std::fs::write(&path, &v).ok()?;
+                v
+            }
+        };
+        use sha2::{Digest, Sha256};
+        let challenge = base64url(&Sha256::digest(verifier.as_bytes()));
+        Some(format!("{hub}/api/link?port={port}&challenge={challenge}"))
+    }
+
+    /// The owner came back from Discord's Authorize page: trade the hub's hand-back for this server's credential.
+    pub fn link(&self, blob: &str) -> R<Value> {
+        let hub = self.hub.clone().or_else(|| hub_url(self.dir.parent()?)).ok_or("No helper service is set up yet.")?;
+        let verifier = std::fs::read_to_string(self.dir.join("link_verifier")).map_err(|_| "Start the Discord setup again from the chat.".to_string())?;
+        let r = self.http.post(&format!("{hub}/api/redeem"))
+            .set("User-Agent", USER_AGENT)
+            .send_json(json!({ "blob": blob.chars().take(2000).collect::<String>(), "verifier": verifier }));
+        let got: Value = match r {
+            Ok(r) => r.into_json().map_err(|e| format!("read hub reply: {e}"))?,
+            Err(ureq::Error::Status(_, _)) => return Err("That link expired. Press the button in the chat again.".to_string()),
+            Err(e) => return Err(self.scrub(&format!("Could not reach the helper service: {e}"))),
+        };
+        let credential = got["credential"].as_str().ok_or("The helper service gave no credential.")?;
+        let guild = snowflake(text(&got["guild"]))?.to_string();
+        self.store.set(DISCORD_BOT_KEY, credential)?;
+        std::fs::create_dir_all(&self.dir).and_then(|_| std::fs::write(self.dir.join("hub"), b"")).map_err(|e| format!("save link: {e}"))?;
+        let _ = std::fs::remove_file(self.dir.join("link_verifier"));
+        {
+            let _s = lock(&STATE);
+            let mut st = self.state()?;
+            if st.guild_id != guild {
+                st = State::default();
+            }
+            st.guild_id = guild;
+            self.save(&st)?;
+        }
+        Ok(json!({ "ok": true }))
+    }
+
     /// The next thing the owner has to do in Discord, or the finished server. Never an error:
     /// what went wrong becomes the state, so a chat card can show it. When the bot is in the
     /// server and the intent is on, this builds the server (adds only), then reports it.
-    pub fn connect(&self) -> Value {
+    pub fn connect(&self, port: u16) -> Value {
         let needs = |step: &str, error: Option<String>, extra: Value| {
             let mut v = json!({ "state": "needs_you", "step": step });
             if let Some(e) = error {
@@ -451,19 +537,25 @@ impl Discord {
             }
             v
         };
+        let first = |error: Option<String>| match self.link_url(port) {
+            Some(open_url) => needs("authorize", error, json!({ "open_url": open_url })),
+            None => needs("token", error.map(|_| TOKEN_REJECTED.to_string()), json!({})),
+        };
         if !self.store.has(DISCORD_BOT_KEY) {
-            return needs("token", None, json!({}));
+            return first(None);
         }
         let found = match self.detect() {
             Ok(v) => v,
-            Err(e) if e.contains("rejected the bot token") => {
+            Err(e) if e.contains("rejected the bot token") || e.contains("Unauthorized") => {
                 let _ = self.store.clear(DISCORD_BOT_KEY);
-                return needs("token", Some(TOKEN_REJECTED.to_string()), json!({}));
+                let _ = std::fs::remove_file(self.dir.join("hub"));
+                return first(Some(String::new()));
             }
             Err(e) => return json!({ "state": "waiting", "note": self.scrub(&e) }),
         };
         let url = |key: &str| found[key].clone();
-        if found["message_content"] != true {
+        // On the shared bot that switch is the hub's, not the owner's.
+        if found["message_content"] != true && !self.is_hub() {
             return needs("intent", None, json!({ "open_url": url("intent_url") }));
         }
         if text(&found["guild_id"]).is_empty() {
@@ -565,7 +657,13 @@ impl Discord {
         if bad {
             return Err("Pick a name of 2 to 32 characters without @ # : ` and not containing discord, everyone or here.".to_string());
         }
-        self.write("alias", "PATCH", "/users/@me", Some(&json!({ "username": name })), Some("owner renamed the helper"))?;
+        // On the shared bot the name is this server's nickname; its own profile is never touched.
+        let (route, body) = if self.is_hub() {
+            (format!("/guilds/{}/members/@me", self.connected()?.guild_id), json!({ "nick": name }))
+        } else {
+            ("/users/@me".to_string(), json!({ "username": name }))
+        };
+        self.write("alias", "PATCH", &route, Some(&body), Some("owner renamed the helper"))?;
         let _s = lock(&STATE);
         let mut st = self.state()?;
         st.alias = name.to_string();
@@ -582,6 +680,7 @@ impl Discord {
         let (route, field) = match target {
             "server" => (format!("/guilds/{}", self.connected()?.guild_id), "icon"),
             "banner" => (format!("/guilds/{}", self.connected()?.guild_id), "banner"),
+            "bot" if self.is_hub() => (format!("/guilds/{}/members/@me", self.connected()?.guild_id), "avatar"),
             "bot" => ("/users/@me".to_string(), "avatar"),
             _ => return Err("target is server, banner or bot".to_string()),
         };

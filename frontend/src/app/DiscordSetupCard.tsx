@@ -8,7 +8,7 @@ import { call } from "./ship/api";
 
 type Connect = {
   state?: "needs_you" | "waiting" | "connected" | "error";
-  step?: "token" | "intent" | "server";
+  step?: "authorize" | "token" | "intent" | "server";
   error?: string;
   note?: string;
   open_url?: string | null;
@@ -20,6 +20,11 @@ type Connect = {
 const link = "inline-flex w-fit items-center gap-1.5 rounded-md bg-ink px-3 py-2 text-sm font-medium text-board transition active:scale-[0.97] max-md:min-h-11";
 
 const STEPS = {
+  authorize: {
+    title: "Add the Open-Ro helper to your server",
+    body: "Press the button. Discord asks which server (no server yet? make one first: the + under your server list, then Create My Own) and shows an Authorize button. Press it, and I take it from there.",
+    open: "Add to my Discord server",
+  },
   token: {
     title: "Make your bot",
     body: "In the page that opens, press New Application, give it a name, then open Bot in the left list and press Reset Token. Press Copy and paste it below. It never leaves this computer.",
