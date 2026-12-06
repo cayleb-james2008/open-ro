@@ -223,7 +223,7 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
         <label htmlFor="growth-pass" className="text-sm font-medium text-ink">Owner passphrase</label>
         <p id="growth-pass-hint" className="text-xs text-ink-2">
           {st.passphrase_set
-            ? "Needed to save the token or server, apply setup, resume changes, turn member reading on or ask the helper. Pausing never needs it."
+            ? "Needed to save the token or server, see or apply setup, resume changes, turn member reading on or ask the helper. Pausing never needs it."
             : "Not set yet. Set it once from a terminal with openro-rs --set-ads-passphrase. Until then, Discord can be paused but not connected or resumed."}
         </p>
         <Input id="growth-pass" type="password" autoComplete="off" spellCheck={false} aria-describedby="growth-pass-hint" value={pass} onChange={(e) => setPass(e.target.value)} className="max-md:h-11 sm:max-w-sm" />
@@ -282,8 +282,8 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
         <h4 className="text-sm font-medium text-ink">Server setup</h4>
         <p className={sub}>Channels, roles and rules for the game's community. Applying only adds what is missing; it never deletes.</p>
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" disabled={!configured} loading={busy === "preview"} className="max-md:min-h-11" onClick={() => void run("preview", async () => {
-            const r = await call<{ steps: Step[] }>("/api/discord/preview", {}, { timeoutMs: 60000 });
+          <Button variant="outline" size="sm" disabled={!configured} loading={busy === "preview"} className="max-md:min-h-11" onClick={() => !needPass() && void run("preview", async () => {
+            const r = await call<{ steps: Step[] }>("/api/discord/preview", withPass({}), { timeoutMs: 60000 });
             if (r.ok) setSteps(r.steps ?? []);
             return r;
           })}>See changes</Button>

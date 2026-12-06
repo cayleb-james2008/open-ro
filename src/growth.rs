@@ -285,7 +285,13 @@ fn discord_route(shared: &Arc<Shared>, data_dir: &Path, method: &str, p: &str, f
                 None => Reply::bad("Save the application id and server id first."),
             }
         }
-        ("POST", "/preview") => ok_or_bad(d.preview(&discord::blueprint()).map(|s| json!({ "steps": s }))),
+        // Preview reads the server with the bot token, so it wants the passphrase too.
+        ("POST", "/preview") => {
+            if let Err(r) = owner_passphrase(data_dir, &b()) {
+                return r;
+            }
+            ok_or_bad(d.preview(&discord::blueprint()).map(|s| json!({ "steps": s })))
+        }
         ("POST", "/apply") => {
             if let Err(r) = owner_passphrase(data_dir, &b()) {
                 return r;
