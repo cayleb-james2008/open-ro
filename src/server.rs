@@ -45,6 +45,9 @@ pub struct Chat {
     pub title: String,
     pub lines: Vec<String>,
     pub swarm_run_id: Option<String>,
+    pub pinned: bool,
+    pub archived: bool,
+    pub unread: bool,
 }
 
 static CHAT_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -65,6 +68,9 @@ fn default_chat() -> Chat {
         title: "New chat".to_string(),
         lines: Vec::new(),
         swarm_run_id: None,
+        pinned: false,
+        archived: false,
+        unread: false,
     }
 }
 
@@ -365,6 +371,9 @@ impl Shared {
                 if let Some(run_id) = &c.swarm_run_id {
                     obj["swarm_run_id"] = json!(run_id);
                 }
+                obj["pinned"] = json!(c.pinned);
+                obj["archived"] = json!(c.archived);
+                obj["unread"] = json!(c.unread);
                 obj
             }).collect::<Vec<_>>(),
             "active": *active,
@@ -427,6 +436,43 @@ impl Shared {
         chat
     }
 
+    /// Row-menu actions: pin, unpin, archive, unarchive, read, unread, rename, delete.
+    /// Deleting the active chat moves to the next chat, or a fresh one if none is left.
+    pub fn update_chat(&self, id: &str, action: &str, title: &str) -> Result<(), &'static str> {
+        {
+            let mut chats = self.chats.lock().unwrap();
+            let pos = chats.iter().position(|c| c.id == id).ok_or("chat not found")?;
+            match action {
+                "pin" | "unpin" => chats[pos].pinned = action == "pin",
+                "archive" | "unarchive" => chats[pos].archived = action == "archive",
+                "read" | "unread" => chats[pos].unread = action == "unread",
+                "rename" => {
+                    let t: String = title.split_whitespace().collect::<Vec<_>>().join(" ");
+                    if t.is_empty() {
+                        return Err("title is empty");
+                    }
+                    chats[pos].title = t.chars().take(80).collect();
+                }
+                "delete" => {
+                    chats.remove(pos);
+                    let mut active = self.active_chat.lock().unwrap();
+                    if *active == id {
+                        if chats.is_empty() {
+                            let fresh = default_chat();
+                            *active = fresh.id.clone();
+                            chats.push(fresh);
+                        } else {
+                            *active = chats[pos.min(chats.len() - 1)].id.clone();
+                        }
+                    }
+                }
+                _ => return Err("unknown action"),
+            }
+        }
+        self.save();
+        Ok(())
+    }
+
     pub fn select_chat(&self, id: &str) -> bool {
         let exists = self.chats.lock().unwrap().iter().any(|c| c.id == id);
         if exists {
@@ -444,6 +490,9 @@ impl Shared {
                 "id": c.id,
                 "title": c.title,
                 "swarm_run_id": c.swarm_run_id,
+                "pinned": c.pinned,
+                "archived": c.archived,
+                "unread": c.unread,
             })).collect::<Vec<_>>(),
             "active": *active,
         })
@@ -709,7 +758,8 @@ fn load_chats(dir: &std::path::Path, recovered: &mut Vec<String>) -> Option<(Vec
                 None | Some(Value::Null) => None,
                 Some(v) => Some(v.as_str()?.to_string()),
             };
-            chats.push(Chat { id, title, lines, swarm_run_id });
+            let flag = |k: &str| item.get(k).and_then(Value::as_bool).unwrap_or(false);
+            chats.push(Chat { id, title, lines, swarm_run_id, pinned: flag("pinned"), archived: flag("archived"), unread: flag("unread") });
         }
         Some(chats)
     })();
@@ -4176,6 +4226,15 @@ fn handle(
                 respond_json(&mut stream, "200 OK", &json!({ "ok": true }));
             } else {
                 respond_err(&mut stream, "404 Not Found", "chat not found");
+            }
+        }
+        ("POST", "/api/chats/update") => {
+            let body: Value = serde_json::from_slice(&req.body).unwrap_or(json!({}));
+            let field = |k: &str| body.get(k).and_then(|v| v.as_str()).unwrap_or("");
+            match shared.update_chat(field("id"), field("action"), field("title")) {
+                Ok(()) => respond_json(&mut stream, "200 OK", &json!({ "ok": true })),
+                Err("chat not found") => respond_err(&mut stream, "404 Not Found", "chat not found"),
+                Err(e) => respond_err(&mut stream, "400 Bad Request", e),
             }
         }
         ("GET", "/api/place-tree") => {

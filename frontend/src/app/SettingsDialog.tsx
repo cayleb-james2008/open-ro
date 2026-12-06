@@ -19,6 +19,14 @@ import { StudioContextAndRecoveryPanel } from "./AdaptersPanel";
 import { post, read, type AntigravityIssue, type AntigravityModel, type ConfigSnap, type WorkspaceMode } from "./data";
 import { OpenCloudSettings } from "./ship/OpenCloudSettings";
 
+const SETTINGS_CATS = [
+  { id: "general", label: "General", icon: SlidersHorizontal },
+  { id: "model", label: "Model", icon: Cpu },
+  { id: "studio", label: "Roblox Studio", icon: Server },
+  { id: "create", label: "Art & 3D", icon: Box },
+] as const;
+type SettingsCat = (typeof SETTINGS_CATS)[number]["id"];
+
 export function SettingsDialog({
   theme,
   onThemeChange,
@@ -64,6 +72,7 @@ export function SettingsDialog({
   activeProjectId?: string | null;
   children?: ReactNode;
 }) {
+  const [cat, setCat] = useState<SettingsCat>("general");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [refreshingModels, setRefreshingModels] = useState(false);
@@ -376,15 +385,15 @@ export function SettingsDialog({
       )}
 
       <MorphingDialogContainer>
-        <MorphingDialogContent className="relative mx-3 flex max-h-[88dvh] w-full max-w-[540px] flex-col rounded-dialog border border-hairline bg-surface text-ink shadow-lift">
+        <MorphingDialogContent className="relative mx-3 flex h-[min(700px,88dvh)] w-full max-w-[880px] flex-col rounded-dialog border border-hairline bg-surface text-ink shadow-lift">
           <div data-settings-dialog className="flex min-h-0 flex-1 flex-col">
             <div className="flex items-start justify-between gap-3 border-b border-hairline px-5 py-4">
               <div className="min-w-0">
                 <MorphingDialogTitle className="text-title font-medium text-ink">
-                  Model, Studio &amp; Appearance
+                  Settings
                 </MorphingDialogTitle>
-                <MorphingDialogDescription className="mt-0.5 text-sm text-ink-2">
-                  Switch Light/Dark appearance, configure a local or remote LLM, and choose your Roblox Studio backend live.
+                <MorphingDialogDescription className="sr-only">
+                  Appearance, model, Roblox Studio and creation tools.
                 </MorphingDialogDescription>
               </div>
               <MorphingDialogClose
@@ -395,12 +404,28 @@ export function SettingsDialog({
               </MorphingDialogClose>
             </div>
 
-            <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 py-4">
+            <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+              <nav aria-label="Settings categories" className="flex flex-none gap-1 overflow-x-auto border-b border-hairline p-2 md:w-56 md:flex-col md:overflow-visible md:border-b-0 md:border-r md:p-3">
+                {SETTINGS_CATS.map(({ id, label, icon: Icon }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-current={cat === id ? "page" : undefined}
+                    onClick={() => setCat(id)}
+                    className="flex min-h-11 flex-none items-center gap-2.5 whitespace-nowrap rounded-lg px-3 text-left text-[15px] text-ink-2 outline-none hover:bg-board hover:text-ink focus-visible:ring-2 focus-visible:ring-focus aria-[current=page]:bg-board aria-[current=page]:font-medium aria-[current=page]:text-ink md:min-h-9"
+                  >
+                    <Icon className="size-[18px] text-icon" strokeWidth={1.75} aria-hidden />
+                    {label}
+                  </button>
+                ))}
+              </nav>
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-5 overflow-y-auto px-5 py-4">
+              {cat === "general" && (<>
               {/* 1. Appearance (Light / Dark + Surface Style inside Settings per #67) */}
               <section aria-label="Appearance settings" className="flex flex-col gap-3 rounded-card border border-hairline bg-board/50 p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <h3 className="text-sm font-medium text-ink">Appearance</h3>
+                    <h3 className="text-base font-medium text-ink">Appearance</h3>
                     <p className="text-xs text-ink-2">Saved to this browser for Light and Dark modes.</p>
                   </div>
                   <SegmentedControl aria-label="Appearance" size="sm">
@@ -428,7 +453,7 @@ export function SettingsDialog({
                 {onSurfaceChange && (
                   <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-3">
                     <div className="min-w-0">
-                      <h4 className="text-sm font-medium text-ink">Surface style</h4>
+                      <h4 className="text-base font-medium text-ink">Surface style</h4>
                       <p className="text-xs text-ink-2">Liquid Glass adds optical edge refraction on panels and buttons.</p>
                     </div>
                     <SegmentedControl aria-label="Surface style" size="sm">
@@ -459,6 +484,7 @@ export function SettingsDialog({
 
               {children}
 
+              </>)}
               {loadErr && (
                 <div role="alert" className="rounded-card border border-hairline bg-pill-pro-bg px-3.5 py-2.5 text-sm text-pill-pro-fg">
                   {loadErr}
@@ -467,13 +493,13 @@ export function SettingsDialog({
 
               {loading && !cfg ? (
                 <p className="text-sm text-ink-2">Checking local gateways and Studio backend…</p>
-              ) : cfg?.web_engine ? (
+              ) : cfg?.web_engine ? (cat !== "model" ? null :
                 /* Standalone Browser Engine Settings */
                 <section aria-label="Web Studio engine" className="flex flex-col gap-3 rounded-card border border-hairline bg-board/50 p-3.5">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <Globe className="size-4 text-icon" strokeWidth={1.5} aria-hidden />
-                      <h3 className="text-sm font-medium text-ink">Execution Engine</h3>
+                      <h3 className="text-base font-medium text-ink">Execution Engine</h3>
                     </div>
                     <Pill className="bg-tag-mint-bg px-2 py-0.5 text-xs text-tag-mint-fg">IndexedDB persisted</Pill>
                   </div>
@@ -554,12 +580,13 @@ export function SettingsDialog({
                 </section>
               ) : (
                 <>
-                  {/* 2. Model Provider (Real openro-rs server) */}
+                  {cat === "model" && (
+                  <>
                   <section aria-label="Model provider" className="flex flex-col gap-3 rounded-card border border-hairline bg-board/50 p-3.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <Cpu className="size-4 text-icon" strokeWidth={1.5} aria-hidden />
-                        <h3 className="text-sm font-medium text-ink">Model Provider</h3>
+                        <h3 className="text-base font-medium text-ink">Model Provider</h3>
                       </div>
                       <Button
                         variant="ghost"
@@ -747,12 +774,14 @@ export function SettingsDialog({
                     )}
                   </section>
 
-                  {/* 3. Studio & Local Place Backend */}
+                  </>)}
+                  {cat === "studio" && (
+                  <>
                   <section aria-label="Studio workspace backend" className="flex flex-col gap-3 rounded-card border border-hairline bg-board/50 p-3.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <Server className="size-4 text-icon" strokeWidth={1.5} aria-hidden />
-                        <h3 className="text-sm font-medium text-ink">Roblox Studio &amp; Place Backend</h3>
+                        <h3 className="text-base font-medium text-ink">Roblox Studio &amp; Place Backend</h3>
                       </div>
                       <Pill className="bg-tag-sky-bg px-2 py-0.5 text-xs text-tag-sky-fg">
                         {cfg?.active_backend === "studio_mcp"
@@ -821,22 +850,23 @@ export function SettingsDialog({
                       </Button>
                     </div>
                   </section>
+                  </>)}
                 </>
               )}
 
               {/* Roblox Open Cloud: write-only key, always masked */}
-              {!cfg?.web_engine && <OpenCloudSettings onChanged={onOpenCloudChanged} />}
+              {cat === "studio" && !cfg?.web_engine && <OpenCloudSettings onChanged={onOpenCloudChanged} />}
 
               {/* Read-only Project Context Snapshot & Tool Recovery Health */}
-              <StudioContextAndRecoveryPanel projectId={activeProjectId} />
+              {cat === "studio" && <StudioContextAndRecoveryPanel projectId={activeProjectId} />}
 
               {/* 3D Model Generation (Tripo Subscription Default + Free Blender MCP) */}
-              {cfg && !cfg.web_engine && (
+              {cat === "create" && cfg && !cfg.web_engine && (
                 <section aria-label="3D model generation" data-settings-tripo className="flex flex-col gap-3 rounded-card border border-hairline bg-board/50 p-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <Box className="size-4 text-icon" strokeWidth={1.5} aria-hidden />
-                      <h3 className="text-sm font-medium text-ink">3D Model Generation</h3>
+                      <h3 className="text-base font-medium text-ink">3D Model Generation</h3>
                     </div>
                     <Pill className="bg-tag-research-bg px-2 py-0.5 text-xs text-tag-research-fg">
                       {model3dProvider === "tripo_studio"
@@ -986,12 +1016,12 @@ export function SettingsDialog({
               )}
 
               {/* Embedded Shared Headless Camoufox Browser (Login Once Across All Sessions) */}
-              {cfg && !cfg.web_engine && (
+              {cat === "create" && cfg && !cfg.web_engine && (
                 <section aria-label="Shared Camoufox browser" data-settings-camoufox className="flex flex-col gap-3 rounded-card border border-hairline bg-board/50 p-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <ShieldCheck className="size-4 text-icon" strokeWidth={1.5} aria-hidden />
-                      <h3 className="text-sm font-medium text-ink">Shared Browser (Camoufox · Login Once)</h3>
+                      <h3 className="text-base font-medium text-ink">Shared Browser (Camoufox · Login Once)</h3>
                     </div>
                     <Pill className={browserStatus?.login_window_open ? "bg-pill-warn-bg px-2 py-0.5 text-xs text-pill-warn-fg" : browserStatus?.camoufox_installed || cfg.camoufox_available ? "bg-tag-mint-bg px-2 py-0.5 text-xs text-tag-mint-fg" : "bg-surface px-2 py-0.5 text-xs text-ink-2"}>
                       {browserStatus?.login_window_open
@@ -1071,12 +1101,12 @@ export function SettingsDialog({
               )}
 
               {/* Game Asset & Texture Image Generation (Gemini Nano Banana / OpenAI Images) */}
-              {cfg && (
+              {cat === "create" && cfg && (
                 <section aria-label="Game asset image generation" className="flex flex-col gap-3 rounded-card border border-hairline bg-board/50 p-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <ImageIcon className="size-4 text-icon" strokeWidth={1.5} aria-hidden />
-                      <h3 className="text-sm font-medium text-ink">Game Asset &amp; Texture Generation</h3>
+                      <h3 className="text-base font-medium text-ink">Game Asset &amp; Texture Generation</h3>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
                       {cfg.secrets_dir_shared && (
@@ -1182,9 +1212,9 @@ export function SettingsDialog({
                 </section>
               )}
 
-              {(onOpenSnapshots || onOpenPluginSetup || onOpenWizard || canCheckUpdate) && (
+              {cat === "general" && (onOpenSnapshots || onOpenPluginSetup || onOpenWizard || canCheckUpdate) && (
                 <section aria-label="Workspace tools" className="flex flex-col gap-2.5 rounded-card border border-hairline bg-board/50 p-3.5">
-                  <span className="text-sm font-medium text-ink">Workspace &amp; Tools</span>
+                  <span className="text-base font-medium text-ink">Workspace &amp; Tools</span>
                   <div className="flex flex-wrap gap-2">
                     {onOpenSnapshots && (
                       <Button variant="outline" size="sm" onClick={() => { onOpenChange(false); onOpenSnapshots(); }} className="bg-surface max-md:min-h-11">
@@ -1209,6 +1239,7 @@ export function SettingsDialog({
                   </div>
                 </section>
               )}
+            </div>
             </div>
 
             <div className="flex flex-wrap items-center justify-end gap-2 border-t border-hairline px-5 py-3.5">
