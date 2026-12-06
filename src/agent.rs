@@ -176,6 +176,27 @@ pub fn is_official_studio_tool(name: &str) -> bool {
 
 /// The system prompt, generated from the skill registry so the model is
 /// told exactly the game systems and RoPilot Studio tools that exist.
+/// Every step re-sends the whole conversation, so long builds got slower and
+/// dearer with each step. Shorten big tool results once they are more than
+/// `KEEP_RECENT` messages old; the game files themselves stay readable.
+fn trim_old_results(messages: &mut [Value]) {
+    const KEEP_RECENT: usize = 8;
+    const BIG: usize = 3_000;
+    const KEEP: usize = 1_200;
+    let end = messages.len().saturating_sub(KEEP_RECENT);
+    for m in messages.iter_mut().take(end).skip(2) {
+        if m["role"] != "user" {
+            continue;
+        }
+        let Some(text) = m["content"].as_str() else { continue };
+        if text.len() <= BIG || !["tool_result:", "batch_results:", "skill_result:"].iter().any(|p| text.starts_with(p)) {
+            continue;
+        }
+        let head: String = text.chars().take(KEEP).collect();
+        m["content"] = json!(format!("{head}\n[older result shortened to save time; read the file again if you need the rest]"));
+    }
+}
+
 pub fn system_prompt() -> String {
     let mut skill_lines = String::new();
     for def in skills::registry() {
@@ -2949,6 +2970,7 @@ impl Agent {
                     &skills_used,
                 ));
             }
+            trim_old_results(&mut messages);
             let content = match self.model.chat_retrying(&messages) {
                 Ok(c) => c,
                 Err(e) => return Err(fail(e, &thread, &transcript, &skills_used)),
@@ -8659,5 +8681,25 @@ pub mod runs {
             }
         }
         Ok(phases)
+    }
+}
+
+#[cfg(test)]
+mod trim_tests {
+    use super::*;
+
+    #[test]
+    fn old_big_results_shrink_and_recent_or_other_messages_stay() {
+        let big = format!("tool_result: {}", "x".repeat(10_000));
+        let mut m = vec![json!({"role":"system","content":"s"}), json!({"role":"user","content":"ctx"})];
+        m.push(json!({"role":"user","content":big.clone()}));
+        m.push(json!({"role":"assistant","content":"y".repeat(10_000)}));
+        for _ in 0..8 {
+            m.push(json!({"role":"user","content":big.clone()}));
+        }
+        trim_old_results(&mut m);
+        assert!(m[2]["content"].as_str().unwrap().len() < 1_500);
+        assert_eq!(m[3]["content"].as_str().unwrap().len(), 10_000);
+        assert_eq!(m[10]["content"].as_str().unwrap().len(), big.len());
     }
 }
