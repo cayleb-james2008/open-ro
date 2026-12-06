@@ -23,7 +23,7 @@ fn parent_env() -> BTreeMap<String, String> {
     BTreeMap::from([
         ("DISPLAY".to_string(), ":0".to_string()),
         ("WAYLAND_DISPLAY".to_string(), "wayland-1".to_string()),
-        ("HOME".to_string(), "/home/cayleb".to_string()),
+        ("HOME".to_string(), "/home/openro-test".to_string()),
         ("PATH".to_string(), "/usr/bin".to_string()),
         ("XDG_RUNTIME_DIR".to_string(), "/run/user/1000".to_string()),
         ("DBUS_SESSION_BUS_ADDRESS".to_string(), DBUS.to_string()),
@@ -296,7 +296,7 @@ fn live_private_cage_grim_and_exact_pid_teardown() {
     let socket = format!("{SOBER_WAYLAND_PREFIX}{pid}");
     let base = PathBuf::from(
         std::env::var("CARGO_TARGET_DIR")
-            .unwrap_or_else(|_| "/home/cayleb/Work/scratch/cargo-target-openro-1440".to_string()),
+            .unwrap_or_else(|_| openro_rs::config::scratch_root().display().to_string()),
     );
     let runtime_dir = private_wayland_runtime_dir(&base, &socket).unwrap();
     let _ = std::fs::remove_dir_all(&runtime_dir);

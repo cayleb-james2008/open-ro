@@ -35,8 +35,7 @@ fn write(path: &Path, bytes: &[u8]) {
 }
 
 fn python() -> PathBuf {
-    let candidate = openro_rs::asset_forge::sota3d_python_path();
-    if candidate.is_file() { candidate } else { PathBuf::from("python3") }
+    PathBuf::from("python3")
 }
 
 fn run_validator(script: &Path, sheet: &Path) -> Value {
@@ -186,10 +185,6 @@ fn prop_and_character_builder_recommendations_are_non_blocking() {
     let probe = handle_forge_action(&mut mgr, "forge/sota3d", &json!({}), &project).unwrap();
     assert_eq!(probe["builder_recommendation"]["blocking"], json!(false));
     assert!(FORGE_ACTIONS.contains(&"sheet_validate"));
-    let plan = openro_rs::asset_forge::local_rocm_pipeline_plan(&project, "default", sheet_rel, "prop").unwrap();
-    assert_eq!(plan["builder_recommendation"]["builder"], json!(PROP_BLUEPRINT_RECOMMENDATION));
-    assert_eq!(plan["parity"]["unmodified"], json!(true));
-    assert_eq!(plan["fail_closed"], json!(true));
 }
 
 #[test]

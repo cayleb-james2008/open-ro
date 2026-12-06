@@ -267,6 +267,14 @@ export type ConfigSnap = {
   local_server_url?: string;
   image_provider?: "chatgpt" | "auto" | "gemini" | "openai";
   image_model?: string;
+  model3d_provider?: "tripo_studio" | "tripo_api" | "blender_mcp";
+  tripo_model?: string;
+  tripo_canvas_url?: string;
+  has_tripo_api_key?: boolean;
+  tripo_api_key_masked?: string | null;
+  camoufox_available?: boolean;
+  camoufox_profile_dir?: string | null;
+  blender_mcp_available?: boolean;
   secrets_dir_shared?: boolean;
   auto_install_plugin?: boolean;
   has_opencloud_key?: boolean;
@@ -1358,31 +1366,35 @@ export const DEFAULT_LIBRARY_PACKS: LibraryPack[] = [
     id: "image-gen-studio",
     name: "Image Generation Studio",
     category: "Media Gen",
-    description: "Generate gamepass icons, UI badges, decals, and 100% original anime-style character portraits using Google Nano Banana (Gemini Image) or OpenAI Image API. Includes the Original Anime-Style Character Design Knowledge Point when installed.",
+    description: "Generate gamepass icons, UI badges, decals, and anime-style character portraits using Google Nano Banana (Gemini Image) or OpenAI Image API. Includes the Anime-Style Character Design Knowledge Point when installed.",
     default_installed: false,
     installed: false,
     configured: false,
     version: "0.9.0",
     tools: ["generate_game_art", "upload_game_asset", "art_knowledge_guide"],
-    capabilities: ["Google Gemini Nano Banana", "OpenAI gpt-image-1", "Original Anime-Style Character Design Guide", "PNG/WebP Asset Manifest"],
+    capabilities: ["Google Gemini Nano Banana", "OpenAI gpt-image-1", "Anime-Style Character Design Guide", "PNG/WebP Asset Manifest"],
     env_vars: ["GEMINI_API_KEY", "OPENAI_API_KEY"],
     provider: "gemini",
-    skill_summary: "Unlocks on-demand texture, icon, decal, and 100% original anime-style character generation (original silhouettes, costumes, lore, and names) plus automatic Roblox asset-manifest binding.",
+    skill_summary: "Unlocks on-demand texture, icon, decal, and anime-style character generation plus automatic Roblox asset-manifest binding.",
   },
   {
     id: "model-3d-gen",
     name: "3D Model & Mesh Studio",
     category: "3D & UV",
-    description: "Text-to-3D hero prop generation via Tripo / Meshy APIs with automatic headless Blender procedural fallback when offline.",
+    description: "Tripo Subscription (Default via shared headless Camoufox or Tripo OpenAPI v3) & Free Blender MCP (Roblox Stylized + canonical R6 3D/image references).",
     default_installed: false,
     installed: false,
     configured: false,
-    version: "0.9.0",
-    tools: ["generate_3d_prop", "blender_generate_mesh"],
-    capabilities: ["Procedural Blender Fallback", "Tripo / Meshy API Ready", "Roblox MeshPart Scale Check"],
-    env_vars: ["TRIPO_API_KEY", "MESHY_API_KEY"],
-    provider: "blender-procedural",
-    skill_summary: "Produces optimized .obj/.glb hero props for Roblox MeshParts with guaranteed offline procedural generation.",
+    version: "2.2.0",
+    tools: ["generate_3d_prop", "blender_mcp", "export_roblox_mesh"],
+    capabilities: [
+      "Tripo Studio Shared Browser (Default)",
+      "Tripo OpenAPI v3 (v3.1 / P2)",
+      "Free Blender MCP · Roblox Stylized + R6 Refs",
+    ],
+    env_vars: ["TRIPO_API_KEY"],
+    provider: "tripo-studio",
+    skill_summary: "Generates stylized Roblox-ready .mesh v2.00 + PBR assets via Tripo Studio/OpenAPI or free Blender MCP with canonical R6 references.",
   },
   {
     id: "video-gen-studio",

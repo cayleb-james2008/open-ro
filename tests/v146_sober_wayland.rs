@@ -25,7 +25,7 @@ fn parent_env() -> BTreeMap<String, String> {
     BTreeMap::from([
         ("DISPLAY".to_string(), ":0".to_string()),
         ("WAYLAND_DISPLAY".to_string(), HOST_SOCKET.to_string()),
-        ("HOME".to_string(), "/home/cayleb".to_string()),
+        ("HOME".to_string(), "/home/openro-test".to_string()),
         ("PATH".to_string(), "/usr/bin".to_string()),
         ("XDG_RUNTIME_DIR".to_string(), "/run/user/1000".to_string()),
         ("DBUS_SESSION_BUS_ADDRESS".to_string(), DBUS.to_string()),
@@ -234,7 +234,8 @@ fn planted_bug_accepting_host_socket_and_blank_frame_is_rejected_by_real_guards(
     fn planted_accept_any_socket(_socket: &str) -> bool { true }
     fn planted_accept_any_png(bytes: &[u8]) -> bool { png_size(bytes).is_some() }
 
-    let out = PathBuf::from("/home/cayleb/Work/scratch/openro-v146-planted.png");
+    let out = openro_rs::config::scratch_root()
+        .join(format!("openro-v146-planted-{}.png", std::process::id()));
     assert!(planted_accept_any_socket(HOST_SOCKET), "planted bug accepts the host socket");
     assert!(!valid_private_socket(HOST_SOCKET));
     assert!(private_wayland_runtime_dir(Path::new("/run/user/1000"), HOST_SOCKET).is_err());

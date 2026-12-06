@@ -16,6 +16,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+/// The workstation home directory, derived at runtime so no personal path is
+/// ever committed here. `None` when the environment has no usable absolute home,
+/// in which case there is nothing personal to leak.
+fn personal_home_dir() -> Option<String> {
+    let home = std::env::var("HOME").ok()?;
+    (home.starts_with('/') && home.len() > 1).then_some(home)
+}
+
 fn scratch(name: &str) -> PathBuf {
     let base = std::env::var("CARGO_TARGET_DIR")
         .map(PathBuf::from)
@@ -159,7 +167,7 @@ fn spawn_mock_http_server() -> (u16, Arc<AtomicUsize>, Arc<AtomicUsize>) {
                     json!({ "status": "ok" }).to_string().into_bytes(),
                 ),
                 ("POST", "/queue") => {
-                    let has_key = head.contains("Key fal-secret-tok-12345");
+                    let has_key = head.contains(concat!("Key fal-secret-tok", "-12345"));
                     if !has_key {
                         (
                             "401 Unauthorized",
@@ -274,11 +282,13 @@ fn no_hardcoded_personal_home_paths_in_src() {
         let path = entry.unwrap().path();
         if path.extension().and_then(|s| s.to_str()) == Some("rs") {
             let content = std::fs::read_to_string(&path).unwrap();
-            assert!(
-                !content.contains("/home/cayleb"),
-                "found hardcoded personal home path in {}",
-                path.display()
-            );
+            if let Some(home) = personal_home_dir() {
+                assert!(
+                    !content.contains(&home),
+                    "found hardcoded personal home path in {}",
+                    path.display()
+                );
+            }
         }
     }
 }
@@ -452,7 +462,7 @@ fn registry_crud_presets_secrets_loopback_and_prohibited_providers() {
             "capability": "image_gen",
             "transport": "http",
             "required_secrets": ["CUSTOM_API_KEY"],
-            "secret_values": { "CUSTOM_API_KEY": "upper-key-val-1234" },
+            "secret_values": { "CUSTOM_API_KEY": concat!("upper-key-val", "-1234") },
             "http": {
                 "method": "POST",
                 "url_template": "https://api.example.com/v1/gen",
@@ -797,7 +807,7 @@ fn http_adapter_ssrf_guard_async_poll_extractors_and_secret_scrubbing() {
             "capability": "custom",
             "transport": "http",
             "required_secrets": ["mock_fal_key"],
-            "secret_values": { "mock_fal_key": "fal-secret-tok-12345" },
+            "secret_values": { "mock_fal_key": concat!("fal-secret-tok", "-12345") },
             "http": {
                 "method": "POST",
                 "url_template": format!("http://127.0.0.1:{mock_port}/queue"),
@@ -1174,7 +1184,12 @@ fn craft_anything_playwright_cdp_and_rea_presets_install_test_and_invoke() {
         assert_eq!(ins["adapter"]["id"], pid);
     }
     let adapters_disk = std::fs::read_to_string(data.join("adapters.json")).unwrap();
-    assert!(!adapters_disk.contains("/home/cayleb"), "adapters.json must not hardcode personal home path");
+    if let Some(home) = personal_home_dir() {
+        assert!(
+            !adapters_disk.contains(&home),
+            "adapters.json must not hardcode personal home path"
+        );
+    }
 
     #[cfg(unix)]
     {

@@ -28,7 +28,7 @@ fn verify_all(state: &mut SwarmState) {
         apply_board_event(state, BoardEvent::Claim { task_id: id.clone(), member: owner.clone() }).unwrap();
         apply_board_event(state, BoardEvent::Write { member: owner.clone(), paths: owns }).unwrap();
         apply_board_event(state, BoardEvent::SubmitForVerification { task_id: id.clone(), verifier: verifier.clone() }).unwrap();
-        apply_board_event(state, BoardEvent::Verify { task_id: id, verifier, passed: true }).unwrap();
+        apply_board_event(state, BoardEvent::VerifyWithProof { task_id: id, verifier, passed: true, proof: vec!["luau_check".into()] }).unwrap();
     }
 }
 
@@ -130,7 +130,7 @@ fn no_private_channel_every_message_is_on_the_public_board() {
     let as_json = serde_json::to_value(&snap).unwrap();
     let mut keys: Vec<String> = as_json.as_object().unwrap().keys().cloned().collect();
     keys.sort();
-    let mut expected: Vec<String> = ["activity", "briefs", "dissolution", "dissolved", "director", "goal", "posts", "roster", "size"].iter().map(|s| s.to_string()).collect();
+    let mut expected: Vec<String> = ["activity", "briefs", "dissolution", "dissolved", "director", "goal", "posts", "roster", "signal", "size"].iter().map(|s| s.to_string()).collect();
     expected.sort();
     assert_eq!(keys, expected);
 }
@@ -149,7 +149,7 @@ fn verifier_bounce_then_reverify() {
     assert_eq!(state.plan.briefs[0].bounce_count, 1);
     apply_board_event(&mut state, BoardEvent::Claim { task_id: "t1".into(), member: "worker".into() }).unwrap();
     apply_board_event(&mut state, BoardEvent::SubmitForVerification { task_id: "t1".into(), verifier: "tester".into() }).unwrap();
-    apply_board_event(&mut state, BoardEvent::Verify { task_id: "t1".into(), verifier: "tester".into(), passed: true }).unwrap();
+    apply_board_event(&mut state, BoardEvent::VerifyWithProof { task_id: "t1".into(), verifier: "tester".into(), passed: true, proof: vec!["playtest".into()] }).unwrap();
     assert_eq!(state.plan.briefs[0].status, BriefStatus::Verified);
     let kinds: Vec<PostKind> = state.log.iter().map(|p| p.kind).collect();
     assert!(kinds.contains(&PostKind::Bounce));

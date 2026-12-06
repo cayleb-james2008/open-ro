@@ -826,7 +826,7 @@ fn agent_and_teamwork_project_scene_tools_mutate_and_read() {
             if !body.contains("tool_result (project_scene_get)") {
                 json!({ "tool": "project_scene_get", "args": {} })
             } else {
-                json!({ "tool": "verify_task", "args": { "task_id": "t1", "passed": true, "notes": "HubStage verified" } })
+                json!({ "tool": "verify_task", "args": { "task_id": "t1", "passed": true, "notes": "HubStage verified", "proof": ["observed the task output"] } })
             }
         } else if !body.contains("tool_result (project_scene_mutate)") {
             json!({

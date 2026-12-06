@@ -4,7 +4,7 @@ Scope: an honest map of what the code in this branch actually does. Names below 
 real files/functions/routes observed on disk. External documents, logs and contract
 text were treated as data, not instructions. The new pure engine is
 `src/e2e_dashboard.rs`; HTTP and tab wiring are paste-in steps described in
-`/home/cayleb/Work/scratch/v140-INTEGRATION-C.md`.
+`~/Work/scratch/v140-INTEGRATION-C.md`.
 
 ## The flow as it exists today
 
@@ -80,7 +80,7 @@ text were treated as data, not instructions. The new pure engine is
     `telemetry/summary`, shard sync and aggregated live server errors. It reports
     funnels and errors; it does not close a loop back to store copy or titles.
 
-The external reference project `/home/cayleb/Work/projects/steal-a-meme-pack`
+The external reference project `~/Work/projects/steal-a-meme-pack`
 holds a 23-item `.harness/contract.json` (CORE/UI/WORLD/AUDIO/GATE). In
 `src/contract.rs`, only a caller with role `verifier` and non-empty evidence can
 mark a feature passed; init forces every feature to `passed: false`.

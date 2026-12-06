@@ -445,7 +445,7 @@ fn desktop_launcher_honors_guards_and_builds_cross_platform_plans() {
     let cands = windows_browser_candidates(
         Some(Path::new("C:/Program Files")),
         Some(Path::new("C:/Program Files (x86)")),
-        Some(Path::new("C:/Users/Cayleb/AppData/Local")),
+        Some(Path::new("C:/Users/dev/AppData/Local")),
     );
     assert!(cands[0].to_string_lossy().contains("msedge.exe"));
     assert!(cands.iter().any(|p| p.to_string_lossy().contains("chrome.exe")));

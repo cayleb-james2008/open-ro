@@ -81,7 +81,7 @@ for idx = 1, WORLD_COUNT do
         local pad = Instance.new("Part")
         pad.Name = gateName
         pad.Size = Vector3.new(8, 1, 8)
-        pad.Position = Vector3.new((idx - 3) * 14, 1.5, -52)
+        pad.Position = Vector3.new((idx - 3) * 14, 0.6, -52)
         pad.Anchored = true
         pad.CanCollide = true
         pad.Material = Enum.Material.Neon
@@ -131,7 +131,7 @@ local function saveFloor(player)
     local key = "Player_" .. player.UserId
     local best = math.max(1, floorVal.Value)
     pcall(function()
-        towerBoard:SetAsync(key, best)
+        towerBoard:UpdateAsync(key, function() return best end)
     end)
 end
 

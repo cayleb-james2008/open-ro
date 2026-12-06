@@ -1138,6 +1138,96 @@ def do_render_ui_sheet(req):
     print(json.dumps({"ok": True, "renderer": "pillow_fallback", **info}))
 
 
+FORBIDDEN_GENERIC_STYLE_WORDS = (
+    "gouache",
+    "impasto",
+    "chiaroscuro",
+    "cel shaded generic",
+    "ai art",
+)
+
+
+def build_direct_style_prompt(
+    subject: str,
+    camera_angle: str,
+    ref_images: list[str],
+    kind: str = "card",
+    extra_constraints: str = "",
+) -> str:
+    """Build a direct-style-transfer prompt free of generic AI style buzzwords."""
+    if not ref_images:
+        raise ValueError("Direct style transfer requires >= 1 verified human --ref-image path.")
+    low_sub = subject.lower()
+    for bad in FORBIDDEN_GENERIC_STYLE_WORDS:
+        if bad in low_sub:
+            raise ValueError(f"Remove generic style buzzword '{bad}' — transfer style directly from ref.")
+    if kind == "store_poster":
+        base = (
+            f"Copy the exact art style, linework, palette, and single movie poster composition from the refs. "
+            f"ONE poster only per image (R6 character likeness). Camera: {camera_angle}. Subject: {subject}."
+        )
+    elif kind == "card_border":
+        base = (
+            f"Copy the crisp ornate frame style from ref, hollow pure #00FF00 interior window (>=85% open), "
+            f"edge-hugging border only. Subject: {subject}."
+        )
+    elif kind == "chained_12frame":
+        base = (
+            f"Copy the exact art style, linework, and palette from ref 1, and continue sequentially right after "
+            f"Bottom-Right of ref 2 in an identical borderless 2x2 grid (TL -> TR -> BL -> BR), "
+            f"flat solid #00FF00 chroma background, zero grid lines, zero text, strictly 2 arms and 2 hands total per panel. "
+            f"Camera: {camera_angle}. Subject: {subject}."
+        )
+    else:
+        base = (
+            f"Copy the exact brushwork, lighting, palette, and simplified moody background directly from ref 1. "
+            f"Camera angle: {camera_angle}. Strictly 2 arms and 2 hands, canonical weapon silhouette, "
+            f"mature shonen action without graphic gore, zero text or borders. Subject: {subject}."
+        )
+    if extra_constraints:
+        base += f" {extra_constraints.strip()}"
+    return base
+
+
+def build_chatgpt_imagegen_cmd(
+    prompt: str,
+    out_path: str,
+    ref_images: list[str],
+    character_art: bool = True,
+    submit_method: str = "button",
+) -> list[str]:
+    """Assemble repeatable --ref-image CLI command with close-tabs-by-default (NEVER --keep-tab)."""
+    if not ref_images:
+        raise ValueError("build_chatgpt_imagegen_cmd requires at least one --ref-image.")
+    cmd = ["chatgpt-imagegen", prompt, "--mode", "edit"]
+    for ref in ref_images:
+        cmd.extend(["--ref-image", str(ref)])
+    if character_art:
+        cmd.append("--character-art")
+    cmd.extend(["--submit-method", submit_method, "-o", str(out_path), "--json"])
+    return cmd
+
+
+def do_prepare_imagegen_brief(req):
+    kind = req.get("kind", "card")
+    refs = list(req.get("ref_images") or [])
+    prompt = build_direct_style_prompt(
+        subject=req.get("subject", ""),
+        camera_angle=req.get("camera_angle", "three-quarter dynamic angle"),
+        ref_images=refs,
+        kind=kind,
+        extra_constraints=req.get("constraints", ""),
+    )
+    cmd = build_chatgpt_imagegen_cmd(
+        prompt=prompt,
+        out_path=req.get("out_abs", "out.png"),
+        ref_images=refs,
+        character_art=bool(req.get("character_art", True)),
+        submit_method=req.get("submit_method", "button"),
+    )
+    print(json.dumps({"ok": True, "kind": kind, "prompt": prompt, "cmd": cmd}))
+
+
 def main():
     req = json.loads(sys.stdin.read() or "{}")
     mode = req.get("mode", "")
@@ -1145,6 +1235,8 @@ def main():
         do_slice_sheet(req)
     elif mode == "render_ui_sheet":
         do_render_ui_sheet(req)
+    elif mode == "prepare_imagegen_brief":
+        do_prepare_imagegen_brief(req)
     else:
         fail(f"Unsupported ui_sheet_driver mode '{mode}'.")
 

@@ -893,7 +893,7 @@ fn agent_project_scene_mutate_schema_and_terrain_lights_execution() {
             if !body.contains("tool_result (project_scene_get)") {
                 json!({ "tool": "project_scene_get", "args": {} })
             } else {
-                json!({ "tool": "verify_task", "args": { "task_id": "t1", "passed": true, "notes": "Terrain verified" } })
+                json!({ "tool": "verify_task", "args": { "task_id": "t1", "passed": true, "notes": "Terrain verified", "proof": ["observed the task output"] } })
             }
         } else if !body.contains("tool_result (project_scene_mutate)") {
             json!({
