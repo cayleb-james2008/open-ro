@@ -15,7 +15,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -49,98 +48,6 @@ FORBIDDEN_BAKED_TERMS = (
 )
 BAD_REF_MARKERS = ("youtube", "yt_", "midjourney", "civitai", "ai_slop")
 DEFAULT_CAMERA_ANGLE = "three-quarter over-the-shoulder medium close-up"
-
-# Objective third-party IP only (franchise character names, franchise titles, and
-# unmistakable signature epithets). Generic fantasy words are deliberately absent.
-THIRD_PARTY_IP_NAMES = (
-    "Sukuna",
-    "Satoru Gojo",
-    "Gojo Satoru",
-    "Gojo",
-    "Toji Fushiguro",
-    "Toji",
-    "Choso",
-    "Mahoraga",
-    "Yuji Itadori",
-    "Megumi Fushiguro",
-    "Nobara Kugisaki",
-    "Maki Zenin",
-    "Hakari Kinji",
-    "Son Goku",
-    "Goku",
-    "Vegeta",
-    "Naruto Uzumaki",
-    "Sasuke Uchiha",
-    "Kakashi Hatake",
-    "Monkey D. Luffy",
-    "Luffy",
-    "Roronoa Zoro",
-    "Zoro",
-    "Sanji",
-    "Tanjiro Kamado",
-    "Nezuko Kamado",
-    "Ichigo Kurosaki",
-    "Kenpachi Zaraki",
-    "Jotaro Kujo",
-    "Dio Brando",
-    "Eren Yeager",
-    "Mikasa Ackerman",
-    "Frieren",
-    "Jinwoo Sung",
-    "Sung Jin-Woo",
-    "Igris",
-    "Pikachu",
-    "Jujutsu Kaisen",
-    "Demon Slayer",
-    "One Piece",
-    "Dragon Ball",
-    "Attack on Titan",
-    "Solo Leveling",
-    "Genshin Impact",
-    "Six Eyes",
-    "King of Curses",
-    "Inverted Spear of Heaven",
-    "Split-Soul Katana",
-    "Shadow Monarch",
-    "Joyful Sun Emperor",
-    "Hollow Purple",
-    "Black Flash",
-    "Rasengan",
-    "Sharingan",
-    "Gear Fifth",
-    "Bankai",
-)
-
-ORIGINAL_CHARACTER_CLAUSE = (
-    "100% original character design with zero resemblance to any third-party franchise "
-    "character, signature weapon, costume, or logo; original silhouette, palette, and lore."
-)
-
-
-def _normalize(text: str) -> str:
-    return " ".join(re.findall(r"[a-z0-9]+", text.lower()))
-
-
-def find_third_party_ip(text: str) -> list[str]:
-    """Return objective third-party IP names/aliases present in a prompt or path."""
-    norm = _normalize(text)
-    hits: list[str] = []
-    for name in THIRD_PARTY_IP_NAMES:
-        needle = _normalize(name)
-        if re.search(rf"(?<![a-z0-9]){re.escape(needle)}(?![a-z0-9])", norm):
-            hits.append(name)
-    return hits
-
-
-def validate_original_ip(*texts: str) -> None:
-    for text in texts:
-        hits = find_third_party_ip(text)
-        if hits:
-            raise ValueError(
-                f"Third-party IP name/alias {hits} is forbidden; emit an original character "
-                "with zero franchise resemblance."
-            )
-
 
 def validate_inputs(
     kind: str,
@@ -177,7 +84,6 @@ def validate_inputs(
             "Camera-angle diversity requires an explicit --camera-angle per card/poster "
             "(never reuse the default framing across a roster)."
         )
-    validate_original_ip(subject, camera_angle or "", *refs)
     if "rune" in low.split():
         raise ValueError("Forbidden term 'Rune' (#155); use Arcane/Spirit/Sigil instead.")
     if kind == "store-poster" and ("collage" in low or "split grid" in low):
@@ -232,9 +138,7 @@ def _build_prompt_base(kind: str, subject: str, camera_angle: str, sheet_idx: in
 
 
 def build_prompt(kind: str, subject: str, camera_angle: str, sheet_idx: int = 1) -> str:
-    """Prompt with the original-IP no-resemblance clause appended to every kind."""
-    base = _build_prompt_base(kind, subject, camera_angle, sheet_idx=sheet_idx)
-    return f"{base} {ORIGINAL_CHARACTER_CLAUSE}"
+    return _build_prompt_base(kind, subject, camera_angle, sheet_idx=sheet_idx)
 
 
 def validate_generated_prompt(kind: str, prompt: str) -> None:
@@ -259,9 +163,6 @@ def validate_generated_prompt(kind: str, prompt: str) -> None:
     missing = [token for token in required if token not in low]
     if missing:
         raise ValueError(f"Forge prompt lost required craft constraints: {missing}")
-    if "zero resemblance to any third-party franchise" not in low:
-        raise ValueError("Forge prompt must demand an original character with zero IP resemblance")
-    validate_original_ip(prompt)
 
 
 IMAGEGEN_ENV_VAR = "CHATGPT_IMAGEGEN"

@@ -15,9 +15,9 @@ Use this skill by default whenever building anime card games, anime simulator ic
 2. **Direct Style Transfer — Zero Generic AI Style Buzzwords**
    - Pass `--mode edit --ref-image <ref_path> --character-art` and explicitly instruct the generator to **copy the exact brushwork, linework, palette, lighting, and simplified atmosphere directly from the attached reference**.
    - NEVER inject generic style buzzwords (`"gouache"`, `"impasto"`, `"chiaroscuro"`, `"cel shaded generic"`) that fight or wash out the reference's real style.
-3. **Original IP Fail-Closed (Owner Decision):**
-   - `scripts/anime_art_forge.py` rejects objectively third-party franchise/character names and unmistakable derivative epithets in `--subject`, `--camera-angle`, `--ref-image` paths, and generated prompts; generic fantasy words are allowed.
-   - Every generated prompt carries an explicit `100% original character ... zero resemblance to any third-party franchise character, signature weapon, costume, or logo` clause plus neutral camera language and zero baked text/borders. Card and poster kinds must pass an explicit `--camera-angle`; the default framing is rejected for roster diversity.
+3. **Characters and Names Are the Owner's Call**
+   - Make the characters, worlds and names the owner asks for. Do not swap in invented ones, rename theirs, or remove or replace art they already have unless they ask. Where art is missing, leave a plain placeholder rather than filling it with a character of your own.
+   - Card and poster kinds must pass an explicit `--camera-angle`; the default framing is rejected for roster diversity.
 4. **Mandatory Camera Angle Diversity**
    - Explicitly assign varied camera framing across character cards (`over-the-shoulder`, `top-down`, `side profile`, `Dutch-angle zoom`, `overhead diorama`, `close-up`, `low three-quarter`, etc.) — NEVER leave cards defaulting to identical upward low-angle shots.
 5. **Strict 1-Poster-Per-Asset Store Thumbnails**

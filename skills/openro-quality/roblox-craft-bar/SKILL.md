@@ -21,10 +21,9 @@ This skill is clean-room. It describes an original visual style in our own words
 
 ## Anti-goals
 
-- No copied, traced, or screenshot-derived art from any existing third-party game or franchise.
+- No traced or screenshot-ripped art taken from another game.
 - No flat monochrome/plastic floor slabs (`WORLD.FLAT_PLASTIC_SLAB`), spawn-obstructed rays (`WORLD.SPAWN_OBSTRUCTED`), `< 35%` PBR mesh coverage (`WORLD.LOW_PBR_FIDELITY`), bald mannequin NPCs (`WORLD.BALD_MANNEQUIN_NPC`), empty modals (`UI.STALE_OR_EMPTY_STATE`), or sterile silent scenes (`VFX.NO_LIVE_FEEL`).
 - No black-on-green or dark-on-dark button/tab text, no missing `>= 2.5px` `#05070B` `UIStroke`, and no muddy lime-green wireframe borders.
-- No named third-party characters, logos, mascots, or memes.
 - No Light/Dark toggle outside Settings (#67), and no user-facing "Rune" wording (#155).
 
 ## Concrete HUD/animation invariants (verify in generated Luau, not docs)

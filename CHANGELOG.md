@@ -1,3 +1,10 @@
+## [Unreleased]
+
+- **Characters, worlds and names are the owner's choice again:**
+  - Removed the "original characters only" rules added on 2026-11-27 and 2026-12-04: the forge CLI no longer rejects named characters or appends a no-resemblance clause (`scripts/anime_art_forge.py`), and the art knowledge point, Image Gen pack, market-taste text, UI-kit and 3D prompts, quality skills and bundled screens no longer ban or require anything about the characters a game uses.
+  - The guidance now says the owner decides, never to substitute invented characters for ones the owner named or already has, and to leave a plain placeholder where art is missing. The sample designs stay as examples for owners who ask for new characters.
+  - Tests that asserted the old rules now assert their absence (`tests/art_direction_guidance.rs`, `scripts/test_anime_art_forge.py`).
+
 ## [2.3.0] - 2026-12-04
 
 - **Anime Art Forge Default Pipeline (`skills/openro-quality/anime-art-forge/SKILL.md`, `scripts/anime_art_forge.py`, `src/templates/*.luau`):**

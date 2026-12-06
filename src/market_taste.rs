@@ -1721,7 +1721,7 @@ static NICHE_PROFILES: [NicheProfile; 8] = [
         template_id: Some("anime-card-battles-apex"),
         name: "Anime RNG & Card Battlers",
         tagline: "High-clarity anime gacha collection, progression depth, and responsive card battles.",
-        craft_bar: "Match top-charting anime RNG and card-game craft: cohesive stylized lighting and readable hub landmarks, 100% original cel-shaded character art (original silhouettes, costumes, lore, and names), non-overlapping responsive HUDs, snappy TweenService reveal & combat feedback, and server-authoritative odds and saves.",
+        craft_bar: "Match top-charting anime RNG and card-game craft: cohesive stylized lighting and readable hub landmarks, cel-shaded character art, non-overlapping responsive HUDs, snappy TweenService reveal & combat feedback, and server-authoritative odds and saves.",
         gameplay_loop: &[
             "Fast first-touch core loop: clear entry action within seconds -> unmistakable rarity reveal -> immediate equip/upgrade feedback",
             "Multi-mode progression: pair core rolling/collection with meaningful combat, world progression, or challenge modes defined by the project GDD",
@@ -1993,7 +1993,7 @@ static NICHE_PROFILES: [NicheProfile; 8] = [
         model_and_world_3d_style: &[
             "Bright playful Lobby Atrium contrasting with moody, rim-lit stylized Facility Floors (warm amber guide lamps + colored hallway stripes — NEVER pitch-black unreadable rooms)",
             "Clear room loop layouts with two exits per room so players can always outmaneuver pursuers",
-            "Original charming mascot designs with bold color-coded props and zero copyrighted IP copying",
+            "Charming mascot designs with bold color-coded props",
         ],
         audio_cadence: &[
             "Proximity heartbeat pulse + distant footstep cadence telegraphing hunter distance fairly",
@@ -2016,7 +2016,7 @@ static NICHE_PROFILES: [NicheProfile; 8] = [
             "Avoid pitch-black unreadable rooms: pair atmospheric lighting with rim-lit objectives and warm guide lanterns",
             "Keep killer/monster patrol pathfinding, hit validation, and objective progress strictly server-authoritative",
             "Build clean intermission -> match -> results -> lobby round loops with spectator camera for eliminated players",
-            "Design charming, memorable original mascot silhouettes (zero copied copyrighted characters)",
+            "Design charming, memorable mascot silhouettes",
         ],
         automatic_twists: &[
             "CO-OP CIRCUIT OVERCHARGE: two players repairing opposite machines simultaneously build a Surge meter that briefly stuns the hunter with a power flash",

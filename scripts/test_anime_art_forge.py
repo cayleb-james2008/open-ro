@@ -188,23 +188,16 @@ def test_skill_doc_flags_still_match_the_cli(tmp_path: Path) -> None:
         assert kind in skill, f"{kind} missing from SKILL.md"
 
 
-def test_third_party_ip_names_and_aliases_fail_closed(tmp_path: Path) -> None:
+def test_named_characters_are_accepted(tmp_path: Path) -> None:
     for subject in [
-        "Sukuna slash on a rooftop",
+        "Gojo Satoru on a rooftop",
         "a Goku cameo",
-        "Six Eyes Sorcerer card",
         "Jujutsu Kaisen poster",
         "Roronoa Zoro duel",
-        "Shadow Monarch portrait",
     ]:
-        try:
-            forge.validate_inputs(
-                "card", subject, ["refs/original_ref.jpg"], True, "low three-quarter"
-            )
-        except ValueError as err:
-            assert "Third-party IP" in str(err), str(err)
-        else:
-            raise AssertionError(f"third-party IP subject must fail closed: {subject}")
+        forge.validate_inputs(
+            "card", subject, ["refs/sukuna_ref.jpg"], True, "low three-quarter"
+        )
 
 
 def test_generic_fantasy_names_are_allowed(tmp_path: Path) -> None:
@@ -219,17 +212,16 @@ def test_generic_fantasy_names_are_allowed(tmp_path: Path) -> None:
         )
 
 
-def test_prompts_demand_original_no_resemblance_and_neutral_camera(tmp_path: Path) -> None:
+def test_prompts_keep_the_subject_and_add_no_character_rule(tmp_path: Path) -> None:
     for kind in KINDS:
-        prompt = forge.build_prompt(kind, "Astral Blade Empress", "top-down", sheet_idx=2)
+        prompt = forge.build_prompt(kind, "Gojo Satoru", "top-down", sheet_idx=2)
         low = prompt.lower()
-        assert "100% original character design" in low, kind
-        assert "zero resemblance to any third-party franchise" in low, kind
+        assert "gojo satoru" in low, kind
+        assert "original character" not in low and "resemblance" not in low, kind
         assert "zero text" in low, kind
         if kind in ("card", "store-poster", "chained-12f-cinematic", "chained-12f-stand"):
             assert "camera" in low, kind
         forge.validate_generated_prompt(kind, prompt)
-        assert forge.find_third_party_ip(prompt) == []
 
 
 def test_camera_angle_must_be_explicit_and_honored(tmp_path: Path) -> None:
@@ -258,7 +250,7 @@ def test_chained_sheet_reference_carryover_and_frame_ranges(tmp_path: Path) -> N
         assert "2x2" in p
 
 
-def test_cli_dry_run_rejects_third_party_ip(tmp_path: Path) -> None:
+def test_cli_dry_run_accepts_a_named_character(tmp_path: Path) -> None:
     home = tmp_path / "home"
     home.mkdir(parents=True, exist_ok=True)
     proc = subprocess.run(
@@ -280,12 +272,10 @@ def test_cli_dry_run_rejects_third_party_ip(tmp_path: Path) -> None:
         ],
         capture_output=True,
         text=True,
-        env={"PATH": "", "HOME": str(home)},
+        env={"PATH": "", "HOME": str(home), "CHATGPT_IMAGEGEN": "/bin/true"},
     )
-    assert proc.returncode != 0, proc.stdout
-    payload = json.loads(proc.stderr)
-    assert payload["ok"] is False
-    assert "Third-party IP" in payload["error"], payload
+    assert proc.returncode == 0, proc.stderr
+    assert "Sukuna portrait" in proc.stdout, proc.stdout
 
 
 TESTS = [
@@ -297,12 +287,12 @@ TESTS = [
     test_command_uses_resolved_executable_and_never_keeps_tab,
     test_cli_fails_closed_end_to_end,
     test_skill_doc_flags_still_match_the_cli,
-    test_third_party_ip_names_and_aliases_fail_closed,
+    test_named_characters_are_accepted,
     test_generic_fantasy_names_are_allowed,
-    test_prompts_demand_original_no_resemblance_and_neutral_camera,
+    test_prompts_keep_the_subject_and_add_no_character_rule,
     test_camera_angle_must_be_explicit_and_honored,
     test_chained_sheet_reference_carryover_and_frame_ranges,
-    test_cli_dry_run_rejects_third_party_ip,
+    test_cli_dry_run_accepts_a_named_character,
 ]
 
 
