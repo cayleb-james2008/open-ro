@@ -5976,10 +5976,15 @@ fn extract_status_from_agent(agent: Option<&mut Agent>) -> StatusInfo {
 /// would change where the game gets written mid-build) or when the person chose the built-in place.
 pub fn auto_connect_studio(shared: &Arc<Shared>) {
     let idle = || shared.busy.load(Ordering::SeqCst) == 0 && !shared.teamwork.building();
-    let waiting = |agent: &Option<Agent>| {
-        agent.as_ref().is_some_and(|a| !matches!(a.studio, Some(PlaceBackend::Mcp(_))))
+    // A bridge whose process died counts as not connected; a companion plugin is left alone.
+    let waiting = |agent: &mut Option<Agent>| {
+        agent.as_mut().is_some_and(|a| match &mut a.studio {
+            Some(PlaceBackend::Mcp(client)) => !client.is_alive(),
+            Some(PlaceBackend::Plugin(_)) => false,
+            _ => true,
+        })
     };
-    if !idle() || !shared.agent.try_lock().is_ok_and(|g| waiting(&g)) {
+    if !idle() || !shared.agent.try_lock().is_ok_and(|mut g| waiting(&mut g)) {
         return;
     }
     let (mode, saved) = {
@@ -5996,7 +6001,7 @@ pub fn auto_connect_studio(shared: &Arc<Shared>) {
     }
     {
         let Ok(mut guard) = shared.agent.try_lock() else { return };
-        if !idle() || !waiting(&guard) {
+        if !idle() || !waiting(&mut guard) {
             return;
         }
         let Some(agent) = guard.as_mut() else { return };
