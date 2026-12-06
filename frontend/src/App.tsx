@@ -2001,7 +2001,7 @@ export function App() {
     const task = contextPaths.length ? `${goal}\n\nFocus on: ${contextPaths.join(", ")}` : goal;
     setText("");
     if (swarmRunId && !swarmBoard?.dissolved) void postDefaultBoard(task).then((ok) => { if (!ok) setText(trimmed); });
-    else void planDefaultSwarm(task);
+    else void planDefaultSwarm(task, /^\/swarm\b/i.test(trimmed));
   };
 
   const staleSwarmNotified = useRef<string | null>(null);
@@ -2094,15 +2094,21 @@ export function App() {
     }
   }, [refreshDefaultBoard, swarmRunId]);
 
-  const planDefaultSwarm = async (task: string) => {
+  const planDefaultSwarm = async (task: string, force = false) => {
     setText("");
     if (swarmBusy) return;
     setSwarmBusy(true);
     try {
-      const res = await post<{ ok?: boolean; id?: string; board?: unknown; error?: string }>(
+      const res = await post<{ ok?: boolean; swarm?: boolean; id?: string; board?: unknown; error?: string }>(
         "/api/swarm/default/plan",
-        activeId ? { task, chat_id: activeId } : { task },
+        { task, force, ...(activeId ? { chat_id: activeId } : {}) },
       );
+      if (res.ok === true && res.swarm === false) {
+        // Not a multi-part build: the coordinator answers directly.
+        setSwarmBusy(false);
+        await submitPromptText(task);
+        return;
+      }
       if (res.ok !== true || !res.id) {
         toast.error(res.error || "Could not start the swarm. Try again.");
         setText(task);
@@ -2110,6 +2116,7 @@ export function App() {
       }
       setSwarmRunId(res.id);
       saveSwarmRun(activeId || "default", res.id);
+      addNotice(activeId || "default", { text: "This is a multi-part build, so I'm bringing in a team. I'll keep you posted here." });
       const nextBoard = normalizeSwarmBoard(res.board);
       setSwarmBoard(nextBoard);
       if (!nextBoard?.awaiting_user) {
@@ -3540,7 +3547,7 @@ export function App() {
         const ok = await postDefaultBoard(trimmed);
         if (ok) setCenterTab("swarm");
       } else {
-        await planDefaultSwarm(trimmed);
+        await planDefaultSwarm(trimmed, true);
       }
     },
     [postDefaultBoard, swarmBoard?.dissolved, swarmRunId],

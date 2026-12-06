@@ -699,6 +699,19 @@ pub fn classify_size(task: &str) -> TaskSize {
     }
 }
 
+/// The coordinator answers alone by default; a team starts only for real multi-part
+/// build work. Greetings, questions and small asks never spin one up.
+pub fn needs_swarm(task: &str) -> bool {
+    let low = task.trim().to_ascii_lowercase();
+    let builds = category_hits(&low, &["build", "make ", "create", "generate", "implement", "design", "develop"]);
+    let chatty = low.ends_with('?')
+        || low.split_whitespace().count() < 4
+        || ["hi", "hey", "hello", "thanks", "thank", "what", "how", "why", "who", "when", "where", "which", "is ", "are ", "does ", "do "]
+            .iter()
+            .any(|w| low.split_whitespace().next().is_some_and(|f| f.trim_matches(|c: char| !c.is_ascii_alphabetic()) == w.trim()));
+    !(chatty && !builds || low.is_empty()) && classify_size(task) == TaskSize::FullStudio
+}
+
 /// True when a full-game request is short/barebones and benefits from 3–5 quick
 /// clarifying questions before locking the spec & launching the worker swarm.
 pub fn needs_clarifying_questions(task: &str) -> bool {
@@ -2268,6 +2281,16 @@ mod v151_activity_tests {
         assert!(sim_qs[1].options.iter().any(|o| o.id == "breakables_autofarm"));
         assert!(sim_qs[1].options.iter().any(|o| o.id == "wave_defense_sanctuary"));
         assert!(sim_qs[2].options.iter().any(|o| o.id == "pets_and_fusing"));
+    }
+
+    #[test]
+    fn chat_stays_with_coordinator_unless_real_build() {
+        for t in ["hi", "hello there!", "what can you do?", "how do I add a shop?", "fix the typo in README", "thanks, that works"] {
+            assert!(!needs_swarm(t), "{t}");
+        }
+        for t in ["Build a stylized tower defense game with hero summons and traits", "make an anime egg simulator with shops and pets", "build a game"] {
+            assert!(needs_swarm(t), "{t}");
+        }
     }
 
     #[test]
