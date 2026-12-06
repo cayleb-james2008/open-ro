@@ -288,7 +288,7 @@ fn http_shell_and_no_key_honesty() {
         "status chip honestly reports the bridge state"
     );
     assert!(
-        html.contains("no model key configured"),
+        html.contains("no AI is set up yet"),
         "page honestly shows the no-key state"
     );
 
@@ -329,7 +329,7 @@ fn http_loop_and_revert_via_api() {
     let (status, html) = http_request(port, "GET", "/", None);
     assert_eq!(status, 200);
     assert!(html.contains("Studio connected"), "chip shows the real connected state");
-    assert!(!html.contains("no model key configured"), "no no-key banner with a key set");
+    assert!(!html.contains("no AI is set up yet"), "no no-key banner with a key set");
 
     let (status, body) = http_request(
         port,

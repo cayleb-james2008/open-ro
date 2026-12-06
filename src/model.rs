@@ -926,6 +926,22 @@ impl ModelClient {
     }
 
     /// One chat completion. Returns the assistant message content.
+    /// `chat`, retried twice when the failure was a network blip or a busy
+    /// server, so one hiccup does not end a long build. A refused key or
+    /// model never retries.
+    pub fn chat_retrying(&self, messages: &[Value]) -> Result<String, String> {
+        let mut attempt = 0u64;
+        loop {
+            match self.chat(messages) {
+                Err(e) if attempt < 2 && (e.contains("network error") || e.contains("upstream HTTP 429") || e.contains("upstream HTTP 5")) => {
+                    attempt += 1;
+                    std::thread::sleep(Duration::from_secs(2 * attempt));
+                }
+                other => return other,
+            }
+        }
+    }
+
     pub fn chat(&self, messages: &[Value]) -> Result<String, String> {
         if self.is_antigravity() {
             return self.chat_agy(messages);
@@ -1398,6 +1414,28 @@ impl ModelClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_busy_server_is_retried_instead_of_ending_the_run() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for n in 0..3 {
+                let (mut c, _) = listener.accept().unwrap();
+                let mut buf = [0u8; 8192];
+                let _ = c.read(&mut buf);
+                let (status, body) = if n < 2 {
+                    ("503 Service Unavailable", String::new())
+                } else {
+                    ("200 OK", r#"{"choices":[{"message":{"content":"hi"}}]}"#.to_string())
+                };
+                let _ = write!(c, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            }
+        });
+        let m = ModelClient::new(format!("http://127.0.0.1:{port}/v1"), "m".into(), None);
+        assert_eq!(m.chat_retrying(&[json!({"role":"user","content":"x"})]).unwrap(), "hi");
+    }
 
     #[test]
     fn http_failure_advice_tells_a_beginner_what_to_do() {
