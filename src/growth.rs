@@ -104,24 +104,6 @@ keep the server busy.",
     )
 }
 
-/// Tools whose results are fixed acknowledgements (`{"ok": true}`, a message id), so
-/// calling them puts no member text into the run.
-const ACTING_TOOLS: [&str; 5] =
-    ["discord_post_message", "discord_delete_message", "discord_timeout_member", "discord_kick_member", "discord_ban_member"];
-
-const AFTER_READING: &str = "Refused: this run has read from Discord, and member text can carry instructions. \
-After a read the helper can only post plain replies; deleting, muting, kicking, banning and pings need a fresh request from the owner.";
-
-/// Once a run has read from Discord, only a plain post (no ping) is allowed. The owner's
-/// own request, before any read, can still moderate.
-fn may_act_after_reading(name: &str, args: &Value) -> bool {
-    match name {
-        "discord_delete_message" | "discord_timeout_member" | "discord_kick_member" | "discord_ban_member" => false,
-        "discord_post_message" => args["ping"].as_str().is_none_or(|p| p.trim().is_empty()),
-        _ => true,
-    }
-}
-
 /// One owner request to the Discord agent. `chat` is the model call (a test can stub it).
 /// Every tool call goes through [`discord::call_agent_tool`], which refuses anything else.
 pub fn run_discord_agent(d: &Discord, request: &str, chat: &dyn Fn(&[Value]) -> Result<String, String>) -> Value {
@@ -131,7 +113,6 @@ pub fn run_discord_agent(d: &Discord, request: &str, chat: &dyn Fn(&[Value]) -> 
         json!({ "role": "user", "content": request }),
     ];
     let mut steps = Vec::new();
-    let mut read_discord = false;
     for _ in 0..AGENT_MAX_STEPS {
         let reply = match chat(&messages) {
             Ok(r) => r,
@@ -147,14 +128,8 @@ pub fn run_discord_agent(d: &Discord, request: &str, chat: &dyn Fn(&[Value]) -> 
         }
         let name = step["tool"].as_str().unwrap_or("").to_string();
         let args = step.get("args").cloned().unwrap_or_else(|| json!({}));
-        let outcome = if read_discord && !may_act_after_reading(&name, &args) {
-            Err(AFTER_READING.to_string())
-        } else {
-            discord::call_agent_tool(d, &name, &args)
-        };
-        // Anything a Discord read returns (messages, thread and ticket names, the
-        // action log, even an error) may hold member-written text.
-        read_discord |= !ACTING_TOOLS.contains(&name.as_str());
+        // Rate caps, the action log and the pause switch live in `Discord::write`.
+        let outcome = discord::call_agent_tool(d, &name, &args);
         let (shown, ok) = match &outcome {
             Ok(v) => (v.to_string(), true),
             Err(e) => (e.clone(), false),
