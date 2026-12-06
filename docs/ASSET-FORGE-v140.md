@@ -61,7 +61,7 @@ manifests, logs or errors, or invented.
 `ImageTo3dProvider` is an enum with two plug points:
 
 * `LocalTripoSr` (default) probes `OPENRO_TRIPOSR_ROOT` (default
-  `/home/cayleb/Work/scratch/img2mesh`), its `venv/bin/python`,
+  `~/Work/scratch/img2mesh`), its `venv/bin/python`,
   `TripoSR/run.py` and the cached Hugging Face `stabilityai/TripoSR`
   weights. Missing pieces produce `image-to-3D provider unavailable: ...`.
   The command is the proven local CPU path:
@@ -108,7 +108,7 @@ QC result and `secret_free: true`. Writes are atomic (tmp + rename).
   26076 -> 13036 triangles, ground Y=0, scale factor 1.92178.
 
 Because `src/lib.rs` is owner-managed, the Rust commands were executed in a
-scratch mirror at `/home/cayleb/Work/scratch/openro-v1.40.0-verify` with only
+scratch mirror at `~/Work/scratch/openro-v1.40.0-verify` with only
 `pub mod asset_forge;` added there; no owned file in the real repo was changed.
 
 ## Known gaps

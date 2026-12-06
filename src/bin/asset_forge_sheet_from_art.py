@@ -7,9 +7,9 @@ BACK. Only background, cropping and scale change; every subject pixel comes from
 the original generated PNG. The original is never overwritten. Writes a
 <out>.reframe.json receipt that hashes the raw art.
 """
-import hashlib, json, math, os, subprocess, sys
+import hashlib, json, math, sys
 from pathlib import Path
-from PIL import Image
+from PIL import Image, ImageChops, ImageDraw
 
 SHEET_SIZE = (1536, 512)
 GROUND_Y = 0.90      # fraction of cell height where every base sits
@@ -24,22 +24,39 @@ w, h = im.size
 assert w == h * 3, f"expected 3:1 sheet, got {w}x{h}"
 cell = h
 out_cell = SHEET_SIZE[1]
-env = dict(os.environ)
-env['LD_LIBRARY_PATH'] = '/home/cayleb/Work/scratch/trellis2-local/runtime:/opt/rocm/lib'
-cli = '/home/cayleb/Work/scratch/trellis2-local/runtime/trellis-cli'
-models = '/home/cayleb/Work/scratch/trellis2-local/models'
+BG_TOLERANCE = 18    # max per-channel distance still treated as studio background
+
+
+def matte_flat_background(panel):
+    """Cut the flat studio background by flood fill from the panel border.
+
+    Flood fill (not a plain threshold) keeps grey that sits inside the subject.
+    """
+    w_, h_ = panel.size
+    border = ([(x, y) for x in range(w_) for y in (0, h_ - 1)]
+              + [(x, y) for y in range(h_) for x in (0, w_ - 1)])
+    samples = [panel.getpixel(p) for p in border]
+    bg = tuple(sorted(s[c] for s in samples)[len(samples) // 2] for c in range(3))
+    r, g, b = ImageChops.difference(panel, Image.new('RGB', panel.size, bg)).split()
+    mask = ImageChops.lighter(ImageChops.lighter(r, g), b).point(
+        lambda d: 0 if d <= BG_TOLERANCE else 255)
+    for point in border:
+        if mask.getpixel(point) == 0:
+            ImageDraw.floodfill(mask, point, 128)
+    alpha = mask.point(lambda v: 0 if v == 128 else 255)
+    if sum(alpha.histogram()[1:]) > 0.9 * w_ * h_:
+        raise RuntimeError('background is not a flat studio colour; regenerate the turnaround')
+    cut = panel.convert('RGBA')
+    cut.putalpha(alpha)
+    return cut
+
 
 subjects = []
 panel_boxes = {}
 for i, name in enumerate(('front', 'side', 'back')):
-    panel = work / f'panel_{name}.png'
-    im.crop((i * cell, 0, (i + 1) * cell, h)).save(panel)
-    subprocess.run([cli, str(panel), str(work / f'matte_{name}.glb'), '--models', models,
-                    '--backend', 'ROCm', '--bg-only'], env=env, check=True,
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    matte = Image.open(work / f'matte_{name}_cutout.png').convert('RGBA')
-    if matte.size != (cell, cell):
-        matte = matte.resize((cell, cell), Image.LANCZOS)
+    panel = im.crop((i * cell, 0, (i + 1) * cell, h))
+    panel.save(work / f'panel_{name}.png')
+    matte = matte_flat_background(panel)
     alpha = matte.getchannel('A')
     bbox = alpha.point(lambda p: 255 if p > 12 else 0).getbbox()
     if bbox is None:
@@ -86,7 +103,7 @@ receipt = {
     'width': SHEET_SIZE[0], 'height': SHEET_SIZE[1],
     'background': '#808080',
     'panelBorder': False,
-    'method': 'birefnet-matte + one shared scale + shared ground line + flat #808080 compose',
+    'method': 'flat-background matte + one shared scale + shared ground line + flat #808080 compose',
     'layout': layout,
     'panelBBoxes': panel_boxes,
 }

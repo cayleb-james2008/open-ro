@@ -1400,7 +1400,7 @@ export function ToolLibraryDialog({
                 />
               )}
 
-              {tab === "adapters" && <AdaptersPanel initialCap={adaptersInitialCap} />}
+              {tab === "adapters" && <AdaptersPanel initialCap={adaptersInitialCap} projectId={projectId} />}
 
               {tab === "market" && activeNiche && (
                 <div data-market-taste-panel className="flex flex-col gap-3">

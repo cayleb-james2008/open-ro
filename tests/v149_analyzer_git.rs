@@ -1,6 +1,6 @@
 //! OpenRO v1.49.0 Subagent C: measured reference downloads + clean-room git init.
 //! Offline by construction: a mock fetcher serves synthetic PNG bytes and every
-//! filesystem write stays under /home/cayleb/Work/scratch/ (never /tmp).
+//! filesystem write stays under the OpenRO scratch root (never /tmp).
 
 use openro_rs::png_io::encode_rgba;
 use openro_rs::projects::{git_init, ProjectStore, GITIGNORE_CONTENT};
@@ -25,7 +25,7 @@ const THUMB2: &str = "https://thumbnails.roblox.com/v2/assets?x=1";
 fn scratch(tag: &str) -> PathBuf {
     static SEQ: AtomicU64 = AtomicU64::new(1);
     let n = SEQ.fetch_add(1, Ordering::Relaxed);
-    let dir = PathBuf::from("/home/cayleb/Work/scratch")
+    let dir = openro_rs::config::scratch_root()
         .join(format!("openro-v149-subc-{tag}-{}-{n}", std::process::id()));
     if dir.exists() {
         std::fs::remove_dir_all(&dir).expect("clear scratch dir");

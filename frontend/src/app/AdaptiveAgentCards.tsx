@@ -27,6 +27,7 @@ import {
   MorphingDialogTrigger,
 } from "@/components/ui/morphing-dialog";
 import { open as dialogSpring } from "@/motion";
+import { GenerativeUiRenderer, parseGenerativeUiBlocks } from "./GenerativeUiRenderer";
 import { call, enc, type CreatorHubSetupResult } from "./ship/api";
 
 export type AdaptiveAgentCardsProps = {
@@ -253,8 +254,9 @@ export function AdaptiveAgentCards({
   const playtest = useMemo(() => extractPlaytest(text, projectId), [text, projectId]);
   const creatorHub = useMemo(() => extractCreatorHubAction(text), [text]);
   const activities = useMemo(() => extractToolActivities(text), [text]);
+  const genUiBlocks = useMemo(() => parseGenerativeUiBlocks(text), [text]);
 
-  if (!artItems.length && !playtest && !creatorHub && !activities.length) {
+  if (!artItems.length && !playtest && !creatorHub && !activities.length && !genUiBlocks.length) {
     return null;
   }
 
@@ -295,6 +297,9 @@ export function AdaptiveAgentCards({
 
   return (
     <div className="mt-2 flex flex-col gap-2" data-adaptive-cards>
+      {genUiBlocks.length > 0 && (
+        <GenerativeUiRenderer blocks={genUiBlocks} onAction={onPrefillPrompt} />
+      )}
       {/* 1. Art / Weapon-Sheet Preview Card */}
       {artItems.length > 0 && (
         <div

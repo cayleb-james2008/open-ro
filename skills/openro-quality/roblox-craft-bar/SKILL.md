@@ -21,8 +21,20 @@ This skill is clean-room. It describes an original visual style in our own words
 
 ## Anti-goals
 
-- No copied, traced, or screenshot-derived art from any existing third-party game or franchise.
+- No traced or screenshot-ripped art taken from another game.
 - No flat monochrome/plastic floor slabs (`WORLD.FLAT_PLASTIC_SLAB`), spawn-obstructed rays (`WORLD.SPAWN_OBSTRUCTED`), `< 35%` PBR mesh coverage (`WORLD.LOW_PBR_FIDELITY`), bald mannequin NPCs (`WORLD.BALD_MANNEQUIN_NPC`), empty modals (`UI.STALE_OR_EMPTY_STATE`), or sterile silent scenes (`VFX.NO_LIVE_FEEL`).
 - No black-on-green or dark-on-dark button/tab text, no missing `>= 2.5px` `#05070B` `UIStroke`, and no muddy lime-green wireframe borders.
-- No named third-party characters, logos, mascots, or memes.
 - No Light/Dark toggle outside Settings (#67), and no user-facing "Rune" wording (#155).
+
+## Concrete HUD/animation invariants (verify in generated Luau, not docs)
+
+These are numeric rules with executable proof; a skill doc that merely names them is not compliance:
+
+- **Dual `ScreenGui` split:** one static HUD (`ResetOnSpawn = false`, `DisplayOrder = 1`) and one separate overlay (`DisplayOrder = 10`) for transient cut-ins. Never hang a persistent `CanvasGroup` off a HUD root to group it — that breaks layout across state changes; `E_PERSISTENT_CANVASGROUP` fires. A cut-in `CanvasGroup` is allowed only when destroyed with the 12-frame sequence.
+- **No weak-key theme cache:** theme targets are a plain table filled and emptied by the trove. `setmetatable({}, { __mode = "k" })` silently drops live `GuiObject` keys and re-theming stops; `E_WEAK_KEY_INSTANCE_CACHE` fires.
+- **`AutomaticSize.X` guard:** any auto-width label needs an explicit minimum width floor because `AbsoluteSize.X` is 0 before layout and clips the title ribbon. Generated code must call a `guardAutomaticSizeX(frame, minWidth)` that writes `UDim2.new(0, math.max(minWidth, frame.AbsoluteSize.X), ...)`, with `>= 44px` touch targets and 844x390 safe area preserved.
+- **3-slot 24 FPS stop-motion:** `STAND_SLOTS = 3` concurrent non-blocking slots, `FPS = 24`, `FRAME_MS = 1000 / FPS`, `FRAMES_PER_SEQUENCE = 12` (0.50 s), with FX `FULL` / `FAST` / `OFF` resolved by `StandAttackPlayerKit.resolveEffectiveFxMode`; AFK falls back to `FAST` so no player is slowed. Cinematic cut-ins use `CinematicCutInKit` on the overlay and never `--keep-tab`.
+- **90%-opacity glass over a real 3D backdrop:** `glassTransparency = 0.10` in `AnimeUiKit`, `SanctumBackdropKit` blur + `CharacterAutoLoads = false`, one canonical `Shared/AnimeUiKit.luau`, zero duplicate `Client/UiKit.luau`.
+- **Non-zero asset bindings:** every `rbxasset://openro-assets/...` row in `Shared/AssetIds.luau` must point at a real PNG under `assets/`, and `asset-manifest.json` must report `asset_count > 0`. `asset_count: 0` with a HUD that calls `findSlice()` means the UI silently falls back to plain fills.
+
+Proof command in the OpenRO lane: `CARGO_TARGET_DIR=<scratch-target> CARGO_BUILD_JOBS=2 cargo test --offline --test v241_game_craft_lessons` generates a fresh project and asserts these exact values plus a clean Luau audit; generate the inspectable copy with `cargo run --offline --bin build-lesson-sample -- <sample-dir>`.

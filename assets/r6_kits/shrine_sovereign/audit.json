@@ -1,0 +1,30 @@
+{
+  "path": "assets/r6_kits/shrine_sovereign/out/character/meshes/shrine_sovereign_torso.mesh",
+  "ok": true,
+  "errors": [],
+  "stats": {
+    "vert_count": 72,
+    "face_count": 44,
+    "bounds_min": [
+      -0.46,
+      2.2,
+      -0.25
+    ],
+    "bounds_max": [
+      0.46,
+      3.8,
+      0.25
+    ],
+    "bounds_size": [
+      0.92,
+      1.6,
+      0.5
+    ],
+    "has_uvs": true,
+    "has_normals": true,
+    "has_colors": false,
+    "vertex_size": 36
+  },
+  "total_tris": 16096,
+  "max_tris": 20000
+}

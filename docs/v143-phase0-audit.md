@@ -1,6 +1,6 @@
 # OpenRO v1.43.0 — Phase 0 Empirical Capability Audit (2026-11-28)
 
-Evidence-only. All probes were read-only from /home/cayleb. No secrets were read (env var names only). No external service received private data.
+Evidence-only. All probes were read-only from the owner workstation. No secrets were read (env var names only). No external service received private data.
 
 ## 3D engine / GPU
 - lspci: AMD Strix Halo, Radeon 8060S Graphics (rev c1).
@@ -13,7 +13,7 @@ Evidence-only. All probes were read-only from /home/cayleb. No secrets were read
 - Chrome CDP 127.0.0.1:9222: Chrome 155, tabs are Gemini/YouTube/Open-Kal/MetaMask — no logged-in 3D service.
 - Work/AGENTS.md: external-provider integrations disabled unless owner explicitly authorizes route + data.
 
-Verdict: No local ROCm-PyTorch SOTA 3D backend and no authorized cloud Image-to-3D route is usable right now. True sculpted neural 3D is BLOCKED. Forge must fail closed with a capability diagnostic, never substitute sticker boxes. Exact owner unlock: install ROCm PyTorch + download one named SOTA model (Hunyuan3D-2mini or TRELLIS) under /home/cayleb/Work/scratch/ with network access, OR explicitly authorize one cloud provider route for the private reference art.
+Verdict: No local ROCm-PyTorch SOTA 3D backend and no authorized cloud Image-to-3D route is usable right now. True sculpted neural 3D is BLOCKED. Forge must fail closed with a capability diagnostic, never substitute sticker boxes. Exact owner unlock: install ROCm PyTorch + download one named SOTA model (Hunyuan3D-2mini or TRELLIS) under ~/Work/scratch/ with network access, OR explicitly authorize one cloud provider route for the private reference art.
 
 ## Studio MCP wedge / verify-device
 - Host session: DISPLAY=:0, WAYLAND_DISPLAY=wayland-1 (owner live Hyprland) — never adopt.

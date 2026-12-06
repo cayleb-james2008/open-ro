@@ -191,6 +191,9 @@ pub struct OwnershipBrief {
     /// Execution phase (1=Direction, 2=World/ScenePlan, 3=3D/UI, 4=Lookdev/Code/Juice/Economy, 5=Verification).
     #[serde(default = "default_phase")]
     pub phase: u8,
+    /// Observed verification proof checks (`luau_check`, `spatial_audit`, `playtest`, etc.).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub proof_checks: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -400,6 +403,44 @@ impl Default for AgentActivity {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileOverlapSignal {
+    pub path: String,
+    pub departments: Vec<String>,
+    pub brief_ids: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MissingCriticBrief {
+    pub brief_id: String,
+    pub title: String,
+    pub owner: String,
+    pub role: String,
+    pub verifier: String,
+    pub status: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PostSignalEntry {
+    pub seq: u64,
+    pub author: String,
+    pub classification: String,
+    pub reason: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SwarmSignalSummary {
+    pub total_posts: usize,
+    pub signal_posts: usize,
+    pub chatter_posts: usize,
+    pub signal_ratio_pct: u8,
+    pub overlap_count: usize,
+    pub overlaps: Vec<FileOverlapSignal>,
+    pub missing_critic_count: usize,
+    pub missing_critic: Vec<MissingCriticBrief>,
+    pub posts: Vec<PostSignalEntry>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BoardSnapshot {
     pub goal: String,
@@ -421,6 +462,8 @@ pub struct BoardSnapshot {
     pub clarifying_questions: Vec<ClarifyQuestion>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clarify_answers: Option<serde_json::Value>,
+    #[serde(default)]
+    pub signal: SwarmSignalSummary,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -428,8 +471,10 @@ pub struct BoardSnapshot {
 pub enum BoardEvent {
     Post { author: String, text: String },
     Claim { task_id: String, member: String },
+    RecordProof { task_id: String, member: String, checks: Vec<String> },
     SubmitForVerification { task_id: String, verifier: String },
     Verify { task_id: String, verifier: String, passed: bool },
+    VerifyWithProof { task_id: String, verifier: String, passed: bool, proof: Vec<String> },
     Write { member: String, paths: Vec<String> },
 }
 
@@ -440,6 +485,8 @@ pub enum SwarmError {
     UnknownBrief(String),
     UnknownMember(String),
     ForbiddenWrite(String),
+    MissingVerificationProof(String),
+    PrivilegeEscalation(String),
     InvalidTransition(String, BriefStatus, BriefStatus),
     BounceLimitReached(String),
     RunDissolved,
@@ -455,6 +502,13 @@ impl std::fmt::Display for SwarmError {
             SwarmError::UnknownBrief(id) => write!(f, "unknown brief {id}"),
             SwarmError::UnknownMember(n) => write!(f, "unknown member {n}"),
             SwarmError::ForbiddenWrite(msg) => write!(f, "write refused: {msg}"),
+            SwarmError::MissingVerificationProof(id) => write!(
+                f,
+                "cannot mark {id} Verified without observed check proof (e.g. luau_check, spatial_audit, playtest)"
+            ),
+            SwarmError::PrivilegeEscalation(msg) => {
+                write!(f, "privilege escalation blocked: {msg}")
+            }
             SwarmError::InvalidTransition(id, from, to) => {
                 write!(f, "brief {id} cannot move from {from:?} to {to:?}")
             }
@@ -991,6 +1045,7 @@ pub fn new_brief(id: &str, title: &str, owner: &str, role: Role, verifier: &str,
         wake_pending: false,
         depends_on: Vec::new(),
         phase: 1,
+        proof_checks: Vec::new(),
     }
 }
 
@@ -1105,7 +1160,7 @@ pub fn plan_from_chat(task: &str) -> SwarmPlan {
                 "Generate SmoothVoxel terrain via `terrain_sculpt` (`realm:\"{realm_preset}\"`) and lock `scene/scene_graph.json` via `scene_graph_plan` + `scene_graph_audit` (passed=true, >=35-stud unobstructed spawn sightline to hero focal landmark, zero AABB overlap); `critic` signs off Phase 2 before Phase 3 begins."
             );
             let t2_done = format!(
-                "Build focal 3D landmarks, <=15-stud props via `world_kit_generate` (theme:`{realm_preset}`) + `asset_forge_autoproduce`, modular studio architecture using `MaterialVariantsKit` + recessed Neon windows (NEVER stretched >15-stud neural blobs), and dressed `R15AvatarKit` (`Players:CreateHumanoidModelFromDescription`) NPCs (`r15_clothing_generate`, `SpecialMesh.Offset = Vector3.zero`, clean skin/hair/outfit separation); `WorldPlacement` raycast-snap, `spatial_audit` 0 findings."
+                "Drive Tripo Agentic Canvas (`adapter_invoke` `tripo-agentic-canvas-cli` / `POST /api/tripo/canvas` / `asset_forge_autoproduce` `builder:\"tripo_canvas\"`) as primary 3D generator -> Retopology -> Smart UV -> PBR -> Blender `.mesh` v2.00 + honest visual audit, using Free Blender MCP (`blender-mcp-oss` + `mesh_generate`) with Roblox stylization defaults (`1u = 1 stud`, satin PBR) + canonical R6 references (`assets/r6_reference/*.mesh`, `r6_base_mannequin_ref.png`) as the free default; build focal 3D landmarks & <=15-stud props via `world_kit_generate` (theme:`{realm_preset}`), modular studio architecture using `MaterialVariantsKit` + recessed Neon windows (NEVER stretched >15-stud neural blobs), and dressed `R15AvatarKit` (`Players:CreateHumanoidModelFromDescription`) NPCs (`r15_clothing_generate`, `SpecialMesh.Offset = Vector3.zero`, clean skin/hair/outfit separation); `WorldPlacement` raycast-snap, `spatial_audit` 0 findings."
             );
             let t3_done = "Scaffold `ui_kit_scaffold` (`AnimeUiKit.luau` + Wally `Fusion`) and forge crisp studio UI icons via `ui_kit_generate` (`provider:\"blender_studio_3d\"` or `mode:\"per_icon\"`, ZERO `procedural_fallback` slop, zero `#FF00FF` leaks), build single canonical `Shared/AnimeUiKit.luau` (replacing legacy `Shared/UiKit.luau`) + `ModalManager` (muting Workspace `Highlight`s on open), stud-scaled `BillboardGui`s (`UDim2.fromScale`, `MaxDistance <= 52`), responsive HUD at 1920x1080 & 844x390, zero clipped buttons/tiny Viewports/stale empty modals.".to_string();
             let t4_done = format!(
@@ -1249,7 +1304,11 @@ pub fn apply_board_event(state: &mut SwarmState, event: BoardEvent) -> Result<Pu
         BoardEvent::Claim { task_id, member } => {
             let m = find_member(&state.plan, &member).ok_or_else(|| SwarmError::UnknownMember(member.clone()))?.clone();
             if !m.role.may_write_files() {
-                return Err(SwarmError::ForbiddenWrite(format!("{} cannot claim work", m.name)));
+                return Err(SwarmError::PrivilegeEscalation(format!(
+                    "{} ({}) cannot claim authoring brief {task_id}",
+                    m.name,
+                    m.role.as_str()
+                )));
             }
             let (owner, status, depends_on) = {
                 let b = brief(&state.plan, &task_id).ok_or_else(|| SwarmError::UnknownBrief(task_id.clone()))?;
@@ -1284,12 +1343,59 @@ pub fn apply_board_event(state: &mut SwarmState, event: BoardEvent) -> Result<Pu
             }
             Ok(post)
         }
+        BoardEvent::RecordProof { task_id, member, checks } => {
+            let m = find_member(&state.plan, &member)
+                .ok_or_else(|| SwarmError::UnknownMember(member.clone()))?
+                .clone();
+            let b = brief(&state.plan, &task_id)
+                .ok_or_else(|| SwarmError::UnknownBrief(task_id.clone()))?
+                .clone();
+            let is_owner = b.owner.eq_ignore_ascii_case(&m.name);
+            let is_verifier = matches!(m.role, Role::Tester | Role::Verifier | Role::Critic)
+                && b.verifier.eq_ignore_ascii_case(&m.name);
+            if !is_owner && !is_verifier {
+                return Err(SwarmError::PrivilegeEscalation(format!(
+                    "{} cannot attach proof to brief {task_id} owned by {}",
+                    m.name, b.owner
+                )));
+            }
+            let clean_checks: Vec<String> = checks
+                .into_iter()
+                .map(|c| c.trim().to_string())
+                .filter(|c| !c.is_empty())
+                .collect();
+            if clean_checks.is_empty() {
+                return Err(SwarmError::MissingVerificationProof(task_id));
+            }
+            if let Some(bm) = brief_mut(&mut state.plan, &task_id) {
+                for chk in &clean_checks {
+                    if !bm.proof_checks.iter().any(|x| x == chk) {
+                        bm.proof_checks.push(chk.clone());
+                    }
+                }
+            }
+            let text = format!(
+                "@{} [proof] Observed checks for {task_id}: {}",
+                b.verifier,
+                clean_checks.join(", ")
+            );
+            Ok(append_post(state, &m.name, PostKind::System, &text, Some(task_id)))
+        }
         BoardEvent::SubmitForVerification { task_id, verifier } => {
             let status = brief(&state.plan, &task_id)
                 .ok_or_else(|| SwarmError::UnknownBrief(task_id.clone()))?
                 .status;
             if !matches!(status, BriefStatus::InProgress | BriefStatus::ChangesRequested) {
                 return Err(SwarmError::InvalidTransition(task_id, status, BriefStatus::AwaitingVerification));
+            }
+            let v_member = find_member(&state.plan, &verifier)
+                .ok_or_else(|| SwarmError::UnknownMember(verifier.clone()))?
+                .clone();
+            if !matches!(v_member.role, Role::Tester | Role::Verifier | Role::Critic) {
+                return Err(SwarmError::PrivilegeEscalation(format!(
+                    "cannot submit {task_id} to non-verifier role {}",
+                    v_member.role.as_str()
+                )));
             }
             let owner = brief(&state.plan, &task_id).unwrap().owner.clone();
             if let Some(b) = brief_mut(&mut state.plan, &task_id) {
@@ -1307,26 +1413,10 @@ pub fn apply_board_event(state: &mut SwarmState, event: BoardEvent) -> Result<Pu
             Ok(post)
         }
         BoardEvent::Verify { task_id, verifier, passed } => {
-            let b = brief(&state.plan, &task_id).ok_or_else(|| SwarmError::UnknownBrief(task_id.clone()))?;
-            let (expected, status) = (b.verifier.clone(), b.status);
-            if status != BriefStatus::AwaitingVerification {
-                return Err(SwarmError::InvalidTransition(task_id, status, BriefStatus::Verified));
-            }
-            let v = find_member(&state.plan, &verifier).ok_or_else(|| SwarmError::UnknownMember(verifier.clone()))?.clone();
-            if !matches!(v.role, Role::Tester | Role::Verifier | Role::Critic) || !v.name.eq_ignore_ascii_case(&expected) {
-                return Err(SwarmError::ForbiddenWrite(format!("{verifier} is not the assigned verifier for {task_id}")));
-            }
-            if passed {
-                if let Some(b) = brief_mut(&mut state.plan, &task_id) {
-                    b.status = BriefStatus::Verified;
-                    b.wake_pending = false;
-                }
-                let director = state.plan.director.clone();
-                let text = format!("@{director} [done] Verified card {task_id}.");
-                Ok(append_post(state, &verifier, PostKind::Done, &text, Some(task_id)))
-            } else {
-                do_bounce(state, &task_id, "verifier found defects")
-            }
+            apply_verify_event(state, task_id, verifier, passed, Vec::new())
+        }
+        BoardEvent::VerifyWithProof { task_id, verifier, passed, proof } => {
+            apply_verify_event(state, task_id, verifier, passed, proof)
         }
         BoardEvent::Write { member: who, paths } => {
             let m = find_member(&state.plan, &who).ok_or_else(|| SwarmError::UnknownMember(who.clone()))?.clone();
@@ -1352,6 +1442,89 @@ pub fn apply_board_event(state: &mut SwarmState, event: BoardEvent) -> Result<Pu
             let text = format!("@{} wrote {} on the public board.", m.name, paths.join(", "));
             Ok(append_post(state, &m.name, PostKind::System, &text, None))
         }
+    }
+}
+
+fn apply_verify_event(
+    state: &mut SwarmState,
+    task_id: String,
+    verifier: String,
+    passed: bool,
+    inline_proof: Vec<String>,
+) -> Result<PublicPost, SwarmError> {
+    let b = brief(&state.plan, &task_id)
+        .ok_or_else(|| SwarmError::UnknownBrief(task_id.clone()))?
+        .clone();
+    if b.status != BriefStatus::AwaitingVerification {
+        return Err(SwarmError::InvalidTransition(
+            task_id,
+            b.status,
+            BriefStatus::Verified,
+        ));
+    }
+    let v = find_member(&state.plan, &verifier)
+        .ok_or_else(|| SwarmError::UnknownMember(verifier.clone()))?
+        .clone();
+    if v.name.eq_ignore_ascii_case(&b.owner) {
+        return Err(SwarmError::PrivilegeEscalation(format!(
+            "{verifier} cannot self-verify its own brief {task_id}"
+        )));
+    }
+    if v.role.may_write_files()
+        || !matches!(v.role, Role::Tester | Role::Verifier | Role::Critic)
+        || !v.name.eq_ignore_ascii_case(&b.verifier)
+    {
+        return Err(SwarmError::PrivilegeEscalation(format!(
+            "{verifier} ({}) is not the assigned verifier for {task_id}",
+            v.role.as_str()
+        )));
+    }
+    if passed {
+        let mut collected: Vec<String> = b.proof_checks.clone();
+        for p in inline_proof {
+            let trimmed = p.trim();
+            if !trimmed.is_empty() && !collected.iter().any(|x| x == trimmed) {
+                collected.push(trimmed.to_string());
+            }
+        }
+        // Also recognize passing verification activity steps recorded on the board.
+        for act in &state.activity {
+            for step in &act.steps {
+                if step.ok
+                    && matches!(
+                        step.tool.as_str(),
+                        "luau_check"
+                            | "spatial_audit"
+                            | "playtest"
+                            | "sandbox_playtest"
+                            | "project_playtest"
+                            | "scene_graph_audit"
+                            | "mesh_audit"
+                            | "studio_capture"
+                            | "project_run_lune"
+                    )
+                    && !collected.iter().any(|x| x == &step.tool)
+                {
+                    collected.push(step.tool.clone());
+                }
+            }
+        }
+        if collected.is_empty() {
+            return Err(SwarmError::MissingVerificationProof(task_id));
+        }
+        if let Some(bm) = brief_mut(&mut state.plan, &task_id) {
+            bm.proof_checks = collected.clone();
+            bm.status = BriefStatus::Verified;
+            bm.wake_pending = false;
+        }
+        let director = state.plan.director.clone();
+        let text = format!(
+            "@{director} [done] Verified card {task_id} (proof: {}).",
+            collected.join(", ")
+        );
+        Ok(append_post(state, &verifier, PostKind::Done, &text, Some(task_id)))
+    } else {
+        do_bounce(state, &task_id, "verifier found defects")
     }
 }
 
@@ -1621,6 +1794,11 @@ pub fn sync_swarm_from_teamwork_detail(
                             .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
                             .unwrap_or_default(),
                         phase: t.get("phase").and_then(Value::as_u64).map(|p| p as u8).unwrap_or(1),
+                        proof_checks: verify_report
+                            .and_then(|vr| vr.get("playtest_passed").and_then(Value::as_bool))
+                            .filter(|&ok| ok)
+                            .map(|_| vec!["playtest".to_string()])
+                            .unwrap_or_default(),
                     }
                 })
                 .collect();
@@ -1655,8 +1833,156 @@ pub fn sync_swarm_from_teamwork_detail(
     }
 }
 
+fn classify_post_signal(post: &PublicPost) -> (&'static str, &'static str) {
+    let text = post.text.trim();
+    if text.is_empty() {
+        return ("chatter", "empty_post");
+    }
+    let low = text.to_ascii_lowercase();
+    let stripped = low
+        .split_whitespace()
+        .filter(|w| !w.starts_with('@'))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let is_ack_only = matches!(
+        stripped.trim_end_matches(|c: char| !c.is_ascii_alphanumeric()),
+        "ok" | "okay" | "ready" | "hello" | "hi" | "hey" | "thanks" | "thank you" | "ack" | "acknowledged" | "got it" | "standing by" | "on it" | "done"
+    );
+    if is_ack_only {
+        return ("chatter", "greeting_or_ack");
+    }
+    if matches!(
+        post.kind,
+        PostKind::Brief | PostKind::Bounce | PostKind::Wake | PostKind::Done | PostKind::Goal
+    ) {
+        return ("signal", "structured_board_event");
+    }
+    if post.is_done || post.is_bounce {
+        return ("signal", "completion_or_bounce");
+    }
+    let has_artifact_or_tag = [
+        ".luau", ".lua", ".json", ".glb", ".obj", ".md", "/", "[done]", "[verify]", "[critic]",
+        "[pass]", "[fail]", "passed", "failed", "verified", "rework", "audit",
+    ]
+    .iter()
+    .any(|tok| low.contains(tok));
+    if has_artifact_or_tag || post.task_id.is_some() {
+        return ("signal", "deliverable_or_verification");
+    }
+    if !post.mentions.is_empty() && stripped.len() > 16 {
+        return ("signal", "directed_coordination");
+    }
+    if stripped.len() >= 48 {
+        return ("signal", "substantive_update");
+    }
+    ("chatter", "brief_status_chatter")
+}
+
+/// Deterministic institutional signal analysis: cross-department file overlaps,
+/// completed briefs still missing `critic` verification, and signal-vs-chatter breakdown.
+pub fn compute_swarm_signal(state: &SwarmState) -> SwarmSignalSummary {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let mut by_path: BTreeMap<String, (BTreeSet<String>, BTreeSet<String>)> = BTreeMap::new();
+    for b in &state.plan.briefs {
+        let dept = b.role.as_str().to_string();
+        for raw_path in &b.owns {
+            let norm = raw_path.trim().replace('\\', "/");
+            if norm.is_empty() {
+                continue;
+            }
+            let entry = by_path.entry(norm).or_default();
+            entry.0.insert(dept.clone());
+            entry.1.insert(b.id.clone());
+        }
+    }
+    let overlaps: Vec<FileOverlapSignal> = by_path
+        .into_iter()
+        .filter(|(_, (depts, briefs))| depts.len() >= 2 && briefs.len() >= 2)
+        .map(|(path, (depts, briefs))| FileOverlapSignal {
+            path,
+            departments: depts.into_iter().collect(),
+            brief_ids: briefs.into_iter().collect(),
+        })
+        .collect();
+
+    let mut missing_critic = Vec::new();
+    for b in &state.plan.briefs {
+        if !matches!(b.status, BriefStatus::Verified | BriefStatus::AwaitingVerification) {
+            continue;
+        }
+        let verifier_is_critic = matches!(
+            b.verifier.trim().to_ascii_lowercase().as_str(),
+            "critic" | "critic_2"
+        );
+        let has_critic_post = state.log.iter().any(|p| {
+            let auth = p.author.trim().to_ascii_lowercase();
+            let is_critic_author = auth == "critic" || auth.starts_with("critic");
+            let same_task = p.task_id.as_deref() == Some(b.id.as_str())
+                || p.text.contains(&b.id);
+            let confirms = p.is_done
+                || p.text.to_ascii_lowercase().contains("verified")
+                || p.text.to_ascii_lowercase().contains("pass");
+            is_critic_author && same_task && confirms
+        });
+        let satisfied = (b.status == BriefStatus::Verified && verifier_is_critic) || has_critic_post;
+        if !satisfied {
+            let status_str = match b.status {
+                BriefStatus::Verified => "verified_without_critic",
+                BriefStatus::AwaitingVerification => "awaiting_verification",
+                _ => "other",
+            };
+            missing_critic.push(MissingCriticBrief {
+                brief_id: b.id.clone(),
+                title: b.title.clone(),
+                owner: b.owner.clone(),
+                role: b.role.as_str().to_string(),
+                verifier: b.verifier.clone(),
+                status: status_str.to_string(),
+            });
+        }
+    }
+
+    let mut signal_posts = 0usize;
+    let mut chatter_posts = 0usize;
+    let mut posts = Vec::with_capacity(state.log.len());
+    for p in &state.log {
+        let (cls, reason) = classify_post_signal(p);
+        if cls == "signal" {
+            signal_posts += 1;
+        } else {
+            chatter_posts += 1;
+        }
+        posts.push(PostSignalEntry {
+            seq: p.seq,
+            author: p.author.clone(),
+            classification: cls.to_string(),
+            reason: reason.to_string(),
+        });
+    }
+    let total_posts = posts.len();
+    let signal_ratio_pct = if total_posts == 0 {
+        100
+    } else {
+        ((signal_posts * 100) / total_posts) as u8
+    };
+
+    SwarmSignalSummary {
+        total_posts,
+        signal_posts,
+        chatter_posts,
+        signal_ratio_pct,
+        overlap_count: overlaps.len(),
+        overlaps,
+        missing_critic_count: missing_critic.len(),
+        missing_critic,
+        posts,
+    }
+}
+
 /// Single public board snapshot for REST responses and SSE payloads.
 pub fn board_snapshot(state: &SwarmState) -> BoardSnapshot {
+    let signal = compute_swarm_signal(state);
     BoardSnapshot {
         goal: state.plan.goal.clone(),
         size: state.plan.size,
@@ -1671,6 +1997,7 @@ pub fn board_snapshot(state: &SwarmState) -> BoardSnapshot {
         awaiting_user: state.awaiting_user,
         clarifying_questions: state.clarifying_questions.clone(),
         clarify_answers: state.clarify_answers.clone(),
+        signal,
     }
 }
 
@@ -1970,8 +2297,48 @@ mod v151_activity_tests {
 
         apply_board_event(&mut st, BoardEvent::Claim { task_id: "t1".into(), member: "architect".into() }).unwrap();
         apply_board_event(&mut st, BoardEvent::SubmitForVerification { task_id: "t1".into(), verifier: "critic".into() }).unwrap();
-        apply_board_event(&mut st, BoardEvent::Verify { task_id: "t1".into(), verifier: "critic".into(), passed: true }).unwrap();
+        // Claim-Requires-Proof: Verify without proof must fail closed!
+        assert!(matches!(
+            apply_board_event(&mut st, BoardEvent::Verify { task_id: "t1".into(), verifier: "critic".into(), passed: true }),
+            Err(SwarmError::MissingVerificationProof(_))
+        ));
+        // Privilege escalation: author cannot self-verify or claim verifier role!
+        assert!(matches!(
+            apply_board_event(&mut st, BoardEvent::VerifyWithProof { task_id: "t1".into(), verifier: "architect".into(), passed: true, proof: vec!["luau_check".into()] }),
+            Err(SwarmError::PrivilegeEscalation(_))
+        ));
+        apply_board_event(&mut st, BoardEvent::VerifyWithProof { task_id: "t1".into(), verifier: "critic".into(), passed: true, proof: vec!["scene_graph_audit".into()] }).unwrap();
         apply_board_event(&mut st, BoardEvent::Claim { task_id: "t2".into(), member: "sculptor".into() }).expect("t2 should unlock once t1 is Verified");
+    }
+
+    #[test]
+    fn compute_swarm_signal_detects_overlaps_missing_critic_and_chatter() {
+        let mut st = plan_to_state(plan_from_chat(
+            "Build a full game with combat systems, UI design, an in-game store and a marketing launch",
+        ))
+        .unwrap();
+        // Inject a cross-department overlap between brief 0 (architect) and brief 1 (sculptor)
+        st.plan.briefs[0].owns.push("src/shared/Constants.luau".into());
+        st.plan.briefs[1].owns.push("src/shared/Constants.luau".into());
+        // Mark brief 0 verified by non-critic verifier ("verifier") with no critic post
+        st.plan.briefs[0].status = BriefStatus::Verified;
+        st.plan.briefs[0].verifier = "verifier".into();
+        // Add signal and chatter posts
+        apply_board_event(&mut st, BoardEvent::Post { author: "architect".into(), text: "ok".into() }).unwrap();
+        apply_board_event(&mut st, BoardEvent::Post { author: "sculptor".into(), text: "@coordinator [done] Built src/shared/Constants.luau and verified".into() }).unwrap();
+
+        let sig = compute_swarm_signal(&st);
+        assert_eq!(sig.overlap_count, 1);
+        assert_eq!(sig.overlaps[0].path, "src/shared/Constants.luau");
+        assert!(sig.overlaps[0].departments.len() >= 2);
+        assert_eq!(sig.missing_critic_count, 1);
+        assert_eq!(sig.missing_critic[0].brief_id, st.plan.briefs[0].id);
+        assert!(sig.chatter_posts >= 1);
+        assert!(sig.signal_posts >= 1);
+
+        let snap = board_snapshot(&st);
+        assert_eq!(snap.signal.overlap_count, 1);
+        assert_eq!(snap.signal.missing_critic_count, 1);
     }
 }
 

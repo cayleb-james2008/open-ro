@@ -10,7 +10,7 @@
 use openro_rs::taste_packs::*;
 use serde_json::{json, Value};
 
-const EXPECTED_SHA256: &str = "2c9f1f42790bb66a3cfc2a78314325c9ecfb29cc0cd1a0b0d557f0809342bec9";
+const EXPECTED_SHA256: &str = "338cc84aa8a18857c96fed71e186dd71d5365314612d9f85a60bc9929f34d242";
 
 fn builtin() -> Pack {
     builtin_pack(DEFAULT_PACK_ID).expect("studio-default is embedded")
