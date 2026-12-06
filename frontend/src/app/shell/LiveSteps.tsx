@@ -229,7 +229,7 @@ export function LiveSteps({
 
       {!snapshot ? (
         <p className="px-3 pb-4 text-sm text-ink-2">
-          No team is running. Describe your game idea in the chat, and every step the agents take shows up here.
+          No team yet. Describe a game in the chat.
         </p>
       ) : (
         <>

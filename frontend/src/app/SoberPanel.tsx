@@ -201,6 +201,7 @@ export function SoberPanel({ projectId }: { projectId?: string | null }) {
     <div data-sober-panel className="flex h-full min-h-0 flex-col gap-2 bg-surface">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-hairline bg-board/55 px-2.5 py-2">
         <div className="flex flex-wrap items-center gap-1.5">
+          {running && (<>
           <Pill
             className={`px-2 py-0.5 text-xs font-medium ${
               running ? "bg-pill-active-bg text-pill-active-fg" : "bg-surface text-ink-2"
@@ -220,6 +221,7 @@ export function SoberPanel({ projectId }: { projectId?: string | null }) {
               Private display
             </Badge>
           )}
+          </>)}
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -275,12 +277,6 @@ export function SoberPanel({ projectId }: { projectId?: string | null }) {
         </div>
       </div>
 
-      {!slug && (
-        <div className="rounded-card border border-hairline bg-surface px-3 py-2 text-xs text-ink-2">
-          Open a project to play it here. The run stays muted and inside OpenRO.
-        </div>
-      )}
-
       <div
         className={
           "flex w-full shrink-0 flex-col items-center justify-center overflow-hidden rounded-card border border-hairline " +
@@ -320,8 +316,7 @@ export function SoberPanel({ projectId }: { projectId?: string | null }) {
             </span>
             <h3 className="text-sm font-medium text-ink">Nothing playing yet</h3>
             <p className="text-xs leading-relaxed text-ink-2">
-              Start a run to capture the private display here. Nothing opens over your desktop and
-              the audio stays muted.
+              {slug ? "Press Start to play your game here, muted." : "Build or open a game, then press Start."}
             </p>
           </div>
         )}
