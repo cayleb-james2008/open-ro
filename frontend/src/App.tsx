@@ -50,6 +50,8 @@ import {
   Upload,
   Users,
   X,
+  Archive,
+  Pin,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
@@ -179,6 +181,7 @@ const CommandPalette = lazy(() =>
 const StartupWizard = lazy(() =>
   import("./app/StartupWizard").then((m) => ({ default: m.StartupWizard })),
 );
+import { ChatRowMenu, type ChatAction } from "./app/ChatRowMenu";
 const SnapshotsDialog = lazy(() =>
   import("./app/SnapshotsDialog").then((m) => ({ default: m.SnapshotsDialog })),
 );
@@ -563,6 +566,7 @@ export function App() {
 
   const [chats, setChats] = useState<ChatList | null>(null);
   const [chatsError, setChatsError] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
   const [lines, setLines] = useState<string[]>([]);
   const [threadError, setThreadError] = useState(false);
   const [ideas, setIdeas] = useState<Idea[]>([]);
@@ -3558,10 +3562,33 @@ export function App() {
   );
 
   const filteredChats = useMemo(() => {
-    const all = chats?.chats || [];
+    const all = (chats?.chats || []).filter((c) => showArchived || !c.archived);
     const q = chatQuery.trim().toLowerCase();
-    return q ? all.filter((c) => (c.title || "New chat").toLowerCase().includes(q)) : all;
-  }, [chats, chatQuery]);
+    const hit = q ? all.filter((c) => (c.title || "New chat").toLowerCase().includes(q)) : all;
+    return [...hit.filter((c) => c.pinned), ...hit.filter((c) => !c.pinned)];
+  }, [chats, chatQuery, showArchived]);
+  const archivedCount = (chats?.chats || []).filter((c) => c.archived).length;
+
+  const updateChat = async (id: string, action: ChatAction, title?: string) => {
+    try {
+      const r = await fetch("/api/chats/update", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, action, title }),
+      });
+      if (!r.ok) throw new Error("update");
+    } catch {
+      toast.error("Could not update that chat.");
+      return;
+    }
+    if (action === "archive" && id === activeId) {
+      const next = chats?.chats.find((c) => c.id !== id && !c.archived);
+      if (next) await switchChat(next.id);
+      else await newChat();
+    } else if (action === "delete") await refreshAll();
+    else await refreshChats();
+    if (action === "archive") toast("Chat archived", { action: { label: "Undo", onClick: () => void updateChat(id, "unarchive") } });
+  };
 
   // Left Rail (244px collapsible desktop, Vaul drawer <1100px)
   const leftDockBody = (
@@ -3712,7 +3739,7 @@ export function App() {
                     const rawTitle = c.title || "New chat";
                     const shownTitle = rawTitle.length > 52 ? `${rawTitle.slice(0, 49).trimEnd()}…` : rawTitle;
                     return (
-                      <li key={c.id} className="relative w-full min-w-0">
+                      <li key={c.id} className="group/row relative w-full min-w-0">
                         {isCurrent && (
                           <m.span
                             layoutId="chat-rail-active"
@@ -3727,22 +3754,39 @@ export function App() {
                           title={rawTitle}
                           aria-current={isCurrent ? "true" : undefined}
                           onClick={() => void switchChat(c.id)}
-                          className="chat-btn relative z-10 h-auto min-h-8 w-full min-w-0 justify-between gap-2 overflow-hidden rounded-card border-transparent bg-transparent px-2.5 py-1.5 text-left font-normal text-ink-2 hover:bg-board/50 hover:text-ink aria-[current=true]:font-medium aria-[current=true]:text-ink max-md:min-h-11"
+                          className="chat-btn relative z-10 h-auto min-h-8 w-full min-w-0 justify-between gap-2 overflow-hidden rounded-card border-transparent bg-transparent py-1.5 pl-2.5 pr-10 text-left font-normal text-ink-2 hover:bg-board/50 hover:text-ink aria-[current=true]:font-medium aria-[current=true]:text-ink max-md:min-h-11"
                         >
-                          <span className="min-w-0 flex-1 whitespace-normal text-left text-sm leading-snug [overflow-wrap:anywhere]">
+                          {c.pinned && <Pin className="size-3.5 shrink-0 text-icon" strokeWidth={1.75} aria-label="Pinned" />}
+                          <span className={`min-w-0 flex-1 whitespace-normal text-left text-[15px] leading-snug [overflow-wrap:anywhere] ${c.unread ? "font-medium text-ink" : ""} ${c.archived ? "opacity-70" : ""}`}>
                             {shownTitle}
                           </span>
+                          {c.unread && <span className="size-2 shrink-0 rounded-full bg-blue" role="img" aria-label="Unread" />}
                           {inflight[c.id] ? (
                             <Pill className="shrink-0 bg-surface px-1.5 py-0 text-xs text-ink">working</Pill>
                           ) : c.swarm_run_id ? (
                             <Pill className="shrink-0 bg-surface px-1.5 py-0 text-xs text-ink-2">swarm</Pill>
                           ) : null}
                         </Button>
+                        <ChatRowMenu
+                          chat={c}
+                          onAction={(a, t) => void updateChat(c.id, a, t)}
+                        />
                       </li>
                     );
                   })}
                 </ul>
               </LayoutGroup>
+            )}
+            {archivedCount > 0 && (
+              <button
+                type="button"
+                aria-pressed={showArchived}
+                onClick={() => setShowArchived((v) => !v)}
+                className="mt-2 flex min-h-9 items-center gap-2 rounded-lg px-2.5 text-left text-[13px] text-ink-2 outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-focus max-md:min-h-11"
+              >
+                <Archive className="size-4 text-icon" strokeWidth={1.75} aria-hidden />
+                {showArchived ? "Hide archived" : `Archived (${archivedCount})`}
+              </button>
             )}
           </div>
         </div>
