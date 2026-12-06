@@ -1223,6 +1223,8 @@ fn place_tree_and_config_never_block_while_agent_mutex_is_held_and_config_valida
     let (code, t0) = api_json(port, "GET", "/api/place-tree", None);
     assert_eq!(code, 200);
     assert!(t0["scripts"]["ServerScriptService.Boot"].is_string());
+    // Warm the config reads too (a slow local gateway is probed once, then cached)
+    let _ = api_json(port, "GET", "/api/config", None);
 
     // Hold shared.agent mutex to simulate a long /api/chat model turn (#31)
     let hold_guard = shared.agent.lock().unwrap();

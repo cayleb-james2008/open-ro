@@ -148,6 +148,24 @@ fn python_has_camoufox_any(py: &Path) -> bool {
 
 /// Locate a Python 3 interpreter with a Camoufox-compatible Playwright build.
 pub fn camoufox_python_bin() -> Option<PathBuf> {
+    // The Settings screen asks on every open and the search starts up to six
+    // Python processes, so reuse the answer for a minute.
+    static CACHE: std::sync::Mutex<Option<(std::time::Instant, Option<PathBuf>)>> = std::sync::Mutex::new(None);
+    if let Ok(c) = CACHE.lock() {
+        if let Some((at, found)) = c.as_ref() {
+            if at.elapsed() < std::time::Duration::from_secs(60) {
+                return found.clone();
+            }
+        }
+    }
+    let found = camoufox_python_bin_now();
+    if let Ok(mut c) = CACHE.lock() {
+        *c = Some((std::time::Instant::now(), found.clone()));
+    }
+    found
+}
+
+fn camoufox_python_bin_now() -> Option<PathBuf> {
     for env_key in ["OPENRO_CAMOUFOX_PYTHON", "OPENRO_SHARED_BROWSER_PY"] {
         if let Ok(raw) = std::env::var(env_key) {
             let p = PathBuf::from(raw.trim());
