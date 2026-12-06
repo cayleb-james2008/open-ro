@@ -9,8 +9,8 @@ Read this alongside `world-craft-bar`, `hero-forge-quality`, and `trending-simul
 
 ## 3-Tier 3D Asset Decision Tree
 
-1. **Stylized Characters, Pets, Eggs & Hero Props -> `asset_forge_autoproduce` (`builder:"pixal3d_rocm"`, `quality?:"roblox"`):**
-   - Generates clean Roblox stylized ChatGPT 3:1 turnaround (chunky clean mid-poly silhouettes, bold beveled color blocks, smooth hand-painted shading, zero hyper-realistic grimdark grit) -> ROCm 3D reconstruction -> Blender polish -> Roblox `.mesh v2.00` + `1024px` albedo `.png` (`<= 10k` tris).
+1. **Stylized Characters, Pets, Eggs & Hero Props -> `asset_forge_autoproduce` (`builder:"tripo_studio"` or `"tripo_api"`; free: `"blender_mcp"`):**
+   - Generates clean Roblox stylized ChatGPT 3:1 turnaround (chunky clean mid-poly silhouettes, bold beveled color blocks, smooth hand-painted shading, zero hyper-realistic grimdark grit) -> Tripo 3D reconstruction -> Blender polish -> Roblox `.mesh v2.00` + `1024px` albedo `.png` (`<= 10k` tris).
 2. **Custom Multi-Part Architecture & World Landmarks -> `blender_session_exec` + `blender_session_export`:**
    - Persistent `.blend` session across turns (`front`, `three_quarter`, `side`, `top` visual inspection PNGs between edits), then bakes & exports native Roblox `.mesh v2.00` + `.png` + `AssetIds.luau` with zero blind one-shot geometry.
 3. **Environmental Props & PBR Materials -> `polyhaven_search` / `polyhaven_import` + `pbr_material_generate`:**

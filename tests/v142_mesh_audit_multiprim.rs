@@ -1,7 +1,7 @@
 // Regression: multi-primitive GLBs must not panic the mesh audit.
 // Old code used indices.len() as the per-primitive vertex offset, which is wrong
 // as soon as one primitive is indexed and the next is not.
-use std::path::Path;
+use std::path::PathBuf;
 
 fn glb(json: &str, bin: &[u8]) -> Vec<u8> {
     let mut j = json.as_bytes().to_vec();
@@ -30,12 +30,13 @@ fn multiprimitive_glb_audit_does_not_panic() {
         for v in xyz { bin.extend_from_slice(&v.to_le_bytes()); }
     }
     for i in [0u16, 1, 0, 1, 0, 1] { bin.extend_from_slice(&i.to_le_bytes()); }
-    let path = Path::new("/home/cayleb/Work/scratch/v142-multiprim-regression.glb");
-    std::fs::write(path, glb(json, &bin)).expect("write regression glb");
-    let m = openro_rs::mesh_audit::glb_metrics(path);
+    let path = openro_rs::config::scratch_root()
+        .join(format!("v142-multiprim-regression-{}.glb", std::process::id()));
+    std::fs::write(&path, glb(json, &bin)).expect("write regression glb");
+    let m = openro_rs::mesh_audit::glb_metrics(&path);
     assert!(m.is_some(), "multi-primitive GLB must still produce metrics");
     let m = m.unwrap();
     assert_eq!(m.triangles, 3, "2 indexed + 1 non-indexed triangles");
     assert_eq!(m.format, "glb");
-    std::fs::remove_file(path).ok();
+    std::fs::remove_file(&path).ok();
 }

@@ -1,0 +1,148 @@
+{
+  "preset": "valkyrie_aegis",
+  "display_name": "Valkyrie Aegis",
+  "pose": "r6_hero_upright",
+  "render_mode": "studio_pbr",
+  "face_plate": "face_valkyrie_aegis.png",
+  "skin_torso": "#1f2738",
+  "skin": "#f6caa7",
+  "pants": "#1f2738",
+  "sleeve": "#dce2ec",
+  "collar": "#e4e9f2",
+  "belt": "#c79a38",
+  "boot": "#d2dae6",
+  "gold": "#f2c652",
+  "trim": "#f2c652",
+  "arm_style": "armored",
+  "leg_style": "greaves",
+  "arm_spacing_studs": 1.5,
+  "base_part_scales": {
+    "torso": [
+      0.56,
+      0.56,
+      0.86
+    ]
+  },
+  "parts": [
+    {
+      "id": "aegis_cuirass",
+      "glb": "aegis_cuirass.glb",
+      "attach_to": "Torso",
+      "attachment_name": "BodyFrontAttachment",
+      "mirror_x": false,
+      "fit_mode": "fit_bounds",
+      "target_size_studs": [
+        2.16,
+        1.36,
+        2.26
+      ],
+      "offset_studs": [
+        0.0,
+        -0.04,
+        -0.02
+      ],
+      "rot_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "material_profile": "armor"
+    },
+    {
+      "id": "aegis_cloak",
+      "glb": "aegis_cloak.glb",
+      "attach_to": "Torso",
+      "attachment_name": "BodyBackAttachment",
+      "mirror_x": false,
+      "fit_mode": "fit_bounds",
+      "target_size_studs": [
+        2.36,
+        1.08,
+        3.4
+      ],
+      "offset_studs": [
+        0.0,
+        0.64,
+        -0.52
+      ],
+      "rot_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "material_profile": "cloth"
+    },
+    {
+      "id": "aegis_pauldron",
+      "glb": "aegis_pauldron.glb",
+      "attach_to": "LeftArm",
+      "attachment_name": "LeftShoulderAttachment",
+      "mirror_x": true,
+      "fit_mode": "fit_bounds",
+      "target_size_studs": [
+        1.26,
+        1.2,
+        0.88
+      ],
+      "offset_studs": [
+        -0.02,
+        0.0,
+        0.66
+      ],
+      "rot_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "material_profile": "armor"
+    },
+    {
+      "id": "aegis_hair",
+      "glb": "aegis_hair.glb",
+      "attach_to": "Head",
+      "attachment_name": "HairAttachment",
+      "mirror_x": false,
+      "fit_mode": "fit_bounds",
+      "target_size_studs": [
+        1.92,
+        1.88,
+        2.24
+      ],
+      "offset_studs": [
+        0.0,
+        0.08,
+        0.04
+      ],
+      "rot_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "material_profile": "hair"
+    },
+    {
+      "id": "aegis_tiara",
+      "glb": "aegis_tiara.glb",
+      "attach_to": "Head",
+      "attachment_name": "HatAttachment",
+      "mirror_x": false,
+      "fit_mode": "fit_bounds",
+      "target_size_studs": [
+        1.46,
+        1.24,
+        0.72
+      ],
+      "offset_studs": [
+        0.0,
+        -0.14,
+        0.46
+      ],
+      "rot_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "material_profile": "metal"
+    }
+  ]
+}

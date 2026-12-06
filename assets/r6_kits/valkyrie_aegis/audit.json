@@ -1,0 +1,30 @@
+{
+  "path": "assets/r6_kits/valkyrie_aegis/out/character/meshes/valkyrie_aegis_torso.mesh",
+  "ok": true,
+  "errors": [],
+  "stats": {
+    "vert_count": 80,
+    "face_count": 44,
+    "bounds_min": [
+      -0.56,
+      2.14,
+      -0.28
+    ],
+    "bounds_max": [
+      0.56,
+      3.86,
+      0.28
+    ],
+    "bounds_size": [
+      1.12,
+      1.72,
+      0.56
+    ],
+    "has_uvs": true,
+    "has_normals": true,
+    "has_colors": false,
+    "vertex_size": 36
+  },
+  "total_tris": 16086,
+  "max_tris": 20000
+}

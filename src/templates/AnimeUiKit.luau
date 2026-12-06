@@ -27,6 +27,23 @@ local C = {
 	AccentInk = Color3.fromRGB(11, 20, 0),
 }
 AnimeUiKit.Colors = C
+AnimeUiKit.SanctumPalettes = {
+	glassTransparency = 0.10, -- 90% opacity glass over blurred SanctumBackdrop
+	Dark = {
+		surface = Color3.fromRGB(16, 20, 30),
+		surfaceAlt = Color3.fromRGB(22, 26, 40),
+		goldTrim = Color3.fromRGB(250, 204, 21),
+		crimsonAccent = Color3.fromRGB(225, 29, 72),
+		ink = Color3.fromRGB(248, 250, 252),
+	},
+	Light = { -- Washi Parchment & Vermilion Gold (#67 Settings-only toggle)
+		surface = Color3.fromRGB(244, 239, 229),
+		surfaceAlt = Color3.fromRGB(233, 226, 212),
+		goldTrim = Color3.fromRGB(194, 134, 24),
+		crimsonAccent = Color3.fromRGB(190, 24, 58),
+		ink = Color3.fromRGB(24, 24, 32),
+	},
+}
 AnimeUiKit.RarityColors = {
 	Common = Color3.fromRGB(185, 192, 204),
 	Uncommon = Color3.fromRGB(55, 231, 103),
@@ -34,7 +51,29 @@ AnimeUiKit.RarityColors = {
 	Epic = Color3.fromRGB(195, 86, 224),
 	Legendary = Color3.fromRGB(251, 204, 72),
 	Mythic = Color3.fromRGB(249, 1, 7),
+	Keystone = Color3.fromRGB(250, 204, 21),
+	CursedEvent = Color3.fromRGB(220, 38, 127),
 }
+
+function AnimeUiKit.AttachCornerFiligree(parent: GuiObject, filigreeAssetId: string, color: Color3?)
+	local col = color or AnimeUiKit.SanctumPalettes.Dark.goldTrim
+	for idx, pos in ipairs({
+		UDim2.fromOffset(3, 3),
+		UDim2.new(1, -17, 0, 3),
+	}) do
+		local cornerImg = Instance.new("ImageLabel")
+		cornerImg.Name = "CornerFiligree_" .. tostring(idx)
+		cornerImg.BackgroundTransparency = 1
+		cornerImg.Size = UDim2.fromOffset(14, 14)
+		cornerImg.Position = pos
+		cornerImg.Image = filigreeAssetId
+		cornerImg.ImageColor3 = col
+		cornerImg.ImageTransparency = 0.25
+		cornerImg.Rotation = if idx == 2 then 90 else 0
+		cornerImg.ZIndex = parent.ZIndex + 1
+		cornerImg.Parent = parent
+	end
+end
 
 local function pkg(name: string): any
 	local pkgs = ReplicatedStorage:FindFirstChild("Packages")
@@ -44,6 +83,7 @@ local function pkg(name: string): any
 		if ok then
 			return res
 		end
+		warn("AnimeUiKit: optional package " .. name .. " failed to load: " .. tostring(res))
 	end
 	return nil
 end

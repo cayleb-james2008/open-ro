@@ -71,12 +71,14 @@ jobs:
       - name: Build
         run: cargo build --release --locked --bin "$BIN" --target ${{ matrix.target }}
       - name: Stage and check the asset
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
         run: |
           mkdir dist
           cp "target/${{ matrix.target }}/release/${BIN}${{ matrix.ext }}" "dist/${BIN}-${{ matrix.target }}${{ matrix.ext }}"
           out="$("dist/${BIN}-${{ matrix.target }}${{ matrix.ext }}" --version)"
           echo "$out"
-          case "$out" in *"${{ needs.plan.outputs.version }}"*) ;; *) echo "binary does not report version ${{ needs.plan.outputs.version }}"; exit 1;; esac
+          case "$out" in *"$VERSION"*) ;; *) echo "binary does not report version $VERSION"; exit 1;; esac
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ env.BIN }}-${{ matrix.target }}
@@ -97,17 +99,20 @@ jobs:
           path: dist
           merge-multiple: true
       - name: Checksums and notes
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
         run: |
           test -n "$(ls dist)" || { echo "no build succeeded"; exit 1; }
           (cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS)
-          ver="${{ needs.plan.outputs.version }}"
+          ver="$VERSION"
           awk -v v="$ver" '$0 ~ "^## \\[?"v"\\]?( |$)" {f=1; next} /^## / {f=0} f' CHANGELOG.md > notes.md
           test -s notes.md || echo "Release $ver." > notes.md
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
         run: |
-          ver="v${{ needs.plan.outputs.version }}"
+          ver="v$VERSION"
           # The plan step checks for an existing release, but the main-push and
           # tag-push workflows run concurrently in separate concurrency groups.
           # Re-check immediately before create so a concurrent winner cannot

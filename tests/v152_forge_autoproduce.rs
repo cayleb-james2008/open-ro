@@ -8,12 +8,10 @@
 //! frozen parity script is never edited.
 
 use openro_rs::asset_forge::{
-    autoproduce_apply_parity, autoproduce_builder_for, autoproduce_builder_for_roots,
-    autoproduce_pipeline_plan, autoproduce_receipt_field_names, autoproduce_request_field_names,
-    autoproduce_sheet_acceptable, local_rocm_predecimate_before_paint, AutoproduceReceipt,
-    AutoproduceRequest, AUTOPRODUCE_HARD_SURFACE_BUILDER, AUTOPRODUCE_ORGANIC_BUILDER,
-    AUTOPRODUCE_PIXAL3D_BUILDER, AUTOPRODUCE_TRELLIS2_BUILDER, FORGE_AUTOPRODUCE_SHEET_PX,
-    FORGE_STAGES, SHEET_GEN_SCHEMA, SHEET_VALIDATE_SCHEMA,
+    autoproduce_apply_parity, autoproduce_builder_for, autoproduce_pipeline_plan, autoproduce_receipt_field_names, autoproduce_request_field_names,
+    autoproduce_sheet_acceptable, AutoproduceReceipt,
+    AutoproduceRequest, AUTOPRODUCE_HARD_SURFACE_BUILDER, AUTOPRODUCE_TRIPO_STUDIO_BUILDER, FORGE_AUTOPRODUCE_SHEET_PX,
+    SHEET_GEN_SCHEMA, SHEET_VALIDATE_SCHEMA,
 };
 use openro_rs::config::scratch_root;
 use serde_json::{json, Value};
@@ -38,7 +36,7 @@ fn sample_receipt() -> AutoproduceReceipt {
         action: "forge/autoproduce".to_string(),
         asset: "dragon_aura_egg".to_string(),
         mode: "character".to_string(),
-        builder: AUTOPRODUCE_ORGANIC_BUILDER.to_string(),
+        builder: AUTOPRODUCE_TRIPO_STUDIO_BUILDER.to_string(),
         sheet_path: None,
         sheet_sha256: None,
         sheet_validation: None,
@@ -63,7 +61,7 @@ fn honest_generated() -> Value {
         "generator": "local-blender-orthographic",
         "modelId": "blender-5.2.2/egg_aura_fins",
         "device": "blender-eevee-headless",
-        "hfHome": "/home/cayleb/Work/scratch/hf-cache",
+        "hfHome": "/var/cache/openro/hf-cache",
         "seed": 42,
         "width": 1536,
         "height": 512,
@@ -228,59 +226,10 @@ fn hard_surface_uses_blender_blueprint_first() {
 
     // Plant a builder-selection bug: a pedestal must never fall to neural.
     assert_ne!(autoproduce_builder_for("anime_egg_pedestal", "character"),
-               AUTOPRODUCE_ORGANIC_BUILDER);
+               AUTOPRODUCE_TRIPO_STUDIO_BUILDER);
     let mut broken = plan.clone();
     broken["order"] = json!(["sheet_gen", "parity", "blueprint_blender"]);
     assert_ne!(broken["order"], plan["order"], "planted order bug did not apply");
-}
-
-#[test]
-fn organic_uses_hunyuan3d_predecimate_before_paint() {
-    let missing = std::path::Path::new("/nonexistent-openro-models");
-    assert_eq!(
-        autoproduce_builder_for_roots("dragon_aura_egg", "character", missing, missing, missing),
-        AUTOPRODUCE_ORGANIC_BUILDER
-    );
-    assert_eq!(
-        autoproduce_builder_for_roots("shonen_spirit_v1", "character", missing, missing, missing),
-        AUTOPRODUCE_ORGANIC_BUILDER
-    );
-    let active = autoproduce_builder_for("dragon_aura_egg", "character");
-    assert!(
-        matches!(
-            active,
-            AUTOPRODUCE_PIXAL3D_BUILDER | AUTOPRODUCE_TRELLIS2_BUILDER | AUTOPRODUCE_ORGANIC_BUILDER
-        ),
-        "unexpected organic builder: {active}"
-    );
-    assert!(local_rocm_predecimate_before_paint(), "paint ran before decimation");
-
-    let plan = autoproduce_pipeline_plan(AUTOPRODUCE_ORGANIC_BUILDER);
-    let order: Vec<&str> = plan["order"].as_array().expect("order")
-        .iter().filter_map(Value::as_str).collect();
-    assert_eq!(order, ["sheet_gen", "sheet_validate", "shape", "predecimate", "uv_paint", "parity"]);
-    let decimate = order.iter().position(|s| *s == "predecimate").expect("predecimate");
-    let paint = order.iter().position(|s| *s == "uv_paint").expect("uv_paint");
-    assert!(decimate < paint, "predecimate must precede uv_paint");
-    assert_eq!(plan["predecimate_before_paint"], json!(true));
-    assert_eq!(plan["upload"], json!(false));
-
-    // The frozen stage table itself proves the builder order, not a comment.
-    assert_eq!(FORGE_STAGES[1].0, "predecimate");
-    assert_eq!(FORGE_STAGES[2].0, "uv_paint");
-    let mut broken_order = order.clone();
-    broken_order.swap(decimate, paint);
-    assert!(broken_order.iter().position(|s| *s == "predecimate").unwrap()
-          > broken_order.iter().position(|s| *s == "uv_paint").unwrap(),
-            "planted predecimate/paint swap was not detected");
-
-    // Live generation is opt-in; without the gate we stop here honestly.
-    if std::env::var_os("OPENRO_V152_AUTOPRODUCE_LIVE").is_none() {
-        eprintln!("SKIP live autoproduce: OPENRO_V152_AUTOPRODUCE_LIVE is not set");
-        return;
-    }
-    let dir = scratch("live-organic");
-    assert!(!dir.starts_with("/tmp"));
 }
 
 /// Opt-in live smoke: proves the real generator + unmodified validator run and

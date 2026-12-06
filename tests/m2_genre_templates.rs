@@ -1,6 +1,6 @@
 //! M2 PR B integration & verification suite:
 //! - `Idea` + `MarketTaste` extended with `FeelProfile` and `template_id`
-//! - 3 complete 100% original Feel-Proven Genre Templates:
+//! - 3 complete Feel-Proven Genre Templates:
 //!   1. `anime-card-battles-apex` (`anime-rng-cards`, "Anime RNG Card Battler")
 //!   2. `viral-sim-tycoon-template` (`viral-sim-tycoon`, "Viral Sim & Tycoon")
 //!   3. `anime-action-rpg-td-template` (`anime-action-rpg-td`, "Anime Action RPG / Tower Defense")

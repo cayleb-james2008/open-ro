@@ -8,8 +8,8 @@ use serde_json::json;
 use std::path::PathBuf;
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = PathBuf::from(format!(
-        "/home/cayleb/Work/scratch/test-wave2-{name}-{}",
+    let dir = openro_rs::config::scratch_root().join(format!(
+        "openro-test-wave2-{name}-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&dir);

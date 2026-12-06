@@ -21,7 +21,7 @@ fn parent_env() -> BTreeMap<String, String> {
     BTreeMap::from([
         ("DISPLAY".to_string(), ":0".to_string()),
         ("WAYLAND_DISPLAY".to_string(), "wayland-1".to_string()),
-        ("HOME".to_string(), "/home/cayleb".to_string()),
+        ("HOME".to_string(), "/home/openro-test".to_string()),
     ])
 }
 

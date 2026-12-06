@@ -199,9 +199,8 @@ fn a_sober_crash_dialog_is_never_a_gameplay_frame() {
     assert!(detect_crash_dialog(&blank).is_none());
     assert!(!png_has_visible_content(&blank));
 
-    let real = PathBuf::from(
-        "/home/cayleb/Work/scratch/taste-audit/after/sober-v141-client-crash.png",
-    );
+    let real = PathBuf::from(std::env::var("HOME").unwrap_or_default())
+        .join("Work/scratch/taste-audit/after/sober-v141-client-crash.png");
     if let Ok(bytes) = std::fs::read(&real) {
         assert!(
             detect_crash_dialog(&bytes).is_some(),
@@ -284,24 +283,19 @@ fn live_vulkan_playtest_when_opted_in() {
     let session = mgr.start(&req).expect("start live Sober");
     assert!(session.muted, "live agent runs stay muted");
     assert!(session.private_display);
-    // Exact-PID ledger for the live run (no pattern kills, no /tmp).
+    // Exact-PID ledger for the live run (no pattern kills, never /tmp).
+    let ledger = openro_rs::config::scratch_root();
     if let Some(pid) = session.pids.child {
-        std::fs::write("/home/cayleb/Work/scratch/v142-sober-live.pid", pid.to_string())
+        std::fs::write(ledger.join("v142-sober-live.pid"), pid.to_string())
             .expect("record launcher PID");
     }
     if let Some(pid) = session.pids.xvfb {
-        std::fs::write(
-            "/home/cayleb/Work/scratch/v142-sober-live-xvfb.pid",
-            pid.to_string(),
-        )
-        .expect("record Xvfb PID");
+        std::fs::write(ledger.join("v142-sober-live-xvfb.pid"), pid.to_string())
+            .expect("record Xvfb PID");
     }
     if let Some(pid) = session.pids.compositor {
-        std::fs::write(
-            "/home/cayleb/Work/scratch/v142-sober-live-compositor.pid",
-            pid.to_string(),
-        )
-        .expect("record compositor PID");
+        std::fs::write(ledger.join("v142-sober-live-compositor.pid"), pid.to_string())
+            .expect("record compositor PID");
     }
     let shot = mgr
         .screenshot_with_timeout("v142-live", &out, std::time::Duration::from_secs(90))
@@ -315,7 +309,7 @@ fn live_vulkan_playtest_when_opted_in() {
     );
     let teardown = mgr.stop("v142-live").expect("stop live Sober");
     assert!(teardown.all_gone, "exact-PID teardown failed: {teardown:?}");
-    let _ = std::fs::remove_file("/home/cayleb/Work/scratch/v142-sober-live.pid");
-    let _ = std::fs::remove_file("/home/cayleb/Work/scratch/v142-sober-live-xvfb.pid");
-    let _ = std::fs::remove_file("/home/cayleb/Work/scratch/v142-sober-live-compositor.pid");
+    let _ = std::fs::remove_file(ledger.join("v142-sober-live.pid"));
+    let _ = std::fs::remove_file(ledger.join("v142-sober-live-xvfb.pid"));
+    let _ = std::fs::remove_file(ledger.join("v142-sober-live-compositor.pid"));
 }

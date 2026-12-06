@@ -2,7 +2,8 @@
 //!
 //! Manages `scene/scene_graph.json` (`scene_graph_plan` & `scene_graph_audit`):
 //! - Enforces valid canonical Studio `realm_preset`
-//! - Enforces `hunyuan3d` / `polyhaven` / `blender_session` provenance on `hero_focal_landmark`
+//! - Enforces `tripo_*` / `polyhaven` / `blender_session` provenance on `hero_focal_landmark`
+//!   (`hunyuan3d` stays accepted only so already-saved scene graphs keep passing)
 //! - Enforces clear `>= 35`-stud unobstructed spawn sightline from `spawn_origin` to `hero_focal_landmark`
 //! - Enforces zero pairwise AABB overlaps across scene nodes
 //! - Enforces `pbr_required: true` on focal & architectural structures.
@@ -55,14 +56,14 @@ fn is_valid_realm_preset(s: &str) -> bool {
 fn is_hero_provenance(prov: &str) -> bool {
     matches!(
         prov.trim().to_ascii_lowercase().as_str(),
-        "hunyuan3d" | "polyhaven" | "blender_session"
+        "tripo_studio" | "tripo_api" | "polyhaven" | "blender_session" | "hunyuan3d"
     )
 }
 
 fn is_allowed_provenance(prov: &str) -> bool {
     matches!(
         prov.trim().to_ascii_lowercase().as_str(),
-        "hunyuan3d" | "polyhaven" | "blender_session" | "world_kit" | "olympus_kit"
+        "tripo_studio" | "tripo_api" | "polyhaven" | "blender_session" | "hunyuan3d" | "world_kit" | "olympus_kit"
     )
 }
 
@@ -136,7 +137,7 @@ pub fn default_scene_graph(realm_preset: &str) -> SceneGraphDoc {
             SceneNode {
                 id: "hero_sanctum_monument".to_string(),
                 kind: "hero_landmark".to_string(),
-                provenance: "hunyuan3d".to_string(),
+                provenance: "tripo_studio".to_string(),
                 position: [0.0, 14.0, -34.0],
                 size: [20.0, 28.0, 20.0],
                 pbr_required: true,
@@ -229,7 +230,7 @@ pub fn audit_scene_graph_doc(doc: &SceneGraphDoc) -> Value {
                     "code": "SCENE.HERO_PROVENANCE",
                     "node": h.id,
                     "provenance": h.provenance,
-                    "message": "hero_focal_landmark requires hunyuan3d, polyhaven, or blender_session provenance",
+                    "message": "hero_focal_landmark requires tripo_studio, tripo_api, polyhaven, or blender_session provenance",
                 }));
             }
             let eye = [doc.spawn_origin[0], doc.spawn_origin[1] + 4.0, doc.spawn_origin[2]];

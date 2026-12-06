@@ -677,7 +677,7 @@ fn v138_contract_engine_and_teamwork_finish_gate() {
             return json!({
                 "steps": [
                     { "tool": "contract_get", "args": {} },
-                    { "tool": "verify_task", "args": { "task_id": "t1", "passed": true, "notes": "docs/AUDIT.md ok" } }
+                    { "tool": "verify_task", "args": { "task_id": "t1", "passed": true, "notes": "docs/AUDIT.md ok", "proof": ["observed the task output"] } }
                 ],
                 "done": true,
                 "summary": "task verified"

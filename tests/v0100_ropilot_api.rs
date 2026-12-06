@@ -229,11 +229,16 @@ fn status_reports_v0100_ropilot_flags_and_job_md_is_jargon_free() {
     assert_eq!(status["plugin_connected"], json!(false));
     assert_eq!(status["pending_proposals"], json!(0));
 
-    let job_md = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/JOB.md")).unwrap();
-    assert!(
-        !job_md.contains("Rune"),
-        "JOB.md must contain zero user-facing Rune jargon (#155): {job_md}"
-    );
+    // docs/JOB.md is a local-only working artifact (untracked): the #155 jargon
+    // gate still runs whenever this checkout has the file.
+    if let Ok(job_md) =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/JOB.md"))
+    {
+        assert!(
+            !job_md.contains("Rune"),
+            "JOB.md must contain zero user-facing Rune jargon (#155): {job_md}"
+        );
+    }
 }
 
 #[test]
