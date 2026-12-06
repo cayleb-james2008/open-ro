@@ -9,7 +9,8 @@
     "build:web": "node scripts/build-web.mjs",
     "check:ui": "node e2e/check.mjs",
     "sim:users": "node e2e/sim/run.mjs",
-    "check:users": "node e2e/sim/run.mjs --round 0 --gate"
+    "check:users": "node e2e/sim/run.mjs --round 0 --gate",
+    "record:build": "node e2e/live/record.mjs"
   },
   "dependencies": {
     "@radix-ui/react-popover": "^1.3.1",

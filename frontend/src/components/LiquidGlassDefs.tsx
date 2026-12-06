@@ -18,7 +18,7 @@ type FilterSpec = CachedOptics & {
 };
 
 const CLEAR_SELECTOR = [
-  "[data-handoff-relay]",
+  "[data-build-board]",
   "[data-proposal-card]",
   "[data-clarify-card]",
   "[data-chat-tool-request]",

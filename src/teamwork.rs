@@ -2272,6 +2272,39 @@ fn write_team_sse_frame(stream: &mut TcpStream, ev: &TeamEvent) -> std::io::Resu
     stream.flush()
 }
 
+/// `GET /api/teamwork/:id/file?path=` : a picture from the team's game folder, for chat thumbnails.
+/// Images only, inside the project, never app data. `None` for any other path.
+pub fn image_file(shared: &Shared, full_path: &str) -> Option<Result<(&'static str, Vec<u8>), &'static str>> {
+    let (path, query) = full_path.split_once('?')?;
+    let id = path.strip_prefix("/api/teamwork/")?.strip_suffix("/file")?;
+    let rel = query.split('&').find_map(|p| p.strip_prefix("path="))?;
+    let read = || {
+        let handle = shared.teamwork.get(id).ok_or("unknown run")?;
+        let dir = handle.state.lock().unwrap().project_dir.clone();
+        read_project_image(&dir, rel)
+    };
+    Some(read())
+}
+
+fn read_project_image(dir: &Path, rel: &str) -> Result<(&'static str, Vec<u8>), &'static str> {
+    let rel = normalize_rel_path(dir, rel, false).map_err(|_| "not allowed")?;
+    let mime = match rel.rsplit('.').next().map(str::to_ascii_lowercase).as_deref() {
+        Some("png") => "image/png",
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("webp") => "image/webp",
+        _ => return Err("not an image"),
+    };
+    let full = dir.join(&rel);
+    if crate::secrets::is_off_limits(&full) {
+        return Err("not allowed");
+    }
+    let small = std::fs::metadata(&full).map_err(|_| "not found")?.len() <= 8 * 1024 * 1024;
+    if !small {
+        return Err("too large");
+    }
+    std::fs::read(&full).map(|b| (mime, b)).map_err(|_| "not found")
+}
+
 /// JSON API router for `/api/teamwork*`. Returns `None` for other paths.
 pub fn route(
     shared: &Arc<Shared>,
@@ -8846,6 +8879,13 @@ fn collect_generated_asset_paths(tool: &str, res: &Value) -> Vec<String> {
                     push_str(&mut raw, item.as_str());
                 }
             }
+            // Textures: PBR returns a `maps` object, VFX a single `path`.
+            for item in res.get("maps").and_then(Value::as_object).into_iter().flat_map(|m| m.values()) {
+                push_str(&mut raw, item.as_str());
+            }
+            if tool == "vfx_flipbook_generate" {
+                push_str(&mut raw, res.get("path").and_then(Value::as_str));
+            }
             push_str(&mut raw, res.get("project_manifest").and_then(Value::as_str));
             push_str(&mut raw, res.get("manifest_path").and_then(Value::as_str));
             push_str(&mut raw, res.get("luau_module").and_then(Value::as_str));
@@ -10384,6 +10424,19 @@ fn run_opencloud_route(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn chat_thumbnails_serve_only_pictures_inside_the_game() {
+        let dir = std::env::temp_dir().join(format!("openro-thumb-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("art")).unwrap();
+        std::fs::write(dir.join("art/a.png"), b"png").unwrap();
+        std::fs::write(dir.join("notes.txt"), b"x").unwrap();
+        assert_eq!(super::read_project_image(&dir, "art/a.png").unwrap().0, "image/png");
+        for bad in ["notes.txt", "../a.png", "/etc/hostname.png", ".git/x.png"] {
+            assert!(super::read_project_image(&dir, bad).is_err(), "{bad}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     use super::*;
 
     #[test]

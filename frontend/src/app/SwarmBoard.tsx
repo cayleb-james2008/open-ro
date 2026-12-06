@@ -23,6 +23,9 @@ export type SwarmBrief = {
   bounce_count: number;
   wake_pending: boolean;
   proof_checks?: string[];
+  written?: string[];
+  started_ms?: number;
+  done_ms?: number;
 };
 
 export type GoalLoopSummary = {

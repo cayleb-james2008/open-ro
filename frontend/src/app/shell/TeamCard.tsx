@@ -1,34 +1,19 @@
-/** The running team in affectUI Handoff Relay + Antigravity style: right-aligned user prompt, live agent relay + tool ticker, collapsible checkpoints & brief list, bare-canvas summary + single-row diff bar. */
+/** A team turn in the chat: the request, any questions or approvals, the live build board, and the closing summary. */
 import { useMemo, useState } from "react";
-import { AlertTriangle, Check, Circle } from "lucide-react";
-import { Spinner } from "@/components/ui";
 import { Button } from "@/components/ui/button";
 import { stopRun } from "../teamwork/api";
 import { type ScriptFileDiff } from "../data";
 import {
   CollapsibleUserBubble,
   CopyButton,
-  FileChipButton,
   FileDiffBar,
   MarkdownProse,
   RelativeTime,
-  formatWorkDuration,
-  isLikelyCodePath,
 } from "../Thread";
 import { ApprovalGateCard } from "../affect/ApprovalGateCard";
-import { HandoffRelay, type RelayAgent, type RelayLiveActivity } from "../affect/HandoffRelay";
+import { BuildBoard } from "../affect/BuildBoard";
 import { ACQUIRE_LABEL, isToolRequest, PixelNinja, type ToolAcquire } from "../SwarmWorkspacePanel";
 import { humanizeSwarmPost, type SwarmBoardSnapshot } from "../SwarmBoard";
-
-function extractFilePaths(text: string): string[] {
-  const seen = new Set<string>();
-  const matches = text.match(/`([^`]+)`|(?:src\/[A-Za-z0-9_./-]+\.[A-Za-z0-9]+|(?:ServerScriptService|ReplicatedStorage|StarterPlayer|StarterGui)\.[A-Za-z0-9_.]+)/g) ?? [];
-  for (const m of matches) {
-    const clean = m.replace(/^`+|`+$/g, "");
-    if (isLikelyCodePath(clean)) seen.add(clean);
-  }
-  return [...seen];
-}
 
 function isInternalSwarmDirective(text: string): boolean {
   const t = text.trim();
@@ -76,7 +61,6 @@ export function TeamCard({
 }) {
   const done = snapshot.briefs.filter((b) => b.status === "verified").length;
   const total = snapshot.briefs.length;
-  const running = snapshot.briefs.find((b) => b.status === "in_progress" || b.status === "awaiting_verification") ?? null;
   const latestPost = [...snapshot.posts].reverse().find((p) => p.author !== "human") ?? null;
   const live = !snapshot.dissolved;
   // A worker that hit an error posts it to the board; say so here, where the person is looking, instead of "Working".
@@ -87,27 +71,11 @@ export function TeamCard({
         return p.author !== "human" && isToolRequest(p) && (phase === "requested" || phase === "building");
       })
     : [];
-  // Collapsed by default so the thread stays calm and scannable until clicked.
-  const [expanded, setExpanded] = useState(false);
   const [stopped, setStopped] = useState(false);
-  const [showAll, setShowAll] = useState(false);
   const [clarifyChoices, setClarifyChoices] = useState<Record<string, string>>({});
   const [clarifyCustom, setClarifyCustom] = useState("");
   const clarifyQuestions = snapshot.clarifying_questions ?? [];
   const awaitingUser = Boolean(snapshot.awaiting_user && clarifyQuestions.length > 0);
-
-  const orderedBriefs = [...snapshot.briefs].sort((a, b) => {
-    const rank = (s: string) => (s === "in_progress" || s === "awaiting_verification" ? 0 : s === "changes_requested" ? 1 : s === "pending" ? 2 : 3);
-    return rank(a.status) - rank(b.status);
-  });
-  const visibleBriefs = showAll ? orderedBriefs : orderedBriefs.slice(0, 6);
-  const hiddenCount = orderedBriefs.length - visibleBriefs.length;
-
-  const latestSummary = latestPost ? humanizeSwarmPost(latestPost.text).summary : "";
-  const echoesBrief = Boolean(
-    latestSummary && snapshot.briefs.some((b) => latestSummary.toLowerCase().includes(b.title.toLowerCase())),
-  );
-  const showLatestPost = Boolean(live && !awaitingUser && latestPost && latestSummary && !echoesBrief);
 
   // Only show genuine user prompts/answers in right-aligned bubbles (never internal @worker directives).
   const asked = snapshot.posts
@@ -115,17 +83,6 @@ export function TeamCard({
     .map((p) => p.text.replace(/^@director\s*/i, "").replace(/^Goal:\s*/i, "").split("\n\n[Locked Game Spec]")[0].trim())
     .filter(Boolean);
 
-  const mentionedFiles = useMemo(() => {
-    const files = new Set<string>();
-    for (const fd of fileDiffs) files.add(fd.path);
-    for (const p of snapshot.posts.slice(-24)) {
-      for (const path of extractFilePaths(p.text)) files.add(path);
-    }
-    return [...files].slice(0, 8);
-  }, [fileDiffs, snapshot.posts]);
-
-  const approxDurationSec = Math.max(4, (snapshot.posts.length || snapshot.briefs.length || 1) * 6);
-  const stepSummaryCount = total > 0 ? `${done}/${total} steps` : `${snapshot.roster.length} agents`;
   const finalAssistantSummary = latestPost && latestPost.is_done
     ? cleanUserSummary(humanizeSwarmPost(latestPost.text).summary)
     : done < total
@@ -139,71 +96,6 @@ export function TeamCard({
     }
     return out;
   }, [clarifyChoices, clarifyQuestions]);
-
-  const relayAgents = useMemo<RelayAgent[]>(() => {
-    const workers = snapshot.roster.filter(
-      (m) => m.name !== snapshot.director && m.name !== "human" && m.name !== "owner",
-    );
-    const list = workers.length > 0 ? workers : snapshot.roster;
-    return list.map((m) => {
-      const act = snapshot.activity.find((a) => a.agent_id === m.name);
-      const ownedBriefs = snapshot.briefs.filter((b) => b.owner === m.name);
-      const hasRunning =
-        act?.state === "running_tool" ||
-        act?.state === "thinking" ||
-        act?.state === "retrying" ||
-        ownedBriefs.some((b) => b.status === "in_progress" || b.status === "awaiting_verification");
-      const allDone =
-        !live ||
-        act?.state === "done" ||
-        (ownedBriefs.length > 0 && ownedBriefs.every((b) => b.status === "verified"));
-      return {
-        id: m.name,
-        name: m.name,
-        role: m.role,
-        turns: act?.turns ?? 0,
-        state: hasRunning ? "active" : allDone ? "done" : "idle",
-        avatar: (
-          <span className="rounded-sm ring-1 ring-surface">
-            <PixelNinja name={m.name} size={16} />
-          </span>
-        ),
-      };
-    });
-  }, [live, snapshot.activity, snapshot.briefs, snapshot.director, snapshot.roster]);
-
-  const activeWorkerRows = useMemo(() => {
-    if (!live) return [];
-    return snapshot.activity
-      .filter((a) => a.agent_id !== snapshot.director && a.agent_id !== "human")
-      .sort((a, b) => {
-        const score = (x: typeof a) =>
-          x.state === "running_tool" ? 0 : x.state === "thinking" || x.state === "retrying" ? 1 : x.thinking ? 2 : 3;
-        return score(a) - score(b);
-      })
-      .slice(0, 6);
-  }, [live, snapshot.activity, snapshot.director]);
-
-  const liveActivity = useMemo<RelayLiveActivity | null>(() => {
-    if (!live) return null;
-    const active =
-      snapshot.activity.find((a) => a.state === "running_tool" || a.state === "thinking" || a.state === "retrying") ??
-      snapshot.activity[0];
-    if (active) {
-      return {
-        agent: active.agent_id,
-        tool: active.current_tool || undefined,
-        target: active.target_path_or_arg || undefined,
-        summary: active.last_action_summary || undefined,
-        thinking: active.thinking || undefined,
-        turns: active.turns ?? 0,
-      };
-    }
-    if (running) {
-      return { agent: running.owner, summary: running.title };
-    }
-    return null;
-  }, [live, running, snapshot.activity]);
 
   return (
     <div className="flex flex-col gap-3" data-team-card>
@@ -293,79 +185,12 @@ export function TeamCard({
       )}
 
       {!awaitingUser && (
-        <HandoffRelay
-          agents={relayAgents}
-          live={live}
-          statusTitle={
-            live
-              ? (total > 0
-                  ? `Working · ${done} of ${total} done`
-                  : `Working · ${relayAgents.length} agents`)
-              : `Worked for ${formatWorkDuration(approxDurationSec)} · ${done}/${total} tasks`
-          }
-          stepSummaryCount={stepSummaryCount}
-          liveActivity={liveActivity}
-          liveFeed={
-            live && (activeWorkerRows.length > 0 || orderedBriefs.length > 0) ? (
-              <ul data-multi-agent-feed aria-live="polite" aria-label="Team progress" className="m-0 flex list-none flex-col divide-y divide-hairline/60 border-t border-hairline/50 p-0">
-                {(orderedBriefs.length > 0
-                  ? orderedBriefs.slice(0, 6).map((b) => {
-                      const act = activeWorkerRows.find((w) => w.agent_id === b.owner);
-                      const isActive = b.status === "in_progress" || b.status === "awaiting_verification";
-                      return {
-                        key: b.id,
-                        owner: b.owner,
-                        title: b.title,
-                        state: b.status === "verified" ? "done" : b.status === "changes_requested" ? "retry" : isActive ? "active" : "queued",
-                        note: isActive ? act?.thinking || act?.last_action_summary || "Working on it" : "",
-                      };
-                    })
-                  : activeWorkerRows.map((w) => ({
-                      key: w.agent_id,
-                      owner: w.agent_id,
-                      title: w.last_action_summary || "Working",
-                      state: "active",
-                      note: w.thinking || "",
-                    }))
-                ).map((r) => (
-                  <li key={r.key}>
-                    <button
-                      type="button"
-                      onClick={() => (onWatchMember ? onWatchMember(r.owner) : onOpen())}
-                      title={`Watch ${r.owner} work`}
-                      className="flex w-full min-w-0 cursor-pointer items-start gap-2.5 rounded-lg px-1 py-2 text-left transition hover:bg-board/70 focus-visible:outline-2 focus-visible:outline-focus max-md:min-h-11"
-                    >
-                      <span className="mt-0.5 flex size-5 flex-none items-center justify-center">
-                        {r.state === "done" ? (
-                          <Check className="size-[18px] text-dot-green" strokeWidth={2} aria-hidden />
-                        ) : r.state === "active" ? (
-                          <Spinner className="size-4 text-blue" />
-                        ) : r.state === "retry" ? (
-                          <AlertTriangle className="size-4 text-dot-amber" strokeWidth={1.75} aria-hidden />
-                        ) : (
-                          <Circle className="size-4 text-ink-3" strokeWidth={1.5} aria-hidden />
-                        )}
-                      </span>
-                      <span className="flex min-w-0 flex-1 flex-col">
-                        <span className={`text-[15px] leading-[22px] [overflow-wrap:anywhere] ${r.state === "active" ? "font-medium text-ink" : "text-ink-2"}`}>{r.title}</span>
-                        <span className="flex items-center gap-1.5 text-[13px] leading-[18px] text-ink-2">
-                          <PixelNinja name={r.owner} size={14} />
-                          <span className="capitalize">{r.owner}</span>
-                          <span aria-hidden>·</span>
-                          <span>{{ done: "Done", active: "Working", retry: "Fixing", queued: "Up next" }[r.state]}</span>
-                        </span>
-                        {r.note && <span className="line-clamp-2 text-[13px] leading-[18px] text-ink-2">{r.note}</span>}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : null
-          }
-          expanded={expanded}
-          onToggleExpand={() => setExpanded((v) => !v)}
-          onSelectAgent={(name) => (onWatchMember ? onWatchMember(name) : onOpen())}
-          headerAction={
+        <BuildBoard
+          snapshot={snapshot}
+          stopped={Boolean(stoppedMsg) || stopped}
+          onWatch={(name) => (onWatchMember ? onWatchMember(name) : onOpen())}
+          onOpenScript={onOpenScriptDiff}
+          actions={
             <div className="flex items-center gap-1">
               {live && snapshot.team_run_id && (
                 <Button
@@ -382,102 +207,12 @@ export function TeamCard({
                   {stopped ? "Stopped" : "Stop"}
                 </Button>
               )}
-              <Button
-                variant="ghost"
-                size="xs"
-                onClick={onOpen}
-                aria-label="Open swarm board"
-                className="h-7 px-2 text-xs text-blue hover:text-ink max-md:min-h-11"
-              >
+              <Button variant="ghost" size="xs" onClick={onOpen} aria-label="Open swarm board" className="h-7 px-2 text-xs text-blue hover:text-ink max-md:min-h-11">
                 Open board
               </Button>
             </div>
           }
-        >
-          <div className="ml-1 flex flex-col gap-2 border-l border-hairline pl-3">
-            <div className="text-xs text-ink-3">
-              Explored files, ran commands, edited files
-            </div>
-
-            {mentionedFiles.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {mentionedFiles.map((path) => {
-                  const diff = fileDiffs.find((d) => d.path === path);
-                  return (
-                    <FileChipButton
-                      key={path}
-                      path={path}
-                      prefixLabel={diff ? "Edited" : "Analyzed"}
-                      additions={diff?.additions}
-                      deletions={diff?.deletions}
-                      onOpenScriptDiff={onOpenScriptDiff}
-                    />
-                  );
-                })}
-              </div>
-            )}
-
-            {snapshot.briefs.length > 0 && (
-              <ol className="m-0 flex list-none flex-col gap-1 p-0">
-                {visibleBriefs.map((b) => {
-                  const isActive = b.status === "in_progress" || b.status === "awaiting_verification";
-                  const isDone = b.status === "verified";
-                  const isBounced = b.status === "changes_requested";
-                  return (
-                    <li key={b.id} className="flex items-center gap-2 py-0.5 text-xs">
-                      {isDone ? (
-                        <Check className="size-3.5 shrink-0 text-dot-green" strokeWidth={2} aria-hidden />
-                      ) : isActive ? (
-                        <Spinner className="size-3 shrink-0 text-blue" />
-                      ) : isBounced ? (
-                        <AlertTriangle className="size-3 shrink-0 text-dot-amber" strokeWidth={1.75} aria-hidden />
-                      ) : (
-                        <Circle className="size-3 shrink-0 text-ink-3" strokeWidth={1.5} aria-hidden />
-                      )}
-                      <span className={`min-w-0 flex-1 truncate ${isActive ? "font-medium text-ink" : "text-ink-2"}`}>
-                        {b.title}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => (onWatchMember ? onWatchMember(b.owner) : onOpen())}
-                        aria-label={"Watch " + b.owner}
-                        className="flex-none cursor-pointer rounded-sm px-1.5 py-0.5 text-xs text-ink-3 transition hover:bg-board hover:text-ink active:translate-y-px disabled:pointer-events-none disabled:text-ink-3 focus-visible:outline-2 focus-visible:outline-focus max-md:min-h-11"
-                      >
-                        @{b.owner}
-                      </button>
-                    </li>
-                  );
-                })}
-                {hiddenCount > 0 && (
-                  <li>
-                    <button
-                      type="button"
-                      onClick={() => setShowAll(true)}
-                      className="flex w-full cursor-pointer items-center justify-start py-1 text-xs text-ink-2 transition hover:text-ink focus-visible:outline-2 focus-visible:outline-focus max-md:min-h-11"
-                    >
-                      Show {hiddenCount} more {hiddenCount === 1 ? "task" : "tasks"}
-                    </button>
-                  </li>
-                )}
-              </ol>
-            )}
-
-            {showLatestPost && latestPost && (
-              <div className="flex items-center gap-1.5 text-xs text-ink-2">
-                <button
-                  type="button"
-                  onClick={() => (onWatchMember ? onWatchMember(latestPost.author) : onOpen())}
-                  className="flex-none cursor-pointer font-medium text-ink hover:underline"
-                >
-                  @{latestPost.author}
-                </button>
-                <span className="min-w-0 flex-1 truncate text-ink-3">
-                  {latestSummary}
-                </span>
-              </div>
-            )}
-          </div>
-        </HandoffRelay>
+        />
       )}
 
       {toolAcquire && requests.map((p) => {

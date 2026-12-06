@@ -2365,6 +2365,16 @@ fn handle(
 
         'req_done: {
 
+    if req.method == "GET" && host_allowed(&req.host, allowed) {
+        if let Some(file) = crate::teamwork::image_file(shared, &req.path) {
+            match file {
+                Ok((mime, bytes)) => respond_bytes(&mut stream, "200 OK", mime, "no-store", &bytes),
+                Err(why) => respond_err(&mut stream, "404 Not Found", why),
+            }
+            break 'req_done;
+        }
+    }
+
     if let Some(rep) = crate::teamwork::route(
         shared,
         &req.method,

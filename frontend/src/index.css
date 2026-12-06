@@ -387,3 +387,5 @@ dialog::backdrop {
 @media (pointer: coarse) {
   button:not([data-slot="skip"]), [role="button"], [role="tab"], [role="switch"], [role="menuitem"] { min-height: 44px; min-width: 44px; }
 }
+
+@keyframes fade-in { from { opacity: 0; transform: scale(.92); } }
