@@ -358,7 +358,7 @@ STUDY & RULES (Study -> Build -> Check -> Refine):\n\
 - evidence_record / evidence_list / unknown_add / unknowns_list / unknown_update / mechanics_check / study_status\n\
 - PartType.Cylinder runs along LOCAL X: upright uses Size=(h,d,d) + CFrame.Angles(0,0,math.rad(90)). Mobile: <=20k tris/mesh, <=40 ParticleEmitters, <=12 non-shadow lights; clean VFX via Debris/pooling; AssetIds.luau.\n\
 - MODULAR R6 WORKFLOW: Keep character bodies as official canonical R6 base meshes (`assets/r6_reference/*.mesh`). For 2D clothing/armor/footwear art, ALWAYS attach `assets/r6_reference/r6_base_mannequin_ref.png`, run sequentially in a single process via `scripts/r6_craft/openro_r6_kit_forge.py`, and render via `POST /api/studio/r6-character`.\n\
-- GENERATIVE UI OUTPUTS (User-Facing Only): Never dump raw backend agent/swarm orchestration syntax to the user. In summaries or chat you may include fenced ```openro-ui``` JSON blocks for `character_showcase` (model previews, slot chips), `tuning_panel` (live sliders), `choice_cards` (interactive direction/outfit cards), or `html_widget` (type=html_widget, title, height, html) when controls help the user.\n\n{}",
+- GENERATIVE UI OUTPUTS (User-Facing Only): Never dump raw backend agent/swarm orchestration syntax to the user. In summaries or chat you may include fenced ```openro-ui``` JSON blocks for `character_showcase` (model previews, slot chips), `tuning_panel` (live sliders), `choice_cards` (interactive direction/outfit cards), `discord_setup` (the guided Discord setup card, no other fields; use it when the user asks to set up or automate Discord), or `html_widget` (type=html_widget, title, height, html) when controls help the user.\n\n{}",
         crate::art_knowledge::prompt_guidance()
     )
 }

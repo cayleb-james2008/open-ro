@@ -1077,3 +1077,45 @@ fn the_ladder_has_an_off_switch_and_stops_when_alerts_cannot_be_read() {
     m.guild.lock().unwrap().no_content = false;
     assert_eq!(d.upkeep().unwrap()["strikes"], 3);
 }
+
+#[test]
+fn connect_walks_the_owner_one_step_at_a_time_then_builds_the_server() {
+    let m = mock();
+    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("discord-connect-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let store = SecretStore::at(dir.join("secrets"));
+    let d = Discord::with_base(&dir, store.clone(), &m.base);
+    assert_eq!(d.connect()["step"], "token");
+    store.set(DISCORD_BOT_KEY, &token()).unwrap();
+    let r = d.connect();
+    assert_eq!((r["state"].as_str(), r["step"].as_str()), (Some("needs_you"), Some("intent")));
+    assert!(r["open_url"].as_str().unwrap().ends_with("/bot"));
+    m.guild.lock().unwrap().app_flags = 1 << 19;
+    let r = d.connect();
+    assert_eq!(r["step"], "server");
+    assert!(r["open_url"].as_str().unwrap().contains(&format!("client_id={APP}")));
+    m.guild.lock().unwrap().joined = vec![json!({"id": GUILD, "name": "Cards"})];
+    assert!(m.writes().is_empty(), "waiting for the owner writes nothing");
+    let r = d.connect();
+    assert_eq!(r["state"], "connected");
+    assert!(r["built"].as_u64().unwrap() > 5);
+    assert_eq!(d.connect()["built"], 0, "already built: nothing is made twice");
+    // A refused token is forgotten and the owner is sent back to paste a new one.
+    m.fail("GET", "/applications/@me", 401);
+    let r = d.connect();
+    assert_eq!(r["step"], "token");
+    assert!(r["error"].as_str().unwrap().contains("Reset Token"));
+    assert!(!store.has(DISCORD_BOT_KEY));
+}
+
+#[test]
+fn a_pasted_token_that_is_really_something_else_is_named_in_plain_words() {
+    // Shape only (three dotted parts), assembled at runtime like the mock token.
+    let real = ["MTIzNDU2Nzg5MDEyMzQ1Njc4OQ", "GabcDE", "x".repeat(30).as_str()].join(".");
+    assert!(discord::token_problem(&real).is_none());
+    assert_eq!(discord::clean_token(&format!("  \"Bot {real}\"\n")), real);
+    assert!(discord::token_problem("123456789012345678").unwrap().contains("Application ID"));
+    assert!(discord::token_problem(&"ab12".repeat(16)).unwrap().contains("Public Key"));
+    assert!(discord::token_problem("hello world").is_some());
+    assert!(discord::token_problem("").is_some());
+}

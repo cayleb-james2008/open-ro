@@ -296,9 +296,23 @@ fn discord_route(shared: &Arc<Shared>, data_dir: &Path, method: &str, p: &str, f
             let r = if v["clear"].as_bool().unwrap_or(false) {
                 store.clear(crate::secrets::DISCORD_BOT_KEY)
             } else {
-                match v["token"].as_str().map(str::trim).filter(|t| !t.is_empty()) {
-                    Some(t) => store.set(crate::secrets::DISCORD_BOT_KEY, t),
-                    None => return Reply::bad("Paste the bot token."),
+                match v["token"].as_str().map(discord::clean_token) {
+                    Some(t) => {
+                        if let Some(problem) = discord::token_problem(&t) {
+                            return Reply::bad(problem);
+                        }
+                        // Ask Discord now: a wrong code is refused here, with a fix, not later.
+                        let had = store.get(crate::secrets::DISCORD_BOT_KEY);
+                        let saved = store.set(crate::secrets::DISCORD_BOT_KEY, &t);
+                        match saved.and_then(|_| d.detect()) {
+                            Ok(_) => Ok(()),
+                            Err(e) => {
+                                let _ = match had { Some(old) => store.set(crate::secrets::DISCORD_BOT_KEY, &old), None => store.clear(crate::secrets::DISCORD_BOT_KEY) };
+                                return Reply::bad(if e.contains("rejected the bot token") { "Discord did not accept that code. Press Reset Token on the Bot page again and paste the new one. Older codes stop working when you reset." } else { "Could not reach Discord to check the code. Check your internet and try again." });
+                            }
+                        }
+                    }
+                    None => return Reply::bad("Paste the code first."),
                 }
             };
             drop(v);
@@ -313,6 +327,7 @@ fn discord_route(shared: &Arc<Shared>, data_dir: &Path, method: &str, p: &str, f
             let on = b()["on"].as_bool().unwrap_or(true);
             ok_or_bad(d.set_ladder(on).map(|_| json!({ "ladder_on": d.ladder_on() })))
         }
+        ("POST", "/connect") => Reply::ok(d.connect()),
         ("POST", "/detect") => ok_or_bad(d.detect()),
         ("GET", "/invite-url") => {
             let st = d.status();

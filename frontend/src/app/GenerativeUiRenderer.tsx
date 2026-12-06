@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { Check, ExternalLink, Maximize2, SlidersHorizontal, Sparkles, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Pill } from "@/components/kibo-ui/pill";
+import { DiscordSetupCard } from "./DiscordSetupCard";
 
 export type CharacterShowcaseBlock = {
   type: "character_showcase";
@@ -72,7 +73,10 @@ export type HtmlWidgetBlock = {
   html: string;
 };
 
+export type DiscordSetupBlock = { type: "discord_setup" };
+
 export type GenerativeUiBlock =
+  | DiscordSetupBlock
   | CharacterShowcaseBlock
   | TuningPanelBlock
   | ChoiceCardsBlock
@@ -100,7 +104,8 @@ export function parseGenerativeUiBlocks(text: string): GenerativeUiBlock[] {
           kind === "character_showcase" ||
           kind === "tuning_panel" ||
           kind === "choice_cards" ||
-          kind === "html_widget"
+          kind === "html_widget" ||
+          kind === "discord_setup"
         ) {
           out.push(item as GenerativeUiBlock);
         }
@@ -573,6 +578,7 @@ export function GenerativeUiRenderer({
   return (
     <div className="flex flex-col gap-2" data-generative-ui>
       {blocks.map((block, idx) => {
+        if (block.type === "discord_setup") return <DiscordSetupCard key={`discord-${idx}`} />;
         if (block.type === "character_showcase") {
           return <CharacterShowcaseCard key={`${block.kitId}-${idx}`} block={block} onAction={onAction} />;
         }
