@@ -26,8 +26,13 @@ const closeDiff = async (p) => {
   await p.getByRole("button", { name: "Close code diff", exact: true }).click();
   await p.locator("[data-code-diff-dialog]").waitFor({ state: "hidden", timeout: 5000 });
 };
+// The Swarm tab was folded into Live in v2.3.0; the board opens from the team card "Open board" action.
+const openBoard = async (p) => {
+  await p.getByRole("button", { name: "Open swarm board" }).first().click();
+  await p.locator("[data-swarm-board]").waitFor({ state: "visible", timeout: UI_READY_TIMEOUT });
+};
 const openSober = async (p) => {
-  await p.getByRole("button", { name: "Live", exact: true }).first().click();
+  await p.locator('[aria-label="Studio workbench tab"] button').filter({ hasText: /^Live/ }).first().click();
   const tools = p.locator('[role="tablist"][aria-label="Agent tool live view"]');
   if ((await tools.count()) > 0) await tools.getByRole("tab", { name: "Sober" }).click();
   await p.locator("[data-sober-panel]").waitFor({ state: "visible", timeout: UI_READY_TIMEOUT });
@@ -197,17 +202,17 @@ try {
     const gen = await fetch("/api/studio/ui-kit/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ layout: "skybridge-crest", skin: "obsidian-prism", sheet: "chrome_sheet", procedural_fallback: true }),
+      body: JSON.stringify({ layout: "skybridge-crest", skin: "obsidian", sheet: "chrome_sheet", procedural_fallback: true, allow_dev_placeholder: true }),
     }).then((r) => r.json());
     const bordersGen = await fetch("/api/studio/ui-kit/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ layout: "skybridge-crest", skin: "obsidian-prism", sheet: "card_borders_sheet", procedural_fallback: true }),
+      body: JSON.stringify({ layout: "skybridge-crest", skin: "obsidian", sheet: "card_borders_sheet", procedural_fallback: true, allow_dev_placeholder: true }),
     }).then((r) => r.json());
     const panelsGen = await fetch("/api/studio/ui-kit/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ layout: "perimeter-command", skin: "obsidian-prism", sheet: "panels_sheet", procedural_fallback: true }),
+      body: JSON.stringify({ layout: "perimeter-command", skin: "obsidian", sheet: "panels_sheet", procedural_fallback: true, allow_dev_placeholder: true }),
     }).then((r) => r.json());
     const adp = await fetch("/api/adapters").then((r) => r.json());
     return { pr, gen, bordersGen, panelsGen, adp };
@@ -215,14 +220,13 @@ try {
   const sheetIds = Array.isArray(uiKitApiRes.pr?.sheets) ? uiKitApiRes.pr.sheets.map((x) => x.id) : [];
   const skinIds = Array.isArray(uiKitApiRes.pr?.skins) ? uiKitApiRes.pr.skins.map((x) => x.id) : [];
   check(
-    "GET /api/ui-kit/presets returns 10 rules, 4 layouts, 8 skins, 6 sheets (incl. anime-crusader-cel, anime-pop-dark, meme-pop-arcade, cartoon_icons_sheet, card_borders_sheet & panels_sheet)",
+    "GET /api/ui-kit/presets returns 10 rules, 4 layouts, 5 skins, 7 sheets (incl. cartoon_icons_sheet, card_borders_sheet & panels_sheet)",
     uiKitApiRes.pr?.ok === true &&
       uiKitApiRes.pr?.craft_rules?.length === 10 &&
       uiKitApiRes.pr?.layouts?.length === 4 &&
-      uiKitApiRes.pr?.skins?.length === 8 &&
-      skinIds.includes("anime-crusader-cel") &&
-      skinIds.includes("meme-pop-arcade") &&
-      uiKitApiRes.pr?.sheets?.length === 6 &&
+      uiKitApiRes.pr?.skins?.length === 5 &&
+      skinIds.includes("obsidian") &&
+      uiKitApiRes.pr?.sheets?.length === 7 &&
       sheetIds.includes("card_borders_sheet") &&
       sheetIds.includes("panels_sheet") &&
       sheetIds.includes("cartoon_icons_sheet"),
@@ -790,7 +794,7 @@ try {
   if (await p.locator("[data-clarify-card]").isVisible().catch(() => false)) {
     await p.locator('[data-clarify-card] button:has-text("Start Building")').click();
   }
-  await p.locator("[data-swarm-board]").waitFor({ state: "visible", timeout: UI_READY_TIMEOUT });
+  await openBoard(p);
 
   // Verify auto-titled long swarm chat (>= 45 chars) wraps cleanly inside sidebar Button.chat-btn without horizontal leak
   await p.waitForFunction(
@@ -853,7 +857,7 @@ try {
   check("Swarm message posts to the single public log", true, "posts before=" + logBefore);
 
   // Agents sidebar: Studio shows the team's live steps, and any step opens that agent on the Board.
-  await p.getByRole("button", { name: "Live", exact: true }).first().click();
+  await p.locator('[aria-label="Studio workbench tab"] button').filter({ hasText: /^Live/ }).first().click();
   const feed = p.locator("[data-live-steps]");
   await feed.locator("li").first().waitFor({ state: "visible", timeout: 8000 });
   check("Studio tab shows the team's live steps", (await feed.locator("li").count()) > 0);
@@ -934,9 +938,10 @@ try {
   );
   await p.screenshot({ path: `${OUT}/agent-live-view-1440-light.png` });
   await assertLayoutInvariants(p, "1440x900 Light Agent live view");
-  await p.locator('button[aria-label="Back to the swarm"]').click();
-  await p.locator("[data-swarm-board]").waitFor({ state: "visible", timeout: 5000 });
-  check("Back to the swarm returns to Swarm board", await p.locator("[data-swarm-board]").isVisible());
+  await p.locator('button[aria-label="Back to Live view"]').click();
+  await p.locator("[data-live-steps]").waitFor({ state: "visible", timeout: 5000 });
+  await openBoard(p);
+  check("Back to Live view returns to Live, which opens the Swarm board", await p.locator("[data-swarm-board]").isVisible());
 
   // v1.51.0 — the owner must see who is doing what, on which tool/file, with a live model call.
   await p.getByRole("tab", { name: /^Overview/ }).first().click();
@@ -980,7 +985,7 @@ try {
   check("Graph tab draws the team as connected nodes", graphShape.nodes >= 3 && graphShape.edges >= 2, JSON.stringify(graphShape));
 
 
-  await p.getByRole("button", { name: "Live", exact: true }).first().click();
+  await p.locator('[aria-label="Studio workbench tab"] button').filter({ hasText: /^Live/ }).first().click();
   await p.locator('[data-live-steps] button[aria-label="Follow ' + injectedAgent + '"]').first().click();
   const header = await p.evaluate(() => {
     const el = document.querySelector("[data-agent-live-header]");
@@ -1017,11 +1022,11 @@ try {
   );
 
   activityPhase = 2;
-  await p.locator('[aria-label="Studio workbench tab"] button').filter({ hasText: "Swarm" }).first().click();
+  await openBoard(p);
   await p.getByRole("tab", { name: /^Overview/ }).first().click();
   await p.getByRole("button", { name: "Check progress" }).first().click();
   await p.locator('[data-swarm-board] [data-activity-row][data-activity-tool="forge_mesh"]').first().waitFor({ state: "visible", timeout: 8000 });
-  await p.getByRole("button", { name: "Live", exact: true }).first().click();
+  await p.locator('[aria-label="Studio workbench tab"] button').filter({ hasText: /^Live/ }).first().click();
   await p.waitForFunction(
     () => document.querySelector("[data-agent-live-header]")?.getAttribute("data-live-tool") === "forge_mesh",
     null,
@@ -1051,8 +1056,8 @@ try {
   );
 
   await p.unroute(boardRoute);
-  await p.locator('button[aria-label="Back to the swarm"]').click();
-  await p.locator("[data-swarm-board]").waitFor({ state: "visible", timeout: 5000 });
+  await p.locator('button[aria-label="Back to Live view"]').click();
+  await openBoard(p);
 
   await assertLayoutInvariants(p, "1440x900 Light Swarm board");
   await setThemeViaSettings(p, "dark");
@@ -1140,15 +1145,13 @@ try {
     check("Undo dialog opens & closes on Escape", true);
   }
 
-  // Four streamlined top-level workbench tabs: Swarm, Live, Assets, Ship.
+  // Three top-level workbench tabs: Live, Assets, Ship (Swarm board opens from Live).
   const centerTabNames = await p.locator('[aria-label="Studio workbench tab"] button').allTextContents();
-  const expectedTabs = ["Swarm", "Live", "Assets", "Ship"];
+  const expectedTabs = ["Live", "Assets", "Ship"];
   const fourTabs =
-    expectedTabs.every((n) =>
-      centerTabNames.some((t) => (n === "Swarm" ? t.trim().startsWith("Swarm") : t.trim() === n)),
-    ) && centerTabNames.length === 4;
+    expectedTabs.every((n) => centerTabNames.some((t) => t.trim().startsWith(n))) && centerTabNames.length === 3;
   check(
-    "Shell keeps exactly four Agents tabs: Swarm / Live / Assets / Ship",
+    "Shell keeps exactly three Agents tabs: Live / Assets / Ship",
     fourTabs,
     JSON.stringify(centerTabNames.map((t) => t.trim())),
   );
@@ -1738,6 +1741,13 @@ try {
     ["anime-action-rpg-td-template", "Anime Action RPG / Tower Defense", "anime-action-rpg-td-hud", "template-3-action-rpg-td.png"],
   ];
   for (const [tid, title, screenSlug, shotFile] of genreTemplates) {
+    // Each template builds into a clean project: stacking them in one world makes the spatial audit (correctly) flag overlapping props.
+    if (tid !== genreTemplates[0][0]) {
+      await tp.goto("about:blank");
+      await reset();
+      await tp.goto(BASE, { waitUntil: "domcontentloaded" });
+      await tp.locator("[data-top-chrome]").waitFor({ state: "visible", timeout: 15000 });
+    }
     await tp.getByRole("button", { name: "Starters" }).first().click();
     const buildBtn = tp.locator(`button[aria-label="Build ${title} in Studio"]`);
     await buildBtn.waitFor({ state: "visible", timeout: 8000 });

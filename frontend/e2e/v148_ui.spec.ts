@@ -69,7 +69,7 @@ describe("v1.48 sidebar-friendly shell components", () => {
       await page.getByRole("button", { name: "Assets", exact: true }).first().click();
       const gallery = page.locator("[data-assets-gallery]").first();
       await gallery.waitFor({ state: "visible", timeout: 15000 });
-      await gallery.getByRole("button", { name: "Ask swarm to forge assets" }).waitFor({ state: "visible" });
+      await gallery.getByRole("button", { name: "Generate missing assets" }).waitFor({ state: "visible" });
       assert.deepEqual(consoleErrors, []);
     } finally {
       await page.close();
