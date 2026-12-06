@@ -15,6 +15,8 @@ type DiscordStatus = {
   paused?: boolean;
   agent_reads_messages?: boolean;
   announces_updates?: boolean;
+  ladder_on?: boolean;
+  ban_review?: string[];
   invite_url?: string | null;
   open_tickets?: string[];
   owner_steps?: string[];
@@ -208,6 +210,11 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
         </div>
       </div>
       {err ? <Notice tone="error">{err}</Notice> : null}
+      {st.ban_review?.length ? (
+        <Notice tone="error">
+          {st.ban_review.length === 1 ? "A member keeps breaking the rules" : `${st.ban_review.length} members keep breaking the rules`} and is waiting for your decision about a ban. Nothing was done automatically. Discord user id{st.ban_review.length === 1 ? "" : "s"}: <span className="font-mono">{st.ban_review.join(", ")}</span>. See #mod-log.
+        </Notice>
+      ) : null}
 
       {!configured ? (
         <ol className="list-decimal space-y-1 pl-5 text-sm text-ink-2">
@@ -245,6 +252,12 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
       ) : null}
 
       <div className="flex flex-col gap-3 border-t border-hairline pt-3">
+        <Toggle
+          label="Time out members who keep breaking the rules"
+          hint="Each time Discord's AutoMod blocks a member's message, that counts as a strike for 7 days. The second strike is a 1 hour timeout, the third 24 hours. After that it only tells you: bans are always your call. It never reads message text."
+          checked={Boolean(st.ladder_on)}
+          onChange={(on) => void run("ladder", () => call("/api/discord/ladder", { on }), on ? "Auto-moderation on." : "Auto-moderation off.")}
+        />
         <Toggle
           label="Post game updates to Discord"
           hint="When you publish the game live, #update-log gets the version and what shipped. It never pings anyone."

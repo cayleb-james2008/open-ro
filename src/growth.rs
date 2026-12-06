@@ -296,6 +296,10 @@ fn discord_route(shared: &Arc<Shared>, data_dir: &Path, method: &str, p: &str, f
             let (app, guild) = (v["application_id"].as_str().unwrap_or("").trim(), v["guild_id"].as_str().unwrap_or("").trim());
             ok_or_bad(d.configure(app, guild).map(|_| d.status()))
         }
+        ("POST", "/ladder") => {
+            let on = b()["on"].as_bool().unwrap_or(true);
+            ok_or_bad(d.set_ladder(on).map(|_| json!({ "ladder_on": d.ladder_on() })))
+        }
         ("POST", "/detect") => ok_or_bad(d.detect()),
         ("GET", "/invite-url") => {
             let st = d.status();
