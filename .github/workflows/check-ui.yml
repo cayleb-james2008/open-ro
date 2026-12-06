@@ -71,6 +71,11 @@ jobs:
         working-directory: frontend
         run: npm run check:ui
 
+      # Simulated users: six personas in first-run sandboxes (reuses the binary check:ui just built).
+      - name: check:users
+        working-directory: frontend
+        run: npm run check:users
+
       - name: Upload fixture logs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
