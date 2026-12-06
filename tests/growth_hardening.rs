@@ -37,17 +37,6 @@ fn only_a_real_loopback_address_counts_as_a_test_server() {
     assert_eq!(discord_base_override(None), None);
 }
 
-#[test]
-fn a_userinfo_address_does_not_switch_real_spend_on() {
-    let d = temp("spend");
-    let store = SecretStore::at(d.join("secrets"));
-    let forged = AdsManager::with_base(&d, store.clone(), "http://127.0.0.1:1@127.0.0.2:18932");
-    assert_eq!(forged.status()["real_spend_enabled"], false);
-    let test = AdsManager::with_base(&d, store, "http://127.0.0.1:18932");
-    assert_eq!(test.status()["real_spend_enabled"], true, "a real local test server still counts");
-    let _ = std::fs::remove_dir_all(&d);
-}
-
 /// The guessing counter and approved campaigns must sit where guarded programs and
 /// OpenRO's own writers cannot reach, like the Discord folder.
 #[test]

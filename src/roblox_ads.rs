@@ -9,6 +9,12 @@
 //!
 //! # Owner rules
 //! * Nothing is approved by default: dry run, cap zero, `tick` makes no calls.
+//! * The owner's **spending cap** (`ads/spend_cap.json`, set only from the app's own
+//!   page) bounds the sum of every approved campaign's most possible spend: a lifetime
+//!   budget, or a daily budget times its days. Empty, 0, missing or unreadable means 0,
+//!   a dry run. Pausing or lowering a budget does not free room. A create whose outcome
+//!   is unknown (timeout, 5xx) stays counted and is never retried on its own.
+//!   Lowering the cap below what is committed pauses the recorded campaigns.
 //! * Creating a campaign, resuming a campaign or ad, and raising a budget happen
 //!   only inside [`AdsManager::approve`]: the owner's click on one pending proposal
 //!   in the app's own page. No agent tool reaches it. The proposal is consumed
@@ -65,9 +71,6 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const SCHEMA_VERSION: u32 = 1;
-/// Off until no HTTP request can make this process run a program (see the threat
-/// model). While off, only a loopback test server can be approved against.
-const REAL_SPEND_ENABLED: bool = false;
 const MAX_CAMPAIGN_NAME_BYTES: usize = 120;
 const MAX_ASSET_KEY_BYTES: usize = 200;
 const MAX_CREATIVE_VARIANTS: usize = 8;
@@ -328,6 +331,7 @@ impl AdsDraft {
 const ADS: &str = "/ads-management/v1";
 const ANALYTICS: &str = "/analytics-query-api";
 const STATE_FILE: &str = "ads_state.json";
+const CAP_FILE: &str = "spend_cap.json";
 /// Folder of the data folder that holds [`STATE_FILE`]. Protected like the secrets and
 /// Discord folders (`secrets::protect_data_dir`), so guarded programs and OpenRO's own
 /// writers cannot reset the guessing counter or plant campaign ids.
@@ -591,6 +595,10 @@ struct Approved {
     universe_id: String,
     terms: Terms,
     total_micros: u64,
+    /// What this campaign counts against the spending cap: the largest total ever
+    /// approved. Lowering a budget or pausing does not reduce it.
+    #[serde(default)]
+    counted_micros: u64,
     /// Largest budget amount approved; lowering leaves it, since a decrease is delayed.
     peak_micros: u64,
     approval_digest: String,
@@ -645,16 +653,53 @@ enum Approval {
 
 type Campaigns = BTreeMap<String, Approved>;
 
+/// Room taken from the spending cap by an approval that is being sent, or whose
+/// create outcome is unknown.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Reservation {
+    digest: String,
+    /// `None` for a create (no id yet).
+    campaign_id: Option<String>,
+    micros: u64,
+    at: u64,
+    summary: String,
+    /// Roblox's answer never came: the campaign may exist. Stays counted.
+    #[serde(default)]
+    unknown: bool,
+    /// A create's idempotency key: Roblox answers a resend with the same campaign.
+    #[serde(default)]
+    idempotency_key: Option<String>,
+}
+
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct State {
     proposals: Vec<Pending>,
     campaigns: BTreeMap<String, Approved>,
+    reserved: Vec<Reservation>,
     clock_high_water: u64,
     last_tick: u64,
 }
 
 impl State {
+    /// Everything counted against the spending cap: each recorded campaign's largest
+    /// approved total, raised by any reservation for it, plus unrecorded creates.
+    fn committed(&self) -> u64 {
+        let mut per: BTreeMap<&str, u64> =
+            self.campaigns.iter().map(|(id, a)| (id.as_str(), a.counted_micros.max(a.total_micros))).collect();
+        let mut creates = 0u64;
+        for r in &self.reserved {
+            match &r.campaign_id {
+                Some(id) => {
+                    let e = per.entry(id.as_str()).or_insert(0);
+                    *e = (*e).max(r.micros);
+                }
+                None => creates = creates.saturating_add(r.micros),
+            }
+        }
+        per.values().fold(creates, |sum, v| sum.saturating_add(*v))
+    }
+
     /// Current time, refused when it is earlier than a time already seen.
     fn clock(&mut self) -> Result<u64, AdsError> {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
@@ -729,6 +774,29 @@ fn roblox_id(id: &str) -> Result<(), AdsError> {
     Ok(())
 }
 
+/// A dollar amount typed by the owner ("25", "$12.50") as micro-USD, without floats.
+/// Empty means 0.
+pub fn parse_cap(text: &str) -> Result<u64, String> {
+    let bad = || "the spending cap is a dollar amount like 25 or 12.50".to_string();
+    let t = text.trim();
+    let t = t.strip_prefix('$').unwrap_or(t).trim().replace(',', "");
+    if t.is_empty() {
+        return Ok(0);
+    }
+    let (whole, frac) = t.split_once('.').unwrap_or((&t, ""));
+    if whole.is_empty() && frac.is_empty()
+        || !whole.bytes().all(|b| b.is_ascii_digit())
+        || !frac.bytes().all(|b| b.is_ascii_digit())
+        || frac.len() > 6
+        || whole.len() > 9
+    {
+        return Err(bad());
+    }
+    let whole: u64 = if whole.is_empty() { 0 } else { whole.parse().map_err(|_| bad())? };
+    let frac: u64 = if frac.is_empty() { 0 } else { format!("{frac:0<6}").parse().map_err(|_| bad())? };
+    Ok(whole * 1_000_000 + frac)
+}
+
 fn usd(micros: u64) -> String {
     format!("${}.{:02}", micros / 1_000_000, micros % 1_000_000 / 10_000)
 }
@@ -795,12 +863,6 @@ pub struct AdsManager {
     tick_secs: u64,
 }
 
-/// The build switch for real spend (false): approvals then work only against a loopback
-/// test server. [`AdsManager::status`]'s `real_spend_enabled` is also true there.
-pub fn real_spend_switch() -> bool {
-    REAL_SPEND_ENABLED
-}
-
 impl AdsManager {
     pub fn new(data_dir: &Path) -> Self {
         Self::with_base(data_dir, SecretStore::for_data_dir(data_dir), opencloud::base_url())
@@ -814,10 +876,6 @@ impl AdsManager {
     pub fn tick_every(mut self, secs: u64) -> Self {
         self.tick_secs = secs;
         self
-    }
-
-    fn spend_enabled(&self) -> bool {
-        REAL_SPEND_ENABLED || crate::config::is_loopback_test_base(&self.base)
     }
 
     // ------------------------------------------------------------ state
@@ -846,6 +904,50 @@ impl AdsManager {
         self.data_dir.join(ADS_DIR)
     }
 
+    /// The owner's spending cap in micro-USD. Missing, unreadable or corrupt means 0.
+    pub fn cap_micros(&self) -> u64 {
+        std::fs::read(self.state_dir().join(CAP_FILE))
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+            .and_then(|v| v.get("cap_micros").and_then(Value::as_u64))
+            .unwrap_or(0)
+    }
+
+    /// Save the spending cap. Only the app's own page calls this (`growth.rs`). When it
+    /// is now below what is committed, every recorded campaign is paused; the answer
+    /// names any that could not be, and creates whose outcome is unknown.
+    pub fn set_cap(&self, micros: u64) -> Result<Value, AdsError> {
+        let (committed, campaigns, unknown) = {
+            let _guard = lock();
+            let fail = |e: std::io::Error| AdsError::State(format!("cannot save {CAP_FILE}: {e}"));
+            let dir = self.state_dir();
+            std::fs::create_dir_all(&dir).map_err(fail)?;
+            let tmp = dir.join(format!(".{CAP_FILE}.tmp"));
+            std::fs::write(&tmp, json!({ "cap_micros": micros }).to_string()).map_err(fail)?;
+            std::fs::rename(&tmp, dir.join(CAP_FILE)).map_err(fail)?;
+            let state = self.load()?;
+            let unknown: Vec<String> = state.reserved.iter().filter(|r| r.unknown).map(|r| r.summary.clone()).collect();
+            (state.committed(), state.campaigns.keys().cloned().collect::<Vec<_>>(), unknown)
+        };
+        let mut paused = Vec::new();
+        let mut not_paused = Vec::new();
+        if committed > micros {
+            for id in campaigns {
+                match self.pause_campaign(&id) {
+                    Ok(_) => paused.push(json!(id)),
+                    Err(e) => not_paused.push(json!({ "campaign_id": id, "error": e.to_string() })),
+                }
+            }
+        }
+        Ok(json!({
+            "cap_micros": micros,
+            "committed_micros": committed,
+            "paused": paused,
+            "not_paused": not_paused,
+            "unknown_creates": if committed > micros { json!(unknown) } else { json!([]) },
+        }))
+    }
+
     /// Mode, caps and pending approvals. No network, no secrets.
     pub fn status(&self) -> Value {
         let _guard = lock();
@@ -853,10 +955,14 @@ impl AdsManager {
             Ok(s) => (s, Value::Null),
             Err(e) => (State::default(), json!(e.to_string())),
         };
-        let cap = state.campaigns.values().fold(0u64, |sum, a| sum.saturating_add(a.terms.budget_micros));
+        let cap = self.cap_micros();
         json!({
-            "mode": if state.campaigns.is_empty() { "dry_run" } else { "live" },
-            "approved_cap_micros": cap,
+            "mode": if cap == 0 { "dry_run" } else { "live" },
+            "cap_micros": cap,
+            "committed_micros": state.committed(),
+            "reserved": state.reserved.iter()
+                .map(|r| json!({ "summary": r.summary, "micros": r.micros, "at": r.at, "unknown": r.unknown }))
+                .collect::<Vec<_>>(),
             "campaigns": state.campaigns.iter()
                 .map(|(id, a)| {
                     let mut v = json!(a);
@@ -868,7 +974,6 @@ impl AdsManager {
                 .map(|p| json!({ "digest": p.digest, "summary": p.action.summary(), "created": p.created }))
                 .collect::<Vec<_>>(),
             "optimises_on": "click_through_rate",
-            "real_spend_enabled": self.spend_enabled(),
             "error": error,
         })
     }
@@ -1199,11 +1304,26 @@ impl AdsManager {
     /// The only path that can start or raise spend: the owner's click on a proposal in
     /// the app. No agent tool reaches it.
     pub fn approve(&self, digest: &str) -> Result<Value, AdsError> {
-        if !self.spend_enabled() {
-            return denied("real ad spend is switched off in this build: some HTTP routes can still run programs, which could forge an approval. Start campaigns in Roblox Ads Manager");
-        }
         let pending = self.consume(digest)?;
-        self.execute(pending)
+        let result = self.execute(pending);
+        // A recorded campaign took the reservation's place; an unknown create keeps it.
+        let _guard = lock();
+        if let Ok(mut state) = self.load() {
+            let before = state.reserved.len();
+            state.reserved.retain(|r| r.digest != digest || r.unknown);
+            if state.reserved.len() != before {
+                let _ = self.save(&state);
+            }
+        }
+        result
+    }
+
+    fn mark_unknown(&self, digest: &str) {
+        let _guard = lock();
+        if let Ok(mut state) = self.load() {
+            state.reserved.iter_mut().filter(|r| r.digest == digest).for_each(|r| r.unknown = true);
+            let _ = self.save(&state);
+        }
     }
 
     fn consume(&self, digest: &str) -> Result<Pending, AdsError> {
@@ -1222,6 +1342,35 @@ impl AdsManager {
         }
         outside_projects(&self.data_dir)?;
         outside_projects(self.store.dir())?;
+        // Checked and reserved under one lock, so two approvals cannot both fit.
+        let cap = self.cap_micros();
+        if cap == 0 {
+            return denied("ads are a dry run until you set a Spending cap in Growth > Roblox Ads");
+        }
+        let (campaign_id, micros) = match &p.action {
+            Action::Create { spec } => (None, spec.terms().total_micros()),
+            Action::Resume { campaign_id, terms, .. } | Action::IncreaseBudget { campaign_id, terms, .. } => {
+                (Some(campaign_id.clone()), terms.total_micros())
+            }
+            Action::ResumeAd { campaign_id, .. } => (Some(campaign_id.clone()), 0),
+        };
+        let idempotency_key = match &p.action {
+            Action::Create { spec } => Some(spec.idempotency_key()),
+            _ => None,
+        };
+        let reservation =
+            Reservation { digest: p.digest.clone(), campaign_id, micros, at: now, summary: p.action.summary(), unknown: false, idempotency_key };
+        let already = state.committed();
+        state.reserved.push(reservation);
+        let after = state.committed();
+        if after > cap {
+            return denied(format!(
+                "this would bring what is committed to {} against your spending cap of {} ({} is already committed). Raise the Spending cap in Growth > Roblox Ads, or propose a smaller budget or fewer days",
+                usd(after),
+                usd(cap),
+                usd(already)
+            ));
+        }
         let pending = state.proposals.remove(index);
         self.save(&state)?;
         Ok(pending)
@@ -1234,14 +1383,39 @@ impl AdsManager {
             Action::Create { spec } => {
                 let mut body = spec.body();
                 body["idempotencyKey"] = json!(spec.idempotency_key());
-                let created = Self::send(&client, "POST", &format!("{ADS}/campaigns"), Some(&body)).map_err(|e| {
+                let bytes = body.to_string();
+                let unknown = |why: String| {
+                    self.mark_unknown(&digest);
                     AdsError::Api(format!(
-                        "{e}. Check Ads Manager: the campaign may still exist. Approving the same plan again within 24 hours will not duplicate it"
+                        "{why}. The campaign may have been created: check Ads Manager. Its budget stays counted against your spending cap, and OpenRO will not send it again"
                     ))
-                })?;
-                let id = text(&created, "/id")?;
-                check_id(id)?;
-                if let Err(e) = self.record(id, &spec.target_universe_id, spec.terms(), &digest, Approval::Create) {
+                };
+                let (status, answer) = client
+                    .call("POST", &format!("{ADS}/campaigns"), Some("application/json"), Some(bytes.as_bytes()))
+                    .map_err(|e| unknown(e.msg))?;
+                if status == 408 || status == 429 || status >= 500 {
+                    return Err(unknown(client.upstream_msg(status, &answer)));
+                }
+                client.check(status, &answer).map_err(|e| AdsError::Api(e.msg))?;
+                let created: Value = serde_json::from_slice(&answer)
+                    .map_err(|_| unknown("Roblox's answer to the create was unreadable".into()))?;
+                let Some(id) = created["id"].as_str() else {
+                    return Err(unknown("Roblox's answer to the create had no campaign id".into()));
+                };
+                if let Err(e) = check_id(id) {
+                    return Err(unknown(format!("Roblox answered with an {e}")));
+                }
+                let recorded = self.record(id, &spec.target_universe_id, spec.terms(), &digest, Approval::Create);
+                if recorded.is_ok() {
+                    // An earlier send of the same body with an unknown outcome was this campaign.
+                    let key = spec.idempotency_key();
+                    let _guard = lock();
+                    if let Ok(mut state) = self.load() {
+                        state.reserved.retain(|r| r.idempotency_key.as_deref() != Some(key.as_str()));
+                        let _ = self.save(&state);
+                    }
+                }
+                if let Err(e) = recorded {
                     // Unrecorded means unwatched: do not leave it running.
                     let paused = self.pause_campaign(id).is_ok();
                     return Err(AdsError::State(format!("{e}; campaign {id} paused: {paused}")));
@@ -1318,9 +1492,12 @@ impl AdsManager {
         let mut state = self.load()?;
         let approved_at = state.clock()?;
         let before = state.campaigns.remove(campaign_id);
+        state.reserved.retain(|r| r.digest != digest);
+        let counted = before.as_ref().map_or(0, |a| a.counted_micros.max(a.total_micros)).max(terms.total_micros());
         let mut approved = Approved {
             universe_id: universe_id.to_string(),
             total_micros: terms.total_micros(),
+            counted_micros: counted,
             peak_micros: terms.budget_micros,
             terms,
             approval_digest: digest.to_string(),

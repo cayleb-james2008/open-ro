@@ -43,6 +43,8 @@ struct World {
     redirect: Option<String>,
     /// Corrupt this file while Roblox is creating the campaign.
     corrupt_on_create: Option<PathBuf>,
+    /// Refuse creates with 400, a definite answer.
+    refuse_create: bool,
 }
 
 fn campaign(status: &str, daily_micros: &str) -> Value {
@@ -115,6 +117,9 @@ fn answer(w: &mut World, hit: &Hit) -> (u16, Value) {
             }
         }
         ("POST", "/campaigns:validate") => (200, json!({ "valid": true, "errors": [], "warnings": [] })),
+        ("POST", "/campaigns") if w.refuse_create => {
+            (400, json!({ "status": 400, "errors": [{ "code": "INVALID_ARGUMENT", "reason": "BELOW_MINIMUM" }] }))
+        }
         ("POST", "/campaigns") => {
             if let Some(file) = &w.corrupt_on_create {
                 std::fs::write(file, "{ not json").unwrap();
@@ -214,6 +219,7 @@ fn rig() -> Rig {
         hits: Vec::new(),
         redirect: None,
         corrupt_on_create: None,
+        refuse_create: false,
     }));
     let served = Arc::clone(&world);
     std::thread::spawn(move || {
@@ -288,8 +294,11 @@ impl Rig {
         self.store().set(OPENCLOUD_KEY, &fake_key()).unwrap();
         AdsManager::with_base(&self.dir, self.store(), self.base.clone()).tick_every(0)
     }
+    /// The owner with a spending cap of $10,000 set in the panel.
     fn owner(&self) -> AdsManager {
-        self.ads()
+        let m = self.ads();
+        m.set_cap(10_000_000_000).unwrap();
+        m
     }
     /// A manager with the standard campaign already approved and created.
     fn approved(&self) -> AdsManager {
@@ -385,7 +394,8 @@ fn default_is_dry_run_with_a_zero_cap_and_an_idle_tick() {
     let m = r.ads();
     let s = m.status();
     assert_eq!(s["mode"], "dry_run");
-    assert_eq!(s["approved_cap_micros"], 0);
+    assert_eq!(s["cap_micros"], 0);
+    assert_eq!(s["committed_micros"], 0);
     assert_eq!(s["optimises_on"], "click_through_rate");
     m.tick();
     assert!(r.hits().is_empty(), "nothing approved, nothing to call");
@@ -451,7 +461,7 @@ fn approval_works_once() {
     assert_eq!(w[0].2["budget"]["amountMicros"], "20000000");
     assert_eq!(w[0].2["idempotencyKey"].as_str().unwrap().len(), 36);
     assert_eq!(m.status()["mode"], "live");
-    assert_eq!(m.status()["approved_cap_micros"], 20_000_000);
+    assert_eq!(m.status()["committed_micros"], 140_000_000, "a daily $20 for 7 days");
 
     assert!(m.approve(&p.digest).is_err(), "single use");
     assert_eq!(r.writes().len(), 1);
@@ -472,6 +482,7 @@ fn a_failed_send_burns_the_approval_and_a_retry_reuses_the_idempotency_key() {
     m.approve(&again.digest).unwrap();
     let w = r.writes();
     assert_eq!(w[0].2["idempotencyKey"], w[1].2["idempotencyKey"], "same body, no duplicate campaign");
+    assert_eq!(m.status()["committed_micros"], 140_000_000, "the unknown first send was the same campaign");
 }
 
 #[test]
@@ -519,7 +530,7 @@ fn pausing_and_lowering_are_free_but_raising_and_resuming_are_not() {
     assert!(m.lower_budget(CID, 25_000_000).is_err());
     assert!(m.lower_budget(CID, 0).is_err());
     m.lower_budget(CID, 10_000_000).unwrap();
-    assert_eq!(m.status()["approved_cap_micros"], 10_000_000);
+    assert_eq!(m.status()["committed_micros"], 140_000_000, "pausing and lowering free no room under the cap");
 
     // A pending decrease is the floor: going back up toward the live amount is a raise.
     r.world.lock().unwrap().campaign["budget"] =
@@ -1044,7 +1055,8 @@ fn a_created_campaign_id_that_is_not_an_id_is_never_recorded() {
     r.world.lock().unwrap().campaign["id"] = json!("../billing-accounts");
     let e = m.approve(&p.digest).unwrap_err().to_string();
     assert!(e.contains("invalid id"), "{e}");
-    assert_eq!(m.status()["mode"], "dry_run");
+    assert_eq!(m.status()["campaigns"], json!({}));
+    assert_eq!(m.status()["reserved"][0]["unknown"], true, "it may exist, so it stays counted");
 }
 
 #[test]
@@ -1094,12 +1106,163 @@ fn tick_does_not_follow_a_redirect_with_the_key() {
     assert!(elsewhere.accept().is_err(), "the client followed a redirect");
 }
 
+// ------------------------------------------------------------------ spending cap
+
+fn other_spec(name: &str) -> CampaignSpec {
+    CampaignSpec { name: name.into(), ..spec() }
+}
+
 #[test]
-fn real_spend_is_switched_off_until_the_other_routes_are_closed() {
+fn with_no_spending_cap_nothing_is_approved() {
     let r = rig();
-    r.owner();
-    let real = AdsManager::with_base(&r.dir, r.store(), "https://apis.example.invalid");
-    let e = real.approve("deadbeef").unwrap_err().to_string();
-    assert!(e.contains("switched off"), "{e}");
-    assert_eq!(real.status()["real_spend_enabled"], false);
+    let m = r.ads();
+    let p = m.propose(SpendRequest::Create { spec: spec() }).unwrap();
+    let e = m.approve(&p.digest).unwrap_err().to_string();
+    assert!(e.contains("Spending cap"), "{e}");
+    assert!(r.writes().is_empty());
+    m.set_cap(0).unwrap();
+    assert!(m.approve(&p.digest).is_err());
+    assert!(r.writes().is_empty());
+    assert_eq!(m.status()["mode"], "dry_run");
+}
+
+#[test]
+fn an_approval_over_the_cap_is_refused_and_says_what_to_change() {
+    let r = rig();
+    let m = r.ads();
+    m.set_cap(100_000_000).unwrap();
+    let p = m.propose(SpendRequest::Create { spec: spec() }).unwrap();
+    let e = m.approve(&p.digest).unwrap_err().to_string();
+    assert!(e.contains("$140.00") && e.contains("$100.00") && e.contains("Spending cap"), "{e}");
+    assert!(r.writes().is_empty());
+    // The proposal is still waiting: raising the cap lets the same click go through.
+    m.set_cap(parse_cap("140").unwrap()).unwrap();
+    m.approve(&p.digest).unwrap();
+    assert_eq!(r.writes().len(), 1);
+    assert_eq!(m.status()["committed_micros"], 140_000_000);
+}
+
+#[test]
+fn the_cap_bounds_the_sum_of_every_approval() {
+    let r = rig();
+    let m = r.ads();
+    m.set_cap(200_000_000).unwrap();
+    let first = m.propose(SpendRequest::Create { spec: spec() }).unwrap();
+    let second = m.propose(SpendRequest::Create { spec: other_spec("Second") }).unwrap();
+    m.approve(&first.digest).unwrap();
+    let e = m.approve(&second.digest).unwrap_err().to_string();
+    assert!(e.contains("$280.00") && e.contains("$140.00"), "{e}");
+    assert_eq!(r.writes().len(), 1);
+    // A raise counts its new total, not the old one plus the new one.
+    r.world.lock().unwrap().campaign = campaign("ACTIVE", "20000000");
+    let raise = m.propose(SpendRequest::IncreaseBudget { campaign_id: CID.into(), to_micros: 28_000_000 }).unwrap();
+    m.approve(&raise.digest).unwrap();
+    assert_eq!(m.status()["committed_micros"], 196_000_000);
+    let over = m.propose(SpendRequest::IncreaseBudget { campaign_id: CID.into(), to_micros: 29_000_000 }).unwrap();
+    r.world.lock().unwrap().campaign["budget"]["amountMicros"] = json!("28000000");
+    assert!(m.approve(&over.digest).unwrap_err().to_string().contains("Spending cap"));
+}
+
+#[test]
+fn two_approvals_at_once_cannot_both_fit_under_the_cap() {
+    for _ in 0..5 {
+        let r = rig();
+        let m = r.ads();
+        m.set_cap(200_000_000).unwrap();
+        let a = m.propose(SpendRequest::Create { spec: spec() }).unwrap();
+        let b = m.propose(SpendRequest::Create { spec: other_spec("Second") }).unwrap();
+        let (base, dir, store) = (r.base.clone(), r.dir.clone(), r.store());
+        let threads: Vec<_> = [a.digest, b.digest]
+            .into_iter()
+            .map(|d| {
+                let m = AdsManager::with_base(&dir, store.clone(), base.clone());
+                std::thread::spawn(move || m.approve(&d).is_ok())
+            })
+            .collect();
+        let ok = threads.into_iter().map(|t| t.join().unwrap()).filter(|ok| *ok).count();
+        assert_eq!(ok, 1, "both approvals went through");
+        assert_eq!(r.writes().len(), 1);
+    }
+}
+
+#[test]
+fn a_create_with_an_unknown_outcome_stays_counted_and_is_not_resent() {
+    let r = rig();
+    let m = r.ads();
+    m.set_cap(200_000_000).unwrap();
+    let p = m.propose(SpendRequest::Create { spec: spec() }).unwrap();
+    r.world.lock().unwrap().fail = vec!["/ads-management/v1/campaigns"];
+    let e = m.approve(&p.digest).unwrap_err().to_string();
+    assert!(e.contains("may have been created") && e.contains("stays counted"), "{e}");
+    r.world.lock().unwrap().fail.clear();
+    let st = m.status();
+    assert_eq!(st["committed_micros"], 140_000_000, "{st}");
+    assert_eq!(st["reserved"][0]["unknown"], true, "{st}");
+    assert!(m.approve(&p.digest).is_err(), "not sent again");
+    let other = m.propose(SpendRequest::Create { spec: other_spec("Second") }).unwrap();
+    assert!(m.approve(&other.digest).unwrap_err().to_string().contains("Spending cap"));
+    assert_eq!(r.writes().len(), 1, "one create was sent, once");
+
+    // An answer without a campaign id is unknown too.
+    let r = rig();
+    let m = r.ads();
+    m.set_cap(200_000_000).unwrap();
+    let p = m.propose(SpendRequest::Create { spec: spec() }).unwrap();
+    r.world.lock().unwrap().campaign = json!({ "no": "id" });
+    assert!(m.approve(&p.digest).is_err());
+    assert_eq!(m.status()["committed_micros"], 140_000_000, "an answer without an id is an unknown outcome");
+
+    // A definite refusal from Roblox frees the room again.
+    let r = rig();
+    let m = r.ads();
+    m.set_cap(200_000_000).unwrap();
+    let p = m.propose(SpendRequest::Create { spec: spec() }).unwrap();
+    r.world.lock().unwrap().refuse_create = true;
+    assert!(m.approve(&p.digest).is_err());
+    assert_eq!(m.status()["committed_micros"], 0);
+    assert_eq!(m.status()["reserved"], json!([]));
+}
+
+#[test]
+fn a_corrupt_or_unreadable_cap_means_zero() {
+    let r = rig();
+    let m = r.ads();
+    m.set_cap(10_000_000_000).unwrap();
+    let p = m.propose(SpendRequest::Create { spec: spec() }).unwrap();
+    for bad in ["{ not json", "{\"cap_micros\": -5}", "{\"cap_micros\": \"999999999\"}", ""] {
+        std::fs::write(r.dir.join("ads/spend_cap.json"), bad).unwrap();
+        assert_eq!(m.status()["cap_micros"], 0, "{bad}");
+        assert!(m.approve(&p.digest).unwrap_err().to_string().contains("Spending cap"), "{bad}");
+    }
+    std::fs::remove_file(r.dir.join("ads/spend_cap.json")).unwrap();
+    assert!(m.approve(&p.digest).is_err());
+    assert!(r.writes().is_empty());
+}
+
+#[test]
+fn lowering_the_cap_below_what_is_committed_pauses_the_campaigns() {
+    let r = rig();
+    let m = r.approved();
+    let out = m.set_cap(200_000_000).unwrap();
+    assert_eq!(out["paused"], json!([]), "still under the cap: {out}");
+    assert!(!campaign_paused(&r));
+    let out = m.set_cap(50_000_000).unwrap();
+    assert_eq!(out["paused"], json!([CID]), "{out}");
+    assert!(campaign_paused(&r));
+    // One that cannot be paused is named.
+    r.world.lock().unwrap().fail = vec!["/ads-management/v1/campaigns/"];
+    let out = m.set_cap(10_000_000).unwrap();
+    assert_eq!(out["not_paused"][0]["campaign_id"], CID, "{out}");
+}
+
+#[test]
+fn the_cap_is_typed_in_dollars() {
+    assert_eq!(parse_cap("").unwrap(), 0);
+    assert_eq!(parse_cap(" 0 ").unwrap(), 0);
+    assert_eq!(parse_cap("25").unwrap(), 25_000_000);
+    assert_eq!(parse_cap("$12.5").unwrap(), 12_500_000);
+    assert_eq!(parse_cap("1,000.01").unwrap(), 1_000_010_000);
+    for bad in ["-5", "abc", "1.2.3", "1e9", ".", "0.0000001", "9999999999"] {
+        assert!(parse_cap(bad).is_err(), "{bad}");
+    }
 }

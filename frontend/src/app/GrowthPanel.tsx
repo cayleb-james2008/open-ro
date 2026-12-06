@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
-import { BadgeDollarSign, ExternalLink, MessagesSquare, PauseCircle, RefreshCw, Send, ShieldAlert } from "lucide-react";
+import { BadgeDollarSign, ExternalLink, MessagesSquare, PauseCircle, RefreshCw, Send } from "lucide-react";
 import { Button, Input, Pill, PillIndicator, Textarea } from "@/components/ui";
 import { call } from "./ship/api";
 
@@ -34,10 +34,12 @@ type ApprovedCampaign = {
   next_raise?: { max_budget_micros: number; not_before: number | null };
 };
 type TickResult = { held?: string; actions?: { campaign_id: string; ad_id?: string | null; action: string; reason: string; error?: string | null }[] };
+type Reservation = { summary: string; micros: number; at: number; unknown: boolean };
 type AdsStatus = {
   mode?: string;
-  real_spend_switch?: boolean;
-  spend_off_reason?: string;
+  cap_micros?: number;
+  committed_micros?: number;
+  reserved?: Reservation[];
   has_opencloud_key?: boolean;
   proposals?: Proposal[];
   campaigns?: Record<string, ApprovedCampaign>;
@@ -328,6 +330,7 @@ function AdsSection({ announce }: { announce: (m: string) => void }) {
   const [err, setErr] = useState<string | null>(null);
   const [campaigns, setCampaigns] = useState<Campaign[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [cap, setCap] = useState("");
 
   const load = useCallback(async () => {
     const s = await call<AdsStatus>("/api/ads/status");
@@ -354,6 +357,27 @@ function AdsSection({ announce }: { announce: (m: string) => void }) {
     return r;
   };
 
+  const saveCap = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy("cap");
+    const r = await call<{ paused?: string[]; not_paused?: { campaign_id: string; error: string }[]; unknown_creates?: string[] }>("/api/ads/cap", { amount: cap.trim() }, { timeoutMs: 120000 });
+    setBusy(null);
+    if (!r.ok) {
+      const msg = r.error || "Could not save the spending cap.";
+      setErr(msg);
+      announce(msg);
+      return;
+    }
+    const notes: string[] = [];
+    if (r.paused?.length) notes.push(`Paused ${r.paused.length === 1 ? "campaign" : "campaigns"} ${r.paused.join(", ")}, because more than the new cap was already committed.`);
+    if (r.not_paused?.length) notes.push(`Could not pause ${r.not_paused.map((x) => `${x.campaign_id} (${x.error})`).join(", ")}. Pause ${r.not_paused.length === 1 ? "it" : "them"} in Ads Manager.`);
+    if (r.unknown_creates?.length) notes.push(`Check Ads Manager for campaigns whose creation was never confirmed: ${r.unknown_creates.join("; ")}.`);
+    setErr(r.not_paused?.length || r.unknown_creates?.length ? notes.join(" ") : null);
+    setCap("");
+    announce(["Spending cap saved.", ...notes].join(" "));
+    await load();
+  };
+
   const loadCampaigns = async () => {
     setBusy("campaigns");
     const r = await call<{ campaigns: Campaign[] }>("/api/ads/campaigns", undefined, { timeoutMs: 60000 });
@@ -377,21 +401,34 @@ function AdsSection({ announce }: { announce: (m: string) => void }) {
     );
   }
   const proposals = st.proposals ?? [];
+  const capMicros = st.cap_micros ?? 0;
+  const committed = st.committed_micros ?? 0;
+  const unknown = (st.reserved ?? []).filter((r) => r.unknown);
   const approved = Object.entries(st.campaigns ?? {});
   const lastActions = st.last_tick?.result?.actions ?? [];
   return (
     <section className={card} aria-labelledby="growth-ads">
       <div className="flex flex-wrap items-center justify-between gap-2">
         {heading}
-        <Pill><PillIndicator variant={st.real_spend_switch ? "warning" : "info"} />{st.real_spend_switch ? "Real spend allowed" : "Real spend off"}</Pill>
+        <Pill><PillIndicator variant={capMicros > 0 ? "warning" : "info"} />{capMicros > 0 ? `Cap ${usd(capMicros)}` : "Dry run"}</Pill>
       </div>
-      {!st.real_spend_switch ? (
-        <div className="flex gap-2 rounded-lg bg-board px-3 py-2">
-          <ShieldAlert className="mt-0.5 size-4 shrink-0 text-ink-2" strokeWidth={1.5} aria-hidden />
-          <p className="text-sm text-ink">{st.spend_off_reason}</p>
-        </div>
-      ) : null}
       {err ? <Notice tone="error">{err}</Notice> : null}
+
+      <form onSubmit={(e) => void saveCap(e)} className="flex flex-col gap-1.5">
+        <label htmlFor="growth-cap" className="text-sm font-medium text-ink">Spending cap (USD)</label>
+        <p id="growth-cap-hint" className="text-xs text-ink-2">
+          {capMicros > 0
+            ? `${usd(committed)} of ${usd(capMicros)} committed. This counts the most each approved campaign can spend (a lifetime budget, or a daily budget times its days). Pausing a campaign or lowering its budget does not free room. Empty or 0 turns real spending off.`
+            : "Empty or 0 keeps ads a dry run: nothing can be approved. Roblox Ads budgets are in US dollars. The cap counts the most each approved campaign can spend, and pausing does not free room."}
+        </p>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <Input id="growth-cap" inputMode="decimal" autoComplete="off" spellCheck={false} placeholder={capMicros > 0 ? (capMicros / 1_000_000).toFixed(2) : "0"} aria-describedby="growth-cap-hint" value={cap} onChange={(e) => setCap(e.target.value)} className="font-mono max-md:h-11 sm:max-w-48" />
+          <Button type="submit" size="default" loading={busy === "cap"} className="max-md:min-h-11">Save cap</Button>
+        </div>
+        {unknown.length ? (
+          <Notice tone="error">Never confirmed by Roblox, so still counted: {unknown.map((r) => `${r.summary} (${usd(r.micros)})`).join("; ")}. Check Ads Manager.</Notice>
+        ) : null}
+      </form>
 
       <ul className="flex flex-col gap-1 text-sm text-ink-2">
         <li>{st.has_opencloud_key ? "Open Cloud key saved in Settings." : "No Open Cloud key yet. Add one in Settings to read campaigns."}</li>
@@ -439,7 +476,7 @@ function AdsSection({ announce }: { announce: (m: string) => void }) {
               </li>
             ))}
           </ul>
-        ) : <p className={sub}>No campaign has been approved. Everything stays a dry run.</p>}
+        ) : <p className={sub}>No campaign has been approved yet.</p>}
         <Button variant="outline" size="sm" disabled={!st.has_opencloud_key} loading={busy === "campaigns"} className="w-fit max-md:min-h-11" onClick={() => void loadCampaigns()}>
           <RefreshCw className="size-3.5" strokeWidth={1.5} aria-hidden />Load campaigns from Roblox
         </Button>

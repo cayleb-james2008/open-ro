@@ -239,8 +239,7 @@ fn owner_routes_refuse_requests_that_are_not_from_the_app_page() {
 
     let (code, ads) = http(port, "GET", "/api/ads/status", None, true);
     assert_eq!(code, 200, "{ads}");
-    assert_eq!(ads["real_spend_switch"], false, "{ads}");
-    assert!(ads["spend_off_reason"].as_str().unwrap_or("").contains("switched off"));
+    assert_eq!(ads["cap_micros"], 0, "{ads}");
     assert_eq!(ads["mode"], "dry_run");
 
     // Settings no longer takes the token: it goes through the Discord route, and is

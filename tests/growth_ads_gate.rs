@@ -89,11 +89,13 @@ fn the_app_page_needs_nothing_more_and_other_callers_are_refused() {
         ("GET", "/api/ads/universes", json!({})),
         ("POST", "/api/ads/pause", json!({ "campaign_id": "c1" })),
         ("POST", "/api/ads/approve", json!({ "digest": "00" })),
+        ("POST", "/api/ads/cap", json!({ "amount": "500" })),
     ] {
         let (code, r) = http(port, method, path, body, false);
         assert_eq!(code, 403, "{method} {path}: {r}");
     }
     assert_eq!(hits.load(Ordering::SeqCst), 0, "a request without the page's headers reached Roblox");
+    assert!(!data.join("ads/spend_cap.json").exists(), "a request without the page's headers set the spending cap");
 
     // From the app's page: the key and token save, and campaigns load, with no passphrase.
     let (code, r) = http(port, "POST", "/api/opencloud/key", json!({ "api_key": "fake-ads-gate-key-0001" }), true);
@@ -111,6 +113,17 @@ fn the_app_page_needs_nothing_more_and_other_callers_are_refused() {
     let (code, st) = http(port, "GET", "/api/ads/status", json!({}), true);
     assert_eq!(code, 200, "{st}");
     assert!(st.get("passphrase_set").is_none(), "{st}");
+    assert_eq!(st["cap_micros"], 0, "{st}");
+    // The Spending cap field saves from the page.
+    let (code, r) = http(port, "POST", "/api/ads/cap", json!({ "amount": "$25.50" }), true);
+    assert_eq!(code, 200, "{r}");
+    let (_, st) = http(port, "GET", "/api/ads/status", json!({}), true);
+    assert_eq!(st["cap_micros"], 25_500_000, "{st}");
+    assert_eq!(st["mode"], "live", "{st}");
+    let (code, _) = http(port, "POST", "/api/ads/cap", json!({ "amount": "" }), true);
+    assert_eq!(code, 200);
+    let (_, st) = http(port, "GET", "/api/ads/status", json!({}), true);
+    assert_eq!(st["mode"], "dry_run", "an empty cap is a dry run: {st}");
     std::env::remove_var("OPENRO_OPENCLOUD_BASE");
     let _ = std::fs::remove_dir_all(&data);
 }

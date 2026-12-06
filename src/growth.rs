@@ -29,9 +29,6 @@ const AGENT_MAX_STEPS: usize = 8;
 static LAST_UPKEEP: Mutex<Option<Value>> = Mutex::new(None);
 static LAST_ADS_TICK: Mutex<Option<Value>> = Mutex::new(None);
 
-/// Why real ad spend is off, in plain words for the panel.
-pub const SPEND_OFF_REASON: &str = "Real ad spend is switched off in this build. A project script or the in-app agent could still reach the routes that approve spend, so approvals only work against a local test server. Planning, uploads, proposals and pausing work.";
-
 /// Discord against the real API, or a loopback mock named in `OPENRO_DISCORD_BASE`.
 pub fn discord_for(data_dir: &Path) -> Discord {
     let store = SecretStore::for_data_dir(data_dir);
@@ -284,10 +281,6 @@ fn ads_route(shared: &Arc<Shared>, data_dir: &Path, method: &str, p: &str, full_
     match (method, p) {
         ("GET", "/status") => {
             let mut st = m.status();
-            // `real_spend_enabled` above is also true against a loopback test server;
-            // this one is the build switch the panel explains.
-            st["real_spend_switch"] = json!(crate::roblox_ads::real_spend_switch());
-            st["spend_off_reason"] = json!(SPEND_OFF_REASON);
             st["has_opencloud_key"] = json!(SecretStore::for_data_dir(data_dir).has(crate::secrets::OPENCLOUD_KEY));
             st["last_tick"] = LAST_ADS_TICK.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or(Value::Null);
             Reply::ok(st)
@@ -323,6 +316,20 @@ fn ads_route(shared: &Arc<Shared>, data_dir: &Path, method: &str, p: &str, full_
             Ok(req) => ok_or_bad(m.propose(req).map(|p| json!({ "proposal": p })).map_err(ads_err)),
             Err(e) => Reply::bad(format!("request: {e}")),
         },
+        // The spending cap: only this route (the app's own page) sets it. No agent tool does.
+        ("POST", "/cap") => {
+            let v = b();
+            let text = match &v["amount"] {
+                Value::String(t) => t.clone(),
+                Value::Number(n) => n.to_string(),
+                Value::Null => String::new(),
+                _ => return Reply::bad("give the spending cap as a dollar amount"),
+            };
+            match crate::roblox_ads::parse_cap(&text) {
+                Ok(micros) => ok_or_bad(m.set_cap(micros).map_err(ads_err)),
+                Err(e) => Reply::bad(e),
+            }
+        }
         ("POST", "/approve") => ok_or_bad(m.approve(&s(&b(), "digest")).map_err(ads_err)),
         ("POST", "/pause") => {
             let v = b();
