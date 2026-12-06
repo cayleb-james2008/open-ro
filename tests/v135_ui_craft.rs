@@ -239,7 +239,7 @@ fn panels_sheet_recipe_slicing_and_prompts() {
         assert!(prompt.contains("hotkey dock tile"));
         let low = prompt.to_ascii_lowercase();
         assert!(low.contains("zero text"));
-        assert!(low.contains("zero trademarked emblems"));
+        assert!(low.contains("no logos"));
         for banned in ["anrx", "anime nexus", "rune", "soul cinema"] {
             assert!(!low.contains(banned), "prompt leaked '{banned}': {prompt}");
         }
