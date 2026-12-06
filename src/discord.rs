@@ -355,6 +355,27 @@ impl Discord {
         self.save(&st)
     }
 
+    /// Find the app and server from the saved token, so the owner pastes nothing else.
+    /// Picks the server when the bot is in exactly one; otherwise lists them to choose from.
+    pub fn detect(&self) -> R<Value> {
+        let app = self.get("/oauth2/applications/@me")?;
+        let application_id = snowflake(text(&app["id"]))?.to_string();
+        let guilds: Vec<Value> = list(&self.get("/users/@me/guilds")?).iter()
+            .filter(|g| snowflake(text(&g["id"])).is_ok())
+            .map(|g| json!({ "id": g["id"], "name": text(&g["name"]).chars().take(100).collect::<String>() }))
+            .collect();
+        let _s = lock(&STATE);
+        let mut st = self.state()?;
+        if st.guild_id.is_empty() {
+            if let [only] = &guilds[..] {
+                st.guild_id = text(&only["id"]).to_string();
+            }
+        }
+        st.application_id = application_id;
+        self.save(&st)?;
+        Ok(json!({ "application_id": st.application_id, "guild_id": st.guild_id, "guilds": guilds }))
+    }
+
     /// An unreadable flag counts as paused.
     pub fn paused(&self) -> bool {
         self.dir.join("paused").try_exists().unwrap_or(true)
@@ -408,15 +429,15 @@ impl Discord {
             "agent_reads_messages": self.agent_may_read_messages(),
             "paused": self.paused(),
             "guild_id": st.guild_id,
-            "invite_url": invite_url(&st.application_id, Some(&st.guild_id)).ok(),
+            "invite_url": invite_url(&st.application_id, Some(st.guild_id.as_str()).filter(|g| !g.is_empty())).ok(),
             "managed": st.managed,
             "open_tickets": st.tickets.values().collect::<Vec<_>>(),
             "ping_roles": PING_ROLES,
             "owner_steps": [
-                "Create the server yourself; a bot cannot.",
-                "Create an app with a bot in the Discord Developer Portal and save its bot token in the Growth panel.",
+                "Create the server yourself in Discord (a bot cannot): the + button in the server list, then Create My Own.",
+                "In the Discord Developer Portal create an app, add a bot, and paste its token here.",
                 INTENT_STEP,
-                "Invite the bot with the invite URL.",
+                "Use the invite link, then press Find my server.",
             ],
         })
     }
