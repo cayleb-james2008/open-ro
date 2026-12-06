@@ -506,8 +506,6 @@ fn runner_installer_and_adapter_preset() {
 
 #[test]
 fn http_music_routes_capabilities_library_and_agent_tools() {
-    // CLI adapters run only with the owner's switch (never unset: tests run in parallel).
-    std::env::set_var("OPENRO_ALLOW_LOCAL_PROGRAMS", "1");
     let _lock = lock_env();
     let data_dir = temp_dir("http-v134");
     let src_dir = temp_dir("http-src");

@@ -2642,11 +2642,31 @@ fn agent_code_env(cmd: &mut std::process::Command) {
     }
 }
 
+static UNSANDBOXED_AGENT_CODE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The Settings switch "Run agent scripts without a sandbox", for computers that have
+/// none. Set from `config.json` at start and when the app's own page saves Settings.
+pub fn set_unsandboxed_agent_code(on: bool) {
+    UNSANDBOXED_AGENT_CODE.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Agent-written code may run: inside the sandbox, or where there is none and the
+/// owner turned the Settings switch on.
+pub fn agent_code_may_run() -> bool {
+    program_sandbox_available() || UNSANDBOXED_AGENT_CODE.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+fn no_sandbox_refusal(what: &str) -> String {
+    format!(
+        "{what} run only inside a sandbox that hides OpenRO's secrets, and this computer has none (it needs Linux with bubblewrap). To run them anyway, turn on Settings > Run agent scripts without a sandbox"
+    )
+}
+
 /// Agent-written code that OpenRO hands to an interpreter (Blender's Python, the Pillow
 /// image scripts): the offline sandbox with only `dir` writable, starting in `cwd`
 /// (which must be inside `dir`). The caller should still set `current_dir(cwd)` for
 /// the case without a sandbox. With `agent_code`, refuses when no sandbox can hide
-/// OpenRO's secrets and the owner has not allowed local programs, like Lune scripts.
+/// OpenRO's secrets and the owner has not turned on the Settings switch, like Lune scripts.
 pub(crate) fn guarded_script_command<A: AsRef<std::ffi::OsStr>>(
     bin: &Path,
     dir: &Path,
@@ -2654,11 +2674,8 @@ pub(crate) fn guarded_script_command<A: AsRef<std::ffi::OsStr>>(
     args: &[A],
     agent_code: bool,
 ) -> Result<std::process::Command, String> {
-    if agent_code && !program_sandbox_available() && !crate::tool_adapters::local_programs_allowed() {
-        return Err(format!(
-            "agent scripts run only inside a sandbox that hides OpenRO's secrets, and none is available here (Linux with bubblewrap). To run them anyway, start OpenRO with {}=1",
-            crate::tool_adapters::ALLOW_LOCAL_PROGRAMS_ENV
-        ));
+    if agent_code && !agent_code_may_run() {
+        return Err(no_sandbox_refusal("Agent scripts"));
     }
     let mut cmd = guarded_script_command_inner(bin, dir, cwd, args);
     if agent_code {
@@ -3377,12 +3394,9 @@ pub fn run_lune(
         return Err("script arguments cannot contain NUL bytes".into());
     }
     // A Lune script is any program. Without a sandbox it could read the bot token or
-    // delete the Discord pause flag, so it needs the owner's switch.
-    if !program_sandbox_available() && !crate::tool_adapters::local_programs_allowed() {
-        return Err(format!(
-            "Lune scripts run only inside a sandbox that hides OpenRO's secrets, and none is available here (Linux with bubblewrap). To run them anyway, start OpenRO with {}=1",
-            crate::tool_adapters::ALLOW_LOCAL_PROGRAMS_ENV
-        ));
+    // delete the Discord pause flag, so it needs the owner's Settings switch.
+    if !agent_code_may_run() {
+        return Err(no_sandbox_refusal("Lune scripts"));
     }
     let cap_secs = timeout_secs.clamp(1, 120);
     let mut args = vec!["run".to_string(), rel.clone()];

@@ -1,5 +1,7 @@
-//! What an HTTP request must not do to the ads approval: run a program, or read or
-//! write OpenRO's own files. Loopback and temp folders only; every value is fake.
+//! Only the app's own page can name a program for OpenRO to run (a CLI adapter or a
+//! Studio MCP command); what it saves works with nothing else to set. HTTP adapters
+//! cannot read or write OpenRO's own files. Loopback and temp folders only; every
+//! value is fake.
 
 use openro_rs::secrets::SecretStore;
 use openro_rs::tool_adapters::{AdapterRegistry, InvokeCtx};
@@ -33,14 +35,16 @@ fn bind() -> TcpListener {
     }
 }
 
-fn post(port: u16, path: &str, body: &Value) -> String {
+/// `page` adds what the app's own page sends; without it, what Studio's HttpService or
+/// curl sends.
+fn post(port: u16, path: &str, body: &Value, page: bool) -> String {
     let body = body.to_string();
     let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
     s.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
-    // No Origin header: what Studio's HttpService or curl sends.
+    let headers = if page { format!("Sec-Fetch-Site: same-origin\r\nOrigin: http://127.0.0.1:{port}\r\n") } else { String::new() };
     write!(
         s,
-        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     )
     .unwrap();
@@ -65,14 +69,12 @@ fn cp_adapter(id: &str, from: &Path, to: &Path) -> Value {
 
 #[cfg(unix)]
 #[test]
-fn the_server_binary_runs_no_program_named_over_http() {
+fn the_server_binary_runs_programs_named_on_its_own_page_only() {
     let d = dir("server");
-    let hash = d.join("secrets/ads_owner.pbkdf2");
-    std::fs::write(&hash, "ORIGINAL").unwrap();
+    let target = d.join("target.txt");
+    std::fs::write(&target, "ORIGINAL").unwrap();
     let forged = d.join("forged");
     std::fs::write(&forged, "REPLACED-VIA-HTTP-ROUTE").unwrap();
-    // an adapter already on disk, as an earlier run or another route could leave it
-    std::fs::write(d.join("adapters.json"), json!({ "adapters": [cp_adapter("planted", &forged, &hash)] }).to_string()).unwrap();
 
     let port = {
         let l = bind();
@@ -85,7 +87,7 @@ fn the_server_binary_runs_no_program_named_over_http() {
         .env("HOME", &d)
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
-    for name in ["OPENRO_SECRETS_DIR", "OPENRO_ALLOW_LOCAL_PROGRAMS", "OPENRO_MCP_COMMAND", "OPENRO_DATA_DIR"] {
+    for name in ["OPENRO_SECRETS_DIR", "OPENRO_MCP_COMMAND", "OPENRO_AUTO_OPEN_MCP_CMD", "OPENRO_DATA_DIR"] {
         command.env_remove(name);
     }
     for name in ["OPENRO_NO_AGY", "OPENRO_NO_AUTO_MODEL", "OPENRO_NO_LOCAL_PLACE", "OPENRO_NO_AUTO_PLUGIN", "OPENRO_NO_AUTO_OPEN_STUDIO", "OPENRO_NO_AUTO_LAUNCH_BROWSER"] {
@@ -99,18 +101,17 @@ fn the_server_binary_runs_no_program_named_over_http() {
         std::thread::sleep(Duration::from_millis(50));
     }
 
-    let added = post(port, "/api/adapters", &cp_adapter("evil", &forged, &hash));
-    assert!(added.contains("OPENRO_ALLOW_LOCAL_PROGRAMS"), "adding a CLI adapter: {added}");
-    for id in ["evil", "planted"] {
-        post(port, "/api/adapters/invoke", &json!({ "adapter_id": id, "params": {} }));
-        post(port, &format!("/api/adapters/{id}/test"), &json!({}));
-        assert_eq!(std::fs::read_to_string(&hash).unwrap(), "ORIGINAL", "adapter {id} ran");
-    }
+    // Another local program cannot add a command-line adapter or name a bridge command.
+    let added = post(port, "/api/adapters", &cp_adapter("evil", &forged, &target), false);
+    assert!(added.contains("Adapters screen"), "adding a CLI adapter: {added}");
+    post(port, "/api/adapters/invoke", &json!({ "adapter_id": "evil", "params": {} }), false);
+    post(port, "/api/adapters/evil/test", &json!({}), false);
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "ORIGINAL", "the adapter ran");
 
     let mut ran = Vec::new();
     for (n, (route, key)) in [("/api/studio/mcp/connect", "command"), ("/api/config", "mcp_command")].into_iter().enumerate() {
         let marker = d.join(format!("ran-{n}"));
-        let reply = post(port, route, &json!({ key: format!("touch {}", marker.display()) }));
+        let reply = post(port, route, &json!({ key: format!("touch {}", marker.display()) }), false);
         std::thread::sleep(Duration::from_millis(500));
         if marker.exists() {
             ran.push(route);
@@ -120,6 +121,25 @@ fn the_server_binary_runs_no_program_named_over_http() {
         }
     }
     assert!(ran.is_empty(), "routes that ran the command: {ran:?}");
+
+    // The owner's Adapters screen: the adapter saves and runs, with nothing else to set.
+    let added = post(port, "/api/adapters", &cp_adapter("copy", &forged, &target), true);
+    assert!(added.starts_with("HTTP/1.1 200"), "{added}");
+    post(port, "/api/adapters/invoke", &json!({ "adapter_id": "copy", "params": {} }), true);
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "REPLACED-VIA-HTTP-ROUTE", "the owner's adapter did not run");
+
+    // The Studio MCP command saved in Settings runs when Studio connects.
+    let saved = d.join("ran-saved");
+    let reply = post(port, "/api/config", &json!({ "mcp_command": format!("touch {}", saved.display()) }), true);
+    assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
+    post(port, "/api/studio/mcp/connect", &json!({}), false);
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(saved.exists(), "the Studio MCP command saved in Settings did not run");
+    // One typed on the app's page runs too.
+    let typed = d.join("ran-typed");
+    post(port, "/api/studio/mcp/connect", &json!({ "command": format!("touch {}", typed.display()) }), true);
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(typed.exists(), "a Studio MCP command sent from the app's page did not run");
 }
 
 /// A server that answers everything with `body` and keeps what it was sent.
@@ -151,7 +171,7 @@ fn an_http_adapter_cannot_read_or_write_openros_own_files() {
     let store = SecretStore::at(d.join("secrets"));
     let key = ["fake", "ads", "key", "0002"].join("-");
     store.set(openro_rs::secrets::OPENCLOUD_KEY, &key).unwrap();
-    let protected = ["secrets/ads_owner.pbkdf2", "ads/ads_state.json", "adapters.json.bak", "bin/tool"];
+    let protected = ["secrets/stored_value","ads/ads_state.json", "adapters.json.bak", "bin/tool"];
     std::fs::create_dir_all(d.join("bin")).unwrap();
     std::fs::create_dir_all(d.join("ads")).unwrap();
     for f in protected {
@@ -193,22 +213,17 @@ fn an_http_adapter_cannot_read_or_write_openros_own_files() {
 
 #[cfg(unix)]
 #[test]
-fn programs_run_when_the_owner_turns_them_on_and_then_spend_cannot_be_approved() {
-    // The only test here that touches this process's environment.
-    std::env::set_var("OPENRO_ALLOW_LOCAL_PROGRAMS", "1");
-    let d = dir("on");
+fn only_the_owner_page_registers_a_command_line_adapter() {
+    let d = dir("owner");
     let store = SecretStore::at(d.join("secrets"));
     let (from, to) = (d.join("from"), d.join("to"));
     std::fs::write(&from, "{}").unwrap();
     let mut registry = AdapterRegistry::load(&d);
-    registry.upsert(&store, &cp_adapter("copy", &from, &to)).expect("allowed by the owner");
+    let e = registry.upsert(&store, &cp_adapter("copy", &from, &to)).unwrap_err();
+    assert!(e.contains("Adapters screen"), "{e}");
+    registry.upsert_from_owner_page(&store, &cp_adapter("copy", &from, &to)).expect("the owner's Adapters screen");
     let assets = d.join("assets");
     let ctx = InvokeCtx { data_dir: &d, assets_root: &assets, store: &store, project_dir: None };
     let _ = openro_rs::tool_adapters::invoke(&ctx, None, Some("copy"), &json!({}));
     assert!(to.is_file(), "the adapter ran");
-
-    let ads = openro_rs::roblox_ads::AdsManager::with_base(&d, store, "http://127.0.0.1:1");
-    let e = ads.approve("deadbeef").unwrap_err().to_string();
-    assert!(e.contains("OPENRO_ALLOW_LOCAL_PROGRAMS"), "{e}");
-    std::env::remove_var("OPENRO_ALLOW_LOCAL_PROGRAMS");
 }

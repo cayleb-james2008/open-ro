@@ -157,21 +157,13 @@ pub fn find_windows_blender_exe(program_files: &Path) -> Option<PathBuf> {
     found.into_iter().next().map(|(_, p)| p)
 }
 
-/// The owner's own Blender path, set in the environment before OpenRO starts.
-pub const BLENDER_ENV: &str = "OPENRO_BLENDER_BIN";
-
 /// Passively detect a local Blender executable and read its version string.
 pub fn detect_blender(override_path: Option<&str>) -> BlenderDetection {
     let mut candidates: Vec<PathBuf> = Vec::new();
-    // An override comes from a request or library.json, which other programs on this
-    // computer can write: it is run (with `--version`, then real work) only when the
-    // owner allows it. Otherwise detection carries on as if none was given.
+    // An override is the path saved in Tool Library (only the app's own page can save
+    // it; see `program_path_refused` in server.rs).
     if let Some(ov) = override_path.map(str::trim).filter(|s| !s.is_empty()) {
-        if crate::spawn::requested_program_allowed(ov, BLENDER_ENV) {
-            candidates.push(PathBuf::from(ov));
-        } else {
-            eprintln!("openro: ignoring Blender path {ov}: {}", crate::spawn::requested_program_refused("Blender program", BLENDER_ENV));
-        }
+        candidates.push(PathBuf::from(ov));
     }
 
     #[cfg(unix)]

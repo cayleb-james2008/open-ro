@@ -258,6 +258,12 @@ export type ConfigSnap = {
   workspace_mode: string;
   active_backend: WorkspaceMode;
   mcp_command: string;
+  /** Agent scripts may run outside a sandbox (Settings switch; only matters without one). */
+  allow_unsandboxed_agent_code?: boolean;
+  /** This computer can sandbox agent scripts (Linux with bubblewrap). */
+  agent_sandbox_available?: boolean;
+  /** The save moved the model to a new address without a new key, so the old key was dropped. */
+  api_key_dropped?: boolean;
   vinegar_detected: boolean;
   vinegar_mcp_path: string | null;
   rbxlx_path: string | null;

@@ -728,8 +728,6 @@ fn audio_presets_runner_installer_and_audio_b64_path_decode() {
 
 #[test]
 fn http_routes_capabilities_library_pack_and_uniform_audio_generate() {
-    // CLI adapters run only with the owner's switch (never unset: tests run in parallel).
-    std::env::set_var("OPENRO_ALLOW_LOCAL_PROGRAMS", "1");
     let _lock = ENV_LOCK.lock().unwrap();
     let data_dir = temp_dir("http-v133");
     let port = start_openro_server(&data_dir);

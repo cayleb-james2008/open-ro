@@ -125,7 +125,7 @@ fn main() {
         .unwrap_or_else(|| std::path::PathBuf::from("openro-data"));
     let _ = std::fs::create_dir_all(&data_dir);
     // HTTP requests (and the agent behind them) must not choose what this process runs.
-    openro_rs::mcp::restrict_commands_to_owner();
+    openro_rs::mcp::restrict_commands_to_owner(&data_dir);
     let saved_cfg = RuntimeConfig::load(&data_dir);
 
     let game_name = env_nonempty("OPENRO_GAME_NAME").unwrap_or_else(|| "Untitled Game".to_string());

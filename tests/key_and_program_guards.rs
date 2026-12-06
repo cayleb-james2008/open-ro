@@ -1,5 +1,5 @@
-//! Keys go only where the owner saved them for, and requests that any local program can
-//! send cannot name a program for OpenRO to run.
+//! Keys go only where the owner saved them for, and only the app's own page can name a
+//! program for OpenRO to run.
 //!
 //! Every listener here is on loopback in 18000-19999. No real model, Gemini, OpenAI or
 //! Roblox API is called: the fixed provider addresses point at a closed local port.
@@ -225,13 +225,22 @@ fn art_generate_never_sends_image_keys_to_a_requested_address() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// Adapters are registered over loopback HTTP, which any local program can call. They
-/// may not take OpenRO's own provider keys and send them to their own address.
+/// Adapters are registered over loopback HTTP, which any local program can call. Only
+/// the owner's Adapters screen may hand one of OpenRO's provider keys to an adapter, and
+/// the model key stays with the address it was saved for even then.
 #[test]
 fn adapters_cannot_use_openros_provider_keys() {
     let data = temp("adapterkeys");
     let port = start_server(data.clone());
-    for secret in ["gemini_api_key", "openai_image_api_key", "tripo_api_key", "model_api_key"] {
+    let cases = [
+        ("gemini_api_key", false, 400),
+        ("openai_image_api_key", false, 400),
+        ("tripo_api_key", false, 400),
+        ("model_api_key", false, 400),
+        ("model_api_key", true, 400),
+        ("gemini_api_key", true, 200),
+    ];
+    for (secret, page, want) in cases {
         let (code, r) = http(
             port,
             "POST",
@@ -248,9 +257,9 @@ fn adapters_cannot_use_openros_provider_keys() {
                     "response_extract": { "mode": "json" }
                 }
             })),
-            true,
+            page,
         );
-        assert_eq!(code, 400, "an adapter took {secret}: {r}");
+        assert_eq!(code, want, "{secret} from the page: {page}: {r}");
     }
     let _ = std::fs::remove_dir_all(&data);
 }
@@ -266,34 +275,44 @@ fn marker_program(dir: &Path) -> (PathBuf, PathBuf) {
     (prog, marker)
 }
 
-/// A request body or a library setting naming a program is how a local program would
-/// get OpenRO to run it outside every sandbox. Without the owner's switch
-/// (`OPENRO_ALLOW_LOCAL_PROGRAMS=1`) they are refused, and a saved one is ignored.
+/// A request naming a program for OpenRO to run is refused unless it comes from the app's
+/// own page (Tool Library or Settings). From the page, the saved path works as on main.
 #[test]
 fn requests_cannot_name_a_program_to_run() {
     let data = temp("binpath");
     let (prog, marker) = marker_program(&data);
-    // A planted library.json entry, as another program could write it.
-    std::fs::write(
-        data.join("library.json"),
-        json!({ "version": 1, "installed": [], "configs": { "blender-3d-pipeline": { "binary_path": prog } } }).to_string(),
-    )
-    .unwrap();
     let port = start_server(data.clone());
     let p = prog.to_string_lossy().to_string();
 
-    let (code, r) = http(port, "POST", "/api/tools/blender/generate", Some(json!({ "binary_path": p, "preset": "crate" })), true);
+    // Another local program: refused, nothing saved, nothing run.
+    let (code, r) = http(port, "POST", "/api/tools/blender/generate", Some(json!({ "binary_path": p, "preset": "crate" })), false);
     assert_eq!(code, 403, "{r}");
-    let (code, r) = http(port, "POST", "/api/projects/nope/blender/build", Some(json!({ "binary_path": p })), true);
+    let (code, r) = http(port, "POST", "/api/projects/nope/blender/build", Some(json!({ "binary_path": p })), false);
     assert_eq!(code, 403, "{r}");
+    let (code, r) = http(port, "POST", "/api/library/configure", Some(json!({ "id": "blender-3d-pipeline", "binary_path": p })), false);
+    assert_eq!(code, 403, "{r}");
+    let _ = http(port, "POST", "/api/library/test", Some(json!({ "id": "blender-3d-pipeline" })), true);
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(!marker.exists(), "OpenRO ran a program named by a request without the page's headers");
+
+    // The owner's Tool Library screen: the path saves and is the Blender OpenRO uses.
     let (code, r) = http(port, "POST", "/api/library/configure", Some(json!({ "id": "blender-3d-pipeline", "binary_path": p })), true);
-    assert_eq!(code, 403, "{r}");
-    let (code, r) = http(port, "GET", "/api/library", None, true);
     assert_eq!(code, 200, "{r}");
     let (_, r) = http(port, "POST", "/api/library/test", Some(json!({ "id": "blender-3d-pipeline" })), true);
-    let _ = r;
     std::thread::sleep(Duration::from_millis(200));
-    assert!(!marker.exists(), "OpenRO ran a program named by a request or a saved setting");
+    assert!(marker.exists(), "the Blender path saved in Tool Library was ignored: {r}");
+
+    // Settings: the Studio MCP command and the no-sandbox switch save from the page only.
+    for body in [json!({ "mcp_command": p }), json!({ "allow_unsandboxed_agent_code": true })] {
+        let (code, r) = http(port, "POST", "/api/config", Some(body.clone()), false);
+        assert_eq!(code, 400, "{body}: {r}");
+        let (code, r) = http(port, "POST", "/api/config", Some(body.clone()), true);
+        assert_eq!(code, 200, "{body}: {r}");
+    }
+    let (_, r) = http(port, "GET", "/api/config", None, true);
+    assert_eq!(r["mcp_command"], json!(p), "{r}");
+    assert_eq!(r["allow_unsandboxed_agent_code"], true, "{r}");
+    let _ = http(port, "POST", "/api/config", Some(json!({ "allow_unsandboxed_agent_code": false })), true);
     let _ = std::fs::remove_dir_all(&data);
 }
 

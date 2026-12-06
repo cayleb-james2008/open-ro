@@ -61,6 +61,10 @@ pub struct RuntimeConfig {
     pub tripo_model: Option<String>,
     /// Optional Tripo Agentic Canvas project URL (`https://studio.tripo3d.ai/canvas/projects/...`).
     pub tripo_canvas_url: Option<String>,
+    /// Settings switch for computers without a sandbox (no bubblewrap: Windows, macOS):
+    /// run agent-written scripts (Lune, Blender, image scripts) anyway. Off by default;
+    /// only the app's own page can turn it on.
+    pub allow_unsandboxed_agent_code: bool,
 }
 
 impl RuntimeConfig {
@@ -95,6 +99,7 @@ impl RuntimeConfig {
             model3d_provider: str_opt("model3d_provider"),
             tripo_model: str_opt("tripo_model"),
             tripo_canvas_url: str_opt("tripo_canvas_url"),
+            allow_unsandboxed_agent_code: v.get("allow_unsandboxed_agent_code").and_then(Value::as_bool).unwrap_or(false),
         }
     }
 
@@ -115,6 +120,7 @@ impl RuntimeConfig {
             "model3d_provider": self.model3d_provider,
             "tripo_model": self.tripo_model,
             "tripo_canvas_url": self.tripo_canvas_url,
+            "allow_unsandboxed_agent_code": self.allow_unsandboxed_agent_code,
         });
         let body = serde_json::to_string_pretty(&val)
             .map_err(|e| format!("serialize config: {e}"))?;

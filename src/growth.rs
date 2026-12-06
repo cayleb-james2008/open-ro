@@ -313,7 +313,6 @@ fn ads_route(shared: &Arc<Shared>, data_dir: &Path, method: &str, p: &str, full_
             // this one is the build switch the panel explains.
             st["real_spend_switch"] = json!(crate::roblox_ads::real_spend_switch());
             st["spend_off_reason"] = json!(SPEND_OFF_REASON);
-            st["local_programs_on"] = json!(crate::tool_adapters::local_programs_allowed());
             st["has_opencloud_key"] = json!(SecretStore::for_data_dir(data_dir).has(crate::secrets::OPENCLOUD_KEY));
             st["last_tick"] = LAST_ADS_TICK.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or(Value::Null);
             Reply::ok(st)

@@ -80,6 +80,7 @@ export function SettingsDialog({
   const [mcpCommand, setMcpCommand] = useState("");
   const [wsMode, setWsMode] = useState("auto");
   const [autoInstallPlugin, setAutoInstallPlugin] = useState(true);
+  const [unsandboxed, setUnsandboxed] = useState(false);
   const [webMode, setWebMode] = useState<"browser" | "byok" | "local_server">("browser");
   const [localServerUrl, setLocalServerUrl] = useState("http://127.0.0.1:8077");
   const [imageProvider, setImageProvider] = useState<"chatgpt" | "auto" | "gemini" | "openai">("chatgpt");
@@ -144,6 +145,7 @@ export function SettingsDialog({
       setMcpCommand(data.mcp_command || "");
       setWsMode(data.workspace_mode || "auto");
       setAutoInstallPlugin(data.auto_install_plugin !== false);
+      setUnsandboxed(data.allow_unsandboxed_agent_code === true);
       if (data.web_mode) setWebMode(data.web_mode);
       if (data.local_server_url) setLocalServerUrl(data.local_server_url);
       if (
@@ -201,6 +203,18 @@ export function SettingsDialog({
     }
   };
 
+  // The model key belongs to the address it was saved for (the server drops it when the
+  // address changes without a new key), so "leave blank to keep" would be wrong then.
+  const originOf = (u: string) => {
+    try {
+      return new URL(u.trim()).origin;
+    } catch {
+      return u.trim();
+    }
+  };
+  const keyAddressChanged =
+    provider === "openai" && Boolean(cfg?.has_api_key) && !clearKey && !apiKey.trim() && Boolean(cfg?.base_url) && originOf(baseUrl) !== originOf(cfg?.base_url ?? "");
+
   const saveConfig = async () => {
     setSaving(true);
     setLoadErr("");
@@ -241,6 +255,7 @@ export function SettingsDialog({
             mcp_command: mcpCommand.trim(),
             workspace_mode: wsMode,
             auto_install_plugin: autoInstallPlugin,
+            ...(cfg?.agent_sandbox_available === false ? { allow_unsandboxed_agent_code: unsandboxed } : {}),
             ...imagePayload,
           };
       const res = await post<ConfigSnap & { ok?: boolean; error?: string }>("/api/config", payload);
@@ -267,6 +282,7 @@ export function SettingsDialog({
         antigravityIssue: res.antigravity_issue ?? null,
       });
       toast.success(cfg?.web_engine ? "Workspace engine updated" : "Model & Studio settings applied");
+      if (res.api_key_dropped) toast.warning("The model address changed, so the old API key was removed. Type the key for the new address.");
       onOpenChange(false);
     } catch {
       setLoadErr("Could not reach the settings endpoint.");
@@ -703,12 +719,20 @@ export function SettingsDialog({
                               }}
                               placeholder={
                                 cfg?.has_api_key && !clearKey
-                                  ? `Saved (${cfg.api_key_masked || "configured"}) (leave blank to keep)`
+                                  ? keyAddressChanged
+                                    ? "Type the key for this address"
+                                    : `Saved (${cfg.api_key_masked || "configured"}) (leave blank to keep)`
                                   : "Leave blank for loopback local gateways"
                               }
+                              aria-describedby={keyAddressChanged ? "settings-key-address-note" : undefined}
                               className="font-mono text-xs"
                             />
                           </label>
+                          {keyAddressChanged && (
+                            <p id="settings-key-address-note" className="text-xs text-ink-2">
+                              The saved key only goes to {cfg?.base_url}. If you save this new address without typing a key, the saved key is removed.
+                            </p>
+                          )}
                           {cfg?.has_api_key && !clearKey && (
                             <div>
                               <Button
@@ -786,6 +810,28 @@ export function SettingsDialog({
                         <code className="max-w-full truncate font-mono text-xs text-ink-3">{cfg.rbxlx_path}</code>
                       )}
                     </div>
+
+                    {cfg?.agent_sandbox_available === false && (
+                      <div className="flex flex-col gap-1.5 border-t border-hairline pt-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span id="settings-unsandboxed-label" className="text-xs text-ink-2">Run agent scripts without a sandbox</span>
+                          <Button
+                            variant={unsandboxed ? "default" : "outline"}
+                            size="sm"
+                            aria-pressed={unsandboxed}
+                            aria-labelledby="settings-unsandboxed-label"
+                            aria-describedby="settings-unsandboxed-hint"
+                            onClick={() => setUnsandboxed((v) => !v)}
+                            className="max-md:min-h-11"
+                          >
+                            {unsandboxed ? "On" : "Off"}
+                          </Button>
+                        </div>
+                        <p id="settings-unsandboxed-hint" className="text-xs text-ink-2">
+                          This computer cannot sandbox scripts the agent writes (Lune tests, Blender sessions, image scripts), so they are off. Turned on, they run with your account's access to files, including OpenRO's saved keys.
+                        </p>
+                      </div>
+                    )}
 
                     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-2.5">
                       <span className="text-xs text-ink-2">Auto-install Studio companion plugin on Vinegar launch</span>

@@ -286,6 +286,7 @@ impl Shared {
         let ideas = load_ideas(&data_dir, &mut recovered);
         let mut cfg = RuntimeConfig::load(&data_dir);
         migrate_config_secrets(&data_dir, &mut cfg);
+        crate::projects::set_unsandboxed_agent_code(cfg.allow_unsandboxed_agent_code);
         crate::camoufox_browser::set_tripo_canvas_url(cfg.tripo_canvas_url.clone());
         crate::tripo::register_secrets_dir(
             crate::secrets::SecretStore::for_data_dir(&data_dir)
@@ -1211,6 +1212,14 @@ fn refusal(req: &Request, allowed: &[String]) -> Option<(&'static str, &'static 
         return Some(("403 Forbidden", "cross-origin requests are refused"));
     }
     None
+}
+
+const PROGRAM_PATH_REFUSED: &str = "a program to run can only be named from OpenRO's own window (Tool Library or Settings)";
+
+/// A request that names a program to run (`binary_path`) and does not come from the
+/// app's own page. The agent's tools never pass one.
+fn program_path_refused(req: &Request, body: &Value) -> bool {
+    body.get("binary_path").and_then(Value::as_str).is_some_and(|p| !p.trim().is_empty()) && !owner_ui_request(req)
 }
 
 /// A same-origin request from the app's own page: a loopback Host, the browser's
@@ -4034,7 +4043,7 @@ fn handle(
                 break 'req_done;
             }
             let body: Value = serde_json::from_slice(&req.body).unwrap_or(json!({}));
-            match apply_config(shared, &body) {
+            match apply_config(shared, &body, owner_ui_request(&req)) {
                 Ok(snap) => respond_json(&mut stream, "200 OK", &snap),
                 Err(e) => respond_err(&mut stream, "400 Bad Request", &e),
             }
@@ -6010,6 +6019,8 @@ fn config_snapshot(shared: &Shared) -> Value {
         "workspace_mode": cfg.workspace_mode.unwrap_or_else(|| "auto".to_string()),
         "active_backend": active_backend,
         "mcp_command": cfg.mcp_command.unwrap_or_default(),
+        "allow_unsandboxed_agent_code": cfg.allow_unsandboxed_agent_code,
+        "agent_sandbox_available": crate::projects::program_sandbox_available(),
         "vinegar_detected": vinegar.is_some(),
         "vinegar_mcp_path": vinegar,
         "auto_install_plugin": crate::studio_plugin::auto_install_pref(shared.data_dir.as_deref()),
@@ -6075,9 +6086,13 @@ const VALID_CONFIG_KEYS: &[&str] = &[
     "opencloud_creator",
     "opencloud_user_id",
     "opencloud_group_id",
+    "allow_unsandboxed_agent_code",
 ];
 
-fn apply_config(shared: &Shared, body: &Value) -> Result<Value, String> {
+/// `owner_ui`: the request came from the app's own page ([`owner_ui_request`]). Only
+/// then may it change what this computer runs: the Studio MCP command and the switch
+/// for agent scripts without a sandbox.
+fn apply_config(shared: &Shared, body: &Value, owner_ui: bool) -> Result<Value, String> {
     if let Some(obj) = body.as_object() {
         for k in obj.keys() {
             // The Open Cloud key decides which Roblox account OpenRO acts on: it is saved
@@ -6093,6 +6108,19 @@ fn apply_config(shared: &Shared, body: &Value) -> Result<Value, String> {
         }
     }
     let mut cfg = shared.config.lock().unwrap().clone();
+    if !owner_ui {
+        let new_mcp = body.get("mcp_command").and_then(Value::as_str).map(str::trim).filter(|c| !c.is_empty());
+        if new_mcp.is_some() && new_mcp != cfg.mcp_command.as_deref().map(str::trim) {
+            return Err("the Studio MCP command can only be changed from OpenRO's own Settings window".to_string());
+        }
+        if body.get("allow_unsandboxed_agent_code").is_some() {
+            return Err("running agent scripts without a sandbox can only be switched from OpenRO's own Settings window".to_string());
+        }
+    }
+    if let Some(on) = body.get("allow_unsandboxed_agent_code") {
+        let on = on.as_bool().ok_or("allow_unsandboxed_agent_code must be true or false")?;
+        cfg.allow_unsandboxed_agent_code = on;
+    }
     let (active_base, active_model) = {
         let guard = shared.agent.lock().unwrap();
         match guard.as_ref() {
@@ -6419,6 +6447,7 @@ fn apply_config(shared: &Shared, body: &Value) -> Result<Value, String> {
     if let Some(dir) = &shared.data_dir {
         cfg.save(dir)?;
     }
+    crate::projects::set_unsandboxed_agent_code(cfg.allow_unsandboxed_agent_code);
     *shared.config.lock().unwrap() = cfg;
 
     {
@@ -7037,6 +7066,7 @@ fn try_route_tool_adapters(
     let store = crate::secrets::SecretStore::for_data_dir(data_dir);
     let resolver = |id: &str| resolve_project_dir(shared, id);
     let rctx = crate::tool_adapters::RouteCtx {
+        owner_ui: owner_ui_request(req),
         data_dir,
         assets_root: &shared.assets_root,
         store: &store,
@@ -7073,6 +7103,11 @@ fn handle_studio_mcp_connect(stream: &mut TcpStream, shared: &Shared, req: &Requ
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(String::from);
+    // A command typed on the app's own page runs; one from anywhere else must already be
+    // the saved Settings command (checked in `McpClient::spawn`).
+    if let Some(cmd) = explicit_cmd.as_deref().filter(|_| owner_ui_request(req)) {
+        crate::mcp::allow_command_from_owner_page(cmd);
+    }
 
     let cfg_cmd = shared.config.lock().unwrap().mcp_command.clone();
     let env_cmd = std::env::var("OPENRO_MCP_COMMAND")
@@ -8721,11 +8756,9 @@ fn try_route_project_blender(
             }
         }
     };
-    if let Some(p) = body.get("binary_path").and_then(Value::as_str) {
-        if !crate::spawn::requested_program_allowed(p, crate::library::BLENDER_ENV) {
-            respond_err(stream, "403 Forbidden", &crate::spawn::requested_program_refused("Blender program", crate::library::BLENDER_ENV));
-            return true;
-        }
+    if program_path_refused(req, &body) {
+        respond_err(stream, "403 Forbidden", PROGRAM_PATH_REFUSED);
+        return true;
     }
     let Some(proj_dir) = resolve_project_dir(shared, id) else {
         respond_err(stream, "404 Not Found", &format!("unknown project '{id}'"));
@@ -9474,6 +9507,11 @@ fn handle_studio_embed_launch(
             }
         }
     };
+    if let Some(cmd) = body.get("mcp_command").or_else(|| body.get("command")).and_then(Value::as_str).map(str::trim).filter(|c| !c.is_empty()) {
+        if owner_ui_request(req) {
+            crate::mcp::allow_command_from_owner_page(cmd);
+        }
+    }
     match perform_studio_embed_launch(shared, &body, attach_only) {
         Ok(payload) => respond_json(stream, "200 OK", &payload),
         Err((status, msg)) => {
@@ -10743,11 +10781,9 @@ fn handle_library_configure(stream: &mut TcpStream, shared: &Shared, req: &Reque
             return;
         }
     };
-    if let Some(p) = body.get("binary_path").and_then(Value::as_str) {
-        if !crate::spawn::requested_program_allowed(p, crate::library::BLENDER_ENV) {
-            respond_err(stream, "403 Forbidden", &crate::spawn::requested_program_refused("Blender program", crate::library::BLENDER_ENV));
-            return;
-        }
+    if program_path_refused(req, &body) {
+        respond_err(stream, "403 Forbidden", PROGRAM_PATH_REFUSED);
+        return;
     }
     let id = body.get("id").and_then(|v| v.as_str()).unwrap_or("");
     let res = shared.library.lock().unwrap().configure(id, &body);
@@ -11471,11 +11507,9 @@ fn handle_tools_blender_generate(stream: &mut TcpStream, shared: &Shared, req: &
             }
         }
     };
-    if let Some(p) = body.get("binary_path").and_then(Value::as_str) {
-        if !crate::spawn::requested_program_allowed(p, crate::library::BLENDER_ENV) {
-            respond_err(stream, "403 Forbidden", &crate::spawn::requested_program_refused("Blender program", crate::library::BLENDER_ENV));
-            return;
-        }
+    if program_path_refused(req, &body) {
+        respond_err(stream, "403 Forbidden", PROGRAM_PATH_REFUSED);
+        return;
     }
     let blender_override = body
         .get("binary_path")

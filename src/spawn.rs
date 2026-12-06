@@ -63,26 +63,6 @@ pub fn is_yt_dlp(program: &OsStr) -> bool {
     program_stem(program).starts_with("yt-dlp")
 }
 
-/// Whether a program path that arrived in a request or a saved setting may be run.
-/// Loopback HTTP is open to every program on this computer, so a path from there is
-/// honoured only with the owner's `OPENRO_ALLOW_LOCAL_PROGRAMS=1` switch (the same one
-/// CLI adapters and custom Studio MCP commands need), or when it is the program the
-/// owner already named in `owner_env`.
-pub fn requested_program_allowed(path: &str, owner_env: &str) -> bool {
-    let path = path.trim();
-    path.is_empty()
-        || crate::tool_adapters::local_programs_allowed()
-        || (!owner_env.is_empty() && std::env::var(owner_env).is_ok_and(|v| v.trim() == path))
-}
-
-/// The refusal for [`requested_program_allowed`].
-pub fn requested_program_refused(what: &str, owner_env: &str) -> String {
-    format!(
-        "OpenRO will not run a {what} named in a request. Set {owner_env} before starting OpenRO, or start it with {}=1",
-        crate::tool_adapters::ALLOW_LOCAL_PROGRAMS_ENV
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -243,19 +243,6 @@ pub fn resolve_rea_bin() -> Option<PathBuf> {
         .or_else(|| resolve_mise_shim("rea-agents"))
 }
 
-pub const ALLOW_LOCAL_PROGRAMS_ENV: &str = "OPENRO_ALLOW_LOCAL_PROGRAMS";
-
-/// Owner switch for running programs that a request can name (CLI adapters, and MCP
-/// bridge commands in the app). An environment variable of the server process, so no
-/// HTTP request can set it. Ad spend cannot be approved while it is on.
-pub fn local_programs_allowed() -> bool {
-    std::env::var(ALLOW_LOCAL_PROGRAMS_ENV).is_ok_and(|v| v.trim() == "1")
-}
-
-fn programs_off() -> String {
-    format!("CLI adapters run programs on this computer and are off. To use them, start OpenRO with {ALLOW_LOCAL_PROGRAMS_ENV}=1 (ad spend cannot be approved while it is set)")
-}
-
 /// Adapters are driven over HTTP, so they never read or write OpenRO's own files: the
 /// secrets folder, the data folder's top-level state and config, its `bin/` and the
 /// ads state folder.
@@ -2158,13 +2145,11 @@ fn adapter_endpoint_available_in(data_dir_opt: Option<&Path>, a: &ToolAdapter) -
                 .unwrap_or(false),
             _ => true,
         },
-        "cli" => {
-            local_programs_allowed()
-                && a.cli
-                    .as_ref()
-                    .and_then(|c| resolve_adapter_cli_binary_in(data_dir_opt, &a.id, &c.command))
-                    .is_some()
-        }
+        "cli" => a
+            .cli
+            .as_ref()
+            .and_then(|c| resolve_adapter_cli_binary_in(data_dir_opt, &a.id, &c.command))
+            .is_some(),
         "http" => true,
         _ => false,
     }
@@ -2291,7 +2276,21 @@ impl AdapterRegistry {
     /// Install a preset (`preset_id`) or create/update a custom adapter, writing
     /// any `secret_values` straight into `SecretStore` (`0600`) and never into
     /// `adapters.json`.
+    ///
+    /// For a caller that is not the app's own page: no new or changed command line, and
+    /// none of OpenRO's provider keys outside the built-in presets. See
+    /// [`AdapterRegistry::upsert_from_owner_page`].
     pub fn upsert(&mut self, store: &SecretStore, body: &Value) -> Result<ToolAdapter, String> {
+        self.upsert_checked(store, body, false)
+    }
+
+    /// [`AdapterRegistry::upsert`] for a same-origin request from the app's own page
+    /// (the Adapters screen): the owner may set a command line and use any key.
+    pub fn upsert_from_owner_page(&mut self, store: &SecretStore, body: &Value) -> Result<ToolAdapter, String> {
+        self.upsert_checked(store, body, true)
+    }
+
+    fn upsert_checked(&mut self, store: &SecretStore, body: &Value, owner_page: bool) -> Result<ToolAdapter, String> {
         if let Some(sec_obj) = body.get("secret_values").and_then(Value::as_object) {
             for (k, v) in sec_obj {
                 let norm = normalize_secret_key_name(k)?;
@@ -2403,9 +2402,9 @@ impl AdapterRegistry {
             }
         };
 
-        // OpenRO's own provider keys go only to the fixed addresses of the built-in
-        // presets. Any other definition (this route is open to every program on this
-        // computer) could send them to an address of its choosing.
+        // From anywhere but the app's own page, OpenRO's own provider keys go only to the
+        // fixed addresses of the built-in presets, and no command line is set: another
+        // caller could send the keys anywhere, or name a program to run.
         let unchanged_preset = default_installed_adapters()
             .into_iter()
             .chain(optional_preset_adapters())
@@ -2414,7 +2413,7 @@ impl AdapterRegistry {
                 p.http.as_ref().map(HttpConfig::to_json) == adapter.http.as_ref().map(HttpConfig::to_json)
                     && p.cli.as_ref().map(CliConfig::to_json) == adapter.cli.as_ref().map(CliConfig::to_json)
             });
-        if !unchanged_preset {
+        if !owner_page && !unchanged_preset {
             if let Some(k) = reserved_secret_used(&adapter)? {
                 return Err(format!(
                     "secret '{k}' is one of OpenRO's own keys and only goes to the built-in providers; save a separate secret for this adapter"
@@ -2422,11 +2421,10 @@ impl AdapterRegistry {
             }
         }
 
-        // A new or changed command line needs the owner's switch; toggles do not.
-        if adapter.transport == "cli" && !local_programs_allowed() {
+        if adapter.transport == "cli" && !owner_page {
             let current = self.get(&adapter.id).and_then(|a| a.cli).map(|c| c.to_json());
             if current != adapter.cli.as_ref().map(CliConfig::to_json) {
-                return Err(programs_off());
+                return Err("a command line for an adapter can only be set from OpenRO's own Adapters screen".to_string());
             }
         }
 
@@ -2476,7 +2474,6 @@ impl AdapterRegistry {
         self.adapters
             .iter()
             .filter(|a| a.capability == capability && a.enabled)
-            .filter(|a| a.transport != "cli" || local_programs_allowed())
             .min_by(|a, b| a.priority.cmp(&b.priority).then_with(|| a.id.cmp(&b.id)))
             .filter(|a| a.transport != "builtin")
             .cloned()
@@ -2583,15 +2580,6 @@ pub fn test_adapter(
                 "latency_ms": started.elapsed().as_millis() as u64,
             }))
         }
-        "cli" if !local_programs_allowed() => Ok(json!({
-            "ok": true,
-            "id": adapter.id,
-            "available": false,
-            "status": "local_programs_off",
-            "missing_secrets": [],
-            "details": programs_off(),
-            "latency_ms": started.elapsed().as_millis() as u64,
-        })),
         "cli" => {
             let cfg = adapter.cli.as_ref().unwrap();
             let Some(bin) = resolve_adapter_cli_binary_in(Some(data_dir), &adapter.id, &cfg.command) else {
@@ -3064,9 +3052,6 @@ fn build_vars(ctx: &InvokeCtx, params: &Value) -> Result<BuiltVars, InvokeErr> {
 }
 
 fn invoke_cli(ctx: &InvokeCtx, adapter: &ToolAdapter, params: &Value) -> Result<Value, InvokeErr> {
-    if !local_programs_allowed() {
-        return Err(InvokeErr::Fallback("local_programs_off".into(), programs_off()));
-    }
     let cfg = adapter.cli.as_ref().unwrap();
     let bin = resolve_adapter_cli_binary_in(Some(ctx.data_dir), &adapter.id, &cfg.command)
         .ok_or_else(|| {
@@ -3578,7 +3563,7 @@ fn run_cli_raw(
     cwd: &Path,
     timeout: Duration,
 ) -> Result<(i32, String, String), String> {
-    // Even with the owner's switch on, adapters never see the secrets or Discord state.
+    // Adapters never see the secrets or Discord state.
     let mut cmd = crate::projects::guarded_command(bin, cwd, argv, false);
     cmd.current_dir(cwd)
         .stdin(Stdio::null())
@@ -3865,6 +3850,8 @@ fn is_auth_header(name: &str) -> bool {
 
 /// Request routing context for `/api/adapters*`.
 pub struct RouteCtx<'a> {
+    /// A same-origin request from the app's own page (`owner_ui_request` in server.rs).
+    pub owner_ui: bool,
     pub data_dir: &'a Path,
     pub assets_root: &'a Path,
     pub store: &'a SecretStore,
@@ -3887,7 +3874,8 @@ pub fn route(
     }
     if path == "/api/adapters" && method == "POST" {
         let mut reg = AdapterRegistry::load(ctx.data_dir);
-        return Some(match reg.upsert(ctx.store, body) {
+        let saved = if ctx.owner_ui { reg.upsert_from_owner_page(ctx.store, body) } else { reg.upsert(ctx.store, body) };
+        return Some(match saved {
             Ok(a) => (
                 200,
                 json!({ "ok": true, "adapter": a.view_json_in(Some(ctx.data_dir), ctx.store) }),
