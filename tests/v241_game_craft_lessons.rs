@@ -47,7 +47,7 @@ fn four_quality_skills_encode_the_game_lessons() {
         ),
         (
             "roblox-craft-bar",
-            vec!["clean-room", "No named third-party characters", "#155"],
+            vec!["clean-room", "#155"],
         ),
     ] {
         let doc = read(&format!("skills/openro-quality/{name}/SKILL.md"));

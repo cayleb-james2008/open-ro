@@ -2,7 +2,7 @@
 //! - All 6 new Roblox Card-Battler Game Systems (expanding 22 -> 28 total systems)
 //! - Zero user-facing "Rune" jargon across new systems, knowledge point, catalog & blueprint
 //! - Full `anime-card-battles-apex` flagship starter blueprint execution & playtest proof
-//! - Built-in Original Anime-Style Character Design Knowledge Point (`openro_rs::art_knowledge`)
+//! - Built-in Anime-Style Character Design Knowledge Point (`openro_rs::art_knowledge`)
 //! - Game Art Asset Manager (`openro_rs::assets`): security traversal/magic-byte/symlink defenses,
 //!   base64 & raw upload, honest unconfigured API refusal, loopback Gemini/OpenAI HTTP parsing,
 //!   `.rbxlx` `Decal` & `ImageLabel` binding + lossless XML round-trip, and `asset-manifest.json`.
@@ -310,15 +310,16 @@ fn anime_card_battles_apex_blueprint_builds_binds_art_and_roundtrips_rbxlx() {
 }
 
 #[test]
-fn art_knowledge_point_is_non_refusal_homage_complete_and_jargon_free() {
+fn art_knowledge_point_is_complete_and_jargon_free() {
     let summary = art_knowledge::summary_json();
     assert_eq!(summary["never_refuse_anime_homage"], json!(true));
     assert_eq!(summary["archetypes"].as_array().unwrap().len(), 8);
     assert!(!summary.to_string().to_ascii_lowercase().contains("rune"));
 
     let guidance = art_knowledge::prompt_guidance();
-    assert!(guidance.contains("100% original anime-style characters"));
-    assert!(guidance.contains("zero copied likenesses"));
+    assert!(guidance
+        .to_ascii_lowercase()
+        .contains("the owner decides which characters, worlds and names"));
     assert!(!guidance.to_ascii_lowercase().contains("rune"));
 
     let prompt = art_knowledge::build_homage_prompt(
@@ -331,8 +332,6 @@ fn art_knowledge_point_is_non_refusal_homage_complete_and_jargon_free() {
         prompt.contains("Astral Blade Empress")
             && prompt.contains("Celestial")
             && prompt.contains("Storm")
-            && prompt.contains("100% original")
-            && prompt.contains("zero copied franchise likenesses")
             && prompt.contains("zero text")
             && prompt.contains("zero watermark")
     );
