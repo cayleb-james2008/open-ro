@@ -950,3 +950,4 @@ fn a_published_update_is_posted_to_update_log_without_pinging_and_respects_the_s
     assert!(d.announce_update(Some(8), "n").unwrap_err().contains("paused"));
     assert!(m.writes().is_empty());
 }
+
