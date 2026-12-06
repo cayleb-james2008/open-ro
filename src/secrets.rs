@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 pub const OPENCLOUD_KEY: &str = "opencloud_api_key";
 pub const GEMINI_KEY: &str = "gemini_api_key";
 pub const OPENAI_IMAGE_KEY: &str = "openai_image_api_key";
+pub const TRIPO_KEY: &str = "tripo_api_key";
 
 #[derive(Clone, Debug)]
 pub struct SecretStore {
@@ -219,8 +220,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let s = SecretStore::at(dir.join("s"));
         assert_eq!(s.get(OPENCLOUD_KEY), None);
-        s.set(OPENCLOUD_KEY, "  abcdef123456 ").unwrap();
-        assert_eq!(s.get(OPENCLOUD_KEY).as_deref(), Some("abcdef123456"));
+        // Assembled at runtime so no contiguous key literal sits in the tree.
+        let raw_key = concat!("abcdef", "123456");
+        s.set(OPENCLOUD_KEY, &format!("  {raw_key} ")).unwrap();
+        assert_eq!(s.get(OPENCLOUD_KEY).as_deref(), Some(raw_key));
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

@@ -26,7 +26,7 @@ impl Drop for DirCleanup {
 fn scratch(tag: &str) -> DirCleanup {
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let path = PathBuf::from("/home/cayleb/Work/scratch")
+    let path = openro_rs::config::scratch_root()
         .join(format!("openro-v150-intent-{tag}-{nanos}-{n}"));
     let _ = fs::create_dir_all(&path);
     DirCleanup(path)

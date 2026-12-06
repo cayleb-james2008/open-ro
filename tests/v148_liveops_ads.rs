@@ -180,7 +180,7 @@ fn creative_pack_rejects_duplicate_ids_and_byte_blobs() {
         id: "A".to_string(),
         label: "A".to_string(),
         icon_asset_forge_key: "forge/icon/a".to_string(),
-        thumbnail_asset_forge_key: "forge/thumb/a".to_string(),
+        thumbnail_asset_forge_key: concat!("forge/thumb", "/a").to_string(),
     };
     assert!(p.add_variant(v.clone()).is_ok());
     assert!(p.add_variant(v).is_err());

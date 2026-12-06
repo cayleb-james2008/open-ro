@@ -133,7 +133,7 @@ pub fn ui_craft_rules() -> Vec<UiCraftRule> {
             title: "Original Architectural Header Crests",
             rule: "Crown modal and HUD headers with original architectural crest geometry (kite-wing, chamfered architrave, forged bracket, or lacquer eave) tailored to the game world.",
             roblox_binding: "HeaderCrest ImageLabel with ScaleType.Slice overlapping top panel seam",
-            anti_pattern: "Copied franchise crest ribbons or generic placeholder banners.",
+            anti_pattern: "Flat, generic placeholder banners.",
         },
         UiCraftRule {
             id: "glossy-buttons-outlined-numerals",
@@ -184,6 +184,62 @@ pub fn ui_craft_rules() -> Vec<UiCraftRule> {
             anti_pattern: "Muddy lime-green wireframe borders, plain text-only monochrome rectangle buttons without icons, heavy flat bevels, or flat block-part arenas.",
         },
     ]
+}
+
+/// Validates a `chatgpt-imagegen` invocation + prompt against Law 11 craft & hygiene gates:
+/// - Rejects `--keep-tab` (close-tabs-by-default invariant).
+/// - Rejects generic style buzzwords (`gouache`, `impasto`, `chiaroscuro`, `cel shaded generic`)
+///   when editing with verified `--ref-image` human art refs.
+/// - Rejects character-art generation with zero `--ref-image` grounding or unvetted YouTube/AI refs.
+/// - Rejects graphic gore tokens.
+pub fn validate_imagegen_prompt_craft(
+    prompt: &str,
+    ref_images: &[&str],
+    flags: &[&str],
+) -> Vec<(&'static str, String)> {
+    let mut findings: Vec<(&'static str, String)> = Vec::new();
+    let low = prompt.to_ascii_lowercase();
+
+    if flags.iter().any(|f| f.trim() == "--keep-tab") || low.contains("--keep-tab") {
+        findings.push((
+            "E_UNGROUNDED_IMAGEGEN_PROMPT",
+            "Forbidden --keep-tab flag detected: close automation ChatGPT tabs by default.".to_string(),
+        ));
+    }
+    if ref_images.is_empty() && (flags.contains(&"--character-art") || low.contains("copy the exact art style")) {
+        findings.push((
+            "E_UNGROUNDED_IMAGEGEN_PROMPT",
+            "Missing --ref-image grounding for character art generation.".to_string(),
+        ));
+    }
+    for buzz in ["gouache", "impasto", "chiaroscuro", "cel shaded generic", "ai art"] {
+        if low.contains(buzz) {
+            findings.push((
+                "E_UNGROUNDED_IMAGEGEN_PROMPT",
+                format!("Generic style buzzword '{buzz}' overrides direct style transfer from verified --ref-image."),
+            ));
+        }
+    }
+    for gore in ["graphic gore", "severed", "decapitat", "entrails"] {
+        if low.contains(gore) {
+            findings.push((
+                "E_UNGROUNDED_IMAGEGEN_PROMPT",
+                format!("Forbidden graphic gore term '{gore}' violates Roblox mature shonen safety."),
+            ));
+        }
+    }
+    for r in ref_images {
+        let rl = r.to_ascii_lowercase();
+        for bad_ref in ["youtube", "yt_", "midjourney", "civitai", "ai_slop"] {
+            if rl.contains(bad_ref) {
+                findings.push((
+                    "E_UNGROUNDED_IMAGEGEN_PROMPT",
+                    format!("Unvetted reference path '{r}' matched forbidden source '{bad_ref}'."),
+                ));
+            }
+        }
+    }
+    findings
 }
 
 pub fn layout_topologies() -> Vec<LayoutTopologySpec> {
@@ -641,7 +697,7 @@ pub fn sheet_recipes() -> Vec<UiSheetRecipe> {
                     is_9slice: true,
                     cutout_interior: false,
                     target_size: [512, 128],
-                    prompt_desc: "dramatic breaking-out diagonal angular slash-crest header banner with a radiant geometric flare accent on the left, fully original geometry with zero trademarked emblems",
+                    prompt_desc: "dramatic breaking-out diagonal angular slash-crest header banner with a radiant geometric flare accent on the left, crisp angular geometry",
                 },
                 SheetItemSpec {
                     name: "tab_active",
@@ -771,7 +827,7 @@ pub fn slice_items_for_recipe(sheet_id: &str) -> Result<Vec<Value>, String> {
         .collect())
 }
 
-/// Build a single-line, zero-text, zero-franchise-likeness ChatGPT Image Gen prompt
+/// Build a single-line, zero-text ChatGPT Image Gen prompt
 /// on a flat uniform chroma-key background for clean alpha cutout and auto-slicing.
 pub fn build_ui_sheet_prompt(skin_id: &str, sheet_id: &str) -> Result<String, String> {
     let skin = find_skin(skin_id)?;
@@ -791,7 +847,7 @@ pub fn build_ui_sheet_prompt(skin_id: &str, sheet_id: &str) -> Result<String, St
         "razor-sharp crisp vector-painted bevels and studio-lit specular highlights"
     };
     let raw = format!(
-        "2D game UI asset set in {} aesthetic ({}), cleanly arranged in an evenly spaced {}x{} grid with generous gutters on a flat uniform {} chroma-key background for clean alpha cutout, {}, containing: {}, strictly zero text, no letters, no numbers, no watermarks, no logos, original geometric shapes with zero third-party franchise likenesses",
+        "2D game UI asset set in {} aesthetic ({}), cleanly arranged in an evenly spaced {}x{} grid with generous gutters on a flat uniform {} chroma-key background for clean alpha cutout, {}, containing: {}, strictly zero text, no letters, no numbers, no watermarks, no logos, clean geometric shapes",
         skin.name,
         skin.mood,
         recipe.cols,
@@ -826,7 +882,7 @@ pub fn build_single_icon_prompt(
         .filter(|s| !s.is_empty())
         .unwrap_or(skin.name);
     let raw = format!(
-        "Single centered 512x512 3D anime RPG game UI icon of {desc} in '{theme_label}' aesthetic ({mood}), sculpted glossy PBR glass and brushed metal shaders, studio key plus cyan/gold rim lighting, soft inner radiance, transparent RGBA background, zero magenta backdrop, strictly zero text, no letters, no numbers, no watermarks, zero trademarked emblems",
+        "Single centered 512x512 3D anime RPG game UI icon of {desc} in '{theme_label}' aesthetic ({mood}), sculpted glossy PBR glass and brushed metal shaders, studio key plus cyan/gold rim lighting, soft inner radiance, transparent RGBA background, zero magenta backdrop, strictly zero text, no letters, no numbers, no watermarks",
         mood = skin.mood,
     );
     Ok(raw.split_whitespace().collect::<Vec<_>>().join(" "))
@@ -999,7 +1055,7 @@ pub fn presets_json() -> Value {
 }
 
 pub fn prompt_guidance() -> &'static str {
-    "UI Craft (10 Rules, zero copying): ui_kit_presets/ui_kit_generate -> transparent 512px Blender/AI icons & 9-slice chrome + AssetIds.slices (chrome_sheet, panels_sheet, icons_sheet, cartoon_icons_sheet, card_borders_sheet -> card-borders/*), BlurEffect modal depth, >=5.25:1 Dark/Light glass, >=44px CTA + clean paired fonts, Master-Detail + 844x390 safe; render full-bleed edge-to-edge ImageLabel portraits (UDim2.fromScale(1, 1), Enum.ScaleType.Crop) overlaid with sleek card-borders/* + clean perimeter icon docks + square rarity-framed bottom hotbar, using default skin 'obsidian' (\"Obsidian Glass\") or 'daylight'|'crimson'|'steel'|'minimal', native 1.5px UIGradient hairline rims, studio-lit PBR icons (provider:\"blender_studio_3d\" or mode:\"per_icon\"), frameless glowing currency pills, and sculpted PBR worlds (NEVER lime-green wireframe borders or procedural placeholder icons). Image-Gen-First & Reference Variants: pass reference_paths (world/ + ui/) when available; generate real UI icons via ui_kit_generate {\"skin\":\"obsidian\",\"provider\":\"blender_studio_3d\"} or {\"skin\":\"obsidian\",\"provider\":\"chatgpt-browser-cli\",\"mode\":\"per_icon\",\"procedural_fallback\":false}; bind >=70% to sliced/studio PNGs with BackgroundTransparency = 1 on slice-backed parents; verify via studio_verify_ui_craft."
+    "UI Craft (10 Rules + Law 11, zero copying): ui_kit_presets/ui_kit_generate -> transparent 512px Blender/AI icons & 9-slice chrome + AssetIds.slices (chrome_sheet, panels_sheet, icons_sheet, cartoon_icons_sheet, card_borders_sheet -> card-borders/*), BlurEffect modal depth, >=5.25:1 Dark/Light glass, >=44px CTA + clean paired fonts, Master-Detail + 844x390 safe; render full-bleed edge-to-edge ImageLabel portraits (UDim2.fromScale(1, 1), Enum.ScaleType.Crop) overlaid with sleek card-borders/* + clean perimeter icon docks + square rarity-framed bottom hotbar, using default skin 'obsidian' (\"Obsidian Glass\") or 'daylight'|'crimson'|'steel'|'minimal', native 1.5px UIGradient hairline rims, studio-lit PBR icons (provider:\"blender_studio_3d\" or mode:\"per_icon\"), frameless glowing currency pills, and sculpted PBR worlds (NEVER lime-green wireframe borders or procedural placeholder icons). Anime Card & 24 FPS Stop-Motion Default (Law 11 / anime-art-forge + scripts/anime_art_forge.py): transfer brushwork/lighting directly from verified human refs with varied camera angles, 2-arm canonical weapon checks, 1-poster R6 store thumbnails, 3x(2x2) chained 12f@24FPS Stand Attacks in StandAttackPlayerKit (FX: FULL|FAST|OFF auto-FAST AFK bypass), Dual SkillTreeKit, SanctumBackdropKit 90% glass, NEVER --keep-tab. Image-Gen-First & Reference Variants: pass reference_paths (world/ + ui/) when available; generate real UI icons via ui_kit_generate {\"skin\":\"obsidian\",\"provider\":\"blender_studio_3d\"} or {\"skin\":\"obsidian\",\"provider\":\"chatgpt-browser-cli\",\"mode\":\"per_icon\",\"procedural_fallback\":false}; bind >=70% to sliced/studio PNGs with BackgroundTransparency = 1 on slice-backed parents; verify via studio_verify_ui_craft."
 }
 
 fn collect_explicit_ui_refs(body: &Value) -> Vec<String> {

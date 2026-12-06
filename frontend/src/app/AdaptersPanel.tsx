@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ArrowDown, ArrowUp, Check, KeyRound, Play, RefreshCw, Terminal, Trash2, Wrench, Globe, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, FileText, KeyRound, Play, RefreshCw, ShieldCheck, Terminal, Trash2, Wrench, Globe, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -138,7 +138,371 @@ function slugifyId(name: string): string {
     .slice(0, 48) || `custom-${Date.now()}`;
 }
 
-export function AdaptersPanel({ initialCap }: { initialCap?: string } = {}) {
+type ContextFileSnap = {
+  name: string;
+  uri: string;
+  present: boolean;
+  bytes: number;
+  content: string;
+};
+
+type ContextSnapshotResp = {
+  project_id?: string;
+  read_only?: boolean;
+  synthesized?: boolean;
+  secret_findings?: number;
+  files?: ContextFileSnap[];
+};
+
+type RecoveryDiagnostic = {
+  category: string;
+  recoverable: boolean;
+  message: string;
+  next_step: string;
+  source?: string;
+  at_ms?: number;
+};
+
+type RecoveryCheckItem = {
+  name: string;
+  status: string;
+  detail: string;
+  diagnostic?: RecoveryDiagnostic | null;
+};
+
+type RecoveryResp = {
+  project_id?: string;
+  healthy?: boolean;
+  total_events?: number;
+  max_events?: number;
+  checks?: RecoveryCheckItem[];
+  diagnostics?: RecoveryDiagnostic[];
+  events?: RecoveryDiagnostic[];
+};
+
+type DesignPrecedentItem = {
+  id: string;
+  category: string;
+  title: string;
+  rationale: string;
+  rule?: string;
+};
+
+/** Shared calm panel surfacing Read-Only Project Context Snapshot, Studio Design Precedents, and Tool Recovery Health. */
+export function StudioContextAndRecoveryPanel({ projectId }: { projectId?: string | null }) {
+  const [resolvedId, setResolvedId] = useState<string>(() => projectId?.trim() || "");
+  const [ctx, setCtx] = useState<ContextSnapshotResp | null>(null);
+  const [rec, setRec] = useState<RecoveryResp | null>(null);
+  const [precedents, setPrecedents] = useState<DesignPrecedentItem[]>([]);
+  const [selectedFile, setSelectedFile] = useState<string>("game-brief.md");
+  const [refreshingCtx, setRefreshingCtx] = useState(false);
+  const [checkingRec, setCheckingRec] = useState(false);
+  const [savingPrecedent, setSavingPrecedent] = useState(false);
+  const [precCat, setPrecCat] = useState<"design" | "art" | "gameplay" | "architecture">("design");
+  const [precTitle, setPrecTitle] = useState("");
+  const [precRationale, setPrecRationale] = useState("");
+
+  useEffect(() => {
+    const direct = projectId?.trim();
+    if (direct) {
+      setResolvedId(direct);
+      return;
+    }
+    let cancelled = false;
+    void call<{ active?: string | null; projects?: Array<{ id: string }> }>("/api/projects").then((res) => {
+      if (cancelled || !res.ok) return;
+      const next = res.active || res.projects?.[0]?.id || "";
+      if (next) setResolvedId(next);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId]);
+
+  const loadSnapshotAndRecovery = useCallback(async (pid: string) => {
+    if (!pid) return;
+    const [ctxRes, recRes, decRes] = await Promise.all([
+      call<ContextSnapshotResp>(`/api/projects/${enc(pid)}/context`),
+      call<RecoveryResp>(`/api/projects/${enc(pid)}/recovery`),
+      call<{ decisions?: DesignPrecedentItem[] }>(`/api/projects/${enc(pid)}/decisions`),
+    ]);
+    if (ctxRes.ok) setCtx(ctxRes);
+    if (recRes.ok) setRec(recRes);
+    if (decRes.ok && Array.isArray(decRes.decisions)) setPrecedents(decRes.decisions);
+  }, []);
+
+  const handleSavePrecedent = async () => {
+    if (!resolvedId) {
+      toast.error("Open or create a project first.");
+      return;
+    }
+    if (!precTitle.trim() || !precRationale.trim()) {
+      toast.error("Provide both a precedent title and rationale.");
+      return;
+    }
+    setSavingPrecedent(true);
+    const res = await call<{ decision?: DesignPrecedentItem }>(`/api/projects/${enc(resolvedId)}/decisions`, {
+      category: precCat,
+      title: precTitle.trim(),
+      rationale: precRationale.trim(),
+    });
+    setSavingPrecedent(false);
+    if (!res.ok) {
+      toast.error(res.error || "Could not record design precedent.");
+      return;
+    }
+    setPrecTitle("");
+    setPrecRationale("");
+    toast.success("Recorded Studio Design Precedent");
+    await loadSnapshotAndRecovery(resolvedId);
+  };
+
+  useEffect(() => {
+    if (resolvedId) void loadSnapshotAndRecovery(resolvedId);
+  }, [resolvedId, loadSnapshotAndRecovery]);
+
+  const handleRefreshContext = async () => {
+    if (!resolvedId) {
+      toast.error("Open or create a project first to synthesize context.");
+      return;
+    }
+    setRefreshingCtx(true);
+    const res = await call<ContextSnapshotResp>(`/api/projects/${enc(resolvedId)}/context/refresh`, {});
+    setRefreshingCtx(false);
+    if (!res.ok) {
+      toast.error(res.error || "Could not refresh project context.");
+      return;
+    }
+    setCtx(res);
+    toast.success("Project Context Snapshot refreshed (read-only 0600)");
+  };
+
+  const handleCheckRecovery = async () => {
+    if (!resolvedId) {
+      toast.error("Open or create a project first to run a health check.");
+      return;
+    }
+    setCheckingRec(true);
+    const res = await call<RecoveryResp>(`/api/projects/${enc(resolvedId)}/recovery/check`, {});
+    setCheckingRec(false);
+    if (!res.ok) {
+      toast.error(res.error || "Could not check tool recovery health.");
+      return;
+    }
+    setRec(res);
+    toast.success(res.healthy ? "Studio tools healthy" : "Recovery guidance updated");
+  };
+
+  const files = ctx?.files ?? [];
+  const activePreview = files.find((f) => f.name === selectedFile) ?? files[0];
+  const presentCount = files.filter((f) => f.present).length;
+  const totalBytes = files.reduce((sum, f) => sum + (f.bytes || 0), 0);
+  const checks = rec?.checks ?? [];
+  const diagnostics = rec?.diagnostics ?? [];
+
+  return (
+    <div className="flex flex-col gap-3" data-studio-context-recovery>
+      {/* Project Context Snapshot */}
+      <section aria-label="Project Context Snapshot" className="flex flex-col gap-2.5 rounded-card border border-hairline bg-board/50 p-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <FileText className="size-4 text-icon" strokeWidth={1.5} aria-hidden />
+            <h3 className="text-sm font-medium text-ink">Project Context Snapshot</h3>
+            <Pill className={ctx?.synthesized ? "bg-pill-active-bg px-2 py-0.5 text-xs text-pill-active-fg" : "bg-surface px-2 py-0.5 text-xs text-ink-2"}>
+              <PillIndicator variant={ctx?.synthesized ? "success" : "warning"} />
+              <span>{ctx?.synthesized ? "Synced" : "Not synced"}</span>
+            </Pill>
+            {presentCount > 0 && (
+              <span className="text-xs text-ink-2">
+                <span className="font-mono tabular-nums">{presentCount}/5</span> files (<span className="font-mono tabular-nums">{totalBytes}</span> B)
+              </span>
+            )}
+          </div>
+          <Button
+            variant="outline"
+            size="xs"
+            disabled={refreshingCtx || !resolvedId}
+            onClick={() => void handleRefreshContext()}
+            className="bg-surface max-md:min-h-11"
+          >
+            <RefreshCw className={`size-3 ${refreshingCtx ? "motion-safe:animate-spin" : ""}`} strokeWidth={1.5} aria-hidden />
+            <span>{refreshingCtx ? "Refreshing…" : "Refresh snapshot"}</span>
+          </Button>
+        </div>
+
+        <p className="text-xs text-ink-2">
+          {resolvedId
+            ? `Secret-scrubbed, read-only Markdown summary for ${resolvedId} used across chat and swarm turns.`
+            : "Select or create a project to inspect its read-only context files."}
+        </p>
+
+        {files.length > 0 && (
+          <details className="rounded-sm border border-hairline bg-surface p-2.5">
+            <summary className="cursor-pointer text-xs font-medium text-ink outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">
+              Read-only context preview ({presentCount} ready)
+            </summary>
+            <div className="mt-2.5 flex flex-col gap-2">
+              <div className="flex flex-wrap gap-1" role="group" aria-label="Select context file">
+                {files.map((f) => (
+                  <Button
+                    key={f.name}
+                    variant={activePreview?.name === f.name ? "secondary" : "ghost"}
+                    size="xs"
+                    onClick={() => setSelectedFile(f.name)}
+                    className="font-mono text-xs max-md:min-h-11"
+                  >
+                    {f.name}
+                  </Button>
+                ))}
+              </div>
+              <pre className="max-h-44 overflow-auto whitespace-pre-wrap break-words rounded-sm border border-hairline bg-board/40 p-2.5 font-mono text-xs text-ink-2">
+                {activePreview?.present && activePreview.content
+                  ? activePreview.content
+                  : "Not synthesized yet. Click Refresh snapshot to generate."}
+              </pre>
+            </div>
+          </details>
+        )}
+      </section>
+
+      {/* Tool Recovery Health */}
+      <section aria-label="Tool Recovery Health" className="flex flex-col gap-2.5 rounded-card border border-hairline bg-board/50 p-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <ShieldCheck className="size-4 text-icon" strokeWidth={1.5} aria-hidden />
+            <h3 className="text-sm font-medium text-ink">Tool Recovery Health</h3>
+            <Pill className={rec?.healthy !== false ? "bg-pill-active-bg px-2 py-0.5 text-xs text-pill-active-fg" : "bg-pill-warn-bg px-2 py-0.5 text-xs text-pill-warn-fg"}>
+              <PillIndicator variant={rec?.healthy !== false ? "success" : "warning"} />
+              <span>{rec?.healthy !== false ? "Healthy" : "Needs attention"}</span>
+            </Pill>
+            {typeof rec?.total_events === "number" && (
+              <span className="text-xs text-ink-2">
+                <span className="font-mono tabular-nums">{rec.total_events}</span> logged
+              </span>
+            )}
+          </div>
+          <Button
+            variant="outline"
+            size="xs"
+            disabled={checkingRec || !resolvedId}
+            onClick={() => void handleCheckRecovery()}
+            className="bg-surface max-md:min-h-11"
+          >
+            <Wrench className="size-3" strokeWidth={1.5} aria-hidden />
+            <span>{checkingRec ? "Checking…" : "Run health check"}</span>
+          </Button>
+        </div>
+
+        {checks.length > 0 && (
+          <ul className="grid gap-1.5 sm:grid-cols-2" aria-label="Tool recovery checks">
+            {checks.map((c) => (
+              <li key={c.name} className="flex items-start justify-between gap-2 rounded-sm border border-hairline bg-surface px-2.5 py-2 text-xs">
+                <div className="min-w-0">
+                  <p className="font-medium text-ink">{c.name}</p>
+                  <p className="text-ink-2">{c.detail}</p>
+                </div>
+                <Badge variant="outline" className="shrink-0 text-xs text-ink-2">
+                  {c.status}
+                </Badge>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {diagnostics.length > 0 && (
+          <ul className="flex flex-col gap-1.5" aria-label="Recovery guidance">
+            {diagnostics.map((d, idx) => (
+              <li key={`${d.category}-${idx}`} className="rounded-sm border border-hairline bg-surface px-2.5 py-2 text-xs">
+                <p className="font-medium text-ink">{d.message}</p>
+                <p className="mt-0.5 text-ink-2">Next step: {d.next_step}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {/* Studio Design Precedents */}
+      <section aria-label="Studio Design Precedents" className="flex flex-col gap-2.5 rounded-card border border-hairline bg-board/50 p-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <FileText className="size-4 text-icon" strokeWidth={1.5} aria-hidden />
+            <h3 className="text-sm font-medium text-ink">Studio Design Precedents</h3>
+            <span className="text-xs text-ink-2">
+              <span className="font-mono tabular-nums">{precedents.length}</span> saved
+            </span>
+          </div>
+        </div>
+
+        <p className="text-xs text-ink-2">
+          Art, gameplay, and architecture choices persisted for this project and folded into read-only context.
+        </p>
+
+        {precedents.length > 0 && (
+          <ul className="flex flex-col gap-1.5" aria-label="Saved design precedents">
+            {precedents.slice(0, 5).map((p) => (
+              <li key={p.id} className="flex items-start justify-between gap-2 rounded-sm border border-hairline bg-surface px-2.5 py-2 text-xs">
+                <div className="min-w-0">
+                  <p className="font-medium text-ink">{p.title}</p>
+                  <p className="text-ink-2">{p.rationale}</p>
+                </div>
+                <Badge variant="outline" className="shrink-0 text-xs capitalize text-ink-2">
+                  {p.category}
+                </Badge>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <details className="rounded-sm border border-hairline bg-surface p-2.5">
+          <summary className="cursor-pointer text-xs font-medium text-ink outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">
+            Record design precedent
+          </summary>
+          <div className="mt-2.5 flex flex-col gap-2">
+            <div className="flex flex-wrap gap-1" role="group" aria-label="Precedent category">
+              {(["design", "art", "gameplay", "architecture"] as const).map((cat) => (
+                <Button
+                  key={cat}
+                  variant={precCat === cat ? "secondary" : "ghost"}
+                  size="xs"
+                  onClick={() => setPrecCat(cat)}
+                  className="capitalize max-md:min-h-11"
+                >
+                  {cat}
+                </Button>
+              ))}
+            </div>
+            <Input
+              aria-label="Precedent title"
+              placeholder="Title (e.g. Dusk skyline silhouette)"
+              value={precTitle}
+              onChange={(e) => setPrecTitle(e.target.value)}
+              className="text-xs"
+            />
+            <Textarea
+              aria-label="Precedent rationale"
+              placeholder="Rationale and constraint for future turns"
+              value={precRationale}
+              onChange={(e) => setPrecRationale(e.target.value)}
+              rows={2}
+              className="text-xs"
+            />
+            <Button
+              variant="outline"
+              size="xs"
+              disabled={savingPrecedent || !resolvedId}
+              onClick={() => void handleSavePrecedent()}
+              className="self-start max-md:min-h-11"
+            >
+              <span>{savingPrecedent ? "Saving…" : "Save precedent"}</span>
+            </Button>
+          </div>
+        </details>
+      </section>
+    </div>
+  );
+}
+
+export function AdaptersPanel({ initialCap, projectId }: { initialCap?: string; projectId?: string | null } = {}) {
   const [cap, setCap] = useState<string>(() => initialCap || "all");
   const [adapters, setAdapters] = useState<AdapterView[]>([]);
   const [presets, setPresets] = useState<PresetView[]>([]);
@@ -451,6 +815,8 @@ export function AdaptersPanel({ initialCap }: { initialCap?: string } = {}) {
 
   return (
     <div data-adapters-panel className="flex flex-col gap-3">
+      <StudioContextAndRecoveryPanel projectId={projectId} />
+
       {/* Header Bar: Capability Filter + "+ Add CLI / API Tool" */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-1">

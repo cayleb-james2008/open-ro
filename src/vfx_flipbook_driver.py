@@ -362,11 +362,65 @@ def generate_pbr_maps(preset: str, out_dir: str):
     }))
 
 
+def slice_chained_2x2_sheets(sheet_paths, out_dir: str, prefix: str, target_size=(512, 512), chroma_tol: int = 58):
+    """Slice 3 sequential 2x2 image-gen sheets (12 frames @ 24 FPS = 0.50s) into crisp RGBA or RGB frames."""
+    from collections import deque
+
+    os.makedirs(out_dir, exist_ok=True)
+    saved = []
+    frame_idx = 1
+    for sheet_path in sheet_paths:
+        im = Image.open(sheet_path).convert("RGBA")
+        w, h = im.size
+        cw, ch = w // 2, h // 2
+        for r, c in ((0, 0), (0, 1), (1, 0), (1, 1)):
+            cell = im.crop((c * cw, r * ch, (c + 1) * cw, (r + 1) * ch))
+            cw_c, ch_c = cell.size
+            px = cell.load()
+            visited = bytearray(cw_c * ch_c)
+            q = deque()
+            for x in range(cw_c):
+                for y in (0, ch_c - 1):
+                    r0, g0, b0, _ = px[x, y]
+                    if g0 >= 150 and (g0 - max(r0, b0)) >= 45:
+                        visited[y * cw_c + x] = 1
+                        q.append((x, y))
+            for y in range(ch_c):
+                for x in (0, cw_c - 1):
+                    idx = y * cw_c + x
+                    if not visited[idx]:
+                        r0, g0, b0, _ = px[x, y]
+                        if g0 >= 150 and (g0 - max(r0, b0)) >= 45:
+                            visited[idx] = 1
+                            q.append((x, y))
+            while q:
+                x, y = q.popleft()
+                px[x, y] = (0, 0, 0, 0)
+                for nx, ny in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
+                    if 0 <= nx < cw_c and 0 <= ny < ch_c:
+                        nidx = ny * cw_c + nx
+                        if not visited[nidx]:
+                            rn, gn, bn, an = px[nx, ny]
+                            if an <= 12 or (gn >= 135 and (gn - max(rn, bn)) >= max(24, 90 - chroma_tol)):
+                                visited[nidx] = 1
+                                q.append((nx, ny))
+            out_cell = cell.resize(target_size, Image.Resampling.LANCZOS)
+            out_path = os.path.join(out_dir, f"{prefix}_f{frame_idx}.png")
+            out_cell.save(out_path, "PNG", optimize=True)
+            saved.append(out_path)
+            frame_idx += 1
+    return saved
+
+
 if __name__ == "__main__":
     mode = sys.argv[1]
     if mode == "vfx":
         generate_vfx_flipbook(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5])
     elif mode == "pbr":
         generate_pbr_maps(sys.argv[2], sys.argv[3])
+    elif mode == "slice12":
+        sheets = sys.argv[4].split(",")
+        files = slice_chained_2x2_sheets(sheets, sys.argv[2], sys.argv[3])
+        print("VFX12_JSON:" + json.dumps({"ok": True, "frames": len(files), "files": files}))
     else:
         raise SystemExit(f"unknown mode: {mode}")

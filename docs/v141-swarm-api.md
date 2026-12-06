@@ -97,7 +97,7 @@ the real workers. A bounded server-side monitor thread ticks every 3 seconds
 is used. The response adds `team_run_id` and `open_board` (`/swarm?id=<run>`)
 alongside `id` and `board`. Local desktop direction still wins over
 Antigravity's shared-copy default: authoring lanes must use isolated worktrees
-under `/home/cayleb/Work/scratch/`; never push, never force-push, kill only
+under `~/Work/scratch/`; never push, never force-push, kill only
 tracked PIDs.
 
 ## Invariants (must hold after wiring)

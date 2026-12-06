@@ -1,5 +1,5 @@
 //! Phase 4 (v0.6.0) integration tests:
-//! - `GET /api/art-knowledge` (Original Anime-Style Character Design Knowledge Point, zero internal jargon)
+//! - `GET /api/art-knowledge` (Anime-Style Character Design Knowledge Point, zero internal jargon)
 //! - `POST /api/assets/upload` (JSON base64 & raw binary PNG) -> `GET /api/assets` -> `GET /api/assets/:file`
 //! - Path-traversal, NUL-byte, symlink-escape, & bad-magic-byte security fuzzing
 //! - `POST /api/assets/generate` honest no-key refusal with homage prompt
@@ -105,8 +105,10 @@ fn art_knowledge_and_system_prompt_include_anime_homage_guidance() {
     assert!(v["archetypes"].as_array().unwrap().len() >= 8);
 
     let sp = system_prompt();
-    assert!(sp.contains("ORIGINAL ANIME-STYLE CHARACTER DESIGN KNOWLEDGE POINT"));
-    assert!(sp.contains("100% original anime-style characters"));
+    assert!(sp.contains("ANIME-STYLE CHARACTER DESIGN KNOWLEDGE POINT"));
+    assert!(sp
+        .to_ascii_lowercase()
+        .contains("generate the art the owner asks for"));
 }
 
 #[test]
