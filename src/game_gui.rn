@@ -117,6 +117,42 @@ local function bindSlice(host, key, chromeName)
     return chrome
 end
 
+-- Scale-based shape: sizes are fractions of the screen and the aspect ratio is
+-- locked, so the same HUD reads the same on a phone and a TV. Rounded corners,
+-- a bright-on-top gradient and a fitted font give it a finished look.
+local function shape(obj, ratio, top, bottom)
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0.25, 0)
+    corner.Parent = obj
+    local lock = Instance.new("UIAspectRatioConstraint")
+    lock.AspectRatio = ratio
+    lock.Parent = obj
+    local grad = Instance.new("UIGradient")
+    grad.Color = ColorSequence.new(top, bottom)
+    grad.Rotation = 90
+    grad.Parent = obj
+    obj.TextScaled = true
+    obj.Font = Enum.Font.FredokaOne
+    local fit = Instance.new("UITextSizeConstraint")
+    fit.MaxTextSize = 28
+    fit.Parent = obj
+end
+
+-- Hover and press feel: a UIScale grows 8% on hover, dips on press and springs
+-- back, relative to the button's own size so it works at any resolution.
+local TweenService = game:GetService("TweenService")
+local function pop(button)
+    local scale = Instance.new("UIScale")
+    scale.Parent = button
+    local function to(target, style, dir, t)
+        TweenService:Create(scale, TweenInfo.new(t, style, dir), { Scale = target }):Play()
+    end
+    button.MouseEnter:Connect(function() to(1.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0.12) end)
+    button.MouseLeave:Connect(function() to(1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0.12) end)
+    button.MouseButton1Down:Connect(function() to(0.94, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0.06) end)
+    button.MouseButton1Up:Connect(function() to(1.08, Enum.EasingStyle.Elastic, Enum.EasingDirection.Out, 0.4) end)
+end
+
 local function addTextStroke(label)
     local stroke = Instance.new("UIStroke")
     stroke.Name = "TextStroke"
@@ -136,21 +172,24 @@ gui.Parent = player:WaitForChild("PlayerGui")
 local title = Instance.new("TextLabel")
 title.Name = "Title"
 title.Text = "${t}"
-title.Size = UDim2.new(0, 320, 0, 48)
-title.Position = UDim2.new(0.5, -160, 0, 16)
+title.AnchorPoint = Vector2.new(0.5, 0)
+title.Size = UDim2.fromScale(0.34, 0.08)
+title.Position = UDim2.fromScale(0.5, 0.02)
 title.BackgroundTransparency = 0.3
 title.BackgroundColor3 = Color3.fromRGB(10, 13, 20)
 title.Parent = gui
+shape(title, 6.5, Color3.fromRGB(30, 38, 58), Color3.fromRGB(10, 13, 20))
 addTextStroke(title)
 bindSlice(title, "title_ribbon", "TitleRibbon")
 
 local balance = Instance.new("TextLabel")
 balance.Name = "Balance"
-balance.Size = UDim2.new(0, 200, 0, 36)
-balance.Position = UDim2.new(0, 16, 0, 16)
+balance.Size = UDim2.fromScale(0.2, 0.06)
+balance.Position = UDim2.fromScale(0.02, 0.02)
 balance.BackgroundTransparency = 0.3
 balance.BackgroundColor3 = Color3.fromRGB(10, 13, 20)
 balance.Parent = gui
+shape(balance, 5, Color3.fromRGB(30, 38, 58), Color3.fromRGB(10, 13, 20))
 addTextStroke(balance)
 bindSlice(balance, "modal_glass", "PanelChrome")
 
@@ -165,11 +204,14 @@ refresh()
 local button = Instance.new("TextButton")
 button.Name = "ShopButton"
 button.Text = "${label}"
-button.Size = UDim2.new(0, 160, 0, 44)
-button.Position = UDim2.new(1, -176, 0, 16)
+button.AnchorPoint = Vector2.new(1, 0)
+button.Size = UDim2.fromScale(0.16, 0.07)
+button.Position = UDim2.fromScale(0.98, 0.02)
 button.BackgroundColor3 = Color3.fromRGB(16, 185, 129)
 button.Parent = gui
+shape(button, 3.6, Color3.fromRGB(52, 211, 153), Color3.fromRGB(5, 150, 105))
 addTextStroke(button)
+pop(button)
 bindSlice(button, "btn_emerald", "SliceChrome")
 button.MouseButton1Click:Connect(function()
     ReplicatedStorage:WaitForChild("OpenROShopBuy"):FireServer()
