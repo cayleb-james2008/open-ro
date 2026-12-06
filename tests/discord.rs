@@ -102,6 +102,13 @@ impl Guild {
                 self.everyone_permissions = body["permissions"].as_str().unwrap().parse().unwrap();
                 ok(json!({}))
             }
+            ("PATCH", ["guilds", _, "roles", id]) => {
+                if let Some(r) = self.roles.iter_mut().find(|r| r["id"] == *id) {
+                    r["color"] = body["color"].clone();
+                }
+                ok(json!({}))
+            }
+            ("PUT" | "DELETE", ["guilds", _, "members", _, "roles", _]) => (204, Value::Null),
             ("GET", ["guilds", _, "channels"]) => ok(Value::Array(
                 self.channels.iter().filter(|c| c["type"] != 11 && c["type"] != 12).cloned().collect(),
             )),
@@ -169,12 +176,12 @@ impl Guild {
                 self.reactions.push((m.to_string(), BOT.to_string()));
                 (204, Value::Null)
             }
-            ("GET", ["channels", _, "messages", m, "reactions", _]) => ok(Value::Array(
-                self.reactions.iter().filter(|r| r.0 == *m)
+            ("GET", ["channels", _, "messages", m, "reactions", e]) => ok(Value::Array(
+                self.reactions.iter().filter(|r| r.0 == *m || r.0 == format!("{m}/{e}"))
                     .map(|r| json!({"id": r.1, "bot": r.1 == BOT})).collect(),
             )),
-            ("DELETE", ["channels", _, "messages", m, "reactions", _, user]) => {
-                self.reactions.retain(|r| !(r.0 == *m && r.1 == *user));
+            ("DELETE", ["channels", _, "messages", m, "reactions", e, user]) => {
+                self.reactions.retain(|r| !((r.0 == *m || r.0 == format!("{m}/{e}")) && r.1 == *user));
                 (204, Value::Null)
             }
             ("POST", ["channels", c, "threads"]) => {
@@ -342,7 +349,7 @@ impl Mock {
         self.guild.lock().unwrap().requests.clear();
     }
     fn channel(&self, name: &str) -> Value {
-        self.guild.lock().unwrap().channels.iter().find(|c| c["name"] == name).cloned().unwrap_or_else(|| panic!("no channel {name}"))
+        self.guild.lock().unwrap().channels.iter().find(|c| c["name"] == name || c["name"] == discord::shown_name(name)).cloned().unwrap_or_else(|| panic!("no channel {name}"))
     }
 }
 
@@ -405,7 +412,7 @@ fn preview_writes_nothing_and_apply_is_idempotent_and_never_deletes() {
         assert_eq!(g.events.len(), 1);
         assert_eq!(g.hooks.len(), 1);
         assert_eq!(g.everyone_permissions, 1 << 11);
-        assert_eq!(g.channels.iter().filter(|c| c["name"] == "general" && c["type"] == 0).count(), 1);
+        assert_eq!(g.channels.iter().filter(|c| c["name"] == "💬・general" && c["type"] == 0).count(), 1);
         // PUT/PATCH replace whole lists, so owner entries must be carried over.
         assert_eq!(g.welcome["description"], "Owner words");
         assert_eq!(g.welcome["welcome_channels"].as_array().unwrap().len(), 5);
@@ -458,7 +465,7 @@ fn without_community_those_parts_are_left_to_the_owner() {
     }
     assert!(done.iter().any(|s| s.name == "bug-reports" && s.action == "blocked"));
     assert!(m.writes().iter().all(|r| !r.path.contains("onboarding") && !r.path.contains("welcome-screen")));
-    assert!(m.guild.lock().unwrap().channels.iter().any(|c| c["name"] == "rules"));
+    assert!(m.guild.lock().unwrap().channels.iter().any(|c| c["name"] == "📜・rules"));
     // A refused rule is reported and the rest of the setup still happens.
     assert!(done.iter().any(|s| s.name == "Staff impersonation" && s.action == "blocked"), "{done:?}");
     assert!(m.writes().iter().any(|r| r.path.ends_with("/messages")));
@@ -476,7 +483,7 @@ fn pause_stops_every_write() {
     let other = again(&dir, &m); // the switch is persistent, not per instance
     assert!(other.paused());
     let mut bp = discord::blueprint();
-    bp.roles.push(discord::RoleSpec { name: "Extra", permissions: 0, hoist: false });
+    bp.roles.push(discord::RoleSpec { name: "Extra", permissions: 0, hoist: false, color: 0 });
     for result in [
         other.apply(&bp).map(|_| ()),
         other.post_message(general, "hi", None).map(|_| ()),
@@ -1207,4 +1214,64 @@ fn the_hub_address_is_the_owners_own_plain_https_address_and_nothing_is_built_in
     }
     d.set_hub_url("https://my-own-hub.vercel.app/").unwrap();
     assert_eq!(openro_rs::discord::hub_url(&dir).as_deref(), Some("https://my-own-hub.vercel.app"));
+}
+
+#[test]
+fn members_pick_roles_and_chatting_earns_levels() {
+    let m = mock();
+    let (d, dir) = client("flair", &m);
+    d.apply(&discord::blueprint()).unwrap();
+    d.upkeep().unwrap(); // first look: start counting from now
+    let member = "900000000000000044";
+    let role = |name: &str| m.guild.lock().unwrap().roles.iter().find(|r| r["name"] == name).unwrap()["id"].as_str().unwrap().to_string();
+    let tap = |emoji: &str| {
+        let mut g = m.guild.lock().unwrap();
+        let mid = g.messages.iter().find(|x| x["content"].as_str().unwrap().contains("name color")).unwrap()["id"].as_str().unwrap().to_string();
+        let emoji: String = emoji.bytes().map(|b| format!("%{b:02X}")).collect();
+        g.reactions.push((format!("{mid}/{emoji}"), member.to_string()));
+    };
+    let role_writes = || m.writes().iter().filter(|r| r.path.contains("/roles/")).map(|r| (r.method.clone(), r.path.rsplit('/').next().unwrap().to_string())).collect::<Vec<_>>();
+    m.clear();
+    tap("🔴");
+    d.upkeep().unwrap();
+    assert_eq!(role_writes(), [("PUT".to_string(), role("Red"))]);
+    m.clear();
+    tap("🔵"); // one color at a time
+    d.upkeep().unwrap();
+    assert_eq!(role_writes(), [("PUT".to_string(), role("Blue")), ("DELETE".to_string(), role("Red"))]);
+    // Ten messages in ten different minutes earn the first level; a burst counts once.
+    let general = m.channel("general")["id"].as_str().unwrap().to_string();
+    let soon = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64 - 1_420_070_400_000) + 120_000;
+    for i in 0..10u64 {
+        for extra in 0..3 {
+            let id = ((soon + i * 60_000) << 22) + extra;
+            m.guild.lock().unwrap().messages.push(json!({"id": id.to_string(), "channel_id": general, "type": 0, "content": "hi", "author": {"id": member}}));
+        }
+    }
+    m.clear();
+    assert_eq!(again(&dir, &m).upkeep().unwrap()["level_ups"], 1);
+    assert_eq!(role_writes(), [("PUT".to_string(), role("Rookie"))]);
+}
+
+#[test]
+fn a_server_built_by_an_older_version_gets_the_new_parts_on_upkeep() {
+    let m = mock();
+    let (d, dir) = client("upgrade", &m);
+    d.apply(&discord::blueprint()).unwrap();
+    // As an older build left it: plain channel names, no version.
+    for c in m.guild.lock().unwrap().channels.iter_mut() {
+        if c["name"] == "📜・rules" {
+            c["name"] = json!("rules");
+        }
+        if c["name"] == "💬・general" {
+            c["name"] = json!("owner-renamed");
+        }
+    }
+    let path = dir.join("discord/state.json");
+    let mut state: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    state["version"] = json!(0);
+    std::fs::write(&path, state.to_string()).unwrap();
+    again(&dir, &m).upkeep().unwrap();
+    let names: Vec<Value> = m.guild.lock().unwrap().channels.iter().map(|c| c["name"].clone()).collect();
+    assert!(names.contains(&json!("📜・rules")) && names.contains(&json!("owner-renamed")), "{names:?}");
 }

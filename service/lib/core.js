@@ -98,7 +98,7 @@ const CHANNEL_TAILS = [
   [/^$/, ["GET", "PATCH"]],
   [/^\/messages$/, ["GET", "POST"]],
   [/^\/messages\/\d+$/, ["GET", "PATCH", "DELETE"]],
-  [/^\/messages\/\d+\/reactions\/[^/]+(\/@me)?$/, ["GET", "PUT", "DELETE"]],
+  [/^\/messages\/\d+\/reactions\/[^/]+(\/(@me|\d+))?$/, ["GET", "PUT", "DELETE"]],
   [/^\/threads$/, ["POST"]],
   [/^\/threads\/archived\/public$/, ["GET"]],
   [/^\/thread-members\/\d+$/, ["PUT"]],

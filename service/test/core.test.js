@@ -70,3 +70,7 @@ test("the limiter allows a burst then stops until the window passes", () => {
   t = 1500;
   assert.equal(ok("a"), true);
 });
+
+test("the helper can clear a member's tap on a ticket or role button", () => {
+  assert.ok(decide("DELETE", "/channels/1/messages/2/reactions/%F0%9F%8E%AB/900", "9").allow);
+});
