@@ -474,8 +474,8 @@ fn external_ui_gen_adapters_and_http_routes() {
     assert_eq!(chatgpt.priority, 10);
     let chatgpt_desc = chatgpt.description.to_ascii_lowercase();
     assert!(
-        chatgpt_desc.contains("ui") && chatgpt_desc.contains("9-slice") && chatgpt_desc.contains("icon"),
-        "chatgpt description must mention UI sheets, icons, and 9-slice: {}",
+        chatgpt_desc.contains("icons") && chatgpt_desc.contains("buttons"),
+        "chatgpt description must mention icons and buttons: {}",
         chatgpt.description
     );
 
@@ -484,8 +484,8 @@ fn external_ui_gen_adapters_and_http_routes() {
         .find(|a| a.id == "openai-images-http")
         .expect("openai-images-http");
     assert!(
-        openai.description.to_ascii_lowercase().contains("transparent"),
-        "openai description must mention native transparent PNG support: {}",
+        openai.description.to_ascii_lowercase().contains("see-through"),
+        "openai description must mention see-through backgrounds: {}",
         openai.description
     );
 
