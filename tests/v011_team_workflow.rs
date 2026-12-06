@@ -290,7 +290,7 @@ fn scheduler_caps_concurrency_and_claims_refuse_conflicts() {
                         && m["content"].as_str().unwrap_or("").contains(&format!("\"{tid}\""))
                 });
                 if !already {
-                    return json!({ "tool": "verify_task", "args": { "task_id": tid, "passed": true, "notes": "ok" } });
+                    return json!({ "tool": "verify_task", "args": { "task_id": tid, "passed": true, "notes": "ok", "proof": ["observed the task output"] } });
                 }
             }
         }
@@ -472,7 +472,7 @@ fn resume_after_restart_preserves_seq_and_finishes_remaining_work() {
                 if tid == "t1" {
                     t1_v_c.store(true, Ordering::SeqCst);
                 }
-                return json!({ "tool": "verify_task", "args": { "task_id": tid, "passed": true, "notes": "ok" } });
+                return json!({ "tool": "verify_task", "args": { "task_id": tid, "passed": true, "notes": "ok", "proof": ["observed the task output"] } });
             }
         }
         json!({ "done": true, "summary": "verified" })
@@ -767,7 +767,7 @@ fn batched_steps_abort_on_error_and_manifest_forces_price_unapproved() {
         if all_text.contains("Task t1 (")
             && !msgs.iter().any(|m| m["role"] == "assistant" && m["content"].as_str().unwrap_or("").contains("\"t1\""))
         {
-            return json!({ "tool": "verify_task", "args": { "task_id": "t1", "passed": true, "notes": "ok" } });
+            return json!({ "tool": "verify_task", "args": { "task_id": "t1", "passed": true, "notes": "ok", "proof": ["observed the task output"] } });
         }
         json!({ "done": true, "summary": "verified" })
     });
@@ -908,7 +908,7 @@ fn lune_tool_task_bypasses_studio_playtest_and_verifies_via_run_lune() {
         match step {
             1 => json!({ "tool": "verify_task", "args": { "task_id": "t1", "passed": true, "notes": "shortcut" } }),
             2 => json!({ "tool": "project_run_lune", "args": { "script": "tools/econ-sim/sim.luau", "task_id": "t1" } }),
-            3 => json!({ "tool": "verify_task", "args": { "task_id": "t1", "passed": true, "notes": "lune sim ok" } }),
+            3 => json!({ "tool": "verify_task", "args": { "task_id": "t1", "passed": true, "notes": "lune sim ok", "proof": ["observed the task output"] } }),
             _ => json!({ "done": true, "summary": "verified lune task" }),
         }
     });
@@ -1048,7 +1048,7 @@ fn research_and_grep_tools_enforce_ssrf_and_execute_cleanly() {
         if all_text.contains("Task t1 (")
             && !msgs.iter().any(|m| m["role"] == "assistant" && m["content"].as_str().unwrap_or("").contains("\"t1\""))
         {
-            return json!({ "tool": "verify_task", "args": { "task_id": "t1", "passed": true, "notes": "verified research doc" } });
+            return json!({ "tool": "verify_task", "args": { "task_id": "t1", "passed": true, "notes": "verified research doc", "proof": ["observed the task output"] } });
         }
         json!({ "done": true, "summary": "verified" })
     });
@@ -1251,9 +1251,9 @@ fn self_claim_routing_history_compaction_tools_kind_and_ergonomics() {
             return json!({
                 "steps": [
                     { "tool": "project_run_lune", "args": { "script": "tools/econ-sim/sim.luau", "task_id": "t3" } },
-                    { "tool": "verify_task", "args": { "task_id": "t1", "passed": true, "notes": "t1 ok" } },
-                    { "tool": "verify_task", "args": { "task_id": "t2", "passed": true, "notes": "t2 ok" } },
-                    { "tool": "verify_task", "args": { "task_id": "t3", "passed": true, "notes": "t3 verified via lune despite game_code kind" } }
+                    { "tool": "verify_task", "args": { "task_id": "t1", "passed": true, "notes": "t1 ok", "proof": ["observed the task output"] } },
+                    { "tool": "verify_task", "args": { "task_id": "t2", "passed": true, "notes": "t2 ok", "proof": ["observed the task output"] } },
+                    { "tool": "verify_task", "args": { "task_id": "t3", "passed": true, "notes": "t3 verified via lune despite game_code kind", "proof": ["observed the task output"] } }
                 ],
                 "done": true,
                 "summary": "all tasks verified"
@@ -1457,7 +1457,7 @@ fn manifest_update_aliases_written_files_autocommit_and_flat_edit_alias() {
         }
         let last_user = msgs.iter().rev().find(|m| m["role"] == "user").and_then(|m| m["content"].as_str()).unwrap_or("");
         if last_user.contains("- t1 [awaiting_verification]") {
-            json!({ "tool": "verify_task", "args": { "task_id": "t1", "passed": true, "notes": "doc & manifest ok" }, "done": true, "summary": "verified" })
+            json!({ "tool": "verify_task", "args": { "task_id": "t1", "passed": true, "notes": "doc & manifest ok", "proof": ["observed the task output"] }, "done": true, "summary": "verified" })
         } else {
             json!({ "done": true, "summary": "waiting" })
         }
@@ -1585,7 +1585,7 @@ fn board_read_spin_breaker_auto_parks_and_prompts_include_signatures() {
         }
         let last_user = msgs.iter().rev().find(|m| m["role"] == "user").and_then(|m| m["content"].as_str()).unwrap_or("");
         if last_user.contains("- t1 [awaiting_verification]") {
-            json!({ "tool": "verify_task", "args": { "task_id": "t1", "passed": true, "notes": "ok" }, "done": true, "summary": "verified" })
+            json!({ "tool": "verify_task", "args": { "task_id": "t1", "passed": true, "notes": "ok", "proof": ["observed the task output"] }, "done": true, "summary": "verified" })
         } else {
             json!({ "done": true, "summary": "waiting" })
         }
@@ -1791,7 +1791,7 @@ fn asset_tools_record_written_files_and_autocommit_skips_unmatched_globs() {
         }
         let last_user = msgs.iter().rev().find(|m| m["role"] == "user").and_then(|m| m["content"].as_str()).unwrap_or("");
         if last_user.contains("- t1 [awaiting_verification]") {
-            json!({ "tool": "verify_task", "args": { "task_id": "t1", "passed": true, "notes": "assets ok without playtest" }, "done": true, "summary": "verified" })
+            json!({ "tool": "verify_task", "args": { "task_id": "t1", "passed": true, "notes": "assets ok without playtest", "proof": ["observed the task output"] }, "done": true, "summary": "verified" })
         } else {
             json!({ "done": true, "summary": "waiting" })
         }
@@ -1984,7 +1984,7 @@ fn transient_model_errors_retry_twice_and_stop_on_third_failure() {
                     } else {
                         let last_user = msgs.iter().rev().find(|m| m["role"] == "user").and_then(|m| m["content"].as_str()).unwrap_or("");
                         let reply = if last_user.contains("- t1 [awaiting_verification]") {
-                            json!({ "tool": "verify_task", "args": { "task_id": "t1", "passed": true, "notes": "ok" }, "done": true, "summary": "verified" })
+                            json!({ "tool": "verify_task", "args": { "task_id": "t1", "passed": true, "notes": "ok", "proof": ["observed the task output"] }, "done": true, "summary": "verified" })
                         } else {
                             json!({ "done": true, "summary": "waiting" })
                         };
@@ -2106,18 +2106,18 @@ fn read_batch_truncation_turn_cap_and_read_only_spin_breaker() {
     std::fs::create_dir_all(proj.join("src")).unwrap();
     std::fs::create_dir_all(proj.join("docs")).unwrap();
 
-    // 1 large >12 KiB file with 250 numbered lines
-    let mut big_lines = Vec::with_capacity(250);
-    for i in 1..=250 {
+    // 1 large file (>48 KiB read cap) with 1100 numbered lines
+    let mut big_lines = Vec::with_capacity(1100);
+    for i in 1..=1100 {
         big_lines.push(format!("-- LINE_{i:03} {}", "X".repeat(42)));
     }
     std::fs::write(proj.join("src/Big.luau"), big_lines.join("\n")).unwrap();
 
-    // 12 x 3.2 KiB files (total ~38 KiB if read together in 1 turn)
+    // 12 x 9 KiB files (total ~108 KiB, over the 96 KiB turn cap if read together)
     for i in 0..12 {
         std::fs::write(
             proj.join(format!("docs/f{i:02}.md")),
-            format!("# Doc {i:02}\n{}\n", "M".repeat(3_200)),
+            format!("# Doc {i:02}\n{}\n", "M".repeat(9_000)),
         )
         .unwrap();
     }
@@ -2165,11 +2165,11 @@ fn read_batch_truncation_turn_cap_and_read_only_spin_breaker() {
         if role == "builder" {
             let last_user = msgs.iter().rev().find(|m| m["role"] == "user").and_then(|m| m["content"].as_str()).unwrap_or("");
             return match step {
-                // Read-only turn 1: read >12 KiB file without line range -> truncated >8 KiB w/ hint
+                // Read-only turn 1: read a >48 KiB file without line range -> truncated w/ hint
                 1 => json!({ "tool": "project_read_file", "args": { "path": "src/Big.luau" } }),
                 // Read-only turn 2: follow hint with start_line / end_line
                 2 => json!({ "tool": "project_read_file", "args": { "path": "src/Big.luau", "start_line": 200, "end_line": 210 } }),
-                // Read-only turn 3: batch all 12 docs (~38 KiB raw) -> turn output capped <= 28 KiB + triggers 3-turn read-only nudge
+                // Read-only turn 3: batch all 12 docs (~108 KiB raw) -> turn output capped <= 96 KiB + triggers 3-turn read-only nudge
                 3 => {
                     let steps: Vec<Value> = (0..12)
                         .map(|i| json!({ "tool": "project_read_file", "args": { "path": format!("docs/f{i:02}.md") } }))
@@ -2193,7 +2193,7 @@ fn read_batch_truncation_turn_cap_and_read_only_spin_breaker() {
         }
         let last_user = msgs.iter().rev().find(|m| m["role"] == "user").and_then(|m| m["content"].as_str()).unwrap_or("");
         if last_user.contains("- t1 [awaiting_verification]") {
-            json!({ "tool": "verify_task", "args": { "task_id": "t1", "passed": true, "notes": "ok" }, "done": true, "summary": "verified" })
+            json!({ "tool": "verify_task", "args": { "task_id": "t1", "passed": true, "notes": "ok", "proof": ["observed the task output"] }, "done": true, "summary": "verified" })
         } else {
             json!({ "done": true, "summary": "waiting" })
         }
@@ -2226,7 +2226,7 @@ fn read_batch_truncation_turn_cap_and_read_only_spin_breaker() {
         .find(|e| e["turn"] == 1 && e["kind"] == "tool_result" && e["data"]["tool"] == "project_read_file")
         .expect("turn 1 project_read_file result");
     assert_eq!(t1_read["data"]["result"]["truncated"], true);
-    assert!(t1_read["data"]["result"]["content"].as_str().unwrap().len() <= 8192);
+    assert!(t1_read["data"]["result"]["content"].as_str().unwrap().len() <= 48 * 1024);
     assert!(t1_read["data"]["result"]["hint"].as_str().unwrap().contains("start_line"));
 
     // Turn 2 paginated range returned lines 200..=210 cleanly without truncation
@@ -2239,11 +2239,11 @@ fn read_batch_truncation_turn_cap_and_read_only_spin_breaker() {
     assert!(t2_read["data"]["result"]["content"].as_str().unwrap().contains("LINE_210"));
     assert!(!t2_read["data"]["result"]["content"].as_str().unwrap().contains("LINE_001"));
 
-    // Turn 3 prompt after 12-file read batch + 3 consecutive read-only turns: <= 28 KiB + nudge present
+    // Turn 3 prompt after 12-file read batch + 3 consecutive read-only turns: <= 96 KiB + nudge present
     let s4_prompt = step3_user_prompt.lock().unwrap();
     let tool_part = s4_prompt.split("\n\nTasks:\n").next().unwrap_or(&s4_prompt);
-    assert!(tool_part.len() <= 28 * 1024, "turn tool_result exceeded 28 KiB: {} bytes", tool_part.len());
-    assert!(tool_part.contains("capped at 28 KiB"), "{tool_part}");
+    assert!(tool_part.len() <= 96 * 1024, "turn tool_result exceeded 96 KiB: {} bytes", tool_part.len());
+    assert!(tool_part.contains("capped at 96 KiB"), "{tool_part}");
     assert!(tool_part.to_ascii_lowercase().contains("stop reading, write your files now"), "{tool_part}");
     assert!(trace.iter().any(|e| e["kind"] == "read_spin_nudge"), "{trace:?}");
 
@@ -2396,7 +2396,7 @@ fn project_format_and_check_ownership_scoping_gap_56() {
                     "steps": [
                         { "tool": "project_check", "args": {} },
                         { "tool": "project_playtest", "args": { "task_id": "t1" } },
-                        { "tool": "verify_task", "args": { "task_id": "t1", "passed": true, "notes": "t1 ok" } }
+                        { "tool": "verify_task", "args": { "task_id": "t1", "passed": true, "notes": "t1 ok", "proof": ["observed the task output"] } }
                     ],
                     "done": true,
                     "summary": "verified t1"
@@ -2407,7 +2407,7 @@ fn project_format_and_check_ownership_scoping_gap_56() {
             return json!({
                 "steps": [
                     { "tool": "project_playtest", "args": { "task_id": "t2" } },
-                    { "tool": "verify_task", "args": { "task_id": "t2", "passed": true, "notes": "t2 ok" } }
+                    { "tool": "verify_task", "args": { "task_id": "t2", "passed": true, "notes": "t2 ok", "proof": ["observed the task output"] } }
                 ],
                 "done": true,
                 "summary": "verified t2"
@@ -2712,7 +2712,7 @@ fn auto_open_studio_connects_on_teamwork_sync_and_playtest_with_opt_out_gap_57()
                 return json!({
                     "steps": [
                         { "tool": "project_playtest", "args": { "task_id": "t1" } },
-                        { "tool": "verify_task", "args": { "task_id": "t1", "passed": true, "notes": "t1 ok" } }
+                        { "tool": "verify_task", "args": { "task_id": "t1", "passed": true, "notes": "t1 ok", "proof": ["observed the task output"] } }
                     ],
                     "done": true,
                     "summary": "verified t1"
@@ -2747,7 +2747,7 @@ fn auto_open_studio_connects_on_teamwork_sync_and_playtest_with_opt_out_gap_57()
                 return json!({
                     "steps": [
                         { "tool": "project_playtest", "args": { "task_id": "t1" } },
-                        { "tool": "verify_task", "args": { "task_id": "t1", "passed": true, "notes": "auto-opened playtest ok" } }
+                        { "tool": "verify_task", "args": { "task_id": "t1", "passed": true, "notes": "auto-opened playtest ok", "proof": ["observed the task output"] } }
                     ],
                     "done": true,
                     "summary": "verified t1"
@@ -3035,7 +3035,7 @@ fn history_window_reread_breaker_and_grep_pattern_gap_59() {
                     json!({
                         "steps": [
                             { "tool": "project_playtest", "args": { "task_id": "t1" } },
-                            { "tool": "verify_task", "args": { "task_id": "t1", "passed": true, "notes": "verified after reread breaker" } }
+                            { "tool": "verify_task", "args": { "task_id": "t1", "passed": true, "notes": "verified after reread breaker", "proof": ["observed the task output"] } }
                         ],
                         "done": true,
                         "summary": "verified t1"
@@ -3361,7 +3361,7 @@ fn study_check_tools_kept_force_and_discipline_gap_63b() {
                     { "tool": "unknowns_list", "args": {} },
                     { "tool": "mechanics_check", "args": {} },
                     { "tool": "study_status", "args": {} },
-                    { "tool": "verify_task", "args": { "task_id": "t1", "passed": true, "notes": "t1 verified" } }
+                    { "tool": "verify_task", "args": { "task_id": "t1", "passed": true, "notes": "t1 verified", "proof": ["observed the task output"] } }
                 ],
                 "done": true,
                 "summary": "verified t1"
@@ -3392,7 +3392,7 @@ fn study_check_tools_kept_force_and_discipline_gap_63b() {
                             "force": true
                         }
                     },
-                    { "tool": "verify_task", "args": { "task_id": "t2", "passed": true, "notes": "t2 playtest verified" } }
+                    { "tool": "verify_task", "args": { "task_id": "t2", "passed": true, "notes": "t2 playtest verified", "proof": ["observed the task output"] } }
                 ],
                 "done": true,
                 "summary": "verified t2"

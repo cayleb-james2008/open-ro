@@ -19,6 +19,7 @@ import {
 import { TextShimmer } from "@/components/ui";
 import { Button } from "@/components/ui/button";
 import { AdaptiveAgentCards } from "./AdaptiveAgentCards";
+import { stripGenerativeUiBlocks } from "./GenerativeUiRenderer";
 import { ApprovalGateCard } from "./affect/ApprovalGateCard";
 import { CheckpointTimeline, type CheckpointNode } from "./affect/CheckpointTimeline";
 import { OpenRoLogo } from "./OpenRoLogo";
@@ -706,7 +707,7 @@ export function AgentMessage({
           {bad ? (
             <p className="[overflow-wrap:anywhere]">{say}</p>
           ) : (
-            <MarkdownProse text={say} onOpenScriptDiff={onOpenScriptDiff} />
+            <MarkdownProse text={stripGenerativeUiBlocks(say)} onOpenScriptDiff={onOpenScriptDiff} />
           )}
         </div>
         {bad && onRetry && (

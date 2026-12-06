@@ -845,7 +845,18 @@ fn e3_teamwork_last_sandbox_invalidation_after_edit() {
     let pdir = ws.join("stale-tw");
     write_file(
         &pdir.join("default.project.json"),
-        r#"{"name":"StaleTw","tree":{"$className":"DataModel","ServerScriptService":{"$className":"ServerScriptService","Server":{"$path":"src/server"}}}}"#,
+        r#"{"name":"StaleTw","tree":{"$className":"DataModel","ServerScriptService":{"$className":"ServerScriptService","Server":{"$path":"src/server"}},"StarterPlayer":{"$className":"StarterPlayer","StarterPlayerScripts":{"$className":"StarterPlayerScripts","Client":{"$path":"src/client"}}}}}"#,
+    );
+    // A minimal HUD so the fail-closed core_loop.hud gate has something to observe.
+    write_file(
+        &pdir.join("src/client/Hud.client.luau"),
+        r#"local sg = Instance.new("ScreenGui")
+sg.Name = "MainHud"
+local lbl = Instance.new("TextLabel")
+lbl.Text = "Ready"
+lbl.Parent = sg
+sg.Parent = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+"#,
     );
     write_file(
         &pdir.join("openro.project.json"),

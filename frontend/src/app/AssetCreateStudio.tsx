@@ -55,7 +55,7 @@ export function AssetCreateStudio({
   onAskSwarm: (prompt: string) => void;
 }) {
   const [kind, setKind] = useState<CreateKind>("vfx");
-  const [modelMode, setModelMode] = useState<"code" | "ai">("code");
+  const [modelMode, setModelMode] = useState<"tripo" | "blender">("tripo");
   const [modelPrompt, setModelPrompt] = useState("");
   const [vfxMode, setVfxMode] = useState<"effect" | "flipbook">("effect");
   const [effectPreset, setEffectPreset] = useState<string>("crimson_katana_slash");
@@ -85,9 +85,9 @@ export function AssetCreateStudio({
     const desc = modelPrompt.trim();
     if (!desc) return;
     const prefix =
-      modelMode === "code"
-        ? "Generate a stylized multi-part Blender model (pivot at Y=0, exported .glb/.mesh + AssetIds): "
-        : "Run asset_forge_autoproduce to build a hero 3D prop/character with turntable parity: ";
+      modelMode === "tripo"
+        ? "Drive Tripo Agentic Canvas (adapter_invoke tripo-agentic-canvas-cli / POST /api/tripo/canvas / asset_forge_autoproduce builder=\"tripo_canvas\" -> Roblox .mesh v2.00 + parity): "
+        : "Generate a free Roblox-stylized 3D model using Blender MCP + Blender modeling skills (1u = 1 stud, Y=0 ground pivot, -Z forward, satin stylized PBR roughness 0.62-0.85, exported .glb/.mesh + AssetIds; consult canonical R6 3D meshes & character reference images in assets/r6_reference/ for character wearables or sizing): ";
     onAskSwarm(`${prefix}${desc}`);
     setModelPrompt("");
   };
@@ -192,7 +192,7 @@ export function AssetCreateStudio({
           <div>
             <h3 className="font-heading text-ui font-medium text-ink">Create Studio</h3>
             <p className="text-xs text-ink-2">
-              Free local generators for Luau VFX, 4×4 flipbooks, glossy HUD badges, and 3D pipelines.
+              Tripo Agentic Canvas, Free Roblox-stylized Blender MCP, Luau VFX, flipbooks, and glossy icons.
             </p>
           </div>
           <SegmentedControl aria-label="Create category" size="sm" className="w-fit flex-none">
@@ -383,39 +383,45 @@ export function AssetCreateStudio({
       )}
 
       {kind === "models" && (
-        <form onSubmit={handleModelSubmit} className="flex flex-col gap-2.5 rounded-card border border-hairline bg-surface p-3">
+        <form onSubmit={handleModelSubmit} className="flex flex-col gap-2.5 rounded-card border border-hairline bg-surface p-3" data-model-studio>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-medium text-ink-2">3D pipeline</span>
-            <SegmentedControl aria-label="3D model pipeline" size="sm" className="w-fit flex-none">
+            <span className="text-xs font-medium text-ink-2">3D generation</span>
+            <SegmentedControl aria-label="3D generation lane" size="sm" className="w-fit flex-none">
               <SegmentedControlItem
-                data-checked={modelMode === "code" ? "" : undefined}
-                aria-pressed={modelMode === "code"}
-                onClick={() => setModelMode("code")}
+                data-checked={modelMode === "tripo" ? "" : undefined}
+                aria-pressed={modelMode === "tripo"}
+                onClick={() => setModelMode("tripo")}
                 className="text-xs max-md:!h-11"
               >
-                Code (Blender)
+                Tripo Agentic Canvas
               </SegmentedControlItem>
               <SegmentedControlItem
-                data-checked={modelMode === "ai" ? "" : undefined}
-                aria-pressed={modelMode === "ai"}
-                onClick={() => setModelMode("ai")}
+                data-checked={modelMode === "blender" ? "" : undefined}
+                aria-pressed={modelMode === "blender"}
+                onClick={() => setModelMode("blender")}
                 className="text-xs max-md:!h-11"
               >
-                AI Forge
+                Blender MCP (Free)
               </SegmentedControlItem>
             </SegmentedControl>
           </div>
+          <p className="text-xs text-ink-2">
+            {modelMode === "tripo"
+              ? "Drives your Tripo Agentic Canvas project workflow via CLI/API tools & shared headless Camoufox (or Tripo OpenAPI v3 in Settings) -> Roblox .mesh v2.00 + PBR."
+              : "Free Roblox-stylized Blender MCP & modeling skills (1u = 1 stud, satin PBR) paired with canonical R6 3D meshes & character reference images."}
+          </p>
           <Input
+            name="model_prompt"
             value={modelPrompt}
             onChange={(e) => setModelPrompt(e.target.value)}
             aria-label="Describe the 3D model"
-            placeholder="e.g. Retro arcade machine with glowing screen, joystick, and two red buttons"
+            placeholder="e.g. Stylized cyber samurai helmet or R6 anime katana cloak"
             className="h-9 text-sm"
           />
           <div className="flex justify-end">
             <Button type="submit" variant="default" size="sm" disabled={!modelPrompt.trim()} className="gap-1.5 max-md:min-h-11">
               <Box className="size-3.5" strokeWidth={1.5} aria-hidden />
-              <span>Send to swarm</span>
+              <span>Send to agent</span>
             </Button>
           </div>
         </form>

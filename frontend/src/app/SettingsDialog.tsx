@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { Check, Cpu, Droplets, Globe, History, Image as ImageIcon, KeyRound, Laptop, Layers, Moon, Plug, RefreshCw, Rocket, Server, SlidersHorizontal, Sun, X } from "lucide-react";
+import { Box, Check, Cpu, Droplets, ExternalLink, Globe, History, Image as ImageIcon, KeyRound, Laptop, Layers, Moon, Plug, RefreshCw, Rocket, Server, ShieldCheck, SlidersHorizontal, Sun, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
@@ -15,6 +15,7 @@ import {
   MorphingDialogTrigger,
 } from "@/components/ui/morphing-dialog";
 import { open as dialogSpring } from "@/motion";
+import { StudioContextAndRecoveryPanel } from "./AdaptersPanel";
 import { post, read, type AntigravityIssue, type AntigravityModel, type ConfigSnap, type WorkspaceMode } from "./data";
 import { OpenCloudSettings } from "./ship/OpenCloudSettings";
 
@@ -35,6 +36,7 @@ export function SettingsDialog({
   onOpenWizard,
   canCheckUpdate,
   onCheckUpdate,
+  activeProjectId,
   children,
 }: {
   theme: "light" | "dark";
@@ -59,6 +61,7 @@ export function SettingsDialog({
   onOpenWizard?: () => void;
   canCheckUpdate?: boolean;
   onCheckUpdate?: () => void;
+  activeProjectId?: string | null;
   children?: ReactNode;
 }) {
   const [loading, setLoading] = useState(false);
@@ -84,6 +87,42 @@ export function SettingsDialog({
   const [clearGeminiKey, setClearGeminiKey] = useState(false);
   const [openaiImageKey, setOpenaiImageKey] = useState("");
   const [clearOpenaiImageKey, setClearOpenaiImageKey] = useState(false);
+  const [model3dProvider, setModel3dProvider] = useState<"tripo_studio" | "tripo_api" | "blender_mcp">("tripo_studio");
+  const [tripoModel, setTripoModel] = useState("v3.1-20260211");
+  const [tripoCanvasUrl, setTripoCanvasUrl] = useState("https://studio.tripo3d.ai/canvas");
+  const [tripoApiKey, setTripoApiKey] = useState("");
+  const [clearTripoKey, setClearTripoKey] = useState(false);
+  const [testing3d, setTesting3d] = useState(false);
+  const [tripoTestResult, setTripoTestResult] = useState<{ passed: boolean; detail: string } | null>(null);
+  const [browserStatus, setBrowserStatus] = useState<{
+    camoufox_installed?: boolean;
+    profile_dir?: string;
+    profile_initialized?: boolean;
+    login_window_open?: boolean;
+    login_window_url?: string | null;
+  } | null>(null);
+  const [browserBusy, setBrowserBusy] = useState(false);
+  const [browserNotice, setBrowserNotice] = useState<string>("");
+
+  const tripoModelSelectId = useId();
+  const tripoCanvasUrlInputId = useId();
+  const tripoKeyInputId = useId();
+  const tripoKeyHelpId = useId();
+
+  const loadBrowserStatus = useCallback(async () => {
+    try {
+      const b = await read<{
+        camoufox_installed?: boolean;
+        profile_dir?: string;
+        profile_initialized?: boolean;
+        login_window_open?: boolean;
+        login_window_url?: string | null;
+      }>("/api/browser/status");
+      setBrowserStatus(b);
+    } catch {
+      /* optional on standalone web_engine */
+    }
+  }, []);
 
   const loadConfig = useCallback(async () => {
     setLoading(true);
@@ -121,12 +160,29 @@ export function SettingsDialog({
       setClearGeminiKey(false);
       setOpenaiImageKey("");
       setClearOpenaiImageKey(false);
+      if (
+        data.model3d_provider === "tripo_studio" ||
+        data.model3d_provider === "tripo_api" ||
+        data.model3d_provider === "blender_mcp"
+      ) {
+        setModel3dProvider(data.model3d_provider);
+      } else {
+        setModel3dProvider("tripo_studio");
+      }
+      setTripoModel(data.tripo_model || "v3.1-20260211");
+      setTripoCanvasUrl(data.tripo_canvas_url || "https://studio.tripo3d.ai/canvas");
+      setTripoApiKey("");
+      setClearTripoKey(false);
+      setTripoTestResult(null);
+      if (!data.web_engine) {
+        void loadBrowserStatus();
+      }
     } catch (e) {
       setLoadErr(e instanceof Error ? e.message : "Could not load runtime settings.");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [loadBrowserStatus]);
 
   useEffect(() => {
     if (open) void loadConfig();
@@ -155,6 +211,15 @@ export function SettingsDialog({
         clear_gemini_api_key: clearGeminiKey,
         openai_image_api_key: openaiImageKey.trim() || undefined,
         clear_openai_image_api_key: clearOpenaiImageKey,
+        ...(cfg?.web_engine
+          ? {}
+          : {
+              model3d_provider: model3dProvider,
+              tripo_model: tripoModel,
+              tripo_canvas_url: tripoCanvasUrl.trim(),
+              tripo_api_key: tripoApiKey.trim() || undefined,
+              clear_tripo_api_key: clearTripoKey,
+            }),
       };
       const defaultAgy = cfg?.antigravity_default_model || "gemini-4-hydrogen-high";
       const payload: Record<string, unknown> = cfg?.web_engine
@@ -192,6 +257,8 @@ export function SettingsDialog({
       setClearGeminiKey(false);
       setOpenaiImageKey("");
       setClearOpenaiImageKey(false);
+      setTripoApiKey("");
+      setClearTripoKey(false);
       onApplied({
         studioConnected: res.studio_connected,
         modelConfigured: res.model_configured,
@@ -205,6 +272,60 @@ export function SettingsDialog({
       setLoadErr("Could not reach the settings endpoint.");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const test3dConnection = async () => {
+    setTesting3d(true);
+    setTripoTestResult(null);
+    try {
+      const res = await post<{ ok?: boolean; passed?: boolean; detail?: string }>("/api/tripo/test", {
+        provider: model3dProvider,
+        model: tripoModel,
+        ...(tripoApiKey.trim() ? { api_key: tripoApiKey.trim() } : {}),
+      });
+      const passed = Boolean(res.passed);
+      setTripoTestResult({
+        passed,
+        detail: res.detail || (passed ? "3D provider verified." : "Not connected yet."),
+      });
+    } catch {
+      setTripoTestResult({ passed: false, detail: "Could not reach /api/tripo/test." });
+    } finally {
+      setTesting3d(false);
+    }
+  };
+
+  const launchSharedLogin = async (service: string) => {
+    setBrowserBusy(true);
+    setBrowserNotice("");
+    try {
+      const res = await post<{ ok?: boolean; message?: string; error?: string }>("/api/browser/login", {
+        service,
+      });
+      if (res.ok === false) {
+        setBrowserNotice(res.error || "Could not launch Camoufox login window.");
+      } else {
+        setBrowserNotice(res.message || "Opened Camoufox sign-in window. Close it once signed in.");
+        await loadBrowserStatus();
+      }
+    } catch {
+      setBrowserNotice("Could not reach /api/browser/login.");
+    } finally {
+      setBrowserBusy(false);
+    }
+  };
+
+  const closeSharedLogin = async () => {
+    setBrowserBusy(true);
+    try {
+      const res = await post<{ message?: string }>("/api/browser/close-login", {});
+      setBrowserNotice(res.message || "Closed login window.");
+      await loadBrowserStatus();
+    } catch {
+      setBrowserNotice("Could not close Camoufox login window.");
+    } finally {
+      setBrowserBusy(false);
     }
   };
 
@@ -684,6 +805,249 @@ export function SettingsDialog({
 
               {/* Roblox Open Cloud: write-only key, always masked */}
               {!cfg?.web_engine && <OpenCloudSettings onChanged={onOpenCloudChanged} />}
+
+              {/* Read-only Project Context Snapshot & Tool Recovery Health */}
+              <StudioContextAndRecoveryPanel projectId={activeProjectId} />
+
+              {/* 3D Model Generation (Tripo Subscription Default + Free Blender MCP) */}
+              {cfg && !cfg.web_engine && (
+                <section aria-label="3D model generation" data-settings-tripo className="flex flex-col gap-3 rounded-card border border-hairline bg-board/50 p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Box className="size-4 text-icon" strokeWidth={1.5} aria-hidden />
+                      <h3 className="text-sm font-medium text-ink">3D Model Generation</h3>
+                    </div>
+                    <Pill className="bg-tag-research-bg px-2 py-0.5 text-xs text-tag-research-fg">
+                      {model3dProvider === "tripo_studio"
+                        ? "Tripo Agentic Canvas"
+                        : model3dProvider === "tripo_api"
+                          ? cfg.has_tripo_api_key
+                            ? "Tripo OpenAPI v3 · Key saved"
+                            : "Tripo OpenAPI v3"
+                          : "Blender MCP · Free"}
+                    </Pill>
+                  </div>
+
+                  <p className="text-xs text-ink-2">
+                    New swarms drive Tripo Agentic Canvas via CLI/API tools &amp; shared headless Camoufox. Local neural Image-to-3D is disabled; free mode uses Blender MCP + Roblox stylization + R6 references.
+                  </p>
+
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    {(
+                      [
+                        { id: "tripo_studio", label: "Tripo Agentic Canvas", sub: "Shared Camoufox (Default)" },
+                        { id: "tripo_api", label: "Tripo OpenAPI v3", sub: "API key (v3.1 / P2)" },
+                        { id: "blender_mcp", label: "Blender MCP (Free)", sub: "Roblox Stylized + R6 Refs" },
+                      ] as const
+                    ).map((opt) => (
+                      <Button
+                        key={opt.id}
+                        type="button"
+                        variant={model3dProvider === opt.id ? "default" : "outline"}
+                        size="sm"
+                        aria-pressed={model3dProvider === opt.id}
+                        onClick={() => setModel3dProvider(opt.id)}
+                        className="h-auto flex-col items-start gap-0.5 whitespace-normal py-2 text-left sm:h-auto max-md:min-h-11"
+                      >
+                        <span className="text-xs font-medium">{opt.label}</span>
+                        <span className={`text-xs ${model3dProvider === opt.id ? "text-blue-fg" : "text-ink-2"}`}>{opt.sub}</span>
+                      </Button>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-col gap-1">
+                    <label htmlFor={tripoCanvasUrlInputId} className="text-xs font-medium text-ink-2">
+                      Tripo Agentic Canvas Project URL
+                    </label>
+                    <Input
+                      id={tripoCanvasUrlInputId}
+                      name="tripo_canvas_url"
+                      type="url"
+                      autoComplete="off"
+                      spellCheck={false}
+                      value={tripoCanvasUrl}
+                      onChange={(e) => setTripoCanvasUrl(e.target.value)}
+                      placeholder="https://studio.tripo3d.ai/canvas/projects/..."
+                      className="font-mono text-xs"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <div className="flex flex-col gap-1">
+                      <label htmlFor={tripoModelSelectId} className="text-xs font-medium text-ink-2">
+                        Tripo Model Series
+                      </label>
+                      <select
+                        id={tripoModelSelectId}
+                        name="tripo_model"
+                        value={tripoModel}
+                        onChange={(e) => setTripoModel(e.target.value)}
+                        className="h-9 rounded-lg border border-[var(--field-border)] bg-surface px-2.5 font-mono text-xs text-ink"
+                      >
+                        <option value="v3.1-20260211">v3.1-20260211 (Flagship H-Series)</option>
+                        <option value="v3.0-20250812">v3.0-20250812 (Standard)</option>
+                        <option value="P2-20260801">P2-20260801 (Quad / Low-Poly)</option>
+                        <option value="P1-20260311">P1-20260311 (Quad Fast)</option>
+                      </select>
+                    </div>
+
+                    <div className="flex flex-col gap-1">
+                      <label htmlFor={tripoKeyInputId} className="text-xs font-medium text-ink-2">
+                        Tripo OpenAPI v3 Key (optional, write-only)
+                      </label>
+                      <Input
+                        id={tripoKeyInputId}
+                        name="tripo_api_key"
+                        type="password"
+                        autoComplete="off"
+                        spellCheck={false}
+                        aria-describedby={tripoKeyHelpId}
+                        value={tripoApiKey}
+                        onChange={(e) => {
+                          setTripoApiKey(e.target.value);
+                          setClearTripoKey(false);
+                        }}
+                        placeholder={
+                          cfg.has_tripo_api_key && !clearTripoKey
+                            ? `Saved (${cfg.tripo_api_key_masked || "configured"})`
+                            : "tsk_… (optional for Tripo OpenAPI v3)"
+                        }
+                        className="font-mono text-xs"
+                      />
+                    </div>
+                  </div>
+                  <p id={tripoKeyHelpId} className="text-xs text-ink-3">
+                    Needed only if selecting Tripo OpenAPI v3 (`openapi.tripo3d.ai/v3`). Tripo Studio web credits work automatically via Shared Browser below.
+                  </p>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      {cfg.has_tripo_api_key && !clearTripoKey && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="xs"
+                          onClick={() => setClearTripoKey(true)}
+                          className="text-ink-2 hover:text-ink max-md:min-h-11"
+                        >
+                          Clear saved Tripo key
+                        </Button>
+                      )}
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={testing3d}
+                      onClick={() => void test3dConnection()}
+                      className="gap-1.5 bg-surface max-md:min-h-11"
+                    >
+                      <Plug className="size-3.5" strokeWidth={1.5} aria-hidden />
+                      {testing3d ? "Testing…" : "Test 3D Connection"}
+                    </Button>
+                  </div>
+
+                  {tripoTestResult && (
+                    <div
+                      role="status"
+                      aria-live="polite"
+                      data-tripo-test-result
+                      className={`rounded-sm border border-hairline px-3 py-2 text-xs ${
+                        tripoTestResult.passed
+                          ? "bg-tag-mint-bg text-tag-mint-fg"
+                          : "bg-pill-warn-bg text-pill-warn-fg"
+                      }`}
+                    >
+                      {tripoTestResult.detail}
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {/* Embedded Shared Headless Camoufox Browser (Login Once Across All Sessions) */}
+              {cfg && !cfg.web_engine && (
+                <section aria-label="Shared Camoufox browser" data-settings-camoufox className="flex flex-col gap-3 rounded-card border border-hairline bg-board/50 p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <ShieldCheck className="size-4 text-icon" strokeWidth={1.5} aria-hidden />
+                      <h3 className="text-sm font-medium text-ink">Shared Browser (Camoufox · Login Once)</h3>
+                    </div>
+                    <Pill className={browserStatus?.login_window_open ? "bg-pill-warn-bg px-2 py-0.5 text-xs text-pill-warn-fg" : browserStatus?.camoufox_installed || cfg.camoufox_available ? "bg-tag-mint-bg px-2 py-0.5 text-xs text-tag-mint-fg" : "bg-surface px-2 py-0.5 text-xs text-ink-2"}>
+                      {browserStatus?.login_window_open
+                        ? "Login window open"
+                        : browserStatus?.camoufox_installed || cfg.camoufox_available
+                          ? browserStatus?.profile_initialized
+                            ? "Headless · Profile ready"
+                            : "Headless · Not signed in"
+                          : "Camoufox missing"}
+                    </Pill>
+                  </div>
+
+                  <p className="text-xs text-ink-2">
+                    Embedded headless Camoufox profile shared across all Open-Ro sessions. Sign in once here to Tripo Studio, ChatGPT, or Creator Hub, close the sign-in window, and Open-Ro runs headlessly from then on.
+                  </p>
+
+                  {(browserStatus?.profile_dir || cfg.camoufox_profile_dir) && (
+                    <code className="truncate rounded-sm border border-hairline bg-surface px-2 py-1 font-mono text-xs text-ink-3">
+                      {browserStatus?.profile_dir || cfg.camoufox_profile_dir}
+                    </code>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={browserBusy || Boolean(browserStatus?.login_window_open)}
+                      onClick={() => void launchSharedLogin("tripo")}
+                      className="gap-1.5 bg-surface max-md:min-h-11"
+                    >
+                      <ExternalLink className="size-3.5" strokeWidth={1.5} aria-hidden />
+                      Sign in: Tripo Canvas
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={browserBusy || Boolean(browserStatus?.login_window_open)}
+                      onClick={() => void launchSharedLogin("chatgpt")}
+                      className="gap-1.5 bg-surface max-md:min-h-11"
+                    >
+                      <ExternalLink className="size-3.5" strokeWidth={1.5} aria-hidden />
+                      ChatGPT
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={browserBusy || Boolean(browserStatus?.login_window_open)}
+                      onClick={() => void launchSharedLogin("roblox")}
+                      className="gap-1.5 bg-surface max-md:min-h-11"
+                    >
+                      <ExternalLink className="size-3.5" strokeWidth={1.5} aria-hidden />
+                      Creator Hub
+                    </Button>
+                    {browserStatus?.login_window_open && (
+                      <Button
+                        type="button"
+                        variant="default"
+                        size="sm"
+                        disabled={browserBusy}
+                        onClick={() => void closeSharedLogin()}
+                        className="max-md:min-h-11"
+                      >
+                        Close Login Window
+                      </Button>
+                    )}
+                  </div>
+
+                  {browserNotice && (
+                    <p role="status" aria-live="polite" className="text-xs text-ink-2">
+                      {browserNotice}
+                    </p>
+                  )}
+                </section>
+              )}
 
               {/* Game Asset & Texture Image Generation (Gemini Nano Banana / OpenAI Images) */}
               {cfg && (

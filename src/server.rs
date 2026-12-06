@@ -285,6 +285,12 @@ impl Shared {
         let ideas = load_ideas(&data_dir, &mut recovered);
         let mut cfg = RuntimeConfig::load(&data_dir);
         migrate_config_secrets(&data_dir, &mut cfg);
+        crate::camoufox_browser::set_tripo_canvas_url(cfg.tripo_canvas_url.clone());
+        crate::tripo::register_secrets_dir(
+            crate::secrets::SecretStore::for_data_dir(&data_dir)
+                .dir()
+                .to_path_buf(),
+        );
         let mut snap_store = SnapshotStore::open(&data_dir);
         recovered.append(&mut snap_store.recovered);
         let mut proposal_store = ProposalStore::open(&data_dir);
@@ -1082,12 +1088,19 @@ fn requires_loopback_host(method: &str, clean_path: &str) -> bool {
         || clean_path.starts_with("/api/opencloud/")
         || clean_path == "/api/creator-hub"
         || clean_path.starts_with("/api/creator-hub/")
+        || clean_path == "/api/tripo"
+        || clean_path.starts_with("/api/tripo/")
+        || clean_path == "/api/browser"
+        || clean_path.starts_with("/api/browser/")
         || clean_path == "/api/studio/mcp"
         || clean_path.starts_with("/api/studio/mcp/")
         || clean_path == "/api/studio/cua"
         || clean_path.starts_with("/api/studio/cua/")
         || clean_path == "/api/projects"
         || clean_path.starts_with("/api/projects/")
+        || clean_path == "/api/playbooks"
+        || clean_path.starts_with("/api/playbooks/")
+        || clean_path == "/api/mcp"
         || clean_path.starts_with("/api/swarm/default/")
         || clean_path == "/api/art"
         || clean_path.starts_with("/api/art/")
@@ -1127,7 +1140,8 @@ fn requires_loopback_host(method: &str, clean_path: &str) -> bool {
                 || clean_path == "/api/studio/monetization-audit"
                 || (clean_path.starts_with("/api/snapshots/") && clean_path.ends_with("/restore-hooks"))
                 || clean_path == "/api/studio/capture"
-                || clean_path == "/api/studio/launch-and-continue"))
+                || clean_path == "/api/studio/launch-and-continue"
+                || clean_path == "/api/studio/r6-character"))
 }
 
 /// Why a request is refused before it reaches a handler, as (status,
@@ -2640,6 +2654,19 @@ fn handle(
 
     // Free CC0-1.0 SFX Pack Library & Local Neural Audio Runner routes (v1.33.0, Gap #88).
     if try_route_audio_library(&mut stream, shared, &req, path, query) {
+        break 'req_done;
+    }
+
+    // Modular Image-to-3D PBR R6 Character Kit routes + Tripo / Shared Camoufox routes.
+    if try_route_r6_craft(&mut stream, shared, &req, path) {
+        break 'req_done;
+    }
+    if try_route_tripo_and_browser(&mut stream, shared, &req, path, query) {
+        break 'req_done;
+    }
+
+    // Read-only Project Context, Tool Recovery, Studio Playbooks, and MCP Resource Server routes.
+    if try_route_context_recovery_playbooks_mcp(&mut stream, shared, &req, path, query) {
         break 'req_done;
     }
 
@@ -5936,6 +5963,7 @@ fn config_snapshot(shared: &Shared) -> Value {
     let opencloud_key = store
         .as_ref()
         .and_then(|s| s.get(crate::secrets::OPENCLOUD_KEY));
+    let tripo_key = crate::tripo::resolve_tripo_api_key(store.as_ref());
     let opencloud_creator = store
         .as_ref()
         .map(crate::opencloud::creator_json)
@@ -5966,6 +5994,14 @@ fn config_snapshot(shared: &Shared) -> Value {
         "rbxlx_path": rbxlx_path,
         "detected_gateways": gateways,
         "image_provider": cfg.image_provider.unwrap_or_else(|| "chatgpt".to_string()),
+        "model3d_provider": cfg.model3d_provider.unwrap_or_else(|| crate::tripo::DEFAULT_MODEL3D_PROVIDER.to_string()),
+        "tripo_model": cfg.tripo_model.unwrap_or_else(|| crate::tripo::DEFAULT_TRIPO_MODEL.to_string()),
+        "tripo_canvas_url": crate::camoufox_browser::active_tripo_canvas_url(),
+        "has_tripo_api_key": tripo_key.is_some(),
+        "tripo_api_key_masked": tripo_key.as_deref().map(crate::secrets::mask),
+        "camoufox_available": crate::camoufox_browser::camoufox_python_bin().is_some(),
+        "camoufox_profile_dir": crate::camoufox_browser::default_profile_dir().to_string_lossy().to_string(),
+        "blender_mcp_available": crate::tool_adapters::resolve_cli_binary("blender-mcp").is_some(),
         "has_gemini_api_key": gemini_key.is_some(),
         "gemini_api_key_masked": gemini_key.as_deref().map(crate::secrets::mask),
         "has_openai_image_api_key": openai_img_key.is_some(),
@@ -6006,6 +6042,11 @@ const VALID_CONFIG_KEYS: &[&str] = &[
     "openai_image_api_key",
     "clear_openai_image_api_key",
     "image_provider",
+    "model3d_provider",
+    "tripo_model",
+    "tripo_canvas_url",
+    "tripo_api_key",
+    "clear_tripo_api_key",
     "auto_install_plugin",
     "opencloud_api_key",
     "clear_opencloud_api_key",
@@ -6213,6 +6254,48 @@ fn apply_config(shared: &Shared, body: &Value) -> Result<Value, String> {
             other => return Err(format!("invalid image_provider '{other}' (expected chatgpt, auto, gemini, or openai)")),
         }
     }
+    if let Some(m3d) = body.get("model3d_provider").and_then(|v| v.as_str()) {
+        if crate::tripo::is_valid_provider(m3d) {
+            cfg.model3d_provider = Some(m3d.trim().to_string());
+        } else {
+            return Err(format!(
+                "invalid model3d_provider '{m3d}' (expected tripo_studio, tripo_api, or blender_mcp)"
+            ));
+        }
+    }
+    if let Some(tm) = body.get("tripo_model").and_then(|v| v.as_str()) {
+        let norm = crate::tripo::normalize_model(tm);
+        cfg.tripo_model = Some(norm);
+    }
+    if let Some(cu) = body.get("tripo_canvas_url").and_then(|v| v.as_str()) {
+        let trimmed = cu.trim();
+        if trimmed.is_empty() {
+            cfg.tripo_canvas_url = None;
+            crate::camoufox_browser::set_tripo_canvas_url(None);
+        } else {
+            let valid = crate::camoufox_browser::validate_tripo_canvas_url(trimmed)?;
+            cfg.tripo_canvas_url = Some(valid.clone());
+            crate::camoufox_browser::set_tripo_canvas_url(Some(valid));
+        }
+    }
+    if body
+        .get("clear_tripo_api_key")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+    {
+        if let Some(s) = &secret_store {
+            s.clear(crate::secrets::TRIPO_KEY)?;
+        }
+    } else if let Some(k) = body.get("tripo_api_key").and_then(|v| v.as_str()) {
+        let t = k.trim();
+        if !t.is_empty() {
+            let Some(s) = &secret_store else {
+                return Err("saving Tripo API keys requires a persistent data directory".to_string());
+            };
+            s.set(crate::secrets::TRIPO_KEY, t)?;
+            crate::tripo::register_secrets_dir(s.dir().to_path_buf());
+        }
+    }
 
     if let Some(auto_plugin) = body.get("auto_install_plugin").and_then(|v| v.as_bool()) {
         crate::studio_plugin::set_auto_install_pref(shared.data_dir.as_deref(), auto_plugin)?;
@@ -6405,6 +6488,7 @@ fn status_line_for_code(code: u16) -> &'static str {
         404 => "404 Not Found",
         405 => "405 Method Not Allowed",
         409 => "409 Conflict",
+        422 => "422 Unprocessable Entity",
         423 => "423 Locked",
         429 => "429 Too Many Requests",
         502 => "502 Bad Gateway",
@@ -6412,6 +6496,393 @@ fn status_line_for_code(code: u16) -> &'static str {
         504 => "504 Gateway Timeout",
         _ => "500 Internal Server Error",
     }
+}
+
+fn collect_known_secrets(shared: &Shared) -> Vec<String> {
+    let data_dir = shared.data_dir.as_deref().unwrap_or(&shared.assets_root);
+    let store = crate::secrets::SecretStore::for_data_dir(data_dir);
+    let mut out = Vec::new();
+    for key in [
+        crate::secrets::OPENCLOUD_KEY,
+        crate::secrets::GEMINI_KEY,
+        crate::secrets::OPENAI_IMAGE_KEY,
+    ] {
+        if let Some(v) = store.get(key) {
+            out.push(v);
+        }
+    }
+    if let Ok(cfg) = shared.config.lock() {
+        for opt in [&cfg.api_key, &cfg.gemini_api_key, &cfg.openai_image_api_key] {
+            if let Some(v) = opt.as_ref().map(|s| s.trim()).filter(|s| s.len() >= 6) {
+                out.push(v.to_string());
+            }
+        }
+    }
+    out
+}
+
+fn resolve_playbook_project(
+    shared: &Shared,
+    explicit_id: Option<&str>,
+) -> Result<(Option<String>, Option<PathBuf>), (&'static str, String)> {
+    if let Some(id) = explicit_id.map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(dir) = resolve_project_dir(shared, id) {
+            return Ok((Some(id.to_string()), Some(dir)));
+        }
+        return Err(("404 Not Found", format!("unknown project '{id}'")));
+    }
+    let active_id = shared.projects.lock().unwrap().active.clone();
+    let active_dir = active_id
+        .as_deref()
+        .and_then(|id| resolve_project_dir(shared, id))
+        .or_else(|| shared.active_project_dir());
+    Ok((active_id, active_dir))
+}
+
+fn try_route_context_recovery_playbooks_mcp(
+    stream: &mut TcpStream,
+    shared: &Shared,
+    req: &Request,
+    path: &str,
+    query: &str,
+) -> bool {
+    let is_playbooks = path.starts_with("/api/playbooks/");
+    let is_mcp = path == "/api/mcp";
+    let proj_tail = path.strip_prefix("/api/projects/");
+    let is_proj_ctx_or_rec = proj_tail.is_some_and(|rest| {
+        rest.ends_with("/context")
+            || rest.ends_with("/context/refresh")
+            || rest.ends_with("/recovery")
+            || rest.ends_with("/recovery/check")
+            || rest.ends_with("/goals")
+            || rest.contains("/goals/")
+            || rest.ends_with("/triage")
+            || rest.ends_with("/decisions")
+    });
+    if !is_playbooks && !is_mcp && !is_proj_ctx_or_rec {
+        return false;
+    }
+    if !host_allowed(&req.host, &[]) {
+        respond_err(
+            stream,
+            "403 Forbidden",
+            "This endpoint is only available from this machine (loopback).",
+        );
+        return true;
+    }
+
+    let body: Value = if req.body.is_empty() {
+        json!({})
+    } else {
+        match serde_json::from_slice::<Value>(&req.body) {
+            Ok(v) if v.is_object() => v,
+            _ => {
+                respond_err(stream, "400 Bad Request", "invalid JSON body");
+                return true;
+            }
+        }
+    };
+
+    let data_dir = shared.data_dir.as_deref().unwrap_or(&shared.assets_root);
+
+    if is_mcp {
+        if req.method != "POST" {
+            respond_err(stream, "405 Method Not Allowed", "POST required for /api/mcp");
+            return true;
+        }
+        let projects: Vec<(String, PathBuf)> = shared
+            .projects
+            .lock()
+            .unwrap()
+            .list()
+            .into_iter()
+            .map(|p| (p.id, p.dir))
+            .collect();
+        match crate::mcp::handle_context_mcp_request(&projects, &body) {
+            Some(reply) => respond_json(stream, "200 OK", &reply),
+            None => respond_json(stream, "200 OK", &json!({ "ok": true })),
+        }
+        return true;
+    }
+
+    if is_playbooks {
+        match (req.method.as_str(), path) {
+            ("GET", "/api/playbooks/recommended") => {
+                let proj_q = query_param(query, "project_id")
+                    .or_else(|| query_param(query, "project"));
+                let limit = query_param(query, "limit")
+                    .and_then(|s| s.parse::<usize>().ok())
+                    .unwrap_or(8);
+                match resolve_playbook_project(shared, proj_q.as_deref()) {
+                    Ok((pid, pdir)) => {
+                        let out = crate::game_playbooks::recommend_playbooks(
+                            data_dir,
+                            pid.as_deref(),
+                            pdir.as_deref(),
+                            limit,
+                        );
+                        respond_json(stream, "200 OK", &out);
+                    }
+                    Err((status, msg)) => respond_err(stream, status, &msg),
+                }
+            }
+            ("POST", "/api/playbooks/publish") => {
+                let secret_owned = collect_known_secrets(shared);
+                let secret_refs: Vec<&str> = secret_owned.iter().map(String::as_str).collect();
+                match crate::game_playbooks::publish_playbook(data_dir, &body, &secret_refs) {
+                    Ok(pb) => respond_json(stream, "200 OK", &json!({ "ok": true, "playbook": pb })),
+                    Err(e) => respond_err(stream, "400 Bad Request", &e),
+                }
+            }
+            ("POST", "/api/playbooks/adopt") => {
+                let Some(playbook_id) = body
+                    .get("playbook_id")
+                    .or_else(|| body.get("id"))
+                    .and_then(Value::as_str)
+                else {
+                    respond_err(stream, "400 Bad Request", "missing 'playbook_id'");
+                    return true;
+                };
+                let proj_arg = body
+                    .get("project_id")
+                    .or_else(|| body.get("project"))
+                    .and_then(Value::as_str);
+                match resolve_playbook_project(shared, proj_arg) {
+                    Ok((pid, pdir)) => match crate::game_playbooks::adopt_playbook(
+                        data_dir,
+                        pid.as_deref(),
+                        pdir.as_deref(),
+                        playbook_id,
+                    ) {
+                        Ok(out) => respond_json(stream, "200 OK", &out),
+                        Err(e) => respond_err(stream, "400 Bad Request", &e),
+                    },
+                    Err((status, msg)) => respond_err(stream, status, &msg),
+                }
+            }
+            ("POST", "/api/playbooks/graduate") => {
+                match crate::game_playbooks::graduate_playbook(data_dir, &body) {
+                    Ok(pb) => respond_json(stream, "200 OK", &json!({ "ok": true, "playbook": pb })),
+                    Err(e) => respond_err(stream, "400 Bad Request", &e),
+                }
+            }
+            _ => return false,
+        }
+        return true;
+    }
+
+    let rest = proj_tail.unwrap();
+    if let Some(id) = rest.strip_suffix("/context") {
+        if req.method != "GET" {
+            respond_err(stream, "405 Method Not Allowed", "GET required");
+            return true;
+        }
+        let Some(dir) = resolve_project_dir(shared, id) else {
+            respond_err(stream, "404 Not Found", &format!("no project '{id}'"));
+            return true;
+        };
+        let snap = crate::project_context::read_project_context(id, &dir);
+        respond_json(stream, "200 OK", &snap.to_json());
+        return true;
+    }
+
+    if let Some(id) = rest.strip_suffix("/context/refresh") {
+        if req.method != "POST" {
+            respond_err(stream, "405 Method Not Allowed", "POST required");
+            return true;
+        }
+        let Some(dir) = resolve_project_dir(shared, id) else {
+            respond_err(stream, "404 Not Found", &format!("no project '{id}'"));
+            return true;
+        };
+        let snaps = shared.snapshots.lock().unwrap().list(false);
+        let secret_owned = collect_known_secrets(shared);
+        let secret_refs: Vec<&str> = secret_owned.iter().map(String::as_str).collect();
+        match crate::project_context::synthesize_project_context(id, &dir, &snaps, &secret_refs) {
+            Ok(snap) => respond_json(stream, "200 OK", &snap.to_json()),
+            Err(e) => respond_err(stream, "500 Internal Server Error", &e),
+        }
+        return true;
+    }
+
+    if let Some(id) = rest.strip_suffix("/recovery") {
+        if req.method != "GET" {
+            respond_err(stream, "405 Method Not Allowed", "GET required");
+            return true;
+        }
+        let Some(dir) = resolve_project_dir(shared, id) else {
+            respond_err(stream, "404 Not Found", &format!("no project '{id}'"));
+            return true;
+        };
+        let store = crate::secrets::SecretStore::for_data_dir(data_dir);
+        let has_opencloud = store.has(crate::secrets::OPENCLOUD_KEY);
+        let (studio_connected, place_open) = {
+            let st = shared.studio_embed.lock().unwrap().state();
+            (st.mcp_connected, st.place_open)
+        };
+        let blender_detected = crate::library::detect_blender(None).detected;
+        let adapter_issues = Vec::<String>::new();
+        let secret_owned = collect_known_secrets(shared);
+        let secret_refs: Vec<&str> = secret_owned.iter().map(String::as_str).collect();
+        let probe = crate::tool_recovery::RecoveryProbeInput {
+            project_id: id,
+            project_dir: &dir,
+            studio_connected,
+            place_open,
+            has_opencloud_key: has_opencloud,
+            blender_detected,
+            adapter_issues: &adapter_issues,
+            sample_error: None,
+            sample_source: None,
+            secrets: &secret_refs,
+        };
+        respond_json(stream, "200 OK", &crate::tool_recovery::get_recovery_status(&probe));
+        return true;
+    }
+
+    if let Some(id) = rest.strip_suffix("/recovery/check") {
+        if req.method != "POST" {
+            respond_err(stream, "405 Method Not Allowed", "POST required");
+            return true;
+        }
+        let Some(dir) = resolve_project_dir(shared, id) else {
+            respond_err(stream, "404 Not Found", &format!("no project '{id}'"));
+            return true;
+        };
+        let store = crate::secrets::SecretStore::for_data_dir(data_dir);
+        let has_opencloud = store.has(crate::secrets::OPENCLOUD_KEY);
+        let (studio_connected, place_open) = {
+            let st = shared.studio_embed.lock().unwrap().state();
+            (st.mcp_connected, st.place_open)
+        };
+        let blender_detected = crate::library::detect_blender(None).detected;
+        let adapter_issues: Vec<String> = crate::tool_adapters::AdapterRegistry::load(data_dir)
+            .list_json(&store, None)
+            .get("adapters")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter(|a| a.get("enabled").and_then(Value::as_bool) == Some(true))
+                    .filter(|a| {
+                        a.get("missing_secrets")
+                            .and_then(Value::as_array)
+                            .is_some_and(|m| !m.is_empty())
+                    })
+                    .filter_map(|a| a.get("name").and_then(Value::as_str).map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let sample_error = body.get("error").and_then(Value::as_str);
+        let sample_source = body.get("source").and_then(Value::as_str);
+        let secret_owned = collect_known_secrets(shared);
+        let secret_refs: Vec<&str> = secret_owned.iter().map(String::as_str).collect();
+        let probe = crate::tool_recovery::RecoveryProbeInput {
+            project_id: id,
+            project_dir: &dir,
+            studio_connected,
+            place_open,
+            has_opencloud_key: has_opencloud,
+            blender_detected,
+            adapter_issues: &adapter_issues,
+            sample_error,
+            sample_source,
+            secrets: &secret_refs,
+        };
+        match crate::tool_recovery::run_recovery_check(&probe) {
+            Ok(out) => respond_json(stream, "200 OK", &out),
+            Err(e) => respond_err(stream, "500 Internal Server Error", &e),
+        }
+        return true;
+    }
+
+    if let Some(id) = rest.strip_suffix("/goals") {
+        let Some(dir) = resolve_project_dir(shared, id) else {
+            respond_err(stream, "404 Not Found", &format!("no project '{id}'"));
+            return true;
+        };
+        match req.method.as_str() {
+            "GET" => respond_json(stream, "200 OK", &crate::goal_loops::list_goals(id, &dir)),
+            "POST" => match crate::goal_loops::create_goal(&dir, &body) {
+                Ok(goal) => respond_json(stream, "200 OK", &json!({ "ok": true, "goal": goal })),
+                Err(e) => respond_err(stream, "400 Bad Request", &e),
+            },
+            _ => respond_err(stream, "405 Method Not Allowed", "GET or POST required"),
+        }
+        return true;
+    }
+
+    if let Some(idx) = rest.find("/goals/") {
+        let id = &rest[..idx];
+        let tail = &rest[idx + "/goals/".len()..];
+        let mut segs = tail.split('/');
+        let gid = segs.next().unwrap_or("");
+        let action = segs.next().unwrap_or("");
+        if !gid.is_empty() && segs.next().is_none() && matches!(action, "tick" | "stop") {
+            if req.method != "POST" {
+                respond_err(stream, "405 Method Not Allowed", "POST required");
+                return true;
+            }
+            let Some(dir) = resolve_project_dir(shared, id) else {
+                respond_err(stream, "404 Not Found", &format!("no project '{id}'"));
+                return true;
+            };
+            let res = if action == "tick" {
+                crate::goal_loops::tick_goal(&dir, gid, &body)
+            } else {
+                crate::goal_loops::stop_goal(&dir, gid, body.get("reason").and_then(Value::as_str))
+            };
+            match res {
+                Ok(goal) => respond_json(stream, "200 OK", &json!({ "ok": true, "goal": goal })),
+                Err(e) => respond_err(stream, "400 Bad Request", &e),
+            }
+            return true;
+        }
+    }
+
+    if let Some(id) = rest.strip_suffix("/triage") {
+        if req.method != "POST" {
+            respond_err(stream, "405 Method Not Allowed", "POST required");
+            return true;
+        }
+        let Some(dir) = resolve_project_dir(shared, id) else {
+            respond_err(stream, "404 Not Found", &format!("no project '{id}'"));
+            return true;
+        };
+        let Some(task) = body.get("task").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) else {
+            respond_err(stream, "400 Bad Request", "missing non-empty 'task'");
+            return true;
+        };
+        let thresh = body.get("threshold").and_then(Value::as_f64);
+        let result = crate::task_triage::triage_task(Some(&dir), task, thresh);
+        respond_json(stream, "200 OK", &json!({ "ok": true, "project_id": id, "triage": result }));
+        return true;
+    }
+
+    if let Some(id) = rest.strip_suffix("/decisions") {
+        let Some(dir) = resolve_project_dir(shared, id) else {
+            respond_err(stream, "404 Not Found", &format!("no project '{id}'"));
+            return true;
+        };
+        match req.method.as_str() {
+            "GET" => {
+                let decisions = crate::project_context::list_design_precedents(&dir);
+                respond_json(stream, "200 OK", &json!({ "ok": true, "project_id": id, "decisions": decisions }));
+            }
+            "POST" => {
+                let snaps = shared.snapshots.lock().unwrap().list(false);
+                let secret_owned = collect_known_secrets(shared);
+                let secret_refs: Vec<&str> = secret_owned.iter().map(String::as_str).collect();
+                match crate::project_context::record_design_precedent(&dir, &body, &snaps, &secret_refs) {
+                    Ok(decision) => respond_json(stream, "200 OK", &json!({ "ok": true, "decision": decision })),
+                    Err(e) => respond_err(stream, "400 Bad Request", &e),
+                }
+            }
+            _ => respond_err(stream, "405 Method Not Allowed", "GET or POST required"),
+        }
+        return true;
+    }
+
+    false
 }
 
 fn try_route_opencloud_assets(
@@ -9933,6 +10404,219 @@ fn try_route_studio_cua(
     true
 }
 
+fn try_route_r6_craft(stream: &mut TcpStream, shared: &Arc<Shared>, req: &Request, path: &str) -> bool {
+    let root = crate::r6_craft::resolve_repo_root();
+    if req.method == "GET" && path == "/api/studio/r6-kits" {
+        match crate::r6_craft::list_installed_r6_kits(&root) {
+            Ok(val) => respond_json(stream, "200 OK", &val),
+            Err(e) => respond_json(stream, "500 Internal Server Error", &json!({ "ok": false, "error": e })),
+        }
+        return true;
+    }
+    if req.method == "GET" && path.starts_with("/api/studio/r6-kits/") {
+        let rest = path.trim_start_matches("/api/studio/r6-kits/");
+        if let Some((kit_id, file)) = rest.split_once("/preview/") {
+            match crate::r6_craft::resolve_r6_preview_path(&root, kit_id, file) {
+                Ok(resolved) => match std::fs::read(&resolved) {
+                    Ok(bytes) => respond_bytes(stream, "200 OK", "image/png", "public, max-age=60", &bytes),
+                    Err(_) => respond_err(stream, "404 Not Found", "R6 preview not found"),
+                },
+                Err(msg) => respond_err(stream, "404 Not Found", &msg),
+            }
+            return true;
+        }
+        return false;
+    }
+    if req.method == "POST" && path == "/api/studio/r6-character" {
+        let _busy = BusyGuard::new(&shared.busy);
+        let body: Value = serde_json::from_slice(&req.body).unwrap_or_else(|_| json!({}));
+        let kit_id = body
+            .get("kitId")
+            .or_else(|| body.get("preset"))
+            .and_then(Value::as_str)
+            .unwrap_or("shrine_sovereign")
+            .trim();
+        let base_out = shared
+            .data_dir
+            .clone()
+            .unwrap_or_else(|| root.join(".openro-studio-data"))
+            .join("r6_renders")
+            .join(if crate::r6_craft::is_valid_slug(kit_id) { kit_id } else { "invalid" });
+        match crate::r6_craft::craft_r6_character(&root, kit_id, &base_out) {
+            Ok(val) => respond_json(stream, "200 OK", &val),
+            Err(e) => respond_json(stream, "400 Bad Request", &json!({ "ok": false, "error": e })),
+        }
+        return true;
+    }
+    if req.method == "GET" && path == "/api/studio/r6-references" {
+        respond_json(stream, "200 OK", &crate::tripo::r6_reference_context(&root));
+        return true;
+    }
+    false
+}
+
+fn try_route_tripo_and_browser(
+    stream: &mut TcpStream,
+    shared: &Arc<Shared>,
+    req: &Request,
+    path: &str,
+    query: &str,
+) -> bool {
+    let matches_route = matches!(
+        path,
+        "/api/browser/status"
+            | "/api/browser/login"
+            | "/api/browser/close-login"
+            | "/api/tripo/status"
+            | "/api/tripo/test"
+            | "/api/tripo/canvas"
+    );
+    if !matches_route {
+        return false;
+    }
+    if !host_allowed(&req.host, &[]) {
+        respond_err(
+            stream,
+            "403 Forbidden",
+            "Browser and Tripo routes are only available from this machine (loopback).",
+        );
+        return true;
+    }
+    let store = shared
+        .data_dir
+        .as_deref()
+        .map(crate::secrets::SecretStore::for_data_dir);
+    let cfg = shared.config.lock().unwrap().clone();
+    let cfg_provider = cfg
+        .model3d_provider
+        .unwrap_or_else(|| crate::tripo::DEFAULT_MODEL3D_PROVIDER.to_string());
+    let cfg_model = cfg
+        .tripo_model
+        .unwrap_or_else(|| crate::tripo::DEFAULT_TRIPO_MODEL.to_string());
+
+    match (req.method.as_str(), path) {
+        ("GET", "/api/browser/status") => {
+            let check_tripo = query.contains("check_tripo=1") || query.contains("check_tripo=true");
+            respond_json(stream, "200 OK", &crate::camoufox_browser::browser_status(check_tripo));
+        }
+        ("POST", "/api/browser/login") => {
+            let body: Value = serde_json::from_slice(&req.body).unwrap_or_else(|_| json!({}));
+            let target = body
+                .get("url")
+                .or_else(|| body.get("service"))
+                .and_then(Value::as_str)
+                .unwrap_or("tripo");
+            match crate::camoufox_browser::open_login_window(target) {
+                Ok(val) => respond_json(stream, "200 OK", &val),
+                Err(msg) => respond_json(stream, "400 Bad Request", &json!({ "ok": false, "error": msg })),
+            }
+        }
+        ("POST", "/api/browser/close-login") => {
+            match crate::camoufox_browser::close_login_window() {
+                Ok(val) => respond_json(stream, "200 OK", &val),
+                Err(msg) => respond_json(stream, "500 Internal Server Error", &json!({ "ok": false, "error": msg })),
+            }
+        }
+        ("GET", "/api/tripo/status") => {
+            let val = crate::tripo::tripo_status(
+                &cfg_provider,
+                &cfg_model,
+                store.as_ref(),
+                None,
+                false,
+            );
+            respond_json(stream, "200 OK", &val);
+        }
+        ("POST", "/api/tripo/test") => {
+            let body: Value = serde_json::from_slice(&req.body).unwrap_or_else(|_| json!({}));
+            let provider = body
+                .get("provider")
+                .and_then(Value::as_str)
+                .unwrap_or(&cfg_provider);
+            let model = body
+                .get("model")
+                .and_then(Value::as_str)
+                .unwrap_or(&cfg_model);
+            let temp_key = body.get("api_key").and_then(Value::as_str);
+            let val = crate::tripo::tripo_status(
+                provider,
+                model,
+                store.as_ref(),
+                temp_key,
+                true,
+            );
+            respond_json(stream, "200 OK", &val);
+        }
+        ("POST", "/api/tripo/canvas") => {
+            let body: Value = serde_json::from_slice(&req.body).unwrap_or_else(|_| json!({}));
+            let action = body.get("action").and_then(Value::as_str).unwrap_or("run");
+            let prompt = body.get("prompt").and_then(Value::as_str);
+            let preset = body.get("preset").and_then(Value::as_str);
+            let canvas_url = body.get("canvas_url").and_then(Value::as_str);
+            let retopo_tris = body
+                .get("retopo_tris")
+                .and_then(Value::as_u64)
+                .map(|n| n as u32);
+            let timeout_secs = body
+                .get("timeout_secs")
+                .and_then(Value::as_u64)
+                .unwrap_or(300);
+
+            let proj_base = body
+                .get("project_id")
+                .or_else(|| body.get("project"))
+                .and_then(Value::as_str)
+                .and_then(|id| resolve_project_dir(shared, id))
+                .or_else(|| shared.active_project_dir());
+            let storage_base = proj_base
+                .or_else(|| shared.data_dir.clone())
+                .unwrap_or_else(crate::config::scratch_root);
+
+            let mut images = Vec::new();
+            if let Some(arr) = body.get("images").and_then(Value::as_array) {
+                for item in arr {
+                    if let Some(raw) = item.as_str() {
+                        match crate::opencloud::safe_rel(&storage_base, raw) {
+                            Ok(p) => images.push(p),
+                            Err(e) => {
+                                respond_err(stream, "400 Bad Request", &e.msg);
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+            let out_rel = body
+                .get("out_path")
+                .and_then(Value::as_str)
+                .unwrap_or("assets/meshes/tripo_canvas_out.glb");
+            let out_abs = match crate::opencloud::safe_rel(&storage_base, out_rel) {
+                Ok(p) => p,
+                Err(e) => {
+                    respond_err(stream, "400 Bad Request", &e.msg);
+                    return true;
+                }
+            };
+            let _busy = BusyGuard::new(&shared.busy);
+            match crate::camoufox_browser::run_tripo_canvas_action(
+                action,
+                prompt,
+                &images,
+                Some(&out_abs),
+                retopo_tris,
+                preset,
+                canvas_url,
+                timeout_secs,
+            ) {
+                Ok(val) => respond_json(stream, "200 OK", &val),
+                Err(msg) => respond_json(stream, "400 Bad Request", &json!({ "ok": false, "error": msg })),
+            }
+        }
+        _ => respond_err(stream, "405 Method Not Allowed", "unsupported method for this endpoint"),
+    }
+    true
+}
+
 fn respond_library_error(stream: &mut TcpStream, err: crate::library::LibraryError) {
     let status = match err.status {
         400 => "400 Bad Request",
@@ -12430,7 +13114,7 @@ fn ensure_game_spec_and_contract(
                     },
                     {
                         "id": "F3_simulator_world_and_3d_assets",
-                        "title": "SmoothVoxel Terrain, Scene Graph Sightlines, & Focal 3D Landmarks (world_kit_generate + hunyuan3d2_rocm sculpts, <=40/<=65 billboards, 12-16 stud Spawn safe-zone)",
+                        "title": "SmoothVoxel Terrain, Scene Graph Sightlines, & Focal 3D Landmarks (world_kit_generate + Tripo Studio / Free Roblox-Stylized Blender MCP sculpts, <=40/<=65 billboards, 12-16 stud Spawn safe-zone)",
                         "verify_hint": "terrain_sculpt, scene_graph_audit, world-craft-bar, hero-forge-quality, project_scene_get, studio_verify_device (zero lollipop trees, zero flat slabs, >=35 stud sightline)"
                     },
                     {
@@ -12500,7 +13184,7 @@ fn bind_teamwork_run(
         if is_sim {
             vec![
                 json!({ "name": "architect", "role": "architect", "brief": format!("Phase 2 Lead: Study trending simulator curves & record docs/mechanics.json + taste.dna.json, sculpt SmoothVoxel terrain via `terrain_sculpt` (`realm:\"{realm_preset}\"`), and lock `scene/scene_graph.json` via `scene_graph_plan` + `scene_graph_audit` (unobstructed >=35-stud spawn sightline to monumental 40-120+ stud `hero_focal_landmark`, 0 AABB overlaps) so Phase 3 builders can proceed.") }),
-                json!({ "name": "sculptor", "role": "sculptor", "brief": format!("Phase 3 3D Craft: Generate realm landmarks & props via `world_kit_generate` (`theme:\"{realm_preset}\"`) + `asset_forge_autoproduce` (`builder:\"pixal3d_rocm\"`, ChatGPT 3:1 turnaround -> 3D -> Blender polish -> Roblox `.mesh` v2.00 + 1024px `.png` -> unmodified `asset_forge_parity.py`) for ALL focal landmarks, incubators, portals, breakables, weapons & companions, plus dressed R15 `CreateHumanoidModelFromDescription` NPCs (`r15_clothing_generate`, `SpecialMesh.Offset = Vector3.zero`). FORBID primitive cone cliffs, lollipop trees, flat plastic slabs, or bald mannequin NPCs!") }),
+                json!({ "name": "sculptor", "role": "sculptor", "brief": format!("Phase 3 3D Craft: Drive Tripo Agentic Canvas (`adapter_invoke` `tripo-agentic-canvas-cli` / `POST /api/tripo/canvas` / `asset_forge_autoproduce` `builder:\"tripo_canvas\"` or `tripo_api`), falling back to Free Blender MCP (`blender-mcp-oss` + `mesh_generate`) with Roblox stylization & R6 references (`assets/r6_reference/*.mesh` + `r6_base_mannequin_ref.png`) -> Blender polish -> Roblox `.mesh` v2.00 + 1024px `.png` + `world_kit_generate` (`theme:\"{realm_preset}\"`) for ALL focal landmarks, incubators, portals, breakables, weapons & companions, plus dressed R15 `CreateHumanoidModelFromDescription` NPCs (`r15_clothing_generate`, `SpecialMesh.Offset = Vector3.zero`). FORBID primitive cone cliffs, lollipop trees, flat plastic slabs, or bald mannequin NPCs!") }),
                 json!({ "name": "artisan", "role": "artisan", "brief": "Phase 3/4 UI & Modals: Forge clean-room UI slices (`ui_kit_generate` with `skin:\"obsidian\"`, `provider:\"chatgpt-browser-cli\"` first, SVG/rsvg-convert fallback otherwise for `panels_sheet`, `chrome_sheet`, `cartoon_icons_sheet`, `card_borders_sheet`, and `anime_faces_sheet` decals, zero `#FF00FF` chroma leaks) + build obsidian-glass HUD & visual-card multi-page Egg Hatch/Bag/Index/Zones/Rebirth/Store modals (`polished-hud`, `roblox-craft-bar`, `monetization-and-pages`), single canonical `Shared/UiKit.luau` + `ModalManager` (muting Workspace Highlights on open), stud-scaled billboards (`UDim2.fromScale`, `MaxDistance <= 52`), verified at 1920x1080 and 844x390." }),
                 json!({ "name": "lookdev", "role": "lookdev", "brief": format!("Phase 4 Lookdev & Surfaces: Configure sunlit golden-hour/realm Lighting (`ClockTime = 14.5`, azure Atmosphere, Clouds, SunRaysEffect — zero dark void or runtime `MaterialVariant` writes), generate PBR texture maps (`pbr_material_generate` / `SurfaceAppearance` albedo+normal+roughness) and character faces (`anime_face_generate`), and verify zero `WORLD.LOW_PBR_FIDELITY` or `WORLD.FLAT_PLASTIC_SLAB` findings in `{realm_preset}`.") }),
                 json!({ "name": "engineer", "role": "engineer", "brief": "Phase 4 Core Luau: Read `trending-simulator-systems`; implement --!strict `SaveService` (`DataStoreService:UpdateAsync` + session lock + retry + `BindToClose`), `FarmService`, `HatchService` (`1x/3x/8x` + pity + Auto-Delete + Index), `PetService` (Equip-Best + arc formation + Shiny/Fuse + Traits), `ZoneService`, `RebirthService`, `RetentionService` (Daily Login, Quests, Codes, Battlepass), `LeaderboardService` (`OrderedDataStore`), Safe Hub zero lobby damage, 60s guided onboarding, and Rojo tree (`default.project.json`)." }),
@@ -12511,7 +13195,7 @@ fn bind_teamwork_run(
         } else {
             vec![
                 json!({ "name": "architect", "role": "architect", "brief": format!("Phase 2 Lead: Study mechanics & market taste, record docs/mechanics.json + taste.dna.json, sculpt SmoothVoxel terrain via `terrain_sculpt` (`realm:\"{realm_preset}\"`), and lock `scene/scene_graph.json` via `scene_graph_plan` + `scene_graph_audit` (`>= 35`-stud unobstructed sightline to monumental 40-120+ stud `hero_focal_landmark`, 0 AABB overlaps) so Phase 3 builders proceed cleanly.") }),
-                json!({ "name": "sculptor", "role": "sculptor", "brief": format!("Phase 3 3D Craft: Generate realm landmarks, shrines, portals & props via `world_kit_generate` (`theme:\"{realm_preset}\"`) + `asset_forge_autoproduce` (`builder:\"pixal3d_rocm\"`, ChatGPT 3:1 turnaround -> 3D -> Blender polish -> Roblox `.mesh` v2.00 + 1024px `.png` -> unmodified `asset_forge_parity.py`) for ALL focal 3D assets, plus dressed R15 `CreateHumanoidModelFromDescription` heroes/rivals (`r15_clothing_generate`, `SpecialMesh.Offset = Vector3.zero`). FORBID primitive cone cliffs, lollipop trees, flat plastic slabs, or bald mannequin NPCs!") }),
+                json!({ "name": "sculptor", "role": "sculptor", "brief": format!("Phase 3 3D Craft: Drive Tripo Agentic Canvas (`adapter_invoke` `tripo-agentic-canvas-cli` / `POST /api/tripo/canvas` / `asset_forge_autoproduce` `builder:\"tripo_canvas\"` or `tripo_api`), falling back to Free Blender MCP (`blender-mcp-oss` + `mesh_generate`) with Roblox stylization & R6 references (`assets/r6_reference/*.mesh` + `r6_base_mannequin_ref.png`) -> Blender polish -> Roblox `.mesh` v2.00 + 1024px `.png` + `world_kit_generate` (`theme:\"{realm_preset}\"`) for ALL focal 3D assets, plus dressed R15 `CreateHumanoidModelFromDescription` heroes/rivals (`r15_clothing_generate`, `SpecialMesh.Offset = Vector3.zero`). FORBID primitive cone cliffs, lollipop trees, flat plastic slabs, or bald mannequin NPCs!") }),
                 json!({ "name": "artisan", "role": "artisan", "brief": "Phase 3/4 UI & Modals: Forge clean-room obsidian-glass UI slices (`ui_kit_generate` with `skin:\"obsidian\"`, `provider:\"chatgpt-browser-cli\"` first, SVG/rsvg-convert fallback otherwise for `panels_sheet`, `chrome_sheet`, `cartoon_icons_sheet`, `card_borders_sheet`, and `anime_faces_sheet` decals, zero `#FF00FF` chroma leaks) + build responsive obsidian-glass HUD & visual-card Collection/Summon/Store/Battlepass modals (`polished-hud`, `roblox-craft-bar`, `monetization-and-pages`), single canonical `Shared/UiKit.luau` + `ModalManager` (muting Workspace Highlights on open), stud-scaled billboards (`UDim2.fromScale`, `MaxDistance <= 52`), verified at 1920x1080 and 844x390." }),
                 json!({ "name": "lookdev", "role": "lookdev", "brief": format!("Phase 4 Lookdev & Lighting: Establish bright sunlit `ClockTime = 14.5` atmosphere/Clouds/SunRays (or explicit night horizon vista), procedural PBR materials (`pbr_material_generate` / `SurfaceAppearance`, zero runtime `MaterialVariant` map writes), character faces (`anime_face_generate`), and live pixel framing in `{realm_preset}`.") }),
                 json!({ "name": "engineer", "role": "engineer", "brief": "Phase 4 Core Luau: Implement --!strict server/client gameplay loops, remotes, combat/collection, progression, DataStoreService:UpdateAsync + BindToClose, Safe Hub zero lobby damage, 60s guided onboarding, WorldPlacement raycast-snap, all ProximityPrompts wired, and Rojo tree (`default.project.json`)." }),

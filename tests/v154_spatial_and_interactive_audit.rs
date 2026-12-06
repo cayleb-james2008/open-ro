@@ -27,7 +27,7 @@ fn temp_project(label: &str) -> PathBuf {
     let n = DIR_SEQ.fetch_add(1, Ordering::Relaxed);
     let base = std::env::var("CARGO_TARGET_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("/home/cayleb/Work/scratch/cargo-target-openro-1530"))
+        .unwrap_or_else(|_| openro_rs::config::scratch_root())
         .join("v154-spatial-interactive");
     let dir = base.join(format!("{label}-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -239,11 +239,12 @@ return {}
 
 #[test]
 fn real_neon_dojo_project_flags_exact_recorded_defects() {
-    let neon_dojo = Path::new("/home/cayleb/openro-data/projects/neon-dojo-shuriken-clash");
+    let neon_dojo = PathBuf::from(std::env::var("HOME").unwrap_or_default())
+        .join("openro-data/projects/neon-dojo-shuriken-clash");
     if !neon_dojo.is_dir() {
         return;
     }
-    let rep = audit_project_dir(neon_dojo).expect("audit neon-dojo-shuriken-clash");
+    let rep = audit_project_dir(&neon_dojo).expect("audit neon-dojo-shuriken-clash");
     assert!(!rep.passed, "Neon Dojo must fail spatial_audit: {:?}", rep.findings);
     for expected in [
         "SPATIAL_OVERHANG",

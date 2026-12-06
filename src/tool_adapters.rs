@@ -1024,9 +1024,9 @@ pub fn default_installed_adapters() -> Vec<ToolAdapter> {
         },
         ToolAdapter {
             id: "camoufox-browser-cli".into(),
-            name: "Shared Browser Reference Search".into(),
+            name: "Embedded Shared Headless Camoufox Browser".into(),
             capability: "reference_search".into(),
-            description: "Dynamic action-shot reference search via shared Camoufox browser (:9230).".into(),
+            description: "Embedded shared persistent Camoufox profile (~/.local/share/openro/camoufox-profile) across all Open-Ro sessions — sign in once via Settings -> Shared Browser, run headlessly.".into(),
             transport: "builtin".into(),
             enabled: true,
             priority: 10,
@@ -1055,10 +1055,75 @@ pub fn default_installed_adapters() -> Vec<ToolAdapter> {
             install_hint: None,
         },
         ToolAdapter {
-            id: "blender-cycles-cli".into(),
-            name: "Blender UV + Cycles AO Mesh Pipeline".into(),
+            id: "tripo-agentic-canvas-cli".into(),
+            name: "Tripo Agentic Canvas (CLI-Anything)".into(),
             capability: "mesh_gen".into(),
-            description: "Local headless Blender smart-UV + Cycles baked mesh generator.".into(),
+            description: "CLI-Anything driver for Tripo Studio Agentic Canvas (https://studio.tripo3d.ai/canvas) over shared headless Camoufox — plans node workflows, runs retopology/PBR/Smart-UV pipelines, and exports GLB.".into(),
+            transport: "cli".into(),
+            enabled: true,
+            priority: 3,
+            preset: true,
+            required_secrets: vec![],
+            cli: Some(CliConfig {
+                command: "tripo-canvas-cli".into(),
+                argv: vec![
+                    "run".into(),
+                    "--out".into(),
+                    "{{out_path}}".into(),
+                    "--prompt".into(),
+                    "{{prompt}}".into(),
+                    "--pbr".into(),
+                ],
+                env_secrets: BTreeMap::new(),
+                cwd: "project".into(),
+                timeout_secs: 300,
+                output_mode: "stdout_json".into(),
+                result_json_path: Some("glb_path".into()),
+                exit_code_map: BTreeMap::new(),
+                health_argv: vec!["--help".into()],
+            }),
+            http: None,
+            hardware_tier: Some("agentic-canvas".into()),
+            model_size: Some("Tripo Agentic Canvas · Default".into()),
+            install_hint: Some("Sign in once via Settings -> Shared Browser -> Sign in: Tripo Canvas".into()),
+        },
+        ToolAdapter {
+            id: "tripo-studio-camoufox".into(),
+            name: "Tripo Agentic Canvas (Built-in Shared Camoufox)".into(),
+            capability: "mesh_gen".into(),
+            description: "Default built-in AI 3D generator driving Tripo Studio Agentic Canvas via Open-Ro's embedded shared headless Camoufox profile -> Blender polish & Roblox .mesh v2.00.".into(),
+            transport: "builtin".into(),
+            enabled: true,
+            priority: 5,
+            preset: true,
+            required_secrets: vec![],
+            cli: None,
+            http: None,
+            hardware_tier: Some("subscription-web".into()),
+            model_size: Some("Tripo Canvas · Default".into()),
+            install_hint: Some("Sign in once via Settings -> Shared Browser -> Sign in: Tripo Canvas".into()),
+        },
+        ToolAdapter {
+            id: "tripo-openapi-v3".into(),
+            name: "Tripo OpenAPI v3 (REST)".into(),
+            capability: "mesh_gen".into(),
+            description: "Headless Tripo OpenAPI v3 (openapi.tripo3d.ai/v3) image/multiview/text-to-3D using v3.1-20260211 / P2-20260801 + Roblox .mesh v2.00 export.".into(),
+            transport: "builtin".into(),
+            enabled: true,
+            priority: 8,
+            preset: true,
+            required_secrets: vec![secrets::TRIPO_KEY.into()],
+            cli: None,
+            http: None,
+            hardware_tier: Some("cloud-api-v3".into()),
+            model_size: Some("Tripo v3.1 / P2".into()),
+            install_hint: Some("Add TRIPO_API_KEY in Settings -> 3D Model Generation".into()),
+        },
+        ToolAdapter {
+            id: "blender-cycles-cli".into(),
+            name: "Blender UV + Cycles AO Mesh Pipeline (Roblox Stylized)".into(),
+            capability: "mesh_gen".into(),
+            description: "Free local headless Blender pipeline with Roblox stylization defaults (1u=1 stud, satin PBR) & canonical R6 3D/image references.".into(),
             transport: "builtin".into(),
             enabled: true,
             priority: 10,
@@ -1290,6 +1355,54 @@ pub fn optional_preset_adapters() -> Vec<ToolAdapter> {
             hardware_tier: Some("cloud-api".into()),
             model_size: None,
             install_hint: None,
+        },
+        ToolAdapter {
+            id: "tripo-openapi-v3-http".into(),
+            name: "Tripo OpenAPI v3 (API-Anything HTTP)".into(),
+            capability: "mesh_gen".into(),
+            description: "API-Anything REST client for Tripo OpenAPI v3 (openapi.tripo3d.ai/v3) with v3.1-20260211 PBR generation and async polling.".into(),
+            transport: "http".into(),
+            enabled: true,
+            priority: 8,
+            preset: true,
+            required_secrets: vec![secrets::TRIPO_KEY.into()],
+            cli: None,
+            http: Some(HttpConfig {
+                method: "POST".into(),
+                url_template: "https://openapi.tripo3d.ai/v3/generation/text-to-model".into(),
+                allow_loopback: false,
+                headers_template: BTreeMap::from([(
+                    "Authorization".into(),
+                    "Bearer {{secret:tripo_api_key}}".into(),
+                )]),
+                body_mode: "json".into(),
+                body_template: Some(json!({
+                    "prompt": "{{prompt}}",
+                    "model": "v3.1-20260211",
+                    "texture": true,
+                    "pbr": true
+                })),
+                timeout_secs: 240,
+                poll_spec: Some(PollSpec {
+                    url_template: "https://openapi.tripo3d.ai/v3/tasks/{{resp:data.task_id}}".into(),
+                    headers_template: None,
+                    status_path: "data.status".into(),
+                    done_values: vec!["success".into()],
+                    fail_values: vec!["failed".into(), "cancelled".into(), "banned".into(), "expired".into()],
+                    result_url_path: Some("data.output.model_url".into()),
+                    result_path: None,
+                    interval_ms: 2000,
+                    max_attempts: 90,
+                }),
+                response_extract: ResponseExtract {
+                    mode: "json".into(),
+                    path: None,
+                },
+                health_url: None,
+            }),
+            hardware_tier: Some("cloud-api-v3".into()),
+            model_size: Some("Tripo v3.1 / P2".into()),
+            install_hint: Some("Save tripo_api_key in Settings -> 3D Model Generation".into()),
         },
         ToolAdapter {
             id: "meshy-http".into(),
@@ -1781,12 +1894,12 @@ pub fn optional_preset_adapters() -> Vec<ToolAdapter> {
         },
         ToolAdapter {
             id: "blender-mcp-oss".into(),
-            name: "Blender MCP (ahujasid/mcp-for-blender)".into(),
+            name: "Blender MCP (Free Roblox Stylized + R6 Refs)".into(),
             capability: "mesh_gen".into(),
-            description: "OSS MIT Blender MCP bridge (ahujasid/mcp-for-blender, 36k+ stars) complementing OpenRO's headless Cycles .mesh/.glb pipeline.".into(),
+            description: "Default free 3D modeling stack (ahujasid/mcp-for-blender) paired with Roblox stylization defaults (chunky silhouettes, 1u=1 stud, satin PBR) & canonical R6 3D/image references.".into(),
             transport: "cli".into(),
             enabled: true,
-            priority: 40,
+            priority: 12,
             preset: true,
             required_secrets: vec![],
             cli: Some(CliConfig {
@@ -1972,12 +2085,15 @@ fn adapter_endpoint_available_in(data_dir_opt: Option<&Path>, a: &ToolAdapter) -
         "builtin" => match a.id.as_str() {
             "chatgpt-browser-cli" => resolve_chatgpt_imagegen_bin().is_some_and(|p| p.is_file()),
             "camoufox-browser-cli" => {
-                std::env::var("OPENRO_REFERENCE_SEARCH_BIN")
-                    .ok()
-                    .filter(|s| !s.trim().is_empty())
-                    .is_some()
+                crate::camoufox_browser::camoufox_python_bin().is_some()
+                    || std::env::var("OPENRO_REFERENCE_SEARCH_BIN")
+                        .ok()
+                        .filter(|s| !s.trim().is_empty())
+                        .is_some()
                     || resolve_shared_browser_python().is_some_and(|p| p.is_file())
             }
+            "tripo-studio-camoufox" => crate::camoufox_browser::camoufox_python_bin().is_some(),
+            "tripo-openapi-v3" => crate::tripo::resolve_tripo_api_key(None).is_some(),
             "blender-cycles-cli" => crate::mesh::blender_status(None)["available"]
                 .as_bool()
                 .unwrap_or(false),
@@ -2293,6 +2409,14 @@ pub fn maybe_invoke_override(
         .map(str::trim)
         .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("auto"));
     let target = reg.find_custom_override(capability, explicit)?;
+    // The seeded Tripo canvas driver only takes a prompt: structured Blender input
+    // stays on the free local pipeline unless the caller names that adapter.
+    if explicit.is_none()
+        && target.id == "tripo-agentic-canvas-cli"
+        && ["parts", "script", "preset", "map_kit"].iter().any(|k| params.get(*k).is_some())
+    {
+        return None;
+    }
     let pinned = explicit.map(|_| target.id.as_str());
     let mut res = match invoke(ctx, Some(capability), pinned, params) {
         Ok(v) => v,
@@ -2676,6 +2800,47 @@ fn invoke_builtin(ctx: &InvokeCtx, adapter: &ToolAdapter, params: &Value) -> Res
             }
             crate::reference_search::search(root, &body)
                 .map_err(|oc| InvokeErr::Fallback(format!("http_{}", oc.status), oc.msg))
+        }
+        "tripo-studio-camoufox" | "tripo-openapi-v3" => {
+            let root = proj.ok_or_else(|| {
+                InvokeErr::Fallback("no_project".into(), "Tripo 3D generation requires an active project".into())
+            })?;
+            let provider = if adapter.id == "tripo-openapi-v3" {
+                "tripo_api"
+            } else {
+                "tripo_studio"
+            };
+            let asset = params
+                .get("asset")
+                .or_else(|| params.get("name"))
+                .and_then(Value::as_str)
+                .unwrap_or("tripo_prop")
+                .to_string();
+            let prompt = params
+                .get("prompt")
+                .or_else(|| params.get("subject"))
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let images: Vec<PathBuf> = params
+                .get("image")
+                .and_then(Value::as_str)
+                .map(|s| vec![root.join(s)])
+                .unwrap_or_default();
+            let out_glb = root.join("art").join("forge").join(&asset).join("tripo_raw.glb");
+            let model = params
+                .get("model")
+                .and_then(Value::as_str)
+                .unwrap_or(crate::tripo::DEFAULT_TRIPO_MODEL);
+            crate::tripo::generate_to_glb(
+                provider,
+                Some(ctx.store),
+                &images,
+                prompt.as_deref(),
+                model,
+                0,
+                &out_glb,
+            )
+            .map_err(|e| InvokeErr::Fallback("tripo_error".into(), e))
         }
         "blender-cycles-cli" => {
             if params.get("parts").is_some() || params.get("script").is_some() {

@@ -11,7 +11,8 @@ static SEQ: AtomicU64 = AtomicU64::new(1);
 
 fn scratch_dir(label: &str) -> PathBuf {
     let n = SEQ.fetch_add(1, Ordering::Relaxed);
-    let dir = PathBuf::from("/home/cayleb/Work/scratch/v151-tests")
+    let dir = openro_rs::config::scratch_root()
+        .join("openro-v151-tests")
         .join(format!("{label}-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();

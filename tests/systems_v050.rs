@@ -911,7 +911,9 @@ fn scale_benchmark_500_plus_instances_and_50_plus_scripts() {
                         "parent": format!("Workspace.Zone{zone:02}"),
                         "properties": {
                             "Anchored": true,
-                            "CanCollide": true,
+                            // The tiles hang in mid-air to spread the scene out; they are
+                            // decor for a scale test, so the spatial audit skips them.
+                            "CanCollide": false,
                             "Position": [(zone as f64) * 32.0, (p as f64) * 2.0, (p as f64) * 14.0],
                             "Size": [10.0, 1.0, 10.0],
                             "Color": colors[(zone + p) % colors.len()],
