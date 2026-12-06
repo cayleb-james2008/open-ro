@@ -22,6 +22,8 @@ fn barebones_game_prompts_trigger_full_studio_and_clarifying_questions() {
     let prompt = "Make a sky island katana arena game where players slash floating crystals and battle each other with dash combos";
     assert_eq!(classify_size(prompt), TaskSize::FullStudio);
     assert!(needs_clarifying_questions(prompt));
+    // A prompt that names a reference game goes straight to the team, with no quiz.
+    assert!(!needs_clarifying_questions("I want to build a game like Throw a Devil Fruit for Anime but with a rock crusher"));
 
     // Scoped code fix must NOT trigger FullStudio or clarifying questions.
     let fix = "fix a typo in src/client/Hud.luau";
