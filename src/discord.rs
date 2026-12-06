@@ -380,10 +380,11 @@ impl Discord {
         self.save(&st)
     }
 
-    /// Find the app and server from the saved token, so the owner pastes nothing else.
+    /// Find the app, the server and whether the Message Content intent is on, from the saved
+    /// token alone, so the owner pastes nothing else.
     /// Picks the server when the bot is in exactly one; otherwise lists them to choose from.
     pub fn detect(&self) -> R<Value> {
-        let app = self.get("/oauth2/applications/@me")?;
+        let app = self.get("/applications/@me")?;
         let application_id = snowflake(text(&app["id"]))?.to_string();
         let guilds: Vec<Value> = list(&self.get("/users/@me/guilds")?).iter()
             .filter(|g| snowflake(text(&g["id"])).is_ok())
@@ -398,7 +399,13 @@ impl Discord {
         }
         st.application_id = application_id;
         self.save(&st)?;
-        Ok(json!({ "application_id": st.application_id, "guild_id": st.guild_id, "guilds": guilds }))
+        // Bit 18 or 19: the Message Content intent is switched on in the Developer Portal.
+        let message_content = app["flags"].as_u64().is_some_and(|f| f & ((1 << 18) | (1 << 19)) != 0);
+        Ok(json!({
+            "application_id": st.application_id, "guild_id": st.guild_id, "guilds": guilds,
+            "message_content": message_content,
+            "intent_url": format!("https://discord.com/developers/applications/{}/bot", st.application_id),
+        }))
     }
 
     /// An unreadable flag counts as paused.
