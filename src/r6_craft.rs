@@ -7,7 +7,6 @@
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 /// Locate Open-Ro's repository root containing `scripts/r6_craft` and `assets/r6_kits`.
 pub fn resolve_repo_root() -> PathBuf {
@@ -26,11 +25,9 @@ pub fn resolve_repo_root() -> PathBuf {
             }
         }
     }
-    let manifest_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    if manifest_root.join("assets").join("r6_kits").is_dir() {
-        return manifest_root;
-    }
-    std::env::current_dir().unwrap_or(manifest_root)
+    // Never the current folder: OpenRO may be started inside a project, and the kit
+    // scripts found here run in Blender and Python outside any sandbox.
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
 /// Strictly validate an alphanumeric/underscore/hyphen identifier (no traversal).
@@ -207,7 +204,7 @@ pub fn craft_r6_character(repo_root: &Path, kit_id: &str, out_dir: &Path) -> Res
     }
 
     fs::create_dir_all(out_dir).map_err(|e| format!("create output dir: {e}"))?;
-    let out = Command::new("blender")
+    let out = crate::spawn::host("blender")
         .args(["--background", "--python-exit-code", "1", "--python"])
         .arg(&char_script)
         .arg("--")
@@ -227,7 +224,7 @@ pub fn craft_r6_character(repo_root: &Path, kit_id: &str, out_dir: &Path) -> Res
 
     let mut audit = json!({});
     if audit_script.is_file() {
-        if let Ok(aout) = Command::new("python3").arg(&audit_script).arg(out_dir).output() {
+        if let Ok(aout) = crate::spawn::host("python3").arg(&audit_script).arg(out_dir).output() {
             let a_stdout = String::from_utf8_lossy(&aout.stdout);
             if !a_stdout.trim().is_empty() {
                 if let Ok(parsed) = extract_trailing_json(&a_stdout) {

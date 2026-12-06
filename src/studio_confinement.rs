@@ -312,7 +312,7 @@ pub fn detach_process_group(cmd: &mut Command) {
 
 /// Start `Xvfb` on `display` and return the child handle (the caller owns it).
 pub fn spawn_xvfb(display: &str, geometry: &str) -> Result<std::process::Child, String> {
-    let mut cmd = Command::new("Xvfb");
+    let mut cmd = crate::spawn::host("Xvfb");
     // Even the display server child inherits no Wayland compositor or owner sink.
     apply_studio_spawn_env(&mut cmd, display);
     detach_process_group(&mut cmd);
@@ -337,7 +337,7 @@ pub fn stop_xvfb(child: &mut std::process::Child) {
 #[cfg(unix)]
 fn private_display_has_wm(display: &str) -> bool {
     let script = "import ctypes, sys\nx11 = ctypes.CDLL('libX11.so.6')\nx11.XOpenDisplay.argtypes = [ctypes.c_char_p]\nx11.XOpenDisplay.restype = ctypes.c_void_p\nx11.XCloseDisplay.argtypes = [ctypes.c_void_p]\nx11.XInternAtom.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]\nx11.XInternAtom.restype = ctypes.c_ulong\nx11.XGetSelectionOwner.argtypes = [ctypes.c_void_p, ctypes.c_ulong]\nx11.XGetSelectionOwner.restype = ctypes.c_ulong\ndpy = x11.XOpenDisplay(sys.argv[1].encode())\nif not dpy:\n    sys.exit(2)\ntry:\n    atom = x11.XInternAtom(dpy, b'WM_S0', 0)\n    owner = x11.XGetSelectionOwner(dpy, atom)\n    sys.exit(0 if owner else 1)\nfinally:\n    x11.XCloseDisplay(dpy)\n";
-    let mut cmd = Command::new("python3");
+    let mut cmd = crate::spawn::host("python3");
     apply_studio_spawn_env(&mut cmd, display);
     cmd.args(["-c", script, display])
         .stdin(Stdio::null())
@@ -377,7 +377,7 @@ pub fn ensure_private_display_wm(display: &str) -> bool {
         let Some(wm_bin) = wm_bin else {
             return false;
         };
-        let mut cmd = Command::new(wm_bin);
+        let mut cmd = crate::spawn::host(wm_bin);
         apply_studio_spawn_env(&mut cmd, display);
         detach_process_group(&mut cmd);
         cmd.args(["--compositor=off", "--sm-client-disable"])

@@ -113,7 +113,10 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 pub fn now_iso() -> String {
-    let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as i64;
+    iso_from_unix(SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as i64)
+}
+
+pub fn iso_from_unix(secs: i64) -> String {
     let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
     // civil-from-days (Howard Hinnant)
     let z = days + 719_468;
@@ -126,6 +129,34 @@ pub fn now_iso() -> String {
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = yoe + era * 400 + i64::from(m <= 2);
     format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", rem / 3600, rem % 3600 / 60, rem % 60)
+}
+
+/// Seconds for a UTC RFC 3339 time (`Z` or `+00:00`); `None` for anything else.
+pub(crate) fn unix_from_iso(text: &str) -> Option<u64> {
+    if !text.is_ascii() || text.len() < 20 {
+        return None;
+    }
+    let (head, tail) = text.split_at(19);
+    let zone = match tail.strip_prefix('.') {
+        Some(fraction) => {
+            let zone = fraction.trim_start_matches(|c: char| c.is_ascii_digit());
+            (zone.len() < fraction.len()).then_some(zone)?
+        }
+        None => tail,
+    };
+    if zone != "Z" && zone != "+00:00" {
+        return None;
+    }
+    let part = |from: usize, to: usize| head.get(from..to)?.parse::<i64>().ok();
+    let (month, day) = (part(5, 7)?, part(8, 10)?);
+    // days-from-civil (Howard Hinnant)
+    let year = part(0, 4)? - i64::from(month <= 2);
+    let (era, yoe) = (year.div_euclid(400), year.rem_euclid(400));
+    let doy = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
+    let secs = days * 86_400 + part(11, 13)? * 3600 + part(14, 16)? * 60 + part(17, 19)?;
+    // Writing it back catches month 13, 30 February and wrong separators.
+    (secs >= 0 && iso_from_unix(secs).get(..19) == Some(head)).then_some(secs as u64)
 }
 
 // ---------------------------------------------------------------- multipart
@@ -188,6 +219,8 @@ pub(crate) struct Client {
     key: String,
     creator: Option<Creator>,
     http: ureq::Agent,
+    /// 429 answers retried before giving up; 0 for callers that must not block.
+    retries: u32,
 }
 
 impl Client {
@@ -204,14 +237,14 @@ impl Client {
             .timeout(Duration::from_secs(120))
             .redirects(0) // never forward the key to another host
             .build();
-        Ok(Client { base, key, creator: read_creator(&ctx.store), http })
+        Ok(Client { base, key, creator: read_creator(&ctx.store), http, retries: 6 })
     }
 
     /// One HTTP exchange. Any HTTP status comes back as `(status, body)`; only a
     /// transport failure is an `Err`. A 429 is retried up to 6 times with backoff (#69).
     pub(crate) fn call(&self, method: &str, path: &str, content_type: Option<&str>, body: Option<&[u8]>) -> R<(u16, Vec<u8>)> {
         let url = format!("{}{}", self.base, path);
-        for attempt in 0..7u32 {
+        for attempt in 0..=self.retries {
             let mut rq = self.http.request(method, &url).set("x-api-key", &self.key);
             if let Some(ct) = content_type {
                 rq = rq.set("Content-Type", ct);
@@ -227,7 +260,7 @@ impl Client {
                     return err(502, self.scrub(&format!("Could not reach Roblox Open Cloud: {t}")));
                 }
             };
-            if status == 429 && attempt < 6 {
+            if status == 429 && attempt < self.retries {
                 let default_wait = 1u64.checked_shl(attempt.min(4)).unwrap_or(10);
                 let wait = resp
                     .header("retry-after")
@@ -247,6 +280,17 @@ impl Client {
 
     pub(crate) fn scrub(&self, s: &str) -> String {
         secrets::scrub(s, &[&self.key])
+    }
+
+    /// One short attempt per call, for background ticks.
+    pub(crate) fn quick(mut self) -> Client {
+        self.retries = 0;
+        self.http = ureq::AgentBuilder::new()
+            .timeout_connect(Duration::from_secs(5))
+            .timeout(Duration::from_secs(15))
+            .redirects(0)
+            .build();
+        self
     }
 
     /// Call and require a 2xx JSON (or empty) answer.
@@ -763,7 +807,7 @@ fn convert_wav_to_ogg(data_dir: &Path, abs: &Path, stem: &str) -> R<PreparedUplo
     let out_path = tmp.0.join(&out_name);
     let ffmpeg = crate::projects::find_tool("ffmpeg", "OPENRO_FFMPEG_BIN")
         .unwrap_or_else(|| PathBuf::from("ffmpeg"));
-    let out = std::process::Command::new(&ffmpeg)
+    let out = crate::spawn::host(&ffmpeg)
         .arg("-nostdin")
         .arg("-y")
         .arg("-v")
@@ -799,7 +843,7 @@ fn convert_obj_to_fbx(data_dir: &Path, abs: &Path, stem: &str) -> R<PreparedUplo
     let sibling_png = abs.with_extension("png");
     let blender = crate::projects::find_tool("blender", "OPENRO_BLENDER_BIN")
         .unwrap_or_else(|| PathBuf::from("blender"));
-    let mut cmd = std::process::Command::new(&blender);
+    let mut cmd = crate::spawn::host(&blender);
     cmd.args(["--background", "--python-expr", BLENDER_OBJ_TO_FBX_PY])
         .env("OPENRO_OBJ_IN", abs)
         .env("OPENRO_FBX_OUT", &out_path)
@@ -986,6 +1030,19 @@ impl Client {
             asset_type: used,
             converted_format: prepared.converted_format,
         })
+    }
+
+    /// Upload a local image for an ad thumbnail: `(image asset id, moderation state)`.
+    pub(crate) fn upload_image(&self, data_dir: &Path, abs: &Path) -> R<(String, String)> {
+        let bytes = std::fs::read(abs).or_else(|e| bad(format!("Cannot read the image: {e}")))?;
+        let name = abs.file_name().and_then(|n| n.to_str()).unwrap_or("ad-thumbnail.png");
+        let up = self.upload_asset(data_dir, name, abs, "Image", &bytes)?;
+        let id = match (up.asset_type.as_str(), up.image_asset_id) {
+            ("Decal", Some(image)) => image,
+            ("Decal", None) => return err(502, "Roblox stored a Decal without a usable image id."),
+            _ => up.asset_id,
+        };
+        Ok((id, up.state))
     }
 
     fn poll_operation(&self, id: &str) -> R<Value> {
@@ -5587,6 +5644,7 @@ fn scrub_error_reply(ctx: &Ctx, reply: Reply) -> Reply {
                 secrets::OPENCLOUD_KEY,
                 secrets::GEMINI_KEY,
                 secrets::OPENAI_IMAGE_KEY,
+                secrets::DISCORD_BOT_KEY,
             ]
             .into_iter()
             .filter_map(|k| ctx.store.get(k))
@@ -5701,7 +5759,7 @@ mod tests {
 
         let assert_stylua_clean = |root: &Path| {
             if let Some(stylua) = crate::projects::find_tool("stylua", "OPENRO_STYLUA") {
-                let out = std::process::Command::new(&stylua)
+                let out = crate::spawn::host(&stylua)
                     .current_dir(root)
                     .args(["--check", "--", "src/shared/AssetIds.luau"])
                     .output()
@@ -5888,7 +5946,7 @@ mod tests {
         assert!(ptxt.contains("[\"prod_gems\"] = 5001"), "got:\n{ptxt}");
         assert!(!ptxt.contains("unsynced"));
         if let Some(stylua) = crate::projects::find_tool("stylua", "OPENRO_STYLUA") {
-            let out = std::process::Command::new(&stylua)
+            let out = crate::spawn::host(&stylua)
                 .current_dir(&base)
                 .args(["--check", "--", "src/shared/ProductIds.luau"])
                 .output()
@@ -6043,5 +6101,24 @@ mod tests {
             assert!(rep.is_ok() && rep.warning_count() == 0, "{place_path}: {:?}", rep.diagnostics);
         }
         let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(test)]
+mod time_tests {
+    use super::{iso_from_unix, unix_from_iso};
+
+    #[test]
+    fn utc_times_round_trip_and_anything_else_is_refused() {
+        for secs in [0i64, 951_782_399, 951_782_400, 1_767_225_600, 4_102_444_799] {
+            assert_eq!(unix_from_iso(&iso_from_unix(secs)), Some(secs as u64), "{secs}");
+        }
+        assert_eq!(unix_from_iso("2026-01-01T00:00:00.123+00:00"), Some(1_767_225_600));
+        for bad in [
+            "", "2026-01-01", "2026-02-30T00:00:00Z", "2026-13-01T00:00:00Z", "2026-01-01T24:00:00Z",
+            "2026-01-01 00:00:00Z", "2026-01-01T00:00:00", "2026-01-01T00:00:00+01:00", "2026-01-01T00:00:00.Z",
+        ] {
+            assert_eq!(unix_from_iso(bad), None, "{bad}");
+        }
     }
 }

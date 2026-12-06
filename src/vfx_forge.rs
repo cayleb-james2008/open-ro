@@ -59,7 +59,7 @@ pub(crate) fn find_python() -> Result<PathBuf, String> {
         }
     }
     for cand in ["python3", "python"] {
-        if let Ok(out) = Command::new(cand).arg("--version").output() {
+        if let Ok(out) = crate::spawn::host(cand).arg("--version").output() {
             if out.status.success() {
                 return Ok(PathBuf::from(cand));
             }
@@ -91,17 +91,19 @@ fn preset_base_material(preset: &str) -> &'static str {
     }
 }
 
-fn write_driver_script(project_root: &Path) -> Result<PathBuf, String> {
-    let dir = project_root.join(".harness");
-    std::fs::create_dir_all(&dir).map_err(|e| format!("create .harness dir: {e}"))?;
-    let path = dir.join("vfx_flipbook_driver.py");
-    let up_to_date = std::fs::read_to_string(&path).ok().as_deref() == Some(VFX_FLIPBOOK_DRIVER_PY);
-    if !up_to_date {
-        std::fs::write(&path, VFX_FLIPBOOK_DRIVER_PY)
-            .map_err(|e| format!("write vfx_flipbook_driver.py: {e}"))?;
-    }
-    Ok(path)
+/// The helper runs from memory (`python -c`), never from a file in the project, and
+/// with the current folder taken off `sys.path`: a `numpy.py` or `PIL/` that an agent
+/// or a script put in the project must not be imported outside the sandbox.
+pub(crate) fn safe_python(py: &Path, source: &str) -> Command {
+    let mut cmd = crate::spawn::host(py);
+    cmd.env("PYTHONSAFEPATH", "1")
+        .arg("-c")
+        .arg(format!("{SAFE_SYS_PATH_PY}{source}"));
+    cmd
 }
+
+/// For Pythons older than 3.11, which ignore `PYTHONSAFEPATH`.
+pub(crate) const SAFE_SYS_PATH_PY: &str = "import sys as _s; _s.path[:] = [p for p in _s.path if p not in ('', '.')]; del _s\n";
 
 pub(crate) fn regenerate_asset_ids(project_root: &Path) -> Option<Value> {
     let res = crate::opencloud::assets_codegen(
@@ -218,15 +220,13 @@ pub fn vfx_flipbook_generate(project_root: &Path, args: &Value) -> Result<Value,
     };
 
     let py = find_python()?;
-    let driver = write_driver_script(project_root)?;
     let out_rel = format!("art/vfx/{name}_flipbook_4x4.png");
     let out_abs = project_root.join(&out_rel);
     if let Some(p) = out_abs.parent() {
         std::fs::create_dir_all(p).map_err(|e| format!("create art/vfx dir: {e}"))?;
     }
 
-    let output = Command::new(&py)
-        .arg(&driver)
+    let output = safe_python(&py, VFX_FLIPBOOK_DRIVER_PY)
         .arg("vfx")
         .arg(&preset)
         .arg(&out_abs)
@@ -346,13 +346,11 @@ pub fn pbr_material_generate(project_root: &Path, args: &Value) -> Result<Value,
         .unwrap_or_else(|| preset_base_material(&preset));
 
     let py = find_python()?;
-    let driver = write_driver_script(project_root)?;
     let out_dir_rel = format!("assets/materials/{name}");
     let out_dir_abs = project_root.join(&out_dir_rel);
     std::fs::create_dir_all(&out_dir_abs).map_err(|e| format!("create material dir: {e}"))?;
 
-    let output = Command::new(&py)
-        .arg(&driver)
+    let output = safe_python(&py, VFX_FLIPBOOK_DRIVER_PY)
         .arg("pbr")
         .arg(&preset)
         .arg(&out_dir_abs)

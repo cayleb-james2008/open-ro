@@ -519,7 +519,7 @@ fn spawn_retrying_busy(cmd: &mut std::process::Command) -> std::io::Result<std::
 /// Runs the downloaded file with `--version` and requires the expected version
 /// in its output, so a wrong or damaged build is never swapped in.
 fn prove_version(staged: &Path, version: &str) -> Result<(), String> {
-    let mut cmd = std::process::Command::new(staged);
+    let mut cmd = crate::spawn::host(staged);
     cmd.arg("--version")
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
@@ -576,13 +576,13 @@ fn cleanup_leftovers(exe: &Path) {
 #[cfg(unix)]
 fn relaunch(exe: &Path, args: &[String]) -> Result<(), String> {
     use std::os::unix::process::CommandExt;
-    let err = std::process::Command::new(exe).args(args).exec();
+    let err = crate::spawn::host(exe).args(args).exec();
     Err(format!("could not start the new build: {err}"))
 }
 
 #[cfg(windows)]
 fn relaunch(exe: &Path, args: &[String]) -> Result<(), String> {
-    std::process::Command::new(exe).args(args).spawn().map_err(|e| format!("could not start the new build: {e}"))?;
+    crate::spawn::host(exe).args(args).spawn().map_err(|e| format!("could not start the new build: {e}"))?;
     std::process::exit(0);
 }
 

@@ -15,7 +15,6 @@
 
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::process::Command;
 use std::sync::Mutex;
 
 /// Name of the silent sink OpenRO creates for agent-driven Studio sessions.
@@ -121,7 +120,7 @@ pub fn audio_tool() -> Option<&'static str> {
 }
 
 fn command_works(bin: &str, args: &[&str]) -> bool {
-    Command::new(bin)
+    crate::spawn::host(bin)
         .args(args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -133,7 +132,7 @@ fn command_works(bin: &str, args: &[&str]) -> bool {
 
 /// Run a command and return its trimmed stdout.
 fn run(bin: &str, args: &[&str]) -> Result<String, String> {
-    let out = Command::new(bin)
+    let out = crate::spawn::host(bin)
         .args(args)
         .stdin(std::process::Stdio::null())
         .output()

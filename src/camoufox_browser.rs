@@ -7,7 +7,7 @@
 
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -124,7 +124,7 @@ pub fn validate_login_url(raw: &str) -> Result<String, String> {
 }
 
 fn python_has_camoufox(py: &Path) -> bool {
-    Command::new(py)
+    crate::spawn::host(py)
         .args([
             "-c",
             "import camoufox.sync_api, playwright; from importlib.metadata import version; v = tuple(int(x) for x in version('playwright').split('.')[:2]); assert v < (1, 65)",
@@ -137,7 +137,7 @@ fn python_has_camoufox(py: &Path) -> bool {
 }
 
 fn python_has_camoufox_any(py: &Path) -> bool {
-    Command::new(py)
+    crate::spawn::host(py)
         .args(["-c", "import camoufox.sync_api"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -227,7 +227,7 @@ fn run_camoufox_command(args: &[String], timeout_secs: u64) -> Result<Value, Str
         "Python Camoufox runtime is unavailable (install `camoufox` for python3 or set OPENRO_CAMOUFOX_PYTHON).".to_string()
     })?;
     let script = write_runtime_script()?;
-    let mut child = Command::new(&py)
+    let mut child = crate::spawn::host(&py)
         .arg(&script)
         .args(args)
         .stdin(Stdio::null())
@@ -342,7 +342,7 @@ pub fn open_login_window(url_or_service: &str) -> Result<Value, String> {
     std::fs::create_dir_all(&profile_dir)
         .map_err(|e| format!("create shared Camoufox profile dir: {e}"))?;
 
-    let mut child = Command::new(&py)
+    let mut child = crate::spawn::host(&py)
         .arg(&script)
         .args([
             "login",

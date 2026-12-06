@@ -12,7 +12,6 @@ use crate::png_io::encode_rgba;
 use crate::terrain::canonical_terrain_biome;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 pub const WORLD_KIT_SCRIPT: &str = include_str!("bin/world_kit.py");
 pub const DEFAULT_REALM_PRESET: &str = "sanctuary";
@@ -258,7 +257,7 @@ pub fn world_kit_generate(project_dir: &Path, args: &Value) -> Result<Value, Str
     std::fs::write(&script_path, WORLD_KIT_SCRIPT)
         .map_err(|e| format!("write world_kit script: {e}"))?;
 
-    let mut cmd = Command::new(&blender);
+    let mut cmd = crate::spawn::host(&blender);
     cmd.arg("--background")
         .arg("--python")
         .arg(&script_path)
@@ -853,7 +852,7 @@ pub fn custom_characters_compile(project_dir: &Path, args: &Value) -> Result<Val
                 std::fs::write(&script_path, CUSTOM_CHARACTER_GLB_COMPILER_PY)
                     .map_err(|e| format!("write character compiler script: {e}"))?;
                 let out_prefix = meshes_dir.join(&slug);
-                let mut cmd = Command::new(&blender);
+                let mut cmd = crate::spawn::host(&blender);
                 cmd.arg("--background")
                     .arg("--python")
                     .arg(&script_path)

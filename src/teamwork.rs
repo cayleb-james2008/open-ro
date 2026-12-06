@@ -1210,6 +1210,9 @@ pub fn normalize_rel_path(project_dir: &Path, raw: &str, for_write: bool) -> Res
     if !canon.starts_with(&root_canon) {
         return Err(format!("path '{raw}' escapes the project folder"));
     }
+    if crate::secrets::is_off_limits(&joined) || (for_write && crate::secrets::touches_off_limits(&joined)) {
+        return Err(format!("'{norm}': {}", crate::secrets::PROTECTED_MSG));
+    }
     Ok(norm)
 }
 
@@ -7357,6 +7360,7 @@ fn tool_project_files(handle: &Arc<RunHandle>, args: &Value) -> Result<Value, St
     let items: Vec<Value> = entries
         .into_iter()
         .filter(|e| !matches!(e.file_name().to_str(), Some(".git" | ".openro")))
+        .filter(|e| !crate::secrets::is_off_limits(&e.path()))
         .map(|e| {
             let p = e.path();
             let rel_disp = p

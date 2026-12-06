@@ -21,7 +21,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
 use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus, Stdio};
+use std::process::{Child, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread::sleep;
@@ -1187,7 +1187,7 @@ fn run_tracked(
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("subprocess");
-    let child = Command::new(program)
+    let child = crate::spawn::host(program)
         .args(args)
         .current_dir(cwd)
         .stdin(Stdio::null())
@@ -5942,7 +5942,7 @@ bpy.ops.export_scene.gltf(filepath=sys.argv[sys.argv.index("--")+1], export_form
 "##,
         )
         .unwrap();
-        let out = Command::new(&blender)
+        let out = crate::spawn::host(&blender)
             .args([
                 "--background",
                 "--factory-startup",
@@ -6233,7 +6233,7 @@ sys.exit(9)
         std::fs::create_dir_all(&dir).unwrap();
 
         let pid_alive = |pid: u32| -> bool {
-            Command::new("kill")
+            crate::spawn::host("kill")
                 .args(["-0", &pid.to_string()])
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
@@ -6282,7 +6282,7 @@ sys.exit(9)
         assert!(!pid_alive(pid2), "cancelled child PID {pid2} must not remain alive");
 
         // 3. TrackedChildGuard Drop cleans up a live child if dropped early.
-        let child = Command::new(&sleep_bin)
+        let child = crate::spawn::host(&sleep_bin)
             .arg("30")
             .stdin(Stdio::null())
             .stdout(Stdio::null())

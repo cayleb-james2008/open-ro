@@ -4331,7 +4331,9 @@ fn run_luau_analyze_bin(
     let mut args: Vec<String> = Vec::new();
     if is_luau_lsp {
         args.push("analyze".to_string());
-        if dir.join("default.project.json").is_file() {
+        if dir.join("default.project.json").is_file()
+            && crate::projects::rojo_inputs_stay_inside(dir, "default.project.json").is_ok()
+        {
             if let Some(rojo_bin) = crate::projects::find_rojo() {
                 let openro_dir = dir.join(".openro");
                 let _ = std::fs::create_dir_all(&openro_dir);

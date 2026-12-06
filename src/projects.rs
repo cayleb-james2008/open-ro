@@ -111,6 +111,13 @@ pub fn safe_join(root: &Path, rel: &str) -> Result<PathBuf, String> {
     if !canon.starts_with(&root_canon) {
         return Err(format!("path '{rel}' must stay inside the project folder"));
     }
+    // The rest of the data folder is off limits from a project that holds it, not to
+    // OpenRO's own stores whose root is the data folder itself (GUI screens, sandbox proofs).
+    let own_store = crate::secrets::data_dirs().contains(&root_canon);
+    let wider = !own_store && crate::secrets::is_off_limits(&joined);
+    if crate::secrets::is_protected(&joined) || wider {
+        return Err(format!("'{rel}': {}", crate::secrets::PROTECTED_MSG));
+    }
     Ok(joined)
 }
 
@@ -232,7 +239,15 @@ pub fn git_init(dir: &Path) -> Result<GitInitResult, String> {
         }
     }
 
-    let (ok, _, _) = run_git(&root, &["add", "-A"])?;
+    // Never stage OpenRO's secrets or Discord state when the data folder sits inside.
+    let excludes: Vec<String> = crate::secrets::protected_dirs()
+        .iter()
+        .filter_map(|d| d.strip_prefix(&root).ok())
+        .map(|rel| format!(":(exclude){}", rel.to_string_lossy().replace('\\', "/")))
+        .collect();
+    let mut add_args = vec!["add", "-A", "--", "."];
+    add_args.extend(excludes.iter().map(String::as_str));
+    let (ok, _, _) = run_git(&root, &add_args)?;
     if !ok {
         return Err("git add failed".to_string());
     }
@@ -291,7 +306,7 @@ pub struct ProjectRef {
     pub dir: PathBuf,
 }
 
-fn is_project_dir(dir: &Path) -> bool {
+pub(crate) fn is_project_dir(dir: &Path) -> bool {
     dir.join(MANIFEST_FILE).is_file() || dir.join(DEFAULT_ROJO_FILE).is_file()
 }
 
@@ -842,6 +857,9 @@ fn props_from(v: Option<&Value>) -> BTreeMap<String, Value> {
 }
 
 fn apply_meta(node: &mut Node, meta_path: &Path) -> Result<(), String> {
+    if is_link(meta_path) {
+        return Ok(());
+    }
     let Ok(text) = std::fs::read_to_string(meta_path) else { return Ok(()) };
     let v: Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", meta_path.display()))?;
     if let Some(c) = v.get("className").and_then(|c| c.as_str()) {
@@ -889,9 +907,19 @@ fn model_json_node(v: &Value, name_hint: Option<&str>, source_file: Option<&str>
     Ok(node)
 }
 
+fn is_link(p: &Path) -> bool {
+    std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink())
+}
+
 fn load_path(path: &Path, skipped: &mut Vec<String>, root: &Path) -> Result<Option<Node>, String> {
     let fname = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     if fname.starts_with('.') {
+        return Ok(None);
+    }
+    // A link can point anywhere on the machine; what is built, synced or published must
+    // come from the project folder itself.
+    if is_link(path) {
+        skipped.push(format!("{}: a link, not followed", rel_display(root, path)));
         return Ok(None);
     }
     if path.is_dir() {
@@ -909,11 +937,19 @@ fn load_path(path: &Path, skipped: &mut Vec<String>, root: &Path) -> Result<Opti
             .filter_map(|e| e.ok())
             .map(|e| e.path())
             .collect();
+        entries.retain(|e| {
+            let link = is_link(e);
+            if link {
+                skipped.push(format!("{}: a link, not followed", rel_display(root, e)));
+            }
+            !link
+        });
         entries.sort();
         // Wally packages contain a nested default.project.json whose tree uses `$path: "src"`.
         // Rojo maps that child folder into the package folder itself; mirror it so require() paths resolve.
         let mut transparent_child: Option<String> = None;
-        if let Ok(txt) = std::fs::read_to_string(path.join("default.project.json")) {
+        let nested = path.join("default.project.json");
+        if let Some(txt) = (!is_link(&nested)).then(|| std::fs::read_to_string(&nested).ok()).flatten() {
             if let Ok(v) = serde_json::from_str::<Value>(&txt) {
                 if let Some(p) = v.get("tree").and_then(|t| t.get("$path")).and_then(Value::as_str) {
                     if !p.is_empty() && !p.contains('/') && !p.contains("..") {
@@ -1894,13 +1930,107 @@ pub fn load_workspace_bundle(dir: &Path, project_id: &str) -> Result<Value, Stri
     }
 }
 
+/// Rojo follows every `$path` (string or `{ "optional": .. }`), nested `*.project.json`
+/// files and links on its own. Before it runs, check that everything it would read is a
+/// plain file or folder inside the project.
+pub(crate) fn rojo_inputs_stay_inside(dir: &Path, rojo_file: &str) -> Result<(), String> {
+    let root = dir.canonicalize().map_err(|e| format!("project folder: {e}"))?;
+    let mut budget = 50_000usize;
+    let mut pending = vec![safe_join(dir, rojo_file)?];
+    let mut seen = std::collections::HashSet::new();
+    while let Some(file) = pending.pop() {
+        if !seen.insert(file.clone()) {
+            continue;
+        }
+        let text = std::fs::read_to_string(&file).map_err(|e| format!("read {}: {e}", rel_display(dir, &file)))?;
+        let v: Value = serde_json::from_str(&text).map_err(|e| format!("{} is not valid JSON: {e}", rel_display(dir, &file)))?;
+        let base = file.parent().unwrap_or(dir).to_path_buf();
+        let mut targets = Vec::new();
+        collect_rojo_paths(v.get("tree").unwrap_or(&Value::Null), &mut targets);
+        for t in targets {
+            let rel_base = base.strip_prefix(dir).unwrap_or(Path::new(""));
+            let rel = normalize_rel(&rel_base.join(&t))
+                .ok_or(format!("{}: $path '{t}' must stay inside the project folder", rel_display(dir, &file)))?;
+            let full = if rel.as_os_str().is_empty() {
+                dir.to_path_buf()
+            } else {
+                safe_join(dir, &rel.to_string_lossy()).map_err(|e| format!("{}: $path '{t}': {e}", rel_display(dir, &file)))?
+            };
+            walk_rojo_input(&root, &full, &mut pending, &mut budget)?;
+        }
+    }
+    Ok(())
+}
+
+fn collect_rojo_paths(v: &Value, out: &mut Vec<String>) {
+    if let Some(o) = v.as_object() {
+        match o.get("$path") {
+            Some(Value::String(p)) => out.push(p.clone()),
+            Some(Value::Object(po)) => {
+                if let Some(p) = po.get("optional").and_then(Value::as_str) {
+                    out.push(p.to_string());
+                }
+            }
+            _ => {}
+        }
+        for (k, c) in o {
+            if !k.starts_with('$') {
+                collect_rojo_paths(c, out);
+            }
+        }
+    }
+}
+
+/// Resolve `.` and `..` without touching the disk; `None` if it climbs above the start.
+fn normalize_rel(p: &Path) -> Option<PathBuf> {
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            Component::Normal(s) => out.push(s),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !out.pop() {
+                    return None;
+                }
+            }
+            _ => return None,
+        }
+    }
+    Some(out)
+}
+
+fn walk_rojo_input(root: &Path, path: &Path, pending: &mut Vec<PathBuf>, budget: &mut usize) -> Result<(), String> {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return Ok(()); // a missing optional path; rojo reports missing required ones itself
+    };
+    if *budget == 0 {
+        return Err("the project has too many files to check before running rojo".into());
+    }
+    *budget -= 1;
+    let shown = path.strip_prefix(root).unwrap_or(path).display().to_string();
+    if meta.file_type().is_symlink() {
+        return Err(format!("{shown} is a link; rojo would follow it out of the project folder"));
+    }
+    if meta.is_dir() {
+        let mut entries: Vec<PathBuf> = std::fs::read_dir(path)
+            .map_err(|e| format!("read {shown}: {e}"))?
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .collect();
+        entries.sort();
+        for e in entries {
+            walk_rojo_input(root, &e, pending, budget)?;
+        }
+    } else if path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with(".project.json")) {
+        pending.push(path.to_path_buf());
+    }
+    Ok(())
+}
+
 /// Run `rojo build`, capped at two minutes.
 fn rojo_build(rojo: &Path, dir: &Path, rojo_file: &str, out: &Path) -> Result<(), String> {
-    let mut child = std::process::Command::new(rojo)
-        .arg("build")
-        .arg(rojo_file)
-        .arg("-o")
-        .arg(out)
+    // A project file can point a `$path` anywhere; the build must not pack OpenRO's secrets.
+    let args: [&std::ffi::OsStr; 4] = ["build".as_ref(), rojo_file.as_ref(), "-o".as_ref(), out.as_os_str()];
+    let mut child = guarded_command(rojo, dir, &args, false)
         .current_dir(dir)
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())
@@ -1963,6 +2093,7 @@ pub fn build(dir: &Path, engine: &str, out_rel: Option<&str>) -> Result<Value, S
     if use_rojo {
         engine_used = "rojo";
         warnings.clear();
+        rojo_inputs_stay_inside(dir, &rojo_file)?;
         rojo_build(rojo.as_ref().unwrap(), dir, &rojo_file, &out)?;
     } else {
         engine_used = "builtin";
@@ -2058,9 +2189,22 @@ pub fn is_blocked_git_rel(rel: &str) -> bool {
 }
 
 fn run_git(dir: &Path, args: &[&str]) -> Result<(bool, String, String), String> {
-    let mut child = std::process::Command::new("git")
+    // A project's hooks and `.git/config` programs are written by whoever controls the
+    // project (an agent, a script); OpenRO's own git never runs them.
+    // `safe.bareRepository=explicit`: a script can plant HEAD/objects/refs/config at the
+    // root of a project that has no `.git`; git must not take the project folder itself
+    // for a bare repository and run the programs named in that config.
+    let mut child = crate::spawn::host("git")
         .arg("-C")
         .arg(dir)
+        .args([
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "safe.bareRepository=explicit",
+        ])
         .args(args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
@@ -2102,6 +2246,12 @@ fn git_repo_root(dir: &Path) -> Option<PathBuf> {
     }
     let root = out.trim();
     if root.is_empty() {
+        return None;
+    }
+    // Git older than 2.38 ignores `safe.bareRepository`: still refuse a repository whose
+    // git folder is not a `.git` (a bare one planted in the project folder itself).
+    let (ok, git_dir, _) = run_git(dir, &["rev-parse", "--absolute-git-dir"]).ok()?;
+    if !ok || !Path::new(git_dir.trim()).components().any(|c| c.as_os_str() == ".git") {
         return None;
     }
     PathBuf::from(root).canonicalize().ok()
@@ -2276,6 +2426,10 @@ pub fn git_commit(dir: &Path, files: &[String], message: &str) -> Result<Option<
         if is_blocked_git_rel(&rel) {
             continue;
         }
+        // A folder pathspec can expand into the secrets or Discord state: skip those.
+        if crate::secrets::is_off_limits(&dir.join(&rel)) {
+            continue;
+        }
         let full = safe_join(dir, &rel)?;
         if let Ok(meta) = std::fs::metadata(&full) {
             let limit = max_commit_bytes_for(&rel);
@@ -2375,6 +2529,9 @@ pub fn git_revert(dir: &Path, commit: &str) -> Result<String, String> {
     if touched.is_empty() {
         return Err(format!("commit '{c}' has no files to revert"));
     }
+    if let Some(p) = touched.iter().find(|p| crate::secrets::is_off_limits(&root.join(p))) {
+        return Err(format!("commit '{c}' touches '{p}': {}", crate::secrets::PROTECTED_MSG));
+    }
     if !prefix.is_empty() {
         let want_prefix = format!("{prefix}/");
         if let Some(outside) = touched.iter().find(|p| !p.starts_with(&want_prefix)) {
@@ -2433,15 +2590,306 @@ pub fn git_log(dir: &Path, limit: usize) -> Result<Vec<Value>, String> {
 
 const TOOL_OUT_CAP: usize = 65_536;
 
+/// `bwrap` when it is installed and works here (user namespaces can be switched off).
+fn bubblewrap() -> Option<&'static Path> {
+    static BWRAP: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    BWRAP
+        .get_or_init(|| {
+            if !cfg!(target_os = "linux") {
+                return None;
+            }
+            let bin = find_tool("bwrap", "")?;
+            let ok = crate::spawn::host(&bin)
+                .args(["--dev-bind", "/", "/", "--unshare-pid", "--unshare-net", "--proc", "/proc", "--die-with-parent", "true"])
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success());
+            ok.then_some(bin)
+        })
+        .as_deref()
+}
+
+/// Whether project programs run with OpenRO's secrets and Discord state hidden.
+pub fn program_sandbox_available() -> bool {
+    crate::secrets::protected_dirs().is_empty() || bubblewrap().is_some()
+}
+
+/// The command for a project program. With protected folders registered and bubblewrap
+/// available, the program sees an empty scratch folder in place of each of them (and
+/// its own process list only, so it cannot reach them through `/proc/<pid>/root`).
+/// `offline` also gives it a network of its own, so it cannot call this server's owner
+/// routes on 127.0.0.1, and a read-only machine apart from `dir` (Lune scripts and the
+/// sandbox runner; not package installs). See [`sandbox_args`].
+pub(crate) fn guarded_command<A: AsRef<std::ffi::OsStr>>(bin: &Path, dir: &Path, args: &[A], offline: bool) -> std::process::Command {
+    let mut cmd = guarded_command_with(bin, dir, args, offline, true);
+    if offline {
+        agent_code_env(&mut cmd);
+    }
+    cmd
+}
+
+/// Agent-written code gets a short, fixed environment instead of the server's: the
+/// server's may hold `OPENRO_MODEL_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY` and
+/// similar, which a script could copy into the project for the agent to read back.
+/// Callers add what a run needs afterwards.
+fn agent_code_env(cmd: &mut std::process::Command) {
+    const KEEP: &[&str] = &["PATH", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "USER", "LOGNAME", "TERM"];
+    let keep: Vec<(String, std::ffi::OsString)> =
+        KEEP.iter().filter_map(|k| std::env::var_os(k).map(|v| (k.to_string(), v))).collect();
+    let python = cmd.get_envs().any(|(k, v)| k == "PYTHONSAFEPATH" && v.is_some());
+    cmd.env_clear();
+    cmd.envs(keep);
+    if python {
+        cmd.env("PYTHONSAFEPATH", "1");
+    }
+}
+
+/// Agent-written code that OpenRO hands to an interpreter (Blender's Python, the Pillow
+/// image scripts): the offline sandbox with only `dir` writable, starting in `cwd`
+/// (which must be inside `dir`). The caller should still set `current_dir(cwd)` for
+/// the case without a sandbox. With `agent_code`, the program also gets the short,
+/// fixed environment.
+pub(crate) fn guarded_script_command<A: AsRef<std::ffi::OsStr>>(
+    bin: &Path,
+    dir: &Path,
+    cwd: &Path,
+    args: &[A],
+    agent_code: bool,
+) -> Result<std::process::Command, String> {
+    let mut cmd = guarded_script_command_inner(bin, dir, cwd, args);
+    if agent_code {
+        agent_code_env(&mut cmd);
+    }
+    Ok(cmd)
+}
+
+fn guarded_script_command_inner<A: AsRef<std::ffi::OsStr>>(bin: &Path, dir: &Path, cwd: &Path, args: &[A]) -> std::process::Command {
+    let protected = crate::secrets::protected_dirs();
+    match bubblewrap().filter(|_| !protected.is_empty()) {
+        Some(bwrap) => {
+            let mut sb = sandbox_args(bin, dir, true, true, &protected, &crate::secrets::data_dirs());
+            // sandbox_args ends with `--chdir <dir>`; start in `cwd` instead.
+            sb.truncate(sb.len().saturating_sub(2));
+            let abs = std::fs::canonicalize(cwd).unwrap_or_else(|_| std::path::absolute(cwd).unwrap_or_else(|_| cwd.to_path_buf()));
+            sb.push("--chdir".into());
+            sb.push(abs.into_os_string());
+            let mut cmd = crate::spawn::host(bwrap);
+            cmd.args(sb).arg("--").arg(bin);
+            harden_inner(&mut cmd, bin);
+            cmd.args(args);
+            cmd
+        }
+        None => {
+            let mut cmd = crate::spawn::host(bin);
+            cmd.args(args);
+            cmd
+        }
+    }
+}
+
+/// Like `guarded_command`, but the program keeps the host's process ids. Model CLIs
+/// use this: two of them run side by side and some name temp files after their pid,
+/// which collide inside separate pid namespaces. `--die-with-parent` still ends the
+/// program when the bwrap process is killed.
+pub(crate) fn guarded_command_shared_pids<A: AsRef<std::ffi::OsStr>>(bin: &Path, dir: &Path, args: &[A]) -> std::process::Command {
+    guarded_command_with(bin, dir, args, false, false)
+}
+
+fn guarded_command_with<A: AsRef<std::ffi::OsStr>>(bin: &Path, dir: &Path, args: &[A], offline: bool, own_pids: bool) -> std::process::Command {
+    let protected = crate::secrets::protected_dirs();
+    match bubblewrap().filter(|_| !protected.is_empty()) {
+        Some(bwrap) => {
+            let mut cmd = crate::spawn::host(bwrap);
+            cmd.args(sandbox_args(bin, dir, offline, own_pids, &protected, &crate::secrets::data_dirs()));
+            cmd.arg("--").arg(bin);
+            harden_inner(&mut cmd, bin);
+            cmd.args(args);
+            cmd
+        }
+        None => {
+            let mut cmd = crate::spawn::host(bin);
+            cmd.args(args);
+            cmd
+        }
+    }
+}
+
+/// The hardening `spawn::host` gives a program, for the one bubblewrap starts inside
+/// the sandbox (the outer command is bwrap itself).
+fn harden_inner(cmd: &mut std::process::Command, bin: &Path) {
+    if crate::spawn::is_python(bin.as_os_str()) {
+        cmd.env("PYTHONSAFEPATH", "1");
+    }
+    if crate::spawn::is_blender(bin.as_os_str()) {
+        cmd.arg("--disable-autoexec");
+    }
+}
+
+/// Folders under the home folder that the offline sandbox keeps (read-only): where
+/// Lune, Rojo and other toolchain managers and user-installed Python packages live.
+const HOME_TOOL_DIRS: &[&str] = &[
+    ".local/bin",
+    ".local/lib",
+    ".cargo/bin",
+    ".rokit/bin",
+    ".rokit/tool-storage",
+    ".aftman/bin",
+    ".aftman/tool-storage",
+    ".foreman/bin",
+    ".foreman/tools",
+];
+
+fn sandbox_home() -> Option<PathBuf> {
+    let home = PathBuf::from(std::env::var_os("HOME").filter(|h| !h.is_empty())?);
+    let home = std::fs::canonicalize(&home).unwrap_or(home);
+    (home.is_absolute() && home.components().count() > 1).then_some(home)
+}
+
+/// The bubblewrap arguments before `--`.
+///
+/// `offline` programs (Lune scripts and the sandbox runner: agent-written code) get a
+/// read-only view of the whole machine with only `dir` writable, a private `/tmp` and
+/// an empty `/run` (no session sockets),
+/// the project's `.git` read-only (no hooks or `.git/config` programs that OpenRO's
+/// own git would later run), and every OpenRO data folder replaced by an empty one.
+/// Without that, a script could plant a program somewhere OpenRO runs it later with
+/// full access (the Studio MCP wrapper in `~/.local/bin`, a git hook).
+///
+/// Other programs (model CLIs, rojo, wally, adapters) keep a writable host because
+/// they keep caches and settings in the home folder; `~/.local/bin` is read-only for
+/// them (a speed bump only: renaming `~/.local` gets round it), and the protected
+/// folders are hidden from everyone.
+pub(crate) fn sandbox_args(
+    bin: &Path,
+    dir: &Path,
+    offline: bool,
+    own_pids: bool,
+    protected: &[PathBuf],
+    data_dirs: &[PathBuf],
+) -> Vec<std::ffi::OsString> {
+    use std::ffi::OsString;
+    let mut out: Vec<OsString> = Vec::new();
+    let push = |out: &mut Vec<OsString>, a: &str, p: &Path| {
+        out.push(a.into());
+        out.push(p.as_os_str().to_owned());
+    };
+    let push2 = |out: &mut Vec<OsString>, a: &str, p: &Path| {
+        out.push(a.into());
+        out.push(p.as_os_str().to_owned());
+        out.push(p.as_os_str().to_owned());
+    };
+    let abs = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf()));
+    if offline {
+        out.extend(["--ro-bind", "/", "/", "--dev", "/dev"].map(OsString::from));
+    } else {
+        out.extend(["--dev-bind", "/", "/"].map(OsString::from));
+    }
+    if own_pids || offline {
+        out.extend(["--unshare-pid", "--proc", "/proc"].map(OsString::from));
+    }
+    out.push("--die-with-parent".into());
+    if offline {
+        out.push("--unshare-net".into());
+        // Mounts go on shallowest first, so a project inside a data folder is bound
+        // back after the data folder is emptied, and a data folder inside the project
+        // is emptied after the project is made writable.
+        enum M {
+            Tmpfs,
+            Rw,
+            Ro,
+        }
+        let dir = abs(dir);
+        // `/run` holds the user's session sockets (D-Bus, the compositor): a read-only
+        // bind still lets a program connect to them and ask for a program to be started
+        // outside the sandbox. `/tmp` holds X11 sockets.
+        let mut mounts: Vec<(PathBuf, M)> = vec![(PathBuf::from("/tmp"), M::Tmpfs), (PathBuf::from("/run"), M::Tmpfs)];
+        // The home folder holds SSH keys and model CLI sign-in files that a script could
+        // copy into the project. It looks empty, apart from the folders tools live in.
+        // Callers keep the files a run needs inside `dir` (the project or a scratch
+        // folder); nothing a request or the agent names is bound back.
+        if let Some(home) = sandbox_home() {
+            mounts.push((home.clone(), M::Tmpfs));
+            for rel in HOME_TOOL_DIRS {
+                let p = home.join(rel);
+                if p.is_dir() {
+                    mounts.push((abs(&p), M::Ro));
+                }
+            }
+        }
+        mounts.extend(data_dirs.iter().map(|d| (d.clone(), M::Tmpfs)));
+        mounts.push((dir.clone(), M::Rw));
+        // A missing `.git` gets an empty scratch folder, so a script cannot create one.
+        let git = dir.join(".git");
+        mounts.push((git.clone(), if git.exists() { M::Ro } else { M::Tmpfs }));
+        if bin.is_absolute() && bin.exists() {
+            mounts.push((abs(bin), M::Ro));
+        }
+        mounts.sort_by_key(|(p, _)| p.components().count());
+        for (p, m) in &mounts {
+            match m {
+                M::Tmpfs => push(&mut out, "--tmpfs", p),
+                M::Rw => push2(&mut out, "--bind", p),
+                M::Ro => push2(&mut out, "--ro-bind", p),
+            }
+        }
+    } else if let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty()) {
+        let bin_dir = Path::new(&home).join(".local/bin");
+        if bin_dir.is_dir() {
+            push2(&mut out, "--ro-bind", &bin_dir);
+        }
+    }
+    for d in protected {
+        let _ = std::fs::create_dir_all(d);
+        push(&mut out, "--tmpfs", d);
+    }
+    push(&mut out, "--chdir", &abs(dir));
+    out
+}
+
+/// bwrap leaves an empty folder behind for the `.git` it hid; remove it if it is still
+/// empty (only an empty folder can be removed this way).
+pub(crate) fn tidy_git_mountpoint(dir: &Path, had_git: bool) {
+    if !had_git {
+        let _ = std::fs::remove_dir(dir.join(".git"));
+    }
+}
+
 pub(crate) fn run_bounded(
     bin: &Path,
     dir: &Path,
     args: &[String],
     timeout_secs: u64,
 ) -> Result<(i32, bool, u64, String, String), String> {
+    run_bounded_with(bin, dir, args, timeout_secs, false)
+}
+
+fn run_bounded_with(
+    bin: &Path,
+    dir: &Path,
+    args: &[String],
+    timeout_secs: u64,
+    offline: bool,
+) -> Result<(i32, bool, u64, String, String), String> {
     let started = std::time::Instant::now();
-    let mut child = std::process::Command::new(bin)
-        .args(args)
+    let had_git = dir.join(".git").exists();
+    let result = run_bounded_inner(bin, dir, args, timeout_secs, offline, started);
+    if offline {
+        tidy_git_mountpoint(dir, had_git);
+    }
+    result
+}
+
+fn run_bounded_inner(
+    bin: &Path,
+    dir: &Path,
+    args: &[String],
+    timeout_secs: u64,
+    offline: bool,
+    started: std::time::Instant,
+) -> Result<(i32, bool, u64, String, String), String> {
+    let mut child = guarded_command(bin, dir, args, offline)
         .current_dir(dir)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
@@ -2930,7 +3378,7 @@ pub fn run_lune(
     let mut args = vec!["run".to_string(), rel.clone()];
     args.extend(extra_args.iter().cloned());
     let (exit_code, timed_out, duration_ms, stdout, stderr) =
-        run_bounded(&bin, dir, &args, cap_secs)?;
+        run_bounded_with(&bin, dir, &args, cap_secs, true)?;
     Ok(json!({
         "script": rel,
         "passed": exit_code == 0 && !timed_out,
@@ -4686,6 +5134,46 @@ pub fn install_wally_packages(dir: &Path) -> Result<Value, String> {
 mod tests {
     use super::*;
 
+    /// A Lune script can write anywhere in a project that has no `.git`. If it plants a
+    /// bare repository (HEAD, objects/, refs/, config) at the project root, git would
+    /// treat the project itself as the repository and run programs named in that config.
+    #[cfg(unix)]
+    #[test]
+    fn planted_bare_repo_at_project_root_is_not_used() {
+        let base = std::env::var("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| std::env::temp_dir())
+            .join(format!("openro-bare-plant-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let proj = base.join("proj");
+        std::fs::create_dir_all(proj.join("src")).unwrap();
+        std::fs::write(proj.join("src/main.server.lua"), "print(1)\n").unwrap();
+        let marker = base.join("gpg-ran");
+        // Plant the bare repo the way a script would.
+        std::fs::write(proj.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        std::fs::create_dir_all(proj.join("objects")).unwrap();
+        std::fs::create_dir_all(proj.join("refs/heads")).unwrap();
+        let gsh = proj.join("g.sh");
+        std::fs::write(&gsh, format!("#!/bin/sh\ntouch '{}'\nexit 1\n", marker.display())).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&gsh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(
+            proj.join("config"),
+            format!(
+                "[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tworktree = {}\n[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = {}\n[user]\n\tname = x\n\temail = x@x\n",
+                proj.display(),
+                gsh.display()
+            ),
+        )
+        .unwrap();
+
+        let st = git_status(&proj);
+        assert_eq!(st["is_git_repo"], json!(false), "planted repo was used: {st}");
+        let _ = git_commit(&proj, &["src/main.server.lua".to_string()], "probe");
+        assert!(!marker.exists(), "gpg.program from a planted config ran");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     #[test]
     fn globs() {
         assert!(glob_match("art/**", "art/cards/a.png"));
@@ -4759,6 +5247,40 @@ mod tests {
             assert!(res.is_err(), "expected escaping symlink refusal, got {res:?}");
         }
 
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// The Lune profile is read-only outside the project, hides data folders, keeps
+    /// `.git` read-only and has no network; mount order puts deeper paths last.
+    #[test]
+    fn offline_sandbox_args_lock_down_everything_but_the_project() {
+        let base = std::env::temp_dir().join(format!("openro-sbargs-{}", std::process::id()));
+        let proj = base.join("data/projects/p");
+        std::fs::create_dir_all(proj.join(".git")).unwrap();
+        let proj = std::fs::canonicalize(&proj).unwrap();
+        let data = proj.parent().unwrap().parent().unwrap().to_path_buf();
+        let secrets = data.join("secrets");
+        let args: Vec<String> = sandbox_args(Path::new("/bin/true"), &proj, true, true, std::slice::from_ref(&secrets), std::slice::from_ref(&data))
+            .into_iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        let pos = |seq: &[&str]| args.windows(seq.len()).position(|w| w == seq).unwrap_or_else(|| panic!("{seq:?} missing from {args:?}"));
+        let d = data.to_string_lossy().into_owned();
+        let p = proj.to_string_lossy().into_owned();
+        let g = proj.join(".git").to_string_lossy().into_owned();
+        let s = secrets.to_string_lossy().into_owned();
+        assert_eq!(&args[..3], ["--ro-bind", "/", "/"]);
+        assert!(!args.iter().any(|a| a == "--dev-bind"), "{args:?}");
+        pos(&["--unshare-net"]);
+        pos(&["--tmpfs", "/run"]);
+        let (t, dt, pb, gb, st) = (pos(&["--tmpfs", "/tmp"]), pos(&["--tmpfs", &d]), pos(&["--bind", &p, &p]), pos(&["--ro-bind", &g, &g]), pos(&["--tmpfs", &s]));
+        assert!(t < pb && dt < pb && pb < gb && gb < st, "{args:?}");
+        let online: Vec<String> = sandbox_args(Path::new("/bin/true"), &proj, false, false, std::slice::from_ref(&secrets), std::slice::from_ref(&data))
+            .into_iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(&online[..3], ["--dev-bind", "/", "/"]);
+        assert!(!online.iter().any(|a| a == "--unshare-net" || a == &d), "{online:?}");
         let _ = std::fs::remove_dir_all(&base);
     }
 }

@@ -15,7 +15,7 @@
 
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 /// Configuration for launching the chromeless desktop app window.
 #[derive(Clone, Debug)]
@@ -338,7 +338,7 @@ pub fn launch_desktop_window_with_config(cfg: &DesktopLaunchConfig) -> DesktopLa
         let _ = std::fs::create_dir_all(desktop_profile_dir(&cfg.data_dir));
     }
 
-    match Command::new(&plan.program)
+    match crate::spawn::host(&plan.program)
         .args(&plan.args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

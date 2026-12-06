@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const MAX_ZIP_ENTRIES: usize = 1_000;
@@ -1702,7 +1702,7 @@ pub fn normalize_audio_bytes_to_wav(raw_bytes: &[u8], hint_ext: Option<&str>) ->
         let out_path = tmp_dir.join("out.wav");
         let res = (|| -> Result<Vec<u8>, String> {
             std::fs::write(&in_path, raw_bytes).map_err(|e| format!("write temp audio input: {e}"))?;
-            let output = Command::new(&ffmpeg)
+            let output = crate::spawn::host(&ffmpeg)
                 .args(["-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i"])
                 .arg(&in_path)
                 .args([
@@ -1921,7 +1921,7 @@ fn master_with_ffmpeg(
     let out_wav = tmp_dir.join("mastered.wav");
 
     let run_res = (|| -> Result<Vec<u8>, String> {
-        let mut cmd = Command::new(ffmpeg);
+        let mut cmd = crate::spawn::host(ffmpeg);
         cmd.args(["-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i"])
             .arg(&primary.abs_path);
         for layer in layers {
@@ -2492,7 +2492,7 @@ pub fn install_local_audio_runner(data_dir: &Path) -> Result<Value, String> {
     let mut python_available = false;
     let mut check_json: Option<Value> = None;
 
-    if let Ok(out) = Command::new(python_bin)
+    if let Ok(out) = crate::spawn::host(python_bin)
         .arg(&target)
         .arg("--check")
         .stdin(Stdio::null())
@@ -2890,7 +2890,7 @@ pub(crate) struct CapturedRun {
 /// Run a binary with a strict argv (never a shell), capturing stdout/stderr with a hard timeout.
 /// On timeout the child is killed and any stdout already produced is still returned.
 pub(crate) fn run_argv_with_timeout(bin: &Path, args: &[String], timeout: Duration) -> Result<CapturedRun, String> {
-    let mut child = Command::new(bin)
+    let mut child = crate::spawn::host(bin)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -3774,7 +3774,7 @@ pub fn install_yt_music_runner(data_dir: &Path) -> Result<Value, String> {
     let python_bin = if cfg!(windows) { "python" } else { "python3" };
     let mut python_available = false;
     let mut check_json: Option<Value> = None;
-    if let Ok(out) = Command::new(python_bin)
+    if let Ok(out) = crate::spawn::host(python_bin)
         .arg(&target)
         .arg("--check")
         .stdin(Stdio::null())

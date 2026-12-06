@@ -11,7 +11,7 @@ use crate::secrets::{self, OPENCLOUD_KEY};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub const DEFAULT_CDP_URL: &str = "http://127.0.0.1:9222";
@@ -302,7 +302,7 @@ pub(crate) fn ensure_loopback_cdp_browser(cdp_url: &str) -> bool {
         let _ = cleanup_stale_chromium_locks_in(&h.join(".config/chromium"), Path::new("/proc"));
     }
 
-    let Ok(mut child) = Command::new(&bin)
+    let Ok(mut child) = crate::spawn::host(&bin)
         .arg("--no-first-run")
         .arg("--no-default-browser-check")
         .stdin(Stdio::null())
@@ -356,12 +356,12 @@ fn run_cdp_helper(
     timeout: Duration,
 ) -> Result<Value, Oc> {
     let mut cmd = if let Some(override_cmd) = mock_cmd_override() {
-        let mut c = Command::new(override_cmd);
+        let mut c = crate::spawn::host(override_cmd);
         c.args(["--action", action, "--cdp-url", cdp_url]);
         c
     } else {
         let script = ensure_cdp_script(data_dir)?;
-        let mut c = Command::new(python_bin());
+        let mut c = crate::spawn::host(python_bin());
         c.arg(&script);
         c.args(["--action", action, "--cdp-url", cdp_url]);
         c

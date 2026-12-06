@@ -124,6 +124,8 @@ fn main() {
         .or_else(|| env_nonempty("OPENRO_DATA_DIR").map(std::path::PathBuf::from))
         .unwrap_or_else(|| std::path::PathBuf::from("openro-data"));
     let _ = std::fs::create_dir_all(&data_dir);
+    // HTTP requests (and the agent behind them) must not choose what this process runs.
+    openro_rs::mcp::restrict_commands_to_owner(&data_dir);
     let saved_cfg = RuntimeConfig::load(&data_dir);
 
     let game_name = env_nonempty("OPENRO_GAME_NAME").unwrap_or_else(|| "Untitled Game".to_string());
@@ -221,6 +223,8 @@ fn main() {
     // silently orphan every revert.
     agent.set_changes_file(data_dir.join("changes.json"));
     let shared = Shared::with_data_dir(Some(agent), game_name, data_dir.clone());
+    // Discord upkeep about once a minute and the ads optimiser, off the request threads.
+    openro_rs::growth::start_workers(&shared);
     // Defer passive Studio MCP spawn, Vinegar plugin install, local gateway probe, and agy CLI warmup
     // off the critical HTTP cold-boot path so Cold Boot stays fast even under CPU pinning.
     {

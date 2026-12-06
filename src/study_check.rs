@@ -1699,7 +1699,7 @@ fn decode_via_pillow(path: &Path) -> Result<RgbImage, String> {
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| "python3".to_string());
     let script = "import sys; from PIL import Image; im=Image.open(sys.argv[1]).convert('RGB').resize((640,360)); sys.stdout.buffer.write(im.tobytes())";
-    let out = std::process::Command::new(py)
+    let out = crate::spawn::host(py)
         .args(["-c", script])
         .arg(path)
         .output()

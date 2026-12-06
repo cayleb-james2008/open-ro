@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -241,6 +241,24 @@ pub fn resolve_rea_bin() -> Option<PathBuf> {
         .or_else(|| resolve_cli_binary("rea-agents"))
         .or_else(|| resolve_mise_shim("rea"))
         .or_else(|| resolve_mise_shim("rea-agents"))
+}
+
+/// Adapters are driven over HTTP, so they never read or write OpenRO's own files: the
+/// secrets folder, the data folder's top-level state and config, its `bin/` and the
+/// ads state folder.
+fn is_openro_file(ctx: &InvokeCtx, path: &Path) -> bool {
+    // Canonicalise the deepest existing ancestor; the file may not exist yet.
+    let real = |p: &Path| {
+        p.ancestors()
+            .find_map(|a| Some(std::fs::canonicalize(a).ok()?.join(p.strip_prefix(a).ok()?)))
+            .unwrap_or_else(|| p.to_path_buf())
+    };
+    let (path, data) = (real(path), real(ctx.data_dir));
+    path.starts_with(real(ctx.store.dir()))
+        || path.starts_with(data.join("bin"))
+        || path.starts_with(data.join(crate::roblox_ads::ADS_DIR))
+        || path.parent() == Some(data.as_path())
+        || crate::secrets::is_protected(&path)
 }
 
 /// Resolve a CLI executable path inside an optional `<data_dir>/bin/<command>`
@@ -920,6 +938,12 @@ fn normalize_secret_key_name(name: &str) -> Result<String, String> {
         && norm
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+    // The Open Cloud key can publish and buy ads, the Discord bot token can ban members,
+    // and the model key belongs to the address it was saved for: no adapter may send or
+    // replace any of them. (Built-in presets may use the image and 3D keys; see `upsert`.)
+    if [secrets::OPENCLOUD_KEY, crate::opencloud::CREATOR_SECRET, secrets::DISCORD_BOT_KEY, secrets::MODEL_KEY, secrets::MODEL_KEY_ORIGIN].contains(&norm.as_str()) {
+        return Err(format!("secret '{norm}' is reserved for OpenRO and not available to adapters"));
+    }
     if ok {
         Ok(norm)
     } else {
@@ -927,6 +951,28 @@ fn normalize_secret_key_name(name: &str) -> Result<String, String> {
             "invalid secret name '{name}' (use letters, digits, and '_')"
         ))
     }
+}
+
+/// The first of OpenRO's reserved keys an adapter's templates, environment or required
+/// secrets name, if any.
+fn reserved_secret_used(adapter: &ToolAdapter) -> Result<Option<String>, String> {
+    fn walk(v: &Value, out: &mut Vec<String>) -> Result<(), String> {
+        match v {
+            Value::String(s) => collect_secret_refs(s, out),
+            Value::Array(a) => a.iter().try_for_each(|x| walk(x, out)),
+            Value::Object(o) => o.values().try_for_each(|x| walk(x, out)),
+            _ => Ok(()),
+        }
+    }
+    let mut names: Vec<String> = adapter.required_secrets.clone();
+    if let Some(cli) = &adapter.cli {
+        names.extend(cli.env_secrets.values().cloned());
+        walk(&cli.to_json(), &mut names)?;
+    }
+    if let Some(http) = &adapter.http {
+        walk(&http.to_json(), &mut names)?;
+    }
+    Ok(names.into_iter().find(|n| secrets::RESERVED_FOR_OPENRO.contains(&n.as_str())))
 }
 
 fn str_array_or(v: Option<&Value>, default: &[&str]) -> Vec<String> {
@@ -2230,7 +2276,21 @@ impl AdapterRegistry {
     /// Install a preset (`preset_id`) or create/update a custom adapter, writing
     /// any `secret_values` straight into `SecretStore` (`0600`) and never into
     /// `adapters.json`.
+    ///
+    /// For a caller that is not the app's own page: no new or changed command line, and
+    /// none of OpenRO's provider keys outside the built-in presets. See
+    /// [`AdapterRegistry::upsert_from_owner_page`].
     pub fn upsert(&mut self, store: &SecretStore, body: &Value) -> Result<ToolAdapter, String> {
+        self.upsert_checked(store, body, false)
+    }
+
+    /// [`AdapterRegistry::upsert`] for a same-origin request from the app's own page
+    /// (the Adapters screen): the owner may set a command line and use any key.
+    pub fn upsert_from_owner_page(&mut self, store: &SecretStore, body: &Value) -> Result<ToolAdapter, String> {
+        self.upsert_checked(store, body, true)
+    }
+
+    fn upsert_checked(&mut self, store: &SecretStore, body: &Value, owner_page: bool) -> Result<ToolAdapter, String> {
         if let Some(sec_obj) = body.get("secret_values").and_then(Value::as_object) {
             for (k, v) in sec_obj {
                 let norm = normalize_secret_key_name(k)?;
@@ -2341,6 +2401,32 @@ impl AdapterRegistry {
                 ToolAdapter::from_json(body)?
             }
         };
+
+        // From anywhere but the app's own page, OpenRO's own provider keys go only to the
+        // fixed addresses of the built-in presets, and no command line is set: another
+        // caller could send the keys anywhere, or name a program to run.
+        let unchanged_preset = default_installed_adapters()
+            .into_iter()
+            .chain(optional_preset_adapters())
+            .find(|p| p.id == adapter.id)
+            .is_some_and(|p| {
+                p.http.as_ref().map(HttpConfig::to_json) == adapter.http.as_ref().map(HttpConfig::to_json)
+                    && p.cli.as_ref().map(CliConfig::to_json) == adapter.cli.as_ref().map(CliConfig::to_json)
+            });
+        if !owner_page && !unchanged_preset {
+            if let Some(k) = reserved_secret_used(&adapter)? {
+                return Err(format!(
+                    "secret '{k}' is one of OpenRO's own keys and only goes to the built-in providers; save a separate secret for this adapter"
+                ));
+            }
+        }
+
+        if adapter.transport == "cli" && !owner_page {
+            let current = self.get(&adapter.id).and_then(|a| a.cli).map(|c| c.to_json());
+            if current != adapter.cli.as_ref().map(CliConfig::to_json) {
+                return Err("a command line for an adapter can only be set from OpenRO's own Adapters screen".to_string());
+            }
+        }
 
         let mut removed = self.read_removed_defaults();
         removed.retain(|r| r != &adapter.id);
@@ -2882,6 +2968,7 @@ fn build_vars(ctx: &InvokeCtx, params: &Value) -> Result<BuiltVars, InvokeErr> {
         if rel.starts_with(".git/")
             || rel.starts_with(".openro/")
             || rel.starts_with("art/references/")
+            || is_openro_file(ctx, &safe)
         {
             return Err(InvokeErr::Terminal(
                 "forbidden_path".into(),
@@ -3170,6 +3257,9 @@ fn invoke_http(ctx: &InvokeCtx, adapter: &ToolAdapter, params: &Value) -> Result
                     crate::projects::safe_join(base, fp)
                         .map_err(|e| InvokeErr::Terminal("invalid_path".into(), e))?
                 };
+                if is_openro_file(ctx, &safe_file) {
+                    return Err(InvokeErr::Terminal("forbidden_path".into(), format!("cannot upload protected file '{fp}'")));
+                }
                 let bytes = std::fs::read(&safe_file).map_err(|e| {
                     InvokeErr::Fallback("ref_read_error".into(), format!("read multipart file '{fp}': {e}"))
                 })?;
@@ -3473,9 +3563,9 @@ fn run_cli_raw(
     cwd: &Path,
     timeout: Duration,
 ) -> Result<(i32, String, String), String> {
-    let mut cmd = Command::new(bin);
-    cmd.args(argv)
-        .current_dir(cwd)
+    // Adapters never see the secrets or Discord state.
+    let mut cmd = crate::projects::guarded_command(bin, cwd, argv, false);
+    cmd.current_dir(cwd)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -3521,6 +3611,17 @@ fn http_request_checked(
     body: Option<&[u8]>,
     timeout: Duration,
 ) -> Result<(u16, String, Vec<u8>), String> {
+    // Only a browser sets these, and OpenRO's own page is recognised by them: an adapter
+    // that sent them to OpenRO could act as the owner. No real API needs them.
+    for (k, v) in headers {
+        let name = k.trim().to_ascii_lowercase();
+        if name.starts_with("sec-") || matches!(name.as_str(), "origin" | "host" | "referer") {
+            return Err(format!("an adapter cannot send the {} header", k.trim()));
+        }
+        if k.contains(['\r', '\n']) || v.contains(['\r', '\n']) {
+            return Err(format!("the {} header has a line break", k.trim()));
+        }
+    }
     let agent = ureq::AgentBuilder::new()
         .redirects(0)
         .timeout_connect(timeout.min(Duration::from_secs(10)))
@@ -3760,6 +3861,8 @@ fn is_auth_header(name: &str) -> bool {
 
 /// Request routing context for `/api/adapters*`.
 pub struct RouteCtx<'a> {
+    /// A same-origin request from the app's own page (`owner_ui_request` in server.rs).
+    pub owner_ui: bool,
     pub data_dir: &'a Path,
     pub assets_root: &'a Path,
     pub store: &'a SecretStore,
@@ -3782,7 +3885,8 @@ pub fn route(
     }
     if path == "/api/adapters" && method == "POST" {
         let mut reg = AdapterRegistry::load(ctx.data_dir);
-        return Some(match reg.upsert(ctx.store, body) {
+        let saved = if ctx.owner_ui { reg.upsert_from_owner_page(ctx.store, body) } else { reg.upsert(ctx.store, body) };
+        return Some(match saved {
             Ok(a) => (
                 200,
                 json!({ "ok": true, "adapter": a.view_json_in(Some(ctx.data_dir), ctx.store) }),

@@ -258,6 +258,8 @@ export type ConfigSnap = {
   workspace_mode: string;
   active_backend: WorkspaceMode;
   mcp_command: string;
+  /** The save moved the model to a new address without a new key, so the old key was dropped. */
+  api_key_dropped?: boolean;
   vinegar_detected: boolean;
   vinegar_mcp_path: string | null;
   rbxlx_path: string | null;

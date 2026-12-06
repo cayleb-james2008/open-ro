@@ -256,6 +256,7 @@ impl Shared {
     /// inside `data_dir`.
     pub fn with_data_dir(agent: Option<Agent>, game_name: String, data_dir: PathBuf) -> Arc<Shared> {
         let _ = std::fs::create_dir_all(&data_dir);
+        crate::secrets::protect_data_dir(&data_dir);
         let updater = crate::update::Updater::from_env("OPENRO", "openro-rs", env!("CARGO_PKG_VERSION"), "cayleb-james2008/open-ro", true);
         let mut agent = agent;
         let undoable = Arc::new(std::sync::Mutex::new(std::collections::HashSet::new()));
@@ -1084,7 +1085,11 @@ fn host_allowed(host: &str, allowed: &[String]) -> bool {
 }
 
 fn requires_loopback_host(method: &str, clean_path: &str) -> bool {
-    clean_path == "/api/opencloud"
+    clean_path == "/api/discord"
+        || clean_path.starts_with("/api/discord/")
+        || clean_path == "/api/ads"
+        || clean_path.starts_with("/api/ads/")
+        || clean_path == "/api/opencloud"
         || clean_path.starts_with("/api/opencloud/")
         || clean_path == "/api/creator-hub"
         || clean_path.starts_with("/api/creator-hub/")
@@ -1206,6 +1211,24 @@ fn refusal(req: &Request, allowed: &[String]) -> Option<(&'static str, &'static 
         return Some(("403 Forbidden", "cross-origin requests are refused"));
     }
     None
+}
+
+const PROGRAM_PATH_REFUSED: &str = "a program to run can only be named from OpenRO's own window (Tool Library or Settings)";
+
+/// A request that names a program to run (`binary_path`) and does not come from the
+/// app's own page. The agent's tools never pass one.
+fn program_path_refused(req: &Request, body: &Value) -> bool {
+    body.get("binary_path").and_then(Value::as_str).is_some_and(|p| !p.trim().is_empty()) && !owner_ui_request(req)
+}
+
+/// A same-origin request from the app's own page: a loopback Host, the browser's
+/// `Sec-Fetch-Site: same-origin`, and for changes an Origin naming this server.
+/// Programs can forge these headers, so it keeps out careless callers, not a determined one.
+fn owner_ui_request(req: &Request) -> bool {
+    let reads = matches!(req.method.as_str(), "GET" | "HEAD");
+    host_allowed(&req.host, &[])
+        && req.sec_fetch_site == "same-origin"
+        && (reads || !req.origin.is_empty())
 }
 
 fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
@@ -1479,6 +1502,13 @@ fn sync_agent_project(
 
 /// Wire all `openro-core`, `openro-assets`, and `studio_cua_*` hooks onto `agent`.
 pub fn ensure_agent_hooks(shared: &Arc<Shared>, agent: &mut Agent) {
+    if agent.hooks.growth.is_none() {
+        let srv = Arc::clone(shared);
+        agent.hooks.growth = Some(Arc::new(move |args, model| {
+            let project = resolve_agent_project_id(&srv, args, "ads_upload_creative").ok();
+            crate::growth::agent_tool(&srv, args, model, project.as_deref())
+        }));
+    }
     if agent.hooks.project_list.is_none() {
         let srv = Arc::clone(shared);
         agent.hooks.project_list = Some(Arc::new(move |_args| {
@@ -2400,6 +2430,12 @@ fn handle(
             handle_studio_tool(&mut stream, shared, &req, tool_name);
             break 'req_done;
         }
+    }
+
+    // Growth (Discord + Roblox Ads): loopback only, and only from the app's own page.
+    if let Some(reply) = crate::growth::route(shared, &req.method, &req.path, &req.body, owner_ui_request(&req)) {
+        respond_bytes(&mut stream, reply.status, reply.content_type, "no-store", &reply.body);
+        break 'req_done;
     }
 
     // v1.48.0: narrow read-only Zen/Go + Place-ID + fail-closed status surface.
@@ -4013,7 +4049,7 @@ fn handle(
                 break 'req_done;
             }
             let body: Value = serde_json::from_slice(&req.body).unwrap_or(json!({}));
-            match apply_config(shared, &body) {
+            match apply_config(shared, &body, owner_ui_request(&req)) {
                 Ok(snap) => respond_json(&mut stream, "200 OK", &snap),
                 Err(e) => respond_err(&mut stream, "400 Bad Request", &e),
             }
@@ -5964,6 +6000,7 @@ fn config_snapshot(shared: &Shared) -> Value {
         .as_ref()
         .and_then(|s| s.get(crate::secrets::OPENCLOUD_KEY));
     let tripo_key = crate::tripo::resolve_tripo_api_key(store.as_ref());
+    let discord_token = store.as_ref().and_then(|s| s.get(crate::secrets::DISCORD_BOT_KEY));
     let opencloud_creator = store
         .as_ref()
         .map(crate::opencloud::creator_json)
@@ -6009,6 +6046,8 @@ fn config_snapshot(shared: &Shared) -> Value {
         "has_opencloud_key": opencloud_key.is_some(),
         "opencloud_key_masked": opencloud_key.as_deref().map(crate::secrets::mask),
         "opencloud_creator": opencloud_creator,
+        "has_discord_bot_token": discord_token.is_some(),
+        "discord_bot_token_masked": discord_token.as_deref().map(crate::secrets::mask),
         "secrets_dir_shared": secrets_dir_shared,
     })
 }
@@ -6048,16 +6087,21 @@ const VALID_CONFIG_KEYS: &[&str] = &[
     "tripo_api_key",
     "clear_tripo_api_key",
     "auto_install_plugin",
-    "opencloud_api_key",
-    "clear_opencloud_api_key",
     "opencloud_creator",
     "opencloud_user_id",
     "opencloud_group_id",
 ];
 
-fn apply_config(shared: &Shared, body: &Value) -> Result<Value, String> {
+/// `owner_ui`: the request came from the app's own page ([`owner_ui_request`]). Only
+/// then may it change what this computer runs: the Studio MCP command.
+fn apply_config(shared: &Shared, body: &Value, owner_ui: bool) -> Result<Value, String> {
     if let Some(obj) = body.as_object() {
         for k in obj.keys() {
+            // The Open Cloud key decides which Roblox account OpenRO acts on: it is saved
+            // only through `POST /api/opencloud/key`, which wants the app page.
+            if k == "opencloud_api_key" || k == "clear_opencloud_api_key" {
+                return Err("the Open Cloud key is saved in Settings > Roblox Open Cloud, not here".to_string());
+            }
             if !VALID_CONFIG_KEYS.contains(&k.as_str()) {
                 return Err(format!(
                     "unknown setting key '{k}' (use workspace_mode, provider, model_id, base_url, mcp_command, image_provider, or auto_install_plugin)"
@@ -6066,6 +6110,12 @@ fn apply_config(shared: &Shared, body: &Value) -> Result<Value, String> {
         }
     }
     let mut cfg = shared.config.lock().unwrap().clone();
+    if !owner_ui {
+        let new_mcp = body.get("mcp_command").and_then(Value::as_str).map(str::trim).filter(|c| !c.is_empty());
+        if new_mcp.is_some() && new_mcp != cfg.mcp_command.as_deref().map(str::trim) {
+            return Err("the Studio MCP command can only be changed from OpenRO's own Settings window".to_string());
+        }
+    }
     let (active_base, active_model) = {
         let guard = shared.agent.lock().unwrap();
         match guard.as_ref() {
@@ -6120,6 +6170,9 @@ fn apply_config(shared: &Shared, body: &Value) -> Result<Value, String> {
             if !(trimmed.starts_with("http://") || trimmed.starts_with("https://") || crate::model::is_agy_url(trimmed)) {
                 return Err("base_url must start with http://, https:// or agy://".to_string());
             }
+            if !crate::model::is_agy_url(trimmed) && crate::config::url_origin(trimmed).is_none() {
+                return Err("base_url must be a plain address (no user@, backslashes, spaces or escapes in the host)".to_string());
+            }
             cfg.base_url = Some(trimmed.to_string());
             cfg.provider = Some(if crate::model::is_agy_url(trimmed) { "antigravity" } else { "openai" }.to_string());
             trimmed.to_string()
@@ -6157,12 +6210,28 @@ fn apply_config(shared: &Shared, body: &Value) -> Result<Value, String> {
         .get("clear_api_key")
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
+    // The key belongs to the address it was typed for. Moving the model to another
+    // address without typing a key for it drops the saved key instead of sending it
+    // there: this route is open to every program on this computer.
+    let new_origin = crate::config::url_origin(&base_url);
     if clear_key {
         cfg.api_key = None;
+        cfg.api_key_origin = None;
     } else if let Some(raw_key) = body.get("api_key").and_then(|v| v.as_str()) {
         let k = raw_key.trim();
         if !k.is_empty() {
             cfg.api_key = Some(k.to_string());
+            cfg.api_key_origin = new_origin.clone();
+        }
+    }
+    let api_key_dropped = cfg.api_key.is_some() && cfg.api_key_origin != new_origin;
+    if api_key_dropped || cfg.api_key.is_none() {
+        cfg.api_key = None;
+        cfg.api_key_origin = None;
+    }
+    if api_key_dropped || clear_key {
+        if let Some(dir) = &shared.data_dir {
+            RuntimeConfig::clear_saved_model_key(dir)?;
         }
     }
 
@@ -6231,23 +6300,6 @@ fn apply_config(shared: &Shared, body: &Value) -> Result<Value, String> {
             }
         }
     }
-    if body
-        .get("clear_opencloud_api_key")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false)
-    {
-        if let Some(s) = &secret_store {
-            s.clear(crate::secrets::OPENCLOUD_KEY)?;
-        }
-    } else if let Some(k) = body.get("opencloud_api_key").and_then(|v| v.as_str()) {
-        let t = k.trim();
-        if !t.is_empty() {
-            let Some(s) = &secret_store else {
-                return Err("saving Open Cloud keys requires a persistent data directory".to_string());
-            };
-            s.set(crate::secrets::OPENCLOUD_KEY, t)?;
-        }
-    }
     if let Some(prov) = body.get("image_provider").and_then(|v| v.as_str()) {
         match prov {
             "chatgpt" | "auto" | "gemini" | "openai" => cfg.image_provider = Some(prov.to_string()),
@@ -6296,7 +6348,8 @@ fn apply_config(shared: &Shared, body: &Value) -> Result<Value, String> {
             crate::tripo::register_secrets_dir(s.dir().to_path_buf());
         }
     }
-
+    // The Discord bot token is saved through `/api/discord/token` (Growth panel);
+    // Settings only shows its mask.
     if let Some(auto_plugin) = body.get("auto_install_plugin").and_then(|v| v.as_bool()) {
         crate::studio_plugin::set_auto_install_pref(shared.data_dir.as_deref(), auto_plugin)?;
     }
@@ -6417,7 +6470,11 @@ fn apply_config(shared: &Shared, body: &Value) -> Result<Value, String> {
         *shared.status_cache.lock().unwrap() = extract_status_from_agent(guard.as_mut());
     }
 
-    Ok(config_snapshot(shared))
+    let mut snap = config_snapshot(shared);
+    if api_key_dropped {
+        snap["api_key_dropped"] = json!(true);
+    }
+    Ok(snap)
 }
 
 fn migrate_config_secrets(data_dir: &std::path::Path, cfg: &mut RuntimeConfig) {
@@ -6506,6 +6563,7 @@ fn collect_known_secrets(shared: &Shared) -> Vec<String> {
         crate::secrets::OPENCLOUD_KEY,
         crate::secrets::GEMINI_KEY,
         crate::secrets::OPENAI_IMAGE_KEY,
+        crate::secrets::DISCORD_BOT_KEY,
     ] {
         if let Some(v) = store.get(key) {
             out.push(v);
@@ -6920,6 +6978,12 @@ fn try_route_opencloud_assets(
     if !is_candidate {
         return false;
     }
+    // Swapping or clearing the Open Cloud key points uploads, publishing and ads at
+    // another account: only from the app page.
+    if req.method == "POST" && path == "/api/opencloud/key" && !owner_ui_request(req) {
+        respond_err(stream, "403 Forbidden", "the Open Cloud key can only be changed from OpenRO's own page");
+        return true;
+    }
     if (path.contains("/liveops/") || path.ends_with("/liveops") || path.ends_with("/opencloud/luau-exec"))
         && !host_allowed(&req.host, &[])
     {
@@ -6996,6 +7060,7 @@ fn try_route_tool_adapters(
     let store = crate::secrets::SecretStore::for_data_dir(data_dir);
     let resolver = |id: &str| resolve_project_dir(shared, id);
     let rctx = crate::tool_adapters::RouteCtx {
+        owner_ui: owner_ui_request(req),
         data_dir,
         assets_root: &shared.assets_root,
         store: &store,
@@ -7032,6 +7097,11 @@ fn handle_studio_mcp_connect(stream: &mut TcpStream, shared: &Shared, req: &Requ
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(String::from);
+    // A command typed on the app's own page runs; one from anywhere else must already be
+    // the saved Settings command (checked in `McpClient::spawn`).
+    if let Some(cmd) = explicit_cmd.as_deref().filter(|_| owner_ui_request(req)) {
+        crate::mcp::allow_command_from_owner_page(cmd);
+    }
 
     let cfg_cmd = shared.config.lock().unwrap().mcp_command.clone();
     let env_cmd = std::env::var("OPENRO_MCP_COMMAND")
@@ -8680,6 +8750,10 @@ fn try_route_project_blender(
             }
         }
     };
+    if program_path_refused(req, &body) {
+        respond_err(stream, "403 Forbidden", PROGRAM_PATH_REFUSED);
+        return true;
+    }
     let Some(proj_dir) = resolve_project_dir(shared, id) else {
         respond_err(stream, "404 Not Found", &format!("unknown project '{id}'"));
         return true;
@@ -9427,6 +9501,11 @@ fn handle_studio_embed_launch(
             }
         }
     };
+    if let Some(cmd) = body.get("mcp_command").or_else(|| body.get("command")).and_then(Value::as_str).map(str::trim).filter(|c| !c.is_empty()) {
+        if owner_ui_request(req) {
+            crate::mcp::allow_command_from_owner_page(cmd);
+        }
+    }
     match perform_studio_embed_launch(shared, &body, attach_only) {
         Ok(payload) => respond_json(stream, "200 OK", &payload),
         Err((status, msg)) => {
@@ -10696,6 +10775,10 @@ fn handle_library_configure(stream: &mut TcpStream, shared: &Shared, req: &Reque
             return;
         }
     };
+    if program_path_refused(req, &body) {
+        respond_err(stream, "403 Forbidden", PROGRAM_PATH_REFUSED);
+        return;
+    }
     let id = body.get("id").and_then(|v| v.as_str()).unwrap_or("");
     let res = shared.library.lock().unwrap().configure(id, &body);
     match res {
@@ -11418,6 +11501,10 @@ fn handle_tools_blender_generate(stream: &mut TcpStream, shared: &Shared, req: &
             }
         }
     };
+    if program_path_refused(req, &body) {
+        respond_err(stream, "403 Forbidden", PROGRAM_PATH_REFUSED);
+        return;
+    }
     let blender_override = body
         .get("binary_path")
         .and_then(|v| v.as_str())

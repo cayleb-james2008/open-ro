@@ -12,7 +12,7 @@ use crate::assets::{decode_base64, detect_image_mime};
 use crate::studio_stream::StudioFrame;
 use serde_json::{json, Map, Value};
 use std::io::{BufRead, BufReader, BufWriter, Read, Write};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
@@ -23,6 +23,46 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 const PLAY_STOP_COOLDOWN: Duration = Duration::from_millis(1200);
 /// How long to back off before retrying a transient MCP failure.
 const TRANSIENT_RETRY_BACKOFF: Duration = Duration::from_millis(450);
+
+static OWNER_DATA_DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+static OWNER_PAGE_COMMANDS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// The app calls this at startup, because several HTTP routes take a bridge command in
+/// their body. From then on a bridge is started only if it is the command saved in
+/// Settings (which only the app's own page can change), one typed on the app's own page
+/// this run, `OPENRO_MCP_COMMAND` / `OPENRO_AUTO_OPEN_MCP_CMD`, or the Studio bridge
+/// this machine already has.
+pub fn restrict_commands_to_owner(data_dir: &std::path::Path) {
+    let _ = OWNER_DATA_DIR.set(data_dir.to_path_buf());
+}
+
+/// A bridge command sent by the app's own page (checked by the caller with
+/// `owner_ui_request`) may run for the rest of this run.
+pub fn allow_command_from_owner_page(command: &str) {
+    let command = command.trim().to_string();
+    let mut named = OWNER_PAGE_COMMANDS.lock().unwrap_or_else(|e| e.into_inner());
+    if !named.contains(&command) {
+        named.push(command);
+    }
+}
+
+fn command_allowed(command: &str) -> bool {
+    let command = command.trim();
+    let Some(data_dir) = OWNER_DATA_DIR.get() else { return true };
+    let saved = std::fs::read(data_dir.join("config.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        .and_then(|v| v.get("mcp_command").and_then(Value::as_str).map(|c| c.trim().to_string()));
+    saved.is_some_and(|c| !c.is_empty() && c == command)
+        || OWNER_PAGE_COMMANDS.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|c| c == command)
+        || ["OPENRO_MCP_COMMAND", "OPENRO_AUTO_OPEN_MCP_CMD"]
+            .iter()
+            .any(|name| std::env::var(name).is_ok_and(|c| c.trim() == command))
+        || std::env::var_os("HOME")
+            .is_some_and(|h| std::path::Path::new(&h).join(".local/bin/roblox-studio-mcp") == std::path::Path::new(command))
+        || crate::studio_embed::detect_host_mcp_command().is_some_and(|c| c == command)
+}
 
 /// A bridge hiccup worth one retry: HTTP 502/503 from the local Studio HTTP shim,
 /// or the Studio process still being busy shutting down a playtest.
@@ -298,12 +338,17 @@ impl McpClient {
 
     /// Spawn with an explicit per-request timeout.
     pub fn spawn_with_timeout(command: &str, timeout: Duration) -> Result<McpClient, String> {
+        if !command_allowed(command) {
+            return Err(format!(
+                "OpenRO will not run '{command}' as a Studio MCP bridge: save it in Settings > Studio MCP command first"
+            ));
+        }
         let parts = split_command_line(command);
         let program = parts
             .first()
             .ok_or_else(|| "empty MCP command".to_string())?;
         let args = &parts[1..];
-        let mut child = Command::new(program)
+        let mut child = crate::spawn::host(program)
             .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -525,7 +570,7 @@ impl McpClient {
             if !candidate.is_file() {
                 return None;
             }
-            let ps = Command::new("flatpak")
+            let ps = crate::spawn::host("flatpak")
                 .args(["ps", "--columns=instance,application"])
                 .stdin(Stdio::null())
                 .stderr(Stdio::null())

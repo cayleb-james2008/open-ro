@@ -149,15 +149,7 @@ pub fn route(
         }
     }
 
-    if method == "GET" && path == "/api/ads/status" {
-        return Some(Reply::ok(json!({
-            "mode": "dry_run",
-            "spend_approved": false,
-            "budget_cap_cents": 0,
-            "live_submit": "owner-approval-required",
-            "note": "Draft only. Live campaigns require an interactive owner confirmation.",
-        })));
-    }
+    // `/api/ads/status` lives in `growth` and reports the real gate state.
 
     if method == "GET" && path == "/api/liveops/status" {
         return Some(Reply::ok(json!({

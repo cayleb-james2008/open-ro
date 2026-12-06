@@ -188,8 +188,8 @@ fn http_raw(port: u16, host: &str, method: &str, path: &str, body: &[u8]) -> (u1
         format!("{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n")
     } else {
         format!(
-            "{method} {path} HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-            body.len()
+            "{method} {path} HTTP/1.1\r\nHost: {host}\r\n{page}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len(), page = page_headers(path, &host.to_string())
         )
     };
     s.write_all(hdr.as_bytes()).unwrap();
@@ -1419,4 +1419,13 @@ fn agent_hooks_and_teamwork_prompts_wire_all_studio_autonomous_tools() {
         .expect("moderation hook ok");
     assert_eq!(mod_res["ok"], true);
     assert_eq!(mod_res["polled"], 0);
+}
+
+/// What OpenRO's own page sends: the Open Cloud key route wants it.
+fn page_headers(path: &str, host: &str) -> String {
+    if path == "/api/opencloud/key" {
+        format!("Sec-Fetch-Site: same-origin\r\nOrigin: http://{host}\r\n")
+    } else {
+        String::new()
+    }
 }

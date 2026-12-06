@@ -83,8 +83,15 @@ fn http_req(
     let host = host_override
         .map(String::from)
         .unwrap_or_else(|| format!("127.0.0.1:{port}"));
+    // Without a Host override this is the app's own page (the Adapters screen), which
+    // alone may set an adapter's command line.
+    let page = if host_override.is_none() {
+        format!("Sec-Fetch-Site: same-origin\r\nOrigin: http://127.0.0.1:{port}\r\n")
+    } else {
+        String::new()
+    };
     let req = format!(
-        "{method} {path} HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}",
+        "{method} {path} HTTP/1.1\r\nHost: {host}\r\n{page}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}",
         b.len()
     );
     s.write_all(req.as_bytes()).unwrap();

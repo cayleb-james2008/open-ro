@@ -11,6 +11,108 @@ pub const OPENCLOUD_KEY: &str = "opencloud_api_key";
 pub const GEMINI_KEY: &str = "gemini_api_key";
 pub const OPENAI_IMAGE_KEY: &str = "openai_image_api_key";
 pub const TRIPO_KEY: &str = "tripo_api_key";
+pub const DISCORD_BOT_KEY: &str = "discord_bot_token";
+/// The model provider key from Settings, and the address (scheme, host and port) it was
+/// saved for. OpenRO sends the key only to that address.
+pub const MODEL_KEY: &str = "model_api_key";
+pub const MODEL_KEY_ORIGIN: &str = "model_api_key_origin";
+
+/// Keys OpenRO itself sends to fixed providers. Adapters (registered over loopback HTTP,
+/// which any program on this computer can call) may not use them.
+pub const RESERVED_FOR_OPENRO: &[&str] = &[OPENCLOUD_KEY, DISCORD_BOT_KEY, GEMINI_KEY, OPENAI_IMAGE_KEY, TRIPO_KEY, MODEL_KEY, MODEL_KEY_ORIGIN];
+
+/// Folders that agent file tools and the programs they start must never reach: the
+/// secrets folder and `<data_dir>/discord/` (its pause flag and action log are what
+/// keep the Discord bot paused and capped). Registered when a server starts.
+static PROTECTED: std::sync::RwLock<Vec<PathBuf>> = std::sync::RwLock::new(Vec::new());
+
+/// Whole data folders of running servers. Lune scripts see an empty folder in their
+/// place (the plugin token, settings and ads lockout counter live there).
+static DATA_DIRS: std::sync::RwLock<Vec<PathBuf>> = std::sync::RwLock::new(Vec::new());
+
+pub fn data_dirs() -> Vec<PathBuf> {
+    DATA_DIRS.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Full path with symlinks resolved as far as the path exists.
+fn resolved(path: &Path) -> PathBuf {
+    let abs = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    abs.ancestors()
+        .find_map(|a| Some(std::fs::canonicalize(a).ok()?.join(abs.strip_prefix(a).ok()?)))
+        .unwrap_or(abs)
+}
+
+/// Protect the secrets folder and the Discord and ads state folders of `data_dir`. The folders
+/// are created so a sandbox can mask them before anything is written there.
+pub fn protect_data_dir(data_dir: &Path) {
+    let store = SecretStore::for_data_dir(data_dir);
+    let _ = store.ensure_dir();
+    let _ = std::fs::create_dir_all(data_dir.join("discord"));
+    let _ = std::fs::create_dir_all(data_dir.join(crate::roblox_ads::ADS_DIR));
+    {
+        let dir = resolved(data_dir);
+        let mut list = DATA_DIRS.write().unwrap_or_else(|e| e.into_inner());
+        if !list.contains(&dir) {
+            list.push(dir);
+        }
+    }
+    for dir in [store.dir().to_path_buf(), data_dir.join("discord"), data_dir.join(crate::roblox_ads::ADS_DIR)] {
+        let dir = resolved(&dir);
+        let mut list = PROTECTED.write().unwrap_or_else(|e| e.into_inner());
+        if !list.contains(&dir) {
+            list.push(dir);
+        }
+    }
+}
+
+pub fn protected_dirs() -> Vec<PathBuf> {
+    PROTECTED.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// True when `path` is, or is inside, a protected folder (after resolving symlinks).
+pub fn is_protected(path: &Path) -> bool {
+    let list = PROTECTED.read().unwrap_or_else(|e| e.into_inner());
+    if list.is_empty() {
+        return false;
+    }
+    let p = resolved(path);
+    list.iter().any(|d| p.starts_with(d))
+}
+
+/// True when `path` is protected or holds a protected folder somewhere below it.
+pub fn touches_protected(path: &Path) -> bool {
+    let list = PROTECTED.read().unwrap_or_else(|e| e.into_inner());
+    if list.is_empty() {
+        return false;
+    }
+    let p = resolved(path);
+    list.iter().any(|d| p.starts_with(d) || d.starts_with(&p))
+}
+
+/// True inside a running server's data folder but outside its `projects/` folder.
+fn in_data_area(p: &Path) -> bool {
+    let data = DATA_DIRS.read().unwrap_or_else(|e| e.into_inner());
+    data.iter().any(|d| p.starts_with(d) && !p.starts_with(d.join("projects")))
+}
+
+/// For agent file tools, project file routes and git staging: the protected folders and
+/// the rest of the data folder too (the plugin token, settings, `library.json` program
+/// paths and the helper scripts OpenRO runs), which matters when the data folder sits
+/// inside the open project. Projects kept in `<data>/projects/` stay reachable.
+pub fn is_off_limits(path: &Path) -> bool {
+    is_protected(path) || in_data_area(&resolved(path))
+}
+
+/// [`is_off_limits`], or holds such a folder somewhere below it.
+pub fn touches_off_limits(path: &Path) -> bool {
+    if touches_protected(path) {
+        return true;
+    }
+    let p = resolved(path);
+    in_data_area(&p) || DATA_DIRS.read().unwrap_or_else(|e| e.into_inner()).iter().any(|d| d.starts_with(&p))
+}
+
+pub const PROTECTED_MSG: &str = "that path is OpenRO's own data (secrets, settings, Discord state) and is off limits";
 
 #[derive(Clone, Debug)]
 pub struct SecretStore {

@@ -9,7 +9,6 @@
 
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 use crate::library::detect_blender;
@@ -95,7 +94,7 @@ pub fn render_turntable(
         .collect::<Vec<_>>()
         .join(",");
     let started = Instant::now();
-    let output = Command::new(blender_exe)
+    let output = crate::spawn::host(blender_exe)
         .args([
             "--background",
             "--factory-startup",
