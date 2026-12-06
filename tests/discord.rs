@@ -82,6 +82,7 @@ impl Guild {
             ("GET", ["users", "@me"]) => ok(json!({"id": BOT, "username": "openro"})),
             ("GET", ["guilds", _]) => ok(json!({"id": GUILD, "name": "Cards", "features": self.features,
                 "system_channel_id": SYSTEM, "approximate_member_count": 3})),
+            ("PATCH", ["guilds", _]) => ok(json!({"id": GUILD})),
             ("GET", ["guilds", _, "roles"]) => {
                 let mut all = vec![json!({"id": GUILD, "name": "@everyone", "permissions": self.everyone_permissions.to_string()})];
                 all.extend(self.roles.clone());
@@ -1118,4 +1119,28 @@ fn a_pasted_token_that_is_really_something_else_is_named_in_plain_words() {
     assert!(discord::token_problem(&"ab12".repeat(16)).unwrap().contains("Public Key"));
     assert!(discord::token_problem("hello world").is_some());
     assert!(discord::token_problem("").is_some());
+}
+
+#[test]
+fn the_owner_can_set_server_and_bot_pictures_and_post_an_image_but_only_images() {
+    let m = mock();
+    let (d, dir) = client("art", &m);
+    d.apply(&discord::blueprint()).unwrap();
+    let png = dir.join("pic.png");
+    std::fs::write(&png, [0x89, b'P', b'N', b'G', 1, 2]).unwrap();
+    m.clear();
+    d.set_art("server", png.to_str().unwrap()).unwrap();
+    d.set_art("bot", png.to_str().unwrap()).unwrap();
+    let w = m.writes();
+    assert_eq!((w[0].method.as_str(), w[0].path.as_str()), ("PATCH", format!("/api/v10/guilds/{GUILD}").as_str()));
+    assert_eq!(w[0].body["icon"], "data:image/png;base64,iVBORwEC");
+    assert_eq!(w[1].path, "/api/v10/users/@me");
+    assert_eq!(w[1].body["avatar"], "data:image/png;base64,iVBORwEC");
+    d.post_image("update-log", png.to_str().unwrap(), "poster").unwrap();
+    assert!(m.writes().iter().any(|r| r.method == "POST" && r.path.ends_with("/messages") && r.body.is_null()), "sent as an attachment");
+    let txt = dir.join("secret.txt");
+    std::fs::write(&txt, "x").unwrap();
+    assert!(d.set_art("server", txt.to_str().unwrap()).is_err(), "only images leave the computer");
+    assert!(d.set_art("nope", png.to_str().unwrap()).is_err());
+    assert!(d.post_image("owner-notes", png.to_str().unwrap(), "x").is_err(), "only the server's own channels");
 }

@@ -327,6 +327,14 @@ fn discord_route(shared: &Arc<Shared>, data_dir: &Path, method: &str, p: &str, f
             let on = b()["on"].as_bool().unwrap_or(true);
             ok_or_bad(d.set_ladder(on).map(|_| json!({ "ladder_on": d.ladder_on() })))
         }
+        ("POST", "/art") => {
+            let v = b();
+            ok_or_bad(d.set_art(v["target"].as_str().unwrap_or(""), v["path"].as_str().unwrap_or("")))
+        }
+        ("POST", "/image") => {
+            let v = b();
+            ok_or_bad(d.post_image(v["channel"].as_str().unwrap_or(""), v["path"].as_str().unwrap_or(""), v["caption"].as_str().unwrap_or("")))
+        }
         ("POST", "/connect") => Reply::ok(d.connect()),
         ("POST", "/detect") => ok_or_bad(d.detect()),
         ("GET", "/invite-url") => {
