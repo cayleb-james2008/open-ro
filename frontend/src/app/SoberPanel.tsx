@@ -62,7 +62,7 @@ export function SoberPanel({ projectId }: { projectId?: string | null }) {
   const [busy, setBusy] = useState(false);
   const [frame, setFrame] = useState<string | null>(null);
   const [frameStamp, setFrameStamp] = useState(0);
-  const [logOpen, setLogOpen] = useState(true);
+  const [logOpen, setLogOpen] = useState(false);
   const aliveRef = useRef(true);
   const soberImgRef = useRef<HTMLImageElement>(null);
   const { crop: soberCrop, naturalSize: soberNaturalSize, sample: sampleSoberFrame } = useAutoCropFrame(
@@ -176,7 +176,6 @@ export function SoberPanel({ projectId }: { projectId?: string | null }) {
   useEffect(() => {
     aliveRef.current = true;
     void refreshStatus();
-    void refreshLogs();
     return () => {
       aliveRef.current = false;
     };
@@ -263,7 +262,10 @@ export function SoberPanel({ projectId }: { projectId?: string | null }) {
           <Button
             variant="ghost"
             size="xs"
-            onClick={() => setLogOpen((v) => !v)}
+            onClick={() => {
+              if (!logOpen) void refreshLogs();
+              setLogOpen((v) => !v);
+            }}
             aria-label="Toggle Sober logs"
             className="text-ink-2 hover:text-ink max-md:min-h-11"
           >
