@@ -368,7 +368,7 @@ export function FreeAssetLibrary({
                     className="gap-1 max-md:min-h-11"
                   >
                     <Plus className="size-3.5" strokeWidth={1.75} aria-hidden />
-                    <span>{item.source === "cc0_packs" ? "Ask swarm to source" : "Add to project"}</span>
+                    <span>{item.source === "cc0_packs" ? "Ask the team to source" : "Add to project"}</span>
                   </Button>
                   <Button
                     type="button"

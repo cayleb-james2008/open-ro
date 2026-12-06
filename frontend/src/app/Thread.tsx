@@ -196,7 +196,7 @@ export function CopyButton({
         aria-label={label}
         data-copied={state === "copied" ? "" : undefined}
         data-failed={state === "failed" ? "" : undefined}
-        className={`inline-flex min-h-6 min-w-6 cursor-pointer items-center justify-center rounded-sm px-1 text-ink-3 transition-opacity duration-150 hover:bg-board hover:text-ink focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-focus data-[copied]:text-dot-green data-[copied]:opacity-100 data-[failed]:text-pill-pro-fg data-[failed]:opacity-100 ${className}`}
+        className={`inline-flex min-h-6 min-w-6 max-md:min-h-11 max-md:min-w-11 cursor-pointer items-center justify-center rounded-sm px-1 text-ink-3 transition-opacity duration-150 hover:bg-board hover:text-ink focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-focus data-[copied]:text-dot-green data-[copied]:opacity-100 data-[failed]:text-pill-pro-fg data-[failed]:opacity-100 ${className}`}
       >
         {state === "copied" ? (
           <Check className="size-3.5" strokeWidth={2} aria-hidden />
@@ -257,7 +257,7 @@ export function FileChipButton({
         onOpenScriptDiff(path);
       }}
       aria-label={`Open ${path} in Code & Diff`}
-      className="inline-flex min-h-6 max-w-full cursor-pointer items-center gap-1 rounded-md border border-hairline bg-board/70 px-1.5 py-0.5 text-xs transition hover:border-focus/50 hover:bg-board focus-visible:outline-2 focus-visible:outline-focus max-md:min-h-9"
+      className="inline-flex min-h-6 max-w-full cursor-pointer items-center gap-1 rounded-md border border-hairline bg-board/70 px-1.5 py-0.5 text-xs transition hover:border-focus/50 hover:bg-board focus-visible:outline-2 focus-visible:outline-focus max-md:min-h-11"
     >
       {inner}
     </button>
@@ -1246,7 +1246,7 @@ export const ThreadFeed = memo(function ThreadFeed({
               disabled={!canBuild || busy}
               onClick={() => onBuild(live)}
               aria-label={`Build ${it.title} in Studio`}
-              className="shrink-0 max-md:min-h-11"
+              className="shrink-0 max-md:min-h-11 max-md:min-w-11"
             >
               Add
             </Button>

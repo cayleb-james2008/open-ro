@@ -57,6 +57,8 @@ export function TeamCard({
   toolAcquire,
   clarifyBusy = false,
   onSubmitClarifyAnswers,
+  onOpenSettings,
+  onRetry,
 }: {
   snapshot: SwarmBoardSnapshot;
   fileDiffs?: ScriptFileDiff[];
@@ -69,12 +71,16 @@ export function TeamCard({
   toolAcquire?: ToolAcquire;
   clarifyBusy?: boolean;
   onSubmitClarifyAnswers?: (answers: Record<string, string>, extraText?: string) => void;
+  onOpenSettings?: () => void;
+  onRetry?: () => void;
 }) {
   const done = snapshot.briefs.filter((b) => b.status === "verified").length;
   const total = snapshot.briefs.length;
   const running = snapshot.briefs.find((b) => b.status === "in_progress" || b.status === "awaiting_verification") ?? null;
   const latestPost = [...snapshot.posts].reverse().find((p) => p.author !== "human") ?? null;
   const live = !snapshot.dissolved;
+  // A worker that hit an error posts it to the board; say so here, where the person is looking, instead of "Working".
+  const stoppedMsg = live && latestPost && /stopped on error:/.test(latestPost.text) ? latestPost.text.replace(/^.*?stopped on error:\s*/, "").replace(/\s*\(Details:.*\)\s*$/, "") : null;
   const requests = toolAcquire
     ? snapshot.posts.filter((p) => {
         const phase = toolAcquire.acquire[p.seq]?.state ?? "requested";
@@ -274,6 +280,16 @@ export function TeamCard({
             </Button>
           </div>
         </section>
+      )}
+
+      {stoppedMsg && (
+        <div role="alert" className="mb-2 flex flex-col gap-2 rounded-card border border-hairline bg-pill-warn-bg px-3 py-2.5 text-sm text-pill-warn-fg">
+          <span><strong className="font-medium">The team stopped.</strong> {stoppedMsg}</span>
+          <div className="flex flex-wrap gap-2">
+            {onOpenSettings && <Button type="button" size="sm" variant="outline" onClick={onOpenSettings} className="bg-surface max-md:min-h-11">Open Settings</Button>}
+            {onRetry && <Button type="button" size="sm" onClick={onRetry} className="max-md:min-h-11">Try again</Button>}
+          </div>
+        </div>
       )}
 
       {!awaitingUser && (

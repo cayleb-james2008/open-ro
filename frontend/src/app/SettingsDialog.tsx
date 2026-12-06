@@ -45,6 +45,7 @@ export function SettingsDialog({
   canCheckUpdate,
   onCheckUpdate,
   activeProjectId,
+  startOn,
   children,
 }: {
   theme: "light" | "dark";
@@ -52,6 +53,8 @@ export function SettingsDialog({
   surface?: "classic" | "glass";
   onSurfaceChange?: (s: "classic" | "glass") => void;
   open: boolean;
+  /** Section to show when the dialog opens (for example the model section after a key error). */
+  startOn?: SettingsCat;
   onOpenChange: (open: boolean) => void;
   onApplied: (next: {
     studioConnected: boolean;
@@ -72,7 +75,8 @@ export function SettingsDialog({
   activeProjectId?: string | null;
   children?: ReactNode;
 }) {
-  const [cat, setCat] = useState<SettingsCat>("general");
+  const [cat, setCat] = useState<SettingsCat>(startOn ?? "general");
+  useEffect(() => { if (open) setCat(startOn ?? "general"); }, [open, startOn]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [refreshingModels, setRefreshingModels] = useState(false);
@@ -288,7 +292,7 @@ export function SettingsDialog({
         antigravityIssue: res.antigravity_issue ?? null,
       });
       toast.success(cfg?.web_engine ? "Workspace engine updated" : "Model & Studio settings applied");
-      if (res.api_key_dropped) toast.warning("The model address changed, so the old API key was removed. Type the key for the new address.");
+      if (res.api_key_dropped) toast.warning("The model address changed, so the old key was removed. Type the key for the new address.");
       onOpenChange(false);
     } catch {
       setLoadErr("Could not reach the settings endpoint.");
@@ -687,7 +691,7 @@ export function SettingsDialog({
                       <>
                         {cfg && cfg.detected_gateways.length > 0 && (
                           <div className="flex flex-col gap-1.5">
-                            <span className="text-xs text-ink-2">Running local gateways (no API key needed)</span>
+                            <span className="text-xs text-ink-2">Running local gateways (no key needed)</span>
                             <div className="flex flex-wrap gap-1.5">
                               {cfg.detected_gateways.map((gw) => {
                                 const active = baseUrl.trim() === gw.base_url && modelId.trim() === gw.model_id;
@@ -709,7 +713,7 @@ export function SettingsDialog({
                         )}
 
                         <label className="flex flex-col gap-1 text-xs font-medium text-ink-2">
-                          <span>OpenAI-compatible Base URL</span>
+                          <span>Web address of your AI</span>
                           <Input
                             value={baseUrl}
                             onChange={(e) => setBaseUrl(e.target.value)}
@@ -732,7 +736,7 @@ export function SettingsDialog({
                           <label className="flex flex-col gap-1 text-xs font-medium text-ink-2">
                             <span className="inline-flex items-center gap-1">
                               <KeyRound className="size-3 text-icon" strokeWidth={1.5} aria-hidden />
-                              API Key (optional on 127.0.0.1 / localhost; required for remote hosts)
+                              Your key (leave empty for an AI running on this computer)
                             </span>
                             <Input
                               type="password"
@@ -765,7 +769,7 @@ export function SettingsDialog({
                                 onClick={() => setClearKey(true)}
                                 className="text-ink-2 hover:text-ink max-md:min-h-11"
                               >
-                                Clear saved API key
+                                Clear saved key
                               </Button>
                             </div>
                           )}
@@ -1114,7 +1118,7 @@ export function SettingsDialog({
                       )}
                       <Pill className="bg-tag-research-bg px-2 py-0.5 text-xs text-tag-research-fg">
                         {cfg.has_gemini_api_key || cfg.has_gemini_key || cfg.has_openai_image_api_key
-                          ? "API key saved"
+                          ? "Key saved"
                           : imageProvider === "chatgpt"
                             ? "Built-in browser"
                             : "Optional key"}

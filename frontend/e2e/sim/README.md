@@ -1,6 +1,6 @@
 # Simulated users (`npm run sim:users -- --round N [--only id,id]`)
 
-Six personas drive the real UI in their own first-run sandbox (own ports from 18975, own data and HOME, no AI tools on PATH,
+Twelve personas drive the real UI in their own first-run sandbox (own ports from 18975, own data and HOME, no AI tools on PATH,
 no Studio, no keys; a stub model stands in for the AI account). They type with typos, wait, give up, reload and come back.
 Studio, Sober and plugin controls are blocked in the browser, so a run can never touch a real Studio window or the live app.
 

@@ -85,7 +85,7 @@ describe("v1.48 sidebar-friendly shell components", () => {
       assert.match(await readiness.innerText(), /PRIVATE visibility/);
       assert.match(await readiness.innerText(), /spend_approved=false/);
       assert.match(await readiness.innerText(), /public promotion disabled/);
-      await readiness.getByRole("button", { name: "Ask swarm to run QA" }).waitFor({ state: "visible" });
+      await readiness.getByRole("button", { name: "Ask the team to run QA" }).waitFor({ state: "visible" });
       assert.deepEqual(consoleErrors, []);
     } finally {
       await page.close();

@@ -382,3 +382,8 @@ dialog::backdrop {
     display: none;
   }
 }
+
+/* Touch screens: every button, tab and switch is at least 44px each way (WCAG 2.5.5), whatever the screen width. */
+@media (pointer: coarse) {
+  button:not([data-slot="skip"]), [role="button"], [role="tab"], [role="switch"], [role="menuitem"] { min-height: 44px; min-width: 44px; }
+}

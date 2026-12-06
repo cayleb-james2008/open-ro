@@ -261,7 +261,7 @@ export function AgentAssetsGallery({
             onClick={() => onAskSwarm("Create the first hero egg art sheet, 3D mesh, and HUD icons.")}
             className="bg-surface max-md:min-h-11"
           >
-            Ask swarm to generate assets
+            Ask the team to generate assets
           </Button>
         </div>
       ) : (
@@ -350,7 +350,7 @@ export function AgentAssetsGallery({
                     className="ms-auto gap-1 text-ink-2 hover:text-ink max-md:min-h-11"
                   >
                     <RotateCcw className="size-3.5" strokeWidth={1.5} aria-hidden />
-                    <span>Ask swarm to regenerate</span>
+                    <span>Ask the team to regenerate</span>
                   </Button>
                 </div>
               </li>

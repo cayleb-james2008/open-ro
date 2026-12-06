@@ -124,7 +124,7 @@ export function CheckpointTimeline({
                     <button
                       type="button"
                       onClick={() => node.onInspectTarget?.(node.target!)}
-                      className="inline-flex max-w-[11rem] cursor-pointer items-center gap-1 truncate rounded-sm border border-hairline bg-surface/80 px-1.5 py-0.5 font-mono text-xs text-ink-2 transition-[border-color,color] duration-(--dur-press) hover:border-focus/50 hover:text-ink focus-visible:outline-2 focus-visible:outline-focus"
+                      className="inline-flex max-w-[11rem] cursor-pointer items-center gap-1 truncate rounded-sm border border-hairline bg-surface/80 px-1.5 py-0.5 font-mono text-xs text-ink-2 transition-[border-color,color] duration-(--dur-press) hover:border-focus/50 hover:text-ink focus-visible:outline-2 focus-visible:outline-focus max-md:min-h-11"
                       title={node.target}
                     >
                       <FileCode2 className="size-3 shrink-0 text-icon" strokeWidth={1.5} aria-hidden />
