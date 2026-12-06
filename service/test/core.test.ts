@@ -16,6 +16,8 @@ test("a credential names one server and cannot be forged, voided or revoked", ()
   assert.equal(readCredential({ ...env, EPOCH: "1" }, c), null, "epoch bump voids all");
   assert.equal(readCredential({ ...env, REVOKED: `x,${A}` }, c), null);
   assert.equal(readCredential({ ...env, KILL: "1" }, c), null, "kill switch");
+  assert.equal(readCredential({ ...env, ALLOWED_GUILDS: `${A}` }, c), A, "pinned to its owner's server");
+  assert.equal(readCredential({ ...env, ALLOWED_GUILDS: B }, c), null, "not on the owner's list");
   assert.equal(readCredential(env, "a.b.c"), null);
 });
 

@@ -8,6 +8,7 @@ export type Env = {
   REVOKED?: string;         // comma list of server ids cut off
   EPOCH?: string;           // bump to void every credential
   KILL?: string;            // "1" stops all proxying
+  ALLOWED_GUILDS?: string;  // comma list; when set, only these servers can link or be reached
 };
 
 const b64u = (b: Buffer | string) => Buffer.from(b).toString("base64url");
@@ -22,6 +23,12 @@ export function makeCredential(env: Env, guild: string): string {
   return `${head}.${mac(env.SECRET, `cred|${head}`)}`;
 }
 
+/** An owner can pin the hub to their own servers; unset means any server that completes the Authorize flow. */
+export function allowed(env: Env, guild: string): boolean {
+  const list = (env.ALLOWED_GUILDS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  return list.length === 0 || list.includes(guild);
+}
+
 /** The server a credential names, or null if it is forged, voided, revoked or the hub is off. */
 export function readCredential(env: Env, cred: string): string | null {
   if (env.KILL === "1") return null;
@@ -33,7 +40,7 @@ export function readCredential(env: Env, cred: string): string | null {
   if (!snowflake(guild)) return null;
   if (Buffer.from(e, "base64url").toString() !== (env.EPOCH ?? "0")) return null;
   if ((env.REVOKED ?? "").split(",").map((s) => s.trim()).includes(guild)) return null;
-  return guild;
+  return allowed(env, guild) ? guild : null;
 }
 
 /** Signed, expiring blobs: the OAuth state and the hand-back code. */

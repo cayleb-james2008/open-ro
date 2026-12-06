@@ -7,7 +7,7 @@ export function env(): Env & { BOT_TOKEN: string; CLIENT_SECRET: string; PUBLIC_
   const e = process.env;
   const need = (k: string) => e[k] || (() => { throw new Error(`${k} is not set`); })();
   return { SECRET: need("HUB_SECRET"), CLIENT_ID: need("CLIENT_ID"), CLIENT_SECRET: need("CLIENT_SECRET"), BOT_TOKEN: need("BOT_TOKEN"),
-    REVOKED: e.REVOKED, EPOCH: e.EPOCH, KILL: e.KILL, PUBLIC_URL: e.PUBLIC_URL };
+    REVOKED: e.REVOKED, EPOCH: e.EPOCH, KILL: e.KILL, ALLOWED_GUILDS: e.ALLOWED_GUILDS, PUBLIC_URL: e.PUBLIC_URL };
 }
 
 export const json = (status: number, body: unknown) => Response.json(body, { status, headers: { "cache-control": "no-store" } });

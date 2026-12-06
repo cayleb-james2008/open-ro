@@ -71,5 +71,9 @@ test("linking: the server comes from Discord's answer, the hand-back needs the a
   assert.equal((await callback(new Request("https://hub.example/api/callback?code=c&state=forged"))).status, 400);
   stub(() => Response.json({ message: "bad" }, { status: 400 }));
   assert.equal((await callback(new Request(`https://hub.example/api/callback?code=c&state=${encodeURIComponent(state)}`))).status, 400, "no server from Discord, no link");
+  process.env.ALLOWED_GUILDS = B;
+  stub(() => Response.json({ guild: { id: A } }));
+  assert.equal((await callback(new Request(`https://hub.example/api/callback?code=c&state=${encodeURIComponent(state)}`))).status, 403, "a private hub turns other servers away");
+  delete process.env.ALLOWED_GUILDS;
   void seal;
 });

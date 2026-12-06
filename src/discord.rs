@@ -74,16 +74,14 @@ fn snowflake(id: &str) -> R<&str> {
     ok.then_some(id).ok_or_else(|| "that is not a Discord id".to_string())
 }
 
-/// Where the hub lives. `OPENRO_DISCORD_HUB` overrides (https, or loopback for tests).
-pub fn hub_url() -> Option<String> {
-    let v = std::env::var("OPENRO_DISCORD_HUB").ok().unwrap_or_else(|| DEFAULT_HUB.to_string());
+/// Where this owner's own hub lives: their `discord/hub_url` file (set by their agent once it has deployed one to
+/// their own Vercel account) or `OPENRO_DISCORD_HUB`. No address is built in: with none, setup uses the owner's own bot.
+pub fn hub_url(dir: &Path) -> Option<String> {
+    let v = std::env::var("OPENRO_DISCORD_HUB").ok()
+        .or_else(|| std::fs::read_to_string(dir.join("discord").join("hub_url")).ok())?;
     let v = v.trim().trim_end_matches('/').to_string();
     (v.starts_with("https://") || v.starts_with("http://127.0.0.1:")).then_some(v)
 }
-
-/// Set when the hub is deployed. Empty until then, so the guided setup falls back to the owner's own bot.
-const DEFAULT_HUB: &str = "";
-
 fn base64url(bytes: &[u8]) -> String {
     base64(bytes).replace('+', "-").replace('/', "_").trim_end_matches('=').to_string()
 }
@@ -410,7 +408,7 @@ impl Discord {
             .build();
         let dir = data_dir.join("discord");
         // Linked through the hub: Discord calls go to it, with the server credential as the token.
-        let hub = hub_url().filter(|_| dir.join("hub").try_exists().unwrap_or(false));
+        let hub = hub_url(data_dir).filter(|_| dir.join("hub").try_exists().unwrap_or(false));
         let base = hub.as_ref().map(|h| format!("{h}/api/v10")).unwrap_or_else(|| API_BASE.to_string());
         Discord { base, hub, dir, store, http }
     }
@@ -420,6 +418,15 @@ impl Discord {
         assert!(hub.starts_with("http://127.0.0.1:"), "mock hub must be loopback");
         let d = Self::new(data_dir, store);
         Discord { base: format!("{hub}/api/v10"), hub: Some(hub.to_string()), ..d }
+    }
+
+    /// The owner's agent records the address of the hub it deployed to the owner's own account.
+    pub fn set_hub_url(&self, url: &str) -> R<()> {
+        let u = url.trim().trim_end_matches('/');
+        if !u.starts_with("https://") || u.len() > 200 || u.chars().any(|c| c.is_whitespace() || c.is_control() || "?#@\"'<>".contains(c)) {
+            return Err("The helper service address must be a plain https:// address.".to_string());
+        }
+        std::fs::create_dir_all(&self.dir).and_then(|_| std::fs::write(self.dir.join("hub_url"), u)).map_err(|e| format!("save hub address: {e}"))
     }
 
     /// Whether this server is run through the shared bot.
@@ -471,7 +478,7 @@ impl Discord {
 
     /// The hub's sign-in address for this app, with a fresh secret only this app knows.
     fn link_url(&self, port: u16) -> Option<String> {
-        let hub = self.hub.clone().or_else(hub_url)?;
+        let hub = self.hub.clone().or_else(|| hub_url(self.dir.parent()?))?;
         let path = self.dir.join("link_verifier");
         let verifier = match std::fs::read_to_string(&path) {
             Ok(v) if v.len() >= 32 => v,
@@ -489,7 +496,7 @@ impl Discord {
 
     /// The owner came back from Discord's Authorize page: trade the hub's hand-back for this server's credential.
     pub fn link(&self, blob: &str) -> R<Value> {
-        let hub = self.hub.clone().or_else(hub_url).ok_or("The shared helper is not available yet.")?;
+        let hub = self.hub.clone().or_else(|| hub_url(self.dir.parent()?)).ok_or("No helper service is set up yet.")?;
         let verifier = std::fs::read_to_string(self.dir.join("link_verifier")).map_err(|_| "Start the Discord setup again from the chat.".to_string())?;
         let r = self.http.post(&format!("{hub}/api/redeem"))
             .set("User-Agent", USER_AGENT)

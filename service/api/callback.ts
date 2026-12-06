@@ -1,4 +1,4 @@
-import { open, seal } from "../lib/core.ts";
+import { open, seal, allowed } from "../lib/core.ts";
 import { env, json } from "../lib/hub.ts";
 
 // Discord sends the owner back here. The server comes from Discord's answer to the code exchange,
@@ -16,6 +16,7 @@ export async function GET(req: Request) {
   });
   const guild = r.ok ? (await r.json()).guild?.id : null;
   if (typeof guild !== "string") return json(400, { message: "Discord did not confirm a server. Start again from Open-Ro." });
+  if (!allowed(e, guild)) return json(403, { message: "This helper is private to its owner's servers." });
   const blob = seal(e, "link", { guild, challenge: st.challenge }, 300);
   return Response.redirect(`http://127.0.0.1:${st.port}/#discord_link=${blob}`, 302);
 }

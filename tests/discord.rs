@@ -1184,3 +1184,15 @@ fn connect_through_the_shared_helper_needs_one_tap_and_never_asks_for_a_token() 
     assert_eq!(r["step"], "authorize");
     assert!(!store.has(DISCORD_BOT_KEY) && !d.is_hub());
 }
+
+#[test]
+fn the_hub_address_is_the_owners_own_plain_https_address_and_nothing_is_built_in() {
+    let m = mock();
+    let (d, dir) = client("hubaddr", &m);
+    assert!(openro_rs::discord::hub_url(&dir).is_none(), "no address ships with Open-Ro");
+    for bad in ["http://example.com", "https://a.com/x?y=1", "https://a b.com", "https://u@a.com", ""] {
+        assert!(d.set_hub_url(bad).is_err(), "{bad}");
+    }
+    d.set_hub_url("https://my-own-hub.vercel.app/").unwrap();
+    assert_eq!(openro_rs::discord::hub_url(&dir).as_deref(), Some("https://my-own-hub.vercel.app"));
+}
