@@ -2240,6 +2240,31 @@ pub fn research_roblox_game_to_project(
     )
 }
 
+/// First universe id Roblox search returns for a game name.
+fn search_universe_by_name(agent: &ureq::Agent, base: &str, name: &str) -> Option<u64> {
+    if name.is_empty() || name.len() > 128 {
+        return None;
+    }
+    let q: String = name
+        .bytes()
+        .map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") })
+        .collect();
+    let url = format!("{base}/search-api/omni-search?searchQuery={q}&sessionId=00000000-0000-4000-8000-000000000001&pageType=all");
+    let val: Value = agent
+        .get(&url)
+        .set("Accept", "application/json")
+        .set("User-Agent", concat!("OpenRO/", env!("CARGO_PKG_VERSION")))
+        .call()
+        .ok()?
+        .into_json()
+        .ok()?;
+    val.get("searchResults")?
+        .as_array()?
+        .iter()
+        .flat_map(|g| g.get("contents").and_then(Value::as_array).into_iter().flatten())
+        .find_map(|c| c.get("universeId").and_then(Value::as_u64).filter(|&u| u > 0))
+}
+
 pub fn research_roblox_game_to_project_with_base(
     project_dir: &Path,
     target: &str,
@@ -2247,12 +2272,23 @@ pub fn research_roblox_game_to_project_with_base(
     api_base_override: Option<&str>,
     timeout: Duration,
 ) -> Result<Value, String> {
-    let (raw_id, is_place_id) = parse_roblox_id_input(target)?;
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(timeout.min(Duration::from_secs(5)))
         .timeout_read(timeout)
         .timeout(timeout)
         .build();
+    // A plain game name ("Throw a Devil Fruit for Anime") is looked up on Roblox search.
+    let (raw_id, is_place_id) = match parse_roblox_id_input(target) {
+        Ok(parsed) => parsed,
+        Err(parse_err) => {
+            let search_base = api_base_override.unwrap_or("https://apis.roblox.com").trim_end_matches('/');
+            let found = search_universe_by_name(&agent, search_base, target.trim());
+            match found {
+                Some(universe) => (universe, false),
+                None => return Err(format!("{parse_err}; no Roblox game found named '{}'", target.trim())),
+            }
+        }
+    };
 
     let (apis_base, games_base, thumbs_base) = match api_base_override {
         Some(base) => {
