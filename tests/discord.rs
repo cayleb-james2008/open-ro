@@ -897,3 +897,26 @@ fn automod_rules_block_alert_and_time_out_as_intended() {
         assert_eq!(rule["event_type"], if types == [4] { 2 } else { 1 }, "{name}");
     }
 }
+
+#[test]
+fn a_published_update_is_posted_to_update_log_without_pinging_and_respects_the_switches() {
+    let m = mock();
+    let (d, _dir) = client("announce", &m);
+    assert!(d.announce_update(Some(7), "x").unwrap_err().contains("setup"), "needs the channel first");
+    d.apply(&discord::blueprint()).unwrap();
+    m.clear();
+    d.announce_update(Some(7), "New card pack. @everyone <@&1>").unwrap();
+    let log = m.channel("update-log")["id"].as_str().unwrap().to_string();
+    let post = &m.writes()[0];
+    assert_eq!((post.method.as_str(), post.path.as_str()), ("POST", format!("/api/v10/channels/{log}/messages").as_str()));
+    assert!(post.body["content"].as_str().unwrap().starts_with("**Update live** (version 7)\nNew card pack."));
+    assert_eq!(post.body["allowed_mentions"], json!({ "parse": [] }), "an update never pings");
+    // Owner switch off, then paused: nothing is sent either time.
+    m.clear();
+    d.set_announces_updates(false).unwrap();
+    assert!(d.announce_update(Some(8), "n").unwrap_err().contains("off"));
+    d.set_announces_updates(true).unwrap();
+    d.set_paused(true).unwrap();
+    assert!(d.announce_update(Some(8), "n").unwrap_err().contains("paused"));
+    assert!(m.writes().is_empty());
+}

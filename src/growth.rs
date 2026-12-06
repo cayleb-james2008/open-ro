@@ -47,6 +47,15 @@ fn now_secs() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
+/// After a game update goes live: post it to the Discord server if one is connected.
+/// Never fails the publish; the answer says what happened.
+pub fn announce_published(data_dir: &Path, version: Option<u64>, notes: &str) -> Value {
+    match discord_for(data_dir).announce_update(version, notes) {
+        Ok(_) => json!("posted to #update-log"),
+        Err(e) => json!(format!("not posted to Discord: {e}")),
+    }
+}
+
 /// Background upkeep for Discord and the ads optimiser. Each runs on its own thread
 /// so a slow Discord reply never delays an ads pause. Call once at boot.
 pub fn start_workers(shared: &Arc<Shared>) {

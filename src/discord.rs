@@ -399,6 +399,40 @@ impl Discord {
         result.map_err(|e| format!("message reading switch: {e}"))
     }
 
+    /// Whether a published game update is posted to #update-log. On unless the owner turned it off.
+    pub fn announces_updates(&self) -> bool {
+        !self.dir.join("update_posts_off").try_exists().unwrap_or(true)
+    }
+
+    /// Owner switch; deliberately not an agent tool.
+    pub fn set_announces_updates(&self, on: bool) -> R<()> {
+        let flag = self.dir.join("update_posts_off");
+        let result = if on {
+            match std::fs::remove_file(&flag) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+                _ => Ok(()),
+            }
+        } else {
+            std::fs::create_dir_all(&self.dir).and_then(|_| std::fs::write(&flag, b""))
+        };
+        result.map_err(|e| format!("update posts switch: {e}"))
+    }
+
+    /// A game update went live: say so in #update-log. Only the version and the notes the
+    /// publisher wrote, never a ping. Goes through [`Discord::write`] like everything else.
+    pub fn announce_update(&self, version: Option<u64>, notes: &str) -> R<Value> {
+        if !self.configured() {
+            return Err("Discord is not set up".to_string());
+        }
+        if !self.announces_updates() {
+            return Err("update posts are off".to_string());
+        }
+        let channel = self.connected()?.managed.get("channel:update-log").cloned().ok_or("apply the Discord server setup first")?;
+        let notes: String = notes.trim().chars().take(1500).collect();
+        let head = version.map(|v| format!("**Update live** (version {v})")).unwrap_or_else(|| "**Update live**".to_string());
+        self.post_message(&channel, &if notes.is_empty() { head } else { format!("{head}\n{notes}") }, None)
+    }
+
     pub fn status(&self) -> Value {
         let st = self.state().unwrap_or_default();
         json!({
@@ -407,6 +441,7 @@ impl Discord {
             "application_id": st.application_id,
             "agent_reads_messages": self.agent_may_read_messages(),
             "paused": self.paused(),
+            "announces_updates": self.announces_updates(),
             "guild_id": st.guild_id,
             "invite_url": invite_url(&st.application_id, Some(&st.guild_id)).ok(),
             "managed": st.managed,
