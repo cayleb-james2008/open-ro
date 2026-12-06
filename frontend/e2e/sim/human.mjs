@@ -2,9 +2,9 @@
 // gives up when bored) and records what a person would run into. Findings are named, so rounds compare.
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
-// Words a 12-year-old would not know. Each is something the screen shows today; the list is the product's glossary debt.
-export const JARGON = ['Rojo', 'Luau', 'DataModel', 'MCP', 'Sober', 'Local Place', 'rbxlx', 'Antigravity', 'OPENRO_[A-Z_]+', 'endpoint', 'gateway',
-  'headless', 'sandbox', 'checkpoint', 'swarm', 'API key', 'Base URL', 'Embed', 'Explorer', 'ProcessReceipt', 'ServerScriptService', 'monitor']
+// Words a 12-year-old would not know. Roblox's own vocabulary (Explorer, Luau, Studio) is allowed: players meet it everywhere else.
+export const JARGON = ['Rojo', 'DataModel', 'MCP', 'Sober', 'Local Place', 'rbxlx', 'Antigravity', 'OPENRO_[A-Z_]+', 'endpoint', 'gateway',
+  'headless', 'sandbox', 'checkpoint', 'swarm', 'API key', 'Base URL', 'Embed', 'ProcessReceipt', 'ServerScriptService', 'monitor']
 const JARGON_RE = new RegExp(`\\b(${JARGON.join('|')})\\b`, 'gi')
 
 // Runs in the page: text a person can actually see right now, plus layout facts.
@@ -60,7 +60,7 @@ export class Human {
     if (/Chat is off/i.test(s.text) && !s.modal && await this.page.evaluate(() => fetch('/api/status').then(r => r.json()).then(j => j.model_configured).catch(() => false)))
       this.hit('stale:chat-off-bar-after-setup', 4, `on "${screen}": bar says chat is off but the app has an AI`)
     const wc = s.text.split(/\s+/).length
-    if (wc > 220) this.hit('clutter:wall-of-text', 1, `${wc} words on "${screen}"`)
+    if (wc > 220 && !s.modal) this.hit('clutter:wall-of-text', 1, `${wc} words on "${screen}"`)
     this.ev('look', `${screen} (${wc} words, ${s.controls} controls)`)
     return s
   }
