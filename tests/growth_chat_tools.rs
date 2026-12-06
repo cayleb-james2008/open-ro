@@ -161,7 +161,7 @@ fn chat_reaches_growth_tools_but_never_spend_or_settings() {
     std::env::remove_var("OPENRO_OPENCLOUD_BASE");
     // The chat's system prompt names the growth tools, because they can run here.
     assert!(asked.lock().unwrap().first().is_some_and(|b| b.contains("GROWTH (the game's Discord server")), "the chat prompt does not list the growth tools");
-    assert!(!openro_rs::agent::project_system_prompt().contains("GROWTH"), "plan previews and team workers must not be told about growth tools");
+    assert!(!openro_rs::agent::project_system_prompt().contains("GROWTH"), "the fixed project prompt must not list growth tools; they are added only where the hook is set");
     assert!(!data.join("ads/spend_cap.json").exists(), "the chat set a spending cap");
     assert!(!data.join("discord/agent_reads_messages").exists(), "the chat turned member reading on");
     let adapters = std::fs::read_to_string(data.join("adapters.json")).unwrap_or_default();

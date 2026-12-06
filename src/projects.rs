@@ -112,8 +112,9 @@ pub fn safe_join(root: &Path, rel: &str) -> Result<PathBuf, String> {
         return Err(format!("path '{rel}' must stay inside the project folder"));
     }
     // The rest of the data folder is off limits from a project that holds it, not to
-    // OpenRO's own stores whose root is the data folder (GUI screens, sandbox proofs).
-    let wider = !crate::secrets::is_off_limits(root) && crate::secrets::is_off_limits(&joined);
+    // OpenRO's own stores whose root is the data folder itself (GUI screens, sandbox proofs).
+    let own_store = crate::secrets::data_dirs().contains(&root_canon);
+    let wider = !own_store && crate::secrets::is_off_limits(&joined);
     if crate::secrets::is_protected(&joined) || wider {
         return Err(format!("'{rel}': {}", crate::secrets::PROTECTED_MSG));
     }

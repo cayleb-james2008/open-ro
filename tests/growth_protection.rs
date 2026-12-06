@@ -83,6 +83,22 @@ fn agent_file_tools_cannot_touch_secrets_or_discord_state() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// The data-folder rule keeps projects out of OpenRO's data folder, but OpenRO's own
+/// stores rooted at the data folder itself (GUI screens, Ideas sandbox proofs) still save
+/// there. The folder is left in place: other tests' sandboxes mask every registered one.
+#[test]
+fn openro_stores_in_the_data_folder_still_save() {
+    let (root, data) = setup("stores");
+    assert!(openro_rs::projects::safe_join(&root, "openro-data/ui/hud.screen.json").is_err(), "a project reached the data folder");
+    assert!(openro_rs::projects::safe_join(&data, "ui/hud.screen.json").is_ok(), "the GUI store cannot save");
+    assert!(openro_rs::projects::safe_join(&data, ".openro/sandbox/latest.json").is_ok(), "sandbox proofs cannot save");
+    assert!(openro_rs::projects::safe_join(&data, "secrets/discord_bot_token").is_err());
+    assert!(openro_rs::projects::safe_join(&data, "discord/paused").is_err());
+    // A project kept in the data folder outside projects/ gets no such pass.
+    std::fs::create_dir_all(data.join("stray")).unwrap();
+    assert!(openro_rs::projects::safe_join(&data.join("stray"), "main.luau").is_err(), "a project in the data folder was let in");
+}
+
 /// `project_run_lune` runs a program. A stand-in for `lune` tries the attacks a real
 /// script could: read the token, delete the pause flag, empty the action log.
 #[cfg(target_os = "linux")]
