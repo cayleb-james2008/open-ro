@@ -89,10 +89,11 @@ pub fn touches_protected(path: &Path) -> bool {
     list.iter().any(|d| p.starts_with(d) || d.starts_with(&p))
 }
 
-/// True inside a running server's data folder but outside its `projects/` folder.
+/// True inside a running server's data folder but outside its game folders: `projects/`,
+/// and `teamwork-default/`, where a team builds when no project is open.
 fn in_data_area(p: &Path) -> bool {
     let data = DATA_DIRS.read().unwrap_or_else(|e| e.into_inner());
-    data.iter().any(|d| p.starts_with(d) && !p.starts_with(d.join("projects")))
+    data.iter().any(|d| p.starts_with(d) && !["projects", "teamwork-default"].iter().any(|g| p.starts_with(d.join(g))))
 }
 
 /// For agent file tools, project file routes and git staging: the protected folders and
@@ -350,6 +351,16 @@ mod tests {
         assert_eq!(s.get(GEMINI_KEY).as_deref(), Some("stored-key-1"));
         assert_eq!(s.get(OPENAI_IMAGE_KEY).as_deref(), Some("oai-key-3"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn team_can_write_its_game_but_not_app_data() {
+        let data = std::env::temp_dir().join(format!("openro-secrets-area-{}", std::process::id()));
+        DATA_DIRS.write().unwrap().push(data.clone());
+        assert!(!in_data_area(&data.join("teamwork-default/src/server/Main.server.luau")));
+        assert!(!in_data_area(&data.join("projects/obby/src/a.luau")));
+        assert!(in_data_area(&data.join("settings.json")));
+        assert!(in_data_area(&data.join("teamwork-runs.json")));
     }
 
     #[test]
