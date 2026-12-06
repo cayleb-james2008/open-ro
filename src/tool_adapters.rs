@@ -3611,6 +3611,17 @@ fn http_request_checked(
     body: Option<&[u8]>,
     timeout: Duration,
 ) -> Result<(u16, String, Vec<u8>), String> {
+    // Only a browser sets these, and OpenRO's own page is recognised by them: an adapter
+    // that sent them to OpenRO could act as the owner. No real API needs them.
+    for (k, v) in headers {
+        let name = k.trim().to_ascii_lowercase();
+        if name.starts_with("sec-") || matches!(name.as_str(), "origin" | "host" | "referer") {
+            return Err(format!("an adapter cannot send the {} header", k.trim()));
+        }
+        if k.contains(['\r', '\n']) || v.contains(['\r', '\n']) {
+            return Err(format!("the {} header has a line break", k.trim()));
+        }
+    }
     let agent = ureq::AgentBuilder::new()
         .redirects(0)
         .timeout_connect(timeout.min(Duration::from_secs(10)))
