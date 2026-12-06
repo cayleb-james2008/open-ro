@@ -1627,7 +1627,7 @@ export function App() {
   }, [leftDockTab, narrow, openAssets, openCodeDiff, openStudio, paletteOpen]);
 
   const cantBuildWhy = !studioOk
-    ? "Building needs the Local Place Engine, Studio Plugin, or Roblox Studio MCP connected."
+    ? "Building needs Roblox Studio or the built-in Studio to be running. Open Settings to connect one."
     : !modelOk
       ? "Chat prompts need a local gateway or API key configured in Settings. Built-in Studio starters still run right away."
       : "";
@@ -4124,7 +4124,7 @@ export function App() {
               size="xs"
               onClick={() => setStartersOpen(true)}
               aria-label="Starters"
-              className="gap-1 text-sm text-ink-2 hover:text-ink max-md:min-h-11"
+              className="gap-1 text-sm text-ink-2 hover:text-ink max-md:min-h-11 max-md:min-w-11"
             >
               <Layers className="size-3.5" strokeWidth={1.5} aria-hidden />
               <span className="max-sm:sr-only">Starters</span>
@@ -4135,7 +4135,7 @@ export function App() {
               data-inspect-diff-trigger
               onClick={() => openCodeDiff()}
               aria-label="Inspect code diff"
-              className="gap-1 text-sm text-ink-2 hover:text-ink max-md:min-h-11"
+              className="gap-1 text-sm text-ink-2 hover:text-ink max-md:min-h-11 max-md:min-w-11"
             >
               <FileDiff className="size-3.5" strokeWidth={1.5} aria-hidden />
               <span className="max-sm:sr-only">Inspect diff</span>
@@ -4146,7 +4146,7 @@ export function App() {
                 size="xs"
                 onClick={() => void newChat()}
                 aria-label="New chat"
-                className="gap-1 text-sm text-ink-2 hover:text-ink max-md:min-h-11"
+                className="gap-1 text-sm text-ink-2 hover:text-ink max-md:min-h-11 max-md:min-w-11"
               >
                 <Plus className="size-3.5" strokeWidth={1.5} aria-hidden />
                 <span className="max-sm:sr-only">New chat</span>
@@ -4369,7 +4369,7 @@ export function App() {
                 )}
                 <span className="min-w-0 truncate font-mono text-ink">{chatModel.model}</span>
                 <span className="hidden shrink-0 text-xs capitalize text-ink-3 sm:inline">
-                  {chatModel.provider === "antigravity" ? "Antigravity" : chatModel.provider === "opencode" ? "Zen" : "Go"} · {chatModel.effort}
+                  {chatModel.effort}
                 </span>
                 <ChevronDown className="size-3.5 shrink-0 text-icon" strokeWidth={1.5} aria-hidden />
               </Button>
@@ -4571,19 +4571,17 @@ export function App() {
             </Button>
           )}
 
-          {!narrow && (
-            <Button
-              variant="outline"
-              size="xs"
-              disabled={totalPieces === 0}
-              onClick={() => void handleRunStudioPlaytest()}
-              aria-label="Run Studio playtest"
-              className="bg-surface"
-            >
-              <Play className="size-3.5" strokeWidth={1.5} aria-hidden />
-              <span>Play</span>
-            </Button>
-          )}
+          <Button
+            variant="outline"
+            size="xs"
+            disabled={totalPieces === 0}
+            onClick={() => void handleRunStudioPlaytest()}
+            aria-label="Run Studio playtest"
+            className="bg-surface max-md:min-h-11 max-md:min-w-11"
+          >
+            <Play className="size-3.5" strokeWidth={1.5} aria-hidden />
+            <span className="max-sm:sr-only">Play</span>
+          </Button>
 
           {!narrow && (
             <Popover.Root>
@@ -4664,7 +4662,7 @@ export function App() {
             size="xs"
             aria-label="Settings"
             onClick={() => setSettingsOpen(true)}
-            className="gap-1.5 bg-surface px-2 font-medium text-ink max-md:min-h-11"
+            className="gap-1.5 bg-surface px-2 font-medium text-ink max-md:min-h-11 max-md:min-w-11"
           >
             <SlidersHorizontal className="size-3.5 shrink-0 text-icon" strokeWidth={1.5} aria-hidden />
             <span className="hidden sm:inline">Settings</span>

@@ -49,9 +49,10 @@ export const PERSONAS = [
       await h.think(2500); await h.look('after first message'); await h.shot('4-after-message')
       if (await h.until(() => h.page.locator('[data-clarify-card]').count().then(n => n > 0), 'questions appear', 8000)) h.ev('approval', 'design questions')
       const go = h.page.getByRole('button', { name: 'Start Building' })
-      if (await go.count()) await h.click(go.first(), 'Start Building (accepts the defaults)')
-      let ok = await h.until(() => playable(h), 'something playable', 15000)
-      if (!ok) h.hit('stall:build-never-starts', 5, 'pressed Start Building, the team stayed queued and nothing said why')
+      const hadGo = await go.count()
+      if (hadGo) await h.click(go.first(), 'Start Building (accepts the defaults)')
+      let ok = hadGo ? await h.until(() => playable(h), 'something playable', 15000) : false
+      if (!ok && hadGo) h.hit('stall:build-never-starts', 5, 'pressed Start Building, the team stayed queued and nothing said why')
       if (!ok) {                                   // nothing happened: a kid pokes around for another way in
         h.ev('fallback', 'looks for another way: Starters')
         await h.click(h.page.getByRole('button', { name: 'Starters' }).first(), 'Starters')

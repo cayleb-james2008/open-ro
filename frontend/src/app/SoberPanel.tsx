@@ -136,13 +136,13 @@ export function SoberPanel({ projectId }: { projectId?: string | null }) {
       });
       const data = (await r.json()) as { error?: string; muted?: boolean };
       if (!r.ok) {
-        toast.error(data.error || "Could not start the Sober run.");
+        toast.error(data.error || "Could not start the game player.");
         return;
       }
-      toast.success(data.muted === false ? "Sober started (audible)." : "Sober started (muted).");
+      toast.success(data.muted === false ? "Player started (sound on)." : "Player started (muted).");
       await refreshStatus();
     } catch {
-      toast.error("Could not reach the Sober runner.");
+      toast.error("Could not reach the game player.");
     } finally {
       setBusy(false);
     }
@@ -159,15 +159,15 @@ export function SoberPanel({ projectId }: { projectId?: string | null }) {
       });
       const data = (await r.json()) as { all_gone?: boolean; error?: string };
       if (!r.ok) {
-        toast.error(data.error || "Could not stop the Sober run.");
+        toast.error(data.error || "Could not stop the game player.");
         return;
       }
-      if (data.all_gone) toast.success("Sober stopped. Every tracked process is gone.");
-      else toast.warning("Sober stopped, but a process could not be confirmed gone.");
+      if (data.all_gone) toast.success("Player stopped.");
+      else toast.warning("Player stopped, but something may still be running.");
       setFrame(null);
       await refreshStatus();
     } catch {
-      toast.error("Could not reach the Sober runner.");
+      toast.error("Could not reach the game player.");
     } finally {
       setBusy(false);
     }
@@ -229,7 +229,7 @@ export function SoberPanel({ projectId }: { projectId?: string | null }) {
               size="xs"
               disabled={busy}
               onClick={() => void stop()}
-              aria-label="Stop Sober run"
+              aria-label="Stop the game player"
               className="bg-surface max-md:min-h-11"
             >
               <Square className="size-3.5" strokeWidth={1.5} aria-hidden />
@@ -241,7 +241,7 @@ export function SoberPanel({ projectId }: { projectId?: string | null }) {
               size="xs"
               disabled={busy || !slug}
               onClick={() => void start()}
-              aria-label="Start Sober run"
+              aria-label="Start the game player"
               className="max-md:min-h-11"
             >
               <Play className="size-3.5" strokeWidth={1.5} aria-hidden />
@@ -253,7 +253,7 @@ export function SoberPanel({ projectId }: { projectId?: string | null }) {
             size="xs"
             disabled={!running}
             onClick={() => void grabFrame()}
-            aria-label="Capture Sober frame"
+            aria-label="Take a picture of the game"
             className="text-ink-2 hover:text-ink max-md:min-h-11"
           >
             <Camera className="size-3.5" strokeWidth={1.5} aria-hidden />
@@ -266,7 +266,7 @@ export function SoberPanel({ projectId }: { projectId?: string | null }) {
               if (!logOpen) void refreshLogs();
               setLogOpen((v) => !v);
             }}
-            aria-label="Toggle Sober logs"
+            aria-label="Show or hide the player log"
             className="text-ink-2 hover:text-ink max-md:min-h-11"
           >
             <ScrollText className="size-3.5" strokeWidth={1.5} aria-hidden />
@@ -277,7 +277,7 @@ export function SoberPanel({ projectId }: { projectId?: string | null }) {
 
       {!slug && (
         <div className="rounded-card border border-hairline bg-surface px-3 py-2 text-xs text-ink-2">
-          Open a project to start a Sober run. The run stays muted and inside OpenRO.
+          Open a project to play it here. The run stays muted and inside OpenRO.
         </div>
       )}
 
@@ -298,7 +298,7 @@ export function SoberPanel({ projectId }: { projectId?: string | null }) {
             <img
               ref={soberImgRef}
               src={frame}
-              alt="Live Sober viewport captured from the private display"
+              alt="Live picture of the game, taken from the private display"
               draggable={false}
               onLoad={sampleSoberFrame}
               className="absolute max-w-none select-none"
@@ -318,7 +318,7 @@ export function SoberPanel({ projectId }: { projectId?: string | null }) {
             <span className="grid size-11 place-items-center rounded-sm border border-hairline bg-surface text-icon">
               <MonitorPlay className="size-5" strokeWidth={1.5} aria-hidden />
             </span>
-            <h3 className="text-sm font-medium text-ink">No Sober frame yet</h3>
+            <h3 className="text-sm font-medium text-ink">Nothing playing yet</h3>
             <p className="text-xs leading-relaxed text-ink-2">
               Start a run to capture the private display here. Nothing opens over your desktop and
               the audio stays muted.
@@ -365,7 +365,7 @@ export function SoberPanel({ projectId }: { projectId?: string | null }) {
             </span>
           </div>
           <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-sm border border-hairline bg-board/50 p-2 font-mono text-xs text-ink-2">
-            {logs.raw_tail || "No Sober log yet."}
+            {logs.raw_tail || "Nothing logged yet."}
           </pre>
         </div>
       )}

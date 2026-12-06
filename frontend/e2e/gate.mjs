@@ -34,7 +34,7 @@ const openBoard = async (p) => {
 const openSober = async (p) => {
   await p.locator('[aria-label="Studio workbench tab"] button').filter({ hasText: /^Live/ }).first().click();
   const tools = p.locator('[role="tablist"][aria-label="Agent tool live view"]');
-  if ((await tools.count()) > 0) await tools.getByRole("tab", { name: "Sober" }).click();
+  if ((await tools.count()) > 0) await tools.getByRole("tab", { name: "Play", exact: true }).click();
   await p.locator("[data-sober-panel]").waitFor({ state: "visible", timeout: UI_READY_TIMEOUT });
 };
 
@@ -924,7 +924,7 @@ try {
   const toolTabs = await p.locator('[role="tablist"][aria-label="Agent tool live view"] [role="tab"]').allTextContents();
   check(
     "Clicking a Swarm member opens its per-agent live view with 3 tool tabs",
-    headerText.includes("@") && ["Sober", "Roblox Studio", "Blender"].every((t) => toolTabs.some((x) => x.includes(t))),
+    headerText.includes("@") && ["Play", "Roblox Studio", "Blender"].every((t) => toolTabs.some((x) => x.includes(t))),
     JSON.stringify({ headerText, toolTabs }),
   );
   const toolList = p.locator('[role="tablist"][aria-label="Agent tool live view"]');

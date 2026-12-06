@@ -26,7 +26,7 @@ import type {
 export type AgentToolId = "sober" | "studio" | "blender";
 
 const TOOLS: ReadonlyArray<{ id: AgentToolId; label: string }> = [
-  { id: "sober", label: "Sober" },
+  { id: "sober", label: "Play" },
   { id: "studio", label: "Roblox Studio" },
   { id: "blender", label: "Blender" },
 ];
@@ -55,7 +55,7 @@ type ForgeStatusSnap = {
 export function toolLabel(tool: AgentToolId): string {
   if (tool === "studio") return "Roblox Studio (Vinegar)";
   if (tool === "blender") return "Blender";
-  return "the Roblox client (Sober)";
+  return "the Roblox player";
 }
 
 /** Auto-pick the tool an agent is using from its latest board step, brief, or role. */

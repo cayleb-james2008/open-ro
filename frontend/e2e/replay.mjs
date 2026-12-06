@@ -81,7 +81,7 @@ try {
   // Live view tab renders the active agent tool viewport; switch to Sober to verify Sovereign panel.
   await page.locator('[aria-label="Studio workbench tab"] button').filter({ hasText: /^Live/ }).first().click();
   const tools = page.locator('[role="tablist"][aria-label="Agent tool live view"]');
-  if ((await tools.count()) > 0) await tools.getByRole("tab", { name: "Sober" }).click();
+  if ((await tools.count()) > 0) await tools.getByRole("tab", { name: "Play", exact: true }).click();
   await page.locator("[data-sober-panel]").waitFor({ state: "visible", timeout: 8000 });
   check("Studio tab renders Sober panel only", await page.locator("[data-sober-panel]").isVisible());
   const soberOverflowDark = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);

@@ -1081,7 +1081,7 @@ export function StudioChip({
     : workspaceMode === "plugin"
       ? "Plugin Live"
       : workspaceMode === "local_place"
-        ? "Local Place"
+        ? "Built-in Studio"
         : workspaceMode === "browser_place"
           ? "Browser Place"
           : "Studio Live";

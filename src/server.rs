@@ -12781,7 +12781,7 @@ pub fn render_page_full(
 ) -> String {
     let chip = match workspace_mode {
         "studio_mcp" if studio_connected => "Studio connected",
-        "local_place" if studio_connected => "Local Place ready",
+        "local_place" if studio_connected => "Built-in Studio ready",
         _ => "Studio not connected",
     };
     let chip_class = if studio_connected { "on" } else { "off" };
@@ -12790,7 +12790,7 @@ pub fn render_page_full(
         banners.push_str("<div class=\"banner\" id=\"no-key-banner\"><span><strong>Chat is off: no AI is set up yet.</strong> Open Settings and pick an AI to start building.</span></div>");
     }
     if !studio_connected {
-        banners.push_str("<div class=\"banner\" id=\"no-studio-banner\"><span><strong>Studio not connected.</strong> OpenRO cannot build until Roblox Studio or the Local Place Engine is connected. Open Settings or set OPENRO_MCP_COMMAND.</span></div>");
+        banners.push_str("<div class=\"banner\" id=\"no-studio-banner\"><span><strong>Studio not connected.</strong> OpenRO cannot build until Roblox Studio or the built-in Studio is running. Open Settings to connect one.</span></div>");
     }
     if !recovered.is_empty() {
         let names: Vec<String> = recovered.iter().map(|n| format!("<code>{}</code>", esc_html(n))).collect();
