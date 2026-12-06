@@ -2674,8 +2674,6 @@ fn guarded_script_command_inner<A: AsRef<std::ffi::OsStr>>(bin: &Path, dir: &Pat
             let mut sb = sandbox_args(bin, dir, true, true, &protected, &crate::secrets::data_dirs());
             // sandbox_args ends with `--chdir <dir>`; start in `cwd` instead.
             sb.truncate(sb.len().saturating_sub(2));
-            let named: Vec<&std::ffi::OsStr> = args.iter().map(|a| a.as_ref()).chain([cwd.as_os_str()]).collect();
-            keep_named_paths(&mut sb, &named, dir, &protected, &crate::secrets::data_dirs());
             let abs = std::fs::canonicalize(cwd).unwrap_or_else(|_| std::path::absolute(cwd).unwrap_or_else(|_| cwd.to_path_buf()));
             sb.push("--chdir".into());
             sb.push(abs.into_os_string());
@@ -2706,15 +2704,7 @@ fn guarded_command_with<A: AsRef<std::ffi::OsStr>>(bin: &Path, dir: &Path, args:
     match bubblewrap().filter(|_| !protected.is_empty()) {
         Some(bwrap) => {
             let mut cmd = crate::spawn::host(bwrap);
-            let data_dirs = crate::secrets::data_dirs();
-            let mut sb = sandbox_args(bin, dir, offline, own_pids, &protected, &data_dirs);
-            if offline {
-                let chdir = sb.split_off(sb.len().saturating_sub(2));
-                let named: Vec<&std::ffi::OsStr> = args.iter().map(|a| a.as_ref()).collect();
-                keep_named_paths(&mut sb, &named, dir, &protected, &data_dirs);
-                sb.extend(chdir);
-            }
-            cmd.args(sb);
+            cmd.args(sandbox_args(bin, dir, offline, own_pids, &protected, &crate::secrets::data_dirs()));
             cmd.arg("--").arg(bin);
             harden_inner(&mut cmd, bin);
             cmd.args(args);
@@ -2757,35 +2747,6 @@ fn sandbox_home() -> Option<PathBuf> {
     let home = PathBuf::from(std::env::var_os("HOME").filter(|h| !h.is_empty())?);
     let home = std::fs::canonicalize(&home).unwrap_or(home);
     (home.is_absolute() && home.components().count() > 1).then_some(home)
-}
-
-/// Read-only binds, added after `sandbox_args`, for paths OpenRO itself passes to an
-/// offline program (its script, spec and output folders, its start folder) when they
-/// sit in the hidden home folder. A path in or around the project (already writable)
-/// or a data folder is left alone, so nothing hidden is shown again.
-fn keep_named_paths(out: &mut Vec<std::ffi::OsString>, paths: &[&std::ffi::OsStr], dir: &Path, protected: &[PathBuf], data_dirs: &[PathBuf]) {
-    let Some(home) = sandbox_home() else { return };
-    let canon = |p: &Path| std::fs::canonicalize(p).ok();
-    let dir = canon(dir).unwrap_or_else(|| dir.to_path_buf());
-    let hidden: Vec<PathBuf> = protected.iter().chain(data_dirs).map(|d| canon(d).unwrap_or_else(|| d.clone())).collect();
-    let mut seen: Vec<PathBuf> = Vec::new();
-    for raw in paths {
-        let path = Path::new(raw);
-        if !path.is_absolute() {
-            continue;
-        }
-        let Some(p) = canon(path) else { continue };
-        if !p.starts_with(&home) || p.starts_with(&dir) || dir.starts_with(&p) {
-            continue;
-        }
-        if hidden.iter().any(|h| p.starts_with(h) || h.starts_with(&p)) || seen.contains(&p) {
-            continue;
-        }
-        out.push("--ro-bind".into());
-        out.push(p.as_os_str().to_owned());
-        out.push(p.as_os_str().to_owned());
-        seen.push(p);
-    }
 }
 
 /// The bubblewrap arguments before `--`.
@@ -2848,6 +2809,8 @@ pub(crate) fn sandbox_args(
         let mut mounts: Vec<(PathBuf, M)> = vec![(PathBuf::from("/tmp"), M::Tmpfs), (PathBuf::from("/run"), M::Tmpfs)];
         // The home folder holds SSH keys and model CLI sign-in files that a script could
         // copy into the project. It looks empty, apart from the folders tools live in.
+        // Callers keep the files a run needs inside `dir` (the project or a scratch
+        // folder); nothing a request or the agent names is bound back.
         if let Some(home) = sandbox_home() {
             mounts.push((home.clone(), M::Tmpfs));
             for rel in HOME_TOOL_DIRS {
