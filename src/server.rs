@@ -13204,7 +13204,9 @@ fn ensure_game_spec_and_contract(
                 "polished-hud",
                 "roblox-craft-bar",
                 "monetization-and-pages",
-                "studio-pipeline"
+                "studio-pipeline",
+                "ui-style-recipes",
+                "reference-first-craft"
             ])
         } else {
             json!([
@@ -13213,7 +13215,9 @@ fn ensure_game_spec_and_contract(
                 "polished-hud",
                 "roblox-craft-bar",
                 "monetization-and-pages",
-                "studio-pipeline"
+                "studio-pipeline",
+                "ui-style-recipes",
+                "reference-first-craft"
             ])
         };
         let spec = json!({

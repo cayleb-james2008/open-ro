@@ -40,8 +40,8 @@ fn library_defaults_install_uninstall_configure_0600_and_test() {
     let initial = mgr.list_json();
     assert_eq!(initial["ok"], true);
     let packs = initial["packs"].as_array().expect("packs array");
-    assert_eq!(packs.len(), 10);
-    assert_eq!(initial["prompt_skills_count"], 4);
+    assert_eq!(packs.len(), 9);
+    assert_eq!(initial["prompt_skills_count"], 6);
 
     let default_ids: Vec<&str> = packs
         .iter()
@@ -54,7 +54,9 @@ fn library_defaults_install_uninstall_configure_0600_and_test() {
             "roblox-studio-core",
             "blender-3d-pipeline",
             "roblox-market-taste",
-            "character-parts-forge"
+            "character-parts-forge",
+            "audio-sfx-gen",
+            "cc0-sfx-packs"
         ]
     );
     let optional_ids: Vec<&str> = packs
@@ -66,10 +68,7 @@ fn library_defaults_install_uninstall_configure_0600_and_test() {
         optional_ids,
         vec![
             "image-gen-studio",
-            "model-3d-gen",
             "video-gen-studio",
-            "audio-sfx-gen",
-            "cc0-sfx-packs",
             "rojo-open-cloud"
         ]
     );
@@ -105,11 +104,7 @@ fn library_defaults_install_uninstall_configure_0600_and_test() {
         .expect_err("must 404 unknown pack");
     assert_eq!(err_unknown.status, 404);
 
-    // Install audio-sfx-gen & image-gen-studio -> dynamically expands active_tools & prompt
-    let before_tools = mgr.active_tools().len();
-    let inst_audio = mgr.install("audio-sfx-gen").expect("install audio-sfx-gen");
-    assert_eq!(inst_audio["pack"]["installed"], true);
-    assert!(mgr.active_tools().len() > before_tools);
+    // Audio is a core default; image-gen-studio -> dynamically expands active_tools & prompt
     assert!(mgr
         .active_tools()
         .contains(&"generate_audio_sfx".to_string()));
@@ -189,10 +184,14 @@ fn library_defaults_install_uninstall_configure_0600_and_test() {
     assert!(cleared["pack"]["masked_key"].is_null());
 
     let uninst = reloaded
-        .uninstall("audio-sfx-gen")
-        .expect("uninstall audio-sfx-gen");
+        .uninstall("image-gen-studio")
+        .expect("uninstall image-gen-studio");
     assert_eq!(uninst["ok"], true);
-    assert!(!reloaded.is_installed("audio-sfx-gen"));
+    assert!(!reloaded.is_installed("image-gen-studio"));
+    assert_eq!(
+        reloaded.uninstall("audio-sfx-gen").expect_err("core pack").status,
+        400
+    );
 
     // Windows Blender scanner pure unit test
     let win_pf = tmp.join("ProgramFiles");

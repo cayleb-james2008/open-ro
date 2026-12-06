@@ -325,7 +325,7 @@ RESEARCH, ART, 3D, AUDIO & UPLOAD TOOLS:\n\
 {}\n\n\
 Workflow — Study -> Build -> Check -> Refine (ONE JSON object per turn): First Study (respect `clean_room`; record verified facts with `evidence_record`, log open questions with `unknown_add`, validate `mechanics_check`), then Build (`project_write_file`/`project_edit_file`), then Check (`project_check`/`project_run_lune`/`project_sync`/`project_playtest`, resolving unknowns via `unknown_update` only with verified `ev_*` IDs), then Refine until `study_status` and verification pass cleanly before {{\"done\": true, \"summary\": \"...\"}}.\n\n{}",
         crate::ui_kit::prompt_guidance(),
-        crate::art_knowledge::prompt_guidance()
+        format!("{}{}", crate::craft_defaults!(), crate::art_knowledge::prompt_guidance())
     )
 }
 
@@ -357,7 +357,8 @@ RESEARCH, ART, 3D, AUDIO & LIVEOPS:\n\
 STUDY & RULES (Study -> Build -> Check -> Refine):\n\
 - evidence_record / evidence_list / unknown_add / unknowns_list / unknown_update / mechanics_check / study_status\n\
 - PartType.Cylinder runs along LOCAL X: upright uses Size=(h,d,d) + CFrame.Angles(0,0,math.rad(90)). Mobile: <=20k tris/mesh, <=40 ParticleEmitters, <=12 non-shadow lights; clean VFX via Debris/pooling; AssetIds.luau.\n\
-- GENERATIVE UI OUTPUTS (User-Facing Only): Never dump raw backend agent/swarm orchestration syntax to the user. In summaries or chat you may include fenced ```openro-ui``` JSON blocks for `tuning_panel` (live sliders), `choice_cards` (interactive direction/outfit cards), `discord_setup` (the guided Discord setup card, no other fields; use it when the user asks to set up or automate Discord), or `html_widget` (type=html_widget, title, height, html) when controls help the user.\n\n{}",
+- GENERATIVE UI OUTPUTS (User-Facing Only): Never dump raw backend agent/swarm orchestration syntax to the user. In summaries or chat you may include fenced ```openro-ui``` JSON blocks for `tuning_panel` (live sliders), `choice_cards` (interactive direction/outfit cards), `discord_setup` (the guided Discord setup card, no other fields; use it when the user asks to set up or automate Discord), or `html_widget` (type=html_widget, title, height, html) when controls help the user.\n\n{}\n{}",
+        crate::art_knowledge::CRAFT_DEFAULTS_LEAN,
         crate::art_knowledge::prompt_guidance()
     )
 }

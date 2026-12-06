@@ -263,17 +263,17 @@ fn v090_embedded_studio_mjpeg_input_passthrough_and_all_13_mcp_tools() {
 fn v090_library_packs_blender_mesh_and_wav_audio_api() {
     let port = start_local_server("Library & Media Tools v0.9.0");
 
-    // 1. GET /api/library returns 3 universal pre-installed defaults + 6 installable packs (9 total)
+    // 1. GET /api/library returns 6 pre-installed defaults + 3 installable packs (9 total)
     let (st, lib) = http_json(port, "GET", "/api/library", "");
     assert_eq!(st, 200, "GET /api/library failed: {lib}");
     assert_eq!(lib["ok"], json!(true));
     let packs = lib["packs"].as_array().unwrap();
-    assert_eq!(packs.len(), 10, "expected 10 library packs: {lib}");
+    assert_eq!(packs.len(), 9, "expected 9 library packs: {lib}");
     let defaults = packs
         .iter()
         .filter(|p| p["default_installed"] == json!(true))
         .count();
-    assert_eq!(defaults, 4);
+    assert_eq!(defaults, 6);
     assert!(
         packs.iter().any(|p| p["id"] == json!("roblox-market-taste") && p["default_installed"] == json!(true)),
         "roblox-market-taste must be pre-installed as the 3rd universal default pack: {lib}"
@@ -285,7 +285,7 @@ fn v090_library_packs_blender_mesh_and_wav_audio_api() {
         "evil.example:8077",
         "POST",
         "/api/library/install",
-        b"{\"id\":\"audio-sfx-gen\"}",
+        b"{\"id\":\"rojo-open-cloud\"}",
     );
     assert_eq!(st_evil, 403);
 
@@ -294,7 +294,7 @@ fn v090_library_packs_blender_mesh_and_wav_audio_api() {
         port,
         "POST",
         "/api/library/install",
-        &json!({ "id": "audio-sfx-gen" }).to_string(),
+        &json!({ "id": "rojo-open-cloud" }).to_string(),
     );
     assert_eq!(st, 200, "install failed: {inst}");
     assert_eq!(inst["ok"], json!(true));
@@ -303,7 +303,7 @@ fn v090_library_packs_blender_mesh_and_wav_audio_api() {
         port,
         "POST",
         "/api/library/configure",
-        &json!({ "id": "audio-sfx-gen", "api_key": "sk-test-secret-987654" }).to_string(),
+        &json!({ "id": "rojo-open-cloud", "api_key": "sk-test-secret-987654" }).to_string(),
     );
     assert_eq!(st, 200, "configure failed: {cfg}");
     let cfg_str = cfg.to_string();
@@ -316,7 +316,7 @@ fn v090_library_packs_blender_mesh_and_wav_audio_api() {
         port,
         "POST",
         "/api/library/test",
-        &json!({ "id": "audio-sfx-gen" }).to_string(),
+        &json!({ "id": "rojo-open-cloud" }).to_string(),
     );
     assert_eq!(st, 200, "test pack failed: {tested}");
     assert_eq!(tested["passed"], json!(true));
@@ -335,7 +335,7 @@ fn v090_library_packs_blender_mesh_and_wav_audio_api() {
         port,
         "POST",
         "/api/library/uninstall",
-        &json!({ "id": "audio-sfx-gen" }).to_string(),
+        &json!({ "id": "rojo-open-cloud" }).to_string(),
     );
     assert_eq!(st_un, 200, "uninstall failed: {un}");
 

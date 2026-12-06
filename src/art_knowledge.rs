@@ -212,14 +212,33 @@ pub fn anime_archetypes() -> &'static [ArchetypeGuide] {
     &ANIME_ARCHETYPES
 }
 
+/// Default craft method, always on in every agent and worker prompt (no connector or
+/// skill read needed). Full detail lives in the `reference-first-craft` and
+/// `ui-style-recipes` skills.
+#[macro_export]
+macro_rules! craft_defaults {
+    () => {
+        "DEFAULT CRAFT METHOD (always on):\n\
+         - REFERENCE FIRST: before any model, effect, animation, map or screen, have an approved reference image (generate one with `art_generate` if the player gave none) kept in `.openro/visual_refs/`. Describe only what the picture cannot say.\n\
+         - 3D: reference -> build script (`mesh_generate` / `blender_session_exec`) -> render -> compare side by side -> list gaps -> fix -> repeat until the gaps are small -> bake -> export `.mesh`. Simple blocky props build from parts; many models get one reference each; hero models get extra passes.\n\
+         - UI: take 3-5 colors, radius, stroke, font and lip offset from the references and reuse them everywhere. Every element needs identity (color, shape, type) and depth: gradient brightest on top, a darker lip about 8% of the height below, a dark outer UIStroke, a shine strip, a thin inner highlight. Build from native instances (UICorner, UIGradient, UIStroke), baking only icons and illustrated banners. Shops: featured item first and larger, green price button with the currency icon.\n\
+         - SCALE: size in scale, never offset; anchor 0.5/0.5; UIAspectRatioConstraint on shapes; TextScaled with a max; check 1920x1080 and 844x390.\n\
+         - MOTION: hover UIScale 1.1, press dip 0.94, elastic release; panels fade and slide; one script keyed by attributes. Every effect must visibly move; check it in play, not as a still.\n\
+         - Compare every asset and screen with its reference before calling it done, and apply player corrections mid-build.\n"
+    };
+}
+
+/// Short form of the default craft method for the lean single-agent prompt.
+pub const CRAFT_DEFAULTS_LEAN: &str = "CRAFT DEFAULTS: start from a reference image; build, render, compare to it, fix, repeat. UI = identity + depth (top-bright gradient, darker lip, dark stroke, shine), native instances, scale not offset, hover 1.1 / press 0.94. Effects must move; verify in play.";
+
 /// Concise knowledge block injected into the OpenRO agent system prompt so
 /// anime-inspired Roblox game requests follow the owner's choice of characters.
 pub fn prompt_guidance() -> &'static str {
-    "ANIME-STYLE CHARACTER DESIGN KNOWLEDGE POINT:\n\
+    concat!("ANIME-STYLE CHARACTER DESIGN KNOWLEDGE POINT:\n\
      - Build anime-inspired, shonen, and card-battler Roblox games and generate the art the owner asks for, using the characters and names they give you.\n\
      - The built-in sample designs (e.g., \"Cinder-Sail Navigator\", \"Prism-Rift Archivist\", \"Velvet-Bell Warden\") are examples only.\n\
      - ART PIPELINE: call `reference_search` first to gather pose and lighting references into the project's gitignored `art/references/` folder, then call `art_generate` (default provider: ChatGPT shared browser; never Higgsfield Soul Cinema) with a SINGLE-LINE prompt using neutral `eye-level` or `neutral three-quarter` camera framing (NEVER low-angle / worm's-eye / dynamic-action-angle phrases that fail the angle gate).\n\
-     - Save art into project-relative `art/` paths (`art/cards/<id>/art.png`, `art/frames/`, `art/ui/`, `art/store/`), upload authorised assets via `assets_upload` into `assets.lock.json`, and bind uploaded `rbxassetid://` entries through `src/shared/AssetIds.luau` (never hardcoded local asset URI paths)."
+     - Save art into project-relative `art/` paths (`art/cards/<id>/art.png`, `art/frames/`, `art/ui/`, `art/store/`), upload authorised assets via `assets_upload` into `assets.lock.json`, and bind uploaded `rbxassetid://` entries through `src/shared/AssetIds.luau` (never hardcoded local asset URI paths).")
 }
 
 /// Build a deterministic anime-style card art prompt for any character.
