@@ -1,4 +1,5 @@
-//! OpenRO v1.40.0 — Reference-Blended Sheet -> Image-to-3D -> Blender Polish.
+//! Asset Forge: reference-blended sheet -> 3D (Tripo or Blender) -> Blender polish.
+//! Local image-to-3D was removed; the `ImageTo3D` stage name is persisted session data.
 //!
 //! This module is the **pure core** of the Asset Forge. It owns an explicit
 //! stage machine, prompt assembly, provider probing, tracked child processes,
@@ -18,12 +19,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
-use std::fmt;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, TryLockError};
+use std::sync::Arc;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -35,12 +35,6 @@ pub const FORGE_REL: &str = "art/forge";
 pub const POLISH_SCRIPT: &str = include_str!("bin/asset_forge_polish.py");
 /// Default Blender executable. Override with `OPENRO_BLENDER_BIN`.
 pub const DEFAULT_BLENDER: &str = "/usr/bin/blender";
-/// Default local image-to-3D workspace. Override with `OPENRO_TRIPOSR_ROOT`.
-pub fn default_triposr_root() -> PathBuf {
-    crate::config::scratch_root().join("img2mesh")
-}
-/// Bounded timeout for the local image-to-3D process.
-pub const MESH_TIMEOUT_SECS: u64 = 240;
 /// Bounded timeout for one headless Blender polish run.
 pub const POLISH_TIMEOUT_SECS: u64 = 600;
 /// Default target span after scale normalisation (Roblox studs).
@@ -60,19 +54,8 @@ pub const MAX_PART_TRIANGLES: usize = 4000;
 pub const BLUEPRINT_SCHEMA: &str = "openro-asset-forge-blueprint/v1";
 pub const R6_STYLE_LOCK: &str =
     "classic chunky Roblox R6 silhouette with slight bevel, vibrant colours, no text or logos";
-/// Provider identity recorded in the manifest.
-pub const TRIPO_PROVIDER_VERSION: &str = "TripoSR-local-cpu-1";
-/// TripoSR's own default marching-cubes resolution. The old forge forced 128
-/// and threw away half the silhouette detail; 256 is the high-res local path.
-pub const TRIPO_MC_RESOLUTION: u32 = 256;
-/// Fraction of the hero canvas occupied by the isolated object.
-pub const HERO_FOREGROUND_RATIO: f64 = 0.85;
-/// Flat neutral hero background TripoSR expects with --no-remove-bg.
-pub const HERO_BG: [u8; 3] = [128, 128, 128];
 /// Checked-in headless Blender parity gate (embedded so the binary stands alone).
 pub const PARITY_SCRIPT: &str = include_str!("bin/asset_forge_parity.py");
-/// Checked-in SOTA neural adapter stub: reports a capability gap, never writes a GLB.
-pub const SOTA_ADAPTER_SCRIPT: &str = include_str!("bin/asset_forge_sota3d.py");
 /// v1.47 Stage 0: pure/local sheet validator (stdlib PNG decode, no network).
 pub const SHEET_VALIDATE_SCRIPT: &str = include_str!("bin/asset_forge_sheet_validate.py");
 pub const SHEET_VALIDATE_SCHEMA: &str = "openro-sheet-validate/v1";
@@ -89,8 +72,8 @@ pub const SHEET_CORNER_FRACTION_MAX: f64 = 0.25;
 pub const COLD_REVIEW_MIN_PANEL_PX: u32 = 1024;
 pub const COLD_REVIEW_SCHEMA: &str = "openro-cold-review/v1";
 /// Non-blocking builder recommendations (gate semantics stay owner-owned).
-pub const PROP_BLUEPRINT_RECOMMENDATION: &str = "prop_blueprint_blender";
-pub const ORGANIC_NEURAL_RECOMMENDATION: &str = "hunyuan3d standard";
+pub const PROP_BLUEPRINT_RECOMMENDATION: &str = "blender_mcp";
+pub const ORGANIC_NEURAL_RECOMMENDATION: &str = "tripo_studio";
 pub const BUILDER_RECOMMENDATION_SCHEMA: &str = "openro-builder-recommendation/v1";
 /// Core action allowlist. The HTTP route allowlist in server.rs is owned by a
 /// separate slice and must mirror sheet_validate/cold_review separately.
@@ -101,7 +84,7 @@ pub const FORGE_ACTIONS: [&str; 19] = [
 ];
 
 // ---------------------------------------------------------------------------
-// v1.52.0 — one-click, 100% local Asset Forge autoproduce
+// v1.52.0 / Tripo Pivot — Asset Forge autoproduce (Tripo default + Free Blender MCP)
 // ---------------------------------------------------------------------------
 
 /// Exact sheet geometry emitted by the local Blender orthographic generator.
@@ -110,11 +93,33 @@ pub const FORGE_AUTOPRODUCE_SHEET_PX: [u32; 2] = [1536, 512];
 pub const SHEET_GEN_SCRIPT: &str = include_str!("bin/asset_forge_sheet_gen.py");
 pub const SHEET_GEN_SCHEMA: &str = "openro-forge-sheet-gen/v1";
 pub const AUTOPRODUCE_HARD_SURFACE_BUILDER: &str = "hard_surface_blender";
-pub const AUTOPRODUCE_ORGANIC_BUILDER: &str = "hunyuan3d2_rocm";
-pub const AUTOPRODUCE_PIXAL3D_BUILDER: &str = "pixal3d_rocm";
-pub const PIXAL3D_MODEL_ID: &str = "Pixal3D-ROCm";
-/// Bounded wall clock for one TRELLIS.2-4B or Pixal3D generation.
-pub const TRELLIS2_GENERATE_TIMEOUT_SECS: u64 = 1800;
+pub const AUTOPRODUCE_BLENDER_MCP_BUILDER: &str = "blender_mcp";
+pub const AUTOPRODUCE_TRIPO_STUDIO_BUILDER: &str = "tripo_studio";
+pub const AUTOPRODUCE_TRIPO_API_BUILDER: &str = "tripo_api";
+/// Returns true for scrapped local neural / CPU Image-to-3D builders removed from Open-Ro.
+pub fn is_scrapped_local_image3d(name: &str) -> bool {
+    matches!(
+        name.trim().to_ascii_lowercase().replace('-', "_").as_str(),
+        "pixal3d_rocm"
+            | "pixal3d"
+            | "trellis2_multiview"
+            | "trellis_rocm"
+            | "trellis"
+            | "hunyuan3d2_rocm"
+            | "hunyuan3d2"
+            | "hunyuan"
+            | "hunyuan3d_local_rocm"
+            | "hunyuan_rocm"
+            | "instantmesh_rocm"
+            | "instantmesh"
+            | "local_neural"
+            | "local"
+            | "triposr"
+            | "tripo_cpu"
+            | "local_tripo_sr"
+            | "tripo_local_cpu"
+    )
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -174,102 +179,46 @@ pub fn autoproduce_request_field_names() -> Vec<&'static str> {
     vec!["asset", "mode", "subject", "reference", "style", "seed", "builder", "sheetSource", "quality"]
 }
 
-/// Builder selection given explicit model/CLI locations (pure & unit-testable).
-/// Props and pedestals always take blueprint-first Blender; organic assets take
-/// Pixal3D ROCm when `trellis-cli` + `pixal3d-local/models` exist, falling back
-/// to TRELLIS.2-4B ROCm and finally Hunyuan3D-2mv ROCm.
-pub fn autoproduce_builder_for_roots(
-    asset: &str,
-    mode: &str,
-    pixal3d_models: &Path,
-    trellis_cli: &Path,
-    trellis2_models: &Path,
-) -> &'static str {
+/// Builder selection defaults bespoke organic/character assets to `tripo_studio`.
+pub fn autoproduce_builder_for(asset: &str, mode: &str) -> &'static str {
     let m = mode.to_ascii_lowercase();
     let a = asset.to_ascii_lowercase();
     if m == "prop" || m.contains("prop") || a.contains("pedestal") {
         return AUTOPRODUCE_HARD_SURFACE_BUILDER;
     }
-    if trellis_cli.is_file() && pixal3d_models.join("pixal3d_ss_flow.gguf").is_file() {
-        return AUTOPRODUCE_PIXAL3D_BUILDER;
-    }
-    if trellis_cli.is_file() && trellis2_models.join("ss_flow.gguf").is_file() {
-        return AUTOPRODUCE_TRELLIS2_BUILDER;
-    }
-    AUTOPRODUCE_ORGANIC_BUILDER
-}
-
-/// Builder selection is a pure function of asset key, mode, and installed local
-/// ROCm backends.
-pub fn autoproduce_builder_for(asset: &str, mode: &str) -> &'static str {
-    let t2 = trellis2_root();
-    autoproduce_builder_for_roots(
-        asset,
-        mode,
-        &pixal3d_root().join("models"),
-        &t2.join("runtime").join("trellis-cli"),
-        &t2.join("models"),
-    )
+    AUTOPRODUCE_TRIPO_STUDIO_BUILDER
 }
 
 /// Effective builder routing for `autoproduce_asset`:
 /// only the 3 named blueprint presets (`stonks_kiosk`, `meme_pack_arch`, `anime_egg_pedestal`)
-/// or an explicit `builder="hard_surface_blender"` take the Blender blueprint path.
-/// All bespoke props & characters automatically route to the strongest local ROCm
-/// neural image-to-3D engine (`pixal3d_rocm` -> `trellis2_multiview` -> `hunyuan3d2_rocm`).
-pub fn autoproduce_effective_builder_for_roots(
+/// or explicit `"hard_surface_blender"` / `"blender_mcp"` take Blender;
+/// all bespoke assets route to **Tripo** (`tripo_studio` default, or explicit `tripo_api`).
+pub fn autoproduce_effective_builder(
     asset: &str,
     _mode: &str,
     explicit_builder: Option<&str>,
-    pixal3d_models: &Path,
-    trellis_cli: &Path,
-    trellis2_models: &Path,
 ) -> &'static str {
     if let Some(b) = explicit_builder {
-        match b {
-            AUTOPRODUCE_PIXAL3D_BUILDER => return AUTOPRODUCE_PIXAL3D_BUILDER,
-            AUTOPRODUCE_TRELLIS2_BUILDER => return AUTOPRODUCE_TRELLIS2_BUILDER,
-            AUTOPRODUCE_ORGANIC_BUILDER => return AUTOPRODUCE_ORGANIC_BUILDER,
-            AUTOPRODUCE_HARD_SURFACE_BUILDER => return AUTOPRODUCE_HARD_SURFACE_BUILDER,
+        match b.trim().to_ascii_lowercase().replace('-', "_").as_str() {
+            "tripo" | "tripo_studio" | "tripo_canvas" | "agentic_canvas"
+            | "tripo_agentic_canvas" => return AUTOPRODUCE_TRIPO_STUDIO_BUILDER,
+            "tripo_api" => return AUTOPRODUCE_TRIPO_API_BUILDER,
+            "blender_mcp" | "blender" => return AUTOPRODUCE_BLENDER_MCP_BUILDER,
+            "hard_surface_blender" => return AUTOPRODUCE_HARD_SURFACE_BUILDER,
             _ => {}
         }
     }
     let norm = asset.trim().to_ascii_lowercase();
-    if matches!(
-        norm.as_str(),
-        "stonks_kiosk" | "meme_pack_arch" | "anime_egg_pedestal"
-    ) {
+    if matches!(norm.as_str(), "stonks_kiosk" | "meme_pack_arch" | "anime_egg_pedestal") {
         return AUTOPRODUCE_HARD_SURFACE_BUILDER;
     }
-    if trellis_cli.is_file() && pixal3d_models.join("pixal3d_ss_flow.gguf").is_file() {
-        return AUTOPRODUCE_PIXAL3D_BUILDER;
-    }
-    if trellis_cli.is_file() && trellis2_models.join("ss_flow.gguf").is_file() {
-        return AUTOPRODUCE_TRELLIS2_BUILDER;
-    }
-    AUTOPRODUCE_ORGANIC_BUILDER
-}
-
-pub fn autoproduce_effective_builder(
-    asset: &str,
-    mode: &str,
-    explicit_builder: Option<&str>,
-) -> &'static str {
-    let t2 = trellis2_root();
-    autoproduce_effective_builder_for_roots(
-        asset,
-        mode,
-        explicit_builder,
-        &pixal3d_root().join("models"),
-        &t2.join("runtime").join("trellis-cli"),
-        &t2.join("models"),
-    )
+    AUTOPRODUCE_TRIPO_STUDIO_BUILDER
 }
 
 /// Pure pipeline plan. The parity gate is always the last step and the mesh
 /// builder is never allowed to run before a fresh Stage 0 verdict.
 pub fn autoproduce_pipeline_plan(builder: &str) -> Value {
-    if builder == AUTOPRODUCE_HARD_SURFACE_BUILDER {
+    if builder == AUTOPRODUCE_HARD_SURFACE_BUILDER || builder == AUTOPRODUCE_BLENDER_MCP_BUILDER {
         json!({
             "schema": "openro-autoproduce-plan/v1",
             "builder": builder,
@@ -279,35 +228,17 @@ pub fn autoproduce_pipeline_plan(builder: &str) -> Value {
             "upload": false,
             "fail_closed": true,
         })
-    } else if builder == AUTOPRODUCE_PIXAL3D_BUILDER || builder == AUTOPRODUCE_TRELLIS2_BUILDER {
+    } else {
         json!({
             "schema": "openro-autoproduce-plan/v1",
             "builder": builder,
-            "order": ["sheet_gen", "sheet_validate", "trellis_rocm", "polish", "parity"],
+            "order": ["sheet_gen", "sheet_validate", "tripo_3d", "polish", "parity"],
             "builder_first_mesh": builder,
             "predecimate_before_paint": null,
             "upload": false,
             "fail_closed": true,
         })
-    } else {
-        json!({
-            "schema": "openro-autoproduce-plan/v1",
-            "builder": builder,
-            "order": ["sheet_gen", "sheet_validate", "shape", "predecimate", "uv_paint", "parity"],
-            "builder_first_mesh": "hunyuan3d2_rocm",
-            "predecimate_before_paint": true,
-            "upload": false,
-            "fail_closed": true,
-        })
     }
-}
-
-/// The existing local ROCm pipeline must decimate to 24000 tris BEFORE paint.
-/// Derived from the frozen stage table, so a reordered table fails this check.
-pub fn local_rocm_predecimate_before_paint() -> bool {
-    let decimate = FORGE_STAGES.iter().position(|(name, _)| *name == "predecimate");
-    let paint = FORGE_STAGES.iter().position(|(name, _)| *name == "uv_paint");
-    matches!((decimate, paint), (Some(d), Some(p)) if d < p)
 }
 
 /// Pure Stage 1 gate: real local generator provenance plus a fresh, hash-pinned
@@ -387,10 +318,6 @@ pub fn autoproduce_apply_parity(
     }
     passed
 }
-/// v1.45.0 multi-view shape, predecimate and paint helpers (local ROCm only).
-pub const MV_SHAPE_SCRIPT: &str = include_str!("bin/asset_forge_mv_shape.py");
-pub const PREDECIMATE_SCRIPT: &str = include_str!("bin/asset_forge_predecimate.py");
-pub const MV_PAINT_SCRIPT: &str = include_str!("bin/asset_forge_mv_paint.py");
 /// Bounded timeout for one headless Blender parity run.
 pub const PARITY_TIMEOUT_SECS: u64 = 300;
 /// Silhouette IoU floors. Characters are allowed slightly more stylisation.
@@ -404,112 +331,17 @@ pub const BLOCKOUT_ONLY_BUILDER_STATUS: &str = "experimental_blockout_only";
 pub const DEFAULT_APPROVABLE_BUILDER: &str = "sota3d_neural";
 /// Capability report schema; never contains credential values.
 pub const SOTA_CAPABILITY_SCHEMA: &str = "openro-sota3d-capability/v1";
-/// Verified local ROCm python. Override with OPENRO_SOTA3D_PYTHON.
-pub const DEFAULT_SOTA3D_PYTHON: &str = concat!(env!("HOME"), "/Work/scratch/sota3d-venv/bin/python");
-/// Cloned Strix-Halo Hunyuan3D-2 ROCm port. Override with OPENRO_SOTA3D_ROOT.
-pub const DEFAULT_SOTA3D_ROOT: &str = concat!(env!("HOME"), "/Work/scratch/hunyuan3d-strixhalo");
-/// Local HF cache for the named weights. HF_HOME wins when set.
-pub const DEFAULT_SOTA3D_HF_HOME: &str = concat!(env!("HOME"), "/Work/scratch/hf-cache");
-/// Model the local adapter must actually load (no implicit downloads).
-pub const LOCAL_ROCM_MODEL: &str = "tencent/Hunyuan3D-2mv";
 /// Canonical view convention, verified against all three panels before parity.
 pub const FORGE_FORWARD: &str = "-Z";
 pub const FORGE_SIDE: &str = "+X";
 pub const FORGE_GROUND: &str = "Y=0";
 
-// v1.46.0 full-quality multi-view forge constants. Mirrored exactly in
-// asset_forge_mv_shape.py / asset_forge_mv_paint.py / asset_forge_polish.py.
-/// Hero quality is standard 2mv; turbo is opt-in diagnostics only.
-pub const FORGE_DEFAULT_QUALITY: &str = "standard";
-pub const FORGE_HERO_STEPS: u64 = 50;
-pub const FORGE_HERO_OCTREE: u64 = 416;
-pub const FORGE_HERO_GUIDANCE: f64 = 7.5;
-pub const FORGE_HERO_DUAL_GUIDANCE_SCALE: f64 = 10.5;
-pub const FORGE_TURBO_STEPS: u64 = 5;
-pub const FORGE_TURBO_OCTREE: u64 = 380;
-/// Exact conditioning keys of the vendored MVImageProcessorV2 (front/left/back).
-pub const MV_VIEW_KEYS: [&str; 3] = ["front", "left", "back"];
-pub const MV_MODEL_VIEW_INDEX: [(&str, u32); 4] =
-    [("front", 0), ("left", 1), ("back", 2), ("right", 3)];
-/// Anti-bleed input crop contract: hard border trim + small-component filter.
-pub const SOTA_CELL_EDGE_TRIM_PX: usize = 4;
-pub const SOTA_MIN_COMPONENT_RATIO: f64 = 0.15;
-/// UV seam margin and matte stylized Roblox PBR defaults (visibility-culled).
-pub const SOTA_UV_MARGIN_PX: u64 = 4;
-pub const SOTA_METALLIC: f64 = 0.0;
-pub const SOTA_ROUGHNESS: f64 = 0.85;
-pub const SOTA_BASE_COLOR_SPACE: &str = "sRGB";
-
-/// Machine-readable shape config so tests can prove hero defaults are full quality.
-pub fn mv_shape_quality_plan() -> Value {
-    json!({
-        "schema": "openro-mv-shape-quality/v1",
-        "default_quality": FORGE_DEFAULT_QUALITY,
-        "hero": {
-            "variant": FORGE_DEFAULT_QUALITY,
-            "subfolder": "hunyuan3d-dit-v2-mv",
-            "steps": FORGE_HERO_STEPS,
-            "octree": FORGE_HERO_OCTREE,
-            "guidance_scale": FORGE_HERO_GUIDANCE,
-            "dual_guidance": true,
-            "dual_guidance_scale": FORGE_HERO_DUAL_GUIDANCE_SCALE,
-        },
-        "turbo_opt_in": {
-            "variant": "turbo",
-            "subfolder": "hunyuan3d-dit-v2-mv-turbo",
-            "steps": FORGE_TURBO_STEPS,
-            "octree": FORGE_TURBO_OCTREE,
-            "guidance_scale": 1.0,
-            "dual_guidance": false,
-        },
-        "view_keys": MV_VIEW_KEYS,
-        "side_key": "left",
-        "side_axis": FORGE_SIDE,
-        "border_trim_px": SOTA_CELL_EDGE_TRIM_PX,
-    })
-}
-
-/// Bounded per-stage ceilings; mirrored by STAGE_TIMEOUTS in the adapter.
-pub const FORGE_STAGES: [(&str, u64); 4] = [
-    ("shape", 900), ("predecimate", 300), ("uv_paint", 1200), ("blender_final", 300),
-];
-/// Pure stage-plan helper so tests can prove all stages are bounded.
-pub fn forge_stage_plan() -> Value {
-    json!({
-        "schema": "openro-forge-stages/v1",
-        "order": FORGE_STAGES.iter().map(|(n, _)| *n).collect::<Vec<_>>(),
-        "stages": FORGE_STAGES.iter().map(|(name, timeout)| json!({
-            "name": name, "timeout_secs": timeout, "bounded": *timeout > 0,
-        })).collect::<Vec<_>>(),
-        "fail_closed_on_timeout": true,
-    })
-}
 /// Declared orientation invariant (the adapter verifies it before parity).
 pub fn canonical_orientation() -> Value {
     json!({"schema": "openro-orientation-alignment/v1", "front": "-Z",
            "side": "+X", "ground": "Y=0", "ground_y": 0.0,
            "front_view_direction": "-Z", "side_view_axis": "+X",
            "verified_before_parity": true})
-}
-/// Provenance tag written into every local ROCm generation manifest.
-pub const LOCAL_ROCM_PROVENANCE: &str = "hunyuan3d_local_rocm";
-/// Bounded timeout for the live torch/HIP capability probe.
-pub const LOCAL_ROCM_PROBE_TIMEOUT_SECS: u64 = 90;
-/// Bounded timeout for one end-to-end local generation + polish + parity run.
-pub const LOCAL_ROCM_GENERATE_TIMEOUT_SECS: u64 = 3600;
-/// Mirrors MAX_TRIANGLES in asset_forge_polish.py (never loosened).
-pub const SOTA_POLISH_MAX_TRIANGLES: usize = 10000;
-/// Live local ROCm readiness schema (separate from the declaration schema).
-pub const LOCAL_ROCM_PROBE_SCHEMA: &str = "openro-local-rocm/v1";
-
-/// One deterministic single-view PNG handed to a single-image-to-3D model.
-#[derive(Clone, Debug)]
-pub struct HeroInput {
-    pub width: u32,
-    pub height: u32,
-    pub png: Vec<u8>,
-    /// View cells detected in the source: 3 for a turnaround, 1 for a hero.
-    pub cells_detected: u32,
 }
 /// Reject a turntable when the widest-view silhouette collapses below this
 /// fraction of the largest view (an edge-on pancake).
@@ -524,6 +356,177 @@ pub const MIN_MEAN_CHROMA: f64 = 10.0;
 pub const MIN_LUMA_STDDEV: f64 = 10.0;
 /// Above this many islands an "object" is a fragment cloud, not a prop.
 pub const MAX_FLOATERS: u32 = 24;
+
+/// Foreground share and neutral background of an isolated view crop.
+pub const HERO_FOREGROUND_RATIO: f64 = 0.85;
+pub const HERO_BG: [u8; 3] = [128, 128, 128];
+/// Anti-bleed input crop contract: hard border trim + small-component filter.
+pub const SOTA_CELL_EDGE_TRIM_PX: usize = 4;
+pub const SOTA_MIN_COMPONENT_RATIO: f64 = 0.15;
+
+/// One deterministic single-view PNG handed to a single-image-to-3D model.
+#[derive(Clone, Debug)]
+pub struct HeroInput {
+    pub width: u32,
+    pub height: u32,
+    pub png: Vec<u8>,
+    /// View cells detected in the source: 3 for a turnaround, 1 for a hero.
+    pub cells_detected: u32,
+}
+
+/// Isolated crops for a multi-view neural backend: every cell is alpha-matted,
+/// cropped to its own foreground and re-centred with no sheet border or panel
+/// edge. Single-view sheets produce one clean crop.
+pub fn isolate_sota_views(sheet_png: &[u8], canvas: u32) -> Result<Vec<HeroInput>, String> {
+    let canvas = canvas.clamp(128, 1024);
+    let (w, h, rgba) = crate::png_io::decode_rgba(sheet_png)?;
+    if w < 64 || h < 64 {
+        return Err(format!("SOTA source image too small: {w}x{h}"));
+    }
+    let regions = sheet_cell_regions(w, h);
+    let region_count = regions.len() as u32;
+    let mut out = Vec::new();
+    for cell in regions {
+        let x0 = cell["x"].as_u64().unwrap_or(0) as usize;
+        let cw = cell["width"].as_u64().unwrap_or(w as u64) as usize;
+        let view = cell["view"].as_str().unwrap_or("front").to_string();
+        // Sample the background INSET from the cell border: a panel divider
+        // would otherwise key the entire grey field as foreground.
+        let height = h as usize;
+        let inset = 16usize.min(cw.saturating_sub(1)).min(height.saturating_sub(1));
+        let corners = [
+            rgba[inset * w as usize + x0 + inset],
+            rgba[inset * w as usize + x0 + cw - 1 - inset],
+            rgba[(height - 1 - inset) * w as usize + x0 + inset],
+            rgba[(height - 1 - inset) * w as usize + x0 + cw - 1 - inset],
+        ];
+        let transparent_bg = corners.iter().filter(|p| p[3] < 32).count() >= 3;
+        let bg: [u8; 3] = if transparent_bg {
+            HERO_BG
+        } else {
+            let mut sum = [0u32; 3];
+            for p in &corners {
+                for k in 0..3 {
+                    sum[k] += p[k] as u32;
+                }
+            }
+            [ (sum[0] / 4) as u8, (sum[1] / 4) as u8, (sum[2] / 4) as u8 ]
+        };
+        // Kill the 1px panel divider / outer border before keying. The frozen
+        // parity gate counts that divider as foreground, so it must NEVER be
+        // carried into generation; the trim is a hygiene fix, not a gate pass.
+        let edge = SOTA_CELL_EDGE_TRIM_PX
+            .max((0.004 * h.min(cw as u32) as f64).ceil() as usize);
+        let mut foreground = vec![false; cw * h as usize];
+        for y in 0..h as usize {
+            if y < edge || y + edge >= h as usize { continue; }
+            for x in 0..cw {
+                if x < edge || x + edge >= cw { continue; }
+                let p = rgba[y * w as usize + x0 + x];
+                let delta = p[0].abs_diff(bg[0]).max(p[1].abs_diff(bg[1])).max(p[2].abs_diff(bg[2]));
+                let fg = if transparent_bg { p[3] >= 128 } else { p[3] >= 32 && delta > 18 };
+                if fg { foreground[y * cw + x] = true; }
+            }
+        }
+        let total = foreground.iter().filter(|f| **f).count();
+        if total == 0 {
+            return Err(format!("SOTA view '{view}' has no isolated foreground"));
+        }
+        // Drop disconnected label/grid components but keep substantial parts
+        // (e.g. detached arms), unlike a naive single-largest-component crop.
+        let mut visited = vec![false; foreground.len()];
+        let mut components: Vec<Vec<usize>> = Vec::new();
+        for seed in 0..foreground.len() {
+            if !foreground[seed] || visited[seed] { continue; }
+            let mut component = Vec::new();
+            let mut queue = VecDeque::new();
+            queue.push_back(seed);
+            visited[seed] = true;
+            while let Some(idx) = queue.pop_front() {
+                component.push(idx);
+                let cy = idx / cw;
+                let cx = idx % cw;
+                for dy in -1isize..=1 {
+                    for dx in -1isize..=1 {
+                        let ny = cy as isize + dy;
+                        let nx = cx as isize + dx;
+                        if ny < 0 || nx < 0 || ny >= h as isize || nx >= cw as isize { continue; }
+                        let next = ny as usize * cw + nx as usize;
+                        if foreground[next] && !visited[next] {
+                            visited[next] = true;
+                            queue.push_back(next);
+                        }
+                    }
+                }
+            }
+            components.push(component);
+        }
+        components.sort_by_key(|c| std::cmp::Reverse(c.len()));
+        let largest = components.first().map(|c| c.len()).unwrap_or(0);
+        let floor = ((largest as f64) * SOTA_MIN_COMPONENT_RATIO).ceil() as usize;
+        let floor = floor.max(32);
+        let mut keep = vec![false; foreground.len()];
+        for component in components {
+            if component.len() >= floor {
+                for idx in component { keep[idx] = true; }
+            }
+        }
+        let mut min_x = cw;
+        let mut min_y = h as usize;
+        let mut max_x = 0usize;
+        let mut max_y = 0usize;
+        for y in 0..h as usize {
+            for x in 0..cw {
+                if keep[y * cw + x] {
+                    min_x = min_x.min(x);
+                    min_y = min_y.min(y);
+                    max_x = max_x.max(x);
+                    max_y = max_y.max(y);
+                }
+            }
+        }
+        if max_x < min_x || max_y < min_y {
+            return Err(format!("SOTA view '{view}' has no isolated foreground"));
+        }
+        let bw = max_x - min_x + 1;
+        let bh = max_y - min_y + 1;
+        let scale = (canvas as f64 * HERO_FOREGROUND_RATIO) / bw.max(bh) as f64;
+        if !scale.is_finite() || scale <= 0.0 {
+            return Err(format!("SOTA view '{view}' has a degenerate scale"));
+        }
+        let nw = ((bw as f64 * scale).round() as u32).max(1);
+        let nh = ((bh as f64 * scale).round() as u32).max(1);
+        let off_x = (canvas - nw) / 2;
+        let off_y = (canvas - nh) / 2;
+        let mut pixels = Vec::with_capacity((canvas * canvas) as usize);
+        for y in 0..canvas {
+            for x in 0..canvas {
+                let inside = x >= off_x && x < off_x + nw && y >= off_y && y < off_y + nh;
+                if inside {
+                    let sx = min_x + (((x - off_x) as f64 / scale) as usize).min(bw - 1);
+                    let sy = min_y + (((y - off_y) as f64 / scale) as usize).min(bh - 1);
+                    if keep[sy * cw + sx] {
+                        let p = rgba[sy * w as usize + x0 + sx];
+                        pixels.push([p[0], p[1], p[2], 255]);
+                    } else {
+                        // Inner gaps from component filtering carry no grey.
+                        pixels.push([0, 0, 0, 0]);
+                    }
+                } else {
+                    // Zero alpha and zero RGB at the border: no sheet panel can leak in.
+                    pixels.push([0, 0, 0, 0]);
+                }
+            }
+        }
+        out.push(HeroInput {
+            width: canvas,
+            height: canvas,
+            png: crate::png_io::encode_rgba(canvas, canvas, &pixels),
+            cells_detected: region_count,
+        });
+    }
+    Ok(out)
+}
 
 // ---------------------------------------------------------------------------
 // Stage machine
@@ -679,10 +682,22 @@ pub fn provenance_of(session: &ForgeSession) -> AssetProvenance {
         || low.contains("mosaic")
     {
         AssetProvenance::BlueprintStickerBox
+    } else if low.contains("tripo_studio")
+        || low.contains("tripo-studio")
+        || low.contains("tripo_api")
+        || low.contains("tripo-api")
+        || low == "tripo"
+    {
+        AssetProvenance::NeuralDeclared
+    } else if low.contains("triposr")
+        || low.contains("tripo_cpu")
+        || low.contains("tripo_slab")
+        || low.contains("tripo-local")
+        || low.contains("local_tripo")
+    {
+        AssetProvenance::TripoSlab
     } else if low.contains("api") || low.contains("space") || low.contains("rocm") {
         AssetProvenance::NeuralDeclared
-    } else if low.contains("tripo") {
-        AssetProvenance::TripoSlab
     } else if session.blueprint_path.is_some()
         && (session.stage == ForgeStage::Blueprint || session.parts_data.is_some())
     {
@@ -852,7 +867,7 @@ pub fn build_sheet_prompt(
                 format!("Reference note: {}", redact_fragment(r, 512))
             }
         }
-        None => "Reference: original design, no copyrighted source".to_string(),
+        None => "Reference: none supplied".to_string(),
     };
 
     let mut lines: Vec<String> = Vec::new();
@@ -886,7 +901,7 @@ pub fn build_sheet_prompt(
             lines.push(format!("Reference blending: keep the meme/character recognisable in silhouette only; translate it into an original toy-like design."));
             let _ = meme;
         }
-        lines.push("Style: Roblox-safe stylized proportions, chunky toy forms, readable bevels, no realistic human anatomy, no photorealism, no gore, no logos, no copyrighted characters.".to_string());
+        lines.push("Style: Roblox-safe stylized proportions, chunky toy forms, readable bevels, no realistic human anatomy, no photorealism, no gore, no logos.".to_string());
     } else {
         let subject = string_field(tokens, &["subject", "prop", "tool", "map"])
             .unwrap_or_else(|| "an original stylized prop/tool".to_string());
@@ -913,7 +928,7 @@ pub fn build_sheet_prompt(
         if !style.is_empty() {
             lines.push(format!("Taste DNA tokens: {}.", style.join("; ")));
         }
-        lines.push("Style: original chunky toy/tool design, clean bevels, arcade palette, no branded marks, no text decals, no copyrighted objects.".to_string());
+        lines.push("Style: chunky toy/tool design, clean bevels, arcade palette, no text decals.".to_string());
     }
 
     lines.push("Output: one 1536x512 PNG, three cells exactly as described; no extra panels, no captions.".to_string());
@@ -948,7 +963,7 @@ pub fn build_hero_prompt(
                 format!("Design reference note only: {}", redact_fragment(r, 512))
             }
         }
-        None => "Design reference: original design, no copyrighted source".to_string(),
+        None => "Design reference: none supplied".to_string(),
     };
     let palette = dna_style_tokens(tokens);
     let mut lines = vec![
@@ -958,7 +973,7 @@ pub fn build_hero_prompt(
         "Composition: one centred object, classic 3/4-front view, eye-level chest-height camera, neutral three-quarter front view, full silhouette visible, object fills about 85% of frame height, no perspective crop.".to_string(),
         "Background: flat neutral mid-grey #808080, no floor shadow, no gradient, no props, no border, no panel, no text, no callouts, no labels, no watermark.".to_string(),
         "Lighting: soft three-point studio rig with a bright rim accent on both shoulders; vibrant baked diffuse/vertex colors readable in the flat input.".to_string(),
-        "Style: classic chunky Roblox R6 silhouette with a SLIGHT bevel on cuboid parts (not razor-sharp cuboids, not modern rounded R15); vibrant arcade colour blocking; zero featureless grey or white slabs; no realistic human anatomy, no logos, no copyrighted characters.".to_string(),
+        "Style: classic chunky Roblox R6 silhouette with a SLIGHT bevel on cuboid parts (not razor-sharp cuboids, not modern rounded R15); vibrant arcade colour blocking; zero featureless grey or white slabs; no realistic human anatomy, no logos.".to_string(),
     ];
     if !palette.is_empty() {
         lines.push(format!("Taste DNA: {}.", palette.join("; ")));
@@ -968,476 +983,14 @@ pub fn build_hero_prompt(
     Ok(lines.join("\n"))
 }
 
-/// Deterministically turn a 3-view turnaround sheet into ONE centred hero on a
-/// solid neutral background. The left cell (FRONT) is the reconstruction view;
-/// a square single-view input is treated as an already-isolated hero.
-///
-/// No rembg model download, no second process: background detection is a plain
-/// corner-color/alpha threshold on 8-bit pixels, and scaling is nearest-neighbour.
-pub fn isolate_hero_input(sheet_png: &[u8], canvas: u32) -> Result<HeroInput, String> {
-    let canvas = canvas.clamp(128, 1024);
-    let (w, h, rgba) = crate::png_io::decode_rgba(sheet_png)?;
-    if w < 64 || h < 64 {
-        return Err(format!("hero source image too small: {w}x{h}"));
-    }
-    let cells = if w >= h * 2 { 3 } else if w * 2 >= h * 3 { 2 } else { 1 };
-    let cell_w = w / cells;
-    if cell_w < 32 {
-        return Err(format!("hero source cell too narrow: {cell_w}px"));
-    }
-    // Sample the four corners of the chosen cell; a sheet has a flat mid-grey
-    // field, an isolated hero may have true alpha.
-    let corners = [
-        rgba[0],
-        rgba[(cell_w - 1) as usize],
-        rgba[(h - 1) as usize * w as usize],
-        rgba[(h - 1) as usize * w as usize + (cell_w - 1) as usize],
-    ];
-    let transparent_bg = corners.iter().filter(|p| p[3] < 32).count() >= 3;
-    let bg: [u8; 3] = if transparent_bg {
-        HERO_BG
-    } else {
-        let mut sum = [0u32; 3];
-        for p in &corners {
-            for k in 0..3 {
-                sum[k] += p[k] as u32;
-            }
-        }
-        [ (sum[0] / 4) as u8, (sum[1] / 4) as u8, (sum[2] / 4) as u8 ]
-    };
-    let distance = |p: &[u8; 4]| -> u32 {
-        let d0 = p[0].abs_diff(bg[0]) as u32;
-        let d1 = p[1].abs_diff(bg[1]) as u32;
-        let d2 = p[2].abs_diff(bg[2]) as u32;
-        d0.max(d1).max(d2)
-    };
-
-    let mut min_x = cell_w;
-    let mut min_y = h;
-    let mut max_x = 0u32;
-    let mut max_y = 0u32;
-    let mut count = 0u64;
-    for y in 0..h as usize {
-        for x in 0..cell_w as usize {
-            let p = rgba[y * w as usize + x];
-            let foreground = if transparent_bg { p[3] >= 128 } else { p[3] >= 32 && distance(&p) > 18 };
-            if foreground {
-                count += 1;
-                let (ux, uy) = (x as u32, y as u32);
-                min_x = min_x.min(ux);
-                min_y = min_y.min(uy);
-                max_x = max_x.max(ux);
-                max_y = max_y.max(uy);
-            }
-        }
-    }
-    if count < 32 || max_x < min_x || max_y < min_y {
-        return Err(format!("hero source has no isolated foreground: {count} px"));
-    }
-    let bw = max_x - min_x + 1;
-    let bh = max_y - min_y + 1;
-    let scale = (canvas as f64 * HERO_FOREGROUND_RATIO) / (bw.max(bh) as f64);
-    if !scale.is_finite() || scale <= 0.0 {
-        return Err("hero scale is degenerate".to_string());
-    }
-    let nw = ((bw as f64 * scale).round() as u32).max(1);
-    let nh = ((bh as f64 * scale).round() as u32).max(1);
-    let off_x = (canvas - nw) / 2;
-    let off_y = (canvas - nh) / 2;
-    let mut out = Vec::with_capacity((canvas * canvas) as usize);
-    for y in 0..canvas {
-        for x in 0..canvas {
-            let in_box = x >= off_x && x < off_x + nw && y >= off_y && y < off_y + nh;
-            let px = if in_box {
-                let sx = min_x + (((x - off_x) as f64 / scale) as u32).min(bw - 1);
-                let sy = min_y + (((y - off_y) as f64 / scale) as u32).min(bh - 1);
-                let src = rgba[sy as usize * w as usize + sx as usize];
-                [src[0], src[1], src[2], 255]
-            } else {
-                [HERO_BG[0], HERO_BG[1], HERO_BG[2], 255]
-            };
-            out.push(px);
-        }
-    }
-    Ok(HeroInput {
-        width: canvas,
-        height: canvas,
-        png: crate::png_io::encode_rgba(canvas, canvas, &out),
-        cells_detected: cells,
-    })
-}
-
-/// Isolated crops for a multi-view neural backend: every cell is alpha-matted,
-/// cropped to its own foreground and re-centred with no sheet border or panel
-/// edge. Single-view sheets produce one clean crop.
-pub fn isolate_sota_views(sheet_png: &[u8], canvas: u32) -> Result<Vec<HeroInput>, String> {
-    let canvas = canvas.clamp(128, 1024);
-    let (w, h, rgba) = crate::png_io::decode_rgba(sheet_png)?;
-    if w < 64 || h < 64 {
-        return Err(format!("SOTA source image too small: {w}x{h}"));
-    }
-    let regions = sheet_cell_regions(w, h);
-    let region_count = regions.len() as u32;
-    let mut out = Vec::new();
-    for cell in regions {
-        let x0 = cell["x"].as_u64().unwrap_or(0) as usize;
-        let cw = cell["width"].as_u64().unwrap_or(w as u64) as usize;
-        let view = cell["view"].as_str().unwrap_or("front").to_string();
-        // Sample the background INSET from the cell border: a panel divider
-        // would otherwise key the entire grey field as foreground.
-        let height = h as usize;
-        let inset = 16usize.min(cw.saturating_sub(1)).min(height.saturating_sub(1));
-        let corners = [
-            rgba[inset * w as usize + x0 + inset],
-            rgba[inset * w as usize + x0 + cw - 1 - inset],
-            rgba[(height - 1 - inset) * w as usize + x0 + inset],
-            rgba[(height - 1 - inset) * w as usize + x0 + cw - 1 - inset],
-        ];
-        let transparent_bg = corners.iter().filter(|p| p[3] < 32).count() >= 3;
-        let bg: [u8; 3] = if transparent_bg {
-            HERO_BG
-        } else {
-            let mut sum = [0u32; 3];
-            for p in &corners {
-                for k in 0..3 {
-                    sum[k] += p[k] as u32;
-                }
-            }
-            [ (sum[0] / 4) as u8, (sum[1] / 4) as u8, (sum[2] / 4) as u8 ]
-        };
-        // Kill the 1px panel divider / outer border before keying. The frozen
-        // parity gate counts that divider as foreground, so it must NEVER be
-        // carried into generation; the trim is a hygiene fix, not a gate pass.
-        let edge = SOTA_CELL_EDGE_TRIM_PX
-            .max((0.004 * h.min(cw as u32) as f64).ceil() as usize);
-        let mut foreground = vec![false; cw * h as usize];
-        for y in 0..h as usize {
-            if y < edge || y + edge >= h as usize { continue; }
-            for x in 0..cw {
-                if x < edge || x + edge >= cw { continue; }
-                let p = rgba[y * w as usize + x0 + x];
-                let delta = p[0].abs_diff(bg[0]).max(p[1].abs_diff(bg[1])).max(p[2].abs_diff(bg[2]));
-                let fg = if transparent_bg { p[3] >= 128 } else { p[3] >= 32 && delta > 18 };
-                if fg { foreground[y * cw + x] = true; }
-            }
-        }
-        let total = foreground.iter().filter(|f| **f).count();
-        if total == 0 {
-            return Err(format!("SOTA view '{view}' has no isolated foreground"));
-        }
-        // Drop disconnected label/grid components but keep substantial parts
-        // (e.g. detached arms), unlike a naive single-largest-component crop.
-        let mut visited = vec![false; foreground.len()];
-        let mut components: Vec<Vec<usize>> = Vec::new();
-        for seed in 0..foreground.len() {
-            if !foreground[seed] || visited[seed] { continue; }
-            let mut component = Vec::new();
-            let mut queue = VecDeque::new();
-            queue.push_back(seed);
-            visited[seed] = true;
-            while let Some(idx) = queue.pop_front() {
-                component.push(idx);
-                let cy = idx / cw;
-                let cx = idx % cw;
-                for dy in -1isize..=1 {
-                    for dx in -1isize..=1 {
-                        let ny = cy as isize + dy;
-                        let nx = cx as isize + dx;
-                        if ny < 0 || nx < 0 || ny >= h as isize || nx >= cw as isize { continue; }
-                        let next = ny as usize * cw + nx as usize;
-                        if foreground[next] && !visited[next] {
-                            visited[next] = true;
-                            queue.push_back(next);
-                        }
-                    }
-                }
-            }
-            components.push(component);
-        }
-        components.sort_by_key(|c| std::cmp::Reverse(c.len()));
-        let largest = components.first().map(|c| c.len()).unwrap_or(0);
-        let floor = ((largest as f64) * SOTA_MIN_COMPONENT_RATIO).ceil() as usize;
-        let floor = floor.max(32);
-        let mut keep = vec![false; foreground.len()];
-        for component in components {
-            if component.len() >= floor {
-                for idx in component { keep[idx] = true; }
-            }
-        }
-        let mut min_x = cw;
-        let mut min_y = h as usize;
-        let mut max_x = 0usize;
-        let mut max_y = 0usize;
-        for y in 0..h as usize {
-            for x in 0..cw {
-                if keep[y * cw + x] {
-                    min_x = min_x.min(x);
-                    min_y = min_y.min(y);
-                    max_x = max_x.max(x);
-                    max_y = max_y.max(y);
-                }
-            }
-        }
-        if max_x < min_x || max_y < min_y {
-            return Err(format!("SOTA view '{view}' has no isolated foreground"));
-        }
-        let bw = max_x - min_x + 1;
-        let bh = max_y - min_y + 1;
-        let scale = (canvas as f64 * HERO_FOREGROUND_RATIO) / bw.max(bh) as f64;
-        if !scale.is_finite() || scale <= 0.0 {
-            return Err(format!("SOTA view '{view}' has a degenerate scale"));
-        }
-        let nw = ((bw as f64 * scale).round() as u32).max(1);
-        let nh = ((bh as f64 * scale).round() as u32).max(1);
-        let off_x = (canvas - nw) / 2;
-        let off_y = (canvas - nh) / 2;
-        let mut pixels = Vec::with_capacity((canvas * canvas) as usize);
-        for y in 0..canvas {
-            for x in 0..canvas {
-                let inside = x >= off_x && x < off_x + nw && y >= off_y && y < off_y + nh;
-                if inside {
-                    let sx = min_x + (((x - off_x) as f64 / scale) as usize).min(bw - 1);
-                    let sy = min_y + (((y - off_y) as f64 / scale) as usize).min(bh - 1);
-                    if keep[sy * cw + sx] {
-                        let p = rgba[sy * w as usize + x0 + sx];
-                        pixels.push([p[0], p[1], p[2], 255]);
-                    } else {
-                        // Inner gaps from component filtering carry no grey.
-                        pixels.push([0, 0, 0, 0]);
-                    }
-                } else {
-                    // Zero alpha and zero RGB at the border: no sheet panel can leak in.
-                    pixels.push([0, 0, 0, 0]);
-                }
-            }
-        }
-        out.push(HeroInput {
-            width: canvas,
-            height: canvas,
-            png: crate::png_io::encode_rgba(canvas, canvas, &pixels),
-            cells_detected: region_count,
-        });
-    }
-    Ok(out)
-}
-
 // ---------------------------------------------------------------------------
 // Provider probing and tracked process execution
 // ---------------------------------------------------------------------------
-
-/// Declared SOTA neural Image-to-3D families. Declaration is not enablement:
-/// every one of them reports CapabilityRequired until the owner authorises and
-/// installs its backend. No credentials are ever read or sent from Rust.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SotaProviderKind {
-    Hunyuan3d2Rocm,
-    TrellisRocm,
-    InstantMeshRocm,
-    TripoApi,
-    MeshyApi,
-    HunyuanSpace,
-}
-
-impl SotaProviderKind {
-    pub fn parse(raw: &str) -> Result<Self, String> {
-        match raw.trim().to_ascii_lowercase().replace(['-', '_'], "_").as_str() {
-            "hunyuan3d2_rocm" | "hunyuan3d2" | "hunyuan" => Ok(Self::Hunyuan3d2Rocm),
-            "trellis_rocm" | "trellis" => Ok(Self::TrellisRocm),
-            "instantmesh_rocm" | "instantmesh" => Ok(Self::InstantMeshRocm),
-            "tripo_api" | "tripo" => Ok(Self::TripoApi),
-            "meshy_api" | "meshy" => Ok(Self::MeshyApi),
-            "hunyuan_space" | "hunyuan_cdp" | "cdp" => Ok(Self::HunyuanSpace),
-            other => Err(format!("unknown SOTA image-to-3D provider '{other}'")),
-        }
-    }
-}
-
-/// Metadata-only provider contract. Kept as a trait so a future local backend
-/// can be added without touching the HTTP or approval code.
-pub trait SotaProviderMetadata {
-    fn id(&self) -> &'static str;
-    fn local(&self) -> bool;
-    fn model(&self) -> &'static str;
-    fn prerequisites(&self) -> &'static [&'static str];
-    fn unlock(&self) -> &'static str;
-}
-
-impl SotaProviderMetadata for SotaProviderKind {
-    fn id(&self) -> &'static str {
-        match self {
-            Self::Hunyuan3d2Rocm => "hunyuan3d2-rocm",
-            Self::TrellisRocm => "trellis-rocm",
-            Self::InstantMeshRocm => "instantmesh-rocm",
-            Self::TripoApi => "tripo-api",
-            Self::MeshyApi => "meshy-api",
-            Self::HunyuanSpace => "hunyuan-space",
-        }
-    }
-    fn local(&self) -> bool {
-        matches!(self, Self::Hunyuan3d2Rocm | Self::TrellisRocm | Self::InstantMeshRocm)
-    }
-    fn model(&self) -> &'static str {
-        match self {
-            Self::Hunyuan3d2Rocm => "tencent/Hunyuan3D-2",
-            Self::TrellisRocm => "microsoft/TRELLIS",
-            Self::InstantMeshRocm => "InstantMesh weights",
-            Self::TripoApi | Self::MeshyApi | Self::HunyuanSpace => "declared service",
-        }
-    }
-    fn prerequisites(&self) -> &'static [&'static str] {
-        if self.local() {
-            &[
-                "ROCm PyTorch with a working rocm backend (system torch is CUDA-only: cuda=False)",
-                "named SOTA weights in HF cache (only stabilityai/TripoSR and facebook/dino-vitb16 are present)",
-                "owner authorization for external model download and use",
-            ]
-        } else {
-            &[
-                "owner authorization for off-machine art transfer",
-                "provider API credentials or a logged-in CDP 3D service (none configured)",
-            ]
-        }
-    }
-    fn unlock(&self) -> &'static str {
-        match self {
-            Self::Hunyuan3d2Rocm => "install ROCm PyTorch + tencent/Hunyuan3D-2 with owner authorization, set OPENRO_SOTA_TORCH_PYTHON and OPENRO_SOTA_MODEL, export OPENRO_SOTA_OWNER_AUTHORIZED=1, then rerun forge/mesh",
-            Self::TrellisRocm => "install ROCm PyTorch + microsoft/TRELLIS with owner authorization, set OPENRO_SOTA_TORCH_PYTHON and OPENRO_SOTA_MODEL, export OPENRO_SOTA_OWNER_AUTHORIZED=1, then rerun forge/mesh",
-            Self::InstantMeshRocm => "install ROCm PyTorch + InstantMesh weights with owner authorization, set OPENRO_SOTA_TORCH_PYTHON and OPENRO_SOTA_MODEL, export OPENRO_SOTA_OWNER_AUTHORIZED=1, then rerun forge/mesh",
-            Self::TripoApi => "obtain owner authorization for Tripo API, export OPENRO_SOTA_OWNER_AUTHORIZED=1 and OPENRO_TRIPO_API_KEY, then rerun forge/mesh",
-            Self::MeshyApi => "obtain owner authorization for Meshy API, export OPENRO_SOTA_OWNER_AUTHORIZED=1 and OPENRO_MESHY_API_KEY, then rerun forge/mesh",
-            Self::HunyuanSpace => "obtain owner authorization for Hunyuan Space/CDP, export OPENRO_SOTA_OWNER_AUTHORIZED=1 and OPENRO_SOTA_CDP_URL, then rerun forge/mesh",
-        }
-    }
-}
-
-/// Structured, non-fabricating capability failure.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CapabilityRequired {
-    pub provider: String,
-    pub missing: Vec<String>,
-    pub unlock: String,
-}
-
-impl CapabilityRequired {
-    pub fn to_json(&self) -> Value {
-        json!({
-            "code": "CapabilityRequired",
-            "provider": self.provider,
-            "missing": self.missing,
-            "unlock": self.unlock,
-            "mesh_written": false,
-        })
-    }
-}
-
-impl fmt::Display for CapabilityRequired {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "CapabilityRequired(provider={}, missing=[{}], unlock={})",
-            self.provider,
-            self.missing.join("; "),
-            self.unlock
-        )
-    }
-}
-
-/// Every selectable provider. SOTA entries are declared, never implicitly on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ImageTo3dProvider {
-    /// Retired local CPU TripoSR path: blockout-only, never approvable.
-    LocalTripoSr,
-    /// Hosted plug point. Requires owner authorisation; no implicit upload.
-    Hosted,
-    Hunyuan3d2Rocm,
-    TrellisRocm,
-    InstantMeshRocm,
-    TripoApi,
-    MeshyApi,
-    HunyuanSpace,
-}
-
-impl ImageTo3dProvider {
-    pub fn parse(raw: &str) -> Result<Self, String> {
-        let key = raw.trim().to_ascii_lowercase().replace('-', "_");
-        if let Ok(sota) = SotaProviderKind::parse(&key) {
-            return Ok(match sota {
-                SotaProviderKind::Hunyuan3d2Rocm => Self::Hunyuan3d2Rocm,
-                SotaProviderKind::TrellisRocm => Self::TrellisRocm,
-                SotaProviderKind::InstantMeshRocm => Self::InstantMeshRocm,
-                SotaProviderKind::TripoApi => Self::TripoApi,
-                SotaProviderKind::MeshyApi => Self::MeshyApi,
-                SotaProviderKind::HunyuanSpace => Self::HunyuanSpace,
-            });
-        }
-        match key.as_str() {
-            "local" | "triposr" | "tripo_cpu" | "local_tripo_sr" => Ok(Self::LocalTripoSr),
-            "hosted" | "external" => Ok(Self::Hosted),
-            other => Err(format!("unknown image-to-3D provider '{other}'")),
-        }
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::LocalTripoSr => "tripo-local-cpu",
-            Self::Hosted => "hosted",
-            Self::Hunyuan3d2Rocm => <SotaProviderKind as SotaProviderMetadata>::id(&SotaProviderKind::Hunyuan3d2Rocm),
-            Self::TrellisRocm => <SotaProviderKind as SotaProviderMetadata>::id(&SotaProviderKind::TrellisRocm),
-            Self::InstantMeshRocm => <SotaProviderKind as SotaProviderMetadata>::id(&SotaProviderKind::InstantMeshRocm),
-            Self::TripoApi => <SotaProviderKind as SotaProviderMetadata>::id(&SotaProviderKind::TripoApi),
-            Self::MeshyApi => <SotaProviderKind as SotaProviderMetadata>::id(&SotaProviderKind::MeshyApi),
-            Self::HunyuanSpace => <SotaProviderKind as SotaProviderMetadata>::id(&SotaProviderKind::HunyuanSpace),
-        }
-    }
-
-    pub fn sota_kind(self) -> Option<SotaProviderKind> {
-        match self {
-            Self::Hunyuan3d2Rocm => Some(SotaProviderKind::Hunyuan3d2Rocm),
-            Self::TrellisRocm => Some(SotaProviderKind::TrellisRocm),
-            Self::InstantMeshRocm => Some(SotaProviderKind::InstantMeshRocm),
-            Self::TripoApi => Some(SotaProviderKind::TripoApi),
-            Self::MeshyApi => Some(SotaProviderKind::MeshyApi),
-            Self::HunyuanSpace => Some(SotaProviderKind::HunyuanSpace),
-            Self::LocalTripoSr | Self::Hosted => None,
-        }
-    }
-
-    /// Slab/sticker reconstruction is never an approved deliverable.
-    pub fn is_blockout_only(self) -> bool {
-        matches!(self, Self::LocalTripoSr | Self::Hosted)
-    }
-}
-
-/// A validated, ready-to-run provider command.
-#[derive(Clone, Debug)]
-pub struct ProviderPlan {
-    pub name: String,
-    pub version: String,
-    pub python: PathBuf,
-    pub runner: PathBuf,
-    pub model: String,
-    pub root: PathBuf,
-}
 
 fn env_path(name: &str) -> Option<PathBuf> {
     std::env::var_os(name)
         .map(PathBuf::from)
         .filter(|p| !p.as_os_str().is_empty())
-}
-
-/// Local ROCm python: explicit override first, then the verified venv path.
-pub fn sota3d_python_path() -> PathBuf {
-    env_path("OPENRO_SOTA3D_PYTHON").unwrap_or_else(|| PathBuf::from(DEFAULT_SOTA3D_PYTHON))
-}
-
-/// Local ROCm Hunyuan3D-2 port root: explicit override first, then the clone.
-pub fn sota3d_root() -> PathBuf {
-    env_path("OPENRO_SOTA3D_ROOT").unwrap_or_else(|| PathBuf::from(DEFAULT_SOTA3D_ROOT))
-}
-
-/// HF cache honouring HF_HOME; never a network fetch from the probe.
-pub fn sota3d_hf_home() -> PathBuf {
-    env_path("HF_HOME").unwrap_or_else(|| PathBuf::from(DEFAULT_SOTA3D_HF_HOME))
 }
 
 fn reject_tmp(path: &Path) -> Result<(), String> {
@@ -1448,573 +1001,67 @@ fn reject_tmp(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Probe a declared SOTA backend. The local Hunyuan3D-2/ROCm family is the
-/// only one that can become a real plan, and only after owner flags AND a live
-/// torch/HIP/model/rasterizer probe succeed. Everything else stays declared.
-pub fn probe_sota_provider(kind: SotaProviderKind) -> Result<ProviderPlan, CapabilityRequired> {
-    let denied = || CapabilityRequired {
-        provider: <SotaProviderKind as SotaProviderMetadata>::id(&kind).to_string(),
-        missing: <SotaProviderKind as SotaProviderMetadata>::prerequisites(&kind).iter().map(|s| s.to_string()).collect(),
-        unlock: <SotaProviderKind as SotaProviderMetadata>::unlock(&kind).to_string(),
-    };
-    if kind == SotaProviderKind::Hunyuan3d2Rocm
-        && env_flag("OPENRO_SOTA_OWNER_AUTHORIZED")
-        && env_flag("OPENRO_SOTA_CAPABILITY_VERIFIED")
-        && probe_local_rocm()["ready"].as_bool() == Some(true)
-    {
-        let root = sota3d_root();
-        return Ok(ProviderPlan {
-            name: <SotaProviderKind as SotaProviderMetadata>::id(&kind).to_string(),
-            version: format!("Hunyuan3D-2-ROCm-{}", probe_local_rocm()["gcn_arch"].as_str().unwrap_or("unknown")),
-            python: sota3d_python_path(),
-            runner: root.join("generate.py"),
-            model: LOCAL_ROCM_MODEL.to_string(),
-            root,
-        });
-    }
-    Err(denied())
-}
-
-/// Probe the provider without spawning it. Missing pieces produce an honest
-/// CapabilityRequired error instead of a fake mesh.
-pub fn probe_provider(provider: ImageTo3dProvider) -> Result<ProviderPlan, String> {
-    if let Some(sota) = provider.sota_kind() {
-        return probe_sota_provider(sota).map_err(|c| c.to_string());
-    }
-    match provider {
-        ImageTo3dProvider::Hosted => Err(CapabilityRequired {
-            provider: provider.as_str().to_string(),
-            missing: vec![
-                "owner authorization for off-machine art transfer".to_string(),
-                "an authorised hosted 3D provider or CDP service (none configured)".to_string(),
-            ],
-            unlock: "obtain owner authorization and configure an external 3D provider, then rerun forge/mesh".to_string(),
-        }.to_string()),
-        ImageTo3dProvider::LocalTripoSr => {
-            let root = env_path("OPENRO_TRIPOSR_ROOT").unwrap_or_else(default_triposr_root);
-            reject_tmp(&root)?;
-            let python = env_path("OPENRO_TRIPOSR_PYTHON").unwrap_or_else(|| root.join("venv/bin/python"));
-            let runner = env_path("OPENRO_TRIPOSR_RUNNER").unwrap_or_else(|| root.join("TripoSR/run.py"));
-            reject_tmp(&python)?;
-            reject_tmp(&runner)?;
-            let mut missing: Vec<String> = Vec::new();
-            if !python.is_file() {
-                missing.push(format!("TripoSR python not found at {}", python.display()));
-            }
-            if !runner.is_file() {
-                missing.push(format!("TripoSR runner not found at {}", runner.display()));
-            }
-            let model = std::env::var("OPENRO_TRIPOSR_MODEL")
-                .ok()
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| "stabilityai/TripoSR".to_string());
-            if model == "stabilityai/TripoSR" {
-                let hf_home = env_path("HF_HOME")
-                    .or_else(|| env_path("HOME").map(|h| h.join(".cache/huggingface")))
-                    .unwrap_or_else(|| PathBuf::from("/nonexistent-hf-cache"));
-                let snapshot = hf_home.join("hub/models--stabilityai--TripoSR");
-                if !snapshot.is_dir() {
-                    missing.push(format!(
-                        "TripoSR weights not cached at {} (set OPENRO_TRIPOSR_MODEL to a local model path)",
-                        snapshot.display()
-                    ));
-                }
-            }
-            if !missing.is_empty() {
-                return Err(CapabilityRequired {
-                    provider: provider.as_str().to_string(),
-                    missing,
-                    unlock: "install the local TripoSR venv and weights with owner authorization, then rerun forge/mesh (blockout-only, never approvable)".to_string(),
-                }.to_string());
-            }
-            Ok(ProviderPlan {
-                name: ImageTo3dProvider::LocalTripoSr.as_str().to_string(),
-                version: TRIPO_PROVIDER_VERSION.to_string(),
-                python,
-                runner,
-                model,
-                root,
-            })
-        }
-        _ => unreachable!("all providers are handled above"),
-    }
-}
-
-/// v1.43.0 provider families. Declaration is not enablement: the neural
-/// variants fail closed until the owner installs and verifies a real backend.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Sota3dProvider {
-    /// Hunyuan3D-2 / TRELLIS on a verified ROCm torch stack.
-    LocalNeural,
-    /// Tripo / Meshy / Hunyuan Studio behind an authorised endpoint and key.
-    CloudNeural,
-    /// Deterministic Blender construction of structured props only.
-    HardSurfaceBlender,
-}
-
-impl Sota3dProvider {
-    pub fn id(self) -> &'static str {
-        match self {
-            Self::LocalNeural => "local_neural",
-            Self::CloudNeural => "cloud_neural",
-            Self::HardSurfaceBlender => "hard_surface_blender",
-        }
-    }
-
-    pub fn parse(raw: &str) -> Result<Self, String> {
-        match raw.trim().to_ascii_lowercase().replace(['-', ' '], "_").as_str() {
-            "local" | "local_neural" | "hunyuan3d2" | "trellis" => Ok(Self::LocalNeural),
-            "cloud" | "cloud_neural" | "tripo" | "meshy" | "hunyuan_studio" => Ok(Self::CloudNeural),
-            "blender" | "hard_surface" | "hard_surface_blender" => Ok(Self::HardSurfaceBlender),
-            other => Err(format!("unknown SOTA provider family '{other}'")),
-        }
-    }
-
-    /// Exact one-line owner hint. Never includes a credential value.
-    pub fn unlock_hint(self) -> &'static str {
-        match self {
-            Self::LocalNeural => "install ROCm PyTorch + tencent/Hunyuan3D-2 or microsoft/TRELLIS with owner authorization, set OPENRO_SOTA_TORCH_PYTHON and OPENRO_SOTA_MODEL, export OPENRO_SOTA_OWNER_AUTHORIZED=1 and OPENRO_SOTA_CAPABILITY_VERIFIED=1, then rerun forge/sota3d",
-            Self::CloudNeural => "obtain owner authorization for Tripo/Meshy/Hunyuan Studio, export OPENRO_SOTA_OWNER_AUTHORIZED=1, OPENRO_SOTA_ENDPOINT and OPENRO_SOTA_API_KEY, verify connectivity, then export OPENRO_SOTA_CAPABILITY_VERIFIED=1 and rerun forge/sota3d",
-            Self::HardSurfaceBlender => "install Blender 5.x at /usr/bin/blender or set OPENRO_BLENDER_BIN (structured props only; flat box+sticker is banned)",
-        }
-    }
-
-    fn missing(self) -> Vec<String> {
-        match self {
-            Self::LocalNeural => vec![
-                "verified ROCm PyTorch with a working hip backend (system torch is CPU-only: cuda=False, hip=None)".to_string(),
-                "a named SOTA model such as tencent/Hunyuan3D-2 or microsoft/TRELLIS in the HF cache".to_string(),
-                "owner authorization and capability verification flags".to_string(),
-            ],
-            Self::CloudNeural => vec![
-                "authorised cloud endpoint (OPENRO_SOTA_ENDPOINT is absent)".to_string(),
-                "provider credential (OPENRO_SOTA_API_KEY is absent; values are never read or logged)".to_string(),
-                "owner authorization and capability verification flags".to_string(),
-            ],
-            Self::HardSurfaceBlender => vec!["Blender executable is missing".to_string()],
-        }
-    }
-}
-
-fn env_flag(name: &str) -> bool {
-    std::env::var(name).ok().is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
-}
-
-static LOCAL_ROCM_CACHE: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
-
-fn rocm_failure(python: &Path, root: &Path, hf_home: &Path, missing: Vec<String>) -> Value {
-    json!({
-        "schema": LOCAL_ROCM_PROBE_SCHEMA,
-        "provider": LOCAL_ROCM_PROVENANCE,
-        "status": "CapabilityRequired",
-        "ready": false,
-        "missing": missing,
-        "python": python.to_string_lossy(),
-        "root": root.to_string_lossy(),
-        "hf_home": hf_home.to_string_lossy(),
-        "model": LOCAL_ROCM_MODEL,
-        "device": Value::Null,
-        "gcn_arch": Value::Null,
-        "vram_mb": 0,
-        "torch": Value::Null,
-        "hip": Value::Null,
-        "model_complete": false,
-        "model_loaded": false,
-        "rasterizer": false,
-        "mesh_written": false,
-        "fail_closed": true,
-    })
-}
-
-/// Live, fail-closed readiness for the local ROCm provider. No filesystem
-/// shortcut ever sets ready=true: the adapter must return a real torch/HIP
-/// device, gfx1151, complete cached weights and a working texture rasterizer.
-/// The result is cached per process so status polling never re-imports torch.
-pub fn probe_local_rocm() -> Value {
-    LOCAL_ROCM_CACHE.get_or_init(probe_local_rocm_fresh).clone()
-}
-
-/// Uncached variant so env-override tests can observe a fresh discovery.
-pub fn probe_local_rocm_fresh() -> Value {
-    local_rocm_readiness_for(&sota3d_python_path(), &sota3d_root(), &sota3d_hf_home())
-}
-
-/// Same probe with explicit paths (used by tests and by env-override callers).
-pub fn local_rocm_readiness_for(python: &Path, root: &Path, hf_home: &Path) -> Value {
-    let mut missing: Vec<String> = Vec::new();
-    if reject_tmp(python).is_err() {
-        missing.push(format!("local ROCm python inside /tmp: {}", python.display()));
-    }
-    if reject_tmp(root).is_err() {
-        missing.push(format!("local ROCm port root inside /tmp: {}", root.display()));
-    }
-    if !python.is_file() {
-        missing.push(format!("local ROCm python not found at {} (set OPENRO_SOTA3D_PYTHON)", python.display()));
-    }
-    if !root.is_dir() {
-        missing.push(format!("Hunyuan3D-2 ROCm port root not found at {} (set OPENRO_SOTA3D_ROOT)", root.display()));
-    }
-    if !missing.is_empty() {
-        return rocm_failure(python, root, hf_home, missing);
-    }
-    let work = crate::config::scratch_root()
-        .join("openro-sota3d-probe")
-        .join(std::process::id().to_string());
-    if reject_tmp(&work).is_err() {
-        return rocm_failure(python, root, hf_home, vec![format!("probe work dir inside /tmp: {}", work.display())]);
-    }
-    if let Err(e) = std::fs::create_dir_all(&work) {
-        return rocm_failure(python, root, hf_home, vec![format!("create probe dir: {e}")]);
-    }
-    let script = work.join("asset_forge_sota3d.py");
-    if let Err(e) = std::fs::write(&script, SOTA_ADAPTER_SCRIPT) {
-        return rocm_failure(python, root, hf_home, vec![format!("write adapter script: {e}")]);
-    }
-    let log = work.join("probe.log");
-    let mut args = vec![
-        script.to_string_lossy().to_string(),
-        "--probe".to_string(),
-        "--python".to_string(), python.to_string_lossy().to_string(),
-        "--root".to_string(), root.to_string_lossy().to_string(),
-        "--runner".to_string(), root.join("generate.py").to_string_lossy().to_string(),
-        "--hf-home".to_string(), hf_home.to_string_lossy().to_string(),
-        "--model".to_string(), LOCAL_ROCM_MODEL.to_string(),
-    ];
-    // Deep model-load check is opt-in: status polling must not load ~5 GB into
-    // VRAM. HF_HUB_OFFLINE is set by the adapter so a probe never downloads.
-    if env_flag("OPENRO_SOTA3D_PROBE_LOAD_MODEL") {
-        args.push("--load-model".to_string());
-    }
-    let outcome = match run_tracked(python, &args, &work, &log, LOCAL_ROCM_PROBE_TIMEOUT_SECS) {
-        Ok(outcome) => outcome,
-        Err(e) => return rocm_failure(python, root, hf_home, vec![e]),
-    };
-    if !outcome.success {
-        return rocm_failure(python, root, hf_home, vec![format!("local ROCm probe exited {}: {}", outcome.status, outcome.log_tail)]);
-    }
-    let text = std::fs::read_to_string(&log).unwrap_or_default();
-    let report: Value = text.lines()
-        .find_map(|line| line.strip_prefix("SOTA_JSON:"))
-        .and_then(|line| serde_json::from_str(line).ok())
-        .unwrap_or_else(|| json!({}));
-    let readiness = report["readiness"].clone();
-    if !readiness.is_object() {
-        return rocm_failure(python, root, hf_home, vec!["adapter --probe emitted no readiness object".to_string()]);
-    }
-    let missing = readiness["missing"]
-        .as_array()
-        .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
-        .unwrap_or_else(|| vec!["adapter --probe emitted no missing[] array".to_string()]);
-    let ready = missing.is_empty()
-        && readiness["ready"].as_bool() == Some(true)
-        && report["status"].as_str() == Some("Ready");
-    let mut out = readiness.as_object().cloned().unwrap_or_default();
-    out.insert("schema".to_string(), json!(LOCAL_ROCM_PROBE_SCHEMA));
-    out.insert("provider".to_string(), json!(LOCAL_ROCM_PROVENANCE));
-    out.insert("status".to_string(), report["status"].clone());
-    out.insert("ready".to_string(), json!(ready));
-    out.insert("missing".to_string(), json!(missing));
-    out.insert("mesh_written".to_string(), json!(false));
-    out.insert("fail_closed".to_string(), json!(true));
-    Value::Object(out)
-}
-
-/// Exact argv for the local end-to-end pipeline. Pure so tests can prove the
-/// unmodified parity gate and hunyuan3d_local_rocm provenance are always wired.
-pub fn local_rocm_pipeline_plan(project_dir: &Path, key: &str, sheet_rel: &str, mode: &str) -> Result<Value, String> {
-    reject_tmp(project_dir)?;
-    if !valid_key(key) {
-        return Err(format!("invalid forge asset key '{key}'"));
-    }
-    let dir = forge_dir(project_dir, key)?;
-    let work = dir.join("local_rocm");
-    let out_dir = work.join("out");
-    let python = sota3d_python_path();
-    let root = sota3d_root();
-    let adapter = work.join("asset_forge_sota3d.py");
-    let sheet = safe_rel(project_dir, sheet_rel).map_err(|e| e.msg)?;
-    if !sheet.is_file() {
-        return Err(format!("local ROCm pipeline needs an approved sheet: {sheet_rel}"));
-    }
-    let args = vec![
-        "--sheet".to_string(), sheet.to_string_lossy().to_string(),
-        "--out-dir".to_string(), out_dir.to_string_lossy().to_string(),
-        "--mode".to_string(), if mode == "character" { "character" } else { "prop" }.to_string(),
-        "--python".to_string(), python.to_string_lossy().to_string(),
-        "--root".to_string(), root.to_string_lossy().to_string(),
-        "--runner".to_string(), root.join("generate.py").to_string_lossy().to_string(),
-        "--hf-home".to_string(), sota3d_hf_home().to_string_lossy().to_string(),
-        "--model".to_string(), LOCAL_ROCM_MODEL.to_string(),
-        "--polish-script".to_string(), work.join("asset_forge_polish.py").to_string_lossy().to_string(),
-        "--parity-script".to_string(), work.join("asset_forge_parity.py").to_string_lossy().to_string(),
-        "--shape-runner".to_string(), work.join("asset_forge_mv_shape.py").to_string_lossy().to_string(),
-        "--predecimate-runner".to_string(), work.join("asset_forge_predecimate.py").to_string_lossy().to_string(),
-        "--paint-runner".to_string(), work.join("asset_forge_mv_paint.py").to_string_lossy().to_string(),
-        "--target-tris".to_string(), "24000".to_string(),
-        "--views-dir".to_string(), out_dir.join("views").to_string_lossy().to_string(),
-        // Pin the full-quality hero config here: the adapter's own default is
-        // turbo for diagnostics, and it forwards --variant/--steps/--octree to
-        // the shape runner. Turbo remains explicitly opt-in via --variant.
-        "--variant".to_string(), FORGE_DEFAULT_QUALITY.to_string(),
-        "--steps".to_string(), FORGE_HERO_STEPS.to_string(),
-        "--octree".to_string(), FORGE_HERO_OCTREE.to_string(),
-    ];
-    Ok(json!({
-        "provenance": LOCAL_ROCM_PROVENANCE,
-        "python": python.to_string_lossy(),
-        "adapter_path": adapter.to_string_lossy(),
-        "adapter_script": SOTA_ADAPTER_SCRIPT,
-        "adapter_args": args,
-        "adapter_output_glb": out_dir.join("polished").join("polished.glb").to_string_lossy(),
-        "polish": {"script": POLISH_SCRIPT, "max_triangles": SOTA_POLISH_MAX_TRIANGLES, "ground": FORGE_GROUND, "forward": FORGE_FORWARD},
-        "parity": {"script": PARITY_SCRIPT, "unmodified": true, "gate": "evaluate_parity",
-                   "compare_png": "parity/parity_compare.png"},
-        "views_dir": work.join("out").join("views").to_string_lossy().to_string(),
-        "stages": forge_stage_plan(),
-        "orientation": canonical_orientation(),
-        "predecimate_target_triangles": 24000,
-        "shape_quality": mv_shape_quality_plan(),
-        "paint_contract": {
-            "visibility_culled": true, "uv_margin_px": SOTA_UV_MARGIN_PX,
-            "metallic": SOTA_METALLIC, "roughness": SOTA_ROUGHNESS,
-            "base_color_space": SOTA_BASE_COLOR_SPACE,
-        },
-        "builder_recommendation": recommend_builder(
-            &json!({}), if mode == "character" { "character_sheet" } else { "prop_tool_sheet" },
-        ),
-        "fail_closed": true,
-    }))
-}
-
-/// Structured capability report. Every neural provider reports usable_now=false
-/// on this host, with a concrete reason and one exact unlock hint. No secrets,
-/// no generated mesh, and no silent box proxy is ever produced here.
+/// Capability report: Tripo Studio (default shared headless Camoufox), Tripo OpenAPI v3,
+/// and Free Blender MCP (Roblox stylized + R6 references). Local neural Image-to-3D is scrapped.
 pub fn probe_capabilities() -> Value {
     let blender = env_path("OPENRO_BLENDER_BIN").unwrap_or_else(|| PathBuf::from(DEFAULT_BLENDER));
     let blender_ok = blender.is_file();
-    let local_rocm = probe_local_rocm();
-    let local_ready = env_flag("OPENRO_SOTA_OWNER_AUTHORIZED")
-        && env_flag("OPENRO_SOTA_CAPABILITY_VERIFIED")
-        && std::env::var_os("OPENRO_SOTA_TORCH_PYTHON").is_some()
-        && std::env::var_os("OPENRO_SOTA_MODEL").is_some()
-        && local_rocm["ready"].as_bool() == Some(true);
-    let cloud_ready = env_flag("OPENRO_SOTA_OWNER_AUTHORIZED")
-        && env_flag("OPENRO_SOTA_CAPABILITY_VERIFIED")
-        && std::env::var_os("OPENRO_SOTA_ENDPOINT").is_some()
-        && std::env::var_os("OPENRO_SOTA_API_KEY").is_some();
-    let flag_names = [
-        "OPENRO_SOTA_OWNER_AUTHORIZED", "OPENRO_SOTA_CAPABILITY_VERIFIED",
-        "OPENRO_SOTA_TORCH_PYTHON", "OPENRO_SOTA_MODEL",
-        "OPENRO_SOTA_ENDPOINT", "OPENRO_SOTA_API_KEY",
-    ];
-    let configured: Vec<Value> = flag_names
-        .iter()
-        .map(|name| json!({ "name": name, "configured": std::env::var_os(name).is_some() }))
-        .collect();
-    let mut providers = Vec::new();
-    for (provider, usable_now, reason) in [
-        (Sota3dProvider::LocalNeural, local_ready,
-         if local_ready { "verified local neural backend; ready for high-fidelity generation" } else { "no verified ROCm torch stack or named SOTA weights on this host; TripoSR (2024, CPU) is ruled out" }),
-        (Sota3dProvider::CloudNeural, cloud_ready,
-         if cloud_ready { "authorised cloud provider is configured and verified" } else { "no authorised cloud endpoint or credential is configured; owner art must not be uploaded implicitly" }),
-        (Sota3dProvider::HardSurfaceBlender, blender_ok,
-         if blender_ok { "structured props only: multi-part real geometry with recessed screens, beveled arches and extruded emblems; flat box+sticker is banned" } else { "Blender executable not found" }),
-    ] {
-        providers.push(json!({
-            "provider": provider.id(),
-            "usable_now": usable_now,
-            "reason": reason,
-            "unlock_hint": provider.unlock_hint(),
-            "missing": if usable_now { Value::Array(vec![]) } else { Value::Array(provider.missing().into_iter().map(Value::String).collect()) },
+    let camoufox_ok = crate::camoufox_browser::camoufox_python_bin().is_some();
+    let tripo_api_key_present = crate::tripo::resolve_tripo_api_key(None).is_some();
+    let blender_mcp_ok = crate::tool_adapters::resolve_cli_binary("blender-mcp").is_some();
+    let providers = vec![
+        json!({
+            "provider": "tripo_studio",
+            "usable_now": camoufox_ok,
+            "reason": if camoufox_ok {
+                "Default Tripo Studio subscription lane via Open-Ro's embedded shared headless Camoufox profile"
+            } else {
+                "Camoufox runtime unavailable in python3; install camoufox or configure Tripo OpenAPI v3"
+            },
+            "unlock_hint": "Sign in once via Settings -> Shared Browser -> Tripo Studio",
+            "missing": if camoufox_ok { json!([]) } else { json!(["camoufox python3 package"]) },
             "mesh_written": false,
-        }));
-    }
+        }),
+        json!({
+            "provider": "tripo_api",
+            "usable_now": tripo_api_key_present,
+            "reason": if tripo_api_key_present {
+                "Tripo OpenAPI v3 key configured (openapi.tripo3d.ai/v3)"
+            } else {
+                "Optional Tripo OpenAPI v3 key not set (set in Settings or use Tripo Studio shared browser)"
+            },
+            "unlock_hint": "Add your Tripo OpenAPI v3 key in Settings -> 3D Model Generation",
+            "missing": if tripo_api_key_present { json!([]) } else { json!(["TRIPO_API_KEY in SecretStore"]) },
+            "mesh_written": false,
+        }),
+        json!({
+            "provider": "blender_mcp",
+            "usable_now": blender_ok,
+            "reason": if blender_ok {
+                "Free Blender MCP + headless Blender 5.x with Roblox stylization defaults & canonical R6 references"
+            } else {
+                "Blender executable not found"
+            },
+            "unlock_hint": if blender_mcp_ok {
+                "Ready (blender + blender-mcp available)"
+            } else {
+                "Install blender-mcp (`uv tool install blender-mcp`) or use headless Blender skills"
+            },
+            "missing": if blender_ok { json!([]) } else { json!(["Blender executable"]) },
+            "mesh_written": false,
+        }),
+    ];
     json!({
         "schema": SOTA_CAPABILITY_SCHEMA,
+        "default_provider": "tripo_studio",
+        "local_image3d_removed": true,
         "providers": providers,
-        "any_neural_usable_now": local_ready || cloud_ready,
+        "any_neural_usable_now": camoufox_ok || tripo_api_key_present,
         "hard_surface_blender_usable_now": blender_ok,
-        "configured_flags": configured,
-        "local_rocm": local_rocm,
+        "blender_mcp_available": blender_mcp_ok,
         "fail_closed": true,
-        "note": "capability probe only; no provider is invoked and no mesh is fabricated",
+        "note": "Tripo Studio (shared Camoufox) + Tripo OpenAPI v3 + Free Blender MCP capability probe",
     })
-}
-
-/// Run the local-only Hunyuan3D-2 ROCm pipeline: isolated hero crop ->
-/// textured GLB -> Blender polish -> unmodified parity gate. Everything is
-/// gated by a live capability probe; a failed step never yields a fake mesh.
-fn run_local_rocm_generation(
-    project_dir: &Path,
-    key: &str,
-    session: &mut ForgeSession,
-    body: &Value,
-    before: ForgeStage,
-) -> Result<Value, String> {
-    ensure_transition(before, ForgeStage::ImageTo3D)?;
-    let sheet_rel = body
-        .get("sheet_path")
-        .or_else(|| body.get("sheet"))
-        .and_then(Value::as_str)
-        .map(str::to_string)
-        .or_else(|| session.sheet_path.clone())
-        .ok_or_else(|| "local ROCm generation needs an approved sheet; run forge/sheet first".to_string())?;
-    // Stage 0 blocks GPU work before any script is written or provider is probed.
-    require_sheet_validation(project_dir, session, &sheet_rel)?;
-    // v1.47: declared reference games need an approved design snapshot before
-    // 3D generation. Fails closed; does not touch parity_gate.
-    let _ = crate::reference_search::ensure_reference_snapshot(project_dir);
-    let ref_gate = crate::reference_search::reference_conformance_gate(project_dir, "3d");
-    if !ref_gate.passed { return Err(ref_gate.reasons.join("; ")); }
-    let mode = if session.mode == "prop_tool_sheet" { "prop" } else { session.mode.as_str() }.to_string();
-    let plan = local_rocm_pipeline_plan(project_dir, key, &sheet_rel, &mode)?;
-    let dir = forge_dir(project_dir, key)?;
-    let work = dir.join("local_rocm");
-    // Live dogfood fix: autoproduce arrives here without a prior manual sota3d
-    // action, so the adapter work dir must be created before writing scripts.
-    std::fs::create_dir_all(&work)
-        .map_err(|e| format!("create local ROCm work dir: {e}"))?;
-    for (name, script) in [
-        ("asset_forge_sota3d.py", SOTA_ADAPTER_SCRIPT),
-        ("asset_forge_polish.py", POLISH_SCRIPT),
-        ("asset_forge_parity.py", PARITY_SCRIPT),
-        ("asset_forge_mv_shape.py", MV_SHAPE_SCRIPT),
-        ("asset_forge_predecimate.py", PREDECIMATE_SCRIPT),
-        ("asset_forge_mv_paint.py", MV_PAINT_SCRIPT),
-    ] {
-        std::fs::write(work.join(name), script)
-            .map_err(|e| format!("write local ROCm script {name}: {e}"))?;
-    }
-    // Prepare the three alpha-matted panels with the existing sheet-cell
-    // helper before any GPU work. The adapter receives this directory and
-    // never segments the whole sheet itself.
-    let views_dir = work.join("out").join("views");
-    std::fs::create_dir_all(&views_dir)
-        .map_err(|e| format!("create views dir: {e}"))?;
-    let sheet_path = safe_rel(project_dir, &sheet_rel).map_err(|e| e.msg)?;
-    let sheet_bytes = std::fs::read(&sheet_path)
-        .map_err(|e| format!("read approved sheet: {e}"))?;
-    let panels = isolate_sota_views(&sheet_bytes, 512)?;
-    if panels.len() != 3 {
-        return Err(format!("multi-view forge requires 3 panels, got {}", panels.len()));
-    }
-    for (view, panel) in ["front", "left", "back"].iter().zip(panels.iter()) {
-        std::fs::write(views_dir.join(format!("{view}.png")), &panel.png)
-            .map_err(|e| format!("write {view} panel: {e}"))?;
-    }
-    let python = sota3d_python_path();
-    reject_tmp(&python)?;
-    let mut args = vec![work.join("asset_forge_sota3d.py").to_string_lossy().to_string()];
-    if let Some(values) = plan["adapter_args"].as_array() {
-        args.extend(values.iter().filter_map(Value::as_str).map(str::to_string));
-    }
-    if body.get("delight").and_then(Value::as_bool).unwrap_or(false) {
-        args.push("--delight".to_string());
-    }
-    if body.get("quality").and_then(Value::as_str) == Some("turbo") {
-        args = with_turbo_variant(&args);
-    }
-    let log_path = work.join("generation.log");
-    let outcome = run_tracked_rocm_gpu(&python, &args, &work, &log_path, LOCAL_ROCM_GENERATE_TIMEOUT_SECS)?;
-    session.last_pid = Some(outcome.pid);
-    let report: Value = std::fs::read_to_string(&log_path)
-        .unwrap_or_default()
-        .lines()
-        .find_map(|line| line.strip_prefix("SOTA_JSON:"))
-        .and_then(|line| serde_json::from_str(line).ok())
-        .unwrap_or_else(|| json!({}));
-    if !outcome.success || report["status"].as_str() != Some("Ok") {
-        let missing = report["missing"]
-            .as_array()
-            .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
-            .unwrap_or_else(|| vec![outcome.log_tail.clone()]);
-        return Err(CapabilityRequired {
-            provider: LOCAL_ROCM_PROVENANCE.to_string(),
-            missing,
-            unlock: format!("local generation failed: {}", report["error"].as_str().unwrap_or(&outcome.log_tail)),
-        }.to_string());
-    }
-    let output = PathBuf::from(plan["adapter_output_glb"].as_str().unwrap_or_default());
-    if !output.is_file() {
-        return Err(format!("local ROCm adapter reported success but {output:?} is missing"));
-    }
-    let sha = hash_file(&output)?;
-    let polished_rel = rel_to(project_dir, &output);
-    session.mesh_path = Some(polished_rel.clone());
-    session.mesh_sha256 = Some(sha.clone());
-    session.polished_path = Some(polished_rel.clone());
-    session.polished_sha256 = Some(sha.clone());
-    session.mesh_provider = Some(LOCAL_ROCM_PROVENANCE.to_string());
-    session.provider_version = Some(format!("Hunyuan3D-2-ROCm-{}",
-        probe_local_rocm()["gcn_arch"].as_str().unwrap_or("gfx1151")));
-    session.record(
-        "forge/sota3d",
-        before,
-        ForgeStage::ImageTo3D,
-        "local_rocm_generated",
-        json!({
-            "provider": LOCAL_ROCM_PROVENANCE,
-            "pid": outcome.pid,
-            "sha256": sha,
-            "textured": report["textured"].as_bool().unwrap_or(false),
-            "parity_from_adapter": report["parity"].clone(),
-            "variant": report["variant"].clone(),
-            "alignment": report["alignment"].clone(),
-            "stages": report["stages"].clone(),
-        }),
-    );
-    // The same unmodified gate used everywhere else re-verifies the shipped
-    // GLB and hash-pins its verdict so approve cannot reuse a stale result.
-    let parity = evaluate_parity(project_dir, key, &sheet_rel, &polished_rel, &mode)?;
-    session.parity = Some(parity.clone());
-    save_session(project_dir, session)?;
-    Ok(json!({
-        "ok": true,
-        "action": "forge/sota3d/generate",
-        "stage": session.stage.as_str(),
-        "provider": LOCAL_ROCM_PROVENANCE,
-        "provenance": LOCAL_ROCM_PROVENANCE,
-        "mesh_written": true,
-        "textured": report["textured"].as_bool().unwrap_or(false),
-        "polished": report["polished"].as_bool().unwrap_or(false),
-        "mesh": polished_rel,
-        "sha256": sha,
-        "parity": parity,
-        "adapter": report,
-        "alignment": report["alignment"].clone(),
-        "stages": report["stages"].clone(),
-        "pid": outcome.pid,
-        "elapsed_ms": outcome.elapsed_ms,
-    }))
-}
-
-/// Build the exact provider argv. Public so tests can prove a single hero image
-/// is used at high marching-cubes resolution with deterministic background.
-pub fn mesh_args(plan: &ProviderPlan, input: &Path, out_dir: &Path, remove_bg: bool) -> Vec<String> {
-    let mut args = vec![
-        plan.runner.to_string_lossy().to_string(),
-        input.to_string_lossy().to_string(),
-        "--device".to_string(),
-        "cpu".to_string(),
-        "--pretrained-model-name-or-path".to_string(),
-        plan.model.clone(),
-        "--mc-resolution".to_string(),
-        TRIPO_MC_RESOLUTION.to_string(),
-        // The local TripoSR venv pairs old trimesh with numpy 2.x; its GLB
-        // exporter calls the removed ndarray.ptp(). OBJ export is stable and
-        // the Blender polish stage consumes it directly.
-        "--model-save-format".to_string(),
-        "obj".to_string(),
-        "--output-dir".to_string(),
-        out_dir.to_string_lossy().to_string(),
-    ];
-    // rembg needs a downloadable model on this host; the forge sheet already
-    // has a neutral grey background, so the deterministic path is the default.
-    if !remove_bg {
-        args.push("--no-remove-bg".to_string());
-    }
-    args
 }
 
 /// Outcome of one tracked child process.
@@ -2026,11 +1073,6 @@ pub struct ProcessOutcome {
     pub log_tail: String,
     pub elapsed_ms: u128,
 }
-
-/// Process-wide GPU serialization lock guarding active ROCm 3D subprocesses
-/// (`trellis-cli` / Pixal3D / Hunyuan3D-2 ROCm) so concurrent calls or retries
-/// never spawn two competing ROCm jobs on the same GPU at once.
-static ROCM_FORGE_GPU_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
 thread_local! {
     static ACTIVE_FORGE_CANCEL: RefCell<Option<Arc<AtomicBool>>> = const { RefCell::new(None) };
@@ -2083,47 +1125,6 @@ fn read_log_tail_compact(log_path: &Path, max_lines: usize) -> String {
     }
 }
 
-/// Acquires the process-wide ROCm GPU lock, yielding cleanly if cancelled while waiting
-/// and always recovering cleanly from a poisoned mutex if a prior holder unwound.
-fn acquire_rocm_gpu_lock() -> Result<MutexGuard<'static, ()>, String> {
-    let lock = ROCM_FORGE_GPU_LOCK.get_or_init(|| Mutex::new(()));
-    let waited = Instant::now();
-    loop {
-        if is_active_forge_cancelled() {
-            return Err(format!(
-                "ROCm GPU job cancelled while waiting for ROCM_FORGE_GPU_LOCK after {}s",
-                waited.elapsed().as_secs()
-            ));
-        }
-        match lock.try_lock() {
-            Ok(guard) => {
-                if is_active_forge_cancelled() {
-                    drop(guard);
-                    return Err(format!(
-                        "ROCm GPU job cancelled while waiting for ROCM_FORGE_GPU_LOCK after {}s",
-                        waited.elapsed().as_secs()
-                    ));
-                }
-                return Ok(guard);
-            }
-            Err(TryLockError::Poisoned(poisoned)) => {
-                // Recover cleanly on unwind so a panicked job never permanently poisons the GPU lock.
-                let guard = poisoned.into_inner();
-                lock.clear_poison();
-                if is_active_forge_cancelled() {
-                    drop(guard);
-                    return Err(format!(
-                        "ROCm GPU job cancelled while waiting for ROCM_FORGE_GPU_LOCK after {}s",
-                        waited.elapsed().as_secs()
-                    ));
-                }
-                return Ok(guard);
-            }
-            Err(TryLockError::WouldBlock) => sleep(Duration::from_millis(50)),
-        }
-    }
-}
-
 /// Drop-safe exact-PID child process guard: guarantees `child.kill(); child.wait();`
 /// on timeout, cancellation, wait error, or unexpected panic so orphaned GPU
 /// processes are never left running behind.
@@ -2162,19 +1163,6 @@ impl Drop for TrackedChildGuard {
     fn drop(&mut self) {
         self.kill_and_wait();
     }
-}
-
-/// Spawn one ROCm GPU child serialized behind `ROCM_FORGE_GPU_LOCK`, poll by
-/// exact PID, and kill + reap only that PID on timeout, cancellation, or error.
-fn run_tracked_rocm_gpu(
-    program: &Path,
-    args: &[String],
-    cwd: &Path,
-    log_path: &Path,
-    timeout_secs: u64,
-) -> Result<ProcessOutcome, String> {
-    let _gpu_guard = acquire_rocm_gpu_lock()?;
-    run_tracked(program, args, cwd, log_path, timeout_secs)
 }
 
 /// Spawn one child, poll by exact PID, and kill only that PID on timeout.
@@ -2266,16 +1254,6 @@ fn run_tracked(
         log_tail: tail,
         elapsed_ms: started.elapsed().as_millis(),
     })
-}
-
-fn find_mesh(out_dir: &Path) -> Option<PathBuf> {
-    for rel in ["0/mesh.obj", "0/mesh.glb", "mesh.obj", "mesh.glb"] {
-        let p = out_dir.join(rel);
-        if p.is_file() && std::fs::metadata(&p).map(|m| m.len() > 0).unwrap_or(false) {
-            return Some(p);
-        }
-    }
-    None
 }
 
 // ---------------------------------------------------------------------------
@@ -3926,7 +2904,6 @@ fn collect_tokens(body: &Value) -> Value {
 
 fn status_json(session: &ForgeSession) -> Value {
     let capabilities = probe_capabilities();
-    let local_rocm = capabilities["local_rocm"].clone();
     json!({
         "ok": true,
         "key": session.key,
@@ -3956,7 +2933,6 @@ fn status_json(session: &ForgeSession) -> Value {
             .unwrap_or("blocked"),
         "updated_at": session.updated_at,
         "capabilities": capabilities,
-        "local_rocm": local_rocm,
     })
 }
 
@@ -4117,11 +3093,7 @@ pub fn run_sheet_validation(
     let script = dir.join("asset_forge_sheet_validate.py");
     std::fs::write(&script, SHEET_VALIDATE_SCRIPT)
         .map_err(|e| format!("write sheet validator: {e}"))?;
-    let python = if sota3d_python_path().is_file() {
-        sota3d_python_path()
-    } else {
-        PathBuf::from("python3")
-    };
+    let python = PathBuf::from("python3");
     let log_path = dir.join("sheet-validate.log");
     let args = vec![
         script.to_string_lossy().to_string(),
@@ -4725,13 +3697,7 @@ fn generate_autoproduce_sheet(
     request: &AutoproduceRequest,
 ) -> Result<(String, String, Value), String> {
     reject_tmp(project_dir)?;
-    let python = sota3d_python_path();
-    if !python.is_file() {
-        return Err(format!(
-            "local Blender sheet generator needs the sota3d-venv python at {}",
-            python.display()
-        ));
-    }
+    let python = PathBuf::from("python3");
     let blender = env_path("OPENRO_BLENDER_BIN").unwrap_or_else(|| PathBuf::from(DEFAULT_BLENDER));
     if !blender.is_file() {
         return Err(format!("Blender executable is missing: {}", blender.display()));
@@ -4753,7 +3719,6 @@ fn generate_autoproduce_sheet(
         "--blender".to_string(), blender.to_string_lossy().to_string(),
         "--work-dir".to_string(), dir.to_string_lossy().to_string(),
         "--out".to_string(), out.to_string_lossy().to_string(),
-        "--hf-home".to_string(), sota3d_hf_home().to_string_lossy().to_string(),
         "--version".to_string(), "5.2.2".to_string(),
     ];
     let log = dir.join("sheet-gen.log");
@@ -4812,277 +3777,75 @@ fn generate_autoproduce_sheet(
 
 pub const CHATGPT_ART_GENERATOR: &str = "chatgpt-image-gen-reframed";
 
-/// v1.53.0: the measured passing hero variant for ChatGPT art is Hunyuan3D-2mv turbo
-/// (5 steps, octree 380). Rewrites the variant, steps and octree flags; every other
-/// planned argument is kept.
-pub fn with_turbo_variant(args: &[String]) -> Vec<String> {
-    let mut out = Vec::with_capacity(args.len() + 6);
-    let mut skip_value = false;
-    for a in args {
-        if skip_value {
-            skip_value = false;
-            continue;
-        }
-        match a.as_str() {
-            "--variant" | "--steps" | "--octree" => skip_value = true,
-            _ => out.push(a.clone()),
-        }
-    }
-    out.extend(["--variant", "turbo", "--steps", "5", "--octree", "380"].map(str::to_string));
-    out
-}
-
-/// v1.53.0: soft-lit ChatGPT art carries its shading in the pixels, so the paint
-/// stage must de-light before it bakes albedo. Flat Blender sheets keep the identity path.
-pub fn sheet_needs_delight(generated: &Value) -> bool {
-    generated.get("generator").and_then(Value::as_str) == Some(CHATGPT_ART_GENERATOR)
-}
-pub const AUTOPRODUCE_TRELLIS2_BUILDER: &str = "trellis2_multiview";
-pub const TRELLIS2_MODEL_ID: &str = "microsoft/TRELLIS.2-4B";
-
-fn trellis2_root() -> PathBuf {
-    if let Ok(root) = std::env::var("OPENRO_TRELLIS2_ROOT") {
-        if !root.trim().is_empty() {
-            return PathBuf::from(root.trim());
-        }
-    }
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
-    home.join("Work").join("scratch").join("trellis2-local")
-}
-
-fn pixal3d_root() -> PathBuf {
-    if let Ok(root) = std::env::var("OPENRO_PIXAL3D_ROOT") {
-        if !root.trim().is_empty() {
-            return PathBuf::from(root.trim());
-        }
-    }
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
-    home.join("Work").join("scratch").join("pixal3d-local")
-}
-
-fn build_trellis_family_plan_with_quality(
-    project_dir: &Path,
-    key: &str,
-    views_dir: &Path,
-    out_glb: &Path,
-    seed: u64,
-    mode: &str,
-    family: &str,
-    model_id: &str,
-    provider: &str,
-    schema: &str,
-    models: &Path,
-    quality: Option<&str>,
-) -> Result<Value, String> {
-    reject_tmp(project_dir)?;
-    if !valid_key(key) {
-        return Err(format!("invalid forge asset key '{key}'"));
-    }
-    let cli = trellis2_root().join("runtime").join("trellis-cli");
-    let front = views_dir.join("front.png");
-    let side = views_dir.join("left.png");
-    let back = views_dir.join("back.png");
-    for p in [&front, &side, &back] {
-        if !p.is_file() {
-            return Err(format!("{provider} needs a rendered cell at {}", p.display()));
-        }
-    }
-    let _ = (&side, &back);
-    // Pixal3D only ships pixal3d_tex_flow_1024.gguf (no res-512 texture flow),
-    // so pixal3d must stay at --res 1024 to emit textured materials.
-    let shape_res = if family.eq_ignore_ascii_case("pixal3d") {
-        "1024"
-    } else {
-        match quality.map(|q| q.trim().to_ascii_lowercase()).as_deref() {
-            Some("roblox") | Some("fast") => "512",
-            _ => "1024",
-        }
-    };
-    let args = vec![
-        front.to_string_lossy().to_string(),
-        out_glb.to_string_lossy().to_string(),
-        "--models".to_string(), models.to_string_lossy().to_string(),
-        "--model".to_string(), family.to_string(),
-        "--backend".to_string(), "ROCm".to_string(),
-        "--webp".to_string(), "off".to_string(),
-        "--res".to_string(), shape_res.to_string(),
-        "--band".to_string(), "2".to_string(),
-        "--tex-res".to_string(), "1024".to_string(),
-        "--seed".to_string(), seed.to_string(),
-    ];
-    Ok(json!({
-        "schema": schema,
-        "model": model_id,
-        "provider": provider,
-        "cli": cli.to_string_lossy(),
-        "models": models.to_string_lossy(),
-        "args": args,
-        "views": ["front:0"],
-        "mode": mode,
-        "quality": quality.unwrap_or("default"),
-        "upload": false,
-        "parity": {"script": PARITY_SCRIPT, "unmodified": true},
-    }))
-}
-
-fn build_trellis_family_plan(
-    project_dir: &Path,
-    key: &str,
-    views_dir: &Path,
-    out_glb: &Path,
-    seed: u64,
-    mode: &str,
-    family: &str,
-    model_id: &str,
-    provider: &str,
-    schema: &str,
-    models: &Path,
-) -> Result<Value, String> {
-    build_trellis_family_plan_with_quality(
-        project_dir, key, views_dir, out_glb, seed, mode, family, model_id, provider, schema, models, None,
-    )
-}
-
-/// Pure argv plan for TRELLIS.2-4B ROCm.
-pub fn trellis2_pipeline_plan(
-    project_dir: &Path,
-    key: &str,
-    views_dir: &Path,
-    out_glb: &Path,
-    seed: u64,
-    mode: &str,
-) -> Result<Value, String> {
-    trellis2_pipeline_plan_with_quality(project_dir, key, views_dir, out_glb, seed, mode, None)
-}
-
-pub fn trellis2_pipeline_plan_with_quality(
-    project_dir: &Path,
-    key: &str,
-    views_dir: &Path,
-    out_glb: &Path,
-    seed: u64,
-    mode: &str,
-    quality: Option<&str>,
-) -> Result<Value, String> {
-    let models = trellis2_root().join("models");
-    build_trellis_family_plan_with_quality(
-        project_dir,
-        key,
-        views_dir,
-        out_glb,
-        seed,
-        mode,
-        "trellis",
-        TRELLIS2_MODEL_ID,
-        "trellis2_multiview_local",
-        "openro-trellis2-plan/v1",
-        &models,
-        quality,
-    )
-}
-
-/// Pure argv plan for Pixal3D ROCm (view-aligned projection conditioning).
-pub fn pixal3d_pipeline_plan(
-    project_dir: &Path,
-    key: &str,
-    views_dir: &Path,
-    out_glb: &Path,
-    seed: u64,
-    mode: &str,
-) -> Result<Value, String> {
-    pixal3d_pipeline_plan_with_quality(project_dir, key, views_dir, out_glb, seed, mode, None)
-}
-
-pub fn pixal3d_pipeline_plan_with_quality(
-    project_dir: &Path,
-    key: &str,
-    views_dir: &Path,
-    out_glb: &Path,
-    seed: u64,
-    mode: &str,
-    quality: Option<&str>,
-) -> Result<Value, String> {
-    let models = pixal3d_root().join("models");
-    build_trellis_family_plan_with_quality(
-        project_dir,
-        key,
-        views_dir,
-        out_glb,
-        seed,
-        mode,
-        "pixal3d",
-        PIXAL3D_MODEL_ID,
-        "pixal3d_rocm_local",
-        "openro-pixal3d-plan/v1",
-        &models,
-        quality,
-    )
-}
-
-fn run_trellis_family_builder(
+/// Run Tripo 3D generation (Tripo Studio via embedded shared headless Camoufox by default,
+/// or Tripo OpenAPI v3 when requested/configured), then normalize scale/pivot/tris in headless
+/// Blender and run the unmodified turntable parity gate.
+fn run_tripo_generation(
     project_dir: &Path,
     key: &str,
     session: &mut ForgeSession,
     body: &Value,
+    tripo_provider: &str,
     before: ForgeStage,
-    use_pixal3d: bool,
 ) -> Result<Value, String> {
     ensure_transition(before, ForgeStage::ImageTo3D)?;
-    let label = if use_pixal3d { "Pixal3D ROCm" } else { "TRELLIS.2 multiview" };
-    let sheet_rel = body.get("sheet_path").or_else(|| body.get("sheet"))
-        .and_then(Value::as_str).map(str::to_string)
+    let sheet_rel = body
+        .get("sheet_path")
+        .or_else(|| body.get("sheet"))
+        .and_then(Value::as_str)
+        .map(str::to_string)
         .or_else(|| session.sheet_path.clone())
-        .ok_or_else(|| format!("{label} needs an approved sheet"))?;
+        .ok_or_else(|| "Tripo generation needs a validated sheet; run forge/sheet first".to_string())?;
     require_sheet_validation(project_dir, session, &sheet_rel)?;
+    let _ = crate::reference_search::ensure_reference_snapshot(project_dir);
     let ref_gate = crate::reference_search::reference_conformance_gate(project_dir, "3d");
     if !ref_gate.passed {
         return Err(ref_gate.reasons.join("; "));
     }
-    let mode = if session.mode == "prop_tool_sheet" { "prop" } else { session.mode.as_str() }.to_string();
+
+    let mode = if session.mode == "prop_tool_sheet" {
+        "prop"
+    } else {
+        session.mode.as_str()
+    }
+    .to_string();
     let dir = forge_dir(project_dir, key)?;
-    let sub = if use_pixal3d { "pixal3d" } else { "trellis2" };
-    let work = dir.join(sub);
-    std::fs::create_dir_all(&work).map_err(|e| format!("create {label} work dir: {e}"))?;
+    let work = dir.join("tripo");
+    std::fs::create_dir_all(&work).map_err(|e| format!("create tripo work dir: {e}"))?;
     let views_dir = work.join("views");
-    std::fs::create_dir_all(&views_dir).map_err(|e| format!("create {label} views dir: {e}"))?;
+    std::fs::create_dir_all(&views_dir).map_err(|e| format!("create tripo views dir: {e}"))?;
+
     let sheet_path = safe_rel(project_dir, &sheet_rel).map_err(|e| e.msg)?;
-    let sheet_bytes = std::fs::read(&sheet_path).map_err(|e| format!("read approved sheet: {e}"))?;
+    let sheet_bytes = std::fs::read(&sheet_path).map_err(|e| format!("read validated sheet: {e}"))?;
     let panels = isolate_sota_views(&sheet_bytes, 512)?;
     if panels.len() != 3 {
-        return Err(format!("{label} requires 3 panels, got {}", panels.len()));
+        return Err(format!("Tripo turnaround requires 3 panels, got {}", panels.len()));
     }
+    let mut panel_paths = Vec::with_capacity(3);
     for (view, panel) in ["front", "left", "back"].iter().zip(panels.iter()) {
-        std::fs::write(views_dir.join(format!("{view}.png")), &panel.png)
-            .map_err(|e| format!("write {view} panel: {e}"))?;
-    }
-    let raw_glb = work.join(format!("{sub}.glb"));
-    let seed = body.get("seed").and_then(Value::as_u64).unwrap_or(42);
-    let quality = body.get("quality").and_then(Value::as_str);
-    let plan = if use_pixal3d {
-        pixal3d_pipeline_plan_with_quality(project_dir, key, &views_dir, &raw_glb, seed, &mode, quality)?
-    } else {
-        trellis2_pipeline_plan_with_quality(project_dir, key, &views_dir, &raw_glb, seed, &mode, quality)?
-    };
-    let cli = PathBuf::from(plan["cli"].as_str().unwrap_or_default());
-    if !cli.is_file() {
-        return Err(format!("trellis-cli is missing at {}; install the local ROCm build first", cli.display()));
-    }
-    let models = PathBuf::from(plan["models"].as_str().unwrap_or_default());
-    if !models.is_dir() {
-        return Err(format!("{label} weights are missing at {}", models.display()));
-    }
-    let args: Vec<String> = plan["args"].as_array()
-        .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
-        .unwrap_or_default();
-    let log = work.join("generation.log");
-    let outcome = run_tracked_rocm_gpu(&cli, &args, &work, &log, TRELLIS2_GENERATE_TIMEOUT_SECS)?;
-    session.last_pid = Some(outcome.pid);
-    if !outcome.success || !raw_glb.is_file() {
-        return Err(format!("{label} failed: {}", outcome.log_tail));
+        let p = views_dir.join(format!("{view}.png"));
+        std::fs::write(&p, &panel.png).map_err(|e| format!("write {view} panel: {e}"))?;
+        panel_paths.push(p);
     }
 
-    // Polish: normalize TRELLIS Z-up -> Roblox/parity frame (+90 deg X), decimate
-    // cleanly to 10k tris with zero non-manifold edges, and keep baked PBR albedo.
+    let raw_glb = work.join("tripo_raw.glb");
+    let model = body
+        .get("tripo_model")
+        .or_else(|| body.get("model"))
+        .and_then(Value::as_str)
+        .unwrap_or(crate::tripo::DEFAULT_TRIPO_MODEL);
+    let prompt = body.get("subject").and_then(Value::as_str);
+    let tripo_meta = crate::tripo::generate_to_glb(
+        tripo_provider,
+        None,
+        &panel_paths,
+        prompt,
+        model,
+        0,
+        &raw_glb,
+    )?;
+
+    // Normalize scale/pivot/tris cleanly in Blender -> polished.glb
     let polish_script = work.join("asset_forge_polish.py");
     std::fs::write(&polish_script, POLISH_SCRIPT)
         .map_err(|e| format!("write polish helper: {e}"))?;
@@ -5107,8 +3870,6 @@ fn run_trellis_family_builder(
         "--kind".to_string(),
         mode.clone(),
         "--require-manifold".to_string(),
-        "--pre-rotate-x".to_string(),
-        "90".to_string(),
         "--reference-sheet".to_string(),
         sheet_path.to_string_lossy().to_string(),
     ];
@@ -5116,24 +3877,27 @@ fn run_trellis_family_builder(
     let polish_outcome = run_tracked(&blender, &polish_args, &work, &polish_log, POLISH_TIMEOUT_SECS)?;
     let polished_glb = polish_out.join("polished.glb");
     if !polish_outcome.success || !polished_glb.is_file() {
-        return Err(format!("{label} polish failed: {}", polish_outcome.log_tail));
+        return Err(format!("Tripo Blender polish failed: {}", polish_outcome.log_tail));
     }
 
     let sha = hash_file(&polished_glb)?;
     let mesh_rel = rel_to(project_dir, &polished_glb);
-    let provider = plan["provider"].as_str().unwrap_or("trellis2_multiview_local").to_string();
-    let model_id = plan["model"].as_str().unwrap_or(TRELLIS2_MODEL_ID).to_string();
-    let action = format!("forge/{sub}");
+    let model_id = tripo_meta["model"]
+        .as_str()
+        .unwrap_or(model)
+        .to_string();
     session.mesh_path = Some(mesh_rel.clone());
     session.mesh_sha256 = Some(sha.clone());
     session.polished_path = Some(mesh_rel.clone());
     session.polished_sha256 = Some(sha.clone());
-    session.mesh_provider = Some(provider.clone());
+    session.mesh_provider = Some(tripo_provider.to_string());
     session.provider_version = Some(model_id.clone());
     session.record(
-        &action, before, ForgeStage::ImageTo3D, &provider,
-        json!({"model": model_id, "pid": outcome.pid, "sha256": sha,
-               "views": ["front:0"]}),
+        "forge/tripo",
+        before,
+        ForgeStage::ImageTo3D,
+        tripo_provider,
+        json!({ "model": model_id, "sha256": sha }),
     );
     let parity = evaluate_parity(project_dir, key, &sheet_rel, &mesh_rel, &mode)?;
     session.parity = Some(parity.clone());
@@ -5141,7 +3905,7 @@ fn run_trellis_family_builder(
     Ok(json!({
         "mesh": mesh_rel,
         "sha256": sha,
-        "provider": provider,
+        "provider": tripo_provider,
         "model": model_id,
         "parity": parity,
     }))
@@ -5418,7 +4182,7 @@ fn build_chatgpt_turnaround_prompt(req: &AutoproduceRequest) -> String {
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .unwrap_or("stylized Roblox UGC / Anime Crusaders X / Pet Simulator 99 3D game asset — chunky clean mid-poly Roblox proportions, bold beveled color blocks, smooth matte-satin hand-painted stylized anime shading, vibrant clean colors, thick simplified gold/crystal trim");
+        .unwrap_or("stylized Roblox UGC / Stylized Anime Action / Pet Simulator 99 3D game asset — chunky clean mid-poly Roblox proportions, bold beveled color blocks, smooth matte-satin hand-painted stylized anime shading, vibrant clean colors, thick simplified gold/crystal trim");
     let char_clause = if req.mode.eq_ignore_ascii_case("character")
         || subject.to_ascii_lowercase().contains("pet")
     {
@@ -5529,6 +4293,13 @@ pub fn autoproduce_asset(
             .map(str::to_string),
         quality: body.get("quality").and_then(Value::as_str).map(str::to_string),
     };
+    if let Some(req_builder) = request.builder.as_deref() {
+        if is_scrapped_local_image3d(req_builder) {
+            return Err(format!(
+                "Local neural Image-to-3D ('{req_builder}') has been scrapped from Open-Ro. Use 'tripo_studio' (default Tripo subscription via shared Camoufox), 'tripo_api' (Tripo OpenAPI v3), or 'blender_mcp' (free Roblox-stylized Blender MCP + R6 references)."
+            ));
+        }
+    }
     let builder = autoproduce_effective_builder(&key, &mode, request.builder.as_deref());
     if builder == AUTOPRODUCE_HARD_SURFACE_BUILDER
         && named_meme_lock(&key).is_none()
@@ -5537,7 +4308,7 @@ pub fn autoproduce_asset(
         && !key.contains("pedestal")
     {
         return Err(format!(
-            "asset_forge_autoproduce refused '{key}': hard_surface_blender only builds named blueprint presets (stonks_kiosk, meme_pack_arch, pedestal) and would emit an unrelated kiosk fallback. Use mesh_generate / blender_generate for bespoke procedural props/weapons, or pass builder=\"pixal3d_rocm\" / \"trellis2_multiview\" with a turnaround sheet."
+            "asset_forge_autoproduce refused '{key}': hard_surface_blender only builds named blueprint presets (stonks_kiosk, meme_pack_arch, pedestal). Use 'tripo_studio' (default Tripo subscription), 'tripo_api', or 'blender_mcp' / mesh_generate for free stylized Blender props."
         ));
     }
     let sheet_provider = body
@@ -5684,22 +4455,26 @@ pub fn autoproduce_asset(
         return Ok(receipt);
     }
 
-    // 3. Builder: blueprint-first Blender for props, local ROCm for organic.
+    // 3. Builder: blueprint-first Blender for props, Tripo for organic.
     // Do not forward the orchestration label: the v1.47 blueprint helper
     // enforces its own fixed 'blueprint_blender' builder and refuses aliases.
     let build_body = json!({
         "asset": key,
         "mode": mode,
         "sheet_path": sheet_rel,
-        "delight": sheet_needs_delight(&generated),
         "quality": request.quality.clone(),
     });
     let builder_before = session.stage;
-    let built = if builder == AUTOPRODUCE_PIXAL3D_BUILDER {
-        run_trellis_family_builder(project_dir, &key, session, &build_body, builder_before, true)
-    } else if builder == AUTOPRODUCE_TRELLIS2_BUILDER {
-        run_trellis_family_builder(project_dir, &key, session, &build_body, builder_before, false)
-    } else if builder == AUTOPRODUCE_HARD_SURFACE_BUILDER {
+    let built = if builder == AUTOPRODUCE_TRIPO_API_BUILDER {
+        run_tripo_generation(
+            project_dir,
+            &key,
+            session,
+            &build_body,
+            AUTOPRODUCE_TRIPO_API_BUILDER,
+            builder_before,
+        )
+    } else if builder == AUTOPRODUCE_HARD_SURFACE_BUILDER || builder == AUTOPRODUCE_BLENDER_MCP_BUILDER {
         run_blueprint_blender(
             PROP_BLUEPRINT_BLENDER_MODE,
             &build_body,
@@ -5709,7 +4484,14 @@ pub fn autoproduce_asset(
             builder_before,
         )
     } else {
-        run_local_rocm_generation(project_dir, &key, session, &build_body, builder_before)
+        run_tripo_generation(
+            project_dir,
+            &key,
+            session,
+            &build_body,
+            AUTOPRODUCE_TRIPO_STUDIO_BUILDER,
+            builder_before,
+        )
     };
     let mesh_rel = match built {
         Ok(value) => value["mesh"]
@@ -5859,11 +4641,7 @@ pub fn reframe_sheet_from_art(project_dir: &Path, body: &Value) -> Result<Value,
         .map_err(|e| format!("write sheet reframer: {e}"))?;
     let work = dir.join("reframe_work");
     std::fs::create_dir_all(&work).map_err(|e| format!("create reframe work dir: {e}"))?;
-    let python = if sota3d_python_path().is_file() {
-        sota3d_python_path()
-    } else {
-        PathBuf::from("python3")
-    };
+    let python = PathBuf::from("python3");
     let log_path = dir.join("sheet-from-art.log");
     let args = vec![
         script.to_string_lossy().to_string(),
@@ -6110,114 +4888,15 @@ pub fn handle_forge_action(
         }
         "mesh" => {
             ensure_transition(before, ForgeStage::ImageTo3D)?;
-            let sheet_rel = session
-                .sheet_path
-                .clone()
-                .ok_or_else(|| "no sheet recorded: run forge/sheet with a sheet_path first".to_string())?;
-            let sheet = safe_rel(project_dir, &sheet_rel).map_err(|e| e.msg)?;
-            if !sheet.is_file() {
-                return Err(format!("recorded sheet is missing: {sheet_rel}"));
-            }
-            // v1.42.0: CPU TripoSR is an opt-in experimental backend, never a
-            // default. The default builder is blueprint-to-Blender assembly.
-            let raw_provider = body
-                .get("provider")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            if raw_provider.trim().is_empty() {
+            let raw_provider = body.get("provider").and_then(Value::as_str).unwrap_or("").trim();
+            if is_scrapped_local_image3d(raw_provider) {
                 return Err(format!(
-                    "no image-to-3D provider selected: CPU TripoSR is experimental and no longer the default; use forge/{CHARACTER_BLUEPRINT_BLENDER_MODE} or forge/{PROP_BLUEPRINT_BLENDER_MODE} (default builder '{DEFAULT_BUILDER}'), or pass provider + experimental:true"
+                    "Local neural Image-to-3D ('{raw_provider}') has been scrapped from Open-Ro. Use 'tripo_studio' (default Tripo subscription), 'tripo_api', or 'blender_mcp'."
                 ));
             }
-            let resolved = resolve_build_backend(raw_provider, body)?;
-            let provider = ImageTo3dProvider::parse(&resolved)?;
-            let plan = probe_provider(provider)?;
-            let dir = forge_dir(project_dir, &key)?;
-            // The sheet is design reference only. Isolate ONE hero before the
-            // single-image-to-3D call; feeding the triptych produces a slab.
-            let hero_source = body
-                .get("hero_path")
-                .and_then(Value::as_str)
-                .map(str::to_string)
-                .or_else(|| session.hero_source_path.clone())
-                .unwrap_or_else(|| sheet_rel.clone());
-            let hero_source_abs = safe_rel(project_dir, &hero_source).map_err(|e| e.msg)?;
-            if !hero_source_abs.is_file() {
-                return Err(format!("hero source image is missing: {hero_source}"));
-            }
-            let hero_bytes = std::fs::read(&hero_source_abs)
-                .map_err(|e| format!("read hero source: {e}"))?;
-            let hero = isolate_hero_input(&hero_bytes, 512)?;
-            let hero_path = dir.join("hero-input.png");
-            std::fs::write(&hero_path, &hero.png)
-                .map_err(|e| format!("write hero input: {e}"))?;
-            let hero_sha = hash_file(&hero_path)?;
-            let hero_rel = rel_to(project_dir, &hero_path);
-            session.hero_input_path = Some(hero_rel.clone());
-            session.hero_input_sha256 = Some(hero_sha.clone());
-            session.hero_source_path = Some(hero_source.clone());
-
-            let out_dir = dir.join("mesh");
-            std::fs::create_dir_all(&out_dir).map_err(|e| format!("create mesh dir: {e}"))?;
-            // TripoSR writes each image into <output-dir>/<index>/mesh.glb.
-            std::fs::create_dir_all(out_dir.join("0")).map_err(|e| format!("create mesh output dir: {e}"))?;
-            // The hero is already isolated on solid neutral grey: no rembg model
-            // download, no fused views, no silent background artefacts.
-            let args = mesh_args(&plan, &hero_path, &out_dir, false);
-            let log_path = out_dir.join("provider.log");
-            let outcome = run_tracked(&plan.python, &args, &plan.root, &log_path, MESH_TIMEOUT_SECS)?;
-            session.last_pid = Some(outcome.pid);
-            if !outcome.success {
-                return Err(format!(
-                    "image-to-3D provider {} failed ({}): {}",
-                    plan.name, outcome.status, outcome.log_tail
-                ));
-            }
-            let mesh = find_mesh(&out_dir).ok_or_else(|| {
-                format!(
-                    "image-to-3D provider {} produced no mesh.glb/mesh.obj: {}",
-                    plan.name, outcome.log_tail
-                )
-            })?;
-            let sha = hash_file(&mesh)?;
-            let mesh_rel = rel_to(project_dir, &mesh);
-            session.mesh_path = Some(mesh_rel.clone());
-            session.mesh_sha256 = Some(sha.clone());
-            session.mesh_provider = Some(plan.name.clone());
-            session.provider_version = Some(plan.version.clone());
-            session.record(
-                "forge/mesh",
-                before,
-                ForgeStage::ImageTo3D,
-                "mesh_generated",
-                json!({
-                    "provider": plan.name,
-                    "version": plan.version,
-                    "pid": outcome.pid,
-                    "path": mesh_rel,
-                    "sha256": sha,
-                    "hero_input": hero_rel,
-                    "hero_sha256": hero_sha,
-                    "mc_resolution": TRIPO_MC_RESOLUTION,
-                    "cells_detected": hero.cells_detected,
-                }),
-            );
-            json!({
-                "ok": true,
-                "action": "forge/mesh",
-                "stage": session.stage.as_str(),
-                "provider": plan.name,
-                "provider_version": plan.version,
-                "pid": outcome.pid,
-                "mesh": mesh_rel,
-                "sha256": sha,
-                "hero_input": hero_rel,
-                "hero_sha256": hero_sha,
-                "hero_source": hero_source,
-                "cells_detected": hero.cells_detected,
-                "mc_resolution": TRIPO_MC_RESOLUTION,
-                "log": rel_to(project_dir, &log_path),
-            })
+            return Err(format!(
+                "no 3D provider selected: use autoproduce with 'tripo_studio' (default Tripo subscription), 'tripo_api', or 'blender_mcp' (free Roblox-stylized Blender MCP); or forge/{CHARACTER_BLUEPRINT_BLENDER_MODE} / forge/{PROP_BLUEPRINT_BLENDER_MODE}"
+            ));
         }
         "polish" => {
             ensure_transition(before, ForgeStage::BlenderPolish)?;
@@ -6993,6 +5672,16 @@ pub fn handle_forge_action(
             })
         }
         "sota3d" => {
+            let requested = body
+                .get("provider")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .unwrap_or_else(|| "tripo_studio".to_string());
+            if is_scrapped_local_image3d(&requested) {
+                return Err(format!(
+                    "Local neural Image-to-3D ('{requested}') has been removed from Open-Ro. Use 'tripo_studio' (default Tripo subscription), 'tripo_api' (Tripo OpenAPI v3), or 'blender_mcp' (free)."
+                ));
+            }
             if body.get("generate").and_then(Value::as_bool) == Some(true) {
                 let sheet_rel = body
                     .get("sheet_path")
@@ -7005,39 +5694,9 @@ pub fn handle_forge_action(
                 let _ = crate::reference_search::ensure_reference_snapshot(project_dir);
                 let ref_gate = crate::reference_search::reference_conformance_gate(project_dir, "3d");
                 if !ref_gate.passed { return Err(ref_gate.reasons.join("; ")); }
+                return run_tripo_generation(project_dir, &key, session, body, &requested, before);
             }
             let capabilities = probe_capabilities();
-            let requested = body
-                .get("provider")
-                .and_then(Value::as_str)
-                .map(str::to_string)
-                .unwrap_or_else(|| "probe".to_string());
-            let family = if requested == "probe" {
-                None
-            } else {
-                Some(Sota3dProvider::parse(&requested)?)
-            };
-            if let Some(family) = family {
-                let entry = capabilities["providers"]
-                    .as_array()
-                    .and_then(|a| a.iter().find(|v| v["provider"] == family.id()))
-                    .cloned()
-                    .unwrap_or_else(|| json!({}));
-                if entry["usable_now"].as_bool() != Some(true) {
-                    let required = CapabilityRequired {
-                        provider: family.id().to_string(),
-                        missing: entry["missing"]
-                            .as_array()
-                            .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
-                            .unwrap_or_default(),
-                        unlock: family.unlock_hint().to_string(),
-                    };
-                    return Err(required.to_string());
-                }
-            }
-            if body.get("generate").and_then(Value::as_bool) == Some(true) {
-                return run_local_rocm_generation(project_dir, &key, session, body, before);
-            }
             json!({
                 "ok": true,
                 "action": "forge/sota3d",
@@ -7190,50 +5849,58 @@ mod tests {
 
     #[test]
     fn bespoke_props_route_to_neural_while_named_presets_keep_blender() {
-        let dir = crate::config::scratch_root().join(format!("neural-prop-route-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let cli = dir.join("trellis-cli");
-        let p3d = dir.join("pixal3d-models");
-        let t2 = dir.join("trellis2-models");
-        std::fs::create_dir_all(&p3d).unwrap();
-        std::fs::create_dir_all(&t2).unwrap();
-        std::fs::write(&cli, b"bin").unwrap();
-        std::fs::write(p3d.join("pixal3d_ss_flow.gguf"), b"gguf").unwrap();
-        std::fs::write(t2.join("ss_flow.gguf"), b"gguf").unwrap();
+        // Bespoke props & characters default to Tripo Studio; 3 named presets keep hard_surface_blender.
+        assert_eq!(
+            autoproduce_effective_builder("cyber_egg_incubator", "prop", None),
+            AUTOPRODUCE_TRIPO_STUDIO_BUILDER
+        );
+        assert_eq!(
+            autoproduce_effective_builder("celestial_blade", "prop", None),
+            AUTOPRODUCE_TRIPO_STUDIO_BUILDER
+        );
+        assert_eq!(
+            autoproduce_effective_builder("stonks_kiosk", "prop", None),
+            AUTOPRODUCE_HARD_SURFACE_BUILDER
+        );
+        assert_eq!(
+            autoproduce_effective_builder("meme_pack_arch", "prop", None),
+            AUTOPRODUCE_HARD_SURFACE_BUILDER
+        );
+        assert_eq!(
+            autoproduce_effective_builder("anime_egg_pedestal", "prop", None),
+            AUTOPRODUCE_HARD_SURFACE_BUILDER
+        );
+        // Explicit Tripo OpenAPI / Blender MCP override wins; scrapped local builders are rejected.
+        assert_eq!(
+            autoproduce_effective_builder("custom_shrine", "prop", Some("tripo_api")),
+            AUTOPRODUCE_TRIPO_API_BUILDER
+        );
+        assert_eq!(
+            autoproduce_effective_builder("custom_shrine", "prop", Some("blender_mcp")),
+            AUTOPRODUCE_BLENDER_MCP_BUILDER
+        );
+        assert!(is_scrapped_local_image3d("hunyuan3d2_rocm"));
+        assert!(is_scrapped_local_image3d("pixal3d_rocm"));
+        assert!(is_scrapped_local_image3d("trellis2_multiview"));
+        assert!(is_scrapped_local_image3d("triposr"));
+        assert!(!is_scrapped_local_image3d("tripo_studio"));
+        assert!(!is_scrapped_local_image3d("tripo_api"));
+        assert!(!is_scrapped_local_image3d("blender_mcp"));
 
-        // Bespoke props & characters default to Pixal3D when installed; 3 named presets keep hard_surface_blender.
-        assert_eq!(
-            autoproduce_effective_builder_for_roots("cyber_egg_incubator", "prop", None, &p3d, &cli, &t2),
-            AUTOPRODUCE_PIXAL3D_BUILDER
-        );
-        assert_eq!(
-            autoproduce_effective_builder_for_roots("celestial_blade", "prop", None, &p3d, &cli, &t2),
-            AUTOPRODUCE_PIXAL3D_BUILDER
-        );
-        assert_eq!(
-            autoproduce_effective_builder_for_roots("stonks_kiosk", "prop", None, &p3d, &cli, &t2),
-            AUTOPRODUCE_HARD_SURFACE_BUILDER
-        );
-        assert_eq!(
-            autoproduce_effective_builder_for_roots("meme_pack_arch", "prop", None, &p3d, &cli, &t2),
-            AUTOPRODUCE_HARD_SURFACE_BUILDER
-        );
-        assert_eq!(
-            autoproduce_effective_builder_for_roots("anime_egg_pedestal", "prop", None, &p3d, &cli, &t2),
-            AUTOPRODUCE_HARD_SURFACE_BUILDER
-        );
-        // Explicit override wins.
-        assert_eq!(
-            autoproduce_effective_builder_for_roots("custom_shrine", "prop", Some("hunyuan3d2_rocm"), &p3d, &cli, &t2),
-            AUTOPRODUCE_ORGANIC_BUILDER
-        );
+        let mut tripo_sess = ForgeSession::new("tripo_test", "character_sheet");
+        tripo_sess.mesh_provider = Some("tripo_studio".to_string());
+        assert_eq!(provenance_of(&tripo_sess), AssetProvenance::NeuralDeclared);
+        assert!(approval_blockers(&tripo_sess).is_empty());
+
+        let mut old_triposr_sess = ForgeSession::new("triposr_test", "character_sheet");
+        old_triposr_sess.mesh_provider = Some("tripo-local-cpu".to_string());
+        assert_eq!(provenance_of(&old_triposr_sess), AssetProvenance::TripoSlab);
 
         // ChatGPT turnaround gate keeps offline unit keys on Blender unless explicitly overridden.
         assert!(should_use_chatgpt_turnaround("crimson_phoenix_egg", None, Some("crimson anime phoenix egg"), None, false, true));
         assert!(!should_use_chatgpt_turnaround("crimson_phoenix_egg", None, Some("crimson anime phoenix egg"), None, true, true));
         assert!(!should_use_chatgpt_turnaround("dragon_aura_egg", None, Some("dragon egg"), None, false, true));
         assert!(should_use_chatgpt_turnaround("dragon_aura_egg", None, Some("dragon egg"), Some("chatgpt"), false, true));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -7318,7 +5985,7 @@ bpy.ops.export_scene.gltf(filepath=sys.argv[sys.argv.index("--")+1], export_form
     }
 
     #[test]
-    fn roblox_native_turnaround_prompt_and_quality_roblox_plan() {
+    fn roblox_native_turnaround_prompt() {
         let req = AutoproduceRequest {
             asset: "celestial_pet".to_string(),
             mode: "character".to_string(),
@@ -7336,37 +6003,6 @@ bpy.ops.export_scene.gltf(filepath=sys.argv[sys.argv.index("--")+1], export_form
         assert!(prompt.contains("NO hyper-realistic Diablo"));
         assert!(prompt.contains("chunky stylized Roblox toy-figurine"));
 
-        let dir = crate::config::scratch_root().join(format!("quality-roblox-plan-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let views = dir.join("views");
-        std::fs::create_dir_all(&views).unwrap();
-        for v in ["front", "left", "back"] {
-            std::fs::write(views.join(format!("{v}.png")), b"png").unwrap();
-        }
-        let out = dir.join("out.glb");
-        let plan = pixal3d_pipeline_plan_with_quality(&dir, "celestial_pet", &views, &out, 42, "character", Some("roblox"))
-            .expect("roblox quality plan");
-        let joined = plan["args"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(Value::as_str)
-            .collect::<Vec<_>>()
-            .join(" ");
-        assert!(joined.contains("--res 1024"), "{joined}");
-        assert!(joined.contains("--tex-res 1024"), "{joined}");
-
-        let trellis_fast = trellis2_pipeline_plan_with_quality(&dir, "celestial_pet", &views, &out, 42, "character", Some("fast"))
-            .expect("trellis2 fast plan");
-        let trellis_joined = trellis_fast["args"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(Value::as_str)
-            .collect::<Vec<_>>()
-            .join(" ");
-        assert!(trellis_joined.contains("--res 512"), "{trellis_joined}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     const TINY_PNG: &[u8] = &[
@@ -7580,46 +6216,6 @@ sys.exit(9)
         let _ = std::fs::remove_dir_all(&proj);
     }
 
-    #[test]
-    fn rocm_gpu_lock_serializes_concurrent_runs_and_respects_cancel() {
-        use std::sync::atomic::AtomicUsize;
-
-        let active = Arc::new(AtomicUsize::new(0));
-        let peak = Arc::new(AtomicUsize::new(0));
-
-        let mut handles = Vec::new();
-        for _ in 0..2 {
-            let active_c = Arc::clone(&active);
-            let peak_c = Arc::clone(&peak);
-            handles.push(std::thread::spawn(move || {
-                let _guard = acquire_rocm_gpu_lock().expect("lock acquired");
-                let now = active_c.fetch_add(1, Ordering::SeqCst) + 1;
-                peak_c.fetch_max(now, Ordering::SeqCst);
-                sleep(Duration::from_millis(90));
-                active_c.fetch_sub(1, Ordering::SeqCst);
-            }));
-        }
-        for h in handles {
-            h.join().expect("worker thread panicked");
-        }
-        assert_eq!(
-            peak.load(Ordering::SeqCst),
-            1,
-            "ROCM_FORGE_GPU_LOCK must serialize concurrent GPU jobs so peak concurrency stays 1"
-        );
-
-        // A cancelled waiter must bail immediately without waiting for the GPU lock holder.
-        let _holder = acquire_rocm_gpu_lock().expect("hold lock");
-        let cancel = Arc::new(AtomicBool::new(true));
-        let err = std::thread::spawn(move || {
-            with_forge_cancel(cancel, || acquire_rocm_gpu_lock().map(|_| ()))
-        })
-        .join()
-        .expect("waiter thread panicked")
-        .expect_err("cancelled waiter must not acquire GPU lock");
-        assert!(err.contains("cancelled"), "{err}");
-    }
-
     #[cfg(unix)]
     #[test]
     fn run_tracked_kills_child_on_timeout_cancel_and_drop() {
@@ -7702,18 +6298,8 @@ sys.exit(9)
     }
 
     #[test]
-    fn rocm_gpu_lock_recovers_after_unwind_and_run_tracked_reports_step_context() {
-        // 1. A panicking holder must never permanently poison ROCM_FORGE_GPU_LOCK.
-        let _ = std::thread::spawn(|| {
-            let _guard = acquire_rocm_gpu_lock().expect("acquire before panic");
-            panic!("simulated unwind inside ROCm GPU lock");
-        })
-        .join();
-
-        let recovered = acquire_rocm_gpu_lock().expect("lock must recover cleanly after unwind");
-        drop(recovered);
-
-        // 2. Timeout diagnostic includes program name, elapsed_s, log path, and last step output.
+    fn run_tracked_reports_step_context() {
+        // Timeout diagnostic includes program name, elapsed_s, log path, and last step output.
         #[cfg(unix)]
         {
             let sh_bin = [Path::new("/usr/bin/sh"), Path::new("/bin/sh")]
@@ -7727,7 +6313,7 @@ sys.exit(9)
                 .join(format!("asset-forge-step-ctx-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
-            let log_path = dir.join("trellis_step.log");
+            let log_path = dir.join("step.log");
             let err = run_tracked(
                 &sh_bin,
                 &[

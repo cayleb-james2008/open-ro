@@ -1761,6 +1761,8 @@ struct DepScript {
     rel_file: Option<String>,
     is_module: bool,
     is_config_module: bool,
+    /// True when the source came from an init.luau mapped onto its parent folder by Rojo.
+    is_init: bool,
 }
 
 fn strip_luau_comments_preserve_lines(src: &str) -> Vec<String> {
@@ -1836,8 +1838,23 @@ fn resolve_require_expr(
     caller_dot: &str,
     expr: &str,
     aliases: &std::collections::HashMap<String, String>,
+    caller_is_init: bool,
 ) -> String {
     let mut s = expr.trim().to_string();
+    // Normalize Wally-style bracket string indexing: _Index["pkg@1.2.3"]["module"] -> _Index.pkg@1.2.3.module
+    while let Some(start) = s.find("[\"").or_else(|| s.find("[\x27")) {
+        let quote = if s[start..].starts_with("[\"") { '\"' } else { '\x27' };
+        let content_start = start + 2;
+        let closing = format!("{quote}]");
+        let Some(end_rel) = s[content_start..].find(&closing) else { break };
+        let end = content_start + end_rel;
+        let child = s[content_start..end].trim();
+        if child.is_empty() {
+            s = format!("{}{}", &s[..start], &s[end + 2..]);
+            continue;
+        }
+        s = format!("{}.{}{}", &s[..start], child, &s[end + 2..]);
+    }
     // Collapse :WaitForChild("Foo") / :FindFirstChild("Foo") / :WaitForChild("Foo", 5) into .Foo
     for meth in [":WaitForChild(", ":FindFirstChild("] {
         while let Some(pos) = s.find(meth) {
@@ -1869,7 +1886,9 @@ fn resolve_require_expr(
         s = format!("ServerStorage{rest}");
     } else if s.starts_with("script.Parent") {
         let mut base: Vec<&str> = caller_dot.split('.').collect();
-        if !base.is_empty() {
+        // A Rojo init module acts as its parent folder, so `script.X` is a sibling,
+        // not a child of the script. Regular scripts use `script.Parent.X` for siblings.
+        if !caller_is_init && !base.is_empty() {
             base.pop();
         }
         let mut cursor = s.as_str();
@@ -1897,6 +1916,18 @@ fn resolve_require_expr(
             }
             return base.join(".");
         }
+    } else if let Some(rest) = s.strip_prefix("script.") {
+        // Rojo init modules act as their parent folder; other scripts resolve through their parent.
+        let base = if caller_is_init {
+            caller_dot.to_string()
+        } else {
+            caller_dot.rsplit_once('.').map(|(p, _)| p.to_string()).unwrap_or_default()
+        };
+        return if base.is_empty() {
+            rest.to_string()
+        } else {
+            format!("{base}.{rest}")
+        };
     }
     s.trim_matches('.').to_string()
 }
@@ -1907,6 +1938,13 @@ fn match_script_target(target: &str, scripts: &[DepScript]) -> (Option<String>, 
     }
     if let Some(hit) = scripts.iter().find(|s| s.dot_path == target) {
         return (Some(hit.dot_path.clone()), None);
+    }
+    // Project-local require aliases omit the service prefix (e.g. `Config.Cards`).
+    for prefix in ["ReplicatedStorage.Shared.", "ReplicatedStorage.", "ServerScriptService.Server."] {
+        let candidate = format!("{prefix}{target}");
+        if let Some(hit) = scripts.iter().find(|s| s.dot_path.eq_ignore_ascii_case(&candidate)) {
+            return (Some(hit.dot_path.clone()), None);
+        }
     }
     // Check case-insensitive or leaf name suggestion for broken require() targets
     let leaf = target.rsplit('.').next().unwrap_or(target).to_ascii_lowercase();
@@ -1951,7 +1989,7 @@ fn collect_project_dep_scripts(dir: &Path) -> Vec<DepScript> {
     }
     let mut out = Vec::new();
     if let Ok(tree) = crate::projects::load_tree(dir, rojo) {
-        for f in tree.flatten() {
+        for (f, source_file) in tree.flatten_with_source() {
             if let Some(src) = f.source {
                 let dot = f.path.replace('/', ".");
                 let rel = disk_by_source.get(&src).cloned().or_else(|| {
@@ -1975,6 +2013,10 @@ fn collect_project_dep_scripts(dir: &Path) -> Vec<DepScript> {
                     rel_file: rel,
                     is_module: is_mod,
                     is_config_module: is_cfg,
+                    is_init: source_file
+                        .as_deref()
+                        .map(|s| s.ends_with("/init.luau") || s.ends_with("/init.lua"))
+                        .unwrap_or(false),
                 });
             }
         }
@@ -2024,7 +2066,7 @@ fn analyze_dep_scripts(scripts: &[DepScript]) -> Value {
                             || rhs_t.contains("ServerStorage")
                             || rhs_t.contains("script.Parent"))
                     {
-                        let resolved = resolve_require_expr(&sc.dot_path, rhs_t, &aliases);
+                        let resolved = resolve_require_expr(&sc.dot_path, rhs_t, &aliases, sc.is_init);
                         aliases.insert(var.to_string(), resolved);
                     }
                     // Detect `local ev = Instance.new("RemoteEvent")` or `... or Instance.new("RemoteEvent")`
@@ -2079,7 +2121,7 @@ fn analyze_dep_scripts(scripts: &[DepScript]) -> Value {
                 }
                 let Some(end_idx) = end else { break };
                 let raw_expr = trimmed[start..end_idx].trim().to_string();
-                let resolved = resolve_require_expr(&sc.dot_path, &raw_expr, &aliases);
+                let resolved = resolve_require_expr(&sc.dot_path, &raw_expr, &aliases, sc.is_init);
                 let (matched, suggested) = match_script_target(&resolved, scripts);
                 let var_name = trimmed
                     .strip_prefix("local ")
@@ -2506,6 +2548,7 @@ pub fn studio_dependencies_report(scripts_map: &std::collections::BTreeMap<Strin
                 rel_file: None,
                 is_module: is_mod,
                 is_config_module: is_cfg,
+                is_init: false,
             }
         })
         .collect();
@@ -3836,6 +3879,44 @@ const SCENE_ASSET_URI_PROPS: [&str; 9] = [
     "SoundId",
 ];
 
+// Studio content bridges can use project-specific roots, not only `openro`.
+// Unknown roots need review because Roblox's own built-in content uses this
+// scheme too, and the set of built-in paths can change between client builds.
+fn unfamiliar_content_root(text: &str) -> Option<&str> {
+    for part in text.split("rbxasset://").skip(1) {
+        let root = part
+            .split(|c: char| c == '/' || c.is_whitespace() || c == '"' || c == '\'')
+            .next()
+            .unwrap_or("");
+        if root.is_empty() || !part[root.len()..].starts_with('/') {
+            continue;
+        }
+        let built_in_roots = [
+            "textures", "sounds", "fonts", "sky", "models", "scripts", "avatar", "content",
+            "shaders", "openro",
+        ];
+        if !built_in_roots.iter().any(|known| root.eq_ignore_ascii_case(known)) {
+            return Some(root);
+        }
+    }
+    None
+}
+
+fn unfamiliar_content_guard_issue(root: &str, location: &str, file: &str, line: usize) -> Value {
+    json!({
+        "id": format!("guard:asset:unfamiliar_content:{file}:{line}:{location}"),
+        "category": "assets",
+        "severity": "warning",
+        "title": format!("Unfamiliar rbxasset://{root}/ content root"),
+        "detail": "This may be a workstation-only Studio content bridge. Verify that live Roblox clients have this content, or upload it and replace the path with an authorized asset ID.",
+        "file": file,
+        "place_path": location,
+        "line": line,
+        "autofixable": false,
+        "fix_action": "verify_or_upload_assets",
+    })
+}
+
 fn local_openro_uri_guard_issue(
     prop_key: &str,
     uri: &str,
@@ -3895,6 +3976,11 @@ fn scene_mesh_issues(node: &Value, path_prefix: &str, out: &mut Vec<Value>) {
                 crate::scene::SCENE_MODEL_REL,
             ) {
                 out.push(issue);
+            }
+            if let Some(root) = unfamiliar_content_root(raw_val) {
+                out.push(unfamiliar_content_guard_issue(
+                    root, &path, crate::scene::SCENE_MODEL_REL, 1,
+                ));
             }
         }
     }
@@ -4024,6 +4110,11 @@ pub fn evaluate_publish_guard_with_scene(
                     "fix_hint": "Upload assets via Open Cloud (`assets_upload`) and regenerate `AssetIds.luau` with locked `rbxassetid://` URIs.",
                 }));
             }
+            if let Some(root) = unfamiliar_content_root(trimmed) {
+                issues.push(unfamiliar_content_guard_issue(
+                    root, &place_path, path, line_no,
+                ));
+            }
             if let Some(asset_src) = asset_ids_src {
                 if !path.ends_with("AssetIds.luau") && !path.ends_with(".AssetIds") {
                     for pat in ["AssetIds.get(", "AssetIds.byKey["] {
@@ -4092,6 +4183,11 @@ pub fn evaluate_publish_guard_with_scene(
 
     if let Some(broken) = dep_report.get("broken_requires").and_then(Value::as_array) {
         for (i, b) in broken.iter().enumerate() {
+            // Vendored Wally packages use their own alias syntax; Open-Ro does not own those sources.
+            let from = b["from"].as_str().unwrap_or("");
+            if from.contains("._Index.") {
+                continue;
+            }
             remotes_ok = false;
             let file = b["rel_file"]
                 .as_str()
@@ -4321,14 +4417,44 @@ pub fn project_publish_guard(r: &ProjectRef) -> Result<Value, Reply> {
         .get("src/shared/AssetIds.luau")
         .map(String::as_str);
     let scene_issues = workspace_model_guard_issues(&r.dir);
-    Ok(evaluate_publish_guard_with_scene(
+    let manifest = crate::projects::manifest(&r.dir).unwrap_or_default();
+    let pure_2d = manifest["pure_2d"].as_bool().unwrap_or(false);
+    let has_products = manifest["products"]
+        .as_array()
+        .map(|a| !a.is_empty())
+        .unwrap_or(false);
+    let mut report = evaluate_publish_guard_with_scene(
         &scripts,
         &dep,
-        has_spawn,
+        has_spawn || pure_2d,
         has_server_entry,
         asset_ids_src,
         &scene_issues,
-    ))
+    );
+    if pure_2d || !has_products {
+        if let Some(issues) = report["issues"].as_array_mut() {
+            issues.retain(|i| {
+                let id = i["id"].as_str().unwrap_or("");
+                let skip_pure = pure_2d
+                    && (id == "guard:hooks:spawn" || id.starts_with("guard:remotes:orphan:"));
+                let skip_shop = !has_products && id == "guard:hooks:empty_shop";
+                !(skip_pure || skip_shop)
+            });
+        }
+        if let Some(issues) = report["issues"].as_array() {
+            let blockers = issues.iter().filter(|i| i["severity"] == "error").count();
+            let warnings = issues.iter().filter(|i| i["severity"] == "warning").count();
+            let autofix = issues.iter().filter(|i| i["autofixable"] == true).count();
+            report["blocker_count"] = json!(blockers);
+            report["warning_count"] = json!(warnings);
+            report["autofixable_count"] = json!(autofix);
+            report["ready_to_publish"] = json!(blockers == 0 && warnings == 0);
+            if blockers == 0 {
+                report["checks"]["hooks"] = json!(true);
+            }
+        }
+    }
+    Ok(report)
 }
 
 pub fn autofix_project_publish_guard(
@@ -4470,6 +4596,7 @@ pub fn studio_publish_guard_from_tree(tree: &Value) -> Value {
                     rel_file: None,
                     is_module: is_mod,
                     is_config_module: is_cfg,
+                    is_init: false,
                 });
             }
         }
@@ -4517,6 +4644,11 @@ pub fn studio_publish_guard_from_tree(tree: &Value) -> Value {
                         crate::scene::SCENE_MODEL_REL,
                     ) {
                         scene_issues.push(issue);
+                    }
+                    if let Some(root) = unfamiliar_content_root(raw_val) {
+                        scene_issues.push(unfamiliar_content_guard_issue(
+                            root, dot, crate::scene::SCENE_MODEL_REL, 1,
+                        ));
                     }
                 }
             }
@@ -6374,14 +6506,22 @@ pub fn await_live_studio_readiness(
     )
 }
 
-fn studio_is_playing(mcp: &mut McpClient) -> bool {
-    if !mcp.has_exact_tool("get_studio_state") {
+pub(crate) fn studio_is_playing(mcp: &mut McpClient) -> bool {
+    if !mcp.has_tool("get_studio_state") {
         return false;
     }
     let Ok(val) = mcp.get_studio_state() else {
         return false;
     };
-    if val.get("playing").and_then(Value::as_bool) == Some(true) {
+    studio_state_is_playing(&val)
+}
+
+fn studio_state_is_playing(val: &Value) -> bool {
+    let val = normalize_studio_state(val);
+    if ["playing", "is_playing"]
+        .iter()
+        .any(|key| val.get(key).and_then(Value::as_bool) == Some(true))
+    {
         return true;
     }
     let dm = val
@@ -9007,7 +9147,7 @@ pub struct StudioVerifyReadiness {
 /// text under "output" (e.g. "- Current Studio Mode: Edit"). Normalize that
 /// text into the same fields the pure readiness gate already checks. No fact
 /// is invented: Edit stays Edit, Play stays Play.
-fn normalize_studio_state_for_readiness(state: &Value) -> Value {
+fn normalize_studio_state(state: &Value) -> Value {
     let Some(text) = state.get("output").and_then(Value::as_str) else {
         return state.clone();
     };
@@ -9095,7 +9235,7 @@ where
     let mut last_error = "no Studio state observed".to_string();
     let mut polls = 0u32;
     for _ in 1..=attempts {
-        let observed = normalize_studio_state_for_readiness(&poll()?);
+        let observed = normalize_studio_state(&poll()?);
         polls += 1;
         last_state = readiness_state_label(&observed);
         last_dm = readiness_datamodel(&observed);
@@ -9860,6 +10000,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn studio_play_ownership_recognizes_live_mcp_text_and_structured_state() {
+        let playing = json!({
+            "output": "- Current Studio Mode: Play\n- Available DataModels: Client, Server\n- Focused DataModel in the viewport: Client",
+        });
+        let editing = json!({
+            "output": "- Current Studio Mode: Edit\n- Available DataModels: Edit\n- Focused DataModel in the viewport: Edit",
+        });
+
+        assert!(studio_state_is_playing(&playing));
+        assert!(!studio_state_is_playing(&editing));
+        assert!(studio_state_is_playing(&json!({"playing": true})));
+        assert!(studio_state_is_playing(&json!({"is_playing": true})));
+        assert!(studio_state_is_playing(&json!({"datamodel_type": "server"})));
+        assert!(studio_state_is_playing(&json!({"studio_mode": "run_server"})));
+        assert!(!studio_state_is_playing(&json!({"mode": "edit"})));
+    }
+
+    #[test]
     fn error_lines() {
         assert!(is_error_line("ServerScriptService.Main:4: attempt to index nil with 'Start'"));
         assert!(is_error_line("Workspace.SpawnPad is not a valid member of Workspace"));
@@ -9874,6 +10032,33 @@ mod tests {
         assert!(expectation(&json!({ "truthy": true }), &json!(false)).is_err());
         assert!(expectation(&json!({ "contains": "ab" }), &json!("xaby")).is_ok());
         assert!(expectation(&json!({}), &Value::Null).is_ok());
+    }
+
+    #[test]
+    fn wally_bracket_require_resolves_to_dot_path() {
+        let empty = std::collections::HashMap::new();
+        let resolved = resolve_require_expr(
+            "ReplicatedStorage.Packages.ByteNet",
+            "script.Parent._Index[\"ffrostflame_bytenet@0.4.6\"][\"bytenet\"]",
+            &empty,
+            false,
+        );
+        assert_eq!(
+            resolved,
+            "ReplicatedStorage.Packages._Index.ffrostflame_bytenet@0.4.6.bytenet"
+        );
+    }
+
+    #[test]
+    fn init_require_sibling_resolves_to_parent_folder() {
+        let empty = std::collections::HashMap::new();
+        let resolved = resolve_require_expr(
+            "ReplicatedStorage.Packages._Index.pkg@1.0.0.mod",
+            "script.lib",
+            &empty,
+            true,
+        );
+        assert_eq!(resolved, "ReplicatedStorage.Packages._Index.pkg@1.0.0.mod.lib");
     }
 
     #[test]

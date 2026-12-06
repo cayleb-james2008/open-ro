@@ -23,12 +23,7 @@
   inset-inline: 14px;
   height: 1px;
   pointer-events: none;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    color-mix(in oklab, var(--blue) 30%, var(--hairline)) 50%,
-    transparent
-  );
+  background: color-mix(in oklab, var(--blue) 18%, var(--hairline));
 }
 
 :root[data-surface="glass"] {
@@ -97,7 +92,6 @@
 :root[data-surface="glass"] [data-chat-composer] button[aria-label="Undo"],
 :root[data-surface="glass"] [data-top-chrome] [role="group"] > button[data-checked] {
   background-color: var(--glass-clear-bg);
-  background-image: linear-gradient(180deg, var(--glass-surface-sheen) 0%, transparent 52%);
   border-color: var(--glass-border);
   box-shadow: var(--glass-panel-shadow);
   -webkit-backdrop-filter: var(--lg-filter, var(--glass-fallback-filter)) saturate(145%);
@@ -122,7 +116,6 @@
 :root[data-surface="glass"] [data-mention-popover],
 :root[data-surface="glass"] .glass-panel {
   background-color: var(--glass-sheet-bg);
-  background-image: linear-gradient(180deg, var(--glass-surface-sheen) 0%, transparent 52%);
   border-color: var(--glass-border);
   box-shadow: var(--glass-panel-shadow);
   -webkit-backdrop-filter: var(--lg-filter, var(--glass-sheet-fallback)) saturate(135%);

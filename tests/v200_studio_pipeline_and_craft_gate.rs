@@ -276,7 +276,7 @@ fn v201_studio_phased_dependencies_block_premature_claims() {
 
     apply_board_event(&mut st, BoardEvent::Claim { task_id: "t1".into(), member: "architect".into() }).unwrap();
     apply_board_event(&mut st, BoardEvent::SubmitForVerification { task_id: "t1".into(), verifier: "critic".into() }).unwrap();
-    apply_board_event(&mut st, BoardEvent::Verify { task_id: "t1".into(), verifier: "critic".into(), passed: true }).unwrap();
+    apply_board_event(&mut st, BoardEvent::VerifyWithProof { task_id: "t1".into(), verifier: "critic".into(), passed: true, proof: vec!["scene_graph_audit".into()] }).unwrap();
     apply_board_event(&mut st, BoardEvent::Claim { task_id: "t2".into(), member: "sculptor".into() }).expect("t2 unlocks after t1 Verified");
 }
 

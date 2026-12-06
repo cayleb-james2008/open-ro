@@ -6,3 +6,7 @@ __pycache__/
 graphify-out/
 .harness/
 verify/
+
+# Local-only agent working artifacts (never published)
+docs/JOB.md
+docs/ROLE-COVERAGE.md

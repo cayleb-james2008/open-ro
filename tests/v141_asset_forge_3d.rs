@@ -6,33 +6,12 @@
 //! and metrics so it runs offline with no provider, GPU or Blender process.
 
 use openro_rs::asset_forge::{
-    build_hero_prompt, evaluate_turntable, isolate_hero_input, manifest_for, mesh_args,
-    HERO_BG, HERO_FOREGROUND_RATIO, SLAB_MIN_THICKNESS_RATIO, TRIPO_MC_RESOLUTION,
-    ForgeSession, ImageTo3dProvider, ProviderPlan,
+    build_hero_prompt, evaluate_turntable, manifest_for, ForgeSession, SLAB_MIN_THICKNESS_RATIO,
 };
 use openro_rs::mesh_audit::{evaluate_gate, is_sharp_box_offender};
-use openro_rs::png_io::{decode_rgba, encode_rgba};
+use openro_rs::png_io::encode_rgba;
 use openro_rs::taste::TasteDna;
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-
-/// A generated 1536x512 FRONT/SIDE/BACK turnaround on flat mid-grey: three
-/// separated foreground blobs, exactly the image that broke image-to-3D.
-fn turnaround_sheet() -> Vec<u8> {
-    let (w, h) = (1536u32, 512u32);
-    let bg = [HERO_BG[0], HERO_BG[1], HERO_BG[2], 255];
-    let mut px = vec![bg; (w * h) as usize];
-    let colors = [[88u8, 247, 3, 255], [255, 0, 200, 255], [20, 200, 255, 255]];
-    for (cell, color) in colors.iter().enumerate() {
-        let cx = (cell as u32) * 512 + 256;
-        for y in 200..360u32 {
-            for x in (cx - 60)..(cx + 60) {
-                px[y as usize * w as usize + x as usize] = *color;
-            }
-        }
-    }
-    encode_rgba(w, h, &px)
-}
 
 /// Eight angle frames with a centred object of a chosen width. Background is
 /// the same solid studio colour Blender writes.
@@ -103,92 +82,6 @@ fn hero_prompt_is_single_view_and_names_the_design_reference_rule() {
     assert!(!p.contains("sk-HERO-LEAK"));
     assert!(!p.contains("api_key"));
     assert!(build_hero_prompt("magic", &tokens, None).is_err());
-}
-
-#[test]
-fn hero_input_from_triptych_is_one_centred_object_not_three_blobs() {
-    // Broken behavior: the 1536x512 sheet went straight to TripoSR, producing
-    // a fused flat slab. The fix must crop one cell and recompose to a square.
-    let hero = isolate_hero_input(&turnaround_sheet(), 512).unwrap();
-    assert_eq!(hero.cells_detected, 3, "a turnaround sheet has three cells");
-    let (w, h, px) = decode_rgba(&hero.png).unwrap();
-    assert_eq!((w, h), (512, 512), "hero must be square, never a 3:1 sheet");
-    let is_foreground = |p: &[u8; 4]| -> bool {
-        p[0].abs_diff(HERO_BG[0]).max(p[1].abs_diff(HERO_BG[1])).max(p[2].abs_diff(HERO_BG[2])) > 18
-    };
-    let mut total = 0u64;
-    let mut columns = vec![false; w as usize];
-    let mut min_x = w;
-    let mut max_x = 0u32;
-    let mut min_y = h;
-    let mut max_y = 0u32;
-    for (i, p) in px.iter().enumerate() {
-        if !is_foreground(p) {
-            continue;
-        }
-        total += 1;
-        let x = (i as u32) % w;
-        let y = (i as u32) / w;
-        columns[x as usize] = true;
-        min_x = min_x.min(x);
-        max_x = max_x.max(x);
-        min_y = min_y.min(y);
-        max_y = max_y.max(y);
-    }
-    assert!(total > 1000, "the isolated front view must be visible");
-    // A triptych would leave three separated column clusters; a single hero
-    // leaves exactly one, even when it spans both halves of the square frame.
-    let clusters = columns.iter().fold((0u32, false), |(n, inside), &filled| {
-        if filled && !inside { (n + 1, true) } else { (n, filled) }
-    }).0;
-    assert_eq!(clusters, 1, "no side/back views may reach image-to-3D");
-    assert!(((min_x + max_x) / 2).abs_diff(w / 2) < 8, "object must be centred");
-    let object_span = (max_x - min_x + 1).max(max_y - min_y + 1) as f64 / h as f64;
-    assert!((object_span - HERO_FOREGROUND_RATIO).abs() < 0.03, "span {object_span}");
-    // Four corners are the exact neutral background.
-    for p in [px[0], px[w as usize - 1], px[(h - 1) as usize * w as usize], px[px.len() - 1]] {
-        assert_eq!(&p[0..3], &HERO_BG);
-        assert_eq!(p[3], 255);
-    }
-}
-
-#[test]
-fn already_isolated_alpha_hero_is_kept_as_a_single_view() {
-    let (w, h) = (256u32, 256u32);
-    let mut px = vec![[0u8, 0, 0, 0]; (w * h) as usize];
-    for y in 88..168u32 {
-        for x in 88..168u32 {
-            px[y as usize * w as usize + x as usize] = [255, 32, 32, 255];
-        }
-    }
-    let hero = isolate_hero_input(&encode_rgba(w, h, &px), 256).unwrap();
-    assert_eq!(hero.cells_detected, 1);
-    let (dw, dh, out) = decode_rgba(&hero.png).unwrap();
-    assert_eq!((dw, dh), (256, 256));
-    assert_eq!(&out[0][0..3], &HERO_BG);
-    assert_eq!(out[128 * dw as usize + 128][0], 255, "object stays centred");
-}
-
-#[test]
-fn provider_argv_uses_high_res_single_hero_and_no_rembg() {
-    let plan = ProviderPlan {
-        name: "tripo-local-cpu".to_string(),
-        version: "test".to_string(),
-        python: PathBuf::from("/opt/venv/bin/python"),
-        runner: PathBuf::from("/opt/TripoSR/run.py"),
-        model: "stabilityai/TripoSR".to_string(),
-        root: PathBuf::from("/opt"),
-    };
-    let hero = Path::new("/opt/hero-input.png");
-    let args = mesh_args(&plan, hero, Path::new("/opt/out"), false);
-    assert_eq!(TRIPO_MC_RESOLUTION, 256, "the old forge forced 128");
-    assert!(args.windows(2).any(|w| w[0] == "--mc-resolution" && w[1] == "256"));
-    assert!(args.contains(&"--no-remove-bg".to_string()));
-    assert_eq!(args.iter().filter(|a| a.ends_with(".png")).count(), 1, "one input image only");
-    assert!(args.contains(&hero.to_string_lossy().to_string()));
-    assert!(args.windows(2).any(|w| w[0] == "--model-save-format" && w[1] == "obj"));
-    let hosted = ImageTo3dProvider::parse("hosted").unwrap();
-    assert_ne!(hosted, ImageTo3dProvider::LocalTripoSr);
 }
 
 // ---------------------------------------------------------------------------
@@ -335,5 +228,3 @@ fn manifest_distinguishes_reference_sheet_from_hero_input() {
     assert_eq!(hero["sha256"], "hero-hash");
     assert_eq!(hero["source"], "art/forge/kiosk/sheet.png");
 }
-
-

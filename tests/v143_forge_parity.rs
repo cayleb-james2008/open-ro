@@ -8,8 +8,7 @@
 use openro_rs::agent::Agent;
 use openro_rs::asset_forge::{
     ensure_transition, evaluate_parity, handle_forge_action, plan_stage, probe_capabilities,
-    probe_provider, probe_sota_provider, AssetProvenance, ForgeManager, ForgeSession,
-    ImageTo3dProvider, SotaProviderMetadata, SotaProviderKind, BLOCKOUT_ONLY_REASON,
+    AssetProvenance, ForgeManager, ForgeSession, BLOCKOUT_ONLY_REASON,
     DEFAULT_BLENDER,
 };
 use openro_rs::config::scratch_root;
@@ -245,34 +244,6 @@ fn blueprint_provenance_cannot_reach_approved_even_with_passing_qc_and_parity() 
         openro_rs::asset_forge::ForgeStage::Parts);
 }
 
-#[test]
-fn declared_sota_providers_report_capability_required_without_a_mesh() {
-    for kind in [
-        SotaProviderKind::Hunyuan3d2Rocm,
-        SotaProviderKind::TrellisRocm,
-        SotaProviderKind::InstantMeshRocm,
-        SotaProviderKind::TripoApi,
-        SotaProviderKind::MeshyApi,
-        SotaProviderKind::HunyuanSpace,
-    ] {
-        let err = probe_sota_provider(kind).expect_err("no backend is installed on this host");
-        assert_eq!(err.provider, <SotaProviderKind as SotaProviderMetadata>::id(&kind));
-        assert!(err.missing.iter().any(|m| m.contains("authorization")), "{err}");
-        let json = err.to_json();
-        assert_eq!(json["code"], json!("CapabilityRequired"));
-        assert_eq!(json["mesh_written"], json!(false));
-        assert!(err.unlock.contains("OPENRO_SOTA_OWNER_AUTHORIZED"), "{err}");
-        assert!(err.to_string().starts_with("CapabilityRequired("));
-        let via_legacy = probe_provider(ImageTo3dProvider::parse(kind.id()).unwrap())
-            .expect_err("legacy probe must be honest too");
-        assert!(via_legacy.contains("CapabilityRequired"), "{via_legacy}");
-        assert!(via_legacy.contains(<SotaProviderKind as SotaProviderMetadata>::id(&kind)), "{via_legacy}");
-    }
-    let local = probe_sota_provider(SotaProviderKind::Hunyuan3d2Rocm).unwrap_err();
-    assert!(local.missing.iter().any(|m| m.contains("ROCm PyTorch")), "{local}");
-    assert!(local.missing.iter().any(|m| m.contains("stabilityai/TripoSR")), "{local}");
-    assert_eq!(openro_rs::asset_forge::ImageTo3dProvider::Hunyuan3d2Rocm.as_str(), "hunyuan3d2-rocm");
-}
 // ---------------------------------------------------------------------------
 // v1.43.0 subagent-A additions: real v1.42 planted bugs, structured probe,
 // and the separate HTTP allowlist writer (see harness-squared EXPERIENCE.md).
@@ -321,11 +292,12 @@ fn build_turnaround_from_frames(source: &Path, out_dir: &Path) {
 #[test]
 fn v142_sticker_box_glbs_fail_parity_with_concrete_iou_and_box_metrics() {
     let cases = [
-        ("giga_chad_v3", "/home/cayleb/Work/projects/steal-a-meme-pack/art/forge/giga_chad_v3/blueprint-blender"),
-        ("pepe_v1", "/home/cayleb/Work/projects/steal-a-meme-pack/art/forge/pepe_v1/blueprint-blender"),
+        ("giga_chad_v3", "Work/projects/steal-a-meme-pack/art/forge/giga_chad_v3/blueprint-blender"),
+        ("pepe_v1", "Work/projects/steal-a-meme-pack/art/forge/pepe_v1/blueprint-blender"),
     ];
     for (label, raw) in cases {
-        let source = Path::new(raw);
+        let source = PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(raw);
+        let source = source.as_path();
         if !source.join("assembled.glb").is_file() {
             eprintln!("SKIP: read-only v1.42 fixture missing: {raw}");
             continue;
@@ -364,21 +336,17 @@ fn v142_sticker_box_glbs_fail_parity_with_concrete_iou_and_box_metrics() {
 }
 
 #[test]
-fn capability_probe_reports_usable_now_false_with_exact_unlock_hints() {
+fn capability_probe_lists_tripo_and_blender_only() {
     let caps = probe_capabilities();
     assert_eq!(caps["schema"], json!("openro-sota3d-capability/v1"));
     let providers = caps["providers"].as_array().expect("provider array");
     assert_eq!(providers.len(), 3);
-    for id in ["local_neural", "cloud_neural"] {
+    for id in ["tripo_studio", "tripo_api", "blender_mcp"] {
         let entry = providers.iter().find(|p| p["provider"] == id).unwrap_or_else(|| panic!("missing {id}"));
-        assert_eq!(entry["usable_now"], json!(false), "{id} must fail closed on this host: {entry}");
-        assert!(entry["unlock_hint"].as_str().unwrap().contains("OPENRO_SOTA_"), "{entry}");
-        assert!(!entry["missing"].as_array().unwrap().is_empty(), "{entry}");
+        assert!(entry["unlock_hint"].as_str().is_some_and(|h| !h.is_empty()), "{entry}");
         assert_eq!(entry["mesh_written"], json!(false));
     }
-    let blender = providers.iter().find(|p| p["provider"] == "hard_surface_blender").unwrap();
-    assert!(blender["reason"].as_str().unwrap().contains("structured props only"));
-    assert_eq!(caps["any_neural_usable_now"], json!(false));
+    assert_eq!(caps["local_image3d_removed"], json!(true));
     assert_eq!(caps["fail_closed"], json!(true));
     let text = caps.to_string();
     assert!(!text.contains("sk-") && !text.contains("AIza"), "credential leaked: {text}");
@@ -390,10 +358,9 @@ fn capability_probe_reports_usable_now_false_with_exact_unlock_hints() {
     assert!(probe["capabilities"]["providers"].is_array(), "{probe}");
     assert_eq!(probe["mesh_written"], json!(false));
     let err = handle_forge_action(
-        &mut mgr, "sota3d", &json!({ "asset": "probe", "provider": "local_neural" }), &dir,
-    ).expect_err("generation must fail closed while capability is absent");
-    assert!(err.contains("CapabilityRequired"), "{err}");
-    assert!(err.contains("OPENRO_SOTA_TORCH_PYTHON"), "{err}");
+        &mut mgr, "sota3d", &json!({ "asset": "probe", "provider": "hunyuan3d2_rocm" }), &dir,
+    ).expect_err("removed local builders must be refused");
+    assert!(err.contains("removed") && err.contains("tripo_studio"), "{err}");
 }
 
 static HTTP_SEQ: AtomicU64 = AtomicU64::new(1);
@@ -481,5 +448,3 @@ fn approve_refuses_explicit_blockout_marker_and_blueprint_is_never_default() {
     assert!(err.contains("blockout_only"), "{err}");
     assert_eq!(mgr.get("blockout").unwrap().stage, ForgeStage::Qc);
 }
-
-

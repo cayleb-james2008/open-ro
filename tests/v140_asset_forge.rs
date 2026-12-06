@@ -8,8 +8,7 @@
 
 use openro_rs::asset_forge::{
     audit_geometry, build_sheet_prompt, ensure_transition, handle_forge_action, hash_file,
-    plan_stage, valid_transitions, ForgeManager, ForgeSession, ForgeStage,
-    ImageTo3dProvider, FORGE_REL,
+    plan_stage, valid_transitions, ForgeManager, ForgeSession, ForgeStage, FORGE_REL,
 };
 use openro_rs::config::scratch_root;
 use openro_rs::taste::TasteDna;
@@ -67,7 +66,7 @@ fn prompt_character_sheet_has_base_turnaround_and_is_secret_free() {
     assert!(p.contains("R6"));
     assert!(p.contains("r6-turnaround.png"));
     assert!(p.contains("neutral mid-grey"));
-    assert!(p.contains("no copyrighted characters"));
+    assert!(!p.contains("copyrighted"));
     assert!(!p.contains("sk-LEAK"));
     assert!(!p.contains("AIzaLEAK"));
     assert!(!p.contains("api_key"));
@@ -242,9 +241,6 @@ fn no_work_path_uses_tmp() {
 
     let tmp_project = PathBuf::from("/tmp/openro-forge-should-never-exist");
     assert!(handle_forge_action(&mut ForgeManager::new(), "forge/status", &json!({}), &tmp_project).is_err());
-
-    assert!(ImageTo3dProvider::parse("hosted").is_ok());
-    assert_eq!(ImageTo3dProvider::Hosted.as_str(), "hosted");
 }
 
 #[test]
