@@ -3,8 +3,17 @@ import { ChevronDown, CircleCheck, Play, Radio, Search } from "lucide-react";
 import { Spinner } from "@/components/ui";
 import { Button } from "@/components/ui/button";
 import { Pill } from "@/components/kibo-ui/pill";
-import { humanizeSwarmPost, type AgentActivity, type SwarmBoardSnapshot, type SwarmMember, type SwarmPost } from "./SwarmBoard";
-import { call } from "./ship/api";
+import {
+  GoalLoopFinishPill,
+  SwarmSignalPills,
+  humanizeSwarmPost,
+  type AgentActivity,
+  type GoalLoopSummary,
+  type SwarmBoardSnapshot,
+  type SwarmMember,
+  type SwarmPost,
+} from "./SwarmBoard";
+import { call, enc } from "./ship/api";
 
 export type SwarmWorkspacePanelProps = {
   snapshot: SwarmBoardSnapshot | null;
@@ -258,7 +267,25 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
   const [search, setSearch] = useState("");
   const [memberSearch, setMemberSearch] = useState("");
   const [draft, setDraft] = useState("");
+  const [goalLoop, setGoalLoop] = useState<GoalLoopSummary | null>(null);
   const own = useToolAcquire(projectId);
+
+  useEffect(() => {
+    const pid = projectId?.trim();
+    if (!pid) {
+      setGoalLoop(null);
+      return;
+    }
+    let cancelled = false;
+    void call<{ goals?: GoalLoopSummary[] }>(`/api/projects/${enc(pid)}/goals`).then((res) => {
+      if (!cancelled && res.ok && Array.isArray(res.goals) && res.goals.length > 0) {
+        setGoalLoop(res.goals[0]);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, snapshot?.posts?.length]);
   // Busy agents' timers tick every second between board polls.
   const [now, setNow] = useState(() => Date.now());
   const receivedAt = useMemo(() => Date.now(), [snapshot]); // re-stamped on each new snapshot
@@ -434,6 +461,8 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
           <div className="rounded-xl border border-hairline bg-board/50 px-3 py-2.5">
             <div className="flex items-center gap-2 text-xs text-ink-2"><CircleCheck className="size-3.5 text-dot-green" aria-hidden />{verified} of {briefs.length} tasks done<span className="ml-auto">{inReview ? inReview + " in review" : "No reviews open"}</span></div>
           </div>
+          <GoalLoopFinishPill goal={goalLoop} />
+          <SwarmSignalPills signal={snapshot?.signal} />
           <div>
             <p className="mb-2 text-xs font-medium text-ink-2">Ownership cards</p>
             <ol aria-label="Ownership cards" className="flex flex-col gap-2">
@@ -447,6 +476,11 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
                   >
                     <PixelNinja name={b.owner} size={26} />
                     <span className="min-w-0 flex-1 truncate text-xs text-ink">{b.title}</span>
+                    {b.proof_checks && b.proof_checks.length > 0 && (
+                      <Pill className="bg-pill-active-bg px-1.5 py-0 text-xs text-pill-active-fg">
+                        Proof verified
+                      </Pill>
+                    )}
                     <span className="text-xs text-ink-3">@{b.owner}</span>
                     <span className="text-xs text-ink-2">{b.status.replace(/_/g, " ")}</span>
                   </button>

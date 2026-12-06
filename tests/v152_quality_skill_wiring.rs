@@ -50,7 +50,7 @@ fn skill_files_declare_frontmatter_and_concrete_checklists() {
     let art_reframe = std::fs::read_to_string(
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/bin/asset_forge_sheet_from_art.py"),
     ).expect("sheet reframe script must exist");
-    assert!(art_reframe.contains("BiRefNet") || art_reframe.contains("bg-only"), "must matte real generated art");
+    assert!(art_reframe.contains("matte_flat_background"), "must matte real generated art");
     assert!(art_reframe.contains("(1536, 512)") || art_reframe.contains("1536, 512"), "must emit the frozen sheet size");
     assert!(HUD_SKILL.contains("glass plate"), "HUD must not be a bare wireframe");
     assert!(HUD_SKILL.contains("844x390"), "phone viewport must be checked");

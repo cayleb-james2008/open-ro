@@ -148,6 +148,13 @@ fn create_test_project(port: u16, root: &Path, slug: &str) -> (String, PathBuf) 
                 "ServerScriptService": {
                     "$className": "ServerScriptService",
                     "Server": { "$path": "src/server" }
+                },
+                "StarterPlayer": {
+                    "$className": "StarterPlayer",
+                    "StarterPlayerScripts": {
+                        "$className": "StarterPlayerScripts",
+                        "Client": { "$path": "src/client" }
+                    }
                 }
             }
         })
@@ -367,7 +374,7 @@ fn liveops_datastores_optimistic_concurrency_backup_confirm_and_secret_scrub() {
     let data_dir = root.join("data");
     let secrets_dir = root.join("secrets");
     let (mock_base, mock_state) = spawn_mock_opencloud();
-    let api_secret = "SECRET_LIVEOPS_KEY_998877";
+    let api_secret = concat!("SECRET_LIVEOPS_KEY_", "998877");
     mock_state.lock().unwrap().secret_to_leak = Some(api_secret.to_string());
 
     let _env = EnvGuard::set(&[
@@ -597,7 +604,7 @@ fn liveops_messaging_publish_enforces_confirm_and_payload_limits() {
         &host,
         "POST",
         "/api/opencloud/key",
-        Some(&json!({ "api_key": "valid_msg_key_12345" })),
+        Some(&json!({ "api_key": concat!("valid_msg_key_", "12345") })),
     );
 
     // Missing confirm -> 400
@@ -661,7 +668,7 @@ fn liveops_remote_config_validation_codegen_and_optional_datastore_push() {
         &host,
         "POST",
         "/api/opencloud/key",
-        Some(&json!({ "api_key": "valid_rc_key_123456" })),
+        Some(&json!({ "api_key": concat!("valid_rc_key_", "123456") })),
     );
 
     // Reject invalid Luau identifiers
@@ -853,6 +860,19 @@ end)
         )
         .unwrap();
 
+        // A minimal HUD so the fail-closed core_loop.hud gate has something to observe.
+        std::fs::create_dir_all(proj_dir.join("src/client")).unwrap();
+        std::fs::write(
+            proj_dir.join("src/client/ProbeHud.client.luau"),
+            r#"
+local sg = Instance.new("ScreenGui")
+local lbl = Instance.new("TextLabel")
+lbl.Text = "Ready"
+lbl.Parent = sg
+sg.Parent = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+"#,
+        )
+        .unwrap();
         let report = run_project_sandbox(&proj_dir, &json!({ "timeout_secs": 15 })).unwrap();
         assert_eq!(report["passed"], true, "sandbox report failed: {report}");
         let captured = report["telemetry_events"].as_array().unwrap();

@@ -143,6 +143,13 @@ fn create_test_project(port: u16, root: &Path, slug: &str) -> (String, PathBuf) 
                 "ServerScriptService": {
                     "$className": "ServerScriptService",
                     "Server": { "$path": "src/server" }
+                },
+                "StarterPlayer": {
+                    "$className": "StarterPlayer",
+                    "StarterPlayerScripts": {
+                        "$className": "StarterPlayerScripts",
+                        "Client": { "$path": "src/client" }
+                    }
                 }
             }
         })
@@ -512,6 +519,19 @@ Players.PlayerAdded:Connect(function(player)
     LiveTelemetry.LogOnboarding(player, "Spawned")
     LiveTelemetry.LogError("src/server/Shop.server.luau", "attempt to index nil", 7)
 end)
+"#,
+        )
+        .unwrap();
+        // A minimal HUD so the fail-closed core_loop.hud gate has something to observe.
+        std::fs::create_dir_all(proj_dir.join("src/client")).unwrap();
+        std::fs::write(
+            proj_dir.join("src/client/ProbeHud.client.luau"),
+            r#"
+local sg = Instance.new("ScreenGui")
+local lbl = Instance.new("TextLabel")
+lbl.Text = "Ready"
+lbl.Parent = sg
+sg.Parent = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
 "#,
         )
         .unwrap();

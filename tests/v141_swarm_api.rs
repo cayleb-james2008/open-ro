@@ -157,7 +157,7 @@ fn board_is_the_only_channel_through_full_lifecycle() {
         json!({"type": "claim", "task_id": task_id, "member": owner}),
         json!({"type": "write", "member": owner, "paths": brief["owns"].clone()}),
         json!({"type": "submit_for_verification", "task_id": task_id, "verifier": verifier}),
-        json!({"type": "verify", "task_id": task_id, "verifier": verifier, "passed": true}),
+        json!({"type": "verify_with_proof", "task_id": task_id, "verifier": verifier, "passed": true, "proof": ["luau_check", "playtest"]}),
     ] {
         let (s, v) = api(port, "POST", &format!("/api/swarm/default/event{q}"), Some(ev.clone()));
         assert_eq!(s, 200, "event {ev} failed: {v}");

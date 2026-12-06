@@ -128,16 +128,16 @@ fn discover_schema_fixture() {
 #[test]
 fn auth_path_resolution_order() {
     assert_eq!(
-        auth_store_path_from(Some("/custom/config"), Some("/xdg/data"), Some("/home/u")),
+        auth_store_path_from(Some("/custom/config"), Some("/xdg/data"), Some("/home/dev")),
         Path::new("/custom/config/auth.json")
     );
     assert_eq!(
-        auth_store_path_from(None, Some("/xdg/data"), Some("/home/u")),
+        auth_store_path_from(None, Some("/xdg/data"), Some("/home/dev")),
         Path::new("/xdg/data/opencode/auth.json")
     );
     assert_eq!(
-        auth_store_path_from(None, None, Some("/home/u")),
-        Path::new("/home/u/.local/share/opencode/auth.json")
+        auth_store_path_from(None, None, Some("/home/dev")),
+        Path::new("/home/dev/.local/share/opencode/auth.json")
     );
     assert_eq!(
         auth_store_path_from(None, None, None),

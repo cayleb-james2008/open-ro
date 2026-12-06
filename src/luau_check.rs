@@ -1441,6 +1441,7 @@ pub fn analyze_script(path: &str, source: &str) -> AnalysisReport {
     check_remote_validation(path, &tokens, &mut diagnostics);
     check_process_receipt_idempotency(path, source, &mut diagnostics);
     check_cylinder_axis_and_vfx_loops(path, source, &mut diagnostics);
+    check_vide_and_ui_craft(path, source, &mut diagnostics);
 
     AnalysisReport { diagnostics }
 }
@@ -1571,6 +1572,115 @@ fn check_cylinder_axis_and_vfx_loops(
     }
 }
 
+/// Phase 3 backport (Law 11 / Vide 0.4.1 & Roblox 2D UI Craft):
+/// - `E_VIDE_TOPLEVEL_DERIVE`: `Vide.derive(` called at module top-level outside `Vide.root`/`Vide.mount` or function scope.
+/// - `E_VIDE_MULTIBRANCH_SHOW`: multiple mutually-exclusive `Vide.show(` screen branches or multi-branch fallback instead of `Vide.switch(`.
+/// - `E_WEAK_KEY_INSTANCE_CACHE`: weak-key (`__mode = "k"` / `"kv"`) Instance cache losing userdata entries on GC.
+/// - `E_PERSISTENT_CANVASGROUP`: persistent HUD `CanvasGroup` without transient/fade lifecycle (`Vide.show` / `:Destroy()`).
+fn check_vide_and_ui_craft(path: &str, source: &str, diagnostics: &mut Vec<Diagnostic>) {
+    let mut fn_depth = 0usize;
+    let mut show_eq_lines: Vec<usize> = Vec::new();
+    let has_vide_switch = source.contains("Vide.switch");
+
+    for (idx, raw) in source.lines().enumerate() {
+        let code = raw.split("--").next().unwrap_or("");
+        let trimmed = code.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        // Check before mutating depth on same line if `function(` starts right after `Vide.derive(`
+        if code.contains("Vide.derive(") && fn_depth == 0 {
+            diagnostics.push(Diagnostic {
+                path: path.to_string(),
+                line: idx + 1,
+                severity: Severity::Error,
+                code: "E_VIDE_TOPLEVEL_DERIVE",
+                message: format!(
+                    "{path}:{}: Vide.derive() called at top-level outside Vide.root/Vide.mount scope — use a plain reactive getter closure instead",
+                    idx + 1
+                ),
+            });
+        }
+        if code.contains("Vide.show(")
+            && (code.contains("==") || code.contains("~="))
+            && !has_vide_switch
+        {
+            show_eq_lines.push(idx + 1);
+        }
+        let opens = trimmed.matches("function(").count()
+            + trimmed.matches("function ").count();
+        let closes = trimmed
+            .split(|c: char| !c.is_alphanumeric() && c != '_')
+            .filter(|&w| w == "end")
+            .count();
+        fn_depth = fn_depth.saturating_add(opens).saturating_sub(closes);
+    }
+
+    if show_eq_lines.len() >= 2 {
+        diagnostics.push(Diagnostic {
+            path: path.to_string(),
+            line: show_eq_lines[0],
+            severity: Severity::Error,
+            code: "E_VIDE_MULTIBRANCH_SHOW",
+            message: format!(
+                "{path}:{}: multiple mutually-exclusive Vide.show() equality branches detected — use Vide.switch() instead so screen switches never freeze",
+                show_eq_lines[0]
+            ),
+        });
+    }
+
+    if (source.contains("__mode = \"k\"")
+        || source.contains("__mode = 'k'")
+        || source.contains("__mode = \"kv\"")
+        || source.contains("__mode = 'kv'"))
+        && (source.contains("Instance")
+            || source.contains("GuiObject")
+            || source.contains(":IsA(")
+            || source.contains("Theme")
+            || source.contains("palette"))
+    {
+        let line = source
+            .lines()
+            .position(|l| l.contains("__mode"))
+            .map(|i| i + 1)
+            .unwrap_or(1);
+        diagnostics.push(Diagnostic {
+            path: path.to_string(),
+            line,
+            severity: Severity::Error,
+            code: "E_WEAK_KEY_INSTANCE_CACHE",
+            message: format!(
+                "{path}:{line}: weak-key Instance table (__mode=\"k\") drops Roblox userdata proxies during GC and breaks live Light/Dark repaints; bind reactive getters instead"
+            ),
+        });
+    }
+
+    if (source.contains("Instance.new(\"CanvasGroup\"")
+        || source.contains("Instance.new('CanvasGroup'")
+        || source.contains("Vide.create(\"CanvasGroup\""))
+        && !(source.contains("Vide.show")
+            || source.contains("Transient")
+            || source.contains("transient")
+            || source.contains(":Destroy(")
+            || source.contains("fade"))
+    {
+        let line = source
+            .lines()
+            .position(|l| l.contains("CanvasGroup"))
+            .map(|i| i + 1)
+            .unwrap_or(1);
+        diagnostics.push(Diagnostic {
+            path: path.to_string(),
+            line,
+            severity: Severity::Warning,
+            code: "E_PERSISTENT_CANVASGROUP",
+            message: format!(
+                "{path}:{line}: persistent CanvasGroup allocates mobile offscreen render targets and blurs text — prefer Frame + ClipsDescendants + UICorner (reserve CanvasGroup for transient fades only)"
+            ),
+        });
+    }
+}
+
 /// Run full static Luau analysis and cross-reference verification across all
 /// scripts and instances in a Place.
 pub fn analyze_place(
@@ -1673,6 +1783,7 @@ pub fn analyze_place(
         check_infinite_loops(path, &tokens, &mut diagnostics);
         check_datastore_safety(path, &tokens, &mut diagnostics);
         check_remote_validation(path, &tokens, &mut diagnostics);
+        check_vide_and_ui_craft(path, source, &mut diagnostics);
 
         let consts = extract_string_constants(&tokens);
         let aliases = extract_service_aliases(&tokens);
