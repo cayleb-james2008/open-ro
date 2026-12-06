@@ -76,6 +76,7 @@ impl Guild {
         match (method, p.as_slice()) {
             ("GET", ["oauth2", "applications", "@me"]) => ok(json!({"id": APP, "name": "openro"})),
             ("GET", ["users", "@me", "guilds"]) => ok(Value::Array(self.joined.clone())),
+            ("PATCH", ["users", "@me"]) => ok(json!({"id": BOT, "username": body["username"]})),
             ("GET", ["users", "@me"]) => ok(json!({"id": BOT, "username": "openro"})),
             ("GET", ["guilds", _]) => ok(json!({"id": GUILD, "name": "Cards", "features": self.features,
                 "system_channel_id": SYSTEM, "approximate_member_count": 3})),
@@ -951,3 +952,44 @@ fn a_published_update_is_posted_to_update_log_without_pinging_and_respects_the_s
     assert!(m.writes().is_empty());
 }
 
+
+#[test]
+fn the_helper_can_go_by_an_alias_with_limits_and_the_blueprint_has_the_community_extras() {
+    let m = mock();
+    let (d, _) = client("alias", &m);
+    for bad in ["x", "a@b", "Discord Mod", &"n".repeat(33), "every\none"] {
+        assert!(d.set_alias(bad).is_err(), "{bad:?} accepted");
+    }
+    assert!(m.writes().is_empty());
+    assert_eq!(d.set_alias("  Kuro  ").unwrap(), "Kuro");
+    assert_eq!(d.status()["alias"], "Kuro");
+    let w = m.writes();
+    assert_eq!((w[0].method.as_str(), w[0].path.as_str(), &w[0].body["username"]), ("PATCH", "/api/v10/users/@me", &json!("Kuro")));
+    d.set_alias("Kuro2").unwrap();
+    assert!(d.set_alias("Kuro3").unwrap_err().contains("limit"), "Discord limits bot renames");
+    d.apply(&discord::blueprint()).unwrap();
+    for name in ["sneaks", "polls"] {
+        m.channel(name);
+    }
+    let roles: Vec<String> = m.guild.lock().unwrap().roles.iter().map(|r| r["name"].as_str().unwrap().to_string()).collect();
+    for role in ["Developer", "Sneak Ping", "Poll Ping"] {
+        assert!(roles.iter().any(|r| r == role), "{role} missing: {roles:?}");
+    }
+    let dev = m.guild.lock().unwrap().roles.iter().find(|r| r["name"] == "Developer").cloned().unwrap();
+    assert_eq!(dev["permissions"], "0", "the Developer role carries no powers");
+}
+
+#[test]
+fn the_agent_is_told_its_alias_and_that_it_is_not_the_developer() {
+    let m = mock();
+    let (d, _) = client("voice", &m);
+    d.set_alias("Kuro").unwrap();
+    let seen = Mutex::new(String::new());
+    let out = openro_rs::growth::run_discord_agent(&d, "hi", &|msgs| {
+        *seen.lock().unwrap() = msgs[0]["content"].as_str().unwrap().to_string();
+        Ok(r#"{"done": true, "summary": "ok"}"#.to_string())
+    });
+    let prompt = seen.into_inner().unwrap();
+    assert!(prompt.contains("you go by \"Kuro\"") && prompt.contains("not the game's developer"), "{prompt}");
+    assert_eq!(out["summary"], "ok");
+}
