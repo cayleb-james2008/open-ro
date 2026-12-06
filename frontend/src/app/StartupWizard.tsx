@@ -241,9 +241,9 @@ export function StartupWizard({
                       ))}
                     </div>
                   )}
-                  <Input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="http://127.0.0.1:11434/v1" className="font-mono text-xs" aria-label="Base URL" />
-                  <Input value={modelId} onChange={(e) => setModelId(e.target.value)} placeholder="Model ID" className="font-mono text-xs" aria-label="Model ID" />
-                  <Input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="API Key (optional for local)" className="font-mono text-xs" aria-label="API Key" />
+                  <Input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="Web address of your AI (https://…)" className="font-mono text-xs" aria-label="Web address of your AI" />
+                  <Input value={modelId} onChange={(e) => setModelId(e.target.value)} placeholder="Model name" className="font-mono text-xs" aria-label="Model name" />
+                  <Input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="Your key (leave empty for an AI on this computer)" className="font-mono text-xs" aria-label="Your key" />
                 </div>
               )}
 
