@@ -74,6 +74,35 @@ fn snowflake(id: &str) -> R<&str> {
     ok.then_some(id).ok_or_else(|| "that is not a Discord id".to_string())
 }
 
+/// An image file for Discord: png, jpg, gif or webp, up to 8 MB.
+fn read_image(path: &str) -> R<(&'static str, Vec<u8>)> {
+    let p = std::path::Path::new(path);
+    let mime = match p.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
+        Some("png") => "image/png",
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("gif") => "image/gif",
+        Some("webp") => "image/webp",
+        _ => return Err("pick a png, jpg, gif or webp image".to_string()),
+    };
+    let bytes = std::fs::read(p).map_err(|e| format!("could not read that image: {e}"))?;
+    if bytes.len() > 8 << 20 {
+        return Err("that image is over 8 MB".to_string());
+    }
+    Ok((mime, bytes))
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for c in bytes.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        for i in 0..4 {
+            out.push(if i <= c.len() { T[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' });
+        }
+    }
+    out
+}
+
 const TOKEN_REJECTED: &str = "Discord did not accept that code. Press Reset Token on the Bot page again and paste the new one. Older codes stop working when you reset.";
 
 /// A plain-words problem with something pasted as the bot token, caught before Discord is
@@ -310,6 +339,8 @@ fn cap(kind: &str) -> Option<(usize, u64)> {
         "welcome" => Some((3, 3_600)),
         "timeout" => Some((20, 3_600)),
         "alias" => Some((2, 3_600)),
+        "art" => Some((6, 3_600)),
+        "image" => Some((6, 3_600)),
         "delete" => Some((30, 3_600)),
         _ => None,
     }
@@ -542,6 +573,35 @@ impl Discord {
         Ok(st.alias)
     }
 
+    /// The server's icon or banner, or the helper's picture, from an image file the owner names.
+    /// `target` is "server", "banner" or "bot". A banner needs the server to be boosted to level 2;
+    /// Discord says so and nothing changes.
+    pub fn set_art(&self, target: &str, path: &str) -> R<Value> {
+        let (mime, bytes) = read_image(path)?;
+        let uri = format!("data:{mime};base64,{}", base64(&bytes));
+        let (route, field) = match target {
+            "server" => (format!("/guilds/{}", self.connected()?.guild_id), "icon"),
+            "banner" => (format!("/guilds/{}", self.connected()?.guild_id), "banner"),
+            "bot" => ("/users/@me".to_string(), "avatar"),
+            _ => return Err("target is server, banner or bot".to_string()),
+        };
+        self.write("art", "PATCH", &route, Some(&json!({ field: uri })), Some("owner set the picture"))?;
+        Ok(json!({ "ok": true, "target": target }))
+    }
+
+    /// Post an image file with a caption to one of this module's own channels, by name (for example "update-log").
+    /// Never pings anyone.
+    pub fn post_image(&self, channel: &str, path: &str, caption: &str) -> R<Value> {
+        let (_, bytes) = read_image(path)?;
+        let id = self.connected()?.managed.get(&format!("channel:{channel}")).cloned().ok_or("that is not one of the server's channels, or the setup has not run")?;
+        let name = std::path::Path::new(path).file_name().and_then(|n| n.to_str()).unwrap_or("image.png")
+            .chars().filter(|c| c.is_ascii_alphanumeric() || ".-_".contains(*c)).collect::<String>();
+        let caption: String = caption.trim().chars().take(1800).collect();
+        let sent = self.write_with("image", "POST", &format!("/channels/{id}/messages"),
+            Some(&json!({ "content": caption, "allowed_mentions": { "parse": [] }, "attachments": [{ "id": 0, "filename": name }] })), None, Some((&name, &bytes)))?;
+        Ok(json!({ "ok": true, "message_id": sent["id"] }))
+    }
+
     /// The saved helper name, if the owner chose one.
     pub fn alias(&self) -> Option<String> {
         self.state().ok().map(|s| s.alias).filter(|a| !a.is_empty())
@@ -655,6 +715,11 @@ impl Discord {
 
     /// One exchange; a 429 is retried after the time Discord asks for.
     fn request(&self, method: &str, path: &str, body: Option<&Value>, reason: Option<&str>) -> R<Value> {
+        self.request_with(method, path, body, reason, None)
+    }
+
+    /// `file` is `(name, bytes)` sent as the message's one attachment (multipart); `body` is then its JSON part.
+    fn request_with(&self, method: &str, path: &str, body: Option<&Value>, reason: Option<&str>, file: Option<(&str, &[u8])>) -> R<Value> {
         let token = self.store.get(DISCORD_BOT_KEY).ok_or("Save the Discord bot token in the Growth panel first.")?;
         let key = sha256_hex(format!("{}{token}", self.base).as_bytes());
         if REJECTED.lock().unwrap_or_else(|e| e.into_inner()).contains(&key) {
@@ -671,9 +736,16 @@ impl Discord {
                 let encoded: String = reason.bytes().map(|b| format!("%{b:02X}")).collect();
                 rq = rq.set("X-Audit-Log-Reason", &encoded);
             }
-            let sent = match body {
-                Some(b) => rq.set("Content-Type", "application/json").send_string(&b.to_string()),
-                None => rq.call(),
+            let sent = match (body, file) {
+                (Some(b), Some((name, bytes))) => {
+                    let boundary = "openro-boundary-7f3a9c";
+                    let mut m = format!("--{boundary}\r\nContent-Disposition: form-data; name=\"payload_json\"\r\nContent-Type: application/json\r\n\r\n{b}\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"files[0]\"; filename=\"{name}\"\r\nContent-Type: application/octet-stream\r\n\r\n").into_bytes();
+                    m.extend_from_slice(bytes);
+                    m.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+                    rq.set("Content-Type", &format!("multipart/form-data; boundary={boundary}")).send_bytes(&m)
+                }
+                (Some(b), None) => rq.set("Content-Type", "application/json").send_string(&b.to_string()),
+                _ => rq.call(),
             };
             // A transport failure is not retried: the write may already have happened.
             let resp = match sent {
@@ -720,6 +792,10 @@ impl Discord {
     /// The only way anything changes on Discord: pause, caps, log, then send.
     /// The log entry is written first; if it cannot be written, nothing is sent.
     fn write(&self, kind: &str, method: &str, path: &str, body: Option<&Value>, reason: Option<&str>) -> R<Value> {
+        self.write_with(kind, method, path, body, reason, None)
+    }
+
+    fn write_with(&self, kind: &str, method: &str, path: &str, body: Option<&Value>, reason: Option<&str>, file: Option<(&str, &[u8])>) -> R<Value> {
         let note: String = reason
             .or_else(|| body.and_then(|b| b["content"].as_str().or(b["name"].as_str())))
             .unwrap_or("")
@@ -748,7 +824,7 @@ impl Discord {
             }
             self.record(entry("attempt", None))?;
         }
-        let result = self.request(method, path, body, reason);
+        let result = self.request_with(method, path, body, reason, file);
         let logged = match &result {
             Ok(_) => entry("done", None),
             Err(e) => entry("failed", Some(e)),
