@@ -12,6 +12,8 @@ use std::fmt;
 use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
 use std::process::Stdio;
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::mpsc;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -961,6 +963,7 @@ impl ModelClient {
     }
 
     pub fn chat(&self, messages: &[Value]) -> Result<String, String> {
+        let live = LIVE.with(|l| l.borrow().clone());
         if self.is_antigravity() {
             return self.chat_agy(messages);
         }
@@ -980,6 +983,9 @@ impl ModelClient {
         };
         if let Some(effort) = &self.reasoning_effort {
             body[crate::zengo::EFFORT_CONFIG_KEY] = json!(effort);
+        }
+        if live.is_some() {
+            body["stream"] = json!(true);
         }
         let mut req = self
             .agent
@@ -1019,6 +1025,12 @@ impl ModelClient {
                 )));
             }
         };
+        if let Some(sink) = &live {
+            if let Some(text) = read_stream(response.into_reader(), sink.as_ref()) {
+                return Ok(text);
+            }
+            return Err(self.scrub_key("The model sent back an empty answer, so nothing was built. Send it again. (Details: no message content)"));
+        }
         let value: Value = response.into_json().map_err(|e| {
             self.scrub_key(&format!(
                 "The model sent back something OpenRO could not read, so nothing was built. Send it again. (Details: {e})"
@@ -1030,6 +1042,56 @@ impl ModelClient {
             .map(|s| s.to_string())
             .ok_or_else(|| self.scrub_key("The model sent back an empty answer, so nothing was built. Send it again. (Details: no message content)"))
     }
+}
+
+type LiveSink = Rc<dyn Fn(&str, &str)>;
+
+thread_local! {
+    static LIVE: RefCell<Option<LiveSink>> = const { RefCell::new(None) };
+}
+
+/// Until the guard drops, model calls on this thread report
+/// `("thinking" | "text", delta)` as they arrive. Providers that cannot stream
+/// still report the finished reply text once.
+pub struct LiveGuard(Option<LiveSink>);
+
+impl Drop for LiveGuard {
+    fn drop(&mut self) {
+        LIVE.with(|l| *l.borrow_mut() = self.0.take());
+    }
+}
+
+pub fn live_guard(sink: impl Fn(&str, &str) + 'static) -> LiveGuard {
+    LiveGuard(LIVE.with(|l| l.replace(Some(Rc::new(sink)))))
+}
+
+/// Read an OpenAI-style SSE body, reporting reasoning and reply deltas. A server
+/// that ignored `stream` and sent plain JSON is still understood. Returns the reply.
+fn read_stream(reader: impl Read, sink: &dyn Fn(&str, &str)) -> Option<String> {
+    let (mut text, mut raw) = (String::new(), String::new());
+    for line in BufReader::new(reader).lines().map_while(Result::ok) {
+        let Some(data) = line.strip_prefix("data:").map(str::trim) else {
+            raw.push_str(&line);
+            continue;
+        };
+        let Ok(v) = serde_json::from_str::<Value>(data) else { continue };
+        let delta = v.pointer("/choices/0/delta");
+        for key in ["reasoning_content", "reasoning"] {
+            if let Some(t) = delta.and_then(|d| d.get(key)).and_then(Value::as_str).filter(|t| !t.is_empty()) {
+                sink("thinking", t);
+            }
+        }
+        if let Some(t) = delta.and_then(|d| d.get("content")).and_then(Value::as_str).filter(|t| !t.is_empty()) {
+            text.push_str(t);
+            sink("text", t);
+        }
+    }
+    if text.is_empty() {
+        let v: Value = serde_json::from_str(&raw).ok()?;
+        text = v.pointer("/choices/0/message/content")?.as_str()?.to_string();
+        sink("text", &text);
+    }
+    Some(text).filter(|t| !t.trim().is_empty())
 }
 
 const AGY_VISION_DENY_SETTINGS: &str = r#"{"permissions":{"deny":["write_file(*)","command(*)","mcp(*)","read_url(*)","execute_url(*)","download_url(*)"]}}"#;
@@ -1375,11 +1437,24 @@ impl ModelClient {
             }
         });
         let deadline = Instant::now() + self.oc_timeout;
+        let live = LIVE.with(|l| l.borrow().clone());
         let mut lines = Vec::new();
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
             match rx.recv_timeout(left) {
-                Ok(l) => lines.push(l),
+                Ok(l) => {
+                    if let (Some(sink), Ok(v)) = (&live, serde_json::from_str::<Value>(&l)) {
+                        let kind = match v.get("type").and_then(Value::as_str) {
+                            Some("text") => "text",
+                            Some("reasoning") => "thinking",
+                            _ => "",
+                        };
+                        if let Some(t) = v.pointer("/part/text").and_then(Value::as_str).filter(|_| !kind.is_empty()) {
+                            sink(kind, t);
+                        }
+                    }
+                    lines.push(l);
+                }
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     let _ = child.kill();
@@ -1453,6 +1528,31 @@ mod tests {
         });
         let m = ModelClient::new(format!("http://127.0.0.1:{port}/v1"), "m".into(), None);
         assert_eq!(m.chat_retrying(&[json!({"role":"user","content":"x"})]).unwrap(), "hi");
+    }
+
+    #[test]
+    fn live_sink_gets_reasoning_and_reply_as_they_stream() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let (mut c, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 8192];
+            let _ = c.read(&mut buf);
+            let body = "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"They greeted me. \"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"Hi\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\" there\"}}]}\n\ndata: [DONE]\n\n";
+            let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        });
+        let m = ModelClient::new(format!("http://127.0.0.1:{port}/v1"), "m".into(), None);
+        let seen = Rc::new(RefCell::new(Vec::<(String, String)>::new()));
+        let sink = seen.clone();
+        let out = {
+            let _live = live_guard(move |k, d| sink.borrow_mut().push((k.into(), d.into())));
+            m.chat(&[json!({"role":"user","content":"hi"})])
+        };
+        assert_eq!(out.unwrap(), "Hi there");
+        let seen = seen.borrow();
+        assert_eq!(seen[0], ("thinking".to_string(), "They greeted me. ".to_string()));
+        assert_eq!(seen.iter().filter(|(k, _)| k == "text").count(), 2);
     }
 
     #[test]

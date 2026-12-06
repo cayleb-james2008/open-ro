@@ -1707,6 +1707,7 @@ export function subscribeStudioStream(opts: {
 export function subscribeBuildStream(
   onPhase: (ev: BuildStreamPhase) => void,
   useLiveSse = true,
+  onStream?: (kind: "thinking" | "text", delta: string) => void,
 ): () => void {
   let closed = false;
   let receivedLive = false;
@@ -1738,6 +1739,10 @@ export function subscribeBuildStream(
         try {
           const parsed = JSON.parse(rawData) as Record<string, unknown>;
           const phaseRaw = String(parsed.phase || parsed.stage || parsed.step || "planning");
+          if (phaseRaw === "stream_thinking" || phaseRaw === "stream_text") {
+            if (typeof parsed.detail === "string") onStream?.(phaseRaw === "stream_text" ? "text" : "thinking", parsed.detail);
+            return;
+          }
           const phase = normalizePhaseId(phaseRaw);
           receivedLive = true;
           onPhase({

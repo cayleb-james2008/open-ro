@@ -898,6 +898,7 @@ export function App() {
   const [guiSyncSeq, setGuiSyncSeq] = useState(0);
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const [buildPhase, setBuildPhase] = useState<BuildStreamPhase | null>(null);
+  const [liveReply, setLiveReply] = useState({ thinking: "", text: "" });
   const [buildDiff, setBuildDiff] = useState<PlaceDiff | null>(null);
   const [snapshots, setSnapshots] = useState<PlaceSnapshot[]>([]);
   const [serverDiagnostics, setServerDiagnostics] = useState<LuauDiagnostic[]>([]);
@@ -1803,7 +1804,10 @@ export function App() {
     const effectiveReview = reviewDiffs;
     if (restoreOnFail) setText("");
     begin(chatId, { message });
-    const stopStream = subscribeBuildStream(setBuildPhase, v050Ready);
+    setLiveReply({ thinking: "", text: "" });
+    const stopStream = subscribeBuildStream(setBuildPhase, v050Ready, (kind, delta) =>
+      setLiveReply((s) => ({ ...s, [kind]: s[kind] + delta })),
+    );
     let failure: string | null = null;
     let returnedProposal: PendingProposal | null = null;
     let returnedFileDiffs: ScriptFileDiff[] = [];
@@ -4193,6 +4197,7 @@ export function App() {
               freshFrom={lines.length}
               lastTriedIdea={lastTriedIdea}
               buildPhase={buildPhase}
+              liveReply={liveReply}
               latestFileDiffs={latestFileDiffs}
               proposals={proposals}
               projectId={ship.activeId}
