@@ -1,5 +1,5 @@
-//! The owner chooses which characters, worlds and names a game uses. Guards
-//! against Open-Ro's guidance, prompts and packs banning or replacing them.
+//! Open-Ro generates art freely: its guidance, prompts and packs carry no ban,
+//! no placeholder rule and no IP wording.
 
 use openro_rs::art_knowledge;
 use std::path::Path;
@@ -19,6 +19,8 @@ const TARGET_FILES: &[&str] = &[
 ];
 
 const RESTRICTIONS: &[&str] = &[
+    "placeholder and ask",
+    "owner decides which characters",
     "100% original",
     "zero copied",
     "copied likeness",
@@ -51,14 +53,11 @@ fn nothing_shipped_bans_the_owners_characters_or_names() {
 }
 
 #[test]
-fn guidance_leaves_the_choice_to_the_owner_and_never_fills_in_inventions() {
+fn guidance_generates_art_freely_with_no_ip_wording_or_placeholders() {
     let guidance = art_knowledge::prompt_guidance();
-    assert!(
-        guidance.to_ascii_lowercase().contains("the owner decides which characters, worlds and names"),
-        "{guidance}"
-    );
-    assert!(guidance.contains("placeholder"), "{guidance}");
-    assert!(guidance.contains("never substitute"), "{guidance}");
+    let low = guidance.to_ascii_lowercase();
+    assert!(low.contains("generate the art the owner asks for"), "{guidance}");
+    assert!(!low.contains("placeholder") && !low.contains("never substitute"), "{guidance}");
     assert!(guidance.contains("eye-level"));
     assert!(!guidance.to_ascii_lowercase().contains("rune"));
 

@@ -119,8 +119,7 @@ fn library_defaults_install_uninstall_configure_0600_and_test() {
         .expect("install image-gen-studio");
     // Installing image-gen-studio injects the Anime-Style Character Design Knowledge Point
     let with_img_prompt = mgr.active_skill_prompt();
-    assert!(with_img_prompt.contains("Owner's Characters"));
-    assert!(with_img_prompt.contains("leave a plain placeholder"));
+    assert!(with_img_prompt.contains("Generate the art the owner asks for"));
 
     // Configure secret API key -> persisted 0600, masked in JSON, never echoed raw!
     let secret = "sk-openro-super-secret-987654321";

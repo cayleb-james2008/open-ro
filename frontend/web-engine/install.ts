@@ -4241,12 +4241,12 @@ export function installWebEngine() {
         ok: true,
         title: "Anime-Style Character Design Knowledge Point",
         summary:
-          "OpenRO builds anime-inspired Roblox games. The owner decides which characters, worlds and names a game uses; sample designs and card art prompts are there when asked for.",
+          "OpenRO builds anime-inspired Roblox games and generates the art the owner asks for; sample designs and card art prompts are there when asked for.",
         policy_note:
-          "Owner's Characters Rule: use the names and art the owner gives. Only when they ask for new, unnamed characters, propose names (e.g., Cinder-Sail Navigator, Prism-Rift Archivist) and let them choose.",
+          "Art Rule: generate the art the owner asks for, using the names they give. When none are given, propose names (e.g., Cinder-Sail Navigator, Prism-Rift Archivist) and let them choose.",
         principles: [
-          "The owner decides which characters, worlds and names a game uses; never substitute invented characters for ones they named or already have.",
-          "Where art is missing, leave a plain placeholder and ask instead of filling the gap yourself.",
+          "Generate the art the owner asks for, using the characters and names they give you.",
+          "Keep characters consistent across cards, posters and animation frames so a game reads as one cohesive roster.",
           "Keep card art watermark-free and text-free (3:4 portrait, eye-level neutral three-quarter framing) so Roblox SurfaceGui/ImageLabel overlays render rarity frames, stats, and foil effects crisply.",
           "Bind each generated asset through manifest records and Roblox Studio Decal/ImageLabel properties for instant Studio import.",
         ],

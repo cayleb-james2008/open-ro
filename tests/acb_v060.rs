@@ -319,7 +319,7 @@ fn art_knowledge_point_is_complete_and_jargon_free() {
     let guidance = art_knowledge::prompt_guidance();
     assert!(guidance
         .to_ascii_lowercase()
-        .contains("the owner decides which characters, worlds and names"));
+        .contains("generate the art the owner asks for"));
     assert!(!guidance.to_ascii_lowercase().contains("rune"));
 
     let prompt = art_knowledge::build_homage_prompt(

@@ -108,7 +108,7 @@ fn art_knowledge_and_system_prompt_include_anime_homage_guidance() {
     assert!(sp.contains("ANIME-STYLE CHARACTER DESIGN KNOWLEDGE POINT"));
     assert!(sp
         .to_ascii_lowercase()
-        .contains("the owner decides which characters, worlds and names"));
+        .contains("generate the art the owner asks for"));
 }
 
 #[test]

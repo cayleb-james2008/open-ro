@@ -1568,13 +1568,13 @@ static PACK_SPECS: [PackSpec; 10] = [
             "gemini-nano-banana",
             "openai-image",
             "anime-character-design",
-            "owner-chosen-characters-and-names",
+            "art-on-request",
             "decal-surfacegui-binding",
         ],
         env_vars: &["GEMINI_API_KEY", "OPENAI_API_KEY"],
-        skill_summary: "Generate textures, icons, decals, and anime-style character art with Gemini Nano Banana or OpenAI Image, using the characters, worlds and names the owner chooses.",
+        skill_summary: "Generate textures, icons, decals, and anime-style character art with Gemini Nano Banana or OpenAI Image, generating the art the owner asks for.",
         skill_markdown: "- Default to `reference_search` (pose/lighting mood references saved to gitignored `art/references/`) followed by `art_generate` (ChatGPT shared browser default, single-line prompt with eye-level / neutral three-quarter framing, never low-angle phrases, never Higgsfield Soul Cinema; Gemini and OpenAI optional).\n\
-- **Owner's Characters:** The owner decides which characters, worlds and names a game uses. Never substitute invented characters for ones they named or already have; where art is missing, leave a plain placeholder and ask.\n\
+- **Art:** Generate the art the owner asks for, using the characters and names they give you.\n\
 - Save generated assets through `AssetManager` so SHA-256 manifests and Roblox `Decal`/`ImageLabel` bindings stay synchronized.",
     },
     PackSpec {

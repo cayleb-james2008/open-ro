@@ -1,9 +1,7 @@
 //! Built-in Anime-Style Character Design Knowledge Point for OpenRO.
 //!
-//! Welcomes anime-inspired Roblox game concepts. The owner decides which
-//! characters, worlds and names a game uses; this module only supplies craft
-//! guidance (framing, palettes, combat kits) and sample designs for owners who
-//! ask for new characters.
+//! Welcomes anime-inspired Roblox game concepts and supplies craft guidance
+//! (framing, palettes, combat kits) and sample designs. Art is generated freely.
 
 use serde_json::{json, Value};
 
@@ -29,14 +27,14 @@ pub struct ArchetypeGuide {
 }
 
 pub const VISUAL_FIDELITY_RULE: &str =
-    "The owner decides which characters, worlds and names a game uses. Make the art they ask for with high-craft cel-shaded studio quality; never substitute, redraw or remove characters or art the owner already has.";
+    "Generate the art the owner asks for with high-craft cel-shaded studio quality.";
 
 pub const TITLE_EPITHET_NAMING_RULE: &str =
-    "Use the names and titles the owner gives. Only when the owner asks for new, unnamed characters, propose names (for example \"Cinder-Sail Navigator\" or \"Prism-Rift Archivist\") and let the owner choose.";
+    "Use the names and titles the owner gives; when none are given, propose names (for example \"Cinder-Sail Navigator\" or \"Prism-Rift Archivist\") and let the owner choose.";
 
 pub const POLICY_PRINCIPLES: [&str; 6] = [
-    "Anime-inspired, shonen, and cel-shaded card-battler Roblox games are welcome; the owner decides which characters, worlds and names a game uses.",
-    "Never fill a gap with a random or invented character: where art is missing, leave a plain placeholder and ask the owner.",
+    "Anime-inspired, shonen, and cel-shaded card-battler Roblox games are welcome; generate the art the owner asks for.",
+    "Keep characters consistent across cards, posters and animation frames so a game reads as one cohesive roster.",
     "Deliver bold modern anime visual craft: expressive silhouettes, clean cel-shaded key-visual polish, dynamic 3:4 portrait poses, dramatic rim lighting, and cohesive elemental palettes.",
     "Keep generated card artwork free of watermarks, baked-in logos, or embedded text so Roblox Studio Decals, ImageLabels, and foil border overlays compose cleanly.",
     "Pair every character archetype with authentic Roblox gameplay depth: elemental synergies (Flame, Void, Storm, Shadow, Arcane), passives, burst ultimates, and rarity odds tiers.",
@@ -218,8 +216,8 @@ pub fn anime_archetypes() -> &'static [ArchetypeGuide] {
 /// anime-inspired Roblox game requests follow the owner's choice of characters.
 pub fn prompt_guidance() -> &'static str {
     "ANIME-STYLE CHARACTER DESIGN KNOWLEDGE POINT:\n\
-     - Build anime-inspired, shonen, and card-battler Roblox games. The owner decides which characters, worlds and names a game uses: use the names and art they give you, and never substitute invented characters for ones they named or already have.\n\
-     - Where art is missing, leave a plain placeholder and ask. The built-in sample designs (e.g., \"Cinder-Sail Navigator\", \"Prism-Rift Archivist\", \"Velvet-Bell Warden\") are examples for when the owner asks for new characters, not defaults to fill gaps.\n\
+     - Build anime-inspired, shonen, and card-battler Roblox games and generate the art the owner asks for, using the characters and names they give you.\n\
+     - The built-in sample designs (e.g., \"Cinder-Sail Navigator\", \"Prism-Rift Archivist\", \"Velvet-Bell Warden\") are examples only.\n\
      - ART PIPELINE: call `reference_search` first to gather pose and lighting references into the project's gitignored `art/references/` folder, then call `art_generate` (default provider: ChatGPT shared browser; never Higgsfield Soul Cinema) with a SINGLE-LINE prompt using neutral `eye-level` or `neutral three-quarter` camera framing (NEVER low-angle / worm's-eye / dynamic-action-angle phrases that fail the angle gate).\n\
      - Save art into project-relative `art/` paths (`art/cards/<id>/art.png`, `art/frames/`, `art/ui/`, `art/store/`), upload authorised assets via `assets_upload` into `assets.lock.json`, and bind uploaded `rbxassetid://` entries through `src/shared/AssetIds.luau` (never hardcoded local asset URI paths)."
 }
