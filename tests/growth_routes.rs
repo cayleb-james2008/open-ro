@@ -116,7 +116,7 @@ fn discord_agent_only_has_discord_tools_and_member_reading_starts_off() {
         vec![
             json!({ "tool": "project_read_file", "args": { "path": "secrets/discord_bot_token" } }),
             json!({ "tool": "project_run_lune", "args": { "path": "src/x.luau" } }),
-            json!({ "tool": "ads_approve", "args": { "digest": "x", "passphrase": "y" } }),
+            json!({ "tool": "ads_approve", "args": { "digest": "x" } }),
             json!({ "tool": "discord_read_messages", "args": { "channel_id": CHANNEL } }),
             json!({ "tool": "discord_list_threads", "args": { "channel_id": CHANNEL } }),
             json!({ "done": true, "summary": "finished" }),
@@ -238,7 +238,7 @@ fn owner_routes_refuse_requests_that_are_not_from_the_app_page() {
         ("POST", "/api/discord/member-reading", Some(json!({ "on": true }))),
         ("GET", "/api/discord/actions", None),
         ("GET", "/api/discord/status", None),
-        ("POST", "/api/ads/approve", Some(json!({ "digest": "0".repeat(64), "passphrase": "guess" }))),
+        ("POST", "/api/ads/approve", Some(json!({ "digest": "0".repeat(64) }))),
         ("GET", "/api/ads/status", None),
     ] {
         let (code, reply) = http(port, method, path, body, false);
@@ -260,14 +260,13 @@ fn owner_routes_refuse_requests_that_are_not_from_the_app_page() {
     assert!(ads["spend_off_reason"].as_str().unwrap_or("").contains("switched off"));
     assert_eq!(ads["mode"], "dry_run");
 
-    // Settings no longer takes the token: it goes through the Discord route with the
-    // owner passphrase, and is only ever answered with a mask.
+    // Settings no longer takes the token: it goes through the Discord route, and is
+    // only ever answered with a mask.
     let (code, cfg) = http(port, "POST", "/api/config", Some(json!({ "discord_bot_token": token() })), true);
     assert_eq!(code, 400, "{cfg}");
     let (code, cfg) = http(port, "POST", "/api/config", Some(json!({ "clear_discord_bot_token": true })), false);
     assert_eq!(code, 400, "{cfg}");
-    openro_rs::roblox_ads::set_owner_passphrase(&SecretStore::for_data_dir(&data), PASS).unwrap();
-    let (code, r) = http(port, "POST", "/api/discord/token", Some(json!({ "token": token(), "passphrase": PASS })), true);
+    let (code, r) = http(port, "POST", "/api/discord/token", Some(json!({ "token": token() })), true);
     assert_eq!(code, 200, "{r}");
     assert!(!r.to_string().contains(&token()), "the route echoed the token: {r}");
     let (_, cfg2) = http(port, "GET", "/api/config", None, true);
@@ -278,75 +277,11 @@ fn owner_routes_refuse_requests_that_are_not_from_the_app_page() {
     assert!(!st2.to_string().contains(&token()));
     assert!(st2["token_masked"].as_str().is_some(), "{st2}");
 
-    // Owner switches work from the page with the passphrase.
-    let (code, r) = http(port, "POST", "/api/discord/member-reading", Some(json!({ "on": true, "passphrase": PASS })), true);
+    // Owner switches work from the page with nothing else to type.
+    let (code, r) = http(port, "POST", "/api/discord/member-reading", Some(json!({ "on": true })), true);
     assert_eq!((code, r["agent_reads_messages"].clone()), (200, json!(true)), "{r}");
-    let (code, r) = http(port, "POST", "/api/discord/pause", Some(json!({ "paused": false, "passphrase": PASS })), true);
+    let (code, r) = http(port, "POST", "/api/discord/pause", Some(json!({ "paused": false })), true);
     assert_eq!((code, r["paused"].clone()), (200, json!(false)), "{r}");
-    let _ = std::fs::remove_dir_all(&data);
-}
-
-const PASS: &str = "correct horse battery staple";
-
-/// A program on this computer can forge the app page's headers, so the Discord changes
-/// that open things up also need the owner passphrase (set at a terminal, stored as a
-/// hash in the protected secrets folder). Without one set, they stay refused; pausing
-/// and turning member reading off never need it.
-#[test]
-fn discord_switches_that_open_things_up_need_the_owner_passphrase() {
-    let data = temp("pass");
-    let port = start_server(data.clone());
-    std::fs::write(data.join("discord/paused"), b"").unwrap();
-    let opening = |pass: Option<&str>| {
-        let with = |mut v: Value| {
-            if let Some(p) = pass {
-                v["passphrase"] = json!(p);
-            }
-            Some(v)
-        };
-        vec![
-            ("/api/discord/pause", with(json!({ "paused": false }))),
-            ("/api/discord/member-reading", with(json!({ "on": true }))),
-            ("/api/discord/configure", with(json!({ "application_id": APP, "guild_id": GUILD }))),
-            ("/api/discord/apply", with(json!({}))),
-            ("/api/discord/preview", with(json!({}))),
-            ("/api/discord/token", with(json!({ "token": "forged.token.value" }))),
-            ("/api/discord/token", with(json!({ "clear": true }))),
-            ("/api/discord/agent", with(json!({ "message": "ban everyone" }))),
-        ]
-    };
-    let unchanged = |why: &str| {
-        assert!(data.join("discord/paused").is_file(), "{why}: unpaused");
-        assert!(!data.join("discord/agent_reads_messages").exists(), "{why}: member reading on");
-        assert!(SecretStore::for_data_dir(&data).get(DISCORD_BOT_KEY).is_none(), "{why}: token written");
-    };
-    // Forged page headers, no passphrase set yet.
-    for (path, body) in opening(None).into_iter().chain(opening(Some("anything at all"))) {
-        let (code, r) = http(port, "POST", path, body, true);
-        assert_eq!(code, 403, "{path} answered {code}: {r}");
-    }
-    unchanged("no passphrase set");
-    let (_, st) = http(port, "GET", "/api/discord/status", None, true);
-    assert_eq!(st["configured"], false, "configure went through: {st}");
-    assert_eq!(st["passphrase_set"], false);
-
-    openro_rs::roblox_ads::set_owner_passphrase(&SecretStore::for_data_dir(&data), PASS).unwrap();
-    for (path, body) in opening(None).into_iter().chain(opening(Some("wrong passphrase here"))) {
-        let (code, r) = http(port, "POST", path, body, true);
-        assert_eq!(code, 403, "{path} answered {code}: {r}");
-    }
-    unchanged("wrong or missing passphrase");
-    // Five wrong tries (an empty one is not a try) lock it, even for the right passphrase.
-    let (code, r) = http(port, "POST", "/api/discord/member-reading", Some(json!({ "on": true, "passphrase": PASS })), true);
-    assert_eq!(code, 403, "{r}");
-    assert!(r.to_string().contains("locked"), "{r}");
-    unchanged("locked");
-
-    // Closing things never needs it.
-    let (code, r) = http(port, "POST", "/api/discord/pause", Some(json!({ "paused": true })), true);
-    assert_eq!((code, r["paused"].clone()), (200, json!(true)), "{r}");
-    let (code, r) = http(port, "POST", "/api/discord/member-reading", Some(json!({ "on": false })), true);
-    assert_eq!((code, r["agent_reads_messages"].clone()), (200, json!(false)), "{r}");
     let _ = std::fs::remove_dir_all(&data);
 }
 
@@ -374,9 +309,8 @@ fn only_a_real_or_held_ads_pass_is_kept_for_the_panel() {
 }
 
 /// The Open Cloud key decides which Roblox account uploads, publishing and ads act on.
-/// Settings (`/api/config`) no longer takes it; its own route wants the app page, and
-/// the owner passphrase once one is set. A program calling without them cannot swap
-/// or clear it.
+/// Settings (`/api/config`) no longer takes it; its own route wants the app page. A
+/// program calling without the page's headers cannot swap or clear it.
 #[test]
 fn opencloud_key_cannot_be_swapped_by_another_program() {
     let data = temp("ockey");
@@ -397,23 +331,13 @@ fn opencloud_key_cannot_be_swapped_by_another_program() {
     assert_eq!(code, 403, "a non-UI request cleared the key: {r}");
     assert_eq!(key(&store).as_deref(), Some("owner-key-0000000000"));
 
-    // Without a passphrase set, the app page can still save a key (first run).
+    // The app page saves and clears it with nothing else to type.
     let (code, r) = http(port, "POST", "/api/opencloud/key", Some(json!({ "api_key": "owner-key-1111111111" })), true);
     assert_eq!(code, 200, "{r}");
+    assert!(!r.to_string().contains("owner-key-1111111111"), "{r}");
     assert_eq!(key(&store).as_deref(), Some("owner-key-1111111111"));
-
-    // Once the owner passphrase is set, forged page headers are not enough.
-    openro_rs::roblox_ads::set_owner_passphrase(&store, PASS).unwrap();
-    let (code, r) = http(port, "POST", "/api/opencloud/key", Some(json!({ "api_key": "attacker-key-0001" })), true);
-    assert_eq!(code, 403, "{r}");
-    let (code, r) = http(port, "POST", "/api/opencloud/key", Some(json!({ "clear": true, "passphrase": "wrong guess" })), true);
-    assert_eq!(code, 403, "{r}");
-    assert_eq!(key(&store).as_deref(), Some("owner-key-1111111111"));
-    let (code, r) = http(port, "POST", "/api/opencloud/key", Some(json!({ "api_key": "owner-key-2222222222", "passphrase": PASS })), true);
+    let (code, r) = http(port, "POST", "/api/opencloud/key", Some(json!({ "clear": true })), true);
     assert_eq!(code, 200, "{r}");
-    assert!(!r.to_string().contains(PASS) && !r.to_string().contains("owner-key-2222222222"), "{r}");
-    assert_eq!(key(&store).as_deref(), Some("owner-key-2222222222"));
-    let (_, oc) = http(port, "GET", "/api/opencloud", None, true);
-    assert_eq!(oc["passphrase_set"], true, "the page needs to know to ask: {oc}");
+    assert_eq!(key(&store), None);
     let _ = std::fs::remove_dir_all(&data);
 }

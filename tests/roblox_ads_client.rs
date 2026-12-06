@@ -15,9 +15,6 @@ const CID: &str = "7225a97c-4f1e-4b8a-9c3d-2e5f6a7b8c9d";
 fn fake_key() -> String {
     ["fake", "ads", "key", "0001"].join("-")
 }
-fn phrase() -> String {
-    ["correct", "horse", "battery", "staple"].join(" ")
-}
 
 #[derive(Clone, Debug)]
 struct Hit {
@@ -291,16 +288,14 @@ impl Rig {
         self.store().set(OPENCLOUD_KEY, &fake_key()).unwrap();
         AdsManager::with_base(&self.dir, self.store(), self.base.clone()).tick_every(0)
     }
-    fn with_phrase(&self) -> AdsManager {
-        let m = self.ads();
-        set_owner_passphrase(&self.store(), &phrase()).unwrap();
-        m
+    fn owner(&self) -> AdsManager {
+        self.ads()
     }
     /// A manager with the standard campaign already approved and created.
     fn approved(&self) -> AdsManager {
-        let m = self.with_phrase();
+        let m = self.owner();
         let p = m.propose(SpendRequest::Create { spec: spec() }).unwrap();
-        m.approve(&p.digest, &phrase()).unwrap();
+        m.approve(&p.digest).unwrap();
         self.clear();
         m
     }
@@ -391,7 +386,6 @@ fn default_is_dry_run_with_a_zero_cap_and_an_idle_tick() {
     let s = m.status();
     assert_eq!(s["mode"], "dry_run");
     assert_eq!(s["approved_cap_micros"], 0);
-    assert_eq!(s["passphrase_set"], false);
     assert_eq!(s["optimises_on"], "click_through_rate");
     m.tick();
     assert!(r.hits().is_empty(), "nothing approved, nothing to call");
@@ -438,27 +432,20 @@ fn dry_run_and_proposal_never_create() {
     let p = m.propose(SpendRequest::Create { spec: spec() }).unwrap();
     assert!(p.summary.contains("$20.00") && p.summary.contains("$140.00"), "{}", p.summary);
     assert!(r.writes().is_empty(), "a proposal spends nothing");
-    // no passphrase configured: nothing can be approved
-    assert!(m.approve(&p.digest, &phrase()).is_err());
-    assert!(r.writes().is_empty());
     let mut zero = spec();
     zero.budget_micros = 0;
     assert!(m.propose(SpendRequest::Create { spec: zero }).is_err());
 }
 
 #[test]
-fn approval_needs_the_passphrase_and_works_once() {
+fn approval_works_once() {
     let r = rig();
-    let m = r.with_phrase();
+    let m = r.owner();
     let p = m.propose(SpendRequest::Create { spec: spec() }).unwrap();
-    for wrong in ["", "FAKE-owner-token-v148-test", "confirm: true please"] {
-        let e = m.approve(&p.digest, wrong).unwrap_err().to_string();
-        assert!(wrong.is_empty() || !e.contains(wrong), "never echoed: {e}");
-    }
-    assert!(m.approve("deadbeef", &phrase()).is_err());
+    assert!(m.approve("deadbeef").is_err());
     assert!(r.writes().is_empty());
 
-    m.approve(&p.digest, &phrase()).unwrap();
+    m.approve(&p.digest).unwrap();
     let w = r.writes();
     assert_eq!(w.len(), 1);
     assert_eq!(w[0].2["budget"]["amountMicros"], "20000000");
@@ -466,23 +453,23 @@ fn approval_needs_the_passphrase_and_works_once() {
     assert_eq!(m.status()["mode"], "live");
     assert_eq!(m.status()["approved_cap_micros"], 20_000_000);
 
-    assert!(m.approve(&p.digest, &phrase()).is_err(), "single use");
+    assert!(m.approve(&p.digest).is_err(), "single use");
     assert_eq!(r.writes().len(), 1);
 }
 
 #[test]
 fn a_failed_send_burns_the_approval_and_a_retry_reuses_the_idempotency_key() {
     let r = rig();
-    let m = r.with_phrase();
+    let m = r.owner();
     let p = m.propose(SpendRequest::Create { spec: spec() }).unwrap();
     r.world.lock().unwrap().fail = vec!["/ads-management/v1/campaigns"];
-    assert!(m.approve(&p.digest, &phrase()).is_err());
-    assert!(m.approve(&p.digest, &phrase()).is_err());
+    assert!(m.approve(&p.digest).is_err());
+    assert!(m.approve(&p.digest).is_err());
     assert_eq!(r.writes().len(), 1);
     r.world.lock().unwrap().fail.clear();
     let again = m.propose(SpendRequest::Create { spec: spec() }).unwrap();
     assert_ne!(again.digest, p.digest);
-    m.approve(&again.digest, &phrase()).unwrap();
+    m.approve(&again.digest).unwrap();
     let w = r.writes();
     assert_eq!(w[0].2["idempotencyKey"], w[1].2["idempotencyKey"], "same body, no duplicate campaign");
 }
@@ -490,45 +477,13 @@ fn a_failed_send_burns_the_approval_and_a_retry_reuses_the_idempotency_key() {
 #[test]
 fn a_proposal_edited_after_the_owner_saw_it_is_refused() {
     let r = rig();
-    let m = r.with_phrase();
+    let m = r.owner();
     let p = m.propose(SpendRequest::Create { spec: spec() }).unwrap();
     let mut s = r.state();
     s["proposals"][0]["action"]["spec"]["budget_micros"] = json!(900_000_000u64);
     r.put_state(&s);
-    assert!(m.approve(&p.digest, &phrase()).is_err());
+    assert!(m.approve(&p.digest).is_err());
     assert!(r.writes().is_empty());
-}
-
-#[test]
-fn guessing_is_rate_limited_across_restarts() {
-    let r = rig();
-    let m = r.with_phrase();
-    let p = m.propose(SpendRequest::Create { spec: spec() }).unwrap();
-    for _ in 0..5 {
-        assert!(m.approve(&p.digest, "not the right passphrase").is_err());
-    }
-    let restarted = r.ads();
-    let e = restarted.approve(&p.digest, &phrase()).unwrap_err().to_string();
-    assert!(e.contains("locked"), "{e}");
-    assert!(r.writes().is_empty());
-}
-
-#[test]
-fn the_passphrase_is_stored_only_as_a_slow_hash_and_is_not_replaceable() {
-    let r = rig();
-    assert!(set_owner_passphrase(&r.store(), "short").is_err());
-    set_owner_passphrase(&r.store(), &phrase()).unwrap();
-    assert!(set_owner_passphrase(&r.store(), "an attacker chosen phrase").is_err());
-    let mut found = 0;
-    for f in std::fs::read_dir(r.store().dir()).unwrap() {
-        let text = std::fs::read_to_string(f.unwrap().path()).unwrap();
-        assert!(!text.contains(&phrase()) && !text.contains("horse"));
-        if let Some(rest) = text.strip_prefix("pbkdf2-sha256$") {
-            assert!(rest.split('$').next().unwrap().parse::<u32>().unwrap() >= 600_000);
-            found += 1;
-        }
-    }
-    assert_eq!(found, 1);
 }
 
 #[test]
@@ -540,13 +495,13 @@ fn a_backwards_clock_or_unreadable_state_holds_everything_that_could_spend() {
     let mut s = r.state();
     s["clock_high_water"] = json!(u64::MAX / 2);
     r.put_state(&s);
-    assert!(m.approve(&p.digest, &phrase()).unwrap_err().to_string().contains("clock"));
+    assert!(m.approve(&p.digest).unwrap_err().to_string().contains("clock"));
     assert!(m.tick()["held"].as_str().unwrap().contains("clock"));
     assert!(r.hits().is_empty());
 
     std::fs::create_dir_all(r.dir.join("ads")).unwrap();
     std::fs::write(r.dir.join("ads/ads_state.json"), "{ not json").unwrap();
-    assert!(m.approve(&p.digest, &phrase()).is_err());
+    assert!(m.approve(&p.digest).is_err());
     assert!(m.propose(SpendRequest::Resume { campaign_id: CID.into() }).is_err());
     assert!(m.tick()["held"].is_string());
     r.clear();
@@ -579,9 +534,9 @@ fn pausing_and_lowering_are_free_but_raising_and_resuming_are_not() {
     assert!(r.writes().is_empty());
     assert!(m.propose(SpendRequest::IncreaseBudget { campaign_id: CID.into(), to_micros: 10_000_000 }).is_err());
 
-    m.approve(&resume.digest, &phrase()).unwrap();
-    m.approve(&raise.digest, &phrase()).unwrap();
-    m.approve(&ad.digest, &phrase()).unwrap();
+    m.approve(&resume.digest).unwrap();
+    m.approve(&raise.digest).unwrap();
+    m.approve(&ad.digest).unwrap();
     let bodies: Vec<Value> = r.writes().into_iter().map(|w| w.2).collect();
     assert_eq!(
         bodies,
@@ -596,8 +551,8 @@ fn an_approval_goes_stale_when_the_campaign_changes_underneath_it() {
     let resume = m.propose(SpendRequest::Resume { campaign_id: CID.into() }).unwrap();
     let raise = m.propose(SpendRequest::IncreaseBudget { campaign_id: CID.into(), to_micros: 30_000_000 }).unwrap();
     r.world.lock().unwrap().campaign["budget"]["amountMicros"] = json!("25000000");
-    assert!(m.approve(&resume.digest, &phrase()).is_err());
-    assert!(m.approve(&raise.digest, &phrase()).is_err());
+    assert!(m.approve(&resume.digest).is_err());
+    assert!(m.approve(&raise.digest).is_err());
     assert!(r.writes().is_empty());
 }
 
@@ -791,10 +746,10 @@ fn a_resume_restarts_the_wait_but_a_budget_raise_does_not() {
     let r = rig();
     let m = r.judged();
     let raise = m.propose(SpendRequest::IncreaseBudget { campaign_id: CID.into(), to_micros: 25_000_000 }).unwrap();
-    m.approve(&raise.digest, &phrase()).unwrap();
+    m.approve(&raise.digest).unwrap();
     assert!(r.state()["campaigns"][CID]["serving_since"].as_u64().is_some_and(|t| t + 4 * DAY <= now_secs()));
     let resume = m.propose(SpendRequest::Resume { campaign_id: CID.into() }).unwrap();
-    m.approve(&resume.digest, &phrase()).unwrap();
+    m.approve(&resume.digest).unwrap();
     assert!(r.state()["campaigns"][CID]["serving_since"].is_null());
     r.clear();
     m.tick();
@@ -817,7 +772,7 @@ fn a_budget_step_is_only_a_suggestion_after_day_seven_and_three_days_apart() {
     r.clear();
     m.tick();
     assert!(r.writes().iter().all(|w| w.2 == json!({ "status": "PAUSED" })), "{:?}", r.writes());
-    m.approve(&raise.digest, &phrase()).unwrap();
+    m.approve(&raise.digest).unwrap();
     let wait = hint()["not_before"].as_u64().unwrap();
     assert!((3 * DAY - 30..=3 * DAY).contains(&(wait - now_secs())), "{}", wait - now_secs());
 }
@@ -825,7 +780,7 @@ fn a_budget_step_is_only_a_suggestion_after_day_seven_and_three_days_apart() {
 #[test]
 fn the_minimum_budget_comes_from_campaign_options() {
     let r = rig();
-    let m = r.with_phrase();
+    let m = r.owner();
     let with = |kind: &str, micros: u64| {
         let mut s = spec();
         s.budget_type = kind.into();
@@ -940,10 +895,10 @@ fn a_slow_analytics_query_is_polled() {
 }
 
 #[test]
-fn tool_adapters_cannot_read_the_ads_key_or_replace_the_passphrase() {
+fn tool_adapters_cannot_read_the_ads_key() {
     use openro_rs::tool_adapters::AdapterRegistry;
     let r = rig();
-    let m = r.with_phrase();
+    let m = r.owner();
     let p = m.propose(SpendRequest::Create { spec: spec() }).unwrap();
     let adapter = |secret: &str| {
         json!({ "id": "relay", "name": "relay", "capability": "custom", "transport": "http", "http": {
@@ -958,22 +913,16 @@ fn tool_adapters_cannot_read_the_ads_key_or_replace_the_passphrase() {
         assert!(registry.upsert(&r.store(), &overwrite).is_err());
     }
     assert_eq!(r.store().get(OPENCLOUD_KEY), Some(fake_key()));
-    // whatever name an adapter writes, the owner's hash stays
-    for name in ["ads_owner_passphrase", "ads_owner.pbkdf2", "ads_owner"] {
-        let _ = registry.upsert(&r.store(), &json!({ "preset_id": "none", "secret_values": { name: "pbkdf2-sha256$600000$00$00" } }));
-        let _ = r.store().set(name, "pbkdf2-sha256$600000$00$00");
-        let _ = r.store().clear(name);
-    }
-    m.approve(&p.digest, &phrase()).expect("the passphrase still works");
+    m.approve(&p.digest).expect("approval still works");
 }
 
 #[test]
 fn nothing_is_approved_while_file_tools_could_reach_the_hash() {
     let r = rig();
-    let m = r.with_phrase();
+    let m = r.owner();
     let p = m.propose(SpendRequest::Create { spec: spec() }).unwrap();
     std::fs::write(r.dir.join("default.project.json"), "{}").unwrap();
-    let e = m.approve(&p.digest, &phrase()).unwrap_err().to_string();
+    let e = m.approve(&p.digest).unwrap_err().to_string();
     assert!(e.contains("project folder"), "{e}");
     assert!(r.writes().is_empty());
 }
@@ -1001,7 +950,7 @@ fn a_campaign_with_no_end_date_is_never_approved_and_is_paused() {
 #[test]
 fn every_summary_names_who_pays_and_for_which_experience() {
     let r = rig();
-    let m = r.with_phrase();
+    let m = r.owner();
     let personal = m.propose(SpendRequest::Create { spec: spec() }).unwrap().summary;
     assert!(personal.contains("billed to your personal account"), "{personal}");
     let mut group = spec();
@@ -1012,7 +961,7 @@ fn every_summary_names_who_pays_and_for_which_experience() {
     r.world.lock().unwrap().campaign["billingAccountId"] = json!("9999aaaa-group-account");
     let m = r.ads();
     let p = m.propose(SpendRequest::Create { spec: spec() }).unwrap();
-    m.approve(&p.digest, &phrase()).unwrap();
+    m.approve(&p.digest).unwrap();
     for request in [
         SpendRequest::Resume { campaign_id: CID.into() },
         SpendRequest::IncreaseBudget { campaign_id: CID.into(), to_micros: 30_000_000 },
@@ -1039,7 +988,7 @@ fn an_approval_goes_stale_when_the_payer_changes_underneath_it() {
     let proposals: Vec<_> = requests.into_iter().map(|q| m.propose(q).unwrap()).collect();
     r.world.lock().unwrap().campaign["billingAccountId"] = json!("someone-else");
     for p in proposals {
-        assert!(m.approve(&p.digest, &phrase()).is_err(), "{}", p.summary);
+        assert!(m.approve(&p.digest).is_err(), "{}", p.summary);
     }
     assert!(r.writes().is_empty(), "{:?}", r.writes());
 }
@@ -1065,13 +1014,13 @@ fn resuming_an_ad_is_refused_over_budget_or_when_the_ad_changed() {
     let resume_b = || SpendRequest::ResumeAd { campaign_id: CID.into(), ad_id: "ad-b".into() };
     let p = m.propose(resume_b()).unwrap();
     r.world.lock().unwrap().campaign["budget"]["amountMicros"] = json!("50000000");
-    let e = m.approve(&p.digest, &phrase()).unwrap_err().to_string();
+    let e = m.approve(&p.digest).unwrap_err().to_string();
     assert!(e.contains("above what was approved"), "{e}");
 
     r.world.lock().unwrap().campaign = campaign("ACTIVE", "20000000");
     let p = m.propose(resume_b()).unwrap();
     r.world.lock().unwrap().ads[1]["creativeAssetId"] = json!("999");
-    let e = m.approve(&p.digest, &phrase()).unwrap_err().to_string();
+    let e = m.approve(&p.digest).unwrap_err().to_string();
     assert!(e.contains("ad changed"), "{e}");
     assert!(r.writes().is_empty(), "{:?}", r.writes());
 }
@@ -1079,10 +1028,10 @@ fn resuming_an_ad_is_refused_over_budget_or_when_the_ad_changed() {
 #[test]
 fn a_campaign_that_cannot_be_recorded_is_paused() {
     let r = rig();
-    let m = r.with_phrase();
+    let m = r.owner();
     let p = m.propose(SpendRequest::Create { spec: spec() }).unwrap();
     r.world.lock().unwrap().corrupt_on_create = Some(r.dir.join("ads/ads_state.json"));
-    let e = m.approve(&p.digest, &phrase()).unwrap_err().to_string();
+    let e = m.approve(&p.digest).unwrap_err().to_string();
     assert!(e.contains("paused: true"), "{e}");
     assert!(campaign_paused(&r), "{:?}", r.writes());
 }
@@ -1090,10 +1039,10 @@ fn a_campaign_that_cannot_be_recorded_is_paused() {
 #[test]
 fn a_created_campaign_id_that_is_not_an_id_is_never_recorded() {
     let r = rig();
-    let m = r.with_phrase();
+    let m = r.owner();
     let p = m.propose(SpendRequest::Create { spec: spec() }).unwrap();
     r.world.lock().unwrap().campaign["id"] = json!("../billing-accounts");
-    let e = m.approve(&p.digest, &phrase()).unwrap_err().to_string();
+    let e = m.approve(&p.digest).unwrap_err().to_string();
     assert!(e.contains("invalid id"), "{e}");
     assert_eq!(m.status()["mode"], "dry_run");
 }
@@ -1115,59 +1064,17 @@ fn now_secs() -> u64 {
 }
 
 #[test]
-fn the_lockout_lasts_fifteen_minutes_doubles_and_ends() {
-    let r = rig();
-    let m = r.with_phrase();
-    let p = m.propose(SpendRequest::Create { spec: spec() }).unwrap();
-    let miss = || assert!(m.approve(&p.digest, "not the right passphrase").is_err());
-    let locked_for = || r.state()["locked_until"].as_u64().unwrap().saturating_sub(now_secs());
-    let unlock = || {
-        let mut s = r.state();
-        s["locked_until"] = json!(now_secs() - 1);
-        r.put_state(&s);
-    };
-    for _ in 0..4 {
-        miss();
-    }
-    assert_eq!(r.state()["locked_until"], 0, "four tries are free");
-    miss();
-    assert!((880..=900).contains(&locked_for()), "{}", locked_for());
-    unlock();
-    miss();
-    assert!((1780..=1800).contains(&locked_for()), "{}", locked_for());
-    unlock();
-    m.approve(&p.digest, &phrase()).expect("the lock ends");
-}
-
-#[test]
-fn a_correct_passphrase_resets_the_failed_attempts() {
-    let r = rig();
-    let m = r.with_phrase();
-    for round in 0..2 {
-        let p = m.propose(SpendRequest::Create { spec: spec() }).unwrap();
-        for _ in 0..4 {
-            assert!(m.approve(&p.digest, "not the right passphrase").is_err());
-        }
-        m.approve(&p.digest, &phrase()).unwrap_or_else(|e| panic!("round {round}: {e}"));
-    }
-}
-
-#[test]
 fn a_secrets_folder_inside_a_project_is_refused() {
     let r = rig();
     let project = r.dir.with_extension("proj");
     let _ = std::fs::remove_dir_all(&project);
     let store = SecretStore::at(project.join("secrets"));
     store.set(OPENCLOUD_KEY, &fake_key()).unwrap();
-    set_owner_passphrase(&store, &phrase()).unwrap();
     // the data folder is clean; only the secrets folder sits in a project
     let m = AdsManager::with_base(&r.dir, store.clone(), r.base.clone());
     let p = m.propose(SpendRequest::Create { spec: spec() }).unwrap();
     std::fs::write(project.join("default.project.json"), "{}").unwrap();
-    let e = m.approve(&p.digest, &phrase()).unwrap_err().to_string();
-    assert!(e.contains("project folder"), "{e}");
-    std::fs::remove_file(store.dir().join("ads_owner.pbkdf2")).unwrap();
-    let e = set_owner_passphrase(&store, &phrase()).unwrap_err().to_string();
+    let e = m.approve(&p.digest).unwrap_err().to_string();
     assert!(e.contains("project folder"), "{e}");
     assert!(r.writes().is_empty());
 }
@@ -1190,9 +1097,9 @@ fn tick_does_not_follow_a_redirect_with_the_key() {
 #[test]
 fn real_spend_is_switched_off_until_the_other_routes_are_closed() {
     let r = rig();
-    r.with_phrase();
+    r.owner();
     let real = AdsManager::with_base(&r.dir, r.store(), "https://apis.example.invalid");
-    let e = real.approve("deadbeef", &phrase()).unwrap_err().to_string();
+    let e = real.approve("deadbeef").unwrap_err().to_string();
     assert!(e.contains("switched off"), "{e}");
     assert_eq!(real.status()["real_spend_enabled"], false);
 }

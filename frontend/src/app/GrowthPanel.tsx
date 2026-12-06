@@ -21,7 +21,6 @@ type DiscordStatus = {
   upkeep_problems?: string[];
   upkeep_every_secs?: number;
   token_masked?: string | null;
-  passphrase_set?: boolean;
 };
 type ActionEntry = { ts: number; kind: string; phase: string; method?: string; path?: string; note?: string; error?: string | null };
 type AgentReply = { summary?: string; steps?: { tool: string; ok: boolean; result?: string | null }[] };
@@ -39,10 +38,7 @@ type AdsStatus = {
   mode?: string;
   real_spend_switch?: boolean;
   spend_off_reason?: string;
-  passphrase_set?: boolean;
   has_opencloud_key?: boolean;
-  local_programs_on?: boolean;
-  locked_until?: number;
   proposals?: Proposal[];
   campaigns?: Record<string, ApprovedCampaign>;
   optimises_on?: string;
@@ -123,7 +119,6 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
   const [st, setSt] = useState<DiscordStatus | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [token, setToken] = useState("");
-  const [pass, setPass] = useState("");
   const [appId, setAppId] = useState("");
   const [guildId, setGuildId] = useState("");
   const [steps, setSteps] = useState<Step[] | null>(null);
@@ -167,27 +162,16 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
     return r;
   };
 
-  // Changes that open Discord up need the owner passphrase; the server checks it.
-  const withPass = <T extends object>(body: T) => ({ ...body, passphrase: pass });
-  const needPass = () => {
-    if (pass.trim()) return false;
-    const m = "Type the owner passphrase first.";
-    setErr(m);
-    announce(m);
-    document.getElementById("growth-pass")?.focus();
-    return true;
-  };
   const saveToken = (e: FormEvent) => {
     e.preventDefault();
-    if (!token.trim() || needPass()) return;
-    void run("token", () => call("/api/discord/token", withPass({ token: token.trim() })), "Bot token saved.").then((r) => {
+    if (!token.trim()) return;
+    void run("token", () => call("/api/discord/token", { token: token.trim() }), "Bot token saved.").then((r) => {
       if (r.ok) setToken("");
     });
   };
   const saveServer = (e: FormEvent) => {
     e.preventDefault();
-    if (needPass()) return;
-    void run("server", () => call("/api/discord/configure", withPass({ application_id: appId.trim(), guild_id: guildId.trim() })), "Server saved.");
+    void run("server", () => call("/api/discord/configure", { application_id: appId.trim(), guild_id: guildId.trim() }), "Server saved.");
   };
 
   if (!st) {
@@ -218,16 +202,6 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
           {(st.owner_steps ?? []).map((s) => <li key={s}>{s}</li>)}
         </ol>
       ) : null}
-
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor="growth-pass" className="text-sm font-medium text-ink">Owner passphrase</label>
-        <p id="growth-pass-hint" className="text-xs text-ink-2">
-          {st.passphrase_set
-            ? "Needed to save the token or server, see or apply setup, resume changes, turn member reading on or ask the helper. Pausing never needs it."
-            : "Not set yet. Set it once from a terminal with openro-rs --set-ads-passphrase. Until then, Discord can be paused but not connected or resumed."}
-        </p>
-        <Input id="growth-pass" type="password" autoComplete="off" spellCheck={false} aria-describedby="growth-pass-hint" value={pass} onChange={(e) => setPass(e.target.value)} className="max-md:h-11 sm:max-w-sm" />
-      </div>
 
       <form onSubmit={saveToken} className="flex flex-col gap-1.5" aria-labelledby="growth-token-label">
         <label id="growth-token-label" htmlFor="growth-token" className="text-sm font-medium text-ink">Bot token</label>
@@ -261,20 +235,14 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
           hint="While paused, OpenRO and its helper change nothing on Discord. Reading still works."
           checked={Boolean(st.paused)}
           disabled={busy !== null}
-          onChange={(on) => {
-            if (!on && needPass()) return;
-            void run("pause", () => call("/api/discord/pause", on ? { paused: true } : withPass({ paused: false })), on ? "Discord changes paused." : "Discord changes resumed.");
-          }}
+          onChange={(on) => void run("pause", () => call("/api/discord/pause", { paused: on }), on ? "Discord changes paused." : "Discord changes resumed.")}
         />
         <Toggle
           label="Let the AI helper read member messages"
           hint="Off by default. Turning it on sends members' messages to your AI model provider. Discord's developer terms neither allow nor ban this outright. As we read them (not legal advice), it is only OK if the provider has agreed in writing to use the messages just for you, with no training or reuse of its own, and deletes them when you stop. A personal chat plan, a free tier that trains on inputs, or a coding CLI subscription usually does not give that promise. Your bot also needs a privacy policy that names the provider, and the Message Content intent turned on in the Developer Portal. Telling members in the server that an AI reads messages is recommended."
           checked={Boolean(st.agent_reads_messages)}
           disabled={busy !== null}
-          onChange={(on) => {
-            if (on && needPass()) return;
-            void run("reads", () => call("/api/discord/member-reading", on ? withPass({ on }) : { on }), on ? "Member reading on." : "Member reading off.");
-          }}
+          onChange={(on) => void run("reads", () => call("/api/discord/member-reading", { on }), on ? "Member reading on." : "Member reading off.")}
         />
       </div>
 
@@ -282,13 +250,13 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
         <h4 className="text-sm font-medium text-ink">Server setup</h4>
         <p className={sub}>Channels, roles and rules for the game's community. Applying only adds what is missing; it never deletes.</p>
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" disabled={!configured} loading={busy === "preview"} className="max-md:min-h-11" onClick={() => !needPass() && void run("preview", async () => {
-            const r = await call<{ steps: Step[] }>("/api/discord/preview", withPass({}), { timeoutMs: 60000 });
+          <Button variant="outline" size="sm" disabled={!configured} loading={busy === "preview"} className="max-md:min-h-11" onClick={() => void run("preview", async () => {
+            const r = await call<{ steps: Step[] }>("/api/discord/preview", {}, { timeoutMs: 60000 });
             if (r.ok) setSteps(r.steps ?? []);
             return r;
           })}>See changes</Button>
-          <Button size="sm" disabled={!configured || st.paused} loading={busy === "apply"} className="max-md:min-h-11" onClick={() => !needPass() && void run("apply", async () => {
-            const r = await call<{ steps: Step[] }>("/api/discord/apply", withPass({}), { timeoutMs: 120000 });
+          <Button size="sm" disabled={!configured || st.paused} loading={busy === "apply"} className="max-md:min-h-11" onClick={() => void run("apply", async () => {
+            const r = await call<{ steps: Step[] }>("/api/discord/apply", {}, { timeoutMs: 120000 });
             if (r.ok) setSteps(r.steps ?? []);
             return r;
           }, "Setup applied.")}>Apply setup</Button>
@@ -299,9 +267,9 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
 
       <form className="flex flex-col gap-2 border-t border-hairline pt-3" onSubmit={(e) => {
         e.preventDefault();
-        if (!ask.trim() || needPass()) return;
+        if (!ask.trim()) return;
         void run("ask", async () => {
-          const r = await call<AgentReply>("/api/discord/agent", withPass({ message: ask.trim() }), { timeoutMs: 180000 });
+          const r = await call<AgentReply>("/api/discord/agent", { message: ask.trim() }, { timeoutMs: 180000 });
           if (r.ok) setReply(r);
           return r;
         });
@@ -360,9 +328,6 @@ function AdsSection({ announce }: { announce: (m: string) => void }) {
   const [err, setErr] = useState<string | null>(null);
   const [campaigns, setCampaigns] = useState<Campaign[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [pass, setPass] = useState<Record<string, string>>({});
-  // Reading or pausing campaigns reaches the Roblox account, so it needs the owner passphrase.
-  const [ownerPass, setOwnerPass] = useState("");
 
   const load = useCallback(async () => {
     const s = await call<AdsStatus>("/api/ads/status");
@@ -389,19 +354,9 @@ function AdsSection({ announce }: { announce: (m: string) => void }) {
     return r;
   };
 
-  const needOwnerPass = () => {
-    if (ownerPass.trim()) return false;
-    const m = "Type the owner passphrase first.";
-    setErr(m);
-    announce(m);
-    document.getElementById("ads-pass")?.focus();
-    return true;
-  };
-
   const loadCampaigns = async () => {
-    if (needOwnerPass()) return;
     setBusy("campaigns");
-    const r = await call<{ campaigns: Campaign[] }>("/api/ads/campaigns", { passphrase: ownerPass }, { timeoutMs: 60000 });
+    const r = await call<{ campaigns: Campaign[] }>("/api/ads/campaigns", undefined, { timeoutMs: 60000 });
     setBusy(null);
     if (r.ok) {
       setCampaigns(r.campaigns ?? []);
@@ -423,7 +378,6 @@ function AdsSection({ announce }: { announce: (m: string) => void }) {
   }
   const proposals = st.proposals ?? [];
   const approved = Object.entries(st.campaigns ?? {});
-  const lockedNow = (st.locked_until ?? 0) * 1000 > Date.now();
   const lastActions = st.last_tick?.result?.actions ?? [];
   return (
     <section className={card} aria-labelledby="growth-ads">
@@ -441,9 +395,6 @@ function AdsSection({ announce }: { announce: (m: string) => void }) {
 
       <ul className="flex flex-col gap-1 text-sm text-ink-2">
         <li>{st.has_opencloud_key ? "Open Cloud key saved in Settings." : "No Open Cloud key yet. Add one in Settings to read campaigns."}</li>
-        <li>{st.passphrase_set ? "Owner passphrase is set." : "No owner passphrase yet. Set it once from a terminal: openro-rs --set-ads-passphrase"}</li>
-        {st.local_programs_on ? <li>Local programs are switched on (OPENRO_ALLOW_LOCAL_PROGRAMS=1), so approvals are refused.</li> : null}
-        {lockedNow ? <li>Approvals are locked after wrong passphrases until {new Date((st.locked_until ?? 0) * 1000).toLocaleString()}.</li> : null}
         <li>The optimiser only ever pauses. {st.last_tick ? `Last pass ${when(st.last_tick.at)}.` : "It has not run a pass yet."}{st.last_tick?.result?.held ? ` It was held: ${st.last_tick.result.held}` : ""}</li>
       </ul>
 
@@ -460,21 +411,11 @@ function AdsSection({ announce }: { announce: (m: string) => void }) {
       <div className="flex flex-col gap-2 border-t border-hairline pt-3">
         <h4 className="text-sm font-medium text-ink">Waiting for your approval</h4>
         {proposals.length === 0 ? <p className={sub}>Nothing is waiting. Spend proposals appear here for you to approve or ignore.</p> : proposals.map((p) => (
-          <form key={p.digest} className="flex flex-col gap-2 rounded-lg border border-hairline p-3" onSubmit={(e) => {
-            e.preventDefault();
-            const phrase = pass[p.digest] ?? "";
-            setPass((m) => ({ ...m, [p.digest]: "" }));
-            void act(`approve-${p.digest}`, "/api/ads/approve", { digest: p.digest, passphrase: phrase }, "Approved.");
-          }}>
+          <div key={p.digest} className="flex flex-col gap-2 rounded-lg border border-hairline p-3">
             <p className="text-sm text-ink">{p.summary}</p>
             <p className="flex flex-wrap gap-x-3 text-xs text-ink-3"><span className="font-mono">{p.digest.slice(0, 16)}</span><span>{when(p.created)}</span></p>
-            <label htmlFor={`pp-${p.digest}`} className="text-sm font-medium text-ink">Owner passphrase</label>
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <Input id={`pp-${p.digest}`} type="password" autoComplete="off" value={pass[p.digest] ?? ""} onChange={(e) => setPass((m) => ({ ...m, [p.digest]: e.target.value }))} className="max-md:h-11" />
-              <Button type="submit" disabled={!(pass[p.digest] ?? "")} loading={busy === `approve-${p.digest}`} className="max-md:min-h-11">Approve</Button>
-            </div>
-            <p className="text-xs text-ink-2">Type it here only, never into chat.</p>
-          </form>
+            <Button size="sm" loading={busy === `approve-${p.digest}`} className="w-fit max-md:min-h-11" onClick={() => void act(`approve-${p.digest}`, "/api/ads/approve", { digest: p.digest }, "Approved.")}>Approve</Button>
+          </div>
         ))}
       </div>
 
@@ -499,11 +440,6 @@ function AdsSection({ announce }: { announce: (m: string) => void }) {
             ))}
           </ul>
         ) : <p className={sub}>No campaign has been approved. Everything stays a dry run.</p>}
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="ads-pass" className="text-sm font-medium text-ink">Owner passphrase</label>
-          <p id="ads-pass-hint" className="text-xs text-ink-2">Needed to load or pause campaigns, because both reach your Roblox account.</p>
-          <Input id="ads-pass" type="password" autoComplete="off" spellCheck={false} aria-describedby="ads-pass-hint" value={ownerPass} onChange={(e) => setOwnerPass(e.target.value)} className="max-md:h-11 sm:max-w-sm" />
-        </div>
         <Button variant="outline" size="sm" disabled={!st.has_opencloud_key} loading={busy === "campaigns"} className="w-fit max-md:min-h-11" onClick={() => void loadCampaigns()}>
           <RefreshCw className="size-3.5" strokeWidth={1.5} aria-hidden />Load campaigns from Roblox
         </Button>
@@ -514,10 +450,7 @@ function AdsSection({ announce }: { announce: (m: string) => void }) {
                 <span className="text-ink">{c.name}</span>
                 <Pill>{c.status ?? "unknown"}</Pill>
                 {c.id && c.status !== "PAUSED" ? (
-                  <Button variant="outline" size="xs" loading={busy === `pause-${c.id}`} className="max-md:min-h-11" onClick={() => {
-                    if (needOwnerPass()) return;
-                    void act(`pause-${c.id}`, "/api/ads/pause", { campaign_id: c.id, passphrase: ownerPass }, "Campaign paused.").then(() => loadCampaigns());
-                  }}>
+                  <Button variant="outline" size="xs" loading={busy === `pause-${c.id}`} className="max-md:min-h-11" onClick={() => void act(`pause-${c.id}`, "/api/ads/pause", { campaign_id: c.id }, "Campaign paused.").then(() => loadCampaigns())}>
                     <PauseCircle className="size-3.5" strokeWidth={1.5} aria-hidden />Pause
                   </Button>
                 ) : null}
@@ -534,7 +467,7 @@ export function GrowthPanel() {
   const [live, setLive] = useState("");
   return (
     <div className="flex flex-col gap-3">
-      <p className={sub}>Your game's Discord server and Roblox Ads. Owner controls. The in-app agent has no tools for this panel, and the Discord changes that open things up also need your owner passphrase.</p>
+      <p className={sub}>Your game's Discord server and Roblox Ads. Owner controls.</p>
       <DiscordSection announce={setLive} />
       <AdsSection announce={setLive} />
       <p className="sr-only" role="status" aria-live="polite">{live}</p>

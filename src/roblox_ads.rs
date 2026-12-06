@@ -10,9 +10,9 @@
 //! # Owner rules
 //! * Nothing is approved by default: dry run, cap zero, `tick` makes no calls.
 //! * Creating a campaign, resuming a campaign or ad, and raising a budget happen
-//!   only inside [`AdsManager::approve`], which needs the owner passphrase and the
-//!   digest of one pending proposal. The proposal is consumed before the request
-//!   is sent, so a failed send needs a new approval.
+//!   only inside [`AdsManager::approve`]: the owner's click on one pending proposal
+//!   in the app's own page. No agent tool reaches it. The proposal is consumed
+//!   before the request is sent, so a failed send needs a new approval.
 //! * Pausing and lowering a budget need no approval.
 //! * A campaign with no end date (`durationInDays` 0) is never approved, and an
 //!   approved one that becomes open-ended is paused.
@@ -43,60 +43,23 @@
 //! Nothing raises a budget: [`AdsManager::status`] only suggests when a raise of up to
 //! 25% could be considered (after day 7, 3 days apart), and a raise needs approval.
 //!
-//! # Threat model
-//! The adversary is the in-app agent. It can run Luau in Studio whose
-//! `HttpService` may reach this server on 127.0.0.1 (so it can send any HTTP
-//! request the UI can, including `confirm: true` bodies), and it has project file
-//! tools and agent-chosen strings (names, ids, paths).
-//!
-//! **It is not established that those routes cannot approve spend, so real spend is
-//! switched off** (`REAL_SPEND_ENABLED`): [`AdsManager::approve`] works only against
-//! a loopback test server. Reads, uploads, proposals and pausing work.
-//!
-//! Enforced today:
-//! * Approval needs a passphrase that this module never stores, returns or logs.
-//!   Only a salted PBKDF2-SHA256 hash (600k rounds) is kept. No flag, token, config
-//!   value or state file authorizes.
-//! * `SecretStore` names cannot reach the hash file, and tool adapters are refused
-//!   the Open Cloud key. HTTP adapters cannot write or upload the secrets folder,
-//!   the data folder's top-level files or its `bin/`.
-//! * CLI adapters run only when the server process was started with
-//!   `OPENRO_ALLOW_LOCAL_PROGRAMS=1`; so, in the app, does an MCP bridge command
-//!   other than the owner's environment or this machine's Studio bridge. Approval is
-//!   refused while that switch is on. It cannot undo what a program left behind in
-//!   an earlier run with the switch on.
-//! * Approval is refused while the data or secrets folder is inside a project,
-//!   where project file tools could rewrite the hash.
-//! * Guessing: five wrong tries, then a lockout that doubles, kept on disk.
-//! * First-time setting is not an HTTP action: it is read from a terminal
-//!   (`openro-rs --set-ads-passphrase`) and cannot be replaced afterwards without
-//!   deleting the secret file by hand. Never route [`set_owner_passphrase`].
-//! * Proposals are not secret and anyone may create one. The digest covers the
-//!   whole action plus a nonce, and `summary` is generated here, naming the budget,
-//!   the experience and the billed account. The passphrase must be typed into a
-//!   password field of the app, never into chat.
-//! * Ids are checked before they enter a URL; redirects are not followed.
-//! * It can lock approvals out by guessing (denial only; pausing still works).
-//!
-//! **Still open, and why spend is off:** `POST /api/projects/{id}/run-lune` and the
-//! agent's `project_run_lune` tool run a project script with `lune run`,
-//! unsandboxed. Such code can read the Open Cloud key and call Roblox directly, or
-//! rewrite the hash and state files. Gate or sandbox both, and audit the other server
-//! routes for process launches and file writes (`/api/settings` can still replace or
-//! clear the key), before turning spend on. Nothing here stops an agent with desktop
-//! control from using a passphrase it has seen typed.
+//! # Who can approve
+//! The approve route answers only a same-origin request from the app's own page
+//! (`owner_ui` in `growth.rs`). Another program on this computer can forge those
+//! headers; that is an accepted owner decision. The agent has no approve tool,
+//! project scripts run in an offline sandbox, and the ads state folder is protected
+//! from agent file tools and sandboxed code. Approval is refused while the data
+//! folder is inside a project, where project file tools could rewrite the state.
+//! Ids are checked before they enter a URL; redirects are not followed.
 //!
 //! Creative variants in the planning half hold asset-forge **keys** only; no image
 //! data is embedded there.
 
 use crate::opencloud::{self, sha256_hex, Client, Ctx};
 use crate::secrets::SecretStore;
-use ring::pbkdf2;
-use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -369,13 +332,6 @@ const STATE_FILE: &str = "ads_state.json";
 /// Discord folders (`secrets::protect_data_dir`), so guarded programs and OpenRO's own
 /// writers cannot reset the guessing counter or plant campaign ids.
 pub const ADS_DIR: &str = "ads";
-/// In the secrets folder, but with a dot: `SecretStore` (and so Settings and tool
-/// adapters, which write secrets by name) cannot read, replace or clear it.
-const PASSPHRASE_FILE: &str = "ads_owner.pbkdf2";
-const PBKDF2_ROUNDS: u32 = 600_000;
-const MIN_PASSPHRASE_CHARS: usize = 12;
-const FREE_ATTEMPTS: u32 = 5;
-const LOCK_SECS: u64 = 15 * 60;
 const PROPOSAL_TTL_SECS: u64 = 60 * 60;
 const MAX_PROPOSALS: usize = 20;
 const CLOCK_SLACK_SECS: u64 = 5 * 60;
@@ -397,7 +353,7 @@ const RAISE_AFTER_SECS: u64 = 7 * DAY_SECS;
 const RAISE_GAP_SECS: u64 = 3 * DAY_SECS;
 const RAISE_STEP_PERCENT: u64 = 25;
 
-/// Serialises every read-modify-write of the state file, and passphrase checks.
+/// Serialises every read-modify-write of the state file.
 static STATE_LOCK: Mutex<()> = Mutex::new(());
 
 fn lock() -> MutexGuard<'static, ()> {
@@ -694,8 +650,6 @@ type Campaigns = BTreeMap<String, Approved>;
 struct State {
     proposals: Vec<Pending>,
     campaigns: BTreeMap<String, Approved>,
-    failed_attempts: u32,
-    locked_until: u64,
     clock_high_water: u64,
     last_tick: u64,
 }
@@ -731,48 +685,6 @@ pub struct AdStats {
     pub suspect: bool,
 }
 
-// ---------------------------------------------------------------- passphrase
-
-/// Store the owner passphrase as a salted slow hash. Works only while none is set.
-/// For the terminal command and tests: **never expose this over HTTP or to the agent**.
-pub fn set_owner_passphrase(store: &SecretStore, passphrase: &str) -> Result<(), AdsError> {
-    let _guard = lock();
-    outside_projects(store.dir())?;
-    let path = store.dir().join(PASSPHRASE_FILE);
-    if path.exists() {
-        return denied(format!("a passphrase is already set; to reset it, delete {} by hand", path.display()));
-    }
-    let passphrase = passphrase.trim();
-    if passphrase.chars().count() < MIN_PASSPHRASE_CHARS {
-        return denied(format!("use at least {MIN_PASSPHRASE_CHARS} characters"));
-    }
-    let salt: [u8; 16] = random()?;
-    let mut hash = [0u8; 32];
-    pbkdf2::derive(
-        pbkdf2::PBKDF2_HMAC_SHA256,
-        std::num::NonZeroU32::new(PBKDF2_ROUNDS).expect("nonzero"),
-        &salt,
-        passphrase.as_bytes(),
-        &mut hash,
-    );
-    let record = format!("pbkdf2-sha256${PBKDF2_ROUNDS}${}${}", hex(&salt), hex(&hash));
-    write_new_private(store.dir(), &path, &record)
-        .map_err(|e| AdsError::State(format!("cannot save the passphrase hash: {e}")))
-}
-
-fn write_new_private(dir: &Path, path: &Path, text: &str) -> std::io::Result<()> {
-    let mut file = std::fs::OpenOptions::new();
-    file.write(true).create_new(true);
-    std::fs::create_dir_all(dir)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
-        file.mode(0o600);
-    }
-    file.open(path)?.write_all(text.as_bytes())
-}
-
 /// Project file tools write anywhere under a project folder, so approval state
 /// inside one could be rewritten by the agent.
 fn outside_projects(dir: &Path) -> Result<(), AdsError> {
@@ -788,110 +700,15 @@ fn outside_projects(dir: &Path) -> Result<(), AdsError> {
     }
 }
 
-/// `openro-rs --set-ads-passphrase`: typed twice at a terminal, not echoed.
-pub fn set_owner_passphrase_from_terminal(store: &SecretStore) -> Result<(), AdsError> {
-    if !std::io::stdin().is_terminal() {
-        return denied("the passphrase can only be typed at an interactive terminal");
-    }
-    let first = read_hidden("New ads passphrase (12 or more characters): ")?;
-    if first != read_hidden("Same passphrase again: ")? {
-        return denied("the two entries differ; nothing was saved");
-    }
-    set_owner_passphrase(store, &first)
-}
+// ------------------------------------------------------------------- nonce
 
-fn read_hidden(prompt: &str) -> Result<String, AdsError> {
-    let echo = |mode: &str| crate::spawn::host("stty").arg(mode).status().is_ok_and(|s| s.success());
-    eprint!("{prompt}");
-    let _ = std::io::stderr().flush();
-    if !echo("-echo") {
-        return denied("cannot turn terminal echo off, so the passphrase was not read");
-    }
-    let mut line = String::new();
-    let read = std::io::stdin().read_line(&mut line);
-    echo("echo");
-    eprintln!();
-    read.map_err(|e| AdsError::Denied(format!("could not read: {e}")))?;
-    Ok(line.trim().to_string())
-}
-
-/// Whether the owner passphrase has been set at a terminal.
-pub fn owner_passphrase_set(store: &SecretStore) -> bool {
-    store.dir().join(PASSPHRASE_FILE).is_file()
-}
-
-/// Check the owner passphrase for an action outside ads (the Discord switches that open
-/// things up). Same hash, same guessing limit as ads approvals, with its own counter
-/// in `counter` (keep it in a protected folder so a script cannot reset it).
-pub fn check_owner_passphrase(store: &SecretStore, counter: &Path, entered: &str) -> Result<(), AdsError> {
-    #[derive(Default, Serialize, Deserialize)]
-    #[serde(default)]
-    struct Tries {
-        failed_attempts: u32,
-        locked_until: u64,
-    }
-    static LOCK: Mutex<()> = Mutex::new(());
-    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(stored) = std::fs::read_to_string(store.dir().join(PASSPHRASE_FILE)) else {
-        return denied("no owner passphrase is set: run `openro-rs --set-ads-passphrase` in a terminal first");
-    };
-    if entered.trim().is_empty() {
-        return denied("type the owner passphrase");
-    }
-    let mut tries: Tries = std::fs::read(counter).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    if now < tries.locked_until {
-        return denied(format!("locked for {} more minutes after wrong passphrases", (tries.locked_until - now).div_ceil(60)));
-    }
-    let save = |t: &Tries| {
-        std::fs::write(counter, serde_json::to_vec(t).unwrap_or_default())
-            .map_err(|e| AdsError::State(format!("cannot record the passphrase try: {e}")))
-    };
-    // Count the try before checking it, so interrupting cannot buy free guesses.
-    tries.failed_attempts = tries.failed_attempts.saturating_add(1);
-    if tries.failed_attempts >= FREE_ATTEMPTS {
-        tries.locked_until = now + (LOCK_SECS << (tries.failed_attempts - FREE_ATTEMPTS).min(6));
-    }
-    save(&tries)?;
-    if !passphrase_matches(stored.trim(), entered) {
-        return denied("wrong passphrase");
-    }
-    save(&Tries::default())
-}
-
-fn passphrase_matches(stored: &str, entered: &str) -> bool {
-    let mut parts = stored.split('$');
-    let (Some("pbkdf2-sha256"), Some(rounds), Some(salt), Some(hash)) =
-        (parts.next(), parts.next(), parts.next(), parts.next())
-    else {
-        return false;
-    };
-    let rounds = rounds.parse::<u32>().ok().filter(|r| *r >= PBKDF2_ROUNDS);
-    let (Some(rounds), Some(salt), Some(hash)) =
-        (rounds.and_then(std::num::NonZeroU32::new), unhex(salt), unhex(hash))
-    else {
-        return false;
-    };
-    pbkdf2::verify(pbkdf2::PBKDF2_HMAC_SHA256, rounds, &salt, entered.trim().as_bytes(), &hash).is_ok()
-}
-
-fn random<const N: usize>() -> Result<[u8; N], AdsError> {
-    let mut out = [0u8; N];
-    SystemRandom::new()
-        .fill(&mut out)
-        .map_err(|_| AdsError::State("the system random source failed".into()))?;
-    Ok(out)
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-fn unhex(s: &str) -> Option<Vec<u8>> {
-    if !s.len().is_multiple_of(2) || !s.is_ascii() {
-        return None;
-    }
-    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok()).collect()
+/// A value no earlier proposal used. Proposals are not secret: the nonce only keeps
+/// two identical proposals apart.
+fn nonce() -> String {
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let t = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    sha256_hex(format!("{t}-{n}-{}", std::process::id()).as_bytes())[..32].to_string()
 }
 
 // ------------------------------------------------------------------- helpers
@@ -1050,8 +867,6 @@ impl AdsManager {
             "proposals": state.proposals.iter()
                 .map(|p| json!({ "digest": p.digest, "summary": p.action.summary(), "created": p.created }))
                 .collect::<Vec<_>>(),
-            "passphrase_set": self.store.dir().join(PASSPHRASE_FILE).is_file(),
-            "locked_until": state.locked_until,
             "optimises_on": "click_through_rate",
             "real_spend_enabled": self.spend_enabled(),
             "error": error,
@@ -1370,7 +1185,7 @@ impl AdsManager {
         let _guard = lock();
         let mut state = self.load()?;
         let created = state.clock()?;
-        let nonce = hex(&random::<16>()?);
+        let nonce = nonce();
         let digest = Pending::digest_of(&nonce, created, &action);
         let summary = action.summary();
         state.proposals.retain(|p| created.saturating_sub(p.created) <= PROPOSAL_TTL_SECS);
@@ -1381,32 +1196,20 @@ impl AdsManager {
         Ok(Proposal { digest, summary, expires_in_secs: PROPOSAL_TTL_SECS })
     }
 
-    /// The only path that can start or raise spend. `passphrase` must come from the
-    /// owner's own keyboard; it is checked and dropped, never stored or echoed.
-    pub fn approve(&self, digest: &str, passphrase: &str) -> Result<Value, AdsError> {
+    /// The only path that can start or raise spend: the owner's click on a proposal in
+    /// the app. No agent tool reaches it.
+    pub fn approve(&self, digest: &str) -> Result<Value, AdsError> {
         if !self.spend_enabled() {
             return denied("real ad spend is switched off in this build: some HTTP routes can still run programs, which could forge an approval. Start campaigns in Roblox Ads Manager");
         }
-        if crate::tool_adapters::local_programs_allowed() {
-            return denied(format!(
-                "{} is on, so requests can run local programs; restart without it to approve ad spend",
-                crate::tool_adapters::ALLOW_LOCAL_PROGRAMS_ENV
-            ));
-        }
-        let pending = self.consume(digest, passphrase)?;
+        let pending = self.consume(digest)?;
         self.execute(pending)
     }
 
-    fn consume(&self, digest: &str, passphrase: &str) -> Result<Pending, AdsError> {
+    fn consume(&self, digest: &str) -> Result<Pending, AdsError> {
         let _guard = lock();
         let mut state = self.load()?;
         let now = state.clock()?;
-        if now < state.locked_until {
-            return denied(format!(
-                "approvals are locked for {} more minutes after wrong passphrases",
-                (state.locked_until - now).div_ceil(60)
-            ));
-        }
         let Some(index) = state.proposals.iter().position(|p| p.digest == digest) else {
             return denied("no pending proposal has that digest (each is approved once)");
         };
@@ -1419,20 +1222,6 @@ impl AdsManager {
         }
         outside_projects(&self.data_dir)?;
         outside_projects(self.store.dir())?;
-        let Ok(stored) = std::fs::read_to_string(self.store.dir().join(PASSPHRASE_FILE)) else {
-            return denied("no owner passphrase is set: run `openro-rs --set-ads-passphrase` in a terminal");
-        };
-        // Count the try before checking it, so interrupting cannot buy free guesses.
-        state.failed_attempts = state.failed_attempts.saturating_add(1);
-        if state.failed_attempts >= FREE_ATTEMPTS {
-            state.locked_until = now + (LOCK_SECS << (state.failed_attempts - FREE_ATTEMPTS).min(6));
-        }
-        self.save(&state)?;
-        if !passphrase_matches(stored.trim(), passphrase) {
-            return denied("wrong passphrase");
-        }
-        state.failed_attempts = 0;
-        state.locked_until = 0;
         let pending = state.proposals.remove(index);
         self.save(&state)?;
         Ok(pending)
@@ -1829,7 +1618,7 @@ mod tests {
             let mut state = State::default();
             state.proposals.push(Pending { digest: digest.clone(), nonce: "n".into(), created, action });
             m.save(&state).unwrap();
-            let e = m.approve(&digest, "irrelevant passphrase").unwrap_err().to_string();
+            let e = m.approve(&digest).unwrap_err().to_string();
             assert!(e.contains("expired"), "{created}: {e}");
         }
         let _ = std::fs::remove_dir_all(&dir);

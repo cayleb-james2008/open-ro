@@ -208,7 +208,7 @@ fn programs_run_when_the_owner_turns_them_on_and_then_spend_cannot_be_approved()
     assert!(to.is_file(), "the adapter ran");
 
     let ads = openro_rs::roblox_ads::AdsManager::with_base(&d, store, "http://127.0.0.1:1");
-    let e = ads.approve("deadbeef", "irrelevant passphrase").unwrap_err().to_string();
+    let e = ads.approve("deadbeef").unwrap_err().to_string();
     assert!(e.contains("OPENRO_ALLOW_LOCAL_PROGRAMS"), "{e}");
     std::env::remove_var("OPENRO_ALLOW_LOCAL_PROGRAMS");
 }

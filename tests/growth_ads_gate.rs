@@ -1,20 +1,20 @@
-//! Every ads route that reaches Roblox wants the owner passphrase, not only the app
-//! page's headers, which any program on this computer can forge. Open Cloud is a
-//! loopback mock that counts requests; no real Roblox API is called. The only test in
-//! this binary, because it sets `OPENRO_OPENCLOUD_BASE` for the in-process server.
+//! The app's own page is the owner gate for Growth: a same-origin request from it loads
+//! campaigns and saves the Discord token with nothing else to type, and a request
+//! without those headers is refused before anything reaches Roblox or the secret store.
+//! Open Cloud is a loopback mock that counts requests; no real Roblox API is called.
+//! The only test in this binary, because it sets `OPENRO_OPENCLOUD_BASE` for the
+//! in-process server.
 
 use openro_rs::agent::Agent;
 use openro_rs::model::ModelClient;
 use openro_rs::place::LocalPlace;
-use openro_rs::secrets::SecretStore;
+use openro_rs::secrets::{SecretStore, DISCORD_BOT_KEY};
 use openro_rs::server::{serve, Shared};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-
-const PASS: &str = "correct horse battery staple";
 
 fn opencloud_mock(hits: Arc<AtomicUsize>) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -36,20 +36,21 @@ fn opencloud_mock(hits: Arc<AtomicUsize>) -> String {
             let mut body = vec![0; len];
             let _ = reader.read_exact(&mut body);
             let mut s: TcpStream = stream;
-            let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}");
+            let reply = r#"{"campaigns":[{"id":"c1","name":"Launch","status":"ACTIVE"}]}"#;
+            let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}", reply.len());
         }
     });
     base
 }
 
-fn http(port: u16, method: &str, path: &str, body: Value) -> (u16, Value) {
+/// `page` sends what the app's own page sends; without it, a plain local program.
+fn http(port: u16, method: &str, path: &str, body: Value, page: bool) -> (u16, Value) {
     let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    let body = body.to_string();
-    // Everything the app's page sends, forged the way any local program could.
+    let body = if method == "GET" { String::new() } else { body.to_string() };
+    let headers = if page { format!("Sec-Fetch-Site: same-origin\r\nOrigin: http://127.0.0.1:{port}\r\n") } else { String::new() };
     write!(
         s,
-        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\nContent-Type: application/json\r\n\
-         Sec-Fetch-Site: same-origin\r\nOrigin: http://127.0.0.1:{port}\r\nContent-Length: {}\r\n\r\n{body}",
+        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\nContent-Type: application/json\r\n{headers}Content-Length: {}\r\n\r\n{body}",
         body.len()
     )
     .unwrap();
@@ -61,7 +62,7 @@ fn http(port: u16, method: &str, path: &str, body: Value) -> (u16, Value) {
 }
 
 #[test]
-fn ads_routes_that_reach_roblox_need_the_owner_passphrase() {
+fn the_app_page_needs_nothing_more_and_other_callers_are_refused() {
     let hits = Arc::new(AtomicUsize::new(0));
     std::env::set_var("OPENRO_OPENCLOUD_BASE", opencloud_mock(Arc::clone(&hits)));
     let data = std::env::temp_dir().join(format!("openro-ads-gate-{}", std::process::id()));
@@ -74,58 +75,42 @@ fn ads_routes_that_reach_roblox_need_the_owner_passphrase() {
     std::thread::spawn(move || {
         let _ = serve(listener, shared);
     });
+    let store = SecretStore::for_data_dir(&data);
 
-    // A program saves a key with forged page headers (allowed while no passphrase is
-    // set, as before): it must still not be able to drive any ads call.
-    let (code, r) = http(port, "POST", "/api/opencloud/key", json!({ "api_key": "fake-ads-gate-key-0001" }));
+    // Without the page's headers: refused, nothing reaches Roblox, nothing is saved.
+    let (code, r) = http(port, "POST", "/api/opencloud/key", json!({ "api_key": "fake-ads-gate-key-0001" }), false);
+    assert_eq!(code, 403, "{r}");
+    assert!(!store.has(openro_rs::secrets::OPENCLOUD_KEY));
+    let (code, r) = http(port, "POST", "/api/discord/token", json!({ "token": "fake-discord-gate-token" }), false);
+    assert_eq!(code, 403, "{r}");
+    assert!(!store.has(DISCORD_BOT_KEY));
+    for (method, path, body) in [
+        ("GET", "/api/ads/campaigns", json!({})),
+        ("GET", "/api/ads/universes", json!({})),
+        ("POST", "/api/ads/pause", json!({ "campaign_id": "c1" })),
+        ("POST", "/api/ads/approve", json!({ "digest": "00" })),
+    ] {
+        let (code, r) = http(port, method, path, body, false);
+        assert_eq!(code, 403, "{method} {path}: {r}");
+    }
+    assert_eq!(hits.load(Ordering::SeqCst), 0, "a request without the page's headers reached Roblox");
+
+    // From the app's page: the key and token save, and campaigns load, with no passphrase.
+    let (code, r) = http(port, "POST", "/api/opencloud/key", json!({ "api_key": "fake-ads-gate-key-0001" }), true);
     assert_eq!(code, 200, "{r}");
-    let campaign = json!({ "campaign_id": "123456" });
-    let routes = |pass: Option<&str>| {
-        let with = |mut v: Value| {
-            if let Some(p) = pass {
-                v["passphrase"] = json!(p);
-            }
-            v
-        };
-        vec![
-            ("/api/ads/universes", with(json!({}))),
-            ("/api/ads/billing-accounts", with(json!({}))),
-            ("/api/ads/campaigns", with(json!({}))),
-            ("/api/ads/campaign-options", with(json!({ "universe_id": "123456" }))),
-            ("/api/ads/validate", with(json!({ "spec": {} }))),
-            ("/api/ads/upload-creative", with(json!({ "project_id": "x", "path": "a.png", "universe_id": "123456" }))),
-            ("/api/ads/propose", with(json!({ "request": {} }))),
-            ("/api/ads/pause", with(campaign.clone())),
-            ("/api/ads/lower-budget", with(json!({ "campaign_id": "123456", "micros": 1 }))),
-        ]
-    };
-    for (path, body) in routes(None).into_iter().chain(routes(Some("anything at all"))) {
-        let (code, r) = http(port, "POST", path, body);
-        assert_eq!(code, 403, "{path} without a passphrase set answered {code}: {r}");
-    }
-    // The old GET reads are gone; they cannot carry a passphrase.
-    for path in ["/api/ads/universes", "/api/ads/billing-accounts", "/api/ads/campaigns"] {
-        let (code, r) = http(port, "GET", path, json!({}));
-        assert_ne!(code, 200, "GET {path}: {r}");
-    }
-    assert_eq!(hits.load(Ordering::SeqCst), 0, "an ads call reached Roblox without the passphrase");
-
-    openro_rs::roblox_ads::set_owner_passphrase(&SecretStore::for_data_dir(&data), PASS).unwrap();
-    for (path, body) in routes(Some("wrong passphrase here")).into_iter().take(3) {
-        let (code, r) = http(port, "POST", path, body);
-        assert_eq!(code, 403, "{path} with a wrong passphrase answered {code}: {r}");
-    }
-    assert_eq!(hits.load(Ordering::SeqCst), 0, "an ads call reached Roblox with a wrong passphrase");
-
-    // The right passphrase reaches Roblox (the mock), and the status needs none.
-    let (code, r) = http(port, "POST", "/api/ads/campaigns", json!({ "passphrase": PASS }));
+    let (code, r) = http(port, "POST", "/api/discord/token", json!({ "token": "fake-discord-gate-token" }), true);
     assert_eq!(code, 200, "{r}");
+    assert_eq!(r["has_token"], true, "{r}");
+    assert_eq!(store.get(DISCORD_BOT_KEY).as_deref(), Some("fake-discord-gate-token"));
+    let (code, r) = http(port, "GET", "/api/ads/campaigns", json!({}), true);
+    assert_eq!(code, 200, "{r}");
+    assert_eq!(r["campaigns"][0]["id"], "c1", "{r}");
     assert!(hits.load(Ordering::SeqCst) > 0);
-    let (code, r) = http(port, "POST", "/api/ads/pause", json!({ "campaign_id": "123456", "passphrase": PASS }));
+    let (code, r) = http(port, "POST", "/api/ads/pause", json!({ "campaign_id": "c1" }), true);
     assert_eq!(code, 200, "{r}");
-    let (code, st) = http(port, "GET", "/api/ads/status", json!({}));
+    let (code, st) = http(port, "GET", "/api/ads/status", json!({}), true);
     assert_eq!(code, 200, "{st}");
-    assert!(!st.to_string().contains(PASS));
+    assert!(st.get("passphrase_set").is_none(), "{st}");
     std::env::remove_var("OPENRO_OPENCLOUD_BASE");
     let _ = std::fs::remove_dir_all(&data);
 }

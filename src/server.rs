@@ -6081,8 +6081,7 @@ fn apply_config(shared: &Shared, body: &Value) -> Result<Value, String> {
     if let Some(obj) = body.as_object() {
         for k in obj.keys() {
             // The Open Cloud key decides which Roblox account OpenRO acts on: it is saved
-            // only through `POST /api/opencloud/key`, which wants the app page and the
-            // owner passphrase once one is set.
+            // only through `POST /api/opencloud/key`, which wants the app page.
             if k == "opencloud_api_key" || k == "clear_opencloud_api_key" {
                 return Err("the Open Cloud key is saved in Settings > Roblox Open Cloud, not here".to_string());
             }
@@ -6326,8 +6325,8 @@ fn apply_config(shared: &Shared, body: &Value) -> Result<Value, String> {
             crate::tripo::register_secrets_dir(s.dir().to_path_buf());
         }
     }
-    // The Discord bot token is saved through `/api/discord/token`, which also needs the
-    // owner passphrase; Settings only shows its mask.
+    // The Discord bot token is saved through `/api/discord/token` (Growth panel);
+    // Settings only shows its mask.
     if let Some(auto_plugin) = body.get("auto_install_plugin").and_then(|v| v.as_bool()) {
         crate::studio_plugin::set_auto_install_pref(shared.data_dir.as_deref(), auto_plugin)?;
     }
@@ -6957,26 +6956,10 @@ fn try_route_opencloud_assets(
         return false;
     }
     // Swapping or clearing the Open Cloud key points uploads, publishing and ads at
-    // another account: only from the app page, and with the owner passphrase once one
-    // is set (any program here can forge the page's headers).
-    if req.method == "POST" && path == "/api/opencloud/key" {
-        if !owner_ui_request(req) {
-            respond_err(stream, "403 Forbidden", "the Open Cloud key can only be changed from OpenRO's own page");
-            return true;
-        }
-        let data_dir = shared.data_dir.as_deref().unwrap_or(&shared.assets_root);
-        let store = crate::secrets::SecretStore::for_data_dir(data_dir);
-        if crate::roblox_ads::owner_passphrase_set(&store) {
-            let entered = serde_json::from_slice::<Value>(&req.body)
-                .ok()
-                .and_then(|v| v.get("passphrase").and_then(Value::as_str).map(str::to_string))
-                .unwrap_or_default();
-            let counter = data_dir.join("discord").join("owner_tries.json");
-            if let Err(e) = crate::roblox_ads::check_owner_passphrase(&store, &counter, &entered) {
-                respond_err(stream, "403 Forbidden", &e.to_string());
-                return true;
-            }
-        }
+    // another account: only from the app page.
+    if req.method == "POST" && path == "/api/opencloud/key" && !owner_ui_request(req) {
+        respond_err(stream, "403 Forbidden", "the Open Cloud key can only be changed from OpenRO's own page");
+        return true;
     }
     if (path.contains("/liveops/") || path.ends_with("/liveops") || path.ends_with("/opencloud/luau-exec"))
         && !host_allowed(&req.host, &[])

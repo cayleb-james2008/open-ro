@@ -2,14 +2,10 @@
 //! the background upkeep for both, and the Discord agent.
 //!
 //! Every route here is on the loopback-only list (`requires_loopback_host`) and also
-//! needs a same-origin browser request (`owner_ui`). Non-browser callers can forge those
-//! headers, so this is a speed bump, not proof of the owner. What keeps an agent out:
-//! no agent tool reaches these routes; Lune scripts run without the host's network on
-//! a read-only machine; spend approval and the Discord switches that open things up
-//! (resume, member reading on, token, server, setup, the Discord helper) need the owner
-//! passphrase, which is set at a terminal and stored only as a hash in the protected
-//! secrets folder. Still header-only: reading status and the log, pausing, preview,
-//! and the ads routes other than approve.
+//! needs a same-origin request from the app's own page (`owner_ui`). That is the owner
+//! gate. Another program on this computer can forge those headers; that is an accepted
+//! owner decision. What keeps the agent out: no agent tool reaches these routes, and
+//! project scripts run in an offline sandbox that cannot see the data folder.
 //!
 //! The Discord agent gets [`discord::agent_tool_definitions`] and nothing else: no file,
 //! program, ads or publishing tool exists in its loop.
@@ -210,7 +206,7 @@ pub fn route(shared: &Arc<Shared>, method: &str, full_path: &str, body: &[u8], o
     if let Some(p) = discord_path {
         return Some(discord_route(shared, &data_dir, method, p, full_path, body));
     }
-    ads_path.map(|p| ads_route(shared, &data_dir, method, p, body))
+    ads_path.map(|p| ads_route(shared, &data_dir, method, p, full_path, body))
 }
 
 /// Problems from the last upkeep pass: a failed pass, or the steps that failed inside a
@@ -226,17 +222,6 @@ pub fn upkeep_problems(last: &Value) -> Vec<String> {
     out
 }
 
-/// The Discord changes that open things up (resume, member reading on, connecting a
-/// server or bot, applying setup, asking the helper to act) need the owner passphrase as well as the app page:
-/// any program on this computer can forge the page's headers, and a model CLI that
-/// read hostile member text is such a program. Pausing and turning reading off do not.
-fn owner_passphrase(data_dir: &Path, body: &Value) -> Result<(), Reply> {
-    let store = SecretStore::for_data_dir(data_dir);
-    let counter = data_dir.join("discord").join("owner_tries.json");
-    crate::roblox_ads::check_owner_passphrase(&store, &counter, body["passphrase"].as_str().unwrap_or(""))
-        .map_err(|e| Reply::err("403 Forbidden", e.to_string()))
-}
-
 fn discord_route(shared: &Arc<Shared>, data_dir: &Path, method: &str, p: &str, full_path: &str, body: &[u8]) -> Reply {
     let d = discord_for(data_dir);
     let b = || body_json(body);
@@ -249,15 +234,11 @@ fn discord_route(shared: &Arc<Shared>, data_dir: &Path, method: &str, p: &str, f
             st["upkeep_every_secs"] = json!(UPKEEP_EVERY.as_secs());
             let store = SecretStore::for_data_dir(data_dir);
             st["token_masked"] = json!(store.get(crate::secrets::DISCORD_BOT_KEY).as_deref().map(crate::secrets::mask));
-            st["passphrase_set"] = json!(crate::roblox_ads::owner_passphrase_set(&store));
             Reply::ok(st)
         }
-        // The body holds the token and the passphrase: read here and dropped, never echoed.
+        // The body holds the token: read here and dropped, never echoed.
         ("POST", "/token") => {
             let v = b();
-            if let Err(r) = owner_passphrase(data_dir, &v) {
-                return r;
-            }
             let store = SecretStore::for_data_dir(data_dir);
             let r = if v["clear"].as_bool().unwrap_or(false) {
                 store.clear(crate::secrets::DISCORD_BOT_KEY)
@@ -272,9 +253,6 @@ fn discord_route(shared: &Arc<Shared>, data_dir: &Path, method: &str, p: &str, f
         }
         ("POST", "/configure") => {
             let v = b();
-            if let Err(r) = owner_passphrase(data_dir, &v) {
-                return r;
-            }
             let (app, guild) = (v["application_id"].as_str().unwrap_or("").trim(), v["guild_id"].as_str().unwrap_or("").trim());
             ok_or_bad(d.configure(app, guild).map(|_| d.status()))
         }
@@ -285,37 +263,16 @@ fn discord_route(shared: &Arc<Shared>, data_dir: &Path, method: &str, p: &str, f
                 None => Reply::bad("Save the application id and server id first."),
             }
         }
-        // Preview reads the server with the bot token, so it wants the passphrase too.
-        ("POST", "/preview") => {
-            if let Err(r) = owner_passphrase(data_dir, &b()) {
-                return r;
-            }
-            ok_or_bad(d.preview(&discord::blueprint()).map(|s| json!({ "steps": s })))
-        }
-        ("POST", "/apply") => {
-            if let Err(r) = owner_passphrase(data_dir, &b()) {
-                return r;
-            }
-            ok_or_bad(d.apply(&discord::blueprint()).map(|s| json!({ "steps": s })))
-        }
+        ("POST", "/preview") => ok_or_bad(d.preview(&discord::blueprint()).map(|s| json!({ "steps": s }))),
+        ("POST", "/apply") => ok_or_bad(d.apply(&discord::blueprint()).map(|s| json!({ "steps": s }))),
         ("POST", "/pause") => {
             let v = b();
             let paused = v["paused"].as_bool().unwrap_or(true);
-            if !paused {
-                if let Err(r) = owner_passphrase(data_dir, &v) {
-                    return r;
-                }
-            }
             ok_or_bad(d.set_paused(paused).map(|_| json!({ "paused": d.paused() })))
         }
         ("POST", "/member-reading") => {
             let v = b();
             let on = v["on"].as_bool().unwrap_or(false);
-            if on {
-                if let Err(r) = owner_passphrase(data_dir, &v) {
-                    return r;
-                }
-            }
             ok_or_bad(d.set_agent_may_read_messages(on).map(|_| json!({ "agent_reads_messages": d.agent_may_read_messages() })))
         }
         ("GET", "/actions") => {
@@ -324,9 +281,6 @@ fn discord_route(shared: &Arc<Shared>, data_dir: &Path, method: &str, p: &str, f
         }
         ("POST", "/agent") => {
             let v = b();
-            if let Err(r) = owner_passphrase(data_dir, &v) {
-                return r;
-            }
             let request = v["message"].as_str().unwrap_or("").trim().to_string();
             if request.is_empty() || request.chars().count() > 2_000 {
                 return Reply::bad("Say what the Discord helper should do (up to 2,000 characters).");
@@ -348,7 +302,7 @@ fn ads_err(e: crate::roblox_ads::AdsError) -> String {
     e.to_string()
 }
 
-fn ads_route(shared: &Arc<Shared>, data_dir: &Path, method: &str, p: &str, body: &[u8]) -> Reply {
+fn ads_route(shared: &Arc<Shared>, data_dir: &Path, method: &str, p: &str, full_path: &str, body: &[u8]) -> Reply {
     let m = AdsManager::new(data_dir);
     let b = || body_json(body);
     let s = |v: &Value, k: &str| v[k].as_str().unwrap_or("").trim().to_string();
@@ -362,29 +316,18 @@ fn ads_route(shared: &Arc<Shared>, data_dir: &Path, method: &str, p: &str, body:
             st["local_programs_on"] = json!(crate::tool_adapters::local_programs_allowed());
             st["has_opencloud_key"] = json!(SecretStore::for_data_dir(data_dir).has(crate::secrets::OPENCLOUD_KEY));
             st["last_tick"] = LAST_ADS_TICK.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or(Value::Null);
-            return Reply::ok(st);
+            Reply::ok(st)
         }
-        // Approve checks the passphrase itself, with the ads guessing limit.
-        ("POST", "/approve") => {}
-        // Everything else here reaches the owner's Roblox account (reads included), and
-        // the page's headers can be forged by any program on this computer: the owner
-        // passphrase is wanted too. It travels in the body, so these are POSTs.
-        ("POST", _) => {
-            if let Err(r) = owner_passphrase(data_dir, &b()) {
-                return r;
-            }
+        ("GET", "/universes") => ok_or_bad(m.advertisable_universes().map_err(ads_err)),
+        ("GET", "/billing-accounts") => ok_or_bad(m.billing_accounts().map(|a| json!({ "billing_accounts": a })).map_err(ads_err)),
+        ("GET", "/campaigns") => {
+            let universe = query_param(full_path, "universe_id");
+            ok_or_bad(m.campaigns(universe).map(|c| json!({ "campaigns": c })).map_err(ads_err))
         }
-        _ => return Reply::err("404 Not Found", "unknown ads route"),
-    }
-    match (method, p) {
-        ("POST", "/universes") => ok_or_bad(m.advertisable_universes().map_err(ads_err)),
-        ("POST", "/billing-accounts") => ok_or_bad(m.billing_accounts().map(|a| json!({ "billing_accounts": a })).map_err(ads_err)),
-        ("POST", "/campaigns") => {
-            let v = b();
-            let universe = s(&v, "universe_id");
-            ok_or_bad(m.campaigns(Some(universe.as_str()).filter(|u| !u.is_empty())).map(|c| json!({ "campaigns": c })).map_err(ads_err))
+        ("GET", "/campaign-options") => {
+            let universe = query_param(full_path, "universe_id").unwrap_or("");
+            ok_or_bad(m.campaign_options(universe).map_err(ads_err))
         }
-        ("POST", "/campaign-options") => ok_or_bad(m.campaign_options(&s(&b(), "universe_id")).map_err(ads_err)),
         ("POST", "/validate") => match serde_json::from_value::<CampaignSpec>(b()["spec"].clone()) {
             Ok(spec) => ok_or_bad(m.validate(&spec).map_err(ads_err)),
             Err(e) => Reply::bad(format!("campaign: {e}")),
@@ -406,13 +349,7 @@ fn ads_route(shared: &Arc<Shared>, data_dir: &Path, method: &str, p: &str, body:
             Ok(req) => ok_or_bad(m.propose(req).map(|p| json!({ "proposal": p })).map_err(ads_err)),
             Err(e) => Reply::bad(format!("request: {e}")),
         },
-        // The body holds the passphrase: it is read here and dropped, never logged or echoed.
-        ("POST", "/approve") => {
-            let v = b();
-            let (digest, pass) = (s(&v, "digest"), v["passphrase"].as_str().unwrap_or("").to_string());
-            drop(v);
-            ok_or_bad(m.approve(&digest, &pass).map_err(ads_err))
-        }
+        ("POST", "/approve") => ok_or_bad(m.approve(&s(&b(), "digest")).map_err(ads_err)),
         ("POST", "/pause") => {
             let v = b();
             let (campaign, ad) = (s(&v, "campaign_id"), s(&v, "ad_id"));

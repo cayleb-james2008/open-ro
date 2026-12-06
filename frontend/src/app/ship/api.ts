@@ -24,7 +24,7 @@ export type SyncResult = {
   summary?: Diff["summary"]; applied?: { created: number; updated: number; deleted: number };
   errors?: string[]; chunks?: number; verify?: { remaining: number };
 };
-export type OpenCloud = { has_key: boolean; key_masked?: string; creator?: { userId?: number; groupId?: number }; base?: string; scopes_needed?: string[]; passphrase_set?: boolean };
+export type OpenCloud = { has_key: boolean; key_masked?: string; creator?: { userId?: number; groupId?: number }; base?: string; scopes_needed?: string[] };
 export type AssetFile = {
   path: string; kind: string; bytes: number; sha256: string; authorised: boolean; stale?: boolean;
   locked: { assetId: number | string; state?: string; sha256?: string } | null;
