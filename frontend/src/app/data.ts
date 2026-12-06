@@ -1372,7 +1372,7 @@ export const DEFAULT_LIBRARY_PACKS: LibraryPack[] = [
     configured: false,
     version: "0.9.0",
     tools: ["generate_game_art", "upload_game_asset", "art_knowledge_guide"],
-    capabilities: ["Google Gemini Nano Banana", "OpenAI gpt-image-1", "Original Anime-Style Character Design Guide", "PNG/WebP Asset Manifest"],
+    capabilities: ["Google Gemini Nano Banana", "OpenAI gpt-image-1", "Real Anime IP Reference and In-Game Rename Guide", "PNG/WebP Asset Manifest"],
     env_vars: ["GEMINI_API_KEY", "OPENAI_API_KEY"],
     provider: "gemini",
     skill_summary: "Unlocks on-demand texture, icon, decal, and real anime character generation (verified reference likeness, different in-game names and titles) plus automatic Roblox asset-manifest binding.",

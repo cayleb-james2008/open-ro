@@ -14,7 +14,7 @@
 //! - `roblox-market-taste` (live Roblox Explore charts, default `"top-trending"` across all 8 genres)
 //!
 //! One-click installable packs:
-//! - `image-gen-studio` (Gemini Nano Banana / OpenAI Image + Original Anime-Style Character Design Knowledge Point)
+//! - `image-gen-studio` (Gemini Nano Banana / OpenAI Image + Real Anime IP Reference and In-Game Rename Knowledge Point)
 //! - `model-3d-gen` (Local Blender / procedural `.obj` + Meshy / Tripo)
 //! - `video-gen-studio` (OpenMotion / Veo / Flow)
 //! - `audio-sfx-gen` (Built-in pure-Rust `.wav` synth + ElevenLabs / Lyria)
@@ -708,14 +708,14 @@ impl LibraryManager {
                     (
                         true,
                         format!(
-                            "Image generation API key configured (Gemini Nano Banana / OpenAI Image) + Original Anime-Style Character Design Knowledge Point loaded ({kp_count} archetype guides)."
+                            "Image generation API key configured (Gemini Nano Banana / OpenAI Image) + Real Anime IP Reference and In-Game Rename Knowledge Point loaded ({kp_count} archetype guides)."
                         ),
                     )
                 } else {
                     (
                         false,
                         format!(
-                            "Original Anime-Style Character Design Knowledge Point loaded ({kp_count} guides), but no GEMINI_API_KEY or OPENAI_API_KEY is configured yet."
+                            "Real Anime IP Reference and In-Game Rename Knowledge Point loaded ({kp_count} guides), but no GEMINI_API_KEY or OPENAI_API_KEY is configured yet."
                         ),
                     )
                 }
@@ -1552,9 +1552,9 @@ static PACK_SPECS: [PackSpec; 10] = [
     // --- 5 One-Click Installable Library Packs ---
     PackSpec {
         id: "image-gen-studio",
-        name: "Image Gen & Original Anime Art Studio",
+        name: "Image Gen & Anime Art Studio",
         category: "2D Art & Textures",
-        description: "Unlock AI textures, decals, and original anime-style character illustrations via Gemini (Nano Banana) or OpenAI Image, including the Original Anime-Style Character Design Knowledge Point.",
+        description: "Unlock AI textures, decals, and real anime character illustrations from verified references via Gemini (Nano Banana) or OpenAI Image, including the Real Anime IP Reference and In-Game Rename Knowledge Point.",
         default_installed: false,
         version: "0.9.0",
         default_provider: "gemini-nano-banana",

@@ -2016,7 +2016,7 @@ static NICHE_PROFILES: [NicheProfile; 8] = [
             "Avoid pitch-black unreadable rooms: pair atmospheric lighting with rim-lit objectives and warm guide lanterns",
             "Keep killer/monster patrol pathfinding, hit validation, and objective progress strictly server-authoritative",
             "Build clean intermission -> match -> results -> lobby round loops with spectator camera for eliminated players",
-            "Design charming, memorable original mascot silhouettes (zero copied copyrighted characters)",
+            "Design charming, memorable distinct mascot silhouettes (no copied logos or marks)",
         ],
         automatic_twists: &[
             "CO-OP CIRCUIT OVERCHARGE: two players repairing opposite machines simultaneously build a Surge meter that briefly stuns the hunter with a power flash",
