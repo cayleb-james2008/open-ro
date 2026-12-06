@@ -326,9 +326,9 @@ export function SettingsDialog({
         service,
       });
       if (res.ok === false) {
-        setBrowserNotice(res.error || "Could not launch Camoufox login window.");
+        setBrowserNotice(res.error || "Could not open the sign-in window.");
       } else {
-        setBrowserNotice(res.message || "Opened Camoufox sign-in window. Close it once signed in.");
+        setBrowserNotice(res.message || "Sign-in window opened. Close it once you are signed in.");
         await loadBrowserStatus();
       }
     } catch {
@@ -345,7 +345,7 @@ export function SettingsDialog({
       setBrowserNotice(res.message || "Closed login window.");
       await loadBrowserStatus();
     } catch {
-      setBrowserNotice("Could not close Camoufox login window.");
+      setBrowserNotice("Could not close the sign-in window.");
     } finally {
       setBrowserBusy(false);
     }
@@ -361,9 +361,9 @@ export function SettingsDialog({
 
   const backendLabel =
     workspaceMode === "studio_mcp"
-      ? "Studio MCP"
+      ? "Live Studio link"
       : workspaceMode === "local_place"
-        ? "Local Place"
+        ? "Local copy"
         : workspaceMode === "browser_place"
           ? "Browser Engine"
           : "Offline";
@@ -785,9 +785,9 @@ export function SettingsDialog({
                       </div>
                       <Pill className="bg-tag-sky-bg px-2 py-0.5 text-xs text-tag-sky-fg">
                         {cfg?.active_backend === "studio_mcp"
-                          ? "Studio MCP"
+                          ? "Live Studio link"
                           : cfg?.active_backend === "local_place"
-                            ? "Local Place"
+                            ? "Local copy"
                             : cfg?.active_backend === "browser_place"
                               ? "Browser Engine"
                               : backendLabel}
@@ -797,9 +797,9 @@ export function SettingsDialog({
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                       {(
                         [
-                          { id: "auto", label: "Auto", sub: "MCP -> Local Place" },
-                          { id: "local_place", label: "Local Place", sub: "Persistent .rbxlx" },
-                          { id: "studio_mcp", label: "Studio MCP", sub: "Live Studio bridge" },
+                          { id: "auto", label: "Auto", sub: "Live Studio, else local copy" },
+                          { id: "local_place", label: "Local copy", sub: "Saved on this computer" },
+                          { id: "studio_mcp", label: "Live Studio link", sub: "Edit the open Studio" },
                         ] as const
                       ).map((opt) => (
                         <Button
@@ -816,7 +816,7 @@ export function SettingsDialog({
                     </div>
 
                     <label className="flex flex-col gap-1 text-xs font-medium text-ink-2">
-                      <span>Custom Studio MCP Command (optional)</span>
+                      <span>Custom Studio link command (optional)</span>
                       <Input
                         value={mcpCommand}
                         onChange={(e) => setMcpCommand(e.target.value)}
@@ -870,25 +870,25 @@ export function SettingsDialog({
                     </div>
                     <Pill className="bg-tag-research-bg px-2 py-0.5 text-xs text-tag-research-fg">
                       {model3dProvider === "tripo_studio"
-                        ? "Tripo Agentic Canvas"
+                        ? "Tripo 3D (your account)"
                         : model3dProvider === "tripo_api"
                           ? cfg.has_tripo_api_key
-                            ? "Tripo OpenAPI v3 · Key saved"
-                            : "Tripo OpenAPI v3"
-                          : "Blender MCP · Free"}
+                            ? "Tripo 3D (key) · Saved"
+                            : "Tripo 3D (key)"
+                          : "Free Blender"}
                     </Pill>
                   </div>
 
                   <p className="text-xs text-ink-2">
-                    New swarms drive Tripo Agentic Canvas via CLI/API tools &amp; shared headless Camoufox. Local neural Image-to-3D is disabled; free mode uses Blender MCP + Roblox stylization.
+                    New builds make 3D models with your Tripo account in the built-in browser. Free mode uses Blender on this computer.
                   </p>
 
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                     {(
                       [
-                        { id: "tripo_studio", label: "Tripo Agentic Canvas", sub: "Shared Camoufox (Default)" },
-                        { id: "tripo_api", label: "Tripo OpenAPI v3", sub: "API key (v3.1 / P2)" },
-                        { id: "blender_mcp", label: "Blender MCP (Free)", sub: "Roblox Stylized" },
+                        { id: "tripo_studio", label: "Tripo 3D (your account)", sub: "Built-in browser (default)" },
+                        { id: "tripo_api", label: "Tripo 3D (key)", sub: "Uses a Tripo key" },
+                        { id: "blender_mcp", label: "Free Blender", sub: "Made for Roblox" },
                       ] as const
                     ).map((opt) => (
                       <Button
@@ -908,7 +908,7 @@ export function SettingsDialog({
 
                   <div className="flex flex-col gap-1">
                     <label htmlFor={tripoCanvasUrlInputId} className="text-xs font-medium text-ink-2">
-                      Tripo Agentic Canvas Project URL
+                      Tripo project link
                     </label>
                     <Input
                       id={tripoCanvasUrlInputId}
@@ -926,7 +926,7 @@ export function SettingsDialog({
                   <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                     <div className="flex flex-col gap-1">
                       <label htmlFor={tripoModelSelectId} className="text-xs font-medium text-ink-2">
-                        Tripo Model Series
+                        Tripo model version
                       </label>
                       <select
                         id={tripoModelSelectId}
@@ -944,7 +944,7 @@ export function SettingsDialog({
 
                     <div className="flex flex-col gap-1">
                       <label htmlFor={tripoKeyInputId} className="text-xs font-medium text-ink-2">
-                        Tripo OpenAPI v3 Key (optional, write-only)
+                        Tripo key (optional, never shown again)
                       </label>
                       <Input
                         id={tripoKeyInputId}
@@ -961,14 +961,14 @@ export function SettingsDialog({
                         placeholder={
                           cfg.has_tripo_api_key && !clearTripoKey
                             ? `Saved (${cfg.tripo_api_key_masked || "configured"})`
-                            : "tsk_… (optional for Tripo OpenAPI v3)"
+                            : "tsk_… (only if you use a key)"
                         }
                         className="font-mono text-xs"
                       />
                     </div>
                   </div>
                   <p id={tripoKeyHelpId} className="text-xs text-ink-3">
-                    Needed only if selecting Tripo OpenAPI v3 (`openapi.tripo3d.ai/v3`). Tripo Studio web credits work automatically via Shared Browser below.
+                    Only needed if you pick "Tripo 3D (key)". Your Tripo account credits work automatically through the built-in browser below.
                   </p>
 
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1017,25 +1017,25 @@ export function SettingsDialog({
 
               {/* Embedded Shared Headless Camoufox Browser (Login Once Across All Sessions) */}
               {cat === "create" && cfg && !cfg.web_engine && (
-                <section aria-label="Shared Camoufox browser" data-settings-camoufox className="flex flex-col gap-3 rounded-card border border-hairline bg-board/50 p-3.5">
+                <section aria-label="Built-in browser" data-settings-camoufox className="flex flex-col gap-3 rounded-card border border-hairline bg-board/50 p-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <ShieldCheck className="size-4 text-icon" strokeWidth={1.5} aria-hidden />
-                      <h3 className="text-base font-medium text-ink">Shared Browser (Camoufox · Login Once)</h3>
+                      <h3 className="text-base font-medium text-ink">Built-in Browser (sign in once)</h3>
                     </div>
                     <Pill className={browserStatus?.login_window_open ? "bg-pill-warn-bg px-2 py-0.5 text-xs text-pill-warn-fg" : browserStatus?.camoufox_installed || cfg.camoufox_available ? "bg-tag-mint-bg px-2 py-0.5 text-xs text-tag-mint-fg" : "bg-surface px-2 py-0.5 text-xs text-ink-2"}>
                       {browserStatus?.login_window_open
                         ? "Login window open"
                         : browserStatus?.camoufox_installed || cfg.camoufox_available
                           ? browserStatus?.profile_initialized
-                            ? "Headless · Profile ready"
-                            : "Headless · Not signed in"
-                          : "Camoufox missing"}
+                            ? "Ready"
+                            : "Not signed in yet"
+                          : "Browser not installed"}
                     </Pill>
                   </div>
 
                   <p className="text-xs text-ink-2">
-                    Embedded headless Camoufox profile shared across all Open-Ro sessions. Sign in once here to Tripo Studio, ChatGPT, or Creator Hub, close the sign-in window, and Open-Ro runs headlessly from then on.
+                    One private browser that Open-Ro uses for every chat. Sign in once to Tripo, ChatGPT or Creator Hub, close the window, and Open-Ro takes it from there.
                   </p>
 
                   {(browserStatus?.profile_dir || cfg.camoufox_profile_dir) && (
@@ -1054,7 +1054,7 @@ export function SettingsDialog({
                       className="gap-1.5 bg-surface max-md:min-h-11"
                     >
                       <ExternalLink className="size-3.5" strokeWidth={1.5} aria-hidden />
-                      Sign in: Tripo Canvas
+                      Sign in to Tripo
                     </Button>
                     <Button
                       type="button"
@@ -1110,20 +1110,20 @@ export function SettingsDialog({
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
                       {cfg.secrets_dir_shared && (
-                        <Pill className="bg-pill-active-bg px-2 py-0.5 text-xs text-pill-active-fg">Shared secrets</Pill>
+                        <Pill className="bg-pill-active-bg px-2 py-0.5 text-xs text-pill-active-fg">Keys shared</Pill>
                       )}
                       <Pill className="bg-tag-research-bg px-2 py-0.5 text-xs text-tag-research-fg">
                         {cfg.has_gemini_api_key || cfg.has_gemini_key || cfg.has_openai_image_api_key
                           ? "API key saved"
                           : imageProvider === "chatgpt"
-                            ? "Shared browser"
+                            ? "Built-in browser"
                             : "Optional key"}
                       </Pill>
                     </div>
                   </div>
 
                   <p className="text-xs text-ink-2">
-                    Default uses ChatGPT in the shared browser; API keys are stored write-only.
+                    By default images come from your signed-in ChatGPT. Keys you add are saved privately and never shown again.
                   </p>
 
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
