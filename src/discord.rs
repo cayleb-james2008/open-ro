@@ -158,6 +158,8 @@ pub struct RoleSpec {
     pub name: &'static str,
     pub permissions: u64,
     pub hoist: bool,
+    /// 0xRRGGBB; 0 is no color.
+    pub color: u32,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -222,6 +224,48 @@ pub struct Blueprint {
 /// Roles members opt into; the only things the bot may ping.
 pub const PING_ROLES: [&str; 5] = ["Update Ping", "Code Ping", "Event Ping", "Sneak Ping", "Poll Ping"];
 const PING_QUESTION: &str = "What should we ping you for?";
+/// Raised when the blueprint gains something an already built server should get too.
+const BLUEPRINT_VERSION: u32 = 2;
+/// `(emoji, role, color)` members give themselves in #roles; one color at a time.
+const COLOR_ROLES: [(&str, &str, u32); 6] = [
+    ("🔴", "Red", 0xE74C3C), ("🟠", "Orange", 0xE67E22), ("🟡", "Yellow", 0xF1C40F),
+    ("🟢", "Green", 0x2ECC71), ("🔵", "Blue", 0x3498DB), ("🟣", "Purple", 0x9B59B6),
+];
+/// One emoji per entry of [`PING_ROLES`].
+const PING_EMOJIS: [&str; 5] = ["📣", "🎁", "🎉", "👀", "📊"];
+/// `(messages, role, color)`. Messages count at most once a minute per member.
+const LEVELS: [(u32, &str, u32); 4] =
+    [(10, "Rookie", 0x95A5A6), (50, "Duelist", 0x1ABC9C), (200, "Elite", 0xE91E63), (750, "Legend", 0xFFD700)];
+const XP_CHANNELS: [&str; 5] = ["general", "card-pulls", "squads-and-strategy", "help", "off-topic"];
+
+/// What a blueprint channel is called on the server; the blueprint name stays its key.
+pub fn shown_name(name: &str) -> String {
+    let emoji = match name {
+        "rules" => "📜", "announcements" => "📣", "update-log" => "🛠️", "sneaks" => "👀", "polls" => "📊",
+        "codes" => "🎁", "faq" => "❓", "roles" => "🎭", "general" => "💬", "card-pulls" => "🃏",
+        "squads-and-strategy" => "⚔️", "help" => "🙋", "off-topic" => "🎲", "bug-reports" => "🐛",
+        "suggestions" => "💡", "open-a-ticket" => "🎫", "mod-log" => "🗂️", "automod-alerts" => "🚨",
+        "staff-chat" => "🔒", "START HERE" => return "✨ START HERE".into(), "COMMUNITY" => return "💫 COMMUNITY".into(),
+        "FEEDBACK" => return "📝 FEEDBACK".into(), "SUPPORT" => return "🛟 SUPPORT".into(), "STAFF" => return "🛡️ STAFF".into(),
+        _ => return name.to_string(),
+    };
+    format!("{emoji}・{name}")
+}
+
+fn url_emoji(emoji: &str) -> String {
+    emoji.bytes().map(|b| format!("%{b:02X}")).collect()
+}
+
+/// `(key, message, [(emoji, role)])` for the pickers in #roles.
+fn role_panels() -> [(&'static str, String, Vec<(&'static str, &'static str)>); 2] {
+    let pings: Vec<(&str, &str)> = PING_EMOJIS.into_iter().zip(PING_ROLES).collect();
+    let colors: Vec<(&str, &str)> = COLOR_ROLES.iter().map(|c| (c.0, c.1)).collect();
+    let rows = |list: &[(&str, &str)]| list.iter().map(|(e, r)| format!("{e} {r}")).collect::<Vec<_>>().join("\n");
+    [
+        ("pings", format!("**🔔 Pick your pings**\nTap to get one, tap again to remove it.\n{}", rows(&pings)), pings),
+        ("colors", format!("**🎨 Pick your name color**\n{}", rows(&colors)), colors),
+    ]
+}
 
 /// The server for the anime card game.
 pub fn blueprint() -> Blueprint {
@@ -233,10 +277,13 @@ pub fn blueprint() -> Blueprint {
     let words = |list: &[&str]| json!({ "keyword_filter": list });
     // "Developer" has no powers: the person running the game gives it to themselves to show who they are.
     let mut roles = vec![
-        RoleSpec { name: "Developer", permissions: 0, hoist: true },
-        RoleSpec { name: "Moderator", permissions: MODERATE_MEMBERS | MANAGE_MESSAGES | MANAGE_THREADS, hoist: true },
+        RoleSpec { name: "Developer", permissions: 0, hoist: true, color: 0xFF4D6D },
+        RoleSpec { name: "Moderator", permissions: MODERATE_MEMBERS | MANAGE_MESSAGES | MANAGE_THREADS, hoist: true, color: 0x5865F2 },
     ];
-    roles.extend(PING_ROLES.iter().map(|name| RoleSpec { name, permissions: 0, hoist: false }));
+    let plain = |name, hoist, color| RoleSpec { name, permissions: 0, hoist, color };
+    roles.extend(LEVELS.iter().rev().map(|(_, name, color)| plain(name, true, *color)));
+    roles.extend(COLOR_ROLES.iter().map(|(_, name, color)| plain(name, false, *color)));
+    roles.extend(PING_ROLES.iter().map(|name| plain(name, false, 0)));
     let mut channels = vec![
         ch("START HERE", "rules", 0, Read, 0, true),
         ch("START HERE", "announcements", 5, Read, 0, true),
@@ -245,6 +292,7 @@ pub fn blueprint() -> Blueprint {
         ch("START HERE", "polls", 0, Read, 0, false),
         ch("START HERE", "codes", 0, Read, 0, true),
         ch("START HERE", "faq", 0, Read, 0, true),
+        ch("START HERE", "roles", 0, Read, 0, true),
         ch("COMMUNITY", "general", 0, Send, 5, true),
         ch("COMMUNITY", "card-pulls", 0, Send, 15, true),
         ch("COMMUNITY", "squads-and-strategy", 0, Send, 0, true),
@@ -321,6 +369,17 @@ struct State {
     /// The whole blueprint has been applied once; until then connecting resumes it.
     #[serde(default)]
     built: bool,
+    #[serde(default)]
+    version: u32,
+    /// Member id -> `(messages counted, minute of the last one)`.
+    #[serde(default)]
+    xp: BTreeMap<String, (u32, u64)>,
+    /// Channel id -> newest message already counted.
+    #[serde(default)]
+    xp_cursor: BTreeMap<String, String>,
+    /// `member:role` for roles given through #roles, so a second tap takes one back.
+    #[serde(default)]
+    picked: BTreeSet<String>,
     welcome_cursor: Option<String>,
     /// User id -> open ticket thread id.
     tickets: BTreeMap<String, String>,
@@ -352,6 +411,7 @@ fn cap(kind: &str) -> Option<(usize, u64)> {
         "mass_ping" => Some((2, 86_400)),
         // Each welcome mentions up to 20 joiners, so a join flood is a mass ping too.
         "welcome" => Some((3, 3_600)),
+        "levelup" => Some((10, 3_600)),
         "timeout" => Some((20, 3_600)),
         "alias" => Some((2, 3_600)),
         "art" => Some((6, 3_600)),
@@ -568,7 +628,7 @@ impl Discord {
         if self.paused() {
             return json!({ "state": "error", "error": PAUSED });
         }
-        if !self.state().is_ok_and(|s| s.built) {
+        if !self.state().is_ok_and(|s| s.built && s.version >= BLUEPRINT_VERSION) {
             return match self.apply(&blueprint()) {
                 Ok(steps) => json!({ "state": "connected", "built": steps.iter().filter(|s| s.action == "create").count(),
                     "blocked": steps.iter().filter(|s| s.action == "blocked").map(|s| s.name.clone()).collect::<Vec<_>>() }),
@@ -987,11 +1047,18 @@ impl Discord {
         for r in &bp.roles {
             let key = format!("role:{}", r.name);
             let id = match find(&roles, run.st.managed.get(&key), |v| v["name"] == r.name) {
-                Some(v) => run.keep(&key, text(&v["id"]))?,
+                Some(v) => {
+                    let id = run.keep(&key, text(&v["id"]))?;
+                    // Only a role nobody has colored.
+                    if r.color != 0 && v["color"].as_u64().unwrap_or(0) == 0 {
+                        run.change("update", "role", r.name, "color", "PATCH", &format!("/guilds/{g}/roles/{id}"), Some(json!({ "color": r.color })))?;
+                    }
+                    id
+                }
                 None => run.create(
                     "role", &key, r.name, "",
                     &format!("/guilds/{g}/roles"),
-                    json!({ "name": r.name, "permissions": r.permissions.to_string(), "hoist": r.hoist, "mentionable": false }),
+                    json!({ "name": r.name, "permissions": r.permissions.to_string(), "hoist": r.hoist, "color": r.color, "mentionable": false }),
                 )?,
             };
             role_ids.insert(r.name, id);
@@ -1039,15 +1106,20 @@ impl Discord {
             if !category_ids.contains_key(spec.category) {
                 let key = format!("category:{}", spec.category);
                 let found = find(&channels, run.st.managed.get(&key), |v| {
-                    v["type"] == 4 && text(&v["name"]).eq_ignore_ascii_case(spec.category)
+                    v["type"] == 4
+                        && [spec.category.to_string(), shown_name(spec.category)].iter().any(|n| text(&v["name"]).eq_ignore_ascii_case(n))
                 });
                 let staff = bp.channels.iter().filter(|c| c.category == spec.category).all(|c| c.access == Access::Staff);
                 let id = match found {
-                    Some(v) => run.keep(&key, text(&v["id"]))?,
+                    Some(v) => {
+                        let id = run.keep(&key, text(&v["id"]))?;
+                        run.dress(v, &id, spec.category)?;
+                        id
+                    }
                     None => run.create(
                         "category", &key, spec.category, "",
                         &format!("/guilds/{g}/channels"),
-                        json!({ "name": spec.category, "type": 4,
+                        json!({ "name": shown_name(spec.category), "type": 4,
                             "permission_overwrites": as_json(&overwrites(if staff { Access::Staff } else { Access::Send })) }),
                     )?,
                 };
@@ -1058,11 +1130,12 @@ impl Discord {
             let family = |kind: u64| if kind == 5 { 0 } else { kind };
             let found = find(&channels, run.st.managed.get(&key), |v| {
                 v["type"].as_u64().map(family) == Some(family(spec.kind.into()))
-                    && text(&v["name"]).eq_ignore_ascii_case(spec.name)
+                    && [spec.name.to_string(), shown_name(spec.name)].iter().any(|n| text(&v["name"]).eq_ignore_ascii_case(n))
             });
             let id = match found {
                 Some(v) => {
                     let id = run.keep(&key, text(&v["id"]))?;
+                    run.dress(&v, &id, spec.name)?;
                     // One overwrite at a time, merged: the owner's other settings stay.
                     for (target, kind, allow, deny) in overwrites(spec.access) {
                         let old = list(&v["permission_overwrites"]).iter().find(|o| o["id"] == target.as_str());
@@ -1084,7 +1157,7 @@ impl Discord {
                     continue;
                 }
                 None => {
-                    let mut body = json!({ "name": spec.name, "type": spec.kind, "parent_id": category_ids[spec.category],
+                    let mut body = json!({ "name": shown_name(spec.name), "type": spec.kind, "parent_id": category_ids[spec.category],
                         "permission_overwrites": as_json(&overwrites(spec.access)) });
                     if spec.slowmode > 0 {
                         body["rate_limit_per_user"] = json!(spec.slowmode);
@@ -1231,6 +1304,28 @@ impl Discord {
             }
         }
 
+        if let Some(cid) = channel("roles") {
+            for (panel, content, emojis) in role_panels() {
+                let key = format!("message:{panel}");
+                if run.st.managed.contains_key(&key) {
+                    continue;
+                }
+                if !cid.starts_with("new:") {
+                    let recent = self.get(&format!("/channels/{cid}/messages?limit=50"))?;
+                    if let Some(m) = list(&recent).iter().find(|m| m["author"]["id"] == me.as_str() && m["content"] == content.as_str()) {
+                        run.keep(&key, text(&m["id"]))?;
+                        continue;
+                    }
+                }
+                let body = json!({ "content": content, "allowed_mentions": { "parse": [] } });
+                let mid = run.create("message", &key, panel, "role picker", &format!("/channels/{cid}/messages"), body)?;
+                for (emoji, _) in emojis {
+                    run.change("update", "reaction", panel, "adds a role button", "PUT",
+                        &format!("/channels/{cid}/messages/{mid}/reactions/{}/@me", url_emoji(emoji)), None)?;
+                }
+            }
+        }
+
         // Last: it has the strictest requirements, so nothing else waits on it.
         if !community {
             run.blocked("onboarding", "onboarding", "owner step: enable Community, then apply again");
@@ -1275,6 +1370,7 @@ impl Discord {
 
         if write {
             run.st.built = true;
+            run.st.version = BLUEPRINT_VERSION;
             self.save(&run.st)?;
         }
         Ok(run.steps)
@@ -1391,14 +1487,22 @@ impl Discord {
         if self.paused() {
             return Ok(json!({ "paused": true }));
         }
+        let mut errors = Vec::new();
+        // A server built by an older version gets what is new, once.
+        if self.state().is_ok_and(|s| s.built && s.version < BLUEPRINT_VERSION) {
+            if let Err(e) = self.apply(&blueprint()) {
+                errors.push(format!("setup update: {e}"));
+            }
+        }
         let _s = lock(&STATE);
         let mut st = self.connected()?;
-        let mut errors = Vec::new();
         let welcomed = self.welcome(&mut st).map_err(|e| errors.push(format!("welcome: {e}"))).unwrap_or(0);
         let closed = self.close_idle(&mut st, &mut errors).map_err(|e| errors.push(format!("close tickets: {e}"))).unwrap_or(0);
         let opened = self.open_tickets(&mut st, &mut errors).map_err(|e| errors.push(format!("open tickets: {e}"))).unwrap_or(0);
         let strikes = self.moderate_alerts(&mut st, &mut errors).map_err(|e| errors.push(format!("auto-moderation: {e}"))).unwrap_or(0);
-        Ok(json!({ "welcomed": welcomed, "tickets_closed": closed, "tickets_opened": opened, "strikes": strikes, "errors": errors }))
+        let roles = self.pick_roles(&mut st, &mut errors).map_err(|e| errors.push(format!("role picker: {e}"))).unwrap_or(0);
+        let levels = self.level_up(&mut st, &mut errors).map_err(|e| errors.push(format!("levels: {e}"))).unwrap_or(0);
+        Ok(json!({ "roles_changed": roles, "level_ups": levels, "welcomed": welcomed, "tickets_closed": closed, "tickets_opened": opened, "strikes": strikes, "errors": errors }))
     }
 
     /// The ladder. Discord's AutoMod already blocks the message and says why. Each alert it
@@ -1466,6 +1570,96 @@ impl Discord {
         }
         self.save(st)?;
         Ok(counted)
+    }
+
+    /// A tap on an emoji in #roles gives the role, a second tap takes it back. The bot
+    /// clears the tap, so the panel always reads the same.
+    fn pick_roles(&self, st: &mut State, errors: &mut Vec<String>) -> R<usize> {
+        let Some(desk) = st.managed.get("channel:roles").cloned() else {
+            return Ok(0);
+        };
+        let g = st.guild_id.clone();
+        let mut changed = 0;
+        for (panel, _, emojis) in role_panels() {
+            let Some(mid) = st.managed.get(&format!("message:{panel}")).cloned() else { continue };
+            for (emoji, role) in &emojis {
+                let Some(role_id) = st.managed.get(&format!("role:{role}")).cloned() else { continue };
+                let reactions = format!("/channels/{desk}/messages/{mid}/reactions/{}", url_emoji(emoji));
+                let got = self.get(&format!("{reactions}?limit=100"))?;
+                let users = list(&got).iter().filter(|u| u["bot"] != true).filter_map(|u| snowflake(text(&u["id"])).ok());
+                // A few per pass, so a pile-on cannot turn into a burst of writes.
+                for user in users.take(10) {
+                    let has = st.picked.contains(&format!("{user}:{role_id}"));
+                    let mut set = |id: &str, on: bool, st: &mut State| -> R<()> {
+                        self.write("pick", if on { "PUT" } else { "DELETE" }, &format!("/guilds/{g}/members/{user}/roles/{id}"), None, None)?;
+                        let key = format!("{user}:{id}");
+                        if on { st.picked.insert(key) } else { st.picked.remove(&key) };
+                        changed += 1;
+                        Ok(())
+                    };
+                    let mut result = set(&role_id, !has, st);
+                    if result.is_ok() && !has && panel == "colors" {
+                        for (_, other, _) in COLOR_ROLES.iter().filter(|c| c.1 != *role) {
+                            let old = st.managed.get(&format!("role:{other}")).filter(|id| st.picked.contains(&format!("{user}:{id}"))).cloned();
+                            if let Some(id) = old {
+                                result = result.and_then(|_| set(&id, false, st));
+                            }
+                        }
+                    }
+                    if let Err(e) = result.and_then(|_| self.write("pick", "DELETE", &format!("{reactions}/{user}"), None, None).map(|_| ())) {
+                        errors.push(format!("role for {user}: {e}"));
+                    }
+                    self.save(st)?;
+                }
+            }
+        }
+        Ok(changed)
+    }
+
+    /// Chatting earns level roles. Only who wrote and when is looked at, never the text.
+    fn level_up(&self, st: &mut State, errors: &mut Vec<String>) -> R<usize> {
+        let g = st.guild_id.clone();
+        let general = st.managed.get("channel:general").cloned();
+        let mut ups = 0;
+        for name in XP_CHANNELS {
+            let Some(cid) = st.managed.get(&format!("channel:{name}")).cloned() else { continue };
+            let Some(cursor) = st.xp_cursor.get(&cid).cloned() else {
+                // First look: count from now, not the whole history.
+                let now = (now_secs() * 1000).saturating_sub(DISCORD_EPOCH_MS) << 22;
+                st.xp_cursor.insert(cid, now.to_string());
+                continue;
+            };
+            let mut new = list(&self.get(&format!("/channels/{cid}/messages?after={cursor}&limit=100"))?).to_vec();
+            new.sort_by_key(|m| text(&m["id"]).parse::<u64>().unwrap_or(0));
+            for m in &new {
+                st.xp_cursor.insert(cid.clone(), text(&m["id"]).to_string());
+                let Ok(user) = snowflake(text(&m["author"]["id"])) else { continue };
+                if m["author"]["bot"] == true || !(m["type"] == 0 || m["type"] == 19) {
+                    continue;
+                }
+                let minute = (text(&m["id"]).parse::<u64>().unwrap_or(0) >> 22) / 60_000;
+                let seen = st.xp.entry(user.to_string()).or_default();
+                if seen.1 == minute {
+                    continue;
+                }
+                *seen = (seen.0 + 1, minute);
+                let Some((_, role, _)) = LEVELS.iter().find(|l| l.0 == seen.0) else { continue };
+                let Some(id) = st.managed.get(&format!("role:{role}")) else { continue };
+                if let Err(e) = self.write("pick", "PUT", &format!("/guilds/{g}/members/{user}/roles/{id}"), None, None) {
+                    errors.push(format!("level role for {user}: {e}"));
+                    continue;
+                }
+                ups += 1;
+                if let Some(general) = &general {
+                    let body = json!({ "content": format!("GG <@{user}>, you are now **{role}** 🎉"), "allowed_mentions": { "parse": [], "users": [user] } });
+                    if let Err(e) = self.write("levelup", "POST", &format!("/channels/{general}/messages"), Some(&body), None) {
+                        errors.push(format!("level message: {e}"));
+                    }
+                }
+            }
+        }
+        self.save(st)?;
+        Ok(ups)
     }
 
     fn welcome(&self, st: &mut State) -> R<usize> {
@@ -1635,6 +1829,15 @@ impl Run<'_> {
 
     fn blocked(&mut self, kind: &'static str, name: &str, why: &str) {
         self.step("blocked", kind, name, why);
+    }
+
+    /// Give a channel its emoji name, only while it still has the plain one.
+    fn dress(&mut self, v: &Value, id: &str, name: &str) -> R<()> {
+        let shown = shown_name(name);
+        if shown != name && text(&v["name"]).eq_ignore_ascii_case(name) {
+            self.change("update", "channel", name, "emoji name", "PATCH", &format!("/channels/{id}"), Some(json!({ "name": shown })))?;
+        }
+        Ok(())
     }
 
     /// Remember an existing object under its blueprint key.
