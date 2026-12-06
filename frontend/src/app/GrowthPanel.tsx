@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
-import { BadgeDollarSign, ExternalLink, MessagesSquare, PauseCircle, RefreshCw, Send } from "lucide-react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { BadgeDollarSign, Check, ExternalLink, MessagesSquare, PauseCircle, RefreshCw, Send } from "lucide-react";
 import { Button, Input, Pill, PillIndicator, Textarea } from "@/components/ui";
 import { call } from "./ship/api";
 
@@ -20,6 +20,7 @@ type DiscordStatus = {
   ban_review?: string[];
   invite_url?: string | null;
   open_tickets?: string[];
+  managed?: Record<string, string>;
   owner_steps?: string[];
   last_upkeep?: { at: number; result?: Record<string, unknown>; error?: string } | null;
   upkeep_problems?: string[];
@@ -121,6 +122,21 @@ function StepList({ steps }: { steps: Step[] }) {
   );
 }
 
+type Detected = { message_content?: boolean; intent_url?: string; guild_id?: string; guilds?: { id: string; name: string }[] };
+const linkCls = "inline-flex w-fit items-center gap-1.5 text-sm text-blue underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
+
+function SetupStep({ n, title, done, children }: { n: number; title: string; done: boolean; children?: React.ReactNode }) {
+  return (
+    <li className="flex gap-3">
+      <span className={`mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full text-xs ${done ? "bg-ink text-board" : "border border-hairline text-ink-2"}`} aria-hidden>{done ? <Check className="size-3.5" strokeWidth={2} /> : n}</span>
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <p className="text-sm font-medium text-ink">{title}{done ? <span className="sr-only"> (done)</span> : null}</p>
+        {done ? null : children}
+      </div>
+    </li>
+  );
+}
+
 function DiscordSection({ announce }: { announce: (m: string) => void }) {
   const [st, setSt] = useState<DiscordStatus | null>(null);
   // The status reload sets loadErr only, so a refused action's message stays on screen.
@@ -134,6 +150,9 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
   const [ask, setAsk] = useState("");
   const [reply, setReply] = useState<AgentReply | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [info, setInfo] = useState<Detected | null>(null);
+  const [probeErr, setProbeErr] = useState<string | null>(null);
+  const autoSetup = useRef(false);
 
   const load = useCallback(async () => {
     const [s, log] = await Promise.all([
@@ -169,19 +188,24 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
     return r;
   };
 
-  const find = () =>
-    run("find", async () => {
-      const r = await call<{ guild_id?: string; guilds?: { id: string; name: string }[] }>("/api/discord/detect", {});
-      if (r.ok) setGuilds(r.guild_id ? [] : r.guilds ?? []);
-      return r;
-    });
+  // Reads only: asks Discord what the pasted token can see.
+  const probe = useCallback(async () => {
+    const r = await call<Detected>("/api/discord/detect", {});
+    if (r.ok) {
+      setInfo(r);
+      setGuilds(r.guild_id ? [] : r.guilds ?? []);
+      setProbeErr(null);
+    } else setProbeErr(r.error || "Could not reach Discord.");
+    return r;
+  }, []);
+  const find = () => run("find", async () => { const r = await probe(); void load(); return r; });
   const saveToken = (e: FormEvent) => {
     e.preventDefault();
     if (!token.trim()) return;
     void run("token", () => call("/api/discord/token", { token: token.trim() }), "Bot token saved.").then((r) => {
       if (!r.ok) return;
       setToken("");
-      void find();
+      void run("find", probe);
     });
   };
   const chooseServer = (id: string) =>
@@ -190,6 +214,32 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
       if (r.ok) setGuilds([]);
       return r;
     }, "Server saved.");
+
+  const hasToken = Boolean(st?.has_token);
+  const inServer = Boolean(st?.guild_id);
+  const setUp = Object.keys(st?.managed ?? {}).length > 0;
+  const intentOn = info?.message_content === true;
+  const waiting = hasToken && !probeErr && (!inServer || !intentOn);
+  // While the owner is in Discord's pages, notice each finished step by itself.
+  useEffect(() => {
+    if (!waiting) return;
+    const t = window.setInterval(() => void probe().then(() => load()), 5000);
+    return () => window.clearInterval(t);
+  }, [waiting, probe, load]);
+  useEffect(() => {
+    if (hasToken && !info && !probeErr) void probe();
+  }, [hasToken, info, probeErr, probe]);
+  // The bot is in the server: set it up without asking again. Adds only; never deletes.
+  useEffect(() => {
+    if (!inServer || !hasToken || setUp || st?.paused || autoSetup.current) return;
+    autoSetup.current = true;
+    void run("apply", async () => {
+      const r = await call<{ steps: Step[] }>("/api/discord/apply", {}, { timeoutMs: 120000 });
+      if (r.ok) setSteps(r.steps ?? []);
+      return r;
+    }, "Your server is set up.");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inServer, hasToken, setUp, st?.paused]);
 
   if (!st) {
     return (
@@ -219,39 +269,57 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
         </Notice>
       ) : null}
 
-      {!configured ? (
-        <ol className="list-decimal space-y-1 pl-5 text-sm text-ink-2">
-          {(st.owner_steps ?? []).map((s) => <li key={s}>{s}</li>)}
+      {!(hasToken && inServer && setUp && intentOn) ? (
+        <ol className="flex flex-col gap-4" aria-label="Discord setup">
+          <SetupStep n={1} title="Make your bot and paste its token" done={hasToken && !probeErr}>
+            <p className="text-xs text-ink-2">Open the Developer Portal, press New Application, name it, open the Bot tab, press Reset Token and copy it. This is the one thing to paste; it stays on this computer.</p>
+            <a href="https://discord.com/developers/applications" target="_blank" rel="noopener noreferrer" className={linkCls}>Open the Discord Developer Portal <ExternalLink className="size-3.5" strokeWidth={1.5} aria-hidden /><span className="sr-only">(opens Discord in a new tab)</span></a>
+            <form onSubmit={saveToken} className="flex flex-col gap-2 sm:flex-row" aria-label="Bot token">
+              <Input id="growth-token" type="password" autoComplete="off" spellCheck={false} aria-label="Bot token" placeholder="Paste the token" value={token} onChange={(e) => setToken(e.target.value)} className="max-md:h-11" />
+              <Button type="submit" disabled={!token.trim()} loading={busy === "token"} className="max-md:min-h-11">Connect</Button>
+            </form>
+            {probeErr ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-xs text-danger">{probeErr}</p>
+                {hasToken ? <Button type="button" variant="outline" size="sm" onClick={() => void find()} loading={busy === "find"} className="max-md:min-h-11">Try again</Button> : null}
+              </div>
+            ) : null}
+          </SetupStep>
+          <SetupStep n={2} title="Let it read messages, so moderation works" done={intentOn}>
+            <p className="text-xs text-ink-2">On the Bot page, switch on Message Content Intent and press Save. This step ticks by itself.</p>
+            {hasToken ? <a href={info?.intent_url ?? "https://discord.com/developers/applications"} target="_blank" rel="noopener noreferrer" className={linkCls}>Open the Bot page <ExternalLink className="size-3.5" strokeWidth={1.5} aria-hidden /><span className="sr-only">(opens Discord in a new tab)</span></a> : <p className="text-xs text-ink-3">Needs step 1.</p>}
+          </SetupStep>
+          <SetupStep n={3} title="Add it to your server" done={inServer}>
+            <p className="text-xs text-ink-2">No server yet? In Discord press the + under your server list, then Create My Own. Then use the button and pick the server. This step ticks by itself.</p>
+            {st.invite_url ? <a href={st.invite_url} target="_blank" rel="noopener noreferrer" className={linkCls}>Add the bot to my server <ExternalLink className="size-3.5" strokeWidth={1.5} aria-hidden /><span className="sr-only">(opens Discord in a new tab)</span></a> : <p className="text-xs text-ink-3">Needs step 1.</p>}
+            {guilds.length > 1 ? (
+              <div className="flex flex-col gap-1.5" role="group" aria-label="Which server is the game's?">
+                <p className="text-sm text-ink">The bot is in more than one server. Which is the game's?</p>
+                <div className="flex flex-wrap gap-2">
+                  {guilds.map((g) => <Button key={g.id} type="button" variant="outline" onClick={() => void chooseServer(g.id)} className="max-md:min-h-11">{g.name}</Button>)}
+                </div>
+              </div>
+            ) : null}
+          </SetupStep>
+          <SetupStep n={4} title="Open-Ro builds the server" done={setUp}>
+            <p className="text-xs text-ink-2">{busy === "apply" ? "Setting up channels, roles, rules and the welcome…" : "Automatic once the bot is in your server. Nothing is ever deleted."}</p>
+            {inServer && !setUp && busy !== "apply" && err ? <Button type="button" variant="outline" size="sm" className="w-fit max-md:min-h-11" onClick={() => void run("apply", async () => { const r = await call<{ steps: Step[] }>("/api/discord/apply", {}, { timeoutMs: 120000 }); if (r.ok) setSteps(r.steps ?? []); return r; }, "Your server is set up.")}>Try again</Button> : null}
+          </SetupStep>
         </ol>
-      ) : null}
-
-      <form onSubmit={saveToken} className="flex flex-col gap-1.5" aria-labelledby="growth-token-label">
-        <label id="growth-token-label" htmlFor="growth-token" className="text-sm font-medium text-ink">Bot token</label>
-        <p id="growth-token-hint" className="text-xs text-ink-2">{st.token_masked ? `Saved (${st.token_masked}). Paste a new one to replace it.` : "Kept in OpenRO's secret store on this computer. It is never shown again."}</p>
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <Input id="growth-token" type="password" autoComplete="off" spellCheck={false} aria-describedby="growth-token-hint" value={token} onChange={(e) => setToken(e.target.value)} className="max-md:h-11" />
-          <Button type="submit" size="default" disabled={!token.trim()} loading={busy === "token"} className="max-md:min-h-11">Save token</Button>
-        </div>
-      </form>
-
-      {st.has_token ? (
+      ) : (
         <div className="flex flex-wrap items-center gap-3">
-          {st.invite_url ? (
-            <a href={st.invite_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-sm text-blue underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">
-              Invite the bot to your server <ExternalLink className="size-3.5" strokeWidth={1.5} aria-hidden /><span className="sr-only">(opens Discord in a new tab)</span>
-            </a>
-          ) : null}
-          <Button type="button" variant="outline" onClick={() => void find()} loading={busy === "find"} className="max-md:min-h-11">{st.guild_id ? "Check the connection" : "Find my server"}</Button>
-          {st.guild_id ? <span className="text-xs text-ink-2">Server found.</span> : null}
+          <p className="text-sm text-ink-2">Your server is set up and the helper is running it.</p>
+          <Button type="button" variant="outline" size="sm" onClick={() => void find()} loading={busy === "find"} className="max-md:min-h-11">Check the connection</Button>
         </div>
-      ) : null}
-      {guilds.length > 1 ? (
-        <div className="flex flex-col gap-1.5" role="group" aria-label="Which server is the game's?">
-          <p className="text-sm font-medium text-ink">The bot is in more than one server. Which is the game's?</p>
-          <div className="flex flex-wrap gap-2">
-            {guilds.map((g) => <Button key={g.id} type="button" variant="outline" onClick={() => void chooseServer(g.id)} className="max-md:min-h-11">{g.name}</Button>)}
-          </div>
-        </div>
+      )}
+      {hasToken && setUp && intentOn && inServer ? (
+        <details className="text-sm text-ink-2">
+          <summary className="w-fit cursor-pointer text-sm text-ink">Change the bot token</summary>
+          <form onSubmit={saveToken} className="mt-2 flex flex-col gap-2 sm:flex-row" aria-label="New bot token">
+            <Input type="password" autoComplete="off" spellCheck={false} aria-label="New bot token" placeholder={st.token_masked ? `Saved (${st.token_masked}). Paste a new one` : "Paste the token"} value={token} onChange={(e) => setToken(e.target.value)} className="max-md:h-11" />
+            <Button type="submit" variant="outline" disabled={!token.trim()} loading={busy === "token"} className="max-md:min-h-11">Replace</Button>
+          </form>
+        </details>
       ) : null}
 
       {configured ? (
@@ -265,108 +333,112 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
         </form>
       ) : null}
 
-      <div className="flex flex-col gap-3 border-t border-hairline pt-3">
-        <Toggle
-          label="Time out members who keep breaking the rules"
-          hint="Each time Discord's AutoMod blocks a member's message, that counts as a strike for 7 days. The second strike is a 1 hour timeout, the third 24 hours. After that it only tells you: bans are always your call. It never reads message text."
-          checked={Boolean(st.ladder_on)}
-          onChange={(on) => void run("ladder", () => call("/api/discord/ladder", { on }), on ? "Auto-moderation on." : "Auto-moderation off.")}
-        />
-        <Toggle
-          label="Post game updates to Discord"
-          hint="When you publish the game live, #update-log gets the version and what shipped. It never pings anyone."
-          checked={Boolean(st.announces_updates)}
-          onChange={(on) => void run("announce", () => call("/api/discord/announce", { on }), on ? "Update posts on." : "Update posts off.")}
-        />
-        <Toggle
-          label="Pause all Discord changes"
-          hint="While paused, OpenRO and its helper change nothing on Discord. Reading still works."
-          checked={Boolean(st.paused)}
-          disabled={busy !== null}
-          onChange={(on) => void run("pause", () => call("/api/discord/pause", { paused: on }), on ? "Discord changes paused." : "Discord changes resumed.")}
-        />
-        <Toggle
-          label="Let the AI helper read member messages"
-          hint="Off by default. Turning it on sends members' messages to your AI model provider. Discord's developer terms neither allow nor ban this outright. As we read them (not legal advice), it is only OK if the provider has agreed in writing to use the messages just for you, with no training or reuse of its own, and deletes them when you stop. A personal chat plan, a free tier that trains on inputs, or a coding CLI subscription usually does not give that promise. Your bot also needs a privacy policy that names the provider, and the Message Content intent turned on in the Developer Portal. Telling members in the server that an AI reads messages is recommended."
-          checked={Boolean(st.agent_reads_messages)}
-          disabled={busy !== null}
-          onChange={(on) => void run("reads", () => call("/api/discord/member-reading", { on }), on ? "Member reading on." : "Member reading off.")}
-        />
-      </div>
-
-      <div className="flex flex-col gap-2 border-t border-hairline pt-3">
-        <h4 className="text-sm font-medium text-ink">Server setup</h4>
-        <p className={sub}>Channels, roles and rules for the game's community. Applying only adds what is missing; it never deletes.</p>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" disabled={!configured} loading={busy === "preview"} className="max-md:min-h-11" onClick={() => void run("preview", async () => {
-            const r = await call<{ steps: Step[] }>("/api/discord/preview", {}, { timeoutMs: 60000 });
-            if (r.ok) setSteps(r.steps ?? []);
-            return r;
-          })}>See changes</Button>
-          <Button size="sm" disabled={!configured || st.paused} loading={busy === "apply"} className="max-md:min-h-11" onClick={() => void run("apply", async () => {
-            const r = await call<{ steps: Step[] }>("/api/discord/apply", {}, { timeoutMs: 120000 });
-            if (r.ok) setSteps(r.steps ?? []);
-            return r;
-          }, "Setup applied.")}>Apply setup</Button>
+      {hasToken && inServer && setUp ? (
+        <>
+        <div className="flex flex-col gap-3 border-t border-hairline pt-3">
+          <Toggle
+            label="Time out members who keep breaking the rules"
+            hint="Each time Discord's AutoMod blocks a member's message, that counts as a strike for 7 days. The second strike is a 1 hour timeout, the third 24 hours. After that it only tells you: bans are always your call. It never reads message text."
+            checked={Boolean(st.ladder_on)}
+            onChange={(on) => void run("ladder", () => call("/api/discord/ladder", { on }), on ? "Auto-moderation on." : "Auto-moderation off.")}
+          />
+          <Toggle
+            label="Post game updates to Discord"
+            hint="When you publish the game live, #update-log gets the version and what shipped. It never pings anyone."
+            checked={Boolean(st.announces_updates)}
+            onChange={(on) => void run("announce", () => call("/api/discord/announce", { on }), on ? "Update posts on." : "Update posts off.")}
+          />
+          <Toggle
+            label="Pause all Discord changes"
+            hint="While paused, OpenRO and its helper change nothing on Discord. Reading still works."
+            checked={Boolean(st.paused)}
+            disabled={busy !== null}
+            onChange={(on) => void run("pause", () => call("/api/discord/pause", { paused: on }), on ? "Discord changes paused." : "Discord changes resumed.")}
+          />
+          <Toggle
+            label="Let the AI helper read member messages"
+            hint="Off by default. Turning it on sends members' messages to your AI model provider. Discord's developer terms neither allow nor ban this outright. As we read them (not legal advice), it is only OK if the provider has agreed in writing to use the messages just for you, with no training or reuse of its own, and deletes them when you stop. A personal chat plan, a free tier that trains on inputs, or a coding CLI subscription usually does not give that promise. Your bot also needs a privacy policy that names the provider, and the Message Content intent turned on in the Developer Portal. Telling members in the server that an AI reads messages is recommended."
+            checked={Boolean(st.agent_reads_messages)}
+            disabled={busy !== null}
+            onChange={(on) => void run("reads", () => call("/api/discord/member-reading", { on }), on ? "Member reading on." : "Member reading off.")}
+          />
         </div>
-        {!configured ? <p className="text-xs text-ink-2">Save the token and server first.</p> : st.paused ? <p className="text-xs text-ink-2">Resume Discord changes to apply.</p> : null}
-        {steps ? <StepList steps={steps} /> : null}
-      </div>
 
-      <form className="flex flex-col gap-2 border-t border-hairline pt-3" onSubmit={(e) => {
-        e.preventDefault();
-        if (!ask.trim()) return;
-        void run("ask", async () => {
-          const r = await call<AgentReply>("/api/discord/agent", { message: ask.trim() }, { timeoutMs: 180000 });
-          if (r.ok) setReply(r);
-          return r;
-        });
-      }}>
-        <label htmlFor="growth-ask" className="text-sm font-medium text-ink">Ask the Discord helper</label>
-        <p id="growth-ask-hint" className="text-xs text-ink-2">It can only use Discord actions: no project files, programs, ads or publishing.</p>
-        <Textarea id="growth-ask" rows={2} aria-describedby="growth-ask-hint" value={ask} onChange={(e) => setAsk(e.target.value)} maxLength={2000} />
-        <Button type="submit" size="sm" disabled={!configured || !ask.trim()} loading={busy === "ask"} className="w-fit max-md:min-h-11"><Send className="size-3.5" strokeWidth={1.5} aria-hidden />Send</Button>
-        {reply ? (
-          <div className="flex flex-col gap-1 rounded-lg bg-board px-3 py-2 text-sm">
-            <p className="text-ink">{reply.summary}</p>
-            {(reply.steps ?? []).map((s, i) => (
-              <p key={i} className="text-xs text-ink-2"><span className="font-mono">{s.tool}</span> {s.ok ? "done" : `refused: ${s.result ?? ""}`}</p>
-            ))}
+        <div className="flex flex-col gap-2 border-t border-hairline pt-3">
+          <h4 className="text-sm font-medium text-ink">Server setup</h4>
+          <p className={sub}>Channels, roles and rules for the game's community. Applying only adds what is missing; it never deletes.</p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" disabled={!configured} loading={busy === "preview"} className="max-md:min-h-11" onClick={() => void run("preview", async () => {
+              const r = await call<{ steps: Step[] }>("/api/discord/preview", {}, { timeoutMs: 60000 });
+              if (r.ok) setSteps(r.steps ?? []);
+              return r;
+            })}>See changes</Button>
+            <Button size="sm" disabled={!configured || st.paused} loading={busy === "apply"} className="max-md:min-h-11" onClick={() => void run("apply", async () => {
+              const r = await call<{ steps: Step[] }>("/api/discord/apply", {}, { timeoutMs: 120000 });
+              if (r.ok) setSteps(r.steps ?? []);
+              return r;
+            }, "Setup applied.")}>Apply setup</Button>
           </div>
-        ) : null}
-      </form>
+          {!configured ? <p className="text-xs text-ink-2">Save the token and server first.</p> : st.paused ? <p className="text-xs text-ink-2">Resume Discord changes to apply.</p> : null}
+          {steps ? <StepList steps={steps} /> : null}
+        </div>
 
-      <div className="flex flex-col gap-2 border-t border-hairline pt-3">
-        <h4 className="text-sm font-medium text-ink">Recent changes</h4>
-        <p className="text-xs text-ink-2">
-          {st.last_upkeep ? `Last upkeep ${when(st.last_upkeep.at)}${problems.length ? " had problems:" : "."}` : "Upkeep (welcomes and tickets) runs about once a minute while connected and not paused. It has not run yet."}
-        </p>
-        {problems.length ? (
-          <Notice tone="error">
-            {problems.map((p, i) => <span key={i} className="block">{p}</span>)}
-          </Notice>
-        ) : null}
-        {actions === null ? <p className={sub}>The change log could not be read.</p> : actions.length === 0 ? <p className={sub}>No changes yet.</p> : (
-          <div tabIndex={0} role="region" aria-labelledby="growth-log-cap" className="growth-table max-h-72 overflow-auto rounded-lg border border-hairline">
-            <table className="w-full border-separate border-spacing-0 text-sm">
-              <caption id="growth-log-cap" className="sr-only">Recent Discord changes, newest first</caption>
-              <thead className="sticky top-0 bg-board text-left text-xs text-ink-3">
-                <tr><th className="px-2 py-1.5 font-medium">When</th><th className="px-2 py-1.5 font-medium">What</th><th className="px-2 py-1.5 font-medium">Result</th><th className="px-2 py-1.5 font-medium">Note</th></tr>
-              </thead>
-              <tbody>
-                {[...actions].reverse().map((a, i) => (
-                  <tr key={`${a.ts}-${i}`} className="align-top">
-                    <th scope="row" className="whitespace-nowrap px-2 py-1.5 text-left font-mono text-xs font-normal text-ink-2 tabular-nums">{when(a.ts)}</th>
-                    <td data-label="What" className="px-2 py-1.5 text-ink">{a.kind}</td>
-                    <td data-label="Result" className="px-2 py-1.5 text-ink-2">{a.phase}{a.error ? `: ${a.error}` : ""}</td>
-                    <td data-label="Note" className="max-w-[24rem] truncate px-2 py-1.5 text-ink-2" title={a.note}>{a.note}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+        <form className="flex flex-col gap-2 border-t border-hairline pt-3" onSubmit={(e) => {
+          e.preventDefault();
+          if (!ask.trim()) return;
+          void run("ask", async () => {
+            const r = await call<AgentReply>("/api/discord/agent", { message: ask.trim() }, { timeoutMs: 180000 });
+            if (r.ok) setReply(r);
+            return r;
+          });
+        }}>
+          <label htmlFor="growth-ask" className="text-sm font-medium text-ink">Ask the Discord helper</label>
+          <p id="growth-ask-hint" className="text-xs text-ink-2">It can only use Discord actions: no project files, programs, ads or publishing.</p>
+          <Textarea id="growth-ask" rows={2} aria-describedby="growth-ask-hint" value={ask} onChange={(e) => setAsk(e.target.value)} maxLength={2000} />
+          <Button type="submit" size="sm" disabled={!configured || !ask.trim()} loading={busy === "ask"} className="w-fit max-md:min-h-11"><Send className="size-3.5" strokeWidth={1.5} aria-hidden />Send</Button>
+          {reply ? (
+            <div className="flex flex-col gap-1 rounded-lg bg-board px-3 py-2 text-sm">
+              <p className="text-ink">{reply.summary}</p>
+              {(reply.steps ?? []).map((s, i) => (
+                <p key={i} className="text-xs text-ink-2"><span className="font-mono">{s.tool}</span> {s.ok ? "done" : `refused: ${s.result ?? ""}`}</p>
+              ))}
+            </div>
+          ) : null}
+        </form>
+
+        <div className="flex flex-col gap-2 border-t border-hairline pt-3">
+          <h4 className="text-sm font-medium text-ink">Recent changes</h4>
+          <p className="text-xs text-ink-2">
+            {st.last_upkeep ? `Last upkeep ${when(st.last_upkeep.at)}${problems.length ? " had problems:" : "."}` : "Upkeep (welcomes and tickets) runs about once a minute while connected and not paused. It has not run yet."}
+          </p>
+          {problems.length ? (
+            <Notice tone="error">
+              {problems.map((p, i) => <span key={i} className="block">{p}</span>)}
+            </Notice>
+          ) : null}
+          {actions === null ? <p className={sub}>The change log could not be read.</p> : actions.length === 0 ? <p className={sub}>No changes yet.</p> : (
+            <div tabIndex={0} role="region" aria-labelledby="growth-log-cap" className="growth-table max-h-72 overflow-auto rounded-lg border border-hairline">
+              <table className="w-full border-separate border-spacing-0 text-sm">
+                <caption id="growth-log-cap" className="sr-only">Recent Discord changes, newest first</caption>
+                <thead className="sticky top-0 bg-board text-left text-xs text-ink-3">
+                  <tr><th className="px-2 py-1.5 font-medium">When</th><th className="px-2 py-1.5 font-medium">What</th><th className="px-2 py-1.5 font-medium">Result</th><th className="px-2 py-1.5 font-medium">Note</th></tr>
+                </thead>
+                <tbody>
+                  {[...actions].reverse().map((a, i) => (
+                    <tr key={`${a.ts}-${i}`} className="align-top">
+                      <th scope="row" className="whitespace-nowrap px-2 py-1.5 text-left font-mono text-xs font-normal text-ink-2 tabular-nums">{when(a.ts)}</th>
+                      <td data-label="What" className="px-2 py-1.5 text-ink">{a.kind}</td>
+                      <td data-label="Result" className="px-2 py-1.5 text-ink-2">{a.phase}{a.error ? `: ${a.error}` : ""}</td>
+                      <td data-label="Note" className="max-w-[24rem] truncate px-2 py-1.5 text-ink-2" title={a.note}>{a.note}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+        </>
+      ) : null}
     </section>
   );
 }

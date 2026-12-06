@@ -53,6 +53,8 @@ struct Guild {
     forced: Vec<(u16, Value)>,
     /// `(method, path fragment, status)`: fails every time, unlike `forced`.
     fail: Vec<(&'static str, String, u16)>,
+    /// The app's public flags (bit 19: Message Content intent on, under 100 servers).
+    app_flags: u64,
     /// Servers the bot has joined (`GET /users/@me/guilds`).
     joined: Vec<Value>,
     /// The app lacks the Message Content intent.
@@ -74,7 +76,7 @@ impl Guild {
         let ok = |v: Value| (200u16, v);
         let missing = (404u16, json!({"message": "Unknown", "code": 10003}));
         match (method, p.as_slice()) {
-            ("GET", ["oauth2", "applications", "@me"]) => ok(json!({"id": APP, "name": "openro"})),
+            ("GET", ["applications", "@me"]) => ok(json!({"id": APP, "name": "openro", "flags": self.app_flags})),
             ("GET", ["users", "@me", "guilds"]) => ok(Value::Array(self.joined.clone())),
             ("PATCH", ["users", "@me"]) => ok(json!({"id": BOT, "username": body["username"]})),
             ("GET", ["users", "@me"]) => ok(json!({"id": BOT, "username": "openro"})),
@@ -915,6 +917,10 @@ fn detect_finds_the_app_and_the_only_server_from_the_token_alone() {
     let r = d.detect().unwrap();
     assert_eq!(r["application_id"], APP);
     assert_eq!(r["guild_id"], "");
+    assert_eq!(r["message_content"], false, "the intent starts off");
+    assert_eq!(r["intent_url"], format!("https://discord.com/developers/applications/{APP}/bot"));
+    m.guild.lock().unwrap().app_flags = 1 << 19;
+    assert_eq!(d.detect().unwrap()["message_content"], true);
     assert!(d.status()["invite_url"].as_str().unwrap().contains(&format!("client_id={APP}")));
     assert!(!d.configured());
     // Joined two servers: the owner chooses, nothing is guessed.
