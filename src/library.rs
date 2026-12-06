@@ -1,23 +1,12 @@
 //! Built-In Developer Skill & Tool Connection Library for OpenRO v0.9.0.
 //!
-//! Ships with 3 universal pre-installed core workflow packs so every OpenRO agent
-//! starts fluent in general-purpose Roblox Studio Luau/networking/DataStores/MCP,
-//! Blender 3D UV/mesh generation, and live Roblox Top-Trending Market Taste across
-//! all 8 genres — plus 5 one-click installable packs that dynamically unlock
-//! specialized media tools, `SKILL.md` prompt guidance (including the Original
-//! Anime-Style Character Design Knowledge Point inside `image-gen-studio`),
-//! and `0600`-persisted provider connections:
-//!
-//! Pre-installed universal defaults (always active):
-//! - `roblox-studio-core`
-//! - `blender-3d-pipeline` (auto-detects Blender 5.x on Linux/Windows + headless `.obj` generation)
-//! - `roblox-market-taste` (live Roblox Explore charts, default `"top-trending"` across all 8 genres)
-//!
-//! One-click installable packs:
+//! Ships with six pre-installed core packs (Roblox Studio/Luau/DataStores, Blender
+//! UV/mesh generation, live Top-Trending Market Taste, 3D models/characters/props,
+//! offline audio synthesis and free CC0 SFX/music) so every OpenRO agent builds
+//! high-quality games with no setup. Only tools that need a key or an account stay
+//! optional, one click each, with `0600`-persisted provider connections:
 //! - `image-gen-studio` (Gemini Nano Banana / OpenAI Image + Anime-Style Character Design Knowledge Point)
-//! - `model-3d-gen` (Local Blender / procedural `.obj` + Meshy / Tripo)
 //! - `video-gen-studio` (OpenMotion / Veo / Flow)
-//! - `audio-sfx-gen` (Built-in pure-Rust `.wav` synth + ElevenLabs / Lyria)
 //! - `rojo-open-cloud` (Rojo 7 + Roblox Open Cloud publishing).
 
 use crate::art_knowledge;
@@ -378,12 +367,7 @@ impl LibraryManager {
         let ov = self
             .configs
             .get("blender-3d-pipeline")
-            .and_then(|c| c.binary_path.as_deref())
-            .or_else(|| {
-                self.configs
-                    .get("model-3d-gen")
-                    .and_then(|c| c.binary_path.as_deref())
-            });
+            .and_then(|c| c.binary_path.as_deref());
         detect_blender(ov)
     }
 
@@ -402,7 +386,7 @@ impl LibraryManager {
         let masked_key = saved_key.map(mask_secret).filter(|s| !s.is_empty());
 
         let detected_binary: Option<String> = match spec.id {
-            "blender-3d-pipeline" | "model-3d-gen" => blender.path.clone(),
+            "blender-3d-pipeline" => blender.path.clone(),
             "roblox-studio-core" => detect_studio_environment().mcp_command,
             "roblox-market-taste" => Some("built-in:roblox-explore-api".to_string()),
             "audio-sfx-gen" => Some("built-in:openro-audio-synth".to_string()),
@@ -415,7 +399,7 @@ impl LibraryManager {
 
         let configured = match spec.id {
             "roblox-studio-core" | "roblox-market-taste" | "audio-sfx-gen" | "cc0-sfx-packs" => true,
-            "blender-3d-pipeline" | "model-3d-gen" => {
+            "blender-3d-pipeline" => {
                 blender.detected || saved_key.is_some() || env_key_present
             }
             "video-gen-studio" => {
@@ -622,7 +606,7 @@ impl LibraryManager {
                     ),
                 )
             }
-            "blender-3d-pipeline" | "model-3d-gen" => {
+            "blender-3d-pipeline" => {
                 let b = self.blender_detection();
                 if b.detected {
                     (
@@ -1435,7 +1419,7 @@ fn find_on_path(bin: &str) -> Option<PathBuf> {
 // Static Pack Catalog (4 Universal Pre-Installed Defaults + 6 Installable)
 // ---------------------------------------------------------------------------
 
-static PACK_SPECS: [PackSpec; 10] = [
+static PACK_SPECS: [PackSpec; 9] = [
     // --- 3 Universal Pre-Installed Default Packs ---
     PackSpec {
         id: "roblox-studio-core",
@@ -1528,7 +1512,7 @@ static PACK_SPECS: [PackSpec; 10] = [
     },
     PackSpec {
         id: "character-parts-forge",
-        name: "Character Parts & Accessory Forge",
+        name: "3D Models, Characters & Props",
         category: "3D Pipeline",
         description: "Streamlined Tripo Subscription (default via shared headless Camoufox or Tripo OpenAPI v3) + Free Blender MCP character and prop workflow; local neural Image-to-3D is removed.",
         default_installed: true,
@@ -1579,29 +1563,6 @@ static PACK_SPECS: [PackSpec; 10] = [
 - Save generated assets through `AssetManager` so SHA-256 manifests and Roblox `Decal`/`ImageLabel` bindings stay synchronized.",
     },
     PackSpec {
-        id: "model-3d-gen",
-        name: "3D Model Generator",
-        category: "3D Modeling",
-        description: "Tripo 3D Subscription (default via shared headless Camoufox or Tripo OpenAPI v3) + Free Roblox-Stylized Blender MCP.",
-        default_installed: false,
-        version: "2.2.0",
-        default_provider: "tripo-studio",
-        tools: &[
-            "generate_3d_mesh",
-            "blender_mcp",
-            "export_roblox_mesh",
-        ],
-        capabilities: &[
-            "tripo-studio-subscription",
-            "tripo-openapi-v3",
-            "free-blender-mcp-roblox-stylized",
-        ],
-        env_vars: &["TRIPO_API_KEY"],
-        skill_summary: "Default AI 3D via Tripo Studio (shared headless Camoufox) / Tripo OpenAPI v3, or Free Roblox-stylized Blender MCP.",
-        skill_markdown: "- Default AI Image-to-3D / Text-to-3D to Tripo (`tripo_studio` shared Camoufox session or `tripo_api` OpenAPI v3), then normalize scale/pivots and export Roblox `.mesh` v2.00 + PBR in Blender.\n\
-- Default free 3D modeling to `blender-mcp` + Blender modeling tools with Roblox stylization defaults (`1u = 1 stud`, Y=0 pivot, `-Z` forward, crisp silhouettes, satin PBR roughness 0.62-0.85, `<10k` tris).",
-    },
-    PackSpec {
         id: "video-gen-studio",
         name: "Video & Trailer Studio",
         category: "Trailers & Motion",
@@ -1628,7 +1589,7 @@ static PACK_SPECS: [PackSpec; 10] = [
         name: "Audio & SFX Studio",
         category: "Audio & SFX",
         description: "Unlock instant offline 44.1 kHz PCM16 .wav sound synthesis plus hardware-tiered local models (AudioLDM-S, Stable Audio Small/Open, TangoFlux, AudioLDM 2, ACE-Step 1.5) and ElevenLabs / Google Gemini Lyria APIs.",
-        default_installed: false,
+        default_installed: true,
         version: "1.34.0",
         default_provider: "openro-synth-local",
         tools: &[
@@ -1658,7 +1619,7 @@ static PACK_SPECS: [PackSpec; 10] = [
         name: "Free SFX Packs & Copyright-Free Music",
         category: "Audio",
         description: "Download, search, preview, layer, and master 9 verified free SFX packs (trending Modern UI / Motion-Graphics swishes, clicks & chimes first, then Kenney UI/Cards/Digital, RPG Combat & Fantasy, Universal Game SFX) into 44.1 kHz PCM16 mono WAV, plus copyright-free YouTube background music in Roblox-trending genres.",
-        default_installed: false,
+        default_installed: true,
         version: "1.34.0",
         default_provider: "openro-cc0-sfx-local",
         tools: &[
