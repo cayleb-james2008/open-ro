@@ -499,9 +499,12 @@ impl ProjectStore {
                 }
             },
         };
-        let dir = parent_dir.join(&folder);
-        if dir.exists() {
-            return Err(format!("a folder named '{folder}' already exists there"));
+        // A second game with the same name gets the next free folder instead of an error.
+        let mut dir = parent_dir.join(&folder);
+        let mut n = 2;
+        while dir.exists() {
+            dir = parent_dir.join(format!("{folder}-{n}"));
+            n += 1;
         }
         for d in ["src/server", "src/client", "src/shared/Config"] {
             std::fs::create_dir_all(dir.join(d)).map_err(|e| format!("create {d}: {e}"))?;
