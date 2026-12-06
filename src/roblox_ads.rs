@@ -365,6 +365,10 @@ impl AdsDraft {
 const ADS: &str = "/ads-management/v1";
 const ANALYTICS: &str = "/analytics-query-api";
 const STATE_FILE: &str = "ads_state.json";
+/// Folder of the data folder that holds [`STATE_FILE`]. Protected like the secrets and
+/// Discord folders (`secrets::protect_data_dir`), so guarded programs and OpenRO's own
+/// writers cannot reset the guessing counter or plant campaign ids.
+pub const ADS_DIR: &str = "ads";
 /// In the secrets folder, but with a dot: `SecretStore` (and so Settings and tool
 /// adapters, which write secrets by name) cannot read, replace or clear it.
 const PASSPHRASE_FILE: &str = "ads_owner.pbkdf2";
@@ -996,13 +1000,13 @@ impl AdsManager {
     }
 
     fn spend_enabled(&self) -> bool {
-        REAL_SPEND_ENABLED || self.base.starts_with("http://127.0.0.1:")
+        REAL_SPEND_ENABLED || crate::config::is_loopback_test_base(&self.base)
     }
 
     // ------------------------------------------------------------ state
 
     fn load(&self) -> Result<State, AdsError> {
-        match std::fs::read(self.data_dir.join(STATE_FILE)) {
+        match std::fs::read(self.state_dir().join(STATE_FILE)) {
             Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| {
                 AdsError::State(format!("{STATE_FILE} is unreadable; nothing can be approved until it is repaired"))
             }),
@@ -1013,11 +1017,16 @@ impl AdsManager {
 
     fn save(&self, state: &State) -> Result<(), AdsError> {
         let fail = |e: std::io::Error| AdsError::State(format!("cannot save {STATE_FILE}: {e}"));
-        std::fs::create_dir_all(&self.data_dir).map_err(fail)?;
-        let tmp = self.data_dir.join(format!(".{STATE_FILE}.tmp"));
+        let dir = self.state_dir();
+        std::fs::create_dir_all(&dir).map_err(fail)?;
+        let tmp = dir.join(format!(".{STATE_FILE}.tmp"));
         let bytes = serde_json::to_vec_pretty(state).map_err(|e| AdsError::State(e.to_string()))?;
         std::fs::write(&tmp, bytes).map_err(fail)?;
-        std::fs::rename(&tmp, self.data_dir.join(STATE_FILE)).map_err(fail)
+        std::fs::rename(&tmp, dir.join(STATE_FILE)).map_err(fail)
+    }
+
+    fn state_dir(&self) -> PathBuf {
+        self.data_dir.join(ADS_DIR)
     }
 
     /// Mode, caps and pending approvals. No network, no secrets.

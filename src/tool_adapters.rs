@@ -257,7 +257,8 @@ fn programs_off() -> String {
 }
 
 /// Adapters are driven over HTTP, so they never read or write OpenRO's own files: the
-/// secrets folder, the data folder's top-level state and config, and its `bin/`.
+/// secrets folder, the data folder's top-level state and config, its `bin/` and the
+/// ads state folder.
 fn is_openro_file(ctx: &InvokeCtx, path: &Path) -> bool {
     // Canonicalise the deepest existing ancestor; the file may not exist yet.
     let real = |p: &Path| {
@@ -266,7 +267,10 @@ fn is_openro_file(ctx: &InvokeCtx, path: &Path) -> bool {
             .unwrap_or_else(|| p.to_path_buf())
     };
     let (path, data) = (real(path), real(ctx.data_dir));
-    path.starts_with(real(ctx.store.dir())) || path.starts_with(data.join("bin")) || path.parent() == Some(data.as_path())
+    path.starts_with(real(ctx.store.dir()))
+        || path.starts_with(data.join("bin"))
+        || path.starts_with(data.join(crate::roblox_ads::ADS_DIR))
+        || path.parent() == Some(data.as_path())
         || crate::secrets::is_protected(&path)
 }
 

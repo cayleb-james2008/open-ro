@@ -361,6 +361,8 @@ function AdsSection({ announce }: { announce: (m: string) => void }) {
   const [campaigns, setCampaigns] = useState<Campaign[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [pass, setPass] = useState<Record<string, string>>({});
+  // Reading or pausing campaigns reaches the Roblox account, so it needs the owner passphrase.
+  const [ownerPass, setOwnerPass] = useState("");
 
   const load = useCallback(async () => {
     const s = await call<AdsStatus>("/api/ads/status");
@@ -387,9 +389,19 @@ function AdsSection({ announce }: { announce: (m: string) => void }) {
     return r;
   };
 
+  const needOwnerPass = () => {
+    if (ownerPass.trim()) return false;
+    const m = "Type the owner passphrase first.";
+    setErr(m);
+    announce(m);
+    document.getElementById("ads-pass")?.focus();
+    return true;
+  };
+
   const loadCampaigns = async () => {
+    if (needOwnerPass()) return;
     setBusy("campaigns");
-    const r = await call<{ campaigns: Campaign[] }>("/api/ads/campaigns", undefined, { timeoutMs: 60000 });
+    const r = await call<{ campaigns: Campaign[] }>("/api/ads/campaigns", { passphrase: ownerPass }, { timeoutMs: 60000 });
     setBusy(null);
     if (r.ok) {
       setCampaigns(r.campaigns ?? []);
@@ -487,6 +499,11 @@ function AdsSection({ announce }: { announce: (m: string) => void }) {
             ))}
           </ul>
         ) : <p className={sub}>No campaign has been approved. Everything stays a dry run.</p>}
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="ads-pass" className="text-sm font-medium text-ink">Owner passphrase</label>
+          <p id="ads-pass-hint" className="text-xs text-ink-2">Needed to load or pause campaigns, because both reach your Roblox account.</p>
+          <Input id="ads-pass" type="password" autoComplete="off" spellCheck={false} aria-describedby="ads-pass-hint" value={ownerPass} onChange={(e) => setOwnerPass(e.target.value)} className="max-md:h-11 sm:max-w-sm" />
+        </div>
         <Button variant="outline" size="sm" disabled={!st.has_opencloud_key} loading={busy === "campaigns"} className="w-fit max-md:min-h-11" onClick={() => void loadCampaigns()}>
           <RefreshCw className="size-3.5" strokeWidth={1.5} aria-hidden />Load campaigns from Roblox
         </Button>
@@ -497,7 +514,10 @@ function AdsSection({ announce }: { announce: (m: string) => void }) {
                 <span className="text-ink">{c.name}</span>
                 <Pill>{c.status ?? "unknown"}</Pill>
                 {c.id && c.status !== "PAUSED" ? (
-                  <Button variant="outline" size="xs" loading={busy === `pause-${c.id}`} className="max-md:min-h-11" onClick={() => void act(`pause-${c.id}`, "/api/ads/pause", { campaign_id: c.id }, "Campaign paused.").then(() => loadCampaigns())}>
+                  <Button variant="outline" size="xs" loading={busy === `pause-${c.id}`} className="max-md:min-h-11" onClick={() => {
+                    if (needOwnerPass()) return;
+                    void act(`pause-${c.id}`, "/api/ads/pause", { campaign_id: c.id, passphrase: ownerPass }, "Campaign paused.").then(() => loadCampaigns());
+                  }}>
                     <PauseCircle className="size-3.5" strokeWidth={1.5} aria-hidden />Pause
                   </Button>
                 ) : null}

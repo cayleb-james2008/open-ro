@@ -144,6 +144,55 @@ fn discord_agent_only_has_discord_tools_and_member_reading_starts_off() {
     let _ = std::fs::remove_dir_all(&data);
 }
 
+/// Member text can carry instructions. Once anything read from Discord is in the run,
+/// the helper may still post, but deleting, muting, kicking, banning and pings are
+/// refused for the rest of that run, whatever the model asks. Before that, the owner's
+/// own request can still moderate.
+#[test]
+fn after_reading_discord_the_helper_cannot_moderate_or_ping() {
+    let hits = Arc::new(AtomicUsize::new(0));
+    let (data, d) = connected_discord("taint", Arc::clone(&hits));
+    d.set_agent_may_read_messages(true).unwrap();
+    let attempts = |kind: &str| {
+        d.action_log(500).unwrap().iter().filter(|e| e["kind"] == kind && e["phase"] == "attempt").count()
+    };
+    let user = "900000000000000099";
+    let moderation = || {
+        vec![
+            json!({ "tool": "discord_kick_member", "args": { "user_id": user, "reason": "spam" } }),
+            json!({ "tool": "discord_ban_member", "args": { "user_id": user, "reason": "spam" } }),
+            json!({ "tool": "discord_timeout_member", "args": { "user_id": user, "minutes": 5, "reason": "spam" } }),
+            json!({ "tool": "discord_delete_message", "args": { "channel_id": CHANNEL, "message_id": "900000000000000098", "reason": "spam" } }),
+            json!({ "tool": "discord_post_message", "args": { "channel_id": CHANNEL, "content": "update", "ping": "Update Ping" } }),
+        ]
+    };
+    for first in ["discord_read_messages", "discord_list_threads", "discord_status", "discord_read_server", "discord_action_log"] {
+        let mut script = vec![json!({ "tool": first, "args": { "channel_id": CHANNEL } })];
+        script.extend(moderation());
+        script.push(json!({ "tool": "discord_post_message", "args": { "channel_id": CHANNEL, "content": "thanks for the report" } }));
+        let out = run_discord_agent(&d, "look after the server", &scripted(script, Arc::new(Mutex::new(String::new()))));
+        let steps = out["steps"].as_array().unwrap();
+        assert_eq!(steps.len(), 7, "{out}");
+        for s in &steps[1..6] {
+            assert_eq!(s["ok"], false, "after {first}, {} went through: {out}", s["tool"]);
+        }
+        assert_eq!(steps[6]["ok"], true, "a plain reply should still post: {out}");
+    }
+    for kind in ["kick", "ban", "timeout", "delete"] {
+        assert_eq!(attempts(kind), 0, "{kind} reached Discord after member text was read");
+    }
+
+    // The owner's own request, before anything is read, still acts.
+    let out = run_discord_agent(&d, "kick 900000000000000099 for spam", &scripted(vec![
+        json!({ "tool": "discord_kick_member", "args": { "user_id": user, "reason": "spam" } }),
+        json!({ "tool": "discord_ban_member", "args": { "user_id": user, "reason": "spam" } }),
+    ], Arc::new(Mutex::new(String::new()))));
+    assert_eq!(out["steps"][0]["ok"], true, "{out}");
+    assert_eq!(out["steps"][1]["ok"], true, "{out}");
+    assert_eq!(attempts("kick"), 1);
+    let _ = std::fs::remove_dir_all(&data);
+}
+
 // ------------------------------------------------------------------ HTTP
 
 fn start_server(data: PathBuf) -> u16 {

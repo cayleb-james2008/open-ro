@@ -152,6 +152,14 @@ impl RuntimeConfig {
     }
 }
 
+/// True for a local test server address: `http://127.0.0.1:<port>`, parsed, not
+/// matched as text (`http://127.0.0.1:1@elsewhere` is elsewhere).
+pub fn is_loopback_test_base(url: &str) -> bool {
+    url_origin(url)
+        .and_then(|o| o.strip_prefix("http://127.0.0.1:").map(|port| !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit())))
+        .unwrap_or(false)
+}
+
 /// `scheme://host:port`, lower-cased, with the default port filled in: the unit a key is
 /// bound to. `None` for anything that is not an http(s) URL.
 pub fn url_origin(url: &str) -> Option<String> {

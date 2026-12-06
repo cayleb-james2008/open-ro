@@ -151,8 +151,9 @@ fn an_http_adapter_cannot_read_or_write_openros_own_files() {
     let store = SecretStore::at(d.join("secrets"));
     let key = ["fake", "ads", "key", "0002"].join("-");
     store.set(openro_rs::secrets::OPENCLOUD_KEY, &key).unwrap();
-    let protected = ["secrets/ads_owner.pbkdf2", "ads_state.json", "adapters.json.bak", "bin/tool"];
+    let protected = ["secrets/ads_owner.pbkdf2", "ads/ads_state.json", "adapters.json.bak", "bin/tool"];
     std::fs::create_dir_all(d.join("bin")).unwrap();
+    std::fs::create_dir_all(d.join("ads")).unwrap();
     for f in protected {
         std::fs::write(d.join(f), "ORIGINAL").unwrap();
     }

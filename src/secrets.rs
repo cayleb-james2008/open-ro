@@ -42,12 +42,13 @@ fn resolved(path: &Path) -> PathBuf {
         .unwrap_or(abs)
 }
 
-/// Protect the secrets folder and the Discord state folder of `data_dir`. The folders
+/// Protect the secrets folder and the Discord and ads state folders of `data_dir`. The folders
 /// are created so a sandbox can mask them before anything is written there.
 pub fn protect_data_dir(data_dir: &Path) {
     let store = SecretStore::for_data_dir(data_dir);
     let _ = store.ensure_dir();
     let _ = std::fs::create_dir_all(data_dir.join("discord"));
+    let _ = std::fs::create_dir_all(data_dir.join(crate::roblox_ads::ADS_DIR));
     {
         let dir = resolved(data_dir);
         let mut list = DATA_DIRS.write().unwrap_or_else(|e| e.into_inner());
@@ -55,7 +56,7 @@ pub fn protect_data_dir(data_dir: &Path) {
             list.push(dir);
         }
     }
-    for dir in [store.dir().to_path_buf(), data_dir.join("discord")] {
+    for dir in [store.dir().to_path_buf(), data_dir.join("discord"), data_dir.join(crate::roblox_ads::ADS_DIR)] {
         let dir = resolved(&dir);
         let mut list = PROTECTED.write().unwrap_or_else(|e| e.into_inner());
         if !list.contains(&dir) {

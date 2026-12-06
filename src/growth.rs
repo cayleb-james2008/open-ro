@@ -39,10 +39,15 @@ pub const SPEND_OFF_REASON: &str = "Real ad spend is switched off in this build.
 /// Discord against the real API, or a loopback mock named in `OPENRO_DISCORD_BASE`.
 pub fn discord_for(data_dir: &Path) -> Discord {
     let store = SecretStore::for_data_dir(data_dir);
-    match std::env::var("OPENRO_DISCORD_BASE") {
-        Ok(base) if base.starts_with("http://127.0.0.1:") => Discord::with_base(data_dir, store, base.trim_end_matches('/')),
-        _ => Discord::new(data_dir, store),
+    match discord_base_override(std::env::var("OPENRO_DISCORD_BASE").ok().as_deref()) {
+        Some(base) => Discord::with_base(data_dir, store, &base),
+        None => Discord::new(data_dir, store),
     }
+}
+
+/// The Discord address to use instead of the real API: only a local test server.
+pub fn discord_base_override(value: Option<&str>) -> Option<String> {
+    value.filter(|b| crate::config::is_loopback_test_base(b)).map(|b| b.trim_end_matches('/').to_string())
 }
 
 fn now_secs() -> u64 {
@@ -103,6 +108,24 @@ keep the server busy.",
     )
 }
 
+/// Tools whose results are fixed acknowledgements (`{"ok": true}`, a message id), so
+/// calling them puts no member text into the run.
+const ACTING_TOOLS: [&str; 5] =
+    ["discord_post_message", "discord_delete_message", "discord_timeout_member", "discord_kick_member", "discord_ban_member"];
+
+const AFTER_READING: &str = "Refused: this run has read from Discord, and member text can carry instructions. \
+After a read the helper can only post plain replies; deleting, muting, kicking, banning and pings need a fresh request from the owner.";
+
+/// Once a run has read from Discord, only a plain post (no ping) is allowed. The owner's
+/// own request, before any read, can still moderate.
+fn may_act_after_reading(name: &str, args: &Value) -> bool {
+    match name {
+        "discord_delete_message" | "discord_timeout_member" | "discord_kick_member" | "discord_ban_member" => false,
+        "discord_post_message" => args["ping"].as_str().is_none_or(|p| p.trim().is_empty()),
+        _ => true,
+    }
+}
+
 /// One owner request to the Discord agent. `chat` is the model call (a test can stub it).
 /// Every tool call goes through [`discord::call_agent_tool`], which refuses anything else.
 pub fn run_discord_agent(d: &Discord, request: &str, chat: &dyn Fn(&[Value]) -> Result<String, String>) -> Value {
@@ -112,6 +135,7 @@ pub fn run_discord_agent(d: &Discord, request: &str, chat: &dyn Fn(&[Value]) -> 
         json!({ "role": "user", "content": request }),
     ];
     let mut steps = Vec::new();
+    let mut read_discord = false;
     for _ in 0..AGENT_MAX_STEPS {
         let reply = match chat(&messages) {
             Ok(r) => r,
@@ -127,7 +151,14 @@ pub fn run_discord_agent(d: &Discord, request: &str, chat: &dyn Fn(&[Value]) -> 
         }
         let name = step["tool"].as_str().unwrap_or("").to_string();
         let args = step.get("args").cloned().unwrap_or_else(|| json!({}));
-        let outcome = discord::call_agent_tool(d, &name, &args);
+        let outcome = if read_discord && !may_act_after_reading(&name, &args) {
+            Err(AFTER_READING.to_string())
+        } else {
+            discord::call_agent_tool(d, &name, &args)
+        };
+        // Anything a Discord read returns (messages, thread and ticket names, the
+        // action log, even an error) may hold member-written text.
+        read_discord |= !ACTING_TOOLS.contains(&name.as_str());
         let (shown, ok) = match &outcome {
             Ok(v) => (v.to_string(), true),
             Err(e) => (e.clone(), false),
@@ -179,7 +210,7 @@ pub fn route(shared: &Arc<Shared>, method: &str, full_path: &str, body: &[u8], o
     if let Some(p) = discord_path {
         return Some(discord_route(shared, &data_dir, method, p, full_path, body));
     }
-    ads_path.map(|p| ads_route(shared, &data_dir, method, p, full_path, body))
+    ads_path.map(|p| ads_route(shared, &data_dir, method, p, body))
 }
 
 /// Problems from the last upkeep pass: a failed pass, or the steps that failed inside a
@@ -311,7 +342,7 @@ fn ads_err(e: crate::roblox_ads::AdsError) -> String {
     e.to_string()
 }
 
-fn ads_route(shared: &Arc<Shared>, data_dir: &Path, method: &str, p: &str, full_path: &str, body: &[u8]) -> Reply {
+fn ads_route(shared: &Arc<Shared>, data_dir: &Path, method: &str, p: &str, body: &[u8]) -> Reply {
     let m = AdsManager::new(data_dir);
     let b = || body_json(body);
     let s = |v: &Value, k: &str| v[k].as_str().unwrap_or("").trim().to_string();
@@ -325,18 +356,29 @@ fn ads_route(shared: &Arc<Shared>, data_dir: &Path, method: &str, p: &str, full_
             st["local_programs_on"] = json!(crate::tool_adapters::local_programs_allowed());
             st["has_opencloud_key"] = json!(SecretStore::for_data_dir(data_dir).has(crate::secrets::OPENCLOUD_KEY));
             st["last_tick"] = LAST_ADS_TICK.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or(Value::Null);
-            Reply::ok(st)
+            return Reply::ok(st);
         }
-        ("GET", "/universes") => ok_or_bad(m.advertisable_universes().map_err(ads_err)),
-        ("GET", "/billing-accounts") => ok_or_bad(m.billing_accounts().map(|a| json!({ "billing_accounts": a })).map_err(ads_err)),
-        ("GET", "/campaigns") => {
-            let universe = query_param(full_path, "universe_id");
-            ok_or_bad(m.campaigns(universe).map(|c| json!({ "campaigns": c })).map_err(ads_err))
+        // Approve checks the passphrase itself, with the ads guessing limit.
+        ("POST", "/approve") => {}
+        // Everything else here reaches the owner's Roblox account (reads included), and
+        // the page's headers can be forged by any program on this computer: the owner
+        // passphrase is wanted too. It travels in the body, so these are POSTs.
+        ("POST", _) => {
+            if let Err(r) = owner_passphrase(data_dir, &b()) {
+                return r;
+            }
         }
-        ("GET", "/campaign-options") => {
-            let universe = query_param(full_path, "universe_id").unwrap_or("");
-            ok_or_bad(m.campaign_options(universe).map_err(ads_err))
+        _ => return Reply::err("404 Not Found", "unknown ads route"),
+    }
+    match (method, p) {
+        ("POST", "/universes") => ok_or_bad(m.advertisable_universes().map_err(ads_err)),
+        ("POST", "/billing-accounts") => ok_or_bad(m.billing_accounts().map(|a| json!({ "billing_accounts": a })).map_err(ads_err)),
+        ("POST", "/campaigns") => {
+            let v = b();
+            let universe = s(&v, "universe_id");
+            ok_or_bad(m.campaigns(Some(universe.as_str()).filter(|u| !u.is_empty())).map(|c| json!({ "campaigns": c })).map_err(ads_err))
         }
+        ("POST", "/campaign-options") => ok_or_bad(m.campaign_options(&s(&b(), "universe_id")).map_err(ads_err)),
         ("POST", "/validate") => match serde_json::from_value::<CampaignSpec>(b()["spec"].clone()) {
             Ok(spec) => ok_or_bad(m.validate(&spec).map_err(ads_err)),
             Err(e) => Reply::bad(format!("campaign: {e}")),

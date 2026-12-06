@@ -321,10 +321,11 @@ impl Rig {
             .collect()
     }
     fn state(&self) -> Value {
-        serde_json::from_slice(&std::fs::read(self.dir.join("ads_state.json")).unwrap()).unwrap()
+        serde_json::from_slice(&std::fs::read(self.dir.join("ads/ads_state.json")).unwrap()).unwrap()
     }
     fn put_state(&self, v: &Value) {
-        std::fs::write(self.dir.join("ads_state.json"), v.to_string()).unwrap();
+        std::fs::create_dir_all(self.dir.join("ads")).unwrap();
+        std::fs::write(self.dir.join("ads/ads_state.json"), v.to_string()).unwrap();
     }
     /// Pretend the optimiser first saw the campaign serving this long ago.
     fn serving_for(&self, secs: u64) {
@@ -543,7 +544,8 @@ fn a_backwards_clock_or_unreadable_state_holds_everything_that_could_spend() {
     assert!(m.tick()["held"].as_str().unwrap().contains("clock"));
     assert!(r.hits().is_empty());
 
-    std::fs::write(r.dir.join("ads_state.json"), "{ not json").unwrap();
+    std::fs::create_dir_all(r.dir.join("ads")).unwrap();
+    std::fs::write(r.dir.join("ads/ads_state.json"), "{ not json").unwrap();
     assert!(m.approve(&p.digest, &phrase()).is_err());
     assert!(m.propose(SpendRequest::Resume { campaign_id: CID.into() }).is_err());
     assert!(m.tick()["held"].is_string());
@@ -1079,7 +1081,7 @@ fn a_campaign_that_cannot_be_recorded_is_paused() {
     let r = rig();
     let m = r.with_phrase();
     let p = m.propose(SpendRequest::Create { spec: spec() }).unwrap();
-    r.world.lock().unwrap().corrupt_on_create = Some(r.dir.join("ads_state.json"));
+    r.world.lock().unwrap().corrupt_on_create = Some(r.dir.join("ads/ads_state.json"));
     let e = m.approve(&p.digest, &phrase()).unwrap_err().to_string();
     assert!(e.contains("paused: true"), "{e}");
     assert!(campaign_paused(&r), "{:?}", r.writes());
