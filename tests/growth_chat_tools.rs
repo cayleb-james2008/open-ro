@@ -15,7 +15,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 /// An OpenAI-compatible stub answering each call with the next scripted reply.
-fn model_stub(script: Vec<Value>) -> String {
+fn model_stub(script: Vec<Value>) -> (String, Arc<std::sync::Mutex<Vec<String>>>) {
+    let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let keep = Arc::clone(&asked);
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://127.0.0.1:{}/v1", listener.local_addr().unwrap().port());
     let turn = Arc::new(AtomicUsize::new(0));
@@ -34,6 +36,7 @@ fn model_stub(script: Vec<Value>) -> String {
             }
             let mut body = vec![0; len];
             let _ = reader.read_exact(&mut body);
+            keep.lock().unwrap().push(String::from_utf8_lossy(&body).into_owned());
             let n = turn.fetch_add(1, Ordering::SeqCst);
             let content = script.get(n).cloned().unwrap_or_else(|| json!({ "done": true, "summary": "done" })).to_string();
             let reply = json!({ "choices": [{ "message": { "role": "assistant", "content": content } }] }).to_string();
@@ -41,7 +44,7 @@ fn model_stub(script: Vec<Value>) -> String {
             let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}", reply.len());
         }
     });
-    base
+    (base, asked)
 }
 
 /// A Roblox Open Cloud stand-in: campaign options and validation answer; every request
@@ -114,7 +117,7 @@ fn chat_reaches_growth_tools_but_never_spend_or_settings() {
         "creative_asset_ids": ["111"], "budget_type": "DAILY", "budget_micros": 5_000_000u64,
         "start_time": "2027-01-01T00:00:00Z", "duration_days": 3
     });
-    let base = model_stub(vec![
+    let (base, asked) = model_stub(vec![
         json!({ "steps": [{ "tool": "ads_status", "args": {} }, { "tool": "discord_status", "args": {} }] }),
         json!({ "tool": "ads_propose", "args": { "request": { "action": "create", "spec": spec } } }),
         json!({ "tool": "discord_ask", "args": { "message": "welcome the new players" } }),
@@ -156,6 +159,9 @@ fn chat_reaches_growth_tools_but_never_spend_or_settings() {
     // discord_ask reached the Discord helper, which needs a connected server.
     assert!(chat.to_string().contains("Connect the Discord server first"), "{chat}");
     std::env::remove_var("OPENRO_OPENCLOUD_BASE");
+    // The chat's system prompt names the growth tools, because they can run here.
+    assert!(asked.lock().unwrap().first().is_some_and(|b| b.contains("GROWTH (the game's Discord server")), "the chat prompt does not list the growth tools");
+    assert!(!openro_rs::agent::project_system_prompt().contains("GROWTH"), "plan previews and team workers must not be told about growth tools");
     assert!(!data.join("ads/spend_cap.json").exists(), "the chat set a spending cap");
     assert!(!data.join("discord/agent_reads_messages").exists(), "the chat turned member reading on");
     let adapters = std::fs::read_to_string(data.join("adapters.json")).unwrap_or_default();

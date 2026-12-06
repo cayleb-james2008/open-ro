@@ -30,7 +30,6 @@ const HOST_SPAWNS: &[(&str, usize)] = &[
     ("src/projects.rs", 6),
     ("src/r6_craft.rs", 2),
     ("src/reference_search.rs", 2),
-    ("src/roblox_ads.rs", 1),
     ("src/sober_runner.rs", 7),
     ("src/studio_audio.rs", 2),
     ("src/studio_confinement.rs", 3),

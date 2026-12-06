@@ -111,7 +111,10 @@ pub fn safe_join(root: &Path, rel: &str) -> Result<PathBuf, String> {
     if !canon.starts_with(&root_canon) {
         return Err(format!("path '{rel}' must stay inside the project folder"));
     }
-    if crate::secrets::is_off_limits(&joined) {
+    // The rest of the data folder is off limits from a project that holds it, not to
+    // OpenRO's own stores whose root is the data folder (GUI screens, sandbox proofs).
+    let wider = !crate::secrets::is_off_limits(root) && crate::secrets::is_off_limits(&joined);
+    if crate::secrets::is_protected(&joined) || wider {
         return Err(format!("'{rel}': {}", crate::secrets::PROTECTED_MSG));
     }
     Ok(joined)

@@ -118,6 +118,23 @@ fn api_json(port: u16, method: &str, path: &str, body: Option<Value>) -> (u16, V
     (code, parsed)
 }
 
+/// POST /api/config as OpenRO's own Settings window sends it (same-origin page headers).
+fn settings_json(port: u16, body: Value) -> (u16, Value) {
+    let payload = body.to_string();
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connect");
+    write!(
+        stream,
+        "POST /api/config HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nSec-Fetch-Site: same-origin\r\nOrigin: http://127.0.0.1:{port}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+        payload.len()
+    )
+    .expect("write");
+    let mut raw = Vec::new();
+    stream.read_to_end(&mut raw).expect("read");
+    let split = raw.windows(4).position(|w| w == b"\r\n\r\n").expect("http header separator");
+    let code = String::from_utf8_lossy(&raw[..split]).split_whitespace().nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
+    (code, serde_json::from_slice(&raw[split + 4..]).unwrap_or(Value::Null))
+}
+
 fn run_git_ok(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .arg("-C")
@@ -1131,15 +1148,13 @@ fn empty_studio_mcp_falls_back_to_local_place_and_auto_plugin_pref() {
     let port = start_server(Some(agent), data.clone());
 
     // 1. Auto mode with an empty-studio MCP bridge MUST fall back to local_place (not false studio_mcp)
-    let (code, cfg) = api_json(
+    let (code, cfg) = settings_json(
         port,
-        "POST",
-        "/api/config",
-        Some(json!({
+        json!({
             "workspace_mode": "auto",
             "mcp_command": wrapper.to_string_lossy(),
             "auto_install_plugin": false
-        })),
+        }),
     );
     assert_eq!(code, 200);
     assert_eq!(cfg["active_backend"], json!("local_place"));
@@ -2212,14 +2227,12 @@ fn mcp_probe_timeout_resets_to_default_on_attach_and_connected_guidance_is_clean
         let _ = serve(listener, shared);
     });
 
-    let (code, cfg_res) = api_json(
+    let (code, cfg_res) = settings_json(
         port,
-        "POST",
-        "/api/config",
-        Some(json!({
+        json!({
             "workspace_mode": "auto",
             "mcp_command": mock_studio_command(),
-        })),
+        }),
     );
     assert_eq!(code, 200, "POST /api/config auto attach failed: {cfg_res}");
     {

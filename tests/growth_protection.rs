@@ -68,6 +68,13 @@ fn agent_file_tools_cannot_touch_secrets_or_discord_state() {
 
     // HTTP project file routes share safe_join.
     assert!(openro_rs::projects::safe_join(&root, tok).is_err(), "safe_join allowed the token path");
+    assert!(openro_rs::projects::safe_join(&root, "openro-data/ui/hud.screen.json").is_err(), "a project reached the data folder");
+    // OpenRO's own stores rooted at the data folder (GUI screens, sandbox proofs) still save
+    // there; the secrets and Discord folders stay refused.
+    assert!(openro_rs::projects::safe_join(&data, "ui/hud.screen.json").is_ok(), "the GUI store cannot save");
+    assert!(openro_rs::projects::safe_join(&data, ".openro/sandbox/latest.json").is_ok(), "sandbox proofs cannot save");
+    assert!(openro_rs::projects::safe_join(&data, "secrets/discord_bot_token").is_err());
+    assert!(openro_rs::projects::safe_join(&data, "discord/paused").is_err());
 
     // Ordinary project files still work.
     assert!(project_read_file(&root, "src/main.luau", None, None).is_ok());
