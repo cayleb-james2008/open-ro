@@ -1,5 +1,6 @@
 ## [Unreleased]
 
+- **Discord connects from the bot token alone (`src/discord.rs`, `src/growth.rs`, `GrowthPanel.tsx`):** pasting the token finds the app (for the invite link) and, once the bot is in exactly one server, that server too (`POST /api/discord/detect`). With several servers the panel asks which is the game's. The application id and server id boxes are gone.
 - **Game Systems count follows the catalog (`SystemLibrary.tsx`, `CommandPalette.tsx`, `App.tsx`):** the "28" in labels and placeholders is now the length of the catalog the screen lists; the Starters dialog title no longer carries a number.
 - **Settings and setup open fast (`src/model.rs`, `src/camoufox_browser.rs`):** `GET /api/config` took about a second because it probed local AI gateways and started up to six Python processes on every call. Both answers are now reused (20 s and 60 s); repeat calls take about 10 ms.
 - **Fix:** the Lesson HUD system installed to `StarterPlayerScripts.LessonHud`, which is not a valid Roblox path. It now uses `StarterPlayer.StarterPlayerScripts.LessonHud`. Tests that still counted 28 systems and 60 scripts now match the 30 systems and 62 scripts in the build.
