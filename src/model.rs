@@ -634,6 +634,18 @@ fn explain_agy_error(raw: &str) -> String {
     format!("The model did not answer, so nothing was built. Wait a minute and send it again. (Details: {raw})")
 }
 
+/// What a beginner should do next, by kind of HTTP failure.
+fn http_failure_advice(e: &ureq::Error, local: bool) -> &'static str {
+    match e {
+        ureq::Error::Status(401 | 403, _) => "The AI refused the saved key. Check the key in Settings.",
+        ureq::Error::Status(404, _) => "The AI does not know that model name. Pick another model in Settings.",
+        ureq::Error::Status(429, _) => "The AI is out of quota or busy. Wait a few minutes, or pick another model in Settings.",
+        ureq::Error::Transport(_) if local => "The AI on this computer is not running or the address is wrong. Start it, or pick another in Settings.",
+        ureq::Error::Transport(_) => "OpenRO could not reach the AI. Check your internet and the address in Settings, then send it again.",
+        _ => "Wait a minute and send it again.",
+    }
+}
+
 #[derive(Clone)]
 pub struct ModelClient {
     base_url: String,
@@ -968,7 +980,8 @@ impl ModelClient {
                     }
                 }
                 return Err(self.scrub_key(&format!(
-                    "The model did not answer, so nothing was built. Wait a minute and send it again. (Details: {detail})"
+                    "The model did not answer, so nothing was built. {} (Details: {detail})",
+                    http_failure_advice(&e, is_loopback_url(&self.base_url))
                 )));
             }
         };
@@ -1385,6 +1398,15 @@ impl ModelClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn http_failure_advice_tells_a_beginner_what_to_do() {
+        let refused = ureq::get("http://127.0.0.1:9/").call().unwrap_err();
+        assert!(http_failure_advice(&refused, true).contains("not running"));
+        assert!(http_failure_advice(&refused, false).contains("could not reach"));
+        let rejected = ureq::Error::Status(401, ureq::Response::new(401, "Unauthorized", "").unwrap());
+        assert!(http_failure_advice(&rejected, false).contains("key"));
+    }
 
     #[test]
     fn opencode_cli_fallback_parses_text_without_credentials() {

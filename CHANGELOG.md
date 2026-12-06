@@ -1,5 +1,6 @@
 ## [Unreleased]
 
+- **Plain next step when the AI call fails (`src/model.rs`):** a rejected key, an unknown model name, a quota limit, an AI on this computer that is not running and an unreachable address each say what to do. They all used to say "wait a minute and send it again".
 - **Growth panel: Discord and Roblox Ads (`src/growth.rs`, `src/discord.rs`, `src/roblox_ads.rs`, `frontend/src/app/GrowthPanel.tsx`):**
   - New Growth section in the Ship panel. Discord: token saved through the panel (`POST /api/discord/token`, masked, added to every scrub list), server ids, setup preview and apply, pause, change log, a Discord-only helper, and an owner switch for the helper to read member messages (off by default, pending the terms check in the README).
   - `/api/discord/*` and `/api/ads/*` are loopback only and answer only same-origin requests from the app's page. `/api/ads/status` now reports the real state (it was a hardcoded reply in `v148_routes.rs`): the spending cap, what is committed against it, pending proposals and approved campaigns.
