@@ -43,6 +43,23 @@ fn opencloud_mock(hits: Arc<AtomicUsize>) -> String {
     base
 }
 
+/// A Discord stand-in: the bot is an application with no servers yet.
+fn discord_mock() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            let _ = reader.read_line(&mut line);
+            let reply = if line.contains("/guilds") { "[]" } else { r#"{"id":"123456789012345678"}"# };
+            let mut s: TcpStream = stream;
+            let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}", reply.len());
+        }
+    });
+    base
+}
+
 /// `page` sends what the app's own page sends; without it, a plain local program.
 fn http(port: u16, method: &str, path: &str, body: Value, page: bool) -> (u16, Value) {
     let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
@@ -81,7 +98,7 @@ fn the_app_page_needs_nothing_more_and_other_callers_are_refused() {
     let (code, r) = http(port, "POST", "/api/opencloud/key", json!({ "api_key": "fake-ads-gate-key-0001" }), false);
     assert_eq!(code, 403, "{r}");
     assert!(!store.has(openro_rs::secrets::OPENCLOUD_KEY));
-    let (code, r) = http(port, "POST", "/api/discord/token", json!({ "token": "fake-discord-gate-token" }), false);
+    let (code, r) = http(port, "POST", "/api/discord/token", json!({ "token": &fake_token() }), false);
     assert_eq!(code, 403, "{r}");
     assert!(!store.has(DISCORD_BOT_KEY));
     for (method, path, body) in [
@@ -101,10 +118,12 @@ fn the_app_page_needs_nothing_more_and_other_callers_are_refused() {
     // From the app's page: the key and token save, and campaigns load, with no passphrase.
     let (code, r) = http(port, "POST", "/api/opencloud/key", json!({ "api_key": "fake-ads-gate-key-0001" }), true);
     assert_eq!(code, 200, "{r}");
-    let (code, r) = http(port, "POST", "/api/discord/token", json!({ "token": "fake-discord-gate-token" }), true);
+    // Saving the code asks Discord once; answer from a loopback stand-in.
+    std::env::set_var("OPENRO_DISCORD_BASE", discord_mock());
+    let (code, r) = http(port, "POST", "/api/discord/token", json!({ "token": &fake_token() }), true);
     assert_eq!(code, 200, "{r}");
     assert_eq!(r["has_token"], true, "{r}");
-    assert_eq!(store.get(DISCORD_BOT_KEY).as_deref(), Some("fake-discord-gate-token"));
+    assert_eq!(store.get(DISCORD_BOT_KEY).as_deref(), Some(fake_token().as_str()));
     let (code, r) = http(port, "GET", "/api/ads/campaigns", json!({}), true);
     assert_eq!(code, 200, "{r}");
     assert_eq!(r["campaigns"][0]["id"], "c1", "{r}");
@@ -127,4 +146,9 @@ fn the_app_page_needs_nothing_more_and_other_callers_are_refused() {
     assert_eq!(st["mode"], "dry_run", "an empty cap is a dry run: {st}");
     std::env::remove_var("OPENRO_OPENCLOUD_BASE");
     let _ = std::fs::remove_dir_all(&data);
+}
+
+/// Shaped like a bot token (long, two dots) so the format check passes; not a real secret.
+fn fake_token() -> String {
+    ["fakefakefakefakefakefake", "fakefa", "fakefakefakefakefakefakefakefake"].join(".")
 }

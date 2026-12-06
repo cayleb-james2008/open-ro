@@ -196,7 +196,7 @@ fn wave2_goals_triage_precedents_proof_gate_and_graduation_e2e() {
         port,
         "POST",
         "/api/swarm/default/plan",
-        Some(json!({ "task": "fix HUD padding in src/client/Hud.luau", "skip_clarify": true })),
+        Some(json!({ "task": "fix HUD padding in src/client/Hud.luau", "skip_clarify": true, "force": true })),
     );
     assert_eq!(st, 200);
     let sw_id = planned["id"].as_str().unwrap();
