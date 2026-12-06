@@ -2949,7 +2949,7 @@ impl Agent {
                     &skills_used,
                 ));
             }
-            let content = match self.model.chat(&messages) {
+            let content = match self.model.chat_retrying(&messages) {
                 Ok(c) => c,
                 Err(e) => return Err(fail(e, &thread, &transcript, &skills_used)),
             };
@@ -3632,7 +3632,7 @@ impl Agent {
                 changed: changes_made > 0,
             }),
             None => {
-                let mut message = format!("agent loop did not finish within {MAX_STEPS} steps");
+                let mut message = format!("OpenRO did not finish within {step_limit} steps. Try asking for a smaller piece");
                 if let Some(path) = &last_written {
                     let proof = self.proof_by_chat.get(chat_id).cloned().unwrap_or_default();
                     let status = if proof.failed_console.is_some() {

@@ -1,5 +1,6 @@
 ## [Unreleased]
 
+- **Builds survive a short AI hiccup (`src/model.rs`, `src/agent.rs`):** a network blip, a busy server or a rate limit is retried twice (2 s, then 4 s) before the ask gives up, instead of ending a long build. A refused key or model name never retries. The step-limit message is plain ("OpenRO did not finish within N steps. Try asking for a smaller piece") and names the real limit. Integration tests follow the new no-AI banner wording.
 - **Plain next step when the AI call fails (`src/model.rs`):** a rejected key, an unknown model name, a quota limit, an AI on this computer that is not running and an unreachable address each say what to do. They all used to say "wait a minute and send it again".
 - **Growth panel: Discord and Roblox Ads (`src/growth.rs`, `src/discord.rs`, `src/roblox_ads.rs`, `frontend/src/app/GrowthPanel.tsx`):**
   - New Growth section in the Ship panel. Discord: token saved through the panel (`POST /api/discord/token`, masked, added to every scrub list), server ids, setup preview and apply, pause, change log, a Discord-only helper, and an owner switch for the helper to read member messages (off by default, pending the terms check in the README).
