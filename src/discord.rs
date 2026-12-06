@@ -318,6 +318,9 @@ struct State {
     guild_id: String,
     /// Blueprint key -> Discord id.
     managed: BTreeMap<String, String>,
+    /// The whole blueprint has been applied once; until then connecting resumes it.
+    #[serde(default)]
+    built: bool,
     welcome_cursor: Option<String>,
     /// User id -> open ticket thread id.
     tickets: BTreeMap<String, String>,
@@ -565,7 +568,7 @@ impl Discord {
         if self.paused() {
             return json!({ "state": "error", "error": PAUSED });
         }
-        if self.state().map(|s| s.managed.is_empty()).unwrap_or(true) {
+        if !self.state().is_ok_and(|s| s.built) {
             return match self.apply(&blueprint()) {
                 Ok(steps) => json!({ "state": "connected", "built": steps.iter().filter(|s| s.action == "create").count(),
                     "blocked": steps.iter().filter(|s| s.action == "blocked").map(|s| s.name.clone()).collect::<Vec<_>>() }),
@@ -1123,12 +1126,19 @@ impl Discord {
                     actions.push(json!({ "type": 3, "metadata": { "duration_seconds": r.timeout_seconds } }));
                 }
             }
-            run.create(
+            let made = run.create(
                 "automod rule", &key, r.name, "", &format!("/guilds/{g}/auto-moderation/rules"),
                 json!({ "name": r.name, "event_type": if profile { 2 } else { 1 }, "trigger_type": r.trigger_type,
                     "trigger_metadata": r.metadata, "actions": actions, "enabled": true,
                     "exempt_roles": role_ids.get("Moderator").into_iter().collect::<Vec<_>>() }),
-            )?;
+            );
+            match made {
+                // One rule Discord will not allow here must not stop the rest of the setup.
+                Err(e) if e.contains("Discord 403") => run.blocked("automod rule", r.name, "Discord does not allow this rule on this server"),
+                other => {
+                    other?;
+                }
+            }
         }
 
         let hooks = self.get(&format!("/guilds/{g}/webhooks"))?;
@@ -1263,6 +1273,10 @@ impl Discord {
             }
         }
 
+        if write {
+            run.st.built = true;
+            self.save(&run.st)?;
+        }
         Ok(run.steps)
     }
 
