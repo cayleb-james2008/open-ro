@@ -1237,7 +1237,7 @@ export const ThreadFeed = memo(function ThreadFeed({
           >
             <div className="min-w-0 flex-1">
               <span className="block truncate text-xs font-medium text-ink">{it.title}</span>
-              <span className="block truncate text-xs text-ink-2">{plain(live.pitch || it.pitch)}</span>
+              <span className="block truncate text-xs text-ink-2" title={plain(live.pitch || it.pitch)}>{plain(live.pitch || it.pitch).split(/[:.;]/)[0].slice(0, 64)}</span>
             </div>
             <Button
               variant="outline"
