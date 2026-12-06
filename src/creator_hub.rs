@@ -1101,6 +1101,7 @@ mod tests {
         }
 
         // Real ensure_loopback_cdp_browser fails fast when OPENRO_NO_AUTO_LAUNCH_BROWSER=1 and port is unbound.
+        let _env_lock = crate::config::TEST_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let prev = std::env::var_os("OPENRO_NO_AUTO_LAUNCH_BROWSER");
         std::env::set_var("OPENRO_NO_AUTO_LAUNCH_BROWSER", "1");
         assert!(!ensure_loopback_cdp_browser("http://127.0.0.1:19999"));

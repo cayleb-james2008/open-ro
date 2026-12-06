@@ -11,6 +11,10 @@ use std::path::{Path, PathBuf};
 /// directories (sandbox runs, proofs, baseplates, agent assets) live here instead:
 /// `$TMPDIR/openro` when `TMPDIR` points somewhere other than `/tmp`, otherwise the
 /// user's cache directory, otherwise `/var/tmp/oc-scratch`.
+/// Tests that change process env vars (shared by every test thread) hold this.
+#[cfg(test)]
+pub(crate) static TEST_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub fn scratch_root() -> PathBuf {
     if let Some(dir) = std::env::var_os("TMPDIR") {
         let path = PathBuf::from(dir);

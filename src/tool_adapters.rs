@@ -3958,6 +3958,7 @@ mod tests {
         std::fs::write(&new_bin, "#!/usr/bin/env python3\n").unwrap();
         std::fs::write(&old_bin, "#!/usr/bin/env python3\n").unwrap();
 
+        let _env_lock = crate::config::TEST_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let prev_env = std::env::var_os("OPENRO_CHATGPT_IMAGEGEN_BIN");
         let prev_home = std::env::var_os("HOME");
         std::env::remove_var("OPENRO_CHATGPT_IMAGEGEN_BIN");

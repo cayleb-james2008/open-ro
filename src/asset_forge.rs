@@ -6146,6 +6146,7 @@ sys.exit(9)
         perms.set_mode(0o755);
         std::fs::set_permissions(&mock_bin, perms).unwrap();
 
+        let _env_lock = crate::config::TEST_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let _env = EnvRestore {
             bin: std::env::var_os("OPENRO_CHATGPT_IMAGEGEN_BIN"),
             no_auto: std::env::var_os("OPENRO_NO_AUTO_LAUNCH_BROWSER"),
