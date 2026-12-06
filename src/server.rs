@@ -12782,7 +12782,7 @@ pub fn render_page_full(
     let chip_class = if studio_connected { "on" } else { "off" };
     let mut banners = String::new();
     if !model_configured {
-        banners.push_str("<div class=\"banner\" id=\"no-key-banner\"><span><strong>Chat is off: no model key configured.</strong> Open Settings to pick a local gateway or add an API key, or set OPENRO_MODEL_API_KEY.</span></div>");
+        banners.push_str("<div class=\"banner\" id=\"no-key-banner\"><span><strong>Chat is off: no AI is set up yet.</strong> Open Settings and pick an AI to start building.</span></div>");
     }
     if !studio_connected {
         banners.push_str("<div class=\"banner\" id=\"no-studio-banner\"><span><strong>Studio not connected.</strong> OpenRO cannot build until Roblox Studio or the Local Place Engine is connected. Open Settings or set OPENRO_MCP_COMMAND.</span></div>");

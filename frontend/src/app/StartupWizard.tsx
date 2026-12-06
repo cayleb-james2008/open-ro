@@ -7,10 +7,8 @@ import { Pill } from "@/components/kibo-ui/pill";
 import { ProgressCircle } from "@/components/ProgressCircle/ProgressCircle";
 import { MorphingDialog, MorphingDialogClose, MorphingDialogContainer, MorphingDialogContent, MorphingDialogDescription, MorphingDialogTitle } from "@/components/ui/morphing-dialog";
 import { open as dialogSpring } from "@/motion";
-import { normalizeEmbedStatus, post, read, type AntigravityModel, type ConfigSnap, type StudioEmbedStatus, type WorkspaceMode } from "./data";
+import { ONBOARDING_KEY, normalizeEmbedStatus, post, read, type AntigravityModel, type ConfigSnap, type StudioEmbedStatus, type WorkspaceMode } from "./data";
 import { call, enc } from "./ship/api";
-
-export const ONBOARDING_KEY = "openro-onboarding-done";
 
 export function StartupWizard({
   open,
@@ -29,13 +27,12 @@ export function StartupWizard({
   onApplied: (next: { studioConnected: boolean; modelConfigured: boolean; workspaceMode: WorkspaceMode; modelId?: string }) => void;
   onDoneFocusComposer: () => void;
 }) {
-  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [step, setStep] = useState<1 | 2>(1);
   const [cfg, setCfg] = useState<ConfigSnap | null>(null);
   const [provider, setProvider] = useState<"antigravity" | "openai">("antigravity");
   const [modelId, setModelId] = useState("gemini-4-hydrogen-high");
   const [baseUrl, setBaseUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
-  const [blenderOk, setBlenderOk] = useState<boolean | null>(null);
   const [embed, setEmbed] = useState<StudioEmbedStatus | null>(null);
   const [busy, setBusy] = useState("");
   const [liveStudio, setLiveStudio] = useState(false);
@@ -67,8 +64,6 @@ export function StartupWizard({
       setModelId(c.model_id || (useAgy ? c.antigravity_default_model || "gemini-4-hydrogen-high" : ""));
       setBaseUrl(c.base_url || "");
     } catch { /* ignore */ }
-    const b = await call<{ available?: boolean; blender_available?: boolean }>("/api/tools/blender/status");
-    setBlenderOk(Boolean(b.ok && (b.available ?? b.blender_available ?? true)));
     await refreshEmbed();
   }, [refreshEmbed]);
 
@@ -78,7 +73,7 @@ export function StartupWizard({
   }, [open]);
 
   useEffect(() => {
-    if (!open || step !== 3 || liveStudio) return;
+    if (!open || step !== 2 || liveStudio) return;
     void refreshEmbed();
     const t = window.setInterval(() => { void refreshEmbed(); }, 2500);
     return () => window.clearInterval(t);
@@ -187,13 +182,13 @@ export function StartupWizard({
           <div data-startup-wizard className="flex flex-col gap-4">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">
-              <ProgressCircle value={Math.round((step / 3) * 100)} radius={15} strokeWidth={3.5} className="size-9 flex-none">
-                <span className="font-mono text-xs font-medium tabular-nums text-ink">{step}/3</span>
+              <ProgressCircle value={Math.round((step / 2) * 100)} radius={15} strokeWidth={3.5} className="size-9 flex-none">
+                <span className="font-mono text-xs font-medium tabular-nums text-ink">{step}/2</span>
               </ProgressCircle>
               <div>
                 <MorphingDialogTitle className="font-heading text-title font-semibold">Set up OpenRO</MorphingDialogTitle>
                 <MorphingDialogDescription className="text-sm text-ink-2">
-                  {step === 1 ? "Choose AI model" : step === 2 ? "Ready tools" : "Connect Roblox Studio"}
+                  {step === 1 ? "Pick the AI that builds your game" : "Connect Roblox Studio"}
                 </MorphingDialogDescription>
               </div>
             </div>
@@ -204,6 +199,7 @@ export function StartupWizard({
 
           {step === 1 && (
             <div className="flex flex-col gap-3">
+              <p className="text-sm text-ink-2">OpenRO needs an AI to design and write your game. You can change this later in Settings.</p>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {cfg?.antigravity_available !== false && (
                   <Button
@@ -220,8 +216,8 @@ export function StartupWizard({
                   onClick={() => { setProvider("openai"); if (baseUrl === "agy://antigravity") setBaseUrl("http://127.0.0.1:11434/v1"); }}
                   className="h-auto flex-col items-start gap-1 whitespace-normal py-3 text-left sm:h-auto"
                 >
-                  <span className="inline-flex items-center gap-1.5 text-sm font-medium"><Cpu className="size-4" strokeWidth={1.5} aria-hidden />OpenAI / Local Gateway</span>
-                  <span className={`text-xs ${provider === "openai" ? "text-blue-fg" : "text-ink-2"}`}>Custom key or loopback</span>
+                  <span className="inline-flex items-center gap-1.5 text-sm font-medium"><Cpu className="size-4" strokeWidth={1.5} aria-hidden />Another AI</span>
+                  <span className={`text-xs ${provider === "openai" ? "text-blue-fg" : "text-ink-2"}`}>Your own key, or an AI running on this computer</span>
                 </Button>
               </div>
 
@@ -236,6 +232,15 @@ export function StartupWizard({
                 </div>
               ) : (
                 <div className="flex flex-col gap-2">
+                  {(cfg?.detected_gateways ?? []).length > 0 && (
+                    <div className="flex flex-wrap gap-1.5" aria-label="AI found on this computer">
+                      {cfg!.detected_gateways.map((gw) => (
+                        <Button key={`${gw.base_url}-${gw.model_id}`} variant={baseUrl.trim() === gw.base_url && modelId.trim() === gw.model_id ? "secondary" : "outline"} size="sm" onClick={() => { setBaseUrl(gw.base_url); setModelId(gw.model_id); }} className="max-md:min-h-11">
+                          Found on this computer: <span className="font-mono">{gw.model_id}</span>
+                        </Button>
+                      ))}
+                    </div>
+                  )}
                   <Input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="http://127.0.0.1:11434/v1" className="font-mono text-xs" aria-label="Base URL" />
                   <Input value={modelId} onChange={(e) => setModelId(e.target.value)} placeholder="Model ID" className="font-mono text-xs" aria-label="Model ID" />
                   <Input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="API Key (optional for local)" className="font-mono text-xs" aria-label="API Key" />
@@ -244,7 +249,7 @@ export function StartupWizard({
 
               <div className="flex justify-end gap-2 pt-1">
                 <Button variant="ghost" onClick={finish} className="max-md:min-h-11">Skip</Button>
-                <Button variant="default" disabled={busy === "model"} onClick={() => void saveModelAndNext()} className="active:scale-[0.99] max-md:min-h-11">
+                <Button variant="default" disabled={busy === "model" || (provider === "openai" && !baseUrl.trim())} onClick={() => void saveModelAndNext()} className="active:scale-[0.99] max-md:min-h-11">
                   {busy === "model" ? "Saving…" : "Next"}
                 </Button>
               </div>
@@ -252,33 +257,6 @@ export function StartupWizard({
           )}
 
           {step === 2 && (
-            <div className="flex flex-col gap-3">
-              <ul className="flex flex-col gap-2">
-                {[
-                  { name: "Studio Bridge", detail: "Sync and playtest in Studio", ready: true },
-                  { name: "Blender 3D", detail: "Textured props and meshes", ready: blenderOk ?? true },
-                  { name: "Reference & Art Gen", detail: "Shared browser ChatGPT default", ready: true },
-                  { name: "Audio Synth", detail: "SFX and game cues", ready: true },
-                ].map((t) => (
-                  <li key={t.name} className="flex items-center justify-between gap-2 rounded-card border border-hairline bg-board/50 px-3 py-2.5">
-                    <div className="min-w-0">
-                      <div className="text-sm font-medium text-ink">{t.name}</div>
-                      <div className="text-xs text-ink-2">{t.detail}</div>
-                    </div>
-                    <Pill className={t.ready ? "bg-pill-active-bg px-2.5 py-0.5 text-xs text-pill-active-fg" : "bg-pill-warn-bg px-2.5 py-0.5 text-xs text-pill-warn-fg"}>
-                      {t.ready ? "Ready" : "Unavailable"}
-                    </Pill>
-                  </li>
-                ))}
-              </ul>
-              <div className="flex justify-between gap-2 pt-1">
-                <Button variant="outline" onClick={() => setStep(1)} className="max-md:min-h-11">Back</Button>
-                <Button variant="default" onClick={() => setStep(3)} className="max-md:min-h-11">Next</Button>
-              </div>
-            </div>
-          )}
-
-          {step === 3 && (
             <div className="flex flex-col gap-3">
               <div className="flex flex-col gap-2.5 rounded-card border border-hairline bg-board/50 p-3.5">
                 <div className="flex items-center justify-between gap-2">
@@ -332,7 +310,7 @@ export function StartupWizard({
                 )}
               </div>
               <div className="flex justify-between gap-2 pt-1">
-                <Button variant="outline" onClick={() => setStep(2)} className="max-md:min-h-11">Back</Button>
+                <Button variant="outline" onClick={() => setStep(1)} className="max-md:min-h-11">Back</Button>
                 <Button variant="default" onClick={finish} className="max-md:min-h-11">
                   <Hammer className="size-4" strokeWidth={1.5} aria-hidden />Start Building
                 </Button>
