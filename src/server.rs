@@ -1503,6 +1503,13 @@ fn sync_agent_project(
 
 /// Wire all `openro-core`, `openro-assets`, and `studio_cua_*` hooks onto `agent`.
 pub fn ensure_agent_hooks(shared: &Arc<Shared>, agent: &mut Agent) {
+    if agent.hooks.growth.is_none() {
+        let srv = Arc::clone(shared);
+        agent.hooks.growth = Some(Arc::new(move |args, model| {
+            let project = resolve_agent_project_id(&srv, args, "ads_upload_creative").ok();
+            crate::growth::agent_tool(&srv, args, model, project.as_deref())
+        }));
+    }
     if agent.hooks.project_list.is_none() {
         let srv = Arc::clone(shared);
         agent.hooks.project_list = Some(Arc::new(move |_args| {

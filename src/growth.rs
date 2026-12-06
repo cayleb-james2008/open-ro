@@ -139,6 +139,65 @@ pub fn run_discord_agent(d: &Discord, request: &str, chat: &dyn Fn(&[Value]) -> 
     json!({ "ok": true, "summary": "Stopped after the step limit.", "steps": steps })
 }
 
+// ------------------------------------------------------------------ chat tools
+
+/// One Discord or Roblox Ads tool from the in-app chat ([`crate::agent::GROWTH_TOOLS`]).
+/// Each maps to a fixed owner route; nothing here sets the spending cap, approves or
+/// resumes spend, saves the token or server, or turns member reading on.
+/// `project_id` is the chat's active project, for `ads_upload_creative`.
+pub fn agent_tool(shared: &Arc<Shared>, args: &Value, model: &crate::model::ModelClient, project_id: Option<&str>) -> Result<Value, String> {
+    let data_dir = shared.data_dir.clone().ok_or("Growth needs OpenRO started with a data folder.")?;
+    let tool = args["tool"].as_str().unwrap_or("");
+    let text = |k: &str| args[k].as_str().map(str::trim).unwrap_or("").to_string();
+    let universe = |required: bool| -> Result<String, String> {
+        let u = text("universe_id");
+        if u.bytes().any(|b| !b.is_ascii_digit()) || (required && u.is_empty()) {
+            return Err("universe_id is the experience's number".into());
+        }
+        Ok(u)
+    };
+    let (method, path, body) = match tool {
+        "discord_status" => ("GET", "/api/discord/status".to_string(), json!({})),
+        "discord_setup_preview" => ("POST", "/api/discord/preview".to_string(), json!({})),
+        "discord_setup_apply" => ("POST", "/api/discord/apply".to_string(), json!({})),
+        "discord_pause" => ("POST", "/api/discord/pause".to_string(), json!({ "paused": true })),
+        "discord_ask" => {
+            let request = text("message");
+            if request.is_empty() || request.chars().count() > 2_000 {
+                return Err("discord_ask needs a message (up to 2,000 characters)".into());
+            }
+            let d = discord_for(&data_dir);
+            if !d.configured() {
+                return Err("Connect the Discord server first (Growth panel).".into());
+            }
+            return Ok(run_discord_agent(&d, &request, &|m| model.chat(m)));
+        }
+        "ads_status" => ("GET", "/api/ads/status".to_string(), json!({})),
+        "ads_campaigns" => {
+            let u = universe(false)?;
+            let q = if u.is_empty() { String::new() } else { format!("?universe_id={u}") };
+            ("GET", format!("/api/ads/campaigns{q}"), json!({}))
+        }
+        "ads_campaign_options" => ("GET", format!("/api/ads/campaign-options?universe_id={}", universe(true)?), json!({})),
+        "ads_validate" => ("POST", "/api/ads/validate".to_string(), json!({ "spec": args["spec"] })),
+        "ads_upload_creative" => {
+            let project = project_id.ok_or("Open a project first: the image must be in its folder.")?;
+            ("POST", "/api/ads/upload-creative".to_string(), json!({ "project_id": project, "path": text("path"), "universe_id": universe(true)? }))
+        }
+        "ads_propose" => ("POST", "/api/ads/propose".to_string(), json!({ "request": args["request"] })),
+        "ads_pause" => ("POST", "/api/ads/pause".to_string(), json!({ "campaign_id": text("campaign_id"), "ad_id": text("ad_id") })),
+        "ads_lower_budget" => ("POST", "/api/ads/lower-budget".to_string(), json!({ "campaign_id": text("campaign_id"), "micros": args["micros"] })),
+        other => return Err(format!("'{other}' is not a Discord or Roblox Ads tool")),
+    };
+    let reply = route(shared, method, &path, body.to_string().as_bytes(), true).ok_or("no such Growth route")?;
+    let value: Value = serde_json::from_slice(&reply.body).unwrap_or_else(|_| json!({}));
+    if reply.status.starts_with('2') {
+        Ok(value)
+    } else {
+        Err(value["error"].as_str().map(String::from).unwrap_or_else(|| reply.status.to_string()))
+    }
+}
+
 // ------------------------------------------------------------------ routes
 
 fn body_json(body: &[u8]) -> Value {

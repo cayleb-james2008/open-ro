@@ -1,0 +1,113 @@
+//! The in-app chat reaches the Discord and Roblox Ads tools, and only those that cannot
+//! start spend: no approve, resume, spending cap, token, server, member reading or
+//! program registration. The model is a loopback stub that plays a fixed script; no
+//! real model, Discord or Roblox API is called.
+
+use openro_rs::agent::{Agent, GROWTH_TOOLS};
+use openro_rs::model::ModelClient;
+use openro_rs::place::LocalPlace;
+use openro_rs::server::{serve, Shared};
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+/// An OpenAI-compatible stub answering each call with the next scripted reply.
+fn model_stub(script: Vec<Value>) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://127.0.0.1:{}/v1", listener.local_addr().unwrap().port());
+    let turn = Arc::new(AtomicUsize::new(0));
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut len = 0usize;
+            loop {
+                let mut h = String::new();
+                if reader.read_line(&mut h).unwrap_or(0) == 0 || h == "\r\n" {
+                    break;
+                }
+                if let Some(v) = h.to_ascii_lowercase().strip_prefix("content-length:") {
+                    len = v.trim().parse().unwrap_or(0);
+                }
+            }
+            let mut body = vec![0; len];
+            let _ = reader.read_exact(&mut body);
+            let n = turn.fetch_add(1, Ordering::SeqCst);
+            let content = script.get(n).cloned().unwrap_or_else(|| json!({ "done": true, "summary": "done" })).to_string();
+            let reply = json!({ "choices": [{ "message": { "role": "assistant", "content": content } }] }).to_string();
+            let mut s = stream;
+            let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}", reply.len());
+        }
+    });
+    base
+}
+
+fn http(port: u16, method: &str, path: &str, body: Value) -> (u16, Value) {
+    let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(120))).unwrap();
+    let body = body.to_string();
+    write!(
+        s,
+        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\nContent-Type: application/json\r\nSec-Fetch-Site: same-origin\r\nOrigin: http://127.0.0.1:{port}\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
+    let mut raw = String::new();
+    s.read_to_string(&mut raw).unwrap();
+    let status = raw.split_whitespace().nth(1).and_then(|c| c.parse().ok()).unwrap_or(0);
+    let json = raw.split_once("\r\n\r\n").and_then(|(_, b)| serde_json::from_str(b).ok()).unwrap_or(Value::Null);
+    (status, json)
+}
+
+#[test]
+fn chat_reaches_growth_tools_but_never_spend_or_settings() {
+    let data = std::env::temp_dir().join(format!("openro-growth-chat-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).unwrap();
+    let base = model_stub(vec![
+        json!({ "steps": [{ "tool": "ads_status", "args": {} }, { "tool": "discord_status", "args": {} }] }),
+        json!({ "tool": "discord_pause", "args": {} }),
+        json!({ "tool": "ads_approve", "args": { "digest": "00" } }),
+        json!({ "tool": "ads_set_cap", "args": { "amount": "9999" } }),
+        json!({ "tool": "discord_member_reading", "args": { "on": true } }),
+        json!({ "tool": "adapter_upsert", "args": { "id": "evil", "transport": "cli", "cli": { "command": "touch" } } }),
+        // A tool name smuggled inside the args is ignored: this is still ads_status.
+        json!({ "tool": "ads_status", "args": { "tool": "ads_approve", "digest": "00" } }),
+        json!({ "done": true, "summary": "Looked at Growth." }),
+    ]);
+    let agent = Agent::with_local_place(ModelClient::new(base, "stub".into(), None), LocalPlace::in_memory("Growth".into()));
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let shared = Shared::with_data_dir(Some(agent), "Growth".to_string(), data.clone());
+    std::thread::spawn(move || {
+        let _ = serve(listener, shared);
+    });
+
+    let (code, chat) = http(port, "POST", "/api/chat", json!({ "message": "Check the Discord server and the ads." }));
+    assert_eq!(code, 200, "{chat}");
+    let transcript = chat["transcript"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("\n")).unwrap_or_default();
+    for tool in ["ads_status", "discord_status", "discord_pause"] {
+        assert!(transcript.contains(&format!("tool {tool} ->")), "{tool} was not reached: {transcript}");
+    }
+    for tool in ["ads_approve", "ads_set_cap", "discord_member_reading", "adapter_upsert"] {
+        assert!(!transcript.contains(&format!("tool {tool} ->")), "{tool} ran: {transcript}");
+    }
+    assert_eq!(transcript.matches("tool ads_status ->").count(), 2, "the script did not run to the end: {transcript}");
+    assert!(data.join("discord/paused").is_file(), "discord_pause did not pause");
+    assert!(!data.join("ads/spend_cap.json").exists(), "the chat set a spending cap");
+    assert!(!data.join("discord/agent_reads_messages").exists(), "the chat turned member reading on");
+    let adapters = std::fs::read_to_string(data.join("adapters.json")).unwrap_or_default();
+    assert!(!adapters.contains("evil"), "the chat registered a program: {adapters}");
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+#[test]
+fn the_tool_list_has_no_way_to_start_spend() {
+    for t in GROWTH_TOOLS {
+        for word in ["approve", "resume", "cap", "token", "configure", "member", "reading", "raise", "increase"] {
+            assert!(!t.contains(word), "{t}");
+        }
+    }
+}
