@@ -12,7 +12,7 @@ http.createServer((req, res) => {
     fs.appendFileSync(file + '.requests.jsonl', JSON.stringify({ url: req.url, auth: req.headers.authorization ? 'present' : 'none', session: req.headers['x-opencode-session'] || null, body: (() => { try { return JSON.parse(body) } catch { return body.slice(0, 500) } })() }) + '\n')
     if (!/chat\/completions/.test(req.url)) { res.writeHead(404); return res.end('{}') }
     const content = replies[Math.min(i++, replies.length - 1)]
-    res.writeHead(200, { 'content-type': 'application/json' })
-    res.end(JSON.stringify({ id: 'stub', object: 'chat.completion', choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content } }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }))
+    setTimeout(() => { res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ id: 'stub', object: 'chat.completion', choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content } }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } })) }, Number(process.env.STUB_DELAY_MS || 0))
   })
 }).listen(port, '127.0.0.1', () => console.log('stub model on', port))
