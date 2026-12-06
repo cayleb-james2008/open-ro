@@ -36,6 +36,27 @@ pet = body | add(head) | add(snout) | add(tail) | add(ears, at=[(0.9,-0.28,2.0),
 pet
 ```
 
+## Rocks and organic shapes
+
+A plain `sphere` looks like a smooth blob, so never use it alone for a rock. Faceted stone reads right in a stylized game: intersect a box with two or three rotated copies of itself, then bevel the edges lightly.
+
+```
+a = box(2.2,1.9,1.5)
+b = box(2.2,1.9,1.5) | rot(25,18,35)
+c = box(2.3,2.0,1.6) | rot(-15,30,70)
+rock = a | intersect(b) | intersect(c) | bevel(all,0.06) | move(0,0,0.7) | mat("stone", color=(0.5,0.52,0.58), roughness=0.95)
+gem = cyl(0.22,0.9,segs=6) | rot(0,20,0) | mat("crystal", color=(0.5,0.9,1.0), roughness=0.15)
+ore = rock | add(gem, at=[(0.3,0.1,1.35)])
+ore
+```
+
+- Change the three rotations and sizes to get a different boulder each time (a free way to make many varied rocks).
+- Crystals and gems: hexagon `cyl(r,h,segs=6)`, tilted with `rot`, set into the top so they overlap the stone.
+- Rubble and crushed pieces: build one chunk, `scale(0.55,0.55,0.55)` smaller copies, and `add(small, at=[...])` them around a bigger chunk. Keep pieces touching or overlapping by about 0.02, and rest them on the ground (z = half their height).
+- Rounded things (eggs, capsules, pebbles): `sphere(r) | scale(1,1,1.25)`, with a coloured band (`cyl`) and a cap (`cone`).
+- Animals and creatures: boxes with `bevel(all,0.08)`, ears and tail as small boxes, four legs in one `add(..., at=[...])`.
+- Judge the preview, not the report: if the shape still reads as a blob or a plain cube, add facets, a second material, or a small detail on top before moving on.
+
 ## Loop (verify, do not guess)
 
 1. Draft the script from the reference picture (see `reference-first-craft`).
