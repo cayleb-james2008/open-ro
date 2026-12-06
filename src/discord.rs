@@ -371,6 +371,9 @@ struct State {
     built: bool,
     #[serde(default)]
     version: u32,
+    /// The helper already has a picture (the owner's, or the server's copied once).
+    #[serde(default)]
+    bot_art: bool,
     /// Member id -> `(messages counted, minute of the last one)`.
     #[serde(default)]
     xp: BTreeMap<String, (u32, u64)>,
@@ -738,8 +741,13 @@ impl Discord {
     /// `target` is "server", "banner" or "bot". A banner needs the server to be boosted to level 2;
     /// Discord says so and nothing changes.
     pub fn set_art(&self, target: &str, path: &str) -> R<Value> {
-        let (mime, bytes) = read_image(path)?;
-        let uri = format!("data:{mime};base64,{}", base64(&bytes));
+        // The app's own page sends a picture it has already shrunk; the agent names a file.
+        let uri = if path.starts_with("data:image/png;base64,") {
+            path.to_string()
+        } else {
+            let (mime, bytes) = read_image(path)?;
+            format!("data:{mime};base64,{}", base64(&bytes))
+        };
         let (route, field) = match target {
             "server" => (format!("/guilds/{}", self.connected()?.guild_id), "icon"),
             "banner" => (format!("/guilds/{}", self.connected()?.guild_id), "banner"),
@@ -748,6 +756,12 @@ impl Discord {
             _ => return Err("target is server, banner or bot".to_string()),
         };
         self.write("art", "PATCH", &route, Some(&json!({ field: uri })), Some("owner set the picture"))?;
+        if target == "bot" {
+            let _s = lock(&STATE);
+            let mut st = self.state()?;
+            st.bot_art = true;
+            self.save(&st)?;
+        }
         Ok(json!({ "ok": true, "target": target }))
     }
 
@@ -762,6 +776,22 @@ impl Discord {
         let sent = self.write_with("image", "POST", &format!("/channels/{id}/messages"),
             Some(&json!({ "content": caption, "allowed_mentions": { "parse": [] }, "attachments": [{ "id": 0, "filename": name }] })), None, Some((&name, &bytes)))?;
         Ok(json!({ "ok": true, "message_id": sent["id"] }))
+    }
+
+    fn copy_icon(&self, guild: &str, hash: &str) -> R<()> {
+        // Loopback bases are the test double, which serves pictures itself.
+        let cdn = if self.base.starts_with("http://127.0.0.1:") { self.base.trim_end_matches("/api/v10") } else { "https://cdn.discordapp.com" };
+        let mut bytes = Vec::new();
+        let reply = self.http.get(&format!("{cdn}/icons/{guild}/{hash}.png?size=512")).call()
+            .map_err(|_| "could not fetch the server picture".to_string())?;
+        std::io::Read::read_to_end(&mut std::io::Read::take(reply.into_reader(), 8 << 20), &mut bytes).map_err(|e| e.to_string())?;
+        let uri = format!("data:image/png;base64,{}", base64(&bytes));
+        let route = if self.is_hub() {
+            (format!("/guilds/{guild}/members/@me"), "avatar")
+        } else {
+            ("/users/@me".to_string(), "avatar")
+        };
+        self.write("art", "PATCH", &route.0, Some(&json!({ route.1: uri })), Some("the server's picture")).map(|_| ())
     }
 
     /// The saved helper name, if the owner chose one.
@@ -1368,6 +1398,15 @@ impl Discord {
             }
         }
 
+        // The helper wears the server's picture, the game's art, unless it has its own.
+        if write && !run.st.bot_art {
+            if let Some(hash) = guild["icon"].as_str().filter(|h| h.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')) {
+                match self.copy_icon(&g, hash) {
+                    Ok(()) => run.st.bot_art = true,
+                    Err(e) => run.blocked("picture", "helper picture", &e),
+                }
+            }
+        }
         if write {
             run.st.built = true;
             run.st.version = BLUEPRINT_VERSION;

@@ -39,6 +39,7 @@ struct Req {
 struct Guild {
     next: u64,
     features: Vec<&'static str>,
+    icon: Option<&'static str>,
     everyone_permissions: u64,
     roles: Vec<Value>,
     channels: Vec<Value>,
@@ -81,7 +82,7 @@ impl Guild {
             ("PATCH", ["users", "@me"]) => ok(json!({"id": BOT, "username": body["username"]})),
             ("GET", ["users", "@me"]) => ok(json!({"id": BOT, "username": "openro"})),
             ("GET", ["guilds", _]) => ok(json!({"id": GUILD, "name": "Cards", "features": self.features,
-                "system_channel_id": SYSTEM, "approximate_member_count": 3})),
+                "system_channel_id": SYSTEM, "approximate_member_count": 3, "icon": self.icon})),
             ("PATCH", ["guilds", _]) => ok(json!({"id": GUILD})),
             ("PATCH", ["guilds", _, "members", "@me"]) => ok(json!({"nick": body["nick"]})),
             ("POST", ["", "api", "redeem"]) if body["verifier"].as_str().is_some_and(|v| v.len() >= 32) && body["blob"] == "good-blob" =>
@@ -109,6 +110,7 @@ impl Guild {
                 ok(json!({}))
             }
             ("PUT" | "DELETE", ["guilds", _, "members", _, "roles", _]) => (204, Value::Null),
+            ("GET", ["", "icons", _, _]) => ok(json!("png")),
             ("GET", ["guilds", _, "channels"]) => ok(Value::Array(
                 self.channels.iter().filter(|c| c["type"] != 11 && c["type"] != 12).cloned().collect(),
             )),
@@ -302,6 +304,7 @@ fn mock() -> Mock {
     let base = format!("http://{}/api/v10", listener.local_addr().unwrap());
     let guild = Arc::new(Mutex::new(Guild {
         features: vec!["COMMUNITY"],
+        icon: None,
         // MENTION_EVERYONE | CREATE_PUBLIC_THREADS | SEND_MESSAGES
         everyone_permissions: (1 << 17) | (1 << 35) | (1 << 11),
         channels: vec![
@@ -1274,4 +1277,18 @@ fn a_server_built_by_an_older_version_gets_the_new_parts_on_upkeep() {
     again(&dir, &m).upkeep().unwrap();
     let names: Vec<Value> = m.guild.lock().unwrap().channels.iter().map(|c| c["name"].clone()).collect();
     assert!(names.contains(&json!("📜・rules")) && names.contains(&json!("owner-renamed")), "{names:?}");
+}
+
+#[test]
+fn the_helper_wears_the_servers_picture_once_and_never_over_the_owners_choice() {
+    let m = mock();
+    m.guild.lock().unwrap().icon = Some("abc123");
+    let (d, _) = client("persona", &m);
+    d.apply(&discord::blueprint()).unwrap();
+    let avatars = || m.writes().iter().filter(|r| r.body["avatar"].is_string()).count();
+    assert_eq!(avatars(), 1);
+    m.clear();
+    d.set_art("bot", "data:image/png;base64,aGk=").unwrap();
+    d.apply(&discord::blueprint()).unwrap();
+    assert_eq!(avatars(), 1, "only the owner's own choice was sent");
 }

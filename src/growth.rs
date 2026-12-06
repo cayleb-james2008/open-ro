@@ -327,6 +327,7 @@ fn discord_route(shared: &Arc<Shared>, data_dir: &Path, method: &str, p: &str, f
             let on = b()["on"].as_bool().unwrap_or(true);
             ok_or_bad(d.set_ladder(on).map(|_| json!({ "ladder_on": d.ladder_on() })))
         }
+        ("POST", "/alias") => ok_or_bad(d.set_alias(b()["name"].as_str().unwrap_or("")).map(|alias| json!({ "alias": alias }))),
         ("POST", "/art") => {
             let v = b();
             ok_or_bad(d.set_art(v["target"].as_str().unwrap_or(""), v["path"].as_str().unwrap_or("")))
