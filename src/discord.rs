@@ -226,7 +226,7 @@ pub fn blueprint() -> Blueprint {
             14,
         )],
         messages: vec![
-            ("rules", "**Rules**\n1. You must be 13 or older.\n2. Be kind. No harassment or hate.\n3. No selling, buying or cross-trading.\n4. No exploits or scripts.\n5. No ads or invite links.\n6. Staff never ask for your password, cookies, codes or payment.\n\nAn AI agent helps run and moderate this server. To reach a human, open a ticket and say so."),
+            ("rules", "**Rules**\n1. You must be 13 or older.\n2. Be kind. No harassment or hate.\n3. No selling, buying or cross-trading.\n4. No exploits or scripts.\n5. No ads or invite links.\n6. Staff never ask for your password, cookies, codes or payment.\n7. Messages that break a rule are blocked. Repeats lead to a timeout, and a person decides about any ban.\n\nAn AI agent helps run and moderate this server. To reach a human, open a ticket and say so."),
             ("faq", "**Help**\nQuestions go in #help, bugs in #bug-reports (include your device and the steps), ideas in #suggestions. For anything private, use #open-a-ticket."),
             ("codes", "Codes are posted here only after they work in the live game. They are free and open to everyone."),
             ("open-a-ticket", "React with 🎫 to open a private ticket (report a player, lost progress, appeal). Staff will never ask for your password."),
@@ -260,7 +260,19 @@ struct State {
     /// What the helper goes by in the server.
     #[serde(default)]
     alias: String,
+    /// Newest AutoMod alert already counted.
+    #[serde(default)]
+    alert_cursor: Option<String>,
+    /// Member id -> when each of their recent AutoMod alerts happened. Ids and times only,
+    /// never message text; entries older than [`STRIKE_WINDOW`] are dropped.
+    #[serde(default)]
+    strikes: BTreeMap<String, Vec<u64>>,
+    /// Members past the last automatic step. A person decides about a ban.
+    #[serde(default)]
+    review: BTreeSet<String>,
 }
+
+const STRIKE_WINDOW: u64 = 7 * 86_400;
 
 /// `(most, per seconds)` for the actions that can hurt members.
 fn cap(kind: &str) -> Option<(usize, u64)> {
@@ -490,6 +502,25 @@ impl Discord {
         self.post_message(&channel, &if notes.is_empty() { head } else { format!("{head}\n{notes}") }, None)
     }
 
+    /// Whether repeat AutoMod alerts lead to timeouts. On unless the owner turned it off.
+    pub fn ladder_on(&self) -> bool {
+        !self.dir.join("ladder_off").try_exists().unwrap_or(true)
+    }
+
+    /// Owner switch; deliberately not an agent tool.
+    pub fn set_ladder(&self, on: bool) -> R<()> {
+        let flag = self.dir.join("ladder_off");
+        let result = if on {
+            match std::fs::remove_file(&flag) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+                _ => Ok(()),
+            }
+        } else {
+            std::fs::create_dir_all(&self.dir).and_then(|_| std::fs::write(&flag, b""))
+        };
+        result.map_err(|e| format!("auto-moderation switch: {e}"))
+    }
+
     pub fn status(&self) -> Value {
         let st = self.state().unwrap_or_default();
         json!({
@@ -500,6 +531,8 @@ impl Discord {
             "paused": self.paused(),
             "announces_updates": self.announces_updates(),
             "alias": st.alias,
+            "ladder_on": self.ladder_on(),
+            "ban_review": st.review.iter().collect::<Vec<_>>(),
             "guild_id": st.guild_id,
             "invite_url": invite_url(&st.application_id, Some(st.guild_id.as_str()).filter(|g| !g.is_empty())).ok(),
             "managed": st.managed,
@@ -827,7 +860,7 @@ impl Discord {
                 actions.push(json!({ "type": 4 }));
             } else {
                 if r.block {
-                    actions.push(json!({ "type": 1 }));
+                    actions.push(json!({ "type": 1, "metadata": { "custom_message": "This message broke a server rule, so it was not sent. Repeats lead to a timeout." } }));
                 }
                 if let Some(alerts) = channel("automod-alerts") {
                     actions.push(json!({ "type": 2, "metadata": { "channel_id": alerts } }));
@@ -1096,7 +1129,75 @@ impl Discord {
         let welcomed = self.welcome(&mut st).map_err(|e| errors.push(format!("welcome: {e}"))).unwrap_or(0);
         let closed = self.close_idle(&mut st, &mut errors).map_err(|e| errors.push(format!("close tickets: {e}"))).unwrap_or(0);
         let opened = self.open_tickets(&mut st, &mut errors).map_err(|e| errors.push(format!("open tickets: {e}"))).unwrap_or(0);
-        Ok(json!({ "welcomed": welcomed, "tickets_closed": closed, "tickets_opened": opened, "errors": errors }))
+        let strikes = self.moderate_alerts(&mut st, &mut errors).map_err(|e| errors.push(format!("auto-moderation: {e}"))).unwrap_or(0);
+        Ok(json!({ "welcomed": welcomed, "tickets_closed": closed, "tickets_opened": opened, "strikes": strikes, "errors": errors }))
+    }
+
+    /// The ladder. Discord's AutoMod already blocks the message and says why. Each alert it
+    /// posts in #automod-alerts is one strike for the member, counted over seven days:
+    /// 1 nothing more, 2 a 1 hour timeout, 3 a 24 hour timeout, 4 and up a note in #mod-log
+    /// for a person to decide about a ban. Never a ban, kick or DM, and no model sees any
+    /// text. Alerts for the "Possible under-13" rule are left to the owner.
+    fn moderate_alerts(&self, st: &mut State, errors: &mut Vec<String>) -> R<usize> {
+        let Some(alerts) = st.managed.get("channel:automod-alerts").cloned() else {
+            return Ok(0);
+        };
+        if !self.ladder_on() {
+            // Switching it back on starts from then, not from the alerts missed while off.
+            if st.alert_cursor.take().is_some() {
+                self.save(st)?;
+            }
+            return Ok(0);
+        }
+        let Some(cursor) = st.alert_cursor.clone() else {
+            // First run: start from now instead of punishing old alerts.
+            let latest = self.get(&format!("/channels/{alerts}/messages?limit=1"))?;
+            let now = (now_secs() * 1000).saturating_sub(DISCORD_EPOCH_MS) << 22;
+            st.alert_cursor = Some(latest[0]["id"].as_str().map(str::to_string).unwrap_or_else(|| now.to_string()));
+            return self.save(st).map(|_| 0);
+        };
+        let mut new: Vec<Value> = list(&self.get(&format!("/channels/{alerts}/messages?after={cursor}&limit=100"))?).to_vec();
+        new.sort_by_key(|m| text(&m["id"]).parse::<u64>().unwrap_or(0));
+        let (now, mut counted) = (now_secs(), 0);
+        st.strikes.retain(|_, t| { t.retain(|at| *at + STRIKE_WINDOW > now); !t.is_empty() });
+        let live: HashSet<String> = st.strikes.keys().cloned().collect();
+        st.review.retain(|u| live.contains(u));
+        for m in &new {
+            let blob = format!("{} {}", m["content"], m["embeds"]);
+            if m["type"] == 24 && text(&m["content"]).is_empty() && list(&m["embeds"]).is_empty() {
+                // Discord withheld the alert's text; stop here and try again once that is fixed.
+                errors.push(format!("AutoMod alerts arrive empty, so they cannot be counted. {INTENT_STEP}"));
+                break;
+            }
+            st.alert_cursor = Some(text(&m["id"]).to_string());
+            let user = text(&m["author"]["id"]);
+            if m["type"] != 24 || m["author"]["bot"] == true || snowflake(user).is_err() || blob.to_lowercase().contains("possible under-13") {
+                continue;
+            }
+            counted += 1;
+            let seen = st.strikes.entry(user.to_string()).or_default();
+            seen.push(now);
+            let n = seen.len();
+            let what = match n {
+                1 => "warned: the message was blocked".to_string(),
+                2 | 3 => {
+                    let minutes = if n == 2 { 60 } else { 1440 };
+                    match self.timeout_member(user, minutes, &format!("AutoMod: {n} alerts in 7 days")) {
+                        Ok(_) => format!("timed out for {} h", minutes / 60),
+                        Err(e) => { errors.push(format!("timeout {user}: {e}")); format!("timeout failed: {e}") }
+                    }
+                }
+                _ if st.review.insert(user.to_string()) => format!("{n} alerts in 7 days. Nothing was done automatically: a person decides about a ban"),
+                _ => continue,
+            };
+            if let Some(log) = st.managed.get("channel:mod-log").cloned() {
+                if let Err(e) = self.post_message(&log, &format!("AutoMod strike {n} for <@{user}>: {what}."), None) {
+                    errors.push(format!("mod-log: {e}"));
+                }
+            }
+        }
+        self.save(st)?;
+        Ok(counted)
     }
 
     fn welcome(&self, st: &mut State) -> R<usize> {

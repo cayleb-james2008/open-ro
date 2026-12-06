@@ -993,3 +993,81 @@ fn the_agent_is_told_its_alias_and_that_it_is_not_the_developer() {
     assert!(prompt.contains("you go by \"Kuro\"") && prompt.contains("not the game's developer"), "{prompt}");
     assert_eq!(out["summary"], "ok");
 }
+
+fn alert(m: &Mock, user: &str, rule: &str) {
+    let alerts = m.channel("automod-alerts")["id"].as_str().unwrap().to_string();
+    let mut g = m.guild.lock().unwrap();
+    let id = g.id();
+    g.messages.push(json!({"id": id, "channel_id": alerts, "type": 24, "content": "",
+        "embeds": [{"fields": [{"name": "rule_name", "value": rule}]}], "author": {"id": user, "username": "n"}}));
+}
+
+#[test]
+fn repeat_alerts_climb_a_ladder_that_ends_with_a_person_never_a_ban() {
+    let m = mock();
+    let (d, _) = client("ladder", &m);
+    d.apply(&discord::blueprint()).unwrap();
+    let user = "900000000000000050";
+    d.upkeep().unwrap(); // first pass only marks where to start
+    alert(&m, user, "Scams");
+    m.clear();
+    assert_eq!(d.upkeep().unwrap()["strikes"], 1);
+    assert!(m.writes().iter().all(|r| !r.path.contains("/members/")), "one alert only warns");
+    let log = m.channel("mod-log")["id"].as_str().unwrap().to_string();
+    assert!(m.writes().iter().any(|r| r.path.ends_with(&format!("channels/{log}/messages"))), "the warning is logged for staff");
+    // A possible under-13 is left to the owner and counts for nothing.
+    alert(&m, user, "Possible under-13");
+    assert_eq!(d.upkeep().unwrap()["strikes"], 0);
+    for (n, hours) in [(2, 1), (3, 24)] {
+        alert(&m, user, "Spam");
+        m.clear();
+        assert_eq!(d.upkeep().unwrap()["strikes"], 1, "strike {n}");
+        let w = m.writes();
+        let t = w.iter().find(|r| r.method == "PATCH" && r.path.contains(&format!("/members/{user}"))).expect("timeout");
+        assert!(t.body["communication_disabled_until"].is_string());
+        assert!(t.reason.contains(&format!("{n}")), "{}", t.reason);
+        let _ = hours;
+    }
+    alert(&m, user, "Spam");
+    m.clear();
+    d.upkeep().unwrap();
+    let w = m.writes();
+    assert!(w.iter().all(|r| !r.path.contains("/members/") && !r.path.contains("/bans/")), "{w:?}");
+    assert!(w.iter().any(|r| r.body["content"].as_str().is_some_and(|c| c.contains("a person decides about a ban"))));
+    assert_eq!(d.status()["ban_review"], json!([user]));
+    // More alerts do not repeat the note.
+    alert(&m, user, "Spam");
+    m.clear();
+    d.upkeep().unwrap();
+    assert!(m.writes().is_empty(), "{:?}", m.writes());
+}
+
+#[test]
+fn the_ladder_has_an_off_switch_and_stops_when_alerts_cannot_be_read() {
+    let m = mock();
+    let (d, _) = client("ladder-off", &m);
+    d.apply(&discord::blueprint()).unwrap();
+    let user = "900000000000000051";
+    d.upkeep().unwrap();
+    d.set_ladder(false).unwrap();
+    for _ in 0..3 {
+        alert(&m, user, "Spam");
+    }
+    m.clear();
+    d.upkeep().unwrap();
+    assert!(m.writes().is_empty(), "{:?}", m.writes());
+    // Back on: alerts from while it was off are not punished afterwards.
+    d.set_ladder(true).unwrap();
+    assert_eq!(d.upkeep().unwrap()["strikes"], 0);
+    assert!(m.writes().is_empty());
+    // The intent is missing: nothing is guessed, the owner is told, and the alerts are kept for later.
+    for _ in 0..3 {
+        alert(&m, user, "Spam");
+    }
+    m.guild.lock().unwrap().no_content = true;
+    let out = d.upkeep().unwrap();
+    assert!(out["errors"].to_string().contains("Message Content Intent"), "{out}");
+    assert!(m.writes().is_empty());
+    m.guild.lock().unwrap().no_content = false;
+    assert_eq!(d.upkeep().unwrap()["strikes"], 3);
+}
