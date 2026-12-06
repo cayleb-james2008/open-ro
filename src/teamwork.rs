@@ -3301,13 +3301,17 @@ fn worker_loop(
             let mut resume_with_gen = None;
             if let Some(idx) = st.agent_index(agent_name) {
                 if st.roster[idx].generation == gen && !st.stop_requested {
-                    // Only a rejected saved credential may auto-resume, and
-                    // only within the bounded budget. An intentionally killed
-                    // worker or stopped run is never resurrected.
-                    let credential_stop = crate::model::is_credential_retry_error(&err_msg)
+                    // A rejected saved credential, or for the coordinator a model that stayed slow past the
+                    // in-turn retries may auto-resume, within the bounded budget. An
+                    // intentionally killed worker or stopped run is never resurrected.
+                    let can_resume = crate::model::is_credential_retry_error(&err_msg)
+                        // Only the coordinator: without it the run sits "running" forever.
+                        || (st.roster[idx].role == "coordinator" && is_transient_model_error(&err_msg));
+                    let credential_stop = can_resume
                         && st.status == RunStatus::Running
                         && !st.roster[idx].killed
-                        && st.roster[idx].credential_resumes < MAX_CREDENTIAL_AUTO_RESUMES;
+                        && st.roster[idx].credential_resumes
+                            < if crate::model::is_credential_retry_error(&err_msg) { MAX_CREDENTIAL_AUTO_RESUMES } else { 3 };
                     st.roster[idx].last_error = Some(err_msg.clone());
                     let turns = st.roster[idx].turns;
                     st.append_trace(agent_name, turns, "error", &err_msg, json!({ "error": err_msg }));
@@ -3325,7 +3329,7 @@ fn worker_loop(
                             "retrying",
                             json!({
                                 "ts_ms": now_ms(), "agent": agent_name,
-                                "reason": "credential_rotation_auto_resume",
+                                "reason": if crate::model::is_credential_retry_error(&err_msg) { "credential_rotation_auto_resume" } else { "model_slow_auto_resume" },
                                 "attempt": attempt,
                             }),
                         );
@@ -3333,7 +3337,7 @@ fn worker_loop(
                         let _ = st.append_board(
                             "system",
                             BoardKind::System,
-                            &format!("@{agent_name} credential rejected; auto-resuming ({attempt}/{MAX_CREDENTIAL_AUTO_RESUMES})."),
+                            &format!("@{agent_name} {}; auto-resuming (attempt {attempt}).", if crate::model::is_credential_retry_error(&err_msg) { "credential rejected" } else { "model call failed" }),
                             None,
                         );
                     } else {
