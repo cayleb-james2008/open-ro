@@ -14,7 +14,7 @@ const browser = await launch()
 const out = []
 
 for (const p of PERSONAS.filter(x => !only.length || only.includes(x.id))) {
-  const sb = await sandbox(p.id), shots = path.join(root, `round-${round}`, p.id)
+  const sb = await sandbox(p.id, p.sandbox), shots = path.join(root, `round-${round}`, p.id)
   fs.mkdirSync(shots, { recursive: true })
   const opts = { viewport: p.viewport, hasTouch: p.hasTouch, isMobile: p.isMobile, deviceScaleFactor: p.deviceScaleFactor || 1, colorScheme: 'light' }
   const contexts = []

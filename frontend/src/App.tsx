@@ -204,6 +204,7 @@ import {
 } from "./app/marketTaste";
 import type { GameSystemDef } from "./app/systems";
 import { UpdateStrip, useUpdate } from "./app/Update";
+import { resumeRun } from "./app/teamwork/api";
 import { ONBOARDING_KEY, type AntigravityIssue, type ConfigSnap } from "./app/data";
 
 type Pending = { message?: string; build?: string; undo?: boolean };
@@ -681,6 +682,7 @@ export function App() {
   // Live redacted Antigravity / Zen / Go status synced from /api/config + /api/zengo/status.
   const [zengoProviders, setZengoProviders] = useState<ZengoProviderStatus[]>([DEFAULT_ZENGO_STATUS]);
   const [antigravityAvailable, setAntigravityAvailable] = useState<boolean>(true);
+  const [settingsStart, setSettingsStart] = useState<"model" | undefined>(undefined);
   const [chatModel, setChatModel] = useState<ChatModelChoice>(readChatModel);
 
   const persistChatModel = useCallback((next: ChatModelChoice) => {
@@ -3771,7 +3773,7 @@ export function App() {
                           {inflight[c.id] ? (
                             <Pill className="shrink-0 bg-surface px-1.5 py-0 text-xs text-ink">working</Pill>
                           ) : c.swarm_run_id ? (
-                            <Pill className="shrink-0 bg-surface px-1.5 py-0 text-xs text-ink-2">swarm</Pill>
+                            <Pill className="shrink-0 bg-surface px-1.5 py-0 text-xs text-ink-2">team</Pill>
                           ) : null}
                         </Button>
                         <ChatRowMenu
@@ -4283,6 +4285,8 @@ export function App() {
             fileDiffs={latestFileDiffs}
             toolAcquire={toolAcquire}
             clarifyBusy={swarmBusy}
+            onOpenSettings={() => { setSettingsStart("model"); setSettingsOpen(true); }}
+            onRetry={swarmBoard.team_run_id ? () => void resumeRun(swarmBoard.team_run_id as string).then((r) => (r.ok ? toast.success("Trying again.") : toast.error("Could not restart the team."))) : undefined}
             onEditPrompt={(p) => {
               setText(p);
               inputRef.current?.focus();
@@ -4885,7 +4889,8 @@ export function App() {
               surface={surface}
               onSurfaceChange={setSurface}
               open={settingsOpen}
-              onOpenChange={setSettingsOpen}
+              startOn={settingsStart}
+              onOpenChange={(o) => { if (!o) setSettingsStart(undefined); setSettingsOpen(o); }}
               workspaceMode={workspaceMode}
               compactLabel={activeModelLabel}
               showTrigger={false}

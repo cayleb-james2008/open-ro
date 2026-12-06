@@ -442,7 +442,7 @@ export function AssetCreateStudio({
           <div className="flex justify-end">
             <Button type="submit" variant="default" size="sm" className="gap-1.5 max-md:min-h-11">
               <ImageIcon className="size-3.5" strokeWidth={1.5} aria-hidden />
-              <span>Ask swarm to design thumbnail</span>
+              <span>Ask the team to design thumbnail</span>
             </Button>
           </div>
         </form>

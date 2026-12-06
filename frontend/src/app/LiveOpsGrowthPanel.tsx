@@ -274,7 +274,7 @@ export function LiveOpsGrowthPanel({
                         onClick={() => onAskSwarm(item.swarm_prompt || item.title)}
                         className="shrink-0 text-blue max-md:min-h-11"
                       >
-                        Ask swarm to fix
+                        Ask the team to fix
                       </Button>
                     )}
                   </div>

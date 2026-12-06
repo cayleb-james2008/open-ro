@@ -294,9 +294,9 @@ try {
   await shipPanel.waitFor({ state: "visible", timeout: 8000 });
   check(
     "Ship readiness offers one-click QA, publish guard & private package swarm intents",
-    (await shipPanel.getByRole("button", { name: "Ask swarm to run QA" }).isVisible()) &&
-      (await shipPanel.getByRole("button", { name: "Ask swarm to run publish guard" }).isVisible()) &&
-      (await shipPanel.getByRole("button", { name: "Ask swarm to prepare private package" }).isVisible()),
+    (await shipPanel.getByRole("button", { name: "Ask the team to run QA" }).isVisible()) &&
+      (await shipPanel.getByRole("button", { name: "Ask the team to run publish guard" }).isVisible()) &&
+      (await shipPanel.getByRole("button", { name: "Ask the team to prepare private package" }).isVisible()),
   );
 
   // Ensure the active project has a PlayerGui ScreenGui LocalScript so Headless Sandbox core_loop.hud passes
@@ -493,7 +493,7 @@ try {
       importTextDump.slice(0, 120),
     );
 
-    // Write an image asset under assets/art/ and test Approve / Reject / Ask swarm to regenerate in Asset Gallery
+    // Write an image asset under assets/art/ and test Approve / Reject / Ask the team to regenerate in Asset Gallery
     await p.evaluate(async () => {
       const projs = await fetch("/api/projects").then((r) => r.json());
       const activeId = projs?.active;
@@ -522,8 +522,8 @@ try {
       { timeout: 6000 },
     );
     check(
-      "Asset Gallery Approve / Reject / Ask swarm to regenerate works on project assets",
-      await assetCard.getByRole("button", { name: "Ask swarm to regenerate" }).isVisible(),
+      "Asset Gallery Approve / Reject / Ask the team to regenerate works on project assets",
+      await assetCard.getByRole("button", { name: "Ask the team to regenerate" }).isVisible(),
     );
     await assertLayoutInvariants(p, "1440x900 Light Assets Gallery Cards");
 

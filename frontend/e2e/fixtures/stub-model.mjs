@@ -11,6 +11,8 @@ http.createServer((req, res) => {
   req.on('end', () => {
     fs.appendFileSync(file + '.requests.jsonl', JSON.stringify({ url: req.url, auth: req.headers.authorization ? 'present' : 'none', session: req.headers['x-opencode-session'] || null, body: (() => { try { return JSON.parse(body) } catch { return body.slice(0, 500) } })() }) + '\n')
     if (!/chat\/completions/.test(req.url)) { res.writeHead(404); return res.end('{}') }
+    const need = process.env.STUB_REQUIRE_KEY
+    if (need && req.headers.authorization !== `Bearer ${need}`) { res.writeHead(401, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: { message: 'Incorrect API key provided', type: 'invalid_request_error', code: 'invalid_api_key' } })) }
     const content = replies[Math.min(i++, replies.length - 1)]
     setTimeout(() => { res.writeHead(200, { 'content-type': 'application/json' })
     res.end(JSON.stringify({ id: 'stub', object: 'chat.completion', choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content } }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } })) }, Number(process.env.STUB_DELAY_MS || 0))

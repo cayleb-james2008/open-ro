@@ -112,7 +112,7 @@ export function AgentShipReadiness({
         <p className="text-xs text-ink-2">
           {ship.cloud?.has_key
             ? "Creator Cloud connected (private staging only; public publishing and paid promos stay locked)."
-            : "Local clean-room mode: agents run headless QA, Luau checks, and private package verification."}
+            : "Private mode: the team runs checks and builds a private package for you."}
         </p>
       </section>
 
@@ -160,7 +160,7 @@ export function AgentShipReadiness({
             className="gap-1.5 max-md:min-h-11"
           >
             <Wrench className="size-3.5" strokeWidth={1.5} aria-hidden />
-            <span>Ask swarm to run QA</span>
+            <span>Ask the team to run QA</span>
           </Button>
           <Button
             type="button"
@@ -172,7 +172,7 @@ export function AgentShipReadiness({
             className="gap-1.5 bg-surface max-md:min-h-11"
           >
             <ShieldCheck className="size-3.5" strokeWidth={1.5} aria-hidden />
-            <span>Ask swarm to run publish guard</span>
+            <span>Ask the team to run publish guard</span>
           </Button>
           <Button
             type="button"
@@ -184,7 +184,7 @@ export function AgentShipReadiness({
             className="gap-1.5 bg-surface max-md:min-h-11"
           >
             <PackageCheck className="size-3.5" strokeWidth={1.5} aria-hidden />
-            <span>Ask swarm to prepare private package</span>
+            <span>Ask the team to prepare private package</span>
           </Button>
         </div>
 
@@ -193,11 +193,11 @@ export function AgentShipReadiness({
             value={customIntent}
             onChange={(e) => setCustomIntent(e.target.value)}
             aria-label="Ask swarm about release readiness"
-            placeholder="Ask swarm to check economy, fix a gate, or stage…"
+            placeholder="Ask the team to check economy, fix a gate, or stage…"
             className="h-8 min-w-0 flex-1 border-ink-3 bg-surface text-xs max-md:min-h-11"
           />
           <Button type="submit" variant="secondary" size="xs" disabled={!customIntent.trim()} className="max-md:min-h-11">
-            Send to swarm
+            Send to the team
           </Button>
         </form>
       </section>
@@ -225,7 +225,7 @@ export function AgentShipReadiness({
                   onClick={() => onAskSwarm(`Fix this release readiness blocker: ${b.label}${b.detail ? ` (${b.detail})` : ""}`)}
                   className="shrink-0 text-blue max-md:min-h-11"
                 >
-                  Ask swarm to fix
+                  Ask the team to fix
                 </Button>
               </li>
             ))}

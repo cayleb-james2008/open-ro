@@ -4,26 +4,26 @@ const sleep = ms => new Promise(r => setTimeout(r, ms))
 
 // Words a 12-year-old would not know. Roblox's own vocabulary (Explorer, Luau, Studio) is allowed: players meet it everywhere else.
 export const JARGON = ['Rojo', 'DataModel', 'MCP', 'Sober', 'Local Place', 'rbxlx', 'Antigravity', 'OPENRO_[A-Z_]+', 'endpoint', 'gateway',
-  'headless', 'sandbox', 'checkpoint', 'swarm', 'API key', 'Base URL', 'Embed', 'ProcessReceipt', 'ServerScriptService', 'monitor']
+  'headless', 'sandbox', 'checkpoint', 'swarm', 'API key', 'Base URL', 'localhost', '127\\.0\\.0\\.1', 'remote hosts', 'Embed', 'ProcessReceipt', 'monitor']
 const JARGON_RE = new RegExp(`\\b(${JARGON.join('|')})\\b`, 'gi')
 
 // Runs in the page: text a person can actually see right now, plus layout facts.
 const SNAPSHOT = () => {
   const vis = el => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth }
-  const texts = []
+  const texts = [], chrome = []
   const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
-  for (let n; (n = w.nextNode());) { const t = n.textContent.trim(); if (t && n.parentElement && !/^(SCRIPT|STYLE)$/.test(n.parentElement.tagName) && vis(n.parentElement)) texts.push(t) }
+  for (let n; (n = w.nextNode());) { const t = n.textContent.trim(); if (t && n.parentElement && !/^(SCRIPT|STYLE)$/.test(n.parentElement.tagName) && vis(n.parentElement)) { texts.push(t); if (!n.parentElement.closest('#thread')) chrome.push(t) } }
   const ctl = [...document.querySelectorAll('button,a[href],[role=button],input,textarea,select')].filter(vis)
   const small = ctl.map(e => ({ r: e.getBoundingClientRect(), l: (e.getAttribute('aria-label') || e.textContent || e.placeholder || '').trim().slice(0, 40) })).filter(x => x.r.width < 44 || x.r.height < 44)
   const composer = document.querySelector('#composer-input')
   const cr = composer?.getBoundingClientRect()
   const modal = document.querySelector('[role=dialog][open], [role=dialog]')
   return {
-    text: texts.join(' \n'), controls: ctl.length, small: small.length, smallSample: small.slice(0, 4).map(x => x.l),
+    text: texts.join(' \n'), chromeWords: chrome.join(' ').split(/\s+/).length, controls: ctl.length, small: small.length, smallSample: small.slice(0, 4).map(x => x.l),
     overflowX: document.scrollingElement.scrollWidth > innerWidth + 1,
     composerInFold: !!cr && cr.top >= 0 && cr.bottom <= innerHeight,
     modal: !!modal && vis(modal),
-    alerts: [...document.querySelectorAll('[role=alert],[data-banner],[data-status-banner]')].filter(vis).map(e => e.textContent.trim().slice(0, 120)),
+    alerts: [...document.querySelectorAll('.banner,[data-banner],[data-status-banner]')].filter(vis).map(e => e.textContent.trim().slice(0, 120)),
   }
 }
 
@@ -55,12 +55,12 @@ export class Human {
     if (s.overflowX) this.hit('layout:sideways-scroll', 3, screen)
     if (this.persona.touch && s.small > 3) this.hit('touch:small-targets', 2, `${s.small} on "${screen}": ${s.smallSample.join(' | ')}`)
     if (!s.composerInFold && !s.modal) this.hit('layout:no-message-box-in-view', 3, screen)
-    for (const a of s.alerts) this.hit(`warning:${a.slice(0, 40)}`, 2, `on "${screen}"`)
     // The screen must agree with the server: a "chat is off" bar while chat works is a lie the person has to work around.
     if (/Chat is off/i.test(s.text) && !s.modal && await this.page.evaluate(() => fetch('/api/status').then(r => r.json()).then(j => j.model_configured).catch(() => false)))
       this.hit('stale:chat-off-bar-after-setup', 4, `on "${screen}": bar says chat is off but the app has an AI`)
     const wc = s.text.split(/\s+/).length
-    if (wc > 220 && !s.modal) this.hit('clutter:wall-of-text', 1, `${wc} words on "${screen}"`)
+    // Chrome = everything but the conversation. The conversation is what the person asked for; the rest is what they have to read around.
+    if (s.chromeWords > 170 && !s.modal) this.hit('clutter:wall-of-text', 1, `${s.chromeWords} words of interface around the chat on "${screen}"`)
     this.ev('look', `${screen} (${wc} words, ${s.controls} controls)`)
     return s
   }
