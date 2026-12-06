@@ -79,7 +79,8 @@ pub fn blender_status(blender_override: Option<&str>) -> Value {
         "max_tris": MAX_TRIS,
         "script_timeout_secs": SCRIPT_TIMEOUT_SECS,
         "supported_shapes": SUPPORTED_SHAPES,
-        "modes": ["parts", "script", "preset"],
+        "modes": ["parts", "script", "forma", "preset"],
+        "forma": crate::forma::status(),
         "units": "studs",
         "up_axis": "Y",
     })
@@ -1088,6 +1089,9 @@ pub fn generate_for_project(
     req: &Value,
     blender_override: Option<&str>,
 ) -> Result<Value, String> {
+    if req.get("forma").is_some_and(|v| !v.is_null()) {
+        return crate::forma::generate_for_project(data_dir, project_root, req);
+    }
     let mut res = generate(data_dir, req, blender_override)?;
     let Some(root) = project_root else {
         return Ok(res);

@@ -1769,7 +1769,7 @@ pub fn ensure_agent_hooks(shared: &Arc<Shared>, agent: &mut Agent) {
             }
             if args.get("map_kit").and_then(Value::as_bool) == Some(true) {
                 crate::mesh::build_map_kit(data_dir, proj.as_deref(), args, None)
-            } else if args.get("parts").is_some() || args.get("script").is_some() {
+            } else if ["parts", "script", "forma"].iter().any(|k| args.get(k).is_some()) {
                 crate::mesh::generate_for_project(&srv.assets_root, proj.as_deref(), args, None)
             } else {
                 crate::library::generate_blender_mesh(
@@ -11547,7 +11547,7 @@ fn handle_tools_blender_generate(stream: &mut TcpStream, shared: &Shared, req: &
             &body,
             blender_override.as_deref(),
         )
-    } else if body.get("parts").is_some() || body.get("script").is_some() {
+    } else if ["parts", "script", "forma"].iter().any(|k| body.get(k).is_some()) {
         crate::mesh::generate_for_project(
             &shared.assets_root,
             project_root.as_deref(),
