@@ -1405,6 +1405,9 @@ fn run_chatgpt_cli(
             .unwrap_or_else(|| "http://127.0.0.1:9222".to_string());
         let _ = crate::creator_hub::ensure_loopback_cdp_browser(&cdp_url);
         let mut c = crate::spawn::host(py);
+        if let Some(dir) = driver.parent() {
+            c.env("PYTHONPATH", dir);
+        }
         c.arg(driver);
         c
     };
