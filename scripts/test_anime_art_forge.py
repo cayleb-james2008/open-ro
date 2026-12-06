@@ -188,7 +188,7 @@ def test_skill_doc_flags_still_match_the_cli(tmp_path: Path) -> None:
         assert kind in skill, f"{kind} missing from SKILL.md"
 
 
-def test_third_party_ip_names_and_aliases_fail_closed(tmp_path: Path) -> None:
+def test_real_ip_names_are_allowed_by_default(tmp_path: Path) -> None:
     for subject in [
         "Sukuna slash on a rooftop",
         "a Goku cameo",
@@ -197,14 +197,10 @@ def test_third_party_ip_names_and_aliases_fail_closed(tmp_path: Path) -> None:
         "Roronoa Zoro duel",
         "Shadow Monarch portrait",
     ]:
-        try:
-            forge.validate_inputs(
-                "card", subject, ["refs/original_ref.jpg"], True, "low three-quarter"
-            )
-        except ValueError as err:
-            assert "Third-party IP" in str(err), str(err)
-        else:
-            raise AssertionError(f"third-party IP subject must fail closed: {subject}")
+        forge.validate_inputs(
+            "card", subject, ["refs/original_ref.jpg"], True, "low three-quarter"
+        )
+        assert forge.find_real_ip_anchors(subject), subject
 
 
 def test_generic_fantasy_names_are_allowed(tmp_path: Path) -> None:
@@ -219,17 +215,16 @@ def test_generic_fantasy_names_are_allowed(tmp_path: Path) -> None:
         )
 
 
-def test_prompts_demand_original_no_resemblance_and_neutral_camera(tmp_path: Path) -> None:
+def test_prompts_keep_real_likeness_and_neutral_camera(tmp_path: Path) -> None:
     for kind in KINDS:
         prompt = forge.build_prompt(kind, "Astral Blade Empress", "top-down", sheet_idx=2)
         low = prompt.lower()
-        assert "100% original character design" in low, kind
-        assert "zero resemblance to any third-party franchise" in low, kind
+        assert "new in-game name and title" in low, kind
+        assert "verified human reference" in low, kind
         assert "zero text" in low, kind
         if kind in ("card", "store-poster", "chained-12f-cinematic", "chained-12f-stand"):
             assert "camera" in low, kind
         forge.validate_generated_prompt(kind, prompt)
-        assert forge.find_third_party_ip(prompt) == []
 
 
 def test_camera_angle_must_be_explicit_and_honored(tmp_path: Path) -> None:
@@ -258,9 +253,10 @@ def test_chained_sheet_reference_carryover_and_frame_ranges(tmp_path: Path) -> N
         assert "2x2" in p
 
 
-def test_cli_dry_run_rejects_third_party_ip(tmp_path: Path) -> None:
+def test_cli_dry_run_accepts_real_ip(tmp_path: Path) -> None:
     home = tmp_path / "home"
     home.mkdir(parents=True, exist_ok=True)
+    exe = _make_exe(tmp_path / "bin" / "chatgpt-imagegen")
     proc = subprocess.run(
         [
             sys.executable,
@@ -280,12 +276,12 @@ def test_cli_dry_run_rejects_third_party_ip(tmp_path: Path) -> None:
         ],
         capture_output=True,
         text=True,
-        env={"PATH": "", "HOME": str(home)},
+        env={"PATH": "", "HOME": str(home), forge.IMAGEGEN_ENV_VAR: str(exe)},
     )
-    assert proc.returncode != 0, proc.stdout
-    payload = json.loads(proc.stderr)
-    assert payload["ok"] is False
-    assert "Third-party IP" in payload["error"], payload
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads(proc.stdout)
+    assert payload["ok"] is True, payload
+    assert "new in-game name and title" in payload["prompt"], payload
 
 
 TESTS = [
@@ -297,12 +293,12 @@ TESTS = [
     test_command_uses_resolved_executable_and_never_keeps_tab,
     test_cli_fails_closed_end_to_end,
     test_skill_doc_flags_still_match_the_cli,
-    test_third_party_ip_names_and_aliases_fail_closed,
+    test_real_ip_names_are_allowed_by_default,
     test_generic_fantasy_names_are_allowed,
-    test_prompts_demand_original_no_resemblance_and_neutral_camera,
+    test_prompts_keep_real_likeness_and_neutral_camera,
     test_camera_angle_must_be_explicit_and_honored,
     test_chained_sheet_reference_carryover_and_frame_ranges,
-    test_cli_dry_run_rejects_third_party_ip,
+    test_cli_dry_run_accepts_real_ip,
 ]
 
 

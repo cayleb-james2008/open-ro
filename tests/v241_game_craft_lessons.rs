@@ -21,11 +21,11 @@ fn four_quality_skills_encode_the_game_lessons() {
             vec![
                 "--ref-image",
                 "--camera-angle",
-                "zero resemblance",
+                "new in-game name and title",
                 "12-frame",
                 "24 FPS",
                 "--keep-tab",
-                "Original IP Fail-Closed",
+                "Real Anime IP by Default",
             ],
         ),
         (
@@ -144,26 +144,26 @@ fn shipped_kits_keep_12f_24fps_fx_modes_and_90_percent_glass() {
 }
 
 #[test]
-fn forge_cli_enforces_original_ip_and_no_baked_ui_in_code() {
+fn forge_cli_enforces_real_ip_references_and_no_baked_ui_in_code() {
     let src = read("scripts/anime_art_forge.py");
     for marker in [
-        "THIRD_PARTY_IP_NAMES",
-        "validate_original_ip",
-        "ORIGINAL_CHARACTER_CLAUSE",
+        "REAL_IP_ANCHORS",
+        "validate_real_ip",
+        "REAL_IP_RENAME_CLAUSE",
         "validate_generated_prompt",
         "zero baked text",
         "12 frames total at 24 FPS",
         "Camera-angle diversity",
         "never reuse the default framing",
-        "zero resemblance to any third-party franchise",
+        "new in-game name and title",
     ] {
         assert!(src.contains(marker), "anime_art_forge.py lost {marker:?}");
     }
     let test_src = read("scripts/test_anime_art_forge.py");
     for marker in [
-        "test_third_party_ip_names_and_aliases_fail_closed",
+        "test_real_ip_names_are_allowed_by_default",
         "test_generic_fantasy_names_are_allowed",
-        "test_prompts_demand_original_no_resemblance_and_neutral_camera",
+        "test_prompts_keep_real_likeness_and_neutral_camera",
         "test_chained_sheet_reference_carryover_and_frame_ranges",
     ] {
         assert!(
