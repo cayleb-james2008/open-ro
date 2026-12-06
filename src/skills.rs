@@ -384,7 +384,7 @@ const REGISTRY: &[SkillDef] = &[
             category: "UI",
             description: "a LessonHud LocalScript (StarterPlayerScripts): dual ScreenGui split (static HUD + transient cut-in overlay), no persistent CanvasGroup and no weak-key theme cache, an AutomaticSize.X clipping guard, and a 3-slot non-blocking 24 FPS 12-frame stand-attack/cinematic player with FX FULL/FAST/OFF",
             params: "{\"title\": string, \"currency\": string}",
-            default_path: "StarterPlayerScripts.LessonHud",
+            default_path: "StarterPlayer.StarterPlayerScripts.LessonHud",
             default_args: "{\"title\": \"Anime RNG Card Battler\", \"currency\": \"Coins\"}",
             source: CRAFT_UI_BUNDLE_RN,
             entry: "generate_craft_ui_bundle",

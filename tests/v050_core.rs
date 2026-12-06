@@ -296,7 +296,7 @@ print("imported ok")]]></ProtectedString>
     let (st, _, skills_body) = http_req(port, "GET", "/api/skills", "application/json", None);
     assert_eq!(st, 200);
     let skills_v: Value = serde_json::from_str(&skills_body).unwrap();
-    assert_eq!(skills_v["count"], json!(28));
+    assert_eq!(skills_v["count"], json!(30));
 
     let skill_build = json!({ "skill": "jump_pad" }).to_string();
     let (st, _, sb_body) = http_req(

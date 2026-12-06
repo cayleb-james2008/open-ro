@@ -40,10 +40,10 @@ const ALL_22_SKILLS: [&str; 22] = [
 #[test]
 fn all_22_rune_skills_compile_parameterize_escape_and_pass_static_analysis() {
     let reg = skills::registry();
-    assert_eq!(reg.len(), 28, "exact count of 28 game systems");
+    assert_eq!(reg.len(), 30, "exact count of 30 game systems");
 
     let names: HashSet<&str> = reg.iter().map(|s| s.name).collect();
-    assert_eq!(names.len(), 28, "all 28 system names are unique");
+    assert_eq!(names.len(), 30, "all 30 system names are unique");
     for expected in ALL_22_SKILLS {
         assert!(names.contains(expected), "missing skill '{expected}'");
     }
@@ -51,13 +51,14 @@ fn all_22_rune_skills_compile_parameterize_escape_and_pass_static_analysis() {
     // Verify catalog_json covers all 6 UI Blueprint Library categories
     let catalog = skills::catalog_json();
     let arr = catalog.as_array().expect("catalog is JSON array");
-    assert_eq!(arr.len(), 28);
+    assert_eq!(arr.len(), 30);
     let valid_cats: HashSet<&str> = [
         "Movement",
         "Economy",
         "Combat",
         "World",
         "Persistence",
+        "Assets",
         "UI",
     ]
     .into_iter()
@@ -98,8 +99,8 @@ fn all_22_rune_skills_compile_parameterize_escape_and_pass_static_analysis() {
     }
     assert_eq!(
         seen_cats.len(),
-        6,
-        "all 6 Blueprint Library categories populated: {seen_cats:?}"
+        7,
+        "all 7 Blueprint Library categories populated: {seen_cats:?}"
     );
 
     // Parameter sensitivity & Luau content assertions for every one of the 12 new skills
@@ -967,7 +968,7 @@ fn scale_benchmark_500_plus_instances_and_50_plus_scripts() {
             )
             .unwrap();
     }
-    assert_eq!(place.scripts().len(), 60);
+    assert_eq!(place.scripts().len(), 62);
 
     // 3. Measure XML export
     let t_export = Instant::now();
@@ -982,8 +983,8 @@ fn scale_benchmark_500_plus_instances_and_50_plus_scripts() {
     let t_import = Instant::now();
     let imported = Place::from_rbxlx_xml(&xml).expect("521-instance / 60-script XML parses cleanly");
     let import_ms = t_import.elapsed().as_millis();
-    assert_eq!(imported.instances().len(), 522); // +1 auto-created Workspace.LavaBrick container for Workspace.LavaBrick.KillBrick
-    assert_eq!(imported.scripts().len(), 60);
+    assert_eq!(imported.instances().len(), 523); // +1 auto-created Workspace.LavaBrick container for Workspace.LavaBrick.KillBrick
+    assert_eq!(imported.scripts().len(), 62);
     assert_eq!(
         imported.scripts().get("ServerScriptService.MegaJumpPad31"),
         place.scripts().get("ServerScriptService.MegaJumpPad31")

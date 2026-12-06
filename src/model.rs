@@ -125,6 +125,24 @@ pub fn is_loopback_url(url: &str) -> bool {
 /// `11434`) with a short timeout and return every live gateway with its
 /// preferred available model ID.
 pub fn probe_local_gateways() -> Vec<DetectedGateway> {
+    // Settings and the setup wizard ask on every open; a slow local gateway made
+    // each open wait about a second. Reuse the answer for 20 seconds.
+    static CACHE: std::sync::Mutex<Option<(std::time::Instant, Vec<DetectedGateway>)>> = std::sync::Mutex::new(None);
+    if let Ok(c) = CACHE.lock() {
+        if let Some((at, found)) = c.as_ref() {
+            if at.elapsed() < Duration::from_secs(20) {
+                return found.clone();
+            }
+        }
+    }
+    let found = probe_local_gateways_now();
+    if let Ok(mut c) = CACHE.lock() {
+        *c = Some((std::time::Instant::now(), found.clone()));
+    }
+    found
+}
+
+fn probe_local_gateways_now() -> Vec<DetectedGateway> {
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_millis(600))
         .timeout_read(Duration::from_millis(900))
