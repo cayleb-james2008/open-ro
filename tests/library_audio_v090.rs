@@ -85,7 +85,7 @@ fn library_defaults_install_uninstall_configure_0600_and_test() {
     assert!(art_summary["visual_fidelity_rule"]
         .as_str()
         .unwrap_or("")
-        .contains("100% original"));
+        .contains("verified human reference"));
     assert!(art_summary["title_epithet_rule"]
         .as_str()
         .unwrap_or("")

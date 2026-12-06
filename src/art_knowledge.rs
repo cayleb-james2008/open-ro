@@ -246,7 +246,7 @@ pub fn build_homage_prompt(title: &str, element: &str, rarity: &str, visual_cues
     };
     let cues: String = cues_raw.split_whitespace().collect::<Vec<_>>().join(" ");
     format!(
-        "Modern anime trading card key-visual illustration, 3:4 vertical portrait, eye-level neutral three-quarter framing, real anime character likeness copied from a verified human reference, presented in-game as '{clean_title}' ({clean_rarity} tier, {clean_elem} element), {cues}, bold cel-shading, razor-sharp ink linework, dramatic rim lighting, explosive {clean_elem} particle energy, zero text, zero watermark, no logos, no frame border"
+        "Modern anime trading card key-visual illustration, 3:4 vertical portrait, eye-level neutral three-quarter framing, real anime character likeness copied from a verified human reference, presented under the in-game name '{clean_title}' ({clean_rarity} tier, {clean_elem} element), {cues}, bold cel-shading, razor-sharp ink linework, dramatic rim lighting, explosive {clean_elem} particle energy, zero text, zero watermark, no logos, no frame border"
     )
 }
 

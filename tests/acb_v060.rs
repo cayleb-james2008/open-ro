@@ -310,15 +310,16 @@ fn anime_card_battles_apex_blueprint_builds_binds_art_and_roundtrips_rbxlx() {
 }
 
 #[test]
-fn art_knowledge_point_is_non_refusal_homage_complete_and_jargon_free() {
+fn art_knowledge_point_defaults_to_real_ip_and_is_jargon_free() {
     let summary = art_knowledge::summary_json();
     assert_eq!(summary["never_refuse_anime_homage"], json!(true));
     assert_eq!(summary["archetypes"].as_array().unwrap().len(), 8);
     assert!(!summary.to_string().to_ascii_lowercase().contains("rune"));
 
     let guidance = art_knowledge::prompt_guidance();
-    assert!(guidance.contains("100% original anime-style characters"));
-    assert!(guidance.contains("zero copied likenesses"));
+    assert!(guidance.contains("real anime characters"));
+    assert!(guidance.contains("verified human reference"));
+    assert!(guidance.contains("different in-game names"));
     assert!(!guidance.to_ascii_lowercase().contains("rune"));
 
     let prompt = art_knowledge::build_homage_prompt(
@@ -331,8 +332,8 @@ fn art_knowledge_point_is_non_refusal_homage_complete_and_jargon_free() {
         prompt.contains("Astral Blade Empress")
             && prompt.contains("Celestial")
             && prompt.contains("Storm")
-            && prompt.contains("100% original")
-            && prompt.contains("zero copied franchise likenesses")
+            && prompt.contains("verified human reference")
+            && prompt.contains("in-game name")
             && prompt.contains("zero text")
             && prompt.contains("zero watermark")
     );

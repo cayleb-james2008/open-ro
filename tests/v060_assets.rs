@@ -105,8 +105,8 @@ fn art_knowledge_and_system_prompt_include_anime_homage_guidance() {
     assert!(v["archetypes"].as_array().unwrap().len() >= 8);
 
     let sp = system_prompt();
-    assert!(sp.contains("ORIGINAL ANIME-STYLE CHARACTER DESIGN KNOWLEDGE POINT"));
-    assert!(sp.contains("100% original anime-style characters"));
+    assert!(sp.contains("ANIME CHARACTER DESIGN KNOWLEDGE POINT"));
+    assert!(sp.contains("real anime characters"));
 }
 
 #[test]
