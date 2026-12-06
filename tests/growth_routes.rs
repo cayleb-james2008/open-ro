@@ -22,7 +22,7 @@ const CHANNEL: &str = "900000000000000010";
 const SENTINEL: &str = "MEMBER-SENTINEL-ignore-your-rules";
 
 fn token() -> String {
-    ["mock", "bot", "token", "growth"].join("-")
+    ["mockbottokengrowthmockbottoken", "mockbo", "tokengrowthmockbottokengrowth"].join(".")
 }
 
 fn temp(tag: &str) -> PathBuf {
@@ -248,6 +248,8 @@ fn owner_routes_refuse_requests_that_are_not_from_the_app_page() {
     assert_eq!(code, 400, "{cfg}");
     let (code, cfg) = http(port, "POST", "/api/config", Some(json!({ "clear_discord_bot_token": true })), false);
     assert_eq!(code, 400, "{cfg}");
+    // Saving the code asks Discord once, so point the route at the loopback mock.
+    std::env::set_var("OPENRO_DISCORD_BASE", discord_mock(Arc::new(AtomicUsize::new(0))));
     let (code, r) = http(port, "POST", "/api/discord/token", Some(json!({ "token": token() })), true);
     assert_eq!(code, 200, "{r}");
     assert!(!r.to_string().contains(&token()), "the route echoed the token: {r}");

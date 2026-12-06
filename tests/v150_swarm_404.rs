@@ -76,7 +76,7 @@ fn api(port: u16, method: &str, path: &str, body: Option<Value>) -> (u16, Value)
 }
 
 fn plan(port: u16, task: &str) -> (u16, Value) {
-    api(port, "POST", "/api/swarm/default/plan", Some(json!({ "task": task })))
+    api(port, "POST", "/api/swarm/default/plan", Some(json!({ "task": task, "force": true })))
 }
 
 /// Planted-bug check: reverting `swarm_absent_response` in server.rs back to

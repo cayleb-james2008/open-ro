@@ -66,7 +66,7 @@ fn api(port: u16, method: &str, path: &str, body: Option<Value>) -> (u16, Value)
 }
 
 fn plan(port: u16, task: &str) -> (u16, Value) {
-    api(port, "POST", "/api/swarm/default/plan", Some(json!({ "task": task })))
+    api(port, "POST", "/api/swarm/default/plan", Some(json!({ "task": task, "force": true })))
 }
 
 #[test]
@@ -75,7 +75,7 @@ fn swarm_default_small_fix_has_director_worker_tester() {
     let (status, body) = plan(port, "fix the spawn point in the base manager");
     assert_eq!(status, 200, "plan failed: {body}");
     assert_eq!(body["ok"], true);
-    let id = body["id"].as_str().expect("run id");
+    let id = body["id"].as_str().unwrap_or_else(|| panic!("no run id; body={body}"));
     assert!(id.starts_with("sw-"), "unexpected id: {id}");
     let board = &body["board"];
     assert_eq!(board["size"], "small_scoped_fix", "wrong team size: {board}");
