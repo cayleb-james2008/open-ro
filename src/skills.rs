@@ -920,6 +920,11 @@ const BUILTIN_QUALITY_SKILLS: &[(&str, &str, &str)] = &[
         include_str!("../skills/openro-quality/hero-forge-quality/SKILL.md"),
     ),
     (
+        "openro-quality/forma-modeling/SKILL.md",
+        "forma-modeling",
+        include_str!("../skills/openro-quality/forma-modeling/SKILL.md"),
+    ),
+    (
         "openro-quality/ui-style-recipes/SKILL.md",
         "ui-style-recipes",
         include_str!("../skills/openro-quality/ui-style-recipes/SKILL.md"),

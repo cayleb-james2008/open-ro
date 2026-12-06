@@ -27,6 +27,7 @@ pub mod luau_check;
 pub mod lesson_sample;
 pub mod market_taste;
 pub mod mcp;
+pub mod forma;
 pub mod mesh;
 pub mod mesh_audit;
 pub mod mesh_turntable;

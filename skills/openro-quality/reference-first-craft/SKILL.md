@@ -15,6 +15,7 @@ A vague "make it good" produces average work. A reference plus a compare loop pr
 4. **Keep the player informed.** Short status line per stage: what was built, what is next, what looks off.
 5. **Fix while it runs.** If the player adds a correction mid-build, apply it before finishing.
 6. **Test in play, not just in the editor.** Walk the map, click the buttons, trigger the effect.
+7. **Footage becomes a checklist.** When the reference is a game video or several clips, do not just "make it like that". Watch it, write a numbered list of what happens (move, aim, shoot, reward, upgrade), and give each item a proof: a test, a screenshot or a short play recording. The game is not done until every item has its proof.
 
 ## Setup checklist (when a connection or upload fails)
 
@@ -29,7 +30,7 @@ A vague "make it good" produces average work. A reference plus a compare loop pr
 
 | Asset | Method |
 |---|---|
-| Small blocky props, pets | Build in Studio from parts. Fast, fine for simple shapes. |
+| Small blocky props, pets | `mesh_generate` with `forma` (see `forma-modeling`): checked watertight, GLB + preview in seconds. Studio parts also work for the very simplest shapes. |
 | Many models, consistent look | Reference image, script that builds it in Blender, render and compare to the reference, fix, bake, export, import. Batch with one reference per model. |
 | Hero models | Spend longer: more references, more passes, rig it. |
 | Animation | Reference video if there is one. Split it into key poses, sketch the poses on the rig, match them, then play on a test dummy with a hit reaction. Make a variant per held item (for example sword). |
