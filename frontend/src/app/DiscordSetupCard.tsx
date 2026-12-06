@@ -42,6 +42,53 @@ const STEPS = {
   },
 } as const;
 
+const NAMES = ["Tyche", "Pixel", "Mochi", "Nova"];
+
+// Discord shows 512px at most, and Open-Ro takes requests under 1 MB.
+const shrink = async (file: File) => {
+  const img = await createImageBitmap(file);
+  const side = Math.min(img.width, img.height);
+  const c = document.createElement("canvas");
+  c.width = c.height = Math.min(side, 512);
+  c.getContext("2d")!.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, c.width, c.height);
+  return c.toDataURL("image/png");
+};
+
+// The helper's name and picture are the owner's taste: offered, never forced.
+function Persona() {
+  const [name, setName] = useState("");
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => {
+    void call<{ alias?: string }>("/api/discord/status").then((r) => { if (r.ok && r.alias) setName(r.alias); });
+  }, []);
+  const send = async (path: string, body: object, ok: string) => {
+    const r = await call(path, body);
+    setNote(r.ok ? ok : r.error ?? "That did not work.");
+  };
+  return (
+    <div className="flex flex-col gap-2 border-t border-hairline pt-3">
+      <p className="text-sm text-ink-2">Give your helper a name and a picture. It wears your server's picture unless you choose another.</p>
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Name ideas">
+        {NAMES.map((n) => <Button key={n} type="button" variant="outline" className="max-md:min-h-11" onClick={() => setName(n)}>{n}</Button>)}
+      </div>
+      <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(e) => { e.preventDefault(); void send("/api/discord/alias", { name }, `It now goes by ${name.trim()}.`); }}>
+        <Input aria-label="Helper name" placeholder="Or type your own" maxLength={32} value={name} onChange={(e) => setName(e.target.value)} className="max-md:h-11" />
+        <Button type="submit" disabled={name.trim().length < 2} className="max-md:min-h-11">Use name</Button>
+      </form>
+      <label className="flex flex-col gap-1 text-sm text-ink-2">
+        Different picture
+        <input type="file" accept="image/*" className="text-sm max-md:min-h-11" onChange={async (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          try { await send("/api/discord/art", { target: "bot", path: await shrink(file) }, "Picture updated."); }
+          catch { setNote("That file is not a picture I can read."); }
+        }} />
+      </label>
+      {note ? <p className="text-sm text-ink-2" role="status">{note}</p> : null}
+    </div>
+  );
+}
+
 export function DiscordSetupCard() {
   const [s, setS] = useState<Connect | null>(null);
   const [token, setToken] = useState("");
@@ -111,6 +158,7 @@ export function DiscordSetupCard() {
         <p className="text-sm text-ink-2">{s?.note ?? "Checking Discord…"}</p>
       )}
       {err ? <p className="text-sm text-danger">{err}</p> : null}
+      {done ? <Persona /> : null}
     </section>
   );
 }
