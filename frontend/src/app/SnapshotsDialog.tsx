@@ -4,7 +4,6 @@ import { Button } from "@/components/ui/button";
 import { ConfirmMorph } from "@/components/arc/confirm-morph";
 import { Input } from "@/components/ui/input";
 import { Pill } from "@/components/kibo-ui/pill";
-import { IllosAuditLog } from "@/components/illos/audit-log";
 import {
   MorphingDialog,
   MorphingDialogClose,
@@ -60,11 +59,11 @@ export function SnapshotsDialog({
                 <div className="flex items-center gap-2">
                   <History className="size-4 text-icon" strokeWidth={1.5} aria-hidden />
                   <MorphingDialogTitle className="text-title font-medium text-ink">
-                    Version Snapshots
+                    Snapshots
                   </MorphingDialogTitle>
                 </div>
-                <MorphingDialogDescription className="mt-0.5 text-sm text-ink-2">
-                  Restore any prior build state or export a historical snapshot as .rbxlx XML.
+                <MorphingDialogDescription className="mt-0.5 text-[15px] leading-[22px] text-ink-2">
+                  Go back to an earlier version of your game, or export it.
                 </MorphingDialogDescription>
               </div>
               <MorphingDialogClose
@@ -75,7 +74,7 @@ export function SnapshotsDialog({
               </MorphingDialogClose>
             </div>
 
-            <div className="flex items-center gap-2 border-b border-hairline bg-board/40 px-5 py-3">
+            <div className="flex flex-wrap items-center gap-2 border-b border-hairline bg-board/40 px-5 py-3">
               <Input
                 value={label}
                 onChange={(e) => setLabel(e.target.value)}
@@ -86,8 +85,8 @@ export function SnapshotsDialog({
                   }
                 }}
                 aria-label="Snapshot label"
-                placeholder="Snapshot label, e.g. Before boss arena…"
-                className="flex-1 bg-surface text-sm"
+                placeholder="Name it, e.g. Before boss arena"
+                className="min-w-[10rem] flex-1 bg-surface text-[15px]"
               />
               <Button
                 variant="default"
@@ -117,80 +116,68 @@ export function SnapshotsDialog({
               )}
             </div>
 
-            <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-5 py-4">
+            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
               {snapshots.length === 0 ? (
-                <div className="flex flex-col items-center rounded-card border border-hairline bg-board p-4 text-center">
-                  <IllosAuditLog className="mx-auto mb-2 w-44 max-w-full" />
-                  <p className="text-sm text-ink-2">
-                    No snapshots saved yet. Build a blueprint, import a .rbxlx file, or click Save snapshot above to create your first restore point.
+                <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
+                  <span className="flex size-12 items-center justify-center rounded-full bg-board text-icon">
+                    <History className="size-6" strokeWidth={1.75} aria-hidden />
+                  </span>
+                  <p className="text-base font-medium text-ink">No restore points yet</p>
+                  <p className="max-w-[34ch] text-[15px] leading-[22px] text-ink-2">
+                    Saved snapshots of your game show up here, so you can go back to any of them.
                   </p>
                 </div>
               ) : (
-                snapshots.map((snap) => {
-                  const addN = snap.diff?.added.length ?? 0;
-                  const modN = snap.diff?.modified.length ?? 0;
-                  const remN = snap.diff?.removed.length ?? 0;
-                  return (
-                    <div
-                      key={snap.id}
-                      className="flex flex-col gap-2 rounded-card border border-hairline bg-board/45 p-3 sm:flex-row sm:items-center sm:justify-between"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="truncate text-sm font-medium text-ink">{snap.label}</span>
-                          <span className="font-mono text-xs tabular-nums text-ink-3">
-                            {formatSnapTime(snap.created_at)}
-                          </span>
+                <ul className="divide-y divide-hairline overflow-hidden rounded-card border border-hairline">
+                  {snapshots.map((snap) => {
+                    const addN = snap.diff?.added.length ?? 0;
+                    const modN = snap.diff?.modified.length ?? 0;
+                    const remN = snap.diff?.removed.length ?? 0;
+                    return (
+                      <li key={snap.id} className="flex flex-col gap-2 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="flex min-w-0 flex-1 items-start gap-3">
+                          <History className="mt-0.5 size-[18px] flex-none text-icon" strokeWidth={1.75} aria-hidden />
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-baseline gap-x-2">
+                              <span className="truncate text-base font-medium text-ink">{snap.label}</span>
+                              <span className="text-[13px] tabular-nums text-ink-2">{formatSnapTime(snap.created_at)}</span>
+                            </div>
+                            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[13px] tabular-nums text-ink-2">
+                              <span>{snap.parts_count} parts, {snap.scripts_count} scripts</span>
+                              {addN > 0 && <Pill className="bg-pill-active-bg px-1.5 py-0 text-[13px] text-pill-active-fg">+{addN}</Pill>}
+                              {modN > 0 && <Pill className="bg-pill-warn-bg px-1.5 py-0 text-[13px] text-pill-warn-fg">~{modN}</Pill>}
+                              {remN > 0 && <Pill className="bg-pill-pro-bg px-1.5 py-0 text-[13px] text-pill-pro-fg">-{remN}</Pill>}
+                            </div>
+                          </div>
                         </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                          <Pill className="bg-surface px-2 py-0 text-xs tabular-nums text-ink-2">
-                            {snap.parts_count} parts, {snap.scripts_count} scripts
-                          </Pill>
-                          {addN > 0 && (
-                            <Pill className="bg-pill-active-bg px-1.5 py-0 font-mono text-xs tabular-nums text-pill-active-fg">
-                              +{addN}
-                            </Pill>
-                          )}
-                          {modN > 0 && (
-                            <Pill className="bg-pill-warn-bg px-1.5 py-0 font-mono text-xs tabular-nums text-pill-warn-fg">
-                              ~{modN}
-                            </Pill>
-                          )}
-                          {remN > 0 && (
-                            <Pill className="bg-pill-pro-bg px-1.5 py-0 font-mono text-xs tabular-nums text-pill-pro-fg">
-                              -{remN}
-                            </Pill>
-                          )}
+                        <div className="flex shrink-0 items-center gap-1.5 max-sm:pl-[30px]">
+                          <ConfirmMorph
+                            label="Restore"
+                            prompt={`Restore ${snap.label}?`}
+                            confirmLabel="Confirm restore"
+                            cancelLabel="Cancel"
+                            pendingLabel="Restoring"
+                            doneLabel="Restored"
+                            tone="neutral"
+                            disabled={busy}
+                            icon={<RotateCcw className="size-3.5" strokeWidth={1.5} aria-hidden />}
+                            onConfirm={() => onRestoreSnapshot(snap)}
+                          />
+                          <Button
+                            variant="ghost"
+                            size="xs"
+                            onClick={() => onExportSnapshot(snap)}
+                            aria-label={`Export snapshot ${snap.label} as .rbxlx`}
+                            className="max-md:min-h-11"
+                          >
+                            <Download className="size-3.5" strokeWidth={1.5} aria-hidden />
+                            Export
+                          </Button>
                         </div>
-                      </div>
-
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <ConfirmMorph
-                          label="Restore"
-                          prompt={`Restore ${snap.label}?`}
-                          confirmLabel="Confirm restore"
-                          cancelLabel="Cancel"
-                          pendingLabel="Restoring"
-                          doneLabel="Restored"
-                          tone="neutral"
-                          disabled={busy}
-                          icon={<RotateCcw className="size-3.5" strokeWidth={1.5} aria-hidden />}
-                          onConfirm={() => onRestoreSnapshot(snap)}
-                        />
-                        <Button
-                          variant="ghost"
-                          size="xs"
-                          onClick={() => onExportSnapshot(snap)}
-                          aria-label={`Export snapshot ${snap.label} as .rbxlx`}
-                          className="max-md:min-h-11"
-                        >
-                          <Download className="size-3.5" strokeWidth={1.5} aria-hidden />
-                          .rbxlx
-                        </Button>
-                      </div>
-                    </div>
-                  );
-                })
+                      </li>
+                    );
+                  })}
+                </ul>
               )}
             </div>
           </div>
