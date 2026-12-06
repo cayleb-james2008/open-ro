@@ -534,27 +534,27 @@ export function WorkingBanner({
     <div
       role="status"
       aria-live="polite"
-      className="flex flex-col gap-2 py-1 text-sm text-ink"
+      className="flex flex-col gap-2 py-1 text-[15px] text-ink"
     >
       <div className="flex items-center gap-2">
         <Spinner className="size-3.5 shrink-0 text-ink-2" />
-        <TextShimmer active={!reduce} className="min-w-0 flex-1 text-sm font-medium [overflow-wrap:anywhere]">
+        <TextShimmer active={!reduce} className="min-w-0 flex-1 text-[15px] font-medium [overflow-wrap:anywhere]">
           {phase?.label || label}
         </TextShimmer>
         {elapsed >= 1 && (
-          <span className="shrink-0 font-mono text-xs tabular-nums text-ink-3">
+          <span className="shrink-0 text-[13px] tabular-nums text-ink-2">
             {formatElapsed(elapsed)}
           </span>
         )}
       </div>
 
       {live?.thinking && (
-        <details open className="ag-disclosure text-xs text-ink-2">
-          <summary className="cursor-pointer select-none font-medium text-ink-3">Thinking</summary>
+        <details open className="ag-disclosure text-[13px] text-ink-2">
+          <summary className="cursor-pointer select-none font-medium text-ink-2">Thinking</summary>
           <p className="m-0 mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap border-l border-hairline pl-3 [overflow-wrap:anywhere]">{live.thinking}</p>
         </details>
       )}
-      {live?.text && <p className="m-0 whitespace-pre-wrap text-sm text-ink [overflow-wrap:anywhere]">{live.text}</p>}
+      {live?.text && <p className="m-0 whitespace-pre-wrap text-[15px] text-ink [overflow-wrap:anywhere]">{live.text}</p>}
 
       {phase && (
         <ol className="m-0 ml-1.5 flex list-none flex-col gap-1 border-l border-hairline pl-3.5 p-0">
@@ -572,24 +572,24 @@ export function WorkingBanner({
                     <Circle className="size-3 shrink-0 text-ink-3/70" strokeWidth={1.5} aria-hidden />
                   )}
                   <span
-                    className={`text-xs ${
+                    className={`text-[15px] ${
                       done
                         ? "text-ink-2"
                         : current
                           ? "font-medium text-ink"
-                          : "text-ink-3"
+                          : "text-ink-2"
                     }`}
                   >
                     {step.label}
                   </span>
                   {current && phase.phase === "repair" && (
-                    <span className="rounded-chip bg-pill-warn-bg px-2 py-0.5 text-xs font-medium text-pill-warn-fg">
+                    <span className="rounded-chip bg-pill-warn-bg px-2 py-0.5 text-[13px] font-medium text-pill-warn-fg">
                       Auto-repair
                     </span>
                   )}
                 </div>
                 {current && phase.detail && (
-                  <span className="pl-5 text-xs text-ink-3 [overflow-wrap:anywhere]">{phase.detail}</span>
+                  <span className="pl-5 text-[13px] text-ink-3 [overflow-wrap:anywhere]">{phase.detail}</span>
                 )}
               </li>
             );
@@ -813,7 +813,6 @@ export function BuildTrace({
   }
 
   const stepCount = displaySteps.length;
-  const approxSec = Math.max(1, stepCount * 4);
   const editedMap = new Map<string, ScriptFileDiff>();
   for (const fd of fileDiffs) {
     editedMap.set(fd.path, fd);
@@ -841,51 +840,47 @@ export function BuildTrace({
     <section aria-label="Studio build trace" className="flex flex-col gap-2">
       {/* Collapsed-by-default work trace pill (Antigravity / Claude Desktop style) */}
       <details className="ag-disclosure">
-        <summary className="inline-flex min-h-8 cursor-pointer flex-wrap items-center gap-2 rounded-full border border-hairline bg-surface/80 px-3 py-1 text-xs text-ink-2 outline-none transition hover:bg-board/70 hover:text-ink focus-visible:outline-2 focus-visible:outline-focus max-md:min-h-11">
+        <summary className="inline-flex min-h-8 cursor-pointer flex-wrap items-center gap-2 rounded-full border border-hairline bg-surface/80 px-3 py-1 text-[13px] text-ink-2 outline-none transition hover:bg-board/70 hover:text-ink focus-visible:outline-2 focus-visible:outline-focus max-md:min-h-11">
           {working ? (
             <>
               <Spinner className="size-3 shrink-0 text-ink-2" />
               <TextShimmer className="font-medium text-ink">
-                Thinking
+                Working
               </TextShimmer>
             </>
           ) : (
             <span className="font-medium text-ink">
-              Worked for {formatWorkDuration(approxSec)}
+              What was done
             </span>
           )}
           <ChevronDown className="ag-chevron size-3.5 shrink-0 text-ink-3" strokeWidth={1.75} aria-hidden />
-          <span className="inline-flex items-center gap-1 font-mono text-xs tabular-nums text-ink-3">
+          <span className="inline-flex items-center gap-1 tabular-nums text-ink-2">
             <Circle className="size-2.5 text-ink-3" strokeWidth={2} aria-hidden />
             <span>
               {stepCount} {stepCount === 1 ? "step" : "steps"}
             </span>
           </span>
           {verdict?.tone === "ok" && (
-            <span className="inline-flex items-center gap-1 text-xs text-ink-3">
+            <span className="inline-flex items-center gap-1 text-[13px] text-ink-2">
               <Check className="size-3 text-dot-green" strokeWidth={2} aria-hidden />
               <span>Playtest passed</span>
             </span>
           )}
           {verdict?.tone === "bad" && (
-            <span className="inline-flex items-center gap-1 text-xs text-pill-pro-fg">
+            <span className="inline-flex items-center gap-1 text-[13px] text-pill-pro-fg">
               <X className="size-3 text-dot-red" strokeWidth={2} aria-hidden />
               <span>Playtest failed</span>
             </span>
           )}
           {verdict?.tone === "warn" && (
-            <span className="inline-flex items-center gap-1 text-xs text-pill-warn-fg">
+            <span className="inline-flex items-center gap-1 text-[13px] text-pill-warn-fg">
               <AlertTriangle className="size-3 text-dot-amber" strokeWidth={2} aria-hidden />
-              <span>Unproven</span>
+              <span>Not tested yet</span>
             </span>
           )}
         </summary>
 
         <div className="ml-2 mt-2 flex flex-col gap-2 border-l border-hairline pl-3.5">
-          <div className="flex flex-wrap items-center gap-1.5 text-xs text-ink-3">
-            <span>Explored files, ran commands, edited files</span>
-          </div>
-
           {referencedTargets.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               {referencedTargets.map((info, idx) => {
@@ -894,7 +889,7 @@ export function BuildTrace({
                   <FileChipButton
                     key={`${info.target}-${idx}`}
                     path={info.target!}
-                    prefixLabel={info.stamp === "saved" ? "Edited" : "Analyzed"}
+                    prefixLabel={info.stamp === "saved" ? "Edited" : "Read"}
                     additions={diff?.additions}
                     deletions={diff?.deletions}
                     onOpenScriptDiff={onOpenScriptDiff}
@@ -907,7 +902,6 @@ export function BuildTrace({
           {displaySteps.length > 0 && (
             <CheckpointTimeline
               title="Checkpoints"
-              totalDurationLabel={formatWorkDuration(approxSec)}
               nodes={displaySteps.map(({ raw, info }, idx): CheckpointNode => {
                 const matchedDiff = info.target ? diffByPath.get(info.target) : undefined;
                 const isLast = idx === displaySteps.length - 1;
@@ -929,12 +923,12 @@ export function BuildTrace({
 
           {verdict && (
             <details className="ag-disclosure mt-0.5">
-              <summary className="inline-flex min-h-7 cursor-pointer items-center gap-1.5 rounded-sm px-1 text-xs font-medium text-ink-2 outline-none transition hover:bg-board/50 hover:text-ink focus-visible:outline-2 focus-visible:outline-focus max-md:min-h-11">
+              <summary className="inline-flex min-h-7 cursor-pointer items-center gap-1.5 rounded-sm px-1 text-[13px] font-medium text-ink-2 outline-none transition hover:bg-board/50 hover:text-ink focus-visible:outline-2 focus-visible:outline-focus max-md:min-h-11">
                 <ChevronDown className="ag-chevron size-3 shrink-0 text-ink-3" strokeWidth={1.5} aria-hidden />
                 <Terminal className="size-3.5 shrink-0 text-icon" strokeWidth={1.5} aria-hidden />
-                <span>Luau console log</span>
+                <span>Playtest log</span>
               </summary>
-              <pre className="mt-1 max-h-44 overflow-auto whitespace-pre-wrap break-all rounded-sm border border-hairline bg-surface p-2.5 font-mono text-xs text-ink">
+              <pre className="mt-1 max-h-44 overflow-auto whitespace-pre-wrap break-all rounded-sm border border-hairline bg-surface p-2.5 font-mono text-[13px] text-ink">
                 {verdict.raw}
                 {consoleText ? `\n${consoleText}` : "\n[0 Luau runtime errors]"}
               </pre>
@@ -1078,7 +1072,7 @@ function VerdictBanner({
       pillCls: "bg-pill-active-bg text-pill-active-fg",
       stripeCls: "border-l-dot-green",
       Icon: Check,
-      summary: "The Studio playtest ran through with zero Luau errors.",
+      summary: "The Studio playtest ran through with no script errors.",
     },
     bad: {
       badge: "Failed",
@@ -1088,33 +1082,33 @@ function VerdictBanner({
       summary: plain(raw),
     },
     warn: {
-      badge: "Not proven yet",
+      badge: "Not tested yet",
       pillCls: "bg-pill-warn-bg text-pill-warn-fg",
       stripeCls: "border-l-dot-amber",
       Icon: AlertTriangle,
-      summary: "The playtest output could not be verified, so this build counts as unproven.",
+      summary: "The playtest could not be read, so this build is not confirmed to work.",
     },
   }[tone];
 
   return (
-    <div className={`rounded-card border border-hairline border-l-2 bg-board/40 px-3 py-2.5 text-xs ${cfg.stripeCls}`}>
+    <div className={`rounded-card border border-hairline border-l-2 bg-board/40 px-3 py-2.5 text-[13px] ${cfg.stripeCls}`}>
       <div className="flex flex-wrap items-center gap-2">
-        <Pill className={`px-2 py-0.5 text-xs font-medium ${cfg.pillCls}`}>
+        <Pill className={`px-2 py-0.5 text-[13px] font-medium ${cfg.pillCls}`}>
           <cfg.Icon className="size-3.5" strokeWidth={2} aria-hidden />
           <span>{cfg.badge}</span>
         </Pill>
-        <span className="text-xs font-medium text-ink">Playtest verdict</span>
+        <span className="text-[13px] font-medium text-ink">Playtest result</span>
       </div>
 
-      <p className="mt-1.5 text-sm text-ink [overflow-wrap:anywhere]">{cfg.summary}</p>
+      <p className="mt-1.5 text-[15px] text-ink [overflow-wrap:anywhere]">{cfg.summary}</p>
 
       <details className="ag-disclosure mt-2">
-        <summary className="inline-flex min-h-7 cursor-pointer items-center gap-1.5 rounded-sm px-1.5 text-xs font-medium text-ink-2 outline-none transition hover:bg-surface/70 hover:text-ink focus-visible:outline-2 focus-visible:outline-focus max-md:min-h-11">
+        <summary className="inline-flex min-h-7 cursor-pointer items-center gap-1.5 rounded-sm px-1.5 text-[13px] font-medium text-ink-2 outline-none transition hover:bg-surface/70 hover:text-ink focus-visible:outline-2 focus-visible:outline-focus max-md:min-h-11">
           <ChevronDown className="ag-chevron size-3.5 shrink-0" strokeWidth={1.5} aria-hidden />
           <Terminal className="size-3.5 shrink-0" strokeWidth={1.5} aria-hidden />
-          <span>Luau console log</span>
+          <span>Playtest log</span>
         </summary>
-        <pre className="mt-1.5 max-h-44 overflow-auto whitespace-pre-wrap break-all rounded-sm border border-hairline bg-surface p-2.5 font-mono text-xs text-ink">
+        <pre className="mt-1.5 max-h-44 overflow-auto whitespace-pre-wrap break-all rounded-sm border border-hairline bg-surface p-2.5 font-mono text-[13px] text-ink">
           {raw}
           {consoleText ? `\n${consoleText}` : "\n[0 Luau runtime errors]"}
         </pre>

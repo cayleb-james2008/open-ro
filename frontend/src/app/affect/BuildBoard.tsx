@@ -15,13 +15,13 @@ export function clock(ms: number): string {
 }
 
 /** A tool call in words a player understands. */
-function doing(tool: string, target: string): string {
+export function doing(tool: string, target: string): string {
   const what = target && !target.startsWith("{") ? fileName(target) : "";
   if (/write_file|edit_file/.test(tool)) return `Writing ${what || "a script"}`;
   if (/delete_file/.test(tool)) return `Removing ${what || "a file"}`;
   if (/read|search|symbols|skills|get$|list$|status/.test(tool)) return `Reading ${what || "the project"}`;
   if (/playtest/.test(tool)) return "Playtesting the game";
-  if (/check|critique|audit|validate/.test(tool)) return "Checking for mistakes";
+  if (/check|critique|audit|validate|gate/.test(tool)) return "Checking for mistakes";
   if (/material|texture/.test(tool)) return `Painting a material${what ? `: ${what.replace(/_/g, " ")}` : ""}`;
   if (/vfx|flipbook/.test(tool)) return `Making an effect${what ? `: ${what.replace(/_/g, " ")}` : ""}`;
   if (/audio|music|sfx/.test(tool)) return "Making sound";

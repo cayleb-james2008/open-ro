@@ -314,8 +314,8 @@ export function SoberPanel({ projectId }: { projectId?: string | null }) {
             <span className="grid size-11 place-items-center rounded-sm border border-hairline bg-surface text-icon">
               <MonitorPlay className="size-5" strokeWidth={1.5} aria-hidden />
             </span>
-            <h3 className="text-sm font-medium text-ink">Nothing playing yet</h3>
-            <p className="text-xs leading-relaxed text-ink-2">
+            <h3 className="text-base font-medium text-ink">Nothing playing yet</h3>
+            <p className="text-[13px] leading-relaxed text-ink-2">
               {slug ? "Press Start to play your game here, muted." : "Build or open a game, then press Start."}
             </p>
           </div>
