@@ -33,6 +33,7 @@ fn connects_to_studio_opened_after_the_app_and_again_after_it_drops() {
         .env("HOME", &home)
         .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
         .env("OPENRO_DATA_DIR", home.join("data"))
+        .env("MOCK_STUDIO_NAME_FILE", home.join("place-name"))
         .env_remove("OPENRO_MCP_COMMAND")
         .env_remove("OPENRO_NO_STUDIO")
         .spawn()
@@ -48,7 +49,13 @@ fn connects_to_studio_opened_after_the_app_and_again_after_it_drops() {
         false
     };
     let before = wait("\"workspace_mode\":\"local_place\"");
+    // Someone else's game is open: with no matching project it is left alone.
+    let place = home.join("place-name");
+    std::fs::write(&place, "UntitledAnimeCardGame.rbxlx").unwrap();
     std::fs::write(&open, "").unwrap();
+    std::thread::sleep(Duration::from_secs(12));
+    let left_alone = status(port).contains("\"workspace_mode\":\"local_place\"");
+    std::fs::write(&place, "Place1").unwrap();
     let after = wait("\"workspace_mode\":\"studio_mcp\"");
     // The bridge dies (Studio closed and reopened): the app starts a fresh one.
     let started = || std::fs::read_to_string(&pids).unwrap_or_default().lines().map(String::from).collect::<Vec<_>>();
@@ -63,5 +70,5 @@ fn connects_to_studio_opened_after_the_app_and_again_after_it_drops() {
     let _ = app.kill();
     let _ = app.wait();
     let _ = std::fs::remove_dir_all(&home);
-    assert!(before && after && again, "before={before} after={after} again={again}: {last}");
+    assert!(before && left_alone && after && again, "left_alone={left_alone} before={before} after={after} again={again}: {last}");
 }

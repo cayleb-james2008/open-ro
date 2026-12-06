@@ -47,6 +47,39 @@ pub fn allow_command_from_owner_page(command: &str) {
     }
 }
 
+/// Whether the place Studio has open is the one this app is working on, so a build never lands in
+/// someone's other game. With no project open, only a blank new place counts.
+pub fn place_matches_project(place: &str) -> Result<(), String> {
+    let Some(data_dir) = OWNER_DATA_DIR.get() else { return Ok(()) };
+    let mut names = Vec::new();
+    let store = crate::projects::ProjectStore::load(Some(data_dir));
+    if let Some(project) = store.active.as_deref().and_then(|id| store.find(id)) {
+        let manifest = crate::projects::manifest(&project.dir).ok();
+        names.extend(manifest.and_then(|m| m.get("name").and_then(Value::as_str).map(String::from)));
+        names.push(project.id);
+    }
+    if place_fits(place, &names) {
+        return Ok(());
+    }
+    Err(match names.first() {
+        Some(name) => format!("Studio has \"{place}\" open, not your project \"{name}\". Open that game in Studio, then try again."),
+        None => format!("Studio has \"{place}\" open and no project is chosen here. Open its project, or a blank place, then try again."),
+    })
+}
+
+fn place_fits(place: &str, project_names: &[String]) -> bool {
+    let plain = |s: &str| -> String {
+        let s = s.to_ascii_lowercase();
+        let s = s.strip_suffix(".rbxlx").or_else(|| s.strip_suffix(".rbxl")).unwrap_or(&s);
+        s.chars().filter(|c| c.is_alphanumeric()).collect()
+    };
+    let place = plain(place);
+    if project_names.is_empty() {
+        return ["place", "baseplate"].iter().any(|p| place.strip_prefix(p).is_some_and(|n| n.chars().all(|c| c.is_ascii_digit())));
+    }
+    project_names.iter().any(|name| plain(name) == place)
+}
+
 fn command_allowed(command: &str) -> bool {
     let command = command.trim();
     let Some(data_dir) = OWNER_DATA_DIR.get() else { return true };
@@ -320,6 +353,7 @@ pub struct McpClient {
     tools_known: bool,
     /// Active Roblox Studio instance handle discovered via `list_roblox_studios`.
     studio_id: Option<String>,
+    other_place: Option<String>,
     /// Active Roblox DataModel target (`"Edit"` | `"Client"` | `"Server"`).
     datamodel_type: String,
     /// Monotonic counter used to construct `capture_id` for `screen_capture`.
@@ -434,6 +468,7 @@ impl McpClient {
             tools: Vec::new(),
             tools_known: false,
             studio_id: None,
+            other_place: None,
             datamodel_type: "Edit".to_string(),
             capture_seq: 0,
             last_playtest_frame: None,
@@ -800,7 +835,16 @@ impl McpClient {
         self.call_tool_raw(name, arguments)
     }
 
-    fn call_tool_raw(&mut self, name: &str, arguments: Value) -> Result<String, String> {
+    fn call_tool_raw(&mut self, name: &str, mut arguments: Value) -> Result<String, String> {
+        // Checked on every call: the person can switch games in Studio at any time.
+        if name != "list_roblox_studios" && OWNER_DATA_DIR.get().is_some() && self.has_exact_tool("list_roblox_studios") {
+            self.list_roblox_studios()?;
+            match (&self.studio_id, &self.other_place) {
+                (None, Some(why)) => return Err(why.clone()),
+                (Some(id), _) if arguments.is_object() => arguments["studio_id"] = json!(id),
+                _ => {}
+            }
+        }
         let result = with_transient_retry(TRANSIENT_RETRY_BACKOFF, || {
             self.request(
                 "tools/call",
@@ -898,7 +942,18 @@ impl McpClient {
     /// 1. `list_roblox_studios` — list active Roblox Studio instances and update tracked `studio_id`.
     pub fn list_roblox_studios(&mut self) -> Result<Value, String> {
         let val = self.call_tool_json("list_roblox_studios", json!({}))?;
-        self.studio_id = extract_first_studio_id(&val);
+        // Only a studio showing this project's game is usable; one that reports no name is kept.
+        self.other_place = None;
+        self.studio_id = match val.get("studios").and_then(Value::as_array) {
+            Some(studios) => {
+                let fitting = studios.iter().find(|s| match s.get("name").and_then(Value::as_str) {
+                    Some(place) => place_matches_project(place).map_err(|e| self.other_place = Some(e)).is_ok(),
+                    None => true,
+                });
+                fitting.and_then(|s| extract_first_studio_id(&json!([s])))
+            }
+            None => extract_first_studio_id(&val),
+        };
         Ok(val)
     }
 
@@ -2134,6 +2189,17 @@ pub fn handle_context_mcp_request(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_projects_own_place_fits() {
+        let project = ["Crush a Rock for Anime".to_string()];
+        assert!(super::place_fits("crush-a-rock-for-anime.rbxlx", &project));
+        assert!(!super::place_fits("UntitledAnimeCardGame.rbxlx", &project));
+        assert!(!super::place_fits("Place1", &project));
+        assert!(super::place_fits("Place1", &[]));
+        assert!(super::place_fits("Baseplate", &[]));
+        assert!(!super::place_fits("PlaceOfPower.rbxl", &[]));
+    }
 
     #[test]
     fn luau_long_string_avoids_bracket_collisions_and_preserves_leading_newline() {
