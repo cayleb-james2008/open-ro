@@ -61,4 +61,12 @@ const md = [`# Round ${round}`, '', `${summary.totals.reachedGoal}/${summary.tot
   ...out.map(r => `| ${r.id} | ${r.goalReached ? 'yes' : 'NO'} | ${sec(r.ms.total)} | ${sec(r.ms.firstSend)} | ${sec(r.ms.playable)} | ${r.clicks} | ${r.findings.length} |`), '',
   '## Ranked friction', '', ...ranked.map((f, i) => `${i + 1}. **${f.id}** (score ${f.score}; ${f.who.join(', ')}) ${f.detail}`)]
 const rounds = path.join(path.dirname(new URL(import.meta.url).pathname), 'rounds'); fs.mkdirSync(rounds, { recursive: true })
-fs.writeFileSync(path.join(rounds, `round-${round}.md`), md.join('\n') + '\n')
+if (round > 0) fs.writeFileSync(path.join(rounds, `round-${round}.md`), md.join('\n') + '\n')
+
+// --gate: a ratchet for CI. Every persona must reach its goal and the friction score may not rise above budget.json.
+if (process.argv.includes('--gate')) {
+  const budget = JSON.parse(fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'budget.json'), 'utf8'))
+  const bad = summary.totals.reachedGoal < summary.totals.personas || summary.totals.score > budget.score
+  console.log(`\nsim gate: score ${summary.totals.score} (budget ${budget.score}), goals ${summary.totals.reachedGoal}/${summary.totals.personas} -> ${bad ? 'FAIL' : 'ok'}`)
+  process.exit(bad ? 1 : 0)
+}
