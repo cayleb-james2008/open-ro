@@ -70,6 +70,19 @@ fn plan(port: u16, task: &str) -> (u16, Value) {
 }
 
 #[test]
+fn small_chat_task_starts_no_swarm_unless_forced() {
+    let port = start_server(scratch_dir("chat"));
+    let (status, body) = api(
+        port,
+        "POST",
+        "/api/swarm/default/plan",
+        Some(json!({ "task": "fix the spawn point in the base manager" })),
+    );
+    assert_eq!((status, &body["swarm"]), (200, &json!(false)), "{body}");
+    assert!(body.get("id").is_none(), "{body}");
+}
+
+#[test]
 fn swarm_default_small_fix_has_director_worker_tester() {
     let port = start_server(scratch_dir("small"));
     let (status, body) = plan(port, "fix the spawn point in the base manager");
