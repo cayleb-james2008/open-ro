@@ -83,6 +83,10 @@ impl Guild {
             ("GET", ["guilds", _]) => ok(json!({"id": GUILD, "name": "Cards", "features": self.features,
                 "system_channel_id": SYSTEM, "approximate_member_count": 3})),
             ("PATCH", ["guilds", _]) => ok(json!({"id": GUILD})),
+            ("PATCH", ["guilds", _, "members", "@me"]) => ok(json!({"nick": body["nick"]})),
+            ("POST", ["", "api", "redeem"]) if body["verifier"].as_str().is_some_and(|v| v.len() >= 32) && body["blob"] == "good-blob" =>
+                ok(json!({"credential": "aGk.MA.hubcredentialhubcredentialhubcredentialhubcredential", "guild": GUILD})),
+            ("POST", ["", "api", "redeem"]) => (400, json!({"message": "expired"})),
             ("GET", ["guilds", _, "roles"]) => {
                 let mut all = vec![json!({"id": GUILD, "name": "@everyone", "permissions": self.everyone_permissions.to_string()})];
                 all.extend(self.roles.clone());
@@ -1086,24 +1090,24 @@ fn connect_walks_the_owner_one_step_at_a_time_then_builds_the_server() {
     let _ = std::fs::remove_dir_all(&dir);
     let store = SecretStore::at(dir.join("secrets"));
     let d = Discord::with_base(&dir, store.clone(), &m.base);
-    assert_eq!(d.connect()["step"], "token");
+    assert_eq!(d.connect(18960)["step"], "token");
     store.set(DISCORD_BOT_KEY, &token()).unwrap();
-    let r = d.connect();
+    let r = d.connect(18960);
     assert_eq!((r["state"].as_str(), r["step"].as_str()), (Some("needs_you"), Some("intent")));
     assert!(r["open_url"].as_str().unwrap().ends_with("/bot"));
     m.guild.lock().unwrap().app_flags = 1 << 19;
-    let r = d.connect();
+    let r = d.connect(18960);
     assert_eq!(r["step"], "server");
     assert!(r["open_url"].as_str().unwrap().contains(&format!("client_id={APP}")));
     m.guild.lock().unwrap().joined = vec![json!({"id": GUILD, "name": "Cards"})];
     assert!(m.writes().is_empty(), "waiting for the owner writes nothing");
-    let r = d.connect();
+    let r = d.connect(18960);
     assert_eq!(r["state"], "connected");
     assert!(r["built"].as_u64().unwrap() > 5);
-    assert_eq!(d.connect()["built"], 0, "already built: nothing is made twice");
+    assert_eq!(d.connect(18960)["built"], 0, "already built: nothing is made twice");
     // A refused token is forgotten and the owner is sent back to paste a new one.
     m.fail("GET", "/applications/@me", 401);
-    let r = d.connect();
+    let r = d.connect(18960);
     assert_eq!(r["step"], "token");
     assert!(r["error"].as_str().unwrap().contains("Reset Token"));
     assert!(!store.has(DISCORD_BOT_KEY));
@@ -1143,4 +1147,40 @@ fn the_owner_can_set_server_and_bot_pictures_and_post_an_image_but_only_images()
     assert!(d.set_art("server", txt.to_str().unwrap()).is_err(), "only images leave the computer");
     assert!(d.set_art("nope", png.to_str().unwrap()).is_err());
     assert!(d.post_image("owner-notes", png.to_str().unwrap(), "x").is_err(), "only the server's own channels");
+}
+
+#[test]
+fn connect_through_the_shared_helper_needs_one_tap_and_never_asks_for_a_token() {
+    let m = mock();
+    let hub = m.base.trim_end_matches("/api/v10").to_string();
+    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("discord-hub-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let store = SecretStore::at(dir.join("secrets"));
+    let d = Discord::with_hub(&dir, store.clone(), &hub);
+    let r = d.connect(18960);
+    assert_eq!((r["state"].as_str(), r["step"].as_str()), (Some("needs_you"), Some("authorize")));
+    let url = r["open_url"].as_str().unwrap().to_string();
+    assert!(url.starts_with(&format!("{hub}/api/link?port=18960&challenge=")), "{url}");
+    assert_eq!(url.rsplit('=').next().unwrap().len(), 43, "a sha256 challenge, not the secret");
+    assert_eq!(d.connect(18960)["open_url"], url.as_str(), "the same link until it is used");
+    assert!(d.link("stale").is_err(), "a stale hand-back links nothing");
+    assert!(!store.has(DISCORD_BOT_KEY));
+    d.link("good-blob").unwrap();
+    assert!(store.has(DISCORD_BOT_KEY) && d.is_hub());
+    m.guild.lock().unwrap().joined = vec![json!({"id": GUILD, "name": "Cards"})];
+    // Message Content is the hub's switch, so it is never asked of the owner.
+    let r = d.connect(18960);
+    assert_eq!(r["state"], "connected", "{r}");
+    // The helper's name is this server's nickname; the shared bot's own profile is never written.
+    m.clear();
+    d.set_alias("Mika").unwrap();
+    let w = m.writes();
+    assert_eq!(w.len(), 1);
+    assert_eq!(w[0].path, format!("/api/v10/guilds/{GUILD}/members/@me"));
+    assert_eq!(w[0].body["nick"], "Mika");
+    // A revoked credential sends the owner back to the one tap.
+    m.fail("GET", "/applications/@me", 401);
+    let r = d.connect(18960);
+    assert_eq!(r["step"], "authorize");
+    assert!(!store.has(DISCORD_BOT_KEY) && !d.is_hub());
 }

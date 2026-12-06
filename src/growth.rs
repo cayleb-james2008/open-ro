@@ -335,7 +335,8 @@ fn discord_route(shared: &Arc<Shared>, data_dir: &Path, method: &str, p: &str, f
             let v = b();
             ok_or_bad(d.post_image(v["channel"].as_str().unwrap_or(""), v["path"].as_str().unwrap_or(""), v["caption"].as_str().unwrap_or("")))
         }
-        ("POST", "/connect") => Reply::ok(d.connect()),
+        ("POST", "/connect") => Reply::ok(d.connect(shared.bound_port.load(std::sync::atomic::Ordering::Relaxed))),
+        ("POST", "/link") => ok_or_bad(d.link(b()["blob"].as_str().unwrap_or(""))),
         ("POST", "/detect") => ok_or_bad(d.detect()),
         ("GET", "/invite-url") => {
             let st = d.status();
