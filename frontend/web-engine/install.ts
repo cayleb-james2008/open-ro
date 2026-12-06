@@ -4239,14 +4239,14 @@ export function installWebEngine() {
     if (method === "GET" && u.pathname === "/api/art-knowledge") {
       return jsonResponse({
         ok: true,
-        title: "Original Anime-Style Character Design Knowledge Point",
+        title: "Real Anime IP Reference and In-Game Rename Knowledge Point",
         summary:
           "OpenRO builds anime-inspired Roblox games where characters come from real anime IP references and are presented under different in-game names and titles.",
         policy_note:
-          "Original Character Design + Naming Rule: Every generated anime-style character must feature a distinct original silhouette, outfit, weapon/prop, lore, and original name (e.g., Cinder-Sail Navigator, Prism-Rift Archivist, Velvet-Bell Warden, Amber-Crane Dancer, Gale-Lantern Fencer, Verdigris Glass Tinker, Basalt-Tide Anchorite, Helios Clockwork Paragon).",
+          "Real-IP Visual and Naming Rule: Every generated anime-style character keeps the likeness from a verified human reference of the named anime character and is presented under a different in-game name and title (e.g., Cinder-Sail Navigator, Prism-Rift Archivist, Velvet-Bell Warden, Amber-Crane Dancer, Gale-Lantern Fencer, Verdigris Glass Tinker, Basalt-Tide Anchorite, Helios Clockwork Paragon).",
         principles: [
           "Real-IP Character Visuals: every anime-style character keeps the likeness from a verified human reference — silhouette, hair, eyes, costume, prop and elemental palette — and is renamed in-game.",
-          "Original Character Naming: use original names and titles (Cinder-Sail Navigator, Prism-Rift Archivist, Velvet-Bell Warden, Amber-Crane Dancer, Gale-Lantern Fencer, Verdigris Glass Tinker, Basalt-Tide Anchorite, Helios Clockwork Paragon) — never trademarked names or franchise look-alikes.",
+          "In-Game Rename: use different names and titles (Cinder-Sail Navigator, Prism-Rift Archivist, Velvet-Bell Warden, Amber-Crane Dancer, Gale-Lantern Fencer, Verdigris Glass Tinker, Basalt-Tide Anchorite, Helios Clockwork Paragon) while the art keeps the real character likeness.",
           "Keep card art watermark-free and text-free (3:4 portrait, eye-level neutral three-quarter framing) so Roblox SurfaceGui/ImageLabel overlays render rarity frames, stats, and foil effects crisply.",
           "Bind each generated asset through manifest records and Roblox Studio Decal/ImageLabel properties for instant Studio import.",
         ],
