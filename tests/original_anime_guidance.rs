@@ -1,4 +1,4 @@
-//! Regression guard enforcing 100% original anime-style character guidance
+//! Regression guard for real anime IP references and in-game renaming
 //! across OpenRO's art knowledge, library packs, ideas, market taste, frontend,
 //! web-engine, and card-battler Luau templates.
 
@@ -20,21 +20,13 @@ const TARGET_FILES: &[&str] = &[
 ];
 
 const FORBIDDEN_PHRASES: &[&str] = &[
-    "unmistakably recognizable",
-    "anime-homage",
-    "fan-art",
-    "joyful pirate",
-    "six-eyes sorcerer",
-    "shadow monarch",
-    "nine-tail shinobi",
-    "thunder flash blade",
-    "steel alchemist",
-    "gravity ronin",
-    "golden ascended warrior",
+    "100% original",
+    "zero copied likenesses",
+    "original character design rule",
 ];
 
 #[test]
-fn repo_contains_zero_fan_art_homage_or_lookalike_epithet_guidance() {
+fn repo_contains_no_original_only_character_guidance() {
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut violations = Vec::new();
 
@@ -52,42 +44,38 @@ fn repo_contains_zero_fan_art_homage_or_lookalike_epithet_guidance() {
 
     assert!(
         violations.is_empty(),
-        "found forbidden fan-art/homage/look-alike references:\n{}",
+        "found original-only character guidance that bans real IPs:\n{}",
         violations.join("\n")
     );
 }
 
 #[test]
-fn art_knowledge_enforces_original_anime_style_character_design() {
+fn art_knowledge_defaults_to_real_ip_references_and_in_game_rename() {
     let visual_rule = art_knowledge::VISUAL_FIDELITY_RULE.to_ascii_lowercase();
     assert!(
-        visual_rule.contains("original")
-            && visual_rule.contains("silhouette")
-            && visual_rule.contains("costume")
-            && visual_rule.contains("lore")
-            && visual_rule.contains("zero copied"),
-        "VISUAL_FIDELITY_RULE must enforce original silhouettes, costumes, lore, and zero copied likenesses: {}",
+        visual_rule.contains("verified human reference")
+            && visual_rule.contains("likeness")
+            && visual_rule.contains("new name and title"),
+        "VISUAL_FIDELITY_RULE must enforce real-IP likeness and in-game rename: {}",
         art_knowledge::VISUAL_FIDELITY_RULE
     );
 
     let naming_rule = art_knowledge::TITLE_EPITHET_NAMING_RULE.to_ascii_lowercase();
     assert!(
-        naming_rule.contains("original")
-            && (naming_rule.contains("zero") || naming_rule.contains("never")),
-        "TITLE_EPITHET_NAMING_RULE must enforce original names: {}",
+        naming_rule.contains("differ from the source franchise")
+            && naming_rule.contains("real likeness"),
+        "TITLE_EPITHET_NAMING_RULE must require different in-game names: {}",
         art_knowledge::TITLE_EPITHET_NAMING_RULE
     );
 
     let guidance = art_knowledge::prompt_guidance();
     let guidance_low = guidance.to_ascii_lowercase();
     assert!(
-        guidance_low.contains("100% original")
-            && guidance_low.contains("original silhouettes")
-            && guidance_low.contains("costumes")
-            && guidance_low.contains("lore")
-            && guidance_low.contains("names")
-            && guidance_low.contains("zero copied"),
-        "prompt_guidance() must explicitly enforce 100% original anime-style character design: {guidance}"
+        guidance_low.contains("real anime characters")
+            && guidance_low.contains("verified human reference")
+            && guidance_low.contains("different in-game names")
+            && guidance_low.contains("rename"),
+        "prompt_guidance() must default to real IPs with in-game rename: {guidance}"
     );
     assert!(!guidance_low.contains("rune"));
 
@@ -135,10 +123,10 @@ fn art_knowledge_enforces_original_anime_style_character_design() {
     );
     let built_low = built.to_ascii_lowercase();
     assert!(
-        built_low.contains("original")
+        built_low.contains("verified human reference")
             && built_low.contains("eye-level")
-            && built_low.contains("zero copied")
+            && built_low.contains("zero text")
             && !built.contains('\n'),
-        "build_homage_prompt() must enforce original anime-style character design on a single line: {built}"
+        "build_homage_prompt() must keep the real likeness on a single line: {built}"
     );
 }

@@ -1366,7 +1366,7 @@ export const DEFAULT_LIBRARY_PACKS: LibraryPack[] = [
     id: "image-gen-studio",
     name: "Image Generation Studio",
     category: "Media Gen",
-    description: "Generate gamepass icons, UI badges, decals, and 100% original anime-style character portraits using Google Nano Banana (Gemini Image) or OpenAI Image API. Includes the Original Anime-Style Character Design Knowledge Point when installed.",
+    description: "Generate gamepass icons, UI badges, decals, and real anime character portraits from verified human references using Google Nano Banana (Gemini Image) or OpenAI Image API. Includes the Real Anime IP Reference and In-Game Rename Knowledge Point when installed.",
     default_installed: false,
     installed: false,
     configured: false,
@@ -1375,7 +1375,7 @@ export const DEFAULT_LIBRARY_PACKS: LibraryPack[] = [
     capabilities: ["Google Gemini Nano Banana", "OpenAI gpt-image-1", "Original Anime-Style Character Design Guide", "PNG/WebP Asset Manifest"],
     env_vars: ["GEMINI_API_KEY", "OPENAI_API_KEY"],
     provider: "gemini",
-    skill_summary: "Unlocks on-demand texture, icon, decal, and 100% original anime-style character generation (original silhouettes, costumes, lore, and names) plus automatic Roblox asset-manifest binding.",
+    skill_summary: "Unlocks on-demand texture, icon, decal, and real anime character generation (verified reference likeness, different in-game names and titles) plus automatic Roblox asset-manifest binding.",
   },
   {
     id: "model-3d-gen",

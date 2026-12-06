@@ -292,7 +292,7 @@ export const STARTER_CATALOG: CatalogIdea[] = [
   {
     id: "anime-card-battles-apex",
     title: "Anime RNG Card Battler",
-    pitch: "A sunlit floating-archipelago anime card battler with 100% original sky-archipelago Orders, 4-tier rarity reveals (450/950/1650/2600ms), whole-card battle juice (50ms hit-stop, 150ms lunge, 220ms recoil, 2deg crit), 844x390 2-column HUD, zero-paid-luck balanced economy, and 50-floor Tower.",
+    pitch: "A sunlit floating-archipelago anime card battler with renamed sky-archipelago Orders, 4-tier rarity reveals (450/950/1650/2600ms), whole-card battle juice (50ms hit-stop, 150ms lunge, 220ms recoil, 2deg crit), 844x390 2-column HUD, zero-paid-luck balanced economy, and 50-floor Tower.",
     skills: [
       "leaderboard",
       "datastore_save",

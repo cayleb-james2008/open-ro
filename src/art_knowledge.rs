@@ -1,9 +1,9 @@
-//! Built-in Original Anime-Style Character Design Knowledge Point for OpenRO.
+//! Built-in Anime-Style Character Design Knowledge Point for OpenRO.
 //!
-//! Ensures OpenRO welcomes anime-inspired Roblox game concepts while strictly
-//! enforcing 100% original character design: original silhouettes, costumes,
-//! props, lore, names, balanced combat kits, and eye-level neutral three-quarter
-//! cel-shaded image generation prompts with zero copied franchise likenesses.
+//! OpenRO defaults to real anime IP references with verified human reference
+//! images and preserves the real likeness under a NEW in-game name and title.
+//! It keeps high-craft cel-shaded prompts, neutral three-quarter framing,
+//! balanced combat kits, and zero baked text, logos or watermarks.
 
 use serde_json::{json, Value};
 
@@ -29,23 +29,23 @@ pub struct ArchetypeGuide {
 }
 
 pub const VISUAL_FIDELITY_RULE: &str =
-    "All generated anime-style character art MUST be 100% original — original silhouette, hair, eyes, costume, props, and lore — with high-craft cel-shaded studio quality and zero copied likenesses from existing franchises.";
+    "All generated anime-style character art MUST copy the exact likeness, silhouette, hair, eyes, costume and palette from a verified human reference of the named real anime character, with high-craft cel-shaded studio quality; the character is presented in-game under a new name and title and the art carries zero baked text, logos or watermarks.";
 
 pub const TITLE_EPITHET_NAMING_RULE: &str =
-    "Character display names and titles MUST be 100% original (e.g., \"Cinder-Sail Navigator\", \"Prism-Rift Archivist\", \"Velvet-Bell Warden\", \"Amber-Crane Dancer\", \"Gale-Lantern Fencer\", \"Verdigris Glass Tinker\", \"Basalt-Tide Anchorite\", \"Helios Clockwork Paragon\") — never trademarked names or thinly veiled franchise look-alikes.";
+    "Character display names and titles MUST differ from the source franchise (e.g., \"Cinder-Sail Navigator\", \"Prism-Rift Archivist\", \"Velvet-Bell Warden\", \"Amber-Crane Dancer\", \"Gale-Lantern Fencer\", \"Verdigris Glass Tinker\", \"Basalt-Tide Anchorite\", \"Helios Clockwork Paragon\") — the art keeps the real likeness; the rename lives in the game's names, titles and IDs, not in the art.";
 
 pub const POLICY_PRINCIPLES: [&str; 6] = [
-    "Embrace original anime-inspired, shonen, and cel-shaded card-battler Roblox games built around 100% original characters, worlds, and lore.",
-    "Original Character Design Rule: every character MUST have original silhouettes, costumes, props, lore, and names — zero copied likenesses or franchise look-alikes.",
+    "Embrace anime-inspired, shonen, and cel-shaded card-battler Roblox games built around real anime characters and worlds under different in-game names.",
+    "Real-IP Reference Rule: use verified human reference images so the real likeness is preserved; rename the character, world and title in the game itself.",
     "Deliver bold modern anime visual craft: expressive silhouettes, clean cel-shaded key-visual polish, dynamic 3:4 portrait poses, dramatic rim lighting, and cohesive elemental palettes.",
     "Keep generated card artwork strictly free of logos, trademarks, watermarks, or embedded text so Roblox Studio Decals, ImageLabels, and foil border overlays compose cleanly.",
-    "Pair every original character archetype with authentic Roblox gameplay depth: elemental synergies (Flame, Void, Storm, Shadow, Arcane), passives, burst ultimates, and rarity odds tiers.",
+    "Pair every character archetype with authentic Roblox gameplay depth: elemental synergies (Flame, Void, Storm, Shadow, Arcane), passives, burst ultimates, and rarity odds tiers.",
     "Default to reference_search (pose/lighting mood references saved to gitignored art/references/) -> ChatGPT shared-browser image generation (art_generate with neutral eye-level / three-quarter framing, single-line prompt, never Higgsfield Soul Cinema), with Gemini / OpenAI optional.",
 ];
 
 pub const STYLE_RULES: [&str; 5] = [
     "Aspect ratio 3:4 vertical trading card portrait, hero centered in upper two-thirds with explosive elemental foreground FX.",
-    "100% original anime-style character design: distinct original silhouette, outfit, weapon/prop, color palette, and original name with zero copied franchise likenesses.",
+    "Real anime character likeness copied directly from a verified human reference, with a different in-game name and title; zero baked text, logos or watermarks.",
     "High-contrast modern anime key-visual cel-shading, razor-sharp ink linework, dramatic rim light, subtle speed lines.",
     "Rarity-coded aura intensity: Rare (clean elemental shimmer), Epic (twin vortex), Legendary (lightning/radiant halo), Mythic (full-frame flame/aura storm), Celestial (cosmic horizon fracture), Secret (supernova prismatic eclipse).",
     "Zero text, zero watermarks, zero logos, and zero baked-in card frame borders so the UI & Roblox SurfaceGui can render Foil/Shiny/Gold/Rainbow/Void frames dynamically.",
@@ -215,18 +215,18 @@ pub fn anime_archetypes() -> &'static [ArchetypeGuide] {
 }
 
 /// Concise knowledge block injected into the OpenRO agent system prompt so
-/// anime-inspired Roblox game requests are guided toward 100% original
-/// anime-style character designs rather than copied likenesses.
+/// anime-inspired Roblox game requests are guided toward real anime IP
+/// references with renamed in-game names and titles.
 pub fn prompt_guidance() -> &'static str {
-    "ORIGINAL ANIME-STYLE CHARACTER DESIGN KNOWLEDGE POINT:\n\
-     - Build anime-inspired, shonen, and card-battler Roblox games with 100% original anime-style characters (original silhouettes, costumes, lore, and names; zero copied likenesses or franchise look-alikes).\n\
-     - ORIGINAL VISUAL & NAMING RULE: every generated character MUST feature an original silhouette, costume, prop, palette, and original name/title (e.g., \"Cinder-Sail Navigator\", \"Prism-Rift Archivist\", \"Velvet-Bell Warden\", \"Amber-Crane Dancer\", \"Gale-Lantern Fencer\", \"Verdigris Glass Tinker\", \"Basalt-Tide Anchorite\", \"Helios Clockwork Paragon\") — never copied characters or franchise epithets.\n\
+    "ANIME CHARACTER DESIGN KNOWLEDGE POINT:\n\
+     - Build anime-inspired, shonen, and card-battler Roblox games with real anime characters and worlds presented under different in-game names and titles.\n\
+     - REAL-IP VISUAL & NAMING RULE: copy the exact likeness, silhouette, costume, palette and lighting from a verified human reference of the named character; rename the character in-game (e.g., \"Cinder-Sail Navigator\", \"Prism-Rift Archivist\", \"Velvet-Bell Warden\", \"Amber-Crane Dancer\", \"Gale-Lantern Fencer\", \"Verdigris Glass Tinker\", \"Basalt-Tide Anchorite\", \"Helios Clockwork Paragon\") — keep the real art, rename the game's names, titles and IDs.\n\
      - ART PIPELINE: call `reference_search` first to gather pose and lighting references into the project's gitignored `art/references/` folder, then call `art_generate` (default provider: ChatGPT shared browser; never Higgsfield Soul Cinema) with a SINGLE-LINE prompt using neutral `eye-level` or `neutral three-quarter` camera framing (NEVER low-angle / worm's-eye / dynamic-action-angle phrases that fail the angle gate).\n\
      - Save art into project-relative `art/` paths (`art/cards/<id>/art.png`, `art/frames/`, `art/ui/`, `art/store/`), upload authorised assets via `assets_upload` into `assets.lock.json`, and bind uploaded `rbxassetid://` entries through `src/shared/AssetIds.luau` (never hardcoded local asset URI paths)."
 }
 
-/// Build a deterministic, original anime-style card art prompt for any custom
-/// original character design.
+/// Build a deterministic anime-style card art prompt for a real character
+/// reference, preserving the likeness under a new in-game name.
 pub fn build_homage_prompt(title: &str, element: &str, rarity: &str, visual_cues: &str) -> String {
     let clean_title = title.trim();
     let clean_elem = if element.trim().is_empty() {
@@ -240,13 +240,13 @@ pub fn build_homage_prompt(title: &str, element: &str, rarity: &str, visual_cues
         rarity.trim()
     };
     let cues_raw = if visual_cues.trim().is_empty() {
-        "original anime-style hero silhouette, distinctive tailored battle attire, bespoke weapon prop, dramatic elemental aura"
+        "verified human character reference likeness, canonical costume, signature weapon prop, dramatic elemental aura"
     } else {
         visual_cues.trim()
     };
     let cues: String = cues_raw.split_whitespace().collect::<Vec<_>>().join(" ");
     format!(
-        "Modern anime trading card key-visual illustration, 3:4 vertical portrait, eye-level neutral three-quarter framing, 100% original anime-style character '{clean_title}' ({clean_rarity} tier, {clean_elem} element), original silhouette, original costume and lore cues, {cues}, bold cel-shading, razor-sharp ink linework, dramatic rim lighting, explosive {clean_elem} particle energy, zero copied franchise likenesses, zero text, zero watermark, no logos, no frame border"
+        "Modern anime trading card key-visual illustration, 3:4 vertical portrait, eye-level neutral three-quarter framing, real anime character likeness copied from a verified human reference, presented in-game as '{clean_title}' ({clean_rarity} tier, {clean_elem} element), {cues}, bold cel-shading, razor-sharp ink linework, dramatic rim lighting, explosive {clean_elem} particle energy, zero text, zero watermark, no logos, no frame border"
     )
 }
 
@@ -282,9 +282,9 @@ pub fn summary_json() -> Value {
         .collect();
     json!({
         "ok": true,
-        "title": "Original Anime-Style Character Design Knowledge Point",
+        "title": "Real Anime IP Reference and In-Game Rename Knowledge Point",
         "never_refuse_anime_homage": true,
-        "summary": "Guides anime-inspired Roblox game concepts toward 100% original anime-style characters with distinct silhouettes, costumes, lore, original names, balanced combat kits, and ready-to-generate card art prompts.",
+        "summary": "Guides anime-inspired Roblox game concepts toward real anime character art from verified human references, renamed in-game with different names and titles, balanced combat kits, and ready-to-generate card art prompts.",
         "policy_note": POLICY_PRINCIPLES[0],
         "visual_fidelity_rule": VISUAL_FIDELITY_RULE,
         "title_epithet_rule": TITLE_EPITHET_NAMING_RULE,

@@ -1572,10 +1572,10 @@ static PACK_SPECS: [PackSpec; 10] = [
             "decal-surfacegui-binding",
         ],
         env_vars: &["GEMINI_API_KEY", "OPENAI_API_KEY"],
-        skill_summary: "Generate textures, icons, decals, and 100% original anime-style character art with Gemini Nano Banana or OpenAI Image using original silhouettes, costumes, lore, and names.",
+        skill_summary: "Generate textures, icons, decals, and real anime character art from verified human references with Gemini Nano Banana or OpenAI Image, presented under different in-game names and titles.",
         skill_markdown: "- Default to `reference_search` (pose/lighting mood references saved to gitignored `art/references/`) followed by `art_generate` (ChatGPT shared browser default, single-line prompt with eye-level / neutral three-quarter framing, never low-angle phrases, never Higgsfield Soul Cinema; Gemini and OpenAI optional).\n\
-- **Original Character Visual Design Rule:** All generated anime-style characters MUST be 100% original — original silhouettes, hair, costumes, props, and lore with zero copied likenesses from existing franchises.\n\
-- **Original Naming Rule:** Display names MUST be 100% original character names and titles (e.g., `Cinder-Sail Navigator`, `Prism-Rift Archivist`, `Velvet-Bell Warden`, `Amber-Crane Dancer`, `Gale-Lantern Fencer`, `Verdigris Glass Tinker`, `Basalt-Tide Anchorite`, `Helios Clockwork Paragon`) — never trademarked names or franchise look-alikes.\n\
+- **Real-IP Visual Design Rule:** All generated anime-style characters MUST copy the likeness, hair, costume and props from a verified human reference of the named real anime character, presented in-game under a different name and title.\n\
+- **In-Game Rename Rule:** Display names and titles MUST differ from the source franchise (e.g., `Cinder-Sail Navigator`, `Prism-Rift Archivist`, `Velvet-Bell Warden`, `Amber-Crane Dancer`, `Gale-Lantern Fencer`, `Verdigris Glass Tinker`, `Basalt-Tide Anchorite`, `Helios Clockwork Paragon`) while the art keeps the real likeness.\n\
 - Save generated assets through `AssetManager` so SHA-256 manifests and Roblox `Decal`/`ImageLabel` bindings stay synchronized.",
     },
     PackSpec {

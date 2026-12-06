@@ -4241,11 +4241,11 @@ export function installWebEngine() {
         ok: true,
         title: "Original Anime-Style Character Design Knowledge Point",
         summary:
-          "OpenRO builds anime-inspired Roblox games where every character is 100% original — original silhouettes, costumes, lore, and names, with zero copied franchise likenesses.",
+          "OpenRO builds anime-inspired Roblox games where characters come from real anime IP references and are presented under different in-game names and titles.",
         policy_note:
           "Original Character Design + Naming Rule: Every generated anime-style character must feature a distinct original silhouette, outfit, weapon/prop, lore, and original name (e.g., Cinder-Sail Navigator, Prism-Rift Archivist, Velvet-Bell Warden, Amber-Crane Dancer, Gale-Lantern Fencer, Verdigris Glass Tinker, Basalt-Tide Anchorite, Helios Clockwork Paragon).",
         principles: [
-          "100% Original Character Visuals: every anime-style character must have an original silhouette, hair, eyes, costume, prop, and elemental palette — zero copied likenesses.",
+          "Real-IP Character Visuals: every anime-style character keeps the likeness from a verified human reference — silhouette, hair, eyes, costume, prop and elemental palette — and is renamed in-game.",
           "Original Character Naming: use original names and titles (Cinder-Sail Navigator, Prism-Rift Archivist, Velvet-Bell Warden, Amber-Crane Dancer, Gale-Lantern Fencer, Verdigris Glass Tinker, Basalt-Tide Anchorite, Helios Clockwork Paragon) — never trademarked names or franchise look-alikes.",
           "Keep card art watermark-free and text-free (3:4 portrait, eye-level neutral three-quarter framing) so Roblox SurfaceGui/ImageLabel overlays render rarity frames, stats, and foil effects crisply.",
           "Bind each generated asset through manifest records and Roblox Studio Decal/ImageLabel properties for instant Studio import.",
@@ -4261,7 +4261,7 @@ export function installWebEngine() {
           { archetype: "Botanical Stained-Glass Artificer", homage_title: "Verdigris Glass Tinker", element: "Arcane", rarity: "Rare", palette: "Verdigris mint, stained-glass amber, mahogany" },
         ],
         prompt_template:
-          "Modern anime cel-shaded trading card illustration (3:4 portrait), eye-level neutral three-quarter framing, 100% original anime-style character '{title}' ({rarity} tier), original silhouette, costume, and lore, glowing {element} elemental aura, bold inked contours, dramatic rim lighting, zero copied franchise likenesses, no text, no watermark, no borders.",
+          "Modern anime cel-shaded trading card illustration (3:4 portrait), eye-level neutral three-quarter framing, real anime character likeness from a verified human reference, in-game name '{title}' ({rarity} tier), glowing {element} elemental aura, bold inked contours, dramatic rim lighting, no text, no watermark, no borders.",
       });
     }
     if (method === "GET" && u.pathname === "/api/assets") {
