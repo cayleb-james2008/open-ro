@@ -1,5 +1,19 @@
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-07
+
+- **Linux download works again:** the v2.3.0 Linux file needed a newer system library than most Linux systems have. Linux builds now use Ubuntu 22.04, the build fails if a binary needs a newer library than Debian 12 has, and the Mac build sets a minimum macOS version.
+- **Easy install:** `scripts/install.sh` (Linux, Apple-silicon Mac) and `scripts/install.ps1` (Windows) download the right file, check it against `SHA256SUMS` and put it on your PATH. The README quick start leads with them.
+- **Games are kept in one place:** the data folder now defaults to a per-user folder (`~/.local/share/openro`, `~/Library/Application Support/OpenRO`, `%APPDATA%\OpenRO`); an existing `./openro-data` still wins. Setup waits for a key unless the AI runs on this computer, the Studio plugin dialog has numbered steps, and jargon in the setup, Settings and Ship screens is gone.
+- **Crash recovery:** a data-folder lock refuses a second copy and clears a stale one after a crash, SIGTERM exits cleanly, a busy port gives a plain message instead of a panic, and a corrupt team run record is set aside. `openro-rs service install|uninstall|status` registers a systemd user unit, launchd agent or Windows scheduled task that restarts the app if it stops.
+- **Publishing:** a live publish returns the game link, failures say what went wrong and end with "Nothing was published", a dropped connection says to check version history, and the agent can only go live after the owner's own message asks for it.
+- **Security:** reference image downloads no longer follow redirects (closing a blind request-forgery path); `url` and `pin-project-lite` updated; SECURITY.md describes what Open-Ro protects.
+- **Antigravity sign-in opens at most once:** after a sign-in failure Open-Ro stops starting Antigravity for 30 minutes (or until the model list is refreshed) and starts it without a browser.
+- **Screenshots come only from the project's own Studio:** `screen_capture` makes the same own-game check as every other Studio call.
+- **Faster first load:** lazy-only libraries are no longer forced into the first download (about 448 KB to 367 KB gzipped), guarded by `npm run check:bundle`.
+- **README and landing page** rewritten for beginners (`docs/index.html`), `docs/RELEASING.md` added.
+- **Launch-journey simulated users:** 16 more simulated beginners (`npm run check:journeys`, own CI job); the Ship panel and chat no longer show `isForSale=false`-style words or raw answer names, and plainly harmful asks no longer start a build team.
+
 - Turn on Community in your server whenever you like: Open-Ro adds the forums, welcome screen and onboarding by itself.
 - Your Discord now cheers like milestones, announces new badges and posts a weekly recap, from the game's public Roblox figures.
 - Discord hardening: only the server's owner can link it to a helper; roles with staff permissions are never given out by the role picker; the strike ladder cannot be dodged and dates strikes correctly; the spam trap, ticket desk, level roles, daily posts and action log hold up under floods and failures.
