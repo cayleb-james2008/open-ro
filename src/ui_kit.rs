@@ -892,7 +892,7 @@ pub fn build_single_icon_prompt(
 }
 
 /// Instruction appended when reference images are attached: transfer style only, never subjects.
-pub const REF_STYLE_INSTRUCTION: &str = "Study the attached reference images ONLY for icon art style: outline weight, shading steps, colour saturation, glint placement and polish. Copy no objects, characters, logos or layout from them; draw only the icon requested above.";
+pub const REF_STYLE_INSTRUCTION: &str = "Study the attached reference images ONLY for icon art style: outline weight, shading steps, colour saturation, glint placement and polish. Copy no objects, subjects, logos or layout from them; draw only the icon requested above.";
 
 /// Detailed object descriptions for common simulator/anime-game icon kinds (object, colours, shading).
 fn icon_kind_desc(stem: &str) -> Option<&'static str> {
@@ -2573,5 +2573,15 @@ mod tests {
         }
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod ref_prompt_gate {
+    /// The ChatGPT driver treats these words as character art and refuses the prompt
+    /// unless it names a camera angle, which failed every reference-guided icon.
+    #[test]
+    fn reference_instruction_does_not_read_as_character_art() {
+        assert!(!super::REF_STYLE_INSTRUCTION.to_lowercase().contains("character"));
     }
 }
