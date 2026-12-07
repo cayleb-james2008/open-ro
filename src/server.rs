@@ -4139,6 +4139,31 @@ fn handle(
                 Err(e) => respond_err(&mut stream, "400 Bad Request", &e),
             }
         }
+        ("GET", "/api/diagnostics") => {
+            let info = status_info(shared);
+            let host = info.model_base_url.split("//").nth(1).unwrap_or("").split('/').next().unwrap_or("");
+            let mut text = format!(
+                "Open-Ro {} on {} {}\nAI: {} ({}), set up: {}\nRoblox Studio connected: {}\nAI usage today: {}\n",
+                env!("CARGO_PKG_VERSION"),
+                std::env::consts::OS,
+                std::env::consts::ARCH,
+                info.model_id,
+                host,
+                info.model_configured,
+                info.studio_connected,
+                crate::usage::snapshot(),
+            );
+            if !shared.store_recovered.is_empty() {
+                text.push_str(&format!("Recovered at start: {}\n", crate::diagnostics::scrub(&shared.store_recovered.join("; "))));
+            }
+            if let Some(dir) = &shared.data_dir {
+                let tail = crate::diagnostics::log_tail(dir, 60);
+                if !tail.is_empty() {
+                    text.push_str(&format!("\nLast log lines:\n{tail}\n"));
+                }
+            }
+            respond_json(&mut stream, "200 OK", &json!({ "text": text, "data_dir": shared.data_dir.as_ref().map(|d| d.display().to_string()) }));
+        }
         ("GET", "/api/usage") => respond_json(&mut stream, "200 OK", &crate::usage::snapshot()),
         ("POST", "/api/usage") => {
             if !host_allowed(&req.host, &[]) {

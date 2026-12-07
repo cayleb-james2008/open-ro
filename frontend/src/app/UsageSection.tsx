@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Gauge } from "lucide-react";
+import { Gauge, LifeBuoy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { post, read } from "./data";
@@ -38,6 +38,27 @@ export function UsageSection() {
         />
         <Button variant="outline" size="sm" onClick={() => void save(Number(limit) || 0)} className="bg-surface max-md:min-h-11">Set daily limit</Button>
       </div>
+    </section>
+  );
+}
+
+/** Copies a plain summary (version, setup, recent log lines, no keys) and says where the games live. */
+export function HelpSection() {
+  const [dir, setDir] = useState("");
+  useEffect(() => { read<{ data_dir?: string }>("/api/diagnostics").then((d) => setDir(d.data_dir ?? "")).catch(() => {}); }, []);
+  const copy = async () => {
+    try {
+      const { text } = await read<{ text: string }>("/api/diagnostics");
+      await navigator.clipboard.writeText(text);
+      toast.success("Copied. Paste it into your message; it has no keys in it.");
+    } catch { toast.error("Could not copy the report"); }
+  };
+  return (
+    <section aria-label="Help and backup" className="flex flex-col gap-2.5 rounded-card border border-hairline bg-board/50 p-3.5">
+      <span className="flex items-center gap-2 text-base font-medium text-ink"><LifeBuoy className="size-4" strokeWidth={1.5} aria-hidden />Help &amp; backup</span>
+      <p className="text-xs text-ink-2">Something broke? Copy a short report to send with your question. It has the version and recent errors, with keys and passwords left out, and nothing is sent anywhere.</p>
+      <div><Button variant="outline" size="sm" onClick={() => void copy()} className="bg-surface max-md:min-h-11">Copy problem report</Button></div>
+      {dir && <p className="text-xs text-ink-2">Your games, chats and settings live in <span className="font-mono">{dir}</span>. To back them up, close Open-Ro and copy that folder somewhere safe. To move to a new computer, put it back in the same place.</p>}
     </section>
   );
 }
