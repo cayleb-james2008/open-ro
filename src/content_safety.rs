@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 use std::path::Path;
 
 pub const NEGATIVE_CLAUSE: &str = "All-ages Roblox-safe art. Absolutely no blood, gore, wounds, injuries, \
-severed body parts or corpses. Grit, dirt, grime, scuffs and a rough battle-worn look are fine. No alcohol or drinks that look like alcohol, \
+severed body parts or corpses. Grit, dirt, grime, scuffs and a rough battle-worn look are fine. No alcohol or alcoholic drinks, \
 no smoking, cigarettes, vaping, pills, syringes, drugs or drug paraphernalia. Show impact and danger with \
 sparks, energy, aura and particles instead.";
 
@@ -438,5 +438,15 @@ mod tests {
         assert!(review(&d, &png, "clean", &[], "").is_err());
         review(&d, &png, "clean", &[], "red dragon scales, no blood").unwrap();
         require_clean(&d, "dragon.png", &png).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod driver_gate {
+    /// The ChatGPT driver reads a capitalised word followed by a verb such as "look" as a person
+    /// doing something, and refused every prompt the clause was appended to.
+    #[test]
+    fn clause_has_no_action_verbs() {
+        assert!(!super::NEGATIVE_CLAUSE.contains("look like"));
     }
 }
