@@ -167,6 +167,15 @@ impl Guild {
                 ok(Value::Array(out))
             }
             ("GET", ["channels", _, "messages", m]) => find(&self.messages, m).map(ok).unwrap_or(missing),
+            ("PATCH", ["channels", _, "messages", id]) => match self.messages.iter_mut().find(|m| m["id"] == *id) {
+                Some(m) => {
+                    for (k, v) in body.as_object().into_iter().flatten() {
+                        m[k] = v.clone();
+                    }
+                    ok(m.clone())
+                }
+                None => missing,
+            },
             ("POST", ["channels", c, "messages"]) => {
                 let mut v = body.clone();
                 v["id"] = json!(self.id());
@@ -1247,7 +1256,7 @@ fn members_pick_roles_and_chatting_earns_levels() {
     let role = |name: &str| m.guild.lock().unwrap().roles.iter().find(|r| r["name"] == name).unwrap()["id"].as_str().unwrap().to_string();
     let tap = |emoji: &str| {
         let mut g = m.guild.lock().unwrap();
-        let mid = g.messages.iter().find(|x| x["content"].as_str().unwrap().contains("name color")).unwrap()["id"].as_str().unwrap().to_string();
+        let mid = g.messages.iter().find(|x| x.to_string().contains("name color")).unwrap()["id"].as_str().unwrap().to_string();
         let emoji: String = emoji.bytes().map(|b| format!("%{b:02X}")).collect();
         g.reactions.push((format!("{mid}/{emoji}"), member.to_string()));
     };
@@ -1332,7 +1341,7 @@ fn the_server_posts_counts_cheers_and_traps_by_itself() {
     d.apply(&discord::blueprint()).unwrap();
     m.clear();
     d.set_game("12345", "67890").unwrap();
-    assert!(m.writes().iter().any(|r| r.body["content"].as_str().is_some_and(|c| c.contains("is live!") && c.contains("/games/67890"))));
+    assert!(m.writes().iter().any(|r| { let b = r.body.to_string(); b.contains("is live!") && b.contains("/games/67890") }));
     m.clear();
     d.upkeep().unwrap();
     let writes = m.writes();
@@ -1370,4 +1379,21 @@ fn a_role_with_staff_powers_is_never_handed_to_members() {
     d.apply(&discord::blueprint()).unwrap();
     let state = std::fs::read_to_string(dir.join("discord/state.json")).unwrap();
     assert!(!state.contains("900000000000000070") && !state.contains("role:Purple"), "{state}");
+}
+
+#[test]
+fn starter_messages_are_cards_and_a_banner_redraws_only_its_own() {
+    let m = mock();
+    let (d, dir) = client("cards", &m);
+    d.apply(&discord::blueprint()).unwrap();
+    let patched = || m.writes().iter().filter(|r| r.method == "PATCH" && r.path.contains("/messages/")).count();
+    assert!(patched() >= 8, "every starter message becomes a card");
+    m.clear();
+    d.apply(&discord::blueprint()).unwrap();
+    assert_eq!(patched(), 0, "nothing changed, so nothing is redrawn");
+    // A 1x1 PNG, as the app page sends it.
+    d.set_art("banner:rules", "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ").unwrap();
+    assert_eq!(patched(), 1);
+    assert!(std::fs::read(dir.join("discord/banners/rules.png")).unwrap().starts_with(b"\x89PNG\r\n"));
+    assert!(d.set_art("banner:../x", "data:image/png;base64,iVBORw0K").is_err());
 }
