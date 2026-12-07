@@ -68,6 +68,7 @@ pub mod studio_sync;
 pub mod content_safety;
 pub mod content_safety_ai;
 pub mod icon_quality;
+pub mod placeholder_art;
 pub mod style_lock;
 pub mod quality_gate;
 pub mod study_check;

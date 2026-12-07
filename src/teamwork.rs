@@ -5589,7 +5589,9 @@ fn execute_agent_tool(
         "quality_scorecard" => tool_quality_scorecard(handle, agent_name, args),
         "icon_audit" => {
             let dir = handle.state.lock().unwrap().project_dir.clone();
-            Ok(crate::icon_quality::audit(&crate::icon_quality::load_dir(&dir, args["dir"].as_str().unwrap_or("art/ui/icons"))?))
+            let mut res = crate::icon_quality::audit(&crate::icon_quality::load_dir(&dir, args["dir"].as_str().unwrap_or("art/ui/icons"))?);
+            crate::placeholder_art::annotate(&dir, &mut res);
+            Ok(res)
         }
         "content_safety" if args["text"].is_string() => {
             let hits = crate::content_safety::scan_names(args["text"].as_str().unwrap_or(""));
