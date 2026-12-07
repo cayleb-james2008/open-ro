@@ -35,6 +35,17 @@ pub struct LayoutTopologySpec {
 }
 
 #[derive(Clone, Debug)]
+pub struct LayoutTwistSpec {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub summary: &'static str,
+    pub hud_anchor: &'static str,
+    pub anchor_zones: &'static [&'static str],
+    pub settings_placement: &'static str,
+    pub mobile_safe: bool,
+}
+
+#[derive(Clone, Debug)]
 pub struct SkinTokens {
     pub bg: &'static str,
     pub surface: &'static str,
@@ -485,6 +496,113 @@ pub fn find_layout(layout_id: &str) -> Result<LayoutTopologySpec, String> {
         .into_iter()
         .find(|l| l.id == key)
         .ok_or_else(|| format!("unknown UI Kit layout topology '{layout_id}'"))
+}
+
+/// 5 distinct mandatory layout twists so games built on the True Dark ACX Obsidian Standard
+/// share craft quality without cloning one cookie-cutter HUD layout.
+/// The icon-only Settings gear button may live either in the top-right corner or cleanly
+/// inside the side HUD rail depending on each game's chosen twist.
+pub fn layout_twists() -> Vec<LayoutTwistSpec> {
+    vec![
+        LayoutTwistSpec {
+            id: "floating_2col_left_stage",
+            name: "Floating 2-Column Left Stage",
+            summary: "2-column floating neon-rimmed dark HUD tile dock on the left, compact top currency strip, and open central summon/combat showcase stage.",
+            hud_anchor: "left-2col-rail",
+            anchor_zones: &["left-2col-hud-tiles", "top-currency-strip", "center-showcase-stage", "bottom-primary-cta"],
+            settings_placement: "side_hud_rail",
+            mobile_safe: true,
+        },
+        LayoutTwistSpec {
+            id: "right_rail_dock_corner_hub",
+            name: "Right Rail Dock + Corner Hub",
+            summary: "Vertical action/nav tile rail anchored on the right edge, player identity and currency pills grouped top-left, and clear bottom-center combat/summon trigger.",
+            hud_anchor: "right-rail",
+            anchor_zones: &["top-left-corner-hub", "right-vertical-tile-rail", "bottom-center-cta"],
+            settings_placement: "side_hud_rail",
+            mobile_safe: true,
+        },
+        LayoutTwistSpec {
+            id: "bottom_arc_action_deck",
+            name: "Bottom Arc Action Deck",
+            summary: "Slim centered top crest with currency readout and an arched bottom action deck keeping both left and right world flanks wide open.",
+            hud_anchor: "bottom-center-arc",
+            anchor_zones: &["top-center-slim-crest", "top-right-utility-orbs", "bottom-arc-action-deck"],
+            settings_placement: "top_right_corner",
+            mobile_safe: true,
+        },
+        LayoutTwistSpec {
+            id: "split_corner_clusters",
+            name: "Split Corner Clusters",
+            summary: "Four compact corner clusters (top-left progression, top-right utility/events, bottom-left quick slots, bottom-right primary CTA) leaving >=70% open central viewport.",
+            hud_anchor: "split-corners",
+            anchor_zones: &["top-left-progression", "top-right-utility", "bottom-left-quick-actions", "bottom-right-primary-cta"],
+            settings_placement: "top_right_corner",
+            mobile_safe: true,
+        },
+        LayoutTwistSpec {
+            id: "compact_drawer_wide_world",
+            name: "Compact Drawer + Wide World",
+            summary: "World-first minimal HUD with a collapsible top-left tile drawer toggle, slim top-right currency pill, and context-sensitive bottom action bar for wide 3D exploration.",
+            hud_anchor: "collapsible-left-drawer",
+            anchor_zones: &["top-left-drawer-toggle", "top-right-currency-pill", "bottom-context-cta"],
+            settings_placement: "side_hud_rail",
+            mobile_safe: true,
+        },
+    ]
+}
+
+pub fn find_layout_twist(twist_id: &str) -> Result<LayoutTwistSpec, String> {
+    let key = twist_id.trim().to_ascii_lowercase();
+    layout_twists()
+        .into_iter()
+        .find(|t| t.id == key)
+        .ok_or_else(|| format!("unknown UI Kit layout twist '{twist_id}'"))
+}
+
+/// Canonical True Dark ACX Obsidian Standard preset tokens exposed alongside UI presets.
+pub fn true_dark_obsidian_default_tokens() -> Value {
+    json!({
+        "preset": "true_dark_obsidian",
+        "surfaces": {
+            "bg_base": "#07080C",
+            "surface": "#0C0E14",
+            "surface_alt": "#12151D",
+            "surface_elevated": "#181C26",
+            "window_matte": "#0B0C11",
+            "hud_tile": "#0B0D13",
+            "hairline_stroke": "#2D3240",
+        },
+        "ctas": {
+            "primary_violet": { "bg": "#5B21B6", "fg": "#FFFFFF" },
+            "success_emerald": { "bg": "#157539", "fg": "#FFFFFF" },
+            "danger_crimson": { "bg": "#B91C1C", "fg": "#FFFFFF" },
+            "gold_amber": { "bg": "#AA4C08", "fg": "#FFFFFF" },
+            "neutral_matte": { "bg": "#171A23", "fg": "#F3F6FA" },
+        },
+        "geometry": {
+            "corner_radius_px": 10,
+            "stroke_px": 1.5,
+            "hud_tile_rim_px": 2.5,
+            "depth_px": 0,
+            "glossy_white_bubble_cap": false,
+        },
+        "readability": {
+            "min_text_contrast": 5.25,
+            "min_body_px": 14,
+            "card_icon_px": 56,
+            "scrollable_card_height_px": 150,
+            "scrollable_list_containers": true,
+            "matched_day_night_icons": true,
+            "zero_lazy_icon_reuse": true,
+        },
+        "impact_animation": {
+            "ban_generic_speedlines": true,
+            "sakuga_impact_frame_count_range": [4, 6],
+            "sakuga_impact_frame_ms": 45,
+        },
+        "settings_allowed_placements": ["top_right_corner", "side_hud_rail"],
+    })
 }
 
 pub fn sheet_recipes() -> Vec<UiSheetRecipe> {
@@ -1069,10 +1187,27 @@ pub fn presets_json() -> Value {
             })
         })
         .collect();
+    let twists: Vec<Value> = layout_twists()
+        .into_iter()
+        .map(|t| {
+            json!({
+                "id": t.id,
+                "name": t.name,
+                "summary": t.summary,
+                "hud_anchor": t.hud_anchor,
+                "anchor_zones": t.anchor_zones,
+                "settings_placement": t.settings_placement,
+                "settings_allowed_placements": ["top_right_corner", "side_hud_rail"],
+                "mobile_safe": t.mobile_safe,
+            })
+        })
+        .collect();
     json!({
         "ok": true,
         "craft_rules": rules,
         "layouts": layouts,
+        "layout_twists": twists,
+        "true_dark_default_tokens": true_dark_obsidian_default_tokens(),
         "skins": skins,
         "sheets": sheets,
         "external_adapters": [
@@ -1086,7 +1221,7 @@ pub fn presets_json() -> Value {
 }
 
 pub fn prompt_guidance() -> &'static str {
-    "UI Craft (10 Rules + Law 11, zero copying): ui_kit_presets/ui_kit_generate -> transparent 512px Blender/AI icons & 9-slice chrome + AssetIds.slices (chrome_sheet, panels_sheet, icons_sheet, cartoon_icons_sheet, card_borders_sheet -> card-borders/*), BlurEffect modal depth, >=5.25:1 Dark/Light glass, >=44px CTA + clean paired fonts, Master-Detail + 844x390 safe; render full-bleed edge-to-edge ImageLabel portraits (UDim2.fromScale(1, 1), Enum.ScaleType.Crop) overlaid with sleek card-borders/* + clean perimeter icon docks + square rarity-framed bottom hotbar, using default skin 'obsidian' (\"Obsidian Glass\") or 'daylight'|'crimson'|'steel'|'minimal', native 1.5px UIGradient hairline rims, studio-lit PBR icons (provider:\"blender_studio_3d\" or mode:\"per_icon\"), frameless glowing currency pills, and sculpted PBR worlds (NEVER lime-green wireframe borders or procedural placeholder icons). Anime Card & 24 FPS Stop-Motion Default (Law 11 / anime-art-forge + scripts/anime_art_forge.py): transfer brushwork/lighting directly from verified human refs with varied camera angles, 2-arm canonical weapon checks, 1-poster store thumbnails, 3x(2x2) chained 12f@24FPS Stand Attacks in StandAttackPlayerKit (FX: FULL|FAST|OFF auto-FAST AFK bypass), Dual SkillTreeKit, SanctumBackdropKit 90% glass, NEVER --keep-tab. Image-Gen-First & Reference Variants: pass reference_paths (world/ + ui/) when available; generate real UI icons via ui_kit_generate {\"skin\":\"obsidian\",\"provider\":\"blender_studio_3d\"} or {\"skin\":\"obsidian\",\"provider\":\"chatgpt-browser-cli\",\"mode\":\"per_icon\",\"procedural_fallback\":false}; bind >=70% to sliced/studio PNGs with BackgroundTransparency = 1 on slice-backed parents; verify via studio_verify_ui_craft."
+    "UI Craft (10 Rules + Law 11 + True Dark ACX Obsidian default, zero copying): default preset uses matte obsidian surfaces (#07080C/#0C0E14/#12151D/#181C26), 1.5px #2D3240 hairline stroke, 10px radius, lipPx=0 (zero glossy white bubble cap), saturated emerald (#157539)/royal-violet (#5B21B6)/crimson (#B91C1C) CTAs (>=5.25:1 contrast), zoomed readability (14px+ body, 56px icons, 150px scrollable cards), matched Day+Night style-locked icons (zero lazy icon reuse), mandatory per-game layout twist (floating_2col_left_stage|right_rail_dock_corner_hub|bottom_arc_action_deck|split_corner_clusters|compact_drawer_wide_world; Settings gear lives either top-right corner or inside the side HUD rail), and 4-6 frame Sakuga Impact Frames (~45ms/frame, ZERO sloppy generic spinning speedlines). ui_kit_presets/ui_kit_generate -> transparent 512px Blender/AI icons & 9-slice chrome + AssetIds.slices (chrome_sheet, panels_sheet, icons_sheet, cartoon_icons_sheet, card_borders_sheet -> card-borders/*), BlurEffect modal depth, >=5.25:1 Dark/Light glass, >=44px CTA + clean paired fonts, Master-Detail + 844x390 safe; render full-bleed edge-to-edge ImageLabel portraits (UDim2.fromScale(1, 1), Enum.ScaleType.Crop) overlaid with sleek card-borders/* + clean perimeter icon docks + square rarity-framed bottom hotbar, using default skin 'obsidian' (\"Obsidian Glass\") or 'daylight'|'crimson'|'steel'|'minimal', native 1.5px UIGradient hairline rims, studio-lit PBR icons (provider:\"blender_studio_3d\" or mode:\"per_icon\"), frameless glowing currency pills, and sculpted PBR worlds (NEVER lime-green wireframe borders or procedural placeholder icons). Anime Card & 24 FPS Stop-Motion Default (Law 11 / anime-art-forge + scripts/anime_art_forge.py): transfer brushwork/lighting directly from verified human refs with varied camera angles, 2-arm canonical weapon checks, 1-poster store thumbnails, 3x(2x2) chained 12f@24FPS Stand Attacks in StandAttackPlayerKit (FX: FULL|FAST|OFF auto-FAST AFK bypass), Dual SkillTreeKit (12 constellation topologies + headshot avatars), CinematicCutInKit (TitleContent wrapper + face clearance + Sakuga impact frames), SanctumBackdropKit 90% glass, NEVER --keep-tab. Image-Gen-First & Reference Variants: pass reference_paths (world/ + ui/) when available; generate real UI icons via ui_kit_generate {\"skin\":\"obsidian\",\"provider\":\"blender_studio_3d\"} or {\"skin\":\"obsidian\",\"provider\":\"chatgpt-browser-cli\",\"mode\":\"per_icon\",\"procedural_fallback\":false}; bind >=70% to sliced/studio PNGs with BackgroundTransparency = 1 on slice-backed parents; verify via studio_verify_ui_craft."
 }
 
 fn collect_explicit_ui_refs(body: &Value) -> Vec<String> {
@@ -2573,5 +2708,122 @@ mod tests {
         }
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn true_dark_acx_tokens_and_layout_twists_meet_wcag_and_preset_contract() {
+        let tokens = true_dark_obsidian_default_tokens();
+        let surfaces = tokens["surfaces"].as_object().unwrap();
+        for key in ["bg_base", "surface", "surface_alt", "surface_elevated", "window_matte", "hud_tile"] {
+            let bg = surfaces[key].as_str().unwrap();
+            assert!(
+                wcag_contrast_ratio("#FFFFFF", bg) >= 5.25,
+                "{key} ({bg}) white contrast < 5.25"
+            );
+            assert!(
+                wcag_contrast_ratio("#8892A6", bg) >= 5.25,
+                "{key} ({bg}) muted contrast < 5.25"
+            );
+        }
+        let ctas = tokens["ctas"].as_object().unwrap();
+        for (name, pair) in ctas {
+            let bg = pair["bg"].as_str().unwrap();
+            let fg = pair["fg"].as_str().unwrap();
+            let ratio = wcag_contrast_ratio(fg, bg);
+            assert!(ratio >= 5.25, "CTA {name} ({fg} on {bg}) contrast {ratio:.2} < 5.25");
+        }
+        assert_eq!(tokens["geometry"]["corner_radius_px"], json!(10));
+        assert_eq!(tokens["geometry"]["depth_px"], json!(0));
+        assert_eq!(tokens["geometry"]["stroke_px"], json!(1.5));
+        assert_eq!(tokens["readability"]["min_body_px"], json!(14));
+        assert_eq!(tokens["readability"]["card_icon_px"], json!(56));
+        assert_eq!(tokens["impact_animation"]["ban_generic_speedlines"], json!(true));
+
+        let twists = layout_twists();
+        assert_eq!(twists.len(), 5);
+        for expected in crate::taste_packs::LAYOUT_TWIST_IDS {
+            let t = find_layout_twist(expected).unwrap_or_else(|e| panic!("missing {expected}: {e}"));
+            assert!(t.mobile_safe);
+            assert!(
+                t.settings_placement == "top_right_corner" || t.settings_placement == "side_hud_rail",
+                "invalid settings_placement {}",
+                t.settings_placement
+            );
+        }
+        let presets = presets_json();
+        assert_eq!(presets["layout_twists"].as_array().unwrap().len(), 5);
+    }
+
+    #[test]
+    fn shipped_acx_luau_templates_pass_static_analysis_and_expose_required_apis() {
+        let anime_ui = include_str!("templates/AnimeUiKit.luau");
+        let skill_tree = include_str!("templates/SkillTreeKit.luau");
+        let cutin = include_str!("templates/CinematicCutInKit.luau");
+
+        for (name, src) in [
+            ("ReplicatedStorage.Shared.AnimeUiKit", anime_ui),
+            ("ReplicatedStorage.Shared.SkillTreeKit", skill_tree),
+            ("ReplicatedStorage.Shared.CinematicCutInKit", cutin),
+        ] {
+            assert!(src.starts_with("--!strict"), "{name} must be --!strict");
+            let rep = crate::luau_check::analyze_script(name, src);
+            assert_eq!(rep.error_count(), 0, "{name} errors: {:?}", rep.errors());
+            assert_eq!(rep.warning_count(), 0, "{name} warnings: {:?}", rep.warnings());
+            assert!(!src.contains("fx_speedlines"), "{name} must not use generic fx_speedlines");
+            assert!(!src.contains("CinematicSpeedlines"), "{name} must not use CinematicSpeedlines");
+        }
+
+        // AnimeUiKit True Dark ACX APIs & removal of AttachCornerFiligree
+        assert!(!anime_ui.contains("AttachCornerFiligree"), "AttachCornerFiligree must be removed");
+        for api in [
+            "CreateHudTile",
+            "CreateActionButton",
+            "CreateAcxWindow",
+            "CreateScrollableCardList",
+            "ResolveThemedIcon",
+            "CreateSummonGateSequence",
+            "PlaySakugaImpactFrames",
+            "glassTransparency = 0.10",
+        ] {
+            assert!(anime_ui.contains(api), "AnimeUiKit missing {api}");
+        }
+
+        // SkillTreeKit multi-topology constellation engine (>= 10 topologies + beams + icons + headshots)
+        for marker in [
+            "ConstellationTemplates",
+            "DagTopologies",
+            "computeCharacterCoords",
+            "buildCharacterGraph",
+            "buildEdgeConnector",
+            "buildHeadshotAvatar",
+            "renderConstellation",
+            "hex_void",
+            "shrine_fan",
+            "monarch_spire",
+            "sun_spiral",
+            "ultra_pillar",
+            "cross_blade",
+            "lightning_zig",
+            "eclipse_scythe",
+            "seraph_wings",
+            "bastion_crest",
+            "crescent_moon",
+            "domain_star",
+        ] {
+            assert!(skill_tree.contains(marker), "SkillTreeKit missing {marker}");
+        }
+
+        // CinematicCutInKit TitleContent wrapper + face clearance + Sakuga impact frames + markers
+        for marker in [
+            "24 FPS",
+            "12-frame",
+            "transient CanvasGroup",
+            "CinematicTitleBanner",
+            "TitleContent",
+            "buildTitleBanner",
+            "SakugaImpactFrame",
+        ] {
+            assert!(cutin.contains(marker), "CinematicCutInKit missing {marker}");
+        }
     }
 }
