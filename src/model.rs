@@ -991,6 +991,21 @@ impl ModelClient {
     }
 
     pub fn chat(&self, messages: &[Value]) -> Result<String, String> {
+        crate::usage::check()?;
+        let sent: usize = messages
+            .iter()
+            .map(|m| match m.get("content") {
+                Some(Value::String(s)) => s.len(),
+                Some(Value::Array(parts)) => parts.iter().filter_map(|p| p.get("text").and_then(|t| t.as_str())).map(str::len).sum(),
+                _ => 0,
+            })
+            .sum();
+        let reply = self.chat_inner(messages);
+        crate::usage::record(sent, reply.as_ref().map_or(0, |r| r.len()));
+        reply
+    }
+
+    fn chat_inner(&self, messages: &[Value]) -> Result<String, String> {
         let live = LIVE.with(|l| l.borrow().clone());
         if self.is_antigravity() {
             return self.chat_agy(messages);

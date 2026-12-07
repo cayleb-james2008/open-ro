@@ -290,6 +290,7 @@ impl Shared {
             (vec![chat], active)
         });
         let ideas = load_ideas(&data_dir, &mut recovered);
+        crate::usage::init(&data_dir);
         let mut cfg = RuntimeConfig::load(&data_dir);
         migrate_config_secrets(&data_dir, &mut cfg);
         crate::camoufox_browser::set_tripo_canvas_url(cfg.tripo_canvas_url.clone());
@@ -4137,6 +4138,16 @@ fn handle(
                 Ok(snap) => respond_json(&mut stream, "200 OK", &snap),
                 Err(e) => respond_err(&mut stream, "400 Bad Request", &e),
             }
+        }
+        ("GET", "/api/usage") => respond_json(&mut stream, "200 OK", &crate::usage::snapshot()),
+        ("POST", "/api/usage") => {
+            if !host_allowed(&req.host, &[]) {
+                respond_err(&mut stream, "403 Forbidden", "changing the limit is only allowed from this machine (loopback)");
+                break 'req_done;
+            }
+            let body: Value = serde_json::from_slice(&req.body).unwrap_or(json!({}));
+            crate::usage::set_limit(body.get("daily_limit").and_then(|v| v.as_u64()).unwrap_or(0));
+            respond_json(&mut stream, "200 OK", &crate::usage::snapshot());
         }
         ("GET", "/api/update") => respond_json(&mut stream, "200 OK", &shared.updater.snapshot()),
         ("POST", "/api/update/check") => respond_json(&mut stream, "200 OK", &shared.updater.check_now()),

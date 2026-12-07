@@ -18,6 +18,7 @@ import { open as dialogSpring } from "@/motion";
 import { StudioContextAndRecoveryPanel } from "./AdaptersPanel";
 import { post, read, type AntigravityIssue, type AntigravityModel, type ConfigSnap, type WorkspaceMode } from "./data";
 import { OpenCloudSettings } from "./ship/OpenCloudSettings";
+import { UsageSection } from "./UsageSection";
 
 const SETTINGS_CATS = [
   { id: "general", label: "General", icon: SlidersHorizontal },
@@ -1215,6 +1216,8 @@ export function SettingsDialog({
                   </div>
                 </section>
               )}
+
+              {cat === "general" && <UsageSection />}
 
               {cat === "general" && (onOpenSnapshots || onOpenPluginSetup || onOpenWizard || canCheckUpdate) && (
                 <section aria-label="Workspace tools" className="flex flex-col gap-2.5 rounded-card border border-hairline bg-board/50 p-3.5">
