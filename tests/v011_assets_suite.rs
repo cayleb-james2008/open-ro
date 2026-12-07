@@ -102,6 +102,19 @@ fn http_req(
     (status, head, body_bytes)
 }
 
+/// Record a clean content review for every image under `project`, as the vision critic would.
+fn approve_images(data_dir: &Path, project: &Path) {
+    for e in std::fs::read_dir(project).into_iter().flatten().flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            approve_images(data_dir, &p);
+        } else if p.extension().is_some_and(|x| x == "png" || x == "jpg") {
+            let bytes = std::fs::read(&p).unwrap();
+            openro_rs::content_safety::review(data_dir, &bytes, "clean", &[], "test fixture").unwrap();
+        }
+    }
+}
+
 fn http_json(port: u16, method: &str, path: &str, body: &Value) -> (u16, Value) {
     let raw = if method == "GET" {
         Vec::new()
@@ -547,6 +560,7 @@ sys.exit(0)
         ("OPENRO_SHARED_BROWSER_PY", ""),
     ]);
 
+    approve_images(&data_dir, &project_dir);
     let port = start_server(&data_dir);
 
     // ---- 1. Secrets migration, permissions & masking ----

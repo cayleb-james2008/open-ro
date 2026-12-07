@@ -111,6 +111,19 @@ fn http_req(
     (status, head, body_bytes)
 }
 
+/// Record a clean content review for every image under `project`, as the vision critic would.
+fn approve_images(data_dir: &Path, project: &Path) {
+    for e in std::fs::read_dir(project).into_iter().flatten().flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            approve_images(data_dir, &p);
+        } else if p.extension().is_some_and(|x| x == "png" || x == "jpg") {
+            let bytes = std::fs::read(&p).unwrap();
+            openro_rs::content_safety::review(data_dir, &bytes, "clean", &[], "test fixture").unwrap();
+        }
+    }
+}
+
 fn http_json(port: u16, method: &str, path: &str, body: &Value) -> (u16, Value) {
     let raw = if method == "GET" {
         Vec::new()
@@ -268,6 +281,7 @@ if args.action == "configure":
         ("OPENRO_SECRETS_DIR", secrets_dir.to_str().unwrap()),
         ("OPENRO_CREATOR_HUB_CMD", mock_cmd.to_str().unwrap()),
     ]);
+    approve_images(&data_dir, &project_dir);
     let port = start_server(&data_dir);
 
     // 1. Foreign Host -> 403
@@ -690,6 +704,7 @@ with open(fbx_out, "wb") as f:
         ("OPENRO_FFMPEG_BIN", mock_ffmpeg.to_str().unwrap()),
         ("OPENRO_BLENDER_BIN", mock_blender.to_str().unwrap()),
     ]);
+    approve_images(&data_dir, &project_dir);
     let port = start_server(&data_dir);
 
     let (st_k, _) = http_json(port, "POST", "/api/opencloud/key", &json!({ "api_key": "valid_pipeline_key_1234" }));
@@ -898,6 +913,7 @@ fn opencloud_moderation_circuit_breaker_and_weapon_sheet_gap_72_73() {
     store.set(openro_rs::secrets::OPENCLOUD_KEY, "test-opencloud-key-0123456789").unwrap();
     store.set("opencloud_creator", "user:1170918805").unwrap();
 
+    approve_images(&data_dir, &project_dir);
     let port = start_server(&data_dir);
     let (st, res) = http_json(
         port,
@@ -1015,6 +1031,7 @@ print(json.dumps({{"ok": True, "out": out, "width": 1, "height": 1, "model_ui": 
         ("OPENRO_CHATGPT_IMAGEGEN_BIN", mock_chatgpt.to_str().unwrap()),
         ("OPENRO_SHARED_BROWSER_PY", ""),
     ]);
+    approve_images(&data_dir, &project_dir);
     let port = start_server(&data_dir);
 
     // 1. Direct POST /api/art/references/search with kind: "weapon" ranks isolated wiki prop render #1 over cluttered battle scene & watermark

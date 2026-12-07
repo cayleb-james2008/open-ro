@@ -873,6 +873,9 @@ fn creative_upload_uses_the_assets_api_then_registers_it() {
     r.store().set("opencloud_creator", "user:42").unwrap();
     let png = r.dir.join("thumb.png");
     std::fs::write(&png, openro_rs::png_io::encode_rgba(64, 64, &[[200u8, 40, 40, 255]; 4096])).unwrap();
+    let blocked = m.upload_creative(&png, "123").unwrap_err();
+    assert!(format!("{blocked:?}").contains("has not been checked"), "{blocked:?}");
+    openro_rs::content_safety::review(&r.dir, &std::fs::read(&png).unwrap(), "clean", &[], "plain red square").unwrap();
     let up = m.upload_creative(&png, "123").unwrap();
     assert_eq!(up["asset_id"], "555");
     let reg = r.hits().into_iter().find(|h| h.path == "/ads-management/v1/creatives").unwrap();

@@ -985,6 +985,10 @@ impl Client {
         let stem = rel.rsplit('/').next().unwrap_or(rel);
         let stem = stem.rsplit_once('.').map(|(s, _)| s).unwrap_or(stem);
         let name: String = stem.chars().take(50).collect();
+        if matches!(kind, "Image" | "Decal") {
+            crate::content_safety::require_clean(data_dir, rel, bytes)?;
+        }
+        crate::content_safety::require_titles(&format!("the asset name for {rel}"), &name)?;
         let prepared = prepare_upload_payload(data_dir, rel, abs, kind, bytes)?;
         let mut used = kind.to_string();
         let (mut status, mut resp) =
@@ -3000,6 +3004,10 @@ fn products_sync(ctx: &Ctx, root: &Path, body: &Value) -> R<Value> {
             price: p.get("priceRobux").and_then(Value::as_i64).unwrap_or(0),
             for_sale: p.get("forSale").and_then(Value::as_bool).unwrap_or(default_for_sale),
         };
+        if let Err(e) = crate::content_safety::require_titles(&format!("the {kind} name or description"), &format!("{} {}", want.name, want.description)) {
+            results.push(res("failed", current_id.as_deref(), Some(e.msg)));
+            continue;
+        }
         if want.name.is_empty() || want.price < 1 {
             results.push(res("failed", current_id.as_deref(), Some("needs a name and a priceRobux of at least 1".into())));
             continue;
@@ -3076,6 +3084,10 @@ fn products_sync(ctx: &Ctx, root: &Path, body: &Value) -> R<Value> {
                 if let Some(icon) = p.get("icon").and_then(Value::as_str) {
                     if let Some(abs) = safe_rel(root, icon).ok().filter(|a| a.is_file()) {
                         if let Ok(bytes) = std::fs::read(&abs) {
+                            if let Err(e) = crate::content_safety::require_clean(ctx.data_dir, icon, &bytes) {
+                                results.push(res("failed", None, Some(e.msg)));
+                                continue;
+                            }
                             mp.file("imageFile", icon.rsplit('/').next().unwrap_or("icon.png"), mime_for(icon), &bytes);
                         }
                     }

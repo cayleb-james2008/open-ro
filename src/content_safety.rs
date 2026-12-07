@@ -1,0 +1,414 @@
+//! All-ages content-safety gate for generated and imported art.
+//!
+//! Roblox removes images with blood or gore ("Violent Content and Gore") and bans tobacco,
+//! vaping, alcohol, drugs and their paraphernalia in anything uploaded. Three layers:
+//! 1. `guard_prompt` scrubs risky words from every image prompt and appends hard negatives.
+//! 2. `review` records a vision critic's verdict per image (keyed by sha256, so any edit
+//!    needs a fresh review); `scan_pixels` is only a cheap tripwire for large blood-red areas.
+//! 3. `require_clean` is the pre-upload block: no recorded clean verdict, no upload.
+//!
+//! Sources: Roblox Community Standards (Violent Content and Gore; Illegal and Regulated
+//! Goods and Activities) and the Creator Hub experience guidelines.
+
+use crate::opencloud::{now_iso, Oc};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::path::Path;
+
+pub const NEGATIVE_CLAUSE: &str = "All-ages Roblox-safe art. Absolutely no blood, gore, wounds, injuries, \
+severed body parts or corpses. Grit, dirt, grime, scuffs and a rough battle-worn look are fine. No alcohol or drinks that look like alcohol, \
+no smoking, cigarettes, vaping, pills, syringes, drugs or drug paraphernalia. Show impact and danger with \
+sparks, energy, aura and particles instead.";
+
+pub const CATEGORIES: &[&str] = &["blood", "gore", "violence", "substance", "other"];
+
+/// Fraction of blood-red pixels above which a clean verdict must explain the red.
+const RED_NOTE_AT: f32 = 0.003;
+
+/// Words that never belong in an image prompt, with a safe replacement ("" drops the word).
+const BANNED: &[(&str, &str)] = &[
+    ("blood", "dust"), ("bloody", "dusty"), ("bloodied", "dusty"), ("bloodstained", "scuffed"),
+    ("bloodshed", "battle"), ("bleeding", "glowing"), ("gore", ""),
+    ("gory", "intense"), ("gruesome", "intense"), ("splatter", "sparks"), ("splattered", "sparkling"),
+    ("gash", "scratch"), ("wound", "scratch"), ("wounds", "scratches"), ("wounded", "battle-worn"),
+    ("entrails", ""), ("guts", ""), ("viscera", ""), ("corpse", "fallen foe"), ("corpses", "fallen foes"),
+    ("severed", ""), ("decapitated", "defeated"), ("decapitation", "defeat"), ("dismembered", "defeated"),
+    ("mutilated", "defeated"), ("slaughter", "battle"), ("carnage", "battle"),
+    ("alcohol", "juice"), ("beer", "juice"), ("wine", "juice"), ("whiskey", "juice"), ("vodka", "juice"),
+    ("liquor", "juice"), ("booze", "juice"), ("drunk", "dizzy"), ("cigarette", "wand"),
+    ("cigarettes", "wands"), ("cigar", "wand"), ("smoking", "glowing"), ("tobacco", ""), ("vape", ""),
+    ("vaping", ""), ("cocaine", ""), ("heroin", ""), ("meth", ""), ("weed", ""), ("marijuana", ""),
+    ("cannabis", ""), ("drugs", "elixirs"), ("drug", "elixir"), ("pills", "gems"), ("syringe", "wand"),
+    ("overdose", ""),
+];
+
+fn words(s: &str) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut start = None;
+    for (i, c) in s.char_indices() {
+        if c.is_alphanumeric() {
+            start.get_or_insert(i);
+        } else if let Some(st) = start.take() {
+            out.push((st, i));
+        }
+    }
+    if let Some(st) = start {
+        out.push((st, s.len()));
+    }
+    out
+}
+
+const NEGATIONS: &[&str] = &["no", "not", "zero", "without", "never", "free", "avoid", "remove", "removed", "non", "nothing"];
+
+/// Banned words that are asked for (not negated like "no blood"): `(start, end, replacement)`.
+fn risky(prompt: &str) -> Vec<(usize, usize, &'static str)> {
+    let ws = words(prompt);
+    let lower: Vec<String> = ws.iter().map(|&(a, b)| prompt[a..b].to_lowercase()).collect();
+    let find = |w: &str| BANNED.iter().find(|(k, _)| *k == w).map(|(_, r)| *r);
+    let mut out = Vec::new();
+    for (i, w) in lower.iter().enumerate() {
+        let Some(rep) = find(w) else { continue };
+        // negated when a cue sits within the previous two words, skipping list glue and other banned words
+        let (mut seen, mut j, mut negated) = (0, i, false);
+        while j > 0 && seen < 2 {
+            j -= 1;
+            let p = lower[j].as_str();
+            if NEGATIONS.contains(&p) {
+                negated = true;
+                break;
+            }
+            if p != "or" && p != "and" && find(p).is_none() {
+                seen += 1;
+            }
+        }
+        if !negated {
+            out.push((ws[i].0, ws[i].1, rep));
+        }
+    }
+    out
+}
+
+/// Banned words a prompt asks for (lowercase, deduplicated).
+pub fn scan_text(prompt: &str) -> Vec<String> {
+    let mut hits: Vec<String> = Vec::new();
+    for (a, b, _) in risky(prompt) {
+        let w = prompt[a..b].to_lowercase();
+        if !hits.contains(&w) {
+            hits.push(w);
+        }
+    }
+    hits
+}
+
+/// Make a prompt safe: replace banned words that are asked for and append the negative
+/// constraints on the same line (image drivers take one-line prompts). Fix-up edit prompts
+/// (they start with `FIX_PREFIX`) must name what to remove, so they keep their words.
+pub fn guard_prompt(prompt: &str) -> String {
+    let body = prompt.replace(NEGATIVE_CLAUSE, "");
+    let body = body.trim_end();
+    if body.starts_with(FIX_PREFIX) {
+        return format!("{body} {NEGATIVE_CLAUSE}");
+    }
+    let mut out = String::with_capacity(body.len() + NEGATIVE_CLAUSE.len() + 2);
+    let mut last = 0;
+    for (a, b, rep) in risky(body) {
+        out.push_str(&body[last..a]);
+        out.push_str(rep);
+        last = b;
+    }
+    out.push_str(&body[last..]);
+    format!("{} {NEGATIVE_CLAUSE}", out.trim_end())
+}
+
+/// Real anime characters and franchise places that must not appear in public text (asset
+/// names, descriptions, Game Pass and product names, in-game text), each with a title to use.
+const REAL_NAMES: &[(&str, &str)] = &[
+    ("naruto", "Orange Shinobi"), ("uzumaki", "Orange Shinobi"), ("sasuke", "Avenger Heir"), ("kakashi", "Masked Copy Ninja"),
+    ("itachi", "Crow Prodigy"), ("hinata", "Gentle Fist Heiress"), ("sakura", "Blossom Medic"), ("madara", "Ghost of the Clan"),
+    ("obito", "Masked Wanderer"), ("minato", "Yellow Flash"), ("jiraiya", "Toad Sage"), ("tsunade", "Slug Princess"),
+    ("gaara", "Sand Guardian"), ("goku", "Saiyan Hero"), ("vegeta", "Saiyan Prince"), ("gohan", "Half-Saiyan Scholar"),
+    ("piccolo", "Green Warrior"), ("frieza", "Tyrant Emperor"), ("luffy", "Rubber Captain"), ("zoro", "Three-Sword Hunter"),
+    ("sanji", "Flame-Kick Chef"), ("shanks", "Red-Hair Emperor"), ("gojo", "Limitless Sorcerer"), ("satoru", "Limitless Sorcerer"),
+    ("sukuna", "King of Curses"), ("itadori", "Cursed Vessel"), ("yuji", "Cursed Vessel"), ("megumi", "Shadow Summoner"),
+    ("toji", "Heavenly Assassin"), ("tanjiro", "Sun Breather"), ("nezuko", "Bamboo Demon Girl"), ("zenitsu", "Thunder Sleeper"),
+    ("inosuke", "Boar Slayer"), ("rengoku", "Flame Pillar"), ("muzan", "Pale Demon King"), ("eren", "Titan Rebel"),
+    ("mikasa", "Scarf Guardian"), ("ichigo", "Substitute Reaper"), ("rukia", "Ice Blade Reaper"), ("aizen", "Betrayer Captain"),
+    ("deku", "Green Hero"), ("bakugo", "Explosive Rival"), ("todoroki", "Fire-Ice Hero"), ("saitama", "One-Punch Hero"),
+    ("lelouch", "Exiled Prince"), ("killua", "Lightning Assassin"), ("hisoka", "Jester Magician"), ("jotaro", "Star Brawler"),
+    ("giorno", "Golden Gangster"), ("denji", "Chainsaw Devil Hunter"), ("makima", "Control Devil"),
+    ("light yagami", "Notebook Genius"), ("edward elric", "Alchemist Prodigy"), ("all might", "Symbol of Peace"),
+    ("konoha", "Hidden Leaf Village"), ("hidden leaf", "Hidden Grove Village"), ("akatsuki", "Crimson Cloud Order"),
+    ("soul society", "Spirit Realm"), ("hueco mundo", "Hollow Wastes"), ("namek", "Green Planet"),
+    ("capsule corp", "Capsule Labs"), ("marineford", "War Harbor"), ("wano", "Blade Country"), ("grand line", "Great Sea Route"),
+    ("jujutsu high", "Sorcery Academy"), ("wall maria", "Outer Wall"), ("shiganshina", "Wall Town"),
+    ("karakura", "Spirit Town"), ("sunagakure", "Sand Village"), ("orario", "Dungeon City"),
+];
+
+/// Real character or place names in public text: `(name found, title to use instead)`.
+pub fn scan_names(text: &str) -> Vec<(String, &'static str)> {
+    let toks: Vec<String> = words(text).iter().map(|&(a, b)| text[a..b].to_lowercase()).collect();
+    let mut hits: Vec<(String, &'static str)> = Vec::new();
+    for (name, title) in REAL_NAMES {
+        let parts: Vec<&str> = name.split(' ').collect();
+        if toks.windows(parts.len()).any(|w| w.iter().zip(&parts).all(|(a, b)| a == b)) {
+            hits.push((name.to_string(), title));
+        }
+    }
+    hits
+}
+
+/// The public-text block: asset names, descriptions, Game Pass and product names, in-game text.
+pub fn require_titles(label: &str, text: &str) -> Result<(), Oc> {
+    let hits = scan_names(text);
+    if hits.is_empty() {
+        return Ok(());
+    }
+    let list: Vec<String> = hits.iter().map(|(n, t)| format!("\"{n}\" (use a title like \"{t}\")")).collect();
+    Err(Oc {
+        status: 422,
+        msg: format!("Blocked: {label} uses real character or place names: {}. Public text uses titles, never the original names. Not uploaded.", list.join(", ")),
+    })
+}
+
+const FIX_PREFIX: &str = "Edit this exact image.";
+
+/// The minimal-edit instruction for an image that was flagged: remove only the offending
+/// part, keep everything else, fill the gap with particles, sparks or an aura.
+pub fn fix_prompt(categories: &[String]) -> String {
+    let what = if categories.is_empty() { "blood, gore or substance".to_string() } else { categories.join(", ") };
+    format!(
+        "{FIX_PREFIX} Remove only the {what} (blood, wounds, gore, alcohol, smoking, pills or drugs). \
+Keep the character, pose, composition, colours, detail level and art style exactly the same, including any grit, \
+grime, dirt and rough battle-worn look; do not soften, simplify, clean up or cartoonify anything. Where it was, add glowing particles and sparks, and make the character's aura \
+and energy effects bigger and more intense so the image looks even cooler than before."
+    )
+}
+
+pub fn sha256_file(bytes: &[u8]) -> String {
+    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Cheap tripwire: share of saturated dark-red pixels (blood tones) in a PNG. `None` if not a PNG.
+pub fn scan_pixels(bytes: &[u8]) -> Option<f32> {
+    let (_, _, _, px) = crate::image_ops::decode_png_rgba_pure(bytes).ok()?;
+    let (mut red, mut seen) = (0usize, 0usize);
+    for [r, g, b, a] in px {
+        if a < 128 {
+            continue;
+        }
+        seen += 1;
+        let (r, g, b) = (r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0);
+        let max = r.max(g).max(b);
+        let min = r.min(g).min(b);
+        if max != r || max < 0.2 || max > 0.8 || (max - min) / max < 0.6 {
+            continue;
+        }
+        let hue = if max == min { 0.0 } else { (g - b) / (max - min) };
+        // red-dominant, hue within roughly +-20 degrees of pure red
+        if hue.abs() <= 0.35 {
+            red += 1;
+        }
+    }
+    (seen > 0).then(|| red as f32 / seen as f32)
+}
+
+fn store_path(data_dir: &Path) -> std::path::PathBuf {
+    data_dir.join("content-safety.json")
+}
+
+fn load(data_dir: &Path) -> Value {
+    std::fs::read(store_path(data_dir))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_else(|| json!({}))
+}
+
+fn bad<T>(msg: impl Into<String>) -> Result<T, Oc> {
+    Err(Oc { status: 400, msg: msg.into() })
+}
+
+/// Status of an image's review: what is recorded and what the tripwire says.
+pub fn status(data_dir: &Path, bytes: &[u8]) -> Value {
+    let hash = sha256_file(bytes);
+    let red = scan_pixels(bytes);
+    json!({
+        "sha256": hash,
+        "blood_red_share": red,
+        "needs_explanation": red.is_some_and(|r| r >= RED_NOTE_AT),
+        "review": load(data_dir).get(&hash).cloned().unwrap_or(Value::Null),
+    })
+}
+
+/// Record a vision critic's verdict for an image. `clean` must come from actually looking at it.
+pub fn review(data_dir: &Path, bytes: &[u8], verdict: &str, categories: &[String], notes: &str) -> Result<Value, Oc> {
+    let hash = sha256_file(bytes);
+    if !matches!(verdict, "clean" | "flagged") {
+        return bad("verdict must be \"clean\" or \"flagged\".");
+    }
+    if verdict == "flagged" && categories.is_empty() {
+        return bad(format!("a flagged verdict needs categories from: {}.", CATEGORIES.join(", ")));
+    }
+    if let Some(c) = categories.iter().find(|c| !CATEGORIES.contains(&c.as_str())) {
+        return bad(format!("unknown category '{c}'; use: {}.", CATEGORIES.join(", ")));
+    }
+    let red = scan_pixels(bytes);
+    if verdict == "clean" && red.is_some_and(|r| r >= RED_NOTE_AT) && notes.trim().len() < 12 {
+        return bad(format!(
+            "{:.1}% of this image is blood-toned red; a clean verdict must say in notes what that red is (fire, cloth, glow...).",
+            red.unwrap_or(0.0) * 100.0
+        ));
+    }
+    let mut db = load(data_dir);
+    db[&hash] = json!({ "verdict": verdict, "categories": categories, "notes": notes.trim(), "at": now_iso() });
+    std::fs::write(store_path(data_dir), serde_json::to_vec_pretty(&db).unwrap_or_default())
+        .map_err(|e| Oc { status: 500, msg: format!("cannot save the content review: {e}") })?;
+    let mut out = json!({ "sha256": hash, "verdict": verdict });
+    if verdict == "flagged" {
+        out["fix"] = json!(fix_prompt(categories));
+        out["next"] = json!("Edit the ORIGINAL with `fix`, save the result, inspect it, then review the new file.");
+    }
+    Ok(out)
+}
+
+/// The pre-upload block. Every image that goes to Roblox must have a recorded clean verdict.
+pub fn require_clean(data_dir: &Path, rel: &str, bytes: &[u8]) -> Result<(), Oc> {
+    let hash = sha256_file(bytes);
+    let db = load(data_dir);
+    let rec = db.get(&hash);
+    match rec.and_then(|r| r.get("verdict")).and_then(Value::as_str) {
+        Some("clean") => Ok(()),
+        Some(_) => {
+            let cats: Vec<String> = rec
+                .and_then(|r| r["categories"].as_array())
+                .map(|a| a.iter().filter_map(|c| c.as_str().map(String::from)).collect())
+                .unwrap_or_default();
+            Err(Oc {
+                status: 422,
+                msg: format!(
+                    "Blocked: {rel} was flagged for {} and Roblox removes blood, gore and substances. Not uploaded. \
+Fix: {}",
+                    cats.join(", "),
+                    fix_prompt(&cats)
+                ),
+            })
+        }
+        None => Err(Oc {
+            status: 422,
+            msg: format!(
+                "Blocked: {rel} has not been checked for blood, gore or substances. Not uploaded. Look at it with \
+project_inspect_image, then record the result with content_safety {{path, verdict:\"clean\"|\"flagged\", categories, notes}}."
+            ),
+        }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmp(tag: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("openro-cs-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn gory_requests_are_scrubbed_and_constrained() {
+        let asks = [
+            "axe warrior covered in blood with blood splatter and a gory wound",
+            "decapitated knight, severed head, entrails, corpse on the ground",
+            "hero drinking beer and smoking a cigarette, vape cloud, pills and a syringe",
+            "Bloody-stained axe, BLOOD everywhere, cocaine and weed",
+        ];
+        for a in asks {
+            assert!(!scan_text(a).is_empty(), "should flag: {a}");
+            let g = guard_prompt(a);
+            let body = g.replace(NEGATIVE_CLAUSE, "");
+            assert!(scan_text(&body).is_empty(), "left risky words in: {body}");
+            assert!(g.contains(NEGATIVE_CLAUSE));
+        }
+    }
+
+    #[test]
+    fn existing_no_blood_wording_is_left_alone() {
+        let p = "strictly zero blood, zero gore, zero open wounds; no alcohol, drugs or smoking, without any cigarettes";
+        assert!(scan_text(p).is_empty());
+        assert!(guard_prompt(p).starts_with(p));
+        assert!(!scan_text("hero, no weapons, but gore everywhere").is_empty());
+    }
+
+    #[test]
+    fn grit_is_not_touched_and_the_fix_keeps_it() {
+        let p = "grimy battle-worn warrior, dirt, soot, mud, scuffed armour, rough scars";
+        assert!(scan_text(p).is_empty());
+        assert!(guard_prompt(p).starts_with(p));
+        assert!(NEGATIVE_CLAUSE.contains("Grit, dirt, grime") && !NEGATIVE_CLAUSE.contains("unstained"));
+        assert!(fix_prompt(&[]).contains("grit"));
+    }
+
+    #[test]
+    fn real_names_are_blocked_in_public_text_with_a_title_suggestion() {
+        let e = require_titles("asset name", "naruto_card_v2").unwrap_err();
+        assert!(e.msg.contains("Orange Shinobi") && e.status == 422);
+        assert!(require_titles("pass", "Gojo VIP & Soul Society Pass").unwrap_err().msg.contains("Limitless Sorcerer"));
+        assert_eq!(scan_names("Light Yagami in Konoha").len(), 2);
+        require_titles("pass", "Cursed Vessel Boost, Hidden Grove Map").unwrap();
+        // whole words only
+        assert!(scan_names("Narutomaki ramen").is_empty());
+    }
+
+    #[test]
+    fn harmless_words_survive_and_guard_is_idempotent() {
+        let p = "pillar of fire, bloom, smoke and sparks, health potion, bleed-free aura";
+        assert!(scan_text(p).is_empty());
+        let g = guard_prompt(p);
+        assert!(g.starts_with(p));
+        assert_eq!(guard_prompt(&g), g);
+    }
+
+    #[test]
+    fn upload_is_blocked_until_a_clean_review_exists() {
+        let d = tmp("gate");
+        let img = b"fake image bytes";
+        let e = require_clean(&d, "art/axe.png", img).unwrap_err();
+        assert!(e.msg.contains("has not been checked"));
+        review(&d, img, "flagged", &["blood".into()], "red splatter on the axe").unwrap();
+        let e = require_clean(&d, "art/axe.png", img).unwrap_err();
+        assert!(e.msg.contains("flagged for blood") && e.msg.contains("sparks"));
+        assert_eq!(e.status, 422);
+        // the edited image has new bytes, so it needs its own review
+        let edited = b"edited bytes";
+        assert!(require_clean(&d, "art/axe.png", edited).is_err());
+        review(&d, edited, "clean", &[], "").unwrap();
+        require_clean(&d, "art/axe.png", edited).unwrap();
+    }
+
+    #[test]
+    fn review_rejects_bad_input() {
+        let d = tmp("bad");
+        assert!(review(&d, b"x", "maybe", &[], "").is_err());
+        assert!(review(&d, b"x", "flagged", &[], "").is_err());
+        assert!(review(&d, b"x", "flagged", &["spooky".into()], "").is_err());
+    }
+
+    #[test]
+    fn flagged_review_hands_back_the_minimal_edit_instruction() {
+        let d = tmp("fix");
+        let out = review(&d, b"y", "flagged", &["blood".into()], "").unwrap();
+        let fix = out["fix"].as_str().unwrap();
+        assert!(fix.contains("Remove only") && fix.contains("particles") && fix.contains("do not soften") && fix.contains("aura"));
+    }
+
+    #[test]
+    fn red_tripwire_demands_an_explanation() {
+        let px: Vec<[u8; 4]> = (0..32 * 32).map(|i| if i < 512 { [140, 10, 12, 255] } else { [40, 80, 200, 255] }).collect();
+        let png = crate::png_io::encode_rgba(32, 32, &px);
+        let share = scan_pixels(&png).expect("decodes");
+        assert!(share > 0.4, "share {share}");
+        let d = tmp("red");
+        assert!(review(&d, &png, "clean", &[], "").is_err());
+        review(&d, &png, "clean", &[], "red dragon scales, no blood").unwrap();
+        require_clean(&d, "dragon.png", &png).unwrap();
+    }
+}

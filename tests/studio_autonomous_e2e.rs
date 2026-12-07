@@ -217,6 +217,19 @@ fn http_raw(port: u16, host: &str, method: &str, path: &str, body: &[u8]) -> (u1
     (status, body_bytes)
 }
 
+/// Record a clean content review for every image under `project`, as the vision critic would.
+fn approve_images(data_dir: &Path, project: &Path) {
+    for e in std::fs::read_dir(project).into_iter().flatten().flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            approve_images(data_dir, &p);
+        } else if p.extension().is_some_and(|x| x == "png" || x == "jpg") {
+            let bytes = std::fs::read(&p).unwrap();
+            openro_rs::content_safety::review(data_dir, &bytes, "clean", &[], "test fixture").unwrap();
+        }
+    }
+}
+
 fn http_json(port: u16, method: &str, path: &str, body: Option<&Value>) -> (u16, Value) {
     let bytes = body.map(|v| v.to_string().into_bytes()).unwrap_or_default();
     let (status, resp) = http_raw(port, &format!("127.0.0.1:{port}"), method, path, &bytes);
@@ -1193,6 +1206,7 @@ fn opencloud_moderation_poll_upload_filters_cap_and_rojo_publish_e2e() {
         .unwrap();
     }
 
+    approve_images(&_data, &proj);
     let (st_up, up) = http_json(
         port,
         "POST",

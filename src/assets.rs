@@ -691,11 +691,11 @@ impl AssetManager {
     /// Fails honestly with clear setup guidance when no API key is configured — never fakes pixels.
     pub fn generate_image(&self, req: &GenerateImageRequest) -> Result<AssetMetadata, String> {
         let provider = req.provider.trim().to_ascii_lowercase();
-        let effective_prompt = if req.prompt.trim().is_empty() {
+        let effective_prompt = crate::content_safety::guard_prompt(&if req.prompt.trim().is_empty() {
             art_knowledge::build_homage_prompt(&req.title, &req.element, &req.rarity, "")
         } else {
             req.prompt.trim().to_string()
-        };
+        });
         let card_id = sanitize_card_id(if req.card_id.trim().is_empty() {
             &req.title
         } else {
@@ -1412,7 +1412,7 @@ fn run_chatgpt_cli(
         c
     };
 
-    cmd.arg(prompt)
+    cmd.arg(crate::content_safety::guard_prompt(prompt))
         .arg("-o")
         .arg(staged_out)
         .arg("--lease")
@@ -2366,7 +2366,7 @@ fn art_generate_openai(
         let url = format!("{}/images/generations", base.trim_end_matches('/'));
         let mut payload = json!({
             "model": model,
-            "prompt": prompt,
+            "prompt": crate::content_safety::guard_prompt(prompt),
             "size": size,
             "response_format": "b64_json",
         });
@@ -2382,7 +2382,7 @@ fn art_generate_openai(
         let url = format!("{}/images/edits", base.trim_end_matches('/'));
         let mut mp = Multipart::new();
         mp.text("model", model);
-        mp.text("prompt", prompt);
+        mp.text("prompt", &crate::content_safety::guard_prompt(prompt));
         mp.text("size", size);
         mp.text("response_format", "b64_json");
         for (rel, _, bytes, mime) in refs {
