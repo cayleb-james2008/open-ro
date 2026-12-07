@@ -987,6 +987,17 @@ pub fn build_single_icon_prompt(
     icon_name: &str,
     variant_theme: Option<&str>,
 ) -> Result<String, String> {
+    build_single_icon_prompt_for(skin_id, icon_name, variant_theme, false)
+}
+
+/// With `has_refs`, the attached references own the look: the skin's mood and material wording is
+/// dropped so it cannot outweigh them.
+pub fn build_single_icon_prompt_for(
+    skin_id: &str,
+    icon_name: &str,
+    variant_theme: Option<&str>,
+    has_refs: bool,
+) -> Result<String, String> {
     let skin = find_skin(skin_id)?;
     let key = icon_name.trim().to_ascii_lowercase();
     let stem = key.strip_prefix("icon_").unwrap_or(&key);
@@ -1004,9 +1015,13 @@ pub fn build_single_icon_prompt(
         .filter(|s| !s.is_empty())
         .unwrap_or(skin.name);
     let bg = if desc.contains("green") || desc.contains("emerald") || desc.contains("clover") { "#FF00FF magenta" } else { "#00FF00 green" };
+    let look = if has_refs {
+        "drawn in exactly the art style of the attached reference images (their outline weight, shading, saturation and glints), ".to_string()
+    } else {
+        format!("in '{theme_label}' aesthetic ({}; the aesthetic name sets colour and mood only, never add objects from it), thick dark outline, 3-tone shading with a specular glint, sculpted glossy PBR glass and brushed metal shaders, studio key plus cyan/gold rim lighting, soft inner radiance, ", skin.mood)
+    };
     let raw = format!(
-        "Single centered 512x512 3D anime RPG game UI icon of {desc} in '{theme_label}' aesthetic ({mood}; the aesthetic name sets colour and mood only, never add objects from it), subject fills about 80% of the frame, unique silhouette specific to this icon kind (gem, potion, shield, egg, sword...) with no shared plate, badge or rounded-square backing shape, thick dark outline, 3-tone shading with a specular glint, sculpted glossy PBR glass and brushed metal shaders, studio key plus cyan/gold rim lighting, soft inner radiance, drawn on a perfectly flat uniform pure {bg} background with no gradient, no shadow on the background and no floor (the background is removed afterwards, so never use that colour inside the icon), strictly zero text, no letters, no numbers, no watermarks, {SAFE_ART_RULE}",
-        mood = skin.mood,
+        "Single centered 512x512 3D anime RPG game UI icon of {desc} {look}subject fills about 80% of the frame, unique silhouette specific to this icon kind (gem, potion, shield, egg, sword...) with no shared plate, badge or rounded-square backing shape, drawn on a perfectly flat uniform pure {bg} background with no gradient, no shadow on the background and no floor (the background is removed afterwards, so never use that colour inside the icon), strictly zero text, no letters, no numbers, no watermarks, {SAFE_ART_RULE}",
     );
     Ok(raw.split_whitespace().collect::<Vec<_>>().join(" "))
 }
@@ -2037,7 +2052,7 @@ fn run_per_icon_ui_generation(
     }
 
     let mut gen_icon = |icon_name: &str, extra: &str| -> Result<Vec<u8>, String> {
-        let mut prompt = build_single_icon_prompt(skin.id, icon_name, variant_theme)?;
+        let mut prompt = build_single_icon_prompt_for(skin.id, icon_name, variant_theme, !reference_images.is_empty() || !crate::style_lock::refs(root).is_empty())?;
         if !reference_images.is_empty() {
             prompt.push(' ');
             prompt.push_str(REF_STYLE_INSTRUCTION);
@@ -2186,6 +2201,35 @@ pub fn cutout_flat_background(png: &[u8]) -> Option<Vec<u8>> {
     let removed = gone.iter().filter(|g| **g).count();
     if removed < w * h / 20 {
         return None;
+    }
+    // Enclosed holes (inside handles, rings, gaps) that the edge fill cannot reach: remove blobs
+    // of near-exact key colour, which never occurs in a real icon.
+    let tight = 35.0;
+    let mut seen = vec![false; w * h];
+    for start in 0..w * h {
+        if gone[start] || seen[start] || dist(px[start]) > tight {
+            continue;
+        }
+        let (mut comp, mut st) = (Vec::new(), vec![start]);
+        seen[start] = true;
+        while let Some(i) = st.pop() {
+            comp.push(i);
+            let (x, y) = (i % w, i / w);
+            let mut nb = Vec::with_capacity(4);
+            if x > 0 { nb.push(i - 1); }
+            if x + 1 < w { nb.push(i + 1); }
+            if y > 0 { nb.push(i - w); }
+            if y + 1 < h { nb.push(i + w); }
+            for j in nb {
+                if !seen[j] && !gone[j] && dist(px[j]) <= tight {
+                    seen[j] = true;
+                    st.push(j);
+                }
+            }
+        }
+        if comp.len() >= 6 {
+            for i in comp { gone[i] = true; }
+        }
     }
     // Soften the fringe: pixels touching the removed area fade by their closeness to the key colour.
     let snapshot = gone.clone();
@@ -2507,7 +2551,7 @@ mod tests {
         let n = 64usize;
         let mut px = vec![[0u8, 255, 0, 255]; n * n];
         for y in 16..48 { for x in 16..48 { px[y * n + x] = [200, 40, 40, 255]; } }
-        for y in 28..36 { for x in 28..36 { px[y * n + x] = [0, 255, 0, 255]; } } // interior green must stay
+        for y in 28..36 { for x in 28..36 { px[y * n + x] = [60, 170, 60, 255]; } } // interior leaf green (not the key) must stay
         let png = encode_rgba_png(n as u32, n as u32, &px.concat()).unwrap();
         let out = cutout_flat_background(&png).expect("keyed");
         let (_, _, _, d) = crate::image_ops::decode_png_rgba_pure(&out).unwrap();
@@ -2538,6 +2582,25 @@ mod tests {
         assert!(build_single_icon_prompt("obsidian", "rock", None).unwrap().contains("no blood, gore"));
         assert!(build_ui_sheet_prompt("obsidian", "icons_sheet").unwrap().contains("no blood, gore"));
         assert!(build_ui_variant_prompt("obsidian", "icons_sheet", None, 1).unwrap().contains("no blood, gore"));
+    }
+
+    #[test]
+    fn enclosed_key_colour_holes_are_removed_too() {
+        let n = 64usize;
+        let mut px = vec![[0u8, 255, 0, 255]; n * n];
+        for y in 8..56 { for x in 8..56 { px[y * n + x] = [200, 40, 40, 255]; } }
+        for y in 28..36 { for x in 28..36 { px[y * n + x] = [0, 255, 0, 255]; } } // enclosed hole
+        let png = encode_rgba_png(n as u32, n as u32, &px.concat()).unwrap();
+        let (_, _, _, d) = crate::image_ops::decode_png_rgba_pure(&cutout_flat_background(&png).unwrap()).unwrap();
+        assert_eq!(d[32 * n + 32][3], 0);
+        assert_eq!(d[12 * n + 12][3], 255);
+    }
+
+    #[test]
+    fn refs_own_the_look_in_the_prompt() {
+        let with = build_single_icon_prompt_for("obsidian", "coin", None, true).unwrap();
+        assert!(with.contains("exactly the art style of the attached reference") && !with.contains("PBR glass"));
+        assert!(build_single_icon_prompt("obsidian", "coin", None).unwrap().contains("PBR glass"));
     }
 
     #[test]
