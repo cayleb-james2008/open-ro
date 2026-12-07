@@ -1059,7 +1059,7 @@ pub fn build_asset_manifest_json(game_name: &str, assets: &[AssetMetadata]) -> V
 // v0.11 Project Art Pipeline: ChatGPT (shared browser) default + Gemini + OpenAI
 // =========================================================================
 
-static CHATGPT_SERIAL_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+pub(crate) static CHATGPT_SERIAL_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
 type ArtRes<T> = Result<T, Oc>;
 fn art_bad<T>(msg: impl Into<String>) -> ArtRes<T> {
@@ -1351,7 +1351,7 @@ fn resolve_chatgpt_submit_method(body: &Value) -> ArtRes<String> {
     }
 }
 
-fn run_chatgpt_cli(
+pub(crate) fn run_chatgpt_cli(
     prompt: &str,
     refs: &[PathBuf],
     staged_out: &Path,
