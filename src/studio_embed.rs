@@ -1984,6 +1984,10 @@ pub fn launch_or_attach_live(
         }
     }
 
+    if config.launch_studio_process {
+        studio_launch_disabled()?;
+    }
+
     #[cfg(unix)]
     {
         #[cfg(target_os = "linux")]
@@ -2832,6 +2836,14 @@ pub struct TransferResult {
 ///   `place_open == true` (staying live in `awaiting_signin` if auth is still required).
 /// - If desktop Studio already has an open place (`place_open == true`) and `!force_transfer`:
 ///   preserves the open desktop window and attaches live MCP (`screen_capture` pump on non-X11 / Wayland).
+/// `OPENRO_NO_STUDIO=1` also means never launching one, whichever route asks.
+fn studio_launch_disabled() -> Result<(), String> {
+    match std::env::var("OPENRO_NO_STUDIO") {
+        Ok(v) if !v.is_empty() && v != "0" => Err("Roblox Studio is turned off for this Open-Ro (OPENRO_NO_STUDIO).".to_string()),
+        _ => Ok(()),
+    }
+}
+
 pub fn transfer_to_embedded_studio(
     manager: &mut StudioEmbedManager,
     #[allow(unused_mut)] mut opts: TransferOptions,
@@ -2874,6 +2886,8 @@ pub fn transfer_to_embedded_studio(
             command: vec![explicit_cmd],
         });
     }
+
+    studio_launch_disabled()?;
 
     #[cfg(target_os = "linux")]
     {
@@ -3345,6 +3359,7 @@ pub fn open_place_in_studio_inner(
     }
     let abs = std::fs::canonicalize(rbxlx_path).unwrap_or_else(|_| rbxlx_path.to_path_buf());
     if !dry_run {
+        studio_launch_disabled()?;
         if let Some(proj_dir) = infer_project_root_from_place_file(&abs) {
             let slug = default_studio_project_slug(&proj_dir);
             let _ = stage_project_studio_content(&proj_dir, &slug);
