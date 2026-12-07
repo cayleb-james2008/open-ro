@@ -3162,17 +3162,9 @@ export function installWebEngine() {
 
   const pruneOrFixDependencies = (chat: EngineState["chats"][string]) => {
     const before = analyzeLuauDependencies(chat.place);
-    let prunedModules = 0;
     let fixedRequires = 0;
     let prunedRemotes = 0;
     const appliedScripts: string[] = [];
-    for (const u of before.unused_modules) {
-      if (chat.place.scripts[u.path] !== undefined) {
-        delete chat.place.scripts[u.path];
-        prunedModules++;
-        appliedScripts.push(u.path);
-      }
-    }
     for (const b of before.broken_requires) {
       const src = chat.place.scripts[b.from];
       if (!src) continue;
@@ -3199,7 +3191,7 @@ export function installWebEngine() {
       }
     }
     const after = analyzeLuauDependencies(chat.place);
-    return { ok: true, pruned_modules: prunedModules, fixed_requires: fixedRequires, pruned_remotes: prunedRemotes, applied_scripts: appliedScripts, before, after };
+    return { ok: true, pruned_modules: 0, fixed_requires: fixedRequires, pruned_remotes: prunedRemotes, applied_scripts: appliedScripts, before, after };
   };
 
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {

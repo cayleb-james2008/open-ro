@@ -799,17 +799,17 @@ fn v1120_wave11_luau_dependency_graph_and_pruner() {
     assert_eq!(g1["summary"]["unused_count"], json!(1), "{g1}");
     assert_eq!(g1["summary"]["orphan_count"], json!(1), "{g1}");
 
-    // 1-Click Prune / Fix Links resolves typo link, prunes dead require, deletes unused module, removes orphan remote
+    // 1-Click Prune / Fix Links resolves typo link, prunes dead require, keeps and reports the unused module, removes orphan remote
     let (st_pr, pr) = send_json(port, "POST", &format!("/api/projects/{pid}/dependencies/prune"), Some(&json!({})));
     assert_eq!(st_pr, 200, "{pr}");
-    assert_eq!(pr["pruned_modules"], json!(1), "{pr}");
+    assert_eq!(pr["pruned_modules"], json!(0), "{pr}");
     assert!(pr["fixed_requires"].as_u64().unwrap() >= 2, "{pr}");
     assert_eq!(pr["pruned_remotes"], json!(1), "{pr}");
-    assert_eq!(pr["after"]["summary"]["healthy"], json!(true), "{pr}");
     assert_eq!(pr["after"]["summary"]["broken_count"], json!(0), "{pr}");
-    assert_eq!(pr["after"]["summary"]["unused_count"], json!(0), "{pr}");
+    assert_eq!(pr["after"]["summary"]["unused_count"], json!(1), "{pr}");
+    assert_eq!(pr["after"]["unused_modules"][0]["rel_file"], json!("src/shared/UnusedDeadModule.luau"), "{pr}");
     assert_eq!(pr["after"]["summary"]["orphan_count"], json!(0), "{pr}");
-    assert!(!proj_dir.join("src/shared/UnusedDeadModule.luau").exists());
+    assert!(proj_dir.join("src/shared/UnusedDeadModule.luau").exists());
 
     // Local studio dependency routes work & enforce loopback 403
     let (st_loc, loc) = send_json(port, "GET", "/api/studio/dependencies", None);

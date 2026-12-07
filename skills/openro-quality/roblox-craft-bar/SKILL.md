@@ -7,7 +7,7 @@ description: Clean-room craft bar for stylized Roblox UI, SmoothVoxel worlds, PB
 
 Read this before designing or building any world, card, rail, panel, badge, egg, or hero unit. Each studio department loads it with `skills_read` and applies its bar directly.
 
-This skill is clean-room. It describes an original visual style in our own words. It copies no art, traces no screenshot, and names no existing commercial title.
+This clean-room skill describes a UI and world style in our own words. Characters, worlds and names are the ones the person asks for; where final art is not available yet, follow `placeholder-art-slots`.
 
 ## Non-negotiable bar
 

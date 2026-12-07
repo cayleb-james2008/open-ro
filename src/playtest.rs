@@ -2423,24 +2423,11 @@ pub fn prune_or_fix_dependencies(r: &ProjectRef) -> Result<Reply, Reply> {
 
     let mut applied_files = Vec::new();
     let mut fixed_requires = 0usize;
-    let mut pruned_modules = 0usize;
     let mut pruned_remotes = 0usize;
     let mut scaffold_modules: Vec<String> = Vec::new();
 
-    // 1. Prune unused ModuleScripts on disk
-    if let Some(unused) = before["unused_modules"].as_array() {
-        for item in unused {
-            if let Some(rel) = item["rel_file"].as_str() {
-                if let Ok(abs) = crate::projects::safe_join(&r.dir, rel) {
-                    if abs.is_file() && std::fs::remove_file(&abs).is_ok() {
-                        pruned_modules += 1;
-                        applied_files.push(rel.to_string());
-                    }
-                }
-            }
-        }
-    }
-
+    // Unused ModuleScripts are reported (`unused_modules` in before/after), never deleted:
+    // a module nothing requires yet may be content still waiting to be wired up.
     // Group broken requires & unused remotes per script
     let mut broken_by_script: std::collections::HashMap<String, Vec<Value>> =
         std::collections::HashMap::new();
@@ -2526,7 +2513,7 @@ pub fn prune_or_fix_dependencies(r: &ProjectRef) -> Result<Reply, Reply> {
     let after_scripts = collect_project_dep_scripts(&r.dir);
     let after = analyze_dep_scripts(&after_scripts);
     Ok(Reply::ok(json!({
-        "pruned_modules": pruned_modules,
+        "pruned_modules": 0,
         "fixed_requires": fixed_requires,
         "pruned_remotes": pruned_remotes,
         "applied_files": applied_files,
@@ -2566,21 +2553,10 @@ pub fn prune_or_fix_studio_place(agent: &mut crate::agent::Agent, chat_id: &str)
         }
     }
     let before = studio_dependencies_report(&scripts_map);
-    let mut pruned_modules = 0usize;
     let mut fixed_requires = 0usize;
     let mut pruned_remotes = 0usize;
     let mut applied_scripts = Vec::new();
 
-    if let Some(unused) = before["unused_modules"].as_array() {
-        for item in unused {
-            if let Some(path) = item["path"].as_str() {
-                if agent.delete_at_path(chat_id, path).is_ok() {
-                    pruned_modules += 1;
-                    applied_scripts.push(path.to_string());
-                }
-            }
-        }
-    }
     let mut broken_by_script: std::collections::HashMap<String, Vec<Value>> =
         std::collections::HashMap::new();
     if let Some(broken) = before["broken_requires"].as_array() {
@@ -2635,7 +2611,7 @@ pub fn prune_or_fix_studio_place(agent: &mut crate::agent::Agent, chat_id: &str)
     let after = studio_dependencies_report(&after_map);
     Ok(json!({
         "ok": true,
-        "pruned_modules": pruned_modules,
+        "pruned_modules": 0,
         "fixed_requires": fixed_requires,
         "pruned_remotes": pruned_remotes,
         "applied_scripts": applied_scripts,
@@ -4490,8 +4466,7 @@ pub fn autofix_project_publish_guard(
     if should_run("prune_dependencies") {
         if let Ok(pr_rep) = prune_or_fix_dependencies(r) {
             if let Ok(v) = serde_json::from_slice::<Value>(&pr_rep.body) {
-                let n = v["pruned_modules"].as_u64().unwrap_or(0)
-                    + v["fixed_requires"].as_u64().unwrap_or(0)
+                let n = v["fixed_requires"].as_u64().unwrap_or(0)
                     + v["pruned_remotes"].as_u64().unwrap_or(0);
                 fixed_count += n as usize;
                 if let Some(arr) = v["applied_files"].as_array() {
