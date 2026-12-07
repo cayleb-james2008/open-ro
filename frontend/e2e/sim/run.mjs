@@ -6,17 +6,20 @@ import { launch, OUT } from '../fixture.mjs'
 import { sandbox } from './sandbox.mjs'
 import { Human } from './human.mjs'
 import { PERSONAS } from './personas.mjs'
+import { JOURNEYS } from './journeys.mjs'
 
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d }
 const round = Number(arg('--round', 1)), only = arg('--only', '')?.split(',').filter(Boolean)
+const group = arg('--group', 'core')   // core = the original twelve; launch = launch-journey sims (own CI job)
+const ALL = group === 'launch' ? JOURNEYS : PERSONAS
 const root = path.join(OUT, 'sim'); fs.mkdirSync(root, { recursive: true })
 const browser = await launch()
 const out = []
 
-for (const p of PERSONAS.filter(x => !only.length || only.includes(x.id))) {
+for (const p of ALL.filter(x => !only.length || only.includes(x.id))) {
   const sb = await sandbox(p.id, p.sandbox), shots = path.join(root, `round-${round}`, p.id)
   fs.mkdirSync(shots, { recursive: true })
-  const opts = { viewport: p.viewport, hasTouch: p.hasTouch, isMobile: p.isMobile, deviceScaleFactor: p.deviceScaleFactor || 1, colorScheme: 'light' }
+  const opts = { viewport: p.viewport, hasTouch: p.hasTouch, isMobile: p.isMobile, deviceScaleFactor: p.deviceScaleFactor || 1, colorScheme: p.scheme || 'light', reducedMotion: p.reducedMotion ? 'reduce' : 'no-preference' }
   const contexts = []
   const open = async () => {
     const ctx = await browser.newContext(opts); contexts.push(ctx)
@@ -66,7 +69,7 @@ if (round > 0) fs.writeFileSync(path.join(rounds, `round-${round}.md`), md.join(
 // --gate: a ratchet for CI. Every persona must reach its goal and the friction score may not rise above budget.json.
 if (process.argv.includes('--gate')) {
   const budget = JSON.parse(fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'budget.json'), 'utf8'))
-  const bad = summary.totals.reachedGoal < summary.totals.personas || summary.totals.score > budget.score
-  console.log(`\nsim gate: score ${summary.totals.score} (budget ${budget.score}), goals ${summary.totals.reachedGoal}/${summary.totals.personas} -> ${bad ? 'FAIL' : 'ok'}`)
+  const bad = summary.totals.reachedGoal < summary.totals.personas || summary.totals.score > (budget[group] ?? budget.score)
+  console.log(`\nsim gate: score ${summary.totals.score} (budget ${budget[group] ?? budget.score}), goals ${summary.totals.reachedGoal}/${summary.totals.personas} -> ${bad ? 'FAIL' : 'ok'}`)
   process.exit(bad ? 1 : 0)
 }

@@ -11,6 +11,7 @@
     "check:bundle": "node scripts/check-bundle-size.mjs",
     "sim:users": "node e2e/sim/run.mjs",
     "check:users": "node e2e/sim/run.mjs --round 0 --gate",
+    "check:journeys": "node e2e/sim/run.mjs --round 0 --group launch --gate",
     "record:build": "node e2e/live/record.mjs"
   },
   "dependencies": {

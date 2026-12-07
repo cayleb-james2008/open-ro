@@ -263,3 +263,5 @@ export const PERSONAS = [
     },
   },
 ]
+
+export { PHONE, LAPTOP, TINY, SLOW, ready, firstRun, send, starter, acceptQuestions, playable, findPlay, dialog }

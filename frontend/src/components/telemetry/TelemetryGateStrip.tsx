@@ -34,9 +34,9 @@ export function TelemetryGateStrip({
     <div className="flex flex-col gap-1.5 rounded-sm border border-hairline bg-board/60 p-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-xs tabular-nums text-ink-2">
         <span>
-          {passed}/{total || locks} gates
+          {passed}/{total || locks} checks passed
         </span>
-        <span>{locks} safety locks</span>
+        <span>{locks} protections on</span>
       </div>
       <div aria-hidden="true" className="flex flex-wrap gap-1">
         {cells.map((cell) => (

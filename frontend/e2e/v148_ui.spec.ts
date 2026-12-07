@@ -82,9 +82,9 @@ describe("v1.48 sidebar-friendly shell components", () => {
       await page.getByRole("button", { name: "Ship", exact: true }).first().click();
       const readiness = page.locator("[data-ship-readiness]").first();
       await readiness.waitFor({ state: "visible", timeout: 15000 });
-      assert.match(await readiness.innerText(), /PRIVATE visibility/);
-      assert.match(await readiness.innerText(), /spend_approved=false/);
-      assert.match(await readiness.innerText(), /public promotion disabled/);
+      assert.match(await readiness.innerText(), /Private: only you can see it/);
+      assert.match(await readiness.innerText(), /No money spent without your OK/);
+      assert.match(await readiness.innerText(), /Not shared publicly/);
       await readiness.getByRole("button", { name: "Ask the team to run QA" }).waitFor({ state: "visible" });
       assert.deepEqual(consoleErrors, []);
     } finally {

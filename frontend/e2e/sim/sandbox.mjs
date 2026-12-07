@@ -11,10 +11,11 @@ const free = port => new Promise(res => { const s = net.createServer(); s.once('
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 async function pick(taken) { for (let p = 18975; p < 19000; p++) if (!taken.includes(p) && await free(p)) return p; throw new Error('no free sandbox port') }
 
-export async function sandbox(name, { modelDelayMs = 0, requireKey = '', appEnv = {}, replies } = {}) {
+export async function sandbox(name, { modelDelayMs = 0, requireKey = '', appEnv = {}, replies, seed } = {}) {
   const dir = path.join(OUT, 'sim', name)
   fs.rmSync(dir, { recursive: true, force: true })
   for (const d of ['home', 'tmp', 'data']) fs.mkdirSync(path.join(dir, d), { recursive: true })
+  seed?.(path.join(dir, 'data'))   // lets a persona arrive with an existing history
   const app = await pick([]), stub = await pick([app])
   // A real user's machine has no AI command-line tools. Mirror /usr/bin minus the ones this computer has installed.
   const bin = path.join(dir, 'bin'); fs.mkdirSync(bin)
