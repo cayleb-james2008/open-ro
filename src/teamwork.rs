@@ -3373,7 +3373,9 @@ fn worker_loop(
                         // Without the coordinator the run sits "running" forever; nobody restarts
                         // a worker either, so one slow model leaves its task open.
                         || (st.roster[idx].role == "coordinator" && is_transient_model_error(&err_msg))
-                        || err_msg.contains("took longer than");
+                        || err_msg.contains("took longer than")
+                        // The CLI reports a slow sign-in check this way while other agents keep working.
+                        || err_msg.contains("authentication failed or timed out");
                     let credential_stop = can_resume
                         && st.status == RunStatus::Running
                         && !st.roster[idx].killed
