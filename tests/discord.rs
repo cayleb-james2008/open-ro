@@ -484,6 +484,11 @@ fn without_community_those_parts_are_left_to_the_owner() {
     // A refused rule is reported and the rest of the setup still happens.
     assert!(done.iter().any(|s| s.name == "Staff impersonation" && s.action == "blocked"), "{done:?}");
     assert!(m.writes().iter().any(|r| r.path.ends_with("/messages")));
+    // The owner turns Community on: the next pass adds the rest without being asked.
+    m.guild.lock().unwrap().features.push("COMMUNITY");
+    m.clear();
+    d.upkeep().unwrap();
+    assert!(m.writes().iter().any(|r| r.path.contains("welcome-screen")), "{:?}", m.writes().len());
 }
 
 #[test]
