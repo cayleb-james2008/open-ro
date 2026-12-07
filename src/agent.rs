@@ -2902,6 +2902,7 @@ impl Agent {
         self.generated.clear();
         self.last_skill = None;
         let mut full_system = self.effective_system_prompt();
+        full_system.push_str(crate::self_check::PROMPT);
         if self.hooks.growth.is_some() {
             full_system.push_str(GROWTH_PROMPT);
         }
@@ -2949,6 +2950,7 @@ impl Agent {
         ];
         let mut summary: Option<String> = None;
         let mut failed_playtests = 0usize;
+        let mut summary_checked = false;
         let mut writes: HashMap<String, String> = HashMap::new();
         let mut last_failed_console: Option<String> = None;
         // Changes no passing playtest has covered yet (the done gate),
@@ -3302,6 +3304,16 @@ impl Agent {
                         format!("I can't call this done: {why}. {tail}"),
                         &thread, &transcript, &skills_used));
                 }
+                // One self-check per ask: a long or unqualified summary
+                // goes back to the agent, never to the user.
+                if !summary_checked {
+                    if let Some(hint) = crate::self_check::rewrite_hint(&s) {
+                        summary_checked = true;
+                        transcript.push("done sent back: summary not tight".to_string());
+                        messages.push(json!({ "role": "user", "content": hint }));
+                        continue;
+                    }
+                }
                 // A vacuous playtest (nothing changed, so nothing to
                 // break) does NOT excuse a build claim: when the
                 // summary claims building work but the ask changed
@@ -3311,7 +3323,7 @@ impl Agent {
                         "OpenRO: Note — this ask made no changes to the game.".to_string(),
                     );
                 }
-                thread.push(format!("OpenRO: {s}"));
+                thread.extend(crate::self_check::thread_lines(&s));
                 transcript.push(format!("done: {s}"));
                 summary = Some(s);
                 break;

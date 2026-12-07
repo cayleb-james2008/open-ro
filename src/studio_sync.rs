@@ -2250,7 +2250,12 @@ pub fn pull_apply(shared: &Shared, r: &ProjectRef, body: &Value) -> Result<Reply
         return Err(Reply::err("503 Service Unavailable", "Studio not connected"));
     };
     match pull_apply_with_backend(backend, &r.dir, paths.as_deref(), strategy, confirm_overwrite) {
-        Ok(resp) => Ok(Reply::json("200 OK", resp.to_json())),
+        Ok(resp) => {
+            if resp.applied_count > 0 {
+                crate::self_check::note_owner_edits(&r.dir, &resp.changes, &[]);
+            }
+            Ok(Reply::json("200 OK", resp.to_json()))
+        }
         Err(e) => Err(e.into_reply()),
     }
 }
