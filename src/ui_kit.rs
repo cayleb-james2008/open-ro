@@ -882,7 +882,7 @@ pub fn build_single_icon_prompt(
         .filter(|s| !s.is_empty())
         .unwrap_or(skin.name);
     let raw = format!(
-        "Single centered 512x512 3D anime RPG game UI icon of {desc} in '{theme_label}' aesthetic ({mood}), sculpted glossy PBR glass and brushed metal shaders, studio key plus cyan/gold rim lighting, soft inner radiance, transparent RGBA background, zero magenta backdrop, strictly zero text, no letters, no numbers, no watermarks",
+        "Single centered 512x512 3D anime RPG game UI icon of {desc} in '{theme_label}' aesthetic ({mood}), subject fills about 80% of the frame, unique silhouette specific to this icon kind (gem, potion, shield, egg, sword...) with no shared plate, badge or rounded-square backing shape, thick dark outline, 3-tone shading with a specular glint, sculpted glossy PBR glass and brushed metal shaders, studio key plus cyan/gold rim lighting, soft inner radiance, transparent RGBA background, zero magenta backdrop, strictly zero text, no letters, no numbers, no watermarks",
         mood = skin.mood,
     );
     Ok(raw.split_whitespace().collect::<Vec<_>>().join(" "))
@@ -1853,10 +1853,12 @@ fn run_per_icon_ui_generation(
         m.insert("mode".into(), json!("per_icon"));
     }
 
-    let mut generated = Vec::new();
-    for icon_name in &requested_icons {
-        let prompt = build_single_icon_prompt(skin.id, icon_name, variant_theme)
-            .map_err(|msg| Oc { status: 400, msg })?;
+    let mut gen_icon = |icon_name: &str, extra: &str| -> Result<Vec<u8>, String> {
+        let mut prompt = build_single_icon_prompt(skin.id, icon_name, variant_theme)?;
+        if !extra.is_empty() {
+            prompt.push(' ');
+            prompt.push_str(extra);
+        }
         let out_rel = format!("art/ui/{}/{icon_name}.png", skin.id);
         let mut gen_body = json!({
             "project": project_id.unwrap_or(""),
@@ -1872,22 +1874,49 @@ fn run_per_icon_ui_generation(
             gen_body["reference_images"] = json!(reference_images);
         }
         let gen_res = if let Some(res) = maybe_invoke_override(&actx, "image_gen", explicit_adapter, &gen_body) {
-            res.map_err(|msg| Oc { status: 502, msg })?
+            res?
         } else {
             let mut b = gen_body.clone();
             if raw_provider.eq_ignore_ascii_case("chatgpt-browser-cli") {
                 b["provider"] = json!("chatgpt");
             }
-            art_generate(store, root, &b)?
+            art_generate(store, root, &b).map_err(|e| e.msg)?
         };
         if gen_res.get("ok").and_then(Value::as_bool) != Some(true) {
-            return Ok(json!({
-                "ok": false,
-                "mode": "per_icon",
-                "failed_icon": icon_name,
-                "generation": gen_res,
-            }));
+            return Err(gen_res.to_string());
         }
+        std::fs::read(safe_rel(root, &out_rel).map_err(|e| e.msg)?).map_err(|e| format!("read {out_rel}: {e}"))
+    };
+
+    let mut pngs: Vec<(String, Vec<u8>)> = Vec::new();
+    for icon_name in &requested_icons {
+        match gen_icon(icon_name, "") {
+            Ok(bytes) => pngs.push((icon_name.clone(), bytes)),
+            Err(e) => {
+                return Ok(json!({
+                    "ok": false,
+                    "mode": "per_icon",
+                    "failed_icon": icon_name,
+                    "generation": {"ok": false, "error": e},
+                }));
+            }
+        }
+    }
+
+    let mut fallback = |icon_name: &str| -> Option<Vec<u8>> {
+        let glyph = crate::asset_library::glossy_glyph_for_name(&format!("icon_{icon_name}"))
+            .or_else(|| crate::asset_library::glossy_glyph_for_name(icon_name))?;
+        let (w, h, px) = crate::asset_library::render_glossy_icon_rgba(glyph, "auto", 512);
+        let png = encode_rgba_png(w, h, &px.concat()).ok()?;
+        let out = safe_rel(root, &format!("art/ui/{}/{icon_name}.png", skin.id)).ok()?;
+        std::fs::write(out, &png).ok()?;
+        Some(png)
+    };
+    let polish = polish_icon_set(&mut pngs, POLISH_MAX_ROUNDS, &mut gen_icon, &mut fallback);
+
+    let mut generated = Vec::new();
+    for icon_name in &requested_icons {
+        let out_rel = format!("art/ui/{}/{icon_name}.png", skin.id);
         let entry = json!({
             "path": out_rel,
             "width": 512,
@@ -1927,8 +1956,137 @@ fn run_per_icon_ui_generation(
         "slices_json": slices_rel,
         "sliced_count": generated.len(),
         "sliced": generated,
+        "polish": polish,
         "screen_doc": screen_doc.to_json(),
     }))
+}
+
+/// Extra regenerate rounds after the first pass before falling back to procedural icons.
+const POLISH_MAX_ROUNDS: u32 = 2;
+
+/// Turn audit defect strings (optionally `name: ` prefixed) into one targeted-fix sentence for the image prompt.
+pub fn defect_hints_to_prompt(defects: &[String]) -> String {
+    let mut fixes: Vec<String> = Vec::new();
+    for d in defects {
+        let low = d.to_ascii_lowercase();
+        let fix = if let Some(i) = low.find("samey with ") {
+            let other = d[i + 11..].trim();
+            format!("completely different silhouette from the '{other}' icon, not a rounded square plate")
+        } else if low.contains("look alike") || low.contains("same backing") {
+            "completely different silhouette and colour story, not a rounded square plate".into()
+        } else if low.contains("tiny") || low.contains("only 1") {
+            "subject too small, fill 80% of the frame".into()
+        } else if low.contains("clipped") {
+            "keep an 8-10% transparent margin, nothing clipped".into()
+        } else if low.contains("off-centre") {
+            "centre the subject".into()
+        } else if low.contains("flat") {
+            "flat, add 3-tone shading, specular glint, dark outline".into()
+        } else if low.contains("grey") || low.contains("muddy") {
+            "vivid saturated palette with a second accent hue".into()
+        } else if low.contains("blank blob") {
+            "add rim light and 2-3 distinct features".into()
+        } else if low.contains("noisy") {
+            "simplify into bold shapes".into()
+        } else if low.contains("downscal") || low.contains("thin or sparse") {
+            "bolder chunkier shapes with a clear silhouette".into()
+        } else if low.contains("disappears") {
+            "thick dark outline and a light rim".into()
+        } else {
+            continue;
+        };
+        if !fixes.contains(&fix) {
+            fixes.push(fix);
+        }
+    }
+    if fixes.is_empty() {
+        String::new()
+    } else {
+        format!("Targeted fixes: {}.", fixes.join("; "))
+    }
+}
+
+fn audit_pngs(pngs: &[(String, Vec<u8>)]) -> Value {
+    let icons: Vec<crate::icon_quality::IconImg> = pngs
+        .iter()
+        .filter_map(|(name, bytes)| {
+            let (w, h, _, rgba) = crate::image_ops::decode_png_rgba_pure(bytes).ok()?;
+            Some(crate::icon_quality::IconImg { name: name.clone(), w, h, rgba })
+        })
+        .collect();
+    crate::icon_quality::audit(&icons)
+}
+
+/// Audit the in-progress icon set, regenerate flagged icons (at most `max_rounds` times) with
+/// targeted defect hints, then swap any still-failing icon for the procedural fallback.
+/// `pngs` is updated in place; returns `{rounds, regenerated, fell_back, final_audit_score}`.
+fn polish_icon_set(
+    pngs: &mut [(String, Vec<u8>)],
+    max_rounds: u32,
+    gen: &mut dyn FnMut(&str, &str) -> Result<Vec<u8>, String>,
+    fallback: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+) -> Value {
+    let mut regenerated: Vec<String> = Vec::new();
+    let mut fell_back: Vec<String> = Vec::new();
+    let mut rounds = 0;
+    let mut audit = audit_pngs(pngs);
+    // Audit `regenerate` plus any icon scoring <= 6 (e.g. tiny-in-frame, flat) so common defects get retried too.
+    let flagged = |a: &Value| -> Vec<String> {
+        let mut v: Vec<String> = a["regenerate"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
+        for p in a["per_icon"].as_array().into_iter().flatten() {
+            let name = p["name"].as_str().unwrap_or("").to_string();
+            if p["score"].as_u64().unwrap_or(10) <= 6 && !v.contains(&name) {
+                v.push(name);
+            }
+        }
+        v
+    };
+    while rounds < max_rounds {
+        let todo = flagged(&audit);
+        if todo.is_empty() {
+            break;
+        }
+        rounds += 1;
+        for name in &todo {
+            let mut defects: Vec<String> = audit["defects"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .filter_map(|d| d.strip_prefix(&format!("{name}: ")).map(String::from))
+                .collect();
+            for p in audit["samey_pairs"].as_array().into_iter().flatten() {
+                let (a, b) = (p[0].as_str().unwrap_or(""), p[1].as_str().unwrap_or(""));
+                if a == name || b == name {
+                    defects.push(format!("samey with {}", if a == name { b } else { a }));
+                }
+            }
+            let hint = defect_hints_to_prompt(&defects);
+            let extra = if hint.is_empty() { "Make this icon's silhouette unique and its shading richer.".to_string() } else { hint };
+            if let (Ok(bytes), Some(slot)) = (gen(name, &extra), pngs.iter_mut().find(|p| &p.0 == name)) {
+                slot.1 = bytes;
+                if !regenerated.contains(name) {
+                    regenerated.push(name.clone());
+                }
+            }
+        }
+        audit = audit_pngs(pngs);
+    }
+    for name in flagged(&audit) {
+        if let (Some(bytes), Some(slot)) = (fallback(&name), pngs.iter_mut().find(|p| p.0 == name)) {
+            slot.1 = bytes;
+            fell_back.push(name);
+        }
+    }
+    if !fell_back.is_empty() {
+        audit = audit_pngs(pngs);
+    }
+    json!({
+        "rounds": rounds,
+        "regenerated": regenerated,
+        "fell_back": fell_back,
+        "final_audit_score": audit["score_10"],
+    })
 }
 
 fn is_procedural_ui_source(src: &str) -> bool {
@@ -2031,6 +2189,74 @@ pub fn scaffold_anime_ui_kit(dir: &Path, with_wally_fusion: bool) -> Result<Valu
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn defect_hints_map_to_targeted_fixes() {
+        let d = |s: &str| s.to_string();
+        let h = defect_hints_to_prompt(&[
+            d("subject is tiny inside the canvas; scale up"),
+            d("flat, low-contrast values (range 0.1); add"),
+            d("samey with gem"),
+            d("flat, low-contrast again"),
+            d("is only 64x64; generate larger"),
+        ]);
+        assert!(h.contains("fill 80% of the frame") && h.contains("3-tone shading, specular glint, dark outline"));
+        assert!(h.contains("different silhouette from the 'gem' icon, not a rounded square plate"));
+        assert_eq!(h.matches("3-tone").count(), 1);
+        assert_eq!(defect_hints_to_prompt(&[d("nothing known")]), "");
+    }
+
+    fn solid_png(c: [u8; 4], inset: usize) -> Vec<u8> {
+        let n = 128usize;
+        let mut px = vec![0u8; n * n * 4];
+        for y in inset..n - inset {
+            for x in inset..n - inset {
+                let l = 1.1 - 0.9 * y as f32 / n as f32 + 0.2 * ((x as f32 * 0.4).sin() * (y as f32 * 0.3).cos());
+                let p = [0, 1, 2].map(|k| (c[k] as f32 * l).clamp(0.0, 255.0) as u8);
+                px[(y * n + x) * 4..][..4].copy_from_slice(&[p[0], p[1], p[2], c[3]]);
+            }
+        }
+        encode_rgba_png(n as u32, n as u32, &px).unwrap()
+    }
+
+    #[test]
+    fn polish_regenerates_then_falls_back_within_cap() {
+        let tiny = solid_png([200, 40, 40, 255], 56);
+        let mut pngs = vec![("coin".to_string(), tiny.clone())];
+        let mut calls: Vec<String> = Vec::new();
+        let mut gen = |n: &str, extra: &str| -> Result<Vec<u8>, String> {
+            calls.push(format!("{n}|{extra}"));
+            Ok(tiny.clone())
+        };
+        let mut fb = |_: &str| Some(solid_png([240, 190, 20, 255], 8));
+        let out = polish_icon_set(&mut pngs, 2, &mut gen, &mut fb);
+        assert_eq!(out["rounds"], 2);
+        assert_eq!(calls.len(), 2);
+        assert!(calls[0].contains("fill 80% of the frame"), "{}", calls[0]);
+        assert_eq!(out["fell_back"], json!(["coin"]));
+        assert_eq!(out["regenerated"], json!(["coin"]));
+        assert_ne!(pngs[0].1, tiny);
+    }
+
+    #[test]
+    fn polish_is_noop_when_icons_pass_and_fixes_on_retry() {
+        let tiny = solid_png([200, 40, 40, 255], 56);
+        let good = solid_png([200, 40, 40, 255], 8);
+        let mut pngs = vec![("coin".to_string(), tiny)];
+        let mut gen = |_: &str, _: &str| Ok(good.clone());
+        let mut fb = |_: &str| panic!("no fallback expected");
+        let out = polish_icon_set(&mut pngs, 2, &mut gen, &mut fb);
+        assert_eq!(out["rounds"], 1);
+        assert_eq!(out["fell_back"], json!([]));
+        let mut gen2 = |_: &str, _: &str| -> Result<Vec<u8>, String> { panic!("no regen expected") };
+        assert_eq!(polish_icon_set(&mut pngs, 2, &mut gen2, &mut fb)["rounds"], 0);
+    }
+
+    #[test]
+    fn single_icon_prompt_demands_unique_silhouette() {
+        let p = build_single_icon_prompt("obsidian", "icon_gem", None).unwrap();
+        assert!(p.contains("unique silhouette") && p.contains("no shared plate"));
+    }
+
     use super::*;
 
     #[test]

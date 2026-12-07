@@ -551,6 +551,18 @@ mod tests {
         assert!(load_dir(Path::new("/tmp"), "../etc").is_err());
     }
 
+    /// Calibration harness: `CALIB_DIR=/tmp/calib-refs cargo test calib_icons -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn calib_icons() {
+        let Ok(root) = std::env::var("CALIB_DIR") else { return };
+        for set in ["icons_good", "icons_bad", "icons_slabs"] {
+            let r = audit(&load_dir(Path::new(&root), set).unwrap());
+            println!("{set}: score {} passed {} set {}", r["score_10"], r["passed"], r["set"]);
+            for d in r["defects"].as_array().unwrap().iter().take(6) { println!("   {d}"); }
+        }
+    }
+
     trait Flat {
         fn tap_flat(self) -> Self;
     }
