@@ -897,7 +897,7 @@ impl AssetManager {
     }
 }
 
-fn extract_gemini_inline_image(payload: &Value) -> Option<(String, &'static str)> {
+pub(crate) fn extract_gemini_inline_image(payload: &Value) -> Option<(String, &'static str)> {
     let candidates = payload.get("candidates")?.as_array()?;
     for cand in candidates {
         let parts = cand.pointer("/content/parts")?.as_array()?;

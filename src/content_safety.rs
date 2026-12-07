@@ -170,6 +170,23 @@ pub fn require_titles(label: &str, text: &str) -> Result<(), Oc> {
     })
 }
 
+/// Real names inside string literals of a script (in-game text): `(line, name, title)`.
+/// Comments and identifiers are ignored; only quoted text players can read counts.
+pub fn scan_script_strings(src: &str) -> Vec<(usize, String, &'static str)> {
+    let mut out = Vec::new();
+    for (i, line) in src.lines().enumerate() {
+        let code = line.split("--").next().unwrap_or(line);
+        let mut parts = code.split(|c| c == '"' || c == '\'');
+        parts.next();
+        for lit in parts.step_by(2) {
+            for (n, t) in scan_names(lit) {
+                out.push((i + 1, n, t));
+            }
+        }
+    }
+    out
+}
+
 const FIX_PREFIX: &str = "Edit this exact image.";
 
 /// The minimal-edit instruction for an image that was flagged: remove only the offending
@@ -239,6 +256,14 @@ pub fn status(data_dir: &Path, bytes: &[u8]) -> Value {
     })
 }
 
+/// Write a verdict for these exact bytes (no input checks).
+pub fn record(data_dir: &Path, bytes: &[u8], verdict: &str, categories: &[String], notes: &str) -> Result<(), Oc> {
+    let mut db = load(data_dir);
+    db[&sha256_file(bytes)] = json!({ "verdict": verdict, "categories": categories, "notes": notes.trim(), "at": now_iso() });
+    std::fs::write(store_path(data_dir), serde_json::to_vec_pretty(&db).unwrap_or_default())
+        .map_err(|e| Oc { status: 500, msg: format!("cannot save the content review: {e}") })
+}
+
 /// Record a vision critic's verdict for an image. `clean` must come from actually looking at it.
 pub fn review(data_dir: &Path, bytes: &[u8], verdict: &str, categories: &[String], notes: &str) -> Result<Value, Oc> {
     let hash = sha256_file(bytes);
@@ -258,10 +283,7 @@ pub fn review(data_dir: &Path, bytes: &[u8], verdict: &str, categories: &[String
             red.unwrap_or(0.0) * 100.0
         ));
     }
-    let mut db = load(data_dir);
-    db[&hash] = json!({ "verdict": verdict, "categories": categories, "notes": notes.trim(), "at": now_iso() });
-    std::fs::write(store_path(data_dir), serde_json::to_vec_pretty(&db).unwrap_or_default())
-        .map_err(|e| Oc { status: 500, msg: format!("cannot save the content review: {e}") })?;
+    record(data_dir, bytes, verdict, categories, notes)?;
     let mut out = json!({ "sha256": hash, "verdict": verdict });
     if verdict == "flagged" {
         out["fix"] = json!(fix_prompt(categories));
@@ -295,8 +317,7 @@ Fix: {}",
         None => Err(Oc {
             status: 422,
             msg: format!(
-                "Blocked: {rel} has not been checked for blood, gore or substances. Not uploaded. Look at it with \
-project_inspect_image, then record the result with content_safety {{path, verdict:\"clean\"|\"flagged\", categories, notes}}."
+                "Blocked: {rel} has not been checked for blood, gore or substances. Not uploaded. Open-Ro checks it itself when a Gemini or OpenAI key is set; otherwise have a reviewer who can see the image record the result with content_safety {{path, verdict:\"clean\"|\"flagged\", categories, notes}}."
             ),
         }),
     }
@@ -356,6 +377,13 @@ mod tests {
         require_titles("pass", "Cursed Vessel Boost, Hidden Grove Map").unwrap();
         // whole words only
         assert!(scan_names("Narutomaki ramen").is_empty());
+    }
+
+    #[test]
+    fn in_game_text_is_scanned_but_code_and_comments_are_not() {
+        let src = "local naruto = 1 -- naruto fan\nlabel.Text = \"Naruto Boost\"\nprint('Welcome to Konoha')\n";
+        let hits = scan_script_strings(src);
+        assert_eq!(hits.iter().map(|h| (h.0, h.1.as_str())).collect::<Vec<_>>(), vec![(2, "naruto"), (3, "konoha")]);
     }
 
     #[test]

@@ -985,9 +985,13 @@ impl Client {
         let stem = rel.rsplit('/').next().unwrap_or(rel);
         let stem = stem.rsplit_once('.').map(|(s, _)| s).unwrap_or(stem);
         let name: String = stem.chars().take(50).collect();
-        if matches!(kind, "Image" | "Decal") {
-            crate::content_safety::require_clean(data_dir, rel, bytes)?;
-        }
+        let cleaned;
+        let bytes = if matches!(kind, "Image" | "Decal") {
+            cleaned = crate::content_safety_ai::ensure_clean(data_dir, rel, abs, bytes)?;
+            &cleaned[..]
+        } else {
+            bytes
+        };
         crate::content_safety::require_titles(&format!("the asset name for {rel}"), &name)?;
         let prepared = prepare_upload_payload(data_dir, rel, abs, kind, bytes)?;
         let mut used = kind.to_string();
@@ -3084,10 +3088,13 @@ fn products_sync(ctx: &Ctx, root: &Path, body: &Value) -> R<Value> {
                 if let Some(icon) = p.get("icon").and_then(Value::as_str) {
                     if let Some(abs) = safe_rel(root, icon).ok().filter(|a| a.is_file()) {
                         if let Ok(bytes) = std::fs::read(&abs) {
-                            if let Err(e) = crate::content_safety::require_clean(ctx.data_dir, icon, &bytes) {
-                                results.push(res("failed", None, Some(e.msg)));
-                                continue;
-                            }
+                            let bytes = match crate::content_safety_ai::ensure_clean(ctx.data_dir, icon, &abs, &bytes) {
+                                Ok(b) => b,
+                                Err(e) => {
+                                    results.push(res("failed", None, Some(e.msg)));
+                                    continue;
+                                }
+                            };
                             mp.file("imageFile", icon.rsplit('/').next().unwrap_or("icon.png"), mime_for(icon), &bytes);
                         }
                     }
