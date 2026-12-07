@@ -763,6 +763,17 @@ sys.exit(0)
     assert_eq!(app["status"], "approved");
     assert!(project_dir.join("art/cards/naruto_sage_raw.png").is_file());
 
+    // UI art without the game's style reference is refused; with it the reference is attached.
+    let (st_nostyle, _) = http_json(
+        port,
+        "POST",
+        "/api/art/generate",
+        &json!({ "project": "demo-uacg", "kind": "icon", "character_art": false, "name": "gold_coin", "prompt": "glossy gold coin icon" }),
+    );
+    assert_eq!(st_nostyle, 400);
+    std::fs::create_dir_all(project_dir.join(".openro/visual_refs/ui")).unwrap();
+    std::fs::write(project_dir.join(".openro/visual_refs/ui/style.png"), sample_png_bytes()).unwrap();
+
     // Non-character icon via ChatGPT (exit 0)
     let (st_icon, icon_res) = http_json(
         port,

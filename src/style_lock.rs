@@ -1,0 +1,172 @@
+//! Style lock: every generated UI asset (icons, game passes, shop tiles, buttons, badges, panels)
+//! must carry the game's style reference images, so nothing drifts off the look the icons set.
+use serde_json::{json, Value};
+use std::path::Path;
+
+const LOCK: &str = ".openro/style_lock.json";
+const UI_REF_DIR: &str = ".openro/visual_refs/ui";
+const MAX_REFS: usize = 8;
+pub const STYLE_INSTRUCTION: &str = "Study the attached reference images for the game's UI art style: outline weight, shading steps, colour saturation, glint placement and polish. Copy no objects, characters, logos or layout from them; draw only the asset requested above.";
+
+const UI_KINDS: [&str; 16] = [
+    "icon", "ui", "ui_icon", "ui_sheet", "frame", "button", "badge", "panel", "gamepass", "game_pass", "pass", "shop",
+    "shop_tile", "tile", "chrome", "hud",
+];
+
+/// True for any asset that is part of the game's UI (by kind, or by living under art/ui or art/frames).
+pub fn is_ui_class(kind: &str, path: &str) -> bool {
+    let k = kind.trim().to_ascii_lowercase();
+    UI_KINDS.contains(&k.as_str()) || path.starts_with("art/ui/") || path.starts_with("art/frames/")
+}
+
+fn is_image(n: &str) -> bool {
+    matches!(n.rsplit('.').next().map(str::to_ascii_lowercase).as_deref(), Some("png" | "jpg" | "jpeg" | "webp"))
+}
+
+/// The game's style references: the lock file, else the images saved in `.openro/visual_refs/ui/`.
+pub fn refs(root: &Path) -> Vec<String> {
+    let locked: Vec<String> = std::fs::read_to_string(root.join(LOCK))
+        .ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .and_then(|v| v["references"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()))
+        .unwrap_or_default();
+    let mut out: Vec<String> = locked.into_iter().filter(|r| root.join(r).is_file()).collect();
+    if out.is_empty() {
+        let mut names: Vec<String> = std::fs::read_dir(root.join(UI_REF_DIR))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| e.file_name().into_string().ok())
+            .filter(|n| is_image(n))
+            .collect();
+        names.sort();
+        out = names.into_iter().take(4).map(|n| format!("{UI_REF_DIR}/{n}")).collect();
+    }
+    out
+}
+
+/// Put the style references on a generation request. Style refs go first, then the caller's own,
+/// up to the provider cap. The first referenced UI generation becomes the lock. Fails when a UI
+/// asset has no style reference at all.
+pub fn attach(root: &Path, body: &mut Value) -> Result<(), String> {
+    let kind = body["kind"].as_str().unwrap_or("").to_string();
+    let out = body["out_path"].as_str().unwrap_or("").to_string();
+    if !is_ui_class(&kind, &out) {
+        return Ok(());
+    }
+    let explicit: Vec<String> = ["reference_images", "ref_images", "references"]
+        .iter()
+        .filter_map(|k| body[*k].as_array())
+        .flatten()
+        .chain(["reference_image", "ref_image"].iter().filter_map(|k| body.get(*k)))
+        .filter_map(|v| v.as_str().map(|s| s.trim().to_string()))
+        .filter(|s| !s.is_empty())
+        .collect();
+    let mut all = refs(root);
+    if all.is_empty() && !explicit.is_empty() {
+        let first: Vec<&String> = explicit.iter().take(4).collect();
+        if let Ok(()) = std::fs::create_dir_all(root.join(".openro")) {
+            let _ = std::fs::write(root.join(LOCK), json!({"references": first}).to_string());
+        }
+    }
+    for e in explicit {
+        if !all.contains(&e) {
+            all.push(e);
+        }
+    }
+    if all.is_empty() {
+        return Err(format!(
+            "UI asset '{}' has no style reference. Save 2-4 images that show the game's look (its icons, or screenshots of the games it follows) in {UI_REF_DIR}/ or list them in {LOCK}, then generate again: every icon, game pass, shop tile, button and badge must carry them.",
+            if out.is_empty() { &kind } else { &out }
+        ));
+    }
+    all.truncate(MAX_REFS);
+    body["reference_images"] = json!(all);
+    for k in ["ref_images", "references", "reference_image", "ref_image"] {
+        if let Some(o) = body.as_object_mut() {
+            o.remove(k);
+        }
+    }
+    let prompt = body["prompt"].as_str().unwrap_or("").to_string();
+    if !prompt.contains("attached reference") {
+        body["prompt"] = json!(format!("{prompt} {STYLE_INSTRUCTION}"));
+    }
+    Ok(())
+}
+
+/// Finish-gate defects: UI generations recorded without style references, or UI art with none to follow.
+pub fn audit(root: &Path) -> Vec<String> {
+    let mut bad = vec![];
+    let mut stack = vec![root.join("art")];
+    let mut has_ui_art = false;
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+                continue;
+            }
+            let rel = p.strip_prefix(root).unwrap_or(&p).to_string_lossy().replace('\\', "/");
+            if rel.starts_with("art/ui/") && is_image(&rel) {
+                has_ui_art = true;
+            }
+            if !rel.ends_with(".meta.json") {
+                continue;
+            }
+            let Some(m) = std::fs::read_to_string(&p).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()) else { continue };
+            let target = m["requested_path"].as_str().or(m["candidate_path"].as_str()).unwrap_or(&rel);
+            let none = m["reference_images"].as_array().is_none_or(|a| a.is_empty());
+            if none && is_ui_class(m["kind"].as_str().unwrap_or(""), target) {
+                bad.push(format!("{target} was generated without the style reference"));
+            }
+        }
+    }
+    if has_ui_art && refs(root).is_empty() {
+        bad.push(format!("UI art exists but the game has no style reference ({UI_REF_DIR}/ or {LOCK})"));
+    }
+    bad.sort();
+    bad
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn proj(tag: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("sl-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join(".openro/visual_refs/ui")).unwrap();
+        d
+    }
+    #[test]
+    fn ui_assets_always_get_the_style_refs() {
+        let d = proj("a");
+        std::fs::write(d.join(".openro/visual_refs/ui/a.png"), "x").unwrap();
+        let mut b = json!({"kind": "gamepass", "prompt": "vip crown pass", "reference_images": ["art/other.png"]});
+        attach(&d, &mut b).unwrap();
+        assert_eq!(b["reference_images"], json!([".openro/visual_refs/ui/a.png", "art/other.png"]));
+        assert!(b["prompt"].as_str().unwrap().contains("attached reference"));
+        let mut card = json!({"kind": "card", "prompt": "hero"});
+        attach(&d, &mut card).unwrap();
+        assert!(card.get("reference_images").is_none(), "card art keeps its own references");
+    }
+    #[test]
+    fn ui_asset_without_any_style_ref_fails() {
+        let d = proj("b");
+        let mut b = json!({"kind": "shop_tile", "prompt": "gem pack"});
+        assert!(attach(&d, &mut b).unwrap_err().contains("no style reference"));
+        let mut b = json!({"kind": "icon", "prompt": "x", "out_path": "art/ui/x.png", "reference_images": ["art/ui/seed.png"]});
+        attach(&d, &mut b).unwrap();
+        assert!(std::fs::read_to_string(d.join(LOCK)).unwrap().contains("art/ui/seed.png"), "first referenced asset becomes the lock");
+    }
+    #[test]
+    fn audit_flags_ui_generations_without_refs() {
+        let d = proj("c");
+        std::fs::create_dir_all(d.join("art/ui")).unwrap();
+        std::fs::write(d.join("art/ui/pass.meta.json"), json!({"kind": "gamepass", "requested_path": "art/ui/pass.png", "reference_images": []}).to_string()).unwrap();
+        std::fs::write(d.join("art/ui/ok.meta.json"), json!({"kind": "icon", "requested_path": "art/ui/ok.png", "reference_images": ["a.png"]}).to_string()).unwrap();
+        std::fs::write(d.join("art/ui/pass.png"), "x").unwrap();
+        let a = audit(&d);
+        assert_eq!(a.len(), 2);
+        assert!(a[0].contains("art/ui/pass.png") || a[1].contains("art/ui/pass.png"));
+    }
+}

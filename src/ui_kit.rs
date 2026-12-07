@@ -1477,6 +1477,7 @@ pub fn generate_ui_kit(
         if !reference_images.is_empty() {
             gen_body["reference_images"] = json!(reference_images);
         }
+        crate::style_lock::attach(root, &mut gen_body).map_err(|msg| Oc { status: 400, msg })?;
 
         let data_dir = body
             .get("data_dir")
@@ -2070,6 +2071,7 @@ fn run_per_icon_ui_generation(
         if !reference_images.is_empty() {
             gen_body["reference_images"] = json!(reference_images);
         }
+        crate::style_lock::attach(root, &mut gen_body)?;
         let gen_res = if let Some(res) = maybe_invoke_override(&actx, "image_gen", explicit_adapter, &gen_body) {
             res?
         } else {
