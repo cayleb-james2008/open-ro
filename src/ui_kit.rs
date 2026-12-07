@@ -1083,6 +1083,20 @@ fn collect_explicit_ui_refs(body: &Value) -> Vec<String> {
     out
 }
 
+/// Up to 4 reference icon/UI images the agent saved in `.openro/visual_refs/ui/` (project-relative paths).
+fn project_ui_references(root: &Path) -> Vec<String> {
+    let dir = ".openro/visual_refs/ui";
+    let mut names: Vec<String> = std::fs::read_dir(root.join(dir))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| matches!(n.rsplit('.').next().map(str::to_ascii_lowercase).as_deref(), Some("png" | "jpg" | "jpeg" | "webp")))
+        .collect();
+    names.sort();
+    names.into_iter().take(4).map(|n| format!("{dir}/{n}")).collect()
+}
+
 /// Generate (or slice an existing) UI Kit asset sheet + build the matching mixable ScreenDoc.
 pub fn generate_ui_kit(
     root: &Path,
@@ -1129,10 +1143,16 @@ pub fn generate_ui_kit(
     let explicit_refs = collect_explicit_ui_refs(body);
     let reference_images = if !explicit_refs.is_empty() {
         explicit_refs
-    } else if use_teardown_reference {
-        crate::teardown::default_teardown_ui_references(root, reference_teardown_id)
     } else {
-        Vec::new()
+        let mut refs = if use_teardown_reference {
+            crate::teardown::default_teardown_ui_references(root, reference_teardown_id)
+        } else {
+            Vec::new()
+        };
+        if refs.is_empty() {
+            refs = project_ui_references(root);
+        }
+        refs
     };
     let reference_guided = !reference_images.is_empty();
     let variant_mode = if reference_guided {
@@ -1903,16 +1923,7 @@ fn run_per_icon_ui_generation(
         }
     }
 
-    let mut fallback = |icon_name: &str| -> Option<Vec<u8>> {
-        let glyph = crate::asset_library::glossy_glyph_for_name(&format!("icon_{icon_name}"))
-            .or_else(|| crate::asset_library::glossy_glyph_for_name(icon_name))?;
-        let (w, h, px) = crate::asset_library::render_glossy_icon_rgba(glyph, "auto", 512);
-        let png = encode_rgba_png(w, h, &px.concat()).ok()?;
-        let out = safe_rel(root, &format!("art/ui/{}/{icon_name}.png", skin.id)).ok()?;
-        std::fs::write(out, &png).ok()?;
-        Some(png)
-    };
-    let polish = polish_icon_set(&mut pngs, POLISH_MAX_ROUNDS, &mut gen_icon, &mut fallback);
+    let polish = polish_icon_set(&mut pngs, POLISH_MAX_ROUNDS, &mut gen_icon);
 
     let mut generated = Vec::new();
     for icon_name in &requested_icons {
@@ -1957,12 +1968,15 @@ fn run_per_icon_ui_generation(
         "sliced_count": generated.len(),
         "sliced": generated,
         "polish": polish,
+        "references_used": reference_images,
+        "warnings": if reference_images.is_empty() { json!(["No reference images: icons were generated from the text prompt only. Save icons/UI from top Roblox games in .openro/visual_refs/ui/ (research_roblox_game, teardown_game) and regenerate."]) } else { json!([]) },
         "screen_doc": screen_doc.to_json(),
     }))
 }
 
-/// Extra regenerate rounds after the first pass before falling back to procedural icons.
-const POLISH_MAX_ROUNDS: u32 = 2;
+/// Extra regenerate rounds after the first pass. Icons are always image-generated (with the
+/// reference images attached); a set that still fails is reported as unpassed, never swapped for procedural art.
+const POLISH_MAX_ROUNDS: u32 = 4;
 
 /// Turn audit defect strings (optionally `name: ` prefixed) into one targeted-fix sentence for the image prompt.
 pub fn defect_hints_to_prompt(defects: &[String]) -> String {
@@ -2018,16 +2032,14 @@ fn audit_pngs(pngs: &[(String, Vec<u8>)]) -> Value {
 }
 
 /// Audit the in-progress icon set, regenerate flagged icons (at most `max_rounds` times) with
-/// targeted defect hints, then swap any still-failing icon for the procedural fallback.
-/// `pngs` is updated in place; returns `{rounds, regenerated, fell_back, final_audit_score}`.
+/// targeted defect hints (references stay attached inside `gen`). `pngs` is updated in place;
+/// returns `{rounds, regenerated, unpassed, passed, final_audit_score}`.
 fn polish_icon_set(
     pngs: &mut [(String, Vec<u8>)],
     max_rounds: u32,
     gen: &mut dyn FnMut(&str, &str) -> Result<Vec<u8>, String>,
-    fallback: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
 ) -> Value {
     let mut regenerated: Vec<String> = Vec::new();
-    let mut fell_back: Vec<String> = Vec::new();
     let mut rounds = 0;
     let mut audit = audit_pngs(pngs);
     // Audit `regenerate` plus any icon scoring <= 6 (e.g. tiny-in-frame, flat) so common defects get retried too.
@@ -2072,19 +2084,12 @@ fn polish_icon_set(
         }
         audit = audit_pngs(pngs);
     }
-    for name in flagged(&audit) {
-        if let (Some(bytes), Some(slot)) = (fallback(&name), pngs.iter_mut().find(|p| p.0 == name)) {
-            slot.1 = bytes;
-            fell_back.push(name);
-        }
-    }
-    if !fell_back.is_empty() {
-        audit = audit_pngs(pngs);
-    }
+    let unpassed = flagged(&audit);
     json!({
         "rounds": rounds,
         "regenerated": regenerated,
-        "fell_back": fell_back,
+        "unpassed": unpassed,
+        "passed": unpassed.is_empty(),
         "final_audit_score": audit["score_10"],
     })
 }
@@ -2219,7 +2224,7 @@ mod tests {
     }
 
     #[test]
-    fn polish_regenerates_then_falls_back_within_cap() {
+    fn polish_regenerates_then_reports_unpassed_within_cap() {
         let tiny = solid_png([200, 40, 40, 255], 56);
         let mut pngs = vec![("coin".to_string(), tiny.clone())];
         let mut calls: Vec<String> = Vec::new();
@@ -2227,14 +2232,13 @@ mod tests {
             calls.push(format!("{n}|{extra}"));
             Ok(tiny.clone())
         };
-        let mut fb = |_: &str| Some(solid_png([240, 190, 20, 255], 8));
-        let out = polish_icon_set(&mut pngs, 2, &mut gen, &mut fb);
+        let out = polish_icon_set(&mut pngs, 2, &mut gen);
         assert_eq!(out["rounds"], 2);
         assert_eq!(calls.len(), 2);
         assert!(calls[0].contains("fill 80% of the frame"), "{}", calls[0]);
-        assert_eq!(out["fell_back"], json!(["coin"]));
+        assert_eq!(out["unpassed"], json!(["coin"]));
+        assert_eq!(out["passed"], false);
         assert_eq!(out["regenerated"], json!(["coin"]));
-        assert_ne!(pngs[0].1, tiny);
     }
 
     #[test]
@@ -2243,12 +2247,11 @@ mod tests {
         let good = solid_png([200, 40, 40, 255], 8);
         let mut pngs = vec![("coin".to_string(), tiny)];
         let mut gen = |_: &str, _: &str| Ok(good.clone());
-        let mut fb = |_: &str| panic!("no fallback expected");
-        let out = polish_icon_set(&mut pngs, 2, &mut gen, &mut fb);
+        let out = polish_icon_set(&mut pngs, 2, &mut gen);
         assert_eq!(out["rounds"], 1);
-        assert_eq!(out["fell_back"], json!([]));
+        assert_eq!(out["passed"], true);
         let mut gen2 = |_: &str, _: &str| -> Result<Vec<u8>, String> { panic!("no regen expected") };
-        assert_eq!(polish_icon_set(&mut pngs, 2, &mut gen2, &mut fb)["rounds"], 0);
+        assert_eq!(polish_icon_set(&mut pngs, 2, &mut gen2)["rounds"], 0);
     }
 
     #[test]
