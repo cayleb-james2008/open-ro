@@ -7,6 +7,10 @@ description: The measurable quality bar, per-kind recipes and generate-audit-cri
 
 Principles only, distilled from what top simulator and anime games do, cross-checked against published guidance (see Sources; numeric targets marked own-heuristic are not source-backed). Never copy a specific game's asset; reproduce the craft, not the artwork.
 
+## Always image-generated, always with references
+
+Every shipped icon is made by an image model, never by code. Even small or cheap image models produce top-quality icons when given reference images (the method used for the anime card game): before generating, save 3-4 real icon/UI images from popular Roblox games into `.openro/visual_refs/ui/` (`research_roblox_game`, `teardown_game`, `teardown_screenshot`), then run `ui_kit_generate` in `per_icon` mode. The tool attaches those references to every icon and every retry. Procedural icons (`generate_glossy_icon`, `procedural_fallback`) are dev placeholders only, never the result.
+
 ## Numeric bar (check at 256px master, then downscale)
 
 | Property | Target |
@@ -63,7 +67,7 @@ Common grey-white/`#B8C0CC`, Uncommon green `#4ADE80`, Rare blue `#3B82F6`, Epic
 2. Machine audit (cheap, deterministic): fill ratio, alpha fringe/clipping, outline presence, luminance range, value-step count, 32px downscale contrast, set similarity matrix. Any hard fail skips the critic and goes to step 4 with the defect list.
 3. Critic (vision): score with `ui-critic-rubric` icon criteria at 256 AND 32px, comparing against reference icons from `.openro/visual_refs/ui/`. Accept at >= 8/10 with no hard defect. Must name exact defects ("fill 61% < 78%", "gem facets same tone", "sword vertical").
 4. Targeted regenerate: feed back only the listed defects as concrete prompt edits ("enlarge to 85% fill", "add 3rd mid-tone facet"), keep what passed. Never regenerate with an unchanged prompt.
-5. Max 3 rounds per icon. After round 3 keep the best-scoring candidate, flag it `needs_human`, and never silently ship a < 6 icon or a `procedural_fallback`.
+5. Keep regenerating with the references attached (the tool runs 4 rounds on its own). If an icon still fails, change the references or the prompt and run again; never swap in a procedural icon and never silently ship a < 6 icon.
 6. Finally audit the whole set against the samey checklist; regenerate only the offenders.
 
 ## Sources
