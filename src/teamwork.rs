@@ -5881,7 +5881,7 @@ fn execute_agent_tool(
             let args_c = args.clone();
             let shared_c = Arc::clone(shared);
             let handle_c = Arc::clone(handle);
-            let res = run_with_timeout(Duration::from_secs(150), "ui_kit_generate", move || {
+            let res = run_with_timeout(Duration::from_secs(1800), "ui_kit_generate", move || {
                 run_opencloud_route(
                     &shared_c,
                     &handle_c,

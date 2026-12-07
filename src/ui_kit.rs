@@ -871,21 +871,52 @@ pub fn build_single_icon_prompt(
 ) -> Result<String, String> {
     let skin = find_skin(skin_id)?;
     let key = icon_name.trim().to_ascii_lowercase();
+    let stem = key.strip_prefix("icon_").unwrap_or(&key);
     let desc = sheet_recipes()
         .into_iter()
         .flat_map(|r| r.items.into_iter())
-        .find(|it| it.name == key)
+        .find(|it| it.name == key || it.name.strip_prefix("icon_") == Some(stem))
         .map(|it| it.prompt_desc.to_string())
-        .unwrap_or_else(|| format!("stylized 3D anime RPG emblem for {}", key.replace('_', " ")));
+        .or_else(|| icon_kind_desc(stem).map(String::from))
+        .unwrap_or_else(|| format!("a bold, instantly recognizable {} object drawn with its most iconic features", stem.replace('_', " ")));
     let theme_label = variant_theme
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .unwrap_or(skin.name);
+    let bg = if desc.contains("green") || desc.contains("emerald") || desc.contains("clover") { "#FF00FF magenta" } else { "#00FF00 green" };
     let raw = format!(
-        "Single centered 512x512 3D anime RPG game UI icon of {desc} in '{theme_label}' aesthetic ({mood}), subject fills about 80% of the frame, unique silhouette specific to this icon kind (gem, potion, shield, egg, sword...) with no shared plate, badge or rounded-square backing shape, thick dark outline, 3-tone shading with a specular glint, sculpted glossy PBR glass and brushed metal shaders, studio key plus cyan/gold rim lighting, soft inner radiance, transparent RGBA background, zero magenta backdrop, strictly zero text, no letters, no numbers, no watermarks",
+        "Single centered 512x512 3D anime RPG game UI icon of {desc} in '{theme_label}' aesthetic ({mood}), subject fills about 80% of the frame, unique silhouette specific to this icon kind (gem, potion, shield, egg, sword...) with no shared plate, badge or rounded-square backing shape, thick dark outline, 3-tone shading with a specular glint, sculpted glossy PBR glass and brushed metal shaders, studio key plus cyan/gold rim lighting, soft inner radiance, drawn on a perfectly flat uniform pure {bg} background with no gradient, no shadow on the background and no floor (the background is removed afterwards, so never use that colour inside the icon), strictly zero text, no letters, no numbers, no watermarks",
         mood = skin.mood,
     );
     Ok(raw.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+/// Instruction appended when reference images are attached: transfer style only, never subjects.
+pub const REF_STYLE_INSTRUCTION: &str = "Study the attached reference images ONLY for icon art style: outline weight, shading steps, colour saturation, glint placement and polish. Copy no objects, characters, logos or layout from them; draw only the icon requested above.";
+
+/// Detailed object descriptions for common simulator/anime-game icon kinds (object, colours, shading).
+fn icon_kind_desc(stem: &str) -> Option<&'static str> {
+    Some(match stem {
+        "rock" => "a chunky faceted grey-blue boulder with a bright chipped cyan-white top facet, dark crack lines and a few small flying pebbles",
+        "pickaxe" => "a heavy steel pickaxe with a curved glossy cyan-steel head, warm wooden handle with a gold grip band and a bright edge glint",
+        "egg" => "a large cream egg with bold coloured spots, a glowing crack line leaking warm light and a soft pastel gradient shell",
+        "pet" => "a chibi pet creature head with huge glossy eyes carrying two highlights, rosy cheeks, one oversized ear and a tiny smile",
+        "potion" => "a round-bellied glass potion flask with a cork stopper, glowing violet liquid, rising bubbles and a bright glass highlight",
+        "crown" => "a royal gold crown with five points, a red gem in the centre, small blue jewels on the tips and a glossy bevel",
+        "chest" => "a wooden treasure chest with gold corner plates and a keyhole, lid slightly open with golden light spilling out",
+        "shop" => "a market stall with a red-and-white striped awning, a hanging gold coin sign and a small crate of goods",
+        "boost" => "a bold lightning bolt in bright yellow with an orange core, wrapped in a ring of upward speed arrows and sparkles",
+        "rebirth" => "a circular double-arrow loop in glowing cyan-white around a small flaming phoenix feather, radiating light",
+        "coin" => "a thick gold coin with a raised rim, an embossed star in the middle, a bright rim light and a small edge glint",
+        "gem" => "a large faceted cyan diamond-cut gem with white inner highlights, darker blue lower facets and a crisp specular glint",
+        "sword" => "a long steel sword with a gold crossguard, blue grip and a bright blade edge glint",
+        "heart" => "a plump glossy red heart with a pink highlight and a darker crimson lower edge",
+        "star" => "a chunky five-point gold star with a lighter centre bevel and a bright sparkle",
+        "trophy" => "a gold trophy cup with two curved handles on a small marble base, a bright star badge and a polished shine",
+        "key" => "an ornate gold key with a round clover-shaped bow, a toothed blade and a bright edge highlight",
+        "gift" => "a gift box with a bold red ribbon and bow on a violet box, a small sparkle and a glossy lid highlight",
+        _ => return None,
+    })
 }
 
 /// Build a single-line prompt for reference-screenshot-guided UI kit variants (`--mode edit --ref-image ...`).
@@ -1875,6 +1906,10 @@ fn run_per_icon_ui_generation(
 
     let mut gen_icon = |icon_name: &str, extra: &str| -> Result<Vec<u8>, String> {
         let mut prompt = build_single_icon_prompt(skin.id, icon_name, variant_theme)?;
+        if !reference_images.is_empty() {
+            prompt.push(' ');
+            prompt.push_str(REF_STYLE_INSTRUCTION);
+        }
         if !extra.is_empty() {
             prompt.push(' ');
             prompt.push_str(extra);
@@ -1905,7 +1940,12 @@ fn run_per_icon_ui_generation(
         if gen_res.get("ok").and_then(Value::as_bool) != Some(true) {
             return Err(gen_res.to_string());
         }
-        std::fs::read(safe_rel(root, &out_rel).map_err(|e| e.msg)?).map_err(|e| format!("read {out_rel}: {e}"))
+        let path = safe_rel(root, &out_rel).map_err(|e| e.msg)?;
+        let bytes = std::fs::read(&path).map_err(|e| format!("read {out_rel}: {e}"))?;
+        // Providers like ChatGPT cannot return alpha: key the flat background out from the edges.
+        let bytes = cutout_flat_background(&bytes).unwrap_or(bytes);
+        std::fs::write(&path, &bytes).map_err(|e| format!("write {out_rel}: {e}"))?;
+        Ok(bytes)
     };
 
     let mut pngs: Vec<(String, Vec<u8>)> = Vec::new();
@@ -1972,6 +2012,58 @@ fn run_per_icon_ui_generation(
         "warnings": if reference_images.is_empty() { json!(["No reference images: icons were generated from the text prompt only. Save icons/UI from top Roblox games in .openro/visual_refs/ui/ (research_roblox_game, teardown_game) and regenerate."]) } else { json!([]) },
         "screen_doc": screen_doc.to_json(),
     }))
+}
+
+/// If the PNG has an opaque flat background (corners all the same colour), make it transparent by
+/// flood-filling from the border, so interior pixels of the same hue survive. None = already
+/// transparent, no flat background, or not decodable.
+pub fn cutout_flat_background(png: &[u8]) -> Option<Vec<u8>> {
+    let (w, h, _, mut px) = crate::image_ops::decode_png_rgba_pure(png).ok()?;
+    let (w, h) = (w as usize, h as usize);
+    if w < 8 || h < 8 {
+        return None;
+    }
+    let corners = [px[0], px[w - 1], px[(h - 1) * w], px[h * w - 1]];
+    if corners.iter().any(|c| c[3] < 250) {
+        return None;
+    }
+    let bg = corners[0];
+    let dist = |p: [u8; 4]| -> f32 { (0..3).map(|k| (p[k] as f32 - bg[k] as f32).powi(2)).sum::<f32>().sqrt() };
+    if corners.iter().any(|c| dist(*c) > 40.0) {
+        return None;
+    }
+    let tol = 70.0;
+    let mut gone = vec![false; w * h];
+    let mut stack: Vec<usize> = (0..w).chain((1..h).map(|y| y * w)).chain((1..h).map(|y| y * w + w - 1)).chain((0..w).map(|x| (h - 1) * w + x)).collect();
+    while let Some(i) = stack.pop() {
+        if gone[i] || dist(px[i]) > tol {
+            continue;
+        }
+        gone[i] = true;
+        let (x, y) = (i % w, i / w);
+        if x > 0 { stack.push(i - 1); }
+        if x + 1 < w { stack.push(i + 1); }
+        if y > 0 { stack.push(i - w); }
+        if y + 1 < h { stack.push(i + w); }
+    }
+    let removed = gone.iter().filter(|g| **g).count();
+    if removed < w * h / 20 {
+        return None;
+    }
+    // Soften the fringe: pixels touching the removed area fade by their closeness to the key colour.
+    let snapshot = gone.clone();
+    for y in 0..h {
+        for x in 0..w {
+            let i = y * w + x;
+            if snapshot[i] {
+                px[i] = [px[i][0], px[i][1], px[i][2], 0];
+            } else if (x > 0 && snapshot[i - 1]) || (x + 1 < w && snapshot[i + 1]) || (y > 0 && snapshot[i - w]) || (y + 1 < h && snapshot[i + w]) {
+                let a = ((dist(px[i]) - 20.0) / (tol + 40.0 - 20.0)).clamp(0.0, 1.0);
+                px[i][3] = (a * 255.0) as u8;
+            }
+        }
+    }
+    encode_rgba_png(w as u32, h as u32, &px.concat()).ok()
 }
 
 /// Extra regenerate rounds after the first pass. Icons are always image-generated (with the
@@ -2252,6 +2344,28 @@ mod tests {
         assert_eq!(out["passed"], true);
         let mut gen2 = |_: &str, _: &str| -> Result<Vec<u8>, String> { panic!("no regen expected") };
         assert_eq!(polish_icon_set(&mut pngs, 2, &mut gen2)["rounds"], 0);
+    }
+
+    #[test]
+    fn flat_background_is_keyed_out_from_the_edges_only() {
+        let n = 64usize;
+        let mut px = vec![[0u8, 255, 0, 255]; n * n];
+        for y in 16..48 { for x in 16..48 { px[y * n + x] = [200, 40, 40, 255]; } }
+        for y in 28..36 { for x in 28..36 { px[y * n + x] = [0, 255, 0, 255]; } } // interior green must stay
+        let png = encode_rgba_png(n as u32, n as u32, &px.concat()).unwrap();
+        let out = cutout_flat_background(&png).expect("keyed");
+        let (_, _, _, d) = crate::image_ops::decode_png_rgba_pure(&out).unwrap();
+        assert_eq!(d[0][3], 0);
+        assert_eq!(d[32 * n + 32][3], 255);
+        assert_eq!(d[20 * n + 20][3], 255);
+        assert!(cutout_flat_background(&out).is_none());
+    }
+
+    #[test]
+    fn single_icon_prompt_is_detailed_and_keyable() {
+        let p = build_single_icon_prompt("obsidian", "rock", None).unwrap();
+        assert!(p.contains("faceted grey-blue boulder") && p.contains("flat uniform pure"));
+        assert!(build_single_icon_prompt("obsidian", "icon_gem", None).unwrap().contains("gem"));
     }
 
     #[test]
