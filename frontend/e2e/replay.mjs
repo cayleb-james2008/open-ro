@@ -138,6 +138,7 @@ try {
   const wiz = fp.locator("[data-startup-wizard]");
   await wiz.waitFor({ state: "visible", timeout: 15000 });
   const next = wiz.getByRole("button", { name: "Next" });
+  await wiz.getByLabel("Your key").waitFor({ state: "visible", timeout: 15000 });
   check("First run opens the setup guide", true);
   check("Setup guide waits for a key when the AI is not on this computer", await next.isDisabled());
   check("Setup guide explains what a key is", /Paste your key/.test(await wiz.innerText()));
