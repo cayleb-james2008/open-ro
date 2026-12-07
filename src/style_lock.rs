@@ -44,6 +44,18 @@ pub fn refs(root: &Path) -> Vec<String> {
             names.sort();
             out.extend(names.into_iter().map(|n| format!("{dir}/{n}")));
         }
+        if out.is_empty() {
+            // Agents often save the game's UI references with the rest of the art references.
+            out = std::fs::read_dir(root.join("art/references"))
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter_map(|e| e.file_name().into_string().ok())
+                .filter(|n| n.starts_with("ui") && is_image(n))
+                .map(|n| format!("art/references/{n}"))
+                .collect();
+            out.sort();
+        }
         out.truncate(4);
     }
     out
@@ -197,6 +209,14 @@ mod tests {
         std::fs::write(d.join(".openro/visual_refs/ui/b.png"), "x").unwrap();
         std::fs::write(d.join(".openro/visual_refs/style/a.png"), "x").unwrap();
         assert_eq!(refs(&d), vec![".openro/visual_refs/style/a.png", ".openro/visual_refs/ui/b.png"]);
+    }
+    #[test]
+    fn ui_refs_saved_with_the_art_references_count() {
+        let d = proj("art-refs");
+        std::fs::create_dir_all(d.join("art/references")).unwrap();
+        std::fs::write(d.join("art/references/ui_ref.jpg"), "x").unwrap();
+        std::fs::write(d.join("art/references/turnaround.png"), "x").unwrap();
+        assert_eq!(refs(&d), vec!["art/references/ui_ref.jpg"]);
     }
     #[test]
     fn ui_asset_without_any_style_ref_fails() {

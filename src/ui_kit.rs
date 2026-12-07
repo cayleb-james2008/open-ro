@@ -2110,7 +2110,7 @@ fn run_per_icon_ui_generation(
                 refresh_set_anchors(root, skin.id, &pngs);
             }
             Err(e) => {
-                let limit = ["limit", "quota", "rate", "too many"].iter().any(|w| e.to_ascii_lowercase().contains(w));
+                let limit = ["limit", "quota", "too many"].iter().any(|w| e.to_ascii_lowercase().contains(w));
                 return Ok(json!({
                     "ok": false,
                     "mode": "per_icon",
