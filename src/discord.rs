@@ -232,6 +232,14 @@ const BLUEPRINT_VERSION: u32 = 3;
 const COUNT_EVERY: u64 = 600;
 const MILESTONES: [u64; 6] = [100, 1_000, 10_000, 100_000, 1_000_000, 10_000_000];
 const STARS: u64 = 3;
+
+/// The milestone just passed, if this is not the first look.
+fn passed(n: u64, seen: &mut Option<u64>) -> Option<u64> {
+    let top = MILESTONES.iter().copied().filter(|m| n >= *m).max().unwrap_or(0);
+    let new = seen.is_some_and(|s| top > s);
+    *seen = Some(top.max(seen.unwrap_or(0)));
+    new.then_some(top)
+}
 const QUESTIONS: [&str; 14] = [
     "Which card would you pull first?", "Best squad you have built so far?", "Which anime should get cards next?",
     "Luckiest pull story, go.", "What would you add to the game?", "Strongest character in your opinion?",
@@ -440,6 +448,14 @@ struct State {
     /// Highest visit milestone already seen; none until the first look.
     #[serde(default)]
     milestone: Option<u64>,
+    /// The same for likes, and the badges already announced.
+    #[serde(default)]
+    liked: Option<u64>,
+    #[serde(default)]
+    badges: Option<BTreeSet<u64>>,
+    /// Weekly recap: when it last went out, visits then, and the busiest moment since.
+    #[serde(default)]
+    recap: (u64, u64, u64),
     #[serde(default)]
     asked_at: u64,
     #[serde(default)]
@@ -1912,7 +1928,7 @@ impl Discord {
         Ok(())
     }
 
-    /// Member and player counters, and a cheer when the game passes a visit milestone.
+    /// Member and player counters, visit and like cheers, new badges and a weekly recap.
     fn count(&self, st: &mut State) -> R<()> {
         let now = now_secs();
         if now < st.counted_at + COUNT_EVERY {
@@ -1922,13 +1938,11 @@ impl Discord {
         self.save(st)?;
         let guild = self.get(&format!("/guilds/{}?with_counts=true", st.guild_id))?;
         let mut shown = vec![("members", guild["approximate_member_count"].as_u64(), "👥 Members")];
-        let mut visits = None;
+        let (mut visits, mut playing) = (None, 0);
         if !st.universe.is_empty() {
-            // Roblox's public figures; no key. Loopback bases are the test double.
-            let roblox = if self.base.starts_with("http://127.0.0.1:") { self.base.trim_end_matches("/api/v10") } else { "https://games.roblox.com" };
-            let v: Value = self.http.get(&format!("{roblox}/v1/games?universeIds={}", st.universe)).call()
-                .map_err(|_| "could not reach Roblox".to_string())?.into_json().map_err(|e| e.to_string())?;
+            let v = self.roblox("games", &format!("/v1/games?universeIds={}", st.universe))?;
             shown.push(("playing", v["data"][0]["playing"].as_u64(), "🎮 Playing"));
+            playing = v["data"][0]["playing"].as_u64().unwrap_or(0);
             visits = v["data"][0]["visits"].as_u64();
         }
         for (name, n, label) in shown {
@@ -1938,17 +1952,42 @@ impl Discord {
                 self.write("counter", "PATCH", &format!("/channels/{id}"), Some(&json!({ "name": want })), None)?;
             }
         }
-        if let Some(visits) = visits {
-            let passed = MILESTONES.iter().copied().filter(|m| visits >= *m).max().unwrap_or(0);
-            if st.milestone.is_some_and(|seen| passed > seen) {
-                if let Some(c) = st.managed.get("channel:update-log").cloned() {
-                    self.post_message(&c, &format!("🎉 **{passed} visits!** Thank you all for playing."), None)?;
-                }
-            }
-            st.milestone = Some(passed.max(st.milestone.unwrap_or(0)));
-            self.save(st)?;
+        let (Some(visits), Some(log)) = (visits, st.managed.get("channel:update-log").cloned()) else {
+            return Ok(());
+        };
+        if let Some(passed) = passed(visits, &mut st.milestone) {
+            self.post_message(&log, &format!("🎉 **{passed} visits!** Thank you all for playing."), None)?;
         }
-        Ok(())
+        let votes = self.roblox("games", &format!("/v1/games/votes?universeIds={}", st.universe))?;
+        if let Some(passed) = votes["data"][0]["upVotes"].as_u64().and_then(|n| passed(n, &mut st.liked)) {
+            self.post_message(&log, &format!("👍 **{passed} likes!** You are the best."), None)?;
+        }
+        let got = self.roblox("badges", &format!("/v1/universes/{}/badges?limit=100&sortOrder=Desc", st.universe))?;
+        let seen = st.badges.clone();
+        for b in list(&got["data"]) {
+            let (Some(id), name) = (b["id"].as_u64(), text(&b["name"])) else { continue };
+            // The first look only remembers what is already there.
+            if st.badges.get_or_insert_default().insert(id) && seen.is_some() && b["enabled"] != false {
+                self.post_message(&log, &format!("🏅 **New badge to earn:** {name}"), None)?;
+            }
+        }
+        st.badges.get_or_insert_default();
+        let (since, then, peak) = st.recap;
+        st.recap.2 = peak.max(playing);
+        if now >= since + 7 * 86_400 {
+            // Nothing to report on a game nobody has played yet, or on the very first look.
+            if since != 0 && visits > then {
+                self.post_message(&log, &format!("📈 **This week:** {} new visits, and {} playing at once at the busiest.", visits - then, st.recap.2), None)?;
+            }
+            st.recap = (now, visits, playing);
+        }
+        self.save(st)
+    }
+
+    /// Roblox's public figures; no key. Loopback bases are the test double.
+    fn roblox(&self, host: &str, path: &str) -> R<Value> {
+        let base = if self.base.starts_with("http://127.0.0.1:") { self.base.trim_end_matches("/api/v10").to_string() } else { format!("https://{host}.roblox.com") };
+        self.http.get(&format!("{base}{path}")).call().map_err(|_| "could not reach Roblox".to_string())?.into_json().map_err(|e| e.to_string())
     }
 
     /// The game went live: remember it for the counters and put its link in #links, once.
@@ -1963,6 +2002,7 @@ impl Discord {
             self.post_message(&c, &format!("🎮 **Play now:** https://www.roblox.com/games/{place}"), None)?;
         }
         (st.universe, st.counted_at, st.milestone) = (universe.to_string(), 0, None);
+        (st.liked, st.badges, st.recap) = (None, None, (0, 0, 0));
         self.save(&st)
     }
 

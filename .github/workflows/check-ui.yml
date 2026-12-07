@@ -71,6 +71,10 @@ jobs:
         working-directory: frontend
         run: npm run check:ui
 
+      - name: check:bundle (first-load size budget)
+        working-directory: frontend
+        run: npm run check:bundle
+
       # Simulated users: twelve personas in first-run sandboxes (reuses the binary check:ui just built).
       - name: check:users
         working-directory: frontend

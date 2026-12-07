@@ -12,7 +12,7 @@ use openro_rs::agent::{project_system_prompt, system_prompt, Agent};
 use openro_rs::model::ModelClient;
 use openro_rs::place::LocalPlace;
 use openro_rs::projects::ProjectStore;
-use openro_rs::server::{capture_studio_frame_png, ensure_agent_hooks, serve, Shared};
+use openro_rs::server::{capture_studio_frame_png, ensure_agent_hooks, save_shot_into_project, serve, Shared};
 use openro_rs::studio_embed::{
     check_hotkey_safety, validate_cua_mouse_payload, StudioCuaEventInput, StudioCuaLog,
 };
@@ -450,4 +450,21 @@ fn agent_and_teamwork_cua_tool_wiring_and_prompts() {
     assert!(agent.hooks.studio_cua_window.is_some());
     let win_res = (agent.hooks.studio_cua_window.as_ref().unwrap())(&json!({ "action": "status" })).unwrap();
     assert_eq!(win_res["ok"], true);
+}
+
+#[test]
+fn screenshot_save_lands_inside_the_project_only() {
+    let root = scratch("cua-save");
+    std::fs::create_dir_all(&root).unwrap();
+    let src = root.join("frame.png");
+    std::fs::write(&src, b"png").unwrap();
+    let shot = json!({"path": src.to_string_lossy()});
+
+    let out = save_shot_into_project(shot.clone(), Some(&root), &json!({"save": "build/reports/hit_0.png"})).unwrap();
+    assert_eq!(out["saved"], "build/reports/hit_0.png");
+    assert_eq!(std::fs::read(root.join("build/reports/hit_0.png")).unwrap(), b"png");
+
+    for bad in ["../out.png", "/tmp/out.png", "build/reports/hit.txt"] {
+        assert!(save_shot_into_project(shot.clone(), Some(&root), &json!({"save": bad})).is_err(), "{bad}");
+    }
 }

@@ -12,7 +12,7 @@
 //!   OPENRO_MCP_COMMAND      explicit Studio MCP server command
 //!   OPENRO_NO_LOCAL_PLACE   set to "1" to stay disconnected when MCP is absent
 //!   OPENRO_GAME_NAME        default "Untitled Game"
-//!   OPENRO_DATA_DIR         default "openro-data"
+//!   OPENRO_DATA_DIR         default "openro-data" if it exists here, else a per-user folder
 //!   OPENRO_PORT             default 8077
 
 use openro_rs::agent::Agent;
@@ -61,7 +61,7 @@ fn main() {
              Usage: openro-rs [OPTIONS]\n\n\
              Options:\n  \
              --port <PORT>         Listen port (default: $OPENRO_PORT or 8077)\n  \
-             --data-dir <PATH>     Data directory (default: $OPENRO_DATA_DIR or openro-data)\n  \
+             --data-dir <PATH>     Data directory (default: $OPENRO_DATA_DIR, an existing ./openro-data, or your user data folder)\n  \
              --no-open             Start server without opening a desktop app window\n  \
              --headless            Alias for --no-open (headless/CI mode)\n  \
              -V, --version         Print version and exit\n  \
@@ -125,7 +125,7 @@ fn main() {
 
     let data_dir = cli_data_dir
         .or_else(|| env_nonempty("OPENRO_DATA_DIR").map(std::path::PathBuf::from))
-        .unwrap_or_else(|| std::path::PathBuf::from("openro-data"));
+        .unwrap_or_else(openro_rs::data_dir::default_data_dir);
     if let Some(sa) = &svc_args {
         let port = cli_port
             .or_else(|| std::env::var("OPENRO_PORT").ok().and_then(|p| p.parse().ok()))

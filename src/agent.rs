@@ -227,7 +227,7 @@ STUDIO & WHOLE-GAME TOOLS:\n\
 - {{\"tool\": \"screen_capture\", \"args\": {{}}}} captures the live Studio 3D viewport\n\
 - {{\"tool\": \"start_stop_play\", \"args\": {{\"mode\": \"start_play|run_server|stop\"}}}} controls live Studio play mode\n\
 - {{\"tool\": \"user_mouse_input\", \"args\": {{\"action\": \"click\", \"x\": 0.5, \"y\": 0.5}}}} and {{\"tool\": \"user_keyboard_input\", \"args\": {{\"key\": \"W\"}}}} send live input to Studio\n\
-- {{\"tool\": \"studio_cua_screenshot\", \"args\": {{\"label\": \"viewport\"}}}} captures a PNG frame from the live embedded/headed Studio window\n\
+- {{\"tool\": \"studio_cua_screenshot\", \"args\": {{\"label\": \"viewport\", \"save\": \"build/reports/hit_0.png\"}}}} captures a PNG frame from the live embedded/headed Studio window (`save` copies it into the project)\n\
 - {{\"tool\": \"studio_cua_mouse\", \"args\": {{\"action\": \"click|double_click|right_click|move|drag|scroll\", \"x\": 0.5, \"y\": 0.5, \"to_x\": 0.7, \"to_y\": 0.7, \"normalized\": true}}}} drives the headed Studio cursor (click, smooth drag, scroll)\n\
 - {{\"tool\": \"studio_cua_keyboard\", \"args\": {{\"hotkey\": [\"ctrl\", \"s\"]}}}} (or `key` / `text`) sends safe hotkeys/keystrokes to headed Studio (OS-escape shortcuts blocked)\n\
 - {{\"tool\": \"studio_cua_window\", \"args\": {{\"action\": \"status|launch|attach|transfer|stop|pause|resume\", \"place_file\": \"...?\"}}}} manages, launches/transfers (auto-resolving active project .rbxlx), stops, or pauses/resumes the embedded Studio window\n\
