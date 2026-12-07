@@ -189,7 +189,7 @@ export function StartupWizard({
   return (
     <MorphingDialog transition={dialogSpring} open={open} onOpenChange={(next) => { if (!next) try { localStorage.setItem(ONBOARDING_KEY, "1"); } catch {} ; onOpenChange(next); }}>
       <MorphingDialogContainer>
-        <MorphingDialogContent className="relative mx-3 flex w-full max-w-[520px] flex-col overflow-hidden rounded-dialog border border-hairline bg-surface p-5 text-ink shadow-lift">
+        <MorphingDialogContent className="relative mx-3 flex w-full max-w-[520px] flex-col max-h-[92dvh] overflow-y-auto rounded-dialog border border-hairline bg-surface p-5 text-ink shadow-lift">
           <div data-startup-wizard className="flex flex-col gap-4">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">
