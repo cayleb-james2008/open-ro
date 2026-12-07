@@ -225,7 +225,24 @@ pub struct Blueprint {
 pub const PING_ROLES: [&str; 5] = ["Update Ping", "Code Ping", "Event Ping", "Sneak Ping", "Poll Ping"];
 const PING_QUESTION: &str = "What should we ping you for?";
 /// Raised when the blueprint gains something an already built server should get too.
-const BLUEPRINT_VERSION: u32 = 2;
+const BLUEPRINT_VERSION: u32 = 3;
+const COUNT_EVERY: u64 = 600;
+const MILESTONES: [u64; 6] = [100, 1_000, 10_000, 100_000, 1_000_000, 10_000_000];
+const STARS: u64 = 3;
+const QUESTIONS: [&str; 14] = [
+    "Which card would you pull first?", "Best squad you have built so far?", "Which anime should get cards next?",
+    "Luckiest pull story, go.", "What would you add to the game?", "Strongest character in your opinion?",
+    "Do you save up or open packs right away?", "Which opening theme goes hardest?", "Underrated character who deserves a card?",
+    "Sword users or fist fighters?", "What got you into anime?", "Dream card art, describe it.",
+    "Which villain would you play as?", "One power from any anime. Which?",
+];
+/// `(question, answers)`, one a week.
+const POLLS: [(&str, [&str; 3]); 4] = [
+    ("What should the next update focus on?", ["More cards", "New game mode", "Quality of life"]),
+    ("Favorite way to play?", ["Collecting", "Battling", "Trading"]),
+    ("When do you play most?", ["After school", "Evenings", "Weekends"]),
+    ("Which events do you want?", ["Squad challenges", "Game nights", "Art contests"]),
+];
 /// `(emoji, role, color)` members give themselves in #roles; one color at a time.
 const COLOR_ROLES: [(&str, &str, u32); 6] = [
     ("🔴", "Red", 0xE74C3C), ("🟠", "Orange", 0xE67E22), ("🟡", "Yellow", 0xF1C40F),
@@ -245,7 +262,12 @@ pub fn shown_name(name: &str) -> String {
         "codes" => "🎁", "faq" => "❓", "roles" => "🎭", "general" => "💬", "card-pulls" => "🃏",
         "squads-and-strategy" => "⚔️", "help" => "🙋", "off-topic" => "🎲", "bug-reports" => "🐛",
         "suggestions" => "💡", "open-a-ticket" => "🎫", "mod-log" => "🗂️", "automod-alerts" => "🚨",
-        "staff-chat" => "🔒", "START HERE" => return "✨ START HERE".into(), "COMMUNITY" => return "💫 COMMUNITY".into(),
+        "staff-chat" => "🔒", "links" => "🔗", "scam-awareness" => "‼️", "media" => "📷", "questions" => "❔",
+        "team-building" => "🧩", "private-servers" => "🌐", "question-of-the-day" => "💭", "levels" => "⭐",
+        "starboard" => "🌟", "dont-type-here" => "🚫",
+        "members" => return "👥 Members".into(), "playing" => return "🎮 Playing".into(),
+        "lobby-1" => return "🔊 Lobby 1".into(), "lobby-2" => return "🔊 Lobby 2".into(),
+        "STATS" => return "📊 STATS".into(), "VOICE" => return "🔊 VOICE".into(), "START HERE" => return "✨ START HERE".into(), "COMMUNITY" => return "💫 COMMUNITY".into(),
         "FEEDBACK" => return "📝 FEEDBACK".into(), "SUPPORT" => return "🛟 SUPPORT".into(), "STAFF" => return "🛡️ STAFF".into(),
         _ => return name.to_string(),
     };
@@ -254,6 +276,15 @@ pub fn shown_name(name: &str) -> String {
 
 fn url_emoji(emoji: &str) -> String {
     emoji.bytes().map(|b| format!("%{b:02X}")).collect()
+}
+
+/// A Roblox id: digits only, any length.
+fn snowflake_free_id(id: &str) -> R<&str> {
+    if !id.is_empty() && id.len() <= 20 && id.bytes().all(|b| b.is_ascii_digit()) {
+        Ok(id)
+    } else {
+        Err("that is not a Roblox id".to_string())
+    }
 }
 
 /// `(key, message, [(emoji, role)])` for the pickers in #roles.
@@ -285,6 +316,8 @@ pub fn blueprint() -> Blueprint {
     roles.extend(COLOR_ROLES.iter().map(|(_, name, color)| plain(name, false, *color)));
     roles.extend(PING_ROLES.iter().map(|name| plain(name, false, 0)));
     let mut channels = vec![
+        ch("STATS", "members", 2, Read, 0, false),
+        ch("STATS", "playing", 2, Read, 0, false),
         ch("START HERE", "rules", 0, Read, 0, true),
         ch("START HERE", "announcements", 5, Read, 0, true),
         ch("START HERE", "update-log", 0, Read, 0, true),
@@ -293,11 +326,23 @@ pub fn blueprint() -> Blueprint {
         ch("START HERE", "codes", 0, Read, 0, true),
         ch("START HERE", "faq", 0, Read, 0, true),
         ch("START HERE", "roles", 0, Read, 0, true),
+        ch("START HERE", "links", 0, Read, 0, true),
+        ch("START HERE", "scam-awareness", 0, Read, 0, false),
         ch("COMMUNITY", "general", 0, Send, 5, true),
         ch("COMMUNITY", "card-pulls", 0, Send, 15, true),
         ch("COMMUNITY", "squads-and-strategy", 0, Send, 0, true),
         ch("COMMUNITY", "help", 0, Send, 0, true),
         ch("COMMUNITY", "off-topic", 0, Send, 0, true),
+        ch("COMMUNITY", "media", 0, Send, 10, true),
+        ch("COMMUNITY", "questions", 0, Send, 0, true),
+        ch("COMMUNITY", "team-building", 0, Send, 0, false),
+        ch("COMMUNITY", "private-servers", 0, Send, 30, false),
+        ch("COMMUNITY", "question-of-the-day", 0, Send, 30, true),
+        ch("COMMUNITY", "levels", 0, Read, 0, false),
+        ch("COMMUNITY", "starboard", 0, Read, 0, false),
+        ch("COMMUNITY", "dont-type-here", 0, Send, 0, false),
+        ch("VOICE", "lobby-1", 2, Send, 0, false),
+        ch("VOICE", "lobby-2", 2, Send, 0, false),
         ch("FEEDBACK", "bug-reports", 15, Send, 0, false),
         ch("FEEDBACK", "suggestions", 15, Send, 0, false),
         ch("SUPPORT", "open-a-ticket", 0, Read, 0, false),
@@ -344,6 +389,9 @@ pub fn blueprint() -> Blueprint {
             ("rules", "**Rules**\n1. You must be 13 or older.\n2. Be kind. No harassment or hate.\n3. No selling, buying or cross-trading.\n4. No exploits or scripts.\n5. No ads or invite links.\n6. Staff never ask for your password, cookies, codes or payment.\n7. Messages that break a rule are blocked. Repeats lead to a timeout, and a person decides about any ban.\n\nAn AI agent helps run and moderate this server. To reach a human, open a ticket and say so."),
             ("faq", "**Help**\nQuestions go in #help, bugs in #bug-reports (include your device and the steps), ideas in #suggestions. For anything private, use #open-a-ticket."),
             ("codes", "Codes are posted here only after they work in the live game. They are free and open to everyone."),
+            ("links", "**Official links**\nThe game link is posted here the moment it is live. Trust only links in this channel."),
+            ("scam-awareness", "**Stay safe**\nNobody here gives free Robux. Never click \"free\" links, never share your password or cookie, and never run a file or script someone sends. Staff will not DM you first."),
+            ("dont-type-here", "**Do not type here.** This channel catches hacked and spam accounts: anything sent here is deleted and the sender is timed out for a day."),
             ("open-a-ticket", "React with 🎫 to open a private ticket (report a player, lost progress, appeal). Staff will never ask for your password."),
         ],
     }
@@ -380,6 +428,28 @@ struct State {
     /// Channel id -> newest message already counted.
     #[serde(default)]
     xp_cursor: BTreeMap<String, String>,
+    /// The published game, once Open-Ro has put it live.
+    #[serde(default)]
+    universe: String,
+    /// When the counters were last updated, and what they showed.
+    #[serde(default)]
+    counted_at: u64,
+    /// Highest visit milestone already seen; none until the first look.
+    #[serde(default)]
+    milestone: Option<u64>,
+    #[serde(default)]
+    asked_at: u64,
+    #[serde(default)]
+    asked: usize,
+    #[serde(default)]
+    polled_at: u64,
+    #[serde(default)]
+    polled: usize,
+    /// Messages already on the starboard.
+    #[serde(default)]
+    starred: BTreeSet<String>,
+    #[serde(default)]
+    trap_cursor: Option<String>,
     /// `member:role` for roles given through #roles, so a second tap takes one back.
     #[serde(default)]
     picked: BTreeSet<String>,
@@ -415,6 +485,7 @@ fn cap(kind: &str) -> Option<(usize, u64)> {
         // Each welcome mentions up to 20 joiners, so a join flood is a mass ping too.
         "welcome" => Some((3, 3_600)),
         "levelup" => Some((10, 3_600)),
+        "auto" => Some((12, 3_600)),
         "timeout" => Some((20, 3_600)),
         "alias" => Some((2, 3_600)),
         "art" => Some((6, 3_600)),
@@ -1182,7 +1253,7 @@ impl Discord {
                     }
                     id
                 }
-                None if !community && spec.kind != 0 => {
+                None if !community && matches!(spec.kind, 5 | 15) => {
                     run.blocked("channel", spec.name, "owner step: enable Community, then apply again");
                     continue;
                 }
@@ -1541,7 +1612,11 @@ impl Discord {
         let strikes = self.moderate_alerts(&mut st, &mut errors).map_err(|e| errors.push(format!("auto-moderation: {e}"))).unwrap_or(0);
         let roles = self.pick_roles(&mut st, &mut errors).map_err(|e| errors.push(format!("role picker: {e}"))).unwrap_or(0);
         let levels = self.level_up(&mut st, &mut errors).map_err(|e| errors.push(format!("levels: {e}"))).unwrap_or(0);
-        Ok(json!({ "roles_changed": roles, "level_ups": levels, "welcomed": welcomed, "tickets_closed": closed, "tickets_opened": opened, "strikes": strikes, "errors": errors }))
+        let trapped = self.spring_trap(&mut st, &mut errors).map_err(|e| errors.push(format!("trap channel: {e}"))).unwrap_or(0);
+        self.daily(&mut st).map_err(|e| errors.push(format!("daily posts: {e}"))).ok();
+        self.starboard(&mut st).map_err(|e| errors.push(format!("starboard: {e}"))).ok();
+        self.count(&mut st).map_err(|e| errors.push(format!("counters: {e}"))).ok();
+        Ok(json!({ "trapped": trapped, "roles_changed": roles, "level_ups": levels, "welcomed": welcomed, "tickets_closed": closed, "tickets_opened": opened, "strikes": strikes, "errors": errors }))
     }
 
     /// The ladder. Discord's AutoMod already blocks the message and says why. Each alert it
@@ -1658,7 +1733,7 @@ impl Discord {
     /// Chatting earns level roles. Only who wrote and when is looked at, never the text.
     fn level_up(&self, st: &mut State, errors: &mut Vec<String>) -> R<usize> {
         let g = st.guild_id.clone();
-        let general = st.managed.get("channel:general").cloned();
+        let general = st.managed.get("channel:levels").or_else(|| st.managed.get("channel:general")).cloned();
         let mut ups = 0;
         for name in XP_CHANNELS {
             let Some(cid) = st.managed.get(&format!("channel:{name}")).cloned() else { continue };
@@ -1699,6 +1774,144 @@ impl Discord {
         }
         self.save(st)?;
         Ok(ups)
+    }
+
+    /// Anything sent in the trap channel is a hacked or spam account: delete, day timeout, tell staff.
+    fn spring_trap(&self, st: &mut State, errors: &mut Vec<String>) -> R<usize> {
+        let Some(trap) = st.managed.get("channel:dont-type-here").cloned() else {
+            return Ok(0);
+        };
+        let Some(cursor) = st.trap_cursor.clone() else {
+            let now = (now_secs() * 1000).saturating_sub(DISCORD_EPOCH_MS) << 22;
+            st.trap_cursor = Some(now.to_string());
+            return self.save(st).map(|_| 0);
+        };
+        let new = self.get(&format!("/channels/{trap}/messages?after={cursor}&limit=20"))?;
+        let mut caught = 0;
+        for m in list(&new) {
+            let (id, user) = (text(&m["id"]), text(&m["author"]["id"]));
+            if id.parse::<u64>().unwrap_or(0) > st.trap_cursor.as_deref().and_then(|c| c.parse().ok()).unwrap_or(0) {
+                st.trap_cursor = Some(id.to_string());
+            }
+            if m["author"]["bot"] == true || m["type"] != 0 || snowflake(user).is_err() || snowflake(id).is_err() {
+                continue;
+            }
+            caught += 1;
+            if let Err(e) = self.write("delete", "DELETE", &format!("/channels/{trap}/messages/{id}"), None, Some("trap channel")) {
+                errors.push(format!("trap delete: {e}"));
+            }
+            let what = match self.timeout_member(user, 1440, "typed in the trap channel") {
+                Ok(_) => "timed out for 24 h",
+                Err(_) => "could not be timed out",
+            };
+            if let Some(log) = st.managed.get("channel:mod-log").cloned() {
+                if let Err(e) = self.post_message(&log, &format!("<@{user}> typed in the trap channel and {what}. If their account was hacked, they should change their password."), None) {
+                    errors.push(format!("mod-log: {e}"));
+                }
+            }
+        }
+        self.save(st)?;
+        Ok(caught)
+    }
+
+    /// A question a day and a poll a week, so the server never looks empty.
+    fn daily(&self, st: &mut State) -> R<()> {
+        let now = now_secs();
+        if let Some(c) = st.managed.get("channel:question-of-the-day").cloned() {
+            if now >= st.asked_at + 86_400 {
+                let body = json!({ "content": format!("💭 **Question of the day**\n{}", QUESTIONS[st.asked % QUESTIONS.len()]), "allowed_mentions": { "parse": [] } });
+                self.write("auto", "POST", &format!("/channels/{c}/messages"), Some(&body), None)?;
+                (st.asked_at, st.asked) = (now, st.asked + 1);
+                self.save(st)?;
+            }
+        }
+        if let Some(c) = st.managed.get("channel:polls").cloned() {
+            if now >= st.polled_at + 7 * 86_400 {
+                let (question, answers) = POLLS[st.polled % POLLS.len()];
+                let answers: Vec<Value> = answers.iter().map(|a| json!({ "poll_media": { "text": a } })).collect();
+                // Marked done first: a server that refuses polls is asked weekly, not every minute.
+                (st.polled_at, st.polled) = (now, st.polled + 1);
+                self.save(st)?;
+                self.write("auto", "POST", &format!("/channels/{c}/messages"), Some(&json!({ "poll": { "question": { "text": question }, "answers": answers, "duration": 168 } })), None)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Messages with enough stars get a link on the starboard. The text is not copied.
+    fn starboard(&self, st: &mut State) -> R<()> {
+        let Some(board) = st.managed.get("channel:starboard").cloned() else {
+            return Ok(());
+        };
+        for name in ["general", "card-pulls", "media"] {
+            let Some(cid) = st.managed.get(&format!("channel:{name}")).cloned() else { continue };
+            for m in list(&self.get(&format!("/channels/{cid}/messages?limit=50"))?) {
+                let stars = list(&m["reactions"]).iter().find(|r| r["emoji"]["name"] == "⭐").and_then(|r| r["count"].as_u64()).unwrap_or(0);
+                let (Ok(id), Ok(user)) = (snowflake(text(&m["id"])), snowflake(text(&m["author"]["id"]))) else { continue };
+                if stars < STARS || st.starred.contains(id) {
+                    continue;
+                }
+                let body = json!({ "content": format!("🌟 <@{user}> in <#{cid}>: https://discord.com/channels/{}/{cid}/{id}", st.guild_id), "allowed_mentions": { "parse": [] } });
+                self.write("auto", "POST", &format!("/channels/{board}/messages"), Some(&body), None)?;
+                st.starred.insert(id.to_string());
+                self.save(st)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Member and player counters, and a cheer when the game passes a visit milestone.
+    fn count(&self, st: &mut State) -> R<()> {
+        let now = now_secs();
+        if now < st.counted_at + COUNT_EVERY {
+            return Ok(());
+        }
+        st.counted_at = now;
+        self.save(st)?;
+        let guild = self.get(&format!("/guilds/{}?with_counts=true", st.guild_id))?;
+        let mut shown = vec![("members", guild["approximate_member_count"].as_u64(), "👥 Members")];
+        let mut visits = None;
+        if !st.universe.is_empty() {
+            // Roblox's public figures; no key. Loopback bases are the test double.
+            let roblox = if self.base.starts_with("http://127.0.0.1:") { self.base.trim_end_matches("/api/v10") } else { "https://games.roblox.com" };
+            let v: Value = self.http.get(&format!("{roblox}/v1/games?universeIds={}", st.universe)).call()
+                .map_err(|_| "could not reach Roblox".to_string())?.into_json().map_err(|e| e.to_string())?;
+            shown.push(("playing", v["data"][0]["playing"].as_u64(), "🎮 Playing"));
+            visits = v["data"][0]["visits"].as_u64();
+        }
+        for (name, n, label) in shown {
+            let (Some(id), Some(n)) = (st.managed.get(&format!("channel:{name}")), n) else { continue };
+            let want = format!("{label}: {n}");
+            if text(&self.get(&format!("/channels/{id}"))?["name"]) != want {
+                self.write("auto", "PATCH", &format!("/channels/{id}"), Some(&json!({ "name": want })), None)?;
+            }
+        }
+        if let Some(visits) = visits {
+            let passed = MILESTONES.iter().copied().filter(|m| visits >= *m).max().unwrap_or(0);
+            if st.milestone.is_some_and(|seen| passed > seen) {
+                if let Some(c) = st.managed.get("channel:update-log").cloned() {
+                    self.post_message(&c, &format!("🎉 **{passed} visits!** Thank you all for playing."), None)?;
+                }
+            }
+            st.milestone = Some(passed.max(st.milestone.unwrap_or(0)));
+            self.save(st)?;
+        }
+        Ok(())
+    }
+
+    /// The game went live: remember it for the counters and put its link in #links, once.
+    pub fn set_game(&self, universe: &str, place: &str) -> R<()> {
+        let (universe, place) = (snowflake_free_id(universe)?, snowflake_free_id(place)?);
+        let _s = lock(&STATE);
+        let mut st = self.connected()?;
+        if st.universe == universe {
+            return Ok(());
+        }
+        if let Some(c) = st.managed.get("channel:links").cloned() {
+            self.post_message(&c, &format!("🎮 **Play now:** https://www.roblox.com/games/{place}"), None)?;
+        }
+        (st.universe, st.counted_at, st.milestone) = (universe.to_string(), 0, None);
+        self.save(&st)
     }
 
     fn welcome(&self, st: &mut State) -> R<usize> {

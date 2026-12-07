@@ -49,7 +49,9 @@ fn now_secs() -> u64 {
 
 /// After a game update goes live: post it to the Discord server if one is connected.
 /// Never fails the publish; the answer says what happened.
-pub fn announce_published(data_dir: &Path, version: Option<u64>, notes: &str) -> Value {
+pub fn announce_published(data_dir: &Path, universe: &str, place: &str, version: Option<u64>, notes: &str) -> Value {
+    // Best effort: without Discord there is nothing to link.
+    let _ = discord_for(data_dir).set_game(universe, place);
     match discord_for(data_dir).announce_update(version, notes) {
         Ok(_) => json!("posted to #update-log"),
         Err(e) => json!(format!("not posted to Discord: {e}")),
