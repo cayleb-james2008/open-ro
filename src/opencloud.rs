@@ -4916,7 +4916,7 @@ fn project_readiness(ctx: &Ctx, root: &Path) -> R<Value> {
             } else if pt_tested {
                 format!("Latest run incomplete (MOVE: {move_status}, ACT: {act_status}, HUD: {hud_status}, blanks: {pt_blanks})")
             } else {
-                "No playtest run yet — run Headless Sandbox or Playtests to verify MOVE / ACT / HUD".to_string()
+                "Not played yet (a build's script error check does not count): run Headless Sandbox or Playtests to verify MOVE / ACT / HUD".to_string()
             }
         }),
         json!({

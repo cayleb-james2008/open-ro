@@ -315,6 +315,16 @@ function slotWrite(key: string, value: unknown) {
   }
 }
 
+// A build's file diffs only arrive once, so keep them per chat to survive a reload.
+const diffKey = (id: string) => "openro-diffs:" + id;
+function savedDiffs(id: string): ScriptFileDiff[] {
+  try {
+    return JSON.parse(localStorage.getItem(diffKey(id)) || "[]") as ScriptFileDiff[];
+  } catch {
+    return [];
+  }
+}
+
 const useMedia = (q: string) => {
   const [m, setM] = useState(() => window.matchMedia(q).matches);
   useEffect(() => {
@@ -1032,7 +1042,13 @@ export function App() {
 
   const begin = (chatId: string, p: Pending) => {
     slotWrite(noticeKey(chatId || "default"), "");
+    try { localStorage.removeItem(diffKey(chatId || "default")); } catch { /* storage unavailable */ }
     setInflight((s) => ({ ...s, [chatId || "default"]: p }));
+  };
+  const shownDiffs = latestFileDiffs.length ? latestFileDiffs : savedDiffs(activeId || "default");
+  const keepDiffs = (chatId: string, diffs: ScriptFileDiff[]) => {
+    setLatestFileDiffs(diffs);
+    try { localStorage.setItem(diffKey(chatId || "default"), JSON.stringify(diffs)); } catch { /* too big or unavailable */ }
   };
   const end = (chatId: string) =>
     setInflight((s) => {
@@ -1815,7 +1831,7 @@ export function App() {
       const diff = computePlaceDiff(beforePlace, afterPlace);
       setBuildDiff(diff);
       const scriptDiffs = computeLocalScriptDiffs(beforePlace, afterPlace);
-      if (scriptDiffs.length > 0) setLatestFileDiffs(scriptDiffs);
+      if (scriptDiffs.length > 0) keepDiffs(chatId, scriptDiffs);
       if (!v050Ready) pushLocalSnapshot(idea.title, afterPlace, diff);
     }
   };
@@ -1910,7 +1926,7 @@ export function App() {
         const scriptDiffs =
           returnedFileDiffs.length > 0 ? returnedFileDiffs : computeLocalScriptDiffs(beforePlace, afterPlace);
         if (scriptDiffs.length > 0) {
-          setLatestFileDiffs(scriptDiffs);
+          keepDiffs(chatId, scriptDiffs);
         }
         if (!v050Ready) pushLocalSnapshot(message.slice(0, 36), afterPlace, diff);
       }
@@ -1995,7 +2011,7 @@ export function App() {
           const afterPlace = await refreshAll();
           if (afterPlace) {
             setBuildDiff(computePlaceDiff(beforePlace, afterPlace));
-            setLatestFileDiffs(computeLocalScriptDiffs(beforePlace, afterPlace));
+            keepDiffs(chatId, computeLocalScriptDiffs(beforePlace, afterPlace));
           }
           return;
         }
@@ -4269,7 +4285,7 @@ export function App() {
               lastTriedIdea={lastTriedIdea}
               buildPhase={buildPhase}
               liveReply={liveReply}
-              latestFileDiffs={latestFileDiffs}
+              latestFileDiffs={shownDiffs}
               proposals={proposals}
               projectId={ship.activeId}
               updatedAtMs={place && place !== "error" ? (place as { updated_at?: number }).updated_at ?? null : null}
@@ -4300,7 +4316,7 @@ export function App() {
         {swarmBoard && (
           <TeamCard
             snapshot={swarmBoard}
-            fileDiffs={latestFileDiffs}
+            fileDiffs={shownDiffs}
             toolAcquire={toolAcquire}
             clarifyBusy={swarmBusy}
             onOpenSettings={() => { setSettingsStart("model"); setSettingsOpen(true); }}
@@ -5041,7 +5057,7 @@ export function App() {
                     proposals={proposals}
                     activeProposalId={activeProposalId}
                     onSelectProposalId={setActiveProposalId}
-                    latestFileDiffs={latestFileDiffs}
+                    latestFileDiffs={shownDiffs}
                     serverDiagnostics={serverDiagnostics}
                     busy={busy}
                     projectMode={Boolean(ship.activeId)}

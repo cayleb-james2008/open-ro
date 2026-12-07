@@ -519,6 +519,9 @@ lbl.Parent = sg
     );
     assert_eq!(st_r0, 200);
     assert!(r0["verification_tier"].is_null(), "r0={r0}");
+    // A build's "Playtest passed" only means no script errors, so Ship must not say nothing ran.
+    let detail = r0["checks"].as_array().unwrap().iter().find(|c| c["id"] == "playtest_core_loop").unwrap()["detail"].as_str().unwrap();
+    assert!(detail.contains("script error check does not count"), "detail={detail}");
 
     // Run Headless Sandbox via HTTP
     let (st_sb, sb) = api_json(
