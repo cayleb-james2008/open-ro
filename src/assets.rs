@@ -1838,7 +1838,7 @@ pub fn art_generate(store: &SecretStore, root: &Path, body: &Value) -> ArtRes<Va
     let character_art = body
         .get("character_art")
         .and_then(Value::as_bool)
-        .unwrap_or_else(|| !is_weapon_sheet && (kind.eq_ignore_ascii_case("card") || !refs.is_empty()));
+        .unwrap_or_else(|| !is_weapon_sheet && (kind.eq_ignore_ascii_case("card") || (!refs.is_empty() && !crate::style_lock::is_ui_class(kind, &out_rel))));
 
     let finalized_non_character = |raw: &str| -> String {
         if is_weapon_sheet {
