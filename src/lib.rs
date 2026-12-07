@@ -26,6 +26,7 @@ pub mod juice_critic;
 pub mod library;
 pub mod liveops;
 pub mod luau_check;
+pub mod launch_loop;
 pub mod lesson_sample;
 pub mod market_taste;
 pub mod mcp;

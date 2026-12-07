@@ -2850,6 +2850,7 @@ fn publish_via(ctx: &Ctx, root: &Path, body: &Value, base: String) -> R<Value> {
     if version_type == "Published" && body.get("confirm").and_then(Value::as_bool) != Some(true) {
         return bad("Published makes the game live. Ask the owner first, then send confirm: true.");
     }
+    crate::launch_loop::push_gate(ctx.data_dir, &place).or_else(|e| err(409, e))?;
     let (build_id, file) = latest_build(root, body.get("build_id").and_then(Value::as_str))?;
     let meta = std::fs::metadata(&file).or_else(|_| err(404, format!("The build file {} is missing; build again.", file.display())))?;
     let limit = max_publish_bytes();
@@ -2863,7 +2864,10 @@ fn publish_via(ctx: &Ctx, root: &Path, body: &Value, base: String) -> R<Value> {
     let (status, resp) = match client.call("POST", &path, Some(ct), Some(&bytes)) {
         Ok(r) => r,
         // The upload may or may not have landed; say so rather than guess.
-        Err(e) => return err(e.status, format!("{} Nothing was confirmed: check the place's version history on Roblox before publishing again; trying again is safe (it only adds a version).", e.msg)),
+        Err(e) => {
+            crate::launch_loop::record_push(ctx.data_dir, &place, None, false, Some((0, &e.msg)));
+            return err(e.status, format!("{} Nothing was confirmed: check the place's version history on Roblox before publishing again; trying again is safe (it only adds a version).", e.msg));
+        }
     };
     if !(200..300).contains(&status) {
         let why = match status {
@@ -2871,9 +2875,11 @@ fn publish_via(ctx: &Ctx, root: &Path, body: &Value, base: String) -> R<Value> {
             400 | 409 => format!("Roblox rejected the place file. {}", client.upstream_msg(status, &resp)),
             _ => client.upstream_msg(status, &resp),
         };
+        crate::launch_loop::record_push(ctx.data_dir, &place, None, false, Some((status, &why)));
         return err(502, format!("{why} Nothing was published."));
     }
     let v: Value = serde_json::from_slice(&resp).unwrap_or_else(|_| json!({}));
+    crate::launch_loop::record_push(ctx.data_dir, &place, v.get("versionNumber").and_then(Value::as_u64), version_type == "Published", None);
     let mut out = json!({
         "ok": true, "versionNumber": v.get("versionNumber"), "versionType": version_type,
         "build_id": build_id, "bytes": bytes.len(),

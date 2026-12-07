@@ -1251,6 +1251,7 @@ impl AdsManager {
         let action = match request {
             SpendRequest::Create { spec } => {
                 spec.check()?;
+                crate::launch_loop::ads_gate(&self.data_dir, &spec.target_universe_id).or_else(denied)?;
                 self.check_minimum(&spec.target_universe_id, &spec.budget_type, spec.budget_micros, spec.duration_days)?;
                 let check = self.validate(&spec)?;
                 if check["valid"] != true {
