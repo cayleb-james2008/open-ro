@@ -3,14 +3,14 @@
 [![Latest release](https://img.shields.io/github/v/release/cayleb-james2008/open-ro)](https://github.com/cayleb-james2008/open-ro/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Open-Ro is a Roblox game builder you talk to. Describe the game you want in a chat, an agent builds it in the background, and you approve the steps that matter.
+**You talk, an agent builds, you approve.** Describe the Roblox game you want in a chat. The agent writes it and playtests it, and you approve the steps that matter. Ask for a Discord and it sets one up for your game, asking you only for the parts Discord requires you to do.
 
-It is one program that runs on your own computer and opens its own window.
+It is open source: one program that runs on your own computer and opens its own window.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/hero-dark.png" />
-    <img src="docs/screenshots/hero-light.png" alt="Open-Ro window: project files on the left, the chat in the middle, a game preview on the right" width="100%" />
+    <img src="docs/screenshots/hero-light.png" alt="Open-Ro after building a lava obby: the chat on the left shows the playtest passed, the panel on the right lists what the agent wrote" width="100%" />
   </picture>
 </p>
 
