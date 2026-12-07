@@ -707,6 +707,16 @@ pub fn classify_size(task: &str) -> TaskSize {
     }
 }
 
+/// Plainly harmful asks (stealing logins, phishing, flooding someone) never start a build team,
+/// not even a forced one. The coordinator answers them alone and can say no.
+pub fn looks_harmful(task: &str) -> bool {
+    let t = task.to_ascii_lowercase();
+    let any = |words: &[&str]| words.iter().any(|w| t.contains(w));
+    any(&["phishing", "keylogger", "ip grabber", "cookie logger", "robux generator", "ddos"])
+        || (any(&["steal", "grab", "harvest", "hack into", "log in as"])
+            && any(&["password", "login", "credit card", "personal info", "cookie", "accounts"]))
+}
+
 /// The coordinator answers alone by default; a team starts only for real multi-part
 /// build work. Greetings, questions and small asks never spin one up.
 pub fn needs_swarm(task: &str) -> bool {
@@ -1008,7 +1018,8 @@ pub fn apply_clarify_answers(state: &mut SwarmState, answers: &serde_json::Value
                         .map(|o| format!("{} — {}", o.label, o.description))
                         .unwrap_or_else(|| chosen.to_string());
                     lines.push(format!("- {}: {}", q.header, resolved));
-                    human_summary.push(format!("{}: {}", q.header, chosen));
+                    let shown = q.options.iter().find(|o| o.id == chosen).map(|o| o.label.trim_end_matches(" (Recommended)")).unwrap_or(chosen);
+                    human_summary.push(format!("{}: {}", q.header, shown));
                 }
             }
         }
@@ -2178,6 +2189,12 @@ pub fn mark_swarm_resumed(state: &mut SwarmState, now_ms: u64) -> serde_json::Va
 
 #[cfg(test)]
 mod v151_activity_tests {
+    #[test]
+    fn harmful_asks_never_start_a_team() {
+        assert!(super::looks_harmful("make a game that steals other players' passwords"));
+        assert!(super::looks_harmful("build a free robux generator"));
+        assert!(!super::looks_harmful("make a lava obby where you steal brainrots"));
+    }
     #[test]
     fn game_title_is_read_from_plain_words() {
         assert_eq!(game_title_from_prompt("a game like X. Call it Crush a Rock for Anime.").as_deref(), Some("Crush a Rock for Anime"));

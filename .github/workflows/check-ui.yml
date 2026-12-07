@@ -71,7 +71,7 @@ jobs:
         working-directory: frontend
         run: npm run check:ui
 
-      # Simulated users: six personas in first-run sandboxes (reuses the binary check:ui just built).
+      # Simulated users: twelve personas in first-run sandboxes (reuses the binary check:ui just built).
       - name: check:users
         working-directory: frontend
         run: npm run check:users
@@ -82,4 +82,61 @@ jobs:
         with:
           name: check-ui-out
           path: frontend/e2e/.out
+          if-no-files-found: ignore
+
+  # Launch journeys (first launch, wrong key, phone, offline, Ship, Discord, ads, other languages, long chats).
+  # A second job so check-ui stays a few minutes; it builds the binary itself and runs in parallel.
+  check-journeys:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: check-ui-cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: check-ui-cargo-${{ runner.os }}-
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Fetch crates
+        run: cargo fetch --locked
+
+      - name: Install Chromium
+        working-directory: frontend
+        run: |
+          npx playwright-core install --with-deps chromium
+          echo "CHROME_PATH=$(node -e "console.log(require('playwright-core').chromium.executablePath())")" >> "$GITHUB_ENV"
+
+      - name: Build the app
+        working-directory: frontend
+        run: node -e "import('./e2e/fixture.mjs').then(m => m.build())"
+
+      - name: check:journeys
+        working-directory: frontend
+        run: npm run check:journeys
+
+      - name: Upload sim logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: check-journeys-out
+          path: frontend/e2e/.out/sim
           if-no-files-found: ignore

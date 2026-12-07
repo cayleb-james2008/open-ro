@@ -13823,8 +13823,9 @@ fn try_route_swarm_default(
                 respond_err(stream, "400 Bad Request", "missing non-empty string 'task'");
                 return true;
             };
-            if !body.get("force").and_then(Value::as_bool).unwrap_or(false)
-                && !crate::swarm_default::needs_swarm(task)
+            if crate::swarm_default::looks_harmful(task)
+                || (!body.get("force").and_then(Value::as_bool).unwrap_or(false)
+                    && !crate::swarm_default::needs_swarm(task))
             {
                 respond_json(stream, "200 OK", &json!({ "ok": true, "swarm": false }));
                 return true;

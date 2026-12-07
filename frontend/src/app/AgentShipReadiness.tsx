@@ -13,10 +13,10 @@ import type { Ship } from "./ship/useShip";
 type ShipSection = "readiness" | "dropoff" | "thumbnails" | "growth";
 
 const SAFETY_LOCKS = [
-  "PRIVATE visibility",
-  "isForSale=false",
-  "spend_approved=false",
-  "public promotion disabled",
+  "Private: only you can see it",
+  "Not for sale",
+  "No money spent without your OK",
+  "Not shared publicly",
 ] as const;
 
 export function AgentShipReadiness({
@@ -148,7 +148,7 @@ export function AgentShipReadiness({
       ) : (
         <>
           <section className="flex flex-col gap-2 rounded-card border border-hairline bg-surface p-3">
-        <h3 className="text-xs font-medium text-ink-3">One-click agent intents</h3>
+        <h3 className="text-xs font-medium text-ink-3">Quick requests</h3>
         <div className="flex flex-wrap gap-1.5">
           <Button
             type="button"
@@ -172,7 +172,7 @@ export function AgentShipReadiness({
             className="gap-1.5 bg-surface max-md:min-h-11"
           >
             <ShieldCheck className="size-3.5" strokeWidth={1.5} aria-hidden />
-            <span>Ask the team to run publish guard</span>
+            <span>Ask the team to check it is safe to publish</span>
           </Button>
           <Button
             type="button"

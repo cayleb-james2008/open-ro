@@ -256,11 +256,11 @@ try {
   await shipPanel.waitFor({ state: "visible", timeout: 10000 });
   const shipTxt = await shipPanel.innerText();
   check(
-    "Ship readiness displays PRIVATE, isForSale=false, spend_approved=false & public promotion lock",
-    shipTxt.includes("PRIVATE visibility") &&
-      shipTxt.includes("isForSale=false") &&
-      shipTxt.includes("spend_approved=false") &&
-      shipTxt.includes("public promotion disabled"),
+    "Ship readiness shows the private, not-for-sale, no-spend and not-public locks in plain words",
+    shipTxt.includes("Private: only you can see it") &&
+      shipTxt.includes("Not for sale") &&
+      shipTxt.includes("No money spent without your OK") &&
+      shipTxt.includes("Not shared publicly"),
     shipTxt.slice(0, 140),
   );
   await assertLayoutInvariants(p, "1440x900 Light Ship Readiness");
@@ -293,9 +293,9 @@ try {
   await p.getByRole("button", { name: "Ship", exact: true }).first().click();
   await shipPanel.waitFor({ state: "visible", timeout: 8000 });
   check(
-    "Ship readiness offers one-click QA, publish guard & private package swarm intents",
+    "Ship readiness offers quick QA, publish check & private package requests",
     (await shipPanel.getByRole("button", { name: "Ask the team to run QA" }).isVisible()) &&
-      (await shipPanel.getByRole("button", { name: "Ask the team to run publish guard" }).isVisible()) &&
+      (await shipPanel.getByRole("button", { name: "Ask the team to check it is safe to publish" }).isVisible()) &&
       (await shipPanel.getByRole("button", { name: "Ask the team to prepare private package" }).isVisible()),
   );
 

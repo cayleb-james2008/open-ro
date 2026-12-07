@@ -299,7 +299,7 @@ export function StartupWizard({
                   <div className="flex flex-wrap items-center gap-2">
                     <Button variant="default" size="sm" disabled={busy === "studio"} onClick={() => void embedAndOpenProject()} className="max-md:min-h-11">
                       <Rocket className="size-3.5" strokeWidth={1.5} aria-hidden />
-                      {busy === "studio" ? "Opening…" : "Embed & Open Project in Studio"}
+                      {busy === "studio" ? "Opening…" : "Open Project in Studio"}
                     </Button>
                     {(embed?.already_logged_in || embed?.studio_running) && embed?.place_open !== false && (
                       <Button variant="outline" size="sm" disabled={busy === "studio"} onClick={() => void launchOrGrabStudio()} className="max-md:min-h-11">
