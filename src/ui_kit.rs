@@ -1114,18 +1114,23 @@ fn collect_explicit_ui_refs(body: &Value) -> Vec<String> {
     out
 }
 
-/// Up to 4 reference icon/UI images the agent saved in `.openro/visual_refs/ui/` (project-relative paths).
+/// Up to 4 reference images the agent saved for this game: its own style anchors in
+/// `.openro/visual_refs/style/` first, then icon/UI references in `.openro/visual_refs/ui/`.
 fn project_ui_references(root: &Path) -> Vec<String> {
-    let dir = ".openro/visual_refs/ui";
-    let mut names: Vec<String> = std::fs::read_dir(root.join(dir))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|n| matches!(n.rsplit('.').next().map(str::to_ascii_lowercase).as_deref(), Some("png" | "jpg" | "jpeg" | "webp")))
-        .collect();
-    names.sort();
-    names.into_iter().take(4).map(|n| format!("{dir}/{n}")).collect()
+    let mut out = Vec::new();
+    for dir in [".openro/visual_refs/style", ".openro/visual_refs/ui"] {
+        let mut names: Vec<String> = std::fs::read_dir(root.join(dir))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| e.file_name().into_string().ok())
+            .filter(|n| matches!(n.rsplit('.').next().map(str::to_ascii_lowercase).as_deref(), Some("png" | "jpg" | "jpeg" | "webp")))
+            .collect();
+        names.sort();
+        out.extend(names.into_iter().map(|n| format!("{dir}/{n}")));
+    }
+    out.truncate(4);
+    out
 }
 
 /// Generate (or slice an existing) UI Kit asset sheet + build the matching mixable ScreenDoc.

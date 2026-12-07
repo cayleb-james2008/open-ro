@@ -1317,6 +1317,38 @@ fn resolve_reference_images(root: &Path, body: &Value) -> ArtRes<Vec<ResolvedRef
     Ok(out)
 }
 
+/// Appended whenever style references are attached automatically.
+pub const STYLE_ONLY_INSTRUCTION: &str = "Study the attached reference images ONLY for art style: outline weight, shading steps, colour saturation, glints and polish. Copy no objects, characters, logos or layout from them; draw only what is requested above.";
+
+/// True for icons, game pass / badge / thumbnail art and other UI assets.
+fn is_ui_asset(kind: &str, out_rel: &str) -> bool {
+    let k = kind.to_ascii_lowercase();
+    out_rel.starts_with("art/ui/")
+        || out_rel.starts_with("art/icons/")
+        || ["ui", "icon", "gamepass", "game_pass", "pass", "badge", "thumbnail", "button", "currency", "product"].iter().any(|w| k.contains(w))
+}
+
+/// Up to 4 style anchors: the game's own style references first (`.openro/visual_refs/style/`,
+/// e.g. the source game's screenshots), then saved icon/UI references (`.openro/visual_refs/ui/`).
+fn project_style_refs(root: &Path) -> Vec<ResolvedRefImage> {
+    let mut out: Vec<ResolvedRefImage> = Vec::new();
+    for dir in [".openro/visual_refs/style", ".openro/visual_refs/ui"] {
+        let mut names: Vec<String> = std::fs::read_dir(root.join(dir)).into_iter().flatten().flatten()
+            .filter_map(|e| e.file_name().into_string().ok()).collect();
+        names.sort();
+        for n in names {
+            if out.len() >= 4 { return out; }
+            let rel = format!("{dir}/{n}");
+            let Ok(abs) = safe_rel(root, &rel) else { continue };
+            let Ok(bytes) = std::fs::read(&abs) else { continue };
+            if let Ok((mime, _)) = detect_image_mime(&bytes) {
+                out.push((rel, abs, bytes, mime));
+            }
+        }
+    }
+    out
+}
+
 const ALLOWED_CHATGPT_SUBMIT_METHODS: [&str; 6] = [
     "keyboard-button",
     "button",
@@ -1735,6 +1767,21 @@ pub fn art_generate(store: &SecretStore, root: &Path, body: &Value) -> ArtRes<Va
         kind.to_ascii_lowercase().as_str(),
         "weapon" | "weapon_sheet" | "prop_sheet"
     );
+
+    // Every UI asset (icons, game pass art, thumbnails, buttons) must stay on the game's style:
+    // with no explicit references, attach the saved style anchors so nothing is generated from text alone.
+    let styled_prompt;
+    let raw_prompt = if refs.is_empty() && is_ui_asset(kind, &out_rel) {
+        refs = project_style_refs(root);
+        if refs.is_empty() {
+            raw_prompt
+        } else {
+            styled_prompt = format!("{raw_prompt} {}", STYLE_ONLY_INSTRUCTION);
+            styled_prompt.as_str()
+        }
+    } else {
+        raw_prompt
+    };
 
     // For weapon/prop sheets, automatically source a canonical isolated prop reference
     // into gitignored `art/references/` when `auto_reference: true` or when no reference
@@ -2715,4 +2762,24 @@ pub fn art_image(root: &Path, rel: &str) -> ArtRes<(&'static str, Vec<u8>)> {
     let bytes = std::fs::read(&abs).or_else(|e| art_err(500, format!("read image: {e}")))?;
     let (mime, _) = detect_image_mime(&bytes).map_err(|e| Oc { status: 400, msg: e })?;
     Ok((mime, bytes))
+}
+
+#[cfg(test)]
+mod style_ref_tests {
+    use super::*;
+    #[test]
+    fn ui_assets_get_style_refs_and_others_do_not() {
+        assert!(is_ui_asset("gamepass", "art/gamepass/vip.png") && is_ui_asset("card", "art/ui/x.png") && is_ui_asset("ui_icon", "art/x.png"));
+        assert!(!is_ui_asset("card", "art/cards/x.png"));
+        let d = std::env::temp_dir().join(format!("sr-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join(".openro/visual_refs/style")).unwrap();
+        std::fs::create_dir_all(d.join(".openro/visual_refs/ui")).unwrap();
+        let png = [137u8, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0];
+        std::fs::write(d.join(".openro/visual_refs/ui/b.png"), png).unwrap();
+        std::fs::write(d.join(".openro/visual_refs/style/a.png"), png).unwrap();
+        let refs = project_style_refs(&d);
+        assert_eq!(refs.len(), 2);
+        assert!(refs[0].0.contains("/style/"));
+    }
 }
