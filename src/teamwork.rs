@@ -48,6 +48,8 @@ pub(crate) fn stall_timeout_for_tool(tool: &str) -> u64 {
         | "blender_generate"
         | "ui_kit_generate"
         | "art_generate"
+        | "content_safety"
+        | "assets_upload"
         | "project_playtest"
         | "studio_verify_device"
         | "studio_verify_ui_craft"

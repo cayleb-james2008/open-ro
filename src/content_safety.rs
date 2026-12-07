@@ -201,7 +201,7 @@ pub fn fix_prompt(categories: &[String]) -> String {
     format!(
         "{FIX_PREFIX} Remove only the {what} (blood, wounds, gore, alcohol, smoking, pills or drugs). \
 Keep the character, pose, composition, colours, detail level and art style exactly the same, including any grit, \
-grime, dirt and rough battle-worn look; do not soften, simplify, clean up or cartoonify anything. Where it was, add glowing particles and sparks, and make the character's aura \
+grime, dirt and rough battle-worn look, and keep the exact same camera angle and framing (eye-level camera, neutral three-quarter view if it already is); do not soften, simplify, clean up or cartoonify anything. Where it was, add glowing particles and sparks, and make the character's aura \
 and energy effects bigger and more intense so the image looks even cooler than before."
     )
 }
@@ -362,6 +362,14 @@ mod tests {
         assert!(scan_text(p).is_empty());
         assert!(guard_prompt(p).starts_with(p));
         assert!(!scan_text("hero, no weapons, but gore everywhere").is_empty());
+    }
+
+    #[test]
+    fn the_fix_prompt_passes_the_chatgpt_drivers_camera_check() {
+        let p = fix_prompt(&["blood".to_string()]);
+        assert_eq!(crate::assets::prepare_character_prompt(&p).unwrap(), crate::assets::collapse_one_line(&p));
+        let g = guard_prompt(&p);
+        assert!(!g.contains('\n') && g.to_lowercase().contains("eye-level"));
     }
 
     #[test]
