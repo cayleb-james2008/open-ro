@@ -3,14 +3,14 @@
 [![Latest release](https://img.shields.io/github/v/release/cayleb-james2008/open-ro)](https://github.com/cayleb-james2008/open-ro/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**You talk, an agent builds, you approve.** Describe the Roblox game you want in a chat. The agent writes it and playtests it, and you approve the steps that matter. Ask for a Discord and it sets one up for your game, asking you only for the parts Discord requires you to do.
+**An agent swarm that builds your Roblox game ideas end to end.** Type your idea, and a team of AI agents works on the scripts, screens, art, playtesting and a Discord for your players, while you approve the steps that matter.
 
-It is open source: one program that runs on your own computer and opens its own window.
+It is free and open source, and runs on your own computer.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/hero-dark.png" />
-    <img src="docs/screenshots/hero-light.png" alt="Open-Ro after building a lava obby: the chat on the left shows the playtest passed, the panel on the right lists what the agent wrote" width="100%" />
+    <img src="docs/screenshots/hero-light.png" alt="Open-Ro while an agent team builds a sky island obby: the request and task list in the chat, and a map of the agents working on the right" width="100%" />
   </picture>
 </p>
 
