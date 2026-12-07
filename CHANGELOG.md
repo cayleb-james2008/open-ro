@@ -1,7 +1,7 @@
 ## [Unreleased]
 
 - **No banner when you are offline:** the automatic update check failing for lack of internet no longer shows an error at the top of the app; pressing Check updates still says so.
-- **Weekly game check-in (off until you turn it on in Settings):** once a week, while Open-Ro is open and the game is published, the agent looks at players, return rate and revenue and tells you in plain words what is going well, what worries it and the one change it would make first. It only reads.
+- **Weekly game check-in (off until you turn it on in Settings):** once a week, while Open-Ro is open and the game is published, the agent looks at players, return rate and revenue and tells you in plain words what is going well, what worries it and the one change it would make first. It only reads. If your Discord is connected and reading members' messages is allowed, it also reads #bug-reports and #suggestions and tells you what players keep reporting or asking for.
 - **Plain steps for the Windows and Mac warnings** in the README and on the download page (Open-Ro is not signed, so the first run shows one).
 - **Keep running in the background:** a Settings switch makes Open-Ro start by itself when you sign in and restart if it stops, so the Discord helper keeps working without a window. It no longer needs a typed command.
 - **Setup scrolls on small or zoomed screens:** the first-run card was cut off at 200% zoom, hiding its Next button; it now scrolls.
