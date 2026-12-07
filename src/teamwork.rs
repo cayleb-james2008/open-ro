@@ -3760,6 +3760,26 @@ fn handle_coordinator_empty_task_step_cap(
     will_rewake
 }
 
+/// A coordinator that spends a whole wake after every task is settled without finishing
+/// would be re-woken forever. Finish for it, and say what was not verified.
+fn finish_run_at_step_cap(handle: &Arc<RunHandle>, agent_name: &str) -> bool {
+    let mut st = handle.state.lock().unwrap();
+    let is_coordinator = st.agent_index(agent_name).is_some_and(|i| st.roster[i].role == "coordinator");
+    let settled = !st.tasks.is_empty()
+        && st.tasks.iter().all(|t| matches!(t.status, TaskStatus::Done | TaskStatus::Cancelled));
+    if !is_coordinator || !settled || st.status != RunStatus::Running {
+        return false;
+    }
+    let blocker = check_active_contract_before_finish(&st.project_dir, false)
+        .and_then(|_| crate::quality_gate::check_finish(&st.project_dir, &st.id, false).map(|_| ()));
+    let summary = match blocker {
+        Ok(()) => "Every task is done.".to_string(),
+        Err(why) => format!("NOT fully verified: {why}"),
+    };
+    finalize_completed_run(&mut st, handle, agent_name, &summary);
+    true
+}
+
 fn run_agent_wake_cycle(
     shared: &Arc<Shared>,
     mgr: &Arc<TeamworkManager>,
@@ -4570,6 +4590,9 @@ fn run_agent_wake_cycle(
     }
     // Wake step cap reached without an explicit `done` / park return:
     // prevent silent Coordinator abandonment when 0 tasks were created.
+    if finish_run_at_step_cap(handle, agent_name) {
+        return Ok(());
+    }
     let need_notify = {
         let mut st = handle.state.lock().unwrap();
         handle_coordinator_empty_task_step_cap(&mut st, agent_name, last_turn_num)
@@ -12726,6 +12749,38 @@ if args.action == "configure":
             !st.agent_has_work(0),
             "exhausted step-cap diagnostic must not @mention coordinator into an infinite loop"
         );
+
+        // Every task settled but the coordinator never finished: the cap finishes the run.
+        st.tasks.push(Task {
+            id: "t1".into(),
+            title: "Icons".into(),
+            description: "Icons".into(),
+            kind: TaskKind::GameCode,
+            owner: "artisan".into(),
+            verifier: "verifier".into(),
+            status: TaskStatus::Done,
+            claimed_files: Vec::new(),
+            written_files: Vec::new(),
+            depends_on: Vec::new(),
+            result_summary: None,
+            verify_report: None,
+            last_playtest: None,
+            last_sandbox: None,
+            last_lune: None,
+            commit_sha: None,
+            created_at_ms: 1,
+            updated_at_ms: 1,
+            last_edit_ms: 1,
+        });
+        let handle = Arc::new(RunHandle {
+            state: Mutex::new(st),
+            wake_cv: Condvar::new(),
+            sse_cv: Condvar::new(),
+            scheduler: Arc::new(QuotaScheduler::new(2)),
+            sse_clients: AtomicUsize::new(0),
+        });
+        assert!(finish_run_at_step_cap(&handle, "coordinator"));
+        assert!(handle.state.lock().unwrap().status == RunStatus::Completed);
         let _ = std::fs::remove_dir_all(&root);
     }
 
