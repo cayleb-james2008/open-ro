@@ -62,6 +62,7 @@ pub mod studio_audio;
 pub mod studio_confinement;
 pub mod studio_embed;
 pub mod supervise;
+pub mod checkin;
 pub mod diagnostics;
 pub mod usage;
 pub mod studio_plugin;

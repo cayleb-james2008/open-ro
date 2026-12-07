@@ -1462,7 +1462,7 @@ fn respond_err(stream: &mut TcpStream, status: &str, error: &str) {
 }
 
 /// Resolve `(project_root, project_id)` from explicit request fields or `shared.projects`.
-fn resolve_project_for_agent(
+pub(crate) fn resolve_project_for_agent(
     shared: &Shared,
     req_project_id: Option<&str>,
     req_project_root: Option<&str>,
@@ -2220,7 +2220,7 @@ pub fn ensure_agent_hooks(shared: &Arc<Shared>, agent: &mut Agent) {
     }
 }
 
-fn ensure_run_worker(shared: &Arc<Shared>) {
+pub(crate) fn ensure_run_worker(shared: &Arc<Shared>) {
     if shared
         .runs_worker_started
         .compare_exchange(
@@ -4185,6 +4185,18 @@ fn handle(
                     respond_err(&mut stream, "500 Internal Server Error", &format!("Your computer would not let Open-Ro start by itself ({e}), so nothing was changed."));
                 }
             }
+        }
+        ("GET", "/api/checkin") => respond_json(&mut stream, "200 OK", &json!({ "on": shared.data_dir.as_deref().is_some_and(crate::checkin::is_on) })),
+        ("POST", "/api/checkin") => {
+            if !host_allowed(&req.host, &[]) {
+                respond_err(&mut stream, "403 Forbidden", "this is only allowed from this machine (loopback)");
+                break 'req_done;
+            }
+            let on = serde_json::from_slice::<Value>(&req.body).ok().and_then(|b| b.get("on").and_then(|v| v.as_bool())).unwrap_or(false);
+            if let Some(dir) = &shared.data_dir {
+                crate::checkin::set_on(dir, on);
+            }
+            respond_json(&mut stream, "200 OK", &json!({ "on": on }));
         }
         ("GET", "/api/usage") => respond_json(&mut stream, "200 OK", &crate::usage::snapshot()),
         ("POST", "/api/usage") => {

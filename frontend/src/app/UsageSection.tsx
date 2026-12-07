@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { Gauge, LifeBuoy, Power } from "lucide-react";
+import { CalendarCheck, Gauge, LifeBuoy, Power } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { post, read } from "./data";
@@ -63,27 +63,47 @@ export function HelpSection() {
   );
 }
 
-/** Start Open-Ro by itself at sign-in so the Discord helper and announcements keep running without a window. */
-export function BackgroundSection() {
+type ToggleProps = { label: string; icon: ReactNode; api: string; on: string; off: string };
+
+/** A switch the computer remembers: shows what it does now and flips it. */
+function ToggleSection({ label, icon, api, on: onText, off: offText }: ToggleProps) {
   const [on, setOn] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { read<{ on: boolean }>("/api/background").then((v) => setOn(v.on)).catch(() => {}); }, []);
+  useEffect(() => { read<{ on: boolean }>(api).then((v) => setOn(v.on)).catch(() => {}); }, [api]);
   if (on === null) return null;
   const flip = async () => {
     setBusy(true);
-    try { const v = await post<{ on: boolean; message: string }>("/api/background", { on: !on }); setOn(v.on); toast.success(v.message); }
-    catch { toast.error("Could not change this on your computer"); }
+    try { const v = await post<{ on: boolean; message?: string }>(api, { on: !on }); setOn(v.on); if (v.message) toast.success(v.message); }
+    catch (e) { toast.error(e instanceof Error ? e.message : "Could not change this"); }
     setBusy(false);
   };
   return (
-    <section aria-label="Keep running" className="flex flex-col gap-2.5 rounded-card border border-hairline bg-board/50 p-3.5">
-      <span className="flex items-center gap-2 text-base font-medium text-ink"><Power className="size-4" strokeWidth={1.5} aria-hidden />Keep running in the background</span>
-      <p className="text-xs text-ink-2">
-        {on
-          ? "On. Open-Ro starts by itself when you sign in and restarts if it stops, so your Discord helper and announcements keep going without a window."
-          : "Off. Your Discord helper and announcements only work while Open-Ro is open. Turn this on to start it by itself when you sign in."}
-      </p>
+    <section aria-label={label} className="flex flex-col gap-2.5 rounded-card border border-hairline bg-board/50 p-3.5">
+      <span className="flex items-center gap-2 text-base font-medium text-ink">{icon}{label}</span>
+      <p className="text-xs text-ink-2">{on ? onText : offText}</p>
       <div><Button variant="outline" size="sm" disabled={busy} onClick={() => void flip()} className="bg-surface max-md:min-h-11">{on ? "Turn off" : "Turn on"}</Button></div>
     </section>
   );
 }
+
+/** Start Open-Ro by itself at sign-in so the Discord helper and announcements keep running without a window. */
+export const BackgroundSection = () => (
+  <ToggleSection
+    label="Keep running in the background"
+    icon={<Power className="size-4" strokeWidth={1.5} aria-hidden />}
+    api="/api/background"
+    on="On. Open-Ro starts by itself when you sign in and restarts if it stops, so your Discord helper and announcements keep going without a window."
+    off="Off. Your Discord helper and announcements only work while Open-Ro is open. Turn this on to start it by itself when you sign in."
+  />
+);
+
+/** Once a week the agent tells you how the published game is doing. */
+export const CheckinSection = () => (
+  <ToggleSection
+    label="Weekly game check-in"
+    icon={<CalendarCheck className="size-4" strokeWidth={1.5} aria-hidden />}
+    api="/api/checkin"
+    on="On. Once a week, while Open-Ro is open, the agent looks at how your published game is doing and tells you in the chat. It only reads and changes nothing; it uses a few AI calls."
+    off="Off. Turn this on and the agent tells you once a week how your published game is doing, what worries it, and the first thing it would change."
+  />
+);
