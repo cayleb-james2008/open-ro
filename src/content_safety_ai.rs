@@ -19,11 +19,12 @@ const REVIEW_PROMPT: &str = "You are a strict content moderator for Roblox, whic
 Flag it if it shows ANY blood or blood-like red splatter, stains or streaks on skin, clothes, weapons or ground; wounds, \
 gore, severed parts or corpses; or alcohol, smoking, vaping, cigarettes, pills, syringes or drugs. Do NOT flag grit, dirt, \
 grime, soot, scuffs, rust, scars on old armour, fire, red cloth, red glows, gems or magic effects. Answer with JSON only: \
-{\"clean\": true|false, \"categories\": [subset of \"blood\",\"gore\",\"violence\",\"substance\"], \"notes\": \"what you see, one sentence\"}.";
+{\"clean\": true|false, \"low_angle\": true if the camera looks up at the character from below, else false, \"categories\": [subset of \"blood\",\"gore\",\"violence\",\"substance\"], \"notes\": \"what you see, one sentence\"}.";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Verdict {
     pub clean: bool,
+    pub low_angle: bool,
     pub categories: Vec<String>,
     pub notes: String,
 }
@@ -93,7 +94,7 @@ pub fn parse_verdict(text: &str) -> Result<Verdict, String> {
     if !clean && categories.is_empty() {
         categories.push("other".into());
     }
-    Ok(Verdict { clean, categories, notes: v["notes"].as_str().unwrap_or("").chars().take(300).collect() })
+    Ok(Verdict { clean, low_angle: v["low_angle"].as_bool().unwrap_or(false), categories, notes: v["notes"].as_str().unwrap_or("").chars().take(300).collect() })
 }
 
 fn scratch(data_dir: &Path) -> Result<std::path::PathBuf, String> {
@@ -187,9 +188,22 @@ pub fn edit_image(data_dir: &Path, b: &Backend, bytes: &[u8], categories: &[Stri
             let lock = crate::assets::CHATGPT_SERIAL_LOCK.get_or_init(|| std::sync::Mutex::new(()));
             let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
             let run = crate::assets::run_chatgpt_cli(&prompt, &[src], &out, false, 240, "keyboard-button");
+            // Exit 9 (ANGLE_REVIEW_REQUIRED): the driver keeps its result as a candidate for an
+            // independent look. Our own second review right after is that look.
+            let candidate = match &run {
+                Ok((9, stdout, _)) => {
+                    let path = serde_json::from_slice::<Value>(stdout)
+                        .ok()
+                        .and_then(|v| v.pointer("/angle_review/candidate_path").and_then(Value::as_str).map(std::path::PathBuf::from))
+                        .unwrap_or_else(|| std::path::PathBuf::from(format!("{}.pending-angle.png", out.display())));
+                    std::fs::read(path).ok()
+                }
+                _ => None,
+            };
             let edited = std::fs::read(&out);
             let _ = std::fs::remove_dir_all(&dir);
             match run {
+                Ok((9, _, _)) if candidate.is_some() => Ok(candidate.unwrap_or_default()),
                 Ok((0, _, _)) => edited.map_err(|_| "the ChatGPT editor finished without an image".to_string()),
                 Ok((code, stdout, stderr)) => Err(format!("the ChatGPT editor failed (exit {code}): {}", driver_reason(&stdout, &stderr))),
                 Err(e) => Err(e),
@@ -230,6 +244,7 @@ pub fn ensure_clean_with(data_dir: &Path, p: &Providers, rel: &str, abs: &Path, 
     };
     let mut cur = bytes.to_vec();
     let mut verdict = vision_review(data_dir, rv, &cur).map_err(|e| blocked(rel, e))?;
+    let orig_low_angle = verdict.low_angle;
     for round in 0..=MAX_FIX_ROUNDS {
         let label = if verdict.clean { "clean" } else { "flagged" };
         record(data_dir, &cur, label, &verdict.categories, &format!("auto: {}", verdict.notes))?;
@@ -250,6 +265,12 @@ pub fn ensure_clean_with(data_dir: &Path, p: &Providers, rel: &str, abs: &Path, 
         };
         cur = edit_image(data_dir, ed, &cur, &verdict.categories).map_err(|e| blocked(rel, e))?;
         verdict = vision_review(data_dir, rv, &cur).map_err(|e| blocked(rel, e))?;
+        // the editor must not turn the camera into a low angle (the driver's own angle rule)
+        if verdict.clean && verdict.low_angle && !orig_low_angle {
+            verdict.clean = false;
+            verdict.categories = vec!["other".into()];
+            verdict.notes = "the edit changed the camera to a low angle".into();
+        }
     }
     Err(blocked(rel, format!("still flagged after {MAX_FIX_ROUNDS} automatic edits ({})", verdict.categories.join(", "))))
 }
@@ -429,5 +450,43 @@ mod tests {
         assert_eq!(driver_reason(br#"{"ok":false,"error_kind":"PROMPT","error":"name a camera angle"}"#, b""), "PROMPT name a camera angle");
         let long = "x".repeat(900) + "REAL REASON";
         assert!(driver_reason(b"", long.as_bytes()).ends_with("REAL REASON"));
+    }
+
+    #[test]
+    fn exit_9_candidate_from_the_driver_is_taken_and_reviewed_independently() {
+        use std::os::unix::fs::PermissionsExt;
+        let (dir, abs) = setup("exit9");
+        let (orig, fixed) = (png([150, 20, 20, 255]), png([30, 60, 160, 255]));
+        std::fs::write(&abs, &orig).unwrap();
+        let canned = dir.join("canned.png");
+        std::fs::write(&canned, &fixed).unwrap();
+        let bin = dir.join("fake-imagegen9.sh");
+        // like the real driver: no -o file, a staged candidate, exit 9 with the path in JSON
+        std::fs::write(
+            &bin,
+            format!(
+                "#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" = -o ] && out=\"$2\"; shift; done\ncp {} \"$out.cand.png\"\necho \"{{\\\"ok\\\": false, \\\"error_kind\\\": \\\"ANGLE_REVIEW_REQUIRED\\\", \\\"angle_review\\\": {{\\\"candidate_path\\\": \\\"$out.cand.png\\\"}}}}\"\nexit 9\n",
+                canned.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let _env_lock = crate::config::TEST_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let prev = std::env::var_os("OPENRO_CHATGPT_IMAGEGEN_BIN");
+        std::env::set_var("OPENRO_CHATGPT_IMAGEGEN_BIN", &bin);
+        let (base, seen) = mock(vec![
+            text_reply(r#"{"clean": false, "low_angle": false, "categories": ["blood"], "notes": "blood"}"#),
+            text_reply(r#"{"clean": true, "low_angle": true, "categories": [], "notes": "now shot from below"}"#),
+            text_reply(r#"{"clean": true, "low_angle": false, "categories": [], "notes": "ok"}"#),
+        ]);
+        let p = Providers { review: Some(Backend::Gemini { key: "k".into(), base }), edit: Some(Backend::ChatGpt) };
+        let out = ensure_clean_with(&dir, &p, "axe.png", &abs, &orig);
+        match prev {
+            Some(v) => std::env::set_var("OPENRO_CHATGPT_IMAGEGEN_BIN", v),
+            None => std::env::remove_var("OPENRO_CHATGPT_IMAGEGEN_BIN"),
+        }
+        // the first edit came back low-angle, so a second edit ran and was then accepted
+        assert_eq!(out.unwrap(), fixed);
+        assert_eq!(seen.lock().unwrap().len(), 3);
     }
 }
