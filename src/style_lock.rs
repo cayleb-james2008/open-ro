@@ -98,6 +98,23 @@ pub fn attach(root: &Path, body: &mut Value) -> Result<(), String> {
     Ok(())
 }
 
+/// Make the icons already made for this game part of the lock: the set anchor (first icon that
+/// passed) plus the best others, kept after the outside references. Every later icon, retry,
+/// game pass and UI asset then carries them. `anchors` are project-relative PNG paths.
+pub fn set_anchors(root: &Path, anchors: &[String]) {
+    let outside: Vec<String> = refs(root).into_iter().filter(|r| !r.starts_with("art/ui/")).collect();
+    let mut all = outside;
+    for a in anchors {
+        if root.join(a).is_file() && !all.contains(a) {
+            all.push(a.clone());
+        }
+    }
+    all.truncate(MAX_REFS);
+    if std::fs::create_dir_all(root.join(".openro")).is_ok() {
+        let _ = std::fs::write(root.join(LOCK), json!({"references": all, "anchors": anchors}).to_string());
+    }
+}
+
 /// Finish-gate defects: UI generations recorded without style references, or UI art with none to follow.
 pub fn audit(root: &Path) -> Vec<String> {
     let mut bad = vec![];
@@ -135,6 +152,21 @@ pub fn audit(root: &Path) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn set_anchors_follow_outside_refs_and_replace_old_anchors() {
+        let d = std::env::temp_dir().join(format!("sl-anchor-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join(".openro/visual_refs/ui")).unwrap();
+        std::fs::create_dir_all(d.join("art/ui/obsidian")).unwrap();
+        for f in [".openro/visual_refs/ui/r.png", "art/ui/obsidian/coin.png", "art/ui/obsidian/gem.png"] {
+            std::fs::write(d.join(f), b"x").unwrap();
+        }
+        set_anchors(&d, &["art/ui/obsidian/coin.png".into(), "art/ui/obsidian/gem.png".into()]);
+        assert_eq!(refs(&d), [".openro/visual_refs/ui/r.png", "art/ui/obsidian/coin.png", "art/ui/obsidian/gem.png"]);
+        set_anchors(&d, &["art/ui/obsidian/gem.png".into()]);
+        assert_eq!(refs(&d), [".openro/visual_refs/ui/r.png", "art/ui/obsidian/gem.png"]);
+    }
+
     fn proj(tag: &str) -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("sl-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
