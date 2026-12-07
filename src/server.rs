@@ -2054,7 +2054,8 @@ pub fn ensure_agent_hooks(shared: &Arc<Shared>, agent: &mut Agent) {
     if agent.hooks.studio_cua_screenshot.is_none() {
         let srv = Arc::clone(shared);
         agent.hooks.studio_cua_screenshot = Some(Arc::new(move |args| {
-            cua_exec_screenshot(&srv, "agent", args).map_err(|(_, e)| e)
+            let shot = cua_exec_screenshot(&srv, "agent", args).map_err(|(_, e)| e)?;
+            save_shot_into_project(shot, srv.active_project_dir().as_deref(), args)
         }));
     }
     if agent.hooks.studio_cua_mouse.is_none() {
@@ -10000,26 +10001,55 @@ pub fn capture_studio_frame_png(
     data_dir: &std::path::Path,
     label: Option<&str>,
 ) -> Result<Value, String> {
-    if shared.studio_stream.latest_frame().is_none() {
-        if let Ok(mut guard) = shared.agent.try_lock() {
-            if let Some(agent) = guard.as_mut() {
-                if matches!(agent.studio, Some(PlaceBackend::Mcp(_))) {
-                    let _ = agent.capture_studio_frame();
-                }
-            }
-        }
-    }
     let state = shared
         .studio_embed
         .try_lock()
         .map(|g| g.state())
         .unwrap_or_else(|_| crate::studio_embed::StudioEmbedState::idle());
-    crate::studio_embed::capture_studio_frame_png_from_hub(
+    // Without a live x11grab stream the hub only holds the last stored frame, so ask
+    // Studio for a new one; otherwise before/after shots are the same picture.
+    let mut fresh = state.x11grab_active;
+    if !fresh {
+        if let Ok(mut guard) = shared.agent.try_lock() {
+            if let Some(agent) = guard.as_mut() {
+                if matches!(agent.studio, Some(PlaceBackend::Mcp(_))) {
+                    fresh = agent.capture_studio_frame().is_ok();
+                }
+            }
+        }
+    }
+    let mut shot = crate::studio_embed::capture_studio_frame_png_from_hub(
         &shared.studio_stream,
         &state,
         data_dir,
         label,
-    )
+    )?;
+    shot["fresh"] = json!(fresh);
+    Ok(shot)
+}
+
+/// `studio_cua_screenshot {"save": "build/reports/hit_0.png"}`: also copy the frame into
+/// the project, the only place `juice_critic_judge` and `visual_critique` can read it.
+pub fn save_shot_into_project(
+    mut shot: Value,
+    project_dir: Option<&std::path::Path>,
+    args: &Value,
+) -> Result<Value, String> {
+    let Some(rel) = args.get("save").and_then(Value::as_str) else {
+        return Ok(shot);
+    };
+    if !rel.ends_with(".png") {
+        return Err("`save` must be a .png path inside the project".to_string());
+    }
+    let root = project_dir.ok_or("`save` needs an open project")?;
+    let dest = crate::opencloud::safe_rel(root, rel).map_err(|e| e.msg)?;
+    let src = shot["path"].as_str().ok_or("screenshot has no file")?;
+    if let Some(dir) = dest.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    std::fs::copy(src, &dest).map_err(|e| format!("failed to save frame to {rel}: {e}"))?;
+    shot["saved"] = json!(rel);
+    Ok(shot)
 }
 
 fn cua_data_dir(shared: &Shared) -> &std::path::Path {

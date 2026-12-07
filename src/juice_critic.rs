@@ -3,7 +3,11 @@
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
-pub const REPORT_REL: &str = "build/reports/juice_critic.json";
+pub const MOMENTS: [&str; 4] = ["hit", "reward", "capsule", "ui"];
+
+pub fn report_rel(moment: &str) -> String {
+    format!("build/reports/juice_critic_{moment}.json")
+}
 const GRID_W: usize = 128;
 const MAX_SHIFT: i32 = 4;
 
@@ -235,7 +239,7 @@ pub fn judge(
     vision: Option<&dyn Fn(&str) -> Option<String>>,
 ) -> Result<Value, String> {
     let moment = args.get("moment").and_then(Value::as_str).unwrap_or("hit");
-    if !matches!(moment, "hit" | "reward" | "capsule" | "ui") {
+    if !MOMENTS.contains(&moment) {
         return Err("moment must be hit|reward|capsule|ui".to_string());
     }
     let rels: Vec<&str> = args
@@ -272,7 +276,7 @@ pub fn judge(
         "fail_codes": codes, "fixes": fixes, "metrics": metrics_json(&report),
         "vision_ran": vlm.is_some(),
     });
-    let dest = root.join(REPORT_REL);
+    let dest = root.join(report_rel(moment));
     if let Some(dir) = dest.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
