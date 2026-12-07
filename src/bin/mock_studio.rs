@@ -444,10 +444,13 @@ fn tool_call(name: &str, args: &Value, state: &mut MockState) -> Value {
                     .to_string(),
                 )
             } else {
+                let named = std::env::var("MOCK_STUDIO_NAME_FILE").ok().and_then(|f| std::fs::read_to_string(f).ok());
                 text_result(
                     json!({
                         "studios": [{
                             "studio_id": STUDIO_ID,
+                            // The real bridge reports the open file as "name".
+                            "name": named,
                             "place_name": "OpenRO Mock Place",
                             "datamodel_types": state.datamodel_types(),
                             "active_datamodel": state.active_datamodel,
