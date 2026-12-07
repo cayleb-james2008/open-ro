@@ -113,6 +113,10 @@ impl Guild {
             ("PUT" | "DELETE", ["guilds", _, "members", _, "roles", _]) => (204, Value::Null),
             ("GET", ["", "icons", _, _]) => ok(json!("png")),
             ("GET", ["", "v1", "games"]) => ok(json!({"data": [{"playing": 7, "visits": self.visits}]})),
+            ("GET", ["", "v1", "games", "votes"]) => ok(json!({"data": [{"upVotes": self.visits / 10}]})),
+            // A second badge appears once the game has grown.
+            ("GET", ["", "v1", "universes", _, "badges"]) => ok(json!({"data": if self.visits > 1_000 {
+                json!([{"id": 2, "name": "Secret Pull", "enabled": true}, {"id": 1, "name": "Welcome", "enabled": true}]) } else { json!([{"id": 1, "name": "Welcome", "enabled": true}]) }})),
             ("GET", ["guilds", _, "channels"]) => ok(Value::Array(
                 self.channels.iter().filter(|c| c["type"] != 11 && c["type"] != 12).cloned().collect(),
             )),
@@ -1340,11 +1344,12 @@ fn the_server_posts_counts_cheers_and_traps_by_itself() {
         g.messages.push(json!({"id": "1200000000000000001", "channel_id": general, "type": 0, "content": "gg", "author": {"id": "900000000000000078"},
             "reactions": [{"count": 3, "emoji": {"name": "⭐"}}]}));
     }
-    set_state(&dir, &[("counted_at", json!(0))]);
+    set_state(&dir, &[("counted_at", json!(0)), ("recap", json!([1, 50, 7]))]);
     m.clear();
     let out = again(&dir, &m).upkeep().unwrap();
     assert_eq!(out["trapped"], 1, "{out}");
     let said = m.writes().iter().filter_map(|r| r.body["content"].as_str().map(str::to_string)).collect::<Vec<_>>().join("\n");
+    assert!(said.contains("100 likes") && said.contains("Secret Pull") && !said.contains("Welcome\n") && said.contains("1150 new visits"), "{said}");
     assert!(said.contains("1000 visits") && said.contains("🌟 <@900000000000000078>") && !said.contains("Question of the day"), "{said}");
     assert!(m.writes().iter().any(|r| r.method == "DELETE" && r.path.ends_with(&id)));
 }
