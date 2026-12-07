@@ -4769,6 +4769,7 @@ fn role_rules_for(role: &str) -> &'static str {
             "Verifier Non-Interference & Clean Closure: close every `awaiting_verification` task promptly via `sandbox_playtest` + `verify_task` as soon as headless checks pass; NEVER invoke `studio_verify_device` in tight retry loops, toggle Play/Edit repeatedly, or steal interactive Studio focus (run live `studio_verify_device` at most once per final sweep after headless `sandbox_playtest` passes).\n",
             "For `tools/**/*.luau` tasks (not touching `src/` or `ui/`), run `project_run_lune` (confirm `passed: true`) instead of `project_playtest` BEFORE calling `verify_task(passed=true)`.\n",
             "Tasks with no game_code or `tools/**/*.luau` change (art, docs, audio, data) also need observed evidence to pass: send `verify_task` with `proof: [\"<what you checked and what you saw>\"]`.\n",
+            "Blame the owner: reject a task only for failures in files or objects that task wrote. When every failure belongs to another task, do NOT call `verify_task` on this one; leave it `awaiting_verification`, reject or wait on the owning task, and re-check afterwards.\n",
             "If checks, contracts (`mechanics_check`, `contract_get`), visual self-critique, or critical unknowns fail, call `verify_task` with `passed: false` and clear failure notes."
         ),
         "researcher" => concat!(
