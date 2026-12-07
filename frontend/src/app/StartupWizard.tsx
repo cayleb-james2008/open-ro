@@ -246,11 +246,11 @@ export function StartupWizard({
                   )}
                   <Input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="Web address of your AI (https://…)" className="font-mono text-xs" aria-label="Web address of your AI" />
                   <Input value={modelId} onChange={(e) => setModelId(e.target.value)} placeholder="Model name" className="font-mono text-xs" aria-label="Model name" />
-                  <Input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="Your key (leave empty for an AI on this computer)" className="font-mono text-xs" aria-label="Your key" />
+                  <Input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="Your key" className="font-mono text-xs" aria-label="Your key" />
                   <p className="text-xs text-ink-2">
                     {needsKey
                       ? "Paste your key to continue. Your AI company gives it to you in your account, on a page called API keys. It is kept on this computer."
-                      : "A key is a password from your AI company. It is kept on this computer and only sent to the address above."}
+                      : "A key is a password from your AI company. Leave it empty for an AI running on this computer. It is kept here and only sent to the address above."}
                   </p>
                 </div>
               )}

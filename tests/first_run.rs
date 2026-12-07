@@ -43,6 +43,6 @@ fn busy_port_gets_a_plain_message_not_a_panic() {
     let _ = std::fs::remove_dir_all(&dir);
     let err = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(1), "{err}");
-    assert!(err.contains("may already be running") && err.contains("--port"), "{err}");
+    assert!(err.contains("is busy") && err.contains("--port"), "{err}");
     assert!(!err.contains("panicked"), "{err}");
 }
