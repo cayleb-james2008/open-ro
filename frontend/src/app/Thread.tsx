@@ -469,10 +469,12 @@ export function FileDiffBar({
           <span className="truncate font-medium">
             {fileDiffs.length} {fileDiffs.length === 1 ? "file" : "files"} changed
           </span>
-          <span className="flex flex-none items-center gap-1.5 font-mono text-xs tabular-nums">
-            <span className="text-pill-active-fg">+{totalAdd}</span>
-            <span className="text-pill-pro-fg">-{totalDel}</span>
-          </span>
+          {totalAdd + totalDel > 0 && (
+            <span className="flex flex-none items-center gap-1.5 font-mono text-xs tabular-nums">
+              <span className="text-pill-active-fg">+{totalAdd}</span>
+              <span className="text-pill-pro-fg">-{totalDel}</span>
+            </span>
+          )}
           <ChevronRight
             className={`size-3.5 shrink-0 text-ink-3 transition-transform duration-150 ${open ? "rotate-90" : ""}`}
             strokeWidth={1.75}

@@ -166,6 +166,13 @@ try {
   );
   check("1-click starter build enables Playtest/Export", true);
 
+  const changed = p.locator('section[aria-label="Changed files"]').last();
+  const beforeReload = await changed.innerText();
+  await p.reload();
+  await changed.waitFor({ state: "visible", timeout: UI_READY_TIMEOUT });
+  const afterReload = await changed.innerText();
+  check("Changed-file counts survive a reload", /\+[1-9]/.test(beforeReload) && afterReload === beforeReload, afterReload.replace(/\s+/g, " "));
+
   // Diff review lives in a native dialog opened from the Chats dock.
   await openDiff(p);
   const dialogName = await p.locator("[data-code-diff-dialog]").getAttribute("aria-labelledby");
