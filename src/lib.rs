@@ -72,6 +72,7 @@ pub mod teamwork;
 pub mod terrain;
 pub mod tripo;
 pub mod ship_artifacts;
+pub mod juice_kit;
 pub mod ship_intents;
 pub mod tool_acquire;
 pub mod tool_adapters;

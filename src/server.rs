@@ -1911,6 +1911,18 @@ pub fn ensure_agent_hooks(shared: &Arc<Shared>, agent: &mut Agent) {
             crate::vfx_forge::vfx_luau_effect_generate(&proj, args)
         }));
     }
+    if agent.hooks.juice_kit_generate.is_none() {
+        let srv = Arc::clone(shared);
+        agent.hooks.juice_kit_generate = Some(Arc::new(move |args| {
+            let proj = args
+                .get("project")
+                .and_then(|v| v.as_str())
+                .and_then(|id| resolve_project_dir(&srv, id))
+                .or_else(|| srv.active_project_dir())
+                .unwrap_or_else(|| srv.assets_root.clone());
+            crate::juice_kit::juice_kit_generate(&proj, args)
+        }));
+    }
     if agent.hooks.audio_generate.is_none() {
         let srv = Arc::clone(shared);
         agent.hooks.audio_generate = Some(Arc::new(move |args| {
