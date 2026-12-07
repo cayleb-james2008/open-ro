@@ -4,6 +4,7 @@ use serde_json::{json, Value};
 use std::path::Path;
 
 const LOCK: &str = ".openro/style_lock.json";
+const STYLE_REF_DIR: &str = ".openro/visual_refs/style";
 const UI_REF_DIR: &str = ".openro/visual_refs/ui";
 const MAX_REFS: usize = 8;
 pub const STYLE_INSTRUCTION: &str = "Study the attached reference images for the game's UI art style: outline weight, shading steps, colour saturation, glint placement and polish. Copy no objects, characters, logos or layout from them; draw only the asset requested above.";
@@ -32,15 +33,18 @@ pub fn refs(root: &Path) -> Vec<String> {
         .unwrap_or_default();
     let mut out: Vec<String> = locked.into_iter().filter(|r| root.join(r).is_file()).collect();
     if out.is_empty() {
-        let mut names: Vec<String> = std::fs::read_dir(root.join(UI_REF_DIR))
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter_map(|e| e.file_name().into_string().ok())
-            .filter(|n| is_image(n))
-            .collect();
-        names.sort();
-        out = names.into_iter().take(4).map(|n| format!("{UI_REF_DIR}/{n}")).collect();
+        for dir in [STYLE_REF_DIR, UI_REF_DIR] {
+            let mut names: Vec<String> = std::fs::read_dir(root.join(dir))
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter_map(|e| e.file_name().into_string().ok())
+                .filter(|n| is_image(n))
+                .collect();
+            names.sort();
+            out.extend(names.into_iter().map(|n| format!("{dir}/{n}")));
+        }
+        out.truncate(4);
     }
     out
 }
@@ -148,6 +152,14 @@ mod tests {
         let mut card = json!({"kind": "card", "prompt": "hero"});
         attach(&d, &mut card).unwrap();
         assert!(card.get("reference_images").is_none(), "card art keeps its own references");
+    }
+    #[test]
+    fn source_game_style_refs_come_before_ui_refs() {
+        let d = proj("s");
+        std::fs::create_dir_all(d.join(".openro/visual_refs/style")).unwrap();
+        std::fs::write(d.join(".openro/visual_refs/ui/b.png"), "x").unwrap();
+        std::fs::write(d.join(".openro/visual_refs/style/a.png"), "x").unwrap();
+        assert_eq!(refs(&d), vec![".openro/visual_refs/style/a.png", ".openro/visual_refs/ui/b.png"]);
     }
     #[test]
     fn ui_asset_without_any_style_ref_fails() {
