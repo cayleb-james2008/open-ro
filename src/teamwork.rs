@@ -3760,6 +3760,7 @@ fn run_agent_wake_cycle(
     let mut last_turn_num = 0u64;
     let mut wake_requires_action = false;
     let mut wake_took_action = false;
+    let mut finish_nudges = 0;
     let mut wake_action_nudged = false;
     let mut recent_reads: VecDeque<(u64, String, u64, u64)> = VecDeque::new();
     for _step in 0..MAX_AGENT_STEPS_PER_WAKE {
@@ -4489,9 +4490,31 @@ fn run_agent_wake_cycle(
                         .tasks
                         .iter()
                         .all(|t| matches!(t.status, TaskStatus::Done | TaskStatus::Cancelled))
-                    && check_active_contract_before_finish(&st.project_dir, false).is_ok()
                 {
-                    let _ = finalize_completed_run(&mut st, handle, agent_name, &summary);
+                    let blocker = check_active_contract_before_finish(&st.project_dir, false).and_then(|_| {
+                        crate::quality_gate::check_finish(&st.project_dir, &st.id, false).map(|_| ())
+                    });
+                    match blocker {
+                        Ok(()) => {
+                            let _ = finalize_completed_run(&mut st, handle, agent_name, &summary);
+                        }
+                        // Nobody else will wake the coordinator once every task is done, so
+                        // parking here left the run "running" forever.
+                        Err(why) if finish_nudges < 3 => {
+                            finish_nudges += 1;
+                            st.roster[idx].messages.push(json!({
+                                "role": "user",
+                                "content": format!("Every task is done but the run cannot finish: {why}\nDo not wait; nobody else will wake you. Create the tasks that close this now (verifier or critic: `contract_verify_update`, `quality_scorecard`), or call `finish_run`.")
+                            }));
+                            st.save_agent_file(agent_name);
+                            drop(st);
+                            continue;
+                        }
+                        Err(why) => {
+                            let honest = format!("NOT fully verified: {why} {summary}");
+                            let _ = finalize_completed_run(&mut st, handle, agent_name, &honest);
+                        }
+                    }
                 } else {
                     st.roster[idx].parked_at_seq = Some(st.board.latest_seq());
                     st.append_trace(agent_name, turn_num, "done", &summary, json!({ "summary": summary }));
@@ -7126,15 +7149,6 @@ fn tool_finish_run(handle: &Arc<RunHandle>, caller: &str, args: &Value) -> Resul
     if !unpassed.is_empty() {
         summary = format!("Quality bar NOT met ({}). {summary}", unpassed.join(", "));
     }
-    let gaps: Vec<&str> = st
-        .tasks
-        .iter()
-        .filter(|t| t.status == TaskStatus::Done && t.verify_report.as_ref().is_some_and(|r| !r.passed))
-        .map(|t| t.title.as_str())
-        .collect();
-    if !gaps.is_empty() {
-        summary = format!("Handed in with open gaps: {}. {summary}", gaps.join("; "));
-    }
     Ok(finalize_completed_run(&mut st, handle, caller, &summary))
 }
 
@@ -7185,6 +7199,17 @@ fn finalize_completed_run(
     summary: &str,
 ) -> Value {
     let ts = now_ms();
+    let gaps: Vec<&str> = st
+        .tasks
+        .iter()
+        .filter(|t| t.status == TaskStatus::Done && t.verify_report.as_ref().is_some_and(|r| !r.passed))
+        .map(|t| t.title.as_str())
+        .collect();
+    let summary = &if gaps.is_empty() {
+        summary.to_string()
+    } else {
+        format!("Handed in with open gaps: {}. {summary}", gaps.join("; "))
+    };
     // Transition all roster agents to Stopped before exposing RunStatus::Completed so
     // any reader observing "completed" sees consistent final roster states immediately.
     let names: Vec<String> = st.roster.iter().map(|a| a.name.clone()).collect();
