@@ -2007,6 +2007,12 @@ impl Discord {
         if st.universe == universe {
             return Ok(());
         }
+        // The first time the game is live is the launch: say so once, and ping the people who asked.
+        if let Some(c) = st.managed.get("channel:announcements").or_else(|| st.managed.get("channel:update-log")).filter(|_| st.universe.is_empty()).cloned() {
+            let guild = self.get(&format!("/guilds/{}", st.guild_id))?;
+            let news = format!("🚀 **{} is live!**\nPlay now: https://www.roblox.com/games/{place}", text(&guild["name"]));
+            self.post_message(&c, &news, Some("Update Ping"))?;
+        }
         if let Some(c) = st.managed.get("channel:links").cloned() {
             self.post_message(&c, &format!("🎮 **Play now:** https://www.roblox.com/games/{place}"), None)?;
         }
@@ -2247,6 +2253,8 @@ pub fn tool_definitions() -> Vec<Value> {
             &[("channel_id", "string", true)]),
         tool("discord_post_message", "Post a message. 'ping' may be Update Ping, Code Ping, Event Ping, Sneak Ping or Poll Ping (limited per day).",
             &[("channel_id", "string", true), ("content", "string", true), ("ping", "string", false)]),
+        tool("discord_game_live", "The game is published: announce the launch once, post the play link and start the player counter.",
+            &[("universe_id", "string", true), ("place_id", "string", true)]),
         tool("discord_delete_message", "Delete a rule-breaking message.",
             &[("channel_id", "string", true), ("message_id", "string", true), ("reason", "string", true)]),
         tool("discord_timeout_member", "Mute a member for some minutes.",
@@ -2293,6 +2301,7 @@ pub fn call_tool(d: &Discord, name: &str, args: &Value) -> R<Value> {
         "discord_read_messages" => d.read_messages(s("channel_id")?, args["limit"].as_u64().unwrap_or(20)),
         "discord_list_threads" => d.list_threads(s("channel_id")?),
         "discord_post_message" => d.post_message(s("channel_id")?, s("content")?, args["ping"].as_str().filter(|p| !p.is_empty())),
+        "discord_game_live" => d.set_game(s("universe_id")?, s("place_id")?).map(|_| json!({ "live": true })),
         "discord_delete_message" => d.delete_message(s("channel_id")?, s("message_id")?, s("reason")?),
         "discord_timeout_member" => d.timeout_member(s("user_id")?, args["minutes"].as_u64().ok_or("'minutes' is required")?, s("reason")?),
         "discord_kick_member" => d.kick_member(s("user_id")?, s("reason")?),
