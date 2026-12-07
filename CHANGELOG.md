@@ -1,5 +1,6 @@
 ## [Unreleased]
 
+- **Art safety needs no API key:** the automatic blood, gore and substance check looks at images through Antigravity (or a Gemini or OpenAI key if you have one) and fixes flagged ones through your signed-in ChatGPT in the browser. It only blocks an upload when no AI at all can see the image.
 - **Art safety runs by itself:** at upload time Open-Ro's own vision check reviews every image, and if it finds blood, gore or substances it edits just that out (keeping the style and grit, with a stronger aura), re-checks, and replaces the file. The publish check also fails on real anime character or place names in in-game text.
 - **No blood, gore or substances in art:** every image prompt is scrubbed and carries hard "all-ages, no blood, no alcohol, smoking or drugs" rules, and nothing uploads to Roblox (images, decals, icons, game pass and product art, ad creatives) until the image has been looked at and marked clean. If something is flagged, the agent edits only the offending part and fills the gap with particles, sparks or an aura.
 - Your Discord looks like a top game server: info channels are colored cards with buttons, the launch post has a Play button, and picking your game art makes a banner for every channel.

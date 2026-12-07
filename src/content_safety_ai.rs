@@ -1,7 +1,9 @@
 //! Automatic content-safety review and fix, inside the app: a vision model looks at the image,
 //! and if it shows blood, gore or substances an image-edit call removes only that and turns up
-//! the aura and effects. Uses the owner's Gemini or OpenAI key; with neither, the gate stays
-//! closed (an agent review recorded with `content_safety` still opens it).
+//! the aura and effects. Uses whatever AI Open-Ro already has: Gemini/OpenAI keys if set,
+//! otherwise Antigravity (Gemini) to look and the ChatGPT browser driver to edit. The gate fails
+//! closed only when no provider can see images (an agent review recorded with `content_safety`
+//! still opens it).
 
 use crate::assets::{decode_base64, detect_image_mime, encode_base64, extract_gemini_inline_image};
 use crate::content_safety::{fix_prompt, record, sha256_file, CATEGORIES};
@@ -30,19 +32,36 @@ pub struct Verdict {
 pub enum Backend {
     Gemini { key: String, base: String },
     OpenAi { key: String, base: String },
+    /// Antigravity's Gemini, reading the image from a folder (look only).
+    Agy,
+    /// The ChatGPT browser driver in edit mode (edit only).
+    ChatGpt,
 }
 
-impl Backend {
-    pub fn resolve(store: &SecretStore) -> Option<Backend> {
+/// Who looks at images and who edits them; either may be missing.
+#[derive(Clone, Default)]
+pub struct Providers {
+    pub review: Option<Backend>,
+    pub edit: Option<Backend>,
+}
+
+impl Providers {
+    pub fn resolve(store: &SecretStore) -> Providers {
         let env = |k: &str| std::env::var(k).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
         let over = env("OPENRO_SAFETY_VISION_BASE");
-        if let Some(key) = store.get(GEMINI_KEY).or_else(|| env("GEMINI_API_KEY")) {
+        let keyed = if let Some(key) = store.get(GEMINI_KEY).or_else(|| env("GEMINI_API_KEY")) {
             let base = over.clone().unwrap_or_else(|| "https://generativelanguage.googleapis.com".into());
-            return Some(Backend::Gemini { key, base });
-        }
-        let key = store.get(OPENAI_IMAGE_KEY).or_else(|| env("OPENAI_API_KEY"))?;
-        let base = over.unwrap_or_else(|| "https://api.openai.com/v1".into());
-        Some(Backend::OpenAi { key, base })
+            Some(Backend::Gemini { key, base })
+        } else {
+            store.get(OPENAI_IMAGE_KEY).or_else(|| env("OPENAI_API_KEY")).map(|key| Backend::OpenAi {
+                key,
+                base: over.unwrap_or_else(|| "https://api.openai.com/v1".into()),
+            })
+        };
+        let agy = crate::model::agy_available().then_some(Backend::Agy);
+        let chatgpt = (env("OPENRO_CHATGPT_IMAGEGEN_BIN").is_some() || crate::tool_adapters::resolve_chatgpt_imagegen_bin().is_some())
+            .then_some(Backend::ChatGpt);
+        Providers { review: keyed.clone().or(agy), edit: keyed.or(chatgpt) }
     }
 }
 
@@ -77,8 +96,15 @@ pub fn parse_verdict(text: &str) -> Result<Verdict, String> {
     Ok(Verdict { clean, categories, notes: v["notes"].as_str().unwrap_or("").chars().take(300).collect() })
 }
 
-/// Ask the vision model whether the image shows blood, gore or substances.
-pub fn vision_review(b: &Backend, bytes: &[u8]) -> Result<Verdict, String> {
+fn scratch(data_dir: &Path) -> Result<std::path::PathBuf, String> {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let d = data_dir.join("content-safety-tmp").join(format!("{nanos:x}"));
+    std::fs::create_dir_all(&d).map_err(|e| format!("cannot make a scratch folder: {e}"))?;
+    Ok(d)
+}
+
+/// Ask a vision model whether the image shows blood, gore or substances.
+pub fn vision_review(data_dir: &Path, b: &Backend, bytes: &[u8]) -> Result<Verdict, String> {
     let mime = detect_image_mime(bytes).map(|(m, _)| m).unwrap_or("image/png");
     let data = encode_base64(bytes);
     match b {
@@ -90,13 +116,11 @@ pub fn vision_review(b: &Backend, bytes: &[u8]) -> Result<Verdict, String> {
                 "generationConfig": { "responseMimeType": "application/json" }
             });
             let r: Value = agent().post(&url).send_json(body).map_err(|e| api_err(e, key))?.into_json().map_err(|e| e.to_string())?;
-            let text = r.pointer("/candidates/0/content/parts/0/text").and_then(Value::as_str).unwrap_or("");
-            parse_verdict(text)
+            parse_verdict(r.pointer("/candidates/0/content/parts/0/text").and_then(Value::as_str).unwrap_or(""))
         }
         Backend::OpenAi { key, base } => {
-            let m = model("OPENRO_SAFETY_VISION_MODEL", "gpt-4.1-mini");
             let body = json!({
-                "model": m,
+                "model": model("OPENRO_SAFETY_VISION_MODEL", "gpt-4.1-mini"),
                 "response_format": { "type": "json_object" },
                 "messages": [{ "role": "user", "content": [
                     { "type": "text", "text": REVIEW_PROMPT },
@@ -111,11 +135,21 @@ pub fn vision_review(b: &Backend, bytes: &[u8]) -> Result<Verdict, String> {
                 .map_err(|e| e.to_string())?;
             parse_verdict(r.pointer("/choices/0/message/content").and_then(Value::as_str).unwrap_or(""))
         }
+        Backend::Agy => {
+            let dir = scratch(data_dir)?;
+            let ext = detect_image_mime(bytes).map(|(_, e)| e).unwrap_or("png");
+            std::fs::write(dir.join(format!("image.{ext}")), bytes).map_err(|e| e.to_string())?;
+            let prompt = format!("Open and look at the image file image.{ext} in the folder you can read. {REVIEW_PROMPT}");
+            let out = crate::model::ModelClient::antigravity(None).vision_critique_agy(&dir, &prompt);
+            let _ = std::fs::remove_dir_all(&dir);
+            parse_verdict(&out?)
+        }
+        Backend::ChatGpt => Err("the ChatGPT browser driver can edit images but cannot look at them".into()),
     }
 }
 
 /// Edit the image with the minimal-edit prompt; returns the new image bytes.
-pub fn edit_image(b: &Backend, bytes: &[u8], categories: &[String]) -> Result<Vec<u8>, String> {
+pub fn edit_image(data_dir: &Path, b: &Backend, bytes: &[u8], categories: &[String]) -> Result<Vec<u8>, String> {
     let (mime, ext) = detect_image_mime(bytes).unwrap_or(("image/png", "png"));
     let prompt = crate::content_safety::guard_prompt(&fix_prompt(categories));
     match b {
@@ -144,9 +178,27 @@ pub fn edit_image(b: &Backend, bytes: &[u8], categories: &[String]) -> Result<Ve
                 .map_err(|e| api_err(e, key))?
                 .into_json()
                 .map_err(|e| e.to_string())?;
-            let b64 = r.pointer("/data/0/b64_json").and_then(Value::as_str).ok_or("the image editor returned no image")?;
-            decode_base64(b64)
+            decode_base64(r.pointer("/data/0/b64_json").and_then(Value::as_str).ok_or("the image editor returned no image")?)
         }
+        Backend::ChatGpt => {
+            let dir = scratch(data_dir)?;
+            let (src, out) = (dir.join(format!("source.{ext}")), dir.join("edited.png"));
+            std::fs::write(&src, bytes).map_err(|e| e.to_string())?;
+            let lock = crate::assets::CHATGPT_SERIAL_LOCK.get_or_init(|| std::sync::Mutex::new(()));
+            let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+            let run = crate::assets::run_chatgpt_cli(&prompt, &[src], &out, false, 240, "keyboard-button");
+            let edited = std::fs::read(&out);
+            let _ = std::fs::remove_dir_all(&dir);
+            match run {
+                Ok((0, _, _)) => edited.map_err(|_| "the ChatGPT editor finished without an image".to_string()),
+                Ok((code, stdout, stderr)) => {
+                    let why: String = String::from_utf8_lossy(if stdout.is_empty() { &stderr } else { &stdout }).chars().take(160).collect();
+                    Err(format!("the ChatGPT editor failed (exit {code}): {why}"))
+                }
+                Err(e) => Err(e),
+            }
+        }
+        Backend::Agy => Err("Antigravity can look at images but cannot edit them".into()),
     }
 }
 
@@ -156,17 +208,18 @@ fn blocked(rel: &str, why: String) -> Oc {
 
 /// The automatic gate: returns the bytes to upload (the original if clean, the fixed edit
 /// otherwise, which is also written over `abs`). Fails closed.
-pub fn ensure_clean_with(data_dir: &Path, backend: Option<&Backend>, rel: &str, abs: &Path, bytes: &[u8]) -> Result<Vec<u8>, Oc> {
+pub fn ensure_clean_with(data_dir: &Path, p: &Providers, rel: &str, abs: &Path, bytes: &[u8]) -> Result<Vec<u8>, Oc> {
     if crate::content_safety::require_clean(data_dir, rel, bytes).is_ok() {
         return Ok(bytes.to_vec());
     }
-    let Some(b) = backend else {
-        return crate::content_safety::require_clean(data_dir, rel, bytes)
-            .map(|_| bytes.to_vec())
-            .map_err(|e| Oc { status: e.status, msg: format!("{} (No Gemini or OpenAI key is set, so Open-Ro cannot check it by itself.)", e.msg) });
+    let Some(rv) = &p.review else {
+        return crate::content_safety::require_clean(data_dir, rel, bytes).map(|_| bytes.to_vec()).map_err(|e| Oc {
+            status: e.status,
+            msg: format!("{} (No AI that can look at images is available: sign in to Antigravity or add a Gemini or OpenAI key.)", e.msg),
+        });
     };
     let mut cur = bytes.to_vec();
-    let mut verdict = vision_review(b, &cur).map_err(|e| blocked(rel, e))?;
+    let mut verdict = vision_review(data_dir, rv, &cur).map_err(|e| blocked(rel, e))?;
     for round in 0..=MAX_FIX_ROUNDS {
         let label = if verdict.clean { "clean" } else { "flagged" };
         record(data_dir, &cur, label, &verdict.categories, &format!("auto: {}", verdict.notes))?;
@@ -182,15 +235,17 @@ pub fn ensure_clean_with(data_dir: &Path, backend: Option<&Backend>, rel: &str, 
         if round == MAX_FIX_ROUNDS {
             break;
         }
-        cur = edit_image(b, &cur, &verdict.categories).map_err(|e| blocked(rel, e))?;
-        verdict = vision_review(b, &cur).map_err(|e| blocked(rel, e))?;
+        let Some(ed) = &p.edit else {
+            return Err(blocked(rel, format!("it shows {} and no image editor is available (sign in to ChatGPT in the browser or add a Gemini or OpenAI key)", verdict.categories.join(", "))));
+        };
+        cur = edit_image(data_dir, ed, &cur, &verdict.categories).map_err(|e| blocked(rel, e))?;
+        verdict = vision_review(data_dir, rv, &cur).map_err(|e| blocked(rel, e))?;
     }
     Err(blocked(rel, format!("still flagged after {MAX_FIX_ROUNDS} automatic edits ({})", verdict.categories.join(", "))))
 }
 
 pub fn ensure_clean(data_dir: &Path, rel: &str, abs: &Path, bytes: &[u8]) -> Result<Vec<u8>, Oc> {
-    let backend = Backend::resolve(&SecretStore::for_data_dir(data_dir));
-    ensure_clean_with(data_dir, backend.as_ref(), rel, abs, bytes)
+    ensure_clean_with(data_dir, &Providers::resolve(&SecretStore::for_data_dir(data_dir)), rel, abs, bytes)
 }
 
 #[cfg(test)]
@@ -232,6 +287,10 @@ mod tests {
         (base, seen)
     }
 
+    fn both(b: Backend) -> Providers {
+        Providers { review: Some(b.clone()), edit: Some(b) }
+    }
+
     fn text_reply(t: &str) -> String {
         json!({ "candidates": [{ "content": { "parts": [{ "text": t }] } }] }).to_string()
     }
@@ -259,7 +318,7 @@ mod tests {
             text_reply(r#"{"clean": true, "categories": [], "notes": "sparks only"}"#),
         ]);
         let b = Backend::Gemini { key: "k".into(), base };
-        let out = ensure_clean_with(&dir, Some(&b), "art/axe.png", &abs, &orig).unwrap();
+        let out = ensure_clean_with(&dir, &both(b.clone()), "art/axe.png", &abs, &orig).unwrap();
         assert_eq!(out, fixed);
         assert_eq!(std::fs::read(&abs).unwrap(), fixed, "file replaced by the clean edit");
         assert!(dir.join("content-safety-originals").join(format!("{}.png", sha256_file(&orig))).is_file());
@@ -268,7 +327,7 @@ mod tests {
         // both the edit and the original are now on record: no more model calls needed
         crate::content_safety::require_clean(&dir, "x", &fixed).unwrap();
         assert!(crate::content_safety::require_clean(&dir, "x", &orig).is_err());
-        assert_eq!(ensure_clean_with(&dir, None, "art/axe.png", &abs, &fixed).unwrap(), fixed);
+        assert_eq!(ensure_clean_with(&dir, &Providers::default(), "art/axe.png", &abs, &fixed).unwrap(), fixed);
     }
 
     #[test]
@@ -277,7 +336,7 @@ mod tests {
         let img = png([40, 40, 40, 255]);
         let (base, _) = mock(vec![text_reply("```json\n{\"clean\": true, \"categories\": [], \"notes\": \"grimy armour only\"}\n```")]);
         let b = Backend::Gemini { key: "k".into(), base };
-        assert_eq!(ensure_clean_with(&dir, Some(&b), "a.png", &abs, &img).unwrap(), img);
+        assert_eq!(ensure_clean_with(&dir, &both(b.clone()), "a.png", &abs, &img).unwrap(), img);
         assert!(!abs.exists());
     }
 
@@ -294,13 +353,13 @@ mod tests {
         }
         let (base, _) = mock(replies);
         let b = Backend::Gemini { key: "k".into(), base };
-        let e = ensure_clean_with(&dir, Some(&b), "a.png", &abs, &img).unwrap_err();
+        let e = ensure_clean_with(&dir, &both(b.clone()), "a.png", &abs, &img).unwrap_err();
         assert!(e.msg.contains("still flagged") && e.status == 422, "{}", e.msg);
-        let e = ensure_clean_with(&dir, None, "b.png", &abs, &png([9, 9, 9, 255])).unwrap_err();
-        assert!(e.msg.contains("No Gemini or OpenAI key"), "{}", e.msg);
+        let e = ensure_clean_with(&dir, &Providers::default(), "b.png", &abs, &png([9, 9, 9, 255])).unwrap_err();
+        assert!(e.msg.contains("No AI that can look at images"), "{}", e.msg);
         // an unreachable reviewer fails closed too
         let b = Backend::Gemini { key: "k".into(), base: "http://127.0.0.1:1".into() };
-        assert!(ensure_clean_with(&dir, Some(&b), "c.png", &abs, &png([8, 8, 8, 255])).is_err());
+        assert!(ensure_clean_with(&dir, &both(b.clone()), "c.png", &abs, &png([8, 8, 8, 255])).is_err());
     }
 
     #[test]
@@ -309,5 +368,49 @@ mod tests {
         assert_eq!(v.categories, vec!["blood".to_string()]);
         assert_eq!(parse_verdict("{\"clean\": false}").unwrap().categories, vec!["other".to_string()]);
         assert!(parse_verdict("looks fine").is_err());
+    }
+
+    #[test]
+    fn chatgpt_browser_driver_does_the_edit_when_no_key_edits() {
+        use std::os::unix::fs::PermissionsExt;
+        let (dir, abs) = setup("chatgpt");
+        let (orig, fixed) = (png([150, 20, 20, 255]), png([30, 60, 160, 255]));
+        std::fs::write(&abs, &orig).unwrap();
+        let canned = dir.join("canned.png");
+        std::fs::write(&canned, &fixed).unwrap();
+        let bin = dir.join("fake-imagegen.sh");
+        std::fs::write(
+            &bin,
+            format!(
+                "#!/bin/sh\nprompt=\"$1\"\ncase \"$prompt\" in *Remove\\ only*) ;; *) echo bad prompt >&2; exit 3;; esac\nwhile [ $# -gt 0 ]; do [ \"$1\" = -o ] && out=\"$2\"; shift; done\ncp {} \"$out\"\necho '{{\"ok\": true}}'\n",
+                canned.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let _env_lock = crate::config::TEST_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let prev = std::env::var_os("OPENRO_CHATGPT_IMAGEGEN_BIN");
+        std::env::set_var("OPENRO_CHATGPT_IMAGEGEN_BIN", &bin);
+        let (base, _) = mock(vec![
+            text_reply(r#"{"clean": false, "categories": ["blood"], "notes": "blood on the axe"}"#),
+            text_reply(r#"{"clean": true, "categories": [], "notes": "clean"}"#),
+        ]);
+        let p = Providers { review: Some(Backend::Gemini { key: "k".into(), base }), edit: Some(Backend::ChatGpt) };
+        let out = ensure_clean_with(&dir, &p, "axe.png", &abs, &orig);
+        match prev {
+            Some(v) => std::env::set_var("OPENRO_CHATGPT_IMAGEGEN_BIN", v),
+            None => std::env::remove_var("OPENRO_CHATGPT_IMAGEGEN_BIN"),
+        }
+        assert_eq!(out.unwrap(), fixed);
+        assert_eq!(std::fs::read(&abs).unwrap(), fixed);
+    }
+
+    #[test]
+    fn flagged_art_with_no_editor_stays_blocked_with_a_plain_reason() {
+        let (dir, abs) = setup("noedit");
+        let (base, _) = mock(vec![text_reply(r#"{"clean": false, "categories": ["blood"], "notes": "x"}"#)]);
+        let p = Providers { review: Some(Backend::Gemini { key: "k".into(), base }), edit: None };
+        let e = ensure_clean_with(&dir, &p, "a.png", &abs, &png([150, 20, 20, 255])).unwrap_err();
+        assert!(e.msg.contains("no image editor"), "{}", e.msg);
     }
 }
