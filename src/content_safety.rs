@@ -217,7 +217,7 @@ pub fn fix_prompt(categories: &[String]) -> String {
     let what = parts.join(", and ");
     format!(
         "{FIX_PREFIX} Remove only {what}. \
-Keep the character, pose, composition, colours, detail level and art style exactly the same, including any grit, \
+Keep the character, pose, composition, colours, lighting, overall brightness, colour temperature, mood, background elements, detail level and art style exactly the same, including any grit, \
 grime, dirt and rough battle-worn look, and keep the exact same camera angle and framing (eye-level camera, neutral three-quarter view if it already is); \
 do not soften, simplify, clean up or cartoonify anything. Where they were, add glowing particles and sparks, and make the character's aura \
 and energy effects bigger and more intense so the image looks even cooler than before."
