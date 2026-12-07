@@ -53,12 +53,12 @@ export function StudioPluginDialog({
         toast.success(msg);
         await onRefreshStatus();
       } else {
-        const msg = res.error || res.message || "Could not locate Roblox Studio Plugins directory automatically. Download OpenRoCompanion.lua below.";
+        const msg = res.error || res.message || "Could not find Roblox Studio on this computer. Download the plugin below and add it by hand.";
         setInstallMsg(msg);
         toast.info(msg);
       }
     } catch {
-      toast.error("Could not reach /api/studio/plugin/install.");
+      toast.error("Could not install the plugin. Is OpenRO still running?");
     } finally {
       setBusy(false);
     }
@@ -120,8 +120,16 @@ export function StudioPluginDialog({
 
             <div className="flex flex-col gap-3 overflow-y-auto p-4">
               <p className="text-xs leading-relaxed text-ink-2">
-                Connect any open Roblox Studio window directly to OpenRO via <code className="font-mono text-ink">OpenRoCompanion.lua</code> (token-authenticated loopback bridge using <code className="font-mono text-ink">HttpService</code>, <code className="font-mono text-ink">Selection</code>, and <code className="font-mono text-ink">ChangeHistoryService</code>).
+                Lets OpenRO see what you select in Roblox Studio and edit your scripts there.
               </p>
+              {!status.connected && (
+                <ol className="list-decimal space-y-1 pl-5 text-xs leading-relaxed text-ink-2">
+                  <li>Press <strong className="font-medium text-ink">1-Click Install</strong>.</li>
+                  <li>Open Roblox Studio, or restart it if it is already open.</li>
+                  <li>If Studio asks about HTTP requests, allow them. This page then says Plugin Live.</li>
+                  <li>If install cannot find Studio, press Download, then in Studio open the Plugins tab, choose Plugins Folder and drop the file in.</li>
+                </ol>
+              )}
 
               <div className="grid gap-2 rounded-card border border-hairline bg-board/45 p-3 text-xs sm:grid-cols-2">
                 <div>

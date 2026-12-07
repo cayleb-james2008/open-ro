@@ -61,6 +61,9 @@ const CREATE_PUBLIC_THREADS: u64 = 1 << 35;
 const CREATE_PRIVATE_THREADS: u64 = 1 << 36;
 const SEND_IN_THREADS: u64 = 1 << 38;
 const MODERATE_MEMBERS: u64 = 1 << 40;
+/// Anything that lets a role act on other people or the server (bit 3 is Administrator).
+const POWERS: u64 = KICK_MEMBERS | BAN_MEMBERS | 1 << 3 | MANAGE_CHANNELS | MANAGE_GUILD | MANAGE_MESSAGES
+    | MENTION_EVERYONE | MANAGE_ROLES | MANAGE_WEBHOOKS | MANAGE_THREADS | MODERATE_MEMBERS;
 const CREATE_EVENTS: u64 = 1 << 44;
 
 /// Everything the bot asks for. Never Administrator (1 << 3).
@@ -229,6 +232,14 @@ const BLUEPRINT_VERSION: u32 = 3;
 const COUNT_EVERY: u64 = 600;
 const MILESTONES: [u64; 6] = [100, 1_000, 10_000, 100_000, 1_000_000, 10_000_000];
 const STARS: u64 = 3;
+
+/// The milestone just passed, if this is not the first look.
+fn passed(n: u64, seen: &mut Option<u64>) -> Option<u64> {
+    let top = MILESTONES.iter().copied().filter(|m| n >= *m).max().unwrap_or(0);
+    let new = seen.is_some_and(|s| top > s);
+    *seen = Some(top.max(seen.unwrap_or(0)));
+    new.then_some(top)
+}
 const QUESTIONS: [&str; 14] = [
     "Which card would you pull first?", "Best squad you have built so far?", "Which anime should get cards next?",
     "Luckiest pull story, go.", "What would you add to the game?", "Strongest character in your opinion?",
@@ -437,6 +448,14 @@ struct State {
     /// Highest visit milestone already seen; none until the first look.
     #[serde(default)]
     milestone: Option<u64>,
+    /// The same for likes, and the badges already announced.
+    #[serde(default)]
+    liked: Option<u64>,
+    #[serde(default)]
+    badges: Option<BTreeSet<u64>>,
+    /// Weekly recap: when it last went out, visits then, and the busiest moment since.
+    #[serde(default)]
+    recap: (u64, u64, u64),
     #[serde(default)]
     asked_at: u64,
     #[serde(default)]
@@ -486,6 +505,10 @@ fn cap(kind: &str) -> Option<(usize, u64)> {
         "welcome" => Some((3, 3_600)),
         "levelup" => Some((10, 3_600)),
         "auto" => Some((12, 3_600)),
+        // The counters get their own, so they cannot use up the daily posts.
+        "counter" => Some((12, 3_600)),
+        // Alts reacting to the ticket panel cannot fill the server with threads.
+        "ticket_open" => Some((30, 3_600)),
         "timeout" => Some((20, 3_600)),
         "alias" => Some((2, 3_600)),
         "art" => Some((6, 3_600)),
@@ -955,13 +978,20 @@ impl Discord {
 
     fn record(&self, entry: Value) -> R<()> {
         let line = self.scrub(&entry.to_string()) + "\n";
+        let log = self.dir.join("actions.jsonl");
+        // Past 4 MB keep the newer half: far more than any cap's window needs.
+        if std::fs::metadata(&log).is_ok_and(|m| m.len() > 4 << 20) {
+            if let Ok(all) = std::fs::read_to_string(&log) {
+                let lines: Vec<&str> = all.lines().collect();
+                let _ = std::fs::write(&log, lines[lines.len() / 2..].join("\n") + "\n");
+            }
+        }
         std::fs::create_dir_all(&self.dir)
-            .and_then(|_| std::fs::OpenOptions::new().create(true).append(true).open(self.dir.join("actions.jsonl")))
+            .and_then(|_| std::fs::OpenOptions::new().create(true).append(true).open(&log))
             .and_then(|mut f| f.write_all(line.as_bytes()))
             .map_err(|e| format!("write Discord action log: {e}"))
     }
 
-    // ponytail: reads the whole log; rotate it if it ever grows large enough to matter.
     fn entries(&self) -> R<Vec<Value>> {
         match std::fs::read_to_string(self.dir.join("actions.jsonl")) {
             Ok(s) => Ok(s.lines().filter_map(|l| serde_json::from_str(l).ok()).collect()),
@@ -1148,6 +1178,12 @@ impl Discord {
         for r in &bp.roles {
             let key = format!("role:{}", r.name);
             let id = match find(&roles, run.st.managed.get(&key), |v| v["name"] == r.name) {
+                // Members give these to themselves, so an existing one with powers is not taken over.
+                Some(v) if r.permissions == 0 && bits(&v["permissions"]) & POWERS != 0 => {
+                    run.st.managed.remove(&key);
+                    run.blocked("role", r.name, "a role with this name already has staff permissions, so members cannot pick it");
+                    continue;
+                }
                 Some(v) => {
                     let id = run.keep(&key, text(&v["id"]))?;
                     // Only a role nobody has colored.
@@ -1649,7 +1685,9 @@ impl Discord {
         let live: HashSet<String> = st.strikes.keys().cloned().collect();
         st.review.retain(|u| live.contains(u));
         for m in &new {
-            let blob = format!("{} {}", m["content"], m["embeds"]);
+            // Only Discord's own rule name: the member's blocked words are in the same embed.
+            let age_gate = list(&m["embeds"]).iter().flat_map(|e| list(&e["fields"]))
+                .any(|f| f["name"] == "rule_name" && text(&f["value"]).eq_ignore_ascii_case("Possible under-13"));
             if m["type"] == 24 && text(&m["content"]).is_empty() && list(&m["embeds"]).is_empty() {
                 // Discord withheld the alert's text; stop here and try again once that is fixed.
                 errors.push(format!("AutoMod alerts arrive empty, so they cannot be counted. {INTENT_STEP}"));
@@ -1657,12 +1695,17 @@ impl Discord {
             }
             st.alert_cursor = Some(text(&m["id"]).to_string());
             let user = text(&m["author"]["id"]);
-            if m["type"] != 24 || m["author"]["bot"] == true || snowflake(user).is_err() || blob.to_lowercase().contains("possible under-13") {
+            if m["type"] != 24 || m["author"]["bot"] == true || snowflake(user).is_err() || age_gate {
+                continue;
+            }
+            // Dated when it happened, so a week offline does not punish old messages today.
+            let at = ((text(&m["id"]).parse::<u64>().unwrap_or(0) >> 22) + DISCORD_EPOCH_MS) / 1000;
+            if at + STRIKE_WINDOW <= now {
                 continue;
             }
             counted += 1;
             let seen = st.strikes.entry(user.to_string()).or_default();
-            seen.push(now);
+            seen.push(at);
             let n = seen.len();
             let what = match n {
                 1 => "warned: the message was blocked".to_string(),
@@ -1699,7 +1742,10 @@ impl Discord {
             for (emoji, role) in &emojis {
                 let Some(role_id) = st.managed.get(&format!("role:{role}")).cloned() else { continue };
                 let reactions = format!("/channels/{desk}/messages/{mid}/reactions/{}", url_emoji(emoji));
-                let got = self.get(&format!("{reactions}?limit=100"))?;
+                let got = match self.get(&format!("{reactions}?limit=100")) {
+                    Ok(v) => v,
+                    Err(e) => { errors.push(format!("role panel: {e}")); continue }
+                };
                 let users = list(&got).iter().filter(|u| u["bot"] != true).filter_map(|u| snowflake(text(&u["id"])).ok());
                 // A few per pass, so a pile-on cannot turn into a burst of writes.
                 for user in users.take(10) {
@@ -1711,6 +1757,11 @@ impl Discord {
                         changed += 1;
                         Ok(())
                     };
+                    // The tap is cleared first: a role that cannot be given must not block the queue or flip every pass.
+                    if let Err(e) = self.write("pick", "DELETE", &format!("{reactions}/{user}"), None, None) {
+                        errors.push(format!("role for {user}: {e}"));
+                        continue;
+                    }
                     let mut result = set(&role_id, !has, st);
                     if result.is_ok() && !has && panel == "colors" {
                         for (_, other, _) in COLOR_ROLES.iter().filter(|c| c.1 != *role) {
@@ -1720,7 +1771,7 @@ impl Discord {
                             }
                         }
                     }
-                    if let Err(e) = result.and_then(|_| self.write("pick", "DELETE", &format!("{reactions}/{user}"), None, None).map(|_| ())) {
+                    if let Err(e) = result {
                         errors.push(format!("role for {user}: {e}"));
                     }
                     self.save(st)?;
@@ -1743,7 +1794,10 @@ impl Discord {
                 st.xp_cursor.insert(cid, now.to_string());
                 continue;
             };
-            let mut new = list(&self.get(&format!("/channels/{cid}/messages?after={cursor}&limit=100"))?).to_vec();
+            let mut new = match self.get(&format!("/channels/{cid}/messages?after={cursor}&limit=100")) {
+                Ok(v) => list(&v).to_vec(),
+                Err(e) => { errors.push(format!("levels in {name}: {e}")); continue }
+            };
             new.sort_by_key(|m| text(&m["id"]).parse::<u64>().unwrap_or(0));
             for m in &new {
                 st.xp_cursor.insert(cid.clone(), text(&m["id"]).to_string());
@@ -1757,12 +1811,19 @@ impl Discord {
                     continue;
                 }
                 *seen = (seen.0 + 1, minute);
-                let Some((_, role, _)) = LEVELS.iter().find(|l| l.0 == seen.0) else { continue };
+                let count = seen.0;
+                let Some((_, role, _)) = LEVELS.iter().filter(|l| l.0 <= count).max_by_key(|l| l.0) else { continue };
                 let Some(id) = st.managed.get(&format!("role:{role}")) else { continue };
+                // Remembered once given, so a failed grant is retried on their next message.
+                let key = format!("{user}:{id}");
+                if st.picked.contains(&key) {
+                    continue;
+                }
                 if let Err(e) = self.write("pick", "PUT", &format!("/guilds/{g}/members/{user}/roles/{id}"), None, None) {
                     errors.push(format!("level role for {user}: {e}"));
                     continue;
                 }
+                st.picked.insert(key);
                 ups += 1;
                 if let Some(general) = &general {
                     let body = json!({ "content": format!("GG <@{user}>, you are now **{role}** 🎉"), "allowed_mentions": { "parse": [], "users": [user] } });
@@ -1787,7 +1848,7 @@ impl Discord {
             return self.save(st).map(|_| 0);
         };
         let new = self.get(&format!("/channels/{trap}/messages?after={cursor}&limit=20"))?;
-        let mut caught = 0;
+        let mut caught = HashSet::new();
         for m in list(&new) {
             let (id, user) = (text(&m["id"]), text(&m["author"]["id"]));
             if id.parse::<u64>().unwrap_or(0) > st.trap_cursor.as_deref().and_then(|c| c.parse().ok()).unwrap_or(0) {
@@ -1796,9 +1857,11 @@ impl Discord {
             if m["author"]["bot"] == true || m["type"] != 0 || snowflake(user).is_err() || snowflake(id).is_err() {
                 continue;
             }
-            caught += 1;
             if let Err(e) = self.write("delete", "DELETE", &format!("/channels/{trap}/messages/{id}"), None, Some("trap channel")) {
                 errors.push(format!("trap delete: {e}"));
+            }
+            if !caught.insert(user.to_string()) {
+                continue;
             }
             let what = match self.timeout_member(user, 1440, "typed in the trap channel") {
                 Ok(_) => "timed out for 24 h",
@@ -1811,17 +1874,19 @@ impl Discord {
             }
         }
         self.save(st)?;
-        Ok(caught)
+        Ok(caught.len())
     }
 
     /// A question a day and a poll a week, so the server never looks empty.
     fn daily(&self, st: &mut State) -> R<()> {
-        let now = now_secs();
+        let (now, mut failed) = (now_secs(), None);
         if let Some(c) = st.managed.get("channel:question-of-the-day").cloned() {
             if now >= st.asked_at + 86_400 {
                 let body = json!({ "content": format!("💭 **Question of the day**\n{}", QUESTIONS[st.asked % QUESTIONS.len()]), "allowed_mentions": { "parse": [] } });
-                self.write("auto", "POST", &format!("/channels/{c}/messages"), Some(&body), None)?;
-                (st.asked_at, st.asked) = (now, st.asked + 1);
+                match self.write("auto", "POST", &format!("/channels/{c}/messages"), Some(&body), None) {
+                    Ok(_) => (st.asked_at, st.asked) = (now, st.asked + 1),
+                    Err(e) => failed = Some(e),
+                }
                 self.save(st)?;
             }
         }
@@ -1829,13 +1894,16 @@ impl Discord {
             if now >= st.polled_at + 7 * 86_400 {
                 let (question, answers) = POLLS[st.polled % POLLS.len()];
                 let answers: Vec<Value> = answers.iter().map(|a| json!({ "poll_media": { "text": a } })).collect();
-                // Marked done first: a server that refuses polls is asked weekly, not every minute.
-                (st.polled_at, st.polled) = (now, st.polled + 1);
-                self.save(st)?;
-                self.write("auto", "POST", &format!("/channels/{c}/messages"), Some(&json!({ "poll": { "question": { "text": question }, "answers": answers, "duration": 168 } })), None)?;
+                let sent = self.write("auto", "POST", &format!("/channels/{c}/messages"), Some(&json!({ "poll": { "question": { "text": question }, "answers": answers, "duration": 168 } })), None);
+                // Over our own cap: try again later. Refused by Discord: ask again next week, not every minute.
+                if !sent.as_ref().is_err_and(|e| e.starts_with("auto limit")) {
+                    (st.polled_at, st.polled) = (now, st.polled + 1);
+                    self.save(st)?;
+                }
+                sent?;
             }
         }
-        Ok(())
+        failed.map_or(Ok(()), Err)
     }
 
     /// Messages with enough stars get a link on the starboard. The text is not copied.
@@ -1860,7 +1928,7 @@ impl Discord {
         Ok(())
     }
 
-    /// Member and player counters, and a cheer when the game passes a visit milestone.
+    /// Member and player counters, visit and like cheers, new badges and a weekly recap.
     fn count(&self, st: &mut State) -> R<()> {
         let now = now_secs();
         if now < st.counted_at + COUNT_EVERY {
@@ -1870,33 +1938,56 @@ impl Discord {
         self.save(st)?;
         let guild = self.get(&format!("/guilds/{}?with_counts=true", st.guild_id))?;
         let mut shown = vec![("members", guild["approximate_member_count"].as_u64(), "👥 Members")];
-        let mut visits = None;
+        let (mut visits, mut playing) = (None, 0);
         if !st.universe.is_empty() {
-            // Roblox's public figures; no key. Loopback bases are the test double.
-            let roblox = if self.base.starts_with("http://127.0.0.1:") { self.base.trim_end_matches("/api/v10") } else { "https://games.roblox.com" };
-            let v: Value = self.http.get(&format!("{roblox}/v1/games?universeIds={}", st.universe)).call()
-                .map_err(|_| "could not reach Roblox".to_string())?.into_json().map_err(|e| e.to_string())?;
+            let v = self.roblox("games", &format!("/v1/games?universeIds={}", st.universe))?;
             shown.push(("playing", v["data"][0]["playing"].as_u64(), "🎮 Playing"));
+            playing = v["data"][0]["playing"].as_u64().unwrap_or(0);
             visits = v["data"][0]["visits"].as_u64();
         }
         for (name, n, label) in shown {
             let (Some(id), Some(n)) = (st.managed.get(&format!("channel:{name}")), n) else { continue };
             let want = format!("{label}: {n}");
             if text(&self.get(&format!("/channels/{id}"))?["name"]) != want {
-                self.write("auto", "PATCH", &format!("/channels/{id}"), Some(&json!({ "name": want })), None)?;
+                self.write("counter", "PATCH", &format!("/channels/{id}"), Some(&json!({ "name": want })), None)?;
             }
         }
-        if let Some(visits) = visits {
-            let passed = MILESTONES.iter().copied().filter(|m| visits >= *m).max().unwrap_or(0);
-            if st.milestone.is_some_and(|seen| passed > seen) {
-                if let Some(c) = st.managed.get("channel:update-log").cloned() {
-                    self.post_message(&c, &format!("🎉 **{passed} visits!** Thank you all for playing."), None)?;
-                }
-            }
-            st.milestone = Some(passed.max(st.milestone.unwrap_or(0)));
-            self.save(st)?;
+        let (Some(visits), Some(log)) = (visits, st.managed.get("channel:update-log").cloned()) else {
+            return Ok(());
+        };
+        if let Some(passed) = passed(visits, &mut st.milestone) {
+            self.post_message(&log, &format!("🎉 **{passed} visits!** Thank you all for playing."), None)?;
         }
-        Ok(())
+        let votes = self.roblox("games", &format!("/v1/games/votes?universeIds={}", st.universe))?;
+        if let Some(passed) = votes["data"][0]["upVotes"].as_u64().and_then(|n| passed(n, &mut st.liked)) {
+            self.post_message(&log, &format!("👍 **{passed} likes!** You are the best."), None)?;
+        }
+        let got = self.roblox("badges", &format!("/v1/universes/{}/badges?limit=100&sortOrder=Desc", st.universe))?;
+        let seen = st.badges.clone();
+        for b in list(&got["data"]) {
+            let (Some(id), name) = (b["id"].as_u64(), text(&b["name"])) else { continue };
+            // The first look only remembers what is already there.
+            if st.badges.get_or_insert_default().insert(id) && seen.is_some() && b["enabled"] != false {
+                self.post_message(&log, &format!("🏅 **New badge to earn:** {name}"), None)?;
+            }
+        }
+        st.badges.get_or_insert_default();
+        let (since, then, peak) = st.recap;
+        st.recap.2 = peak.max(playing);
+        if now >= since + 7 * 86_400 {
+            // Nothing to report on a game nobody has played yet, or on the very first look.
+            if since != 0 && visits > then {
+                self.post_message(&log, &format!("📈 **This week:** {} new visits, and {} playing at once at the busiest.", visits - then, st.recap.2), None)?;
+            }
+            st.recap = (now, visits, playing);
+        }
+        self.save(st)
+    }
+
+    /// Roblox's public figures; no key. Loopback bases are the test double.
+    fn roblox(&self, host: &str, path: &str) -> R<Value> {
+        let base = if self.base.starts_with("http://127.0.0.1:") { self.base.trim_end_matches("/api/v10").to_string() } else { format!("https://{host}.roblox.com") };
+        self.http.get(&format!("{base}{path}")).call().map_err(|_| "could not reach Roblox".to_string())?.into_json().map_err(|e| e.to_string())
     }
 
     /// The game went live: remember it for the counters and put its link in #links, once.
@@ -1911,6 +2002,7 @@ impl Discord {
             self.post_message(&c, &format!("🎮 **Play now:** https://www.roblox.com/games/{place}"), None)?;
         }
         (st.universe, st.counted_at, st.milestone) = (universe.to_string(), 0, None);
+        (st.liked, st.badges, st.recap) = (None, None, (0, 0, 0));
         self.save(&st)
     }
 
@@ -1998,6 +2090,8 @@ impl Discord {
         for user in users.into_iter().take(10) {
             let changed = match self.open_ticket(st, &desk, &reactions, user, &mut opened) {
                 Ok(()) => st.stuck.remove(user),
+                // Over the cap: the reactions wait for the next hour.
+                Err(e) if e.starts_with("ticket_open limit") => break,
                 // The reaction stays, so the request is retried rather than lost.
                 Err(e) => {
                     errors.push(format!("ticket for {user}: {e}"));
@@ -2016,7 +2110,7 @@ impl Discord {
             Some(t) => (t.clone(), false),
             None => {
                 let tail = &user[user.len().saturating_sub(6)..];
-                let made = self.write("ticket", "POST", &format!("/channels/{desk}/threads"), Some(&json!({
+                let made = self.write("ticket_open", "POST", &format!("/channels/{desk}/threads"), Some(&json!({
                     "name": format!("ticket-{tail}"), "type": 12, "invitable": false, "auto_archive_duration": 10080,
                 })), None)?;
                 let id = snowflake(text(&made["id"]))?.to_string();

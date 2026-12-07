@@ -1899,6 +1899,21 @@ pub fn ensure_agent_hooks(shared: &Arc<Shared>, agent: &mut Agent) {
             crate::asset_library::index_local_assets(data_dir, &proj)
         }));
     }
+    if agent.hooks.juice_critic_judge.is_none() {
+        let srv = Arc::clone(shared);
+        agent.hooks.juice_critic_judge = Some(Arc::new(move |args| {
+            let proj = args
+                .get("project")
+                .and_then(|v| v.as_str())
+                .and_then(|id| resolve_project_dir(&srv, id))
+                .or_else(|| srv.active_project_dir())
+                .unwrap_or_else(|| srv.assets_root.clone());
+            let client = crate::teamwork::juice_vision_client(&srv);
+            let reports = proj.join("build/reports");
+            let vision = |prompt: &str| client.as_ref().and_then(|c| c.vision_critique_agy(&reports, prompt).ok());
+            crate::juice_critic::judge(&proj, args, Some(&vision))
+        }));
+    }
     if agent.hooks.vfx_effect_generate.is_none() {
         let srv = Arc::clone(shared);
         agent.hooks.vfx_effect_generate = Some(Arc::new(move |args| {
@@ -1909,6 +1924,18 @@ pub fn ensure_agent_hooks(shared: &Arc<Shared>, agent: &mut Agent) {
                 .or_else(|| srv.active_project_dir())
                 .unwrap_or_else(|| srv.assets_root.clone());
             crate::vfx_forge::vfx_luau_effect_generate(&proj, args)
+        }));
+    }
+    if agent.hooks.juice_kit_generate.is_none() {
+        let srv = Arc::clone(shared);
+        agent.hooks.juice_kit_generate = Some(Arc::new(move |args| {
+            let proj = args
+                .get("project")
+                .and_then(|v| v.as_str())
+                .and_then(|id| resolve_project_dir(&srv, id))
+                .or_else(|| srv.active_project_dir())
+                .unwrap_or_else(|| srv.assets_root.clone());
+            crate::juice_kit::juice_kit_generate(&proj, args)
         }));
     }
     if agent.hooks.audio_generate.is_none() {
@@ -2027,7 +2054,8 @@ pub fn ensure_agent_hooks(shared: &Arc<Shared>, agent: &mut Agent) {
     if agent.hooks.studio_cua_screenshot.is_none() {
         let srv = Arc::clone(shared);
         agent.hooks.studio_cua_screenshot = Some(Arc::new(move |args| {
-            cua_exec_screenshot(&srv, "agent", args).map_err(|(_, e)| e)
+            let shot = cua_exec_screenshot(&srv, "agent", args).map_err(|(_, e)| e)?;
+            save_shot_into_project(shot, srv.active_project_dir().as_deref(), args)
         }));
     }
     if agent.hooks.studio_cua_mouse.is_none() {
@@ -9973,26 +10001,55 @@ pub fn capture_studio_frame_png(
     data_dir: &std::path::Path,
     label: Option<&str>,
 ) -> Result<Value, String> {
-    if shared.studio_stream.latest_frame().is_none() {
-        if let Ok(mut guard) = shared.agent.try_lock() {
-            if let Some(agent) = guard.as_mut() {
-                if matches!(agent.studio, Some(PlaceBackend::Mcp(_))) {
-                    let _ = agent.capture_studio_frame();
-                }
-            }
-        }
-    }
     let state = shared
         .studio_embed
         .try_lock()
         .map(|g| g.state())
         .unwrap_or_else(|_| crate::studio_embed::StudioEmbedState::idle());
-    crate::studio_embed::capture_studio_frame_png_from_hub(
+    // Without a live x11grab stream the hub only holds the last stored frame, so ask
+    // Studio for a new one; otherwise before/after shots are the same picture.
+    let mut fresh = state.x11grab_active;
+    if !fresh {
+        if let Ok(mut guard) = shared.agent.try_lock() {
+            if let Some(agent) = guard.as_mut() {
+                if matches!(agent.studio, Some(PlaceBackend::Mcp(_))) {
+                    fresh = agent.capture_studio_frame().is_ok();
+                }
+            }
+        }
+    }
+    let mut shot = crate::studio_embed::capture_studio_frame_png_from_hub(
         &shared.studio_stream,
         &state,
         data_dir,
         label,
-    )
+    )?;
+    shot["fresh"] = json!(fresh);
+    Ok(shot)
+}
+
+/// `studio_cua_screenshot {"save": "build/reports/hit_0.png"}`: also copy the frame into
+/// the project, the only place `juice_critic_judge` and `visual_critique` can read it.
+pub fn save_shot_into_project(
+    mut shot: Value,
+    project_dir: Option<&std::path::Path>,
+    args: &Value,
+) -> Result<Value, String> {
+    let Some(rel) = args.get("save").and_then(Value::as_str) else {
+        return Ok(shot);
+    };
+    if !rel.ends_with(".png") {
+        return Err("`save` must be a .png path inside the project".to_string());
+    }
+    let root = project_dir.ok_or("`save` needs an open project")?;
+    let dest = crate::opencloud::safe_rel(root, rel).map_err(|e| e.msg)?;
+    let src = shot["path"].as_str().ok_or("screenshot has no file")?;
+    if let Some(dir) = dest.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    std::fs::copy(src, &dest).map_err(|e| format!("failed to save frame to {rel}: {e}"))?;
+    shot["saved"] = json!(rel);
+    Ok(shot)
 }
 
 fn cua_data_dir(shared: &Shared) -> &std::path::Path {
@@ -13385,7 +13442,7 @@ fn bind_teamwork_run(
                 json!({ "name": "artisan", "role": "artisan", "brief": "Phase 3/4 UI & Modals: Forge clean-room obsidian-glass UI slices (`ui_kit_generate` with `skin:\"obsidian\"`, `provider:\"chatgpt-browser-cli\"` first, SVG/rsvg-convert fallback otherwise for `panels_sheet`, `chrome_sheet`, `cartoon_icons_sheet`, `card_borders_sheet`, and `anime_faces_sheet` decals, zero `#FF00FF` chroma leaks) + build responsive obsidian-glass HUD & visual-card Collection/Summon/Store/Battlepass modals (`polished-hud`, `roblox-craft-bar`, `monetization-and-pages`), single canonical `Shared/UiKit.luau` + `ModalManager` (muting Workspace Highlights on open), stud-scaled billboards (`UDim2.fromScale`, `MaxDistance <= 52`), verified at 1920x1080 and 844x390." }),
                 json!({ "name": "lookdev", "role": "lookdev", "brief": format!("Phase 4 Lookdev & Lighting: Establish bright sunlit `ClockTime = 14.5` atmosphere/Clouds/SunRays (or explicit night horizon vista), procedural PBR materials (`pbr_material_generate` / `SurfaceAppearance`, zero runtime `MaterialVariant` map writes), character faces (`anime_face_generate`), and live pixel framing in `{realm_preset}`.") }),
                 json!({ "name": "engineer", "role": "engineer", "brief": "Phase 4 Core Luau: Implement --!strict server/client gameplay loops, remotes, combat/collection, progression, DataStoreService:UpdateAsync + BindToClose, Safe Hub zero lobby damage, 60s guided onboarding, WorldPlacement raycast-snap, all ProximityPrompts wired, and Rojo tree (`default.project.json`)." }),
-                json!({ "name": "juice", "role": "juice", "brief": "Phase 4 Audio & VFX: Add copyright-free looping BGM (`music_search`/`music_import`), crisp SFX (`sfx_pack_*`/`audio_generate`, `studio_verify_audio`), and stylized `Beam`/`Trail`/`ParticleEmitter` slash arcs, impact bursts, and camera feel (`VFX.NO_LIVE_FEEL` absent)." }),
+                json!({ "name": "juice", "role": "juice", "brief": "Phase 4 Audio & VFX: Read skill `game-feel-juice` and score against its checklist. Add copyright-free looping BGM (`music_search`/`music_import`), crisp SFX (`sfx_pack_*`/`audio_generate`, `studio_verify_audio`), and stylized `Beam`/`Trail`/`ParticleEmitter` slash arcs, impact bursts, and camera feel (`VFX.NO_LIVE_FEEL` absent)." }),
                 json!({ "name": "economist", "role": "economist", "brief": "Phase 4 Economy & Store: Read `monetization-and-pages`; implement single `MonetizationConfig.luau`, server-only idempotent `ProcessReceipt` (`PurchaseId` dedup), cached GamePasses, balanced `economy_sim`, `monetization_audit`, and clean-room `docs/store/` & `docs/marketing/` copy." }),
                 json!({ "name": "critic", "role": "critic", "brief": "Phase 5 Cold Critic: Wait until tasks submit; verify via `scene_graph_audit`, `sandbox_playtest`, `studio_verify_ui_craft`, `studio_verify_audio`, `studio_verify_device` (1920x1080 & 844x390), `e2e_prove_game` (`craft_score`, 0 anti-primitive fail_codes), and side-by-side `visual_critique`." }),
             ]

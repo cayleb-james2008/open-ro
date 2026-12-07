@@ -784,11 +784,17 @@ fn is_safe_candidate_url(url: &str) -> bool {
     true
 }
 
+/// Candidate URLs come from untrusted search pages and were vetted as given. A redirect would
+/// hop past that check (to 127.0.0.1 or the LAN), so none is followed.
+fn candidate_agent() -> ureq::Agent {
+    ureq::AgentBuilder::new().timeout(Duration::from_secs(15)).redirects(0).build()
+}
+
 fn download_candidate(c: &RawCandidate, dest_stem: &Path) -> Option<(PathBuf, &'static str, Vec<u8>)> {
     let bytes = if let Some(local) = &c.local_file {
         std::fs::read(local).ok()?
     } else if is_safe_candidate_url(&c.image_url) {
-        let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(15)).build();
+        let agent = candidate_agent();
         let resp = agent
             .get(&c.image_url)
             .set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64; rv:132.0) Gecko/20100101 Firefox/132.0")
@@ -1096,6 +1102,26 @@ pub fn select(root: &Path, body: &Value) -> R<Value> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn candidate_download_does_not_follow_redirects() {
+        use std::io::{Read, Write};
+        let target = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        target.set_nonblocking(true).unwrap();
+        let hop = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let loc = format!("http://{}/secret.png", target.local_addr().unwrap());
+        let url = format!("http://{}/a.png", hop.local_addr().unwrap());
+        let t = std::thread::spawn(move || {
+            let (mut s, _) = hop.accept().unwrap();
+            let mut b = [0u8; 1024];
+            let _ = s.read(&mut b);
+            let _ = write!(s, "HTTP/1.1 302 Found\r\nLocation: {loc}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        });
+        let r = candidate_agent().get(&url).call();
+        t.join().unwrap();
+        assert!(r.map(|r| r.status() == 302).unwrap_or(true));
+        assert!(target.accept().is_err(), "redirect target must never be contacted");
+    }
+
     use super::*;
 
     #[test]

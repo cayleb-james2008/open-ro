@@ -171,6 +171,9 @@ export function StartupWizard({
     setTimeout(onDoneFocusComposer, 80);
   };
 
+  const onThisComputer = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])([:/]|$)/i.test(baseUrl.trim());
+  const needsKey = provider === "openai" && !!baseUrl.trim() && !onThisComputer && !apiKey.trim() && !cfg?.has_api_key;
+
   const agyModels: AntigravityModel[] = cfg?.antigravity_models?.length
     ? cfg.antigravity_models.slice(0, 4)
     : [{ id: "gemini-4-hydrogen-high", label: "Gemini 4 Hydrogen" }];
@@ -243,13 +246,18 @@ export function StartupWizard({
                   )}
                   <Input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="Web address of your AI (https://…)" className="font-mono text-xs" aria-label="Web address of your AI" />
                   <Input value={modelId} onChange={(e) => setModelId(e.target.value)} placeholder="Model name" className="font-mono text-xs" aria-label="Model name" />
-                  <Input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="Your key (leave empty for an AI on this computer)" className="font-mono text-xs" aria-label="Your key" />
+                  <Input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="Your key" className="font-mono text-xs" aria-label="Your key" />
+                  <p className="text-xs text-ink-2">
+                    {needsKey
+                      ? "Paste your key to continue. Your AI company gives it to you in your account, on a page called API keys. It is kept on this computer."
+                      : "A key is a password from your AI company. Leave it empty for an AI running on this computer. It is kept here and only sent to the address above."}
+                  </p>
                 </div>
               )}
 
               <div className="flex justify-end gap-2 pt-1">
                 <Button variant="ghost" onClick={finish} className="max-md:min-h-11">Skip</Button>
-                <Button variant="default" disabled={busy === "model" || (provider === "openai" && !baseUrl.trim())} onClick={() => void saveModelAndNext()} className="active:scale-[0.99] max-md:min-h-11">
+                <Button variant="default" disabled={busy === "model" || (provider === "openai" && !baseUrl.trim()) || needsKey} onClick={() => void saveModelAndNext()} className="active:scale-[0.99] max-md:min-h-11">
                   {busy === "model" ? "Saving…" : "Next"}
                 </Button>
               </div>
@@ -291,7 +299,7 @@ export function StartupWizard({
                       ? embed.guidance || "Studio is on the Start Page. Open your project into Edit mode."
                       : embed?.already_logged_in
                         ? `${embed.running_studios?.[0]?.place_name || "Your open Studio session"} is ready.`
-                        : "Opens your project directly in embedded Roblox Studio."}
+                        : "Studio is optional. You can build and playtest without it, and connect it any time in Settings."}
                   </p>
                 )}
 
@@ -299,11 +307,11 @@ export function StartupWizard({
                   <div className="flex flex-wrap items-center gap-2">
                     <Button variant="default" size="sm" disabled={busy === "studio"} onClick={() => void embedAndOpenProject()} className="max-md:min-h-11">
                       <Rocket className="size-3.5" strokeWidth={1.5} aria-hidden />
-                      {busy === "studio" ? "Opening…" : "Embed & Open Project in Studio"}
+                      {busy === "studio" ? "Opening…" : "Open my game in Roblox Studio"}
                     </Button>
                     {(embed?.already_logged_in || embed?.studio_running) && embed?.place_open !== false && (
                       <Button variant="outline" size="sm" disabled={busy === "studio"} onClick={() => void launchOrGrabStudio()} className="max-md:min-h-11">
-                        Grab &amp; Connect
+                        Connect the Studio that is open
                       </Button>
                     )}
                   </div>

@@ -227,7 +227,7 @@ STUDIO & WHOLE-GAME TOOLS:\n\
 - {{\"tool\": \"screen_capture\", \"args\": {{}}}} captures the live Studio 3D viewport\n\
 - {{\"tool\": \"start_stop_play\", \"args\": {{\"mode\": \"start_play|run_server|stop\"}}}} controls live Studio play mode\n\
 - {{\"tool\": \"user_mouse_input\", \"args\": {{\"action\": \"click\", \"x\": 0.5, \"y\": 0.5}}}} and {{\"tool\": \"user_keyboard_input\", \"args\": {{\"key\": \"W\"}}}} send live input to Studio\n\
-- {{\"tool\": \"studio_cua_screenshot\", \"args\": {{\"label\": \"viewport\"}}}} captures a PNG frame from the live embedded/headed Studio window\n\
+- {{\"tool\": \"studio_cua_screenshot\", \"args\": {{\"label\": \"viewport\", \"save\": \"build/reports/hit_0.png\"}}}} captures a PNG frame from the live embedded/headed Studio window (`save` copies it into the project)\n\
 - {{\"tool\": \"studio_cua_mouse\", \"args\": {{\"action\": \"click|double_click|right_click|move|drag|scroll\", \"x\": 0.5, \"y\": 0.5, \"to_x\": 0.7, \"to_y\": 0.7, \"normalized\": true}}}} drives the headed Studio cursor (click, smooth drag, scroll)\n\
 - {{\"tool\": \"studio_cua_keyboard\", \"args\": {{\"hotkey\": [\"ctrl\", \"s\"]}}}} (or `key` / `text`) sends safe hotkeys/keystrokes to headed Studio (OS-escape shortcuts blocked)\n\
 - {{\"tool\": \"studio_cua_window\", \"args\": {{\"action\": \"status|launch|attach|transfer|stop|pause|resume\", \"place_file\": \"...?\"}}}} manages, launches/transfers (auto-resolving active project .rbxlx), stops, or pauses/resumes the embedded Studio window\n\
@@ -307,7 +307,9 @@ RESEARCH, ART, 3D, AUDIO & UPLOAD TOOLS:\n\
 - {{\"tool\": \"library_search\", \"args\": {{\"query\": \"...\", \"sources\": [\"local\", \"polyfork\", \"creator_store\", \"icons\", \"cc0_packs\"], \"kind\": \"all|3d|ui|audio\", \"limit\": 18}}}} searches free local, Polyfork CC BY 4.0, Roblox Creator Store, and glossy icon libraries BEFORE forging from scratch\n\
 - {{\"tool\": \"library_import\", \"args\": {{\"source\": \"polyfork|creator_store|icons|polyhaven|local\", \"asset_id\": \"...\", \"glyph\": \"...?\", \"palette\": \"...?\", \"strip_scripts\": true}}}} imports a free library asset or generates a glossy UI icon into the project\n\
 - {{\"tool\": \"library_index_local\", \"args\": {{}}}} indexes local .rbxm/.rbxmx/.rbxlx/.glb/.obj/art/audio files with stud dimensions and palettes\n\
-- {{\"tool\": \"vfx_effect_generate\", \"args\": {{\"name\": \"...\", \"preset\": \"crimson_katana_slash|ice_ground_slam|abyssal_tide_aura|steel_gunshot|cosmic_egg_hatch|lightning_dash|holy_heal_ring|custom\", \"primary_color\": \"#EF4444\", \"secondary_color\": \"#FCA5A5\", \"scale\": 1.0, \"duration_s\": 1.2, \"looping\": false}}}} writes a `--!strict` procedural ParticleEmitter+Beam Luau VFX module\n\
+- {{\"tool\": \"vfx_effect_generate\", \"args\": {{\"name\": \"...\", \"preset\": \"crimson_katana_slash|ice_ground_slam|abyssal_tide_aura|steel_gunshot|cosmic_egg_hatch|lightning_dash|holy_heal_ring|rock_crush_impact|shard_burst|coin_fountain|gem_pop|capsule_open|rarity_reveal|level_up_ring|damage_number_pop|custom\", \"primary_color\": \"#EF4444\", \"secondary_color\": \"#FCA5A5\", \"scale\": 1.0, \"duration_s\": 1.2, \"looping\": false, \"tier\": \"common|uncommon|rare|epic|legendary|mythic (rarity_reveal only)\"}}}} writes a `--!strict` procedural ParticleEmitter+Beam Luau VFX module (new multi-layer presets: rock_crush_impact, shard_burst, coin_fountain, gem_pop, capsule_open, rarity_reveal, level_up_ring, damage_number_pop; each has flash+ring+shards+sparks layers)\n\
+- {{\"tool\": \"juice_kit_generate\", \"args\": {{}}}} writes `src/shared/JuiceKit.luau` (--!strict: Shake, HitStop, SquashStretch, PopIn, NumberPop, CounterTick, FlyToHud, ButtonSpring, RarityStinger); require it from client UI/combat code for game feel\n\
+- {{\"tool\": \"juice_critic_judge\", \"args\": {{\"frames\": [\"build/reports/hit_0.png\", \"build/reports/hit_1.png\"], \"moment\": \"hit|reward|capsule|ui\"}}}} scores >=2 ordered PNG frames (before/after impact) for flash, motion, shake, colour layers; returns {{score_10, fail_codes (VFX.*), fixes}}; rework until score_10 >= 8\n\
 - {{\"tool\": \"project_publish\", \"args\": {{\"versionType\": \"Saved\"}}}} publishes built `.rbxlx` (`versionType: \"Published\"` requires `confirm: true` ONLY after explicit owner approval; a Published version is announced in the game's Discord #update-log, so pass `notes` with what actually shipped, in plain words, and nothing unshipped)\n\
 - {{\"tool\": \"evidence_record\", \"args\": {{\"summary\": \"...\", \"confidence\": \"observed|derived|inferred\", \"kind\": \"...\", \"source\": \"...\"}}}} appends canonical SHA-256 evidence (`ev_*`) to `.openro/investigation/evidence.jsonl`\n\
 - {{\"tool\": \"evidence_list\", \"args\": {{\"confidence\": \"...?\", \"kind\": \"...?\", \"limit\": 50}}}} lists recorded investigation evidence\n\
@@ -351,7 +353,7 @@ RESEARCH, ART, 3D, AUDIO & LIVEOPS:\n\
 - research_roblox_game / teardown_game / teardown_get / teardown_play_live / teardown_youtube_frames / teardown_screenshot / teardown_spec / market_taste_snapshot / market_taste_refresh / web_search / web_fetch / reference_search\n\
 - economy_sim / monetization_audit / publish_guard {{autofix?}} / project_dependencies / project_snapshot / project_inspect_image / skills_search / skills_read / contract_init / contract_get / contract_verify_update\n\
 - art_generate {{prompt,out_path,references}} / image_process / art_pack_card / ui_kit_presets / ui_kit_generate {{layout,skin,sheet,provider?,mode?}} / ui_kit_scaffold {{with_wally_fusion?}} (10 Rules: panels_sheet, cartoon_icons_sheet, card_borders_sheet; `AnimeUiKit` + `R15AvatarKit` + `MaterialVariantsKit` + `Fusion`; `blender_studio_3d`/`per_icon`, zero `procedural_fallback`; >=70% crisp PNGs w/ BackgroundTransparency=1)\n\
-- asset_forge_autoproduce {{asset,mode:\"prop|character\",subject,builder:\"tripo_canvas|tripo_api|blender_mcp\"}} (Main 3D for new swarms = Tripo Agentic Canvas `studio.tripo3d.ai/canvas` via CLI-Anything `adapter_invoke` `tripo-agentic-canvas-cli`, API-Anything `tripo-openapi-v3-http`, or `POST /api/tripo/canvas`; Default Free 3D = Blender MCP `blender-mcp-oss` + `mesh_generate` + `blender_session_exec` with Roblox Stylization defaults: 1u=1 stud, Y=0 ground pivot, `-Z` forward, chunky stylized silhouettes, crisp bevels, satin PBR roughness 0.62–0.85, zero foil blowout, `.mesh` v2.00 + `SurfaceAppearance`; NEVER stretch neural meshes >15 studs for buildings) / custom_characters_compile / terrain_sculpt / scene_graph_plan / scene_graph_audit / blender_session_exec / blender_session_export / polyhaven_search / polyhaven_import / library_search / library_import / library_index_local / vfx_effect_generate / vfx_flipbook_generate / pbr_material_generate / mesh_generate / blender_build_map {{preset}} / audio_generate / sfx_pack_list|install|search|use / music_search|import / adapter_list|invoke\n\
+- asset_forge_autoproduce {{asset,mode:\"prop|character\",subject,builder:\"tripo_canvas|tripo_api|blender_mcp\"}} (Main 3D for new swarms = Tripo Agentic Canvas `studio.tripo3d.ai/canvas` via CLI-Anything `adapter_invoke` `tripo-agentic-canvas-cli`, API-Anything `tripo-openapi-v3-http`, or `POST /api/tripo/canvas`; Default Free 3D = Blender MCP `blender-mcp-oss` + `mesh_generate` + `blender_session_exec` with Roblox Stylization defaults: 1u=1 stud, Y=0 ground pivot, `-Z` forward, chunky stylized silhouettes, crisp bevels, satin PBR roughness 0.62–0.85, zero foil blowout, `.mesh` v2.00 + `SurfaceAppearance`; NEVER stretch neural meshes >15 studs for buildings) / custom_characters_compile / terrain_sculpt / scene_graph_plan / scene_graph_audit / blender_session_exec / blender_session_export / polyhaven_search / polyhaven_import / library_search / library_import / library_index_local / vfx_effect_generate / juice_kit_generate / vfx_flipbook_generate / pbr_material_generate / mesh_generate / blender_build_map {{preset}} / audio_generate / sfx_pack_list|install|search|use / music_search|import / adapter_list|invoke\n\
 - opencloud_status / opencloud_luau_execute / creator_hub_status / creator_hub_setup / creator_hub_configure / assets_authorise / assets_upload / assets_moderation_poll / assets_codegen / products_sync / products_codegen / universe_get / universe_set\n\
 - liveops_datastore_list / liveops_datastore_get / liveops_datastore_set / liveops_messaging_publish / liveops_remote_config_push / liveops_telemetry_codegen / liveops_telemetry_sync / liveops_telemetry_summary / liveops_analytics_get / liveops_thumbnails_status / project_publish\n\n\
 STUDY & RULES (Study -> Build -> Check -> Refine):\n\
@@ -516,6 +518,8 @@ pub struct Agent {
     redo_by_chat: HashMap<String, Vec<ChangeSet>>,
     /// Change set being accumulated by the ask currently running.
     current_changes: Vec<Change>,
+    /// The owner's words for the ask now running; a live publish must be asked for in them.
+    owner_ask: String,
     /// Where change sets persist across restarts, when set.
     changes_path: Option<std::path::PathBuf>,
     /// Proof state per chat, saved as proof.json next to changes.json.
@@ -623,6 +627,8 @@ pub struct AgentHooks {
     pub library_import: Option<HookFn>,
     pub library_index_local: Option<HookFn>,
     pub vfx_effect_generate: Option<HookFn>,
+    pub juice_kit_generate: Option<HookFn>,
+    pub juice_critic_judge: Option<HookFn>,
     pub liveops_analytics_get: Option<HookFn>,
     pub liveops_thumbnails_status: Option<HookFn>,
     pub vfx_flipbook_generate: Option<HookFn>,
@@ -684,6 +690,7 @@ impl Agent {
             changes_by_chat: HashMap::new(),
             redo_by_chat: HashMap::new(),
             current_changes: Vec::new(),
+            owner_ask: String::new(),
             changes_path: None,
             proof_by_chat: HashMap::new(),
             proof_path: None,
@@ -2866,6 +2873,7 @@ impl Agent {
         staged: bool,
     ) -> Result<RunOutcome, AskFailure> {
         let read_only = opts.mode == AskMode::Ask;
+        self.owner_ask = ask.to_lowercase();
         let mut thread: Vec<String> = Vec::new();
         let mut transcript: Vec<String> = Vec::new();
         let mut skills_used: Vec<String> = Vec::new();
@@ -5396,7 +5404,13 @@ impl Agent {
                 Ok(format!("tool_result: products_codegen: {text}"))
             }
             "project_publish" => {
-                // Never auto-inject `confirm: true` — live `versionType: "Published"` stays gated.
+                // Never auto-inject `confirm: true` — live `versionType: "Published"` stays gated,
+                // and the owner's own words must have asked for it (a model cannot approve itself).
+                if args.get("versionType").and_then(Value::as_str) == Some("Published")
+                    && !["publish", "go live", "make it live", "release"].iter().any(|w| self.owner_ask.contains(w))
+                {
+                    return Err("Going live needs the owner to ask for it. Ask them to say 'publish it' first; the game stays unpublished until then.".to_string());
+                }
                 let res = if let Some(hook) = &self.hooks.project_publish {
                     hook(args)?
                 } else {
@@ -5796,6 +5810,18 @@ impl Agent {
                 thread.push(format!("Indexed {count} local project assets."));
                 Ok(format!("tool_result: library_index_local: {text}"))
             }
+            "juice_critic_judge" => {
+                let res = if let Some(hook) = &self.hooks.juice_critic_judge {
+                    hook(args)?
+                } else {
+                    let root = self.effective_project_root().unwrap_or_else(|| self.effective_assets_root());
+                    crate::juice_critic::judge(&root, args, None)?
+                };
+                let text = res.to_string();
+                transcript.push(format!("tool juice_critic_judge -> {text}"));
+                thread.push("Judged game-feel frames with the juice critic.".to_string());
+                Ok(format!("tool_result: juice_critic_judge: {text}"))
+            }
             "vfx_effect_generate" => {
                 let res = if let Some(hook) = &self.hooks.vfx_effect_generate {
                     hook(args)?
@@ -5810,6 +5836,20 @@ impl Agent {
                 transcript.push(format!("tool vfx_effect_generate -> {text}"));
                 thread.push(format!("Generated procedural Luau VFX module {name}."));
                 Ok(format!("tool_result: vfx_effect_generate: {text}"))
+            }
+            "juice_kit_generate" => {
+                let res = if let Some(hook) = &self.hooks.juice_kit_generate {
+                    hook(args)?
+                } else {
+                    let root = self
+                        .effective_project_root()
+                        .unwrap_or_else(|| self.effective_assets_root());
+                    crate::juice_kit::juice_kit_generate(&root, args)?
+                };
+                let text = res.to_string();
+                transcript.push(format!("tool juice_kit_generate -> {text}"));
+                thread.push("Generated JuiceKit Luau module.".to_string());
+                Ok(format!("tool_result: juice_kit_generate: {text}"))
             }
             "audio_generate" => {
                 let res = if let Some(hook) = &self.hooks.audio_generate {
@@ -6660,6 +6700,7 @@ fn is_mutating_agent_tool(tool: &str, args: &Value) -> bool {
                 | "library_import"
                 | "library_index_local"
                 | "vfx_effect_generate"
+                | "juice_kit_generate"
                 | "vfx_flipbook_generate"
                 | "pbr_material_generate"
                 | "custom_characters_compile"
