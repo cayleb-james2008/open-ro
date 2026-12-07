@@ -107,7 +107,7 @@ pub fn guard_prompt(prompt: &str) -> String {
     let body = prompt.replace(NEGATIVE_CLAUSE, "");
     let body = body.trim_end();
     if body.starts_with(FIX_PREFIX) {
-        return format!("{body} {NEGATIVE_CLAUSE}");
+        return format!("{body} Keep it all-ages friendly.");
     }
     let mut out = String::with_capacity(body.len() + NEGATIVE_CLAUSE.len() + 2);
     let mut last = 0;
@@ -195,13 +195,31 @@ pub fn scan_script_strings(src: &str) -> Vec<(usize, String, &'static str)> {
 const FIX_PREFIX: &str = "Edit this exact image.";
 
 /// The minimal-edit instruction for an image that was flagged: remove only the offending
-/// part, keep everything else, fill the gap with particles, sparks or an aura.
+/// part, keep everything else, fill the gap with particles, sparks and a bigger aura.
+/// It never uses the flagged words themselves: ChatGPT refuses prompts that mention
+/// blood or gore even when asked to remove them.
 pub fn fix_prompt(categories: &[String]) -> String {
-    let what = if categories.is_empty() { "blood, gore or substance".to_string() } else { categories.join(", ") };
+    let mut parts: Vec<&str> = Vec::new();
+    for c in categories {
+        let p = match c.as_str() {
+            "blood" => "red stains, red streaks and red splatter on the weapons, skin, clothes and ground",
+            "gore" | "violence" => "any graphic injury marks and harsh damage details",
+            "substance" => "any drink, smoking, pill or similar props",
+            _ => "any red marks or unsafe props",
+        };
+        if !parts.contains(&p) {
+            parts.push(p);
+        }
+    }
+    if parts.is_empty() {
+        parts.push("any red marks or unsafe props");
+    }
+    let what = parts.join(", and ");
     format!(
-        "{FIX_PREFIX} Remove only the {what} (blood, wounds, gore, alcohol, smoking, pills or drugs). \
+        "{FIX_PREFIX} Remove only {what}. \
 Keep the character, pose, composition, colours, detail level and art style exactly the same, including any grit, \
-grime, dirt and rough battle-worn look, and keep the exact same camera angle and framing (eye-level camera, neutral three-quarter view if it already is); do not soften, simplify, clean up or cartoonify anything. Where it was, add glowing particles and sparks, and make the character's aura \
+grime, dirt and rough battle-worn look, and keep the exact same camera angle and framing (eye-level camera, neutral three-quarter view if it already is); \
+do not soften, simplify, clean up or cartoonify anything. Where they were, add glowing particles and sparks, and make the character's aura \
 and energy effects bigger and more intense so the image looks even cooler than before."
     )
 }
@@ -362,6 +380,18 @@ mod tests {
         assert!(scan_text(p).is_empty());
         assert!(guard_prompt(p).starts_with(p));
         assert!(!scan_text("hero, no weapons, but gore everywhere").is_empty());
+    }
+
+    #[test]
+    fn the_fix_prompt_never_says_the_flagged_words() {
+        let all: Vec<String> = ["blood", "gore", "violence", "substance", "other"].iter().map(|c| c.to_string()).collect();
+        for cats in [vec![], all] {
+            let g = guard_prompt(&fix_prompt(&cats)).to_lowercase();
+            for w in ["blood", "gore", "wound", "violen", "alcohol", "drug", "corpse", "gory"] {
+                assert!(!g.contains(w), "{w} in {g}");
+            }
+            assert!(g.contains("remove only") && g.contains("aura") && g.contains("grit"));
+        }
     }
 
     #[test]

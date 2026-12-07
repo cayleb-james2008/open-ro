@@ -187,7 +187,11 @@ pub fn edit_image(data_dir: &Path, b: &Backend, bytes: &[u8], categories: &[Stri
             std::fs::write(&src, bytes).map_err(|e| e.to_string())?;
             let lock = crate::assets::CHATGPT_SERIAL_LOCK.get_or_init(|| std::sync::Mutex::new(()));
             let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
-            let run = crate::assets::run_chatgpt_cli(&prompt, &[src], &out, false, 240, "keyboard-button");
+            let mut run = crate::assets::run_chatgpt_cli(&prompt, &[src.clone()], &out, false, 240, "keyboard-button");
+            // ChatGPT's refusals on violent-looking art are not consistent: one more try
+            if matches!(&run, Ok((7, _, _))) {
+                run = crate::assets::run_chatgpt_cli(&prompt, &[src], &out, false, 240, "keyboard-button");
+            }
             // Exit 9 (ANGLE_REVIEW_REQUIRED): the driver keeps its result as a candidate for an
             // independent look. Our own second review right after is that look.
             let candidate = match &run {
@@ -488,5 +492,36 @@ mod tests {
         // the first edit came back low-angle, so a second edit ran and was then accepted
         assert_eq!(out.unwrap(), fixed);
         assert_eq!(seen.lock().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn a_chatgpt_refusal_gets_one_retry() {
+        use std::os::unix::fs::PermissionsExt;
+        let (dir, abs) = setup("refuse");
+        let (orig, fixed) = (png([150, 20, 20, 255]), png([30, 60, 160, 255]));
+        std::fs::write(&abs, &orig).unwrap();
+        let canned = dir.join("canned.png");
+        std::fs::write(&canned, &fixed).unwrap();
+        let bin = dir.join("fake-imagegen7.sh");
+        let marker = dir.join("tried-once");
+        std::fs::write(
+            &bin,
+            format!(
+                "#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" = -o ] && out=\"$2\"; shift; done\nif [ ! -f {m} ]; then touch {m}; echo '{{\"ok\": false, \"error_kind\": \"REFUSED\", \"error\": \"guardrails\"}}'; exit 7; fi\ncp {c} \"$out\"\necho '{{\"ok\": true}}'\n",
+                m = marker.display(),
+                c = canned.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let _env_lock = crate::config::TEST_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let prev = std::env::var_os("OPENRO_CHATGPT_IMAGEGEN_BIN");
+        std::env::set_var("OPENRO_CHATGPT_IMAGEGEN_BIN", &bin);
+        let got = edit_image(&dir, &Backend::ChatGpt, &orig, &["blood".to_string()]);
+        match prev {
+            Some(v) => std::env::set_var("OPENRO_CHATGPT_IMAGEGEN_BIN", v),
+            None => std::env::remove_var("OPENRO_CHATGPT_IMAGEGEN_BIN"),
+        }
+        assert_eq!(got.unwrap(), fixed);
     }
 }
