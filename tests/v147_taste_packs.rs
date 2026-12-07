@@ -10,7 +10,7 @@
 use openro_rs::taste_packs::*;
 use serde_json::{json, Value};
 
-const EXPECTED_SHA256: &str = "338cc84aa8a18857c96fed71e186dd71d5365314612d9f85a60bc9929f34d242";
+const EXPECTED_SHA256: &str = "04d0db93a850a707d1fcd8583f05354ee28df0b4856c3a8e4a2815568c2a2ac9";
 
 fn builtin() -> Pack {
     builtin_pack(DEFAULT_PACK_ID).expect("studio-default is embedded")
@@ -90,7 +90,7 @@ fn mix_and_match_resolves() {
     let resolved = resolve_with(&selection, &[arcade, quiet.clone()]).unwrap();
     assert_eq!(resolved.selection.animation, "quiet-glide");
     assert_eq!(resolved.document["button_geometry"]["stroke_px"], json!(1.5));
-    assert_eq!(resolved.document["color"]["accent"], json!("#58F703"));
+    assert_eq!(resolved.document["color"]["accent"], json!("#5B21B6"));
     assert_eq!(resolved.document["packs"]["ui"], json!("studio-default"));
     assert_eq!(resolved.document["packs"]["animation"], json!("quiet-glide"));
     assert_eq!(duration(resolved.document(), "hover"), 0.3);
@@ -137,9 +137,9 @@ fn conflicting_palettes_detected() {
     let same = Pack::from_value(json!({
         "id": "pack-c",
         "axes": {
-            "ui": {"color": {"accent": "#58F703"}},
+            "ui": {"color": {"accent": "#5B21B6"}},
             "ux": {}, "animation": {}, "model3d": {},
-            "map": {"map": {"palette_family": {"accent": "#58F703"}}}
+            "map": {"map": {"palette_family": {"accent": "#5B21B6"}}}
         }
     }));
     let matching_selection = Selection {
@@ -186,12 +186,12 @@ fn planted_bug_negatives_and_canonical_sections() {
     assert_ne!(duration(doc, "reveal_burst"), 0.45);
 
     assert_eq!(doc["button_geometry"]["stroke_px"], json!(1.5));
-    assert_eq!(doc["button_geometry"]["depth_px"], json!(8.0));
-    assert_eq!(doc["button_geometry"]["corner_radius_ratio"], json!(0.3));
+    assert_eq!(doc["button_geometry"]["depth_px"], json!(0.0));
+    assert_eq!(doc["button_geometry"]["corner_radius_ratio"], json!(0.21));
     assert_eq!(doc["typography"]["outline_px"], json!(1.5));
     assert_eq!(doc["typography"]["body_font"], json!("SourceSans"));
     assert_eq!(doc["typography"]["display_font"], json!("GothamBold"));
-    assert_eq!(doc["color"]["accent"], json!("#58F703"));
+    assert_eq!(doc["color"]["accent"], json!("#5B21B6"));
     assert_eq!(doc["layout"]["safe_margin_px"], json!(20.0));
     assert_eq!(doc["layout"]["zindex_behavior"], json!("Sibling"));
     assert_eq!(doc["scale"]["min_hit_px"], json!(44.0));
@@ -200,7 +200,35 @@ fn planted_bug_negatives_and_canonical_sections() {
     assert_eq!(doc["model3d"]["turntable_angles"].as_array().unwrap().len(), 8);
     assert_eq!(doc["references"].as_array().unwrap().len(), 29);
     assert_eq!(doc["conformance"]["thresholds"]["stroke_px"], json!(1.5));
+    assert_eq!(doc["conformance"]["thresholds"]["button_icon_px"], json!(30));
+    assert_eq!(doc["conformance"]["thresholds"]["hero_icon_px"], json!(36));
+    assert_eq!(doc["conformance"]["thresholds"]["icon_to_text_ratio"], json!(1.75));
+    assert_eq!(doc["conformance"]["thresholds"]["icon_text_gap_px"], json!(4));
+    assert_eq!(doc["conformance"]["thresholds"]["use_roblox_topbar_lane"], json!(true));
+    assert_eq!(doc["conformance"]["thresholds"]["topbar_safe_left_px"], json!(166));
     assert_eq!(doc["conformance"]["reference_count"], json!(29));
+
+    // Icon-prominence, Roblox topbar-lane reclamation, and mobile combat visibility defaults
+    assert_eq!(doc["sizing"]["button_icon_px"], json!(30));
+    assert_eq!(doc["sizing"]["hero_icon_px"], json!(36));
+    assert_eq!(doc["sizing"]["icon_to_text_ratio"], json!(1.75));
+    assert_eq!(doc["sizing"]["icon_text_gap_px"], json!(4));
+    assert_eq!(doc["readability"]["button_icon_px"], json!(30));
+    assert_eq!(doc["readability"]["hero_icon_px"], json!(36));
+    assert_eq!(doc["readability"]["icon_to_text_ratio"], json!(1.75));
+    assert_eq!(doc["readability"]["icon_text_gap_px"], json!(4));
+    assert_eq!(doc["readability"]["max_fighter_name_chars"], json!(14));
+    assert_eq!(doc["scale"]["ignore_gui_inset"], json!(true));
+    assert_eq!(doc["layout"]["use_roblox_topbar_lane"], json!(true));
+    assert_eq!(doc["layout"]["topbar_safe_left_px"], json!(166));
+    assert_eq!(doc["responsive_rules"]["use_roblox_topbar_lane"], json!(true));
+    assert_eq!(doc["responsive_rules"]["topbar_safe_left_px"], json!(166));
+    let mobile_rule = doc["readability"]["mobile_combat_visibility_rule"]
+        .as_str()
+        .expect("mobile_combat_visibility_rule");
+    assert!(mobile_rule.contains("844x390"), "{mobile_rule}");
+    assert!(mobile_rule.contains("166px"), "{mobile_rule}");
+    assert!(mobile_rule.contains("<= 14 char"), "{mobile_rule}");
 }
 
 #[test]

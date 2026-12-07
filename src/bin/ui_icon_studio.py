@@ -14,17 +14,30 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
+import re
 import struct
 import sys
 import time
 import zlib
+from collections import defaultdict
+from pathlib import Path
+from typing import Any
 
-import bmesh
-import bpy
-from mathutils import Euler, Matrix, Vector
+try:
+    import bmesh
+    import bpy
+    from mathutils import Euler, Matrix, Vector
+    HAS_BLENDER = True
+except ImportError:
+    bmesh = None  # type: ignore[assignment]
+    bpy = None  # type: ignore[assignment]
+    Euler = Matrix = Vector = None  # type: ignore[assignment]
+    HAS_BLENDER = False
+
 import numpy as np
 
 ICON_NAMES = [
@@ -128,6 +141,691 @@ def write_png_rgba(path: str, rgba: np.ndarray) -> None:
     )
     with open(path, "wb") as fh:
         fh.write(data)
+
+
+# ---------------------------------------------------------------------------
+# Reusable ACX Style-Locked Night+Day Icon, Headshot & Uniqueness Helpers
+# (Standalone: works in standard Python AND inside headless Blender)
+# ---------------------------------------------------------------------------
+
+DEFAULT_HEADSHOT_CROP = (0.50, 0.27, 0.48)
+_UPGRADE_TIER_RE = re.compile(r"^(?:upg|upgrade)[_:](.+?)_t([123])$", re.IGNORECASE)
+
+
+def _border_max_alpha(rgba_arr: np.ndarray) -> int:
+    alpha = rgba_arr[:, :, 3]
+    if alpha.size == 0:
+        return 0
+    return int(
+        max(
+            int(alpha[0, :].max()),
+            int(alpha[-1, :].max()),
+            int(alpha[:, 0].max()),
+            int(alpha[:, -1].max()),
+        )
+    )
+
+
+def _numpy_dilate3(mask: np.ndarray) -> np.ndarray:
+    padded = np.pad(mask, 1, mode="constant", constant_values=False)
+    h, w = mask.shape
+    out = np.zeros_like(mask, dtype=bool)
+    for dy in range(3):
+        for dx in range(3):
+            out |= padded[dy : dy + h, dx : dx + w]
+    return out
+
+
+def _numpy_box_sum3(arr: np.ndarray) -> np.ndarray:
+    padded = np.pad(arr, 1, mode="edge")
+    h, w = arr.shape
+    acc = np.zeros_like(arr, dtype=np.float32)
+    for dy in range(3):
+        for dx in range(3):
+            acc += padded[dy : dy + h, dx : dx + w]
+    return acc
+
+
+def _alpha_bleed_rgba(rgba: np.ndarray, iters: int = 8) -> np.ndarray:
+    out = rgba.copy()
+    alpha = out[:, :, 3]
+    rgb = out[:, :, :3].astype(np.float32)
+    valid = alpha > 16
+    try:
+        from scipy import ndimage  # type: ignore
+
+        struct3 = np.ones((3, 3), dtype=bool)
+        for _ in range(iters):
+            if bool(valid.all()):
+                break
+            dilated = ndimage.binary_dilation(valid, structure=struct3)
+            ring = dilated & (~valid)
+            if not bool(ring.any()):
+                break
+            cnt_nb = ndimage.uniform_filter(valid.astype(np.float32), size=3, mode="nearest")
+            for c in range(3):
+                sum_nb = ndimage.uniform_filter(
+                    np.where(valid, rgb[:, :, c], 0.0), size=3, mode="nearest"
+                )
+                avg = np.where(cnt_nb > 1e-5, sum_nb / np.maximum(cnt_nb, 1e-5), rgb[:, :, c])
+                rgb[:, :, c] = np.where(ring, avg, rgb[:, :, c])
+            valid = dilated
+    except ImportError:
+        for _ in range(iters):
+            if bool(valid.all()):
+                break
+            dilated = _numpy_dilate3(valid)
+            ring = dilated & (~valid)
+            if not bool(ring.any()):
+                break
+            cnt_nb = _numpy_box_sum3(valid.astype(np.float32))
+            for c in range(3):
+                sum_nb = _numpy_box_sum3(np.where(valid, rgb[:, :, c], 0.0))
+                avg = np.where(cnt_nb > 1e-5, sum_nb / np.maximum(cnt_nb, 1e-5), rgb[:, :, c])
+                rgb[:, :, c] = np.where(ring, avg, rgb[:, :, c])
+            valid = dilated
+    out[:, :, :3] = np.clip(rgb, 0, 255).astype(np.uint8)
+    return out
+
+
+def _distance_outside_mask(core_mask: np.ndarray, max_steps: int = 5) -> np.ndarray:
+    try:
+        from scipy import ndimage  # type: ignore
+
+        return ndimage.distance_transform_edt(~core_mask).astype(np.float32)
+    except ImportError:
+        h, w = core_mask.shape
+        dist = np.full((h, w), float(max_steps + 2), dtype=np.float32)
+        dist[core_mask] = 0.0
+        frontier = core_mask.copy()
+        for step in range(1, max_steps + 1):
+            nxt = _numpy_dilate3(frontier) & (~frontier)
+            if not bool(nxt.any()):
+                break
+            dist[nxt] = float(step)
+            frontier |= nxt
+        return dist
+
+
+def derive_day_icon_rgba(
+    rgba: np.ndarray,
+    *,
+    outline_rgb: tuple[int, int, int] = (20, 24, 36),
+    outline_px: float = 2.4,
+    border_margin_px: int = 3,
+) -> np.ndarray:
+    """Derive a matched sunlit Day-mode twin uint8 RGBA array for #F4F7FB light surfaces."""
+    arr = rgba.astype(np.float32)
+    h, w, _ = arr.shape
+    rgb = arr[:, :, :3]
+    alpha = arr[:, :, 3]
+
+    lum = 0.299 * rgb[:, :, 0] + 0.587 * rgb[:, :, 1] + 0.114 * rgb[:, :, 2]
+    max_c = rgb.max(axis=2)
+    min_c = rgb.min(axis=2)
+    sat = (max_c - min_c) / np.maximum(max_c, 1.0)
+
+    a_norm = alpha / 255.0
+    trimmed_a = np.where(
+        a_norm < 0.85,
+        np.clip((a_norm - 0.14) / (0.85 - 0.14), 0.0, 1.0) * 0.85,
+        a_norm,
+    )
+    dark_haze = (a_norm < 0.55) & (lum < 55.0)
+    trimmed_a = np.where(
+        dark_haze, trimmed_a * np.clip((lum - 18.0) / 37.0, 0.0, 1.0), trimmed_a
+    )
+
+    ink_weight = np.clip((38.0 - lum) / 24.0, 0.0, 1.0) * np.clip((0.42 - sat) / 0.25, 0.0, 1.0)
+    color_weight = 1.0 - ink_weight
+
+    r01 = np.clip(rgb / 255.0, 0.0, 1.0)
+    lifted = np.power(r01, 0.88) * 255.0
+    hi_boost = np.clip((lum - 145.0) / 110.0, 0.0, 1.0)[:, :, None]
+    lifted = lifted + hi_boost * 12.0
+
+    l_lum = (
+        0.299 * lifted[:, :, 0] + 0.587 * lifted[:, :, 1] + 0.114 * lifted[:, :, 2]
+    )[:, :, None]
+    sat_boost = 1.0 + 0.14 * np.clip(sat / 0.25, 0.0, 1.0)[:, :, None]
+    vivid = l_lum + (lifted - l_lum) * sat_boost
+
+    charcoal = np.array(outline_rgb, dtype=np.float32)[None, None, :]
+    recal_rgb = np.clip(
+        vivid * color_weight[:, :, None] + charcoal * ink_weight[:, :, None], 0.0, 255.0
+    )
+
+    try:
+        from PIL import Image, ImageFilter  # type: ignore
+
+        sharp = Image.fromarray(recal_rgb.astype(np.uint8), mode="RGB").filter(
+            ImageFilter.UnsharpMask(radius=1.0, percent=45, threshold=4)
+        )
+        recal_rgb = np.array(sharp, dtype=np.float32)
+    except ImportError:
+        pass
+
+    margin = max(0, min(int(border_margin_px), min(h, w) // 4))
+    if margin > 0:
+        trimmed_a[0, :] = 0.0
+        trimmed_a[-1, :] = 0.0
+        trimmed_a[:, 0] = 0.0
+        trimmed_a[:, -1] = 0.0
+
+    core_mask = trimmed_a >= 0.45
+    if bool(core_mask.any()) and outline_px > 0.0:
+        dist_outside = _distance_outside_mask(core_mask, max_steps=max(4, int(math.ceil(outline_px)) + 2))
+        stroke_alpha = np.clip(((outline_px + 0.5) - dist_outside) / 1.15, 0.0, 1.0)
+    else:
+        stroke_alpha = np.zeros((h, w), dtype=np.float32)
+
+    if margin > 0:
+        stroke_alpha[:margin, :] = 0.0
+        stroke_alpha[-margin:, :] = 0.0
+        stroke_alpha[:, :margin] = 0.0
+        stroke_alpha[:, -margin:] = 0.0
+
+    fg_a = trimmed_a
+    bg_a = stroke_alpha
+    out_a = fg_a + bg_a * (1.0 - fg_a)
+    safe_out_a = np.maximum(out_a, 1e-5)
+    out_rgb = (
+        recal_rgb * fg_a[:, :, None] + charcoal * (bg_a * (1.0 - fg_a))[:, :, None]
+    ) / safe_out_a[:, :, None]
+
+    out_rgba = np.dstack(
+        [
+            np.clip(out_rgb[:, :, 0], 0, 255).astype(np.uint8),
+            np.clip(out_rgb[:, :, 1], 0, 255).astype(np.uint8),
+            np.clip(out_rgb[:, :, 2], 0, 255).astype(np.uint8),
+            np.clip(out_a * 255.0, 0, 255).astype(np.uint8),
+        ]
+    )
+    return _alpha_bleed_rgba(out_rgba, iters=6)
+
+
+def _read_png_rgba(path: Path) -> np.ndarray:
+    try:
+        from PIL import Image  # type: ignore
+
+        with Image.open(path) as im:
+            return np.array(im.convert("RGBA"), dtype=np.uint8)
+    except ImportError:
+        if HAS_BLENDER and bpy is not None:
+            img = bpy.data.images.load(str(path), check_existing=False)
+            try:
+                w, h = int(img.size[0]), int(img.size[1])
+                px = np.array(img.pixels[:], dtype=np.float32).reshape((h, w, 4))
+                px = np.flipud(px)
+                return np.clip(px * 255.0, 0, 255).astype(np.uint8)
+            finally:
+                bpy.data.images.remove(img)
+        raise
+
+
+def derive_day_icon(
+    src: Path | str | Any,
+    out_path: Path | str | None = None,
+    *,
+    outline_rgb: tuple[int, int, int] = (20, 24, 36),
+    outline_px: float = 2.4,
+    border_margin_px: int = 3,
+) -> Any:
+    """Generate a matched Day-mode twin icon with crisp dark contour & trimmed night bloom."""
+    if isinstance(src, np.ndarray):
+        rgba = src.astype(np.uint8)
+        day_rgba = derive_day_icon_rgba(
+            rgba,
+            outline_rgb=outline_rgb,
+            outline_px=outline_px,
+            border_margin_px=border_margin_px,
+        )
+        if out_path is not None:
+            dest = Path(out_path)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            write_png_rgba(str(dest), day_rgba)
+        return day_rgba
+
+    try:
+        from PIL import Image  # type: ignore
+
+        if isinstance(src, Image.Image):
+            rgba = np.array(src.convert("RGBA"), dtype=np.uint8)
+        else:
+            p = Path(src)
+            if not p.is_file():
+                raise FileNotFoundError(f"Icon file not found: {p}")
+            with Image.open(p) as im:
+                rgba = np.array(im.convert("RGBA"), dtype=np.uint8)
+        day_rgba = derive_day_icon_rgba(
+            rgba,
+            outline_rgb=outline_rgb,
+            outline_px=outline_px,
+            border_margin_px=border_margin_px,
+        )
+        day_im = Image.fromarray(day_rgba, mode="RGBA")
+        if out_path is not None:
+            dest = Path(out_path)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            day_im.save(dest, format="PNG", optimize=True)
+        return day_im
+    except ImportError:
+        p = Path(src)
+        if not p.is_file():
+            raise FileNotFoundError(f"Icon file not found: {p}")
+        rgba = _read_png_rgba(p)
+        day_rgba = derive_day_icon_rgba(
+            rgba,
+            outline_rgb=outline_rgb,
+            outline_px=outline_px,
+            border_margin_px=border_margin_px,
+        )
+        if out_path is not None:
+            dest = Path(out_path)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            write_png_rgba(str(dest), day_rgba)
+        return day_rgba
+
+
+def _find_split_indices(line_max: np.ndarray, count: int) -> list[int]:
+    n = int(len(line_max))
+    if count <= 1:
+        return []
+    splits: list[int] = []
+    for k in range(1, count):
+        lo = max(1, int(round(n * (k - 0.30) / count)))
+        hi = min(n - 1, int(round(n * (k + 0.30) / count)))
+        if splits:
+            lo = max(lo, splits[-1] + 1)
+        if lo >= hi:
+            splits.append(int(round(n * k / count)))
+            continue
+        empty = [i for i in range(lo, hi) if int(line_max[i]) <= 12]
+        if empty:
+            splits.append((min(empty) + max(empty)) // 2)
+        else:
+            splits.append(int(lo + int(np.argmin(line_max[lo:hi]))))
+    return splits
+
+
+def slice_style_locked_icon_grid(
+    sheet: Path | str | Any,
+    names: list[str],
+    *,
+    cols: int = 2,
+    rows: int = 2,
+    out_dir: Path | str | None = None,
+    day_out_dir: Path | str | None = None,
+    size: int = 256,
+    content_size: int = 216,
+    keep_interior_dark: set[str] | frozenset[str] | None = None,
+    hole_min_area_overrides: dict[str, int] | None = None,
+    dark_bg_threshold: float = 16.0,
+    enclosed_black_threshold: float = 7.0,
+    default_hole_min_area: int = 120,
+) -> dict[str, dict[str, Any]]:
+    """Slice pure-#000000 style-locked icon sheets with outer+enclosed flood-fill (border_max_alpha=0)."""
+    from PIL import Image  # type: ignore
+    from scipy import ndimage  # type: ignore
+
+    if cols < 1 or rows < 1:
+        raise ValueError(f"cols and rows must be >= 1, got cols={cols}, rows={rows}")
+    if not names:
+        raise ValueError("names must contain at least one icon name")
+    if len(names) > cols * rows:
+        raise ValueError(f"Received {len(names)} names for a {cols}x{rows} grid")
+
+    if isinstance(sheet, Image.Image):
+        im = sheet.convert("RGB")
+    else:
+        p = Path(sheet)
+        if not p.is_file():
+            raise FileNotFoundError(f"Icon sheet not found: {p}")
+        with Image.open(p) as opened:
+            im = opened.convert("RGB")
+
+    arr = np.array(im)
+    h, w, _ = arr.shape
+    x_splits = [0, *_find_split_indices(arr.max(axis=(0, 2)), cols), w]
+    y_splits = [0, *_find_split_indices(arr.max(axis=(1, 2)), rows), h]
+    boxes = [
+        (x_splits[c], y_splits[r], x_splits[c + 1], y_splits[r + 1])
+        for r in range(rows)
+        for c in range(cols)
+    ]
+
+    keep_set = frozenset(keep_interior_dark or ())
+    overrides = dict(hole_min_area_overrides or {})
+    night_dir = Path(out_dir) if out_dir is not None else None
+    day_dir = Path(day_out_dir) if day_out_dir is not None else None
+    if night_dir is not None:
+        night_dir.mkdir(parents=True, exist_ok=True)
+    if day_dir is not None:
+        day_dir.mkdir(parents=True, exist_ok=True)
+
+    struct3 = np.ones((3, 3), dtype=bool)
+    results: dict[str, dict[str, Any]] = {}
+    for name, box in zip(names, boxes):
+        cell = im.crop(box)
+        carr = np.array(cell, dtype=np.float32)
+        ch, cw, _ = carr.shape
+        max_rgb = carr.max(axis=2)
+        min_rgb = carr.min(axis=2)
+        sat = (max_rgb - min_rgb) / np.maximum(max_rgb, 1.0)
+
+        dark_bg_cand = max_rgb <= dark_bg_threshold
+        seeds = np.zeros((ch, cw), dtype=bool)
+        seeds[0, :] = dark_bg_cand[0, :]
+        seeds[-1, :] = dark_bg_cand[-1, :]
+        seeds[:, 0] = dark_bg_cand[:, 0]
+        seeds[:, -1] = dark_bg_cand[:, -1]
+        bg = ndimage.binary_propagation(seeds, mask=dark_bg_cand, structure=struct3)
+
+        if name not in keep_set:
+            min_area = int(overrides.get(name, default_hole_min_area))
+            pure_black = (max_rgb <= enclosed_black_threshold) & (~bg)
+            labeled, num = ndimage.label(pure_black, structure=struct3)
+            if num > 0:
+                sizes = ndimage.sum(pure_black, labeled, range(1, num + 1))
+                for comp_id, sz in enumerate(sizes, start=1):
+                    if sz >= min_area:
+                        comp_mask = labeled == comp_id
+                        if float(ndimage.distance_transform_edt(comp_mask).max()) >= 3.2:
+                            bg |= comp_mask
+
+        dist_from_bg = ndimage.distance_transform_edt(~bg)
+        alpha = np.where(bg, 0.0, 255.0)
+        outer_glow = (
+            (~bg)
+            & (dist_from_bg <= 12.0)
+            & (max_rgb < 110.0)
+            & ((dist_from_bg <= 2.2) | ((sat > 0.25) & (max_rgb < 75.0)) | (max_rgb < 28.0))
+        )
+        glow_alpha = np.clip((max_rgb - 8.0) / 96.0, 0.0, 1.0) * 255.0
+        dist_weight = np.clip((dist_from_bg - 1.4) / 8.0, 0.0, 1.0)
+        blended_alpha = np.where(
+            max_rgb < 36.0,
+            glow_alpha,
+            glow_alpha * (1.0 - dist_weight * 0.75) + 255.0 * (dist_weight * 0.75),
+        )
+        alpha = np.where(outer_glow, np.minimum(alpha, blended_alpha), alpha)
+
+        a_norm = alpha / 255.0
+        unpremult_mask = outer_glow & (a_norm > 0.02) & (a_norm < 0.98)
+        denom = np.maximum(a_norm, 0.30)[:, :, None]
+        rgb = np.where(unpremult_mask[:, :, None], np.clip(carr / denom, 0.0, 255.0), carr)
+
+        fg = alpha >= 24.0
+        labeled_fg, num_fg = ndimage.label(fg, structure=struct3)
+        if num_fg > 1:
+            sizes_fg = ndimage.sum(fg, labeled_fg, range(1, num_fg + 1))
+            for cid, sz in enumerate(sizes_fg, start=1):
+                if sz < 16:
+                    alpha[labeled_fg == cid] = 0.0
+
+        rgba = _alpha_bleed_rgba(
+            np.dstack(
+                [
+                    np.clip(rgb[:, :, 0], 0, 255).astype(np.uint8),
+                    np.clip(rgb[:, :, 1], 0, 255).astype(np.uint8),
+                    np.clip(rgb[:, :, 2], 0, 255).astype(np.uint8),
+                    np.clip(alpha, 0, 255).astype(np.uint8),
+                ]
+            ),
+            iters=8,
+        )
+        extracted = Image.fromarray(rgba, mode="RGBA")
+        ys, xs = np.where(rgba[:, :, 3] > 20)
+        if len(xs) > 0 and len(ys) > 0:
+            cropped = extracted.crop(
+                (int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1)
+            )
+        else:
+            cropped = extracted
+        fit = min(max(8, content_size), max(8, size - 4))
+        scale = min(fit / max(1, cropped.size[0]), fit / max(1, cropped.size[1]))
+        nw = max(1, int(round(cropped.size[0] * scale)))
+        nh = max(1, int(round(cropped.size[1] * scale)))
+        resized = cropped.resize((nw, nh), Image.Resampling.LANCZOS)
+        night_im = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        night_im.paste(resized, ((size - nw) // 2, (size - nh) // 2), resized)
+
+        na = np.array(night_im)
+        border_alpha = _border_max_alpha(na)
+        if border_alpha != 0:
+            raise ValueError(f"Sliced icon '{name}' violated border_max_alpha == 0 ({border_alpha})")
+        entry: dict[str, Any] = {
+            "image": night_im,
+            "size": (size, size),
+            "border_max_alpha": border_alpha,
+            "transparent_pct": round(100.0 * float((na[:, :, 3] < 10).sum()) / float(na[:, :, 3].size), 2),
+        }
+        if night_dir is not None:
+            dest = night_dir / f"{name}.png"
+            night_im.save(dest, format="PNG", optimize=True)
+            entry["path"] = str(dest)
+            entry["sha256"] = _sha256_file(dest)
+        if day_dir is not None:
+            day_dest = day_dir / f"{name}.png"
+            day_im = derive_day_icon(night_im, day_dest)
+            day_border = _border_max_alpha(np.array(day_im))
+            if day_border != 0:
+                raise ValueError(f"Day icon '{name}' violated border_max_alpha == 0 ({day_border})")
+            entry["day_image"] = day_im
+            entry["day_path"] = str(day_dest)
+            entry["day_border_max_alpha"] = day_border
+            entry["day_sha256"] = _sha256_file(day_dest)
+        results[name] = entry
+    return results
+
+
+def extract_character_headshot(
+    src: Path | str | Any,
+    out_path: Path | str | None = None,
+    *,
+    size: int = 128,
+    crop_override: tuple[float, float, float] | None = None,
+    sharpen: bool = True,
+) -> Any:
+    """Smart upper-center portrait crop -> crisp square RGB character avatar (default 128x128)."""
+    from PIL import Image, ImageFilter  # type: ignore
+
+    if size < 16:
+        raise ValueError(f"headshot size must be >= 16, got {size}")
+
+    if isinstance(src, Image.Image):
+        rgba_im = src.convert("RGBA")
+    else:
+        p = Path(src)
+        if not p.is_file():
+            raise FileNotFoundError(f"Portrait file not found: {p}")
+        with Image.open(p) as opened:
+            rgba_im = opened.convert("RGBA")
+
+    w, h = rgba_im.size
+    rgba_arr = np.array(rgba_im)
+    rgb_im = rgba_im.convert("RGB")
+    rgb_arr = np.array(rgb_im, dtype=np.float32)
+
+    if crop_override is not None:
+        cx_f, cy_f, side_f = crop_override
+        cx, cy, side = int(round(w * cx_f)), int(round(h * cy_f)), int(round(w * side_f))
+    else:
+        alpha = rgba_arr[:, :, 3]
+        if bool(alpha.min() < 20 and alpha.max() > 200):
+            ys, xs = np.where(alpha > 20)
+            bx0, bx1 = int(xs.min()), int(xs.max()) + 1
+            by0, by1 = int(ys.min()), int(ys.max()) + 1
+            cx = int(round(0.5 * (bx0 + bx1)))
+            cy = int(round(by0 + 0.24 * max(1, by1 - by0)))
+            side = int(round(0.48 * max(1, bx1 - bx0)))
+        else:
+            prior_cx = w * DEFAULT_HEADSHOT_CROP[0]
+            prior_cy = h * DEFAULT_HEADSHOT_CROP[1]
+            y0_b, y1_b = int(round(h * 0.06)), max(2, int(round(h * 0.50)))
+            x0_b, x1_b = int(round(w * 0.12)), max(2, int(round(w * 0.88)))
+            band = rgb_arr[y0_b:y1_b, x0_b:x1_b]
+            border_samples = np.concatenate(
+                [rgb_arr[0, :, :], rgb_arr[-1, :, :], rgb_arr[:, 0, :], rgb_arr[:, -1, :]],
+                axis=0,
+            )
+            bg_med = np.median(border_samples, axis=0)
+            color_diff = np.linalg.norm(band - bg_med[None, None, :], axis=2)
+            lum_band = 0.299 * band[:, :, 0] + 0.587 * band[:, :, 1] + 0.114 * band[:, :, 2]
+            gy, gx = np.gradient(lum_band) if band.shape[0] > 1 and band.shape[1] > 1 else (0.0, 0.0)
+            sal = np.maximum(color_diff - 14.0, 0.0) + 1.4 * np.hypot(gx, gy)
+            yy, xx = np.indices(sal.shape, dtype=np.float32)
+            abs_x, abs_y = xx + x0_b, yy + y0_b
+            prior_w = np.exp(
+                -(
+                    ((abs_x - prior_cx) / max(1.0, w * 0.28)) ** 2
+                    + ((abs_y - prior_cy) / max(1.0, h * 0.20)) ** 2
+                )
+            )
+            weights = sal * prior_w
+            w_sum = float(weights.sum())
+            if w_sum > 1e-3:
+                sal_cx = float((weights * abs_x).sum() / w_sum)
+                sal_cy = float((weights * abs_y).sum() / w_sum)
+                cx = int(round(max(w * 0.22, min(w * 0.78, 0.35 * prior_cx + 0.65 * sal_cx))))
+                cy = int(round(max(h * 0.14, min(h * 0.42, 0.35 * prior_cy + 0.65 * sal_cy))))
+            else:
+                cx, cy = int(round(prior_cx)), int(round(prior_cy))
+            side = int(round(w * DEFAULT_HEADSHOT_CROP[2]))
+
+    side = max(min(64, w, h), min(side, w, h))
+    x0 = max(0, min(w - side, cx - side // 2))
+    y0 = max(0, min(h - side, cy - side // 2))
+    head = rgb_im.crop((x0, y0, x0 + side, y0 + side)).resize((size, size), Image.Resampling.LANCZOS)
+    if sharpen:
+        head = head.filter(ImageFilter.UnsharpMask(radius=1.1, percent=115, threshold=2))
+    if out_path is not None:
+        dest = Path(out_path)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        head.save(dest, format="PNG", optimize=True)
+    return head
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _classify_icon_category(name: str) -> str:
+    low = name.strip().lower()
+    if low.startswith(("potion_", "potion:")):
+        return "potion"
+    if low.startswith(("upg_", "upgrade_", "upg:", "upgrade:")):
+        return "upgrade"
+    if low.startswith(("skill_", "skill:")):
+        return "skill"
+    if low.startswith(("stat_", "stat:")):
+        return "stat"
+    return "hud"
+
+
+def audit_icon_uniqueness(
+    icons_dir: Path | str | None = None,
+    *,
+    slot_map: dict[str, Path | str] | None = None,
+    hud_dir: Path | str | None = None,
+    require_upgrade_tiers: bool = False,
+) -> dict[str, Any]:
+    """Audit SHA-256 uniqueness across potion/upgrade/skill/stat icons and flag reused HUD icons."""
+    if icons_dir is None and slot_map is None:
+        raise ValueError("Provide icons_dir and/or slot_map to audit_icon_uniqueness()")
+
+    entries: list[tuple[str, str, Path]] = []
+    if icons_dir is not None:
+        root = Path(icons_dir)
+        if not root.is_dir():
+            raise FileNotFoundError(f"Icons directory not found: {root}")
+        for png in sorted(root.glob("*.png")):
+            entries.append((png.stem, _classify_icon_category(png.stem), png))
+
+    if slot_map is not None:
+        for logical_name, raw_path in sorted(slot_map.items()):
+            entries.append((logical_name, _classify_icon_category(logical_name), Path(raw_path)))
+
+    hud_hashes: dict[str, list[str]] = defaultdict(list)
+    if hud_dir is not None:
+        hroot = Path(hud_dir)
+        if not hroot.is_dir():
+            raise FileNotFoundError(f"HUD icons directory not found: {hroot}")
+        for png in sorted(hroot.glob("*.png")):
+            hud_hashes[_sha256_file(png)].append(png.stem)
+
+    missing_files: list[str] = []
+    hash_to_items: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    category_counts: dict[str, int] = defaultdict(int)
+    upgrade_tiers: dict[str, set[str]] = defaultdict(set)
+
+    for name, cat, path in entries:
+        category_counts[cat] += 1
+        m = _UPGRADE_TIER_RE.match(name)
+        if m:
+            upgrade_tiers[m.group(1).lower()].add(f"t{m.group(2)}")
+        if not path.is_file():
+            missing_files.append(f"{name} -> {path}")
+            continue
+        digest = _sha256_file(path)
+        hash_to_items[digest].append((name, cat))
+        if cat == "hud" and name not in hud_hashes[digest]:
+            hud_hashes[digest].append(name)
+
+    duplicate_groups: list[dict[str, Any]] = []
+    reused_hud_icons: list[dict[str, Any]] = []
+    incomplete_upgrade_tiers: list[dict[str, Any]] = []
+    violations: list[str] = []
+
+    for missing in missing_files:
+        violations.append(f"missing icon file: {missing}")
+
+    for digest, items in sorted(hash_to_items.items()):
+        non_hud = [(n, c) for (n, c) in items if c != "hud"]
+        hud_names = sorted(set(hud_hashes.get(digest, [])))
+        if non_hud and hud_names:
+            offending = sorted({n for (n, _) in non_hud})
+            reused_hud_icons.append({"sha256": digest, "icons": offending, "hud_icons": hud_names})
+            violations.append(
+                f"reused HUD icon ({digest[:12]}): {', '.join(offending)} reuses HUD icon(s) "
+                f"{', '.join(hud_names)} — generate distinct bespoke item/potion/upgrade art"
+            )
+        if len(items) > 1:
+            names_sorted = sorted(n for (n, _) in items)
+            cats_sorted = sorted({c for (_, c) in items})
+            duplicate_groups.append(
+                {"sha256": digest, "icons": names_sorted, "categories": cats_sorted}
+            )
+            violations.append(
+                f"duplicate icon SHA-256 ({digest[:12]}): {', '.join(names_sorted)} "
+                f"(categories: {', '.join(cats_sorted)})"
+            )
+
+    if require_upgrade_tiers:
+        for base, tiers in sorted(upgrade_tiers.items()):
+            missing_t = [t for t in ("t1", "t2", "t3") if t not in tiers]
+            if missing_t:
+                incomplete_upgrade_tiers.append({"upgrade": base, "missing_tiers": missing_t})
+                violations.append(
+                    f"incomplete upgrade evolution for '{base}': missing {', '.join(missing_t)} "
+                    "(every upgrade requires distinct T1 -> T2 -> T3 evolution icons)"
+                )
+
+    return {
+        "ok": len(violations) == 0,
+        "checked_count": len(entries),
+        "unique_hash_count": len(hash_to_items),
+        "category_counts": dict(sorted(category_counts.items())),
+        "duplicate_groups": duplicate_groups,
+        "reused_hud_icons": reused_hud_icons,
+        "incomplete_upgrade_tiers": incomplete_upgrade_tiers,
+        "missing_files": missing_files,
+        "violations": violations,
+    }
 
 
 def set_bsdf(node, name: str, value) -> None:
@@ -1038,12 +1736,28 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--icons", default="all", help="'all' or comma-separated asset names")
     parser.add_argument("--size", type=int, default=512, help="Square icon resolution (default: 512)")
     parser.add_argument("--slices-json", default=None, help="Optional slices.json destination path")
+    parser.add_argument(
+        "--emit-day-twins",
+        action="store_true",
+        help="Also derive matched #F4F7FB Day-mode twin PNGs for rendered icons",
+    )
+    parser.add_argument(
+        "--day-out-dir",
+        default=None,
+        help="Optional output directory for derived Day-mode twin PNGs (implies --emit-day-twins)",
+    )
     return parser.parse_args(argv)
 
 
 def main() -> int:
     t0 = time.monotonic()
     args = parse_args(sys.argv)
+    if not HAS_BLENDER or bpy is None:
+        raise SystemExit(
+            "Blender bpy runtime is required for 3D icon rendering; import ui_icon_studio "
+            "directly for derive_day_icon, slice_style_locked_icon_grid, "
+            "extract_character_headshot, and audit_icon_uniqueness."
+        )
     skin = SKIN_ALIASES.get(args.skin.strip().lower(), args.skin.strip().lower())
     if skin not in SKIN_PALETTES:
         raise SystemExit(f"Unsupported skin '{args.skin}'. Valid: {', '.join(SKIN_PALETTES)}")
@@ -1058,14 +1772,27 @@ def main() -> int:
 
     out_dir = os.path.abspath(args.out_dir)
     os.makedirs(out_dir, exist_ok=True)
+    emit_day = bool(args.emit_day_twins or args.day_out_dir)
+    day_out_dir = (
+        os.path.abspath(args.day_out_dir)
+        if args.day_out_dir
+        else (out_dir.rstrip("/\\") + "_day")
+    )
+    if emit_day:
+        os.makedirs(day_out_dir, exist_ok=True)
 
     scene, subj_col, cam_obj = setup_studio_scene(skin, args.size)
     mats = build_materials(skin)
 
     entries = []
+    day_rendered: list[str] = []
     for name in targets:
         out_path, w, h, slice_rect = render_asset(scene, subj_col, cam_obj, mats, name, out_dir, args.size)
         entries.append((name, out_path, w, h, slice_rect))
+        if emit_day and name.startswith("icon_"):
+            day_dest = os.path.join(day_out_dir, f"{name}.png")
+            derive_day_icon(out_path, day_dest)
+            day_rendered.append(name)
 
     local_slices = os.path.join(out_dir, "slices.json")
     update_slices(local_slices, skin, entries, out_dir)
@@ -1075,21 +1802,22 @@ def main() -> int:
         update_slices(os.path.join(os.path.dirname(out_dir), "slices.json"), skin, entries, out_dir)
 
     elapsed = round(time.monotonic() - t0, 2)
-    print(
-        json.dumps(
-            {
-                "ok": True,
-                "sheet_source": "blender_studio_3d",
-                "skin": skin,
-                "size": args.size,
-                "rendered_count": len(entries),
-                "rendered": [e[0] for e in entries],
-                "engine": scene.render.engine,
-                "elapsed_sec": elapsed,
-                "out_dir": out_dir,
-            }
-        )
-    )
+    payload = {
+        "ok": True,
+        "sheet_source": "blender_studio_3d",
+        "skin": skin,
+        "size": args.size,
+        "rendered_count": len(entries),
+        "rendered": [e[0] for e in entries],
+        "engine": scene.render.engine,
+        "elapsed_sec": elapsed,
+        "out_dir": out_dir,
+    }
+    if emit_day:
+        payload["day_out_dir"] = day_out_dir
+        payload["day_rendered_count"] = len(day_rendered)
+        payload["day_rendered"] = day_rendered
+    print(json.dumps(payload))
     return 0
 
 

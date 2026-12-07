@@ -26,6 +26,13 @@ pub const ALL_AXES: [&str; 7] = [
     "conformance",
 ];
 pub const RESOLVER_VERSION: &str = "openro-taste-packs/1.0.0";
+pub const LAYOUT_TWIST_IDS: [&str; 5] = [
+    "floating_2col_left_stage",
+    "right_rail_dock_corner_hub",
+    "bottom_arc_action_deck",
+    "split_corner_clusters",
+    "compact_drawer_wide_world",
+];
 
 const STUDIO_DEFAULT_PACK_JSON: &str = include_str!("../taste-packs/studio-default/pack.json");
 const EMBEDDED_PACKS: [(&str, &str); 1] = [(DEFAULT_PACK_ID, STUDIO_DEFAULT_PACK_JSON)];
@@ -161,11 +168,79 @@ pub fn builtin_packs() -> Vec<Pack> {
         .collect()
 }
 
+/// Return the declared layout twist entries from `axes.ux.layout_twists.twists`.
+pub fn layout_twists(pack: &Pack) -> Vec<&Value> {
+    pack.axis("ux")
+        .and_then(|ux| ux.get("layout_twists"))
+        .and_then(|lt| lt.get("twists"))
+        .and_then(Value::as_array)
+        .map(|arr| arr.iter().collect())
+        .unwrap_or_default()
+}
+
+/// Validate that a taste pack declares the mandatory layout-twist policy, flexible
+/// Settings placement rule (top-right corner or side HUD rail), and all 5 distinct
+/// canonical twist IDs.
+pub fn validate_layout_twists(pack: &Pack) -> Result<(), String> {
+    let Some(lt) = pack.axis("ux").and_then(|ux| ux.get("layout_twists")) else {
+        return Err(format!("taste pack '{}' is missing axes.ux.layout_twists", pack.id()));
+    };
+    if lt.get("mandatory").and_then(Value::as_bool) != Some(true) {
+        return Err(format!("taste pack '{}' layout_twists.mandatory must be true", pack.id()));
+    }
+    let settings_rule = lt
+        .get("settings_icon_placement_rule")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if !(settings_rule.contains("top-right") && settings_rule.contains("side hud rail")) {
+        return Err(format!(
+            "taste pack '{}' layout_twists.settings_icon_placement_rule must allow top-right corner or side HUD rail",
+            pack.id()
+        ));
+    }
+    let twists = layout_twists(pack);
+    if twists.len() < LAYOUT_TWIST_IDS.len() {
+        return Err(format!(
+            "taste pack '{}' declares {} layout twists (need at least {})",
+            pack.id(),
+            twists.len(),
+            LAYOUT_TWIST_IDS.len()
+        ));
+    }
+    for required_id in LAYOUT_TWIST_IDS {
+        let Some(entry) = twists
+            .iter()
+            .find(|t| t.get("id").and_then(Value::as_str) == Some(required_id))
+        else {
+            return Err(format!(
+                "taste pack '{}' is missing required layout twist '{required_id}'",
+                pack.id()
+            ));
+        };
+        let placement = entry
+            .get("settings_placement")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if placement != "top_right_corner" && placement != "side_hud_rail" {
+            return Err(format!(
+                "taste pack '{}' layout twist '{required_id}' has invalid settings_placement '{placement}'",
+                pack.id()
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// GET /api/taste/packs response body. No I/O, no network.
 pub fn list_packs_json() -> Value {
     let packs: Vec<Value> = builtin_packs()
         .iter()
         .map(|p| {
+            let twist_ids: Vec<&str> = layout_twists(p)
+                .iter()
+                .filter_map(|t| t.get("id").and_then(Value::as_str))
+                .collect();
             json!({
                 "id": p.id(),
                 "name": p.name(),
@@ -173,6 +248,7 @@ pub fn list_packs_json() -> Value {
                 "sha256": p.compute_sha256(),
                 "verified": p.verify().is_ok(),
                 "axes": SELECTABLE_AXES,
+                "layout_twists": twist_ids,
             })
         })
         .collect();
@@ -534,5 +610,97 @@ pub fn route(method: &str, path: &str, body: &[u8], loopback: bool) -> Option<(S
                 json!({"ok": false, "error": e.to_string(), "conflicts": conflicts}),
             ))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::taste::dna::{Overrides, TasteDna, TASTE_ANALYZER_VERSION, TASTE_SCHEMA_VERSION};
+    use crate::taste::schema::validate_json;
+
+    #[test]
+    fn studio_default_pack_verifies_and_resolves_true_dark_acx_tokens() {
+        let pack = builtin_pack(DEFAULT_PACK_ID).expect("studio-default embedded");
+        assert_eq!(pack.verify(), Ok(()), "studio-default sha256 must match");
+        assert_eq!(validate_layout_twists(&pack), Ok(()));
+
+        let resolved = resolve(&default_selection()).expect("studio-default resolves cleanly");
+        let doc = resolved.document();
+
+        // Matte obsidian surfaces + 1.5px cool-slate hairline + 10px radius + flat depth_px=0
+        assert_eq!(doc["color"]["bg_base"], json!("#07080C"));
+        assert_eq!(doc["color"]["surface"], json!("#0C0E14"));
+        assert_eq!(doc["color"]["surface_alt"], json!("#12151D"));
+        assert_eq!(doc["color"]["surface_elevated"], json!("#181C26"));
+        assert_eq!(doc["color"]["hairline_stroke"], json!("#2D3240"));
+        assert_eq!(doc["color"]["cta_emerald"], json!("#157539"));
+        assert_eq!(doc["color"]["cta_violet"], json!("#5B21B6"));
+        assert_eq!(doc["color"]["cta_crimson"], json!("#B91C1C"));
+        assert!(doc["color"]["min_text_contrast"].as_f64().unwrap_or(0.0) >= 5.25);
+
+        assert_eq!(doc["button_geometry"]["stroke_color"], json!("#2D3240"));
+        assert_eq!(doc["button_geometry"]["stroke_px"], json!(1.5));
+        assert_eq!(doc["button_geometry"]["corner_radius_px"], json!(10.0));
+        assert_eq!(doc["button_geometry"]["depth_px"], json!(0.0));
+        assert_eq!(doc["button_geometry"]["gradient"]["enabled"], json!(false));
+        assert_eq!(doc["surface_treatment"]["top_gloss"]["enabled"], json!(false));
+        assert_eq!(doc["surface_treatment"]["glossy_white_bubble_cap"], json!(false));
+
+        // Zoomed-in readability defaults & matched Day+Night zero-lazy-icon policy
+        assert_eq!(doc["typography"]["min_body_px"], json!(14.0));
+        assert_eq!(doc["readability"]["min_body_px"], json!(14.0));
+        assert_eq!(doc["readability"]["card_icon_px"], json!(56));
+        assert_eq!(doc["readability"]["scrollable_list_containers"], json!(true));
+        assert_eq!(doc["readability"]["matched_day_night_icons"], json!(true));
+        assert_eq!(doc["readability"]["zero_lazy_icon_reuse"], json!(true));
+
+        // 5 distinct layout twists + Sakuga impact frame policy
+        assert_eq!(doc["layout_twists"]["mandatory"], json!(true));
+        let twists = doc["layout_twists"]["twists"].as_array().expect("twists array");
+        assert_eq!(twists.len(), 5);
+        for required_id in LAYOUT_TWIST_IDS {
+            assert!(
+                twists.iter().any(|t| t["id"].as_str() == Some(required_id)),
+                "missing twist {required_id}"
+            );
+        }
+        assert_eq!(doc["sakuga_impact_frames"]["ban_generic_speedlines"], json!(true));
+        assert_eq!(doc["sakuga_impact_frames"]["frame_ms"], json!(45));
+    }
+
+    #[test]
+    fn studio_default_pack_parses_cleanly_as_taste_dna() {
+        let resolved = resolve(&default_selection()).expect("resolve studio-default");
+        let doc = resolved.document();
+        let dna_json = json!({
+            "schema_version": TASTE_SCHEMA_VERSION,
+            "project_slug": "studio-default-check",
+            "generated_at": "2026-12-06T00:00:00Z",
+            "analyzer_version": TASTE_ANALYZER_VERSION,
+            "references": doc["references"],
+            "provenance": doc["provenance"],
+            "scale": doc["scale"],
+            "typography": doc["typography"],
+            "button_geometry": doc["button_geometry"],
+            "color": doc["color"],
+            "motion": doc["motion"],
+            "model3d": doc["model3d"],
+            "layout": doc["layout"],
+            "overrides": serde_json::to_value(Overrides {
+                motion_disabled: false,
+                reduced_motion: false,
+                a11y: crate::taste::dna::A11y {
+                    min_contrast: 5.25,
+                    min_hit_px: 44.0,
+                    require_text_labels: false,
+                },
+            }).unwrap(),
+        });
+        let schema_errs = validate_json(&dna_json);
+        assert!(schema_errs.is_empty(), "schema errors: {schema_errs:?}");
+        let dna: TasteDna = serde_json::from_value(dna_json).expect("TasteDna serde parse");
+        let dna_errs = dna.validate();
+        assert!(dna_errs.is_empty(), "TasteDna validate errors: {dna_errs:?}");
     }
 }

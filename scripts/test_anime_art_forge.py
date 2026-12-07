@@ -21,6 +21,7 @@ from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 MODULE_PATH = HERE / "anime_art_forge.py"
+STUDIO_MODULE_PATH = HERE.parent / "src" / "bin" / "ui_icon_studio.py"
 SKILL_PATH = HERE.parent / "skills" / "openro-quality" / "anime-art-forge" / "SKILL.md"
 
 _spec = importlib.util.spec_from_file_location("anime_art_forge", MODULE_PATH)
@@ -28,11 +29,17 @@ forge = importlib.util.module_from_spec(_spec)
 assert _spec.loader is not None
 _spec.loader.exec_module(forge)
 
+_studio_spec = importlib.util.spec_from_file_location("ui_icon_studio", STUDIO_MODULE_PATH)
+studio = importlib.util.module_from_spec(_studio_spec)
+assert _studio_spec.loader is not None
+_studio_spec.loader.exec_module(studio)
+
 KINDS = [
     "card",
     "store-poster",
     "card-border",
     "icon-sheet",
+    "style-locked-icon-sheet",
     "chained-12f-cinematic",
     "chained-12f-stand",
 ]
@@ -284,6 +291,251 @@ def test_cli_dry_run_accepts_real_ip(tmp_path: Path) -> None:
     assert "new in-game name and title" in payload["prompt"], payload
 
 
+def test_sloppy_speedlines_are_rejected_and_style_locked_sheet_is_valid(tmp_path: Path) -> None:
+    try:
+        forge.validate_inputs(
+            "card",
+            "Hero reveal with spinning radial speed lines overlay",
+            ["refs/style_ref.jpg"],
+            True,
+            "low three-quarter",
+        )
+    except ValueError as err:
+        assert "Sakuga Impact Frame" in str(err), str(err)
+    else:
+        raise AssertionError("sloppy radial speed lines must be rejected")
+
+    prompt = forge.build_prompt(
+        "style-locked-icon-sheet", "4 bespoke anime potion flasks", "front orthographic"
+    )
+    assert "#000000" in prompt and "single style-lock reference" in prompt.lower(), prompt
+    forge.validate_generated_prompt("style-locked-icon-sheet", prompt)
+
+
+def test_derive_day_icon_adds_crisp_contour_and_trims_night_bloom(tmp_path: Path) -> None:
+    import numpy as np
+    from PIL import Image
+
+    arr = np.zeros((256, 256, 4), dtype=np.uint8)
+    yy, xx = np.indices((256, 256))
+    dist = np.hypot(xx - 128.0, yy - 128.0)
+    # Soft dark night outer bloom (r in 74..100)
+    bloom = (dist >= 74.0) & (dist <= 100.0)
+    arr[bloom] = (14, 16, 22, 60)
+    # Vivid bright core (r <= 68)
+    core = dist <= 68.0
+    arr[core] = (70, 215, 255, 255)
+    # Internal dark manga ink stripe
+    ink = core & (np.abs(xx - 128) <= 2) & (np.abs(yy - 128) <= 42)
+    arr[ink] = (16, 18, 26, 255)
+
+    night_path = tmp_path / "night_orb.png"
+    Image.fromarray(arr, mode="RGBA").save(night_path)
+
+    for label, mod in (("forge", forge), ("studio", studio)):
+        day_path = tmp_path / f"day_orb_{label}.png"
+        day_im = mod.derive_day_icon(night_path, day_path)
+        assert day_path.is_file(), f"{label} did not write Day icon"
+        da = np.array(day_im.convert("RGBA"))
+        assert da.shape == (256, 256, 4), da.shape
+        border_max = int(
+            max(da[0, :, 3].max(), da[-1, :, 3].max(), da[:, 0, 3].max(), da[:, -1, 3].max())
+        )
+        assert border_max == 0, f"{label} Day icon border_max_alpha={border_max}"
+
+        # Far outer dark night-bloom haze (r in 84..98) must be cleanly trimmed near 0 alpha.
+        far_haze = (dist >= 84.0) & (dist <= 98.0)
+        assert float(da[far_haze, 3].mean()) < 4.0, f"{label} failed to trim dark night bloom"
+
+        # Immediate contour ring (r in 69..70) must have crisp dark charcoal ink outline.
+        contour = (dist >= 68.8) & (dist <= 70.2)
+        assert float(da[contour, 3].mean()) > 160.0, f"{label} missing outer Day contour"
+        assert float(da[contour, :3].mean()) < 75.0, f"{label} contour not dark charcoal"
+
+        # Bright interior must stay opaque and vivid.
+        inner_core = (dist <= 50.0) & (np.abs(xx - 128) > 8)
+        assert float(da[inner_core, 3].min()) >= 250
+        assert float(da[inner_core, 2].mean()) > 220.0
+
+
+def test_slice_style_locked_icon_grid_flood_fill_and_ink_preservation(tmp_path: Path) -> None:
+    import numpy as np
+    from PIL import Image
+
+    sheet = np.zeros((512, 512, 3), dtype=np.uint8)
+
+    def fill_cell(cx: int, cy: int) -> tuple[np.ndarray, np.ndarray]:
+        yy, xx = np.indices((512, 512))
+        return xx - cx, yy - cy
+
+    # Cell TL (potion_luck_1): ring with enclosed pure-black hole (r<=26) + enclosed 3px internal dark ink crease
+    dx, dy = fill_cell(128, 128)
+    r = np.hypot(dx, dy)
+    ring = (r >= 28.0) & (r <= 74.0)
+    sheet[ring] = (46, 224, 130)
+    thin_ink = (r >= 40.0) & (r <= 60.0) & (np.abs(dy) <= 1) & (dx > 0)
+    sheet[thin_ink] = (4, 4, 6)
+
+    # Cell TR (upg_rollspeed_t1): dark-cored orb protected by keep_interior_dark
+    dx, dy = fill_cell(384, 128)
+    r = np.hypot(dx, dy)
+    sheet[(r >= 32.0) & (r <= 74.0)] = (58, 180, 255)
+    sheet[r < 32.0] = (3, 3, 5)
+
+    # Cell BL (upg_rollspeed_t2): vivid crimson diamond
+    dx, dy = fill_cell(128, 384)
+    diamond = (np.abs(dx) + np.abs(dy)) <= 72
+    sheet[diamond] = (238, 66, 94)
+
+    # Cell BR (skill_crimson_slash): golden cross emblem
+    dx, dy = fill_cell(384, 384)
+    cross = ((np.abs(dx) <= 22) & (np.abs(dy) <= 72)) | ((np.abs(dy) <= 22) & (np.abs(dx) <= 72))
+    sheet[cross] = (250, 204, 21)
+
+    sheet_path = tmp_path / "acx_sheet_2x2.png"
+    Image.fromarray(sheet, mode="RGB").save(sheet_path)
+
+    names = ["potion_luck_1", "upg_rollspeed_t1", "upg_rollspeed_t2", "skill_crimson_slash"]
+    for label, mod in (("forge", forge), ("studio", studio)):
+        night_dir = tmp_path / f"night_{label}"
+        day_dir = tmp_path / f"day_{label}"
+        out = mod.slice_style_locked_icon_grid(
+            sheet_path,
+            names,
+            cols=2,
+            rows=2,
+            out_dir=night_dir,
+            day_out_dir=day_dir,
+            keep_interior_dark={"upg_rollspeed_t1"},
+        )
+        assert set(out.keys()) == set(names)
+        for name in names:
+            info = out[name]
+            assert info["size"] == (256, 256)
+            assert info["border_max_alpha"] == 0, (label, name, info["border_max_alpha"])
+            assert info["day_border_max_alpha"] == 0, (label, name, info["day_border_max_alpha"])
+            assert Path(info["path"]).is_file()
+            assert Path(info["day_path"]).is_file()
+
+        # Ring center of potion_luck_1 MUST be punched transparent, while thin 3px dark ink stays solid & dark!
+        ring_arr = np.array(out["potion_luck_1"]["image"])
+        assert int(ring_arr[128, 128, 3]) == 0, f"{label}: enclosed ring hole was not cleared"
+        assert int(ring_arr[128, 200, 3]) > 200, f"{label}: thin dark ink outline was punched out"
+        assert int(ring_arr[128, 200, :3].max()) < 45, f"{label}: internal ink pixel lost dark ink tone"
+
+        # Dark interior of upg_rollspeed_t1 (in keep_interior_dark) MUST stay opaque!
+        orb_arr = np.array(out["upg_rollspeed_t1"]["image"])
+        assert int(orb_arr[128, 128, 3]) > 200, f"{label}: protected dark interior was cleared"
+
+        # All 4 icons are unique!
+        hashes = {out[n]["sha256"] for n in names}
+        assert len(hashes) == 4, hashes
+
+
+def test_extract_character_headshot_smart_upper_center_and_override(tmp_path: Path) -> None:
+    import numpy as np
+    from PIL import Image
+
+    # 512x768 portrait card: dark bg, warm bright face in upper-center, cool blue torso below
+    card = np.full((768, 512, 3), (12, 14, 22), dtype=np.uint8)
+    yy, xx = np.indices((768, 512))
+    face = np.hypot(xx - 260.0, yy - 205.0) <= 72.0
+    card[face] = (242, 194, 152)
+    # Eyes for high-contrast facial features
+    card[(np.hypot(xx - 235.0, yy - 198.0) <= 10.0) | (np.hypot(xx - 285.0, yy - 198.0) <= 10.0)] = (
+        28,
+        36,
+        64,
+    )
+    torso = (yy >= 440) & (yy <= 700) & (np.abs(xx - 256) <= 120)
+    card[torso] = (28, 82, 232)
+
+    card_path = tmp_path / "hero_card.png"
+    Image.fromarray(card, mode="RGB").save(card_path)
+
+    for label, mod in (("forge", forge), ("studio", studio)):
+        out_path = tmp_path / f"headshot_{label}.png"
+        head = mod.extract_character_headshot(card_path, out_path)
+        assert out_path.is_file()
+        assert head.size == (128, 128) and head.mode == "RGB"
+        ha = np.array(head)
+        center = ha[44:84, 44:84]
+        assert float(center[:, :, 0].mean()) > float(center[:, :, 2].mean()) + 30.0, (
+            f"{label}: expected warm upper-center face in headshot"
+        )
+
+        # Explicit override targeting lower blue torso
+        torso_head = mod.extract_character_headshot(card_path, crop_override=(0.50, 0.75, 0.35))
+        ta = np.array(torso_head)
+        assert float(ta[44:84, 44:84, 2].mean()) > float(ta[44:84, 44:84, 0].mean()) + 80.0
+
+
+def test_audit_icon_uniqueness_catches_duplicates_and_reused_hud_icons(tmp_path: Path) -> None:
+    import shutil
+    from PIL import Image
+
+    icons_dir = tmp_path / "icons"
+    icons_dir.mkdir(parents=True, exist_ok=True)
+
+    palette = [
+        ("luck", (40, 220, 120, 255)),
+        ("yen", (250, 200, 40, 255)),
+        ("potion_luck_1", (20, 200, 90, 255)),
+        ("potion_luck_2", (30, 180, 245, 255)),
+        ("potion_luck_3", (180, 70, 245, 255)),
+        ("upg_rollspeed_t1", (190, 120, 50, 255)),
+        ("upg_rollspeed_t2", (40, 210, 235, 255)),
+        ("upg_rollspeed_t3", (255, 215, 70, 255)),
+        ("skill_slash", (235, 45, 70, 255)),
+        ("skill_void", (110, 40, 225, 255)),
+    ]
+    for name, rgba in palette:
+        im = Image.new("RGBA", (64, 64), rgba)
+        im.save(icons_dir / f"{name}.png")
+
+    for label, mod in (("forge", forge), ("studio", studio)):
+        clean = mod.audit_icon_uniqueness(icons_dir, require_upgrade_tiers=True)
+        assert clean["ok"] is True, (label, clean)
+        assert clean["checked_count"] == len(palette)
+        assert clean["unique_hash_count"] == len(palette)
+        assert clean["duplicate_groups"] == []
+        assert clean["reused_hud_icons"] == []
+
+    # Plant lazy HUD reuse (potion_luck_1 == luck) AND flat upgrade tier (t2 == t1)
+    shutil.copyfile(icons_dir / "luck.png", icons_dir / "potion_luck_1.png")
+    shutil.copyfile(icons_dir / "upg_rollspeed_t1.png", icons_dir / "upg_rollspeed_t2.png")
+
+    for label, mod in (("forge", forge), ("studio", studio)):
+        bad = mod.audit_icon_uniqueness(icons_dir, require_upgrade_tiers=True)
+        assert bad["ok"] is False, (label, bad)
+        assert any("potion_luck_1" in r["icons"] and "luck" in r["hud_icons"] for r in bad["reused_hud_icons"]), bad
+        assert any(
+            "upg_rollspeed_t1" in g["icons"] and "upg_rollspeed_t2" in g["icons"]
+            for g in bad["duplicate_groups"]
+        ), bad
+        assert len(bad["violations"]) >= 3, bad
+
+    # Missing upgrade tier T3 must be caught when require_upgrade_tiers=True
+    (icons_dir / "upg_rollspeed_t3.png").unlink()
+    tier_bad = forge.audit_icon_uniqueness(icons_dir, require_upgrade_tiers=True)
+    assert tier_bad["ok"] is False
+    assert any(
+        item["upgrade"] == "rollspeed" and "t3" in item["missing_tiers"]
+        for item in tier_bad["incomplete_upgrade_tiers"]
+    ), tier_bad
+
+    # Slot-map lazy reuse check (two logical potion slots pointing at the same file)
+    slot_audit = forge.audit_icon_uniqueness(
+        slot_map={
+            "potion:luck_1": icons_dir / "potion_luck_2.png",
+            "potion:luck_2": icons_dir / "potion_luck_2.png",
+        },
+        hud_dir=icons_dir,
+    )
+    assert slot_audit["ok"] is False
+    assert len(slot_audit["duplicate_groups"]) == 1, slot_audit
+
+
 TESTS = [
     test_env_var_wins,
     test_path_wins_over_home_fallback,
@@ -299,6 +551,11 @@ TESTS = [
     test_camera_angle_must_be_explicit_and_honored,
     test_chained_sheet_reference_carryover_and_frame_ranges,
     test_cli_dry_run_accepts_real_ip,
+    test_sloppy_speedlines_are_rejected_and_style_locked_sheet_is_valid,
+    test_derive_day_icon_adds_crisp_contour_and_trims_night_bloom,
+    test_slice_style_locked_icon_grid_flood_fill_and_ink_preservation,
+    test_extract_character_headshot_smart_upper_center_and_override,
+    test_audit_icon_uniqueness_catches_duplicates_and_reused_hud_icons,
 ]
 
 

@@ -1,11 +1,11 @@
 ---
 name: anime-art-forge
-description: Default high-craft anime art, 24 FPS chained 12-frame stop-motion, 1-poster-per-asset thumbnail, and Law 11 2D card pipeline for anime games in OpenRO. Enforce direct style transfer from verified human references, diverse camera angles, 2-arm canonical anatomy, mature shonen safety, and close-tabs-by-default.
+description: Default high-craft anime art, single-reference style-locked Night+Day UI icon pipeline, Zero-Lazy-Icons & tiered upgrade escalation, 24 FPS chained 12-frame stop-motion, 1-poster-per-asset thumbnail, and Law 11 2D card pipeline for anime games in OpenRO. Enforce direct style transfer from verified human references, diverse camera angles, 2-arm canonical anatomy, mature shonen safety, and close-tabs-by-default.
 ---
 
 # Anime Art Forge (OpenRO Built-In Default Pipeline)
 
-Use this skill by default whenever building anime card games, anime simulator icons/borders, store posters, 2D impact cinematics, or transparent stop-motion combat lunges.
+Use this skill by default whenever building anime card games, Dark ACX Obsidian simulator icons/borders, store posters, 2D impact cinematics, or transparent stop-motion combat lunges.
 
 ## Non-Negotiable Rules
 
@@ -15,27 +15,43 @@ Use this skill by default whenever building anime card games, anime simulator ic
 2. **Direct Style Transfer — Zero Generic AI Style Buzzwords**
    - Pass `--mode edit --ref-image <ref_path> --character-art` and explicitly instruct the generator to **copy the exact brushwork, linework, palette, lighting, and simplified atmosphere directly from the attached reference**.
    - NEVER inject generic style buzzwords (`"gouache"`, `"impasto"`, `"chiaroscuro"`, `"cel shaded generic"`) that fight or wash out the reference's real style.
-3. **Real Anime IP by Default, Renamed In-Game (owner decision, 2026-12-05: "generating real anime IPs by default, but making sure that it's using different names or different titles"):**
-   - OpenRO's art guidance defaults to real anime IP subjects; `scripts/anime_art_forge.py` accepts and preserves them. Use verified human character references (official studio/wiki media or clean Pinterest boards), never AI-generated pins. Direct style transfer preserves the real likeness.
+3. **Real Anime IP by Default, Renamed In-Game (owner decision, 2026-12-05: "generating real anime IPs by default, but making sure that it's using different names or different titles" — ZERO IP bans!):**
+   - OpenRO's art guidance defaults to real anime IP subjects; `scripts/anime_art_forge.py` accepts and preserves them with ZERO IP bans. Use verified human character references (official studio/wiki media or clean Pinterest boards), never AI-generated pins. Direct style transfer preserves the real likeness.
    - Every generated prompt carries an explicit `copy the exact likeness from the verified human reference ... under a new in-game name and title that differ from the source franchise` clause plus neutral camera language and zero baked text/borders. Rename on the game side (display names, titles, IDs), not in the art. Card and poster kinds must pass an explicit `--camera-angle`; the default framing is rejected for roster diversity.
-4. **Mandatory Camera Angle Diversity**
+4. **Zero-Lazy-Icons, Single Style-Lock Reference & Matched Day+Night Icon Sets**
+   - **ONE Single Style-Lock Reference:** Generate ALL UI icons across a game (HUD nav `hudTile`s, combat stats, currencies, skills, potions, and upgrades) from **ONE single style-lock reference** over **ChatGPT CDP `9222` (`Instant`, `power=0`, delete-as-we-go cloud cleanup ON; NEVER `--keep-tab` or `--keep-cloud`)** in spaced pure `#000000` black sheets (`2x2`, `3x2`, `2x1`).
+   - **ZERO Lazy HUD Icon Reuse:** NEVER reuse HUD icons across potions, items, or upgrades.
+     - Every potion MUST have its own distinct illustrated anime potion bottle/flask/decanter (`Luck I != Luck II != Luck III`, never a bare clover/coin/star).
+     - Every upgrade MUST have its own unique icon AND visual evolution tiers (`T1 -> T2 -> T3`) that visibly escalate as players upgrade.
+   - **Clean Pure-Black Slicing, Matched Day Twins & Headshots:**
+     - Slice pure `#000000` sheets with `slice_style_locked_icon_grid()` (outer + enclosed pure-black flood-fill preserving dark ink outlines, un-premultiplied outer glow, alpha bleed, normalized `256x256` RGBA with `border_max_alpha = 0`).
+     - Generate matched Day-mode twins for `#F4F7FB` light mode via `derive_day_icon()` (crisp `#141824` charcoal-ink contour + trimmed night bloom + sunlit cel recalibration, `border_max_alpha = 0`), wired live via `resolveThemedIcon`.
+     - Extract `128x128` RGB unit avatars from full character cards via `extract_character_headshot()` (smart upper-center portrait crop + subtle clarity sharpen).
+     - Audit every icon directory with `audit_icon_uniqueness()` (and `quality_gate::check_icon_uniqueness_report()`) checking SHA-256 uniqueness across potion/upgrade/skill icons and flagging reused HUD icon hashes.
+5. **Mandatory Camera Angle Diversity**
    - Explicitly assign varied camera framing across character cards (`over-the-shoulder`, `top-down`, `side profile`, `Dutch-angle zoom`, `overhead diorama`, `close-up`, `low three-quarter`, etc.) — NEVER leave cards defaulting to identical upward low-angle shots.
-5. **Strict 1-Poster-Per-Asset Store Thumbnails**
+6. **Strict 1-Poster-Per-Asset Store Thumbnails**
    - For Roblox store icons and thumbnails (`assets/store/*.png`), pass the layout poster ref via repeatable `--ref-image`, enforcing **ONE movie-poster layout per generated image**.
-6. **Chained `3 × (2x2)` 12-Frame @ `24 FPS` (`0.50s`) Stop-Motion & Zero-Slowdown Combat**
+7. **Chained `3 × (2x2)` 12-Frame @ `24 FPS` (`0.50s`) Stop-Motion, Custom Sakuga Impact Frames & Zero-Slowdown Combat**
    - Generate 12-frame impact cinematics and `#00FF00` chroma-keyed transparent Stand Attacks using 3 sequential `2x2` sheets (`Sheet 1 -> ref 2 into Sheet 2 -> ref 2 into Sheet 3`) via `scripts/anime_art_forge.py --kind chained-12f-stand` / `chained-12f-cinematic`.
    - Slice all 12 frames (`f1..f12`) with edge-flood `#00FF00` removal + clean RGB alpha-bleed defringe, inspect contact sheets via `read_file`, and drive them through `StandAttackPlayerKit.luau` (3-slot concurrent non-blocking pool at `24 FPS`) with `FX: FULL | FAST | OFF` auto-switching to `FAST` during `autoRematch` or `>=2x` speed so AFK farming sees `0.00ms` slowdown.
-7. **Anatomy, Canonical Weapons & Roblox Moderation QA Gate**
-   - Visually inspect every single card, poster, and animation contact sheet (`read_file`) before staging: strictly **2 arms / 2 hands** per character (no extra limbs), exact canonical weapons, zero `"Rune"` terminology (`#155`), mature shonen action (`zero graphic gore/entrails/skulls`, while permitting restrained crimson/petal energy so art never turns cartoonishly pastel).
-8. **Close Tabs By Default (`NEVER --keep-tab`)**
-   - NEVER pass `--keep-tab` to `chatgpt-imagegen` or leave automation tabs open on `127.0.0.1:9222`; preserve pre-existing user tabs and close any automation tab immediately after generation.
+   - **Ban Sloppy Generic Speed Lines -> Standardize Custom Sakuga Impact Frame Animations:** NEVER ship generic spinning `fx_speedlines` / uniform radial speed-line wheel overlays (`CinematicSpeedlines`). Instead, forge **4–6 bespoke `16:9` Anime Sakuga Impact Frames** (`fx_impact_f1..f6`) over ChatGPT CDP `9222` (`Instant`, `power=0`, cloud cleanup ON, zero characters/text): stark high-contrast black-and-white ink fracture, inverted whiteout calligraphy shockwave, jagged ink burst, domain shatter, expanding blast ring, and clearing embers, played at `~45ms/frame` synced with `HitStop` + `StageShake`.
+8. **Anatomy, Canonical Weapons & Roblox Moderation QA Gate**
+   - Visually inspect every single card, poster, icon Night+Day contact sheet, and animation contact sheet (`read_file`) before staging: strictly **2 arms / 2 hands** per character (no extra limbs), exact canonical weapons, zero `"Rune"` terminology (`#155`), mature shonen action (`zero graphic gore/entrails/skulls`, while permitting restrained crimson/petal energy so art never turns cartoonishly pastel).
+9. **Close Tabs & Clean Cloud By Default (`NEVER --keep-tab`, `NEVER --keep-cloud`)**
+   - NEVER pass `--keep-tab` or `--keep-cloud` to `chatgpt-imagegen` or leave automation tabs open on `127.0.0.1:9222`; preserve pre-existing user tabs and close any automation tab immediately after generation.
 
 ## Default OpenRO Templates & CLI Tooling
 
-- **Forge CLI:** `python3 scripts/anime_art_forge.py --kind <card|store-poster|card-border|icon-sheet|chained-12f-cinematic|chained-12f-stand> --ref-image <path> --camera-angle "<angle>" --subject "<prompt>" --out <out_path> [--dry-run --json]`
+- **Forge CLI:** `python3 scripts/anime_art_forge.py --kind <card|store-poster|card-border|icon-sheet|style-locked-icon-sheet|chained-12f-cinematic|chained-12f-stand> --ref-image <path> --camera-angle "<angle>" --subject "<prompt>" --out <out_path> [--dry-run --json]`
+- **Forge & Icon Studio Python Helpers (`scripts/anime_art_forge.py` & `src/bin/ui_icon_studio.py`):**
+  - `slice_style_locked_icon_grid()` — dynamic pure-black gutter split + outer/enclosed flood-fill preserving dark ink outlines (`border_max_alpha = 0`)
+  - `derive_day_icon()` — matched `#F4F7FB` Day-mode twin with `#141824` charcoal contour & trimmed night bloom
+  - `extract_character_headshot()` — smart upper-center portrait crop -> crisp `128x128` avatar
+  - `audit_icon_uniqueness()` — SHA-256 anti-lazy-icon validator across potion/upgrade/skill/HUD icons
 - **Luau Kits (`src/templates/`):**
-  - `AnimeUiKit.luau` (Obsidian Sanctum & Imperial Gold + Washi Parchment `#67`, `glassTransparency = 0.10`, `CornerFiligree`, `CursedEvent`/`Keystone` borders)
+  - `AnimeUiKit.luau` (Dark ACX Obsidian default `#0B0C11` matte windows, `10px` radius, `lipPx = 0`, `1.5px` `#2D3240` borders, floating `hudTile` nav buttons, Settings-only Light/Dark `#67` with `ResolveThemedIcon`, `glassTransparency = 0.10`, Mandatory Layout-Twist support)
   - `SanctumBackdropKit.luau` (Client-only `Workspace.SanctumBackdrop` + `Lighting.BlurEffect` + orbital camera, `CharacterAutoLoads = false`)
-  - `SkillTreeKit.luau` (Per-Unit 10-node + Base Player 17-node Skill Trees + combat aura evolution flags)
+  - `SkillTreeKit.luau` (Per-Unit multi-topology constellation trees + Base Player Skill Tree + custom skill icons & character headshots)
   - `StandAttackPlayerKit.luau` (3-slot concurrent `24 FPS` non-blocking Stand Attack overlay + `FX: FULL | FAST | OFF`)
-  - `CinematicCutInKit.luau` (Transient `24 FPS` 12-frame impact cut-in player)
+  - `CinematicCutInKit.luau` (Transient `24 FPS` 12-frame impact cut-in player with collision-free title banner)

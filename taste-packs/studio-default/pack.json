@@ -4,21 +4,21 @@
   "version": "1.0.0",
   "schema_version": "1.0.0",
   "analyzer_version": "openro-taste/1.39.0",
-  "feel": "Sleek obsidian glass surfaces with 1.5px luminous gradient hairlines, paired geometric typography, soft depth shadows, and smooth spring tweens -- crisp and refined, never blocky.",
+  "feel": "True Dark ACX Obsidian Standard: matte obsidian surfaces (#07080C, #0C0E14, #12151D, #181C26), 1.5px cool-slate #2D3240 hairline strokes, crisp 10px corners, flat lipPx=0 bevels with zero glossy white bubble cap, saturated emerald/royal-violet/crimson CTAs (>=5.25:1 contrast), icon-prominent controls (30px button / 36px hero icons at 1.75x text with tight 4px gap), reclaimed Roblox topbar lane (IgnoreGuiInset=true, X>=166px safe left inset keeping 0..160x54 CoreGui corner clear), zoomed-in readability defaults (14px+ body, 56px list icons, scrollable lists), mobile-first big 844x390 battle stage with short <=14-char custom fighter/realm names paired freely with real anime IP artwork, matched Day+Night style-locked icons with zero lazy reuse, and a mandatory per-game layout twist.",
   "axes": {
     "ui": {
       "button_geometry": {
-        "corner_radius_px": 16.0,
-        "corner_radius_ratio": 0.3,
-        "depth_color": "#08080A",
-        "depth_px": 8.0,
-        "depth_ratio": 0.16,
+        "corner_radius_px": 10.0,
+        "corner_radius_ratio": 0.21,
+        "depth_color": "#050608",
+        "depth_px": 0.0,
+        "depth_ratio": 0.0,
         "gradient": {
-          "bottom": "#FFFFFF00",
-          "enabled": true,
-          "highlight_position": 0.5,
+          "bottom": "#0C0E14",
+          "enabled": false,
+          "highlight_position": 0.0,
           "rotation_deg": 90.0,
-          "top": "#FFFFFF"
+          "top": "#181C26"
         },
         "hover_lift_px": 2.0,
         "min_height_px": 48.0,
@@ -30,7 +30,7 @@
           "right_ratio": 0.14,
           "top_ratio": 0.1
         },
-        "stroke_color": "#000000",
+        "stroke_color": "#2D3240",
         "stroke_px": 1.5,
         "text_slack_ratio": 0.12
       },
@@ -39,25 +39,25 @@
         "display_font": "GothamBold",
         "mono_font": "RobotoMono",
         "letter_spacing": 0.0,
-        "max_line_chars": 28,
-        "min_body_px": 16.0,
+        "max_line_chars": 34,
+        "min_body_px": 14.0,
         "outline_px": 1.5,
         "shadow": {
-          "color": "#000000",
+          "color": "#050608",
           "enabled": true,
           "offset_px": [
             0.0,
-            4.0
+            2.0
           ],
           "transparency": 0.45
         },
         "size_scale_px": {
-          "body": 20.0,
-          "caption": 16.0,
-          "display": 54.0,
-          "heading": 30.0,
-          "micro": 14.0,
-          "title": 24.0
+          "body": 16.0,
+          "caption": 14.0,
+          "display": 36.0,
+          "heading": 24.0,
+          "micro": 12.0,
+          "title": 20.0
         },
         "uppercase": true,
         "weights": {
@@ -68,12 +68,12 @@
         }
       },
       "color": {
-        "accent": "#58F703",
-        "accent_ink": "#0B1400",
-        "danger": "#F90107",
+        "accent": "#5B21B6",
+        "accent_ink": "#FFFFFF",
+        "danger": "#B91C1C",
         "ink": "#FFFFFF",
-        "ink_muted": "#B9C0CC",
-        "min_text_contrast": 4.5,
+        "ink_muted": "#B8C0CF",
+        "min_text_contrast": 5.25,
         "rarity": {
           "absolute": {
             "fill": "#A070D6",
@@ -166,8 +166,20 @@
             "stroke": "#123A1C"
           }
         },
-        "surface": "#0A0B10",
-        "surface_alt": "#262C35"
+        "surface": "#0C0E14",
+        "surface_alt": "#12151D",
+        "bg_base": "#07080C",
+        "surface_elevated": "#181C26",
+        "window_matte": "#0B0C11",
+        "hud_tile": "#0B0D13",
+        "hairline_stroke": "#2D3240",
+        "ink_subtle": "#8892A6",
+        "cta_primary": "#5B21B6",
+        "cta_emerald": "#157539",
+        "cta_violet": "#5B21B6",
+        "cta_crimson": "#B91C1C",
+        "cta_gold": "#AA4C08",
+        "cta_neutral": "#171A23"
       },
       "sizing": {
         "authored_viewport": [
@@ -226,7 +238,17 @@
           9.0,
           12.0
         ],
-        "source": "DESIGN-SYSTEM.md Reference-derived feel"
+        "source": "DESIGN-SYSTEM.md Reference-derived feel",
+        "button_icon_px": 30,
+        "hero_icon_px": 36,
+        "icon_to_text_ratio": 1.75,
+        "icon_text_gap_px": 4,
+        "card_icon_px": 56,
+        "scrollable_card_height_px": 150,
+        "hud_tile_px": [
+          68.0,
+          68.0
+        ]
       },
       "icon_overhang": {
         "desktop_px": 12.0,
@@ -236,14 +258,44 @@
       },
       "surface_treatment": {
         "top_gloss": {
-          "bottom": "#FFFFFF00",
-          "enabled": true,
-          "highlight_position": 0.5,
+          "bottom": "#0C0E1400",
+          "enabled": false,
+          "highlight_position": 0.0,
           "rotation_deg": 90.0,
-          "top": "#FFFFFF"
+          "top": "#181C2600"
         },
-        "molded_plastic": true,
-        "depth_plate_color": "#08080A"
+        "glossy_white_bubble_cap": false,
+        "molded_plastic": false,
+        "matte_obsidian": true,
+        "depth_plate_color": "#050608",
+        "dark_surfaces": [
+          "#07080C",
+          "#0C0E14",
+          "#12151D",
+          "#181C26"
+        ],
+        "light_surfaces": [
+          "#ECF0F6",
+          "#FFFFFF",
+          "#F3F5F9",
+          "#F7F9FC"
+        ]
+      },
+      "readability": {
+        "min_body_px": 14.0,
+        "button_icon_px": 30,
+        "hero_icon_px": 36,
+        "icon_to_text_ratio": 1.75,
+        "icon_text_gap_px": 4,
+        "card_icon_px": 56,
+        "scrollable_card_height_px": 150,
+        "scrollable_list_containers": true,
+        "matched_day_night_icons": true,
+        "style_locked_icons": true,
+        "zero_lazy_icon_reuse": true,
+        "tiered_icon_escalation": true,
+        "max_fighter_name_chars": 14,
+        "mobile_combat_visibility_rule": "Maximize battle stage height on 844x390 by reclaiming the Roblox topbar lane (IgnoreGuiInset = true, X >= 166px safe left inset keeping 0..160x54 CoreGui corner clear), keep fighter cards large and legible with zero label truncation, and pair real anime IP artwork freely with custom stylized titles/realms and short <= 14 char fighter names."
       }
     },
     "ux": {
@@ -252,6 +304,12 @@
         "hud_scale": 1.0,
         "panel_padding_px": 16.0,
         "safe_margin_px": 20.0,
+        "use_roblox_topbar_lane": true,
+        "topbar_safe_left_px": 166,
+        "topbar_coregui_corner_px": [
+          160,
+          54
+        ],
         "spacing_scale_px": [
           2.0,
           4.0,
@@ -295,7 +353,110 @@
         },
         "phone_scale": 0.78,
         "literal_uiscale_allowed": false,
+        "use_roblox_topbar_lane": true,
+        "topbar_safe_left_px": 166,
+        "mobile_combat_visibility_rule": "Maximize battle stage height on 844x390 by reclaiming the Roblox topbar lane (IgnoreGuiInset = true, X >= 166px safe left inset keeping 0..160x54 CoreGui corner clear), keep fighter cards large and legible with zero label truncation, and pair real anime IP artwork freely with custom stylized titles/realms and short <= 14 char fighter names.",
         "source": "DESIGN-SYSTEM.md Composition rules"
+      },
+      "layout_twists": {
+        "mandatory": true,
+        "rule": "Games built on OpenRO inherit the True Dark ACX Obsidian quality bar, animation polish, and style-locked Day+Night icons, but MUST commit to a distinct layout twist geometry rather than cloning one cookie-cutter HUD layout.",
+        "default_twist": "floating_2col_left_stage",
+        "twists": [
+          {
+            "id": "floating_2col_left_stage",
+            "name": "Floating 2-Column Left Stage",
+            "summary": "2-column floating neon-rimmed dark HUD tile dock on the left, compact top currency strip, and open central summon/combat showcase stage.",
+            "hud_anchor": "left-2col-rail",
+            "anchor_zones": [
+              "left-2col-hud-tiles",
+              "top-currency-strip",
+              "center-showcase-stage",
+              "bottom-primary-cta"
+            ],
+            "modal_style": "centered-matte-window",
+            "mobile_safe": true,
+            "settings_placement": "side_hud_rail",
+            "settings_allowed_placements": [
+              "top_right_corner",
+              "side_hud_rail"
+            ]
+          },
+          {
+            "id": "right_rail_dock_corner_hub",
+            "name": "Right Rail Dock + Corner Hub",
+            "summary": "Vertical action/nav tile rail anchored on the right edge, player identity and currency pills grouped top-left, and clear bottom-center combat/summon trigger.",
+            "hud_anchor": "right-rail",
+            "anchor_zones": [
+              "top-left-corner-hub",
+              "right-vertical-tile-rail",
+              "bottom-center-cta"
+            ],
+            "modal_style": "left-offset-matte-window",
+            "mobile_safe": true,
+            "settings_placement": "side_hud_rail",
+            "settings_allowed_placements": [
+              "top_right_corner",
+              "side_hud_rail"
+            ]
+          },
+          {
+            "id": "bottom_arc_action_deck",
+            "name": "Bottom Arc Action Deck",
+            "summary": "Slim centered top crest with currency readout and an arched bottom action deck keeping both left and right world flanks wide open.",
+            "hud_anchor": "bottom-center-arc",
+            "anchor_zones": [
+              "top-center-slim-crest",
+              "top-right-utility-orbs",
+              "bottom-arc-action-deck"
+            ],
+            "modal_style": "centered-split-pane",
+            "mobile_safe": true,
+            "settings_placement": "top_right_corner",
+            "settings_allowed_placements": [
+              "top_right_corner",
+              "side_hud_rail"
+            ]
+          },
+          {
+            "id": "split_corner_clusters",
+            "name": "Split Corner Clusters",
+            "summary": "Four compact corner clusters (top-left progression, top-right utility/events, bottom-left quick slots, bottom-right primary CTA) keeping >=70% open central viewport.",
+            "hud_anchor": "split-corners",
+            "anchor_zones": [
+              "top-left-progression",
+              "top-right-utility",
+              "bottom-left-quick-actions",
+              "bottom-right-primary-cta"
+            ],
+            "modal_style": "dual-pane-overlay",
+            "mobile_safe": true,
+            "settings_placement": "top_right_corner",
+            "settings_allowed_placements": [
+              "top_right_corner",
+              "side_hud_rail"
+            ]
+          },
+          {
+            "id": "compact_drawer_wide_world",
+            "name": "Compact Drawer + Wide World",
+            "summary": "World-first minimal HUD with a collapsible top-left tile drawer toggle, slim top-right currency pill, and context-sensitive bottom action bar for wide 3D exploration.",
+            "hud_anchor": "collapsible-left-drawer",
+            "anchor_zones": [
+              "top-left-drawer-toggle",
+              "top-right-currency-pill",
+              "bottom-context-cta"
+            ],
+            "modal_style": "slide-in-side-drawer",
+            "mobile_safe": true,
+            "settings_placement": "side_hud_rail",
+            "settings_allowed_placements": [
+              "top_right_corner",
+              "side_hud_rail"
+            ]
+          }
+        ],
+        "settings_icon_placement_rule": "The icon-only Settings gear button may live either in the top-right corner OR cleanly inside the side HUD rail depending on each game's chosen layout twist (never duplicate it in both; the Light/Dark theme switch stays strictly inside Settings)."
       }
     },
     "animation": {
@@ -547,6 +708,28 @@
             "to_transparency": 0.0
           }
         }
+      },
+      "sakuga_impact_frames": {
+        "enabled": true,
+        "ban_generic_speedlines": true,
+        "frame_count_range": [
+          4,
+          6
+        ],
+        "frame_ms": 45,
+        "sync_with": [
+          "HitStop",
+          "StageShake"
+        ],
+        "sequence_beats": [
+          "dimensional_fracture",
+          "whiteout_rupture",
+          "ink_shockwave",
+          "crimson_shatter",
+          "expanding_blast_ring",
+          "clearing_embers"
+        ],
+        "note": "Sloppy generic spinning speed-line overlays are forbidden; use 4-6 bespoke high-contrast black-and-white anime Sakuga impact frames (~45ms/frame) synced with HitStop and StageShake."
       }
     },
     "model3d": {
@@ -1535,7 +1718,9 @@
           "MOTION - added rarity_beam, card_flip, income_pop, badge_pop, chest_shake: the reference's reveal has a rarity beam, a card flip, a floating +$X/s that drifts upward, a popping notification badge and a pack that shakes before it rips.",
           "MOTION - coverage_targets.reward gained reveal_flash: the reference's pack rip has a distinct flash beat between the shake and the burst.",
           "MODEL3D - unchanged in full. No reference screenshot justifies changing a Blender geometry gate, and weakening or tightening one to make an asset pass is out of scope for the UI overhaul. The existing thresholds stand.",
-          "NOT CHANGED - scale.min_hit_px 44, scale.min_visual_px 36, button_geometry.text_slack_ratio 0.12, button_geometry.min_height_px 48, button_geometry.min_width_px 120, button_geometry.padding, button_geometry.hover_lift_px 2, color.min_text_contrast 4.5, typography.min_body_px 16, typography.max_line_chars 28, typography.weights, typography.letter_spacing 0, layout.hud_anchor top-center, layout.zindex_behavior Sibling, layout.hud_scale 1.0, overrides.*, motion.reduced_motion false. These are accessibility floors and layout anchors; the reference imagery cannot justify loosening them, and the reference's own 26px close button is kept inside a 44px invisible hit target rather than by lowering the floor."
+          "NOT CHANGED - scale.min_hit_px 44, scale.min_visual_px 36, button_geometry.text_slack_ratio 0.12, button_geometry.min_height_px 48, button_geometry.min_width_px 120, button_geometry.padding, button_geometry.hover_lift_px 2, color.min_text_contrast 4.5, typography.min_body_px 16, typography.max_line_chars 28, typography.weights, typography.letter_spacing 0, layout.hud_anchor top-center, layout.zindex_behavior Sibling, layout.hud_scale 1.0, overrides.*, motion.reduced_motion false. These are accessibility floors and layout anchors; the reference imagery cannot justify loosening them, and the reference's own 26px close button is kept inside a 44px invisible hit target rather than by lowering the floor.",
+          "TRUE DARK ACX OBSIDIAN DEFAULT - upgraded visual surfaces (#07080C/#0C0E14/#12151D/#181C26), 1.5px #2D3240 hairline stroke, 10px corners, flat depth_px=0, zero glossy white bubble cap, saturated emerald (#157539) / royal-violet (#5B21B6) / crimson (#B91C1C) CTAs (>=5.25:1 contrast), zoomed readability (min_body_px=14, card_icon_px=56, scrollable list containers), matched Day+Night style-locked icons with zero lazy reuse, and 5 mandatory layout_twists under axes.ux.",
+          "ICON PROMINENCE & TOPBAR LANE DEFAULT - icons default larger than adjacent text (button_icon_px=30, hero_icon_px=36, icon_to_text_ratio=1.75, icon_text_gap_px=4); HUD/Battle headers reclaim the Roblox topbar band (use_roblox_topbar_lane=true, IgnoreGuiInset=true, topbar_safe_left_px=166 keeping 0..160x54 CoreGui clear) to maximize 844x390 battle stage height and fighter card legibility, pairing real anime IP artwork freely with custom stylized titles/realms and short <=14 char fighter names."
         ],
         "vision_backed": true,
         "vision_confidence": 0.86
@@ -1562,10 +1747,10 @@
         ],
         "thresholds": {
           "stroke_px": 1.5,
-          "depth_px": 8.0,
-          "corner_radius_ratio": 0.3,
+          "depth_px": 0.0,
+          "corner_radius_ratio": 0.21,
           "typography_outline_px": 1.5,
-          "accent": "#58F703",
+          "accent": "#5B21B6",
           "safe_margin_px": 20.0,
           "min_hit_px": 44.0,
           "motion_duration_s": {
@@ -1585,12 +1770,23 @@
             225,
             270,
             315
-          ]
+          ],
+          "corner_radius_px": 10.0,
+          "min_body_px": 14.0,
+          "button_icon_px": 30,
+          "hero_icon_px": 36,
+          "icon_to_text_ratio": 1.75,
+          "icon_text_gap_px": 4,
+          "card_icon_px": 56,
+          "min_text_contrast": 5.25,
+          "use_roblox_topbar_lane": true,
+          "topbar_safe_left_px": 166,
+          "layout_twists_count": 5
         },
         "policy": "protected fields cannot drift without owner re-approval; sha256 covers every non-hash field",
         "reference_count": 29
       }
     }
   },
-  "sha256": "338cc84aa8a18857c96fed71e186dd71d5365314612d9f85a60bc9929f34d242"
+  "sha256": "04d0db93a850a707d1fcd8583f05354ee28df0b4856c3a8e4a2815568c2a2ac9"
 }
