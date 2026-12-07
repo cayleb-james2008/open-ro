@@ -516,6 +516,8 @@ pub struct Agent {
     redo_by_chat: HashMap<String, Vec<ChangeSet>>,
     /// Change set being accumulated by the ask currently running.
     current_changes: Vec<Change>,
+    /// The owner's words for the ask now running; a live publish must be asked for in them.
+    owner_ask: String,
     /// Where change sets persist across restarts, when set.
     changes_path: Option<std::path::PathBuf>,
     /// Proof state per chat, saved as proof.json next to changes.json.
@@ -684,6 +686,7 @@ impl Agent {
             changes_by_chat: HashMap::new(),
             redo_by_chat: HashMap::new(),
             current_changes: Vec::new(),
+            owner_ask: String::new(),
             changes_path: None,
             proof_by_chat: HashMap::new(),
             proof_path: None,
@@ -2866,6 +2869,7 @@ impl Agent {
         staged: bool,
     ) -> Result<RunOutcome, AskFailure> {
         let read_only = opts.mode == AskMode::Ask;
+        self.owner_ask = ask.to_lowercase();
         let mut thread: Vec<String> = Vec::new();
         let mut transcript: Vec<String> = Vec::new();
         let mut skills_used: Vec<String> = Vec::new();
@@ -5396,7 +5400,13 @@ impl Agent {
                 Ok(format!("tool_result: products_codegen: {text}"))
             }
             "project_publish" => {
-                // Never auto-inject `confirm: true` — live `versionType: "Published"` stays gated.
+                // Never auto-inject `confirm: true` — live `versionType: "Published"` stays gated,
+                // and the owner's own words must have asked for it (a model cannot approve itself).
+                if args.get("versionType").and_then(Value::as_str) == Some("Published")
+                    && !["publish", "go live", "make it live", "release"].iter().any(|w| self.owner_ask.contains(w))
+                {
+                    return Err("Going live needs the owner to ask for it. Ask them to say 'publish it' first; the game stays unpublished until then.".to_string());
+                }
                 let res = if let Some(hook) = &self.hooks.project_publish {
                     hook(args)?
                 } else {
