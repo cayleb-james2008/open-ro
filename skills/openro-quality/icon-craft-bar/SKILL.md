@@ -9,7 +9,7 @@ Principles only, distilled from what top simulator and anime games do, cross-che
 
 ## Always image-generated, always with references
 
-Every shipped icon is made by an image model, never by code. Even small or cheap image models produce top-quality icons when given reference images (the method used for the anime card game): before generating, save 3-4 real icon/UI images from popular Roblox games into `.openro/visual_refs/ui/` (`research_roblox_game`, `teardown_game`, `teardown_screenshot`), then run `ui_kit_generate` in `per_icon` mode. The tool attaches those references to every icon and every retry. Procedural icons (`generate_glossy_icon`, `procedural_fallback`) are dev placeholders only, never the result.
+Every shipped icon is made by an image model, never by code. Even small or cheap image models produce top-quality icons when given reference images (the method used for the anime card game): before generating, save the game's own style anchors (for a game based on a show, real screenshots of it) into `.openro/visual_refs/style/` and 3-4 real icon/UI images from popular Roblox games into `.openro/visual_refs/ui/` (`research_roblox_game`, `teardown_game`, `teardown_screenshot`), then run `ui_kit_generate` in `per_icon` mode. The tools attach those references to every icon and retry, and to every other UI asset (game pass art, thumbnails, buttons) made through `art_generate`, so nothing is generated from text alone. Procedural icons (`generate_glossy_icon`, `procedural_fallback`) are dev placeholders only, never the result.
 
 ## Numeric bar (check at 256px master, then downscale)
 
