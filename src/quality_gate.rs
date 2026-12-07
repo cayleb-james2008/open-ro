@@ -89,6 +89,17 @@ pub fn check_finish(project_dir: &Path, run_id: &str, allow_unpassed: bool) -> R
             )),
         }
     }
+    // Machine gate: a game's icon set must pass the deterministic audit (samey, tiny, flat icons fail).
+    if let Ok(icons) = crate::icon_quality::load_dir(project_dir, "art/ui/icons") {
+        if !icons.is_empty() {
+            let a = crate::icon_quality::audit(&icons);
+            if a["passed"] != true {
+                let fixes: Vec<&str> = a["defects"].as_array().map(|d| d.iter().filter_map(Value::as_str).take(3).collect()).unwrap_or_default();
+                let msg = format!("icons: machine audit {}/10 (needs {PASS_SCORE}); run icon_audit and regenerate: {}", a["score_10"], fixes.join("; "));
+                if allow_unpassed { unpassed.push(msg) } else { missing.push(msg) }
+            }
+        }
+    }
     if missing.is_empty() { Ok(unpassed) } else {
         Err(format!("cannot finish: quality bar not met. {} After {ROUND_CAP} scored rounds you may finish with allow_unpassed_quality=true and an honest summary.", missing.join(" | ")))
     }
