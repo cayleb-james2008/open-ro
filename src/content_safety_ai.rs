@@ -191,15 +191,25 @@ pub fn edit_image(data_dir: &Path, b: &Backend, bytes: &[u8], categories: &[Stri
             let _ = std::fs::remove_dir_all(&dir);
             match run {
                 Ok((0, _, _)) => edited.map_err(|_| "the ChatGPT editor finished without an image".to_string()),
-                Ok((code, stdout, stderr)) => {
-                    let why: String = String::from_utf8_lossy(if stdout.is_empty() { &stderr } else { &stdout }).chars().take(160).collect();
-                    Err(format!("the ChatGPT editor failed (exit {code}): {why}"))
-                }
+                Ok((code, stdout, stderr)) => Err(format!("the ChatGPT editor failed (exit {code}): {}", driver_reason(&stdout, &stderr))),
                 Err(e) => Err(e),
             }
         }
         Backend::Agy => Err("Antigravity can look at images but cannot edit them".into()),
     }
+}
+
+/// The driver's own reason: the `error` of its JSON answer, else the tail of what it printed.
+fn driver_reason(stdout: &[u8], stderr: &[u8]) -> String {
+    if let Ok(v) = serde_json::from_slice::<Value>(stdout) {
+        let kind = v["error_kind"].as_str().unwrap_or("");
+        if let Some(e) = v["error"].as_str().or_else(|| v["message"].as_str()) {
+            return format!("{kind} {e}").trim().chars().take(300).collect();
+        }
+    }
+    let text = String::from_utf8_lossy(if stderr.iter().any(|b| !b.is_ascii_whitespace()) { stderr } else { stdout }).trim().to_string();
+    let tail: Vec<char> = text.chars().rev().take(300).collect();
+    tail.into_iter().rev().collect()
 }
 
 fn blocked(rel: &str, why: String) -> Oc {
@@ -382,7 +392,7 @@ mod tests {
         std::fs::write(
             &bin,
             format!(
-                "#!/bin/sh\nprompt=\"$1\"\ncase \"$prompt\" in *Remove\\ only*) ;; *) echo bad prompt >&2; exit 3;; esac\nwhile [ $# -gt 0 ]; do [ \"$1\" = -o ] && out=\"$2\"; shift; done\ncp {} \"$out\"\necho '{{\"ok\": true}}'\n",
+                "#!/bin/sh\nprompt=\"$1\"\ncase \"$prompt\" in *Remove\\ only*eye-level*) ;; *) echo '{{\"ok\": false, \"error_kind\": \"PROMPT\", \"error\": \"camera angle missing\"}}'; exit 3;; esac\nwhile [ $# -gt 0 ]; do [ \"$1\" = -o ] && out=\"$2\"; shift; done\ncp {} \"$out\"\necho '{{\"ok\": true}}'\n",
                 canned.display()
             ),
         )
@@ -412,5 +422,12 @@ mod tests {
         let p = Providers { review: Some(Backend::Gemini { key: "k".into(), base }), edit: None };
         let e = ensure_clean_with(&dir, &p, "a.png", &abs, &png([150, 20, 20, 255])).unwrap_err();
         assert!(e.msg.contains("no image editor"), "{}", e.msg);
+    }
+
+    #[test]
+    fn driver_failures_show_the_real_reason() {
+        assert_eq!(driver_reason(br#"{"ok":false,"error_kind":"PROMPT","error":"name a camera angle"}"#, b""), "PROMPT name a camera angle");
+        let long = "x".repeat(900) + "REAL REASON";
+        assert!(driver_reason(b"", long.as_bytes()).ends_with("REAL REASON"));
     }
 }
