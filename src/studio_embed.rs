@@ -2997,6 +2997,10 @@ pub fn transfer_to_embedded_studio(
             }
         }
         if !x11_socket_exists(&display) {
+            // The previous launch's display is ours and now empty; don't leave it running.
+            if let Some(mut old) = manager.xvfb_child.take() {
+                crate::studio_confinement::stop_xvfb(&mut old);
+            }
             cleanup_stale_x11_lock(&display);
             let screen_spec = xvfb_screen_spec(opts.width, opts.height, DEFAULT_EMBED_DEPTH)?;
             let mut xvfb_cmd = crate::spawn::host("Xvfb");
@@ -3256,6 +3260,36 @@ fn terminate_process_tree(root: u32) {
         if std::path::Path::new(&format!("/proc/{pid}")).exists() {
             signal("-KILL", *pid);
         }
+    }
+    // `flatpak run` can exit while its sandbox lives on, reparented but still in the
+    // process group we gave it. Kill the group too, or every relaunch leaves a Studio behind.
+    let _ = crate::spawn::host("kill")
+        .args(["-KILL", "--", &format!("-{root}")])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod relaunch_tests {
+    use std::os::unix::process::CommandExt;
+
+    #[test]
+    fn stops_a_sandbox_left_behind_by_its_launcher() {
+        let mut launcher = std::process::Command::new("sh")
+            .args(["-c", "sleep 30 >/dev/null 2>&1 & echo $!"])
+            .process_group(0)
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut out = String::new();
+        std::io::Read::read_to_string(launcher.stdout.as_mut().unwrap(), &mut out).unwrap();
+        super::terminate_process_tree(launcher.id());
+        let _ = launcher.wait();
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let stat = std::fs::read_to_string(format!("/proc/{}/stat", out.trim())).unwrap_or_default();
+        assert!(stat.is_empty() || stat.contains(") Z "), "orphan survived: {stat}");
     }
 }
 
