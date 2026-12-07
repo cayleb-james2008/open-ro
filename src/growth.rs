@@ -305,10 +305,15 @@ fn discord_route(shared: &Arc<Shared>, data_dir: &Path, method: &str, p: &str, f
                         }
                         // Ask Discord now: a wrong code is refused here, with a fix, not later.
                         let had = store.get(crate::secrets::DISCORD_BOT_KEY);
+                        // Their own bot's code goes to Discord only, never through a helper linked earlier.
+                        let marker = data_dir.join("discord").join("hub");
+                        let linked = std::fs::read(&marker).ok();
+                        let _ = std::fs::remove_file(&marker);
                         let saved = store.set(crate::secrets::DISCORD_BOT_KEY, &t);
-                        match saved.and_then(|_| d.detect()) {
+                        match saved.and_then(|_| discord::Discord::new(data_dir, SecretStore::for_data_dir(data_dir)).detect()) {
                             Ok(_) => Ok(()),
                             Err(e) => {
+                                if let Some(old) = linked { let _ = std::fs::write(&marker, old); }
                                 let _ = match had { Some(old) => store.set(crate::secrets::DISCORD_BOT_KEY, &old), None => store.clear(crate::secrets::DISCORD_BOT_KEY) };
                                 return Reply::bad(if e.contains("rejected the bot token") { "Discord did not accept that code. Press Reset Token on the Bot page again and paste the new one. Older codes stop working when you reset." } else { "Could not reach Discord to check the code. Check your internet and try again." });
                             }

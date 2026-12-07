@@ -1348,3 +1348,14 @@ fn the_server_posts_counts_cheers_and_traps_by_itself() {
     assert!(said.contains("1000 visits") && said.contains("🌟 <@900000000000000078>") && !said.contains("Question of the day"), "{said}");
     assert!(m.writes().iter().any(|r| r.method == "DELETE" && r.path.ends_with(&id)));
 }
+
+#[test]
+fn a_role_with_staff_powers_is_never_handed_to_members() {
+    let m = mock();
+    // The owner already has a "Purple" role that can kick (1 << 1).
+    m.guild.lock().unwrap().roles.push(json!({"id": "900000000000000070", "name": "Purple", "permissions": "2", "color": 0}));
+    let (d, dir) = client("powers", &m);
+    d.apply(&discord::blueprint()).unwrap();
+    let state = std::fs::read_to_string(dir.join("discord/state.json")).unwrap();
+    assert!(!state.contains("900000000000000070") && !state.contains("role:Purple"), "{state}");
+}
