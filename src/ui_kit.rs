@@ -1503,6 +1503,10 @@ fn generate_rust_fallback_kit(
                 rgba[off + 3] = 255;
             }
         }
+        if let (true, Some(glyph)) = (w == h, crate::asset_library::glossy_glyph_for_name(item.name)) {
+            let (_, _, px) = crate::asset_library::render_glossy_icon_rgba(glyph, "auto", w);
+            rgba = px.iter().flatten().copied().collect();
+        }
         let png_bytes = encode_rgba_png(w, h, &rgba)?;
         let rel = if sheet_id.eq_ignore_ascii_case("card_borders_sheet") {
             format!("art/ui/card-borders/{}.png", item.name)
