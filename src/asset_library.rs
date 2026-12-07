@@ -34,11 +34,13 @@ const ALLOWED_REMOTE_HOSTS: &[&str] = &[
 
 pub const GLOSSY_GLYPHS: &[&str] = &[
     "sword", "coin", "gem", "egg", "star", "crown", "shield", "heart", "trophy", "pet", "bolt",
-    "lock", "chest", "bag", "shop", "potion", "wing", "fire", "skull", "gear",
+    "lock", "chest", "bag", "shop", "potion", "wing", "fire", "skull", "gear", "scroll", "key",
+    "clover", "moon",
 ];
 
 pub const GLOSSY_PALETTES: &[&str] = &[
-    "gold", "ruby", "emerald", "sapphire", "violet", "amber", "obsidian",
+    "gold", "ruby", "emerald", "sapphire", "violet", "amber", "obsidian", "pink", "cyan", "lime",
+    "steel", "bronze", "ice",
 ];
 
 #[derive(Clone, Copy)]
@@ -811,34 +813,63 @@ pub fn search_cc0_packs(query: &str, limit: usize) -> Vec<Value> {
         .collect()
 }
 
-fn palette_colors(name: &str) -> ([u8; 3], [u8; 3], [u8; 3], [u8; 3]) {
-    // (top_bg, bot_bg, outline, glyph_fill)
-    match name.trim().to_ascii_lowercase().as_str() {
-        "ruby" => ([244, 63, 94], [159, 18, 57], [48, 8, 22], [255, 245, 247]),
-        "emerald" => ([52, 211, 153], [5, 150, 105], [6, 48, 36], [240, 253, 248]),
-        "sapphire" => ([56, 189, 248], [29, 78, 216], [15, 23, 56], [244, 249, 255]),
-        "violet" => ([167, 139, 250], [109, 40, 217], [32, 16, 64], [250, 245, 255]),
-        "amber" => ([251, 146, 60], [194, 65, 12], [58, 20, 8], [255, 248, 240]),
-        "obsidian" => ([82, 82, 91], [24, 24, 27], [9, 9, 11], [250, 250, 250]),
-        _ => ([253, 224, 71], [217, 119, 6], [56, 28, 6], [255, 252, 232]), // gold
+const PALETTES: &[(&str, [u8; 3], [u8; 3], [u8; 3])] = &[
+    // (name, base, accent, ink)
+    ("gold", [252, 192, 28], [214, 112, 20], [70, 30, 6]),
+    ("ruby", [232, 36, 72], [255, 160, 176], [58, 6, 20]),
+    ("emerald", [36, 200, 108], [196, 255, 120], [6, 50, 30]),
+    ("sapphire", [48, 128, 252], [150, 232, 255], [10, 18, 72]),
+    ("violet", [152, 78, 242], [255, 140, 226], [30, 10, 72]),
+    ("amber", [255, 138, 28], [255, 232, 88], [72, 24, 4]),
+    ("obsidian", [64, 66, 92], [168, 96, 255], [6, 6, 16]),
+    ("pink", [255, 108, 190], [255, 232, 250], [84, 10, 52]),
+    ("cyan", [32, 214, 232], [255, 255, 255], [6, 50, 72]),
+    ("lime", [150, 230, 36], [255, 242, 80], [40, 62, 6]),
+    ("steel", [176, 190, 210], [244, 184, 40], [28, 34, 52]),
+    ("bronze", [196, 112, 60], [252, 214, 124], [54, 24, 10]),
+    ("ice", [206, 236, 255], [70, 170, 255], [20, 50, 92]),
+];
+
+/// Per-kind default palette; hues and values differ strongly across kinds.
+fn default_palette(glyph: &str) -> &'static str {
+    match glyph {
+        "sword" => "steel",
+        "gem" => "cyan",
+        "egg" => "ice",
+        "star" => "amber",
+        "crown" | "moon" | "potion" => "violet",
+        "shield" => "sapphire",
+        "heart" | "fire" => "ruby",
+        "trophy" | "chest" | "gear" => "bronze",
+        "pet" => "pink",
+        "bolt" | "bag" => "lime",
+        "lock" | "skull" => "obsidian",
+        "shop" | "clover" => "emerald",
+        "wing" => "ice",
+        "scroll" => "amber",
+        _ => "gold", // coin, key, unknown
     }
 }
 
-fn palette_hex_pair(name: &str) -> [&'static str; 2] {
-    match name.trim().to_ascii_lowercase().as_str() {
-        "ruby" => ["#F43F5E", "#9F1239"],
-        "emerald" => ["#34D399", "#059669"],
-        "sapphire" => ["#38BDF8", "#1D4ED8"],
-        "violet" => ["#A78BFA", "#6D28D9"],
-        "amber" => ["#FB923C", "#C2410C"],
-        "obsidian" => ["#52525B", "#18181B"],
-        _ => ["#FDE047", "#D97706"],
-    }
+/// Resolves a palette name for a glyph; blank, "auto" and unknown names use the kind default.
+fn resolve_palette(glyph: &str, palette: &str) -> &'static str {
+    let p = palette.trim().to_ascii_lowercase();
+    PALETTES
+        .iter()
+        .find(|e| e.0 == p)
+        .map(|e| e.0)
+        .unwrap_or_else(|| default_palette(glyph))
 }
 
-fn lerp_u8(a: u8, b: u8, t: f32) -> u8 {
-    let t = t.clamp(0.0, 1.0);
-    (a as f32 + (b as f32 - a as f32) * t).round().clamp(0.0, 255.0) as u8
+fn palette_colors(name: &str) -> ([u8; 3], [u8; 3], [u8; 3]) {
+    let e = PALETTES.iter().find(|e| e.0 == name).unwrap_or(&PALETTES[0]);
+    (e.1, e.2, e.3)
+}
+
+fn palette_hex_pair(name: &str) -> [String; 2] {
+    let (base, _, ink) = palette_colors(name);
+    let hex = |c: [u8; 3]| format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2]);
+    [hex(base), hex(ink)]
 }
 
 fn blend_rgba(dst: [u8; 4], src: [u8; 4]) -> [u8; 4] {
@@ -879,196 +910,436 @@ fn sdf_segment(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
     ((pax - bax * h).powi(2) + (pay - bay * h).powi(2)).sqrt()
 }
 
-fn glyph_sdf(glyph: &str, nx: f32, ny: f32) -> f32 {
-    // Normalized coords roughly in [-1.0, 1.0], centered at (0, 0).
+type Pt = (f32, f32);
+
+fn circ(x: f32, y: f32, cx: f32, cy: f32, r: f32) -> f32 {
+    ((x - cx).powi(2) + (y - cy).powi(2)).sqrt() - r
+}
+
+fn rbox(x: f32, y: f32, cx: f32, cy: f32, hw: f32, hh: f32, r: f32) -> f32 {
+    sdf_round_box(x - cx, y - cy, hw, hh, r)
+}
+
+fn cap(x: f32, y: f32, a: Pt, b: Pt, r: f32) -> f32 {
+    sdf_segment(x, y, a.0, a.1, b.0, b.1) - r
+}
+
+/// Signed distance to a simple polygon (negative inside).
+fn sdf_poly(x: f32, y: f32, pts: &[Pt]) -> f32 {
+    let mut d = (x - pts[0].0).powi(2) + (y - pts[0].1).powi(2);
+    let mut s = 1.0f32;
+    let mut j = pts.len() - 1;
+    for i in 0..pts.len() {
+        let (vi, vj) = (pts[i], pts[j]);
+        let (ex, ey) = (vj.0 - vi.0, vj.1 - vi.1);
+        let (wx, wy) = (x - vi.0, y - vi.1);
+        let h = ((wx * ex + wy * ey) / (ex * ex + ey * ey).max(1e-6)).clamp(0.0, 1.0);
+        d = d.min((wx - ex * h).powi(2) + (wy - ey * h).powi(2));
+        let c1 = y >= vi.1;
+        let c2 = y < vj.1;
+        let c3 = ex * wy > ey * wx;
+        if (c1 && c2 && c3) || (!c1 && !c2 && !c3) {
+            s = -s;
+        }
+        j = i;
+    }
+    s * d.sqrt()
+}
+
+/// Star with `n` points, tip pointing up; approximate distance.
+fn sdf_star(x: f32, y: f32, cx: f32, cy: f32, n: f32, ro: f32, ri: f32) -> f32 {
+    use std::f32::consts::{FRAC_PI_2, PI};
+    let (dx, dy) = (x - cx, y - cy);
+    let r = (dx * dx + dy * dy).sqrt();
+    let h = PI / n;
+    let a = (dy.atan2(dx) + FRAC_PI_2).rem_euclid(2.0 * h);
+    let f = a.min(2.0 * h - a);
+    let (qx, qy) = (ri * h.cos(), ri * h.sin());
+    let den = f.cos() * qy - f.sin() * (qx - ro);
+    (r - ro * qy / den) * 0.8
+}
+
+/// Glyph geometry in normalized coords (about [-0.9, 0.9]): silhouette plus optional
+/// accent-colour, dark-ink and light detail regions (negative inside; 9.0 = absent).
+struct Parts {
+    body: f32,
+    acc: f32,
+    ink: f32,
+    lite: f32,
+}
+
+const NONE: f32 = 9.0;
+
+fn only(body: f32) -> Parts {
+    Parts { body, acc: NONE, ink: NONE, lite: NONE }
+}
+
+fn glyph_parts(glyph: &str, x: f32, y: f32) -> Parts {
     match glyph {
-        "coin" => {
-            let outer = (nx * nx + ny * ny).sqrt() - 0.56;
-            let inner_bar = sdf_round_box(nx, ny, 0.08, 0.28, 0.04);
-            if outer < 0.0 && inner_bar < 0.0 {
-                0.08 // carved slot
-            } else {
-                outer
+        "coin" => Parts {
+            body: circ(x, y, 0.0, 0.0, 0.9),
+            acc: (circ(x, y, 0.0, 0.0, 0.66).abs() - 0.07).min(circ(x, y, 0.0, 0.0, 0.2)),
+            ink: NONE,
+            lite: sdf_star(x, y, 0.0, 0.0, 5.0, 0.46, 0.2),
+        },
+        "gem" => {
+            let seg = |a: Pt, b: Pt| cap(x, y, a, b, 0.028);
+            let ink = seg((-0.9, -0.12), (0.9, -0.12))
+                .min(seg((-0.5, -0.55), (-0.3, -0.12)))
+                .min(seg((0.5, -0.55), (0.3, -0.12)))
+                .min(seg((-0.3, -0.12), (0.0, 0.9)))
+                .min(seg((0.3, -0.12), (0.0, 0.9)));
+            Parts {
+                body: sdf_poly(x, y, &[(-0.5, -0.58), (0.5, -0.58), (0.92, -0.12), (0.0, 0.92), (-0.92, -0.12)]),
+                acc: sdf_poly(x, y, &[(-0.92, -0.12), (-0.3, -0.12), (0.0, 0.92)]),
+                ink,
+                lite: sdf_poly(x, y, &[(-0.5, -0.58), (0.5, -0.58), (0.3, -0.12), (-0.3, -0.12)]),
             }
         }
-        "gem" => {
-            let d1 = nx.abs() * 0.85 + ny.abs() * 0.65 - 0.50;
-            let d2 = ny.abs() - 0.56;
-            d1.max(d2)
-        }
         "egg" => {
-            let scale_x = 1.0 + ny * 0.25;
-            ((nx * scale_x).powi(2) / (0.42f32).powi(2) + ny.powi(2) / (0.56f32).powi(2)).sqrt() * 0.42 - 0.42
+            let wx = 0.62 + 0.17 * y;
+            let body = (((x / wx).powi(2) + (y / 0.9).powi(2)).sqrt() - 1.0) * 0.7;
+            Parts {
+                body,
+                acc: circ(x, y, -0.22, 0.12, 0.17)
+                    .min(circ(x, y, 0.27, 0.4, 0.13))
+                    .min(circ(x, y, 0.14, -0.3, 0.1)),
+                ink: NONE,
+                lite: NONE,
+            }
         }
-        "star" => {
-            let r = (nx * nx + ny * ny).sqrt();
-            let a = ny.atan2(nx);
-            let pts = 5.0 * a + std::f32::consts::FRAC_PI_2;
-            let star_r = 0.36 + 0.19 * pts.cos();
-            r - star_r
-        }
+        "star" => Parts {
+            body: sdf_star(x, y, 0.0, 0.05, 5.0, 0.95, 0.44),
+            acc: NONE,
+            ink: NONE,
+            lite: sdf_star(x, y, 0.0, 0.08, 5.0, 0.5, 0.24),
+        },
         "crown" => {
-            let base = sdf_round_box(nx, ny - 0.24, 0.48, 0.14, 0.04);
-            let p1 = sdf_segment(nx, ny, -0.44, 0.18, -0.38, -0.28) - 0.09;
-            let p2 = sdf_segment(nx, ny, 0.0, 0.18, 0.0, -0.36) - 0.10;
-            let p3 = sdf_segment(nx, ny, 0.44, 0.18, 0.38, -0.28) - 0.09;
-            base.min(p1).min(p2).min(p3)
+            let spikes = sdf_poly(
+                x,
+                y,
+                &[(-0.85, 0.5), (-0.9, -0.5), (-0.4, 0.0), (0.0, -0.78), (0.4, 0.0), (0.9, -0.5), (0.85, 0.5)],
+            );
+            let body = spikes
+                .min(rbox(x, y, 0.0, 0.62, 0.85, 0.2, 0.06))
+                .min(circ(x, y, -0.9, -0.55, 0.12))
+                .min(circ(x, y, 0.9, -0.55, 0.12))
+                .min(circ(x, y, 0.0, -0.8, 0.13));
+            Parts {
+                body,
+                acc: circ(x, y, -0.9, -0.55, 0.1)
+                    .min(circ(x, y, 0.9, -0.55, 0.1))
+                    .min(circ(x, y, 0.0, -0.8, 0.11))
+                    .min(circ(x, y, -0.5, 0.62, 0.1))
+                    .min(circ(x, y, 0.0, 0.62, 0.12))
+                    .min(circ(x, y, 0.5, 0.62, 0.1)),
+                ink: rbox(x, y, 0.0, 0.43, 0.85, 0.025, 0.0),
+                lite: NONE,
+            }
         }
         "shield" => {
-            let top = sdf_round_box(nx, ny + 0.10, 0.42, 0.32, 0.08);
-            let bot = (nx.abs() * 1.05 + (ny - 0.05) * 0.85) - 0.46;
-            top.min(bot.max(-ny + 0.05))
+            let body = sdf_poly(
+                x,
+                y,
+                &[(-0.9, -0.86), (-0.32, -0.7), (0.0, -0.92), (0.32, -0.7), (0.9, -0.86), (0.84, 0.0), (0.5, 0.56), (0.0, 0.94), (-0.5, 0.56), (-0.84, 0.0)],
+            );
+            Parts {
+                body,
+                acc: sdf_poly(
+                    x,
+                    y,
+                    &[(-0.56, -0.58), (0.56, -0.58), (0.58, -0.02), (0.33, 0.38), (0.0, 0.66), (-0.33, 0.38), (-0.58, -0.02)],
+                ),
+                ink: NONE,
+                lite: sdf_star(x, y, 0.0, -0.02, 5.0, 0.32, 0.15),
+            }
         }
         "heart" => {
-            let c1 = ((nx + 0.22).powi(2) + (ny + 0.14).powi(2)).sqrt() - 0.26;
-            let c2 = ((nx - 0.22).powi(2) + (ny + 0.14).powi(2)).sqrt() - 0.26;
-            let tip = (nx.abs() * 0.95 + (ny - 0.02) * 0.85) - 0.45;
-            c1.min(c2).min(tip.max(-ny - 0.06))
-        }
-        "sword" => {
-            let blade = sdf_segment(nx, ny, -0.36, 0.36, 0.44, -0.44) - 0.08;
-            let guard = sdf_segment(nx, ny, -0.36, -0.02, 0.02, 0.36) - 0.06;
-            blade.min(guard)
-        }
-        "bolt" => {
-            let s1 = sdf_segment(nx, ny, 0.12, -0.50, -0.18, 0.04) - 0.09;
-            let s2 = sdf_segment(nx, ny, -0.18, 0.04, 0.18, 0.04) - 0.08;
-            let s3 = sdf_segment(nx, ny, 0.18, 0.04, -0.12, 0.50) - 0.09;
-            s1.min(s2).min(s3)
+            let body = circ(x, y, -0.4, -0.3, 0.5)
+                .min(circ(x, y, 0.4, -0.3, 0.5))
+                .min(sdf_poly(x, y, &[(-0.86, -0.1), (0.0, 0.93), (0.86, -0.1), (0.0, -0.3)]));
+            Parts { body, acc: NONE, ink: NONE, lite: NONE }
         }
         "trophy" => {
-            let cup = sdf_round_box(nx, ny + 0.14, 0.34, 0.28, 0.10);
-            let stem = sdf_round_box(nx, ny - 0.22, 0.08, 0.16, 0.02);
-            let base = sdf_round_box(nx, ny - 0.40, 0.26, 0.07, 0.03);
-            cup.min(stem).min(base)
-        }
-        "chest" | "shop" => {
-            let body = sdf_round_box(nx, ny - 0.06, 0.46, 0.32, 0.07);
-            let lid = sdf_round_box(nx, ny + 0.26, 0.48, 0.12, 0.06);
-            body.min(lid)
-        }
-        "bag" | "potion" => {
-            let neck = sdf_round_box(nx, ny + 0.32, 0.15, 0.16, 0.04);
-            let flask = ((nx / 1.0).powi(2) + ((ny - 0.12) / 0.95).powi(2)).sqrt() - 0.40;
-            neck.min(flask)
-        }
-        "lock" => {
-            let body = sdf_round_box(nx, ny - 0.14, 0.38, 0.28, 0.06);
-            let ring_r = ((nx).powi(2) + (ny + 0.22).powi(2)).sqrt();
-            let shackle = (ring_r - 0.24).abs() - 0.06;
-            body.min(shackle.max(ny + 0.10))
+            let cup = sdf_poly(x, y, &[(-0.6, -0.82), (0.6, -0.82), (0.52, -0.05), (0.26, 0.28), (-0.26, 0.28), (-0.52, -0.05)]);
+            let handles = (circ(x, y, -0.66, -0.4, 0.28).abs() - 0.08).min(circ(x, y, 0.66, -0.4, 0.28).abs() - 0.08);
+            let foot = rbox(x, y, 0.0, 0.42, 0.12, 0.16, 0.03).min(rbox(x, y, 0.0, 0.76, 0.5, 0.16, 0.06));
+            Parts {
+                body: cup.min(handles).min(foot),
+                acc: foot.min(handles),
+                ink: NONE,
+                lite: sdf_star(x, y, 0.0, -0.3, 5.0, 0.3, 0.14),
+            }
         }
         "pet" => {
-            let head = ((nx).powi(2) + (ny - 0.06).powi(2)).sqrt() - 0.36;
-            let ear_l = ((nx + 0.26).powi(2) + (ny + 0.34).powi(2)).sqrt() - 0.14;
-            let ear_r = ((nx - 0.26).powi(2) + (ny + 0.34).powi(2)).sqrt() - 0.14;
-            head.min(ear_l).min(ear_r)
+            let toes = circ(x, y, -0.64, -0.08, 0.2)
+                .min(circ(x, y, -0.26, -0.55, 0.22))
+                .min(circ(x, y, 0.26, -0.55, 0.22))
+                .min(circ(x, y, 0.64, -0.08, 0.2));
+            let pad = circ(x, y, 0.0, 0.42, 0.46).min(circ(x, y, -0.3, 0.3, 0.38)).min(circ(x, y, 0.3, 0.3, 0.38));
+            Parts { body: toes.min(pad), acc: circ(x, y, 0.0, 0.5, 0.26), ink: NONE, lite: NONE }
         }
-        "wing" | "fire" => {
-            let f1 = sdf_segment(nx, ny, 0.0, 0.46, -0.22, -0.18) - 0.16;
-            let f2 = sdf_segment(nx, ny, 0.0, 0.46, 0.16, -0.36) - 0.14;
-            f1.min(f2)
+        "bolt" => Parts {
+            body: sdf_poly(x, y, &[(-0.2, -0.92), (0.58, -0.92), (0.14, -0.14), (0.66, -0.14), (-0.42, 0.94), (-0.04, 0.1), (-0.62, 0.1)]),
+            acc: NONE,
+            ink: NONE,
+            lite: cap(x, y, (0.24, -0.78), (-0.4, 0.06), 0.035),
+        },
+        "lock" => {
+            let shackle = (circ(x, y, 0.0, -0.3, 0.42).abs() - 0.13).max(y - 0.2);
+            Parts {
+                body: rbox(x, y, 0.0, 0.3, 0.7, 0.58, 0.12).min(shackle),
+                acc: shackle,
+                ink: circ(x, y, 0.0, 0.22, 0.12).min(rbox(x, y, 0.0, 0.46, 0.05, 0.16, 0.0)),
+                lite: NONE,
+            }
+        }
+        "chest" => {
+            let lid = ((((x / 0.88).powi(2) + (y / 0.7).powi(2)).sqrt() - 1.0) * 0.7).max(y - 0.05);
+            let straps = rbox(x, y, -0.55, 0.05, 0.08, 0.7, 0.02).min(rbox(x, y, 0.55, 0.05, 0.08, 0.7, 0.02));
+            Parts {
+                body: rbox(x, y, 0.0, 0.3, 0.88, 0.5, 0.1).min(lid),
+                acc: straps.min(rbox(x, y, 0.0, 0.14, 0.13, 0.19, 0.04)),
+                ink: rbox(x, y, 0.0, 0.06, 0.88, 0.025, 0.0),
+                lite: NONE,
+            }
+        }
+        "bag" => {
+            let body = (((x / 0.86).powi(2) + ((y - 0.34) / 0.58).powi(2)).sqrt() - 1.0) * 0.55;
+            let neck = sdf_poly(x, y, &[(-0.3, -0.62), (0.3, -0.62), (0.52, 0.1), (-0.52, 0.1)]);
+            Parts {
+                body: body.min(neck).min(rbox(x, y, 0.0, -0.66, 0.4, 0.12, 0.06)),
+                acc: rbox(x, y, 0.0, -0.36, 0.36, 0.06, 0.03),
+                ink: NONE,
+                lite: circ(x, y, 0.0, 0.42, 0.28).abs() - 0.07,
+            }
+        }
+        "shop" => {
+            let scallops = circ(x, y, -0.6, -0.1, 0.2).min(circ(x, y, -0.2, -0.1, 0.2)).min(circ(x, y, 0.2, -0.1, 0.2)).min(circ(x, y, 0.6, -0.1, 0.2));
+            let roof = sdf_poly(x, y, &[(-0.9, -0.12), (-0.7, -0.8), (0.7, -0.8), (0.9, -0.12)]).min(scallops);
+            Parts {
+                body: roof.min(rbox(x, y, 0.0, 0.5, 0.72, 0.4, 0.05)),
+                acc: (-(x * 7.0).cos() * 0.1).max(roof).max(y - 0.0),
+                ink: rbox(x, y, 0.0, 0.62, 0.2, 0.28, 0.05),
+                lite: NONE,
+            }
+        }
+        "potion" => {
+            let flask = circ(x, y, 0.0, 0.3, 0.62);
+            let cork = rbox(x, y, 0.0, -0.8, 0.17, 0.1, 0.03);
+            Parts {
+                body: flask
+                    .min(rbox(x, y, 0.0, -0.4, 0.2, 0.32, 0.04))
+                    .min(rbox(x, y, 0.0, -0.68, 0.3, 0.09, 0.04))
+                    .min(cork),
+                acc: cork.min(circ(x, y, 0.0, 0.3, 0.5).max(0.06 - y)),
+                ink: NONE,
+                lite: circ(x, y, -0.15, 0.5, 0.08).min(circ(x, y, 0.2, 0.34, 0.06)),
+            }
+        }
+        "wing" => {
+            let arm = cap(x, y, (-0.72, 0.62), (0.15, -0.5), 0.22);
+            let f = |t: Pt, r: f32| cap(x, y, (-0.5, 0.45), t, r);
+            Parts {
+                body: arm.min(f((0.82, -0.7), 0.17)).min(f((0.88, -0.2), 0.17)).min(f((0.72, 0.28), 0.16)).min(f((0.42, 0.72), 0.15)),
+                acc: cap(x, y, (-0.6, 0.5), (0.05, -0.4), 0.08),
+                ink: cap(x, y, (-0.1, 0.1), (0.7, -0.02), 0.02).min(cap(x, y, (-0.2, 0.3), (0.5, 0.5), 0.02)),
+                lite: NONE,
+            }
+        }
+        "fire" => {
+            let outer = sdf_poly(x, y, &[(-0.5, 0.3), (-0.4, -0.3), (-0.1, -0.5), (0.0, -0.94), (0.2, -0.5), (0.52, -0.62), (0.58, 0.3)]).min(circ(x, y, 0.0, 0.34, 0.58));
+            Parts {
+                body: outer,
+                acc: circ(x, y, 0.0, 0.5, 0.34).min(sdf_poly(x, y, &[(-0.3, 0.5), (0.0, -0.28), (0.3, 0.5)])),
+                ink: NONE,
+                lite: circ(x, y, 0.0, 0.6, 0.16),
+            }
         }
         "skull" => {
-            let cranium = ((nx).powi(2) + (ny + 0.08).powi(2)).sqrt() - 0.38;
-            let jaw = sdf_round_box(nx, ny - 0.30, 0.22, 0.16, 0.05);
-            let eye_l = ((nx + 0.14).powi(2) + (ny + 0.04).powi(2)).sqrt() - 0.08;
-            let eye_r = ((nx - 0.14).powi(2) + (ny + 0.04).powi(2)).sqrt() - 0.08;
-            let base = cranium.min(jaw);
-            if eye_l < 0.0 || eye_r < 0.0 { 0.08 } else { base }
+            let eyes = circ(x, y, -0.27, -0.1, 0.2).min(circ(x, y, 0.27, -0.1, 0.2));
+            let nose = sdf_poly(x, y, &[(0.0, 0.12), (-0.09, 0.3), (0.09, 0.3)]);
+            let teeth = rbox(x, y, -0.13, 0.6, 0.02, 0.2, 0.0).min(rbox(x, y, 0.13, 0.6, 0.02, 0.2, 0.0)).min(rbox(x, y, 0.0, 0.5, 0.4, 0.02, 0.0));
+            Parts {
+                body: circ(x, y, 0.0, -0.15, 0.7).min(rbox(x, y, 0.0, 0.5, 0.4, 0.32, 0.08)),
+                acc: NONE,
+                ink: eyes.min(nose).min(teeth),
+                lite: NONE,
+            }
         }
         "gear" => {
-            let r = (nx * nx + ny * ny).sqrt();
-            let a = ny.atan2(nx);
-            let teeth = 0.40 + 0.08 * (8.0 * a).cos();
-            let hole = r - 0.15;
-            if hole < 0.0 { 0.08 } else { r - teeth }
+            let r = (x * x + y * y).sqrt();
+            let a = y.atan2(x);
+            let rr = 0.78 + 0.12 * (2.5 * (8.0 * a).cos()).clamp(-1.0, 1.0);
+            Parts {
+                body: (r - rr) * 0.9,
+                acc: circ(x, y, 0.0, 0.0, 0.42).max(-circ(x, y, 0.0, 0.0, 0.24)),
+                ink: circ(x, y, 0.0, 0.0, 0.22),
+                lite: NONE,
+            }
         }
-        _ => (nx * nx + ny * ny).sqrt() - 0.42, // star/orb fallback
+        "scroll" => {
+            let rolls = cap(x, y, (-0.7, -0.68), (0.7, -0.68), 0.2).min(cap(x, y, (-0.7, 0.68), (0.7, 0.68), 0.2));
+            Parts {
+                body: rbox(x, y, 0.0, 0.0, 0.64, 0.7, 0.04).min(rolls),
+                acc: rolls,
+                ink: rbox(x, y, 0.0, -0.3, 0.4, 0.03, 0.0).min(rbox(x, y, 0.0, -0.05, 0.4, 0.03, 0.0)).min(rbox(x, y, -0.1, 0.2, 0.3, 0.03, 0.0)),
+                lite: circ(x, y, 0.34, 0.38, 0.12),
+            }
+        }
+        "key" => {
+            let head = circ(x, y, -0.45, -0.45, 0.42).max(-circ(x, y, -0.45, -0.45, 0.2));
+            let shaft = cap(x, y, (-0.2, -0.2), (0.7, 0.7), 0.12);
+            let teeth = cap(x, y, (0.42, 0.42), (0.72, 0.12), 0.09).min(cap(x, y, (0.62, 0.62), (0.9, 0.34), 0.09));
+            Parts { body: head.min(shaft).min(teeth), acc: NONE, ink: NONE, lite: NONE }
+        }
+        "clover" => {
+            let leaves = circ(x, y, -0.38, -0.38, 0.4).min(circ(x, y, 0.38, -0.38, 0.4)).min(circ(x, y, -0.38, 0.28, 0.4)).min(circ(x, y, 0.38, 0.28, 0.4));
+            Parts {
+                body: leaves.min(cap(x, y, (0.0, 0.1), (0.3, 0.9), 0.09)),
+                acc: NONE,
+                ink: cap(x, y, (-0.6, -0.6), (0.5, 0.45), 0.025).min(cap(x, y, (0.6, -0.6), (-0.5, 0.45), 0.025)),
+                lite: NONE,
+            }
+        }
+        "moon" => only(circ(x, y, 0.0, 0.0, 0.9).max(-circ(x, y, 0.38, -0.18, 0.7))),
+        "sword" => {
+            // Diagonal sword: t runs pommel -> tip, s is across the blade.
+            let t = (x - y) * 0.7071 + 0.23;
+            let s = (x + y) * 0.7071;
+            let blade = sdf_poly(t, s, &[(0.1, -0.17), (0.95, -0.17), (1.25, 0.0), (0.95, 0.17), (0.1, 0.17)]);
+            let hilt = rbox(t, s, 0.0, 0.0, 0.07, 0.42, 0.04).min(rbox(t, s, -0.3, 0.0, 0.2, 0.09, 0.03)).min(circ(t, s, -0.62, 0.0, 0.17));
+            Parts {
+                body: blade.min(hilt),
+                acc: hilt,
+                ink: rbox(t, s, 0.6, 0.0, 0.4, 0.025, 0.0),
+                lite: rbox(t, s, 0.6, -0.1, 0.4, 0.035, 0.0),
+            }
+        }
+        _ => only(circ(x, y, 0.0, 0.0, 0.8)),
     }
 }
 
+fn glyph_sdf(glyph: &str, nx: f32, ny: f32) -> f32 {
+    glyph_parts(glyph, nx, ny).body
+}
+
+type Rgb = [f32; 3];
+
+fn mix3(a: Rgb, b: Rgb, t: f32) -> Rgb {
+    let t = t.clamp(0.0, 1.0);
+    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+}
+
+fn cover(d: f32) -> f32 {
+    (0.5 - d).clamp(0.0, 1.0)
+}
+
+fn f3(c: [u8; 3]) -> Rgb {
+    [c[0] as f32, c[1] as f32, c[2] as f32]
+}
+
+fn px4(c: Rgb, a: f32) -> [u8; 4] {
+    [c[0].round().clamp(0.0, 255.0) as u8, c[1].round().clamp(0.0, 255.0) as u8, c[2].round().clamp(0.0, 255.0) as u8, (a * 255.0).round().clamp(0.0, 255.0) as u8]
+}
+
+/// Procedural Roblox-simulator style icon: per-kind silhouette, thick ink outline, coloured inner
+/// outline, 3-tone cel shading, rim light, specular glint, drop shadow and sparkles.
 pub fn render_glossy_icon_rgba(glyph: &str, palette: &str, size: u32) -> (u32, u32, Vec<[u8; 4]>) {
+    const WHITE: Rgb = [255.0, 255.0, 255.0];
     let sz = size.clamp(64, 512);
-    let (top_c, bot_c, outline_c, glyph_c) = palette_colors(palette);
+    let glyph = if GLOSSY_GLYPHS.contains(&glyph) { glyph } else { "star" };
+    let (base, accent, ink) = palette_colors(resolve_palette(glyph, palette));
+    let (base, accent, ink) = (f3(base), f3(accent), f3(ink));
     let half = sz as f32 / 2.0;
-    let box_half = half * 0.82;
-    let corner_r = half * 0.28;
-    let outline_w = (sz as f32 * 0.045).max(3.0);
-    let aa = 1.3f32;
+    let s = half * 0.93;
+    let ow = s * 0.06; // thick ink outline
+    let iw = s * 0.035; // coloured inner outline
+    let rim_c = mix3(base, ink, 0.4);
     let mut pixels = vec![[0u8, 0, 0, 0]; (sz as usize) * (sz as usize)];
 
     for y in 0..sz {
         for x in 0..sz {
-            let px = x as f32 + 0.5 - half;
-            let py = y as f32 + 0.5 - half;
-            let d = sdf_round_box(px, py, box_half, box_half, corner_r);
-
+            let nx = (x as f32 + 0.5 - half) / s;
+            let ny = (y as f32 + 0.5 - half) / s;
             let mut col = [0u8, 0, 0, 0];
-            // Outer cartoon border
-            if d < outline_w + aa {
-                let outer_alpha = ((outline_w + aa - d) / (2.0 * aa)).clamp(0.0, 1.0);
-                let border_px = [
-                    outline_c[0],
-                    outline_c[1],
-                    outline_c[2],
-                    (outer_alpha * 255.0).round() as u8,
-                ];
-                col = blend_rgba(col, border_px);
+
+            let sh = glyph_sdf(glyph, nx, ny - 0.08) * s;
+            if sh < 6.0 {
+                col = px4(ink, (0.5 - sh / 8.0).clamp(0.0, 1.0) * 0.4);
             }
-            // Inner badge fill + top gloss
-            if d < aa {
-                let fill_alpha = ((aa - d) / (2.0 * aa)).clamp(0.0, 1.0);
-                let t = ((y as f32) / (sz as f32)).clamp(0.0, 1.0);
-                let mut r = lerp_u8(top_c[0], bot_c[0], t);
-                let mut g = lerp_u8(top_c[1], bot_c[1], t);
-                let mut b = lerp_u8(top_c[2], bot_c[2], t);
 
-                // Subtle inner bright rim
-                if d > -outline_w * 0.65 {
-                    r = lerp_u8(r, 255, 0.25);
-                    g = lerp_u8(g, 255, 0.25);
-                    b = lerp_u8(b, 255, 0.25);
+            let parts = glyph_parts(glyph, nx, ny);
+            let d = parts.body * s;
+            if d < 1.0 {
+                let t = -d;
+                let m_in = (t - ow + 0.5).clamp(0.0, 1.0); // past the ink outline
+                let m_core = (t - ow - iw + 0.5).clamp(0.0, 1.0); // past the inner outline
+                let edge = |dx: f32, dy: f32| glyph_sdf(glyph, nx + dx, ny + dy) > 0.0;
+                // 3-tone cel shading: shadow away from the light, highlight towards it.
+                let tone = if edge(0.1, 0.15) {
+                    -1.0
+                } else if edge(-0.07, -0.1) {
+                    1.0
+                } else {
+                    0.0
+                };
+                let shade = |c: Rgb| match tone as i32 {
+                    -1 => mix3(c, ink, 0.32),
+                    1 => mix3(c, WHITE, 0.3),
+                    _ => c,
+                };
+                let mut c = mix3(ink, rim_c, m_in);
+                let mut fill = shade(base);
+                if m_core > 0.0 && edge(-0.024, -0.032) {
+                    fill = mix3(fill, WHITE, 0.55); // rim light
                 }
+                c = mix3(c, fill, m_core);
 
-                // Upper-half glossy specular pill
-                let gloss_curve = -0.06 * half + 0.14 * half * (px / box_half).powi(2);
-                if py < gloss_curve {
-                    let g_strength = (0.34 - (py + box_half) / (box_half * 2.0) * 0.18).clamp(0.12, 0.38);
-                    r = lerp_u8(r, 255, g_strength);
-                    g = lerp_u8(g, 255, g_strength);
-                    b = lerp_u8(b, 255, g_strength);
-                }
+                let lw = s * 0.022;
+                let ao = cover(parts.acc * s - lw);
+                c = mix3(c, ink, ao * m_in);
+                c = mix3(c, shade(accent), cover(parts.acc * s) * m_in);
+                c = mix3(c, mix3(base, WHITE, 0.85), cover(parts.lite * s) * m_in);
+                c = mix3(c, ink, cover(parts.ink * s) * m_in);
 
-                col = blend_rgba(
-                    col,
-                    [r, g, b, (fill_alpha * 255.0).round() as u8],
-                );
+                // Specular glint: tilted ellipse plus a dot, upper-left.
+                let (gx, gy) = (nx + 0.36, ny + 0.42);
+                let (u, v) = ((gx + gy * 0.5) / 0.2, (gy - gx * 0.5) / 0.075);
+                let g1 = (1.0 - (u * u + v * v).sqrt()).clamp(0.0, 1.0).min(0.35) / 0.35;
+                let g2 = (1.0 - (((nx + 0.5).powi(2) + (ny + 0.2).powi(2)).sqrt() / 0.05)).clamp(0.0, 1.0).min(0.5) / 0.5;
+                c = mix3(c, WHITE, g1.max(g2) * 0.85 * m_core);
 
-                // Glyph + drop shadow
-                let nx = px / (half * 0.68);
-                let ny = py / (half * 0.68);
-                let g_shadow = glyph_sdf(glyph, nx, ny - 0.07);
-                if g_shadow < 0.04 {
-                    let sa = ((0.04 - g_shadow) / 0.06).clamp(0.0, 1.0) * 0.42;
-                    col = blend_rgba(
-                        col,
-                        [outline_c[0], outline_c[1], outline_c[2], (sa * 255.0).round() as u8],
-                    );
-                }
-                let g_d = glyph_sdf(glyph, nx, ny);
-                if g_d < 0.04 {
-                    let ga = ((0.04 - g_d) / 0.05).clamp(0.0, 1.0);
-                    col = blend_rgba(
-                        col,
-                        [glyph_c[0], glyph_c[1], glyph_c[2], (ga * 255.0).round() as u8],
-                    );
+                col = blend_rgba(col, px4(c, cover(d)));
+            }
+
+            // Sparkles: concave four-point stars.
+            for &(cx, cy, r) in &[(0.66f32, -0.64f32, 0.2f32), (-0.68, 0.6, 0.11)] {
+                let q = (nx - cx).abs().sqrt() + (ny - cy).abs().sqrt();
+                let a = ((r.sqrt() - q) * 4.0).clamp(0.0, 1.0);
+                if a > 0.0 {
+                    col = blend_rgba(col, px4(WHITE, a));
                 }
             }
             pixels[(y as usize) * (sz as usize) + (x as usize)] = col;
         }
     }
     (sz, sz, pixels)
+}
+
+/// Glyph for a UI sheet item name such as `icon_swords`, if a matching icon kind exists.
+pub fn glossy_glyph_for_name(name: &str) -> Option<&'static str> {
+    const ALIASES: &[(&str, &str)] = &[
+        ("swords", "sword"), ("battle", "sword"), ("settings", "gear"), ("rewards", "chest"),
+        ("spark", "bolt"), ("backpack", "bag"), ("summon", "gem"), ("deck", "star"),
+        ("codex", "scroll"), ("quest", "scroll"), ("portal", "moon"),
+    ];
+    let key = name.strip_prefix("icon_")?;
+    ALIASES
+        .iter()
+        .find(|a| a.0 == key)
+        .map(|a| a.1)
+        .or_else(|| GLOSSY_GLYPHS.iter().copied().find(|g| *g == key))
 }
 
 pub fn generate_glossy_icon(
@@ -1084,12 +1355,7 @@ pub fn generate_glossy_icon(
     } else {
         "star".to_string()
     };
-    let clean_pal = palette.trim().to_ascii_lowercase();
-    let p = if GLOSSY_PALETTES.contains(&clean_pal.as_str()) {
-        clean_pal
-    } else {
-        "gold".to_string()
-    };
+    let p = resolve_palette(&g, palette).to_string();
     let default_stem = format!("{g}_{p}");
     let stem = sanitize_file_stem(icon_name.unwrap_or(&default_stem), &default_stem);
     let rel = format!("art/ui/icons/icon_{stem}.png");
@@ -2064,6 +2330,80 @@ mod tests {
         assert_eq!((w, h), (256, 256));
         assert!(rgba.iter().any(|p| p[3] > 200));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn icon_hash(px: &[[u8; 4]], sz: usize, alpha_only: bool) -> Vec<bool> {
+        let cell = sz / 16;
+        let mut v = Vec::with_capacity(256);
+        for cy in 0..16 {
+            for cx in 0..16 {
+                let mut sum = 0.0f32;
+                for y in 0..cell {
+                    for x in 0..cell {
+                        let p = px[(cy * cell + y) * sz + cx * cell + x];
+                        let a = p[3] as f32 / 255.0;
+                        sum += if alpha_only { a } else { a * (0.3 * p[0] as f32 + 0.59 * p[1] as f32 + 0.11 * p[2] as f32) };
+                    }
+                }
+                v.push(sum / (cell * cell) as f32);
+            }
+        }
+        let mean = v.iter().sum::<f32>() / 256.0;
+        v.into_iter().map(|x| x > mean).collect()
+    }
+
+    fn hamming(a: &[bool], b: &[bool]) -> usize {
+        a.iter().zip(b).filter(|(x, y)| x != y).count()
+    }
+
+    #[test]
+    fn glossy_default_icons_are_distinct_full_and_valid() {
+        let mut full = Vec::new();
+        let mut sil = Vec::new();
+        for g in GLOSSY_GLYPHS {
+            let (w, h, px) = render_glossy_icon_rgba(g, "auto", 256);
+            let bytes = encode_rgba(w, h, &px);
+            assert!(is_png_bytes(&bytes), "{g} png");
+            let (mut x0, mut x1, mut y0, mut y1) = (w, 0, h, 0);
+            for (i, p) in px.iter().enumerate() {
+                if p[3] > 128 {
+                    let (x, y) = (i as u32 % w, i as u32 / w);
+                    x0 = x0.min(x);
+                    x1 = x1.max(x);
+                    y0 = y0.min(y);
+                    y1 = y1.max(y);
+                }
+            }
+            let ratio = ((x1 - x0 + 1).max(y1 - y0 + 1)) as f32 / w as f32;
+            assert!((0.55..=0.95).contains(&ratio), "{g} fill ratio {ratio}");
+            full.push((g, icon_hash(&px, 256, false)));
+            sil.push((g, icon_hash(&px, 256, true)));
+        }
+        for i in 0..full.len() {
+            for j in (i + 1)..full.len() {
+                let dh = hamming(&full[i].1, &full[j].1);
+                let ds = hamming(&sil[i].1, &sil[j].1);
+                assert!(dh >= 12, "{} vs {} hash distance {dh}", full[i].0, full[j].0);
+                assert!(ds >= 16, "{} vs {} silhouette distance {ds}", sil[i].0, sil[j].0);
+            }
+        }
+    }
+
+    #[test]
+    fn glossy_unknown_inputs_fall_back_and_palettes_apply() {
+        let a = render_glossy_icon_rgba("nonsense", "nonsense", 128);
+        let b = render_glossy_icon_rgba("star", "auto", 128);
+        assert_eq!(a.2, b.2);
+        let ruby = render_glossy_icon_rgba("coin", "ruby", 128);
+        let gold = render_glossy_icon_rgba("coin", "gold", 128);
+        assert_ne!(ruby.2, gold.2);
+        assert_eq!(glossy_glyph_for_name("icon_swords"), Some("sword"));
+        assert_eq!(glossy_glyph_for_name("icon_nothing"), None);
+        let t = std::time::Instant::now();
+        let _ = render_glossy_icon_rgba("gear", "auto", 256);
+        if !cfg!(debug_assertions) {
+            assert!(t.elapsed().as_millis() < 30);
+        }
     }
 
     #[test]
