@@ -990,12 +990,14 @@ pub fn build_single_icon_prompt(
     let skin = find_skin(skin_id)?;
     let key = icon_name.trim().to_ascii_lowercase();
     let stem = key.strip_prefix("icon_").unwrap_or(&key);
-    let desc = sheet_recipes()
-        .into_iter()
-        .flat_map(|r| r.items.into_iter())
-        .find(|it| it.name == key || it.name.strip_prefix("icon_") == Some(stem))
+    // Exact sheet item names keep their sheet description; bare words ("coin") get the object one.
+    let items: Vec<_> = sheet_recipes().into_iter().flat_map(|r| r.items).collect();
+    let desc = items
+        .iter()
+        .find(|it| it.name == key)
         .map(|it| it.prompt_desc.to_string())
         .or_else(|| icon_kind_desc(stem).map(String::from))
+        .or_else(|| items.iter().find(|it| it.name.strip_prefix("icon_") == Some(stem)).map(|it| it.prompt_desc.to_string()))
         .unwrap_or_else(|| format!("a bold, instantly recognizable {} object drawn with its most iconic features", stem.replace('_', " ")));
     let theme_label = variant_theme
         .map(str::trim)
@@ -1003,17 +1005,17 @@ pub fn build_single_icon_prompt(
         .unwrap_or(skin.name);
     let bg = if desc.contains("green") || desc.contains("emerald") || desc.contains("clover") { "#FF00FF magenta" } else { "#00FF00 green" };
     let raw = format!(
-        "Single centered 512x512 3D anime RPG game UI icon of {desc} in '{theme_label}' aesthetic ({mood}), subject fills about 80% of the frame, unique silhouette specific to this icon kind (gem, potion, shield, egg, sword...) with no shared plate, badge or rounded-square backing shape, thick dark outline, 3-tone shading with a specular glint, sculpted glossy PBR glass and brushed metal shaders, studio key plus cyan/gold rim lighting, soft inner radiance, drawn on a perfectly flat uniform pure {bg} background with no gradient, no shadow on the background and no floor (the background is removed afterwards, so never use that colour inside the icon), strictly zero text, no letters, no numbers, no watermarks, {SAFE_ART_RULE}",
+        "Single centered 512x512 3D anime RPG game UI icon of {desc} in '{theme_label}' aesthetic ({mood}; the aesthetic name sets colour and mood only, never add objects from it), subject fills about 80% of the frame, unique silhouette specific to this icon kind (gem, potion, shield, egg, sword...) with no shared plate, badge or rounded-square backing shape, thick dark outline, 3-tone shading with a specular glint, sculpted glossy PBR glass and brushed metal shaders, studio key plus cyan/gold rim lighting, soft inner radiance, drawn on a perfectly flat uniform pure {bg} background with no gradient, no shadow on the background and no floor (the background is removed afterwards, so never use that colour inside the icon), strictly zero text, no letters, no numbers, no watermarks, {SAFE_ART_RULE}",
         mood = skin.mood,
     );
     Ok(raw.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
 /// Every generation prompt carries this: Roblox suspends accounts over such imagery.
-pub const SAFE_ART_RULE: &str = "family-friendly: no blood, gore, wounds, drugs, alcohol, smoking or other substances, and no weapons shown in use against people";
+pub const SAFE_ART_RULE: &str = "family-friendly: no blood, gore, wounds, drugs, alcohol, smoking or other substances, and no weapons shown harming anyone";
 
 /// Instruction appended when reference images are attached: transfer style only, never subjects.
-pub const REF_STYLE_INSTRUCTION: &str = "Study the attached reference images ONLY for icon art style: outline weight, shading steps, colour saturation, glint placement and polish. Copy no objects, characters, logos or layout from them; draw only the icon requested above.";
+pub const REF_STYLE_INSTRUCTION: &str = "Study the attached reference images ONLY for icon art style: outline weight, shading steps, colour saturation, glint placement and polish. Copy no objects, subjects, logos or layout from them; draw only the icon requested above.";
 
 /// Detailed object descriptions for common simulator/anime-game icon kinds (object, colours, shading).
 fn icon_kind_desc(stem: &str) -> Option<&'static str> {
@@ -2840,5 +2842,28 @@ mod tests {
         ] {
             assert!(cutin.contains(marker), "CinematicCutInKit missing {marker}");
         }
+    }
+}
+
+#[cfg(test)]
+mod ref_prompt_gate {
+    /// The ChatGPT driver treats these words as character art and refuses the prompt
+    /// unless it names a camera angle, which failed every reference-guided icon.
+    #[test]
+    fn reference_instruction_does_not_read_as_character_art() {
+        for text in [super::REF_STYLE_INSTRUCTION, super::SAFE_ART_RULE] {
+            let low = text.to_lowercase();
+            assert!(!low.contains("character") && !low.contains("people"), "{text}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod bare_icon_names {
+    /// "coin" once borrowed the sheet's "octagonal emblem" wording and came out as a framed badge.
+    #[test]
+    fn bare_name_gets_the_object_description() {
+        let p = super::build_single_icon_prompt("obsidian", "coin", None).unwrap();
+        assert!(p.contains("thick gold coin") && !p.contains("octagonal"));
     }
 }

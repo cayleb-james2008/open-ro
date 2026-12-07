@@ -73,11 +73,11 @@ fn pillar1_procedural_fallback_is_rejected_422_and_prompts_are_clean() {
     .expect_err("provider=procedural without allow_dev_placeholder must fail 422");
     assert_eq!(err2.status, 422, "{err2:?}");
 
-    // Single icon prompt contains zero thick comic ink outlines or chroma-magenta backdrops.
+    // Single icon prompt asks for a flat key background and no comic ink colour.
     let single = build_single_icon_prompt("obsidian", "swords", None).unwrap();
     assert!(!single.contains("#05070B"), "{single}");
     assert!(single.contains("512x512"), "{single}");
-    assert!(single.contains("zero magenta"), "{single}");
+    assert!(single.contains("flat uniform pure"), "{single}"); // keyed out afterwards (#124)
 
     let _ = std::fs::remove_dir_all(&dir);
 }
