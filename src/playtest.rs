@@ -4453,6 +4453,32 @@ pub fn project_publish_guard(r: &ProjectRef) -> Result<Value, Reply> {
             }
         }
     }
+    let mut name_issues = Vec::new();
+    for (file, src) in &scripts {
+        for (line, name, title) in crate::content_safety::scan_script_strings(src) {
+            name_issues.push(json!({
+                "id": format!("guard:names:{file}:{line}:{name}"),
+                "category": "names",
+                "severity": "error",
+                "title": format!("Real name \"{name}\" in in-game text"),
+                "detail": format!("Players can read \"{name}\" here. Public text uses titles, never real anime character or place names."),
+                "file": file,
+                "line": line,
+                "autofixable": false,
+                "fix_hint": format!("Use a title such as \"{title}\"."),
+            }));
+        }
+    }
+    if !name_issues.is_empty() {
+        if let Some(issues) = report["issues"].as_array_mut() {
+            issues.extend(name_issues);
+            let blockers = issues.iter().filter(|i| i["severity"] == "error").count();
+            let warnings = issues.iter().filter(|i| i["severity"] == "warning").count();
+            report["blocker_count"] = json!(blockers);
+            report["warning_count"] = json!(warnings);
+            report["ready_to_publish"] = json!(false);
+        }
+    }
     Ok(report)
 }
 

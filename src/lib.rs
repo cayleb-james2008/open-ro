@@ -66,6 +66,7 @@ pub mod studio_plugin;
 pub mod studio_stream;
 pub mod studio_sync;
 pub mod content_safety;
+pub mod content_safety_ai;
 pub mod icon_quality;
 pub mod style_lock;
 pub mod quality_gate;
