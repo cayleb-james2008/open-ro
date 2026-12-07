@@ -1251,23 +1251,9 @@ fn collect_explicit_ui_refs(body: &Value) -> Vec<String> {
     out
 }
 
-/// Up to 4 reference images the agent saved for this game: its own style anchors in
-/// `.openro/visual_refs/style/` first, then icon/UI references in `.openro/visual_refs/ui/`.
+/// Up to 4 reference images the agent saved for this game (the style lock).
 fn project_ui_references(root: &Path) -> Vec<String> {
-    let mut out = Vec::new();
-    for dir in [".openro/visual_refs/style", ".openro/visual_refs/ui"] {
-        let mut names: Vec<String> = std::fs::read_dir(root.join(dir))
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter_map(|e| e.file_name().into_string().ok())
-            .filter(|n| matches!(n.rsplit('.').next().map(str::to_ascii_lowercase).as_deref(), Some("png" | "jpg" | "jpeg" | "webp")))
-            .collect();
-        names.sort();
-        out.extend(names.into_iter().map(|n| format!("{dir}/{n}")));
-    }
-    out.truncate(4);
-    out
+    crate::style_lock::refs(root)
 }
 
 /// Generate (or slice an existing) UI Kit asset sheet + build the matching mixable ScreenDoc.
@@ -1477,6 +1463,7 @@ pub fn generate_ui_kit(
         if !reference_images.is_empty() {
             gen_body["reference_images"] = json!(reference_images);
         }
+        crate::style_lock::attach(root, &mut gen_body).map_err(|msg| Oc { status: 400, msg })?;
 
         let data_dir = body
             .get("data_dir")
@@ -2070,6 +2057,7 @@ fn run_per_icon_ui_generation(
         if !reference_images.is_empty() {
             gen_body["reference_images"] = json!(reference_images);
         }
+        crate::style_lock::attach(root, &mut gen_body)?;
         let gen_res = if let Some(res) = maybe_invoke_override(&actx, "image_gen", explicit_adapter, &gen_body) {
             res?
         } else {

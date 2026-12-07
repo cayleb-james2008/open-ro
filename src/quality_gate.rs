@@ -101,6 +101,11 @@ pub fn check_finish(project_dir: &Path, run_id: &str, allow_unpassed: bool) -> R
             }
         }
     }
+    // Machine gate: every generated UI asset must have been made with the game's style reference.
+    let drift = crate::style_lock::audit(project_dir);
+    if !drift.is_empty() {
+        missing.push(format!("style: {}; regenerate those with the style reference attached", drift.iter().take(3).cloned().collect::<Vec<_>>().join("; ")));
+    }
     if missing.is_empty() { Ok(unpassed) } else {
         Err(format!("cannot finish: quality bar not met. {} After {ROUND_CAP} scored rounds you may finish with allow_unpassed_quality=true and an honest summary.", missing.join(" | ")))
     }

@@ -10,7 +10,7 @@ Principles distilled from top Roblox simulator/anime UI (chunky, glossy, high-co
 ## Critic instructions (follow exactly)
 
 1. Look at the screenshot at full size AND downscaled to phone size (844x390 equivalent; icons at 32-64px). Design mobile-first (least space); also check the top bar (Roblox reports 36px, devforum comment says 58px: verify) and device safe area.
-2. Compare against 2-3 reference images from `.openro/visual_refs/ui/` (or named category exemplars: pet-collecting sims, anime tower defence, fruit/RPG hubs). State which reference you compared to and the specific gap.
+2. Check every capture is from the current build, not before the last restyle. Compare against 2-3 reference images from `.openro/visual_refs/ui/` (or named category exemplars: pet-collecting sims, anime tower defence, fruit/RPG hubs). State which reference you compared to and the specific gap.
 3. Score each criterion 0-10 using the anchors below; do not give half marks for "good intent". Be harsh: a first build is normally 3-5.
 4. Cite EXACT defects: element name or location, measured/estimated value, what to change (e.g. "bottom-left currency icon 22px, text 11px, gold on cream contrast ~2:1 -> enlarge icon to 40px, text 18px bold with 3px dark outline"). Vague notes ("looks flat") are invalid.
 5. Output JSON: `{scores:{criterion:n}, weighted:n, hard_fails:[...], defects:[{where, issue, fix, severity}], verdict: accept|rework|reject}`.
@@ -18,7 +18,7 @@ Principles distilled from top Roblox simulator/anime UI (chunky, glossy, high-co
 
 ## Hard fails (verdict cannot be accept)
 
-Placeholder/procedural fallback icons; text-only buttons where icons are expected; clipped or overlapping elements; text under 12px at phone size; contrast < 4.5:1 on key text (WCAG AA, own check, not stated by Roblox); interactive target < 48px at phone size; two different icons that look the same; an icon set with inconsistent light or outline; empty opaque boxes.
+Placeholder/procedural fallback icons; text-only buttons where icons are expected; clipped or overlapping elements; text under 12px at phone size; contrast < 4.5:1 on key text (WCAG AA, own check, not stated by Roblox); interactive target < 48px at phone size; two different icons that look the same; an icon set with inconsistent light or outline; empty opaque boxes; a generated UI asset (icon, game pass, shop tile, button, badge) made without the game's style references (see ui-style-lock); the same icon reused on several different items or price buttons; a screen that is mostly empty because it has no empty state.
 
 ## Criteria and weights
 
