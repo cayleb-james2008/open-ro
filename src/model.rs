@@ -676,7 +676,7 @@ fn explain_agy_error(raw: &str) -> String {
             ),
         };
     }
-    if lower.contains("unauthenticated") || lower.contains("not logged in") || lower.contains("log in") || lower.contains("sign in") {
+    if lower.contains("unauthenticated") || lower.contains("authentication failed") || lower.contains("not logged in") || lower.contains("log in") || lower.contains("sign in") {
         return format!("Antigravity is not signed in, so nothing was built. Run `agy` once in a terminal and sign in. (Details: {raw})");
     }
     format!("The model did not answer, so nothing was built. Wait a minute and send it again. (Details: {raw})")
