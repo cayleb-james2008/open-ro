@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- **Plain steps for the Windows and Mac warnings** in the README and on the download page (Open-Ro is not signed, so the first run shows one).
+- **Keep running in the background:** a Settings switch makes Open-Ro start by itself when you sign in and restart if it stops, so the Discord helper keeps working without a window. It no longer needs a typed command.
 - **Setup scrolls on small or zoomed screens:** the first-run card was cut off at 200% zoom, hiding its Next button; it now scrolls.
 - **Setup asks which AI company, not a web address:** the first-run "Another AI" step has OpenRouter, Claude, ChatGPT (OpenAI) and Gemini buttons that fill in the address and model, plus a link to the page where you get your key; the address and model boxes only show for anything else.
 - **AI usage and a daily limit:** Settings shows today's AI calls and estimated tokens, and you can set a daily limit; once it is reached the agents stop with a plain message instead of carrying on spending (`src/usage.rs`).

@@ -4164,6 +4164,28 @@ fn handle(
             }
             respond_json(&mut stream, "200 OK", &json!({ "text": text, "data_dir": shared.data_dir.as_ref().map(|d| d.display().to_string()) }));
         }
+        ("GET", "/api/background") => respond_json(&mut stream, "200 OK", &json!({ "on": crate::supervise::service_installed() })),
+        ("POST", "/api/background") => {
+            if !host_allowed(&req.host, &[]) {
+                respond_err(&mut stream, "403 Forbidden", "this is only allowed from this machine (loopback)");
+                break 'req_done;
+            }
+            let on = serde_json::from_slice::<Value>(&req.body).ok().and_then(|b| b.get("on").and_then(|v| v.as_bool())).unwrap_or(false);
+            let Some(dir) = shared.data_dir.clone() else {
+                respond_err(&mut stream, "409 Conflict", "this copy keeps nothing on disk, so it cannot start by itself");
+                break 'req_done;
+            };
+            let args = vec![if on { "install" } else { "uninstall" }.to_string(), "--later".to_string()];
+            match crate::supervise::service_cli(&args, shared.bound_port.load(Ordering::SeqCst), &dir) {
+                Ok(message) => respond_json(&mut stream, "200 OK", &json!({ "on": crate::supervise::service_installed(), "message": message })),
+                Err(e) => {
+                    if on {
+                        let _ = crate::supervise::service_cli(&["uninstall".into(), "--later".into()], shared.bound_port.load(Ordering::SeqCst), &dir);
+                    }
+                    respond_err(&mut stream, "500 Internal Server Error", &format!("Your computer would not let Open-Ro start by itself ({e}), so nothing was changed."));
+                }
+            }
+        }
         ("GET", "/api/usage") => respond_json(&mut stream, "200 OK", &crate::usage::snapshot()),
         ("POST", "/api/usage") => {
             if !host_allowed(&req.host, &[]) {

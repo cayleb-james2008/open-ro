@@ -137,6 +137,18 @@ pub fn healthy(port: u16) -> bool {
     buf.contains("\"name\":\"openro-rs\"")
 }
 
+/// Is Open-Ro set to start by itself when you sign in?
+pub fn service_installed() -> bool {
+    let home = std::env::var("HOME").unwrap_or_default();
+    if cfg!(target_os = "macos") {
+        PathBuf::from(&home).join("Library/LaunchAgents/app.openro.plist").exists()
+    } else if cfg!(windows) {
+        run("schtasks", &["/Query", "/TN", "Open-Ro"]).is_ok()
+    } else {
+        PathBuf::from(&home).join(".config/systemd/user/openro.service").exists()
+    }
+}
+
 /// `openro-rs service install|uninstall|status [--port P] [--data-dir D]`
 pub fn service_cli(args: &[String], port: u16, data_dir: &Path) -> Result<String, String> {
     let exe = std::env::current_exe().map_err(|e| format!("cannot find this program: {e}"))?;
@@ -154,13 +166,17 @@ pub fn service_cli(args: &[String], port: u16, data_dir: &Path) -> Result<String
         return Err("usage: openro-rs service install|uninstall|status [--port P] [--data-dir D]".into());
     }
     let install = sub == "install";
+    // `--later`: set it up for the next sign-in without starting a second copy now (the one in use keeps the data folder).
+    let later = args.iter().any(|a| a == "--later");
     if cfg!(target_os = "macos") {
         let plist = PathBuf::from(&home).join("Library/LaunchAgents/app.openro.plist");
         let p = plist.to_string_lossy().into_owned();
         if install {
             std::fs::create_dir_all(plist.parent().unwrap()).map_err(|e| e.to_string())?;
             std::fs::write(&plist, launchd_plist(&exe, port, &data_dir)).map_err(|e| e.to_string())?;
-            run("launchctl", &["load", "-w", &p])?;
+            if !later {
+                run("launchctl", &["load", "-w", &p])?;
+            }
         } else {
             let _ = run("launchctl", &["unload", &p]);
             let _ = std::fs::remove_file(&plist);
@@ -170,7 +186,9 @@ pub fn service_cli(args: &[String], port: u16, data_dir: &Path) -> Result<String
             let xml = std::env::temp_dir().join("openro-task.xml");
             std::fs::write(&xml, windows_task_xml(&exe, port, &data_dir)).map_err(|e| e.to_string())?;
             run("schtasks", &["/Create", "/F", "/TN", "Open-Ro", "/XML", &xml.to_string_lossy()])?;
-            run("schtasks", &["/Run", "/TN", "Open-Ro"])?;
+            if !later {
+                run("schtasks", &["/Run", "/TN", "Open-Ro"])?;
+            }
         } else {
             run("schtasks", &["/Delete", "/F", "/TN", "Open-Ro"])?;
         }
@@ -180,7 +198,10 @@ pub fn service_cli(args: &[String], port: u16, data_dir: &Path) -> Result<String
             std::fs::create_dir_all(unit.parent().unwrap()).map_err(|e| e.to_string())?;
             std::fs::write(&unit, systemd_unit(&exe, port, &data_dir)).map_err(|e| e.to_string())?;
             run("systemctl", &["--user", "daemon-reload"])?;
-            run("systemctl", &["--user", "enable", "--now", "openro.service"])?;
+            run("systemctl", &["--user", "enable", "openro.service"])?;
+            if !later {
+                run("systemctl", &["--user", "start", "openro.service"])?;
+            }
         } else {
             let _ = run("systemctl", &["--user", "disable", "--now", "openro.service"]);
             let _ = std::fs::remove_file(&unit);
@@ -188,7 +209,11 @@ pub fn service_cli(args: &[String], port: u16, data_dir: &Path) -> Result<String
         }
     }
     Ok(if install {
-        format!("Installed. Open-Ro now starts on login and restarts itself after a crash (port {port}). Check with: openro-rs service status --port {port}")
+        if later {
+            "Done. Open-Ro will start by itself the next time you sign in, and restart itself if it stops.".to_string()
+        } else {
+            format!("Installed. Open-Ro now starts on login and restarts itself after a crash (port {port}). Check with: openro-rs service status --port {port}")
+        }
     } else {
         "Removed. Open-Ro will no longer restart itself.".into()
     })
