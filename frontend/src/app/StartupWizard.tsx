@@ -11,6 +11,7 @@ import { ONBOARDING_KEY, normalizeEmbedStatus, post, read, type AntigravityModel
 import { call, enc } from "./ship/api";
 
 const AI_COMPANIES = [
+  { name: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", modelId: "anthropic/claude-sonnet-4.5", keyUrl: "https://openrouter.ai/keys" },
   { name: "Claude", baseUrl: "https://api.anthropic.com/v1", modelId: "claude-sonnet-5-5", keyUrl: "https://console.anthropic.com/settings/keys" },
   { name: "ChatGPT (OpenAI)", baseUrl: "https://api.openai.com/v1", modelId: "gpt-4.1", keyUrl: "https://platform.openai.com/api-keys" },
   { name: "Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", modelId: "gemini-2.5-flash", keyUrl: "https://aistudio.google.com/apikey" },
