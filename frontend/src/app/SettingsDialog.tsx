@@ -295,7 +295,7 @@ export function SettingsDialog({
       if (res.api_key_dropped) toast.warning("The model address changed, so the old key was removed. Type the key for the new address.");
       onOpenChange(false);
     } catch {
-      setLoadErr("Could not reach the settings endpoint.");
+      setLoadErr("Could not load settings. Is OpenRO still running?");
     } finally {
       setSaving(false);
     }
@@ -496,7 +496,7 @@ export function SettingsDialog({
               )}
 
               {loading && !cfg ? (
-                <p className="text-sm text-ink-2">Checking local gateways and Studio backend…</p>
+                <p className="text-sm text-ink-2">Looking for an AI and Roblox Studio on this computer…</p>
               ) : cfg?.web_engine ? (cat !== "model" ? null :
                 /* Standalone Browser Engine Settings */
                 <section aria-label="Web Studio engine" className="flex flex-col gap-3 rounded-card border border-hairline bg-board/50 p-3.5">
@@ -600,7 +600,7 @@ export function SettingsDialog({
                         className="text-ink-2 hover:text-ink max-md:min-h-11"
                       >
                         <RefreshCw className={`size-3 ${refreshingModels ? "motion-safe:animate-spin" : ""}`} strokeWidth={1.5} aria-hidden />
-                        {provider === "antigravity" ? "Refresh models" : "Probe gateways"}
+                        {provider === "antigravity" ? "Refresh models" : "Find AI on this computer"}
                       </Button>
                     </div>
 
@@ -691,7 +691,7 @@ export function SettingsDialog({
                       <>
                         {cfg && cfg.detected_gateways.length > 0 && (
                           <div className="flex flex-col gap-1.5">
-                            <span className="text-xs text-ink-2">Running local gateways (no key needed)</span>
+                            <span className="text-xs text-ink-2">AI found on this computer (no key needed)</span>
                             <div className="flex flex-wrap gap-1.5">
                               {cfg.detected_gateways.map((gw) => {
                                 const active = baseUrl.trim() === gw.base_url && modelId.trim() === gw.model_id;
@@ -750,7 +750,7 @@ export function SettingsDialog({
                                   ? keyAddressChanged
                                     ? "Type the key for this address"
                                     : `Saved (${cfg.api_key_masked || "configured"}) (leave blank to keep)`
-                                  : "Leave blank for loopback local gateways"
+                                  : "Leave empty for an AI running on this computer"
                               }
                               aria-describedby={keyAddressChanged ? "settings-key-address-note" : undefined}
                               className="font-mono text-xs"

@@ -126,6 +126,26 @@ try {
   await page.keyboard.press("Escape");
   check("Snapshots dialog opens & closes cleanly", true);
 
+  // First run with no AI: the setup guide opens, will not go on without a key for a remote AI, and its words are plain.
+  const fresh = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const fp = await fresh.newPage();
+  await fp.route("**/api/config", async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const real = await (await route.fetch()).json();
+    await route.fulfill({ json: { ...real, model_configured: false, has_api_key: false, provider: "openai", base_url: "https://ai.example.com/v1", model_id: "m1", antigravity_available: false } });
+  });
+  await fp.goto(BASE, { waitUntil: "domcontentloaded" });
+  const wiz = fp.locator("[data-startup-wizard]");
+  await wiz.waitFor({ state: "visible", timeout: 15000 });
+  const next = wiz.getByRole("button", { name: "Next" });
+  check("First run opens the setup guide", true);
+  check("Setup guide waits for a key when the AI is not on this computer", await next.isDisabled());
+  check("Setup guide explains what a key is", /Paste your key/.test(await wiz.innerText()));
+  await wiz.getByLabel("Your key").fill("k-test");
+  check("Setup guide goes on once a key is typed", await next.isEnabled());
+  check("Setup guide avoids developer words", !/\b(MCP|gateway|endpoint|token|loopback)\b/i.test(await wiz.innerText()));
+  await fresh.close();
+
   check("0 page errors during replay", errs.length === 0, errs.join(" | "));
   await ctx.close();
 } finally {

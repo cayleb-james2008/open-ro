@@ -176,7 +176,23 @@ The Growth section of the Ship panel holds two owner tools. Everything it shows 
 | Concurrent HTTP (`16w`) | `875 req/s` (`141.7 ms` p95) | **`6,443.7 req/s`** Python cold (`2.28 ms` p50, `2.99 ms` p95, `0/16,116` errs) | **`7.36x` (`-97.9%` p95)** |
 | Security and UI gates | `43/43` fuzz | **`43/43` fuzz, `10/10` SSE, UI audit 0 findings (`65` files + render), `380/380` Rust tests (`6/6` `v130_cycle4_hardening`), `gate 221/221`, `replay 11/11`** | Pass |
 
-## Quick start
+## Install
+
+Linux and macOS (Apple Silicon): open a terminal (the app called Terminal) and paste
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/cayleb-james2008/open-ro/main/scripts/install.sh | sh
+```
+
+Windows: open PowerShell (search for it in the Start menu) and paste
+
+```powershell
+irm https://raw.githubusercontent.com/cayleb-james2008/open-ro/main/scripts/install.ps1 | iex
+```
+
+Both download the app from the [latest release](https://github.com/cayleb-james2008/open-ro/releases/latest), check it against the published checksum and install it. You can also download the file for your system there by hand. OpenRO opens in its own window (or at <http://127.0.0.1:8077>) and walks you through picking an AI. Your games are kept in your user folder (`~/.local/share/openro`, `~/Library/Application Support/OpenRO` or `%APPDATA%\OpenRO`), or in an `openro-data` folder if you already have one where you start it.
+
+## Quick start (build from source)
 
 ```sh
 # 1. Build the embedded single-file frontend and Rust release binary

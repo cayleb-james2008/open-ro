@@ -12,6 +12,7 @@ pub mod camoufox_browser;
 pub mod config;
 pub mod contract;
 pub mod creator_hub;
+pub mod data_dir;
 pub mod desktop;
 pub mod discord;
 pub mod e2e_dashboard;

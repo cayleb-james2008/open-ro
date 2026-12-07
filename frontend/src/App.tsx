@@ -1644,7 +1644,7 @@ export function App() {
   const cantBuildWhy = !studioOk
     ? "Building needs Roblox Studio or the built-in Studio to be running. Open Settings to connect one."
     : !modelOk
-      ? "Chat prompts need a local gateway or API key configured in Settings. Built-in Studio starters still run right away."
+      ? "Chat needs an AI first. Open Settings to pick one (your own key, or an AI running on this computer). Built-in starters still run right away."
       : "";
 
   const handleToggleContextPath = useCallback((path: string) => {
