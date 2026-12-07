@@ -1232,7 +1232,7 @@ pub fn plan_from_chat(task: &str) -> SwarmPlan {
             } else {
                 "Implement --!strict server/client gameplay loops, Safe Hub zero lobby damage, 60s guided floor-beam onboarding, `ProfileStore` + `BindToClose`, 100% wired buttons/hotkeys/ProximityPrompts, and 0 console errors pre/post rejoin.".to_string()
             };
-            let t6_done = "Add copyright-free looping BGM (`music_import`), crisp action/UI SFX (`sfx_pack_*`/`audio_generate`), stylized `Beam`/`Trail`/`ParticleEmitter` combat/hatch VFX & camera feel (`studio_verify_audio` passed, `VFX.NO_LIVE_FEEL` absent).".to_string();
+            let t6_done = "Read skill `game-feel-juice`; add copyright-free looping BGM (`music_import`), crisp action/UI SFX (`sfx_pack_*`/`audio_generate`), stylized `Beam`/`Trail`/`ParticleEmitter` combat/hatch VFX & camera feel (`studio_verify_audio` passed, `VFX.NO_LIVE_FEEL` absent).".to_string();
             let t7_done = "Server-only `MonetizationService` (`ProcessReceipt` NEVER in client scripts) with `PurchaseId` ring-buffer dedup, cached GamePasses, `economy_sim` balanced, `monetization_audit` & store metadata pass taste/publish gates.".to_string();
             let mut briefs = vec![
                 new_brief("t1", t1_title, "architect", Role::Architect, "critic", vec!["scene/".into(), "src/terrain/".into()], t1_done).with_phase(2, vec![]),

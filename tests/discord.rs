@@ -40,6 +40,7 @@ struct Guild {
     next: u64,
     features: Vec<&'static str>,
     icon: Option<&'static str>,
+    visits: u64,
     everyone_permissions: u64,
     roles: Vec<Value>,
     channels: Vec<Value>,
@@ -111,6 +112,7 @@ impl Guild {
             }
             ("PUT" | "DELETE", ["guilds", _, "members", _, "roles", _]) => (204, Value::Null),
             ("GET", ["", "icons", _, _]) => ok(json!("png")),
+            ("GET", ["", "v1", "games"]) => ok(json!({"data": [{"playing": 7, "visits": self.visits}]})),
             ("GET", ["guilds", _, "channels"]) => ok(Value::Array(
                 self.channels.iter().filter(|c| c["type"] != 11 && c["type"] != 12).cloned().collect(),
             )),
@@ -305,6 +307,7 @@ fn mock() -> Mock {
     let guild = Arc::new(Mutex::new(Guild {
         features: vec!["COMMUNITY"],
         icon: None,
+        visits: 50,
         // MENTION_EVERYONE | CREATE_PUBLIC_THREADS | SEND_MESSAGES
         everyone_permissions: (1 << 17) | (1 << 35) | (1 << 11),
         channels: vec![
@@ -350,6 +353,11 @@ impl Mock {
     }
     fn clear(&self) {
         self.guild.lock().unwrap().requests.clear();
+    }
+    /// The current name of the counter channel the setup made.
+    fn channel_by_id(&self, key: &str) -> String {
+        let want = if key == "members" { "👥" } else { "🎮" };
+        self.guild.lock().unwrap().channels.iter().find(|c| c["type"] == 2 && c["name"].as_str().unwrap().starts_with(want)).unwrap()["name"].as_str().unwrap().to_string()
     }
     fn channel(&self, name: &str) -> Value {
         self.guild.lock().unwrap().channels.iter().find(|c| c["name"] == name || c["name"] == discord::shown_name(name)).cloned().unwrap_or_else(|| panic!("no channel {name}"))
@@ -598,6 +606,7 @@ fn upkeep_welcomes_joins_and_runs_private_tickets() {
     let m = mock();
     let (d, dir) = client("upkeep", &m);
     d.apply(&discord::blueprint()).unwrap();
+    quiet(&dir);
     let join = |id: &str, user: &str| json!({"id": id, "channel_id": SYSTEM, "type": 7, "content": "",
         "author": {"id": user, "username": "n"}});
     m.guild.lock().unwrap().messages.push(join("1100000000000000001", "900000000000000041"));
@@ -1291,4 +1300,62 @@ fn the_helper_wears_the_servers_picture_once_and_never_over_the_owners_choice() 
     d.set_art("bot", "data:image/png;base64,aGk=").unwrap();
     d.apply(&discord::blueprint()).unwrap();
     assert_eq!(avatars(), 1, "only the owner's own choice was sent");
+}
+
+/// Park the timed posts and counters, for tests about something else.
+fn quiet(dir: &std::path::Path) {
+    set_state(dir, &[("asked_at", json!(u32::MAX)), ("polled_at", json!(u32::MAX)), ("counted_at", json!(u32::MAX))]);
+}
+
+fn set_state(dir: &std::path::Path, fields: &[(&str, Value)]) {
+    let path = dir.join("discord/state.json");
+    let mut state: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    for (k, v) in fields {
+        state[*k] = v.clone();
+    }
+    std::fs::write(&path, state.to_string()).unwrap();
+}
+
+#[test]
+fn the_server_posts_counts_cheers_and_traps_by_itself() {
+    let m = mock();
+    let (d, dir) = client("alive", &m);
+    d.apply(&discord::blueprint()).unwrap();
+    d.set_game("12345", "67890").unwrap();
+    m.clear();
+    d.upkeep().unwrap();
+    let writes = m.writes();
+    assert!(writes.iter().any(|r| r.body["content"].as_str().is_some_and(|c| c.contains("Question of the day"))));
+    assert!(writes.iter().any(|r| r.body["poll"]["answers"].is_array()));
+    assert_eq!(m.channel_by_id("members"), "👥 Members: 3");
+    assert_eq!(m.channel_by_id("playing"), "🎮 Playing: 7");
+    // Nothing repeats on the next pass; a milestone and a trap hit do.
+    let trap = m.channel("dont-type-here")["id"].as_str().unwrap().to_string();
+    let id = (((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64 - 1_420_070_400_000) + 60_000) << 22).to_string();
+    {
+        let mut g = m.guild.lock().unwrap();
+        g.visits = 1_200;
+        g.messages.push(json!({"id": id, "channel_id": trap, "type": 0, "content": "free robux", "author": {"id": "900000000000000077"}}));
+        let general = g.channels.iter().find(|c| c["name"] == "💬・general" || c["name"] == "general").unwrap()["id"].clone();
+        g.messages.push(json!({"id": "1200000000000000001", "channel_id": general, "type": 0, "content": "gg", "author": {"id": "900000000000000078"},
+            "reactions": [{"count": 3, "emoji": {"name": "⭐"}}]}));
+    }
+    set_state(&dir, &[("counted_at", json!(0))]);
+    m.clear();
+    let out = again(&dir, &m).upkeep().unwrap();
+    assert_eq!(out["trapped"], 1, "{out}");
+    let said = m.writes().iter().filter_map(|r| r.body["content"].as_str().map(str::to_string)).collect::<Vec<_>>().join("\n");
+    assert!(said.contains("1000 visits") && said.contains("🌟 <@900000000000000078>") && !said.contains("Question of the day"), "{said}");
+    assert!(m.writes().iter().any(|r| r.method == "DELETE" && r.path.ends_with(&id)));
+}
+
+#[test]
+fn a_role_with_staff_powers_is_never_handed_to_members() {
+    let m = mock();
+    // The owner already has a "Purple" role that can kick (1 << 1).
+    m.guild.lock().unwrap().roles.push(json!({"id": "900000000000000070", "name": "Purple", "permissions": "2", "color": 0}));
+    let (d, dir) = client("powers", &m);
+    d.apply(&discord::blueprint()).unwrap();
+    let state = std::fs::read_to_string(dir.join("discord/state.json")).unwrap();
+    assert!(!state.contains("900000000000000070") && !state.contains("role:Purple"), "{state}");
 }

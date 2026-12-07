@@ -1019,6 +1019,8 @@ pub fn is_transient_model_error(err: &str) -> bool {
     low.contains("empty conversation id")
         || low.contains("timed out")
         || low.contains("took longer than")
+        // The CLI says this when its model list fetch hiccups, even for a listed model.
+        || low.contains("is not recognized as a known model")
         || low.contains("connection reset")
         || low.contains("econnreset")
         || low.contains("etimedout")
@@ -1850,9 +1852,16 @@ impl TeamworkManager {
             if !sdir.join("run.json").is_file() {
                 continue;
             }
-            if let Ok((handle, _was_running)) = load_run_from_dir(&sdir) {
-                let id = handle.state.lock().unwrap().id.clone();
-                loaded.insert(id, handle);
+            match load_run_from_dir(&sdir) {
+                Ok((handle, _was_running)) => {
+                    let id = handle.state.lock().unwrap().id.clone();
+                    loaded.insert(id, handle);
+                }
+                // Unreadable run record: set it aside (bytes kept) instead of hiding it forever.
+                Err(e) if e.starts_with("parse run.json") || e.starts_with("run.json missing") => {
+                    crate::server::backup_corrupt(&sdir.join("run.json"));
+                }
+                Err(_) => {}
             }
         }
     }
@@ -3221,6 +3230,12 @@ fn resolve_project_target(
     Ok((None, fallback))
 }
 
+/// Vision-capable client for the juice critic, when one is configured.
+pub(crate) fn juice_vision_client(shared: &Shared) -> Option<ModelClient> {
+    let c = resolve_model_client(shared, None);
+    (c.is_antigravity() && c.is_configured()).then_some(c)
+}
+
 fn resolve_model_client(shared: &Shared, override_model: Option<&str>) -> ModelClient {
     let mut cfg = shared.config.lock().unwrap().clone();
     let explicit = override_model.map(str::trim).filter(|s| !s.is_empty());
@@ -3760,6 +3775,7 @@ fn run_agent_wake_cycle(
     let mut last_turn_num = 0u64;
     let mut wake_requires_action = false;
     let mut wake_took_action = false;
+    let mut finish_nudges = 0;
     let mut wake_action_nudged = false;
     let mut recent_reads: VecDeque<(u64, String, u64, u64)> = VecDeque::new();
     for _step in 0..MAX_AGENT_STEPS_PER_WAKE {
@@ -4489,9 +4505,31 @@ fn run_agent_wake_cycle(
                         .tasks
                         .iter()
                         .all(|t| matches!(t.status, TaskStatus::Done | TaskStatus::Cancelled))
-                    && check_active_contract_before_finish(&st.project_dir, false).is_ok()
                 {
-                    let _ = finalize_completed_run(&mut st, handle, agent_name, &summary);
+                    let blocker = check_active_contract_before_finish(&st.project_dir, false).and_then(|_| {
+                        crate::quality_gate::check_finish(&st.project_dir, &st.id, false).map(|_| ())
+                    });
+                    match blocker {
+                        Ok(()) => {
+                            let _ = finalize_completed_run(&mut st, handle, agent_name, &summary);
+                        }
+                        // Nobody else will wake the coordinator once every task is done, so
+                        // parking here left the run "running" forever.
+                        Err(why) if finish_nudges < 3 => {
+                            finish_nudges += 1;
+                            st.roster[idx].messages.push(json!({
+                                "role": "user",
+                                "content": format!("Every task is done but the run cannot finish: {why}\nDo not wait; nobody else will wake you. Create the tasks that close this now (verifier or critic: `contract_verify_update`, `quality_scorecard`), or call `finish_run`.")
+                            }));
+                            st.save_agent_file(agent_name);
+                            drop(st);
+                            continue;
+                        }
+                        Err(why) => {
+                            let honest = format!("NOT fully verified: {why} {summary}");
+                            let _ = finalize_completed_run(&mut st, handle, agent_name, &honest);
+                        }
+                    }
                 } else {
                     st.roster[idx].parked_at_seq = Some(st.board.latest_seq());
                     st.append_trace(agent_name, turn_num, "done", &summary, json!({ "summary": summary }));
@@ -4593,6 +4631,7 @@ macro_rules! worker_shared_rules {
             "- blender_session_exec: {\"session\":\"arch_kit\",\"script\":\"...\",\"reset\":false} -> persistent .blend + 4-angle inspection PNGs; blender_session_export: {\"session\":\"arch_kit\",\"name\":\"arch_kit\",\"texture_size\":512} -> Roblox .mesh v2.00 + AssetIds\n",
             "- polyhaven_search: {\"kind\":\"models|textures\",\"query\":\"...\",\"limit\":12} -> polyhaven_import: {\"asset_id\":\"...\",\"kind\":\"model|texture\",\"resolution\":\"1k\"}\n",
             "- audio_generate: {\"name\":\"sfx_name\",\"preset\":\"summon_roll|mythic_fanfare|battle_crit|potion_drink|ui_click|level_up\",\"duration_ms\":1200,\"out_path\":\"assets/audio/sfx.wav\"}\n",
+            "- juice_critic_judge: {\"frames\":[\"build/reports/hit_0.png\",\"build/reports/hit_1.png\"],\"moment\":\"hit|reward|capsule|ui\"} -> {score_10,fail_codes,fixes}\n",
             "- sfx_pack_list: {} / sfx_pack_install: {\"pack_id\":\"kenney-ui-sfx\"} / sfx_pack_search: {\"query\":\"click\",\"limit\":20} / sfx_pack_use: {\"pack_id\":\"kenney-ui-sfx\",\"clip\":\"...\",\"out_name\":\"ui_click\"}\n",
             "- music_search: {\"genre\":\"jazz-rap|lofi|trap|carti-type-beat|pluggnb|anime-hiphop|synthwave\",\"limit\":10} / music_import: {\"url\":\"https://www.youtube.com/watch?v=<id>\",\"genre\":\"lofi\",\"out_name\":\"lobby_music\",\"max_duration_s\":90} (copyright-free YouTube BGM, zero dubstep, never oscillator music)\n",
             "- skills_search: {\"query\":\"roblox\",\"limit\":20} / skills_read: {\"path\":\"roblox/roblox-luau/SKILL.md\",\"max_chars\":8000}\n",
@@ -4707,7 +4746,7 @@ fn role_rules_for(role: &str) -> &'static str {
             "`finish_run` refuses while active contract features fail unless `allow_incomplete_contract: true`; never self-approve a contract item.\n",
             "Follow Study -> Build -> Check -> Refine: check `study_status` and `contract_get` so gaps are investigated with `evidence_record`/`unknown_add` before coding and checked with `mechanics_check`/`project_check`.\n",
             "Reference first: when the goal names an existing game (\"like X\", \"for anime\" style clones), BEFORE assigning tasks run `web_search` / `research_roblox_game` on it and record its core loop, UI screens, progression, rarity odds and monetization in `.openro/game-spec.json`, then brief every worker from that spec; never ask the person to describe the reference.\n",
-            "Quality skills first: before ANY asset, world, or UI task call `skills_search` / `skills_read` for `world-craft-bar`, `hero-forge-quality`, `polished-hud`, `roblox-craft-bar`, `monetization-and-pages`, `studio-pipeline`, `ui-style-recipes`, `reference-first-craft`, `forma-modeling` (simple blocky 3D props and pets), `aaa-roblox-workflows`, and (for simulator/collector/gacha prompts) `trending-simulator-systems` and `placeholder-art-slots` (any roster whose final art is not available yet), then copy their non-negotiable bar (bright sunlit `ClockTime = 14.5` azure sky, modular `MaterialVariantsKit` + recessed Neon windows for large studio buildings — NEVER stretched >15-stud image-to-3D blobs, `terrain_sculpt` SmoothVoxel + `scene_graph_plan`/`scene_graph_audit` `>=35` stud sightline, `asset_forge_autoproduce` <=15-stud focal `.mesh` assets, dressed `R15AvatarKit` / `CreateHumanoidModelFromDescription` NPCs w/ clean skin/hair/outfit separation, `ui_kit_scaffold` (`AnimeUiKit` + Wally `Fusion`) + `blender_studio_3d` / `per_icon` crisp HUD icons — ZERO `procedural_fallback` slop, mandatory `studio_stage_content` + `sandbox_playtest` `spatial_audit: 0` & `interactive_audit: 100%`, and `ProfileStore` + server-only idempotent `ProcessReceipt`) into each task brief.\n",
+            "Quality skills first: before ANY asset, world, or UI task call `skills_search` / `skills_read` for `world-craft-bar`, `hero-forge-quality`, `polished-hud`, `roblox-craft-bar`, `monetization-and-pages`, `studio-pipeline`, `ui-style-recipes`, `reference-first-craft`, `forma-modeling` (simple blocky 3D props and pets), `game-feel-juice` (hit/reward/capsule VFX, tweens, sound), `aaa-roblox-workflows`, and (for simulator/collector/gacha prompts) `trending-simulator-systems` and `placeholder-art-slots` (any roster whose final art is not available yet), then copy their non-negotiable bar (bright sunlit `ClockTime = 14.5` azure sky, modular `MaterialVariantsKit` + recessed Neon windows for large studio buildings — NEVER stretched >15-stud image-to-3D blobs, `terrain_sculpt` SmoothVoxel + `scene_graph_plan`/`scene_graph_audit` `>=35` stud sightline, `asset_forge_autoproduce` <=15-stud focal `.mesh` assets, dressed `R15AvatarKit` / `CreateHumanoidModelFromDescription` NPCs w/ clean skin/hair/outfit separation, `ui_kit_scaffold` (`AnimeUiKit` + Wally `Fusion`) + `blender_studio_3d` / `per_icon` crisp HUD icons — ZERO `procedural_fallback` slop, mandatory `studio_stage_content` + `sandbox_playtest` `spatial_audit: 0` & `interactive_audit: 100%`, and `ProfileStore` + server-only idempotent `ProcessReceipt`) into each task brief.\n",
             "Studio-Native First & Open-Cloud-First Low-Host-Tax Dev Default: prefer Open Cloud (`opencloud_luau_execute`, `assets_upload`, `project_publish`) + lightweight local CLI checks (`project_check`, `project_build`, `sandbox_playtest`); launch heavy local Studio/Sober strictly on-demand for visual captures. Push native Luau/ScreenGui/instances into live Roblox Studio via MCP/Rojo sync; use `studio_cua_*` over the headed Studio window for any native Studio UI/dialog outside MCP; use local-hardware adapters (`chatgpt-browser-cli`, `blender-cycles-cli`, `rust-synth-builtin`) for assets Studio cannot generate natively.\n",
             "To wait for workers, return {\"done\":true,\"summary\":\"waiting\"} — NEVER poll board_read.\n",
             "Require `verifier` / `critic` to run `studio_verify_device` (`desktop_1920x1080` + `phone_844x390`), `e2e_prove_game` (`build/reports/e2e-prove-latest.json` + split World/UI Visual Critic + progressive mobile previews), and `visual_critique` (`passed: true`, `score_10 >= 8`, side-by-side against split `.openro/visual_refs/world/` & `.openro/visual_refs/ui/` when present) and iterate on any visual/UX defects before calling `finish_run`.\n",
@@ -4762,7 +4801,8 @@ fn role_rules_for(role: &str) -> &'static str {
         ),
         "juice" | "audio" => concat!(
             "You are the Teamwork Juice, VFX, Audio & Feel specialist.\n",
-            "Focus: copyright-free YouTube BGM (`music_search`, `music_import`, zero dubstep/oscillator music), CC0/modern UI SFX packs (`sfx_pack_list`, `sfx_pack_install`, `sfx_pack_search`, `sfx_pack_use`, `audio_generate`, 44.1kHz mono WAV mastering), stylized gameplay VFX (`vfx_effect_generate`, `vfx_flipbook_generate`, `ParticleEmitter`/`Beam`/`Trail` bursts & hitstop/camera feel — prevent `VFX.NO_LIVE_FEEL`), and live Studio audio checks (`studio_verify_audio`).\n",
+            "Focus: copyright-free YouTube BGM (`music_search`, `music_import`, zero dubstep/oscillator music), CC0/modern UI SFX packs (`sfx_pack_list`, `sfx_pack_install`, `sfx_pack_search`, `sfx_pack_use`, `audio_generate`, 44.1kHz mono WAV mastering), stylized gameplay VFX (read skill `game-feel-juice`; `vfx_effect_generate`, `vfx_flipbook_generate`, `ParticleEmitter`/`Beam`/`Trail` bursts & hitstop/camera feel — prevent `VFX.NO_LIVE_FEEL`), and live Studio audio checks (`studio_verify_audio`).\n",
+            "Juice polish loop (mandatory before submit): capture >=3 ordered PNG frames around each key moment (before impact, impact, after; also reward and capsule open) into `build/reports/`, run `juice_critic_judge {frames:[...], moment:\"hit|reward|capsule|ui\"}`, and rework the VFX (flash, camera shake, layered particles, tweens, SFX) from its `fixes` until `score_10 >= 8` with no `VFX.*` fail codes; stop at the existing rework-round cap and report the remaining gap.\n",
             worker_shared_rules!()
         ),
         "artisan" | "ui" | "designer" => concat!(
@@ -5707,6 +5747,13 @@ fn execute_agent_tool(
             })?;
             record_generated_asset_files(handle, agent_name, tool, args, &res);
             Ok(res)
+        }
+        "juice_critic_judge" => {
+            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let client = juice_vision_client(shared);
+            let reports = project_dir.join("build/reports");
+            let vision = |prompt: &str| client.as_ref().and_then(|c| c.vision_critique_agy(&reports, prompt).ok());
+            Ok(crate::juice_critic::judge(&project_dir, args, Some(&vision))?)
         }
         "vfx_flipbook_generate" => {
             let project_dir = handle.state.lock().unwrap().project_dir.clone();
@@ -7126,15 +7173,6 @@ fn tool_finish_run(handle: &Arc<RunHandle>, caller: &str, args: &Value) -> Resul
     if !unpassed.is_empty() {
         summary = format!("Quality bar NOT met ({}). {summary}", unpassed.join(", "));
     }
-    let gaps: Vec<&str> = st
-        .tasks
-        .iter()
-        .filter(|t| t.status == TaskStatus::Done && t.verify_report.as_ref().is_some_and(|r| !r.passed))
-        .map(|t| t.title.as_str())
-        .collect();
-    if !gaps.is_empty() {
-        summary = format!("Handed in with open gaps: {}. {summary}", gaps.join("; "));
-    }
     Ok(finalize_completed_run(&mut st, handle, caller, &summary))
 }
 
@@ -7185,6 +7223,17 @@ fn finalize_completed_run(
     summary: &str,
 ) -> Value {
     let ts = now_ms();
+    let gaps: Vec<&str> = st
+        .tasks
+        .iter()
+        .filter(|t| t.status == TaskStatus::Done && t.verify_report.as_ref().is_some_and(|r| !r.passed))
+        .map(|t| t.title.as_str())
+        .collect();
+    let summary = &if gaps.is_empty() {
+        summary.to_string()
+    } else {
+        format!("Handed in with open gaps: {}. {summary}", gaps.join("; "))
+    };
     // Transition all roster agents to Stopped before exposing RunStatus::Completed so
     // any reader observing "completed" sees consistent final roster states immediately.
     let names: Vec<String> = st.roster.iter().map(|a| a.name.clone()).collect();
