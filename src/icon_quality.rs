@@ -14,6 +14,24 @@ pub struct IconImg {
 const DARK: [f32; 3] = [0x10 as f32 / 255.0, 0x14 as f32 / 255.0, 0x1E as f32 / 255.0];
 const LIGHT: [f32; 3] = [0.94, 0.94, 0.94];
 const SAMEY_AT: f32 = 0.78;
+/// Style-consistency: an icon whose RMS style distance to the set median (in units of STYLE_SCALE) exceeds this is an outlier.
+const STYLE_OUTLIER_AT: f32 = 0.6;
+const STYLE_MIN_ICONS: usize = 3;
+/// Outlier share above which the set cannot pass (score capped at 6).
+const STYLE_OUTLIER_FRAC: f32 = 0.25;
+const OUTLINE_DARK_LUMA: f32 = 0.25;
+/// Tolerance per style feature (see `style_vec` order and STYLE_NAMES).
+const STYLE_SCALE: [f32; 8] = [0.35, 0.3, 0.25, 0.15, 0.3, 0.1, 0.05, 0.25];
+const STYLE_NAMES: [(&str, &str); 8] = [
+    ("outline too light", "outline much heavier"),
+    ("outline too thin", "outline much thicker"),
+    ("less saturated", "more saturated"),
+    ("flatter colour variety", "more colour variety"),
+    ("lower value contrast", "higher value contrast"),
+    ("no specular highlights", "more glossy highlights"),
+    ("less internal detail", "more internal detail"),
+    ("flatter shading", "more shading steps"),
+];
 
 /// Load every PNG in a project-relative directory (sorted, max 200).
 pub fn load_dir(project_dir: &Path, rel_dir: &str) -> Result<Vec<IconImg>, String> {
@@ -322,6 +340,59 @@ fn analyze(i: &IconImg) -> Metrics {
     }
 }
 
+/// Style vector: outline darkness, outline thickness, mean sat, sat spread, value range,
+/// highlight share, edge density, shading steps (all from opaque pixels).
+fn style_vec(i: &IconImg) -> [f32; 8] {
+    let (w, h) = (i.w as usize, i.h as usize);
+    let op: Vec<bool> = i.rgba.iter().map(|c| c[3] >= 128).collect();
+    let n_op = op.iter().filter(|o| **o).count().max(1) as f32;
+    let (mut luma, mut sats, mut lv) = (vec![0.5f32; w * h], Vec::new(), Vec::new());
+    let (mut hi, mut bins) = (0f32, [0u32; 16]);
+    for (k, c) in i.rgba.iter().enumerate().filter(|(k, _)| op[*k]) {
+        let (_, s, v) = hsv([c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0]);
+        let l = (0.299 * c[0] as f32 + 0.587 * c[1] as f32 + 0.114 * c[2] as f32) / 255.0;
+        luma[k] = l;
+        (sats.push(s), lv.push(l));
+        bins[((l * 16.0) as usize).min(15)] += 1;
+        hi += (v > 0.92 && s < 0.2) as u8 as f32;
+    }
+    // Peel boundary rings: ring 0 is the outline edge, up to `depth` rings form the outline band.
+    let depth = (w.min(h) / 20).max(2);
+    let (mut cur, mut dark0, mut n0, mut dark_all, mut n_all) = (op.clone(), 0f32, 0f32, 0f32, 0f32);
+    for lvl in 0..depth {
+        let ring: Vec<usize> = (0..w * h)
+            .filter(|&k| cur[k] && (k % w == 0 || k % w == w - 1 || k < w || k >= w * (h - 1) || !cur[k - 1] || !cur[k + 1] || !cur[k - w] || !cur[k + w]))
+            .collect();
+        for &k in &ring {
+            let d = (luma[k] < OUTLINE_DARK_LUMA) as u8 as f32;
+            (dark_all, n_all) = (dark_all + d, n_all + 1.0);
+            if lvl == 0 {
+                (dark0, n0) = (dark0 + d, n0 + 1.0);
+            }
+            cur[k] = false;
+        }
+    }
+    let mean = sats.iter().sum::<f32>() / n_op;
+    let sd = (sats.iter().map(|s| (s - mean).powi(2)).sum::<f32>() / n_op).sqrt();
+    let range = percentile(&mut lv.clone(), 0.95) - percentile(&mut lv, 0.05);
+    let steps = bins.iter().filter(|b| **b as f32 >= 0.01 * n_op).count() as f32 / 16.0;
+    [dark0 / n0.max(1.0), dark_all / n_all.max(1.0), mean, sd, range, hi / n_op, grad_mean(&luma, w, h, Some(&op)), steps]
+}
+
+/// Per-icon normalised distance to the set median style, plus the most-deviating feature as a reason.
+fn style_distances(icons: &[IconImg]) -> Vec<(f32, String)> {
+    let vs: Vec<[f32; 8]> = icons.iter().map(style_vec).collect();
+    let med: Vec<f32> = (0..8).map(|f| percentile(&mut vs.iter().map(|v| v[f]).collect::<Vec<_>>(), 0.5)).collect();
+    vs.iter()
+        .map(|v| {
+            let dev: Vec<f32> = (0..8).map(|f| (v[f] - med[f]) / STYLE_SCALE[f]).collect();
+            let worst = (0..8).max_by(|a, b| dev[*a].abs().total_cmp(&dev[*b].abs())).unwrap_or(0);
+            let (lo, hi) = STYLE_NAMES[worst];
+            ((dev.iter().map(|d| d * d).sum::<f32>() / 8.0).sqrt(), (if dev[worst] < 0.0 { lo } else { hi }).to_string())
+        })
+        .collect()
+}
+
 /// Audit an icon set. Returns score_10, passed, per_icon, set, samey_pairs, regenerate, defects.
 pub fn audit(icons: &[IconImg]) -> Value {
     if icons.is_empty() {
@@ -375,14 +446,27 @@ pub fn audit(icons: &[IconImg]) -> Value {
     if samey_frac > 0.3 {
         score = score.min(6.0);
     }
+    let sd = if n >= STYLE_MIN_ICONS { style_distances(icons) } else { vec![(0.0, String::new()); n] };
+    let outliers: Vec<usize> = (0..n).filter(|&i| sd[i].0 > STYLE_OUTLIER_AT).collect();
+    let style_frac = outliers.len() as f32 / n as f32;
+    score -= outliers.len() as f32;
+    if style_frac > STYLE_OUTLIER_FRAC {
+        score = score.min(6.0);
+    }
     let score_10 = score.round().clamp(0.0, 10.0) as u32;
-    let passed = score_10 >= 8 && samey_frac <= 0.3;
+    let passed = score_10 >= 8 && samey_frac <= 0.3 && style_frac <= STYLE_OUTLIER_FRAC;
 
     let mut regenerate: Vec<String> = Vec::new();
     for p in &pairs {
         let (a, b) = (p[0].as_str().unwrap_or(""), p[1].as_str().unwrap_or(""));
         if !regenerate.iter().any(|r| r == a || r == b) {
             regenerate.push(b.to_string());
+        }
+    }
+    for &i in &outliers {
+        defects.push(format!("{}: art style does not match the rest of the set ({}) - regenerate with the set anchor attached", icons[i].name, sd[i].1));
+        if !regenerate.contains(&icons[i].name) {
+            regenerate.push(icons[i].name.clone());
         }
     }
     for (i, m) in ms.iter().enumerate() {
@@ -393,9 +477,10 @@ pub fn audit(icons: &[IconImg]) -> Value {
     }
     json!({
         "score_10": score_10, "passed": passed,
-        "per_icon": ms.iter().zip(icons).map(|(m, i)| json!({"name": i.name, "score": m.score, "metrics": m.json, "defects": m.defects})).collect::<Vec<_>>(),
+        "per_icon": ms.iter().zip(icons).enumerate().map(|(k, (m, i))| json!({"name": i.name, "score": m.score, "style_distance": sd[k].0, "metrics": m.json, "defects": m.defects})).collect::<Vec<_>>(),
         "set": {"distinctness": 1.0 - samey_frac, "samey_fraction": samey_frac, "palette_spread": palette_spread,
-                "distinct_hues": hues.len(), "mean_silhouette_iou": mean_iou, "shared_backing_shape": shared_backing},
+                "distinct_hues": hues.len(), "mean_silhouette_iou": mean_iou, "shared_backing_shape": shared_backing,
+                "style_consistency": 1.0 - style_frac, "style_outliers": outliers.iter().map(|&i| icons[i].name.clone()).collect::<Vec<_>>()},
         "samey_pairs": pairs, "regenerate": regenerate, "defects": defects,
     })
 }
@@ -466,6 +551,53 @@ mod tests {
         assert!(a["passed"].as_bool().unwrap(), "{a:#}");
         assert!(a["score_10"].as_u64().unwrap() >= 8);
         assert!(a["samey_pairs"].as_array().unwrap().is_empty(), "{}", a["samey_pairs"]);
+    }
+
+    /// Same shapes, rendered flat with no outline (`heavy` = false) or glossy with a thick dark outline.
+    fn styled(name: &str, heavy: bool, f: impl Fn(f32, f32) -> Option<[f32; 3]> + Copy) -> IconImg {
+        let mut im = icon(name, 128, f);
+        let inside = |u: f32, v: f32, e: f32| f(u / (1.0 - e), v / (1.0 - e)).is_some();
+        for (k, px) in im.rgba.iter_mut().enumerate() {
+            let (u, v) = (((k % 128) as f32 + 0.5) / 64.0 - 1.0, ((k / 128) as f32 + 0.5) / 64.0 - 1.0);
+            if px[3] == 0 {
+                continue;
+            }
+            *px = if !heavy {
+                let c = f(u, v).unwrap();
+                [0, 1, 2].map(|j| (c[j] * 0.85 * 255.0) as u8).into_iter().chain([255]).collect::<Vec<_>>().try_into().unwrap()
+            } else if !inside(u, v, 0.12) {
+                [10, 10, 20, 255]
+            } else if (u + 0.35).powi(2) + (v + 0.4).powi(2) < 0.03 {
+                [255, 255, 255, 255]
+            } else {
+                *px
+            };
+        }
+        im
+    }
+
+    fn mixed() -> Vec<IconImg> {
+        (0..6)
+            .map(|i| {
+                let c = [RED, BLUE, GREEN, GOLD, PURPLE, [0.1, 0.8, 0.8]][i];
+                styled(&format!("m{i}"), i % 2 == 1, move |u, v| (u * u + v * v < 0.5 + 0.05 * i as f32).then_some(c))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn style_mismatch_flagged_and_matching_style_passes() {
+        let mixed = mixed();
+        let a = audit(&mixed);
+        assert!(!a["passed"].as_bool().unwrap(), "{a:#}");
+        assert!(a["set"]["style_outliers"].as_array().unwrap().len() >= 3, "{a:#}");
+        assert!(a["set"]["style_consistency"].as_f64().unwrap() < 0.75);
+        assert!(has(&a, "art style does not match"));
+        assert!(a["score_10"].as_u64().unwrap() <= 6);
+        assert!(!a["regenerate"].as_array().unwrap().is_empty());
+        let heavy: Vec<_> = (0..6).map(|i| styled(&format!("h{i}"), true, move |u, v| (u * u + v * v < 0.5 + 0.05 * i as f32).then_some(GOLD))).collect();
+        assert!(audit(&heavy)["set"]["style_outliers"].as_array().unwrap().is_empty());
+        assert!(audit(&good_set())["set"]["style_outliers"].as_array().unwrap().is_empty());
     }
 
     #[test]
