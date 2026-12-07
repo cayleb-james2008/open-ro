@@ -21,6 +21,7 @@ pub mod goal_loops;
 pub mod gui_designer;
 pub mod ideas;
 pub mod image_ops;
+pub mod juice_critic;
 pub mod library;
 pub mod liveops;
 pub mod luau_check;

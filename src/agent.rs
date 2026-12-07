@@ -307,6 +307,7 @@ RESEARCH, ART, 3D, AUDIO & UPLOAD TOOLS:\n\
 - {{\"tool\": \"library_search\", \"args\": {{\"query\": \"...\", \"sources\": [\"local\", \"polyfork\", \"creator_store\", \"icons\", \"cc0_packs\"], \"kind\": \"all|3d|ui|audio\", \"limit\": 18}}}} searches free local, Polyfork CC BY 4.0, Roblox Creator Store, and glossy icon libraries BEFORE forging from scratch\n\
 - {{\"tool\": \"library_import\", \"args\": {{\"source\": \"polyfork|creator_store|icons|polyhaven|local\", \"asset_id\": \"...\", \"glyph\": \"...?\", \"palette\": \"...?\", \"strip_scripts\": true}}}} imports a free library asset or generates a glossy UI icon into the project\n\
 - {{\"tool\": \"library_index_local\", \"args\": {{}}}} indexes local .rbxm/.rbxmx/.rbxlx/.glb/.obj/art/audio files with stud dimensions and palettes\n\
+- {{\"tool\": \"juice_critic_judge\", \"args\": {{\"frames\": [\"build/reports/hit_0.png\", \"build/reports/hit_1.png\"], \"moment\": \"hit|reward|capsule|ui\"}}}} scores >=2 ordered PNG frames (before/after impact) for flash, motion, shake, colour layers; returns {{score_10, fail_codes (VFX.*), fixes}}; rework until score_10 >= 8\n\
 - {{\"tool\": \"vfx_effect_generate\", \"args\": {{\"name\": \"...\", \"preset\": \"crimson_katana_slash|ice_ground_slam|abyssal_tide_aura|steel_gunshot|cosmic_egg_hatch|lightning_dash|holy_heal_ring|custom\", \"primary_color\": \"#EF4444\", \"secondary_color\": \"#FCA5A5\", \"scale\": 1.0, \"duration_s\": 1.2, \"looping\": false}}}} writes a `--!strict` procedural ParticleEmitter+Beam Luau VFX module\n\
 - {{\"tool\": \"project_publish\", \"args\": {{\"versionType\": \"Saved\"}}}} publishes built `.rbxlx` (`versionType: \"Published\"` requires `confirm: true` ONLY after explicit owner approval; a Published version is announced in the game's Discord #update-log, so pass `notes` with what actually shipped, in plain words, and nothing unshipped)\n\
 - {{\"tool\": \"evidence_record\", \"args\": {{\"summary\": \"...\", \"confidence\": \"observed|derived|inferred\", \"kind\": \"...\", \"source\": \"...\"}}}} appends canonical SHA-256 evidence (`ev_*`) to `.openro/investigation/evidence.jsonl`\n\
@@ -623,6 +624,7 @@ pub struct AgentHooks {
     pub library_import: Option<HookFn>,
     pub library_index_local: Option<HookFn>,
     pub vfx_effect_generate: Option<HookFn>,
+    pub juice_critic_judge: Option<HookFn>,
     pub liveops_analytics_get: Option<HookFn>,
     pub liveops_thumbnails_status: Option<HookFn>,
     pub vfx_flipbook_generate: Option<HookFn>,
@@ -5795,6 +5797,18 @@ impl Agent {
                 transcript.push(format!("tool library_index_local -> {text}"));
                 thread.push(format!("Indexed {count} local project assets."));
                 Ok(format!("tool_result: library_index_local: {text}"))
+            }
+            "juice_critic_judge" => {
+                let res = if let Some(hook) = &self.hooks.juice_critic_judge {
+                    hook(args)?
+                } else {
+                    let root = self.effective_project_root().unwrap_or_else(|| self.effective_assets_root());
+                    crate::juice_critic::judge(&root, args, None)?
+                };
+                let text = res.to_string();
+                transcript.push(format!("tool juice_critic_judge -> {text}"));
+                thread.push("Judged game-feel frames with the juice critic.".to_string());
+                Ok(format!("tool_result: juice_critic_judge: {text}"))
             }
             "vfx_effect_generate" => {
                 let res = if let Some(hook) = &self.hooks.vfx_effect_generate {

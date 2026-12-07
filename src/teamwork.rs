@@ -3221,6 +3221,12 @@ fn resolve_project_target(
     Ok((None, fallback))
 }
 
+/// Vision-capable client for the juice critic, when one is configured.
+pub(crate) fn juice_vision_client(shared: &Shared) -> Option<ModelClient> {
+    let c = resolve_model_client(shared, None);
+    (c.is_antigravity() && c.is_configured()).then_some(c)
+}
+
 fn resolve_model_client(shared: &Shared, override_model: Option<&str>) -> ModelClient {
     let mut cfg = shared.config.lock().unwrap().clone();
     let explicit = override_model.map(str::trim).filter(|s| !s.is_empty());
@@ -4593,6 +4599,7 @@ macro_rules! worker_shared_rules {
             "- blender_session_exec: {\"session\":\"arch_kit\",\"script\":\"...\",\"reset\":false} -> persistent .blend + 4-angle inspection PNGs; blender_session_export: {\"session\":\"arch_kit\",\"name\":\"arch_kit\",\"texture_size\":512} -> Roblox .mesh v2.00 + AssetIds\n",
             "- polyhaven_search: {\"kind\":\"models|textures\",\"query\":\"...\",\"limit\":12} -> polyhaven_import: {\"asset_id\":\"...\",\"kind\":\"model|texture\",\"resolution\":\"1k\"}\n",
             "- audio_generate: {\"name\":\"sfx_name\",\"preset\":\"summon_roll|mythic_fanfare|battle_crit|potion_drink|ui_click|level_up\",\"duration_ms\":1200,\"out_path\":\"assets/audio/sfx.wav\"}\n",
+            "- juice_critic_judge: {\"frames\":[\"build/reports/hit_0.png\",\"build/reports/hit_1.png\"],\"moment\":\"hit|reward|capsule|ui\"} -> {score_10,fail_codes,fixes}\n",
             "- sfx_pack_list: {} / sfx_pack_install: {\"pack_id\":\"kenney-ui-sfx\"} / sfx_pack_search: {\"query\":\"click\",\"limit\":20} / sfx_pack_use: {\"pack_id\":\"kenney-ui-sfx\",\"clip\":\"...\",\"out_name\":\"ui_click\"}\n",
             "- music_search: {\"genre\":\"jazz-rap|lofi|trap|carti-type-beat|pluggnb|anime-hiphop|synthwave\",\"limit\":10} / music_import: {\"url\":\"https://www.youtube.com/watch?v=<id>\",\"genre\":\"lofi\",\"out_name\":\"lobby_music\",\"max_duration_s\":90} (copyright-free YouTube BGM, zero dubstep, never oscillator music)\n",
             "- skills_search: {\"query\":\"roblox\",\"limit\":20} / skills_read: {\"path\":\"roblox/roblox-luau/SKILL.md\",\"max_chars\":8000}\n",
@@ -4763,6 +4770,7 @@ fn role_rules_for(role: &str) -> &'static str {
         "juice" | "audio" => concat!(
             "You are the Teamwork Juice, VFX, Audio & Feel specialist.\n",
             "Focus: copyright-free YouTube BGM (`music_search`, `music_import`, zero dubstep/oscillator music), CC0/modern UI SFX packs (`sfx_pack_list`, `sfx_pack_install`, `sfx_pack_search`, `sfx_pack_use`, `audio_generate`, 44.1kHz mono WAV mastering), stylized gameplay VFX (`vfx_effect_generate`, `vfx_flipbook_generate`, `ParticleEmitter`/`Beam`/`Trail` bursts & hitstop/camera feel — prevent `VFX.NO_LIVE_FEEL`), and live Studio audio checks (`studio_verify_audio`).\n",
+            "Juice polish loop (mandatory before submit): capture >=3 ordered PNG frames around each key moment (before impact, impact, after; also reward and capsule open) into `build/reports/`, run `juice_critic_judge {frames:[...], moment:\"hit|reward|capsule|ui\"}`, and rework the VFX (flash, camera shake, layered particles, tweens, SFX) from its `fixes` until `score_10 >= 8` with no `VFX.*` fail codes; stop at the existing rework-round cap and report the remaining gap.\n",
             worker_shared_rules!()
         ),
         "artisan" | "ui" | "designer" => concat!(
@@ -5707,6 +5715,13 @@ fn execute_agent_tool(
             })?;
             record_generated_asset_files(handle, agent_name, tool, args, &res);
             Ok(res)
+        }
+        "juice_critic_judge" => {
+            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let client = juice_vision_client(shared);
+            let reports = project_dir.join("build/reports");
+            let vision = |prompt: &str| client.as_ref().and_then(|c| c.vision_critique_agy(&reports, prompt).ok());
+            Ok(crate::juice_critic::judge(&project_dir, args, Some(&vision))?)
         }
         "vfx_flipbook_generate" => {
             let project_dir = handle.state.lock().unwrap().project_dir.clone();
