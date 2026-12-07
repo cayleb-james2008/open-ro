@@ -106,7 +106,7 @@ export default defineConfig({
               groups: [
                 {
                   name: "shared",
-                  test: /preload-helper|node_modules|src\/(components|motion\.ts|app\/(data|luauAudit|marketTaste|systems|rbxlxCodec|AdaptiveAgentCards|ship\/api|ship\/ProjectsRail|teamwork\/api)\.(ts|tsx))/,
+                  test: /preload-helper|node_modules\/(react|react-dom|scheduler|sonner|clsx|tailwind-merge|lucide-react|motion|framer-motion|motion-dom|motion-utils)\/|src\/(components|motion\.ts|app\/(data|luauAudit|marketTaste|systems|rbxlxCodec|AdaptiveAgentCards|ship\/api|ship\/ProjectsRail|teamwork\/api)\.(ts|tsx))/,
                 },
               ],
             },
