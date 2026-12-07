@@ -305,6 +305,12 @@ pub fn agy_models(refresh: bool) -> Vec<AgyModel> {
             }
         }
     }
+    if refresh {
+        let mut slot = agy_issue_slot().lock().unwrap();
+        if slot.as_ref().is_some_and(|i| i.kind == "auth") {
+            *slot = None;
+        }
+    }
     let listed = run_agy_models(&bin);
     let list = if listed.is_empty() { fallback_agy_models() } else { listed };
     *cache.lock().unwrap() = Some((Instant::now(), bin, list.clone()));
@@ -344,7 +350,7 @@ fn record_agy_issue(raw: &str, message: &str) {
     let lower = raw.to_ascii_lowercase();
     let kind = if lower.contains("quota") {
         "quota"
-    } else if lower.contains("not signed in") || lower.contains("unauthenticated") || lower.contains("log in") {
+    } else if lower.contains("not signed in") || lower.contains("unauthenticated") || lower.contains("log in") || lower.contains("logged in") || lower.contains("sign in") {
         "auth"
     } else {
         "error"
@@ -362,8 +368,30 @@ fn record_agy_issue(raw: &str, message: &str) {
     });
 }
 
+/// How long a failed sign-in stops every further agy start. agy opens the
+/// browser to sign in each time it runs unauthenticated, so retrying makes
+/// sign-in pages pile up; the person signs in once in a terminal instead.
+const AGY_AUTH_PAUSE_SECS: u64 = 30 * 60;
+
+/// The plain stop message while agy is waiting for the person to sign in.
+fn agy_auth_block() -> Option<String> {
+    let issue = agy_last_issue().filter(|i| i.kind == "auth")?;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    (now.saturating_sub(issue.at_unix) < AGY_AUTH_PAUSE_SECS).then(|| issue.message)
+}
+
+/// Keep agy from opening a browser window of its own.
+fn agy_no_browser(cmd: &mut std::process::Command) {
+    cmd.env("BROWSER", "true").env_remove("DISPLAY").env_remove("WAYLAND_DISPLAY");
+}
+
 fn run_agy_models(bin: &PathBuf) -> Vec<AgyModel> {
-    let Ok(mut child) = crate::spawn::host(bin)
+    if agy_auth_block().is_some() {
+        return Vec::new();
+    }
+    let mut cmd = crate::spawn::host(bin);
+    agy_no_browser(&mut cmd);
+    let Ok(mut child) = cmd
         .arg("models")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -1107,7 +1135,12 @@ impl ModelClient {
         let _ = std::fs::create_dir_all(&self.agy_dir);
         let abs_agy_dir = std::fs::canonicalize(&self.agy_dir).unwrap_or_else(|_| self.agy_dir.clone());
         let abs_reports = std::fs::canonicalize(reports_dir).unwrap_or_else(|_| reports_dir.to_path_buf());
-        let mut child = crate::projects::guarded_command_shared_pids(&bin, &abs_agy_dir, &[] as &[&str])
+        if let Some(msg) = agy_auth_block() {
+            return Err(msg);
+        }
+        let mut cmd = crate::projects::guarded_command_shared_pids(&bin, &abs_agy_dir, &[] as &[&str]);
+        agy_no_browser(&mut cmd);
+        let mut child = cmd
             .arg("-p")
             .arg(prompt)
             .arg("--model")
@@ -1179,11 +1212,16 @@ impl ModelClient {
         if !self.is_configured() {
             return Err("Antigravity (agy) is not installed here, so nothing was built. Install it or pick another model in Settings.".to_string());
         }
+        if let Some(msg) = agy_auth_block() {
+            return Err(msg);
+        }
         let bin = self.agy_bin.clone().unwrap_or_else(agy_bin);
         let _ = std::fs::create_dir_all(&self.agy_dir);
         let abs_agy_dir = std::fs::canonicalize(&self.agy_dir).unwrap_or_else(|_| self.agy_dir.clone());
         let prompt = flatten_messages(messages);
-        let mut child = crate::projects::guarded_command_shared_pids(&bin, &abs_agy_dir, &[] as &[&str])
+        let mut cmd = crate::projects::guarded_command_shared_pids(&bin, &abs_agy_dir, &[] as &[&str]);
+        agy_no_browser(&mut cmd);
+        let mut child = cmd
             .arg("-p")
             .arg(&prompt)
             .arg("--model")
@@ -1767,5 +1805,19 @@ mod tests {
         let expected = std::fs::canonicalize(&oc_dir).unwrap_or(oc_dir);
         assert_eq!(reply, format!("PWD={}", expected.display()));
         let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(test)]
+mod agy_signin_pause_tests {
+    use super::*;
+
+    #[test]
+    fn sign_in_failure_pauses_agy_until_refresh() {
+        record_agy_issue("not logged in", "Antigravity is not signed in, so nothing was built.");
+        assert!(agy_auth_block().is_some());
+        assert!(agy_auth_block().unwrap().contains("not signed in"));
+        *agy_issue_slot().lock().unwrap() = None;
+        assert!(agy_auth_block().is_none());
     }
 }
