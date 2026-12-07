@@ -65,6 +65,7 @@ pub mod supervise;
 pub mod studio_plugin;
 pub mod studio_stream;
 pub mod studio_sync;
+pub mod content_safety;
 pub mod icon_quality;
 pub mod quality_gate;
 pub mod study_check;
