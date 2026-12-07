@@ -965,7 +965,7 @@ pub fn build_ui_sheet_prompt(skin_id: &str, sheet_id: &str) -> Result<String, St
         "razor-sharp crisp vector-painted bevels and studio-lit specular highlights"
     };
     let raw = format!(
-        "2D game UI asset set in {} aesthetic ({}), cleanly arranged in an evenly spaced {}x{} grid with generous gutters on a flat uniform {} chroma-key background for clean alpha cutout, {}, containing: {}, strictly zero text, no letters, no numbers, no watermarks, no logos, clean geometric shapes",
+        "2D game UI asset set in {} aesthetic ({}), cleanly arranged in an evenly spaced {}x{} grid with generous gutters on a flat uniform {} chroma-key background for clean alpha cutout, {}, containing: {}, strictly zero text, no letters, no numbers, no watermarks, no logos, clean geometric shapes, {SAFE_ART_RULE}",
         skin.name,
         skin.mood,
         recipe.cols,
@@ -1003,11 +1003,14 @@ pub fn build_single_icon_prompt(
         .unwrap_or(skin.name);
     let bg = if desc.contains("green") || desc.contains("emerald") || desc.contains("clover") { "#FF00FF magenta" } else { "#00FF00 green" };
     let raw = format!(
-        "Single centered 512x512 3D anime RPG game UI icon of {desc} in '{theme_label}' aesthetic ({mood}), subject fills about 80% of the frame, unique silhouette specific to this icon kind (gem, potion, shield, egg, sword...) with no shared plate, badge or rounded-square backing shape, thick dark outline, 3-tone shading with a specular glint, sculpted glossy PBR glass and brushed metal shaders, studio key plus cyan/gold rim lighting, soft inner radiance, drawn on a perfectly flat uniform pure {bg} background with no gradient, no shadow on the background and no floor (the background is removed afterwards, so never use that colour inside the icon), strictly zero text, no letters, no numbers, no watermarks",
+        "Single centered 512x512 3D anime RPG game UI icon of {desc} in '{theme_label}' aesthetic ({mood}), subject fills about 80% of the frame, unique silhouette specific to this icon kind (gem, potion, shield, egg, sword...) with no shared plate, badge or rounded-square backing shape, thick dark outline, 3-tone shading with a specular glint, sculpted glossy PBR glass and brushed metal shaders, studio key plus cyan/gold rim lighting, soft inner radiance, drawn on a perfectly flat uniform pure {bg} background with no gradient, no shadow on the background and no floor (the background is removed afterwards, so never use that colour inside the icon), strictly zero text, no letters, no numbers, no watermarks, {SAFE_ART_RULE}",
         mood = skin.mood,
     );
     Ok(raw.split_whitespace().collect::<Vec<_>>().join(" "))
 }
+
+/// Every generation prompt carries this: Roblox suspends accounts over such imagery.
+pub const SAFE_ART_RULE: &str = "family-friendly: no blood, gore, wounds, drugs, alcohol, smoking or other substances, and no weapons shown in use against people";
 
 /// Instruction appended when reference images are attached: transfer style only, never subjects.
 pub const REF_STYLE_INSTRUCTION: &str = "Study the attached reference images ONLY for icon art style: outline weight, shading steps, colour saturation, glint placement and polish. Copy no objects, characters, logos or layout from them; draw only the icon requested above.";
@@ -1080,7 +1083,7 @@ pub fn build_ui_variant_prompt(
         skin.mood
     };
     let raw = format!(
-        "{ref_clause}, formatted as a 2D game UI sprite sheet in {} aesthetic ({}), evenly spaced {}x{} grid with generous gutters on a flat uniform {} chroma-key background for clean alpha cutout, containing: {}, strictly zero text, no letters, no numbers, no watermarks, and no copied logos",
+        "{ref_clause}, formatted as a 2D game UI sprite sheet in {} aesthetic ({}), evenly spaced {}x{} grid with generous gutters on a flat uniform {} chroma-key background for clean alpha cutout, containing: {}, strictly zero text, no letters, no numbers, no watermarks, no copied logos, {SAFE_ART_RULE}",
         skin.name,
         skin_spec,
         recipe.cols,
@@ -2499,6 +2502,13 @@ mod tests {
         assert_eq!(d[32 * n + 32][3], 255);
         assert_eq!(d[20 * n + 20][3], 255);
         assert!(cutout_flat_background(&out).is_none());
+    }
+
+    #[test]
+    fn every_ui_prompt_carries_the_safe_art_rule() {
+        assert!(build_single_icon_prompt("obsidian", "rock", None).unwrap().contains("no blood, gore"));
+        assert!(build_ui_sheet_prompt("obsidian", "icons_sheet").unwrap().contains("no blood, gore"));
+        assert!(build_ui_variant_prompt("obsidian", "icons_sheet", None, 1).unwrap().contains("no blood, gore"));
     }
 
     #[test]
