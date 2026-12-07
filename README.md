@@ -25,6 +25,20 @@ Open the [latest release](https://github.com/cayleb-james2008/open-ro/releases/l
 | Linux (64-bit) | `openro-rs-x86_64-unknown-linux-gnu` |
 | Linux (ARM) | `openro-rs-aarch64-unknown-linux-gnu` |
 
+**Or install with one line.** On Mac and Linux, paste this into Terminal:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/cayleb-james2008/open-ro/main/scripts/install.sh | sh
+```
+
+On Windows, paste this into PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/cayleb-james2008/open-ro/main/scripts/install.ps1 | iex
+```
+
+Both check the download against the published checksum before installing. Or do it by hand:
+
 1. **Download** the file above. On Mac and Linux, make it runnable: `chmod +x openro-rs-*`.
 2. **Run it.** Double-click it on Windows, or run it from a terminal on Mac and Linux. A window opens at `http://127.0.0.1:8077`.
 3. **Connect an AI model** in Settings (see below), then type what you want to make.
@@ -56,7 +70,7 @@ Next to the chat you can look at what was made: a 3D preview, the code, assets, 
 
 ## Safety and approvals
 
-- Everything runs on your computer. Your projects, settings and keys stay in the data folder.
+- Everything runs on your computer. Your projects, settings and keys stay in the data folder: `~/.local/share/openro` on Linux, `~/Library/Application Support/OpenRO` on Mac, `%APPDATA%\OpenRO` on Windows (or `openro-data` if you already have one where you start it).
 - The agent cannot publish a live version, change DataStore values, broadcast messages, or set Robux prices on its own. Those wait for your explicit yes.
 - Prices stay unapproved until you approve them. The Discord and Roblox Ads tools can propose spending, but only you can approve it, and ads do not spend anything until you set a cap.
 - Code the agent writes is checked before you ship, and the Ship tab shows what still needs attention.
