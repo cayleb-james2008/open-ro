@@ -1899,6 +1899,21 @@ pub fn ensure_agent_hooks(shared: &Arc<Shared>, agent: &mut Agent) {
             crate::asset_library::index_local_assets(data_dir, &proj)
         }));
     }
+    if agent.hooks.juice_critic_judge.is_none() {
+        let srv = Arc::clone(shared);
+        agent.hooks.juice_critic_judge = Some(Arc::new(move |args| {
+            let proj = args
+                .get("project")
+                .and_then(|v| v.as_str())
+                .and_then(|id| resolve_project_dir(&srv, id))
+                .or_else(|| srv.active_project_dir())
+                .unwrap_or_else(|| srv.assets_root.clone());
+            let client = crate::teamwork::juice_vision_client(&srv);
+            let reports = proj.join("build/reports");
+            let vision = |prompt: &str| client.as_ref().and_then(|c| c.vision_critique_agy(&reports, prompt).ok());
+            crate::juice_critic::judge(&proj, args, Some(&vision))
+        }));
+    }
     if agent.hooks.vfx_effect_generate.is_none() {
         let srv = Arc::clone(shared);
         agent.hooks.vfx_effect_generate = Some(Arc::new(move |args| {
