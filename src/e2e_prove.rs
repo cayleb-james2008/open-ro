@@ -873,7 +873,8 @@ pub fn map_fail_codes_to_bounces(fail_codes: &[String]) -> Vec<Value> {
             "WORLD.NO_PATHFINDING" => &["engineer"],
             "WORLD.VISUAL_COMPARE_FAILED" => &["lookdev", "sculptor", "artisan"],
             "WORLD.LIGHTING_INCOMPLETE" => &["lookdev"],
-            "VFX.NO_LIVE_FEEL" => &["juice"],
+            "VFX.NO_LIVE_FEEL" | "VFX.FLAT_IMPACT" | "VFX.NO_SHAKE" | "VFX.SINGLE_LAYER"
+            | "VFX.STATIC_FRAMES" | "VFX.WEAK_REWARD" => &["juice"],
             "UI.PROCEDURAL_FALLBACK_SLOP" => &["artisan"],
             "UI.STALE_OR_EMPTY_STATE" => &["artisan", "engineer"],
             c if c.starts_with("UI.") => &["artisan"],
@@ -1568,6 +1569,32 @@ pub fn run_e2e_prove(shared: &Shared, r: &ProjectRef, body: &Value) -> Result<Va
         }
     }
 
+    // Juice gate: when the juice critic captured frames, its verdict must pass (score_10 >= 8).
+    if let Some(juice) = std::fs::read(r.dir.join(crate::juice_critic::REPORT_REL))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+    {
+        let extra = crate::juice_critic::gate_codes(&juice);
+        if !extra.is_empty() {
+            let mut codes: Vec<String> = report["fail_codes"]
+                .as_array()
+                .map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect())
+                .unwrap_or_default();
+            for c in extra {
+                if !codes.contains(&c) {
+                    codes.push(c);
+                }
+            }
+            let bounces = map_fail_codes_to_bounces(&codes);
+            if let Some(obj) = report.as_object_mut() {
+                obj.insert("passed".to_string(), json!(false));
+                obj.insert("status".to_string(), json!("FAIL"));
+                obj.insert("fail_codes".to_string(), json!(codes));
+                obj.insert("critic_bounces".to_string(), json!(bounces));
+                obj.insert("juice_critic".to_string(), juice);
+            }
+        }
+    }
     if let Some(obj) = report.as_object_mut() {
         obj.insert("visual_compare".to_string(), visual_compare_meta);
         obj.insert("preview_jpegs".to_string(), json!(preview_jpegs));

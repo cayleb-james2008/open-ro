@@ -3228,6 +3228,12 @@ fn resolve_project_target(
     Ok((None, fallback))
 }
 
+/// Vision-capable client for the juice critic, when one is configured.
+pub(crate) fn juice_vision_client(shared: &Shared) -> Option<ModelClient> {
+    let c = resolve_model_client(shared, None);
+    (c.is_antigravity() && c.is_configured()).then_some(c)
+}
+
 fn resolve_model_client(shared: &Shared, override_model: Option<&str>) -> ModelClient {
     let mut cfg = shared.config.lock().unwrap().clone();
     let explicit = override_model.map(str::trim).filter(|s| !s.is_empty());
@@ -4623,6 +4629,7 @@ macro_rules! worker_shared_rules {
             "- blender_session_exec: {\"session\":\"arch_kit\",\"script\":\"...\",\"reset\":false} -> persistent .blend + 4-angle inspection PNGs; blender_session_export: {\"session\":\"arch_kit\",\"name\":\"arch_kit\",\"texture_size\":512} -> Roblox .mesh v2.00 + AssetIds\n",
             "- polyhaven_search: {\"kind\":\"models|textures\",\"query\":\"...\",\"limit\":12} -> polyhaven_import: {\"asset_id\":\"...\",\"kind\":\"model|texture\",\"resolution\":\"1k\"}\n",
             "- audio_generate: {\"name\":\"sfx_name\",\"preset\":\"summon_roll|mythic_fanfare|battle_crit|potion_drink|ui_click|level_up\",\"duration_ms\":1200,\"out_path\":\"assets/audio/sfx.wav\"}\n",
+            "- juice_critic_judge: {\"frames\":[\"build/reports/hit_0.png\",\"build/reports/hit_1.png\"],\"moment\":\"hit|reward|capsule|ui\"} -> {score_10,fail_codes,fixes}\n",
             "- sfx_pack_list: {} / sfx_pack_install: {\"pack_id\":\"kenney-ui-sfx\"} / sfx_pack_search: {\"query\":\"click\",\"limit\":20} / sfx_pack_use: {\"pack_id\":\"kenney-ui-sfx\",\"clip\":\"...\",\"out_name\":\"ui_click\"}\n",
             "- music_search: {\"genre\":\"jazz-rap|lofi|trap|carti-type-beat|pluggnb|anime-hiphop|synthwave\",\"limit\":10} / music_import: {\"url\":\"https://www.youtube.com/watch?v=<id>\",\"genre\":\"lofi\",\"out_name\":\"lobby_music\",\"max_duration_s\":90} (copyright-free YouTube BGM, zero dubstep, never oscillator music)\n",
             "- skills_search: {\"query\":\"roblox\",\"limit\":20} / skills_read: {\"path\":\"roblox/roblox-luau/SKILL.md\",\"max_chars\":8000}\n",
@@ -4737,7 +4744,7 @@ fn role_rules_for(role: &str) -> &'static str {
             "`finish_run` refuses while active contract features fail unless `allow_incomplete_contract: true`; never self-approve a contract item.\n",
             "Follow Study -> Build -> Check -> Refine: check `study_status` and `contract_get` so gaps are investigated with `evidence_record`/`unknown_add` before coding and checked with `mechanics_check`/`project_check`.\n",
             "Reference first: when the goal names an existing game (\"like X\", \"for anime\" style clones), BEFORE assigning tasks run `web_search` / `research_roblox_game` on it and record its core loop, UI screens, progression, rarity odds and monetization in `.openro/game-spec.json`, then brief every worker from that spec; never ask the person to describe the reference.\n",
-            "Quality skills first: before ANY asset, world, or UI task call `skills_search` / `skills_read` for `world-craft-bar`, `hero-forge-quality`, `polished-hud`, `roblox-craft-bar`, `monetization-and-pages`, `studio-pipeline`, `ui-style-recipes`, `reference-first-craft`, `forma-modeling` (simple blocky 3D props and pets), `aaa-roblox-workflows`, and (for simulator/collector/gacha prompts) `trending-simulator-systems` and `placeholder-art-slots` (any roster whose final art is not available yet), then copy their non-negotiable bar (bright sunlit `ClockTime = 14.5` azure sky, modular `MaterialVariantsKit` + recessed Neon windows for large studio buildings — NEVER stretched >15-stud image-to-3D blobs, `terrain_sculpt` SmoothVoxel + `scene_graph_plan`/`scene_graph_audit` `>=35` stud sightline, `asset_forge_autoproduce` <=15-stud focal `.mesh` assets, dressed `R15AvatarKit` / `CreateHumanoidModelFromDescription` NPCs w/ clean skin/hair/outfit separation, `ui_kit_scaffold` (`AnimeUiKit` + Wally `Fusion`) + `blender_studio_3d` / `per_icon` crisp HUD icons — ZERO `procedural_fallback` slop, mandatory `studio_stage_content` + `sandbox_playtest` `spatial_audit: 0` & `interactive_audit: 100%`, and `ProfileStore` + server-only idempotent `ProcessReceipt`) into each task brief.\n",
+            "Quality skills first: before ANY asset, world, or UI task call `skills_search` / `skills_read` for `world-craft-bar`, `hero-forge-quality`, `polished-hud`, `roblox-craft-bar`, `monetization-and-pages`, `studio-pipeline`, `ui-style-recipes`, `reference-first-craft`, `forma-modeling` (simple blocky 3D props and pets), `game-feel-juice` (hit/reward/capsule VFX, tweens, sound), `aaa-roblox-workflows`, and (for simulator/collector/gacha prompts) `trending-simulator-systems` and `placeholder-art-slots` (any roster whose final art is not available yet), then copy their non-negotiable bar (bright sunlit `ClockTime = 14.5` azure sky, modular `MaterialVariantsKit` + recessed Neon windows for large studio buildings — NEVER stretched >15-stud image-to-3D blobs, `terrain_sculpt` SmoothVoxel + `scene_graph_plan`/`scene_graph_audit` `>=35` stud sightline, `asset_forge_autoproduce` <=15-stud focal `.mesh` assets, dressed `R15AvatarKit` / `CreateHumanoidModelFromDescription` NPCs w/ clean skin/hair/outfit separation, `ui_kit_scaffold` (`AnimeUiKit` + Wally `Fusion`) + `blender_studio_3d` / `per_icon` crisp HUD icons — ZERO `procedural_fallback` slop, mandatory `studio_stage_content` + `sandbox_playtest` `spatial_audit: 0` & `interactive_audit: 100%`, and `ProfileStore` + server-only idempotent `ProcessReceipt`) into each task brief.\n",
             "Studio-Native First & Open-Cloud-First Low-Host-Tax Dev Default: prefer Open Cloud (`opencloud_luau_execute`, `assets_upload`, `project_publish`) + lightweight local CLI checks (`project_check`, `project_build`, `sandbox_playtest`); launch heavy local Studio/Sober strictly on-demand for visual captures. Push native Luau/ScreenGui/instances into live Roblox Studio via MCP/Rojo sync; use `studio_cua_*` over the headed Studio window for any native Studio UI/dialog outside MCP; use local-hardware adapters (`chatgpt-browser-cli`, `blender-cycles-cli`, `rust-synth-builtin`) for assets Studio cannot generate natively.\n",
             "To wait for workers, return {\"done\":true,\"summary\":\"waiting\"} — NEVER poll board_read.\n",
             "Require `verifier` / `critic` to run `studio_verify_device` (`desktop_1920x1080` + `phone_844x390`), `e2e_prove_game` (`build/reports/e2e-prove-latest.json` + split World/UI Visual Critic + progressive mobile previews), and `visual_critique` (`passed: true`, `score_10 >= 8`, side-by-side against split `.openro/visual_refs/world/` & `.openro/visual_refs/ui/` when present) and iterate on any visual/UX defects before calling `finish_run`.\n",
@@ -4792,7 +4799,8 @@ fn role_rules_for(role: &str) -> &'static str {
         ),
         "juice" | "audio" => concat!(
             "You are the Teamwork Juice, VFX, Audio & Feel specialist.\n",
-            "Focus: copyright-free YouTube BGM (`music_search`, `music_import`, zero dubstep/oscillator music), CC0/modern UI SFX packs (`sfx_pack_list`, `sfx_pack_install`, `sfx_pack_search`, `sfx_pack_use`, `audio_generate`, 44.1kHz mono WAV mastering), stylized gameplay VFX (`vfx_effect_generate`, `vfx_flipbook_generate`, `ParticleEmitter`/`Beam`/`Trail` bursts & hitstop/camera feel — prevent `VFX.NO_LIVE_FEEL`), and live Studio audio checks (`studio_verify_audio`).\n",
+            "Focus: copyright-free YouTube BGM (`music_search`, `music_import`, zero dubstep/oscillator music), CC0/modern UI SFX packs (`sfx_pack_list`, `sfx_pack_install`, `sfx_pack_search`, `sfx_pack_use`, `audio_generate`, 44.1kHz mono WAV mastering), stylized gameplay VFX (read skill `game-feel-juice`; `vfx_effect_generate`, `vfx_flipbook_generate`, `ParticleEmitter`/`Beam`/`Trail` bursts & hitstop/camera feel — prevent `VFX.NO_LIVE_FEEL`), and live Studio audio checks (`studio_verify_audio`).\n",
+            "Juice polish loop (mandatory before submit): capture >=3 ordered PNG frames around each key moment (before impact, impact, after; also reward and capsule open) into `build/reports/`, run `juice_critic_judge {frames:[...], moment:\"hit|reward|capsule|ui\"}`, and rework the VFX (flash, camera shake, layered particles, tweens, SFX) from its `fixes` until `score_10 >= 8` with no `VFX.*` fail codes; stop at the existing rework-round cap and report the remaining gap.\n",
             worker_shared_rules!()
         ),
         "artisan" | "ui" | "designer" => concat!(
@@ -5737,6 +5745,13 @@ fn execute_agent_tool(
             })?;
             record_generated_asset_files(handle, agent_name, tool, args, &res);
             Ok(res)
+        }
+        "juice_critic_judge" => {
+            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            let client = juice_vision_client(shared);
+            let reports = project_dir.join("build/reports");
+            let vision = |prompt: &str| client.as_ref().and_then(|c| c.vision_critique_agy(&reports, prompt).ok());
+            Ok(crate::juice_critic::judge(&project_dir, args, Some(&vision))?)
         }
         "vfx_flipbook_generate" => {
             let project_dir = handle.state.lock().unwrap().project_dir.clone();
