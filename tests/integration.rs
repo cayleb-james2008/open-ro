@@ -34,7 +34,7 @@ fn scenario_script() -> Vec<String> {
         json!({ "skill": "round_manager", "args": { "create_round": true } }).to_string(),
         json!({ "tool": "write_script", "args": { "path": "ServerScriptService.RoundManager", "use_generated": true } }).to_string(),
         json!({ "tool": "playtest", "args": {} }).to_string(),
-        json!({ "done": true, "summary": "Added the round manager and the playtest passes — your round now starts." }).to_string(),
+        json!({ "done": true, "summary": "Added the round manager and the playtest passes — your round now starts.\nAssumed: nothing." }).to_string(),
     ]
 }
 
@@ -253,7 +253,7 @@ fn full_loop_repairs_failed_playtest_then_revert_restores_tree() {
     );
     assert_eq!(
         outcome.summary,
-        "Added the round manager and the playtest passes — your round now starts."
+        "Added the round manager and the playtest passes — your round now starts.\nAssumed: nothing."
     );
 
     // Final tree state in the mock: the repaired script is in place.
@@ -439,6 +439,18 @@ fn one_ask_writes_two_scripts_from_two_skills() {
     assert_eq!(restored.len(), 2, "both scripts reverted: {restored:?}");
     let tree = agent.place_tree().unwrap();
     assert_eq!(tree["scripts"], json!({}), "tree is empty after revert");
+}
+
+#[test]
+fn loose_summary_goes_back_to_the_agent_not_the_user() {
+    let script = vec![
+        json!({ "done": true, "summary": "I looked at your game and everything seems to be in place, with the round manager and the spawn pad working together nicely." }).to_string(),
+        json!({ "done": true, "summary": "Your game is in place: round manager and spawn pad both present.\nAssumed: nothing." }).to_string(),
+    ];
+    let (mut agent, _stub) = agent_with_script(script);
+    let out = agent.run_ask("chat-1", "is my game ok?").expect("ask completes");
+    assert!(out.summary.ends_with("Assumed: nothing."), "user sees the checked version: {}", out.summary);
+    assert!(out.transcript.join("\n").contains("summary not tight"), "first try was sent back");
 }
 
 #[test]

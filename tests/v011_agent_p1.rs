@@ -887,7 +887,7 @@ else:
             {{"tool": "study_status", "args": {{}}}}
         ],
         "done": True,
-        "summary": "Recorded evidence, resolved unknown with proof, checked mechanics, and verified study status."
+        "summary": "Recorded evidence, resolved unknown with proof, checked mechanics, and verified study status.\nAssumed: nothing."
     }})
 "#,
             count = dir.join("count.txt").to_string_lossy(),
