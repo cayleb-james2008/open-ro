@@ -59,6 +59,7 @@ pub mod sse;
 pub mod studio_audio;
 pub mod studio_confinement;
 pub mod studio_embed;
+pub mod supervise;
 pub mod studio_plugin;
 pub mod studio_stream;
 pub mod studio_sync;
