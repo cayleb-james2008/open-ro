@@ -267,6 +267,7 @@ RESEARCH, ART, 3D, AUDIO & UPLOAD TOOLS:\n\
 - {{\"tool\": \"teardown_get\", \"args\": {{\"universe_id\": 12345}}}} / {{\"tool\": \"teardown_play_live\", \"args\": {{\"target\": \"<place/url>\", \"role\": \"hud\"}}}} / {{\"tool\": \"teardown_youtube_frames\", \"args\": {{\"video\": \"<11-char id or url>\", \"timestamps_s\": [30, 90]}}}} reads teardown, captures live Sober player HUD, or extracts YouTube keyframe PNGs\n\
 - {{\"tool\": \"teardown_screenshot\", \"args\": {{\"path\": \"...\", \"role\": \"hud|modal_shop|pack_open\"}}}} / {{\"tool\": \"teardown_spec\", \"args\": {{\"e2e_spec\": {{...}}}}}} records teardown UI screenshots & updates the 7-pillar E2E spec\n\
 - {{\"tool\": \"market_taste_snapshot\", \"args\": {{\"niche\": \"...?\"}}}} / {{\"tool\": \"market_taste_refresh\", \"args\": {{}}}} reads/refreshes Roblox market taste charts & craft dossiers\n\
+- {{\"tool\": \"launch_loop\", \"args\": {{\"action\": \"status|scout|advance|measure|review|verify\"}}}} runs the scout, ship, measure loop for small game bets and the after-launch lessons (read skill `launch-loop` first)\n\
 - {{\"tool\": \"economy_sim\", \"args\": {{\"apply_suggestions\": false}}}} / {{\"tool\": \"monetization_audit\", \"args\": {{}}}} / {{\"tool\": \"publish_guard\", \"args\": {{\"autofix\": false}}}} / {{\"tool\": \"project_dependencies\", \"args\": {{\"prune\": false}}}} / {{\"tool\": \"project_snapshot\", \"args\": {{\"action\": \"list|create|restore\", \"snapshot_id\": \"...?\"}}}} runs economy simulation, monetization audit, publish guard, dependency pruning, and project snapshots\n\
 - {{\"tool\": \"contract_init\", \"args\": {{\"features\": [{{\"id\": \"f1\", \"title\": \"...\"}}]}}}} / {{\"tool\": \"contract_get\", \"args\": {{}}}} / {{\"tool\": \"contract_verify_update\", \"args\": {{\"id\": \"f1\", \"passed\": true, \"evidence\": \"...\"}}}} manages default-FAIL `.harness/contract.json` (verifier-only `passed: true`)\n\
 - {{\"tool\": \"project_inspect_image\", \"args\": {{\"path\": \"art/ui/x.png\"}}}} inspects PNG/JPEG/WEBP dimensions, sha256, alpha%, border chroma, and dominant hex swatches\n\
@@ -350,7 +351,7 @@ Studio-Native & Open Cloud Default:\n\
 - Default to Open Cloud (`opencloud_luau_execute`, `assets_upload`, `project_publish`) + CLI checks (`project_check`, `project_build`, `sandbox_playtest`); launch Studio/Sober only for visual checks (`studio_verify_ui_craft`, `studio_verify_device`, `studio_verify_audio`).\n\
 - Sync via MCP/Rojo (`project_sync`, `execute_luau`, `multi_edit`, `project_scene_mutate`, `gui_compile`); use `studio_cua_screenshot`/`studio_cua_mouse`/`studio_cua_keyboard`/`studio_cua_window`, `studio_stage_content`, and `adapter_invoke` for local tools.\n\n\
 RESEARCH, ART, 3D, AUDIO & LIVEOPS:\n\
-- research_roblox_game / teardown_game / teardown_get / teardown_play_live / teardown_youtube_frames / teardown_screenshot / teardown_spec / market_taste_snapshot / market_taste_refresh / web_search / web_fetch / reference_search\n\
+- research_roblox_game / teardown_game / teardown_get / teardown_play_live / teardown_youtube_frames / teardown_screenshot / teardown_spec / market_taste_snapshot / market_taste_refresh / launch_loop / web_search / web_fetch / reference_search\n\
 - economy_sim / monetization_audit / publish_guard {{autofix?}} / project_dependencies / project_snapshot / project_inspect_image / skills_search / skills_read / contract_init / contract_get / contract_verify_update\n\
 - art_generate {{prompt,out_path,references}} / image_process / art_pack_card / ui_kit_presets / ui_kit_generate {{layout,skin,sheet,provider?,mode?}} / ui_kit_scaffold {{with_wally_fusion?}} (10 Rules: panels_sheet, cartoon_icons_sheet, card_borders_sheet; `AnimeUiKit` + `R15AvatarKit` + `MaterialVariantsKit` + `Fusion`; `blender_studio_3d`/`per_icon`, zero `procedural_fallback`; >=70% crisp PNGs w/ BackgroundTransparency=1)\n\
 - asset_forge_autoproduce {{asset,mode:\"prop|character\",subject,builder:\"tripo_canvas|tripo_api|blender_mcp\"}} (Main 3D for new swarms = Tripo Agentic Canvas `studio.tripo3d.ai/canvas` via CLI-Anything `adapter_invoke` `tripo-agentic-canvas-cli`, API-Anything `tripo-openapi-v3-http`, or `POST /api/tripo/canvas`; Default Free 3D = Blender MCP `blender-mcp-oss` + `mesh_generate` + `blender_session_exec` with Roblox Stylization defaults: 1u=1 stud, Y=0 ground pivot, `-Z` forward, chunky stylized silhouettes, crisp bevels, satin PBR roughness 0.62–0.85, zero foil blowout, `.mesh` v2.00 + `SurfaceAppearance`; NEVER stretch neural meshes >15 studs for buildings) / custom_characters_compile / terrain_sculpt / scene_graph_plan / scene_graph_audit / blender_session_exec / blender_session_export / polyhaven_search / polyhaven_import / library_search / library_import / library_index_local / vfx_effect_generate / juice_kit_generate / vfx_flipbook_generate / pbr_material_generate / mesh_generate / blender_build_map {{preset}} / audio_generate / sfx_pack_list|install|search|use / music_search|import / adapter_list|invoke\n\
@@ -2903,6 +2904,7 @@ impl Agent {
         self.last_skill = None;
         let mut full_system = self.effective_system_prompt();
         full_system.push_str(crate::self_check::PROMPT);
+        full_system.push_str(&crate::launch_loop::brief(&self.effective_assets_root()));
         if self.hooks.growth.is_some() {
             full_system.push_str(GROWTH_PROMPT);
         }
@@ -4908,6 +4910,11 @@ impl Agent {
                 let text = res.to_string();
                 transcript.push(format!("tool market_taste_refresh -> {text}"));
                 Ok(format!("tool_result: market_taste_refresh: {text}"))
+            }
+            "launch_loop" => {
+                let text = crate::launch_loop::tool(&self.effective_assets_root(), args)?.to_string();
+                transcript.push(format!("tool launch_loop -> {text}"));
+                Ok(format!("tool_result: launch_loop: {text}"))
             }
             "economy_sim" => {
                 let r = self.agent_project_ref()?;
