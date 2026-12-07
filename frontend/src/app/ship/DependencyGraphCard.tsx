@@ -42,7 +42,7 @@ export function DependencyGraphCard({
       return;
     }
     if (res.after) setGraph(res.after);
-    toast.success(`Cleaned: ${res.fixed_requires ?? 0} require(s), ${res.pruned_modules ?? 0} module(s), ${res.pruned_remotes ?? 0} remote(s)`);
+    toast.success(`Cleaned: ${res.fixed_requires ?? 0} require(s), ${res.pruned_remotes ?? 0} remote(s). Unused modules kept: ${res.after?.unused_modules.length ?? 0}`);
   };
 
   const s = graph?.summary;

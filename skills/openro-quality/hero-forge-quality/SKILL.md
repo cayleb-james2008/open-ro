@@ -1,6 +1,6 @@
 ---
 name: hero-forge-quality
-description: The quality bar and exact tool loop for a hero 3D asset in OpenRO. Use before any asset_forge_autoproduce, sheet generation, or mesh approval. Enforces original detailed design, readable anime features, layered geometry, unmodified parity, and cold visual re-check at hy4-flash tier.
+description: The quality bar and exact tool loop for a hero 3D asset in OpenRO. Use before any asset_forge_autoproduce, sheet generation, or mesh approval. Enforces detailed design, readable anime features, layered geometry, unmodified parity, and cold visual re-check at hy4-flash tier.
 ---
 
 # Hero Forge Quality
@@ -26,7 +26,7 @@ Read this before calling `asset_forge_autoproduce` or approving any mesh.
 1. `skills_read {"name":"hero-forge-quality"}` (this file).
 2. Generate the ART FIRST with `art_generate` (ChatGPT image engine; character and world choices are the owner's). Ask for an ultra-wide 3:1 orthographic FRONT|SIDE|BACK turnaround of the finished hero asset with eye-level camera, flat neutral grey background, no labels, no borders, and the full silhouette with margin. Keep the byte-exact original PNG; if the engine returns a character-art pending review, do not proceed until independent vision and lead pixel review both PASS on that exact SHA-256.
 3. Reframe the original art into the frozen sheet spec with `src/bin/asset_forge_sheet_from_art.py`: BiRefNet-matte each panel, scale to at most 62% of a 512px cell, paste on flat #808080, compose 1536x512. This is the ONLY acceptable way to make a ChatGPT sheet pass the unmodified validator; the original art is never overwritten. Run `sheet_validate` and require `passed=true`.
-4. Call `asset_forge_autoproduce` with `{"asset": "<key>", "mode":"character|prop", "subject":"<original design>", "builder":"tripo_studio", "seed":42}` so the validated sheet goes to Tripo (`tripo_api` if a key is set up instead; `blender_mcp` when it must be free). Local image-to-3D was removed. Never upload, and never accept a mesh whose unmodified parity failed.
+4. Call `asset_forge_autoproduce` with `{"asset": "<key>", "mode":"character|prop", "subject":"<the requested subject>", "builder":"tripo_studio", "seed":42}` so the validated sheet goes to Tripo (`tripo_api` if a key is set up instead; `blender_mcp` when it must be free). Local image-to-3D was removed. Never upload, and never accept a mesh whose unmodified parity failed.
 5. If `ok=false`, read `errors`. Fix the DESIGN (subject wording or seed), not the gate. Never set `uploaded=true` and never approve a failed mesh.
 6. Open the returned `sheetPath` and `parity.comparePath` with `project_inspect_image`, run `studio_stage_content`, and verify bottom-anchored R15 accessories use `SpecialMesh.Offset = Vector3.zero`.
 7. Check the bar: anime feature readable in front view? four detail layers present? three finishes? distinct side/back? If any answer is no, run autoproduce again with a richer `subject` and a different seed. Maximum three honest iterations; if still below bar, report FAIL with the exact reason.
@@ -36,6 +36,5 @@ Read this before calling `asset_forge_autoproduce` or approving any mesh.
 
 - No scripted Blender UV-sphere/cone/cube primitive meshes or raw neon `Part` landmark boxes posing as focal 3D assets.
 - No sunken head/crown accessories (`SpecialMesh.Offset = -part.Size.Y * 0.5`) or undressed R15 mannequins lacking `585x559` painted `Shirt`/`Pants` PNGs.
-- No named real-world IP or meme copied into a design.
 - No external upload, no cloud publish, no spend.
 - No claim of a device pass from a screenshot at the wrong viewport.

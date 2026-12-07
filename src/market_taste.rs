@@ -1780,7 +1780,7 @@ static NICHE_PROFILES: [NicheProfile; 8] = [
             "Clean modal HUD occlusion and clear 'Next Goal' guidance from the first 5 seconds",
             "Complete server-authoritative DataStore persistence, RemoteEvent validation, and zero console error verification",
         ],
-        pitch_prompt: "Build an original Roblox Anime RNG & Card game tailored strictly to the user's brief and GDD: server-authoritative RNG/pity/economy/DataStore systems, responsive non-overlapping UI with Settings-only Light/Dark & flash toggles, custom UV-textured Blender meshes, synthesized project audio, reference-guided anime character art bound via AssetIds.luau, and verified Playtest Runner checks.",
+        pitch_prompt: "Build a Roblox Anime RNG & Card game tailored strictly to the user's brief and GDD: server-authoritative RNG/pity/economy/DataStore systems, responsive non-overlapping UI with Settings-only Light/Dark & flash toggles, custom UV-textured Blender meshes, synthesized project audio, reference-guided anime character art bound via AssetIds.luau, and verified Playtest Runner checks.",
     },
     NicheProfile {
         id: "viral-sim-tycoon",
@@ -1975,7 +1975,7 @@ static NICHE_PROFILES: [NicheProfile; 8] = [
         tagline: "Iconic stylized characters, tense objective floors, and tight 3-minute social survival rounds.",
         craft_bar: "Match top-trending mascot horror craft: unmistakable stylized character silhouettes, rim-lit moody rooms with warm guide lamps (never unreadable pitch-black), and tight 3-minute tension arcs.",
         gameplay_loop: &[
-            "Lobby Prep: Pick an original mascot role (Extractor, Runner, Medic) and enter the 4-player elevator queue",
+            "Lobby Prep: Pick a mascot role (Extractor, Runner, Medic) and enter the 4-player elevator queue",
             "Floor Objectives: Complete 4 tactile skill-check machines across interconnected themed rooms while dodging patrolling hunters",
             "Extraction Rush: Elevator chimes open -> 25-second sprint back to safety before doors lock",
             "Deeper Floors: Escalate difficulty and payout each floor or cash out with rare character unlock currency",
@@ -2026,9 +2026,9 @@ static NICHE_PROFILES: [NicheProfile; 8] = [
         quality_boosts: &[
             "Rim-lit stylized hallways with color-coded floor stripes and glowing objective beacons (zero blind black walls)",
             "Clean radial skill-check ring with generous feedback + instant elevator spectator camera cycle",
-            "Expressive original mascot role pedestals in a vibrant sunlit lobby atrium",
+            "Expressive mascot role pedestals in a vibrant sunlit lobby atrium",
         ],
-        pitch_prompt: "Build a Co-op Mascot Floor-Survival experience: a vibrant lobby atrium with original character role pedestals (Extractor, Runner, Medic), rim-lit multi-room facility floors with warm guide lanterns, skill-check machines + Co-op Circuit Overcharge twist, server-authoritative PathfindingService hunter patrol with proximity heartbeat cues, spectator camera cycle, elevator extraction, and DataStore unlock saves.",
+        pitch_prompt: "Build a Co-op Mascot Floor-Survival experience: a vibrant lobby atrium with character role pedestals (Extractor, Runner, Medic), rim-lit multi-room facility floors with warm guide lanterns, skill-check machines + Co-op Circuit Overcharge twist, server-authoritative PathfindingService hunter patrol with proximity heartbeat cues, spectator camera cycle, elevator extraction, and DataStore unlock saves.",
     },
     NicheProfile {
         id: "tactical-arena-pvp",

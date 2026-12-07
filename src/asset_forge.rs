@@ -884,7 +884,7 @@ pub fn build_sheet_prompt(
             "R15"
         };
         let subject = string_field(tokens, &["subject", "character", "meme"])
-            .unwrap_or_else(|| "an original stylized Roblox-safe character".to_string());
+            .unwrap_or_else(|| "a stylized Roblox-safe character".to_string());
         lines.push(format!("Subject: {subject}. {ref_line}"));
         let base = string_field(tokens, &["base_sheet", "base_turnaround"])
             .map(|p| validate_ref_path(&p))
@@ -898,13 +898,13 @@ pub fn build_sheet_prompt(
             )),
         }
         if let Some(meme) = string_field(tokens, &["meme"]) {
-            lines.push(format!("Reference blending: keep the meme/character recognisable in silhouette only; translate it into an original toy-like design."));
+            lines.push(format!("Reference blending: keep the meme/character faithful and recognisable, in chunky toy-like Roblox forms."));
             let _ = meme;
         }
         lines.push("Style: Roblox-safe stylized proportions, chunky toy forms, readable bevels, no realistic human anatomy, no photorealism, no gore, no logos.".to_string());
     } else {
         let subject = string_field(tokens, &["subject", "prop", "tool", "map"])
-            .unwrap_or_else(|| "an original stylized prop/tool".to_string());
+            .unwrap_or_else(|| "a stylized prop/tool".to_string());
         let dimensions = match tokens.get("dimensions") {
             Some(Value::Object(m)) => {
                 let unit = string_field(tokens, &["unit"]).unwrap_or_else(|| "studs".to_string());
@@ -954,7 +954,7 @@ pub fn build_hero_prompt(
         return Err("hero tokens must be a JSON object".to_string());
     }
     let subject = string_field(tokens, &["subject", "character", "prop", "tool", "meme"])
-        .unwrap_or_else(|| "an original stylized Roblox prop".to_string());
+        .unwrap_or_else(|| "a stylized Roblox prop".to_string());
     let ref_line = match reference.map(str::trim).filter(|s| !s.is_empty()) {
         Some(r) => {
             if r.ends_with(".png") || r.ends_with(".jpg") || r.ends_with(".jpeg") || r.contains('/') {
