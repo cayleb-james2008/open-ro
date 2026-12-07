@@ -2084,7 +2084,10 @@ fn run_per_icon_ui_generation(
     let mut pngs: Vec<(String, Vec<u8>)> = Vec::new();
     for icon_name in &requested_icons {
         match gen_icon(icon_name, "") {
-            Ok(bytes) => pngs.push((icon_name.clone(), bytes)),
+            Ok(bytes) => {
+                pngs.push((icon_name.clone(), bytes));
+                refresh_set_anchors(root, skin.id, &pngs);
+            }
             Err(e) => {
                 return Ok(json!({
                     "ok": false,
@@ -2097,6 +2100,7 @@ fn run_per_icon_ui_generation(
     }
 
     let polish = polish_icon_set(&mut pngs, POLISH_MAX_ROUNDS, &mut gen_icon);
+    refresh_set_anchors(root, skin.id, &pngs);
 
     let mut generated = Vec::new();
     for icon_name in &requested_icons {
@@ -2243,6 +2247,25 @@ pub fn defect_hints_to_prompt(defects: &[String]) -> String {
     } else {
         format!("Targeted fixes: {}.", fixes.join("; "))
     }
+}
+
+/// The first icon that passes becomes the set's style anchor; with the 2 best others it is added to
+/// the style lock, so every later icon, retry, game pass and UI asset is generated next to them.
+fn refresh_set_anchors(root: &Path, skin_id: &str, pngs: &[(String, Vec<u8>)]) {
+    let audit = audit_pngs(pngs);
+    let scored: Vec<(String, u64)> = audit["per_icon"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| Some((p["name"].as_str()?.to_string(), p["score"].as_u64()?)))
+        .collect();
+    let Some(anchor) = scored.iter().find(|(_, s)| *s >= 7).map(|(n, _)| n.clone()) else { return };
+    let mut best: Vec<&(String, u64)> = scored.iter().filter(|(n, s)| *n != anchor && *s >= 7).collect();
+    best.sort_by(|a, b| b.1.cmp(&a.1));
+    let rel = |n: &str| format!("art/ui/{skin_id}/{n}.png");
+    let mut anchors = vec![rel(&anchor)];
+    anchors.extend(best.iter().take(2).map(|(n, _)| rel(n)));
+    crate::style_lock::set_anchors(root, &anchors);
 }
 
 fn audit_pngs(pngs: &[(String, Vec<u8>)]) -> Value {
@@ -2492,6 +2515,22 @@ mod tests {
         assert_eq!(d[32 * n + 32][3], 255);
         assert_eq!(d[20 * n + 20][3], 255);
         assert!(cutout_flat_background(&out).is_none());
+    }
+
+    #[test]
+    fn first_passing_icon_becomes_the_set_anchor_for_later_generations() {
+        let d = std::env::temp_dir().join(format!("anchor-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("art/ui/obsidian")).unwrap();
+        let good = solid_png([200, 40, 40, 255], 8);
+        let pngs: Vec<(String, Vec<u8>)> = ["coin", "gem"].iter().map(|n| (n.to_string(), good.clone())).collect();
+        for (n, b) in &pngs {
+            std::fs::write(d.join(format!("art/ui/obsidian/{n}.png")), b).unwrap();
+        }
+        refresh_set_anchors(&d, "obsidian", &pngs);
+        let refs = crate::style_lock::refs(&d);
+        assert_eq!(refs.first().map(String::as_str), Some("art/ui/obsidian/coin.png"));
+        assert!(refs.len() <= 3);
     }
 
     #[test]
