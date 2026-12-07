@@ -835,15 +835,23 @@ impl McpClient {
         self.call_tool_raw(name, arguments)
     }
 
-    fn call_tool_raw(&mut self, name: &str, mut arguments: Value) -> Result<String, String> {
-        // Checked on every call: the person can switch games in Studio at any time.
-        if name != "list_roblox_studios" && OWNER_DATA_DIR.get().is_some() && self.has_exact_tool("list_roblox_studios") {
+    /// Checked on every call: the person can switch games in Studio at any time. Refuses when
+    /// the project's own game is not open, and pins the call to that Studio's id.
+    fn pin_to_own_studio(&mut self, arguments: &mut Value) -> Result<(), String> {
+        if OWNER_DATA_DIR.get().is_some() && self.has_exact_tool("list_roblox_studios") {
             self.list_roblox_studios()?;
             match (&self.studio_id, &self.other_place) {
                 (None, Some(why)) => return Err(why.clone()),
                 (Some(id), _) if arguments.is_object() => arguments["studio_id"] = json!(id),
                 _ => {}
             }
+        }
+        Ok(())
+    }
+
+    fn call_tool_raw(&mut self, name: &str, mut arguments: Value) -> Result<String, String> {
+        if name != "list_roblox_studios" {
+            self.pin_to_own_studio(&mut arguments)?;
         }
         let result = with_transient_retry(TRANSIENT_RETRY_BACKOFF, || {
             self.request(
@@ -1162,7 +1170,9 @@ impl McpClient {
         if let Some(look) = look_at_position {
             args.insert("look_at_position".to_string(), json!(look));
         }
-        let prepared = self.prepare_official_args("screen_capture", Value::Object(args));
+        let mut prepared = self.prepare_official_args("screen_capture", Value::Object(args));
+        // A screenshot must never come from someone else's open game.
+        self.pin_to_own_studio(&mut prepared)?;
 
         let result = self.request(
             "tools/call",
