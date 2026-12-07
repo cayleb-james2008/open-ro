@@ -872,12 +872,14 @@ pub fn build_single_icon_prompt(
     let skin = find_skin(skin_id)?;
     let key = icon_name.trim().to_ascii_lowercase();
     let stem = key.strip_prefix("icon_").unwrap_or(&key);
-    let desc = sheet_recipes()
-        .into_iter()
-        .flat_map(|r| r.items.into_iter())
-        .find(|it| it.name == key || it.name.strip_prefix("icon_") == Some(stem))
+    // Exact sheet item names keep their sheet description; bare words ("coin") get the object one.
+    let items: Vec<_> = sheet_recipes().into_iter().flat_map(|r| r.items).collect();
+    let desc = items
+        .iter()
+        .find(|it| it.name == key)
         .map(|it| it.prompt_desc.to_string())
         .or_else(|| icon_kind_desc(stem).map(String::from))
+        .or_else(|| items.iter().find(|it| it.name.strip_prefix("icon_") == Some(stem)).map(|it| it.prompt_desc.to_string()))
         .unwrap_or_else(|| format!("a bold, instantly recognizable {} object drawn with its most iconic features", stem.replace('_', " ")));
     let theme_label = variant_theme
         .map(str::trim)
@@ -885,7 +887,7 @@ pub fn build_single_icon_prompt(
         .unwrap_or(skin.name);
     let bg = if desc.contains("green") || desc.contains("emerald") || desc.contains("clover") { "#FF00FF magenta" } else { "#00FF00 green" };
     let raw = format!(
-        "Single centered 512x512 3D anime RPG game UI icon of {desc} in '{theme_label}' aesthetic ({mood}), subject fills about 80% of the frame, unique silhouette specific to this icon kind (gem, potion, shield, egg, sword...) with no shared plate, badge or rounded-square backing shape, thick dark outline, 3-tone shading with a specular glint, sculpted glossy PBR glass and brushed metal shaders, studio key plus cyan/gold rim lighting, soft inner radiance, drawn on a perfectly flat uniform pure {bg} background with no gradient, no shadow on the background and no floor (the background is removed afterwards, so never use that colour inside the icon), strictly zero text, no letters, no numbers, no watermarks",
+        "Single centered 512x512 3D anime RPG game UI icon of {desc} in '{theme_label}' aesthetic ({mood}; the aesthetic name sets colour and mood only, never add objects from it), subject fills about 80% of the frame, unique silhouette specific to this icon kind (gem, potion, shield, egg, sword...) with no shared plate, badge or rounded-square backing shape, thick dark outline, 3-tone shading with a specular glint, sculpted glossy PBR glass and brushed metal shaders, studio key plus cyan/gold rim lighting, soft inner radiance, drawn on a perfectly flat uniform pure {bg} background with no gradient, no shadow on the background and no floor (the background is removed afterwards, so never use that colour inside the icon), strictly zero text, no letters, no numbers, no watermarks",
         mood = skin.mood,
     );
     Ok(raw.split_whitespace().collect::<Vec<_>>().join(" "))
@@ -2583,5 +2585,15 @@ mod ref_prompt_gate {
     #[test]
     fn reference_instruction_does_not_read_as_character_art() {
         assert!(!super::REF_STYLE_INSTRUCTION.to_lowercase().contains("character"));
+    }
+}
+
+#[cfg(test)]
+mod bare_icon_names {
+    /// "coin" once borrowed the sheet's "octagonal emblem" wording and came out as a framed badge.
+    #[test]
+    fn bare_name_gets_the_object_description() {
+        let p = super::build_single_icon_prompt("obsidian", "coin", None).unwrap();
+        assert!(p.contains("thick gold coin") && !p.contains("octagonal"));
     }
 }
