@@ -47,7 +47,8 @@ export function useUpdate(showUpdateRef?: RefObject<HTMLButtonElement | null>) {
       .then((raw) => {
         const s = normalizeSnap(raw);
         setSnap(s);
-        if (s.error) {
+        // The automatic check failing because there is no internet is not worth a banner; a button press still says so.
+        if (s.error && !/could not reach|Connection/i.test(s.error)) {
           setError((prev) => prev ?? { plain: plainUpdateError(s.error!), raw: s.error!, retry: () => void checkRef.current() });
         }
       })

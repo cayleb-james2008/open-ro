@@ -10,6 +10,13 @@ import { open as dialogSpring } from "@/motion";
 import { ONBOARDING_KEY, normalizeEmbedStatus, post, read, type AntigravityModel, type ConfigSnap, type StudioEmbedStatus, type WorkspaceMode } from "./data";
 import { call, enc } from "./ship/api";
 
+const AI_COMPANIES = [
+  { name: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", modelId: "anthropic/claude-sonnet-4.5", keyUrl: "https://openrouter.ai/keys" },
+  { name: "Claude", baseUrl: "https://api.anthropic.com/v1", modelId: "claude-sonnet-5-5", keyUrl: "https://console.anthropic.com/settings/keys" },
+  { name: "ChatGPT (OpenAI)", baseUrl: "https://api.openai.com/v1", modelId: "gpt-4.1", keyUrl: "https://platform.openai.com/api-keys" },
+  { name: "Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", modelId: "gemini-2.5-flash", keyUrl: "https://aistudio.google.com/apikey" },
+] as const;
+
 export function StartupWizard({
   open,
   onOpenChange,
@@ -171,6 +178,7 @@ export function StartupWizard({
     setTimeout(onDoneFocusComposer, 80);
   };
 
+  const company = AI_COMPANIES.find((c) => c.baseUrl === baseUrl.trim());
   const onThisComputer = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])([:/]|$)/i.test(baseUrl.trim());
   const needsKey = provider === "openai" && !!baseUrl.trim() && !onThisComputer && !apiKey.trim() && !cfg?.has_api_key;
 
@@ -181,7 +189,7 @@ export function StartupWizard({
   return (
     <MorphingDialog transition={dialogSpring} open={open} onOpenChange={(next) => { if (!next) try { localStorage.setItem(ONBOARDING_KEY, "1"); } catch {} ; onOpenChange(next); }}>
       <MorphingDialogContainer>
-        <MorphingDialogContent className="relative mx-3 flex w-full max-w-[520px] flex-col overflow-hidden rounded-dialog border border-hairline bg-surface p-5 text-ink shadow-lift">
+        <MorphingDialogContent className="relative mx-3 flex w-full max-w-[520px] flex-col max-h-[92dvh] overflow-y-auto rounded-dialog border border-hairline bg-surface p-5 text-ink shadow-lift">
           <div data-startup-wizard className="flex flex-col gap-4">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">
@@ -244,8 +252,21 @@ export function StartupWizard({
                       ))}
                     </div>
                   )}
-                  <Input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="Web address of your AI (https://…)" className="font-mono text-xs" aria-label="Web address of your AI" />
-                  <Input value={modelId} onChange={(e) => setModelId(e.target.value)} placeholder="Model name" className="font-mono text-xs" aria-label="Model name" />
+                  <div className="flex flex-wrap gap-1.5" aria-label="Pick your AI company">
+                    {AI_COMPANIES.map((c) => (
+                      <Button key={c.name} variant={company?.name === c.name ? "secondary" : "outline"} size="sm" onClick={() => { setBaseUrl(c.baseUrl); setModelId(c.modelId); }} className="max-md:min-h-11">
+                        {company?.name === c.name && <Check className="size-3.5" strokeWidth={2} aria-hidden />}{c.name}
+                      </Button>
+                    ))}
+                  </div>
+                  {company ? (
+                    <a href={company.keyUrl} target="_blank" rel="noreferrer" className="text-xs font-medium text-ink underline">Get your {company.name} key (opens their website)</a>
+                  ) : (
+                    <>
+                      <Input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="Web address of your AI (https://…)" className="font-mono text-xs" aria-label="Web address of your AI" />
+                      <Input value={modelId} onChange={(e) => setModelId(e.target.value)} placeholder="Model name" className="font-mono text-xs" aria-label="Model name" />
+                    </>
+                  )}
                   <Input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="Your key" className="font-mono text-xs" aria-label="Your key" />
                   <p className="text-xs text-ink-2">
                     {needsKey

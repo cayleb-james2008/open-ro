@@ -290,6 +290,7 @@ impl Shared {
             (vec![chat], active)
         });
         let ideas = load_ideas(&data_dir, &mut recovered);
+        crate::usage::init(&data_dir);
         let mut cfg = RuntimeConfig::load(&data_dir);
         migrate_config_secrets(&data_dir, &mut cfg);
         crate::camoufox_browser::set_tripo_canvas_url(cfg.tripo_canvas_url.clone());
@@ -1461,7 +1462,7 @@ fn respond_err(stream: &mut TcpStream, status: &str, error: &str) {
 }
 
 /// Resolve `(project_root, project_id)` from explicit request fields or `shared.projects`.
-fn resolve_project_for_agent(
+pub(crate) fn resolve_project_for_agent(
     shared: &Shared,
     req_project_id: Option<&str>,
     req_project_root: Option<&str>,
@@ -2219,7 +2220,7 @@ pub fn ensure_agent_hooks(shared: &Arc<Shared>, agent: &mut Agent) {
     }
 }
 
-fn ensure_run_worker(shared: &Arc<Shared>) {
+pub(crate) fn ensure_run_worker(shared: &Arc<Shared>) {
     if shared
         .runs_worker_started
         .compare_exchange(
@@ -4137,6 +4138,75 @@ fn handle(
                 Ok(snap) => respond_json(&mut stream, "200 OK", &snap),
                 Err(e) => respond_err(&mut stream, "400 Bad Request", &e),
             }
+        }
+        ("GET", "/api/diagnostics") => {
+            let info = status_info(shared);
+            let host = info.model_base_url.split("//").nth(1).unwrap_or("").split('/').next().unwrap_or("");
+            let mut text = format!(
+                "Open-Ro {} on {} {}\nAI: {} ({}), set up: {}\nRoblox Studio connected: {}\nAI usage today: {}\n",
+                env!("CARGO_PKG_VERSION"),
+                std::env::consts::OS,
+                std::env::consts::ARCH,
+                info.model_id,
+                host,
+                info.model_configured,
+                info.studio_connected,
+                crate::usage::snapshot(),
+            );
+            if !shared.store_recovered.is_empty() {
+                text.push_str(&format!("Recovered at start: {}\n", crate::diagnostics::scrub(&shared.store_recovered.join("; "))));
+            }
+            if let Some(dir) = &shared.data_dir {
+                let tail = crate::diagnostics::log_tail(dir, 60);
+                if !tail.is_empty() {
+                    text.push_str(&format!("\nLast log lines:\n{tail}\n"));
+                }
+            }
+            respond_json(&mut stream, "200 OK", &json!({ "text": text, "data_dir": shared.data_dir.as_ref().map(|d| d.display().to_string()) }));
+        }
+        ("GET", "/api/background") => respond_json(&mut stream, "200 OK", &json!({ "on": crate::supervise::service_installed() })),
+        ("POST", "/api/background") => {
+            if !host_allowed(&req.host, &[]) {
+                respond_err(&mut stream, "403 Forbidden", "this is only allowed from this machine (loopback)");
+                break 'req_done;
+            }
+            let on = serde_json::from_slice::<Value>(&req.body).ok().and_then(|b| b.get("on").and_then(|v| v.as_bool())).unwrap_or(false);
+            let Some(dir) = shared.data_dir.clone() else {
+                respond_err(&mut stream, "409 Conflict", "this copy keeps nothing on disk, so it cannot start by itself");
+                break 'req_done;
+            };
+            let args = vec![if on { "install" } else { "uninstall" }.to_string(), "--later".to_string()];
+            match crate::supervise::service_cli(&args, shared.bound_port.load(Ordering::SeqCst), &dir) {
+                Ok(message) => respond_json(&mut stream, "200 OK", &json!({ "on": crate::supervise::service_installed(), "message": message })),
+                Err(e) => {
+                    if on {
+                        let _ = crate::supervise::service_cli(&["uninstall".into(), "--later".into()], shared.bound_port.load(Ordering::SeqCst), &dir);
+                    }
+                    respond_err(&mut stream, "500 Internal Server Error", &format!("Your computer would not let Open-Ro start by itself ({e}), so nothing was changed."));
+                }
+            }
+        }
+        ("GET", "/api/checkin") => respond_json(&mut stream, "200 OK", &json!({ "on": shared.data_dir.as_deref().is_some_and(crate::checkin::is_on) })),
+        ("POST", "/api/checkin") => {
+            if !host_allowed(&req.host, &[]) {
+                respond_err(&mut stream, "403 Forbidden", "this is only allowed from this machine (loopback)");
+                break 'req_done;
+            }
+            let on = serde_json::from_slice::<Value>(&req.body).ok().and_then(|b| b.get("on").and_then(|v| v.as_bool())).unwrap_or(false);
+            if let Some(dir) = &shared.data_dir {
+                crate::checkin::set_on(dir, on);
+            }
+            respond_json(&mut stream, "200 OK", &json!({ "on": on }));
+        }
+        ("GET", "/api/usage") => respond_json(&mut stream, "200 OK", &crate::usage::snapshot()),
+        ("POST", "/api/usage") => {
+            if !host_allowed(&req.host, &[]) {
+                respond_err(&mut stream, "403 Forbidden", "changing the limit is only allowed from this machine (loopback)");
+                break 'req_done;
+            }
+            let body: Value = serde_json::from_slice(&req.body).unwrap_or(json!({}));
+            crate::usage::set_limit(body.get("daily_limit").and_then(|v| v.as_u64()).unwrap_or(0));
+            respond_json(&mut stream, "200 OK", &crate::usage::snapshot());
         }
         ("GET", "/api/update") => respond_json(&mut stream, "200 OK", &shared.updater.snapshot()),
         ("POST", "/api/update/check") => respond_json(&mut stream, "200 OK", &shared.updater.check_now()),

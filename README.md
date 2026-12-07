@@ -43,7 +43,13 @@ Both check the download against the published checksum before installing. Or do 
 2. **Run it.** Double-click it on Windows, or run it from a terminal on Mac and Linux. A window opens at `http://127.0.0.1:8077`.
 3. **Connect an AI model** in Settings (see below), then type what you want to make.
 
-If your system warns about a program from an unknown publisher, that is the operating system being careful. Only continue if you downloaded the file from the release page above. You can check it against `SHA256SUMS` on the same page.
+### If Windows or Mac shows a warning
+
+Open-Ro is not signed with a paid developer certificate, so Windows and Mac show a warning the first time. That is normal for free open-source apps. Only continue if you downloaded the file from the release page above (you can check it against `SHA256SUMS` on the same page).
+
+- **Windows** ("Windows protected your PC"): click **More info**, then **Run anyway**.
+- **Mac** ("cannot be opened" or "cannot verify"): open **System Settings > Privacy & Security**, scroll down to the message about Open-Ro and click **Open Anyway**, then confirm. Or, in Terminal, run `xattr -d com.apple.quarantine ~/Downloads/openro-rs-aarch64-apple-darwin` (use the file you downloaded) and start it again.
+- **Skip the warning entirely:** the one-line install above does not trigger it on Mac or Linux.
 
 To start without opening a window, run it with `--no-open` and visit `http://127.0.0.1:8077` in your browser. `--port <number>` changes the port and `--data-dir <folder>` changes where your projects are kept (default: an `openro-data` folder next to where you started it).
 
