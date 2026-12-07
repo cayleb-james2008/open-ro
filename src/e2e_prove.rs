@@ -1569,11 +1569,12 @@ pub fn run_e2e_prove(shared: &Shared, r: &ProjectRef, body: &Value) -> Result<Va
         }
     }
 
-    // Juice gate: when the juice critic captured frames, its verdict must pass (score_10 >= 8).
-    if let Some(juice) = std::fs::read(r.dir.join(crate::juice_critic::REPORT_REL))
-        .ok()
-        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-    {
+    // Juice gate: every moment the juice critic judged must pass (score_10 >= 8).
+    for juice in crate::juice_critic::MOMENTS.iter().filter_map(|m| {
+        std::fs::read(r.dir.join(crate::juice_critic::report_rel(m)))
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+    }) {
         let extra = crate::juice_critic::gate_codes(&juice);
         if !extra.is_empty() {
             let mut codes: Vec<String> = report["fail_codes"]
