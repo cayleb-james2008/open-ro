@@ -2826,6 +2826,10 @@ fn max_publish_bytes() -> u64 {
 }
 
 fn publish(ctx: &Ctx, root: &Path, body: &Value) -> R<Value> {
+    publish_via(ctx, root, body, base_url())
+}
+
+fn publish_via(ctx: &Ctx, root: &Path, body: &Value, base: String) -> R<Value> {
     let manifest = read_manifest(root);
     let universe = universe_id(&manifest)?;
     let Some(place) = id_of(&manifest, "placeId").filter(|s| s.bytes().all(|b| b.is_ascii_digit())) else {
@@ -2845,17 +2849,32 @@ fn publish(ctx: &Ctx, root: &Path, body: &Value) -> R<Value> {
         return bad(format!("The built place is over {} MB; Roblox will not take it.", limit / (1024 * 1024)));
     }
     let bytes = std::fs::read(&file).or_else(|e| err(500, format!("could not read the build: {e}")))?;
-    let client = Client::new(ctx)?;
+    let client = Client::new_with_base(ctx, base)?;
     let ct = if ext_of(&file.to_string_lossy()) == "rbxl" { "application/octet-stream" } else { "application/xml" };
-    let v = client.json("POST", &format!("/universes/v1/{universe}/places/{place}/versions?versionType={version_type}"), Some(ct), Some(&bytes))?;
+    let path = format!("/universes/v1/{universe}/places/{place}/versions?versionType={version_type}");
+    let (status, resp) = match client.call("POST", &path, Some(ct), Some(&bytes)) {
+        Ok(r) => r,
+        // The upload may or may not have landed; say so rather than guess.
+        Err(e) => return err(e.status, format!("{} Nothing was confirmed: check the place's version history on Roblox before publishing again; trying again is safe (it only adds a version).", e.msg)),
+    };
+    if !(200..300).contains(&status) {
+        let why = match status {
+            404 => "Roblox cannot find that universe or place. Check the ids in the project settings.".to_string(),
+            400 | 409 => format!("Roblox rejected the place file. {}", client.upstream_msg(status, &resp)),
+            _ => client.upstream_msg(status, &resp),
+        };
+        return err(502, format!("{why} Nothing was published."));
+    }
+    let v: Value = serde_json::from_slice(&resp).unwrap_or_else(|_| json!({}));
     let mut out = json!({
         "ok": true, "versionNumber": v.get("versionNumber"), "versionType": version_type,
         "build_id": build_id, "bytes": bytes.len(),
+        "url": format!("https://www.roblox.com/games/{place}"),
     });
     // Only a live update is news. `notes` is what the owner or agent says shipped.
     if version_type == "Published" {
         let notes = body.get("notes").and_then(Value::as_str).unwrap_or("");
-        out["discord"] = crate::growth::announce_published(ctx.data_dir, v.get("versionNumber").and_then(Value::as_u64), notes);
+        out["discord"] = crate::growth::announce_published(ctx.data_dir, &universe.to_string(), &place, v.get("versionNumber").and_then(Value::as_u64), notes);
     }
     Ok(out)
 }
@@ -6126,5 +6145,82 @@ mod time_tests {
         ] {
             assert_eq!(unix_from_iso(bad), None, "{bad}");
         }
+    }
+}
+
+#[cfg(test)]
+mod publish_tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    /// One-shot mock Roblox: answers each connection with the next canned (status, body).
+    fn mock(replies: Vec<(u16, &'static str)>) -> String {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", l.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for (code, body) in replies {
+                let Ok((mut c, _)) = l.accept() else { return };
+                let mut buf = [0u8; 65536];
+                let _ = c.read(&mut buf);
+                let _ = write!(c, "HTTP/1.1 {code} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            }
+        });
+        base
+    }
+
+    fn setup(tag: &str, key: bool) -> (PathBuf, PathBuf) {
+        let n = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("openro-pub-{tag}-{n}"));
+        let (data, proj) = (root.join("data"), root.join("proj"));
+        std::fs::create_dir_all(proj.join("build")).unwrap();
+        std::fs::write(proj.join("build/Game.rbxlx"), "<roblox/>").unwrap();
+        std::fs::write(proj.join(MANIFEST), r#"{"universeId":"7","placeId":"8"}"#).unwrap();
+        if key {
+            SecretStore::at(data.join("secrets")).set(OPENCLOUD_KEY, "sekrit-key-123").unwrap();
+        }
+        (data, proj)
+    }
+
+    fn run(tag: &str, key: bool, base: String, body: Value) -> R<Value> {
+        let (data, proj) = setup(tag, key);
+        let resolver = |_: &str| None;
+        let ctx = Ctx { data_dir: &data, store: SecretStore::at(data.join("secrets")), resolve: &resolver, active_project: None };
+        publish_via(&ctx, &proj, &body, base)
+    }
+
+    #[test]
+    fn success_returns_version_and_game_url() {
+        let r = run("ok", true, mock(vec![(200, r#"{"versionNumber":5}"#)]), json!({})).unwrap();
+        assert_eq!(r["versionNumber"], 5);
+        assert_eq!(r["url"], "https://www.roblox.com/games/8");
+    }
+
+    #[test]
+    fn live_publish_needs_confirm_and_no_key_is_plain() {
+        let e = run("noc", true, "http://127.0.0.1:1".into(), json!({"versionType":"Published"})).unwrap_err();
+        assert!(e.msg.contains("Ask the owner first"), "{}", e.msg);
+        let e = run("nokey", false, "http://127.0.0.1:1".into(), json!({})).unwrap_err();
+        assert!(e.msg.contains("Settings"), "{}", e.msg);
+    }
+
+    #[test]
+    fn failures_say_what_happened_and_never_leak_the_key() {
+        for (code, body, want) in [
+            (401, "{}", "did not accept"),
+            (403, r#"{"message":"sekrit-key-123 lacks scope"}"#, "no permission"),
+            (404, "{}", "cannot find that universe"),
+            (400, r#"{"message":"bad file"}"#, "rejected the place file"),
+        ] {
+            let e = run("fail", true, mock(vec![(code, body)]), json!({})).unwrap_err();
+            assert!(e.msg.contains(want) && e.msg.contains("Nothing was published"), "{code}: {}", e.msg);
+            assert!(!e.msg.contains("sekrit-key-123"), "{}", e.msg);
+        }
+    }
+
+    #[test]
+    fn dropped_connection_warns_the_upload_may_have_landed() {
+        let e = run("net", true, "http://127.0.0.1:1".into(), json!({})).unwrap_err();
+        assert!(e.msg.contains("version history") && e.msg.contains("safe"), "{}", e.msg);
     }
 }

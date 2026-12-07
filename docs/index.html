@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Open-Ro: tell an agent the Roblox game you want</title>
+<meta name="description" content="Open-Ro is a free Roblox game builder you talk to. Describe the game in chat, an agent builds it, and you approve the steps that matter.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<style>
+/* Concept: the page is the product's own conversation, a request on the left, the approval you give on the right. */
+:root{
+  color-scheme:light dark;
+  --ground:#f6f5f1; --surface:#ebe9e2; --ink:#16181d; --muted:#4a505c;
+  --accent:#1f4fd8; --accent-ink:#fff; --paper:#16181d; --paper-ink:#f6f5f1;
+  --small:14px; --body:18px; --lead:22px; --head:clamp(30px,4.2vw,48px); --display:clamp(38px,6.6vw,84px);
+  --ease:cubic-bezier(.23,1,.32,1);
+  --pad:max(20px,env(safe-area-inset-left)); --padr:max(20px,env(safe-area-inset-right));
+}
+@media (prefers-color-scheme:dark){:root{
+  --ground:#101216; --surface:#1a1d23; --ink:#eceae4; --muted:#b3b8c3;
+  --accent:#8fa9ff; --accent-ink:#0b1030; --paper:#eceae4; --paper-ink:#16181d;
+}}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--ground);color:var(--ink);font:400 var(--body)/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;font-variant-numeric:tabular-nums}
+::selection{background:var(--accent);color:var(--accent-ink)}
+a{color:inherit}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius:4px}
+.wrap{padding-left:var(--pad);padding-right:var(--padr);max-width:1240px;margin:0 auto}
+header .wrap{display:flex;align-items:center;gap:20px;min-height:68px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:600;text-decoration:none;margin-right:auto}
+.brand img{width:28px;height:28px}
+nav a{font-size:var(--small);text-decoration:none;color:var(--muted);padding:12px 6px;display:inline-block}
+nav a:hover{color:var(--ink)}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 24px;border-radius:999px;background:var(--accent);color:var(--accent-ink);font-weight:600;text-decoration:none;transition:transform 150ms var(--ease),background-color 180ms}
+.btn:active{transform:scale(.97)}
+@media (hover:hover) and (pointer:fine){.btn:hover{background:var(--ink);color:var(--ground)}}
+.btn.quiet{background:var(--surface);color:var(--ink)}
+@media (hover:hover) and (pointer:fine){.btn.quiet:hover{background:var(--ink);color:var(--ground)}}
+h1,h2,h3{margin:0;font-weight:650;letter-spacing:-.03em;line-height:1.02;text-wrap:balance}
+h1{font-size:var(--display);max-width:13ch}
+h2{font-size:var(--head)}
+h3{font-size:var(--lead);letter-spacing:-.01em;line-height:1.2}
+p{margin:0;text-wrap:pretty}
+.hero{padding-top:clamp(40px,8vw,96px)}
+.hero p.lead{font-size:var(--lead);line-height:1.4;max-width:34ch;margin-top:24px;color:var(--muted)}
+.actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:32px}
+.shot{display:block;width:100%;height:auto;border-radius:14px;background:var(--surface)}
+.hero .shot{margin-top:clamp(40px,6vw,72px)}
+section{padding-top:clamp(80px,12vw,180px)}
+.say{display:grid;grid-template-columns:1fr 1fr;gap:clamp(32px,6vw,96px);align-items:start}
+.say ul{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.say li{background:var(--surface);border-radius:20px;padding:18px 22px;font-size:var(--lead);line-height:1.3;letter-spacing:-.01em}
+.say li:nth-child(even){margin-left:clamp(0px,6vw,64px)}
+.say .copy{display:grid;gap:20px;color:var(--muted)}
+.say .copy h2{color:var(--ink)}
+.approve{background:var(--paper);color:var(--paper-ink);border-radius:20px;padding:clamp(24px,4vw,48px)}
+.approve h2{max-width:16ch}
+.approve p{margin-top:20px;max-width:52ch;opacity:.88}
+.approve ul{margin:24px 0 0;padding-left:1.2em;max-width:52ch}
+.approve li{margin:6px 0}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:40px}
+.pair figure{margin:0}
+.pair figcaption{font-size:var(--small);color:var(--muted);margin-top:10px}
+.needs{display:grid;grid-template-columns:repeat(3,1fr);gap:clamp(24px,4vw,56px);margin-top:40px}
+.needs p{color:var(--muted);margin-top:10px}
+.get{display:grid;grid-template-columns:1fr 1fr;gap:clamp(32px,6vw,96px)}
+.get ol{margin:0;padding-left:1.3em;display:grid;gap:12px}
+.get .btn{margin-top:28px}
+.get small{display:block;margin-top:16px;color:var(--muted);font-size:var(--small)}
+footer{padding:96px 0 max(48px,env(safe-area-inset-bottom));color:var(--muted);font-size:var(--small)}
+footer .wrap{display:flex;flex-wrap:wrap;gap:8px 20px}
+footer a{padding:10px 0;display:inline-block}
+@media (max-width:1099px){.needs{grid-template-columns:1fr}}
+@media (max-width:699px){
+  .say,.get,.pair{grid-template-columns:1fr}
+  nav a.opt{display:none}
+  .say li:nth-child(even){margin-left:20px}
+  h1{max-width:none}
+}
+.js .rise{transform:translateY(14px);transition:transform 700ms var(--ease)}
+.js .rise.in{transform:none}
+@media (prefers-reduced-motion:reduce){.js .rise{transform:none;transition:none}.btn{transition:none}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <a class="brand" href="#top"><img src="logo.svg" alt="">Open-Ro</a>
+  <nav aria-label="Main"><a class="opt" href="#say">What you say</a><a class="opt" href="#needs">What it needs</a><a href="https://github.com/cayleb-james2008/open-ro">GitHub</a></nav>
+</div></header>
+
+<main id="top">
+<div class="wrap hero">
+  <h1>Tell an agent the game you want.</h1>
+  <p class="lead">Open-Ro is a Roblox game builder you talk to. You chat, it builds, and you approve what matters.</p>
+  <div class="actions">
+    <a class="btn" href="https://github.com/cayleb-james2008/open-ro/releases/latest">Download Open-Ro</a>
+    <a class="btn quiet" href="https://github.com/cayleb-james2008/open-ro#readme">Read the guide</a>
+  </div>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="screenshots/hero-dark.png">
+    <img class="shot" src="screenshots/hero-light.png" width="1440" height="900" alt="The Open-Ro window: project files on the left, the chat in the middle, a game preview on the right.">
+  </picture>
+</div>
+
+<section id="say"><div class="wrap say">
+  <ul class="rise">
+    <li>Make a lava obby with checkpoints.</li>
+    <li>Add a daily reward and a VIP game pass.</li>
+    <li>This sword script throws an error. Fix it.</li>
+    <li>Is this game ready to publish?</li>
+  </ul>
+  <div class="copy rise">
+    <h2>Say what you want in plain words.</h2>
+    <p>Pick a starter or write your own. The agent writes the scripts, sets up the scene, runs checks, and tells you what it did.</p>
+    <p>Agent mode does the work, Plan proposes first, Ask only answers, and Swarm runs several agents at once.</p>
+  </div>
+</div></section>
+
+<section><div class="wrap">
+  <div class="approve rise">
+    <h2>You stay the one who says yes.</h2>
+    <p>The agent does the building. It does not do these on its own:</p>
+    <ul>
+      <li>Publish a live version of your game.</li>
+      <li>Change DataStore values or send messages to live servers.</li>
+      <li>Approve Robux prices.</li>
+      <li>Spend on Roblox Ads. Nothing is spent until you set a cap.</li>
+    </ul>
+    <p>Everything runs on your computer, and your keys stay in its data folder.</p>
+  </div>
+</div></section>
+
+<section><div class="wrap">
+  <h2 class="rise">See what it made.</h2>
+  <div class="pair">
+    <figure>
+      <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/ship-readiness-dark.png"><img class="shot" loading="lazy" src="screenshots/ship-readiness-light.png" width="1440" height="900" alt="A game built from one chat message, with a Ship tab showing a readiness score."></picture>
+      <figcaption>One message in, a built game out, with a readiness check before you ship.</figcaption>
+    </figure>
+    <figure>
+      <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/viewport-webgl-dark.png"><img class="shot" loading="lazy" src="screenshots/viewport-webgl-light.png" width="1440" height="900" alt="A 3D preview of generated terrain with lighting."></picture>
+      <figcaption>A 3D preview of the world, right in the app.</figcaption>
+    </figure>
+  </div>
+</div></section>
+
+<section id="needs"><div class="wrap">
+  <h2 class="rise">What it needs, and what it costs.</h2>
+  <div class="needs rise">
+    <div><h3>The app is free.</h3><p>Open source under the MIT license.</p></div>
+    <div><h3>You bring the AI model.</h3><p>Connect a provider with your key, a model on your own computer, or the Antigravity CLI. The provider sets the price.</p></div>
+    <div><h3>Roblox Studio is optional.</h3><p>Without it, Open-Ro keeps the game in its own place and exports a file Studio can open. Publishing needs an Open Cloud key from your Roblox account.</p></div>
+  </div>
+</div></section>
+
+<section id="get"><div class="wrap get">
+  <h2 class="rise">Three steps to your first game.</h2>
+  <div class="rise">
+    <ol>
+      <li>Download the file for Windows, Mac or Linux from the latest release.</li>
+      <li>Run it. A window opens.</li>
+      <li>Connect an AI model in Settings, then type what you want.</li>
+    </ol>
+    <a class="btn" href="https://github.com/cayleb-james2008/open-ro/releases/latest">Download Open-Ro</a>
+    <small>Check your download against SHA256SUMS on the release page.</small>
+  </div>
+</div></section>
+</main>
+
+<footer><div class="wrap">
+  <a href="https://github.com/cayleb-james2008/open-ro">GitHub</a>
+  <a href="https://github.com/cayleb-james2008/open-ro/releases">Releases</a>
+  <a href="https://github.com/cayleb-james2008/open-ro/blob/main/CHANGELOG.md">Changelog</a>
+  <a href="https://github.com/cayleb-james2008/open-ro/blob/main/SECURITY.md">Security</a>
+  <a href="https://github.com/cayleb-james2008/open-ro/blob/main/LICENSE">MIT license</a>
+</div></footer>
+
+<script>
+document.documentElement.classList.add('js');
+var els=document.querySelectorAll('.rise');
+if('IntersectionObserver' in window){
+  var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}})},{rootMargin:'0px 0px -8% 0px'});
+  els.forEach(function(el){io.observe(el)});
+}else{els.forEach(function(el){el.classList.add('in')})}
+</script>
+</body>
+</html>

@@ -89,6 +89,26 @@ function Persona() {
   );
 }
 
+// Publishing is when a game needs a community: offered then, selected unless the owner says no.
+export function DiscordOfferCard() {
+  const [on, setOn] = useState(() => localStorage.getItem("openro-discord-offer") !== "off");
+  const [have, setHave] = useState<boolean | null>(null);
+  useEffect(() => {
+    void call<{ configured?: boolean }>("/api/discord/status").then((r) => setHave(Boolean(r.ok && r.configured)));
+  }, []);
+  if (have === null) return null;
+  if (have) return <p className="text-sm text-ink-2">Your Discord server will get the update post and game link when this goes live.</p>;
+  return (
+    <div className="flex flex-col gap-2">
+      <label className="flex items-center gap-2 text-sm text-ink max-md:min-h-11">
+        <input type="checkbox" checked={on} onChange={(e) => { setOn(e.target.checked); localStorage.setItem("openro-discord-offer", e.target.checked ? "on" : "off"); }} />
+        Add a Discord community for this game (recommended)
+      </label>
+      {on ? <DiscordSetupCard /> : null}
+    </div>
+  );
+}
+
 export function DiscordSetupCard() {
   const [s, setS] = useState<Connect | null>(null);
   const [token, setToken] = useState("");

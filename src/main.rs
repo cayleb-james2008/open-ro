@@ -71,12 +71,15 @@ fn main() {
         return;
     }
 
+    let svc_args: Option<Vec<String>> = cli_args.get(1).filter(|a| *a == "service").map(|_| cli_args[2..].to_vec());
     let mut cli_port: Option<u16> = None;
     let mut cli_data_dir: Option<std::path::PathBuf> = None;
     let mut i = 1usize;
     while i < cli_args.len() {
         let arg = &cli_args[i];
-        if arg == "--no-open" || arg == "--headless" {
+        if i == 1 && svc_args.is_some() || (svc_args.is_some() && i == 2 && !arg.starts_with("--")) {
+            i += 1;
+        } else if arg == "--no-open" || arg == "--headless" {
             i += 1;
         } else if arg == "--port" {
             let Some(val) = cli_args.get(i + 1) else {
@@ -123,7 +126,31 @@ fn main() {
     let data_dir = cli_data_dir
         .or_else(|| env_nonempty("OPENRO_DATA_DIR").map(std::path::PathBuf::from))
         .unwrap_or_else(openro_rs::data_dir::default_data_dir);
+    if let Some(sa) = &svc_args {
+        let port = cli_port
+            .or_else(|| std::env::var("OPENRO_PORT").ok().and_then(|p| p.parse().ok()))
+            .unwrap_or(8077);
+        match openro_rs::supervise::service_cli(sa, port, &data_dir) {
+            Ok(m) => println!("{m}"),
+            Err(e) => {
+                eprintln!("openro: {e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     let _ = std::fs::create_dir_all(&data_dir);
+    openro_rs::supervise::rotate_log(&data_dir);
+    match openro_rs::supervise::acquire(&data_dir) {
+        Ok(openro_rs::supervise::Lock::AfterCrash) => eprintln!(
+            "openro: the last run did not shut down cleanly (crash or forced stop). Saved chats and projects were kept; unfinished runs resume or show as paused."
+        ),
+        Ok(_) => {}
+        Err(e) => {
+            eprintln!("openro: {e}");
+            std::process::exit(1);
+        }
+    }
     // HTTP requests (and the agent behind them) must not choose what this process runs.
     openro_rs::mcp::restrict_commands_to_owner(&data_dir);
     let saved_cfg = RuntimeConfig::load(&data_dir);
@@ -136,9 +163,12 @@ fn main() {
         .or_else(|| std::env::var("OPENRO_PORT").ok().and_then(|p| p.parse().ok()))
         .unwrap_or(8077);
     let listener = TcpListener::bind(("127.0.0.1", port)).unwrap_or_else(|e| {
-        eprintln!(
-            "openro: port {port} is not free ({e}). OpenRO may already be running: open http://127.0.0.1:{port} in your browser, or start this one on another port with --port <number>."
-        );
+        if openro_rs::supervise::healthy(port) {
+            eprintln!("openro: Open-Ro is already running at http://127.0.0.1:{port}. Open that address, or pick another --port.");
+        } else {
+            eprintln!("openro: port {port} is busy ({e}). Close whatever is using it, or pick another --port.");
+        }
+        let _ = std::fs::remove_file(data_dir.join(openro_rs::supervise::LOCK_NAME));
         std::process::exit(1);
     });
     let url = format!("http://127.0.0.1:{port}");

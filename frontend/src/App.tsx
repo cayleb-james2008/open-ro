@@ -206,6 +206,7 @@ import type { GameSystemDef } from "./app/systems";
 import { UpdateStrip, useUpdate } from "./app/Update";
 import { resumeRun } from "./app/teamwork/api";
 import { ONBOARDING_KEY, type AntigravityIssue, type ConfigSnap } from "./app/data";
+import { DiscordOfferCard } from "./app/DiscordSetupCard";
 
 type Pending = { message?: string; build?: string; undo?: boolean };
 type Notice = { text: string; bad?: boolean; user?: boolean };
@@ -220,6 +221,8 @@ function readAutonomy(): AutonomyLevel {
 }
 
 const DISCORD_INTENT = /\bdiscord\b.*\b(set(ting)? ?up|add|automat\w*|connect|moderat\w*|manag\w*|community|server)\b|\b(set(ting)? ?up|add|automat\w*|connect|moderat\w*|manag\w*|run)\b.*\bdiscord\b/i;
+// Asking to take the game live also offers its community.
+const PUBLISH_INTENT = /\b(publish|launch|release|go(ing)? live)\b/i;
 const noticeKey = (id: string) => "openro-notices:" + id;
 const draftKey = (id: string) => "openro-draft:" + id;
 
@@ -968,6 +971,7 @@ export function App() {
     wasMenuOpenRef.current = menuOpen;
   }, [menuOpen]);
 
+  const [offerDiscord, setOfferDiscord] = useState(false);
   const activeId = chats?.active ?? "";
   const notices: Notice[] = activeId ? slotRead<Notice[]>(noticeKey(activeId), []) : [];
   const busy = Object.keys(inflight).length > 0;
@@ -2021,6 +2025,9 @@ export function App() {
       addNotice(chatId, { text: goal, user: true });
       addNotice(chatId, { text: "On it. I will set up your Discord server and run it. When I need you in Discord, I will say exactly what to do.\n\n```openro-ui\n{\"type\":\"discord_setup\"}\n```" });
       return;
+    }
+    if (goal.length < 120 && PUBLISH_INTENT.test(goal)) {
+      setOfferDiscord(true);
     }
     // No AI yet: say so in the chat and keep their idea in the box. A queued team would sit there forever.
     if (!modelOk) {
@@ -4342,6 +4349,13 @@ export function App() {
               onRunFinished={() => void refreshAll()}
               refreshSignal={runsRefreshSignal}
             />
+          )}
+
+          {offerDiscord && (
+            <div className="mx-auto flex max-h-[45vh] w-full max-w-3xl flex-col gap-1 overflow-y-auto px-3 pb-2">
+              <DiscordOfferCard />
+              <Button type="button" variant="ghost" className="w-fit self-end max-md:min-h-11" onClick={() => setOfferDiscord(false)}>Close</Button>
+            </div>
           )}
 
           {/* Docked Chat Composer */}
