@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- Your Discord looks like a top game server: info channels are colored cards with buttons, the launch post has a Play button, and picking your game art makes a banner for every channel.
+
 - When your game first goes live, your Discord announces it, posts the play link and starts the player counter.
 - Turn on Community in your server whenever you like: Open-Ro adds the forums, welcome screen and onboarding by itself.
 

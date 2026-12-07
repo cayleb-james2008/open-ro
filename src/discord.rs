@@ -90,6 +90,26 @@ fn base64url(bytes: &[u8]) -> String {
 }
 
 /// An image file for Discord: png, jpg, gif or webp, up to 8 MB.
+fn unbase64(data: &str) -> R<Vec<u8>> {
+    let (mut out, mut acc, mut bits) = (Vec::new(), 0u32, 0);
+    for b in data.trim_end_matches('=').bytes() {
+        let v = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return Err("that is not a picture".to_string()),
+        };
+        (acc, bits) = ((acc << 6 | v as u32) & 0xFFFFFF, bits + 6);
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+        }
+    }
+    Ok(out)
+}
+
 fn read_image(path: &str) -> R<(&'static str, Vec<u8>)> {
     let p = std::path::Path::new(path);
     let mime = match p.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
@@ -228,7 +248,7 @@ pub struct Blueprint {
 pub const PING_ROLES: [&str; 5] = ["Update Ping", "Code Ping", "Event Ping", "Sneak Ping", "Poll Ping"];
 const PING_QUESTION: &str = "What should we ping you for?";
 /// Raised when the blueprint gains something an already built server should get too.
-const BLUEPRINT_VERSION: u32 = 3;
+const BLUEPRINT_VERSION: u32 = 4;
 const COUNT_EVERY: u64 = 600;
 const MILESTONES: [u64; 6] = [100, 1_000, 10_000, 100_000, 1_000_000, 10_000_000];
 const STARS: u64 = 3;
@@ -307,6 +327,43 @@ fn role_panels() -> [(&'static str, String, Vec<(&'static str, &'static str)>); 
         ("pings", format!("**🔔 Pick your pings**\nTap to get one, tap again to remove it.\n{}", rows(&pings)), pings),
         ("colors", format!("**🎨 Pick your name color**\n{}", rows(&colors)), colors),
     ]
+}
+
+/// The channels whose first message is a card, with its accent color. Each can have a banner picture.
+pub const CARDS: [(&str, u32); 8] = [("rules", 0xFF4D6D), ("faq", 0x4DA3FF), ("codes", 0xFFC94D), ("links", 0x57D98A),
+    ("scam-awareness", 0xFF8A3D), ("dont-type-here", 0xE5383B), ("open-a-ticket", 0x4DA3FF), ("roles", 0xA66CFF)];
+
+/// A bold first line becomes a card's heading.
+fn heading(text: &str) -> String {
+    match text.strip_prefix("**").and_then(|t| t.split_once("**")) {
+        Some((title, rest)) => format!("## {title}{rest}"),
+        None => text.to_string(),
+    }
+}
+
+/// Whether a message already says this, as plain text or as a card.
+fn shows(m: &Value, text: &str) -> bool {
+    let want = heading(text);
+    m["content"] == text || list(&m["components"]).iter().any(|c| list(&c["components"]).iter().any(|i| i["content"] == want.as_str()))
+}
+
+/// A Discord "Components V2" card: banner picture, heading and text, then link buttons.
+fn card(text: &str, color: u32, banner: bool, buttons: &[(&str, String)]) -> Value {
+    let text = heading(text);
+    let mut inside = Vec::new();
+    if banner {
+        inside.push(json!({ "type": 12, "items": [{ "media": { "url": "attachment://banner.png" } }] }));
+    }
+    inside.push(json!({ "type": 10, "content": text }));
+    if !buttons.is_empty() {
+        let row: Vec<Value> = buttons.iter().map(|(label, url)| json!({ "type": 2, "style": 5, "label": label, "url": url })).collect();
+        inside.push(json!({ "type": 14 }));
+        inside.push(json!({ "type": 1, "components": row }));
+    }
+    let attachments = if banner { json!([{ "id": 0, "filename": "banner.png" }]) } else { json!([]) };
+    // 32768 switches the message to the card layout, which has no plain content or embeds.
+    json!({ "flags": 32768, "components": [{ "type": 17, "accent_color": color, "components": inside }],
+        "attachments": attachments, "allowed_mentions": { "parse": [] } })
 }
 
 /// The server for the anime card game.
@@ -430,6 +487,11 @@ struct State {
     built: bool,
     #[serde(default)]
     version: u32,
+    /// The game's place, for the Play button, and what each card showed when last drawn.
+    #[serde(default)]
+    place: String,
+    #[serde(default)]
+    styled: BTreeMap<String, String>,
     /// Whether the server was a Community when it was last set up.
     #[serde(default)]
     community: bool,
@@ -838,6 +900,9 @@ impl Discord {
     /// `target` is "server", "banner" or "bot". A banner needs the server to be boosted to level 2;
     /// Discord says so and nothing changes.
     pub fn set_art(&self, target: &str, path: &str) -> R<Value> {
+        if let Some(name) = target.strip_prefix("banner:") {
+            return self.set_banner(name, path);
+        }
         // The app's own page sends a picture it has already shrunk; the agent names a file.
         let uri = if path.starts_with("data:image/png;base64,") {
             path.to_string()
@@ -860,6 +925,66 @@ impl Discord {
             self.save(&st)?;
         }
         Ok(json!({ "ok": true, "target": target }))
+    }
+
+    /// The picture across the top of one channel's card: a PNG file, or the app page's data URL.
+    fn set_banner(&self, name: &str, path: &str) -> R<Value> {
+        if !CARDS.iter().any(|c| c.0 == name) {
+            return Err(format!("banners go on: {}", CARDS.map(|c| c.0).join(", ")));
+        }
+        let bytes = match path.strip_prefix("data:image/png;base64,") {
+            Some(data) => unbase64(data)?,
+            None => read_image(path)?.1,
+        };
+        if !bytes.starts_with(b"\x89PNG") || bytes.len() > 8 << 20 {
+            return Err("a banner is a PNG of at most 8 MB".to_string());
+        }
+        let dir = self.dir.join("banners");
+        std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(format!("{name}.png")), bytes)).map_err(|e| format!("save banner: {e}"))?;
+        let _s = lock(&STATE);
+        let mut st = self.connected()?;
+        self.dress_cards(&mut st)?;
+        Ok(json!({ "ok": true, "target": name }))
+    }
+
+    /// Turn the starter messages into cards, and redraw one only when what it shows changes.
+    fn dress_cards(&self, st: &mut State) -> R<()> {
+        let g = st.guild_id.clone();
+        let to = |st: &State, name: &str| st.managed.get(&format!("channel:{name}")).map(|c| format!("https://discord.com/channels/{g}/{c}"));
+        let mut cards: Vec<(String, &str, String)> = blueprint().messages.iter().map(|(on, t)| (on.to_string(), *on, t.to_string())).collect();
+        cards.extend(role_panels().into_iter().map(|(panel, t, _)| (panel.to_string(), "roles", t)));
+        for (key, on, mut text) in cards {
+            let (Some(cid), Some(mid)) = (st.managed.get(&format!("channel:{on}")).cloned(), st.managed.get(&format!("message:{key}")).cloned()) else { continue };
+            let color = CARDS.iter().find(|c| c.0 == on).map_or(0x5865F2, |c| c.1);
+            let mut buttons: Vec<(&str, String)> = Vec::new();
+            let links: &[(&str, &str)] = match on {
+                "rules" => &[("Pick your roles", "roles"), ("Get help", "faq")],
+                "faq" => &[("Ask a question", "help"), ("Report a bug", "bug-reports"), ("Private ticket", "open-a-ticket")],
+                "codes" => &[("Get Code Ping", "roles")],
+                _ => &[],
+            };
+            buttons.extend(links.iter().filter_map(|(label, name)| to(st, name).map(|u| (*label, u))));
+            if on == "links" && !st.place.is_empty() {
+                text = "**Official links**\nPress Play below. Trust only links in this channel.".to_string();
+                buttons.push(("▶ Play now", format!("https://www.roblox.com/games/{}", st.place)));
+            }
+            // One banner a channel: the second role card goes without.
+            let banner = (key != "colors").then(|| std::fs::read(self.dir.join("banners").join(format!("{on}.png"))).ok()).flatten();
+            let body = card(&text, color, banner.is_some(), &buttons);
+            let mut print = body.to_string().into_bytes();
+            print.extend_from_slice(banner.as_deref().unwrap_or_default());
+            let print = sha256_hex(&print);
+            if st.styled.get(&key) == Some(&print) {
+                continue;
+            }
+            let mut body = body;
+            (body["content"], body["embeds"]) = (Value::Null, json!([]));
+            let file = banner.as_deref().map(|b| ("banner.png", b));
+            self.write_with("setup", "PATCH", &format!("/channels/{cid}/messages/{mid}"), Some(&body), None, file)?;
+            st.styled.insert(key, print);
+            self.save(st)?;
+        }
+        Ok(())
     }
 
     /// Post an image file with a caption to one of this module's own channels, by name (for example "update-log").
@@ -1419,7 +1544,7 @@ impl Discord {
                 if existing.is_none() {
                     let recent = self.get(&format!("/channels/{cid}/messages?limit=50"))?;
                     existing = list(&recent).iter()
-                        .find(|m| m["author"]["id"] == me.as_str() && m["content"] == *content)
+                        .find(|m| m["author"]["id"] == me.as_str() && shows(m, content))
                         .map(|m| text(&m["id"]).to_string());
                 }
             }
@@ -1452,7 +1577,7 @@ impl Discord {
                 }
                 if !cid.starts_with("new:") {
                     let recent = self.get(&format!("/channels/{cid}/messages?limit=50"))?;
-                    if let Some(m) = list(&recent).iter().find(|m| m["author"]["id"] == me.as_str() && m["content"] == content.as_str()) {
+                    if let Some(m) = list(&recent).iter().find(|m| m["author"]["id"] == me.as_str() && shows(m, &content)) {
                         run.keep(&key, text(&m["id"]))?;
                         continue;
                     }
@@ -1463,6 +1588,12 @@ impl Discord {
                     run.change("update", "reaction", panel, "adds a role button", "PUT",
                         &format!("/channels/{cid}/messages/{mid}/reactions/{}/@me", url_emoji(emoji)), None)?;
                 }
+            }
+        }
+
+        if write {
+            if let Err(e) = self.dress_cards(&mut run.st) {
+                run.blocked("message", "card layouts", &e);
             }
         }
 
@@ -2010,15 +2141,22 @@ impl Discord {
         // The first time the game is live is the launch: say so once, and ping the people who asked.
         if let Some(c) = st.managed.get("channel:announcements").or_else(|| st.managed.get("channel:update-log")).filter(|_| st.universe.is_empty()).cloned() {
             let guild = self.get(&format!("/guilds/{}", st.guild_id))?;
-            let news = format!("🚀 **{} is live!**\nPlay now: https://www.roblox.com/games/{place}", text(&guild["name"]));
-            self.post_message(&c, &news, Some("Update Ping"))?;
+            let play = format!("https://www.roblox.com/games/{place}");
+            let ping = st.managed.get("role:Update Ping").cloned();
+            let who = ping.as_ref().map(|r| format!("\n<@&{r}>")).unwrap_or_default();
+            let banner = std::fs::read(self.dir.join("banners").join("links.png")).ok();
+            let mut body = card(&format!("**🚀 {} is live!**\nCome pull your first cards.{who}", text(&guild["name"])), 0x57D98A, banner.is_some(), &[("▶ Play now", play)]);
+            body["allowed_mentions"] = json!({ "parse": [], "roles": ping.into_iter().collect::<Vec<_>>() });
+            self.write_with("mass_ping", "POST", &format!("/channels/{c}/messages"), Some(&body), None, banner.as_deref().map(|b| ("banner.png", b)))?;
         }
         if let Some(c) = st.managed.get("channel:links").cloned() {
             self.post_message(&c, &format!("🎮 **Play now:** https://www.roblox.com/games/{place}"), None)?;
         }
+        st.place = place.to_string();
         (st.universe, st.counted_at, st.milestone) = (universe.to_string(), 0, None);
         (st.liked, st.badges, st.recap) = (None, None, (0, 0, 0));
-        self.save(&st)
+        self.save(&st)?;
+        self.dress_cards(&mut st)
     }
 
     fn welcome(&self, st: &mut State) -> R<usize> {
