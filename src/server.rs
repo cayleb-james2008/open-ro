@@ -11459,7 +11459,7 @@ fn handle_studio_plugin_handshake(stream: &mut TcpStream, shared: &Shared, req: 
     if let Ok(mut guard) = shared.agent.try_lock() {
         if let Some(agent) = guard.as_mut() {
             let can_attach = matches!(agent.studio, None | Some(PlaceBackend::Local(_)))
-                && (place_name.is_empty() || crate::mcp::place_matches_project(place_name).is_ok());
+                && crate::mcp::place_matches_project(place_name).is_ok();
             if can_attach {
                 agent.studio = Some(PlaceBackend::Plugin(Arc::clone(&shared.studio_plugin)));
                 agent.attach_studio_stream(Arc::clone(&shared.studio_stream));
