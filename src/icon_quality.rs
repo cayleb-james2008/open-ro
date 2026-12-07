@@ -241,6 +241,10 @@ fn analyze(i: &IconImg) -> Metrics {
     if touches >= 2 {
         d.push((2, "subject is clipped by the canvas edge; leave an 8-10% transparent margin".into()));
     }
+    let key = i.rgba.iter().filter(|p| p[3] >= 128 && ((p[1] > 200 && p[0] < 70 && p[2] < 70) || (p[0] > 200 && p[2] > 200 && p[1] < 70))).count();
+    if key as f32 > n_solid as f32 * 0.004 {
+        d.push((2, "leftover pure green/magenta key background inside the shape; remove the key colour fully (regenerate with a cleaner background)".into()));
+    }
     if off > 0.12 {
         d.push((1, format!("subject is off-centre by {:.0}% of the canvas; centre it", off * 100.0)));
     }
@@ -645,6 +649,12 @@ mod tests {
         assert!(has(&off, "off-centre"), "{off:#}");
         let tiny_subject = audit(&[icon("s", 128, |u, v| (u * u + v * v < 0.1).then_some(RED))]);
         assert!(has(&tiny_subject, "tiny inside"), "{tiny_subject:#}");
+    }
+
+    #[test]
+    fn key_colour_residue_is_flagged() {
+        let r = audit(&[icon("k", 128, |u, v| (u * u + v * v < 0.4).then_some(if u > 0.1 && v > 0.1 { [0.0, 1.0, 0.0] } else { RED }))]);
+        assert!(has(&r, "leftover pure green"), "{r:#}");
     }
 
     #[test]
