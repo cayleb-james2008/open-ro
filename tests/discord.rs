@@ -582,7 +582,7 @@ fn member_text_is_data_and_the_tool_set_is_discord_only() {
     // The whole tool set, spelled out: no pause switch, token, server choice or anything non-Discord.
     let names: Vec<String> = discord::tool_definitions().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
     assert_eq!(names, ["discord_status", "discord_read_server", "discord_preview_setup", "discord_apply_setup",
-        "discord_read_messages", "discord_list_threads", "discord_post_message", "discord_delete_message",
+        "discord_read_messages", "discord_list_threads", "discord_post_message", "discord_game_live", "discord_delete_message",
         "discord_timeout_member", "discord_kick_member", "discord_ban_member", "discord_run_upkeep",
         "discord_close_ticket", "discord_action_log"]);
 
@@ -1330,7 +1330,9 @@ fn the_server_posts_counts_cheers_and_traps_by_itself() {
     let m = mock();
     let (d, dir) = client("alive", &m);
     d.apply(&discord::blueprint()).unwrap();
+    m.clear();
     d.set_game("12345", "67890").unwrap();
+    assert!(m.writes().iter().any(|r| r.body["content"].as_str().is_some_and(|c| c.contains("is live!") && c.contains("/games/67890"))));
     m.clear();
     d.upkeep().unwrap();
     let writes = m.writes();

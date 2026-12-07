@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+- When your game first goes live, your Discord announces it, posts the play link and starts the player counter.
+- Turn on Community in your server whenever you like: Open-Ro adds the forums, welcome screen and onboarding by itself.
+
 ## [2.4.0] - 2026-12-07
 
 - **Linux download works again:** the v2.3.0 Linux file needed a newer system library than most Linux systems have. Linux builds now use Ubuntu 22.04, the build fails if a binary needs a newer library than Debian 12 has, and the Mac build sets a minimum macOS version.
@@ -14,7 +17,6 @@
 - **README and landing page** rewritten for beginners (`docs/index.html`), `docs/RELEASING.md` added.
 - **Launch-journey simulated users:** 16 more simulated beginners (`npm run check:journeys`, own CI job); the Ship panel and chat no longer show `isForSale=false`-style words or raw answer names, and plainly harmful asks no longer start a build team.
 
-- Turn on Community in your server whenever you like: Open-Ro adds the forums, welcome screen and onboarding by itself.
 - Your Discord now cheers like milestones, announces new badges and posts a weekly recap, from the game's public Roblox figures.
 - Discord hardening: only the server's owner can link it to a helper; roles with staff permissions are never given out by the role picker; the strike ladder cannot be dodged and dates strikes correctly; the spam trap, ticket desk, level roles, daily posts and action log hold up under floods and failures.
 - **A Discord server that runs itself (`src/discord.rs`, chat publish offer):** after looking at eight popular Roblox game servers, setup now adds links, scam, media, questions, team-building, private-server, levels, starboard and voice channels; posts a daily question and a weekly poll; shows member and player counts; cheers visit milestones; posts the game link on publish; and traps spam accounts in a do-not-type channel. Asking to publish or launch offers Discord, selected by default.
