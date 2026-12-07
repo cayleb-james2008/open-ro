@@ -378,9 +378,8 @@ impl StudioPluginBridge {
     ) -> Result<Value, String> {
         let deadline = Instant::now() + timeout;
         let place = self.inner.lock().unwrap().place_name.clone();
-        if !place.is_empty() {
-            crate::mcp::place_matches_project(&place)?;
-        }
+        // A plugin that has not said which game it is in is not written to either.
+        crate::mcp::place_matches_project(&place)?;
         let mut guard = self.inner.lock().unwrap();
         let alive = guard.connected
             && guard.last_heartbeat_ms > 0
