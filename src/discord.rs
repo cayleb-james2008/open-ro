@@ -430,6 +430,9 @@ struct State {
     built: bool,
     #[serde(default)]
     version: u32,
+    /// Whether the server was a Community when it was last set up.
+    #[serde(default)]
+    community: bool,
     /// The helper already has a picture (the owner's, or the server's copied once).
     #[serde(default)]
     bot_art: bool,
@@ -1290,7 +1293,7 @@ impl Discord {
                     id
                 }
                 None if !community && matches!(spec.kind, 5 | 15) => {
-                    run.blocked("channel", spec.name, "owner step: enable Community, then apply again");
+                    run.blocked("channel", spec.name, "one step for you: Server Settings, Enable Community. This is then added by itself");
                     continue;
                 }
                 None => {
@@ -1362,7 +1365,7 @@ impl Discord {
         }
 
         if !community {
-            run.blocked("welcome screen", "welcome screen", "owner step: enable Community, then apply again");
+            run.blocked("welcome screen", "welcome screen", "one step for you: Server Settings, Enable Community. This is then added by itself");
         } else {
             let current = self.get_optional(&format!("/guilds/{g}/welcome-screen"))?;
             let mut entries = list(&current["welcome_channels"]).to_vec();
@@ -1465,7 +1468,7 @@ impl Discord {
 
         // Last: it has the strictest requirements, so nothing else waits on it.
         if !community {
-            run.blocked("onboarding", "onboarding", "owner step: enable Community, then apply again");
+            run.blocked("onboarding", "onboarding", "one step for you: Server Settings, Enable Community. This is then added by itself");
         } else {
             let current = self.get_optional(&format!("/guilds/{g}/onboarding"))?;
             let mut defaults: Vec<String> = list(&current["default_channel_ids"]).iter().map(|v| text(v).to_string()).collect();
@@ -1516,6 +1519,7 @@ impl Discord {
         }
         if write {
             run.st.built = true;
+            run.st.community = community;
             run.st.version = BLUEPRINT_VERSION;
             self.save(&run.st)?;
         }
@@ -1634,8 +1638,13 @@ impl Discord {
             return Ok(json!({ "paused": true }));
         }
         let mut errors = Vec::new();
-        // A server built by an older version gets what is new, once.
-        if self.state().is_ok_and(|s| s.built && s.version < BLUEPRINT_VERSION) {
+        // A server built by an older version gets what is new, once. So does one whose owner has
+        // since turned Community on: forums, welcome screen and onboarding appear by themselves.
+        let due = self.state().is_ok_and(|s| {
+            s.built && (s.version < BLUEPRINT_VERSION
+                || !s.community && self.get(&format!("/guilds/{}", s.guild_id)).is_ok_and(|g| list(&g["features"]).iter().any(|f| f == "COMMUNITY")))
+        });
+        if due {
             if let Err(e) = self.apply(&blueprint()) {
                 errors.push(format!("setup update: {e}"));
             }
