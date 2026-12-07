@@ -3366,12 +3366,14 @@ fn worker_loop(
             let mut resume_with_gen = None;
             if let Some(idx) = st.agent_index(agent_name) {
                 if st.roster[idx].generation == gen && !st.stop_requested {
-                    // A rejected saved credential, or for the coordinator a model that stayed slow past the
-                    // in-turn retries may auto-resume, within the bounded budget. An
+                    // A rejected saved credential, or a model that stayed slow past the
+                    // in-turn retries, may auto-resume, within the bounded budget. An
                     // intentionally killed worker or stopped run is never resurrected.
                     let can_resume = crate::model::is_credential_retry_error(&err_msg)
-                        // Only the coordinator: without it the run sits "running" forever.
-                        || (st.roster[idx].role == "coordinator" && is_transient_model_error(&err_msg));
+                        // Without the coordinator the run sits "running" forever; nobody restarts
+                        // a worker either, so one slow model leaves its task open.
+                        || (st.roster[idx].role == "coordinator" && is_transient_model_error(&err_msg))
+                        || err_msg.contains("took longer than");
                     let credential_stop = can_resume
                         && st.status == RunStatus::Running
                         && !st.roster[idx].killed
