@@ -7,7 +7,7 @@ const LOCK: &str = ".openro/style_lock.json";
 const STYLE_REF_DIR: &str = ".openro/visual_refs/style";
 const UI_REF_DIR: &str = ".openro/visual_refs/ui";
 const MAX_REFS: usize = 8;
-pub const STYLE_INSTRUCTION: &str = "Study the attached reference images for the game's UI art style: outline weight, shading steps, colour saturation, glint placement and polish. Copy no objects, characters, logos or layout from them; draw only the asset requested above.";
+pub const STYLE_INSTRUCTION: &str = "Study the attached reference images for the game's UI art style: outline weight, shading steps, colour saturation, glint placement and polish. Copy no objects, subjects, logos or layout from them; draw only the asset requested above.";
 
 const UI_KINDS: [&str; 16] = [
     "icon", "ui", "ui_icon", "ui_sheet", "frame", "button", "badge", "panel", "gamepass", "game_pass", "pass", "shop",
@@ -140,6 +140,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join(".openro/visual_refs/ui")).unwrap();
         d
+    }
+    #[test]
+    fn instruction_does_not_read_as_character_art() {
+        // The ChatGPT driver refused every referenced game pass over this word.
+        assert!(!STYLE_INSTRUCTION.contains("character"));
     }
     #[test]
     fn ui_assets_always_get_the_style_refs() {
