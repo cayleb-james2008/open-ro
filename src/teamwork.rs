@@ -1850,9 +1850,16 @@ impl TeamworkManager {
             if !sdir.join("run.json").is_file() {
                 continue;
             }
-            if let Ok((handle, _was_running)) = load_run_from_dir(&sdir) {
-                let id = handle.state.lock().unwrap().id.clone();
-                loaded.insert(id, handle);
+            match load_run_from_dir(&sdir) {
+                Ok((handle, _was_running)) => {
+                    let id = handle.state.lock().unwrap().id.clone();
+                    loaded.insert(id, handle);
+                }
+                // Unreadable run record: set it aside (bytes kept) instead of hiding it forever.
+                Err(e) if e.starts_with("parse run.json") || e.starts_with("run.json missing") => {
+                    crate::server::backup_corrupt(&sdir.join("run.json"));
+                }
+                Err(_) => {}
             }
         }
     }
