@@ -1194,6 +1194,7 @@ fn scan_project_luau(dir: &Path) -> (usize, usize, bool, bool, bool) {
     let mut has_server = false;
     let mut has_receipt = false;
     let mut has_retention = false;
+    let mut all = std::collections::BTreeMap::new();
     let mut stack = vec![src_dir];
     while let Some(cur) = stack.pop() {
         let Ok(rd) = std::fs::read_dir(&cur) else { continue };
@@ -1227,9 +1228,12 @@ fn scan_project_luau(dir: &Path) -> (usize, usize, bool, bool, bool) {
                 };
                 let rep = crate::luau_check::analyze_script(&place_path, &text);
                 luau_errors += rep.error_count();
+                let rel = p.strip_prefix(dir).unwrap_or(&p).to_string_lossy().replace('\\', "/");
+                all.insert(rel, text);
             }
         }
     }
+    luau_errors += crate::luau_check::check_remote_wiring(&all, &std::collections::BTreeMap::new()).len();
     (files, luau_errors, has_server, has_receipt, has_retention)
 }
 
@@ -4236,6 +4240,25 @@ pub fn evaluate_publish_guard_with_scene(
                 "fix_hint": "Remove unattached remote allocation.",
             }));
         }
+    }
+
+    let no_instances = std::collections::BTreeMap::new();
+    for d in crate::luau_check::check_remote_wiring(scripts, &no_instances) {
+        remotes_ok = false;
+        let (detail, fix) = d.message.split_once(" Fix: ").unwrap_or((&d.message, ""));
+        issues.push(json!({
+            "id": format!("guard:remotes:wiring:{}:{}", d.path, d.line),
+            "category": "remotes",
+            "severity": "error",
+            "title": "Remote is not wired end to end",
+            "detail": detail,
+            "file": d.path,
+            "place_path": rel_script_to_place_path(&d.path),
+            "line": d.line,
+            "autofixable": false,
+            "fix_action": "wire_remotes",
+            "fix_hint": fix,
+        }));
     }
 
     if !has_spawn {

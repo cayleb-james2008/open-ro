@@ -1951,6 +1951,8 @@ pub fn analyze_place(
         }
     }
 
+    diagnostics.extend(check_remote_wiring(scripts, instances));
+
     // 4. Open-Ro v1.54 spatial, rig, prompt, silent-require & client-receipt audit
     let spatial = crate::spatial_audit::audit_place_scripts(scripts, instances);
     for finding in spatial.findings {
@@ -1969,6 +1971,669 @@ pub fn analyze_place(
 /// Convenience wrapper to analyze a `LocalPlace` (`Place`) directly.
 pub fn analyze_local_place(place: &crate::place::LocalPlace) -> AnalysisReport {
     analyze_place(place.scripts(), place.instances())
+}
+
+// ---------------------------------------------------------------------------
+// Remote wiring: every registered RemoteFunction has an OnServerInvoke, every
+// remote name a script uses is registered, and every event one side fires has a
+// listener on the other. Names are followed through registry tables
+// (`for _, name in ipairs(NAMES) do ... Instance.new(...)`), local aliases and
+// wrapper functions (`InvokeAction("X")` -> `GetFunction(name):InvokeServer()`).
+// A name the checker cannot read silences its category instead of guessing.
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum WireRole {
+    RegEvent,
+    RegFunction,
+    Invoke,
+    Handle,
+    FireServer,
+    ServerListen,
+    FireClient,
+    ClientListen,
+}
+
+#[derive(Clone, Debug)]
+enum NameSrc {
+    /// A string the checker read for certain.
+    Lit(String),
+    /// A member name (`Remotes.Buy:FireServer()`): good enough to satisfy a handler, never reported.
+    Soft(String),
+    /// An identifier: a wrapper parameter, a loop variable or something unknown.
+    Param(String),
+    Unknown,
+}
+
+struct WireFn {
+    name: Option<String>,
+    start: usize,
+    end: usize,
+    params: Vec<String>,
+}
+
+struct WireFile<'a> {
+    path: &'a str,
+    tokens: Vec<Token>,
+    fns: Vec<WireFn>,
+    /// (role, name, token index)
+    sites: Vec<(WireRole, NameSrc, usize)>,
+    /// (callee, args, token index)
+    calls: Vec<(String, Vec<NameSrc>, usize)>,
+}
+
+enum Resolved {
+    /// (name, line) pairs; line 0 means "use the site's line".
+    Names(Vec<(String, usize)>),
+    Wrapper(String, usize),
+    Unknown,
+}
+
+fn is_remote_accessor(name: &str) -> bool {
+    matches!(name, "WaitForChild" | "FindFirstChild")
+        || (name.starts_with("Get")
+            && (name.contains("Remote") || name.contains("Event") || name.contains("Function")))
+}
+
+fn wire_arg(tokens: &[Token], (s, e): (usize, usize), consts: &HashMap<String, String>) -> NameSrc {
+    if e != s + 1 {
+        return NameSrc::Unknown;
+    }
+    let t = &tokens[s];
+    if let Some(lit) = t.str_lit() {
+        return NameSrc::Lit(lit.to_string());
+    }
+    match t.ident() {
+        Some(id) if !t.is_member => consts
+            .get(id)
+            .map(|c| NameSrc::Lit(c.clone()))
+            .unwrap_or_else(|| NameSrc::Param(id.to_string())),
+        _ => NameSrc::Unknown,
+    }
+}
+
+/// Last token index of a primary expression chain (`a.b:c(...)[...]`) starting at `start`.
+fn wire_chain_end(tokens: &[Token], start: usize) -> Option<usize> {
+    tokens.get(start)?.ident()?;
+    let mut last = start;
+    let mut i = start + 1;
+    loop {
+        match tokens.get(i) {
+            Some(t) if (t.is_punct(".") || t.is_punct(":")) && tokens.get(i + 1).and_then(Token::ident).is_some() => {
+                last = i + 1;
+                i += 2;
+            }
+            Some(t) if t.is_punct("(") => {
+                last = find_matching_paren(tokens, i)?;
+                i = last + 1;
+            }
+            Some(t) if t.is_punct("[") => {
+                let mut depth = 0usize;
+                let close = tokens.iter().enumerate().skip(i).find_map(|(k, t)| {
+                    if t.is_punct("[") {
+                        depth += 1;
+                    } else if t.is_punct("]") {
+                        depth -= 1;
+                        if depth == 0 {
+                            return Some(k);
+                        }
+                    }
+                    None
+                })?;
+                last = close;
+                i = close + 1;
+            }
+            _ => return Some(last),
+        }
+    }
+}
+
+/// Name of the remote whose expression ends at token `end`.
+fn wire_receiver(
+    tokens: &[Token],
+    end: usize,
+    bindings: &HashMap<String, NameSrc>,
+    consts: &HashMap<String, String>,
+) -> NameSrc {
+    let t = &tokens[end];
+    if t.is_punct(")") || t.is_punct("]") {
+        let (open, close) = if t.is_punct(")") { ("(", ")") } else { ("[", "]") };
+        let mut depth = 0usize;
+        let mut p = end;
+        loop {
+            if tokens[p].is_punct(close) {
+                depth += 1;
+            } else if tokens[p].is_punct(open) {
+                depth -= 1;
+                if depth == 0 {
+                    break;
+                }
+            }
+            if p == 0 {
+                return NameSrc::Unknown;
+            }
+            p -= 1;
+        }
+        if open == "[" {
+            return wire_arg(tokens, (p + 1, end), consts);
+        }
+        if p == 0 || !tokens[p - 1].ident().is_some_and(is_remote_accessor) {
+            return NameSrc::Unknown;
+        }
+        return match split_call_args(tokens, p) {
+            Some((args, _)) if !args.is_empty() => wire_arg(tokens, args[0], consts),
+            _ => NameSrc::Unknown,
+        };
+    }
+    match t.ident() {
+        Some(id) if t.is_member && end > 0 && tokens[end - 1].is_punct(".") => NameSrc::Soft(id.to_string()),
+        Some(id) if !t.is_member => bindings.get(id).cloned().unwrap_or(NameSrc::Unknown),
+        _ => NameSrc::Unknown,
+    }
+}
+
+/// String entries (`ipairs`) or keys (`pairs`) of a `local T = { ... }` table literal.
+fn wire_table_names(tokens: &[Token], table: &str, keys: bool) -> Option<Vec<(String, usize)>> {
+    let mut i = 0;
+    let open = loop {
+        if i + 2 >= tokens.len() {
+            return None;
+        }
+        if tokens[i].is_kw("local") && tokens[i + 1].ident() == Some(table) && !tokens[i + 1].is_member {
+            let mut k = i + 2;
+            let mut depth = 0i32;
+            while k < tokens.len() && !(depth == 0 && tokens[k].is_punct("=")) {
+                if tokens[k].is_punct("{") || tokens[k].is_punct("(") {
+                    depth += 1;
+                } else if tokens[k].is_punct("}") || tokens[k].is_punct(")") {
+                    depth -= 1;
+                }
+                if depth == 0 && tokens[k].line != tokens[i + 1].line {
+                    break;
+                }
+                k += 1;
+            }
+            if tokens.get(k).is_some_and(|t| t.is_punct("="))
+                && tokens.get(k + 1).is_some_and(|t| t.is_punct("{"))
+            {
+                break k + 1;
+            }
+        }
+        i += 1;
+    };
+    let close = find_matching_brace(tokens, open)?;
+    let mut names = Vec::new();
+    let mut k = open + 1;
+    while k < close {
+        let t = &tokens[k];
+        let next = tokens.get(k + 1);
+        if keys {
+            if t.ident().is_some() && !t.is_member && next.is_some_and(|n| n.is_punct("=")) {
+                names.push((t.ident()?.to_string(), t.line));
+            } else if t.is_punct("[") && next.and_then(Token::str_lit).is_some() {
+                names.push((next?.str_lit()?.to_string(), t.line));
+            } else {
+                return None;
+            }
+            // Skip the value expression up to the next top-level separator.
+            let mut depth = 0i32;
+            while k < close {
+                let s = &tokens[k];
+                if s.is_punct("{") || s.is_punct("(") || s.is_punct("[") {
+                    depth += 1;
+                } else if s.is_punct("}") || s.is_punct(")") || s.is_punct("]") {
+                    depth -= 1;
+                } else if depth == 0 && (s.is_punct(",") || s.is_punct(";")) {
+                    break;
+                }
+                k += 1;
+            }
+            k += 1;
+        } else {
+            names.push((t.str_lit()?.to_string(), t.line));
+            if !(next.is_some_and(|n| n.is_punct(",") || n.is_punct(";")) || k + 1 == close) {
+                return None;
+            }
+            k += 2;
+        }
+    }
+    Some(names)
+}
+
+fn wire_resolve(file: &WireFile<'_>, var: &str, idx: usize) -> Resolved {
+    let owner = file
+        .fns
+        .iter()
+        .filter(|f| f.start < idx && idx < f.end && f.params.iter().any(|p| p == var))
+        .max_by_key(|f| f.start);
+    let from = owner.map_or(0, |f| f.start);
+    let t = &file.tokens;
+    // Innermost `for ... var ... in <iter>` between the owning function and the site.
+    for j in (from..idx).rev().filter(|&j| t[j].is_kw("for")) {
+        let mut vars = Vec::new();
+        let mut k = j + 1;
+        while let Some(id) = t.get(k).and_then(Token::ident) {
+            if id == "in" {
+                break;
+            }
+            vars.push(id);
+            k += if t.get(k + 1).is_some_and(|p| p.is_punct(",")) { 2 } else { 1 };
+        }
+        if let Some(pos) = vars.iter().position(|v| *v == var) {
+            let iter_fn = t.get(k + 1).and_then(Token::ident);
+            let table = t.get(k + 3).and_then(Token::ident);
+            let closes = t.get(k + 4).is_some_and(|p| p.is_punct(")"));
+            let names = match (iter_fn, table, pos) {
+                (Some("ipairs"), Some(tbl), 1) if closes => wire_table_names(t, tbl, false),
+                (Some("pairs"), Some(tbl), 0) if closes => wire_table_names(t, tbl, true),
+                _ => None,
+            };
+            return names.map_or(Resolved::Unknown, Resolved::Names);
+        }
+    }
+    match owner {
+        Some(f) => match &f.name {
+            Some(n) => Resolved::Wrapper(n.clone(), f.params.iter().position(|p| p == var).unwrap_or(0)),
+            None => Resolved::Unknown,
+        },
+        None => Resolved::Unknown,
+    }
+}
+
+fn scan_wiring_file<'a>(path: &'a str, tokens: Vec<Token>, bare_refs: &mut HashSet<String>) -> WireFile<'a> {
+    let consts = extract_string_constants(&tokens);
+    let end_map = compute_function_end_map(&tokens);
+    let mut fns = Vec::new();
+    let mut def_names: HashSet<usize> = HashSet::new();
+    for (f, tok) in tokens.iter().enumerate() {
+        if !tok.is_kw("function") {
+            continue;
+        }
+        let Some(&end) = end_map.get(&f) else { continue };
+        let mut j = f + 1;
+        let mut name = None;
+        while let Some(id) = tokens.get(j).and_then(Token::ident) {
+            name = Some(id.to_string());
+            def_names.insert(j);
+            j += 1;
+            if tokens.get(j).is_some_and(|p| p.is_punct(".") || p.is_punct(":")) {
+                j += 1;
+            } else {
+                break;
+            }
+        }
+        if name.is_none() && f >= 2 && tokens[f - 1].is_punct("=") {
+            name = tokens[f - 2].ident().map(String::from);
+        }
+        let Some(close) = find_matching_paren(&tokens, j) else { continue };
+        let mut params = Vec::new();
+        let mut depth = 0i32;
+        for k in j + 1..close {
+            let t = &tokens[k];
+            if t.is_punct("(") || t.is_punct("{") || t.is_punct("[") {
+                depth += 1;
+            } else if t.is_punct(")") || t.is_punct("}") || t.is_punct("]") {
+                depth -= 1;
+            } else if depth == 0
+                && (k == j + 1 || tokens[k - 1].is_punct(","))
+                && tokens.get(k + 1).is_some_and(|n| n.is_punct(":") || n.is_punct(",") || n.is_punct(")"))
+            {
+                if let Some(id) = t.ident() {
+                    params.push(id.to_string());
+                }
+            }
+        }
+        fns.push(WireFn { name, start: f, end, params });
+    }
+
+    let mut sites = Vec::new();
+    let mut calls = Vec::new();
+    let mut bindings: HashMap<String, NameSrc> = HashMap::new();
+    let mut pending_regs: HashMap<String, WireRole> = HashMap::new();
+    let mut skip_ref: HashSet<usize> = HashSet::new();
+    for i in 0..tokens.len() {
+        let t = &tokens[i];
+        let at = |k: usize| tokens.get(k);
+        let punct = |k: usize, p: &str| tokens.get(k).is_some_and(|x| x.is_punct(p));
+        let word = |k: usize| tokens.get(k).and_then(Token::ident);
+
+        // Remote class literals: `local v = Instance.new("RemoteFunction")`, `IsA("RemoteEvent")`, ...
+        if let Some(class) = t.str_lit() {
+            let role = match class {
+                "RemoteEvent" | "UnreliableRemoteEvent" => Some(WireRole::RegEvent),
+                "RemoteFunction" => Some(WireRole::RegFunction),
+                _ => None,
+            };
+            if let Some(role) = role {
+                let in_new = i >= 4 && punct(i - 1, "(") && word(i - 2) == Some("new") && word(i - 4) == Some("Instance");
+                let inspected = i >= 2
+                    && ((punct(i - 1, "(")
+                        && matches!(
+                            word(i - 2),
+                            Some("IsA" | "FindFirstChildOfClass" | "FindFirstChildWhichIsA" | "FindFirstAncestorOfClass" | "FindFirstAncestorWhichIsA")
+                        ))
+                        || punct(i - 1, "==")
+                        || punct(i - 1, "~="));
+                match (in_new, i >= 6 && punct(i - 5, "=")) {
+                    (true, true) if word(i - 6).is_some() && !tokens[i - 6].is_member => {
+                        let var = tokens[i - 6].ident().unwrap_or_default().to_string();
+                        pending_regs.insert(var.clone(), role);
+                        bindings.insert(var, NameSrc::Unknown);
+                    }
+                    _ if inspected => {}
+                    _ => sites.push((role, NameSrc::Unknown, i)),
+                }
+            }
+        }
+
+        let Some(id) = t.ident() else {
+            // Role sites: `.OnServerInvoke =`, `:InvokeServer(`, `.OnClientEvent`, ...
+            if i > 0 && (t.is_punct(".") || t.is_punct(":")) {
+                let role = match (t.is_punct(":"), word(i + 1)) {
+                    (false, Some("OnServerInvoke")) if punct(i + 2, "=") => Some(WireRole::Handle),
+                    (false, Some("OnServerEvent")) => Some(WireRole::ServerListen),
+                    (false, Some("OnClientEvent")) => Some(WireRole::ClientListen),
+                    (true, Some("InvokeServer")) if punct(i + 2, "(") => Some(WireRole::Invoke),
+                    (true, Some("FireServer")) if punct(i + 2, "(") => Some(WireRole::FireServer),
+                    (true, Some("FireClient" | "FireAllClients")) if punct(i + 2, "(") => Some(WireRole::FireClient),
+                    _ => None,
+                };
+                if let Some(role) = role {
+                    sites.push((role, wire_receiver(&tokens, i - 1, &bindings, &consts), i + 1));
+                }
+            }
+            continue;
+        };
+
+        // `v.Name = <name>` names a pending `Instance.new` remote.
+        if !t.is_member && punct(i + 1, ".") && word(i + 2) == Some("Name") && punct(i + 3, "=") {
+            let single = !at(i + 5).is_some_and(|n| [".", ":", "(", "[", ".."].iter().any(|p| n.is_punct(p)));
+            let src = if single { wire_arg(&tokens, (i + 4, i + 5), &consts) } else { NameSrc::Unknown };
+            if let Some(role) = pending_regs.remove(id) {
+                sites.push((role, src.clone(), i + 4));
+            }
+            bindings.insert(id.to_string(), src);
+        }
+
+        // Bindings: `local v[: T] = <expr>`, `v = <expr>`, `local ok, v = pcall(Accessor, name)`.
+        let assign = if t.is_kw("local") {
+            let mut vars = Vec::new();
+            let mut k = i + 1;
+            while let Some(v) = word(k).filter(|_| !tokens[k].is_member) {
+                vars.push(v.to_string());
+                k += 1;
+                if punct(k, ":") {
+                    let mut depth = 0i32;
+                    while let Some(x) = at(k) {
+                        if x.is_punct("{") || x.is_punct("(") {
+                            depth += 1;
+                        } else if x.is_punct("}") || x.is_punct(")") {
+                            depth -= 1;
+                        } else if depth == 0 && (x.is_punct(",") || x.is_punct("=")) {
+                            break;
+                        }
+                        if depth == 0 && x.line != t.line {
+                            break;
+                        }
+                        k += 1;
+                    }
+                }
+                if punct(k, ",") {
+                    k += 1;
+                } else {
+                    break;
+                }
+            }
+            punct(k, "=").then_some((vars, k + 1))
+        } else if !t.is_member
+            && punct(i + 1, "=")
+            && !(i > 0 && (tokens[i - 1].is_kw("local") || [",", "{", "."].iter().any(|p| tokens[i - 1].is_punct(p))))
+        {
+            Some((vec![id.to_string()], i + 2))
+        } else {
+            None
+        };
+        if let Some((vars, rhs)) = assign {
+            for v in &vars {
+                if !pending_regs.contains_key(v) {
+                    bindings.insert(v.clone(), NameSrc::Unknown);
+                }
+            }
+            if vars.len() == 1 && !pending_regs.contains_key(&vars[0]) {
+                if let Some(end) = wire_chain_end(&tokens, rhs) {
+                    let more = at(end + 1).is_some_and(|n| {
+                        n.is_kw("or") || n.is_kw("and") || ["..", "+", "-", "*", "/", "==", "~="].iter().any(|p| n.is_punct(p))
+                    });
+                    if !more {
+                        bindings.insert(vars[0].clone(), wire_receiver(&tokens, end, &bindings, &consts));
+                    }
+                }
+            } else if vars.len() == 2 && word(rhs) == Some("pcall") && punct(rhs + 1, "(") {
+                if let Some((args, _)) = split_call_args(&tokens, rhs + 1) {
+                    let accessor = args.first().and_then(|&(_, e)| tokens[e - 1].ident()).is_some_and(is_remote_accessor);
+                    if accessor && args.len() == 2 {
+                        bindings.insert(vars[1].clone(), wire_arg(&tokens, args[1], &consts));
+                    }
+                }
+            }
+        }
+
+        // Calls (wrapper candidates), including `pcall(f, ...)` / `task.spawn(f, ...)`.
+        if punct(i + 1, "(") && !def_names.contains(&i) {
+            if let Some((ranges, _)) = split_call_args(&tokens, i + 1) {
+                let mut callee = id.to_string();
+                let mut ranges = ranges.as_slice();
+                if matches!(id, "pcall" | "spawn" | "defer") {
+                    if let Some(&(s, e)) = ranges.first() {
+                        if wire_chain_end(&tokens, s) == Some(e - 1) {
+                            if let Some(inner) = tokens[e - 1].ident() {
+                                callee = inner.to_string();
+                                skip_ref.insert(e - 1);
+                                ranges = &ranges[1..];
+                            }
+                        }
+                    }
+                }
+                let args = ranges.iter().map(|&r| wire_arg(&tokens, r, &consts)).collect();
+                calls.push((callee, args, i));
+            }
+        } else if !def_names.contains(&i) && !skip_ref.contains(&i) && !punct(i + 1, "=") {
+            bare_refs.insert(id.to_string());
+        }
+    }
+    for role in pending_regs.into_values() {
+        sites.push((role, NameSrc::Unknown, 0));
+    }
+    WireFile { path, tokens, fns, sites, calls }
+}
+
+/// Cross-script remote wiring check. `scripts` may be keyed by service path or by
+/// project file; diagnostics carry the same key. Vendored packages are skipped.
+pub fn check_remote_wiring(
+    scripts: &BTreeMap<String, String>,
+    instances: &BTreeMap<String, Value>,
+) -> Vec<Diagnostic> {
+    use WireRole::*;
+    let mut files = Vec::new();
+    let mut bare_refs = HashSet::new();
+    for (path, source) in scripts {
+        if path.contains("_Index") {
+            continue;
+        }
+        // A script the checker cannot read may hold the missing handler: report nothing.
+        let Ok(tokens) = tokenize(source) else { return Vec::new() };
+        if check_block_balance(&tokens).is_err() {
+            return Vec::new();
+        }
+        files.push(scan_wiring_file(path, tokens, &mut bare_refs));
+    }
+
+    // Wrappers: (function name, parameter index) -> roles, grown to a fixpoint.
+    let mut wrappers: HashMap<String, HashSet<(usize, WireRole)>> = HashMap::new();
+    loop {
+        let mut found = Vec::new();
+        for f in &files {
+            let params = f.sites.iter().map(|(role, src, idx)| (*role, src, *idx)).chain(
+                f.calls.iter().flat_map(|(callee, args, idx)| {
+                    wrappers
+                        .get(callee)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(move |&(k, role)| args.get(k).map(|a| (role, a, *idx)))
+                }),
+            );
+            for (role, src, idx) in params {
+                if let NameSrc::Param(v) = src {
+                    if let Resolved::Wrapper(name, k) = wire_resolve(f, v, idx) {
+                        found.push((name, k, role));
+                    }
+                }
+            }
+        }
+        let mut grew = false;
+        for (name, k, role) in found {
+            grew |= wrappers.entry(name).or_default().insert((k, role));
+        }
+        if !grew {
+            break;
+        }
+    }
+
+    // Records: (role, name, path, line, soft)
+    let mut recs: Vec<(WireRole, String, &str, usize, bool)> = Vec::new();
+    let mut unknown: HashSet<WireRole> = HashSet::new();
+    for f in &files {
+        let line_of = |idx: usize| f.tokens.get(idx).map_or(1, |t| t.line);
+        let mut record = |role: WireRole, src: &NameSrc, idx: usize, recs: &mut Vec<_>| match src {
+            NameSrc::Lit(n) => recs.push((role, n.clone(), f.path, line_of(idx), false)),
+            NameSrc::Soft(n) => recs.push((role, n.clone(), f.path, line_of(idx), true)),
+            NameSrc::Param(v) => match wire_resolve(f, v, idx) {
+                Resolved::Names(names) => {
+                    for (n, line) in names {
+                        let line = if matches!(role, RegEvent | RegFunction) { line } else { line_of(idx) };
+                        recs.push((role, n, f.path, line, false));
+                    }
+                }
+                Resolved::Wrapper(..) => {}
+                Resolved::Unknown => {
+                    unknown.insert(role);
+                }
+            },
+            NameSrc::Unknown => {
+                unknown.insert(role);
+            }
+        };
+        for (role, src, idx) in &f.sites {
+            record(*role, src, *idx, &mut recs);
+        }
+        for (callee, args, idx) in &f.calls {
+            for &(k, role) in wrappers.get(callee).into_iter().flatten() {
+                record(role, args.get(k).unwrap_or(&NameSrc::Unknown), *idx, &mut recs);
+            }
+        }
+    }
+    for name in &bare_refs {
+        unknown.extend(wrappers.get(name).into_iter().flatten().map(|&(_, r)| r));
+    }
+
+    let mut registered: HashMap<String, (WireRole, String, usize)> = HashMap::new();
+    for (inst_path, info) in instances {
+        let role = match info.get("class_name").and_then(Value::as_str) {
+            Some("RemoteEvent" | "UnreliableRemoteEvent") => RegEvent,
+            Some("RemoteFunction") => RegFunction,
+            _ => continue,
+        };
+        let name = inst_path.rsplit('.').next().unwrap_or(inst_path).to_string();
+        registered.entry(name).or_insert((role, inst_path.clone(), 1));
+    }
+    for (role, name, path, line, _) in &recs {
+        if matches!(role, RegEvent | RegFunction) {
+            registered.entry(name.clone()).or_insert((*role, path.to_string(), *line));
+        }
+    }
+    let certain: HashSet<&str> = recs.iter().filter(|r| !r.4).map(|r| r.1.as_str()).collect();
+    let mut known: HashSet<&str> = certain.clone();
+    known.extend(registered.keys().map(String::as_str));
+    // A member-name handler for a name seen nowhere else may be an alias: stay quiet.
+    for (role, name, _, _, soft) in &recs {
+        if *soft && matches!(role, Handle | ServerListen | ClientListen) && !known.contains(name.as_str()) {
+            unknown.insert(*role);
+        }
+    }
+    let has = |role: WireRole, name: &str| recs.iter().any(|r| r.0 == role && r.1 == name);
+
+    let mut out = Vec::new();
+    let mut push = |path: &str, line: usize, message: String| {
+        out.push(Diagnostic {
+            path: path.to_string(),
+            line,
+            severity: Severity::Error,
+            code: "REMOTE_WIRING",
+            message: format!("{path}:{line}: {message}"),
+        });
+    };
+
+    // 1. Registered RemoteFunctions with no server handler.
+    if !unknown.contains(&Handle) {
+        let mut missing: Vec<_> = registered
+            .iter()
+            .filter(|(n, (r, _, _))| *r == RegFunction && !has(Handle, n))
+            .collect();
+        missing.sort_by(|a, b| (&a.1 .1, a.1 .2).cmp(&(&b.1 .1, b.1 .2)));
+        for (name, (_, path, line)) in missing {
+            push(
+                path,
+                *line,
+                format!(
+                    "RemoteFunction '{name}' is registered but no server script sets its OnServerInvoke, so every InvokeServer call to it hangs and the button does nothing. Fix: add `Remotes.GetFunction(\"{name}\").OnServerInvoke = function(player, ...) ... end` in a server script, or drop the registration."
+                ),
+            );
+        }
+    }
+
+    // 2. Names used but never registered (only when every registration was readable).
+    if !registered.is_empty() && !unknown.contains(&RegEvent) && !unknown.contains(&RegFunction) {
+        let mut seen = HashSet::new();
+        for (role, name, path, line, soft) in &recs {
+            if *soft || matches!(role, RegEvent | RegFunction) || registered.contains_key(name) || !seen.insert(name) {
+                continue;
+            }
+            // Suggest the registered name sharing the longest tail ("ToggleAutoFarm" -> "SetAutoFarm").
+            let tail = |r: &str| r.chars().rev().zip(name.chars().rev()).take_while(|(a, b)| a == b).count();
+            let near = registered
+                .keys()
+                .map(|r| (tail(r), r))
+                .filter(|(n, _)| *n >= 5)
+                .max_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(a.1)))
+                .map(|(_, r)| format!(" (did you mean '{r}'?)"))
+                .unwrap_or_default();
+            push(
+                path,
+                *line,
+                format!(
+                    "remote '{name}' is used here but never registered, so the call errors or waits forever{near}. Fix: call a registered remote name, or register '{name}' and give it a server handler."
+                ),
+            );
+        }
+    }
+
+    // 3. Events fired at one side with nobody listening on the other.
+    for (fire, listen, msg) in [
+        (FireClient, ClientListen, "server fires RemoteEvent '{n}' but no client script connects OnClientEvent, so players never see it. Fix: connect `.OnClientEvent` for '{n}' in a client script, or stop firing it."),
+        (FireServer, ServerListen, "client fires RemoteEvent '{n}' but no server script connects OnServerEvent, so the action is dropped. Fix: connect `.OnServerEvent` for '{n}' in a server script."),
+    ] {
+        // No listener anywhere means that side is not built yet (headless system kits), not a typo.
+        if unknown.contains(&listen) || !recs.iter().any(|r| r.0 == listen) {
+            continue;
+        }
+        let mut seen = HashSet::new();
+        for (role, name, path, line, soft) in &recs {
+            if *role == fire && !*soft && !has(listen, name) && seen.insert(name) {
+                push(path, *line, msg.replace("{n}", name));
+            }
+        }
+    }
+    out
 }
 
 // ---------------------------------------------------------------------------
