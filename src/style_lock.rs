@@ -92,7 +92,7 @@ pub fn attach(root: &Path, body: &mut Value) -> Result<(), String> {
     }
     if all.is_empty() {
         return Err(format!(
-            "UI asset '{}' has no style reference. Save 2-4 images that show the game's look (its icons, or screenshots of the games it follows) in {UI_REF_DIR}/ or list them in {LOCK}, then generate again: every icon, game pass, shop tile, button and badge must carry them.",
+            "UI asset '{}' has no style reference. Save 2-4 images that show the game's look (its icons, or screenshots of the games it follows) in {UI_REF_DIR}/ or list them in {LOCK}, then generate again: every icon, game pass, shop tile, button and badge must carry them. If the game has none yet, make one first with art_generate {{\"out_path\":\"art/references/ui_style.png\",\"prompt\":\"<this game's HUD and icon style>\"}} (that call needs no reference), then run this again. Do not use blender_studio_3d instead.",
             if out.is_empty() { &kind } else { &out }
         ));
     }
