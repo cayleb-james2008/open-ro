@@ -1700,6 +1700,11 @@ pub(crate) fn run_chatgpt_turnaround_image(
 /// Optional API providers: `"gemini"` (Nano Banana, 1-N inline reference images) and `"openai"`.
 /// Never uses Higgsfield / Soul Cinema.
 pub fn art_generate(store: &SecretStore, root: &Path, body: &Value) -> ArtRes<Value> {
+    let mut locked = body.clone();
+    if let Err(msg) = crate::style_lock::attach(root, &mut locked) {
+        return art_bad(msg);
+    }
+    let body = &locked;
     let raw_provider = body
         .get("provider")
         .and_then(Value::as_str)

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { BadgeDollarSign, Check, ExternalLink, MessagesSquare, PauseCircle, RefreshCw, Send } from "lucide-react";
 import { Button, Input, Pill, PillIndicator, Textarea } from "@/components/ui";
 import { call } from "./ship/api";
+import { DiscordBanners } from "./DiscordBanners";
 
 // Growth: the game's Discord server and Roblox Ads, owner controls only. Every value shown
 // comes from this computer's OpenRO server; nothing here is sample data.
@@ -335,6 +336,7 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
 
       {hasToken && inServer && setUp ? (
         <>
+        <div className="border-t border-hairline pt-3"><DiscordBanners /></div>
         <div className="flex flex-col gap-3 border-t border-hairline pt-3">
           <Toggle
             label="Time out members who keep breaking the rules"

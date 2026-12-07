@@ -1,6 +1,8 @@
 ## [Unreleased]
 
 - **No blood, gore or substances in art:** every image prompt is scrubbed and carries hard "all-ages, no blood, no alcohol, smoking or drugs" rules, and nothing uploads to Roblox (images, decals, icons, game pass and product art, ad creatives) until the image has been looked at and marked clean. If something is flagged, the agent edits only the offending part and fills the gap with particles, sparks or an aura.
+- Your Discord looks like a top game server: info channels are colored cards with buttons, the launch post has a Play button, and picking your game art makes a banner for every channel.
+
 - When your game first goes live, your Discord announces it, posts the play link and starts the player counter.
 - Turn on Community in your server whenever you like: Open-Ro adds the forums, welcome screen and onboarding by itself.
 

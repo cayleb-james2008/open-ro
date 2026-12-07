@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { Check, ExternalLink } from "lucide-react";
 import { Button, Input } from "@/components/ui";
 import { call } from "./ship/api";
+import { DiscordBanners } from "./DiscordBanners";
 
 // One Discord step at a time, in the chat. Open-Ro asks the server what is next, shows only
 // that, and takes over again the moment the owner has done it.
@@ -85,6 +86,7 @@ function Persona() {
         }} />
       </label>
       {note ? <p className="text-sm text-ink-2" role="status">{note}</p> : null}
+      <DiscordBanners />
     </div>
   );
 }

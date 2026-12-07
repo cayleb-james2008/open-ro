@@ -11094,9 +11094,8 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let base_tmp = std::env::var("CARGO_TARGET_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|_| std::env::temp_dir());
+        // Not under CARGO_TARGET_DIR: the project file listing skips any folder named "target".
+        let base_tmp = std::env::temp_dir();
         let root = base_tmp.join(format!("openro-team-gap70-{}-{nanos}", std::process::id()));
         let data_dir = root.join("data");
         let secrets_dir = root.join("secrets");
