@@ -160,6 +160,18 @@ pub fn score_vs_reference(m: &Value, refs: &[Value]) -> Option<f64> {
     }).fold(None, |a: Option<f64>, s| Some(a.map_or(s, |x| x.max(s))))
 }
 
+/// Metrics-only reference profiles (numbers, no images). PROVISIONAL: measured from Open-Ro's own
+/// polished HUD mockups because real Roblox screenshots could not be downloaded; replace with
+/// profiles of real top-game screenshots via `profile_rgba` when available.
+const REFERENCE_PROFILES: &str = r#"[
+ {"name":"openro-polished-tv","chroma_frac":0.66,"soft_frac":0.53,"contrast_spread":0.40,"mush_frac":0.001,"top2_share":0.46,"edge_align":1.0,"sat_mean":0.35},
+ {"name":"openro-polished-phone","chroma_frac":0.65,"soft_frac":0.70,"contrast_spread":0.63,"mush_frac":0.002,"top2_share":0.48,"edge_align":1.0,"sat_mean":0.35}
+]"#;
+
+pub fn reference_profiles() -> Vec<Value> {
+    serde_json::from_str(REFERENCE_PROFILES).unwrap_or_default()
+}
+
 pub fn audit_rgba(w: u32, h: u32, rgba: &[[u8; 4]]) -> Value {
     audit_rgba_with_refs(w, h, rgba, &[])
 }
@@ -285,8 +297,23 @@ mod tests {
         let r2 = audit_rgba_with_refs(N as u32, N as u32, &flat, &[profile_rgba(N as u32, N as u32, &img)]);
         assert!(r2["score_vs_reference"].as_f64().unwrap() < 6.0);
     }
+    #[test] fn default_reference_profiles_load() {
+        assert_eq!(reference_profiles().len(), 2); // provisional, off by default
+    }
     #[test] fn bad_input_is_safe() {
         assert!(!audit_rgba(0, 0, &[])["passed"].as_bool().unwrap());
         assert!(audit_png(Path::new("/nonexistent"), "x.png").is_err());
+    }
+    /// Calibration harness: `CALIB_DIR=/tmp/calib-refs cargo test calib_ui -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn calib_ui() {
+        let Ok(root) = std::env::var("CALIB_DIR") else { return };
+        let mut v: Vec<_> = std::fs::read_dir(format!("{root}/ui")).unwrap().filter_map(|e| e.ok()).map(|e| e.path()).collect();
+        v.sort();
+        for p in v {
+            let r = audit_png(Path::new("/"), p.to_str().unwrap()).unwrap();
+            println!("{:<22} {:.1} {:?}\n   {}", p.file_name().unwrap().to_string_lossy(), r["score_10"].as_f64().unwrap(), r["defects"], r["metrics"]);
+        }
     }
 }
