@@ -3323,7 +3323,7 @@ impl Agent {
                         "OpenRO: Note — this ask made no changes to the game.".to_string(),
                     );
                 }
-                thread.push(format!("OpenRO: {s}"));
+                thread.extend(crate::self_check::thread_lines(&s));
                 transcript.push(format!("done: {s}"));
                 summary = Some(s);
                 break;

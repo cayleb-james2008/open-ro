@@ -8,10 +8,10 @@ use std::path::Path;
 
 pub const PROMPT: &str = "\n\nBEFORE YOU FINISH, check your own summary (the user reads only this): \
 lead with the one-sentence point, state only what you verified, cut everything the user does not need, \
-and keep it to 80 words or fewer. End with one final line `Assumed: <what you guessed or did not verify>`, \
+skip lists of script or instance names unless asked, and keep it to 60 words or fewer. End with one final line `Assumed: <what you guessed or did not verify>`, \
 or `Assumed: nothing` when everything was verified.";
 
-const MAX_WORDS: usize = 90;
+const MAX_WORDS: usize = 70;
 /// Replies this short ("Done.") are already tight.
 const TRIVIAL_WORDS: usize = 12;
 
@@ -27,9 +27,20 @@ pub fn rewrite_hint(summary: &str) -> Option<&'static str> {
         .find(|l| !l.trim().is_empty())
         .is_some_and(|l| l.trim_start().to_ascii_lowercase().starts_with("assumed:"));
     if words > MAX_WORDS || !assumed {
-        Some("Your summary is not ready. Rewrite it: the one-sentence point first, only what you verified, 80 words or fewer, and a last line `Assumed: ...` (or `Assumed: nothing`). Reply with only {\"done\": true, \"summary\": \"...\"} and no steps, since your work already ran.")
+        Some("Your summary is not ready. Rewrite it: the one-sentence point first, only what you verified, no lists of names, 60 words or fewer, and a last line `Assumed: ...` (or `Assumed: nothing`). Reply with only {\"done\": true, \"summary\": \"...\"} and no steps, since your work already ran.")
     } else {
         None
+    }
+}
+
+/// The chat line(s) for a summary: the `Assumed:` part gets its own line so it reads apart.
+pub fn thread_lines(summary: &str) -> Vec<String> {
+    match summary.find("Assumed:") {
+        Some(i) if i > 0 => vec![
+            format!("OpenRO: {}", summary[..i].trim()),
+            format!("OpenRO: {}", summary[i..].trim()),
+        ],
+        _ => vec![format!("OpenRO: {summary}")],
     }
 }
 
@@ -57,6 +68,12 @@ pub fn note_owner_edits(project_dir: &Path, changes: &[StudioPullChange], secret
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn assumed_gets_its_own_chat_line() {
+        assert_eq!(thread_lines("Added it. Assumed: nothing.").len(), 2);
+        assert_eq!(thread_lines("Done.").len(), 1);
+    }
 
     #[test]
     fn short_replies_pass() {
