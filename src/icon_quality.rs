@@ -201,6 +201,46 @@ struct Metrics {
     score: u32,
     json: Value,
     defects: Vec<String>,
+    primitive: bool,
+}
+
+/// Share of icons that may look like flat-shaded primitives before the set is capped at 6.
+const PRIMITIVE_FRAC: f32 = 0.3;
+
+/// "Toy block" look: flat tones (few colour levels, most neighbouring pixels identical) with no dark
+/// outline and no specular glint. Only fires when all of these hold, so glossy, outlined or gradient icons pass.
+fn primitive_look(i: &IconImg) -> bool {
+    let (w, h) = (i.w as usize, i.h as usize);
+    let mut cur: Vec<bool> = i.rgba.iter().map(|c| c[3] >= 128).collect();
+    let mut band = vec![false; w * h];
+    for _ in 0..(w.min(h) / 64).max(2) {
+        let ring: Vec<usize> = (0..w * h)
+            .filter(|&k| cur[k] && (k % w == 0 || k % w == w - 1 || k < w || k >= w * (h - 1) || !cur[k - 1] || !cur[k + 1] || !cur[k - w] || !cur[k + w]))
+            .collect();
+        for k in ring {
+            (cur[k], band[k]) = (false, true);
+        }
+    }
+    let luma = |c: &[u8; 4]| (0.299 * c[0] as f32 + 0.587 * c[1] as f32 + 0.114 * c[2] as f32) / 255.0;
+    let inner: Vec<usize> = (0..w * h).filter(|&k| cur[k]).collect();
+    if inner.len() < 64 {
+        return false;
+    }
+    let n = inner.len() as f32;
+    let med = percentile(&mut inner.iter().map(|&k| luma(&i.rgba[k])).collect::<Vec<_>>(), 0.5);
+    let band_px: Vec<f32> = (0..w * h).filter(|&k| band[k]).map(|k| luma(&i.rgba[k])).collect();
+    let outlined = band_px.iter().filter(|&&l| l < 0.2 || l < 0.6 * med).count() as f32 >= 0.6 * band_px.len() as f32;
+    let (mut bins, mut flat, mut glint) = (std::collections::HashMap::new(), 0f32, 0f32);
+    let same = |a: &[u8; 4], b: &[u8; 4]| (0..3).all(|c| a[c].abs_diff(b[c]) <= 3);
+    for &k in &inner {
+        let c = &i.rgba[k];
+        *bins.entry([c[0] >> 4, c[1] >> 4, c[2] >> 4]).or_insert(0u32) += 1;
+        flat += (cur[k + 1] && cur[k + w] && same(c, &i.rgba[k + 1]) && same(c, &i.rgba[k + w])) as u8 as f32;
+        glint += (c[0].min(c[1]).min(c[2]) >= 225) as u8 as f32;
+    }
+    let levels = bins.values().filter(|&&b| b as f32 >= 0.02 * n).count();
+    let specular = (0.002..0.3).contains(&(glint / n));
+    flat / n >= 0.85 && levels <= 5 && !outlined && !specular
 }
 
 fn analyze(i: &IconImg) -> Metrics {
@@ -210,7 +250,7 @@ fn analyze(i: &IconImg) -> Metrics {
     let solid = b.solid();
     let n_solid = solid.iter().filter(|s| **s).count();
     if n_solid == 0 || w * h == 0 {
-        return Metrics { score: 0, json: json!({}), defects: vec![format!("{}: icon is blank/transparent; regenerate it.", i.name)] };
+        return Metrics { score: 0, json: json!({}), defects: vec![format!("{}: icon is blank/transparent; regenerate it.", i.name)], primitive: false };
     }
     let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
     let (mut cx, mut cy) = (0f32, 0f32);
@@ -332,6 +372,10 @@ fn analyze(i: &IconImg) -> Metrics {
         d.push((2, format!("silhouette disappears on {} backgrounds; add a dark outline and a light rim", if cd < cl { "dark" } else { "light" })));
     }
 
+    let primitive = primitive_look(i);
+    if primitive {
+        d.push((3, "looks like a flat-shaded primitive / toy block (no outline, no highlight, flat tones); regenerate it with the image model and the style references".into()));
+    }
     let score = 10u32.saturating_sub(d.iter().map(|x| x.0).sum());
     Metrics {
         score,
@@ -341,6 +385,7 @@ fn analyze(i: &IconImg) -> Metrics {
             "readability_32_48": read, "contrast_dark": cd, "contrast_light": cl, "size": [w, h]
         }),
         defects: d.into_iter().map(|x| format!("{}: {}", i.name, x.1)).collect(),
+        primitive,
     }
 }
 
@@ -457,6 +502,10 @@ pub fn audit(icons: &[IconImg]) -> Value {
     if style_frac > STYLE_OUTLIER_FRAC {
         score = score.min(6.0);
     }
+    let prim: Vec<usize> = (0..n).filter(|&k| ms[k].primitive).collect();
+    if prim.len() as f32 / n as f32 >= PRIMITIVE_FRAC {
+        score = score.min(6.0);
+    }
     let score_10 = score.round().clamp(0.0, 10.0) as u32;
     let passed = score_10 >= 8 && samey_frac <= 0.3 && style_frac <= STYLE_OUTLIER_FRAC;
 
@@ -474,7 +523,7 @@ pub fn audit(icons: &[IconImg]) -> Value {
         }
     }
     for (i, m) in ms.iter().enumerate() {
-        if m.score < 6 && !regenerate.contains(&icons[i].name) {
+        if (m.score < 6 || m.primitive) && !regenerate.contains(&icons[i].name) {
             regenerate.push(icons[i].name.clone());
         }
         defects.extend(m.defects.iter().cloned());
@@ -484,7 +533,8 @@ pub fn audit(icons: &[IconImg]) -> Value {
         "per_icon": ms.iter().zip(icons).enumerate().map(|(k, (m, i))| json!({"name": i.name, "score": m.score, "style_distance": sd[k].0, "metrics": m.json, "defects": m.defects})).collect::<Vec<_>>(),
         "set": {"distinctness": 1.0 - samey_frac, "samey_fraction": samey_frac, "palette_spread": palette_spread,
                 "distinct_hues": hues.len(), "mean_silhouette_iou": mean_iou, "shared_backing_shape": shared_backing,
-                "style_consistency": 1.0 - style_frac, "style_outliers": outliers.iter().map(|&i| icons[i].name.clone()).collect::<Vec<_>>()},
+                "style_consistency": 1.0 - style_frac, "style_outliers": outliers.iter().map(|&i| icons[i].name.clone()).collect::<Vec<_>>(),
+                "primitive_icons": prim.iter().map(|&i| icons[i].name.clone()).collect::<Vec<_>>()},
         "samey_pairs": pairs, "regenerate": regenerate, "defects": defects,
     })
 }
@@ -602,6 +652,60 @@ mod tests {
         let heavy: Vec<_> = (0..6).map(|i| styled(&format!("h{i}"), true, move |u, v| (u * u + v * v < 0.5 + 0.05 * i as f32).then_some(GOLD))).collect();
         assert!(audit(&heavy)["set"]["style_outliers"].as_array().unwrap().is_empty());
         assert!(audit(&good_set())["set"]["style_outliers"].as_array().unwrap().is_empty());
+    }
+
+    /// Flat-toned shape (no outline, no glint): `tones` picks a colour from (u, v).
+    fn toy(name: &str, f: impl Fn(f32, f32) -> Option<[f32; 3]>) -> IconImg {
+        let mut im = icon(name, 128, |_, _| None);
+        for (k, px) in im.rgba.iter_mut().enumerate() {
+            let (u, v) = (((k % 128) as f32 + 0.5) / 64.0 - 1.0, ((k / 128) as f32 + 0.5) / 64.0 - 1.0);
+            if let Some(c) = f(u, v) {
+                *px = [0, 1, 2].map(|j| (c[j] * 255.0) as u8).into_iter().chain([255]).collect::<Vec<_>>().try_into().unwrap();
+            }
+        }
+        im
+    }
+    fn is_prim(im: IconImg) -> bool {
+        let n = im.name.clone();
+        audit(&[im])["set"]["primitive_icons"].as_array().unwrap().iter().any(|x| *x == n.as_str())
+    }
+
+    #[test]
+    fn toy_blocks_are_flagged_and_polished_icons_pass() {
+        let cube = toy("cube", |u, v| {
+            if u.abs() > 0.6 || v.abs() > 0.6 { None } else if v < -0.2 { Some([0.9, 0.3, 0.3]) } else if u < 0.1 { Some([0.7, 0.2, 0.2]) } else { Some([0.5, 0.1, 0.1]) }
+        });
+        let cyl = toy("cyl", |u, v| (u.abs() < 0.5 && v.abs() < 0.7).then_some(if u < 0.0 { [0.3, 0.6, 0.9] } else { [0.2, 0.4, 0.7] }));
+        let ball = toy("ball", |u, v| (u * u + v * v < 0.6).then_some(if u + v < 0.0 { [0.9, 0.8, 0.2] } else { [0.8, 0.6, 0.1] }));
+        for im in [cube, cyl, ball] {
+            let name = im.name.clone();
+            let r = audit(&[im]);
+            assert!(has(&r, &format!("{name}: looks like a flat-shaded primitive")), "{r:#}");
+            assert!(r["regenerate"].as_array().unwrap().iter().any(|x| *x == name.as_str()), "{r:#}");
+        }
+        // outlined, gradient-shaded, glinting icons and a polished coin are not primitives
+        assert!(!is_prim(styled("outlined", true, |u, v| (u * u + v * v < 0.64).then_some(GOLD))));
+        assert!(!is_prim(icon("grad", 128, square(BLUE))));
+        let coin = |outline: bool, glint: bool| {
+            toy("coin", move |u, v| {
+                let r2 = u * u + v * v;
+                if r2 > 0.64 { None } else if outline && r2 > 0.55 { Some([0.25, 0.12, 0.02]) }
+                else if glint && (u + 0.3).powi(2) + (v + 0.3).powi(2) < 0.02 { Some([1.0, 1.0, 0.95]) }
+                else { Some(if r2 > 0.3 { [0.95, 0.7, 0.1] } else { [1.0, 0.8, 0.2] }) }
+            })
+        };
+        assert!(!is_prim(coin(true, true)));
+        assert!(!is_prim(coin(false, true)));
+        assert!(!is_prim(coin(true, false)));
+        assert!(is_prim(coin(false, false)));
+    }
+
+    #[test]
+    fn mostly_primitive_set_is_capped() {
+        let set: Vec<_> = (0..4).map(|k| toy(&format!("p{k}"), move |u, v| (u * u + v * v < 0.3 + 0.1 * k as f32).then_some(if u < 0.0 { [0.9, 0.3, 0.2] } else { [0.6, 0.2, 0.1] }))).collect();
+        let a = audit(&set);
+        assert_eq!(a["set"]["primitive_icons"].as_array().unwrap().len(), 4);
+        assert!(a["score_10"].as_u64().unwrap() <= 6 && !a["passed"].as_bool().unwrap(), "{a:#}");
     }
 
     #[test]

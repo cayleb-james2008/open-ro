@@ -106,6 +106,17 @@ pub fn check_finish(project_dir: &Path, run_id: &str, allow_unpassed: bool) -> R
     if !drift.is_empty() {
         missing.push(format!("style: {}; regenerate those with the style reference attached", drift.iter().take(3).cloned().collect::<Vec<_>>().join("; ")));
     }
+    // Placeholder gate: icons not made by an image model (fallback, Blender primitives) are never finished art.
+    let ph = crate::placeholder_art::scan(project_dir);
+    crate::placeholder_art::write_report(project_dir, &ph);
+    if !ph.is_empty() {
+        let list: Vec<&str> = ph.iter().take(4).map(|p| p.0.as_str()).collect();
+        let msg = format!(
+            "icons: {} placeholder icon(s) are NOT image-generated and not finished art ({}{}); regenerate them with ui_kit_generate per_icon and the style references, retrying after the image limit resets. Listed in art/PLACEHOLDERS.md",
+            ph.len(), list.join(", "), if ph.len() > 4 { ", ..." } else { "" }
+        );
+        if allow_unpassed { unpassed.push(msg) } else { missing.push(msg) }
+    }
     if missing.is_empty() { Ok(unpassed) } else {
         Err(format!("cannot finish: quality bar not met. {} After {ROUND_CAP} scored rounds you may finish with allow_unpassed_quality=true and an honest summary.", missing.join(" | ")))
     }

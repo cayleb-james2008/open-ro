@@ -2093,6 +2093,12 @@ fn run_per_icon_ui_generation(
         // Providers like ChatGPT cannot return alpha: key the flat background out from the edges.
         let bytes = cutout_flat_background(&bytes).unwrap_or(bytes);
         std::fs::write(&path, &bytes).map_err(|e| format!("write {out_rel}: {e}"))?;
+        // Adapter routes may not leave a generation record; write one so the icon counts as image-generated.
+        let meta = path.with_extension("meta.json");
+        if !meta.exists() {
+            let rec = json!({"status": "generated", "provider": raw_provider, "source": "image_gen_adapter", "kind": "ui_icon", "reference_images": gen_body["reference_images"]});
+            let _ = std::fs::write(&meta, rec.to_string());
+        }
         Ok(bytes)
     };
 
@@ -2104,11 +2110,14 @@ fn run_per_icon_ui_generation(
                 refresh_set_anchors(root, skin.id, &pngs);
             }
             Err(e) => {
+                let limit = ["limit", "quota", "rate", "too many"].iter().any(|w| e.to_ascii_lowercase().contains(w));
                 return Ok(json!({
                     "ok": false,
                     "mode": "per_icon",
                     "failed_icon": icon_name,
                     "generation": {"ok": false, "error": e},
+                    "image_limit": limit,
+                    "advice": if limit { "The image limit was hit. Do NOT substitute Blender or procedural icons: they are placeholders and block finishing. Wait for the limit to reset and run ui_kit_generate per_icon again (the icons already made stay as the style anchors)." } else { "" },
                 }));
             }
         }
