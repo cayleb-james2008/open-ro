@@ -142,6 +142,11 @@ const REAL_NAMES: &[(&str, &str)] = &[
     ("capsule corp", "Capsule Labs"), ("marineford", "War Harbor"), ("wano", "Blade Country"), ("grand line", "Great Sea Route"),
     ("jujutsu high", "Sorcery Academy"), ("wall maria", "Outer Wall"), ("shiganshina", "Wall Town"),
     ("karakura", "Spirit Town"), ("sunagakure", "Sand Village"), ("orario", "Dungeon City"),
+    ("black flash", "Void Spark"), ("domain expansion", "Realm Unfold"), ("hollow purple", "Twin Void Blast"),
+    ("infinite void", "Endless Expanse"), ("rasengan", "Spiral Orb"), ("rasen shuriken", "Spiral Star"),
+    ("kamehameha", "Ki Wave"), ("spirit bomb", "Spirit Orb"), ("chidori", "Lightning Blade"),
+    ("sharingan", "Spiral Eye"), ("byakugan", "Pale Eye"), ("bankai", "Final Release"),
+    ("gear five", "Rubber Awakening"), ("breathing style", "Breath Form"),
 ];
 
 /// Real character or place names in public text: `(name found, title to use instead)`.
@@ -374,6 +379,8 @@ mod tests {
         assert!(e.msg.contains("Orange Shinobi") && e.status == 422);
         assert!(require_titles("pass", "Gojo VIP & Soul Society Pass").unwrap_err().msg.contains("Limitless Sorcerer"));
         assert_eq!(scan_names("Light Yagami in Konoha").len(), 2);
+        let m = scan_names("Black Flash combo and Domain Expansion");
+        assert_eq!(m.iter().map(|(n, t)| (n.as_str(), *t)).collect::<Vec<_>>(), vec![("black flash", "Void Spark"), ("domain expansion", "Realm Unfold")]);
         require_titles("pass", "Cursed Vessel Boost, Hidden Grove Map").unwrap();
         // whole words only
         assert!(scan_names("Narutomaki ramen").is_empty());
