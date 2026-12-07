@@ -2855,7 +2855,7 @@ fn publish(ctx: &Ctx, root: &Path, body: &Value) -> R<Value> {
     // Only a live update is news. `notes` is what the owner or agent says shipped.
     if version_type == "Published" {
         let notes = body.get("notes").and_then(Value::as_str).unwrap_or("");
-        out["discord"] = crate::growth::announce_published(ctx.data_dir, v.get("versionNumber").and_then(Value::as_u64), notes);
+        out["discord"] = crate::growth::announce_published(ctx.data_dir, &universe.to_string(), &place, v.get("versionNumber").and_then(Value::as_u64), notes);
     }
     Ok(out)
 }
