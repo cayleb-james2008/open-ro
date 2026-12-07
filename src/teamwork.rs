@@ -1019,6 +1019,8 @@ pub fn is_transient_model_error(err: &str) -> bool {
     low.contains("empty conversation id")
         || low.contains("timed out")
         || low.contains("took longer than")
+        // The CLI says this when its model list fetch hiccups, even for a listed model.
+        || low.contains("is not recognized as a known model")
         || low.contains("connection reset")
         || low.contains("econnreset")
         || low.contains("etimedout")
