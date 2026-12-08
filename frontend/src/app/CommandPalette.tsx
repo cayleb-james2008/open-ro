@@ -358,7 +358,7 @@ export function CommandPalette({
     return out.filter((it) => `${it.title} ${it.subtitle} ${it.badge}`.toLowerCase().includes(q));
   }, [canRedo, canUndo, onAddBlockPart, onDownloadShipPack, onExportRbxlx, onImportRbxlxClick, onNewChat, onOpenCodeDiff, onOpenEmbeddedStudio, onOpenSettings, onOpenShip, onOpenSnapshots, onOpenToolLibrary, onRunPlaytest, onTriggerRedo, onTriggerUndo, place, query]);
 
-  const visible = items.slice(0, 40);
+  const visible = items.slice(0, query.trim() ? 40 : 6);
   const clampedIdx = visible.length ? Math.min(activeIdx, visible.length - 1) : 0;
 
   const runItem = (item: PaletteItem) => {
@@ -515,7 +515,7 @@ export function CommandPalette({
                 <Kbd className="px-1.5 font-mono">Enter</Kbd>
                 <span>run</span>
               </span>
-              <span className="tabular-nums">{items.length} matches</span>
+              <span className="tabular-nums">{query.trim() ? `${items.length} matches` : `Type to search ${items.length - visible.length} more`}</span>
             </div>
           </div>
         </MorphingDialogContent>

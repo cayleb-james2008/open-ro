@@ -591,7 +591,10 @@ export function WorkingBanner({
                   )}
                 </div>
                 {current && phase.detail && (
-                  <span className="pl-5 text-[13px] text-ink-3 [overflow-wrap:anywhere]">{phase.detail}</span>
+                  <details className="pl-5 text-[13px] text-ink-2 [overflow-wrap:anywhere]">
+                    <summary className="cursor-pointer">Details</summary>
+                    {phase.detail}
+                  </details>
                 )}
               </li>
             );
@@ -1226,7 +1229,7 @@ export const ThreadFeed = memo(function ThreadFeed({
     if (!liveCards.length) return;
     out.push(
       <div key={key} data-answers="1" className="flex flex-col divide-y divide-hairline rounded-card border border-hairline bg-surface">
-        {liveCards.map(({ it, live }) => (
+        {liveCards.map(({ it, live }, n) => (
           <div
             key={live.id}
             className="flex items-center justify-between gap-2.5 px-3 py-2.5"
@@ -1236,7 +1239,7 @@ export const ThreadFeed = memo(function ThreadFeed({
               <span className="block truncate text-xs text-ink-2" title={plain(live.pitch || it.pitch)}>{plain(live.pitch || it.pitch).split(/[:.;]/)[0].slice(0, 64)}</span>
             </div>
             <Button
-              variant="outline"
+              variant={n === 0 ? "default" : "outline"}
               size="xs"
               loading={buildingIdea === it.title}
               disabled={!canBuild || busy}
