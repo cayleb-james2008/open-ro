@@ -1275,7 +1275,7 @@ export function ToolLibraryDialog({
       <MorphingDialogContainer>
         <MorphingDialogContent className="relative mx-3 flex max-h-[86dvh] w-full max-w-[820px] flex-col rounded-dialog border border-hairline bg-surface text-ink shadow-lift">
           <div data-tool-library-dialog className="flex min-h-0 flex-1 flex-col">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-4 py-3">
+            <div className="flex items-center justify-between gap-2 border-b border-hairline px-4 py-3">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <Package className="size-4 text-icon" strokeWidth={1.5} aria-hidden />
                 <MorphingDialogTitle className="text-ui font-medium text-ink">
@@ -1284,7 +1284,7 @@ export function ToolLibraryDialog({
                 <Pill className="bg-pill-active-bg px-2 py-0.5 text-xs tabular-nums text-pill-active-fg">
                   {installedCount}/{snapshot.packs.length} active
                 </Pill>
-                <Pill className="bg-board px-2 py-0.5 text-xs tabular-nums text-ink-2">
+                <Pill className="bg-board px-2 py-0.5 text-xs tabular-nums text-ink-2 max-sm:hidden">
                   {snapshot.active_tools.length} agent tools
                 </Pill>
               </div>
@@ -1301,7 +1301,7 @@ export function ToolLibraryDialog({
             </MorphingDialogDescription>
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-board/40 px-4 py-2.5">
-              <SegmentedControl aria-label="Tool library views" size="sm" className="max-w-full flex-wrap">
+              <SegmentedControl aria-label="Tool library views" size="sm" className="max-w-full flex-wrap max-sm:flex-nowrap max-sm:overflow-x-auto">
                 <SegmentedControlItem
                   data-checked={tab === "installed" ? "" : undefined}
                   aria-pressed={tab === "installed"}
@@ -1356,7 +1356,7 @@ export function ToolLibraryDialog({
                 </SegmentedControlItem>
               </SegmentedControl>
 
-              <Pill className="bg-surface px-2 py-0.5 font-mono text-xs text-ink-2">
+              <Pill className="bg-surface px-2 py-0.5 font-mono text-xs text-ink-2 max-sm:hidden">
                 {snapshot.blender_detected
                   ? `Blender Ready (${snapshot.blender_path || "CLI"})`
                   : "Procedural 3D + .wav Ready"}
