@@ -1,0 +1,31 @@
+---
+name: ads-optimizer
+description: Run and tune a game's Roblox ads day to day: adopt the campaign, read plays from Ads Manager, pause weak thumbnails, brief new ones. Read before touching ads or when the owner asks how ads are doing.
+---
+
+# Ads optimizer
+
+Open-Ro watches an approved campaign every 15 minutes and keeps a decision log. It may only pause. Anything that starts or raises spend is the owner's click, and the owner's spending cap is never exceeded. You never buy Robux or ad credit.
+
+## One-time: put the campaign under watch
+- Campaign made in Ads Manager: `ads_campaigns {universe_id}` to find it, then `ads_propose {request: {action: "adopt", campaign_id}}`. Nothing starts or changes; the owner approves it in the Growth panel, and it counts against the cap.
+- Campaign made by Open-Ro: `ads_propose {request: {action: "create", spec}}` (needs a grown bet, a cap and the owner's click).
+- Open-ended campaigns (no end date) are never accepted. Ask the owner to set one.
+
+## Every day (or when asked how ads are doing)
+1. Plays per thumbnail are not in Roblox's API. Open Ads Manager in the owner's signed-in browser (reuse an open Chrome; launch one if needed; never ask the owner to open it), open the campaign, pick a date range that ends 2 or more days ago, and read the asset table: impressions, clicks, plays, spend, playtime per thumbnail. Plays arrive up to 48 hours late, so newer days are not final.
+2. `ads_report {campaign_id, through: "YYYY-MM-DD", ads: [{asset_id, impressions, clicks, plays, spend_usd, playtime_secs}]}`. With a fresh report the optimiser judges thumbnails by plays per view instead of clicks.
+3. `ads_review {campaign_id}`: scores each thumbnail (leader, keep watching, loser, too early), cost per play, click-to-play share, what to do next, and the latest logged decisions.
+4. Act on `next`:
+   - A weak click-to-play share means the first screen or load time leaks. Fix the game; do not add thumbnails or budget.
+   - A weak click rate means new thumbnails. Follow `creative_brief`: attach the leader and the accepted set as style anchors plus outside references, change one thing per variant, no blood, gore or substances, no real franchise names on the image, run the content-safety check, `ads_upload_creative`, add it in Ads Manager, then `ads_propose {request: {action: "resume_ad", campaign_id, ad_id}}`. A new thumbnail serves only after the owner approves it.
+   - Budget raises are never automatic: `ads_propose {increase_budget}` only after day 7 with a clear leader and good retention, and the owner decides.
+5. Tell the owner in two lines: what changed since yesterday and what is next. Read the log with `ads_status` (`recent_decisions`).
+
+## Pause rules (so you can predict them)
+Judged only from day 4 of serving, never during Roblox's learning phase, on whole days at least 48 hours old, at least three thumbnails serving, one pause per day. A thumbnail is paused when its rate is under the best divided by 1.5 with a two-proportion z of 2.58 or more. These are Open-Ro defaults, not Roblox rules.
+
+## Do not
+- Do not pause by hand to hurry a test; the log should show the optimiser's reason.
+- Do not compare objectives on cost per click alone.
+- Do not run the same data twice; one report per day is enough.
