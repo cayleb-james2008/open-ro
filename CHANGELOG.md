@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- **Saved art workflows:** the agent keeps the owner's way of making an art kind (`art_workflow`, preset `poster-character-swap` for thumbnails: poster style wins, card art gives the character's design, the Roblox model sheet gives the body) and follows it for every new ad thumbnail, with earlier accepted thumbnails as style anchors.
+
 - **Ads optimizer:** a campaign made in Ads Manager can be adopted with one approval (nothing starts); thumbnails are judged by plays read from Ads Manager, with click rate as the fallback; every pause and approval is logged with its numbers; `ads_review` scores each thumbnail down the funnel and briefs new ones (`ads_report`, `ads_review`, skill `ads-optimizer`, `docs/ADS-OPTIMIZER.md`).
 
 - **3D models and videos get the art check too:** textures inside models and frames sampled through videos are checked for blood, gore and substances before upload. Anything that cannot be opened or looked at is refused with the reason.

@@ -12,6 +12,9 @@ Open-Ro watches an approved campaign every 15 minutes and keeps a decision log. 
 - Campaign made by Open-Ro: `ads_propose {request: {action: "create", spec}}` (needs a grown bet, a cap and the owner's click).
 - Open-ended campaigns (no end date) are never accepted. Ask the owner to set one.
 
+## First thumbnails and every new one
+New thumbnails come from the owner's saved art workflow, never free prompts. `art_workflow {action: list}`: if a `thumbnail` workflow is saved, attach exactly the inputs it names. If the owner describes how they like their thumbnails made, save it with `art_workflow {action: save, workflow}` the first time you hear it (preset `poster-character-swap`: a stylized poster as the base, whose style wins; the base Roblox character's 3D model sheet; and the character's card art, used only for the character's design, so the poster's human figure becomes a Roblox-model version of that character. The card art's own rendering style stays on card art only). Also attach the earlier accepted thumbnails of the set as style anchors, so each new one is based on them. Same no-blood, no-gore, no real franchise names rules.
+
 ## Every day (or when asked how ads are doing)
 1. Plays per thumbnail are not in Roblox's API. Open Ads Manager in the owner's signed-in browser (reuse an open Chrome; launch one if needed; never ask the owner to open it), open the campaign, pick a date range that ends 2 or more days ago, and read the asset table: impressions, clicks, plays, spend, playtime per thumbnail. Plays arrive up to 48 hours late, so newer days are not final.
 2. `ads_report {campaign_id, through: "YYYY-MM-DD", ads: [{asset_id, impressions, clicks, plays, spend_usd, playtime_secs}]}`. With a fresh report the optimiser judges thumbnails by plays per view instead of clicks.

@@ -3819,6 +3819,7 @@ fn run_agent_wake_cycle(
             if st.roster[idx].messages.is_empty() {
                 let mut sys = build_role_system_prompt(&st, idx);
                 sys.push_str(&shared.data_dir.as_deref().map(crate::launch_loop::brief).unwrap_or_default());
+                sys.push_str(&shared.data_dir.as_deref().map(crate::art_workflow::brief).unwrap_or_default());
                 st.roster[idx].messages.push(json!({ "role": "system", "content": sys }));
             }
             compact_agent_history(&mut st.roster[idx].messages);
@@ -4612,7 +4613,7 @@ fn run_agent_wake_cycle(
 
 macro_rules! parity_tools_line {
     () => {
-        "Parity & Harness Tools: launch_loop, teardown_get, teardown_play_live, teardown_youtube_frames, market_taste_snapshot, market_taste_refresh, economy_sim, monetization_audit, publish_guard, project_dependencies, project_snapshot, contract_init, contract_get, contract_verify_update (verifier-only passed:true), project_inspect_image, skills_search, skills_read.\n"
+        "Parity & Harness Tools: launch_loop, art_workflow, teardown_get, teardown_play_live, teardown_youtube_frames, market_taste_snapshot, market_taste_refresh, economy_sim, monetization_audit, publish_guard, project_dependencies, project_snapshot, contract_init, contract_get, contract_verify_update (verifier-only passed:true), project_inspect_image, skills_search, skills_read.\n"
     };
 }
 
@@ -5697,6 +5698,7 @@ fn execute_agent_tool(
         "teardown_youtube_frames" => tool_teardown_youtube_frames(handle, args),
         "market_taste_snapshot" => tool_market_taste_snapshot(shared, args),
         "market_taste_refresh" => tool_market_taste_refresh(shared),
+        "art_workflow" => crate::art_workflow::tool(shared.data_dir.as_deref().ok_or("art_workflow needs OpenRO started with a data folder")?, args),
         "launch_loop" => crate::launch_loop::tool(shared.data_dir.as_deref().ok_or("launch_loop needs OpenRO started with a data folder")?, args),
         "economy_sim" => {
             let r = project_ref_for_run(handle);
