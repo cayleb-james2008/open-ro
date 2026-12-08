@@ -178,8 +178,8 @@ pub(crate) fn save_manifest_entry(manifest_path: &Path, key: &str, entry: &Value
 
 /// Generate a 1024x1024 RGBA 4x4 animated VFX flipbook PNG + `--!strict` `src/shared/VfxFlipbookLib.luau`.
 /// Automatic reviewer: reports gaps (flat, static, clipped, no fade) so the agent fixes them before "done".
-fn review_flipbook(py: &Path, png: &Path) -> Value {
-    let out = safe_python(py, VFX_FLIPBOOK_DRIVER_PY).arg("audit").arg(png).output();
+fn review_flipbook(py: &Path, png: &Path, mode: &str) -> Value {
+    let out = safe_python(py, VFX_FLIPBOOK_DRIVER_PY).arg("audit").arg(png).arg(mode).output();
     out.ok()
         .and_then(|o| {
             String::from_utf8_lossy(&o.stdout)
@@ -277,7 +277,7 @@ pub fn vfx_flipbook_generate(project_root: &Path, args: &Value) -> Result<Value,
     }
 
     let imported = args.get("source_image").is_some();
-    let review = review_flipbook(&py, &out_abs);
+    let review = review_flipbook(&py, &out_abs, mode);
     if imported && review["ok"] == json!(false) {
         return Err(format!(
             "flipbook review failed, regenerate with the earlier sheets as anchors and fix: {}",
@@ -1267,6 +1267,37 @@ mod tests {
         let png = std::fs::read(proj.join("art/vfx/gen_flipbook_4x4.png")).unwrap();
         assert_eq!(crate::studio_embed::png_dimensions(&png), Some((1024, 1024)));
         assert!(vfx_flipbook_generate(&proj, &json!({"source_image": "../x.png"})).is_err());
+        let _ = std::fs::remove_dir_all(&proj);
+    }
+
+    /// Sheets drawn in code: an expanding disc per frame, plus `spike` pixels of beam
+    /// running into the left and right cell edges, fading out unless `hold`.
+    fn sheet(proj: &Path, name: &str, spike: u32, hold: bool) {
+        let code = "import sys\nfrom PIL import Image, ImageDraw\nout, h, hold = sys.argv[1], int(sys.argv[2]), sys.argv[3] == '1'\nim = Image.new('RGB', (1024, 1024))\nd = ImageDraw.Draw(im)\nfor i in range(16):\n    x, y = (i % 4) * 256, (i // 4) * 256\n    if i == 15 and not hold: continue\n    r = 20 + (i % 8) * 9\n    d.ellipse((x + 128 - r, y + 128 - r, x + 128 + r, y + 128 + r), fill=(255, 255, 255))\n    if h: d.rectangle((x, y + 128 - h // 2, x + 255, y + 128 + h // 2), fill=(255, 200, 60))\nim.save(out)";
+        let ok = safe_python(&find_python().unwrap(), code)
+            .arg(proj.join(name))
+            .arg(spike.to_string())
+            .arg(if hold { "1" } else { "0" })
+            .status()
+            .unwrap();
+        assert!(ok.success());
+    }
+
+    #[test]
+    fn flipbook_review_allows_glow_reaching_an_edge_and_loops_but_not_cut_off_shapes() {
+        let proj = crate::config::scratch_root().join(format!("vfx-review-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&proj);
+        std::fs::create_dir_all(&proj).unwrap();
+        let import = |src: &str, mode: &str| vfx_flipbook_generate(&proj, &json!({"name": "r", "source_image": src, "mode": mode}));
+
+        // A beam covering about a quarter of two sides, like the game's accepted sheets.
+        sheet(&proj, "reach.png", 60, false);
+        import("reach.png", "OneShot").expect("a glow that reaches the edge is fine");
+        sheet(&proj, "cut.png", 100, false);
+        assert!(import("cut.png", "OneShot").unwrap_err().contains("clipped"));
+        sheet(&proj, "hold.png", 0, true);
+        assert!(import("hold.png", "OneShot").unwrap_err().contains("no fade-out"));
+        import("hold.png", "Loop").expect("a loop never fades out");
         let _ = std::fs::remove_dir_all(&proj);
     }
 
