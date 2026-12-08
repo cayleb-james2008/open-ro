@@ -200,7 +200,7 @@ pub fn render_terrain_sculpt_luau(
     format!(
         r#"--!strict
 -- OpenRO v2.0.0 SmoothVoxel Biome Terrain Sculptor ({id}: {label})
--- Auto-generated via `terrain_sculpt`; builds real undulating SmoothVoxel Terrain + Decoration grass + MaterialColors.
+-- Auto-generated via `terrain_sculpt`; builds real undulating SmoothVoxel Terrain + MaterialColors.
 
 local Terrain = workspace.Terrain
 
@@ -221,7 +221,6 @@ if Terrain:GetAttribute("OpenRO_TerrainPreset") == CONFIG.Preset and Terrain:Get
 end
 
 local function applyBiomePalette()
-	Terrain.Decoration = true
 	pcall(function()
 		Terrain.WaterTransparency = 0.25
 		Terrain.WaterReflectance = 0.65
@@ -481,7 +480,7 @@ mod tests {
             assert_eq!(out["preset"], json!(biome));
             let luau = std::fs::read_to_string(root.join(format!("src/server/Terrain_{biome}.server.luau"))).unwrap();
             assert!(luau.contains("Terrain:WriteVoxels"));
-            assert!(luau.contains("Terrain.Decoration = true"));
+            assert!(!luau.contains(".Decoration ="), "scripts may not write Terrain.Decoration; it crashes in play");
             assert!(luau.contains("Terrain:SetMaterialColor"));
             assert!(luau.contains(biome));
         }

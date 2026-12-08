@@ -12,7 +12,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
-const ERROR_HINTS: [&str; 5] = ["error", "attempt to", "is not a valid member", "stack begin", "failed to"];
+const ERROR_HINTS: [&str; 7] = ["error", "attempt to", "is not a valid member", "stack begin", "failed to", "unable to assign", "lacking capability"];
+/// False only when a player is in the game and is falling or has no body.
+const PLAYER_STANDING_LUAU: &str = r#"local p = game:GetService("Players"):GetPlayers()[1]
+if not p then return true end
+local h = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+return h ~= nil and h.Position.Y > -50 and h.AssemblyLinearVelocity.Y > -60"#;
 const MAX_PLAYTEST_ACTIONS: usize = 50;
 const MAX_ACTION_WAIT_MS: u64 = 15_000;
 const MAX_KEY_HOLD_MS: u64 = 10_000;
@@ -913,8 +918,14 @@ pub fn run(shared: &Shared, r: &ProjectRef, req: &Value) -> Result<Reply, Reply>
                         Err(e) => shot_results.push(json!({ "name": name, "file": null, "passed": false, "rejected": false, "error": e })),
                     }
                 }
+                // Only an explicit `false` fails: a bridge that cannot answer proves nothing.
+                let falling = mode == "start_play"
+                    && run_check(mcp, &json!({ "luau": PLAYER_STANDING_LUAU }))["value"] == json!(false);
                 let after_lines = mcp.get_console_output().unwrap_or_default();
-                let lines = new_console_lines(&before_lines, &after_lines);
+                let mut lines = new_console_lines(&before_lines, &after_lines);
+                if falling {
+                    lines.push("error: the player is falling or never spawned; the world has no floor under the spawn".to_string());
+                }
                 Ok((action_results, results, lines, shot_results, decoded_shots))
             })();
             let stopped = mcp.start_stop_play("stop");

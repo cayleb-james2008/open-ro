@@ -5614,7 +5614,14 @@ fn execute_agent_tool(
         "claim_files" => tool_claim_files(handle, agent_name, args),
         "release_files" => tool_release_files(handle, agent_name, args),
         "submit_task" => tool_submit_task(handle, agent_name, args),
-        "verify_task" => tool_verify_task(handle, agent_name, args),
+        "verify_task" => {
+            // With Studio open, only a real play counts: the sandbox passed games that were empty sky.
+            let mut args = args.clone();
+            if crate::project_api::with_studio(shared, |m| Ok(m.has_live_studio())).unwrap_or(false) {
+                args["require_studio"] = json!(true);
+            }
+            tool_verify_task(handle, agent_name, &args)
+        }
         "finish_run" => tool_finish_run(handle, agent_name, args),
         "quality_scorecard" => tool_quality_scorecard(handle, agent_name, args),
         "icon_audit" => {
