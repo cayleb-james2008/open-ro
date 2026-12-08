@@ -105,7 +105,7 @@ export function AgentShipReadiness({
         <p className="text-xs text-ink-2">
           {ship.cloud?.has_key
             ? "Creator Cloud connected (private staging only; public publishing and paid promos stay locked)."
-            : "Private mode: the team runs checks and builds a private package for you."}
+            : ""}
           {checks.length > 0 && ` Checks passed: ${checks.length} of ${checks.length + blockers.length}.`}
         </p>
       </section>

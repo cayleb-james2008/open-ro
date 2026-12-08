@@ -165,7 +165,7 @@ export const JOURNEYS = [
       const token = h.page.locator('input[type=password], input[placeholder*="oken" i]').first()
       if (!await token.count()) { h.hit('deadend:discord-no-token-box', 4, 'no place to paste the bot token'); return }
       await h.type(token, 'hello this is not a token', { typoRate: 0 })
-      await h.click(h.page.getByRole('button', { name: 'Connect' }).first(), 'Connect')
+      await h.click(h.page.getByRole('button', { name: 'Connect', exact: true }).first(), 'Connect')
       await h.think(2500); await h.shot('5-bad-token')
       await plain(h, 'after a wrong token', { needsBox: false })
       h.goalReached = /token|bot|copy|paste|Reset/i.test(await body(h))

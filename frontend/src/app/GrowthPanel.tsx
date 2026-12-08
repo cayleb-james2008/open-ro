@@ -126,13 +126,13 @@ function StepList({ steps }: { steps: Step[] }) {
 type Detected = { message_content?: boolean; intent_url?: string; guild_id?: string; guilds?: { id: string; name: string }[] };
 const linkCls = "inline-flex w-fit items-center gap-1.5 text-sm text-blue underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
 
-function SetupStep({ n, title, done, children }: { n: number; title: string; done: boolean; children?: React.ReactNode }) {
+function SetupStep({ n, title, done, locked, children }: { n: number; title: string; done: boolean; locked?: boolean; children?: React.ReactNode }) {
   return (
     <li className="flex gap-3">
       <span className={`mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full text-xs ${done ? "bg-ink text-board" : "border border-hairline text-ink-2"}`} aria-hidden>{done ? <Check className="size-3.5" strokeWidth={2} /> : n}</span>
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <p className="text-sm font-medium text-ink">{title}{done ? <span className="sr-only"> (done)</span> : null}</p>
-        {done ? null : children}
+        {done || locked ? null : children}
       </div>
     </li>
   );
@@ -273,7 +273,7 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
       {!(hasToken && inServer && setUp && intentOn) ? (
         <ol className="flex flex-col gap-4" aria-label="Discord setup">
           <SetupStep n={1} title="Make your bot and paste its token" done={hasToken && !probeErr}>
-            <p className="text-xs text-ink-2">Open the Developer Portal, press New Application, name it, open the Bot tab, press Reset Token and copy it. This is the one thing to paste; it stays on this computer.</p>
+            <p className="text-xs text-ink-2">Open the Developer Portal, press New Application, name it, open the Bot tab, press Reset Token and copy it. It stays on this computer.</p>
             <a href="https://discord.com/developers/applications" target="_blank" rel="noopener noreferrer" className={linkCls}>Open the Discord Developer Portal <ExternalLink className="size-3.5" strokeWidth={1.5} aria-hidden /><span className="sr-only">(opens Discord in a new tab)</span></a>
             <form onSubmit={saveToken} className="flex flex-col gap-2 sm:flex-row" aria-label="Bot token">
               <Input id="growth-token" type="password" autoComplete="off" spellCheck={false} aria-label="Bot token" placeholder="Paste the token" value={token} onChange={(e) => setToken(e.target.value)} className="max-md:h-11" />
@@ -286,11 +286,11 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
               </div>
             ) : null}
           </SetupStep>
-          <SetupStep n={2} title="Let it read messages, so moderation works" done={intentOn}>
+          <SetupStep n={2} locked={!hasToken} title="Let it read messages, so moderation works" done={intentOn}>
             <p className="text-xs text-ink-2">On the Bot page, switch on Message Content Intent and press Save. This step ticks by itself.</p>
             {hasToken ? <a href={info?.intent_url ?? "https://discord.com/developers/applications"} target="_blank" rel="noopener noreferrer" className={linkCls}>Open the Bot page <ExternalLink className="size-3.5" strokeWidth={1.5} aria-hidden /><span className="sr-only">(opens Discord in a new tab)</span></a> : <p className="text-xs text-ink-3">Needs step 1.</p>}
           </SetupStep>
-          <SetupStep n={3} title="Add it to your server" done={inServer}>
+          <SetupStep n={3} locked={!hasToken} title="Add it to your server" done={inServer}>
             <p className="text-xs text-ink-2">No server yet? In Discord press the + under your server list, then Create My Own. Then use the button and pick the server. This step ticks by itself.</p>
             {st.invite_url ? <a href={st.invite_url} target="_blank" rel="noopener noreferrer" className={linkCls}>Add the bot to my server <ExternalLink className="size-3.5" strokeWidth={1.5} aria-hidden /><span className="sr-only">(opens Discord in a new tab)</span></a> : <p className="text-xs text-ink-3">Needs step 1.</p>}
             {guilds.length > 1 ? (
@@ -302,7 +302,7 @@ function DiscordSection({ announce }: { announce: (m: string) => void }) {
               </div>
             ) : null}
           </SetupStep>
-          <SetupStep n={4} title="Open-Ro builds the server" done={setUp}>
+          <SetupStep n={4} locked={!hasToken} title="Open-Ro builds the server" done={setUp}>
             <p className="text-xs text-ink-2">{busy === "apply" ? "Setting up channels, roles, rules and the welcome…" : "Automatic once the bot is in your server. Nothing is ever deleted."}</p>
             {inServer && !setUp && busy !== "apply" && err ? <Button type="button" variant="outline" size="sm" className="w-fit max-md:min-h-11" onClick={() => void run("apply", async () => { const r = await call<{ steps: Step[] }>("/api/discord/apply", {}, { timeoutMs: 120000 }); if (r.ok) setSteps(r.steps ?? []); return r; }, "Your server is set up.")}>Try again</Button> : null}
           </SetupStep>
@@ -573,15 +573,15 @@ function AdsSection({ announce }: { announce: (m: string) => void }) {
         <li>The optimiser only ever pauses. {st.last_tick ? `Last pass ${when(st.last_tick.at)}.` : "It has not run a pass yet."}{st.last_tick?.result?.held ? ` It was held: ${st.last_tick.result.held}` : ""}</li>
       </ul>
 
-      <div className="flex flex-col gap-2 border-t border-hairline pt-3">
-        <h4 className="text-sm font-medium text-ink">Before you trust a pause</h4>
-        <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-ink">
+      <details className="border-t border-hairline pt-3">
+        <summary className="cursor-pointer text-sm font-medium text-ink max-md:min-h-11">Before you trust a pause: ads are judged on clicks, not plays</summary>
+        <ul className="flex mt-2 list-disc flex-col gap-1 pl-5 text-sm text-ink">
           <li>Ads are judged on clicks, not plays. The optimiser cannot see plays for each ad, and a picture that gets clicks may bring few players.</li>
           <li>A person should check that ad's plays in Ads Manager.</li>
           <li>Players who come from ads do not count for Home recommendations.</li>
         </ul>
-        <p className="text-xs text-ink-2">An ad is paused for its click rate only from day 4, using data at least 2 days old, with 2,000 views or more and a clear gap to the best ad. At most one such pause a day, and it never leaves fewer than two ads running. A campaign that goes over what you approved is paused without waiting.</p>
-      </div>
+        <p className="mt-2 text-xs text-ink-2">An ad is paused for its click rate only from day 4, using data at least 2 days old, with 2,000 views or more and a clear gap to the best ad. At most one such pause a day, and it never leaves fewer than two ads running. A campaign that goes over what you approved is paused without waiting.</p>
+      </details>
 
       <div className="flex flex-col gap-2 border-t border-hairline pt-3">
         <h4 className="text-sm font-medium text-ink">Waiting for your approval</h4>
@@ -661,7 +661,7 @@ export function GrowthPanel() {
   const [live, setLive] = useState("");
   return (
     <div className="flex flex-col gap-3">
-      <p className={sub}>Your game's Discord server and Roblox Ads. Use "Ask the agent" under Roblox Ads to check them, pause them or propose ads; spending still needs your approval here.</p>
+      <p className={sub}>Your game's Discord server and Roblox Ads. Spending always needs your approval here.</p>
       <DiscordSection announce={setLive} />
       <AdsSection announce={setLive} />
       <p className="sr-only" role="status" aria-live="polite">{live}</p>
