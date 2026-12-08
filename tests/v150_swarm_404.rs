@@ -203,8 +203,8 @@ fn monitor_tick_on_empty_state_does_not_panic() {
 }
 
 /// Cross-language source contract. Rust cannot execute TS, so this pins the
-/// single source of truth in App.tsx: default OpenCode Go/hy4-flash-free/high,
-/// panel and composer both derived from it, and Zen 429 degrade-to-Go notice.
+/// single source of truth in App.tsx: default OpenCode Go/hy4-flash-free/high (display only),
+/// panel and composer both derived from it, and NO automatic switch to Go on a limit.
 #[test]
 fn chat_model_default_and_composer_label_are_consistent() {
     const APP: &str = include_str!("../frontend/src/App.tsx");
@@ -220,6 +220,6 @@ fn chat_model_default_and_composer_label_are_consistent() {
         !APP.contains("useState<ZengoProviderId>(\"opencode\")"),
         "Zen must not be the default provider"
     );
-    assert!(APP.contains("degradeToGo(chatModel.effort)"), "Zen 429 must degrade to Go/CLI");
-    assert!(APP.contains("GO_FALLBACK_NOTICE"), "fallback must use a fixed plain-text notice");
+    assert!(!APP.contains("degradeToGo"), "a rate limit must never switch the AI on its own");
+    assert!(APP.contains("RATE_LIMIT_NOTICE"), "a limit must show a fixed plain-text notice");
 }

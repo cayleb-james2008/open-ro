@@ -126,7 +126,7 @@ fn wired_client(provider: &str, stub: &Stub) -> ModelClient {
     client_from_auth_text(provider, Effort::High, &fake_auth(provider))
         .expect("fake auth text must wire a real client")
         .with_base_url(stub.base_url.clone())
-        .without_opencode_cli_fallback()
+        
 }
 
 fn user(content: &str) -> Value {

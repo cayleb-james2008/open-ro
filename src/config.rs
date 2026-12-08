@@ -39,10 +39,13 @@ pub fn scratch_root() -> PathBuf {
 
 #[derive(Clone, Debug, Default)]
 pub struct RuntimeConfig {
-    /// `"opencode-go"` | `"openai"`
+    /// `"antigravity"` | `"openai"`
     pub provider: Option<String>,
     pub base_url: Option<String>,
     pub model_id: Option<String>,
+    /// Optional "If my AI fails, try:" backup (`antigravity`, `opencode-go`, `opencode`,
+    /// `openai-codex`). None unless the person picks one.
+    pub backup_provider: Option<String>,
     /// The model key. Kept in the protected secrets folder (not `config.json`, which the
     /// programs OpenRO starts can read), together with the address it was saved for.
     pub api_key: Option<String>,
@@ -68,13 +71,6 @@ pub struct RuntimeConfig {
 }
 
 impl RuntimeConfig {
-    /// True for a choice saved by an older version for a provider that no longer
-    /// exists; callers ignore it and use the default route.
-    pub fn has_retired_provider(&self) -> bool {
-        self.provider.as_deref() == Some("antigravity")
-            || self.base_url.as_deref().is_some_and(|u| u.trim().starts_with("agy://"))
-    }
-
     pub fn load(dir: &Path) -> Self {
         let path = dir.join("config.json");
         let Ok(text) = std::fs::read_to_string(&path) else {
@@ -95,6 +91,7 @@ impl RuntimeConfig {
             provider: str_opt("provider"),
             base_url,
             model_id: str_opt("model_id"),
+            backup_provider: str_opt("backup_provider"),
             api_key,
             api_key_origin,
             mcp_command: str_opt("mcp_command"),
@@ -117,6 +114,7 @@ impl RuntimeConfig {
             "provider": self.provider,
             "base_url": self.base_url,
             "model_id": self.model_id,
+            "backup_provider": self.backup_provider,
             "mcp_command": self.mcp_command,
             "workspace_mode": self.workspace_mode,
             "studio_audio_mode": self.studio_audio_mode,
@@ -272,7 +270,7 @@ mod tests {
         assert_eq!(url_origin("https://evil.test%2f@models.example.test/v1"), None);
         assert_eq!(url_origin("https://models.example.test /v1"), None);
         assert_eq!(url_origin("http://[::1]:8080/v1").as_deref(), Some("http://[::1]:8080"));
-        assert_eq!(url_origin("opencode-cli://local"), None);
+        assert_eq!(url_origin("agy://antigravity"), None);
     }
 
     #[test]

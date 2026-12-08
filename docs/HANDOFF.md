@@ -11,7 +11,7 @@ playtest. Public launch waits on that.
 ## Done and on main
 - With Studio set up, game code and run finish need a passing real playtest (#173, #177).
 - Sync no longer reports coloured parts as unwritten (#175). Errors carry script and line (#178).
-- A slow keyring no longer looks like a sign-out (#174).
+- A slow keyring no longer looks like an Antigravity sign-out (#174).
 
 ## Chat "fix it": works (#180)
 It used to read files for all 40 steps and never edit. It now fixes the named errors, but can still

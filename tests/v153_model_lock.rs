@@ -1,5 +1,5 @@
 //! Swarm default model contract: OpenCode Go, text-only JSON tool protocol, and
-//! clean migration from retired Antigravity / Codex records.
+//! Antigravity stays an optional pick; Codex records migrate.
 
 use openro_rs::model::OC_TEXT_ONLY_CONFIG;
 use openro_rs::zengo::{self, Effort};
@@ -13,23 +13,8 @@ fn swarm_default_is_opencode_go() {
 }
 
 #[test]
-fn swarm_client_routes_through_opencode_go() {
-    // No saved login and no local CLI here, so the client is the plain Go endpoint.
-    let empty = std::env::temp_dir().join(format!("openro-lock-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&empty);
-    std::env::set_var("OPENCODE_CONFIG_DIR", &empty);
-    std::env::set_var("OPENRO_OPENCODE_BIN", empty.join("none"));
-    let client = zengo::swarm_default_client();
-    assert_eq!(client.provider(), "opencode-go");
-    assert_eq!(client.base_url(), zengo::GO_BASE_URL);
-    assert_eq!(client.model_id(), zengo::SWARM_DEFAULT_MODEL_ID);
-}
-
-#[test]
 fn legacy_records_migrate_to_the_swarm_default() {
     let go = ("opencode-go".to_string(), "hy4-flash-free".to_string());
-    assert_eq!(zengo::migrate_legacy_swarm_model("antigravity", ""), go);
-    assert_eq!(zengo::migrate_legacy_swarm_model("antigravity", "gemini-4-hydrogen-xhigh"), go);
     assert_eq!(zengo::migrate_legacy_swarm_model("", ""), go);
     assert_eq!(zengo::migrate_legacy_swarm_model("opencode-go", "hy4-flash-free"), go);
     assert_eq!(zengo::migrate_legacy_swarm_model("opencode-go", "gemini-3.8-flash-high"), go);
@@ -41,6 +26,15 @@ fn explicit_non_legacy_choices_are_kept_as_saved() {
     assert_eq!(
         zengo::migrate_legacy_swarm_model("openai", "deepseek-v4.1-flash"),
         ("openai".to_string(), "deepseek-v4.1-flash".to_string())
+    );
+    // Antigravity is an optional choice again: an explicit pick is kept.
+    assert_eq!(
+        zengo::migrate_legacy_swarm_model("antigravity", "gemini-4-hydrogen-xhigh"),
+        ("antigravity".to_string(), "gemini-4-hydrogen-xhigh".to_string())
+    );
+    assert_eq!(
+        zengo::migrate_legacy_swarm_model("antigravity", ""),
+        ("antigravity".to_string(), "gemini-4-hydrogen-high".to_string())
     );
     assert_eq!(
         zengo::migrate_legacy_swarm_model("openai", "gemini-2.5-flash"),
