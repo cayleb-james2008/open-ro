@@ -422,6 +422,15 @@ def import_flipbook(src, dst):
     Image.fromarray(out, "RGBA").save(dst, "PNG", optimize=True)
 
 
+def feather_flipbook(path, width=12):
+    """Fade each cell's border to clear: a glow that reaches it shows a straight line in Studio.
+    Runs after the review, which has to see the sheet as drawn."""
+    a = np.array(Image.open(path).convert("RGBA"))
+    ramp = np.clip(np.minimum(np.arange(256), 255 - np.arange(256)) / width, 0, 1)
+    a[..., 3] = (a[..., 3] * np.tile(np.minimum.outer(ramp, ramp), (4, 4))).astype(np.uint8)
+    Image.fromarray(a, "RGBA").save(path, "PNG", optimize=True)
+
+
 def audit_flipbook(path, loop=False):
     """Automatic reviewer: returns gaps a human art critic would flag in a 4x4 flipbook."""
     a = np.asarray(Image.open(path).convert("RGBA")).astype(np.float32)
@@ -452,6 +461,8 @@ if __name__ == "__main__":
         generate_vfx_flipbook(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5])
     elif mode == "audit":
         audit_flipbook(sys.argv[2], sys.argv[3:4] == ["Loop"])
+    elif mode == "feather":
+        feather_flipbook(sys.argv[2])
     elif mode == "import":
         import_flipbook(sys.argv[2], sys.argv[3])
     elif mode == "pbr":

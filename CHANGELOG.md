@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- **No straight edges on image-made effects:** an imported flipbook now fades each frame out at its border, so a wide glow no longer ends in a hard line in game.
+
 - **Effect sheet review is fairer:** a good image-made flipbook whose glow reaches a cell edge is no longer refused as clipped (cut-off, off-grid and wrong-grid sheets still are), and looping effects are no longer asked to fade out.
 
 - **Saved art workflows:** the agent keeps the owner's way of making an art kind (`art_workflow`, preset `poster-character-swap` for thumbnails: poster style wins, card art gives the character's design, the Roblox model sheet gives the body) and follows it for every new ad thumbnail, with earlier accepted thumbnails as style anchors.

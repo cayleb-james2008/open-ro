@@ -285,6 +285,13 @@ pub fn vfx_flipbook_generate(project_root: &Path, args: &Value) -> Result<Value,
         ));
     }
 
+    if imported {
+        let soft = safe_python(&py, VFX_FLIPBOOK_DRIVER_PY).arg("feather").arg(&out_abs).status();
+        if !soft.is_ok_and(|s| s.success()) {
+            return Err("could not soften the flipbook cell edges".to_string());
+        }
+    }
+
     let manifest_rel = "art/vfx/manifest.json".to_string();
     let entry = json!({
         "name": name,
@@ -1293,6 +1300,9 @@ mod tests {
         // A beam covering about a quarter of two sides, like the game's accepted sheets.
         sheet(&proj, "reach.png", 60, false);
         import("reach.png", "OneShot").expect("a glow that reaches the edge is fine");
+        let code = "import sys; from PIL import Image; a = Image.open(sys.argv[1]).getchannel('A'); assert a.getpixel((0, 128)) == 0 and a.getpixel((255, 128)) == 0, 'hard cell edge'; assert a.getpixel((128, 128)) == 255";
+        let soft = safe_python(&find_python().unwrap(), code).arg(proj.join("art/vfx/r_flipbook_4x4.png")).status().unwrap();
+        assert!(soft.success(), "imported cells must fade out at their edges");
         sheet(&proj, "cut.png", 100, false);
         assert!(import("cut.png", "OneShot").unwrap_err().contains("clipped"));
         sheet(&proj, "hold.png", 0, true);
