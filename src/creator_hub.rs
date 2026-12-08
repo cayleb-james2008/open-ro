@@ -870,6 +870,13 @@ pub fn configure(ctx: &Ctx, project_root: &Path, body: &Value) -> Result<Value, 
         }
     }
 
+    // Store art goes to Roblox too: same content check as every other upload (may fix the file in place).
+    for abs in icon_abs.iter().chain(&thumb_abs_list).map(Path::new) {
+        let rel = abs.strip_prefix(project_root).unwrap_or(abs).to_string_lossy();
+        let bytes = std::fs::read(abs).map_err(|e| Oc { status: 400, msg: format!("Cannot read {rel}: {e}") })?;
+        crate::content_safety_ai::ensure_clean(ctx.data_dir, &rel, abs, &bytes)?;
+    }
+
     let visibility = if let Some(vis) = body
         .get("visibility")
         .and_then(Value::as_str)
