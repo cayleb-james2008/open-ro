@@ -221,9 +221,10 @@ def _build_prompt_base(kind: str, subject: str, camera_angle: str, sheet_idx: in
         )
     if kind == "style-locked-icon-sheet":
         return (
-            f"Use ref 1 as the ONE single style-lock reference: copy its exact anime cel-shaded linework, crisp black ink outlines, sharp angled highlights, "
-            f"and vivid color harmony in a clean spaced grid on solid flat pure #000000 black background (Instant power=0, clean black gutters). "
-            f"Zero grid lines, zero text labels, zero numbers, zero reused HUD symbols. Subject: {subject}"
+            f"Use ref 1 as the ONE single style-lock reference across every UI, HUD, potion, upgrade, skill, and GamePass/Store Pass icon in the game: "
+            f"copy its exact bold black ink outlines, sharp angled comic ink shadow creases, vivid multi-tone anime cel-shaded gradient fills, "
+            f"and razor-sharp diagonal glossy highlights on a solid flat pure #000000 black background (Instant power=0, clean wide #000000 black gutters). "
+            f"Zero grid lines, zero boxes or frames, zero text labels, zero numbers, zero reused HUD symbols. Subject: {subject}"
         )
     if kind in ("chained-12f-cinematic", "chained-12f-stand"):
         f_start = (sheet_idx - 1) * 4 + 1

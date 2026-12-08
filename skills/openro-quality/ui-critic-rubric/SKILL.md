@@ -5,7 +5,7 @@ description: A weighted 0-10 scoring rubric and critic instructions for judging 
 
 # UI critic rubric
 
-Principles distilled from top Roblox simulator/anime UI (chunky, glossy, high-contrast, icon-led, readable on a phone). Compare to the category's craft, never copy a game's assets.
+Principles distilled from top Roblox simulator/anime UI (icon-led, crisp contrast, readable on a phone — honoring the active UI preset, whether **Dark ACX Obsidian** matte obsidian with `1.5px` `#2D3240` hairline strokes and `lipPx = 0`, or explicit chunky/glossy style references in `.openro/visual_refs/ui/`). Compare to the category's craft, never copy a game's assets.
 
 ## Critic instructions (follow exactly)
 
@@ -18,7 +18,7 @@ Principles distilled from top Roblox simulator/anime UI (chunky, glossy, high-co
 
 ## Hard fails (verdict cannot be accept)
 
-Placeholder/procedural fallback icons; text-only buttons where icons are expected; clipped or overlapping elements; text under 12px at phone size; contrast < 4.5:1 on key text (WCAG AA, own check, not stated by Roblox); interactive target < 48px at phone size; two different icons that look the same; an icon set with inconsistent light or outline; empty opaque boxes; a generated UI asset (icon, game pass, shop tile, button, badge) made without the game's style references (see ui-style-lock); the same icon reused on several different items or price buttons; a screen that is mostly empty because it has no empty state.
+Placeholder/procedural fallback icons; text-only buttons where icons are expected; clipped or overlapping elements; text under 12px at phone size (incl. phone HP bars `< 12px`); contrast < 4.5:1 on key text (WCAG AA, own check, not stated by Roblox) or < 5.25:1 on Dark ACX Obsidian; interactive target < 48px at phone size; icons `< 1.5x` adjacent text height or spaced `> 6px` away; wasted 58px topbar gap shrinking mobile battles instead of reclaiming `X >= 166px`; truncated `> 14 char` fighter/card labels on `844x390`; clipped `AutomaticSize.X` + `UIPadding` pills not measured via `GetTextBoundsAsync`; generic spinning `fx_speedlines` overlays instead of Sakuga Impact Frames; two different icons that look the same; an icon set with inconsistent light or outline; empty opaque boxes; a generated UI asset (icon, game pass, shop tile, button, badge) made without the game's style references (see ui-style-lock); the same icon reused on several different items or price buttons; a screen that is mostly empty because it has no empty state.
 
 ## Criteria and weights
 
@@ -49,10 +49,10 @@ Weighted = sum(score x weight). Any criterion under 5 caps the weighted total at
 - 8: single focal element, primary button is the largest interactive element and the only bright one, only contextually relevant controls shown, secondary info clearly subordinate.
 - 10: scan path obvious in 1 second; rarity/price/action ordering matches player intent.
 
-**Depth / gloss**
-- 3: flat rectangles, 1px borders. 5: gradient fill plus drop shadow only.
-- 8: major buttons carry a gradient shine; layered plate: outer dark stroke, inner highlight rim, top gloss band, soft shadow, pressed state offset.
-- 10: consistent material system (glass/candy/metal) across every component, with ambient glow on key items.
+**Depth / surface craft (ACX matte OR chunky/glossy per active preset)**
+- 3: flat unstyled rectangles, 1px muddy borders, un-tuned overlaps. 5: flat card with weak drop shadow or accidental white bubble caps clashing with ACX obsidian.
+- 8: consistent surface system matching the preset — either Dark ACX Obsidian matte layers (`#07080C -> #0B0C11 -> #12151D -> #181C26`), `10px` radius, `1.5px` `#2D3240` hairline stroke, `lipPx = 0`, soft depth shadow, and subtle semantic neon rims/glows; OR, for explicit chunky-gloss refs, layered bevels with outer stroke, inner highlight rim, top gloss band, and pressed offset. Never penalize Dark ACX Obsidian for omitting glossy white bubble caps.
+- 10: unmistakable material discipline across every HUD tile, modal header ribbon, rarity border, and pressed/hover spring state, with ambient glow reserved for focal CTAs and rare cards.
 
 **Colour harmony**
 - 3: more than 5 unrelated hues, muddy greys. 5: coherent but dull or washed out.

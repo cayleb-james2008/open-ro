@@ -9,15 +9,22 @@ const UI_REF_DIR: &str = ".openro/visual_refs/ui";
 const MAX_REFS: usize = 8;
 pub const STYLE_INSTRUCTION: &str = "Study the attached reference images for the game's UI art style: outline weight, shading steps, colour saturation, glint placement and polish. Copy no objects, subjects, logos or layout from them; draw only the asset requested above.";
 
-const UI_KINDS: [&str; 16] = [
-    "icon", "ui", "ui_icon", "ui_sheet", "frame", "button", "badge", "panel", "gamepass", "game_pass", "pass", "shop",
-    "shop_tile", "tile", "chrome", "hud",
+const UI_KINDS: [&str; 18] = [
+    "icon", "ui", "ui_icon", "ui_sheet", "frame", "button", "badge", "panel", "gamepass", "game_pass",
+    "game_pass_badge", "store_gamepass", "pass", "shop", "shop_tile", "tile", "chrome", "hud",
 ];
 
-/// True for any asset that is part of the game's UI (by kind, or by living under art/ui or art/frames).
+/// True for any asset that is part of the game's UI (by kind, or by living under art/ or assets/ UI & GamePass dirs).
 pub fn is_ui_class(kind: &str, path: &str) -> bool {
     let k = kind.trim().to_ascii_lowercase();
-    UI_KINDS.contains(&k.as_str()) || path.starts_with("art/ui/") || path.starts_with("art/frames/")
+    let p = path.replace('\\', "/");
+    UI_KINDS.contains(&k.as_str())
+        || p.starts_with("art/ui/")
+        || p.starts_with("art/frames/")
+        || p.starts_with("art/store/gamepasses/")
+        || p.starts_with("assets/ui/")
+        || p.starts_with("assets/frames/")
+        || p.starts_with("assets/store/gamepasses/")
 }
 
 fn is_image(n: &str) -> bool {
@@ -134,7 +141,11 @@ pub fn set_anchors(root: &Path, anchors: &[String]) {
 /// Finish-gate defects: UI generations recorded without style references, or UI art with none to follow.
 pub fn audit(root: &Path) -> Vec<String> {
     let mut bad = vec![];
-    let mut stack = vec![root.join("art")];
+    let mut stack: Vec<_> = ["art", "assets"]
+        .into_iter()
+        .map(|sub| root.join(sub))
+        .filter(|p| p.is_dir())
+        .collect();
     let mut has_ui_art = false;
     while let Some(d) = stack.pop() {
         for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
@@ -144,7 +155,7 @@ pub fn audit(root: &Path) -> Vec<String> {
                 continue;
             }
             let rel = p.strip_prefix(root).unwrap_or(&p).to_string_lossy().replace('\\', "/");
-            if rel.starts_with("art/ui/") && is_image(&rel) {
+            if is_ui_class("", &rel) && is_image(&rel) {
                 has_ui_art = true;
             }
             if !rel.ends_with(".meta.json") {
@@ -241,5 +252,21 @@ mod tests {
         let a = audit(&d);
         assert_eq!(a.len(), 2);
         assert!(a[0].contains("art/ui/pass.png") || a[1].contains("art/ui/pass.png"));
+    }
+    #[test]
+    fn store_gamepasses_and_assets_ui_dirs_require_style_lock() {
+        assert!(is_ui_class("game_pass_badge", "assets/store/gamepasses/VIP.png"));
+        assert!(is_ui_class("store_gamepass", "art/store/gamepasses/VIP.png"));
+        assert!(is_ui_class("", "assets/ui/icons/gp_vip.png"));
+        let d = proj("gp-assets");
+        std::fs::create_dir_all(d.join("assets/store/gamepasses")).unwrap();
+        std::fs::write(d.join("assets/store/gamepasses/VIP.png"), "x").unwrap();
+        std::fs::write(
+            d.join("assets/store/gamepasses/VIP.meta.json"),
+            json!({"kind": "store_gamepass", "requested_path": "assets/store/gamepasses/VIP.png", "reference_images": []}).to_string(),
+        ).unwrap();
+        let a = audit(&d);
+        assert!(a.iter().any(|m| m.contains("assets/store/gamepasses/VIP.png")), "{a:?}");
+        assert!(a.iter().any(|m| m.contains("no style reference")), "{a:?}");
     }
 }

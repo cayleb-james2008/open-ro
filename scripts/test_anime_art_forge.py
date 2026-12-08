@@ -536,6 +536,23 @@ def test_audit_icon_uniqueness_catches_duplicates_and_reused_hud_icons(tmp_path:
     assert len(slot_audit["duplicate_groups"]) == 1, slot_audit
 
 
+def test_gamepass_icons_share_unified_acx_style_lock_template(tmp_path: Path) -> None:
+    prompt = forge.build_prompt(
+        "style-locked-icon-sheet",
+        "2x2 GamePass icon sheet: sovereign gold VIP crown, emerald lucky clover, cosmic supernova star amulet, turbo orange comet orb",
+        "front orthographic",
+    )
+    low = prompt.lower()
+    assert "#000000" in prompt and "single style-lock reference" in low, prompt
+    assert "gamepass" in low, prompt
+    assert "bold black ink outlines" in low, prompt
+    forge.validate_generated_prompt("style-locked-icon-sheet", prompt)
+
+    skill_text = SKILL_PATH.read_text(encoding="utf-8")
+    assert "GamePass / Store Pass" in skill_text
+    assert "style-locked-icon-sheet" in skill_text
+
+
 TESTS = [
     test_env_var_wins,
     test_path_wins_over_home_fallback,
@@ -556,6 +573,7 @@ TESTS = [
     test_slice_style_locked_icon_grid_flood_fill_and_ink_preservation,
     test_extract_character_headshot_smart_upper_center_and_override,
     test_audit_icon_uniqueness_catches_duplicates_and_reused_hud_icons,
+    test_gamepass_icons_share_unified_acx_style_lock_template,
 ]
 
 
