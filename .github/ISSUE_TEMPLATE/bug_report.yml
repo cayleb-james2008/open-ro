@@ -34,6 +34,6 @@ body:
     id: version
     attributes:
       label: Version & OS
-      placeholder: "e.g., v1.0.0 on Linux x86_64 / Windows 11"
+      placeholder: "e.g., 2.4.0 on Linux x86_64 / Windows 11"
     validations:
       required: true
