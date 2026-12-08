@@ -11354,6 +11354,10 @@ if args.action == "configure":
             ("OPENRO_SECRETS_DIR", secrets_dir.to_str().unwrap()),
             ("OPENRO_CREATOR_HUB_CMD", mock_cmd.to_str().unwrap()),
             ("OPENRO_OPENCLOUD_BASE", &oc_base),
+            // No real art reviewer: this machine's Antigravity or keys must not decide the test.
+            ("OPENRO_AGY_BIN", "/nonexistent/agy"),
+            ("GEMINI_API_KEY", ""),
+            ("OPENAI_API_KEY", ""),
         ]);
 
         let model = ModelClient::new(model_base.clone(), "test".into(), Some("mock-key".into()));
@@ -11660,20 +11664,31 @@ if args.action == "configure":
         assert_eq!(oc_after["has_key"], true);
         assert_eq!(oc_after["key_masked"], "••••9876");
 
-        // 6. creator_hub_configure
-        let cfg_res = execute_agent_tool(
-            &shared,
-            &mgr,
-            &handle,
-            "publisher",
-            1,
-            "creator_hub_configure",
-            &json!({
-                "private_servers": { "enabled": true, "price_robux": 50 },
-                "icon_path": "art/store/icon.png"
-            }),
+        // 6. creator_hub_configure: icon and thumbnails reach Roblox, so they need a clean review too
+        for (rel, shade) in [("art/store/cfg_icon.png", 10u8), ("art/store/thumb.png", 20u8)] {
+            let img = crate::png_io::encode_rgba(2, 2, &[[shade, shade, shade, 255]; 4]);
+            std::fs::write(project_dir.join(rel), img).unwrap();
+        }
+        let configure = |args: Value| {
+            execute_agent_tool(&shared, &mgr, &handle, "publisher", 1, "creator_hub_configure", &args)
+        };
+        let cfg_args = json!({
+            "private_servers": { "enabled": true, "price_robux": 50 },
+            "icon_path": "art/store/cfg_icon.png"
+        });
+        for (args, rel) in [
+            (cfg_args.clone(), "art/store/cfg_icon.png"),
+            (json!({ "thumbnail_paths": ["art/store/thumb.png"] }), "art/store/thumb.png"),
+        ] {
+            let e = configure(args).expect_err("unreviewed store art must be blocked");
+            assert!(e.contains("has not been checked") && e.contains(rel), "{e}");
+        }
+        execute_agent_tool(
+            &shared, &mgr, &handle, "publisher", 1, "content_safety",
+            &json!({ "path": "art/store/cfg_icon.png", "verdict": "clean", "notes": "plain grey square" }),
         )
-        .expect("creator_hub_configure");
+        .expect("content_safety review");
+        let cfg_res = configure(cfg_args).expect("creator_hub_configure");
         assert_eq!(cfg_res["configured"], json!(["private_servers", "icon"]));
 
         // 7. assets_authorise -> assets_upload -> assets_codegen
