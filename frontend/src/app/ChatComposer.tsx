@@ -277,7 +277,7 @@ export const ChatComposer = memo(function ChatComposer({
                 className="gap-1 rounded-full px-2.5 text-xs text-ink max-md:min-h-11"
               >
                 <Undo2 className="size-3.5" strokeWidth={1.5} aria-hidden />
-                <span>Undo</span>
+                <span className="max-sm:sr-only">Undo</span>
               </Button>
             )}
           </div>
