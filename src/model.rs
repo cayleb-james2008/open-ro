@@ -677,6 +677,12 @@ fn explain_agy_error(raw: &str) -> String {
         };
     }
     if lower.contains("unauthenticated") || lower.contains("authentication failed") || lower.contains("not logged in") || lower.contains("log in") || lower.contains("sign in") {
+        // agy ignores a saved sign-in for an hour after one slow keyring read (a busy
+        // computer is enough). Clearing its marker makes the next try use it again.
+        let marker = std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".gemini/antigravity-cli/cache/antigravity-keyring-unavailable"));
+        if marker.is_some_and(|m| std::fs::remove_file(m).is_ok()) {
+            return format!("Your computer's password store was slow, so Antigravity looked signed out. Send it again. (Details: {raw})");
+        }
         return format!("Antigravity is not signed in, so nothing was built. Run `agy` once in a terminal and sign in. (Details: {raw})");
     }
     format!("The model did not answer, so nothing was built. Wait a minute and send it again. (Details: {raw})")
