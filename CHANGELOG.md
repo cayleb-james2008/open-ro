@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-08
+
+OpenCode Go becomes the one model setup for everything (Antigravity is removed), art safety and Discord grow up, and the README now walks through the Windows and Mac first-run warnings. Update from the app or the install script.
+
 - **OpenCode Go is the model for everything; Antigravity is gone:** the `agy` provider, its "Gemini 4 Hydrogen" default, the sign-in pause and every fallback to it are removed. With no setup the app now uses your saved OpenCode Go login, then the local `opencode` CLI, then an AI running on this computer; your own endpoint and key still win first. Setup and Settings offer OpenCode Go first (paste a key) and say plainly to add an OpenCode Go key or any OpenAI-style key when nothing is set. Picture checks (blood, gore, substances) now send the image to a picture-capable OpenCode Go model through your saved Go key (Gemini and OpenAI keys still work), and refuse with a plain reason when no AI can look. Choices saved by older versions for Antigravity move to the default.
 - **No straight edges on image-made effects:** an imported flipbook now fades each frame out at its border, so a wide glow no longer ends in a hard line in game.
 
