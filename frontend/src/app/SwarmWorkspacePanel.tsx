@@ -383,7 +383,7 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
               <div className="mt-2 flex justify-end"><Pill>{running.status === "awaiting_verification" ? "In review" : "In progress"}</Pill></div>
             </div>
           ) : null}
-          {snapshot?.activity?.length ? (
+          {snapshot?.activity?.some(isBusy) ? (
             <section aria-label="What agents are doing now" className="flex flex-col gap-1 rounded-xl border border-hairline bg-board/50 px-3 py-2">
               <p className="text-xs font-medium text-ink-2">Now doing</p>
               {snapshot.activity.filter(isBusy).slice(0, 8).map((a) => {
@@ -437,34 +437,12 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
                   </div>
                 );
               })}
-              {(() => {
-                const waiting = snapshot.activity.filter((a) => !isBusy(a));
-                return waiting.length ? (
-                  <div className="flex flex-wrap items-center gap-1 text-xs text-ink-2">
-                    <span>{waiting.length} waiting:</span>
-                    {waiting.map((a) => (
-                      <button
-                        key={a.agent_id}
-                        type="button"
-                        onClick={() => onWatch?.(a.agent_id)}
-                        title={`Open @${a.agent_id}'s session`}
-                        className="cursor-pointer rounded-sm px-1 py-0.5 font-medium text-ink-2 hover:bg-board hover:text-ink"
-                      >
-                        @{a.agent_id}
-                      </button>
-                    ))}
-                  </div>
-                ) : null;
-              })()}
             </section>
           ) : null}
-          <div className="rounded-xl border border-hairline bg-board/50 px-3 py-2.5">
-            <div className="flex items-center gap-2 text-xs text-ink-2"><CircleCheck className="size-3.5 text-dot-green" aria-hidden />{verified} of {briefs.length} tasks done<span className="ml-auto">{inReview ? inReview + " in review" : "No reviews open"}</span></div>
-          </div>
           <GoalLoopFinishPill goal={goalLoop} />
           <SwarmSignalPills signal={snapshot?.signal} />
           <div>
-            <p className="mb-2 text-xs font-medium text-ink-2">Tasks</p>
+            <p className="mb-2 flex items-center gap-2 text-sm font-medium text-ink"><CircleCheck className="size-4 text-icon" aria-hidden />Tasks<span className="text-xs font-normal text-ink-2">{verified} of {briefs.length} done{inReview ? " · " + inReview + " in review" : ""}</span></p>
             <ol aria-label="Ownership cards" className="flex flex-col gap-2">
               {briefs.map((b) => (
                 <li key={b.id}>
@@ -501,7 +479,7 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
                 <PixelNinja name={directorName} size={40} />
                 <div className="min-w-0">
                   <p className="text-sm text-ink">{directorName}</p>
-                  <p className="truncate text-xs text-ink-3">{running?.title || "Waiting for a goal in chat"}</p>
+                  <p className="truncate text-xs text-ink-3">{running?.title || (briefs.length ? "Not started yet" : "Waiting for a goal in chat")}</p>
                 </div>
               </button>
               <div className="mt-3 flex flex-wrap gap-2">{roster.map((m) => <button key={m.name} type="button" onClick={() => onWatch?.(m.name)} aria-label={"Watch " + m.name} title={"Watch " + m.name} className="rounded-md transition hover:ring-2 hover:ring-hairline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"><PixelNinja name={m.name} size={30} /></button>)}</div>

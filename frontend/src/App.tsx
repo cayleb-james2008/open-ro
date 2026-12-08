@@ -3877,7 +3877,7 @@ export function App() {
               setWizardOpen(true);
             }}
             aria-label="Studio connection setup"
-            className="h-auto p-0 hover:bg-transparent"
+            className={"h-auto p-0 hover:bg-transparent" + (studioOk ? " md:hidden" : "")}
           >
             <StudioChip connected={studioOk} workspaceMode={workspaceMode} />
           </Button>
@@ -3885,7 +3885,7 @@ export function App() {
             href={RELEASES_URL + (version || "1.32.0")}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex min-h-7 items-center gap-1 rounded-sm text-xs text-ink-2 outline-none hover:text-ink hover:underline active:opacity-80 focus-visible:ring-2 focus-visible:ring-focus max-md:min-h-11"
+            className="ml-auto inline-flex min-h-7 items-center gap-1 rounded-sm text-xs text-ink-2 outline-none hover:text-ink hover:underline active:opacity-80 focus-visible:ring-2 focus-visible:ring-focus max-md:min-h-11"
           >
             <span>v<span className="font-mono">{version || "1.32.0"}</span></span>
             <ExternalLink className="size-3 text-icon" strokeWidth={1.5} aria-hidden />
