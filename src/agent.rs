@@ -2953,6 +2953,7 @@ impl Agent {
         let mut summary: Option<String> = None;
         let mut failed_playtests = 0usize;
         let mut summary_checked = false;
+        let mut give_up_checked = false;
         let mut writes: HashMap<String, String> = HashMap::new();
         let mut last_failed_console: Option<String> = None;
         // Changes no passing playtest has covered yet (the done gate),
@@ -3308,6 +3309,14 @@ impl Agent {
                 }
                 // One self-check per ask: a long or unqualified summary
                 // goes back to the agent, never to the user.
+                if !give_up_checked {
+                    if let Some(hint) = crate::self_check::give_up_hint(&s) {
+                        give_up_checked = true;
+                        transcript.push("done sent back: handed work to the user".to_string());
+                        messages.push(json!({ "role": "user", "content": hint }));
+                        continue;
+                    }
+                }
                 if !summary_checked {
                     if let Some(hint) = crate::self_check::rewrite_hint(&s) {
                         summary_checked = true;
