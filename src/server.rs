@@ -4700,6 +4700,10 @@ fn handle(
                             shared.append_lines_to(&chat_id, &f.thread);
                             shared.append_lines_to(&chat_id, &[format!("OpenRO: {}", f.message)]);
                             shared.note_built(&chat_id, &f.skills_used);
+                            // Keep what the agent actually did, or a failed ask cannot be diagnosed.
+                            if let Some(dir) = &shared.data_dir {
+                                let _ = std::fs::write(dir.join("last-failed-ask.log"), f.transcript.join("\n"));
+                            }
                             let status = if f.message.contains("no model key configured")
                                 || f.message.contains("Studio not connected")
                                 || f.message.contains("does not offer")
