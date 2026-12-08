@@ -1,9 +1,9 @@
-//! Antigravity-style Teamwork mode for OpenRO:
+//! Teamwork mode for OpenRO:
 //! - Goal -> coordinator split -> named role workers -> verifier gate -> git auto-commit
 //! - Append-only board persistence under `<project>/.openro/teamwork/<run>/`
 //! - Atomic file-ownership claims (refusing conflicting claims or edits)
 //! - Internal `StudioLease` serializing sync and playtest operations
-//! - Quota-aware concurrency scheduler (`max_concurrency` default 2, agy quota backoff + reset display)
+//! - Quota-aware concurrency scheduler (`max_concurrency` default 2, quota backoff + reset display)
 //! - Human posts, stop/resume, per-agent kill/restart, per-agent trace, and SSE board events
 
 use crate::agent::parse_step;
@@ -969,7 +969,7 @@ impl Drop for ModelCallPermit {
     }
 }
 
-/// Parse an agy/OpenAI quota or 429 error into `(reset_phrase, backoff_ms)`.
+/// Parse a quota or 429 error into `(reset_phrase, backoff_ms)`.
 pub fn parse_quota_error(err: &str) -> Option<(Option<String>, u64)> {
     let low = err.to_ascii_lowercase();
     let is_quota = low.contains("out of quota")
@@ -1948,7 +1948,7 @@ fn load_run_from_dir(storage_dir: &Path) -> Result<(Arc<RunHandle>, bool), Strin
         .and_then(|v| v.as_str())
         .map(RunStatus::parse)
         .unwrap_or(RunStatus::Stopped);
-    // v1.53.0: legacy Antigravity and Gemini records migrate to the Swarm default.
+    // v1.53.0: legacy Gemini records migrate to the Swarm default.
     let (provider, model_id) = crate::zengo::migrate_legacy_swarm_model(
         rv.get("provider").and_then(|v| v.as_str()).unwrap_or(""),
         rv.get("model_id").and_then(|v| v.as_str()).unwrap_or(""),
@@ -2426,7 +2426,7 @@ fn create_run(shared: &Arc<Shared>, body: &Value) -> TeamworkReply {
     if !model_client.is_configured() {
         return TeamworkReply::err(
             "503 Service Unavailable",
-            "No model is configured for Teamwork. The Swarm runs on Antigravity gemini-4-hydrogen-high by default: sign in to agy, or pick another model in Settings.",
+            "No model is configured for Teamwork. The Swarm runs on OpenCode Go by default: add your OpenCode Go key in Settings, or add any OpenAI-compatible AI key.",
         );
     }
 
@@ -3235,7 +3235,7 @@ fn resolve_project_target(
 /// Vision-capable client for the juice critic, when one is configured.
 pub(crate) fn juice_vision_client(shared: &Shared) -> Option<ModelClient> {
     let c = resolve_model_client(shared, None);
-    (c.is_antigravity() && c.is_configured()).then_some(c)
+    c.can_look_at_images().then_some(c)
 }
 
 fn resolve_model_client(shared: &Shared, override_model: Option<&str>) -> ModelClient {
@@ -3247,20 +3247,18 @@ fn resolve_model_client(shared: &Shared, override_model: Option<&str>) -> ModelC
         return model_from_config(&cfg, shared.data_dir.as_deref());
     }
     // Explicit override or dev/stub env endpoint wins first; otherwise honor an
-    // explicitly configured provider/model in Settings (`antigravity`, `openai`,
-    // `openai-codex`, `opencode`, `opencode-go`) and default to Antigravity
-    // `gemini-4-hydrogen-high`.
+    // explicitly configured provider/model in Settings (`openai`, `openai-codex`,
+    // `opencode`, `opencode-go`) and default to OpenCode Go.
     let env_endpoint = ["OPENRO_MODEL_BASE_URL", "OPENRO_MODEL_API_KEY"]
         .iter()
         .any(|k| std::env::var(k).map(|v| !v.trim().is_empty()).unwrap_or(false));
     let local_stub = cfg
         .base_url
         .as_deref()
-        .is_some_and(|u| crate::model::is_loopback_url(u) && !crate::model::is_agy_url(u));
+        .is_some_and(crate::model::is_loopback_url);
     let saved_provider = cfg.provider.as_deref().map(str::trim).unwrap_or("");
     let saved_model = cfg.model_id.as_deref().map(str::trim).filter(|m| !m.is_empty());
     let has_explicit_provider = match saved_provider {
-        crate::zengo::AGY_PROVIDER_ID => saved_model.is_some(),
         "openai" | crate::zengo::CODEX_PROVIDER_ID | crate::zengo::ZEN_PROVIDER_ID | crate::zengo::GO_PROVIDER_ID => saved_model.is_some(),
         _ => false,
     };
@@ -3874,9 +3872,9 @@ fn run_agent_wake_cycle(
                 .data_dir
                 .clone()
                 .unwrap_or_else(|| shared.assets_root.clone())
-                .join("agy-sandbox");
+                .join("opencode-cli");
             let sandbox = sandbox_base.join(format!("{}-{}", st.id, agent_name));
-            let client = resolve_model_client(shared, Some(&agent_model)).with_agy_dir(sandbox);
+            let client = resolve_model_client(shared, Some(&agent_model)).with_oc_dir(sandbox);
             let turn = st.roster[idx].turns + 1;
             st.append_trace(
                 agent_name,
@@ -4792,7 +4790,7 @@ fn role_rules_for(role: &str) -> &'static str {
             "Idle guard: if NO task assigned to you currently has status `awaiting_verification`, immediately return {\"done\":true,\"summary\":\"waiting for submitted tasks\"} instead of scanning an incomplete workspace.\n",
             "For asset/world/UI/simulator tasks, load `world-craft-bar`, `hero-forge-quality`, `polished-hud`, `roblox-craft-bar`, `monetization-and-pages`, `studio-pipeline`, `ui-style-recipes`, `reference-first-craft`, `aaa-roblox-workflows`, or `trending-simulator-systems` with `skills_read` and judge against its written bar before approving; a mesh, world, system, or HUD that fails visual/production quality, or does not match its reference image, is a fail even if a numeric check passed.\n",
             "Follow Study -> Build -> Check -> Refine: inspect submitted work (`project_read_file`, `project_grep`, `project_scene_get`, `scene_graph_audit`, `project_inspect_image`, `luau_check`, `project_symbols`, `project_typecheck`, `project_check`, `project_run_lune`, `sandbox_playtest`, `project_build`, `economy_sim`, `monetization_audit`, `publish_guard`, `project_dependencies`, `project_snapshot`, `teardown_get`, `contract_get`, `contract_verify_update`, `skills_search`, `skills_read`, `studio_cua_screenshot`, `studio_cua_window`, `studio_verify_device`, `studio_verify_audio`, `studio_verify_ui_craft`, `e2e_prove_game`, `visual_critique`, `evidence_list`, `unknowns_list`, `mechanics_check`, `study_status`, `opencloud_status`, `opencloud_luau_execute`, `creator_hub_status`, `universe_get`, `liveops_datastore_list`, `liveops_datastore_get`, `liveops_telemetry_summary`).\n",
-            "Content safety is a hard rule: never make or keep art with blood, gore, wounds, or substances (alcohol, smoking, vaping, pills, drugs); Roblox removes it and moderates the account. Open-Ro itself reviews and, if needed, edits every image with a vision model at upload time (through Antigravity or a key; ChatGPT in the browser does the edit); if no AI can look at images, record `content_safety` `{path, verdict:\"clean\"|\"flagged\", categories:[blood|gore|violence|substance], notes}`. Public text (asset names, descriptions, Game Pass, product and badge names, in-game text) never uses real anime character or place names, only titles like \"Cursed Vessel\"; check wording with `content_safety` `{text}`; uploads are blocked without a clean verdict. If flagged, never regenerate or soften the art: edit the original with the returned `fix` prompt (remove only the blood or substance, keep grit and style, add particles and a stronger aura), then review the new file. Before scoring, run the machine audits: `icon_audit` `{dir?}` for the icon set and `ui_audit` `{path}` for each HUD screenshot; they flag samey, tiny, flat or low-contrast icons and flat UI, and the run cannot finish while `icon_audit` fails. Then score finished work with `quality_scorecard` `{subject:\"ui\"|\"art\"|\"vfx\", score_10, defects:[...], evidence:[\"<png you inspected with project_inspect_image>\"]}`. Compare against the reference thumbnails in `refs/`. Be harsh: 8+ means a player would call it polished next to the reference game. Below 8, list exact fixes; the coordinator cannot finish until each subject scores 8+ (or three rounds are spent).\n",
+            "Content safety is a hard rule: never make or keep art with blood, gore, wounds, or substances (alcohol, smoking, vaping, pills, drugs); Roblox removes it and moderates the account. Open-Ro itself reviews and, if needed, edits every image with a vision model at upload time (through your OpenCode Go key or a Gemini or OpenAI key; ChatGPT in the browser does the edit); if no AI can look at images, record `content_safety` `{path, verdict:\"clean\"|\"flagged\", categories:[blood|gore|violence|substance], notes}`. Public text (asset names, descriptions, Game Pass, product and badge names, in-game text) never uses real anime character or place names, only titles like \"Cursed Vessel\"; check wording with `content_safety` `{text}`; uploads are blocked without a clean verdict. If flagged, never regenerate or soften the art: edit the original with the returned `fix` prompt (remove only the blood or substance, keep grit and style, add particles and a stronger aura), then review the new file. Before scoring, run the machine audits: `icon_audit` `{dir?}` for the icon set and `ui_audit` `{path}` for each HUD screenshot; they flag samey, tiny, flat or low-contrast icons and flat UI, and the run cannot finish while `icon_audit` fails. Then score finished work with `quality_scorecard` `{subject:\"ui\"|\"art\"|\"vfx\", score_10, defects:[...], evidence:[\"<png you inspected with project_inspect_image>\"]}`. Compare against the reference thumbnails in `refs/`. Be harsh: 8+ means a player would call it polished next to the reference game. Below 8, list exact fixes; the coordinator cannot finish until each subject scores 8+ (or three rounds are spent).\n",
             "You are the ONLY role permitted to mark contract features `passed: true` via `contract_verify_update` (must include concrete observed `evidence`).\n",
             "For UI, world, or device contract items, run ONE complete sweep (`verifier_sweep_gate`: BOTH profiles of `studio_verify_device` (`desktop_1920x1080` and `phone_844x390`), `studio_verify_ui_craft`, `studio_verify_audio`, `publish_guard`, AND split World/UI side-by-side `visual_critique` (`passed: true`, `score_10 >= 8`))! Call `contract_verify_update` with args.sweep = {tasteAudit, verifyUiCraft, verifyDevice, verifyAudio, publishGuard, evidence}; all five booleans must be true and evidence must hold fresh non-fallback receipts (zero `procedural_fallback` UI slop). If `visual_critique` spots flat monochrome plastic floors, stretched >15-stud neural architectural blobs, striped cone cliffs / lollipop foliage, color-washed solid-block or backwards NPCs, clipped banners, tiny <25% ViewportFrames, spawn sightline obstructions, 3D billboard bleed behind 2D HUD buttons, or stretched text-strip modals, reject via `verify_task(passed: false)` with exact fixes.\n",
             "Run `sandbox_playtest` first on game_code tasks for `<2s` headless Luau runtime verification (remotes, DataStores, ProcessReceipt idempotency, stack traces, live Workspace `spatial_audit`, and `interactive_audit` clicking HUD rail buttons + hotkeys + all `ProximityPrompt`s) before paying for live Studio `project_playtest`.\n",
@@ -5863,7 +5861,7 @@ fn execute_agent_tool(
             let project_dir = handle.state.lock().unwrap().project_dir.clone();
             let client = juice_vision_client(shared);
             let reports = project_dir.join("build/reports");
-            let vision = |prompt: &str| client.as_ref().and_then(|c| c.vision_critique_agy(&reports, prompt).ok());
+            let vision = |prompt: &str| client.as_ref().and_then(|c| c.vision_critique(&reports, prompt).ok());
             Ok(crate::juice_critic::judge(&project_dir, args, Some(&vision))?)
         }
         "vfx_flipbook_generate" => {
@@ -10159,12 +10157,11 @@ pub fn run_visual_self_critique(
     if !abs_pngs.is_empty()
         && stale_captures.is_empty()
         && allow_vision
-        && client.is_antigravity()
-        && client.is_configured()
+        && client.can_look_at_images()
     {
         let reports_dir = project_dir.join("build/reports");
         let prompt = build_visual_compare_prompt_split(&abs_pngs, &world_refs_abs, &ui_refs_abs);
-        match client.vision_critique_agy(&reports_dir, &prompt) {
+        match client.vision_critique(&reports_dir, &prompt) {
             Ok(raw) => {
                 let parsed_opt = parse_visual_critic_json(&raw);
                 if let Some(parsed) = parsed_opt {
@@ -10262,12 +10259,12 @@ pub(crate) fn run_visual_critic_split(
         return None;
     }
     let client = resolve_model_client(shared, None);
-    if !client.is_antigravity() || !client.is_configured() {
+    if !client.can_look_at_images() {
         return None;
     }
     let reports_dir = r.dir.join("build/reports");
     let prompt = build_visual_compare_prompt_split(image_paths, world_refs, ui_refs);
-    let raw = client.vision_critique_agy(&reports_dir, &prompt).ok()?;
+    let raw = client.vision_critique(&reports_dir, &prompt).ok()?;
     parse_visual_critic_json(&raw)
 }
 
@@ -11400,8 +11397,9 @@ if args.action == "configure":
             ("OPENRO_SECRETS_DIR", secrets_dir.to_str().unwrap()),
             ("OPENRO_CREATOR_HUB_CMD", mock_cmd.to_str().unwrap()),
             ("OPENRO_OPENCLOUD_BASE", &oc_base),
-            // No real art reviewer: this machine's Antigravity or keys must not decide the test.
-            ("OPENRO_AGY_BIN", "/nonexistent/agy"),
+            // No real art reviewer: this machine's OpenCode login or keys must not decide the test.
+            ("OPENRO_OPENCODE_BIN", "/nonexistent/opencode"),
+            ("OPENCODE_CONFIG_DIR", secrets_dir.to_str().unwrap()),
             ("GEMINI_API_KEY", ""),
             ("OPENAI_API_KEY", ""),
         ]);

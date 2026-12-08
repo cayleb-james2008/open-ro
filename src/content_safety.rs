@@ -345,7 +345,7 @@ Fix: {}",
         None => Err(Oc {
             status: 422,
             msg: format!(
-                "Blocked: {rel} has not been checked for blood, gore or substances. Not uploaded. Open-Ro checks it itself when an AI that can look at images is available (Antigravity, or a Gemini or OpenAI key); otherwise have a reviewer who can see the image record the result with content_safety {{path, verdict:\"clean\"|\"flagged\", categories, notes}}."
+                "Blocked: {rel} has not been checked for blood, gore or substances. Not uploaded. Open-Ro checks it itself when an AI that can look at images is available (your OpenCode Go key, or a Gemini or OpenAI key); otherwise have a reviewer who can see the image record the result with content_safety {{path, verdict:\"clean\"|\"flagged\", categories, notes}}."
             ),
         }),
     }

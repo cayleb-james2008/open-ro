@@ -4,7 +4,7 @@
 //! and `gemini-4-neon-*` fallback model support.
 
 use openro_rs::agent::{project_system_prompt, system_prompt, Agent};
-use openro_rs::model::{agy_models_fallback, ModelClient};
+use openro_rs::model::ModelClient;
 use openro_rs::opencloud::assets_codegen;
 use openro_rs::place::LocalPlace;
 use openro_rs::projects::ProjectStore;
@@ -234,30 +234,6 @@ fn http_json(port: u16, method: &str, path: &str, body: Option<&Value>) -> (u16,
     let bytes = body.map(|v| v.to_string().into_bytes()).unwrap_or_default();
     let (status, resp) = http_raw(port, &format!("127.0.0.1:{port}"), method, path, &bytes);
     (status, serde_json::from_slice(&resp).unwrap_or(Value::Null))
-}
-
-#[test]
-fn model_fallback_includes_gemini_4_neon_tier_family() {
-    let models = agy_models_fallback();
-    let pairs: Vec<(&str, &str)> = models
-        .iter()
-        .map(|m| (m.id.as_str(), m.label.as_str()))
-        .collect();
-    for expected in [
-        ("gemini-4-hydrogen-high", "Gemini 4 Hydrogen (High)"),
-        ("gemini-4-hydrogen-xhigh", "Gemini 4 Hydrogen (XHigh)"),
-        ("gemini-4-hydrogen-medium", "Gemini 4 Hydrogen (Medium)"),
-        ("gemini-4-hydrogen-low", "Gemini 4 Hydrogen (Low)"),
-        ("gemini-4-neon-xhigh", "Gemini 4 Neon (XHigh)"),
-        ("gemini-4-neon-high", "Gemini 4 Neon (High)"),
-        ("gemini-4-neon-medium", "Gemini 4 Neon (Medium)"),
-        ("gemini-4-neon-low", "Gemini 4 Neon (Low)"),
-    ] {
-        assert!(
-            pairs.contains(&expected),
-            "fallback_agy_models missing {expected:?}; got {pairs:?}"
-        );
-    }
 }
 
 #[test]

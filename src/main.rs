@@ -180,12 +180,12 @@ fn main() {
     let no_auto_model = env_flag("OPENRO_NO_AUTO_MODEL");
     let needs_gateway_probe = env_base.is_none()
         && env_key.is_none()
-        && saved_cfg.provider.as_deref() != Some("antigravity")
         && saved_cfg.provider.as_deref() != Some("openai")
         && saved_cfg.base_url.is_none()
         && saved_cfg.api_key.is_none()
         && !no_auto_model
-        && (env_flag("OPENRO_NO_AGY") || !openro_rs::model::agy_available());
+        && openro_rs::model::opencode_cli_bin().is_none()
+        && !openro_rs::zengo::discover().iter().any(|s| s.connected);
 
     let model = if needs_gateway_probe {
         // Resolve quickly without stalling startup on TCP timeouts; probe_local_gateways
@@ -197,19 +197,18 @@ fn main() {
                 .unwrap_or_else(|| openro_rs::model::DEFAULT_MODEL_ID.to_string()),
             None,
         )
-        .with_agy_dir(data_dir.join("agy-sandbox"))
+        .with_oc_dir(data_dir.join("opencode-cli"))
     } else {
         model_from_config(&saved_cfg, Some(&data_dir))
     };
 
-    let warmup_agy_models = model.is_antigravity();
-    if warmup_agy_models {
-        eprintln!("openro: model {} via Antigravity CLI", model.model_id());
+    if model.is_opencode_cli() {
+        eprintln!("openro: model {} via the local OpenCode CLI", model.model_id());
     } else if model.is_loopback() {
         eprintln!("openro: connected local model {} @ {}", model.model_id(), model.base_url());
     } else if !model.is_configured() && !needs_gateway_probe {
         eprintln!(
-            "openro: no model configured (set OPENRO_MODEL_API_KEY or pick a local gateway in Settings) — chat will refuse honestly"
+            "openro: no model configured (add an OpenCode Go key in Settings, or set OPENRO_MODEL_API_KEY) — chat will refuse honestly"
         );
     }
 
@@ -262,7 +261,7 @@ fn main() {
     // Discord upkeep about once a minute and the ads optimiser, off the request threads.
     openro_rs::growth::start_workers(&shared);
     openro_rs::checkin::start(&shared);
-    // Defer passive Studio MCP spawn, Vinegar plugin install, local gateway probe, and agy CLI warmup
+    // Defer passive Studio MCP spawn, Vinegar plugin install, and local gateway probe
     // off the critical HTTP cold-boot path so Cold Boot stays fast even under CPU pinning.
     {
         let bg_shared = std::sync::Arc::clone(&shared);
@@ -272,10 +271,6 @@ fn main() {
             bg_shared.updater.start_background();
             std::thread::sleep(std::time::Duration::from_millis(200));
             openro_rs::server::prewarm_index_cache(&bg_shared);
-
-            if warmup_agy_models {
-                let _ = openro_rs::model::agy_models(false);
-            }
 
             if needs_gateway_probe {
                 if let Some(gw) = openro_rs::model::probe_local_gateways().into_iter().next() {

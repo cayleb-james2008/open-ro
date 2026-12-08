@@ -90,7 +90,7 @@ fn the_server_binary_runs_programs_named_on_its_own_page_only() {
     for name in ["OPENRO_SECRETS_DIR", "OPENRO_MCP_COMMAND", "OPENRO_AUTO_OPEN_MCP_CMD", "OPENRO_DATA_DIR"] {
         command.env_remove(name);
     }
-    for name in ["OPENRO_NO_AGY", "OPENRO_NO_AUTO_MODEL", "OPENRO_NO_LOCAL_PLACE", "OPENRO_NO_AUTO_PLUGIN", "OPENRO_NO_AUTO_OPEN_STUDIO", "OPENRO_NO_AUTO_LAUNCH_BROWSER"] {
+    for name in ["OPENRO_NO_AUTO_MODEL", "OPENRO_NO_LOCAL_PLACE", "OPENRO_NO_AUTO_PLUGIN", "OPENRO_NO_AUTO_OPEN_STUDIO", "OPENRO_NO_AUTO_LAUNCH_BROWSER"] {
         command.env(name, "1");
     }
     let _server = Server(command.spawn().expect("start openro-rs"));

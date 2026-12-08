@@ -132,7 +132,7 @@ try {
   await fp.route("**/api/config", async (route) => {
     if (route.request().method() !== "GET") return route.continue();
     const real = await (await route.fetch()).json();
-    await route.fulfill({ json: { ...real, model_configured: false, has_api_key: false, provider: "openai", base_url: "https://ai.example.com/v1", model_id: "m1", antigravity_available: false } });
+    await route.fulfill({ json: { ...real, model_configured: false, has_api_key: false, provider: "openai", base_url: "https://ai.example.com/v1", model_id: "m1" } });
   });
   await fp.goto(BASE, { waitUntil: "domcontentloaded" });
   const wiz = fp.locator("[data-startup-wizard]");

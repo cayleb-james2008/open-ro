@@ -1,4 +1,4 @@
-//! OpenRO v1.41.0 Antigravity /swarm parity invariants.
+//! OpenRO v1.41.0 /swarm parity invariants.
 
 use openro_rs::swarm_default::{classify_size, plan_from_chat, plan_to_state, Role, TaskSize};
 
@@ -20,7 +20,7 @@ fn full_studio_includes_the_narrator_overview_role() {
 }
 
 #[test]
-fn role_wire_names_match_the_antigravity_board_vocabulary() {
+fn role_wire_names_match_the_board_vocabulary() {
     let pairs = [
         (Role::Director, "director"),
         (Role::Worker, "worker"),

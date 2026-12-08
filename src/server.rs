@@ -10,7 +10,7 @@
 use crate::agent::{Agent, AskMode, AskOptions};
 use crate::config::RuntimeConfig;
 use crate::mcp::McpClient;
-use crate::model::{probe_local_gateways, ModelClient, AGY_BASE_URL, AGY_DEFAULT_MODEL, DEFAULT_BASE_URL, DEFAULT_MODEL_ID};
+use crate::model::{probe_local_gateways, ModelClient, DEFAULT_BASE_URL, DEFAULT_MODEL_ID};
 use crate::place::{LocalPlace, PlaceBackend};
 use crate::snapshots::{
     compute_diff, compute_file_diffs, merge_selected_tree, parse_rbxlx_xml, ProposalStore,
@@ -1911,7 +1911,7 @@ pub fn ensure_agent_hooks(shared: &Arc<Shared>, agent: &mut Agent) {
                 .unwrap_or_else(|| srv.assets_root.clone());
             let client = crate::teamwork::juice_vision_client(&srv);
             let reports = proj.join("build/reports");
-            let vision = |prompt: &str| client.as_ref().and_then(|c| c.vision_critique_agy(&reports, prompt).ok());
+            let vision = |prompt: &str| client.as_ref().and_then(|c| c.vision_critique(&reports, prompt).ok());
             crate::juice_critic::judge(&proj, args, Some(&vision))
         }));
     }
@@ -4096,27 +4096,6 @@ fn handle(
                 Err(e) => respond_err(&mut stream, "404 Not Found", &e),
             }
         }
-        ("GET", "/api/models") => {
-            if !host_allowed(&req.host, &[]) {
-                respond_err(&mut stream, "403 Forbidden", "settings are only accessible from this machine (loopback)");
-                break 'req_done;
-            }
-            crate::model::agy_models(query_param(query, "refresh").is_some_and(|v| v == "1"));
-            let snap = config_snapshot(shared);
-            respond_json(
-                &mut stream,
-                "200 OK",
-                &json!({
-                    "ok": true,
-                    "provider": snap["provider"],
-                    "model_id": snap["model_id"],
-                    "default": AGY_DEFAULT_MODEL,
-                    "available": snap["antigravity_available"],
-                    "models": snap["antigravity_models"],
-                    "issue": snap["antigravity_issue"],
-                }),
-            );
-        }
         ("GET", "/api/config") => {
             if !host_allowed(&req.host, &[]) {
                 respond_err(&mut stream, "403 Forbidden", "settings are only accessible from this machine (loopback)");
@@ -4266,10 +4245,7 @@ fn handle(
                     "workspace_mode": info.workspace_mode,
                     "model_id": info.model_id,
                     "model_base_url": info.model_base_url,
-                    "model_provider": if crate::model::is_agy_url(&info.model_base_url) { "antigravity" } else { "openai" },
-                    "antigravity_issue": crate::model::agy_last_issue().map(|i| {
-                        json!({ "kind": i.kind, "message": i.message, "resets_in": i.resets_in, "at": i.at_unix })
-                    }),
+                    "model_provider": provider_of_base(&info.model_base_url),
                     "is_loopback_model": info.is_loopback_model,
                     "game_name": shared.game_name,
                     "version": env!("CARGO_PKG_VERSION"),
@@ -6186,11 +6162,6 @@ fn config_snapshot(shared: &Shared) -> Value {
             })
         })
         .collect();
-    let agy_active = crate::model::is_agy_url(&base_url);
-    let agy_models: Vec<Value> = agy_models_json();
-    let agy_issue = crate::model::agy_last_issue().map(|i| {
-        json!({ "kind": i.kind, "message": i.message, "resets_in": i.resets_in, "at": i.at_unix })
-    });
     let store = shared
         .data_dir
         .as_deref()
@@ -6221,11 +6192,7 @@ fn config_snapshot(shared: &Shared) -> Value {
         "ok": true,
         "base_url": base_url,
         "model_id": model_id,
-        "provider": if agy_active { "antigravity" } else { "openai" },
-        "antigravity_available": crate::model::agy_available(),
-        "antigravity_default_model": AGY_DEFAULT_MODEL,
-        "antigravity_models": agy_models,
-        "antigravity_issue": agy_issue,
+        "provider": provider_of_base(&base_url),
         "has_api_key": has_key,
         "api_key_masked": masked,
         "model_configured": configured,
@@ -6261,19 +6228,14 @@ fn config_snapshot(shared: &Shared) -> Value {
     })
 }
 
-/// Model list for the picker: the cached `agy models` result, else the
-/// Hydrogen set. Never runs agy (that is `GET /api/models`).
-fn agy_models_json() -> Vec<Value> {
-    let list = crate::model::agy_models_cached().unwrap_or_else(crate::model::agy_models_fallback);
-    list.into_iter()
-        .map(|m| {
-            let (family, effort) = match m.label.split_once(" (") {
-                Some((f, e)) => (f.to_string(), e.trim_end_matches(')').to_string()),
-                None => (m.label.clone(), String::new()),
-            };
-            json!({ "id": m.id, "label": m.label, "family": family, "effort": effort })
-        })
-        .collect()
+/// `"opencode-go"` when the model address is the OpenCode Go endpoint, else `"openai"`
+/// (any other OpenAI-compatible address).
+fn provider_of_base(base: &str) -> &'static str {
+    if base.trim_end_matches('/') == crate::zengo::GO_BASE_URL {
+        crate::zengo::GO_PROVIDER_ID
+    } else {
+        "openai"
+    }
 }
 
 const VALID_CONFIG_KEYS: &[&str] = &[
@@ -6333,23 +6295,14 @@ fn apply_config(shared: &Shared, body: &Value, owner_ui: bool) -> Result<Value, 
         }
     };
 
-    // `provider: "antigravity"` selects the Antigravity CLI (Gemini models);
     // `provider: "openai"` goes back to an OpenAI-compatible endpoint.
-    let current_base = cfg.base_url.as_deref().or(active_base.as_deref()).unwrap_or("");
-    let was_agy = cfg.provider.as_deref() == Some("antigravity") || crate::model::is_agy_url(current_base);
+    let was_retired = cfg.has_retired_provider();
     let mut explicit_openai = false;
     match body.get("provider").and_then(|v| v.as_str()) {
-        Some("antigravity") => {
-            cfg.provider = Some("antigravity".to_string());
-            cfg.base_url = Some(AGY_BASE_URL.to_string());
-            if !was_agy && body.get("model_id").and_then(|v| v.as_str()).is_none_or(|m| m.trim().is_empty()) {
-                cfg.model_id = Some(AGY_DEFAULT_MODEL.to_string());
-            }
-        }
         Some("openai") => {
             explicit_openai = true;
             cfg.provider = Some("openai".to_string());
-            if was_agy {
+            if was_retired {
                 cfg.base_url = None;
                 cfg.model_id = None;
             }
@@ -6370,20 +6323,20 @@ fn apply_config(shared: &Shared, body: &Value, owner_ui: bool) -> Result<Value, 
             cfg.model_id = Some(crate::zengo::CODEX_MODEL_ID.to_string());
             cfg.api_key = None;
         }
-        Some(other) => return Err(format!("invalid provider '{other}' (expected antigravity, openai, openai-codex, opencode or opencode-go)")),
+        Some(other) => return Err(format!("invalid provider '{other}' (expected openai, openai-codex, opencode or opencode-go)")),
         None => {}
     }
     let base_url = match body.get("base_url").and_then(|v| v.as_str()) {
         Some(s) if !s.trim().is_empty() => {
             let trimmed = s.trim();
-            if !(trimmed.starts_with("http://") || trimmed.starts_with("https://") || crate::model::is_agy_url(trimmed)) {
-                return Err("base_url must start with http://, https:// or agy://".to_string());
+            if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
+                return Err("base_url must start with http:// or https://".to_string());
             }
-            if !crate::model::is_agy_url(trimmed) && crate::config::url_origin(trimmed).is_none() {
+            if crate::config::url_origin(trimmed).is_none() {
                 return Err("base_url must be a plain address (no user@, backslashes, spaces or escapes in the host)".to_string());
             }
             cfg.base_url = Some(trimmed.to_string());
-            cfg.provider = Some(if crate::model::is_agy_url(trimmed) { "antigravity" } else { "openai" }.to_string());
+            cfg.provider = Some("openai".to_string());
             trimmed.to_string()
         }
         _ => cfg
@@ -6392,11 +6345,6 @@ fn apply_config(shared: &Shared, body: &Value, owner_ui: bool) -> Result<Value, 
             .or_else(|| if explicit_openai { None } else { active_base.clone() })
             .unwrap_or_else(|| DEFAULT_BASE_URL.to_string()),
     };
-    if crate::model::is_agy_url(&base_url) {
-        cfg.provider = Some("antigravity".to_string());
-        cfg.base_url = Some(base_url.clone());
-    }
-
     let model_id = match body.get("model_id").and_then(|v| v.as_str()) {
         Some(s) if !s.trim().is_empty() => {
             cfg.model_id = Some(s.trim().to_string());
@@ -6406,13 +6354,7 @@ fn apply_config(shared: &Shared, body: &Value, owner_ui: bool) -> Result<Value, 
             .model_id
             .clone()
             .or(if explicit_openai { None } else { active_model })
-            .unwrap_or_else(|| {
-                if crate::model::is_agy_url(&base_url) {
-                    AGY_DEFAULT_MODEL.to_string()
-                } else {
-                    DEFAULT_MODEL_ID.to_string()
-                }
-            }),
+            .unwrap_or_else(|| DEFAULT_MODEL_ID.to_string()),
     };
 
     let clear_key = body
@@ -6644,8 +6586,17 @@ fn apply_config(shared: &Shared, body: &Value, owner_ui: bool) -> Result<Value, 
     };
 
     let mut new_model = ModelClient::new(base_url, model_id, cfg.api_key.clone());
+    // An OpenCode address saved without a key uses the saved OpenCode login.
+    if cfg.api_key.is_none() {
+        let bridged = [crate::zengo::GO_PROVIDER_ID, crate::zengo::ZEN_PROVIDER_ID]
+            .into_iter()
+            .find(|p| crate::zengo::base_url_for_provider(p) == Some(new_model.base_url()));
+        if let Some(c) = bridged.and_then(|p| crate::zengo::client_from_store(p, crate::zengo::Effort::High)) {
+            new_model = c;
+        }
+    }
     if let Some(dir) = &shared.data_dir {
-        new_model = new_model.with_agy_dir(dir.join("agy-sandbox"));
+        new_model = new_model.with_oc_dir(dir.join("opencode-cli"));
     }
 
     if let Some(dir) = &shared.data_dir {
@@ -12970,7 +12921,7 @@ pub fn render_page_full(
     let chip_class = if studio_connected { "on" } else { "off" };
     let mut banners = String::new();
     if !model_configured {
-        banners.push_str("<div class=\"banner\" id=\"no-key-banner\"><span><strong>Chat is off: no AI is set up yet.</strong> Open Settings and pick an AI to start building.</span></div>");
+        banners.push_str("<div class=\"banner\" id=\"no-key-banner\"><span><strong>Chat is off: no AI is set up yet.</strong> Open Settings and add an OpenCode Go key, or any OpenAI-style AI key, to start building.</span></div>");
     }
     if !studio_connected {
         banners.push_str("<div class=\"banner\" id=\"no-studio-banner\"><span><strong>Studio not connected.</strong> OpenRO cannot build until Roblox Studio or the built-in Studio is running. Open Settings to connect one.</span></div>");
@@ -13353,7 +13304,7 @@ fn live_chat_sink(hub: Arc<crate::sse::BuildEventHub>, chat_id: String) -> impl 
     }
 }
 
-/// v1.41.0 Antigravity-style swarm: the public board is backed by real
+/// v1.41.0 swarm: the public board is backed by real
 /// Teamwork agents, not a static simulation. These statics are module-level so
 /// the server-side monitor can tick runs without a browser tab being open.
 type SwarmRegistry = Mutex<std::collections::HashMap<String, crate::swarm_default::SwarmState>>;
@@ -13367,7 +13318,7 @@ fn swarm_runs() -> &'static SwarmRegistry {
 
 /// Bind the typed plan to a real Teamwork run. Briefs are posted publicly with
 /// @mentions, which wakes the corresponding worker threads. Local desktop
-/// direction keeps worktree isolation for authors even though Antigravity's
+/// direction keeps worktree isolation for authors even though the swarm
 /// native default is a shared working copy.
 fn ensure_game_spec_and_contract(
     project_dir: &std::path::Path,
@@ -13796,7 +13747,7 @@ fn mirror_teamwork_posts(shared: &Arc<Shared>, state: &mut crate::swarm_default:
         return;
     }
     let detail: Value = serde_json::from_slice(&reply.body).unwrap_or(json!({}));
-    // Antigravity-grade live activity: mirror real per-agent tool/task/reasoning state onto the board.
+    // Live activity: mirror real per-agent tool/task/reasoning state onto the board.
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
@@ -13840,7 +13791,7 @@ fn forward_to_teamwork(shared: &Arc<Shared>, state: &crate::swarm_default::Swarm
     );
 }
 
-/// Antigravity's monitor is a cron-style daemon, not a browser timer. One
+/// The monitor is a cron-style daemon, not a browser timer. One
 /// bounded thread ticks all live swarms every 3 s; the UI only reads the board.
 fn start_swarm_monitor(shared: &Arc<Shared>) {
     if SWARM_MONITOR_STARTED.swap(true, Ordering::SeqCst) {

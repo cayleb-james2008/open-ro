@@ -1,6 +1,6 @@
 //! v0.11 P1 Agent Quality + Gaps (#4, #5, #12, #15, #17, #18, #19, #21, #23,
 //! #30, #31, #32) verification. Zero live network or live model calls: uses
-//! fake `agy` scripts via `OPENRO_AGY_BIN` and loopback mock HTTP servers.
+//! fake `opencode` CLI scripts (`with_oc_bin`) and loopback mock HTTP servers.
 
 use openro_rs::agent::runs::{AgentRun, EnqueueRun, PlanPhase, RunStatus, RunStore};
 use openro_rs::agent::{
@@ -15,7 +15,7 @@ use openro_rs::market_taste::{
     research_roblox_game_to_project_with_base, validate_public_url, web_fetch_with_options,
     web_search_with_endpoint,
 };
-use openro_rs::model::{flatten_messages, parse_agy_stream, AgyOutcome, ModelClient};
+use openro_rs::model::{flatten_messages, ModelClient};
 use openro_rs::place::LocalPlace;
 use openro_rs::server::{serve, Shared};
 use serde_json::{json, Value};
@@ -38,7 +38,7 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-fn fake_agy_script(dir: &Path, name: &str, body: &str) -> PathBuf {
+fn fake_cli_script(dir: &Path, name: &str, body: &str) -> PathBuf {
     let path = dir.join(name);
     std::fs::write(&path, format!("#!/bin/bash\n{body}\n")).unwrap();
     #[cfg(unix)]
@@ -49,8 +49,8 @@ fn fake_agy_script(dir: &Path, name: &str, body: &str) -> PathBuf {
     path
 }
 
-/// Build a fake agy binary that replays scripted JSON responses in order (1 per call).
-fn scripted_agy(dir: &Path, name: &str, replies: &[&str]) -> PathBuf {
+/// Build a fake opencode binary that replays scripted JSON responses in order (1 per call).
+fn scripted_cli(dir: &Path, name: &str, replies: &[&str]) -> PathBuf {
     let script_dir = dir.join(format!("{name}_replies"));
     std::fs::create_dir_all(&script_dir).unwrap();
     for (i, r) in replies.iter().enumerate() {
@@ -66,29 +66,28 @@ i=$(cat "{sd}/idx")
 echo $((i + 1)) > "{sd}/idx"
 f="{sd}/${{i}}.txt"
 if [ ! -f "$f" ]; then
-  echo '{{"event":"result","result":{{"status":"SUCCESS","response":"{{\"done\":true,\"summary\":\"fallback done\"}}"}}}}'
+  echo '{{"type":"text","part":{{"text":"{{\"done\":true,\"summary\":\"fallback done\"}}"}}}}'
   exit 0
 fi
 cat "$f"
 "#
     );
-    fake_agy_script(dir, name, &body)
+    fake_cli_script(dir, name, &body)
+}
+
+/// A client whose turns run through the fake `opencode` script.
+fn cli_model(bin: PathBuf, dir: &Path) -> ModelClient {
+    ModelClient::opencode_cli("opencode-go/hy4-flash-free".to_string(), "high")
+        .with_oc_bin(bin)
+        .with_oc_dir(dir.join("sb"))
 }
 
 fn ok_event(response_json: &str) -> String {
-    json!({
-        "event": "result",
-        "result": { "status": "SUCCESS", "response": response_json }
-    })
-    .to_string()
+    json!({ "type": "text", "part": { "text": response_json } }).to_string()
 }
 
 fn quota_event(reset: &str) -> String {
-    json!({
-        "event": "result",
-        "result": { "status": "ERROR", "error": format!("429 Individual quota reached. Quota resets in {reset}.") }
-    })
-    .to_string()
+    json!({ "type": "error", "error": format!("429 Individual quota reached. Quota resets in {reset}.") }).to_string()
 }
 
 fn http(port: u16, method: &str, path: &str, body: Option<&str>) -> (u16, Value) {
@@ -119,27 +118,14 @@ fn gap23_portability_slash_commands_and_partial_delta_error() {
     let personal_home = concat!("/home/", "cayleb/");
     assert!(!src.contains(personal_home), "src/model.rs must not hardcode personal home path");
 
-    // 2. Partial step_update deltas followed by result status ERROR must still return Error
-    let lines: Vec<String> = vec![
-        r#"{"event":"step_update","step_update":{"text_delta":"{\"tool\":\"write"}}"#.into(),
-        r#"{"event":"result","result":{"status":"ERROR","error":"429 Individual quota reached. Quota resets in 45m."}}"#.into(),
-    ];
-    match parse_agy_stream(&lines) {
-        AgyOutcome::Error(e) => {
-            assert!(e.contains("out of quota") && e.contains("resets in 45m"), "{e}");
-        }
-        other => panic!("expected Error after partial deltas + ERROR result, got {other:?}"),
-    }
-
-    // 3. --disable-slash-commands passed to agy -p
+    // 2. The OpenCode CLI runs the text-only agent and gets the prompt as its last argument.
     let dir = scratch("gap23");
-    let bin = scripted_agy(&dir, "agy", &[&ok_event(r#"{"done":true,"summary":"ok"}"#)]);
-    let m = ModelClient::antigravity(None)
-        .with_agy_bin(bin)
-        .with_agy_dir(dir.join("sb"));
+    let bin = scripted_cli(&dir, "opencode", &[&ok_event(r#"{"done":true,"summary":"ok"}"#)]);
+    let m = cli_model(bin, &dir);
     let _ = m.chat(&[json!({"role":"user","content":"/plan something"})]).unwrap();
-    let argv = std::fs::read_to_string(dir.join("agy_replies/last_argv.txt")).unwrap();
-    assert!(argv.contains("--disable-slash-commands"), "missing --disable-slash-commands: {argv}");
+    let argv = std::fs::read_to_string(dir.join("opencode_replies/last_argv.txt")).unwrap();
+    assert!(argv.contains("--agent\nopenro-swarm") && argv.contains("--format\njson"), "{argv}");
+    assert!(argv.contains("[Host JSON tool protocol]") && argv.contains("/plan something"), "{argv}");
 }
 
 #[test]
@@ -314,10 +300,8 @@ fn gap30_batched_steps_lean_prompt_compaction_and_auto_repair() {
         })
         .to_string(),
     );
-    let bin = scripted_agy(&dir, "agy_repair", &[&turn1, &turn2]);
-    let model = ModelClient::antigravity(None)
-        .with_agy_bin(bin)
-        .with_agy_dir(dir.join("sb"));
+    let bin = scripted_cli(&dir, "cli_repair", &[&turn1, &turn2]);
+    let model = cli_model(bin, &dir);
     let mut agent = Agent::with_local_place(model, LocalPlace::in_memory("P".into()));
     agent.set_project(Some(proj.clone()), Some("p".into()));
 
@@ -364,7 +348,7 @@ fn gap5_plan_execute_checkpoints_quota_pause_restart_and_resume() {
     let proj = dir.join("proj");
     std::fs::create_dir_all(&proj).unwrap();
 
-    // Scripted agy:
+    // Scripted CLI:
     // call 0: plan_execute planner -> 2 phases
     // call 1: phase 1 -> writes p1.txt + done
     // call 2: phase 2 -> QUOTA ERROR (pauses run at phase 2!)
@@ -393,12 +377,10 @@ fn gap5_plan_execute_checkpoints_quota_pause_restart_and_resume() {
         })
         .to_string(),
     );
-    let bin = scripted_agy(&dir, "agy_runs", &[&r0, &r1, &r2, &r3]);
+    let bin = scripted_cli(&dir, "cli_runs", &[&r0, &r1, &r2, &r3]);
 
     // First server instance: enqueue run -> completes phase 1 -> pauses on quota at phase 2
-    let model = ModelClient::antigravity(None)
-        .with_agy_bin(bin.clone())
-        .with_agy_dir(dir.join("sb"));
+    let model = cli_model(bin.clone(), &dir);
     let agent = Agent::with_local_place(model, LocalPlace::open(data.clone(), "G".into()));
     let shared = Shared::with_data_dir(Some(agent), "G".into(), data.clone());
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -442,9 +424,7 @@ fn gap5_plan_execute_checkpoints_quota_pause_restart_and_resume() {
     assert!(!proj.join("docs/p2.md").is_file());
 
     // Simulate server restart: open fresh RunStore + server from same data_dir
-    let model2 = ModelClient::antigravity(None)
-        .with_agy_bin(bin)
-        .with_agy_dir(dir.join("sb"));
+    let model2 = cli_model(bin, &dir);
     let agent2 = Agent::with_local_place(model2, LocalPlace::open(data.clone(), "G".into()));
     let shared2 = Shared::with_data_dir(Some(agent2), "G".into(), data.clone());
     let listener2 = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -693,7 +673,7 @@ fn gap42_broken_steps_batch_returns_error_instead_of_silently_running_step_1() {
 }
 
 #[test]
-fn gap60_project_grep_aliases_and_agy_multi_turn_read_retention() {
+fn gap60_project_grep_aliases_and_cli_multi_turn_read_retention() {
     let dir = scratch("gap60");
     let proj = dir.join("proj");
     std::fs::create_dir_all(proj.join("src/server")).unwrap();
@@ -722,11 +702,11 @@ fn gap60_project_grep_aliases_and_agy_multi_turn_read_retention() {
     )
     .unwrap();
 
-    // Fake agy script that logs each turn's `-p` prompt so we can assert Turn 1's read
+    // Fake opencode script that logs each turn's prompt so we can assert Turn 1's read
     // is STILL verbatim inside Turn 4's prompt!
     let log_dir = dir.join("prompts");
     std::fs::create_dir_all(&log_dir).unwrap();
-    let script_path = dir.join("agy_g60");
+    let script_path = dir.join("cli_g60");
     let t1 = ok_event(r#"{"tool":"project_read_file","args":{"path":"src/server/Worlds.luau"}}"#);
     let t2 = ok_event(r#"{"tool":"project_read_file","args":{"path":"src/server/BattleSim.luau"}}"#);
     let t3 = ok_event(r#"{"tool":"project_read_file","args":{"path":"src/client/Hud.client.luau"}}"#);
@@ -741,8 +721,8 @@ N=0
 if [ -f "$COUNT_FILE" ]; then N=$(cat "$COUNT_FILE"); fi
 N=$((N + 1))
 echo "$N" > "$COUNT_FILE"
-# Capture the `-p` prompt argument ($2)
-printf '%s' "$2" > "{log}/turn_${{N}}.txt"
+# Capture the prompt argument (last argument)
+printf '%s' "${{@: -1}}" > "{log}/turn_${{N}}.txt"
 case "$N" in
   1) printf '%s\n' '{t1}' ;;
   2) printf '%s\n' '{t2}' ;;
@@ -764,9 +744,7 @@ esac
         std::fs::set_permissions(&script_path, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
 
-    let model = ModelClient::antigravity(None)
-        .with_agy_bin(script_path)
-        .with_agy_dir(dir.join("sb"));
+    let model = cli_model(script_path, &dir);
     let mut agent = Agent::with_local_place(model, LocalPlace::in_memory("G60".into()));
     agent.set_project(Some(proj.clone()), Some("g60".into()));
 
@@ -781,7 +759,7 @@ esac
         )
         .expect("agent turn should succeed");
 
-    // 1. Verify Turn 4's actual `agy -p` prompt retained Turn 1, Turn 2, and Turn 3 reads verbatim!
+    // 1. Verify Turn 4's actual CLI prompt retained Turn 1, Turn 2, and Turn 3 reads verbatim!
     let p4 = std::fs::read_to_string(log_dir.join("turn_4.txt")).expect("turn 4 prompt logged");
     assert!(p4.contains("WORLD_ONE_ALIVE"), "Turn 1 Worlds.luau middle was dropped by turn 4!");
     assert!(p4.contains("CRIT_MULTIPLIER"), "Turn 2 BattleSim.luau middle was dropped by turn 4!");
@@ -836,8 +814,8 @@ fn gap63b_agent_study_ledger_tools_and_workflow_prompt() {
     )
     .unwrap();
 
-    // Fake agy script reads Turn 1 tool results from `-p` to extract real `ev_*` and `unk_*` IDs!
-    let script_path = dir.join("agy_g63b.py");
+    // Fake opencode script reads Turn 1 tool results from the prompt to extract real `ev_*` and `unk_*` IDs!
+    let script_path = dir.join("cli_g63b.py");
     std::fs::write(
         &script_path,
         format!(
@@ -846,13 +824,13 @@ import json, pathlib, re, sys
 
 _ = sys.stdin.read() if not sys.stdin.isatty() else ""
 args = sys.argv[1:]
-prompt = args[args.index("-p") + 1] if "-p" in args else ""
+prompt = args[-1] if args else ""
 count_file = pathlib.Path({count:?})
 n = int(count_file.read_text().strip()) + 1 if count_file.exists() else 1
 count_file.write_text(str(n))
 
 def emit(obj):
-    print(json.dumps({{"event": "result", "result": {{"status": "SUCCESS", "response": json.dumps(obj)}}}}))
+    print(json.dumps({{"type": "text", "part": {{"text": json.dumps(obj)}}}}))
 
 if n == 1:
     emit({{
@@ -900,9 +878,7 @@ else:
         std::fs::set_permissions(&script_path, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
 
-    let model = ModelClient::antigravity(None)
-        .with_agy_bin(script_path)
-        .with_agy_dir(dir.join("sb"));
+    let model = cli_model(script_path, &dir);
     let mut agent = Agent::with_local_place(model, LocalPlace::in_memory("G63B".into()));
     agent.set_project(Some(proj.clone()), Some("g63b".into()));
 
@@ -1228,12 +1204,10 @@ if args.action == "configure":
         ("OPENRO_MODEL_BASE_URL", std::env::var("OPENRO_MODEL_BASE_URL").ok()),
         ("OPENRO_MODEL_API_KEY", std::env::var("OPENRO_MODEL_API_KEY").ok()),
         ("OPENRO_MCP_COMMAND", std::env::var("OPENRO_MCP_COMMAND").ok()),
-        ("OPENRO_NO_AGY", std::env::var("OPENRO_NO_AGY").ok()),
     ]);
     std::env::remove_var("OPENRO_MODEL_BASE_URL");
     std::env::remove_var("OPENRO_MODEL_API_KEY");
     std::env::remove_var("OPENRO_MCP_COMMAND");
-    std::env::remove_var("OPENRO_NO_AGY");
     std::env::set_var("OPENRO_CREATOR_HUB_CMD", &mock_cdp);
     std::env::set_var("OPENRO_SECRETS_DIR", &secrets_dir);
     std::env::set_var("OPENRO_OPENCLOUD_BASE", format!("http://127.0.0.1:{oc_port}"));

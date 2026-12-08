@@ -15,26 +15,16 @@ use std::process::Stdio;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::mpsc;
-use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-/// Base URL that selects the Antigravity CLI provider (`agy -p ...`) instead
-/// of an OpenAI-compatible HTTP endpoint.
-pub const AGY_BASE_URL: &str = "agy://antigravity";
-pub const AGY_DEFAULT_MODEL: &str = "gemini-4-hydrogen-high";
-const AGY_MISE_REL: &str = ".local/share/mise/installs/antigravity-cli/latest";
 /// Linux caps one argv string at 128 KiB; stay safely under it.
-const AGY_MAX_PROMPT_BYTES: usize = 110_000;
+const CLI_MAX_PROMPT_BYTES: usize = 110_000;
 /// Byte budget reserved for retaining recent `user` messages (e.g. multi-turn
 /// `project_read_file` `tool_result` outputs) intact before compacting older turns (#60).
-const AGY_USER_RETAIN_BUDGET_BYTES: usize = 75_000;
+const CLI_USER_RETAIN_BUDGET_BYTES: usize = 75_000;
 /// Maximum number of recent `user` turns retained uncompacted inside the byte budget.
-const AGY_USER_RETAIN_MAX_TURNS: usize = 8;
-/// agy must act as a pure text model: every tool class is denied, so a model
-/// that tries to write a file, run a command or open a URL is refused by agy
-/// itself, whatever the prompt says.
-const AGY_DENY_SETTINGS: &str = r#"{"permissions":{"deny":["write_file(*)","read_file(*)","command(*)","mcp(*)","read_url(*)","execute_url(*)","download_url(*)"]}}"#;
-const AGY_TEXT_ONLY: &str = "[Host JSON tool protocol]\nNative shell/IDE tools are disabled in this sandbox; instead, you DO have OpenRO host tools (project_read_file, project_write_file, project_edit_file, project_check, asset_forge, Studio, etc.) executed for you via JSON replies as specified in your System Instructions ({\"tool\":\"...\",\"args\":{...}} or {\"steps\":[...]}). Never refuse claiming a text-only session or lack of tools; reply ONLY with the JSON protocol asked for.\n\n";
+const CLI_USER_RETAIN_MAX_TURNS: usize = 8;
+const CLI_TEXT_ONLY: &str = "[Host JSON tool protocol]\nNative shell/IDE tools are disabled in this sandbox; instead, you DO have OpenRO host tools (project_read_file, project_write_file, project_edit_file, project_check, asset_forge, Studio, etc.) executed for you via JSON replies as specified in your System Instructions ({\"tool\":\"...\",\"args\":{...}} or {\"steps\":[...]}). Never refuse claiming a text-only session or lack of tools; reply ONLY with the JSON protocol asked for.\n\n";
 
 /// v1.53.0: the OpenCode CLI bridge runs one sandboxed agent with native CLI/IDE tool
 /// permissions denied so every tool execution goes through OpenRO's host JSON protocol.
@@ -185,10 +175,6 @@ fn probe_local_gateways_now() -> Vec<DetectedGateway> {
     found
 }
 
-pub fn is_agy_url(url: &str) -> bool {
-    url.trim().starts_with("agy://")
-}
-
 /// Path of the locally installed OpenCode CLI. The CLI owns the saved Zen/Go
 /// credential; OpenRO never reads or prints its value on this path.
 pub fn opencode_cli_bin() -> Option<PathBuf> {
@@ -204,220 +190,6 @@ pub fn opencode_cli_bin() -> Option<PathBuf> {
     .flatten()
     .collect();
     candidates.into_iter().find(|p| p.is_file())
-}
-
-/// Path of the agy binary: `OPENRO_AGY_BIN`, then `$HOME/.local/share/mise/.../agy`,
-/// then `agy` (`agy.exe`/`agy.cmd` on Windows) on `PATH`.
-pub fn agy_bin() -> PathBuf {
-    if let Some(p) = std::env::var("OPENRO_AGY_BIN").ok().filter(|s| !s.trim().is_empty()) {
-        return PathBuf::from(p.trim());
-    }
-    let names: &[&str] = if cfg!(windows) {
-        &["agy.exe", "agy.cmd", "agy"]
-    } else {
-        &["agy"]
-    };
-    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
-        let mise_dir = PathBuf::from(home).join(AGY_MISE_REL);
-        for name in names {
-            let candidate = mise_dir.join(name);
-            if candidate.is_file() {
-                return candidate;
-            }
-        }
-    }
-    if let Some(paths) = std::env::var_os("PATH") {
-        for dir in std::env::split_paths(&paths) {
-            for name in names {
-                let candidate = dir.join(name);
-                if candidate.is_file() {
-                    return candidate;
-                }
-            }
-        }
-    }
-    PathBuf::from(names[0])
-}
-
-/// True when the agy binary can be started (cheap check, no model call).
-pub fn agy_available() -> bool {
-    let bin = agy_bin();
-    if bin.components().count() > 1 {
-        bin.is_file()
-    } else {
-        std::env::var_os("PATH")
-            .map(|paths| std::env::split_paths(&paths).any(|d| d.join(&bin).is_file()))
-            .unwrap_or(false)
-    }
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct AgyModel {
-    pub id: String,
-    pub label: String,
-}
-
-/// Parse `agy models` output (`id<TAB>label` lines after a header line).
-pub fn parse_agy_models(text: &str) -> Vec<AgyModel> {
-    text.lines()
-        .filter_map(|l| {
-            let (id, label) = l.split_once('\t')?;
-            let id = id.trim();
-            if id.is_empty() || id.contains(' ') {
-                return None;
-            }
-            Some(AgyModel { id: id.to_string(), label: label.trim().to_string() })
-        })
-        .collect()
-}
-
-pub fn agy_models_fallback() -> Vec<AgyModel> {
-    fallback_agy_models()
-}
-
-fn fallback_agy_models() -> Vec<AgyModel> {
-    [
-        ("gemini-4-hydrogen-high", "Gemini 4 Hydrogen (High)"),
-        ("gemini-4-hydrogen-xhigh", "Gemini 4 Hydrogen (XHigh)"),
-        ("gemini-4-hydrogen-medium", "Gemini 4 Hydrogen (Medium)"),
-        ("gemini-4-hydrogen-low", "Gemini 4 Hydrogen (Low)"),
-        ("gemini-4-neon-xhigh", "Gemini 4 Neon (XHigh)"),
-        ("gemini-4-neon-high", "Gemini 4 Neon (High)"),
-        ("gemini-4-neon-medium", "Gemini 4 Neon (Medium)"),
-        ("gemini-4-neon-low", "Gemini 4 Neon (Low)"),
-    ]
-    .iter()
-    .map(|(i, l)| AgyModel { id: i.to_string(), label: l.to_string() })
-    .collect()
-}
-
-type ModelCache = Mutex<Option<(Instant, PathBuf, Vec<AgyModel>)>>;
-
-/// Models agy offers, cached for ten minutes. Falls back to the Hydrogen set
-/// when agy cannot list (offline, not logged in). `refresh` bypasses the cache.
-pub fn agy_models(refresh: bool) -> Vec<AgyModel> {
-    let cache = agy_cache();
-    let bin = agy_bin();
-    if !refresh {
-        if let Some((at, b, list)) = cache.lock().unwrap().as_ref() {
-            if b == &bin && at.elapsed() < Duration::from_secs(600) {
-                return list.clone();
-            }
-        }
-    }
-    if refresh {
-        let mut slot = agy_issue_slot().lock().unwrap();
-        if slot.as_ref().is_some_and(|i| i.kind == "auth") {
-            *slot = None;
-        }
-    }
-    let listed = run_agy_models(&bin);
-    let list = if listed.is_empty() { fallback_agy_models() } else { listed };
-    *cache.lock().unwrap() = Some((Instant::now(), bin, list.clone()));
-    list
-}
-
-/// Cached model list without ever running agy (None until a refresh happened).
-pub fn agy_models_cached() -> Option<Vec<AgyModel>> {
-    // Same cache as `agy_models`; a zero-cost peek for status snapshots.
-    agy_cache().lock().unwrap().as_ref().map(|(_, _, l)| l.clone())
-}
-
-fn agy_cache() -> &'static ModelCache {
-    static CACHE: OnceLock<ModelCache> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(None))
-}
-
-/// Last agy failure (quota, sign-in, outage); cleared by the next good answer.
-#[derive(Clone, Debug, PartialEq)]
-pub struct AgyIssue {
-    pub kind: &'static str,
-    pub message: String,
-    pub resets_in: Option<String>,
-    pub at_unix: u64,
-}
-
-fn agy_issue_slot() -> &'static Mutex<Option<AgyIssue>> {
-    static ISSUE: OnceLock<Mutex<Option<AgyIssue>>> = OnceLock::new();
-    ISSUE.get_or_init(|| Mutex::new(None))
-}
-
-pub fn agy_last_issue() -> Option<AgyIssue> {
-    agy_issue_slot().lock().unwrap().clone()
-}
-
-fn record_agy_issue(raw: &str, message: &str) {
-    let lower = raw.to_ascii_lowercase();
-    let kind = if lower.contains("quota") {
-        "quota"
-    } else if lower.contains("not signed in") || lower.contains("unauthenticated") || lower.contains("log in") || lower.contains("logged in") || lower.contains("sign in") {
-        "auth"
-    } else {
-        "error"
-    };
-    let resets_in = reset_phrase(raw).map(|r| r.trim_start_matches("resets in").trim().to_string());
-    let at_unix = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    *agy_issue_slot().lock().unwrap() = Some(AgyIssue {
-        kind,
-        message: message.to_string(),
-        resets_in,
-        at_unix,
-    });
-}
-
-/// How long a failed sign-in stops every further agy start. agy opens the
-/// browser to sign in each time it runs unauthenticated, so retrying makes
-/// sign-in pages pile up; the person signs in once in a terminal instead.
-const AGY_AUTH_PAUSE_SECS: u64 = 30 * 60;
-
-/// The plain stop message while agy is waiting for the person to sign in.
-fn agy_auth_block() -> Option<String> {
-    let issue = agy_last_issue().filter(|i| i.kind == "auth")?;
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    (now.saturating_sub(issue.at_unix) < AGY_AUTH_PAUSE_SECS).then(|| issue.message)
-}
-
-/// Keep agy from opening a browser window of its own.
-fn agy_no_browser(cmd: &mut std::process::Command) {
-    cmd.env("BROWSER", "true").env_remove("DISPLAY").env_remove("WAYLAND_DISPLAY");
-}
-
-fn run_agy_models(bin: &PathBuf) -> Vec<AgyModel> {
-    if agy_auth_block().is_some() {
-        return Vec::new();
-    }
-    let mut cmd = crate::spawn::host(bin);
-    agy_no_browser(&mut cmd);
-    let Ok(mut child) = cmd
-        .arg("models")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-    else {
-        return Vec::new();
-    };
-    let mut out = child.stdout.take().unwrap();
-    let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || {
-        let mut buf = String::new();
-        let _ = out.read_to_string(&mut buf);
-        let _ = tx.send(buf);
-    });
-    match rx.recv_timeout(Duration::from_secs(20)) {
-        Ok(text) => {
-            let _ = child.wait();
-            parse_agy_models(&text)
-        }
-        Err(_) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            Vec::new()
-        }
-    }
 }
 
 /// Compact an older turn's large script/file body so multi-file builds stay
@@ -472,13 +244,13 @@ fn compact_older_message(role: &str, content: &str) -> String {
 {tail}", content.len())
 }
 
-/// Flatten an OpenAI-style conversation into one agy prompt.
+/// Flatten an OpenAI-style conversation into one CLI prompt.
 ///
 /// Older `assistant` writes (>2 turns old) are compacted so large script bodies
 /// don't consume argv space, while recent `user` messages (`tool_result` reads)
-/// use a byte-budgeted retention window (`AGY_USER_RETAIN_BUDGET_BYTES` across
-/// up to `AGY_USER_RETAIN_MAX_TURNS` turns, bounded strictly within
-/// `AGY_MAX_PROMPT_BYTES`) so multi-turn reads are never prematurely dropped (#60).
+/// use a byte-budgeted retention window (`CLI_USER_RETAIN_BUDGET_BYTES` across
+/// up to `CLI_USER_RETAIN_MAX_TURNS` turns, bounded strictly within
+/// `CLI_MAX_PROMPT_BYTES`) so multi-turn reads are never prematurely dropped (#60).
 pub fn flatten_messages(messages: &[Value]) -> String {
     let text_of = |m: &Value| match m.get("content") {
         Some(Value::String(s)) => s.clone(),
@@ -488,11 +260,11 @@ pub fn flatten_messages(messages: &[Value]) -> String {
     let keep_assistant_from = messages.len().saturating_sub(4);
 
     // Precompute non-user rendered text and compacted user baselines so we can
-    // budget how many recent `user` turns stay uncompacted within AGY_MAX_PROMPT_BYTES.
+    // budget how many recent `user` turns stay uncompacted within CLI_MAX_PROMPT_BYTES.
     let mut roles: Vec<&str> = Vec::with_capacity(messages.len());
     let mut raws: Vec<String> = Vec::with_capacity(messages.len());
     let mut compacted_or_non_user: Vec<String> = Vec::with_capacity(messages.len());
-    let mut baseline_bytes = AGY_TEXT_ONLY.len() + "Assistant:".len();
+    let mut baseline_bytes = CLI_TEXT_ONLY.len() + "Assistant:".len();
 
     for (idx, m) in messages.iter().enumerate() {
         let role = m.get("role").and_then(|r| r.as_str()).unwrap_or("user");
@@ -525,7 +297,7 @@ pub fn flatten_messages(messages: &[Value]) -> String {
 
     // Decide which `user` messages stay intact walking backward from the newest turn.
     let mut keep_user_raw = vec![false; messages.len()];
-    let prompt_headroom = AGY_MAX_PROMPT_BYTES.saturating_sub(baseline_bytes);
+    let prompt_headroom = CLI_MAX_PROMPT_BYTES.saturating_sub(baseline_bytes);
     let mut kept_user_turns = 0usize;
     let mut kept_user_bytes = 0usize;
     let mut extra_used = 0usize;
@@ -545,10 +317,10 @@ pub fn flatten_messages(messages: &[Value]) -> String {
             extra_used = extra_used.saturating_add(extra);
             continue;
         }
-        if kept_user_turns >= AGY_USER_RETAIN_MAX_TURNS {
+        if kept_user_turns >= CLI_USER_RETAIN_MAX_TURNS {
             break;
         }
-        if kept_user_bytes.saturating_add(raw_len) > AGY_USER_RETAIN_BUDGET_BYTES {
+        if kept_user_bytes.saturating_add(raw_len) > CLI_USER_RETAIN_BUDGET_BYTES {
             break;
         }
         if extra_used.saturating_add(extra) > prompt_headroom {
@@ -560,7 +332,7 @@ pub fn flatten_messages(messages: &[Value]) -> String {
         extra_used = extra_used.saturating_add(extra);
     }
 
-    let mut out = String::from(AGY_TEXT_ONLY);
+    let mut out = String::from(CLI_TEXT_ONLY);
     for idx in 0..messages.len() {
         let role = roles[idx];
         let content = if role == "user" && keep_user_raw[idx] {
@@ -582,11 +354,11 @@ pub fn flatten_messages(messages: &[Value]) -> String {
 /// Keep the prompt under the argv limit by cutting the middle (the oldest
 /// turns), keeping the opening instructions and the latest turns.
 fn fit_prompt(prompt: String) -> String {
-    if prompt.len() <= AGY_MAX_PROMPT_BYTES {
+    if prompt.len() <= CLI_MAX_PROMPT_BYTES {
         return prompt;
     }
-    let head_len = AGY_MAX_PROMPT_BYTES * 35 / 100;
-    let tail_len = AGY_MAX_PROMPT_BYTES - head_len - 200;
+    let head_len = CLI_MAX_PROMPT_BYTES * 35 / 100;
+    let tail_len = CLI_MAX_PROMPT_BYTES - head_len - 200;
     let mut h = head_len;
     while !prompt.is_char_boundary(h) {
         h -= 1;
@@ -601,91 +373,6 @@ fn fit_prompt(prompt: String) -> String {
         t - h,
         &prompt[t..]
     )
-}
-
-/// Outcome of reading agy's `stream-json` output.
-#[derive(Debug, PartialEq)]
-pub enum AgyOutcome {
-    Text(String),
-    Error(String),
-}
-
-/// Turn agy `stream-json` lines into the answer text or a clear error.
-/// A `result` event with status ERROR (quota, auth, outage) is never an empty
-/// answer.
-pub fn parse_agy_stream(lines: &[String]) -> AgyOutcome {
-    let mut deltas = String::new();
-    let mut response: Option<String> = None;
-    let mut error: Option<String> = None;
-    for line in lines {
-        let Ok(evt) = serde_json::from_str::<Value>(line.trim()) else { continue };
-        match evt.get("event").and_then(|e| e.as_str()) {
-            Some("step_update") => {
-                if let Some(d) = evt.pointer("/step_update/text_delta").and_then(|d| d.as_str()) {
-                    deltas.push_str(d);
-                }
-            }
-            Some("result") => {
-                let r = &evt["result"];
-                let status = r.get("status").and_then(|s| s.as_str()).unwrap_or("");
-                if let Some(e) = r.get("error").and_then(|e| e.as_str()).filter(|e| !e.trim().is_empty()) {
-                    error = Some(e.trim().to_string());
-                } else if status.eq_ignore_ascii_case("ERROR") {
-                    error = Some("the model returned no response".to_string());
-                }
-                if let Some(t) = r.get("response").and_then(|t| t.as_str()).filter(|t| !t.trim().is_empty()) {
-                    response = Some(t.to_string());
-                }
-            }
-            _ => {}
-        }
-    }
-    if let Some(e) = error {
-        let message = explain_agy_error(&e);
-        record_agy_issue(&e, &message);
-        return AgyOutcome::Error(message);
-    }
-    let text = response.unwrap_or(deltas);
-    if text.trim().is_empty() {
-        AgyOutcome::Error(
-            "The model sent back an empty answer, so nothing was built. Send it again. (Details: Antigravity returned no text)".to_string(),
-        )
-    } else {
-        AgyOutcome::Text(text)
-    }
-}
-
-/// `resets in 2h13m` out of "Individual quota reached ... resets in 2h13m."
-fn reset_phrase(raw: &str) -> Option<String> {
-    let i = raw.to_ascii_lowercase().find("resets in")?;
-    let rest = &raw[i..];
-    let end = rest.find(". ").unwrap_or(rest.len());
-    Some(rest[..end].trim().trim_end_matches('.').to_string())
-}
-
-fn explain_agy_error(raw: &str) -> String {
-    let lower = raw.to_ascii_lowercase();
-    if lower.contains("quota") {
-        // "Individual quota reached ... resets in 2h13m"
-        return match reset_phrase(raw) {
-            Some(r) => format!(
-                "The Gemini model is out of quota for now, so nothing was built. Its quota {r}. Wait until then, or pick another model in Settings. (Details: {raw})"
-            ),
-            None => format!(
-                "The Gemini model is out of quota for now, so nothing was built. Wait a while, or pick another model in Settings. (Details: {raw})"
-            ),
-        };
-    }
-    if lower.contains("unauthenticated") || lower.contains("authentication failed") || lower.contains("not logged in") || lower.contains("log in") || lower.contains("sign in") {
-        // agy ignores a saved sign-in for an hour after one slow keyring read (a busy
-        // computer is enough). Clearing its marker makes the next try use it again.
-        let marker = std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".gemini/antigravity-cli/cache/antigravity-keyring-unavailable"));
-        if marker.is_some_and(|m| std::fs::remove_file(m).is_ok()) {
-            return format!("Your computer's password store was slow, so Antigravity looked signed out. Send it again. (Details: {raw})");
-        }
-        return format!("Antigravity is not signed in, so nothing was built. Run `agy` once in a terminal and sign in. (Details: {raw})");
-    }
-    format!("The model did not answer, so nothing was built. Wait a minute and send it again. (Details: {raw})")
 }
 
 /// What a beginner should do next, by kind of HTTP failure.
@@ -708,9 +395,6 @@ pub struct ModelClient {
     reasoning_effort: Option<String>,
     session_id: String,
     agent: ureq::Agent,
-    agy_bin: Option<PathBuf>,
-    agy_dir: PathBuf,
-    agy_timeout: Duration,
     /// Local `opencode` CLI used when a hosted provider refuses our request.
     oc_bin: Option<PathBuf>,
     oc_model: Option<String>,
@@ -750,45 +434,22 @@ impl ModelClient {
             reasoning_effort: None,
             session_id,
             agent,
-            agy_bin: None,
-            agy_dir: default_agy_dir(),
-            agy_timeout: Duration::from_secs(
-                std::env::var("OPENRO_AGY_TIMEOUT_SECS")
-                    .ok()
-                    .and_then(|v| v.trim().parse().ok())
-                    .filter(|n: &u64| *n > 0)
-                    .unwrap_or(180),
-            ),
             oc_bin: None,
             oc_model: None,
-            oc_dir: default_agy_dir().parent().unwrap_or(std::path::Path::new(".")).join("opencode-cli"),
+            oc_dir: default_oc_dir(),
             oc_timeout: Duration::from_secs(180),
         }
     }
 
-    /// The Antigravity CLI provider with the given model (default Hydrogen).
-    pub fn antigravity(model_id: Option<String>) -> Self {
-        ModelClient::new(
-            AGY_BASE_URL.to_string(),
-            model_id.filter(|m| !m.trim().is_empty()).unwrap_or_else(|| AGY_DEFAULT_MODEL.to_string()),
-            None,
-        )
-    }
-
-    /// Use this agy binary instead of `OPENRO_AGY_BIN` / the default.
-    pub fn with_agy_bin(mut self, bin: PathBuf) -> Self {
-        self.agy_bin = Some(bin);
+    /// Working directory the OpenCode CLI runs in.
+    pub fn with_oc_dir(mut self, dir: PathBuf) -> Self {
+        self.oc_dir = dir;
         self
     }
 
-    /// Empty working directory agy runs in.
-    pub fn with_agy_dir(mut self, dir: PathBuf) -> Self {
-        self.agy_dir = dir;
-        self
-    }
-
-    pub fn with_agy_timeout(mut self, t: Duration) -> Self {
-        self.agy_timeout = t;
+    /// Use this `opencode` binary instead of the one found on this computer.
+    pub fn with_oc_bin(mut self, bin: PathBuf) -> Self {
+        self.oc_bin = Some(bin);
         self
     }
 
@@ -842,16 +503,14 @@ impl ModelClient {
         self.base_url == crate::zengo::CLI_BASE_URL
     }
 
-    pub fn is_antigravity(&self) -> bool {
-        is_agy_url(&self.base_url)
-    }
-
-    /// `"antigravity"` or `"openai"`.
+    /// `"opencode-go"`, `"openai-codex"` or `"openai"` (any other OpenAI-compatible endpoint).
     pub fn provider(&self) -> &'static str {
-        if self.is_antigravity() {
-            "antigravity"
-        } else if self.is_opencode_cli() && self.model_id.starts_with("openai/") {
-            crate::zengo::CODEX_PROVIDER_ID
+        if self.is_opencode_cli() {
+            if self.model_id.starts_with("openai/") {
+                crate::zengo::CODEX_PROVIDER_ID
+            } else {
+                crate::zengo::GO_PROVIDER_ID
+            }
         } else if crate::zengo::base_url_for_provider(crate::zengo::GO_PROVIDER_ID)
             .is_some_and(|go| self.base_url.trim_end_matches('/') == go.trim_end_matches('/'))
         {
@@ -880,17 +539,8 @@ impl ModelClient {
             .ok()
             .is_some_and(|v| v.trim() == "1" || v.trim().eq_ignore_ascii_case("true"));
 
-        let no_agy = std::env::var("OPENRO_NO_AGY")
-            .ok()
-            .is_some_and(|v| v.trim() == "1" || v.trim().eq_ignore_ascii_case("true"));
-
         if env_base.is_none() && env_key.is_none() && !no_auto {
-            if !no_agy && agy_available() {
-                return ModelClient::antigravity(env_model);
-            }
-            if let Some(gw) = probe_local_gateways().into_iter().next() {
-                return ModelClient::new(gw.base_url, env_model.unwrap_or(gw.model_id), None);
-            }
+            return auto_client(env_model);
         }
 
         let base = env_base.unwrap_or_else(|| DEFAULT_BASE_URL.to_string());
@@ -901,9 +551,6 @@ impl ModelClient {
     /// Loopback OpenAI-compatible endpoints work without an API key; remote
     /// endpoints require one.
     pub fn is_configured(&self) -> bool {
-        if self.is_antigravity() {
-            return self.agy_bin.as_ref().map(|b| b.exists()).unwrap_or_else(agy_available);
-        }
         if self.is_opencode_cli() {
             return self.oc_bin.as_ref().map(|b| b.exists()).unwrap_or(false);
         }
@@ -960,7 +607,7 @@ impl ModelClient {
     }
 
     pub fn is_loopback(&self) -> bool {
-        self.is_antigravity() || is_loopback_url(&self.base_url)
+        is_loopback_url(&self.base_url)
     }
 
     pub fn api_key_masked(&self) -> Option<String> {
@@ -1013,9 +660,6 @@ impl ModelClient {
 
     fn chat_inner(&self, messages: &[Value]) -> Result<String, String> {
         let live = LIVE.with(|l| l.borrow().clone());
-        if self.is_antigravity() {
-            return self.chat_agy(messages);
-        }
         if self.is_opencode_cli() {
             return self.chat_opencode_cli(messages);
         }
@@ -1143,177 +787,91 @@ fn read_stream(reader: impl Read, sink: &dyn Fn(&str, &str)) -> Option<String> {
     Some(text).filter(|t| !t.trim().is_empty())
 }
 
-const AGY_VISION_DENY_SETTINGS: &str = r#"{"permissions":{"deny":["write_file(*)","command(*)","mcp(*)","read_url(*)","execute_url(*)","download_url(*)"]}}"#;
+/// Model asked to look at pictures when the active route is the OpenCode Go
+/// bridge (its default text model has no eyes). `OPENRO_VISION_MODEL_ID` overrides it.
+pub const GO_VISION_MODEL_ID: &str = "gemini-4-argon";
+const VISION_MAX_IMAGES: usize = 8;
+const VISION_MAX_IMAGE_BYTES: u64 = 6_000_000;
 
 impl ModelClient {
-    /// Bounded read-only multimodal vision critique via `agy -p` scoped to the
-    /// project's reports directory so Gemini can inspect live Studio PNGs.
-    pub fn vision_critique_agy(&self, reports_dir: &std::path::Path, prompt: &str) -> Result<String, String> {
-        if !self.is_antigravity() || !self.is_configured() {
-            return Err("Antigravity (agy) vision critique is unavailable.".to_string());
-        }
-        let bin = self.agy_bin.clone().unwrap_or_else(agy_bin);
-        let _ = std::fs::create_dir_all(&self.agy_dir);
-        let abs_agy_dir = std::fs::canonicalize(&self.agy_dir).unwrap_or_else(|_| self.agy_dir.clone());
-        let abs_reports = std::fs::canonicalize(reports_dir).unwrap_or_else(|_| reports_dir.to_path_buf());
-        if let Some(msg) = agy_auth_block() {
-            return Err(msg);
-        }
-        let mut cmd = crate::projects::guarded_command_shared_pids(&bin, &abs_agy_dir, &[] as &[&str]);
-        agy_no_browser(&mut cmd);
-        let mut child = cmd
-            .arg("-p")
-            .arg(prompt)
-            .arg("--model")
-            .arg(&self.model_id)
-            .arg("--output-format")
-            .arg("stream-json")
-            .arg("--disable-slash-commands")
-            .arg("--add-dir")
-            .arg(&abs_reports)
-            .arg("--settings")
-            .arg(AGY_VISION_DENY_SETTINGS)
-            .current_dir(&abs_agy_dir)
-            .env("PWD", &abs_agy_dir)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| self.scrub_key(&format!("Antigravity vision could not start: {e}")))?;
-        let stdout = child.stdout.take().unwrap();
-        let mut stderr = child.stderr.take().unwrap();
-        let err_thread = std::thread::spawn(move || {
-            let mut s = String::new();
-            let _ = stderr.read_to_string(&mut s);
-            s
-        });
-        let (tx, rx) = mpsc::channel::<String>();
-        std::thread::spawn(move || {
-            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                if tx.send(line).is_err() {
-                    break;
-                }
-            }
-        });
-        let timeout = Duration::from_secs(75).min(self.agy_timeout);
-        let deadline = Instant::now() + timeout;
-        let mut lines = Vec::new();
-        loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            match rx.recv_timeout(left) {
-                Ok(l) => lines.push(l),
-                Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err(format!("vision critique timed out after {}s", timeout.as_secs()));
-                }
-            }
-        }
-        let _ = child.wait();
-        let stderr_text = err_thread.join().unwrap_or_default();
-        match parse_agy_stream(&lines) {
-            AgyOutcome::Text(t) => Ok(t),
-            AgyOutcome::Error(e) => {
-                let tail: String = stderr_text.trim().chars().take(200).collect();
-                if lines.is_empty() && !tail.is_empty() {
-                    Err(self.scrub_key(&tail))
-                } else {
-                    Err(self.scrub_key(&e))
-                }
-            }
-        }
+    /// True when this route can send pictures to a model over HTTP.
+    pub fn can_look_at_images(&self) -> bool {
+        !self.is_opencode_cli() && self.is_configured()
     }
 
-    /// One turn through `agy -p`: stdin ignored (agy hangs on an open stdin),
-    /// all tools denied, run in an empty sandbox directory, hard timeout.
-    // The CLI backends run with OpenRO's secrets and Discord state hidden as well, in
-    // case their own tool denials ever fail.
-    fn chat_agy(&self, messages: &[Value]) -> Result<String, String> {
-        if !self.is_configured() {
-            return Err("Antigravity (agy) is not installed here, so nothing was built. Install it or pick another model in Settings.".to_string());
+    /// Ask a picture-capable model about the PNG/JPEG/WebP files in `reports_dir`
+    /// that the prompt names. Read-only: the files are sent as data URLs, nothing
+    /// else on disk is reachable. Errors say plainly why nothing was checked.
+    pub fn vision_critique(&self, reports_dir: &std::path::Path, prompt: &str) -> Result<String, String> {
+        if !self.can_look_at_images() {
+            return Err("No AI that can look at pictures is connected. Add an OpenCode Go key or another AI key in Settings.".to_string());
         }
-        if let Some(msg) = agy_auth_block() {
-            return Err(msg);
-        }
-        let bin = self.agy_bin.clone().unwrap_or_else(agy_bin);
-        let _ = std::fs::create_dir_all(&self.agy_dir);
-        let abs_agy_dir = std::fs::canonicalize(&self.agy_dir).unwrap_or_else(|_| self.agy_dir.clone());
-        let prompt = flatten_messages(messages);
-        let mut cmd = crate::projects::guarded_command_shared_pids(&bin, &abs_agy_dir, &[] as &[&str]);
-        agy_no_browser(&mut cmd);
-        let mut child = cmd
-            .arg("-p")
-            .arg(&prompt)
-            .arg("--model")
-            .arg(&self.model_id)
-            .arg("--output-format")
-            .arg("stream-json")
-            .arg("--disable-slash-commands")
-            .arg("--settings")
-            .arg(AGY_DENY_SETTINGS)
-            .current_dir(&abs_agy_dir)
-            .env("PWD", &abs_agy_dir)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| self.scrub_key(&format!("Antigravity could not start, so nothing was built. (Details: {e})")))?;
-        let stdout = child.stdout.take().unwrap();
-        let mut stderr = child.stderr.take().unwrap();
-        let err_thread = std::thread::spawn(move || {
-            let mut s = String::new();
-            let _ = stderr.read_to_string(&mut s);
-            s
-        });
-        let (tx, rx) = mpsc::channel::<String>();
-        std::thread::spawn(move || {
-            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                if tx.send(line).is_err() {
-                    break;
-                }
+        let root = std::fs::canonicalize(reports_dir).map_err(|_| "There are no screenshots to look at yet.".to_string())?;
+        let mut parts = vec![json!({ "type": "text", "text": prompt })];
+        let mut seen = std::collections::HashSet::new();
+        for token in prompt.split(|c: char| c.is_whitespace() || matches!(c, '`' | '"' | '\'' | ',' | '(' | ')')) {
+            let Some(mime) = ["png:image/png", "jpg:image/jpeg", "jpeg:image/jpeg", "webp:image/webp"]
+                .iter()
+                .find_map(|m| m.split_once(':').filter(|(e, _)| token.to_ascii_lowercase().ends_with(&format!(".{e}"))).map(|(_, m)| m))
+            else {
+                continue;
+            };
+            let Ok(path) = std::fs::canonicalize(token) else { continue };
+            if !path.starts_with(&root) || !seen.insert(path.clone()) || parts.len() > VISION_MAX_IMAGES {
+                continue;
             }
-        });
-        let deadline = Instant::now() + self.agy_timeout;
-        let mut lines = Vec::new();
-        loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            match rx.recv_timeout(left) {
-                Ok(l) => lines.push(l),
-                Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err(format!(
-                        "The model took longer than {} seconds, so nothing was built. Send it again.",
-                        self.agy_timeout.as_secs()
-                    ));
-                }
+            if std::fs::metadata(&path).map(|m| m.len()).unwrap_or(u64::MAX) > VISION_MAX_IMAGE_BYTES {
+                continue;
+            }
+            if let Ok(bytes) = std::fs::read(&path) {
+                parts.push(json!({ "type": "image_url", "image_url": { "url": format!("data:{mime};base64,{}", crate::assets::encode_base64(&bytes)) } }));
             }
         }
-        let status = child.wait().ok();
-        let stderr_text = err_thread.join().unwrap_or_default();
-        match parse_agy_stream(&lines) {
-            AgyOutcome::Text(t) => {
-                *agy_issue_slot().lock().unwrap() = None;
-                Ok(t)
-            }
-            AgyOutcome::Error(e) => {
-                let tail: String = stderr_text.trim().chars().take(300).collect();
-                if lines.is_empty() && !tail.is_empty() {
-                    Err(self.scrub_key(&format!("The model did not answer, so nothing was built. Send it again. (Details: agy exited {:?}: {tail})", status.and_then(|s| s.code()))))
-                } else {
-                    Err(self.scrub_key(&e))
-                }
-            }
+        if parts.len() == 1 {
+            return Err("There are no screenshots to look at yet.".to_string());
         }
+        let model = std::env::var("OPENRO_VISION_MODEL_ID")
+            .ok()
+            .map(|m| m.trim().to_string())
+            .filter(|m| !m.is_empty())
+            .or_else(|| self.opencode_bridge_provider().map(|_| GO_VISION_MODEL_ID.to_string()))
+            .unwrap_or_else(|| self.model_id.clone());
+        let mut eyes = self.clone().without_opencode_cli_fallback();
+        eyes.model_id = model;
+        let reply = LIVE.with(|l| l.replace(None));
+        let out = eyes.chat_inner(&[json!({ "role": "user", "content": parts })]);
+        LIVE.with(|l| *l.borrow_mut() = reply);
+        out.map_err(|e| format!("The picture check could not run, so nothing was judged. {e}"))
     }
 }
 
-/// Resolve the active `ModelClient` from env vars, saved `RuntimeConfig`,
-/// Antigravity CLI availability, and local gateway probing (in that order).
-/// Used both at server startup and by Teamwork workers so every agent honours
-/// the live Settings selection and `OPENRO_AGY_BIN`.
+/// The no-setup route: a saved OpenCode (Go first, then Zen) credential, else the
+/// local `opencode` CLI on its own login, else a gateway running on this computer,
+/// else the unconfigured hosted default (which asks for a key).
+fn auto_client(env_model: Option<String>) -> ModelClient {
+    use crate::zengo::{client_from_store, discover, Effort, GO_PROVIDER_ID, TARGET_MODEL_ID, ZEN_PROVIDER_ID};
+    let saved = discover();
+    for p in [GO_PROVIDER_ID, ZEN_PROVIDER_ID] {
+        if saved.iter().any(|s| s.provider == p && s.connected) {
+            if let Some(c) = client_from_store(p, Effort::High) {
+                return c;
+            }
+        }
+    }
+    if opencode_cli_bin().is_some() {
+        return ModelClient::opencode_cli(format!("{GO_PROVIDER_ID}/{TARGET_MODEL_ID}"), Effort::High.as_str());
+    }
+    if let Some(gw) = probe_local_gateways().into_iter().next() {
+        return ModelClient::new(gw.base_url, env_model.unwrap_or(gw.model_id), None);
+    }
+    ModelClient::new(DEFAULT_BASE_URL.to_string(), env_model.unwrap_or_else(|| DEFAULT_MODEL_ID.to_string()), None)
+}
+
+/// Resolve the active `ModelClient`, in this order: env vars, the saved
+/// Settings choice (a saved OpenCode credential or the person's own
+/// endpoint and key), then `auto_client` (OpenCode Go, the local OpenCode CLI,
+/// a local gateway). Used at server startup and by Teamwork workers so every
+/// agent honours the live Settings selection.
 pub fn model_from_config(
     cfg: &crate::config::RuntimeConfig,
     data_dir: Option<&std::path::Path>,
@@ -1324,27 +882,32 @@ pub fn model_from_config(
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
     };
-    let env_flag = |k: &str| {
-        std::env::var(k)
-            .ok()
-            .is_some_and(|v| v.trim() == "1" || v.trim().eq_ignore_ascii_case("true"))
-    };
+    let no_auto = std::env::var("OPENRO_NO_AUTO_MODEL")
+        .ok()
+        .is_some_and(|v| v.trim() == "1" || v.trim().eq_ignore_ascii_case("true"));
     let env_base = env_nonempty("OPENRO_MODEL_BASE_URL");
     let env_model = env_nonempty("OPENRO_MODEL_ID");
     let env_key = env_nonempty("OPENRO_MODEL_API_KEY");
-    let no_auto = env_flag("OPENRO_NO_AUTO_MODEL");
-    let no_agy = env_flag("OPENRO_NO_AGY");
+    // A choice saved by an older version for a provider that no longer exists
+    // is ignored, so the person lands on the default route instead of an error.
+    let retired = cfg.has_retired_provider();
+    let (saved_base, saved_key, saved_model) = if retired {
+        (None, None, None)
+    } else {
+        (cfg.base_url.clone(), cfg.api_key.clone(), cfg.model_id.clone())
+    };
 
-    let saved_is_agy = cfg.provider.as_deref() == Some("antigravity")
-        || cfg.base_url.as_deref().is_some_and(is_agy_url);
-    let saved_is_openai = cfg.provider.as_deref() == Some("openai");
-
+    // The saved OpenCode (Go or Zen) login: chosen by provider, or by an OpenCode address saved without a key.
+    let bridge = [crate::zengo::GO_PROVIDER_ID, crate::zengo::ZEN_PROVIDER_ID].into_iter().find(|p| {
+        let base = crate::zengo::base_url_for_provider(p);
+        (cfg.provider.as_deref() == Some(*p))
+            || (saved_key.is_none() && base.is_some() && base == saved_base.as_deref().map(|b| b.trim_end_matches('/')))
+    });
     let model = if cfg.provider.as_deref() == Some(crate::zengo::CODEX_PROVIDER_ID)
         && env_base.is_none()
         && env_key.is_none()
     {
-        let codex_model = cfg
-            .model_id
+        let codex_model = saved_model
             .as_deref()
             .map(str::trim)
             .filter(|m| !m.is_empty())
@@ -1352,21 +915,11 @@ pub fn model_from_config(
         crate::zengo::codex_cli_client(codex_model, "high")
     } else if env_base.is_some() || env_key.is_some() {
         let base = env_base.unwrap_or_else(|| DEFAULT_BASE_URL.to_string());
-        let def_model = if is_agy_url(&base) { AGY_DEFAULT_MODEL } else { DEFAULT_MODEL_ID };
-        ModelClient::new(base, env_model.unwrap_or_else(|| def_model.to_string()), env_key)
-    } else if cfg
-        .provider
-        .as_deref()
-        .filter(|p| crate::zengo::base_url_for_provider(p).is_some())
-        .is_some_and(|p| {
-            crate::zengo::discover()
-                .iter()
-                .any(|s| s.provider == p && s.connected)
-        })
-    {
+        ModelClient::new(base, env_model.unwrap_or_else(|| DEFAULT_MODEL_ID.to_string()), env_key)
+    } else if bridge.is_some_and(|p| crate::zengo::discover().iter().any(|s| s.provider == p && s.connected)) {
         // Saved OpenCode Zen/Go credential bridge: real HTTP client, correct
         // base URL, Bearer header, hy4-flash-free, reasoningEffort=high.
-        let provider = cfg.provider.as_deref().unwrap_or("");
+        let provider = bridge.unwrap_or("");
         crate::zengo::client_from_store(provider, crate::zengo::Effort::High)
             .unwrap_or_else(|| {
                 ModelClient::new(
@@ -1376,49 +929,35 @@ pub fn model_from_config(
                 )
                 .with_effort(crate::zengo::Effort::High.as_str())
             })
-    } else if saved_is_agy {
-        ModelClient::antigravity(env_model.or_else(|| cfg.model_id.clone()))
-    } else if cfg.base_url.is_some() || cfg.api_key.is_some() {
+    } else if saved_base.is_some() || saved_key.is_some() {
         ModelClient::new(
-            cfg.base_url.clone().unwrap_or_else(|| DEFAULT_BASE_URL.to_string()),
-            env_model
-                .or_else(|| cfg.model_id.clone())
-                .unwrap_or_else(|| DEFAULT_MODEL_ID.to_string()),
-            cfg.api_key.clone(),
+            saved_base.unwrap_or_else(|| DEFAULT_BASE_URL.to_string()),
+            env_model.or(saved_model).unwrap_or_else(|| DEFAULT_MODEL_ID.to_string()),
+            saved_key,
         )
-    } else if !saved_is_openai && !no_auto && !no_agy && agy_available() {
-        ModelClient::antigravity(env_model.or_else(|| cfg.model_id.clone()))
     } else if !no_auto {
-        if let Some(gw) = probe_local_gateways().into_iter().next() {
-            ModelClient::new(gw.base_url, env_model.unwrap_or(gw.model_id), None)
-        } else {
-            ModelClient::new(
-                DEFAULT_BASE_URL.to_string(),
-                env_model.unwrap_or_else(|| DEFAULT_MODEL_ID.to_string()),
-                None,
-            )
-        }
+        auto_client(env_model.or(saved_model))
     } else {
         ModelClient::new(
             DEFAULT_BASE_URL.to_string(),
-            env_model.unwrap_or_else(|| DEFAULT_MODEL_ID.to_string()),
+            env_model.or(saved_model).unwrap_or_else(|| DEFAULT_MODEL_ID.to_string()),
             None,
         )
     };
 
     match data_dir {
-        Some(dir) => model.with_agy_dir(dir.join("agy-sandbox")),
+        Some(dir) => model.with_oc_dir(dir.join("opencode-cli")),
         None => model,
     }
 }
 
-fn default_agy_dir() -> PathBuf {
+fn default_oc_dir() -> PathBuf {
     std::env::var("OPENRO_DATA_DIR")
         .ok()
         .filter(|s| !s.trim().is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("openro-data"))
-        .join("agy-sandbox")
+        .join("opencode-cli")
 }
 
 fn session_nonce() -> u64 {
@@ -1458,8 +997,8 @@ impl ModelClient {
             let _ = std::fs::write(&cfg_path, OC_TEXT_ONLY_CONFIG);
         }
         let mut prompt = flatten_messages(messages);
-        if prompt.len() > AGY_MAX_PROMPT_BYTES {
-            prompt.truncate(AGY_MAX_PROMPT_BYTES);
+        if prompt.len() > CLI_MAX_PROMPT_BYTES {
+            prompt.truncate(CLI_MAX_PROMPT_BYTES);
             while !prompt.is_char_boundary(prompt.len()) { prompt.pop(); }
             prompt.push_str("\n[older turns trimmed to fit]");
         }
@@ -1731,8 +1270,8 @@ mod tests {
 
         let flat = flatten_messages(&msgs);
         assert!(
-            flat.len() <= AGY_MAX_PROMPT_BYTES,
-            "flattened prompt must stay <= {AGY_MAX_PROMPT_BYTES}, got {}",
+            flat.len() <= CLI_MAX_PROMPT_BYTES,
+            "flattened prompt must stay <= {CLI_MAX_PROMPT_BYTES}, got {}",
             flat.len()
         );
         // Older assistant 40 KiB write is still compacted (preserving v011_agent_p1:289).
@@ -1767,7 +1306,7 @@ mod tests {
             }));
         }
         let flat = flatten_messages(&msgs);
-        assert!(flat.len() <= AGY_MAX_PROMPT_BYTES, "got {}", flat.len());
+        assert!(flat.len() <= CLI_MAX_PROMPT_BYTES, "got {}", flat.len());
         // Newest 6 turns (~54 KiB <= 60 KiB) stay verbatim intact.
         for turn in 5..=10 {
             assert!(flat.contains(&format!("BUDGET_MARK_{turn:02}")), "missing turn {turn}");
@@ -1788,7 +1327,7 @@ mod tests {
             }));
         }
         let flat_cap = flatten_messages(&msgs_cap);
-        assert!(flat_cap.len() <= AGY_MAX_PROMPT_BYTES);
+        assert!(flat_cap.len() <= CLI_MAX_PROMPT_BYTES);
         for turn in 3..=10 {
             assert!(flat_cap.contains(&format!("CAP_MARK_{turn:02}")), "missing turn {turn}");
         }
@@ -1826,19 +1365,5 @@ mod tests {
         let expected = std::fs::canonicalize(&oc_dir).unwrap_or(oc_dir);
         assert_eq!(reply, format!("PWD={}", expected.display()));
         let _ = std::fs::remove_dir_all(&root);
-    }
-}
-
-#[cfg(test)]
-mod agy_signin_pause_tests {
-    use super::*;
-
-    #[test]
-    fn sign_in_failure_pauses_agy_until_refresh() {
-        record_agy_issue("not logged in", "Antigravity is not signed in, so nothing was built.");
-        assert!(agy_auth_block().is_some());
-        assert!(agy_auth_block().unwrap().contains("not signed in"));
-        *agy_issue_slot().lock().unwrap() = None;
-        assert!(agy_auth_block().is_none());
     }
 }

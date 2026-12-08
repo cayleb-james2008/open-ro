@@ -843,7 +843,7 @@ export function BuildTrace({
 
   return (
     <section aria-label="Studio build trace" className="flex flex-col gap-2">
-      {/* Collapsed-by-default work trace pill (Antigravity / Claude Desktop style) */}
+      {/* Collapsed-by-default work trace pill (Claude Desktop style) */}
       <details className="ag-disclosure">
         <summary className="inline-flex min-h-8 cursor-pointer flex-wrap items-center gap-2 rounded-full border border-hairline bg-surface/80 px-3 py-1 text-[13px] text-ink-2 outline-none transition hover:bg-board/70 hover:text-ink focus-visible:outline-2 focus-visible:outline-focus max-md:min-h-11">
           {working ? (
