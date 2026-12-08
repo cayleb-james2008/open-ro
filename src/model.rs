@@ -67,6 +67,14 @@ pub const GO_KEY_REJECTED: &str = "OpenCode Go rejected the key.";
 pub const CREDENTIAL_RETRY_MARKER: &str = "OPENRO_CREDENTIAL_RETRY";
 
 /// Build a credential-rotation error. Never call with a key value.
+/// OpenCode Go has no `hy4-flash-free` (that is the Zen name); it answers 400. Use `hy4-flash` there.
+fn go_model_name(base_url: &str, model_id: &str) -> String {
+    if base_url == crate::zengo::GO_BASE_URL && model_id == crate::zengo::TARGET_MODEL_ID {
+        return "hy4-flash".to_string();
+    }
+    model_id.to_string()
+}
+
 pub fn credential_retry_error(provider_id: &str, effort: &str, http_status: u16) -> String {
     format!(
         "{CREDENTIAL_RETRY_MARKER} provider={provider_id} effort={effort} http={http_status} - {GO_KEY_REJECTED} The key in the old OpenCode sign-in file no longer works; refreshing from credential store"
@@ -804,7 +812,7 @@ impl ModelClient {
             .build();
         ModelClient {
             base_url: base_url.trim().trim_end_matches('/').to_string(),
-            model_id: model_id.trim().to_string(),
+            model_id: go_model_name(base_url.trim().trim_end_matches('/'), model_id.trim()),
             api_key: api_key.and_then(|k| {
                 let t = k.trim().to_string();
                 if t.is_empty() { None } else { Some(t) }
@@ -1745,6 +1753,14 @@ mod tests {
         let seen = seen.borrow();
         assert_eq!(seen[0], ("thinking".to_string(), "They greeted me. ".to_string()));
         assert_eq!(seen.iter().filter(|(k, _)| k == "text").count(), 2);
+    }
+
+    #[test]
+    fn go_endpoint_gets_the_go_model_name() {
+        let go = ModelClient::new(crate::zengo::GO_BASE_URL.to_string(), "hy4-flash-free".to_string(), None);
+        assert_eq!(go.model_id(), "hy4-flash");
+        let zen = ModelClient::new(crate::zengo::ZEN_BASE_URL.to_string(), "hy4-flash-free".to_string(), None);
+        assert_eq!(zen.model_id(), "hy4-flash-free");
     }
 
     #[test]
