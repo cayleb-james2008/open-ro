@@ -9,7 +9,10 @@ use std::path::Path;
 pub const PROMPT: &str = "\n\nBEFORE YOU FINISH, check your own summary (the user reads only this): \
 lead with the one-sentence point, state only what you verified, cut everything the user does not need, \
 skip lists of script or instance names unless asked, and keep it to 60 words or fewer. End with one final line `Assumed: <what you guessed or did not verify>`, \
-or `Assumed: nothing` when everything was verified.";
+or `Assumed: nothing` when everything was verified.\n\
+NEVER hand work back early: before you say you are blocked or ask the user to do anything, try every tool you have \
+(retry, another route, the browser, read a code from email, look up the fix). Only a step that truly needs the user's \
+own hands (their login, 2FA, captcha, payment, approval) goes to them, as one short exact ask.";
 
 const MAX_WORDS: usize = 70;
 /// Replies this short ("Done.") are already tight.
@@ -31,6 +34,18 @@ pub fn rewrite_hint(summary: &str) -> Option<&'static str> {
     } else {
         None
     }
+}
+
+const GIVE_UP: [&str; 9] = [
+    "blocked", "unable to", "i can't", "i cannot", "need you to", "you'll need to", "please log in", "please provide", "could not finish",
+];
+
+/// Sent back once when a summary hands work to the user or says it is stuck.
+pub fn give_up_hint(summary: &str) -> Option<&'static str> {
+    let low = summary.to_ascii_lowercase().replace('\u{2019}', "'");
+    GIVE_UP.iter().any(|p| low.contains(p)).then_some(
+        "Before you hand this back: is every step really human-only (their login, 2FA, captcha, payment, approval)? If not, keep going with your tools and retries. If yes, reply with only {\"done\": true, \"summary\": \"...\"} giving one short exact ask, and say what you already tried.",
+    )
 }
 
 /// The chat line(s) for a summary: the `Assumed:` part gets its own line so it reads apart.
@@ -73,6 +88,12 @@ mod tests {
     fn assumed_gets_its_own_chat_line() {
         assert_eq!(thread_lines("Added it. Assumed: nothing.").len(), 2);
         assert_eq!(thread_lines("Done.").len(), 1);
+    }
+
+    #[test]
+    fn give_up_words_bounce() {
+        assert!(give_up_hint("I'm blocked: please log in to Discord.").is_some());
+        assert!(give_up_hint("Added the shop.").is_none());
     }
 
     #[test]
