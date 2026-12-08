@@ -24,8 +24,8 @@ body {
   background-color: var(--canvas);
   color: var(--ink);
   font-family: var(--font-sans);
-  font-size: 14px;
-  line-height: 20px;
+  font-size: 15px;
+  line-height: 22px;
   margin: 0;
 }
 input, textarea, [contenteditable="true"] { caret-color: var(--blue); }

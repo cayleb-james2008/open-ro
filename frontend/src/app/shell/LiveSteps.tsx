@@ -269,19 +269,6 @@ export function LiveSteps({
                     <span className="rounded-chip border border-hairline bg-surface px-1.5 py-0.5 text-xs text-ink-2">
                       {agentMeta?.state || activityStateLabel(activeActivity?.state ?? "waiting")}
                     </span>
-                    <span className="font-mono text-xs tabular-nums text-ink-3">
-                      {agentMeta?.turns ?? activeActivity?.turns ?? 0} turns
-                    </span>
-                    {activeActivity ? (
-                      <span className="font-mono text-xs tabular-nums text-ink-3">
-                        {formatElapsed(activeActivity.elapsed_ms)}
-                      </span>
-                    ) : null}
-                    {(agentMeta?.model_id || activeActivity?.active_model_call?.model_id) ? (
-                      <span className="ms-auto max-w-[9rem] truncate font-mono text-xs text-ink-3">
-                        {agentMeta?.model_id || activeActivity?.active_model_call?.model_id}
-                      </span>
-                    ) : null}
                   </div>
                   {activeBrief ? (
                     <p className="text-ink-2">
@@ -297,8 +284,8 @@ export function LiveSteps({
               )}
 
               {who && traceEntries.length > 0 && (
-                <div className="px-2 pb-2">
-                  <p className="px-1 pb-1 text-[13px] font-medium text-ink-2">Everything this agent did</p>
+                <details className="px-2 pb-2">
+                  <summary className="cursor-pointer px-1 py-1 text-[13px] font-medium text-ink-2 hover:text-ink max-md:min-h-11">Everything this agent did</summary>
                   <ol data-agent-trace-log className="flex max-h-64 flex-col gap-1 overflow-y-auto pr-0.5">
                     {/* Plumbing (prompts sent, receipts for steps already listed) is not something the agent did. */}
                     {traceEntries.filter((e) => e.kind === "tool_call" || e.kind === "error" || Boolean(note(traceThought(e))) || (e.kind === "tool_result" && (e.data as { ok?: boolean } | null)?.ok === false)).reverse().map((e) => {
@@ -334,7 +321,7 @@ export function LiveSteps({
                       );
                     })}
                   </ol>
-                </div>
+                </details>
               )}
 
               <p className="px-3 pb-1 text-[13px] font-medium text-ink-2">Latest steps</p>

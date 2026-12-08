@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Box, Check, FolderSearch, Image as ImageIcon, Music, RefreshCw, RotateCcw, X } from "lucide-react";
+import { Box, Check, FolderSearch, Images, Image as ImageIcon, Music, RefreshCw, RotateCcw, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Pill } from "@/components/kibo-ui/pill";
@@ -141,26 +141,27 @@ export function AgentAssetsGallery({
     <div data-assets-gallery className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-1">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-hairline bg-surface px-3 py-2.5">
         <div className="min-w-0">
-          <h2 className="font-heading text-ui font-medium text-ink">Asset Gallery</h2>
+          <h2 className="flex items-center gap-2 font-heading text-base font-medium text-ink"><Images className="size-[18px] text-icon" strokeWidth={1.75} aria-hidden />Asset Gallery</h2>
           <p className="text-xs text-ink-2">
             {files === null
               ? "Loading assets…"
-              : `${list.length} files (${counts.art} art · ${counts["3d"]} 3D · ${counts.audio} audio) · ${counts.approved} approved`}
+              : !list.length
+                ? "Art, 3D models and sounds for your game appear here."
+                : `${list.length} files (${counts.art} art · ${counts["3d"]} 3D · ${counts.audio} audio) · ${counts.approved} approved`}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          <Button
+          {projectId && <Button
             type="button"
             variant="outline"
             size="xs"
             loading={indexing}
-            disabled={!projectId}
             onClick={() => void indexLocal()}
             className="gap-1 bg-surface max-md:min-h-11"
           >
             <FolderSearch className="size-3.5" strokeWidth={1.5} aria-hidden />
             <span>Index local</span>
-          </Button>
+          </Button>}
           <Button
             type="button"
             variant="outline"
@@ -188,7 +189,7 @@ export function AgentAssetsGallery({
       <SegmentedControl aria-label="Asset workspace mode" size="sm" className="w-fit flex-none">
         {(
           [
-            ["yours", `Your Assets (${list.length})`],
+            ["yours", list.length ? `Your Assets (${list.length})` : "Your Assets"],
             ["library", "Free Library"],
             ["create", "Create"],
           ] as const
@@ -219,7 +220,7 @@ export function AgentAssetsGallery({
         />
       ) : (
         <>
-          <SegmentedControl aria-label="Filter asset gallery" size="sm" className="w-fit flex-none">
+          {list.length > 0 && <SegmentedControl aria-label="Filter asset gallery" size="sm" className="w-fit flex-none">
         {(
           [
             ["all", `All (${list.length})`],
@@ -238,7 +239,7 @@ export function AgentAssetsGallery({
             {label}
           </SegmentedControlItem>
         ))}
-      </SegmentedControl>
+      </SegmentedControl>}
 
       {error && (
         <div role="alert" className="rounded-card border border-unread/30 bg-pill-pro-bg px-3 py-2 text-xs text-pill-pro-fg">
@@ -248,7 +249,7 @@ export function AgentAssetsGallery({
 
       {!projectId ? (
         <div className="rounded-card border border-hairline bg-board/50 px-4 py-6 text-center text-sm text-ink-2">
-          Open or create a project to review generated art, 3D meshes, and audio.
+          Open or create a project to see them.
         </div>
       ) : files !== null && shown.length === 0 ? (
         <div className="flex flex-col items-center gap-2 rounded-card border border-hairline bg-board/50 px-4 py-6 text-center">

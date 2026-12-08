@@ -189,7 +189,7 @@ try {
 
   // Visual Assets gallery lives in Assets tab.
   await openAssets(p);
-  await p.locator('[aria-label="Filter asset gallery"]').waitFor({ state: "visible", timeout: 5000 });
+  await p.locator("[data-assets-gallery]").waitFor({ state: "visible", timeout: 5000 });
   check("Asset Gallery renders in Assets tab", true);
   await assertLayoutInvariants(p, "1440x900 Light Asset Gallery");
   await setThemeViaSettings(p, "dark");
@@ -197,10 +197,9 @@ try {
   await setThemeViaSettings(p, "light");
 
   // Filter pills (All / Art / 3D / Audio) & forge trigger
-  await p.locator('[aria-label="Filter asset gallery"]').getByRole("button", { name: /^3D/ }).click();
-  await p.locator('[aria-label="Filter asset gallery"]').getByRole("button", { name: /^All/ }).click();
+  check("An empty gallery shows no filter row", (await p.locator('[aria-label="Filter asset gallery"]').count()) === 0);
   check(
-    "Asset Gallery shows filter controls and swarm forge action",
+    "Asset Gallery shows the generate action",
     await p.getByRole("button", { name: "Generate missing assets" }).isVisible(),
   );
 

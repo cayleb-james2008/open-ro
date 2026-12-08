@@ -234,19 +234,11 @@ export function GoalLoopFinishPill({ goal }: { goal?: GoalLoopSummary | null }) 
 
 /** Compact institutional signal, cross-department overlap, and critic verification pills. */
 export function SwarmSignalPills({ signal }: { signal?: SwarmSignalSummary | null }) {
-  if (!signal) return null;
-  const hasAlerts = signal.overlap_count > 0 || signal.missing_critic_count > 0;
+  // Say something only when something needs a look.
+  if (!signal || !(signal.overlap_count > 0 || signal.missing_critic_count > 0)) return null;
   return (
     <div className="flex flex-col gap-1.5" data-swarm-signal>
-      <div className="flex flex-wrap items-center gap-1.5" aria-label="Swarm signal summary">
-        <Pill className="bg-surface px-2 py-0.5 text-xs text-ink-2">
-          <Radio className="size-3 text-icon" strokeWidth={1.5} aria-hidden />
-          <span>Signal</span>
-          <span className="font-mono tabular-nums text-ink">
-            {signal.signal_posts}/{signal.total_posts} ({signal.signal_ratio_pct}%)
-          </span>
-        </Pill>
-
+      <div className="flex flex-wrap items-center gap-1.5" aria-label="Team warnings">
         <Pill
           className={
             signal.overlap_count > 0
@@ -274,29 +266,29 @@ export function SwarmSignalPills({ signal }: { signal?: SwarmSignalSummary | nul
           <span>
             {signal.missing_critic_count > 0 ? (
               <>
-                <span className="font-mono tabular-nums">{signal.missing_critic_count}</span> awaiting critic
+                <span className="font-mono tabular-nums">{signal.missing_critic_count}</span> waiting for review
               </>
             ) : (
-              "Critic gate clear"
+              "Reviews clear"
             )}
           </span>
         </Pill>
       </div>
 
-      {hasAlerts && (
+      {(
         <details className="rounded-sm border border-hairline bg-board/40 px-2.5 py-1.5 text-xs text-ink-2">
           <summary className="cursor-pointer font-medium text-ink outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">
-            Inspect overlaps and critic queue
+            See which files and tasks
           </summary>
           <ul className="mt-1.5 flex flex-col gap-1">
             {signal.overlaps.map((ov) => (
               <li key={ov.path} className="font-mono text-xs text-ink-2">
-                Overlap: {ov.path} ({ov.departments.join(", ")})
+                Shared file: {ov.path} ({ov.departments.join(", ")})
               </li>
             ))}
             {signal.missing_critic.map((mc) => (
               <li key={mc.brief_id} className="text-xs text-ink-2">
-                Needs critic review: <span className="font-medium text-ink">{mc.title}</span> (@{mc.owner})
+                Needs review: <span className="font-medium text-ink">{mc.title}</span> (@{mc.owner})
               </li>
             ))}
           </ul>
@@ -374,7 +366,7 @@ export function SwarmBoard({
       </div>
 
       <div>
-        <h3 className="mb-2 text-sm font-semibold text-ink">Ownership cards</h3>
+        <h3 className="mb-2 text-sm font-semibold text-ink">Tasks</h3>
         <ol aria-label="Ownership cards" className="grid gap-2 md:grid-cols-2">
           {briefs.map((brief) => {
             const titleId = "swarm-card-" + brief.id;

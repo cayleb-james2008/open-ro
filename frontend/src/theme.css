@@ -215,6 +215,8 @@ h1, h2, h3, .font-heading {
 :root { accent-color: var(--blue); } /* native checkboxes, radios and ranges follow the palette */
 
 @theme inline {
+  --text-xs: 13px;  --text-xs--line-height: 18px;  /* captions */
+  --text-sm: 15px;  --text-sm--line-height: 22px;  /* body */
   --color-edge: var(--edge);
   --color-focus: var(--focus);
   --color-white: var(--surface);

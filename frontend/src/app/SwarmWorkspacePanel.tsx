@@ -464,7 +464,7 @@ export function SwarmWorkspacePanel({ snapshot, onPost, onTick, onBounce, onDiss
           <GoalLoopFinishPill goal={goalLoop} />
           <SwarmSignalPills signal={snapshot?.signal} />
           <div>
-            <p className="mb-2 text-xs font-medium text-ink-2">Ownership cards</p>
+            <p className="mb-2 text-xs font-medium text-ink-2">Tasks</p>
             <ol aria-label="Ownership cards" className="flex flex-col gap-2">
               {briefs.map((b) => (
                 <li key={b.id}>

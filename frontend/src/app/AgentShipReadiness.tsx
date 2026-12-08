@@ -4,7 +4,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Pill } from "@/components/kibo-ui/pill";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
-import { TelemetryGateStrip } from "@/components/telemetry/TelemetryGateStrip";
 import { LiveOpsGrowthPanel } from "./LiveOpsGrowthPanel";
 import { GrowthPanel } from "./GrowthPanel";
 import { call, projUrl, type ProjectReadiness } from "./ship/api";
@@ -76,8 +75,8 @@ export function AgentShipReadiness({
       <section className="flex flex-col gap-2 rounded-card border border-hairline bg-surface p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <ShieldCheck className="size-4 text-blue" strokeWidth={1.75} aria-hidden />
-            <h2 className="font-heading text-ui font-medium text-ink">Release Readiness</h2>
+            <ShieldCheck className="size-[18px] text-icon" strokeWidth={1.75} aria-hidden />
+            <h2 className="font-heading text-base font-medium text-ink">Release Readiness</h2>
           </div>
           <div className="flex items-center gap-1.5">
             <Pill className={ready ? "bg-pill-active-bg text-pill-active-fg" : "bg-pill-warn-bg text-pill-warn-fg"}>
@@ -98,16 +97,10 @@ export function AgentShipReadiness({
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-1.5" aria-label="Safety guarantees">
-          {SAFETY_LOCKS.map((g) => (
-            <Pill key={g} className="gap-1 bg-pill-inactive-bg text-pill-inactive-fg">
-              <Lock className="size-3" strokeWidth={1.75} aria-hidden />
-              <span>{g}</span>
-            </Pill>
-          ))}
-        </div>
-
-        <TelemetryGateStrip passed={checks.length} blocked={blockers.length} locks={SAFETY_LOCKS.length} />
+        <p className="flex items-start gap-1.5 text-xs text-ink-2" aria-label="Safety guarantees">
+          <Lock className="mt-0.5 size-3 flex-none" strokeWidth={1.75} aria-hidden />
+          <span>{SAFETY_LOCKS.join(" · ")}</span>
+        </p>
 
         <p className="text-xs text-ink-2">
           {ship.cloud?.has_key
