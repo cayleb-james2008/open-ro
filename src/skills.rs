@@ -960,6 +960,11 @@ const BUILTIN_QUALITY_SKILLS: &[(&str, &str, &str)] = &[
         include_str!("../skills/openro-quality/launch-loop/SKILL.md"),
     ),
     (
+        "openro-quality/ads-optimizer/SKILL.md",
+        "ads-optimizer",
+        include_str!("../skills/openro-quality/ads-optimizer/SKILL.md"),
+    ),
+    (
         "openro-quality/world-craft-bar/SKILL.md",
         "world-craft-bar",
         include_str!("../skills/openro-quality/world-craft-bar/SKILL.md"),

@@ -396,7 +396,7 @@ fn default_is_dry_run_with_a_zero_cap_and_an_idle_tick() {
     assert_eq!(s["mode"], "dry_run");
     assert_eq!(s["cap_micros"], 0);
     assert_eq!(s["committed_micros"], 0);
-    assert_eq!(s["optimises_on"], "click_through_rate");
+    assert!(s["optimises_on"].as_str().unwrap().contains("click_through_rate"));
     m.tick();
     assert!(r.hits().is_empty(), "nothing approved, nothing to call");
 }
@@ -573,7 +573,7 @@ fn tick_pauses_a_clear_loser_on_old_complete_days_only() {
     let m = r.judged();
     let before = now_secs();
     let out = m.tick();
-    assert_eq!(out["metric"], "click_through_rate");
+    assert_eq!(out["ran"], true);
     assert_eq!(paused_ads(&r), ["ad-b"], "{out}");
     assert_eq!(r.writes().len(), 1);
     assert_eq!(r.writes()[0].2, json!({ "status": "PAUSED" }));
@@ -1295,4 +1295,143 @@ fn the_cap_is_typed_in_dollars() {
     for bad in ["-5", "abc", "1.2.3", "1e9", ".", "0.0000001", "9999999999"] {
         assert!(parse_cap(bad).is_err(), "{bad}");
     }
+}
+
+fn day_text(secs_ago: u64) -> String {
+    openro_rs::opencloud::iso_from_unix((now_secs() - secs_ago) as i64)[..10].to_string()
+}
+
+fn plays_rows(a: f64, b: f64, c: f64) -> Vec<Value> {
+    [("111", a), ("222", b), ("333", c)]
+        .iter()
+        .map(|(asset, plays)| json!({ "asset_id": asset, "impressions": 10_000, "clicks": 250, "plays": plays }))
+        .collect()
+}
+
+#[test]
+fn plays_from_ads_manager_decide_over_click_rates_and_the_reason_is_logged() {
+    let r = rig();
+    let m = r.judged();
+    // Click rates say ad-b is the loser; plays say ad-c is.
+    m.record_report(CID, &day_text(3 * DAY), &plays_rows(120.0, 118.0, 30.0))
+        .unwrap();
+    m.tick();
+    assert_eq!(paused_ads(&r), ["ad-c"]);
+    let log = m.decisions(None, 20);
+    let pause = log
+        .iter()
+        .find(|e| e["action"] == "pause_ad")
+        .expect("logged");
+    assert!(
+        pause["reason"].as_str().unwrap().starts_with("plays rate"),
+        "{pause}"
+    );
+    assert_eq!(pause["ad_id"], "ad-c");
+}
+
+#[test]
+fn a_report_that_is_too_fresh_is_ignored_and_clicks_judge() {
+    let r = rig();
+    let m = r.judged();
+    m.record_report(CID, &day_text(DAY), &plays_rows(120.0, 118.0, 30.0))
+        .unwrap();
+    m.tick();
+    assert_eq!(paused_ads(&r), ["ad-b"]);
+}
+
+#[test]
+fn plays_reports_refuse_strangers_nonsense_and_unwatched_campaigns() {
+    let r = rig();
+    let m = r.judged();
+    let day = day_text(3 * DAY);
+    let mut rows = plays_rows(1.0, 1.0, 1.0);
+    rows[0]["asset_id"] = json!("999");
+    assert!(
+        m.record_report(CID, &day, &rows).is_err(),
+        "unapproved thumbnail"
+    );
+    rows = plays_rows(20_000.0, 1.0, 1.0);
+    assert!(
+        m.record_report(CID, &day, &rows).is_err(),
+        "more plays than views"
+    );
+    assert!(m
+        .record_report(CID, "not-a-day", &plays_rows(1.0, 1.0, 1.0))
+        .is_err());
+    assert!(
+        m.record_report("other-campaign", &day, &plays_rows(1.0, 1.0, 1.0))
+            .is_err(),
+        "not under watch"
+    );
+}
+
+#[test]
+fn adopting_a_campaign_made_in_ads_manager_starts_nothing_and_counts_against_the_cap() {
+    let r = rig();
+    let m = r.owner();
+    let p = m
+        .propose(SpendRequest::Adopt {
+            campaign_id: CID.into(),
+        })
+        .unwrap();
+    assert!(p.summary.starts_with("ADOPT"), "{}", p.summary);
+    m.approve(&p.digest).unwrap();
+    assert!(
+        r.writes().is_empty(),
+        "adopting sends no change: {:?}",
+        r.writes()
+    );
+    let s = m.status();
+    assert!(s["committed_micros"].as_u64().unwrap() > 0);
+    assert!(s["campaigns"][CID].is_object());
+    assert_eq!(m.decisions(None, 5)[0]["action"], "owner_approved");
+}
+
+#[test]
+fn adopting_needs_a_cap_like_any_other_approval() {
+    let r = rig();
+    let m = r.ads();
+    let p = m
+        .propose(SpendRequest::Adopt {
+            campaign_id: CID.into(),
+        })
+        .unwrap();
+    assert!(m.approve(&p.digest).is_err());
+}
+
+#[test]
+fn holds_are_logged_once_until_the_reason_changes() {
+    let r = rig();
+    let m = r.approved();
+    m.tick();
+    m.tick();
+    let holds: Vec<_> = m
+        .decisions(None, 20)
+        .into_iter()
+        .filter(|e| e["action"] == "hold")
+        .collect();
+    assert!(holds.len() <= 1, "{holds:?}");
+}
+
+#[test]
+fn review_scores_thumbnails_and_briefs_new_ones() {
+    let r = rig();
+    let m = r.judged();
+    m.record_report(CID, &day_text(3 * DAY), &plays_rows(120.0, 118.0, 30.0))
+        .unwrap();
+    let out = m.review(CID).unwrap();
+    assert_eq!(out["metric"], "plays");
+    let verdict = |asset: &str| {
+        out["thumbnails"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["asset_id"] == asset)
+            .unwrap()["verdict"]
+            .clone()
+    };
+    assert_eq!(verdict("333"), "loser");
+    assert_eq!(verdict("111"), "leader");
+    assert_eq!(out["creative_brief"]["avoid_like"], "333");
+    assert!(m.review("nope-not-watched").is_err());
 }

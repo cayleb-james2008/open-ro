@@ -209,6 +209,8 @@ pub fn agent_tool(shared: &Arc<Shared>, args: &Value, model: &crate::model::Mode
             ("POST", "/api/ads/upload-creative".to_string(), json!({ "project_id": project, "path": text("path"), "universe_id": universe(true)? }))
         }
         "ads_propose" => ("POST", "/api/ads/propose".to_string(), json!({ "request": args["request"] })),
+        "ads_report" => ("POST", "/api/ads/report".to_string(), json!({ "campaign_id": text("campaign_id"), "through": text("through"), "ads": args["ads"] })),
+        "ads_review" => ("GET", format!("/api/ads/review?campaign_id={}", text("campaign_id")), json!({})),
         "ads_pause" => ("POST", "/api/ads/pause".to_string(), json!({ "campaign_id": text("campaign_id"), "ad_id": text("ad_id") })),
         "ads_lower_budget" => ("POST", "/api/ads/lower-budget".to_string(), json!({ "campaign_id": text("campaign_id"), "micros": args["micros"] })),
         other => return Err(format!("'{other}' is not a Discord or Roblox Ads tool")),
@@ -401,6 +403,7 @@ fn ads_route(shared: &Arc<Shared>, data_dir: &Path, method: &str, p: &str, full_
         ("GET", "/status") => {
             let mut st = m.status();
             st["has_opencloud_key"] = json!(SecretStore::for_data_dir(data_dir).has(crate::secrets::OPENCLOUD_KEY));
+            st["recent_decisions"] = json!(m.decisions(None, 20));
             st["last_tick"] = LAST_ADS_TICK.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or(Value::Null);
             Reply::ok(st)
         }
@@ -449,6 +452,12 @@ fn ads_route(shared: &Arc<Shared>, data_dir: &Path, method: &str, p: &str, full_
                 Err(e) => Reply::bad(e),
             }
         }
+        ("POST", "/report") => {
+            let v = b();
+            let rows = v["ads"].as_array().cloned().unwrap_or_default();
+            ok_or_bad(m.record_report(&s(&v, "campaign_id"), &s(&v, "through"), &rows).map_err(ads_err))
+        }
+        ("GET", "/review") => ok_or_bad(m.review(query_param(full_path, "campaign_id").unwrap_or("")).map_err(ads_err)),
         ("POST", "/approve") => ok_or_bad(m.approve(&s(&b(), "digest")).map_err(ads_err)),
         // Page only, like the cap: no agent tool maps here.
         ("POST", "/release-unknown") => ok_or_bad(m.release_unknown(&s(&b(), "digest")).map_err(ads_err)),

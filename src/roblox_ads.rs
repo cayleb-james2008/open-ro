@@ -61,6 +61,7 @@
 //! Creative variants in the planning half hold asset-forge **keys** only; no image
 //! data is embedded there.
 
+use crate::ads_optimizer as optimizer;
 use crate::opencloud::{self, sha256_hex, Client, Ctx};
 use crate::secrets::SecretStore;
 use serde::{Deserialize, Serialize};
@@ -344,13 +345,13 @@ const TICK_BUDGET: Duration = Duration::from_secs(60);
 const MAX_PAGES: usize = 50;
 const DAY_SECS: u64 = 86_400;
 // When a click rate may be judged, and what makes an ad a loser (module doc, Optimiser).
+const LOG_FILE: &str = "decisions.jsonl";
+const REPORTS_FILE: &str = "plays_reports.json";
+const LOG_KEEP_LINES: usize = 1_000;
+/// A plays report older than this is ignored and click rates judge again.
+const REPORT_MAX_AGE_SECS: u64 = 3 * DAY_SECS;
 const PAUSE_AFTER_SECS: u64 = 3 * DAY_SECS;
 const DATA_LAG_SECS: u64 = 2 * DAY_SECS;
-const MIN_IMPRESSIONS: f64 = 2_000.0;
-const MIN_EXPECTED_CLICKS: f64 = 60.0;
-const MIN_BEST_CLICKS: f64 = 100.0;
-const LOSER_CTR_RATIO: f64 = 1.5;
-const LOSER_Z: f64 = 2.58;
 const MIN_LIVE_ADS: usize = 2;
 // Budget raises are only ever suggested.
 const RAISE_AFTER_SECS: u64 = 7 * DAY_SECS;
@@ -508,6 +509,8 @@ pub enum SpendRequest {
     Resume { campaign_id: String },
     IncreaseBudget { campaign_id: String, to_micros: u64 },
     ResumeAd { campaign_id: String, ad_id: String },
+    /// Put a campaign made in Ads Manager under the optimiser. Nothing is started or changed.
+    Adopt { campaign_id: String },
 }
 
 /// The experience a campaign advertises and the account billed for it.
@@ -542,6 +545,7 @@ enum Action {
     Resume { campaign_id: String, payer: Payer, terms: Terms },
     IncreaseBudget { campaign_id: String, payer: Payer, from_micros: u64, terms: Terms },
     ResumeAd { campaign_id: String, payer: Payer, ad_id: String, creative_asset_id: String },
+    Adopt { campaign_id: String, payer: Payer, terms: Terms },
 }
 
 impl Action {
@@ -566,6 +570,11 @@ impl Action {
                 "RAISE the budget of campaign {campaign_id} for {} from {}: {}",
                 payer.describe(),
                 usd(*from_micros),
+                terms.describe()
+            ),
+            Action::Adopt { campaign_id, payer, terms } => format!(
+                "ADOPT campaign {campaign_id} for {} so OpenRO watches it and pauses weak thumbnails (nothing is started or raised): {}",
+                payer.describe(),
                 terms.describe()
             ),
             Action::ResumeAd { campaign_id, payer, ad_id, creative_asset_id } => format!(
@@ -639,8 +648,15 @@ struct AdPause {
     best_clicks: f64,
     /// End of the data judged.
     data_until: String,
+    /// What was compared: `clicks` or `plays`.
+    #[serde(default = "clicks_metric")]
+    metric: String,
     /// Roblox confirmed the pause. When false, check Ads Manager.
     done: bool,
+}
+
+fn clicks_metric() -> String {
+    "clicks".into()
 }
 
 /// What an approval is for, as far as the optimiser's waits are concerned.
@@ -652,6 +668,25 @@ enum Approval {
 }
 
 type Campaigns = BTreeMap<String, Approved>;
+
+/// What the agent read from Ads Manager's asset table for one campaign.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Report {
+    at: u64,
+    /// Start of the day after the last day included.
+    through: u64,
+    /// By creative asset id.
+    ads: BTreeMap<String, ReportRow>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct ReportRow {
+    impressions: f64,
+    clicks: Option<f64>,
+    plays: f64,
+    spend_usd: Option<f64>,
+    playtime_secs: Option<f64>,
+}
 
 /// Room taken from the spending cap by an approval that is being sent, or whose
 /// create outcome is unknown.
@@ -973,7 +1008,7 @@ impl AdsManager {
             "proposals": state.proposals.iter()
                 .map(|p| json!({ "digest": p.digest, "summary": p.action.summary(), "created": p.created }))
                 .collect::<Vec<_>>(),
-            "optimises_on": "click_through_rate",
+            "optimises_on": "plays when a fresh Ads Manager report exists, else click_through_rate",
             "error": error,
         })
     }
@@ -1277,6 +1312,12 @@ impl AdsManager {
                 self.check_minimum(&payer.universe_id, &terms.budget_type, to_micros, terms.duration_days)?;
                 Action::IncreaseBudget { campaign_id, payer, from_micros, terms }
             }
+            SpendRequest::Adopt { campaign_id } => {
+                check_id(&campaign_id)?;
+                let current = self.campaign(&campaign_id)?;
+                let terms = live_terms(&current)?;
+                Action::Adopt { campaign_id, payer: Payer::of(&current)?, terms }
+            }
             SpendRequest::ResumeAd { campaign_id, ad_id } => {
                 check_id(&ad_id)?;
                 let current = self.campaign(&campaign_id)?;
@@ -1306,7 +1347,9 @@ impl AdsManager {
     /// the app. No agent tool reaches it.
     pub fn approve(&self, digest: &str) -> Result<Value, AdsError> {
         let pending = self.consume(digest)?;
+        let summary = pending.action.summary();
         let result = self.execute(pending);
+        self.log(&[json!({ "action": "owner_approved", "reason": summary, "error": result.as_ref().err().map(|e| e.to_string()) })]);
         // A recorded campaign took the reservation's place; an unknown create keeps it.
         let _guard = lock();
         if let Ok(mut state) = self.load() {
@@ -1364,7 +1407,9 @@ impl AdsManager {
         }
         let (campaign_id, micros) = match &p.action {
             Action::Create { spec } => (None, spec.terms().total_micros()),
-            Action::Resume { campaign_id, terms, .. } | Action::IncreaseBudget { campaign_id, terms, .. } => {
+            Action::Resume { campaign_id, terms, .. }
+            | Action::Adopt { campaign_id, terms, .. }
+            | Action::IncreaseBudget { campaign_id, terms, .. } => {
                 (Some(campaign_id.clone()), terms.total_micros())
             }
             Action::ResumeAd { campaign_id, .. } => (Some(campaign_id.clone()), 0),
@@ -1444,6 +1489,14 @@ impl AdsManager {
                 }
                 self.record(&campaign_id, &payer.universe_id, terms, &digest, Approval::Resume)?;
                 Self::patch(&client, &campaign_id, json!({ "status": "ACTIVE" }))
+            }
+            Action::Adopt { campaign_id, payer, terms } => {
+                let current = self.campaign(&campaign_id)?;
+                if live_terms(&current)? != terms || Payer::of(&current)? != payer {
+                    return denied("the campaign changed since it was proposed; propose again");
+                }
+                self.record(&campaign_id, &payer.universe_id, terms, &digest, Approval::Resume)?;
+                Ok(json!({ "adopted": campaign_id }))
             }
             Action::IncreaseBudget { campaign_id, payer, from_micros, terms } => {
                 let current = self.campaign(&campaign_id)?;
@@ -1541,6 +1594,260 @@ impl AdsManager {
         Ok(Some(out))
     }
 
+    // ------------------------------------------------------------ decisions and plays
+
+    /// Append what the optimiser did or held back, and why, to the owner-readable log.
+    /// The ads folder is closed to agent file tools, so only this code writes it.
+    fn log(&self, entries: &[Value]) {
+        if entries.is_empty() {
+            return;
+        }
+        let _guard = lock();
+        let dir = self.state_dir();
+        let path = dir.join(LOG_FILE);
+        let at = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let mut lines: Vec<String> = std::fs::read_to_string(&path)
+            .map(|t| t.lines().map(String::from).collect())
+            .unwrap_or_default();
+        for e in entries {
+            let mut e = e.clone();
+            e["at"] = json!(at);
+            e["time"] = json!(opencloud::iso_from_unix(at as i64));
+            lines.push(e.to_string());
+        }
+        let extra = lines.len().saturating_sub(LOG_KEEP_LINES);
+        lines.drain(..extra);
+        if std::fs::create_dir_all(&dir).is_ok() {
+            let tmp = dir.join(format!(".{LOG_FILE}.tmp"));
+            if std::fs::write(&tmp, lines.join("\n") + "\n").is_ok() {
+                let _ = std::fs::rename(&tmp, &path);
+            }
+        }
+    }
+
+    /// The newest decisions, newest last; optionally for one campaign.
+    pub fn decisions(&self, campaign_id: Option<&str>, limit: usize) -> Vec<Value> {
+        let text = std::fs::read_to_string(self.state_dir().join(LOG_FILE)).unwrap_or_default();
+        let mut all: Vec<Value> = text
+            .lines()
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .filter(|v| campaign_id.is_none_or(|c| v["campaign_id"] == c))
+            .collect();
+        let extra = all.len().saturating_sub(limit);
+        all.drain(..extra);
+        all
+    }
+
+    fn reports(&self) -> BTreeMap<String, Report> {
+        std::fs::read(self.state_dir().join(REPORTS_FILE))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+
+    /// A plays report the judge may use: recent, ending at least 48 hours ago (plays
+    /// arrive late) and after the campaign started.
+    fn usable_report(&self, campaign_id: &str, now: u64, started: u64) -> Option<Report> {
+        let r = self.reports().remove(campaign_id)?;
+        let fresh = now.saturating_sub(r.at) <= REPORT_MAX_AGE_SECS
+            && r.at <= now.saturating_add(CLOCK_SLACK_SECS);
+        (fresh && r.through.saturating_add(DATA_LAG_SECS) <= now && r.through > started)
+            .then_some(r)
+    }
+
+    /// Store what the agent read from Ads Manager's asset table: per thumbnail, with a
+    /// date range that ended on `through_day` (`YYYY-MM-DD`, UTC, included). Only
+    /// recorded campaigns and their approved thumbnails are accepted; the numbers can
+    /// only ever make the optimiser pause a thumbnail, never spend more.
+    pub fn record_report(
+        &self,
+        campaign_id: &str,
+        through_day: &str,
+        rows: &[Value],
+    ) -> Result<Value, AdsError> {
+        check_id(campaign_id)?;
+        let bad = |m: &str| AdsError::InvalidCampaign(format!("plays report: {m}"));
+        let through = opencloud::unix_from_iso(&format!("{through_day}T00:00:00Z"))
+            .ok_or_else(|| bad("through must be a day like 2026-12-08"))?
+            .saturating_add(DAY_SECS);
+        if rows.is_empty() || rows.len() > 20 {
+            return Err(bad("give 1 to 20 thumbnails"));
+        }
+        let num = |r: &Value, k: &str| -> Result<Option<f64>, AdsError> {
+            match r.get(k) {
+                None | Some(Value::Null) => Ok(None),
+                Some(v) => v
+                    .as_f64()
+                    .filter(|n| n.is_finite() && *n >= 0.0)
+                    .map(Some)
+                    .ok_or_else(|| bad(&format!("{k} must be a number"))),
+            }
+        };
+        let mut ads = BTreeMap::new();
+        for r in rows {
+            let asset = r["asset_id"]
+                .as_str()
+                .map(String::from)
+                .or_else(|| r["asset_id"].as_u64().map(|n| n.to_string()))
+                .unwrap_or_default();
+            roblox_id(&asset)?;
+            let impressions =
+                num(r, "impressions")?.ok_or_else(|| bad("every thumbnail needs impressions"))?;
+            let plays = num(r, "plays")?.ok_or_else(|| bad("every thumbnail needs plays"))?;
+            let clicks = num(r, "clicks")?;
+            if plays > impressions || clicks.is_some_and(|c| c > impressions) {
+                return Err(bad("plays and clicks cannot exceed impressions"));
+            }
+            let row = ReportRow {
+                impressions,
+                clicks,
+                plays,
+                spend_usd: num(r, "spend_usd")?,
+                playtime_secs: num(r, "playtime_secs")?,
+            };
+            if ads.insert(asset, row).is_some() {
+                return Err(bad("a thumbnail is listed twice"));
+            }
+        }
+        let _guard = lock();
+        let mut state = self.load()?;
+        let at = state.clock()?;
+        if through > at {
+            return Err(bad("through is in the future"));
+        }
+        let Some(approved) = state.campaigns.get(campaign_id) else {
+            return denied(
+                "that campaign is not under OpenRO's watch yet; propose adopting it first",
+            );
+        };
+        if let Some(stranger) = ads
+            .keys()
+            .find(|a| !approved.terms.creative_asset_ids.contains(a))
+        {
+            return denied(format!(
+                "thumbnail {stranger} is not one of this campaign's approved thumbnails"
+            ));
+        }
+        let count = ads.len();
+        let mut all = self.reports();
+        all.insert(campaign_id.to_string(), Report { at, through, ads });
+        let fail = |e: std::io::Error| AdsError::State(format!("cannot save {REPORTS_FILE}: {e}"));
+        let dir = self.state_dir();
+        std::fs::create_dir_all(&dir).map_err(fail)?;
+        let tmp = dir.join(format!(".{REPORTS_FILE}.tmp"));
+        std::fs::write(
+            &tmp,
+            serde_json::to_vec_pretty(&all).map_err(|e| AdsError::State(e.to_string()))?,
+        )
+        .map_err(fail)?;
+        std::fs::rename(&tmp, dir.join(REPORTS_FILE)).map_err(fail)?;
+        drop(_guard);
+        self.log(&[json!({ "campaign_id": campaign_id, "action": "plays_report", "reason": format!("{count} thumbnails read from Ads Manager, data through {through_day}") })]);
+        Ok(
+            json!({ "recorded": count, "data_through": through_day, "judging_starts": "the next optimiser pass, once the data is 48 hours old" }),
+        )
+    }
+
+    /// Where a recorded campaign stands: each thumbnail scored down the funnel, what to
+    /// do next, a brief for new thumbnails and the latest decisions. Reads only.
+    pub fn review(&self, campaign_id: &str) -> Result<Value, AdsError> {
+        check_id(campaign_id)?;
+        let (approved, cap, committed) = {
+            let _guard = lock();
+            let state = self.load()?;
+            let Some(a) = state.campaigns.get(campaign_id).cloned() else {
+                return denied(
+                    "that campaign is not under OpenRO's watch yet; propose adopting it first",
+                );
+            };
+            (a, self.cap_micros(), state.committed())
+        };
+        let client = self.client()?.quick();
+        let campaign = Self::send(
+            &client,
+            "GET",
+            &format!("{ADS}/campaigns/{campaign_id}"),
+            None,
+        )?;
+        let ads = Self::pages(
+            &client,
+            &format!("{ADS}/campaigns/{campaign_id}/ads"),
+            "ads",
+        )?;
+        let start = text(&campaign, "/schedule/startTime")?.to_string();
+        let report = self.reports().remove(campaign_id);
+        let stats = Self::metrics_with(
+            &client,
+            &approved.universe_id,
+            campaign_id,
+            &start,
+            &opencloud::now_iso(),
+        )
+        .ok();
+        let live = ads.iter().filter(|a| a["status"] == "ACTIVE").count();
+        let mut rows = Vec::new();
+        for ad in ads.iter().filter(|a| a["status"] == "ACTIVE") {
+            let (Some(ad_id), Some(asset)) = (ad["id"].as_str(), ad["creativeAssetId"].as_str())
+            else {
+                continue;
+            };
+            // A plays report is judged on its own numbers so impressions, clicks and plays share a window.
+            let from_report =
+                report
+                    .as_ref()
+                    .and_then(|r| r.ads.get(asset))
+                    .map(|r| optimizer::Row {
+                        asset_id: asset.to_string(),
+                        ad_id: Some(ad_id.to_string()),
+                        spend_usd: r.spend_usd,
+                        impressions: r.impressions,
+                        clicks: r.clicks,
+                        plays: Some(r.plays),
+                    });
+            let from_api = stats
+                .as_ref()
+                .and_then(|s| s.get(ad_id))
+                .map(|s| optimizer::Row {
+                    asset_id: asset.to_string(),
+                    ad_id: Some(ad_id.to_string()),
+                    spend_usd: s.spend_usd,
+                    impressions: s.impressions.unwrap_or(0.0),
+                    clicks: s.clicks,
+                    plays: None,
+                });
+            rows.extend(from_report.or(from_api));
+        }
+        let mut out = optimizer::review(&rows, live);
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        out["campaign"] = json!({
+            "id": campaign_id,
+            "status": campaign["status"],
+            "delivery": campaign["deliveryStatus"],
+            "starts": start,
+            "live_thumbnails": live,
+            "approved_budget": approved.terms.describe(),
+        });
+        out["plays_report"] = match &report {
+            Some(r) => {
+                json!({ "data_through": opencloud::iso_from_unix(r.through as i64), "age_hours": now.saturating_sub(r.at) / 3600 })
+            }
+            None => Value::Null,
+        };
+        out["spending"] = json!({
+            "cap": usd(cap),
+            "committed": usd(committed),
+            "spent_usd": stats.as_ref().map(|s| s.values().filter_map(|v| v.spend_usd).sum::<f64>()),
+        });
+        out["recent_decisions"] = json!(self.decisions(Some(campaign_id), 10));
+        Ok(out)
+    }
+
     // ------------------------------------------------------------ optimiser
 
     /// One bounded optimiser pass over approved campaigns. Call it as often as you
@@ -1579,7 +1886,35 @@ impl AdsManager {
                 actions.push(json!({ "campaign_id": id, "action": "hold", "reason": e.to_string() }));
             }
         }
-        json!({ "ran": true, "metric": "click_through_rate", "actions": actions })
+        self.log_actions(&actions);
+        json!({ "ran": true, "actions": actions })
+    }
+
+    /// Log every action, but a hold only when its reason changed, so a 15-minute loop
+    /// does not fill the log with the same sentence.
+    fn log_actions(&self, actions: &[Value]) {
+        static LAST_HOLD: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+        let mut last = LAST_HOLD.lock().unwrap_or_else(|e| e.into_inner());
+        let fresh: Vec<Value> = actions
+            .iter()
+            .filter(|a| {
+                let campaign = format!(
+                    "{}|{}",
+                    self.data_dir.display(),
+                    a["campaign_id"].as_str().unwrap_or("")
+                );
+                if a["action"] == "hold" {
+                    let reason = a["reason"].as_str().unwrap_or("").to_string();
+                    last.insert(campaign, reason.clone()) != Some(reason)
+                } else {
+                    last.remove(&campaign);
+                    true
+                }
+            })
+            .cloned()
+            .collect();
+        drop(last);
+        self.log(&fresh);
     }
 
     fn optimise(
@@ -1621,6 +1956,10 @@ impl AdsManager {
         }
 
         let ads = Self::pages(client, &format!("{ADS}/campaigns/{id}/ads"), "ads")?;
+        let assets: BTreeMap<String, String> = ads
+            .iter()
+            .filter_map(|a| Some((a["id"].as_str()?.to_string(), a["creativeAssetId"].as_str()?.to_string())))
+            .collect();
         let mut active = Vec::new();
         let mut unapproved = Vec::new();
         for ad in ads.iter().filter(|a| a["status"] == "ACTIVE") {
@@ -1656,12 +1995,14 @@ impl AdsManager {
             .copied()
             .filter(|id| ads.iter().any(|a| a["id"] == *id && a["deliveryStatus"] == "SERVING"))
             .collect();
-        match self.judge(client, id, approved, &campaign, start, &serving, now)? {
+        match self.judge(client, id, approved, &campaign, start, &serving, &assets, now)? {
             Err(reason) => actions.push(json!({ "campaign_id": id, "action": "hold", "reason": reason })),
             Ok(loser) => {
                 // Written down before it is sent: a failed save means no pause, and a
                 // failed send still uses up the day.
                 let ad = loser.ad_id.clone();
+                let (pause_metric, pause_hits, pause_shown) = (loser.metric.clone(), loser.clicks, loser.impressions);
+                let (pause_best_hits, pause_best_shown, pause_until) = (loser.best_clicks, loser.best_impressions, loser.data_until.clone());
                 let claimed = self.update(id, |a| {
                     let free = a.last_pause.as_ref().is_none_or(|p| now >= p.at.saturating_add(DAY_SECS));
                     if free {
@@ -1672,7 +2013,19 @@ impl AdsManager {
                 if claimed != Some(true) {
                     return Ok(());
                 }
-                pause(actions, Some(&ad), "click rate is far below the best thumbnail's; check its plays in Ads Manager");
+                let reason = format!(
+                    "{} rate {:.2}% ({} of {} views) is far below the best thumbnail's {:.2}% ({} of {}), data through {}{}",
+                    pause_metric,
+                    pause_hits / pause_shown * 100.0,
+                    pause_hits,
+                    pause_shown,
+                    pause_best_hits / pause_best_shown * 100.0,
+                    pause_best_hits,
+                    pause_best_shown,
+                    pause_until,
+                    if pause_metric == "clicks" { "; check its plays in Ads Manager" } else { "" },
+                );
+                pause(actions, Some(&ad), &reason);
                 if actions.last().is_some_and(|a| a["error"].is_null()) {
                     self.update(id, |a| {
                         if let Some(p) = &mut a.last_pause {
@@ -1695,6 +2048,7 @@ impl AdsManager {
         campaign: &Value,
         start: &str,
         serving: &[&str],
+        assets: &BTreeMap<String, String>,
         now: u64,
     ) -> Result<Result<AdPause, &'static str>, AdsError> {
         if campaign["deliveryStatus"] != "SERVING" {
@@ -1721,58 +2075,57 @@ impl AdsManager {
         if serving.len() <= MIN_LIVE_ADS {
             return Ok(Err("two or fewer ads are serving"));
         }
-        let cutoff = now.saturating_sub(DATA_LAG_SECS) / DAY_SECS * DAY_SECS;
-        if cutoff <= started {
-            return Ok(Err("no full day of data is 48 hours old yet"));
-        }
-        let until = opencloud::iso_from_unix(cutoff as i64);
-        let stats = Self::metrics_with(client, &approved.universe_id, id, start, &until)?;
-        // (ad, impressions, clicks). One unreadable ad could be the best one.
-        let mut rows = Vec::new();
-        for ad in serving {
-            let row = stats
-                .get(*ad)
-                .filter(|s| !s.suspect)
-                .and_then(|s| Some((*ad, s.impressions?, s.clicks?)))
-                .filter(|(_, shown, clicks)| *shown > 0.0 && clicks <= shown);
-            let Some(row) = row else { return Ok(Err("an ad has missing or unreadable data")) };
-            rows.push(row);
-        }
-        let rate = |(_, shown, clicks): &(&str, f64, f64)| clicks / shown;
-        let Some(&best) = rows.iter().max_by(|a, b| rate(a).total_cmp(&rate(b))) else {
-            return Ok(Err("no data"));
+        let (rows, metric, need, until) = match self.usable_report(id, now, started) {
+            Some(report) => {
+                // Plays are what the owner pays for, so they judge whenever they are fresh.
+                let mut rows = Vec::new();
+                for ad in serving {
+                    let row = assets
+                        .get(*ad)
+                        .and_then(|asset| report.ads.get(asset))
+                        .filter(|r| r.impressions > 0.0 && r.plays <= r.impressions)
+                        .map(|r| (*ad, r.impressions, r.plays));
+                    let Some(row) = row else { return Ok(Err("the plays report is missing a serving thumbnail")) };
+                    rows.push(row);
+                }
+                (rows, "plays", optimizer::PLAYS, opencloud::iso_from_unix(report.through as i64))
+            }
+            None => {
+                let cutoff = now.saturating_sub(DATA_LAG_SECS) / DAY_SECS * DAY_SECS;
+                if cutoff <= started {
+                    return Ok(Err("no full day of data is 48 hours old yet"));
+                }
+                let until = opencloud::iso_from_unix(cutoff as i64);
+                let stats = Self::metrics_with(client, &approved.universe_id, id, start, &until)?;
+                // One unreadable ad could be the best one.
+                let mut rows = Vec::new();
+                for ad in serving {
+                    let row = stats
+                        .get(*ad)
+                        .filter(|s| !s.suspect)
+                        .and_then(|s| Some((*ad, s.impressions?, s.clicks?)))
+                        .filter(|(_, shown, clicks)| *shown > 0.0 && clicks <= shown);
+                    let Some(row) = row else { return Ok(Err("an ad has missing or unreadable data")) };
+                    rows.push(row);
+                }
+                (rows, "clicks", optimizer::CLICKS, until)
+            }
         };
-        let (best_ad, best_shown, best_clicks) = best;
-        if best_shown < MIN_IMPRESSIONS || best_clicks < MIN_BEST_CLICKS {
-            return Ok(Err("the best click rate does not have enough views and clicks yet"));
-        }
-        let best_rate = rate(&best);
-        let loser = rows
-            .iter()
-            .filter(|row| {
-                let (_, shown, clicks) = **row;
-                if shown < MIN_IMPRESSIONS || shown * best_rate < MIN_EXPECTED_CLICKS {
-                    return false;
-                }
-                if rate(row) * LOSER_CTR_RATIO >= best_rate {
-                    return false;
-                }
-                // Two-proportion z test with the pooled rate.
-                let pooled = (clicks + best_clicks) / (shown + best_shown);
-                let error = (pooled * (1.0 - pooled) * (1.0 / shown + 1.0 / best_shown)).sqrt();
-                error > 0.0 && (best_rate - rate(row)) / error >= LOSER_Z
-            })
-            .min_by(|a, b| rate(a).total_cmp(&rate(b)));
-        let Some(&(ad, shown, clicks)) = loser else { return Ok(Err("no ad is clearly worse than the best")) };
+        let Some((ad, best_ad)) = optimizer::clear_loser(&rows, need) else {
+            return Ok(Err("no thumbnail is clearly worse than the best, or there is not enough data yet"));
+        };
+        let of = |name: &str| rows.iter().find(|r| r.0 == name).map_or((0.0, 0.0), |r| (r.1, r.2));
+        let ((shown, hits), (best_shown, best_hits)) = (of(ad), of(best_ad));
         Ok(Ok(AdPause {
             at: now,
             ad_id: ad.to_string(),
             impressions: shown,
-            clicks,
+            clicks: hits,
             best_ad_id: best_ad.to_string(),
             best_impressions: best_shown,
-            best_clicks,
+            best_clicks: best_hits,
             data_until: until,
+            metric: metric.to_string(),
             done: false,
         }))
     }

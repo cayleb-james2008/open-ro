@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- **Ads optimizer:** a campaign made in Ads Manager can be adopted with one approval (nothing starts); thumbnails are judged by plays read from Ads Manager, with click rate as the fallback; every pause and approval is logged with its numbers; `ads_review` scores each thumbnail down the funnel and briefs new ones (`ads_report`, `ads_review`, skill `ads-optimizer`, `docs/ADS-OPTIMIZER.md`).
+
 - **3D models and videos get the art check too:** textures inside models and frames sampled through videos are checked for blood, gore and substances before upload. Anything that cannot be opened or looked at is refused with the reason.
 - **Game icon and store thumbnails get the art check too:** setting them through Creator Hub now needs the same clean blood, gore and substance check as every other image upload.
 - **No banner when you are offline:** the automatic update check failing for lack of internet no longer shows an error at the top of the app; pressing Check updates still says so.
