@@ -4124,6 +4124,27 @@ fn handle(
             }
             respond_json(&mut stream, "200 OK", &config_snapshot(shared));
         }
+        ("POST", "/api/model/test") => {
+            if !host_allowed(&req.host, &[]) {
+                respond_err(&mut stream, "403 Forbidden", "only allowed from this machine (loopback)");
+                break 'req_done;
+            }
+            let model = match shared.agent.try_lock() {
+                Ok(g) => g.as_ref().map(|a| a.model.clone()),
+                Err(_) => {
+                    respond_json(&mut stream, "200 OK", &json!({"ok": false, "error": "OpenRO is busy right now. Try again in a moment."}));
+                    break 'req_done;
+                }
+            };
+            let out = match model {
+                Some(m) => m.chat(&[json!({"role": "user", "content": "Reply with the single word OK."})]),
+                None => Err("No AI is chosen yet.".to_string()),
+            };
+            match out {
+                Ok(_) => respond_json(&mut stream, "200 OK", &json!({"ok": true})),
+                Err(e) => respond_json(&mut stream, "200 OK", &json!({"ok": false, "error": crate::model::redact_model_error(&e, &[])})),
+            }
+        }
         ("POST", "/api/config") => {
             if !host_allowed(&req.host, &[]) {
                 respond_err(&mut stream, "403 Forbidden", "changing settings is only allowed from this machine (loopback)");
@@ -6229,6 +6250,7 @@ fn config_snapshot(shared: &Shared) -> Value {
         "backup_provider": cfg.backup_provider.clone().unwrap_or_else(|| "none".to_string()),
         "backup_used": crate::model::backup_last_used().map(|b| json!({ "label": b.label, "at": b.at_unix })),
         "has_api_key": has_key,
+        "key_source": if cfg.api_key.as_ref().is_some_and(|k| !k.trim().is_empty()) { "saved" } else if has_key { "old_signin_file" } else { "none" },
         "api_key_masked": masked,
         "model_configured": configured,
         "is_loopback_model": is_loopback,

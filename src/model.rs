@@ -62,12 +62,14 @@ pub const USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36
 /// Teamwork uses it to re-read the credential store and retry with a bounded
 /// budget, so a rotated credential self-heals while a permanently invalid key
 /// still stops after the budget is spent.
+/// Plain phrase the app looks for to offer the "paste your key" box.
+pub const GO_KEY_REJECTED: &str = "OpenCode Go rejected the key.";
 pub const CREDENTIAL_RETRY_MARKER: &str = "OPENRO_CREDENTIAL_RETRY";
 
 /// Build a credential-rotation error. Never call with a key value.
 pub fn credential_retry_error(provider_id: &str, effort: &str, http_status: u16) -> String {
     format!(
-        "{CREDENTIAL_RETRY_MARKER} provider={provider_id} effort={effort} http={http_status} - saved credential was rejected (likely rotated); refreshing from credential store"
+        "{CREDENTIAL_RETRY_MARKER} provider={provider_id} effort={effort} http={http_status} - {GO_KEY_REJECTED} The key in the old OpenCode sign-in file no longer works; refreshing from credential store"
     )
 }
 
@@ -771,6 +773,8 @@ pub struct ModelClient {
     oc_bin: Option<PathBuf>,
     oc_dir: PathBuf,
     oc_timeout: Duration,
+    /// True when the key came from the old OpenCode sign-in file, not from Settings.
+    login_file_key: bool,
     /// Optional backup AI the person chose in Settings (`If my AI fails, try:`).
     /// Never set unless they picked one.
     backup: Option<Box<ModelClient>>,
@@ -820,8 +824,19 @@ impl ModelClient {
             oc_bin: None,
             oc_dir: default_agy_dir().parent().unwrap_or(std::path::Path::new(".")).join("opencode-cli"),
             oc_timeout: Duration::from_secs(180),
+            login_file_key: false,
             backup: None,
         }
+    }
+
+    /// Mark the key as read from the old OpenCode sign-in file.
+    pub fn from_login_file(mut self) -> Self {
+        self.login_file_key = true;
+        self
+    }
+
+    pub fn key_from_login_file(&self) -> bool {
+        self.login_file_key
     }
 
     /// The Antigravity CLI provider with the given model (default Hydrogen).
@@ -1110,7 +1125,7 @@ impl ModelClient {
                     // Only a saved OpenCode credential can self-heal by being
                     // re-read after rotation. A plain API key stays a flat
                     // permanent error: bounded retries never resurrect it.
-                    if let Some(provider) = self.opencode_bridge_provider() {
+                    if let Some(provider) = self.opencode_bridge_provider().filter(|_| self.login_file_key) {
                         let effort = self.effort().unwrap_or(crate::zengo::Effort::High.as_str());
                         let status = match &e {
                             ureq::Error::Status(code, _) => *code,
@@ -1118,6 +1133,9 @@ impl ModelClient {
                         };
                         return Err(credential_retry_error(provider, effort, status));
                     }
+                }
+                if blocked && self.opencode_bridge_provider().is_some() {
+                    return Err(format!("{GO_KEY_REJECTED} Paste a current key in Settings, then send it again."));
                 }
                 return Err(self.scrub_key(&format!(
                     "The model did not answer, so nothing was built. {} (Details: {detail})",
@@ -1727,6 +1745,14 @@ mod tests {
         let seen = seen.borrow();
         assert_eq!(seen[0], ("thinking".to_string(), "They greeted me. ".to_string()));
         assert_eq!(seen.iter().filter(|(k, _)| k == "text").count(), 2);
+    }
+
+    #[test]
+    fn only_the_old_signin_file_key_is_marked_for_rotation_retry() {
+        let pasted = ModelClient::new(crate::zengo::GO_BASE_URL.to_string(), "hy4-flash".to_string(), Some("pasted".to_string()));
+        assert!(!pasted.key_from_login_file());
+        assert!(pasted.from_login_file().key_from_login_file());
+        assert!(credential_retry_error("opencode-go", "high", 401).contains(GO_KEY_REJECTED));
     }
 
     #[test]

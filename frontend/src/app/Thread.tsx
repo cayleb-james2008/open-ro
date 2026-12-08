@@ -23,6 +23,7 @@ import { stripGenerativeUiBlocks } from "./GenerativeUiRenderer";
 import { ApprovalGateCard } from "./affect/ApprovalGateCard";
 import { CheckpointTimeline, type CheckpointNode } from "./affect/CheckpointTimeline";
 import { OpenRoLogo } from "./OpenRoLogo";
+import { GoKeyFix, isGoKeyRejected } from "./GoKeyFix";
 import type { CreatorHubSetupResult } from "./ship/api";
 import { Spinner } from "@/components/ui/spinner";
 import { Pill } from "@/components/kibo-ui/pill";
@@ -744,6 +745,8 @@ export function AgentMessage({
           </Button>
         )}
       </div>
+
+      {bad && isGoKeyRejected(text) && <GoKeyFix />}
 
       <AdaptiveAgentCards
         text={text}

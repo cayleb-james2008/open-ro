@@ -257,6 +257,8 @@ export type ConfigSnap = {
   antigravity_issue?: AntigravityIssue | null;
   has_api_key: boolean;
   api_key_masked: string | null;
+  /** Where the AI key comes from: pasted in Settings, the old OpenCode sign-in file, or nowhere. */
+  key_source?: "saved" | "old_signin_file" | "none";
   model_configured: boolean;
   is_loopback_model: boolean;
   studio_connected: boolean;

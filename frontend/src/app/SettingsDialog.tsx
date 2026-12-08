@@ -771,7 +771,9 @@ export function SettingsDialog({
                                 cfg?.has_api_key && !clearKey
                                   ? keyAddressChanged
                                     ? "Type the key for this address"
-                                    : `Saved (${cfg.api_key_masked || "configured"}) (leave blank to keep)`
+                                    : cfg.key_source === "old_signin_file"
+                                      ? "Only the old OpenCode sign-in file is used. Paste your current key"
+                                      : `Saved (${cfg.api_key_masked || "configured"}) (leave blank to keep)`
                                   : "Leave empty for an AI running on this computer"
                               }
                               aria-describedby={keyAddressChanged ? "settings-key-address-note" : undefined}

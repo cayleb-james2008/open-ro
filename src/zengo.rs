@@ -291,7 +291,8 @@ pub fn client_from_auth_text(
             TARGET_MODEL_ID.to_string(),
             Some(key),
         )
-        .with_effort(effort.as_str()),
+        .with_effort(effort.as_str())
+        .from_login_file(),
     )
 }
 
