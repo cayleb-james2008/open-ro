@@ -702,7 +702,7 @@ export function SettingsDialog({
                           <Button
                             variant={baseUrl.trim() === GO_URL ? "default" : "outline"}
                             size="sm"
-                            onClick={() => { setBaseUrl(GO_URL); setModelId("hy4-flash-free"); }}
+                            onClick={() => { setBaseUrl(GO_URL); setModelId("hy4-flash"); }}
                             className="h-auto min-h-11 w-full flex-col items-start gap-0.5 py-2 text-left sm:h-auto"
                           >
                             <span className="text-xs font-medium">OpenCode Go (recommended)</span>
