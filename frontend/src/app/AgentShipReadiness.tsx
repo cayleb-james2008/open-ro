@@ -102,12 +102,12 @@ export function AgentShipReadiness({
           <span>{SAFETY_LOCKS.join(" · ")}</span>
         </p>
 
-        <p className="text-xs text-ink-2">
-          {ship.cloud?.has_key
-            ? "Creator Cloud connected (private staging only; public publishing and paid promos stay locked)."
-            : ""}
-          {checks.length > 0 && ` Checks passed: ${checks.length} of ${checks.length + blockers.length}.`}
-        </p>
+        {(ship.cloud?.has_key || checks.length > 0) && (
+          <p className="text-xs text-ink-2">
+            {ship.cloud?.has_key && "Creator Cloud connected (private staging only; public publishing and paid promos stay locked). "}
+            {checks.length > 0 && `Checks passed: ${checks.length} of ${checks.length + blockers.length}.`}
+          </p>
+        )}
       </section>
 
       <SegmentedControl aria-label="Ship section" size="sm" className="w-fit max-w-full flex-none overflow-x-auto">
