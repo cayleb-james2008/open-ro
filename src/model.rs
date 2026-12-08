@@ -1471,6 +1471,14 @@ pub fn model_from_config(
         let base = env_base.unwrap_or_else(|| DEFAULT_BASE_URL.to_string());
         let def_model = if is_agy_url(&base) { AGY_DEFAULT_MODEL } else { DEFAULT_MODEL_ID };
         ModelClient::new(base, env_model.unwrap_or_else(|| def_model.to_string()), env_key)
+    } else if let (Some(p), Some(key)) = (bridge, cfg.api_key.clone()) {
+        // A key pasted in Settings beats the old OpenCode sign-in file.
+        ModelClient::new(
+            crate::zengo::base_url_for_provider(p).unwrap().to_string(),
+            cfg.model_id.clone().filter(|m| !m.trim().is_empty()).unwrap_or_else(|| crate::zengo::TARGET_MODEL_ID.to_string()),
+            Some(key),
+        )
+        .with_effort(crate::zengo::Effort::High.as_str())
     } else if bridge.is_some_and(|p| crate::zengo::discover().iter().any(|s| s.provider == p && s.connected)) {
         // Saved OpenCode Zen/Go login the person chose: real HTTP client, correct
         // base URL, Bearer header, hy4-flash-free, reasoningEffort=high.
