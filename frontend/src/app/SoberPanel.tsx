@@ -250,10 +250,11 @@ export function SoberPanel({ projectId }: { projectId?: string | null }) {
               <span>{busy ? "Starting…" : "Start"}</span>
             </Button>
           )}
+          {running && (
+          <>
           <Button
             variant="ghost"
             size="xs"
-            disabled={!running}
             onClick={() => void grabFrame()}
             aria-label="Take a picture of the game"
             className="text-ink-2 hover:text-ink max-md:min-h-11"
@@ -274,6 +275,8 @@ export function SoberPanel({ projectId }: { projectId?: string | null }) {
             <ScrollText className="size-3.5" strokeWidth={1.5} aria-hidden />
             <span>Logs</span>
           </Button>
+          </>
+          )}
         </div>
       </div>
 

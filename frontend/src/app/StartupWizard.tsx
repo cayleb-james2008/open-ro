@@ -246,7 +246,7 @@ export function StartupWizard({
                   {(cfg?.detected_gateways ?? []).length > 0 && (
                     <div className="flex flex-wrap gap-1.5" aria-label="AI found on this computer">
                       {cfg!.detected_gateways.map((gw) => (
-                        <Button key={`${gw.base_url}-${gw.model_id}`} variant={baseUrl.trim() === gw.base_url && modelId.trim() === gw.model_id ? "secondary" : "outline"} size="sm" onClick={() => { setBaseUrl(gw.base_url); setModelId(gw.model_id); }} className="max-md:min-h-11">
+                        <Button key={`${gw.base_url}-${gw.model_id}`} variant={baseUrl.trim() === gw.base_url && modelId.trim() === gw.model_id ? "secondary" : "outline"} size="sm" onClick={() => { setBaseUrl(gw.base_url); setModelId(gw.model_id); }} className="h-auto max-w-full whitespace-normal break-all py-1.5 text-left max-md:min-h-11">
                           Found on this computer: <span className="font-mono">{gw.model_id}</span>
                         </Button>
                       ))}
@@ -262,10 +262,13 @@ export function StartupWizard({
                   {company ? (
                     <a href={company.keyUrl} target="_blank" rel="noreferrer" className="text-xs font-medium text-ink underline">Get your {company.name} key (opens their website)</a>
                   ) : (
-                    <>
+                    <details open={!baseUrl.trim()} className="text-[13px] text-ink-2">
+                      <summary className="min-h-8 cursor-pointer py-1.5 max-md:min-h-11">Using a different AI? Enter its address</summary>
+                      <div className="flex flex-col gap-2 pt-1">
                       <Input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="Web address of your AI (https://…)" className="font-mono text-xs" aria-label="Web address of your AI" />
                       <Input value={modelId} onChange={(e) => setModelId(e.target.value)} placeholder="Model name" className="font-mono text-xs" aria-label="Model name" />
-                    </>
+                      </div>
+                    </details>
                   )}
                   <Input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="Your key" className="font-mono text-xs" aria-label="Your key" />
                   <p className="text-xs text-ink-2">

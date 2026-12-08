@@ -4165,6 +4165,7 @@ export function App() {
               <Layers className="size-3.5" strokeWidth={1.5} aria-hidden />
               <span className="max-sm:sr-only">Starters</span>
             </Button>
+            {(hasConversation || shownDiffs.length > 0 || proposals.length > 0) && (
             <Button
               variant="ghost"
               size="xs"
@@ -4176,6 +4177,7 @@ export function App() {
               <FileDiff className="size-3.5" strokeWidth={1.5} aria-hidden />
               <span className="max-sm:sr-only">Inspect diff</span>
             </Button>
+            )}
             {(narrow || leftDockCollapsed) && (
               <Button
                 variant="ghost"
@@ -4247,7 +4249,9 @@ export function App() {
             </div>
 
             {/* Subtle prompt fill suggestions */}
-            <div className="flex flex-wrap items-center justify-center gap-1.5" data-prompt-chips>
+            <details className="text-[13px] text-ink-2">
+              <summary className="mx-auto w-fit cursor-pointer rounded-md px-2 py-1.5 hover:text-ink max-md:min-h-11 max-md:py-3">More ideas</summary>
+            <div className="flex flex-wrap items-center justify-center gap-1.5 pt-2" data-prompt-chips>
               {[
                 { label: "Anime card battler", prompt: "Build a polished anime card battle game with packs, equip deck, and NPC fights" },
                 { label: "Obby with coins", prompt: "Build an obby with 4 checkpoints, jump pads, and coin leaderstats" },
@@ -4269,6 +4273,7 @@ export function App() {
                 </Button>
               ))}
             </div>
+            </details>
           </div>
         ) : (
           (hasConversation || proposals.length > 0) && (
