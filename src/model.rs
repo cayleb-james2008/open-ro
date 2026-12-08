@@ -1363,7 +1363,7 @@ impl ModelClient {
 
 /// Model asked to look at pictures when the active route is the OpenCode Go
 /// bridge (its default text model has no eyes). `OPENRO_VISION_MODEL_ID` overrides it.
-pub const GO_VISION_MODEL_ID: &str = "gemini-4-argon";
+pub const GO_VISION_MODEL_ID: &str = "hy4-flash";
 const VISION_MAX_IMAGES: usize = 8;
 const VISION_MAX_IMAGE_BYTES: u64 = 6_000_000;
 
