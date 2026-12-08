@@ -12,7 +12,7 @@ import { call, enc } from "./ship/api";
 
 const GO_URL = "https://opencode.ai/inference/go/openai/v1";
 const AI_COMPANIES = [
-  { name: "OpenCode Go", baseUrl: GO_URL, modelId: "hy4-flash-free", keyUrl: "https://opencode.ai/go" },
+  { name: "OpenCode Go", baseUrl: GO_URL, modelId: "hy4-flash", keyUrl: "https://opencode.ai/go" },
   { name: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", modelId: "anthropic/claude-sonnet-4.5", keyUrl: "https://openrouter.ai/keys" },
   { name: "Claude", baseUrl: "https://api.anthropic.com/v1", modelId: "claude-sonnet-5-5", keyUrl: "https://console.anthropic.com/settings/keys" },
   { name: "ChatGPT (OpenAI)", baseUrl: "https://api.openai.com/v1", modelId: "gpt-4.1", keyUrl: "https://platform.openai.com/api-keys" },
@@ -39,7 +39,7 @@ export function StartupWizard({
   const [step, setStep] = useState<1 | 2>(1);
   const [cfg, setCfg] = useState<ConfigSnap | null>(null);
   const [provider, setProvider] = useState<"antigravity" | "openai">("openai");
-  const [modelId, setModelId] = useState("hy4-flash-free");
+  const [modelId, setModelId] = useState("hy4-flash");
   const [baseUrl, setBaseUrl] = useState(GO_URL);
   const [apiKey, setApiKey] = useState("");
   const [ownAddress, setOwnAddress] = useState(false);
@@ -73,7 +73,7 @@ export function StartupWizard({
       const useAgy = c.provider === "antigravity";
       const saved = c.provider === "opencode-go" || c.has_api_key;
       setProvider(useAgy ? "antigravity" : "openai");
-      setModelId(useAgy ? c.model_id || c.antigravity_default_model || "gemini-4-hydrogen-high" : saved && c.model_id ? c.model_id : "hy4-flash-free");
+      setModelId(useAgy ? c.model_id || c.antigravity_default_model || "gemini-4-hydrogen-high" : saved && c.model_id ? c.model_id : "hy4-flash");
       setBaseUrl(useAgy ? "" : saved && c.base_url ? c.base_url : GO_URL);
     } catch { /* ignore */ }
     await refreshEmbed();
@@ -97,7 +97,7 @@ export function StartupWizard({
       const res = await post<ConfigSnap & { ok?: boolean; error?: string }>("/api/config", {
         provider,
         base_url: provider === "antigravity" ? "agy://antigravity" : baseUrl.trim(),
-        model_id: modelId.trim() || (provider === "antigravity" ? "gemini-4-hydrogen-high" : "hy4-flash-free"),
+        model_id: modelId.trim() || (provider === "antigravity" ? "gemini-4-hydrogen-high" : "hy4-flash"),
         api_key: provider === "openai" && apiKey.trim() ? apiKey.trim() : undefined,
       });
       if (res.ok === false) { toast.error(res.error || "Could not save model."); return; }
@@ -219,7 +219,7 @@ export function StartupWizard({
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <Button
                   variant={provider === "openai" ? "default" : "outline"}
-                  onClick={() => { setProvider("openai"); if (!baseUrl.trim() || baseUrl === "agy://antigravity") { setBaseUrl(GO_URL); setModelId("hy4-flash-free"); } }}
+                  onClick={() => { setProvider("openai"); if (!baseUrl.trim() || baseUrl === "agy://antigravity") { setBaseUrl(GO_URL); setModelId("hy4-flash"); } }}
                   className="h-auto flex-col items-start gap-1 whitespace-normal py-3 text-left sm:h-auto"
                 >
                   <span className="inline-flex items-center gap-1.5 text-sm font-medium"><Cpu className="size-4" strokeWidth={1.5} aria-hidden />OpenCode Go (recommended)</span>
