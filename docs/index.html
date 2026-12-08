@@ -11,19 +11,21 @@
 /* Concept: the page is the product's own conversation, a request on the left, the approval you give on the right. */
 :root{
   color-scheme:light dark;
-  --ground:#f6f5f1; --surface:#ebe9e2; --ink:#16181d; --muted:#4a505c;
-  --accent:#1f4fd8; --accent-ink:#fff; --paper:#16181d; --paper-ink:#f6f5f1;
-  --small:14px; --body:18px; --lead:22px; --head:clamp(30px,4.2vw,48px); --display:clamp(38px,6.6vw,84px);
+  --ground:#f6f4f8; --surface:#ebe7f1; --ink:#16131c; --muted:#57526a;
+  --accent:#b81a6e; --accent-ink:#fff; --paper:#16131c; --paper-ink:#f6f4f8;
+  --small:14px; --body:18px; --lead:22px; --head:clamp(30px,4.2vw,48px); --display:clamp(36px,5.2vw,68px);
   --ease:cubic-bezier(.23,1,.32,1);
   --pad:max(20px,env(safe-area-inset-left)); --padr:max(20px,env(safe-area-inset-right));
 }
 @media (prefers-color-scheme:dark){:root{
-  --ground:#101216; --surface:#1a1d23; --ink:#eceae4; --muted:#b3b8c3;
-  --accent:#8fa9ff; --accent-ink:#0b1030; --paper:#eceae4; --paper-ink:#16181d;
+  --ground:#110e16; --surface:#1e1a26; --ink:#efecf4; --muted:#a39db3;
+  --accent:#ff6fae; --accent-ink:#1a0b12; --paper:#efecf4; --paper-ink:#16131c;
 }}
+@font-face{font-family:Geist;font-weight:400;font-display:swap;src:url(fonts/Geist-Regular.woff2) format("woff2")}
+@font-face{font-family:Geist;font-weight:500 700;font-display:swap;src:url(fonts/Geist-Medium.woff2) format("woff2")}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--ground);color:var(--ink);font:400 var(--body)/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;font-variant-numeric:tabular-nums}
+body{margin:0;background:var(--ground);color:var(--ink);font:400 var(--body)/1.5 Geist,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;font-variant-numeric:tabular-nums}
 ::selection{background:var(--accent);color:var(--accent-ink)}
 a{color:inherit}
 :focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius:4px}
@@ -39,7 +41,7 @@ nav a:hover{color:var(--ink)}
 .btn.quiet{background:var(--surface);color:var(--ink)}
 @media (hover:hover) and (pointer:fine){.btn.quiet:hover{background:var(--ink);color:var(--ground)}}
 h1,h2,h3{margin:0;font-weight:650;letter-spacing:-.03em;line-height:1.02;text-wrap:balance}
-h1{font-size:var(--display);max-width:13ch}
+h1{font-size:var(--display);max-width:19ch;line-height:1.06}
 h2{font-size:var(--head)}
 h3{font-size:var(--lead);letter-spacing:-.01em;line-height:1.2}
 p{margin:0;text-wrap:pretty}
@@ -92,7 +94,7 @@ footer a{padding:10px 0;display:inline-block}
 
 <main id="top">
 <div class="wrap hero">
-  <h1>An agent swarm that builds your game.</h1>
+  <h1>An agent swarm that builds your Roblox game ideas end to end.</h1>
   <p class="lead">Type your Roblox idea. A team of agents works on the scripts, screens, art, playtests and Discord, and you approve the steps that matter.</p>
   <div class="actions">
     <a class="btn" href="https://github.com/cayleb-james2008/open-ro/releases/latest">Download Open-Ro</a>
@@ -100,7 +102,7 @@ footer a{padding:10px 0;display:inline-block}
   </div>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="screenshots/hero-dark.png">
-    <img class="shot" src="screenshots/hero-light.png" width="1440" height="900" alt="Open-Ro while an agent team builds a sky island obby: the request and task list in the chat, and a map of the agents working on the right.">
+    <img class="shot" fetchpriority="high" src="screenshots/hero-light.png" width="1440" height="900" alt="Open-Ro while an agent team builds a sky island obby: the request and task list in the chat, and a map of the agents working on the right.">
   </picture>
 </div>
 
