@@ -1,0 +1,5 @@
+# GitHub Pages serves this folder. Only the landing page is public there;
+# the working notes stay readable in the repo.
+exclude:
+  - "*.md"
+  - architecture.svg
