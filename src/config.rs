@@ -39,7 +39,7 @@ pub fn scratch_root() -> PathBuf {
 
 #[derive(Clone, Debug, Default)]
 pub struct RuntimeConfig {
-    /// `"antigravity"` | `"openai"`
+    /// `"opencode-go"` | `"openai"`
     pub provider: Option<String>,
     pub base_url: Option<String>,
     pub model_id: Option<String>,
@@ -68,6 +68,13 @@ pub struct RuntimeConfig {
 }
 
 impl RuntimeConfig {
+    /// True for a choice saved by an older version for a provider that no longer
+    /// exists; callers ignore it and use the default route.
+    pub fn has_retired_provider(&self) -> bool {
+        self.provider.as_deref() == Some("antigravity")
+            || self.base_url.as_deref().is_some_and(|u| u.trim().starts_with("agy://"))
+    }
+
     pub fn load(dir: &Path) -> Self {
         let path = dir.join("config.json");
         let Ok(text) = std::fs::read_to_string(&path) else {
@@ -265,7 +272,7 @@ mod tests {
         assert_eq!(url_origin("https://evil.test%2f@models.example.test/v1"), None);
         assert_eq!(url_origin("https://models.example.test /v1"), None);
         assert_eq!(url_origin("http://[::1]:8080/v1").as_deref(), Some("http://[::1]:8080"));
-        assert_eq!(url_origin("agy://antigravity"), None);
+        assert_eq!(url_origin("opencode-cli://local"), None);
     }
 
     #[test]

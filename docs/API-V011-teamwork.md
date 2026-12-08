@@ -41,7 +41,7 @@ Starts a multi-agent run for `goal`.
   Elements may be role strings (`"systems"`) or `{ "name": "systems", "role": "systems", "brief"?: "...", "model"?: "..." }`.
   A `coordinator` agent is always created automatically, and at least one `verifier` agent is always included.
 - `max_concurrency` (optional integer, default `2`, clamped `1..=16`): maximum simultaneous model calls across agents.
-- `model_id` (optional string): model override for the run; defaults to OpenRO's configured model (e.g. `gemini-4-hydrogen-high` via Antigravity `agy`).
+- `model_id` (optional string): model override for the run; defaults to OpenRO's configured model (OpenCode Go by default).
 
 ### `GET /api/teamwork/:id`
 
@@ -55,7 +55,7 @@ Returns full state for run `:id`.
   - `storage_dir`: string
   - `status`: `"running" | "completed" | "stopped" | "failed"`
   - `model_id`: string
-  - `provider`: `"antigravity" | "openai"`
+  - `provider`: `"opencode-go" | "openai"`
   - `max_concurrency`: number
   - `active_model_calls`: number
   - `board_seq`: number (highest `seq` on `board.jsonl`)
@@ -170,7 +170,7 @@ history (`messages`: `[{ role, content }]`). Supports `?since=<trace_seq>`.
    `openro(<role>): <task> [team <run> task <id>]`
    and stores `commit_sha` on the task.
 6. **Quota-aware scheduler**: At most `max_concurrency` (default `2`) model calls execute
-   concurrently. On an `agy` quota/429 error, the scheduler extracts the reset phrase (e.g.
+   concurrently. On a quota/429 error, the scheduler extracts the reset phrase (e.g.
    `resets in 2h13m`), sets `run.quota`, posts a `quota` event to the board and SSE stream, and
    pauses model calls until the reset window or manual stop/resume.
 7. **Restart resume**: On OpenRO startup, `TeamworkManager` scans `<data_dir>` and registered project
@@ -205,7 +205,7 @@ Event types: `status` (initial snapshot), `board` (new board post), `task` (task
 
 ## 4. Agent Step Loop & Tools
 
-Each Teamwork agent runs a pure-text JSON step loop on OpenRO's active model (`gemini-4-hydrogen-high` via `agy` or configured HTTP endpoint) inside an isolated `agy-sandbox` directory. One turn returns one of:
+Each Teamwork agent runs a pure-text JSON step loop on OpenRO's active model (OpenCode Go by default, or the configured HTTP endpoint) inside an isolated `opencode-cli` directory. One turn returns one of:
 
 - Single tool call: `{"tool": "<name>", "args": {...}}`
 - Batched tool calls (aborts on first error): `{"steps": [{"tool": "<name>", "args": {...}}, ...]}`

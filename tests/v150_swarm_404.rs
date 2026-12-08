@@ -203,14 +203,14 @@ fn monitor_tick_on_empty_state_does_not_panic() {
 }
 
 /// Cross-language source contract. Rust cannot execute TS, so this pins the
-/// single source of truth in App.tsx: default Antigravity/gemini-4-hydrogen-high/high,
+/// single source of truth in App.tsx: default OpenCode Go/hy4-flash-free/high,
 /// panel and composer both derived from it, and Zen 429 degrade-to-Go notice.
 #[test]
 fn chat_model_default_and_composer_label_are_consistent() {
     const APP: &str = include_str!("../frontend/src/App.tsx");
     assert!(
-        APP.contains("const DEFAULT_CHAT_MODEL: ChatModelChoice = { provider: \"antigravity\", model: \"gemini-4-hydrogen-high\", effort: \"high\" };"),
-        "resolved default must be Antigravity / gemini-4-hydrogen-high / high"
+        APP.contains("const DEFAULT_CHAT_MODEL: ChatModelChoice = { provider: \"opencode-go\", model: \"hy4-flash-free\", effort: \"high\" };"),
+        "resolved default must be OpenCode Go / hy4-flash-free / high"
     );
     assert!(APP.contains("{chatModel.model}"), "composer label must render the resolved model");
     assert!(APP.contains("{chatModel.effort}"), "composer label must render the resolved effort");

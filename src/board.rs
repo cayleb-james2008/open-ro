@@ -1,6 +1,6 @@
 //! Append-only Teamwork message board persisted as JSONL (`board.jsonl`).
 //!
-//! Models an Antigravity-style swarm board: strictly monotonic `seq` numbers,
+//! Models an swarm board: strictly monotonic `seq` numbers,
 //! `@name` / `@all` mentions for targeted wakeups, `[done]` detection, and
 //! crash-safe JSONL append + reload.
 

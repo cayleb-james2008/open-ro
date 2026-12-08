@@ -380,7 +380,7 @@ impl Default for ActiveModelCall {
     }
 }
 
-/// Antigravity-grade per-agent tool-level live activity.
+/// Per-agent tool-level live activity.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AgentActivity {

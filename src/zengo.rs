@@ -16,34 +16,31 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-pub const AGY_PROVIDER_ID: &str = "antigravity";
 pub const ZEN_PROVIDER_ID: &str = "opencode";
 pub const GO_PROVIDER_ID: &str = "opencode-go";
 pub const TARGET_MODEL_ID: &str = "hy4-flash-free";
-/// Swarm default: Antigravity Gemini 4 Hydrogen (High).
 /// Kept for explicit opt-in OpenAI Codex routing.
 pub const CODEX_PROVIDER_ID: &str = "openai-codex";
 pub const CODEX_MODEL_ID: &str = "gpt-6-luna";
-pub const SWARM_DEFAULT_PROVIDER: &str = AGY_PROVIDER_ID;
-pub const SWARM_DEFAULT_MODEL_ID: &str = crate::model::AGY_DEFAULT_MODEL;
+/// Swarm default: OpenCode Go.
+pub const SWARM_DEFAULT_PROVIDER: &str = GO_PROVIDER_ID;
+pub const SWARM_DEFAULT_MODEL_ID: &str = TARGET_MODEL_ID;
 pub const SWARM_DEFAULT_EFFORT: Effort = Effort::High;
 
-/// Map a persisted Swarm record onto the Swarm default. Empty, legacy
-/// OpenCode Go/Zen (`hy4-flash-free`), `gemini-3.8-flash-high`, and retired
-/// `openai-codex` / `gpt-6-luna` records migrate to Antigravity Gemini 4
-/// Hydrogen (High). Explicit `antigravity` `gemini-4-*` choices and explicit
-/// non-legacy `openai` models are kept as saved.
+/// Map a persisted Swarm record onto the Swarm default. Empty records and the
+/// retired `antigravity` provider (and its `gemini-4-*` models), `gemini-3.8-flash-high` and
+/// `openai-codex` / `gpt-6-luna` records move to OpenCode Go. Explicit OpenCode
+/// Go/Zen and explicit non-legacy `openai` models are kept as saved.
 pub fn migrate_legacy_swarm_model(provider: &str, model_id: &str) -> (String, String) {
     let p = provider.trim();
     let m = model_id.trim();
     let legacy_model = m.is_empty()
-        || m.eq_ignore_ascii_case(TARGET_MODEL_ID)
+        || m.to_ascii_lowercase().starts_with("gemini-4-")
         || m.eq_ignore_ascii_case("gemini-3.8-flash-high")
         || m.eq_ignore_ascii_case(CODEX_MODEL_ID)
         || m.eq_ignore_ascii_case(&format!("openai/{CODEX_MODEL_ID}"));
     let legacy = p.is_empty()
-        || p.eq_ignore_ascii_case(GO_PROVIDER_ID)
-        || p.eq_ignore_ascii_case(ZEN_PROVIDER_ID)
+        || p.eq_ignore_ascii_case("antigravity")
         || p.eq_ignore_ascii_case(CODEX_PROVIDER_ID)
         || legacy_model;
     if legacy {
@@ -56,7 +53,7 @@ pub fn migrate_legacy_swarm_model(provider: &str, model_id: &str) -> (String, St
 /// The roster always carries a model id, including the Swarm default.
 pub fn is_swarm_default_model_id(model: &str) -> bool {
     let bare = model.split('#').next().unwrap_or(model).trim();
-    bare == SWARM_DEFAULT_MODEL_ID || bare == format!("{AGY_PROVIDER_ID}/{SWARM_DEFAULT_MODEL_ID}")
+    bare == SWARM_DEFAULT_MODEL_ID || bare == format!("{SWARM_DEFAULT_PROVIDER}/{SWARM_DEFAULT_MODEL_ID}")
 }
 
 /// One Swarm turn through the local OpenCode CLI on the owner's OpenAI (Codex)
@@ -65,9 +62,20 @@ pub fn codex_cli_client(model: &str, effort: &str) -> crate::model::ModelClient 
     crate::model::ModelClient::opencode_cli(format!("openai/{model}"), effort)
 }
 
-/// The Swarm client: Antigravity Gemini 4 Hydrogen (High).
+/// The Swarm client: the saved OpenCode Go credential, else the local OpenCode CLI,
+/// else an unconfigured Go client that asks for a key.
 pub fn swarm_default_client() -> crate::model::ModelClient {
-    crate::model::ModelClient::antigravity(Some(SWARM_DEFAULT_MODEL_ID.to_string()))
+    client_from_store(GO_PROVIDER_ID, SWARM_DEFAULT_EFFORT).unwrap_or_else(|| {
+        if crate::model::opencode_cli_bin().is_some() {
+            crate::model::ModelClient::opencode_cli(
+                format!("{GO_PROVIDER_ID}/{SWARM_DEFAULT_MODEL_ID}"),
+                SWARM_DEFAULT_EFFORT.as_str(),
+            )
+        } else {
+            crate::model::ModelClient::new(GO_BASE_URL.to_string(), SWARM_DEFAULT_MODEL_ID.to_string(), None)
+                .with_effort(SWARM_DEFAULT_EFFORT.as_str())
+        }
+    })
 }
 pub const EFFORT_CONFIG_KEY: &str = "reasoningEffort";
 pub const ZEN_SOURCE_LABEL: &str = "OpenCode Zen";
@@ -298,6 +306,13 @@ pub fn client_from_auth_text(
         .with_effort(effort.as_str())
         .with_opencode_cli_fallback(),
     )
+}
+
+/// The saved OpenCode Go key, for the picture check that talks to Go directly.
+/// Leaves this module only inside a request header, like the client wiring above.
+pub fn go_credential() -> Option<String> {
+    let text = std::fs::read_to_string(auth_store_path()).ok()?;
+    credential_value_from_text(&text, GO_PROVIDER_ID)
 }
 
 /// Same wiring from the environment-resolved auth store. A missing,
