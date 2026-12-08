@@ -247,8 +247,8 @@ export function StartupWizard({
                   {(cfg?.detected_gateways ?? []).length > 0 && (
                     <div className="flex flex-wrap gap-1.5" aria-label="AI found on this computer">
                       {cfg!.detected_gateways.map((gw) => (
-                        <Button key={`${gw.base_url}-${gw.model_id}`} variant={baseUrl.trim() === gw.base_url && modelId.trim() === gw.model_id ? "secondary" : "outline"} size="sm" onClick={() => { setBaseUrl(gw.base_url); setModelId(gw.model_id); }} className="h-auto max-w-full whitespace-normal break-all py-1.5 text-left max-md:min-h-11">
-                          Found on this computer: <span className="font-mono">{gw.model_id}</span>
+                        <Button key={`${gw.base_url}-${gw.model_id}`} variant={baseUrl.trim() === gw.base_url && modelId.trim() === gw.model_id ? "secondary" : "outline"} size="sm" onClick={() => { setBaseUrl(gw.base_url); setModelId(gw.model_id); }} className="h-auto max-w-full flex-wrap justify-start whitespace-normal py-1.5 text-left sm:h-auto max-md:min-h-11">
+                          <span>Found on this computer:</span><span className="min-w-0 break-all font-mono">{gw.model_id}</span>
                         </Button>
                       ))}
                     </div>
