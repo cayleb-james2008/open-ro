@@ -124,7 +124,8 @@ local function same(a, b)
 	if t ~= typeof(b) then return false end
 	if t == "number" then return math.abs(a - b) < 1e-4 end
 	if t == "Vector3" or t == "Vector2" then return (a - b).Magnitude < 1e-4 end
-	if t == "Color3" then return math.abs(a.R - b.R) + math.abs(a.G - b.G) + math.abs(a.B - b.B) < 1e-3 end
+	-- Studio keeps part colours in 8 bits, so what comes back can differ by up to one step.
+	if t == "Color3" then return math.max(math.abs(a.R - b.R), math.abs(a.G - b.G), math.abs(a.B - b.B)) < 1 / 255 end
 	if t == "UDim2" then
 		return math.abs(a.X.Scale - b.X.Scale) + math.abs(a.X.Offset - b.X.Offset) + math.abs(a.Y.Scale - b.Y.Scale) + math.abs(a.Y.Offset - b.Y.Offset) < 1e-3
 	end
