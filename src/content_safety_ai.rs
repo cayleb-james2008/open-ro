@@ -17,9 +17,9 @@ const MAX_FIX_ROUNDS: usize = 3;
 
 const REVIEW_PROMPT: &str = "You are a strict content moderator for Roblox, which is for all ages. Look at this image. \
 Flag it if it shows ANY blood or blood-like red splatter, stains or streaks on skin, clothes, weapons or ground; wounds, \
-gore, severed parts or corpses; or alcohol, smoking, vaping, cigarettes, pills, syringes or drugs. Do NOT flag grit, dirt, \
+gore, severed parts or corpses; or alcohol, smoking, vaping, cigarettes, pills, syringes or drugs; or nudity, revealing or skimpy outfits, or sexualized poses. Do NOT flag grit, dirt, \
 grime, soot, scuffs, rust, scars on old armour, fire, red cloth, red glows, gems or magic effects. Answer with JSON only: \
-{\"clean\": true|false, \"low_angle\": true if the camera looks up at the character from below, else false, \"categories\": [subset of \"blood\",\"gore\",\"violence\",\"substance\"], \"notes\": \"what you see, one sentence\"}.";
+{\"clean\": true|false, \"low_angle\": true if the camera looks up at the character from below, else false, \"categories\": [subset of \"blood\",\"gore\",\"violence\",\"substance\",\"nudity\"], \"notes\": \"what you see, one sentence\"}.";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Verdict {
@@ -299,6 +299,14 @@ pub fn check_only(data_dir: &Path, p: &Providers, bytes: &[u8]) -> Result<(), St
     }
 }
 
+/// Look only: review the image with the vision model and record the verdict, never edit.
+pub fn look_at(data_dir: &Path, p: &Providers, bytes: &[u8]) -> Result<Verdict, String> {
+    let rv = p.review.as_ref().ok_or("no AI that can look at images is available (sign in to Antigravity or add a Gemini or OpenAI key)")?;
+    let v = vision_review(data_dir, rv, bytes)?;
+    record(data_dir, bytes, if v.clean { "clean" } else { "flagged" }, &v.categories, &format!("auto: {}", v.notes)).map_err(|e| e.msg)?;
+    Ok(v)
+}
+
 pub fn ensure_clean(data_dir: &Path, rel: &str, abs: &Path, bytes: &[u8]) -> Result<Vec<u8>, Oc> {
     ensure_clean_with(data_dir, &Providers::resolve(&SecretStore::for_data_dir(data_dir)), rel, abs, bytes)
 }
@@ -543,5 +551,35 @@ mod tests {
             None => std::env::remove_var("OPENRO_CHATGPT_IMAGEGEN_BIN"),
         }
         assert_eq!(got.unwrap(), fixed);
+    }
+
+    #[test]
+    fn smoking_art_is_flagged_as_a_substance_and_fixed_without_the_words() {
+        let (dir, abs) = setup("smoke");
+        let (orig, fixed) = (png([90, 90, 90, 255]), png([30, 60, 160, 255]));
+        std::fs::write(&abs, &orig).unwrap();
+        // the reviewer is told cigarettes and smoking count
+        assert!(REVIEW_PROMPT.contains("smoking, vaping, cigarettes, pills, syringes or drugs"));
+        let edited = json!({ "candidates": [{ "content": { "parts": [{ "inlineData": { "mimeType": "image/png", "data": encode_base64(&fixed) } }] } }] }).to_string();
+        let (base, seen) = mock(vec![
+            text_reply(r#"{"clean": false, "low_angle": false, "categories": ["substance"], "notes": "character smoking a cigarette"}"#),
+            edited,
+            text_reply(r#"{"clean": true, "low_angle": false, "categories": [], "notes": "now holds a glowing wand"}"#),
+        ]);
+        let out = ensure_clean_with(&dir, &both(Backend::Gemini { key: "k".into(), base }), "shika.png", &abs, &orig).unwrap();
+        assert_eq!(out, fixed);
+        let edit_req = seen.lock().unwrap()[1].to_lowercase();
+        assert!(edit_req.contains("drink, smoking, pill") && !edit_req.contains("cigarette") && !edit_req.contains("drug"), "{edit_req}");
+    }
+
+    #[test]
+    fn look_at_records_the_verdict_and_never_edits() {
+        let (dir, _) = setup("check");
+        let img = png([40, 40, 40, 255]);
+        let (base, seen) = mock(vec![text_reply(r#"{"clean": false, "low_angle": false, "categories": ["substance"], "notes": "vape"}"#)]);
+        let v = look_at(&dir, &both(Backend::Gemini { key: "k".into(), base }), &img).unwrap();
+        assert!(!v.clean && v.categories == vec!["substance".to_string()]);
+        assert_eq!(seen.lock().unwrap().len(), 1);
+        assert!(crate::content_safety::require_clean(&dir, "x.png", &img).unwrap_err().msg.contains("substance"));
     }
 }

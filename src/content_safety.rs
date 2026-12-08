@@ -2,7 +2,8 @@
 //!
 //! Roblox removes images with blood or gore ("Violent Content and Gore") and bans tobacco,
 //! vaping, alcohol, drugs and their paraphernalia in anything uploaded. Three layers:
-//! 1. `guard_prompt` scrubs risky words from every image prompt and appends hard negatives.
+//! 1. `guard_prompt` scrubs risky words from every image prompt and adds nothing (prompts name no
+//!    banned category, for or against; the check after generation does the catching).
 //! 2. `review` records a vision critic's verdict per image (keyed by sha256, so any edit
 //!    needs a fresh review); `scan_pixels` is only a cheap tripwire for large blood-red areas.
 //! 3. `require_clean` is the pre-upload block: no recorded clean verdict, no upload.
@@ -15,12 +16,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
-pub const NEGATIVE_CLAUSE: &str = "All-ages Roblox-safe art. Absolutely no blood, gore, wounds, injuries, \
-severed body parts or corpses. Grit, dirt, grime, scuffs and a rough battle-worn look are fine. No alcohol or alcoholic drinks, \
-no smoking, cigarettes, vaping, pills, syringes, drugs or drug paraphernalia. Show impact and danger with \
-sparks, energy, aura and particles instead.";
-
-pub const CATEGORIES: &[&str] = &["blood", "gore", "violence", "substance", "other"];
+pub const CATEGORIES: &[&str] = &["blood", "gore", "violence", "substance", "nudity", "other"];
 
 /// Fraction of blood-red pixels above which a clean verdict must explain the red.
 const RED_NOTE_AT: f32 = 0.003;
@@ -40,6 +36,8 @@ const BANNED: &[(&str, &str)] = &[
     ("vaping", ""), ("cocaine", ""), ("heroin", ""), ("meth", ""), ("weed", ""), ("marijuana", ""),
     ("cannabis", ""), ("drugs", "elixirs"), ("drug", "elixir"), ("pills", "gems"), ("syringe", "wand"),
     ("overdose", ""),
+    ("nude", ""), ("naked", ""), ("nudity", ""), ("topless", ""), ("lingerie", ""), ("bikini", ""),
+    ("skimpy", ""), ("busty", ""), ("sexy", ""), ("seductive", ""), ("provocative", ""), ("revealing", ""),
 ];
 
 fn words(s: &str) -> Vec<(usize, usize)> {
@@ -100,16 +98,16 @@ pub fn scan_text(prompt: &str) -> Vec<String> {
     hits
 }
 
-/// Make a prompt safe: replace banned words that are asked for and append the negative
-/// constraints on the same line (image drivers take one-line prompts). Fix-up edit prompts
-/// (they start with `FIX_PREFIX`) must name what to remove, so they keep their words.
+/// Make a prompt safe: replace banned words that were asked for, and add nothing. Prompts never
+/// mention a banned category, for or against (naming one pulls the image model toward it); the
+/// check after generation catches problems. Fix-up edit prompts (they start with `FIX_PREFIX`)
+/// are already worded around it and pass through.
 pub fn guard_prompt(prompt: &str) -> String {
-    let body = prompt.replace(NEGATIVE_CLAUSE, "");
-    let body = body.trim_end();
+    let body = prompt.trim_end();
     if body.starts_with(FIX_PREFIX) {
-        return format!("{body} Keep it all-ages friendly.");
+        return body.to_string();
     }
-    let mut out = String::with_capacity(body.len() + NEGATIVE_CLAUSE.len() + 2);
+    let mut out = String::with_capacity(body.len() + 2);
     let mut last = 0;
     for (a, b, rep) in risky(body) {
         out.push_str(&body[last..a]);
@@ -117,7 +115,7 @@ pub fn guard_prompt(prompt: &str) -> String {
         last = b;
     }
     out.push_str(&body[last..]);
-    format!("{} {NEGATIVE_CLAUSE}", out.trim_end())
+    out.trim_end().to_string()
 }
 
 /// Real anime characters and franchise places that must not appear in public text (asset
@@ -200,21 +198,28 @@ const FIX_PREFIX: &str = "Edit this exact image.";
 /// blood or gore even when asked to remove them.
 pub fn fix_prompt(categories: &[String]) -> String {
     let mut parts: Vec<&str> = Vec::new();
+    let mut cover = false;
     for c in categories {
+        cover |= c == "nudity";
         let p = match c.as_str() {
             "blood" => "red stains, red streaks and red splatter on the weapons, skin, clothes and ground",
             "gore" | "violence" => "any graphic injury marks and harsh damage details",
             "substance" => "any drink, smoking, pill or similar props",
+            "nudity" => "",
             _ => "any red marks or unsafe props",
         };
-        if !parts.contains(&p) {
+        if !p.is_empty() && !parts.contains(&p) {
             parts.push(p);
         }
     }
-    if parts.is_empty() {
+    if parts.is_empty() && !cover {
         parts.push("any red marks or unsafe props");
     }
-    let what = parts.join(", and ");
+    let mut what = parts.join(", and ");
+    if cover {
+        let adjust = "Adjust the clothing so it fully covers the character, keeping the same design, colours and style";
+        what = if what.is_empty() { format!("nothing else. {adjust}") } else { format!("{what}. {adjust}") };
+    }
     format!(
         "{FIX_PREFIX} Remove only {what}. \
 Keep the character, pose, composition, colours, lighting, overall brightness, colour temperature, mood, background elements, detail level and art style exactly the same, including any grit, \
@@ -358,7 +363,7 @@ mod tests {
     }
 
     #[test]
-    fn gory_requests_are_scrubbed_and_constrained() {
+    fn gory_requests_are_scrubbed() {
         let asks = [
             "axe warrior covered in blood with blood splatter and a gory wound",
             "decapitated knight, severed head, entrails, corpse on the ground",
@@ -368,9 +373,16 @@ mod tests {
         for a in asks {
             assert!(!scan_text(a).is_empty(), "should flag: {a}");
             let g = guard_prompt(a);
-            let body = g.replace(NEGATIVE_CLAUSE, "");
-            assert!(scan_text(&body).is_empty(), "left risky words in: {body}");
-            assert!(g.contains(NEGATIVE_CLAUSE));
+            assert!(scan_text(&g).is_empty(), "left risky words in: {g}");
+        }
+    }
+
+    #[test]
+    fn smoking_and_drug_requests_are_scrubbed_before_generation() {
+        let g = guard_prompt("Shikamaru lazily smoking a cigarette, vape cloud, cigar, tobacco pipe smoke, a joint of weed, pills");
+        let body = g.to_lowercase();
+        for w in ["smoking", "cigarette", "vape", "cigar", "tobacco", "weed", "pills"] {
+            assert!(!body.contains(w), "{w} left in {body}");
         }
     }
 
@@ -407,7 +419,6 @@ mod tests {
         let p = "grimy battle-worn warrior, dirt, soot, mud, scuffed armour, rough scars";
         assert!(scan_text(p).is_empty());
         assert!(guard_prompt(p).starts_with(p));
-        assert!(NEGATIVE_CLAUSE.contains("Grit, dirt, grime") && !NEGATIVE_CLAUSE.contains("unstained"));
         assert!(fix_prompt(&[]).contains("grit"));
     }
 
@@ -487,11 +498,24 @@ mod tests {
 }
 
 #[cfg(test)]
-mod driver_gate {
-    /// The ChatGPT driver reads a capitalised word followed by a verb such as "look" as a person
-    /// doing something, and refused every prompt the clause was appended to.
+mod prompts_name_no_category {
+    use super::*;
+
+    /// Naming a banned category in an image prompt, for or against, pulls the model toward it
+    /// (and the ChatGPT driver refused prompts carrying a safety clause). Prompts get nothing added.
     #[test]
-    fn clause_has_no_action_verbs() {
-        assert!(!super::NEGATIVE_CLAUSE.contains("look like"));
+    fn clean_prompts_pass_through_untouched_and_outfits_are_never_mentioned() {
+        let p = "heroic anime warrior with glowing aura, eye-level camera";
+        assert_eq!(guard_prompt(p), p);
+        let g = guard_prompt("busty nude girl in a skimpy bikini with a sword, lingerie, topless").to_lowercase();
+        for w in ["nude", "bikini", "lingerie", "topless", "skimpy", "busty"] {
+            assert!(!g.contains(w), "{w} left in {g}");
+        }
+        for rule in [crate::ui_kit::SAFE_ART_RULE, crate::assets::ensure_roblox_safe_prompt("a gold coin icon").as_str()] {
+            let low = rule.to_lowercase();
+            for w in ["blood", "gore", "smok", "drug", "alcohol", "outfit", "nude", "revealing"] {
+                assert!(!low.contains(w), "{w} in {rule}");
+            }
+        }
     }
 }

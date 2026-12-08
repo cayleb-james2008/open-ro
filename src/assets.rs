@@ -1126,17 +1126,11 @@ pub fn prepare_character_prompt(raw: &str) -> Result<String, String> {
     }
 }
 
-/// Append a concise Roblox-safe zero-blood/zero-gore/zero-tobacco directive to art prompts unless already stated (#72).
+/// One-line art prompt that never names a banned category (blood, substances, outfits); see below (#72).
 pub fn ensure_roblox_safe_prompt(prompt: &str) -> String {
-    let one = collapse_one_line(prompt);
-    let lower = one.to_ascii_lowercase();
-    if lower.contains("zero blood") || lower.contains("no blood") || lower.contains("roblox-safe") {
-        one
-    } else {
-        format!(
-            "{one}, Roblox-safe anime style: strictly zero blood, zero gore, zero open wounds, zero crimson splatters on skin, clothes, or weapons, and strictly zero tobacco, cigarettes, or smoking; use stylized glowing energy or chakra effects instead"
-        )
-    }
+    // No banned category is named in the prompt: naming one pulls the image model toward it.
+    // The check after generation (`content_safety_ai`) catches blood, substances and revealing outfits.
+    collapse_one_line(prompt)
 }
 
 /// Normalize a weapon/prop sheet prompt for clean orthographic design sheets (#73).

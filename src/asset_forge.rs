@@ -901,7 +901,7 @@ pub fn build_sheet_prompt(
             lines.push(format!("Reference blending: keep the meme/character faithful and recognisable, in chunky toy-like Roblox forms."));
             let _ = meme;
         }
-        lines.push("Style: Roblox-safe stylized proportions, chunky toy forms, readable bevels, no realistic human anatomy, no photorealism, no gore, no logos.".to_string());
+        lines.push("Style: Roblox-safe stylized proportions, chunky toy forms, readable bevels, no realistic human anatomy, no photorealism, no logos.".to_string());
     } else {
         let subject = string_field(tokens, &["subject", "prop", "tool", "map"])
             .unwrap_or_else(|| "a stylized prop/tool".to_string());
