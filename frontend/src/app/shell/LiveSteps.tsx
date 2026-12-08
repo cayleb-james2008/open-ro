@@ -69,6 +69,7 @@ export function AgentLiveHeader({
   const activity = activityFor(snapshot, member);
   const status = activityStatus(activity);
   const model = activity?.active_model_call?.model_id ?? "";
+  if (!snapshot) return null;
   return (
     <div
       data-agent-live-header

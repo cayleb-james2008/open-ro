@@ -264,7 +264,7 @@ export function StartupWizard({
                     <a href={company.keyUrl} target="_blank" rel="noreferrer" className="text-xs font-medium text-ink underline">Get your {company.name} key (opens their website)</a>
                   ) : (
                     <details open={ownAddress || !baseUrl.trim()} onToggle={(e) => setOwnAddress(e.currentTarget.open)} className="text-[13px] text-ink-2">
-                      <summary className="min-h-8 cursor-pointer py-1.5 max-md:min-h-11">Using a different AI? Enter its address</summary>
+                      <summary className="min-h-8 cursor-pointer py-1.5 max-md:min-h-11">Using a different AI?{baseUrl.trim() && <span className="break-all"> Now: <span className="font-mono">{baseUrl.trim()}</span></span>}</summary>
                       <div className="flex flex-col gap-2 pt-1">
                       <Input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="Web address of your AI (https://…)" className="font-mono text-xs" aria-label="Web address of your AI" />
                       <Input value={modelId} onChange={(e) => setModelId(e.target.value)} placeholder="Model name" className="font-mono text-xs" aria-label="Model name" />

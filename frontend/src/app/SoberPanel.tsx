@@ -199,7 +199,7 @@ export function SoberPanel({ projectId }: { projectId?: string | null }) {
 
   return (
     <div data-sober-panel className="flex h-full min-h-0 flex-col gap-2 bg-surface">
-      {(running || slug) && (
+      {(running || slug || logOpen) && (
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-hairline bg-board/55 px-2.5 py-2">
         <div className="flex flex-wrap items-center gap-1.5">
           {running && (<>
@@ -252,7 +252,6 @@ export function SoberPanel({ projectId }: { projectId?: string | null }) {
             </Button>
           )}
           {running && (
-          <>
           <Button
             variant="ghost"
             size="xs"
@@ -263,6 +262,7 @@ export function SoberPanel({ projectId }: { projectId?: string | null }) {
             <Camera className="size-3.5" strokeWidth={1.5} aria-hidden />
             <span>Frame</span>
           </Button>
+          )}
           <Button
             variant="ghost"
             size="xs"
@@ -276,8 +276,6 @@ export function SoberPanel({ projectId }: { projectId?: string | null }) {
             <ScrollText className="size-3.5" strokeWidth={1.5} aria-hidden />
             <span>Logs</span>
           </Button>
-          </>
-          )}
         </div>
       </div>
       )}
@@ -321,7 +319,7 @@ export function SoberPanel({ projectId }: { projectId?: string | null }) {
             </span>
             <h3 className="text-base font-medium text-ink">Nothing playing yet</h3>
             <p className="text-[13px] leading-relaxed text-ink-2">
-              {slug ? "Press Start to play your game here, muted." : "Build or open a game, then press Start."}
+              {slug ? "Press Start to play your game here, muted." : "Open a game from the project menu to play it here."}
             </p>
           </div>
         )}

@@ -551,7 +551,7 @@ export function WorkingBanner({
       </div>
 
       {live?.thinking && (
-        <details open className="ag-disclosure text-[13px] text-ink-2">
+        <details open className="ag-disclosure text-sm text-ink-2">
           <summary className="cursor-pointer select-none font-medium text-ink-2">Thinking</summary>
           <p className="m-0 mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap border-l border-hairline pl-3 [overflow-wrap:anywhere]">{live.thinking}</p>
         </details>
@@ -1225,14 +1225,14 @@ export const ThreadFeed = memo(function ThreadFeed({
     pitchedRun = [];
     if (!liveCards.length) return;
     out.push(
-      <div key={key} data-answers="1" className="flex flex-col gap-1.5">
+      <div key={key} data-answers="1" className="flex flex-col divide-y divide-hairline rounded-card border border-hairline bg-surface">
         {liveCards.map(({ it, live }) => (
           <div
             key={live.id}
-            className="flex items-center justify-between gap-2.5 rounded-card border border-hairline bg-surface px-3 py-2"
+            className="flex items-center justify-between gap-2.5 px-3 py-2.5"
           >
             <div className="min-w-0 flex-1">
-              <span className="block truncate text-xs font-medium text-ink">{it.title}</span>
+              <span className="block truncate text-sm font-medium text-ink">{it.title}</span>
               <span className="block truncate text-xs text-ink-2" title={plain(live.pitch || it.pitch)}>{plain(live.pitch || it.pitch).split(/[:.;]/)[0].slice(0, 64)}</span>
             </div>
             <Button
