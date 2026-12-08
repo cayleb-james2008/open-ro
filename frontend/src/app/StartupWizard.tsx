@@ -40,6 +40,7 @@ export function StartupWizard({
   const [modelId, setModelId] = useState("gemini-4-hydrogen-high");
   const [baseUrl, setBaseUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
+  const [ownAddress, setOwnAddress] = useState(false);
   const [embed, setEmbed] = useState<StudioEmbedStatus | null>(null);
   const [busy, setBusy] = useState("");
   const [liveStudio, setLiveStudio] = useState(false);
@@ -262,7 +263,7 @@ export function StartupWizard({
                   {company ? (
                     <a href={company.keyUrl} target="_blank" rel="noreferrer" className="text-xs font-medium text-ink underline">Get your {company.name} key (opens their website)</a>
                   ) : (
-                    <details open={!baseUrl.trim()} className="text-[13px] text-ink-2">
+                    <details open={ownAddress || !baseUrl.trim()} onToggle={(e) => setOwnAddress(e.currentTarget.open)} className="text-[13px] text-ink-2">
                       <summary className="min-h-8 cursor-pointer py-1.5 max-md:min-h-11">Using a different AI? Enter its address</summary>
                       <div className="flex flex-col gap-2 pt-1">
                       <Input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="Web address of your AI (https://…)" className="font-mono text-xs" aria-label="Web address of your AI" />
