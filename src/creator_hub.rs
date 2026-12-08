@@ -874,7 +874,12 @@ pub fn configure(ctx: &Ctx, project_root: &Path, body: &Value) -> Result<Value, 
     for abs in icon_abs.iter().chain(&thumb_abs_list).map(Path::new) {
         let rel = abs.strip_prefix(project_root).unwrap_or(abs).to_string_lossy();
         let bytes = std::fs::read(abs).map_err(|e| Oc { status: 400, msg: format!("Cannot read {rel}: {e}") })?;
-        crate::content_safety_ai::ensure_clean(ctx.data_dir, &rel, abs, &bytes)?;
+        let ext = abs.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
+        if matches!(ext.as_str(), "mp4" | "mov") {
+            crate::content_safety_media::ensure_clean(ctx.data_dir, &rel, &rel, &bytes)?;
+        } else {
+            crate::content_safety_ai::ensure_clean(ctx.data_dir, &rel, abs, &bytes)?;
+        }
     }
 
     let visibility = if let Some(vis) = body

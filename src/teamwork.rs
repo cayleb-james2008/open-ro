@@ -11740,6 +11740,36 @@ if args.action == "configure":
         assert_eq!(cg_res["path"], "src/shared/AssetIds.luau");
         assert!(project_dir.join("src/shared/AssetIds.luau").is_file());
 
+        // 7b. a model carries its textures with it: unreviewed ones keep the whole model local
+        std::fs::write(
+            project_dir.join("art/store/prop.gltf"),
+            r#"{"asset":{"version":"2.0"},"images":[{"uri":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAC0lEQVR4nGNgQAcAABIAAeRVjecAAAAASUVORK5CYII="}]}"#,
+        )
+        .unwrap();
+        let model_up = execute_agent_tool(
+            &shared, &mgr, &handle, "publisher", 1, "assets_upload",
+            &json!({ "paths": ["art/store/prop.gltf"] }),
+        )
+        .expect("assets_upload model");
+        assert_eq!(model_up["summary"]["uploaded"], 0, "{model_up}");
+        assert!(model_up.to_string().contains("did not pass the art check"), "{model_up}");
+
+        // 7c. same for video, both as an asset and as a store thumbnail
+        std::fs::write(project_dir.join("art/store/clip.mp4"), b"not a video").unwrap();
+        let video_up = execute_agent_tool(
+            &shared, &mgr, &handle, "publisher", 1, "assets_upload",
+            &json!({ "paths": ["art/store/clip.mp4"] }),
+        )
+        .expect("assets_upload video");
+        assert_eq!(video_up["summary"]["uploaded"], 0, "{video_up}");
+        assert!(video_up.to_string().contains("could not be checked"), "{video_up}");
+        let e = execute_agent_tool(
+            &shared, &mgr, &handle, "publisher", 1, "creator_hub_configure",
+            &json!({ "thumbnail_paths": ["art/store/clip.mp4"] }),
+        )
+        .expect_err("unreadable video thumbnail must be blocked");
+        assert!(e.contains("could not be checked"), "{e}");
+
         // 8. products_sync + products_codegen
         let ps_res = execute_agent_tool(
             &shared,

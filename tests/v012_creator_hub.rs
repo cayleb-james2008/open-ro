@@ -683,7 +683,7 @@ fbx_out = os.environ["OPENRO_FBX_OUT"]
 assert os.path.isfile(obj_in)
 assert os.path.isfile(png_in), f"expected sibling diffuse png, got {png_in!r}"
 with open(fbx_out, "wb") as f:
-    f.write(b"Kaydara FBX Binary  mock-with-tex")
+    f.write(b"Kaydara FBX Binary  \x00\x1a\x00" + (7400).to_bytes(4, "little") + bytes(13))
 "#,
     )
     .unwrap();

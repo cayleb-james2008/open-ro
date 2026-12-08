@@ -994,6 +994,11 @@ impl Client {
         };
         crate::content_safety::require_titles(&format!("the asset name for {rel}"), &name)?;
         let prepared = prepare_upload_payload(data_dir, rel, abs, kind, bytes)?;
+        // by the file actually sent, so a `types` override cannot relabel its way past the check
+        let sent = kind_by_ext(&prepared.filename);
+        if matches!(sent, Some("Model" | "Video")) || kind == "Model" || kind == "Video" || (sent == Some("Image") && !matches!(kind, "Image" | "Decal")) {
+            crate::content_safety_media::ensure_clean(data_dir, rel, &prepared.filename, &prepared.bytes)?;
+        }
         let mut used = kind.to_string();
         let (mut status, mut resp) =
             self.create_asset(kind, &name, &prepared.filename, prepared.mime, &prepared.bytes)?;

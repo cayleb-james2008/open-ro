@@ -71,6 +71,7 @@ pub mod studio_stream;
 pub mod studio_sync;
 pub mod content_safety;
 pub mod content_safety_ai;
+pub mod content_safety_media;
 pub mod icon_quality;
 pub mod placeholder_art;
 pub mod self_check;
