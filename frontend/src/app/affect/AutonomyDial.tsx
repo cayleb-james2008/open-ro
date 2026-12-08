@@ -43,7 +43,7 @@ export const OPENRO_AUTONOMY_CAPABILITIES: readonly AutonomyCapability[] = [
 
 export const AUTONOMY_META: Record<AutonomyLevel, { label: string; short: string }> = {
   always_ask: { label: "Always ask", short: "Always ask" },
-  if_risky: { label: "If risky", short: "Asks if risky" },
+  if_risky: { label: "If risky", short: "If risky" },
   full_auto: { label: "Full auto", short: "Full auto" },
 };
 
