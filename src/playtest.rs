@@ -954,7 +954,11 @@ pub fn run(shared: &Shared, r: &ProjectRef, req: &Value) -> Result<Reply, Reply>
     let mut errors: Vec<String> = Vec::new();
     let mut warnings: Vec<String> = Vec::new();
     for (i, l) in console_lines.iter().enumerate() {
-        if is_error_line(l) && !allow.iter().any(|a| l.contains(a.as_str())) {
+        if l.contains("'rbxasset://openro/") {
+            // Studio cannot show a preview texture on a mesh surface until it is uploaded to
+            // Roblox. No script change fixes it, so it warns instead of failing the play.
+            warnings.push(l.clone());
+        } else if is_error_line(l) && !allow.iter().any(|a| l.contains(a.as_str())) {
             errors.push(with_location(l, &console_lines[i + 1..]));
         } else if is_warning_line(l) {
             warnings.push(l.clone());
