@@ -39,6 +39,23 @@ pub fn is_error_line(line: &str) -> bool {
     ERROR_HINTS.iter().any(|h| low.contains(h))
 }
 
+/// Studio prints where an error happened on the lines after it; without them nobody can fix it.
+fn with_location(error: &str, rest: &[String]) -> String {
+    const FRAMES: [&str; 5] = ["Script '", "Players.", "ServerScriptService.", "ReplicatedStorage.", "StarterPlayer."];
+    let at: Vec<&str> = rest
+        .iter()
+        .map(String::as_str)
+        .skip_while(|l| *l == "Stack Begin")
+        .take_while(|l| FRAMES.iter().any(|f| l.starts_with(f)))
+        .take(4)
+        .collect();
+    if at.is_empty() || error == "Stack Begin" {
+        error.to_string()
+    } else {
+        format!("{error} (at {})", at.join(" <- "))
+    }
+}
+
 fn is_warning_line(line: &str) -> bool {
     let low = line.to_ascii_lowercase();
     !is_error_line(line) && (low.contains("warning") || low.contains("infinite yield"))
@@ -936,9 +953,9 @@ pub fn run(shared: &Shared, r: &ProjectRef, req: &Value) -> Result<Reply, Reply>
 
     let mut errors: Vec<String> = Vec::new();
     let mut warnings: Vec<String> = Vec::new();
-    for l in &console_lines {
+    for (i, l) in console_lines.iter().enumerate() {
         if is_error_line(l) && !allow.iter().any(|a| l.contains(a.as_str())) {
-            errors.push(l.clone());
+            errors.push(with_location(l, &console_lines[i + 1..]));
         } else if is_warning_line(l) {
             warnings.push(l.clone());
         }
@@ -10361,5 +10378,15 @@ return EconomyModel
             assert_eq!(rep["passed"], json!(false), "{field} must fail gate: {rep}");
         }
         let _ = std::fs::remove_dir_all(&scratch_dir);
+    }
+}
+
+#[cfg(test)]
+mod location_tests {
+    #[test]
+    fn an_error_keeps_the_lines_that_say_where() {
+        let rest = ["Stack Begin", "Script 'ServerScriptService.Server.Lookdev', Line 88", "Stack End"].map(String::from);
+        let out = super::with_location("cannot read 'ColorMap'", &rest);
+        assert!(out.ends_with("(at Script 'ServerScriptService.Server.Lookdev', Line 88)"), "{out}");
     }
 }
