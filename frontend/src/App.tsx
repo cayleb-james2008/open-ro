@@ -4267,7 +4267,7 @@ export function App() {
                     setText(chip.prompt);
                     inputRef.current?.focus();
                   }}
-                  className="border-transparent bg-board/75 text-xs font-normal text-ink-2 hover:bg-board hover:text-ink max-md:min-h-11"
+                  className="border-transparent bg-board text-sm font-normal text-ink-2 hover:bg-board hover:text-ink max-md:min-h-11"
                 >
                   {chip.label}
                 </Button>

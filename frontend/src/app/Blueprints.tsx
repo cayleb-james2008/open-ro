@@ -42,19 +42,19 @@ export function BlueprintCard({
           <Badge className={`border-transparent px-2 py-0.5 text-xs font-medium ${meta.tagClass}`}>
             {meta.category}
           </Badge>
-          <span className="rounded-chip bg-board px-2 py-0.5 font-mono text-xs tabular-nums text-ink-2">
-            {meta.counts}
-          </span>
         </div>
 
         <h3 className="text-ui font-medium leading-snug text-ink [overflow-wrap:anywhere]">
           {idea.title}
         </h3>
 
-        <p className="text-sm leading-snug text-ink-2 [overflow-wrap:anywhere]">
+        <p title={pitch} className="line-clamp-3 text-sm leading-snug text-ink-2 [overflow-wrap:anywhere]">
           {pitch}
         </p>
 
+        <details className="text-[13px] text-ink-2">
+          <summary className="cursor-pointer py-1 max-md:min-h-11 max-md:py-3">What's inside ({meta.counts})</summary>
+          <div className="flex flex-col gap-2 pt-1">
         {fp && (
           <div
             data-feel-summary={idea.id}
@@ -96,6 +96,8 @@ export function BlueprintCard({
             </ul>
           </div>
         )}
+          </div>
+        </details>
       </div>
 
       <div className="mt-0.5 flex flex-col gap-2 border-t border-hairline pt-2.5">

@@ -83,7 +83,7 @@ html:not([data-input-modality="keyboard"]) *:focus-visible {
   background: var(--surface);
   color: var(--ink);
   border: 1px solid var(--hairline);
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 500;
   transform: translateY(-200%);
 }

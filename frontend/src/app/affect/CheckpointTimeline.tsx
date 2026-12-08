@@ -107,7 +107,7 @@ export function CheckpointTimeline({
                 <div className="flex flex-wrap items-center gap-1.5 rounded-md px-1.5 py-1 transition-[background-color] duration-(--dur-press) ease-(--ease-house) group-hover/cp:bg-board/55">
                   <span
                     className={cn(
-                      "min-w-0 flex-1 text-xs [overflow-wrap:anywhere]",
+                      "min-w-0 flex-1 text-sm [overflow-wrap:anywhere]",
                       isRunning ? "font-medium text-ink" : isFailed ? "font-medium text-pill-pro-fg" : "text-ink",
                     )}
                   >

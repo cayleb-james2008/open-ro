@@ -611,9 +611,9 @@ export const ADDS: Record<string, string> = {
 
 export const BUILD_PHASES: Array<{ id: BuildPhaseId; label: string }> = [
   { id: "planning", label: "Planning" },
-  { id: "compiling", label: "Generating Luau" },
-  { id: "checking", label: "Static Luau Check" },
-  { id: "playtest", label: "Playtest Proof" },
+  { id: "compiling", label: "Writing the game" },
+  { id: "checking", label: "Checking the code" },
+  { id: "playtest", label: "Playtesting" },
 ];
 
 function normalizePhaseId(raw: string): BuildPhaseId {

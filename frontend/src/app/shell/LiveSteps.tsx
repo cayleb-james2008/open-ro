@@ -349,7 +349,7 @@ export function LiveSteps({
                     type="button"
                     title={p.text}
                     onClick={() => onOpenMember(p.author)}
-                    className={"flex w-full min-w-0 flex-col gap-0.5 rounded-lg px-2.5 py-2 text-left text-[15px] transition hover:bg-board " + (i === 0 && live ? "bg-board/70" : "")}
+                    className={"flex w-full min-w-0 flex-col gap-0.5 rounded-lg px-2.5 py-2 text-left text-[15px] transition hover:bg-board " + (i === 0 && live ? "bg-board" : "")}
                   >
                     <span className="flex min-w-0 items-baseline gap-1.5">
                       <span className="font-medium text-ink">@{p.author}</span>

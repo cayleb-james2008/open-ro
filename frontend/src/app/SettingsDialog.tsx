@@ -28,6 +28,11 @@ const SETTINGS_CATS = [
 ] as const;
 type SettingsCat = (typeof SETTINGS_CATS)[number]["id"];
 
+/** A closed row in its own box, for settings most people never need. */
+const More = (props: { title: string; icon: ReactNode; children: ReactNode }) => (
+  <div className="flex-none rounded-card border border-hairline bg-board/50"><Fold {...props} /></div>
+);
+
 export function SettingsDialog({
   theme,
   onThemeChange,
@@ -820,16 +825,6 @@ export function SettingsDialog({
                       ))}
                     </div>
 
-                    <label className="flex flex-col gap-1 text-xs font-medium text-ink-2">
-                      <span>Custom Studio link command (optional)</span>
-                      <Input
-                        value={mcpCommand}
-                        onChange={(e) => setMcpCommand(e.target.value)}
-                        placeholder={cfg?.vinegar_mcp_path || "~/.local/bin/roblox-studio-mcp"}
-                        className="font-mono text-xs"
-                      />
-                    </label>
-
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-2">
                       <span className="inline-flex items-center gap-1.5">
                         <Laptop className="size-3.5 text-icon" strokeWidth={1.5} aria-hidden />
@@ -841,6 +836,19 @@ export function SettingsDialog({
                         <code className="max-w-full truncate font-mono text-xs text-ink-3">{cfg.rbxlx_path}</code>
                       )}
                     </div>
+
+                    <details className="text-[13px] text-ink-2">
+                      <summary className="cursor-pointer py-1 max-md:min-h-11 max-md:py-3">Advanced</summary>
+                      <div className="flex flex-col gap-3 pt-2">
+                    <label className="flex flex-col gap-1 text-xs font-medium text-ink-2">
+                      <span>Custom Studio link command (optional)</span>
+                      <Input
+                        value={mcpCommand}
+                        onChange={(e) => setMcpCommand(e.target.value)}
+                        placeholder={cfg?.vinegar_mcp_path || "~/.local/bin/roblox-studio-mcp"}
+                        className="font-mono text-xs"
+                      />
+                    </label>
 
                     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-2.5">
                       <span className="text-xs text-ink-2">Auto-install Studio companion plugin on Vinegar launch</span>
@@ -854,16 +862,18 @@ export function SettingsDialog({
                         {autoInstallPlugin ? "Enabled" : "Off"}
                       </Button>
                     </div>
+                      </div>
+                    </details>
                   </section>
                   </>)}
                 </>
               )}
 
               {/* Roblox Open Cloud: write-only key, always masked */}
-              {cat === "studio" && !cfg?.web_engine && <OpenCloudSettings onChanged={onOpenCloudChanged} />}
+              {cat === "studio" && !cfg?.web_engine && <More title="Publishing key (Roblox Open Cloud)" icon={<Plug strokeWidth={1.75} aria-hidden />}><OpenCloudSettings onChanged={onOpenCloudChanged} /></More>}
 
               {/* Read-only Project Context Snapshot & Tool Recovery Health */}
-              {cat === "studio" && <StudioContextAndRecoveryPanel projectId={activeProjectId} />}
+              {cat === "studio" && <More title="Recovery and context" icon={<History strokeWidth={1.75} aria-hidden />}><StudioContextAndRecoveryPanel projectId={activeProjectId} /></More>}
 
               {/* 3D Model Generation (Tripo Subscription Default + Free Blender MCP) */}
               {cat === "create" && cfg && !cfg.web_engine && (
@@ -911,6 +921,9 @@ export function SettingsDialog({
                     ))}
                   </div>
 
+                  <details className="text-[13px] text-ink-2">
+                    <summary className="cursor-pointer py-1 max-md:min-h-11 max-md:py-3">Advanced: project link, model version, key</summary>
+                    <div className="flex flex-col gap-3 pt-2">
                   <div className="flex flex-col gap-1">
                     <label htmlFor={tripoCanvasUrlInputId} className="text-xs font-medium text-ink-2">
                       Tripo project link
@@ -975,6 +988,8 @@ export function SettingsDialog({
                   <p id={tripoKeyHelpId} className="text-xs text-ink-3">
                     Only needed if you pick "Tripo 3D (key)". Your Tripo account credits work automatically through the built-in browser below.
                   </p>
+                    </div>
+                  </details>
 
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
@@ -1022,6 +1037,7 @@ export function SettingsDialog({
 
               {/* Embedded Shared Headless Camoufox Browser (Login Once Across All Sessions) */}
               {cat === "create" && cfg && !cfg.web_engine && (
+                <More title="Built-in browser sign-in" icon={<Plug strokeWidth={1.75} aria-hidden />}>
                 <section aria-label="Built-in browser" data-settings-camoufox className="flex flex-col gap-3 rounded-card border border-hairline bg-board/50 p-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
@@ -1103,10 +1119,12 @@ export function SettingsDialog({
                     </p>
                   )}
                 </section>
+                </More>
               )}
 
               {/* Game Asset & Texture Image Generation (Gemini Nano Banana / OpenAI Images) */}
               {cat === "create" && cfg && (
+                <More title="Picture generation" icon={<Rocket strokeWidth={1.75} aria-hidden />}>
                 <section aria-label="Game asset image generation" className="flex flex-col gap-3 rounded-card border border-hairline bg-board/50 p-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
@@ -1215,6 +1233,7 @@ export function SettingsDialog({
                     )}
                   </div>
                 </section>
+                </More>
               )}
 
               {cat === "general" && (

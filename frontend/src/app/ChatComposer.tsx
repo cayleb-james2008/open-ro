@@ -209,7 +209,7 @@ export const ChatComposer = memo(function ChatComposer({
             onTextChange(e.target.value);
           }}
           onKeyDown={onKeyDown}
-          placeholder="Describe your game or @ mention a file…"
+          placeholder="Describe your game…"
           disabled={busy}
           aria-label="Describe your game idea"
           className="min-h-[44px] max-h-44 w-full min-w-0 resize-none border-0 bg-transparent px-1 py-1.5 text-sm leading-6 text-ink placeholder:text-ink-3 outline-none focus:outline-none disabled:cursor-not-allowed disabled:text-ink-3"
