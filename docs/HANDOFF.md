@@ -1,5 +1,10 @@
 # Handoff (8 Dec 2026)
 
+**8 Dec, later: Crush a Rock is shelved. Do not keep working on it.** Cayleb tried it and found the
+generated UI art still shows backgrounds. The PNG corners are already transparent (the existing
+`cutout_flat_background` runs), but many icons are about 90% opaque, so they likely carry a drawn
+plate that a flat-colour cutout cannot remove. Not fixed.
+
 Goal: Open-Ro builds "Crush a Rock for Anime" from one sentence and it passes a real Roblox Studio
 playtest. Public launch waits on that.
 
