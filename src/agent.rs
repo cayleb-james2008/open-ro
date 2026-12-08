@@ -2937,6 +2937,14 @@ impl Agent {
             if !pctx.is_empty() {
                 turn1_parts.push(pctx);
             }
+            // The sandbox does not reproduce these, so without them a "fix it" ask goes in circles.
+            let errors = crate::playtest::latest_errors(&proj_root);
+            if !errors.is_empty() {
+                turn1_parts.push(format!(
+                    "The last real Studio playtest failed with these errors. Edit the named script and line first, then prove it with project_playtest:\n- {}",
+                    errors.join("\n- ")
+                ));
+            }
         }
         if let Ok(tree) = self.place_tree() {
             let ctx = build_whole_game_context(&tree, &opts.context_paths, compact);

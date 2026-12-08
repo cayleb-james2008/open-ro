@@ -1208,6 +1208,13 @@ fn latest_report_json(dir: &Path) -> Option<Value> {
     best.map(|(_, rep)| rep)
 }
 
+/// The errors of the newest real Studio playtest, when it failed.
+pub fn latest_errors(dir: &Path) -> Vec<String> {
+    let report = latest_report_json(dir).unwrap_or_default();
+    let errors = report["console"]["errors"].as_array().cloned().unwrap_or_default();
+    errors.iter().filter_map(Value::as_str).filter(|e| *e != "Stack Begin").take(12).map(String::from).collect()
+}
+
 /// Did the newest real Studio playtest of this project pass?
 pub fn latest_passed(dir: &Path) -> bool {
     latest_report_json(dir).is_some_and(|r| r["passed"] == json!(true))
