@@ -1833,6 +1833,9 @@ impl AdsManager {
             "live_thumbnails": live,
             "approved_budget": approved.terms.describe(),
         });
+        if !out["creative_brief"].is_null() {
+            out["creative_brief"]["saved_workflow"] = json!(crate::art_workflow::for_kind(&self.data_dir, "thumbnail"));
+        }
         out["plays_report"] = match &report {
             Some(r) => {
                 json!({ "data_through": opencloud::iso_from_unix(r.through as i64), "age_hours": now.saturating_sub(r.at) / 3600 })

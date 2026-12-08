@@ -45,6 +45,7 @@ pub mod project_context;
 pub mod projects;
 pub mod reference_search;
 pub mod ads_optimizer;
+pub mod art_workflow;
 pub mod roblox_ads;
 pub mod growth;
 pub mod rojo_export;
