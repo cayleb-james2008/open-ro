@@ -412,10 +412,46 @@ def slice_chained_2x2_sheets(sheet_paths, out_dir: str, prefix: str, target_size
     return saved
 
 
+def import_flipbook(src, dst):
+    """Image-generated sheet on black -> 1024x1024 RGBA with luminance as alpha (additive-style glow)."""
+    im = Image.open(src).convert("RGB").resize((1024, 1024), Image.Resampling.LANCZOS)
+    a = np.asarray(im).astype(np.float32)
+    alpha = np.clip(a.max(axis=2) * 1.15, 0, 255)
+    rgb = np.where(alpha[..., None] > 0, a * 255.0 / np.maximum(alpha[..., None], 1.0), 0)
+    out = np.dstack([np.clip(rgb, 0, 255), alpha]).astype(np.uint8)
+    Image.fromarray(out, "RGBA").save(dst, "PNG", optimize=True)
+
+
+def audit_flipbook(path):
+    """Automatic reviewer: returns gaps a human art critic would flag in a 4x4 flipbook."""
+    a = np.asarray(Image.open(path).convert("RGBA")).astype(np.float32)
+    cells = [a[r * 256:(r + 1) * 256, c * 256:(c + 1) * 256] for r in range(4) for c in range(4)]
+    alpha = [c[..., 3] / 255.0 for c in cells]
+    energy = [float((al * c[..., :3].max(axis=2) / 255.0).mean()) for al, c in zip(alpha, cells)]
+    gaps = []
+    if max(float((al > 0.1).mean()) for al in alpha) < 0.04:
+        gaps.append("blank: effect covers under 4% of any frame")
+    if max(float(c[..., :3].max()) for c in cells) < 220:
+        gaps.append("no hot core: nothing near white, will look flat")
+    diffs = [float(np.abs(alpha[i + 1] - alpha[i]).mean()) for i in range(15)]
+    if sum(diffs) / 15 < 0.01:
+        gaps.append("static: frames barely change, no animation")
+    edge = max(float(np.concatenate([al[0], al[-1], al[:, 0], al[:, -1]]).mean()) for al in alpha)
+    if edge > 0.05:
+        gaps.append("clipped: glow touches cell edges and will show hard seams")
+    if energy[-1] > 0.6 * max(energy):
+        gaps.append("no fade-out: last frame is still bright, effect will pop off")
+    print("AUDIT_JSON:" + json.dumps({"ok": not gaps, "gaps": gaps}))
+
+
 if __name__ == "__main__":
     mode = sys.argv[1]
     if mode == "vfx":
         generate_vfx_flipbook(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5])
+    elif mode == "audit":
+        audit_flipbook(sys.argv[2])
+    elif mode == "import":
+        import_flipbook(sys.argv[2], sys.argv[3])
     elif mode == "pbr":
         generate_pbr_maps(sys.argv[2], sys.argv[3])
     elif mode == "slice12":

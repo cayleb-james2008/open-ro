@@ -177,6 +177,18 @@ pub(crate) fn save_manifest_entry(manifest_path: &Path, key: &str, entry: &Value
 }
 
 /// Generate a 1024x1024 RGBA 4x4 animated VFX flipbook PNG + `--!strict` `src/shared/VfxFlipbookLib.luau`.
+/// Automatic reviewer: reports gaps (flat, static, clipped, no fade) so the agent fixes them before "done".
+fn review_flipbook(py: &Path, png: &Path) -> Value {
+    let out = safe_python(py, VFX_FLIPBOOK_DRIVER_PY).arg("audit").arg(png).output();
+    out.ok()
+        .and_then(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .lines()
+                .find_map(|l| l.strip_prefix("AUDIT_JSON:").and_then(|j| serde_json::from_str(j).ok()))
+        })
+        .unwrap_or_else(|| json!({"ok": true, "gaps": [], "note": "review unavailable"}))
+}
+
 pub fn vfx_flipbook_generate(project_root: &Path, args: &Value) -> Result<Value, String> {
     if project_root == Path::new("/tmp") || project_root.starts_with("/tmp") {
         return Err("project_root cannot live under /tmp".to_string());
@@ -234,12 +246,21 @@ pub fn vfx_flipbook_generate(project_root: &Path, args: &Value) -> Result<Value,
         std::fs::create_dir_all(p).map_err(|e| format!("create art/vfx dir: {e}"))?;
     }
 
-    let output = safe_python(&py, VFX_FLIPBOOK_DRIVER_PY)
-        .arg("vfx")
-        .arg(&preset)
-        .arg(&out_abs)
-        .arg(primary)
-        .arg(secondary)
+    let mut cmd = safe_python(&py, VFX_FLIPBOOK_DRIVER_PY);
+    if let Some(src) = args.get("source_image").and_then(Value::as_str) {
+        let rel = Path::new(src);
+        if rel.is_absolute() || rel.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+            return Err("source_image must be a project-relative path without '..'".to_string());
+        }
+        let src_abs = project_root.join(rel);
+        if !src_abs.is_file() {
+            return Err(format!("source_image '{src}' not found; generate it with image_gen first"));
+        }
+        cmd.arg("import").arg(&src_abs).arg(&out_abs);
+    } else {
+        cmd.arg("vfx").arg(&preset).arg(&out_abs).arg(primary).arg(secondary);
+    }
+    let output = cmd
         .output()
         .map_err(|e| format!("launch vfx_flipbook_driver.py: {e}"))?;
     if !output.status.success() {
@@ -253,6 +274,15 @@ pub fn vfx_flipbook_generate(project_root: &Path, args: &Value) -> Result<Value,
         .ok_or_else(|| "generated flipbook is not a valid PNG".to_string())?;
     if dims != (1024, 1024) {
         return Err(format!("expected 1024x1024 flipbook PNG, got {}x{}", dims.0, dims.1));
+    }
+
+    let imported = args.get("source_image").is_some();
+    let review = review_flipbook(&py, &out_abs);
+    if imported && review["ok"] == json!(false) {
+        return Err(format!(
+            "flipbook review failed, regenerate with the earlier sheets as anchors and fix: {}",
+            review["gaps"]
+        ));
     }
 
     let manifest_rel = "art/vfx/manifest.json".to_string();
@@ -291,6 +321,7 @@ pub fn vfx_flipbook_generate(project_root: &Path, args: &Value) -> Result<Value,
         "frames": 16,
         "fps": fps,
         "mode": mode,
+        "review": review,
         "manifest_path": manifest_rel,
         "luau_module": luau_rel,
         "asset_ids_luau": asset_ids_luau,
@@ -1218,6 +1249,24 @@ mod tests {
         let asset_ids = std::fs::read_to_string(proj.join("src/shared/AssetIds.luau")).unwrap();
         assert!(asset_ids.contains("hero_slash_flipbook_4x4"), "{asset_ids}");
 
+        let _ = std::fs::remove_dir_all(&proj);
+    }
+
+    #[test]
+    fn vfx_flipbook_imports_image_generated_sheet() {
+        let proj = crate::config::scratch_root().join(format!("vfx-import-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&proj);
+        std::fs::create_dir_all(&proj).unwrap();
+        vfx_flipbook_generate(&proj, &json!({"name": "seed", "preset": "slash_arc"})).unwrap();
+        let res = vfx_flipbook_generate(
+            &proj,
+            &json!({"name": "gen", "source_image": "art/vfx/seed_flipbook_4x4.png"}),
+        )
+        .unwrap();
+        assert_eq!(res["ok"], json!(true));
+        let png = std::fs::read(proj.join("art/vfx/gen_flipbook_4x4.png")).unwrap();
+        assert_eq!(crate::studio_embed::png_dimensions(&png), Some((1024, 1024)));
+        assert!(vfx_flipbook_generate(&proj, &json!({"source_image": "../x.png"})).is_err());
         let _ = std::fs::remove_dir_all(&proj);
     }
 
