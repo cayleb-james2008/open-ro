@@ -925,6 +925,11 @@ const BUILTIN_QUALITY_SKILLS: &[(&str, &str, &str)] = &[
         include_str!("../skills/openro-quality/game-feel-juice/SKILL.md"),
     ),
     (
+        "openro-quality/vfx-model-pipeline/SKILL.md",
+        "vfx-model-pipeline",
+        include_str!("../skills/openro-quality/vfx-model-pipeline/SKILL.md"),
+    ),
+    (
         "openro-quality/forma-modeling/SKILL.md",
         "forma-modeling",
         include_str!("../skills/openro-quality/forma-modeling/SKILL.md"),
