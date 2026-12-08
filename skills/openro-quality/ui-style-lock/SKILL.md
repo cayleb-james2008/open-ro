@@ -14,13 +14,14 @@ How it works in Open-Ro:
 - A UI asset with no style reference at all is refused. `finish_run` also fails when any generated UI asset's metadata shows no references.
 - Fix by saving references, then regenerating. Never hand-draw or hand-edit the result.
 
-## Patterns that worked (card game, ACX-style)
-- One neutral matte surface family (obsidian) with one accent per tab. Saturated CTAs only where an action is.
-- Icons generated 9 per sheet from the same 2 style references, keyed from a flat green background, sliced, alpha-bled. The set reads as one hand.
-- Left rail: icon tile, label, hotkey badge, unread badge. A wide gold Shop button above it. Top bar: currencies left, event pill centre, 3-5 square utility buttons right, and a "Next: ..." goal chip.
+## Patterns that worked (UACG v2 / ACX-style)
+- One neutral matte surface family (`#07080C..#181C26` Dark ACX Obsidian, `10px` radius, `1.5px` `#2D3240` stroke, `lipPx = 0`) with one accent per tab and Light/Dark switching living strictly inside Settings (#67). Saturated CTAs only where an action is.
+- Icons generated **4 per turn in spaced `2x2` / `2x1` pure `#000000` black sheets** from the game's ONE `.acx` style-lock reference (`build_style_locked_icon_sheet_prompt`), extracted with ink-safe slicing (`cutout_flat_background` + 8-pass RGB alpha-bleed so edges never halo), paired with crisp `#141824`-outlined `#F4F7FB` Day twins, AND reused seamlessly for `gp_*` Shop icons + `512x512` ACX-obsidian Store GamePass badges (`compose_acx_store_badge`, archiving superseded icons first).
+- **Reclaimed Topbar + Mobile Fight Clarity (`844x390`):** Create the HUD `ScreenGui` with `IgnoreGuiInset = true` + `ScreenInsets.None` and dock HUD/Battle headers cleanly in the reclaimed topbar lane at `X >= 166px` (leaving `0..160x54` Roblox CoreGui clear) so battle arenas and summon banners stay large and unobstructed on phones; make icons `>= 1.5x` text (`28–36px`) with a tight `4–5px` gap; keep combat card names short (`<= 14 char`) and `>= 12px` even on phone HP bars; collapse secondary nav into a phone `More` grid; show two-column modal lists only on wide phones (`>= 740px`); fit phone 10-pulls cleanly above `Continue`; keep `Sort` visible beside `Fuse All` and protect same-rarity/different-trait locks during mass fuse.
+- **Exact Measurement & Live Play Proofs:** Measure variable-width pill labels with `TextService:GetTextBoundsAsync` instead of unguarded `AutomaticSize.X` + `UIPadding`, compute `ScrollingFrame.CanvasSize` from actual layout bounds under HUD `UIScale`, keep combat lunges non-overlapping with staggered hit popups, gate drawn text sizes (`>= 12px`), UTF-8 safe clipping, broken-art capture, real-fight win-chance previews, and honest pack odds in headless/Studio verification.
 - Full-bleed hero art as the stage behind the main action, cards or items in front, one big green primary button.
-- Rarity reveals scale with rarity. Borders are separate transparent PNGs; shine and glow are native UI strokes, not baked.
-- Same screen captured at 1920x1080 and 844x390 in real Studio, with a text-fit audit.
+- Rarity reveals scale with rarity (with 4–6 frame Anime Sakuga Impact Frames instead of generic spinning speedlines). Borders are separate transparent PNGs; shine and glow are native UI strokes, not baked.
+- Same screen captured at 1920x1080 and 844x390 in real Studio, with a drawn text-fit and broken-art audit.
 
 ## Faults to fix before copying
 - Game-pass and shop tiles built from recycled HUD glyphs (one crown on every price button). Each pass gets its own style-locked art.

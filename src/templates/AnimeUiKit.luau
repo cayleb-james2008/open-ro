@@ -1420,24 +1420,33 @@ function AnimeUiKit.CreateScrollableCardList(opts: ScrollableCardListOptions)
 			bodyLbl.TextTruncate = Enum.TextTruncate.AtEnd
 		end
 
-		-- Optional level badge top-right
+		-- Optional level badge top-right (wrap in Frame so UIPadding + AutomaticSize.X never subpixel-clips TextLabel)
 		if type(item.levelText) == "string" and item.levelText ~= "" then
-			local lvChip = add("TextLabel", inner) :: TextLabel
+			local lvChip = add("Frame", inner) :: Frame
 			lvChip.Name = "LevelTag"
+			lvChip.Active = false
 			lvChip.BackgroundColor3 = if isLight then AnimeUiKit.SanctumPalettes.Light.surfaceAlt else C.WindowMatte
+			lvChip.BorderSizePixel = 0
 			lvChip.AnchorPoint = Vector2.new(1, 0)
 			lvChip.Position = UDim2.fromScale(1, 0)
 			lvChip.AutomaticSize = Enum.AutomaticSize.X
 			lvChip.Size = UDim2.fromOffset(0, 24)
-			lvChip.Font = AnimeUiKit.Fonts.Display
-			lvChip.Text = item.levelText
-			lvChip.TextSize = 12
-			lvChip.TextColor3 = if isLight then AnimeUiKit.SanctumPalettes.Light.inkMuted else C.InkSecondary
 			addCorner(lvChip, 8)
 			addStroke(lvChip, C.HairlineStroke, 1.2, Enum.ApplyStrokeMode.Border)
 			local lPad = add("UIPadding", lvChip) :: UIPadding
 			lPad.PaddingLeft = UDim.new(0, 8)
 			lPad.PaddingRight = UDim.new(0, 8)
+
+			local lvLbl = add("TextLabel", lvChip) :: TextLabel
+			lvLbl.Name = "Label"
+			lvLbl.Active = false
+			lvLbl.BackgroundTransparency = 1
+			lvLbl.AutomaticSize = Enum.AutomaticSize.X
+			lvLbl.Size = UDim2.fromScale(0, 1)
+			lvLbl.Font = AnimeUiKit.Fonts.Display
+			lvLbl.Text = item.levelText
+			lvLbl.TextSize = 12
+			lvLbl.TextColor3 = if isLight then AnimeUiKit.SanctumPalettes.Light.inkMuted else C.InkSecondary
 		end
 
 		-- Optional thin bottom progress track

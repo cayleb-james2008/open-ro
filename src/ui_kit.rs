@@ -601,6 +601,33 @@ pub fn true_dark_obsidian_default_tokens() -> Value {
             "sakuga_impact_frame_count_range": [4, 6],
             "sakuga_impact_frame_ms": 45,
         },
+        "icon_prominence": {
+            "button_icon_px": 30,
+            "hero_icon_px": 36,
+            "icon_to_text_ratio": 1.75,
+            "icon_text_gap_px": 4,
+        },
+        "topbar_reclamation": {
+            "ignore_gui_inset": true,
+            "safe_left_px": 166,
+            "coregui_clearance_rect": [0, 0, 160, 54],
+        },
+        "mobile_craft": {
+            "target_viewport": [844, 390],
+            "min_hp_px": 12,
+            "max_display_name_chars": 14,
+            "two_col_min_width_px": 740,
+            "measure_text_bounds_async": true,
+        },
+        "icon_workflow": {
+            "preferred_mode": "style_locked_batch",
+            "sheet_layouts": ["2x2", "2x1"],
+            "sheet_bg_hex": "#000000",
+            "store_gamepass_badge_px": 512,
+            "store_gamepass_icon_fill_pct": 77,
+            "unified_style_lock_for_gamepasses": true,
+            "archive_before_overwrite": true,
+        },
         "settings_allowed_placements": ["top_right_corner", "side_hud_rail"],
     })
 }
@@ -1015,13 +1042,67 @@ pub fn build_single_icon_prompt_for(
         .filter(|s| !s.is_empty())
         .unwrap_or(skin.name);
     let bg = if desc.contains("green") || desc.contains("emerald") || desc.contains("clover") { "#FF00FF magenta" } else { "#00FF00 green" };
-    let look = if has_refs {
-        "drawn in exactly the art style of the attached reference images (their outline weight, shading, saturation and glints), ".to_string()
+    let (kind_prefix, look) = if has_refs {
+        (
+            "game UI icon",
+            "drawn in exactly the art style of the attached reference images (their outline weight, shading, saturation and glints), ".to_string(),
+        )
     } else {
-        format!("in '{theme_label}' aesthetic ({}; the aesthetic name sets colour and mood only, never add objects from it), thick dark outline, 3-tone shading with a specular glint, sculpted glossy PBR glass and brushed metal shaders, studio key plus cyan/gold rim lighting, soft inner radiance, ", skin.mood)
+        (
+            "3D anime RPG game UI icon",
+            format!("in '{theme_label}' aesthetic ({}; the aesthetic name sets colour and mood only, never add objects from it), thick dark outline, 3-tone shading with a specular glint, sculpted glossy PBR glass and brushed metal shaders, studio key plus cyan/gold rim lighting, soft inner radiance, ", skin.mood),
+        )
     };
     let raw = format!(
-        "Single centered 512x512 3D anime RPG game UI icon of {desc} {look}subject fills about 80% of the frame, unique silhouette specific to this icon kind (gem, potion, shield, egg, sword...) with no shared plate, badge or rounded-square backing shape, drawn on a perfectly flat uniform pure {bg} background with no gradient, no shadow on the background and no floor (the background is removed afterwards, so never use that colour inside the icon), strictly zero text, no letters, no numbers, no watermarks, {SAFE_ART_RULE}",
+        "Single centered 512x512 {kind_prefix} of {desc} {look}subject fills about 80% of the frame, unique silhouette specific to this icon kind (gem, potion, shield, egg, sword...) with no shared plate, badge or rounded-square backing shape, drawn on a perfectly flat uniform pure {bg} background with no gradient, no shadow on the background and no floor (the background is removed afterwards, so never use that colour inside the icon), strictly zero text, no letters, no numbers, no watermarks, {SAFE_ART_RULE}",
+    );
+    Ok(raw.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+/// Build a single-line spaced pure `#000000` black `2x2` or `2x1` style-locked icon sheet prompt.
+/// Used for batched UI icon generation (HUD, potions, upgrades, skills, and Store/in-game GamePass
+/// badges) from ONE style-lock reference (`--ref-image`), yielding 2-4 crisp icons per turn with
+/// identical linework, cel shading, and zero baked boxes or text.
+pub fn build_style_locked_icon_sheet_prompt(
+    layout: &str,
+    items: &[(&str, &str)],
+) -> Result<String, String> {
+    let norm = layout.trim().to_ascii_lowercase();
+    let (header, slots, suffix) = match norm.as_str() {
+        "2x2" => {
+            if items.len() != 4 {
+                return Err(format!("2x2 style-locked icon sheet requires exactly 4 items, got {}", items.len()));
+            }
+            (
+                "Square 1:1 2x2 game icon sheet containing exactly four isolated anime UI icons placed cleanly in four equal quadrants on a completely flat solid pure pitch-black #000000 background with wide empty pure-black gutters and margins around every icon.",
+                vec!["Top-left quadrant", "Top-right quadrant", "Bottom-left quadrant", "Bottom-right quadrant"],
+                "All four icons must share identical thick black manga ink line weight, vibrant anime cel-shaded rendering, crisp clean edges, generous pure #000000 black spacing between quadrants, zero cropping, zero boxes or frames, and zero text, letters, or numbers anywhere.",
+            )
+        }
+        "2x1" => {
+            if items.len() != 2 {
+                return Err(format!("2x1 style-locked icon sheet requires exactly 2 items, got {}", items.len()));
+            }
+            (
+                "Landscape 16:9 2x1 game icon sheet containing exactly two isolated anime UI icons placed side-by-side (one centered in the left half, one centered in the right half) on a completely flat solid pure pitch-black #000000 background with wide empty pure-black space separating them and generous pure-black margins all around.",
+                vec!["Left half", "Right half"],
+                "Both icons must share identical thick black manga ink line weight, vibrant anime cel-shaded rendering, crisp clean edges, generous pure #000000 black spacing between left and right halves, zero cropping, zero boxes or frames, and zero text, letters, or numbers anywhere.",
+            )
+        }
+        _ => return Err(format!("unsupported style-locked icon sheet layout '{layout}' (expected 2x2 or 2x1)")),
+    };
+    let mut item_clauses = Vec::with_capacity(items.len());
+    for ((_, desc), slot_label) in items.iter().zip(slots.iter()) {
+        let clean = desc.trim();
+        if clean.is_empty() {
+            return Err(format!("empty icon description for {slot_label}"));
+        }
+        item_clauses.push(format!("{slot_label}: {clean}."));
+    }
+    let style_clause = "Copy ONLY the bold hand-inked anime/manga cel-shaded icon art style from attached reference image 1 verbatim: thick bold black ink outlines, sharp angled black comic ink shadow creases, vivid high-saturation multi-tone anime gradient fills, razor-sharp diagonal glossy white cel-shaded highlights, and punchy slightly tilted game-HUD silhouettes. CRITICAL: do NOT draw any square button boxes, rounded frames, neon borders, brown backgrounds, panels, grid lines, keybind badges, text, letters, numbers, or fuzzy smoke haze on the black background \u{2014} ONLY the crisp isolated icons floating on pure #000000 black.";
+    let raw = format!(
+        "{header} {style_clause} {} {suffix} {SAFE_ART_RULE}",
+        item_clauses.join(" ")
     );
     Ok(raw.split_whitespace().collect::<Vec<_>>().join(" "))
 }
@@ -1241,7 +1322,7 @@ pub fn presets_json() -> Value {
 }
 
 pub fn prompt_guidance() -> &'static str {
-    "UI Craft (10 Rules + Law 11 + True Dark ACX Obsidian default, zero copying): default preset uses matte obsidian surfaces (#07080C/#0C0E14/#12151D/#181C26), 1.5px #2D3240 hairline stroke, 10px radius, lipPx=0 (zero glossy white bubble cap), saturated emerald (#157539)/royal-violet (#5B21B6)/crimson (#B91C1C) CTAs (>=5.25:1 contrast), zoomed readability (14px+ body, 56px icons, 150px scrollable cards), matched Day+Night style-locked icons (zero lazy icon reuse), mandatory per-game layout twist (floating_2col_left_stage|right_rail_dock_corner_hub|bottom_arc_action_deck|split_corner_clusters|compact_drawer_wide_world; Settings gear lives either top-right corner or inside the side HUD rail), and 4-6 frame Sakuga Impact Frames (~45ms/frame, ZERO sloppy generic spinning speedlines). ui_kit_presets/ui_kit_generate -> transparent 512px Blender/AI icons & 9-slice chrome + AssetIds.slices (chrome_sheet, panels_sheet, icons_sheet, cartoon_icons_sheet, card_borders_sheet -> card-borders/*), BlurEffect modal depth, >=5.25:1 Dark/Light glass, >=44px CTA + clean paired fonts, Master-Detail + 844x390 safe; render full-bleed edge-to-edge ImageLabel portraits (UDim2.fromScale(1, 1), Enum.ScaleType.Crop) overlaid with sleek card-borders/* + clean perimeter icon docks + square rarity-framed bottom hotbar, using default skin 'obsidian' (\"Obsidian Glass\") or 'daylight'|'crimson'|'steel'|'minimal', native 1.5px UIGradient hairline rims, studio-lit PBR icons (provider:\"blender_studio_3d\" or mode:\"per_icon\"), frameless glowing currency pills, and sculpted PBR worlds (NEVER lime-green wireframe borders or procedural placeholder icons). Anime Card & 24 FPS Stop-Motion Default (Law 11 / anime-art-forge + scripts/anime_art_forge.py): transfer brushwork/lighting directly from verified human refs with varied camera angles, 2-arm canonical weapon checks, 1-poster store thumbnails, 3x(2x2) chained 12f@24FPS Stand Attacks in StandAttackPlayerKit (FX: FULL|FAST|OFF auto-FAST AFK bypass), Dual SkillTreeKit (12 constellation topologies + headshot avatars), CinematicCutInKit (TitleContent wrapper + face clearance + Sakuga impact frames), SanctumBackdropKit 90% glass, NEVER --keep-tab. Image-Gen-First & Reference Variants: pass reference_paths (world/ + ui/) when available; generate real UI icons via ui_kit_generate {\"skin\":\"obsidian\",\"provider\":\"blender_studio_3d\"} or {\"skin\":\"obsidian\",\"provider\":\"chatgpt-browser-cli\",\"mode\":\"per_icon\",\"procedural_fallback\":false}; bind >=70% to sliced/studio PNGs with BackgroundTransparency = 1 on slice-backed parents; verify via studio_verify_ui_craft."
+    "UI Craft (10 Rules + Law 11 + True Dark ACX Obsidian default, zero copying): default preset uses matte obsidian surfaces (#07080C/#0C0E14/#12151D/#181C26), 1.5px #2D3240 hairline stroke, 10px radius, lipPx=0 (zero glossy white bubble cap), saturated emerald (#157539)/royal-violet (#5B21B6)/crimson (#B91C1C) CTAs (>=5.25:1 contrast), icon-prominent controls (30px button / 36px hero icons at 1.75x text with 4px gap), reclaimed Roblox topbar lane (IgnoreGuiInset=true, X>=166px keeping 0..160x54 clear), zoomed readability (14px+ body, 12px+ phone HP, TextService:GetTextBoundsAsync sizing, layout-driven CanvasSize under UIScale, 56px icons, 150px scrollable cards), matched Day+Night style-locked icons (zero lazy icon reuse; same .acx single-ref style lock for HUD, potions, upgrades, skills, AND GamePass Store badges), mandatory per-game layout twist (floating_2col_left_stage|right_rail_dock_corner_hub|bottom_arc_action_deck|split_corner_clusters|compact_drawer_wide_world; Settings gear lives either top-right corner or inside the side HUD rail), and 4-6 frame Sakuga Impact Frames (~45ms/frame, ZERO sloppy generic spinning speedlines). ui_kit_presets/ui_kit_generate -> transparent 512px Blender/AI icons & 9-slice chrome + AssetIds.slices (chrome_sheet, panels_sheet, icons_sheet, cartoon_icons_sheet, card_borders_sheet -> card-borders/*), BlurEffect modal depth, >=5.25:1 Dark/Light glass, >=44px CTA + clean paired fonts, Master-Detail + 844x390 safe; render full-bleed edge-to-edge ImageLabel portraits (UDim2.fromScale(1, 1), Enum.ScaleType.Crop) overlaid with sleek card-borders/* + clean perimeter icon docks + square rarity-framed bottom hotbar, using default skin 'obsidian' (\"Obsidian Glass\") or 'daylight'|'crimson'|'steel'|'minimal', native 1.5px UIGradient hairline rims, studio-lit PBR icons (provider:\"blender_studio_3d\" or batched #000000 2x2/2x1 style-locked sheets + mode:\"per_icon\"), frameless glowing currency pills, and sculpted PBR worlds (NEVER lime-green wireframe borders or procedural placeholder icons). Anime Card & 24 FPS Stop-Motion Default (Law 11 / anime-art-forge + scripts/anime_art_forge.py): transfer brushwork/lighting directly from verified human refs with varied camera angles, 2-arm canonical weapon checks, 1-poster store thumbnails, 3x(2x2) chained 12f@24FPS Stand Attacks in StandAttackPlayerKit (FX: FULL|FAST|OFF auto-FAST AFK bypass), Dual SkillTreeKit (12 constellation topologies + headshot avatars), CinematicCutInKit (TitleContent wrapper + face clearance + Sakuga impact frames), SanctumBackdropKit 90% glass, NEVER --keep-tab. Image-Gen-First & Reference Variants: pass reference_paths (world/ + ui/) when available; generate real UI icons via ui_kit_generate {\"skin\":\"obsidian\",\"provider\":\"blender_studio_3d\"} or {\"skin\":\"obsidian\",\"provider\":\"chatgpt-browser-cli\",\"mode\":\"per_icon\",\"procedural_fallback\":false}; bind >=70% to sliced/studio PNGs with BackgroundTransparency = 1 on slice-backed parents; verify via studio_verify_ui_craft."
 }
 
 fn collect_explicit_ui_refs(body: &Value) -> Vec<String> {
@@ -2211,19 +2292,28 @@ pub fn cutout_flat_background(png: &[u8]) -> Option<Vec<u8>> {
     if removed < w * h / 20 {
         return None;
     }
-    // Enclosed holes (inside handles, rings, gaps) that the edge fill cannot reach: remove blobs
-    // of near-exact key colour, which never occurs in a real icon.
-    let tight = 35.0;
+    // Enclosed holes (inside handles, rings, gaps) that the edge fill cannot reach.
+    // On colored chroma keys (#00FF00/#FF00FF), near-exact holes >= 6 px erase cleanly.
+    // On pure #000000 black ACX sheets, only wide pure-black enclosed pockets (>= 120 px and
+    // bbox >= 8x8) are cleared so internal black manga ink creases stay untouched.
+    let is_black_bg = bg[0] <= 18 && bg[1] <= 18 && bg[2] <= 18;
+    let tight = if is_black_bg { 12.0 } else { 35.0 };
+    let min_hole = if is_black_bg { 120usize } else { 6usize };
     let mut seen = vec![false; w * h];
     for start in 0..w * h {
         if gone[start] || seen[start] || dist(px[start]) > tight {
             continue;
         }
         let (mut comp, mut st) = (Vec::new(), vec![start]);
+        let (mut min_x, mut max_x, mut min_y, mut max_y) = (w, 0usize, h, 0usize);
         seen[start] = true;
         while let Some(i) = st.pop() {
             comp.push(i);
             let (x, y) = (i % w, i / w);
+            min_x = min_x.min(x);
+            max_x = max_x.max(x);
+            min_y = min_y.min(y);
+            max_y = max_y.max(y);
             let mut nb = Vec::with_capacity(4);
             if x > 0 { nb.push(i - 1); }
             if x + 1 < w { nb.push(i + 1); }
@@ -2236,7 +2326,8 @@ pub fn cutout_flat_background(png: &[u8]) -> Option<Vec<u8>> {
                 }
             }
         }
-        if comp.len() >= 6 {
+        let spans_wide = !is_black_bg || (max_x - min_x + 1 >= 8 && max_y - min_y + 1 >= 8);
+        if comp.len() >= min_hole && spans_wide {
             for i in comp { gone[i] = true; }
         }
     }
@@ -2253,7 +2344,163 @@ pub fn cutout_flat_background(png: &[u8]) -> Option<Vec<u8>> {
             }
         }
     }
+    // 8-pass RGB alpha-bleed into transparent edge pixels so bilinear scaling never fringes with chroma/black halos.
+    let mut valid: Vec<bool> = px.iter().map(|c| c[3] > 16).collect();
+    for _ in 0..8 {
+        if valid.iter().all(|&v| v) {
+            break;
+        }
+        let mut next_valid = valid.clone();
+        let src = px.clone();
+        for y in 0..h {
+            for x in 0..w {
+                let i = y * w + x;
+                if valid[i] {
+                    continue;
+                }
+                let (mut sr, mut sg, mut sb, mut cnt) = (0u32, 0u32, 0u32, 0u32);
+                for dy in -1isize..=1 {
+                    for dx in -1isize..=1 {
+                        if dx == 0 && dy == 0 {
+                            continue;
+                        }
+                        let (nx, ny) = (x as isize + dx, y as isize + dy);
+                        if nx >= 0 && nx < w as isize && ny >= 0 && ny < h as isize {
+                            let ni = ny as usize * w + nx as usize;
+                            if valid[ni] {
+                                sr += src[ni][0] as u32;
+                                sg += src[ni][1] as u32;
+                                sb += src[ni][2] as u32;
+                                cnt += 1;
+                            }
+                        }
+                    }
+                }
+                if cnt > 0 {
+                    px[i][0] = (sr / cnt) as u8;
+                    px[i][1] = (sg / cnt) as u8;
+                    px[i][2] = (sb / cnt) as u8;
+                    next_valid[i] = true;
+                }
+            }
+        }
+        if next_valid == valid {
+            break;
+        }
+        valid = next_valid;
+    }
     encode_rgba_png(w as u32, h as u32, &px.concat()).ok()
+}
+
+/// Composite a transparent style-locked icon RGBA PNG into a 512x512 Dark ACX Obsidian (`#0B0C11`)
+/// Store GamePass badge with a subtle radial semantic glow tinted by `accent_hex` (`~77%` fill so it
+/// fits cleanly inside both square storefront cards and Roblox's circular GamePass crop).
+pub fn compose_acx_store_badge(icon_rgba_png: &[u8], accent_hex: &str) -> Result<Vec<u8>, String> {
+    let accent = parse_hex_rgb(accent_hex)
+        .ok_or_else(|| format!("invalid hex accent color '{accent_hex}'"))?;
+    let (w, h, _, px) = crate::image_ops::decode_png_rgba_pure(icon_rgba_png)
+        .map_err(|e| format!("decode icon PNG failed: {e}"))?;
+    let (w, h) = (w as usize, h as usize);
+    if w == 0 || h == 0 {
+        return Err("empty icon dimensions".to_string());
+    }
+
+    let (mut min_x, mut max_x, mut min_y, mut max_y) = (w, 0usize, h, 0usize);
+    let mut found = false;
+    for y in 0..h {
+        for x in 0..w {
+            if px[y * w + x][3] > 16 {
+                found = true;
+                min_x = min_x.min(x);
+                max_x = max_x.max(x);
+                min_y = min_y.min(y);
+                max_y = max_y.max(y);
+            }
+        }
+    }
+    let (bx0, bx1, by0, by1) = if found {
+        (min_x, max_x + 1, min_y, max_y + 1)
+    } else {
+        (0, w, 0, h)
+    };
+    let cw = (bx1 - bx0).max(1);
+    let ch = (by1 - by0).max(1);
+
+    const OUT_SZ: usize = 512;
+    const TARGET_ICON_PX: f64 = 396.0;
+    let scale = (TARGET_ICON_PX / cw as f64).min(TARGET_ICON_PX / ch as f64);
+    let nw = ((cw as f64 * scale).round() as usize).clamp(1, OUT_SZ);
+    let nh = ((ch as f64 * scale).round() as usize).clamp(1, OUT_SZ);
+    let ox = (OUT_SZ - nw) / 2;
+    let oy = (OUT_SZ - nh) / 2;
+
+    let mut out = vec![[0u8; 4]; OUT_SZ * OUT_SZ];
+    let center = (OUT_SZ as f64 - 1.0) * 0.5;
+    let half = OUT_SZ as f64 * 0.5;
+    for y in 0..OUT_SZ {
+        for x in 0..OUT_SZ {
+            let dist = ((x as f64 - center).powi(2) + (y as f64 - center).powi(2)).sqrt() / half;
+            let glow_inner = (-((dist * dist) / (0.46 * 0.46))).exp() * 0.34;
+            let glow_halo = (-(((dist - 0.55).powi(2)) / (0.28 * 0.28))).exp() * 0.08;
+            let vig = (1.0 - (dist - 0.72).clamp(0.0, 1.0) * 0.35).clamp(0.72, 1.0);
+            let g = glow_inner + glow_halo;
+            let r = ((11.0 + accent[0] as f64 * g) * vig).clamp(0.0, 255.0);
+            let gr = ((12.0 + accent[1] as f64 * g) * vig).clamp(0.0, 255.0);
+            let b = ((17.0 + accent[2] as f64 * g) * vig).clamp(0.0, 255.0);
+            out[y * OUT_SZ + x] = [r as u8, gr as u8, b as u8, 255];
+        }
+    }
+
+    // Premultiplied bilinear sample from cropped icon bounding box
+    for dy in 0..nh {
+        let sy = by0 as f64 + ((dy as f64 + 0.5) * ch as f64 / nh as f64) - 0.5;
+        let y0 = sy.floor().clamp(0.0, (h - 1) as f64) as usize;
+        let y1 = (y0 + 1).min(h - 1);
+        let fy = (sy - y0 as f64).clamp(0.0, 1.0);
+        for dx in 0..nw {
+            let sx = bx0 as f64 + ((dx as f64 + 0.5) * cw as f64 / nw as f64) - 0.5;
+            let x0 = sx.floor().clamp(0.0, (w - 1) as f64) as usize;
+            let x1 = (x0 + 1).min(w - 1);
+            let fx = (sx - x0 as f64).clamp(0.0, 1.0);
+
+            let c00 = px[y0 * w + x0];
+            let c10 = px[y0 * w + x1];
+            let c01 = px[y1 * w + x0];
+            let c11 = px[y1 * w + x1];
+            let w00 = (1.0 - fx) * (1.0 - fy);
+            let w10 = fx * (1.0 - fy);
+            let w01 = (1.0 - fx) * fy;
+            let w11 = fx * fy;
+
+            let sample_a = |c: [u8; 4]| c[3] as f64 / 255.0;
+            let a = (w00 * sample_a(c00) + w10 * sample_a(c10) + w01 * sample_a(c01) + w11 * sample_a(c11))
+                .clamp(0.0, 1.0);
+            if a <= 0.001 {
+                continue;
+            }
+            let pr = w00 * c00[0] as f64 * sample_a(c00)
+                + w10 * c10[0] as f64 * sample_a(c10)
+                + w01 * c01[0] as f64 * sample_a(c01)
+                + w11 * c11[0] as f64 * sample_a(c11);
+            let pg = w00 * c00[1] as f64 * sample_a(c00)
+                + w10 * c10[1] as f64 * sample_a(c10)
+                + w01 * c01[1] as f64 * sample_a(c01)
+                + w11 * c11[1] as f64 * sample_a(c11);
+            let pb = w00 * c00[2] as f64 * sample_a(c00)
+                + w10 * c10[2] as f64 * sample_a(c10)
+                + w01 * c01[2] as f64 * sample_a(c01)
+                + w11 * c11[2] as f64 * sample_a(c11);
+
+            let dst = &mut out[(oy + dy) * OUT_SZ + (ox + dx)];
+            dst[0] = (pr + dst[0] as f64 * (1.0 - a)).clamp(0.0, 255.0) as u8;
+            dst[1] = (pg + dst[1] as f64 * (1.0 - a)).clamp(0.0, 255.0) as u8;
+            dst[2] = (pb + dst[2] as f64 * (1.0 - a)).clamp(0.0, 255.0) as u8;
+            dst[3] = 255;
+        }
+    }
+
+    encode_rgba_png(OUT_SZ as u32, OUT_SZ as u32, &out.concat())
+        .map_err(|e| format!("encode store badge failed: {}", e.msg))
 }
 
 /// Extra regenerate rounds after the first pass. Icons are always image-generated (with the
@@ -2964,5 +3211,87 @@ mod bare_icon_names {
     fn bare_name_gets_the_object_description() {
         let p = super::build_single_icon_prompt("obsidian", "coin", None).unwrap();
         assert!(p.contains("thick gold coin") && !p.contains("octagonal"));
+    }
+
+    #[test]
+    fn style_locked_icon_sheet_prompt_enforces_acx_black_gutters_and_zero_text() {
+        let p22 = super::build_style_locked_icon_sheet_prompt(
+            "2x2",
+            &[
+                ("gp_vip", "bold golden sovereign VIP crown with crimson ruby gem"),
+                ("gp_double_luck", "vibrant emerald four-leaf shamrock clover with sparkles"),
+                ("gp_ultra_luck", "cosmic sky-blue prism star amulet in swirling ring"),
+                ("gp_fast_multi_roll", "fiery orange turbo summon sphere with twin lightning bolts"),
+            ],
+        )
+        .unwrap();
+        assert!(p22.contains("#000000") && p22.contains("attached reference image 1"));
+        assert!(p22.contains("zero text") && !p22.to_lowercase().contains("character"));
+
+        let p21 = super::build_style_locked_icon_sheet_prompt(
+            "2x1",
+            &[
+                ("gp_double_currency", "golden coin stack overlapping an emerald crystal shard"),
+                ("gp_extra_squad_slot", "fanned quartet of cobalt deck cards above a tactical crest"),
+            ],
+        )
+        .unwrap();
+        assert!(p21.contains("Landscape 16:9 2x1") && p21.contains("Left half:") && p21.contains("Right half:"));
+        assert!(super::build_style_locked_icon_sheet_prompt("2x2", &[("a", "b")]).is_err());
+    }
+
+    #[test]
+    fn cutout_flat_background_bleeds_rgb_into_transparent_edge_and_protects_black_ink() {
+        // 1. Chroma key edge pixel gets RGB bled from adjacent coral pixel while keeping alpha = 0
+        let n = 16usize;
+        let mut green_px = vec![[0u8, 255, 0, 255]; n * n];
+        for y in 4..12 {
+            for x in 4..12 {
+                green_px[y * n + x] = [220, 60, 40, 255];
+            }
+        }
+        let png = super::encode_rgba_png(n as u32, n as u32, &green_px.concat()).unwrap();
+        let out = super::cutout_flat_background(&png).unwrap();
+        let (_, _, _, d) = crate::image_ops::decode_png_rgba_pure(&out).unwrap();
+        let border_px = d[3 * n + 4];
+        assert_eq!(border_px[3], 0);
+        assert!(border_px[0] > 180 && border_px[1] < 100, "expected alpha-bleed RGB, got {border_px:?}");
+
+        // 2. Pure #000000 sheet preserves thin 2px black internal ink line inside a golden icon
+        let m = 32usize;
+        let mut blk_px = vec![[0u8, 0, 0, 255]; m * m];
+        for y in 6..26 {
+            for x in 6..26 {
+                blk_px[y * m + x] = [250, 204, 21, 255];
+            }
+        }
+        // Thin 2x12 internal ink stripe (< 8x8 & < 120px)
+        for y in 10..22 {
+            for x in 15..17 {
+                blk_px[y * m + x] = [0, 0, 0, 255];
+            }
+        }
+        let bpng = super::encode_rgba_png(m as u32, m as u32, &blk_px.concat()).unwrap();
+        let bout = super::cutout_flat_background(&bpng).unwrap();
+        let (_, _, _, bd) = crate::image_ops::decode_png_rgba_pure(&bout).unwrap();
+        assert_eq!(bd[0][3], 0, "outer pure black must key transparent");
+        assert_eq!(bd[16 * m + 15][3], 255, "internal thin black ink crease must remain opaque");
+    }
+
+    #[test]
+    fn compose_acx_store_badge_renders_512_obsidian_with_centered_icon_and_glow() {
+        let mut icon = vec![[0u8, 0, 0, 0]; 64 * 64];
+        for y in 12..52 {
+            for x in 12..52 {
+                icon[y * 64 + x] = [250, 204, 21, 255];
+            }
+        }
+        let icon_png = super::encode_rgba_png(64, 64, &icon.concat()).unwrap();
+        let badge_png = super::compose_acx_store_badge(&icon_png, "#FACC15").unwrap();
+        let (w, h, _, bd) = crate::image_ops::decode_png_rgba_pure(&badge_png).unwrap();
+        assert_eq!((w, h), (512, 512));
+        assert!(bd[0][0] <= 12 && bd[0][1] <= 12 && bd[0][2] <= 18, "dark obsidian corner {:?}", bd[0]);
+        let ctr = bd[256 * 512 + 256];
+        assert!(ctr[0] > 230 && ctr[1] > 180 && ctr[2] < 50, "centered gold hero icon {:?}", ctr);
     }
 }

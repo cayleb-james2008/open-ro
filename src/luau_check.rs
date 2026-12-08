@@ -1577,10 +1577,18 @@ fn check_cylinder_axis_and_vfx_loops(
 /// - `E_VIDE_MULTIBRANCH_SHOW`: multiple mutually-exclusive `Vide.show(` screen branches or multi-branch fallback instead of `Vide.switch(`.
 /// - `E_WEAK_KEY_INSTANCE_CACHE`: weak-key (`__mode = "k"` / `"kv"`) Instance cache losing userdata entries on GC.
 /// - `E_PERSISTENT_CANVASGROUP`: persistent HUD `CanvasGroup` without transient/fade lifecycle (`Vide.show` / `:Destroy()`).
+/// - `E_SLOPPY_SPEEDLINES`: generic radial `fx_speedlines` / `CinematicSpeedlines` overlays instead of 4-6 frame Sakuga Impact Frames.
+/// - `E_AUTOSIZE_TEXT_PADDING`: `AutomaticSize.X`/`XY` combined with `UIPadding` and `TextLabel`/`TextButton` without `GetTextBoundsAsync` or `guardAutomaticSizeX`.
 fn check_vide_and_ui_craft(path: &str, source: &str, diagnostics: &mut Vec<Diagnostic>) {
     let mut fn_depth = 0usize;
     let mut show_eq_lines: Vec<usize> = Vec::new();
     let has_vide_switch = source.contains("Vide.switch");
+    let mut speedline_line: Option<usize> = None;
+    let mut text_widget_vars: HashSet<String> = HashSet::new();
+    let mut uipadding_vars: HashSet<String> = HashSet::new();
+    let mut autosize_text_lines: HashMap<String, usize> = HashMap::new();
+    let mut padded_text_vars: HashSet<String> = HashSet::new();
+    let mut has_bounds_guard = false;
 
     for (idx, raw) in source.lines().enumerate() {
         let code = raw.split("--").next().unwrap_or("");
@@ -1607,6 +1615,80 @@ fn check_vide_and_ui_craft(path: &str, source: &str, diagnostics: &mut Vec<Diagn
         {
             show_eq_lines.push(idx + 1);
         }
+        if speedline_line.is_none()
+            && (code.contains("fx_speedlines") || code.contains("CinematicSpeedlines"))
+        {
+            speedline_line = Some(idx + 1);
+        }
+        let is_text_ctor = trimmed.contains("Instance.new(\"TextButton\"")
+            || trimmed.contains("Instance.new('TextButton'")
+            || trimmed.contains("Instance.new(\"TextLabel\"")
+            || trimmed.contains("Instance.new('TextLabel'")
+            || trimmed.contains("add(\"TextButton\"")
+            || trimmed.contains("add(\"TextLabel\"");
+        let is_non_text_ctor = trimmed.contains("Instance.new(\"Frame\"")
+            || trimmed.contains("Instance.new('Frame'")
+            || trimmed.contains("Instance.new(\"ScrollingFrame\"")
+            || trimmed.contains("add(\"Frame\"")
+            || trimmed.contains("add(\"ScrollingFrame\"");
+        if (is_text_ctor || is_non_text_ctor) && trimmed.contains('=') {
+            let lhs = trimmed.split('=').next().unwrap_or("").trim();
+            if let Some(var) = lhs.strip_prefix("local ").unwrap_or(lhs).split(':').next() {
+                let v = var.trim();
+                if !v.is_empty() {
+                    if is_text_ctor {
+                        text_widget_vars.insert(v.to_string());
+                    } else {
+                        text_widget_vars.remove(v);
+                    }
+                }
+            }
+        }
+        if trimmed.contains("Instance.new(\"UIPadding\"")
+            || trimmed.contains("Instance.new('UIPadding'")
+            || trimmed.contains("add(\"UIPadding\"")
+        {
+            if let Some(eq_idx) = trimmed.find('=') {
+                let lhs = trimmed[..eq_idx].trim();
+                if let Some(var) = lhs.strip_prefix("local ").unwrap_or(lhs).split(':').next() {
+                    let v = var.trim();
+                    if !v.is_empty() {
+                        uipadding_vars.insert(v.to_string());
+                    }
+                }
+            }
+            if let Some(pos) = trimmed.find("UIPadding\"") {
+                let rest = &trimmed[pos..];
+                for tv in &text_widget_vars {
+                    if rest.contains(&format!(", {tv})")) || rest.contains(&format!(",{tv})")) {
+                        padded_text_vars.insert(tv.clone());
+                    }
+                }
+            }
+        }
+        if let Some((lhs, rhs)) = trimmed.split_once('=') {
+            let lhs = lhs.trim();
+            let rhs = rhs.trim();
+            if let Some(var) = lhs.strip_suffix(".Parent") {
+                if uipadding_vars.contains(var.trim()) && text_widget_vars.contains(rhs) {
+                    padded_text_vars.insert(rhs.to_string());
+                }
+            }
+            if rhs.contains("AutomaticSize.X") || rhs.contains("AutomaticSize.XY") {
+                if let Some(var) = lhs.split('.').next() {
+                    let v = var.trim();
+                    if text_widget_vars.contains(v) {
+                        autosize_text_lines.entry(v.to_string()).or_insert(idx + 1);
+                    }
+                }
+            }
+        }
+        if code.contains("GetTextBoundsAsync")
+            || code.contains("guardAutomaticSizeX")
+            || code.contains("measureTextWidth")
+        {
+            has_bounds_guard = true;
+        }
         let opens = trimmed.matches("function(").count()
             + trimmed.matches("function ").count();
         let closes = trimmed
@@ -1614,6 +1696,35 @@ fn check_vide_and_ui_craft(path: &str, source: &str, diagnostics: &mut Vec<Diagn
             .filter(|&w| w == "end")
             .count();
         fn_depth = fn_depth.saturating_add(opens).saturating_sub(closes);
+    }
+
+    if let Some(line) = speedline_line {
+        diagnostics.push(Diagnostic {
+            path: path.to_string(),
+            line,
+            severity: Severity::Warning,
+            code: "E_SLOPPY_SPEEDLINES",
+            message: format!(
+                "{path}:{line}: generic radial fx_speedlines / CinematicSpeedlines look sloppy — replace with 4-6 bespoke Anime Sakuga Impact Frames (~45ms/frame) synced with HitStop and StageShake"
+            ),
+        });
+    }
+    if !has_bounds_guard {
+        if let Some(line) = padded_text_vars
+            .iter()
+            .filter_map(|v| autosize_text_lines.get(v).copied())
+            .min()
+        {
+            diagnostics.push(Diagnostic {
+                path: path.to_string(),
+                line,
+                severity: Severity::Warning,
+                code: "E_AUTOSIZE_TEXT_PADDING",
+                message: format!(
+                    "{path}:{line}: Enum.AutomaticSize.X/XY with UIPadding inside TextButton/TextLabel clips pill labels subpixel-wide in Roblox — measure label width via TextService:GetTextBoundsAsync() or wrap with guardAutomaticSizeX"
+                ),
+            });
+        }
     }
 
     if show_eq_lines.len() >= 2 {

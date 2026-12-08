@@ -118,6 +118,42 @@ return cg
         !analyze_script("ReplicatedStorage.TransientCutIn", transient)
             .has_code("E_PERSISTENT_CANVASGROUP")
     );
+
+    let sloppy_lines = r#"
+local fx = Instance.new("ImageLabel")
+fx.Image = AssetIds.VFX.fx_speedlines
+return fx
+"#;
+    assert!(
+        analyze_script("StarterPlayer.StarterPlayerScripts.BadSpeedlines", sloppy_lines)
+            .has_code("E_SLOPPY_SPEEDLINES")
+    );
+
+    let unguarded_pill = r#"
+local btn = Instance.new("TextButton")
+btn.AutomaticSize = Enum.AutomaticSize.X
+local pad = Instance.new("UIPadding")
+pad.Parent = btn
+return btn
+"#;
+    assert!(
+        analyze_script("StarterPlayer.StarterPlayerScripts.ClippedPill", unguarded_pill)
+            .has_code("E_AUTOSIZE_TEXT_PADDING")
+    );
+
+    let measured_pill = r#"
+local TextService = game:GetService("TextService")
+local bounds = TextService:GetTextBoundsAsync(params)
+local btn = Instance.new("TextButton")
+btn.AutomaticSize = Enum.AutomaticSize.X
+local pad = Instance.new("UIPadding")
+pad.Parent = btn
+return btn, bounds
+"#;
+    assert!(
+        !analyze_script("StarterPlayer.StarterPlayerScripts.MeasuredPill", measured_pill)
+            .has_code("E_AUTOSIZE_TEXT_PADDING")
+    );
 }
 
 #[test]
