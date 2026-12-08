@@ -188,6 +188,7 @@ export type SummonGateOptions = {
 }
 
 local AnimeUiKit = {}
+-- Enum.Font values: assign them to `.Font`. Assigning one to `.FontFace` errors in play.
 AnimeUiKit.Fonts = {
 	Display = Enum.Font.GothamBold,
 	Body = Enum.Font.SourceSans,
