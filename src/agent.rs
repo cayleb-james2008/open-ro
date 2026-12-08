@@ -183,13 +183,30 @@ fn trim_old_results(messages: &mut [Value]) {
     const KEEP_RECENT: usize = 8;
     const BIG: usize = 3_000;
     const KEEP: usize = 1_200;
+    // The Antigravity prompt is 110 KB in all and is cut in the middle past that, so one
+    // oversized batch of reads vanished unseen and the agent re-read the files until it ran out
+    // of steps. Cut it here instead, and say so.
+    const MAX_ONE: usize = 36_000;
+    let is_result = |text: &str| ["tool_result:", "batch_results:", "skill_result:"].iter().any(|p| text.starts_with(p));
+    for m in messages.iter_mut().skip(2) {
+        let Some(text) = m["content"].as_str() else { continue };
+        if m["role"] != "user" || text.len() <= MAX_ONE || !is_result(text) {
+            continue;
+        }
+        let mut cut = MAX_ONE - 300;
+        while !text.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        let shown = format!("{}\n[cut here: everything after this point was NOT shown. Do not repeat the same batch. Read one file or a line range at a time, then edit.]", &text[..cut]);
+        m["content"] = json!(shown);
+    }
     let end = messages.len().saturating_sub(KEEP_RECENT);
     for m in messages.iter_mut().take(end).skip(2) {
         if m["role"] != "user" {
             continue;
         }
         let Some(text) = m["content"].as_str() else { continue };
-        if text.len() <= BIG || !["tool_result:", "batch_results:", "skill_result:"].iter().any(|p| text.starts_with(p)) {
+        if text.len() <= BIG || !is_result(text) {
             continue;
         }
         let head: String = text.chars().take(KEEP).collect();
@@ -2933,6 +2950,7 @@ impl Agent {
         // Inject compact Whole-Game Context Summary + requested context_paths on turn 1.
         let compact = self.model.is_loopback() && !self.model.is_antigravity();
         let mut turn1_parts = vec![ask.to_string()];
+        let mut play_errors: Vec<String> = Vec::new();
         if let Some(proj_root) = self.effective_project_root() {
             let budget = if compact { 2_400 } else { 14_000 };
             let pctx = build_project_context(&proj_root, ask, &opts.context_paths, budget);
@@ -2940,7 +2958,8 @@ impl Agent {
                 turn1_parts.push(pctx);
             }
             // The sandbox does not reproduce these, so without them a "fix it" ask goes in circles.
-            let errors = crate::playtest::latest_errors(&proj_root);
+            play_errors = crate::playtest::latest_errors(&proj_root);
+            let errors = &play_errors;
             if !errors.is_empty() {
                 turn1_parts.push(format!(
                     "The last real Studio playtest failed with these errors. Edit the named script and line first, then prove it with project_playtest:\n- {}",
@@ -2994,6 +3013,13 @@ impl Agent {
                 ));
             }
             trim_old_results(&mut messages);
+            // Left alone, a "fix it" ask read files for all 40 steps and never edited one.
+            if changes_made == 0 && step_idx > 0 && step_idx % 5 == 0 && !play_errors.is_empty() {
+                messages.push(json!({ "role": "user", "content": format!(
+                    "You have read enough and changed nothing. Your next reply must call project_edit_file on the script and line named here:\n- {}",
+                    play_errors.join("\n- ")
+                ) }));
+            }
             let content = match self.model.chat_retrying(&messages) {
                 Ok(c) => c,
                 Err(e) => return Err(fail(e, &thread, &transcript, &skills_used)),
@@ -8782,5 +8808,21 @@ mod trim_tests {
         assert!(m[2]["content"].as_str().unwrap().len() < 1_500);
         assert_eq!(m[3]["content"].as_str().unwrap().len(), 10_000);
         assert_eq!(m[10]["content"].as_str().unwrap().len(), big.len());
+    }
+}
+
+#[cfg(test)]
+mod oversized_result_tests {
+    #[test]
+    fn a_huge_batch_of_reads_is_cut_and_says_so() {
+        let big = format!("batch_results:\n{}", "é".repeat(80_000));
+        let mut msgs = vec![
+            serde_json::json!({"role":"system","content":"s"}),
+            serde_json::json!({"role":"user","content":"ask"}),
+            serde_json::json!({"role":"user","content":big}),
+        ];
+        super::trim_old_results(&mut msgs);
+        let out = msgs[2]["content"].as_str().unwrap();
+        assert!(out.len() < 36_000 && out.ends_with("then edit.]"), "{}", out.len());
     }
 }
