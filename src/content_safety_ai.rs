@@ -97,7 +97,7 @@ pub fn parse_verdict(text: &str) -> Result<Verdict, String> {
     Ok(Verdict { clean, low_angle: v["low_angle"].as_bool().unwrap_or(false), categories, notes: v["notes"].as_str().unwrap_or("").chars().take(300).collect() })
 }
 
-fn scratch(data_dir: &Path) -> Result<std::path::PathBuf, String> {
+pub(crate) fn scratch(data_dir: &Path) -> Result<std::path::PathBuf, String> {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     let d = data_dir.join("content-safety-tmp").join(format!("{nanos:x}"));
     std::fs::create_dir_all(&d).map_err(|e| format!("cannot make a scratch folder: {e}"))?;
@@ -277,6 +277,26 @@ pub fn ensure_clean_with(data_dir: &Path, p: &Providers, rel: &str, abs: &Path, 
         }
     }
     Err(blocked(rel, format!("still flagged after {MAX_FIX_ROUNDS} automatic edits ({})", verdict.categories.join(", "))))
+}
+
+/// Look at a picture that cannot be edited in place (model texture, video frame). Flagged or
+/// unviewable means refused; the error finishes the sentence "a picture ...".
+pub fn check_only(data_dir: &Path, p: &Providers, bytes: &[u8]) -> Result<(), String> {
+    let seen = crate::content_safety::status(data_dir, bytes)["review"].clone();
+    let (clean, categories): (bool, Vec<String>) = match seen["verdict"].as_str() {
+        Some(v) => (v == "clean", seen["categories"].as_array().into_iter().flatten().filter_map(|c| c.as_str().map(String::from)).collect()),
+        None => {
+            let rv = p.review.as_ref().ok_or("could not be viewed, because no AI that can look at images is available (sign in to Antigravity or add a Gemini or OpenAI key)")?;
+            let v = vision_review(data_dir, rv, bytes).map_err(|e| format!("could not be viewed: {e}"))?;
+            record(data_dir, bytes, if v.clean { "clean" } else { "flagged" }, &v.categories, &format!("auto: {}", v.notes)).map_err(|e| e.msg)?;
+            (v.clean, v.categories)
+        }
+    };
+    if clean {
+        Ok(())
+    } else {
+        Err(format!("shows {}; fix it and export again", categories.join(", ")))
+    }
 }
 
 pub fn ensure_clean(data_dir: &Path, rel: &str, abs: &Path, bytes: &[u8]) -> Result<Vec<u8>, Oc> {

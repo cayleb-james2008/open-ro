@@ -1,5 +1,6 @@
 ## [Unreleased]
 
+- **3D models and videos get the art check too:** textures inside models and frames sampled through videos are checked for blood, gore and substances before upload. Anything that cannot be opened or looked at is refused with the reason.
 - **Game icon and store thumbnails get the art check too:** setting them through Creator Hub now needs the same clean blood, gore and substance check as every other image upload.
 - **No banner when you are offline:** the automatic update check failing for lack of internet no longer shows an error at the top of the app; pressing Check updates still says so.
 - **Weekly game check-in (off until you turn it on in Settings):** once a week, while Open-Ro is open and the game is published, the agent looks at players, return rate and revenue and tells you in plain words what is going well, what worries it and the one change it would make first. It only reads. If your Discord is connected and reading members' messages is allowed, it also reads #bug-reports and #suggestions and tells you what players keep reporting or asking for.
