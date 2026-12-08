@@ -21,3 +21,27 @@ What top tools do differently is workflow, not magic: generated textures from re
 2. **Budget:** hard cap 10,000 triangles per MeshPart; aim 2,000 to 4,000 for repeated props, under 2,000 for background. Decimate instead of hand-retopo.
 3. **Materials:** export PBR maps (color, normal, roughness, metalness) into a `SurfaceAppearance`.
 4. **Check by eye:** render the model in Studio from front, side and three-quarter views next to the reference, list gaps, fix, repeat.
+
+## Lighting and post preset (do this first, cheapest win)
+
+Glow in the best clips mostly comes from one shared post stack, not the particles. Keep ONE script that owns Lighting effects (no duplicate effects), on top of the sunlit defaults in `world-craft-bar`:
+
+```lua
+local L = game:GetService("Lighting")
+local function fx(class, name, props)
+	local e = L:FindFirstChild(name) or Instance.new(class)
+	e.Name = name
+	for k, v in props do e[k] = v end
+	e.Parent = L
+	return e
+end
+fx("BloomEffect", "OpenRoBloom", {Intensity = 0.6, Size = 28, Threshold = 1.6})
+fx("ColorCorrectionEffect", "OpenRoGrade", {Saturation = 0.12, Contrast = 0.08})
+fx("SunRaysEffect", "OpenRoRays", {Intensity = 0.08, Spread = 0.6})
+-- Hit moment: tween OpenRoBloom.Intensity to 1.4 for 0.08s, back over 0.4s.
+```
+
+Check: the effect must read as glowing in a screenshot at 0.1s, with bloom pulse and no washed-out screen.
+
+## Asset contract
+Generate or reuse, prepare, publish, install through the Studio MCP, verify the saved Edit-mode result, record the asset id. Use stable request ids and never auto-retry an unknown outcome. Paid asset tools (ForgeGUI, RoPilot) are only used with the user's yes.
