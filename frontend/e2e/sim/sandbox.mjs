@@ -19,7 +19,7 @@ export async function sandbox(name, { modelDelayMs = 0, requireKey = '', appEnv 
   const app = await pick([]), stub = await pick([app])
   // A real user's machine has no AI command-line tools. Mirror /usr/bin minus the ones this computer has installed.
   const bin = path.join(dir, 'bin'); fs.mkdirSync(bin)
-  for (const f of fs.readdirSync('/usr/bin')) if (!/^(opencode|claude|codex|gemini)$/.test(f)) try { fs.symlinkSync('/usr/bin/' + f, path.join(bin, f)) } catch {}
+  for (const f of fs.readdirSync('/usr/bin')) if (!/^(agy|antigravity|opencode|claude|codex|gemini|omarchy-.*agy.*)$/.test(f)) try { fs.symlinkSync('/usr/bin/' + f, path.join(bin, f)) } catch {}
   const env = { PATH: bin, HOME: path.join(dir, 'home'), TMPDIR: path.join(dir, 'tmp'), TZ: 'UTC', LANG: 'C.UTF-8' }
   const pids = []
   const run = (cmd, args, extra, log) => {

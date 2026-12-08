@@ -183,7 +183,7 @@ fn trim_old_results(messages: &mut [Value]) {
     const KEEP_RECENT: usize = 8;
     const BIG: usize = 3_000;
     const KEEP: usize = 1_200;
-    // The CLI prompt is 110 KB in all and is cut in the middle past that, so one
+    // The Antigravity prompt is 110 KB in all and is cut in the middle past that, so one
     // oversized batch of reads vanished unseen and the agent re-read the files until it ran out
     // of steps. Cut it here instead, and say so.
     const MAX_ONE: usize = 36_000;
@@ -844,7 +844,7 @@ impl Agent {
             return project_system_prompt();
         }
         let mut out = system_prompt();
-        let compact = self.model.is_loopback();
+        let compact = self.model.is_loopback() && !self.model.is_antigravity();
         if !self.library_prompt.trim().is_empty() {
             out.push_str("\n\n");
             if compact {
@@ -2473,7 +2473,13 @@ impl Agent {
     ) -> Result<RunOutcome, AskFailure> {
         self.current_changes.clear();
         self.begin_build_trace(chat_id, ask);
-        let result = self.run_ask_inner(chat_id, ask, &opts, false);
+        let backup_before = crate::model::backup_use_count();
+        let mut result = self.run_ask_inner(chat_id, ask, &opts, false);
+        if crate::model::backup_use_count() > backup_before {
+            if let (Ok(o), Some(b)) = (&mut result, crate::model::backup_last_used()) {
+                o.summary = format!("Used your backup AI: {}. {}", b.label, o.summary);
+            }
+        }
         match &result {
             Ok(o) if o.refused => self.emit_event("failed", "Build refused", &o.summary, None, None, 100),
             Ok(o) => self.emit_event("done", "Build verified", &o.summary, None, None, 100),
@@ -2950,7 +2956,7 @@ impl Agent {
         }
 
         // Inject compact Whole-Game Context Summary + requested context_paths on turn 1.
-        let compact = self.model.is_loopback();
+        let compact = self.model.is_loopback() && !self.model.is_antigravity();
         let mut turn1_parts = vec![ask.to_string()];
         let mut play_errors: Vec<String> = Vec::new();
         if let Some(proj_root) = self.effective_project_root() {
@@ -8552,9 +8558,10 @@ pub mod runs {
                             }];
                         }
                         Err(e) => {
-                            let quota_hit = crate::teamwork::parse_quota_error(&e);
-                            let quota = quota_hit.clone().and_then(|(phrase, _)| phrase);
-                            let status = if quota_hit.is_some() {
+                            let quota = crate::model::agy_last_issue()
+                                .filter(|i| i.kind == "quota")
+                                .and_then(|i| i.resets_in);
+                            let status = if quota.is_some() {
                                 RunStatus::Paused
                             } else {
                                 RunStatus::Failed
@@ -8665,9 +8672,11 @@ pub mod runs {
                     Err(fail) => {
                         let cancelled = cancel.load(Ordering::SeqCst)
                             || fail.message.to_ascii_lowercase().contains("cancelled");
-                        let quota_hit = crate::teamwork::parse_quota_error(&fail.message);
-                        let quota_reset = quota_hit.clone().and_then(|(phrase, _)| phrase);
-                        let is_quota = quota_hit.is_some();
+                        let quota_reset = crate::model::agy_last_issue()
+                            .filter(|i| i.kind == "quota")
+                            .and_then(|i| i.resets_in);
+                        let is_quota = quota_reset.is_some()
+                            || fail.message.to_ascii_lowercase().contains("out of quota");
                         let next_status = if cancelled {
                             RunStatus::Cancelled
                         } else if is_quota {

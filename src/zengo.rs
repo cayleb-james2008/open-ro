@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+pub const AGY_PROVIDER_ID: &str = "antigravity";
 pub const ZEN_PROVIDER_ID: &str = "opencode";
 pub const GO_PROVIDER_ID: &str = "opencode-go";
 pub const TARGET_MODEL_ID: &str = "hy4-flash-free";
@@ -27,20 +28,22 @@ pub const SWARM_DEFAULT_PROVIDER: &str = GO_PROVIDER_ID;
 pub const SWARM_DEFAULT_MODEL_ID: &str = TARGET_MODEL_ID;
 pub const SWARM_DEFAULT_EFFORT: Effort = Effort::High;
 
-/// Map a persisted Swarm record onto the Swarm default. Empty records and the
-/// retired `antigravity` provider (and its `gemini-4-*` models), `gemini-3.8-flash-high` and
-/// `openai-codex` / `gpt-6-luna` records move to OpenCode Go. Explicit OpenCode
-/// Go/Zen and explicit non-legacy `openai` models are kept as saved.
+/// Map a persisted Swarm record onto the Swarm default label. Empty records,
+/// `gemini-3.8-flash-high` and `openai-codex` / `gpt-6-luna` records move to
+/// OpenCode Go. An explicit `antigravity` choice and explicit non-legacy `openai`
+/// models are kept as saved. The label never picks the provider: the client is
+/// always the one chosen in Settings.
 pub fn migrate_legacy_swarm_model(provider: &str, model_id: &str) -> (String, String) {
     let p = provider.trim();
     let m = model_id.trim();
+    if p.eq_ignore_ascii_case(AGY_PROVIDER_ID) && m.is_empty() {
+        return (AGY_PROVIDER_ID.to_string(), crate::model::AGY_DEFAULT_MODEL.to_string());
+    }
     let legacy_model = m.is_empty()
-        || m.to_ascii_lowercase().starts_with("gemini-4-")
         || m.eq_ignore_ascii_case("gemini-3.8-flash-high")
         || m.eq_ignore_ascii_case(CODEX_MODEL_ID)
         || m.eq_ignore_ascii_case(&format!("openai/{CODEX_MODEL_ID}"));
     let legacy = p.is_empty()
-        || p.eq_ignore_ascii_case("antigravity")
         || p.eq_ignore_ascii_case(CODEX_PROVIDER_ID)
         || legacy_model;
     if legacy {
@@ -62,21 +65,6 @@ pub fn codex_cli_client(model: &str, effort: &str) -> crate::model::ModelClient 
     crate::model::ModelClient::opencode_cli(format!("openai/{model}"), effort)
 }
 
-/// The Swarm client: the saved OpenCode Go credential, else the local OpenCode CLI,
-/// else an unconfigured Go client that asks for a key.
-pub fn swarm_default_client() -> crate::model::ModelClient {
-    client_from_store(GO_PROVIDER_ID, SWARM_DEFAULT_EFFORT).unwrap_or_else(|| {
-        if crate::model::opencode_cli_bin().is_some() {
-            crate::model::ModelClient::opencode_cli(
-                format!("{GO_PROVIDER_ID}/{SWARM_DEFAULT_MODEL_ID}"),
-                SWARM_DEFAULT_EFFORT.as_str(),
-            )
-        } else {
-            crate::model::ModelClient::new(GO_BASE_URL.to_string(), SWARM_DEFAULT_MODEL_ID.to_string(), None)
-                .with_effort(SWARM_DEFAULT_EFFORT.as_str())
-        }
-    })
-}
 pub const EFFORT_CONFIG_KEY: &str = "reasoningEffort";
 pub const ZEN_SOURCE_LABEL: &str = "OpenCode Zen";
 pub const GO_SOURCE_LABEL: &str = "OpenCode Go";
@@ -303,8 +291,7 @@ pub fn client_from_auth_text(
             TARGET_MODEL_ID.to_string(),
             Some(key),
         )
-        .with_effort(effort.as_str())
-        .with_opencode_cli_fallback(),
+        .with_effort(effort.as_str()),
     )
 }
 

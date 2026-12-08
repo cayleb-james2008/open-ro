@@ -230,10 +230,31 @@ export type GatewayInfo = {
   label: string;
 };
 
+export type AntigravityModel = {
+  id: string;
+  label?: string;
+  family?: string;
+  effort?: string;
+};
+
+export type AntigravityIssue = {
+  kind: "quota" | "auth" | "error";
+  message: string;
+  resets_in?: string | null;
+  at?: number;
+};
+
 export type ConfigSnap = {
   base_url: string;
   model_id: string;
-  provider?: "opencode-go" | "openai";
+  provider?: "antigravity" | "opencode-go" | "openai";
+  /** "If my AI fails, try:" choice; "none" unless the person picked one. */
+  backup_provider?: string;
+  backup_used?: { label: string; at: number } | null;
+  antigravity_available?: boolean;
+  antigravity_default_model?: string;
+  antigravity_models?: AntigravityModel[];
+  antigravity_issue?: AntigravityIssue | null;
   has_api_key: boolean;
   api_key_masked: string | null;
   model_configured: boolean;
@@ -1804,7 +1825,8 @@ export function blueprintMeta(idea: Idea): BlueprintMeta {
 }
 
 const PLAIN_ERRORS = [
-  { re: /^no model key/, say: "Chat is off: no model key is set, so OpenRO cannot answer. Open Settings and add an OpenCode Go key, or any OpenAI-style AI key." },
+  { re: /^no model key/, say: "Chat is off: no AI is chosen yet, so OpenRO cannot answer. Open Settings and choose one." },
+  { re: /^No AI is chosen/, say: "Chat is off: no AI is chosen yet, so OpenRO cannot answer. Open Settings and choose one." },
   { re: /^Studio bridge error/, say: "Roblox Studio refused a step, so OpenRO stopped there. Steps before it may have landed: the build trace lists them, and Undo takes the build back. Try again, or ask for something smaller." },
   { re: /^Studio not connected/, say: "Studio is not connected, so nothing can be built. Open Roblox Studio with the OpenRO connection running, then try again." },
 ];

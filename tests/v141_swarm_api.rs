@@ -33,6 +33,10 @@ fn start_server(data_dir: PathBuf) -> u16 {
         ModelClient::new("http://127.0.0.1:9/v1".into(), "stub-model".into(), None),
         LocalPlace::in_memory("SwarmApiTest".into()),
     );
+    // The AI is chosen in Settings (a local stub here); nothing is picked for the run.
+    openro_rs::config::RuntimeConfig { base_url: Some("http://127.0.0.1:9/v1".into()), provider: Some("openai".into()), ..Default::default() }
+        .save(&data_dir)
+        .unwrap();
     let shared = Shared::with_data_dir(Some(agent), "SwarmApiTest".to_string(), data_dir);
     std::thread::spawn(move || {
         let _ = serve(listener, shared);
