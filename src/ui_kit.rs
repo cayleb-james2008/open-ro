@@ -1107,8 +1107,10 @@ pub fn build_style_locked_icon_sheet_prompt(
     Ok(raw.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
-/// Every generation prompt carries this: Roblox suspends accounts over such imagery.
-pub const SAFE_ART_RULE: &str = "family-friendly: no blood, gore, wounds, drugs, alcohol, smoking or other substances, and no weapons shown harming anyone";
+/// Every generation prompt carries this. It names no banned category on purpose: naming one pulls the
+/// image model toward it. Blood, gore, substances and revealing outfits are caught by the check that
+/// runs after generation (`content_safety_ai`), not by the prompt.
+pub const SAFE_ART_RULE: &str = "family-friendly all-ages art";
 
 /// Instruction appended when reference images are attached: transfer style only, never subjects.
 pub const REF_STYLE_INSTRUCTION: &str = "Study the attached reference images ONLY for icon art style: outline weight, shading steps, colour saturation, glint placement and polish. Copy no objects, subjects, logos or layout from them; draw only the icon requested above.";
@@ -2835,9 +2837,9 @@ mod tests {
 
     #[test]
     fn every_ui_prompt_carries_the_safe_art_rule() {
-        assert!(build_single_icon_prompt("obsidian", "rock", None).unwrap().contains("no blood, gore"));
-        assert!(build_ui_sheet_prompt("obsidian", "icons_sheet").unwrap().contains("no blood, gore"));
-        assert!(build_ui_variant_prompt("obsidian", "icons_sheet", None, 1).unwrap().contains("no blood, gore"));
+        assert!(build_single_icon_prompt("obsidian", "rock", None).unwrap().contains(SAFE_ART_RULE));
+        assert!(build_ui_sheet_prompt("obsidian", "icons_sheet").unwrap().contains(SAFE_ART_RULE));
+        assert!(build_ui_variant_prompt("obsidian", "icons_sheet", None, 1).unwrap().contains(SAFE_ART_RULE));
     }
 
     #[test]

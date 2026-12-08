@@ -5644,6 +5644,36 @@ fn execute_agent_tool(
         }
         "content_safety" => {
             let dir = handle.state.lock().unwrap().project_dir.clone();
+            if args["check"].as_bool() == Some(true) {
+                // look only, over one image or every image in a folder; never edits
+                let rel = args["dir"].as_str().or_else(|| args["path"].as_str()).ok_or("path or dir is required")?;
+                let root = crate::opencloud::safe_rel(&dir, rel).map_err(|e| e.msg)?;
+                let mut files = Vec::new();
+                let mut stack = vec![root];
+                while let Some(p) = stack.pop() {
+                    if p.is_dir() {
+                        stack.extend(std::fs::read_dir(&p).map_err(|e| e.to_string())?.flatten().map(|e| e.path()));
+                    } else if p.extension().is_some_and(|x| ["png", "jpg", "jpeg"].iter().any(|k| x.eq_ignore_ascii_case(k))) {
+                        files.push(p);
+                    }
+                }
+                files.sort();
+                let data = shared.data_dir.clone().unwrap_or_else(|| dir.clone());
+                let providers = crate::content_safety_ai::Providers::resolve(&crate::secrets::SecretStore::for_data_dir(&data));
+                let results: Vec<Value> = files
+                    .iter()
+                    .take(60)
+                    .map(|f| {
+                        let name = f.strip_prefix(&dir).unwrap_or(f).to_string_lossy().replace('\\', "/");
+                        match std::fs::read(f).map_err(|e| e.to_string()).and_then(|b| crate::content_safety_ai::look_at(&data, &providers, &b)) {
+                            Ok(v) => json!({ "path": name, "clean": v.clean, "categories": v.categories, "notes": v.notes }),
+                            Err(e) => json!({ "path": name, "error": e }),
+                        }
+                    })
+                    .collect();
+                let flagged = results.iter().filter(|r| r["clean"] == json!(false)).count();
+                return Ok(json!({ "checked": results.len(), "flagged": flagged, "truncated": files.len() > 60, "results": results }));
+            }
             let rel = args["path"].as_str().ok_or("path is required: an image in the project")?;
             let bytes = std::fs::read(crate::opencloud::safe_rel(&dir, rel).map_err(|e| e.msg)?).map_err(|e| format!("{rel}: {e}"))?;
             let data = shared.data_dir.clone().unwrap_or_else(|| dir.clone());

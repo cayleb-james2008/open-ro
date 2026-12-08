@@ -847,12 +847,12 @@ fn opencloud_moderation_circuit_breaker_and_weapon_sheet_gap_72_73() {
 
     // 1. Prompt & weapon_sheet helpers (#72, #73)
     let p_safe = openro_rs::assets::ensure_roblox_safe_prompt("Itachi Uchiha in Akatsuki cloak");
-    assert!(p_safe.to_ascii_lowercase().contains("zero blood"), "got: {p_safe}");
+    assert_eq!(p_safe, "Itachi Uchiha in Akatsuki cloak", "no banned category is named in prompts");
     assert_eq!(openro_rs::assets::ensure_roblox_safe_prompt(&p_safe), p_safe);
 
     let p_ws = openro_rs::assets::ensure_weapon_sheet_prompt("Inverted Spear of Heaven");
     assert!(p_ws.contains("orthographic prop reference sheet"), "got: {p_ws}");
-    assert!(p_ws.to_ascii_lowercase().contains("zero blood"), "got: {p_ws}");
+    assert!(!p_ws.to_ascii_lowercase().contains("blood"), "got: {p_ws}");
 
     assert_eq!(
         openro_rs::assets::default_out_path_for_test(&json!({
