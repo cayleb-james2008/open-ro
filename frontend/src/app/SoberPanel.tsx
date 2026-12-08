@@ -199,6 +199,7 @@ export function SoberPanel({ projectId }: { projectId?: string | null }) {
 
   return (
     <div data-sober-panel className="flex h-full min-h-0 flex-col gap-2 bg-surface">
+      {(running || slug) && (
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-hairline bg-board/55 px-2.5 py-2">
         <div className="flex flex-wrap items-center gap-1.5">
           {running && (<>
@@ -279,11 +280,12 @@ export function SoberPanel({ projectId }: { projectId?: string | null }) {
           )}
         </div>
       </div>
+      )}
 
       <div
         className={
           "flex w-full shrink-0 flex-col items-center justify-center overflow-hidden rounded-card border border-hairline " +
-          (frame ? "p-0" : "flex-1 min-h-0 bg-board/35 p-2.5")
+          (frame ? "p-0" : "flex-1 min-h-0 bg-canvas p-2.5")
         }
       >
         {frame ? (
