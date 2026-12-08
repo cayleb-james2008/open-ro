@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/morphing-dialog";
 import { open as dialogSpring } from "@/motion";
 import { StudioContextAndRecoveryPanel } from "./AdaptersPanel";
-import { post, read, type ConfigSnap, type WorkspaceMode } from "./data";
+import { post, read, type AntigravityIssue, type AntigravityModel, type ConfigSnap, type WorkspaceMode } from "./data";
 import { OpenCloudSettings } from "./ship/OpenCloudSettings";
 import { BackgroundSection, CheckinSection, Fold, HelpSection, UsageSection } from "./UsageSection";
 
@@ -69,6 +69,7 @@ export function SettingsDialog({
     modelConfigured: boolean;
     workspaceMode: WorkspaceMode;
     modelId?: string;
+    antigravityIssue?: AntigravityIssue | null;
   }) => void;
   compactLabel?: string;
   workspaceMode: WorkspaceMode;
@@ -86,9 +87,14 @@ export function SettingsDialog({
   useEffect(() => { if (open) setCat(startOn ?? "general"); }, [open, startOn]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [refreshingModels, setRefreshingModels] = useState(false);
   const [loadErr, setLoadErr] = useState("");
   const [cfg, setCfg] = useState<ConfigSnap | null>(null);
 
+  const [provider, setProvider] = useState<"antigravity" | "openai">("openai");
+  const [backup, setBackup] = useState("none");
+  const [agyModels, setAgyModels] = useState<AntigravityModel[]>([]);
+  const [agyIssue, setAgyIssue] = useState<AntigravityIssue | null>(null);
   const [baseUrl, setBaseUrl] = useState("");
   const [modelId, setModelId] = useState("");
   const [apiKey, setApiKey] = useState("");
@@ -146,8 +152,14 @@ export function SettingsDialog({
     try {
       const data = await read<ConfigSnap>("/api/config");
       setCfg(data);
+      // Only the saved choice counts; Antigravity is never picked just because it is installed.
+      const nextProv: "antigravity" | "openai" = data.provider === "antigravity" ? "antigravity" : "openai";
+      setBackup(data.backup_provider || "none");
+      setProvider(nextProv);
+      setAgyModels(data.antigravity_models ?? []);
+      setAgyIssue(data.antigravity_issue ?? null);
       setBaseUrl(data.base_url || "");
-      setModelId(data.model_id || "");
+      setModelId(data.model_id || (nextProv === "antigravity" ? data.antigravity_default_model || "gemini-4-hydrogen-high" : ""));
       setApiKey("");
       setClearKey(false);
       setMcpCommand(data.mcp_command || "");
@@ -197,6 +209,19 @@ export function SettingsDialog({
     if (open) void loadConfig();
   }, [open, loadConfig]);
 
+  const refreshAgyModels = async () => {
+    setRefreshingModels(true);
+    try {
+      const m = await read<{ models?: AntigravityModel[]; issue?: AntigravityIssue | null }>("/api/models?refresh=1");
+      if (Array.isArray(m.models)) setAgyModels(m.models);
+      if (m.issue !== undefined) setAgyIssue(m.issue);
+    } catch {
+      toast.error("Could not refresh Antigravity models.");
+    } finally {
+      setRefreshingModels(false);
+    }
+  };
+
   // The model key belongs to the address it was saved for (the server drops it when the
   // address changes without a new key), so "leave blank to keep" would be wrong then.
   const originOf = (u: string) => {
@@ -207,7 +232,7 @@ export function SettingsDialog({
     }
   };
   const keyAddressChanged =
-    Boolean(cfg?.has_api_key) && !clearKey && !apiKey.trim() && Boolean(cfg?.base_url) && originOf(baseUrl) !== originOf(cfg?.base_url ?? "");
+    provider === "openai" && Boolean(cfg?.has_api_key) && !clearKey && !apiKey.trim() && Boolean(cfg?.base_url) && originOf(baseUrl) !== originOf(cfg?.base_url ?? "");
 
   const saveConfig = async () => {
     setSaving(true);
@@ -229,6 +254,7 @@ export function SettingsDialog({
               clear_tripo_api_key: clearTripoKey,
             }),
       };
+      const defaultAgy = cfg?.antigravity_default_model || "gemini-4-hydrogen-high";
       const payload: Record<string, unknown> = cfg?.web_engine
         ? {
             web_mode: webMode,
@@ -240,11 +266,12 @@ export function SettingsDialog({
             ...imagePayload,
           }
         : {
-            provider: "openai",
-            base_url: baseUrl.trim(),
-            model_id: modelId.trim(),
-            api_key: apiKey.trim() || undefined,
-            clear_api_key: clearKey,
+            provider,
+            backup_provider: backup,
+            base_url: provider === "antigravity" ? "agy://antigravity" : baseUrl.trim(),
+            model_id: modelId.trim() || (provider === "antigravity" ? defaultAgy : ""),
+            api_key: provider === "antigravity" ? undefined : apiKey.trim() || undefined,
+            clear_api_key: provider === "antigravity" ? false : clearKey,
             mcp_command: mcpCommand.trim(),
             workspace_mode: wsMode,
             auto_install_plugin: autoInstallPlugin,
@@ -256,6 +283,8 @@ export function SettingsDialog({
         return;
       }
       setCfg(res);
+      if (res.antigravity_models) setAgyModels(res.antigravity_models);
+      setAgyIssue(res.antigravity_issue ?? null);
       setApiKey("");
       setClearKey(false);
       setGeminiApiKey("");
@@ -269,6 +298,7 @@ export function SettingsDialog({
         modelConfigured: res.model_configured,
         workspaceMode: res.active_backend,
         modelId: res.model_id,
+        antigravityIssue: res.antigravity_issue ?? null,
       });
       toast.success(cfg?.web_engine ? "Workspace engine updated" : "Model & Studio settings applied");
       if (res.api_key_dropped) toast.warning("The model address changed, so the old key was removed. Type the key for the new address.");
@@ -335,6 +365,7 @@ export function SettingsDialog({
   };
 
   const pickGateway = (gBase: string, gModel: string) => {
+    setProvider("openai");
     setBaseUrl(gBase);
     setModelId(gModel);
     setApiKey("");
@@ -573,29 +604,113 @@ export function SettingsDialog({
                       <Button
                         variant="ghost"
                         size="xs"
-                                                onClick={() => void loadConfig()}
+                        disabled={refreshingModels}
+                        onClick={() => void (provider === "antigravity" ? refreshAgyModels() : loadConfig())}
                         className="text-ink-2 hover:text-ink max-md:min-h-11"
                       >
-                        <RefreshCw className="size-3" strokeWidth={1.5} aria-hidden />
-                        Find AI on this computer
+                        <RefreshCw className={`size-3 ${refreshingModels ? "motion-safe:animate-spin" : ""}`} strokeWidth={1.5} aria-hidden />
+                        {provider === "antigravity" ? "Refresh models" : "Find AI on this computer"}
                       </Button>
                     </div>
 
-                    <div className="flex flex-col gap-1.5">
-                      <Button
-                        variant={baseUrl.trim() === GO_URL ? "default" : "outline"}
-                        size="sm"
-                        onClick={() => { setBaseUrl(GO_URL); setModelId("hy4-flash-free"); }}
-                        className="h-auto min-h-11 w-full flex-col items-start gap-0.5 py-2 text-left sm:h-auto"
+                    {(cfg?.antigravity_available || provider === "antigravity") && (
+                      <SegmentedControl aria-label="Model provider" size="sm" className="w-full">
+                        <SegmentedControlItem
+                          data-checked={provider === "antigravity" ? "" : undefined}
+                          aria-pressed={provider === "antigravity"}
+                          onClick={() => {
+                            setProvider("antigravity");
+                            if (!modelId.trim() || baseUrl.startsWith("http")) {
+                              setModelId(cfg?.antigravity_default_model || "gemini-4-hydrogen-high");
+                            }
+                          }}
+                          className="flex-1 justify-center gap-1.5 max-md:!h-11"
+                        >
+                          <Cpu className="size-3.5" strokeWidth={1.5} aria-hidden />
+                          Antigravity
+                        </SegmentedControlItem>
+                        <SegmentedControlItem
+                          data-checked={provider === "openai" ? "" : undefined}
+                          aria-pressed={provider === "openai"}
+                          onClick={() => {
+                            setProvider("openai");
+                            if (baseUrl === "agy://antigravity") setBaseUrl("");
+                          }}
+                          className="flex-1 justify-center gap-1.5 max-md:!h-11"
+                        >
+                          <Globe className="size-3.5" strokeWidth={1.5} aria-hidden />
+                          OpenCode Go or another AI
+                        </SegmentedControlItem>
+                      </SegmentedControl>
+                    )}
+
+                    {agyIssue && (
+                      <div
+                        role="alert"
+                        data-agy-issue
+                        className={`flex flex-wrap items-center justify-between gap-2 rounded-sm px-3 py-2 text-sm ${agyIssue.kind === "quota" ? "bg-pill-warn-bg text-pill-warn-fg" : "bg-pill-pro-bg text-pill-pro-fg"}`}
                       >
-                        <span className="text-xs font-medium">OpenCode Go (recommended)</span>
-                        <span className={`text-xs ${baseUrl.trim() === GO_URL ? "text-blue-fg" : "text-ink-2"}`}>Paste your OpenCode Go key below. Any other AI that works like OpenAI also works.</span>
-                      </Button>
-                      <a href="https://opencode.ai/go" target="_blank" rel="noreferrer" className="text-xs font-medium text-ink underline">Get an OpenCode Go key (opens their website)</a>
-                    </div>
+                        <span>{agyIssue.message}</span>
+                        {agyIssue.resets_in && (
+                          <span className="text-xs font-medium">resets in <span className="font-mono">{agyIssue.resets_in}</span></span>
+                        )}
+                      </div>
+                    )}
 
-                    {(
+                    {provider === "antigravity" ? (
+                      <div className="flex flex-col gap-2" data-agy-picker>
+                        <div className="flex items-center justify-between gap-2 text-xs text-ink-2">
+                          <span>Select an Antigravity model (Hydrogen default)</span>
+                          <span className="font-mono text-ink">{modelId || cfg?.antigravity_default_model || "gemini-4-hydrogen-high"}</span>
+                        </div>
+                        {agyModels.length > 0 ? (
+                          <div className="grid max-h-44 grid-cols-1 gap-1.5 overflow-y-auto sm:grid-cols-2">
+                            {agyModels.map((m) => {
+                              const active = (modelId.trim() || cfg?.antigravity_default_model || "gemini-4-hydrogen-high") === m.id;
+                              return (
+                                <Button
+                                  key={m.id}
+                                  variant={active ? "default" : "outline"}
+                                  size="sm"
+                                  onClick={() => setModelId(m.id)}
+                                  className="h-auto min-h-11 flex-col items-start gap-0.5 py-2 text-left sm:h-auto"
+                                >
+                                  <span className="flex w-full items-center justify-between gap-1 text-xs font-medium">
+                                    <span className="truncate">{m.label || m.id}</span>
+                                    {active && <Check className="size-3 flex-none" strokeWidth={2} aria-hidden />}
+                                  </span>
+                                  <span className={`truncate font-mono text-xs ${active ? "text-blue-fg" : "text-ink-2"}`}>{m.id}</span>
+                                </Button>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <label className="flex flex-col gap-1 text-xs font-medium text-ink-2">
+                            <span>Antigravity Model ID</span>
+                            <Input
+                              value={modelId}
+                              onChange={(e) => setModelId(e.target.value)}
+                              placeholder={cfg?.antigravity_default_model || "gemini-4-hydrogen-high"}
+                              className="font-mono text-xs"
+                            />
+                          </label>
+                        )}
+                      </div>
+                    ) : (
                       <>
+                        <div className="flex flex-col gap-1.5">
+                          <Button
+                            variant={baseUrl.trim() === GO_URL ? "default" : "outline"}
+                            size="sm"
+                            onClick={() => { setBaseUrl(GO_URL); setModelId("hy4-flash-free"); }}
+                            className="h-auto min-h-11 w-full flex-col items-start gap-0.5 py-2 text-left sm:h-auto"
+                          >
+                            <span className="text-xs font-medium">OpenCode Go (recommended)</span>
+                            <span className={`text-xs ${baseUrl.trim() === GO_URL ? "text-blue-fg" : "text-ink-2"}`}>Paste your OpenCode Go key below. Any other AI that works like OpenAI also works.</span>
+                          </Button>
+                          <a href="https://opencode.ai/go" target="_blank" rel="noreferrer" className="text-xs font-medium text-ink underline">Get an OpenCode Go key (opens their website)</a>
+                        </div>
+
                         {cfg && cfg.detected_gateways.length > 0 && (
                           <div className="flex flex-col gap-1.5">
                             <span className="text-xs text-ink-2">AI found on this computer (no key needed)</span>
@@ -683,6 +798,23 @@ export function SettingsDialog({
                         </div>
                       </>
                     )}
+
+                    <label className="flex flex-col gap-1 text-xs font-medium text-ink-2" data-backup-ai>
+                      <span>If my AI fails, try:</span>
+                      <select
+                        name="backup_provider"
+                        value={backup}
+                        onChange={(e) => setBackup(e.target.value)}
+                        className="h-9 rounded-lg border border-[var(--field-border)] bg-surface px-2.5 text-sm text-ink max-md:h-11"
+                      >
+                        <option value="none">Nothing (recommended)</option>
+                        <option value="opencode-go">OpenCode Go</option>
+                        <option value="opencode">OpenCode Zen</option>
+                        <option value="antigravity">Antigravity</option>
+                        <option value="openai-codex">ChatGPT (Codex)</option>
+                      </select>
+                      <span className="text-xs font-normal text-ink-2">Off unless you pick one. OpenRO only uses the AI you chose above, and says &ldquo;Used your backup AI&rdquo; whenever it uses this one.</span>
+                    </label>
                   </section>
 
                   </>)}

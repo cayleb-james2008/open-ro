@@ -295,7 +295,7 @@ progress.openro-progress:indeterminate::-moz-progress-bar {
   }
 }
 
-/* Native <details> disclosure accordions for activity groups & console logs. */
+/* Native <details> disclosure accordions for Antigravity-style activity groups & console logs. */
 .ag-disclosure > summary {
   list-style: none;
 }

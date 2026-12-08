@@ -8,7 +8,6 @@
 //!   OPENRO_MODEL_BASE_URL   default auto-probed local gateway or OpenCode Go
 //!   OPENRO_MODEL_ID         default gateway model or deepseek-v4.1-flash
 //!   OPENRO_MODEL_API_KEY    optional for loopback URLs; required for remote
-//!   OPENRO_NO_AUTO_MODEL    set to "1" to skip local gateway probing (fail-closed)
 //!   OPENRO_MCP_COMMAND      explicit Studio MCP server command
 //!   OPENRO_NO_LOCAL_PLACE   set to "1" to stay disconnected when MCP is absent
 //!   OPENRO_GAME_NAME        default "Untitled Game"
@@ -174,41 +173,17 @@ fn main() {
     let url = format!("http://127.0.0.1:{port}");
 
     // 1. Fast non-blocking model resolution (defer gateway network probes if needed).
-    let env_base = env_nonempty("OPENRO_MODEL_BASE_URL");
-    let env_key = env_nonempty("OPENRO_MODEL_API_KEY");
-    let env_model = env_nonempty("OPENRO_MODEL_ID");
-    let no_auto_model = env_flag("OPENRO_NO_AUTO_MODEL");
-    let needs_gateway_probe = env_base.is_none()
-        && env_key.is_none()
-        && saved_cfg.provider.as_deref() != Some("openai")
-        && saved_cfg.base_url.is_none()
-        && saved_cfg.api_key.is_none()
-        && !no_auto_model
-        && openro_rs::model::opencode_cli_bin().is_none()
-        && !openro_rs::zengo::discover().iter().any(|s| s.connected);
+    // Only the provider the person chose is used; nothing is detected or guessed.
+    let model = model_from_config(&saved_cfg, Some(&data_dir));
 
-    let model = if needs_gateway_probe {
-        // Resolve quickly without stalling startup on TCP timeouts; probe_local_gateways
-        // runs in the background right after listener bind.
-        openro_rs::model::ModelClient::new(
-            openro_rs::model::DEFAULT_BASE_URL.to_string(),
-            env_model
-                .clone()
-                .unwrap_or_else(|| openro_rs::model::DEFAULT_MODEL_ID.to_string()),
-            None,
-        )
-        .with_oc_dir(data_dir.join("opencode-cli"))
-    } else {
-        model_from_config(&saved_cfg, Some(&data_dir))
-    };
-
-    if model.is_opencode_cli() {
-        eprintln!("openro: model {} via the local OpenCode CLI", model.model_id());
+    let warmup_agy_models = model.is_antigravity();
+    if warmup_agy_models {
+        eprintln!("openro: model {} via Antigravity CLI", model.model_id());
     } else if model.is_loopback() {
         eprintln!("openro: connected local model {} @ {}", model.model_id(), model.base_url());
-    } else if !model.is_configured() && !needs_gateway_probe {
+    } else if !model.is_configured() {
         eprintln!(
-            "openro: no model configured (add an OpenCode Go key in Settings, or set OPENRO_MODEL_API_KEY) — chat will refuse honestly"
+            "openro: no model configured (choose an AI in Settings, or set OPENRO_MODEL_API_KEY) — chat will refuse honestly"
         );
     }
 
@@ -261,31 +236,18 @@ fn main() {
     // Discord upkeep about once a minute and the ads optimiser, off the request threads.
     openro_rs::growth::start_workers(&shared);
     openro_rs::checkin::start(&shared);
-    // Defer passive Studio MCP spawn, Vinegar plugin install, and local gateway probe
+    // Defer passive Studio MCP spawn, Vinegar plugin install, local gateway probe, and agy CLI warmup
     // off the critical HTTP cold-boot path so Cold Boot stays fast even under CPU pinning.
     {
         let bg_shared = std::sync::Arc::clone(&shared);
         let bg_data_dir = data_dir.clone();
-        let bg_env_model = env_model.clone();
         std::thread::spawn(move || {
             bg_shared.updater.start_background();
             std::thread::sleep(std::time::Duration::from_millis(200));
             openro_rs::server::prewarm_index_cache(&bg_shared);
 
-            if needs_gateway_probe {
-                if let Some(gw) = openro_rs::model::probe_local_gateways().into_iter().next() {
-                    if let Ok(mut guard) = bg_shared.agent.lock() {
-                        if let Some(a) = guard.as_mut() {
-                            a.model = openro_rs::model::ModelClient::new(
-                                gw.base_url.clone(),
-                                bg_env_model.unwrap_or_else(|| gw.model_id.clone()),
-                                None,
-                            );
-                        }
-                    }
-                    openro_rs::server::refresh_status_cache(&bg_shared);
-                    eprintln!("openro: connected local model {} @ {}", gw.model_id, gw.base_url);
-                }
+            if warmup_agy_models {
+                let _ = openro_rs::model::agy_models(false);
             }
 
             if let Some(installed) = openro_rs::studio_plugin::maybe_auto_install_vinegar_plugin(

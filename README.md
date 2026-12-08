@@ -84,7 +84,7 @@ A team of agents takes each build request. Next to the chat you can follow them,
 ## What it needs and what it costs
 
 - **The app is free** and open source (MIT).
-- **An AI model.** Open-Ro does not include one. Bring your own: an [OpenCode Go](https://opencode.ai/go) key (the easy default), another OpenAI-compatible provider with your key, or a model running on your own computer. Whatever the provider charges is between you and them.
+- **An AI model.** Open-Ro does not include one. In Settings, point it at a provider with an API key, a model running on your own computer, an [OpenCode Go](https://opencode.ai/go) key (the easy default), or, if you have it, the Antigravity CLI as an optional choice. Open-Ro only uses the one you pick: it never switches to another AI on its own, unless you set a backup in Settings. Whatever the provider charges is between you and them.
 - **Roblox Studio is optional.** Without it, Open-Ro keeps the game in its own local place and exports a standard `.rbxlx` file you can open in Studio. A live Studio connection is auto-detected on Linux through Vinegar; on other systems you can point Settings at a Studio MCP command. Playing your game in Roblox itself needs Roblox, as usual.
 - **Publishing and monetization** need a Roblox Open Cloud API key from your own account.
 

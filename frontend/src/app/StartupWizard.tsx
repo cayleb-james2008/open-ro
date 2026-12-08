@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Check, Hammer, Laptop, Rocket, X } from "lucide-react";
+import { Check, Cpu, Hammer, Laptop, Rocket, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Pill } from "@/components/kibo-ui/pill";
 import { ProgressCircle } from "@/components/ProgressCircle/ProgressCircle";
 import { MorphingDialog, MorphingDialogClose, MorphingDialogContainer, MorphingDialogContent, MorphingDialogDescription, MorphingDialogTitle } from "@/components/ui/morphing-dialog";
 import { open as dialogSpring } from "@/motion";
-import { ONBOARDING_KEY, normalizeEmbedStatus, post, read, type ConfigSnap, type StudioEmbedStatus, type WorkspaceMode } from "./data";
+import { ONBOARDING_KEY, normalizeEmbedStatus, post, read, type AntigravityModel, type ConfigSnap, type StudioEmbedStatus, type WorkspaceMode } from "./data";
 import { call, enc } from "./ship/api";
 
 const GO_URL = "https://opencode.ai/inference/go/openai/v1";
@@ -38,6 +38,7 @@ export function StartupWizard({
 }) {
   const [step, setStep] = useState<1 | 2>(1);
   const [cfg, setCfg] = useState<ConfigSnap | null>(null);
+  const [provider, setProvider] = useState<"antigravity" | "openai">("openai");
   const [modelId, setModelId] = useState("hy4-flash-free");
   const [baseUrl, setBaseUrl] = useState(GO_URL);
   const [apiKey, setApiKey] = useState("");
@@ -68,9 +69,12 @@ export function StartupWizard({
     try {
       const c = await read<ConfigSnap>("/api/config");
       setCfg(c);
+      // Antigravity is only shown as chosen when the person chose it; nothing is guessed.
+      const useAgy = c.provider === "antigravity";
       const saved = c.provider === "opencode-go" || c.has_api_key;
-      setModelId(saved && c.model_id ? c.model_id : "hy4-flash-free");
-      setBaseUrl(saved && c.base_url ? c.base_url : GO_URL);
+      setProvider(useAgy ? "antigravity" : "openai");
+      setModelId(useAgy ? c.model_id || c.antigravity_default_model || "gemini-4-hydrogen-high" : saved && c.model_id ? c.model_id : "hy4-flash-free");
+      setBaseUrl(useAgy ? "" : saved && c.base_url ? c.base_url : GO_URL);
     } catch { /* ignore */ }
     await refreshEmbed();
   }, [refreshEmbed]);
@@ -91,10 +95,10 @@ export function StartupWizard({
     setBusy("model");
     try {
       const res = await post<ConfigSnap & { ok?: boolean; error?: string }>("/api/config", {
-        provider: "openai",
-        base_url: baseUrl.trim(),
-        model_id: modelId.trim() || "hy4-flash-free",
-        api_key: apiKey.trim() || undefined,
+        provider,
+        base_url: provider === "antigravity" ? "agy://antigravity" : baseUrl.trim(),
+        model_id: modelId.trim() || (provider === "antigravity" ? "gemini-4-hydrogen-high" : "hy4-flash-free"),
+        api_key: provider === "openai" && apiKey.trim() ? apiKey.trim() : undefined,
       });
       if (res.ok === false) { toast.error(res.error || "Could not save model."); return; }
       if (res.api_key_dropped) toast.warning("The saved model key was removed: it belonged to the old address. Type the key for this address in Settings.");
@@ -181,7 +185,11 @@ export function StartupWizard({
 
   const company = AI_COMPANIES.find((c) => c.baseUrl === baseUrl.trim());
   const onThisComputer = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])([:/]|$)/i.test(baseUrl.trim());
-  const needsKey = !!baseUrl.trim() && !onThisComputer && !apiKey.trim() && !cfg?.has_api_key;
+  const needsKey = provider === "openai" && !!baseUrl.trim() && !onThisComputer && !apiKey.trim() && !cfg?.has_api_key;
+
+  const agyModels: AntigravityModel[] = cfg?.antigravity_models?.length
+    ? cfg.antigravity_models.slice(0, 4)
+    : [{ id: "gemini-4-hydrogen-high", label: "Gemini 4 Hydrogen" }];
 
   return (
     <MorphingDialog transition={dialogSpring} open={open} onOpenChange={(next) => { if (!next) try { localStorage.setItem(ONBOARDING_KEY, "1"); } catch {} ; onOpenChange(next); }}>
@@ -207,8 +215,38 @@ export function StartupWizard({
 
           {step === 1 && (
             <div className="flex flex-col gap-3">
-              <p className="text-sm text-ink-2">OpenRO needs an AI to design and write your game. OpenCode Go is the easy choice: get a key from their website and paste it here. Any AI company that works like OpenAI also works. You can change this later in Settings.</p>
-              {(
+              <p className="text-sm text-ink-2">OpenRO needs an AI to design and write your game. OpenCode Go is the easy choice: get a key from their website and paste it here. You can change this later in Settings. OpenRO only ever uses the AI you pick here.</p>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <Button
+                  variant={provider === "openai" ? "default" : "outline"}
+                  onClick={() => { setProvider("openai"); if (!baseUrl.trim() || baseUrl === "agy://antigravity") { setBaseUrl(GO_URL); setModelId("hy4-flash-free"); } }}
+                  className="h-auto flex-col items-start gap-1 whitespace-normal py-3 text-left sm:h-auto"
+                >
+                  <span className="inline-flex items-center gap-1.5 text-sm font-medium"><Cpu className="size-4" strokeWidth={1.5} aria-hidden />OpenCode Go (recommended)</span>
+                  <span className={`text-xs ${provider === "openai" ? "text-blue-fg" : "text-ink-2"}`}>Paste a key. Any AI that works like OpenAI also works.</span>
+                </Button>
+                {cfg?.antigravity_available !== false && (
+                  <Button
+                    variant={provider === "antigravity" ? "default" : "outline"}
+                    onClick={() => { setProvider("antigravity"); setModelId(cfg?.antigravity_default_model || "gemini-4-hydrogen-high"); }}
+                    className="h-auto flex-col items-start gap-1 whitespace-normal py-3 text-left sm:h-auto"
+                  >
+                    <span className="inline-flex items-center gap-1.5 text-sm font-medium"><Cpu className="size-4" strokeWidth={1.5} aria-hidden />Antigravity</span>
+                    <span className={`text-xs ${provider === "antigravity" ? "text-blue-fg" : "text-ink-2"}`}>Optional. Uses the Antigravity app you are signed in to.</span>
+                  </Button>
+                )}
+              </div>
+
+              {provider === "antigravity" ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {agyModels.map((m) => (
+                    <Button key={m.id} variant={modelId === m.id ? "secondary" : "outline"} size="sm" onClick={() => setModelId(m.id)} className="max-md:min-h-11">
+                      {modelId === m.id && <Check className="size-3.5" strokeWidth={2} aria-hidden />}
+                      <span>{m.label || m.id}</span>
+                    </Button>
+                  ))}
+                </div>
+              ) : (
                 <div className="flex flex-col gap-2">
                   {(cfg?.detected_gateways ?? []).length > 0 && (
                     <div className="flex flex-wrap gap-1.5" aria-label="AI found on this computer">
@@ -247,7 +285,7 @@ export function StartupWizard({
 
               <div className="flex justify-end gap-2 pt-1">
                 <Button variant="ghost" onClick={finish} className="max-md:min-h-11">Skip</Button>
-                <Button variant="default" disabled={busy === "model" || !baseUrl.trim() || needsKey} onClick={() => void saveModelAndNext()} className="active:scale-[0.99] max-md:min-h-11">
+                <Button variant="default" disabled={busy === "model" || (provider === "openai" && !baseUrl.trim()) || needsKey} onClick={() => void saveModelAndNext()} className="active:scale-[0.99] max-md:min-h-11">
                   {busy === "model" ? "Saving…" : "Next"}
                 </Button>
               </div>

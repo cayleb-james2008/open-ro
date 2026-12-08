@@ -1,4 +1,4 @@
-//! v0.11 Teamwork end-to-end tests driven by a fake `opencode` CLI script (`OPENRO_OPENCODE_BIN`)
+//! v0.11 Teamwork end-to-end tests driven by a fake `OPENRO_AGY_BIN` script
 //! and real `mock_studio` MCP + real `git` repository (zero live model calls).
 
 use openro_rs::agent::Agent;
@@ -19,7 +19,7 @@ fn scratch_dir(name: &str) -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_else(|_| PathBuf::from("target"));
     let dir = base
-        .join("team-cli-tests")
+        .join("team-agy-tests")
         .join(format!("{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -120,22 +120,24 @@ fn http(port: u16, method: &str, path: &str, body: Option<&Value>) -> (u16, Valu
     (status, serde_json::from_str(raw_body).unwrap_or(Value::Null))
 }
 
-/// Fake `opencode` script using state files in `$FAKE_CLI_STATE` to script realistic
+/// Fake `agy` script using state files in `$FAKE_AGY_STATE` to script realistic
 /// multi-agent Teamwork flows including quota backoff, verifier-gate refusal,
 /// playtest failure -> repair -> playtest pass, and final run completion.
-const FAKE_CLI_SCRIPT: &str = r#"#!/usr/bin/env python3
+const FAKE_AGY_SCRIPT: &str = r#"#!/usr/bin/env python3
 import json, os, sys
 
 # Verify stdin is closed/null (read returns immediately)
 _ = sys.stdin.read()
 
 args = sys.argv[1:]
-prompt = args[-1] if args else ""
+prompt = ""
+if "-p" in args:
+    prompt = args[args.index("-p") + 1]
 
-state_dir = os.environ["FAKE_CLI_STATE"]
+state_dir = os.environ["FAKE_AGY_STATE"]
 os.makedirs(state_dir, exist_ok=True)
 
-# Record argv & cwd atomically across concurrent fake CLI workers
+# Record argv & cwd atomically across concurrent fake-agy workers
 argv_tmp = os.path.join(state_dir, f"last_argv.{os.getpid()}.tmp")
 with open(argv_tmp, "w") as f:
     json.dump({"args": args, "cwd": os.getcwd()}, f)
@@ -143,11 +145,13 @@ os.replace(argv_tmp, os.path.join(state_dir, "last_argv.json"))
 
 def emit_text(obj):
     txt = json.dumps(obj)
-    print(json.dumps({"type": "text", "part": {"text": txt}}))
+    print(json.dumps({"event": "init", "init": {"model": "gemini-4-hydrogen-high"}}))
+    print(json.dumps({"event": "step_update", "step_update": {"text_delta": txt}}))
+    print(json.dumps({"event": "result", "result": {"status": "SUCCESS", "response": txt}}))
     sys.exit(0)
 
 def emit_quota(msg):
-    print(json.dumps({"type": "error", "error": msg}))
+    print(json.dumps({"event": "result", "result": {"status": "ERROR", "error": msg}}))
     sys.exit(0)
 
 def count_file(name):
@@ -203,7 +207,7 @@ if "[Role: coordinator]" in prompt:
             emit_text({"done": True, "summary": "Waiting for t1."})
 
 elif "[Role: systems]" in prompt:
-    # Trigger one transient CLI conversation glitch before step counting (#53)
+    # Trigger one transient agy conversation glitch before step counting (#53)
     transient_flag = os.path.join(state_dir, "transient_once.done")
     if not os.path.exists(transient_flag):
         open(transient_flag, "w").write("1")
@@ -213,7 +217,7 @@ elif "[Role: systems]" in prompt:
     quota_flag = os.path.join(state_dir, "quota_once.done")
     if not os.path.exists(quota_flag):
         open(quota_flag, "w").write("1")
-        emit_quota("429 Individual quota reached for this model. Quota resets in 200ms.")
+        emit_quota("429 Individual quota reached for gemini-4-hydrogen-high. Quota resets in 200ms.")
     if step == 2:
         # Intentionally omit BindToClose so mock_studio playtest fails first!
         emit_text({
@@ -286,25 +290,32 @@ else:
 "#;
 
 #[test]
-fn cli_fake_bin_drives_split_claims_quota_verifier_gate_and_autocommit() {
+fn agy_fake_bin_drives_split_claims_quota_verifier_gate_and_autocommit() {
     let dir = scratch_dir("e2e");
     let data_dir = dir.join("data");
     let proj_dir = dir.join("game-proj");
-    let cli_state = dir.join("cli-state");
+    let agy_state = dir.join("agy-state");
     std::fs::create_dir_all(&data_dir).unwrap();
     init_git_rojo_project(&proj_dir);
     write_projects_index(&data_dir, &proj_dir);
 
-    let cli_bin = dir.join("fake-opencode");
-    std::fs::write(&cli_bin, FAKE_CLI_SCRIPT).unwrap();
-    std::fs::set_permissions(&cli_bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let agy_bin = dir.join("fake-agy");
+    std::fs::write(&agy_bin, FAKE_AGY_SCRIPT).unwrap();
+    std::fs::set_permissions(&agy_bin, std::fs::Permissions::from_mode(0o755)).unwrap();
 
-    // No saved OpenCode login here, so the default OpenCode Go route is the local CLI.
-    std::env::set_var("OPENRO_OPENCODE_BIN", &cli_bin);
-    std::env::set_var("OPENCODE_CONFIG_DIR", dir.join("no-auth"));
-    std::env::set_var("FAKE_CLI_STATE", &cli_state);
+    // Antigravity is used only because it is chosen here, never because it is installed.
+    openro_rs::config::RuntimeConfig {
+        provider: Some("antigravity".into()),
+        base_url: Some(openro_rs::model::AGY_BASE_URL.into()),
+        ..Default::default()
+    }
+    .save(&data_dir)
+    .unwrap();
+    std::env::set_var("OPENRO_AGY_BIN", &agy_bin);
+    std::env::set_var("FAKE_AGY_STATE", &agy_state);
     std::env::set_var("OPENRO_TEAMWORK_BACKOFF_CAP_MS", "50");
     std::env::remove_var("OPENRO_MODEL_BASE_URL");
+    std::env::remove_var("OPENRO_NO_AGY");
 
     let mock_bin = env!("CARGO_BIN_EXE_mock_studio");
     let mcp = McpClient::spawn(mock_bin).expect("spawn mock_studio");
@@ -326,12 +337,15 @@ fn cli_fake_bin_drives_split_claims_quota_verifier_gate_and_autocommit() {
         Some(&json!({
             "goal": "Implement SaveService with DataStore and BindToClose",
             "roles": ["systems", "researcher", "verifier"],
+            // v1.53.0: the Swarm default is OpenAI gpt-6-luna. This run names Gemini
+            // explicitly, so it keeps covering the Antigravity path.
+            "model_id": "gemini-4-hydrogen-high",
             "max_concurrency": 2
         })),
     );
     assert_eq!(st, 201, "{created}");
     let run_id = created["run"]["id"].as_str().unwrap().to_string();
-    assert_eq!(created["run"]["provider"], "opencode-go");
+    assert_eq!(created["run"]["provider"], "antigravity");
 
     // Poll until completed (up to 30s)
     let deadline = Instant::now() + Duration::from_secs(30);
@@ -389,9 +403,9 @@ fn cli_fake_bin_drives_split_claims_quota_verifier_gate_and_autocommit() {
     let seqs: Vec<u64> = board_arr.iter().filter_map(|m| m["seq"].as_u64()).collect();
     assert!(seqs.windows(2).all(|w| w[1] == w[0] + 1), "{seqs:?}");
 
-    // Verify fake CLI invocation obeyed pure-text security rules
+    // Verify fake agy invocation obeyed pure-text security rules
     let argv_json: Value =
-        serde_json::from_str(&std::fs::read_to_string(cli_state.join("last_argv.json")).unwrap())
+        serde_json::from_str(&std::fs::read_to_string(agy_state.join("last_argv.json")).unwrap())
             .unwrap();
     let args_arr: Vec<&str> = argv_json["args"]
         .as_array()
@@ -400,8 +414,8 @@ fn cli_fake_bin_drives_split_claims_quota_verifier_gate_and_autocommit() {
         .filter_map(|v| v.as_str())
         .collect();
     assert!(!args_arr.contains(&"--dangerously-skip-permissions"));
-    assert!(args_arr.contains(&"--agent") && args_arr.contains(&"openro-swarm"));
-    assert!(argv_json["cwd"].as_str().unwrap().contains("opencode-cli"));
+    assert!(args_arr.contains(&"--output-format") && args_arr.contains(&"stream-json"));
+    assert!(argv_json["cwd"].as_str().unwrap().contains("agy-sandbox"));
 
     // Verify verifier trace recorded refusal of premature verify_task
     let (tr_st, tr) = http(
@@ -419,7 +433,7 @@ fn cli_fake_bin_drives_split_claims_quota_verifier_gate_and_autocommit() {
                 .is_some_and(|e| e.contains("Verifier gate refused"))
     }));
 
-    // Verify systems trace recorded transient CLI auto-retry (#53) before succeeding
+    // Verify systems trace recorded transient agy auto-retry (#53) before succeeding
     let (sys_st, sys_tr) = http(
         port,
         "GET",

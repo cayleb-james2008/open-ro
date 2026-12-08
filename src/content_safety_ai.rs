@@ -1,9 +1,9 @@
 //! Automatic content-safety review and fix, inside the app: a vision model looks at the image,
 //! and if it shows blood, gore or substances an image-edit call removes only that and turns up
-//! the aura and effects. Uses whatever AI Open-Ro already has: the saved OpenCode Go key to
-//! look, Gemini/OpenAI keys if set (to look and edit), and the ChatGPT browser driver to edit.
-//! The gate fails closed when no provider can see images (an agent review recorded with
-//! `content_safety` still opens it).
+//! the aura and effects. Looking uses the AI the person chose in Settings (when it can take
+//! images), or a Gemini/OpenAI key they saved in Settings; it never reaches for any other
+//! provider on its own. The ChatGPT browser driver can edit. The gate fails closed when no
+//! chosen provider can see images (an agent review recorded with `content_safety` still opens it).
 
 use crate::assets::{decode_base64, detect_image_mime, encode_base64, extract_gemini_inline_image};
 use crate::content_safety::{fix_prompt, record, sha256_file, CATEGORIES};
@@ -33,8 +33,8 @@ pub struct Verdict {
 pub enum Backend {
     Gemini { key: String, base: String },
     OpenAi { key: String, base: String },
-    /// The saved OpenCode Go key, sending the image to a picture-capable Go model (look only).
-    OpenCodeGo { key: String },
+    /// The AI the person chose in Settings, when it can take images (look only).
+    Selected(Box<crate::model::ModelClient>),
     /// The ChatGPT browser driver in edit mode (edit only).
     ChatGpt,
 }
@@ -47,22 +47,27 @@ pub struct Providers {
 }
 
 impl Providers {
-    pub fn resolve(store: &SecretStore) -> Providers {
+    /// Keys count only when saved in Settings (or set as `OPENRO_*`); ambient
+    /// `GEMINI_API_KEY` / `OPENAI_API_KEY` are never picked up.
+    pub fn resolve(data_dir: &Path) -> Providers {
+        let store = SecretStore::for_data_dir(data_dir);
         let env = |k: &str| std::env::var(k).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
         let over = env("OPENRO_SAFETY_VISION_BASE");
-        let keyed = if let Some(key) = store.get(GEMINI_KEY).or_else(|| env("GEMINI_API_KEY")) {
+        let keyed = if let Some(key) = store.get(GEMINI_KEY) {
             let base = over.clone().unwrap_or_else(|| "https://generativelanguage.googleapis.com".into());
             Some(Backend::Gemini { key, base })
         } else {
-            store.get(OPENAI_IMAGE_KEY).or_else(|| env("OPENAI_API_KEY")).map(|key| Backend::OpenAi {
+            store.get(OPENAI_IMAGE_KEY).map(|key| Backend::OpenAi {
                 key,
                 base: over.unwrap_or_else(|| "https://api.openai.com/v1".into()),
             })
         };
-        let go = crate::zengo::go_credential().map(|key| Backend::OpenCodeGo { key });
+        let cfg = crate::config::RuntimeConfig::load(data_dir);
+        let chosen = crate::model::model_from_config(&cfg, Some(data_dir));
+        let selected = chosen.can_look_at_images().then(|| Backend::Selected(Box::new(chosen)));
         let chatgpt = (env("OPENRO_CHATGPT_IMAGEGEN_BIN").is_some() || crate::tool_adapters::resolve_chatgpt_imagegen_bin().is_some())
             .then_some(Backend::ChatGpt);
-        Providers { review: go.or_else(|| keyed.clone()), edit: keyed.or(chatgpt) }
+        Providers { review: selected.or_else(|| keyed.clone()), edit: keyed.or(chatgpt) }
     }
 }
 
@@ -105,7 +110,7 @@ pub(crate) fn scratch(data_dir: &Path) -> Result<std::path::PathBuf, String> {
 }
 
 /// Ask a vision model whether the image shows blood, gore or substances.
-pub fn vision_review(b: &Backend, bytes: &[u8]) -> Result<Verdict, String> {
+pub fn vision_review(data_dir: &Path, b: &Backend, bytes: &[u8]) -> Result<Verdict, String> {
     let mime = detect_image_mime(bytes).map(|(m, _)| m).unwrap_or("image/png");
     let data = encode_base64(bytes);
     match b {
@@ -119,14 +124,9 @@ pub fn vision_review(b: &Backend, bytes: &[u8]) -> Result<Verdict, String> {
             let r: Value = agent().post(&url).send_json(body).map_err(|e| api_err(e, key))?.into_json().map_err(|e| e.to_string())?;
             parse_verdict(r.pointer("/candidates/0/content/parts/0/text").and_then(Value::as_str).unwrap_or(""))
         }
-        Backend::OpenAi { .. } | Backend::OpenCodeGo { .. } => {
-            let (key, base, default_model) = match b {
-                Backend::OpenAi { key, base } => (key, base.as_str(), "gpt-4.1-mini"),
-                Backend::OpenCodeGo { key } => (key, crate::zengo::GO_BASE_URL, crate::model::GO_VISION_MODEL_ID),
-                _ => unreachable!(),
-            };
+        Backend::OpenAi { key, base } => {
             let body = json!({
-                "model": model("OPENRO_SAFETY_VISION_MODEL", default_model),
+                "model": model("OPENRO_SAFETY_VISION_MODEL", "gpt-4.1-mini"),
                 "response_format": { "type": "json_object" },
                 "messages": [{ "role": "user", "content": [
                     { "type": "text", "text": REVIEW_PROMPT },
@@ -140,6 +140,20 @@ pub fn vision_review(b: &Backend, bytes: &[u8]) -> Result<Verdict, String> {
                 .into_json()
                 .map_err(|e| e.to_string())?;
             parse_verdict(r.pointer("/choices/0/message/content").and_then(Value::as_str).unwrap_or(""))
+        }
+        Backend::Selected(client) => {
+            let dir = scratch(data_dir)?;
+            let ext = detect_image_mime(bytes).map(|(_, e)| e).unwrap_or("png");
+            let file = dir.join(format!("image.{ext}"));
+            std::fs::write(&file, bytes).map_err(|e| e.to_string())?;
+            let prompt = if client.is_antigravity() {
+                format!("Open and look at the image file image.{ext} in the folder you can read. {REVIEW_PROMPT}")
+            } else {
+                format!("{REVIEW_PROMPT}\nThe image: {}", file.display())
+            };
+            let out = client.look_at_pictures(&dir, &prompt);
+            let _ = std::fs::remove_dir_all(&dir);
+            parse_verdict(&out?)
         }
         Backend::ChatGpt => Err("the ChatGPT browser driver can edit images but cannot look at them".into()),
     }
@@ -209,7 +223,7 @@ pub fn edit_image(data_dir: &Path, b: &Backend, bytes: &[u8], categories: &[Stri
                 Err(e) => Err(e),
             }
         }
-        Backend::OpenCodeGo { .. } => Err("OpenCode Go can look at images but cannot edit them".into()),
+        Backend::Selected(_) => Err("your chosen AI can look at images but cannot edit them".into()),
     }
 }
 
@@ -239,11 +253,11 @@ pub fn ensure_clean_with(data_dir: &Path, p: &Providers, rel: &str, abs: &Path, 
     let Some(rv) = &p.review else {
         return crate::content_safety::require_clean(data_dir, rel, bytes).map(|_| bytes.to_vec()).map_err(|e| Oc {
             status: e.status,
-            msg: format!("{} (No AI that can look at images is available: add an OpenCode Go key, or a Gemini or OpenAI key, in Settings.)", e.msg),
+            msg: format!("{} (No AI that can look at images is available: choose an AI that can look at images, or add a Gemini or OpenAI key, in Settings.)", e.msg),
         });
     };
     let mut cur = bytes.to_vec();
-    let mut verdict = vision_review(rv, &cur).map_err(|e| blocked(rel, e))?;
+    let mut verdict = vision_review(data_dir, rv, &cur).map_err(|e| blocked(rel, e))?;
     let orig_low_angle = verdict.low_angle;
     for round in 0..=MAX_FIX_ROUNDS {
         let label = if verdict.clean { "clean" } else { "flagged" };
@@ -264,7 +278,7 @@ pub fn ensure_clean_with(data_dir: &Path, p: &Providers, rel: &str, abs: &Path, 
             return Err(blocked(rel, format!("it shows {} and no image editor is available (sign in to ChatGPT in the browser or add a Gemini or OpenAI key)", verdict.categories.join(", "))));
         };
         cur = edit_image(data_dir, ed, &cur, &verdict.categories).map_err(|e| blocked(rel, e))?;
-        verdict = vision_review(rv, &cur).map_err(|e| blocked(rel, e))?;
+        verdict = vision_review(data_dir, rv, &cur).map_err(|e| blocked(rel, e))?;
         // the editor must not turn the camera into a low angle (the driver's own angle rule)
         if verdict.clean && verdict.low_angle && !orig_low_angle {
             verdict.clean = false;
@@ -282,8 +296,8 @@ pub fn check_only(data_dir: &Path, p: &Providers, bytes: &[u8]) -> Result<(), St
     let (clean, categories): (bool, Vec<String>) = match seen["verdict"].as_str() {
         Some(v) => (v == "clean", seen["categories"].as_array().into_iter().flatten().filter_map(|c| c.as_str().map(String::from)).collect()),
         None => {
-            let rv = p.review.as_ref().ok_or("could not be viewed, because no AI that can look at images is available (add an OpenCode Go key, or a Gemini or OpenAI key, in Settings)")?;
-            let v = vision_review(rv, bytes).map_err(|e| format!("could not be viewed: {e}"))?;
+            let rv = p.review.as_ref().ok_or("could not be viewed, because no AI that can look at images is available (choose an AI that can look at images, or add a Gemini or OpenAI key, in Settings)")?;
+            let v = vision_review(data_dir, rv, bytes).map_err(|e| format!("could not be viewed: {e}"))?;
             record(data_dir, bytes, if v.clean { "clean" } else { "flagged" }, &v.categories, &format!("auto: {}", v.notes)).map_err(|e| e.msg)?;
             (v.clean, v.categories)
         }
@@ -297,14 +311,14 @@ pub fn check_only(data_dir: &Path, p: &Providers, bytes: &[u8]) -> Result<(), St
 
 /// Look only: review the image with the vision model and record the verdict, never edit.
 pub fn look_at(data_dir: &Path, p: &Providers, bytes: &[u8]) -> Result<Verdict, String> {
-    let rv = p.review.as_ref().ok_or("no AI that can look at images is available (add an OpenCode Go key, or a Gemini or OpenAI key, in Settings)")?;
-    let v = vision_review(rv, bytes)?;
+    let rv = p.review.as_ref().ok_or("no AI that can look at images is available (choose an AI that can look at images, or add a Gemini or OpenAI key, in Settings)")?;
+    let v = vision_review(data_dir, rv, bytes)?;
     record(data_dir, bytes, if v.clean { "clean" } else { "flagged" }, &v.categories, &format!("auto: {}", v.notes)).map_err(|e| e.msg)?;
     Ok(v)
 }
 
 pub fn ensure_clean(data_dir: &Path, rel: &str, abs: &Path, bytes: &[u8]) -> Result<Vec<u8>, Oc> {
-    ensure_clean_with(data_dir, &Providers::resolve(&SecretStore::for_data_dir(data_dir)), rel, abs, bytes)
+    ensure_clean_with(data_dir, &Providers::resolve(data_dir), rel, abs, bytes)
 }
 
 #[cfg(test)]

@@ -4,7 +4,6 @@
 use crate::assets::{decode_base64, detect_image_mime};
 use crate::content_safety_ai::{check_only, Providers};
 use crate::opencloud::Oc;
-use crate::secrets::SecretStore;
 use serde_json::Value;
 use std::path::Path;
 
@@ -20,7 +19,7 @@ fn refuse(rel: &str, why: impl std::fmt::Display) -> Oc {
 
 /// Gate for the exact bytes about to be sent as a 3D model or video.
 pub fn ensure_clean(data_dir: &Path, rel: &str, filename: &str, bytes: &[u8]) -> Result<(), Oc> {
-    ensure_clean_with(data_dir, &Providers::resolve(&SecretStore::for_data_dir(data_dir)), rel, filename, bytes)
+    ensure_clean_with(data_dir, &Providers::resolve(data_dir), rel, filename, bytes)
 }
 
 pub fn ensure_clean_with(data_dir: &Path, p: &Providers, rel: &str, filename: &str, bytes: &[u8]) -> Result<(), Oc> {

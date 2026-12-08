@@ -81,7 +81,7 @@ All routes are loopback-only and use the project's existing same-origin guard.
 - `GET /api/swarm/default/stream?id=<run>` — SSE. Event names `board`, `brief`,
   `roster`, `dissolved`; `data` is the corresponding JSON object from `BoardSnapshot`.
 
-## /swarm parity (2026-11-28)
+## Antigravity /swarm parity (2026-11-28)
 
 The default swarm is no longer a static board simulation. `POST /plan` binds the
 typed plan to a real `/api/teamwork` run: the coordinator is the active chat,
@@ -91,12 +91,12 @@ the Teamwork board is mirrored onto the single public Swarm board (human and
 director echoes are skipped, so the log stays unique). Human posts and bounces
 made on the Swarm board are forwarded to the Teamwork board, so steering reaches
 the real workers. A bounded server-side monitor thread ticks every 3 seconds
-(a cron-style monitor), so the board advances without a browser tab.
+(Antigravity's cron-style monitor), so the board advances without a browser tab.
 
 `POST /plan` accepts an optional `project_id`; without it the active project
 is used. The response adds `team_run_id` and `open_board` (`/swarm?id=<run>`)
 alongside `id` and `board`. Local desktop direction still wins over
-the shared-copy default: authoring lanes must use isolated worktrees
+Antigravity's shared-copy default: authoring lanes must use isolated worktrees
 under `~/Work/scratch/`; never push, never force-push, kill only
 tracked PIDs.
 

@@ -25,7 +25,7 @@ export type RunSummary = {
   project_id?: string | null;
   status: RunStatus;
   model_id: string;
-  provider?: "opencode-go" | "openai";
+  provider?: "antigravity" | "openai";
   max_concurrency: number;
   active_model_calls?: number;
   board_seq?: number;
