@@ -5615,14 +5615,21 @@ fn execute_agent_tool(
         "release_files" => tool_release_files(handle, agent_name, args),
         "submit_task" => tool_submit_task(handle, agent_name, args),
         "verify_task" => {
-            // With Studio open, only a real play counts: the sandbox passed games that were empty sky.
+            // With Studio set up, only a real play counts: the sandbox passed games that were empty
+            // sky. A Studio that is closed right now is reopened by project_playtest.
             let mut args = args.clone();
-            if crate::project_api::with_studio(shared, |m| Ok(m.has_live_studio())).unwrap_or(false) {
+            if crate::project_api::with_studio(shared, |_| Ok(())).is_ok() {
                 args["require_studio"] = json!(true);
             }
             tool_verify_task(handle, agent_name, &args)
         }
-        "finish_run" => tool_finish_run(handle, agent_name, args),
+        "finish_run" => {
+            let dir = handle.state.lock().unwrap().project_dir.clone();
+            if crate::project_api::with_studio(shared, |_| Ok(())).is_ok() && !crate::playtest::latest_passed(&dir) {
+                return Err("cannot finish: the game has not passed a real Studio playtest. Run project_playtest, have the owner of each error fix it, then play again.".to_string());
+            }
+            tool_finish_run(handle, agent_name, args)
+        }
         "quality_scorecard" => tool_quality_scorecard(handle, agent_name, args),
         "icon_audit" => {
             let dir = handle.state.lock().unwrap().project_dir.clone();

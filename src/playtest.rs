@@ -1191,6 +1191,11 @@ fn latest_report_json(dir: &Path) -> Option<Value> {
     best.map(|(_, rep)| rep)
 }
 
+/// Did the newest real Studio playtest of this project pass?
+pub fn latest_passed(dir: &Path) -> bool {
+    latest_report_json(dir).is_some_and(|r| r["passed"] == json!(true))
+}
+
 fn latest_assertions(dir: &Path) -> Option<Vec<Value>> {
     latest_report_json(dir)?
         .get("assertions")
