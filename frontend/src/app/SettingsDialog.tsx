@@ -18,7 +18,7 @@ import { open as dialogSpring } from "@/motion";
 import { StudioContextAndRecoveryPanel } from "./AdaptersPanel";
 import { post, read, type AntigravityIssue, type AntigravityModel, type ConfigSnap, type WorkspaceMode } from "./data";
 import { OpenCloudSettings } from "./ship/OpenCloudSettings";
-import { BackgroundSection, CheckinSection, HelpSection, UsageSection } from "./UsageSection";
+import { BackgroundSection, CheckinSection, Fold, HelpSection, UsageSection } from "./UsageSection";
 
 const SETTINGS_CATS = [
   { id: "general", label: "General", icon: SlidersHorizontal },
@@ -1217,11 +1217,12 @@ export function SettingsDialog({
                 </section>
               )}
 
-              {cat === "general" && <><UsageSection /><CheckinSection /><BackgroundSection /><HelpSection /></>}
+              {cat === "general" && (
+              <div className="flex-none divide-y divide-hairline rounded-card border border-hairline bg-board/50">
+              <UsageSection /><CheckinSection /><BackgroundSection /><HelpSection />
 
-              {cat === "general" && (onOpenSnapshots || onOpenPluginSetup || onOpenWizard || canCheckUpdate) && (
-                <section aria-label="Workspace tools" className="flex flex-col gap-2.5 rounded-card border border-hairline bg-board/50 p-3.5">
-                  <span className="text-base font-medium text-ink">Workspace &amp; Tools</span>
+              {(onOpenSnapshots || onOpenPluginSetup || onOpenWizard || canCheckUpdate) && (
+                <Fold title="Setup and tools" icon={<Plug strokeWidth={1.75} aria-hidden />}>
                   <div className="flex flex-wrap gap-2">
                     {onOpenSnapshots && (
                       <Button variant="outline" size="sm" onClick={() => { onOpenChange(false); onOpenSnapshots(); }} className="bg-surface max-md:min-h-11">
@@ -1244,7 +1245,9 @@ export function SettingsDialog({
                       </Button>
                     )}
                   </div>
-                </section>
+                </Fold>
+              )}
+              </div>
               )}
             </div>
             </div>

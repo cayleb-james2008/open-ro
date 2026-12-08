@@ -216,6 +216,8 @@ export function LiveSteps({
           .sort((a, b) => a.at_ms - b.at_ms)
   ).slice(-20).reverse();
 
+  if (!snapshot) return null;
+
   return (
     <section aria-label="What the team is doing" data-live-steps data-answers="5" className="flex min-h-0 flex-col border-t border-hairline">
       <div className="flex flex-none items-center gap-2 px-3 pt-3 pb-2">
@@ -226,18 +228,13 @@ export function LiveSteps({
             Live
           </span>
         )}
-        {snapshot && (
+        {(
           <button type="button" onClick={() => onOpenMember(who)} className="ms-auto whitespace-nowrap rounded-md px-1.5 py-1 text-sm text-blue hover:underline">
             Open board
           </button>
         )}
       </div>
 
-      {!snapshot ? (
-        <p className="px-3 pb-4 text-[15px] text-ink-2">
-          No team yet. Describe a game in the chat.
-        </p>
-      ) : (
         <>
           <div role="group" aria-label="Follow one agent" className="flex flex-none gap-1.5 overflow-x-auto px-3 pb-2">
             <button
@@ -381,7 +378,6 @@ export function LiveSteps({
             })}
           </ol>
         </>
-      )}
     </section>
   );
 }

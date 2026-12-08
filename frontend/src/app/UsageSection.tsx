@@ -1,11 +1,26 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { CalendarCheck, Gauge, LifeBuoy, Power } from "lucide-react";
+import { CalendarCheck, ChevronRight, Gauge, LifeBuoy, Power } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { post, read } from "./data";
 
 type Usage = { calls: number; tokens: number; daily_limit: number; limit_reached: boolean };
+
+/** One closed settings row: the name and its state; the rest opens in place. */
+export function Fold({ title, icon, state, children }: { title: string; icon: ReactNode; state?: string; children: ReactNode }) {
+  return (
+    <details aria-label={title} className="group px-3.5">
+      <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2.5 py-2.5 text-ink [&::-webkit-details-marker]:hidden">
+        <span className="flex-none text-icon [&>svg]:size-[18px]">{icon}</span>
+        <span className="min-w-0 text-base font-medium">{title}</span>
+        <span className="ms-auto flex-none text-[13px] tabular-nums text-ink-2">{state}</span>
+        <ChevronRight className="size-4 flex-none text-icon group-open:rotate-90" strokeWidth={1.75} aria-hidden />
+      </summary>
+      <div className="flex flex-col gap-2.5 pb-3.5">{children}</div>
+    </details>
+  );
+}
 
 /** What the AI has used today (an estimate) and an optional daily limit that stops new model calls. */
 export function UsageSection() {
@@ -21,9 +36,8 @@ export function UsageSection() {
   };
   if (!u) return null;
   return (
-    <section aria-label="AI usage" className="flex flex-col gap-2.5 rounded-card border border-hairline bg-board/50 p-3.5">
-      <span className="flex items-center gap-2 text-base font-medium text-ink"><Gauge className="size-4" strokeWidth={1.5} aria-hidden />AI usage</span>
-      <p className="text-xs text-ink-2">
+    <Fold title="AI usage" icon={<Gauge strokeWidth={1.75} aria-hidden />} state={u.limit_reached ? "Paused: limit reached" : `${u.calls.toLocaleString()} calls today`}>
+      <p className="text-[13px] text-ink-2">
         Today: {u.calls.toLocaleString()} AI calls, about {u.tokens.toLocaleString()} tokens. This is an estimate to show how busy the agents are, not a bill.
         {u.limit_reached && " The daily limit is reached, so the agents are paused until tomorrow or until you raise it."}
       </p>
@@ -38,7 +52,7 @@ export function UsageSection() {
         />
         <Button variant="outline" size="sm" onClick={() => void save(Number(limit) || 0)} className="bg-surface max-md:min-h-11">Set daily limit</Button>
       </div>
-    </section>
+    </Fold>
   );
 }
 
@@ -54,12 +68,11 @@ export function HelpSection() {
     } catch { toast.error("Could not copy the report"); }
   };
   return (
-    <section aria-label="Help and backup" className="flex flex-col gap-2.5 rounded-card border border-hairline bg-board/50 p-3.5">
-      <span className="flex items-center gap-2 text-base font-medium text-ink"><LifeBuoy className="size-4" strokeWidth={1.5} aria-hidden />Help &amp; backup</span>
+    <Fold title="Help & backup" icon={<LifeBuoy strokeWidth={1.75} aria-hidden />}>
       <p className="text-xs text-ink-2">Something broke? Copy a short report to send with your question. It has the version and recent errors, with keys and passwords left out, and nothing is sent anywhere.</p>
       <div><Button variant="outline" size="sm" onClick={() => void copy()} className="bg-surface max-md:min-h-11">Copy problem report</Button></div>
       {dir && <p className="text-xs text-ink-2">Your games, chats and settings live in <span className="font-mono">{dir}</span>. To back them up, close Open-Ro and copy that folder somewhere safe. To move to a new computer, put it back in the same place.</p>}
-    </section>
+    </Fold>
   );
 }
 
@@ -78,11 +91,10 @@ function ToggleSection({ label, icon, api, on: onText, off: offText }: TogglePro
     setBusy(false);
   };
   return (
-    <section aria-label={label} className="flex flex-col gap-2.5 rounded-card border border-hairline bg-board/50 p-3.5">
-      <span className="flex items-center gap-2 text-base font-medium text-ink">{icon}{label}</span>
-      <p className="text-xs text-ink-2">{on ? onText : offText}</p>
+    <Fold title={label} icon={icon} state={on ? "On" : "Off"}>
+      <p className="text-[13px] text-ink-2">{on ? onText : offText.replace(/^Off\. /, "")}</p>
       <div><Button variant="outline" size="sm" disabled={busy} onClick={() => void flip()} className="bg-surface max-md:min-h-11">{on ? "Turn off" : "Turn on"}</Button></div>
-    </section>
+    </Fold>
   );
 }
 

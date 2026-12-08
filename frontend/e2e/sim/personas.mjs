@@ -18,6 +18,7 @@ async function firstRun(h, sb, { haveAI, key }) {
   if (!await d.count()) return
   if (haveAI) {
     await h.click(d.getByText('Another AI'), 'pick Another AI')
+    if (!await d.locator('input').first().isVisible()) await h.click(d.getByText('Using a different AI?'), 'enter an address')
     await h.type(d.locator('input').first(), sb.stubUrl, { typoRate: 0, replace: true })
     if (key) await h.type(d.locator('input[type=password]').first(), key, { typoRate: 0 })
     await h.click(d.getByRole('button', { name: 'Next' }), 'Next')
