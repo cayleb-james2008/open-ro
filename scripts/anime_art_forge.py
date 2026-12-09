@@ -13,6 +13,7 @@ Implements the proven direct-style-transfer pipeline:
 from __future__ import annotations
 
 import argparse
+import datetime
 import hashlib
 import json
 import os
@@ -999,11 +1000,272 @@ def audit_icon_uniqueness(
     }
 
 
+# ---------------------------------------------------------------------------
+# Multi-project targeting: one forge, many game repos, never cross-write
+# ---------------------------------------------------------------------------
+
+PROJECT_MARKER_REL = Path(".openro") / "project.json"
+MANIFEST_REL = Path(".openro") / "art-manifest.json"
+REVIEWS_REL = Path(".openro") / "art-reviews"
+
+
+def _utc_now() -> str:
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _write_json_atomic(path: Path, payload: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def read_project_marker(project_root: Path | str) -> dict[str, Any] | None:
+    marker = Path(project_root) / PROJECT_MARKER_REL
+    if not marker.is_file():
+        return None
+    try:
+        payload = json.loads(marker.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as err:
+        raise ValueError(f"{marker} is not valid JSON: {err}") from err
+    if not isinstance(payload, dict) or not payload.get("name"):
+        raise ValueError(f"{marker} must hold a JSON object with a name")
+    return payload
+
+
+def resolve_project_root(raw: Path | str) -> Path:
+    root = Path(raw).expanduser().resolve()
+    if not root.is_dir():
+        raise ValueError(f"target project root is not a directory: {root}")
+    return root
+
+
+def find_project_root(path: Path) -> Path | None:
+    current = path.resolve()
+    for parent in (current, *current.parents):
+        if (parent / PROJECT_MARKER_REL).is_file():
+            return parent
+    return None
+
+
+def ensure_inside_project(out_path: Path | str, project_root: Path | str) -> Path:
+    """Resolve an output path and refuse anything outside the target project.
+
+    Relative paths are taken from the project root. A path that lands inside a
+    different project (one carrying its own .openro/project.json) is refused, so
+    a UACG expansion can never write into the Legends checkout.
+    """
+    root = resolve_project_root(project_root)
+    raw = Path(out_path).expanduser()
+    target = raw if raw.is_absolute() else (root / raw)
+    target = target.resolve()
+    if not target.is_relative_to(root):
+        raise ValueError(f"refusing to write {target} outside the target project {root}")
+    owner = find_project_root(target.parent)
+    if owner is not None and owner != root:
+        raise ValueError(
+            f"refusing to write {target}: it belongs to another project ({owner}); "
+            f"the target project is {root}"
+        )
+    return target
+
+
+def record_art_manifest(
+    project_root: Path | str,
+    art_path: Path | str,
+    *,
+    kind: str = "",
+    prompt: str = "",
+) -> Path:
+    """Log a generated artifact (project-relative path + sha256) in the target project."""
+    root = resolve_project_root(project_root)
+    art = ensure_inside_project(art_path, root)
+    if not art.is_file():
+        raise ValueError(f"art file does not exist: {art}")
+    manifest_path = root / MANIFEST_REL
+    data: dict[str, Any] = {}
+    if manifest_path.is_file():
+        data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError(f"{manifest_path} must hold a JSON object")
+    data.setdefault("version", 1)
+    artifacts = data.setdefault("artifacts", {})
+    artifacts[art.relative_to(root).as_posix()] = {
+        "sha256": _sha256_file(art),
+        "size": art.stat().st_size,
+        "kind": kind,
+        "prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest() if prompt else None,
+        "recorded_at": _utc_now(),
+    }
+    _write_json_atomic(manifest_path, data)
+    return manifest_path
+
+
+def record_art_review(
+    art_path: Path | str,
+    project_root: Path | str,
+    *,
+    reviewer: str,
+    verdict: str = "pass",
+    notes: str = "",
+    full_size_review: bool = True,
+    content_safety: str = "pending",
+) -> Path:
+    """Record an independent review of one exact file, locked to its sha256."""
+    root = resolve_project_root(project_root)
+    art = ensure_inside_project(art_path, root)
+    if not art.is_file():
+        raise ValueError(f"art file does not exist: {art}")
+    if not reviewer.strip():
+        raise ValueError("a review needs the reviewer's name")
+    if verdict not in ("pass", "fail", "override"):
+        raise ValueError(f"verdict must be pass, fail or override, got {verdict!r}")
+    if content_safety not in ("pass", "fail", "pending"):
+        raise ValueError(f"content_safety must be pass, fail or pending, got {content_safety!r}")
+    digest = _sha256_file(art)
+    record = {
+        "sha256": digest,
+        "path": art.relative_to(root).as_posix(),
+        "verdict": verdict,
+        "full_size_review": bool(full_size_review),
+        "content_safety": content_safety,
+        "reviewer": reviewer,
+        "notes": notes,
+        "recorded_at": _utc_now(),
+    }
+    dest = root / REVIEWS_REL / f"{digest}.json"
+    _write_json_atomic(dest, record)
+    return dest
+
+
+def check_art_review(art_path: Path | str, project_root: Path | str) -> dict[str, Any]:
+    """Approve only a file whose exact sha256 carries a passing full-size review.
+
+    An owner override is a recorded override, never a pass, so it is refused here.
+    """
+    root = resolve_project_root(project_root)
+    art = ensure_inside_project(art_path, root)
+    if not art.is_file():
+        raise ValueError(f"art file does not exist: {art}")
+    digest = _sha256_file(art)
+    record_path = root / REVIEWS_REL / f"{digest}.json"
+    if not record_path.is_file():
+        raise ValueError(
+            f"no recorded review for this exact file (sha256 {digest}); "
+            "look at it at full size, then record the verdict"
+        )
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    if record.get("verdict") != "pass":
+        raise ValueError(f"the recorded verdict is {record.get('verdict')!r}, not a pass")
+    if record.get("full_size_review") is not True:
+        raise ValueError("the review was not recorded as a full-size review")
+    if record.get("content_safety") != "pass":
+        raise ValueError(f"content-safety is {record.get('content_safety')!r}, not pass")
+    return record
+
+
+def _run_review_mode(args: argparse.Namespace) -> int:
+    if not args.project_root:
+        raise ValueError(f"--{args.mode} needs --project-root (the target game project)")
+    if args.mode == "record-review":
+        dest = record_art_review(
+            args.out,
+            args.project_root,
+            reviewer=args.reviewer,
+            verdict=args.verdict,
+            notes=args.notes,
+            full_size_review=not args.no_full_size_review,
+            content_safety=args.content_safety,
+        )
+        message = f"recorded review: {dest}"
+        payload = {"ok": True, "record": str(dest)}
+    else:
+        record = check_art_review(args.out, args.project_root)
+        message = f"review OK: {record['reviewer']} passed {record['path']} ({record['sha256'][:12]})"
+        payload = {"ok": True, "review": record}
+    print(json.dumps(payload, indent=2) if args.json else message)
+    return 0
+
+
+def _run_generate(args: argparse.Namespace) -> int:
+    if not args.kind:
+        raise ValueError("--kind is required to generate")
+    if not args.subject:
+        raise ValueError("--subject is required to generate")
+    validate_inputs(
+        args.kind,
+        args.subject,
+        args.ref_images,
+        allow_missing_refs=args.dry_run,
+        camera_angle=args.camera_angle,
+    )
+    prompt = build_prompt(args.kind, args.subject, args.camera_angle, sheet_idx=args.sheet_index)
+    validate_generated_prompt(args.kind, prompt)
+    if args.project_root:
+        out_path = ensure_inside_project(args.out, args.project_root)
+    elif args.dry_run:
+        out_path = Path(args.out)
+    else:
+        raise ValueError(
+            "real generation requires --project-root: the output must stay inside the target game project"
+        )
+    cmd = build_imagegen_cmd(
+        prompt, args.ref_images, str(out_path), character_art=not args.no_character_art
+    )
+
+    if args.dry_run:
+        payload = {
+            "ok": True,
+            "kind": args.kind,
+            "prompt": prompt,
+            "imagegen": cmd[0],
+            "cmd": cmd,
+            "out": str(out_path),
+            "keep_tab": False,
+        }
+        print(json.dumps(payload, indent=2))
+        return 0
+
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=IMAGEGEN_TIMEOUT_SECS)
+    except subprocess.TimeoutExpired:
+        sys.stderr.write(f"imagegen timed out after {IMAGEGEN_TIMEOUT_SECS}s\n")
+        return 124
+    tab_audit = check_cdp_no_leaked_chatgpt()
+    if proc.returncode != 0:
+        sys.stderr.write(proc.stderr)
+        return proc.returncode
+    manifest = None
+    if args.project_root and out_path.is_file():
+        manifest = record_art_manifest(args.project_root, out_path, kind=args.kind, prompt=prompt)
+    if args.json:
+        print(json.dumps({
+            "ok": True,
+            "out": str(out_path),
+            "manifest": str(manifest) if manifest else None,
+            "tab_audit": tab_audit,
+        }))
+    else:
+        print(proc.stdout)
+        if manifest:
+            print(f"manifest: {manifest}")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
+        "--mode",
+        choices=["generate", "record-review", "check-review"],
+        default="generate",
+        help="generate art, record an independent review, or check a recorded review",
+    )
+    parser.add_argument(
+        "--project-root",
+        help="the target game project; outputs and review records may not leave it",
+    )
+    parser.add_argument(
         "--kind",
-        required=True,
         choices=[
             "card",
             "store-poster",
@@ -1020,58 +1282,36 @@ def main() -> int:
         default=DEFAULT_CAMERA_ANGLE,
         help="Distinct framing per card/poster; the default is rejected for card and poster kinds",
     )
-    parser.add_argument("--subject", required=True)
+    parser.add_argument("--subject")
     parser.add_argument("--sheet-index", type=int, default=1, choices=[1, 2, 3])
-    parser.add_argument("--out", required=True)
+    parser.add_argument("--out", required=True, help="output image (generate) or the art file (review modes)")
     parser.add_argument("--no-character-art", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--reviewer", default="", help="review modes: who looked at the file")
+    parser.add_argument("--verdict", choices=["pass", "fail", "override"], default="pass")
+    parser.add_argument("--notes", default="", help="review modes: what was checked and seen")
+    parser.add_argument(
+        "--content-safety",
+        choices=["pass", "fail", "pending"],
+        default="pending",
+        help="review modes: the content-safety result for this exact file",
+    )
+    parser.add_argument(
+        "--no-full-size-review",
+        action="store_true",
+        help="review modes: record that the file was not looked at at full size (never approvable)",
+    )
     args = parser.parse_args()
 
     try:
-        validate_inputs(
-            args.kind,
-            args.subject,
-            args.ref_images,
-            allow_missing_refs=args.dry_run,
-            camera_angle=args.camera_angle,
-        )
-        prompt = build_prompt(args.kind, args.subject, args.camera_angle, sheet_idx=args.sheet_index)
-        validate_generated_prompt(args.kind, prompt)
-        cmd = build_imagegen_cmd(
-            prompt, args.ref_images, args.out, character_art=not args.no_character_art
-        )
-    except (ValueError, FileNotFoundError) as err:
+        if args.mode in ("record-review", "check-review"):
+            return _run_review_mode(args)
+        return _run_generate(args)
+    except (ValueError, FileNotFoundError, json.JSONDecodeError) as err:
         payload = {"ok": False, "error": str(err)}
         print(json.dumps(payload, indent=2) if args.json else f"ERROR: {err}", file=sys.stderr)
         return 2
-
-    if args.dry_run:
-        payload = {
-            "ok": True,
-            "kind": args.kind,
-            "prompt": prompt,
-            "imagegen": cmd[0],
-            "cmd": cmd,
-            "keep_tab": False,
-        }
-        print(json.dumps(payload, indent=2))
-        return 0
-
-    try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=IMAGEGEN_TIMEOUT_SECS)
-    except subprocess.TimeoutExpired:
-        sys.stderr.write(f"imagegen timed out after {IMAGEGEN_TIMEOUT_SECS}s\n")
-        return 124
-    tab_audit = check_cdp_no_leaked_chatgpt()
-    if proc.returncode != 0:
-        sys.stderr.write(proc.stderr)
-        return proc.returncode
-    if args.json:
-        print(json.dumps({"ok": True, "out": args.out, "tab_audit": tab_audit}))
-    else:
-        print(proc.stdout)
-    return 0
 
 
 if __name__ == "__main__":

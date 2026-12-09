@@ -44,7 +44,10 @@ Use this skill by default whenever building anime card games, Dark ACX Obsidian 
 
 ## Default OpenRO Templates & CLI Tooling
 
-- **Forge CLI:** `python3 scripts/anime_art_forge.py --kind <card|store-poster|card-border|icon-sheet|style-locked-icon-sheet|chained-12f-cinematic|chained-12f-stand> --ref-image <path> --camera-angle "<angle>" --subject "<prompt>" --out <out_path> [--dry-run --json]`
+- **Forge CLI:** `python3 scripts/anime_art_forge.py --project-root <game project> --kind <card|store-poster|card-border|icon-sheet|style-locked-icon-sheet|chained-12f-cinematic|chained-12f-stand> --ref-image <path> --camera-angle "<angle>" --subject "<prompt>" --out <out_path> [--dry-run --json]`
+  - `--project-root` is required for a real generation: the output may not leave that project, and a path inside another project (its own `.openro/project.json`) is refused. Each generation is logged to `.openro/art-manifest.json` with its sha256.
+  - `--mode record-review --reviewer <name> --verdict pass|fail|override --content-safety pass|fail|pending --out <art file>` records a full-size review locked to the file's sha256 in `.openro/art-reviews/`.
+  - `--mode check-review --out <art file>` refuses any file without a passing full-size review and content-safety pass for its exact sha256 (an override is never a pass).
 - **Forge & Icon Studio Python Helpers (`scripts/anime_art_forge.py` & `src/bin/ui_icon_studio.py`):**
   - `slice_style_locked_icon_grid()` — dynamic pure-black gutter split + outer/enclosed flood-fill preserving dark ink outlines (`border_max_alpha = 0`)
   - `derive_day_icon()` — matched `#F4F7FB` Day-mode twin with `#141824` charcoal contour & trimmed night bloom

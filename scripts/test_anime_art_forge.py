@@ -553,6 +553,138 @@ def test_gamepass_icons_share_unified_acx_style_lock_template(tmp_path: Path) ->
     assert "style-locked-icon-sheet" in skill_text
 
 
+def _project(root: Path, name: str = "game") -> Path:
+    project = root / name
+    project.mkdir(parents=True, exist_ok=True)
+    marker = project / forge.PROJECT_MARKER_REL
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(json.dumps({"name": name}), encoding="utf-8")
+    return project
+
+
+def test_project_root_contains_generation_outputs(tmp_path: Path) -> None:
+    project = _project(tmp_path, "uacg")
+    other = _project(tmp_path, "legends")
+
+    inside = forge.ensure_inside_project("art/cards/a.png", project)
+    assert inside == (project / "art" / "cards" / "a.png").resolve(), inside
+
+    for bad in (tmp_path / "outside.png", other / "art" / "uacg_expansion" / "a.png"):
+        try:
+            forge.ensure_inside_project(bad, project)
+        except ValueError as err:
+            assert "refusing" in str(err), str(err)
+        else:
+            raise AssertionError(f"{bad} should be refused for target project {project}")
+
+
+def test_art_manifest_records_sha256_and_merges(tmp_path: Path) -> None:
+    project = _project(tmp_path)
+    art = project / "art" / "a.png"
+    art.parent.mkdir(parents=True)
+    art.write_bytes(b"png-bytes")
+    manifest = forge.record_art_manifest(project, art, kind="card", prompt="copy ref")
+
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    entry = data["artifacts"]["art/a.png"]
+    assert entry["sha256"] == forge._sha256_file(art), entry
+    assert entry["kind"] == "card", entry
+    assert entry["prompt_sha256"], entry
+
+    art2 = project / "art" / "b.png"
+    art2.write_bytes(b"other-bytes")
+    forge.record_art_manifest(project, art2, kind="card")
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    assert set(data["artifacts"]) == {"art/a.png", "art/b.png"}, data
+
+
+def test_art_review_is_sha256_locked(tmp_path: Path) -> None:
+    project = _project(tmp_path)
+    art = project / "art" / "a.png"
+    art.parent.mkdir(parents=True)
+    art.write_bytes(b"v1")
+
+    try:
+        forge.check_art_review(art, project)
+    except ValueError as err:
+        assert "no recorded review" in str(err), str(err)
+    else:
+        raise AssertionError("an unreviewed file must be refused")
+
+    forge.record_art_review(
+        art, project, reviewer="grader", verdict="pass", full_size_review=True, content_safety="pass"
+    )
+    assert forge.check_art_review(art, project)["reviewer"] == "grader"
+
+    art.write_bytes(b"v2")  # the file changed after the review
+    try:
+        forge.check_art_review(art, project)
+    except ValueError as err:
+        assert "no recorded review" in str(err), str(err)
+    else:
+        raise AssertionError("a changed file must lose its review")
+
+    forge.record_art_review(
+        art, project, reviewer="owner", verdict="override", full_size_review=True, content_safety="pass"
+    )
+    try:
+        forge.check_art_review(art, project)
+    except ValueError as err:
+        assert "not a pass" in str(err), str(err)
+    else:
+        raise AssertionError("an owner override is recorded, never a pass")
+
+
+def test_art_review_requires_full_size_and_content_safety(tmp_path: Path) -> None:
+    project = _project(tmp_path)
+    art = project / "art" / "a.png"
+    art.parent.mkdir(parents=True)
+    art.write_bytes(b"v1")
+
+    forge.record_art_review(
+        art, project, reviewer="x", verdict="pass", full_size_review=False, content_safety="pass"
+    )
+    try:
+        forge.check_art_review(art, project)
+    except ValueError as err:
+        assert "full-size" in str(err), str(err)
+    else:
+        raise AssertionError("a thumbnail review must be refused")
+
+    forge.record_art_review(
+        art, project, reviewer="x", verdict="pass", full_size_review=True, content_safety="pending"
+    )
+    try:
+        forge.check_art_review(art, project)
+    except ValueError as err:
+        assert "content-safety" in str(err), str(err)
+    else:
+        raise AssertionError("a pending content-safety check must be refused")
+
+
+def test_cli_review_mode_roundtrip(tmp_path: Path) -> None:
+    project = _project(tmp_path)
+    art = project / "art" / "a.png"
+    art.parent.mkdir(parents=True)
+    art.write_bytes(b"v1")
+    base = [sys.executable, str(MODULE_PATH), "--project-root", str(project), "--out", str(art), "--json"]
+
+    proc = subprocess.run([*base, "--mode", "check-review"], capture_output=True, text=True)
+    assert proc.returncode == 2, proc.stdout
+
+    proc = subprocess.run(
+        [*base, "--mode", "record-review", "--reviewer", "grader", "--content-safety", "pass"],
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout)["ok"] is True
+
+    proc = subprocess.run([*base, "--mode", "check-review"], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout)["review"]["verdict"] == "pass"
+
+
 TESTS = [
     test_env_var_wins,
     test_path_wins_over_home_fallback,
@@ -574,6 +706,11 @@ TESTS = [
     test_extract_character_headshot_smart_upper_center_and_override,
     test_audit_icon_uniqueness_catches_duplicates_and_reused_hud_icons,
     test_gamepass_icons_share_unified_acx_style_lock_template,
+    test_project_root_contains_generation_outputs,
+    test_art_manifest_records_sha256_and_merges,
+    test_art_review_is_sha256_locked,
+    test_art_review_requires_full_size_and_content_safety,
+    test_cli_review_mode_roundtrip,
 ]
 
 
