@@ -20,7 +20,7 @@ New thumbnails come from the owner's saved art workflow, never free prompts. `ar
 2. `ads_report {campaign_id, through: "YYYY-MM-DD", ads: [{asset_id, impressions, clicks, plays, spend_usd, playtime_secs}]}`. With a fresh report the optimiser judges thumbnails by plays per view instead of clicks.
 3. `ads_review {campaign_id}`: scores each thumbnail (leader, keep watching, loser, too early), cost per play, click-to-play share, what to do next, and the latest logged decisions.
 4. Act on `next`:
-   - A weak click-to-play share means the first screen or load time leaks. Fix the game; do not add thumbnails or budget.
+   - A weak click-to-play share means the page, first screen or load time leaks. Check the game page has a gameplay video, then fix the game; do not add thumbnails or budget.
    - A weak click rate means new thumbnails. Follow `creative_brief`: attach the leader and the accepted set as style anchors plus outside references, change one thing per variant, no blood, gore or substances, no real franchise names on the image, run the content-safety check, `ads_upload_creative`, add it in Ads Manager, then `ads_propose {request: {action: "resume_ad", campaign_id, ad_id}}`. A new thumbnail serves only after the owner approves it.
    - Budget raises are never automatic: `ads_propose {increase_budget}` only after day 7 with a clear leader and good retention, and the owner decides.
 5. Tell the owner in two lines: what changed since yesterday and what is next. Read the log with `ads_status` (`recent_decisions`).
