@@ -2,7 +2,12 @@
 - Page / link:
 - Genre and pacing targets:
 - Art workflow that works (references, anchors, tools):
-- Discord (server ID, invite link and its expiry, channels, ping roles):
+- Discord:
+  - Server: <name> (guild id)
+  - Permanent invite: <url> (expires: never | <date and time>)
+  - Channels: #announcements, #update-log, #codes, #sneaks, #help, #bug-reports
+  - Ping roles: Update, Code, Event, Sneak, Poll
+  - Bot: <bot name and status | not connected>
 - Gameplay video (file, date recorded, upload status, review status):
 - Shipped (date, what):
 - Numbers (date, CTR, bounce, D1, CCU, spend):

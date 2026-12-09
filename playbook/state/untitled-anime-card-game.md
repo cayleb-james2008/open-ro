@@ -4,12 +4,17 @@
 - Art workflow that works (references, anchors, tools):
   - Card art is pixel art. The owner's instruction (2026-12-09): attach a fanart or stylized reference of the character and tell ChatGPT to pixelate it, using the sheet generation method the earlier session used.
   - That method is Open-Ro's pixel pipeline on the running app (http://127.0.0.1:18960): `POST /api/art/generate` with `kind: "pixel_sprite"`, `provider: "chatgpt"`, a `character_ref` (the fanart) and a `style_ref` (an approved pixel portrait, for example `art/m2_pilot/shadow_monarch/portrait_4x.png` in the Legends project). The app adds the style-anchor and character-versus-effects rules to the prompt and stages a pending-angle candidate.
-  - Review the candidate, then `POST /api/art/approve` and `POST /api/art/content-safety`.
+  - Review the candidate at full size, then record the verdict with its sha256 (`python3 scripts/anime_art_forge.py --mode record-review --project-root <this project> --out <png> --reviewer <name> --content-safety pass|pending`) and run `POST /api/art/approve` and `POST /api/art/content-safety`. The approve step refuses a file with no passing review for its exact sha256.
   - Turn it into a card exactly as the earlier session did: crop to 185:256, box-downsample to 185x256, quantize to 64 colours with no dithering, upscale 4x nearest to 740x1024. The headshot comes from `anime_art_forge.extract_character_headshot` (128x128).
-  - The app only knows the Legends project, so generation writes into a temporary `art/uacg_expansion/` folder there and the finished files are copied into this project; delete the temporary folder afterwards.
+  - Name this project as the target: `--project-root /home/cayleb/Work/projects/untitled-anime-card-game-v2`. The forge refuses an output outside that root or inside another game's checkout, so an expansion never writes temp files in the Legends project. If a tool only knows another project, fix the tool, not the repo.
   - References are kept in `.openro/visual_refs/` in this project.
   - Expansion #1 (Blade Corps, 10 characters) is being made this way; the slots are listed in `art/PLACEHOLDERS.md`.
-- Discord (server ID, invite link and its expiry, channels, ping roles): guild `1579225077352894464`; invite `https://discord.gg/NeD8YBkTXe` (never expires, names the owner). A nameless permanent link needs a vanity URL or a bot-created invite.
+- Discord:
+  - Server: Untitled Anime Card Game (guild `1579225077352894464`)
+  - Permanent invite: `https://discord.gg/NeD8YBkTXe` (never expires; names the owner)
+  - Channels: (record the real channel names)
+  - Ping roles: (record the opt-in roles)
+  - Bot: not connected. A nameless permanent link needs a bot-created invite or a vanity URL (NEEDS-OWNER: Discord OAuth CAPTCHA once).
 - Gameplay video (file, date recorded, upload status, review status): none uploaded. Studio captures exist in `verify/captures/`; a real recording is still needed, because stills are not footage.
 - Shipped (date, what): an experience exists; there is no evidence the v2 build was published.
 - Numbers (date, CTR, bounce, D1, CCU, spend): none yet.

@@ -2,7 +2,13 @@
 - Page / link: no Roblox experience yet (nothing in the signed-in Creator Dashboard). Local preview and build: `~/Work/projects/anime-card-legends/build/AnimeCardLegends.rbxlx`.
 - Genre and pacing targets: pixel card tower idle. Three waves per floor, a boss every 10th floor, a new realm every 50 floors. No waiting timers, AFK-able, claim-all.
 - Art workflow that works (references, anchors, tools): image-generated pixel art, style-locked to the 12 heroes. Approved icon (512x512) and five 1280x720 thumbnails are in `~/Work/handoff/acl/m6-launch/`; they are not uploaded.
-- Discord (server ID, invite link and its expiry, channels, ping roles): guild `1580263055445590108`; permanent invite `https://discord.gg/vGZCJKhAah` (never expires, names the owner); the older widget invite `https://discord.gg/7apEHJtb` expires 2026-12-10 18:04 UTC. Channels: general, announcements, rules, update-log, codes, sneaks, faq, card-pulls, squads-and-strategy, help, bug-reports, suggestions (duplicates of faq/help/bug-reports exist). Helper bot not connected (CAPTCHA).
+- Discord:
+  - Server: Anime Card Legends (guild `1580263055445590108`)
+  - Permanent invite: `https://discord.gg/vGZCJKhAah` (never expires; names the owner)
+  - Expiring widget invite: `https://discord.gg/7apEHJtb` expires 2026-12-10 18:04 UTC (never treat it as permanent)
+  - Channels: general, announcements, rules, update-log, codes, sneaks, faq, card-pulls, squads-and-strategy, help, bug-reports, suggestions (duplicates of faq/help/bug-reports exist)
+  - Ping roles: (record the opt-in roles)
+  - Bot: helper bot not connected (CAPTCHA; NEEDS-OWNER).
 - Gameplay video (file, date recorded, upload status, review status): none yet. No experience exists to upload to; the first recording comes from the first Studio playtest.
 - Shipped (date, what): nothing published.
 - Numbers (date, CTR, bounce, D1, CCU, spend): none yet.
