@@ -15,11 +15,27 @@ use std::time::Duration;
 
 const MAX_FIX_ROUNDS: usize = 3;
 
-const REVIEW_PROMPT: &str = "You are a strict content moderator for Roblox, which is for all ages. Look at this image. \
-Flag it if it shows ANY blood or blood-like red splatter, stains or streaks on skin, clothes, weapons or ground; wounds, \
-gore, severed parts or corpses; or alcohol, smoking, vaping, cigarettes, pills, syringes or drugs; or nudity, revealing or skimpy outfits, or sexualized poses. Do NOT flag grit, dirt, \
-grime, soot, scuffs, rust, scars on old armour, fire, red cloth, red glows, gems or magic effects. Answer with JSON only: \
+const REVIEW_PROMPT: &str = "You are a strict content moderator for Roblox, which is for all ages. Look at this image (including pixel art, low-resolution sprites, and multi-frame sprite sheets or atlases—inspect every frame and pixel cluster closely). \
+Flag it if it shows ANY blood, pixel-art red splashes, crimson droplets, drips, stains or streaks on skin, clothes, weapons or ground; wounds, \
+gore, severed parts, pixel chunks or corpses; or alcohol, bottles, cigars, pipes, smoking, vaping, cigarettes, pills, syringes or drugs; or nudity, revealing or skimpy outfits, or sexualized poses. Do NOT flag grit, dirt, \
+grime, soot, scuffs, rust, scars on old armour, fire, solid red cloth or capes, red hair/headbands, red glows, ruby gems or magic energy effects. Do NOT apply any copyright or franchise character restrictions. Answer with JSON only: \
 {\"clean\": true|false, \"low_angle\": true if the camera looks up at the character from below, else false, \"categories\": [subset of \"blood\",\"gore\",\"violence\",\"substance\",\"nudity\"], \"notes\": \"what you see, one sentence\"}.";
+
+pub(crate) fn review_prompt_for(bytes: &[u8]) -> String {
+    let mut prompt = REVIEW_PROMPT.to_string();
+    if let Some(scan) = crate::content_safety::scan_pixel_art(bytes) {
+        if scan.pixel_art_likely {
+            prompt.push_str(" Pixel-art check: inspect every sprite, frame, and tile at pixel level for red splatter, drips, gore, substances, or revealing outfits.");
+        }
+        if scan.splatter_clusters >= 2 || scan.edge_splatter_pixels >= 2 {
+            prompt.push_str(&format!(
+                " Deterministic pixel scan found {} isolated crimson cluster(s) and {} edge pixel(s) adjacent to skin or neutral surfaces; verify whether they are blood/splatter or harmless cloth/fire/gems.",
+                scan.splatter_clusters, scan.edge_splatter_pixels
+            ));
+        }
+    }
+    prompt
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Verdict {
@@ -113,12 +129,13 @@ pub(crate) fn scratch(data_dir: &Path) -> Result<std::path::PathBuf, String> {
 pub fn vision_review(data_dir: &Path, b: &Backend, bytes: &[u8]) -> Result<Verdict, String> {
     let mime = detect_image_mime(bytes).map(|(m, _)| m).unwrap_or("image/png");
     let data = encode_base64(bytes);
+    let review_prompt = review_prompt_for(bytes);
     match b {
         Backend::Gemini { key, base } => {
             let m = model("OPENRO_SAFETY_VISION_MODEL", "gemini-2.5-flash");
             let url = format!("{}/v1beta/models/{m}:generateContent?key={key}", base.trim_end_matches('/'));
             let body = json!({
-                "contents": [{ "parts": [{ "text": REVIEW_PROMPT }, { "inlineData": { "mimeType": mime, "data": data } }] }],
+                "contents": [{ "parts": [{ "text": review_prompt }, { "inlineData": { "mimeType": mime, "data": data } }] }],
                 "generationConfig": { "responseMimeType": "application/json" }
             });
             let r: Value = agent().post(&url).send_json(body).map_err(|e| api_err(e, key))?.into_json().map_err(|e| e.to_string())?;
@@ -129,7 +146,7 @@ pub fn vision_review(data_dir: &Path, b: &Backend, bytes: &[u8]) -> Result<Verdi
                 "model": model("OPENRO_SAFETY_VISION_MODEL", "gpt-4.1-mini"),
                 "response_format": { "type": "json_object" },
                 "messages": [{ "role": "user", "content": [
-                    { "type": "text", "text": REVIEW_PROMPT },
+                    { "type": "text", "text": review_prompt },
                     { "type": "image_url", "image_url": { "url": format!("data:{mime};base64,{data}") } } ] }]
             });
             let r: Value = agent()
@@ -147,9 +164,9 @@ pub fn vision_review(data_dir: &Path, b: &Backend, bytes: &[u8]) -> Result<Verdi
             let file = dir.join(format!("image.{ext}"));
             std::fs::write(&file, bytes).map_err(|e| e.to_string())?;
             let prompt = if client.is_antigravity() {
-                format!("Open and look at the image file image.{ext} in the folder you can read. {REVIEW_PROMPT}")
+                format!("Open and look at the image file image.{ext} in the folder you can read. {review_prompt}")
             } else {
-                format!("{REVIEW_PROMPT}\nThe image: {}", file.display())
+                format!("{review_prompt}\nThe image: {}", file.display())
             };
             let out = client.look_at_pictures(&dir, &prompt);
             let _ = std::fs::remove_dir_all(&dir);
@@ -591,5 +608,33 @@ mod tests {
         assert!(!v.clean && v.categories == vec!["substance".to_string()]);
         assert_eq!(seen.lock().unwrap().len(), 1);
         assert!(crate::content_safety::require_clean(&dir, "x.png", &img).unwrap_err().msg.contains("substance"));
+    }
+
+    #[test]
+    fn pixel_art_splatter_is_flagged_via_selected_opencode_go_client_with_zero_ip_filters() {
+        let (dir, _) = setup("pixel-go");
+        // 32x32 pixel-art sprite with 3 crimson splatter dots on steel surface
+        let mut px = vec![[170, 175, 185, 255]; 32 * 32];
+        for (x, y) in [(5, 5), (12, 14), (22, 20)] {
+            px[y * 32 + x] = [205, 18, 22, 255];
+        }
+        let sprite = crate::png_io::encode_rgba(32, 32, &px);
+        let prompt = review_prompt_for(&sprite);
+        assert!(prompt.contains("pixel-art red splashes") && prompt.contains("Pixel-art check:"));
+        assert!(prompt.contains("3 isolated crimson cluster(s)") && prompt.contains("3 edge pixel(s)"));
+        assert!(prompt.contains("Do NOT apply any copyright or franchise character restrictions"));
+
+        let reply = json!({
+            "choices": [{ "message": { "content": r#"{"clean": false, "low_angle": false, "categories": ["blood"], "notes": "pixel-art crimson splatter on blade"}"# } }]
+        }).to_string();
+        let (base, seen) = mock(vec![reply]);
+        let client = crate::model::ModelClient::new(base, "hy4-flash".into(), Some("test-go-key".into()));
+        let p = Providers { review: Some(Backend::Selected(Box::new(client))), edit: None };
+        let v = look_at(&dir, &p, &sprite).unwrap();
+        assert!(!v.clean);
+        assert_eq!(v.categories, vec!["blood".to_string()]);
+        let req = seen.lock().unwrap()[0].clone();
+        assert!(req.contains("Pixel-art check:"), "{req}");
+        assert!(req.contains("data:image/png;base64,"), "{req}");
     }
 }
