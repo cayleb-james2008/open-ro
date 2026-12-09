@@ -4,4 +4,5 @@
 3. **Art.** Scored with `skills/openro-quality/ui-critic-rubric/SKILL.md` on a real screenshot; style locked to the set's anchors.
 4. **Real Studio playtest** plus Playtest Agent report (hint only).
 5. **Retention gates** from `workflows/07-launch-loop.md`.
-6. **Self-check** of your summary to the owner: point first, short, a one-line "Assumed:" for anything guessed.
+6. **Gameplay video.** A current gameplay video exists for the release and passes `python3 scripts/gameplay_video.py check`. Uploading it is the owner's go; see `workflows/09-gameplay-video.md`.
+7. **Self-check** of your summary to the owner: point first, short, a one-line "Assumed:" for anything guessed.

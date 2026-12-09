@@ -20,6 +20,7 @@ How to finish, grow and run a Roblox game, for an agent (Antigravity swarm, Clau
 | Ads | `workflows/05-ads.md` |
 | Discord | `workflows/06-discord.md` |
 | Scout, measure, kill or grow | `workflows/07-launch-loop.md` |
+| Gameplay video for Home and the game page | `workflows/09-gameplay-video.md` |
 | Ask the game a question, run one test | `workflows/08-ask-your-game.md` |
 
 ## Notes

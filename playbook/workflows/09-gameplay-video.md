@@ -1,0 +1,20 @@
+# Gameplay video for Home and the game page
+Skills: `studio-pipeline`, `launch-loop`. Tool: `scripts/gameplay_video.py` (record, cut, check).
+
+Roblox plays an uploaded gameplay video in Recommended For You on Home and first on the game page (announced 2026-08-31; YouTube videos left game pages on 2026-09-30). In Roblox's own tests, games with a video saw up to +39% playtime from Home. That is directional, not a promise.
+
+1. Record the real game during a Studio playtest, never a mock-up: `python3 scripts/gameplay_video.py record --display :99 --seconds 30 --out raw.mp4` while the playtest runs on that display. Captured stills are not footage.
+2. Cut the first seconds to the core loop: `python3 scripts/gameplay_video.py cut --input raw.mp4 --segments 0-5,12-18 --out gameplay.mp4`. No audio, no overlays.
+3. Check it: `python3 scripts/gameplay_video.py check gameplay.mp4`. It fails on the limits and prints the content rules.
+4. Look at it. The first seconds must show what a player does; if they show a menu or a loading screen, cut differently.
+5. Upload with the owner's go: Creator Hub, Configure, Places, pick the place, Videos. Three uploads a month per experience, free. Review takes about a day and the status shows in Creator Hub.
+6. After it is live, read the result in Creator Hub analytics: turn on "Show annotations" and look for the Video annotation in Acquisition, Engagement and Retention.
+
+Rules the video must follow (Roblox video guidelines):
+- real, current in-game footage, with the core loop obvious in the first seconds
+- no cinematic trailer, dramatized gameplay or graphics enhanced beyond what a player sees
+- no real-life footage, voiceover, narration, voice chat or music with lyrics
+- text overlays only to describe gameplay, never an advertisement or a claim
+- nothing shown that is not in the game today
+- mp4 or mov, at most 30 MB, 6 to 60 seconds, at most 4096x2160, landscape preferred
+- Xbox, PlayStation and VR do not show video thumbnails

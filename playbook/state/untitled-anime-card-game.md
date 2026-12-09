@@ -3,6 +3,7 @@
 - Genre and pacing targets: anime card idle. Dedicated player (about 3h a day active plus 24/7 AFK) reaches about 99% in roughly a week, a typical new player in two weeks at most. First rebirth in 30-65 minutes of active play (the gate in `tests/test_economy_60m.luau`); rebirth 2 and later land at about 2-3 online hours.
 - Art workflow that works (references, anchors, tools): image-generated card art with real reference images, style-locked to earlier accepted cards. Expansion #1 (Blade Corps, 10 characters) has no art yet; the slots are listed in `art/PLACEHOLDERS.md`.
 - Discord (server ID, invite link and its expiry, channels, ping roles): guild `1579225077352894464`; invite `https://discord.gg/NeD8YBkTXe` (never expires, names the owner). A nameless permanent link needs a vanity URL or a bot-created invite.
+- Gameplay video (file, date recorded, upload status, review status): none uploaded. Studio captures exist in `verify/captures/`; a real recording is still needed, because stills are not footage.
 - Shipped (date, what): an experience exists; there is no evidence the v2 build was published.
 - Numbers (date, CTR, bounce, D1, CCU, spend): none yet.
 - Lessons (what failed, why, fix):
