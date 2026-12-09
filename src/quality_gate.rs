@@ -58,12 +58,50 @@ fn has_files(dir: &Path) -> bool {
     std::fs::read_dir(dir).is_ok_and(|mut d| d.next().is_some())
 }
 
+fn dir_contains_screengui_luau(dir: &Path) -> bool {
+    let mut stack = vec![dir.to_path_buf()];
+    let mut visited = 0usize;
+    while let Some(cur) = stack.pop() {
+        if visited >= 80 {
+            break;
+        }
+        let Ok(rd) = std::fs::read_dir(&cur) else {
+            continue;
+        };
+        for entry in rd.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if p.is_file() {
+                let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("");
+                if ext.eq_ignore_ascii_case("luau") || ext.eq_ignore_ascii_case("lua") {
+                    visited += 1;
+                    if let Ok(txt) = std::fs::read_to_string(&p) {
+                        if txt.contains("ScreenGui") || txt.contains("PlayerGui") {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
 /// Subjects a game run must have scored before it can finish.
 fn required(project_dir: &Path) -> Vec<&'static str> {
-    if !project_dir.join(".openro/game-spec.json").is_file() {
+    let has_spec = project_dir.join(".openro/game-spec.json").is_file();
+    let is_rojo = project_dir.join("default.project.json").is_file();
+    if !has_spec && !is_rojo {
         return vec![];
     }
-    let mut r = vec!["ui"];
+    let mut r = Vec::new();
+    let has_rojo_ui = has_files(&project_dir.join("src/ui"))
+        || has_files(&project_dir.join("src/StarterGui"))
+        || dir_contains_screengui_luau(&project_dir.join("src/client"));
+    if has_spec || has_rojo_ui {
+        r.push("ui");
+    }
     if has_files(&project_dir.join("art")) {
         r.push("art");
     }
@@ -702,5 +740,27 @@ mod tests {
         assert!(check_icon_uniqueness_report(&bad_arr).unwrap_err()[0].contains("potion_luck_1"));
         assert!(check_icon_uniqueness_report(&json!({"ok": false})).is_err());
         assert!(check_icon_uniqueness_report(&json!(42)).is_err());
+    }
+
+    #[test]
+    fn existing_rojo_repo_without_game_spec_still_enforces_ui_art_vfx_scorecards() {
+        let d = std::env::temp_dir().join(format!("qg-rojo-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("src/client")).unwrap();
+        std::fs::create_dir_all(d.join("art/vfx")).unwrap();
+        std::fs::write(d.join("default.project.json"), r#"{"name":"AnimeCardLegends"}"#).unwrap();
+        std::fs::write(
+            d.join("src/client/MainHud.client.luau"),
+            "local gui = Instance.new(\"ScreenGui\")\n",
+        )
+        .unwrap();
+        std::fs::write(d.join("art/card.png"), "x").unwrap();
+        std::fs::write(d.join("art/vfx/slash.png"), "x").unwrap();
+
+        let err = check_finish(&d, "r-rojo", false).unwrap_err();
+        assert!(err.contains("ui: never scored"), "{err}");
+        assert!(err.contains("art: never scored"), "{err}");
+        assert!(err.contains("vfx: never scored"), "{err}");
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

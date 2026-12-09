@@ -30,6 +30,10 @@ pub struct GoalChecks {
     pub sightline_ok: bool,
     pub overlaps_ok: bool,
     pub critic_ok: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ui_craft_ok: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ui_overlap_ok: Option<bool>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -57,14 +61,26 @@ fn now_ms() -> u64 {
         .as_millis() as u64
 }
 
-fn evaluate_checks(m: &GoalMetrics) -> (GoalChecks, bool) {
+fn is_pure_2d_project(project_dir: &Path) -> bool {
+    crate::projects::manifest(project_dir)
+        .ok()
+        .is_some_and(|m| m["pure_2d"].as_bool() == Some(true))
+}
+
+fn evaluate_checks(m: &GoalMetrics, pure_2d: bool) -> (GoalChecks, bool) {
+    let luau_ok = m.luau_errors == 0;
+    let sightline_ok = m.sightline_studs >= MIN_SIGHTLINE_STUDS;
+    let overlaps_ok = m.aabb_overlaps == 0;
+    let critic_ok = m.critic_score >= m.critic_target;
     let checks = GoalChecks {
-        luau_ok: m.luau_errors == 0,
-        sightline_ok: m.sightline_studs >= MIN_SIGHTLINE_STUDS,
-        overlaps_ok: m.aabb_overlaps == 0,
-        critic_ok: m.critic_score >= m.critic_target,
+        luau_ok,
+        sightline_ok,
+        overlaps_ok,
+        critic_ok,
+        ui_craft_ok: pure_2d.then_some(sightline_ok),
+        ui_overlap_ok: pure_2d.then_some(overlaps_ok),
     };
-    let passed = checks.luau_ok && checks.sightline_ok && checks.overlaps_ok && checks.critic_ok;
+    let passed = luau_ok && sightline_ok && overlaps_ok && critic_ok;
     (checks, passed)
 }
 
@@ -107,7 +123,89 @@ fn scan_luau_errors(project_dir: &Path) -> usize {
     total_errors
 }
 
+fn scan_pure_2d_ui_metrics(project_dir: &Path) -> (f64, usize) {
+    let mut ui_craft_ok = false;
+    let mut overlaps = 0usize;
+
+    let e2e_path = project_dir.join("build/reports/e2e-prove-latest.json");
+    if let Ok(raw) = std::fs::read_to_string(&e2e_path) {
+        if let Ok(doc) = serde_json::from_str::<Value>(&raw) {
+            if doc.pointer("/ui_craft/passed").and_then(Value::as_bool) == Some(true)
+                || doc.get("passed").and_then(Value::as_bool) == Some(true)
+            {
+                ui_craft_ok = true;
+            }
+            if let Some(codes) = doc.get("fail_codes").and_then(Value::as_array) {
+                let overlap_hits = codes
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .filter(|c| c.contains("OVERLAP") || c.contains("COLLISION"))
+                    .count();
+                overlaps = overlaps.max(overlap_hits);
+            }
+        }
+    }
+
+    for rel in ["ops/ui/studio-ui-craft-verify.json", "build/reports/ui-overlap.json"] {
+        let p = project_dir.join(rel);
+        if let Ok(raw) = std::fs::read_to_string(&p) {
+            if let Ok(doc) = serde_json::from_str::<Value>(&raw) {
+                match crate::quality_gate::check_text_overlap_report(&doc) {
+                    Ok(_) => ui_craft_ok = true,
+                    Err(errs) => overlaps = overlaps.max(errs.len().max(1)),
+                }
+            }
+        }
+    }
+
+    (if ui_craft_ok { MIN_SIGHTLINE_STUDS } else { 0.0 }, overlaps)
+}
+
+fn scan_critic_score(project_dir: &Path) -> f64 {
+    let mut best = 0.0_f64;
+
+    // 1. Latest quality scorecard under `.openro/quality/scorecards.jsonl`.
+    let scorecards = project_dir.join(".openro/quality/scorecards.jsonl");
+    if let Ok(raw) = std::fs::read_to_string(&scorecards) {
+        for line in raw.lines().rev() {
+            if let Ok(v) = serde_json::from_str::<Value>(line) {
+                if let Some(s) = v.get("score_10").and_then(Value::as_f64) {
+                    if s.is_finite() && s > 0.0 {
+                        best = best.max(s.clamp(0.0, 10.0));
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Latest E2E proof report under `build/reports/e2e-prove-latest.json`.
+    let e2e_path = project_dir.join("build/reports/e2e-prove-latest.json");
+    if let Ok(raw) = std::fs::read_to_string(&e2e_path) {
+        if let Ok(doc) = serde_json::from_str::<Value>(&raw) {
+            if let Some(s10) = doc
+                .pointer("/visual_critic/score_10")
+                .or_else(|| doc.pointer("/visual_critic/vlm/score_10"))
+                .and_then(Value::as_f64)
+            {
+                if s10.is_finite() && s10 > 0.0 {
+                    best = best.max(s10.clamp(0.0, 10.0));
+                }
+            } else if let Some(craft) = doc.get("craft_score").and_then(Value::as_f64) {
+                if craft.is_finite() && craft > 0.0 {
+                    best = best.max((craft / 10.0).clamp(0.0, 10.0));
+                }
+            }
+        }
+    }
+
+    best
+}
+
 fn scan_scene_metrics(project_dir: &Path) -> (f64, usize) {
+    if is_pure_2d_project(project_dir) {
+        return scan_pure_2d_ui_metrics(project_dir);
+    }
     let scene_path = project_dir.join("scene/scene_graph.json");
     let Ok(raw) = std::fs::read_to_string(&scene_path) else {
         return (0.0, 0);
@@ -248,7 +346,9 @@ pub fn create_goal(project_dir: &Path, body: &Value) -> Result<StudioGoalCard, S
         .unwrap_or(8.0)
         .clamp(1.0, 10.0);
 
+    let pure_2d = is_pure_2d_project(project_dir);
     let (sightline_scan, overlaps_scan) = scan_scene_metrics(project_dir);
+    let critic_scan = scan_critic_score(project_dir);
     let metrics = GoalMetrics {
         luau_errors: body
             .get("luau_errors")
@@ -267,10 +367,10 @@ pub fn create_goal(project_dir: &Path, body: &Value) -> Result<StudioGoalCard, S
         critic_score: body
             .get("critic_score")
             .and_then(Value::as_f64)
-            .unwrap_or(0.0),
+            .unwrap_or(critic_scan),
         critic_target,
     };
-    let (checks, finish_line_passed) = evaluate_checks(&metrics);
+    let (checks, finish_line_passed) = evaluate_checks(&metrics, pure_2d);
     let ts = now_ms();
     let mut goals = load_goals_vec(project_dir);
     let id = format!("goal-{}", goals.len() + 1);
@@ -318,7 +418,9 @@ pub fn tick_goal(project_dir: &Path, goal_id: &str, body: &Value) -> Result<Stud
         .filter(|v| v.is_finite() && *v >= 0.0)
         .unwrap_or(0.05);
 
+    let pure_2d = is_pure_2d_project(project_dir);
     let (sightline_scan, overlaps_scan) = scan_scene_metrics(project_dir);
+    let critic_scan = scan_critic_score(project_dir);
     let prev = goals[pos].metrics.clone();
     let next_metrics = GoalMetrics {
         luau_errors: body
@@ -338,10 +440,10 @@ pub fn tick_goal(project_dir: &Path, goal_id: &str, body: &Value) -> Result<Stud
         critic_score: body
             .get("critic_score")
             .and_then(Value::as_f64)
-            .unwrap_or(prev.critic_score),
+            .unwrap_or_else(|| critic_scan.max(prev.critic_score)),
         critic_target: prev.critic_target,
     };
-    let (checks, passed) = evaluate_checks(&next_metrics);
+    let (checks, passed) = evaluate_checks(&next_metrics, pure_2d);
 
     let g = &mut goals[pos];
     g.cycles = g.cycles.saturating_add(1);
@@ -395,6 +497,35 @@ pub fn stop_goal(
     Ok(out)
 }
 
+/// Automatically create (if none exists) and/or tick the active running Studio Goal Card
+/// after a verification run (`project_playtest`, `visual_critique`, `e2e_prove_game`).
+pub fn record_verification_tick(
+    project_dir: &Path,
+    default_title: &str,
+    critic_score_override: Option<f64>,
+) {
+    let goals = load_goals_vec(project_dir);
+    let running_id = goals
+        .iter()
+        .find(|g| g.status == "running")
+        .map(|g| g.id.clone());
+    let target_id = match running_id {
+        Some(id) => id,
+        None if goals.is_empty() && !default_title.trim().is_empty() => {
+            match create_goal(project_dir, &json!({ "title": default_title.trim() })) {
+                Ok(card) if card.status == "running" => card.id,
+                _ => return,
+            }
+        }
+        None => return,
+    };
+    let mut body = json!({ "cost_delta_usd": 0.02 });
+    if let Some(score) = critic_score_override.filter(|v| v.is_finite() && *v > 0.0) {
+        body["critic_score"] = json!(score.clamp(0.0, 10.0));
+    }
+    let _ = tick_goal(project_dir, &target_id, &body);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -442,6 +573,40 @@ mod tests {
                 & 0o777;
             assert_eq!(mode, 0o600);
         }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn goal_loop_auto_reads_pure_2d_ui_reports_and_critic_scores() {
+        let root = crate::config::scratch_root().join(format!("openro-goals-2d-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("build/reports")).unwrap();
+        std::fs::create_dir_all(root.join(".openro/quality")).unwrap();
+        std::fs::write(root.join("openro.project.json"), r#"{"name":"ACL","pure_2d":true}"#).unwrap();
+
+        let g = create_goal(&root, &json!({ "title": "Polish Anime Card Legends UI" })).unwrap();
+        assert_eq!(g.status, "running");
+        assert_eq!(g.checks.ui_craft_ok, Some(false));
+
+        // Write clean 2D E2E proof + scorecard -> tick_goal auto-reads metrics and transitions to achieved!
+        std::fs::write(
+            root.join("build/reports/e2e-prove-latest.json"),
+            r#"{"passed":true,"mode":"pure_2d","craft_score":86,"fail_codes":[],"ui_craft":{"passed":true}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            root.join(".openro/quality/scorecards.jsonl"),
+            "{\"run_id\":\"r1\",\"subject\":\"ui\",\"score_10\":9,\"defects\":[]}\n",
+        )
+        .unwrap();
+
+        let updated = tick_goal(&root, &g.id, &json!({})).unwrap();
+        assert_eq!(updated.status, "achieved");
+        assert!(updated.finish_line_passed);
+        assert_eq!(updated.checks.ui_craft_ok, Some(true));
+        assert_eq!(updated.checks.ui_overlap_ok, Some(true));
+        assert!(updated.metrics.critic_score >= 8.6);
+
         let _ = std::fs::remove_dir_all(&root);
     }
 }

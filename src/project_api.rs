@@ -125,27 +125,45 @@ fn parse_format_paths(b: &Value) -> Result<Option<Vec<String>>, Reply> {
 
 /// Run `f` against the connected Studio MCP bridge.
 pub fn with_studio<T>(shared: &Shared, f: impl FnOnce(&mut McpClient) -> Result<T, String>) -> Result<T, Reply> {
-    let mut guard = shared.agent.lock().unwrap();
-    let Some(agent) = guard.as_mut() else {
-        return Err(Reply::err("503 Service Unavailable", "Studio not connected"));
+    let dead_evicted = {
+        let mut guard = shared.agent.lock().unwrap();
+        let Some(agent) = guard.as_mut() else {
+            return Err(Reply::err("503 Service Unavailable", "Studio not connected"));
+        };
+        match agent.studio.as_mut() {
+            Some(PlaceBackend::Mcp(m)) => {
+                if !m.is_alive() {
+                    crate::server::evict_dead_studio_mcp(shared, agent);
+                    true
+                } else {
+                    return f(m).map_err(|e| {
+                        let msg = if e.to_ascii_lowercase().contains("place is not open") {
+                            format!(
+                                "{e} — Studio is on the Start Page; open a blank Baseplate or call POST /api/projects/{{id}}/open-in-studio first"
+                            )
+                        } else {
+                            e
+                        };
+                        Reply::err("502 Bad Gateway", msg)
+                    });
+                }
+            }
+            Some(_) => {
+                return Err(Reply::err(
+                    "503 Service Unavailable",
+                    "Sync and playtests need the Roblox Studio MCP bridge; the connected backend does not offer it",
+                ));
+            }
+            None => return Err(Reply::err("503 Service Unavailable", "Studio not connected")),
+        }
     };
-    match agent.studio.as_mut() {
-        Some(PlaceBackend::Mcp(m)) => f(m).map_err(|e| {
-            let msg = if e.to_ascii_lowercase().contains("place is not open") {
-                format!(
-                    "{e} — Studio is on the Start Page; open a blank Baseplate or call POST /api/projects/{{id}}/open-in-studio first"
-                )
-            } else {
-                e
-            };
-            Reply::err("502 Bad Gateway", msg)
-        }),
-        Some(_) => Err(Reply::err(
-            "503 Service Unavailable",
-            "Sync and playtests need the Roblox Studio MCP bridge; the connected backend does not offer it",
-        )),
-        None => Err(Reply::err("503 Service Unavailable", "Studio not connected")),
+    if dead_evicted {
+        crate::server::refresh_status_cache(shared);
     }
+    Err(Reply::err(
+        "503 Service Unavailable",
+        "Studio disconnected (MCP bridge process exited)",
+    ))
 }
 
 fn project_of(shared: &Shared, id: &str) -> Result<ProjectRef, Reply> {
@@ -167,6 +185,9 @@ pub(crate) fn ensure_studio_place_open_for_dir(
     if std::env::var("OPENRO_NO_AUTO_OPEN_STUDIO")
         .ok()
         .is_some_and(|v| v.trim() == "1" || v.trim().eq_ignore_ascii_case("true"))
+        || std::env::var("OPENRO_NO_STUDIO")
+            .ok()
+            .is_some_and(|v| !v.trim().is_empty() && v.trim() != "0")
     {
         return;
     }
@@ -222,7 +243,11 @@ pub(crate) fn ensure_studio_place_open_for_dir(
         }
     }
     let det = crate::studio_embed::detect_studio_environment();
-    if !det.studio_installed || (!det.already_logged_in && !det.studio_running) {
+    let can_auto_launch = det.studio_installed
+        && (det.already_logged_in
+            || det.studio_running
+            || (!cfg!(test) && det.mcp_command.is_some()));
+    if !can_auto_launch {
         return;
     }
     let rbxlx = projects::builds(project_dir)

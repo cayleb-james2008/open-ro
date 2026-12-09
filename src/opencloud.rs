@@ -5605,6 +5605,122 @@ pub fn route(ctx: &Ctx, method: &str, path: &str, query: &str, body: &Value) -> 
         ("POST", ["art", "pack-card"]) => art_root(ctx, body.get("project").and_then(Value::as_str))
             .and_then(|root| crate::image_ops::pack_card(&root, body))
             .map(ok_json),
+        ("POST", ["art", "workflow"]) => art_root(ctx, body.get("project").and_then(Value::as_str))
+            .and_then(|root| {
+                let mut val = crate::art_workflow::tool(&root, body)
+                    .map_err(|msg| Oc { status: 400, msg })?;
+                if let Some(obj) = val.as_object_mut() {
+                    obj.entry("ok".to_string()).or_insert_with(|| json!(true));
+                }
+                Ok(val)
+            })
+            .map(ok_json),
+        ("POST", ["art", "content-safety"]) => {
+            if let Some(text) = body.get("text").and_then(Value::as_str) {
+                let hits = crate::content_safety::scan_names(text);
+                Ok(ok_json(json!({
+                    "ok": hits.is_empty(),
+                    "real_names": hits.iter().map(|(n, t)| json!({ "name": n, "use_title": t })).collect::<Vec<_>>()
+                })))
+            } else {
+                art_root(ctx, body.get("project").and_then(Value::as_str))
+                    .and_then(|root| {
+                        let data = ctx.data_dir;
+                        if body.get("check").and_then(Value::as_bool) == Some(true) {
+                            let rel = body
+                                .get("dir")
+                                .or_else(|| body.get("path"))
+                                .and_then(Value::as_str)
+                                .ok_or_else(|| Oc { status: 400, msg: "path or dir is required".into() })?;
+                            let target = safe_rel(&root, rel)?;
+                            let mut files = Vec::new();
+                            let mut stack = vec![target];
+                            while let Some(p) = stack.pop() {
+                                if p.is_dir() {
+                                    if let Ok(rd) = std::fs::read_dir(&p) {
+                                        stack.extend(rd.flatten().map(|e| e.path()));
+                                    }
+                                } else if p.extension().is_some_and(|x| {
+                                    ["png", "jpg", "jpeg", "webp"]
+                                        .iter()
+                                        .any(|k| x.eq_ignore_ascii_case(k))
+                                }) {
+                                    files.push(p);
+                                }
+                            }
+                            files.sort();
+                            let providers = crate::content_safety_ai::Providers::resolve(data);
+                            let results: Vec<Value> = files
+                                .iter()
+                                .take(60)
+                                .map(|f| {
+                                    let name = f
+                                        .strip_prefix(&root)
+                                        .unwrap_or(f)
+                                        .to_string_lossy()
+                                        .replace('\\', "/");
+                                    match std::fs::read(f)
+                                        .map_err(|e| e.to_string())
+                                        .and_then(|b| {
+                                            let pix = crate::content_safety::scan_pixel_art(&b);
+                                            let ai = crate::content_safety_ai::look_at(data, &providers, &b)?;
+                                            Ok((ai, pix))
+                                        }) {
+                                        Ok((v, pix)) => json!({
+                                            "path": name,
+                                            "clean": v.clean,
+                                            "categories": v.categories,
+                                            "notes": v.notes,
+                                            "pixel_art_scan": pix.map(|p| json!({
+                                                "pixel_art_likely": p.pixel_art_likely,
+                                                "blood_red_share": p.blood_red_share,
+                                                "blood_red_pixels": p.blood_red_pixels,
+                                                "splatter_clusters": p.splatter_clusters,
+                                                "needs_explanation": p.needs_explanation,
+                                            })),
+                                        }),
+                                        Err(e) => json!({ "path": name, "error": e }),
+                                    }
+                                })
+                                .collect();
+                            let flagged = results.iter().filter(|r| r["clean"] == json!(false)).count();
+                            Ok(json!({
+                                "ok": true,
+                                "checked": results.len(),
+                                "flagged": flagged,
+                                "truncated": files.len() > 60,
+                                "results": results
+                            }))
+                        } else {
+                            let rel = body
+                                .get("path")
+                                .and_then(Value::as_str)
+                                .ok_or_else(|| Oc { status: 400, msg: "path is required: an image in the project".into() })?;
+                            let abs = safe_rel(&root, rel)?;
+                            let bytes = std::fs::read(&abs).map_err(|e| Oc { status: 404, msg: format!("{rel}: {e}") })?;
+                            if body.get("auto").and_then(Value::as_bool) == Some(true) {
+                                let out = crate::content_safety_ai::ensure_clean(data, rel, &abs, &bytes)?;
+                                Ok(json!({ "ok": true, "edited": out != bytes, "path": rel }))
+                            } else {
+                                let pix = crate::content_safety::scan_pixel_art(&bytes);
+                                Ok(json!({
+                                    "ok": true,
+                                    "path": rel,
+                                    "clean": pix.as_ref().is_none_or(|p| !p.needs_explanation),
+                                    "pixel_art_scan": pix.map(|p| json!({
+                                        "pixel_art_likely": p.pixel_art_likely,
+                                        "blood_red_share": p.blood_red_share,
+                                        "blood_red_pixels": p.blood_red_pixels,
+                                        "splatter_clusters": p.splatter_clusters,
+                                        "needs_explanation": p.needs_explanation,
+                                    })),
+                                }))
+                            }
+                        }
+                    })
+                    .map(ok_json)
+            }
+        }
         ("POST", ["art", "references", "search"]) => art_root(ctx, body.get("project").and_then(Value::as_str))
             .and_then(|root| {
                 let explicit = body.get("adapter_id").and_then(Value::as_str);

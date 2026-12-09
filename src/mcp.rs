@@ -47,37 +47,170 @@ pub fn allow_command_from_owner_page(command: &str) {
     }
 }
 
+/// Identity tokens collected from the active project so Studio place matching works across
+/// Rojo `default.project.json`, `openro.project.json` (`name`, `placeAliases`, `placeId`),
+/// project directory/id, and built `.rbxl`/`.rbxlx` stems in `build/`.
+#[derive(Debug, Default, Clone)]
+pub(crate) struct ProjectPlaceIdentity {
+    pub names: Vec<String>,
+    pub place_id: Option<u64>,
+}
+
+fn parse_u64_value(v: &Value) -> Option<u64> {
+    v.as_u64()
+        .or_else(|| v.as_str().and_then(|s| s.trim().parse::<u64>().ok()))
+        .filter(|&n| n > 0)
+}
+
+pub(crate) fn project_place_identity(project_dir: &std::path::Path, project_id: &str) -> ProjectPlaceIdentity {
+    let mut id = ProjectPlaceIdentity::default();
+    let mut push_name = |raw: &str| {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() && !id.names.iter().any(|n| n == trimmed) {
+            id.names.push(trimmed.to_string());
+        }
+    };
+
+    if let Ok(manifest) = crate::projects::manifest(project_dir) {
+        if let Some(name) = manifest.get("name").and_then(Value::as_str) {
+            push_name(name);
+        }
+        if let Some(aliases) = manifest.get("placeAliases").and_then(Value::as_array) {
+            for alias in aliases.iter().filter_map(Value::as_str) {
+                push_name(alias);
+            }
+        }
+        if let Some(pid) = manifest
+            .get("placeId")
+            .or_else(|| manifest.get("place_id"))
+            .and_then(parse_u64_value)
+        {
+            id.place_id = Some(pid);
+        }
+    }
+
+    if let Ok(bytes) = std::fs::read(project_dir.join("default.project.json")) {
+        if let Ok(rojo) = serde_json::from_slice::<Value>(&bytes) {
+            if let Some(name) = rojo.get("name").and_then(Value::as_str) {
+                push_name(name);
+            }
+        }
+    }
+
+    push_name(project_id);
+    if let Some(dir_name) = project_dir.file_name().and_then(|s| s.to_str()) {
+        push_name(dir_name);
+    }
+
+    if let Ok(entries) = std::fs::read_dir(project_dir.join("build")) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let ext = path
+                .extension()
+                .and_then(|s| s.to_str())
+                .map(|s| s.to_ascii_lowercase());
+            if matches!(ext.as_deref(), Some("rbxl") | Some("rbxlx")) {
+                if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                    push_name(stem);
+                }
+            }
+        }
+    }
+
+    id
+}
+
 /// Whether the place Studio has open is the one this app is working on, so a build never lands in
 /// someone's other game. With no project open, only a blank new place counts.
 pub fn place_matches_project(place: &str) -> Result<(), String> {
+    place_matches_project_with_id(place, None)
+}
+
+/// Like `place_matches_project`, also matching by numeric Roblox `placeId` when reported by Studio.
+pub fn place_matches_project_with_id(place: &str, reported_place_id: Option<u64>) -> Result<(), String> {
     let Some(data_dir) = OWNER_DATA_DIR.get() else { return Ok(()) };
-    let mut names = Vec::new();
     let store = crate::projects::ProjectStore::load(Some(data_dir));
-    if let Some(project) = store.active.as_deref().and_then(|id| store.find(id)) {
-        let manifest = crate::projects::manifest(&project.dir).ok();
-        names.extend(manifest.and_then(|m| m.get("name").and_then(Value::as_str).map(String::from)));
-        names.push(project.id);
-    }
-    if place_fits(place, &names) {
+    let identity = store
+        .active
+        .as_deref()
+        .and_then(|id| store.find(id))
+        .map(|project| project_place_identity(&project.dir, &project.id))
+        .unwrap_or_default();
+    if place_fits_identity(place, reported_place_id, &identity.names, identity.place_id) {
         return Ok(());
     }
-    Err(match names.first() {
+    Err(match identity.names.first() {
         Some(name) => format!("Studio has \"{place}\" open, not your project \"{name}\". Open that game in Studio, then try again."),
         None => format!("Studio has \"{place}\" open and no project is chosen here. Open its project, or a blank place, then try again."),
     })
 }
 
-fn place_fits(place: &str, project_names: &[String]) -> bool {
-    let plain = |s: &str| -> String {
-        let s = s.to_ascii_lowercase();
-        let s = s.strip_suffix(".rbxlx").or_else(|| s.strip_suffix(".rbxl")).unwrap_or(&s);
-        s.chars().filter(|c| c.is_alphanumeric()).collect()
-    };
-    let place = plain(place);
-    if project_names.is_empty() {
-        return ["place", "baseplate"].iter().any(|p| place.strip_prefix(p).is_some_and(|n| n.chars().all(|c| c.is_ascii_digit())));
+fn plain_place_token(s: &str) -> String {
+    let s = s.to_ascii_lowercase();
+    let s = s.strip_suffix(".rbxlx").or_else(|| s.strip_suffix(".rbxl")).unwrap_or(&s);
+    s.chars().filter(|c| c.is_alphanumeric()).collect()
+}
+
+fn strip_trailing_version(plain: &str) -> &str {
+    let trimmed = plain.trim_end_matches(|c: char| c.is_ascii_digit());
+    if trimmed.len() < plain.len() {
+        if let Some(base) = trimmed.strip_suffix('v') {
+            if base.len() >= 6 {
+                return base;
+            }
+        }
     }
-    project_names.iter().any(|name| plain(name) == place)
+    plain
+}
+
+fn is_blank_baseplate(plain: &str) -> bool {
+    plain
+        .strip_prefix("baseplate")
+        .is_some_and(|n| n.chars().all(|c| c.is_ascii_digit()))
+}
+
+pub(crate) fn place_fits_identity(
+    place: &str,
+    reported_place_id: Option<u64>,
+    project_names: &[String],
+    expected_place_id: Option<u64>,
+) -> bool {
+    if let (Some(rep), Some(exp)) = (reported_place_id.filter(|&n| n > 0), expected_place_id.filter(|&n| n > 0)) {
+        if rep == exp {
+            return true;
+        }
+    }
+    let place = plain_place_token(place);
+    if is_blank_baseplate(&place) {
+        return true;
+    }
+    if project_names.is_empty() {
+        return place
+            .strip_prefix("place")
+            .is_some_and(|n| n.chars().all(|c| c.is_ascii_digit()));
+    }
+    let place_base = strip_trailing_version(&place);
+    project_names.iter().any(|name| {
+        let cand = plain_place_token(name);
+        if cand.is_empty() {
+            return false;
+        }
+        if cand == place {
+            return true;
+        }
+        let cand_base = strip_trailing_version(&cand);
+        if cand_base == place_base {
+            return true;
+        }
+        // Safe full-stem containment (avoids single-word collisions like "anime").
+        (place.len() >= 8 && cand.contains(&place))
+            || (cand.len() >= 8 && place.contains(&cand))
+    })
+}
+
+#[cfg(test)]
+fn place_fits(place: &str, project_names: &[String]) -> bool {
+    place_fits_identity(place, None, project_names, None)
 }
 
 fn command_allowed(command: &str) -> bool {
@@ -559,6 +692,11 @@ impl McpClient {
         self.studio_id.as_deref()
     }
 
+    /// Diagnostic reason when a running Studio instance was skipped because it had a different place open.
+    pub fn other_place(&self) -> Option<&str> {
+        self.other_place.as_deref()
+    }
+
     /// Override or clear the tracked Roblox Studio `studio_id`.
     pub fn set_studio_id(&mut self, id: Option<String>) {
         self.studio_id = id.and_then(|s| {
@@ -954,10 +1092,26 @@ impl McpClient {
         self.other_place = None;
         self.studio_id = match val.get("studios").and_then(Value::as_array) {
             Some(studios) => {
-                let fitting = studios.iter().find(|s| match s.get("name").and_then(Value::as_str) {
-                    Some(place) => place_matches_project(place).map_err(|e| self.other_place = Some(e)).is_ok(),
-                    None => true,
+                let mut mismatch: Option<String> = None;
+                let fitting = studios.iter().find(|s| {
+                    let reported_place_id = s
+                        .get("place_id")
+                        .or_else(|| s.get("placeId"))
+                        .and_then(parse_u64_value);
+                    match s.get("name").and_then(Value::as_str) {
+                        Some(place) => match place_matches_project_with_id(place, reported_place_id) {
+                            Ok(()) => true,
+                            Err(e) => {
+                                mismatch = Some(e);
+                                false
+                            }
+                        },
+                        None => true,
+                    }
                 });
+                if fitting.is_none() {
+                    self.other_place = mismatch;
+                }
                 fitting.and_then(|s| extract_first_studio_id(&json!([s])))
             }
             None => extract_first_studio_id(&val),
@@ -2209,6 +2363,42 @@ mod tests {
         assert!(super::place_fits("Place1", &[]));
         assert!(super::place_fits("Baseplate", &[]));
         assert!(!super::place_fits("PlaceOfPower.rbxl", &[]));
+    }
+
+    #[test]
+    fn place_fits_supports_baseplate_rojo_aliases_and_place_id() {
+        let dir = std::env::temp_dir().join(format!("openro-place-id-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("build")).unwrap();
+        std::fs::write(
+            dir.join("openro.project.json"),
+            r#"{"name":"untitled-anime-card-game-v2","placeAliases":["Anime Card Legends","Untitled Anime Card Game"],"placeId":987654321}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("default.project.json"),
+            r#"{"name":"UntitledAnimeCardGame"}"#,
+        )
+        .unwrap();
+        std::fs::write(dir.join("build/acl-preview.rbxlx"), "<roblox/>").unwrap();
+
+        let ident = super::project_place_identity(&dir, "untitled-anime-card-game-v2");
+        assert_eq!(ident.place_id, Some(987654321));
+        // (a) Active project + blank Baseplate -> Ok
+        assert!(super::place_fits_identity("Baseplate", None, &ident.names, ident.place_id));
+        assert!(super::place_fits_identity("Baseplate.rbxlx", None, &ident.names, ident.place_id));
+        // (b) Alias / Rojo name / built .rbxlx stem / version-stripped stem -> Ok
+        assert!(super::place_fits_identity("Anime Card Legends", None, &ident.names, ident.place_id));
+        assert!(super::place_fits_identity("Untitled Anime Card Game", None, &ident.names, ident.place_id));
+        assert!(super::place_fits_identity("UntitledAnimeCardGame.rbxlx", None, &ident.names, ident.place_id));
+        assert!(super::place_fits_identity("acl-preview.rbxlx", None, &ident.names, ident.place_id));
+        // (c) Matching numeric placeId -> Ok even if title differs
+        assert!(super::place_fits_identity("Published Staging Place", Some(987654321), &ident.names, ident.place_id));
+        // (d) Unrelated game -> Err
+        assert!(!super::place_fits_identity("Adopt Me", Some(111111), &ident.names, ident.place_id));
+        assert!(!super::place_fits_identity("Adopt Me", None, &ident.names, ident.place_id));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

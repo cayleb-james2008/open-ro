@@ -989,6 +989,26 @@ const BUILTIN_QUALITY_SKILLS: &[(&str, &str, &str)] = &[
         "watch-and-map",
         include_str!("../skills/openro-quality/watch-and-map/SKILL.md"),
     ),
+    (
+        "openro-quality/ui-critic-rubric/SKILL.md",
+        "ui-critic-rubric",
+        include_str!("../skills/openro-quality/ui-critic-rubric/SKILL.md"),
+    ),
+    (
+        "openro-quality/ui-style-lock/SKILL.md",
+        "ui-style-lock",
+        include_str!("../skills/openro-quality/ui-style-lock/SKILL.md"),
+    ),
+    (
+        "openro-quality/icon-craft-bar/SKILL.md",
+        "icon-craft-bar",
+        include_str!("../skills/openro-quality/icon-craft-bar/SKILL.md"),
+    ),
+    (
+        "openro-quality/content-safety/SKILL.md",
+        "content-safety",
+        include_str!("../skills/openro-quality/content-safety/SKILL.md"),
+    ),
 ];
 
 pub fn resolve_skill_packs_dir() -> Option<std::path::PathBuf> {
@@ -1488,4 +1508,36 @@ pub fn read_oss_skill_pack_in(
         status: 404,
         msg: format!("skill file '{raw_path}' not found"),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_disk_openro_quality_skills_are_embedded_in_builtin_registry() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("skills/openro-quality");
+        let mut disk_skills: Vec<String> = std::fs::read_dir(&dir)
+            .expect("skills/openro-quality dir exists")
+            .flatten()
+            .filter_map(|e| {
+                let p = e.path();
+                if p.is_dir() && p.join("SKILL.md").is_file() {
+                    e.file_name().to_str().map(String::from)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        disk_skills.sort();
+        assert!(!disk_skills.is_empty());
+        for skill in &disk_skills {
+            assert!(
+                BUILTIN_QUALITY_SKILLS.iter().any(|(_, short, _)| short == skill),
+                "skills/openro-quality/{skill}/SKILL.md is missing from BUILTIN_QUALITY_SKILLS"
+            );
+            let res = read_builtin_quality_skill(skill, &serde_json::json!({}));
+            assert!(res.is_some(), "builtin lookup failed for '{skill}'");
+        }
+    }
 }
