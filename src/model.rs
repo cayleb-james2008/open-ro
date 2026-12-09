@@ -1410,13 +1410,36 @@ impl ModelClient {
     }
 
     /// Ask a picture-capable model about the PNG/JPEG/WebP files in `reports_dir`
-    /// that the prompt names. Read-only: the files are sent as data URLs, nothing
-    /// else on disk is reachable. Errors say plainly why nothing was checked.
+    /// (plus allowlisted visual reference folders under the same project root:
+    /// `.openro/visual_refs/`, `refs/`, `art/references/`) that the prompt names.
+    /// Read-only: the files are sent as data URLs, nothing else on disk is reachable.
+    /// Errors say plainly why nothing was checked.
     pub fn vision_critique(&self, reports_dir: &std::path::Path, prompt: &str) -> Result<String, String> {
         if !self.can_look_at_images() {
             return Err("No AI that can look at pictures is connected. Pick an AI that can look at pictures in Settings.".to_string());
         }
         let root = std::fs::canonicalize(reports_dir).map_err(|_| "There are no screenshots to look at yet.".to_string())?;
+        let mut allowed_roots = vec![root.clone()];
+        let inferred_project_root = if reports_dir.file_name().and_then(|n| n.to_str()) == Some("reports")
+            && reports_dir
+                .parent()
+                .and_then(|p| p.file_name())
+                .and_then(|n| n.to_str())
+                == Some("build")
+        {
+            reports_dir.parent().and_then(|p| p.parent())
+        } else {
+            None
+        };
+        if let Some(proj_root) = inferred_project_root {
+            for rel in [".openro/visual_refs", "refs", "art/references"] {
+                if let Ok(canon) = std::fs::canonicalize(proj_root.join(rel)) {
+                    if !allowed_roots.contains(&canon) {
+                        allowed_roots.push(canon);
+                    }
+                }
+            }
+        }
         let mut parts = vec![json!({ "type": "text", "text": prompt })];
         let mut seen = std::collections::HashSet::new();
         for token in prompt.split(|c: char| c.is_whitespace() || matches!(c, '`' | '"' | '\'' | ',' | '(' | ')')) {
@@ -1426,8 +1449,21 @@ impl ModelClient {
             else {
                 continue;
             };
-            let Ok(path) = std::fs::canonicalize(token) else { continue };
-            if !path.starts_with(&root) || !seen.insert(path.clone()) || parts.len() > VISION_MAX_IMAGES {
+            let cand = std::path::Path::new(token);
+            let Ok(path) = std::fs::canonicalize(cand).or_else(|_| {
+                if cand.is_relative() {
+                    if let Some(proj_root) = inferred_project_root {
+                        return std::fs::canonicalize(proj_root.join(cand));
+                    }
+                }
+                Err(std::io::Error::new(std::io::ErrorKind::NotFound, "not found"))
+            }) else {
+                continue;
+            };
+            if !allowed_roots.iter().any(|r| path.starts_with(r))
+                || !seen.insert(path.clone())
+                || parts.len() > VISION_MAX_IMAGES
+            {
                 continue;
             }
             if std::fs::metadata(&path).map(|m| m.len()).unwrap_or(u64::MAX) > VISION_MAX_IMAGE_BYTES {

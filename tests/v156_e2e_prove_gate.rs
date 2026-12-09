@@ -18,25 +18,31 @@ fn make_solid_png(w: u32, h: u32, px: [u8; 4]) -> Vec<u8> {
 }
 
 #[test]
-fn pure_2d_projects_are_directed_to_scripted_playtests_before_studio_or_capture() {
+fn pure_2d_projects_run_2d_e2e_proof_instead_of_422() {
     let dir = std::env::temp_dir().join(format!("openro-v156-pure-2d-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let project = ProjectRef {
         id: "pure-2d".to_string(),
         dir: dir.clone(),
     };
     let shared = Shared::new(None, "Pure 2D test".to_string());
-    // A missing screenshot stops the 3D path before any attempt to attach to Studio.
+    // Missing screenshot stops both 2D and 3D paths with 400 (pure_2d no longer returns 422).
     let body = json!({"screenshot_paths": ["missing.png"]});
     std::fs::write(dir.join(MANIFEST_FILE), r#"{"pure_2d":true}"#).unwrap();
     let (status_2d, message_2d) = run_e2e_prove(&shared, &project, &body).unwrap_err();
     std::fs::write(dir.join(MANIFEST_FILE), r#"{"pure_2d":false}"#).unwrap();
     let (status_3d, _) = run_e2e_prove(&shared, &project, &body).unwrap_err();
-    std::fs::remove_dir_all(&dir).unwrap();
 
-    assert_eq!(status_2d, 422, "{message_2d}");
-    assert!(message_2d.contains("project_playtest"), "{message_2d}");
+    assert_eq!(status_2d, 400, "pure_2d should validate inputs and run 2D proof instead of 422: {message_2d}");
     assert_eq!(status_3d, 400);
+
+    // Without live Studio attached, pure_2d fails closed with 503 (never 422).
+    std::fs::write(dir.join(MANIFEST_FILE), r#"{"pure_2d":true}"#).unwrap();
+    let (status_offline, msg_offline) = run_e2e_prove(&shared, &project, &json!({})).unwrap_err();
+    assert_eq!(status_offline, 503, "{msg_offline}");
+
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 fn clean_ui_parsed() -> Value {

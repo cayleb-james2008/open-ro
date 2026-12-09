@@ -1393,15 +1393,70 @@ fn save_e2e_reports(r: &ProjectRef, report: &mut Value) -> Result<(), (u16, Stri
     Ok(())
 }
 
+/// Lightweight Client Play Solo probe for `pure_2d: true` games (verifies active ScreenGuis,
+/// interactive controls, and 0 client console errors without requiring a 3D world or humanoid).
+pub fn luau_for_pure_2d_journey() -> &'static str {
+    r#"
+local Players = game:GetService("Players")
+local HttpService = game:GetService("HttpService")
+local LogService = game:GetService("LogService")
+local ok, res = pcall(function()
+    local lp = Players.LocalPlayer
+    local pg = lp and lp:FindFirstChildOfClass("PlayerGui")
+    local screens = {}
+    local buttons = 0
+    local visibleNodes = 0
+    if pg then
+        for _, child in ipairs(pg:GetChildren()) do
+            if child:IsA("ScreenGui") and child.Enabled then
+                table.insert(screens, child.Name)
+                for _, d in ipairs(child:GetDescendants()) do
+                    if d:IsA("GuiObject") and d.Visible then
+                        visibleNodes += 1
+                        if d:IsA("TextButton") or d:IsA("ImageButton") then
+                            buttons += 1
+                        end
+                    end
+                end
+            end
+        end
+    end
+    local errs = 0
+    local failedAssets = 0
+    local okLog, hist = pcall(function() return LogService:GetLogHistory() end)
+    if okLog and type(hist) == "table" then
+        for _, entry in ipairs(hist) do
+            if entry.messageType == Enum.MessageType.MessageError then
+                errs += 1
+            end
+            local msg = tostring(entry.message or "")
+            if string.find(msg, "Failed to load", 1, true) or string.find(msg, "Unable to fetch", 1, true) then
+                failedAssets += 1
+            end
+        end
+    end
+    return {
+        ok = (#screens > 0) and (visibleNodes > 0),
+        mode = "pure_2d",
+        screen_guis = screens,
+        visible_gui_nodes = visibleNodes,
+        interactive_buttons = buttons,
+        ui_stale_or_empty = (#screens == 0 or visibleNodes == 0),
+        console_error_count = errs,
+        failed_asset_load_count = failedAssets,
+    }
+end)
+if ok then
+    return "OPENRO_V011:" .. HttpService:JSONEncode(res)
+end
+return "OPENRO_V011:" .. HttpService:JSONEncode({ ok = false, mode = "pure_2d", error = tostring(res) })
+"#
+}
+
 /// Live fail-closed E2E Game Proof orchestrator (`POST /api/projects/{id}/e2e-prove`).
 pub fn run_e2e_prove(shared: &Shared, r: &ProjectRef, body: &Value) -> Result<Value, (u16, String)> {
     let manifest = crate::projects::manifest(&r.dir).map_err(|error| (400, error))?;
-    if manifest["pure_2d"].as_bool() == Some(true) {
-        return Err((
-            422,
-            "e2e_prove_game requires a 3D world and playable character. For a pure_2d project, use project_playtest in Studio Play Solo with explicit GUI actions, gameplay state checks, and screenshots.".to_string(),
-        ));
-    }
+    let pure_2d = manifest["pure_2d"].as_bool() == Some(true);
     let settle_ms = body
         .get("settle_ms")
         .and_then(Value::as_u64)
@@ -1410,6 +1465,7 @@ pub fn run_e2e_prove(shared: &Shared, r: &ProjectRef, body: &Value) -> Result<Va
     let keep_playing = body.get("keep_playing").and_then(Value::as_bool).unwrap_or(false);
 
     let mut pixel_audits: Vec<Value> = Vec::new();
+    let mut ui_quality_audits: Vec<Value> = Vec::new();
     let mut screenshot_sources: Vec<PathBuf> = Vec::new();
     if let Some(arr) = body.get("screenshot_paths").and_then(Value::as_array) {
         for item in arr {
@@ -1420,6 +1476,15 @@ pub fn run_e2e_prove(shared: &Shared, r: &ProjectRef, body: &Value) -> Result<Va
                     safe_rel(&r.dir, p).map_err(|oc| (400, oc.msg))?
                 };
                 pixel_audits.push(audit_screenshot_file(&path).map_err(|e| (400, e))?);
+                if pure_2d {
+                    if let Ok(bytes) = std::fs::read(&path) {
+                        if let Ok((w, h, rgba)) = crate::png_io::decode_rgba(&bytes) {
+                            let mut qa = crate::ui_quality::audit_rgba(w, h, &rgba);
+                            qa["path"] = json!(path.display().to_string());
+                            ui_quality_audits.push(qa);
+                        }
+                    }
+                }
                 screenshot_sources.push(path);
             }
         }
@@ -1444,6 +1509,101 @@ pub fn run_e2e_prove(shared: &Shared, r: &ProjectRef, body: &Value) -> Result<Va
         ));
     };
 
+    let (ui_raw, world_raw, journey_raw, live_capture_png) =
+        capture_live_e2e_probes(mcp, pure_2d, settle_ms, keep_playing, &mut pixel_audits, &mut ui_quality_audits)?;
+    drop(guard);
+
+    finalize_e2e_prove_report(
+        Some(shared),
+        None,
+        r,
+        body,
+        pure_2d,
+        ui_raw,
+        world_raw,
+        journey_raw,
+        pixel_audits,
+        ui_quality_audits,
+        screenshot_sources,
+        live_capture_png,
+    )
+}
+
+/// Run `e2e_prove_game` directly against an already-borrowed `McpClient` + `ModelClient`
+/// (used by `Agent` when `shared.agent` is already locked on this thread, avoiding deadlock).
+pub fn run_e2e_prove_on_mcp(
+    mcp: &mut crate::mcp::McpClient,
+    model: &crate::model::ModelClient,
+    r: &ProjectRef,
+    body: &Value,
+) -> Result<Value, (u16, String)> {
+    let manifest = crate::projects::manifest(&r.dir).map_err(|error| (400, error))?;
+    let pure_2d = manifest["pure_2d"].as_bool() == Some(true);
+    let settle_ms = body
+        .get("settle_ms")
+        .and_then(Value::as_u64)
+        .unwrap_or(600)
+        .min(15_000);
+    let keep_playing = body.get("keep_playing").and_then(Value::as_bool).unwrap_or(false);
+
+    let mut pixel_audits: Vec<Value> = Vec::new();
+    let mut ui_quality_audits: Vec<Value> = Vec::new();
+    let mut screenshot_sources: Vec<PathBuf> = Vec::new();
+    if let Some(arr) = body.get("screenshot_paths").and_then(Value::as_array) {
+        for item in arr {
+            if let Some(p) = item.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                let path = if Path::new(p).is_absolute() {
+                    Path::new(p).to_path_buf()
+                } else {
+                    safe_rel(&r.dir, p).map_err(|oc| (400, oc.msg))?
+                };
+                pixel_audits.push(audit_screenshot_file(&path).map_err(|e| (400, e))?);
+                if pure_2d {
+                    if let Ok(bytes) = std::fs::read(&path) {
+                        if let Ok((w, h, rgba)) = crate::png_io::decode_rgba(&bytes) {
+                            let mut qa = crate::ui_quality::audit_rgba(w, h, &rgba);
+                            qa["path"] = json!(path.display().to_string());
+                            ui_quality_audits.push(qa);
+                        }
+                    }
+                }
+                screenshot_sources.push(path);
+            }
+        }
+    }
+    if !mcp.has_live_studio() || !crate::studio_embed::probe_client_place_open(mcp) {
+        return Err((
+            503,
+            "e2e_prove requires live Roblox Studio MCP with an open place (cannot pass offline)".to_string(),
+        ));
+    }
+    let (ui_raw, world_raw, journey_raw, live_capture_png) =
+        capture_live_e2e_probes(mcp, pure_2d, settle_ms, keep_playing, &mut pixel_audits, &mut ui_quality_audits)?;
+    finalize_e2e_prove_report(
+        None,
+        Some(model),
+        r,
+        body,
+        pure_2d,
+        ui_raw,
+        world_raw,
+        journey_raw,
+        pixel_audits,
+        ui_quality_audits,
+        screenshot_sources,
+        live_capture_png,
+    )
+}
+
+#[allow(clippy::type_complexity)]
+fn capture_live_e2e_probes(
+    mcp: &mut crate::mcp::McpClient,
+    pure_2d: bool,
+    settle_ms: u64,
+    keep_playing: bool,
+    pixel_audits: &mut Vec<Value>,
+    ui_quality_audits: &mut Vec<Value>,
+) -> Result<(Result<Value, String>, Option<Result<Value, String>>, Result<Value, String>, Option<Vec<u8>>), (u16, String)> {
     let mut started_play = false;
     if !crate::playtest::studio_is_playing(mcp) {
         mcp.start_stop_play("start_play")
@@ -1457,8 +1617,16 @@ pub fn run_e2e_prove(shared: &Shared, r: &ProjectRef, body: &Value) -> Result<Va
     let prev_dm = mcp.datamodel_type().to_string();
     mcp.set_datamodel_type("Client");
     let ui_raw = mcp.execute_luau(crate::playtest::luau_for_verify_ui_craft());
-    let world_raw = mcp.execute_luau(luau_for_world_craft_audit());
-    let journey_raw = mcp.execute_luau(luau_for_functional_e2e_journey());
+    let world_raw = if pure_2d {
+        None
+    } else {
+        Some(mcp.execute_luau(luau_for_world_craft_audit()))
+    };
+    let journey_raw = if pure_2d {
+        mcp.execute_luau(luau_for_pure_2d_journey())
+    } else {
+        mcp.execute_luau(luau_for_functional_e2e_journey())
+    };
 
     let mut live_capture_png: Option<Vec<u8>> = None;
     if pixel_audits.is_empty() {
@@ -1466,6 +1634,11 @@ pub fn run_e2e_prove(shared: &Shared, r: &ProjectRef, body: &Value) -> Result<Va
             if !cap.bytes.is_empty() {
                 if let Ok(pa) = audit_screenshot_pixels(&cap.bytes, &[]) {
                     pixel_audits.push(pa);
+                }
+                if pure_2d {
+                    if let Ok((w, h, rgba)) = crate::png_io::decode_rgba(&cap.bytes) {
+                        ui_quality_audits.push(crate::ui_quality::audit_rgba(w, h, &rgba));
+                    }
                 }
                 live_capture_png = Some(cap.bytes);
             }
@@ -1476,7 +1649,24 @@ pub fn run_e2e_prove(shared: &Shared, r: &ProjectRef, body: &Value) -> Result<Va
     if started_play && !keep_playing {
         let _ = mcp.start_stop_play("stop");
     }
-    drop(guard);
+    Ok((ui_raw, world_raw, journey_raw, live_capture_png))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn finalize_e2e_prove_report(
+    shared: Option<&Shared>,
+    direct_model: Option<&crate::model::ModelClient>,
+    r: &ProjectRef,
+    body: &Value,
+    pure_2d: bool,
+    ui_raw: Result<Value, String>,
+    world_raw: Option<Result<Value, String>>,
+    journey_raw: Result<Value, String>,
+    pixel_audits: Vec<Value>,
+    ui_quality_audits: Vec<Value>,
+    screenshot_sources: Vec<PathBuf>,
+    live_capture_png: Option<Vec<u8>>,
+) -> Result<Value, (u16, String)> {
 
     let ui_parsed = ui_raw
         .ok()
@@ -1484,11 +1674,20 @@ pub fn run_e2e_prove(shared: &Shared, r: &ProjectRef, body: &Value) -> Result<Va
         .unwrap_or_else(|| json!({ "ok": false, "error": "no UI craft probe result from live Play Solo" }));
     let ui_craft = build_live_ui_craft_report(r, &ui_parsed);
 
-    let world_parsed = world_raw
-        .ok()
-        .and_then(|v| extract_tagged_json(&v, "OPENRO_V011:"))
-        .unwrap_or_else(|| json!({ "ok": false, "error": "no world craft probe result from live Play Solo" }));
-    let world_craft = evaluate_world_craft_audit(&world_parsed);
+    let world_craft = if pure_2d {
+        json!({
+            "passed": true,
+            "skipped": true,
+            "mode": "pure_2d",
+            "fail_codes": [],
+        })
+    } else {
+        let world_parsed = world_raw
+            .and_then(Result::ok)
+            .and_then(|v| extract_tagged_json(&v, "OPENRO_V011:"))
+            .unwrap_or_else(|| json!({ "ok": false, "error": "no world craft probe result from live Play Solo" }));
+        evaluate_world_craft_audit(&world_parsed)
+    };
 
     let journey = journey_raw
         .ok()
@@ -1497,8 +1696,49 @@ pub fn run_e2e_prove(shared: &Shared, r: &ProjectRef, body: &Value) -> Result<Va
 
     let preview_jpegs = emit_e2e_mobile_previews(r, &screenshot_sources, live_capture_png.as_deref());
     let mut report = evaluate_e2e_prove_bundle(r, &ui_craft, &world_craft, &pixel_audits, &journey);
+    if pure_2d {
+        let mut codes: Vec<String> = report["fail_codes"]
+            .as_array()
+            .map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect())
+            .unwrap_or_default();
+        // Enforce deterministic `ui_quality` and saved UI overlap report checks for pure_2d projects.
+        for qa in &ui_quality_audits {
+            if qa.get("passed").and_then(Value::as_bool) == Some(false)
+                && !codes.iter().any(|c| c == "UI.QUALITY_AUDIT_FAILED")
+            {
+                codes.push("UI.QUALITY_AUDIT_FAILED".to_string());
+            }
+        }
+        for rel in ["ops/ui/studio-ui-craft-verify.json", "build/reports/ui-overlap.json"] {
+            let p = r.dir.join(rel);
+            if p.is_file() {
+                if let Ok(raw) = std::fs::read_to_string(&p) {
+                    if let Ok(doc) = serde_json::from_str::<Value>(&raw) {
+                        if crate::quality_gate::check_text_overlap_report(&doc).is_err()
+                            && !codes.iter().any(|c| c == "UI.TEXT_OVERLAP")
+                        {
+                            codes.push("UI.TEXT_OVERLAP".to_string());
+                        }
+                    }
+                }
+            }
+        }
+        let bounces = map_fail_codes_to_bounces(&codes);
+        let overall = codes.is_empty();
+        if let Some(obj) = report.as_object_mut() {
+            obj.insert("mode".to_string(), json!("pure_2d"));
+            obj.insert("ui_quality_audits".to_string(), json!(ui_quality_audits));
+            obj.insert("passed".to_string(), json!(overall));
+            obj.insert("status".to_string(), json!(if overall { "PASS" } else { "FAIL" }));
+            obj.insert("fail_codes".to_string(), json!(codes));
+            obj.insert("critic_bounces".to_string(), json!(bounces));
+        }
+    } else if let Some(obj) = report.as_object_mut() {
+        obj.insert("mode".to_string(), json!("3d"));
+    }
 
     let (world_refs_abs, ui_refs_abs) = collect_split_visual_references(r, body);
+    let effective_world_refs: &[PathBuf] = if pure_2d { &[] } else { &world_refs_abs };
     let reference_abs = collect_visual_reference_paths(r, body);
     let visual_compare_required = body
         .get("visual_compare_required")
@@ -1507,9 +1747,9 @@ pub fn run_e2e_prove(shared: &Shared, r: &ProjectRef, body: &Value) -> Result<Va
     let allow_vision = body.get("vision").and_then(Value::as_bool).unwrap_or(visual_compare_required);
     let mut visual_compare_meta = json!({
         "visual_compare_required": visual_compare_required,
-        "world_reference_count": world_refs_abs.len(),
+        "world_reference_count": effective_world_refs.len(),
         "ui_reference_count": ui_refs_abs.len(),
-        "world_reference_paths": world_refs_abs.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
+        "world_reference_paths": effective_world_refs.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
         "ui_reference_paths": ui_refs_abs.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
         "reference_paths": reference_abs.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
         "vlm_ran": false,
@@ -1520,13 +1760,26 @@ pub fn run_e2e_prove(shared: &Shared, r: &ProjectRef, body: &Value) -> Result<Va
             .filter_map(|p| p.get("path").and_then(Value::as_str))
             .filter_map(|rel| safe_rel(&r.dir, rel).ok())
             .collect();
-        if let Some(vlm) = crate::teamwork::run_visual_critic_split(
-            shared,
-            r,
-            &preview_abs,
-            &world_refs_abs,
-            &ui_refs_abs,
-        ) {
+        let vlm_opt = if let Some(srv) = shared {
+            crate::teamwork::run_visual_critic_split(
+                srv,
+                r,
+                &preview_abs,
+                effective_world_refs,
+                &ui_refs_abs,
+            )
+        } else if let Some(model) = direct_model {
+            crate::teamwork::run_visual_critic_split_with_client(
+                model,
+                r,
+                &preview_abs,
+                effective_world_refs,
+                &ui_refs_abs,
+            )
+        } else {
+            None
+        };
+        if let Some(vlm) = vlm_opt {
             if let Some(m) = visual_compare_meta.as_object_mut() {
                 m.insert("vlm_ran".to_string(), json!(true));
                 m.insert("vlm_passed".to_string(), vlm["passed"].clone());
@@ -1537,8 +1790,13 @@ pub fn run_e2e_prove(shared: &Shared, r: &ProjectRef, body: &Value) -> Result<Va
                 .unwrap_or_default();
             let vlm_passed = vlm.get("passed").and_then(Value::as_bool).unwrap_or(true);
             let vlm_s10 = vlm.get("score_10").and_then(Value::as_u64).unwrap_or(10);
-            if (!vlm_passed || vlm_s10 < 8) && !fail_codes_vec.iter().any(|c| c == "WORLD.VISUAL_COMPARE_FAILED") {
-                fail_codes_vec.push("WORLD.VISUAL_COMPARE_FAILED".to_string());
+            let compare_fail_code = if pure_2d {
+                "UI.VISUAL_COMPARE_FAILED"
+            } else {
+                "WORLD.VISUAL_COMPARE_FAILED"
+            };
+            if (!vlm_passed || vlm_s10 < 8) && !fail_codes_vec.iter().any(|c| c == compare_fail_code) {
+                fail_codes_vec.push(compare_fail_code.to_string());
             }
             if let Some(arr) = vlm.get("fail_codes").and_then(Value::as_array) {
                 for code in arr.iter().filter_map(Value::as_str) {
@@ -1601,6 +1859,11 @@ pub fn run_e2e_prove(shared: &Shared, r: &ProjectRef, body: &Value) -> Result<Va
         obj.insert("preview_jpegs".to_string(), json!(preview_jpegs));
     }
     save_e2e_reports(r, &mut report)?;
+    let goal_critic = report
+        .pointer("/visual_critic/score_10")
+        .and_then(Value::as_f64)
+        .or_else(|| report.get("craft_score").and_then(Value::as_f64).map(|s| s / 10.0));
+    crate::goal_loops::record_verification_tick(&r.dir, &format!("Verify {}", r.id), goal_critic);
     Ok(report)
 }
 

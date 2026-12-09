@@ -2218,6 +2218,68 @@ pub fn ensure_agent_hooks(shared: &Arc<Shared>, agent: &mut Agent) {
             }
         }));
     }
+    if agent.hooks.project_playtest.is_none() {
+        let srv = Arc::clone(shared);
+        agent.hooks.project_playtest = Some(Arc::new(move |args| {
+            // If the caller already holds `shared.agent.lock()` (e.g. `/api/chat`), delegate to
+            // `Agent`'s own `self.studio` handle to avoid self-deadlock on `shared.agent`.
+            if srv.agent.try_lock().is_err() {
+                return Err("__USE_AGENT_STUDIO__".to_string());
+            }
+            let pid = resolve_agent_project_id(&srv, args, "project_playtest")?;
+            let r = srv
+                .projects
+                .lock()
+                .unwrap()
+                .find(&pid)
+                .ok_or_else(|| format!("no project '{pid}'"))?;
+            crate::project_api::ensure_studio_place_open_for_dir(&srv, &r.id, &r.dir, args);
+            match crate::playtest::run(&srv, &r, args) {
+                Ok(rep) => {
+                    let val: Value =
+                        serde_json::from_slice(&rep.body).unwrap_or_else(|_| json!({ "ok": true }));
+                    crate::goal_loops::record_verification_tick(
+                        &r.dir,
+                        &format!("Playtest {}", r.id),
+                        None,
+                    );
+                    Ok(val)
+                }
+                Err(rep) => {
+                    let msg = serde_json::from_slice::<Value>(&rep.body)
+                        .ok()
+                        .and_then(|v| v.get("error").and_then(Value::as_str).map(String::from))
+                        .unwrap_or_else(|| String::from_utf8_lossy(&rep.body).trim().to_string());
+                    Err(msg)
+                }
+            }
+        }));
+    }
+    if agent.hooks.visual_critique.is_none() {
+        let srv = Arc::clone(shared);
+        agent.hooks.visual_critique = Some(Arc::new(move |args| {
+            let pid = resolve_agent_project_id(&srv, args, "visual_critique")?;
+            let dir = resolve_project_dir(&srv, &pid)
+                .ok_or_else(|| format!("unknown project '{pid}'"))?;
+            crate::teamwork::run_visual_self_critique(&srv, &dir, args)
+        }));
+    }
+    if agent.hooks.e2e_prove_game.is_none() {
+        let srv = Arc::clone(shared);
+        agent.hooks.e2e_prove_game = Some(Arc::new(move |args| {
+            if srv.agent.try_lock().is_err() {
+                return Err("__USE_AGENT_STUDIO__".to_string());
+            }
+            let pid = resolve_agent_project_id(&srv, args, "e2e_prove_game")?;
+            let r = srv
+                .projects
+                .lock()
+                .unwrap()
+                .find(&pid)
+                .ok_or_else(|| format!("no project '{pid}'"))?;
+            crate::e2e_prove::run_e2e_prove(&srv, &r, args).map_err(|(_, e)| e)
+        }));
+    }
 }
 
 pub(crate) fn ensure_run_worker(shared: &Arc<Shared>) {
@@ -4288,6 +4350,8 @@ fn handle(
                 "200 OK",
                 &json!({
                     "studio_connected": info.studio_connected,
+                    "live_studio_connected": info.live_studio_connected,
+                    "studio_other_place": info.studio_other_place,
                     "model_configured": info.model_configured,
                     "workspace_mode": info.workspace_mode,
                     "model_id": info.model_id,
@@ -6073,6 +6137,8 @@ fn drain_unread_promptly(stream: &mut TcpStream, mut budget: usize) {
 #[derive(Clone)]
 struct StatusInfo {
     studio_connected: bool,
+    live_studio_connected: bool,
+    studio_other_place: Option<String>,
     model_configured: bool,
     workspace_mode: &'static str,
     model_id: String,
@@ -6084,6 +6150,8 @@ fn extract_status_from_agent(agent: Option<&mut Agent>) -> StatusInfo {
     match agent {
         Some(agent) => StatusInfo {
             studio_connected: agent.studio_connected(),
+            live_studio_connected: agent.live_studio_connected(),
+            studio_other_place: agent.studio_other_place(),
             model_configured: agent.model.is_configured(),
             workspace_mode: agent.backend_mode(),
             model_id: agent.model.model_id().to_string(),
@@ -6092,6 +6160,8 @@ fn extract_status_from_agent(agent: Option<&mut Agent>) -> StatusInfo {
         },
         None => StatusInfo {
             studio_connected: false,
+            live_studio_connected: false,
+            studio_other_place: None,
             model_configured: false,
             workspace_mode: "disconnected",
             model_id: DEFAULT_MODEL_ID.to_string(),
@@ -6099,6 +6169,36 @@ fn extract_status_from_agent(agent: Option<&mut Agent>) -> StatusInfo {
             is_loopback_model: false,
         },
     }
+}
+
+/// Evict a dead `PlaceBackend::Mcp` handle so `/api/status` and `with_studio` never stay stuck
+/// on a zombie `studio_mcp` backend and `OpenRoCompanion.lua` / `LocalPlace` can take over.
+pub(crate) fn evict_dead_studio_mcp(shared: &Shared, agent: &mut Agent) -> bool {
+    let is_dead_mcp = match &mut agent.studio {
+        Some(PlaceBackend::Mcp(c)) => !c.is_alive(),
+        _ => false,
+    };
+    if !is_dead_mcp {
+        return false;
+    }
+    let mode = shared.config.lock().unwrap().workspace_mode.clone();
+    let no_local = std::env::var("OPENRO_NO_LOCAL_PLACE")
+        .ok()
+        .is_some_and(|v| !v.trim().is_empty() && v.trim() != "0");
+    if mode.as_deref() == Some("studio_mcp") {
+        agent.studio = None;
+    } else if shared.studio_plugin.is_connected() {
+        agent.studio = Some(PlaceBackend::Plugin(Arc::clone(&shared.studio_plugin)));
+    } else if !no_local {
+        let lp = match &shared.data_dir {
+            Some(dir) => LocalPlace::open(dir.clone(), shared.game_name.clone()),
+            None => LocalPlace::in_memory(shared.game_name.clone()),
+        };
+        agent.studio = Some(PlaceBackend::Local(lp));
+    } else {
+        agent.studio = None;
+    }
+    true
 }
 
 /// Connect to a Studio opened after the app started. Does nothing while anything is building (it
@@ -6113,12 +6213,32 @@ pub fn auto_connect_studio(shared: &Arc<Shared>) {
             _ => true,
         })
     };
-    if !idle() || !shared.agent.try_lock().is_ok_and(|mut g| waiting(&mut g)) {
+    if !idle() {
+        return;
+    }
+    let (should_try, evicted) = match shared.agent.try_lock() {
+        Ok(mut g) => {
+            let evicted = g.as_mut().is_some_and(|a| evict_dead_studio_mcp(shared, a));
+            (waiting(&mut g), evicted)
+        }
+        Err(_) => return,
+    };
+    if evicted {
+        refresh_status_cache(shared);
+    }
+    if !should_try {
         return;
     }
     let (mode, saved) = {
         let cfg = shared.config.lock().unwrap();
-        (cfg.workspace_mode.clone(), cfg.mcp_command.clone())
+        (
+            cfg.workspace_mode.clone(),
+            cfg.mcp_command
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(String::from),
+        )
     };
     if mode.as_deref() == Some("local_place") {
         return;
@@ -6159,7 +6279,19 @@ fn status_info(shared: &Shared) -> StatusInfo {
 
 fn config_snapshot(shared: &Shared) -> Value {
     let cfg = shared.config.lock().unwrap().clone();
-    let (base_url, model_id, has_key, masked, configured, is_loopback, studio_connected, active_backend, rbxlx_path) =
+    let (
+        base_url,
+        model_id,
+        has_key,
+        masked,
+        configured,
+        is_loopback,
+        studio_connected,
+        live_studio_connected,
+        studio_other_place,
+        active_backend,
+        rbxlx_path,
+    ) =
         match shared.agent.try_lock() {
             Ok(mut guard) => match guard.as_mut() {
                 Some(agent) => (
@@ -6170,6 +6302,8 @@ fn config_snapshot(shared: &Shared) -> Value {
                     agent.model.is_configured(),
                     agent.model.is_loopback(),
                     agent.studio_connected(),
+                    agent.live_studio_connected(),
+                    agent.studio_other_place(),
                     agent.backend_mode(),
                     agent.rbxlx_path().map(|p| p.display().to_string()),
                 ),
@@ -6181,6 +6315,8 @@ fn config_snapshot(shared: &Shared) -> Value {
                     false,
                     false,
                     false,
+                    false,
+                    None,
                     "disconnected",
                     None,
                 ),
@@ -6197,12 +6333,16 @@ fn config_snapshot(shared: &Shared) -> Value {
                     st.model_configured,
                     st.is_loopback_model,
                     st.studio_connected,
+                    st.live_studio_connected,
+                    st.studio_other_place,
                     st.workspace_mode,
                     shared.data_dir.as_ref().map(|d| d.join("game.rbxlx").display().to_string()),
                 )
             }
         };
     let vinegar = McpClient::detect_vinegar_studio_mcp();
+    let host_det = crate::studio_embed::detect_studio_environment_fast();
+    let vinegar_mcp_path = vinegar.clone().or_else(|| host_det.mcp_command.clone());
     let gateways: Vec<Value> = probe_local_gateways()
         .into_iter()
         .map(|g| {
@@ -6260,11 +6400,15 @@ fn config_snapshot(shared: &Shared) -> Value {
         "model_configured": configured,
         "is_loopback_model": is_loopback,
         "studio_connected": studio_connected,
+        "live_studio_connected": live_studio_connected,
+        "studio_other_place": studio_other_place,
         "workspace_mode": cfg.workspace_mode.unwrap_or_else(|| "auto".to_string()),
         "active_backend": active_backend,
         "mcp_command": cfg.mcp_command.unwrap_or_default(),
         "vinegar_detected": vinegar.is_some(),
-        "vinegar_mcp_path": vinegar,
+        "vinegar_installed": host_det.studio_installed,
+        "vinegar_running": host_det.studio_running || vinegar.is_some(),
+        "vinegar_mcp_path": vinegar_mcp_path,
         "auto_install_plugin": crate::studio_plugin::auto_install_pref(shared.data_dir.as_deref()),
         "rbxlx_path": rbxlx_path,
         "detected_gateways": gateways,
@@ -14062,7 +14206,7 @@ fn try_route_swarm_default(
 ) -> bool {
     use crate::swarm_default::{
         apply_board_event, board_snapshot, bounce_to_author, dissolve_if_complete,
-        monitor_tick, plan_from_chat, plan_to_state, BoardEvent,
+        monitor_tick, plan_to_state, BoardEvent,
     };
     let Some(action) = path.strip_prefix("/api/swarm/default/") else {
         return false;
@@ -14123,7 +14267,18 @@ fn try_route_swarm_default(
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
             let provided_answers = body.get("answers").filter(|v| v.is_object());
-            let mut state = match plan_to_state(plan_from_chat(task)) {
+            let proj_hint = body
+                .get("project_id")
+                .or_else(|| body.get("projectId"))
+                .and_then(Value::as_str);
+            let target_dir = proj_hint
+                .and_then(|id| resolve_project_dir(shared, id))
+                .or_else(|| shared.active_project_dir());
+            let pure_2d = target_dir
+                .as_deref()
+                .and_then(|d| crate::projects::manifest(d).ok())
+                .is_some_and(|m| m["pure_2d"].as_bool() == Some(true));
+            let mut state = match plan_to_state(crate::swarm_default::plan_from_chat_for_mode(task, pure_2d)) {
                 Ok(s) => s,
                 Err(e) => {
                     respond_err(stream, "400 Bad Request", &e.to_string());
@@ -14713,6 +14868,80 @@ mod tests {
         )
         .unwrap();
         assert_eq!(arena_contract["features"].as_array().unwrap().len(), 4);
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn with_studio_and_auto_connect_evict_dead_mcp_and_return_503() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let base = crate::config::scratch_root().join(format!("openro-dead-mcp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+
+        // Tiny stdio MCP bridge that completes `initialize` + `tools/list`, then exits immediately.
+        let bridge = base.join("short-lived-mcp.py");
+        std::fs::write(
+            &bridge,
+            r#"#!/usr/bin/env python3
+import json, sys
+for line in sys.stdin:
+    msg = json.loads(line)
+    mid = msg.get("id")
+    m = msg.get("method", "")
+    if m == "initialize":
+        print(json.dumps({"jsonrpc":"2.0","id":mid,"result":{"protocolVersion":"2024-11-05","capabilities":{},"serverInfo":{"name":"short","version":"1"}}}), flush=True)
+    elif m == "tools/list":
+        print(json.dumps({"jsonrpc":"2.0","id":mid,"result":{"tools":[]}}), flush=True)
+        sys.exit(0)
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(&bridge, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let client = McpClient::spawn(&format!("python3 {}", bridge.display())).unwrap();
+        // Wait briefly for the child to exit after `tools/list`.
+        std::thread::sleep(std::time::Duration::from_millis(120));
+
+        let data_dir = base.join("data");
+        std::fs::create_dir_all(&data_dir).unwrap();
+        let mut agent = Agent::with_backend(
+            ModelClient::new("http://127.0.0.1:9/v1".into(), String::new(), Some("test-model".into())),
+            Some(PlaceBackend::Mcp(client)),
+        );
+        assert!(!agent.live_studio_connected(), "exited MCP child must not report live_studio_connected");
+        let shared = Arc::new(Shared::with_data_dir(Some(agent), "DeadMcpTest".into(), data_dir.clone()));
+
+        let mut invoked = false;
+        let res = crate::project_api::with_studio(&shared, |_| {
+            invoked = true;
+            Ok(())
+        });
+        assert!(!invoked, "with_studio must not call handler on exited MCP process");
+        let reply = res.expect_err("with_studio must return 503 on dead MCP child");
+        assert!(reply.status.starts_with("503"), "expected 503, got {}", reply.status);
+
+        // Dead MCP must have been evicted to LocalPlace (since workspace_mode is auto).
+        let snap = config_snapshot(&shared);
+        assert_eq!(snap["active_backend"], json!("local_place"));
+        assert_eq!(snap["live_studio_connected"], json!(false));
+        assert!(snap.get("vinegar_installed").is_some());
+        assert!(snap.get("vinegar_running").is_some());
+        assert!(snap.get("vinegar_mcp_path").is_some());
+
+        // Also test explicit `studio_mcp` mode eviction via `auto_connect_studio`.
+        let client2 = McpClient::spawn(&format!("python3 {}", bridge.display())).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(120));
+        {
+            shared.config.lock().unwrap().workspace_mode = Some("studio_mcp".into());
+            shared.agent.lock().unwrap().as_mut().unwrap().studio = Some(PlaceBackend::Mcp(client2));
+        }
+        auto_connect_studio(&shared);
+        let snap2 = config_snapshot(&shared);
+        assert_eq!(snap2["active_backend"], json!("disconnected"));
+        assert_eq!(snap2["live_studio_connected"], json!(false));
 
         let _ = std::fs::remove_dir_all(&base);
     }

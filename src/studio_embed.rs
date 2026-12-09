@@ -4357,22 +4357,58 @@ pub fn explicit_attach_command(config_cmd: Option<&str>, env_cmd: Option<&str>) 
         .map(String::from)
 }
 
+/// Resolve the live attach MCP command: explicit Settings / `OPENRO_MCP_COMMAND`,
+/// then active embed state, then passively detected running host Studio MCP wrapper
+/// (unless `workspace_mode == "local_place"` or `OPENRO_NO_STUDIO` is set).
+pub(crate) fn resolve_live_attach_command(
+    config_cmd: Option<&str>,
+    env_cmd: Option<&str>,
+    embed_cmd: Option<&str>,
+    workspace_mode: Option<&str>,
+    no_studio: bool,
+    host_detect: impl FnOnce() -> Option<String>,
+) -> Option<String> {
+    explicit_attach_command(config_cmd, env_cmd)
+        .or_else(|| {
+            embed_cmd
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+        })
+        .or_else(|| {
+            if no_studio || workspace_mode == Some("local_place") {
+                None
+            } else {
+                host_detect()
+            }
+        })
+}
+
 /// Bounded, best-effort re-attach immediately before a live capture/verify.
 /// Uses the same handshake bound as the embed attacher and fails closed
 /// (returns false), leaving the caller's `studio_disconnected` path intact.
 pub fn ensure_live_studio_attached(shared: &crate::server::Shared) -> bool {
-    let command = {
+    let no_studio = std::env::var("OPENRO_NO_STUDIO")
+        .ok()
+        .is_some_and(|v| !v.trim().is_empty() && v.trim() != "0");
+    let (cfg_cmd, workspace_mode) = {
         let cfg = shared.config.lock().unwrap();
-        let env = std::env::var("OPENRO_MCP_COMMAND").ok();
-        explicit_attach_command(cfg.mcp_command.as_deref(), env.as_deref())
-    }
-    .or_else(|| {
-        shared
-            .studio_embed
-            .lock()
-            .ok()
-            .and_then(|g| g.state().mcp_command.clone())
-    });
+        (cfg.mcp_command.clone(), cfg.workspace_mode.clone())
+    };
+    let env_cmd = std::env::var("OPENRO_MCP_COMMAND").ok();
+    let embed_cmd = shared
+        .studio_embed
+        .lock()
+        .ok()
+        .and_then(|g| g.state().mcp_command.clone());
+    let command = resolve_live_attach_command(
+        cfg_cmd.as_deref(),
+        env_cmd.as_deref(),
+        embed_cmd.as_deref(),
+        workspace_mode.as_deref(),
+        no_studio,
+        detect_host_mcp_command,
+    );
     let Some(command) = command else { return false };
     {
         let mut guard = shared.agent.lock().unwrap();
@@ -6923,5 +6959,35 @@ mod v145_tests {
             let outside = base.parent().unwrap().join(format!("v154-outside-{}.png", std::process::id()));
             let _ = std::fs::remove_file(&outside);
         }
+    }
+
+    #[test]
+    fn resolve_live_attach_command_falls_back_to_detected_host_mcp() {
+        let host = || Some("/home/user/.local/bin/roblox-studio-mcp".to_string());
+        // Empty config/env/embed -> uses passively detected host MCP wrapper.
+        assert_eq!(
+            resolve_live_attach_command(None, None, None, Some("auto"), false, host).as_deref(),
+            Some("/home/user/.local/bin/roblox-studio-mcp")
+        );
+        // Explicit config takes precedence.
+        assert_eq!(
+            resolve_live_attach_command(Some("/custom/mcp"), None, None, Some("auto"), false, host).as_deref(),
+            Some("/custom/mcp")
+        );
+        // Embed command takes precedence over passive detect.
+        assert_eq!(
+            resolve_live_attach_command(None, None, Some("/embed/mcp"), Some("auto"), false, host).as_deref(),
+            Some("/embed/mcp")
+        );
+        // `local_place` mode disables implicit host attach.
+        assert_eq!(
+            resolve_live_attach_command(None, None, None, Some("local_place"), false, host),
+            None
+        );
+        // `OPENRO_NO_STUDIO` disables implicit host attach.
+        assert_eq!(
+            resolve_live_attach_command(None, None, None, Some("auto"), true, host),
+            None
+        );
     }
 }

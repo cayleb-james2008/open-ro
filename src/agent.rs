@@ -360,15 +360,14 @@ pub fn project_system_prompt() -> String {
 Reply with ONLY one JSON object per turn.\n\n\
 BATCHED STEPS (saves turns/quota): \
 {{\"steps\":[{{\"tool\":\"...\",\"args\":{{...}}}},...],\"done\":true,\"summary\":\"...\"}}\n\
-Steps run in order and stop on first error; omit \"done\" to inspect. Single {{\"tool\":\"...\",\"args\":{{...}}}} or {{\"done\":true,\"summary\":\"...\"}} also work.\n\n\
+Steps run in order and stop on first error; omit \"done\" to inspect. For visual/UI/gameplay tasks, do NOT single-turn batch `done:true` before inspecting real Play Solo screenshots and passing `visual_critique`. Single {{\"tool\":\"...\",\"args\":{{...}}}} or {{\"done\":true,\"summary\":\"...\"}} also work.\n\n\
 PROJECT TOOLS:\n\
 - project_list {{}} / project_files {{dir}} / project_read_file {{path,start_line?,end_line?}} / project_write_file {{path,content}} / project_edit_file {{path,edits}} / project_delete_file {{path}} / project_grep {{query,dir?}} / project_update_manifest {{patch}} / project_packages_install {{profile?}}\n\
 - project_check {{}} / project_symbols {{path?}} / project_typecheck {{}} / project_run_lune {{script}} / sandbox_playtest {{timeout_secs,journey?}} / project_build {{engine}}\n\
 - project_scene_get {{}} / project_scene_mutate {{ops}} (upsert|delete|duplicate|reparent|set_lighting|set_terrain|undo|redo; Part|Model|MeshPart|PointLight|SpotLight|SurfaceLight|ParticleEmitter|Sound|SurfaceAppearance)\n\
-- gui_save {{slug,doc|preset}} / gui_compile {{slug}} / project_sync {{prune}} / project_sync_pull {{strategy}} / project_playtest {{sync_first,suite}}\n\n\
-Studio-Native & Open Cloud Default:\n\
-- Default to Open Cloud (`opencloud_luau_execute`, `assets_upload`, `project_publish`) + CLI checks (`project_check`, `project_build`, `sandbox_playtest`); launch Studio/Sober only for visual checks (`studio_verify_ui_craft`, `studio_verify_device`, `studio_verify_audio`).\n\
-- Sync via MCP/Rojo (`project_sync`, `execute_luau`, `multi_edit`, `project_scene_mutate`, `gui_compile`); use `studio_cua_screenshot`/`studio_cua_mouse`/`studio_cua_keyboard`/`studio_cua_window`, `studio_stage_content`, and `adapter_invoke` for local tools.\n\n\
+- gui_save {{slug,doc|preset}} / gui_compile {{slug}} / project_sync {{prune}} / project_sync_pull {{strategy}} / project_playtest {{sync_first,suite}} / visual_critique {{}} / e2e_prove_game {{}}\n\n\
+Studio-Native & Live Verification Default:\n\
+- Sync via MCP/Rojo (`project_sync`, `execute_luau`, `multi_edit`, `project_scene_mutate`, `gui_compile`) and verify gameplay and UI in live Roblox Studio Play Solo (`project_playtest`, `studio_verify_ui_craft`, `studio_verify_device`, `visual_critique`, `e2e_prove_game`, `studio_verify_audio`) across primary screens at desktop (1920x1080) and mobile (844x390) before claiming done; use Open Cloud (`opencloud_luau_execute`, `assets_upload`, `project_publish`) for cloud assets/publishing and `studio_cua_screenshot`/`studio_cua_mouse`/`studio_cua_keyboard`/`studio_cua_window`, `studio_stage_content`, and `adapter_invoke` for local tools.\n\n\
 RESEARCH, ART, 3D, AUDIO & LIVEOPS:\n\
 - research_roblox_game / teardown_game / teardown_get / teardown_play_live / teardown_youtube_frames / teardown_screenshot / teardown_spec / watch_and_map / market_taste_snapshot / market_taste_refresh / launch_loop / art_workflow / web_search / web_fetch / reference_search\n\
 - economy_sim / monetization_audit / publish_guard {{autofix?}} / project_dependencies / project_snapshot / project_inspect_image / skills_search / skills_read / contract_init / contract_get / contract_verify_update\n\
@@ -685,6 +684,8 @@ pub struct AgentHooks {
     pub studio_verify_device: Option<HookFn>,
     pub studio_verify_audio: Option<HookFn>,
     pub studio_verify_ui_craft: Option<HookFn>,
+    pub visual_critique: Option<HookFn>,
+    pub e2e_prove_game: Option<HookFn>,
     pub assets_moderation_poll: Option<HookFn>,
     pub market_taste_snapshot: Option<HookFn>,
     pub market_taste_refresh: Option<HookFn>,
@@ -1363,6 +1364,34 @@ impl Agent {
         match &mut self.studio {
             Some(s) => s.is_alive(),
             None => false,
+        }
+    }
+
+    /// True ONLY when a real external Roblox Studio session (live MCP bridge with a matching
+    /// Studio instance, or connected Companion plugin) is reachable — never true for the
+    /// offline `LocalPlace` fallback.
+    pub fn live_studio_connected(&mut self) -> bool {
+        match &mut self.studio {
+            Some(PlaceBackend::Mcp(m)) => {
+                if !m.is_alive() {
+                    return false;
+                }
+                if m.tools_known() && m.has_exact_tool("list_roblox_studios") {
+                    m.studio_id().is_some()
+                } else {
+                    true
+                }
+            }
+            Some(PlaceBackend::Plugin(p)) => p.is_connected(),
+            _ => false,
+        }
+    }
+
+    /// Diagnostic message if a running Roblox Studio was skipped because it had another place open.
+    pub fn studio_other_place(&self) -> Option<String> {
+        match &self.studio {
+            Some(PlaceBackend::Mcp(m)) => m.other_place().map(String::from),
+            _ => None,
         }
     }
 
@@ -3001,6 +3030,14 @@ impl Agent {
         // on an empty-handed "done").
         let mut unproven_changes = false;
         let mut changes_made = 0usize;
+        let mut ui_or_gameplay_edited = false;
+        let mut visual_verified_after_edit = false;
+        let mut visual_polish_rounds = 0usize;
+        let max_visual_polish_rounds: usize = std::env::var("OPENRO_VISUAL_POLISH_MAX_ROUNDS")
+            .ok()
+            .and_then(|s| s.trim().parse::<usize>().ok())
+            .unwrap_or(3)
+            .min(6);
         // Plain-words reasons for each step that failed in this ask, and
         // the last script this ask wrote (named when the ask gives up).
         let mut problems: Vec<String> = Vec::new();
@@ -3231,8 +3268,20 @@ impl Agent {
                                         unproven_changes = true;
                                         self.note_change(chat_id);
                                     }
+                                    if is_visual_ui_or_gameplay_edit(other, path_arg) {
+                                        ui_or_gameplay_edited = true;
+                                        visual_verified_after_edit = false;
+                                    }
                                 } else if is_mutating_agent_tool(other, &args) {
                                     changes_made += 1;
+                                    if matches!(other, "art_generate" | "ui_kit_generate" | "image_process") {
+                                        ui_or_gameplay_edited = true;
+                                        visual_verified_after_edit = false;
+                                    }
+                                } else if other == "visual_critique"
+                                    && note.contains("\"passed\":true")
+                                {
+                                    visual_verified_after_edit = true;
                                 }
                                 results.push(format!("step[{b_idx}] {note}"));
                             }
@@ -3304,6 +3353,96 @@ impl Agent {
                             "content": "You changed the game but no playtest has passed since the last change. Run a playtest before finishing — OpenRO only calls work done once it is proven."
                         }));
                         continue;
+                    }
+                }
+                // Bounded autonomous visual polish loop (up to `max_visual_polish_rounds`, default 3):
+                // When UI/client/gameplay files changed and `visual_critique` is wired, run cold visual
+                // critique before allowing `done: true`; bounce defects directly back into the agent loop.
+                if changes_made > 0
+                    && ui_or_gameplay_edited
+                    && !visual_verified_after_edit
+                    && !staged
+                    && !read_only
+                    && max_visual_polish_rounds > 0
+                    && visual_polish_rounds < max_visual_polish_rounds
+                {
+                    if let Some(vc_hook) = self.hooks.visual_critique.clone() {
+                        visual_polish_rounds += 1;
+                        match vc_hook(&json!({ "vision": true })) {
+                            Ok(vc) => {
+                                let vc_passed = vc.get("passed").and_then(Value::as_bool).unwrap_or(false);
+                                let score_10 = vc.get("score_10").and_then(Value::as_u64).unwrap_or(0);
+                                let blocking: Vec<String> = vc
+                                    .get("blocking_defects")
+                                    .and_then(Value::as_array)
+                                    .map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect())
+                                    .unwrap_or_default();
+                                let defects: Vec<String> = if blocking.is_empty() {
+                                    vc.get("defects")
+                                        .and_then(Value::as_array)
+                                        .map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect())
+                                        .unwrap_or_default()
+                                } else {
+                                    blocking.clone()
+                                };
+                                let shots: Vec<String> = vc
+                                    .get("inspected_images")
+                                    .and_then(Value::as_array)
+                                    .map(|a| {
+                                        a.iter()
+                                            .filter_map(|x| x.as_str().or_else(|| x.get("path").and_then(Value::as_str)))
+                                            .map(String::from)
+                                            .collect()
+                                    })
+                                    .unwrap_or_default();
+                                if let Some(root) = self.effective_project_root() {
+                                    crate::goal_loops::record_verification_tick(
+                                        &root,
+                                        "Autonomous visual polish",
+                                        Some(score_10 as f64),
+                                    );
+                                }
+                                if vc_passed && score_10 >= 8 && blocking.is_empty() {
+                                    visual_verified_after_edit = true;
+                                    transcript.push(format!(
+                                        "visual polish round {visual_polish_rounds} PASSED (score_10={score_10})"
+                                    ));
+                                    thread.push(format!(
+                                        "Visual critique passed ({score_10}/10)."
+                                    ));
+                                } else {
+                                    transcript.push(format!(
+                                        "visual polish round {visual_polish_rounds}/{max_visual_polish_rounds} bounced done: score_10={score_10}, defects={:?}",
+                                        defects
+                                    ));
+                                    thread.push(format!(
+                                        "Visual polish round {visual_polish_rounds}/{max_visual_polish_rounds} found defects ({score_10}/10) — refining."
+                                    ));
+                                    let defect_lines = if defects.is_empty() {
+                                        "- Visual critique score below 8/10 or visual defects detected.".to_string()
+                                    } else {
+                                        defects.iter().map(|d| format!("- {d}")).collect::<Vec<_>>().join("\n")
+                                    };
+                                    let shot_line = if shots.is_empty() {
+                                        String::new()
+                                    } else {
+                                        format!("\nInspected screenshots: {}", shots.join(", "))
+                                    };
+                                    messages.push(json!({
+                                        "role": "user",
+                                        "content": format!(
+                                            "Autonomous visual polish gate (round {visual_polish_rounds}/{max_visual_polish_rounds}) rejected done (score_10={score_10}/10, needs >= 8/10 with zero blocking defects). Fix EVERY defect below, re-sync/re-capture in Play Solo, and try again:\n{defect_lines}{shot_line}"
+                                        )
+                                    }));
+                                    continue;
+                                }
+                            }
+                            Err(e) => {
+                                transcript.push(format!(
+                                    "visual polish round {visual_polish_rounds} error: {e}"
+                                ));
+                            }
+                        }
                     }
                 }
                 let s = step
@@ -3699,8 +3838,18 @@ impl Agent {
                                 unproven_changes = true;
                                 self.note_change(chat_id);
                             }
+                            if is_visual_ui_or_gameplay_edit(tool, path_arg) {
+                                ui_or_gameplay_edited = true;
+                                visual_verified_after_edit = false;
+                            }
                         } else if is_mutating_agent_tool(tool, &args) {
                             changes_made += 1;
+                            if matches!(tool, "art_generate" | "ui_kit_generate" | "image_process") {
+                                ui_or_gameplay_edited = true;
+                                visual_verified_after_edit = false;
+                            }
+                        } else if tool == "visual_critique" && note.contains("\"passed\":true") {
+                            visual_verified_after_edit = true;
                         }
                         messages.push(json!({ "role": "user", "content": note }));
                     }
@@ -5346,6 +5495,67 @@ impl Agent {
                 let text = res.to_string();
                 transcript.push(format!("tool studio_verify_ui_craft -> {text}"));
                 Ok(format!("tool_result: studio_verify_ui_craft: {text}"))
+            }
+            "visual_critique" => {
+                let res = if let Some(hook) = &self.hooks.visual_critique {
+                    hook(args)?
+                } else {
+                    return Err("visual_critique hook is not available in this session".to_string());
+                };
+                let text = res.to_string();
+                transcript.push(format!("tool visual_critique -> {text}"));
+                Ok(format!("tool_result: visual_critique: {text}"))
+            }
+            "e2e_prove_game" => {
+                let res = match &self.hooks.e2e_prove_game {
+                    Some(hook) => match hook(args) {
+                        Ok(val) => val,
+                        Err(e) if e == "__USE_AGENT_STUDIO__" => {
+                            let root = self.require_project_root()?;
+                            let id = root
+                                .file_name()
+                                .and_then(|n| n.to_str())
+                                .map(crate::projects::slug)
+                                .filter(|s| !s.is_empty())
+                                .unwrap_or_else(|| "project".to_string());
+                            let r = crate::projects::ProjectRef { id, dir: root };
+                            let model = self.model.clone();
+                            match self.studio.as_mut() {
+                                Some(PlaceBackend::Mcp(mcp)) => {
+                                    crate::e2e_prove::run_e2e_prove_on_mcp(mcp, &model, &r, args)
+                                        .map_err(|(_, msg)| msg)?
+                                }
+                                _ => {
+                                    return Err("e2e_prove_game requires live Roblox Studio MCP with an open place".to_string());
+                                }
+                            }
+                        }
+                        Err(e) => return Err(e),
+                    },
+                    None => {
+                        let root = self.require_project_root()?;
+                        let id = root
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .map(crate::projects::slug)
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or_else(|| "project".to_string());
+                        let r = crate::projects::ProjectRef { id, dir: root };
+                        let model = self.model.clone();
+                        match self.studio.as_mut() {
+                            Some(PlaceBackend::Mcp(mcp)) => {
+                                crate::e2e_prove::run_e2e_prove_on_mcp(mcp, &model, &r, args)
+                                    .map_err(|(_, msg)| msg)?
+                            }
+                            _ => {
+                                return Err("e2e_prove_game requires live Roblox Studio MCP with an open place".to_string());
+                            }
+                        }
+                    }
+                };
+                let text = res.to_string();
+                transcript.push(format!("tool e2e_prove_game -> {text}"));
+                Ok(format!("tool_result: e2e_prove_game: {text}"))
             }
             "assets_moderation_poll" => {
                 let res = if let Some(hook) = &self.hooks.assets_moderation_poll {
@@ -7508,75 +7718,153 @@ impl Agent {
         transcript: &mut Vec<String>,
         thread: &mut Vec<String>,
     ) -> Result<(bool, String), String> {
+        let mut hook_res: Option<Value> = None;
         if let Some(hook) = &self.hooks.project_playtest {
-            let res = hook(args)?;
-            let passed = res.get("passed").and_then(|v| v.as_bool()).unwrap_or(false);
-            let errors = res
-                .pointer("/console/errors")
-                .and_then(|v| v.as_array())
-                .map(|a| {
-                    a.iter()
-                        .filter_map(|x| x.as_str())
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                })
-                .unwrap_or_default();
-            let failed_checks = res
-                .get("checks")
-                .and_then(|v| v.as_array())
-                .map(|arr| {
-                    arr.iter()
-                        .filter(|c| c.get("passed").and_then(|p| p.as_bool()) == Some(false))
-                        .map(|c| {
-                            format!(
-                                "check '{}' failed: {}",
-                                c.get("name").and_then(|n| n.as_str()).unwrap_or("?"),
-                                c.get("error")
-                                    .and_then(|e| e.as_str())
-                                    .unwrap_or("assertion mismatch")
-                            )
-                        })
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                })
-                .unwrap_or_default();
-            transcript.push(format!("tool project_playtest -> passed={passed}"));
-            if passed {
-                thread.push("Project playtest passed.".to_string());
-                Ok((true, format!("tool_result: project_playtest PASSED: {res}")))
-            } else {
-                thread.push("Project playtest found issues — repairing.".to_string());
-                let detail = [errors, failed_checks]
-                    .into_iter()
-                    .filter(|s| !s.is_empty())
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                let summary = if detail.is_empty() { res.to_string() } else { detail };
-                Ok((false, summary))
-            }
-        } else {
-            let root = self.require_project_root()?;
-            let check = project_check_local(&root)?;
-            if check.get("passed").and_then(|v| v.as_bool()) == Some(false) {
-                let err_text = check.to_string();
-                transcript.push(format!("tool project_playtest (check failed) -> {err_text}"));
-                return Ok((false, err_text));
-            }
-            if args.get("sync_first").and_then(|v| v.as_bool()).unwrap_or(true) {
-                let _ = self.project_sync_local(&root, &json!({}));
-            }
-            if self.studio.is_some() {
-                match self.run_playtest(transcript, thread)? {
-                    PlaytestOutcome::Passed(note) => Ok((true, note)),
-                    PlaytestOutcome::Failed(_note, console) => Ok((false, console)),
-                    PlaytestOutcome::Unreadable(_note, raw) => Ok((false, raw)),
+            match hook(args) {
+                Ok(val) => hook_res = Some(val),
+                Err(e) if e == "__USE_AGENT_STUDIO__" => {
+                    // Caller holds `shared.agent.lock()`; execute directly against `self.studio`.
                 }
-            } else {
-                transcript.push("tool project_playtest (static check passed, no Studio attached)".to_string());
-                thread.push("Project static checks passed.".to_string());
-                Ok((true, format!("tool_result: project_playtest (static): {check}")))
+                Err(e) => return Err(e),
             }
         }
+        if let Some(res) = hook_res {
+            return format_project_playtest_result(&res, transcript, thread);
+        }
+
+        let root = self.require_project_root()?;
+        let check = project_check_local(&root)?;
+        if check.get("passed").and_then(|v| v.as_bool()) == Some(false) {
+            let err_text = check.to_string();
+            transcript.push(format!("tool project_playtest (check failed) -> {err_text}"));
+            return Ok((false, err_text));
+        }
+        if args.get("sync_first").and_then(|v| v.as_bool()).unwrap_or(true)
+            && matches!(self.studio, Some(PlaceBackend::Mcp(_)))
+        {
+            if let Err(sync_err) = self.project_sync_local(&root, &json!({})) {
+                transcript.push(format!("tool project_playtest (sync_first failed) -> {sync_err}"));
+                return Ok((false, format!("project_sync before playtest failed: {sync_err}")));
+            }
+        }
+        match self.studio.as_mut() {
+            Some(PlaceBackend::Mcp(mcp)) => {
+                let id = root
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .map(crate::projects::slug)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| "project".to_string());
+                let r = crate::projects::ProjectRef { id, dir: root.clone() };
+                match crate::playtest::run_on_mcp(mcp, &r, args) {
+                    Ok(rep) => {
+                        let val: Value = serde_json::from_slice(&rep.body)
+                            .unwrap_or_else(|_| json!({ "passed": false, "error": "invalid playtest JSON" }));
+                        crate::goal_loops::record_verification_tick(&root, &format!("Playtest {}", r.id), None);
+                        format_project_playtest_result(&val, transcript, thread)
+                    }
+                    Err(rep) => {
+                        let msg = serde_json::from_slice::<Value>(&rep.body)
+                            .ok()
+                            .and_then(|v| v.get("error").and_then(Value::as_str).map(String::from))
+                            .unwrap_or_else(|| String::from_utf8_lossy(&rep.body).trim().to_string());
+                        Err(msg)
+                    }
+                }
+            }
+            Some(_) => match self.run_playtest(transcript, thread)? {
+                PlaytestOutcome::Passed(note) => Ok((true, note)),
+                PlaytestOutcome::Failed(_note, console) => Ok((false, console)),
+                PlaytestOutcome::Unreadable(_note, raw) => Ok((false, raw)),
+            },
+            None => {
+                let no_studio = std::env::var("OPENRO_NO_STUDIO")
+                    .ok()
+                    .is_some_and(|v| !v.trim().is_empty() && v.trim() != "0");
+                let det = crate::studio_embed::detect_studio_environment_fast();
+                if det.studio_installed && !no_studio && !self.model.is_loopback() {
+                    let msg = "studio_required: Roblox Studio is installed on this host, so static checks alone cannot pass project_playtest. Connect/open Roblox Studio and re-run project_playtest (or set OPENRO_NO_STUDIO=1 for headless static-only CI).".to_string();
+                    transcript.push(format!("tool project_playtest -> {msg}"));
+                    thread.push("Studio is required for live Play Solo verification.".to_string());
+                    return Ok((false, msg));
+                }
+                let static_report = json!({
+                    "passed": true,
+                    "static_only": true,
+                    "check": check,
+                });
+                transcript.push("tool project_playtest (static_only check passed, no Studio attached)".to_string());
+                thread.push("Project static checks passed (static_only; no live Studio attached).".to_string());
+                Ok((true, format!("tool_result: project_playtest (static_only): {static_report}")))
+            }
+        }
+    }
+}
+
+fn is_visual_ui_or_gameplay_edit(tool: &str, path_arg: &str) -> bool {
+    if matches!(tool, "gui_save" | "gui_compile" | "project_scene_mutate") {
+        return true;
+    }
+    if !matches!(tool, "project_write_file" | "project_edit_file" | "project_delete_file") {
+        return false;
+    }
+    let low = path_arg.to_ascii_lowercase();
+    low.ends_with(".luau")
+        || low.ends_with(".lua")
+        || low.starts_with("art/")
+        || low.starts_with("src/ui/")
+        || low.starts_with("src/client/")
+        || low.starts_with("src/startergui/")
+}
+
+fn format_project_playtest_result(
+    res: &Value,
+    transcript: &mut Vec<String>,
+    thread: &mut Vec<String>,
+) -> Result<(bool, String), String> {
+    let passed = res.get("passed").and_then(|v| v.as_bool()).unwrap_or(false);
+    let errors = res
+        .pointer("/console/errors")
+        .and_then(|v| v.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str())
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .unwrap_or_default();
+    let failed_checks = res
+        .get("checks")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter(|c| c.get("passed").and_then(|p| p.as_bool()) == Some(false))
+                .map(|c| {
+                    format!(
+                        "check '{}' failed: {}",
+                        c.get("name").and_then(|n| n.as_str()).unwrap_or("?"),
+                        c.get("error")
+                            .and_then(|e| e.as_str())
+                            .unwrap_or("assertion mismatch")
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .unwrap_or_default();
+    transcript.push(format!("tool project_playtest -> passed={passed}"));
+    if passed {
+        thread.push("Project playtest passed.".to_string());
+        Ok((true, format!("tool_result: project_playtest PASSED: {res}")))
+    } else {
+        thread.push("Project playtest found issues — repairing.".to_string());
+        let detail = [errors, failed_checks]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let summary = if detail.is_empty() { res.to_string() } else { detail };
+        Ok((false, summary))
     }
 }
 

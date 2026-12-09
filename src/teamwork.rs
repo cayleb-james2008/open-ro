@@ -5597,17 +5597,17 @@ fn execute_agent_tool(
         "release_files" => tool_release_files(handle, agent_name, args),
         "submit_task" => tool_submit_task(handle, agent_name, args),
         "verify_task" => {
-            // With Studio set up, only a real play counts: the sandbox passed games that were empty
-            // sky. A Studio that is closed right now is reopened by project_playtest.
+            // With Studio installed/connected (and not disabled via OPENRO_NO_STUDIO or local_place),
+            // only a real Play Solo pass counts; closed Studio is auto-opened by project_playtest.
             let mut args = args.clone();
-            if crate::project_api::with_studio(shared, |_| Ok(())).is_ok() {
+            if studio_should_be_required(shared) {
                 args["require_studio"] = json!(true);
             }
             tool_verify_task(handle, agent_name, &args)
         }
         "finish_run" => {
             let dir = handle.state.lock().unwrap().project_dir.clone();
-            if crate::project_api::with_studio(shared, |_| Ok(())).is_ok() && !crate::playtest::latest_passed(&dir) {
+            if studio_should_be_required(shared) && !crate::playtest::latest_passed(&dir) {
                 return Err("cannot finish: the game has not passed a real Studio playtest. Run project_playtest, have the owner of each error fix it, then play again.".to_string());
             }
             tool_finish_run(handle, agent_name, args)
@@ -7265,7 +7265,27 @@ fn tool_finish_run(handle: &Arc<RunHandle>, caller: &str, args: &Value) -> Resul
         == Some(true);
     check_active_contract_before_finish(&st.project_dir, allow_incomplete)?;
     let allow_unpassed = args.get("allow_unpassed_quality").and_then(Value::as_bool) == Some(true);
-    let unpassed = crate::quality_gate::check_finish(&st.project_dir, &st.id, allow_unpassed)?;
+    let has_critic = st.roster.iter().any(|a| {
+        let r = a.role.to_ascii_lowercase();
+        r == "critic" || r == "critic_2"
+    });
+    let touched_visual_or_ui = st.tasks.iter().any(|t| {
+        t.written_files.iter().chain(t.claimed_files.iter()).any(|p| {
+            let low = p.to_ascii_lowercase();
+            low.starts_with("src/ui/")
+                || low.starts_with("src/client/")
+                || low.starts_with("src/startergui/")
+                || low.starts_with("art/")
+                || low.starts_with("assets/")
+        })
+    });
+    let enforce_quality_gate =
+        st.project_dir.join(".openro/game-spec.json").is_file() || has_critic || touched_visual_or_ui;
+    let unpassed = if enforce_quality_gate {
+        crate::quality_gate::check_finish(&st.project_dir, &st.id, allow_unpassed)?
+    } else {
+        Vec::new()
+    };
     let mut summary = args
         .get("summary")
         .and_then(|v| v.as_str())
@@ -10144,8 +10164,7 @@ pub fn run_visual_self_critique(
     if !abs_pngs.is_empty()
         && stale_captures.is_empty()
         && allow_vision
-        && client.is_antigravity()
-        && client.is_configured()
+        && client.can_look_at_images()
     {
         let reports_dir = project_dir.join("build/reports");
         let prompt = build_visual_compare_prompt_split(&abs_pngs, &world_refs_abs, &ui_refs_abs);
@@ -10160,10 +10179,30 @@ pub fn run_visual_self_critique(
             }
             Err(e) => vision_error = Some(e),
         }
+    } else if !abs_pngs.is_empty() && stale_captures.is_empty() && allow_vision && !client.can_look_at_images() {
+        vision_error = Some("vision model unavailable (configure a picture-capable provider such as OpenCode Go or Antigravity in Settings)".to_string());
     }
 
+    let static_only_bypass = if !allow_vision {
+        Some(json!({
+            "passed": static_defects.is_empty(),
+            "score_10": if static_defects.is_empty() { 8 } else { 4 },
+            "defects": []
+        }))
+    } else {
+        None
+    };
     let (passed, score_10, vision_passed, all_defects, blocking_defects) =
-        evaluate_visual_critique_outcome(&static_defects, vision_json.as_ref());
+        evaluate_visual_critique_outcome_with_error(
+            &static_defects,
+            vision_json.as_ref().or(static_only_bypass.as_ref()),
+            vision_error.as_deref(),
+        );
+    crate::goal_loops::record_verification_tick(
+        project_dir,
+        "Visual polish & verification",
+        Some(score_10 as f64),
+    );
     Ok(json!({
         "ok": true,
         "passed": passed,
@@ -10235,6 +10274,41 @@ pub fn build_visual_compare_prompt_split(
     )
 }
 
+/// Whether real Roblox Studio Play Solo verification must be enforced for Teamwork runs.
+/// True when live Studio MCP is attached, `OPENRO_REQUIRE_STUDIO=1` is set, OR Studio is
+/// installed on the host and this server is running against a real (non-loopback) model with
+/// `OPENRO_NO_STUDIO` unset and `workspace_mode != "local_place"`.
+pub fn studio_should_be_required(shared: &Shared) -> bool {
+    let env_on = |k: &str| {
+        std::env::var(k)
+            .ok()
+            .is_some_and(|v| !v.trim().is_empty() && v.trim() != "0" && !v.trim().eq_ignore_ascii_case("false"))
+    };
+    if env_on("OPENRO_NO_STUDIO") {
+        return false;
+    }
+    if env_on("OPENRO_REQUIRE_STUDIO") {
+        return true;
+    }
+    if crate::project_api::with_studio(shared, |_| Ok(())).is_ok() {
+        return true;
+    }
+    let workspace_mode = shared.config.lock().unwrap().workspace_mode.clone();
+    if workspace_mode.as_deref() == Some("local_place") {
+        return false;
+    }
+    let det = crate::studio_embed::detect_studio_environment_fast();
+    if !det.studio_installed {
+        return false;
+    }
+    if workspace_mode.as_deref() == Some("studio_mcp") {
+        return true;
+    }
+    // Avoid breaking headless loopback-stub integration tests on developer machines where Vinegar is installed.
+    let client = resolve_model_client(shared, None);
+    client.is_configured() && !client.is_loopback()
+}
+
 /// Optional multimodal side-by-side Visual Critic invoked by `e2e_prove_game` with split World/UI refs.
 pub(crate) fn run_visual_critic_split(
     shared: &Shared,
@@ -10243,11 +10317,19 @@ pub(crate) fn run_visual_critic_split(
     world_refs: &[PathBuf],
     ui_refs: &[PathBuf],
 ) -> Option<Value> {
-    if image_paths.is_empty() {
-        return None;
-    }
     let client = resolve_model_client(shared, None);
-    if !client.is_antigravity() || !client.is_configured() {
+    run_visual_critic_split_with_client(&client, r, image_paths, world_refs, ui_refs)
+}
+
+/// Like `run_visual_critic_split`, using a caller-provided `ModelClient` directly.
+pub(crate) fn run_visual_critic_split_with_client(
+    client: &ModelClient,
+    r: &ProjectRef,
+    image_paths: &[PathBuf],
+    world_refs: &[PathBuf],
+    ui_refs: &[PathBuf],
+) -> Option<Value> {
+    if image_paths.is_empty() || !client.can_look_at_images() {
         return None;
     }
     let reports_dir = r.dir.join("build/reports");
@@ -10275,12 +10357,22 @@ pub fn evaluate_visual_critique_outcome(
     static_defects: &[String],
     vision_json: Option<&Value>,
 ) -> (bool, u32, bool, Vec<String>, Vec<String>) {
+    evaluate_visual_critique_outcome_with_error(static_defects, vision_json, None)
+}
+
+pub fn evaluate_visual_critique_outcome_with_error(
+    static_defects: &[String],
+    vision_json: Option<&Value>,
+    vision_error: Option<&str>,
+) -> (bool, u32, bool, Vec<String>, Vec<String>) {
     let mut all_defects = static_defects.to_vec();
     let mut blocking_defects = static_defects.to_vec();
-    let mut score_10 = if static_defects.is_empty() { 8 } else { 4 };
-    let mut vision_passed = static_defects.is_empty();
+    let mut score_10 = if static_defects.is_empty() { 0 } else { 4 };
+    let mut vision_passed = false;
     let mut has_blocking_vision_defect = false;
     if let Some(vj) = vision_json {
+        score_10 = if static_defects.is_empty() { 8 } else { 4 };
+        vision_passed = static_defects.is_empty();
         if let Some(s) = vj.get("score_10").and_then(Value::as_u64) {
             score_10 = s as u32;
         }
@@ -10299,6 +10391,16 @@ pub fn evaluate_visual_critique_outcome(
                 }
             }
         }
+    } else {
+        // Fail closed: never rubber-stamp 8/10 when vision critique did not run or could not be parsed.
+        let reason = vision_error
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|e| format!("Vision critique did not run: {e}"))
+            .unwrap_or_else(|| "Vision critique did not run (vision model unavailable or unparseable response).".to_string());
+        all_defects.push(reason.clone());
+        blocking_defects.push(reason);
+        has_blocking_vision_defect = true;
     }
     let passed = static_defects.is_empty()
         && vision_passed

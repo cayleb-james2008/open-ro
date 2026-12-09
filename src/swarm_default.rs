@@ -1055,9 +1055,15 @@ pub fn apply_clarify_answers(state: &mut SwarmState, answers: &serde_json::Value
         "{base_goal}\n\n[Locked Game Spec]\n{}\n\nNon-negotiable bar: Zero-lollipop sculpted/layered foliage & landmarks, <=15-stud neural mesh limit (large studio architecture uses `MaterialVariantsKit` PBR parts + recessed Neon windows — NEVER stretched neural blobs), `WorldPlacement` raycast-snap & deck-containment math (0 overhanging, 0 floating, 0 overlapping, `spatial_audit` 0 findings), authentic R15 `R15AvatarKit` / `Players:CreateHumanoidModelFromDescription` avatars (clean skin/outfit separation, ZERO fake Part-stack or color-washed NPCs), Safe Hub with zero lobby damage + 60s guided floor-beam onboarding & 4-step objective tracker, single canonical `Shared/AnimeUiKit.luau` + `ModalManager` (ZERO duplicate `Client/UiKit.luau`, ZERO silent `pcall(require)` swallows, server-only `ProcessReceipt`), `ui_kit_scaffold` + image-generated `per_icon` UI icons (ZERO `blender_studio_3d` or `procedural_fallback` stand-ins), 100% interactive menu/hotkey/`ProximityPrompt` verification (`sandbox_playtest` `interactive_audit.passed == true`, `unwired_prompts == []`, `core_loop.hud.passed == true`), textured terrain & Lighting/Atmosphere, non-overlapping proximity billboards (MaxDistance <= 40), polished sleek obsidian-glass HUD verified at both 1920x1080 and 844x390 via studio_verify_device + split `.openro/visual_refs/{{world,ui}}/` visual_critique (`score_10 >= 8`).",
         lines.join("\n")
     );
+    let was_pure_2d = state.plan.size == TaskSize::FullStudio
+        && !state
+            .plan
+            .roster
+            .iter()
+            .any(|m| matches!(m.role, Role::Architect | Role::Sculptor));
     state.awaiting_user = false;
     state.clarify_answers = Some(answers.clone());
-    state.plan = plan_from_chat(&enriched);
+    state.plan = plan_from_chat_for_mode(&enriched, was_pure_2d);
     let post_text = if human_summary.is_empty() {
         "Confirmed defaults — start building.".to_string()
     } else {
@@ -1184,6 +1190,12 @@ pub fn infer_biome_theme(goal: &str) -> &'static str {
 
 /// Decompose any chat task into a Director-owned public plan with phased, disjoint briefs.
 pub fn plan_from_chat(task: &str) -> SwarmPlan {
+    plan_from_chat_for_mode(task, false)
+}
+
+/// Build a swarm plan tailored for either standard 3D Roblox games (`pure_2d = false`)
+/// or pure 2D/UI Rojo games (`pure_2d = true`, skipping 3D terrain/R15 tasks).
+pub fn plan_from_chat_for_mode(task: &str, pure_2d: bool) -> SwarmPlan {
     let goal = task.trim().to_string();
     let size = classify_size(&goal);
     let director = "director".to_string();
@@ -1206,6 +1218,34 @@ pub fn plan_from_chat(task: &str) -> SwarmPlan {
                 Member { name: director.clone(), role: Role::Director, state: MemberState::Active, cursor_seq: 0, current_brief: None },
                 Member { name: "worker".into(), role: Role::Worker, state: MemberState::Active, cursor_seq: 0, current_brief: None },
                 Member { name: "tester".into(), role: Role::Tester, state: MemberState::Active, cursor_seq: 0, current_brief: None },
+            ];
+            (briefs, roster)
+        }
+        TaskSize::FullStudio if pure_2d => {
+            let t1_done = "Build and verify responsive 2D ScreenGui architecture (Lobby/HUD, Summon/Gacha, Collection/Squad, Battle/Tower, Shop modals) at 1920x1080 & 844x390 with crisp image chrome, `ModalManager`, zero text overlap (`studio_verify_ui_craft`), and `ui-critic-rubric` >= 8/10.".to_string();
+            let t2_done = "Generate/polish 2D sprite & UI art using the user's configured `art_workflow` (e.g. `pixel_sprite_forge` `ResampleMode = Pixelated` / integer 4x-8x scale / `ImageRectOffset` atlases, or `ui_kit_generate` per-icon) with style-lock consistency, content safety clean, and zero placeholders.".to_string();
+            let t3_done = "Implement --!strict server/client 2D gameplay systems, remote events/functions, progression/gacha/battle state, `ProfileStore` + `BindToClose`, 100% wired buttons/hotkeys, and 0 client/server console errors in Play Solo.".to_string();
+            let t4_done = "Read skill `game-feel-juice`; add looping BGM (`music_import`), crisp UI/battle/gacha SFX, tween/screen-shake/rarity-reveal polish, and `studio_verify_audio` pass.".to_string();
+            let t5_done = "Server-only `MonetizationService` (`ProcessReceipt` NEVER in client scripts) with `PurchaseId` ring-buffer dedup, cached GamePasses, balanced `economy_sim`, and `monetization_audit` pass.".to_string();
+            let mut briefs = vec![
+                new_brief("t1", "2D UI layout, ScreenGuis & responsive HUD", "artisan", Role::Artisan, "critic", vec!["src/ui/".into(), "src/client/".into()], t1_done).with_phase(2, vec![]),
+                new_brief("t2", "2D sprites, pixel-art cards, icons & style lock", "lookdev", Role::Lookdev, "critic", vec!["art/".into(), "assets/ui/".into()], t2_done).with_phase(3, vec!["t1".into()]),
+                new_brief("t3", "Core 2D game systems, remotes & persistence", "engineer", Role::Engineer, "critic_2", vec!["src/server/".into(), "src/shared/".into()], t3_done).with_phase(3, vec!["t1".into()]),
+                new_brief("t4", "2D UI tween juice, SFX/BGM audio & reveal FX", "juice", Role::Juice, "critic", vec!["assets/audio/".into(), "src/vfx/".into()], t4_done).with_phase(4, vec!["t2".into(), "t3".into()]),
+                new_brief("t5", "Monetization, economy balance & store copy", "economist", Role::Economist, "critic_2", vec!["src/monetization/".into(), "docs/store/".into(), "docs/marketing/".into()], t5_done).with_phase(4, vec!["t3".into()]),
+            ];
+            fill_must_not_touch(&mut briefs);
+            let roster = vec![
+                Member { name: director.clone(), role: Role::Director, state: MemberState::Active, cursor_seq: 0, current_brief: None },
+                Member { name: "artisan".into(), role: Role::Artisan, state: MemberState::Active, cursor_seq: 0, current_brief: None },
+                Member { name: "lookdev".into(), role: Role::Lookdev, state: MemberState::Active, cursor_seq: 0, current_brief: None },
+                Member { name: "engineer".into(), role: Role::Engineer, state: MemberState::Active, cursor_seq: 0, current_brief: None },
+                Member { name: "juice".into(), role: Role::Juice, state: MemberState::Active, cursor_seq: 0, current_brief: None },
+                Member { name: "economist".into(), role: Role::Economist, state: MemberState::Active, cursor_seq: 0, current_brief: None },
+                Member { name: "critic".into(), role: Role::Critic, state: MemberState::Active, cursor_seq: 0, current_brief: None },
+                Member { name: "critic_2".into(), role: Role::Critic, state: MemberState::Active, cursor_seq: 0, current_brief: None },
+                Member { name: "monitor".into(), role: Role::Monitor, state: MemberState::Sleeping, cursor_seq: 0, current_brief: None },
+                Member { name: "narrator".into(), role: Role::Narrator, state: MemberState::Sleeping, cursor_seq: 0, current_brief: None },
             ];
             (briefs, roster)
         }
@@ -2431,6 +2471,27 @@ mod v151_activity_tests {
         let snap = board_snapshot(&st);
         assert_eq!(snap.signal.overlap_count, 1);
         assert_eq!(snap.signal.missing_critic_count, 1);
+    }
+
+    #[test]
+    fn pure_2d_plan_emits_zero_3d_terrain_or_r15_tasks() {
+        let plan = plan_from_chat_for_mode(
+            "Build an anime pixel-art card collection and tower battle game with summon banners",
+            true,
+        );
+        assert_eq!(plan.size, TaskSize::FullStudio);
+        for brief in &plan.briefs {
+            let text = format!("{} {}", brief.title, brief.done_criteria);
+            assert!(
+                !text.contains("terrain_sculpt")
+                    && !text.contains("R15AvatarKit")
+                    && !text.contains("world_kit_generate")
+                    && !text.contains("scene_graph_plan"),
+                "pure_2d brief '{}' must not schedule 3D tasks: {text}",
+                brief.id
+            );
+        }
+        assert!(plan.roster.iter().all(|m| !matches!(m.role, Role::Architect | Role::Sculptor)));
     }
 }
 

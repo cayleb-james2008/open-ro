@@ -814,7 +814,50 @@ fn new_console_lines(before: &[String], after: &[String]) -> Vec<String> {
     after.to_vec()
 }
 
+/// Run the Playtest Runner directly against an already-borrowed `McpClient` (used when `Agent`
+/// holds `shared.agent` and needs live Play Solo without re-locking `shared.agent`).
+pub fn run_on_mcp(mcp: &mut crate::mcp::McpClient, r: &ProjectRef, req: &Value) -> Result<Reply, Reply> {
+    let mut no_sync_req = req.clone();
+    if let Some(obj) = no_sync_req.as_object_mut() {
+        obj.insert("sync_first".to_string(), json!(false));
+    }
+    run_with_mcp(r, &no_sync_req, || Ok(()), |f| {
+        if !mcp.is_alive() {
+            return Err(Reply::err(
+                "503 Service Unavailable",
+                "Studio disconnected (MCP bridge process exited)",
+            ));
+        }
+        f(mcp).map_err(|e| Reply::err("502 Bad Gateway", e))
+    })
+}
+
 pub fn run(shared: &Shared, r: &ProjectRef, req: &Value) -> Result<Reply, Reply> {
+    run_with_mcp(
+        r,
+        req,
+        || {
+            let synced = crate::studio_sync::run(shared, r, false, false)?;
+            let body: Value = serde_json::from_slice(&synced.body).unwrap_or(Value::Null);
+            if body["errors"].as_array().map(|e| !e.is_empty()).unwrap_or(false)
+                || body["verify"]["remaining"].as_u64().unwrap_or(0) > 0
+            {
+                return Err(Reply::err(
+                    "502 Bad Gateway",
+                    format!("sync before the playtest did not finish cleanly: {}", body["errors"]),
+                ));
+            }
+            Ok(())
+        },
+        |f| with_studio(shared, f),
+    )
+}
+
+fn run_with_mcp<S, W>(r: &ProjectRef, req: &Value, run_sync: S, with_mcp: W) -> Result<Reply, Reply>
+where
+    S: FnOnce() -> Result<(), Reply>,
+    W: FnOnce(Box<dyn FnOnce(&mut crate::mcp::McpClient) -> Result<(Vec<Value>, Vec<Value>, Vec<String>, Vec<Value>, Vec<(String, crate::study_check::RgbImage)>), String> + '_>) -> Result<(Vec<Value>, Vec<Value>, Vec<String>, Vec<Value>, Vec<(String, crate::study_check::RgbImage)>), Reply>,
+{
     let spec = merge_spec(&r.dir, req).map_err(Reply::bad)?;
     let mode = spec["mode"].as_str().unwrap_or("start_play").to_string();
     if !matches!(mode.as_str(), "start_play" | "run_server") {
@@ -851,11 +894,7 @@ pub fn run(shared: &Shared, r: &ProjectRef, req: &Value) -> Result<Reply, Reply>
     }
 
     if spec["sync_first"].as_bool().unwrap_or(false) {
-        let synced = crate::studio_sync::run(shared, r, false, false)?;
-        let body: Value = serde_json::from_slice(&synced.body).unwrap_or(Value::Null);
-        if body["errors"].as_array().map(|e| !e.is_empty()).unwrap_or(false) || body["verify"]["remaining"].as_u64().unwrap_or(0) > 0 {
-            return Err(Reply::err("502 Bad Gateway", format!("sync before the playtest did not finish cleanly: {}", body["errors"])));
-        }
+        run_sync()?;
     }
     let started = std::time::Instant::now();
     let run_id = projects::unique_id("p");
@@ -870,7 +909,7 @@ pub fn run(shared: &Shared, r: &ProjectRef, req: &Value) -> Result<Reply, Reply>
         Vec<(String, crate::study_check::RgbImage)>,
     );
     let (action_results, check_results, console_lines, shot_results, decoded_shots) =
-        with_studio(shared, |mcp| {
+        with_mcp(Box::new(|mcp| {
             let before_lines = mcp.get_console_output().unwrap_or_default();
             mcp.start_stop_play(&mode)
                 .map_err(|e| format!("could not start the playtest: {e}"))?;
@@ -949,7 +988,7 @@ pub fn run(shared: &Shared, r: &ProjectRef, req: &Value) -> Result<Reply, Reply>
             let out = outcome?;
             stopped.map_err(|e| format!("the playtest ran but Studio would not stop it: {e}"))?;
             Ok(out)
-        })?;
+        }))?;
 
     let mut errors: Vec<String> = Vec::new();
     let mut warnings: Vec<String> = Vec::new();

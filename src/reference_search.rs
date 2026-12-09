@@ -828,25 +828,34 @@ pub(crate) fn write_json_atomic(path: &Path, v: &Value) -> R<()> {
 /// `POST /api/art/references/search`
 pub fn search(root: &Path, body: &Value) -> R<Value> {
     let ref_kind = parse_reference_kind(body.get("kind").and_then(Value::as_str));
+    let raw_query = body
+        .get("query")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
     let character = body.get("character").and_then(Value::as_str).unwrap_or("").trim();
     let subject = body
         .get("subject")
         .or_else(|| body.get("weapon"))
         .or_else(|| body.get("prop"))
         .or_else(|| body.get("character"))
+        .or_else(|| body.get("query"))
         .and_then(Value::as_str)
         .unwrap_or("")
         .trim();
     let show = body.get("show").and_then(Value::as_str).unwrap_or("").trim();
-    match ref_kind {
-        ReferenceKind::Character => {
-            if character.is_empty() || show.is_empty() {
-                return bad("Send both 'character' and 'show' (e.g. {\"character\":\"Sunlit Knight\",\"show\":\"Celestial Vanguard\"}).");
+    let is_generic_query = !raw_query.is_empty() && (character.is_empty() || show.is_empty());
+    if !is_generic_query {
+        match ref_kind {
+            ReferenceKind::Character => {
+                if character.is_empty() || show.is_empty() {
+                    return bad("Send both 'character' and 'show' (e.g. {\"character\":\"Sunlit Knight\",\"show\":\"Celestial Vanguard\"}), or send 'query' for a general style reference search.");
+                }
             }
-        }
-        ReferenceKind::Prop => {
-            if subject.is_empty() {
-                return bad("Send 'subject' (or 'weapon'/'prop'/'character') for a weapon/prop reference search.");
+            ReferenceKind::Prop => {
+                if subject.is_empty() {
+                    return bad("Send 'subject' (or 'weapon'/'prop'/'character'/'query') for a weapon/prop reference search.");
+                }
             }
         }
     }
@@ -868,6 +877,7 @@ pub fn search(root: &Path, body: &Value) -> R<Value> {
         .filter(|s| !s.is_empty());
     let slug = match explicit_slug {
         Some(s) => sanitize_art_slug(s),
+        None if is_generic_query => format!("style_{}", sanitize_art_slug(raw_query)),
         None => match ref_kind {
             ReferenceKind::Character => sanitize_art_slug(character),
             ReferenceKind::Prop => {
@@ -888,13 +898,17 @@ pub fn search(root: &Path, body: &Value) -> R<Value> {
     let auto_pick = body.get("auto_pick").and_then(Value::as_bool).unwrap_or(true);
     let project_param = body.get("project").and_then(Value::as_str).unwrap_or("");
 
-    let query = match ref_kind {
-        ReferenceKind::Character => format!("{character} {show} {qualifiers}"),
-        ReferenceKind::Prop => {
-            if show.is_empty() {
-                format!("{subject} {qualifiers}")
-            } else {
-                format!("{subject} {show} {qualifiers}")
+    let query = if is_generic_query {
+        raw_query.to_string()
+    } else {
+        match ref_kind {
+            ReferenceKind::Character => format!("{character} {show} {qualifiers}"),
+            ReferenceKind::Prop => {
+                if show.is_empty() {
+                    format!("{subject} {qualifiers}")
+                } else {
+                    format!("{subject} {show} {qualifiers}")
+                }
             }
         }
     };
