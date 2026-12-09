@@ -27,6 +27,7 @@ const MIN_TOP2_SHARE: f64 = 0.14; // top two cells' share of saliency
 const MAX_TOP2_SHARE: f64 = 0.75;
 const EMPTY_CELL_INK: f64 = 0.01;
 const CRAMMED_CELL_INK: f64 = 0.55;
+const MAX_MEAN_INK: f64 = 0.42;
 const MAX_EMPTY_CELLS: usize = 2;
 const ALIGN_LINES: usize = 8;
 const MIN_ALIGN_SHARE: f64 = 0.30;
@@ -135,6 +136,8 @@ pub fn profile_rgba(w: u32, h: u32, rgba: &[[u8; 4]]) -> Value {
     sal.sort_by(|a, b| b.partial_cmp(a).unwrap());
     let top2 = (sal[0] + sal[1]) / st;
     let ink_frac: Vec<f64> = (0..9).map(|i| ink[i] as f64 / cells[i].max(1) as f64).collect();
+    let crammed_cells = ink_frac.iter().filter(|&&v| v > CRAMMED_CELL_INK).count();
+    let mean_ink = ink_frac.iter().sum::<f64>() / ink_frac.len() as f64;
     let line_share = |e: &mut Vec<f64>| {
         let t: f64 = e.iter().sum();
         e.sort_by(|a, b| b.partial_cmp(a).unwrap());
@@ -145,7 +148,8 @@ pub fn profile_rgba(w: u32, h: u32, rgba: &[[u8; 4]]) -> Value {
         "hue_families": hue_families, "chroma_frac": chroma_frac, "cta_share": cta_share,
         "flat_frac": flat as f64 / n, "soft_frac": soft as f64 / n,
         "contrast_spread": spread, "mush_frac": mush, "top2_share": top2,
-        "ink_grid": ink_frac, "edge_align": ca.max(ra), "sat_mean": sat_mean,
+        "ink_grid": ink_frac, "crammed_cells": crammed_cells, "mean_ink": mean_ink,
+        "edge_align": ca.max(ra), "sat_mean": sat_mean,
         "clipped_frac": clipped, "void_frac": void_frac, "dominant_colour": dominant,
     })
 }
@@ -200,7 +204,13 @@ pub fn audit_rgba_with_refs(w: u32, h: u32, rgba: &[[u8; 4]], reference_profiles
     if t2 > MAX_TOP2_SHARE { hit(1.0, "A single spot dominates; give secondary elements some weight."); }
     let ink: Vec<f64> = m["ink_grid"].as_array().map(|a| a.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();
     if ink.iter().filter(|&&v| v < EMPTY_CELL_INK).count() > MAX_EMPTY_CELLS { hit(1.5, "Empty regions in the 3x3 layout; redistribute elements or fill dead zones."); }
-    if ink.iter().any(|&v| v > CRAMMED_CELL_INK) { hit(1.0, "A region is crammed; add spacing or move elements out."); }
+    let crammed_cells = ink.iter().filter(|&&v| v > CRAMMED_CELL_INK).count();
+    let mean_ink = if ink.is_empty() { 0.0 } else { ink.iter().sum::<f64>() / ink.len() as f64 };
+    if crammed_cells >= 2 || mean_ink > MAX_MEAN_INK {
+        hit(1.5, "Screen is crammed across multiple regions; enforce Progressive Disclosure (1 primary job, 1-2 resting actions, tuck secondary filters/rates/ledgers into 1-tap drawers).");
+    } else if crammed_cells == 1 {
+        hit(1.0, "A region is crammed; add spacing or move elements out.");
+    }
     if f("edge_align") < MIN_ALIGN_SHARE { hit(1.0, "Edges do not sit on a consistent grid; snap panels and buttons to shared alignment lines."); }
     if f("clipped_frac") > MAX_CLIPPED_FRAC { hit(1.5, "Neon-clipped colours; reduce saturation or brightness on large areas."); }
     if f("chroma_frac") >= MIN_CHROMA_FRAC && f("sat_mean") < MIN_CHROMA_SAT_MEAN { hit(1.0, "Colours look washed out; increase saturation on accents."); }
@@ -303,6 +313,14 @@ mod tests {
     #[test] fn bad_input_is_safe() {
         assert!(!audit_rgba(0, 0, &[])["passed"].as_bool().unwrap());
         assert!(audit_png(Path::new("/nonexistent"), "x.png").is_err());
+    }
+    #[test] fn crammed_screen_flagged_for_progressive_disclosure() {
+        let img = make(|x, y| {
+            if (x / 2 + y / 2) % 2 == 0 { [28, 36, 58, 255] } else { [215, 224, 240, 255] }
+        });
+        let r = audit(&img);
+        assert!(!r["passed"].as_bool().unwrap(), "{r}");
+        assert!(has(&r, "Progressive Disclosure"), "{r}");
     }
     /// Calibration harness: `CALIB_DIR=/tmp/calib-refs cargo test calib_ui -- --ignored --nocapture`.
     #[test]

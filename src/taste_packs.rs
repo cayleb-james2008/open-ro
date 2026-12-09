@@ -232,6 +232,49 @@ pub fn validate_layout_twists(pack: &Pack) -> Result<(), String> {
     Ok(())
 }
 
+/// Validate that a taste pack declares Progressive Disclosure & Anti-Cramming as
+/// its default UX standard (1 primary job per screen, <= 2 resting primary actions,
+/// 1-tap disclosure for secondary controls, and zero compact-viewport collisions/duplication).
+pub fn validate_progressive_disclosure(pack: &Pack) -> Result<(), String> {
+    let Some(pd) = pack.axis("ux").and_then(|ux| ux.get("progressive_disclosure")) else {
+        return Err(format!(
+            "taste pack '{}' is missing axes.ux.progressive_disclosure",
+            pack.id()
+        ));
+    };
+    if pd.get("default_enabled").and_then(Value::as_bool) != Some(true) {
+        return Err(format!(
+            "taste pack '{}' progressive_disclosure.default_enabled must be true",
+            pack.id()
+        ));
+    }
+    if pd.get("one_primary_job_per_screen").and_then(Value::as_bool) != Some(true) {
+        return Err(format!(
+            "taste pack '{}' progressive_disclosure.one_primary_job_per_screen must be true",
+            pack.id()
+        ));
+    }
+    let max_resting = pd
+        .get("max_resting_primary_actions")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    if max_resting == 0 || max_resting > 2 {
+        return Err(format!(
+            "taste pack '{}' progressive_disclosure.max_resting_primary_actions must be 1..=2",
+            pack.id()
+        ));
+    }
+    if pd.get("zero_hud_rail_collisions").and_then(Value::as_bool) != Some(true)
+        || pd.get("zero_duplicated_mobile_info").and_then(Value::as_bool) != Some(true)
+    {
+        return Err(format!(
+            "taste pack '{}' must enforce zero_hud_rail_collisions and zero_duplicated_mobile_info",
+            pack.id()
+        ));
+    }
+    Ok(())
+}
+
 /// GET /api/taste/packs response body. No I/O, no network.
 pub fn list_packs_json() -> Value {
     let packs: Vec<Value> = builtin_packs()
@@ -624,6 +667,7 @@ mod tests {
         let pack = builtin_pack(DEFAULT_PACK_ID).expect("studio-default embedded");
         assert_eq!(pack.verify(), Ok(()), "studio-default sha256 must match");
         assert_eq!(validate_layout_twists(&pack), Ok(()));
+        assert_eq!(validate_progressive_disclosure(&pack), Ok(()));
 
         let resolved = resolve(&default_selection()).expect("studio-default resolves cleanly");
         let doc = resolved.document();
@@ -667,6 +711,13 @@ mod tests {
         }
         assert_eq!(doc["sakuga_impact_frames"]["ban_generic_speedlines"], json!(true));
         assert_eq!(doc["sakuga_impact_frames"]["frame_ms"], json!(45));
+        assert_eq!(doc["readability"]["progressive_disclosure_default"], json!(true));
+        assert_eq!(doc["readability"]["max_resting_primary_actions"], json!(2));
+        assert_eq!(doc["progressive_disclosure"]["default_enabled"], json!(true));
+        assert_eq!(doc["progressive_disclosure"]["one_primary_job_per_screen"], json!(true));
+        assert_eq!(doc["progressive_disclosure"]["zero_hud_rail_collisions"], json!(true));
+        assert_eq!(doc["progressive_disclosure"]["zero_duplicated_mobile_info"], json!(true));
+        assert_eq!(doc["responsive_rules"]["progressive_disclosure"], json!(true));
     }
 
     #[test]

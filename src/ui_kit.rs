@@ -165,10 +165,10 @@ pub fn ui_craft_rules() -> Vec<UiCraftRule> {
         UiCraftRule {
             id: "perimeter-mixable-mobile-first",
             number: 7,
-            title: "Perimeter HUD + Mixable Layouts + 844x390 Phone-First",
-            rule: "Anchor navigation, currency, and action docks to perimeter safe corridors clearing the 58px TopBar and 170px mobile thumbstick/jump corners on 1920x1080, 1024x768, and 844x390.",
-            roblox_binding: "ui_kit_screen_doc(layout, skin) verified 0 warnings across all 3 viewports",
-            anti_pattern: "Copying reference HUD coordinates verbatim or blocking the 844x390 thumbstick zone.",
+            title: "Perimeter HUD + Progressive Disclosure + 844x390 Phone-First",
+            rule: "Give each screen 1 primary job with generous breathing room; at rest show only 1-2 primary actions & essential status, tucking secondary filters, rate sheets, option rows, material ledgers, weather breakdowns, and detail panels into 1-tap popovers/drawers/toggles. Anchor navigation, currency, and action docks to perimeter safe corridors with zero HUD rail collisions and zero duplicated info, clearing the 58px TopBar and 170px mobile thumbstick/jump corners on 1920x1080, 1024x768, and 844x390.",
+            roblox_binding: "ui_kit_screen_doc(layout, skin) + analyze_safe_areas verified 0 warnings (no hud_collision or mobile_crammed_hud) across all 3 viewports",
+            anti_pattern: "Cramming every widget/filter/ledger/rate sheet open onto 844x390, colliding HUD rails with currency pills, duplicating info across panels, or blocking the mobile thumbstick zone.",
         },
         UiCraftRule {
             id: "image-gen-panel-coverage",
@@ -618,6 +618,22 @@ pub fn true_dark_obsidian_default_tokens() -> Value {
             "max_display_name_chars": 14,
             "two_col_min_width_px": 740,
             "measure_text_bounds_async": true,
+        },
+        "progressive_disclosure": {
+            "default_enabled": true,
+            "one_primary_job_per_screen": true,
+            "max_resting_primary_actions": 2,
+            "disclose_on_one_tap": [
+                "secondary_filters",
+                "rate_sheets",
+                "option_rows",
+                "material_ledgers",
+                "weather_breakdowns",
+                "detail_panels"
+            ],
+            "zero_hud_rail_collisions": true,
+            "zero_duplicated_mobile_info": true,
+            "compact_viewport": [844, 390]
         },
         "icon_workflow": {
             "preferred_mode": "style_locked_batch",
@@ -1324,7 +1340,7 @@ pub fn presets_json() -> Value {
 }
 
 pub fn prompt_guidance() -> &'static str {
-    "UI Craft (10 Rules + Law 11 + True Dark ACX Obsidian default, zero copying): default preset uses matte obsidian surfaces (#07080C/#0C0E14/#12151D/#181C26), 1.5px #2D3240 hairline stroke, 10px radius, lipPx=0 (zero glossy white bubble cap), saturated emerald (#157539)/royal-violet (#5B21B6)/crimson (#B91C1C) CTAs (>=5.25:1 contrast), icon-prominent controls (30px button / 36px hero icons at 1.75x text with 4px gap), reclaimed Roblox topbar lane (IgnoreGuiInset=true, X>=166px keeping 0..160x54 clear), zoomed readability (14px+ body, 12px+ phone HP, TextService:GetTextBoundsAsync sizing, layout-driven CanvasSize under UIScale, 56px icons, 150px scrollable cards), matched Day+Night style-locked icons (zero lazy icon reuse; same .acx single-ref style lock for HUD, potions, upgrades, skills, AND GamePass Store badges), mandatory per-game layout twist (floating_2col_left_stage|right_rail_dock_corner_hub|bottom_arc_action_deck|split_corner_clusters|compact_drawer_wide_world; Settings gear lives either top-right corner or inside the side HUD rail), and 4-6 frame Sakuga Impact Frames (~45ms/frame, ZERO sloppy generic spinning speedlines). ui_kit_presets/ui_kit_generate -> transparent 512px Blender/AI icons & 9-slice chrome + AssetIds.slices (chrome_sheet, panels_sheet, icons_sheet, cartoon_icons_sheet, card_borders_sheet -> card-borders/*), BlurEffect modal depth, >=5.25:1 Dark/Light glass, >=44px CTA + clean paired fonts, Master-Detail + 844x390 safe; render full-bleed edge-to-edge ImageLabel portraits (UDim2.fromScale(1, 1), Enum.ScaleType.Crop) overlaid with sleek card-borders/* + clean perimeter icon docks + square rarity-framed bottom hotbar, using default skin 'obsidian' (\"Obsidian Glass\") or 'daylight'|'crimson'|'steel'|'minimal', native 1.5px UIGradient hairline rims, studio-lit PBR icons (provider:\"blender_studio_3d\" or batched #000000 2x2/2x1 style-locked sheets + mode:\"per_icon\"), frameless glowing currency pills, and sculpted PBR worlds (NEVER lime-green wireframe borders or procedural placeholder icons). Anime Card & 24 FPS Stop-Motion Default (Law 11 / anime-art-forge + scripts/anime_art_forge.py): transfer brushwork/lighting directly from verified human refs with varied camera angles, 2-arm canonical weapon checks, 1-poster store thumbnails, 3x(2x2) chained 12f@24FPS Stand Attacks in StandAttackPlayerKit (FX: FULL|FAST|OFF auto-FAST AFK bypass), Dual SkillTreeKit (12 constellation topologies + headshot avatars), CinematicCutInKit (TitleContent wrapper + face clearance + Sakuga impact frames), SanctumBackdropKit 90% glass, NEVER --keep-tab. Image-Gen-First & Reference Variants: pass reference_paths (world/ + ui/) when available; generate real UI icons via ui_kit_generate {\"skin\":\"obsidian\",\"provider\":\"blender_studio_3d\"} or {\"skin\":\"obsidian\",\"provider\":\"chatgpt-browser-cli\",\"mode\":\"per_icon\",\"procedural_fallback\":false}; bind >=70% to sliced/studio PNGs with BackgroundTransparency = 1 on slice-backed parents; verify via studio_verify_ui_craft."
+    "UI Craft (10 Rules + Law 11 + True Dark ACX Obsidian + Progressive Disclosure & Anti-Cramming default, zero copying): Progressive Disclosure is mandatory everywhere — stop trying to cram every widget onto one screen (especially mobile 844x390): give each screen 1 primary job with generous breathing room, show only 1-2 primary actions & essential status at rest, tuck secondary filters, rate sheets, option rows, material ledgers, weather breakdowns, and detail panels into 1-tap popovers/drawers/toggles, and enforce zero HUD rail collisions and zero duplicated info on 844x390. Default preset uses matte obsidian surfaces (#07080C/#0C0E14/#12151D/#181C26), 1.5px #2D3240 hairline stroke, 10px radius, lipPx=0 (zero glossy white bubble cap), saturated emerald (#157539)/royal-violet (#5B21B6)/crimson (#B91C1C) CTAs (>=5.25:1 contrast), icon-prominent controls (30px button / 36px hero icons at 1.75x text with 4px gap), reclaimed Roblox topbar lane (IgnoreGuiInset=true, X>=166px keeping 0..160x54 clear), zoomed readability (14px+ body, 12px+ phone HP, TextService:GetTextBoundsAsync sizing, layout-driven CanvasSize under UIScale, 56px icons, 150px scrollable cards), matched Day+Night style-locked icons (zero lazy icon reuse; same .acx single-ref style lock for HUD, potions, upgrades, skills, AND GamePass Store badges), mandatory per-game layout twist (floating_2col_left_stage|right_rail_dock_corner_hub|bottom_arc_action_deck|split_corner_clusters|compact_drawer_wide_world; Settings gear lives either top-right corner or inside the side HUD rail), and 4-6 frame Sakuga Impact Frames (~45ms/frame, ZERO sloppy generic spinning speedlines). ui_kit_presets/ui_kit_generate -> transparent 512px Blender/AI icons & 9-slice chrome + AssetIds.slices (chrome_sheet, panels_sheet, icons_sheet, cartoon_icons_sheet, card_borders_sheet -> card-borders/*), BlurEffect modal depth, >=5.25:1 Dark/Light glass, >=44px CTA + clean paired fonts, Master-Detail + 844x390 safe; render full-bleed edge-to-edge ImageLabel portraits (UDim2.fromScale(1, 1), Enum.ScaleType.Crop) overlaid with sleek card-borders/* + clean perimeter icon docks + square rarity-framed bottom hotbar, using default skin 'obsidian' (\"Obsidian Glass\") or 'daylight'|'crimson'|'steel'|'minimal', native 1.5px UIGradient hairline rims, studio-lit PBR icons (provider:\"blender_studio_3d\" or batched #000000 2x2/2x1 style-locked sheets + mode:\"per_icon\"), frameless glowing currency pills, and sculpted PBR worlds (NEVER lime-green wireframe borders or procedural placeholder icons). Anime Card & 24 FPS Stop-Motion Default (Law 11 / anime-art-forge + scripts/anime_art_forge.py): transfer brushwork/lighting directly from verified human refs with varied camera angles, 2-arm canonical weapon checks, 1-poster store thumbnails, 3x(2x2) chained 12f@24FPS Stand Attacks in StandAttackPlayerKit (FX: FULL|FAST|OFF auto-FAST AFK bypass), Dual SkillTreeKit (12 constellation topologies + headshot avatars), CinematicCutInKit (TitleContent wrapper + face clearance + Sakuga impact frames), SanctumBackdropKit 90% glass, NEVER --keep-tab. Image-Gen-First & Reference Variants: pass reference_paths (world/ + ui/) when available; generate real UI icons via ui_kit_generate {\"skin\":\"obsidian\",\"provider\":\"blender_studio_3d\"} or {\"skin\":\"obsidian\",\"provider\":\"chatgpt-browser-cli\",\"mode\":\"per_icon\",\"procedural_fallback\":false}; bind >=70% to sliced/studio PNGs with BackgroundTransparency = 1 on slice-backed parents; verify via studio_verify_ui_craft."
 }
 
 fn collect_explicit_ui_refs(body: &Value) -> Vec<String> {
@@ -3103,6 +3119,12 @@ mod tests {
         assert_eq!(tokens["readability"]["min_body_px"], json!(14));
         assert_eq!(tokens["readability"]["card_icon_px"], json!(56));
         assert_eq!(tokens["impact_animation"]["ban_generic_speedlines"], json!(true));
+        assert_eq!(tokens["progressive_disclosure"]["default_enabled"], json!(true));
+        assert_eq!(tokens["progressive_disclosure"]["one_primary_job_per_screen"], json!(true));
+        assert_eq!(tokens["progressive_disclosure"]["max_resting_primary_actions"], json!(2));
+        assert_eq!(tokens["progressive_disclosure"]["zero_hud_rail_collisions"], json!(true));
+        assert_eq!(tokens["progressive_disclosure"]["zero_duplicated_mobile_info"], json!(true));
+        assert!(prompt_guidance().contains("Progressive Disclosure"));
 
         let twists = layout_twists();
         assert_eq!(twists.len(), 5);

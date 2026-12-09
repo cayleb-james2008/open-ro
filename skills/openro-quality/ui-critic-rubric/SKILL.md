@@ -18,7 +18,7 @@ Principles distilled from top Roblox simulator/anime UI (icon-led, crisp contras
 
 ## Hard fails (verdict cannot be accept)
 
-Placeholder/procedural fallback icons; text-only buttons where icons are expected; clipped or overlapping elements; text under 12px at phone size (incl. phone HP bars `< 12px`); contrast < 4.5:1 on key text (WCAG AA, own check, not stated by Roblox) or < 5.25:1 on Dark ACX Obsidian; interactive target < 48px at phone size; icons `< 1.5x` adjacent text height or spaced `> 6px` away; wasted 58px topbar gap shrinking mobile battles instead of reclaiming `X >= 166px`; truncated `> 14 char` fighter/card labels on `844x390`; clipped `AutomaticSize.X` + `UIPadding` pills not measured via `GetTextBoundsAsync`; generic spinning `fx_speedlines` overlays instead of Sakuga Impact Frames; two different icons that look the same; an icon set with inconsistent light or outline; empty opaque boxes; a generated UI asset (icon, game pass, shop tile, button, badge) made without the game's style references (see ui-style-lock); the same icon reused on several different items or price buttons; a screen that is mostly empty because it has no empty state.
+Placeholder/procedural fallback icons; text-only buttons where icons are expected; clipped or overlapping elements; crammed multi-job screens on `844x390` that fail Progressive Disclosure (keeping >2 resting secondary action bars, always-open filter/preset bars, rate boxes, option rows, material strips, or weather card lists expanded instead of behind 1-tap popovers/drawers/toggles, or allowing HUD rail collisions / duplicated compact-viewport widgets); text under 12px at phone size (incl. phone HP bars `< 12px`); contrast < 4.5:1 on key text (WCAG AA, own check, not stated by Roblox) or < 5.25:1 on Dark ACX Obsidian; interactive target < 48px at phone size; icons `< 1.5x` adjacent text height or spaced `> 6px` away; wasted 58px topbar gap shrinking mobile battles instead of reclaiming `X >= 166px`; truncated `> 14 char` fighter/card labels on `844x390`; clipped `AutomaticSize.X` + `UIPadding` pills not measured via `GetTextBoundsAsync`; generic spinning `fx_speedlines` overlays instead of Sakuga Impact Frames; two different icons that look the same; an icon set with inconsistent light or outline; empty opaque boxes; a generated UI asset (icon, game pass, shop tile, button, badge) made without the game's style references (see ui-style-lock); the same icon reused on several different items or price buttons; a screen that is mostly empty because it has no empty state.
 
 ## Criteria and weights
 
@@ -65,9 +65,9 @@ Weighted = sum(score x weight). Any criterion under 5 caps the weighted total at
 - 10: lettering feels designed (gradient fill, outline, tilt on headers) yet 100% legible at phone size.
 
 **Density**
-- 3: sparse empty panels or crammed overlap. 5: even grid, bland.
-- 8: full cards (icon, name, price, rarity, state), 8-16px consistent gutters.
-- 10: rich yet scannable, with deliberate rhythm and breathing room around the focal element.
+- 3: sparse empty panels or crammed overlap (every widget/filter/ledger dumped on one screen). 5: even grid, bland.
+- 8: Progressive Disclosure & Anti-Cramming applied (1 primary job per screen, 1–2 resting primary actions + essential status, secondary filters/rates/options/materials/weather disclosed on 1 tap), full cards (icon, name, price, rarity, state), 8-16px consistent gutters.
+- 10: rich yet scannable, with deliberate rhythm and generous breathing room around the focal element.
 
 **Motion cues**
 - 3: no visible affordance. 5: hover/press states exist. 8: idle shine/jiggle on CTA, pulsing "new" badges, distinct hover/pressed/released/disabled states, eased (non-linear) and staggered panel opens. 10: motion timing consistent and communicates state (reward ready, locked, success).

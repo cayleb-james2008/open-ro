@@ -10,7 +10,7 @@
 use openro_rs::taste_packs::*;
 use serde_json::{json, Value};
 
-const EXPECTED_SHA256: &str = "04d0db93a850a707d1fcd8583f05354ee28df0b4856c3a8e4a2815568c2a2ac9";
+const EXPECTED_SHA256: &str = "4b4e1b1ef434acff16de453b7943f825f73806ad08e0dd5df8aa8ec6be390e17";
 
 fn builtin() -> Pack {
     builtin_pack(DEFAULT_PACK_ID).expect("studio-default is embedded")
@@ -229,6 +229,22 @@ fn planted_bug_negatives_and_canonical_sections() {
     assert!(mobile_rule.contains("844x390"), "{mobile_rule}");
     assert!(mobile_rule.contains("166px"), "{mobile_rule}");
     assert!(mobile_rule.contains("<= 14 char"), "{mobile_rule}");
+
+    // Progressive Disclosure & Anti-Cramming defaults
+    assert_eq!(doc["readability"]["progressive_disclosure_default"], json!(true));
+    assert_eq!(doc["readability"]["max_resting_primary_actions"], json!(2));
+    assert_eq!(doc["progressive_disclosure"]["default_enabled"], json!(true));
+    assert_eq!(doc["progressive_disclosure"]["one_primary_job_per_screen"], json!(true));
+    assert_eq!(doc["progressive_disclosure"]["zero_hud_rail_collisions"], json!(true));
+    assert_eq!(doc["progressive_disclosure"]["zero_duplicated_mobile_info"], json!(true));
+    assert_eq!(doc["responsive_rules"]["progressive_disclosure"], json!(true));
+    assert_eq!(doc["conformance"]["thresholds"]["progressive_disclosure_default"], json!(true));
+    assert_eq!(doc["conformance"]["thresholds"]["max_resting_primary_actions"], json!(2));
+    let pd_rule = doc["readability"]["progressive_disclosure_rule"]
+        .as_str()
+        .expect("progressive_disclosure_rule");
+    assert!(pd_rule.contains("1 primary job"), "{pd_rule}");
+    assert!(pd_rule.contains("844x390"), "{pd_rule}");
 }
 
 #[test]

@@ -31,6 +31,9 @@ const RECT_COORD_MAX: f64 = 16384.0;
 pub const TOPBAR_INSET_PX: f64 = 58.0;
 pub const MOBILE_THUMBSTICK_ZONE_PX: f64 = 170.0;
 pub const MIN_TAP_TARGET_PX: f64 = 44.0;
+pub const MAX_MOBILE_RESTING_BUTTONS: usize = 6;
+pub const MAX_MOBILE_HUD_COVERAGE_RATIO: f64 = 0.55;
+const MIN_HUD_COLLISION_PX: f64 = 4.0;
 
 static TMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -1500,6 +1503,13 @@ fn is_fullscreen_backdrop(
     covers && bg_t >= 0.99
 }
 
+struct PlacedControl {
+    id: String,
+    name: String,
+    class_name: String,
+    bounds: RectBox,
+}
+
 struct AnalyzeCtx<'a> {
     doc: &'a ScreenDoc,
     device: DeviceViewport,
@@ -1507,6 +1517,8 @@ struct AnalyzeCtx<'a> {
     usable_bounds: RectBox,
     warnings: &'a mut Vec<SafeAreaWarning>,
     nodes: &'a mut Vec<ResolvedNodeBounds>,
+    top_panels: Vec<PlacedControl>,
+    visible_buttons: Vec<PlacedControl>,
 }
 
 const MIN_WCAG_TEXT_CONTRAST: f64 = 4.5;
@@ -1539,6 +1551,7 @@ fn analyze_node_on_device(
     parent_rect: RectBox,
     override_rect: Option<RectBox>,
     is_root: bool,
+    is_top_level_child: bool,
     inside_scroll: bool,
     inherited_bg: Option<[u8; 3]>,
 ) {
@@ -1569,6 +1582,26 @@ fn analyze_node_on_device(
     if visible {
         let backdrop = is_fullscreen_backdrop(node, is_root, rect, ctx.usable_bounds);
         if !backdrop {
+            if is_top_level_child && !inside_scroll && rect.w >= 4.0 && rect.h >= 4.0 {
+                ctx.top_panels.push(PlacedControl {
+                    id: node.id.clone(),
+                    name: node.name.clone(),
+                    class_name: node.class_name.clone(),
+                    bounds: rect,
+                });
+            }
+            if !inside_scroll
+                && matches!(node.class_name.as_str(), "TextButton" | "ImageButton")
+                && rect.w >= 4.0
+                && rect.h >= 4.0
+            {
+                ctx.visible_buttons.push(PlacedControl {
+                    id: node.id.clone(),
+                    name: node.name.clone(),
+                    class_name: node.class_name.clone(),
+                    bounds: rect,
+                });
+            }
             // 1. TopBar overlap (y < 58px when ignore_gui_inset = true)
             if ctx.doc.ignore_gui_inset {
                 let topbar = RectBox {
@@ -1838,6 +1871,7 @@ fn analyze_node_on_device(
                 inner_rect,
                 Some(child_rect),
                 false,
+                is_root,
                 child_scroll,
                 next_inherited_bg,
             );
@@ -1894,6 +1928,7 @@ fn analyze_node_on_device(
                 inner_rect,
                 Some(child_rect),
                 false,
+                is_root,
                 child_scroll,
                 next_inherited_bg,
             );
@@ -1908,9 +1943,96 @@ fn analyze_node_on_device(
             inner_rect,
             None,
             false,
+            is_root,
             child_scroll,
             next_inherited_bg,
         );
+    }
+}
+
+fn overlap_dims(a: RectBox, b: RectBox) -> (f64, f64) {
+    let ox = (a.x + a.w).min(b.x + b.w) - a.x.max(b.x);
+    let oy = (a.y + a.h).min(b.y + b.h) - a.y.max(b.y);
+    (ox, oy)
+}
+
+fn check_hud_collisions_and_cramming(ctx: &mut AnalyzeCtx<'_>) {
+    for i in 0..ctx.top_panels.len() {
+        for j in (i + 1)..ctx.top_panels.len() {
+            let a = &ctx.top_panels[i];
+            let b = &ctx.top_panels[j];
+            let (ox, oy) = overlap_dims(a.bounds, b.bounds);
+            if ox >= MIN_HUD_COLLISION_PX && oy >= MIN_HUD_COLLISION_PX {
+                ctx.warnings.push(SafeAreaWarning {
+                    code: "hud_collision".to_string(),
+                    severity: "warning".to_string(),
+                    device: ctx.device.id.to_string(),
+                    node_id: a.id.clone(),
+                    node_name: a.name.clone(),
+                    class_name: a.class_name.clone(),
+                    message: format!(
+                        "HUD rail/panel collision ({ox:.0}x{oy:.0}px) between '{}' and '{}' on {}",
+                        a.name, b.name, ctx.device.label
+                    ),
+                    bounds: a.bounds,
+                });
+            }
+        }
+    }
+    for i in 0..ctx.visible_buttons.len() {
+        for j in (i + 1)..ctx.visible_buttons.len() {
+            let a = &ctx.visible_buttons[i];
+            let b = &ctx.visible_buttons[j];
+            let already_top = ctx.top_panels.iter().any(|p| p.id == a.id)
+                && ctx.top_panels.iter().any(|p| p.id == b.id);
+            if already_top {
+                continue;
+            }
+            let (ox, oy) = overlap_dims(a.bounds, b.bounds);
+            if ox >= MIN_HUD_COLLISION_PX && oy >= MIN_HUD_COLLISION_PX {
+                ctx.warnings.push(SafeAreaWarning {
+                    code: "hud_collision".to_string(),
+                    severity: "warning".to_string(),
+                    device: ctx.device.id.to_string(),
+                    node_id: a.id.clone(),
+                    node_name: a.name.clone(),
+                    class_name: a.class_name.clone(),
+                    message: format!(
+                        "HUD button collision ({ox:.0}x{oy:.0}px) between '{}' and '{}' on {}",
+                        a.name, b.name, ctx.device.label
+                    ),
+                    bounds: a.bounds,
+                });
+            }
+        }
+    }
+
+    if ctx.device.id == "mobile_landscape" {
+        let viewport_area = (ctx.device.width * ctx.device.height).max(1.0);
+        let panel_area: f64 = ctx
+            .top_panels
+            .iter()
+            .map(|p| p.bounds.w.max(0.0) * p.bounds.h.max(0.0))
+            .sum();
+        let coverage = panel_area / viewport_area;
+        if ctx.visible_buttons.len() > MAX_MOBILE_RESTING_BUTTONS
+            || coverage > MAX_MOBILE_HUD_COVERAGE_RATIO
+        {
+            ctx.warnings.push(SafeAreaWarning {
+                code: "mobile_crammed_hud".to_string(),
+                severity: "warning".to_string(),
+                device: ctx.device.id.to_string(),
+                node_id: ctx.doc.root.id.clone(),
+                node_name: ctx.doc.name.clone(),
+                class_name: "Frame".to_string(),
+                message: format!(
+                    "Crammed 844x390 HUD ({} resting buttons, {:.0}% coverage): apply Progressive Disclosure (1 primary job, 1-2 resting primary actions, tuck secondary filters/rates/options/ledgers into 1-tap drawers)",
+                    ctx.visible_buttons.len(),
+                    coverage * 100.0
+                ),
+                bounds: ctx.screen_bounds,
+            });
+        }
     }
 }
 
@@ -1947,8 +2069,11 @@ pub fn analyze_safe_areas(doc: &ScreenDoc) -> SafeAreaAnalysis {
                 usable_bounds,
                 warnings: &mut dev_warnings,
                 nodes: &mut dev_nodes,
+                top_panels: Vec::new(),
+                visible_buttons: Vec::new(),
             };
-            analyze_node_on_device(&mut ctx, &doc.root, usable_bounds, None, true, false, None);
+            analyze_node_on_device(&mut ctx, &doc.root, usable_bounds, None, true, false, false, None);
+            check_hud_collisions_and_cramming(&mut ctx);
         }
 
         let mut safe_zones = vec![json!({
@@ -4402,4 +4527,60 @@ pub fn ui_kit_screen_doc(
         root: preset_root_frame(children),
     };
     validate_screen_doc(doc)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn safe_area_analyzer_flags_hud_collisions_and_crammed_mobile_hud() {
+        let mut buttons = Vec::new();
+        for i in 0..8 {
+            let x = 20 + (i % 4) * 190;
+            let y = 70 + (i / 4) * 60;
+            buttons.push(json!({
+                "name": format!("ActionBtn{i}"),
+                "class_name": "TextButton",
+                "props": {
+                    "Position": [[0, x], [0, y]],
+                    "Size": [[0, 180], [0, 48]],
+                    "BackgroundColor3": "#5B21B6",
+                    "Text": format!("Action {i}"),
+                    "TextColor3": "#FFFFFF"
+                }
+            }));
+        }
+        buttons.push(json!({
+            "name": "CollidingCurrencyStrip",
+            "class_name": "Frame",
+            "props": {
+                "Position": [[0, 20], [0, 70]],
+                "Size": [[0, 200], [0, 48]],
+                "BackgroundColor3": "#0C0E14"
+            }
+        }));
+        let crammed_doc = parse_and_validate_screen_str(
+            &json!({
+                "version": 1,
+                "name": "CrammedHud",
+                "ignore_gui_inset": true,
+                "root": {
+                    "name": "HudRoot",
+                    "class_name": "Frame",
+                    "props": { "Size": [[1, 0], [1, 0]], "BackgroundTransparency": 1 },
+                    "children": buttons
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let analysis = analyze_safe_areas(&crammed_doc);
+        let codes: Vec<&str> = analysis.warnings.iter().map(|w| w.code.as_str()).collect();
+        assert!(codes.contains(&"hud_collision"), "expected hud_collision: {codes:?}");
+        assert!(
+            codes.contains(&"mobile_crammed_hud"),
+            "expected mobile_crammed_hud: {codes:?}"
+        );
+    }
 }
