@@ -371,7 +371,7 @@ Studio-Native & Live Verification Default:\n\
 RESEARCH, ART, 3D, AUDIO & LIVEOPS:\n\
 - research_roblox_game / teardown_game / teardown_get / teardown_play_live / teardown_youtube_frames / teardown_screenshot / teardown_spec / watch_and_map / market_taste_snapshot / market_taste_refresh / launch_loop / art_workflow / web_search / web_fetch / reference_search\n\
 - economy_sim / monetization_audit / publish_guard {{autofix?}} / project_dependencies / project_snapshot / project_inspect_image / skills_search / skills_read / contract_init / contract_get / contract_verify_update\n\
-- art_generate {{prompt,out_path,references}} / render_pixel_sprite {{mode?,spec_path|spec,out_dir,variants?,build_clips?,strict_qc?,scale?}} / image_process / art_pack_card / ui_kit_presets / ui_kit_generate {{layout,skin,sheet,provider?,mode?}} / ui_kit_scaffold {{with_wally_fusion?}} (10 Rules: panels_sheet, cartoon_icons_sheet, card_borders_sheet; `AnimeUiKit` + `R15AvatarKit` + `MaterialVariantsKit` + `Fusion`; `blender_studio_3d`/`per_icon`, zero `procedural_fallback`; >=70% crisp PNGs w/ BackgroundTransparency=1)\n\
+- art_generate {{prompt,out_path,references}} / render_pixel_sprite {{mode?,spec_path|spec,out_dir,variants?,build_clips?,strict_qc?,scale?}} / pixel_slice_sheet {{sheet_path,out_dir,id?,title?,rows?,cols?,key_color?,lattice_step?,colors?,scale?,portrait_path?}} / image_process / art_pack_card / ui_kit_presets / ui_kit_generate {{layout,skin,sheet,provider?,mode?}} / ui_kit_scaffold {{with_wally_fusion?}} (10 Rules: panels_sheet, cartoon_icons_sheet, card_borders_sheet; `AnimeUiKit` + `R15AvatarKit` + `MaterialVariantsKit` + `Fusion`; `blender_studio_3d`/`per_icon`, zero `procedural_fallback`; >=70% crisp PNGs w/ BackgroundTransparency=1)\n\
 - asset_forge_autoproduce {{asset,mode:\"prop|character\",subject,builder:\"tripo_canvas|tripo_api|blender_mcp\"}} (Main 3D for new swarms = Tripo Agentic Canvas `studio.tripo3d.ai/canvas` via CLI-Anything `adapter_invoke` `tripo-agentic-canvas-cli`, API-Anything `tripo-openapi-v3-http`, or `POST /api/tripo/canvas`; Default Free 3D = Blender MCP `blender-mcp-oss` + `mesh_generate` + `blender_session_exec` with Roblox Stylization defaults: 1u=1 stud, Y=0 ground pivot, `-Z` forward, chunky stylized silhouettes, crisp bevels, satin PBR roughness 0.62–0.85, zero foil blowout, `.mesh` v2.00 + `SurfaceAppearance`; NEVER stretch neural meshes >15 studs for buildings) / custom_characters_compile / terrain_sculpt / scene_graph_plan / scene_graph_audit / blender_session_exec / blender_session_export / polyhaven_search / polyhaven_import / library_search / library_import / library_index_local / vfx_effect_generate / juice_kit_generate / vfx_flipbook_generate (pass `source_image` = a project-relative image_gen sheet to import it instead of drawing one) / pbr_material_generate / mesh_generate / blender_build_map {{preset}} / audio_generate / sfx_pack_list|install|search|use / music_search|import / adapter_list|invoke\n\
 - opencloud_status / opencloud_luau_execute / creator_hub_status / creator_hub_setup / creator_hub_configure / assets_authorise / assets_upload / assets_moderation_poll / assets_codegen / products_sync / products_codegen / universe_get / universe_set\n\
 - liveops_datastore_list / liveops_datastore_get / liveops_datastore_set / liveops_messaging_publish / liveops_remote_config_push / liveops_telemetry_codegen / liveops_telemetry_sync / liveops_telemetry_summary / liveops_analytics_get / liveops_thumbnails_status / project_publish\n\n\
@@ -5136,6 +5136,15 @@ impl Agent {
                 let text = res.to_string();
                 transcript.push(format!("tool render_pixel_sprite -> {text}"));
                 Ok(format!("tool_result: render_pixel_sprite: {text}"))
+            }
+            "pixel_slice_sheet" => {
+                let root = self
+                    .effective_project_root()
+                    .unwrap_or_else(|| self.effective_assets_root());
+                let res = crate::codeart_pixel::slice_single_sheet(&root, args)?;
+                let text = res.to_string();
+                transcript.push(format!("tool pixel_slice_sheet -> {text}"));
+                Ok(format!("tool_result: pixel_slice_sheet: {text}"))
             }
             "launch_loop" => {
                 let text = crate::launch_loop::tool(&self.effective_assets_root(), args)?.to_string();

@@ -1280,8 +1280,25 @@ fn resolve_reference_images(root: &Path, body: &Value) -> ArtRes<Vec<ResolvedRef
             raw_paths.push(t.to_string());
         }
     };
-    for arr_key in ["reference_images", "ref_images", "references", "weapon_sheets"] {
-        if let Some(arr) = body.get(arr_key).and_then(Value::as_array) {
+    let mut style_refs: Vec<String> = Vec::new();
+    if let Some(s) = body.get("style_ref").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+        style_refs.push(s.to_string());
+    }
+    if let Some(arr) = body.get("style_refs").and_then(Value::as_array) {
+        for v in arr {
+            if let Some(s) = v.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                if !style_refs.iter().any(|x| x == s) {
+                    style_refs.push(s.to_string());
+                }
+            }
+        }
+    }
+    // Preserve exact positional role order: [character_ref, attack_ref?, remaining explicit..., style_ref?]
+    for (single_k, multi_k) in [("character_ref", "character_refs"), ("attack_ref", "attack_refs")] {
+        if let Some(single) = body.get(single_k).and_then(Value::as_str) {
+            push_unique(single);
+        }
+        if let Some(arr) = body.get(multi_k).and_then(Value::as_array) {
             for v in arr {
                 if let Some(s) = v.as_str() {
                     push_unique(s);
@@ -1289,10 +1306,28 @@ fn resolve_reference_images(root: &Path, body: &Value) -> ArtRes<Vec<ResolvedRef
             }
         }
     }
+    for arr_key in ["reference_images", "ref_images", "references", "weapon_sheets"] {
+        if let Some(arr) = body.get(arr_key).and_then(Value::as_array) {
+            for v in arr {
+                if let Some(s) = v.as_str() {
+                    let t = s.trim();
+                    if !style_refs.iter().any(|sr| sr == t) {
+                        push_unique(t);
+                    }
+                }
+            }
+        }
+    }
     for single_key in ["reference_image", "ref_image", "weapon_sheet"] {
         if let Some(single) = body.get(single_key).and_then(Value::as_str) {
-            push_unique(single);
+            let t = single.trim();
+            if !style_refs.iter().any(|sr| sr == t) {
+                push_unique(t);
+            }
         }
+    }
+    for sr in &style_refs {
+        push_unique(sr);
     }
     if raw_paths.len() > 8 {
         return art_bad("At most 8 reference images are supported per generation.");
@@ -1301,14 +1336,47 @@ fn resolve_reference_images(root: &Path, body: &Value) -> ArtRes<Vec<ResolvedRef
     for rel in raw_paths {
         let abs = safe_rel(root, &rel)?;
         if !abs.is_file() {
-            return art_err(404, format!("Reference image '{rel}' not found in project."));
+            return art_bad(format!("Reference image '{rel}' not found in project."));
         }
         let bytes = std::fs::read(&abs)
-            .map_err(|e| Oc { status: 500, msg: format!("read reference '{rel}': {e}") })?;
+            .map_err(|e| Oc { status: 400, msg: format!("read reference '{rel}': {e}") })?;
         let (mime, _) = detect_image_mime(&bytes).map_err(|e| Oc { status: 400, msg: format!("reference '{rel}': {e}") })?;
         out.push((rel, abs, bytes, mime));
     }
     Ok(out)
+}
+
+fn build_reference_hashes(refs: &[ResolvedRefImage], body: &Value) -> Vec<Value> {
+    let matches_role = |rel: &str, single: &str, multi: &str| -> bool {
+        body.get(single)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            == Some(rel)
+            || body
+                .get(multi)
+                .and_then(Value::as_array)
+                .is_some_and(|a| a.iter().any(|v| v.as_str().map(str::trim) == Some(rel)))
+    };
+    refs.iter()
+        .map(|(rel, _, bytes, mime)| {
+            let role = if matches_role(rel, "character_ref", "character_refs") {
+                "character_ref"
+            } else if matches_role(rel, "attack_ref", "attack_refs") {
+                "attack_ref"
+            } else if matches_role(rel, "style_ref", "style_refs") {
+                "style_ref"
+            } else {
+                "reference"
+            };
+            json!({
+                "path": rel,
+                "sha256": sha256_hex(bytes),
+                "bytes": bytes.len(),
+                "mime": mime,
+                "role": role,
+            })
+        })
+        .collect()
 }
 
 const ALLOWED_CHATGPT_SUBMIT_METHODS: [&str; 6] = [
@@ -1468,6 +1536,7 @@ struct PendingAngleStaged {
     meta: Value,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn stage_pending_angle_candidate(
     root: &Path,
     target_rel: &str,
@@ -1476,6 +1545,7 @@ fn stage_pending_angle_candidate(
     kind: &str,
     prompt: &str,
     ref_rels: &[String],
+    ref_hashes: &[Value],
 ) -> ArtRes<PendingAngleStaged> {
     let _ = std::fs::remove_file(staged_out);
     let staged_cand = cli_json
@@ -1515,6 +1585,7 @@ fn stage_pending_angle_candidate(
         "kind": kind,
         "prompt": prompt,
         "reference_images": ref_rels,
+        "reference_hashes": ref_hashes,
         "requested_path": target_rel,
         "candidate_path": cand_rel,
         "candidate_sha256": sha,
@@ -1646,6 +1717,7 @@ pub(crate) fn run_chatgpt_turnaround_image(
             kind,
             prompt,
             &[],
+            &[],
         )
         .map_err(|e| e.msg)?;
         let _ = append_art_log(
@@ -1695,6 +1767,18 @@ pub(crate) fn run_chatgpt_turnaround_image(
 /// Never uses Higgsfield / Soul Cinema.
 pub fn art_generate(store: &SecretStore, root: &Path, body: &Value) -> ArtRes<Value> {
     let mut locked = body.clone();
+    let resolved_out_rel = default_out_path(&locked);
+    let resolved_kind = locked
+        .get("kind")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("card")
+        .to_string();
+    if let Some(obj) = locked.as_object_mut() {
+        obj.entry("out_path".to_string()).or_insert_with(|| json!(resolved_out_rel));
+        obj.entry("kind".to_string()).or_insert_with(|| json!(resolved_kind));
+    }
     if let Err(msg) = crate::style_lock::attach(root, &mut locked) {
         return art_bad(msg);
     }
@@ -1829,6 +1913,7 @@ pub fn art_generate(store: &SecretStore, root: &Path, body: &Value) -> ArtRes<Va
     }
 
     let ref_rels: Vec<String> = refs.iter().map(|r| r.0.clone()).collect();
+    let ref_hashes: Vec<Value> = build_reference_hashes(&refs, body);
     let character_art = body
         .get("character_art")
         .and_then(Value::as_bool)
@@ -1919,6 +2004,7 @@ pub fn art_generate(store: &SecretStore, root: &Path, body: &Value) -> ArtRes<Va
                         "kind": kind,
                         "prompt": prompt,
                         "reference_images": ref_rels,
+                        "reference_hashes": ref_hashes,
                         "path": out_rel,
                         "sha256": sha,
                         "bytes": bytes.len(),
@@ -1941,6 +2027,7 @@ pub fn art_generate(store: &SecretStore, root: &Path, body: &Value) -> ArtRes<Va
                         "height": h,
                         "bytes": bytes.len(),
                         "reference_images": ref_rels,
+                        "reference_hashes": ref_hashes,
                         "prop_reference_auto_sourced": prop_reference_auto_sourced,
                     }));
                     let mut reply = json!({
@@ -1958,6 +2045,7 @@ pub fn art_generate(store: &SecretStore, root: &Path, body: &Value) -> ArtRes<Va
                         "height": h,
                         "bytes": bytes.len(),
                         "reference_images": ref_rels,
+                        "reference_hashes": ref_hashes,
                         "metadata": meta,
                     });
                     if prop_reference_auto_sourced {
@@ -1975,6 +2063,7 @@ pub fn art_generate(store: &SecretStore, root: &Path, body: &Value) -> ArtRes<Va
                         kind,
                         &prompt,
                         &ref_rels,
+                        &ref_hashes,
                     )?;
                     let _ = append_art_log(root, &json!({
                         "at": now_iso(),
@@ -1988,6 +2077,7 @@ pub fn art_generate(store: &SecretStore, root: &Path, body: &Value) -> ArtRes<Va
                         "height": staged.height,
                         "bytes": staged.bytes_len,
                         "reference_images": ref_rels,
+                        "reference_hashes": ref_hashes,
                     }));
                     let ref_urls: Vec<String> = ref_rels.iter().map(|r| art_image_url(project_param, r)).collect();
                     Ok(json!({
@@ -2006,6 +2096,7 @@ pub fn art_generate(store: &SecretStore, root: &Path, body: &Value) -> ArtRes<Va
                         "height": staged.height,
                         "bytes": staged.bytes_len,
                         "reference_images": ref_rels,
+                        "reference_hashes": ref_hashes,
                         "reference_urls": ref_urls,
                         "angle_review": staged.meta["angle_review"],
                         "note": "Verified character candidate staged for pixel review; inspect candidate vs reference and call POST /api/art/approve to promote.",
@@ -2257,6 +2348,7 @@ fn art_generate_gemini(
 
     let (w, h) = image_dimensions(&bytes).unwrap_or((0, 0));
     let sha = sha256_hex(&bytes);
+    let ref_hashes = build_reference_hashes(refs, body);
     let meta_rel = meta_path_for(out_rel);
     let mut meta = json!({
         "version": 1,
@@ -2266,6 +2358,7 @@ fn art_generate_gemini(
         "kind": kind,
         "prompt": prompt,
         "reference_images": ref_rels,
+        "reference_hashes": ref_hashes,
         "path": out_rel,
         "sha256": sha,
         "bytes": bytes.len(),
@@ -2289,6 +2382,7 @@ fn art_generate_gemini(
         "height": h,
         "bytes": bytes.len(),
         "reference_images": ref_rels,
+        "reference_hashes": ref_hashes,
         "prop_reference_auto_sourced": prop_reference_auto_sourced,
     }));
 
@@ -2307,6 +2401,7 @@ fn art_generate_gemini(
         "height": h,
         "bytes": bytes.len(),
         "reference_images": ref_rels,
+        "reference_hashes": ref_hashes,
         "metadata": meta,
     });
     if prop_reference_auto_sourced {
@@ -2447,6 +2542,7 @@ fn art_generate_openai(
 
     let (w, h) = image_dimensions(&bytes).unwrap_or((0, 0));
     let sha = sha256_hex(&bytes);
+    let ref_hashes = build_reference_hashes(refs, body);
     let meta_rel = meta_path_for(out_rel);
     let mut meta = json!({
         "version": 1,
@@ -2456,6 +2552,7 @@ fn art_generate_openai(
         "kind": kind,
         "prompt": prompt,
         "reference_images": ref_rels,
+        "reference_hashes": ref_hashes,
         "path": out_rel,
         "sha256": sha,
         "bytes": bytes.len(),
@@ -2479,6 +2576,7 @@ fn art_generate_openai(
         "height": h,
         "bytes": bytes.len(),
         "reference_images": ref_rels,
+        "reference_hashes": ref_hashes,
         "prop_reference_auto_sourced": prop_reference_auto_sourced,
     }));
 
@@ -2497,6 +2595,7 @@ fn art_generate_openai(
         "height": h,
         "bytes": bytes.len(),
         "reference_images": ref_rels,
+        "reference_hashes": ref_hashes,
         "metadata": meta,
     });
     if prop_reference_auto_sourced {
