@@ -5718,6 +5718,10 @@ fn execute_agent_tool(
             let project_dir = handle.state.lock().unwrap().project_dir.clone();
             crate::codeart_pixel::render(&project_dir, args)
         }
+        "pixel_slice_sheet" => {
+            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            crate::codeart_pixel::slice_single_sheet(&project_dir, args)
+        }
         "launch_loop" => crate::launch_loop::tool(shared.data_dir.as_deref().ok_or("launch_loop needs OpenRO started with a data folder")?, args),
         "economy_sim" => {
             let r = project_ref_for_run(handle);

@@ -5581,7 +5581,23 @@ pub fn route(ctx: &Ctx, method: &str, path: &str, query: &str, body: &Value) -> 
                         return bad("art_generate cannot write into gitignored art/references/.");
                     }
                 }
-                if let Some(res) = crate::tool_adapters::maybe_invoke_override(&actx, "image_gen", explicit, body) {
+                let mut guarded = body.clone();
+                let resolved_out = crate::assets::default_out_path_for_test(&guarded);
+                let resolved_kind = guarded
+                    .get("kind")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("card")
+                    .to_string();
+                if let Some(obj) = guarded.as_object_mut() {
+                    obj.entry("out_path".to_string()).or_insert_with(|| json!(resolved_out));
+                    obj.entry("kind".to_string()).or_insert_with(|| json!(resolved_kind));
+                }
+                if let Err(msg) = crate::style_lock::attach(&root, &mut guarded) {
+                    return bad(msg);
+                }
+                if let Some(res) = crate::tool_adapters::maybe_invoke_override(&actx, "image_gen", explicit, &guarded) {
                     return res.map_err(|e| Oc {
                         status: if e.contains("prohibited") || e.contains("blocked_ssrf") || e.contains("invalid") {
                             400
@@ -5591,7 +5607,7 @@ pub fn route(ctx: &Ctx, method: &str, path: &str, query: &str, body: &Value) -> 
                         msg: e,
                     });
                 }
-                crate::assets::art_generate(&ctx.store, &root, body)
+                crate::assets::art_generate(&ctx.store, &root, &guarded)
             })
             .map(ok_json),
         ("POST", ["art", "approve"]) => art_root(ctx, body.get("project").and_then(Value::as_str))
@@ -5618,6 +5634,12 @@ pub fn route(ctx: &Ctx, method: &str, path: &str, query: &str, body: &Value) -> 
         ("POST", ["art", "pixel-render"]) => art_root(ctx, body.get("project").and_then(Value::as_str))
             .and_then(|root| {
                 crate::codeart_pixel::render(&root, body)
+                    .map_err(|msg| Oc { status: 400, msg })
+            })
+            .map(ok_json),
+        ("POST", ["art", "sprite-sheet-slice"]) => art_root(ctx, body.get("project").and_then(Value::as_str))
+            .and_then(|root| {
+                crate::codeart_pixel::slice_single_sheet(&root, body)
                     .map_err(|msg| Oc { status: 400, msg })
             })
             .map(ok_json),

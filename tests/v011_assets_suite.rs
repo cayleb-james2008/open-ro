@@ -799,13 +799,13 @@ sys.exit(0)
     assert_eq!(icon_res["status"], "generated");
 
     // ChatGPT exit code mappings: 7 (refused), 2 (login), 4 (ui drift), 6 (rate limit), 8 (driver)
-    let (st_e7, e7) = http_json(port, "POST", "/api/art/generate", &json!({ "project": "demo-uacg", "character_art": false, "prompt": "MOCK_EXIT_7" }));
+    let (st_e7, e7) = http_json(port, "POST", "/api/art/generate", &json!({ "project": "demo-uacg", "character_art": false, "character_ref": sel["reference_path"], "prompt": "MOCK_EXIT_7" }));
     assert_eq!(st_e7, 200);
     assert_eq!(e7["refused"], true);
-    assert_eq!(http_json(port, "POST", "/api/art/generate", &json!({ "project": "demo-uacg", "character_art": false, "prompt": "MOCK_EXIT_2" })).0, 503);
-    assert_eq!(http_json(port, "POST", "/api/art/generate", &json!({ "project": "demo-uacg", "character_art": false, "prompt": "MOCK_EXIT_4" })).0, 502);
-    assert_eq!(http_json(port, "POST", "/api/art/generate", &json!({ "project": "demo-uacg", "character_art": false, "prompt": "MOCK_EXIT_6" })).0, 429);
-    assert_eq!(http_json(port, "POST", "/api/art/generate", &json!({ "project": "demo-uacg", "character_art": false, "prompt": "MOCK_EXIT_8" })).0, 503);
+    assert_eq!(http_json(port, "POST", "/api/art/generate", &json!({ "project": "demo-uacg", "character_art": false, "character_ref": sel["reference_path"], "prompt": "MOCK_EXIT_2" })).0, 503);
+    assert_eq!(http_json(port, "POST", "/api/art/generate", &json!({ "project": "demo-uacg", "character_art": false, "character_ref": sel["reference_path"], "prompt": "MOCK_EXIT_4" })).0, 502);
+    assert_eq!(http_json(port, "POST", "/api/art/generate", &json!({ "project": "demo-uacg", "character_art": false, "character_ref": sel["reference_path"], "prompt": "MOCK_EXIT_6" })).0, 429);
+    assert_eq!(http_json(port, "POST", "/api/art/generate", &json!({ "project": "demo-uacg", "character_art": false, "character_ref": sel["reference_path"], "prompt": "MOCK_EXIT_8" })).0, 503);
 
     // Gemini with 1-N reference images + safety block handling
     let (st_gem, gem) = http_json(
@@ -822,11 +822,12 @@ sys.exit(0)
     );
     assert_eq!(st_gem, 200, "gemini failed: {gem}");
     assert_eq!(gem["provider"], "gemini");
+    assert_eq!(gem["metadata"]["reference_hashes"].as_array().unwrap().len(), 1);
     let (_, gem_ref) = http_json(
         port,
         "POST",
         "/api/art/generate",
-        &json!({ "project": "demo-uacg", "provider": "gemini", "prompt": "TRIGGER_SAFETY_BLOCK" }),
+        &json!({ "project": "demo-uacg", "provider": "gemini", "character_ref": sel["reference_path"], "prompt": "TRIGGER_SAFETY_BLOCK" }),
     );
     assert_eq!(gem_ref["refused"], true);
 
@@ -845,6 +846,7 @@ sys.exit(0)
     );
     assert_eq!(st_oai, 200, "openai failed: {oai}");
     assert_eq!(oai["provider"], "openai");
+    assert_eq!(oai["metadata"]["reference_hashes"].as_array().unwrap().len(), 1);
 
     // ---- 6. Pillow image_ops: transparent 9-slice frame + remove_bg + pack-card + script denylist ----
     let (st_frame, frame) = http_json(
@@ -1102,6 +1104,10 @@ print(json.dumps({{"ok": True, "out": out, "width": 1, "height": 1, "model_ui": 
     )
     .expect("ref_image alias should succeed");
     assert_eq!(res["ok"], true);
+    let ref_hashes = res["metadata"]["reference_hashes"].as_array().expect("reference_hashes in meta");
+    assert_eq!(ref_hashes.len(), 1);
+    assert_eq!(ref_hashes[0]["path"], "art/references/naruto_uzumaki.png");
+    assert_eq!(ref_hashes[0]["sha256"].as_str().unwrap().len(), 64);
     let args: Vec<String> = serde_json::from_str(&std::fs::read_to_string(&argv_dump).unwrap()).unwrap();
     let sm_pos = args.iter().position(|a| a == "--submit-method").expect("missing --submit-method");
     assert_eq!(args[sm_pos + 1], "keyboard-button");
@@ -1149,7 +1155,8 @@ print(json.dumps({{"ok": True, "out": out, "width": 1, "height": 1, "model_ui": 
             &json!({
                 "prompt": "clean anime emblem",
                 "out_path": "art/cards/env_g65.png",
-                "character_art": false
+                "character_art": false,
+                "character_ref": "art/references/naruto_uzumaki.png"
             }),
         )
         .expect("env submit_method override should succeed");
@@ -1167,6 +1174,7 @@ print(json.dumps({{"ok": True, "out": out, "width": 1, "height": 1, "model_ui": 
             "prompt": "test",
             "out_path": "art/cards/bad_g65.png",
             "character_art": false,
+            "character_ref": "art/references/naruto_uzumaki.png",
             "submit_method": "--evil-flag;rm"
         }),
     )
@@ -1182,12 +1190,26 @@ print(json.dumps({{"ok": True, "out": out, "width": 1, "height": 1, "model_ui": 
             &json!({
                 "prompt": "test",
                 "out_path": "art/cards/bad_env_g65.png",
-                "character_art": false
+                "character_art": false,
+                "character_ref": "art/references/naruto_uzumaki.png"
             }),
         )
         .unwrap_err();
         assert_eq!(bad_env_res.status, 400, "{bad_env_res:?}");
     }
+
+    // 5. Character/card generation with 0 refs fails closed with HTTP 400.
+    let no_ref_err = openro_rs::assets::art_generate(
+        &store,
+        &project_dir,
+        &json!({
+            "prompt": "anime fighter card",
+            "out_path": "art/cards/no_ref_g65.png"
+        }),
+    )
+    .unwrap_err();
+    assert_eq!(no_ref_err.status, 400, "{no_ref_err:?}");
+    assert!(no_ref_err.msg.contains("character reference"), "{no_ref_err:?}");
 
     let _ = std::fs::remove_dir_all(&root);
 }

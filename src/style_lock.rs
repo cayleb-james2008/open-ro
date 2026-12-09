@@ -8,6 +8,8 @@ const STYLE_REF_DIR: &str = ".openro/visual_refs/style";
 const UI_REF_DIR: &str = ".openro/visual_refs/ui";
 const MAX_REFS: usize = 8;
 pub const STYLE_INSTRUCTION: &str = "Study the attached reference images for the game's UI art style: outline weight, shading steps, colour saturation, glint placement and polish. Copy no objects, subjects, logos or layout from them; draw only the asset requested above.";
+pub const STYLE_ANCHOR_ANTI_BLEED: &str = "STYLE ANCHOR RULE: From the attached style anchor image, copy ONLY pixel grid scale, outline weight, palette discipline, and shading style. NEVER copy the style anchor's pose, outfit, hair, accessories, weapon, or attack — take ALL character design, outfit, accessories, weapons, and canonical attack strictly from the character/attack reference images.";
+pub const CHARACTER_VFX_SEPARATION_RULE: &str = "CHARACTER-VFX SEPARATION RULE: Draw CLEAN character body, outfit, held weapon, and combat pose ONLY — ZERO baked-in projectiles, flying beams, blasts, or wide shockwaves extending beyond the body/weapon stance. Generate projectiles, flying slashes, beams, and hit bursts as separate VFX assets spawned at release_anchor.";
 
 const UI_KINDS: [&str; 18] = [
     "icon", "ui", "ui_icon", "ui_sheet", "frame", "button", "badge", "panel", "gamepass", "game_pass",
@@ -16,6 +18,19 @@ const UI_KINDS: [&str; 18] = [
 
 const PIXEL_SPRITE_KINDS: [&str; 6] = [
     "pixel_sprite", "sprite", "sprite_sheet", "pixel_character", "pixel_icon", "pixel_prop",
+];
+
+const CHARACTER_REF_KINDS: [&str; 10] = [
+    "pixel_sprite",
+    "sprite",
+    "sprite_sheet",
+    "pixel_character",
+    "character",
+    "card",
+    "portrait",
+    "headshot",
+    "bust",
+    "avatar",
 ];
 
 /// True for any asset that is part of the game's UI (by kind, or by living under art/ or assets/ UI & GamePass dirs).
@@ -38,6 +53,80 @@ pub fn is_pixel_sprite_class(kind: &str, path: &str) -> bool {
     PIXEL_SPRITE_KINDS.contains(&k.as_str())
         || p.starts_with("art/sprites/")
         || p.starts_with("assets/sprites/")
+}
+
+/// True for character, portrait, card, headshot, or pixel-sprite generations that MUST attach
+/// at least one verified on-disk character reference image (`character_ref` or `reference_images[0]`).
+pub fn is_character_ref_class(kind: &str, path: &str) -> bool {
+    let k = kind.trim().to_ascii_lowercase();
+    let p = path.replace('\\', "/");
+    let is_milestone_art = p.starts_with("art/m")
+        && p.as_bytes().get(5).is_some_and(u8::is_ascii_digit)
+        && p.as_bytes().get(6) == Some(&b'_');
+    CHARACTER_REF_KINDS.contains(&k.as_str())
+        || p.starts_with("art/sprites/")
+        || p.starts_with("assets/sprites/")
+        || p.starts_with("art/cards/")
+        || p.starts_with("assets/images/cards/")
+        || p.starts_with("assets/cards/")
+        || p.starts_with("art/characters/")
+        || p.starts_with("assets/characters/")
+        || p.starts_with("art/portraits/")
+        || is_milestone_art
+}
+
+fn has_valid_image_magic(bytes: &[u8]) -> bool {
+    (bytes.len() >= 8 && bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]))
+        || (bytes.len() >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF)
+        || (bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP")
+        || (bytes.len() >= 6 && (&bytes[0..6] == b"GIF87a" || &bytes[0..6] == b"GIF89a"))
+}
+
+/// Verify a project-relative reference path stays under `root`, exists on disk, and contains
+/// valid PNG/JPEG/WebP/GIF image bytes before calling any image generator.
+pub fn validate_ref_image_on_disk(root: &Path, rel: &str) -> Result<std::path::PathBuf, String> {
+    let clean = rel.trim().replace('\\', "/");
+    if clean.is_empty() {
+        return Err("Reference image path cannot be empty.".into());
+    }
+    let p = Path::new(&clean);
+    if p.is_absolute()
+        || p.components()
+            .any(|c| matches!(c, std::path::Component::ParentDir | std::path::Component::RootDir | std::path::Component::Prefix(_)))
+    {
+        return Err(format!("Reference image '{rel}' must be a relative path inside the project."));
+    }
+    let abs = root.join(p);
+    if !abs.is_file() {
+        return Err(format!(
+            "Reference image '{rel}' does not exist on disk under project root (expected readable image file)."
+        ));
+    }
+    let bytes = std::fs::read(&abs)
+        .map_err(|e| format!("Reference image '{rel}' is unreadable on disk: {e}"))?;
+    if !has_valid_image_magic(&bytes) {
+        return Err(format!(
+            "Reference image '{rel}' is not a valid readable image (expected PNG, JPEG, WebP, or GIF)."
+        ));
+    }
+    Ok(abs)
+}
+
+fn collect_str_field(body: &Value, single: &str, multi: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(s) = body.get(single).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+        out.push(s.to_string());
+    }
+    if let Some(arr) = body.get(multi).and_then(Value::as_array) {
+        for v in arr {
+            if let Some(s) = v.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                if !out.iter().any(|x| x == s) {
+                    out.push(s.to_string());
+                }
+            }
+        }
+    }
+    out
 }
 
 fn is_image(n: &str) -> bool {
@@ -85,17 +174,26 @@ pub fn refs(root: &Path) -> Vec<String> {
     out
 }
 
-/// Put the style references on a generation request. Style refs go first, then the caller's own,
-/// up to the provider cap. The first referenced UI generation becomes the lock. Fails when a UI
-/// asset has no style reference at all.
+/// Put the style and character references on a generation request:
+/// - Character, portrait, card, headshot, and pixel-sprite generations (`is_character_ref_class`)
+///   MUST attach at least one existing, readable on-disk character reference (`character_ref` or
+///   `reference_images[0]`). Passing only `style_ref` or zero refs fails closed.
+/// - Structured role fields (`character_ref`, `attack_ref`, `style_ref`) preserve exact positional
+///   order `[character_ref, attack_ref?, ..., style_ref?]`, and when a style anchor is attached
+///   inject `STYLE_ANCHOR_ANTI_BLEED` so pose, outfit, weapon, and attack never bleed from the anchor.
+/// - Every referenced file path is verified to exist and be a valid readable image on disk before
+///   any image generator runs.
+/// - UI assets (`is_ui_class`) keep the game's UI style-lock refs first and carry `STYLE_INSTRUCTION`.
 pub fn attach(root: &Path, body: &mut Value) -> Result<(), String> {
     let kind = body["kind"].as_str().unwrap_or("").to_string();
     let out = body["out_path"].as_str().unwrap_or("").to_string();
     let ui_class = is_ui_class(&kind, &out);
     let pixel_sprite = is_pixel_sprite_class(&kind, &out);
-    if !ui_class && !pixel_sprite {
-        return Ok(());
-    }
+    let char_class = is_character_ref_class(&kind, &out);
+
+    let char_refs = collect_str_field(body, "character_ref", "character_refs");
+    let attack_refs = collect_str_field(body, "attack_ref", "attack_refs");
+    let style_refs = collect_str_field(body, "style_ref", "style_refs");
     let explicit: Vec<String> = ["reference_images", "ref_images", "references"]
         .iter()
         .filter_map(|k| body[*k].as_array())
@@ -104,16 +202,44 @@ pub fn attach(root: &Path, body: &mut Value) -> Result<(), String> {
         .filter_map(|v| v.as_str().map(|s| s.trim().to_string()))
         .filter(|s| !s.is_empty())
         .collect();
-    if pixel_sprite && !ui_class && !explicit.is_empty() {
-        // Pixel-sprite workflows (e.g. `pixel_look.py` ask-cast/ask-pose/ask-redraw) rely on exact
-        // positional reference indices ("FIRST image / SECOND image") and explicit pose/ruler copy
-        // instructions. Preserve caller order, never pollute `.openro/style_lock.json`, and never
-        // append the UI-only `STYLE_INSTRUCTION` ("Copy no objects, subjects, logos or layout").
-        let mut ordered = Vec::new();
-        for e in explicit {
-            if !ordered.contains(&e) {
-                ordered.push(e);
-            }
+
+    // Build exact positional order: [character_ref..., attack_ref..., remaining explicit..., style_ref...].
+    let mut ordered: Vec<String> = Vec::new();
+    let mut push_unique = |s: &str| {
+        if !s.is_empty() && !ordered.iter().any(|x| x == s) {
+            ordered.push(s.to_string());
+        }
+    };
+    for r in &char_refs {
+        push_unique(r);
+    }
+    for r in &attack_refs {
+        push_unique(r);
+    }
+    for r in &explicit {
+        if !style_refs.iter().any(|s| s == r) {
+            push_unique(r);
+        }
+    }
+    for r in &style_refs {
+        push_unique(r);
+    }
+
+    // Validate every explicitly referenced file exists and is a valid image on disk.
+    for r in &ordered {
+        validate_ref_image_on_disk(root, r)?;
+    }
+
+    // Character, portrait, card, headshot, and character pixel-sprite generations:
+    // require at least one verified on-disk character reference (`character_ref` or non-style `reference_images[0]`).
+    if char_class && !ui_class {
+        let has_character_ref = !char_refs.is_empty()
+            || explicit.iter().any(|r| !style_refs.iter().any(|s| s == r));
+        if !has_character_ref {
+            return Err(format!(
+                "Character/sprite/card/portrait asset '{}' requires at least one existing, readable on-disk character reference image (`character_ref` or `reference_images[0]`). Provide a verified character reference (plus optional `attack_ref` and `style_ref`) before generating.",
+                if out.is_empty() { &kind } else { &out }
+            ));
         }
         ordered.truncate(MAX_REFS);
         body["reference_images"] = json!(ordered);
@@ -122,16 +248,76 @@ pub fn attach(root: &Path, body: &mut Value) -> Result<(), String> {
                 o.remove(k);
             }
         }
+        let has_style_anchor = !style_refs.is_empty() || (pixel_sprite && ordered.len() >= 2);
+        if has_style_anchor {
+            let prompt = body["prompt"].as_str().unwrap_or("").to_string();
+            if !prompt.contains("STYLE ANCHOR RULE") {
+                body["prompt"] = json!(if prompt.is_empty() {
+                    STYLE_ANCHOR_ANTI_BLEED.to_string()
+                } else {
+                    format!("{prompt} {STYLE_ANCHOR_ANTI_BLEED}")
+                });
+            }
+        }
+        if pixel_sprite {
+            let prompt = body["prompt"].as_str().unwrap_or("").to_string();
+            if !prompt.contains("CHARACTER-VFX SEPARATION RULE") {
+                body["prompt"] = json!(if prompt.is_empty() {
+                    CHARACTER_VFX_SEPARATION_RULE.to_string()
+                } else {
+                    format!("{prompt} {CHARACTER_VFX_SEPARATION_RULE}")
+                });
+            }
+        }
         return Ok(());
     }
+
+    if !ui_class && !pixel_sprite {
+        if !ordered.is_empty() {
+            ordered.truncate(MAX_REFS);
+            body["reference_images"] = json!(ordered);
+            for k in ["ref_images", "references", "reference_image", "ref_image"] {
+                if let Some(o) = body.as_object_mut() {
+                    o.remove(k);
+                }
+            }
+            if !style_refs.is_empty() {
+                let prompt = body["prompt"].as_str().unwrap_or("").to_string();
+                if !prompt.contains("STYLE ANCHOR RULE") {
+                    body["prompt"] = json!(format!("{prompt} {STYLE_ANCHOR_ANTI_BLEED}"));
+                }
+            }
+        }
+        return Ok(());
+    }
+
+    if pixel_sprite && !ui_class && !ordered.is_empty() {
+        // Non-character pixel props/icons (e.g. `pixel_prop`, `pixel_icon`) with explicit refs:
+        // preserve caller order, never pollute `.openro/style_lock.json`, never append UI `STYLE_INSTRUCTION`.
+        ordered.truncate(MAX_REFS);
+        body["reference_images"] = json!(ordered);
+        for k in ["ref_images", "references", "reference_image", "ref_image"] {
+            if let Some(o) = body.as_object_mut() {
+                o.remove(k);
+            }
+        }
+        if !style_refs.is_empty() {
+            let prompt = body["prompt"].as_str().unwrap_or("").to_string();
+            if !prompt.contains("STYLE ANCHOR RULE") {
+                body["prompt"] = json!(format!("{prompt} {STYLE_ANCHOR_ANTI_BLEED}"));
+            }
+        }
+        return Ok(());
+    }
+
     let mut all = refs(root);
-    if all.is_empty() && !explicit.is_empty() {
-        let first: Vec<&String> = explicit.iter().take(4).collect();
+    if all.is_empty() && !ordered.is_empty() {
+        let first: Vec<&String> = ordered.iter().take(4).collect();
         if let Ok(()) = std::fs::create_dir_all(root.join(".openro")) {
             let _ = std::fs::write(root.join(LOCK), json!({"references": first}).to_string());
         }
     }
-    for e in explicit {
+    for e in ordered {
         if !all.contains(&e) {
             all.push(e);
         }
@@ -200,7 +386,9 @@ pub fn audit(root: &Path) -> Vec<String> {
             let target = m["requested_path"].as_str().or(m["candidate_path"].as_str()).unwrap_or(&rel);
             let none = m["reference_images"].as_array().is_none_or(|a| a.is_empty());
             let k = m["kind"].as_str().unwrap_or("");
-            if none && (is_ui_class(k, target) || is_pixel_sprite_class(k, target)) {
+            if none && is_character_ref_class(k, target) {
+                bad.push(format!("{target} was generated without a verified character reference"));
+            } else if none && (is_ui_class(k, target) || is_pixel_sprite_class(k, target)) {
                 bad.push(format!("{target} was generated without the style reference"));
             }
         }
@@ -236,6 +424,27 @@ mod tests {
         std::fs::create_dir_all(d.join(".openro/visual_refs/ui")).unwrap();
         d
     }
+
+    fn write_tiny_png(root: &Path, rel: &str) {
+        let p = root.join(rel);
+        if let Some(parent) = p.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        // Minimal valid 1x1 RGBA PNG bytes
+        const TINY_PNG: &[u8] = &[
+            0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A,
+            0x00, 0x00, 0x00, 0x0D, b'I', b'H', b'D', b'R',
+            0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+            0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+            0x89, 0x00, 0x00, 0x00, 0x0A, b'I', b'D', b'A',
+            b'T', 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+            0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00,
+            0x00, 0x00, 0x00, b'I', b'E', b'N', b'D', 0xAE,
+            0x42, 0x60, 0x82,
+        ];
+        std::fs::write(&p, TINY_PNG).unwrap();
+    }
+
     #[test]
     fn instruction_does_not_read_as_character_art() {
         // The ChatGPT driver refused every referenced game pass over this word.
@@ -244,14 +453,19 @@ mod tests {
     #[test]
     fn ui_assets_always_get_the_style_refs() {
         let d = proj("a");
-        std::fs::write(d.join(".openro/visual_refs/ui/a.png"), "x").unwrap();
+        write_tiny_png(&d, ".openro/visual_refs/ui/a.png");
+        write_tiny_png(&d, "art/other.png");
         let mut b = json!({"kind": "gamepass", "prompt": "vip crown pass", "reference_images": ["art/other.png"]});
         attach(&d, &mut b).unwrap();
         assert_eq!(b["reference_images"], json!([".openro/visual_refs/ui/a.png", "art/other.png"]));
         assert!(b["prompt"].as_str().unwrap().contains("attached reference"));
-        let mut card = json!({"kind": "card", "prompt": "hero"});
+        // Cards are character-class and must NOT silently accept 0 refs; with a real character_ref they keep their own refs.
+        let mut missing_card = json!({"kind": "card", "prompt": "hero"});
+        assert!(attach(&d, &mut missing_card).unwrap_err().contains("character reference"));
+        write_tiny_png(&d, "art/refs/hero.png");
+        let mut card = json!({"kind": "card", "prompt": "hero", "character_ref": "art/refs/hero.png"});
         attach(&d, &mut card).unwrap();
-        assert!(card.get("reference_images").is_none(), "card art keeps its own references");
+        assert_eq!(card["reference_images"], json!(["art/refs/hero.png"]));
     }
     #[test]
     fn source_game_style_refs_come_before_ui_refs() {
@@ -274,6 +488,7 @@ mod tests {
         let d = proj("b");
         let mut b = json!({"kind": "shop_tile", "prompt": "gem pack"});
         assert!(attach(&d, &mut b).unwrap_err().contains("no style reference"));
+        write_tiny_png(&d, "art/ui/seed.png");
         let mut b = json!({"kind": "icon", "prompt": "x", "out_path": "art/ui/x.png", "reference_images": ["art/ui/seed.png"]});
         attach(&d, &mut b).unwrap();
         assert!(std::fs::read_to_string(d.join(LOCK)).unwrap().contains("art/ui/seed.png"), "first referenced asset becomes the lock");
@@ -310,11 +525,13 @@ mod tests {
     fn pixel_sprites_enforce_style_anchor_references() {
         let d = proj("pixel-anchor");
         let mut missing = json!({"kind": "pixel_sprite", "out_path": "art/sprites/hero.png", "prompt": "pixel hero"});
-        assert!(attach(&d, &mut missing).unwrap_err().contains("no style reference"));
+        assert!(attach(&d, &mut missing).unwrap_err().contains("character reference"));
 
         // Explicit pixel-sprite references must NOT pollute `.openro/style_lock.json`, must preserve
         // exact caller positional order (FIRST/SECOND image for pixel_look.py), and must NOT append
         // UI `STYLE_INSTRUCTION` ("Copy no objects, subjects, logos or layout").
+        write_tiny_png(&d, "art/sprites/anchors/ruler.png");
+        write_tiny_png(&d, "art/refs/hero_design.png");
         let mut first = json!({
             "kind": "pixel_sprite",
             "out_path": "art/sprites/hero.png",
@@ -332,9 +549,15 @@ mod tests {
             "pixel_sprite must not get UI STYLE_INSTRUCTION appended: {}",
             first["prompt"]
         );
+        assert!(
+            first["prompt"].as_str().unwrap().contains("STYLE ANCHOR RULE"),
+            "pixel_sprite with style anchor should carry anti-bleed guard: {}",
+            first["prompt"]
+        );
 
         // Even when a UI style lock exists, pixel_sprite with explicit refs preserves caller order first.
-        std::fs::write(d.join(".openro/visual_refs/ui/ui_ref.png"), "x").unwrap();
+        write_tiny_png(&d, ".openro/visual_refs/ui/ui_ref.png");
+        write_tiny_png(&d, "art/sprites/hero_master.png");
         let mut second = json!({
             "kind": "pixel_sprite",
             "out_path": "art/sprites/hero_idle.png",
@@ -346,5 +569,78 @@ mod tests {
             second["reference_images"],
             json!(["art/sprites/hero_master.png", "art/sprites/anchors/ruler.png"])
         );
+    }
+
+    #[test]
+    fn mandatory_character_refs_validate_disk_preserve_role_order_and_block_bleed() {
+        let d = proj("char-ref-gate");
+        write_tiny_png(&d, "art/refs/hero_char.png");
+        write_tiny_png(&d, "art/refs/hero_attack.png");
+        write_tiny_png(&d, "art/refs/cast_anchor.png");
+        std::fs::write(d.join("art/refs/not_an_image.png"), b"plain text not png").unwrap();
+
+        // 1. Zero refs rejected for character/card/portrait/headshot/m2_* paths
+        for (kind, out) in [
+            ("character", "art/characters/a.png"),
+            ("portrait", "art/portraits/a.png"),
+            ("headshot", "art/cards/a.png"),
+            ("sprite_sheet", "art/m2_pilot/a.png"),
+            ("", "assets/images/cards/a.png"),
+        ] {
+            let mut req = json!({"kind": kind, "out_path": out, "prompt": "anime fighter"});
+            let err = attach(&d, &mut req).unwrap_err();
+            assert!(err.contains("character reference"), "kind={kind} out={out} err={err}");
+        }
+
+        // 2. Missing file on disk rejected
+        let mut missing_file = json!({
+            "kind": "pixel_sprite",
+            "out_path": "art/m2_pilot/hero.png",
+            "prompt": "4x2 sheet",
+            "character_ref": "art/refs/does_not_exist.png"
+        });
+        assert!(attach(&d, &mut missing_file).unwrap_err().contains("does not exist on disk"));
+
+        // 3. Invalid / non-image file on disk rejected
+        let mut corrupt_file = json!({
+            "kind": "pixel_sprite",
+            "out_path": "art/m2_pilot/hero.png",
+            "prompt": "4x2 sheet",
+            "character_ref": "art/refs/not_an_image.png"
+        });
+        assert!(attach(&d, &mut corrupt_file).unwrap_err().contains("not a valid readable image"));
+
+        // 4. Character-class with ONLY style_ref (no character_ref) rejected
+        let mut style_only = json!({
+            "kind": "sprite_sheet",
+            "out_path": "art/m2_pilot/hero.png",
+            "prompt": "4x2 sheet",
+            "style_ref": "art/refs/cast_anchor.png"
+        });
+        assert!(attach(&d, &mut style_only).unwrap_err().contains("character reference"));
+
+        // 5. Valid character_ref + attack_ref + style_ref preserves exact positional order and adds anti-bleed guard
+        let mut valid = json!({
+            "kind": "sprite_sheet",
+            "out_path": "art/m2_pilot/king_of_curses_4x2.png",
+            "prompt": "4x2 sprite sheet on #00FF00",
+            "style_ref": "art/refs/cast_anchor.png",
+            "attack_ref": "art/refs/hero_attack.png",
+            "character_ref": "art/refs/hero_char.png"
+        });
+        attach(&d, &mut valid).unwrap();
+        assert_eq!(
+            valid["reference_images"],
+            json!([
+                "art/refs/hero_char.png",
+                "art/refs/hero_attack.png",
+                "art/refs/cast_anchor.png"
+            ])
+        );
+        let p = valid["prompt"].as_str().unwrap();
+        assert!(p.contains("STYLE ANCHOR RULE"), "missing anti-bleed rule: {p}");
+        assert!(p.contains("NEVER copy the style anchor's pose"), "missing pose anti-bleed: {p}");
+        assert!(p.contains("CHARACTER-VFX SEPARATION RULE"), "missing VFX separation rule: {p}");
+        assert!(!d.join(LOCK).exists(), "character gen must not pollute UI style_lock.json");
     }
 }

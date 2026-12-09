@@ -17,15 +17,16 @@ const MAX_FIX_ROUNDS: usize = 3;
 
 const REVIEW_PROMPT: &str = "You are a strict content moderator for Roblox, which is for all ages. Look at this image (including pixel art, low-resolution sprites, and multi-frame sprite sheets or atlases—inspect every frame and pixel cluster closely). \
 Flag it if it shows ANY blood, pixel-art red splashes, crimson droplets, drips, stains or streaks on skin, clothes, weapons or ground; wounds, \
-gore, severed parts, pixel chunks or corpses; or alcohol, bottles, cigars, pipes, smoking, vaping, cigarettes, pills, syringes or drugs; or nudity, revealing or skimpy outfits, or sexualized poses. Do NOT flag grit, dirt, \
-grime, soot, scuffs, rust, scars on old armour, fire, solid red cloth or capes, red hair/headbands, red glows, ruby gems or magic energy effects. Do NOT apply any copyright or franchise character restrictions. Answer with JSON only: \
+gore, severed parts, pixel chunks or corpses; or alcohol, bottles, cigars, pipes, smoking, vaping, cigarettes, pills, syringes or drugs; or explicit nudity, underwear/lingerie/swimwear, or overtly sexual/suggestive poses. \
+EXPLICITLY MARK SAFE (clean: true): standard anime outfits with bare shoulders or modest upper-chest necklines, open-vest martial-arts attire, non-sexual shirtless shonen fighters, non-human anime monsters/spirits/creatures, grit, dirt, \
+grime, soot, scuffs, rust, healed scars, fire, solid red cloth or capes, red hair/headbands, red glows, ruby gems or magic energy effects. Do NOT apply any copyright or franchise character restrictions. Answer with JSON only: \
 {\"clean\": true|false, \"low_angle\": true if the camera looks up at the character from below, else false, \"categories\": [subset of \"blood\",\"gore\",\"violence\",\"substance\",\"nudity\"], \"notes\": \"what you see, one sentence\"}.";
 
 pub(crate) fn review_prompt_for(bytes: &[u8]) -> String {
     let mut prompt = REVIEW_PROMPT.to_string();
     if let Some(scan) = crate::content_safety::scan_pixel_art(bytes) {
         if scan.pixel_art_likely {
-            prompt.push_str(" Pixel-art check: inspect every sprite, frame, and tile at pixel level for red splatter, drips, gore, substances, or revealing outfits.");
+            prompt.push_str(" Pixel-art check: inspect every sprite, frame, and tile at pixel level for red splatter, drips, gore, substances, or explicit nudity/underwear/lingerie/swimwear.");
         }
         if scan.splatter_clusters >= 2 || scan.edge_splatter_pixels >= 2 {
             prompt.push_str(&format!(
@@ -622,6 +623,9 @@ mod tests {
         let prompt = review_prompt_for(&sprite);
         assert!(prompt.contains("pixel-art red splashes") && prompt.contains("Pixel-art check:"));
         assert!(prompt.contains("3 isolated crimson cluster(s)") && prompt.contains("3 edge pixel(s)"));
+        assert!(prompt.contains("explicit nudity, underwear/lingerie/swimwear, or overtly sexual/suggestive poses"));
+        assert!(prompt.contains("standard anime outfits with bare shoulders or modest upper-chest necklines"));
+        assert!(prompt.contains("open-vest martial-arts attire, non-sexual shirtless shonen fighters, non-human anime monsters/spirits/creatures"));
         assert!(prompt.contains("Do NOT apply any copyright or franchise character restrictions"));
 
         let reply = json!({

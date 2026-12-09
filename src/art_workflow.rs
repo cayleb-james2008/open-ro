@@ -18,7 +18,8 @@ static LOCK: Mutex<()> = Mutex::new(());
 const SAFETY: &str = "No blood, gore or substances. No real franchise character or place names in any visible text. Run the content-safety check before upload.";
 const ANCHORS: &str = "Also attach the earlier accepted images of this set as style anchors; a new image is based on them, never made from words alone.";
 
-pub const BUILTIN_PRESETS: [&str; 3] = [
+pub const BUILTIN_PRESETS: [&str; 4] = [
+    "single-sheet-character",
     "pixel-codeart-native",
     "poster-character-swap",
     "pixel-sprite-forge",
@@ -33,6 +34,27 @@ struct WorkflowStore {
 /// Recipes that ship with Open-Ro; the owner picks one with `save_preset`.
 pub fn preset(name: &str) -> Option<Value> {
     match name {
+        "single-sheet-character" => Some(json!({
+            "name": "single-sheet-character",
+            "applies_to": "pixel_sprite",
+            "pipeline": "agent-sprite-forge/single-sheet-4x2",
+            "inputs": [
+                { "role": "character_ref", "what": "REQUIRED on-disk character design reference art (fit, hair, accessories, held weapons; ACX-style public titles only)" },
+                { "role": "attack_ref", "what": "optional on-disk canonical attack/weapon stance reference" },
+                { "role": "style_ref", "what": "optional cast pixel-style anchor (copy ONLY pixel grid scale, outline weight, and shading style — NEVER pose, outfit, weapon, or attack)" }
+            ],
+            "prompt": "1-call 4x2 character sprite sheet workflow: generate ONE evenly spaced 4x2 pixel-art sprite sheet on a flat solid chroma-key backdrop (#00FF00 green, or #FF00FF magenta for green characters; zero grid lines, zero text, zero drop shadows) with CLEAN CHARACTER BODY, OUTFIT, HELD WEAPON, AND POSE ONLY — ZERO baked-in projectiles, flying beams, blasts, or wide shockwaves extending beyond the character's body/weapon stance. Row 1 = 4-frame idle stance (locked foot baseline) and Row 2 = 4-frame clean attack pose (windup -> lunge/aim -> strike/release pose -> recovery), plus 1 matching 3:4 pixel bust portrait. Generate projectiles, flying slashes, beams, and hit bursts as SEPARATE VFX assets (codeart2d fx_build.py or standalone pixel VFX sprites) spawned at the atlas release_anchor and rotated/tweened dynamically across any arena distance or direction. Then run POST /api/art/sprite-sheet-slice (or openro-rs pixel-slice / pixel_slice_sheet) to slice, chroma-key to binary alpha, snap to shared 1x lattice, OKLab-quantize, foot-lock, compute release_anchor, flag any attack frame wider than 1.6x idle width (baked-VFX QC), pack into <= 1024px Roblox Pixelated sheet + ImageRectOffset atlas, and verify content_safety.",
+            "roblox": {
+                "resample_mode": "Pixelated",
+                "resample_enum": "Enum.ResamplerMode.Pixelated",
+                "integer_scale_range": [ROBLOX_MIN_PIXEL_SCALE, ROBLOX_MAX_PIXEL_SCALE],
+                "max_dimension": ROBLOX_MAX_SHEET_DIM,
+                "sheet_properties": ["ImageRectOffset", "ImageRectSize"],
+                "grid": [4, 2],
+                "separate_vfx": true,
+                "max_attack_width_ratio": 1.6
+            }
+        })),
         "pixel-codeart-native" => Some(json!({
             "name": "pixel-codeart-native",
             "applies_to": "pixel_sprite",
