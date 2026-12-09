@@ -5714,6 +5714,10 @@ fn execute_agent_tool(
         "market_taste_snapshot" => tool_market_taste_snapshot(shared, args),
         "market_taste_refresh" => tool_market_taste_refresh(shared),
         "art_workflow" => crate::art_workflow::tool(shared.data_dir.as_deref().ok_or("art_workflow needs OpenRO started with a data folder")?, args),
+        "render_pixel_sprite" => {
+            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            crate::codeart_pixel::render(&project_dir, args)
+        }
         "launch_loop" => crate::launch_loop::tool(shared.data_dir.as_deref().ok_or("launch_loop needs OpenRO started with a data folder")?, args),
         "economy_sim" => {
             let r = project_ref_for_run(handle);

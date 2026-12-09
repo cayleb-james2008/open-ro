@@ -5615,6 +5615,12 @@ pub fn route(ctx: &Ctx, method: &str, path: &str, query: &str, body: &Value) -> 
                 Ok(val)
             })
             .map(ok_json),
+        ("POST", ["art", "pixel-render"]) => art_root(ctx, body.get("project").and_then(Value::as_str))
+            .and_then(|root| {
+                crate::codeart_pixel::render(&root, body)
+                    .map_err(|msg| Oc { status: 400, msg })
+            })
+            .map(ok_json),
         ("POST", ["art", "content-safety"]) => {
             if let Some(text) = body.get("text").and_then(Value::as_str) {
                 let hits = crate::content_safety::scan_names(text);

@@ -36,6 +36,7 @@ pub mod mesh_audit;
 pub mod mesh_turntable;
 pub mod model;
 pub mod opencloud;
+pub mod codeart_pixel;
 pub mod place;
 pub mod playtest;
 pub mod png_io;
