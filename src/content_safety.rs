@@ -233,28 +233,162 @@ pub fn sha256_file(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Cheap tripwire: share of saturated dark-red pixels (blood tones) in a PNG. `None` if not a PNG.
-pub fn scan_pixels(bytes: &[u8]) -> Option<f32> {
-    let (_, _, _, px) = crate::image_ops::decode_png_rgba_pure(bytes).ok()?;
-    let (mut red, mut seen) = (0usize, 0usize);
-    for [r, g, b, a] in px {
-        if a < 128 {
+/// Deterministic pixel-art and red-splatter scan result for a decoded PNG.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PixelArtScan {
+    pub width: u32,
+    pub height: u32,
+    pub pixel_art_likely: bool,
+    pub blood_red_share: f32,
+    pub blood_red_pixels: usize,
+    pub splatter_clusters: usize,
+    pub edge_splatter_pixels: usize,
+    pub needs_explanation: bool,
+}
+
+fn is_blood_red_pixel([r, g, b, a]: [u8; 4]) -> bool {
+    if a < 128 {
+        return false;
+    }
+    let (r, g, b) = (r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0);
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    if max != r || !(0.2..=0.90).contains(&max) || (max - min) / max < 0.58 {
+        return false;
+    }
+    let hue = if max == min { 0.0 } else { (g - b) / (max - min) };
+    hue.abs() <= 0.35 && g <= r * 0.42
+}
+
+fn is_skin_or_neutral_surface([r, g, b, a]: [u8; 4]) -> bool {
+    if a < 128 || is_blood_red_pixel([r, g, b, a]) {
+        return false;
+    }
+    let (r, g, b) = (r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0);
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let luma = 0.299 * r + 0.587 * g + 0.114 * b;
+    let neutral_or_steel = luma >= 0.42 && (max - min) <= 0.28;
+    let skin = r >= 0.52 && g >= 0.34 && b >= 0.24 && r >= g && g >= b * 0.85 && (r - b) <= 0.45;
+    neutral_or_steel || skin
+}
+
+/// Deterministic pixel-art content-safety heuristic: catches blood-toned red pixels,
+/// vivid crimson pixel droplets, scattered splatter clusters, and red-on-skin/steel edges
+/// even on small or integer-upscaled pixel-art sprites and sprite sheets.
+pub fn scan_pixel_art(bytes: &[u8]) -> Option<PixelArtScan> {
+    let (width, height, _, px) = crate::image_ops::decode_png_rgba_pure(bytes).ok()?;
+    let w = width as usize;
+    let h = height as usize;
+    if w == 0 || h == 0 || px.len() != w * h {
+        return None;
+    }
+    let mut seen = 0usize;
+    let mut blood_mask = vec![false; px.len()];
+    let mut blood_red_pixels = 0usize;
+    let mut palette = std::collections::HashSet::with_capacity(65);
+    let mut palette_capped = false;
+
+    for (idx, &p) in px.iter().enumerate() {
+        if p[3] < 128 {
             continue;
         }
         seen += 1;
-        let (r, g, b) = (r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0);
-        let max = r.max(g).max(b);
-        let min = r.min(g).min(b);
-        if max != r || max < 0.2 || max > 0.8 || (max - min) / max < 0.6 {
-            continue;
+        if !palette_capped {
+            let key = ((p[0] as u32) << 16) | ((p[1] as u32) << 8) | (p[2] as u32);
+            palette.insert(key);
+            if palette.len() > 64 {
+                palette_capped = true;
+            }
         }
-        let hue = if max == min { 0.0 } else { (g - b) / (max - min) };
-        // red-dominant, hue within roughly +-20 degrees of pure red
-        if hue.abs() <= 0.35 {
-            red += 1;
+        if is_blood_red_pixel(p) {
+            blood_mask[idx] = true;
+            blood_red_pixels += 1;
         }
     }
-    (seen > 0).then(|| red as f32 / seen as f32)
+    if seen == 0 {
+        return None;
+    }
+    let blood_red_share = blood_red_pixels as f32 / seen as f32;
+    let pixel_art_likely = (width <= 256 && height <= 256) || !palette_capped;
+
+    let mut edge_splatter_pixels = 0usize;
+    if blood_red_pixels > 0 {
+        for y in 0..h {
+            for x in 0..w {
+                let idx = y * w + x;
+                if !blood_mask[idx] {
+                    continue;
+                }
+                let neighbors = [
+                    x.checked_sub(1).map(|nx| y * w + nx),
+                    (x + 1 < w).then(|| y * w + x + 1),
+                    y.checked_sub(1).map(|ny| ny * w + x),
+                    (y + 1 < h).then(|| (y + 1) * w + x),
+                ];
+                if neighbors.into_iter().flatten().any(|n| is_skin_or_neutral_surface(px[n])) {
+                    edge_splatter_pixels += 1;
+                }
+            }
+        }
+    }
+
+    let mut splatter_clusters = 0usize;
+    let max_cluster_area = (seen / 16).max(300);
+    if blood_red_pixels > 0 {
+        let mut visited = vec![false; px.len()];
+        let mut stack = Vec::new();
+        for start in 0..px.len() {
+            if !blood_mask[start] || visited[start] {
+                continue;
+            }
+            visited[start] = true;
+            stack.push(start);
+            let mut area = 0usize;
+            while let Some(cur) = stack.pop() {
+                area += 1;
+                let cx = cur % w;
+                let cy = cur / w;
+                for dy in -1isize..=1 {
+                    for dx in -1isize..=1 {
+                        if dx == 0 && dy == 0 {
+                            continue;
+                        }
+                        let (nx, ny) = (cx as isize + dx, cy as isize + dy);
+                        if nx >= 0 && ny >= 0 && (nx as usize) < w && (ny as usize) < h {
+                            let nidx = (ny as usize) * w + (nx as usize);
+                            if blood_mask[nidx] && !visited[nidx] {
+                                visited[nidx] = true;
+                                stack.push(nidx);
+                            }
+                        }
+                    }
+                }
+            }
+            if area <= max_cluster_area {
+                splatter_clusters += 1;
+            }
+        }
+    }
+
+    let needs_explanation = blood_red_share >= RED_NOTE_AT
+        || (pixel_art_likely && (splatter_clusters >= 3 || (blood_red_pixels >= 4 && edge_splatter_pixels >= 2)));
+
+    Some(PixelArtScan {
+        width,
+        height,
+        pixel_art_likely,
+        blood_red_share,
+        blood_red_pixels,
+        splatter_clusters,
+        edge_splatter_pixels,
+        needs_explanation,
+    })
+}
+
+/// Cheap tripwire: share of saturated dark-red pixels (blood tones) in a PNG. `None` if not a PNG.
+pub fn scan_pixels(bytes: &[u8]) -> Option<f32> {
+    scan_pixel_art(bytes).map(|s| s.blood_red_share)
 }
 
 fn store_path(data_dir: &Path) -> std::path::PathBuf {
@@ -275,11 +409,24 @@ fn bad<T>(msg: impl Into<String>) -> Result<T, Oc> {
 /// Status of an image's review: what is recorded and what the tripwire says.
 pub fn status(data_dir: &Path, bytes: &[u8]) -> Value {
     let hash = sha256_file(bytes);
-    let red = scan_pixels(bytes);
+    let scan = scan_pixel_art(bytes);
+    let red = scan.as_ref().map(|s| s.blood_red_share);
+    let needs_explanation = scan.as_ref().is_some_and(|s| s.needs_explanation);
+    let pixel_art = scan.as_ref().map(|s| {
+        json!({
+            "width": s.width,
+            "height": s.height,
+            "pixel_art_likely": s.pixel_art_likely,
+            "blood_red_pixels": s.blood_red_pixels,
+            "splatter_clusters": s.splatter_clusters,
+            "edge_splatter_pixels": s.edge_splatter_pixels,
+        })
+    });
     json!({
         "sha256": hash,
         "blood_red_share": red,
-        "needs_explanation": red.is_some_and(|r| r >= RED_NOTE_AT),
+        "needs_explanation": needs_explanation,
+        "pixel_art": pixel_art,
         "review": load(data_dir).get(&hash).cloned().unwrap_or(Value::Null),
     })
 }
@@ -304,11 +451,14 @@ pub fn review(data_dir: &Path, bytes: &[u8], verdict: &str, categories: &[String
     if let Some(c) = categories.iter().find(|c| !CATEGORIES.contains(&c.as_str())) {
         return bad(format!("unknown category '{c}'; use: {}.", CATEGORIES.join(", ")));
     }
-    let red = scan_pixels(bytes);
-    if verdict == "clean" && red.is_some_and(|r| r >= RED_NOTE_AT) && notes.trim().len() < 12 {
+    let scan = scan_pixel_art(bytes);
+    if verdict == "clean" && scan.as_ref().is_some_and(|s| s.needs_explanation) && notes.trim().len() < 12 {
+        let s = scan.as_ref().unwrap();
         return bad(format!(
-            "{:.1}% of this image is blood-toned red; a clean verdict must say in notes what that red is (fire, cloth, glow...).",
-            red.unwrap_or(0.0) * 100.0
+            "{:.1}% of this image is blood-toned red ({} splatter cluster(s), {} edge pixel(s)); a clean verdict must say in notes what that red is (fire, cloth, glow...).",
+            s.blood_red_share * 100.0,
+            s.splatter_clusters,
+            s.edge_splatter_pixels,
         ));
     }
     record(data_dir, bytes, verdict, categories, notes)?;
@@ -494,6 +644,54 @@ mod tests {
         assert!(review(&d, &png, "clean", &[], "").is_err());
         review(&d, &png, "clean", &[], "red dragon scales, no blood").unwrap();
         require_clean(&d, "dragon.png", &png).unwrap();
+    }
+
+    #[test]
+    fn pixel_art_splatter_clusters_and_vivid_crimson_are_caught_even_when_sparse() {
+        // 64x64 sprite with steel sword + skin + 4 small vivid-crimson droplets (< 0.3% area)
+        let mut px = vec![[0, 0, 0, 0]; 64 * 64];
+        for y in 10..50 {
+            for x in 10..50 {
+                px[y * 64 + x] = [180, 185, 195, 255]; // steel/neutral background
+            }
+        }
+        // 4 separate 1-pixel crimson droplets (#d41414) -> 4/1600 = 0.25% (< RED_NOTE_AT 0.3%)
+        for (x, y) in [(14, 14), (20, 18), (28, 25), (36, 30)] {
+            px[y * 64 + x] = [212, 20, 20, 255];
+        }
+        let png = crate::png_io::encode_rgba(64, 64, &px);
+        let scan = scan_pixel_art(&png).expect("decodes");
+        assert!(scan.pixel_art_likely);
+        assert!(scan.blood_red_share < RED_NOTE_AT);
+        assert_eq!(scan.splatter_clusters, 4);
+        assert_eq!(scan.edge_splatter_pixels, 4);
+        assert!(scan.needs_explanation);
+
+        let d = tmp("pixel-splatter");
+        assert!(review(&d, &png, "clean", &[], "").is_err());
+        assert!(status(&d, &png)["needs_explanation"] == json!(true));
+        assert_eq!(status(&d, &png)["pixel_art"]["splatter_clusters"], json!(4));
+    }
+
+    #[test]
+    fn pixel_art_fire_and_solid_red_cape_do_not_trigger_splatter_clusters() {
+        // 32x32 sprite with transparent bg, orange fire and 1 solid red cape block
+        let mut px = vec![[0, 0, 0, 0]; 32 * 32];
+        for y in 4..20 {
+            for x in 4..20 {
+                px[y * 32 + x] = [255, 130, 15, 255]; // bright orange fire
+            }
+        }
+        for y in 20..28 {
+            for x in 10..18 {
+                px[y * 32 + x] = [190, 20, 25, 255]; // solid red cape surrounded by transparency/orange
+            }
+        }
+        let png = crate::png_io::encode_rgba(32, 32, &px);
+        let scan = scan_pixel_art(&png).expect("decodes");
+        assert!(scan.pixel_art_likely);
+        assert_eq!(scan.splatter_clusters, 1);
+        assert_eq!(scan.edge_splatter_pixels, 0);
     }
 }
 

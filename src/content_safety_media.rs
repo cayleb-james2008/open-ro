@@ -292,9 +292,10 @@ mod tests {
         let d = dir("video");
         let clip = d.join("clip.mp4");
         let made = std::process::Command::new("ffmpeg")
-            .args(["-v", "error", "-f", "lavfi", "-i", "color=c=gray:s=64x64:d=2", "-f", "lavfi", "-i", "color=c=red:s=64x64:d=1"])
+            .args(["-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=c=gray:s=64x64:d=2", "-f", "lavfi", "-i", "color=c=red:s=64x64:d=1"])
             .args(["-filter_complex", "concat=n=2", "-pix_fmt", "yuv420p"])
             .arg(&clip)
+            .stdin(std::process::Stdio::null())
             .status();
         if !made.is_ok_and(|s| s.success()) {
             eprintln!("skipped: no ffmpeg here");
