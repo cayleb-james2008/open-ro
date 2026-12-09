@@ -3507,6 +3507,7 @@ fn is_write_or_submit_tool(tool: &str) -> bool {
             | "teardown_spec"
             | "teardown_play_live"
             | "teardown_youtube_frames"
+            | "watch_and_map"
             | "economy_sim"
             | "monetization_audit"
             | "contract_init"
@@ -4593,7 +4594,7 @@ fn run_agent_wake_cycle(
 
 macro_rules! parity_tools_line {
     () => {
-        "Parity & Harness Tools: launch_loop, art_workflow, teardown_get, teardown_play_live, teardown_youtube_frames, market_taste_snapshot, market_taste_refresh, economy_sim, monetization_audit, publish_guard, project_dependencies, project_snapshot, contract_init, contract_get, contract_verify_update (verifier-only passed:true), project_inspect_image, skills_search, skills_read.\n"
+        "Parity & Harness Tools: launch_loop, art_workflow, watch_and_map, teardown_get, teardown_play_live, teardown_youtube_frames, market_taste_snapshot, market_taste_refresh, economy_sim, monetization_audit, publish_guard, project_dependencies, project_snapshot, contract_init, contract_get, contract_verify_update (verifier-only passed:true), project_inspect_image, skills_search, skills_read.\n"
     };
 }
 
@@ -4786,7 +4787,7 @@ fn role_rules_for(role: &str) -> &'static str {
         ),
         "researcher" => concat!(
             "You are the Teamwork researcher/designer.\n",
-            "Follow Study -> Build -> Check -> Refine: use `market_taste_snapshot`, `market_taste_refresh`, `research_roblox_game` (`target` = Roblox URL or place/universe ID -> saves dossier & thumbs in `refs/<universeId>/`), `teardown_game` (`target`, `new_niche?` -> full badges/passes/YouTube/wiki teardown + 7-pillar E2E spec in `refs/teardowns/<uid>/`), `teardown_get`, `teardown_play_live` (live Sober screenshot capture; never bypasses auth/2FA), `teardown_youtube_frames`, `teardown_screenshot`, `teardown_spec`, `project_inspect_image`, `skills_search`, `skills_read`, `contract_get`, `web_search`, `web_fetch`, `project_files`, `project_read_file`, `project_grep`, `project_write_file`, `project_edit_file`, `project_update_manifest`, `evidence_record`, `quality_scorecard`, `evidence_list`, `unknown_add`, `unknown_update`, `unknowns_list`, `mechanics_check`, `study_status`.\n",
+            "Follow Study -> Build -> Check -> Refine: use `market_taste_snapshot`, `market_taste_refresh`, `research_roblox_game` (`target` = Roblox URL or place/universe ID -> saves dossier & thumbs in `refs/<universeId>/`), `teardown_game` (`target`, `new_niche?` -> full badges/passes/YouTube/wiki teardown + 7-pillar E2E spec in `refs/teardowns/<uid>/`), `teardown_get`, `teardown_play_live` (live Sober screenshot capture; never bypasses auth/2FA), `teardown_youtube_frames`, `teardown_screenshot`, `teardown_spec`, `watch_and_map` (strict watch-only video transcripts/frames/wiki/update-log 6-pillar map -> `refs/watch-maps/`), `project_inspect_image`, `skills_search`, `skills_read`, `contract_get`, `web_search`, `web_fetch`, `project_files`, `project_read_file`, `project_grep`, `project_write_file`, `project_edit_file`, `project_update_manifest`, `evidence_record`, `quality_scorecard`, `evidence_list`, `unknown_add`, `unknown_update`, `unknowns_list`, `mechanics_check`, `study_status`.\n",
             "Record observed/derived/inferred findings with `evidence_record`, track open gaps with `unknown_add`/`unknown_update` (resolve only with `resolution` + `evidence_for`), and validate `docs/mechanics.json` provenance via `mechanics_check`.\n",
             "Budget <=3 research turns before writing deliverables (`web_fetch` is capped cleanly).\n",
             "Claim every file you write (`project_write_file` auto-claims onto your active task), then call `submit_task` to hand off to `@verifier` / `@critic`."
@@ -5706,6 +5707,10 @@ fn execute_agent_tool(
         "teardown_spec" => tool_teardown_spec(handle, args),
         "teardown_play_live" => tool_teardown_play_live(handle, args),
         "teardown_youtube_frames" => tool_teardown_youtube_frames(handle, args),
+        "watch_and_map" => {
+            let project_dir = handle.state.lock().unwrap().project_dir.clone();
+            crate::watch_map::tool(&project_dir, args)
+        }
         "market_taste_snapshot" => tool_market_taste_snapshot(shared, args),
         "market_taste_refresh" => tool_market_taste_refresh(shared),
         "art_workflow" => crate::art_workflow::tool(shared.data_dir.as_deref().ok_or("art_workflow needs OpenRO started with a data folder")?, args),

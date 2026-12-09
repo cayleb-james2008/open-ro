@@ -2751,6 +2751,11 @@ fn handle(
         break 'req_done;
     }
 
+    // Project-scoped Watch-and-Map routes.
+    if try_route_project_watch_map(&mut stream, shared, &req, path, query) {
+        break 'req_done;
+    }
+
     // Gap #100 project-scoped Contract Engine routes.
     if try_route_project_contract(&mut stream, shared, &req, path) {
         break 'req_done;
@@ -9526,6 +9531,74 @@ fn try_route_project_teardown(
         }
         _ => {
             respond_err(stream, "405 Method Not Allowed", "unsupported method for teardown endpoint");
+        }
+    }
+    true
+}
+
+fn try_route_project_watch_map(
+    stream: &mut TcpStream,
+    shared: &Shared,
+    req: &Request,
+    path: &str,
+    query: &str,
+) -> bool {
+    let Some(rest) = path.strip_prefix("/api/projects/") else {
+        return false;
+    };
+    let segs: Vec<&str> = rest.split('/').collect();
+    if segs.len() != 2 || segs[1] != "watch-map" {
+        return false;
+    }
+    let id = segs[0];
+    if !host_allowed(&req.host, &[]) {
+        respond_err(
+            stream,
+            "403 Forbidden",
+            "Watch-and-Map endpoints are only allowed from this machine (loopback)",
+        );
+        return true;
+    }
+    let Some(proj_dir) = resolve_project_dir(shared, id) else {
+        respond_err(stream, "404 Not Found", &format!("unknown project '{id}'"));
+        return true;
+    };
+    match req.method.as_str() {
+        "GET" => {
+            let slug = crate::project_api::query_param(query, "slug");
+            let list_only = crate::project_api::query_param(query, "list")
+                .as_deref()
+                .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
+            if list_only {
+                match crate::watch_map::list_watch_maps(&proj_dir) {
+                    Ok(v) => respond_json(stream, "200 OK", &v),
+                    Err(oc) => respond_err(stream, status_line_for_code(oc.status), &oc.msg),
+                }
+            } else {
+                match crate::watch_map::get_watch_map(&proj_dir, slug.as_deref()) {
+                    Ok(v) => respond_json(stream, "200 OK", &v),
+                    Err(oc) if oc.status == 404 && slug.is_none() => {
+                        match crate::watch_map::list_watch_maps(&proj_dir) {
+                            Ok(v) => respond_json(stream, "200 OK", &v),
+                            Err(oc2) => respond_err(stream, status_line_for_code(oc2.status), &oc2.msg),
+                        }
+                    }
+                    Err(oc) => respond_err(stream, status_line_for_code(oc.status), &oc.msg),
+                }
+            }
+        }
+        "POST" => {
+            let Ok(body) = serde_json::from_slice::<Value>(&req.body) else {
+                respond_err(stream, "400 Bad Request", "invalid JSON body");
+                return true;
+            };
+            match crate::watch_map::run_watch_map_in_project(&proj_dir, &body) {
+                Ok(v) => respond_json(stream, "200 OK", &v),
+                Err(oc) => respond_err(stream, status_line_for_code(oc.status), &oc.msg),
+            }
+        }
+        _ => {
+            respond_err(stream, "405 Method Not Allowed", "unsupported method for watch-map endpoint");
         }
     }
     true
