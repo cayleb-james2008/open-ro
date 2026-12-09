@@ -2,6 +2,7 @@
 - Page / link:
 - Genre and pacing targets:
 - Art workflow that works (references, anchors, tools):
+- Discord (server ID, invite link and its expiry, channels, ping roles):
 - Shipped (date, what):
 - Numbers (date, CTR, bounce, D1, CCU, spend):
 - Lessons (what failed, why, fix):
