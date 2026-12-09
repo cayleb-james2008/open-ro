@@ -73,7 +73,9 @@ function NameGate.isClean(text: string): boolean
   return #NameGate.scan(text) == 0
 end
 
--- The string literals of a Luau source file, with comments skipped.
+-- The string literals of a Luau source file, with comments skipped. Backtick
+-- (interpolated) strings are included as their literal text; {...} expressions
+-- are scanned as plain text, which fails closed for a name gate.
 function NameGate.sourceStrings(source: string): { string }
   local strings: { string } = {}
   local i, n = 1, #source
@@ -99,6 +101,32 @@ function NameGate.sourceStrings(source: string): { string }
           table.insert(buf, string.sub(source, i, i + 1))
           i += 2
         elseif ch == quote then
+          i += 1
+          break
+        else
+          table.insert(buf, ch)
+          i += 1
+        end
+      end
+      table.insert(strings, table.concat(buf))
+    elseif c == "`" then
+      i += 1
+      local buf: { string } = {}
+      local depth = 0
+      while i <= n do
+        local ch = string.sub(source, i, i)
+        if ch == "\\" then
+          table.insert(buf, string.sub(source, i, i + 1))
+          i += 2
+        elseif ch == "{" then
+          depth += 1
+          table.insert(buf, ch)
+          i += 1
+        elseif ch == "}" and depth > 0 then
+          depth -= 1
+          table.insert(buf, ch)
+          i += 1
+        elseif ch == "`" and depth == 0 then
           i += 1
           break
         else

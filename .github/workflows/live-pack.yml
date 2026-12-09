@@ -36,6 +36,10 @@ jobs:
         run: python3 scripts/test_anime_art_forge.py
       - name: Gameplay video timeout/behavior tests
         run: python3 scripts/test_gameplay_video.py
+      - name: Capture real-PNG gate tests
+        run: python3 scripts/test_verify_captures.py
+      - name: Release asset parity tests
+        run: python3 scripts/test_release_parity.py
       - name: Script CLI smoke (--help must exit cleanly)
         run: |
           python3 scripts/gameplay_video.py --help >/dev/null

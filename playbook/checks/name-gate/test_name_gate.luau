@@ -25,5 +25,7 @@ check(NameGate.isClean("a shadow monarch rises"), "NameGate passes clean text")
 check(#NameGate.scanSource('local x = "Gojo"') > 0, "NameGate scans short string literals")
 check(#NameGate.scanSource("-- Gojo only in a comment") == 0, "NameGate skips comments")
 check(#NameGate.scanSource("local x = [[Demon Slayer]]") > 0, "NameGate scans long strings")
+check(#NameGate.scanSource("local s = `Gojo wins`") > 0, "NameGate scans backtick strings")
+check(#NameGate.scanSource("local s = `wins {1 + 1} Gojo`") > 0, "NameGate scans backtick text around an interpolation")
 
 print(string.format("[test_name_gate] PASS (%d assertions)", passed))
