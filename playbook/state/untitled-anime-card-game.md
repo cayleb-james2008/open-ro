@@ -1,0 +1,14 @@
+# Untitled Anime Card Game
+- Page / link: roblox.com/games/112916648108736 (live, ages 16+; Creator Hub asks for 100 highly engaged players, 1 at the last check; the refundable publishing fee is paid).
+- Genre and pacing targets: anime card idle. Dedicated player (about 3h a day active plus 24/7 AFK) reaches about 99% in roughly a week, a typical new player in two weeks at most. First rebirth in 30-65 minutes of active play (the gate in `tests/test_economy_60m.luau`); rebirth 2 and later land at about 2-3 online hours.
+- Art workflow that works (references, anchors, tools): image-generated card art with real reference images, style-locked to earlier accepted cards. Expansion #1 (Blade Corps, 10 characters) has no art yet; the slots are listed in `art/PLACEHOLDERS.md`.
+- Discord (server ID, invite link and its expiry, channels, ping roles): guild `1579225077352894464`; invite `https://discord.gg/NeD8YBkTXe` (never expires, names the owner). A nameless permanent link needs a vanity URL or a bot-created invite.
+- Shipped (date, what): an experience exists; there is no evidence the v2 build was published.
+- Numbers (date, CTR, bounce, D1, CCU, spend): none yet.
+- Lessons (what failed, why, fix):
+  - The pacing gate failed at 67.3 minutes after the roster expansion. Cause: the new `hashira_moons` pack cost 3200 for 3.8x luck at World 2, beside `curse_shadow` at 1100 for 3.2x, and the pacing bot buys the most expensive unlocked pack. Measured options: 1600 for 3.5x gives 63.7 minutes (all three seeds within a minute); 1100 for 3.2x gives 63.5 but the bot then never buys the pack; unlocking it at World 3 changes nothing. The pack is now 1600 for 3.5x and the gate passes.
+  - The 2-3 online hours target and the 30-65 minute first-rebirth gate do not clash: the simulated dedicated player reaches rebirth 2 at about 2.1 hours and rebirth 3 at 2.6-3.1 hours, and a casual player reaches the first rebirth at 2.9-3.6 hours.
+- Open items / next update:
+  - The roster expansion (cards, packs, index milestones, skill trees, screens) is uncommitted and not published.
+  - The shop-ticket suite fails on missing art for the featured expansion cards.
+  - Desktop and mobile Studio playthroughs are still needed.

@@ -1,0 +1,18 @@
+# Anime Card Legends
+- Page / link: no Roblox experience yet (nothing in the signed-in Creator Dashboard). Local preview and build: `~/Work/projects/anime-card-legends/build/AnimeCardLegends.rbxlx`.
+- Genre and pacing targets: pixel card tower idle. Three waves per floor, a boss every 10th floor, a new realm every 50 floors. No waiting timers, AFK-able, claim-all.
+- Art workflow that works (references, anchors, tools): image-generated pixel art, style-locked to the 12 heroes. Approved icon (512x512) and five 1280x720 thumbnails are in `~/Work/handoff/acl/m6-launch/`; they are not uploaded.
+- Discord (server ID, invite link and its expiry, channels, ping roles): guild `1580263055445590108`; permanent invite `https://discord.gg/vGZCJKhAah` (never expires, names the owner); the older widget invite `https://discord.gg/7apEHJtb` expires 2026-12-10 18:04 UTC. Channels: general, announcements, rules, update-log, codes, sneaks, faq, card-pulls, squads-and-strategy, help, bug-reports, suggestions (duplicates of faq/help/bug-reports exist). Helper bot not connected (CAPTCHA).
+- Shipped (date, what): nothing published.
+- Numbers (date, CTR, bounce, D1, CCU, spend): none yet.
+- Lessons (what failed, why, fix):
+  - The server paid for any wave a client named, repeatedly. The server now owns the position (`towerFloor`/`towerWave`), pays once for the wave the profile is on, and refuses a claim that names no wave, a repeat, a stale wave or another floor.
+  - A client could still claim clears it never fought. The server now checks the squad can beat the wave (`TowerSim.canBeatWave`) and drops it back a floor when it cannot; the client ends the fight when the front hero is ground down and reports `WaveFailed`.
+  - A guard that skipped validation when the input was missing became an unlimited drain; a claim must name the wave.
+- Open items / next update:
+  - Cross-server session conflicts (two servers can hold one save) and shutdown saves that can be skipped.
+  - Later daily rewards, shop purchases and the advertised bonus are unfinished.
+  - The 7/14-day pacing checks assume floors instead of playing through.
+  - A corrupt saved `highestFloor` can lock a player out or give infinite offline gold; a huge floor number pays billions in one clear. Both are older defects.
+  - `tools/build_release.py` needs a real `rbxasset://acl/` mapping; the assets are not uploaded.
+  - Desktop and mobile Studio playthroughs are still needed before publishing.
