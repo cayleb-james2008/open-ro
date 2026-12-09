@@ -18,7 +18,11 @@ static LOCK: Mutex<()> = Mutex::new(());
 const SAFETY: &str = "No blood, gore or substances. No real franchise character or place names in any visible text. Run the content-safety check before upload.";
 const ANCHORS: &str = "Also attach the earlier accepted images of this set as style anchors; a new image is based on them, never made from words alone.";
 
-pub const BUILTIN_PRESETS: [&str; 2] = ["poster-character-swap", "pixel-sprite-forge"];
+pub const BUILTIN_PRESETS: [&str; 3] = [
+    "pixel-codeart-native",
+    "poster-character-swap",
+    "pixel-sprite-forge",
+];
 
 #[derive(Clone, Debug, Default)]
 struct WorkflowStore {
@@ -29,6 +33,26 @@ struct WorkflowStore {
 /// Recipes that ship with Open-Ro; the owner picks one with `save_preset`.
 pub fn preset(name: &str) -> Option<Value> {
     match name {
+        "pixel-codeart-native" => Some(json!({
+            "name": "pixel-codeart-native",
+            "applies_to": "pixel_sprite",
+            "pipeline": "agent-sprite-forge/3-lane-hybrid",
+            "art_source": "code",
+            "external_image_model_allowed": false,
+            "inputs": [
+                { "role": "pixelspec_or_fx", "what": "Lane 2 (UI/FX/tiles/parallax): codeart2d PixelSpec, fx.v1, autotile, parallax, or crisp SVG rendered via render_pixel_sprite / POST /api/art/pixel-render / openro-rs pixel-render (zero image model, preserves codeart-meta.json)" },
+                { "role": "character_style_anchor", "what": "Lane 1 (anime character portraits & combat/idle sprites): generate2dsprite (pixel_look.py + master_still.py + pixel_motion.py) with existing card design ref + pixel style anchors via POST /api/art/generate" }
+            ],
+            "prompt": "3-lane hybrid pixel workflow: (1) Anime character portraits & combat/idle sprites use generate2dsprite ruler-locked pixel gen (pixel_look.py ask-redraw/ask-cast/ask-pose + master_still.py + pixel_motion.py) via POST /api/art/generate with identity ref + style anchors; (2) Pixel UI frames, icons, chests, currency, attack slash/impact FX, autotiles, and tower parallax use codeart2d zero-image-gen via render_pixel_sprite / POST /api/art/pixel-render / openro-rs pixel-render preserving codeart-meta.json (art_source: \"code\") + pixel_qa; (3) Thumbnails, pack banners, and store ads use poster-character-swap. Export all pixel sheets nearest-neighbor (<= 1024px) with ResampleMode = Enum.ResamplerMode.Pixelated and ImageRectOffset/ImageRectSize, and pass content_safety.",
+            "roblox": {
+                "resample_mode": "Pixelated",
+                "resample_enum": "Enum.ResamplerMode.Pixelated",
+                "integer_scale_range": [ROBLOX_MIN_PIXEL_SCALE, ROBLOX_MAX_PIXEL_SCALE],
+                "max_dimension": ROBLOX_MAX_SHEET_DIM,
+                "sheet_properties": ["ImageRectOffset", "ImageRectSize"],
+                "require_codeart_meta": true
+            }
+        })),
         "poster-character-swap" => Some(json!({
             "name": "poster-character-swap",
             "applies_to": "thumbnail",
@@ -372,6 +396,7 @@ pub fn tool(dir: &Path, args: &Value) -> Result<Value, String> {
                 "preferred": state.preferred,
                 "presets": BUILTIN_PRESETS,
                 "generate2dsprite_dir": resolve_generate2dsprite_dir().map(|p| p.to_string_lossy().to_string()),
+                "codeart2d_dir": crate::codeart_pixel::resolve_codeart2d_dir().map(|p| p.to_string_lossy().to_string()),
             }))
         }
         "save_preset" => {

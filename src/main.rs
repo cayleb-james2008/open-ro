@@ -58,6 +58,18 @@ fn main() {
             }
         }
     }
+    if cli_args.get(1).is_some_and(|a| a == "pixel-render") {
+        match openro_rs::codeart_pixel::cli(&cli_args[2..]) {
+            Ok(out) => {
+                println!("{out}");
+                return;
+            }
+            Err(e) => {
+                eprintln!("openro-rs pixel-render: {e}");
+                std::process::exit(2);
+            }
+        }
+    }
     if cli_args
         .iter()
         .skip(1)
@@ -70,7 +82,8 @@ fn main() {
         println!(
             "openro-rs {} — Roblox Game Builder Studio Workbench\n\n\
              Usage: openro-rs [OPTIONS]\n       \
-             openro-rs watch-map --input <bundle.json> [--out-json <file>] [--out-md <file>] [--out-dir <dir>]\n\n\
+             openro-rs watch-map --input <bundle.json> [--out-json <file>] [--out-md <file>] [--out-dir <dir>]\n       \
+             openro-rs pixel-render --spec <spec.json> --out-dir <rel> [--mode pixelspec|rig|fx|autotile|parallax|svg|layout|ambient] [--scale 4..8]\n\n\
              Options:\n  \
              --port <PORT>         Listen port (default: $OPENRO_PORT or 8077)\n  \
              --data-dir <PATH>     Data directory (default: $OPENRO_DATA_DIR, an existing ./openro-data, or your user data folder)\n  \
