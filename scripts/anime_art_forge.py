@@ -25,6 +25,8 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
+IMAGEGEN_TIMEOUT_SECS = 600  # browser imagegen can legitimately take minutes; bound it anyway
+
 FORBIDDEN_STYLE_BUZZWORDS = (
     "gouache",
     "impasto",
@@ -1056,7 +1058,11 @@ def main() -> int:
         print(json.dumps(payload, indent=2))
         return 0
 
-    proc = subprocess.run(cmd, capture_output=True, text=True)
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=IMAGEGEN_TIMEOUT_SECS)
+    except subprocess.TimeoutExpired:
+        sys.stderr.write(f"imagegen timed out after {IMAGEGEN_TIMEOUT_SECS}s\n")
+        return 124
     tab_audit = check_cdp_no_leaked_chatgpt()
     if proc.returncode != 0:
         sys.stderr.write(proc.stderr)

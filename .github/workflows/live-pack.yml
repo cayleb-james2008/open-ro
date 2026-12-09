@@ -1,0 +1,42 @@
+name: live-pack
+
+# The parked app (src/, frontend/) is gated by check-ui.yml. This job gates
+# the actual product: playbook/ + skills/ + scripts/ (see playbook/PARKED.md).
+on:
+  push:
+    paths:
+      - "playbook/**"
+      - "skills/**"
+      - "scripts/**"
+      - ".github/workflows/live-pack.yml"
+  pull_request:
+    paths:
+      - "playbook/**"
+      - "skills/**"
+      - "scripts/**"
+      - ".github/workflows/live-pack.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-pack-check
+  cancel-in-progress: true
+
+jobs:
+  live-pack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate playbook pack integrity
+        run: python3 scripts/validate_pack.py
+      - name: Anime art forge contract tests
+        run: python3 scripts/test_anime_art_forge.py
+      - name: Gameplay video timeout/behavior tests
+        run: python3 scripts/test_gameplay_video.py
+      - name: Script CLI smoke (--help must exit cleanly)
+        run: |
+          python3 scripts/gameplay_video.py --help >/dev/null
+          python3 scripts/anime_art_forge.py --help >/dev/null

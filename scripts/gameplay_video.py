@@ -30,6 +30,9 @@ MAX_SECONDS = 60.0
 MAX_WIDTH = 4096
 MAX_HEIGHT = 2160
 ALLOWED_CONTAINERS = {"mov,mp4,m4a,3gp,3g2,mj2", "mp4", "mov"}
+RECORD_GRACE_SECS = 120  # record runs ffmpeg -t <seconds>; allow this much past it before giving up
+CUT_TIMEOUT_SECS = 120
+PROBE_TIMEOUT_SECS = 30
 
 RULES = [
     "real, current in-game footage; the core loop is obvious in the first seconds",
@@ -54,8 +57,11 @@ def _ffprobe() -> str:
     return exe
 
 
-def _run(cmd: list[str]) -> None:
-    proc = subprocess.run(cmd, capture_output=True, text=True)
+def _run(cmd: list[str], timeout: float) -> None:
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise SystemExit(f"command timed out after {timeout:.0f}s: {' '.join(cmd[:6])} ...")
     if proc.returncode != 0:
         sys.stderr.write(proc.stderr[-2000:])
         raise SystemExit(f"command failed: {' '.join(cmd[:6])} ...")
@@ -74,7 +80,7 @@ def cmd_record(args: argparse.Namespace) -> int:
     if args.dry_run:
         print(" ".join(cmd))
         return 0
-    _run(cmd)
+    _run(cmd, timeout=args.seconds + RECORD_GRACE_SECS)
     print(f"recorded {args.seconds}s of {args.display} to {out}")
     return 0
 
@@ -118,16 +124,19 @@ def cmd_cut(args: argparse.Namespace) -> int:
     if args.dry_run:
         print(" ".join(cmd))
         return 0
-    _run(cmd)
+    _run(cmd, timeout=CUT_TIMEOUT_SECS)
     print(f"cut {len(segments)} segment(s), {total:.1f}s, to {out} (no audio, no overlays)")
     return 0
 
 
 def probe(path: Path) -> dict:
-    proc = subprocess.run(
-        [_ffprobe(), "-v", "error", "-print_format", "json", "-show_format", "-show_streams", str(path)],
-        capture_output=True, text=True,
-    )
+    try:
+        proc = subprocess.run(
+            [_ffprobe(), "-v", "error", "-print_format", "json", "-show_format", "-show_streams", str(path)],
+            capture_output=True, text=True, timeout=PROBE_TIMEOUT_SECS,
+        )
+    except subprocess.TimeoutExpired:
+        raise SystemExit(f"ffprobe timed out after {PROBE_TIMEOUT_SECS}s reading {path}")
     if proc.returncode != 0:
         raise SystemExit(f"ffprobe could not read {path}: {proc.stderr.strip()[:400]}")
     return json.loads(proc.stdout)

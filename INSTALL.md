@@ -1,5 +1,7 @@
 # Installing Open-Ro
 
+> **Parked app (2026-12-09):** the Open-Ro app in this repo is no longer developed or released. Open-Ro is now a playbook/plugin pack for your agent — start at [`playbook/PLAYBOOK.md`](playbook/PLAYBOOK.md). The installer and binary steps below are archival only; do not install the parked app expecting updates.
+
 ## For AI agents
 
 If the user sent you `https://github.com/cayleb-james2008/open-ro` and asked you to install Open-Ro, run these steps:
