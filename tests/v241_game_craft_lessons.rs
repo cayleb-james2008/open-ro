@@ -346,6 +346,7 @@ fn session_audio_and_systems_defaults_stay_encoded() {
         "jazz-house",
         "energy_burst",
         "battle-cry",
+        "bottom-centered title art",
     ] {
         assert!(
             constitution.contains(marker),
@@ -397,7 +398,8 @@ fn session_audio_and_systems_defaults_stay_encoded() {
 
     let ads = read("skills/openro-quality/ads-optimizer/SKILL.md");
     for marker in [
-        "Gameplay trailer craft defaults",
+        "Gameplay trailer & game icon craft defaults",
+        "bottom-centered title art",
         "DOVA-SYNDROME",
         "/videos",
         "renderD128",

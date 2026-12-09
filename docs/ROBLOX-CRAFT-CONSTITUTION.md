@@ -56,7 +56,7 @@ Every Open-Ro crate, Blender/ChatGPT craft pipeline, Luau kit, swarm role charte
   3. **Intentional Co-Play Multiplier** (friend luck bonus, raid assist, shared global weather/boss events).
   4. **Clippable Social Friction** (physical display pedestals, temporary base shields, steal/intercept alarms, dramatic server-wide Secret reveals).
   5. **28-Day Depth & LiveOps Monetization** (rotating 5–60 min FOMO shops/banners, Collection Index, Star Fusion, Traits, Evolution, Rebirths, clean split between convenience acceleration and collection prestige, data-driven `Config/` for weekly updates).
-  6. **High-CTR Packaging Spec:** A/B testable thumbnail brief (extreme color readability, focal silhouette + emotion, bold focal object, zero cluttered text walls).
+  6. **High-CTR Packaging Spec:** A/B testable thumbnail brief (extreme color readability, focal silhouette + emotion, bold focal object, zero cluttered text walls). Square game icons (profile pictures) default to **bottom-centered title art** sized generously (`~72–80%` of icon width, clear of the character's face, with a subtle bottom contrast scrim and drop shadow) rather than tucked small in a corner.
 
 ## Law 9 — Attribute-Driven Anime VFX (`EmitCount` / `EmitDelay` / `EmitDuration`), Mesh VFX & Spatial Audio
 - **Attribute-Driven Timeline Runner:** Tag `ParticleEmitter`s inside VFX templates with `EmitCount`, `EmitDelay`, and `EmitDuration` Instance Attributes executed by `VfxPool.playAttributeVfx`, paired with custom 3D Mesh VFX (`VfxPool.spawnMeshVfx`: crescent slash waves, aura domes, shockwave rings) and 4x4/8x8 additive flipbooks — zero hardcoded `task.wait()` VFX chains.

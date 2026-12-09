@@ -33,6 +33,7 @@ Judged only from day 4 of serving, never during Roblox's learning phase, on whol
 - Do not compare objectives on cost per click alone.
 - Do not run the same data twice; one report per day is enough.
 
-## Gameplay trailer craft defaults
+## Gameplay trailer & game icon craft defaults
+- **Game icon (profile picture):** Default to **bottom-centered title art** sized generously (`~72–80%` of icon width, clear of the character's face, with a subtle bottom contrast scrim and drop shadow) rather than tucked small in a corner.
 - Capture authentic gameplay via GPU-accelerated headless Sway/Xwayland (`/dev/dri/renderD128`, `>= 20` unique FPS — never 5 FPS Xvfb).
 - Assemble in OpenMotion with generous top headroom for the game logo, pair real human-composed music (e.g., DOVA-SYNDROME / OpenTracks cued at its drop) with silence-trimmed contextual motion-graphics SFX (zero barebones AI SFX packs, zero random metallic clanks), and upload via Creator Hub's `/videos` page (3 free uploads/month) before running paid ads.
