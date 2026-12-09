@@ -137,7 +137,7 @@ export function TeamCard({
                           aria-pressed={active}
                           title={opt.description}
                           onClick={() => setClarifyChoices((prev) => ({ ...prev, [q.id]: opt.id }))}
-                          className={`inline-flex min-h-8 cursor-pointer items-center rounded-full border px-2.5 py-1 text-left text-xs transition focus-visible:outline-2 focus-visible:outline-focus max-md:min-h-11 ${
+                          className={`inline-flex min-h-8 cursor-pointer items-center rounded-full border px-2.5 py-1 text-left text-xs transition-[background-color,border-color,color,transform] duration-(--dur-press) ease-(--ease-house) active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 max-md:min-h-11 ${
                             active
                               ? "border-ink bg-ink text-surface"
                               : "border-hairline bg-board/60 text-ink-2 hover:bg-board hover:text-ink"
@@ -160,7 +160,7 @@ export function TeamCard({
               onChange={(e) => setClarifyCustom(e.target.value)}
               placeholder="Optional custom twist or style note…"
               aria-label="Optional custom note"
-              className="h-8 min-w-44 flex-1 rounded-md border border-hairline bg-board/60 px-2.5 text-xs text-ink placeholder:text-ink-3 outline-none focus:outline-none max-md:h-11"
+              className="h-8 min-w-44 flex-1 rounded-md border border-[var(--field-border)] bg-board/60 px-2.5 text-xs text-ink placeholder:text-ink-3 focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 max-md:h-11"
             />
             <Button
               type="button"

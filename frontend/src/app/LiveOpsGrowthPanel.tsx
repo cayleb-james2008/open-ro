@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, Image as ImageIcon, Play, Plus, RefreshCw, Sparkles, Trash2 } from "lucide-react";
+import { Activity, AlertTriangle, CheckCircle2, Image as ImageIcon, Play, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -228,7 +228,7 @@ export function LiveOpsGrowthPanel({
               <span>Refresh</span>
             </Button>
             <Button type="button" variant="default" size="xs" loading={busy} onClick={() => void installTelemetry()} className="gap-1 max-md:min-h-11">
-              <Sparkles className="size-3.5" strokeWidth={1.5} aria-hidden />
+              <Activity className="size-3.5 shrink-0" strokeWidth={1.5} aria-hidden />
               <span>Install Drop-Off Telemetry</span>
             </Button>
           </div>

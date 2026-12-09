@@ -211,6 +211,7 @@ h1, h2, h3, .font-heading {
 }
 ::selection {
   background: color-mix(in oklab, var(--blue) 24%, transparent);
+  color: var(--ink);
 }
 :root { accent-color: var(--blue); } /* native checkboxes, radios and ranges follow the palette */
 

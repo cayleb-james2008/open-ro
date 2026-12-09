@@ -50,7 +50,8 @@ button, a, [role="button"], input, select, textarea, summary {
   .hover-surface { transition: background-color var(--dur-reveal) var(--ease-house), border-color var(--dur-reveal) var(--ease-house); }
 }
 @layer base {
-  h1, h2, h3 { text-wrap: balance; }
+  h1, h2, h3, h4, .font-heading { text-wrap: balance; }
+  a, .underline { text-underline-offset: 0.18em; }
 }
 :focus-visible { outline: none; }
 html[data-input-modality="keyboard"] :focus-visible {
@@ -386,6 +387,11 @@ dialog::backdrop {
 /* Touch screens: every button, tab and switch is at least 44px each way (WCAG 2.5.5), whatever the screen width. */
 @media (pointer: coarse) {
   button:not([data-slot="skip"]), [role="button"], [role="tab"], [role="switch"], [role="menuitem"] { min-height: 44px; min-width: 44px; }
+}
+
+/* Crisp popover scale origin from trigger anchor */
+[data-radix-popper-content-wrapper] > * {
+  transform-origin: var(--radix-popover-content-transform-origin, center);
 }
 
 @keyframes fade-in { from { opacity: 0; transform: scale(.92); } }

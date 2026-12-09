@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
-import { Box, Eye, ExternalLink, Image as ImageIcon, Package, Plus, Search, ShieldCheck, Sparkles, X } from "lucide-react";
+import { Box, Eye, ExternalLink, Image as ImageIcon, Package, Plus, Search, Shapes, ShieldCheck, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -298,7 +298,7 @@ export function FreeAssetLibrary({
                         className="h-full w-full object-contain"
                       />
                     ) : item.source === "icons" ? (
-                      <Sparkles className="size-6 text-icon" strokeWidth={1.5} aria-hidden />
+                      <Shapes className="size-6 shrink-0 text-icon" strokeWidth={1.5} aria-hidden />
                     ) : item.source === "cc0_packs" ? (
                       <Package className="size-6 text-icon" strokeWidth={1.5} aria-hidden />
                     ) : item.kind === "ui" ? (
@@ -347,7 +347,7 @@ export function FreeAssetLibrary({
                           {item.palette.slice(0, 4).map((hex) => (
                             <span
                               key={hex}
-                              className="inline-block size-2.5 rounded-full border border-hairline"
+                              className="inline-block size-3 shrink-0 rounded-[3px] border border-hairline"
                               style={{ backgroundColor: hex }}
                               title={hex}
                             />

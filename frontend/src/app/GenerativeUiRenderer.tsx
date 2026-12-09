@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Check, ExternalLink, Maximize2, SlidersHorizontal, Sparkles, X } from "lucide-react";
+import { Check, ExternalLink, SlidersHorizontal, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Pill } from "@/components/kibo-ui/pill";
 import { DiscordSetupCard } from "./DiscordSetupCard";

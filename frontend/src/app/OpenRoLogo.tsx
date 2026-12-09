@@ -4,7 +4,7 @@ export function OpenRoLogo({ className = "size-5" }: { className?: string }) {
       xmlns="http://www.w3.org/2000/svg"
       viewBox="0 0 32 32"
       fill="none"
-      className={className}
+      className={`shrink-0 ${className}`}
       aria-hidden="true"
     >
       <path

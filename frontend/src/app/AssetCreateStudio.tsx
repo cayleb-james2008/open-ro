@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Box, Flame, Image as ImageIcon, RotateCcw, Sparkles } from "lucide-react";
+import { Box, Flame, Image as ImageIcon, Palette, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -375,7 +375,7 @@ export function AssetCreateStudio({
               onClick={() => void handleGenerateIcon()}
               className="gap-1.5 max-md:min-h-11"
             >
-              <Sparkles className="size-3.5" strokeWidth={1.5} aria-hidden />
+              <Palette className="size-3.5 shrink-0" strokeWidth={1.5} aria-hidden />
               <span>Generate glossy icon</span>
             </Button>
           </div>

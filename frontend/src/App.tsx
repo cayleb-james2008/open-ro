@@ -3805,7 +3805,7 @@ export function App() {
                           <span className={`min-w-0 flex-1 whitespace-normal text-left text-[15px] leading-snug [overflow-wrap:anywhere] ${c.unread ? "font-medium text-ink" : ""} ${c.archived ? "opacity-70" : ""}`}>
                             {shownTitle}
                           </span>
-                          {c.unread && <span className="size-2 shrink-0 rounded-full bg-blue" role="img" aria-label="Unread" />}
+                          {c.unread && <Pill className="shrink-0 bg-surface px-1.5 py-0 text-xs text-blue" aria-label="Unread">unread</Pill>}
                           {inflight[c.id] ? (
                             <Pill className="shrink-0 bg-surface px-1.5 py-0 text-xs text-ink">working</Pill>
                           ) : c.swarm_run_id ? (
@@ -4215,7 +4215,7 @@ export function App() {
               <span className="classical-card grid size-11 place-items-center rounded-xl border border-hairline bg-surface">
                 <OpenRoLogo className="size-7" />
               </span>
-              <h3 className="text-title font-medium tracking-tight text-ink">What should we build?</h3>
+              <h3 className="font-heading text-title font-medium text-ink">What should we build?</h3>
               <p className="max-w-[520px] text-sm text-ink-2">
                 Describe a Roblox game or pick a starter to build and playtest live.
               </p>

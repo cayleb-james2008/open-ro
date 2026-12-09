@@ -212,7 +212,7 @@ export const ChatComposer = memo(function ChatComposer({
           placeholder="Describe your game…"
           disabled={busy}
           aria-label="Describe your game idea"
-          className="min-h-[44px] max-h-44 w-full min-w-0 resize-none border-0 bg-transparent px-1 py-1.5 text-sm leading-6 text-ink placeholder:text-ink-3 outline-none focus:outline-none disabled:cursor-not-allowed disabled:text-ink-3"
+          className="min-h-[44px] max-h-44 w-full min-w-0 resize-none border-0 bg-transparent px-1 py-1.5 text-sm leading-6 text-ink placeholder:text-ink-3 focus-visible:outline-2 focus-visible:outline-focus focus-visible:-outline-offset-2 disabled:cursor-not-allowed disabled:text-ink-3"
         />
 
         <input

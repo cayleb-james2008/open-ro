@@ -412,7 +412,7 @@ export function MarkdownProse({
         }
         if (b.kind === "heading") {
           return (
-            <p key={idx} className="pt-0.5 text-sm font-medium text-ink">
+            <p key={idx} className="max-w-[65ch] pt-0.5 text-sm font-medium text-ink">
               {renderInlineMarkdown(b.text, onOpenScriptDiff, `h-${idx}`)}
             </p>
           );
@@ -422,7 +422,7 @@ export function MarkdownProse({
           return (
             <Tag
               key={idx}
-              className={`m-0 flex flex-col gap-1 pl-5 ${b.ordered ? "list-decimal" : "list-disc"}`}
+              className={`m-0 flex max-w-[65ch] flex-col gap-1 pl-5 ${b.ordered ? "list-decimal" : "list-disc"}`}
             >
               {b.items.map((item, j) => (
                 <li key={j} className="text-sm leading-6 text-ink">
@@ -433,7 +433,7 @@ export function MarkdownProse({
           );
         }
         return (
-          <p key={idx} className="text-sm leading-6 text-ink">
+          <p key={idx} className="max-w-[65ch] text-sm leading-6 text-ink">
             {renderInlineMarkdown(b.text, onOpenScriptDiff, `p-${idx}`)}
           </p>
         );

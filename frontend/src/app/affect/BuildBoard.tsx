@@ -75,9 +75,9 @@ function StateIcon({ state }: { state: RowState }) {
 
 const SEGMENT: Record<RowState, string> = {
   done: "bg-dot-green",
-  working: "bg-blue motion-safe:animate-pulse",
+  working: "bg-blue",
   waiting: "bg-blue/45",
-  fixing: "bg-dot-amber motion-safe:animate-pulse",
+  fixing: "bg-dot-amber",
   halted: "bg-dot-red",
   queued: "bg-hairline",
 };
@@ -205,7 +205,7 @@ export function BuildBoard({
       </div>
       {total > 0 && (
         <div role="progressbar" aria-label="Tasks done" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} className="mt-2 flex h-1.5 gap-1">
-          {rows.map(({ b, state }) => <span key={b.id} className={`h-full flex-1 rounded-full ${SEGMENT[state]}`} />)}
+          {rows.map(({ b, state }) => <span key={b.id} className={`h-full flex-1 rounded-full transition-[background-color] duration-(--dur-swap) ease-(--ease-house) motion-reduce:transition-none ${SEGMENT[state]}`} />)}
         </div>
       )}
       {snapshot.team_run_id && <Pictures files={images} runId={snapshot.team_run_id} />}
