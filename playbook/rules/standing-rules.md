@@ -1,0 +1,39 @@
+# Cayleb's standing rules (for any agent picking this up)
+
+## How to work
+- Cayleb brings a goal; take it to done on your own. Plain words, no git or repo talk, pictures of what changed.
+- Only bring him product or vision choices, or truly human-only steps (approving spending, secrets, captchas). Exhaust self-serve paths first (browser, email codes, retries, research). Ask once, briefly, with the exact step.
+- Sign-in and 2-Step codes: fetch them from his email yourself and use them only on the site that sent them. Exception: never enter a code that authorizes spending (for example Robux to ad credit); that stays his.
+- Chrome or a browser dropped is never a blocker; launch Chromium yourself. Don't open or close tabs while he is logging in.
+- Good product recommendations get executed, not asked about.
+- Load skills for real with the Skill tool, name each skill in every hand-off, and treat design or UI as unfinished until someone has looked at a real screenshot.
+
+## Git and repo (Open-Ro: cayleb-james2008/open-ro)
+- Treat the codebase as your own. Short-lived branches or PRs, merge when check-ui is green, delete branches after.
+- Cayleb is the only contributor: author as Cayleb, no Claude trailers or footers.
+- Pushes to the repo are always allowed. Keep one clean local checkout and no stray worktrees.
+- Minimal clean code, never cutting safety, security, data or accessibility.
+
+## Open-Ro product rules
+- OpenCode Go is the model for his own Open-Ro. Other providers stay as options but NO silent fallbacks: use only the provider the user picked.
+- The harness adds no IP or copyright filter; the connected model's own policies decide.
+- Hard-block blood, gore, smoking, vaping, drugs, nudity and revealing outfits in images via the check that runs after generation. Never mention those categories (including outfits) in generation prompts.
+- Bring-your-own AI only; no AI credits, no free usage on his compute. Unsigned downloads are documented, not signed.
+- Open-Ro is agent-first: the user talks to the agent and approves things.
+
+## Art
+- Icons and UI art are always image-generated using reference images of popular Roblox games, with the accepted earlier assets of the set attached as style anchors. Never ship procedural icons.
+- Fix flagged art by editing the original and removing only the violation; boost aura and effects, never soften the style.
+- Thumbnails and ads: attach a stylized Pinterest poster, the 3D model sheet of the base Roblox character, and the stylized anime character picture. The poster style wins and the character becomes a Roblox-model version inside it. New thumbnails build on earlier accepted ones.
+- Card art keeps the character's own stylization.
+
+## Naming and public text
+- No real anime character or franchise place names anywhere public (UI, notifications, files, Discord, Roblox pages). Use ACX-style titles. Keep any title-to-source mapping private.
+
+## The anime card game (Untitled Anime Card Game, roblox.com/games/112916648108736)
+- Standing yes to publish tested updates. Robux, price changes and publishing the ad campaign need his word.
+- Pacing target: dedicated player (about 3h a day active plus 24/7 AFK) reaches about 99% in roughly a week, a typical new player in two weeks at most, then an Infinite farm. Each update adds about an hour of endgame content.
+- Quality over speed: game should feel premium, no waiting timers, AFK-able with auto modes, no cheap-looking glows or colored panel edge lines.
+
+## Discord
+- Open-Ro runs each game's Discord under its own alias (casual teen-run Roblox anime server tone); the developer is a separate human figurehead. See discord-study/ for the voice reference.

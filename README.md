@@ -1,5 +1,7 @@
 # <img src="docs/logo.svg" alt="" width="28" height="28" align="absmiddle" /> Open-Ro
 
+> **Update 2026-12-09:** Roblox Build and Studio's agents now make the first draft for free, so Open-Ro is now a **playbook**: the workflows, skills and rules agents follow to finish, grow and run a Roblox game. Start at [`playbook/PLAYBOOK.md`](playbook/PLAYBOOK.md). The app below is parked (kept, not developed or released); see [`playbook/PARKED.md`](playbook/PARKED.md).
+
 **An agent swarm that builds your Roblox game ideas end to end, running locally on your computer.**
 
 [docs](https://cayleb-james2008.github.io/open-ro/) &nbsp;·&nbsp; single local binary &nbsp;·&nbsp; sandboxed builds &nbsp;·&nbsp; [install guide](INSTALL.md) &nbsp;·&nbsp; [releases](https://github.com/cayleb-james2008/open-ro/releases) &nbsp;·&nbsp; MIT

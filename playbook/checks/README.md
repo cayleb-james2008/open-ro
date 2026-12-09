@@ -1,0 +1,7 @@
+# Gates before anything ships
+1. **Content safety.** No blood, gore, wounds or substances (smoking, vaping, drugs), nudity or revealing outfits in any generated or uploaded image. Run the check after every generation; a hit blocks the image. Reference: `skills/openro-quality/content-safety/SKILL.md`, code in `src/content_safety*.rs`.
+2. **Naming.** No real franchise or character names anywhere public (UI, files, notifications, Discord, Roblox page).
+3. **Art.** Scored with `skills/openro-quality/ui-critic-rubric/SKILL.md` on a real screenshot; style locked to the set's anchors.
+4. **Real Studio playtest** plus Playtest Agent report (hint only).
+5. **Retention gates** from `workflows/07-launch-loop.md`.
+6. **Self-check** of your summary to the owner: point first, short, a one-line "Assumed:" for anything guessed.

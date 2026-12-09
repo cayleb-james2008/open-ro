@@ -5,10 +5,8 @@ name: release
 # the binaries and a SHA256SUMS file. Pushing a tag `vX.Y.Z` by hand does the same.
 # The running app reads that release to offer (or install) the update; see the
 # README, "Versions and updates". A push that does not change the version does nothing.
+# Parked 2026-12-09 (see playbook/PARKED.md): no automatic releases; run by hand with workflow_dispatch.
 on:
-  push:
-    branches: [main]
-    tags: ['v*']
   workflow_dispatch:
 
 permissions:
