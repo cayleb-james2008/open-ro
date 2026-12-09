@@ -276,6 +276,7 @@ export type ConfigSnap = {
   local_server_url?: string;
   image_provider?: "chatgpt" | "auto" | "gemini" | "openai";
   image_model?: string;
+  preferred_art_workflow?: string;
   model3d_provider?: "tripo_studio" | "tripo_api" | "blender_mcp";
   tripo_model?: string;
   tripo_canvas_url?: string;

@@ -6264,6 +6264,7 @@ fn config_snapshot(shared: &Shared) -> Value {
         "rbxlx_path": rbxlx_path,
         "detected_gateways": gateways,
         "image_provider": cfg.image_provider.unwrap_or_else(|| "chatgpt".to_string()),
+        "preferred_art_workflow": cfg.preferred_art_workflow.unwrap_or_else(|| "default".to_string()),
         "model3d_provider": cfg.model3d_provider.unwrap_or_else(|| crate::tripo::DEFAULT_MODEL3D_PROVIDER.to_string()),
         "tripo_model": cfg.tripo_model.unwrap_or_else(|| crate::tripo::DEFAULT_TRIPO_MODEL.to_string()),
         "tripo_canvas_url": crate::camoufox_browser::active_tripo_canvas_url(),
@@ -6327,6 +6328,7 @@ const VALID_CONFIG_KEYS: &[&str] = &[
     "openai_image_api_key",
     "clear_openai_image_api_key",
     "image_provider",
+    "preferred_art_workflow",
     "model3d_provider",
     "tripo_model",
     "tripo_canvas_url",
@@ -6561,6 +6563,23 @@ fn apply_config(shared: &Shared, body: &Value, owner_ui: bool) -> Result<Value, 
         match prov {
             "chatgpt" | "auto" | "gemini" | "openai" => cfg.image_provider = Some(prov.to_string()),
             other => return Err(format!("invalid image_provider '{other}' (expected chatgpt, auto, gemini, or openai)")),
+        }
+    }
+    if let Some(raw_wf) = body.get("preferred_art_workflow").and_then(|v| v.as_str()) {
+        let trimmed = raw_wf.trim();
+        if trimmed.is_empty() || matches!(trimmed.to_ascii_lowercase().as_str(), "default" | "none") {
+            cfg.preferred_art_workflow = None;
+            if let Some(dir) = &shared.data_dir {
+                let _ = crate::art_workflow::set_preferred(dir, None);
+            }
+        } else {
+            if trimmed.chars().count() > 40 || !trimmed.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+                return Err("invalid preferred_art_workflow (use letters, digits, - and _ only, up to 40 characters)".to_string());
+            }
+            if let Some(dir) = &shared.data_dir {
+                crate::art_workflow::set_preferred(dir, Some(trimmed))?;
+            }
+            cfg.preferred_art_workflow = Some(trimmed.to_string());
         }
     }
     if let Some(m3d) = body.get("model3d_provider").and_then(|v| v.as_str()) {

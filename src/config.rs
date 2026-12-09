@@ -68,6 +68,8 @@ pub struct RuntimeConfig {
     pub tripo_model: Option<String>,
     /// Optional Tripo Agentic Canvas project URL (`https://studio.tripo3d.ai/canvas/projects/...`).
     pub tripo_canvas_url: Option<String>,
+    /// Per-user saved preferred art workflow (`"pixel-sprite-forge"` | `"poster-character-swap"` | custom slug).
+    pub preferred_art_workflow: Option<String>,
 }
 
 impl RuntimeConfig {
@@ -103,6 +105,7 @@ impl RuntimeConfig {
             model3d_provider: str_opt("model3d_provider"),
             tripo_model: str_opt("tripo_model"),
             tripo_canvas_url: str_opt("tripo_canvas_url"),
+            preferred_art_workflow: str_opt("preferred_art_workflow"),
         }
     }
 
@@ -124,6 +127,7 @@ impl RuntimeConfig {
             "model3d_provider": self.model3d_provider,
             "tripo_model": self.tripo_model,
             "tripo_canvas_url": self.tripo_canvas_url,
+            "preferred_art_workflow": self.preferred_art_workflow,
         });
         let body = serde_json::to_string_pretty(&val)
             .map_err(|e| format!("serialize config: {e}"))?;
@@ -283,5 +287,19 @@ mod tests {
             root.display()
         );
         assert!(!root.as_os_str().is_empty());
+    }
+
+    #[test]
+    fn preferred_art_workflow_persists_in_runtime_config() {
+        let d = scratch_root().join(format!("cfg-wf-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let cfg = RuntimeConfig {
+            preferred_art_workflow: Some("pixel-sprite-forge".into()),
+            ..Default::default()
+        };
+        cfg.save(&d).unwrap();
+        let loaded = RuntimeConfig::load(&d);
+        assert_eq!(loaded.preferred_art_workflow.as_deref(), Some("pixel-sprite-forge"));
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

@@ -284,7 +284,7 @@ RESEARCH, ART, 3D, AUDIO & UPLOAD TOOLS:\n\
 - {{\"tool\": \"teardown_get\", \"args\": {{\"universe_id\": 12345}}}} / {{\"tool\": \"teardown_play_live\", \"args\": {{\"target\": \"<place/url>\", \"role\": \"hud\"}}}} / {{\"tool\": \"teardown_youtube_frames\", \"args\": {{\"video\": \"<11-char id or url>\", \"timestamps_s\": [30, 90]}}}} reads teardown, captures live Sober player HUD, or extracts YouTube keyframe PNGs\n\
 - {{\"tool\": \"teardown_screenshot\", \"args\": {{\"path\": \"...\", \"role\": \"hud|modal_shop|pack_open\"}}}} / {{\"tool\": \"teardown_spec\", \"args\": {{\"e2e_spec\": {{...}}}}}} records teardown UI screenshots & updates the 7-pillar E2E spec\n\
 - {{\"tool\": \"market_taste_snapshot\", \"args\": {{\"niche\": \"...?\"}}}} / {{\"tool\": \"market_taste_refresh\", \"args\": {{}}}} reads/refreshes Roblox market taste charts & craft dossiers\n\
-- {{\"tool\": \"art_workflow\", \"args\": {{\"action\": \"list|save|save_preset|remove\"}}}} keeps the owner's saved way of making an art kind (thumbnails first; preset `poster-character-swap`); save the recipe the owner describes and follow it\n\
+- {{\"tool\": \"art_workflow\", \"args\": {{\"action\": \"list|save|save_preset|set_preferred|remove|roblox_atlas\"}}}} keeps the owner's saved way of making an art kind (presets `poster-character-swap` and `pixel-sprite-forge` for generate2dsprite + Roblox ResampleMode=Pixelated / 4x-8x scale / ImageRectOffset atlases); save and follow it\n\
 - {{\"tool\": \"launch_loop\", \"args\": {{\"action\": \"status|scout|advance|measure|review|verify\"}}}} runs the scout, ship, measure loop for small game bets and the after-launch lessons (read skill `launch-loop` first)\n\
 - {{\"tool\": \"economy_sim\", \"args\": {{\"apply_suggestions\": false}}}} / {{\"tool\": \"monetization_audit\", \"args\": {{}}}} / {{\"tool\": \"publish_guard\", \"args\": {{\"autofix\": false}}}} / {{\"tool\": \"project_dependencies\", \"args\": {{\"prune\": false}}}} / {{\"tool\": \"project_snapshot\", \"args\": {{\"action\": \"list|create|restore\", \"snapshot_id\": \"...?\"}}}} runs economy simulation, monetization audit, publish guard, dependency pruning, and project snapshots\n\
 - {{\"tool\": \"contract_init\", \"args\": {{\"features\": [{{\"id\": \"f1\", \"title\": \"...\"}}]}}}} / {{\"tool\": \"contract_get\", \"args\": {{}}}} / {{\"tool\": \"contract_verify_update\", \"args\": {{\"id\": \"f1\", \"passed\": true, \"evidence\": \"...\"}}}} manages default-FAIL `.harness/contract.json` (verifier-only `passed: true`)\n\
@@ -2930,8 +2930,10 @@ impl Agent {
         self.last_skill = None;
         let mut full_system = self.effective_system_prompt();
         full_system.push_str(crate::self_check::PROMPT);
-        full_system.push_str(&crate::launch_loop::brief(&self.effective_assets_root()));
-        full_system.push_str(&crate::art_workflow::brief(&self.effective_assets_root()));
+        let assets_root = self.effective_assets_root();
+        let pref_wf = crate::config::RuntimeConfig::load(&assets_root).preferred_art_workflow;
+        full_system.push_str(&crate::launch_loop::brief(&assets_root));
+        full_system.push_str(&crate::art_workflow::brief_with_preferred(&assets_root, pref_wf.as_deref()));
         if self.hooks.growth.is_some() {
             full_system.push_str(GROWTH_PROMPT);
         }

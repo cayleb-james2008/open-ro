@@ -546,8 +546,8 @@ def main():
                 img.paste(fitted, (x + (cw - fitted.width) // 2, y + lbl + (ch - fitted.height) // 2), fitted)
                 if item.get("label"):
                     d.text((x + 4, y + 4), str(item["label"]), fill=(235, 240, 255, 255))
-        elif name not in ("cover_resize", "resize", "crop", "remove_bg", "rounded_mask", "draw", "composite", "quantize", "compress"):
-            fail(f"unknown image op '{name}'; expected one of: canvas, draw, cover_resize, resize, crop, remove_bg, rounded_mask, composite, quantize, compress, contact_sheet.")
+        elif name not in ("cover_resize", "resize", "pixel_scale", "crop", "remove_bg", "rounded_mask", "draw", "composite", "quantize", "compress"):
+            fail(f"unknown image op '{name}'; expected one of: canvas, draw, cover_resize, resize, pixel_scale, crop, remove_bg, rounded_mask, composite, quantize, compress, contact_sheet.")
         elif img is None:
             fail(f"op '{name}' requires an 'input' image or an earlier 'canvas' op.")
         elif name == "cover_resize":
@@ -555,13 +555,39 @@ def main():
             img = cover_resize(img, w, h, str(op.get("anchor") or "center"))
         elif name == "resize":
             w, h = parse_wh(op, "resize")
+            resampler_name = str(op.get("resampler") or op.get("resample") or "lanczos").strip().lower()
+            if resampler_name not in ("lanczos", "nearest"):
+                fail(f"op 'resize': unknown resampler '{resampler_name}' (expected lanczos or nearest).")
+            resampler = Image.Resampling.NEAREST if resampler_name == "nearest" else Image.Resampling.LANCZOS
             if str(op.get("fit") or "stretch") == "contain":
-                fitted = ImageOps.contain(img, (w, h), Image.Resampling.LANCZOS)
+                fitted = ImageOps.contain(img, (w, h), resampler)
                 canvas = Image.new("RGBA", (w, h), (0, 0, 0, 0))
                 canvas.paste(fitted, ((w - fitted.width) // 2, (h - fitted.height) // 2), fitted)
                 img = canvas
             else:
-                img = img.resize((w, h), Image.Resampling.LANCZOS)
+                img = img.resize((w, h), resampler)
+        elif name == "pixel_scale":
+            max_dim = int(op.get("max_dim", 1024))
+            sw, sh = img.size
+            raw_scale = op.get("scale")
+            if raw_scale is None or str(raw_scale).strip().lower() == "auto":
+                cand = [s for s in range(8, 3, -1) if sw * s <= max_dim and sh * s <= max_dim]
+                if not cand:
+                    fail(f"op 'pixel_scale': {sw}x{sh} cannot fit in {max_dim}x{max_dim} at 4x-8x scale.")
+                scale = cand[0]
+            else:
+                if isinstance(raw_scale, bool) or not isinstance(raw_scale, int):
+                    try:
+                        scale = int(raw_scale)
+                    except Exception:
+                        fail(f"op 'pixel_scale': scale must be an integer 4..8, got {raw_scale!r}.")
+                else:
+                    scale = raw_scale
+                if scale < 4 or scale > 8:
+                    fail(f"op 'pixel_scale': scale must be an integer between 4 and 8 (got {scale}).")
+                if sw * scale > max_dim or sh * scale > max_dim:
+                    fail(f"op 'pixel_scale': {sw * scale}x{sh * scale} at {scale}x exceeds max_dim {max_dim}.")
+            img = img.resize((sw * scale, sh * scale), Image.Resampling.NEAREST)
         elif name == "crop":
             w, h = parse_wh(op, "crop")
             x, y = int(op.get("x", 0)), int(op.get("y", 0))
@@ -1881,4 +1907,45 @@ pub fn inspect_project_image(project_dir: &Path, body: &Value) -> R<Value> {
         "dominant_colors": [],
         "dominant_hexes": [],
     }))
+}
+
+#[cfg(test)]
+mod pixel_scale_tests {
+    use super::*;
+
+    #[test]
+    fn pixel_scale_upscales_nearest_4x_to_8x_and_rejects_oversize() {
+        let d = crate::config::scratch_root().join(format!("openro-pxscale-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("art/sprites")).unwrap();
+        let px: Vec<[u8; 4]> = (0..16 * 16)
+            .map(|i| if i % 2 == 0 { [255, 0, 0, 255] } else { [0, 0, 255, 255] })
+            .collect();
+        let src = crate::png_io::encode_rgba(16, 16, &px);
+        std::fs::write(d.join("art/sprites/hero.png"), src).unwrap();
+
+        let res = process(&d, &json!({
+            "input": "art/sprites/hero.png",
+            "output": "art/sprites/hero_4x.png",
+            "ops": [{ "op": "pixel_scale", "scale": 4 }]
+        })).unwrap();
+        assert_eq!(res["width"], 64);
+        assert_eq!(res["height"], 64);
+
+        // Verify nearest-neighbor preserved exact pixel block colors (no interpolation)
+        let scaled = std::fs::read(d.join("art/sprites/hero_4x.png")).unwrap();
+        let (w, h, _, rgba) = decode_png_rgba_pure(&scaled).unwrap();
+        assert_eq!((w, h), (64, 64));
+        assert_eq!(rgba[0], [255, 0, 0, 255]);
+        assert_eq!(rgba[3], [255, 0, 0, 255]);
+        assert_eq!(rgba[4], [0, 0, 255, 255]);
+
+        // Rejects scale outside 4..=8
+        assert!(process(&d, &json!({
+            "input": "art/sprites/hero.png",
+            "output": "art/sprites/bad.png",
+            "ops": [{ "op": "pixel_scale", "scale": 3 }]
+        })).is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }
