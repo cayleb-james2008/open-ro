@@ -91,8 +91,9 @@ pub fn refs(root: &Path) -> Vec<String> {
 pub fn attach(root: &Path, body: &mut Value) -> Result<(), String> {
     let kind = body["kind"].as_str().unwrap_or("").to_string();
     let out = body["out_path"].as_str().unwrap_or("").to_string();
+    let ui_class = is_ui_class(&kind, &out);
     let pixel_sprite = is_pixel_sprite_class(&kind, &out);
-    if !is_ui_class(&kind, &out) && !pixel_sprite {
+    if !ui_class && !pixel_sprite {
         return Ok(());
     }
     let explicit: Vec<String> = ["reference_images", "ref_images", "references"]
@@ -103,6 +104,26 @@ pub fn attach(root: &Path, body: &mut Value) -> Result<(), String> {
         .filter_map(|v| v.as_str().map(|s| s.trim().to_string()))
         .filter(|s| !s.is_empty())
         .collect();
+    if pixel_sprite && !ui_class && !explicit.is_empty() {
+        // Pixel-sprite workflows (e.g. `pixel_look.py` ask-cast/ask-pose/ask-redraw) rely on exact
+        // positional reference indices ("FIRST image / SECOND image") and explicit pose/ruler copy
+        // instructions. Preserve caller order, never pollute `.openro/style_lock.json`, and never
+        // append the UI-only `STYLE_INSTRUCTION` ("Copy no objects, subjects, logos or layout").
+        let mut ordered = Vec::new();
+        for e in explicit {
+            if !ordered.contains(&e) {
+                ordered.push(e);
+            }
+        }
+        ordered.truncate(MAX_REFS);
+        body["reference_images"] = json!(ordered);
+        for k in ["ref_images", "references", "reference_image", "ref_image"] {
+            if let Some(o) = body.as_object_mut() {
+                o.remove(k);
+            }
+        }
+        return Ok(());
+    }
     let mut all = refs(root);
     if all.is_empty() && !explicit.is_empty() {
         let first: Vec<&String> = explicit.iter().take(4).collect();
@@ -291,13 +312,39 @@ mod tests {
         let mut missing = json!({"kind": "pixel_sprite", "out_path": "art/sprites/hero.png", "prompt": "pixel hero"});
         assert!(attach(&d, &mut missing).unwrap_err().contains("no style reference"));
 
+        // Explicit pixel-sprite references must NOT pollute `.openro/style_lock.json`, must preserve
+        // exact caller positional order (FIRST/SECOND image for pixel_look.py), and must NOT append
+        // UI `STYLE_INSTRUCTION` ("Copy no objects, subjects, logos or layout").
         let mut first = json!({
             "kind": "pixel_sprite",
             "out_path": "art/sprites/hero.png",
-            "prompt": "pixel hero master",
-            "reference_images": ["art/sprites/anchors/master.png"]
+            "prompt": "Reproduce the FIRST image ruler style with the SECOND image outfit",
+            "reference_images": ["art/sprites/anchors/ruler.png", "art/refs/hero_design.png"]
         });
         attach(&d, &mut first).unwrap();
-        assert!(std::fs::read_to_string(d.join(LOCK)).unwrap().contains("art/sprites/anchors/master.png"));
+        assert!(!d.join(LOCK).exists(), "pixel_sprite must not pollute UI style_lock.json");
+        assert_eq!(
+            first["reference_images"],
+            json!(["art/sprites/anchors/ruler.png", "art/refs/hero_design.png"])
+        );
+        assert!(
+            !first["prompt"].as_str().unwrap().contains("Copy no objects"),
+            "pixel_sprite must not get UI STYLE_INSTRUCTION appended: {}",
+            first["prompt"]
+        );
+
+        // Even when a UI style lock exists, pixel_sprite with explicit refs preserves caller order first.
+        std::fs::write(d.join(".openro/visual_refs/ui/ui_ref.png"), "x").unwrap();
+        let mut second = json!({
+            "kind": "pixel_sprite",
+            "out_path": "art/sprites/hero_idle.png",
+            "prompt": "Reproduce FIRST image pose",
+            "reference_images": ["art/sprites/hero_master.png", "art/sprites/anchors/ruler.png"]
+        });
+        attach(&d, &mut second).unwrap();
+        assert_eq!(
+            second["reference_images"],
+            json!(["art/sprites/hero_master.png", "art/sprites/anchors/ruler.png"])
+        );
     }
 }
