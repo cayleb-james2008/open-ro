@@ -46,6 +46,18 @@ fn main() {
         let _ = mallopt(-3, 8 * 1024);
     }
     let cli_args: Vec<String> = std::env::args().collect();
+    if cli_args.get(1).is_some_and(|a| a == "watch-map") {
+        match openro_rs::watch_map::cli(&cli_args[2..]) {
+            Ok(out) => {
+                println!("{out}");
+                return;
+            }
+            Err(e) => {
+                eprintln!("openro-rs watch-map: {e}");
+                std::process::exit(2);
+            }
+        }
+    }
     if cli_args
         .iter()
         .skip(1)
@@ -57,7 +69,8 @@ fn main() {
     if cli_args.iter().skip(1).any(|a| a == "--help" || a == "-h") {
         println!(
             "openro-rs {} — Roblox Game Builder Studio Workbench\n\n\
-             Usage: openro-rs [OPTIONS]\n\n\
+             Usage: openro-rs [OPTIONS]\n       \
+             openro-rs watch-map --input <bundle.json> [--out-json <file>] [--out-md <file>] [--out-dir <dir>]\n\n\
              Options:\n  \
              --port <PORT>         Listen port (default: $OPENRO_PORT or 8077)\n  \
              --data-dir <PATH>     Data directory (default: $OPENRO_DATA_DIR, an existing ./openro-data, or your user data folder)\n  \

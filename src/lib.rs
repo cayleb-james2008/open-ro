@@ -98,5 +98,6 @@ pub mod ui_kit;
 pub mod update;
 pub mod v148_routes;
 pub mod vfx_forge;
+pub mod watch_map;
 pub mod world_kit;
 pub mod zengo;

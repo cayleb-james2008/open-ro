@@ -984,6 +984,11 @@ const BUILTIN_QUALITY_SKILLS: &[(&str, &str, &str)] = &[
         "pixel-sprite-forge",
         include_str!("../skills/openro-quality/pixel-sprite-forge/SKILL.md"),
     ),
+    (
+        "openro-quality/watch-and-map/SKILL.md",
+        "watch-and-map",
+        include_str!("../skills/openro-quality/watch-and-map/SKILL.md"),
+    ),
 ];
 
 pub fn resolve_skill_packs_dir() -> Option<std::path::PathBuf> {
