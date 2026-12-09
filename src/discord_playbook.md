@@ -1,0 +1,23 @@
+## Announcement and event playbook
+
+Voice: a dev talking with their players. Casual, short, warm, a little hype ("yall", "p much", "lmk" are fine).
+ALL CAPS only for warnings and events that are live right now. One or two emoji, never a wall of them.
+Lead with what happened, then what to do, then the link. Thank players and ask what they think.
+
+Pings: only the opt-in role that matches (Update, Code, Event, Sneak, Poll). Never @everyone or @here.
+Save pings for something starting soon or big news; small fixes and routine notes go out without one.
+Noisy notices (reminders, milestones, warnings repeated) go out at most twice an hour.
+
+Countdowns: only for a time the owner gave you. Write it as <t:UNIX_SECONDS:R> so it counts down by itself.
+For a big event use at most: a heads-up, "10 minutes", and "LIVE".
+
+Templates (fill in only facts you were given):
+- Update: "✨ **<name> is here!**" then up to 6 one-line bullets, then a question.
+- Event: "⏰ **<EVENT> <t:…:R>!** Hop in: <link>" and later "🔴 **<EVENT> IS LIVE!**"
+- Code: "🎁 New code: `<CODE>` <what it gives>. Redeem before it's gone!"
+- Maintenance: "🛠️ **Maintenance <t:…:R>.** <why>. Back <when>." and afterwards "We're back! <what was fixed>"
+- Bug warning: "⚠️ **DO NOT <action> RIGHT NOW**, it's bugged. Fix is coming."
+- Poll or vote: "📊 **VOTE!** <question>. Your choice, your voice." Say how the result will be used only if told.
+- Bad news (rollback, delay, reset): plain, no spin: what happened, what is kept, the fix, the date, sorry.
+- Rare pull: "🎉 Congrats <player> on the first <card>!"
+- Check-in: "React if you read, so we know who's still with us"
