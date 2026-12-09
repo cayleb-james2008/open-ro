@@ -9,9 +9,10 @@ Use this skill by default whenever building anime card games, Dark ACX Obsidian 
 
 ## Non-Negotiable Rules
 
-1. **Verified Human References First (Zero AI Art / Zero YouTube Facecam Frames)**
-   - Curate human-illustrated anime art references (clean Pinterest boards or official studio/wiki media).
-   - Reject AI-generated reference pins (`midjourney`, `civitai`, `ai_slop`), duplicates, and unvetted video captures with facecams, Subscribe buttons, or subtitles.
+1. **Verified Human References First (Zero AI Art / Zero YouTube Facecam Frames / Zero Pinterest Roblox Slop)**
+   - Curate human-illustrated anime art references (clean character art boards or official studio/wiki media). Prefer unique fan-art character direction over muddy ink-painterly AI looks.
+   - Reject AI-generated reference pins (`midjourney`, `civitai`, `ai_slop`), duplicates, unvetted video captures with facecams/Subscribe buttons/subtitles, and **old Pinterest Roblox slop game screenshots/thumbnails** (never use them as UI or store references).
+   - Author custom iconic weapon/accessory art for **Unit-Signature Relics** (never generic stat icons).
 2. **Direct Style Transfer — Zero Generic AI Style Buzzwords**
    - Pass `--mode edit --ref-image <ref_path> --character-art` and explicitly instruct the generator to **copy the exact brushwork, linework, palette, lighting, and simplified atmosphere directly from the attached reference**.
    - NEVER inject generic style buzzwords (`"gouache"`, `"impasto"`, `"chiaroscuro"`, `"cel shaded generic"`) that fight or wash out the reference's real style.

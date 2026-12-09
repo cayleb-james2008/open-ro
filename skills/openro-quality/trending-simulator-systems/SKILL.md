@@ -9,6 +9,9 @@ Read this alongside `monetization-and-pages`, `roblox-craft-bar`, `world-craft-b
 
 ## Non-negotiable bar
 
+- **Base-Speed Economy Calibration:** Ship zero free packs (start players with enough starter gold for ~3 pulls that clear early stages); calibrate earnings and boss/tower curves around base 1x speed so `2x`/Auto/Skip never blow up the economy in minutes.
+- **Overnight AFK, Earnable GamePasses & Deep Relics:** Include a top-bar **AFK Anti-Kick + `TeleportService` Auto-Rejoin** toggle for infinite modes, a balanced 3rd currency (`Tickets`) letting active F2P players unlock GamePasses over multiple days of quests/logins, **bespoke Unit-Signature Relics/Accessories** (custom iconic weapon/accessory art + unit-specific bonus skill/passive, craftable/buyable from Story mats), **non-blocking talking-character multi-batch walkthrough tutorials** (clickable highlights that never block the target button), and **non-scrolling visible synergies + `ADV`/`WEAK` matchup badges + `Best vs Enemy` auto-equip**.
+
 - **Session-Locked DataStore Persistence (`SaveService.luau`):**
   - Load/save via `DataStoreService:UpdateAsync` with versioned schema migration (`SchemaVersion`), bounded exponential backoff retries, session-lock ownership checks (`SessionJobId` + timestamp lease), and `game:BindToClose` flush that saves all active players cleanly before shutdown.
   - Never overwrite newer saves with stale cache (`UpdateAsync` compares `SaveId` / `SessionJobId`); dirty-flag periodic autosaves (`>= 60s`).

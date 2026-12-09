@@ -331,3 +331,75 @@ fn generated_lesson_sample_project_carries_ui_and_animation_lessons() {
     assert_eq!(markers["audit_warning_count"], 0, "generated sample has Luau audit warnings");
     assert_eq!(summary["asset_count"], asset_count);
 }
+
+#[test]
+fn session_audio_and_systems_defaults_stay_encoded() {
+    let constitution = read("docs/ROBLOX-CRAFT-CONSTITUTION.md");
+    for marker in [
+        "Base-Speed Economy & Deep Progression Defaults",
+        "Anti-AFK",
+        "Unit-Signature Relics",
+        "Best vs Enemy",
+        "Zero Barebones AI SFX Packs",
+        "energy_burst",
+        "battle-cry",
+    ] {
+        assert!(
+            constitution.contains(marker),
+            "constitution missing lesson marker {marker:?}"
+        );
+    }
+
+    let juice = read("skills/openro-quality/game-feel-juice/SKILL.md");
+    for marker in [
+        "Real studio SFX & human-composed BGM",
+        "Contextual SFX matching",
+        "Ability & character attack SFX",
+        "energy_burst",
+        "random metallic clanks",
+    ] {
+        assert!(
+            juice.contains(marker),
+            "game-feel-juice missing marker {marker:?}"
+        );
+    }
+
+    let sim = read("skills/openro-quality/trending-simulator-systems/SKILL.md");
+    for marker in [
+        "Base-Speed Economy Calibration",
+        "AFK Anti-Kick",
+        "Tickets",
+        "Unit-Signature Relics",
+        "Best vs Enemy",
+    ] {
+        assert!(
+            sim.contains(marker),
+            "trending-simulator-systems missing marker {marker:?}"
+        );
+    }
+
+    let forge = read("skills/openro-quality/anime-art-forge/SKILL.md");
+    for marker in [
+        "Zero Pinterest Roblox Slop",
+        "unique fan-art",
+        "Unit-Signature Relics",
+    ] {
+        assert!(
+            forge.contains(marker),
+            "anime-art-forge missing marker {marker:?}"
+        );
+    }
+
+    let ads = read("skills/openro-quality/ads-optimizer/SKILL.md");
+    for marker in [
+        "Gameplay trailer craft defaults",
+        "DOVA-SYNDROME",
+        "/videos",
+        "renderD128",
+    ] {
+        assert!(
+            ads.contains(marker),
+            "ads-optimizer missing marker {marker:?}"
+        );
+    }
+}

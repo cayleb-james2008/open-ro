@@ -66,6 +66,9 @@ Every button: hover scale, press squash, release overshoot, click sound. Every p
 - Rewards: coin tick (rising pitch), gem chime, level-up sting 0.8 s.
 - Rarity stingers: Common soft pop; Rare bell; Epic rising synth swell; Legendary brass/choir 1.5 s; Mythic 2.5 s full fanfare plus sub drop. Always play on the burst frame, not the buildup start.
 - Mix: SFX 0.6 to 0.8, music 0.25 to 0.4, duck music to 0.15 for 1 s under Legendary+. Use `SoundGroup`s (Master, Music, Sfx, Ui). Every action, including UI clicks and failures, has a sound.
+- **Real studio SFX & human-composed BGM (zero barebones AI SFX packs):** Default to commercial studio WAV SFX (Mixkit, OpenTracks/DOVA-SYNDROME SE, Sonniss, Kenney) and human-composed BGM (DOVA-SYNDROME / OpenTracks, Roblox Creator Store APM/Monstercat).
+- **Contextual SFX matching:** Every sound must match its visual hit type — never drop a random metallic clank on an energy, punch, or non-blade attack.
+- **Ability & character attack SFX:** Every character ability/skill MUST have audio feedback — at minimum a templatized archetype/element SFX set (`slash`, `energy_burst`, `beam`, `lightning`, `domain`, `buff`, `heal`), and for anime/IP games, pull short authentic anime battle-cry / signature attack SFX clips for character abilities and ultimates.
 
 ## (f) Performance budgets
 
@@ -82,6 +85,7 @@ Every button: hover scale, press squash, release overshoot, click sound. Every p
 - No hitstop, no flash, no shake: the hit "does nothing".
 - Linear or instant tweens, buttons that do not react, panels that snap open.
 - Silent hits, UI clicks or rewards; identical un-randomized sound every time.
+- Barebones AI-synthesized SFX packs, mismatched random metallic clanks, or silent character ability/skill effects.
 - Static numbers (counter snaps, no +N floaters, no bounce).
 - Egg opens with a fade and a text label; all rarities look the same.
 - Coins appear in the inventory instead of flying to the HUD.
