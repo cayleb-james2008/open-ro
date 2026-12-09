@@ -111,6 +111,20 @@ Tests: see [Contributing](CONTRIBUTING.md).
 
 </details>
 
+<details>
+<summary>Architecture, evals, and security</summary>
+
+- **Craft and verification standard:** [`docs/ROBLOX-CRAFT-CONSTITUTION.md`](docs/ROBLOX-CRAFT-CONSTITUTION.md) defines the 10 platform invariants checked across generated Lua scripts, 3D assets, UI scaling, and audio playback.
+- **Process sandbox:** Agent-run scripts execute under bubblewrap on Linux with no network access and write permissions scoped strictly to the active project folder.
+- **Fail-closed approvals:** Publishing live versions, updating DataStore keys, sending Discord announcements, and committing Roblox Ad spend stay blocked until explicit owner approval.
+- **Verification suite:**
+
+```sh
+cargo test --locked
+```
+
+</details>
+
 ## Links & license
 
 [Releases](https://github.com/cayleb-james2008/open-ro/releases) &nbsp;·&nbsp; [Changelog](CHANGELOG.md) &nbsp;·&nbsp; [Security](SECURITY.md) &nbsp;·&nbsp; [Contributing](CONTRIBUTING.md) &nbsp;·&nbsp; [Code of Conduct](CODE_OF_CONDUCT.md) &nbsp;·&nbsp; [API notes](docs/API-V011.md)
