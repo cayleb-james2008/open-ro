@@ -18,3 +18,5 @@ Rules the video must follow (Roblox video guidelines):
 - nothing shown that is not in the game today
 - mp4 or mov, at most 30 MB, 6 to 60 seconds, at most 4096x2160, landscape preferred
 - Xbox, PlayStation and VR do not show video thumbnails
+
+Creative direction (owner, 2026-12-09): no intro - open on real gameplay - and end on an ultimate effect or a rare moment. See `05-ads.md`.

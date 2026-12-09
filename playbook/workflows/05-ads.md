@@ -3,3 +3,10 @@ Skills: `ads-optimizer`, `launch-loop`, `anime-art-forge`.
 1. Spend cap is 1,000 Robux unless the owner says otherwise. The owner approves publishing a campaign and any Robux spend. Never enter a code that authorizes spending.
 2. Gate on the thumbnail first (CTR, A/B) using the thumbnail recipe in `02-art-pipeline`.
 3. Read plays from Ads Manager daily, pause losers, log each decision in `state/<game>.md`. Details in `skills/openro-quality/ads-optimizer/SKILL.md` and `docs/ADS-OPTIMIZER.md`.
+
+## Creative pacing (owner direction, 2026-12-09)
+Owner's words: "copy the pacing of the ad anime pixel legends had ... i just dont want the intro on that preview video because people have clicked of by the time there done waiting."
+- No intro card: the first frame is real gameplay, never a title or logo build.
+- Beat order: the rarest pull or strongest combat clash first, then the other gameplay beats, and the last frame is an ultimate effect or a rare hit, not a logo card.
+- Hover preview videos for the game tile follow the same rule: actual gameplay, ending on the ultimate/rare moment that entices the click.
+- Roblox Home gameplay videos keep their own rules in `09-gameplay-video.md`.
