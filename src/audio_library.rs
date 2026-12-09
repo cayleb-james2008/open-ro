@@ -2558,18 +2558,24 @@ pub struct MusicGenre {
     pub description: &'static str,
 }
 
-static MUSIC_GENRES: [MusicGenre; 7] = [
+static MUSIC_GENRES: [MusicGenre; 8] = [
     MusicGenre {
         id: "jazz-rap",
         name: "Jazz Rap / Boom Bap",
         query: "no copyright jazz rap boom bap instrumental beat free for profit",
-        description: "Dusty jazz chords over boom-bap drums for lobbies, shops, and hangout hubs.",
+        description: "Dusty jazz chords over boom-bap drums for chill menus, lobbies, shops, and hangout hubs.",
+    },
+    MusicGenre {
+        id: "jazz-house",
+        name: "Jazz House / Smooth Lounge",
+        query: "no copyright jazz house chill deep house instrumental royalty free",
+        description: "Groovy jazzy house instrumentals for stylish menus, active gameplay, shops, and hubs.",
     },
     MusicGenre {
         id: "lofi",
-        name: "Lo-Fi Chill / Study Beats",
+        name: "Lo-Fi Jazz / Chill Study Beats",
         query: "StreamBeats chill lofi hip hop jazz copyright free",
-        description: "Mellow lo-fi loops for menus, idle tycoons, and cozy simulators.",
+        description: "Mellow lo-fi jazz loops for calm menus, idle tycoons, and cozy simulators.",
     },
     MusicGenre {
         id: "trap",
@@ -2603,7 +2609,7 @@ static MUSIC_GENRES: [MusicGenre; 7] = [
     },
 ];
 
-/// Curated Roblox-trending copyright-free music genres (7 genres, zero dubstep).
+/// Curated Roblox-trending copyright-free music genres (8 genres, zero dubstep; defaults to jazz-rap / jazz-house / lofi).
 pub fn music_genres() -> &'static [MusicGenre] {
     &MUSIC_GENRES
 }
@@ -2656,7 +2662,8 @@ pub fn music_genres_json(data_dir: Option<&Path>) -> Value {
         "ok": true,
         "source": "youtube_nocopyright_music",
         "genres": genres,
-        "default_genre": "lofi",
+        "default_genre": "jazz-rap",
+        "default_genres": ["jazz-rap", "jazz-house", "lofi"],
         "anti_dubstep_terms": ANTI_DUBSTEP_TERMS,
         "duration_window_s": [YT_MUSIC_MIN_DURATION_S, YT_MUSIC_MAX_DURATION_S],
         "default_clip_s": YT_MUSIC_DEFAULT_CLIP_S,
@@ -2990,7 +2997,7 @@ pub(crate) fn read_mock_jsonl(raw: &str) -> String {
 
 /// Search copyright-free music on YouTube via `yt-dlp ytsearch<N>:<query>` (strict argv, 35 s timeout).
 ///
-/// `genre_opt` picks a curated Roblox-trending genre (defaults to `lofi` when neither genre nor
+/// `genre_opt` picks a curated Roblox-trending genre (defaults to `jazz-rap` when neither genre nor
 /// query is given). When `OPENRO_YT_MUSIC_MOCK_JSON` is set (JSONL text or a path to a JSONL file)
 /// it is used instead of running `yt-dlp`, for deterministic offline tests.
 pub fn search_youtube_music(
@@ -3012,7 +3019,7 @@ pub fn search_youtube_music(
         }
     }
     let genre = if genre.is_none() && query.is_none() {
-        find_music_genre("lofi")
+        find_music_genre("jazz-rap")
     } else {
         genre
     };
@@ -3028,7 +3035,7 @@ pub fn search_youtube_music(
             }
         }
         (None, Some(g)) => g.query.to_string(),
-        (None, None) => unreachable!("genre defaults to lofi"),
+        (None, None) => unreachable!("genre defaults to jazz-rap"),
     };
     let limit = limit.clamp(1, YT_MUSIC_MAX_LIMIT);
     let fetch_n = (limit + limit / 2 + 2).min(36);
@@ -3602,7 +3609,7 @@ def search(genre, query, limit):
     if genre and genre not in GENRES:
         raise RuntimeError("unknown genre '%s'" % genre)
     if not genre and not query:
-        genre = "lofi"
+        genre = "jazz-rap"
     q = (query or "").lstrip("-").strip()
     sq = (q + " " + GENRES[genre]).strip() if genre else q + " no copyright free for profit instrumental"
     limit = max(1, min(25, int(limit)))

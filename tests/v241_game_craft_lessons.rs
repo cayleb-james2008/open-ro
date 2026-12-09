@@ -341,6 +341,9 @@ fn session_audio_and_systems_defaults_stay_encoded() {
         "Unit-Signature Relics",
         "Best vs Enemy",
         "Zero Barebones AI SFX Packs",
+        "lo-fi jazz / jazz rap",
+        "jazz house / jazz rap",
+        "jazz-house",
         "energy_burst",
         "battle-cry",
     ] {
@@ -352,7 +355,9 @@ fn session_audio_and_systems_defaults_stay_encoded() {
 
     let juice = read("skills/openro-quality/game-feel-juice/SKILL.md");
     for marker in [
-        "Real studio SFX & human-composed BGM",
+        "Real studio SFX & chill copyright-free YouTube jazz BGM",
+        "lo-fi jazz / jazz rap",
+        "jazz house / jazz rap",
         "Contextual SFX matching",
         "Ability & character attack SFX",
         "energy_burst",

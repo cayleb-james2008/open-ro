@@ -309,9 +309,9 @@ fn mock_search_filters_duration_dubstep_and_classifies() {
     assert_eq!(res["count"], 2);
     assert!(res["search_query"].as_str().unwrap().contains("royalty free no copyright trap"));
 
-    // Default genre is lofi; custom queries get a copyright-free suffix.
+    // Default genre is jazz-rap; custom queries get a copyright-free suffix.
     let res = search_youtube_music(None, None, 10).unwrap();
-    assert_eq!(res["genre"], "lofi");
+    assert_eq!(res["genre"], "jazz-rap");
     let res = search_youtube_music(None, Some("--exec rm boss fight beat"), 10).unwrap();
     assert_eq!(res["genre"], "custom");
     let sq = res["search_query"].as_str().unwrap();
@@ -329,11 +329,11 @@ fn mock_search_filters_duration_dubstep_and_classifies() {
     // Unknown genre + dubstep queries are rejected.
     assert!(search_youtube_music(Some("dubstep"), None, 5).is_err());
     assert!(search_youtube_music(None, Some("best riddim 2026"), 5).is_err());
-    assert_eq!(music_genres().len(), 7);
+    assert_eq!(music_genres().len(), 8);
     let gids: Vec<&str> = music_genres().iter().map(|g| g.id).collect();
     assert_eq!(
         gids,
-        vec!["jazz-rap", "lofi", "trap", "carti-type-beat", "pluggnb", "anime-hiphop", "synthwave"]
+        vec!["jazz-rap", "jazz-house", "lofi", "trap", "carti-type-beat", "pluggnb", "anime-hiphop", "synthwave"]
     );
     for g in music_genres() {
         assert!(!is_dubstep_like(g.query));
@@ -538,7 +538,8 @@ fn http_music_routes_capabilities_library_and_agent_tools() {
 
     let (st, genres) = http_json(port, "GET", "/api/library/music/genres", None);
     assert_eq!(st, 200, "{genres}");
-    assert_eq!(genres["genres"].as_array().unwrap().len(), 7);
+    assert_eq!(genres["genres"].as_array().unwrap().len(), 8);
+    assert_eq!(genres["default_genre"], "jazz-rap");
     assert_eq!(genres["anti_dubstep_terms"].as_array().unwrap().len(), 4);
 
     let (st, found) = http_json(port, "POST", "/api/library/music/search", Some(&json!({ "genre": "jazz-rap", "limit": 3 })));
