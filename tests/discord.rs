@@ -1341,7 +1341,7 @@ fn the_server_posts_counts_cheers_and_traps_by_itself() {
     d.apply(&discord::blueprint()).unwrap();
     m.clear();
     d.set_game("12345", "67890").unwrap();
-    assert!(m.writes().iter().any(|r| { let b = r.body.to_string(); b.contains("is live!") && b.contains("/games/67890") }));
+    assert!(m.writes().iter().any(|r| { let b = r.body.to_string(); b.contains("IS LIVE!!") && b.contains("/games/67890") }));
     m.clear();
     d.upkeep().unwrap();
     let writes = m.writes();
@@ -1366,7 +1366,7 @@ fn the_server_posts_counts_cheers_and_traps_by_itself() {
     assert_eq!(out["trapped"], 1, "{out}");
     let said = m.writes().iter().filter_map(|r| r.body["content"].as_str().map(str::to_string)).collect::<Vec<_>>().join("\n");
     assert!(said.contains("100 likes") && said.contains("Secret Pull") && !said.contains("Welcome\n") && said.contains("1150 new visits"), "{said}");
-    assert!(said.contains("1000 visits") && said.contains("🌟 <@900000000000000078>") && !said.contains("Question of the day"), "{said}");
+    assert!(said.contains("1000 VISITS") && said.contains("🌟 <@900000000000000078>") && !said.contains("Question of the day"), "{said}");
     assert!(m.writes().iter().any(|r| r.method == "DELETE" && r.path.ends_with(&id)));
 }
 

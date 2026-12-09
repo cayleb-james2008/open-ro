@@ -569,6 +569,8 @@ fn cap(kind: &str) -> Option<(usize, u64)> {
         // Each welcome mentions up to 20 joiners, so a join flood is a mass ping too.
         "welcome" => Some((3, 3_600)),
         "levelup" => Some((10, 3_600)),
+        // Cheers about the game: a burst of milestones must not flood the channel.
+        "notice" => Some((2, 3_600)),
         "auto" => Some((12, 3_600)),
         // The counters get their own, so they cannot use up the daily posts.
         "counter" => Some((12, 3_600)),
@@ -1455,7 +1457,7 @@ impl Discord {
                 actions.push(json!({ "type": 4 }));
             } else {
                 if r.block {
-                    actions.push(json!({ "type": 1, "metadata": { "custom_message": "This message broke a server rule, so it was not sent. Repeats lead to a timeout." } }));
+                    actions.push(json!({ "type": 1, "metadata": { "custom_message": "Hold up, that one broke a server rule so it didn't send. Keep doing it and it's a timeout." } }));
                 }
                 if let Some(alerts) = channel("automod-alerts") {
                     actions.push(json!({ "type": 2, "metadata": { "channel_id": alerts } }));
@@ -1692,6 +1694,15 @@ impl Discord {
         self.own_channel(channel_id)?;
         let sent = self.write(kind, "POST", &format!("/channels/{channel_id}/messages"), Some(&json!({ "content": content, "allowed_mentions": mentions })), None)?;
         Ok(json!({ "ok": true, "message_id": sent["id"] }))
+    }
+
+    /// A cheer about the game. Over the hourly cap it is dropped, not queued.
+    fn notice(&self, channel_id: &str, content: &str) -> R<()> {
+        let body = json!({ "content": content, "allowed_mentions": { "parse": [] } });
+        match self.write("notice", "POST", &format!("/channels/{channel_id}/messages"), Some(&body), None) {
+            Err(e) if !e.starts_with("notice limit") => Err(e),
+            _ => Ok(()),
+        }
     }
 
     /// Recent messages, marked as untrusted data.
@@ -2096,11 +2107,11 @@ impl Discord {
             return Ok(());
         };
         if let Some(passed) = passed(visits, &mut st.milestone) {
-            self.post_message(&log, &format!("🎉 **{passed} visits!** Thank you all for playing."), None)?;
+            self.notice(&log, &format!("🎉 **{passed} VISITS!!** yall are insane, thank you for playing"))?;
         }
         let votes = self.roblox("games", &format!("/v1/games/votes?universeIds={}", st.universe))?;
         if let Some(passed) = votes["data"][0]["upVotes"].as_u64().and_then(|n| passed(n, &mut st.liked)) {
-            self.post_message(&log, &format!("👍 **{passed} likes!** You are the best."), None)?;
+            self.notice(&log, &format!("👍 **{passed} likes!** W community, fr. Keep em coming"))?;
         }
         let got = self.roblox("badges", &format!("/v1/universes/{}/badges?limit=100&sortOrder=Desc", st.universe))?;
         let seen = st.badges.clone();
@@ -2108,7 +2119,7 @@ impl Discord {
             let (Some(id), name) = (b["id"].as_u64(), text(&b["name"])) else { continue };
             // The first look only remembers what is already there.
             if st.badges.get_or_insert_default().insert(id) && seen.is_some() && b["enabled"] != false {
-                self.post_message(&log, &format!("🏅 **New badge to earn:** {name}"), None)?;
+                self.post_message(&log, &format!("🏅 **New badge just dropped:** {name}. Who's getting it first?"), None)?;
             }
         }
         st.badges.get_or_insert_default();
@@ -2117,7 +2128,7 @@ impl Discord {
         if now >= since + 7 * 86_400 {
             // Nothing to report on a game nobody has played yet, or on the very first look.
             if since != 0 && visits > then {
-                self.post_message(&log, &format!("📈 **This week:** {} new visits, and {} playing at once at the busiest.", visits - then, st.recap.2), None)?;
+                self.post_message(&log, &format!("📈 **This week:** {} new visits and {} playing at once at the busiest. React if you were one of em!", visits - then, st.recap.2), None)?;
             }
             st.recap = (now, visits, playing);
         }
@@ -2145,7 +2156,7 @@ impl Discord {
             let ping = st.managed.get("role:Update Ping").cloned();
             let who = ping.as_ref().map(|r| format!("\n<@&{r}>")).unwrap_or_default();
             let banner = std::fs::read(self.dir.join("banners").join("links.png")).ok();
-            let mut body = card(&format!("**🚀 {} is live!**\nCome pull your first cards.{who}", text(&guild["name"])), 0x57D98A, banner.is_some(), &[("▶ Play now", play)]);
+            let mut body = card(&format!("**🚀 {} IS LIVE!!**\nHop in and pull your first cards, then lmk what you got.{who}", text(&guild["name"])), 0x57D98A, banner.is_some(), &[("▶ Play now", play)]);
             body["allowed_mentions"] = json!({ "parse": [], "roles": ping.into_iter().collect::<Vec<_>>() });
             self.write_with("mass_ping", "POST", &format!("/channels/{c}/messages"), Some(&body), None, banner.as_deref().map(|b| ("banner.png", b)))?;
         }
