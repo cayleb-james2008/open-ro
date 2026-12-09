@@ -17,6 +17,7 @@ How to finish, grow and run a Roblox game, for an agent (Antigravity swarm, Clau
 | Icons, UI, characters, thumbnails, pixel art | `workflows/02-art-pipeline.md` |
 | Test before shipping (Studio, playtest) | `workflows/03-qa-and-playtest.md` |
 | Weekly update and live ops | `workflows/04-weekly-update-and-liveops.md` |
+| Update cadence and rollout (daily / 3-day / weekly) | `workflows/10-update-cadence.md` |
 | Ads | `workflows/05-ads.md` |
 | Discord | `workflows/06-discord.md` |
 | Scout, measure, kill or grow | `workflows/07-launch-loop.md` |

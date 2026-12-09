@@ -1,7 +1,14 @@
 # Untitled Anime Card Game
 - Page / link: roblox.com/games/112916648108736 (live, ages 16+; Creator Hub asks for 100 highly engaged players, 1 at the last check; the refundable publishing fee is paid).
 - Genre and pacing targets: anime card idle. Dedicated player (about 3h a day active plus 24/7 AFK) reaches about 99% in roughly a week, a typical new player in two weeks at most. First rebirth in 30-65 minutes of active play (the gate in `tests/test_economy_60m.luau`); rebirth 2 and later land at about 2-3 online hours.
-- Art workflow that works (references, anchors, tools): image-generated card art with real reference images, style-locked to earlier accepted cards. Expansion #1 (Blade Corps, 10 characters) has no art yet; the slots are listed in `art/PLACEHOLDERS.md`.
+- Art workflow that works (references, anchors, tools):
+  - Card art is pixel art. The owner's instruction (2026-12-09): attach a fanart or stylized reference of the character and tell ChatGPT to pixelate it, using the sheet generation method the earlier session used.
+  - That method is Open-Ro's pixel pipeline on the running app (http://127.0.0.1:18960): `POST /api/art/generate` with `kind: "pixel_sprite"`, `provider: "chatgpt"`, a `character_ref` (the fanart) and a `style_ref` (an approved pixel portrait, for example `art/m2_pilot/shadow_monarch/portrait_4x.png` in the Legends project). The app adds the style-anchor and character-versus-effects rules to the prompt and stages a pending-angle candidate.
+  - Review the candidate, then `POST /api/art/approve` and `POST /api/art/content-safety`.
+  - Turn it into a card exactly as the earlier session did: crop to 185:256, box-downsample to 185x256, quantize to 64 colours with no dithering, upscale 4x nearest to 740x1024. The headshot comes from `anime_art_forge.extract_character_headshot` (128x128).
+  - The app only knows the Legends project, so generation writes into a temporary `art/uacg_expansion/` folder there and the finished files are copied into this project; delete the temporary folder afterwards.
+  - References are kept in `.openro/visual_refs/` in this project.
+  - Expansion #1 (Blade Corps, 10 characters) is being made this way; the slots are listed in `art/PLACEHOLDERS.md`.
 - Discord (server ID, invite link and its expiry, channels, ping roles): guild `1579225077352894464`; invite `https://discord.gg/NeD8YBkTXe` (never expires, names the owner). A nameless permanent link needs a vanity URL or a bot-created invite.
 - Gameplay video (file, date recorded, upload status, review status): none uploaded. Studio captures exist in `verify/captures/`; a real recording is still needed, because stills are not footage.
 - Shipped (date, what): an experience exists; there is no evidence the v2 build was published.
