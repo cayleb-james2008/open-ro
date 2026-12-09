@@ -14,6 +14,10 @@ const UI_KINDS: [&str; 18] = [
     "game_pass_badge", "store_gamepass", "pass", "shop", "shop_tile", "tile", "chrome", "hud",
 ];
 
+const PIXEL_SPRITE_KINDS: [&str; 6] = [
+    "pixel_sprite", "sprite", "sprite_sheet", "pixel_character", "pixel_icon", "pixel_prop",
+];
+
 /// True for any asset that is part of the game's UI (by kind, or by living under art/ or assets/ UI & GamePass dirs).
 pub fn is_ui_class(kind: &str, path: &str) -> bool {
     let k = kind.trim().to_ascii_lowercase();
@@ -25,6 +29,15 @@ pub fn is_ui_class(kind: &str, path: &str) -> bool {
         || p.starts_with("assets/ui/")
         || p.starts_with("assets/frames/")
         || p.starts_with("assets/store/gamepasses/")
+}
+
+/// True for pixel-art sprite/sheet assets that require an approved master/style anchor.
+pub fn is_pixel_sprite_class(kind: &str, path: &str) -> bool {
+    let k = kind.trim().to_ascii_lowercase();
+    let p = path.replace('\\', "/");
+    PIXEL_SPRITE_KINDS.contains(&k.as_str())
+        || p.starts_with("art/sprites/")
+        || p.starts_with("assets/sprites/")
 }
 
 fn is_image(n: &str) -> bool {
@@ -78,7 +91,8 @@ pub fn refs(root: &Path) -> Vec<String> {
 pub fn attach(root: &Path, body: &mut Value) -> Result<(), String> {
     let kind = body["kind"].as_str().unwrap_or("").to_string();
     let out = body["out_path"].as_str().unwrap_or("").to_string();
-    if !is_ui_class(&kind, &out) {
+    let pixel_sprite = is_pixel_sprite_class(&kind, &out);
+    if !is_ui_class(&kind, &out) && !pixel_sprite {
         return Ok(());
     }
     let explicit: Vec<String> = ["reference_images", "ref_images", "references"]
@@ -164,7 +178,8 @@ pub fn audit(root: &Path) -> Vec<String> {
             let Some(m) = std::fs::read_to_string(&p).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()) else { continue };
             let target = m["requested_path"].as_str().or(m["candidate_path"].as_str()).unwrap_or(&rel);
             let none = m["reference_images"].as_array().is_none_or(|a| a.is_empty());
-            if none && is_ui_class(m["kind"].as_str().unwrap_or(""), target) {
+            let k = m["kind"].as_str().unwrap_or("");
+            if none && (is_ui_class(k, target) || is_pixel_sprite_class(k, target)) {
                 bad.push(format!("{target} was generated without the style reference"));
             }
         }
@@ -268,5 +283,21 @@ mod tests {
         let a = audit(&d);
         assert!(a.iter().any(|m| m.contains("assets/store/gamepasses/VIP.png")), "{a:?}");
         assert!(a.iter().any(|m| m.contains("no style reference")), "{a:?}");
+    }
+
+    #[test]
+    fn pixel_sprites_enforce_style_anchor_references() {
+        let d = proj("pixel-anchor");
+        let mut missing = json!({"kind": "pixel_sprite", "out_path": "art/sprites/hero.png", "prompt": "pixel hero"});
+        assert!(attach(&d, &mut missing).unwrap_err().contains("no style reference"));
+
+        let mut first = json!({
+            "kind": "pixel_sprite",
+            "out_path": "art/sprites/hero.png",
+            "prompt": "pixel hero master",
+            "reference_images": ["art/sprites/anchors/master.png"]
+        });
+        attach(&d, &mut first).unwrap();
+        assert!(std::fs::read_to_string(d.join(LOCK)).unwrap().contains("art/sprites/anchors/master.png"));
     }
 }

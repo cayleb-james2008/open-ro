@@ -3798,7 +3798,8 @@ fn run_agent_wake_cycle(
             if st.roster[idx].messages.is_empty() {
                 let mut sys = build_role_system_prompt(&st, idx);
                 sys.push_str(&shared.data_dir.as_deref().map(crate::launch_loop::brief).unwrap_or_default());
-                sys.push_str(&shared.data_dir.as_deref().map(crate::art_workflow::brief).unwrap_or_default());
+                let pref_wf = shared.config.lock().unwrap().preferred_art_workflow.clone();
+                sys.push_str(&shared.data_dir.as_deref().map(|d| crate::art_workflow::brief_with_preferred(d, pref_wf.as_deref())).unwrap_or_default());
                 st.roster[idx].messages.push(json!({ "role": "system", "content": sys }));
             }
             compact_agent_history(&mut st.roster[idx].messages);

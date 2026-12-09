@@ -105,6 +105,7 @@ export function SettingsDialog({
   const [webMode, setWebMode] = useState<"browser" | "byok" | "local_server">("browser");
   const [localServerUrl, setLocalServerUrl] = useState("http://127.0.0.1:8077");
   const [imageProvider, setImageProvider] = useState<"chatgpt" | "auto" | "gemini" | "openai">("chatgpt");
+  const [preferredArtWorkflow, setPreferredArtWorkflow] = useState<string>("default");
   const [geminiApiKey, setGeminiApiKey] = useState("");
   const [clearGeminiKey, setClearGeminiKey] = useState(false);
   const [openaiImageKey, setOpenaiImageKey] = useState("");
@@ -177,6 +178,7 @@ export function SettingsDialog({
       } else {
         setImageProvider("chatgpt");
       }
+      setPreferredArtWorkflow(data.preferred_art_workflow?.trim() || "default");
       setGeminiApiKey("");
       setClearGeminiKey(false);
       setOpenaiImageKey("");
@@ -240,6 +242,7 @@ export function SettingsDialog({
     try {
       const imagePayload = {
         image_provider: imageProvider,
+        preferred_art_workflow: preferredArtWorkflow,
         gemini_api_key: geminiApiKey.trim() || undefined,
         clear_gemini_api_key: clearGeminiKey,
         openai_image_api_key: openaiImageKey.trim() || undefined,
@@ -1205,6 +1208,20 @@ export function SettingsDialog({
                       </Button>
                     ))}
                   </div>
+
+                  <label className="flex flex-col gap-1 text-xs font-medium text-ink-2">
+                    <span>Preferred art workflow</span>
+                    <select
+                      name="preferred_art_workflow"
+                      value={preferredArtWorkflow}
+                      onChange={(e) => setPreferredArtWorkflow(e.target.value)}
+                      className="h-9 rounded-lg border border-[var(--field-border)] bg-surface px-2.5 text-sm text-ink max-md:h-11"
+                    >
+                      <option value="default">Default (per-asset)</option>
+                      <option value="pixel-sprite-forge">Pixel Sprite Forge (generate2dsprite)</option>
+                      <option value="poster-character-swap">Poster Character Swap (thumbnails)</option>
+                    </select>
+                  </label>
 
                   <div className="flex flex-col gap-2">
                     <label className="flex flex-col gap-1 text-xs font-medium text-ink-2">
