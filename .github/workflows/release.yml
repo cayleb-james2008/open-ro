@@ -139,7 +139,7 @@ jobs:
             echo "release $ver already exists (concurrent run won); skipping create"
             exit 0
           fi
-          if gh release create "$ver" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$BIN v$ver" --notes-file notes.md; then
+          if gh release create "$ver" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Open-Ro $ver" --notes-file notes.md; then
             exit 0
           fi
           # Last-resort guard for the narrow TOCTOU window between check and create.
