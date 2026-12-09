@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- **Open-Ro is now a playbook:** added `playbook/` (entry file, rules, workflows, checks, per-game notes) for agents that finish and grow Roblox games on top of Roblox Build and Studio. The app is parked and automatic releases are off. Nothing was deleted.
+
 - **Open-Ro only uses the AI you choose, and never switches by itself:** Antigravity is back as an optional choice next to OpenCode Go (still the recommended first option), but nothing is picked, started or guessed for you. With no AI chosen the app shows the plain "choose an AI" setup state instead of finding Antigravity, the OpenCode app or a local AI on its own. If your chosen AI fails, hits its limit, is signed out or refuses, you get that error; Open-Ro no longer hands the turn to the OpenCode app, no longer swaps the setup card to Go, and no longer picks Antigravity for the picture check (it uses the AI you chose if it can look at pictures, or a Gemini or OpenAI key you saved in Settings, and otherwise refuses with a plain reason).
 - **Optional "If my AI fails, try:" in Settings:** off by default. Only when you pick a backup (OpenCode Go, OpenCode Zen, Antigravity or ChatGPT) does a failed turn go to it, and the answer and a banner say "Used your backup AI: X".
 

@@ -1,0 +1,2 @@
+# Parked
+Open-Ro stopped being a standalone game maker/IDE on 2026-12-09, because Roblox Build and Studio's agents make the first draft for free. These parts are kept as-is and no longer developed or released: `src/` (server, agent, swarm, sandbox, Studio embed and sync, mesh/Forma lanes), `frontend/`, `service/` (Discord hub), `rune/`, `scripts/` installers, `.github/workflows/release.yml`. Nothing was deleted. The playbook's skills still describe some of their tools; see the Notes in `PLAYBOOK.md`.
