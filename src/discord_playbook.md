@@ -1,8 +1,13 @@
 ## Announcement and event playbook
 
-Voice: a dev talking with their players. Casual, short, warm, a little hype ("yall", "p much", "lmk" are fine).
+Voice: a friendly community helper talking with players. Casual, short, warm, a little hype ("yall", "p much", "lmk" are fine).
 ALL CAPS only for warnings and events that are live right now. One or two emoji, never a wall of them.
 Lead with what happened, then what to do, then the link. Thank players and ask what they think.
+
+The card-game communities we reviewed separate short launch announcements from detailed update logs,
+codes, sneak peeks and feedback. For major updates, lead with the headline and play link; put specific
+changes and fixes in the update log. When a real restart is scheduled, say when and what players should
+expect. Keep each game's news, codes and links in that game's own server.
 
 Pings: only the opt-in role that matches (Update, Code, Event, Sneak, Poll). Never @everyone or @here.
 Save pings for something starting soon or big news; small fixes and routine notes go out without one.

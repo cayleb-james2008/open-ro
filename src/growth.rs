@@ -313,7 +313,7 @@ fn discord_route(shared: &Arc<Shared>, data_dir: &Path, method: &str, p: &str, f
                         let linked = std::fs::read(&marker).ok();
                         let _ = std::fs::remove_file(&marker);
                         let saved = store.set(crate::secrets::DISCORD_BOT_KEY, &t);
-                        match saved.and_then(|_| discord::Discord::new(data_dir, SecretStore::for_data_dir(data_dir)).detect()) {
+                        match saved.and_then(|_| discord_for(data_dir).detect()) {
                             Ok(_) => Ok(()),
                             Err(e) => {
                                 if let Some(old) = linked { let _ = std::fs::write(&marker, old); }
