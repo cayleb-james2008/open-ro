@@ -139,7 +139,7 @@ pub fn review(rows: &[Row], live: usize) -> Value {
     }
     if by_plays && clicks >= 100.0 {
         if let Some(p) = pct(plays, clicks).filter(|p| *p < CLICK_TO_PLAY_MIN_PCT) {
-            next.push(format!("Only {p}% of clicks turn into plays (under {CLICK_TO_PLAY_MIN_PCT}%): people click and bounce before the game loads. Check the thumbnail's promise against the first screen and the load time, before buying more clicks."));
+            next.push(format!("Only {p}% of clicks turn into plays (under {CLICK_TO_PLAY_MIN_PCT}%): people click and bounce before the game loads. Check the thumbnail's promise against the first screen and the load time, and that the game page has a gameplay video, before buying more clicks."));
         }
     }
     if !by_plays {
@@ -228,6 +228,7 @@ mod tests {
         assert!(review(&rows, 3)["next"]
             .to_string()
             .contains("turn into plays"));
+        assert!(review(&rows, 3)["next"].to_string().contains("gameplay video"));
     }
 
     #[test]
