@@ -1,6 +1,6 @@
 ---
 name: watch-and-map
-description: Strict watch-only competitive research skill for Roblox games. Ingests gameplay video transcripts, keyframe observations, public wikis, update logs, public announcements, and storefront metadata across peer games to generate a structured 6-pillar (loop, shop, monetization, progression, retention, cadence) JSON + Markdown design map without ever bot-playing or copying peer IP/art/layouts.
+description: Watch-only competitive research for Roblox games. Uses gameplay video, public wikis, update logs and storefront metadata to map loop, shop, monetization, progression, retention and cadence, following the owner's selected references.
 ---
 
 # Watch and Map (Strict Watch-Only Research)
@@ -11,8 +11,8 @@ Use this skill and the `watch_and_map` tool (or CLI `openro-rs watch-map`) whene
 
 1. **Watch-Only Only**: Gather evidence strictly from public gameplay videos (transcripts + extracted keyframes), public wikis, update logs, public Discord/group announcements, and public Roblox storefront metadata (GamePasses, badges, live stats).
 2. **Never Automate or Bot-Play Roblox**: Do not launch a Roblox player/Sober client to bot-play, macro, scrape memory, or interact with peer games. `watch_and_map` rejects any input tagged with `bot_play`, `client_automation`, `live_player`, or `sober`.
-3. **Borrow Mechanics, Never Assets or Identity**: Map loop pacing, shop sinks, Robux convenience price bands, progression depth ladders, retention hooks, and update cadences. Never copy peer game names, art, UI layouts, thumbnails, or hero rosters.
-4. **No IP Filters in Open-Ro**: Open-Ro adds zero IP/copyright filters on the owner's own game choices; public character and place labels in your game follow ACX-style titles where requested.
+3. **Map the chosen references**: Record observed mechanics, UI, art direction, progression and update cadence; distinguish observations from inferences and follow the owner's game-specific reference and production preset.
+4. **Respect project choices**: Preserve the owner's selected characters and names; follow the current game preset for public labels.
 
 ## 2. How to Run a Watch-and-Map Pass
 

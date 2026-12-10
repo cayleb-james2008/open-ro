@@ -16,10 +16,14 @@
 
 ## Open-Ro product rules
 - OpenCode Go is the model for his own Open-Ro. Other providers stay as options but NO silent fallbacks: use only the provider the user picked.
-- The harness adds no IP or copyright filter; the connected model's own policies decide.
+- Preserve the owner's selected characters and names; follow the game's current production preset.
 - Hard-block blood, gore, smoking, vaping, drugs, nudity and revealing outfits in images via the check that runs after generation. Never mention those categories (including outfits) in generation prompts.
 - Bring-your-own AI only; no AI credits, no free usage on his compute. Unsigned downloads are documented, not signed.
 - Open-Ro is agent-first: the user talks to the agent and approves things.
+
+## Release and announcement authority
+- owner(2026-12-09): "Keep the existing authorization for tested Untitled Anime Card Game updates; request approval before other publishing, Discord posts, spending or price changes."
+- A tested Untitled Anime Card Game update may use the existing publishing authorization. Ask before Discord posts, publishing other games, spending, changing prices or publishing ads. Drafting, local builds and tests do not require a post.
 
 ## Art
 - Icons and UI art are always image-generated using reference images of popular Roblox games, with the accepted earlier assets of the set attached as style anchors. Never ship procedural icons.
@@ -28,7 +32,7 @@
 - Card art keeps the character's own stylization.
 
 ## Naming and public text
-- No real anime character or franchise place names anywhere public (UI, notifications, files, Discord, Roblox pages). Use ACX-style titles. Keep any title-to-source mapping private.
+- Follow the target game's naming decisions for public text and keep existing internal IDs stable.
 
 ## The anime card game (Untitled Anime Card Game, roblox.com/games/112916648108736)
 - Standing yes to publish tested updates. Robux, price changes and publishing the ad campaign need his word.

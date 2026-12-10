@@ -7,6 +7,8 @@ description: 3-lane hybrid pixel-art workflow for Open-Ro powered by 0x0funky/ag
 
 Use this workflow whenever a project uses pixel art (`preferred_art_workflow: "pixel-sprite-forge"` or `"pixel-codeart-native"`).
 
+The selected game preset takes precedence. Anime Card Legends uses its established 4x3 kit, not the generic 4x2 lane below. Its owner rejected toy-like minifigure rendering: preserve the established sprite proportions and visible pixel structure. Untitled Anime Card Game character cards use their illustrated workflow, not this skill. Both games require an actual relevant Pinterest image attached to every generated visual; use a generation route that supports that attachment.
+
 ## 1. The 3-Lane Hybrid Pixel Pipeline
 
 1. **Lane 1 — Anime Character Portraits & Combat/Idle Sprites (`single-sheet-character` 4x2 + `generate2dsprite` via Open-Ro)**:
@@ -21,8 +23,7 @@ Use this workflow whenever a project uses pixel art (`preferred_art_workflow: "p
 3. **Lane 3 — Thumbnails, Pack Banners & Store Ads (`poster-character-swap`)**:
    - Use `poster-character-swap` (`chatgpt-imagegen` with poster + Roblox model sheet + character design ref + accepted thumbnail anchors) for game thumbnails/icons, summon pack banners, and store ad creatives.
 4. **Naming & Content Safety (All 3 Lanes)**:
-   - Real anime character designs are allowed in pixel form with zero IP or copyright filters (do not trace official art or use logos).
-   - Public titles, file names, `AssetIds.luau` keys, and UI labels use ACX-style titles only (never franchise names).
+   - Follow the target game's character and naming decisions; preserve existing internal IDs and user-selected names.
    - Run `content_safety` (`POST /api/art/content-safety` + automatic `scan_pixel_art` in `pixel-render`) on every asset before Roblox upload; blood, gore, pixel red splashes, substances, smoking/vaping/drugs, and revealing outfits are hard-blocked (grit and grime are fine).
 
 ## 2. Sprite Sheets & Roblox Export Contract

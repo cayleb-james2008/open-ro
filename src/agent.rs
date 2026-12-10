@@ -214,6 +214,93 @@ fn trim_old_results(messages: &mut [Value]) {
     }
 }
 
+fn common_git_dir(path: &std::path::Path) -> Option<std::path::PathBuf> {
+    for parent in path.ancestors() {
+        let dotgit = parent.join(".git");
+        if dotgit.is_dir() {
+            return dotgit.canonicalize().ok();
+        }
+        if dotgit.is_file() {
+            let pointer = std::fs::read_to_string(&dotgit).ok()?;
+            let gitdir = parent.join(pointer.trim().strip_prefix("gitdir: ")?).canonicalize().ok()?;
+            let common = gitdir.join("commondir");
+            return if common.is_file() {
+                gitdir.join(std::fs::read_to_string(common).ok()?.trim()).canonicalize().ok()
+            } else {
+                Some(gitdir)
+            };
+        }
+    }
+    None
+}
+
+pub(crate) fn game_project(root: &std::path::Path) -> Option<&'static str> {
+    let projects = std::path::PathBuf::from(std::env::var_os("HOME")?).join("Work/projects");
+    game_project_in(root, &projects)
+}
+
+fn game_project_in(root: &std::path::Path, projects: &std::path::Path) -> Option<&'static str> {
+    for ancestor in root.ancestors() {
+        match ancestor.file_name().and_then(|n| n.to_str()) {
+            Some("untitled-anime-card-game-v2") => return Some("untitled-anime-card-game-v2"),
+            Some("anime-card-legends") => return Some("anime-card-legends"),
+            _ => {}
+        }
+    }
+    let common = common_git_dir(root)?;
+    ["untitled-anime-card-game-v2", "anime-card-legends"]
+        .into_iter()
+        .find(|name| {
+            let project = projects.join(name);
+            project.join(".git").exists() && common_git_dir(&project).as_ref() == Some(&common)
+        })
+}
+
+pub(crate) fn production_preset(root: &std::path::Path) -> Option<&'static str> {
+    match game_project(root) {
+        Some("untitled-anime-card-game-v2") => Some(include_str!("../playbook/presets/untitled-anime-card-game.md")),
+        Some("anime-card-legends") => Some(include_str!("../playbook/presets/anime-card-legends.md")),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod production_preset_tests {
+    use super::{game_project_in, production_preset};
+    use std::path::Path;
+
+    #[test]
+    fn selects_the_two_games_without_crossing_their_methods() {
+        let uacg = production_preset(Path::new("/games/untitled-anime-card-game-v2")).unwrap();
+        let acl = production_preset(Path::new("/games/anime-card-legends")).unwrap();
+        assert!(uacg.contains("special ChatGPT"));
+        assert!(uacg.contains("not the accidental pixel-art"));
+        assert!(acl.contains("Anime Pixel Legends is the primary"));
+        assert!(acl.contains("4x3 hero kit"));
+        assert!(production_preset(Path::new("/games/unrelated")).is_none());
+        let worker = crate::teamwork::teamwork_role_prompt_preview("art", "character art", Path::new("/games/anime-card-legends"));
+        assert!(worker.contains("Anime Pixel Legends is the primary"));
+        assert!(!worker.contains("original Untitled Anime Card Game cards were made"));
+    }
+
+    #[test]
+    fn worktree_uses_its_repository_identity() {
+        let base = std::env::temp_dir().join(format!("openro-project-identity-{}", std::process::id()));
+        let projects = base.join("projects");
+        let common = projects.join("anime-card-legends/.git");
+        let worker = base.join("worker");
+        let metadata = base.join("metadata");
+        std::fs::create_dir_all(&common).unwrap();
+        std::fs::create_dir_all(&worker).unwrap();
+        std::fs::create_dir_all(&metadata).unwrap();
+        std::fs::write(worker.join(".git"), format!("gitdir: {}\n", metadata.display())).unwrap();
+        std::fs::write(metadata.join("commondir"), format!("{}\n", common.display())).unwrap();
+        assert_eq!(game_project_in(&worker, &projects), Some("anime-card-legends"));
+        assert_eq!(game_project_in(&base.join("unrelated"), &projects), None);
+        std::fs::remove_dir_all(base).unwrap();
+    }
+}
+
 pub fn system_prompt() -> String {
     let mut skill_lines = String::new();
     for def in skills::registry() {
@@ -842,8 +929,13 @@ impl Agent {
     /// is never truncated by a small context window; remote/frontier models receive the
     /// complete unabridged dossier.
     pub fn effective_system_prompt(&self) -> String {
-        if self.effective_project_root().is_some() {
-            return project_system_prompt();
+        if let Some(root) = self.effective_project_root() {
+            let mut prompt = project_system_prompt();
+            if let Some(preset) = production_preset(&root) {
+                prompt.push_str("\n\nACTIVE GAME PRODUCTION PRESET (owner-specific; overrides conflicting default art, UI and playbook guidance):\n");
+                prompt.push_str(preset);
+            }
+            return prompt;
         }
         let mut out = system_prompt();
         let compact = self.model.is_loopback() && !self.model.is_antigravity();

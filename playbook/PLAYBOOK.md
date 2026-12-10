@@ -6,8 +6,9 @@ How to finish, grow and run a Roblox game, for an agent (Antigravity swarm, Clau
 `Read playbook/PLAYBOOK.md in the open-ro repo and follow it to finish and grow <game name>.`
 
 ## Before anything
+For Untitled Anime Card Game or Anime Card Legends, read its matching file in `presets/` first and include it in every worker brief. The preset selects the target, art method and release authority for that game.
 1. Read every file in `rules/`. They are standing rules, not suggestions.
-2. Copy `state/GAME-TEMPLATE.md` to `state/<game>.md` and keep it current (what shipped, numbers, lessons, open items). Read it first on every return.
+2. Read the existing `state/<game>.md` first and keep it current (what shipped, numbers, lessons, open items). Only copy `state/GAME-TEMPLATE.md` when no game state exists; never overwrite existing notes.
 3. When you pick a workflow, load the skills it names for real (Skill tool, or open the SKILL.md and follow it). Naming one in words doesn't count. Every hand-off to another agent names its skills and tells it to load them itself.
 
 ## Pick the workflow
@@ -19,6 +20,7 @@ How to finish, grow and run a Roblox game, for an agent (Antigravity swarm, Clau
 | Weekly update and live ops | `workflows/04-weekly-update-and-liveops.md` |
 | Update cadence and rollout (daily / 3-day / weekly) | `workflows/10-update-cadence.md` |
 | Ads | `workflows/05-ads.md` |
+| Short-form clips & per-video tracking codes | `workflows/12-short-form-and-attribution.md` |
 | Discord | `workflows/06-discord.md` |
 | Scout, measure, kill or grow | `workflows/07-launch-loop.md` |
 | Gameplay video for Home and the game page | `workflows/09-gameplay-video.md` |
@@ -27,5 +29,6 @@ How to finish, grow and run a Roblox game, for an agent (Antigravity swarm, Clau
 
 ## Notes
 - Skills live in `skills/openro-quality/`, one folder each. Workflows link to them; nothing is duplicated.
-- Some skills mention app tools (`launch_loop`, `ads_propose`, `project_publish`, `asset_forge_auto`...). Those belong to the parked Open-Ro app (see `PARKED.md`). Without the app, do the same step by hand in the browser, Studio or files, and record the result in `state/<game>.md`. The rules still hold.
+- Skills may name Open-Ro app tools (`launch_loop`, `ads_propose`, `project_publish`, `asset_forge_auto`...). Check the actual tool's availability before using it; if unavailable, use a supported equivalent and record what could not be verified. The 2026-12-09 pause is retained as history in `PARKED.md`; the owner subsequently requested the current Open-Ro integration and game workflows.
+- Release, upload and announcement authority is centralized in `rules/standing-rules.md`; the selected game preset supplies its game-specific details. A workflow or old note cannot expand that authority.
 - `checks/` lists the gates a build must pass before it ships.

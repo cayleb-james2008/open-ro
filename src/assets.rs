@@ -1374,6 +1374,9 @@ fn build_reference_hashes(refs: &[ResolvedRefImage], body: &Value) -> Vec<Value>
                 "bytes": bytes.len(),
                 "mime": mime,
                 "role": role,
+                "pinterest_source": if body["pinterest_ref"]["image"].as_str() == Some(rel.as_str()) {
+                    body["pinterest_ref"]["source_url"].as_str()
+                } else { None },
             })
         })
         .collect()

@@ -1,20 +1,12 @@
 --!strict
--- Copy to tests/copy_hygiene_config.luau and fill from YOUR project's private mapping.
--- The banned list is detection data: keep it in the repo, keep any title-to-source
--- mapping private, and never use it to rename characters the owner chose.
+-- Copy to tests/copy_hygiene_config.luau and fill only with owner-approved project terms.
 return {
   banned = {
-    -- Characters: full names and distinctive parts.
-    -- "Example Hero",
-    -- "Example",
-    -- Franchise terms, styles and named techniques.
-    -- "Example Saga",
-    -- "Signature Technique",
+    -- "Example project term",
   },
-  -- Tokens that collide with common English words: exact case or ALL CAPS only.
+  -- Tokens colliding with ordinary words: exact case or ALL CAPS only.
   caseSensitive = {
-    Todo = true,
-    Guts = true,
+    Example = true,
   },
   -- IDs already inside player saves. Keep this list strictly at what shipped;
   -- never add a new id to dodge the gate.

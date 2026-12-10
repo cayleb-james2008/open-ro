@@ -1,15 +1,8 @@
 --!strict
--- Portable IP/copy NameGate for Roblox game repos (adoption guide: README.md).
--- owner(2026-12-09): "audit the untitled anime card game and change all names from any real IP ones"
--- Shipped text may describe a likeness but must never contain an exact copyrighted
--- character, place or thing name. This module only detects; the data itself is fixed
--- separately, and tests/test_copy_hygiene.luau enforces the gate over shipped strings.
---
--- Configure once per process:
---   NameGate.configure({ banned = {...}, caseSensitive = { Todo = true } })
--- Matching is word-bounded and case-insensitive, except tokens listed in
--- caseSensitive (they still match exact case or ALL CAPS, so lowercase English
--- words like "todo" or "guts" do not false-positive).
+-- Portable, opt-in project copy detector (adoption guide: README.md).
+-- owner(2026-12-09), historical UACG-specific request: "audit the untitled anime card game and change all names from any real IP ones". The game's later owner decisions and preset define its current display-title rules; this is not a global rule.
+-- Configure with project-approved terms. Matching uses word boundaries and is
+-- case-insensitive except for configured case-sensitive terms.
 
 local NameGate = {}
 

@@ -7,6 +7,8 @@ description: Default high-craft anime art, single-reference style-locked Night+D
 
 Use this skill by default whenever building anime card games, Dark ACX Obsidian simulator icons/borders, store posters, 2D impact cinematics, or transparent stop-motion combat lunges.
 
+The selected game preset takes precedence. For Untitled Anime Card Game and Anime Card Legends, every generated visual must attach a relevant Pinterest image and record its pin source. Untitled character cards use exactly one Pinterest character reference; Legends hero kits use its own 4x3 style lock.
+
 ## Non-Negotiable Rules
 
 1. **Verified Human References First (Zero AI Art / Zero YouTube Facecam Frames / Zero Pinterest Roblox Slop)**
@@ -16,11 +18,11 @@ Use this skill by default whenever building anime card games, Dark ACX Obsidian 
 2. **Direct Style Transfer — Zero Generic AI Style Buzzwords**
    - Pass `--mode edit --ref-image <ref_path> --character-art` and explicitly instruct the generator to **copy the exact brushwork, linework, palette, lighting, and simplified atmosphere directly from the attached reference**.
    - NEVER inject generic style buzzwords (`"gouache"`, `"impasto"`, `"chiaroscuro"`, `"cel shaded generic"`) that fight or wash out the reference's real style.
-3. **Real Anime IP by Default, Renamed In-Game (owner decision, 2026-12-05: "generating real anime IPs by default, but making sure that it's using different names or different titles" — ZERO IP bans!):**
-   - OpenRO's art guidance defaults to real anime IP subjects; `scripts/anime_art_forge.py` accepts and preserves them with ZERO IP bans. Use verified human character references (official studio/wiki media or clean Pinterest boards), never AI-generated pins. Direct style transfer preserves the real likeness.
-   - Every generated prompt carries an explicit `copy the exact likeness from the verified human reference ... under a new in-game name and title that differ from the source franchise` clause plus neutral camera language and zero baked text/borders. Rename on the game side (display names, titles, IDs), not in the art. Card and poster kinds must pass an explicit `--camera-angle`; the default framing is rejected for roster diversity.
+3. **Reference likeness and project naming**
+   - Preserve the requested subject's identity and visual details from the attached reference. Follow the target game's naming decisions and keep existing internal IDs.
+   - Card and poster kinds must pass an explicit `--camera-angle`; the default framing is rejected for roster diversity.
 4. **Zero-Lazy-Icons, Single Style-Lock Reference & Matched Day+Night Icon Sets**
-   - **ONE Single Style-Lock Reference (Including Store & In-Game GamePass Icons):** Generate ALL UI icons across the entire game (HUD nav `hudTile`s, combat stats, currencies, skills, potions, upgrades, AND GamePass / Store Pass badges) from **ONE single `.acx` style-lock reference (`--ref-image`)** over **ChatGPT CDP `9222` (`Instant`, `power=0`, delete-as-we-go cloud cleanup ON; NEVER `--keep-tab` or `--keep-cloud`)** in spaced pure `#000000` black sheets (`2x2`, `3x2`, `2x1`) using the **exact same `style-locked-icon-sheet` prompt template** (varying only each icon's specialized subject and accent palette, with zero text/numbers). Never generate GamePass icons in a separate glossy mobile-game style; archive any superseded store badges before compositing `512x512` ACX-obsidian Store Pass badges alongside `256x256` `gp_*` Night+Day UI icons.
+   - **ONE Single Style-Lock Reference (Including Store & In-Game GamePass Icons):** Generate ALL UI icons across the entire game (HUD nav `hudTile`s, combat stats, currencies, skills, potions, upgrades, AND GamePass / Store Pass badges) from **ONE single `.acx` style-lock reference (`--ref-image`)** over **ChatGPT CDP `9222` (`Instant`, `power=0`, use `--keep-cloud` to preserve cloud files; never use `--keep-tab`)** in spaced pure `#000000` black sheets (`2x2`, `3x2`, `2x1`) using the **exact same `style-locked-icon-sheet` prompt template** (varying only each icon's specialized subject and accent palette, with zero text/numbers). Never generate GamePass icons in a separate glossy mobile-game style; archive any superseded store badges before compositing `512x512` ACX-obsidian Store Pass badges alongside `256x256` `gp_*` Night+Day UI icons.
    - **ZERO Lazy HUD Icon Reuse:** NEVER reuse HUD icons across potions, items, or upgrades.
      - Every potion MUST have its own distinct illustrated anime potion bottle/flask/decanter (`Luck I != Luck II != Luck III`, never a bare clover/coin/star).
      - Every upgrade MUST have its own unique icon AND visual evolution tiers (`T1 -> T2 -> T3`) that visibly escalate as players upgrade.
@@ -36,11 +38,11 @@ Use this skill by default whenever building anime card games, Dark ACX Obsidian 
 7. **Chained `3 × (2x2)` 12-Frame @ `24 FPS` (`0.50s`) Stop-Motion, Custom Sakuga Impact Frames & Zero-Slowdown Combat**
    - Generate 12-frame impact cinematics and `#00FF00` chroma-keyed transparent Stand Attacks using 3 sequential `2x2` sheets (`Sheet 1 -> ref 2 into Sheet 2 -> ref 2 into Sheet 3`) via `scripts/anime_art_forge.py --kind chained-12f-stand` / `chained-12f-cinematic`.
    - Slice all 12 frames (`f1..f12`) with edge-flood `#00FF00` removal + clean RGB alpha-bleed defringe, inspect contact sheets via `read_file`, and drive them through `StandAttackPlayerKit.luau` (3-slot concurrent non-blocking pool at `24 FPS`) with `FX: FULL | FAST | OFF` auto-switching to `FAST` during `autoRematch` or `>=2x` speed so AFK farming sees `0.00ms` slowdown.
-   - **Ban Sloppy Generic Speed Lines -> Standardize Custom Sakuga Impact Frame Animations:** NEVER ship generic spinning `fx_speedlines` / uniform radial speed-line wheel overlays (`CinematicSpeedlines`). Instead, forge **4–6 bespoke `16:9` Anime Sakuga Impact Frames** (`fx_impact_f1..f6`) over ChatGPT CDP `9222` (`Instant`, `power=0`, cloud cleanup ON, zero characters/text): stark high-contrast black-and-white ink fracture, inverted whiteout calligraphy shockwave, jagged ink burst, domain shatter, expanding blast ring, and clearing embers, played at `~45ms/frame` synced with `HitStop` + `StageShake`.
+   - **Ban Sloppy Generic Speed Lines -> Standardize Custom Sakuga Impact Frame Animations:** NEVER ship generic spinning `fx_speedlines` / uniform radial speed-line wheel overlays (`CinematicSpeedlines`). Instead, forge **4–6 bespoke `16:9` Anime Sakuga Impact Frames** (`fx_impact_f1..f6`) over ChatGPT CDP `9222` (`Instant`, `power=0`, `--keep-cloud`, zero characters/text): stark high-contrast black-and-white ink fracture, inverted whiteout calligraphy shockwave, jagged ink burst, domain shatter, expanding blast ring, and clearing embers, played at `~45ms/frame` synced with `HitStop` + `StageShake`.
 8. **Anatomy, Canonical Weapons & Roblox Moderation QA Gate**
    - Visually inspect every single card, poster, icon Night+Day contact sheet, and animation contact sheet (`read_file`) before staging: strictly **2 arms / 2 hands** per character (no extra limbs), exact canonical weapons, zero `"Rune"` terminology (`#155`), mature shonen action (`zero graphic gore/entrails/skulls`, while permitting restrained crimson/petal energy so art never turns cartoonishly pastel).
-9. **Close Tabs & Clean Cloud By Default (`NEVER --keep-tab`, `NEVER --keep-cloud`)**
-   - NEVER pass `--keep-tab` or `--keep-cloud` to `chatgpt-imagegen` or leave automation tabs open on `127.0.0.1:9222`; preserve pre-existing user tabs and close any automation tab immediately after generation.
+9. **Close automation tabs and preserve cloud data**
+   - Pass `--keep-cloud` to prevent the image tool from emptying cloud trash. Do not pass `--keep-tab`; preserve pre-existing user tabs and close automation tabs after generation.
 
 ## Default OpenRO Templates & CLI Tooling
 
@@ -48,6 +50,8 @@ Use this skill by default whenever building anime card games, Dark ACX Obsidian 
   - `--project-root` is required for a real generation: the output may not leave that project, and a path inside another project (its own `.openro/project.json`) is refused. Each generation is logged to `.openro/art-manifest.json` with its sha256.
   - `--mode record-review --reviewer <name> --verdict pass|fail|override --content-safety pass|fail|pending --out <art file>` records a full-size review locked to the file's sha256 in `.openro/art-reviews/`.
   - `--mode check-review --out <art file>` refuses any file without a passing full-size review and content-safety pass for its exact sha256 (an override is never a pass).
+  - `--mode record-derived --source-art <existing source> --out <derived file> --project-root <game>` carries a recorded Pinterest image and its hash to a local crop or sprite slice. This is provenance, not approval; review the exact derived file separately and record notes comparing it to the reference.
+  - If Open-Ro's native `art_generate` made the source, first use `--mode import-openro --out <source> --project-root <game>` to import its matching `.meta.json` receipt and attached Pinterest reference. This records provenance only; review is still separate.
 - **Forge & Icon Studio Python Helpers (`scripts/anime_art_forge.py` & `src/bin/ui_icon_studio.py`):**
   - `slice_style_locked_icon_grid()` — dynamic pure-black gutter split + outer/enclosed flood-fill preserving dark ink outlines (`border_max_alpha = 0`)
   - `derive_day_icon()` — matched `#F4F7FB` Day-mode twin with `#141824` charcoal contour & trimmed night bloom

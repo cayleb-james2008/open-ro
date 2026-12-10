@@ -5,7 +5,7 @@ description: The measurable quality bar, per-kind recipes and generate-audit-cri
 
 # Icon craft bar
 
-Principles only, distilled from what top simulator and anime games do, cross-checked against published guidance (see Sources; numeric targets marked own-heuristic are not source-backed). Never copy a specific game's asset; reproduce the craft, not the artwork.
+Principles distilled from top simulator and anime games, cross-checked against published guidance (see Sources; numeric targets marked own-heuristic are not source-backed). Follow the owner's chosen references and the active game preset.
 
 ## Always image-generated, always with references
 
@@ -49,6 +49,13 @@ Common grey-white/`#B8C0CC`, Uncommon green `#4ADE80`, Rare blue `#3B82F6`, Epic
 | Key/Ticket/Token | Bold simple outline, ring/notch distinctive | Metal ramp + hue accent | Single glint | Thin details disappear at 32px |
 | Currency pile/Bag | Pile of 3-5 units overlapping, or sack with symbol | Same ramp as the single currency | Top coin glint | Sack unrelated to currency colour |
 | Rebirth/Prestige/Stat | Symbolic emblem (cycle arrows, wings, flame) in badge | Cool or hot single hue + gold rim | Aura/glow | Stock UI arrow glyph, flat vector |
+
+## Full Custom Icon Vocabulary (Icons Over Text)
+
+- **Complete style-locked vocabulary, generated before the screen is wired.** owner(2026-12-10): "making icons instead of including so much text" - every launch build MUST ship a complete style-locked custom icon set (same ink weight, light direction and Day+Night twins as the rest of the set) covering: currencies, elements/factions, drops/loot (gear, ore, XP, chests), star pips (filled/empty), combat states (auto/manual/strike/pause/speed/ult), mode badges, power flame, and audio toggle. Missing vocabulary is a placeholder gap: list it in art/PLACEHOLDERS.md and generate it first - never substitute a generic stand-in.
+- **One single reference image style across ALL icons & large button-filling sizing.** owner(2026-12-10): "Change up these icons too across the whole game to follow one style/1 reference image attached when generating the icon sheets/icons need to be larger, to fit there buttons/fill there space better." — EVERY icon sheet in a game MUST be generated from the EXACT SAME single Pinterest style reference image (never mix two different icon sets from different prompts/days), trimmed tightly to its bounding box (fill >= 86% of canvas), AND rendered large inside buttons (~60–72% of button height: e.g. 32px icons inside 54px menu tiles, 40–44px on primary Summon CTA, 24–28px on 36–42px action buttons) so icons fill their button space boldly instead of floating like tiny dots.
+- **Icons over text.** owner(2026-12-10): "making icons instead of including so much text" - NEVER reuse 1 generic icon across unrelated actions, and NEVER write 4-word labels where a crisp icon + number is faster to scan (gem icon + number, star pip, power flame + number). Keep text to short supporting names and numbers only.
+- **Stage-preview drop tiles use this vocabulary.** owner(2026-12-10): "the drops also clearly shown" - First-Clear Gems, Gold, Gear, and XP/Ore in the Stage Preview Popup and Boss Rush ladder MUST be rarity-framed icon tiles with quantities drawn from this set, never text-only reward lines.
 
 ## Samey-set checklist (fail the set if any box is unchecked)
 

@@ -1,0 +1,490 @@
+#!/usr/bin/env python3
+"""Google Flow (Omni 1.2 Flash) 9:16 / 16:9 video clip driver over Chromium CDP.
+
+Connects to the shared Chromium profile on CDP (default http://127.0.0.1:9222),
+dismisses Flow welcome overlays, selects `Omni 1.2 Flash` (or another exact Flow
+model label), attaches Start/End keyframes or Ingredients, verifies prompt
+readback, enforces a per-clip credit ceiling before clicking Start generation,
+downloads the generated MP4, probes it via ffprobe, and closes its tab on exit.
+
+Usage:
+  python3 scripts/flow_omni_video.py "Prompt..." -o clip.mp4 \
+    --mode frames --start-image k1.png --end-image k2.png \
+    --model omni --aspect 9:16 --resolution 720p --dry-run
+"""
+
+from __future__ import annotations
+
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any
+
+DEFAULT_MODEL = "Omni 1.2 Flash"
+MODEL_ALIASES = {
+    "omni": "Omni 1.2 Flash",
+    "omni-1.2": "Omni 1.2 Flash",
+    "omni-1.2-flash": "Omni 1.2 Flash",
+    "veo-lite": "Veo 3.1 - Lite",
+    "veo-lite-lp": "Veo 3.1 - Lite [Lower Priority]",
+}
+CREDIT_RE = re.compile(r"Generating\s+will\s+use\s+(\d+)\s+credits?", re.I)
+SUPPORTED_MEDIA_EXTS = {
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".webp",
+    ".gif",
+    ".heif",
+    ".heic",
+    ".mp4",
+    ".m4v",
+    ".mov",
+    ".3gp",
+    ".avi",
+}
+
+
+def parse_credit_cost(notice: str) -> int | None:
+    """Extract integer credit cost from Flow's 'Generating will use N credits' banner."""
+    if not notice:
+        return None
+    m = CREDIT_RE.search(notice)
+    return int(m.group(1)) if m else None
+
+
+def resolve_model_label(model: str) -> str:
+    return MODEL_ALIASES.get(model.strip().lower(), model.strip())
+
+
+def _dismiss_overlays(page: Any) -> None:
+    """Dismiss Flow promo/welcome dialogs or rights modals if blocking the composer."""
+    for label in ("I agree, do not show again", "I agree", "Got it", "Dismiss"):
+        btn = page.locator("button", has_text=label)
+        if btn.count() > 0 and btn.last.is_visible() and btn.last.is_enabled():
+            btn.last.click()
+            page.wait_for_timeout(500)
+            return
+    if page.locator(".cdk-overlay-backdrop-showing").count() > 0:
+        close_btn = page.locator(".cdk-overlay-pane button", has_text="close").or_(
+            page.locator(".cdk-overlay-pane button[aria-label*='Close' i]")
+        )
+        if close_btn.count() > 0 and close_btn.first.is_visible():
+            close_btn.first.click()
+        else:
+            page.keyboard.press("Escape")
+        page.wait_for_timeout(600)
+
+
+def _wait_upload_idle(page: Any, timeout_s: int = 90) -> None:
+    for _ in range(timeout_s):
+        page.wait_for_timeout(1000)
+        _dismiss_overlays(page)
+        if page.locator("flow-add-menu-asset-item mat-spinner").count() > 0:
+            continue
+        body_txt = page.evaluate("() => (document.body ? document.body.innerText : '')")
+        if "Uploading" not in body_txt:
+            return
+
+
+def _click_uploaded_asset(page: Any, file_path: Path) -> None:
+    _dismiss_overlays(page)
+    pane = page.locator(".cdk-overlay-pane, div[role='dialog'], mat-dialog-container").first
+    stem = file_path.stem
+    card = pane.locator(
+        f"flow-add-menu-asset-item:not(:has(mat-spinner)):has-text('{file_path.name}')"
+    ).or_(pane.locator(f"flow-add-menu-asset-item:not(:has(mat-spinner)):has-text('{stem}')"))
+    if card.count() == 0:
+        card = pane.locator(f":text('{file_path.name}')").or_(pane.locator(f":text('{stem}')"))
+    if card.count() > 0:
+        card.first.click()
+        page.wait_for_timeout(600)
+    else:
+        tiles = pane.locator("img")
+        if tiles.count() > 0:
+            tiles.first.click()
+            page.wait_for_timeout(600)
+
+    _dismiss_overlays(page)
+    add_btn = page.locator("button", has_text="Add to prompt")
+    if add_btn.count() > 0 and add_btn.first.is_visible() and add_btn.first.is_enabled():
+        add_btn.first.click()
+        page.wait_for_timeout(800)
+    if page.locator("button", has_text="Upload media").count() > 0:
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(400)
+
+
+def _attach_ingredient(page: Any, file_path: Path) -> None:
+    if not file_path.exists():
+        raise FileNotFoundError(f"Ingredient file not found: {file_path}")
+    if file_path.suffix.lower() not in SUPPORTED_MEDIA_EXTS:
+        raise ValueError(f"Unsupported Flow ingredient extension: {file_path.suffix}")
+    page.locator("button[aria-label='Add ingredients to the prompt box']").first.click()
+    page.wait_for_timeout(600)
+    with page.expect_file_chooser(timeout=15000) as fc_info:
+        page.locator("button", has_text="Upload media").first.click()
+    fc_info.value.set_files(str(file_path))
+    _wait_upload_idle(page, timeout_s=60)
+    page.wait_for_timeout(1000)
+    _click_uploaded_asset(page, file_path)
+
+
+def _attach_frame_slot(page: Any, slot_label: str, image_path: Path) -> None:
+    if not image_path.exists():
+        raise FileNotFoundError(f"Frame image not found: {image_path}")
+    page.locator("button", has_text=re.compile(rf"^\s*{re.escape(slot_label)}\s*$")).last.click()
+    page.wait_for_timeout(600)
+    with page.expect_file_chooser(timeout=15000) as fc_info:
+        page.locator("button", has_text="Upload media").first.click()
+    fc_info.value.set_files(str(image_path))
+    _wait_upload_idle(page, timeout_s=60)
+    page.wait_for_timeout(900)
+    _click_uploaded_asset(page, image_path)
+
+
+def configure_composer(page: Any, *, mode: str, model: str, aspect: str, resolution: str) -> str:
+    """Open Flow Settings trigger and configure Video, mode, aspect, resolution, x1, and model."""
+    _dismiss_overlays(page)
+    settings_btn = page.locator("button[aria-label='Settings trigger']").first
+    if settings_btn.count() == 0:
+        settings_btn = (
+            page.locator("button", has_text="720p")
+            .or_(page.locator("button", has_text="360p"))
+            .or_(page.locator("button", has_text="1080p"))
+            .first
+        )
+    settings_btn.click(timeout=12000)
+    page.wait_for_timeout(600)
+
+    vid_btn = page.locator(".cdk-overlay-pane button", has_text="Video")
+    if vid_btn.count() > 0:
+        vid_btn.first.click()
+        page.wait_for_timeout(300)
+
+    mode_label = "Ingredients" if mode == "ingredients" else "Frames"
+    mode_btn = page.locator(".cdk-overlay-pane button", has_text=mode_label)
+    if mode_btn.count() > 0:
+        mode_btn.first.click()
+        page.wait_for_timeout(350)
+
+    ar_btn = page.locator(".cdk-overlay-pane button", has_text=aspect)
+    if ar_btn.count() == 0:
+        raise RuntimeError(f"Aspect option '{aspect}' not found in Flow settings")
+    ar_btn.first.click()
+    page.wait_for_timeout(300)
+
+    res_btn = page.locator(".cdk-overlay-pane button", has_text=resolution)
+    if res_btn.count() > 0:
+        res_btn.first.click()
+        page.wait_for_timeout(300)
+
+    x1_btn = page.locator(".cdk-overlay-pane button", has_text="x1")
+    if x1_btn.count() == 0:
+        raise RuntimeError("Output-count option 'x1' not found in Flow settings")
+    x1_btn.first.click()
+    page.wait_for_timeout(300)
+
+    target_model = resolve_model_label(model)
+    pane_text = page.locator(".cdk-overlay-pane").inner_text() if page.locator(".cdk-overlay-pane").count() > 0 else ""
+    if target_model not in pane_text:
+        model_btn = page.locator(".cdk-overlay-pane button[aria-label='Select model family']").last
+        if model_btn.count() == 0:
+            model_btn = (
+                page.locator(".cdk-overlay-pane button", has_text="Omni")
+                .or_(page.locator(".cdk-overlay-pane button", has_text="Veo"))
+                .last
+            )
+        if model_btn.count() == 0:
+            raise RuntimeError("Flow model selector button not found")
+        model_btn.click()
+        page.wait_for_timeout(500)
+        opt = page.locator("[role='menuitem'], [role='option']", has_text=target_model).first
+        if opt.count() == 0:
+            raise RuntimeError(f"Model option '{target_model}' not found in Flow menu")
+        opt.click()
+        page.wait_for_timeout(450)
+
+    credit_line = page.evaluate(
+        "() => ((document.body ? document.body.innerText : '').match(/Generating will use[^\\n]+/i) || [''])[0]"
+    )
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(400)
+    return str(credit_line)
+
+
+def _open_or_create_project(page: Any, project_url: str | None) -> str:
+    if project_url:
+        page.goto(project_url, wait_until="domcontentloaded", timeout=30000)
+        page.wait_for_timeout(3500)
+        _dismiss_overlays(page)
+        return page.url.split("?")[0]
+    page.goto("https://flow.google.com/", wait_until="domcontentloaded", timeout=30000)
+    page.wait_for_timeout(3500)
+    _dismiss_overlays(page)
+    new_btn = page.locator("button", has_text="New project").first
+    if new_btn.count() > 0 and new_btn.is_visible():
+        new_btn.click()
+        page.wait_for_timeout(3500)
+        _dismiss_overlays(page)
+        return page.url.split("?")[0]
+    first_proj = page.locator("a[href*='/project/']").first
+    if first_proj.count() > 0:
+        first_proj.click()
+        page.wait_for_timeout(3500)
+        _dismiss_overlays(page)
+        return page.url.split("?")[0]
+    raise RuntimeError("No Flow project URL provided and could not open a Flow project automatically")
+
+
+def probe_media(path: Path) -> list[dict[str, Any]]:
+    proc = subprocess.run(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-show_entries",
+            "stream=codec_type,codec_name,width,height,r_frame_rate,duration",
+            "-of",
+            "json",
+            str(path),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        return []
+    return list(json.loads(proc.stdout).get("streams", []))
+
+
+def generate_flow_clip(
+    *,
+    prompt: str,
+    out_path: Path,
+    cdp_url: str = "http://127.0.0.1:9222",
+    project_url: str | None = None,
+    mode: str = "frames",
+    ingredients: list[Path] | None = None,
+    start_image: Path | None = None,
+    end_image: Path | None = None,
+    model: str = DEFAULT_MODEL,
+    aspect: str = "9:16",
+    resolution: str = "720p",
+    max_clip_credits: int = 30,
+    dry_run: bool = False,
+    timeout_s: int = 300,
+) -> dict[str, Any]:
+    from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_playwright
+
+    one_line_prompt = " ".join(prompt.split())
+    if not one_line_prompt:
+        raise ValueError("Prompt cannot be empty")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    resolved_model = resolve_model_label(model)
+    ing_list = list(ingredients or [])
+
+    lock_path = Path(tempfile.gettempdir()) / "openro-flow-omni-cdp.lock"
+    with open(lock_path, "w", encoding="utf-8") as lock_fh:
+        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+        with sync_playwright() as p:
+            browser = p.chromium.connect_over_cdp(cdp_url)
+            ctx = browser.contexts[0]
+            page = ctx.new_page()
+            try:
+                active_url = _open_or_create_project(page, project_url)
+                credit_notice = configure_composer(
+                    page,
+                    mode=mode,
+                    model=resolved_model,
+                    aspect=aspect,
+                    resolution=resolution,
+                )
+                credit_cost = parse_credit_cost(credit_notice)
+                if credit_cost is not None and credit_cost > max_clip_credits:
+                    raise RuntimeError(
+                        f"Flow clip credit cost ({credit_cost}) exceeds --max-clip-credits ({max_clip_credits})"
+                    )
+
+                if dry_run:
+                    return {
+                        "ok": True,
+                        "dry_run": True,
+                        "project_url": active_url,
+                        "mode": mode,
+                        "model": resolved_model,
+                        "aspect": aspect,
+                        "resolution": resolution,
+                        "credit_notice": credit_notice,
+                        "credit_cost": credit_cost,
+                        "start_image": str(start_image) if start_image else None,
+                        "end_image": str(end_image) if end_image else None,
+                        "ingredients": [str(x) for x in ing_list],
+                        "prompt": one_line_prompt,
+                    }
+
+                if mode == "ingredients":
+                    for ing in ing_list:
+                        _attach_ingredient(page, ing)
+                else:
+                    if start_image:
+                        _attach_frame_slot(page, "Start", start_image)
+                    if end_image:
+                        _attach_frame_slot(page, "End", end_image)
+
+                baseline_cards = list(
+                    page.evaluate(
+                        "() => Array.from(document.querySelectorAll('flow-grid-tile-container[aria-label]')).map(e => e.getAttribute('aria-label') || '')"
+                    )
+                )
+
+                tb = page.locator("div[role='textbox'].ProseMirror").first
+                tb.evaluate(
+                    """(el, text) => {
+                        el.focus();
+                        document.execCommand('selectAll', false, null);
+                        document.execCommand('insertText', false, text);
+                    }""",
+                    one_line_prompt,
+                )
+                page.wait_for_timeout(450)
+                entered = tb.inner_text().strip()
+                if entered != one_line_prompt:
+                    raise RuntimeError(f"Flow prompt readback mismatch: {entered[:160]!r}")
+
+                send_btn = page.locator("button[aria-label='Start generation']").first
+                if send_btn.count() == 0:
+                    send_btn = page.locator("button", has_text="arrow_forward").last
+                if not send_btn.is_enabled():
+                    raise RuntimeError("Start generation remained disabled after prompt entry")
+                send_btn.evaluate("(el) => el.click()")
+
+                new_tile_name = None
+                for poll in range(max(1, timeout_s // 3)):
+                    page.wait_for_timeout(3000)
+                    if poll > 0 and poll % 10 == 0:
+                        page.reload(wait_until="domcontentloaded", timeout=45000)
+                        page.wait_for_timeout(3500)
+                        _dismiss_overlays(page)
+                    cur_cards = page.evaluate(
+                        "() => Array.from(document.querySelectorAll('flow-grid-tile-container[aria-label]')).map(e => e.getAttribute('aria-label') || '')"
+                    )
+                    prefix_count = max(0, len(cur_cards) - len(baseline_cards))
+                    for name in [n for n in cur_cards[:prefix_count] if n]:
+                        record = page.evaluate(
+                            """(name) => {
+                                const tile = Array.from(document.querySelectorAll('flow-grid-tile-container[aria-label]'))
+                                    .find(e => e.getAttribute('aria-label') === name);
+                                if (!tile) return null;
+                                tile.dispatchEvent(new MouseEvent('mouseover', {bubbles: true}));
+                                const video = tile.querySelector("video[aria-label='Generated video']");
+                                return {text: (tile.innerText || '').trim(), src: video ? video.getAttribute('src') : null};
+                            }""",
+                            name,
+                        )
+                        if record is None:
+                            continue
+                        low_text = record["text"].lower()
+                        if "failed" in low_text and "refunded" in low_text:
+                            raise RuntimeError(f"Flow tile {name!r} failed with refund: {record['text'][:400]}")
+                        src = record["src"]
+                        if not src:
+                            try:
+                                tile = page.locator(f"flow-grid-tile-container[aria-label={json.dumps(name)}]").first
+                                tile.hover(force=True, timeout=2500)
+                                page.wait_for_timeout(1200)
+                                src = page.evaluate(
+                                    """(name) => {
+                                        const tile = Array.from(document.querySelectorAll('flow-grid-tile-container[aria-label]'))
+                                            .find(e => e.getAttribute('aria-label') === name);
+                                        const video = tile && tile.querySelector("video[aria-label='Generated video']");
+                                        return video ? video.getAttribute('src') : null;
+                                    }""",
+                                    name,
+                                )
+                            except PlaywrightTimeoutError:
+                                continue
+                        if not src:
+                            continue
+                        response = ctx.request.get(src, timeout=180000)
+                        if response.status != 200:
+                            raise RuntimeError(f"Flow media HTTP {response.status} for {name}")
+                        tmp_out = out_path.with_suffix(".tmp.mp4")
+                        tmp_out.write_bytes(response.body())
+                        tmp_out.replace(out_path)
+                        new_tile_name = name
+                        break
+                    if new_tile_name:
+                        break
+
+                if not new_tile_name:
+                    raise RuntimeError(f"Timed out after {timeout_s}s waiting for Flow tile")
+
+                raw = out_path.read_bytes()
+                return {
+                    "ok": True,
+                    "out": str(out_path),
+                    "project_url": active_url,
+                    "tile_name": new_tile_name,
+                    "bytes": len(raw),
+                    "sha256": hashlib.sha256(raw).hexdigest(),
+                    "mode": mode,
+                    "model": resolved_model,
+                    "aspect": aspect,
+                    "resolution": resolution,
+                    "credit_notice": credit_notice,
+                    "credit_cost": credit_cost,
+                    "streams": probe_media(out_path),
+                    "prompt": one_line_prompt,
+                }
+            finally:
+                page.close()
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="Generate a 9:16/16:9 video clip with Google Flow Omni 1.2 Flash")
+    ap.add_argument("prompt", help="Single-line motion, camera, dialogue, and sound prompt")
+    ap.add_argument("-o", "--out", required=True, type=Path, help="Output MP4 path")
+    ap.add_argument("--mode", choices=["frames", "ingredients"], default="frames")
+    ap.add_argument("--start-image", type=Path, help="Start keyframe PNG/JPG (frames mode)")
+    ap.add_argument("--end-image", type=Path, help="Optional End keyframe PNG/JPG (frames mode)")
+    ap.add_argument("--ingredient", action="append", default=[], type=Path, help="Reference ingredient (repeatable)")
+    ap.add_argument("--model", default=DEFAULT_MODEL, help=f"Flow model label or alias (default: {DEFAULT_MODEL})")
+    ap.add_argument("--aspect", choices=["9:16", "16:9"], default="9:16")
+    ap.add_argument("--resolution", choices=["360p", "720p"], default="720p")
+    ap.add_argument("--max-clip-credits", type=int, default=30, help="Hard per-clip credit cap (default: 30)")
+    ap.add_argument("--cdp-url", default=os.environ.get("OPENRO_CDP_URL", "http://127.0.0.1:9222"))
+    ap.add_argument("--project-url", default=os.environ.get("OPENRO_FLOW_PROJECT_URL"))
+    ap.add_argument("--timeout", type=int, default=300)
+    ap.add_argument("--dry-run", action="store_true", help="Preflight composer and credit cost without clicking Generate")
+    args = ap.parse_args(argv)
+
+    res = generate_flow_clip(
+        prompt=args.prompt,
+        out_path=args.out,
+        cdp_url=args.cdp_url,
+        project_url=args.project_url,
+        mode=args.mode,
+        ingredients=args.ingredient,
+        start_image=args.start_image,
+        end_image=args.end_image,
+        model=args.model,
+        aspect=args.aspect,
+        resolution=args.resolution,
+        max_clip_credits=args.max_clip_credits,
+        dry_run=args.dry_run,
+        timeout_s=args.timeout,
+    )
+    print(json.dumps(res, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

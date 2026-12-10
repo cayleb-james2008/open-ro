@@ -22,6 +22,7 @@ import shutil
 import subprocess
 import sys
 import urllib.request
+import urllib.parse
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
@@ -123,10 +124,10 @@ REAL_IP_ANCHORS = (
     "Bankai",
 )
 
-REAL_IP_RENAME_CLAUSE = (
+REFERENCE_FIDELITY_CLAUSE = (
     "Copy the exact character likeness, linework, palette and lighting from the verified human "
-    "reference; keep the real character recognizable under a new in-game name and title that "
-    "differ from the source franchise; zero baked text, zero logos, zero watermarks."
+    "reference when a character is requested; follow the target project's naming decisions and "
+    "preserve existing IDs; zero baked text, zero logos, zero watermarks."
 )
 
 
@@ -257,9 +258,9 @@ def _build_prompt_base(kind: str, subject: str, camera_angle: str, sheet_idx: in
 
 
 def build_prompt(kind: str, subject: str, camera_angle: str, sheet_idx: int = 1) -> str:
-    """Prompt with the real-IP likeness and rename clause appended to every kind."""
+    """Prompt with reference fidelity and project naming guidance."""
     base = _build_prompt_base(kind, subject, camera_angle, sheet_idx=sheet_idx)
-    return f"{base} {REAL_IP_RENAME_CLAUSE}"
+    return f"{base} {REFERENCE_FIDELITY_CLAUSE}"
 
 
 def validate_generated_prompt(kind: str, prompt: str) -> None:
@@ -286,8 +287,6 @@ def validate_generated_prompt(kind: str, prompt: str) -> None:
     missing = [token for token in required if token not in low]
     if missing:
         raise ValueError(f"Forge prompt lost required craft constraints: {missing}")
-    if "new in-game name and title" not in low:
-        raise ValueError("Forge prompt must keep the real likeness under a new in-game name and title")
     validate_real_ip(prompt)
 
 
@@ -348,8 +347,9 @@ def build_imagegen_cmd(
         cmd.extend(["--ref-image", str(ref)])
     if character_art:
         cmd.append("--character-art")
-    # NEVER pass --keep-tab: close automation tabs by default.
-    cmd.extend(["--submit-method", "button", "-o", str(out_path), "--json"])
+    # Preserve cloud data: the image CLI's cleanup can permanently empty trash.
+    # Keep the usual automatic closure of automation tabs.
+    cmd.extend(["--keep-cloud", "--submit-method", "button", "-o", str(out_path), "--json"])
     return cmd
 
 
@@ -1009,6 +1009,67 @@ MANIFEST_REL = Path(".openro") / "art-manifest.json"
 REVIEWS_REL = Path(".openro") / "art-reviews"
 
 
+def _common_git_dir(path: Path) -> Path | None:
+    try:
+        for parent in (path, *path.parents):
+            dotgit = parent / '.git'
+            if dotgit.is_dir():
+                return dotgit.resolve()
+            if dotgit.is_file():
+                pointer = dotgit.read_text(encoding='utf-8').strip()
+                if not pointer.startswith('gitdir: '):
+                    return None
+                gitdir = (parent / pointer[8:]).resolve()
+                common = gitdir / 'commondir'
+                return (gitdir / common.read_text(encoding='utf-8').strip()).resolve() if common.is_file() else gitdir
+    except (OSError, UnicodeError, ValueError):
+        return None
+    return None
+
+
+def game_project_name(project_root: Path | str) -> str | None:
+    root = Path(project_root).expanduser().resolve()
+    games = ('untitled-anime-card-game-v2', 'anime-card-legends')
+    for parent in (root, *root.parents):
+        if parent.name in games:
+            return parent.name
+    common = _common_git_dir(root)
+    if common is None:
+        return None
+    for game in games:
+        project = Path.home() / 'Work' / 'projects' / game
+        if (project / '.git').exists() and _common_git_dir(project) == common:
+            return game
+    return None
+
+
+def validate_game_pinterest(project_root: Path | str, source_url: str, image: str, refs: list[str]) -> None:
+    # owner(2026-12-09): "REFERENCES FROM PINTEREST ARE ALWAYSA REQWWUIRED";
+    # clarified by owner: every generated visual in these two games.
+    root = Path(project_root).expanduser().resolve()
+    if game_project_name(root) is None:
+        return
+    url = urllib.parse.urlsplit(source_url)
+    if url.scheme != "https" or url.netloc not in ("pinterest.com", "www.pinterest.com") or not re.fullmatch(r"/pin/\d+/?", url.path):
+        raise ValueError("Pinterest reference needs a full https://www.pinterest.com/pin/<id>/ source URL")
+    if not image:
+        raise ValueError("Pinterest reference needs an actual attached image")
+    target = ensure_inside_project(image, root)
+    if not target.is_relative_to(root) or not target.is_file():
+        raise ValueError("Pinterest image must be a file inside the target game")
+    try:
+        from PIL import Image
+        with Image.open(target) as candidate:
+            if candidate.format not in ("PNG", "JPEG", "WEBP"):
+                raise ValueError("Pinterest reference must be a PNG, JPEG or WebP image")
+            candidate.verify()
+    except (OSError, SyntaxError) as error:
+        raise ValueError(f"Pinterest reference is not a readable image: {error}") from error
+    attached = [ensure_inside_project(ref, root) for ref in refs]
+    if target not in attached:
+        raise ValueError("Pinterest image must be attached via --ref-image")
+
+
 def _utc_now() -> str:
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -1076,6 +1137,8 @@ def record_art_manifest(
     *,
     kind: str = "",
     prompt: str = "",
+    pinterest_url: str = "",
+    pinterest_image: str = "",
 ) -> Path:
     """Log a generated artifact (project-relative path + sha256) in the target project."""
     root = resolve_project_root(project_root)
@@ -1095,7 +1158,75 @@ def record_art_manifest(
         "size": art.stat().st_size,
         "kind": kind,
         "prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest() if prompt else None,
+        "pinterest_url": pinterest_url or None,
+        "pinterest_image": str(ensure_inside_project(pinterest_image, root).relative_to(root)) if pinterest_image else None,
+        "pinterest_image_sha256": _sha256_file(ensure_inside_project(pinterest_image, root)) if pinterest_image else None,
         "recorded_at": _utc_now(),
+    }
+    _write_json_atomic(manifest_path, data)
+    return manifest_path
+
+
+def import_openro_art(project_root: Path | str, art_path: Path | str) -> Path:
+    """Import the native Open-Ro image's reference receipt, without inventing a review."""
+    # owner(2026-12-09): "REFERENCES FROM PINTEREST ARE ALWAYSA REQWWUIRED".
+    root = resolve_project_root(project_root)
+    art = ensure_inside_project(art_path, root)
+    if not art.is_file():
+        raise ValueError('Open-Ro image does not exist')
+    meta = json.loads(art.with_suffix('.meta.json').read_text(encoding='utf-8'))
+    if not isinstance(meta, dict) or meta.get('status') not in ('generated', 'approved') or meta.get('path') != art.relative_to(root).as_posix() or meta.get('sha256') != _sha256_file(art):
+        raise ValueError('Open-Ro receipt does not match this image')
+    attached = meta.get('reference_images', [])
+    hashes = meta.get('reference_hashes', [])
+    if not isinstance(attached, list) or not isinstance(hashes, list):
+        raise ValueError('Open-Ro receipt has no attached reference list')
+    for item in hashes:
+        if not isinstance(item, dict) or not item.get('pinterest_source') or item.get('path') not in attached:
+            continue
+        ref = ensure_inside_project(item['path'], root)
+        validate_game_pinterest(root, item['pinterest_source'], str(ref), [str(ref)])
+        if not ref.is_file() or item.get('sha256') != _sha256_file(ref):
+            raise ValueError('Open-Ro reference image has changed')
+        return record_art_manifest(root, art, kind=meta.get('kind') or '',
+                                   pinterest_url=item['pinterest_source'], pinterest_image=str(ref))
+    raise ValueError('Open-Ro receipt has no attached Pinterest reference')
+
+
+def record_derived_art(project_root: Path | str, source_path: Path | str, art_path: Path | str) -> Path:
+    """Carry a recorded reference to a locally derived image; this is not a review."""
+    # owner(2026-12-09): "REFERENCES FROM PINTEREST ARE ALWAYSA REQWWUIRED".
+    root = resolve_project_root(project_root)
+    source = ensure_inside_project(source_path, root)
+    result = ensure_inside_project(art_path, root)
+    if source == result or not source.is_file() or not result.is_file():
+        raise ValueError('derived art and its existing source must be distinct files')
+    from PIL import Image
+    for path in (source, result):
+        with Image.open(path) as image:
+            image.verify()
+    manifest_path = root / MANIFEST_REL
+    data = json.loads(manifest_path.read_text(encoding='utf-8'))
+    artifacts = data.get('artifacts', {}) if isinstance(data, dict) else {}
+    record = artifacts.get(source.relative_to(root).as_posix(), {}) if isinstance(artifacts, dict) else {}
+    if not isinstance(record, dict) or record.get('sha256') != _sha256_file(source):
+        raise ValueError('source image has no matching generation record')
+    if not record.get('pinterest_image') or not record.get('pinterest_url'):
+        raise ValueError('source image has no recorded Pinterest reference')
+    reference = ensure_inside_project(record.get('pinterest_image') or '', root)
+    validate_game_pinterest(root, record.get('pinterest_url') or '', str(reference), [str(reference)])
+    if not reference.is_file() or record.get('pinterest_image_sha256') != _sha256_file(reference):
+        raise ValueError('source reference is missing or has changed')
+    artifacts[result.relative_to(root).as_posix()] = {
+        'sha256': _sha256_file(result),
+        'size': result.stat().st_size,
+        'kind': 'derived',
+        'source_image': source.relative_to(root).as_posix(),
+        'source_sha256': _sha256_file(source),
+        'pinterest_url': record['pinterest_url'],
+        'pinterest_image': reference.relative_to(root).as_posix(),
+        'pinterest_image_sha256': _sha256_file(reference),
+        'recorded_at': _utc_now(),
     }
     _write_json_atomic(manifest_path, data)
     return manifest_path
@@ -1192,6 +1323,14 @@ def _run_generate(args: argparse.Namespace) -> int:
         raise ValueError("--kind is required to generate")
     if not args.subject:
         raise ValueError("--subject is required to generate")
+    if args.project_root:
+        validate_game_pinterest(args.project_root, args.pinterest_url, args.pinterest_image, args.ref_images)
+        game_name = game_project_name(args.project_root)
+        if game_name in ("untitled-anime-card-game-v2", "anime-card-legends"):
+            args.ref_images = [str(ensure_inside_project(ref, args.project_root)) for ref in args.ref_images]
+            args.pinterest_image = str(ensure_inside_project(args.pinterest_image, args.project_root))
+        if game_name == "untitled-anime-card-game-v2" and args.kind == "card" and len(args.ref_images) != 1:
+            raise ValueError("Untitled Anime Card Game character cards use exactly one Pinterest character reference")
     validate_inputs(
         args.kind,
         args.subject,
@@ -1237,7 +1376,8 @@ def _run_generate(args: argparse.Namespace) -> int:
         return proc.returncode
     manifest = None
     if args.project_root and out_path.is_file():
-        manifest = record_art_manifest(args.project_root, out_path, kind=args.kind, prompt=prompt)
+        manifest = record_art_manifest(args.project_root, out_path, kind=args.kind, prompt=prompt,
+                                       pinterest_url=args.pinterest_url, pinterest_image=args.pinterest_image)
     if args.json:
         print(json.dumps({
             "ok": True,
@@ -1256,7 +1396,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--mode",
-        choices=["generate", "record-review", "check-review"],
+        choices=["generate", "record-review", "check-review", "record-derived", "import-openro"],
         default="generate",
         help="generate art, record an independent review, or check a recorded review",
     )
@@ -1277,6 +1417,9 @@ def main() -> int:
         ],
     )
     parser.add_argument("--ref-image", action="append", default=[], dest="ref_images")
+    parser.add_argument("--pinterest-url", default="", help="source pin URL for the attached reference")
+    parser.add_argument("--pinterest-image", default="", help="the Pinterest image already passed via --ref-image")
+    parser.add_argument("--source-art", default="", help="record-derived: existing source image with recorded reference")
     parser.add_argument(
         "--camera-angle",
         default=DEFAULT_CAMERA_ANGLE,
@@ -1305,6 +1448,18 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
+        if args.mode == 'import-openro':
+            if not args.project_root:
+                raise ValueError('--mode import-openro needs --project-root')
+            path = import_openro_art(args.project_root, args.out)
+            print(json.dumps({'ok': True, 'manifest': str(path)}) if args.json else f'Open-Ro art recorded: {path}')
+            return 0
+        if args.mode == 'record-derived':
+            if not args.project_root or not args.source_art:
+                raise ValueError('--mode record-derived needs --project-root and --source-art')
+            path = record_derived_art(args.project_root, args.source_art, args.out)
+            print(json.dumps({'ok': True, 'manifest': str(path)}) if args.json else f'derived art recorded: {path}')
+            return 0
         if args.mode in ("record-review", "check-review"):
             return _run_review_mode(args)
         return _run_generate(args)

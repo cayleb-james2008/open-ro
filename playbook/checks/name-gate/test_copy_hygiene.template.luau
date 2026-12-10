@@ -1,7 +1,7 @@
 --!strict
 -- Copy hygiene gate template for any Roblox game repo (adoption guide: README.md).
 -- What it checks:
---   * no banned real-IP name in shipped string literals (NameGate)
+--   * no project-configured term in shipped string literals (NameGate)
 --   * no banned word or substring in string literals, and optionally in all source
 --   * saved-compat ids are the only allowlisted literals
 -- Install:
@@ -41,7 +41,7 @@ local function auditString(text: string, context: string)
     return
   end
   local hits = NameGate.scan(text)
-  check(#hits == 0, string.format("banned IP name in %s: %q (%s)", context, text, table.concat(hits, ", ")))
+  check(#hits == 0, string.format("configured term in %s: %q (%s)", context, text, table.concat(hits, ", ")))
   for _, banned in ipairs(CONFIG.forbiddenWords or {}) do
     local hit = false
     for _, word in ipairs(words(text)) do

@@ -1,13 +1,13 @@
 # Gameplay video for Home and the game page
 Skills: `studio-pipeline`, `launch-loop`. Tool: `scripts/gameplay_video.py` (record, cut, check).
 
-Roblox plays an uploaded gameplay video in Recommended For You on Home and first on the game page (announced 2026-08-31; YouTube videos left game pages on 2026-09-30). In Roblox's own tests, games with a video saw up to +39% playtime from Home. That is directional, not a promise.
+Roblox plays an uploaded gameplay video in Recommended For You on Home and first on the game page (announced 2026-08-31; YouTube videos left game pages on 2026-09-30). In Roblox's own tests, games with a video saw up to +39% playtime from Home. That is directional, not a promise. Roblox Sponsored campaigns now also automatically include the experience's uploaded gameplay video alongside the ad thumbnails — so this video is a day-0 launch deliverable (see step 5), shipped before any Sponsored spend, not a polish item added after launch.
 
 1. Record the real game during a Studio playtest, never a mock-up: `python3 scripts/gameplay_video.py record --display :99 --seconds 30 --out raw.mp4` while the playtest runs on that display. Captured stills are not footage.
 2. Cut the first seconds to the core loop: `python3 scripts/gameplay_video.py cut --input raw.mp4 --segments 0-5,12-18 --out gameplay.mp4`. No audio, no overlays.
 3. Check it: `python3 scripts/gameplay_video.py check gameplay.mp4`. It fails on the limits and prints the content rules.
 4. Look at it. The first seconds must show what a player does; if they show a menu or a loading screen, cut differently.
-5. Upload with the owner's go: Creator Hub, Configure, Places, pick the place, Videos. Three uploads a month per experience, free. Review takes about a day and the status shows in Creator Hub.
+5. Upload with the owner's go: Creator Hub, Configure, Places, pick the place, Videos. Three uploads a month per experience, free. Review takes about a day and the status shows in Creator Hub. Make a current, checked video exist from day 0 (record it during the first full playtest, `03-qa-and-playtest.md` step 9), because Sponsored picks the uploaded video up automatically; after uploading, confirm in Creator Hub / Ads Manager that the live experience and any Sponsored campaign are carrying it.
 6. After it is live, read the result in Creator Hub analytics: turn on "Show annotations" and look for the Video annotation in Acquisition, Engagement and Retention.
 
 Rules the video must follow (Roblox video guidelines):

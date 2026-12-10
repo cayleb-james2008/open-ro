@@ -1,9 +1,11 @@
 ---
 name: ui-style-recipes
-description: Pick and build a Roblox UI style from the player's references, defaulting to the Dark ACX Obsidian toolset preset. Covers Progressive Disclosure & Anti-Cramming (1 primary job per screen, 1–2 resting actions + essential status, 1-tap popovers/drawers/toggles for secondary filters/rates/options/materials/weather breakdowns, zero HUD rail collisions or duplicated info on 844x390), Dark ACX Obsidian tokens, Icon Prominence (icons >= 1.5x adjacent text, 28–36px, tight 4–5px gap), Roblox Topbar-Lane Reclamation (IgnoreGuiInset = true, X >= 166px safe lane), Mobile-First Big Battle Stage & short <= 14 char custom names paired freely with real anime IP art, the Mandatory Layout-Twist rule, Zero-Lazy-Icons and tiered upgrade icon escalation, Zoom-In scrollable readability, native chunky-button fallback, shop layout order, scaling basics, motion recipes, and where text should live. Use before gui_compile or any button, shop, or HUD work.
+description: Pick and build a Roblox UI style from the player's references, defaulting to the Dark ACX Obsidian toolset preset. Covers Progressive Disclosure & Anti-Cramming (1 primary job per screen, 1–2 resting actions + essential status, 1-tap popovers/drawers/toggles for secondary filters/rates/options/materials/weather breakdowns, zero HUD rail collisions or duplicated info on 844x390), Dark ACX Obsidian tokens, Icon Prominence (icons >= 1.5x adjacent text, 28–36px, tight 4–5px gap), Roblox Topbar-Lane Reclamation (IgnoreGuiInset = true, X >= 166px safe lane), Mobile-First Big Battle Stage & readable names with the owner-selected artwork, the Mandatory Layout-Twist rule, Zero-Lazy-Icons and tiered upgrade icon escalation, Zoom-In scrollable readability, native chunky-button fallback, shop layout order, scaling basics, motion recipes, and where text should live. Use before gui_compile or any button, shop, or HUD work.
 ---
 
 # UI style recipes
+
+For Untitled Anime Card Game and Anime Card Legends, the selected project preset takes precedence: every generated visual must attach an actual relevant Pinterest image and record its pin URL.
 
 Read with `polished-hud`. That skill owns the bar (contrast, safe areas, verification). This one owns how a style is chosen and built.
 
@@ -17,7 +19,7 @@ Read with `polished-hud`. That skill owns the bar (contrast, safe areas, verific
    - **CTAs & Palette Discipline:** Saturated deep emerald, royal violet, or crimson action buttons (`lipPx = 0`, `1.5px` stroke, optional embedded dark cost pill). **Zero yellow/pastel/bubble-gloss clutter** unless explicit player references ask for it.
    - **Icon Prominence & Tight Icon-to-Text Spacing:** Make icons visibly larger than adjacent text (`>= 1.5x` label `TextSize`, `1.75x` default: `28–36px` — `30px` standard `button_icon_px` / `36px` `hero_icon_px` `iconSlot`/`iconPopout`) and hug them tightly to the text with a **`4–5px` gap** (`icon_text_gap_px = 4` in `LabelRow` / pills / headers). Never pair tiny `16–20px` icons with wide `8–12px` dead gaps next to `14–16px` labels.
    - **Roblox Topbar-Lane Reclamation & Mobile-First Big Battle Stage:** Set `IgnoreGuiInset = true` and `ScreenInsets = Enum.ScreenInsets.None` on the HUD `ScreenGui` (`AnimeUiKit.CreateHudScreenGui`) and place desktop & mobile HUD / Battle headers inside the reclaimed topbar lane at **`X >= 166px`** (`AnimeUiKit.GetTopbarSafeInset`, keeping Roblox's top-left `0..160x54` CoreGui corner completely unobstructed). Reclaiming that 58px band keeps `844x390` mobile battle stages, summon banners, and fighter cards huge, clear, and unobstructed.
-   - **Real Anime IP Art + Short Custom Display Labels (`<= 14 char`):** Keep real anime IP artwork freely (zero IP bans per the owner's 2026-12-05 standing rule) while using custom stylized game titles/realms and punchy short (**`<= 14 char`**) fighter names so card and combat labels never truncate on mobile `844x390`.
+   - **Readable chosen names:** Preserve the owner-selected character artwork and display names. Fit card and combat labels at mobile `844x390` without truncating or renaming them.
 3. Other style families (such as **chunky** saturated buttons for simulators, obbies, or pet games) remain available whenever player references explicitly call for them.
 
 ## Mandatory Layout-Twist Rule
@@ -36,7 +38,7 @@ Every game built with OpenRO shares the **Dark ACX Obsidian** component craft, 2
 - **NEVER reuse HUD icons across potions, items, or upgrades** (no borrowing the HUD luck clover, coin, or star for shop/upgrade items).
 - **Distinct Potion Bottles:** Every potion MUST have its own distinct illustrated potion bottle/flask/decanter (`Luck I != Luck II != Luck III`, each visibly escalating in silhouette and ornate craft).
 - **Tiered Upgrade Escalation (`T1 -> T2 -> T3`):** Every upgrade MUST have its own unique icon AND visual evolution tiers (`T1 -> T2 -> T3`) as the player levels it up.
-- **Single Style-Lock Reference + Matched Day & Night Sets:** Generate ALL UI icons from **ONE single style-lock reference** over ChatGPT CDP `9222` (`Instant`, `power=0`, delete-as-we-go cloud cleanup ON; never `--keep-tab` or `--keep-cloud`) on pure `#000000` black sheets, slice cleanly preserving dark ink outlines (`border_max_alpha = 0`), and derive matched Day-mode twins (`derive_day_icon()`) for `#F4F7FB` light mode. Keep real anime IP artwork freely (zero IP bans per the owner's 2026-12-05 standing rule) and pair it with custom stylized titles/realms and short (`<= 14 char`) fighter names so labels stay crisp and uncut on mobile.
+- **Single Style-Lock Reference + Matched Day & Night Sets:** Generate ALL UI icons from **ONE single style-lock reference** over ChatGPT CDP `9222` (`Instant`, `power=0`, `--keep-cloud` to preserve cloud data; never `--keep-tab`) on pure `#000000` black sheets, slice cleanly preserving dark ink outlines (`border_max_alpha = 0`), and derive matched Day-mode twins (`derive_day_icon()`) for `#F4F7FB` light mode. Preserve the owner-selected names and artwork; keep labels crisp and uncut on mobile.
 
 ## Zoom-In & Scroll Readability, Progressive Disclosure, Zero-Empty-Space Showcase & Anti-Overlap
 
@@ -47,6 +49,12 @@ Every game built with OpenRO shares the **Dark ACX Obsidian** component craft, 2
 - **Zoom-In & Scroll Readability Floor:** Maintain `min_body_px >= 14`, bold card titles (`18–22px`), and large **`52–58px` list icons** inside smooth `ScrollingFrame`s (`AutomaticCanvasSize = Y`, comfortable `120–158px` desktop card height). NEVER cram 10+ tiny rows unscrollably onto one screen.
 - **Zero-Empty-Space Showcase Rule:** Never leave half-empty selector boxes or dead negative space on primary screens (such as Trait, Upgrade, or Inspector views). Pair active details with a tall dramatic portrait/3D showcase and an on-demand picker modal (`"Click to change unit"`).
 - **Text-Overlap / Occlusion Zero-Tolerance:** Zero unrelated visible non-empty text intersections (`>= 6px x >= 6px`) and zero text occluded (`>= 25%` area) by higher-Z opaque panels or images.
+
+## Visual-First, Glanceable UI & Mandatory Stage Preview Popup
+
+- **Visual-First, Glanceable UI (<2s Comprehension).** owner(2026-12-10): "each screen should be built to be fully observable/understandable from a glance" - build every screen and modal to be fully observable and understandable in **under 2 seconds** at a glance. Lead with world/arena artwork banners, live unit/enemy sprites, rarity-framed drop tiles, star mastery pips, and crisp icon + number chips; never a paragraph/text wall or a plain dark rectangle. NEVER ship plain text-only boxes for modes, stages, bosses, rewards, upgrades, or shops when real game art or custom icons can show it visually.
+- **Mandatory Stage / Boss Preview Popup.** owner(2026-12-10): "there could be a stage view popup that shows what enemies will be in the stage/gives more info and presents everything nicely with the drops also clearly shown" - selecting any Story stage, Boss Rush encounter, or Raid opens a clean **Stage Preview Popup** showing at a glance: (a) arena/world backdrop banner, (b) live portraits/sprites of the exact enemies & boss in that stage, (c) Recommended Power vs Player Power comparison badge, (d) visual Drop/Reward icon tiles with quantities (First-Clear Gems, Gold, Gear, XP/Ore), (e) 3-star mastery pips, and (f) a clear BATTLE / PLAY CTA.
+- **Boss Rush / Gauntlet boss ladder.** owner(2026-12-10): "shows what enemies will be in the stage/gives more info and presents everything nicely" - Boss Rush and Gauntlet screens MUST display a visual boss ladder/grid using the actual boss sprites and reward icon chips - never a bulleted text list.
 
 ## Every element needs identity and depth
 

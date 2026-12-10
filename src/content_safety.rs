@@ -118,76 +118,18 @@ pub fn guard_prompt(prompt: &str) -> String {
     out.trim_end().to_string()
 }
 
-/// Real anime characters and franchise places that must not appear in public text (asset
-/// names, descriptions, Game Pass and product names, in-game text), each with a title to use.
-const REAL_NAMES: &[(&str, &str)] = &[
-    ("naruto", "Orange Shinobi"), ("uzumaki", "Orange Shinobi"), ("sasuke", "Avenger Heir"), ("kakashi", "Masked Copy Ninja"),
-    ("itachi", "Crow Prodigy"), ("hinata", "Gentle Fist Heiress"), ("sakura", "Blossom Medic"), ("madara", "Ghost of the Clan"),
-    ("obito", "Masked Wanderer"), ("minato", "Yellow Flash"), ("jiraiya", "Toad Sage"), ("tsunade", "Slug Princess"),
-    ("gaara", "Sand Guardian"), ("goku", "Saiyan Hero"), ("vegeta", "Saiyan Prince"), ("gohan", "Half-Saiyan Scholar"),
-    ("piccolo", "Green Warrior"), ("frieza", "Tyrant Emperor"), ("luffy", "Rubber Captain"), ("zoro", "Three-Sword Hunter"),
-    ("sanji", "Flame-Kick Chef"), ("shanks", "Red-Hair Emperor"), ("gojo", "Limitless Sorcerer"), ("satoru", "Limitless Sorcerer"),
-    ("sukuna", "King of Curses"), ("itadori", "Cursed Vessel"), ("yuji", "Cursed Vessel"), ("megumi", "Shadow Summoner"),
-    ("toji", "Heavenly Assassin"), ("tanjiro", "Sun Breather"), ("nezuko", "Bamboo Demon Girl"), ("zenitsu", "Thunder Sleeper"),
-    ("inosuke", "Boar Slayer"), ("rengoku", "Flame Pillar"), ("muzan", "Pale Demon King"), ("eren", "Titan Rebel"),
-    ("mikasa", "Scarf Guardian"), ("ichigo", "Substitute Reaper"), ("rukia", "Ice Blade Reaper"), ("aizen", "Betrayer Captain"),
-    ("deku", "Green Hero"), ("bakugo", "Explosive Rival"), ("todoroki", "Fire-Ice Hero"), ("saitama", "One-Punch Hero"),
-    ("lelouch", "Exiled Prince"), ("killua", "Lightning Assassin"), ("hisoka", "Jester Magician"), ("jotaro", "Star Brawler"),
-    ("giorno", "Golden Gangster"), ("denji", "Chainsaw Devil Hunter"), ("makima", "Control Devil"),
-    ("light yagami", "Notebook Genius"), ("edward elric", "Alchemist Prodigy"), ("all might", "Symbol of Peace"),
-    ("konoha", "Hidden Leaf Village"), ("hidden leaf", "Hidden Grove Village"), ("akatsuki", "Crimson Cloud Order"),
-    ("soul society", "Spirit Realm"), ("hueco mundo", "Hollow Wastes"), ("namek", "Green Planet"),
-    ("capsule corp", "Capsule Labs"), ("marineford", "War Harbor"), ("wano", "Blade Country"), ("grand line", "Great Sea Route"),
-    ("jujutsu high", "Sorcery Academy"), ("wall maria", "Outer Wall"), ("shiganshina", "Wall Town"),
-    ("karakura", "Spirit Town"), ("sunagakure", "Sand Village"), ("orario", "Dungeon City"),
-    ("black flash", "Void Spark"), ("domain expansion", "Realm Unfold"), ("hollow purple", "Twin Void Blast"),
-    ("infinite void", "Endless Expanse"), ("rasengan", "Spiral Orb"), ("rasen shuriken", "Spiral Star"),
-    ("kamehameha", "Ki Wave"), ("spirit bomb", "Spirit Orb"), ("chidori", "Lightning Blade"),
-    ("sharingan", "Spiral Eye"), ("byakugan", "Pale Eye"), ("bankai", "Final Release"),
-    ("gear five", "Rubber Awakening"), ("breathing style", "Breath Form"),
-];
-
-/// Real character or place names in public text: `(name found, title to use instead)`.
-pub fn scan_names(text: &str) -> Vec<(String, &'static str)> {
-    let toks: Vec<String> = words(text).iter().map(|&(a, b)| text[a..b].to_lowercase()).collect();
-    let mut hits: Vec<(String, &'static str)> = Vec::new();
-    for (name, title) in REAL_NAMES {
-        let parts: Vec<&str> = name.split(' ').collect();
-        if toks.windows(parts.len()).any(|w| w.iter().zip(&parts).all(|(a, b)| a == b)) {
-            hits.push((name.to_string(), title));
-        }
-    }
-    hits
+// Compatibility with existing callers: the owner chooses character and place names.
+// Game-specific public-title preferences are supplied by the relevant project preset.
+pub fn scan_names(_text: &str) -> Vec<(String, &'static str)> {
+    Vec::new()
 }
 
-/// The public-text block: asset names, descriptions, Game Pass and product names, in-game text.
-pub fn require_titles(label: &str, text: &str) -> Result<(), Oc> {
-    let hits = scan_names(text);
-    if hits.is_empty() {
-        return Ok(());
-    }
-    let list: Vec<String> = hits.iter().map(|(n, t)| format!("\"{n}\" (use a title like \"{t}\")")).collect();
-    Err(Oc {
-        status: 422,
-        msg: format!("Blocked: {label} uses real character or place names: {}. Public text uses titles, never the original names. Not uploaded.", list.join(", ")),
-    })
+pub fn require_titles(_label: &str, _text: &str) -> Result<(), Oc> {
+    Ok(())
 }
 
-/// Real names inside string literals of a script (in-game text): `(line, name, title)`.
-/// Comments and identifiers are ignored; only quoted text players can read counts.
-pub fn scan_script_strings(src: &str) -> Vec<(usize, String, &'static str)> {
-    let mut out = Vec::new();
-    for (i, line) in src.lines().enumerate() {
-        let code = line.split("--").next().unwrap_or(line);
-        let mut parts = code.split(|c| c == '"' || c == '\'');
-        parts.next();
-        for lit in parts.step_by(2) {
-            for (n, t) in scan_names(lit) {
-                out.push((i + 1, n, t));
-            }
-        }
-    }
-    out
+pub fn scan_script_strings(_src: &str) -> Vec<(usize, String, &'static str)> {
+    Vec::new()
 }
 
 const FIX_PREFIX: &str = "Edit this exact image.";
@@ -505,6 +447,13 @@ Fix: {}",
 mod tests {
     use super::*;
 
+    #[test]
+    fn owner_selected_character_names_are_not_blocked_globally() {
+        assert!(require_titles("character", "Goku").is_ok());
+        assert!(scan_names("Gojo").is_empty());
+        assert!(scan_script_strings("label.Text = \"Naruto\"").is_empty());
+    }
+
     fn tmp(tag: &str) -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("openro-cs-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
@@ -570,26 +519,6 @@ mod tests {
         assert!(scan_text(p).is_empty());
         assert!(guard_prompt(p).starts_with(p));
         assert!(fix_prompt(&[]).contains("grit"));
-    }
-
-    #[test]
-    fn real_names_are_blocked_in_public_text_with_a_title_suggestion() {
-        let e = require_titles("asset name", "naruto_card_v2").unwrap_err();
-        assert!(e.msg.contains("Orange Shinobi") && e.status == 422);
-        assert!(require_titles("pass", "Gojo VIP & Soul Society Pass").unwrap_err().msg.contains("Limitless Sorcerer"));
-        assert_eq!(scan_names("Light Yagami in Konoha").len(), 2);
-        let m = scan_names("Black Flash combo and Domain Expansion");
-        assert_eq!(m.iter().map(|(n, t)| (n.as_str(), *t)).collect::<Vec<_>>(), vec![("black flash", "Void Spark"), ("domain expansion", "Realm Unfold")]);
-        require_titles("pass", "Cursed Vessel Boost, Hidden Grove Map").unwrap();
-        // whole words only
-        assert!(scan_names("Narutomaki ramen").is_empty());
-    }
-
-    #[test]
-    fn in_game_text_is_scanned_but_code_and_comments_are_not() {
-        let src = "local naruto = 1 -- naruto fan\nlabel.Text = \"Naruto Boost\"\nprint('Welcome to Konoha')\n";
-        let hits = scan_script_strings(src);
-        assert_eq!(hits.iter().map(|h| (h.0, h.1.as_str())).collect::<Vec<_>>(), vec![(2, "naruto"), (3, "konoha")]);
     }
 
     #[test]

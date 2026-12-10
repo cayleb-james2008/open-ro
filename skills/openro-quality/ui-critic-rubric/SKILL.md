@@ -5,7 +5,7 @@ description: A weighted 0-10 scoring rubric and critic instructions for judging 
 
 # UI critic rubric
 
-Principles distilled from top Roblox simulator/anime UI (icon-led, crisp contrast, readable on a phone — honoring the active UI preset, whether **Dark ACX Obsidian** matte obsidian with `1.5px` `#2D3240` hairline strokes and `lipPx = 0`, or explicit chunky/glossy style references in `.openro/visual_refs/ui/`). Compare to the category's craft, never copy a game's assets.
+Principles distilled from top Roblox simulator/anime UI (icon-led, crisp contrast, readable on a phone — honoring the active UI preset, whether **Dark ACX Obsidian** matte obsidian with `1.5px` `#2D3240` hairline strokes and `lipPx = 0`, or explicit chunky/glossy style references in `.openro/visual_refs/ui/`). Compare against the owner's chosen references and active game preset.
 
 ## Critic instructions (follow exactly)
 

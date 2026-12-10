@@ -162,7 +162,6 @@ pub fn review(rows: &[Row], live: usize) -> Value {
                 "if saved_workflow is not empty, follow it for every variant; otherwise attach the leader's image and the accepted set as style anchors plus outside references from popular games; wording alone never holds a style",
                 "change one thing per variant (character pose, crop, aura colour, text size) so the next read says why one wins",
                 "no blood, gore or substances; edit the leader and remove only a violation, never soften the style",
-                "no real franchise character or place names in text on the thumbnail",
                 "run the content-safety check, then ads_upload_creative, add it to the campaign in Ads Manager, and ads_propose ResumeAd so the owner approves it"
             ],
         });

@@ -1475,6 +1475,14 @@ pub fn generate_ui_kit(
         .map(str::trim)
         .unwrap_or("sheet");
 
+    // owner(2026-12-09): every generated visual in these games needs an
+    // attached Pinterest image. These local renderers do not accept one.
+    if crate::agent::game_project(root).is_some()
+        && (raw_provider.eq_ignore_ascii_case("blender_studio_3d") || procedural_fallback)
+    {
+        return Err(Oc { status: 400, msg: "This renderer cannot attach the required Pinterest reference. Use a reference-capable image generator for this game.".into() });
+    }
+
     if raw_provider.eq_ignore_ascii_case("blender_studio_3d") {
         return run_blender_studio_ui_icons(root, &skin, layout_id, theme_mode, project_id, body);
     }
@@ -1579,6 +1587,9 @@ pub fn generate_ui_kit(
         });
         if !reference_images.is_empty() {
             gen_body["reference_images"] = json!(reference_images);
+        }
+        if let Some(pin) = body.get("pinterest_ref") {
+            gen_body["pinterest_ref"] = pin.clone();
         }
         crate::style_lock::attach(root, &mut gen_body).map_err(|msg| Oc { status: 400, msg })?;
 
@@ -2173,6 +2184,9 @@ fn run_per_icon_ui_generation(
         });
         if !reference_images.is_empty() {
             gen_body["reference_images"] = json!(reference_images);
+        }
+        if let Some(pin) = body.get("pinterest_ref") {
+            gen_body["pinterest_ref"] = pin.clone();
         }
         crate::style_lock::attach(root, &mut gen_body)?;
         let gen_res = if let Some(res) = maybe_invoke_override(&actx, "image_gen", explicit_adapter, &gen_body) {

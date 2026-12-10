@@ -54,6 +54,98 @@ DOCUMENTED_FLAGS = [
 ]
 
 
+def test_game_pinterest_requires_actual_attached_image(tmp_path: Path) -> None:
+    game = tmp_path / "anime-card-legends"
+    game.mkdir()
+    image = game / "ref.png"
+    from PIL import Image
+    Image.new("RGB", (2, 2), "red").save(image)
+    try:
+        forge.validate_game_pinterest(game, "", "", [])
+        raise AssertionError("missing Pinterest reference was accepted")
+    except ValueError:
+        pass
+    try:
+        forge.validate_game_pinterest(game, "https://www.pinterest.com/pin/123/", str(image), [])
+        raise AssertionError("unattached reference was accepted")
+    except ValueError:
+        pass
+    forge.validate_game_pinterest(game, "https://www.pinterest.com/pin/123/", str(image), [str(image)])
+
+
+def test_worktree_cannot_bypass_pinterest(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(forge.Path, 'home', lambda: tmp_path)
+    common = tmp_path / 'Work/projects/anime-card-legends/.git'
+    common.mkdir(parents=True)
+    metadata = tmp_path / 'metadata'
+    metadata.mkdir()
+    (metadata / 'commondir').write_text(str(common))
+    worker = tmp_path / 'worker'
+    worker.mkdir()
+    (worker / '.git').write_text('gitdir: ' + str(metadata))
+    import pytest
+    with pytest.raises(ValueError, match='Pinterest'):
+        forge.validate_game_pinterest(worker, '', '', [])
+
+
+def test_game_reference_paths_resolve_inside_project(tmp_path: Path, monkeypatch) -> None:
+    game = tmp_path / "anime-card-legends"
+    game.mkdir()
+    from PIL import Image
+    Image.new("RGB", (2, 2), "red").save(game / "ref.png")
+    monkeypatch.chdir(tmp_path)
+    forge.validate_game_pinterest(game, "https://www.pinterest.com/pin/123/", "ref.png", ["ref.png"])
+    foreign = tmp_path / "other.png"
+    Image.new("RGB", (2, 2), "blue").save(foreign)
+    try:
+        forge.validate_game_pinterest(game, "https://www.pinterest.com/pin/123/", "ref.png", ["ref.png", str(foreign)])
+        raise AssertionError("cross-project reference was accepted")
+    except ValueError:
+        pass
+
+
+def test_derived_art_keeps_reference_and_rejects_changed_source(tmp_path: Path) -> None:
+    from PIL import Image
+    game = tmp_path / 'anime-card-legends'
+    game.mkdir()
+    source, result, ref = (game / name for name in ('source.png', 'result.png', 'reference.png'))
+    for path in (source, result, ref):
+        Image.new('RGB', (2, 2), 'red').save(path)
+    forge.record_art_manifest(game, source, pinterest_url='https://www.pinterest.com/pin/123/', pinterest_image=str(ref))
+    forge.record_derived_art(game, source, result)
+    manifest = json.loads((game / '.openro/art-manifest.json').read_text())['artifacts']
+    assert manifest['result.png']['pinterest_image_sha256'] == forge._sha256_file(ref)
+    assert manifest['result.png']['source_sha256'] == forge._sha256_file(source)
+    Image.new('RGB', (2, 2), 'blue').save(source)
+    try:
+        forge.record_derived_art(game, source, result)
+        raise AssertionError('changed source was accepted')
+    except ValueError:
+        pass
+
+
+def test_openro_native_image_receipt_import_checks_reference_bytes(tmp_path: Path) -> None:
+    from PIL import Image
+    game = tmp_path / 'anime-card-legends'
+    game.mkdir()
+    art, ref = game / 'candidate.png', game / 'reference.png'
+    for image in (art, ref):
+        Image.new('RGB', (2, 2), 'red').save(image)
+    meta = {'status': 'generated', 'path': 'candidate.png', 'sha256': forge._sha256_file(art),
+            'reference_images': ['reference.png'], 'reference_hashes': [{'path': 'reference.png',
+            'sha256': forge._sha256_file(ref), 'pinterest_source': 'https://www.pinterest.com/pin/123/'}]}
+    (game / 'candidate.meta.json').write_text(json.dumps(meta))
+    forge.import_openro_art(game, art)
+    record = json.loads((game / '.openro/art-manifest.json').read_text())['artifacts']['candidate.png']
+    assert record['pinterest_image_sha256'] == forge._sha256_file(ref)
+    Image.new('RGB', (2, 2), 'blue').save(ref)
+    try:
+        forge.import_openro_art(game, art)
+        raise AssertionError('changed reference was accepted')
+    except ValueError:
+        pass
+
+
 def _scratch_root() -> Path:
     """Mirror openro_rs::config::scratch_root(): work dirs never land in /tmp."""
     tmpdir = os.environ.get("TMPDIR", "")
@@ -226,7 +318,7 @@ def test_prompts_keep_real_likeness_and_neutral_camera(tmp_path: Path) -> None:
     for kind in KINDS:
         prompt = forge.build_prompt(kind, "Astral Blade Empress", "top-down", sheet_idx=2)
         low = prompt.lower()
-        assert "new in-game name and title" in low, kind
+        assert "new in-game name and title" not in low, kind
         assert "verified human reference" in low, kind
         assert "zero text" in low, kind
         if kind in ("card", "store-poster", "chained-12f-cinematic", "chained-12f-stand"):
@@ -288,7 +380,7 @@ def test_cli_dry_run_accepts_real_ip(tmp_path: Path) -> None:
     assert proc.returncode == 0, proc.stderr
     payload = json.loads(proc.stdout)
     assert payload["ok"] is True, payload
-    assert "new in-game name and title" in payload["prompt"], payload
+    assert "new in-game name and title" not in payload["prompt"], payload
 
 
 def test_sloppy_speedlines_are_rejected_and_style_locked_sheet_is_valid(tmp_path: Path) -> None:
@@ -737,3 +829,12 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def test_forge_preserves_owner_names_and_does_not_purge_cloud_data(tmp_path: Path) -> None:
+    prompt = forge.build_prompt('card', 'Sukuna portrait', 'eye-level')
+    assert 'new in-game name and title' not in prompt.lower()
+    forge.validate_generated_prompt('card', prompt)
+    cmd = forge.build_imagegen_cmd(prompt, ['ref.png'], str(tmp_path / 'out.png'), True, executable='/bin/true')
+    assert '--keep-cloud' in cmd
+    assert '--keep-tab' not in cmd

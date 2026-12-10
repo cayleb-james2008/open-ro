@@ -16,7 +16,7 @@ Roblox removes images that show blood or gore ("Violent Content and Gore") and m
 5. When flagged, do not regenerate and do not restyle. Run a minimal edit on the original using the returned `fix` text: remove only the blood or substance, keep everything else identical (grit, grime and toughness included), never soften, simplify or de-stylise the art, fill the gap with particles and sparks, and turn the character's aura and effects up so it looks cooler than before. Inspect the edited file and review it again. Repeat until clean.
 
 ## Names are titles
-Public text (asset names, descriptions, Game Pass, product and badge names, in-game text in scripts, map names) never uses real anime character or franchise place names. Use titles instead, e.g. Itadori Yuji becomes "Cursed Vessel". The art itself may follow the intended look. `content_safety {text}` lists names found and a title to use; uploads and product syncs are blocked while a real name is present, and `publish_guard` fails on real names inside string literals in scripts. Badges are made in Creator Hub, so check their wording with `{text}` first.
+Follow the target game's naming decisions for public text and preserve internal save IDs.
 
 ## Verified vs assumed
 - Verified: Roblox Community Standards (Violent Content and Gore; Illegal and Regulated Goods and Activities) and the Creator Hub experience guidelines, read 2026-12-07; a real removal notice cited "excessive use of blood in images".

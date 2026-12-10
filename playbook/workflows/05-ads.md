@@ -10,3 +10,4 @@ Owner's words: "copy the pacing of the ad anime pixel legends had ... i just don
 - Beat order: the rarest pull or strongest combat clash first, then the other gameplay beats, and the last frame is an ultimate effect or a rare hit, not a logo card.
 - Hover preview videos for the game tile follow the same rule: actual gameplay, ending on the ultimate/rare moment that entices the click.
 - Roblox Home gameplay videos keep their own rules in `09-gameplay-video.md`.
+- **Sponsored now carries the gameplay video.** Roblox Sponsored campaigns automatically include the experience's uploaded gameplay video alongside the ad thumbnails, so the day-0 no-intro hover preview (first frame real combat -> core loop -> ultimate/rare climax, per `09-gameplay-video.md`) is a launch multiplier, not an optional extra. Ship and upload it before spending on Sponsored; check in Ads Manager / Creator Hub that the campaign is actually carrying the video.

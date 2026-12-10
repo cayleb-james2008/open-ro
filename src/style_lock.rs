@@ -82,6 +82,36 @@ fn has_valid_image_magic(bytes: &[u8]) -> bool {
         || (bytes.len() >= 6 && (&bytes[0..6] == b"GIF87a" || &bytes[0..6] == b"GIF89a"))
 }
 
+fn complete_reference_image(bytes: &[u8]) -> bool {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        let mut pos = 8usize;
+        let mut seen_header = false;
+        let mut seen_data = false;
+        while pos.checked_add(12).is_some_and(|end| end <= bytes.len()) {
+            let len = u32::from_be_bytes(bytes[pos..pos + 4].try_into().unwrap()) as usize;
+            let Some(end) = pos.checked_add(12).and_then(|n| n.checked_add(len)) else { return false };
+            if end > bytes.len() { return false; }
+            let kind = &bytes[pos + 4..pos + 8];
+            let mut crc = flate2::Crc::new();
+            crc.update(&bytes[pos + 4..pos + 8 + len]);
+            let expected = u32::from_be_bytes(bytes[pos + 8 + len..end].try_into().unwrap());
+            if crc.sum() != expected { return false; }
+            if pos == 8 { seen_header = kind == b"IHDR" && len == 13; }
+            if kind == b"IDAT" && len > 0 { seen_data = true; }
+            if kind == b"IEND" { return len == 0 && end == bytes.len() && seen_header && seen_data; }
+            pos = end;
+        }
+        return false;
+    }
+    if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+        return bytes.len() > 4 && bytes.ends_with(&[0xff, 0xd9]);
+    }
+    if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        return u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize == bytes.len() - 8;
+    }
+    false
+}
+
 /// Verify a project-relative reference path stays under `root`, exists on disk, and contains
 /// valid PNG/JPEG/WebP/GIF image bytes before calling any image generator.
 pub fn validate_ref_image_on_disk(root: &Path, rel: &str) -> Result<std::path::PathBuf, String> {
@@ -185,6 +215,72 @@ pub fn refs(root: &Path) -> Vec<String> {
 ///   any image generator runs.
 /// - UI assets (`is_ui_class`) keep the game's UI style-lock refs first and carry `STYLE_INSTRUCTION`.
 pub fn attach(root: &Path, body: &mut Value) -> Result<(), String> {
+    // owner(2026-12-09): "REFERENCES FROM PINTEREST ARE ALWAYSA REQWWUIRED";
+    // clarified by owner: every generated visual in these two games.
+    let game = crate::agent::game_project(root);
+    let pinterest = if matches!(game, Some("untitled-anime-card-game-v2" | "anime-card-legends")) {
+        let pin = &body["pinterest_ref"];
+        let url = pin["source_url"].as_str().unwrap_or("").trim();
+        let rest = url.strip_prefix("https://").unwrap_or("");
+        let (host, path) = rest.split_once('/').unwrap_or(("", ""));
+        let id = path.strip_prefix("pin/").unwrap_or("").split(['/', '?', '#']).next().unwrap_or("");
+        if !matches!(host, "pinterest.com" | "www.pinterest.com") || id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
+            return Err("Pinterest reference needs a full https://www.pinterest.com/pin/<id>/ source URL.".into());
+        }
+        let image = pin["image"].as_str().unwrap_or("").trim();
+        let canonical_root = std::fs::canonicalize(root).map_err(|e| format!("Cannot resolve game root: {e}"))?;
+        let relative = Path::new(image);
+        if relative.is_absolute() || relative.components().any(|part| matches!(part, std::path::Component::ParentDir | std::path::Component::RootDir | std::path::Component::Prefix(_))) {
+            return Err("Pinterest image must be a relative path inside the target game.".into());
+        }
+        let canonical_image = std::fs::canonicalize(root.join(relative)).map_err(|e| format!("Cannot resolve Pinterest image: {e}"))?;
+        if !canonical_image.starts_with(canonical_root) {
+            return Err("Pinterest image must stay inside the target game, including symlinks.".into());
+        }
+        validate_ref_image_on_disk(root, image)?;
+        let bytes = std::fs::read(&canonical_image).map_err(|e| format!("Cannot read Pinterest image: {e}"))?;
+        if !complete_reference_image(&bytes) || !crate::assets::image_dimensions(&bytes).is_some_and(|(w, h)| w > 0 && h > 0) {
+            return Err("Pinterest reference must be a readable image with nonzero dimensions.".into());
+        }
+        let attached = ["character_ref", "attack_ref", "style_ref", "reference_image", "ref_image"]
+            .iter().any(|k| body[*k].as_str() == Some(image))
+            || ["character_refs", "attack_refs", "style_refs", "reference_images", "ref_images", "references"]
+                .iter().any(|k| body[*k].as_array().is_some_and(|a| a.iter().any(|v| v.as_str() == Some(image))));
+        if !attached {
+            return Err("Pinterest image must be attached as a generation reference, not just recorded.".into());
+        }
+        Some(image.to_string())
+    } else { None };
+    attach_inner(root, body)?;
+    if let Some(image) = pinterest {
+        if !body["reference_images"].as_array().is_some_and(|a| a.iter().any(|v| v.as_str() == Some(image.as_str()))) {
+            return Err("Pinterest image was not retained in the attached reference list; reduce the number of references.".into());
+        }
+        if game == Some("untitled-anime-card-game-v2") && is_character_ref_class(
+            body["kind"].as_str().unwrap_or(""), body["out_path"].as_str().unwrap_or(""),
+        ) && !is_ui_class(body["kind"].as_str().unwrap_or(""), body["out_path"].as_str().unwrap_or("")) {
+            // owner(2026-12-09): original UACG cards use the special ChatGPT/Pinterest
+            // method, not the accidental pixel-art workflow.
+            if is_pixel_sprite_class(body["kind"].as_str().unwrap_or(""), body["out_path"].as_str().unwrap_or("")) {
+                return Err("Untitled Anime Card Game character cards use illustrated Pinterest edits, not pixel_sprite.".into());
+            }
+            for field in ["provider", "adapter_id"] {
+                if let Some(value) = body[field].as_str().map(str::trim).filter(|v| !v.is_empty()) {
+                    if !matches!(value.to_ascii_lowercase().as_str(), "chatgpt" | "chatgpt-browser-cli") {
+                        return Err("Untitled Anime Card Game character cards use the ChatGPT Pinterest edit workflow.".into());
+                    }
+                }
+            }
+            if body["reference_images"].as_array().is_none_or(|a| a.len() != 1) {
+                return Err("Untitled Anime Card Game character cards use exactly one Pinterest character reference.".into());
+            }
+            body["character_art"] = json!(true);
+        }
+    }
+    Ok(())
+}
+
+fn attach_inner(root: &Path, body: &mut Value) -> Result<(), String> {
     let kind = body["kind"].as_str().unwrap_or("").to_string();
     let out = body["out_path"].as_str().unwrap_or("").to_string();
     let ui_class = is_ui_class(&kind, &out);
@@ -403,6 +499,39 @@ pub fn audit(root: &Path) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn game_visual_requires_attached_pinterest_pin() {
+        let base = proj("pinterest");
+        let d = base.join("anime-card-legends");
+        std::fs::create_dir_all(&d).unwrap();
+        write_tiny_png(&d, "art/refs/pin.png");
+        let mut req = json!({"kind":"poster", "prompt":"poster"});
+        assert!(attach(&d, &mut req).unwrap_err().contains("Pinterest"));
+        req["pinterest_ref"] = json!({"source_url":"https://example.com/pin/123", "image":"art/refs/pin.png"});
+        assert!(attach(&d, &mut req).unwrap_err().contains("Pinterest"));
+        req["pinterest_ref"]["source_url"] = json!("https://www.pinterest.com/pin/123/");
+        assert!(attach(&d, &mut req).unwrap_err().contains("attach"));
+        req["reference_images"] = json!(["art/refs/pin.png"]);
+        assert!(attach(&d, &mut req).is_ok());
+        assert_eq!(req["reference_images"][0], "art/refs/pin.png");
+    }
+    #[test]
+    fn uacg_cards_use_one_illustrated_character_reference() {
+        let base = proj("uacg-ref");
+        let d = base.join("untitled-anime-card-game-v2");
+        std::fs::create_dir_all(&d).unwrap();
+        write_tiny_png(&d, "art/refs/pin.png");
+        write_tiny_png(&d, "art/refs/second.png");
+        let pin = json!({"source_url":"https://www.pinterest.com/pin/123/", "image":"art/refs/pin.png"});
+        let mut pixel = json!({"kind":"pixel_sprite", "prompt":"hero", "character_ref":"art/refs/pin.png", "pinterest_ref":pin});
+        assert!(attach(&d, &mut pixel).unwrap_err().contains("not pixel_sprite"));
+        let mut two = json!({"kind":"card", "prompt":"hero", "character_ref":"art/refs/pin.png", "style_ref":"art/refs/second.png", "pinterest_ref":pin});
+        assert!(attach(&d, &mut two).unwrap_err().contains("exactly one"));
+        let mut card = json!({"kind":"card", "prompt":"hero", "character_ref":"art/refs/pin.png", "pinterest_ref":pin});
+        assert!(attach(&d, &mut card).is_ok());
+        let mut wrong_provider = json!({"kind":"card", "provider":"gemini", "prompt":"hero", "character_ref":"art/refs/pin.png", "pinterest_ref":pin});
+        assert!(attach(&d, &mut wrong_provider).unwrap_err().contains("ChatGPT"));
+    }
     #[test]
     fn set_anchors_follow_outside_refs_and_replace_old_anchors() {
         let d = std::env::temp_dir().join(format!("sl-anchor-{}", std::process::id()));

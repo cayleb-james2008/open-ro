@@ -5,12 +5,12 @@ description: Scout, ship small, measure, then kill or grow each game, and learn 
 
 # Launch loop
 
-Building is cheap. Picking what to build and shipping many small bets is the edge. Drive the loop with the `launch_loop` tool. It never goes live or spends money by itself: going live still needs the owner's yes, and ads still need the owner's click.
+Building is cheap. Picking what to build and shipping many small bets is the edge. Drive the loop with the `launch_loop` tool. It never goes live or spends money by itself: follow `playbook/rules/standing-rules.md` for the owner's current publishing and spending authorization.
 
 ## 1. Scout (`launch_loop {action: "scout", idea, refs, twist}`)
 - Look at what is growing this week, not what is biggest (`market_taste_refresh`, up-and-coming chart). The biggest already rode a trend that passed.
 - Find 3 new games growing on the same idea and name them in `refs`.
-- Pick a twist nobody has made yet. Never copy last year's hit.
+- Follow the owner's chosen game references and identify the combination or update being tested.
 - Think about who plays: adults (18+) are the fastest-growing, highest-spending players, so do not aim only at young kids.
 
 ## 2. Ship small

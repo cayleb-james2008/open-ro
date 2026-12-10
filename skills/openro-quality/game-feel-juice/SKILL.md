@@ -7,6 +7,47 @@ description: Numeric game-feel bar for Roblox simulators (hit/crush/break impact
 
 Top simulators feel good because every action fires 4 to 8 stacked layers inside 150 ms. One emitter and a sound is undercooked. Use `vfx_effect_generate` for the base module, then add the layers below. All times in seconds, all tweens non-linear.
 
+## "Never a Flat PNG Thrown at an Enemy" — Fluid Combat Standard
+owner(2026-12-10): "having it actually generate enough frames/making a fluid animation with the attacks and making them something more than just a png being thrown at an enemy"
+
+- Character kits and attack VFX must deliver fluid multi-frame animation: a 4+ frame character attack cycle + multi-frame animated VFX + layered impact burst, or 6-8 frame bespoke sheets for hero ultimates. Never a single static sprite sliding in a straight line.
+- Mandatory 4-beat combat choreography on every attack:
+  1. **Anticipation/Charge:** coil-back or release-anchor charge ring before delivery.
+  2. **Motion/Delivery:** melee dash/flash-step with 2-3 tinted afterimages, or ranged arcing multi-frame VFX stream with trailing particles and cast recoil.
+  3. **Layered Impact:** hit-stop ~40-50ms minimum on crits/ults (see (a) timing), white/elemental hit-flash + knockback recoil, expanding shockwave ring + directional slash lines + radial spark particles + capped directional shake.
+  4. **Ultimate Spectacle:** brief arena vignette spotlight + multi-hit staggered barrage.
+- Clean degradation under Low-FX AFK mode: cut afterimages, particle counts and shake first; keep anticipation, hit-flash, damage numbers and timing readable. Never let Low-FX freeze gameplay timing.
+- **Two-Sheet Character + Dedicated 3-Effect FX Architecture.** owner(2026-12-10): "you could even do the character sheet + animations and the attach fx on seperate sprite sheet, making maybe 3 different affects for each character, 2 attacks + a ultimate"
+  - **Sheet 1 — Character Animation Sheet (4×3 = 12 body frames, zero baked VFX):** Row 1 = 4-frame Idle loop, Row 2 = 4-frame Attack 1 (Basic Strike), Row 3 = 4-frame Attack 2 / Ultimate Cast pose.
+  - **Sheet 2 — Dedicated Character FX Sheet (4×3 = 12 FX frames, 3 distinct 4-frame fluid animations):** Row 1 = 4-frame Basic Attack 1 FX, Row 2 = 4-frame Heavy Attack 2 FX, Row 3 = 4-frame Signature Ultimate FX — each cycling all 4 frames smoothly in combat, alternating Attack 1 & 2 on regular strikes and firing the dedicated 4-frame Ultimate FX on Ults.
+  - Single-sheet 4×3 kits remain backwards-compatible for fast prototyping; flagship/launch heroes and bosses upgrade to the 2-sheet / 3-FX pipeline to beat competing Roblox simulators on visual animation quality.
+
+## 2.5D World Depth & Grounded Character Anchoring
+owner(2026-12-10): "The attack effects/how we make them need to be deeply improved or reworked because this is currently NOT working or looking good or fluid. like it doesnt feel like all the characters are really in that pixelated world, not enough depth."; "character fighting animations still arent fluid or up to par, maps are zoomed oddly when in fighting the stages, characters arent on the ground... Also the forge ui is confusing, the whole mechanic needs a rework to how its shown, summon aswell, its far too underwhelming compared to the end goal for the game, High quality fluid pixel art animation throughout. ... theres no hype"
+
+- Pixel-art battleground arenas MUST render at crisp native 16-bit density matching character pixel scale (e.g., `512×288 -> 1024×576`, NEVER chunky over-zoomed `256×144`), anchored to the ground horizon so maps never zoom awkwardly across aspect ratios. owner(2026-12-10): "character fighting animations still arent fluid or up to par, maps are zoomed oddly when in fighting the stages, characters arent on the ground... Also the forge ui is confusing, the whole mechanic needs a rework to how its shown, summon aswell, its far too underwhelming compared to the end goal for the game, High quality fluid pixel art animation throughout. ... theres no hype"
+- Characters MUST use exact native-aspect feet-locked sizing (`AnchorPoint = (0.5, 1.0)` directly ON contact shadow with 0px gap — NEVER `ScaleType.Fit` inside a square box that yanks boots into mid-air during wide attack swings!). owner(2026-12-10): "characters arent on the ground"
+- Every 2.5D battleground MUST include Y-depth perspective scaling (`~0.88x` back row -> `~1.12x` front row), subtle world-matched ambient tint, world-specific foreground & background drifting atmosphere particles (passing both behind and in front of fighters), ground dust puffs on dash/land/knockback, elemental floor light pools beneath attacks, and 3-layer parallax camera shake. owner(2026-12-10): "it doesnt feel like all the characters are really in that pixelated world, not enough depth"
+
+## Per-Character Custom Idles, Calm Backgrounds & Recognizable Signature Attacks
+
+- **Distinct custom idle motion per character/archetype** owner(2026-12-10): opposing heroes and villains MUST NOT share identical breathing bobs (differentiate swordsman poise, levitating hover, twitchy predator crouch, heavy titan heave, and agile martial bounce).
+- **Calm, zero-jitter world backdrops** owner(2026-12-10): never play high-displacement frame-hopping background loops that make the entire screen feel jittery or chaotic — keep environments crisp, grounded, and calm with restrained ambient particles so fighters and attacks read cleanly.
+- **Never draw flat UI lines/bars for attacks** owner(2026-12-10): remove any flat colored `Frame` laser/line stretched between fighters; render big (`2.2x–3.2x`), clearly telegraphed (`0.12s` cast glow), character-recognizable pixel VFX + crisp anime signature move callouts (`"WATER DRAGON!"`, `"HOLLOW PURPLE!"`, `"ARISE!"`) so players immediately recognize what each character is doing.
+
+## Sakuga Fluid Combat Hybrid — Kill the "Floating Sticker" Anti-Pattern
+owner(2026-12-10): "The attack effects/how we make them need to be deeply improved or reworked because this is currently NOT working or looking good or fluid. like it doesnt feel like all the characters are really in that pixelated world, not enough depth."; "High quality fluid pixel art animation throughout"
+
+- Never rely on a lone 4-frame sprite gliding slowly across empty space. owner(2026-12-10): "this is currently NOT working or looking good or fluid"
+- Melee attacks MUST flash-step WITH silhouette afterimages RIGHT ONTO the target and HOLD at target through `hitFrame`, unleashing point-blank layered slash smears + multi-frame pixel FX + enemy recoil tilt + parabolic backflip hop back to slot. owner(2026-12-10): "character fighting animations still arent fluid or up to par, maps are zoomed oddly when in fighting the stages, characters arent on the ground... Also the forge ui is confusing, the whole mechanic needs a rework to how its shown, summon aswell, its far too underwhelming compared to the end goal for the game, High quality fluid pixel art animation throughout. ... theres no hype"
+- Ranged attacks MUST fire continuous tapered white-core energy beams/ribbons + rapid multi-frame FX + perspective-flattened floor shockwaves + gravity-bouncing floor debris sparks + 2-frame high-contrast anime impact frames & 45ms hit-stop on crits/Ultimates. owner(2026-12-10): "character fighting animations still arent fluid or up to par"
+
+## Hype Summon Ceremony & Visual Paper-Doll Forge Standards
+owner(2026-12-10): "character fighting animations still arent fluid or up to par, maps are zoomed oddly when in fighting the stages, characters arent on the ground... Also the forge ui is confusing, the whole mechanic needs a rework to how its shown, summon aswell, its far too underwhelming compared to the end goal for the game, High quality fluid pixel art animation throughout. ... theres no hype"
+
+- Summons MUST deliver dopamine & ceremony (darkened cosmic vortex, rarity sky-beam escalating Legendary -> Mythic -> blinding Secret flash + speed-lines + fanfare SFX, staggered card flip-ins with `NEW!` badges and 1-click `EQUIP BEST`, plus optional Skip toggle) — never dump static cards onto a plain dark box. owner(2026-12-10): "summon aswell, its far too underwhelming compared to the end goal for the game"
+- Equipment/Forge UIs MUST use a glanceable RPG Paper-Doll Loadout (visual equipped slots + rarity borders + 1-click `EQUIP BEST` / `SALVAGE SPARES` + big Anvil `FORGE` CTA with ore icon + visual gear bag tiles) — never confusing text-only craft tables. owner(2026-12-10): "the forge ui is confusing, the whole mechanic needs a rework to how its shown"
+
 ## Easing and timing defaults
 
 - Pop in: scale 0 -> 1.15 over 0.12 `Back/Out`, settle to 1.0 over 0.10 `Quad/Out`.
@@ -70,6 +111,8 @@ Every button: hover scale, press squash, release overshoot, click sound. Every p
 - **Contextual SFX matching:** Every sound must match its visual hit type — never drop a random metallic clank on an energy, punch, or non-blade attack.
 - **Ability & character attack SFX:** Every character ability/skill MUST have audio feedback — at minimum a templatized archetype/element SFX set (`slash`, `energy_burst`, `beam`, `lightning`, `domain`, `buff`, `heal`), and for anime/IP games, pull short authentic anime battle-cry / signature attack SFX clips for character abilities and ultimates.
 
+- **High-Impact Layered SFX & BGM - a game is NOT shippable silent.** owner(2026-12-10): "giving the game more live though, in the form of higher quality sfx, clearer UI with it being built around players looking at a glance" - every launch build MUST include layered, responsive SFX: tactile UI click/open/close/locked, distinct melee slash & ranged blast & crit impacts, enemy hit, dramatic Ultimate cut-in & detonation, wave clear, boss horn, coin/gem chime, summon cast + rarity-scaled Legendary/Mythic/Secret fanfares - plus a loopable BGM track with a 1-click mute toggle in the HUD & Settings. Distinct actions must not share one generic blip.
+- **Universe Audio Permission Gate.** owner(2026-12-10): "higher quality sfx" - every uploaded Roblox audio asset MUST be granted Use permission for the target universeId, with read-back verification, BEFORE publish, so live clients see 0 audio permission errors. A track that only plays in Studio is not shipped.
 ## (f) Performance budgets
 
 - Active ParticleEmitter particles: <= 300 on screen total desktop, <= 120 mobile; emit bursts with `:Emit(n)`, `Rate = 0`.
@@ -82,22 +125,27 @@ Every button: hover scale, press squash, release overshoot, click sound. Every p
 ## Failure signatures (undercooked)
 
 - One flat ParticleEmitter with default size, no color gradient or size curve.
+- A single static PNG/sprite thrown/sliding at an enemy: no multi-frame attack cycle, no anticipation, no layered impact (see Fluid Combat Standard).
 - No hitstop, no flash, no shake: the hit "does nothing".
 - Linear or instant tweens, buttons that do not react, panels that snap open.
 - Silent hits, UI clicks or rewards; identical un-randomized sound every time.
 - Barebones AI-synthesized SFX packs, mismatched random metallic clanks, or silent character ability/skill effects.
+- Silent launch build (no loopable BGM, no 1-click HUD/Settings mute toggle), one generic blip reused for unrelated actions, or uploaded audio with no Use permission granted and read back for the target universeId (live Failed to load sound errors). owner(2026-12-10): "giving the game more live though, in the form of higher quality sfx"
 - Static numbers (counter snaps, no +N floaters, no bounce).
 - Egg opens with a fade and a text label; all rarities look the same.
 - Coins appear in the inventory instead of flying to the HUD.
 - Effects that never clean up, or that lag mobile.
 
+- Floating-sticker combat (lone sprite gliding, no flash-step onto target / no hold through `hitFrame`, no tapered beam), ungrounded fighters (boots off the contact shadow), chunky `256×144` arenas, or flat depth-free battlegrounds with no Y-scaling, atmosphere, dust, floor light pools or parallax shake. owner(2026-12-10): "The attack effects/how we make them need to be deeply improved or reworked because this is currently NOT working or looking good or fluid. like it doesnt feel like all the characters are really in that pixelated world, not enough depth."
+- Underwhelming summon (static cards on a plain dark box, no vortex/sky-beam/flip-in ceremony) or confusing text-only forge/equipment tables instead of a visual paper-doll loadout. owner(2026-12-10): "character fighting animations still arent fluid or up to par, maps are zoomed oddly when in fighting the stages, characters arent on the ground... Also the forge ui is confusing, the whole mechanic needs a rework to how its shown, summon aswell, its far too underwhelming compared to the end goal for the game, High quality fluid pixel art animation throughout. ... theres no hype"
+
 ## Pre-handoff checklist (juice role and critic score each, 1 point apiece)
 
-1. Hit has flash + hitstop 60-90 ms + shockwave + debris/dust + shake + squash.
+1. Hit has flash + hitstop 60-90 ms + shockwave + debris/dust + shake + squash, and attacks follow the Fluid Combat Standard (4+ frame cycle, 4-beat choreography, Low-FX safe).
 2. Damage/reward numbers pop, rise and use rarity colors.
 3. Coin/gem fountain flies to HUD and the counter ticks and bounces.
 4. Capsule opening has buildup, crack, burst, name card slam, confetti and escalates by rarity.
 5. All UI tweens use Back/Quint easing; buttons have hover and press feedback.
-6. Every action has layered, pitch-randomized sound; combos rise in pitch; rarity stingers exist.
+6. Every action has layered, pitch-randomized sound (tactile UI click/open/close/locked, distinct melee slash & ranged blast & crit impacts, enemy hit, dramatic Ultimate cut-in & detonation, wave clear, boss horn, coin/gem chime, summon cast + rarity-scaled Legendary/Mythic/Secret fanfares); combos rise in pitch; rarity stingers exist; a loopable BGM track plays with a 1-click mute toggle in the HUD & Settings; every uploaded audio asset has Use permission granted for the target universeId with read-back verification and 0 live audio permission errors. owner(2026-12-10): "higher quality sfx"
 7. Particle caps, mobile scaling and `Debris` cleanup are present.
 8. No failure signature above remains. Score < 7/8 means send back to juice.

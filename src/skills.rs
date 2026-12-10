@@ -935,6 +935,11 @@ const BUILTIN_QUALITY_SKILLS: &[(&str, &str, &str)] = &[
         include_str!("../skills/openro-quality/forma-modeling/SKILL.md"),
     ),
     (
+        "openro-quality/reference-to-roblox-model/SKILL.md",
+        "reference-to-roblox-model",
+        include_str!("../skills/openro-quality/reference-to-roblox-model/SKILL.md"),
+    ),
+    (
         "openro-quality/ui-style-recipes/SKILL.md",
         "ui-style-recipes",
         include_str!("../skills/openro-quality/ui-style-recipes/SKILL.md"),

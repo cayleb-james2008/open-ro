@@ -18,6 +18,8 @@ What top tools do differently is workflow, not magic: generated textures from re
 
 ## Models
 
+For the reference, mesh, labeled UV and texture repair workflow, load `reference-to-roblox-model`. For these two game projects, the project preset's Pinterest requirement applies to every generated visual.
+
 1. Blocky props and pets: `forma-modeling`. Detailed characters and props: image-to-3D (`asset_forge_autoproduce` with Tripo), from a generated reference image, one reference per model.
 2. **Budget:** hard cap 10,000 triangles per MeshPart; aim 2,000 to 4,000 for repeated props, under 2,000 for background. Decimate instead of hand-retopo.
 3. **Materials:** export PBR maps (color, normal, roughness, metalness) into a `SurfaceAppearance`.

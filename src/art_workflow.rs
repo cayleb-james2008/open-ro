@@ -15,7 +15,7 @@ const ROBLOX_MIN_PIXEL_SCALE: u32 = 4;
 const ROBLOX_MAX_PIXEL_SCALE: u32 = 8;
 static LOCK: Mutex<()> = Mutex::new(());
 
-const SAFETY: &str = "No blood, gore or substances. No real franchise character or place names in any visible text. Run the content-safety check before upload.";
+const SAFETY: &str = "No blood, gore or substances. Run the content-safety check before upload.";
 const ANCHORS: &str = "Also attach the earlier accepted images of this set as style anchors; a new image is based on them, never made from words alone.";
 
 pub const BUILTIN_PRESETS: [&str; 4] = [
@@ -410,7 +410,7 @@ pub fn for_kind(dir: &Path, kind: &str) -> Vec<Value> {
 }
 
 pub fn tool(dir: &Path, args: &Value) -> Result<Value, String> {
-    match args["action"].as_str().unwrap_or("list") {
+    let mut result: Value = match args["action"].as_str().unwrap_or("list") {
         "list" => {
             let state = load_state(dir);
             Ok(json!({
@@ -459,7 +459,12 @@ pub fn tool(dir: &Path, args: &Value) -> Result<Value, String> {
             build_roblox_atlas_from_aseprite_json(aseprite, scale, title)
         }
         other => Err(format!("unknown action {other}; use list, save, save_preset, set_preferred, remove, or roblox_atlas")),
+    }?;
+    if let Some(preset) = crate::agent::production_preset(dir) {
+        result["project_preset"] = json!(preset);
+        result["project_preset_precedence"] = json!("Follow this project preset where any older workflow conflicts with it.");
     }
+    Ok(result)
 }
 
 /// One system-prompt paragraph so every agent follows the owner's preferred and saved recipes.
@@ -521,6 +526,17 @@ pub fn brief(dir: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn game_workflow_includes_its_own_preset_and_no_global_name_ban() {
+        let base = std::env::temp_dir().join(format!("art-workflow-preset-{}", std::process::id()));
+        let project = base.join("untitled-anime-card-game-v2");
+        std::fs::create_dir_all(&project).unwrap();
+        let result = tool(&project, &json!({"action": "list"})).unwrap();
+        assert!(result["project_preset"].as_str().unwrap_or("").contains("Untitled Anime Card Game production preset"));
+        let saved = normalize_workflow(preset("single-sheet-character").unwrap()).unwrap();
+        assert!(!saved["rules"].to_string().contains("No real franchise"));
+    }
 
     fn dir() -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("artwf-{}-{:?}", std::process::id(), std::thread::current().id()));

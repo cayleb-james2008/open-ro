@@ -1,0 +1,73 @@
+---
+name: tiktok-content-machine
+description: On-demand Open-Ro playbook workflow for generating 4-6 post batches of Roblox story TikToks using ChatGPT Image Gen (consistent 9:16 keyframes, Instant tier) + Google Flow Omni 1.2 Flash (720p 9:16 video clips with native dialogue and SFX) + FFmpeg safe-zone assembly and closed-loop per-video promo-code attribution.
+---
+
+# TikTok Content Machine (ChatGPT Image Gen + Google Flow Omni 1.2 Flash)
+
+On-demand Open-Ro playbook workflow (explicitly **not** an unattended background cron or daemon, per owner direction 2026-12-10) for producing **4–6 post batches** of Roblox short-form organic videos without paid Roblox ads or third-party video-credit platforms.
+
+## Stack and owner rules (2026-12-10)
+- **Invocation model:** On-demand workflow run from Open-Ro's playbook when launching or pushing a game — never installed as an unattended background timer.
+- **Studio TikTok account:** `@harmony.games.rblx` (default `--expected-handle`; fail-closed guard refuses any other signed-in account).
+- **Credits:** Google Flow `Omni 1.2 Flash` credits are greenlit by the owner (2026-12-10) when running this workflow; always pass `--max-credits` as a safety ceiling.
+- **Keyframes (images):** `chatgpt-imagegen` CLI (`--mode edit --ref-image <hero_ref.png>`, Instant tier = unlimited, `$0`, CDP `http://127.0.0.1:9222`). Start from ONE canonical Pinterest-backed hero/mascot reference per game so character identity stays identical across every beat.
+- **Video clips:** `scripts/flow_omni_video.py` driving **Google Flow `Omni 1.2 Flash`** (`9:16`, `720p`, `Frames` mode, `x1`, `~24 credits` per 8s clip, native voice + SFX baked into each clip) over the shared Chromium CDP `9222` profile.
+- **Vertical assembly:** `scripts/tiktok_machine.py assemble` stitches clips to `1080x1920` 30fps H.264/AAC, normalizes audio to `-14 LUFS`, burns TikTok-safe-zone hook text + top game title badge + CTA end-card (`CODE: <CODE>`), and verifies streams with `ffprobe`.
+- **Account-locked upload:** `scripts/tiktok_machine.py upload` enforces a fail-closed `--expected-handle` check against live TikTok Studio (`tiktok.com/tiktokstudio`) before touching the upload page, defaults to `--draft`, and refuses live `--publish` unless `--armed` is passed after explicit owner approval.
+- **Separation rule:** Keep Roblox Home / game-page gameplay preview videos (`playbook/workflows/09-gameplay-video.md`, real Studio footage, zero voiceover/overlays) strictly separate from external TikTok story posts.
+
+## On-Demand 4–6 Post Batch Workflow
+
+### Step 0 — Viral hook teardown (once per game / refreshed weekly)
+Pull 3 breakout Roblox story TikToks on small accounts in the same genre and verify:
+- Something moves **straight toward the camera on frame 1** (2-second hold rate is the primary KPI).
+- No shot holds longer than **3 seconds**.
+- The 5-beat story mirrors the actual in-game loop: **Hook -> Weak Start -> Conflict -> Secret/Ultimate Comeback -> Payoff + CTA**.
+
+### Step 1 — Plan the daily batch (`scripts/tiktok_machine.py plan`)
+```bash
+python3 scripts/tiktok_machine.py plan \
+  --game "Anime Card Legends" \
+  --hero "Shadow Monarch" \
+  --hero-ref <path/to/hero_ref.png> \
+  --out <scratch-or-game-dir>/tiktok-batch-YYYY-MM-DD \
+  --count 5 \
+  --code-prefix SHADOW \
+  --expected-handle @harmony.games.rblx
+```
+This writes:
+- `batch.json` — 4–6 posts rotating across 6 core-loop story archetypes, each with 4 single-line ChatGPT keyframe prompts, 3 Google Flow Omni 1.2 Flash 8s prompts (with dialogue + SFX), caption, pinned comment, and unique sequential tracking code (`SHADOW01`..`SHADOW05`).
+- `attribution_codes.luau` — drop-in table for the game's `UPD -> Codes` tab (every code grants the exact same starter boost and logs `code_redeemed` to server telemetry).
+
+### Step 2 — Generate consistent 9:16 keyframes (`$0`, ChatGPT Instant)
+```bash
+python3 scripts/tiktok_machine.py render-keyframes --batch <dir>/batch.json --dry-run
+python3 scripts/tiktok_machine.py render-keyframes --batch <dir>/batch.json
+```
+
+### Step 3 — Generate video clips (`Omni 1.2 Flash`, credit-capped)
+3 clips × 8s (`720p`, `9:16`) = ~72 Flow credits per finished ~27s TikTok (~288–432 credits/day for 4–6 posts). Always pass `--max-credits` so a loop can never overrun the daily budget:
+```bash
+python3 scripts/tiktok_machine.py render-clips --batch <dir>/batch.json --max-credits 450 --dry-run
+python3 scripts/tiktok_machine.py render-clips --batch <dir>/batch.json --max-credits 450
+```
+
+### Step 4 — Assemble verified 1080x1920 vertical MP4s
+```bash
+python3 scripts/tiktok_machine.py assemble --batch <dir>/batch.json
+```
+
+### Step 5 — Upload / publish (fail-closed account guard)
+Verify live Chromium CDP `9222` is signed into the target game's TikTok account (never a personal or unrelated brand account) before uploading:
+```bash
+# Dry-run account guard check
+python3 scripts/tiktok_machine.py upload --batch <dir>/batch.json --post post_01_last-coin-secret --dry-run
+# Save draft
+python3 scripts/tiktok_machine.py upload --batch <dir>/batch.json --post post_01_last-coin-secret --mode draft
+# Live publish (ONLY when owner has explicitly authorized autopilot posting)
+python3 scripts/tiktok_machine.py upload --batch <dir>/batch.json --post post_01_last-coin-secret --mode publish --armed
+```
+
+### Step 6 — Close the attribution loop
+Match `tiktok-ledger.jsonl` codes against in-game `code_redeemed` + first-5-minute retention in `state/<game>.md`. Keep the highest-converting story archetypes and rotate out hooks that bring low-retention clicks.
