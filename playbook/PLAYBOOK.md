@@ -29,6 +29,6 @@ For Untitled Anime Card Game or Anime Card Legends, read its matching file in `p
 
 ## Notes
 - Skills live in `skills/openro-quality/`, one folder each. Workflows link to them; nothing is duplicated.
-- Skills may name Open-Ro app tools (`launch_loop`, `ads_propose`, `project_publish`, `asset_forge_auto`...). Check the actual tool's availability before using it; if unavailable, use a supported equivalent and record what could not be verified. The 2026-12-09 pause is retained as history in `PARKED.md`; the owner subsequently requested the current Open-Ro integration and game workflows.
+- The retired desktop app is not part of Open-Ro. Skills may still name old app tools (`launch_loop`, `ads_propose`, `project_publish`, `asset_forge_auto`...); use the documented workflow or QA script instead and record what could not be verified. The 2026-12-09 retirement is history in `PARKED.md`.
 - Release, upload and announcement authority is centralized in `rules/standing-rules.md`; the selected game preset supplies its game-specific details. A workflow or old note cannot expand that authority.
 - `checks/` lists the gates a build must pass before it ships.
