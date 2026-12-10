@@ -10,7 +10,7 @@ Top simulators feel good because every action fires 4 to 8 stacked layers inside
 ## "Never a Flat PNG Thrown at an Enemy" — Fluid Combat Standard
 owner(2026-12-10): "having it actually generate enough frames/making a fluid animation with the attacks and making them something more than just a png being thrown at an enemy"
 
-- Character kits and attack VFX must deliver fluid multi-frame animation: a 4+ frame character attack cycle + multi-frame animated VFX + layered impact burst, or 6-8 frame bespoke sheets for hero ultimates. Never a single static sprite sliding in a straight line.
+- Character kits and attack VFX must deliver fluid multi-frame animation, made with the base-first default in `playbook/workflows/02-art-pipeline.md` (ChatGPT base still, key poses by edit, then in-betweens; frame floors per action listed there): a full character attack cycle + multi-frame animated VFX + layered impact burst. Never a single static sprite sliding in a straight line.
 - Mandatory 4-beat combat choreography on every attack:
   1. **Anticipation/Charge:** coil-back or release-anchor charge ring before delivery.
   2. **Motion/Delivery:** melee dash/flash-step with 2-3 tinted afterimages, or ranged arcing multi-frame VFX stream with trailing particles and cast recoil.
@@ -18,9 +18,9 @@ owner(2026-12-10): "having it actually generate enough frames/making a fluid ani
   4. **Ultimate Spectacle:** brief arena vignette spotlight + multi-hit staggered barrage.
 - Clean degradation under Low-FX AFK mode: cut afterimages, particle counts and shake first; keep anticipation, hit-flash, damage numbers and timing readable. Never let Low-FX freeze gameplay timing.
 - **Two-Sheet Character + Dedicated 3-Effect FX Architecture.** owner(2026-12-10): "you could even do the character sheet + animations and the attach fx on seperate sprite sheet, making maybe 3 different affects for each character, 2 attacks + a ultimate"
-  - **Sheet 1 — Character Animation Sheet (4×3 = 12 body frames, zero baked VFX):** Row 1 = 4-frame Idle loop, Row 2 = 4-frame Attack 1 (Basic Strike), Row 3 = 4-frame Attack 2 / Ultimate Cast pose.
-  - **Sheet 2 — Dedicated Character FX Sheet (4×3 = 12 FX frames, 3 distinct 4-frame fluid animations):** Row 1 = 4-frame Basic Attack 1 FX, Row 2 = 4-frame Heavy Attack 2 FX, Row 3 = 4-frame Signature Ultimate FX — each cycling all 4 frames smoothly in combat, alternating Attack 1 & 2 on regular strikes and firing the dedicated 4-frame Ultimate FX on Ults.
-  - Single-sheet 4×3 kits remain backwards-compatible for fast prototyping; flagship/launch heroes and bosses upgrade to the 2-sheet / 3-FX pipeline to beat competing Roblox simulators on visual animation quality.
+  - **Sheet 1 — Character Animation (zero baked VFX):** idle loop, Attack 1 (basic strike), Attack 2 / Ultimate cast.
+  - **Sheet 2 — Dedicated Character FX:** Basic Attack 1 FX, Heavy Attack 2 FX, Signature Ultimate FX, alternating Attack 1 & 2 on regular strikes and firing the Ultimate FX on Ults.
+  - Frame counts follow the base-first default in `playbook/workflows/02-art-pipeline.md`, chained across several 1024 sheets when they do not fit one. A one-shot 4×3 kit is a sketch for prototyping only; every shipped hero, goon and boss uses the base-first frames.
 
 ## 2.5D World Depth & Grounded Character Anchoring
 owner(2026-12-10): "The attack effects/how we make them need to be deeply improved or reworked because this is currently NOT working or looking good or fluid. like it doesnt feel like all the characters are really in that pixelated world, not enough depth."; "character fighting animations still arent fluid or up to par, maps are zoomed oddly when in fighting the stages, characters arent on the ground... Also the forge ui is confusing, the whole mechanic needs a rework to how its shown, summon aswell, its far too underwhelming compared to the end goal for the game, High quality fluid pixel art animation throughout. ... theres no hype"
