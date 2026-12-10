@@ -22,6 +22,7 @@ How to finish, grow and run a Roblox game, for an agent (Antigravity swarm, Clau
 | Scout, measure, kill or grow | `workflows/07-launch-loop.md` |
 | Gameplay video for Home and the game page | `workflows/09-gameplay-video.md` |
 | Ask the game a question, run one test | `workflows/08-ask-your-game.md` |
+| Character art an agent can't make: leave labelled slots, cast them, fill them with another agent | `workflows/10-art-slots-and-fill.md` |
 
 ## Notes
 - Skills live in `skills/openro-quality/`, one folder each. Workflows link to them; nothing is duplicated.
