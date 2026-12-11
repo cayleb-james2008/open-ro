@@ -328,6 +328,37 @@ def test_detects_duplicate_scripts_and_remote_handlers() -> None:
         assert "remote" not in samples.lower() or "remotes." in samples.lower()
 
 
+def test_flags_studio_beta_particle_apis_but_not_comments_or_tests() -> None:
+    mod = _load_module()
+    with tempfile.TemporaryDirectory(prefix="luau-audit-beta-") as td:
+        root = Path(td)
+        _write(
+            root,
+            "src/client/HitFx.client.luau",
+            "\n".join(
+                [
+                    'local ui = Instance.new("ParticleEmitter2D")',
+                    "emitter.WarpEnabled = true",
+                    "emitter.AlphaErosion = NumberSequence.new(0, 1)",
+                    "local props = { DetailEnabled = true }",
+                    'emitter["BaseWarpStrength"] = NumberSequence.new(1)',
+                    "-- ParticleEmitter2D and AlphaErosion only mentioned in a comment",
+                    "if cfg.DetailSize == 2 then end",
+                    "local myDetailSize = 4",
+                    "",
+                ]
+            ),
+        )
+        _write(root, "tests/HitFx.spec.luau", "emitter.WarpEnabled = true\n")
+
+        report = mod.audit_luau_repo(root)
+        beta = report["codebase"]["beta_only_apis"]
+        lines = sorted(int(s.split(":")[1].split(" ")[0]) for s in beta["samples"])
+        assert lines == [1, 2, 3, 4, 5, 7], beta
+        assert any("beta particle" in r["action"].lower() or "studio-beta" in r["action"].lower() for r in report["recommendations"])
+        assert "beta-only APIs" in mod.format_human(report)
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     for fn in tests:

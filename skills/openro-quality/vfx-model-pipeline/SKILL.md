@@ -16,6 +16,25 @@ What top tools do differently is workflow, not magic: generated textures from re
 5. **Budget.** Mobile: under 150 live particles per effect, flipbook 1024x1024, reuse emitters.
 6. No blood, gore or substances in any texture (content-safety gate applies).
 
+## Roblox particle beta: Detail, Warp, Alpha Erosion, ParticleEmitter2D (Dec 2026)
+
+Source: Roblox's DevForum post "[Studio Beta] ParticleEmitter Secondary Detail Texture, Warp, and Alpha Erosion Effects" (Dec 4 2026), the UI Particles beta (Nov 19 2026), and the video Cayleb sent on Dec 11 (Magic, "Roblox made VFX way better", transcript in the project's `videos/zrWMkikckQs.md`).
+
+What it is: three layers on `ParticleEmitter` and the new UI `ParticleEmitter2D` (parent: any GuiObject, flipbooks supported).
+- **Detail** (`DetailEnabled`, `DetailContent`, `DetailSize`, `DetailScrollSpeedX/Y`, ...): a second texture scrolled over the base, so plain smoke or an aura looks alive without a flipbook.
+- **Warp** (`WarpEnabled`, `WarpContent`, `BaseWarpStrength`, `DetailWarpStrength`, `WarpSize`, ...): UV distortion from a red/green flow texture (any tileable normal map works); turns a clump of fire into hand-drawn-looking flame, water or heat shimmer.
+- **Alpha Erosion** (`AlphaErosion`, a NumberSequence): soft edges dissolve first, so smoke and splashes dry up instead of fading flat.
+
+**Status: Studio only.** Live players get the plain particle, as if the new properties were never set, and `ParticleEmitter2D` itself cannot ship in a live game yet. Roblox has given no date. So:
+1. Nothing that ships may depend on it. The base texture, flipbook and curves must look finished with the beta off. Grade both ways in Studio (beta on and off); the beta-off capture is what players see.
+2. `scripts/luau_slop_audit.py` flags every use (`beta_only_apis`). A flagged emitter is fine only if its beta-off look passed.
+3. Keep Detail and Warp disabled on emitters that do not use them; disabled emitters stay on Roblox's cheaper legacy render path.
+
+Where it goes once Roblox ships it live (prototype now, switch on then):
+- **Pixel-art card games (ACL):** never on character sprites or pixel effects drawn frame by frame. Warp and erosion smear crisp pixels and binary alpha, which breaks the pixel rules. Use them only on non-pixel layers: arena atmosphere (fog, heat haze, water caustics), summon and portal backdrops, card-rarity auras, lobby fire. Show the result side by side with the pixel version before keeping it.
+- **UI effects:** `ParticleEmitter2D` gives real burst particles on ScreenGui battles and menus (summon pops, level-ups, coin bursts) where we now fake them with flipbook ImageLabels. Same mobile budget as 3D particles.
+- **3D games (voxel, Hunyuan3D models):** smoke with Detail, flames and magic with Warp, dissolves on defeat with Alpha Erosion. Fewer flipbook sheets to generate.
+
 ## Models
 
 For the reference, mesh, labeled UV and texture repair workflow, load `reference-to-roblox-model`. For these two game projects, the project preset's Pinterest requirement applies to every generated visual.

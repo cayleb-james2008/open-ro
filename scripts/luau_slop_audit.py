@@ -75,6 +75,20 @@ WORKAROUND_RE = re.compile(
 LONG_BRACKET_START_RE = re.compile(r"\[(=*)\[")
 ON_SERVER_EVENT_RE = re.compile(r"([A-Za-z_][A-Za-z0-9_.]*(?:\[[\"'][^\"']+[\"']\])?)\s*\.\s*OnServerEvent\s*:\s*Connect\b")
 ON_SERVER_INVOKE_RE = re.compile(r"([A-Za-z_][A-Za-z0-9_.]*(?:\[[\"'][^\"']+[\"']\])?)\s*\.\s*OnServerInvoke\s*=")
+# Roblox Studio-beta APIs (Dec 2026) that do not work in live servers yet:
+# ParticleEmitter2D (UI Particles beta, Nov 19 2026) and the ParticleEmitter
+# Detail / Warp / Alpha Erosion beta (Dec 4 2026). Live players see the plain
+# particle, so the base particle has to look finished without them.
+BETA_PARTICLE_PROPS = (
+    "DetailEnabled|DetailContent|DetailSize|DetailSquash|DetailScrollSpeedX|DetailScrollSpeedY|"
+    "DetailRotation|DetailRotSpeed|WarpEnabled|WarpContent|BaseWarpStrength|DetailWarpStrength|"
+    "WarpSize|WarpSquash|WarpScrollSpeedX|WarpScrollSpeedY|WarpRotation|WarpRotSpeed|AlphaErosion"
+)
+BETA_API_RE = re.compile(
+    r"\bParticleEmitter2D\b"
+    rf"|(?:\.|\[\s*[\"'])(?:{BETA_PARTICLE_PROPS})\b"
+    rf"|\b(?:{BETA_PARTICLE_PROPS})\s*=(?!=)"
+)
 GENERIC_REMOTE_VARS = {
     "remote",
     "event",
@@ -325,6 +339,7 @@ def audit_luau_repo(target: Path, *, max_lines: int = OVERSIZED_FILE_LINES) -> d
     wait_hacks: list[str] = []
     type_bypasses: list[str] = []
     workaround_comments: list[str] = []
+    beta_only_apis: list[str] = []
     entry_scripts_by_name: dict[str, list[str]] = {}
     remote_bindings: dict[str, list[str]] = {}
 
@@ -380,6 +395,12 @@ def audit_luau_repo(target: Path, *, max_lines: int = OVERSIZED_FILE_LINES) -> d
                     workaround_comments.append(f"{rel_posix}:{lineno}")
 
             if has_code:
+                raw = all_lines[lineno - 1]
+                if has_comment and raw.endswith(comment_part):
+                    raw = raw[: len(raw) - len(comment_part)]
+                beta_hit = BETA_API_RE.search(raw)
+                if beta_hit:
+                    beta_only_apis.append(f"{rel_posix}:{lineno} ({beta_hit.group(0).strip(' .[=\'\"')})")
                 if STUDIO_MOCK_RE.search(code_part):
                     studio_mocks.append(f"{rel_posix}:{lineno}")
                 if ANY_CAST_RE.search(code_part):
@@ -452,6 +473,17 @@ def audit_luau_repo(target: Path, *, max_lines: int = OVERSIZED_FILE_LINES) -> d
                 "action": (
                     f"Remove {len(duplicate_handlers)} duplicate entry script(s) or remote handler binding(s) "
                     "to prevent double-firing merges, purchases, or rewards."
+                ),
+            }
+        )
+    if beta_only_apis:
+        recommendations.append(
+            {
+                "layer": "1-codebase",
+                "action": (
+                    f"{len(beta_only_apis)} use(s) of Studio-beta particle APIs (ParticleEmitter2D, Detail/Warp/"
+                    "AlphaErosion) that live servers do not run yet: confirm each base particle looks finished "
+                    "with the beta off, or keep it out of the release."
                 ),
             }
         )
@@ -545,6 +577,7 @@ def audit_luau_repo(target: Path, *, max_lines: int = OVERSIZED_FILE_LINES) -> d
                 "count": len(duplicate_handlers),
                 "samples": duplicate_handlers[:MAX_SAMPLES],
             },
+            "beta_only_apis": {"count": len(beta_only_apis), "samples": beta_only_apis[:MAX_SAMPLES]},
         },
         "static": {
             "detected_checks": detected_checks,
@@ -572,7 +605,8 @@ def format_human(report: dict[str, Any]) -> str:
             f"{cb['studio_mocks']['count']} Studio mocks, "
             f"{cb['wait_hacks']['count']} wait hacks, "
             f"{cb['workaround_comments']['count']} workaround comments, "
-            f"{cb['duplicate_handlers']['count']} duplicate handlers"
+            f"{cb['duplicate_handlers']['count']} duplicate handlers, "
+            f"{cb['beta_only_apis']['count']} beta-only APIs"
         ),
         (
             f"  2. Static        checks={', '.join(st['detected_checks']) or 'none'}, "
@@ -592,6 +626,7 @@ def format_human(report: dict[str, Any]) -> str:
         ("type_bypasses", cb["type_bypasses"]["count"], cb["type_bypasses"]["samples"]),
         ("workaround_comments", cb["workaround_comments"]["count"], cb["workaround_comments"]["samples"]),
         ("duplicate_handlers", cb["duplicate_handlers"]["count"], cb["duplicate_handlers"]["samples"]),
+        ("beta_only_apis", cb["beta_only_apis"]["count"], cb["beta_only_apis"]["samples"]),
     ]
     non_empty = [(name, count, items) for name, count, items in sample_groups if count > 0 and items]
     if non_empty:
