@@ -180,7 +180,16 @@ def main(argv=None) -> int:
         h = max(1, round(w * (hi.z - lo.z) / max(1e-6, hi.x - lo.x)))
         if h > w:
             w, h = max(1, round(128 * (hi.x - lo.x) / (hi.z - lo.z))), 128
+        # measure the shape in the rest pose so a strong idle never counts as a mismatch
+        rigs = [o for o in bpy.data.objects if o.type == "ARMATURE"]
+        was = [r.data.pose_position for r in rigs]
+        for r in rigs:
+            r.data.pose_position = "REST"
+        bpy.context.view_layer.update()
         img = _render_mask(bpy, lo, hi, w, h, out_dir / "check_silhouette.png")
+        for r, pp in zip(rigs, was):
+            r.data.pose_position = pp
+        bpy.context.view_layer.update()
         px = np.array(img.pixels[:]).reshape(img.size[1], img.size[0], 4)[::-1]
         mine = px[..., 3] > 0.5
         ref = bpy.data.images.load(str(Path(a.front).resolve()))

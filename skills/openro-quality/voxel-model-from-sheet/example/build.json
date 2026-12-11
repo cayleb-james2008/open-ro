@@ -1,7 +1,7 @@
 {
  "pass": true,
  "name": "MossScout",
- "out": "build",
+ "out": "/tmp/vox/moss/build",
  "triangles": 176,
  "voxels": 7212,
  "height_studs": 5.0,

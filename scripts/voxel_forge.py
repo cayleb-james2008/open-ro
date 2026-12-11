@@ -20,6 +20,9 @@ Plain Python steps (need Pillow and numpy):
           the way an agent fixes what the hull got wrong
   sheet   turn the renders into the grading images: turntable and idle contact sheets
           (PNG, for agents and for the owner) and GIFs (for the owner only)
+  run     all of it in one go, sheet to grading images: cut, carve, edit (optional),
+          build, check, render, sheet. Same sheet and settings give the same model, and
+          run.json records the settings and the fingerprints that show it
 
 Blender steps (run inside Blender: `blender -b --factory-startup -P scripts/voxel_forge.py
 -- build ...`, or with the `bpy` module from PyPI, or pasted into the Blender MCP's
@@ -349,6 +352,14 @@ def carve(views_dir: Path, height: int, ncolors: int, parts_override: dict | Non
     pix = np.concatenate([fr_rgb[fr_m], sd_rgb[sd_m], bk_rgb[bk_m]])
     pix = pix[:: max(1, len(pix) // 200000)]
     pal = _palette(pix, ncolors)
+    if glow_colors:
+        # keep each glow colour exactly: median cut can fold a small bright lantern into a pale neighbour,
+        # which then neither glows nor matches the drawing
+        for c in glow_colors:
+            g = np.array(_hex(c))
+            if (np.sqrt(((pix.astype(float) - g) ** 2).sum(axis=1)) <= glow_dist).sum() >= 4 and \
+                    np.sqrt(((pal - g) ** 2).sum(axis=1)).min() > 6:
+                pal = np.vstack([pal, g])
     n = len(pal)
     Fi, F = _to_voxels(_nearest(pal, fr_rgb), fr_m, height, n)
     Si, S = _to_voxels(_nearest(pal, sd_rgb), sd_m, height, n)
@@ -840,6 +851,88 @@ def atlas_mesh(model: dict, px: int = 4, ao: bool = True, bevel: float = 0.0, ma
     return verts, polys, uvs, pkeys, np.clip(atlas, 0, 1), px
 
 
+
+def _sha(path: Path) -> str:
+    import hashlib
+
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()[:16]
+
+
+def _blender_cmd(script: Path, blender: str | None) -> list:
+    """How to run a Blender step: the given Blender binary, this Python if it has the bpy module, or
+    `blender` on the PATH."""
+    import importlib.util
+    import shutil
+
+    if blender:
+        return [blender, "-b", "--factory-startup", "-P", str(script), "--"]
+    if importlib.util.find_spec("bpy"):
+        return [sys.executable, str(script), "--"]
+    if shutil.which("blender"):
+        return ["blender", "-b", "--factory-startup", "-P", str(script), "--"]
+    raise SystemExit("run needs Blender: pass --blender /path/to/blender, or run with a Python that has bpy")
+
+
+def cmd_run(a) -> int:
+    """Sheet in, checked model and grading images out, one step after another; stops at the first
+    step that fails and says which."""
+    import subprocess
+    import time
+
+    here = Path(__file__).resolve().parent
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    py = [sys.executable, str(here / "voxel_forge.py")]
+    bl = _blender_cmd(here / "voxel_forge.py", a.blender)
+    blc = _blender_cmd(here / "voxel_check.py", a.blender)
+    views, model, build, renders = out / "views", out / "model.vox.json", out / "build", out / "renders"
+    carve_args = ["--height", str(a.height), "--colors", str(a.colors)]
+    if a.parts:
+        carve_args += ["--parts", a.parts]
+    if a.glow:
+        carve_args += ["--glow", a.glow]
+    steps = [("cut", py + ["cut", a.sheet, "--out", str(views), "--views", a.views, "--side-faces", a.side_faces]),
+             ("carve", py + ["carve", str(views), "--out", str(model)] + carve_args)]
+    if a.edits:
+        steps.append(("edit", py + ["edit", str(model), a.edits]))
+    steps += [("build", bl + ["build", str(model), "--out", str(build), "--name", a.name, "--studs", str(a.studs),
+                              "--texture", a.texture] + (["--flip-forward"] if a.flip_forward else [])),
+              ("check", blc + [str(build / f"{a.name}.fbx"), "--front", str(views / "front.png"),
+                               "--studs", str(a.studs), "--out", str(out / "check.json")]),
+              ("render", bl + ["render", str(build / f"{a.name}.blend"), "--out", str(renders), "--size", str(a.size)]),
+              ("sheet", py + ["sheet", str(renders), "--front", str(views / "front.png")])]
+    log = {"sheet": str(a.sheet), "sheet_sha": _sha(a.sheet), "name": a.name,
+           "settings": {k: getattr(a, k) for k in ("height", "colors", "studs", "views", "side_faces", "texture",
+                                                    "glow", "flip_forward")},
+           "parts": json.loads(Path(a.parts).read_text()) if a.parts else None,
+           "edits": json.loads(Path(a.edits).read_text()) if a.edits else None, "steps": []}
+    t0 = time.time()
+    for name, cmd in steps:
+        t = time.time()
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        log["steps"].append({"step": name, "ok": r.returncode == 0, "seconds": round(time.time() - t, 1)})
+        if r.returncode != 0:
+            log["failed"] = name
+            (out / "run.json").write_text(json.dumps(log, indent=1))
+            sys.stderr.write((r.stdout + r.stderr)[-3000:])
+            print(json.dumps({"pass": False, "failed_step": name, "out": str(out)}))
+            return 1
+    check = json.loads((out / "check.json").read_text())
+    b = json.loads((build / "build.json").read_text())
+    log.update({"seconds": round(time.time() - t0, 1), "pass": bool(check.get("pass")),
+                "problems": check.get("problems", []),
+                "fingerprint": {"model": _sha(model), "texture": _sha(build / f"{a.name}_atlas.png")
+                                if (build / f"{a.name}_atlas.png").exists() else None},
+                "triangles": b.get("triangles"), "bones": b.get("bones"), "objects": b.get("objects"),
+                "silhouette_iou": check.get("measures", {}).get("silhouette_iou"),
+                "parts_found": json.loads(model.read_text())["parts"]})
+    (out / "run.json").write_text(json.dumps(log, indent=1))
+    print(json.dumps({k: log[k] for k in ("pass", "problems", "seconds", "fingerprint", "triangles", "silhouette_iou")}
+                     | {"out": str(out), "grade": [str(renders / f) for f in
+                                                   ("compare_views.png", "turntable_sheet.png", "idle_sheet.png")]}))
+    return 0 if log["pass"] else 2
+
+
 def _bpy_args():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
     return argv
@@ -1030,17 +1123,19 @@ def cmd_build(a) -> int:
     rig.animation_data.action = act
     deg = math.radians
     sway = {
-        "Torso": [((1, 0, 0), deg(2.5), 0.0, False), ((0, 0, 1), deg(2.5), 0.25, False)],
-        "Head": [((0, 0, 1), deg(7.0), 0.1, False), ((1, 0, 0), deg(3.5), 0.5, False)],
-        "LeftArm": [((0, 1, 0), -deg(8.0), 0.0, True), ((1, 0, 0), deg(6.0), 0.3, False)],
-        "RightArm": [((0, 1, 0), deg(8.0), 0.0, True), ((1, 0, 0), -deg(6.0), 0.3, False)],
+        # mostly turns about the vertical axis: a nod lifts a hood or cap's front edge off the collar
+        # and opens a gap, so pitch stays small
+        "Torso": [((1, 0, 0), deg(1.5), 0.0, False), ((0, 0, 1), deg(4.0), 0.25, False)],
+        "Head": [((0, 0, 1), deg(9.0), 0.1, False), ((1, 0, 0), deg(1.5), 0.5, False)],
+        "LeftArm": [((0, 1, 0), -deg(10.0), 0.0, True), ((1, 0, 0), deg(9.0), 0.3, False)],
+        "RightArm": [((0, 1, 0), deg(10.0), 0.0, True), ((1, 0, 0), -deg(9.0), 0.3, False)],
     }
     for i, pname in enumerate(extra):
         if acc_parent.get(pname) in ("LeftArm", "RightArm"):
             continue  # a held staff or sword follows the hand; swinging it on its own looks loose
         sway[pname] = [((1, 0, 0), deg(3.0), 0.15 + 0.1 * i, False), ((0, 1, 0), deg(2.0), 0.4, False)]
     # breathing: the upper body settles down a little and back (down only, so no gap opens at the hips)
-    settle = 0.8 * vs
+    settle = 0.02 * height_m  # about 2 voxels on a 96-voxel model
     step = max(1, a.fps // 10)
     keys = list(range(0, frames, step)) + [frames]
     for pb in rig.pose.bones:
@@ -1106,6 +1201,11 @@ def _render_setup(bpy, res, samples):
     sc.cycles.device = "CPU"
     sc.cycles.samples = samples
     sc.cycles.use_denoising = False
+    try:
+        sc.cycles.use_denoising = True
+        sc.cycles.denoiser = "OPENIMAGEDENOISE"
+    except Exception:
+        sc.cycles.use_denoising = False
     sc.render.resolution_x, sc.render.resolution_y = res
     sc.render.film_transparent = False
     sc.view_settings.view_transform = "Standard"
@@ -1117,6 +1217,7 @@ def _render_setup(bpy, res, samples):
     bg.inputs[1].default_value = 0.9
     sun = bpy.data.objects.new("Sun", bpy.data.lights.new("Sun", "SUN"))
     sun.data.energy = 3.0
+    sun.data.angle = math.radians(25)  # soft shadow edges, closer to Studio's
     sun.rotation_euler = (math.radians(50), math.radians(10), math.radians(-35))
     sc.collection.objects.link(sun)
     return sc
@@ -1131,6 +1232,17 @@ def cmd_render(a) -> int:
     out.mkdir(parents=True, exist_ok=True)
     sc = _render_setup(bpy, (a.size, a.size), a.samples)
     meshes = [o for o in sc.objects if o.type == "MESH"]
+    for o in meshes:  # glow parts render as pure light in their own colour (Studio: Neon)
+        for mat in o.data.materials:
+            nt = mat.node_tree if mat and mat.use_nodes else None
+            bsdf = nt.nodes.get("Principled BSDF") if nt else None
+            if bsdf and bsdf.inputs["Emission Strength"].default_value > 0:
+                tex = next(n for n in nt.nodes if n.type == "TEX_IMAGE")
+                em = nt.nodes.new("ShaderNodeEmission")
+                em.inputs["Strength"].default_value = 1.0
+                nt.links.new(tex.outputs["Color"], em.inputs["Color"])
+                outn = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
+                nt.links.new(em.outputs["Emission"], outn.inputs["Surface"])
     pts = [o.matrix_world @ Vector(c) for o in meshes for c in o.bound_box]
     lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
     hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
@@ -1221,9 +1333,22 @@ def main(argv=None) -> int:
     p.add_argument("blend"); p.add_argument("--out", required=True)
     p.add_argument("--size", type=int, default=360); p.add_argument("--samples", type=int, default=64)
     p.add_argument("--turns", type=int, default=8); p.add_argument("--idle-frames", type=int, default=16)
+    p = sub.add_parser("run", help="sheet -> checked model and grading images, all steps in one go")
+    p.add_argument("sheet"); p.add_argument("--out", required=True); p.add_argument("--name", default="VoxelModel")
+    p.add_argument("--height", type=int, default=96, help="voxels tall: 48 simple, 96 detailed (default)")
+    p.add_argument("--colors", type=int, default=24)
+    p.add_argument("--studs", type=float, default=5.0)
+    p.add_argument("--views", default="front,side,back"); p.add_argument("--side-faces", choices=["left", "right"], default="left")
+    p.add_argument("--parts", help="parts overrides JSON file (only when the auto split is wrong)")
+    p.add_argument("--glow", help="comma-separated hex colours that glow")
+    p.add_argument("--edits", help="edits JSON file (fill, carve, paint), applied after the carve")
+    p.add_argument("--texture", choices=["atlas", "palette"], default="atlas")
+    p.add_argument("--flip-forward", action="store_true")
+    p.add_argument("--size", type=int, default=480, help="render size in pixels")
+    p.add_argument("--blender", help="Blender binary (default: this Python's bpy, else blender on the PATH)")
     a = ap.parse_args(argv)
     return {"cut": cmd_cut, "carve": cmd_carve, "edit": cmd_edit, "sheet": cmd_sheet,
-            "build": cmd_build, "render": cmd_render}[a.cmd](a)
+            "build": cmd_build, "render": cmd_render, "run": cmd_run}[a.cmd](a)
 
 
 if __name__ == "__main__":

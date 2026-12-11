@@ -1,7 +1,7 @@
 {
  "pass": true,
  "name": "EmberWarden",
- "out": "build",
+ "out": "/tmp/w/run5/build",
  "triangles": 804,
  "voxels": 31848,
  "height_studs": 6.0,
@@ -18,7 +18,7 @@
  ],
  "idle_frames": 60,
  "fps": 30,
- "palette": 18,
+ "palette": 19,
  "texture": "atlas",
  "texture_size": [
   1024,

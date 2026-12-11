@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draw an original test reference sheet ("Moss Scout") for the voxel workflow.
+"""Draw original test reference sheets (Moss Scout, Ember Warden, Glowcap) for the voxel workflow.
 
 It stands in for the sheet the owner's image tool makes: front, side and back views
 on one white canvas, soft edges, light shading and noise, and a text label under
@@ -8,6 +8,7 @@ test the pipeline; it is not anyone's IP.
 
   python3 scripts/voxel_testsheet.py out/moss-scout-sheet.png
   python3 scripts/voxel_testsheet.py out/ember-warden-sheet.png --character ember-warden
+  python3 scripts/voxel_testsheet.py out/glowcap-sheet.png --character glowcap
 """
 from __future__ import annotations
 
@@ -174,6 +175,11 @@ def _warden_views():
 
 
 def make_warden_sheet(seed: int = 11) -> Image.Image:
+    return _paint_sheet(_warden_views(), seed)
+
+
+def _paint_sheet(views, seed: int) -> Image.Image:
+    """Paint shaded views (kind, geometry, tones, light) side by side on one white sheet."""
     import numpy as np
 
     rnd = random.Random(seed)
@@ -182,7 +188,7 @@ def make_warden_sheet(seed: int = 11) -> Image.Image:
     W, H = view_w * 3 + u * 12, view_h + u * 12
     S = SS
     canvas = np.full((H * S, W * S, 3), 250.0)
-    for i, (label, shapes) in enumerate(_warden_views()):
+    for i, (label, shapes) in enumerate(views):
         ox = (u * 4 + i * (view_w + u * 2) + view_w // 2) * S
         base = (u * 3 + view_h - u * 2) * S
 
@@ -211,7 +217,7 @@ def make_warden_sheet(seed: int = 11) -> Image.Image:
             canvas[ys, xs] = cols[tone]
     img = Image.fromarray(np.uint8(canvas.clip(0, 255)), "RGB")
     d = ImageDraw.Draw(img)
-    for i, (label, _) in enumerate(_warden_views()):
+    for i, (label, _) in enumerate(views):
         ox = (u * 4 + i * (view_w + u * 2) + view_w // 2) * S
         base = (u * 3 + view_h - u * 2) * S
         d.text((ox - 14 * S, base + u * 3 * S), label, fill=(120, 120, 120), font_size=11 * S)
@@ -221,7 +227,86 @@ def make_warden_sheet(seed: int = 11) -> Image.Image:
     return Image.fromarray(np.uint8(a.clip(0, 255)), "RGB")
 
 
-WARDEN_PARTS = {"head_from": 61, "accessories": [{"name": "Staff", "x": [3, 6], "parent": "RightArm"}]}
+# --------------------------------------------------------------------------- Glowcap Wanderer
+# A third original test character with a different build: a short wanderer under a huge
+# mushroom cap (wider than the shoulders) with glowing spots, a scarf, a satchel on the back
+# and a glowing lantern hanging from the left hand. Arms hang free of the body and nothing
+# needs a parts file, so it tests the route with no hand fixes. Not anyone's IP.
+
+CAP = _tones((74, 52, 140))
+GILL = _tones((176, 150, 196))
+SPOT = ((120, 250, 240),) * 3
+STEM = _tones((236, 222, 196))
+EYE2 = ((34, 28, 44),) * 3
+TUNIC2 = _tones((84, 120, 70))
+SCARF = _tones((222, 120, 48))
+BELT2 = _tones((90, 60, 40))
+IRON = _tones((60, 62, 72))
+FLAME = ((255, 226, 110),) * 3
+BAG = _tones((150, 104, 62))
+
+GLOWCAP_GLOW = ["#78faf0", "#ffe26e"]  # cap spots and lantern: pass to carve --glow
+
+
+def _glowcap_views():
+    def dome(x0, x1, zb, zt, n=24):
+        import math
+        cx, rx, rz = (x0 + x1) / 2, (x1 - x0) / 2, zt - zb
+        return [(cx - rx * math.cos(math.pi * i / n), zb + rz * math.sin(math.pi * i / n)) for i in range(n + 1)]
+
+    def spot(x, z, r=1.7):
+        return ("ellipse", (x - r, z - r, x + r, z + r), SPOT, "l")
+
+    boots = [("poly", [(-7, 0), (-1.5, 0), (-1.5, 5), (-7, 5)], BELT2, "l"),
+             ("poly", [(1.5, 0), (7, 0), (7, 5), (1.5, 5)], BELT2, "l")]
+    legs = [("poly", [(-6.5, 5), (-2, 5), (-2, 13), (-6.5, 13)], IRON, "l"),
+            ("poly", [(2, 5), (6.5, 5), (6.5, 13), (2, 13)], IRON, "l")]
+    body = [("poly", [(-8, 12), (8, 12), (8, 33), (-8, 33)], TUNIC2, "l"),
+            ("poly", [(-8, 18), (8, 18), (8, 20.5), (-8, 20.5)], BELT2, "l")]
+    arms = [("poly", [(-13.5, 18), (-9.5, 18), (-9.5, 32), (-13.5, 32)], TUNIC2, "l"),
+            ("poly", [(9.5, 18), (13.5, 18), (13.5, 32), (9.5, 32)], TUNIC2, "l"),
+            ("poly", [(-13.5, 14), (-9.5, 14), (-9.5, 18), (-13.5, 18)], STEM, "l"),
+            ("poly", [(9.5, 14), (13.5, 14), (13.5, 18), (9.5, 18)], STEM, "l")]
+    lantern = [("poly", [(9.8, 4), (13.2, 4), (13.2, 14), (9.8, 14)], IRON, "l"),
+               ("poly", [(10.4, 6), (12.6, 6), (12.6, 11.5), (10.4, 11.5)], FLAME, "l")]
+    scarf = [("poly", [(-8.6, 29.5), (8.6, 29.5), (8.6, 33.5), (-8.6, 33.5)], SCARF, "l")]
+    face = [("poly", [(-5.5, 32), (5.5, 32), (5.5, 43), (-5.5, 43)], STEM, "l")]
+    cap = [("poly", dome(-15, 15, 43, 62), CAP, "l"),
+           ("poly", [(-14, 41.5), (14, 41.5), (15, 43.5), (-15, 43.5)], GILL, "l")]
+    front = (boots + legs + body + arms + lantern + scarf
+             + [("poly", [(4, 30), (7, 30), (7, 24), (4, 24)], SCARF, "l"),
+                ("poly", [(-6.5, 14), (-2.5, 14), (-2.5, 18), (-6.5, 18)], BAG, "l")]
+             + face + [("poly", [(-3.6, 36), (-1.6, 36), (-1.6, 39), (-3.6, 39)], EYE2, "l"),
+                       ("poly", [(1.6, 36), (3.6, 36), (3.6, 39), (1.6, 39)], EYE2, "l")]
+             + cap + [spot(-8, 50), spot(3, 56, 2.0), spot(9.5, 48), spot(-2.5, 47, 1.4), spot(-10.5, 45.5, 1.2)])
+    mirror_lantern = [("poly", [(-13.2, 4), (-9.8, 4), (-9.8, 14), (-13.2, 14)], IRON, "r"),
+                      ("poly", [(-12.6, 6), (-10.4, 6), (-10.4, 11.5), (-12.6, 11.5)], FLAME, "r")]
+    back = (boots + legs + body + arms + scarf
+            + [("poly", [(-5.5, 20.5), (5.5, 20.5), (5.5, 30), (-5.5, 30)], BAG, "r"),
+               ("poly", [(-5.5, 27), (5.5, 27), (5.5, 28.5), (-5.5, 28.5)], BELT2, "r")]
+            + face + cap + [spot(7, 51), spot(-4, 56, 2.0), spot(-10, 47), spot(2, 46, 1.4)]
+            + mirror_lantern)
+    back = [(k, g, t, "r") for k, g, t, _ in back]
+    side = [("poly", [(-5, 0), (4, 0), (4, 5), (-5, 5)], BELT2, "l"),
+            ("poly", [(-3, 5), (3, 5), (3, 13), (-3, 13)], IRON, "l"),
+            ("poly", [(-5, 12), (5, 12), (5, 33), (-5, 33)], TUNIC2, "l"),
+            ("poly", [(-5.2, 18), (5.2, 18), (5.2, 20.5), (-5.2, 20.5)], BELT2, "l"),
+            ("poly", [(5, 20.5), (8.5, 20.5), (8.5, 30), (5, 30)], BAG, "l"),
+            ("poly", [(-5.6, 29.5), (5.6, 29.5), (5.6, 33.5), (-5.6, 33.5)], SCARF, "l"),
+            ("poly", [(-2, 18), (2, 18), (2, 32), (-2, 32)], TUNIC2, "l"),
+            ("poly", [(-2, 14), (2, 14), (2, 18), (-2, 18)], STEM, "l"),
+            ("poly", [(-1.7, 4), (1.7, 4), (1.7, 14), (-1.7, 14)], IRON, "l"),
+            ("poly", [(-1.1, 6), (1.1, 6), (1.1, 11.5), (-1.1, 11.5)], FLAME, "l"),
+            ("poly", [(-4.5, 32), (4.5, 32), (4.5, 43), (-4.5, 43)], STEM, "l"),
+            ("poly", [(-4.5, 36), (-3, 36), (-3, 39), (-4.5, 39)], EYE2, "l"),
+            ("poly", dome(-14, 14, 43, 62), CAP, "l"),
+            ("poly", [(-13, 41.5), (13, 41.5), (14, 43.5), (-14, 43.5)], GILL, "l"),
+            spot(-7, 51), spot(5, 55, 2.0), spot(9, 47)]
+    return [("FRONT", front), ("SIDE", side), ("BACK", back)]
+
+
+def make_glowcap_sheet(seed: int = 23) -> Image.Image:
+    return _paint_sheet(_glowcap_views(), seed)
 
 
 if __name__ == "__main__":
@@ -229,9 +314,9 @@ if __name__ == "__main__":
 
     ap = argparse.ArgumentParser(description="draw an original test reference sheet")
     ap.add_argument("out", nargs="?", default="moss-scout-sheet.png")
-    ap.add_argument("--character", choices=["moss-scout", "ember-warden"], default="moss-scout")
+    ap.add_argument("--character", choices=["moss-scout", "ember-warden", "glowcap"], default="moss-scout")
     args = ap.parse_args()
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    (make_warden_sheet() if args.character == "ember-warden" else make_sheet()).save(out)
+    {"moss-scout": make_sheet, "ember-warden": make_warden_sheet, "glowcap": make_glowcap_sheet}[args.character]().save(out)
     print(out)

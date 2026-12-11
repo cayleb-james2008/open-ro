@@ -3,12 +3,12 @@
  "problems": [],
  "measures": {
   "triangles": 804,
-  "height_m": 1.6613,
-  "height_studs": 5.93,
+  "height_m": 1.6586,
+  "height_studs": 5.92,
   "size_studs": [
    2.65,
-   1.46,
-   5.93
+   1.52,
+   5.92
   ],
   "lowest_z": -0.0,
   "textures": [
@@ -63,6 +63,6 @@
    "Staff"
   ],
   "loop_pop_m": 0.0,
-  "silhouette_iou": 0.91
+  "silhouette_iou": 0.919
  }
 }

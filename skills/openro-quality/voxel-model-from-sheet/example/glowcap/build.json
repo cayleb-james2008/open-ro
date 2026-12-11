@@ -1,0 +1,31 @@
+{
+ "pass": true,
+ "name": "Glowcap",
+ "out": "/tmp/g/run7/build",
+ "triangles": 1190,
+ "voxels": 69493,
+ "height_studs": 5.0,
+ "height_m": 1.4000000000000001,
+ "bones": [
+  "Root",
+  "Torso",
+  "Head",
+  "LeftArm",
+  "RightArm",
+  "LeftLeg",
+  "RightLeg"
+ ],
+ "idle_frames": 60,
+ "fps": 30,
+ "palette": 21,
+ "texture": "atlas",
+ "texture_size": [
+  1024,
+  512
+ ],
+ "texel_px": 4,
+ "objects": [
+  "Glowcap",
+  "Glowcap_Glow"
+ ]
+}

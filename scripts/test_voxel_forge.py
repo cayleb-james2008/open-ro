@@ -199,3 +199,15 @@ def test_detailed_build_has_a_staff_bone_and_a_glow_mesh(tmp_path):
     rep = json.loads((tmp_path / "check.json").read_text())
     assert rep["pass"], rep["problems"]
     assert "Staff" in rep["measures"]["moving_bones"]
+
+
+def test_glow_colours_stay_exact_in_the_palette(tmp_path):
+    # a small bright lantern used to fold into a paler colour, so it neither glowed nor matched the sheet
+    sheet = tmp_path / "glowcap.png"
+    ts.make_glowcap_sheet().save(sheet)
+    assert vf.main(["cut", str(sheet), "--out", str(tmp_path / "views")]) == 0
+    model = vf.carve(tmp_path / "views", 96, 24, glow_colors=ts.GLOWCAP_GLOW)
+    pal = np.array(model["palette"], dtype=float)
+    for c in ts.GLOWCAP_GLOW:  # its own colour, or one within a hair of it
+        assert np.sqrt(((pal - vf._hex(c)) ** 2).sum(axis=1)).min() <= 6
+    assert model["parts"]["glow_voxels"] > 0

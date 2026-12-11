@@ -1,0 +1,91 @@
+{
+ "sheet": "/tmp/g/sheet.png",
+ "sheet_sha": "66a54f6b1e442b18",
+ "name": "Glowcap",
+ "settings": {
+  "height": 96,
+  "colors": 24,
+  "studs": 5.0,
+  "views": "front,side,back",
+  "side_faces": "left",
+  "texture": "atlas",
+  "glow": "#78faf0,#ffe26e",
+  "flip_forward": false
+ },
+ "parts": null,
+ "edits": null,
+ "steps": [
+  {
+   "step": "cut",
+   "ok": true,
+   "seconds": 1.2
+  },
+  {
+   "step": "carve",
+   "ok": true,
+   "seconds": 1.2
+  },
+  {
+   "step": "build",
+   "ok": true,
+   "seconds": 2.5
+  },
+  {
+   "step": "check",
+   "ok": true,
+   "seconds": 0.8
+  },
+  {
+   "step": "render",
+   "ok": true,
+   "seconds": 153.7
+  },
+  {
+   "step": "sheet",
+   "ok": true,
+   "seconds": 2.2
+  }
+ ],
+ "seconds": 161.7,
+ "pass": true,
+ "problems": [],
+ "fingerprint": {
+  "model": "cba34a075321fa67",
+  "texture": "17adf3b169a13292"
+ },
+ "triangles": 1190,
+ "bones": [
+  "Root",
+  "Torso",
+  "Head",
+  "LeftArm",
+  "RightArm",
+  "LeftLeg",
+  "RightLeg"
+ ],
+ "objects": [
+  "Glowcap",
+  "Glowcap_Glow"
+ ],
+ "silhouette_iou": 0.973,
+ "parts_found": {
+  "hip": 19,
+  "neck": 52,
+  "torso_x": [
+   11,
+   36
+  ],
+  "center_x": 23.5,
+  "arms": true,
+  "legs": true,
+  "accessories": [],
+  "center_y": 22.0,
+  "glow_voxels": 3727,
+  "size": [
+   47,
+   44,
+   96
+  ],
+  "voxels_count": 69493
+ }
+}
