@@ -16,5 +16,6 @@ Cayleb's rulings on the art, one file each. Every agent doing art for an Open-Ro
 | [ART-010](ART-010-locked-camera.md) | Convert locks the camera: each pose keeps the start key's body size (within 1.1x) and planted feet stay within 2 px |
 - ART-011: Omni prompt rules (own-move effects on attack/skill/ultimate, wide padded framing, hit recoil-only) and the pass rule (start match + clearly same character + nothing cut off; size/foot drift reported, Cayleb's eye final).
 - ART-012: padded framing (`prep --roomy`: key small and low on a larger canvas), `edgeTouch` flag with rerun-only-those, parallel Flow generations, one seed per move unless framing/prompt rules break, timeouts everywhere.
+- ART-013: Ingredients route — start and end poses as padded ingredients, prompt from first pose to second, wide locked shot; Finger Bearer attack test first, roster switch after Cayleb's look.
 
 Format: id, the decision as the title, date, who accepted it, why, what it rules out, and where it is enforced.
