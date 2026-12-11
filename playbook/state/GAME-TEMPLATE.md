@@ -1,6 +1,8 @@
 # <game name>
 - Page / link:
 - Genre and pacing targets:
+- Core player (rule of one): reference game, player type, why they play it, our one core mechanic, the one emotion that brings them back:
+- Who actually joins ("people also joined" + chat answers, date) vs. who we designed for:
 - Art workflow that works (references, anchors, tools):
 - Discord:
   - Server: <name> (guild id)

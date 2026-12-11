@@ -1,7 +1,7 @@
 # Weekly update and live ops
 Skills: `launch-loop`, `monetization-and-pages`, `game-feel-juice`.
 Release and announcement authority: `../rules/standing-rules.md` and the selected game preset.
-1. Pick the update from the funnel numbers and player feedback, not from a feature wish list. Size it to add about an hour of endgame.
+1. Pick the update from the funnel numbers and player feedback, not from a feature wish list. Run each idea past the core player in `state/<game>.md` (see `07-launch-loop.md`): feedback from players outside that type is how games bloat, so it waits unless it also serves the core player. Size it to add about an hour of endgame.
 2. Build, pass `03-qa-and-playtest`, and prepare the release. Publish only under the authority for the selected game.
 3. Prepare the announcement with `06-discord`; ask before posting. Record what actually shipped or was posted and the observed numbers a day later in `state/<game>.md`.
 4. Same cadence every week. Cadence and community are the moat, not the first draft.

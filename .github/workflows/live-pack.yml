@@ -20,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: live-pack-check
+  group: live-pack-${{ github.head_ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
