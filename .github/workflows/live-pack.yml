@@ -30,6 +30,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Install Python libraries the art tests import
+        run: python3 -m pip install --user --break-system-packages numpy pillow scipy
       - name: Validate playbook pack integrity
         run: python3 scripts/validate_pack.py
       - name: Anime art forge contract tests
