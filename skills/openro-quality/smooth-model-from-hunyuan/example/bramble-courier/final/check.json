@@ -1,0 +1,20 @@
+{
+ "pass": true,
+ "problems": [],
+ "measures": {
+  "triangles": 7460,
+  "height_studs": 4.92,
+  "lowest_z": -0.0012,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "parts": 8,
+  "uv_range": [
+   0.0045,
+   0.9955
+  ],
+  "texture_px": 1024,
+  "iou_front": 0.955,
+  "iou_side": 0.904
+ },
+ "model": "BrambleCourier.fbx"
+}

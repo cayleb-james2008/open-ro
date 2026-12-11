@@ -1,0 +1,148 @@
+{
+ "raw": {
+  "triangles": 214844,
+  "boundary_edges": 429688,
+  "nonmanifold_edges": 0
+ },
+ "timing": {
+  "weld": 1.1,
+  "turn": 0.0,
+  "floaters": 0.2,
+  "holes": 0.3,
+  "rebuild": 9.6,
+  "decimate": 0.7,
+  "parts": 0.0,
+  "uv": 1.0
+ },
+ "welded": {
+  "triangles": 214844,
+  "boundary_edges": 0,
+  "nonmanifold_edges": 10
+ },
+ "yaw": 0,
+ "yaw_scores": {
+  "0": 1.886,
+  "90": 1.256,
+  "180": 1.805,
+  "270": 1.258
+ },
+ "pieces": 1,
+ "floaters_removed": [],
+ "holes_filled": 0,
+ "open_edges_before": 0,
+ "rebuilt_tris": 92076,
+ "crumbs_removed": 0,
+ "raw_to_final": [
+  [
+   0.7100992798805237,
+   0.0,
+   0.0,
+   -0.000985500286333263
+  ],
+  [
+   0.0,
+   0.7100992798805237,
+   0.0,
+   -0.006939155515283346
+  ],
+  [
+   0.0,
+   0.0,
+   0.7100992798805237,
+   0.701309323310852
+  ],
+  [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ ],
+ "parts": {
+  "made": [
+   {
+    "name": "LensR",
+    "shape": "disc",
+    "triangles": 124,
+    "centre_studs": [
+     -0.323,
+     -0.842,
+     4.282
+    ]
+   },
+   {
+    "name": "LensL",
+    "shape": "disc",
+    "triangles": 124,
+    "centre_studs": [
+     0.333,
+     -0.84,
+     4.285
+    ]
+   },
+   {
+    "name": "RimR",
+    "shape": "ring",
+    "triangles": 384,
+    "centre_studs": [
+     -0.323,
+     -0.842,
+     4.282
+    ]
+   },
+   {
+    "name": "RimL",
+    "shape": "ring",
+    "triangles": 384,
+    "centre_studs": [
+     0.333,
+     -0.84,
+     4.285
+    ]
+   },
+   {
+    "name": "Pouch",
+    "shape": "box",
+    "triangles": 188,
+    "centre_studs": [
+     0.98,
+     0.3,
+     1.7
+    ]
+   },
+   {
+    "name": "BootR",
+    "shape": "box",
+    "triangles": 188,
+    "centre_studs": [
+     -0.425,
+     -0.165,
+     0.235
+    ]
+   },
+   {
+    "name": "BootL",
+    "shape": "box",
+    "triangles": 188,
+    "centre_studs": [
+     0.425,
+     -0.165,
+     0.235
+    ]
+   }
+  ],
+  "colors": [
+   "#fabe30",
+   "#615961",
+   "#966131",
+   "#6b4021"
+  ]
+ },
+ "final": {
+  "triangles": 7460,
+  "boundary_edges": 0,
+  "nonmanifold_edges": 0
+ },
+ "height_m": 1.4,
+ "seconds": 13.2
+}

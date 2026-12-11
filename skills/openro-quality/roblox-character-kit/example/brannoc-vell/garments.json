@@ -1,0 +1,10 @@
+{
+ "tolerance": 0.14,
+ "garments": {
+  "Jacket": {"type": "Jacket", "attach": "BodyFront", "thickness": 0.06,
+          "colors": ["#c4622d", "#1f4e5a", "#3b2416"]},
+  "Pants": {"type": "Pants", "attach": "WaistCenter", "thickness": 0.06,
+             "colors": ["#d8c39a"]}
+ },
+ "not_garment": ["#a8724f", "#b5521f", "#4a2e1c", "#2b2b30"]
+}
