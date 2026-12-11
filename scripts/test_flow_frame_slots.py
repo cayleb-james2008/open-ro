@@ -148,3 +148,8 @@ def test_slot_that_never_appears_stops_without_clicking(monkeypatch, key):
     with pytest.raises(flow.SlotNotFilled):
         flow._attach_frame_slot(page, "Start", key)
     assert page.clicks.count("slot") == 0
+
+
+def test_poll_expired_uses_wall_clock():
+    assert not flow._poll_expired(100.0, 600, now=699.0)
+    assert flow._poll_expired(100.0, 600, now=700.0)
