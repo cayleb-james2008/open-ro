@@ -25,6 +25,7 @@ For Untitled Anime Card Game or Anime Card Legends, read its matching file in `p
 | Scout, measure, kill or grow | `workflows/07-launch-loop.md` |
 | Gameplay video for Home and the game page | `workflows/09-gameplay-video.md` |
 | Release packaging and asset parity | `workflows/11-release-packaging.md` |
+| UI taste, layout presets, readability floors | `workflows/13-ui-taste-and-presets.md` |
 | Ask the game a question, run one test | `workflows/08-ask-your-game.md` |
 
 ## Notes
