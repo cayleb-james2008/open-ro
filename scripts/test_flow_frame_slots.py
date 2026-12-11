@@ -1,0 +1,124 @@
+"""Flow frame slots: a key image must land in the Start/End slot itself, or nothing is generated."""
+from contextlib import contextmanager
+from pathlib import Path
+import importlib.util
+import sys
+
+import pytest
+
+HERE = Path(__file__).resolve().parent
+spec = importlib.util.spec_from_file_location("flow_omni_video", HERE / "flow_omni_video.py")
+flow = importlib.util.module_from_spec(spec)
+sys.modules["flow_omni_video"] = flow
+spec.loader.exec_module(flow)
+
+
+class _Loc:
+    def __init__(self, page, text):
+        self.page, self.text = page, text
+
+    def count(self):
+        return self.page.counts.get(self.text, 0)
+
+    @property
+    def first(self):
+        return self
+
+    @property
+    def last(self):
+        return self
+
+    def click(self):
+        self.page.clicks.append(self.text)
+
+    def or_(self, other):
+        return self
+
+    def locator(self, sel, **kw):
+        return _Loc(self.page, "card" if "asset-item" in sel else sel)
+
+    def is_visible(self):
+        return True
+
+    def is_enabled(self):
+        return True
+
+
+class _Chooser:
+    def __init__(self, page):
+        self.page = page
+
+    def set_files(self, path):
+        self.page.uploads.append(path)
+
+
+class _Page:
+    def __init__(self, fills_slot: bool, card_exists: bool = False):
+        self.fills_slot, self.clicks, self.uploads = fills_slot, [], []
+        self.counts = {"card": 1 if card_exists else 0}
+        self.keyboard = self
+        self.screens = []
+
+    def press(self, key):
+        pass
+
+    def wait_for_timeout(self, ms):
+        pass
+
+    def evaluate(self, js, arg=None):
+        if js == flow._SLOT_RECT_JS:
+            return {"x": 10, "y": 10, "w": 80, "h": 45}
+        if js == flow._IMG_IN_RECT_JS:
+            return self.fills_slot
+        return ""
+
+    def locator(self, sel, has_text=None, **kw):
+        if has_text is not None:
+            return _Loc(self, has_text if isinstance(has_text, str) else "slot")
+        return _Loc(self, "card" if "asset-item" in sel else sel)
+
+    @contextmanager
+    def expect_file_chooser(self, timeout=0):
+        class V:
+            pass
+        v = V()
+        v.value = _Chooser(self)
+        yield v
+
+    def screenshot(self, path, clip):
+        self.screens.append(path)
+
+
+@pytest.fixture
+def key(tmp_path):
+    p = tmp_path / "rest.png"
+    p.write_bytes(b"png")
+    return p
+
+
+def test_slot_that_never_fills_stops_after_two_tries(monkeypatch, key):
+    monkeypatch.setattr(flow, "_wait_upload_idle", lambda page, timeout_s=60: None)
+    monkeypatch.setattr(flow, "_dismiss_overlays", lambda page: None)
+    page = _Page(fills_slot=False)
+    with pytest.raises(flow.SlotNotFilled):
+        flow._attach_frame_slot(page, "Start", key)
+    assert page.clicks.count("slot") == 2  # two tries, then stop
+    assert "Add to prompt" not in page.clicks  # that path adds an ingredient, not the frame
+
+
+def test_filled_slot_passes_and_reuses_an_uploaded_card(monkeypatch, key, tmp_path):
+    monkeypatch.setattr(flow, "_wait_upload_idle", lambda page, timeout_s=60: None)
+    monkeypatch.setattr(flow, "_dismiss_overlays", lambda page: None)
+    page = _Page(fills_slot=True, card_exists=True)
+    flow._attach_frame_slot(page, "Start", key, evidence=tmp_path / "clip_start_slot.png")
+    assert page.uploads == []  # already in the library: picked, not uploaded again
+    assert page.screens == [str(tmp_path / "clip_start_slot.png")]
+
+
+def test_cli_reports_unfilled_slot_with_exit_4(monkeypatch, key, tmp_path, capsys):
+    def boom(**kw):
+        raise flow.SlotNotFilled("did not land")
+    monkeypatch.setattr(flow, "generate_flow_clip", boom)
+    rc = flow.main(["walk", "-o", str(tmp_path / "c.mp4"), "--start-image", str(key)])
+    assert rc == 4
+    assert '"generated": false' in capsys.readouterr().out

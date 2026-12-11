@@ -137,17 +137,82 @@ def _attach_ingredient(page: Any, file_path: Path) -> None:
     _click_uploaded_asset(page, file_path)
 
 
-def _attach_frame_slot(page: Any, slot_label: str, image_path: Path) -> None:
+class SlotNotFilled(RuntimeError):
+    """The key image did not land in Flow's Start or End frame slot. Nothing was generated."""
+
+
+_SLOT_RECT_JS = """(label) => {
+    const re = new RegExp('^\\s*' + label + '\\s*$');
+    const btns = Array.from(document.querySelectorAll('button')).filter(b => re.test(b.innerText || ''));
+    const b = btns[btns.length - 1];
+    if (!b) return null;
+    const r = b.getBoundingClientRect();
+    return {x: r.x, y: r.y, w: r.width, h: r.height};
+}"""
+
+_IMG_IN_RECT_JS = """(r) => {
+    const pad = 12;
+    return Array.from(document.querySelectorAll('img')).some(img => {
+        const q = img.getBoundingClientRect();
+        if (q.width < 8 || q.height < 8) return false;
+        const cx = q.x + q.width / 2, cy = q.y + q.height / 2;
+        return cx >= r.x - pad && cx <= r.x + r.w + pad && cy >= r.y - pad && cy <= r.y + r.h + pad;
+    });
+}"""
+
+
+def _pick_card_by_name(page: Any, file_path: Path) -> bool:
+    """Click the library card for exactly this file. Never falls back to another image: picking
+    'the first thumbnail' is how an unrelated old asset ended up in the slot."""
+    _dismiss_overlays(page)
+    pane = page.locator(".cdk-overlay-pane, div[role='dialog'], mat-dialog-container").first
+    card = pane.locator(f"flow-add-menu-asset-item:not(:has(mat-spinner)):has-text('{file_path.name}')").or_(
+        pane.locator(f"flow-add-menu-asset-item:not(:has(mat-spinner)):has-text('{file_path.stem}')"))
+    if card.count() == 0:
+        return False
+    card.first.click()
+    page.wait_for_timeout(800)
+    return True
+
+
+def _attach_frame_slot(page: Any, slot_label: str, image_path: Path, attempts: int = 2,
+                       evidence: Path | None = None) -> None:
+    """Put one key image into Flow's Frames-mode Start or End slot and prove it is there.
+
+    The slot is filled only from the picker that the slot itself opens, with the card named
+    after this file (reused if it was uploaded before, uploaded once if not). 'Add to prompt'
+    is never pressed here: that adds the image as an ingredient, not as the frame, and Flow
+    then generates with no start frame. After each try the slot must show a thumbnail; after
+    `attempts` failed tries this raises SlotNotFilled and nothing is generated or retried."""
     if not image_path.exists():
         raise FileNotFoundError(f"Frame image not found: {image_path}")
-    page.locator("button", has_text=re.compile(rf"^\s*{re.escape(slot_label)}\s*$")).last.click()
-    page.wait_for_timeout(600)
-    with page.expect_file_chooser(timeout=15000) as fc_info:
-        page.locator("button", has_text="Upload media").first.click()
-    fc_info.value.set_files(str(image_path))
-    _wait_upload_idle(page, timeout_s=60)
-    page.wait_for_timeout(900)
-    _click_uploaded_asset(page, image_path)
+    for attempt in range(1, attempts + 1):
+        rect = page.evaluate(_SLOT_RECT_JS, slot_label)
+        if rect is None:
+            raise SlotNotFilled(f"no '{slot_label}' frame slot on the page: is the composer in Frames mode?")
+        page.locator("button", has_text=re.compile(rf"^\s*{re.escape(slot_label)}\s*$")).last.click()
+        page.wait_for_timeout(700)
+        if not _pick_card_by_name(page, image_path):
+            with page.expect_file_chooser(timeout=15000) as fc_info:
+                page.locator("button", has_text="Upload media").first.click()
+            fc_info.value.set_files(str(image_path))
+            _wait_upload_idle(page, timeout_s=60)
+            page.wait_for_timeout(900)
+            _pick_card_by_name(page, image_path)
+        page.wait_for_timeout(800)
+        if page.locator("button", has_text="Upload media").count() > 0:
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(400)
+        if page.evaluate(_IMG_IN_RECT_JS, rect):
+            if evidence is not None:
+                evidence.parent.mkdir(parents=True, exist_ok=True)
+                page.screenshot(path=str(evidence), clip={"x": max(0, rect["x"] - 12), "y": max(0, rect["y"] - 12),
+                                                          "width": rect["w"] + 24, "height": rect["h"] + 24})
+            return
+    raise SlotNotFilled(
+        f"{image_path.name} did not land in the {slot_label} frame slot after {attempts} tries; stopped before "
+        "generating so no credits went on a clip without its key. Put it in the slot by hand (click the "
+        f"{slot_label} box itself, pick the file there) or report it.")
 
 
 def configure_composer(page: Any, *, mode: str, model: str, aspect: str, resolution: str) -> str:
@@ -334,10 +399,15 @@ def generate_flow_clip(
                     for ing in ing_list:
                         _attach_ingredient(page, ing)
                 else:
+                    if mode == "frames" and not start_image:
+                        raise SlotNotFilled("frames mode needs --start-image: a clip with no start frame draws "
+                                            "a character of its own")
                     if start_image:
-                        _attach_frame_slot(page, "Start", start_image)
+                        _attach_frame_slot(page, "Start", start_image,
+                                           evidence=out_path.with_name(out_path.stem + "_start_slot.png"))
                     if end_image:
-                        _attach_frame_slot(page, "End", end_image)
+                        _attach_frame_slot(page, "End", end_image,
+                                           evidence=out_path.with_name(out_path.stem + "_end_slot.png"))
 
                 baseline_cards = list(
                     page.evaluate(
@@ -466,22 +536,26 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--dry-run", action="store_true", help="Preflight composer and credit cost without clicking Generate")
     args = ap.parse_args(argv)
 
-    res = generate_flow_clip(
-        prompt=args.prompt,
-        out_path=args.out,
-        cdp_url=args.cdp_url,
-        project_url=args.project_url,
-        mode=args.mode,
-        ingredients=args.ingredient,
-        start_image=args.start_image,
-        end_image=args.end_image,
-        model=args.model,
-        aspect=args.aspect,
-        resolution=args.resolution,
-        max_clip_credits=args.max_clip_credits,
-        dry_run=args.dry_run,
-        timeout_s=args.timeout,
-    )
+    try:
+        res = generate_flow_clip(
+            prompt=args.prompt,
+            out_path=args.out,
+            cdp_url=args.cdp_url,
+            project_url=args.project_url,
+            mode=args.mode,
+            ingredients=args.ingredient,
+            start_image=args.start_image,
+            end_image=args.end_image,
+            model=args.model,
+            aspect=args.aspect,
+            resolution=args.resolution,
+            max_clip_credits=args.max_clip_credits,
+            dry_run=args.dry_run,
+            timeout_s=args.timeout,
+        )
+    except SlotNotFilled as exc:
+        print(json.dumps({"ok": False, "generated": False, "problem": str(exc)}, indent=2))
+        return 4  # callers stop here: no retry loop, no credits spent on an unreferenced clip
     print(json.dumps(res, indent=2))
     return 0
 

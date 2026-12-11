@@ -250,6 +250,44 @@ def convert(clip: list[np.ndarray], master: np.ndarray, meta: dict, palette: np.
     return [pf.register_feet(f, gy) for f in frames]
 
 
+# ---------------------------------------------------------------- clip vs its keys
+def key_match(frame: np.ndarray, key: np.ndarray, meta: dict, palette: np.ndarray, key_tol: int = 70) -> dict:
+    """How closely one raw video frame matches a key pose: shape overlap (opaque cells both have,
+    over cells either has) and the share of shared cells whose colour is clearly different.
+    A clip that Flow made without the key in its frame slot draws some other character or pose,
+    which shows here even after the frames are snapped to the palette."""
+    g = frame_to_grid(frame, meta, palette, key_tol)
+    if g.shape[:2] != key.shape[:2]:
+        raise ValueError(f"key is {key.shape[1]}x{key.shape[0]} but the prep is for {g.shape[1]}x{g.shape[0]}")
+    b = key[..., 3] > 127
+    best = None
+    for dy in range(-3, 4):  # the model may sit the figure a pixel or two off; a different drawing stays off
+        for dx in range(-3, 4):
+            s_ = np.roll(g, (dy, dx), axis=(0, 1))
+            a = s_[..., 3] > 127
+            union = int((a | b).sum())
+            both = a & b
+            overlap = float(both.sum() / union) if union else 0.0
+            diff = np.abs(s_[..., :3].astype(int) - key[..., :3].astype(int)).sum(-1) > 90
+            off = float((diff & both).sum() / both.sum()) if both.any() else 1.0
+            if best is None or (off - overlap) < (best[1] - best[0]):
+                best = (overlap, off, dx, dy)
+    return {"overlap": round(best[0], 3), "colourOff": round(best[1], 3), "shift": [best[2], best[3]]}
+
+
+KEY_LIMITS = {"start": (0.85, 0.20), "end": (0.70, 0.30)}  # (least shape overlap, most colour-off share)
+
+
+def key_problems(which: str, m: dict) -> list[str]:
+    least, most = KEY_LIMITS[which]
+    if m["overlap"] >= least and m["colourOff"] <= most:
+        return []
+    return [f"{which} key: the clip's {'first' if which == 'start' else 'last'} frame does not match the {which} key "
+            f"(shape overlap {m['overlap']:.0%}, needs {least:.0%}; colours off on {m['colourOff']:.0%}, at most "
+            f"{most:.0%}). Flow most likely ran without the key in its {which.capitalize()} frame slot, so it drew "
+            "a character of its own. Don't keep this clip."]
+
+
 # ---------------------------------------------------------------- compare
 def route_stats(frames: list[np.ndarray], master: np.ndarray, palette: np.ndarray, min_height: int | None) -> dict:
     gy = pf.foot_line(master)
@@ -333,6 +371,9 @@ def main(argv=None) -> int:
     p.add_argument("--min-height", type=int); p.add_argument("--key-tol", type=int, default=70)
     p.add_argument("--airborne", default="", help="pose numbers allowed off the ground, e.g. 7,8")
     p.add_argument("--planted", action="store_true", help="feet must not slide sideways (idles, attacks without a step)")
+    p.add_argument("--start-key", help="key pose PNG the clip had to start from (Flow Frames Start slot); "
+                   "the clip fails if its first frame doesn't match, and pose 1 is this key instead of the master")
+    p.add_argument("--end-key", help="key pose PNG the clip had to end on (End slot); the clip fails if its last frame doesn't match")
     p = sub.add_parser("compare")
     p.add_argument("--master", required=True); p.add_argument("-o", "--out", required=True)
     p.add_argument("--route", action="append", required=True, help="name=folder of frames")
@@ -386,7 +427,10 @@ def main(argv=None) -> int:
             clip = load_clip(Path(a.clip))
         if not clip:
             raise SystemExit("no frames in the clip")
-        frames = convert(clip, master, meta, palette, a.poses, a.loop, key_tol=a.key_tol, every_frame=is_sheet,
+        start_key = pf.load_rgba(a.start_key) if a.start_key else None
+        end_key = pf.load_rgba(a.end_key) if a.end_key else None
+        frames = convert(clip, start_key if start_key is not None else master, meta, palette, a.poses, a.loop,
+                         key_tol=a.key_tol, every_frame=is_sheet,
                          keep_master_first=not is_sheet)  # a sheet's cell 1 is the template's pose, not the master
         out = Path(a.out); (out / "frames").mkdir(parents=True, exist_ok=True)
         for i, f in enumerate(frames):
@@ -402,6 +446,16 @@ def main(argv=None) -> int:
                 if n > 4:  # the video's own 2 px border is already skipped; more than a few art px is a cut-off limb, weapon or effect
                     rep["problems"].append(f"frame {i + 1}: {n} px drawn outside the canvas (cut off in game)")
             rep["pass"] = not rep["problems"]
+        keys = {}
+        if start_key is not None:
+            keys["start"] = key_match(clip[0], start_key, meta, palette, a.key_tol)
+        if end_key is not None:
+            keys["end"] = key_match(clip[-1], end_key, meta, palette, a.key_tol)
+        if keys:
+            rep["keyMatch"] = keys
+            bad_keys = [p for w, m in keys.items() for p in key_problems(w, m)]
+            rep["problems"] = bad_keys + rep["problems"]
+            rep["pass"] = not rep["problems"]
         holds = [int(a.holds)] * len(frames) if a.holds.strip().isdigit() else pf.parse_timing(a.holds, len(frames))
         flags = {int(s.split(":")[0].split()[1]) for s in rep["problems"] if s.startswith("frame ")}
         top = pf.bbox(master)[1]
@@ -409,8 +463,9 @@ def main(argv=None) -> int:
         play = pf.write_play(frames, holds, out, a.name, 3)
         rep.update({"sourceFrames": len(clip), "picked": list(range(len(clip))) if is_sheet else pick_poses(len(clip), a.poses, a.loop), "play": play["gradingGif"]})
         (out / f"{a.name}_check.json").write_text(json.dumps(rep, indent=1))
-        print(json.dumps({"pass": rep["pass"], "problems": rep["problems"][:8], "sheet": f"{a.name}_sheet.png"}))
-        return 0
+        print(json.dumps({"pass": rep["pass"], "keyMatch": rep.get("keyMatch"), "problems": rep["problems"][:8],
+                          "sheet": f"{a.name}_sheet.png"}))
+        return 3 if any(p.endswith("Don't keep this clip.") for p in rep["problems"]) else 0
 
     master = pf.load_rgba(a.master)
     palette = pf.extract_palette(master)

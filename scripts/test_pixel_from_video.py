@@ -196,3 +196,31 @@ def test_sheet_convert_lands_every_cell_on_the_master_grid(tmp_path):
         want = _master(a)
         wrong = ((f[..., 3] > 127) != (want[..., 3] > 127)).sum()
         assert wrong < 0.02 * (want[..., 3] > 127).sum(), (a, wrong)
+
+
+def test_clip_that_ignored_its_start_key_fails():
+    """An unreferenced clip (Flow drew its own character) must not pass: its first frame is
+    checked against the start key the slot should have held."""
+    import pixel_from_video as pv
+    import pixel_frames as pf
+    rng = np.random.default_rng(0)
+    key = np.zeros((32, 32, 4), np.uint8)
+    key[8:28, 10:18] = (90, 140, 60, 255)
+    key[8:12, 10:18] = (20, 20, 30, 255)
+    other = np.zeros_like(key)
+    other[14:28, 4:26] = (60, 80, 140, 255)  # some other figure
+    pal = pf.extract_palette(np.concatenate([key, other], 1))
+    meta = {"scale": 2, "offset": [0, 0], "masterSize": [32, 32], "videoSize": [64, 64], "key": "magenta"}
+
+    def video(sprite):
+        big = np.array(Image.fromarray(sprite, "RGBA").resize((64, 64), Image.NEAREST))
+        out = np.zeros_like(big)
+        out[...] = (255, 0, 255, 255)
+        m = big[..., 3] > 0
+        out[m] = big[m]
+        return out
+
+    good = pv.key_match(video(np.roll(key, 1, axis=1)), key, meta, pal)
+    bad = pv.key_match(video(other), key, meta, pal)
+    assert not pv.key_problems("start", good)
+    assert pv.key_problems("start", bad)
