@@ -32,7 +32,7 @@ Standard practice in shipped pixel-art games (Slynyrd's melee guide, community s
 - Hold the anticipation and the impact longest; 2 to 4 ticks of hit-stop on the impact; smear 1 tick; quick recovery; vary the holds, because even timing looks robotic.
 - A smear frame on every fast swing (one stretched streak of the weapon and arm in the character's palette); squash on landings and hits, stretch on lunges; overshoot a pixel or two and settle.
 - One canvas per size class, pivot at the feet, feet on one ground row in every grounded frame (jumps and knock-ups are marked `--airborne`), one pixel density for the whole game.
-- 16 to 32 colours per character with shared ramps, locked from the master; every frame snapped to them; binary alpha; one outline style.
+- One locked palette per character, taken from the approved master and fitted so the master looks the same after snapping (up to 48 colours; `palette` warns when snapping would change the look); every frame snapped to it; binary alpha; one outline style. Cleanup must never make the art look worse than the master: compare the master before and after `clean` at the same zoom.
 - Effects on their own layer, drawn over the body frame they belong to, in the same pixel density, from an effects palette. Spawn on anticipation or impact, peak on impact, fade over recovery. The game pairs each hit with a white flash on the target and a small screen shake.
 - In Roblox: integer scaling and `ResampleMode = Enum.ResamplerMode.Pixelated` on every sprite and backdrop image.
 
@@ -57,7 +57,7 @@ Pass each with its own `--ref-image`. Image order matters: the canvas or pose im
 
 1. **Master.** ChatGPT edit with R1 and R2: the character in its rest pose, side view facing the way it fights, covered outfit it wears in the show, as pixel art on a chunky even grid at the rules' sprite height, 1 px outline, flat cel shading, plain magenta background (cyan if the character wears magenta), no effects, no ground shadow. A ChatGPT 4x3 or 4x4 kit sheet is also fine here; its best rest cell becomes the master. Then:
    `$PF native out.png -o master_px.png` (finds the big-pixel grid, one sample per big pixel; never a smooth resize)
-   `$PF palette master_px.png -o palette.json` (locks up to 32 colours, picks the key colour farthest from them)
+   `$PF palette master_px.png -o palette.json` (locks up to 48 colours fitted to the master, picks the key colour farthest from them; raise `--max-colours` if it warns)
    `$PF clean master_px.png --palette palette.json -o m/`, then place it on the canvas with feet on the ground row. Approve it at full size beside R1. Fix near-misses with another edit.
 2. **Plan.** Poses and holds per action from the table above, written to `plan.json` (action, pose names, holds, airborne poses).
 3. **Keys.** One edit per key. Image 1: the nearest approved pose (or the sheet cell that shows the pose); Image 2: R3; Image 3: R1. Prompt: "Redraw the character from Image 2 in the pose of Image 1, WITHOUT MIRRORING: <pose in plain words>. Same character, same outfit, same size, same pixel grid and palette, feet on the same floor line, magenta background, no effects." Then `native`, `clean --palette`, `register`, `check`. Design drift (new outfit, other hand, wrong face) is redrawn, not repaired; allow 2 to 3 tries.

@@ -6,7 +6,7 @@ draws, blends, moves or composites body parts. It only:
 
   native    find the image model's big-pixel grid and take one sample per big pixel
             (never a smooth resize: that is what made soft, many-colour "pixel art")
-  palette   pull the locked palette (32 colours by default) from the master sprite
+  palette   pull the locked palette (up to 48 colours, fitted so the master looks unchanged) from the master sprite
   template  make the canvas a ChatGPT edit call fills: [previous | blank ... | next]
             on a key colour far from the character's palette, with the ground line
             and height guide drawn faintly, at a chunky block size
@@ -83,9 +83,10 @@ def keyish(rgb: np.ndarray, key) -> np.ndarray:
 
 
 # ---------------------------------------------------------------- palette
-def extract_palette(arr: np.ndarray, key=None, min_count: int = 3, max_colours: int = 32) -> np.ndarray:
-    """Locked palette: the master's own colours, reduced to max_colours (max-coverage quantize keeps small hues)
-    when the master is a soft image with thousands of colours."""
+def extract_palette(arr: np.ndarray, key=None, min_count: int = 3, max_colours: int = 48) -> np.ndarray:
+    """Locked palette from the master's own colours. A master with more colours than
+    max_colours is fitted (max-coverage start, then k-means on its real colours), so
+    snapping to it leaves the master looking the same instead of posterised."""
     m = arr[..., 3] > 127
     cols = arr[m][:, :3]
     if key is not None and len(cols):
@@ -97,9 +98,25 @@ def extract_palette(arr: np.ndarray, key=None, min_count: int = 3, max_colours: 
         return u[np.argsort(-c)].astype(np.uint8)
     strip = Image.fromarray(cols.reshape(1, -1, 3).astype(np.uint8), "RGB")
     q = strip.quantize(colors=max_colours, method=Image.Quantize.MAXCOVERAGE)  # keeps small hues (eyes, cloth)
-    pal = np.array(q.getpalette()[: max_colours * 3], np.uint8).reshape(-1, 3)
-    used = np.unique(np.array(q).ravel())
-    return pal[used]
+    pal = np.array(q.getpalette()[: max_colours * 3], float).reshape(-1, 3)
+    pal = pal[np.unique(np.array(q).ravel())]
+    uf, w = u.astype(float), c.astype(float)
+    for _ in range(15):
+        assign = ((uf[:, None, :] - pal[None]) ** 2).sum(-1).argmin(1)
+        for k in range(len(pal)):
+            sel = assign == k
+            if sel.any():
+                pal[k] = (uf[sel] * w[sel, None]).sum(0) / w[sel].sum()
+    return np.unique(np.round(pal).astype(np.uint8), axis=0)
+
+
+def snap_error(arr: np.ndarray, palette: np.ndarray) -> float:
+    """Mean colour change (0-255) snapping causes; above about 5 the look visibly suffers."""
+    m = arr[..., 3] > 127
+    if not m.any():
+        return 0.0
+    s = snap(arr[..., :3], palette)
+    return float(np.abs(s.astype(int) - arr[..., :3].astype(int))[m].mean())
 
 
 def native_block(arr: np.ndarray, max_block: int = 24) -> tuple[int, int, int]:
@@ -464,7 +481,7 @@ def main(argv=None) -> int:
 
     p = sub.add_parser("palette", help="locked palette from the master sprite")
     p.add_argument("master"); p.add_argument("-o", "--out", required=True)
-    p.add_argument("--key", choices=KEYS); p.add_argument("--max-colours", type=int, default=32)
+    p.add_argument("--key", choices=KEYS); p.add_argument("--max-colours", type=int, default=48)
 
     p = sub.add_parser("native", help="find the model's big-pixel grid and sample it down to sprite pixels")
     p.add_argument("image"); p.add_argument("-o", "--out", required=True); p.add_argument("--block", type=int)
@@ -487,7 +504,7 @@ def main(argv=None) -> int:
         p.add_argument("--palette"); p.add_argument("--key", choices=KEYS)
         p.add_argument("--master"); p.add_argument("--airborne", default="", help="frame numbers off the ground, e.g. 5,6")
         p.add_argument("-o", "--out")
-        p.add_argument("--scale", type=int, default=2); p.add_argument("--timing", default="")
+        p.add_argument("--scale", type=int, default=3); p.add_argument("--timing", default="")
 
     p = sub.add_parser("fxsplit", help="effect layer = frame drawn over the body minus the body")
     p.add_argument("--drawn", required=True); p.add_argument("--body", required=True); p.add_argument("-o", "--out", required=True)
@@ -503,8 +520,12 @@ def main(argv=None) -> int:
         pal = extract_palette(m, KEYS[a.key] if a.key else KEYS["green"], max_colours=a.max_colours)
         key = pick_key(pal)
         fy, b = foot_line(m), bbox(m)
+        err = round(snap_error(m, pal), 2)
         out = {"colours": pal.tolist(), "key": key, "groundLine": fy, "topLine": b[1] if b else None,
-               "masterArea": area(m), "frameSize": [m.shape[1], m.shape[0]]}
+               "masterArea": area(m), "frameSize": [m.shape[1], m.shape[0]], "snapError": err}
+        if err > 5:
+            print(f"warning: snapping changes the master by {err} on average; raise --max-colours "
+                  "so cleanup keeps the drawn look", file=sys.stderr)
         Path(a.out).write_text(json.dumps(out, indent=1))
         print(json.dumps({k: v for k, v in out.items() if k != "colours"} | {"colourCount": len(pal)}))
         return 0

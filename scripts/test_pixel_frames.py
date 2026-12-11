@@ -129,3 +129,15 @@ def test_contact_sheet_is_png_only(tmp_path: Path):
         raise AssertionError("gif sheet allowed")
     except SystemExit:
         pass
+
+
+def test_palette_fit_keeps_a_soft_master_looking_the_same():
+    rng = np.random.default_rng(7)
+    m = sprite(w=16, h=24)
+    body = m[..., 3] > 0
+    base = np.array([SKIN, DARK, CLOTH], int)
+    pick = base[rng.integers(0, 3, body.sum())] + rng.integers(-12, 13, (body.sum(), 3))
+    m[..., :3][body] = np.clip(pick, 0, 255)
+    pal = pf.extract_palette(m, max_colours=24)
+    assert len(pal) <= 24
+    assert pf.snap_error(m, pal) < 6
