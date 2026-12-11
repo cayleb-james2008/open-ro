@@ -158,6 +158,11 @@ def _ink_mask(rgb, mask, width: int = 3):
     return dilate(ink) & mask
 
 
+def _hex6(h):
+    h = h.lstrip("#")
+    return [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+
+
 def _kmeans(X, k: int, iters: int = 25, seed: int = 0, merge: float = 0.12):
     import numpy as np
 
@@ -201,6 +206,10 @@ def cmd_paint(a) -> int:
     views = Path(a.views)
     S = np.load(a.surface)
     P, T, UV, N = S["P"], S["T"], S["UV"], S["N"]
+    PID = S["PID"] if "PID" in S.files else np.full(len(T), -1)
+    PCOL = S["PCOL"] if "PCOL" in S.files else np.zeros((0, 3))
+    mps = float(S["MPS"]) if "MPS" in S.files else 0.28
+    spec = json.loads(Path(a.parts).read_text()) if a.parts else {}
     lo, hi = P.min(0), P.max(0)
     hgt = hi[2] - lo[2]
     R = a.size * a.supersample  # paint big, then shrink: colour edges come out smooth, not stair-stepped
@@ -215,6 +224,8 @@ def cmd_paint(a) -> int:
     pos = (P[T[f]] * b[..., None]).sum(1)
     nrm = (N[f] * b[..., None]).sum(1)
     nrm /= np.linalg.norm(nrm, axis=1, keepdims=True) + 1e-9
+    tpid = PID[f]
+    pm = tpid >= 0  # texels on rebuilt parts: they get their own flat colour at the end
     # 2. every view: depth buffer of the mesh, then sample the sheet where the texel is visible
     best_w = np.zeros(len(pos))
     acc = np.zeros((len(pos), 3))
@@ -320,7 +331,7 @@ def cmd_paint(a) -> int:
             big_s = np.zeros((len(pos), k), np.float32)
             small_s = np.zeros((len(pos), k), np.float32)
             for c in range(k):
-                g = np.bincount(flat[lab == c], minlength=int(np.prod(dims))).reshape(dims).astype(np.float32)
+                g = np.bincount(flat[(lab == c) & ~pm], minlength=int(np.prod(dims))).reshape(dims).astype(np.float32)
                 big_s[:, c] = map_coordinates(gaussian_filter(g, sig), coords, order=1, mode="nearest")
                 small_s[:, c] = map_coordinates(gaussian_filter(g, sig / 2.5), coords, order=1, mode="nearest")
             share = np.bincount(lab, minlength=k) / len(lab)
@@ -328,6 +339,23 @@ def cmd_paint(a) -> int:
             lab = big_s.argmax(1)
             fine = small_s.argmax(1)  # small features get a lighter blur of their own, laid on top
             lab = np.where(small_col[fine], fine, lab)
+        # repaint rules: a colour the generator's wrong part left on the body (the melted pouch's
+        # brown, a speck between the boots) takes the nearest other colour on the surface
+        rules = spec.get("repaint", [])
+        if rules:
+            from scipy.spatial import cKDTree
+
+            for r in rules:
+                b = np.array(r["box"], float) * mps
+                c = int(np.argmin(((palette - np.array(_hex6(r["color"]))) ** 2).sum(1)))
+                inb = (pos >= b[:3]).all(1) & (pos <= b[3:]).all(1)
+                bad = inb & (lab == c) & ~pm
+                donor = ~pm & (lab != c) & ~inb
+                if r.get("to"):  # only take this colour (the hip, not the hand next to it)
+                    donor &= lab == int(np.argmin(((palette - np.array(_hex6(r["to"]))) ** 2).sum(1)))
+                if bad.any() and donor.any():
+                    _, j = cKDTree(pos[donor]).query(pos[bad])
+                    lab[bad] = lab[donor][j]
         col = palette[lab]
     # 5. clean specks and ragged edges: a mode filter on the palette labels, inside the islands
     img = np.zeros((R, R, 3))
@@ -346,6 +374,17 @@ def cmd_paint(a) -> int:
         img[has] = palette[L[has]]
     else:
         img[has] = col
+    hy, hx = np.nonzero(has)
+    # stripes: thin lines the ink removal took away, like belt lines, drawn back at set heights
+    for st in spec.get("stripes", []):
+        z0, z1 = (v * mps for v in st["z"])
+        sel = ~pm & (pos[:, 2] >= z0) & (pos[:, 2] <= z1) & (np.abs(pos[:, 0]) <= st.get("max_x", 99) * mps)
+        if palette is not None and st.get("on"):
+            c = int(np.argmin(((palette - np.array(_hex6(st["on"]))) ** 2).sum(1)))
+            sel &= L[hy, hx] == c
+        img[hy[sel], hx[sel]] = _hex6(st["color"])
+    if pm.any():  # rebuilt parts: one flat colour each, exactly as the parts file gives it
+        img[hy[pm], hx[pm]] = PCOL[tpid[pm]]
     # 6. pad every island outward with its own edge colour so seams never show the background
     from scipy.ndimage import distance_transform_edt
 
@@ -424,20 +463,23 @@ def cmd_run(a) -> int:
     chk = _blender_cmd(HERE / "smooth_check.py", a.blender)
     name = a.name
     views = Path(a.views)
+    n_parts = len(json.loads(Path(a.parts).read_text()).get("parts", [])) if a.parts else 0
     steps = [
         ("clean", bl + ["clean", a.raw, "--views", str(views), "--out", str(out), "--name", name,
                         "--studs", str(a.studs), "--tris", str(a.tris), "--yaw", a.yaw,
-                        "--voxel", str(a.voxel), "--smooth", str(a.smooth)] + (["--symmetry"] if a.symmetry else [])),
+                        "--voxel", str(a.voxel), "--smooth", str(a.smooth)] + (["--symmetry"] if a.symmetry else [])
+                 + (["--parts", a.parts] if a.parts else [])),
         ("paint", [sys.executable, __file__, "paint", str(out / "surface.npz"), "--views", str(views),
-                   "--out", str(out / "texture.png"), "--size", str(a.texture), "--colors", str(a.colors)]),
+                   "--out", str(out / "texture.png"), "--size", str(a.texture), "--colors", str(a.colors)]
+                  + (["--parts", a.parts] if a.parts else [])),
         ("finish", bl + ["finish", str(out / f"{name}.blend"), "--texture", str(out / "texture.png"), "--out", str(out)]),
         ("check", chk + [str(out / f"{name}.fbx"), "--views", str(views), "--studs", str(a.studs),
-                         "--max-tris", str(a.max_tris), "--out", str(out / "check.json")]),
+                         "--max-tris", str(a.max_tris), "--max-pieces", str(1 + n_parts), "--out", str(out / "check.json")]),
         ("render", bl + ["render", str(out / f"{name}.blend"), "--raw", a.raw, "--out", str(out / "renders")]),
         ("sheet", [sys.executable, __file__, "sheet", str(out / "renders"), "--views", str(views)]),
     ]
     rep = {"name": name, "raw": a.raw, "settings": {k: getattr(a, k) for k in
-           ("studs", "tris", "yaw", "voxel", "smooth", "symmetry", "texture", "colors", "max_tris")}, "steps": {}}
+           ("studs", "tris", "yaw", "voxel", "smooth", "symmetry", "texture", "colors", "max_tris", "parts")}, "steps": {}}
     ok = True
     for label, cmd in steps:
         t = time.time()
@@ -690,6 +732,11 @@ def cmd_clean(a) -> int:
     o.data.transform(M)
     rep["raw_to_final"] = [list(r) for r in (M @ R)]
     o.name = o.data.name = a.name
+    parts = {"made": [], "colors": []}
+    if a.parts:
+        parts = _add_parts(bpy, o, json.loads(Path(a.parts).read_text()), a.meters_per_stud)
+        rep["parts"] = parts
+        lap("parts")
     bpy.ops.object.shade_smooth_by_angle(angle=math.radians(a.smooth_angle))
     # UVs: angle-based islands, packed
     bpy.ops.object.mode_set(mode="EDIT")
@@ -711,8 +758,17 @@ def cmd_clean(a) -> int:
     me.corner_normals.foreach_get("vector", cn)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
+    pid = np.full(nt, -1, dtype=np.int64)
+    if "part_id" in me.attributes:
+        poly = np.zeros(nt, dtype=np.int64)
+        me.loop_triangles.foreach_get("polygon_index", poly)
+        pv = np.zeros(len(me.polygons), dtype=np.int64)
+        me.attributes["part_id"].data.foreach_get("value", pv)
+        pid = pv[poly]
     np.savez_compressed(out / "surface.npz", P=_verts(o), T=T.reshape(-1, 3),
-                        UV=uv.reshape(-1, 2)[L].reshape(-1, 3, 2), N=cn.reshape(-1, 3)[L].reshape(-1, 3, 3))
+                        UV=uv.reshape(-1, 2)[L].reshape(-1, 3, 2), N=cn.reshape(-1, 3)[L].reshape(-1, 3, 3),
+                        PID=pid, PCOL=np.array([_hex(c) for c in parts["colors"]]).reshape(-1, 3),
+                        MPS=np.array(a.meters_per_stud))
     rep["final"] = _stats(o)
     rep["height_m"] = round(float(_verts(o)[:, 2].max()), 4)
     rep["seconds"] = round(time.time() - t0, 1)
@@ -720,6 +776,116 @@ def cmd_clean(a) -> int:
     (out / "clean.json").write_text(json.dumps(rep, indent=1))
     print("SMOOTH_CLEAN " + json.dumps({k: rep[k] for k in ("raw", "final", "yaw", "holes_filled", "seconds")}))
     return 0
+
+
+def _hex(h):
+    h = h.lstrip("#")
+    return [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+
+
+def _add_parts(bpy, o, spec, mps):
+    """Touch-up: rebuild the parts the generator got wrong as clean shapes (a box pouch, lens
+    discs with rims, boot blocks) and join them to the model. Each part keeps its own flat colour
+    (face attribute part_id) and sits in the vertex group "parts", so paint and finish leave it
+    alone. Positions are in --studs units, origin between the feet on the ground, +X the model's
+    left hand (image-right in the front view), -Y the front."""
+    import bmesh
+    import numpy as np
+    from mathutils import Matrix, Vector
+    from mathutils.bvhtree import BVHTree
+
+    u = mps if spec.get("unit", "studs") == "studs" else 1.0
+    bm0 = bmesh.new()
+    bm0.from_mesh(o.data)
+    tree = BVHTree.FromBMesh(bm0)
+    bm0.free()
+    dirs = {"front": Vector((0, 1, 0)), "back": Vector((0, -1, 0)), "left": Vector((-1, 0, 0)),
+            "right": Vector((1, 0, 0)), "top": Vector((0, 0, -1))}
+
+    def cast(frm, a0, a1):
+        d = dirs[frm]
+        if frm in ("front", "back"):
+            org = Vector((a0, -10 * d.y, a1))
+        elif frm in ("left", "right"):
+            org = Vector((-10 * d.x, a0, a1))
+        else:
+            org = Vector((a0, a1, 10))
+        hit = tree.ray_cast(org, d, 100)
+        return hit[0]
+
+    pa = o.data.attributes.get("part_id") or o.data.attributes.new("part_id", "INT", "FACE")
+    pa.data.foreach_set("value", [-1] * len(o.data.polygons))
+    colors, made = [], []
+    objs = []
+    for i, p in enumerate(spec.get("parts", [])):
+        bm = bmesh.new()
+        shape = p["shape"]
+        if shape == "box":
+            sx, sy, sz = (s * u for s in p["size"])
+            bmesh.ops.create_cube(bm, size=1.0, matrix=Matrix.Diagonal((sx, sy, sz, 1)))
+            r = p.get("round", 0) * u
+            if r > 0:
+                bmesh.ops.bevel(bm, geom=list(bm.edges), offset=min(r, sx / 2.05, sy / 2.05, sz / 2.05),
+                                segments=p.get("segments", 3), profile=0.5, affect="EDGES", clamp_overlap=True)
+        elif shape == "disc":  # a cylinder along its local +Z, front face at z = 0
+            d = p["depth"] * u
+            bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=p.get("segments", 32),
+                                  radius1=p["radius"] * u, radius2=p["radius"] * u, depth=d,
+                                  matrix=Matrix.Translation((0, 0, -d / 2)))
+        elif shape == "ring":  # a torus around local Z, in the z = 0 plane
+            R, rr = p["radius"] * u, p["thickness"] * u
+            n, m = p.get("segments", 32), p.get("sides", 6)
+            vs = [[bm.verts.new((math.cos(2 * math.pi * a / n) * (R + rr * math.cos(2 * math.pi * b / m)),
+                                 math.sin(2 * math.pi * a / n) * (R + rr * math.cos(2 * math.pi * b / m)),
+                                 rr * math.sin(2 * math.pi * b / m))) for b in range(m)] for a in range(n)]
+            for a in range(n):
+                for b in range(m):
+                    bm.faces.new((vs[a][b], vs[(a + 1) % n][b], vs[(a + 1) % n][(b + 1) % m], vs[a][(b + 1) % m]))
+        else:
+            raise SystemExit(f"part {p.get('name', i)}: unknown shape {shape}")
+        if "attach" in p:  # sit on the surface where a ray from that side hits, facing out of it
+            at = p["attach"]
+            frm, a0, a1 = at.get("from", "front"), at["x"] * u, at["z"] * u
+            rr = at.get("spread", p.get("radius", 0.15)) * u
+            ring = [cast(frm, a0 + dx, a1 + dz) for dx, dz in ((rr, 0), (-rr, 0), (0, rr), (0, -rr))]
+            mid = cast(frm, a0, a1)
+            if mid is None or any(h is None for h in ring):
+                raise SystemExit(f"part {p.get('name', i)}: nothing to attach to at x={at['x']} z={at['z']}")
+            nrm = (ring[0] - ring[1]).cross(ring[2] - ring[3]).normalized()
+            if nrm.dot(dirs[frm]) > 0:
+                nrm = -nrm
+            centre = sum(ring, Vector()) / 4
+            centre = centre + nrm * max(0.0, (mid - centre).dot(nrm)) + nrm * at.get("lift", 0) * u
+            rot = nrm.to_track_quat("Z", "Y").to_matrix().to_4x4()
+            M = Matrix.Translation(centre) @ rot
+        else:
+            M = Matrix.Translation(Vector(p["at"]) * u) @ Matrix.Rotation(math.radians(p.get("rot", 0)), 4, "Z")
+        bmesh.ops.transform(bm, matrix=M, verts=bm.verts)
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        me = bpy.data.meshes.new(p.get("name", f"part{i}"))
+        bm.to_mesh(me)
+        bm.free()
+        po = bpy.data.objects.new(me.name, me)
+        bpy.context.scene.collection.objects.link(po)
+        col = p["color"]
+        ci = colors.index(col) if col in colors else len(colors)
+        if ci == len(colors):
+            colors.append(col)
+        a2 = me.attributes.new("part_id", "INT", "FACE")
+        a2.data.foreach_set("value", [ci] * len(me.polygons))
+        vg = po.vertex_groups.new(name="parts")
+        vg.add(list(range(len(me.vertices))), 1.0, "REPLACE")
+        objs.append(po)
+        made.append({"name": me.name, "shape": shape, "triangles": sum(len(f.vertices) - 2 for f in me.polygons),
+                     "centre_studs": [round(c / u, 3) for c in M.translation]})
+    if objs:
+        o.vertex_groups.new(name="parts")
+        bpy.ops.object.select_all(action="DESELECT")
+        for x in objs + [o]:
+            x.select_set(True)
+        bpy.context.view_layer.objects.active = o
+        bpy.ops.object.join()
+    return {"made": made, "colors": colors}
 
 
 def _feature_smooth(o, img, paint_json: Path, a):
@@ -755,6 +921,9 @@ def _feature_smooth(o, img, paint_json: Path, a):
     for _ in range(a.feature_ring):
         sel |= {n.index for i in list(sel) for e in bm.verts[i].link_edges for n in e.verts}
     bm.free()
+    if "parts" in o.vertex_groups:  # rebuilt parts are already clean shapes: never melt them
+        gi = o.vertex_groups["parts"].index
+        sel -= {v.index for v in me.vertices if any(g.group == gi for g in v.groups)}
     vg = o.vertex_groups.new(name="features")
     vg.add(sorted(sel), 1.0, "REPLACE")
     sm = o.modifiers.new("feature_smooth", "LAPLACIANSMOOTH")
@@ -936,6 +1105,7 @@ def main(argv=None) -> int:
     p.add_argument("--despeckle", type=int, default=2, help="rounds of majority vote on the texture")
     p.add_argument("--no-mirror-side", dest="mirror_side", action="store_false")
     p.add_argument("--keep-ink", dest="drop_ink", action="store_false")
+    p.add_argument("--parts", help="parts.json: its stripes and repaint rules are applied here")
     p.set_defaults(fn=cmd_paint)
     p = sub.add_parser("sheet", help="grading images from the renders")
     p.add_argument("renders")
@@ -953,6 +1123,7 @@ def main(argv=None) -> int:
     p.add_argument("--voxel", type=float, default=0.006)
     p.add_argument("--smooth", type=int, default=12)
     p.add_argument("--symmetry", action="store_true")
+    p.add_argument("--parts", help="parts.json: touch-up shapes, stripes and repaint rules")
     p.add_argument("--texture", type=int, default=1024)
     p.add_argument("--colors", type=int, default=12)
     p.add_argument("--blender")
@@ -971,6 +1142,7 @@ def main(argv=None) -> int:
     p.add_argument("--smooth-angle", type=float, default=40)
     p.add_argument("--min-part", type=float, default=0.01)
     p.add_argument("--symmetry", action="store_true", help="mirror the model's right half onto its left")
+    p.add_argument("--parts", help="parts.json: clean shapes that replace parts the generator got wrong")
     p.set_defaults(fn=cmd_clean)
     p = sub.add_parser("finish", help="(Blender) put the texture on and export fbx/glb/obj")
     p.add_argument("blend")

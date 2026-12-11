@@ -1,11 +1,19 @@
 ---
 name: smooth-model-from-hunyuan
-description: Make a smooth (not voxel, not pixel) textured 3D character, boss or prop for a 3D Roblox game from one front/side/back reference sheet. Free local Hunyuan3D-2mv on the owner's desktop makes a raw shape as a starting point only; free scripts in Blender clean it, paint it from the sheet, check it against Roblox limits, and a fresh grader judges each round. Never RoPilot, never a paid generator.
+description: Make a hard 3D model for a 3D Roblox game (an organic creature, a boss, a complex silhouette, anything more than a basic block boy) from one front/side/back reference sheet. Free local Hunyuan3D-2mv on the owner's desktop makes a raw shape as a starting point only; free scripts in Blender clean it, rebuild the parts it gets wrong, paint it from the sheet, check it against Roblox limits, and a fresh grader judges each round. Basic block boys and simple props go to the normal tools, not here. Never RoPilot, never a paid generator.
 ---
 
 # Smooth model from Hunyuan3D, cleaned up
 
 Decision: `decisions/MODEL-002-hunyuan-baseline.md`. Owner, 2026-12-11: "when it's generating models, we take it as a strong baseline, but it needs a lot of touch ups and iteration by the main model to actually make final. That could also be a way of generating 3D models that aren't the pixel or voxel style."
+
+## When to use it (and when not)
+
+Owner, 2026-12-11: "huanyan should be used in open-ro for all the most difficult models", "and anything more difficult then a basic block boy". On the first test character, a simple boy built from rounded blocks: "thats also a poor usecase of huanyan, you coulda made that model better with just the normal tools."
+
+- **Normal tools, not Hunyuan:** a basic block boy (a body that is a stack of boxes, cylinders and spheres: blocky head, box torso, tube limbs, block boots) and simple props (crates, coins, signs, a sword that is a few boxes). Voxel style goes to `voxel-model-from-sheet`; smooth or low-poly style is built from primitives in Blender (`reference-to-roblox-model`). Primitives give clean edges, exact proportions and tiny triangle counts that a generated mesh can't beat.
+- **Hunyuan plus cleanup (this skill):** anything harder than that. Organic creatures and animals (four legs, tails, wings, snouts, horns, antlers), bosses and monsters, flowing or layered shapes (robes, capes, hair, fur, manes, tentacles), complex silhouettes, and dense overlapping detail (armour over cloth, gear over a body) that would take dozens of hand-placed primitives and still look stiff.
+- **Not sure:** if you can list every part of the model as a primitive in one short line, it is a block boy: use the normal tools.
 
 The raw Hunyuan mesh is never the result. It is a 200,000-triangle shape with no usable texture, floaters, holes and a random facing. Everything after it is plain scripts, so the same raw and settings give the same model. Your judgment goes into the sheet, the settings, and the touch-up rounds the grader asks for.
 
@@ -31,9 +39,29 @@ Free parts only: Hunyuan3D-2mv in the ComfyUI already on his desktop (shape only
 
 5. **Into Studio (his desktop session).** Import 3D, `NAME.fbx`, check it reads about `--studs` tall. It is a static mesh: rig it with Studio's auto rig or the voxel route's rig if it needs to move. Uploading or publishing waits for his look.
 
-## Touch-up rounds (what the scripts don't do yet)
+## Touch-up rounds: rebuild what Hunyuan got wrong
 
-The scripts clean what Hunyuan got roughly right. Where Hunyuan got a part wrong (a melted pouch, goggles as lumps, doubled boots, pinched ankles), smoothing and paint can't save it. The next round rebuilds that part in Blender as a simple clean shape (box pouch, lens discs with rims, a strap ring, boot blocks), joins it, and repaints. Keep those rebuilds as a script or a parts file so the model stays rebuildable, the way the voxel route keeps an edits file.
+The scripts clean what Hunyuan got roughly right. Where it got a small hard-edged part wrong (a melted pouch, goggles as lumps, doubled boots), smoothing and paint can't save it: rebuild it with a parts file, `--parts parts.json` on `run`. It stays rebuildable, the way the voxel route keeps an edits file.
+
+```json
+{"unit": "studs",
+ "parts": [
+  {"name": "LensL", "shape": "disc", "attach": {"from": "front", "x": 0.30, "z": 4.19, "spread": 0.2, "lift": 0.06},
+   "radius": 0.165, "depth": 0.12, "color": "#fabe30"},
+  {"name": "RimL", "shape": "ring", "attach": {"from": "front", "x": 0.30, "z": 4.19, "spread": 0.2, "lift": 0.06},
+   "radius": 0.175, "thickness": 0.03, "color": "#615961"},
+  {"name": "BootL", "shape": "box", "at": [0.425, -0.165, 0.235], "size": [0.6, 1.03, 0.47], "round": 0.12, "color": "#6b4021"}],
+ "repaint": [{"box": [0.5, -0.7, 1.2, 1.3, 0.7, 2.4], "color": "#966131", "to": "#272d4b"}],
+ "stripes": [{"z": [1.565, 1.60], "on": "#272d4b", "color": "#615961", "max_x": 1.0}]}
+```
+
+- Units are studs, origin between the feet on the ground, +X the model's left hand (image-right in the front view), -Y the front. Measure from the sheet (front view: pixels from the centre line over pixels per stud) and from the cleaned model.
+- `box` (rounded by `round`), `disc` (a cylinder whose front face sits on the surface) and `ring` (a torus rim). `at` places a part; `attach` casts rays from a side and sits the part on the surface there, facing out of it, so lenses follow the curve of a hat.
+- Each part keeps its exact flat colour, never gets smoothed, and joins the model as its own closed piece (the check then allows 1 + the number of parts).
+- `repaint`: a colour inside a box takes the nearest other colour (or only `to`), to clear what the wrong part left painted on the body.
+- `stripes`: thin lines the ink removal took away, like belt lines, drawn back at set heights on one colour.
+
+Rebuild only small hard-edged parts. If the main body is wrong, fix the sheet and generate again.
 
 ## What he grades
 
@@ -52,4 +80,4 @@ Free. About 5 minutes on his desktop GPU for the raw shape, under a minute in th
 
 ## Example
 
-`example/bramble-courier/`: original test character (sheet, views, raw Hunyuan shape, final FBX and texture, renders, `run.json`, `check.json`).
+`example/bramble-courier/`: the pipeline's test fixture (sheet, views, raw Hunyuan shape, `parts.json`, final FBX and texture, renders, `run.json`, `check.json`). It is a basic block boy, so it shows how the scripts work, not a model to make this way: the owner called it a poor use of Hunyuan.

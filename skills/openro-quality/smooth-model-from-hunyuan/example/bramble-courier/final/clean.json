@@ -5,13 +5,14 @@
   "nonmanifold_edges": 0
  },
  "timing": {
-  "weld": 1.3,
+  "weld": 1.1,
   "turn": 0.0,
   "floaters": 0.2,
   "holes": 0.3,
-  "rebuild": 10.4,
+  "rebuild": 9.6,
   "decimate": 0.7,
-  "uv": 0.9
+  "parts": 0.0,
+  "uv": 1.0
  },
  "welded": {
   "triangles": 214844,
@@ -57,11 +58,91 @@
    1.0
   ]
  ],
+ "parts": {
+  "made": [
+   {
+    "name": "LensR",
+    "shape": "disc",
+    "triangles": 124,
+    "centre_studs": [
+     -0.323,
+     -0.842,
+     4.282
+    ]
+   },
+   {
+    "name": "LensL",
+    "shape": "disc",
+    "triangles": 124,
+    "centre_studs": [
+     0.333,
+     -0.84,
+     4.285
+    ]
+   },
+   {
+    "name": "RimR",
+    "shape": "ring",
+    "triangles": 384,
+    "centre_studs": [
+     -0.323,
+     -0.842,
+     4.282
+    ]
+   },
+   {
+    "name": "RimL",
+    "shape": "ring",
+    "triangles": 384,
+    "centre_studs": [
+     0.333,
+     -0.84,
+     4.285
+    ]
+   },
+   {
+    "name": "Pouch",
+    "shape": "box",
+    "triangles": 188,
+    "centre_studs": [
+     0.98,
+     0.3,
+     1.7
+    ]
+   },
+   {
+    "name": "BootR",
+    "shape": "box",
+    "triangles": 188,
+    "centre_studs": [
+     -0.425,
+     -0.165,
+     0.235
+    ]
+   },
+   {
+    "name": "BootL",
+    "shape": "box",
+    "triangles": 188,
+    "centre_studs": [
+     0.425,
+     -0.165,
+     0.235
+    ]
+   }
+  ],
+  "colors": [
+   "#fabe30",
+   "#615961",
+   "#966131",
+   "#6b4021"
+  ]
+ },
  "final": {
-  "triangles": 5880,
+  "triangles": 7460,
   "boundary_edges": 0,
   "nonmanifold_edges": 0
  },
  "height_m": 1.4,
- "seconds": 14.1
+ "seconds": 13.2
 }

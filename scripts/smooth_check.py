@@ -11,7 +11,7 @@ Checks (each failure is one line in "problems"):
   ground        the lowest point is on the ground (z = 0), so it doesn't float or sink
   texture       a colour texture is embedded and at most 1024 px on a side
   closed        no open edges (holes) and at most --max-nonmanifold non-manifold edges
-  parts         one connected piece: no floaters left from the raw mesh
+  parts         at most --max-pieces connected pieces (1 + the rebuilt parts): no floaters
   uv            every UV inside 0..1, so the texture never wraps
   silhouette    front and side silhouettes match the sheet (IoU >= --min-front / --min-side)
 
@@ -39,6 +39,7 @@ def main(argv=None) -> int:
     p.add_argument("--studs", type=float, default=5.0)
     p.add_argument("--meters-per-stud", type=float, default=METERS_PER_STUD)
     p.add_argument("--max-tris", type=int, default=10000)
+    p.add_argument("--max-pieces", type=int, default=1, help="1 + the number of rebuilt parts")
     p.add_argument("--max-texture", type=int, default=1024)
     p.add_argument("--max-nonmanifold", type=int, default=0)
     p.add_argument("--min-front", type=float, default=0.85)
@@ -103,8 +104,8 @@ def main(argv=None) -> int:
             if a0 != b0:
                 par[b0] = a0
     m["parts"] = len({root(i) for i in range(len(P))})
-    if m["parts"] != 1:
-        problems.append(f"parts: {m['parts']} separate pieces, wanted 1 (floaters?)")
+    if m["parts"] > a.max_pieces:
+        problems.append(f"parts: {m['parts']} separate pieces, wanted at most {a.max_pieces} (floaters?)")
     uv_layer = bm.loops.layers.uv.active
     if uv_layer is None:
         problems.append("uv: no UV map")
