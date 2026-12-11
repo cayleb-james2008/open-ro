@@ -1,6 +1,6 @@
 ---
 name: pixel-animate-local
-description: Use when animating a pixel-art character, goon or boss for an Open-Ro game on the owner's own computer for free (no PixelLab, no paid API), when PixelLab credits run out, when comparing a free route against PixelLab, or when setting up ComfyUI and open video models for sprite animation. Same input (the 128 px master) and the same checks as the PixelLab route in pixel-animate-from-chatgpt.
+description: Use when animating a pixel-art character, goon or boss for an Open-Ro game on the owner's own computer for free (no PixelLab, no paid API; NVIDIA or AMD ROCm, including Ryzen AI Max / Strix Halo), when PixelLab credits run out, when comparing a free route against PixelLab, or when setting up ComfyUI and open video models for sprite animation. Same input (the 128 px master) and the same checks as the PixelLab route in pixel-animate-from-chatgpt.
 ---
 
 # Pixel animation, free and local: open video model draws, code snaps to the master
@@ -17,10 +17,19 @@ The video model gives motion and in-betweens; the master gives every colour and 
 
 ## One-time setup on the owner's computer (needs his yes once: it installs ComfyUI and 40 to 75 GB of models)
 
-1. `nvidia-smi` and report the GPU and VRAM. Pick the tier:
-   - 24 GB or more: Wan 2.2 14B FLF2V, fp8 or Q8 GGUF.
-   - 12 to 16 GB: Wan 2.2 14B FLF2V as Q4_K_M or Q5_K_M GGUF (QuantStack `Wan2.2-I2V-A14B-GGUF`, HighNoise + LowNoise) through the `ComfyUI-GGUF` custom node.
-   - 8 to 10 GB: Wan 2.2 5B TI2V (`wan2.2_ti2v_5B_fp16`), start frame only. It cannot pin the last frame, so use it for attacks; for idles set `--loop` off and pick the stretch that returns closest to pose 1.
+1. Find the GPU: `nvidia-smi`, or on AMD `rocm-smi` (or `lspci | grep -iE "vga|display"` if neither exists). Report it, then pick the tier:
+   - AMD Ryzen AI Max / Max+ (Strix Halo, gfx1151) with 64 to 128 GB unified memory, e.g. the owner's Evo X2 (Max+ 395, 128 GB): memory is not the limit, so run Wan 2.2 14B FLF2V at fp8 or bf16 (no GGUF needed), with the 4-step Lightning LoRAs because the iGPU is slower than a big NVIDIA card. Use the ROCm path below, not the NVIDIA one.
+   - Other AMD Radeon with ROCm support: same as the NVIDIA tiers by VRAM, through the ROCm path below.
+   - NVIDIA 24 GB or more: Wan 2.2 14B FLF2V, fp8 or Q8 GGUF.
+   - NVIDIA 12 to 16 GB: Wan 2.2 14B FLF2V as Q4_K_M or Q5_K_M GGUF (QuantStack `Wan2.2-I2V-A14B-GGUF`, HighNoise + LowNoise) through the `ComfyUI-GGUF` custom node.
+   - NVIDIA 8 to 10 GB: Wan 2.2 5B TI2V (`wan2.2_ti2v_5B_fp16`), start frame only. It cannot pin the last frame, so use it for attacks; for idles set `--loop` off and pick the stretch that returns closest to pose 1.
+   - No usable GPU: stop and report; this route does not run on CPU in useful time.
+
+   ROCm path (AMD on Linux), pick one:
+   - Container, least setup on Strix Halo: the community `kyuz0/amd-strix-halo-comfyui-toolboxes` image (ComfyUI, ROCm and a Wan 2.2 14B I2V + Lightning workflow inside). `toolbox create strix-halo-comfyui --image docker.io/kyuz0/amd-strix-halo-comfyui:latest -- --device /dev/dri --device /dev/kfd --group-add video --group-add render --security-opt seccomp=unconfined`, then `toolbox enter strix-halo-comfyui`, `/opt/set_extra_paths.sh` so models live in the home folder, and `model_manager` for the models. Needs podman + toolbox on the host; if they are not installed, that is a system package install, so say so in the report and ask Cayleb before adding them. Use the `latest` image, not `dev`.
+   - Native: AMD's own "Install PyTorch and ComfyUI on ROCm" guide on rocm.docs.amd.com, using the ROCm PyTorch wheels it names for gfx1151, in ComfyUI's own venv.
+   - Either way start ComfyUI with `--bf16-vae --disable-mmap --cache-none` on gfx1151 (VAE decode out-of-memory, slow mmap above 64 GB and unified-memory churn are known there). Host prep for unified memory (how much the iGPU may use) is in the toolbox guide; changing kernel or BIOS settings is a device setting, so ask Cayleb first.
+   - Report seconds per clip from `comfy_run.py`'s run.json so later agents know the real speed.
 2. Install ComfyUI (GPL-3.0) in its own folder with its own Python venv. Open the built-in template `video_wan2_2_14B_flf2v` (search "Wan2.2 14B FLF2V") and let it list the model files: `wan2.2_i2v_high_noise_14B_*`, `wan2.2_i2v_low_noise_14B_*`, `umt5_xxl_fp8_e4m3fn_scaled`, `wan_2.1_vae`. All Wan 2.2 weights are Apache-2.0.
 3. Speed: the lightx2v Wan 2.2 Lightning 4-step LoRAs (Apache-2.0) on both the high- and low-noise model, 4 to 8 steps total. Make the 20-step run once on the goblin to see what quality the shortcut costs.
 4. Optional pixel-art LoRA: `styly-agents/Wan2-2-pixel-animate` (Apache-2.0; ships its own `wan2-2-video.json` ComfyUI graph). Its card is thin, so A/B it on the goblin against no LoRA and keep it only if the compare report says it helps.
