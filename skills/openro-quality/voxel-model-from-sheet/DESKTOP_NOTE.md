@@ -1,0 +1,12 @@
+# Desktop note: voxel 3D models (paste to the coordinator)
+
+Pull `open-ro` branch `claude/voxel-model-workflow` (draft PR). New skill: `skills/openro-quality/voxel-model-from-sheet/SKILL.md`. It makes a rigged, idle-animated blocky 3D model from one front/side/back sheet, free parts only, never RoPilot. It is for 3D games, not Anime Card Legends.
+
+Goal for this machine: show Cayleb the test model standing in Studio, then make one real model from a sheet his image tool draws.
+
+1. Blender 4.2 or newer: `blender --version`. If it isn't installed, ask Cayleb before installing it (free).
+2. Run the test model from the repo root and confirm the check prints `"pass": true`:
+   `python3 scripts/voxel_testsheet.py /tmp/vox/sheet.png && python3 scripts/voxel_forge.py cut /tmp/vox/sheet.png --out /tmp/vox/views && python3 scripts/voxel_forge.py carve /tmp/vox/views --out /tmp/vox/model.vox.json --height 48 && blender -b --factory-startup -P scripts/voxel_forge.py -- build /tmp/vox/model.vox.json --out /tmp/vox/build --name MossScout --studs 5 && blender -b --factory-startup -P scripts/voxel_check.py -- /tmp/vox/build/MossScout.fbx --front /tmp/vox/views/front.png --studs 5`
+3. In Studio (a test place, nothing published): Import 3D `skills/openro-quality/voxel-model-from-sheet/example/MossScout.fbx` as a rig. It should be about 5 studs tall (a default character is about 5.5), face the camera, show its colours, and play its idle when its animation is imported in the Animation Editor (Import, From FBX Animation). If the size is off, set the scale unit to Meter; if it faces away, rebuild with `--flip-forward`. Screenshot it next to a default character and tell Cayleb what was off, if anything. Don't upload or publish it.
+4. Optional, only with Cayleb's yes because it installs software: the free Blender MCP (`mcp-for-blender`, formerly blender-mcp) so agents can open and look at the built `.blend` in his Blender. Run `uvx mcp-for-blender setup`, then in OpenCode's config: `{"mcp": {"blender-mcp": {"type": "local", "command": ["uvx", "mcp-for-blender"], "enabled": true, "environment": {"BLENDER_HOST": "localhost", "BLENDER_PORT": "9876", "DISABLE_TELEMETRY": "true"}}}}`. Start the server from Blender's N panel. Never use its Premium `generate_3d` or asset downloads.
+5. First real model: his image tool draws a sheet with the prompt in the skill's step 1, then follow the skill. Cayleb grades `compare_front.png`, `turntable_sheet.png`, `idle.gif` and the Studio screenshot.

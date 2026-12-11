@@ -1,0 +1,890 @@
+#!/usr/bin/env python3
+"""Open-Ro voxel model forge: a reference sheet in, a rigged, animated voxel model out.
+
+The free route for 3D characters, bosses and pets (decision MODEL-001). The owner's
+image tool draws a multi-angle reference sheet; this script turns the sheet into an
+editable voxel model, then Blender (headless, or the owner's live Blender through the
+free Blender MCP) builds the mesh, the rig and the idle loop and exports it for Studio.
+
+Plain Python steps (need Pillow and numpy):
+
+  cut     find the views on the sheet (labels and specks are ignored), key out the flat
+          background, and save views/front.png, side.png, back.png on one footing:
+          side always faces image-left, back is mirrored to line up with the front
+  carve   views -> model.vox.json: a voxel hull (front silhouette x side silhouette),
+          every face coloured from the view that sees it, one shared palette, body parts
+          found from the front silhouette (head, torso, arms, legs), limbs given their
+          own depth so arms are not slabs. Writes parts.png so a person or agent can
+          check the part split before the rig is built
+  edit    apply a small JSON list of edits (fill, carve, paint boxes) to model.vox.json,
+          the way an agent fixes what the hull got wrong
+  sheet   turn the renders into the grading images: turntable and idle contact sheets
+          (PNG, for agents and for the owner) and GIFs (for the owner only)
+
+Blender steps (run inside Blender: `blender -b --factory-startup -P scripts/voxel_forge.py
+-- build ...`, or with the `bpy` module from PyPI, or pasted into the Blender MCP's
+execute_blender_code):
+
+  build   model.vox.json -> greedy-meshed voxel mesh with a small palette texture, a
+          simple bone rig with every voxel bound to one bone, a looping idle animation,
+          then exports .fbx (rig + idle + embedded texture), .glb, .obj and .blend
+  render  turntable and idle frames of the built .blend, plus front.png: the model's
+          front silhouette next to the sheet's front view
+
+Check the result with scripts/voxel_check.py. Log the run with scripts/art_runlog.py.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import sys
+from pathlib import Path
+
+VIEWS = ("front", "side", "back")
+DIRS = ("px", "nx", "py", "ny", "pz", "nz")  # face directions, Blender axes; the model faces -Y
+PARTS = ("Torso", "Head", "LeftArm", "RightArm", "LeftLeg", "RightLeg")
+
+
+# --------------------------------------------------------------------------- plain python
+
+def _need_pil():
+    try:
+        import numpy as np  # noqa: F401
+        from PIL import Image  # noqa: F401
+    except ImportError as e:  # pragma: no cover
+        sys.exit(f"this step needs Pillow and numpy ({e}); run it with normal python, not inside Blender")
+
+
+def foreground(img, tol: int = 28):
+    """Bool mask of the drawing: everything not connected to the sheet's border background."""
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    rgb = np.asarray(img.convert("RGB")).astype(int)
+    border = np.concatenate([rgb[0], rgb[-1], rgb[:, 0], rgb[:, -1]])
+    bg = np.median(border, axis=0)
+    near = (np.abs(rgb - bg).max(axis=2) <= tol)
+    pad = np.pad(near, 1, constant_values=True).astype(np.uint8) * 255
+    m = Image.fromarray(pad, "L").copy()  # a copy: Pillow may not draw into a numpy-backed image
+    ImageDraw.floodfill(m, (0, 0), 128)
+    filled = np.asarray(m)[1:-1, 1:-1] == 128
+    return ~filled, bg
+
+
+def _runs(flags, gap: int):
+    """Index runs of True in a 1-D bool list, joining runs separated by fewer than `gap` Falses."""
+    runs, start, last = [], None, None
+    for i, f in enumerate(flags):
+        if f:
+            if start is None:
+                start = i
+            elif i - last - 1 > gap:
+                runs.append((start, last + 1))
+                start = i
+            last = i
+    if start is not None:
+        runs.append((start, last + 1))
+    return runs
+
+
+def find_panels(fg, min_frac: float = 0.02):
+    """Boxes (x0, y0, x1, y1) of the views on a sheet, left to right. Text labels and specks drop out."""
+    h, w = fg.shape
+    gap = max(3, w // 100)
+    boxes = []
+    for x0, x1 in _runs(fg.any(axis=0), gap):
+        col = fg[:, x0:x1]
+        rows = _runs(col.any(axis=1), max(3, h // 60))
+        # the tallest run in this column is the drawing; shorter ones are labels
+        y0, y1 = max(rows, key=lambda r: r[1] - r[0])
+        sub = col[y0:y1]
+        xs = _runs(sub.any(axis=0), 1)
+        boxes.append((x0 + xs[0][0], y0, x0 + xs[-1][1], y1, int(sub.sum())))
+    if not boxes:
+        return []
+    big = max(b[4] for b in boxes)
+    return [b[:4] for b in boxes if b[4] >= big * min_frac]
+
+
+def cmd_cut(a) -> int:
+    _need_pil()
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    sheet = Image.open(a.sheet).convert("RGB")
+    fg, bg = foreground(sheet, a.tol)
+    panels = find_panels(fg)
+    names = [v.strip() for v in a.views.split(",")]
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    prev = sheet.copy()
+    d = ImageDraw.Draw(prev)
+    for i, (x0, y0, x1, y1) in enumerate(panels):
+        d.rectangle([x0, y0, x1 - 1, y1 - 1], outline=(255, 0, 0), width=3)
+        d.text((x0 + 4, y0 + 4), names[i] if i < len(names) else "?", fill=(255, 0, 0))
+    prev.save(out / "panels.png")
+    if len(panels) != len(names):
+        print(json.dumps({"pass": False, "problems": [
+            f"found {len(panels)} views on the sheet but --views names {len(names)}; look at panels.png and "
+            "name every panel left to right (use 'skip' for a view to ignore, like a 3/4 view)"]}))
+        return 3
+    rep = {"pass": True, "problems": [], "views": {}, "background": [int(v) for v in bg]}
+    arr = np.asarray(sheet)
+    for name, (x0, y0, x1, y1) in zip(names, panels):
+        if name == "skip":
+            continue
+        if name not in VIEWS:
+            sys.exit(f"unknown view name {name!r}; use front, side, back or skip")
+        rgba = np.dstack([arr[y0:y1, x0:x1], (fg[y0:y1, x0:x1] * 255).astype(np.uint8)])
+        im = Image.fromarray(rgba, "RGBA")
+        if (name == "side" and a.side_faces == "right") or name == "back":
+            im = im.transpose(Image.FLIP_LEFT_RIGHT)
+        im.save(out / f"{name}.png")
+        rep["views"][name] = {"box": [x0, y0, x1, y1], "size": list(im.size)}
+    for need in ("front", "side"):
+        if need not in rep["views"]:
+            rep["pass"] = False
+            rep["problems"].append(f"no {need} view: the carve needs at least a front and a side view")
+    print(json.dumps(rep))
+    return 0 if rep["pass"] else 3
+
+
+def _load_view(path: Path):
+    """A view cropped to its drawing: (rgb HxWx3 int, mask HxW bool), row 0 = top, full resolution."""
+    import numpy as np
+    from PIL import Image
+
+    a = np.asarray(Image.open(path).convert("RGBA")).astype(int)
+    m = a[..., 3] > 127
+    ys, xs = np.nonzero(m)
+    a, m = a[ys.min():ys.max() + 1, xs.min():xs.max() + 1], m[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+    return a[..., :3], m
+
+
+def _to_voxels(idx, mask, height: int, ncolors: int, width: int | None = None):
+    """Majority vote per voxel cell: each voxel takes the palette colour most of its pixels have.
+
+    A vote, not an average, so the soft edge between two colours on the sheet never turns
+    into a third, muddy colour. The cell is solid when at least half its pixels are drawing.
+    """
+    import numpy as np
+
+    from PIL import Image, ImageFilter
+
+    h, w = mask.shape
+    nw = width or max(1, round(w * height / h))
+    # colours vote only from pixels away from the outline (the outline is blended with the background)
+    k = max(3, (int(h / height / 3) // 2) * 2 + 1)
+    inner = np.asarray(Image.fromarray(np.uint8(mask) * 255).filter(ImageFilter.MinFilter(k))) > 0
+    ys = np.linspace(0, h, height + 1).round().astype(int)
+    xs = np.linspace(0, w, nw + 1).round().astype(int)
+    out_i = np.zeros((height, nw), dtype=int)
+    out_m = np.zeros((height, nw), dtype=bool)
+    for r in range(height):
+        for c in range(nw):
+            cm = mask[ys[r]:ys[r + 1], xs[c]:xs[c + 1]]
+            if cm.size == 0:
+                continue
+            out_m[r, c] = cm.mean() >= 0.5
+            ci = idx[ys[r]:ys[r + 1], xs[c]:xs[c + 1]][inner[ys[r]:ys[r + 1], xs[c]:xs[c + 1]]]
+            if len(ci) == 0:
+                ci = idx[ys[r]:ys[r + 1], xs[c]:xs[c + 1]][cm]
+            if len(ci):
+                out_i[r, c] = np.bincount(ci, minlength=ncolors).argmax()
+    return out_i, out_m
+
+
+def _palette(colors, n: int, merge: float = 22.0):
+    """Up to n colours by median cut, then shades closer than `merge` (RGB distance) folded together.
+
+    Image models paint soft shading; a voxel model reads best with a few flat colours, and
+    near-duplicate browns or skins only make speckle.
+    """
+    import numpy as np
+    from PIL import Image
+
+    px = np.uint8(np.asarray(colors).reshape(1, -1, 3))
+    # cut finer than asked (so small dark details like eyes keep their own box), then fold shades
+    q = Image.fromarray(px, "RGB").quantize(colors=min(256, n * 3), method=Image.Quantize.MEDIANCUT,
+                                            dither=Image.Dither.NONE)
+    idx = np.asarray(q).ravel()
+    pal = np.asarray(q.getpalette()[: 3 * min(256, n * 3)]).reshape(-1, 3).astype(float)
+    counts = np.bincount(idx, minlength=len(pal)).astype(float)
+    keep = []  # (colour, weight), biggest first
+    for i in np.argsort(-counts):
+        if counts[i] == 0:
+            continue
+        for k in keep:
+            if np.sqrt(((k[0] - pal[i]) ** 2).sum()) < merge:
+                w = k[1] + counts[i]
+                k[0] = (k[0] * k[1] + pal[i] * counts[i]) / w
+                k[1] = w
+                break
+        else:
+            keep.append([pal[i].copy(), counts[i]])
+    keep = keep[:n]  # biggest first; leftovers snap to their nearest kept colour later
+    return np.array([k[0] for k in keep]).round().astype(int)
+
+
+def _nearest(pal, rgb):
+    """Index of the nearest palette colour for every pixel (in chunks, so big sheets fit in memory)."""
+    import numpy as np
+
+    flat = rgb.reshape(-1, 3).astype(np.int32)
+    pal = np.asarray(pal, dtype=np.int32)
+    out = np.empty(len(flat), dtype=int)
+    for i in range(0, len(flat), 65536):
+        c = flat[i:i + 65536]
+        out[i:i + 65536] = ((c[:, None, :] - pal[None, :, :]) ** 2).sum(axis=2).argmin(axis=1)
+    return out.reshape(rgb.shape[:-1])
+
+
+def find_parts(F, overrides: dict | None = None):
+    """Label the front silhouette F (rows bottom-up, F[z, x]) into body parts.
+
+    Returns (labels HxW of part names or '', info dict). Legs: the rows from the feet up
+    that split into two runs. Torso width: the torso's bottom row. Arms: whatever sits
+    outside the torso width above the hips (and hangs down from there). Head: from the
+    narrowest row (the neck) in the upper body, else the top 30%.
+    """
+    import numpy as np
+
+    o = overrides or {}
+    H, W = F.shape
+    lab = np.full((H, W), "", dtype=object)
+    runs = [_runs(F[z].tolist(), 0) for z in range(H)]
+    cx = (np.nonzero(F.any(axis=0))[0].min() + np.nonzero(F.any(axis=0))[0].max() + 1) / 2
+    hip = 0
+    while hip < H and len(runs[hip]) >= 2 and runs[hip][0][1] <= cx <= runs[hip][-1][0] + 0.5:
+        hip += 1
+    hip = int(o.get("hip", hip))
+    width = np.array([F[z].sum() for z in range(H)])
+    neck = None
+    if "head_from" in o:
+        neck = int(o["head_from"])
+    else:
+        lo, hi = max(hip + 1, int(H * 0.45)), int(H * 0.9)
+        if hi > lo:
+            z = lo + int(np.argmin(width[lo:hi]))
+            above = width[z:].max() if z < H else 0
+            if width[z] <= 0.8 * above:
+                neck = z
+        if neck is None:
+            neck = int(H * 0.7)
+    tz = min(hip, H - 1)
+    trow = np.nonzero(F[tz])[0]
+    tx0, tx1 = o.get("torso_x", [int(trow.min()), int(trow.max()) + 1] if len(trow) else [0, W])
+    for z in range(H):
+        for x in np.nonzero(F[z])[0]:
+            if z >= neck:
+                lab[z, x] = "Head"
+            elif z >= hip:
+                if x < tx0:
+                    lab[z, x] = "RightArm"  # the character's right is the viewer's left (-X)
+                elif x >= tx1:
+                    lab[z, x] = "LeftArm"
+                else:
+                    lab[z, x] = "Torso"
+            else:
+                lab[z, x] = "RightLeg" if x < cx else "LeftLeg"
+    # hands hanging below the hips belong to the arms: grow arm labels down outside the torso width
+    for z in range(hip - 1, -1, -1):
+        for x in np.nonzero(F[z])[0]:
+            if (x < tx0 or x >= tx1) and lab[z + 1, x] in ("LeftArm", "RightArm"):
+                lab[z, x] = lab[z + 1, x]
+    has_arms = any((lab == p).any() for p in ("LeftArm", "RightArm"))
+    has_legs = hip > 0
+    return lab, {"hip": hip, "neck": neck, "torso_x": [int(tx0), int(tx1)], "center_x": float(cx),
+                 "arms": bool(has_arms), "legs": bool(has_legs)}
+
+
+def carve(views_dir: Path, height: int, ncolors: int, parts_override: dict | None = None, square_limbs=True):
+    """Build the voxel model dict from the cut views."""
+    import numpy as np
+
+    fr_rgb, fr_m = _load_view(views_dir / "front.png")
+    sd_rgb, sd_m = _load_view(views_dir / "side.png")
+    has_back = (views_dir / "back.png").exists()
+    bk_rgb, bk_m = _load_view(views_dir / "back.png") if has_back else (fr_rgb, fr_m)
+    # one palette for all views, from the drawing's own pixels (sampled for speed)
+    pix = np.concatenate([fr_rgb[fr_m], sd_rgb[sd_m], bk_rgb[bk_m]])
+    pix = pix[:: max(1, len(pix) // 200000)]
+    pal = _palette(pix, ncolors)
+    n = len(pal)
+    Fi, F = _to_voxels(_nearest(pal, fr_rgb), fr_m, height, n)
+    Si, S = _to_voxels(_nearest(pal, sd_rgb), sd_m, height, n)
+    Bi, _ = _to_voxels(_nearest(pal, bk_rgb), bk_m, height, n, width=F.shape[1])
+    # flip rows so index 0 is the feet
+    F, S, Fi, Si, Bi = F[::-1], S[::-1], Fi[::-1], Si[::-1], Bi[::-1]
+    H, W = F.shape
+    D = S.shape[1]
+    lab, info = find_parts(F, parts_override)
+    # body centre depth: the middle of the side silhouette at the torso's bottom row
+    tz = min(info["hip"], H - 1)
+    srow = np.nonzero(S[tz])[0]
+    yc = (srow.min() + srow.max() + 1) / 2 if len(srow) else D / 2
+    info["center_y"] = float(yc)
+    vox = np.zeros((W, D, H), dtype=bool)
+    for z in range(H):
+        for x in np.nonzero(F[z])[0]:
+            ys = np.nonzero(S[z])[0]
+            if square_limbs and lab[z, x] in ("LeftArm", "RightArm"):
+                run = [r for r in _runs(F[z].tolist(), 0) if r[0] <= x < r[1]][0]
+                part_cols = [c for c in range(run[0], run[1]) if lab[z, c] == lab[z, x]]
+                t = max(1, len(part_cols))
+                ys = ys[(ys >= yc - t / 2) & (ys < yc + t / 2)]
+            vox[x, ys, z] = True
+    # drop specks: voxels whose 6 neighbours are all empty
+    nb = np.zeros_like(vox, dtype=int)
+    for ax in range(3):
+        for s in (1, -1):
+            nb += np.roll(vox, s, axis=ax) & True
+    vox &= nb > 0
+    # per-voxel colours: each face from the view that sees it; top/bottom from the nearest view
+    out = []
+    for x, y, z in zip(*np.nonzero(vox)):
+        col = vox[x, :, z].nonzero()[0]
+        row = vox[:, y, z].nonzero()[0]
+        df, db = y - col.min(), col.max() - y
+        ds = min(x - row.min(), row.max() - x)
+        cf, cb, cs = int(Fi[z, x]), int(Bi[z, x]), int(Si[z, y]) if S[z, y] else int(Fi[z, x])
+        base = cf if df <= min(db, ds) else (cb if db <= ds else cs)
+        out.append([int(x), int(y), int(z), lab[z, x] or "Torso", cs, cs, cb, cf, base, base])
+    # keep only the colours some face actually uses
+    used = sorted({c for v in out for c in v[4:]})
+    remap = {c: i for i, c in enumerate(used)}
+    for v in out:
+        v[4:] = [remap[c] for c in v[4:]]
+    pal = pal[used]
+    info.update({"size": [int(W), int(D), int(H)], "voxels_count": len(out)})
+    return {"format": "openro-vox/1", "size": [int(W), int(D), int(H)], "palette": pal.tolist(),
+            "faces": list(DIRS), "voxels": out, "parts": info}
+
+
+def parts_preview(model: dict, path: Path, scale: int = 8):
+    from PIL import Image
+
+    W, D, H = model["size"]
+    colors = {"Head": (240, 200, 60), "Torso": (60, 160, 230), "LeftArm": (230, 80, 80), "RightArm": (170, 60, 200),
+              "LeftLeg": (60, 200, 110), "RightLeg": (40, 120, 70)}
+    front = {}
+    for v in model["voxels"]:
+        x, y, z, part = v[:4]
+        if (x, z) not in front or y < front[(x, z)][0]:
+            front[(x, z)] = (y, part)
+    im = Image.new("RGB", (W, H), (255, 255, 255))
+    for (x, z), (_, part) in front.items():
+        im.putpixel((x, H - 1 - z), colors.get(part, (0, 0, 0)))
+    im.resize((W * scale, H * scale), Image.NEAREST).save(path)
+
+
+def cmd_carve(a) -> int:
+    _need_pil()
+    ov = json.loads(Path(a.parts).read_text()) if a.parts else None
+    model = carve(Path(a.views), a.height, a.colors, ov, not a.no_square_limbs)
+    out = Path(a.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(model))
+    parts_preview(model, out.with_name("parts.png"))
+    info = model["parts"]
+    problems = []
+    if not info["legs"]:
+        problems.append("no legs found (no two-run rows at the feet); fine for a creature or robe, otherwise set hip in --parts")
+    if not info["arms"]:
+        problems.append("no arms found outside the torso width; fine for a creature, otherwise set torso_x in --parts")
+    print(json.dumps({"pass": True, "warnings": problems, "parts": info, "palette": len(model["palette"]),
+                      "out": str(out)}))
+    return 0
+
+
+def apply_edits(model: dict, edits: list[dict]) -> dict:
+    """Edits: {"op": "fill"|"carve"|"paint", "box": [x0,y0,z0,x1,y1,z1] (inclusive), "color": [r,g,b], "part": name}.
+
+    fill adds voxels, carve removes them, paint recolours existing ones (all faces, or
+    only "faces": ["ny"] etc.). Colours not in the palette are added to it.
+    """
+    pal = [list(c) for c in model["palette"]]
+
+    def ci(rgb):
+        rgb = [int(v) for v in rgb]
+        if rgb not in pal:
+            pal.append(rgb)
+        return pal.index(rgb)
+
+    vox = {(v[0], v[1], v[2]): v for v in model["voxels"]}
+    for e in edits:
+        x0, y0, z0, x1, y1, z1 = e["box"]
+        cells = [(x, y, z) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1) for z in range(z0, z1 + 1)]
+        if e["op"] == "carve":
+            for c in cells:
+                vox.pop(c, None)
+        elif e["op"] == "fill":
+            c = ci(e["color"])
+            for p in cells:
+                vox[p] = [*p, e.get("part", "Torso")] + [c] * 6
+        elif e["op"] == "paint":
+            c = ci(e["color"])
+            idx = [4 + DIRS.index(f) for f in e.get("faces", DIRS)]
+            for p in cells:
+                if p in vox:
+                    for i in idx:
+                        vox[p][i] = c
+                    if "part" in e:
+                        vox[p][3] = e["part"]
+        else:
+            raise ValueError(f"unknown edit op {e['op']!r}")
+    W, D, H = model["size"]
+    xs = [p[0] for p in vox] or [0]
+    ys = [p[1] for p in vox] or [0]
+    zs = [p[2] for p in vox] or [0]
+    if min(xs) < 0 or min(ys) < 0 or min(zs) < 0:
+        raise ValueError("edits must stay at x, y, z >= 0")
+    model["size"] = [max(W, max(xs) + 1), max(D, max(ys) + 1), max(H, max(zs) + 1)]
+    model["palette"] = pal
+    model["voxels"] = list(vox.values())
+    return model
+
+
+def cmd_edit(a) -> int:
+    model = json.loads(Path(a.model).read_text())
+    model = apply_edits(model, json.loads(Path(a.edits).read_text()))
+    Path(a.out or a.model).write_text(json.dumps(model))
+    if (Path(a.out or a.model).parent / "parts.png").exists() or a.out:
+        try:
+            parts_preview(model, Path(a.out or a.model).with_name("parts.png"))
+        except ImportError:
+            pass
+    print(json.dumps({"pass": True, "voxels": len(model["voxels"]), "palette": len(model["palette"])}))
+    return 0
+
+
+def cmd_sheet(a) -> int:
+    _need_pil()
+    from PIL import Image, ImageDraw
+
+    d = Path(a.renders)
+    out = Path(a.out or d)
+    made = {}
+    for name in ("turntable", "idle"):
+        frames = sorted(d.glob(f"{name}_[0-9][0-9].png"))
+        if not frames:
+            continue
+        ims = [Image.open(f).convert("RGB") for f in frames]
+        w, h = ims[0].size
+        cols = min(len(ims), 8)
+        rows = math.ceil(len(ims) / cols)
+        sheet = Image.new("RGB", (w * cols, h * rows), (255, 255, 255))
+        dr = ImageDraw.Draw(sheet)
+        for i, im in enumerate(ims):
+            sheet.paste(im, ((i % cols) * w, (i // cols) * h))
+            dr.text(((i % cols) * w + 6, (i // cols) * h + 4), str(i), fill=(90, 90, 90))
+        sheet.save(out / f"{name}_sheet.png")
+        ms = 1000 // a.fps if name == "idle" else 120
+        ims[0].save(out / f"{name}.gif", save_all=True, append_images=ims[1:], duration=ms, loop=0)
+        made[name] = len(ims)
+    if a.front and (d / "front_ortho.png").exists():
+        # the sheet's front view beside the model's straight-on front render, same height
+        ref = Image.open(a.front).convert("RGBA")
+        ref = ref.crop(ref.getbbox())
+        mine = Image.open(d / "front_ortho.png").convert("RGB")
+        h = mine.height
+        bg = Image.new("RGBA", ref.size, (255, 255, 255, 255))
+        bg.alpha_composite(ref)
+        ref = bg.convert("RGB").resize((max(1, round(ref.width * h * 0.8 / ref.height)), round(h * 0.8)), Image.LANCZOS)
+        both = Image.new("RGB", (ref.width + mine.width + 20, h), (255, 255, 255))
+        both.paste(ref, (10, (h - ref.height) // 2))
+        both.paste(mine, (ref.width + 20, 0))
+        dr = ImageDraw.Draw(both)
+        dr.text((10, 4), "sheet front", fill=(90, 90, 90))
+        dr.text((ref.width + 26, 4), "model front", fill=(90, 90, 90))
+        both.save(out / "compare_front.png")
+        made["compare_front"] = 1
+    print(json.dumps({"pass": bool(made), "made": made, "out": str(out)}))
+    return 0 if made else 3
+
+
+# --------------------------------------------------------------------------- Blender
+
+def greedy_quads(filled_faces):
+    """filled_faces: dict (dir, slice, u, v) -> key. Returns [(dir, slice, u0, v0, u1, v1, key)].
+
+    Merges same-key faces in each slice into rectangles (classic greedy meshing).
+    """
+    by_slice = {}
+    for (d, k, u, v), key in filled_faces.items():
+        by_slice.setdefault((d, k), {})[(u, v)] = key
+    quads = []
+    for (d, k), cells in by_slice.items():
+        used = set()
+        for (u, v) in sorted(cells, key=lambda c: (c[1], c[0])):
+            if (u, v) in used:
+                continue
+            key = cells[(u, v)]
+            u1 = u
+            while (u1 + 1, v) in cells and (u1 + 1, v) not in used and cells[(u1 + 1, v)] == key:
+                u1 += 1
+            v1 = v
+            while all((uu, v1 + 1) in cells and (uu, v1 + 1) not in used and cells[(uu, v1 + 1)] == key
+                      for uu in range(u, u1 + 1)):
+                v1 += 1
+            for uu in range(u, u1 + 1):
+                for vv in range(v, v1 + 1):
+                    used.add((uu, vv))
+            quads.append((d, k, u, v, u1 + 1, v1 + 1, key))
+    return quads
+
+
+AXES = {"px": (0, 1), "nx": (0, -1), "py": (1, 1), "ny": (1, -1), "pz": (2, 1), "nz": (2, -1)}
+
+
+def mesh_data(model: dict):
+    """Exposed faces -> greedy quads -> (verts, faces, face_color, face_part). Voxel units, no offset."""
+    vox = {(v[0], v[1], v[2]): v for v in model["voxels"]}
+    faces = {}
+    for (x, y, z), v in vox.items():
+        p = (x, y, z)
+        for di, d in enumerate(DIRS):
+            ax, s = AXES[d]
+            n = list(p)
+            n[ax] += s
+            if tuple(n) in vox and vox[tuple(n)][3] == v[3]:
+                continue  # hidden inside the same part
+            if tuple(n) in vox and d in ("pz", "nz"):
+                continue  # between parts stacked vertically (neck, hips): hidden
+            if tuple(n) in vox and vox[tuple(n)][3] != v[3] and ax != 2:
+                # side by side different parts (arm against torso): keep the face so a moving
+                # arm never opens a hole, unless both sides are the same colour block
+                pass
+            b, c = (ax + 1) % 3, (ax + 2) % 3
+            faces[(d, p[ax], p[b], p[c])] = (v[4 + di], v[3])
+    quads = greedy_quads(faces)
+    verts, vidx, polys, pcol, ppart = [], {}, [], [], []
+    for d, k, u0, v0, u1, v1, (col, part) in quads:
+        ax, s = AXES[d]
+        b, c = (ax + 1) % 3, (ax + 2) % 3
+        plane = k + (1 if s > 0 else 0)
+        corners = [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]
+        if s < 0:
+            corners.reverse()
+        ids = []
+        for (u, v) in corners:
+            co = [0, 0, 0]
+            co[ax], co[b], co[c] = plane, u, v
+            key = (part, *co)
+            if key not in vidx:
+                vidx[key] = len(verts)
+                verts.append(tuple(co))
+            ids.append(vidx[key])
+        polys.append(ids)
+        pcol.append(col)
+        ppart.append(part)
+    return verts, polys, pcol, ppart
+
+
+def _bpy_args():
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
+    return argv
+
+
+def _clear_scene(bpy):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+
+
+def _palette_image(bpy, pal, name="voxel_palette"):
+    n = len(pal)
+    cells = 1
+    while cells * cells < n:
+        cells *= 2
+    cell_px = max(4, 64 // cells)
+    size = cells * cell_px
+    img = bpy.data.images.new(name, size, size, alpha=False)
+    px = [0.0] * (size * size * 4)
+    for i, (r, g, b) in enumerate(pal):
+        cx, cy = i % cells, i // cells
+        for yy in range(cy * cell_px, (cy + 1) * cell_px):
+            for xx in range(cx * cell_px, (cx + 1) * cell_px):
+                o = (yy * size + xx) * 4
+                # Blender image pixels are linear floats for float images, sRGB bytes otherwise;
+                # a byte image keeps sRGB, so store the sheet colours as they are
+                px[o:o + 4] = [r / 255, g / 255, b / 255, 1.0]
+    img.pixels.foreach_set(px)
+    img.update()
+    return img, cells
+
+
+def cmd_build(a) -> int:
+    import bpy
+    from mathutils import Matrix, Quaternion, Vector
+
+    model = json.loads(Path(a.model).read_text())
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    name = a.name
+    W, D, H = model["size"]
+    info = model["parts"]
+    height_m = a.studs * a.meters_per_stud
+    vs = height_m / H  # metres per voxel
+    cx, cy = info["center_x"], info["center_y"]
+    _clear_scene(bpy)
+    scene = bpy.context.scene
+    scene.render.fps = a.fps
+
+    verts, polys, pcol, ppart = mesh_data(model)
+    co = [((x - cx) * vs, (y - cy) * vs, z * vs) for (x, y, z) in verts]
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(co, [], polys)
+    me.validate()
+    me.update()
+    obj = bpy.data.objects.new(name, me)
+    scene.collection.objects.link(obj)
+
+    img, cells = _palette_image(bpy, model["palette"], f"{name}_palette")
+    img.filepath_raw = str(out / f"{name}_palette.png")
+    img.file_format = "PNG"
+    img.save()
+    uv = me.uv_layers.new(name="UVMap")
+    for poly, col in zip(me.polygons, pcol):
+        u = ((col % cells) + 0.5) / cells
+        v = ((col // cells) + 0.5) / cells
+        for li in poly.loop_indices:
+            uv.data[li].uv = (u, v)
+    mat = bpy.data.materials.new(f"{name}_mat")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    bsdf = nt.nodes.get("Principled BSDF")
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = img
+    tex.interpolation = "Closest"
+    nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    bsdf.inputs["Roughness"].default_value = 0.85
+    me.materials.append(mat)
+
+    # rig: one bone per part, every vertex bound to its part's bone at weight 1
+    hip, neck = info["hip"] * vs, info["neck"] * vs
+    parts_present = sorted(set(ppart))
+    zr = {}  # part -> [lowest z, highest z + 1, min x, max x + 1] in voxels
+    for v in model["voxels"]:
+        r = zr.setdefault(v[3], [10 ** 9, -1, 10 ** 9, -1])
+        r[0], r[1] = min(r[0], v[2]), max(r[1], v[2] + 1)
+        r[2], r[3] = min(r[2], v[0]), max(r[3], v[0] + 1)
+    arm = bpy.data.armatures.new(f"{name}_rig")
+    rig = bpy.data.objects.new(f"{name}_Rig", arm)
+    scene.collection.objects.link(rig)
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.mode_set(mode="EDIT")
+    eb = arm.edit_bones
+
+    def bone(bname, head, tail, parent=None):
+        b = eb.new(bname)
+        b.head, b.tail = Vector(head), Vector(tail)
+        if parent:
+            b.parent = eb[parent]
+        return b
+
+    bone("Root", (0, 0, 0), (0, 0, max(hip, height_m * 0.1)))
+    bone("Torso", (0, 0, hip), (0, 0, neck), "Root")
+    if "Head" in parts_present:
+        bone("Head", (0, 0, neck), (0, 0, height_m), "Torso")
+    for side in ("Left", "Right"):
+        if f"{side}Arm" in parts_present:
+            lo, hi, x0, x1 = zr[f"{side}Arm"]
+            ax = ((x0 + x1) / 2 - cx) * vs
+            bone(f"{side}Arm", (ax, 0, (hi - 0.5) * vs), (ax, 0, lo * vs), "Torso")
+        if f"{side}Leg" in parts_present:
+            lo, hi, x0, x1 = zr[f"{side}Leg"]
+            lx = ((x0 + x1) / 2 - cx) * vs
+            bone(f"{side}Leg", (lx, 0, hi * vs), (lx, 0, lo * vs), "Root")
+    bpy.ops.object.mode_set(mode="OBJECT")
+    obj.parent = rig
+    mod = obj.modifiers.new("Armature", "ARMATURE")
+    mod.object = rig
+    by_group = {}
+    for poly, part in zip(me.polygons, ppart):
+        by_group.setdefault(part, set()).update(poly.vertices)
+    for part, ids in by_group.items():
+        obj.vertex_groups.new(name=part).add(sorted(ids), 1.0, "REPLACE")
+
+    # idle loop: small sways about world axes, arms only swing outward so they never enter the torso
+    frames = max(2, round(a.idle * a.fps))
+    act = bpy.data.actions.new(f"{name}_Idle")
+    rig.animation_data_create()
+    rig.animation_data.action = act
+    deg = math.radians
+    sway = {
+        "Torso": [((1, 0, 0), deg(1.5), 0.0, False), ((0, 0, 1), deg(1.5), 0.25, False)],
+        "Head": [((0, 0, 1), deg(5.0), 0.1, False), ((1, 0, 0), deg(2.5), 0.5, False)],
+        "LeftArm": [((0, 1, 0), -deg(5.0), 0.0, True), ((1, 0, 0), deg(4.0), 0.3, False)],
+        "RightArm": [((0, 1, 0), deg(5.0), 0.0, True), ((1, 0, 0), -deg(4.0), 0.3, False)],
+    }
+    step = max(1, a.fps // 10)
+    keys = list(range(0, frames, step)) + [frames]
+    for pb in rig.pose.bones:
+        pb.rotation_mode = "QUATERNION"
+    for f in keys:
+        t = (f % frames) / frames
+        for bname, motions in sway.items():
+            if bname not in rig.pose.bones:
+                continue
+            pb = rig.pose.bones[bname]
+            rest = pb.bone.matrix_local.to_3x3()
+            q = Quaternion()
+            for axis, amp, ph, outward in motions:
+                s = 0.5 - 0.5 * math.cos(2 * math.pi * (t + ph)) if outward else math.sin(2 * math.pi * (t + ph))
+                q = Quaternion(axis, amp * s) @ q
+            local = (rest.inverted() @ q.to_matrix() @ rest).to_quaternion()
+            pb.rotation_quaternion = local
+            pb.keyframe_insert("rotation_quaternion", frame=f + 1)
+    scene.frame_start, scene.frame_end = 1, frames + 1
+    for fc in (act.fcurves if hasattr(act, "fcurves") else []):
+        for kp in fc.keyframe_points:
+            kp.interpolation = "BEZIER"
+    scene.frame_set(1)
+
+    # exports
+    bpy.ops.object.select_all(action="DESELECT")
+    rig.select_set(True)
+    obj.select_set(True)
+    bpy.context.view_layer.objects.active = rig
+    fwd = "Z" if a.flip_forward else "-Z"
+    bpy.ops.export_scene.fbx(filepath=str(out / f"{name}.fbx"), use_selection=True,
+                             object_types={"ARMATURE", "MESH"}, add_leaf_bones=False, bake_anim=True,
+                             bake_anim_use_all_actions=False, bake_anim_use_nla_strips=False,
+                             bake_anim_force_startend_keying=True, bake_anim_simplify_factor=0.0,
+                             path_mode="COPY", embed_textures=True, mesh_smooth_type="FACE",
+                             axis_forward=fwd, axis_up="Y", global_scale=a.export_scale,
+                             apply_scale_options="FBX_SCALE_ALL")
+    bpy.ops.export_scene.gltf(filepath=str(out / f"{name}.glb"), export_format="GLB", use_selection=True,
+                              export_animations=True)
+    bpy.ops.wm.obj_export(filepath=str(out / f"{name}.obj"), export_selected_objects=True,
+                          export_materials=True, path_mode="COPY", export_animation=False)
+    img.pack()
+    bpy.ops.wm.save_as_mainfile(filepath=str(out / f"{name}.blend"))
+    tris = sum(len(p.vertices) - 2 for p in me.polygons)
+    rep = {"pass": True, "name": name, "out": str(out), "triangles": tris, "voxels": len(model["voxels"]),
+           "height_studs": a.studs, "height_m": height_m, "bones": [b.name for b in arm.bones],
+           "idle_frames": frames, "fps": a.fps, "palette": len(model["palette"])}
+    print("VOXEL_BUILD " + json.dumps(rep))
+    (out / "build.json").write_text(json.dumps(rep, indent=1))
+    return 0
+
+
+def _render_setup(bpy, res, samples):
+    sc = bpy.context.scene
+    sc.render.engine = "CYCLES"
+    sc.cycles.device = "CPU"
+    sc.cycles.samples = samples
+    sc.cycles.use_denoising = False
+    sc.render.resolution_x, sc.render.resolution_y = res
+    sc.render.film_transparent = False
+    sc.view_settings.view_transform = "Standard"
+    world = sc.world or bpy.data.worlds.new("World")
+    sc.world = world
+    world.use_nodes = True
+    bg = world.node_tree.nodes.get("Background")
+    bg.inputs[0].default_value = (0.86, 0.88, 0.9, 1)
+    bg.inputs[1].default_value = 0.9
+    sun = bpy.data.objects.new("Sun", bpy.data.lights.new("Sun", "SUN"))
+    sun.data.energy = 3.0
+    sun.rotation_euler = (math.radians(50), math.radians(10), math.radians(-35))
+    sc.collection.objects.link(sun)
+    return sc
+
+
+def cmd_render(a) -> int:
+    import bpy
+    from mathutils import Vector
+
+    bpy.ops.wm.open_mainfile(filepath=str(Path(a.blend).resolve()))
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    sc = _render_setup(bpy, (a.size, a.size), a.samples)
+    meshes = [o for o in sc.objects if o.type == "MESH"]
+    pts = [o.matrix_world @ Vector(c) for o in meshes for c in o.bound_box]
+    lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
+    hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+    mid = (lo + hi) / 2
+    h = hi.z - lo.z
+    cam = bpy.data.objects.new("Cam", bpy.data.cameras.new("Cam"))
+    sc.collection.objects.link(cam)
+    sc.camera = cam
+    cam.data.type = "ORTHO"
+    cam.data.ortho_scale = h * 1.25
+    pivot = bpy.data.objects.new("Pivot", None)
+    sc.collection.objects.link(pivot)
+    pivot.location = mid
+    cam.parent = pivot
+    dist = h * 4
+    made = []
+
+    def shoot(path, yaw_deg, pitch_deg=12):
+        yaw, pitch = math.radians(yaw_deg), math.radians(pitch_deg)
+        # yaw 0 = looking at the model's front (camera on -Y)
+        cam.location = (dist * math.sin(yaw) * math.cos(pitch), -dist * math.cos(yaw) * math.cos(pitch),
+                        dist * math.sin(pitch))
+        direction = -Vector(cam.location)
+        cam.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
+        sc.render.filepath = str(path)
+        bpy.ops.render.render(write_still=True)
+        made.append(Path(path).name)
+
+    sc.frame_set(sc.frame_start)
+    for i in range(a.turns):
+        shoot(out / f"turntable_{i:02d}.png", 360 * i / a.turns)
+    n = max(2, a.idle_frames)
+    span = sc.frame_end - sc.frame_start
+    for i in range(n):
+        sc.frame_set(sc.frame_start + round(span * i / n))
+        shoot(out / f"idle_{i:02d}.png", 30, 8)
+    sc.frame_set(sc.frame_start)
+    rigs = [o for o in sc.objects if o.type == "ARMATURE"]
+    for r in rigs:
+        r.data.pose_position = "REST"  # the straight-on comparison uses the rest pose, not an idle frame
+    shoot(out / "front_ortho.png", 0, 0)
+    for r in rigs:
+        r.data.pose_position = "POSE"
+    print("VOXEL_RENDER " + json.dumps({"pass": True, "out": str(out), "made": made}))
+    return 0
+
+
+# --------------------------------------------------------------------------- cli
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("cut", help="find and cut the views on a reference sheet")
+    p.add_argument("sheet"); p.add_argument("--out", required=True)
+    p.add_argument("--views", default="front,side,back", help="panel names left to right: front, side, back, skip")
+    p.add_argument("--side-faces", choices=["left", "right"], default="left",
+                   help="which way the character faces in the side view")
+    p.add_argument("--tol", type=int, default=28, help="background colour tolerance (0-255)")
+    p = sub.add_parser("carve", help="views -> model.vox.json")
+    p.add_argument("views"); p.add_argument("--out", required=True)
+    p.add_argument("--height", type=int, default=48, help="model height in voxels (32 pet, 48 character, 64+ boss)")
+    p.add_argument("--colors", type=int, default=24, help="palette size")
+    p.add_argument("--parts", help='JSON overrides: {"hip": z, "head_from": z, "torso_x": [x0, x1]}')
+    p.add_argument("--no-square-limbs", action="store_true", help="keep arms at full hull depth")
+    p = sub.add_parser("edit", help="apply a JSON list of fill/carve/paint edits")
+    p.add_argument("model"); p.add_argument("edits"); p.add_argument("--out")
+    p = sub.add_parser("sheet", help="contact sheets and GIFs from the renders")
+    p.add_argument("renders"); p.add_argument("--out"); p.add_argument("--fps", type=int, default=8)
+    p.add_argument("--front", help="views/front.png, to add compare_front.png (sheet front beside model front)")
+    p = sub.add_parser("build", help="(Blender) model.vox.json -> rigged, animated mesh and exports")
+    p.add_argument("model"); p.add_argument("--out", required=True); p.add_argument("--name", default="VoxelModel")
+    p.add_argument("--studs", type=float, default=5.0, help="model height in studs (Roblox character ~5)")
+    p.add_argument("--meters-per-stud", type=float, default=0.28)
+    p.add_argument("--idle", type=float, default=2.0, help="idle loop length in seconds")
+    p.add_argument("--fps", type=int, default=30)
+    p.add_argument("--export-scale", type=float, default=1.0)
+    p.add_argument("--flip-forward", action="store_true", help="export facing the other way (if Studio shows its back)")
+    p = sub.add_parser("render", help="(Blender) turntable and idle frames of the built .blend")
+    p.add_argument("blend"); p.add_argument("--out", required=True)
+    p.add_argument("--size", type=int, default=360); p.add_argument("--samples", type=int, default=64)
+    p.add_argument("--turns", type=int, default=8); p.add_argument("--idle-frames", type=int, default=16)
+    a = ap.parse_args(argv)
+    return {"cut": cmd_cut, "carve": cmd_carve, "edit": cmd_edit, "sheet": cmd_sheet,
+            "build": cmd_build, "render": cmd_render}[a.cmd](a)
+
+
+if __name__ == "__main__":
+    sys.exit(main(_bpy_args()))

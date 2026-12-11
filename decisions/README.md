@@ -12,5 +12,6 @@ Cayleb's rulings on the art, one file each. Every agent doing art for an Open-Ro
 | [ART-006](ART-006-clean-frames.md) | No green fringe, no ghosted or overlaid frames |
 | [ART-007](ART-007-no-clipping.md) | Nothing clips out of frame, neither the character nor any effect |
 | [ART-008](ART-008-keypose-sheet-omni.md) | A start/end pose sheet from his image tool, Omni 1.2 Flash in Flow draws the motion between |
+| [MODEL-001](MODEL-001-voxel-from-sheet.md) | 3D voxel models come from one reference sheet, carved, rigged and checked by free scripts in Blender; never RoPilot or a paid generator |
 
 Format: id, the decision as the title, date, who accepted it, why, what it rules out, and where it is enforced.
