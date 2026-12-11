@@ -253,7 +253,8 @@ def convert(clip: list[np.ndarray], master: np.ndarray, meta: dict, palette: np.
 # ---------------------------------------------------------------- compare
 def route_stats(frames: list[np.ndarray], master: np.ndarray, palette: np.ndarray, min_height: int | None) -> dict:
     gy = pf.foot_line(master)
-    rep = pf.check_frames(frames, palette, ground_y=gy, master_area=pf.area(master), min_height=min_height)
+    rep = pf.check_frames(frames, palette, ground_y=gy, master_area=pf.area(master), min_height=min_height,
+                          master=master)
     mm = master[..., 3] > 127
     mcols, mcount = np.unique(master[mm][:, :3], axis=0, return_counts=True)
     mhist = {tuple(c): n / mcount.sum() for c, n in zip(map(tuple, mcols), mcount)}
@@ -329,6 +330,7 @@ def main(argv=None) -> int:
     p.add_argument("--holds", default="2", help="ticks at 24 fps per pose: one number or a comma list")
     p.add_argument("--min-height", type=int); p.add_argument("--key-tol", type=int, default=70)
     p.add_argument("--airborne", default="", help="pose numbers allowed off the ground, e.g. 7,8")
+    p.add_argument("--planted", action="store_true", help="feet must not slide sideways (idles, attacks without a step)")
     p = sub.add_parser("compare")
     p.add_argument("--master", required=True); p.add_argument("-o", "--out", required=True)
     p.add_argument("--route", action="append", required=True, help="name=folder of frames")
@@ -388,7 +390,7 @@ def main(argv=None) -> int:
             pf.save_rgba(f, out / "frames" / f"{a.name}_{i + 1:02d}.png")
         airborne = {int(x) for x in a.airborne.split(",") if x.strip()}
         rep = pf.check_frames(frames, palette, ground_y=meta["groundLine"], master_area=meta["masterArea"],
-                              airborne=airborne, min_height=a.min_height)
+                              airborne=airborne, min_height=a.min_height, master=master, planted=a.planted)
         if not is_sheet:
             picked = pick_poses(len(clip), a.poses, a.loop)
             spill = [outside_window(clip[i], meta, a.key_tol) for i in picked]

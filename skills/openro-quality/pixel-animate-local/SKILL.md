@@ -56,7 +56,7 @@ python3 scripts/comfy_run.py workflows/comfy/ltx25_flf2v_pixel.api.json \
   --set SEED=<1,2,3> --set LENGTH=33 --set WIDTH=512 --set HEIGHT=512 -o work/<name>/<action>_s<seed>
 python3 scripts/pixel_from_video.py convert work/<name>/<action>_s<seed> --master art/master/<name>.png \
   --prep work/<name>/prep/prep.json -o work/<name>/<action>_s<seed>/pixel --name <name>_<action> \
-  --poses 16 [--loop for idles] --min-height 112 [--airborne 7,8 for jumps]
+  --poses 16 [--loop for idles] --min-height 112 [--airborne 7,8 for jumps] [--planted for idles and attacks that don't step]
 ```
 - Motion line: what moves and how, in plain words, camera locked, side view, same size ("pixel art goblin idle, chest rises, ears twitch, dagger hand sways, locked camera, side view"). Never name an anime character in a prompt; the master carries who it is.
 - Three seeds per action. Read each `*_sheet.png` and `*_check.json` (PNG and JSON only; never the clip or GIF). Keep the seed whose check passes with the most motion and least drift. If none passes, try three more seeds or a tighter motion line before anything else.
@@ -76,6 +76,14 @@ First-last-frame alone lets the model invent the motion, which is where incohere
 5. **Snap and judge** exactly as above: `pixel_from_video.py convert` (now also fails a frame that draws more than 12 art px outside the canvas), then `compare` against PixelLab's frames for the same action.
 
 Needs on the desktop: Lightricks' ComfyUI-LTXVideo custom nodes (`LTXICLoRALoaderModelOnly`, `LTXAddVideoICLoRAGuide`) and `ltx-2.3-22b-ic-lora-union-control-ref0.5.safetensors` in `models/loras` (gated on Hugging Face like the base model: Cayleb accepts it himself). If the LoRA fails to load on the int8 transformer, use the bf16 transformer. The official reference graph is `example_workflows/2.5/LTX-2.5_ICLoRA_Union_Control_Distilled.json` in that node pack.
+
+## Owner's corrections are checks, and the builder never grades its own art
+
+The coordinator (Dec 11), from rules Cayleb had it adopt: every art correction he has made is an automatic pass/fail where code can test it, and whatever built the frames never grades them.
+- Already in `pixel_frames.py check` (and therefore in `convert` and `compare`): green or key fringe (`keyResidue`), soft alpha, off-palette pixels, ghosting (two poses overlaid), repeated drawn frames, feet off the ground line, scale drift, 2x-grid "half detail", height below the rules, see-through holes, and (convert) limbs drawn outside the canvas.
+- Added Dec 11, active when `--master` is given: palette loss (a frame keeps under 70% of the master's main colours), soft or blurry pixels boiled into speckle (lone pixels more than twice the master's rate), and with `--planted` feet sliding sideways more than 4 px from the master's stance (a weapon hitting the ground beside the feet is ignored). The approved PixelLab goblin passes all three.
+- Invented outfits and wrong characters can't be tested by code past palette loss and off-palette colours: that is the grader's job below.
+- Before anything reaches Cayleb, a fresh subagent that never saw the build grades the PNG contact sheets and `compare.json` against the master and the PixelLab frames for the same action, and lists what fails (identity, outfit, motion read, flicker, drift). Only results it passes go to him, as side-by-side GIFs with one plain line each. A new correction from him becomes a new check here, not a new line in a prompt.
 
 ## Comparing with PixelLab (the goblin first)
 

@@ -169,3 +169,42 @@ def test_check_flags_a_sprite_shorter_than_the_rules():
     rep = pf.check_frames([_noisy_sprite()], pal, min_height=110)
     assert any("px tall" in p for p in rep["problems"])
     assert pf.check_frames([_noisy_sprite()], pal, min_height=56)["pass"]
+
+
+# ---- the owner's art corrections as pass/fail (palette loss, soft/blurry boil, feet sliding)
+def test_master_against_itself_passes_the_master_checks():
+    m = sprite()
+    rep = pf.check_frames([m, m.copy()], pf.extract_palette(m), ground_y=28, master=m, planted=True)
+    assert [p for p in rep["problems"] if "same drawing" not in p] == []
+    assert rep["frames"][0]["masterColoursKept"] == 1.0
+
+
+def test_palette_loss_fails():
+    m = sprite()
+    flat = m.copy()
+    op = flat[..., 3] > 127
+    flat[op, :3] = SKIN  # dark trim and cloth gone: one colour left
+    rep = pf.check_frames([flat], pf.extract_palette(m), ground_y=28, master=m)
+    assert any("palette loss" in p for p in rep["problems"])
+
+
+def test_soft_pixels_boiled_into_speckle_fail():
+    m = sprite()
+    noisy = m.copy()
+    rng = np.random.default_rng(0)
+    ys, xs = np.nonzero(noisy[..., 3] > 127)
+    for k in rng.choice(len(ys), size=len(ys) // 4, replace=False):
+        noisy[ys[k], xs[k], :3] = CLOTH if tuple(noisy[ys[k], xs[k], :3]) != CLOTH else DARK
+    rep = pf.check_frames([noisy], pf.extract_palette(m), ground_y=28, master=m)
+    assert any("speckle" in p for p in rep["problems"])
+
+
+def test_feet_sliding_fails_only_when_planted():
+    m = sprite()
+    slid = sprite(x=17)
+    pal = pf.extract_palette(m)
+    assert not any("slid" in p for p in pf.check_frames([slid], pal, ground_y=28, master=m)["problems"])
+    rep = pf.check_frames([slid], pal, ground_y=28, master=m, planted=True)
+    assert any("slid" in p for p in rep["problems"])
+    rep = pf.check_frames([slid], pal, ground_y=28, master=m, planted=True, airborne={1})
+    assert not any("slid" in p for p in rep["problems"])

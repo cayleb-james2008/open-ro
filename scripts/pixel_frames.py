@@ -16,7 +16,8 @@ draws, blends, moves or composites body parts. It only:
   register  put the feet of every grounded frame on the master's ground line
   fxsplit   split an effect layer from a frame drawn over the body frame (diff)
   check     the look checks: key residue, off-palette, soft alpha, holes, foot line,
-            scale, ghosting (two poses overlaid), repeated drawn frames
+            scale, ghosting (two poses overlaid), repeated drawn frames; with --master also
+            palette loss, soft/blurry speckle and (--planted) feet sliding sideways
   sheet     PNG contact sheet with ground line, height guide, frame numbers, holds
   play      expand drawn poses with holds to a 24 fps timeline, write the grading
             GIF (for the owner only; agents never open it) and timeline.json
@@ -288,11 +289,78 @@ def register_feet(arr: np.ndarray, ground_y: int) -> np.ndarray:
 
 
 # ---------------------------------------------------------------- checks
+def main_colours(arr: np.ndarray, min_share: float = 0.005) -> set[tuple]:
+    """The master's colours that cover a real part of it (not single accent pixels)."""
+    op = arr[..., 3] > 127
+    if not op.any():
+        return set()
+    cols, n = np.unique(arr[op][:, :3], axis=0, return_counts=True)
+    keep = n >= max(4, min_share * op.sum())
+    return {tuple(int(v) for v in c) for c in cols[keep]}
+
+
+def speckle_share(arr: np.ndarray) -> float:
+    """Share of opaque pixels whose colour matches none of their opaque 4-neighbours: the
+    salt-and-pepper boil a blurred or soft frame turns into once it is snapped to a palette."""
+    op = arr[..., 3] > 127
+    if not op.any():
+        return 0.0
+    rgb = arr[..., :3].astype(np.int32)
+    code = (rgb[..., 0] << 16) | (rgb[..., 1] << 8) | rgb[..., 2]
+    code = np.where(op, code, -1)
+    pad = np.pad(code, 1, constant_values=-2)
+    c = pad[1:-1, 1:-1]
+    same = np.zeros(c.shape, bool)
+    nbrs = 0
+    for nb in (pad[:-2, 1:-1], pad[2:, 1:-1], pad[1:-1, :-2], pad[1:-1, 2:]):
+        same |= nb == c
+        nbrs = nbrs + (nb >= 0)
+    lonely = op & ~same & (nbrs >= 3)  # interior pixels only; outline tips are fine
+    return float(lonely.sum() / op.sum())
+
+
+def foot_span(arr: np.ndarray, rows: int = 3) -> tuple[int, int] | None:
+    fy = foot_line(arr)
+    if fy is None:
+        return None
+    xs = np.nonzero(arr[max(0, fy - rows + 1):fy + 1, :, 3] > 127)[1]
+    return (int(xs.min()), int(xs.max())) if len(xs) else None
+
+
+def foot_x(arr: np.ndarray, rows: int = 3, xspan: tuple[int, int] | None = None) -> float | None:
+    """Mean column of the lowest `rows` opaque rows: where the feet stand. With `xspan`
+    (the master's feet, widened), only those columns count, so a club or blade that hits
+    the ground beside the feet isn't taken for a step."""
+    a = arr[..., 3] > 127
+    if xspan is not None:
+        a = a.copy()
+        a[:, :max(0, xspan[0])] = False
+        a[:, xspan[1] + 1:] = False
+    ys = np.nonzero(a.any(1))[0]
+    if not len(ys):
+        return None
+    fy = int(ys.max())
+    xs = np.nonzero(a[max(0, fy - rows + 1):fy + 1])[1]
+    return float(xs.mean())
+
+
 def check_frames(frames: list[np.ndarray], palette: np.ndarray, key=None, ground_y: int | None = None,
                  master_area: int | None = None, airborne: set[int] | None = None,
                  scale_band=(0.72, 1.38), ghost_ratio: float = 1.18, hole_px: int = 40,
-                 min_height: int | None = None, max_doubled: float = 0.9) -> dict:
+                 min_height: int | None = None, max_doubled: float = 0.9,
+                 master: np.ndarray | None = None, planted: bool = False,
+                 min_colour_keep: float = 0.7, max_slide: float = 4.0) -> dict:
+    """With `master`, three more of the owner's corrections become pass/fail: palette loss
+    (a frame dropped the master's main colours), soft/blurry boil (far more lone speckle
+    pixels than the master has) and, with `planted`, feet sliding sideways (idles and
+    attacks that should not step)."""
     airborne = airborne or set()
+    m_cols = main_colours(master) if master is not None else set()
+    m_speck = speckle_share(master) if master is not None else 0.0
+    m_span = foot_span(master) if master is not None else None
+    if m_span is not None:
+        m_span = (m_span[0] - 8, m_span[1] + 8)
+    m_foot = foot_x(master, xspan=m_span) if master is not None else None
     pal = {tuple(int(v) for v in c) for c in palette}
     problems: list[str] = []
     rows = []
@@ -340,6 +408,22 @@ def check_frames(frames: list[np.ndarray], palette: np.ndarray, key=None, ground
             problems.append(f"frame {i + 1}: bigger than both neighbours, looks like two poses overlaid")
         if row["repeatOfPrevious"]:
             problems.append(f"frame {i + 1}: same drawing as frame {i}; use a hold in the timing, not a copy")
+        if master is not None:
+            have = {tuple(int(v) for v in c) for c in rgb.tolist()} if len(rgb) else set()
+            kept = len(m_cols & have) / len(m_cols) if m_cols else 1.0
+            row["masterColoursKept"] = round(kept, 3)
+            if kept < min_colour_keep:
+                problems.append(f"frame {i + 1}: keeps only {kept:.0%} of the master's main colours (palette loss)")
+            row["speckle"] = round(speckle_share(f), 4)
+            if row["speckle"] > max(2 * m_speck, m_speck + 0.01):
+                problems.append(f"frame {i + 1}: {row['speckle']:.1%} lone speckle pixels vs the master's {m_speck:.1%} (soft or blurry pixels boiled into noise)")
+            fx = foot_x(f, xspan=m_span)
+            row["footShift"] = None if (fx is None or m_foot is None) else round(fx - m_foot, 2)
+            if planted and (i + 1) not in airborne and m_foot is not None:
+                if fx is None:
+                    problems.append(f"frame {i + 1}: no feet where the master stands (feet slid away)")
+                elif abs(row["footShift"]) > max_slide:
+                    problems.append(f"frame {i + 1}: feet slid {row['footShift']:+.1f} px sideways from the master's stance")
         rows.append(row)
     return {"pass": not problems, "problems": problems, "frames": rows, "masterArea": master_area, "groundLine": ground_y}
 
@@ -537,6 +621,7 @@ def main(argv=None) -> int:
         p.add_argument("-o", "--out")
         p.add_argument("--scale", type=int, default=3); p.add_argument("--timing", default="")
         p.add_argument("--min-height", type=int, help="sprite height in px from art/pixel_rules.json")
+        p.add_argument("--planted", action="store_true", help="feet must stay where the master stands (idles, attacks without a step)")
 
     p = sub.add_parser("fxsplit", help="effect layer = frame drawn over the body minus the body")
     p.add_argument("--drawn", required=True); p.add_argument("--body", required=True); p.add_argument("-o", "--out", required=True)
@@ -636,7 +721,8 @@ def main(argv=None) -> int:
     if a.cmd == "check":
         if pal is None:
             ap.error("check needs --palette")
-        rep = check_frames(frames, pal, key, ground, data.get("masterArea"), airborne, min_height=a.min_height)
+        rep = check_frames(frames, pal, key, ground, data.get("masterArea"), airborne, min_height=a.min_height,
+                           master=m if a.master else None, planted=a.planted)
         if a.out:
             Path(a.out).write_text(json.dumps(rep, indent=1))
         print("PASS" if rep["pass"] else "FAIL")
@@ -648,7 +734,8 @@ def main(argv=None) -> int:
         holds = parse_timing(a.timing, len(frames)) if a.timing else None
         flags = None
         if pal is not None:
-            rep = check_frames(frames, pal, key, ground, data.get("masterArea"), airborne)
+            rep = check_frames(frames, pal, key, ground, data.get("masterArea"), airborne,
+                               master=m if a.master else None, planted=a.planted)
             flags = {int(p.split(":")[0].split()[1]) for p in rep["problems"]}
         sheet = contact_sheet(frames, a.scale, ground, top, holds, flags=flags)
         out = a.out or "contact_sheet.png"
