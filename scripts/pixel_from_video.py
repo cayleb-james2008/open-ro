@@ -55,6 +55,49 @@ def prep(master: np.ndarray, video_w: int, video_h: int, palette: np.ndarray) ->
     return canvas, meta
 
 
+def sheet_prep(master: np.ndarray, template: list[np.ndarray], cols: int, rows: int, sheet_w: int, sheet_h: int,
+               palette: np.ndarray) -> tuple[Image.Image, Image.Image, dict]:
+    """Whole-sheet route (an image-edit model swaps the character into a pose sheet).
+    The template is our OWN pose frames for one action (an earlier kit, the PixelLab goblin,
+    an LTX clip already converted), each drawn at the master's size. Every cell gets one
+    pose blown up by the same whole number on the key colour, so the model's sheet maps
+    cell by cell back onto the master's grid exactly like a video frame does."""
+    h, w = master.shape[:2]
+    cw, ch = sheet_w // cols, sheet_h // rows
+    k = min(cw // w, ch // h)
+    if k < 2:
+        raise ValueError(f"cells of {cw}x{ch} are too small for a {w}x{h} master; use a bigger sheet or fewer cells")
+    if len(template) > cols * rows:
+        raise ValueError(f"{len(template)} template poses do not fit a {cols}x{rows} sheet")
+    key_name = pf.pick_key(palette)
+    key = pf.KEYS[key_name]
+    ox, oy = (cw - w * k) // 2, (ch - h * k) // 2
+    sheet = Image.new("RGB", (sheet_w, sheet_h), key)
+    for i, pose in enumerate(template):
+        if pose.shape[:2] != (h, w):
+            raise ValueError(f"template pose {i + 1} is {pose.shape[1]}x{pose.shape[0]}, the master is {w}x{h}")
+        big = Image.fromarray(pose, "RGBA").resize((w * k, h * k), Image.NEAREST)
+        sheet.paste(big, ((i % cols) * cw + ox, (i // cols) * ch + oy), big)
+    ref = Image.new("RGB", (cw, ch), key)
+    big = Image.fromarray(master, "RGBA").resize((w * k, h * k), Image.NEAREST)
+    ref.paste(big, (ox, oy), big)
+    meta = {"scale": k, "offset": [ox, oy], "masterSize": [w, h], "videoSize": [cw, ch],
+            "key": key_name, "groundLine": pf.foot_line(master), "masterArea": pf.area(master),
+            "masterHeight": pf.sprite_height(master), "grid": [cols, rows], "count": len(template),
+            "sheetSize": [sheet_w, sheet_h]}
+    return sheet, ref, meta
+
+
+def sheet_cells(sheet: np.ndarray, meta: dict) -> list[np.ndarray]:
+    """Cut the model's returned sheet back into cells (any returned size is scaled to the
+    size the template was sent at first)."""
+    sw, sh = meta["sheetSize"]
+    if sheet.shape[1] != sw or sheet.shape[0] != sh:
+        sheet = np.array(Image.fromarray(sheet, "RGBA").resize((sw, sh), Image.LANCZOS))
+    cols, rows = meta["grid"]
+    return pf.split_grid(sheet, cols, rows, meta["count"])
+
+
 # ---------------------------------------------------------------- load clip
 def load_clip(src: Path) -> list[np.ndarray]:
     if src.is_dir():
@@ -164,8 +207,9 @@ def deflicker(frames: list[np.ndarray], loop: bool, max_dist: int = 90) -> list[
 
 
 def convert(clip: list[np.ndarray], master: np.ndarray, meta: dict, palette: np.ndarray, poses: int,
-            loop: bool, keep_master_first: bool = True, key_tol: int = 70) -> list[np.ndarray]:
-    picks = pick_poses(len(clip), poses, loop)
+            loop: bool, keep_master_first: bool = True, key_tol: int = 70,
+            every_frame: bool = False) -> list[np.ndarray]:
+    picks = list(range(len(clip))) if every_frame else pick_poses(len(clip), poses, loop)
     frames = [frame_to_grid(clip[i], meta, palette, key_tol) for i in picks]
     if keep_master_first:
         frames[0] = pf.clean_frame(master, palette)
@@ -239,8 +283,13 @@ def main(argv=None) -> int:
     p = sub.add_parser("prep")
     p.add_argument("master"); p.add_argument("-o", "--out", required=True)
     p.add_argument("--size", default="640x640", help="video size the model renders, WxH (multiples of 16)")
+    p = sub.add_parser("sheet-prep", help="whole-sheet route: template pose sheet + character reference")
+    p.add_argument("master"); p.add_argument("--template", required=True, help="folder of our own pose PNGs, master size")
+    p.add_argument("--grid", default="4x4"); p.add_argument("--sheet", default="1536x1536", help="sheet size WxH")
+    p.add_argument("-o", "--out", required=True)
     p = sub.add_parser("convert")
-    p.add_argument("clip", help="mp4/webm/gif or a folder of PNG frames from the video model")
+    p.add_argument("clip", help="mp4/webm/gif or a folder of PNG frames from the video model, "
+                   "or the returned sheet PNG when --prep came from sheet-prep")
     p.add_argument("--master", required=True); p.add_argument("--prep", required=True, help="prep.json")
     p.add_argument("-o", "--out", required=True); p.add_argument("--name", required=True)
     p.add_argument("--poses", type=int, default=16); p.add_argument("--loop", action="store_true")
@@ -265,14 +314,42 @@ def main(argv=None) -> int:
         print(json.dumps({k: v for k, v in meta.items() if k != "palette"}))
         return 0
 
+    if a.cmd == "sheet-prep":
+        master = pf.load_rgba(a.master)
+        palette = pf.extract_palette(master)
+        cols, rows = (int(v) for v in a.grid.lower().split("x"))
+        sw, sh = (int(v) for v in a.sheet.lower().split("x"))
+        template = _frames_in(Path(a.template))
+        if not template:
+            raise SystemExit("no template poses found")
+        sheet, ref, meta = sheet_prep(master, template, cols, rows, sw, sh, palette)
+        meta["palette"] = palette.tolist()
+        out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
+        sheet.save(out / "template_sheet.png")
+        ref.save(out / "character_ref.png")
+        (out / "prep.json").write_text(json.dumps(meta, indent=1))
+        print(json.dumps({k: v for k, v in meta.items() if k != "palette"}))
+        return 0
+
     if a.cmd == "convert":
         master = pf.load_rgba(a.master)
         meta = json.loads(Path(a.prep).read_text())
         palette = np.array(meta["palette"], np.uint8)
-        clip = load_clip(Path(a.clip))
+        is_sheet = "grid" in meta
+        if is_sheet:
+            src = Path(a.clip)
+            if src.is_dir():  # comfy_run's output folder: the one returned sheet in it
+                pngs = sorted(src.glob("*.png"))
+                if len(pngs) != 1:
+                    raise SystemExit(f"expected one returned sheet PNG in {src}, found {len(pngs)}")
+                src = pngs[0]
+            clip = sheet_cells(pf.load_rgba(src), meta)
+        else:
+            clip = load_clip(Path(a.clip))
         if not clip:
             raise SystemExit("no frames in the clip")
-        frames = convert(clip, master, meta, palette, a.poses, a.loop, key_tol=a.key_tol)
+        frames = convert(clip, master, meta, palette, a.poses, a.loop, key_tol=a.key_tol, every_frame=is_sheet,
+                         keep_master_first=not is_sheet)  # a sheet's cell 1 is the template's pose, not the master
         out = Path(a.out); (out / "frames").mkdir(parents=True, exist_ok=True)
         for i, f in enumerate(frames):
             pf.save_rgba(f, out / "frames" / f"{a.name}_{i + 1:02d}.png")
@@ -284,7 +361,7 @@ def main(argv=None) -> int:
         top = pf.bbox(master)[1]
         pf.contact_sheet(frames, 3, meta["groundLine"], top, holds, flags=flags).save(out / f"{a.name}_sheet.png")
         play = pf.write_play(frames, holds, out, a.name, 3)
-        rep.update({"sourceFrames": len(clip), "picked": pick_poses(len(clip), a.poses, a.loop), "play": play["gradingGif"]})
+        rep.update({"sourceFrames": len(clip), "picked": list(range(len(clip))) if is_sheet else pick_poses(len(clip), a.poses, a.loop), "play": play["gradingGif"]})
         (out / f"{a.name}_check.json").write_text(json.dumps(rep, indent=1))
         print(json.dumps({"pass": rep["pass"], "problems": rep["problems"][:8], "sheet": f"{a.name}_sheet.png"}))
         return 0

@@ -118,3 +118,81 @@ def test_compare_scores_a_drifting_route_lower(tmp_path):
     assert sa["changePerFrame"] < sb["changePerFrame"]
     sheet = pv.compare_sheet({"local": good, "drift": drift}, m)
     assert sheet.size[1] == 2 * (128 * 3 + 4)
+
+
+# ---------------------------------------------------------------- whole-sheet route
+def _fake_model_sheet(meta, arms, out_size=None):
+    """What an image-edit model gives back for a sheet swap: every cell redrawn soft, with
+    colour noise, and the whole sheet possibly returned at another size."""
+    cols, rows = meta["grid"]
+    cw, ch = meta["videoSize"]
+    k = meta["scale"]
+    ox, oy = meta["offset"]
+    key = pf.KEYS[meta["key"]]
+    sheet = Image.new("RGB", tuple(meta["sheetSize"]), key)
+    for i, arm in enumerate(arms):
+        big = Image.fromarray(_master(arm), "RGBA").resize((128 * k, 128 * k), Image.NEAREST)
+        sheet.paste(big, ((i % cols) * cw + ox, (i // cols) * ch + oy), big)
+    sheet = sheet.filter(ImageFilter.GaussianBlur(1.4))
+    rng = np.random.default_rng(3)
+    arr = np.array(sheet).astype(int) + rng.integers(-12, 13, (sheet.height, sheet.width, 3))
+    sheet = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
+    if out_size:
+        sheet = sheet.resize(out_size, Image.LANCZOS)
+    return np.array(sheet.convert("RGBA"))
+
+
+def test_sheet_prep_puts_each_pose_in_its_cell_at_a_whole_scale():
+    m = _master()
+    pal = pf.extract_palette(m)
+    template = [_master(a) for a in (0, 6, 12, 18)]
+    sheet, ref, meta = pv.sheet_prep(m, template, 2, 2, 768, 768, pal)
+    assert meta["scale"] == 3 and meta["videoSize"] == [384, 384] and meta["count"] == 4
+    assert sheet.size == (768, 768) and ref.size == (384, 384)
+    key = pf.KEYS[meta["key"]]
+    assert sheet.getpixel((0, 0)) == key and ref.getpixel((0, 0)) == key
+    # pose 4's raised arm sits in the bottom-right cell, three screen pixels per art pixel
+    ox, oy = meta["offset"]
+    x, y = 384 + ox + 92 * 3, 384 + oy + (61 - 18 + 2) * 3
+    assert sheet.getpixel((x, y)) == RED
+
+
+def test_sheet_prep_refuses_cells_too_small_or_poses_that_do_not_fit():
+    m = _master()
+    pal = pf.extract_palette(m)
+    try:
+        pv.sheet_prep(m, [m] * 16, 4, 4, 1024, 1024, pal)  # 256 px cells give k=2: fine
+    except ValueError:
+        raise AssertionError("k=2 should be allowed")
+    for args in (([m] * 4, 4, 4, 512, 512), ([m] * 5, 2, 2, 768, 768)):
+        try:
+            pv.sheet_prep(m, *args, pal)
+        except ValueError:
+            continue
+        raise AssertionError(f"should refuse {args[1:]}")
+
+
+def test_sheet_convert_lands_every_cell_on_the_master_grid(tmp_path):
+    m = _master()
+    arms = [0, 6, 12, 18, 12, 6]
+    tdir = tmp_path / "template"; tdir.mkdir()
+    for i, a in enumerate(arms):
+        pf.save_rgba(_master(a), tdir / f"t_{i + 1:02d}.png")
+    mpath = tmp_path / "master.png"; pf.save_rgba(m, mpath)
+    prep_dir = tmp_path / "prep"
+    assert pv.main(["sheet-prep", str(mpath), "--template", str(tdir), "--grid", "3x2",
+                    "--sheet", "1152x768", "-o", str(prep_dir)]) == 0
+    meta = __import__("json").loads((prep_dir / "prep.json").read_text())
+    assert (prep_dir / "template_sheet.png").exists() and (prep_dir / "character_ref.png").exists()
+    returned = _fake_model_sheet(meta, arms, out_size=(1024, 683))  # model hands back another size
+    rdir = tmp_path / "s1"; rdir.mkdir()
+    rpath = rdir / "ComfyUI_00001_.png"; Image.fromarray(returned).save(rpath)
+    out = tmp_path / "out"
+    assert pv.main(["convert", str(rdir), "--master", str(mpath), "--prep", str(prep_dir / "prep.json"),
+                    "-o", str(out), "--name", "wave", "--loop"]) == 0
+    frames = [pf.load_rgba(p) for p in sorted((out / "frames").glob("wave_*.png"))]
+    assert len(frames) == len(arms)
+    for f, a in zip(frames, arms):
+        want = _master(a)
+        wrong = ((f[..., 3] > 127) != (want[..., 3] > 127)).sum()
+        assert wrong < 0.02 * (want[..., 3] > 127).sum(), (a, wrong)

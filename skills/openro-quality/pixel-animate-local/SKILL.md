@@ -1,6 +1,6 @@
 ---
 name: pixel-animate-local
-description: Use when animating a pixel-art character, goon or boss for an Open-Ro game on the owner's own computer for free (no PixelLab, no paid API; NVIDIA or AMD ROCm, including Ryzen AI Max / Strix Halo), when PixelLab credits run out, when comparing a free route against PixelLab, or when setting up ComfyUI and open video models for sprite animation. Same input (the 128 px master) and the same checks as the PixelLab route in pixel-animate-from-chatgpt.
+description: Use when animating a pixel-art character, goon or boss for an Open-Ro game on the owner's own computer for free (no PixelLab, no paid API; NVIDIA or AMD ROCm, including Ryzen AI Max / Strix Halo), when PixelLab credits run out, when comparing a free route against PixelLab, when setting up ComfyUI and open video models for sprite animation, or when making a whole sprite sheet for one action in one pass (Qwen-Image-Edit-2511 sheet swap onto our own pose template). Same input (the 128 px master) and the same checks as the PixelLab route in pixel-animate-from-chatgpt.
 ---
 
 # Pixel animation, free and local: open video model draws, code snaps to the master
@@ -17,11 +17,11 @@ The video model gives motion and in-betweens; the master gives every colour and 
 
 ## Model and hosting picks (checked Dec 11 2026; owner: "be sure your using the top available local models/methods of hosting for our workflows that are most efficient")
 
-owner(2026-12-11): "yes use ltx 2.5 instead"; "Nah just scrap wan 2.2, ltx 2.5 will def outplay that model." LTX-2.5 is the only local route; Wan 2.2 is scrapped.
+owner(2026-12-11): "yes use ltx 2.5 instead"; "Nah just scrap wan 2.2, ltx 2.5 will def outplay that model." LTX-2.5 is the only local video model; Wan 2.2 is scrapped.
 
 - **Motion, default: LTX-2.5 22B distilled (int8 convrot), first-last-frame template.** Lightricks' newest open-weight model, a few times faster per clip than Wan, distilled for few steps, with a first-last-frame template (ComfyUI docs suggest the same image as first and last frame with the `LTXVAddGuide` strength around 0.3 for a held camera; try 0.3 and the template's 0.7). Files per the ComfyUI LTX-2.5 page: `ltx-2.5-22b-distilled-transformer-comfy-int8-convrot`, `gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot`, `ltx-2.5-video-vae-bf16` (the lighter conv VAE softens detail; skip it). Skip the prompt enhancer and the audio parts. Frame count 33 (8n+1) and sizes in multiples of 32 work for both models.
 - **Gate check before any LTX download.** The weights are gated on Hugging Face: Cayleb accepts Lightricks' license there and signs in himself; never click accept, never type or ask for his Hugging Face token (he runs `hf auth login` himself if the tool needs it). Then check: `hf auth whoami` shows an account, and fetching the transformer file's headers (`hf download <repo> <file> --dry-run`, or a HEAD request with that login) is not refused. If either fails, say in the report "LTX-2.5 waits on Cayleb accepting its license on Hugging Face", stop the local route for this round, and check again next run.
-- **Optional pixel-art LoRA for Wan:** `styly-agents/Wan2-2-pixel-animate` (Apache-2.0). Its files are named animate_adapter and the card is thin, so A/B it once on the goblin and drop it unless `compare` says it helps.
+- **Whole sheet in one pass: Qwen-Image-Edit-2511 sheet swap** (Apache-2.0, ComfyUI template). See its own section below. It is the second local route, not a replacement for LTX-2.5: it needs a pose template for the action, and LTX-2.5 does not.
 - **Masters stay with the owner's image tools** (ChatGPT, PixelLab). If a local master route is ever wanted, the open pick is Qwen-Image-Edit-2511 (Apache-2.0) editing the Pinterest image into a 128 px master, then `pixel_frames.py native` and `palette`; prove it on the goblin before any use.
 - **Clip size is the biggest speed lever.** A 128 px master needs only 512x512 (x4) and 33 frames: about a third of the tokens of the usual 832x480x81 video, so each clip runs several times faster than published video benchmarks. Try 512x512 first, 640x640 (x5) if the snap loses detail. Bosses: 768x768 (192 x4).
 - **Hosting: ComfyUI as one long-running server**, driven by `comfy_run.py`, so the models load once and every seed and action after reuses them. No per-clip reloads, no separate Python per run.
@@ -65,13 +65,43 @@ python3 scripts/pixel_from_video.py convert work/<name>/<action>_s<seed> --maste
 - Bosses: 192 canvas, `--size 768x768` (x4).
 - Run every seed and action for one character in one sitting against the same ComfyUI server, so the models load once.
 
+## Whole sheet in one pass: Qwen-Image-Edit-2511 sheet swap
+
+owner(2026-12-11): "also instead of video model is there no special pixel ai generation model to use locally?"; "that can generated all the pixel sheets and all that jazz".
+
+What was checked (Dec 11 2026): no open local model draws a coherent pixel animation sheet from nothing. Retro Diffusion's local Aseprite extension makes single sprites and says itself that it cannot animate (animation is website only, paid). The open pixel-art LoRAs (FLUX.2-klein, SDXL, Qwen-Image) make single sprites or loose 4-frame walks. What does work is an image-edit model redrawing a known sheet: give it a sheet of poses for one action and the character's master, and it swaps the character into every cell. The poses come from the template, so the frames hold together; the character comes from the master. Qwen-Image-Edit-2511 is the best open editor for this (multi-image input, stronger character consistency than 2509, Apache-2.0, official ComfyUI template, a 4-step Lightning LoRA, about 40 GB in bf16, which fits the owner's 128 GB Strix Halo).
+
+**Templates are ours only.** A template is one action's poses drawn at the master's size (128 px), from art we already own: an action an earlier character already passed (the PixelLab goblin, a converted LTX-2.5 clip), kept in `art/templates/<body type>/<action>/` as numbered PNGs. Never use third-party sprite sheets, Mixamo or VRoid renders, or downloaded templates; their licences are unclear. A template carries body type, so a tall swordsman needs a tall template; when none fits, use LTX-2.5 for that action and keep its result as the next template.
+
+One-time setup (ComfyUI is already approved; these are free model downloads):
+1. Open ComfyUI's Qwen-Image-Edit-2511 template and let it list the files: `qwen_image_edit_2511_bf16`, `qwen_2.5_vl_7b_fp8_scaled`, `qwen_image_vae`, plus the Lightning 4-step LoRA it offers.
+2. Two image inputs: image 1 `{{TEMPLATE_IMAGE}}`, image 2 `{{CHARACTER_IMAGE}}`. Prompt `{{PROMPT}}`, seed `{{SEED}}`, output size `{{WIDTH}}`x`{{HEIGHT}}` set to the sheet size. Lightning: 4 steps, CFG 1. Export (API) to `workflows/comfy/qwen2511_sheet_swap.api.json` and push it. Write seconds per sheet into `workflows/comfy/README.md`.
+
+Per action:
+```
+python3 scripts/pixel_from_video.py sheet-prep art/master/<name>.png --template art/templates/<body>/<action> \
+  --grid 4x4 --sheet 1536x1536 -o work/<name>/<action>_sheet/prep
+python3 scripts/comfy_run.py workflows/comfy/qwen2511_sheet_swap.api.json \
+  --set TEMPLATE_IMAGE=work/<name>/<action>_sheet/prep/template_sheet.png \
+  --set CHARACTER_IMAGE=work/<name>/<action>_sheet/prep/character_ref.png \
+  --set PROMPT="Replace the character in every cell of the sprite sheet with the character from the second image. Keep each cell's pose, size, position and the flat background. Pixel art, same palette, crisp pixels." \
+  --set SEED=<1,2,3> --set WIDTH=1536 --set HEIGHT=1536 -o work/<name>/<action>_sheet/s<seed>
+python3 scripts/pixel_from_video.py convert work/<name>/<action>_sheet/s<seed> --master art/master/<name>.png \
+  --prep work/<name>/<action>_sheet/prep/prep.json -o work/<name>/<action>_sheet/s<seed>/pixel --name <name>_<action> \
+  [--loop for idles] --min-height 112 [--airborne 7,8]
+```
+- `sheet-prep` puts each template pose in its cell at a whole-number scale on the key colour, and writes the character reference at the same scale, so `convert` snaps every cell back onto the master's grid and palette exactly as it does video frames. 128 px art in a 4x4 sheet: 1536 gives 3x per art pixel, 1024 only 2x; use 1536 unless memory says no. Up to 16 poses per sheet; a longer action goes in two sheets.
+- Cell 1 is the template's first pose, not the master, so `convert` keeps the model's cell 1.
+- Three seeds per action, judged on `*_sheet.png` and `*_check.json` like the video route. The known failure is one or two cells drawn wrong; if exactly those cells fail, take them from another seed before re-running.
+- Never name an anime character in the prompt; the reference image carries who it is.
+
 ## Comparing with PixelLab (the goblin first)
 
 ```
 python3 scripts/pixel_from_video.py compare --master art/master/dungeon_goblin.png -o work/compare_goblin_attack \
   --route pixellab=<pixellab frames folder> --route local=<local frames folder> [--route local_lora=...] --min-height 112
 ```
-`compare.json` per route: check pass and problem count, identity (how close each pose's colour use is to the master, 1.0 = same; the worst pose matters most), off-palette share, change per frame (high = flicker or boil), foot jitter, height spread. `compare_sheet.png` puts each route in a row next to the master. Report the numbers in one line per route and send the owner both GIFs; his eyes decide. The local route becomes the default only when he grades it level with PixelLab on the goblin; until then it is the free backup.
+Add `--route sheet=<sheet swap frames folder>` when a sheet swap exists. `compare.json` per route: check pass and problem count, identity (how close each pose's colour use is to the master, 1.0 = same; the worst pose matters most), off-palette share, change per frame (high = flicker or boil), foot jitter, height spread. `compare_sheet.png` puts each route in a row next to the master. Report the numbers in one line per route and send the owner both GIFs; his eyes decide. The local route becomes the default only when he grades it level with PixelLab on the goblin; until then it is the free backup.
 
 ## Limits to know
 - Video models drift on small details (eyes, belt buckles) across frames; the majority snap fixes colour, not shape. Pick seeds by the worst-pose identity, not the average.
