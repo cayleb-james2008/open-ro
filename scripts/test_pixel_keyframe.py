@@ -76,3 +76,11 @@ def test_bogmaw_bite_renders_clean(tmp_path):
     assert res["bareBody"] is False
     fx = sorted((out / "fx").glob("*.png"))
     assert fx, "no effect layers written"
+
+
+def test_tooth_colour_survives_grid_scaling():
+    """Landmark positions scale down to the effect grid; the sampled tooth colour must not."""
+    lm = {"mouth": [40.0, 20.0], "facing": -1, "toothColor": [238, 226, 192]}
+    out = pk._scale_lm(lm, 2)
+    assert out["toothColor"] == [238, 226, 192]
+    assert out["mouth"] == [20.0, 10.0]
