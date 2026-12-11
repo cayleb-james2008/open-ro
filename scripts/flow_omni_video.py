@@ -65,6 +65,33 @@ def resolve_model_label(model: str) -> str:
     return MODEL_ALIASES.get(model.strip().lower(), model.strip())
 
 
+_TICK_MS = 150  # poll interval while waiting on Flow's page state
+
+
+def _wait_until(page: Any, cond: Any, timeout_ms: int, tick_ms: int = _TICK_MS) -> bool:
+    """Poll cond() until it is true (returns True at once) or timeout_ms passes (returns False).
+    Replaces fixed sleeps: a fast page moves on immediately, a slow one gets the whole timeout."""
+    waited = 0
+    while True:
+        try:
+            if cond():
+                return True
+        except Exception:  # noqa: BLE001 - element detached mid-render; look again next tick
+            pass
+        if waited >= timeout_ms:
+            return False
+        page.wait_for_timeout(tick_ms)
+        waited += tick_ms
+
+
+def _shown(loc: Any) -> bool:
+    return loc.count() > 0 and loc.first.is_visible()
+
+
+def _picker_open(page: Any) -> bool:
+    return _shown(page.locator("button", has_text="Upload media"))
+
+
 def _dismiss_overlays(page: Any) -> None:
     """Dismiss Flow promo/welcome dialogs or rights modals if blocking the composer."""
     picker = page.locator("h2", has_text="Select a frame image")
@@ -74,7 +101,7 @@ def _dismiss_overlays(page: Any) -> None:
         btn = page.locator("button", has_text=label)
         if btn.count() > 0 and btn.last.is_visible() and btn.last.is_enabled():
             btn.last.click()
-            page.wait_for_timeout(500)
+            _wait_until(page, lambda: not _shown(page.locator("button", has_text=label)), 2000)
             return
     if page.locator(".cdk-overlay-backdrop-showing").count() > 0:
         close_btn = page.locator(".cdk-overlay-pane button", has_text="close").or_(
@@ -84,18 +111,19 @@ def _dismiss_overlays(page: Any) -> None:
             close_btn.first.click()
         else:
             page.keyboard.press("Escape")
-        page.wait_for_timeout(600)
+        _wait_until(page, lambda: page.locator(".cdk-overlay-backdrop-showing").count() == 0, 2000)
 
 
 def _wait_upload_idle(page: Any, timeout_s: int = 90) -> None:
-    for _ in range(timeout_s):
-        page.wait_for_timeout(1000)
+    page.wait_for_timeout(1000)  # settle: the spinner may not be drawn yet right after set_files
+
+    def idle() -> bool:
         _dismiss_overlays(page)
         if page.locator("flow-add-menu-asset-item mat-spinner").count() > 0:
-            continue
-        body_txt = page.evaluate("() => (document.body ? document.body.innerText : '')")
-        if "Uploading" not in body_txt:
-            return
+            return False
+        return "Uploading" not in page.evaluate("() => (document.body ? document.body.innerText : '')")
+
+    _wait_until(page, idle, timeout_s * 1000, tick_ms=500)
 
 
 def _click_uploaded_asset(page: Any, file_path: Path) -> None:
@@ -105,25 +133,26 @@ def _click_uploaded_asset(page: Any, file_path: Path) -> None:
     card = pane.locator(
         f"flow-add-menu-asset-item:not(:has(mat-spinner)):has-text('{file_path.name}')"
     ).or_(pane.locator(f"flow-add-menu-asset-item:not(:has(mat-spinner)):has-text('{stem}')"))
+    _wait_until(page, lambda: card.count() > 0, 5000)
     if card.count() == 0:
         card = pane.locator(f":text('{file_path.name}')").or_(pane.locator(f":text('{stem}')"))
+    add_btn = page.locator("button", has_text="Add to prompt")
     if card.count() > 0:
         card.first.click()
-        page.wait_for_timeout(600)
+        _wait_until(page, lambda: _shown(add_btn), 3000)
     else:
         tiles = pane.locator("img")
         if tiles.count() > 0:
             tiles.first.click()
-            page.wait_for_timeout(600)
+            _wait_until(page, lambda: _shown(add_btn), 3000)
 
     _dismiss_overlays(page)
-    add_btn = page.locator("button", has_text="Add to prompt")
     if add_btn.count() > 0 and add_btn.first.is_visible() and add_btn.first.is_enabled():
         add_btn.first.click()
-        page.wait_for_timeout(800)
+        _wait_until(page, lambda: not _shown(add_btn), 3000)
     if page.locator("button", has_text="Upload media").count() > 0:
         page.keyboard.press("Escape")
-        page.wait_for_timeout(400)
+        _wait_until(page, lambda: not _picker_open(page), 2000)
 
 
 def _attach_ingredient(page: Any, file_path: Path) -> None:
@@ -132,12 +161,11 @@ def _attach_ingredient(page: Any, file_path: Path) -> None:
     if file_path.suffix.lower() not in SUPPORTED_MEDIA_EXTS:
         raise ValueError(f"Unsupported Flow ingredient extension: {file_path.suffix}")
     page.locator("button[aria-label='Add ingredients to the prompt box']").first.click()
-    page.wait_for_timeout(600)
+    _wait_until(page, lambda: _picker_open(page), 8000)
     with page.expect_file_chooser(timeout=15000) as fc_info:
         page.locator("button", has_text="Upload media").first.click()
     fc_info.value.set_files(str(file_path))
     _wait_upload_idle(page, timeout_s=60)
-    page.wait_for_timeout(1000)
     _click_uploaded_asset(page, file_path)
 
 
@@ -170,20 +198,22 @@ _IMG_IN_RECT_JS = """(r) => {
 }"""
 
 
-def _pick_card_by_name(page: Any, file_path: Path) -> bool:
+def _pick_card_by_name(page: Any, file_path: Path, wait_ms: int = 0) -> bool:
     """Click the library card for exactly this file. Never falls back to another image: picking
-    'the first thumbnail' is how an unrelated old asset ended up in the slot."""
+    'the first thumbnail' is how an unrelated old asset ended up in the slot. Waits up to wait_ms
+    for the card, so a library that is still drawing isn't mistaken for 'not uploaded yet' (that
+    mistake uploads the same key again)."""
     _dismiss_overlays(page)
     pane = page.locator(".cdk-overlay-pane, div[role='dialog'], mat-dialog-container").first
     card = pane.locator(f"flow-add-menu-asset-item:not(:has(mat-spinner)):has-text('{file_path.name}')").or_(
         pane.locator(f"flow-add-menu-asset-item:not(:has(mat-spinner)):has-text('{file_path.stem}')"))
-    if card.count() == 0:
+    if not _wait_until(page, lambda: card.count() > 0, wait_ms):
         return False
     try:
         card.first.click()
     except Exception:
         return False
-    page.wait_for_timeout(800)
+    _wait_until(page, lambda: not _picker_open(page), 3000)
     return True
 
 
@@ -199,31 +229,27 @@ def _attach_frame_slot(page: Any, slot_label: str, image_path: Path, attempts: i
     if not image_path.exists():
         raise FileNotFoundError(f"Frame image not found: {image_path}")
     for attempt in range(1, attempts + 1):
+        # a mode switch rebuilds the Start/End boxes; give the composer up to 5 s to draw them
+        _wait_until(page, lambda: page.evaluate(_SLOT_RECT_JS, slot_label) is not None, 5000)
         rect = page.evaluate(_SLOT_RECT_JS, slot_label)
-        for _ in range(10):  # a mode switch rebuilds the Start/End boxes; give the composer a moment
-            if rect is not None:
-                break
-            page.wait_for_timeout(500)
-            rect = page.evaluate(_SLOT_RECT_JS, slot_label)
         if rect is None:
             raise SlotNotFilled(f"no '{slot_label}' frame slot on the page: is the composer in Frames mode?")
         page.locator("button", has_text=re.compile(rf"^\s*{re.escape(slot_label)}\s*$")).last.click()
-        page.wait_for_timeout(700)
-        if not _pick_card_by_name(page, image_path):
+        if not _wait_until(page, lambda: _picker_open(page), 8000):
+            continue  # the slot's picker never opened: counts as a failed try
+        if not _pick_card_by_name(page, image_path, wait_ms=4000):
             try:
                 with page.expect_file_chooser(timeout=15000) as fc_info:
                     page.locator("button", has_text="Upload media").first.click()
                 fc_info.value.set_files(str(image_path))
                 _wait_upload_idle(page, timeout_s=60)
-                page.wait_for_timeout(900)
-                _pick_card_by_name(page, image_path)
+                _pick_card_by_name(page, image_path, wait_ms=15000)
             except Exception:
                 pass  # slot proof below decides; two failed tries stop with exit 4, never a driver crash
-        page.wait_for_timeout(800)
-        if page.locator("button", has_text="Upload media").count() > 0:
+        if _picker_open(page):
             page.keyboard.press("Escape")
-            page.wait_for_timeout(400)
-        if page.evaluate(_IMG_IN_RECT_JS, rect):
+            _wait_until(page, lambda: not _picker_open(page), 2000)
+        if _wait_until(page, lambda: page.evaluate(_IMG_IN_RECT_JS, rect), 8000):
             if evidence is not None:
                 evidence.parent.mkdir(parents=True, exist_ok=True)
                 page.screenshot(path=str(evidence), clip={"x": max(0, rect["x"] - 12), "y": max(0, rect["y"] - 12),
@@ -248,39 +274,37 @@ def configure_composer(page: Any, *, mode: str, model: str, aspect: str, resolut
             .first
         )
     settings_btn.click(timeout=12000)
-    page.wait_for_timeout(600)
+    _wait_until(page, lambda: _shown(page.locator(".cdk-overlay-pane")), 8000)
 
     vid_btn = page.locator(".cdk-overlay-pane button", has_text="Video")
     if vid_btn.count() > 0:
         vid_btn.first.click()
-        page.wait_for_timeout(300)
+        page.wait_for_timeout(250)  # settle: the menu re-draws its toggles
 
     mode_label = "Ingredients" if mode == "ingredients" else "Frames"
-    for _ in range(20):  # the Video tab re-renders its mode buttons after the click; a silent skip here strands Ingredients mode
-        if page.locator(".cdk-overlay-pane button", has_text=mode_label).count() > 0:
-            break
-        page.wait_for_timeout(250)
+    # the Video tab re-renders its mode buttons after the click; a silent skip here strands Ingredients mode
+    _wait_until(page, lambda: page.locator(".cdk-overlay-pane button", has_text=mode_label).count() > 0, 5000)
     mode_btn = page.locator(".cdk-overlay-pane button", has_text=mode_label)
     if mode_btn.count() > 0:
         mode_btn.first.click()
-        page.wait_for_timeout(350)
+        page.wait_for_timeout(250)  # settle: the menu re-draws its toggles
 
     ar_btn = page.locator(".cdk-overlay-pane button", has_text=aspect)
     if ar_btn.count() == 0:
         raise RuntimeError(f"Aspect option '{aspect}' not found in Flow settings")
     ar_btn.first.click()
-    page.wait_for_timeout(300)
+    page.wait_for_timeout(250)  # settle: the menu re-draws its toggles
 
     res_btn = page.locator(".cdk-overlay-pane button", has_text=resolution)
     if res_btn.count() > 0:
         res_btn.first.click()
-        page.wait_for_timeout(300)
+        page.wait_for_timeout(250)  # settle: the menu re-draws its toggles
 
     x1_btn = page.locator(".cdk-overlay-pane button", has_text="x1")
     if x1_btn.count() == 0:
         raise RuntimeError("Output-count option 'x1' not found in Flow settings")
     x1_btn.first.click()
-    page.wait_for_timeout(300)
+    page.wait_for_timeout(250)  # settle: the menu re-draws its toggles
 
     if seconds:
         # A clip much longer than the move lets the model reach the End pose and keep going.
@@ -331,48 +355,49 @@ def configure_composer(page: Any, *, mode: str, model: str, aspect: str, resolut
         if model_btn.count() == 0:
             raise RuntimeError("Flow model selector button not found")
         model_btn.click()
-        page.wait_for_timeout(500)
         opt = page.locator("[role='menuitem'], [role='option']", has_text=target_model).first
+        _wait_until(page, lambda: opt.count() > 0, 5000)
         if opt.count() == 0:
             raise RuntimeError(f"Model option '{target_model}' not found in Flow menu")
         opt.click()
-        page.wait_for_timeout(450)
+        _wait_until(page, lambda: target_model in page.locator(".cdk-overlay-pane").inner_text(), 3000)
 
-    credit_line = page.evaluate(
-        "() => ((document.body ? document.body.innerText : '').match(/Generating will use[^\\n]+/i) || [''])[0]"
-    )
+    credit_js = "() => ((document.body ? document.body.innerText : '').match(/Generating will use[^\\n]+/i) || [''])[0]"
+    _wait_until(page, lambda: bool(page.evaluate(credit_js)), 3000)
+    credit_line = page.evaluate(credit_js)
     page.keyboard.press("Escape")
-    page.wait_for_timeout(400)
+    _wait_until(page, lambda: not _shown(page.locator(".cdk-overlay-pane")), 3000)
     if mode == "frames":
-        for _ in range(10):
-            if page.evaluate(_SLOT_RECT_JS, "Start") is not None:
-                break
-            page.wait_for_timeout(500)
-        else:
+        if not _wait_until(page, lambda: page.evaluate(_SLOT_RECT_JS, "Start") is not None, 5000):
             raise SlotNotFilled("composer did not switch to Frames mode: no Start frame slot after switching")
     return str(credit_line)
+
+
+_COMPOSER = "div[role='textbox'].ProseMirror"
+
+
+def _wait_composer(page: Any) -> None:
+    _wait_until(page, lambda: _shown(page.locator(_COMPOSER)), 30000, tick_ms=300)
+    _dismiss_overlays(page)
 
 
 def _open_or_create_project(page: Any, project_url: str | None) -> str:
     if project_url:
         page.goto(project_url, wait_until="domcontentloaded", timeout=30000)
-        page.wait_for_timeout(3500)
-        _dismiss_overlays(page)
+        _wait_composer(page)
         return page.url.split("?")[0]
     page.goto("https://flow.google.com/", wait_until="domcontentloaded", timeout=30000)
-    page.wait_for_timeout(3500)
-    _dismiss_overlays(page)
     new_btn = page.locator("button", has_text="New project").first
+    first_proj = page.locator("a[href*='/project/']").first
+    _wait_until(page, lambda: _shown(new_btn) or first_proj.count() > 0, 20000, tick_ms=300)
+    _dismiss_overlays(page)
     if new_btn.count() > 0 and new_btn.is_visible():
         new_btn.click()
-        page.wait_for_timeout(3500)
-        _dismiss_overlays(page)
+        _wait_composer(page)
         return page.url.split("?")[0]
-    first_proj = page.locator("a[href*='/project/']").first
     if first_proj.count() > 0:
         first_proj.click()
-        page.wait_for_timeout(3500)
-        _dismiss_overlays(page)
+        _wait_composer(page)
         return page.url.split("?")[0]
     raise RuntimeError("No Flow project URL provided and could not open a Flow project automatically")
 
@@ -487,7 +512,7 @@ def generate_flow_clip(
                     )
                 )
 
-                tb = page.locator("div[role='textbox'].ProseMirror").first
+                tb = page.locator(_COMPOSER).first
                 tb.evaluate(
                     """(el, text) => {
                         el.focus();
@@ -496,7 +521,7 @@ def generate_flow_clip(
                     }""",
                     one_line_prompt,
                 )
-                page.wait_for_timeout(450)
+                _wait_until(page, lambda: tb.inner_text().strip() == one_line_prompt, 3000)
                 entered = tb.inner_text().strip()
                 if entered != one_line_prompt:
                     raise RuntimeError(f"Flow prompt readback mismatch: {entered[:160]!r}")
@@ -516,8 +541,7 @@ def generate_flow_clip(
                     page.wait_for_timeout(3000)
                     if poll >= 10 and poll % 10 == 0 and not _poll_expired(poll_started, max(0, timeout_s - 20)):
                         page.reload(wait_until="domcontentloaded", timeout=45000)
-                        page.wait_for_timeout(3500)
-                        _dismiss_overlays(page)
+                        _wait_composer(page)
                     cur_cards = page.evaluate(
                         "() => Array.from(document.querySelectorAll('flow-grid-tile-container[aria-label]')).map(e => e.getAttribute('aria-label') || '')"
                     )
@@ -544,16 +568,14 @@ def generate_flow_clip(
                             try:
                                 tile = page.locator(f"flow-grid-tile-container[aria-label={json.dumps(name)}]").first
                                 tile.hover(force=True, timeout=2500)
-                                page.wait_for_timeout(1200)
-                                src = page.evaluate(
-                                    """(name) => {
+                                src_js = """(name) => {
                                         const tile = Array.from(document.querySelectorAll('flow-grid-tile-container[aria-label]'))
                                             .find(e => e.getAttribute('aria-label') === name);
                                         const video = tile && tile.querySelector("video[aria-label='Generated video']");
                                         return video ? video.getAttribute('src') : null;
-                                    }""",
-                                    name,
-                                )
+                                    }"""
+                                _wait_until(page, lambda: bool(page.evaluate(src_js, name)), 3000)
+                                src = page.evaluate(src_js, name)
                             except PlaywrightTimeoutError:
                                 continue
                         if not src:

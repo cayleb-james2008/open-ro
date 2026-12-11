@@ -30,6 +30,10 @@ class _Loc:
 
     def click(self):
         self.page.clicks.append(self.text)
+        if self.text == "slot":
+            self.page.counts["Upload media"] = 1  # the slot opens its picker
+        elif self.text == "card":
+            self.page.counts["Upload media"] = 0  # picking a card closes it
 
     def or_(self, other):
         return self
@@ -53,8 +57,9 @@ class _Chooser:
 
 
 class _Page:
-    def __init__(self, fills_slot: bool, card_exists: bool = False, rect_none_first: int = 0):
+    def __init__(self, fills_slot: bool, card_exists: bool = False, rect_none_first: int = 0, thumb_after: int = 0):
         self.fills_slot, self.clicks, self.uploads = fills_slot, [], []
+        self.thumb_after, self.thumb_looks, self.waited = thumb_after, 0, 0
         self.rect_none_first, self._rect_calls = rect_none_first, 0
         self.counts = {"card": 1 if card_exists else 0}
         self.keyboard = self
@@ -64,14 +69,15 @@ class _Page:
         self.clicks.append(f"press:{key}")
 
     def wait_for_timeout(self, ms):
-        pass
+        self.waited += ms
 
     def evaluate(self, js, arg=None):
         if js == flow._SLOT_RECT_JS:
             self._rect_calls += 1
             return None if self._rect_calls <= self.rect_none_first else {"x": 10, "y": 10, "w": 80, "h": 45}
         if js == flow._IMG_IN_RECT_JS:
-            return self.fills_slot
+            self.thumb_looks += 1  # a slow page draws the thumbnail only after a few looks
+            return self.fills_slot and self.thumb_looks > self.thumb_after
         return ""
 
     def locator(self, sel, has_text=None, **kw):
@@ -148,6 +154,25 @@ def test_slot_that_never_appears_stops_without_clicking(monkeypatch, key):
     with pytest.raises(flow.SlotNotFilled):
         flow._attach_frame_slot(page, "Start", key)
     assert page.clicks.count("slot") == 0
+
+
+def test_slow_thumbnail_is_waited_for_not_uploaded_again(monkeypatch, key):
+    """Flow can take a few seconds to draw the slot thumbnail. That is one try that passes,
+    not a failed try that uploads the key a second time."""
+    monkeypatch.setattr(flow, "_wait_upload_idle", lambda page, timeout_s=60: None)
+    monkeypatch.setattr(flow, "_dismiss_overlays", lambda page: None)
+    page = _Page(fills_slot=True, card_exists=True, thumb_after=20)  # about 3 s of polling
+    flow._attach_frame_slot(page, "Start", key)
+    assert page.clicks.count("slot") == 1
+    assert page.uploads == []
+
+
+def test_fast_page_does_not_sit_through_fixed_pauses(monkeypatch, key):
+    monkeypatch.setattr(flow, "_wait_upload_idle", lambda page, timeout_s=60: None)
+    monkeypatch.setattr(flow, "_dismiss_overlays", lambda page: None)
+    page = _Page(fills_slot=True, card_exists=True)
+    flow._attach_frame_slot(page, "Start", key)
+    assert page.waited == 0  # everything was ready on the first look
 
 
 def test_poll_expired_uses_wall_clock():

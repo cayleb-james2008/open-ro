@@ -77,3 +77,17 @@ test("linking: the server comes from Discord's answer, the hand-back needs the a
   delete process.env.ALLOWED_GUILDS;
   void seal;
 });
+
+test("the rewrite's own p parameter is not passed on to Discord; real query parameters are", async () => {
+  const cred = makeCredential(env, A);
+  stub((url) => url.endsWith(`/channels/${B}`) ? Response.json({ guild_id: A }) : Response.json([]));
+  calls.length = 0;
+  const viaRewrite = new Request(`https://hub.example/api/proxy?p=channels/${B}/messages&limit=50`,
+    { method: "GET", headers: { authorization: `Bot ${cred}` } });
+  assert.equal((await proxy(viaRewrite, `/channels/${B}/messages`)).status, 200);
+  assert.equal(calls.at(-1).url, `https://discord.com/api/v10/channels/${B}/messages?limit=50`);
+  calls.length = 0;
+  const bare = new Request(`https://hub.example/api/proxy?p=channels/${B}/messages`, { method: "GET", headers: { authorization: `Bot ${cred}` } });
+  await proxy(bare, `/channels/${B}/messages`);
+  assert.equal(calls.at(-1).url, `https://discord.com/api/v10/channels/${B}/messages`);
+});

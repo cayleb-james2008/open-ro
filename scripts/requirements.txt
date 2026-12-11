@@ -1,0 +1,11 @@
+# Python packages for the art/automation scripts in scripts/ and their tests.
+# One-step setup on a new machine:
+#   python3 -m venv .venv && .venv/bin/pip install -r scripts/requirements.txt
+# Also needed on PATH (not pip): ffmpeg (clip frames, GIFs, TikTok renders).
+# Lower bounds only, so an existing ComfyUI/desktop install keeps working.
+# Last full test pass: numpy 2.5.3, pillow 13.0, scipy 1.18.1, pytest 9.1.1 on Python 3.13.
+numpy>=1.26
+pillow>=10.0
+scipy>=1.11        # anime_art_forge icon contour / headshot steps
+pytest>=8.0
+playwright>=1.40   # flow_omni_video.py only (attaches to his Chrome over CDP; no browser download needed)
