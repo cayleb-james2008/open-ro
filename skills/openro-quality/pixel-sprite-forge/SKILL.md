@@ -9,7 +9,7 @@ Cayleb's art decisions are in `decisions/` at the repo root (ART-001 to ART-010:
 
 Use this workflow whenever a project uses pixel art (`preferred_art_workflow: "pixel-sprite-forge"` or `"pixel-codeart-native"`).
 
-The selected game preset takes precedence. Anime Card Legends keeps its cast style lock from its preset and makes its frames with the pixel-art default below: the image model draws every pose (master, keys and in-betweens), 8 to 12 per action at 24 fps with holds, and code only cleans and checks. Its owner rejected toy-like minifigure rendering: preserve the established sprite proportions and visible pixel structure. Untitled Anime Card Game character cards use their illustrated workflow, not this skill. Both games require an actual relevant Pinterest image attached to every generated visual; use a generation route that supports that attachment.
+The selected game preset takes precedence. Anime Card Legends keeps its cast style lock from its preset and animates its characters frame by frame from a 4x4 reference sheet with the `pixel-keyframe` skill (ART-014); the notes below cover the master and effects: the image model draws every pose (master, keys and in-betweens), 8 to 12 per action at 24 fps with holds, and code only cleans and checks. Its owner rejected toy-like minifigure rendering: preserve the established sprite proportions and visible pixel structure. Untitled Anime Card Game character cards use their illustrated workflow, not this skill. Both games require an actual relevant Pinterest image attached to every generated visual; use a generation route that supports that attachment.
 
 ## 1. The 3-Lane Hybrid Pixel Pipeline
 

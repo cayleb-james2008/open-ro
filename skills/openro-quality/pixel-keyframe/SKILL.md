@@ -5,14 +5,14 @@ description: Use when animating a pixel-art character, goon or boss for an Open-
 
 # Frame-by-frame pixel animation from the owner's reference sheet
 
-Status: proposed route, built and proven on Grade 4 Curse (ACL) on Dec 11 2026, waiting on the owner's look at the side-by-side GIFs. Until he says yes, the Omni route in `pixel-animate-local` stays the default.
+Status: **the default for Anime Card Legends and for pixel-art character animation** (ART-014). owner(2026-12-11), after the side-by-side GIFs on Grade 4 Curse: "Make it the default"; scope: "frame by frame is only the default for acl/making pixel art". Other styles, card illustration, voxel/3D and VFX keep their own routes. The Omni route in `pixel-animate-local` is now a fallback for an action the sheet can't cover.
 
 owner(2026-12-11): "You have a lot more control if you're just making every single character frame yourself and thinking like a sprite sheet artist." "I just try to fit everything in for that character with the thought that it's just a reference sheet now" (4x4 sheets). His Omni corrections this route answers by construction: effects only from the character's own moves, effects fully on screen, a hit is the character reacting with nothing flying in, the end pose is always reached.
 
 What this route is and is not:
 - The owner's image tool draws the character (his 4x4 reference sheet). Code never draws the character from scratch: every frame is one of his key drawings, re-posed (inverse-mapped nearest-neighbour warp with the feet rows locked), re-outlined in the sheet's own outline colour and kept on the sheet's palette.
 - Effects (cursed energy aura, bite jaws, energy knocked out on a hit, claw sweeps, speed lines, dust) are drawn in code as outlined pixel art in a small effect palette, matched to the character's own moves from its cast-map entry.
-- Note for the decisions log: ART-003 rules out "rig tweens shipped as frames". This route is exactly re-posed keys shipped as frames, so if the owner keeps it, it replaces that line for this route (write ART-014 with his words when he says yes).
+- ART-014 replaces ART-003's "rig tweens shipped as frames" line for this route only: re-posed drawings of his own keys are the frames. Crossfades and morphs stay ruled out.
 
 ## Steps
 
