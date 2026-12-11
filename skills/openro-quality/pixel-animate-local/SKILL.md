@@ -15,35 +15,43 @@ How it works, and why it gives real pixel art rather than smeared video:
 3. `pixel_from_video.py convert` maps every clip frame back onto the master's own grid: each source pixel is snapped to the master's palette, each grid cell takes the majority colour, edge pixels nearer the key than the palette go clear (no green outlines), the background is flood-filled from the canvas edge, pose 1 is the master itself, one-frame colour flicker is removed, feet go back on the master's ground line. Then the usual `pixel_frames.py` checks, PNG sheet and grading GIF.
 The video model gives motion and in-betweens; the master gives every colour and the pixel grid.
 
-## One-time setup on the owner's computer (needs his yes once: it installs ComfyUI and 40 to 75 GB of models)
+## Model and hosting picks (checked Dec 11 2026; owner: "be sure your using the top available local models/methods of hosting for our workflows that are most efficient")
+
+- **Motion, default: Wan 2.2 I2V-A14B, first-last-frame graph.** Still the newest open-weight Wan image-to-video model (Wan 2.5 to 3.0 are hosted-only; Wan2.2-Animate-2 needs a driving video, so it does not fit a still master). Apache-2.0, no gate, strongest character consistency among open models, and the first-last-frame graph pins both ends to the master. With the lightx2v Lightning 4-step LoRAs on both the high- and low-noise model.
+- **Motion, speed contender: LTX-2.5 22B distilled (int8), first-last-frame template.** Lightricks' newest open-weight model, a few times faster than Wan per clip on the same hardware, and its docs suggest the same image as first and last frame for a held camera. Its weights are gated: someone must accept Lightricks' license on Hugging Face before download. That acceptance is Cayleb's to do; ask him, never click it. Run it on the goblin only after he has, and keep it only if `compare` and his grade put it level with Wan.
+- **Optional pixel-art LoRA for Wan:** `styly-agents/Wan2-2-pixel-animate` (Apache-2.0). Its files are named animate_adapter and the card is thin, so A/B it once on the goblin and drop it unless `compare` says it helps.
+- **Masters stay with the owner's image tools** (ChatGPT, PixelLab). If a local master route is ever wanted, the open pick is Qwen-Image-Edit-2511 (Apache-2.0) editing the Pinterest image into a 128 px master, then `pixel_frames.py native` and `palette`; prove it on the goblin before any use.
+- **Clip size is the biggest speed lever.** A 128 px master needs only 512x512 (x4) and 33 frames: about a third of the tokens of the usual 832x480x81 video, so each clip runs several times faster than published video benchmarks. Try 512x512 first, 640x640 (x5) if the snap loses detail. Bosses: 768x768 (192 x4).
+- **Hosting: ComfyUI as one long-running server**, driven by `comfy_run.py`, so the models load once and every seed and action after reuses them. No per-clip reloads, no separate Python per run.
+
+## One-time setup on the owner's computer (Cayleb said yes on Dec 11 to ComfyUI and the free models)
 
 1. Find the GPU: `nvidia-smi`, or on AMD `rocm-smi` (or `lspci | grep -iE "vga|display"` if neither exists). Report it, then pick the tier:
-   - AMD Ryzen AI Max / Max+ (Strix Halo, gfx1151) with 64 to 128 GB unified memory, e.g. the owner's Evo X2 (Max+ 395, 128 GB): memory is not the limit, so run Wan 2.2 14B FLF2V at fp8 or bf16 (no GGUF needed), with the 4-step Lightning LoRAs because the iGPU is slower than a big NVIDIA card. Use the ROCm path below, not the NVIDIA one.
-   - Other AMD Radeon with ROCm support: same as the NVIDIA tiers by VRAM, through the ROCm path below.
-   - NVIDIA 24 GB or more: Wan 2.2 14B FLF2V, fp8 or Q8 GGUF.
-   - NVIDIA 12 to 16 GB: Wan 2.2 14B FLF2V as Q4_K_M or Q5_K_M GGUF (QuantStack `Wan2.2-I2V-A14B-GGUF`, HighNoise + LowNoise) through the `ComfyUI-GGUF` custom node.
-   - NVIDIA 8 to 10 GB: Wan 2.2 5B TI2V (`wan2.2_ti2v_5B_fp16`), start frame only. It cannot pin the last frame, so use it for attacks; for idles set `--loop` off and pick the stretch that returns closest to pose 1.
-   - No usable GPU: stop and report; this route does not run on CPU in useful time.
-
-   ROCm path (AMD on Linux), pick one:
-   - Container, least setup on Strix Halo: the community `kyuz0/amd-strix-halo-comfyui-toolboxes` image (ComfyUI, ROCm and a Wan 2.2 14B I2V + Lightning workflow inside). `toolbox create strix-halo-comfyui --image docker.io/kyuz0/amd-strix-halo-comfyui:latest -- --device /dev/dri --device /dev/kfd --group-add video --group-add render --security-opt seccomp=unconfined`, then `toolbox enter strix-halo-comfyui`, `/opt/set_extra_paths.sh` so models live in the home folder, and `model_manager` for the models. Needs podman + toolbox on the host; if they are not installed, that is a system package install, so say so in the report and ask Cayleb before adding them. Use the `latest` image, not `dev`.
-   - Native: AMD's own "Install PyTorch and ComfyUI on ROCm" guide on rocm.docs.amd.com, using the ROCm PyTorch wheels it names for gfx1151, in ComfyUI's own venv.
-   - Either way start ComfyUI with `--bf16-vae --disable-mmap --cache-none` on gfx1151 (VAE decode out-of-memory, slow mmap above 64 GB and unified-memory churn are known there). Host prep for unified memory (how much the iGPU may use) is in the toolbox guide; changing kernel or BIOS settings is a device setting, so ask Cayleb first.
-   - Report seconds per clip from `comfy_run.py`'s run.json so later agents know the real speed.
-2. Install ComfyUI (GPL-3.0) in its own folder with its own Python venv. Open the built-in template `video_wan2_2_14B_flf2v` (search "Wan2.2 14B FLF2V") and let it list the model files: `wan2.2_i2v_high_noise_14B_*`, `wan2.2_i2v_low_noise_14B_*`, `umt5_xxl_fp8_e4m3fn_scaled`, `wan_2.1_vae`. All Wan 2.2 weights are Apache-2.0.
-3. Speed: the lightx2v Wan 2.2 Lightning 4-step LoRAs (Apache-2.0) on both the high- and low-noise model, 4 to 8 steps total. Make the 20-step run once on the goblin to see what quality the shortcut costs.
-4. Optional pixel-art LoRA: `styly-agents/Wan2-2-pixel-animate` (Apache-2.0; ships its own `wan2-2-video.json` ComfyUI graph). Its card is thin, so A/B it on the goblin against no LoRA and keep it only if the compare report says it helps.
-5. Make the graph reusable: size 640x640 (128 x 5) or 768x768 (x6), length 33 (4n+1), fps 16. Put placeholders in: start image `{{START_IMAGE}}`, end image `{{END_IMAGE}}`, positive text `{{PROMPT}}`, negative `{{NEGATIVE}}`, seed `{{SEED}}`, length `{{LENGTH}}`. Replace the video save node with `SaveImage` so frames come back as PNGs. Export with Workflow > Export (API) to `workflows/comfy/wan22_flf2v_pixel.api.json` in open-ro and push it, so every agent after uses the same graph. Same for the 5B graph if that tier is used (`wan22_5b_i2v_pixel.api.json`).
-SpriteKiln (GPL-3.0, github.com/brunocpf/spritekiln) is a free ComfyUI node pack that wraps a similar Wan 2.2 route with a model downloader; it is fine to borrow its graphs, but `pixel_from_video.py` stays the cleanup and gate so both routes are judged the same way.
+   - **AMD Ryzen AI Max / Max+ (Strix Halo, gfx1151), 64 to 128 GB unified memory, e.g. the Evo X2 (Max+ 395, 128 GB):** memory is not the limit, so keep Wan 2.2 14B at bf16/fp16 or fp8-scaled weights (this iGPU has no fast fp8 or int4 math, so GGUF and int8 save memory but not time). Lightning 4-step always.
+   - Other AMD Radeon with ROCm: as the NVIDIA tiers by VRAM, through the ROCm path.
+   - NVIDIA 24 GB or more: Wan 2.2 14B fp8-scaled.
+   - NVIDIA 12 to 16 GB: Wan 2.2 14B as Q5_K_M or Q4_K_M GGUF (QuantStack `Wan2.2-I2V-A14B-GGUF`, HighNoise + LowNoise) through the `ComfyUI-GGUF` custom node.
+   - NVIDIA 8 to 10 GB: Wan 2.2 5B TI2V (`wan2.2_ti2v_5B_fp16`), start frame only: attacks only; for idles turn `--loop` off.
+   - No usable GPU: stop and report; this does not run on CPU in useful time.
+2. **ROCm path (AMD on Linux).** Kernel 6.18 or newer is needed for gfx1151; report the kernel (`uname -r`) and if it is older, stop and ask Cayleb, since a kernel change is a device setting.
+   - Least setup: the community `kyuz0/amd-strix-halo-comfyui-toolboxes` container, `latest` image (ComfyUI, ROCm and a Wan 2.2 I2V + Lightning workflow inside): `toolbox create strix-halo-comfyui --image docker.io/kyuz0/amd-strix-halo-comfyui:latest -- --device /dev/dri --device /dev/kfd --group-add video --group-add render --security-opt seccomp=unconfined`, `toolbox enter strix-halo-comfyui`, `/opt/set_extra_paths.sh` (models in the home folder), `model_manager`. Needs podman + toolbox on the host; if they are missing, that is a system package install, so ask Cayleb first.
+   - Native alternative: AMD's "Install PyTorch and ComfyUI on ROCm" guide on rocm.docs.amd.com, with the ROCm PyTorch wheels it names for gfx1151, in ComfyUI's own venv.
+   - Start ComfyUI with `--bf16-vae --disable-mmap` (VAE out-of-memory and slow mmap above 64 GB are known on gfx1151). Leave `--cache-none` off for batch runs so the models stay loaded; add it back only if memory runs out.
+   - Attention speed on gfx1151: ComfyUI's PyTorch attention passes strided q/k/v views to SDPA, which hits a slow path there (kyuz0 toolboxes issue 30: about 3.7x faster Wan 2.2 with `.contiguous()` on q, k and v in `attention_pytorch`). Time one 4-step clip, apply that one-line change in the container's ComfyUI copy, time again, keep the faster, and note both times. If a Triton FlashAttention backend works on the box, time it too and keep the fastest stable one.
+3. **NVIDIA path:** ComfyUI portable or git install in its own venv with the CUDA PyTorch it names; `ComfyUI-GGUF` only for the GGUF tiers.
+4. Open the built-in template `video_wan2_2_14B_flf2v` (search "Wan2.2 14B FLF2V") and let it list the model files: `wan2.2_i2v_high_noise_14B_*`, `wan2.2_i2v_low_noise_14B_*`, `umt5_xxl_fp8_e4m3fn_scaled`, `wan_2.1_vae`. Add the Lightning 4-step LoRA on both models.
+5. Make the graph reusable: size `{{WIDTH}}`x`{{HEIGHT}}` (512x512 first), length 33, fps 16. Placeholders: start image `{{START_IMAGE}}`, end image `{{END_IMAGE}}`, positive `{{PROMPT}}`, negative `{{NEGATIVE}}`, seed `{{SEED}}`, length `{{LENGTH}}`. Replace the video save node with `SaveImage` so frames come back as PNGs. Workflow > Export (API) to `workflows/comfy/wan22_flf2v_pixel.api.json` in open-ro, and push it. Same for `ltx25_flf2v_pixel.api.json` once LTX-2.5 is cleared, and `wan22_5b_i2v_pixel.api.json` if that tier is used.
+6. Write the measured seconds per clip, GPU, kernel, image tag and attention choice into `workflows/comfy/README.md` so later agents start from the fastest known setup.
+SpriteKiln (GPL-3.0, github.com/brunocpf/spritekiln) wraps a similar Wan 2.2 route for ComfyUI; borrowing its graphs is fine, but `pixel_from_video.py` stays the cleanup and gate so every route is judged the same way.
 
 ## Per action (agents run this unattended once setup exists)
 
 ```
-python3 scripts/pixel_from_video.py prep art/master/<name>.png -o work/<name>/prep --size 640x640
+python3 scripts/pixel_from_video.py prep art/master/<name>.png -o work/<name>/prep --size 512x512
 python3 scripts/comfy_run.py workflows/comfy/wan22_flf2v_pixel.api.json \
   --set START_IMAGE=work/<name>/prep/start_frame.png --set END_IMAGE=work/<name>/prep/start_frame.png \
   --set PROMPT="<motion line>" --set NEGATIVE="blurry, smooth shading, camera move, zoom, extra limbs, text, background scenery" \
-  --set SEED=<1,2,3> --set LENGTH=33 -o work/<name>/<action>_s<seed>
+  --set SEED=<1,2,3> --set LENGTH=33 --set WIDTH=512 --set HEIGHT=512 -o work/<name>/<action>_s<seed>
 python3 scripts/pixel_from_video.py convert work/<name>/<action>_s<seed> --master art/master/<name>.png \
   --prep work/<name>/prep/prep.json -o work/<name>/<action>_s<seed>/pixel --name <name>_<action> \
   --poses 16 [--loop for idles] --min-height 112 [--airborne 7,8 for jumps]
@@ -51,7 +59,8 @@ python3 scripts/pixel_from_video.py convert work/<name>/<action>_s<seed> --maste
 - Motion line: what moves and how, in plain words, camera locked, side view, same size ("pixel art goblin idle, chest rises, ears twitch, dagger hand sways, locked camera, side view"). Never name an anime character in a prompt; the master carries who it is.
 - Three seeds per action. Read each `*_sheet.png` and `*_check.json` (PNG and JSON only; never the clip or GIF). Keep the seed whose check passes with the most motion and least drift. If none passes, try three more seeds or a tighter motion line before anything else.
 - Poses: 16 by default with holds of 2 ticks at 24 fps; idles 8 to 12 are fine (`--poses 12`).
-- Bosses: 192 canvas, `--size 768x768` (x4) or `960x960` (x5).
+- Bosses: 192 canvas, `--size 768x768` (x4).
+- Run every seed and action for one character in one sitting against the same ComfyUI server, so the models load once.
 
 ## Comparing with PixelLab (the goblin first)
 
