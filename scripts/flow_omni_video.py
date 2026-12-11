@@ -24,6 +24,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
@@ -138,6 +139,11 @@ def _attach_ingredient(page: Any, file_path: Path) -> None:
     _wait_upload_idle(page, timeout_s=60)
     page.wait_for_timeout(1000)
     _click_uploaded_asset(page, file_path)
+
+
+def _poll_expired(started: float, timeout_s: float, now: float | None = None) -> bool:
+    """Wall-clock deadline for the tile poll (reloads and hovers make poll counts meaningless)."""
+    return (time.time() if now is None else now) - started >= timeout_s
 
 
 class SlotNotFilled(RuntimeError):
@@ -503,9 +509,12 @@ def generate_flow_clip(
                 send_btn.evaluate("(el) => el.click()")
 
                 new_tile_name = None
-                for poll in range(max(1, timeout_s // 3)):
+                poll_started = time.time()
+                poll = 0
+                while not new_tile_name and not _poll_expired(poll_started, timeout_s):
+                    poll += 1
                     page.wait_for_timeout(3000)
-                    if poll > 0 and poll % 10 == 0:
+                    if poll >= 10 and poll % 10 == 0 and not _poll_expired(poll_started, max(0, timeout_s - 20)):
                         page.reload(wait_until="domcontentloaded", timeout=45000)
                         page.wait_for_timeout(3500)
                         _dismiss_overlays(page)
