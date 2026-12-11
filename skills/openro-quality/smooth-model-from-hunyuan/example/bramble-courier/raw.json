@@ -1,0 +1,10 @@
+{
+ "pass": true,
+ "raw": "skills/openro-quality/smooth-model-from-hunyuan/example/bramble-courier/raw.glb",
+ "seconds": 294.4,
+ "seed": 42,
+ "steps": 30,
+ "octree": 256,
+ "ckpt": "hunyuan3d-dit-v2-mv.safetensors",
+ "bytes": 7737416
+}
