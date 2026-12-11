@@ -294,3 +294,94 @@ def test_an_end_pose_that_differs_is_a_note_not_a_reject():
     assert pv.end_key_note(m) and "look at the GIF" in pv.end_key_note(m)
     assert pv.end_key_note({"overlap": 0.9, "colourOff": 0.1, "shift": [0, 0]}) is None
     assert pv.key_problems("start", m)  # the start key still rejects a clip Flow drew without it
+
+
+def _zoom_clip(tmp: Path, meta, zooms, arms, drift=40):
+    """Omni's camera push: the whole picture scales about the video's centre (so the feet drop
+    and slide sideways) while the arm moves; soft edges and colour noise as from a video model."""
+    rng = np.random.default_rng(3)
+    key = pf.KEYS[meta["key"]]
+    vw, vh = meta["videoSize"]
+    k = meta["scale"]
+    ox, oy = meta["offset"]
+    d = tmp / "zoomed"
+    d.mkdir()
+    for i, (z, arm) in enumerate(zip(zooms, arms)):
+        size = int(round(128 * k * z))
+        big = Image.fromarray(_master(arm), "RGBA").resize((size, size), Image.NEAREST)
+        cx = ox + 64 * k + int(round(drift * (z - 1)))
+        cy = oy + 64 * k
+        canvas = Image.new("RGB", (vw, vh), key)
+        canvas.paste(big, (cx - size // 2, cy - size // 2), big)
+        canvas = canvas.filter(ImageFilter.GaussianBlur(1.2))
+        arr = np.array(canvas).astype(int) + rng.integers(-10, 11, (vh, vw, 3))
+        Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)).save(d / f"f_{i:03d}.png")
+    return d
+
+
+def test_body_size_ignores_a_raised_arm_and_reads_a_real_zoom():
+    m = _master()
+    ref = pv.body_size(m[..., 3] > 127, 1)
+    raised = pv.body_size(_master(18)[..., 3] > 127, 1, ref)
+    assert abs(raised["scale"] - 1) < 0.03
+    big = np.array(Image.fromarray(_master(), "RGBA").resize((160, 160), Image.NEAREST))
+    zoomed = pv.body_size(big[..., 3] > 127, 1, ref, near_x=ref["footX"] * 1.25)  # lock_camera tracks the feet
+    assert abs(zoomed["scale"] - 1.25) < 0.05
+
+
+def test_camera_lock_undoes_an_omni_zoom_and_keeps_the_feet_planted(tmp_path):
+    """ART-010: both goblin attacks drew well but Omni pushed in to 1.4-1.7x the area mid-swing,
+    then snapped back, and the feet slid up to 20.8 px. Convert undoes the zoom against the start
+    frame and holds the feet under the start key's feet; a body still off by more than 1.1x, or
+    planted feet more than 2 px away, fails."""
+    m = _master()
+    pal = pf.extract_palette(m)
+    _, meta = pv.prep(m, 640, 640, pal, scale=3)
+    prep_dir = tmp_path / "prep"; prep_dir.mkdir()
+    meta["palette"] = pal.tolist()
+    (prep_dir / "prep.json").write_text(__import__("json").dumps(meta))
+    mpath = tmp_path / "rest.png"
+    pf.save_rgba(m, mpath)
+    # 4 still, push in to 1.3x (1.69x area) while the arm rises, snap back to 1.1x, settle
+    zooms = [1.0] * 4 + [1.0 + 0.3 * i / 20 for i in range(1, 21)] + [1.1] * 6 + [1.1] * 6
+    arms = [0] * 4 + [int(round(18 * i / 20)) for i in range(1, 21)] + [12, 8, 5, 3, 1, 0] + [0] * 6
+    clip = _zoom_clip(tmp_path, meta, zooms, arms)
+    common = [str(clip), "--master", str(mpath), "--prep", str(prep_dir / "prep.json"), "--start-key", str(mpath),
+              "--clip-timing", "--poses", "12", "--planted"]
+    assert pv.main(["convert", *common, "-o", str(tmp_path / "locked"), "--name", "atk"]) == 0
+    rep = __import__("json").loads((tmp_path / "locked" / "atk_check.json").read_text())
+    assert max(rep["camera"]["sizes"]) > 1.2                       # the push-in was seen
+    assert rep["pass"], rep["problems"]
+    shifts = [r["footShift"] for r in rep["frames"]]
+    assert all(abs(s) <= 2 for s in shifts if s is not None)
+    assert all(0.8 <= r["scaleRatio"] <= 1.3 for r in rep["frames"])  # area: the arm only, no zoom
+
+    pv.main(["convert", *common, "--free-camera", "-o", str(tmp_path / "free"), "--name", "atk"])
+    free = __import__("json").loads((tmp_path / "free" / "atk_check.json").read_text())
+    assert not free["pass"]
+    assert any("scale drift" in p or "feet slid" in p for p in free["problems"])
+
+
+def test_body_check_fails_a_zoom_the_lock_could_not_undo():
+    m = _master()
+    big = np.array(Image.fromarray(m, "RGBA").resize((150, 150), Image.NEAREST))[11:139, 11:139]
+    probs = pv.body_scale_problems([m, big, m], m)
+    assert len(probs) == 1 and probs[0].startswith("frame 2: body")
+
+
+def test_prep_roomy_places_the_key_small_and_low():
+    m = _master()
+    pal = pf.extract_palette(m)
+    _, meta = pv.prep(m, 1280, 720, pal, roomy=True)
+    assert meta["roomy"] is True
+    assert meta["scale"] == 2
+    assert meta["offset"][0] == (1280 - 128 * 2) // 2
+    assert meta["offset"][1] == 720 - 128 * 2 - (720 - 128 * 2) // 8
+
+
+def test_check_frames_flags_art_touching_the_edge():
+    m = _master()
+    pal = pf.extract_palette(m)
+    touching = np.roll(m, -39, axis=1)
+    rep = pf.check_frames([touching], pal, ground_y=121, master_area=pf.area(m))
+    assert rep["edgeTouch"] == [1]

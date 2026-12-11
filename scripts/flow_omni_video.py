@@ -24,6 +24,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
@@ -166,6 +167,11 @@ def _attach_ingredient(page: Any, file_path: Path) -> None:
     fc_info.value.set_files(str(file_path))
     _wait_upload_idle(page, timeout_s=60)
     _click_uploaded_asset(page, file_path)
+
+
+def _poll_expired(started: float, timeout_s: float, now: float | None = None) -> bool:
+    """Wall-clock deadline for the tile poll (reloads and hovers make poll counts meaningless)."""
+    return (time.time() if now is None else now) - started >= timeout_s
 
 
 class SlotNotFilled(RuntimeError):
@@ -446,7 +452,8 @@ def generate_flow_clip(
 
     lock_path = Path(tempfile.gettempdir()) / "openro-flow-omni-cdp.lock"
     with open(lock_path, "w", encoding="utf-8") as lock_fh:
-        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+        if not os.environ.get("OPENRO_FLOW_NO_LOCK"):
+            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)  # parallel runs set OPENRO_FLOW_NO_LOCK=1 (one tab/project per clip, slot proof still per clip)
         with sync_playwright() as p:
             browser = p.chromium.connect_over_cdp(cdp_url)
             ctx = browser.contexts[0]
@@ -527,9 +534,12 @@ def generate_flow_clip(
                 send_btn.evaluate("(el) => el.click()")
 
                 new_tile_name = None
-                for poll in range(max(1, timeout_s // 3)):
-                    page.wait_for_timeout(3000)  # poll interval while Flow renders the clip
-                    if poll > 0 and poll % 10 == 0:
+                poll_started = time.time()
+                poll = 0
+                while not new_tile_name and not _poll_expired(poll_started, timeout_s):
+                    poll += 1
+                    page.wait_for_timeout(3000)
+                    if poll >= 10 and poll % 10 == 0 and not _poll_expired(poll_started, max(0, timeout_s - 20)):
                         page.reload(wait_until="domcontentloaded", timeout=45000)
                         _wait_composer(page)
                     cur_cards = page.evaluate(

@@ -39,12 +39,14 @@ import pixel_frames as pf  # noqa: E402
 
 # ---------------------------------------------------------------- prep
 def prep(master: np.ndarray, video_w: int, video_h: int, palette: np.ndarray,
-         scale: int | None = None) -> tuple[Image.Image, dict]:
+         scale: int | None = None, roomy: bool = False) -> tuple[Image.Image, dict]:
     """`scale` caps the blow-up so the character sits inside a margin of key colour: a swing
     that leaves the master's canvas is then visible to `convert` (reported as outside the
     window) instead of running off the edge of the video unseen."""
     h, w = master.shape[:2]
     k = min(video_w // w, video_h // h)
+    if roomy and not scale and 2 * w <= video_w and 2 * h <= video_h:
+        k = 2  # small in a much larger frame: attack/skill/ultimate effects get room around the key
     if scale:
         if scale > k:
             raise ValueError(f"scale {scale} does not fit a {w}x{h} master in {video_w}x{video_h}")
@@ -54,10 +56,12 @@ def prep(master: np.ndarray, video_w: int, video_h: int, palette: np.ndarray,
     key_name = pf.pick_key(palette)
     key = pf.KEYS[key_name]
     ox, oy = (video_w - w * k) // 2, (video_h - h * k) // 2
+    if roomy:
+        oy = video_h - h * k - max(0, (video_h - h * k) // 8)  # centered horizontally, low: headroom above for effects and jumps
     canvas = Image.new("RGB", (video_w, video_h), key)
     big = Image.fromarray(master, "RGBA").resize((w * k, h * k), Image.NEAREST)
     canvas.paste(big, (ox, oy), big)
-    meta = {"scale": k, "offset": [ox, oy], "masterSize": [w, h], "videoSize": [video_w, video_h],
+    meta = {"scale": k, "offset": [ox, oy], "masterSize": [w, h], "videoSize": [video_w, video_h], "roomy": bool(roomy),
             "key": key_name, "groundLine": pf.foot_line(master), "masterArea": pf.area(master),
             "masterHeight": pf.sprite_height(master)}
     return canvas, meta
@@ -223,6 +227,135 @@ def frame_to_grid(frame: np.ndarray, meta: dict, palette: np.ndarray, key_tol: i
     keep = pf._drop_specks(out[..., 3] > 0, 3)
     out[~keep] = 0
     return out
+
+
+# ---------------------------------------------------------------- camera lock (ART-010)
+def _fg_mask(frame: np.ndarray, meta: dict, key_tol: int = 70) -> np.ndarray:
+    """Character pixels in video coordinates: everything not near the key colour."""
+    vw, vh = meta["videoSize"]
+    if frame.shape[1] != vw or frame.shape[0] != vh:
+        frame = np.array(Image.fromarray(frame, "RGBA").resize((vw, vh), Image.LANCZOS))
+    if meta.get("key"):
+        key = np.array(pf.KEYS[meta["key"]])
+        fg = np.sqrt(((frame[..., :3].astype(int) - key) ** 2).sum(-1)) >= key_tol
+    else:
+        fg = np.ones(frame.shape[:2], bool)
+    if frame.shape[2] == 4:
+        fg &= frame[..., 3] >= 128
+    fg[:2] = fg[-2:] = False
+    fg[:, :2] = fg[:, -2:] = False
+    return fg
+
+
+def body_size(mask: np.ndarray, unit: int, ref: dict | None = None, near_x: float | None = None) -> dict | None:
+    """Three measures of how big the body is drawn, each one fooled by a different pose:
+    stance width (feet, a club touching the ground beside them is cut off), the height of
+    the column above the feet (a club raised overhead fools it) and the area of the lower
+    body (a club swung down through the legs fools it). With `ref` (the start frame's
+    measures) `scale` is the median of the three ratios, so one fooled measure never moves it.
+    `unit` is pixels per art pixel (the video's blow-up, or 1 on the art grid)."""
+    ys = np.nonzero(mask.any(1))[0]
+    if not len(ys):
+        return None
+    fy = int(ys.max())
+    band = max(2, 3 * unit)
+    rows = mask[max(0, fy - band + 1):fy + 1]
+    xs = np.nonzero(rows.any(0))[0]
+    if ref is not None and len(xs):
+        half = ref["stance"] / 2 * 1.8
+        cx = ref["footX"] if near_x is None else near_x
+        xs = xs[(xs >= cx - half) & (xs <= cx + half)]
+    if not len(xs):
+        return None
+    left, right = int(xs.min()), int(xs.max())
+    stance = right - left + 1
+    cols = rows[:, left:right + 1]
+    fx = float(left + np.nonzero(cols)[1].mean())
+    core_half = max(unit, int(round(stance * 0.15)))
+    core = mask[:, max(0, int(fx) - core_half):int(fx) + core_half + 1]
+    top = int(np.nonzero(core.any(1))[0].min()) if core.any() else fy
+    core_h = fy - top + 1
+    out = {"footY": fy, "footX": fx, "stance": stance, "coreH": core_h}
+    if ref is None:
+        out["lowArea"] = int(mask[max(0, fy - int(0.4 * core_h)):fy + 1].sum())
+        return out
+    s1 = stance / ref["stance"]
+    s2 = core_h / ref["coreH"]
+    guess = float(np.median([s1, s2]))
+    low = int(mask[max(0, fy - int(0.4 * ref["coreH"] * guess)):fy + 1].sum())
+    s3 = float(np.sqrt(low / ref["lowArea"])) if ref["lowArea"] else guess
+    out.update({"lowArea": low, "ratios": [round(s1, 3), round(s2, 3), round(s3, 3)],
+                "scale": float(np.median([s1, s2, s3]))})
+    return out
+
+
+MAX_BODY_SCALE = 1.1   # ART-010: every pose's body within 1.1x of the start key's, after the camera lock
+MAX_FOOT_SLIDE = 2.0   # ART-010: planted feet within 2 art px of the start key's, after the camera lock
+
+
+def body_scale_problems(frames: list[np.ndarray], master: np.ndarray, airborne: set[int] | None = None) -> list[str]:
+    """Pass/fail on the finished poses: the body drawn bigger or smaller than the start key
+    (a camera zoom the lock could not undo) fails, whatever the club or arm is doing."""
+    airborne = airborne or set()
+    ref = body_size(master[..., 3] > 127, 1)
+    if ref is None:
+        return []
+    out = []
+    for i, f in enumerate(frames[1:], start=2):
+        if i in airborne:
+            continue
+        b = body_size(f[..., 3] > 127, 1, ref)
+        if b is None:
+            continue
+        s = b["scale"]
+        if not (1 / MAX_BODY_SCALE <= s <= MAX_BODY_SCALE):
+            out.append(f"frame {i}: body {s:.2f}x the start key's size (camera zoom; ART-010 allows {MAX_BODY_SCALE}x)")
+    return out
+
+
+def lock_camera(clip: list[np.ndarray], meta: dict, key_tol: int = 70, planted: bool = False,
+                window: int = 5, dead_band: float = 0.03) -> tuple[list[np.ndarray], list[float], list[float]]:
+    """Undo a video model's camera zoom and drift (Omni pushes in mid-swing, then snaps back):
+    each frame's body is measured against the start frame (body_size), the size is smoothed
+    over `window` frames (a camera moves smoothly; a single fooled frame doesn't), and the raw
+    frame is scaled back about its feet so the feet stay on the start frame's ground row. With
+    `planted` the feet also go back under the start frame's feet. Pose 1 is never touched.
+    Returns the fixed frames, each frame's measured size and each frame's foot shift (px)."""
+    if not clip:
+        return clip, [], []
+    k = meta["scale"]
+    masks = [_fg_mask(f, meta, key_tol) for f in clip]
+    ref = body_size(masks[0], k)
+    if ref is None:
+        return clip, [1.0] * len(clip), [0.0] * len(clip)
+    raw, anchors, near = [1.0], [(ref["footX"], ref["footY"])], ref["footX"]
+    for m in masks[1:]:
+        b = body_size(m, k, ref, near)
+        if b is None:
+            raw.append(raw[-1]); anchors.append(anchors[-1])
+            continue
+        raw.append(b["scale"]); anchors.append((b["footX"], b["footY"]))
+        near = b["footX"]
+    half = window // 2
+    sizes = [1.0] + [float(np.median(raw[max(1, i - half):i + half + 1])) for i in range(1, len(raw))]
+    sizes = [1.0 if abs(s - 1) < dead_band else min(2.0, max(0.5, s)) for s in sizes]
+    vw, vh = meta["videoSize"]
+    fill = tuple(pf.KEYS[meta["key"]]) + (255,) if meta.get("key") else (0, 0, 0, 0)
+    out, shifts = [clip[0]], [0.0]
+    for f, s, (ax, ay) in zip(clip[1:], sizes[1:], anchors[1:]):
+        tx = ref["footX"] if planted else ax
+        shifts.append(round((ax - tx) / k, 2))
+        if s == 1.0 and abs(ax - tx) < 0.5 and ay == ref["footY"]:
+            out.append(f)
+            continue
+        img = Image.fromarray(f, "RGBA")
+        if img.size != (vw, vh):
+            img = img.resize((vw, vh), Image.LANCZOS)
+        # output (u, v) samples input (ax + (u - tx) * s, ay + (v - ref_y) * s)
+        img = img.transform((vw, vh), Image.AFFINE, (s, 0, ax - tx * s, 0, s, ay - ref["footY"] * s),
+                            resample=Image.BILINEAR, fillcolor=fill)
+        out.append(np.array(img))
+    return out, [round(r, 3) for r in raw], shifts
 
 
 # ---------------------------------------------------------------- poses
@@ -441,6 +574,7 @@ def main(argv=None) -> int:
     p.add_argument("master"); p.add_argument("-o", "--out", required=True)
     p.add_argument("--size", default="640x640", help="video size the model renders, WxH (multiples of 32 for LTX)")
     p.add_argument("--scale", type=int, help="cap the blow-up (e.g. 4 in 640x640 leaves a 16 art px margin for big swings)")
+    p.add_argument("--roomy", action="store_true", help="place the key small and low on a much larger padded frame so attack/skill/ultimate effects have room (ART-012)")
     p.add_argument("--palette", help="palette.json shared by a character's key poses (from pixel_frames.py keysheet), "
                    "so every start and end frame gets the same background colour")
     p = sub.add_parser("sheet-prep", help="whole-sheet route: template pose sheet + character reference")
@@ -461,6 +595,9 @@ def main(argv=None) -> int:
                    "the clip fails if its first frame doesn't match, and pose 1 is this key instead of the master")
     p.add_argument("--end-key", help="key pose PNG in the End slot, if one was used (idle loops); where the clip ends is "
                    "reported as a note, never a reason to throw it away")
+    p.add_argument("--free-camera", action="store_true",
+                   help="leave the clip's camera as it is; by default (ART-010) a video clip's zoom and drift are undone "
+                        "against the start frame, feet held on the ground row (and under the start feet with --planted)")
     p.add_argument("--clip-timing", action="store_true",
                    help="keep the clip's own timing (Omni whole actions): every frame is snapped, still frames before "
                    "and after the move are trimmed, and the closest neighbouring poses merge into holds until --poses "
@@ -476,7 +613,7 @@ def main(argv=None) -> int:
         palette = (np.array(json.loads(Path(a.palette).read_text())["colours"], np.uint8) if a.palette
                    else pf.extract_palette(master))
         vw, vh = (int(v) for v in a.size.lower().split("x"))
-        img, meta = prep(master, vw, vh, palette, a.scale)
+        img, meta = prep(master, vw, vh, palette, a.scale, roomy=a.roomy)
         meta["palette"] = palette.tolist()
         out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
         img.save(out / "start_frame.png")
@@ -522,6 +659,10 @@ def main(argv=None) -> int:
         end_key = pf.load_rgba(a.end_key) if a.end_key else None
         source_frames = len(clip)
         clip_holds = None
+        camera = None
+        if not is_sheet and not a.free_camera:
+            clip, cam_sizes, cam_shifts = lock_camera(clip, meta, a.key_tol, planted=a.planted)
+            camera = {"sizes": cam_sizes, "footShifts": cam_shifts}
         if a.clip_timing and not is_sheet:
             every = convert(clip, start_key if start_key is not None else master, meta, palette, a.poses, a.loop,
                             key_tol=a.key_tol, every_frame=True)
@@ -538,7 +679,12 @@ def main(argv=None) -> int:
             pf.save_rgba(f, out / "frames" / f"{a.name}_{i + 1:02d}.png")
         airborne = {int(x) for x in a.airborne.split(",") if x.strip()}
         rep = pf.check_frames(frames, palette, ground_y=meta["groundLine"], master_area=meta["masterArea"],
-                              airborne=airborne, min_height=a.min_height, master=master, planted=a.planted)
+                              airborne=airborne, min_height=a.min_height, master=master, planted=a.planted,
+                              max_slide=4.0 if camera is None else MAX_FOOT_SLIDE)
+        if camera is not None:
+            rep["camera"] = {"sizes": [camera["sizes"][i] for i in picked],
+                             "footShifts": [camera["footShifts"][i] for i in picked]}
+            rep["problems"] += body_scale_problems(frames, master, airborne)
         if not is_sheet:
             spill = [outside_window(clip[i], meta, a.key_tol) for i in picked]
             rep["outsideWindow"] = spill
@@ -573,7 +719,8 @@ def main(argv=None) -> int:
         play = pf.write_play(frames, holds, out, a.name, 3)
         rep.update({"sourceFrames": source_frames, "picked": picked, "holds": holds, "play": play["gradingGif"]})
         (out / f"{a.name}_check.json").write_text(json.dumps(rep, indent=1))
-        print(json.dumps({"pass": rep["pass"], "keyMatch": rep.get("keyMatch"), "poses": len(frames),
+        print(json.dumps({"pass": rep["pass"], "keyMatch": rep.get("keyMatch"), "camera": rep.get("camera"),
+                          "poses": len(frames),
                           "picked": picked, "holds": holds, "notes": notes, "problems": rep["problems"][:8],
                           "sheet": f"{a.name}_sheet.png"}))
         return 3 if any(p.endswith("Don't keep this clip.") for p in rep["problems"]) else 0

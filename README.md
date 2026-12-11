@@ -75,7 +75,7 @@ python3 scripts/release_parity.py check --lock assets.lock.json --root /path/to/
 
 [`skills/openro-quality/`](skills/openro-quality/) contains 24 focused skill folders loaded directly by workflows:
 
-- **Art and UI:** `reference-first-craft`, `anime-art-forge`, `pixel-sprite-forge`, `pixel-animate-from-chatgpt`, `pixel-animate-local`, `animated-ui-forge`, `icon-craft-bar`, `polished-hud`, `ui-style-lock`, `ui-style-recipes`, `ui-critic-rubric`, `placeholder-art-slots`, `content-safety`
+- **Art and UI:** `reference-first-craft`, `anime-art-forge`, `pixel-sprite-forge`, `pixel-animate-from-chatgpt`, `pixel-animate-local`, `pixel-keyframe`, `animated-ui-forge`, `icon-craft-bar`, `polished-hud`, `ui-style-lock`, `ui-style-recipes`, `ui-critic-rubric`, `placeholder-art-slots`, `content-safety`
 - **3D modeling and world craft:** `reference-to-roblox-model`, `forma-modeling`, `hero-forge-quality`, `vfx-model-pipeline`, `world-craft-bar`
 - **Gameplay and QA:** `roblox-craft-bar`, `aaa-roblox-workflows`, `studio-pipeline`, `game-feel-juice`, `trending-simulator-systems`
 - **Growth and live ops:** `launch-loop`, `ads-optimizer`, `monetization-and-pages`, `watch-and-map`

@@ -173,3 +173,8 @@ def test_fast_page_does_not_sit_through_fixed_pauses(monkeypatch, key):
     page = _Page(fills_slot=True, card_exists=True)
     flow._attach_frame_slot(page, "Start", key)
     assert page.waited == 0  # everything was ready on the first look
+
+
+def test_poll_expired_uses_wall_clock():
+    assert not flow._poll_expired(100.0, 600, now=699.0)
+    assert flow._poll_expired(100.0, 600, now=700.0)

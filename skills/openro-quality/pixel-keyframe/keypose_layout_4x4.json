@@ -1,0 +1,71 @@
+{
+ "grid": "4x4",
+ "about": "The owner's 4x4 reference sheet from his image tool: one character, 16 cells, flat magenta (#FF00FF) background, every pose that character needs. It is a reference: the key drawings the frame-by-frame route animates between. Same size, same side view facing left, feet on one shared ground line in every cell, nothing touching a cell edge, no shadows, no text. Poses in a chain (wind-up, launch, strike, follow; hit, recover, rest) are drawn one step apart, because the animator only nudges between neighbouring drawings: the bigger the jump between two cells, the more the animation snaps.",
+ "cells": [
+  {
+   "name": "rest",
+   "pose": "rest / idle stance, full body, facing left, weapon or hands as normally held"
+  },
+  {
+   "name": "idle_breath",
+   "pose": "same stance breathing in: chest and shoulders up a pixel or two"
+  },
+  {
+   "name": "blink",
+   "pose": "rest stance with eyes closed (skip for characters with no visible eyes)"
+  },
+  {
+   "name": "attack_windup",
+   "pose": "main attack anticipation: drawn back or reared up, weight on the back foot"
+  },
+  {
+   "name": "attack_launch",
+   "pose": "main attack launch: halfway from the wind-up to the strike, body tipping forward"
+  },
+  {
+   "name": "attack_strike",
+   "pose": "main attack at full extension: the character's own move from its show"
+  },
+  {
+   "name": "attack_follow",
+   "pose": "main attack follow-through, just after contact"
+  },
+  {
+   "name": "cast_charge",
+   "pose": "skill charge: gathering power the way it does in the show"
+  },
+  {
+   "name": "cast_release",
+   "pose": "skill release: arm, weapon or mouth thrust out"
+  },
+  {
+   "name": "ult_charge",
+   "pose": "ultimate build-up: biggest crouch or wind-up"
+  },
+  {
+   "name": "ult_release",
+   "pose": "ultimate release: strongest, most extended pose"
+  },
+  {
+   "name": "ult_impact",
+   "pose": "ultimate finish: follow-through after the blow"
+  },
+  {
+   "name": "hit",
+   "pose": "hit recoil: thrown back, flinching, eyes squeezed"
+  },
+  {
+   "name": "hit_recover",
+   "pose": "recovering from the hit: halfway from the recoil back to the rest stance"
+  },
+  {
+   "name": "death",
+   "pose": "defeated: lying on the ground"
+  },
+  {
+   "name": "victory",
+   "pose": "victory or taunt pose"
+  }
+ ],
+ "prompt": "Pixel art character reference sheet, 4 columns x 4 rows, 16 equal cells, flat pure magenta #FF00FF background, the same character [NAME from SHOW, outfit as in the show] in every cell, side view facing left, same size and same ground line in every cell, crisp 1px dark outline, limited palette, no shadows, no text, no cell borders. Cells left to right, top to bottom: {cells}."
+}
