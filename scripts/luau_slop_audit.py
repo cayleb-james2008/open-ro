@@ -80,15 +80,19 @@ ON_SERVER_INVOKE_RE = re.compile(r"([A-Za-z_][A-Za-z0-9_.]*(?:\[[\"'][^\"']+[\"'
 # Detail / Warp / Alpha Erosion beta (Dec 4 2026). Live players see the plain
 # particle, so the base particle has to look finished without them.
 BETA_PARTICLE_PROPS = (
-    "DetailEnabled|DetailContent|DetailSize|DetailSquash|DetailScrollSpeedX|DetailScrollSpeedY|"
-    "DetailRotation|DetailRotSpeed|WarpEnabled|WarpContent|BaseWarpStrength|DetailWarpStrength|"
-    "WarpSize|WarpSquash|WarpScrollSpeedX|WarpScrollSpeedY|WarpRotation|WarpRotSpeed|AlphaErosion"
+    "DetailEnabled|DetailContent|DetailScrollSpeedX|DetailScrollSpeedY|DetailRotSpeed|"
+    "WarpEnabled|WarpContent|BaseWarpStrength|DetailWarpStrength|WarpScrollSpeedX|WarpScrollSpeedY|"
+    "WarpRotSpeed|AlphaErosion"
 )
-BETA_API_RE = re.compile(
-    r"\bParticleEmitter2D\b"
-    rf"|(?:\.|\[\s*[\"'])(?:{BETA_PARTICLE_PROPS})\b"
-    rf"|\b(?:{BETA_PARTICLE_PROPS})\s*=(?!=)"
+# Checked on code with strings blanked and comments removed.
+BETA_PROP_RE = re.compile(
+    rf"\.\s*(?:{BETA_PARTICLE_PROPS})\b"
+    rf"|(?<!local )(?<![\w.])(?:{BETA_PARTICLE_PROPS})\s*=(?!=)"
+    r"|\bParticleEmitter2D\b"
 )
+# The class name used as a string, e.g. Instance.new("ParticleEmitter2D") or IsA("ParticleEmitter2D").
+BETA_CLASS_STRING_RE = re.compile(r"[\"'`]ParticleEmitter2D[\"'`]")
+BETA_HIT_STRIP = " .=\"'`"
 GENERIC_REMOTE_VARS = {
     "remote",
     "event",
@@ -395,12 +399,14 @@ def audit_luau_repo(target: Path, *, max_lines: int = OVERSIZED_FILE_LINES) -> d
                     workaround_comments.append(f"{rel_posix}:{lineno}")
 
             if has_code:
-                raw = all_lines[lineno - 1]
-                if has_comment and raw.endswith(comment_part):
-                    raw = raw[: len(raw) - len(comment_part)]
-                beta_hit = BETA_API_RE.search(raw)
+                beta_hit = BETA_PROP_RE.search(code_part)
+                if beta_hit is None:
+                    raw = all_lines[lineno - 1]
+                    if has_comment and raw.endswith(comment_part):
+                        raw = raw[: len(raw) - len(comment_part)]
+                    beta_hit = BETA_CLASS_STRING_RE.search(raw)
                 if beta_hit:
-                    beta_only_apis.append(f"{rel_posix}:{lineno} ({beta_hit.group(0).strip(' .[=\'\"')})")
+                    beta_only_apis.append(f"{rel_posix}:{lineno} ({beta_hit.group(0).strip(BETA_HIT_STRIP)})")
                 if STUDIO_MOCK_RE.search(code_part):
                     studio_mocks.append(f"{rel_posix}:{lineno}")
                 if ANY_CAST_RE.search(code_part):

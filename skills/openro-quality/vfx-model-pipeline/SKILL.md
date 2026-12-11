@@ -18,17 +18,17 @@ What top tools do differently is workflow, not magic: generated textures from re
 
 ## Roblox particle beta: Detail, Warp, Alpha Erosion, ParticleEmitter2D (Dec 2026)
 
-Source: Roblox's DevForum post "[Studio Beta] ParticleEmitter Secondary Detail Texture, Warp, and Alpha Erosion Effects" (Dec 4 2026), the UI Particles beta (Nov 19 2026), and the video Cayleb sent on Dec 11 (Magic, "Roblox made VFX way better", transcript in the project's `videos/zrWMkikckQs.md`).
+Sources: Roblox's DevForum post "[Studio Beta] ParticleEmitter Secondary Detail Texture, Warp, and Alpha Erosion Effects" (Dec 4 2026, property names and render-path note), Roblox's "2D particle emitters" docs page (UI Particles beta), and the YouTube video "Roblox made VFX way better" (Magic, Dec 9 2026).
 
 What it is: three layers on `ParticleEmitter` and the new UI `ParticleEmitter2D` (parent: any GuiObject, flipbooks supported).
 - **Detail** (`DetailEnabled`, `DetailContent`, `DetailSize`, `DetailScrollSpeedX/Y`, ...): a second texture scrolled over the base, so plain smoke or an aura looks alive without a flipbook.
 - **Warp** (`WarpEnabled`, `WarpContent`, `BaseWarpStrength`, `DetailWarpStrength`, `WarpSize`, ...): UV distortion from a red/green flow texture (any tileable normal map works); turns a clump of fire into hand-drawn-looking flame, water or heat shimmer.
 - **Alpha Erosion** (`AlphaErosion`, a NumberSequence): soft edges dissolve first, so smoke and splashes dry up instead of fading flat.
 
-**Status: Studio only.** Live players get the plain particle, as if the new properties were never set, and `ParticleEmitter2D` itself cannot ship in a live game yet. Roblox has given no date. So:
+**Status: Studio only.** Roblox's post says live players get the plain particle, as if the new properties were never set. `ParticleEmitter2D` is listed as beta in Roblox's docs and is reported as not usable in live games yet; test a publish before relying on it. Roblox has given no date for either. So:
 1. Nothing that ships may depend on it. The base texture, flipbook and curves must look finished with the beta off. Grade both ways in Studio (beta on and off); the beta-off capture is what players see.
 2. `scripts/luau_slop_audit.py` flags every use (`beta_only_apis`). A flagged emitter is fine only if its beta-off look passed.
-3. Keep Detail and Warp disabled on emitters that do not use them; disabled emitters stay on Roblox's cheaper legacy render path.
+3. Keep Detail and Warp disabled on emitters that do not use them; Roblox's post says emitters without them stay on the cheaper legacy render path.
 
 Where it goes once Roblox ships it live (prototype now, switch on then):
 - **Pixel-art card games (ACL):** never on character sprites or pixel effects drawn frame by frame. Warp and erosion smear crisp pixels and binary alpha, which breaks the pixel rules. Use them only on non-pixel layers: arena atmosphere (fog, heat haze, water caustics), summon and portal backdrops, card-rarity auras, lobby fire. Show the result side by side with the pixel version before keeping it.

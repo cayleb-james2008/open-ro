@@ -341,10 +341,13 @@ def test_flags_studio_beta_particle_apis_but_not_comments_or_tests() -> None:
                     "emitter.WarpEnabled = true",
                     "emitter.AlphaErosion = NumberSequence.new(0, 1)",
                     "local props = { DetailEnabled = true }",
-                    'emitter["BaseWarpStrength"] = NumberSequence.new(1)',
+                    "local fx = ui :: ParticleEmitter2D",
                     "-- ParticleEmitter2D and AlphaErosion only mentioned in a comment",
                     "if cfg.DetailSize == 2 then end",
                     "local myDetailSize = 4",
+                    'label.Text = "Toggle WarpEnabled = on, see .AlphaErosion docs"',
+                    "x = 1 --[[ emitter.WarpEnabled = true ]] y = 2",
+                    "local DetailEnabled = false",
                     "",
                 ]
             ),
@@ -354,8 +357,8 @@ def test_flags_studio_beta_particle_apis_but_not_comments_or_tests() -> None:
         report = mod.audit_luau_repo(root)
         beta = report["codebase"]["beta_only_apis"]
         lines = sorted(int(s.split(":")[1].split(" ")[0]) for s in beta["samples"])
-        assert lines == [1, 2, 3, 4, 5, 7], beta
-        assert any("beta particle" in r["action"].lower() or "studio-beta" in r["action"].lower() for r in report["recommendations"])
+        assert lines == [1, 2, 3, 4, 5], beta
+        assert any("studio-beta" in r["action"].lower() for r in report["recommendations"])
         assert "beta-only APIs" in mod.format_human(report)
 
 
