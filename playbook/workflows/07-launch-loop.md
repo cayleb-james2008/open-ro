@@ -23,3 +23,5 @@ Split the first session at the named transitions and record each split in `state
 
 ## Roblox 2026 Kids & Select gate (100 highly engaged players)
 New experiences start `Ages 16+` until they reach 100 highly engaged players (Kids & Select). Clearing it fast is a launch priority, not a later optimisation: protect first-5-minute retention (no stall before the first roll, roll -> squad/battle or auto-equipped battle, first boss -> first prestige reachable in the opening session) and ship the day-0 hover gameplay video (see `09-gameplay-video.md`) so arrivals convert. Check the current audience/age status in Creator Hub rather than assuming it; do not spend on ads to a cold 16+ listing before the first-5-minutes path holds up in playtest.
+
+- **Preview video checklist:** no intro card — open on real gameplay and end on an ultimate effect or a rare moment (owner 2026-12-09; detail in `09-gameplay-video.md`). Watch the cut file's first and last seconds before upload and run `python3 scripts/gameplay_video.py check <file>`; a menu, loading screen or logo card at either end sends it back for a recut.
