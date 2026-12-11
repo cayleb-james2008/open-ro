@@ -1,0 +1,102 @@
+{
+ "action": "idle",
+ "loop": true,
+ "planted": true,
+ "rest": "rest",
+ "fxPalette": "cursed",
+ "about": "Breathing loop from the rest key only: chest swells, shoulders and head rise and settle, a blink near the end. Feet never move.",
+ "poses": [
+  {
+   "key": "rest",
+   "sy": 1.0093,
+   "chest": 0.008,
+   "head": 0.49,
+   "lean": -0.37,
+   "hold": 4
+  },
+  {
+   "key": "rest",
+   "sy": 1.0243,
+   "chest": 0.021,
+   "head": 1.29,
+   "lean": -0.97,
+   "hold": 3
+  },
+  {
+   "key": "rest",
+   "sy": 1.03,
+   "chest": 0.026,
+   "head": 1.6,
+   "lean": -1.2,
+   "hold": 4
+  },
+  {
+   "key": "rest",
+   "sy": 1.0243,
+   "chest": 0.021,
+   "head": 1.29,
+   "lean": -0.97,
+   "hold": 3
+  },
+  {
+   "key": "rest",
+   "sy": 1.0093,
+   "chest": 0.008,
+   "head": 0.49,
+   "lean": -0.37,
+   "hold": 3
+  },
+  {
+   "key": "rest",
+   "sy": 0.9907,
+   "chest": -0.008,
+   "head": -0.49,
+   "lean": 0.37,
+   "hold": 3
+  },
+  {
+   "key": "rest",
+   "sy": 0.9757,
+   "chest": -0.021,
+   "head": -1.29,
+   "lean": 0.97,
+   "hold": 4
+  },
+  {
+   "key": "rest",
+   "sy": 0.97,
+   "chest": -0.026,
+   "head": -1.6,
+   "lean": 1.2,
+   "hold": 1,
+   "blink": 0.6,
+   "note": "blink"
+  },
+  {
+   "key": "rest",
+   "sy": 0.97,
+   "chest": -0.026,
+   "head": -1.6,
+   "lean": 1.2,
+   "hold": 2,
+   "blink": 1.0,
+   "note": "eye shut"
+  },
+  {
+   "key": "rest",
+   "sy": 0.9757,
+   "chest": -0.021,
+   "head": -1.29,
+   "lean": 0.97,
+   "hold": 3
+  },
+  {
+   "key": "rest",
+   "sy": 0.9907,
+   "chest": -0.008,
+   "head": -0.49,
+   "lean": 0.37,
+   "hold": 3
+  }
+ ]
+}
