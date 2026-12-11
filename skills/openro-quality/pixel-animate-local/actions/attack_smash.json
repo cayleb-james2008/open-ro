@@ -1,0 +1,103 @@
+{
+ "name": "attack_smash",
+ "about": "Overhead one-hand smash with a held weapon: small crouch, raise the weapon upright in front of the face (a big-headed chibi hides anything behind the head), hold, swing down in front, impact at the ground ahead, hold, recover. Side view, facing left; angles in degrees, clockwise on screen, relative to rest (each child adds to its parent); root offsets in art pixels; 'back' draws those bones behind the body.",
+ "frames": 33,
+ "loop": false,
+ "keys": [
+  {
+   "t": 0
+  },
+  {
+   "t": 0.15,
+   "ease": "out",
+   "root": [
+    1,
+    2
+   ],
+   "spine": 3,
+   "head": 2,
+   "f_upper": 30,
+   "f_fore": 15,
+   "weapon": 10,
+   "b_upper": -4
+  },
+  {
+   "t": 0.35,
+   "ease": "inout",
+   "root": [
+    2,
+    2
+   ],
+   "spine": 4,
+   "head": 3,
+   "f_upper": 55,
+   "f_fore": 22,
+   "weapon": 14,
+   "b_upper": -8,
+   "b_fore": -6
+  },
+  {
+   "t": 0.42,
+   "ease": "inout",
+   "root": [
+    2,
+    2
+   ],
+   "spine": 4,
+   "head": 3,
+   "f_upper": 57,
+   "f_fore": 23,
+   "weapon": 15,
+   "b_upper": -8,
+   "b_fore": -6
+  },
+  {
+   "t": 0.5,
+   "ease": "in",
+   "root": [
+    1,
+    1
+   ],
+   "spine": -2,
+   "head": -1,
+   "f_upper": 35,
+   "f_fore": 10,
+   "weapon": 10,
+   "b_upper": 4
+  },
+  {
+   "t": 0.58,
+   "ease": "out",
+   "root": [
+    0,
+    2
+   ],
+   "spine": -6,
+   "head": -3,
+   "f_upper": -7,
+   "f_fore": -3,
+   "weapon": -1,
+   "b_upper": 8,
+   "b_fore": 5
+  },
+  {
+   "t": 0.72,
+   "ease": "inout",
+   "root": [
+    0,
+    2
+   ],
+   "spine": -6,
+   "head": -3,
+   "f_upper": -7,
+   "f_fore": -3,
+   "weapon": -1,
+   "b_upper": 8,
+   "b_fore": 5
+  },
+  {
+   "t": 1,
+   "ease": "inout"
+  }
+ ]
+}

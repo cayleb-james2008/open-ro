@@ -1,0 +1,11 @@
+{
+ "name": "idle_breathe",
+ "about": "Standing idle loop: breathe in, head bob, weapon arm sways. Side view, authored facing left; angles in degrees, clockwise on screen, relative to the rest pose; root and foot offsets in art pixels.",
+ "frames": 32,
+ "loop": true,
+ "keys": [
+  {"t": 0},
+  {"t": 0.5, "ease": "inout", "root": [0, 1.5], "spine": 2, "head": -3, "f_upper": 4, "f_fore": 3, "weapon": 3, "b_upper": -3, "b_fore": -2},
+  {"t": 1, "ease": "inout"}
+ ]
+}

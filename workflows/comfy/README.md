@@ -5,6 +5,8 @@ API-format exports (Workflow > Export (API)) used by `scripts/comfy_run.py`, set
 
 - `ltx25_flf2v_pixel.api.json`: LTX-2.5 22B distilled first-last-frame, 512x512, length 33, SaveImage output. Default (owner Dec 11: "use ltx 2.5 instead"; "Nah just scrap wan 2.2, ltx 2.5 will def outplay that model") after the Hugging Face license gate check passes.
 
+- `ltx25_union_control_pixel.api.json`: LTX-2.5 22B distilled image-to-video with the Union Control IC-LoRA, guided by a control clip from `pixel_puppet.py render` (depth or edges). Master as first frame, 640x640, length 33 to match the control clip. Extra placeholders: `{{CONTROL_VIDEO}}`, `{{LORA_STRENGTH}}`, `{{CONTROL_STRENGTH}}`. Needs Lightricks' ComfyUI-LTXVideo nodes; built from the node pack's `LTX-2.5_ICLoRA_Union_Control_Distilled.json`, not yet run on the desktop (check the LoadVideo input name on first run).
+
 Placeholders are string values: `{{START_IMAGE}}`, `{{END_IMAGE}}`, `{{PROMPT}}`, `{{NEGATIVE}}`,
 `{{SEED}}`, `{{LENGTH}}`. Model files stay on the owner's machine, never in this repo.
 

@@ -9,8 +9,9 @@
 The workflow is ComfyUI's API-format export (Workflow > Export (API)) with placeholders
 written as string values: "{{START_IMAGE}}", "{{END_IMAGE}}", "{{PROMPT}}", "{{NEGATIVE}}",
 "{{SEED}}", "{{LENGTH}}", "{{WIDTH}}", "{{HEIGHT}}" (any NAME works). A value that is
-exactly "{{NAME}}" becomes a number when the --set value is a number. An *_IMAGE value
-is a local file: it is uploaded to ComfyUI first and the placeholder becomes its name.
+exactly "{{NAME}}" becomes a number when the --set value is a number. An *_IMAGE or
+*_VIDEO value is a local file: it is uploaded to ComfyUI first and the placeholder becomes
+its name (LoadVideo reads it from input/ like LoadImage does).
 End the workflow in SaveImage so every frame comes back as a PNG (no video file needed).
 Standard library only; talks to http://127.0.0.1:8188 unless --server says otherwise.
 """
@@ -72,7 +73,8 @@ def _typed(v: str):
 def run(server: str, workflow: dict, sets: dict[str, str], out: Path, timeout: float = 3600, poll: float = 2.0) -> dict:
     values = {}
     for k, v in sets.items():
-        values[k] = upload_image(server, Path(v)) if k.endswith("_IMAGE") else _typed(v)
+        # ComfyUI's /upload/image takes any file into input/, so control videos go the same way
+        values[k] = upload_image(server, Path(v)) if k.endswith(("_IMAGE", "_VIDEO")) else _typed(v)
     prompt = fill(workflow, values)
     client = uuid.uuid4().hex
     res = json.loads(_req(f"{server}/prompt", json.dumps({"prompt": prompt, "client_id": client}).encode(),

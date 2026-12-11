@@ -38,9 +38,17 @@ import pixel_frames as pf  # noqa: E402
 
 
 # ---------------------------------------------------------------- prep
-def prep(master: np.ndarray, video_w: int, video_h: int, palette: np.ndarray) -> tuple[Image.Image, dict]:
+def prep(master: np.ndarray, video_w: int, video_h: int, palette: np.ndarray,
+         scale: int | None = None) -> tuple[Image.Image, dict]:
+    """`scale` caps the blow-up so the character sits inside a margin of key colour: a swing
+    that leaves the master's canvas is then visible to `convert` (reported as outside the
+    window) instead of running off the edge of the video unseen."""
     h, w = master.shape[:2]
     k = min(video_w // w, video_h // h)
+    if scale:
+        if scale > k:
+            raise ValueError(f"scale {scale} does not fit a {w}x{h} master in {video_w}x{video_h}")
+        k = scale
     if k < 2:
         raise ValueError(f"video size {video_w}x{video_h} is too small for a {w}x{h} master")
     key_name = pf.pick_key(palette)
@@ -131,6 +139,30 @@ def _flood_from_border(bgish: np.ndarray) -> np.ndarray:
                 out[ny, nx] = True
                 q.append((ny, nx))
     return out
+
+
+def outside_window(frame: np.ndarray, meta: dict, key_tol: int = 70) -> int:
+    """Character pixels the model drew outside the master's window, in art pixels (video
+    pixels / scale^2). These are cut off in game, so a swing that leaves the canvas shows up
+    here even though the snapped frame itself looks clean."""
+    k = meta["scale"]
+    ox, oy = meta["offset"]
+    w, h = meta["masterSize"]
+    vw, vh = meta["videoSize"]
+    if frame.shape[1] != vw or frame.shape[0] != vh:
+        frame = np.array(Image.fromarray(frame, "RGBA").resize((vw, vh), Image.LANCZOS))
+    if not meta.get("key"):
+        return 0
+    key = np.array(pf.KEYS[meta["key"]])
+    rgb = frame[..., :3].astype(int)
+    fg = np.sqrt(((rgb - key) ** 2).sum(-1)) >= key_tol
+    if frame.shape[2] == 4:
+        fg &= frame[..., 3] >= 128
+    fg[oy:oy + h * k, ox:ox + w * k] = False
+    # a 2-pixel band at the video's own border is codec/model edge noise, not character
+    fg[:2] = fg[-2:] = False
+    fg[:, :2] = fg[:, -2:] = False
+    return int(fg.sum() // (k * k))
 
 
 def frame_to_grid(frame: np.ndarray, meta: dict, palette: np.ndarray, key_tol: int = 70) -> np.ndarray:
@@ -282,7 +314,8 @@ def main(argv=None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("prep")
     p.add_argument("master"); p.add_argument("-o", "--out", required=True)
-    p.add_argument("--size", default="640x640", help="video size the model renders, WxH (multiples of 16)")
+    p.add_argument("--size", default="640x640", help="video size the model renders, WxH (multiples of 32 for LTX)")
+    p.add_argument("--scale", type=int, help="cap the blow-up (e.g. 4 in 640x640 leaves a 16 art px margin for big swings)")
     p = sub.add_parser("sheet-prep", help="whole-sheet route: template pose sheet + character reference")
     p.add_argument("master"); p.add_argument("--template", required=True, help="folder of our own pose PNGs, master size")
     p.add_argument("--grid", default="4x4"); p.add_argument("--sheet", default="1536x1536", help="sheet size WxH")
@@ -306,7 +339,7 @@ def main(argv=None) -> int:
         master = pf.load_rgba(a.master)
         palette = pf.extract_palette(master)
         vw, vh = (int(v) for v in a.size.lower().split("x"))
-        img, meta = prep(master, vw, vh, palette)
+        img, meta = prep(master, vw, vh, palette, a.scale)
         meta["palette"] = palette.tolist()
         out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
         img.save(out / "start_frame.png")
@@ -356,6 +389,14 @@ def main(argv=None) -> int:
         airborne = {int(x) for x in a.airborne.split(",") if x.strip()}
         rep = pf.check_frames(frames, palette, ground_y=meta["groundLine"], master_area=meta["masterArea"],
                               airborne=airborne, min_height=a.min_height)
+        if not is_sheet:
+            picked = pick_poses(len(clip), a.poses, a.loop)
+            spill = [outside_window(clip[i], meta, a.key_tol) for i in picked]
+            rep["outsideWindow"] = spill
+            for i, n in enumerate(spill):
+                if n > 12:  # a few stray pixels are noise; a limb or weapon is dozens
+                    rep["problems"].append(f"frame {i + 1}: {n} px drawn outside the canvas (cut off in game)")
+            rep["pass"] = not rep["problems"]
         holds = [int(a.holds)] * len(frames) if a.holds.strip().isdigit() else pf.parse_timing(a.holds, len(frames))
         flags = {int(s.split(":")[0].split()[1]) for s in rep["problems"] if s.startswith("frame ")}
         top = pf.bbox(master)[1]
