@@ -80,6 +80,16 @@ First-last-frame alone lets the model invent the motion, which is where incohere
 
 Needs on the desktop: Lightricks' ComfyUI-LTXVideo custom nodes (`LTXICLoRALoaderModelOnly`, `LTXAddVideoICLoRAGuide`) and `ltx-2.3-22b-ic-lora-union-control-ref0.5.safetensors` in `models/loras` (gated on Hugging Face like the base model: Cayleb accepts it himself). The 2.3 LoRA is the right one for 2.5: Lightricks' own 2.5 Union Control graph loads it on `ltx-2.5-22b-distilled-transformer-bf16`, and there is no 2.5 Union LoRA. That graph uses bf16, so try the installed int8 convrot first and, if the LoRA fails to load or its keys don't match, switch to the bf16 transformer from `Lightricks/LTX-2.5`. The official reference graph is `example_workflows/2.5/LTX-2.5_ICLoRA_Union_Control_Distilled.json` in that node pack.
 
+## Omni route (Google Flow, Gemini Omni 1.2 Flash)
+
+owner(2026-12-11): "I'm 100% fine with us using Omni 1.2 from Google for video models"; "You can use it through Google Flow. We were already using it earlier through the browser."
+
+Same master, puppet, convert and checks as the puppet route; only the redraw step moves from local LTX-2.5 to Omni 1.2 Flash in Flow, run in Cayleb's own browser on his plan (no API, no new spending). As of Dec 11 Flow offers Omni 1.2 Flash only; no non-Flash Omni 1.2 was found.
+- **Size.** Flow draws 16:9 or 9:16 only. Prep the padded master at `--size 1280x720 --scale 4` (a 144 px canvas sits 576 px tall with room) and render the control clip with that prep and `--fps 8`, so the 33 puppet frames last about 4 s (Flow's video inputs run 3 to 15 s).
+- **Three ways to drive it, best first.** (1) Video-to-video edit: upload `control_rgb.mp4` and ask Omni to redraw that exact motion as clean pixel art of the same character, same size, locked side-view camera, flat magenta background, no new objects. Closest to Union Control: the puppet sets every limb, the model draws. (2) Ingredients: the start frame as the character plus up to 3 s of the control clip as motion. (3) Frames: start and end both the start frame and the motion in words (the model invents the motion, as with LTX first-last-frame).
+- **Cost.** Flow credits at 720p: 3 per second for the first 10 s, so a 4 s clip is about 12 credits; 360p is a third of that but too small for 4 px per art pixel. Two actions with three seeds each is about 72 credits.
+- **After Flow.** `pixel_from_video.py convert <clip.mp4> --prep <1280x720 prep.json> --poses 16 --min-height 112 --planted` (idle also `--loop`), then `compare` against PixelLab and the LTX results, and log each clip with `art_runlog.py add --route omni-v2v --seconds <wall time from Generate to download> --generations 1`. Report seconds per clip next to the check results and the reviewer's verdict.
+
 ## How a run is set up, judged and logged
 
 The coordinator (Dec 11), from practices Cayleb had it adopt from talks he sent.
