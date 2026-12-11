@@ -66,6 +66,9 @@ def resolve_model_label(model: str) -> str:
 
 def _dismiss_overlays(page: Any) -> None:
     """Dismiss Flow promo/welcome dialogs or rights modals if blocking the composer."""
+    picker = page.locator("h2", has_text="Select a frame image")
+    if picker.count() > 0 and picker.first.is_visible():
+        return  # the Start/End frame picker is itself a cdk overlay; dismissing it strands the slot fill
     for label in ("I agree, do not show again", "I agree", "Got it", "Dismiss"):
         btn = page.locator("button", has_text=label)
         if btn.count() > 0 and btn.last.is_visible() and btn.last.is_enabled():
@@ -170,7 +173,10 @@ def _pick_card_by_name(page: Any, file_path: Path) -> bool:
         pane.locator(f"flow-add-menu-asset-item:not(:has(mat-spinner)):has-text('{file_path.stem}')"))
     if card.count() == 0:
         return False
-    card.first.click()
+    try:
+        card.first.click()
+    except Exception:
+        return False
     page.wait_for_timeout(800)
     return True
 
@@ -193,12 +199,15 @@ def _attach_frame_slot(page: Any, slot_label: str, image_path: Path, attempts: i
         page.locator("button", has_text=re.compile(rf"^\s*{re.escape(slot_label)}\s*$")).last.click()
         page.wait_for_timeout(700)
         if not _pick_card_by_name(page, image_path):
-            with page.expect_file_chooser(timeout=15000) as fc_info:
-                page.locator("button", has_text="Upload media").first.click()
-            fc_info.value.set_files(str(image_path))
-            _wait_upload_idle(page, timeout_s=60)
-            page.wait_for_timeout(900)
-            _pick_card_by_name(page, image_path)
+            try:
+                with page.expect_file_chooser(timeout=15000) as fc_info:
+                    page.locator("button", has_text="Upload media").first.click()
+                fc_info.value.set_files(str(image_path))
+                _wait_upload_idle(page, timeout_s=60)
+                page.wait_for_timeout(900)
+                _pick_card_by_name(page, image_path)
+            except Exception:
+                pass  # slot proof below decides; two failed tries stop with exit 4, never a driver crash
         page.wait_for_timeout(800)
         if page.locator("button", has_text="Upload media").count() > 0:
             page.keyboard.press("Escape")

@@ -60,7 +60,7 @@ class _Page:
         self.screens = []
 
     def press(self, key):
-        pass
+        self.clicks.append(f"press:{key}")
 
     def wait_for_timeout(self, ms):
         pass
@@ -122,3 +122,11 @@ def test_cli_reports_unfilled_slot_with_exit_4(monkeypatch, key, tmp_path, capsy
     rc = flow.main(["walk", "-o", str(tmp_path / "c.mp4"), "--start-image", str(key)])
     assert rc == 4
     assert '"generated": false' in capsys.readouterr().out
+
+
+def test_dismiss_overlays_leaves_the_frame_picker_open():
+    page = _Page(fills_slot=False)
+    page.counts["Select a frame image"] = 1
+    page.counts[".cdk-overlay-backdrop-showing"] = 1
+    flow._dismiss_overlays(page)
+    assert page.clicks == []  # picker is a cdk overlay too: closing it here strand the upload click
