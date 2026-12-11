@@ -1,6 +1,6 @@
 ---
 name: pixel-animate-from-chatgpt
-description: Use when making or remaking any pixel-art character, goon or boss animation (idle, walk, attacks, ultimate, hit, cast, death), a character's attack effects, or a moving backdrop element for an Open-Ro game; when a kit is choppy, ghosted (two poses overlaid), green-edged, sliding off its floor line or changing size; when a ChatGPT 4x3 or 4x4 sheet needs to become a full animation; or when an agent is about to make in-betweens with code, Limberpix rigs, Google Flow or another video model.
+description: Use when making or remaking any pixel-art character (default route: 128 px master, PixelLab draws the animation frames), goon or boss animation (idle, walk, attacks, ultimate, hit, cast, death), a character's attack effects, or a moving backdrop element for an Open-Ro game; when a kit is choppy, ghosted (two poses overlaid), green-edged, sliding off its floor line or changing size; when a ChatGPT 4x3 or 4x4 sheet needs to become a full animation; or when an agent is about to make in-betweens with code, Limberpix rigs, Google Flow or another video model.
 ---
 
 # Pixel animation: the model draws every frame
@@ -8,6 +8,20 @@ description: Use when making or remaking any pixel-art character, goon or boss a
 owner(2026-12-11): "you should make a skill/have a pixel art gen workflow that you use in tandem with the stuff gpt image gen makes to fully flesh them out into full animations, built seamlessly for the game"; "dont generate the character animations with google flow"; "you gotta make reference images + include the start frames you generate with chatgpt image gen + references there too"; "Generating 24 full frames per second for animating the characters, thats what i meant by adding inbetweens, making sure the character stays to scale and has its feet planted at the same level/same floor is kept throughout the animation is also required cleanup"; "I wanted it to generate like actual frame by frame pixel animations ... make actual in between frames by doing actual pixel art, not just trying to like parse it better together"; "more of the model drawing the pixel art frames by hand in between"; on poses per action: "the 8-12"; "your full reccomendations for typical pixel art games, embedded into the workflow"; "spin up a subagent per character and knock out a bunch in parallel".
 
 An image model draws every pose: the master, every key and every in-between, one ChatGPT image edit at a time, with the frames around it attached. `scripts/pixel_frames.py` cleans and checks what it drew. Code never makes a pose. This skill is how "Default for every pixel-art kit" in `playbook/workflows/02-art-pipeline.md` is done.
+
+## Default route from Dec 11 03:00: 128 px, PixelLab draws the frames
+
+owner(2026-12-11 02:52): "I wanted the model to draw each fram through pixel art themselves, no chatgpt image gen". owner(2026-12-11 03:01), on the model-written goblin: "definitely like 2x the amount of pixels and generation effort. this is way too pixelated by default"; "Animations are also incoherent."; "I need something that works, generating SD assets that I'm looking for at the quality that I'm looking for. I'm gonna leave however that's done to you."
+
+What failed before, all on Dec 10-11: code in-betweens (ghosts, green fringe), ChatGPT drawing each frame (not what he wanted, drifts between frames), and an LLM writing pixel grids (incoherent motion, 64 px, stiff). The route now:
+
+1. **Size.** Every character is drawn at about twice the old density: hero and goon sprites about 112 to 120 px tall on a 128x128 canvas, bosses about 168 to 180 px on 192x192 (the game's `art/pixel_rules.json` sets the exact numbers). The old kits were about 56 to 64 px.
+2. **Master at real 128 detail.** The approved character, drawn at full detail for that size, from the saved Pinterest image and the current approved sprite (likeness, outfit and proportions kept; covered outfit the character wears in the show). Drawn by the owner's non-Claude tools: ChatGPT image gen as in step 1 below at "about 120 sprite pixels tall", or PixelLab's create-character / image-to-pixel tools with the HD render as reference. A 64 px drawing blown up 2x is not a master: `pixel_frames.py palette` warns and `check` fails it ("drawn on a 2x grid"). Transparent background, so no key colour and no fringe.
+3. **Frames drawn by a pixel-art animation model: PixelLab.** "Animate with text (New)" (`pixellab.ai`, also its MCP server `https://api.pixellab.ai/mcp`): the master as reference at 128x128, one call per action, 16 frames, transparent background, the master's palette. Frame 1 is the master itself, so the clip stays on model. It is a pixel-art model drawing every frame as pixel art, which is what the owner asked for, and its frames move as one motion instead of separate drawings stitched together. Action prompt in plain words with the beats from the timing table, for example "attack: crouch back, raise club overhead, lunge and smash down, recover to stance". Generate 2 or 3 seeds per action and keep the best. Interpolate (Pro) adds in-betweens between two approved frames when a gap is too big. Larger bosses: 192 canvas, same tools.
+4. **Code cleans and checks only.** `clean` to the master palette (`palette --max-colours 48`), `register` feet to the ground row, `check --min-height <rules height>` must PASS, then pick the drawn frames and holds for 24 fps from the timing table (16 drawn frames per action fits the 8 to 16 poses; drop frames that add nothing rather than copy any).
+5. **Cost.** "Animate with text (New)" is free for all PixelLab users and runs on the free trial (40 generations, no card); at 128 px a 16-frame clip is 9 generations, so the trial covers one goon's idle and attack. The full roster (about 55 kits, 3 to 4 actions each, with retries) needs a paid tier: Tier 1 $12 a month (2,000 generations) or Tier 2 $24 (5,000), prices as listed Dec 2, 2026. The owner opens the account and says yes to any paid tier.
+
+The older steps below (ChatGPT keys, `template` in-betweens, `fxsplit` effects) stay as the fallback when PixelLab can't draw a pose, and for effects drawn over a body frame.
 
 ## Why the Dec 11 kits failed (so it does not happen again)
 
@@ -81,7 +95,7 @@ A model wrote a generic goblin's ready, wind-up and impact poses as grids of col
 
 ## Other tools, and when
 
-- **PixelLab** (pixellab.ai API v2: interpolation-v2, animate-with-text-v3, edit-animation-v2, skeleton animation, effects) and **Retro Diffusion** (`rd-animation` on Replicate: walk and idle layouts, reference images, palette input): pixel-specific generators that may draw in-betweens well. Both are paid per use; try one only with the owner's yes.
+- **PixelLab** is the default frame drawer (see the top of this skill). Its paid tools (Pro animate, interpolation, edit animation, skeleton v3, effects) need a paid tier, which waits for the owner's yes. **Retro Diffusion** (`rd-animation` on Replicate) is the paid backup if PixelLab can't hold a likeness.
 - **Limberpix** (therwn/limberpix, MIT): `pixel_anim_check.py --motion` is a useful second opinion on shimmer and sliding feet. Its rig in-betweens (`body_parts.py` posing, `shrink.py`) move the master's parts instead of drawing, which the owner rejected: not for character poses.
 - **Never** for a character or its effects: Google Flow, other image-to-video models, `sprite_set.py`, or code that blends, cross-fades, shifts pieces or pastes poses together.
 

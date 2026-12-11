@@ -141,3 +141,31 @@ def test_palette_fit_keeps_a_soft_master_looking_the_same():
     pal = pf.extract_palette(m, max_colours=24)
     assert len(pal) <= 24
     assert pf.snap_error(m, pal) < 6
+
+
+def _noisy_sprite(seed=1, size=64):
+    rng = np.random.default_rng(seed)
+    cols = np.array([SKIN, DARK, CLOTH, (200, 170, 120)], np.uint8)
+    a = np.zeros((size, size, 4), np.uint8)
+    a[8:60, 12:52, :3] = cols[rng.integers(0, 4, (52, 40))]
+    a[8:60, 12:52, 3] = 255
+    return a
+
+
+def test_detail_check_catches_a_2x_blow_up():
+    real = _noisy_sprite()
+    low = _noisy_sprite(size=64)[::2, ::2]
+    blown = np.repeat(np.repeat(low, 2, 0), 2, 1)
+    assert pf.doubled_share(real) < 0.7
+    assert pf.doubled_share(blown) > 0.95
+    pal = np.array([SKIN, DARK, CLOTH, (200, 170, 120)], np.uint8)
+    assert pf.check_frames([real], pal)["pass"]
+    rep = pf.check_frames([blown], pal)
+    assert not rep["pass"] and any("2x grid" in p for p in rep["problems"])
+
+
+def test_check_flags_a_sprite_shorter_than_the_rules():
+    pal = np.array([SKIN, DARK, CLOTH, (200, 170, 120)], np.uint8)
+    rep = pf.check_frames([_noisy_sprite()], pal, min_height=110)
+    assert any("px tall" in p for p in rep["problems"])
+    assert pf.check_frames([_noisy_sprite()], pal, min_height=56)["pass"]

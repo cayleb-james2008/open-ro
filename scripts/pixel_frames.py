@@ -231,6 +231,30 @@ def area(arr: np.ndarray) -> int:
     return int((arr[..., 3] > 127).sum())
 
 
+def sprite_height(arr: np.ndarray) -> int:
+    b = bbox(arr)
+    return 0 if b is None else b[3] - b[1] + 1
+
+
+def doubled_share(arr: np.ndarray, min_edges: int = 200) -> float:
+    """Share of colour edges that sit on a 2-pixel grid (best offset). Real art at its own size
+    puts about half of them there; a low-res drawing blown up 2x puts all of them there, with
+    half the detail its size needs. 0.0 when the sprite is too small or plain to judge."""
+    rgba = arr.astype(int)
+    op = arr[..., 3] > 127
+    ex = (np.abs(np.diff(rgba, axis=1)).max(-1) > 0) & (op[:, 1:] | op[:, :-1])  # between x and x+1
+    ey = (np.abs(np.diff(rgba, axis=0)).max(-1) > 0) & (op[1:] | op[:-1])
+    total = int(ex.sum() + ey.sum())
+    if total < min_edges:
+        return 0.0
+    cx, cy = ex.sum(0), ey.sum(1)
+    best = 0.0
+    for o in (0, 1):  # an edge between pixel k and k+1 is on the grid when k+1-o is even
+        on = cx[(np.arange(len(cx)) + 1 - o) % 2 == 0].sum() + cy[(np.arange(len(cy)) + 1 - o) % 2 == 0].sum()
+        best = max(best, on / total)
+    return round(float(best), 3)
+
+
 def enclosed_holes(arr: np.ndarray) -> int:
     """Transparent pixels walled in by the body: where key colour sat inside the character."""
     t = arr[..., 3] <= 127
@@ -266,7 +290,8 @@ def register_feet(arr: np.ndarray, ground_y: int) -> np.ndarray:
 # ---------------------------------------------------------------- checks
 def check_frames(frames: list[np.ndarray], palette: np.ndarray, key=None, ground_y: int | None = None,
                  master_area: int | None = None, airborne: set[int] | None = None,
-                 scale_band=(0.72, 1.38), ghost_ratio: float = 1.18, hole_px: int = 40) -> dict:
+                 scale_band=(0.72, 1.38), ghost_ratio: float = 1.18, hole_px: int = 40,
+                 min_height: int | None = None, max_doubled: float = 0.9) -> dict:
     airborne = airborne or set()
     pal = {tuple(int(v) for v in c) for c in palette}
     problems: list[str] = []
@@ -296,6 +321,12 @@ def check_frames(frames: list[np.ndarray], palette: np.ndarray, key=None, ground
         # A numeric hint only: the reviewer still counts heads and eyes on the PNG sheet.
         row["ghost"] = bool(n and areas[i] > max(n) * ghost_ratio and ratio > scale_band[0])
         row["repeatOfPrevious"] = bool(i > 0 and np.array_equal(f, frames[i - 1]))
+        row["height"] = sprite_height(f)
+        row["doubledShare"] = doubled_share(f)
+        if row["doubledShare"] > max_doubled:
+            problems.append(f"frame {i + 1}: drawn on a 2x grid ({row['doubledShare']:.0%} of edges), half the detail its size needs; draw it at full detail")
+        if min_height and (i + 1) not in airborne and row["height"] < min_height * 0.85:
+            problems.append(f"frame {i + 1}: sprite {row['height']} px tall, the rules ask about {min_height}")
         if row["holes"] > hole_px:
             problems.append(f"frame {i + 1}: {row['holes']} see-through pixels walled in by the body; if that is not real negative space (between arm and body), key colour was drawn there: redraw it")
         for k in ("softAlpha", "offPalette", "keyResidue"):
@@ -505,6 +536,7 @@ def main(argv=None) -> int:
         p.add_argument("--master"); p.add_argument("--airborne", default="", help="frame numbers off the ground, e.g. 5,6")
         p.add_argument("-o", "--out")
         p.add_argument("--scale", type=int, default=3); p.add_argument("--timing", default="")
+        p.add_argument("--min-height", type=int, help="sprite height in px from art/pixel_rules.json")
 
     p = sub.add_parser("fxsplit", help="effect layer = frame drawn over the body minus the body")
     p.add_argument("--drawn", required=True); p.add_argument("--body", required=True); p.add_argument("-o", "--out", required=True)
@@ -522,7 +554,12 @@ def main(argv=None) -> int:
         fy, b = foot_line(m), bbox(m)
         err = round(snap_error(m, pal), 2)
         out = {"colours": pal.tolist(), "key": key, "groundLine": fy, "topLine": b[1] if b else None,
-               "masterArea": area(m), "frameSize": [m.shape[1], m.shape[0]], "snapError": err}
+               "masterArea": area(m), "frameSize": [m.shape[1], m.shape[0]], "snapError": err,
+               "spriteHeight": sprite_height(m), "doubledShare": doubled_share(m)}
+        if out["doubledShare"] > 0.9:
+            print(f"warning: the master is a 2x blow-up ({out['doubledShare']:.0%} of its edges on a 2x grid): its real "
+                  f"detail is about {out['spriteHeight'] // 2} px tall. Draw it again at full detail for this size.",
+                  file=sys.stderr)
         if err > 5:
             print(f"warning: snapping changes the master by {err} on average; raise --max-colours "
                   "so cleanup keeps the drawn look", file=sys.stderr)
@@ -599,7 +636,7 @@ def main(argv=None) -> int:
     if a.cmd == "check":
         if pal is None:
             ap.error("check needs --palette")
-        rep = check_frames(frames, pal, key, ground, data.get("masterArea"), airborne)
+        rep = check_frames(frames, pal, key, ground, data.get("masterArea"), airborne, min_height=a.min_height)
         if a.out:
             Path(a.out).write_text(json.dumps(rep, indent=1))
         print("PASS" if rep["pass"] else "FAIL")
