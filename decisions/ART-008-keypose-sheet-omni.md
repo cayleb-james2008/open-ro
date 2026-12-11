@@ -1,5 +1,7 @@
 # ART-008: Character animations come from a start/end pose sheet, with Omni 1.2 Flash drawing the motion between
 
+> Changed in part by [ART-009](ART-009-whole-action-omni-clips.md) on Dec 11: one clip per whole action from its start key, and the end pose is a note, not a reject.
+
 - Date: 2026-12-11
 - Accepted by Cayleb. His words: "I'm 100% fine with us using Omni 1.2 from Google for video models"; "Why is it not doing a image to video?"; "You need to actually include a reference start frame of the character and it has to be generated with a rermovable background"; "We just need to nail the start frames and end frames for animations ... it could still be 4x3, and then have start and end frames generated for all the animations the characters will have, and then just that'll be how we generate the animations ... I think that's a solid idea."
 - Why: the puppet clip he saw on the desktop barely moved, and Omni from a single start frame invents the whole motion. A drawn start and end pose for each action pins both ends, so the model only draws the motion between two poses that are already on model.

@@ -40,7 +40,10 @@ def _fake_clip(tmp: Path, meta, n=33):
     d = tmp / "src"
     d.mkdir()
     for i in range(n):
-        arm = int(round(18 * np.sin(np.pi * i / (n - 1))))
+        # up over the first 20 frames, down over the rest: no two picked poses share an arm height
+        # (a sine's flat top gave two identical drawings, which ffmpeg builds' noise sometimes hid)
+        top = round(0.62 * (n - 1))
+        arm = int(round(18 * i / top)) if i <= top else int(round(18 * (n - 1 - i) / (n - 1 - top)))
         m = _master(arm)
         canvas = Image.new("RGB", tuple(meta["videoSize"]), key)
         big = Image.fromarray(m, "RGBA").resize((128 * k, 128 * k), Image.NEAREST)
@@ -264,31 +267,30 @@ def _on_magenta(sprite, size=64):
     return out
 
 
-def test_segment_ends_where_it_reaches_the_end_key_not_after_its_drift():
-    """Omni can land on the End frame's pose and then drift back toward the stance when the clip
-    runs longer than the move. The segment is cut where the end pose lands; a clip that never
-    gets there still fails, and says which frame came closest."""
-    rest = np.zeros((32, 32, 4), np.uint8)
-    rest[8:28, 12:20] = (90, 140, 60, 255)
-    rest[8:12, 12:20] = (20, 20, 30, 255)
-    windup = rest.copy()
-    windup[6:14, 20:30] = (120, 80, 40, 255)  # club drawn back and up
-    windup[8:28, 12:20] = 0
-    windup[9:28, 10:18] = (90, 140, 60, 255)   # body leaning back
-    windup[9:13, 10:18] = (20, 20, 30, 255)
-    mid = (rest.astype(int) * 0).astype(np.uint8)
-    mid[8:28, 11:19] = (90, 140, 60, 255)
-    mid[8:12, 11:19] = (20, 20, 30, 255)
-    mid[10:14, 19:26] = (120, 80, 40, 255)
-    pal = pf.extract_palette(np.concatenate([rest, windup, mid], 1))
-    meta = {"scale": 2, "offset": [0, 0], "masterSize": [32, 32], "videoSize": [64, 64], "key": "magenta"}
+def test_whole_action_keeps_the_clip_timing_and_trims_still_ends():
+    """ART-009: one Omni clip per whole action. Still frames before and after the move go, the
+    end pose keeps a short hold, and the closest neighbours merge into holds until the pose cap,
+    so a fast strike stays fast and a held wind-up stays held."""
+    def pose(arm):
+        f = np.zeros((32, 32, 4), np.uint8)
+        f[8:28, 12:20] = (90, 140, 60, 255)
+        f[10 - arm // 2:14 - arm // 2, 20:24 + arm] = (120, 80, 40, 255)
+        return f
+    # 4 still, wind-up held 6 frames, 2-frame strike, recover, 10 still frames of drift-free end
+    arms = [0] * 4 + [1, 2, 3, 4] + [4] * 6 + [8, 8] + [5, 3, 1, 0] + [0] * 10
+    frames = [pose(a) for a in arms]
+    idx, holds = pv.time_poses(frames, max_poses=12, still_px=0)
+    assert idx[0] == 0 and idx[1] == 4 and idx[-1] == 19          # start key, then straight into the move; ends when it stops
+    assert sum(holds[:-1]) == idx[-1] - 3                           # the clip's own timing, one tick a frame
+    assert holds[[arms[i] for i in idx].index(4)] >= 6                # the wind-up hold survives
+    assert all(arms[a] != arms[b] for a, b in zip(idx, idx[1:]))   # no drawing repeats its neighbour
+    small, sh = pv.time_poses(frames, max_poses=5, still_px=0)
+    assert len(small) == 5 and sum(sh) == sum(holds)                 # merging keeps the total time
+    assert 8 in [arms[i] for i in small]                              # the strike is never merged away
 
-    drifted = [_on_magenta(f) for f in (rest, mid, windup, windup, mid, rest, rest)]
-    assert pv.key_problems("end", pv.key_match(drifted[-1], windup, meta, pal))  # last frame alone fails
-    cut, m = pv.trim_to_end_key(drifted, windup, meta, pal)
-    assert cut == 3 and not pv.key_problems("end", m)
 
-    never = [_on_magenta(f) for f in (rest, mid, mid, rest)]
-    cut, m = pv.trim_to_end_key(never, windup, meta, pal)
-    probs = pv.key_problems("end", m)
-    assert probs and "No frame of the clip reaches the end pose" in probs[0] and m["bestFrame"] in (1, 2)
+def test_an_end_pose_that_differs_is_a_note_not_a_reject():
+    m = {"overlap": 0.487, "colourOff": 0.64, "shift": [0, 0]}
+    assert pv.end_key_note(m) and "look at the GIF" in pv.end_key_note(m)
+    assert pv.end_key_note({"overlap": 0.9, "colourOff": 0.1, "shift": [0, 0]}) is None
+    assert pv.key_problems("start", m)  # the start key still rejects a clip Flow drew without it

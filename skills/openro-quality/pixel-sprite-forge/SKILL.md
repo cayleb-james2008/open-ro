@@ -5,7 +5,7 @@ description: 3-lane hybrid pixel-art workflow for Open-Ro powered by 0x0funky/ag
 
 # Pixel Sprite Forge (3-Lane Hybrid -> Roblox)
 
-Cayleb's art decisions are in `decisions/` at the repo root (ART-001 to ART-008: no paid PixelLab, 128/192 px, drawn poses, no ChatGPT frames, real IP in show outfits, clean frames, no clipping, start/end pose sheet with Omni drawing the motion). Read them before starting; they outrank anything below that disagrees.
+Cayleb's art decisions are in `decisions/` at the repo root (ART-001 to ART-009: no paid PixelLab, 128/192 px, drawn poses, no ChatGPT frames, real IP in show outfits, clean frames, no clipping, start/end pose sheet with Omni drawing the motion, one Omni clip per whole action). Read them before starting; they outrank anything below that disagrees.
 
 Use this workflow whenever a project uses pixel art (`preferred_art_workflow: "pixel-sprite-forge"` or `"pixel-codeart-native"`).
 

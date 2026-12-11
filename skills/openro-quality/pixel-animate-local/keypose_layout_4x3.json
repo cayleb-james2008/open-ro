@@ -1,27 +1,100 @@
 {
  "grid": "4x3",
- "about": "Cell order for the owner's 4x3 start/end pose sheet (left to right, top to bottom). The first cell is the rest pose: it sets the size and palette for the rest. Clips list which Flow Frames runs (start key -> end key) make each action; an action that ends where it starts is split at its key pose so the model is pinned at both ends.",
+ "about": "Cell order for the owner's 4x3 key pose sheet (left to right, top to bottom). The first cell is the rest pose: it sets the size and palette for the rest. Clips: one Omni clip per whole action (ART-009) from its start key; an end key only where it helps (idle loops). The other cells are drawn for reference and as start keys for later actions.",
  "cells": [
-  {"name": "rest", "pose": "rest / idle stance, weapon held as it normally is"},
-  {"name": "idle_breath", "pose": "same stance breathing in: chest and shoulders up a pixel or two"},
-  {"name": "attack_windup", "pose": "attack wind-up: weapon drawn back or raised, weight on the back foot"},
-  {"name": "attack_impact", "pose": "attack impact: weapon fully extended at the target, weight forward"},
-  {"name": "cast_charge", "pose": "skill charge: gathering power, hands or weapon pulled in"},
-  {"name": "cast_release", "pose": "skill release: arm or weapon thrust out"},
-  {"name": "ult_charge", "pose": "ultimate charge: big crouched build-up"},
-  {"name": "ult_release", "pose": "ultimate release: the strongest pose, fully extended"},
-  {"name": "ult_impact", "pose": "ultimate finish: follow-through after the blow"},
-  {"name": "hit", "pose": "hit recoil: leaning back, flinching"},
-  {"name": "death", "pose": "defeated: lying on the ground"},
-  {"name": "victory", "pose": "victory or taunt pose"}
+  {
+   "name": "rest",
+   "pose": "rest / idle stance, weapon held as it normally is"
+  },
+  {
+   "name": "idle_breath",
+   "pose": "same stance breathing in: chest and shoulders up a pixel or two"
+  },
+  {
+   "name": "attack_windup",
+   "pose": "attack wind-up: weapon drawn back or raised, weight on the back foot"
+  },
+  {
+   "name": "attack_impact",
+   "pose": "attack impact: weapon fully extended at the target, weight forward"
+  },
+  {
+   "name": "cast_charge",
+   "pose": "skill charge: gathering power, hands or weapon pulled in"
+  },
+  {
+   "name": "cast_release",
+   "pose": "skill release: arm or weapon thrust out"
+  },
+  {
+   "name": "ult_charge",
+   "pose": "ultimate charge: big crouched build-up"
+  },
+  {
+   "name": "ult_release",
+   "pose": "ultimate release: the strongest pose, fully extended"
+  },
+  {
+   "name": "ult_impact",
+   "pose": "ultimate finish: follow-through after the blow"
+  },
+  {
+   "name": "hit",
+   "pose": "hit recoil: leaning back, flinching"
+  },
+  {
+   "name": "death",
+   "pose": "defeated: lying on the ground"
+  },
+  {
+   "name": "victory",
+   "pose": "victory or taunt pose"
+  }
  ],
  "clips": [
-  {"action": "idle", "loop": true, "segments": [["rest", "rest"]], "poses": [6], "motion": "breathes slowly and bobs a pixel, otherwise still"},
-  {"action": "attack", "segments": [["rest", "attack_windup"], ["attack_windup", "attack_impact"], ["attack_impact", "rest"]], "poses": [4, 4, 3], "motion": ["winds up", "swings fast and strikes", "recovers to stance"]},
-  {"action": "cast", "segments": [["rest", "cast_charge"], ["cast_charge", "cast_release"], ["cast_release", "rest"]], "poses": [3, 3, 2], "motion": ["gathers power", "releases it", "settles"]},
-  {"action": "ultimate", "segments": [["rest", "ult_charge"], ["ult_charge", "ult_release"], ["ult_release", "ult_impact"], ["ult_impact", "rest"]], "poses": [4, 3, 3, 2], "motion": ["builds up", "unleashes", "follows through", "recovers"]},
-  {"action": "hit", "segments": [["rest", "hit"], ["hit", "rest"]], "poses": [2, 2], "motion": ["is struck and recoils", "recovers"]},
-  {"action": "death", "segments": [["rest", "death"]], "poses": [8], "motion": "collapses to the ground"},
-  {"action": "victory", "segments": [["rest", "victory"]], "poses": [6], "motion": "celebrates"}
+  {
+   "action": "idle",
+   "start": "rest",
+   "end": "rest",
+   "loop": true,
+   "seconds": 3,
+   "motion": "breathes slowly and bobs a pixel, otherwise still"
+  },
+  {
+   "action": "attack",
+   "start": "rest",
+   "seconds": 4,
+   "motion": "winds up, swings fast and strikes, then recovers to its stance"
+  },
+  {
+   "action": "cast",
+   "start": "rest",
+   "seconds": 4,
+   "motion": "gathers power, releases it, then settles back to its stance"
+  },
+  {
+   "action": "ultimate",
+   "start": "rest",
+   "seconds": 5,
+   "motion": "builds up, unleashes its strongest blow, follows through, then recovers to its stance"
+  },
+  {
+   "action": "hit",
+   "start": "rest",
+   "seconds": 3,
+   "motion": "is struck, recoils back, then recovers to its stance"
+  },
+  {
+   "action": "death",
+   "start": "rest",
+   "seconds": 3,
+   "motion": "collapses to the ground and lies still"
+  },
+  {
+   "action": "victory",
+   "start": "rest",
+   "seconds": 3,
+   "motion": "celebrates, then holds the victory pose"
+  }
  ]
 }

@@ -302,39 +302,76 @@ def _key_ok(which: str, m: dict) -> bool:
 
 
 def key_problems(which: str, m: dict) -> list[str]:
+    """A clip must start on its start key: Flow without the key in its Start slot draws a character
+    of its own, and that clip is thrown away. (Omni honours the Start slot; Dec 11 runs matched it
+    at 99.6 to 99.7%.)"""
     least, most = KEY_LIMITS[which]
     if _key_ok(which, m):
         return []
-    if which == "end" and "bestFrame" in m:
-        why = (f"No frame of the clip reaches the end pose: the closest is frame {m['bestFrame'] + 1} of "
-               f"{m['frames']} (shape overlap {m['overlap']:.0%}, needs {least:.0%}; colours off on "
-               f"{m['colourOff']:.0%}, at most {most:.0%}). With the End slot proven filled, the video model "
-               "did not move to the End frame's pose.")
-    else:
-        why = (f"The clip's {'first' if which == 'start' else 'last'} frame does not match the {which} key (shape "
-               f"overlap {m['overlap']:.0%}, needs {least:.0%}; colours off on {m['colourOff']:.0%}, at most "
-               f"{most:.0%}). Flow most likely ran without the key in its {which.capitalize()} frame slot, so it "
-               "drew a character of its own.")
-    return [f"{which} key: {why} Don't keep this clip."]
+    return [f"{which} key: The clip's {'first' if which == 'start' else 'last'} frame does not match the {which} key "
+            f"(shape overlap {m['overlap']:.0%}, needs {least:.0%}; colours off on {m['colourOff']:.0%}, at most "
+            f"{most:.0%}). Flow most likely ran without the key in its {which.capitalize()} frame slot, so it drew a "
+            "character of its own. Don't keep this clip."]
 
 
-def trim_to_end_key(clip: list[np.ndarray], key: np.ndarray, meta: dict, palette: np.ndarray,
-                    key_tol: int = 70) -> tuple[int, dict]:
-    """Where the clip reaches its end pose. A video model can land on the End frame's pose and then
-    keep moving (often drifting back toward the stance) when the clip is longer than the move. The
-    segment ends at the first frame that matches the end key as well as a last frame must, moved on
-    to the best-matching frame of that run (the settled pose, not the first frame that scrapes past).
-    Returns (index, match); when no frame matches, index is the closest frame and the match fails."""
-    scores = [key_match(f, key, meta, palette, key_tol) for f in clip]
-    rate = lambda m: m["overlap"] - m["colourOff"]  # noqa: E731
-    ok = [i for i, m in enumerate(scores) if _key_ok("end", m)]
-    if not ok:
-        best = max(range(len(clip)), key=lambda i: rate(scores[i]))
-        return best, {**scores[best], "bestFrame": best, "frames": len(clip)}
-    i = ok[0]
-    while i + 1 < len(clip) and _key_ok("end", scores[i + 1]) and rate(scores[i + 1]) >= rate(scores[i]):
-        i += 1
-    return i, {**scores[i], "frame": i, "frames": len(clip)}
+def end_key_note(m: dict) -> str | None:
+    """Where the clip ends is reported, never a reason to throw it away (ART-009: Omni ignores the End
+    slot, and a whole action it draws on its own can be the better animation)."""
+    if _key_ok("end", m):
+        return None
+    return (f"end key: the last frame is not the End key's pose (shape overlap {m['overlap']:.0%}). "
+            "Fine for a whole action; look at the GIF.")
+
+
+# ---------------------------------------------------------------- clip timing
+def _changed(a: np.ndarray, b: np.ndarray) -> int:
+    return int(((a[..., 3] > 127) != (b[..., 3] > 127)).sum() + ((a != b).any(-1) & (a[..., 3] > 127) & (b[..., 3] > 127)).sum())
+
+
+def time_poses(frames: list[np.ndarray], max_poses: int, ticks_per_frame: int = 1, still_px: int | None = None,
+               end_hold: int = 6, repeat_px: int = 2) -> tuple[list[int], list[int]]:
+    """Turn every snapped frame of a clip into drawn poses that keep the clip's own timing.
+    Still frames before the move starts and after it ends are trimmed (the end pose keeps a short
+    hold); a frame no different from the one before is that pose held; then the two neighbouring
+    poses that differ least are merged into one held pose, again and again, until `max_poses`
+    remain. Returns (frame indices kept, ticks each pose is held)."""
+    area = max(1, int(sum((f[..., 3] > 127).sum() for f in frames) / len(frames)))
+    still = still_px if still_px is not None else max(6, area // 100)
+    away = [i for i in range(len(frames)) if _changed(frames[i], frames[0]) > still]
+    if not away:
+        return [0], [end_hold]
+    settled = [i for i in range(len(frames)) if _changed(frames[i], frames[-1]) > still]
+    first = max(0, away[0] - 1)
+    last = min(len(frames) - 1, settled[-1] + 1) if settled else len(frames) - 1
+    idx = [0] + list(range(first + 1, last + 1))  # pose 1 stays frame 0, the start key itself
+    holds = [ticks_per_frame] * len(idx)
+    k = 0
+    while k + 1 < len(idx):
+        if _changed(frames[idx[k]], frames[idx[k + 1]]) <= repeat_px:
+            holds[k] += holds[k + 1]
+            del idx[k + 1], holds[k + 1]
+        else:
+            k += 1
+    holds[-1] = max(holds[-1], end_hold)
+    while len(idx) > max_poses:
+        diffs = [_changed(frames[idx[k]], frames[idx[k + 1]]) for k in range(len(idx) - 1)]
+        k = min(range(len(diffs)), key=lambda j: (diffs[j], -j))
+        # merge pose k+1 into pose k: the earlier drawing is held for both stretches
+        holds[k] += holds[k + 1]
+        del idx[k + 1], holds[k + 1]
+    return idx, holds
+
+
+def clip_fps(src: Path, default: float = 24.0) -> float:
+    if src.is_dir():
+        return default
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate",
+                        "-of", "default=nk=1:nw=1", str(src)], capture_output=True, text=True)
+    try:
+        n, d = r.stdout.strip().split("/")
+        return float(n) / float(d) if float(d) else default
+    except ValueError:
+        return default
 
 
 # ---------------------------------------------------------------- compare
@@ -422,7 +459,12 @@ def main(argv=None) -> int:
     p.add_argument("--planted", action="store_true", help="feet must not slide sideways (idles, attacks without a step)")
     p.add_argument("--start-key", help="key pose PNG the clip had to start from (Flow Frames Start slot); "
                    "the clip fails if its first frame doesn't match, and pose 1 is this key instead of the master")
-    p.add_argument("--end-key", help="key pose PNG the clip had to end on (End slot); the clip fails if its last frame doesn't match")
+    p.add_argument("--end-key", help="key pose PNG in the End slot, if one was used (idle loops); where the clip ends is "
+                   "reported as a note, never a reason to throw it away")
+    p.add_argument("--clip-timing", action="store_true",
+                   help="keep the clip's own timing (Omni whole actions): every frame is snapped, still frames before "
+                   "and after the move are trimmed, and the closest neighbouring poses merge into holds until --poses "
+                   "drawings remain; holds come from the clip, not --holds")
     p = sub.add_parser("compare")
     p.add_argument("--master", required=True); p.add_argument("-o", "--out", required=True)
     p.add_argument("--route", action="append", required=True, help="name=folder of frames")
@@ -478,14 +520,19 @@ def main(argv=None) -> int:
             raise SystemExit("no frames in the clip")
         start_key = pf.load_rgba(a.start_key) if a.start_key else None
         end_key = pf.load_rgba(a.end_key) if a.end_key else None
-        end_match, source_frames = None, len(clip)
-        if end_key is not None and not is_sheet and not a.loop:
-            cut, end_match = trim_to_end_key(clip, end_key, meta, palette, a.key_tol)
-            if _key_ok("end", end_match):
-                clip = clip[:cut + 1]  # the segment ends where the pose lands; what follows is drift
-        frames = convert(clip, start_key if start_key is not None else master, meta, palette, a.poses, a.loop,
-                         key_tol=a.key_tol, every_frame=is_sheet,
-                         keep_master_first=not is_sheet)  # a sheet's cell 1 is the template's pose, not the master
+        source_frames = len(clip)
+        clip_holds = None
+        if a.clip_timing and not is_sheet:
+            every = convert(clip, start_key if start_key is not None else master, meta, palette, a.poses, a.loop,
+                            key_tol=a.key_tol, every_frame=True)
+            tpf = max(1, round(24 / clip_fps(Path(a.clip))))
+            picked, clip_holds = time_poses(every, a.poses, tpf)
+            frames = [every[i] for i in picked]
+        else:
+            picked = list(range(len(clip))) if is_sheet else pick_poses(len(clip), a.poses, a.loop)
+            frames = convert(clip, start_key if start_key is not None else master, meta, palette, a.poses, a.loop,
+                             key_tol=a.key_tol, every_frame=is_sheet,
+                             keep_master_first=not is_sheet)  # a sheet's cell 1 is the template's pose, not the master
         out = Path(a.out); (out / "frames").mkdir(parents=True, exist_ok=True)
         for i, f in enumerate(frames):
             pf.save_rgba(f, out / "frames" / f"{a.name}_{i + 1:02d}.png")
@@ -493,7 +540,6 @@ def main(argv=None) -> int:
         rep = pf.check_frames(frames, palette, ground_y=meta["groundLine"], master_area=meta["masterArea"],
                               airborne=airborne, min_height=a.min_height, master=master, planted=a.planted)
         if not is_sheet:
-            picked = pick_poses(len(clip), a.poses, a.loop)
             spill = [outside_window(clip[i], meta, a.key_tol) for i in picked]
             rep["outsideWindow"] = spill
             for i, n in enumerate(spill):
@@ -503,26 +549,32 @@ def main(argv=None) -> int:
         keys = {}
         if start_key is not None:
             keys["start"] = key_match(clip[0], start_key, meta, palette, a.key_tol)
-        if end_match is not None:
-            keys["end"] = end_match
-        elif end_key is not None:
-            keys["end"] = key_match(clip[-1], end_key, meta, palette, a.key_tol)
+        notes = []
+        if end_key is not None:
+            keys["end"] = key_match(clip[picked[-1]], end_key, meta, palette, a.key_tol)
+            note = end_key_note(keys["end"])
+            if note:
+                notes.append(note)
         if keys:
             rep["keyMatch"] = keys
-            bad_keys = [p for w, m in keys.items() for p in key_problems(w, m)]
+            bad_keys = key_problems("start", keys["start"]) if "start" in keys else []
             rep["problems"] = bad_keys + rep["problems"]
             rep["pass"] = not rep["problems"]
-        holds = [int(a.holds)] * len(frames) if a.holds.strip().isdigit() else pf.parse_timing(a.holds, len(frames))
+        if clip_holds is not None:
+            holds = clip_holds
+            if len(frames) < 8:
+                notes.append(f"{len(frames)} drawn poses after trimming; ART-003 asks 8 to 12 for an attack")
+        else:
+            holds = [int(a.holds)] * len(frames) if a.holds.strip().isdigit() else pf.parse_timing(a.holds, len(frames))
+        rep["notes"] = notes
         flags = {int(s.split(":")[0].split()[1]) for s in rep["problems"] if s.startswith("frame ")}
         top = pf.bbox(master)[1]
         pf.contact_sheet(frames, 3, meta["groundLine"], top, holds, flags=flags).save(out / f"{a.name}_sheet.png")
         play = pf.write_play(frames, holds, out, a.name, 3)
-        if end_match is not None and _key_ok("end", end_match) and len(clip) < source_frames:
-            rep["trimmedTo"] = {"lastFrame": len(clip), "of": source_frames}
-        rep.update({"sourceFrames": len(clip), "picked": list(range(len(clip))) if is_sheet else pick_poses(len(clip), a.poses, a.loop), "play": play["gradingGif"]})
+        rep.update({"sourceFrames": source_frames, "picked": picked, "holds": holds, "play": play["gradingGif"]})
         (out / f"{a.name}_check.json").write_text(json.dumps(rep, indent=1))
-        print(json.dumps({"pass": rep["pass"], "keyMatch": rep.get("keyMatch"), "trimmedTo": rep.get("trimmedTo"),
-                          "problems": rep["problems"][:8],
+        print(json.dumps({"pass": rep["pass"], "keyMatch": rep.get("keyMatch"), "poses": len(frames),
+                          "picked": picked, "holds": holds, "notes": notes, "problems": rep["problems"][:8],
                           "sheet": f"{a.name}_sheet.png"}))
         return 3 if any(p.endswith("Don't keep this clip.") for p in rep["problems"]) else 0
 
