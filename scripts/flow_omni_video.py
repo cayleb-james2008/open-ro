@@ -229,7 +229,8 @@ def _attach_frame_slot(page: Any, slot_label: str, image_path: Path, attempts: i
         f"{slot_label} box itself, pick the file there) or report it.")
 
 
-def configure_composer(page: Any, *, mode: str, model: str, aspect: str, resolution: str) -> str:
+def configure_composer(page: Any, *, mode: str, model: str, aspect: str, resolution: str,
+                       seconds: int | None = None) -> str:
     """Open Flow Settings trigger and configure Video, mode, aspect, resolution, x1, and model."""
     _dismiss_overlays(page)
     settings_btn = page.locator("button[aria-label='Settings trigger']").first
@@ -274,6 +275,18 @@ def configure_composer(page: Any, *, mode: str, model: str, aspect: str, resolut
         raise RuntimeError("Output-count option 'x1' not found in Flow settings")
     x1_btn.first.click()
     page.wait_for_timeout(300)
+
+    if seconds:
+        # A clip much longer than the move lets the model reach the End pose and keep going.
+        length_btn = page.locator(".cdk-overlay-pane button, .cdk-overlay-pane [role='option'], "
+                                  ".cdk-overlay-pane [role='menuitem']",
+                                  has_text=re.compile(rf"^\s*{seconds}\s*(s|sec|secs|seconds)\s*$", re.I))
+        if length_btn.count() == 0:
+            shown = " ".join(page.locator(".cdk-overlay-pane").inner_text().split())[:300]
+            raise RuntimeError(f"Clip length '{seconds}s' not found in Flow settings (nothing generated). "
+                               f"The settings menu shows: {shown!r}")
+        length_btn.first.click()
+        page.wait_for_timeout(300)
 
     target_model = resolve_model_label(model)
     pane_text = page.locator(".cdk-overlay-pane").inner_text() if page.locator(".cdk-overlay-pane").count() > 0 else ""
@@ -368,6 +381,7 @@ def generate_flow_clip(
     model: str = DEFAULT_MODEL,
     aspect: str = "9:16",
     resolution: str = "720p",
+    seconds: int | None = None,
     max_clip_credits: int = 30,
     dry_run: bool = False,
     timeout_s: int = 300,
@@ -396,6 +410,7 @@ def generate_flow_clip(
                     model=resolved_model,
                     aspect=aspect,
                     resolution=resolution,
+                    seconds=seconds,
                 )
                 credit_cost = parse_credit_cost(credit_notice)
                 if credit_cost is not None and credit_cost > max_clip_credits:
@@ -412,6 +427,7 @@ def generate_flow_clip(
                         "model": resolved_model,
                         "aspect": aspect,
                         "resolution": resolution,
+                        "seconds": seconds,
                         "credit_notice": credit_notice,
                         "credit_cost": credit_cost,
                         "start_image": str(start_image) if start_image else None,
@@ -557,6 +573,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--max-clip-credits", type=int, default=30, help="Hard per-clip credit cap (default: 30)")
     ap.add_argument("--cdp-url", default=os.environ.get("OPENRO_CDP_URL", "http://127.0.0.1:9222"))
     ap.add_argument("--project-url", default=os.environ.get("OPENRO_FLOW_PROJECT_URL"))
+    ap.add_argument("--seconds", type=int, help="Clip length to pick in Flow's settings (Omni offers 3-15 s); "
+                    "fails before generating if Flow shows no such option")
     ap.add_argument("--timeout", type=int, default=300)
     ap.add_argument("--dry-run", action="store_true", help="Preflight composer and credit cost without clicking Generate")
     args = ap.parse_args(argv)
@@ -574,6 +592,7 @@ def main(argv: list[str] | None = None) -> int:
             model=args.model,
             aspect=args.aspect,
             resolution=args.resolution,
+            seconds=args.seconds,
             max_clip_credits=args.max_clip_credits,
             dry_run=args.dry_run,
             timeout_s=args.timeout,

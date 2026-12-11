@@ -253,3 +253,42 @@ def test_clip_loads_on_ffmpeg_without_vsync_and_on_old_ffmpeg(tmp_path, monkeypa
         monkeypatch.setenv("PATH", f"{bin_dir}:{__import__('os').environ['PATH']}")
         frames = pv.load_clip(clip)
         assert [f[0, 0, 0] for f in frames] == [0, 1, 2]
+
+
+def _on_magenta(sprite, size=64):
+    big = np.array(Image.fromarray(sprite, "RGBA").resize((size, size), Image.NEAREST))
+    out = np.zeros_like(big)
+    out[...] = (255, 0, 255, 255)
+    m = big[..., 3] > 0
+    out[m] = big[m]
+    return out
+
+
+def test_segment_ends_where_it_reaches_the_end_key_not_after_its_drift():
+    """Omni can land on the End frame's pose and then drift back toward the stance when the clip
+    runs longer than the move. The segment is cut where the end pose lands; a clip that never
+    gets there still fails, and says which frame came closest."""
+    rest = np.zeros((32, 32, 4), np.uint8)
+    rest[8:28, 12:20] = (90, 140, 60, 255)
+    rest[8:12, 12:20] = (20, 20, 30, 255)
+    windup = rest.copy()
+    windup[6:14, 20:30] = (120, 80, 40, 255)  # club drawn back and up
+    windup[8:28, 12:20] = 0
+    windup[9:28, 10:18] = (90, 140, 60, 255)   # body leaning back
+    windup[9:13, 10:18] = (20, 20, 30, 255)
+    mid = (rest.astype(int) * 0).astype(np.uint8)
+    mid[8:28, 11:19] = (90, 140, 60, 255)
+    mid[8:12, 11:19] = (20, 20, 30, 255)
+    mid[10:14, 19:26] = (120, 80, 40, 255)
+    pal = pf.extract_palette(np.concatenate([rest, windup, mid], 1))
+    meta = {"scale": 2, "offset": [0, 0], "masterSize": [32, 32], "videoSize": [64, 64], "key": "magenta"}
+
+    drifted = [_on_magenta(f) for f in (rest, mid, windup, windup, mid, rest, rest)]
+    assert pv.key_problems("end", pv.key_match(drifted[-1], windup, meta, pal))  # last frame alone fails
+    cut, m = pv.trim_to_end_key(drifted, windup, meta, pal)
+    assert cut == 3 and not pv.key_problems("end", m)
+
+    never = [_on_magenta(f) for f in (rest, mid, mid, rest)]
+    cut, m = pv.trim_to_end_key(never, windup, meta, pal)
+    probs = pv.key_problems("end", m)
+    assert probs and "No frame of the clip reaches the end pose" in probs[0] and m["bestFrame"] in (1, 2)

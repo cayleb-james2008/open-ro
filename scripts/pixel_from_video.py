@@ -296,14 +296,45 @@ def key_match(frame: np.ndarray, key: np.ndarray, meta: dict, palette: np.ndarra
 KEY_LIMITS = {"start": (0.85, 0.20), "end": (0.70, 0.30)}  # (least shape overlap, most colour-off share)
 
 
+def _key_ok(which: str, m: dict) -> bool:
+    least, most = KEY_LIMITS[which]
+    return m["overlap"] >= least and m["colourOff"] <= most
+
+
 def key_problems(which: str, m: dict) -> list[str]:
     least, most = KEY_LIMITS[which]
-    if m["overlap"] >= least and m["colourOff"] <= most:
+    if _key_ok(which, m):
         return []
-    return [f"{which} key: the clip's {'first' if which == 'start' else 'last'} frame does not match the {which} key "
-            f"(shape overlap {m['overlap']:.0%}, needs {least:.0%}; colours off on {m['colourOff']:.0%}, at most "
-            f"{most:.0%}). Flow most likely ran without the key in its {which.capitalize()} frame slot, so it drew "
-            "a character of its own. Don't keep this clip."]
+    if which == "end" and "bestFrame" in m:
+        why = (f"No frame of the clip reaches the end pose: the closest is frame {m['bestFrame'] + 1} of "
+               f"{m['frames']} (shape overlap {m['overlap']:.0%}, needs {least:.0%}; colours off on "
+               f"{m['colourOff']:.0%}, at most {most:.0%}). With the End slot proven filled, the video model "
+               "did not move to the End frame's pose.")
+    else:
+        why = (f"The clip's {'first' if which == 'start' else 'last'} frame does not match the {which} key (shape "
+               f"overlap {m['overlap']:.0%}, needs {least:.0%}; colours off on {m['colourOff']:.0%}, at most "
+               f"{most:.0%}). Flow most likely ran without the key in its {which.capitalize()} frame slot, so it "
+               "drew a character of its own.")
+    return [f"{which} key: {why} Don't keep this clip."]
+
+
+def trim_to_end_key(clip: list[np.ndarray], key: np.ndarray, meta: dict, palette: np.ndarray,
+                    key_tol: int = 70) -> tuple[int, dict]:
+    """Where the clip reaches its end pose. A video model can land on the End frame's pose and then
+    keep moving (often drifting back toward the stance) when the clip is longer than the move. The
+    segment ends at the first frame that matches the end key as well as a last frame must, moved on
+    to the best-matching frame of that run (the settled pose, not the first frame that scrapes past).
+    Returns (index, match); when no frame matches, index is the closest frame and the match fails."""
+    scores = [key_match(f, key, meta, palette, key_tol) for f in clip]
+    rate = lambda m: m["overlap"] - m["colourOff"]  # noqa: E731
+    ok = [i for i, m in enumerate(scores) if _key_ok("end", m)]
+    if not ok:
+        best = max(range(len(clip)), key=lambda i: rate(scores[i]))
+        return best, {**scores[best], "bestFrame": best, "frames": len(clip)}
+    i = ok[0]
+    while i + 1 < len(clip) and _key_ok("end", scores[i + 1]) and rate(scores[i + 1]) >= rate(scores[i]):
+        i += 1
+    return i, {**scores[i], "frame": i, "frames": len(clip)}
 
 
 # ---------------------------------------------------------------- compare
@@ -447,6 +478,11 @@ def main(argv=None) -> int:
             raise SystemExit("no frames in the clip")
         start_key = pf.load_rgba(a.start_key) if a.start_key else None
         end_key = pf.load_rgba(a.end_key) if a.end_key else None
+        end_match, source_frames = None, len(clip)
+        if end_key is not None and not is_sheet and not a.loop:
+            cut, end_match = trim_to_end_key(clip, end_key, meta, palette, a.key_tol)
+            if _key_ok("end", end_match):
+                clip = clip[:cut + 1]  # the segment ends where the pose lands; what follows is drift
         frames = convert(clip, start_key if start_key is not None else master, meta, palette, a.poses, a.loop,
                          key_tol=a.key_tol, every_frame=is_sheet,
                          keep_master_first=not is_sheet)  # a sheet's cell 1 is the template's pose, not the master
@@ -467,7 +503,9 @@ def main(argv=None) -> int:
         keys = {}
         if start_key is not None:
             keys["start"] = key_match(clip[0], start_key, meta, palette, a.key_tol)
-        if end_key is not None:
+        if end_match is not None:
+            keys["end"] = end_match
+        elif end_key is not None:
             keys["end"] = key_match(clip[-1], end_key, meta, palette, a.key_tol)
         if keys:
             rep["keyMatch"] = keys
@@ -479,9 +517,12 @@ def main(argv=None) -> int:
         top = pf.bbox(master)[1]
         pf.contact_sheet(frames, 3, meta["groundLine"], top, holds, flags=flags).save(out / f"{a.name}_sheet.png")
         play = pf.write_play(frames, holds, out, a.name, 3)
+        if end_match is not None and _key_ok("end", end_match) and len(clip) < source_frames:
+            rep["trimmedTo"] = {"lastFrame": len(clip), "of": source_frames}
         rep.update({"sourceFrames": len(clip), "picked": list(range(len(clip))) if is_sheet else pick_poses(len(clip), a.poses, a.loop), "play": play["gradingGif"]})
         (out / f"{a.name}_check.json").write_text(json.dumps(rep, indent=1))
-        print(json.dumps({"pass": rep["pass"], "keyMatch": rep.get("keyMatch"), "problems": rep["problems"][:8],
+        print(json.dumps({"pass": rep["pass"], "keyMatch": rep.get("keyMatch"), "trimmedTo": rep.get("trimmedTo"),
+                          "problems": rep["problems"][:8],
                           "sheet": f"{a.name}_sheet.png"}))
         return 3 if any(p.endswith("Don't keep this clip.") for p in rep["problems"]) else 0
 
