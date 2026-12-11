@@ -153,6 +153,22 @@ def extract_and_snap_video_frames(
     return snapped
 
 
+def effect_edge_clips(frames: list[Path], margin: int = 2) -> list[int]:
+    """Frame numbers where the effect comes within `margin` px of its canvas edge: a slash,
+    burst or beam cut off there shows a hard straight edge in game."""
+    import numpy as np  # local: the rest of this script runs without numpy
+    hits = []
+    for i, fp in enumerate(frames, 1):
+        a = np.array(Image.open(fp).convert("RGBA"))[..., 3] > 127
+        if not a.any():
+            continue
+        ys, xs = np.nonzero(a)
+        h, w = a.shape
+        if min(xs.min(), w - 1 - xs.max(), ys.min(), h - 1 - ys.max()) < margin:
+            hits.append(i)
+    return hits
+
+
 def cmd_pixelfx(args: argparse.Namespace) -> int:
     env = os.environ.copy()
     env["PIXELFX_DIR"] = str(Path(args.pixelfx_dir or DEFAULT_PIXELFX_DIR).expanduser())
@@ -174,6 +190,11 @@ def cmd_pixelfx(args: argparse.Namespace) -> int:
         if rc != 0:
             return rc
         frames = sorted((out_dir / "frames").glob("*.png"))
+        clipped = effect_edge_clips(frames)
+        if clipped:
+            print(json.dumps({"ok": False, "problem": f"the effect reaches its canvas edge at frames {clipped} "
+                              "(cut off in game); render it on a bigger canvas or a smaller effect size"}))
+            return 1
         if frames and args.pack_roblox:
             if args.max_frames and len(frames) > args.max_frames:
                 step = len(frames) / args.max_frames

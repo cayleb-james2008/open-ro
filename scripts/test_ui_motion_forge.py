@@ -158,3 +158,13 @@ def test_start_drift_is_flagged():
     frames, mask = um.build(master, wrong, meta, poses=8, loop=True)
     stats = um.build_stats(frames, master, mask, loop=True, drift=um.start_drift(master, wrong, meta))
     assert any("did not start" in p for p in stats["problems"])
+
+
+def test_effect_reaching_the_edge_is_flagged_but_full_bleed_art_is_not():
+    m = np.zeros((40, 40, 4), np.uint8)
+    m[:, :6] = (20, 20, 60, 255)          # full-bleed strip the master draws to the edge
+    m[15:25, 15:25] = (255, 120, 30, 255)
+    spark = m.copy()
+    spark[0:3, 20:24] = (255, 255, 200, 255)  # a spark flying off the top
+    assert um.edge_clip([m, m.copy()], m) == [0, 0]
+    assert um.edge_clip([m, spark], m) == [0, 8]  # rows 0-1 of the spark are inside the 2 px band

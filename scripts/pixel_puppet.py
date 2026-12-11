@@ -333,6 +333,41 @@ def window_spill(frame128: np.ndarray, master_size: tuple[int, int], margin: int
     return int(((frame128[..., 3] > 127) & ~inside).sum())
 
 
+def shift_rig(rig: dict, dx: int, dy: int) -> dict:
+    """The same rig for the master drawn `dx`, `dy` px further right and down (a padded canvas)."""
+    out = json.loads(json.dumps(rig))
+    out["joints"] = {n: [p[0] + dx, p[1] + dy] for n, p in rig["joints"].items()}
+    for reg in out.get("regions", []):
+        x0, y0, x1, y1 = reg["box"]
+        reg["box"] = [x0 + dx, y0 + dy, x1 + dx, y1 + dy]
+    return out
+
+
+def canvas_gaps(master, rig, action, room: int = 48) -> list[int]:
+    """Per frame: fewest pixels between the posed art and the master's own canvas edge
+    (negative = that many pixels outside it)."""
+    labels = label_pixels(master, rig)
+    h, w = master.shape[:2]
+    gaps = []
+    for t in frame_times(action):
+        small = render(master, rig, labels, solve(rig, pose_at(action, t)), (w + 2 * room, h + 2 * room), 1, (room, room))
+        g = pf.edge_gap(small)
+        gaps.append(room if g is None else g - room)
+    return gaps
+
+
+def fit_canvas(master, rig, actions: list[dict], margin: int = 2, step: int = 8) -> tuple[int, dict]:
+    """One canvas for every action of a character (so they line up in game): the transparent
+    border, in px per side, that keeps every frame of every action `margin` px inside."""
+    per = {}
+    for act in actions:
+        per[act.get("name", "action")] = min(canvas_gaps(master, rig, act))
+    worst = min(per.values()) if per else margin
+    need = margin - worst
+    pad = int(-(-need // step) * step) if need > 0 else 0
+    return pad, per
+
+
 def frame_times(action: dict) -> list[float]:
     n = action["frames"]
     if action["loop"]:
@@ -369,6 +404,7 @@ def build_clip(master, rig, action, prep_meta: dict | None, margin: int = 24):
         clip["small"].append(render(master, rig, labels, mats, (w + 2 * margin, h + 2 * margin), 1, (margin, margin)))
         clip["poses"].append(posed_joints(rig, mats))
     clip["spill"] = [window_spill(f, (w, h), margin) for f in clip["small"]]
+    clip["edgeGap"] = [(margin if g is None else g - margin) for g in (pf.edge_gap(f) for f in clip["small"])]
     return clip
 
 
@@ -438,10 +474,15 @@ def main(argv=None) -> int:
     p.add_argument("master"); p.add_argument("-o", "--out", required=True)
     p = sub.add_parser("check", help="rig sheet: which pixels went to which bone")
     p.add_argument("master"); p.add_argument("--rig", required=True); p.add_argument("-o", "--out", required=True)
+    p = sub.add_parser("canvas", help="pad the master (and shift the rig) so every action keeps clear of the edge")
+    p.add_argument("master"); p.add_argument("--rig", required=True)
+    p.add_argument("--action", action="append", required=True, help="every action of the character, repeated")
+    p.add_argument("--edge-margin", type=int, default=2); p.add_argument("-o", "--out", required=True)
     p = sub.add_parser("render", help="control clip for one action")
     p.add_argument("master"); p.add_argument("--rig", required=True); p.add_argument("--action", required=True)
     p.add_argument("--prep", help="prep.json from pixel_from_video.py prep (same size and grid as the model's clip)")
     p.add_argument("--fps", type=int, default=24); p.add_argument("--margin", type=int, default=24)
+    p.add_argument("--edge-margin", type=int, default=2, help="px every frame keeps clear of the canvas edge")
     p.add_argument("-o", "--out", required=True)
     a = ap.parse_args(argv)
     master = pf.load_rgba(a.master)
@@ -451,6 +492,21 @@ def main(argv=None) -> int:
         grid_image(master).save(out)
         return 0
     rig = load_rig(a.rig)
+    if a.cmd == "canvas":
+        out.mkdir(parents=True, exist_ok=True)
+        actions = [load_action(x) for x in a.action]
+        for x, act in zip(a.action, actions):
+            act.setdefault("name", Path(x).stem)
+        pad, per = fit_canvas(master, rig, actions, a.edge_margin)
+        pf.save_rgba(pf.pad_canvas(master, pad, pad), out / "master.png")
+        moved = shift_rig(rig, pad, pad)
+        (out / "rig.json").write_text(json.dumps(moved, indent=1))
+        h, w = master.shape[:2]
+        rep = {"pad": pad, "size": [w + 2 * pad, h + 2 * pad], "closestToEdgeBefore": per,
+               "note": "use this master.png and rig.json for prep, render, convert and check of every action"}
+        (out / "canvas.json").write_text(json.dumps(rep, indent=1))
+        print(json.dumps(rep))
+        return 0
     if a.cmd == "check":
         out.mkdir(parents=True, exist_ok=True)
         labels = label_pixels(master, rig)
@@ -479,12 +535,18 @@ def main(argv=None) -> int:
     _strip_sheet(strip, cols=len(strip) // 3).save(out / "control_sheet.png")
     rep = {"action": action.get("name", Path(a.action).stem), "frames": len(clip["rgb"]), "loop": action["loop"],
            "videoSize": [clip["rgb"][0].shape[1], clip["rgb"][0].shape[0]], "videos": videos,
-           "outsideCanvas": clip["spill"], "pass": max(clip["spill"]) == 0,
+           "outsideCanvas": clip["spill"], "edgeGap": clip["edgeGap"],
+           "pass": max(clip["spill"]) == 0 and min(clip["edgeGap"]) >= a.edge_margin,
            "note": "control clips only: the model redraws every frame; never ship these frames"}
     (out / "control.json").write_text(json.dumps(rep, indent=1))
     (out / "poses.json").write_text(json.dumps(clip["poses"]))
-    print(json.dumps({k: v for k, v in rep.items() if k != "outsideCanvas"} | {"maxOutside": max(clip["spill"])}))
-    return 0
+    if not rep["pass"]:
+        rep["problem"] = (f"the action comes within {min(clip['edgeGap'])} px of the canvas edge (needs {a.edge_margin}): "
+                          "it would clip out of frame. Run `pixel_puppet.py canvas` with every action and use its master and rig")
+        (out / "control.json").write_text(json.dumps(rep, indent=1))
+    print(json.dumps({k: v for k, v in rep.items() if k not in ("outsideCanvas", "edgeGap")}
+                     | {"maxOutside": max(clip["spill"]), "closestToEdge": min(clip["edgeGap"])}))
+    return 0 if rep["pass"] else 1
 
 
 def _strip_sheet(frames: list[np.ndarray], cols: int, thumb: int = 160) -> Image.Image:

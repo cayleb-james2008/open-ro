@@ -208,3 +208,20 @@ def test_feet_sliding_fails_only_when_planted():
     assert any("slid" in p for p in rep["problems"])
     rep = pf.check_frames([slid], pal, ground_y=28, master=m, planted=True, airborne={1})
     assert not any("slid" in p for p in rep["problems"])
+
+
+def test_art_touching_the_canvas_edge_fails_and_padding_fixes_it():
+    m = sprite()
+    ys, xs = np.nonzero(m[..., 3] > 127)
+    shoved = np.zeros_like(m)
+    shoved[:, : m.shape[1] - xs.min()] = m[:, xs.min():]  # same art pushed against the left edge
+    rep = pf.check_frames([shoved], pf.extract_palette(m), ground_y=28)
+    assert pf.edge_gap(shoved) == 0
+    assert any("clips out of frame" in p for p in rep["problems"])
+    room = pf.room_needed([shoved])
+    assert room == 8
+    padded = pf.pad_canvas(shoved, room, room)
+    assert pf.edge_gap(padded) == room
+    assert np.array_equal(padded[room:-room, room:-room], shoved)  # copied, never resampled
+    rep = pf.check_frames([padded], pf.extract_palette(m))
+    assert not any("clips out of frame" in p for p in rep["problems"])

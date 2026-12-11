@@ -344,13 +344,47 @@ def foot_x(arr: np.ndarray, rows: int = 3, xspan: tuple[int, int] | None = None)
     return float(xs.mean())
 
 
+def edge_gap(arr: np.ndarray) -> int | None:
+    """Fewest pixels between any opaque pixel and the canvas edge (0 = touching it, so the
+    art is cut off there). None for an empty frame."""
+    m = arr[..., 3] > 127
+    if not m.any():
+        return None
+    ys, xs = np.nonzero(m)
+    h, w = m.shape
+    return int(min(xs.min(), w - 1 - xs.max(), ys.min(), h - 1 - ys.max()))
+
+
+def pad_canvas(arr: np.ndarray, left: int, top: int, right: int | None = None, bottom: int | None = None) -> np.ndarray:
+    """Same art on a bigger transparent canvas. Pixels are copied, never resampled."""
+    right = left if right is None else right
+    bottom = top if bottom is None else bottom
+    h, w = arr.shape[:2]
+    out = np.zeros((h + top + bottom, w + left + right, 4), np.uint8)
+    out[top:top + h, left:left + w] = arr
+    return out
+
+
+def room_needed(frames: list[np.ndarray], margin: int = 2, step: int = 8) -> int:
+    """Pixels to add on every side so every frame keeps `margin` clear of the edge,
+    rounded up to `step` (0 when the canvas already fits)."""
+    gaps = [g for g in (edge_gap(f) for f in frames) if g is not None]
+    if not gaps or min(gaps) >= margin:
+        return 0
+    need = margin - min(gaps)
+    return int(-(-need // step) * step)
+
+
 def check_frames(frames: list[np.ndarray], palette: np.ndarray, key=None, ground_y: int | None = None,
                  master_area: int | None = None, airborne: set[int] | None = None,
                  scale_band=(0.72, 1.38), ghost_ratio: float = 1.18, hole_px: int = 40,
                  min_height: int | None = None, max_doubled: float = 0.9,
                  master: np.ndarray | None = None, planted: bool = False,
-                 min_colour_keep: float = 0.7, max_slide: float = 4.0) -> dict:
-    """With `master`, three more of the owner's corrections become pass/fail: palette loss
+                 min_colour_keep: float = 0.7, max_slide: float = 4.0, edge_margin: int = 2) -> dict:
+    """Every frame must keep `edge_margin` px clear of the canvas edge: art or an effect that
+    touches the edge is cut off in game (owner's rule: nothing clips out of frame). The fix is
+    more canvas (pad_canvas / room_needed), never smaller art.
+    With `master`, three more of the owner's corrections become pass/fail: palette loss
     (a frame dropped the master's main colours), soft/blurry boil (far more lone speckle
     pixels than the master has) and, with `planted`, feet sliding sideways (idles and
     attacks that should not step)."""
@@ -406,6 +440,10 @@ def check_frames(frames: list[np.ndarray], palette: np.ndarray, key=None, ground
             problems.append(f"frame {i + 1}: size {ratio:.2f}x the master (scale drift)")
         if row["ghost"]:
             problems.append(f"frame {i + 1}: bigger than both neighbours, looks like two poses overlaid")
+        row["edgeGap"] = edge_gap(f)
+        if row["edgeGap"] is not None and row["edgeGap"] < edge_margin:
+            problems.append(f"frame {i + 1}: art {row['edgeGap']} px from the canvas edge (needs {edge_margin}); "
+                            f"it clips out of frame. Give the action more canvas (pixel_frames.py pad), keep the art size")
         if row["repeatOfPrevious"]:
             problems.append(f"frame {i + 1}: same drawing as frame {i}; use a hold in the timing, not a copy")
         if master is not None:
@@ -623,6 +661,12 @@ def main(argv=None) -> int:
         p.add_argument("--min-height", type=int, help="sprite height in px from art/pixel_rules.json")
         p.add_argument("--planted", action="store_true", help="feet must stay where the master stands (idles, attacks without a step)")
 
+    p = sub.add_parser("pad", help="same art on a bigger canvas: room for swings and effects (never resized)")
+    p.add_argument("src"); p.add_argument("-o", "--out", required=True)
+    p.add_argument("--px", type=int, help="pixels to add on every side")
+    p.add_argument("--fit", help="folder of an action's frames: add just enough room for all of them")
+    p.add_argument("--margin", type=int, default=2)
+
     p = sub.add_parser("fxsplit", help="effect layer = frame drawn over the body minus the body")
     p.add_argument("--drawn", required=True); p.add_argument("--body", required=True); p.add_argument("-o", "--out", required=True)
 
@@ -676,6 +720,18 @@ def main(argv=None) -> int:
         for i, f in enumerate(frames, 1):
             save_rgba(f, Path(a.out) / f"{a.prefix}_{i:02d}.png")
         print(f"cut {len(frames)} frame(s) into {a.out}")
+        return 0
+
+    if a.cmd == "pad":
+        src = load_rgba(a.src)
+        px = a.px
+        if px is None:
+            if not a.fit:
+                ap.error("pad needs --px or --fit")
+            px = room_needed([load_rgba(q) for q in sorted(Path(a.fit).glob("*.png"))], a.margin)
+        save_rgba(pad_canvas(src, px, px), Path(a.out))
+        h, w = src.shape[:2]
+        print(json.dumps({"pad": px, "size": [w + 2 * px, h + 2 * px], "out": a.out}))
         return 0
 
     if a.cmd == "fxsplit":

@@ -396,7 +396,7 @@ def main(argv=None) -> int:
             spill = [outside_window(clip[i], meta, a.key_tol) for i in picked]
             rep["outsideWindow"] = spill
             for i, n in enumerate(spill):
-                if n > 12:  # a few stray pixels are noise; a limb or weapon is dozens
+                if n > 4:  # the video's own 2 px border is already skipped; more than a few art px is a cut-off limb, weapon or effect
                     rep["problems"].append(f"frame {i + 1}: {n} px drawn outside the canvas (cut off in game)")
             rep["pass"] = not rep["problems"]
         holds = [int(a.holds)] * len(frames) if a.holds.strip().isdigit() else pf.parse_timing(a.holds, len(frames))

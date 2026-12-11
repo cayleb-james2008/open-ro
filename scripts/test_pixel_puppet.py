@@ -168,3 +168,43 @@ def test_cli_check_and_render(tmp_path):
     assert rep["frames"] == 33 and rep["pass"]
     assert len(list((tmp_path / "ctl" / "depth").glob("*.png"))) == 33
     assert (tmp_path / "ctl" / "puppet_sheet.png").exists()
+
+
+def test_canvas_fit_pads_so_every_action_stays_inside(tmp_path):
+    m = _master()
+    rig = _rig(tmp_path)
+    shove = _action(tmp_path, [{"t": 0}, {"t": 1, "root": [-45, 0]}], frames=3, name="shove.json")
+    still = _action(tmp_path, [{"t": 0}, {"t": 1}], frames=3, name="still.json")
+    pad, per = pp.fit_canvas(m, rig, [still, shove])
+    assert pad > 0 and pad % 8 == 0 and min(per.values()) < 0
+    big = pp.pf.pad_canvas(m, pad, pad)
+    moved = pp.shift_rig(rig, pad, pad)
+    assert min(pp.canvas_gaps(big, moved, shove)) >= 2
+    # the shifted rig redraws the padded master exactly in the rest pose
+    labels = pp.label_pixels(big, moved)
+    rest = pp.render(big, moved, labels, pp.solve(moved, pp.pose_at(still, 0)), big.shape[1::-1], 1, (0, 0))
+    assert np.array_equal(rest[..., 3] > 127, big[..., 3] > 127)
+
+
+def test_render_refuses_an_action_that_clips(tmp_path):
+    m = _master()
+    from PIL import Image
+    Image.fromarray(m, "RGBA").save(tmp_path / "master.png")
+    (tmp_path / "rig.json").write_text(json.dumps(RIG))
+    act = tmp_path / "shove.json"
+    act.write_text(json.dumps({"name": "shove", "frames": 8, "loop": False,
+                               "keys": [{"t": 0}, {"t": 1, "root": [-45, 0]}]}))
+    py = sys.executable
+    r = subprocess.run([py, str(HERE / "pixel_puppet.py"), "render", str(tmp_path / "master.png"), "--rig",
+                        str(tmp_path / "rig.json"), "--action", str(act), "-o", str(tmp_path / "ctl")],
+                       capture_output=True, text=True)
+    assert r.returncode == 1
+    assert "clip out of frame" in json.loads((tmp_path / "ctl" / "control.json").read_text())["problem"]
+    r = subprocess.run([py, str(HERE / "pixel_puppet.py"), "canvas", str(tmp_path / "master.png"), "--rig",
+                        str(tmp_path / "rig.json"), "--action", str(act), "-o", str(tmp_path / "cv")],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    r = subprocess.run([py, str(HERE / "pixel_puppet.py"), "render", str(tmp_path / "cv" / "master.png"), "--rig",
+                        str(tmp_path / "cv" / "rig.json"), "--action", str(act), "-o", str(tmp_path / "ctl2")],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr

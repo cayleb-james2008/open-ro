@@ -219,8 +219,20 @@ def start_drift(master: np.ndarray, clip: list[np.ndarray], meta: dict) -> float
     return float(d[opaque].mean()) if opaque.any() else 0.0
 
 
+def edge_clip(frames: list[np.ndarray], master: np.ndarray, margin: int = 2) -> list[int]:
+    """Per frame: opaque pixels within `margin` px of the canvas edge where the master itself
+    is clear. A glow, spark or flame that reaches the edge is cut off in game; art the master
+    already draws to the edge (a full-bleed backdrop) is not counted."""
+    h, w = master.shape[:2]
+    band = np.zeros((h, w), bool)
+    band[:margin] = band[-margin:] = True
+    band[:, :margin] = band[:, -margin:] = True
+    clear = band & (master[..., 3] < 128)
+    return [int(((f[..., 3] >= 128) & clear).sum()) for f in frames]
+
+
 def build_stats(frames: list[np.ndarray], master: np.ndarray, mask: np.ndarray, loop: bool,
-                drift: float | None = None) -> dict:
+                drift: float | None = None, edge_margin: int = 2) -> dict:
     opaque = master[..., 3] >= 128
     locked_share = float((opaque & ~mask).sum() / max(1, opaque.sum()))
 
@@ -247,11 +259,16 @@ def build_stats(frames: list[np.ndarray], master: np.ndarray, mask: np.ndarray, 
         problems.append(f"loop seam {seam:.1f} vs mean step {mean_step:.1f}: the last frame jumps back")
     if flicker:
         problems.append(f"single-frame pops at frames {flicker}")
+    clipped = edge_clip(frames, master, edge_margin)
+    hits = [i + 1 for i, n in enumerate(clipped) if n]
+    if hits:
+        problems.append(f"effects reach the canvas edge at frames {hits} (cut off in game). Give the master more "
+                        "canvas first (pixel_frames.py pad), then prep and build again")
     if drift is not None and drift > 60:
         problems.append(f"the clip's first frame is {drift:.0f} away from the master: the model did not start "
                         "from it. Regenerate with a stronger first-frame guide")
     return {"frames": len(frames), "lockedShare": round(locked_share, 3), "movingPixels": int(mask.sum()),
-            "startDrift": None if drift is None else round(drift, 2), "meanStep": round(mean_step, 3), "loopSeam": round(seam, 3), "flickerFrames": flicker,
+            "edgeClip": clipped, "startDrift": None if drift is None else round(drift, 2), "meanStep": round(mean_step, 3), "loopSeam": round(seam, 3), "flickerFrames": flicker,
             "pass": not problems, "problems": problems}
 
 

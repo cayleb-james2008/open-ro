@@ -95,7 +95,7 @@ wipe:play()
 - Pixel clips get `ResampleMode = Pixelated` automatically.
 
 ## 7. Before calling it done
-
+- No glow, spark or flame reaches an edge the master leaves clear: `build` fails it (`edgeClip`), because it shows a hard cut in game. Pad the master first (`pixel_frames.py pad --px 16`), then prep and build again.
 - `build` check passes and the owner graded the GIF.
 - `budget` passes for every screen in both modes.
 - A fresh content check on every frame before upload, as `content-safety` says; uploads go to the game's group.
