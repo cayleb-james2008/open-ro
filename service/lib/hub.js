@@ -14,13 +14,17 @@ export const json = (status , body ) => Response.json(body, { status, headers: {
 const perGuild = limiter(1200, 60_000);
 
 const channelGuilds = new Map (); // a channel never changes server
+const CHANNEL_CACHE_MAX = 5000; // a warm instance keeps at most this many; the oldest goes first
 async function channelGuild(e , id )                         {
   const hit = channelGuilds.get(id);
   if (hit) return hit;
   const r = await fetch(`${API}/channels/${id}`, { headers: { Authorization: `Bot ${e.BOT_TOKEN}` } });
   if (!r.ok) return null;
   const g = (await r.json()).guild_id;
-  if (typeof g === "string") channelGuilds.set(id, g);
+  if (typeof g === "string") {
+    if (channelGuilds.size >= CHANNEL_CACHE_MAX) channelGuilds.delete(channelGuilds.keys().next().value);
+    channelGuilds.set(id, g);
+  }
   return typeof g === "string" ? g : null;
 }
 
@@ -38,7 +42,11 @@ export async function proxy(req , path )                    {
   const headers = { Authorization: `Bot ${e.BOT_TOKEN}`, "User-Agent": "OpenRO-Hub (https://github.com/cayleb-james2008/open-ro)" };
   for (const h of ["content-type", "x-audit-log-reason"]) if (req.headers.get(h)) headers[h] = req.headers.get(h) ;
   const hasBody = !["GET", "HEAD"].includes(req.method);
-  const r = await fetch(`${API}${path}${new URL(req.url).search}`, { method: req.method, headers, body: hasBody ? await req.arrayBuffer() : undefined });
+  // vercel.json rewrites /api/v10/<path> to /api/proxy?p=<path>; `p` is ours, not Discord's.
+  const query = new URL(req.url).searchParams;
+  query.delete("p");
+  const search = query.size ? `?${query}` : "";
+  const r = await fetch(`${API}${path}${search}`, { method: req.method, headers, body: hasBody ? await req.arrayBuffer() : undefined });
   const out = new Headers({ "cache-control": "no-store", "content-type": r.headers.get("content-type") ?? "application/json" });
   if (r.headers.get("retry-after")) out.set("retry-after", r.headers.get("retry-after") );
   return new Response(r.status === 204 ? null : await r.arrayBuffer(), { status: r.status, headers: out });
