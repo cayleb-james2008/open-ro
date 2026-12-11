@@ -421,7 +421,8 @@ def generate_flow_clip(
 
     lock_path = Path(tempfile.gettempdir()) / "openro-flow-omni-cdp.lock"
     with open(lock_path, "w", encoding="utf-8") as lock_fh:
-        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+        if not os.environ.get("OPENRO_FLOW_NO_LOCK"):
+            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)  # parallel runs set OPENRO_FLOW_NO_LOCK=1 (one tab/project per clip, slot proof still per clip)
         with sync_playwright() as p:
             browser = p.chromium.connect_over_cdp(cdp_url)
             ctx = browser.contexts[0]

@@ -39,12 +39,14 @@ import pixel_frames as pf  # noqa: E402
 
 # ---------------------------------------------------------------- prep
 def prep(master: np.ndarray, video_w: int, video_h: int, palette: np.ndarray,
-         scale: int | None = None) -> tuple[Image.Image, dict]:
+         scale: int | None = None, roomy: bool = False) -> tuple[Image.Image, dict]:
     """`scale` caps the blow-up so the character sits inside a margin of key colour: a swing
     that leaves the master's canvas is then visible to `convert` (reported as outside the
     window) instead of running off the edge of the video unseen."""
     h, w = master.shape[:2]
     k = min(video_w // w, video_h // h)
+    if roomy and not scale and 2 * w <= video_w and 2 * h <= video_h:
+        k = 2  # small in a much larger frame: attack/skill/ultimate effects get room around the key
     if scale:
         if scale > k:
             raise ValueError(f"scale {scale} does not fit a {w}x{h} master in {video_w}x{video_h}")
@@ -54,10 +56,12 @@ def prep(master: np.ndarray, video_w: int, video_h: int, palette: np.ndarray,
     key_name = pf.pick_key(palette)
     key = pf.KEYS[key_name]
     ox, oy = (video_w - w * k) // 2, (video_h - h * k) // 2
+    if roomy:
+        oy = video_h - h * k - max(0, (video_h - h * k) // 8)  # centered horizontally, low: headroom above for effects and jumps
     canvas = Image.new("RGB", (video_w, video_h), key)
     big = Image.fromarray(master, "RGBA").resize((w * k, h * k), Image.NEAREST)
     canvas.paste(big, (ox, oy), big)
-    meta = {"scale": k, "offset": [ox, oy], "masterSize": [w, h], "videoSize": [video_w, video_h],
+    meta = {"scale": k, "offset": [ox, oy], "masterSize": [w, h], "videoSize": [video_w, video_h], "roomy": bool(roomy),
             "key": key_name, "groundLine": pf.foot_line(master), "masterArea": pf.area(master),
             "masterHeight": pf.sprite_height(master)}
     return canvas, meta
@@ -570,6 +574,7 @@ def main(argv=None) -> int:
     p.add_argument("master"); p.add_argument("-o", "--out", required=True)
     p.add_argument("--size", default="640x640", help="video size the model renders, WxH (multiples of 32 for LTX)")
     p.add_argument("--scale", type=int, help="cap the blow-up (e.g. 4 in 640x640 leaves a 16 art px margin for big swings)")
+    p.add_argument("--roomy", action="store_true", help="place the key small and low on a much larger padded frame so attack/skill/ultimate effects have room (ART-012)")
     p.add_argument("--palette", help="palette.json shared by a character's key poses (from pixel_frames.py keysheet), "
                    "so every start and end frame gets the same background colour")
     p = sub.add_parser("sheet-prep", help="whole-sheet route: template pose sheet + character reference")
@@ -608,7 +613,7 @@ def main(argv=None) -> int:
         palette = (np.array(json.loads(Path(a.palette).read_text())["colours"], np.uint8) if a.palette
                    else pf.extract_palette(master))
         vw, vh = (int(v) for v in a.size.lower().split("x"))
-        img, meta = prep(master, vw, vh, palette, a.scale)
+        img, meta = prep(master, vw, vh, palette, a.scale, roomy=a.roomy)
         meta["palette"] = palette.tolist()
         out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
         img.save(out / "start_frame.png")

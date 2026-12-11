@@ -466,7 +466,8 @@ def check_frames(frames: list[np.ndarray], palette: np.ndarray, key=None, ground
                 elif abs(row["footShift"]) > max_slide:
                     problems.append(f"frame {i + 1}: feet slid {row['footShift']:+.1f} px sideways from the master's stance")
         rows.append(row)
-    return {"pass": not problems, "problems": problems, "frames": rows, "masterArea": master_area, "groundLine": ground_y}
+    return {"pass": not problems, "problems": problems, "frames": rows, "masterArea": master_area, "groundLine": ground_y,
+            "edgeTouch": [i + 1 for i, row in enumerate(rows) if row.get("edgeGap") is not None and row["edgeGap"] < edge_margin]}
 
 
 # ---------------------------------------------------------------- template / cut

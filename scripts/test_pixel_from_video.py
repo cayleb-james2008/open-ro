@@ -367,3 +367,21 @@ def test_body_check_fails_a_zoom_the_lock_could_not_undo():
     big = np.array(Image.fromarray(m, "RGBA").resize((150, 150), Image.NEAREST))[11:139, 11:139]
     probs = pv.body_scale_problems([m, big, m], m)
     assert len(probs) == 1 and probs[0].startswith("frame 2: body")
+
+
+def test_prep_roomy_places_the_key_small_and_low():
+    m = _master()
+    pal = pf.extract_palette(m)
+    _, meta = pv.prep(m, 1280, 720, pal, roomy=True)
+    assert meta["roomy"] is True
+    assert meta["scale"] == 2
+    assert meta["offset"][0] == (1280 - 128 * 2) // 2
+    assert meta["offset"][1] == 720 - 128 * 2 - (720 - 128 * 2) // 8
+
+
+def test_check_frames_flags_art_touching_the_edge():
+    m = _master()
+    pal = pf.extract_palette(m)
+    touching = np.roll(m, -39, axis=1)
+    rep = pf.check_frames([touching], pal, ground_y=121, master_area=pf.area(m))
+    assert rep["edgeTouch"] == [1]
