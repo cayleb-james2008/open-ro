@@ -426,7 +426,10 @@
   "282": {
     "class_type": "ResizeImageMaskNode",
     "inputs": {
-      "input": "{{START_IMAGE}}",
+      "input": [
+        "START_LOAD",
+        0
+      ],
       "resize_type.width": [
         "291",
         0
@@ -446,7 +449,10 @@
   "283": {
     "class_type": "ResizeImageMaskNode",
     "inputs": {
-      "input": "{{END_IMAGE}}",
+      "input": [
+        "END_LOAD",
+        0
+      ],
       "resize_type.width": [
         "291",
         0
@@ -607,6 +613,26 @@
     },
     "_meta": {
       "title": "PrimitiveStringMultiline 297"
+    }
+  },
+  "START_LOAD": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "{{START_IMAGE}}",
+      "upload": "image"
+    },
+    "_meta": {
+      "title": "start frame"
+    }
+  },
+  "END_LOAD": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "{{END_IMAGE}}",
+      "upload": "image"
+    },
+    "_meta": {
+      "title": "end frame"
     }
   },
   "SAVE": {
