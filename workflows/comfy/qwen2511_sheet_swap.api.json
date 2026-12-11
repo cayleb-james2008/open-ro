@@ -24,7 +24,7 @@
   "4": {
     "class_type": "UNETLoader",
     "inputs": {
-      "unet_name": "split_files/diffusion_models/qwen_image_edit_2511_bf16.safetensors",
+      "unet_name": "qwen_image_edit_2511_fp8_e4m3fn_scaled.safetensors",
       "weight_dtype": "default"
     },
     "_meta": {
