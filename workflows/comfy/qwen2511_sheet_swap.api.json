@@ -15,7 +15,7 @@
   "3": {
     "class_type": "VAELoader",
     "inputs": {
-      "vae_name": "vae/qwen_image_vae.safetensors"
+      "vae_name": "split_files/vae/qwen_image_vae.safetensors"
     },
     "_meta": {
       "title": "VAELoader 3"
@@ -205,7 +205,7 @@
   "1": {
     "class_type": "CLIPLoader",
     "inputs": {
-      "clip_name": "text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors",
+      "clip_name": "split_files/text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors",
       "type": "qwen_image",
       "device": "default"
     },
