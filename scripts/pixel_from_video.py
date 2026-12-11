@@ -111,8 +111,26 @@ def load_clip(src: Path) -> list[np.ndarray]:
     if src.is_dir():
         return [np.array(Image.open(p).convert("RGBA")) for p in sorted(src.glob("*.png"))]
     with tempfile.TemporaryDirectory() as td:
-        subprocess.run(["ffmpeg", "-v", "error", "-i", str(src), "-vsync", "0", f"{td}/f_%05d.png"], check=True)
+        _extract_frames(src, td)
         return [np.array(Image.open(p).convert("RGBA")) for p in sorted(Path(td).glob("*.png"))]
+
+
+# Keep every decoded frame as-is (no duplicates or drops). ffmpeg 5.1+ spells it
+# -fps_mode passthrough; ffmpeg 7+ dropped -vsync, older builds only know -vsync 0.
+_PASSTHROUGH_FLAGS = (["-fps_mode", "passthrough"], ["-vsync", "0"])
+
+
+def _extract_frames(src: Path, out_dir: str) -> None:
+    last = None
+    for flags in _PASSTHROUGH_FLAGS:
+        for old in Path(out_dir).glob("f_*.png"):
+            old.unlink()
+        r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src), *flags, f"{out_dir}/f_%05d.png"],
+                           capture_output=True, text=True)
+        if r.returncode == 0:
+            return
+        last = r
+    raise subprocess.CalledProcessError(last.returncode, last.args, last.stdout, last.stderr)
 
 
 # ---------------------------------------------------------------- one frame -> grid

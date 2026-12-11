@@ -224,3 +224,32 @@ def test_clip_that_ignored_its_start_key_fails():
     bad = pv.key_match(video(other), key, meta, pal)
     assert not pv.key_problems("start", good)
     assert pv.key_problems("start", bad)
+
+
+def _fake_ffmpeg(tmp_path, refuse):
+    """An ffmpeg stand-in that refuses one passthrough flag (like 9.1 refusing -vsync)."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(parents=True)
+    exe = bin_dir / "ffmpeg"
+    exe.write_text(
+        f"#!{sys.executable}\n"
+        "import sys\n"
+        "from PIL import Image\n"
+        f"if {refuse!r} in sys.argv:\n"
+        "    sys.stderr.write('Unrecognized option\\n'); sys.exit(8)\n"
+        "out = sys.argv[-1]\n"
+        "for i in range(3):\n"
+        "    Image.new('RGBA', (4, 4), (i, 0, 0, 255)).save(out % (i + 1))\n"
+    )
+    exe.chmod(0o755)
+    return bin_dir
+
+
+def test_clip_loads_on_ffmpeg_without_vsync_and_on_old_ffmpeg(tmp_path, monkeypatch):
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"x")
+    for refuse in ("-vsync", "-fps_mode"):
+        bin_dir = _fake_ffmpeg(tmp_path / refuse.strip("-"), refuse)
+        monkeypatch.setenv("PATH", f"{bin_dir}:{__import__('os').environ['PATH']}")
+        frames = pv.load_clip(clip)
+        assert [f[0, 0, 0] for f in frames] == [0, 1, 2]
