@@ -282,11 +282,35 @@ def configure_composer(page: Any, *, mode: str, model: str, aspect: str, resolut
                                   ".cdk-overlay-pane [role='menuitem']",
                                   has_text=re.compile(rf"^\s*{seconds}\s*(s|sec|secs|seconds)\s*$", re.I))
         if length_btn.count() == 0:
-            shown = " ".join(page.locator(".cdk-overlay-pane").inner_text().split())[:300]
-            raise RuntimeError(f"Clip length '{seconds}s' not found in Flow settings (nothing generated). "
-                               f"The settings menu shows: {shown!r}")
-        length_btn.first.click()
-        page.wait_for_timeout(300)
+            # Omni's length is a slider, not buttons: Home is its shortest length, each right arrow adds a second.
+            slider = page.locator("input[type=range][aria-label='Length']").first
+            if slider.count() == 0:
+                shown = " ".join(page.locator(".cdk-overlay-pane").inner_text().split())[:300]
+                raise RuntimeError(f"Clip length '{seconds}s' not found in Flow settings (nothing generated). "
+                                   f"The settings menu shows: {shown!r}")
+            readout = page.locator(".duration-slider-value").first
+
+            def _shown_seconds() -> int | None:
+                m = re.search(r"(\d+)", readout.inner_text() or "")
+                return int(m.group(1)) if m else None
+
+            slider.focus()
+            page.keyboard.press("Home")
+            page.wait_for_timeout(300)
+            shortest = _shown_seconds()
+            if shortest is None or seconds < shortest:
+                raise RuntimeError(f"Clip length '{seconds}s' is below Flow's shortest length "
+                                   f"({shortest}s) (nothing generated).")
+            for _ in range(seconds - shortest):
+                page.keyboard.press("ArrowRight")
+                page.wait_for_timeout(120)
+            page.wait_for_timeout(300)
+            if _shown_seconds() != seconds:
+                raise RuntimeError(f"Clip length '{seconds}s' could not be set on Flow's length slider "
+                                   f"(it shows {_shown_seconds()}s) (nothing generated).")
+        else:
+            length_btn.first.click()
+            page.wait_for_timeout(300)
 
     target_model = resolve_model_label(model)
     pane_text = page.locator(".cdk-overlay-pane").inner_text() if page.locator(".cdk-overlay-pane").count() > 0 else ""
