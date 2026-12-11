@@ -23,6 +23,10 @@ What this route is and is not:
 5. **Grade.** A fresh agent that did not write the recipe scores the contact sheets against the old version of the same action (Omni or whatever shipped), names faults by frame with a root cause, says whether any pose reads as nude or uncovered, and you fix the recipe and render again. Workers never see their grader's brief.
 6. **Owner's look.** `python3 scripts/pixel_keyframe.py compare --left <old frames> [--left-timeline t.json] --right <new frames> --right-timeline t.json -o compare.gif --scale 2` (add `--once` for attacks and hits). Send him only these GIFs, one plain line each on what to judge.
 
+## Pair-ups and one-off moves
+
+owner(2026-12-11): "for the pair up animations/making unique animations like that we could go about the same method, or make cutscenes that breifly popup on screen in a panel". A pair-up or unique move played in the game is animated here, frame by frame, like any action. When it needs a cutscene instead (team-ups, ultimates), use `skills/openro-quality/cinematic-cutscene`: start and end frames drawn together in one image first, then animated (ART-016).
+
 ## Effects that blend in
 
 owner(2026-12-11): "a lot of the attack effects that are being drawn directly over are very low quality and not drawn well into the animation." The fix is how effects are drawn, not a separate effects sheet (matching a separate sheet to every character's moves would be its own animation problem):

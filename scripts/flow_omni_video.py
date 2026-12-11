@@ -622,6 +622,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--mode", choices=["frames", "ingredients"], default="frames")
     ap.add_argument("--start-image", type=Path, help="Start keyframe PNG/JPG (frames mode)")
     ap.add_argument("--end-image", type=Path, help="Optional End keyframe PNG/JPG (frames mode)")
+    ap.add_argument("--cinematic", type=Path, help="Cutscene/team-up/ultimate/background job: folder from "
+                    "`cinematic_frames.py split`; refuses to run unless its start and end came from one image")
     ap.add_argument("--ingredient", action="append", default=[], type=Path, help="Reference ingredient (repeatable)")
     ap.add_argument("--model", default=DEFAULT_MODEL, help=f"Flow model label or alias (default: {DEFAULT_MODEL})")
     ap.add_argument("--aspect", choices=["9:16", "16:9"], default="9:16")
@@ -634,6 +636,19 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--timeout", type=int, default=300)
     ap.add_argument("--dry-run", action="store_true", help="Preflight composer and credit cost without clicking Generate")
     args = ap.parse_args(argv)
+
+    if args.cinematic:
+        # owner(2026-12-11): cinematics only work with the start and end frames drawn together in one shot
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import cinematic_frames
+        probs = cinematic_frames.check(args.cinematic)
+        if probs:
+            print(json.dumps({"ok": False, "generated": False, "problem": "; ".join(probs)}, indent=2))
+            return 4
+        meta = json.loads((args.cinematic / "frames.json").read_text())
+        args.mode = "frames"
+        args.start_image = args.cinematic / meta["start"]
+        args.end_image = args.cinematic / meta["end"]
 
     try:
         res = generate_flow_clip(
