@@ -1,0 +1,307 @@
+#!/usr/bin/env python3
+"""Free local route: turn an open video model's clip of the master into clean pixel frames.
+
+The open model (Wan 2.2 image-to-video or first-last-frame in ComfyUI, with an
+Apache-2.0 pixel-art LoRA) draws the motion from the master sprite. This script never
+draws. It maps every clip frame back onto the master's exact pixel grid and palette,
+picks the poses, and runs the same look checks as the PixelLab route.
+
+  prep     master (128 canvas) -> the image the video model starts from: blown up by a
+           whole number with no smoothing, on a flat key colour far from the palette,
+           plus prep.json so convert knows the exact grid
+  convert  clip (mp4/webm/gif or a folder of PNG frames) -> N poses on the master grid:
+           key out the background (blended edge pixels nearer the key than the palette
+           go clear, so no green outlines), majority vote per grid cell after snapping to
+           the master's palette, pose 1 = the master itself, single-frame flicker removed,
+           feet on the master's ground line, then check + PNG sheet + grading GIF
+  compare  two or more routes' frames for the same action vs the master: check results,
+           identity (palette use vs the master), flicker, foot jitter, height spread, and
+           one PNG sheet with a row per route
+
+Agents read the PNG sheets and JSON reports only, never the clip or the GIF.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+import tempfile
+from collections import deque
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageDraw
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import pixel_frames as pf  # noqa: E402
+
+
+# ---------------------------------------------------------------- prep
+def prep(master: np.ndarray, video_w: int, video_h: int, palette: np.ndarray) -> tuple[Image.Image, dict]:
+    h, w = master.shape[:2]
+    k = min(video_w // w, video_h // h)
+    if k < 2:
+        raise ValueError(f"video size {video_w}x{video_h} is too small for a {w}x{h} master")
+    key_name = pf.pick_key(palette)
+    key = pf.KEYS[key_name]
+    ox, oy = (video_w - w * k) // 2, (video_h - h * k) // 2
+    canvas = Image.new("RGB", (video_w, video_h), key)
+    big = Image.fromarray(master, "RGBA").resize((w * k, h * k), Image.NEAREST)
+    canvas.paste(big, (ox, oy), big)
+    meta = {"scale": k, "offset": [ox, oy], "masterSize": [w, h], "videoSize": [video_w, video_h],
+            "key": key_name, "groundLine": pf.foot_line(master), "masterArea": pf.area(master),
+            "masterHeight": pf.sprite_height(master)}
+    return canvas, meta
+
+
+# ---------------------------------------------------------------- load clip
+def load_clip(src: Path) -> list[np.ndarray]:
+    if src.is_dir():
+        return [np.array(Image.open(p).convert("RGBA")) for p in sorted(src.glob("*.png"))]
+    with tempfile.TemporaryDirectory() as td:
+        subprocess.run(["ffmpeg", "-v", "error", "-i", str(src), "-vsync", "0", f"{td}/f_%05d.png"], check=True)
+        return [np.array(Image.open(p).convert("RGBA")) for p in sorted(Path(td).glob("*.png"))]
+
+
+# ---------------------------------------------------------------- one frame -> grid
+def _flood_from_border(bgish: np.ndarray) -> np.ndarray:
+    """Background = bg-like cells connected to the canvas edge (interior colours that
+    happen to look like the key stay part of the character)."""
+    h, w = bgish.shape
+    out = np.zeros_like(bgish)
+    q = deque()
+    for y in range(h):
+        for x in (0, w - 1):
+            if bgish[y, x] and not out[y, x]:
+                out[y, x] = True
+                q.append((y, x))
+    for x in range(w):
+        for y in (0, h - 1):
+            if bgish[y, x] and not out[y, x]:
+                out[y, x] = True
+                q.append((y, x))
+    while q:
+        y, x = q.popleft()
+        for ny, nx in ((y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)):
+            if 0 <= ny < h and 0 <= nx < w and bgish[ny, nx] and not out[ny, nx]:
+                out[ny, nx] = True
+                q.append((ny, nx))
+    return out
+
+
+def frame_to_grid(frame: np.ndarray, meta: dict, palette: np.ndarray, key_tol: int = 70) -> np.ndarray:
+    k = meta["scale"]
+    ox, oy = meta["offset"]
+    w, h = meta["masterSize"]
+    vw, vh = meta["videoSize"]
+    if frame.shape[1] != vw or frame.shape[0] != vh:
+        frame = np.array(Image.fromarray(frame, "RGBA").resize((vw, vh), Image.LANCZOS))
+    crop = frame[oy:oy + h * k, ox:ox + w * k]
+    rgb = crop[..., :3].astype(int)
+    pal = palette.astype(int)
+    # nearest palette colour and its distance, per source pixel
+    d = ((rgb.reshape(-1, 1, 3) - pal[None]) ** 2).sum(-1)
+    idx = d.argmin(1)
+    pal_d = np.sqrt(d.min(1))
+    if meta.get("key"):
+        key = np.array(pf.KEYS[meta["key"]])
+        key_d = np.sqrt(((rgb.reshape(-1, 3) - key) ** 2).sum(-1))
+        bg = (key_d < key_tol) | (key_d < pal_d)
+    else:
+        bg = np.zeros(len(idx), bool)
+    if crop.shape[2] == 4:
+        bg |= crop[..., 3].reshape(-1) < 128
+    idx = idx.reshape(h, k, w, k).transpose(0, 2, 1, 3).reshape(h, w, k * k)
+    bg = bg.reshape(h, k, w, k).transpose(0, 2, 1, 3).reshape(h, w, k * k)
+    bg_cell = bg.mean(-1) > 0.5
+    bg_cell = _flood_from_border(bg_cell) | (bg.mean(-1) > 0.85)
+    # majority palette index over the cell's character pixels
+    counts = np.zeros((h, w, len(pal)), np.int32)
+    fg = ~bg
+    for c in range(len(pal)):
+        counts[..., c] = ((idx == c) & fg).sum(-1)
+    best = counts.argmax(-1)
+    out = np.zeros((h, w, 4), np.uint8)
+    solid = ~bg_cell & (counts.sum(-1) > 0)
+    out[..., :3] = palette[best]
+    out[..., 3] = np.where(solid, 255, 0)
+    out[~solid, :3] = 0
+    keep = pf._drop_specks(out[..., 3] > 0, 3)
+    out[~keep] = 0
+    return out
+
+
+# ---------------------------------------------------------------- poses
+def pick_poses(n_src: int, poses: int, loop: bool) -> list[int]:
+    """Even spacing in time. A loop clip from first-last-frame ends on the master, so the
+    last source frame is left out (it would repeat pose 1)."""
+    usable = n_src - 1 if loop and n_src > 1 else n_src
+    if poses >= usable:
+        return list(range(usable))
+    if loop:
+        return [int(round(i * usable / poses)) for i in range(poses)]
+    return [int(round(i * (usable - 1) / (poses - 1))) for i in range(poses)]
+
+
+def deflicker(frames: list[np.ndarray], loop: bool, max_dist: int = 90) -> list[np.ndarray]:
+    """A pixel that differs from BOTH neighbours, while the neighbours agree, and only by a
+    near colour, is model noise: take the neighbours' colour. Shape changes stay."""
+    n = len(frames)
+    if n < 3:
+        return frames
+    out = [f.copy() for f in frames]
+    rng = range(n) if loop else range(1, n - 1)
+    for i in rng:
+        if i == 0:
+            continue  # pose 1 is the master, never touched
+        a, b, c = frames[(i - 1) % n], frames[i], frames[(i + 1) % n]
+        agree = (a == c).all(-1) & (a[..., 3] == 255) & (b[..., 3] == 255) & ~(b == a).all(-1)
+        near = np.sqrt(((a[..., :3].astype(int) - b[..., :3].astype(int)) ** 2).sum(-1)) <= max_dist
+        fix = agree & near
+        out[i][fix] = a[fix]
+    return out
+
+
+def convert(clip: list[np.ndarray], master: np.ndarray, meta: dict, palette: np.ndarray, poses: int,
+            loop: bool, keep_master_first: bool = True, key_tol: int = 70) -> list[np.ndarray]:
+    picks = pick_poses(len(clip), poses, loop)
+    frames = [frame_to_grid(clip[i], meta, palette, key_tol) for i in picks]
+    if keep_master_first:
+        frames[0] = pf.clean_frame(master, palette)
+    frames = deflicker(frames, loop)
+    gy = meta["groundLine"]
+    return [pf.register_feet(f, gy) for f in frames]
+
+
+# ---------------------------------------------------------------- compare
+def route_stats(frames: list[np.ndarray], master: np.ndarray, palette: np.ndarray, min_height: int | None) -> dict:
+    gy = pf.foot_line(master)
+    rep = pf.check_frames(frames, palette, ground_y=gy, master_area=pf.area(master), min_height=min_height)
+    mm = master[..., 3] > 127
+    mcols, mcount = np.unique(master[mm][:, :3], axis=0, return_counts=True)
+    mhist = {tuple(c): n / mcount.sum() for c, n in zip(map(tuple, mcols), mcount)}
+    ident, flick, feet, heights, offpal = [], [], [], [], []
+    pal = {tuple(int(v) for v in c) for c in palette}
+    for i, f in enumerate(frames):
+        m = f[..., 3] > 127
+        cols, cnt = np.unique(f[m][:, :3], axis=0, return_counts=True) if m.any() else (np.zeros((0, 3)), np.zeros(0))
+        hist = {tuple(c): n / max(1, cnt.sum()) for c, n in zip(map(tuple, cols), cnt)}
+        keys = set(mhist) | set(hist)
+        ident.append(1 - 0.5 * sum(abs(mhist.get(c, 0) - hist.get(c, 0)) for c in keys))
+        offpal.append(sum(v for c, v in hist.items() if tuple(int(x) for x in c) not in pal))
+        fy = pf.foot_line(f)
+        if fy is not None:
+            feet.append(fy)
+        heights.append(pf.sprite_height(f))
+        if i:
+            p = frames[i - 1]
+            both = (p[..., 3] > 127) | m
+            flick.append(float(((p != f).any(-1) & both).sum() / max(1, both.sum())))
+    return {"pass": rep["pass"], "problems": len(rep["problems"]), "firstProblems": rep["problems"][:6],
+            "identity": round(float(np.mean(ident)), 3), "identityWorst": round(float(np.min(ident)), 3),
+            "offPalette": round(float(np.mean(offpal)), 4), "changePerFrame": round(float(np.mean(flick)) if flick else 0.0, 3),
+            "footJitter": round(float(np.std(feet)) if feet else 0.0, 2),
+            "heightSpread": int(max(heights) - min(heights)) if heights else 0, "poses": len(frames)}
+
+
+def compare_sheet(routes: dict[str, list[np.ndarray]], master: np.ndarray, scale: int = 3) -> Image.Image:
+    h, w = master.shape[:2]
+    cols = max(len(f) for f in routes.values()) + 1
+    label_w, pad = 110, 4
+    cell = (w * scale + pad, h * scale + pad)
+    sheet = Image.new("RGB", (label_w + cols * cell[0], len(routes) * cell[1]), (236, 236, 240))
+    d = ImageDraw.Draw(sheet)
+    gy = pf.foot_line(master)
+    for r, (name, frames) in enumerate(routes.items()):
+        y0 = r * cell[1]
+        d.text((6, y0 + 6), name, fill=(20, 20, 20))
+        for c, f in enumerate([master] + frames):
+            x0 = label_w + c * cell[0]
+            tile = Image.new("RGB", (w * scale, h * scale), (255, 255, 255))
+            big = Image.fromarray(f, "RGBA").resize((w * scale, h * scale), Image.NEAREST)
+            tile.paste(big, (0, 0), big)
+            sheet.paste(tile, (x0, y0))
+            if gy is not None:
+                d.line([(x0, y0 + (gy + 1) * scale), (x0 + w * scale, y0 + (gy + 1) * scale)], fill=(220, 30, 30))
+            d.text((x0 + 2, y0 + 2), "M" if c == 0 else str(c), fill=(200, 0, 0) if c == 0 else (90, 90, 90))
+    return sheet
+
+
+# ---------------------------------------------------------------- cli
+def _frames_in(folder: Path) -> list[np.ndarray]:
+    return [pf.load_rgba(p) for p in pf.frame_paths(folder)]
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("prep")
+    p.add_argument("master"); p.add_argument("-o", "--out", required=True)
+    p.add_argument("--size", default="640x640", help="video size the model renders, WxH (multiples of 16)")
+    p = sub.add_parser("convert")
+    p.add_argument("clip", help="mp4/webm/gif or a folder of PNG frames from the video model")
+    p.add_argument("--master", required=True); p.add_argument("--prep", required=True, help="prep.json")
+    p.add_argument("-o", "--out", required=True); p.add_argument("--name", required=True)
+    p.add_argument("--poses", type=int, default=16); p.add_argument("--loop", action="store_true")
+    p.add_argument("--holds", default="2", help="ticks at 24 fps per pose: one number or a comma list")
+    p.add_argument("--min-height", type=int); p.add_argument("--key-tol", type=int, default=70)
+    p.add_argument("--airborne", default="", help="pose numbers allowed off the ground, e.g. 7,8")
+    p = sub.add_parser("compare")
+    p.add_argument("--master", required=True); p.add_argument("-o", "--out", required=True)
+    p.add_argument("--route", action="append", required=True, help="name=folder of frames")
+    p.add_argument("--min-height", type=int)
+    a = ap.parse_args(argv)
+
+    if a.cmd == "prep":
+        master = pf.load_rgba(a.master)
+        palette = pf.extract_palette(master)
+        vw, vh = (int(v) for v in a.size.lower().split("x"))
+        img, meta = prep(master, vw, vh, palette)
+        meta["palette"] = palette.tolist()
+        out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
+        img.save(out / "start_frame.png")
+        (out / "prep.json").write_text(json.dumps(meta, indent=1))
+        print(json.dumps({k: v for k, v in meta.items() if k != "palette"}))
+        return 0
+
+    if a.cmd == "convert":
+        master = pf.load_rgba(a.master)
+        meta = json.loads(Path(a.prep).read_text())
+        palette = np.array(meta["palette"], np.uint8)
+        clip = load_clip(Path(a.clip))
+        if not clip:
+            raise SystemExit("no frames in the clip")
+        frames = convert(clip, master, meta, palette, a.poses, a.loop, key_tol=a.key_tol)
+        out = Path(a.out); (out / "frames").mkdir(parents=True, exist_ok=True)
+        for i, f in enumerate(frames):
+            pf.save_rgba(f, out / "frames" / f"{a.name}_{i + 1:02d}.png")
+        airborne = {int(x) for x in a.airborne.split(",") if x.strip()}
+        rep = pf.check_frames(frames, palette, ground_y=meta["groundLine"], master_area=meta["masterArea"],
+                              airborne=airborne, min_height=a.min_height)
+        holds = [int(a.holds)] * len(frames) if a.holds.strip().isdigit() else pf.parse_timing(a.holds, len(frames))
+        flags = {int(s.split(":")[0].split()[1]) for s in rep["problems"] if s.startswith("frame ")}
+        top = pf.bbox(master)[1]
+        pf.contact_sheet(frames, 3, meta["groundLine"], top, holds, flags=flags).save(out / f"{a.name}_sheet.png")
+        play = pf.write_play(frames, holds, out, a.name, 3)
+        rep.update({"sourceFrames": len(clip), "picked": pick_poses(len(clip), a.poses, a.loop), "play": play["gradingGif"]})
+        (out / f"{a.name}_check.json").write_text(json.dumps(rep, indent=1))
+        print(json.dumps({"pass": rep["pass"], "problems": rep["problems"][:8], "sheet": f"{a.name}_sheet.png"}))
+        return 0
+
+    master = pf.load_rgba(a.master)
+    palette = pf.extract_palette(master)
+    routes = {}
+    for spec in a.route:
+        name, folder = spec.split("=", 1)
+        routes[name] = _frames_in(Path(folder))
+    stats = {n: route_stats(f, master, palette, a.min_height) for n, f in routes.items()}
+    out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
+    compare_sheet(routes, master).save(out / "compare_sheet.png")
+    (out / "compare.json").write_text(json.dumps(stats, indent=1))
+    print(json.dumps(stats, indent=1))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

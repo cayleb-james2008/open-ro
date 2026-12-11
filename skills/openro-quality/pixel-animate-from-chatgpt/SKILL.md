@@ -1,6 +1,6 @@
 ---
 name: pixel-animate-from-chatgpt
-description: Use when making or remaking any pixel-art character (default route: 128 px master, PixelLab draws the animation frames), goon or boss animation (idle, walk, attacks, ultimate, hit, cast, death), a character's attack effects, or a moving backdrop element for an Open-Ro game; when a kit is choppy, ghosted (two poses overlaid), green-edged, sliding off its floor line or changing size; when a ChatGPT 4x3 or 4x4 sheet needs to become a full animation; or when an agent is about to make in-betweens with code, Limberpix rigs, Google Flow or another video model.
+description: Use when making or remaking any pixel-art character (default route: 128 px master, PixelLab draws the animation frames), goon or boss animation (idle, walk, attacks, ultimate, hit, cast, death), a character's attack effects, or a moving backdrop element for an Open-Ro game; when a kit is choppy, ghosted (two poses overlaid), green-edged, sliding off its floor line or changing size; when a ChatGPT 4x3 or 4x4 sheet needs to become a full animation; or when an agent is about to make in-betweens with code, Limberpix rigs or Google Flow. For the free local route on the owner's GPU, use pixel-animate-local.
 ---
 
 # Pixel animation: the model draws every frame
@@ -95,7 +95,7 @@ A model wrote a generic goblin's ready, wind-up and impact poses as grids of col
 
 ## Other tools, and when
 
-- **PixelLab** is the default frame drawer (see the top of this skill). Its paid tools (Pro animate, interpolation, edit animation, skeleton v3, effects) need a paid tier, which waits for the owner's yes. **Retro Diffusion** (`rd-animation` on Replicate) is the paid backup if PixelLab can't hold a likeness.
+- **PixelLab** is the default frame drawer (see the top of this skill). Its paid tools (Pro animate, interpolation, edit animation, skeleton v3, effects) need a paid tier, which waits for the owner's yes. The free backup is the `pixel-animate-local` skill (open Wan 2.2 model on the owner's GPU, same master and checks). **Retro Diffusion** (`rd-animation` on Replicate) is the paid backup if PixelLab can't hold a likeness.
 - **Limberpix** (therwn/limberpix, MIT): `pixel_anim_check.py --motion` is a useful second opinion on shimmer and sliding feet. Its rig in-betweens (`body_parts.py` posing, `shrink.py`) move the master's parts instead of drawing, which the owner rejected: not for character poses.
 - **Never** for a character or its effects: Google Flow, other image-to-video models, `sprite_set.py`, or code that blends, cross-fades, shifts pieces or pastes poses together.
 
