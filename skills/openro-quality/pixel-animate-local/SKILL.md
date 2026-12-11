@@ -5,6 +5,8 @@ description: Use when animating a pixel-art character, goon or boss for an Open-
 
 # Pixel animation, free and local: open video model draws, code snaps to the master
 
+Cayleb's art decisions are in `decisions/` at the repo root (ART-001 to ART-007: no paid PixelLab, 128/192 px, drawn poses, no ChatGPT frames, real IP in show outfits, clean frames, no clipping). Read them before starting; they outrank anything below that disagrees.
+
 owner(2026-12-11): "try to reverse engineer the workflows so we can use them locally for free along the way"; "it should be part of open-ro's workflows for agents".
 
 This is the free twin of the default route (PixelLab "Animate with text" from a 128 px master, see the top of `pixel-animate-from-chatgpt`). Nothing here copies, scrapes or calls PixelLab. It is built from open models and public docs, and it runs on the owner's GPU.
@@ -94,7 +96,7 @@ The coordinator (Dec 11), from practices Cayleb had it adopt from talks he sent.
 
 **When a new correction comes in, remove what allowed it first, then add the check.** Clipping is the example: `pixel_puppet.py canvas` gives each character enough canvas for its widest action, so the swing can't leave the frame, and the check catches anything left.
 
-**The fresh review at the end.** Before anything reaches Cayleb, a subagent that never saw the build grades the final frames. It reads the raw frame PNGs, the contact sheets and the check JSON the scripts wrote, not the worker's summary, against the master and PixelLab's frames for the same action, and lists what fails (identity, outfit, motion read, flicker, drift, clipping). Only results it passes go to him, as side-by-side GIFs with one plain line each.
+**The fresh review at the end.** Before anything reaches Cayleb, a reviewer that never saw the build grades the final frames. Where a different frontier model is available (Cayleb's desktop has Antigravity with Gemini), the reviewer runs on that model rather than the one that built the work, so it doesn't share the builder's blind spots; otherwise a fresh subagent of the same model. It reads the raw frame PNGs, the contact sheets and the check JSON the scripts wrote, not the worker's summary, against the master and PixelLab's frames for the same action, and lists what fails (identity, outfit, motion read, flicker, drift, clipping), judged against the rulings in `decisions/`. Any problem it or the worker diagnoses is reported with its root cause and a confidence percentage. Only results it passes go to him, as side-by-side GIFs with one plain line each.
 
 **Run log.** After each run: `python3 scripts/art_runlog.py --log art/runs.jsonl add --character <name> --action <a> --route <e.g. puppet-depth-0.6> --seconds <wall time> --generations <model clips made> --check <the run's check JSON>` (records which checks failed). After Cayleb grades it: `art_runlog.py kept --id <run id> --verdict kept|redo --words "<his words>"`. `art_runlog.py show` gives each route's pass and kept rate, which is how routes and settings earn the default.
 
