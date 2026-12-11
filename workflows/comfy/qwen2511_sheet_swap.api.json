@@ -70,13 +70,6 @@
       "title": "CFGNorm 7"
     }
   },
-  "8": {
-    "class_type": "MarkdownNote",
-    "inputs": {},
-    "_meta": {
-      "title": "MarkdownNote 8"
-    }
-  },
   "9": {
     "class_type": "TextEncodeQwenImageEditPlus",
     "inputs": {
@@ -104,13 +97,6 @@
     },
     "_meta": {
       "title": "TextEncodeQwenImageEditPlus 9"
-    }
-  },
-  "10": {
-    "class_type": "Note",
-    "inputs": {},
-    "_meta": {
-      "title": "Note 10"
     }
   },
   "13": {
