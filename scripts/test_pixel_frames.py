@@ -1,0 +1,131 @@
+from pathlib import Path
+import json
+import sys
+
+import numpy as np
+from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import pixel_frames as pf
+
+SKIN, DARK, CLOTH = (90, 140, 60), (20, 20, 30), (60, 80, 140)
+
+
+def sprite(x=10, foot=28, h=16, w=8):
+    a = np.zeros((32, 32, 4), np.uint8)
+    a[foot - h + 1:foot + 1, x:x + w] = (*SKIN, 255)
+    a[foot - h + 1, x:x + w] = (*DARK, 255)
+    a[foot - 4:foot + 1, x:x + w] = (*CLOTH, 255)
+    return a
+
+
+def test_palette_picks_key_far_from_a_green_character():
+    pal = pf.extract_palette(sprite())
+    assert pf.pick_key(pal) != "green"
+
+
+def test_clean_removes_green_fringe_and_snaps_to_palette():
+    base = sprite()
+    pal = pf.extract_palette(base)
+    dirty = base.copy()
+    dirty[..., :3][dirty[..., 3] == 0] = (0, 255, 0)
+    dirty[..., 3] = 255
+    dirty[12:28, 9] = (60, 200, 40, 255)      # anti-aliased green edge
+    dirty[20, 12] = (92, 138, 63, 255)        # near-palette noise
+    out = pf.clean_frame(dirty, pal, pf.KEYS["green"])
+    rep = pf.check_frames([out], pal, pf.KEYS["green"], ground_y=28)
+    assert rep["frames"][0]["keyResidue"] == 0
+    assert rep["frames"][0]["offPalette"] == 0
+    assert rep["frames"][0]["softAlpha"] == 0
+    assert out[20, 12, 3] == 255 and tuple(out[20, 12, :3]) == SKIN
+    assert out[0, 0, 3] == 0
+
+
+def test_register_puts_feet_on_ground_line():
+    f = sprite(foot=25)
+    assert pf.foot_line(pf.register_feet(f, 28)) == 28
+
+
+def test_check_flags_scale_drift_feet_repeats_and_holes():
+    pal = pf.extract_palette(sprite())
+    big = np.zeros((32, 32, 4), np.uint8)
+    big[4:31, 4:26] = (*SKIN, 255)
+    holed = sprite(w=14, h=20)
+    holed[12:20, 13:19, 3] = 0
+    holed[12:20, 13:19, :3] = 0
+    frames = [sprite(), sprite(), sprite(foot=25), big, holed]
+    rep = pf.check_frames(frames, pal, ground_y=28, master_area=pf.area(sprite()), hole_px=10)
+    text = "\n".join(rep["problems"])
+    assert "frame 2: same drawing as frame 1" in text
+    assert "frame 3: feet at row 25" in text
+    assert "frame 4: size" in text
+    assert "frame 5: 48 see-through pixels" in text
+    assert not rep["pass"]
+
+
+def test_airborne_frames_may_leave_the_ground():
+    pal = pf.extract_palette(sprite())
+    rep = pf.check_frames([sprite(), sprite(x=12, foot=22)], pal, ground_y=28, airborne={2})
+    assert rep["pass"], rep["problems"]
+
+
+def test_native_grid_is_found_and_sampled_not_averaged():
+    rng = np.random.default_rng(3)
+    small = sprite(w=16, h=24)
+    body = small[..., 3] > 0
+    shades = np.array([SKIN, DARK, CLOTH, (200, 190, 140)], np.uint8)
+    small[..., :3][body] = shades[rng.integers(0, 4, body.sum())]
+    big = np.kron(small, np.ones((6, 6, 1), np.uint8))
+    b, ox, oy = pf.native_block(big)
+    assert b == 6
+    back = pf.to_native(big, b, ox, oy)
+    assert np.array_equal(back, small)
+
+
+def test_template_then_cut_round_trip(tmp_path: Path):
+    prev, nxt = sprite(x=6), sprite(x=16)
+    img, meta = pf.make_template(prev, nxt, middles=2, block=4, key_name="magenta", ground_y=28, top_y=13)
+    W, H = meta["templateSize"]
+    assert min(abs(np.log((W / H) / a)) for a in pf.ASPECTS) < 0.02
+    # pretend the model drew a pose in the first middle cell
+    drawn = np.array(img)
+    mid = np.kron(sprite(x=11), np.ones((4, 4, 1), np.uint8))
+    m = mid[..., 3] > 0
+    x0, y0 = meta["origins"][1]
+    cell = drawn[y0:y0 + 128, x0:x0 + 128]
+    cell[m] = mid[..., :3][m]
+    frames = pf.cut_template(Image.fromarray(drawn), meta)
+    assert len(frames) == 2
+    pal = pf.extract_palette(prev)
+    clean = pf.clean_frame(frames[0], pal, pf.KEYS["magenta"])
+    assert np.array_equal(clean[..., 3] > 0, sprite(x=11)[..., 3] > 0)
+
+
+def test_fx_split_keeps_only_the_effect():
+    body = sprite()
+    drawn = body.copy()
+    drawn[5:8, 20:30] = (250, 240, 200, 255)
+    fx, _ = pf.fx_split(drawn, body)
+    assert pf.area(fx) == 30
+
+
+def test_play_writes_24fps_timeline_with_holds(tmp_path: Path):
+    frames = [sprite(x=6), sprite(x=10), sprite(x=14)]
+    meta = pf.write_play(frames, [3, 1, 4], tmp_path, "goon_attack", scale=1)
+    assert meta["fps"] == 24 and meta["ticks"] == 8
+    assert meta["timeline"] == [0, 0, 0, 1, 2, 2, 2, 2]
+    tl = json.loads((tmp_path / "goon_attack_timeline.json").read_text())
+    assert tl["holds"] == [3, 1, 4]
+
+
+def test_contact_sheet_is_png_only(tmp_path: Path):
+    src = tmp_path / "frames"
+    src.mkdir()
+    for i in range(3):
+        Image.fromarray(sprite(x=6 + 3 * i), "RGBA").save(src / f"frame_{i + 1:02d}.png")
+    assert pf.main(["sheet", str(src), "-o", str(tmp_path / "s.png")]) == 0
+    try:
+        pf.main(["sheet", str(src), "-o", str(tmp_path / "s.gif")])
+        raise AssertionError("gif sheet allowed")
+    except SystemExit:
+        pass

@@ -1,0 +1,606 @@
+#!/usr/bin/env python3
+"""Open-Ro pixel frame tools: templates for model-drawn frames, cleanup, and look checks.
+
+The model draws every pose (keys and in-betweens) as pixel art. This script never
+draws, blends, moves or composites body parts. It only:
+
+  native    find the image model's big-pixel grid and take one sample per big pixel
+            (never a smooth resize: that is what made soft, many-colour "pixel art")
+  palette   pull the locked palette (32 colours by default) from the master sprite
+  template  make the canvas a ChatGPT edit call fills: [previous | blank ... | next]
+            on a key colour far from the character's palette, with the ground line
+            and height guide drawn faintly, at a chunky block size
+  cut       cut a returned template image back into sprite-resolution frames
+  clean     key out the background, remove fringe, snap every pixel to the palette,
+            binary alpha, drop stray specks
+  register  put the feet of every grounded frame on the master's ground line
+  fxsplit   split an effect layer from a frame drawn over the body frame (diff)
+  check     the look checks: key residue, off-palette, soft alpha, holes, foot line,
+            scale, ghosting (two poses overlaid), repeated drawn frames
+  sheet     PNG contact sheet with ground line, height guide, frame numbers, holds
+  play      expand drawn poses with holds to a 24 fps timeline, write the grading
+            GIF (for the owner only; agents never open it) and timeline.json
+
+Agents look at PNG contact sheets only. Never pass a GIF, WebP or video to a model.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageDraw
+
+KEYS = {
+    "magenta": (255, 0, 255),
+    "green": (0, 255, 0),
+    "blue": (0, 0, 255),
+    "cyan": (0, 255, 255),
+}
+FPS = 24
+
+
+# ---------------------------------------------------------------- basics
+def load_rgba(path: Path | str) -> np.ndarray:
+    return np.array(Image.open(path).convert("RGBA"))
+
+
+def save_rgba(arr: np.ndarray, path: Path | str) -> None:
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(arr.astype(np.uint8), "RGBA").save(path)
+
+
+def frame_paths(folder: Path) -> list[Path]:
+    framed = sorted(Path(folder).glob("frame_*.png"))
+    return framed or sorted(p for p in Path(folder).glob("*.png") if not p.stem.startswith(("contact", "sheet")))
+
+
+def split_grid(arr: np.ndarray, cols: int, rows: int, count: int | None = None) -> list[np.ndarray]:
+    h, w = arr.shape[:2]
+    cw, ch = w // cols, h // rows
+    out = [arr[r * ch:(r + 1) * ch, c * cw:(c + 1) * cw].copy() for r in range(rows) for c in range(cols)]
+    return out[:count] if count else out
+
+
+def is_near(rgb: np.ndarray, colour, tol: int) -> np.ndarray:
+    d = np.abs(rgb.astype(int) - np.array(colour, dtype=int)).max(axis=-1)
+    return d <= tol
+
+
+def keyish(rgb: np.ndarray, key) -> np.ndarray:
+    """Pixels whose colour leans toward the key hue (the fringe that a plain key misses)."""
+    r, g, b = (rgb[..., i].astype(int) for i in range(3))
+    k = np.array(key) > 127
+    on = [c for c, f in zip((r, g, b), k) if f]
+    off = [c for c, f in zip((r, g, b), k) if not f]
+    if not on or not off:
+        return np.zeros(rgb.shape[:2], bool)
+    lo_on = np.minimum.reduce(on) if len(on) > 1 else on[0]
+    hi_off = np.maximum.reduce(off) if len(off) > 1 else off[0]
+    return (lo_on > 170) & (lo_on - hi_off > 110)
+
+
+# ---------------------------------------------------------------- palette
+def extract_palette(arr: np.ndarray, key=None, min_count: int = 3, max_colours: int = 32) -> np.ndarray:
+    """Locked palette: the master's own colours, reduced to max_colours (max-coverage quantize keeps small hues)
+    when the master is a soft image with thousands of colours."""
+    m = arr[..., 3] > 127
+    cols = arr[m][:, :3]
+    if key is not None and len(cols):
+        cols = cols[~keyish(cols[None], key)[0]]
+    if not len(cols):
+        raise ValueError("no opaque pixels to build a palette from")
+    u, c = np.unique(cols, axis=0, return_counts=True)
+    if len(u) <= max_colours:
+        return u[np.argsort(-c)].astype(np.uint8)
+    strip = Image.fromarray(cols.reshape(1, -1, 3).astype(np.uint8), "RGB")
+    q = strip.quantize(colors=max_colours, method=Image.Quantize.MAXCOVERAGE)  # keeps small hues (eyes, cloth)
+    pal = np.array(q.getpalette()[: max_colours * 3], np.uint8).reshape(-1, 3)
+    used = np.unique(np.array(q).ravel())
+    return pal[used]
+
+
+def native_block(arr: np.ndarray, max_block: int = 24) -> tuple[int, int, int]:
+    """Size and offset of the pixel grid an image model drew on (its 'big pixels')."""
+    rgb = arr[..., :3].astype(int)
+    ex = (np.abs(np.diff(rgb, axis=1)).max(-1) > 24).sum(0)  # edges between column x and x+1
+    ey = (np.abs(np.diff(rgb, axis=0)).max(-1) > 24).sum(1)
+    def best(edges):
+        total = edges.sum()
+        if not total:
+            return 1, 0, 0.0
+        # Divisors of the true size line up with every edge too; multiples line up with
+        # only some. So the true size is the largest one that nearly every edge sits on.
+        covs = {}
+        for b in range(2, max_block + 1):
+            hits = [edges[(np.arange(len(edges)) % b) == o].sum() for o in range(b)]
+            o = int(np.argmax(hits))
+            covs[b] = (hits[o] / total, o)
+        ref = max(c for c, _ in covs.values())
+        if ref < 0.7:  # a smooth image: no big-pixel grid to find
+            return 1, 0, ref
+        b = max(b for b, (c, _) in covs.items() if c >= 0.85 * ref)
+        return b, (covs[b][1] + 1) % b, covs[b][0]
+
+    bx, ox, _ = best(ex)
+    by, oy, _ = best(ey)
+    b = bx if bx == by or by == 1 else min(bx, by)
+    return b, ox, oy
+
+
+def to_native(arr: np.ndarray, block: int, ox: int = 0, oy: int = 0) -> np.ndarray:
+    """One sample from the centre of each big pixel: crisp sprite pixels, no averaging."""
+    if block <= 1:
+        return arr.copy()
+    ys = np.arange(oy + block // 2, arr.shape[0], block)
+    xs = np.arange(ox + block // 2, arr.shape[1], block)
+    return arr[np.ix_(ys, xs)]
+
+
+def pick_key(palette: np.ndarray) -> str:
+    """The key colour farthest from every palette colour (never green on a green goblin)."""
+    best, best_d = "magenta", -1
+    for name, k in KEYS.items():
+        d = np.abs(palette.astype(int) - np.array(k)).sum(axis=1).min()
+        if d > best_d:
+            best, best_d = name, d
+    return best
+
+
+def snap(rgb: np.ndarray, palette: np.ndarray) -> np.ndarray:
+    flat = rgb.reshape(-1, 3).astype(int)
+    pal = palette.astype(int)
+    d = ((flat[:, None, :] - pal[None, :, :]) ** 2).sum(-1)
+    return pal[d.argmin(1)].reshape(rgb.shape).astype(np.uint8)
+
+
+# ---------------------------------------------------------------- clean
+def _drop_specks(mask: np.ndarray, min_px: int) -> np.ndarray:
+    if min_px <= 1:
+        return mask
+    h, w = mask.shape
+    seen = np.zeros_like(mask)
+    keep = np.zeros_like(mask)
+    for y, x in zip(*np.nonzero(mask)):
+        if seen[y, x]:
+            continue
+        stack, comp = [(y, x)], []
+        seen[y, x] = True
+        while stack:
+            cy, cx = stack.pop()
+            comp.append((cy, cx))
+            for ny, nx in ((cy + 1, cx), (cy - 1, cx), (cy, cx + 1), (cy, cx - 1)):
+                if 0 <= ny < h and 0 <= nx < w and mask[ny, nx] and not seen[ny, nx]:
+                    seen[ny, nx] = True
+                    stack.append((ny, nx))
+        if len(comp) >= min_px:
+            for cy, cx in comp:
+                keep[cy, cx] = True
+    return keep
+
+
+def clean_frame(arr: np.ndarray, palette: np.ndarray, key=None, key_tol: int = 60, min_speck: int = 3) -> np.ndarray:
+    rgb = arr[..., :3]
+    alpha = arr[..., 3] > 127
+    if key is not None:
+        pal_d = np.sqrt(((rgb[..., None, :].astype(int) - palette.astype(int)[None, None]) ** 2).sum(-1)).min(-1)
+        key_d = np.sqrt(((rgb.astype(int) - np.array(key)) ** 2).sum(-1))
+        background = is_near(rgb, key, key_tol) | (key_d < pal_d) | keyish(rgb, key)
+        alpha &= ~background
+    alpha = _drop_specks(alpha, min_speck)
+    out = np.zeros_like(arr)
+    out[..., :3] = snap(rgb, palette)
+    out[..., 3] = np.where(alpha, 255, 0)
+    out[~alpha, :3] = 0
+    return out
+
+
+# ---------------------------------------------------------------- measure
+def bbox(arr: np.ndarray):
+    ys, xs = np.nonzero(arr[..., 3] > 127)
+    if not len(ys):
+        return None
+    return int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())
+
+
+def foot_line(arr: np.ndarray) -> int | None:
+    b = bbox(arr)
+    return None if b is None else b[3]
+
+
+def area(arr: np.ndarray) -> int:
+    return int((arr[..., 3] > 127).sum())
+
+
+def enclosed_holes(arr: np.ndarray) -> int:
+    """Transparent pixels walled in by the body: where key colour sat inside the character."""
+    t = arr[..., 3] <= 127
+    h, w = t.shape
+    outside = np.zeros_like(t)
+    stack = [(y, x) for y in range(h) for x in (0, w - 1) if t[y, x]] + \
+            [(y, x) for x in range(w) for y in (0, h - 1) if t[y, x]]
+    for y, x in stack:
+        outside[y, x] = True
+    while stack:
+        y, x = stack.pop()
+        for ny, nx in ((y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)):
+            if 0 <= ny < h and 0 <= nx < w and t[ny, nx] and not outside[ny, nx]:
+                outside[ny, nx] = True
+                stack.append((ny, nx))
+    return int((t & ~outside).sum())
+
+
+def register_feet(arr: np.ndarray, ground_y: int) -> np.ndarray:
+    fy = foot_line(arr)
+    if fy is None or fy == ground_y:
+        return arr
+    dy = ground_y - fy
+    out = np.zeros_like(arr)
+    h = arr.shape[0]
+    if dy > 0:
+        out[dy:] = arr[:h - dy]
+    else:
+        out[:h + dy] = arr[-dy:]
+    return out
+
+
+# ---------------------------------------------------------------- checks
+def check_frames(frames: list[np.ndarray], palette: np.ndarray, key=None, ground_y: int | None = None,
+                 master_area: int | None = None, airborne: set[int] | None = None,
+                 scale_band=(0.72, 1.38), ghost_ratio: float = 1.18, hole_px: int = 40) -> dict:
+    airborne = airborne or set()
+    pal = {tuple(int(v) for v in c) for c in palette}
+    problems: list[str] = []
+    rows = []
+    areas = [area(f) for f in frames]
+    if master_area is None:
+        master_area = int(np.median(areas)) if areas else 0
+    for i, f in enumerate(frames):
+        a = f[..., 3]
+        op = a > 127
+        rgb = f[..., :3][op]
+        row = {"frame": i + 1, "area": areas[i]}
+        row["softAlpha"] = int(((a > 0) & (a < 255)).sum())
+        row["offPalette"] = int(sum(1 for c in map(tuple, rgb.tolist()) if c not in pal)) if len(rgb) else 0
+        row["keyResidue"] = int(keyish(rgb[None], key)[0].sum()) if (key is not None and len(rgb)) else 0
+        row["holes"] = enclosed_holes(f)
+        fy = foot_line(f)
+        row["footLine"] = fy
+        ratio = areas[i] / master_area if master_area else 1.0
+        row["scaleRatio"] = round(ratio, 3)
+        n = []
+        if i > 0:
+            n.append(areas[i - 1])
+        if i + 1 < len(frames):
+            n.append(areas[i + 1])
+        # Two poses laid over each other make a frame clearly bigger than its neighbours.
+        # A numeric hint only: the reviewer still counts heads and eyes on the PNG sheet.
+        row["ghost"] = bool(n and areas[i] > max(n) * ghost_ratio and ratio > scale_band[0])
+        row["repeatOfPrevious"] = bool(i > 0 and np.array_equal(f, frames[i - 1]))
+        if row["holes"] > hole_px:
+            problems.append(f"frame {i + 1}: {row['holes']} see-through pixels walled in by the body; if that is not real negative space (between arm and body), key colour was drawn there: redraw it")
+        for k in ("softAlpha", "offPalette", "keyResidue"):
+            if row[k]:
+                problems.append(f"frame {i + 1}: {k} {row[k]}")
+        if ground_y is not None and fy is not None and fy != ground_y and (i + 1) not in airborne:
+            problems.append(f"frame {i + 1}: feet at row {fy}, ground line is {ground_y}")
+        if not (scale_band[0] <= ratio <= scale_band[1]):
+            problems.append(f"frame {i + 1}: size {ratio:.2f}x the master (scale drift)")
+        if row["ghost"]:
+            problems.append(f"frame {i + 1}: bigger than both neighbours, looks like two poses overlaid")
+        if row["repeatOfPrevious"]:
+            problems.append(f"frame {i + 1}: same drawing as frame {i}; use a hold in the timing, not a copy")
+        rows.append(row)
+    return {"pass": not problems, "problems": problems, "frames": rows, "masterArea": master_area, "groundLine": ground_y}
+
+
+# ---------------------------------------------------------------- template / cut
+ASPECTS = (1.0, 1.5, 2 / 3)  # the shapes ChatGPT image edits come back in (1024x1024, 1536x1024, 1024x1536)
+
+
+def _layout(cells: int, w: int, h: int) -> int:
+    """Columns for the cell grid whose shape is closest to a ChatGPT output shape."""
+    best, best_err = cells, 1e9
+    for cols in range(1, cells + 1):
+        rows = -(-cells // cols)
+        asp = (cols * w) / (rows * h)
+        err = min(abs(np.log(asp / a)) for a in ASPECTS) + 0.05 * (rows * cols - cells)
+        if err < best_err:
+            best, best_err = cols, err
+    return best
+
+
+def make_template(prev: np.ndarray, nxt: np.ndarray, middles: int, block: int, key_name: str,
+                  ground_y: int, top_y: int | None) -> tuple[Image.Image, dict]:
+    """[previous | blank x middles | next], read left to right, top to bottom, on one
+    big-pixel grid, padded with key colour to a shape ChatGPT returns unchanged."""
+    h, w = prev.shape[:2]
+    cells = middles + 2
+    key = KEYS[key_name]
+    gut = block  # one black big pixel between cells
+    cols = _layout(cells, w, h)
+    rows = -(-cells // cols)
+    cw, ch = w * block + gut, h * block + gut
+    W0, H0 = cols * cw - gut, rows * ch - gut
+    asp = min(ASPECTS, key=lambda a: abs(np.log((W0 / H0) / a)))
+    W, H = W0, H0
+    if W0 / H0 < asp:
+        W = int(np.ceil(H0 * asp / block)) * block
+    else:
+        H = int(np.ceil(W0 / asp / block)) * block
+    canvas = Image.new("RGB", (W, H), key)
+    guide = tuple(int(v * 0.75) for v in key)
+    d = ImageDraw.Draw(canvas)
+    origins = [((i % cols) * cw, (i // cols) * ch) for i in range(cells)]
+    for i, (x, y) in enumerate(origins):
+        gy = y + (ground_y + 1) * block
+        if gy + block <= y + h * block:
+            d.rectangle([x, gy, x + w * block - 1, gy + block - 1], fill=guide)
+        if top_y is not None and top_y > 0:
+            ty = y + (top_y - 1) * block
+            for tx in range(x, x + w * block, block * 4):
+                d.rectangle([tx, ty, tx + block * 2 - 1, ty + block - 1], fill=guide)
+        if (i + 1) % cols and i + 1 < cells:
+            d.rectangle([x + w * block, y, x + cw - 1, y + h * block - 1], fill=(0, 0, 0))
+        if i + cols < cells or (i // cols) < rows - 1:
+            d.rectangle([x, y + h * block, x + w * block - 1, y + ch - 1], fill=(0, 0, 0))
+    for idx, src in ((0, prev), (cells - 1, nxt)):
+        big = Image.fromarray(src, "RGBA").resize((w * block, h * block), Image.NEAREST)
+        cell = Image.new("RGB", big.size, key)
+        cell.paste(big, (0, 0), big)
+        canvas.paste(cell, origins[idx])
+    meta = {"frameSize": [w, h], "cells": cells, "middles": middles, "block": block, "gutter": gut,
+            "cols": cols, "rows": rows, "origins": origins, "order": "left to right, top to bottom",
+            "key": key_name, "keyRGB": list(key), "groundLine": ground_y, "topLine": top_y,
+            "templateSize": [W, H]}
+    return canvas, meta
+
+
+def cut_template(img: Image.Image, meta: dict) -> list[np.ndarray]:
+    W, H = meta["templateSize"]
+    w, h = meta["frameSize"]
+    b = meta["block"]
+    big = np.array(img.convert("RGB").resize((W, H), Image.NEAREST))
+    frames = []
+    for x0, y0 in meta["origins"][1:-1]:
+        cell = big[y0:y0 + h * b, x0:x0 + w * b]
+        # centre sample of each big pixel: the model's own pixel, never an average
+        small = cell[b // 2::b, b // 2::b][:h, :w]
+        rgba = np.concatenate([small, np.full((h, w, 1), 255, np.uint8)], -1)
+        frames.append(rgba)
+    return frames
+
+
+# ---------------------------------------------------------------- effects
+def fx_split(drawn: np.ndarray, body: np.ndarray, tol: int = 8) -> tuple[np.ndarray, np.ndarray]:
+    da, ba = drawn[..., 3] > 127, body[..., 3] > 127
+    diff = da & (~ba | (np.abs(drawn[..., :3].astype(int) - body[..., :3].astype(int)).max(-1) > tol))
+    fx = np.zeros_like(drawn)
+    fx[diff] = drawn[diff]
+    return fx, body.copy()
+
+
+# ---------------------------------------------------------------- sheet / play
+def parse_timing(spec: str, n: int) -> list[int]:
+    if not spec:
+        return [2] * n
+    holds = [int(x) for x in spec.replace(" ", "").split(",") if x]
+    if len(holds) != n:
+        raise ValueError(f"timing has {len(holds)} holds for {n} drawn poses")
+    return holds
+
+
+def contact_sheet(frames: list[np.ndarray], scale: int, ground_y: int | None, top_y: int | None,
+                  holds: list[int] | None = None, cols: int = 6, flags: dict | None = None) -> Image.Image:
+    h, w = frames[0].shape[:2]
+    pad, label = 4, 14
+    cw, ch = w * scale + pad * 2, h * scale + pad * 2 + label
+    rows = (len(frames) + cols - 1) // cols
+    sheet = Image.new("RGB", (cw * min(cols, len(frames)), ch * rows), (236, 236, 240))
+    d = ImageDraw.Draw(sheet)
+    for i, f in enumerate(frames):
+        x0, y0 = (i % cols) * cw + pad, (i // cols) * ch + pad
+        tile = Image.new("RGB", (w * scale, h * scale), (255, 255, 255))
+        big = Image.fromarray(f, "RGBA").resize((w * scale, h * scale), Image.NEAREST)
+        tile.paste(big, (0, 0), big)
+        sheet.paste(tile, (x0, y0))
+        if ground_y is not None:
+            gy = y0 + (ground_y + 1) * scale
+            d.line([(x0, gy), (x0 + w * scale, gy)], fill=(220, 30, 30), width=1)
+        if top_y is not None:
+            ty = y0 + top_y * scale
+            d.line([(x0, ty), (x0 + w * scale, ty)], fill=(40, 120, 220), width=1)
+        txt = f"{i + 1}" + (f" x{holds[i]}" if holds else "")
+        bad = flags and (i + 1) in flags
+        d.text((x0, y0 + h * scale + 1), txt + (" !" if bad else ""), fill=(200, 0, 0) if bad else (20, 20, 20))
+    return sheet
+
+
+def write_play(frames: list[np.ndarray], holds: list[int], out_dir: Path, name: str, scale: int) -> dict:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    timeline = [i for i, hcount in enumerate(holds) for _ in range(hcount)]
+    # GIF delays are in 10 ms steps; 4,4,5 cs averages 41.7 ms = 24 fps
+    pattern = [40, 40, 50]
+    durations = [pattern[t % 3] for t in range(len(timeline))]
+    h, w = frames[0].shape[:2]
+    imgs = []
+    for idx in timeline:
+        bg = Image.new("RGBA", (w, h), (255, 255, 255, 255))
+        bg.alpha_composite(Image.fromarray(frames[idx], "RGBA"))
+        imgs.append(bg.convert("RGB").resize((w * scale, h * scale), Image.NEAREST))
+    gif = out_dir / f"{name}_24fps.gif"
+    imgs[0].save(gif, save_all=True, append_images=imgs[1:], duration=durations, loop=0, disposal=2)
+    meta = {"name": name, "fps": FPS, "drawnPoses": len(frames), "holds": holds, "ticks": len(timeline),
+            "seconds": round(len(timeline) / FPS, 3), "timeline": timeline, "gradingGif": gif.name,
+            "note": "The GIF is for the owner to watch. Agents check the PNG contact sheet only."}
+    (out_dir / f"{name}_timeline.json").write_text(json.dumps(meta, indent=2))
+    return meta
+
+
+# ---------------------------------------------------------------- cli
+def _load_frames(args) -> list[np.ndarray]:
+    if getattr(args, "grid", None):
+        cols, rows = (int(v) for v in args.grid.lower().split("x"))
+        return split_grid(load_rgba(args.src), cols, rows, args.count)
+    src = Path(args.src)
+    return [load_rgba(p) for p in frame_paths(src)] if src.is_dir() else [load_rgba(src)]
+
+
+def _palette(args) -> np.ndarray:
+    data = json.loads(Path(args.palette).read_text())
+    return np.array(data["colours"], np.uint8)
+
+
+def _key(args, data=None):
+    name = getattr(args, "key", None) or (data or {}).get("key")
+    return KEYS[name] if name else None
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p = sub.add_parser("palette", help="locked palette from the master sprite")
+    p.add_argument("master"); p.add_argument("-o", "--out", required=True)
+    p.add_argument("--key", choices=KEYS); p.add_argument("--max-colours", type=int, default=32)
+
+    p = sub.add_parser("native", help="find the model's big-pixel grid and sample it down to sprite pixels")
+    p.add_argument("image"); p.add_argument("-o", "--out", required=True); p.add_argument("--block", type=int)
+
+    p = sub.add_parser("template", help="[previous | blank x N | next] canvas for one edit call")
+    p.add_argument("--prev", required=True); p.add_argument("--next", required=True)
+    p.add_argument("--middles", type=int, default=1); p.add_argument("--block", type=int, default=6)
+    p.add_argument("--palette", required=True); p.add_argument("--key", choices=KEYS)
+    p.add_argument("--master", help="master sprite, for ground line and height guide")
+    p.add_argument("-o", "--out", required=True)
+
+    p = sub.add_parser("cut", help="cut a returned template into sprite-size frames")
+    p.add_argument("returned"); p.add_argument("--meta", required=True); p.add_argument("-o", "--out", required=True)
+    p.add_argument("--prefix", default="mid")
+
+    for name in ("clean", "check", "sheet", "register"):
+        p = sub.add_parser(name)
+        p.add_argument("src", help="folder of frame PNGs, one PNG, or a grid sheet with --grid")
+        p.add_argument("--grid"); p.add_argument("--count", type=int)
+        p.add_argument("--palette"); p.add_argument("--key", choices=KEYS)
+        p.add_argument("--master"); p.add_argument("--airborne", default="", help="frame numbers off the ground, e.g. 5,6")
+        p.add_argument("-o", "--out")
+        p.add_argument("--scale", type=int, default=2); p.add_argument("--timing", default="")
+
+    p = sub.add_parser("fxsplit", help="effect layer = frame drawn over the body minus the body")
+    p.add_argument("--drawn", required=True); p.add_argument("--body", required=True); p.add_argument("-o", "--out", required=True)
+
+    p = sub.add_parser("play", help="24 fps timeline with holds + grading GIF for the owner")
+    p.add_argument("src"); p.add_argument("--timing", required=True, help="hold per drawn pose, e.g. 3,2,1,1,4,2")
+    p.add_argument("--name", required=True); p.add_argument("-o", "--out", required=True); p.add_argument("--scale", type=int, default=3)
+
+    a = ap.parse_args(argv)
+
+    if a.cmd == "palette":
+        m = load_rgba(a.master)
+        pal = extract_palette(m, KEYS[a.key] if a.key else KEYS["green"], max_colours=a.max_colours)
+        key = pick_key(pal)
+        fy, b = foot_line(m), bbox(m)
+        out = {"colours": pal.tolist(), "key": key, "groundLine": fy, "topLine": b[1] if b else None,
+               "masterArea": area(m), "frameSize": [m.shape[1], m.shape[0]]}
+        Path(a.out).write_text(json.dumps(out, indent=1))
+        print(json.dumps({k: v for k, v in out.items() if k != "colours"} | {"colourCount": len(pal)}))
+        return 0
+
+    if a.cmd == "native":
+        big = load_rgba(a.image)
+        b, ox, oy = (a.block, 0, 0) if a.block else native_block(big)
+        small = to_native(big, b, ox, oy)
+        save_rgba(small, a.out)
+        print(json.dumps({"block": int(b), "offset": [int(ox), int(oy)], "size": [small.shape[1], small.shape[0]]}))
+        return 0
+
+    if a.cmd == "template":
+        data = json.loads(Path(a.palette).read_text())
+        key_name = a.key or data["key"]
+        img, meta = make_template(load_rgba(a.prev), load_rgba(a.next), a.middles, a.block, key_name,
+                                  data["groundLine"], data.get("topLine"))
+        img.save(a.out)
+        Path(a.out).with_suffix(".json").write_text(json.dumps(meta, indent=1))
+        print(json.dumps(meta))
+        return 0
+
+    if a.cmd == "cut":
+        meta = json.loads(Path(a.meta).read_text())
+        frames = cut_template(Image.open(a.returned), meta)
+        for i, f in enumerate(frames, 1):
+            save_rgba(f, Path(a.out) / f"{a.prefix}_{i:02d}.png")
+        print(f"cut {len(frames)} frame(s) into {a.out}")
+        return 0
+
+    if a.cmd == "fxsplit":
+        fx, body = fx_split(load_rgba(a.drawn), load_rgba(a.body))
+        save_rgba(fx, a.out)
+        print(f"effect layer: {area(fx)} px -> {a.out}")
+        return 0
+
+    if a.cmd == "play":
+        frames = [load_rgba(p) for p in frame_paths(Path(a.src))]
+        meta = write_play(frames, parse_timing(a.timing, len(frames)), Path(a.out), a.name, a.scale)
+        print(json.dumps({k: v for k, v in meta.items() if k != "timeline"}))
+        return 0
+
+    frames = _load_frames(a)
+    data = json.loads(Path(a.palette).read_text()) if a.palette else {}
+    pal = np.array(data["colours"], np.uint8) if data else None
+    key = _key(a, data)
+    ground = data.get("groundLine")
+    top = data.get("topLine")
+    if a.master:
+        m = load_rgba(a.master)
+        ground, top = foot_line(m), bbox(m)[1]
+    airborne = {int(x) for x in a.airborne.split(",") if x}
+
+    if a.cmd == "clean":
+        if pal is None:
+            ap.error("clean needs --palette")
+        for i, f in enumerate(frames, 1):
+            save_rgba(clean_frame(f, pal, key), Path(a.out) / f"frame_{i:02d}.png")
+        print(f"cleaned {len(frames)} frame(s) into {a.out}")
+        return 0
+
+    if a.cmd == "register":
+        if ground is None:
+            ap.error("register needs --palette or --master for the ground line")
+        for i, f in enumerate(frames, 1):
+            g = f if i in airborne else register_feet(f, ground)
+            save_rgba(g, Path(a.out) / f"frame_{i:02d}.png")
+        print(f"feet on row {ground} for {len(frames) - len(airborne)} frame(s) into {a.out}")
+        return 0
+
+    if a.cmd == "check":
+        if pal is None:
+            ap.error("check needs --palette")
+        rep = check_frames(frames, pal, key, ground, data.get("masterArea"), airborne)
+        if a.out:
+            Path(a.out).write_text(json.dumps(rep, indent=1))
+        print("PASS" if rep["pass"] else "FAIL")
+        for line in rep["problems"]:
+            print(" -", line)
+        return 0 if rep["pass"] else 1
+
+    if a.cmd == "sheet":
+        holds = parse_timing(a.timing, len(frames)) if a.timing else None
+        flags = None
+        if pal is not None:
+            rep = check_frames(frames, pal, key, ground, data.get("masterArea"), airborne)
+            flags = {int(p.split(":")[0].split()[1]) for p in rep["problems"]}
+        sheet = contact_sheet(frames, a.scale, ground, top, holds, flags=flags)
+        out = a.out or "contact_sheet.png"
+        if not out.lower().endswith(".png"):
+            ap.error("contact sheets are PNG only")
+        sheet.save(out)
+        print(f"contact sheet {sheet.size[0]}x{sheet.size[1]} -> {out}")
+        return 0
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

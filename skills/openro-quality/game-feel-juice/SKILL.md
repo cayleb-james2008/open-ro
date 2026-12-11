@@ -10,7 +10,7 @@ Top simulators feel good because every action fires 4 to 8 stacked layers inside
 ## "Never a Flat PNG Thrown at an Enemy" — Fluid Combat Standard
 owner(2026-12-10): "having it actually generate enough frames/making a fluid animation with the attacks and making them something more than just a png being thrown at an enemy"
 
-- Character kits and attack VFX must deliver fluid multi-frame animation, made with the pixel-art default in `playbook/workflows/02-art-pipeline.md` (a ChatGPT 4x3 or 4x4 sheet or base still as the start, then in-betweens and synced effects in post; frame floors per action listed there): a full character attack cycle + multi-frame animated VFX + layered impact burst. Never a single static sprite sliding in a straight line.
+- Character kits and attack VFX must deliver fluid multi-frame animation, made with the pixel-art default in `playbook/workflows/02-art-pipeline.md` (the image model draws every pose, 8 to 12 per action at 24 fps with holds, effects drawn over the body frames; pose counts and timing listed there): a full character attack cycle + multi-frame animated VFX + layered impact burst. Never a single static sprite sliding in a straight line.
 - Mandatory 4-beat combat choreography on every attack:
   1. **Anticipation/Charge:** coil-back or release-anchor charge ring before delivery.
   2. **Motion/Delivery:** melee dash/flash-step with 2-3 tinted afterimages, or ranged arcing multi-frame VFX stream with trailing particles and cast recoil.

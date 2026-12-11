@@ -1,60 +1,104 @@
 ---
 name: pixel-animate-from-chatgpt
-description: Use when making or remaking any pixel-art character, goon or boss animation (idle, attacks, ultimate, hit, cast), a character's attack effects, or a moving backdrop element for an Open-Ro game, when a ChatGPT 4x3 or 4x4 sheet needs touch-ups before it ships, when a kit's motion is choppy or under its frame floors, or when an agent is about to animate a character with Google Flow or another image-to-video model.
+description: Use when making or remaking any pixel-art character, goon or boss animation (idle, walk, attacks, ultimate, hit, cast, death), a character's attack effects, or a moving backdrop element for an Open-Ro game; when a kit is choppy, ghosted (two poses overlaid), green-edged, sliding off its floor line or changing size; when a ChatGPT 4x3 or 4x4 sheet needs to become a full animation; or when an agent is about to make in-betweens with code, Limberpix rigs, Google Flow or another video model.
 ---
 
-# Pixel animation from ChatGPT start frames
+# Pixel animation: the model draws every frame
 
-owner(2026-12-11): "you should make a skill/have a pixel art gen workflow that you use in tandem with the stuff gpt image gen makes to fully flesh them out into full animations, built seamlessly for the game"; "dont generate the character animations with google flow"; "you gotta make reference images + include the start frames you generate with chatgpt image gen + references there too"; "do research into pixel art or pixel animation ... skills and workflows that exist online before making our own"; "go with the 4x3 or even a 4x4 sheet but what i think we need to start doing is touch ups in post, ensuring its a fluid animation by making in between frames/syncing attacks with the characters motions smoothly or even reanimating things with the chatgpt image gen sheet as a reference"; "Doing the same with the envioronment too".
+owner(2026-12-11): "you should make a skill/have a pixel art gen workflow that you use in tandem with the stuff gpt image gen makes to fully flesh them out into full animations, built seamlessly for the game"; "dont generate the character animations with google flow"; "you gotta make reference images + include the start frames you generate with chatgpt image gen + references there too"; "Generating 24 full frames per second for animating the characters, thats what i meant by adding inbetweens, making sure the character stays to scale and has its feet planted at the same level/same floor is kept throughout the animation is also required cleanup"; "I wanted it to generate like actual frame by frame pixel animations ... make actual in between frames by doing actual pixel art, not just trying to like parse it better together"; "more of the model drawing the pixel art frames by hand in between"; on poses per action: "the 8-12"; "your full reccomendations for typical pixel art games, embedded into the workflow"; "spin up a subagent per character and knock out a bunch in parallel".
 
-ChatGPT image gen makes the look: a 4x3 or 4x4 sheet of the kit (the usual start) or one base still, and from it the master and the start frames (key poses). That sheet never ships as it comes out; the touch-ups in post below are the work. Limberpix, an existing open-source pixel animation skill, turns those into full, smooth game animations by moving the master's own pixels between the keys, then checks the motion. Nothing in a character's animation, its attack effects included, comes from Google Flow or any other image-to-video model. This skill is how steps 1 to 6 of "Default for every pixel-art kit" in `playbook/workflows/02-art-pipeline.md` are done.
+An image model draws every pose: the master, every key and every in-between, one ChatGPT image edit at a time, with the frames around it attached. `scripts/pixel_frames.py` cleans and checks what it drew. Code never makes a pose. This skill is how "Default for every pixel-art kit" in `playbook/workflows/02-art-pipeline.md` is done.
 
-## Built on (researched 2026-12-11)
+## Why the Dec 11 kits failed (so it does not happen again)
 
-- **Limberpix** (github.com/therwn/limberpix, MIT, commit `bea11d16b84099f385040a37890b706d8208fb1e`). Two Claude Code skills: `pixel-animate` (cut an approved drawing into parts along its own ink and colour edges with `body_parts.py`, pose the parts in whole pixels, shrink to game size on one grid and palette with `shrink.py`) and `pixel-anim-check` (`sheet_prompt.py` builds the ChatGPT request with the first pose already drawn, `fix_sheet.py` repairs eyes, mouths and marks a generated sheet dropped, `pixel_anim_check.py --motion` reports shimmer, choppy timing, pops, sliding feet and lost parts). Picked because it is the only one found that works from one approved drawing plus AI-made key poses, keeps the drawing's look, and measures the result. Its own test: asked through `sheet_prompt.py`, lost marks fell from 68 to 14 over six sheets.
-- **Game-art practice** (ai-game.dev 2026, Ludo keyframes): one prompt for a whole sheet is for prototypes; ship by generating each action's keys from one locked reference and treating AI frames as keys to correct, with nearest-neighbour scaling and a fixed palette. Particles beat drawn frames for many effects.
-- **Kept from Open-Ro:** agent-sprite-forge finish tools (`assemble_frames.py`, `pixel_reduce.py`, `palette_tool.py`, `export_engine.py`), `pixel_loop_forge.py pixelfx` (MIT patch-gg/pixelfx, procedural 16 to 32 frame effects) and `pack_chained_sheets`.
-- **Not picked:** PixelLab MCP (paid API, its own model replaces the ChatGPT look); pixelcore (renders lit scenes from primitives, not a given character); codixel (same bones-from-reference idea with less tooling); video routes, Flow and agent-sprite-forge `sprite_set.py` (drift, and the owner ruled them out for characters). asaeed/sprite-animation-skill's `inspect-sheet.mjs` is a fine extra check where Node is installed.
+Seen on the ACL goblin's attack contact sheet: (1) in-betweens were made by moving key A's pieces halfway toward key B and pasting B's leftover pieces on top, so frames 11 to 14 show two heads; (2) the goblin is green and was keyed off green, so neon key pixels stayed inside the body; (3) frames were brought down with a smooth resize, so one frame held about 6,000 colours instead of 16 to 32, soft and noisy; (4) the 24 frames were mostly copies of five drawings (1 to 5 identical, 15 to 19 identical), so it stuttered; (5) the gates counted frames, not looks. `pixel_frames.py check` now fails each of these except the overlay, which the reviewer catches on the contact sheet and the rule above prevents.
 
-## Setup, once per machine
+## Defaults every kit meets
 
-Clone Limberpix at the commit above into `~/.skill-library/packs/limberpix` (Python 3.11+, NumPy, Pillow; Open-Ro's scripts already use both). Run its selftests once (`python3 -I .../pixel-animate/body_parts.py --selftest`, `.../shrink.py --selftest`, `.../pixel-anim-check/fix_sheet_selftest.py`). Below, `LP` is that folder's `skills/` directory. Read `LP/pixel-animate/SKILL.md` sections 1 to 5 and `LP/pixel-animate/MOTION.md` 3.0 and 3.13 before the first kit.
+Standard practice in shipped pixel-art games (Slynyrd's melee guide, community sprite-sheet results, the owner's picks). A game preset may change a number, never the method.
 
-## The reference pack: attached on every generation step
+| Action | Drawn poses | Holds at 24 fps (ticks per pose, in order) | Length |
+|---|---|---|---|
+| Idle (loop) | 4 to 6 | 6,5,6,5 or 5,3,4,5,3,4 | about 1 s |
+| Walk or run (loop) | 6 to 8 | 4 each, contact poses 5 | one stride |
+| Attack | 6 to 10 | ready 2, anticipation 5, wind 2, smear 1, impact 2 + hit-stop 3, follow-through 3, recover 2, settle 3 | about 1 s |
+| Heavy attack | 8 to 10 | 2,6,3,2,1,6,3,2,2,3 | about 1.25 s |
+| Ultimate | 10 to 12 | charge 4,4,6, release 2,1, impact 8, aftershock 3,3, follow 3, recover 2,2,4 | about 1.75 s |
+| Cast or charge | 6 to 8 | 3,4,4,2,4,4 | |
+| Hit | 2 to 3 | flash 2, recoil 4, settle 3 | |
+| Death | 6 to 10 | 3,3,2,4,3,3,4,8 | |
 
-| Ref | What | Attached to |
+- Every drawn pose is a new drawing. A hold repeats a pose in the timeline; a copied file is a fault (`check` flags it).
+- Hold the anticipation and the impact longest; 2 to 4 ticks of hit-stop on the impact; smear 1 tick; quick recovery; vary the holds, because even timing looks robotic.
+- A smear frame on every fast swing (one stretched streak of the weapon and arm in the character's palette); squash on landings and hits, stretch on lunges; overshoot a pixel or two and settle.
+- One canvas per size class, pivot at the feet, feet on one ground row in every grounded frame (jumps and knock-ups are marked `--airborne`), one pixel density for the whole game.
+- 16 to 32 colours per character with shared ramps, locked from the master; every frame snapped to them; binary alpha; one outline style.
+- Effects on their own layer, drawn over the body frame they belong to, in the same pixel density, from an effects palette. Spawn on anticipation or impact, peak on impact, fade over recovery. The game pairs each hit with a white flash on the target and a small screen shake.
+- In Roblox: integer scaling and `ResampleMode = Enum.ResamplerMode.Pixelated` on every sprite and backdrop image.
+
+## Pixel rules, once per game
+
+Before any character, the orchestrator writes `art/pixel_rules.json` in the game repo: canvas per size class (for example goon and hero 128x128, boss 192x192), sprite height (for example hero 64, goon 56, boss 96 sprite pixels), ground row, outline colour and weight, effects palette, cast anchor path. Every subagent reads it; nobody changes it mid-batch. The preset may already name these.
+
+## The reference pack, attached to every call
+
+| Ref | What | When |
 |---|---|---|
-| R1 | The character's saved Pinterest image (the preset's rule) | every call |
-| R2 | Cast style anchor the preset names | every call |
-| R3 | The approved ChatGPT master, big (`master_big.png`) and game size (`master.png`) | every call after step 1 |
-| R4 | The approved start frames so far for this action (keys) | every key, in-between or effect call |
-| R5 | The ChatGPT 4x3 or 4x4 start sheet, when the kit began from one | every key, reanimation or in-between call |
+| R1 | The character's saved Pinterest image | every call |
+| R2 | The cast anchor the preset names | master and keys |
+| R3 | The approved master, big (`master_big.png`, on the template's grid) | every call after the master |
+| R4 | The approved poses the new frame sits between | keys and in-betweens |
 
-Pass each with its own `--ref-image` (the CLI repeats the flag, as `anime_art_forge.py` does). A generation call missing R1, or R3 once a master exists, is redone. Pictures carry the look; style words in the prompt do not.
+Pass each with its own `--ref-image`. Image order matters: the canvas or pose image first, then the character. A call missing R1, or R3 once a master exists, is redone. Pictures carry the look; style words do not.
 
-## Steps for one character
+## Steps for one character (one subagent per character)
 
-1. **Start sheet and master.** The executable is `chatgpt-imagegen` (from the `chatgpt-image-gen` skill; `anime_art_forge.py` resolves it the same way). Usual start: a ChatGPT 4x3 or 4x4 sheet of the kit. Build the request with `python3 -I LP/pixel-anim-check/sheet_prompt.py <rest sprite or Pinterest crop> --who ... --motion "<kit: rest, idle, attack 1, attack 2, ultimate, hit>" --keep ... --out ask` when a rest sprite exists, then `chatgpt-imagegen "$(cat ask/prompt.txt)" --mode edit --ref-image ask/sheet_template.png --ref-image ask/drawing_big.png --ref-image R1 --ref-image R2 --character-art --keep-cloud --submit-method button -o sheet.png --json`; with no rest sprite yet, prompt the sheet directly with R1 and R2 attached. The other option is one base still (one clean full-body sprite in its rest pose, side view, covered outfit it wears in the show, flat chroma background, no effects). Fix near-misses by edit, not reroll. Slice and snap (`assemble_frames.py`, `pixel_reduce.py`, one `palette_tool.py` palette for the whole kit). The cleanest rest pose is the master: keep its large version as `master_big.png` (Limberpix cuts it) and the game-size one as `master.png`. Approve both at full size beside R1. The sheet itself joins the reference pack as R5.
-2. **Plan each action.** Frames and playback rate in Roblox, keys, and the frame floor from 02-art-pipeline (idle 6 to 8, basic 8 to 10, heavy 10 to 12, ultimate 12 to 16+, hit 3, cast 6 to 8). Check what the master shows (LP pixel-animate section 1): the rig can bend, lean, reach and swing what the master draws; a turn, an arm overhead, an opening coat or a new face needs a key from ChatGPT.
-3. **Keys from the sheet, then by ChatGPT edit.** Cells of the start sheet that hold the master's look are keys already; run `fix_sheet.py` on the sheet first (below) and keep them. Make only the missing or drifted keys by edit. When an action's motion in the sheet is weak, reanimate it: generate that action's keys again with R5 attached as the reference. To make keys: `python3 -I LP/pixel-anim-check/sheet_prompt.py master.png --who "<character, side view, holding X>" --motion "<action>: keys only: <keys>" --keep "<both eyes, mouth, hair shape, weapon, outfit marks>" --out ask`. Send `ask/prompt.txt` with `--ref-image ask/sheet_template.png --ref-image ask/drawing_big.png --ref-image R1 --ref-image R2` (template and big drawing first, in that order, then R3 `master_big.png`, R5 and any approved R4 keys after them). Keys per action: idle 2 (rest, breath peak), each attack 4 (anticipation, strike, follow-through, recovery), ultimate 5 to 6 (charge, release, hold, recover, plus any pose the master cannot show), hit 1. Look at the sheet beside the master: a redrawn design is generated again, not repaired. Then `fix_sheet.py sheet.png --ref master.png --features --eye "<eye colour>"`, confirm the keep list, and run it again with `--keep` to repair. A frame it cannot mend is redrawn alone by edit with R1, R3 and the neighbouring keys attached. Approved keys become R4.
-4. **In-betweens by rig, not video.** Read coordinates from `python3 -I LP/pixel-animate/body_parts.py master_big.png --grid --out cut`, write `marks.json` (one bone per part, LP section 1b), and cut: `python3 -I LP/pixel-animate/body_parts.py master_big.png marks.json --out cut --name hero` (look at `cut/hero_parts.png` first). Pose the parts between each pair of approved keys in whole pixels, per LP section 2 and 3 (mass moves every pose, further from the body moves more, ease slow over the top and quick on the drop, holds of 2 to 3 frames). Bring every frame down with `shrink.py` on one grid, the rest frame first with `--colours`, the rest with `--palette "$REST" --rest "$REST"`, so the colours never flicker. An in-between that needs a view the master lacks is one more ChatGPT edit with R1, R3 and both neighbouring keys attached, then `fix_sheet.py`. Strikes get a 1 to 2 frame smear from stretched parts or an edit.
-5. **Effects are their own animation, on their own layer.** Start from `pixel_loop_forge.py pixelfx render --id <effect> --snap <palette.json>` (the preset's palette, for Anime Card Legends `palette_12hero.json`). A signature move gets ChatGPT effect keys (R1 for the move's look, R3 for palette, the strike key for placement), filled with whole-pixel scale, offset and dissolve steps or stacked pixelfx layers, 8 to 16 frames from spawn to fade. Sync the effect to the body: it spawns on the anticipation key, hits on the strike frame and fades over the recovery, so they read as one move. Character frames stay free of effects.
-6. **Check, then show.** `python3 -I LP/pixel-anim-check/pixel_anim_check.py --loop idle=idle/ --loop attack1=a1/ --frame <w> --eye "<eye colour>" --ref master.png --palette master.png --action attack1:strike:right --fps <rate> --motion --out check --name hero`. Fix every fault, then look at the GIF at game size beside the master and R1, and at the contact sheet. Zero faults is a floor, not approval: the owner grades from GIF playback and Studio screenshots. Every grading step writes a PNG contact sheet (every frame side by side at game size and zoomed) next to the GIF. Agents never open, read, view or attach a GIF, WebP or video themselves, not even to check their own output: they look at the PNG contact sheet or PNG frames, and send ChatGPT or any model only PNG or JPEG. GIFs are for the owner only. A GIF opened by an agent is what causes "[400102] The image or video format is not supported".
-7. **Pack and record.** Finish as 02-art-pipeline step 5: foot baseline, aseprite-json export, chained Roblox flipbooks of 1024 or less (`pack_chained_sheets`), `ResampleMode` Pixelated, and `--mode record-derived --source-art master.png` for every frame with the usual full-size review.
+`PF="python3 -I <open-ro>/scripts/pixel_frames.py"`. The drawing tool is `chatgpt-imagegen` (from the `chatgpt-image-gen` skill): `--mode edit`, one `--ref-image` per picture, `--character-art --keep-cloud --submit-method button -o out.png --json`.
 
-Goons and bosses follow the same steps. Environments do the same with a ChatGPT painting as the master and a ChatGPT 4x3 or 4x4 sheet of each moving element's loop as the start (02-art-pipeline step 6): touch it up with in-betweens until the loop is smooth and seamless, one palette for the scene. A seamless `flow-loop` on one backdrop element stays an option there.
+1. **Master.** ChatGPT edit with R1 and R2: the character in its rest pose, side view facing the way it fights, covered outfit it wears in the show, as pixel art on a chunky even grid at the rules' sprite height, 1 px outline, flat cel shading, plain magenta background (cyan if the character wears magenta), no effects, no ground shadow. A ChatGPT 4x3 or 4x4 kit sheet is also fine here; its best rest cell becomes the master. Then:
+   `$PF native out.png -o master_px.png` (finds the big-pixel grid, one sample per big pixel; never a smooth resize)
+   `$PF palette master_px.png -o palette.json` (locks up to 32 colours, picks the key colour farthest from them)
+   `$PF clean master_px.png --palette palette.json -o m/`, then place it on the canvas with feet on the ground row. Approve it at full size beside R1. Fix near-misses with another edit.
+2. **Plan.** Poses and holds per action from the table above, written to `plan.json` (action, pose names, holds, airborne poses).
+3. **Keys.** One edit per key. Image 1: the nearest approved pose (or the sheet cell that shows the pose); Image 2: R3; Image 3: R1. Prompt: "Redraw the character from Image 2 in the pose of Image 1, WITHOUT MIRRORING: <pose in plain words>. Same character, same outfit, same size, same pixel grid and palette, feet on the same floor line, magenta background, no effects." Then `native`, `clean --palette`, `register`, `check`. Design drift (new outfit, other hand, wrong face) is redrawn, not repaired; allow 2 to 3 tries.
+4. **In-betweens, drawn.** For each pair of neighbouring poses:
+   `$PF template --prev a.png --next b.png --middles 1 --block 8 --palette palette.json -o t.png` (2 middles when the gap is long; the canvas comes in a shape ChatGPT returns unchanged; `t.json` records the layout)
+   Edit with Image 1 `t.png`, Image 2 R3, Image 3 R1. Prompt: "This is a pixel-art animation canvas, read left to right, top to bottom. The first and last panels are drawn; draw the missing in-between pose in each empty panel: <what moves>. Same character as Image 2, same size, same big-pixel grid and palette, feet on the faint floor line, head under the dashed line, magenta background. Do not change the drawn panels or the black lines. One clean drawing per panel, no ghost copies or blended poses."
+   `$PF cut out.png --meta t.json -o mids/`, then `clean`, `register`, `check`. A failed frame is drawn again with the same canvas.
+5. **Effects, drawn over the body.** For each effect frame: edit with the approved body frame (big) as Image 1 and the effect's look (R1 or the move's reference) as Image 2: "Draw <effect> over this exact frame. Do not change the character." Bring it down with `native`, then `$PF fxsplit --drawn fx_frame.png --body body.png -o fx_07.png` keeps only the effect, lined up with frame 7. Snap it to the effects palette. Generic sparks and dust can come from `pixel_loop_forge.py pixelfx render --snap <effects palette>`.
+6. **Check and show.** `$PF check <frames> --palette palette.json [--airborne 5,6]` must PASS. `$PF sheet <frames> --palette palette.json --timing <holds> --scale 3 -o <action>_sheet.png` makes the PNG contact sheet (red ground line, blue head line, holds under each frame, faults marked "!"). Read it frame by frame: one character per frame (count heads and eyes), same size, feet on the red line, no green or magenta specks, smear and effect where the hit lands. `$PF play <frames> --timing <holds> --name <char>_<action> -o play/` writes the owner's 24 fps grading GIF and `timeline.json`.
+7. **Pack.** Unique drawn frames into chained Roblox flipbooks of 1024 or less (`pack_chained_sheets` in `scripts/pixel_loop_forge.py`), played with the holds from `timeline.json`, `ResampleMode` Pixelated, integer scale, foot anchor `(0.5, 1)`. Record frames with `--mode record-derived --source-art master.png`, then the usual full-size review and the `content-safety` pre-upload check.
 
-Before any of these frames go to Roblox, the pre-upload check in `content-safety` runs on every image, and anything it flags waits for the owner.
+Agents never open, read, view or attach a GIF, WebP or video, not even their own output: they look at PNG contact sheets and PNG frames, and send models only PNG or JPEG. GIFs are for the owner. A GIF sent to a model is what causes "[400102] The image or video format is not supported".
+
+## Running many characters at once
+
+One subagent per character, all in parallel, after `pixel_rules.json` exists. Each gets its character's R1 path, the cast anchor, the rules file and this skill, and returns its kit folder, `check` reports, PNG contact sheets and grading GIFs (paths only). The orchestrator then merges: one PNG sheet of every master side by side at the same scale (sizes and feet must match across the cast), the per-character sheets, and the GIFs listed for the owner to grade. Nothing ships until he has graded. The drawing step for real anime characters runs on the owner's image models, never on Claude.
+
+## Model writing pixels directly (tested 2026-12-11)
+
+A model wrote a generic goblin's ready, wind-up and impact poses as grids of colour letters on a 64x64 canvas: about 10 minutes, four look-and-fix rounds, 17 colours, crisp outline, feet and size exactly right, but stiff tube limbs, blob hands, flat shading and no squash; it graded itself C+/B-. Use it for small jobs on cleaned frames (closing a hole, fixing an outline gap or an eye pixel, removing stray pixels), simple smears and sparks, and placeholders. It is not the default for character poses: the image model draws anatomy and the likeness of the Pinterest image far better.
+
+## Other tools, and when
+
+- **PixelLab** (pixellab.ai API v2: interpolation-v2, animate-with-text-v3, edit-animation-v2, skeleton animation, effects) and **Retro Diffusion** (`rd-animation` on Replicate: walk and idle layouts, reference images, palette input): pixel-specific generators that may draw in-betweens well. Both are paid per use; try one only with the owner's yes.
+- **Limberpix** (therwn/limberpix, MIT): `pixel_anim_check.py --motion` is a useful second opinion on shimmer and sliding feet. Its rig in-betweens (`body_parts.py` posing, `shrink.py`) move the master's parts instead of drawing, which the owner rejected: not for character poses.
+- **Never** for a character or its effects: Google Flow, other image-to-video models, `sprite_set.py`, or code that blends, cross-fades, shifts pieces or pastes poses together.
+
+## Environments
+
+Same method with the scene painting as the master: each moving element (water, fire, banners, cloud) gets drawn keys and model-drawn in-betweens from `template`, 8 to 16 drawn frames per loop with holds at 24 fps, first and last frames meeting, one scene palette. A seamless `flow-loop` on one backdrop element stays an option for environments only (02-art-pipeline step 7).
 
 ## Common mistakes
 
 | Mistake | Instead |
 |---|---|
-| Flow, Omni or any image-to-video clip for a character frame or its attack effect | Rig in-betweens (step 4), ChatGPT keys (step 3), pixelfx (step 5) |
-| A ChatGPT 4x3 or 4x4 sheet sliced and shipped as it came out | Keep its good cells as keys, add in-betweens and synced effects, reanimate weak actions with the sheet attached |
-| A key or in-between generated from the prompt alone | Attach R1, R2, R3 and the keys it sits between |
-| Repairing a sheet whose design changed (new outfit, other hand) | Generate it again from the template |
-| Quantising each frame on its own | One palette from the rest frame for every loop (`--palette`, `--rest`) |
-| Fractional moves or rotations that resample the art | Whole-pixel offsets, row shears, three-shear turns (LP section 2) |
-| Calling a clean check "done" | GIF at game size beside the master, then the owner's review |
-| Opening your own grading GIF to check it | Look at the PNG contact sheet; the GIF is for the owner |
+| An in-between made by code (blend, shift, paste, rig) | ChatGPT draws it in a `template` canvas |
+| 24 drawings that are mostly copies | 8 to 12 drawn poses, holds in the timeline |
+| Green key on a green character | The key `palette` picks; `clean` removes it and its fringe |
+| Smooth resize down to sprite size | `native`: one sample per big pixel, then `clean` |
+| Each frame quantised on its own | One palette from the master for every frame |
+| Feet drifting or size changing | `register`, then `check`; redraw size drift |
+| Effect drawn on its own canvas and placed by eye | Drawn over the body frame, split with `fxsplit` |
+| A check that counts frames called "done" | `check` PASS, the PNG sheet read frame by frame, then the owner grades the GIF |
+| Opening your own grading GIF | Read the PNG contact sheet |
