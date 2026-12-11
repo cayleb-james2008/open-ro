@@ -175,6 +175,9 @@ def landmarks(arr: np.ndarray, spec: dict | None = None) -> dict:
         ys, xs = np.nonzero(teeth)
         lm["mouth"] = [float(xs.mean()), float(ys.mean())]
         lm["mouthFront"] = [float(xs.min()), float(xs.max())]
+        # the character's own tooth colour (its most common tooth pixel), so effect fangs match it
+        tc, cnt = np.unique(arr[ys, xs, :3].reshape(-1, 3), axis=0, return_counts=True)
+        lm["toothColor"] = [int(v) for v in tc[cnt.argmax()]]
     if eye.sum() >= 6:
         e = _largest_blob(eye)
         ys, xs = np.nonzero(e)
@@ -756,6 +759,8 @@ def fx_jaws(L: Layer, lm: dict, phase: int, size: float, burst: bool = True, bac
     hx, hy = cx, my
     ln = half / 0.75
     gap = {0: 0.55, 1: 0.34, 2: 0.3}.get(phase)
+    # fangs in the character's own tooth colour (from its drawing) so they read as its bite
+    tooth = np.array(lm.get("toothColor", L.pal[5]), dtype=L.a.dtype)
     if gap is not None:
         band = np.zeros((h, w), bool)
         fangs = np.zeros((h, w), bool)
@@ -805,7 +810,7 @@ def fx_jaws(L: Layer, lm: dict, phase: int, size: float, burst: bool = True, bac
             band &= ~fangs
             paint_shape(L, band, f)
             cf = _clean(fangs)
-            L.a[cf, :3] = L.pal[5]
+            L.a[cf, :3] = tooth
             L.a[(zz & cf) | (edge_pixels(cf) & ~_grow(band, 0)), :3] = L.pal[0]
             L.a[cf, 3] = 255
             return
@@ -813,7 +818,7 @@ def fx_jaws(L: Layer, lm: dict, phase: int, size: float, burst: bool = True, bac
         paint_shape(L, band, f)
         cf = _clean(fangs)
         e = edge_pixels(cf)
-        L.a[cf & ~e, :3] = L.pal[5]
+        L.a[cf & ~e, :3] = tooth
         L.a[e, :3] = L.pal[0]
         L.a[cf, 3] = 255
     elif burst and phase == 3:
@@ -955,7 +960,7 @@ def _key_name(keys: dict, name: str) -> str:
 def _scale_lm(lm: dict, g: int) -> dict:
     out = {}
     for k, v in lm.items():
-        if k == "facing" or v is None:
+        if k in ("facing", "toothColor") or v is None:   # a colour is not a position
             out[k] = v
         elif isinstance(v, (list, tuple)):
             out[k] = [x / g if isinstance(x, float) else int(x) // g for x in v]
