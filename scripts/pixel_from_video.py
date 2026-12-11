@@ -317,6 +317,8 @@ def main(argv=None) -> int:
     p.add_argument("master"); p.add_argument("-o", "--out", required=True)
     p.add_argument("--size", default="640x640", help="video size the model renders, WxH (multiples of 32 for LTX)")
     p.add_argument("--scale", type=int, help="cap the blow-up (e.g. 4 in 640x640 leaves a 16 art px margin for big swings)")
+    p.add_argument("--palette", help="palette.json shared by a character's key poses (from pixel_frames.py keysheet), "
+                   "so every start and end frame gets the same background colour")
     p = sub.add_parser("sheet-prep", help="whole-sheet route: template pose sheet + character reference")
     p.add_argument("master"); p.add_argument("--template", required=True, help="folder of our own pose PNGs, master size")
     p.add_argument("--grid", default="4x4"); p.add_argument("--sheet", default="1536x1536", help="sheet size WxH")
@@ -339,7 +341,8 @@ def main(argv=None) -> int:
 
     if a.cmd == "prep":
         master = pf.load_rgba(a.master)
-        palette = pf.extract_palette(master)
+        palette = (np.array(json.loads(Path(a.palette).read_text())["colours"], np.uint8) if a.palette
+                   else pf.extract_palette(master))
         vw, vh = (int(v) for v in a.size.lower().split("x"))
         img, meta = prep(master, vw, vh, palette, a.scale)
         meta["palette"] = palette.tolist()

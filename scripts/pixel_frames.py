@@ -19,6 +19,9 @@ draws, blends, moves or composites body parts. It only:
             scale, ghosting (two poses overlaid), repeated drawn frames; with --master also
             palette loss, soft/blurry speckle and (--planted) feet sliding sideways
   sheet     PNG contact sheet with ground line, height guide, frame numbers, holds
+  keysheet  slice the owner's start/end pose sheet (his image tool, 4x3 on flat magenta) into
+            named key frames on one shared, padded canvas: background keyed, one sample per
+            sprite pixel, snapped to the rest pose's palette, feet on the ground row
   play      expand drawn poses with holds to a 24 fps timeline, write the grading
             GIF (for the owner only; agents never open it) and timeline.json
 
@@ -609,6 +612,121 @@ def write_play(frames: list[np.ndarray], holds: list[int], out_dir: Path, name: 
     return meta
 
 
+# ---------------------------------------------------------------- key pose sheet
+def _cell_background(cell: np.ndarray) -> np.ndarray:
+    """The flat background the image tool drew: the median colour of the cell's border."""
+    border = np.concatenate([cell[:3].reshape(-1, 4), cell[-3:].reshape(-1, 4),
+                             cell[:, :3].reshape(-1, 4), cell[:, -3:].reshape(-1, 4)])
+    return np.median(border[:, :3], axis=0)
+
+
+def key_cell(cell: np.ndarray, tol: int = 70) -> np.ndarray:
+    """Transparent where the cell shows its flat background (and its fringe), opaque elsewhere."""
+    out = cell.copy()
+    bg = _cell_background(cell)
+    rgb = cell[..., :3].astype(int)
+    near = np.sqrt(((rgb - bg) ** 2).sum(-1)) < tol
+    fringe = keyish(cell[..., :3], tuple(int(v) for v in bg)) if (bg.max() - bg.min()) > 150 else np.zeros_like(near)
+    out[..., 3] = np.where(near | fringe | (cell[..., 3] < 128), 0, 255)
+    return out
+
+
+def sample_down(arr: np.ndarray, step: float) -> np.ndarray:
+    """One sample from the centre of each sprite pixel, for a big-pixel size that may not be whole.
+    Never averages, so no new colours."""
+    if step <= 1:
+        return arr.copy()
+    ys = (np.arange(int(arr.shape[0] / step)) * step + step / 2).astype(int)
+    xs = (np.arange(int(arr.shape[1] / step)) * step + step / 2).astype(int)
+    return arr[np.ix_(ys[ys < arr.shape[0]], xs[xs < arr.shape[1]])]
+
+
+def _place(sprite_px: np.ndarray, canvas: tuple[int, int], ground: int, foot_cx: float | None) -> np.ndarray:
+    """Put a sprite on the canvas with its lowest row on the ground row and its feet under foot_cx."""
+    w, h = canvas
+    out = np.zeros((h, w, 4), np.uint8)
+    b = bbox(sprite_px)
+    if b is None:
+        return out
+    crop = sprite_px[b[1]:b[3] + 1, b[0]:b[2] + 1]
+    fx = foot_x(crop)
+    if foot_cx is None or fx is None:  # the rest pose: centre the whole drawing
+        cx, target = crop.shape[1] / 2, w / 2
+    else:  # every other pose: feet under the rest pose's feet
+        cx, target = fx, foot_cx
+    x0 = int(round(target - cx))
+    y0 = ground - crop.shape[0] + 1
+    for yy in range(crop.shape[0]):
+        for_y = y0 + yy
+        if not 0 <= for_y < h:
+            continue
+        xs0, xs1 = max(0, x0), min(w, x0 + crop.shape[1])
+        if xs1 <= xs0:
+            continue
+        row = crop[yy, xs0 - x0:xs1 - x0]
+        m = row[:, 3] > 127
+        out[for_y, xs0:xs1][m] = row[m]
+    return out
+
+
+def keysheet(sheet: np.ndarray, cols: int, rows: int, names: list[str], canvas: tuple[int, int], ground: int,
+             height: int, margin: int = 2, inset: float = 0.02, max_colours: int = 48) -> dict:
+    """Slice a pose sheet into named key frames that share one canvas and one palette.
+
+    The first named cell is the rest pose: its drawn height sets the sprite-pixel size for every
+    cell (so poses keep their size relative to each other) and its colours set the palette.
+    A cell named "" or "-" is skipped. Returns frames, palette and per-cell numbers."""
+    cells = split_grid(sheet, cols, rows)
+    keyed = {}
+    for name, cell in zip(names, cells):
+        if not name or name == "-":
+            continue
+        ih, iw = cell.shape[:2]
+        dy, dx = int(ih * inset), int(iw * inset)
+        keyed[name] = key_cell(cell[dy:ih - dy, dx:iw - dx])
+    rest_name = next(n for n in names if n and n != "-")
+    rest = keyed[rest_name]
+    drawn_h = sprite_height(rest)
+    if not drawn_h:
+        raise ValueError(f"the rest cell ({rest_name}) has nothing on it after keying the background")
+    step = drawn_h / height
+    b, _, _ = native_block(rest)
+    if b > 1 and abs(b - step) <= 0.15 * b:
+        step = float(b)  # the tool drew on a clean grid: use it exactly
+    small = {n: sample_down(c, step) for n, c in keyed.items()}
+    palette = extract_palette(small[rest_name], max_colours=max_colours)
+    small = {n: clean_frame(c, palette) for n, c in small.items()}
+    rest_px = _place(small[rest_name], canvas, ground, None)
+    foot_cx = foot_x(rest_px)
+    frames = {n: _place(c, canvas, ground, foot_cx) for n, c in small.items()}
+    # Room for the widest pose; every key gets the same pad so all share one canvas.
+    pad = 0
+    widest = max(max(c.shape[1], c.shape[0]) for c in small.values())
+    while True:
+        gaps = [edge_gap(_place(c, (canvas[0] + 2 * pad, canvas[1] + 2 * pad), ground + pad, foot_cx + pad if foot_cx is not None else None))
+                for c in small.values()]
+        if min(g for g in gaps if g is not None) >= margin or pad > widest:
+            break
+        pad += 8
+    if pad:
+        frames = {n: _place(c, (canvas[0] + 2 * pad, canvas[1] + 2 * pad), ground + pad,
+                            foot_cx + pad if foot_cx is not None else None) for n, c in small.items()}
+    rest_area = area(frames[rest_name])
+    report = {}
+    for n, f in frames.items():
+        row = {"height": sprite_height(f), "area": area(f), "edgeGap": edge_gap(f)}
+        problems = []
+        if rest_area and not 0.5 <= row["area"] / rest_area <= 1.7:
+            problems.append(f"{row['area'] / rest_area:.0%} of the rest pose's size: a different scale, a cut-off "
+                            "pose or a missed background; redraw this cell at the rest pose's size")
+        if row["edgeGap"] is not None and row["edgeGap"] < margin:
+            problems.append(f"{row['edgeGap']} px from the canvas edge: the pose is cut off in its cell; redraw it with room")
+        row["problems"] = problems
+        report[n] = row
+    return {"frames": frames, "palette": palette, "step": round(step, 3), "pad": pad,
+            "size": [canvas[0] + 2 * pad, canvas[1] + 2 * pad], "ground": ground + pad, "cells": report}
+
+
 # ---------------------------------------------------------------- cli
 def _load_frames(args) -> list[np.ndarray]:
     if getattr(args, "grid", None):
@@ -669,6 +787,12 @@ def main(argv=None) -> int:
 
     p = sub.add_parser("fxsplit", help="effect layer = frame drawn over the body minus the body")
     p.add_argument("--drawn", required=True); p.add_argument("--body", required=True); p.add_argument("-o", "--out", required=True)
+
+    p = sub.add_parser("keysheet", help="slice the owner's start/end pose sheet into named key frames")
+    p.add_argument("sheet"); p.add_argument("--layout", required=True, help="JSON with grid and cell names")
+    p.add_argument("--rules", help="the game's art/pixel_rules.json (canvas, sprite height, ground row)")
+    p.add_argument("--class", dest="size_class", default="hero", help="size class in the rules: goon, hero or boss")
+    p.add_argument("--margin", type=int, default=2); p.add_argument("-o", "--out", required=True)
 
     p = sub.add_parser("play", help="24 fps timeline with holds + grading GIF for the owner")
     p.add_argument("src"); p.add_argument("--timing", required=True, help="hold per drawn pose, e.g. 3,2,1,1,4,2")
@@ -733,6 +857,38 @@ def main(argv=None) -> int:
         h, w = src.shape[:2]
         print(json.dumps({"pad": px, "size": [w + 2 * px, h + 2 * px], "out": a.out}))
         return 0
+
+    if a.cmd == "keysheet":
+        lay = json.loads(Path(a.layout).read_text())
+        cols, rows = (int(v) for v in lay["grid"].lower().split("x"))
+        rules = json.loads(Path(a.rules).read_text()) if a.rules else {}
+        canvas = tuple(rules.get("canvas", {}).get(a.size_class, lay.get("canvas", [128, 128])))
+        height = rules.get("spriteHeight", {}).get(a.size_class, lay.get("spriteHeight", 112))
+        ground = rules.get("groundRow", lay.get("groundRow", canvas[1] - 7))
+        res = keysheet(load_rgba(a.sheet), cols, rows, [c["name"] for c in lay["cells"]], canvas, ground, height, a.margin)
+        out = Path(a.out)
+        for n, f in res["frames"].items():
+            save_rgba(f, out / f"{n}.png")
+        pal = res["palette"]
+        rest = next(c["name"] for c in lay["cells"] if c["name"] not in ("", "-"))
+        rf = res["frames"][rest]
+        (out / "palette.json").write_text(json.dumps({"colours": pal.tolist(), "key": pick_key(pal),
+                                                      "groundLine": foot_line(rf), "topLine": bbox(rf)[1],
+                                                      "masterArea": area(rf), "frameSize": res["size"]}, indent=1))
+        names = list(res["frames"])
+        contact_sheet([res["frames"][n] for n in names], 2, res["ground"], bbox(rf)[1], None).save(out / "keys_sheet.png")
+        bad = {n: c["problems"] for n, c in res["cells"].items() if c["problems"]}
+        if min(640 // res["size"][0], 360 // res["size"][1]) < 2:
+            bad["canvas"] = [f"{res['size'][0]}x{res['size'][1]} is too big for Flow's 360p at 2x: a pose reaches "
+                             "far out (check keys_sheet.png); redraw that pose closer in, or use 720p"]
+        meta = {"pass": not bad, "rest": rest, "keys": names, "size": res["size"], "pad": res["pad"],
+                "groundRow": res["ground"], "pixelStep": res["step"], "colours": len(pal),
+                "cells": res["cells"], "sheet": "keys_sheet.png",
+                "flowScale360p": min(640 // res["size"][0], 360 // res["size"][1]),
+                "next": "prep each key for Flow: pixel_from_video.py prep <out>/<key>.png --size 640x360 --scale 2 -o <flow>/<key>"}
+        (out / "keys.json").write_text(json.dumps(meta, indent=1))
+        print(json.dumps({k: v for k, v in meta.items() if k != "cells"} | {"problems": bad}))
+        return 0 if not bad else 1
 
     if a.cmd == "fxsplit":
         fx, body = fx_split(load_rgba(a.drawn), load_rgba(a.body))

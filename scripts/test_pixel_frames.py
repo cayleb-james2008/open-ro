@@ -225,3 +225,38 @@ def test_art_touching_the_canvas_edge_fails_and_padding_fixes_it():
     assert np.array_equal(padded[room:-room, room:-room], shoved)  # copied, never resampled
     rep = pf.check_frames([padded], pf.extract_palette(m))
     assert not any("clips out of frame" in p for p in rep["problems"])
+
+
+def test_keysheet_slices_named_poses_onto_one_canvas(tmp_path: Path):
+    """A 2x2 pose sheet drawn 3x big on flat magenta comes back as named keys at sprite size,
+    on one shared canvas, background gone, feet on the ground row."""
+    poses = [sprite(x=10), sprite(x=10, h=12), sprite(x=8, w=12), sprite(x=10, h=14)]
+    cell_w, cell_h = 32 * 3 + 20, 32 * 3 + 10
+    sheet = np.zeros((cell_h * 2, cell_w * 2, 4), np.uint8)
+    sheet[...] = (250, 5, 248, 255)  # an image tool's not-quite-exact magenta
+    for i, p in enumerate(poses):
+        big = np.array(Image.fromarray(p, "RGBA").resize((96, 96), Image.NEAREST))
+        y0, x0 = (i // 2) * cell_h + 6, (i % 2) * cell_w + 4 + i * 3
+        m = big[..., 3] > 0
+        sheet[y0:y0 + 96, x0:x0 + 96][m] = big[m]
+    res = pf.keysheet(sheet, 2, 2, ["rest", "a_start", "a_end", "-"], (32, 32), 28, 16)
+    assert set(res["frames"]) == {"rest", "a_start", "a_end"}
+    assert res["step"] == 3.0
+    for f in res["frames"].values():
+        assert f.shape[:2] == (res["size"][1], res["size"][0])
+        assert pf.foot_line(f) == res["ground"]
+        opaque = f[f[..., 3] > 127][:, :3]
+        assert not ((opaque[:, 0] > 200) & (opaque[:, 1] < 60) & (opaque[:, 2] > 200)).any()  # no magenta left
+    assert pf.sprite_height(res["frames"]["rest"]) == 16
+    assert all(not c["problems"] for c in res["cells"].values())
+
+
+def test_keysheet_flags_a_pose_drawn_at_another_scale():
+    small, big = sprite(x=10), sprite(x=4, h=26, w=20)
+    sheet = np.zeros((32, 64, 4), np.uint8)
+    sheet[...] = (255, 0, 255, 255)
+    for i, p in enumerate((small, big)):
+        m = p[..., 3] > 0
+        sheet[:, i * 32:(i + 1) * 32][m] = p[m]
+    res = pf.keysheet(sheet, 2, 1, ["rest", "huge"], (32, 32), 28, 16, inset=0)
+    assert res["cells"]["huge"]["problems"]

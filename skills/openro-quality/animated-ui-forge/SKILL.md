@@ -5,7 +5,7 @@ description: Animate UI that used to be static (card frames, the game logo, bann
 
 # Animated UI forge
 
-Cayleb's art decisions are in `decisions/` at the repo root (ART-001 to ART-007: no paid PixelLab, 128/192 px, drawn poses, no ChatGPT frames, real IP in show outfits, clean frames, no clipping). Read them before starting; they outrank anything below that disagrees.
+Cayleb's art decisions are in `decisions/` at the repo root (ART-001 to ART-008: no paid PixelLab, 128/192 px, drawn poses, no ChatGPT frames, real IP in show outfits, clean frames, no clipping, start/end pose sheet with Omni drawing the motion). Read them before starting; they outrank anything below that disagrees.
 
 Owner, Dec 11 2026: "we might be able to animate alot more for our game now including previously static cards/logos/guis/anything really, we can scale our ui creativity up crazy now, and how we implement and use our video and image gen methods to make higher quality ui then roblox natively provides the tools for."
 
