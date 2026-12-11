@@ -32,6 +32,12 @@ owner(2026-12-11): "a lot of the attack effects that are being drawn directly ov
 - **Anchored per frame.** Every shape is placed from that frame's measured mouth, mouth front edge, front claw, bounding box and silhouette, so it follows the pose.
 - **Inside the frame.** The edge check covers the composite; if an effect would clip, `animate` fails and names the frame.
 - Proof, Grade 4 Curse attack, Dec 11, three fresh reviewers against the old stroke effects: drawn into the art 3-4 to 5-7, reads at game size 3-4 to 7, inside the frame 10 both. All three still call the bite jaws (frames 7 to 9) the weakest part: they can read as a separate maw near the claw. Next fix if he agrees: draw the in-between bite poses on the sheet so the character's own mouth carries more of the bite.
+- **Bite snap and fade (Dec 11).** The clamp frame of `jaws` is now one closed jaw: the gap between the bands fills with a row of light teeth and a dark zigzag where the fangs mesh (it used to be a tangle of crossed fangs). The crumble is two or three small sparks right where the jaws met, in the effect's light tones with an outline (it used to be four flat squares drifting ahead of the snout). Fresh blind reviewer on Bogmaw: reads as a bite 6 to 8, drawn into the sprite 6 to 7, clear at game size 5 to 8. Still open: the teeth use the effect's lightest tone, not the character's own tooth colour.
+- A smoother, shaded "growing out of the mouth" jaw was tried and lost to these flat outlined jaws in a blind review (5/5/5 vs 8/7/6): flat bands with a black outline and plain triangle teeth match how the sprite itself is drawn. Don't bring soft banded shading back for jaws.
+
+## Tuning effects: use the test creature, never the cast
+
+Prove and tune effects (new ones, or changes like the bite above) on **Bogmaw**, an original code-drawn swamp toad: `python3 skills/openro-quality/pixel-keyframe/testchar/make_bogmaw.py /tmp/bog/keys` writes rest, wind-up and impact keys plus `keys.json`, then `animate` it with the recipe. Don't tune on the ACL cast or any show's character, and don't recreate a show's signature technique in Open-Ro. Applying the effect layer to the cast is the owner's desktop pipeline's job, through his own art steps (see `docs/desktop-note-effect-layer-cast-20261211.md`). Grade every change with a fresh blind reviewer, old vs new, before it becomes the default.
 
 ## Uncovered-looking characters
 
