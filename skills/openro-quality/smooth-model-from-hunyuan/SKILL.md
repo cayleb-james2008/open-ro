@@ -37,7 +37,7 @@ Free parts only: Hunyuan3D-2mv in the ComfyUI already on his desktop (shape only
 
 4. **Grade with a fresh agent, then touch up.** Give an agent that didn't build it only the PNGs (`renders/raw_vs_final.png`, `turntable_sheet.png`, `compare_views.png`, a head close-up) and the sheet. Ask for scores out of 10 on: better than raw, reads as the sheet, surface, texture, shippable; and a list of defects with where they are. Fix and rerun until it scores shippable. Fixes that are settings go in the `run` command; anything the scripts can't fix is a touch-up round (below).
 
-5. **Into Studio (his desktop session).** Import 3D, `NAME.fbx`, check it reads about `--studs` tall. It is a static mesh: rig it with Studio's auto rig or the voxel route's rig if it needs to move. Uploading or publishing waits for his look.
+5. **Into Studio (his desktop session).** Import 3D, `NAME.fbx`, check it reads about `--studs` tall. It is a static mesh. A character that moves, wears clothes or carries gear goes on to `roblox-character-kit`, which rigs it as R15 and splits off the clothing and props. Uploading or publishing waits for his look.
 
 ## Touch-up rounds: rebuild what Hunyuan got wrong
 
