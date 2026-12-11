@@ -10,7 +10,7 @@ Top simulators feel good because every action fires 4 to 8 stacked layers inside
 ## "Never a Flat PNG Thrown at an Enemy" — Fluid Combat Standard
 owner(2026-12-10): "having it actually generate enough frames/making a fluid animation with the attacks and making them something more than just a png being thrown at an enemy"
 
-- Character kits and attack VFX must deliver fluid multi-frame animation, made with the base-first default in `playbook/workflows/02-art-pipeline.md` (ChatGPT base still, key poses by edit, then in-betweens; frame floors per action listed there): a full character attack cycle + multi-frame animated VFX + layered impact burst. Never a single static sprite sliding in a straight line.
+- Character kits and attack VFX must deliver fluid multi-frame animation, made with the pixel-art default in `playbook/workflows/02-art-pipeline.md` (a ChatGPT 4x3 or 4x4 sheet or base still as the start, then in-betweens and synced effects in post; frame floors per action listed there): a full character attack cycle + multi-frame animated VFX + layered impact burst. Never a single static sprite sliding in a straight line.
 - Mandatory 4-beat combat choreography on every attack:
   1. **Anticipation/Charge:** coil-back or release-anchor charge ring before delivery.
   2. **Motion/Delivery:** melee dash/flash-step with 2-3 tinted afterimages, or ranged arcing multi-frame VFX stream with trailing particles and cast recoil.
@@ -20,7 +20,7 @@ owner(2026-12-10): "having it actually generate enough frames/making a fluid ani
 - **Two-Sheet Character + Dedicated 3-Effect FX Architecture.** owner(2026-12-10): "you could even do the character sheet + animations and the attach fx on seperate sprite sheet, making maybe 3 different affects for each character, 2 attacks + a ultimate"
   - **Sheet 1 — Character Animation (zero baked VFX):** idle loop, Attack 1 (basic strike), Attack 2 / Ultimate cast.
   - **Sheet 2 — Dedicated Character FX:** Basic Attack 1 FX, Heavy Attack 2 FX, Signature Ultimate FX, alternating Attack 1 & 2 on regular strikes and firing the Ultimate FX on Ults.
-  - Frame counts follow the base-first default in `playbook/workflows/02-art-pipeline.md`, chained across several 1024 sheets when they do not fit one. A one-shot 4×3 kit is a sketch for prototyping only; every shipped hero, goon and boss uses the base-first frames.
+  - Frame counts follow the pixel-art default in `playbook/workflows/02-art-pipeline.md`, chained across several 1024 sheets when they do not fit one. A ChatGPT 4×3 or 4×4 kit is the start, never shipped as it comes out.
 
 ## 2.5D World Depth & Grounded Character Anchoring
 owner(2026-12-10): "The attack effects/how we make them need to be deeply improved or reworked because this is currently NOT working or looking good or fluid. like it doesnt feel like all the characters are really in that pixelated world, not enough depth."; "character fighting animations still arent fluid or up to par, maps are zoomed oddly when in fighting the stages, characters arent on the ground... Also the forge ui is confusing, the whole mechanic needs a rework to how its shown, summon aswell, its far too underwhelming compared to the end goal for the game, High quality fluid pixel art animation throughout. ... theres no hype"
