@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- **Roblox's new particle beta is written into the VFX workflow, and the Luau audit flags it:** `vfx-model-pipeline` explains Detail, Warp, Alpha Erosion and `ParticleEmitter2D`, that they only work in Studio for now, and where each one fits once Roblox ships it live (never on pixel-art sprites). `scripts/luau_slop_audit.py` reports every use as `beta_only_apis`, so no effect ships looking plain to players.
+
 - **Open-Ro is now a playbook:** added `playbook/` (entry file, rules, workflows, checks, per-game notes) for agents that finish and grow Roblox games on top of Roblox Build and Studio. The app is parked and automatic releases are off. Nothing was deleted.
 
 - **Open-Ro only uses the AI you choose, and never switches by itself:** Antigravity is back as an optional choice next to OpenCode Go (still the recommended first option), but nothing is picked, started or guessed for you. With no AI chosen the app shows the plain "choose an AI" setup state instead of finding Antigravity, the OpenCode app or a local AI on its own. If your chosen AI fails, hits its limit, is signed out or refuses, you get that error; Open-Ro no longer hands the turn to the OpenCode app, no longer swaps the setup card to Go, and no longer picks Antigravity for the picture check (it uses the AI you chose if it can look at pictures, or a Gemini or OpenAI key you saved in Settings, and otherwise refuses with a plain reason).

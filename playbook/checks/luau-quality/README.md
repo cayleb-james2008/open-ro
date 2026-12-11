@@ -22,6 +22,7 @@ Optional: `--max-lines N` changes the oversized-file threshold (default `1000`).
 | `type_bypasses` | `--!nocheck`, `luacheck: ignore`, and `:: any` casts | Disables Luau's static safety net right where runtime errors slip through |
 | `workaround_comments` | `-- workaround`, `-- hack`, `-- quick fix`, `-- do not remove`, `-- FIXME` | Unresolved weeds that future agents treat as house patterns |
 | `duplicate_handlers` | Duplicate `.server.luau`/`.client.luau` entry script names or multiple `OnServerEvent:Connect`/`OnServerInvoke =` handlers on the same remote | Prevents silent double-firing merges, purchases, and rewards when an agent leaves a stale duplicate script |
+| `beta_only_apis` | `ParticleEmitter2D` and the ParticleEmitter Detail / Warp / `AlphaErosion` properties (Studio beta, Dec 2026) | Live servers ignore them, so an effect that relies on them looks plain to players; each use needs a passing beta-off look (`vfx-model-pipeline`) |
 | `has_feature_map` | Presence of `features/README.md` or `docs/feature-map.md` | Gives agents and owners one user-POV verification map (see `playbook/workflows/templates/game-feature-map.md`) |
 
 ## Safety and scope
