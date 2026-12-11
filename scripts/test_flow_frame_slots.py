@@ -53,8 +53,9 @@ class _Chooser:
 
 
 class _Page:
-    def __init__(self, fills_slot: bool, card_exists: bool = False):
+    def __init__(self, fills_slot: bool, card_exists: bool = False, rect_none_first: int = 0):
         self.fills_slot, self.clicks, self.uploads = fills_slot, [], []
+        self.rect_none_first, self._rect_calls = rect_none_first, 0
         self.counts = {"card": 1 if card_exists else 0}
         self.keyboard = self
         self.screens = []
@@ -67,7 +68,8 @@ class _Page:
 
     def evaluate(self, js, arg=None):
         if js == flow._SLOT_RECT_JS:
-            return {"x": 10, "y": 10, "w": 80, "h": 45}
+            self._rect_calls += 1
+            return None if self._rect_calls <= self.rect_none_first else {"x": 10, "y": 10, "w": 80, "h": 45}
         if js == flow._IMG_IN_RECT_JS:
             return self.fills_slot
         return ""
@@ -130,3 +132,19 @@ def test_dismiss_overlays_leaves_the_frame_picker_open():
     page.counts[".cdk-overlay-backdrop-showing"] = 1
     flow._dismiss_overlays(page)
     assert page.clicks == []  # picker is a cdk overlay too: closing it here strand the upload click
+
+
+def test_slot_that_appears_after_a_delay_still_fills(monkeypatch, key):
+    monkeypatch.setattr(flow, "_wait_upload_idle", lambda page, timeout_s=60: None)
+    monkeypatch.setattr(flow, "_dismiss_overlays", lambda page: None)
+    page = _Page(fills_slot=True, card_exists=True, rect_none_first=3)
+    flow._attach_frame_slot(page, "Start", key)  # composer rebuilds Start/End after a mode switch
+
+
+def test_slot_that_never_appears_stops_without_clicking(monkeypatch, key):
+    monkeypatch.setattr(flow, "_wait_upload_idle", lambda page, timeout_s=60: None)
+    monkeypatch.setattr(flow, "_dismiss_overlays", lambda page: None)
+    page = _Page(fills_slot=False, rect_none_first=9999)
+    with pytest.raises(flow.SlotNotFilled):
+        flow._attach_frame_slot(page, "Start", key)
+    assert page.clicks.count("slot") == 0

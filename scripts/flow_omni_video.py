@@ -194,6 +194,11 @@ def _attach_frame_slot(page: Any, slot_label: str, image_path: Path, attempts: i
         raise FileNotFoundError(f"Frame image not found: {image_path}")
     for attempt in range(1, attempts + 1):
         rect = page.evaluate(_SLOT_RECT_JS, slot_label)
+        for _ in range(10):  # a mode switch rebuilds the Start/End boxes; give the composer a moment
+            if rect is not None:
+                break
+            page.wait_for_timeout(500)
+            rect = page.evaluate(_SLOT_RECT_JS, slot_label)
         if rect is None:
             raise SlotNotFilled(f"no '{slot_label}' frame slot on the page: is the composer in Frames mode?")
         page.locator("button", has_text=re.compile(rf"^\s*{re.escape(slot_label)}\s*$")).last.click()
@@ -244,6 +249,10 @@ def configure_composer(page: Any, *, mode: str, model: str, aspect: str, resolut
         page.wait_for_timeout(300)
 
     mode_label = "Ingredients" if mode == "ingredients" else "Frames"
+    for _ in range(20):  # the Video tab re-renders its mode buttons after the click; a silent skip here strands Ingredients mode
+        if page.locator(".cdk-overlay-pane button", has_text=mode_label).count() > 0:
+            break
+        page.wait_for_timeout(250)
     mode_btn = page.locator(".cdk-overlay-pane button", has_text=mode_label)
     if mode_btn.count() > 0:
         mode_btn.first.click()
@@ -291,6 +300,13 @@ def configure_composer(page: Any, *, mode: str, model: str, aspect: str, resolut
     )
     page.keyboard.press("Escape")
     page.wait_for_timeout(400)
+    if mode == "frames":
+        for _ in range(10):
+            if page.evaluate(_SLOT_RECT_JS, "Start") is not None:
+                break
+            page.wait_for_timeout(500)
+        else:
+            raise SlotNotFilled("composer did not switch to Frames mode: no Start frame slot after switching")
     return str(credit_line)
 
 
