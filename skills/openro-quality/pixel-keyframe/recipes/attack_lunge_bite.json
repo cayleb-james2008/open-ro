@@ -1,0 +1,193 @@
+{
+ "action": "attack",
+ "loop": false,
+ "planted": false,
+ "rest": "rest",
+ "fxPalette": "cursed",
+ "about": "Grade 4 Curse's own move: rears back, lunges and bites. Cursed energy flares on the wind-up, a bite snap lands in front of its mouth. Nothing enters from outside the body.",
+ "poses": [
+  {
+   "key": "rest",
+   "hold": 3,
+   "note": "rest"
+  },
+  {
+   "key": "rest",
+   "sy": 0.95,
+   "sx": 1.03,
+   "lean": -2.5,
+   "hold": 2,
+   "fx": [
+    [
+     "aura",
+     0,
+     {
+      "strength": 0.6
+     }
+    ]
+   ],
+   "note": "crouch, energy gathers"
+  },
+  {
+   "key": "attack_windup",
+   "fwd": -1,
+   "sy": 0.97,
+   "hold": 2,
+   "fx": [
+    [
+     "aura",
+     1,
+     {
+      "strength": 0.9
+     }
+    ]
+   ],
+   "note": "rears up (key)"
+  },
+  {
+   "key": "attack_windup",
+   "fwd": -2,
+   "sy": 1.03,
+   "lean": -2,
+   "hold": 3,
+   "fx": [
+    [
+     "aura",
+     2,
+     {
+      "strength": 1.2
+     }
+    ]
+   ],
+   "note": "top of the wind-up"
+  },
+  {
+   "key": "attack_windup",
+   "fwd": 1,
+   "sx": 1.05,
+   "sy": 0.96,
+   "lean": 6,
+   "hold": 1,
+   "fx": [
+    [
+     "aura",
+     0,
+     {
+      "strength": 1.0
+     }
+    ]
+   ],
+   "note": "tips forward"
+  },
+  {
+   "key": "attack_impact",
+   "fwd": -1,
+   "sx": 0.9,
+   "sy": 1.05,
+   "lean": -5,
+   "hold": 1,
+   "fx": [
+    [
+     "streaks",
+     0,
+     {
+      "length": 0.08
+     }
+    ]
+   ],
+   "note": "launch: stretched, still near its spot"
+  },
+  {
+   "key": "attack_impact",
+   "fwd": 9,
+   "sx": 1.07,
+   "sy": 0.97,
+   "lean": 3,
+   "hold": 1,
+   "airborne": true,
+   "fx": [
+    [
+     "streaks",
+     0
+    ],
+    [
+     "bite",
+     0,
+     {
+      "size": 0.34
+     }
+    ]
+   ],
+   "note": "lunge, jaws open"
+  },
+  {
+   "key": "attack_impact",
+   "fwd": 15,
+   "hold": 1,
+   "fx": [
+    [
+     "streaks",
+     1
+    ],
+    [
+     "bite",
+     1,
+     {
+      "size": 0.34
+     }
+    ]
+   ],
+   "note": "jaws closing"
+  },
+  {
+   "key": "attack_impact",
+   "fwd": 16,
+   "sy": 0.97,
+   "sx": 1.02,
+   "lean": 1,
+   "hold": 3,
+   "fx": [
+    [
+     "bite",
+     2,
+     {
+      "size": 0.34
+     }
+    ]
+   ],
+   "note": "CHOMP"
+  },
+  {
+   "key": "attack_impact",
+   "fwd": 13,
+   "sy": 0.99,
+   "lean": -1.5,
+   "hold": 2,
+   "fx": [
+    [
+     "bite",
+     3,
+     {
+      "size": 0.34
+     }
+    ]
+   ],
+   "note": "holds the bite"
+  },
+  {
+   "key": "rest",
+   "fwd": 3,
+   "sy": 0.95,
+   "sx": 1.03,
+   "lean": 1.5,
+   "hold": 2,
+   "note": "lands in its crouch"
+  },
+  {
+   "key": "rest",
+   "sy": 1.008,
+   "hold": 3,
+   "note": "rest"
+  }
+ ]
+}

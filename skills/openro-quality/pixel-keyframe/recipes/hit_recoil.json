@@ -1,0 +1,120 @@
+{
+ "action": "hit",
+ "loop": false,
+ "planted": false,
+ "rest": "rest",
+ "fxPalette": "cursed",
+ "about": "Recoil only: flash, squashed onto its hit key, thrown back, cursed energy droplets burst out of the body, sinks back into its crouch. Nothing comes in from outside the frame.",
+ "poses": [
+  {
+   "key": "rest",
+   "hold": 1,
+   "note": "rest"
+  },
+  {
+   "key": "rest",
+   "fwd": -1,
+   "lean": -3,
+   "sy": 1.02,
+   "flash": true,
+   "hold": 1,
+   "note": "struck: flash"
+  },
+  {
+   "key": "hit",
+   "fwd": -1,
+   "sy": 0.94,
+   "sx": 1.04,
+   "flash": true,
+   "hold": 1,
+   "note": "hit key, squashed by the blow"
+  },
+  {
+   "key": "hit",
+   "fwd": -2,
+   "sy": 1.02,
+   "lean": -2,
+   "shake": 2,
+   "hold": 1,
+   "fx": [
+    [
+     "wisps",
+     0
+    ]
+   ],
+   "note": "thrown back, energy knocked out"
+  },
+  {
+   "key": "hit",
+   "fwd": -2,
+   "lean": -2.5,
+   "shake": -1,
+   "hold": 2,
+   "fx": [
+    [
+     "wisps",
+     1
+    ]
+   ]
+  },
+  {
+   "key": "hit",
+   "fwd": -1,
+   "sy": 0.97,
+   "lean": 0,
+   "hold": 1,
+   "fx": [
+    [
+     "wisps",
+     2
+    ]
+   ]
+  },
+  {
+   "key": "hit",
+   "fwd": -1,
+   "sy": 0.9,
+   "sx": 1.04,
+   "lean": 5,
+   "hold": 1,
+   "fx": [
+    [
+     "wisps",
+     3
+    ]
+   ],
+   "note": "slumps forward and down"
+  },
+  {
+   "key": "rest",
+   "fwd": -7,
+   "sy": 1.04,
+   "sx": 0.97,
+   "lean": -3,
+   "hold": 1,
+   "note": "back in its crouch, still stiff"
+  },
+  {
+   "key": "rest",
+   "sy": 0.95,
+   "sx": 1.03,
+   "lean": 1,
+   "hold": 2,
+   "note": "settles",
+   "fwd": -3
+  },
+  {
+   "key": "rest",
+   "sy": 1.01,
+   "lean": -0.4,
+   "hold": 2,
+   "note": "overshoot",
+   "fwd": -1
+  },
+  {
+   "key": "rest",
+   "hold": 3,
+   "note": "rest"
+  }
+ ]
+}

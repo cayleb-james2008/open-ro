@@ -13,7 +13,7 @@ Cayleb's rulings on the art, one file each. Every agent doing art for an Open-Ro
 | [ART-007](ART-007-no-clipping.md) | Nothing clips out of frame, neither the character nor any effect |
 | [ART-008](ART-008-keypose-sheet-omni.md) | A start/end pose sheet from his image tool, Omni 1.2 Flash in Flow draws the motion between |
 | [ART-009](ART-009-whole-action-omni-clips.md) | One Omni clip per whole action from its start key; the end pose is a note, not a reject (changes part of ART-008) |
-| [ART-010](ART-010-locked-camera.md) | Convert locks the camera: each pose keeps the start key's body size (within 1.1x) and planted feet stay within 2 px |
+| [ART-010](ART-010-locked-camera.md) | Convert locks the camera: each pose keeps the start key's body size (within 1.1x) and planted feet stay within 2 px || [ART-014](ART-014-frame-by-frame-pixel-default.md) | ACL and pixel art only: characters animated frame by frame from his 4x4 reference sheet (`pixel-keyframe`), replacing the Omni route as the default there |
 - ART-011: Omni prompt rules (own-move effects on attack/skill/ultimate, wide padded framing, hit recoil-only) and the pass rule (start match + clearly same character + nothing cut off; size/foot drift reported, Cayleb's eye final).
 - ART-012: padded framing (`prep --roomy`: key small and low on a larger canvas), `edgeTouch` flag with rerun-only-those, parallel Flow generations, one seed per move unless framing/prompt rules break, timeouts everywhere.
 - ART-013: Ingredients route — start and end poses as padded ingredients, prompt from first pose to second, wide locked shot; Finger Bearer attack test first, roster switch after Cayleb's look.

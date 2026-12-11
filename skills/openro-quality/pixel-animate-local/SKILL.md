@@ -1,9 +1,11 @@
 ---
 name: pixel-animate-local
-description: Use when animating a pixel-art character, goon or boss for an Open-Ro game: the default is a 4x3 start/end key pose sheet from the owner's image tool sliced with pixel_frames.py keysheet, then Omni 1.2 Flash in Google Flow drawing each whole action as one clip from its start key (Omni route). Also covers animating on the owner's own computer for free (no PixelLab, no paid API; NVIDIA or AMD ROCm, including Ryzen AI Max / Strix Halo), when PixelLab credits run out, when comparing a free route against PixelLab, when setting up ComfyUI and open video models for sprite animation. Same input (the 128 px master) and the same checks as the PixelLab route in pixel-animate-from-chatgpt.
+description: Fallback routes for pixel-art animation in an Open-Ro game (the default is now frame by frame in the pixel-keyframe skill, ART-014): Omni 1.2 Flash in Google Flow drawing an action from a start key (Omni route) when a 4x4 reference sheet can't cover it. Also covers animating on the owner's own computer for free (no PixelLab, no paid API; NVIDIA or AMD ROCm, including Ryzen AI Max / Strix Halo), when PixelLab credits run out, when comparing a free route against PixelLab, when setting up ComfyUI and open video models for sprite animation. Same input (the 128 px master) and the same checks as the PixelLab route in pixel-animate-from-chatgpt.
 ---
 
 # Pixel animation, free and local: open video model draws, code snaps to the master
+
+**Not the default since Dec 11 (ART-014):** pixel-art characters, and all of Anime Card Legends, are animated frame by frame from the owner's 4x4 reference sheet with the `pixel-keyframe` skill. Use the routes here only as a fallback.
 
 Cayleb's art decisions are in `decisions/` at the repo root (ART-001 to ART-010: no paid PixelLab, 128/192 px, drawn poses, no ChatGPT frames, real IP in show outfits, clean frames, no clipping, start/end pose sheet with Omni drawing the motion, one Omni clip per whole action). Read them before starting; they outrank anything below that disagrees.
 
