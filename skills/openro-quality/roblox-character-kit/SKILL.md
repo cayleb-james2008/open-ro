@@ -5,6 +5,8 @@ description: Make a full Roblox character for a 3D game (rigged R15 body, face, 
 
 # Roblox character kit
 
+> **On hold (2026-12-11).** Owner, his words: "lets also just stop the 3d crap for now, and put that on the backseat for later". Done: `scripts/roblox_character.py` (run, check, render), `src/templates/CharacterKit.luau`, desktop notes 1 to 3, decision MODEL-003; `check` passes on a test mannequin and on the Hunyuan Bramble body. Not done: the three Brannoc Vell sheets (desktop note 1, not drawn yet), his okay on them, the two Hunyuan runs, a fresh grader, and the Studio test of the Open-Ro cage. Pick up at desktop note 1 when he says so.
+
 Decision: `decisions/MODEL-003-character-kit.md`. Owner, 2026-12-11: "make a roblox version of ... a 3d model character", "so all the accescories, face, all that jazz", "clothes", "and make it into a workflow we can use", "for those things on roblox". Then: "sure go with an original".
 
 Use it for any character that is more than a basic block boy and has to wear clothes and carry things (see `smooth-model-from-hunyuan`, "When to use it"). A block boy goes to the normal tools. Original characters only: never a real anime character or a lookalike, and never someone else's artwork as the reference.
