@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- **Games start from one core player:** the launch loop now asks for one reference game, one player type, one core mechanic and one emotion before building, a win condition a new player reads within a minute, and a post-launch check of who actually joined ("people also joined" plus asking players) against who the game was made for. Weekly updates run each idea past that core player first. Lessons from Tizzy RBLX's Boats Go Boom post-mortem.
+
 - **Roblox's new particle beta is written into the VFX workflow, and the Luau audit flags it:** `vfx-model-pipeline` explains Detail, Warp, Alpha Erosion and `ParticleEmitter2D`, that they only work in Studio for now, and where each one fits once Roblox ships it live (never on pixel-art sprites). `scripts/luau_slop_audit.py` reports every use as `beta_only_apis`, so no effect ships looking plain to players.
 
 - **Open-Ro is now a playbook:** added `playbook/` (entry file, rules, workflows, checks, per-game notes) for agents that finish and grow Roblox games on top of Roblox Build and Studio. The app is parked and automatic releases are off. Nothing was deleted.
