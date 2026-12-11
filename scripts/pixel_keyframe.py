@@ -755,10 +755,11 @@ def fx_jaws(L: Layer, lm: dict, phase: int, size: float, burst: bool = True, bac
     cx = front + f * 0.40 * R
     hx, hy = cx, my
     ln = half / 0.75
-    gap = {0: 0.55, 1: 0.34, 2: 0.24}.get(phase)
+    gap = {0: 0.55, 1: 0.34, 2: 0.3}.get(phase)
     if gap is not None:
         band = np.zeros((h, w), bool)
         fangs = np.zeros((h, w), bool)
+        rows = []
         for side, k_side in ((-1, 1.0), (1, 0.85)):
             yj = my + side * gap * R * k_side
             n = 22
@@ -767,14 +768,47 @@ def fx_jaws(L: Layer, lm: dict, phase: int, size: float, burst: bool = True, bac
             rad = [(0.07 * R + 1.4) * (0.55 + 0.45 * math.sin(math.pi * u)) for u in us]
             band |= _arc_m(h, w, pts, rad)
             # clamped: the two rows sit half a fang apart, so they interlock
-            fang_us = ((0.25, 0.85), (0.55, 1.0), (0.85, 0.7)) if side < 0 else ((0.4, 0.85), (0.7, 0.8))
+            if phase == 2:
+                # shut: even, staggered fangs that each just reach the bite line, so the closed
+                # jaw reads as one neat zigzag of teeth instead of a cluster of crossing spikes
+                fang_us = ()                         # drawn below as one meshed row
+                rows.append(pts)
+            else:
+                fang_us = ((0.25, 0.85), (0.55, 1.0), (0.85, 0.7)) if side < 0 else ((0.4, 0.85), (0.7, 0.8))
             for u, k in fang_us:
                 i = int(round(u * (n - 1)))
                 x, y = pts[i]
                 base = y - side * (rad[i] - 1)
                 fl = (0.32 * R + 1) * k * k_side
+                if phase == 2:
+                    fl = abs(base - my) + 1          # tip lands just past the bite line
                 fw = 0.10 * R + 0.6
                 fangs |= _poly_m(h, w, [(x - fw, base), (x + fw, base), (x, base - side * fl)])
+        if phase == 2 and len(rows) == 2:
+            # shut: the space between the bands fills with one row of interlocked teeth, light
+            # with a dark zigzag where the upper and lower fangs mesh
+            up, lo = rows
+            fangs = _poly_m(h, w, list(up) + list(lo[::-1])) & ~band
+            zz = np.zeros((h, w), bool)
+            nz = 3
+            x0, x1 = up[0][0], up[-1][0]
+            yt = max(y for _, y in up[len(up) // 3: 2 * len(up) // 3])
+            yb = min(y for _, y in lo[len(lo) // 3: 2 * len(lo) // 3])
+            prev = None
+            for i in range(nz + 1):
+                x = x0 + (x1 - x0) * (0.08 + 0.84 * i / nz)
+                y = yt + (yb - yt) * (0.85 if i % 2 else 0.15)
+                if prev is not None:
+                    seg = [(prev[0] + (x - prev[0]) * t, prev[1] + (y - prev[1]) * t) for t in np.linspace(0, 1, 10)]
+                    zz |= _arc_m(h, w, seg, [0.5] * len(seg))
+                prev = (x, y)
+            band &= ~fangs
+            paint_shape(L, band, f)
+            cf = _clean(fangs)
+            L.a[cf, :3] = L.pal[5]
+            L.a[(zz & cf) | (edge_pixels(cf) & ~_grow(band, 0)), :3] = L.pal[0]
+            L.a[cf, 3] = 255
+            return
         band &= ~fangs
         paint_shape(L, band, f)
         cf = _clean(fangs)
@@ -783,19 +817,23 @@ def fx_jaws(L: Layer, lm: dict, phase: int, size: float, burst: bool = True, bac
         L.a[e, :3] = L.pal[0]
         L.a[cf, 3] = 255
     elif burst and phase == 3:
-        # the clamped jaw crumbles into drops, all ahead of the snout (never back over the face)
+        # after the snap: two or three small sparks right where the jaws met, so the bite ends on
+        # the spot it landed (no loose dots drifting off ahead of the snout)
         m = np.zeros((h, w), bool)
-        k = phase - 3
-        tip = cx + f * 0.3 * R
-        for i, a_deg in enumerate((-55, -20, 15, 50)):
-            if k and i % 2:
-                continue
-            a = math.radians(a_deg)
-            d = (0.5 + 0.25 * k) * R
-            x = tip + f * d * math.cos(a)
-            y = hy + d * math.sin(a) + 2 * k
-            m |= _disc_m(h, w, x, y, max(1.6, (0.05 * R + 1.0) * (1 - 0.2 * k)))
-        paint_shape(L, m, f, hot=False, edge_tone=1)
+        core = np.zeros((h, w), bool)
+        for dx, dy, k in ((0.0, 0.0, 1.0), (0.32, -0.26, 0.65), (0.24, 0.28, 0.55)):
+            x = cx + f * dx * R
+            y = my + dy * R
+            arm = max(2.5, 0.22 * R * k)
+            m |= _poly_m(h, w, [(x - arm, y), (x, y - arm * 0.45), (x + arm, y), (x, y + arm * 0.45)])
+            m |= _poly_m(h, w, [(x, y - arm), (x + arm * 0.45, y), (x, y + arm), (x - arm * 0.45, y)])
+            core |= _disc_m(h, w, x, y, max(0.8, 0.04 * R * k))
+        m = _clean(m)
+        e = edge_pixels(m)
+        L.a[m, :3] = L.pal[3]
+        L.a[core & m, :3] = L.pal[5]
+        L.a[e, :3] = L.pal[0]
+        L.a[m, 3] = 255
 
 
 def fx_burst(L: Layer, x: float, y: float, phase: int, r: float, facing: int = -1) -> None:

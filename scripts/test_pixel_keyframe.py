@@ -57,3 +57,22 @@ def test_real_sheet_attack_keeps_effects_inside_and_on_the_pixel_grid(tmp_path):
     assert r.returncode == 0, r.stderr
     out = json.loads(r.stdout)
     assert out.get("bareBody") is True  # Grade 4 Curse is drawn bare: the check must say so
+
+
+def test_bogmaw_bite_renders_clean(tmp_path):
+    """The original test creature with the default bite recipe: passes every frame check, stays
+    covered, and writes its effect layers."""
+    root = Path(__file__).resolve().parent.parent
+    maker = root / "skills/openro-quality/pixel-keyframe/testchar/make_bogmaw.py"
+    recipe = root / "skills/openro-quality/pixel-keyframe/recipes/attack_lunge_bite.json"
+    keys = tmp_path / "keys"
+    subprocess.run([sys.executable, str(maker), str(keys)], check=True)
+    out = tmp_path / "out"
+    r = subprocess.run([sys.executable, str(root / "scripts/pixel_keyframe.py"), "animate", str(keys),
+                        "--recipe", str(recipe), "--name", "bog_attack", "-o", str(out)],
+                       capture_output=True, text=True)
+    res = json.loads(r.stdout.strip().splitlines()[-1])
+    assert r.returncode == 0 and res["pass"], res
+    assert res["bareBody"] is False
+    fx = sorted((out / "fx").glob("*.png"))
+    assert fx, "no effect layers written"
