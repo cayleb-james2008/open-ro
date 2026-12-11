@@ -260,3 +260,28 @@ def test_keysheet_flags_a_pose_drawn_at_another_scale():
         sheet[:, i * 32:(i + 1) * 32][m] = p[m]
     res = pf.keysheet(sheet, 2, 1, ["rest", "huge"], (32, 32), 28, 16, inset=0)
     assert res["cells"]["huge"]["problems"]
+
+
+def test_keysheet_grows_only_the_sides_a_swing_needs():
+    """A club swung far to the side widens the shared canvas; it must not also add room above
+    the head and under the feet (that pushed goons past what 360p holds at 2x, and the game pins
+    the frame bottom to the ground). Nothing may end up closer than the margin to an edge."""
+    rest = sprite(x=12)
+    swing = np.zeros((32, 64, 4), np.uint8)
+    swing[:, :32] = sprite(x=12)
+    swing[18:20, 20:62] = (*DARK, 255)  # club held straight out to the right, 42 px long
+    sheet = np.zeros((32, 128, 4), np.uint8)
+    sheet[...] = (255, 0, 255, 255)
+    for x0, p in ((0, rest), (64, swing)):
+        m = p[..., 3] > 0
+        sheet[:p.shape[0], x0:x0 + p.shape[1]][m] = p[m]
+    res = pf.keysheet(sheet, 2, 1, ["rest", "attack_impact"], (32, 32), 28, 16, inset=0)
+    w, h = res["size"]
+    assert h == 32 and res["pad"]["top"] == 0 and res["pad"]["bottom"] == 0
+    assert w > 32 and res["pad"]["side"] > 0
+    assert res["ground"] == 28
+    for f in res["frames"].values():
+        assert pf.edge_gap(f) >= 2  # the no-clip margin still holds
+        assert pf.foot_line(f) == 28
+    rest_feet = pf.foot_x(res["frames"]["rest"])
+    assert abs(rest_feet - w / 2) <= 1  # feet stay centred: the game anchors frames at the middle

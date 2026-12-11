@@ -699,18 +699,27 @@ def keysheet(sheet: np.ndarray, cols: int, rows: int, names: list[str], canvas: 
     rest_px = _place(small[rest_name], canvas, ground, None)
     foot_cx = foot_x(rest_px)
     frames = {n: _place(c, canvas, ground, foot_cx) for n, c in small.items()}
-    # Room for the widest pose; every key gets the same pad so all share one canvas.
-    pad = 0
-    widest = max(max(c.shape[1], c.shape[0]) for c in small.values())
-    while True:
-        gaps = [edge_gap(_place(c, (canvas[0] + 2 * pad, canvas[1] + 2 * pad), ground + pad, foot_cx + pad if foot_cx is not None else None))
-                for c in small.values()]
-        if min(g for g in gaps if g is not None) >= margin or pad > widest:
-            break
-        pad += 8
-    if pad:
-        frames = {n: _place(c, (canvas[0] + 2 * pad, canvas[1] + 2 * pad), ground + pad,
-                            foot_cx + pad if foot_cx is not None else None) for n, c in small.items()}
+    # Room for every pose on one shared canvas, added only where a pose needs it. The game shows
+    # battlefield sprites feet-locked (frame bottom pinned to the ground, centred sideways), so the
+    # sides grow together and keep the feet centred; the top grows alone for raised weapons and
+    # the bottom only if something hangs below the ground row. Growing all four sides by the
+    # widest need made a sideways club swing push goons past what 360p holds at 2x.
+    w0, h0 = canvas
+    big = max(max(c.shape[1], c.shape[0]) for c in small.values()) + margin
+    roomy = (w0 + 2 * big, h0 + 2 * big)
+    need = {"side": 0, "top": 0, "bottom": 0}
+    for c in small.values():
+        bb = bbox(_place(c, roomy, ground + big, foot_cx + big if foot_cx is not None else None))
+        if bb is None:
+            continue
+        x0, y0, x1, y1 = bb[0] - big, bb[1] - big, bb[2] - big, bb[3] - big  # on the rules canvas
+        need["side"] = max(need["side"], margin - x0, x1 - (w0 - 1 - margin))
+        need["top"] = max(need["top"], margin - y0)
+        need["bottom"] = max(need["bottom"], y1 - (h0 - 1 - margin))
+    side, top, bottom = (-(-max(0, need[k]) // 2) * 2 for k in ("side", "top", "bottom"))  # even px
+    size = (w0 + 2 * side, h0 + top + bottom)
+    frames = {n: _place(c, size, ground + top, foot_cx + side if foot_cx is not None else None)
+              for n, c in small.items()}
     rest_area = area(frames[rest_name])
     report = {}
     for n, f in frames.items():
@@ -723,8 +732,9 @@ def keysheet(sheet: np.ndarray, cols: int, rows: int, names: list[str], canvas: 
             problems.append(f"{row['edgeGap']} px from the canvas edge: the pose is cut off in its cell; redraw it with room")
         row["problems"] = problems
         report[n] = row
-    return {"frames": frames, "palette": palette, "step": round(step, 3), "pad": pad,
-            "size": [canvas[0] + 2 * pad, canvas[1] + 2 * pad], "ground": ground + pad, "cells": report}
+    return {"frames": frames, "palette": palette, "step": round(step, 3),
+            "pad": {"side": side, "top": top, "bottom": bottom},
+            "size": [size[0], size[1]], "ground": ground + top, "cells": report}
 
 
 # ---------------------------------------------------------------- cli
