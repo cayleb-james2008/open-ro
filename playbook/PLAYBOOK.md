@@ -7,7 +7,7 @@ How to finish, grow and run a Roblox game, for an agent (Antigravity swarm, Clau
 
 ## Before anything
 For Untitled Anime Card Game or Anime Card Legends, read its matching file in `presets/` first and include it in every worker brief. The preset selects the target, art method and release authority for that game.
-1. Read every file in `rules/`. They are standing rules, not suggestions.
+1. Read every file in `rules/`. They are standing rules, not suggestions. The core one for any number (speed, memory, grader score, retention, cost, throughput) is `rules/delusional-goals.md`: an extreme target, prove the floor, never touch tests or graders, measure before and after, checked by `scripts/goal_report.py`.
 2. Read the existing `state/<game>.md` first and keep it current (what shipped, numbers, lessons, open items). Only copy `state/GAME-TEMPLATE.md` when no game state exists; never overwrite existing notes.
 3. When you pick a workflow, load the skills it names for real (Skill tool, or open the SKILL.md and follow it). Naming one in words doesn't count. Every hand-off to another agent names its skills and tells it to load them itself.
 

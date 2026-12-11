@@ -17,3 +17,20 @@ owner(2026-12-09): existing pixel characters can be sharper and more distinct; e
 owner(2026-12-10), on the Killua reference-backed experiment: "that looks more like a minifigure and less like our pixelated character". Reject that candidate. Preserve the established 2D sprite's proportions, silhouette and visible pixel structure; do not accept smooth toy-like or minifigure rendering as an improvement. Judge the processed animation at native game size against the existing in-game kit and the actual Pinterest character reference before changing assets.
 
 Use in-universe epithets or accurate descriptors for public display names; keep existing internal IDs and save keys. Keep outputs, references and review records in this game. Build and test updates against this game's state and cadence. Prepare releases for review; ask before publishing, Discord posts, spending or price changes.
+
+## Stretch targets (delusional goals, `rules/delusional-goals.md`)
+
+owner(2026-12-11): "Good but expand it so much further than that." Every measurable brief for this game starts from these, with the three conditions (prove the floor, don't touch tests or graders, measure before and after) and a goal report that passes `scripts/goal_report.py check`. Where it says "measure first", the first job is the baseline on the named benchmark.
+
+| Area | Stretch target | Benchmark | Today |
+|---|---|---|---|
+| Art | Fresh blind grader 9/10 or more on reads-as-the-move, drawn into the sprite, and clarity at game size, every action | `pixel-keyframe` grader brief, old vs new contact sheets | 6 to 8 (Dec 11) |
+| Art throughput | Whole cast's idle, attack, skill, ultimate, hit in one day, `cover` clean on every character | wall-clock from sheet to merged clips | measure first |
+| Performance | Steady 60 fps (1% low) on a low-end phone | 5-minute floor-10 boss wave, ultimates on, Studio low-end Android emulation, MicroProfiler | measure first |
+| Load | Playable within 5 s of join on that phone | join to first input accepted, same device setting | measure first |
+| Memory | Client under 600 MB | same benchmark, Developer Console memory | measure first |
+| Gameplay | Day-1 retention 40%, first session 25 min median | first-session sim (`workflows/07-launch-loop.md`), then live analytics | measure first |
+| Ads | Click-through 5%, cost per play under $0.02 | Ads Manager per creative (spending stays his word) | measure first |
+| Pipeline cost | 0 Flow credits per character (frame by frame); Omni fallback at most 1 clip per action | credit log per character | 0 for frame-by-frame kits |
+| Workflow throughput | An update every 3 days; idea to private playtest in 48 h | release log | measure first |
+

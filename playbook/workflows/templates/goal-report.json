@@ -1,0 +1,15 @@
+{
+  "goal": "ACL boss wave holds a steady frame rate on a low-end phone",
+  "metric": "1% low fps over the benchmark",
+  "better": "higher",
+  "target": 60,
+  "benchmark": "5-minute floor-10 boss wave, ultimates on, Studio device emulation (low-end Android), MicroProfiler",
+  "before": {"value": 0, "benchmark": "5-minute floor-10 boss wave, ultimates on, Studio device emulation (low-end Android), MicroProfiler"},
+  "after": {"value": 0, "benchmark": "5-minute floor-10 boss wave, ultimates on, Studio device emulation (low-end Android), MicroProfiler"},
+  "floor": {
+    "bottleneck": "only if the target was not reached: what stops it going further",
+    "tried": [{"what": "first thing tried", "value": 0}, {"what": "second thing tried", "value": 0}],
+    "evidence": "profile, measurement or math showing the limit",
+    "challenge": {"by": "fresh agent that did not do the work", "result": "held or beaten", "value": 0}
+  }
+}
