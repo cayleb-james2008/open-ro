@@ -1,0 +1,67 @@
+{
+ "name": "BrambleCourier",
+ "raw": "skills/openro-quality/smooth-model-from-hunyuan/example/bramble-courier/raw.glb",
+ "settings": {
+  "studs": 5.0,
+  "tris": 6000,
+  "yaw": "auto",
+  "voxel": 0.006,
+  "smooth": 12,
+  "symmetry": false,
+  "texture": 1024,
+  "colors": 12,
+  "max_tris": 10000
+ },
+ "steps": {
+  "clean": {
+   "seconds": 14.7,
+   "exit": 0
+  },
+  "paint": {
+   "seconds": 18.3,
+   "exit": 0
+  },
+  "finish": {
+   "seconds": 1.0,
+   "exit": 0
+  },
+  "check": {
+   "seconds": 1.1,
+   "exit": 0
+  },
+  "render": {
+   "seconds": 11.8,
+   "exit": 0
+  },
+  "sheet": {
+   "seconds": 1.4,
+   "exit": 0
+  }
+ },
+ "check": {
+  "pass": true,
+  "problems": [],
+  "measures": {
+   "triangles": 5880,
+   "height_studs": 5.01,
+   "lowest_z": -0.0019,
+   "open_edges": 0,
+   "nonmanifold_edges": 0,
+   "parts": 1,
+   "uv_range": [
+    0.0039,
+    0.9961
+   ],
+   "texture_px": 1024,
+   "iou_front": 0.965,
+   "iou_side": 0.929
+  },
+  "model": "BrambleCourier.fbx"
+ },
+ "fingerprint": {
+  "BrambleCourier.fbx": "a0fcdcb36c864c81",
+  "texture.png": "6cd0a6dd101bd8a9"
+ },
+ "pass": true,
+ "seconds": 48.3
+}

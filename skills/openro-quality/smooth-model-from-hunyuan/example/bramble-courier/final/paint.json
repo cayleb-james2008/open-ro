@@ -1,0 +1,27 @@
+{
+ "pass": true,
+ "texture": "texture.png",
+ "size": 1024,
+ "supersample": 2,
+ "texels": 2602873,
+ "seen_pct": 86.2,
+ "seen_by": {
+  "front": 870075,
+  "side": 729726,
+  "back": 998826,
+  "rside": 766095
+ },
+ "palette": [
+  "#59953b",
+  "#eebe9a",
+  "#6b4021",
+  "#248d95",
+  "#131018",
+  "#ed7925",
+  "#272d4b",
+  "#966131",
+  "#fabe30",
+  "#f5ebcd"
+ ],
+ "seconds": 18.1
+}
