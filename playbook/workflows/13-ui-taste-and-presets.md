@@ -1,0 +1,81 @@
+# UI taste and layout presets
+Skills: `polished-hud`, `ui-critic-rubric`, `studio-pipeline`.
+Tools: `scripts/ui_readability_check.py`, `scripts/verify_captures.py`.
+Pick the preset and the canvas before building the HUD, write the numbers into `state/<game>.md`, then grade the result per the last section and `03-qa-and-playtest.md`. Numbers below come from the 2026-12-11 mobile UI research (Apple HIG, Android accessibility, WCAG 2.2, Epic mobile guidance, Roblox docs) and the Anime Card Legends audit at 844x390.
+
+## Hard rules (numbers first)
+1. **Top bar: read it at runtime, never hard-code 36 or 58.** The reserved strip grew from 36 px to about 58 px and varies by device. Interactive UI gets a ScreenGui with `ScreenInsets = CoreUISafeInsets`; background art gets its own `ScreenInsets = None` ScreenGui; buttons that sit beside the top bar go in a `TopbarSafeInsets` ScreenGui and flex with it. `GuiService.TopbarInset` / `GetGuiInset()` is the live value. A hard-coded 36/58 is a bug even when it looks fine in Studio.
+2. **Tap targets: at least 44 pt drawn, every persistent button.** 44x44 pt is the iOS floor; Android guidance is 48 dp with 8 dp gaps, so design to 44 drawn minimum and keep 8 dp-equivalent gaps. On the phone canvas below that is 68 canvas px tall. The primary CTA runs 64-80 drawn tall. Small icon buttons are not exempt: an icon button under 44 drawn is a missed tap waiting to happen.
+3. **Text floors: 11 pt drawn is the floor, 14 pt drawn is the target for primary labels.** Nothing meant to be read draws under 11 pt on a phone. Primary action labels, currency and headers target 14 pt drawn. Roblox's own floor for auto-scaled text is `MinTextSize` 9 or more — pair any `TextScaled` with a `UITextSizeConstraint` at 9+.
+4. **Canvas math: drawn = canvas TextSize x UIScale. Size FROM the floor, never from desktop intuition.** The phone canvas is the binding constraint: 1200x600 at UIScale 0.65 on 844x390, so the minimum canvas TextSize for the 11 pt floor is ceil(11 / 0.65) = 17 (draws 11.1), and the 14 pt primary target is canvas 22 (draws 14.3). Desktop runs a 1280x720 canvas at UIScale 1.5 on 1920x1080, where the same canvas numbers draw 1.5x — desktop looking fine proves nothing about the phone. Reference token module: Anime Card Legends `src/ui/components/UiTokens.luau` (type scale in canvas units; copy the shape, retune the paint in the game's palette).
+5. **Contrast: 4.5:1 for normal text, 3:1 for large text** (large = 18 pt or more, or 14 pt bold). Text over the 3D world gets a 1-2 px dark `UIStroke`. Never carry state by color alone; pair color with an icon or a label.
+6. **One primary action per surface.** Exactly one button is gold/larger: primary type size at deck height (canvas 22 text, 68 tall on the phone canvas). Every other action on that surface is the quiet style at caption size. Five equal buttons means the player has to read all five to find the one that matters.
+7. **Currency: at most 3 pills**, icon + abbreviated number (1.2K / 3.4M / 5.6B) + a "+" that opens the shop, default TC/TL. The simulator and idle-garden presets stack theirs at BL instead — still 3 max. Never repeat the currency bar inside every panel header.
+8. **Modals: the close X sits inside the modal's top-right corner, at least 44 pt drawn, never straddling the header edge** and never covered by the HUD bar. One popup size family (about 70% of safe-area height), dimmed backdrop (about 0.5 transparency), title top-left or top-center, one sentence and one CTA — no walls of text. Red dots only on something claimable right now, cleared when opened.
+9. **The tutorial/help banner never renders under an open modal and never sits on the stage bar.** Hide it while a modal is open (or dock it clear of both); a banner poking out from under a modal reads as a bug, not a hint.
+10. **Summon odds are one quiet line or list, never rainbow chips.** Put rates behind a rates control, computed from the live weighted config (see `01-economy-and-balance.md`), with pity as a quiet bar plus `x/N` text. Six saturated tier chips on every card is the slop tell this rule exists to kill; spend saturation on the top 2-3 tiers only.
+11. **No stacking, no rainbow.** Border + glow + gradient on the same surface is banned; gradients only for depth, with stops within 15-20% brightness; glow only on the one thing that needs attention. One button construction everywhere (face + darker bevel or bottom shadow + stroke), at most 2 corner radii, one stroke weight (`BorderSizePixel = 0`; use `UIStroke`). Button paint does not change per screen: primary gold, secondary quiet, everywhere.
+12. **No all-caps micro-label noise.** The display font is for numbers, titles and CTAs at 18 pt drawn or more; caps are allowed at primary-label size and up. Below that, use normal case with an icon + number chip — tiny caps labels (COM 47.0%, PITY 4/30M) read as noise at a glance. Emoji are not icons; use one icon family with the same stroke/fill rules.
+13. **Zone budget.** 5-6 active controls visible at once, menus at most 1-2 levels deep. BL is the thumbstick zone and BR holds the phone jump button (70x70 near x 749-819, y 300-370 at 844x390): keep both clear unless the genre hides touch controls (idle, tycoon, obby where BR must stay empty for constant jumping). Custom buttons near the jump button sit relative to it (about 20 px clear), never at fixed coordinates. The center belongs to the world; rails anchor to edges. Usable phone box at 844x390 is roughly 750x311 after insets — an estimate; measure `AbsoluteSize` in the Device Emulator.
+
+## Canvas and type scale (copy-ready)
+Size every token from the drawn floor at the target scale: `min canvas = ceil(drawn floor / UIScale)`. Reference scale from the token module (canvas units):
+
+| Token | Canvas | Drawn on phone (x0.65) | Drawn on desktop (x1.5) | Use |
+|---|---|---|---|---|
+| `caption` | 17 | 11.1 | 25.5 | the floor: any label meant to be read, quiet buttons |
+| `body` | 19 | 12.4 | 28.5 | currencies, stage header, body copy |
+| `primary` | 22 | 14.3 | 33 | the one primary action per surface |
+| `title` | 24 | 15.6 | 36 | panel titles |
+| `display` | 34 | 22.1 | 51 | big numbers, reveal name plates |
+
+Buttons on the phone canvas: deck/icon height 68 (44.2 drawn, the tap floor), nav rail 76x68 (49.4x44.2 drawn). Spacing scale 4/8/12/16/24 canvas; radii: small 6, medium 10, pill full. Keep the scale, retune the numbers if your canvas/scale pair differs — and record your pair in `state/<game>.md` before building.
+
+## Layout presets
+Zones: **TL** top-left under the Roblox menu, **TC** top-center under the top bar, **TR** top-right under the experience controls, **L** left rail, **C** center, **R** right rail, **BL** bottom-left (thumbstick), **BC** bottom-center, **BR** bottom-right (jump). Pick one preset per game (per surface where noted), write it into `state/<game>.md`, and build to it. Every preset obeys the hard rules: max 3 currency pills, one primary action, BL/BR kept clear unless noted.
+
+### Preset A — Anime collector / auto-battler
+- **Lobby zones:** TL nothing critical (menu/chat live here) · TC currency x3 · TR nothing persistent · L nav rail of 4-6 square icon buttons with short labels underneath (Units, Summon, Quests, Shop, Daily) · C world portals (Summon, Story, Challenges, Evolve) — a portal and a button opening the same screen is fine, keep both · R idle/AFK reward collection with its timer · BL keep clear · BC Play · BR keep clear of the jump button (Play sits about 20 px clear, or hide jump in the lobby).
+- **In-match zones:** TC wave counter + base HP · TR-inset or R auto / 2x speed toggles · C the battle · selected-unit panel as a side sheet on the side opposite the selected unit (upgrade, level, sell, targeting — never a centered modal over the board) · BC hotbar of 5-6 slots, each with its cost chip.
+- **Summon zones:** C banner art fills the center · rates control + pity counter/bar quiet at TC · BR/BC corner rotation timer · BC two CTAs with costs showing: 1x quiet, 10x primary.
+- **Button set:** rail icon buttons (Units/Summon/Quests/Shop/Daily), Play, hotbar slots, auto + speed toggles, 1x / 10x summon.
+- **Primary action:** Play in the lobby; 10x summon on the summon screen. One per surface.
+- **Type notes:** currency `body` bold with stroke; wave/HP `body`; pity bar + caption `x/N`; primary labels `primary`.
+
+### Preset B — Simulator
+- **Zones:** TL currency stack (max 3) · TC egg/world timer chips · TR boost + timer chips (small, quiet) · L rail of large square icon buttons (Pets, Shop, Teleport, Rebirth) · C the egg/world interaction · R alerts only when mutable-off in settings (pop-ups are a user setting, never forced) · BL currency variant lives here instead of TL (above the thumbstick zone) — pick one home, not both · BC hatch + auto toggles while at an egg · BR keep clear (jump) unless the genre hides it.
+- **Button set:** L rail icons, hatch, auto-hatch toggle, keep-buttons-open/alert settings toggles.
+- **Primary action:** Hatch (BC, gold) while at an egg; in the hub, the rail's current-goal button (for example Teleport to the next area).
+- **Type notes:** one visual theme and same-size rail buttons across the game; rectangular buttons when they carry text, square for icons; `body` for currency numbers, `primary` only on Hatch.
+
+### Preset C — Idle garden
+- **Zones:** TL currency (max 3, BL variant below) · TC teleport row: SEEDS / GARDEN / SELL (large buttons) · TR restock countdown chip · L nothing persistent · C the garden · R daily-deals tab entry · BL currency variant (pick TL or BL, not both) · BC numbered hotbar of held items · BR keep clear (jump) unless hidden.
+- **Shop modal:** header carries the restock countdown ("new seeds in 1m 52s") as the primary hook — a visible timer in the header, not a floating HUD element — plus an Odds control (quiet line, rule 10), Shop / Daily Deals tabs, close X per rule 8.
+- **Button set:** teleport row (Seeds/Garden/Sell), hotbar slots, shop tabs, buy buttons.
+- **Primary action:** Sell (gold, in the teleport row next to the hotbar); Buy inside the shop modal.
+- **Type notes:** countdown `body` bold in the shop header; hotbar numbers `caption` minimum, `body` preferred; item prices red when unaffordable, never color-only (add the lock/price state in words or icon).
+
+### Preset D — RNG roll
+- **Zones:** TL nothing critical · TC last-roll rarity line (quiet) · TR menu bar (Storage, Collection, Shop, Settings) · L nothing persistent · C the roll stage / aura · R skip-rarity setting lives in Settings · BL pity/count (quiet, caption) · BC the Roll button with Auto Roll + Quick Roll toggles beside it · BR keep clear (jump) unless hidden.
+- **Button set:** Roll, Auto Roll toggle, Quick Roll toggle, menu bar icons, post-roll Equip / Delete.
+- **Primary action:** Roll (BC, the one dominant gold CTA; height at the top of the 64-80 drawn range).
+- **Type notes:** rarity earns its size — `display` only for the rolled result name plate; everything else `body`/`caption`. The cutscene-skip threshold is a player setting; low tiers never block the next roll.
+
+### Preset E — Obby
+- **Zones:** TL nothing critical · TC stage/height counter + timer (the only persistent HUD text) · TR nothing persistent · L small rail (Shop, Settings, Skip Stage) · C the tower/world · R nothing · BL thumbstick (keep) · BC nothing persistent · BR nothing — players jump constantly; BR stays empty, always.
+- **Button set:** shop, settings, skip-stage. Nothing else persistent.
+- **Primary action:** Skip Stage (gold, end of the L rail) — the only gold element; it appears contextually (for example at a checkpoint) rather than sitting hot all run.
+- **Type notes:** counter/timer `body` bold with stroke at TC; at most 5-6 controls on screen total; when in doubt, remove UI — the course is the screen.
+
+### Preset F — Tycoon
+- **Zones:** TL nothing critical · TC cash display (max 3 with any second currency) + rebirth progress bar directly under it · TR nothing persistent · L small rail (Shop, Rebirth, Settings) · C the base; purchases happen through in-world buttons/pads, not HUD buttons · R nothing persistent · BL keep clear · BC nothing persistent · BR keep clear — a tycoon does not need a jump button, so hide touch controls and reclaim the corners for the base view.
+- **Button set:** L rail icons, in-world purchase pads, rebirth CTA (TC, under the cash bar).
+- **Primary action:** Rebirth — quiet while unaffordable, gold the moment it is affordable. Shop stays quiet; the in-world pad under the player's feet is the moment-to-moment action.
+- **Type notes:** cash `body` bold (abbreviated); rebirth progress as bar + caption percent; one panel theme across shop/rebirth/settings — mixed shapes and outlines in one HUD read as several UIs combined.
+
+## Grading: before/after evidence
+1. **Before counts.** Run the literal check on the game's UI tree and record the numbers in `state/<game>.md`: `python3 scripts/ui_readability_check.py --root <game-or-src-ui-tree> --phone-scale 0.65 --floor 11` (add `--json` for machine-readable output). It reports a TextSize literal histogram, per-file counts of literals drawing below the 11 pt floor at your phone scale, and warnings for hard-coded topbar 36/58 near GuiService/topbar code. Exit nonzero = at least one literal below floor. It checks literals only — token/variable TextSize is counted as non-literal, not judged, so a green run still needs the captures below.
+2. **Real captures at both viewports.** Studio screenshots at 844x390 and 1920x1080, each passing `scripts/verify_captures.py check <png> --viewport mobile|desktop` (see `03-qa-and-playtest.md` items 1, 5, 17 and 19). Before/after pairs per key screen (HUD, battle, summon idle + results, modals, tutorial).
+3. **Counts from the captures.** Record per screen: sub-floor texts (from the checker, plus token values read by hand), sub-44 pt tap targets (counted on the capture/token sizes — the checker cannot attribute `UDim2` sizes to buttons), covered currency/close/tutorial violations. Zero sub-floor texts and zero sub-floor tap targets is the ship bar; every remaining one is named in `state/<game>.md` with its file.
+4. **Fresh grader, 8/10 per screen.** A reviewer who did not build it grades each screen against this file and the `ui-critic-rubric` skill, seeing the captures and the counts — not the builder's notes. A screen ships at 8/10 or better; below 8 it iterates. The suite staying green never substitutes for the grade.
+5. **Record the delta.** Before/after checker counts, capture paths, grader scores and the one-line verdict per screen go in `state/<game>.md`, so the next UI pass starts from evidence instead of a fresh argument.
