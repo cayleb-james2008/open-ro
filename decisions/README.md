@@ -14,5 +14,6 @@ Cayleb's rulings on the art, one file each. Every agent doing art for an Open-Ro
 | [ART-008](ART-008-keypose-sheet-omni.md) | A start/end pose sheet from his image tool, Omni 1.2 Flash in Flow draws the motion between |
 | [ART-009](ART-009-whole-action-omni-clips.md) | One Omni clip per whole action from its start key; the end pose is a note, not a reject (changes part of ART-008) |
 | [ART-010](ART-010-locked-camera.md) | Convert locks the camera: each pose keeps the start key's body size (within 1.1x) and planted feet stay within 2 px |
+- ART-011: Omni prompt rules (own-move effects on attack/skill/ultimate, wide padded framing, hit recoil-only) and the pass rule (start match + clearly same character + nothing cut off; size/foot drift reported, Cayleb's eye final).
 
 Format: id, the decision as the title, date, who accepted it, why, what it rules out, and where it is enforced.
