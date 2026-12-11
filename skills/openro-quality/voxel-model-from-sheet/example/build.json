@@ -1,8 +1,8 @@
 {
  "pass": true,
  "name": "MossScout",
- "out": "/home/claude/vox2/build",
- "triangles": 386,
+ "out": "build",
+ "triangles": 176,
  "voxels": 7212,
  "height_studs": 5.0,
  "height_m": 1.4000000000000001,
@@ -17,5 +17,14 @@
  ],
  "idle_frames": 60,
  "fps": 30,
- "palette": 10
+ "palette": 10,
+ "texture": "atlas",
+ "texture_size": [
+  512,
+  256
+ ],
+ "texel_px": 4,
+ "objects": [
+  "MossScout"
+ ]
 }

@@ -124,3 +124,78 @@ def test_a_legless_blob_gets_head_and_torso_only():
     lab, info = vf.find_parts(F)
     assert not info["legs"] and not info["arms"]
     assert set(lab[F].tolist()) <= {"Head", "Torso"}
+
+
+# ---- detail: texture atlas, baked shading, accessories, glow
+
+def test_atlas_merges_across_colours_and_keeps_each_voxel_colour():
+    # a 4-wide, 1-deep, 1-tall bar: red, red, blue, blue
+    pal = [[200, 0, 0], [0, 0, 200]]
+    model = {"palette": pal, "voxels": [[x, 0, 0, "Torso"] + [0 if x < 2 else 1] * 6 for x in range(4)]}
+    verts, polys, uvs, keys, atlas, px = vf.atlas_mesh(model, px=4, ao=False, bevel=0)
+    assert len(polys) == 6  # one quad per side, colour doesn't split it
+    front = [i for i, p in enumerate(polys) if all(abs(verts[v][1]) < 1e-9 for v in p)][0]
+    h, w = atlas.shape[:2]
+    us = [u * w for u, v in uvs[front]]
+    vs = [v * h for u, v in uvs[front]]
+    # on a -Y face, u runs along z and v along x: the bar's two ends are the first and last rows
+    mid_u = int((min(us) + max(us)) / 2)
+    first, last = atlas[int(min(vs)) + 1, mid_u], atlas[int(max(vs)) - 2, mid_u]
+    assert first[0] > 0.6 and last[2] > 0.6  # red end and blue end
+
+
+def test_ao_darkens_a_corner():
+    model = {"palette": [[200, 200, 200]],
+             "voxels": [[0, 0, 0, "Torso"] + [0] * 6, [1, 0, 0, "Torso"] + [0] * 6, [1, 0, 1, "Torso"] + [0] * 6]}
+    occ = {(0, 0, 0), (1, 0, 0), (1, 0, 1)}
+    # the top face of voxel (0,0,0) meets the wall (1,0,1) along its +x edge
+    ao = vf._corner_ao(occ, "pz", 0, 0, 0)  # pz: u = y, v = x
+    assert max(ao) >= 1 and min(ao) == 0
+
+
+def test_accessory_override_and_glow(tmp_path):
+    sheet = tmp_path / "sheet.png"
+    ts.make_warden_sheet().save(sheet)
+    assert vf.main(["cut", str(sheet), "--out", str(tmp_path / "views")]) == 0
+    parts = {"torso_x": [7, 21], "accessories": [{"name": "Staff", "x": [2, 4], "z": [0, 41], "parent": "RightArm"},
+                                                 {"name": "Staff", "x": [0, 6], "z": [41, 64], "parent": "RightArm"}]}
+    model = vf.carve(tmp_path / "views", 64, 24, parts, glow_colors=ts.GLOW_COLORS)
+    names = {v[3] for v in model["voxels"]}
+    assert "Staff" in names and {"Head", "Torso", "LeftArm", "RightArm"} <= names
+    glow = [v for v in model["voxels"] if v[10]]
+    assert glow and all(v[3] in ("Staff", "Head") for v in glow)  # the crystal and the eyes
+    # the staff seen in the side view is not painted onto the body's side faces
+    # (rows above the belt: their side faces show robe, steel or trim, never the staff's wood)
+    pal = np.array(model["palette"])
+    wood = np.array(ts.WOOD)
+    robe = [v for v in model["voxels"] if v[3] in ("Head", "Torso") and 28 <= v[2] <= 36]
+    assert robe
+    for v in robe:
+        for f in (4, 5):
+            assert np.abs(wood - pal[v[f]]).sum(axis=1).min() > 30, (v, pal[v[f]])
+    vf.apply_edits(model, [{"op": "glow", "box": [0, 0, 0, 63, 63, 0], "off": True}])
+
+
+@pytest.mark.skipif(not _has_bpy(), reason="needs Blender's bpy module (pip install bpy) for build and check")
+def test_detailed_build_has_a_staff_bone_and_a_glow_mesh(tmp_path):
+    sheet = tmp_path / "sheet.png"
+    ts.make_warden_sheet().save(sheet)
+    assert vf.main(["cut", str(sheet), "--out", str(tmp_path / "views")]) == 0
+    (tmp_path / "parts.json").write_text(json.dumps(
+        {"torso_x": [7, 21], "accessories": [{"name": "Staff", "x": [2, 4], "z": [0, 41], "parent": "RightArm"},
+                                             {"name": "Staff", "x": [0, 6], "z": [41, 64], "parent": "RightArm"}]}))
+    assert vf.main(["carve", str(tmp_path / "views"), "--out", str(tmp_path / "m.vox.json"), "--height", "64",
+                    "--parts", str(tmp_path / "parts.json"), "--glow", ",".join(ts.GLOW_COLORS)]) == 0
+    r = subprocess.run([sys.executable, str(HERE / "voxel_forge.py"), "build", str(tmp_path / "m.vox.json"),
+                        "--out", str(tmp_path / "b"), "--name", "W", "--studs", "6"],
+                       capture_output=True, text=True, timeout=600)
+    assert r.returncode == 0, r.stderr[-2000:]
+    b = json.loads((tmp_path / "b" / "build.json").read_text())
+    assert "Staff" in b["bones"] and "W_Glow" in b["objects"] and b["texture"] == "atlas"
+    assert max(b["texture_size"]) <= 1024
+    r = subprocess.run([sys.executable, str(HERE / "voxel_check.py"), str(tmp_path / "b" / "W.fbx"),
+                        "--front", str(tmp_path / "views" / "front.png"), "--studs", "6",
+                        "--out", str(tmp_path / "check.json")], capture_output=True, text=True, timeout=600)
+    rep = json.loads((tmp_path / "check.json").read_text())
+    assert rep["pass"], rep["problems"]
+    assert "Staff" in rep["measures"]["moving_bones"]

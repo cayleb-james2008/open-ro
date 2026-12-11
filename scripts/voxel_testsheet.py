@@ -7,6 +7,7 @@ each view (the cutter has to ignore labels). The character is original, made onl
 test the pipeline; it is not anyone's IP.
 
   python3 scripts/voxel_testsheet.py out/moss-scout-sheet.png
+  python3 scripts/voxel_testsheet.py out/ember-warden-sheet.png --character ember-warden
 """
 from __future__ import annotations
 
@@ -73,8 +74,164 @@ def make_sheet(seed: int = 7) -> Image.Image:
     return img
 
 
+# --------------------------------------------------------------------------- Ember Warden
+# A second, more detailed original test character: a hooded warden in a crimson robe with
+# steel pauldrons, gold trim, glowing eyes under the hood and a staff with a glowing ember
+# crystal. Painted with three tones per shape (light from the upper left) so the voxel
+# route has real shading, small details and glow to keep. Not anyone's IP.
+
+def _tones(base, dark=0.68, light=1.28):
+    return (tuple(int(min(255, c * light)) for c in base), base, tuple(int(c * dark) for c in base))
+
+
+ROBE = _tones((150, 32, 40))
+TRIM = ((250, 214, 120), (222, 170, 60), (160, 108, 30))
+STEEL = _tones((150, 158, 172), 0.66, 1.38)
+LEATHER = _tones((96, 58, 36))
+PANTS2 = _tones((56, 50, 64))
+WOOD = _tones((120, 78, 44))
+HOOD_IN = ((40, 24, 32),) * 3
+EYE_GLOW = ((255, 132, 40),) * 3
+CRYSTAL = ((255, 240, 190), (255, 128, 36), (240, 96, 24))
+GLOVE = _tones((70, 44, 34))
+
+GLOW_COLORS = ["#ff8428", "#fff0be", "#f06018"]  # eyes and crystal: pass to carve --glow
+
+
+def _warden_views():
+    """(kind, geometry, tones, light) per shape, design units: x right, z up from the feet.
+
+    kind 'poly' takes a point list, 'ellipse' a box (x0, z0, x1, z1). light 'l' = lit from the
+    left of the picture, 'r' from the right (the back view is mirrored).
+    """
+    def mirror(shapes):
+        out = []
+        for kind, g, t, lt in shapes:
+            if kind == "poly":
+                out.append((kind, [(-x, z) for x, z in g], t, "l"))
+            else:
+                x0, z0, x1, z1 = g
+                out.append((kind, (-x1, z0, -x0, z1), t, "l"))
+        return out
+
+    boots = [("poly", [(-7.5, 0), (-1.5, 0), (-2, 7), (-7, 7)], LEATHER, "l"),
+             ("poly", [(1.5, 0), (7.5, 0), (7, 7), (2, 7)], LEATHER, "l"),
+             ("poly", [(-7.5, 6), (-1.5, 6), (-1.5, 8), (-7.5, 8)], TRIM, "l"),
+             ("poly", [(1.5, 6), (7.5, 6), (7.5, 8), (1.5, 8)], TRIM, "l")]
+    legs = [("poly", [(-6.5, 8), (-2, 8), (-2, 14), (-6.5, 14)], PANTS2, "l"),
+            ("poly", [(2, 8), (6.5, 8), (6.5, 14), (2, 14)], PANTS2, "l")]
+    robe = [("poly", [(-10, 13), (10, 13), (8, 30), (-8, 30)], ROBE, "l"),
+            ("poly", [(-8, 28), (8, 28), (8, 41), (-8, 41)], ROBE, "l")]
+    staff = [("poly", [(-12.8, 1), (-11.4, 1), (-11.4, 60), (-12.8, 60)], WOOD, "l"),
+             ("poly", [(-13.6, 57), (-10.6, 57), (-10.6, 59), (-13.6, 59)], TRIM, "l"),
+             ("poly", [(-12.1, 58.5), (-9.8, 62.5), (-12.1, 68), (-14.4, 62.5)], CRYSTAL, "l")]
+    arms = [("poly", [(-13.5, 24), (-8.5, 24), (-8.5, 40), (-13.5, 40)], ROBE, "l"),
+            ("poly", [(8.5, 24), (13.5, 24), (13.5, 40), (8.5, 40)], ROBE, "l"),
+            ("poly", [(-14, 23), (-8, 23), (-8, 26), (-14, 26)], TRIM, "l"),
+            ("poly", [(8, 23), (14, 23), (14, 26), (8, 26)], TRIM, "l"),
+            ("poly", [(-13.8, 17), (-8.6, 17), (-8.6, 23), (-13.8, 23)], GLOVE, "l"),
+            ("poly", [(8.6, 17), (13.8, 17), (13.8, 23), (8.6, 23)], GLOVE, "l")]
+    pauldrons = [("ellipse", (-15, 36, -5, 44), STEEL, "l"), ("ellipse", (5, 36, 15, 44), STEEL, "l")]
+    hood = [("poly", [(-7.5, 40), (7.5, 40), (8, 50), (5, 57), (0, 60), (-5, 57), (-8, 50)], ROBE, "l")]
+    front = (boots + legs + robe
+             + [("poly", [(-1.6, 13), (1.6, 13), (1.6, 41), (-1.6, 41)], TRIM, "l"),
+                ("poly", [(-8, 24), (8, 24), (8, 27), (-8, 27)], LEATHER, "l"),
+                ("poly", [(-2, 23.5), (2, 23.5), (2, 27.5), (-2, 27.5)], TRIM, "l"),
+                ("poly", [(-7, 29), (7, 29), (6, 39), (-6, 39)], STEEL, "l"),
+                ("poly", [(-1, 31), (1, 31), (1, 37), (-1, 37)], TRIM, "l")]
+             + arms + pauldrons + hood
+             + [("poly", [(-4.5, 44), (4.5, 44), (5, 50), (3, 54), (-3, 54), (-5, 50)], HOOD_IN, "l"),
+                ("poly", [(-3.4, 48), (-1.4, 48), (-1.4, 49.6), (-3.4, 49.6)], EYE_GLOW, "l"),
+                ("poly", [(1.4, 48), (3.4, 48), (3.4, 49.6), (1.4, 49.6)], EYE_GLOW, "l")]
+             + staff)
+    back = (boots + legs + robe
+            + [("poly", [(-8, 24), (8, 24), (8, 27), (-8, 27)], LEATHER, "r"),
+               ("ellipse", (-3.5, 30, 3.5, 37), TRIM, "r"),
+               ("ellipse", (-2, 31.5, 2, 35.5), ROBE, "r")]
+            + arms + pauldrons + hood
+            + [("poly", [(-0.6, 42), (0.6, 42), (0.6, 58), (-0.6, 58)], TRIM, "r")]
+            + mirror(staff))
+    back = [(k, g, t, "r" if lt == "l" else lt) for k, g, t, lt in back]
+    # side: faces image-left, x is depth with the front negative
+    side = [("poly", [(-5, 0), (5, 0), (4, 7), (-3, 7)], LEATHER, "l"),
+            ("poly", [(-3.5, 6), (4.5, 6), (4.5, 8), (-3.5, 8)], TRIM, "l"),
+            ("poly", [(-3, 8), (3, 8), (3, 14), (-3, 14)], PANTS2, "l"),
+            ("poly", [(-6.5, 13), (6.5, 13), (5, 30), (-5, 30)], ROBE, "l"),
+            ("poly", [(-5, 28), (5, 28), (5, 41), (-5, 41)], ROBE, "l"),
+            ("poly", [(-5.4, 24), (5.4, 24), (5.4, 27), (-5.4, 27)], LEATHER, "l"),
+            ("poly", [(-5.6, 29), (-3, 29), (-3, 39), (-5.6, 39)], STEEL, "l"),
+            ("poly", [(-2.4, 24), (2.4, 24), (2.4, 40), (-2.4, 40)], ROBE, "l"),
+            ("poly", [(-2.8, 23), (2.8, 23), (2.8, 26), (-2.8, 26)], TRIM, "l"),
+            ("poly", [(-2.4, 17), (2.4, 17), (2.4, 23), (-2.4, 23)], GLOVE, "l"),
+            ("ellipse", (-5.5, 36, 5.5, 44), STEEL, "l"),
+            ("poly", [(-6.5, 40), (5, 40), (7.5, 47), (6, 56), (1, 60), (-4, 58), (-7, 52)], ROBE, "l"),
+            ("poly", [(-7, 44), (-4.5, 44), (-4, 54), (-6.6, 52)], HOOD_IN, "l"),
+            ("poly", [(-6.8, 48), (-5.4, 48), (-5.4, 49.6), (-6.8, 49.6)], EYE_GLOW, "l"),
+            ("poly", [(-0.7, 1), (0.7, 1), (0.7, 60), (-0.7, 60)], WOOD, "l"),
+            ("poly", [(-1.5, 57), (1.5, 57), (1.5, 59), (-1.5, 59)], TRIM, "l"),
+            ("poly", [(0, 58.5), (2.3, 62.5), (0, 68), (-2.3, 62.5)], CRYSTAL, "l")]
+    return [("FRONT", front), ("SIDE", side), ("BACK", back)]
+
+
+def make_warden_sheet(seed: int = 11) -> Image.Image:
+    import numpy as np
+
+    rnd = random.Random(seed)
+    u = 8
+    view_w, view_h = 36 * u, 74 * u
+    W, H = view_w * 3 + u * 12, view_h + u * 12
+    S = SS
+    canvas = np.full((H * S, W * S, 3), 250.0)
+    for i, (label, shapes) in enumerate(_warden_views()):
+        ox = (u * 4 + i * (view_w + u * 2) + view_w // 2) * S
+        base = (u * 3 + view_h - u * 2) * S
+
+        def P(x, z):
+            return (ox + x * u * S, base - z * u * S)
+
+        for kind, g, (hi, mid, lo), lt in shapes:
+            m = Image.new("L", (W * S, H * S), 0)
+            d = ImageDraw.Draw(m)
+            if kind == "poly":
+                d.polygon([P(x, z) for x, z in g], fill=255)
+            else:
+                x0, z0, x1, z1 = g
+                (a, b), (c, e) = P(x0, z1), P(x1, z0)
+                d.ellipse([a, b, c, e], fill=255)
+            mk = np.asarray(m) > 127
+            ys, xs = np.nonzero(mk)
+            if not len(xs):
+                continue
+            uu = (xs - xs.min()) / max(1, xs.max() - xs.min())
+            if lt == "r":
+                uu = 1 - uu
+            vv = (ys.max() - ys) / max(1, ys.max() - ys.min())  # 0 at the bottom
+            tone = np.where((uu < 0.24) & (vv > 0.25), 0, np.where((uu > 0.7) | (vv < 0.12), 2, 1))
+            cols = np.array([hi, mid, lo], dtype=float)
+            canvas[ys, xs] = cols[tone]
+    img = Image.fromarray(np.uint8(canvas.clip(0, 255)), "RGB")
+    d = ImageDraw.Draw(img)
+    for i, (label, _) in enumerate(_warden_views()):
+        ox = (u * 4 + i * (view_w + u * 2) + view_w // 2) * S
+        base = (u * 3 + view_h - u * 2) * S
+        d.text((ox - 14 * S, base + u * 3 * S), label, fill=(120, 120, 120), font_size=11 * S)
+    img = img.resize((W, H), Image.LANCZOS).filter(ImageFilter.GaussianBlur(0.5))
+    a = np.asarray(img).astype(int)
+    a = a + np.array([[rnd.randint(-4, 4) for _ in range(W)] for _ in range(H)])[..., None]
+    return Image.fromarray(np.uint8(a.clip(0, 255)), "RGB")
+
+
+WARDEN_PARTS = {"head_from": 61, "accessories": [{"name": "Staff", "x": [3, 6], "parent": "RightArm"}]}
+
+
 if __name__ == "__main__":
-    out = Path(sys.argv[1] if len(sys.argv) > 1 else "moss-scout-sheet.png")
+    import argparse
+
+    ap = argparse.ArgumentParser(description="draw an original test reference sheet")
+    ap.add_argument("out", nargs="?", default="moss-scout-sheet.png")
+    ap.add_argument("--character", choices=["moss-scout", "ember-warden"], default="moss-scout")
+    args = ap.parse_args()
+    out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    make_sheet().save(out)
+    (make_warden_sheet() if args.character == "ember-warden" else make_sheet()).save(out)
     print(out)

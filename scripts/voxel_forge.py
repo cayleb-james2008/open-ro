@@ -227,6 +227,11 @@ def _palette(colors, n: int, merge: float = 22.0):
     return np.array([k[0] for k in keep]).round().astype(int)
 
 
+def _hex(c):
+    c = c.lstrip("#")
+    return [int(c[i:i + 2], 16) for i in (0, 2, 4)]
+
+
 def _nearest(pal, rgb):
     """Index of the nearest palette colour for every pixel (in chunks, so big sheets fit in memory)."""
     import numpy as np
@@ -259,22 +264,36 @@ def find_parts(F, overrides: dict | None = None):
     while hip < H and len(runs[hip]) >= 2 and runs[hip][0][1] <= cx <= runs[hip][-1][0] + 0.5:
         hip += 1
     hip = int(o.get("hip", hip))
-    width = np.array([F[z].sum() for z in range(H)])
+    def center_run(z):
+        rs = [r for r in _runs(F[z].tolist(), 0) if r[0] <= cx < r[1] + 0.5]
+        return rs[0] if rs else None
+
+    # widths of the body's own run (a staff or tail beside it doesn't count)
+    cw = np.array([(lambda r: r[1] - r[0] if r else 0)(center_run(z)) for z in range(H)])
     neck = None
     if "head_from" in o:
         neck = int(o["head_from"])
     else:
-        lo, hi = max(hip + 1, int(H * 0.45)), int(H * 0.9)
-        if hi > lo:
-            z = lo + int(np.argmin(width[lo:hi]))
-            above = width[z:].max() if z < H else 0
-            if width[z] <= 0.8 * above:
+        # the head starts at the first row, going up, that is clearly narrower than the shoulders below
+        for z in range(max(hip + 1, int(H * 0.45)), int(H * 0.95)):
+            if 0 < cw[z] <= 0.8 * cw[hip:z].max():
                 neck = z
+                break
         if neck is None:
             neck = int(H * 0.7)
     tz = min(hip, H - 1)
-    trow = np.nonzero(F[tz])[0]
-    tx0, tx1 = o.get("torso_x", [int(trow.min()), int(trow.max()) + 1] if len(trow) else [0, W])
+    if "torso_x" in o:
+        tx0, tx1 = o["torso_x"]
+    else:
+        # torso width: a narrow body row between hips and neck (rows where the arms hang free),
+        # not the hip row, which a robe, a skirt or a staff can widen
+        rows = [z for z in range(hip, max(hip + 1, neck)) if cw[z] > 0] or [tz]
+        ws = sorted(rows, key=lambda z: cw[z])
+        zt = ws[len(ws) // 5]
+        if cw[tz] and cw[tz] < cw[zt]:
+            zt = tz  # a plain hip row (no robe) is the torso's width
+        r = center_run(zt) or (0, W)
+        tx0, tx1 = int(r[0]), int(r[1])
     for z in range(H):
         for x in np.nonzero(F[z])[0]:
             if z >= neck:
@@ -293,13 +312,32 @@ def find_parts(F, overrides: dict | None = None):
         for x in np.nonzero(F[z])[0]:
             if (x < tx0 or x >= tx1) and lab[z + 1, x] in ("LeftArm", "RightArm"):
                 lab[z, x] = lab[z + 1, x]
+    # a robe, skirt or coat that flares wider than the torso below the hands is body, not arm:
+    # "arms_from": z keeps arm labels only from that row up, so the hem keeps the body's full depth
+    if "arms_from" in o:
+        af = int(o["arms_from"])
+        for z in range(min(af, H)):
+            for x in np.nonzero(F[z])[0]:
+                if lab[z, x] in ("LeftArm", "RightArm"):
+                    lab[z, x] = "Torso" if z >= hip else ("RightLeg" if x < cx else "LeftLeg")
+    # accessories (staff, sword, tail, wings...): front columns (and rows) given in the overrides
+    accs = []
+    for acc in o.get("accessories", []):
+        x0, x1 = acc["x"]
+        z0, z1 = acc.get("z", [0, H])
+        for z in range(max(0, z0), min(H, z1)):
+            for x in range(max(0, x0), min(W, x1)):
+                if F[z, x]:
+                    lab[z, x] = acc["name"]
+        accs.append({"name": acc["name"], "parent": acc.get("parent", "Torso"), "y": acc.get("y")})
     has_arms = any((lab == p).any() for p in ("LeftArm", "RightArm"))
     has_legs = hip > 0
     return lab, {"hip": hip, "neck": neck, "torso_x": [int(tx0), int(tx1)], "center_x": float(cx),
-                 "arms": bool(has_arms), "legs": bool(has_legs)}
+                 "arms": bool(has_arms), "legs": bool(has_legs), "accessories": accs}
 
 
-def carve(views_dir: Path, height: int, ncolors: int, parts_override: dict | None = None, square_limbs=True):
+def carve(views_dir: Path, height: int, ncolors: int, parts_override: dict | None = None, square_limbs=True,
+          glow_colors: list | None = None, glow_dist: float = 40.0):
     """Build the voxel model dict from the cut views."""
     import numpy as np
 
@@ -325,15 +363,21 @@ def carve(views_dir: Path, height: int, ncolors: int, parts_override: dict | Non
     srow = np.nonzero(S[tz])[0]
     yc = (srow.min() + srow.max() + 1) / 2 if len(srow) else D / 2
     info["center_y"] = float(yc)
+    acc_y = {acc["name"]: acc["y"] for acc in info["accessories"]}
     vox = np.zeros((W, D, H), dtype=bool)
     for z in range(H):
         for x in np.nonzero(F[z])[0]:
             ys = np.nonzero(S[z])[0]
-            if square_limbs and lab[z, x] in ("LeftArm", "RightArm"):
+            if (square_limbs and lab[z, x] in ("LeftArm", "RightArm")) or lab[z, x] in acc_y:
+                # a limb or accessory is as deep as it is wide, centred on the body (or its own "y"):
+                # the side view can't tell an arm or a staff apart from the body behind it
                 run = [r for r in _runs(F[z].tolist(), 0) if r[0] <= x < r[1]][0]
                 part_cols = [c for c in range(run[0], run[1]) if lab[z, c] == lab[z, x]]
                 t = max(1, len(part_cols))
-                ys = ys[(ys >= yc - t / 2) & (ys < yc + t / 2)]
+                c0 = acc_y.get(lab[z, x]) if acc_y.get(lab[z, x]) is not None else yc
+                ys = ys[(ys >= c0 - t / 2) & (ys < c0 + t / 2)]
+                if not len(ys):
+                    ys = np.arange(int(c0 - t / 2), int(c0 - t / 2) + t)
             vox[x, ys, z] = True
     # drop specks: voxels whose 6 neighbours are all empty
     nb = np.zeros_like(vox, dtype=int)
@@ -341,6 +385,28 @@ def carve(views_dir: Path, height: int, ncolors: int, parts_override: dict | Non
         for s in (1, -1):
             nb += np.roll(vox, s, axis=ax) & True
     vox &= nb > 0
+    # what covers the body in each view: accessories (a staff in front of the robe) and, in the
+    # side view, the arms. A body voxel hidden behind them takes its colour from the nearest
+    # uncovered pixel of that row instead, so a staff isn't painted onto the robe's other side.
+    acc_names = set(acc_y)
+    side_cover, front_cover, acc_side = set(), set(), set()
+    for x, y, z in zip(*np.nonzero(vox)):
+        if lab[z, x] in acc_names:
+            side_cover.add((y, z))
+            acc_side.add((y, z))
+            front_cover.add((x, z))
+        elif lab[z, x] in ("LeftArm", "RightArm"):
+            side_cover.add((y, z))
+
+    def uncovered(row_mask, idx_row, pos, cover, z):
+        if (pos, z) not in cover:
+            return int(idx_row[pos])
+        for d in range(1, len(row_mask)):
+            for q in (pos - d, pos + d):
+                if 0 <= q < len(row_mask) and row_mask[q] and (q, z) not in cover:
+                    return int(idx_row[q])
+        return int(idx_row[pos])
+
     # per-voxel colours: each face from the view that sees it; top/bottom from the nearest view
     out = []
     for x, y, z in zip(*np.nonzero(vox)):
@@ -348,7 +414,14 @@ def carve(views_dir: Path, height: int, ncolors: int, parts_override: dict | Non
         row = vox[:, y, z].nonzero()[0]
         df, db = y - col.min(), col.max() - y
         ds = min(x - row.min(), row.max() - x)
-        cf, cb, cs = int(Fi[z, x]), int(Bi[z, x]), int(Si[z, y]) if S[z, y] else int(Fi[z, x])
+        if lab[z, x] in acc_names:
+            cf, cb = int(Fi[z, x]), int(Bi[z, x])
+            cs = int(Si[z, y]) if S[z, y] else cf
+        else:
+            cf = uncovered(F[z], Fi[z], x, front_cover, z)
+            cb = uncovered(F[z], Bi[z], x, front_cover, z)
+            cs = uncovered(S[z], Si[z], y, side_cover if lab[z, x] not in ("LeftArm", "RightArm") else acc_side, z) \
+                if S[z, y] else cf
         base = cf if df <= min(db, ds) else (cb if db <= ds else cs)
         out.append([int(x), int(y), int(z), lab[z, x] or "Torso", cs, cs, cb, cf, base, base])
     # keep only the colours some face actually uses
@@ -357,6 +430,13 @@ def carve(views_dir: Path, height: int, ncolors: int, parts_override: dict | Non
     for v in out:
         v[4:] = [remap[c] for c in v[4:]]
     pal = pal[used]
+    if glow_colors:
+        # glow: voxels whose own colour (from the view nearest to them) is one of the sheet's glow colours
+        gl = np.array([_hex(c) for c in glow_colors], dtype=float)
+        gidx = {i for i, c in enumerate(pal) if np.sqrt(((gl - c) ** 2).sum(axis=1)).min() <= glow_dist}
+        for v in out:
+            v.append(1 if v[8] in gidx else 0)
+        info["glow_voxels"] = sum(v[10] for v in out)
     info.update({"size": [int(W), int(D), int(H)], "voxels_count": len(out)})
     return {"format": "openro-vox/1", "size": [int(W), int(D), int(H)], "palette": pal.tolist(),
             "faces": list(DIRS), "voxels": out, "parts": info}
@@ -375,14 +455,24 @@ def parts_preview(model: dict, path: Path, scale: int = 8):
             front[(x, z)] = (y, part)
     im = Image.new("RGB", (W, H), (255, 255, 255))
     for (x, z), (_, part) in front.items():
-        im.putpixel((x, H - 1 - z), colors.get(part, (0, 0, 0)))
-    im.resize((W * scale, H * scale), Image.NEAREST).save(path)
+        im.putpixel((x, H - 1 - z), colors.get(part, (250, 140, 30)))  # accessories orange
+    im = im.resize((W * scale, H * scale), Image.NEAREST)
+    # a faint line every 10 voxels (x from the left, z from the feet) for writing --parts overrides
+    from PIL import ImageDraw
+
+    d = ImageDraw.Draw(im)
+    for x in range(10, W, 10):
+        d.line([(x * scale, 0), (x * scale, H * scale)], fill=(200, 200, 200))
+    for z in range(10, H, 10):
+        d.line([(0, (H - z) * scale), (W * scale, (H - z) * scale)], fill=(200, 200, 200))
+    im.save(path)
 
 
 def cmd_carve(a) -> int:
     _need_pil()
     ov = json.loads(Path(a.parts).read_text()) if a.parts else None
-    model = carve(Path(a.views), a.height, a.colors, ov, not a.no_square_limbs)
+    model = carve(Path(a.views), a.height, a.colors, ov, not a.no_square_limbs,
+                  [c for c in a.glow.split(",") if c] if a.glow else None)
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(model))
@@ -399,7 +489,7 @@ def cmd_carve(a) -> int:
 
 
 def apply_edits(model: dict, edits: list[dict]) -> dict:
-    """Edits: {"op": "fill"|"carve"|"paint", "box": [x0,y0,z0,x1,y1,z1] (inclusive), "color": [r,g,b], "part": name}.
+    """Edits: {"op": "fill"|"carve"|"paint"|"glow", "box": [x0,y0,z0,x1,y1,z1] (inclusive), "color": [r,g,b], "part": name}.
 
     fill adds voxels, carve removes them, paint recolours existing ones (all faces, or
     only "faces": ["ny"] etc.). Colours not in the palette are added to it.
@@ -432,6 +522,10 @@ def apply_edits(model: dict, edits: list[dict]) -> dict:
                         vox[p][i] = c
                     if "part" in e:
                         vox[p][3] = e["part"]
+        elif e["op"] == "glow":
+            for p in cells:
+                if p in vox:
+                    vox[p] = vox[p][:10] + [0 if e.get("off") else 1]
         else:
             raise ValueError(f"unknown edit op {e['op']!r}")
     W, D, H = model["size"]
@@ -483,11 +577,11 @@ def cmd_sheet(a) -> int:
         ms = 1000 // a.fps if name == "idle" else 120
         ims[0].save(out / f"{name}.gif", save_all=True, append_images=ims[1:], duration=ms, loop=0)
         made[name] = len(ims)
-    if a.front and (d / "front_ortho.png").exists():
-        # the sheet's front view beside the model's straight-on front render, same height
-        ref = Image.open(a.front).convert("RGBA")
+    def pair(ref_path, render_path, label):
+        # the sheet's view beside the model's straight-on render of the same view, same height
+        ref = Image.open(ref_path).convert("RGBA")
         ref = ref.crop(ref.getbbox())
-        mine = Image.open(d / "front_ortho.png").convert("RGB")
+        mine = Image.open(render_path).convert("RGB")
         h = mine.height
         bg = Image.new("RGBA", ref.size, (255, 255, 255, 255))
         bg.alpha_composite(ref)
@@ -496,10 +590,28 @@ def cmd_sheet(a) -> int:
         both.paste(ref, (10, (h - ref.height) // 2))
         both.paste(mine, (ref.width + 20, 0))
         dr = ImageDraw.Draw(both)
-        dr.text((10, 4), "sheet front", fill=(90, 90, 90))
-        dr.text((ref.width + 26, 4), "model front", fill=(90, 90, 90))
-        both.save(out / "compare_front.png")
+        dr.text((10, 4), f"sheet {label}", fill=(90, 90, 90))
+        dr.text((ref.width + 26, 4), f"model {label}", fill=(90, 90, 90))
+        return both
+
+    if a.front and (d / "front_ortho.png").exists():
+        pair(a.front, d / "front_ortho.png", "front").save(out / "compare_front.png")
         made["compare_front"] = 1
+        # side and back too, when the cut views and the renders are there
+        pairs = [pair(a.front, d / "front_ortho.png", "front")]
+        for v in ("side", "back"):
+            ref = Path(a.front).with_name(f"{v}.png")
+            if ref.exists() and (d / f"{v}_ortho.png").exists():
+                pairs.append(pair(ref, d / f"{v}_ortho.png", v))
+        if len(pairs) > 1:
+            row = Image.new("RGB", (sum(p.width for p in pairs) + 10 * (len(pairs) - 1), pairs[0].height),
+                            (255, 255, 255))
+            x = 0
+            for p_ in pairs:
+                row.paste(p_, (x, 0))
+                x += p_.width + 10
+            row.save(out / "compare_views.png")
+            made["compare_views"] = len(pairs)
     print(json.dumps({"pass": bool(made), "made": made, "out": str(out)}))
     return 0 if made else 3
 
@@ -582,6 +694,152 @@ def mesh_data(model: dict):
     return verts, polys, pcol, ppart
 
 
+# Baked light per face direction (Roblox lights the model too, so these stay mild) and
+# ambient occlusion per face corner: 0 to 3 solid neighbours in front of the corner.
+FACE_TONE = {"pz": 1.04, "nz": 0.80, "px": 0.96, "nx": 0.96, "py": 0.98, "ny": 1.0}
+AO_LEVELS = (1.0, 0.92, 0.85, 0.78)
+
+
+def _glow(v):
+    return len(v) > 10 and bool(v[10])
+
+
+def surface_faces(model: dict):
+    """Every visible voxel face: {(dir, slice, u, v): (colour index, (part, glow))}.
+
+    A face is hidden between two voxels of the same part, and between parts stacked
+    vertically (neck, hips). Side by side different parts (arm against torso) keep the face,
+    so a moving arm never opens a hole.
+    """
+    vox = {(v[0], v[1], v[2]): v for v in model["voxels"]}
+    faces = {}
+    for p, v in vox.items():
+        for di, d in enumerate(DIRS):
+            ax, s = AXES[d]
+            n = list(p)
+            n[ax] += s
+            nv = vox.get(tuple(n))
+            if nv is not None and (nv[3] == v[3] or ax == 2):
+                continue
+            b, c = (ax + 1) % 3, (ax + 2) % 3
+            faces[(d, p[ax], p[b], p[c])] = (v[4 + di], (v[3], _glow(v)))
+    return vox, faces
+
+
+def _corner_ao(occ, d, k, u, v):
+    """AO level (0-3) at the 4 corners of face (d, k, u, v): [(u0,v0), (u1,v0), (u0,v1), (u1,v1)]."""
+    ax, s = AXES[d]
+    b, c = (ax + 1) % 3, (ax + 2) % 3
+
+    def solid(du, dv):
+        q = [0, 0, 0]
+        q[ax], q[b], q[c] = k + s, u + du, v + dv
+        return tuple(q) in occ
+
+    out = []
+    for dv in (-1, 1):
+        for du in (-1, 1):
+            s1, s2, cr = solid(du, 0), solid(0, dv), solid(du, dv)
+            out.append(3 if (s1 and s2) else int(s1) + int(s2) + int(cr))
+    return out
+
+
+def atlas_mesh(model: dict, px: int = 4, ao: bool = True, bevel: float = 0.0, max_size: int = 1024):
+    """Greedy meshing per part with a texture atlas: every voxel face keeps its own colour, baked AO
+    and a light bevel on outside edges, while big flat areas still merge into one quad.
+
+    Returns (verts, polys, loop_uvs, poly_keys, atlas HxWx3 float (row 0 = bottom), px used).
+    Quads only merge within one part (so each moves with one bone); colour no longer splits
+    them, which is what lets the voxel count go up without the triangle count following.
+    """
+    import numpy as np
+
+    vox, faces = surface_faces(model)
+    occ = set(vox)
+    pal = np.asarray(model["palette"], dtype=float) / 255.0
+    keyed = {f: key for f, (col, key) in faces.items()}
+    quads = greedy_quads(keyed)
+    g = 1  # gutter pixels around each quad (edge texels repeated), so mipmaps don't bleed
+    while True:
+        sizes = [((u1 - u0) * px + 2 * g, (v1 - v0) * px + 2 * g) for (_, _, u0, v0, u1, v1, _) in quads]
+        area = sum(w * h for w, h in sizes)
+        W = 64
+        while W * W < area * 1.15:
+            W *= 2
+        order = sorted(range(len(quads)), key=lambda i: -sizes[i][1])
+        place, x, y, shelf = {}, 0, 0, 0
+        for i in order:
+            w, h = sizes[i]
+            if w > W:
+                W *= 2
+            if x + w > W:
+                x, y, shelf = 0, y + shelf, 0
+            place[i] = (x, y)
+            x += w
+            shelf = max(shelf, h)
+        H = 64
+        while H < y + shelf:
+            H *= 2
+        if max(W, H) <= max_size or px == 1:
+            break
+        px //= 2
+    atlas = np.ones((H, W, 3))
+    verts, vidx, polys, uvs, pkeys = [], {}, [], [], []
+    for i, (d, k, u0, v0, u1, v1, key) in enumerate(quads):
+        ax, s = AXES[d]
+        b, c = (ax + 1) % 3, (ax + 2) % 3
+        ox, oy = place[i]
+        w, h = u1 - u0, v1 - v0
+        tile = np.zeros((h * px, w * px, 3))
+        t = (np.arange(px) + 0.5) / px
+        for uu in range(u0, u1):
+            for vv in range(v0, v1):
+                col = pal[faces[(d, k, uu, vv)][0]] * FACE_TONE[d]
+                cell = np.broadcast_to(col, (px, px, 3)).copy()
+                if ao:
+                    a = [AO_LEVELS[l] for l in _corner_ao(occ, d, k, uu, vv)]
+                    # bilinear between the corners: rows are v, columns are u
+                    f = ((1 - t)[:, None] * ((1 - t)[None, :] * a[0] + t[None, :] * a[1])
+                         + t[:, None] * ((1 - t)[None, :] * a[2] + t[None, :] * a[3]))
+                    cell *= f[..., None]
+                if bevel and px >= 4:
+                    # outside edge: no voxel beside this one in the face's plane, on that side
+                    def edge(du, dv):
+                        q = [0, 0, 0]
+                        q[ax], q[b], q[c] = k, uu + du, vv + dv
+                        return tuple(q) not in occ
+                    if edge(-1, 0):
+                        cell[:, 0] *= bevel
+                    if edge(1, 0):
+                        cell[:, -1] *= bevel
+                    if edge(0, -1):
+                        cell[0, :] *= bevel
+                    if edge(0, 1):
+                        cell[-1, :] *= bevel
+                r0, c0 = (vv - v0) * px, (uu - u0) * px
+                tile[r0:r0 + px, c0:c0 + px] = cell
+        tile = np.pad(tile, ((g, g), (g, g), (0, 0)), mode="edge")
+        atlas[oy:oy + tile.shape[0], ox:ox + tile.shape[1]] = tile
+        plane = k + (1 if s > 0 else 0)
+        corners = [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]
+        if s < 0:
+            corners.reverse()
+        ids, luv = [], []
+        for (u, v) in corners:
+            co = [0, 0, 0]
+            co[ax], co[b], co[c] = plane, u, v
+            vk = (key, *co)
+            if vk not in vidx:
+                vidx[vk] = len(verts)
+                verts.append(tuple(co))
+            ids.append(vidx[vk])
+            luv.append(((ox + g + (u - u0) * px) / W, (oy + g + (v - v0) * px) / H))
+        polys.append(ids)
+        uvs.append(luv)
+        pkeys.append(key)
+    return verts, polys, uvs, pkeys, np.clip(atlas, 0, 1), px
+
+
 def _bpy_args():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
     return argv
@@ -630,35 +888,74 @@ def cmd_build(a) -> int:
     scene = bpy.context.scene
     scene.render.fps = a.fps
 
-    verts, polys, pcol, ppart = mesh_data(model)
-    co = [((x - cx) * vs, (y - cy) * vs, z * vs) for (x, y, z) in verts]
-    me = bpy.data.meshes.new(name)
-    me.from_pydata(co, [], polys)
-    me.validate()
-    me.update()
-    obj = bpy.data.objects.new(name, me)
-    scene.collection.objects.link(obj)
+    def material(mname, img, glow=False):
+        mat = bpy.data.materials.new(mname)
+        mat.use_nodes = True
+        nt = mat.node_tree
+        bsdf = nt.nodes.get("Principled BSDF")
+        tex = nt.nodes.new("ShaderNodeTexImage")
+        tex.image = img
+        tex.interpolation = "Closest"
+        nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+        bsdf.inputs["Roughness"].default_value = 0.85
+        if glow:
+            nt.links.new(tex.outputs["Color"], bsdf.inputs["Emission Color"])
+            bsdf.inputs["Emission Strength"].default_value = a.glow_strength
+        return mat
 
-    img, cells = _palette_image(bpy, model["palette"], f"{name}_palette")
-    img.filepath_raw = str(out / f"{name}_palette.png")
+    def new_object(oname, verts, polys):
+        co = [((x - cx) * vs, (y - cy) * vs, z * vs) for (x, y, z) in verts]
+        me = bpy.data.meshes.new(oname)
+        me.from_pydata(co, [], polys)
+        me.update()
+        o = bpy.data.objects.new(oname, me)
+        scene.collection.objects.link(o)
+        return o
+
+    pieces = []  # (object, poly parts)
+    tex_px = None
+    if a.texture == "palette":
+        verts, polys, pcol, ppart = mesh_data(model)
+        obj = new_object(name, verts, polys)
+        me = obj.data
+        img, cells = _palette_image(bpy, model["palette"], f"{name}_palette")
+        uv = me.uv_layers.new(name="UVMap")
+        for poly, col in zip(me.polygons, pcol):
+            u = ((col % cells) + 0.5) / cells
+            v = ((col // cells) + 0.5) / cells
+            for li in poly.loop_indices:
+                uv.data[li].uv = (u, v)
+        me.materials.append(material(f"{name}_mat", img))
+        pieces.append((obj, ppart))
+    else:
+        import numpy as np
+
+        verts, polys, uvs, pkeys, atlas, tex_px = atlas_mesh(model, px=a.texel, ao=not a.no_ao,
+                                                             bevel=1.05 if a.bevel else 0)
+        h_, w_ = atlas.shape[:2]
+        img = bpy.data.images.new(f"{name}_atlas", w_, h_, alpha=False)
+        rgba = np.concatenate([atlas, np.ones((h_, w_, 1))], axis=2).astype(np.float32)
+        img.pixels.foreach_set(rgba.ravel())
+        img.update()
+        for glow in (False, True):
+            sel = [i for i, k in enumerate(pkeys) if k[1] == glow]
+            if not sel:
+                continue
+            used = sorted({vi for i in sel for vi in polys[i]})
+            remap = {vi: j for j, vi in enumerate(used)}
+            oname = f"{name}_Glow" if glow else name
+            o = new_object(oname, [verts[vi] for vi in used], [[remap[vi] for vi in polys[i]] for i in sel])
+            uv = o.data.uv_layers.new(name="UVMap")
+            for poly, i in zip(o.data.polygons, sel):
+                for li, t in zip(poly.loop_indices, uvs[i]):
+                    uv.data[li].uv = t
+            o.data.materials.append(material(f"{oname}_mat", img, glow))
+            pieces.append((o, [pkeys[i][0] for i in sel]))
+        obj = pieces[0][0]
+    img.filepath_raw = str(out / f"{img.name}.png")
     img.file_format = "PNG"
     img.save()
-    uv = me.uv_layers.new(name="UVMap")
-    for poly, col in zip(me.polygons, pcol):
-        u = ((col % cells) + 0.5) / cells
-        v = ((col // cells) + 0.5) / cells
-        for li in poly.loop_indices:
-            uv.data[li].uv = (u, v)
-    mat = bpy.data.materials.new(f"{name}_mat")
-    mat.use_nodes = True
-    nt = mat.node_tree
-    bsdf = nt.nodes.get("Principled BSDF")
-    tex = nt.nodes.new("ShaderNodeTexImage")
-    tex.image = img
-    tex.interpolation = "Closest"
-    nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
-    bsdf.inputs["Roughness"].default_value = 0.85
-    me.materials.append(mat)
+    ppart = [p for _, pp in pieces for p in pp]
 
     # rig: one bone per part, every vertex bound to its part's bone at weight 1
     hip, neck = info["hip"] * vs, info["neck"] * vs
@@ -695,15 +992,36 @@ def cmd_build(a) -> int:
             lo, hi, x0, x1 = zr[f"{side}Leg"]
             lx = ((x0 + x1) / 2 - cx) * vs
             bone(f"{side}Leg", (lx, 0, hi * vs), (lx, 0, lo * vs), "Root")
+    # accessories (staff, tail, wings...): a bone from where they touch their parent part, pointing up
+    std = {"Root", "Torso", "Head", "LeftArm", "RightArm", "LeftLeg", "RightLeg"}
+    acc_parent = {acc["name"]: acc["parent"] for acc in info.get("accessories", [])}
+    vpart = {(v[0], v[1], v[2]): v[3] for v in model["voxels"]}
+    extra = [p for p in parts_present if p not in std]
+    for pname in extra:
+        parent = acc_parent.get(pname, "Torso")
+        parent = parent if parent in eb else "Torso"
+        mine = [k for k, p in vpart.items() if p == pname]
+        touch = [k for k in mine if any(vpart.get((k[0] + dx, k[1] + dy, k[2] + dz)) == parent
+                                        for dx, dy, dz in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0),
+                                                           (0, 0, 1), (0, 0, -1)))]
+        pts = touch or mine
+        hx = sum(k[0] for k in pts) / len(pts)
+        hy = sum(k[1] for k in pts) / len(pts)
+        hz = sum(k[2] for k in pts) / len(pts)
+        top = max(k[2] for k in mine) + 1
+        head = ((hx + 0.5 - cx) * vs, (hy + 0.5 - cy) * vs, (hz + 0.5) * vs)
+        tail = (head[0], head[1], max(top * vs, head[2] + vs))
+        bone(pname, head, tail, parent)
     bpy.ops.object.mode_set(mode="OBJECT")
-    obj.parent = rig
-    mod = obj.modifiers.new("Armature", "ARMATURE")
-    mod.object = rig
-    by_group = {}
-    for poly, part in zip(me.polygons, ppart):
-        by_group.setdefault(part, set()).update(poly.vertices)
-    for part, ids in by_group.items():
-        obj.vertex_groups.new(name=part).add(sorted(ids), 1.0, "REPLACE")
+    for o, pp in pieces:
+        o.parent = rig
+        mod = o.modifiers.new("Armature", "ARMATURE")
+        mod.object = rig
+        by_group = {}
+        for poly, part in zip(o.data.polygons, pp):
+            by_group.setdefault(part, set()).update(poly.vertices)
+        for part, ids in by_group.items():
+            o.vertex_groups.new(name=part).add(sorted(ids), 1.0, "REPLACE")
 
     # idle loop: small sways about world axes, arms only swing outward so they never enter the torso
     frames = max(2, round(a.idle * a.fps))
@@ -712,11 +1030,17 @@ def cmd_build(a) -> int:
     rig.animation_data.action = act
     deg = math.radians
     sway = {
-        "Torso": [((1, 0, 0), deg(1.5), 0.0, False), ((0, 0, 1), deg(1.5), 0.25, False)],
-        "Head": [((0, 0, 1), deg(5.0), 0.1, False), ((1, 0, 0), deg(2.5), 0.5, False)],
-        "LeftArm": [((0, 1, 0), -deg(5.0), 0.0, True), ((1, 0, 0), deg(4.0), 0.3, False)],
-        "RightArm": [((0, 1, 0), deg(5.0), 0.0, True), ((1, 0, 0), -deg(4.0), 0.3, False)],
+        "Torso": [((1, 0, 0), deg(2.5), 0.0, False), ((0, 0, 1), deg(2.5), 0.25, False)],
+        "Head": [((0, 0, 1), deg(7.0), 0.1, False), ((1, 0, 0), deg(3.5), 0.5, False)],
+        "LeftArm": [((0, 1, 0), -deg(8.0), 0.0, True), ((1, 0, 0), deg(6.0), 0.3, False)],
+        "RightArm": [((0, 1, 0), deg(8.0), 0.0, True), ((1, 0, 0), -deg(6.0), 0.3, False)],
     }
+    for i, pname in enumerate(extra):
+        if acc_parent.get(pname) in ("LeftArm", "RightArm"):
+            continue  # a held staff or sword follows the hand; swinging it on its own looks loose
+        sway[pname] = [((1, 0, 0), deg(3.0), 0.15 + 0.1 * i, False), ((0, 1, 0), deg(2.0), 0.4, False)]
+    # breathing: the upper body settles down a little and back (down only, so no gap opens at the hips)
+    settle = 0.8 * vs
     step = max(1, a.fps // 10)
     keys = list(range(0, frames, step)) + [frames]
     for pb in rig.pose.bones:
@@ -735,6 +1059,11 @@ def cmd_build(a) -> int:
             local = (rest.inverted() @ q.to_matrix() @ rest).to_quaternion()
             pb.rotation_quaternion = local
             pb.keyframe_insert("rotation_quaternion", frame=f + 1)
+        if "Torso" in rig.pose.bones:
+            pb = rig.pose.bones["Torso"]
+            dz = -settle * (0.5 - 0.5 * math.cos(2 * math.pi * t))
+            pb.location = pb.bone.matrix_local.to_3x3().inverted() @ Vector((0, 0, dz))
+            pb.keyframe_insert("location", frame=f + 1)
     scene.frame_start, scene.frame_end = 1, frames + 1
     for fc in (act.fcurves if hasattr(act, "fcurves") else []):
         for kp in fc.keyframe_points:
@@ -744,7 +1073,8 @@ def cmd_build(a) -> int:
     # exports
     bpy.ops.object.select_all(action="DESELECT")
     rig.select_set(True)
-    obj.select_set(True)
+    for o, _ in pieces:
+        o.select_set(True)
     bpy.context.view_layer.objects.active = rig
     fwd = "Z" if a.flip_forward else "-Z"
     bpy.ops.export_scene.fbx(filepath=str(out / f"{name}.fbx"), use_selection=True,
@@ -760,10 +1090,11 @@ def cmd_build(a) -> int:
                           export_materials=True, path_mode="COPY", export_animation=False)
     img.pack()
     bpy.ops.wm.save_as_mainfile(filepath=str(out / f"{name}.blend"))
-    tris = sum(len(p.vertices) - 2 for p in me.polygons)
+    tris = sum(len(p.vertices) - 2 for o, _ in pieces for p in o.data.polygons)
     rep = {"pass": True, "name": name, "out": str(out), "triangles": tris, "voxels": len(model["voxels"]),
            "height_studs": a.studs, "height_m": height_m, "bones": [b.name for b in arm.bones],
-           "idle_frames": frames, "fps": a.fps, "palette": len(model["palette"])}
+           "idle_frames": frames, "fps": a.fps, "palette": len(model["palette"]), "texture": a.texture,
+           "texture_size": list(img.size), "texel_px": tex_px, "objects": [o.name for o, _ in pieces]}
     print("VOXEL_BUILD " + json.dumps(rep))
     (out / "build.json").write_text(json.dumps(rep, indent=1))
     return 0
@@ -841,6 +1172,8 @@ def cmd_render(a) -> int:
     for r in rigs:
         r.data.pose_position = "REST"  # the straight-on comparison uses the rest pose, not an idle frame
     shoot(out / "front_ortho.png", 0, 0)
+    shoot(out / "side_ortho.png", 90, 0)  # front to the picture's left, like the sheet's side view
+    shoot(out / "back_ortho.png", 180, 0)
     for r in rigs:
         r.data.pose_position = "POSE"
     print("VOXEL_RENDER " + json.dumps({"pass": True, "out": str(out), "made": made}))
@@ -862,13 +1195,14 @@ def main(argv=None) -> int:
     p.add_argument("views"); p.add_argument("--out", required=True)
     p.add_argument("--height", type=int, default=48, help="model height in voxels (32 pet, 48 character, 64+ boss)")
     p.add_argument("--colors", type=int, default=24, help="palette size")
-    p.add_argument("--parts", help='JSON overrides: {"hip": z, "head_from": z, "torso_x": [x0, x1]}')
+    p.add_argument("--parts", help='JSON overrides: {"hip": z, "head_from": z, "arms_from": z, "torso_x": [x0, x1], "accessories": [...]}')
     p.add_argument("--no-square-limbs", action="store_true", help="keep arms at full hull depth")
+    p.add_argument("--glow", help="comma-separated hex colours that glow on the sheet (eyes, crystals): #ff8428,#fff0be")
     p = sub.add_parser("edit", help="apply a JSON list of fill/carve/paint edits")
     p.add_argument("model"); p.add_argument("edits"); p.add_argument("--out")
     p = sub.add_parser("sheet", help="contact sheets and GIFs from the renders")
     p.add_argument("renders"); p.add_argument("--out"); p.add_argument("--fps", type=int, default=8)
-    p.add_argument("--front", help="views/front.png, to add compare_front.png (sheet front beside model front)")
+    p.add_argument("--front", help="views/front.png, to add compare_front.png and compare_views.png (each sheet view beside the model's)")
     p = sub.add_parser("build", help="(Blender) model.vox.json -> rigged, animated mesh and exports")
     p.add_argument("model"); p.add_argument("--out", required=True); p.add_argument("--name", default="VoxelModel")
     p.add_argument("--studs", type=float, default=5.0, help="model height in studs (Roblox character ~5)")
@@ -877,6 +1211,12 @@ def main(argv=None) -> int:
     p.add_argument("--fps", type=int, default=30)
     p.add_argument("--export-scale", type=float, default=1.0)
     p.add_argument("--flip-forward", action="store_true", help="export facing the other way (if Studio shows its back)")
+    p.add_argument("--texture", choices=["atlas", "palette"], default="atlas",
+                   help="atlas: every voxel face its own texels with baked shading (default); palette: flat colour blocks")
+    p.add_argument("--texel", type=int, default=4, help="atlas pixels per voxel (halved until the atlas fits 1024)")
+    p.add_argument("--no-ao", action="store_true", help="atlas without baked ambient occlusion")
+    p.add_argument("--bevel", action="store_true", help="lighten outside-edge texels (off by default: it bands curved shapes)")
+    p.add_argument("--glow-strength", type=float, default=1.0, help="emission of glow voxels (Blender/GLB only)")
     p = sub.add_parser("render", help="(Blender) turntable and idle frames of the built .blend")
     p.add_argument("blend"); p.add_argument("--out", required=True)
     p.add_argument("--size", type=int, default=360); p.add_argument("--samples", type=int, default=64)

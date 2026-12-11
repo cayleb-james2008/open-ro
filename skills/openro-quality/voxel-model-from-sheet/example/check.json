@@ -2,21 +2,21 @@
  "pass": true,
  "problems": [],
  "measures": {
-  "triangles": 386,
+  "triangles": 176,
   "height_m": 1.4,
   "height_studs": 5.0,
   "size_studs": [
-   2.3,
-   1.64,
+   2.31,
+   1.68,
    5.0
   ],
   "lowest_z": -0.0,
   "textures": [
    {
-    "name": "MossScout_palette",
+    "name": "MossScout_atlas",
     "size": [
-     64,
-     64
+     512,
+     256
     ],
     "packed": true
    }
@@ -45,6 +45,6 @@
    "RightArm"
   ],
   "loop_pop_m": 0.0,
-  "silhouette_iou": 0.925
+  "silhouette_iou": 0.915
  }
 }
