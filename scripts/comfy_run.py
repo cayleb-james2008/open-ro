@@ -12,7 +12,8 @@ written as string values: "{{START_IMAGE}}", "{{END_IMAGE}}", "{{PROMPT}}", "{{N
 exactly "{{NAME}}" becomes a number when the --set value is a number. An *_IMAGE or
 *_VIDEO value is a local file: it is uploaded to ComfyUI first and the placeholder becomes
 its name (LoadVideo reads it from input/ like LoadImage does).
-End the workflow in SaveImage so every frame comes back as a PNG (no video file needed).
+End the workflow in SaveImage so every frame comes back as a PNG (no video file needed);
+a SaveGLB output (Hunyuan3D shape) comes back as its .glb the same way.
 Standard library only; talks to http://127.0.0.1:8188 unless --server says otherwise.
 """
 from __future__ import annotations
@@ -98,7 +99,10 @@ def run(server: str, workflow: dict, sets: dict[str, str], out: Path, timeout: f
     out.mkdir(parents=True, exist_ok=True)
     saved = []
     for node_id, outputs in sorted(entry.get("outputs", {}).items()):
-        for img in outputs.get("images", []):
+        # images, plus any other saved file (SaveGLB reports its mesh under its own key)
+        files = [f for v in outputs.values() if isinstance(v, list) for f in v
+                 if isinstance(f, dict) and f.get("filename")]
+        for img in files:
             q = urllib.parse.urlencode({"filename": img["filename"], "subfolder": img.get("subfolder", ""),
                                         "type": img.get("type", "output")})
             dest = out / f"{len(saved):05d}_{img['filename']}"
