@@ -31,6 +31,7 @@ Follow `workflows/02-art-pipeline.md` for the pipeline as it applies to voxel, a
 
 - Display titles are each character's own in-universe epithet or an accurate descriptor — never a random invented label (plan section 5). The wave-1 epithet table is in plan section 5 and the own-show dodge-move table is recorded in `state/snipe-for-anime-pixel.md` (owner-approved 2026-12-12); audit both before any sheet generation. Every wild unit dodges with its own show's move (plan section 4).
 - Area names (owner-approved 2026-12-12, recorded in state): Farmstead -> Hidden Village -> Sun Coast.
+- Units are CHARACTER x FORM (owner 2026-12-12): base form at low rarity, evolved/rarer forms at higher rarity, across every character. Form names are the character's own in-universe form/title or an accurate descriptor (e.g. Sung Jinwoo "E-Rank Hunter" -> "Shadow Monarch"), never invented labels.
 - Internal ids and save keys never display; they stay stable in data only.
 - Preserve the owner's characters and names. Rename only where the plan's owner-approved tables say so.
 

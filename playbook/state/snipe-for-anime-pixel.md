@@ -32,6 +32,24 @@
 | Satoru Gojo | Infinity (2nd move: Blue) | block / warp |
 
 
+
+## Sheet generation rules (owner, 2026-12-12)
+
+- Sheets are drawn in VOXEL style - visible cubic voxels, flat-shaded blocky render - never hand-drawn anime style. owner: "have chatgpt generate the character sheets with the characters in voxel style, no reason to make it hand drawn style like that".
+- Attach the base Roblox R6 character beside the character pin: the image tool takes one reference, so the pin and the R6 base are composited side by side into one image (refs/characters/<name>/ref-composite-r6.png; R6 source refs/characters/nami/r6-base.png from Creator Store R6 Rig 9983142905). owner: "attach a reference picture of the base 3d roblox r6 character to chatgpt when initially generating the character voxel sheet".
+- The generated sheet packs the three views tightly: split into views by non-background column runs and re-lay them with 48 px white gutters before voxel_forge cut, or cut reports "found 1 views".
+
+## Pilot models, voxel style (2026-12-12, all voxel_check pass)
+
+| Model | Studs / height | Tris | Silhouette IoU | Fingerprint |
+| Nami | 6 / 96 | 1,250 | 0.960 | 5537b5692ef06198 |
+| Nami | 6 / 128 | 1,634 | 0.972 | 0a723f98d074d7ff |
+| Ichigo Kurosaki | 6 / 96 | 1,190 | 0.964 | dbaa5a3654863d0e |
+| Sung Jinwoo (Secret titan) | 18 / 96 | 1,104 | 0.960 | d3a06e4d769f4459 |
+
+- Cold look-grade on the Nami build: 4/10 FAIL. The silhouette matches (0.96) but the FACE is not readable at this voxel size (tiny centred eyes, flat mouth, no brows), the legs fuse in the side view and the hands are mitten blobs. Three sheet iterations (hand-drawn, big-face, voxel) all failed on the face, so the sheet route is at its limit: the next route is the documented edits file (voxel_forge edit: paint bigger eyes/brows/mouth on the face voxels) at height 128, not another sheet.
+- Ichigo and Jinwoo sheets passed independent review; their builds passed the gates but have no cold look-grade yet.
+
 ## P1 tooling picks (2026-12-12, owner-graded)
 
 - Blender connection: official Blender Lab MCP (projects.blender.org/lab/blender_mcp, GPL-3). Installed user-level: add-on extension "mcp" in Blender + `blender-mcp` stdio server via `uv tool`, wired into the OpenCode config as MCP server "blender". Live round-trip proven on 2026-12-12 (get_objects_summary against a running Blender 5.3, server on localhost:9876).
@@ -68,7 +86,7 @@ Gun ladder (price, dice, stage pen income $/s, seconds to afford at that stage):
 | Ridgeback | $20M | 4 | Sun Coast | 30,386.4 | 658s |
 | Summit Scope | $250M | 5 (+luck) | Sun Coast | 47,087.5 | 5,309s (later-wave gun, outside the launch target) |
 
-Price curve: ratios 12.5x, 12x, 5x, 13.3x, 12.5x; geometric growth 10.46x per tier. Published rule: each scope costs about 10-12.5x the last (the Bushwhacker +luck sidegrade is the 5x step); the exact price is on the shop sign.
+Price curve: ratios 12.5x, 12x, 5x, 13.3x, 12.5x; geometric growth 10.46x per tier. Published rule: each scope costs roughly 10x the last (ratios 12.5, 12, 5, 13.3, 12.5 - the Bushwhacker +luck sidegrade is the 5x step); the exact price is on the shop sign.
 
 First paid gun: 63.3s with the FTUE training-first path (50s of dummy shots to Range 25, then sniping); 199.7s if the player never trains (upper bound). Snipe's measured first buy is 0:50 (caption), so the model matches the reference pace.
 
