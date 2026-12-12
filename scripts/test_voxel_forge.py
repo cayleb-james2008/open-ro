@@ -125,6 +125,32 @@ def test_a_legless_blob_gets_head_and_torso_only():
     assert not info["legs"] and not info["arms"]
     assert set(lab[F].tolist()) <= {"Head", "Torso"}
 
+def test_below_hip_leg_columns_are_never_labelled_arms():
+    # A-pose: arms hang past the hip row in columns that overlap the legs'
+    # x-range, and the legs are wider than the torso. The outer leg columns
+    # sit outside the torso width, so a naive grow-down from the hip row
+    # labelled thin arm strips down both legs (and the look pass then treated
+    # a shoe column as the hand). Below the hip, a voxel inside the leg
+    # x-range (measured at half the hip height) must stay a leg.
+    F = np.zeros((40, 32), bool)
+    F[0:15, 6:13] = True    # right leg (viewer's left), wider than torso half
+    F[0:15, 19:26] = True   # left leg
+    F[15:17, 4:28] = True   # hip row: torso and arms one run (stops hip detection)
+    F[17:31, 13:20] = True  # torso
+    F[17:25, 4:11] = True   # right arm hanging free beside the torso
+    F[17:25, 21:28] = True  # left arm
+    F[31:40, 14:19] = True  # head
+    lab, info = vf.find_parts(F, {"head_from": 31})
+    assert info["hip"] == 15
+    assert (lab[15] == "RightArm").any() and (lab[15] == "LeftArm").any()  # arms exist at the hip
+    for z in range(info["hip"]):
+        for x in list(range(6, 13)) + list(range(19, 26)):
+            if F[z, x]:
+                assert lab[z, x] in ("RightLeg", "LeftLeg"), (x, z, lab[z, x])
+    # the hand columns overlapping the legs (x 9-11 and 21-24, z 8-14) are legs
+    assert set(lab[8:15, 9:12].ravel().tolist()) <= {"RightLeg"}
+    assert set(lab[8:15, 21:25].ravel().tolist()) <= {"LeftLeg"}
+
 
 # ---- detail: texture atlas, baked shading, accessories, glow
 

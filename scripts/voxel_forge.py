@@ -301,6 +301,26 @@ def find_parts(F, overrides: dict | None = None):
             zt = tz  # a plain hip row (no robe) is the torso's width
         r = center_run(zt) or (0, W)
         tx0, tx1 = int(r[0]), int(r[1])
+    # leg x-ranges measured well below the hip, where hanging hands do not reach
+    # (probe row = half the hip height): a below-hip voxel inside a leg range is
+    # a leg even when a hand hangs in the same column, so the grow-down below
+    # only claims arm columns outside every leg range. (Reading the range at
+    # the hip row instead put outer leg columns, which sit outside the torso
+    # width on wide legs, into the arm range as thin strips down both legs.)
+    leg_ranges = []
+    if hip > 0:
+        zp = max(0, hip // 2)
+        for x0, x1 in _runs(F[zp].tolist(), 0):
+            # a leg run is solid from the ground up to the probe row; a hand
+            # column beside the legs ends well above the ground
+            if any(F[0:zp + 1, x].all() for x in range(x0, x1)):
+                leg_ranges.append((int(x0), int(x1)))
+        if not leg_ranges:
+            leg_ranges = [(int(a), int(b)) for a, b in _runs(F[zp].tolist(), 0)]
+
+    def _in_leg_range(x):
+        return any(a <= x < b for a, b in leg_ranges)
+
     for z in range(H):
         for x in np.nonzero(F[z])[0]:
             if z >= neck:
@@ -314,9 +334,13 @@ def find_parts(F, overrides: dict | None = None):
                     lab[z, x] = "Torso"
             else:
                 lab[z, x] = "RightLeg" if x < cx else "LeftLeg"
-    # hands hanging below the hips belong to the arms: grow arm labels down outside the torso width
+    # hands hanging below the hips belong to the arms: grow arm labels down outside
+    # the torso width, but never into a leg range (an outer leg column sits
+    # outside the torso width on wide legs and must stay a leg)
     for z in range(hip - 1, -1, -1):
         for x in np.nonzero(F[z])[0]:
+            if _in_leg_range(x):
+                continue
             if (x < tx0 or x >= tx1) and lab[z + 1, x] in ("LeftArm", "RightArm"):
                 lab[z, x] = lab[z + 1, x]
     # a robe, skirt or coat that flares wider than the torso below the hands is body, not arm:

@@ -133,7 +133,8 @@ def test_apply_fixes_tint_face_hands_and_palette_dupes():
     before = check_problems(broken)
     assert not before["pass"]
     text = "\n".join(before["problems"])
-    assert "far leg" in text and "palette" in text and "solid Roblox block" in text
+    assert "far leg" in text and "palette" in text
+    assert before["measures"]["hands"]["LeftArm"]["blocked"] is False  # grooved hand, axis bbox
     applied, look = vl.apply_look(broken)
     after = check_problems(applied)
     assert after["pass"], after["problems"]
@@ -141,6 +142,8 @@ def test_apply_fixes_tint_face_hands_and_palette_dupes():
     assert look["passes"]["hands"]["hands"]["LeftArm"]["filled_cells"] > 0
     assert look["passes"]["tint"]["faces_tinted"] > 0
     assert look["derived_colours"]["skin"]["rgb"] == [240, 200, 160]
+    assert look["passes"]["face"]["preserved"] == {"eyes": False, "brows": False, "mouth": False}
+    assert look["derived_colours"]["iris"]["rgb"] and look["derived_colours"]["highlight"]["rgb"]
     assert look["face"]["eyes"]["Left"] == [16, 20, 81, 85]
     # the pre-apply model was not mutated in place
     assert check_problems(broken)["pass"] is False
@@ -165,6 +168,101 @@ def test_hand_region_is_bottom_segment_not_whole_rows_on_diagonal_arm():
     _region, bbox = vl._hand_region_voxels(model, "LeftArm")
     assert bbox[0] == 30 and bbox[1] == 35 and bbox[1] - bbox[0] + 1 == 6
     assert bbox[5] <= 5  # bottom 20% rows only (z0-5), never the below-hip forearm
+
+
+def test_sheet_face_that_passes_is_preserved_untouched():
+    # sheet-style eyes (dark frame + iris + highlight) that meet every gate:
+    # apply must leave the eye region's colours exactly as the sheet drew them
+    model = make_model()
+    iris_idx = len(model["palette"]); model["palette"].append([110, 120, 170])
+    hl_idx = len(model["palette"]); model["palette"].append([250, 250, 250])
+    for v in model["voxels"]:
+        if v[3] == "Head" and v[1] == 8:
+            for box in (EYE_L, EYE_R):
+                if _in(box, v[0], v[2]):
+                    interior = box[0] < v[0] < box[1] and box[2] < v[2] < box[3]
+                    v[7] = iris_idx if interior else EYE
+                    if (v[0], v[2]) == (box[0] + 1, box[3] - 1):
+                        v[7] = hl_idx
+    before = check_problems(model)
+    assert before["pass"], before["problems"]
+
+    def eye_rgb_map(m):
+        hf = vl._part_fronts(m)["Head"]
+        return {(x, z): tuple(m["palette"][hf[(x, z)][7]])
+                for box in (EYE_L, EYE_R)
+                for z in range(box[2], box[3] + 1) for x in range(box[0], box[1] + 1)
+                if (x, z) in hf}
+
+    before_eye = eye_rgb_map(model)
+    applied, look = vl.apply_look(model)
+    assert look["passes"]["face"]["preserved"] == {"eyes": True, "brows": True, "mouth": True}
+    assert eye_rgb_map(applied) == before_eye
+    assert check_problems(applied)["pass"]
+
+
+def test_quantize_keeps_topk_and_protected_colours():
+    pal = [[200, 0, 0], [0, 200, 0], [0, 0, 200], [210, 210, 0]]
+    vox = []
+    for idx, count in [(0, 20), (1, 10), (2, 5), (3, 2)]:
+        for n in range(count):
+            vox.append([n, 0, idx, "Torso"] + [idx] * 6)
+    model = {"palette": [list(c) for c in pal], "voxels": vox, "size": [30, 1, 4], "parts": {}}
+    info = vl._pass_quantize(model, [[210, 210, 0]], {"quantize_k": 2})
+    used = {v[4] for v in vox}
+    assert info["k"] == 2 and used == {0, 1, 3}  # blue snapped to nearest kept; protected yellow kept
+    assert info["remapped_faces"] == 5 * 6
+
+
+def test_despeckle_repaints_small_touching_components_except_face_boxes():
+    pal = [[200, 0, 0], [0, 0, 200], [0, 200, 0]]
+    vox = []
+    for z in range(10):
+        for x in range(10):
+            c = 1 if (x, z) == (5, 5) else (2 if (x, z) == (0, 0) else 0)
+            vox.append([x, 0, z, "Torso"] + [c] * 6)
+    model = {"palette": [list(c) for c in pal], "voxels": vox, "size": [10, 1, 10], "parts": {}}
+    info = vl._pass_despeckle(model, exclude_cells={(0, 0)})
+    at = {(v[0], v[2]): v[7] for v in vox}
+    assert at[(5, 5)] == 0 and at[(0, 0)] == 2
+    assert info["repainted_cells"] == 1 and info["components"] == 1
+
+
+def test_big_hair_around_clear_face_passes_hair_gates():
+    # hair volume over 40% of the head front is a measure, not a gate failure,
+    # as long as the window and the eye boxes themselves are clear
+    model = make_model()
+    for v in model["voxels"]:
+        if v[3] == "Head" and v[1] == 8 and (64 <= v[2] <= 67 or (v[2] in (89, 90) and (v[0] < 15 or v[0] > 31))):
+            v[7] = HAIR
+    rep = check_problems(model)
+    assert rep["measures"]["hair_head_front_pct"] > 0.40
+    assert rep["pass"], rep["problems"]
+
+
+def test_hand_region_along_axis_when_bottom_rows_touch_body():
+    # Arm hanging diagonally down-out; sheet hand overlaps the hip so bottom
+    # rows also contain inner hip-edge arm voxels (x24-26). Along-axis hand
+    # must be the outer fist segment only (x30-33), never the hip edge.
+    vox = []
+    for z in range(40):  # shaft, sleeve colour 1, centre drifts out as z falls
+        cx = 20 + (39 - z) // 4
+        for x in range(cx - 1, cx + 2):
+            for y in (4, 5):
+                vox.append([x, y, z, "LeftArm"] + [1] * 6)
+    for z in range(5):  # fist, skin colour 0, at the outer bottom end
+        for x in range(30, 34):
+            for y in (4, 5):
+                vox.append([x, y, z, "LeftArm"] + [0] * 6)
+    for z in range(6):  # hip-edge voxels in the bottom rows (hand over hip, skirt colour)
+        for x in range(24, 27):
+            for y in (4, 5):
+                vox.append([x, y, z, "LeftArm"] + [2] * 6)
+    model = {"palette": [[240, 200, 160], [30, 30, 40], [100, 140, 200]], "size": [48, 10, 40],
+             "voxels": vox, "parts": {"hip": 20}}
+    _region, bbox = vl._hand_region_voxels(model, "LeftArm")
+    assert bbox[0] >= 27 and bbox[1] - bbox[0] + 1 <= 6 and bbox[1] >= 32  # outer fist end only, hip edge (x24-26) excluded
+    assert bbox[4] <= 5  # at the arm end along the axis, not up the shaft
 
 
 def test_hands_below_6_wide_warn_only():
@@ -232,7 +330,11 @@ def test_check_fails_today_jinwoo_hair_and_depth():
     rep = vl.check_model(json.loads((GAME / "sung-jinwoo-voxel/model.vox.json").read_text()))
     assert rep["pass"] is False
     text = "\n".join(rep["problems"])
-    assert "hair covers 80% of the head front plane" in text
+    # head-front hair share is a measure only now (big hair around a clear face
+    # is legitimate); the gates that fail here are window hair and depth
+    assert rep["measures"]["hair_head_front_pct"] > 0.75
+    assert "head front plane" not in text
+    assert "hair covers 69% of the face window front" in text
     assert "Torso depth/width 0.84 (bbox) exceeds the 0.60 cap" in text
     assert "LeftLeg depth/width 1.35 (bbox)" in text
 
