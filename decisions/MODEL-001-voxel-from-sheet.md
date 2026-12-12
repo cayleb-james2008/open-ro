@@ -1,0 +1,7 @@
+# MODEL-001: 3D voxel models come from one reference sheet, carved and rigged by free scripts in Blender
+
+- Date: 2026-12-11
+- Accepted by Cayleb. His words: "no ropilot tho... open-ro is meant to be an opensource free version of ropilot"; on the offer of a free voxel route: "Build it now in parallel, but yeah it wont be used in ACL".
+- Why: RoPilot's voxel route (sheet in, rigged blocky model out) is the fastest way to a 3D character, and Open-Ro is the free version of RoPilot. A voxel model is a hull of the sheet's views plus fixes, so plain scripts can build it the same way every time; the agent's judgment goes into the sheet, the part split and the edits.
+- Rules out: RoPilot; paid 3D generators, including the Blender MCP's Premium `generate_3d`; downloading other people's models (Sketchfab and the like); hand-sculpting the model in Blender instead of editing the voxel file (it can't be rebuilt). It is not local image-to-3D: the views are carved into voxels, nothing is guessed. Anime Card Legends keeps pixel art (ART-001 to ART-008).
+- Enforced by: `scripts/voxel_forge.py` (cut stops with exit 3 when the sheet doesn't have the views named; carve reports when legs or arms aren't found), `scripts/voxel_check.py` (re-imports the FBX; fails on more than 10,000 triangles, wrong height, off the ground, missing or oversized texture, no rig, loose or blended vertices, no idle, frozen idle, a popping loop, or a front silhouette under 85% match with the sheet; exit 3). Skill: `skills/openro-quality/voxel-model-from-sheet/`.

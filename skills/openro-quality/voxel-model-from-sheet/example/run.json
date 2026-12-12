@@ -1,0 +1,89 @@
+{
+ "sheet": "/tmp/vox/moss.png",
+ "sheet_sha": "ab5536bff7b73a7c",
+ "name": "MossScout",
+ "settings": {
+  "height": 48,
+  "colors": 24,
+  "studs": 5.0,
+  "views": "front,side,back",
+  "side_faces": "left",
+  "texture": "atlas",
+  "glow": null,
+  "flip_forward": false
+ },
+ "parts": null,
+ "edits": null,
+ "steps": [
+  {
+   "step": "cut",
+   "ok": true,
+   "seconds": 1.1
+  },
+  {
+   "step": "carve",
+   "ok": true,
+   "seconds": 0.5
+  },
+  {
+   "step": "build",
+   "ok": true,
+   "seconds": 0.9
+  },
+  {
+   "step": "check",
+   "ok": true,
+   "seconds": 0.8
+  },
+  {
+   "step": "render",
+   "ok": true,
+   "seconds": 68.3
+  },
+  {
+   "step": "sheet",
+   "ok": true,
+   "seconds": 2.1
+  }
+ ],
+ "seconds": 73.8,
+ "pass": true,
+ "problems": [],
+ "fingerprint": {
+  "model": "c4ba81f7ae343de7",
+  "texture": "39cf3d39d7166222"
+ },
+ "triangles": 176,
+ "bones": [
+  "Root",
+  "Torso",
+  "Head",
+  "LeftArm",
+  "RightArm",
+  "LeftLeg",
+  "RightLeg"
+ ],
+ "objects": [
+  "MossScout"
+ ],
+ "silhouette_iou": 0.933,
+ "parts_found": {
+  "hip": 14,
+  "neck": 30,
+  "torso_x": [
+   4,
+   18
+  ],
+  "center_x": 11.0,
+  "arms": true,
+  "legs": true,
+  "accessories": [],
+  "center_y": 7.0,
+  "size": [
+   22,
+   15,
+   48
+  ],
+  "voxels_count": 7212
+ }
+}

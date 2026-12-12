@@ -1,0 +1,135 @@
+{
+ "sheet": "/tmp/w/sheet.png",
+ "sheet_sha": "45af0e7b204001ad",
+ "name": "EmberWarden",
+ "settings": {
+  "height": 96,
+  "colors": 24,
+  "studs": 6.0,
+  "views": "front,side,back",
+  "side_faces": "left",
+  "texture": "atlas",
+  "glow": "#ff8428,#fff0be,#f06018",
+  "flip_forward": false
+ },
+ "parts": {
+  "torso_x": [
+   10,
+   32
+  ],
+  "accessories": [
+   {
+    "name": "Staff",
+    "x": [
+     3,
+     5
+    ],
+    "z": [
+     0,
+     62
+    ],
+    "parent": "RightArm"
+   },
+   {
+    "name": "Staff",
+    "x": [
+     0,
+     9
+    ],
+    "z": [
+     62,
+     96
+    ],
+    "parent": "RightArm"
+   }
+  ],
+  "arms_from": 24
+ },
+ "edits": null,
+ "steps": [
+  {
+   "step": "cut",
+   "ok": true,
+   "seconds": 1.2
+  },
+  {
+   "step": "carve",
+   "ok": true,
+   "seconds": 1.0
+  },
+  {
+   "step": "build",
+   "ok": true,
+   "seconds": 2.6
+  },
+  {
+   "step": "check",
+   "ok": true,
+   "seconds": 0.9
+  },
+  {
+   "step": "render",
+   "ok": true,
+   "seconds": 138.5
+  },
+  {
+   "step": "sheet",
+   "ok": true,
+   "seconds": 2.9
+  }
+ ],
+ "seconds": 147.1,
+ "pass": true,
+ "problems": [],
+ "fingerprint": {
+  "model": "fc43b4661ca90612",
+  "texture": "9e9decebfba0a90d"
+ },
+ "triangles": 804,
+ "bones": [
+  "Root",
+  "Torso",
+  "Head",
+  "LeftArm",
+  "RightArm",
+  "Staff",
+  "LeftLeg",
+  "RightLeg"
+ ],
+ "objects": [
+  "EmberWarden",
+  "EmberWarden_Glow"
+ ],
+ "silhouette_iou": 0.919,
+ "parts_found": {
+  "hip": 18,
+  "neck": 62,
+  "torso_x": [
+   10,
+   32
+  ],
+  "center_x": 21.0,
+  "arms": true,
+  "legs": true,
+  "accessories": [
+   {
+    "name": "Staff",
+    "parent": "RightArm",
+    "y": null
+   },
+   {
+    "name": "Staff",
+    "parent": "RightArm",
+    "y": null
+   }
+  ],
+  "center_y": 10.0,
+  "glow_voxels": 316,
+  "size": [
+   42,
+   21,
+   96
+  ],
+  "voxels_count": 31848
+ }
+}

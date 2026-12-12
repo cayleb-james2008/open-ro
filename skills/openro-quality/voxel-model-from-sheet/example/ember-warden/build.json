@@ -1,0 +1,32 @@
+{
+ "pass": true,
+ "name": "EmberWarden",
+ "out": "/tmp/w/run5/build",
+ "triangles": 804,
+ "voxels": 31848,
+ "height_studs": 6.0,
+ "height_m": 1.6800000000000002,
+ "bones": [
+  "Root",
+  "Torso",
+  "Head",
+  "LeftArm",
+  "RightArm",
+  "Staff",
+  "LeftLeg",
+  "RightLeg"
+ ],
+ "idle_frames": 60,
+ "fps": 30,
+ "palette": 19,
+ "texture": "atlas",
+ "texture_size": [
+  1024,
+  512
+ ],
+ "texel_px": 4,
+ "objects": [
+  "EmberWarden",
+  "EmberWarden_Glow"
+ ]
+}

@@ -1,0 +1,50 @@
+{
+ "pass": true,
+ "problems": [],
+ "measures": {
+  "triangles": 176,
+  "height_m": 1.4,
+  "height_studs": 5.0,
+  "size_studs": [
+   2.32,
+   1.74,
+   5.0
+  ],
+  "lowest_z": -0.0,
+  "textures": [
+   {
+    "name": "MossScout_atlas",
+    "size": [
+     512,
+     256
+    ],
+    "packed": true
+   }
+  ],
+  "bones": [
+   "Root",
+   "Torso",
+   "Head",
+   "LeftArm",
+   "RightArm",
+   "LeftLeg",
+   "RightLeg"
+  ],
+  "unbound_vertices": 0,
+  "blended_vertices": 0,
+  "action": "MossScout_Rig|Scene",
+  "frames": [
+   2,
+   62
+  ],
+  "seconds": 2.0,
+  "moving_bones": [
+   "Torso",
+   "Head",
+   "LeftArm",
+   "RightArm"
+  ],
+  "loop_pop_m": 0.0,
+  "silhouette_iou": 0.933
+ }
+}

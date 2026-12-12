@@ -1,0 +1,68 @@
+{
+ "pass": true,
+ "problems": [],
+ "measures": {
+  "triangles": 804,
+  "height_m": 1.6586,
+  "height_studs": 5.92,
+  "size_studs": [
+   2.65,
+   1.52,
+   5.92
+  ],
+  "lowest_z": -0.0,
+  "textures": [
+   {
+    "name": "EmberWarden_atlas",
+    "size": [
+     1024,
+     512
+    ],
+    "packed": true
+   },
+   {
+    "name": "EmberWarden_atlas",
+    "size": [
+     1024,
+     512
+    ],
+    "packed": true
+   },
+   {
+    "name": "EmberWarden_atlas",
+    "size": [
+     1024,
+     512
+    ],
+    "packed": true
+   }
+  ],
+  "bones": [
+   "Root",
+   "Torso",
+   "Head",
+   "LeftArm",
+   "RightArm",
+   "Staff",
+   "LeftLeg",
+   "RightLeg"
+  ],
+  "unbound_vertices": 0,
+  "blended_vertices": 0,
+  "action": "EmberWarden_Rig|Scene",
+  "frames": [
+   2,
+   62
+  ],
+  "seconds": 2.0,
+  "moving_bones": [
+   "Torso",
+   "Head",
+   "LeftArm",
+   "RightArm",
+   "Staff"
+  ],
+  "loop_pop_m": 0.0,
+  "silhouette_iou": 0.919
+ }
+}
