@@ -1192,6 +1192,15 @@ def cmd_build(a) -> int:
            "texture_size": list(img.size), "texel_px": tex_px, "objects": [o.name for o, _ in pieces]}
     print("VOXEL_BUILD " + json.dumps(rep))
     (out / "build.json").write_text(json.dumps(rep, indent=1))
+    # studio-import.json: the proven Studio importer settings for this FBX (see SKILL step 9).
+    # Deterministic: same name/settings in, same bytes out. Scale Unit must be Meter, not the
+    # Stud default: the FBX is in metres, so Stud lands it ~3.57x too small (1 stud = 0.28 m).
+    studio_import = {"name": name, "expected_height_studs": a.studs,
+                     "scale_unit": "Meter", "scale_factor": 1,
+                     "world_forward": "Front", "world_up": "Top",
+                     "import_only_as_model": True, "upload_to_roblox": False,
+                     "add_to_workspace": True, "set_pivot_to_scene_origin": True}
+    (out / "studio-import.json").write_text(json.dumps(studio_import, indent=1, sort_keys=True) + "\n")
     return 0
 
 
