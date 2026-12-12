@@ -88,6 +88,5 @@ Send him `compare_views.png` (his sheet beside the model, front, side and back),
 
 `example/` holds proof runs on original test characters drawn by `scripts/voxel_testsheet.py` (not anyone's IP), with `runs.jsonl`:
 
-- Moss Scout (top of `example/`), 48 voxels: the sheet, `parts.png`, `compare_views.png`, turntable and idle sheets and GIFs, `check.json` (pass: 176 triangles, 5 studs, 7 bones, silhouette 93%), `run.json` and `MossScout.fbx` for a first Studio import test.
 - Ember Warden (`example/ember-warden/`, `--character ember-warden`), 96 voxels with a glowing staff: `parts.json` (staff accessory, `arms_from`), `before_after.png` (the first build against this one), `compare_views.png`, turntable and idle, `check.json` (pass: 804 triangles, 8 bones, silhouette 92%), `run.json` and `EmberWarden.fbx` for a glow import test.
 - Glowcap (`example/glowcap/`, `--character glowcap`), 96 voxels, a mushroom with glowing cap spots and a lantern: the reproducibility proof. One `run` with no parts file and no edits passes (1,190 triangles, 7 bones, silhouette 97%), and repeated runs give the identical fingerprint in `run.json`.
