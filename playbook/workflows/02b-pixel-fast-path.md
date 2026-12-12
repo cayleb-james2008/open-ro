@@ -45,6 +45,15 @@ hands-on work.
    full size beside the pin. Time for pin+sheet generation: *not measured in
    the takeover* — K0 found candidates already drawn (46/47 roster kits
    complete+pass, fire_fist missing), so no lane clock covers model drawing.
+   **Sheet-first is the default generation shape** (owner, 2026-12-12):
+   assets are generated as sheets — icon sheets, 4x3/4x4 frame/key-pose
+   sheets, one-shot start+end sheets, plate/trim sheets — and sliced
+   deterministically in post, with per-slice provenance recorded to the one
+   sheet generation (sheet path/hash, slice/cell, pin). One theme pass per
+   sheet keeps the whole set consistent. Solo single-image generation only
+   for per-character card art / banner art and established exceptions —
+   never for icon sets or multi-asset batches. On failure regenerate the
+   sheet and re-slice; never patch a solo slice.
 3. **Keys and animate.** `scripts/pixel_keyframe.py animate` from the kit's
    own keys + recipe: 8-12 drawn poses per action with holds at 24 fps,
    effects on their own layer in the character's colours, always inside the
@@ -143,6 +152,9 @@ hands-on work.
 
 ## Stop doing
 
+- Solo-generating icons, characters or other multi-asset batches one image
+  at a time (sheet-first rule, step 2). If a sheet fails, regenerate the
+  sheet and re-slice; never patch one slice solo.
 - Hand-polishing FX past a cold pass. The owner settled the takeover FX as
   good enough (2026-12-12, quote at top); B7's named one-pixel residuals
   (swamp ultfx f5, deku fx2 patch) are recorded, not redrawn.

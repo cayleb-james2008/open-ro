@@ -23,6 +23,7 @@ The selected game preset takes precedence. Anime Card Legends keeps its cast sty
 2. **Lane 2 — Pixel UI Frames, Icons, Chests, Attack FX, Autotiles & Parallax (`codeart2d` Zero-Image-Gen)**:
    - Author pixel UI panels/frames, chests, currency/mode icons, attack slash/impact VFX (`fx.v1`), seam-proven autotiles, and tower parallax backdrops as `codeart2d` specs and compile via `render_pixel_sprite`, `POST /api/art/pixel-render`, or `openro-rs pixel-render` (`mode: pixelspec|fx|autotile|parallax|svg|layout|ambient`).
    - Preserve `codeart-meta.json` (`"art_source": "code"`) and its `pixel_qa` envelope verbatim; visually inspect every `preview-*.png`, `contact-sheet.png`, and `review/*.png`.
+   - **Sheet-first for model-drawn sets:** image-generated icon/UI sets are one sheet matched to the game's theme reference, sliced deterministically with per-slice provenance to that sheet generation — never one solo image per icon. This lane's `codeart2d` specs are code-drawn, not image generations; solo image-gen stays for per-character card/banner art (Lane 3) and established exceptions.
 3. **Lane 3 — Thumbnails, Pack Banners & Store Ads (`poster-character-swap`)**:
    - Use `poster-character-swap` (`chatgpt-imagegen` with poster + Roblox model sheet + character design ref + accepted thumbnail anchors) for game thumbnails/icons, summon pack banners, and store ad creatives.
 4. **Naming & Content Safety (All 3 Lanes)**:

@@ -33,7 +33,7 @@ Any no = baseline-fix work comes first, taken through the same one-slice loop be
 
 Repeat until section 4 says stop:
 
-1. Generate candidates widely. Sources: playtest notes and captures, funnel drop-offs, live analytics (CTR, first-minute exit, D1/D7, session length), competitor teardown, bug/QoL audits, performance profiles, owner play notes. Fixes, tuning, UI refactors and architectural changes all compete in the same queue — an architectural change that removes a whole class of bugs can outrank ten cosmetic fixes.
+1. Generate candidates widely. Sources: playtest notes and captures, funnel drop-offs, live analytics (CTR, first-minute exit, D1/D7, session length), competitor teardown, bug/QoL audits, performance profiles, owner play notes. Fixes, tuning, UI refactors and architectural changes all compete in the same queue — an architectural change that removes a whole class of bugs can outrank ten cosmetic fixes. UI/art slices are scoped as sheet generations matched to the game's one theme reference and sliced in post, never solo-generated icon by icon (per-character card/banner art excepted; see 02b-pixel-fast-path.md).
 2. Rank by leverage (auditor-checked, section 3). Score each candidate 1-5 on:
    - Reach — how many players/sessions hit this. Evidence: funnel counts, live analytics, or playtest frequency, in that order of strength.
    - Gain — player-visible value if it works: fun moment added, churn/stuck point removed, seconds saved, crash/confusion gone, perceived quality up.
