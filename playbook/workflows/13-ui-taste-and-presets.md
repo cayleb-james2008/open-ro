@@ -7,7 +7,7 @@ updated: 2026-12-11
 # UI taste and layout presets
 Skills: `polished-hud`, `ui-critic-rubric`, `studio-pipeline`.
 Tools: `scripts/ui_readability_check.py`, `scripts/verify_captures.py`.
-Pick the preset and the canvas before building the HUD, write the numbers into `state/<game>.md`, then grade the result per the last section and `03-qa-and-playtest.md`. Numbers below come from the 2026-12-11 mobile UI research (Apple HIG, Android accessibility, WCAG 2.2, Epic mobile guidance, Roblox docs) and the Anime Card Legends audit at 844x390.
+Community defaults for packs, the stud UI skill and icons: `16-community-methods.md` (2026-12-12). Pick the preset and the canvas before building the HUD, write the numbers into `state/<game>.md`, then grade the result per the last section and `03-qa-and-playtest.md`. Numbers below come from the 2026-12-11 mobile UI research (Apple HIG, Android accessibility, WCAG 2.2, Epic mobile guidance, Roblox docs) and the Anime Card Legends audit at 844x390.
 
 ## Hard rules (numbers first)
 1. **Top bar: read it at runtime, never hard-code 36 or 58.** The reserved strip grew from 36 px to about 58 px and varies by device. Interactive UI gets a ScreenGui with `ScreenInsets = CoreUISafeInsets`; background art gets its own `ScreenInsets = None` ScreenGui; buttons that sit beside the top bar go in a `TopbarSafeInsets` ScreenGui and flex with it. `GuiService.TopbarInset` / `GetGuiInset()` is the live value. A hard-coded 36/58 is a bug even when it looks fine in Studio.

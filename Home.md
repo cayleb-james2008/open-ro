@@ -39,6 +39,7 @@ Live tables: [Workflows and skills by status](Methods.base) - [All decisions](De
 - [UI taste and layout presets](playbook/workflows/13-ui-taste-and-presets.md) - Tools: scripts/ui_readability_check.py, scripts/verify_captures.py.
 - [Vibe-coding lessons from xQc's Roblox series — kept and rejected](playbook/workflows/14-vibe-coding-lessons.md) - Spot improvement mined 2026-12-12 from xQc's AI Roblox building series (playlist PLDjvTChhIpl0), judged against this...
 - [Source-clip pixelate: ultimates and X-pairs from the real animated scene](playbook/workflows/15-source-clip-pixelate.md) - scripts/cutscene_sheet.py, yt-dlp, ffmpeg.
+- [Community methods from kel's vault: the defaults](playbook/workflows/16-community-methods.md) - The defaults for 3D models, UI, maps and generators from the Roblox AI-dev community, 12 Dec 2026.
 - [discord-announcement-templates](playbook/workflows/discord-announcement-templates.md) - Voice: a friendly community helper talking with players.
 
 ### Workflow templates
