@@ -21,7 +21,7 @@ Date: 2026-12-12. Status: plan, no code written. Owner decisions: R6-like heads,
 
 ## 1. Proportions: R6 head (~1/3 height) from any sheet
 New step `normalize` in scripts/voxel_look.py, on cut views before carve (one shared row map for all views).
-- Head detector: narrowest centre-run row in z 0.50H-0.90H, tie-break lowest (find_parts neck is not trusted for this). Neck hidden by long hair: per-character look.head_from override, recorded exception.
+- Head detector: narrowest centre-run row inside the band where a 0.28-0.38 head puts the neck (z 0.62H-0.72H), tie-break nearest the band centre; the waist must never be picked (today find_parts pins neck=43 on 5 cast models, so the Head bone holds 55% of the height and the Torso bone 10%). Neck hidden by long hair: per-character look.head_from override, recorded exception. look.json exports head_from so the forge's part split uses the same answer.
 - Band 0.28-0.38: no warp, sheet byte-identical (big-head sheet already right). Outside: nearest-row resample, head rows x target/old, body rows x (H-target)/(H-old), target 0.33H; hip rescales with body factor; widths untouched. Gain vs 0.26 heads: 1.27x linear height, >=1.9x face area vs smallest current faces (nami auto).
 - Labelled-0.55 heads shrink to 0.33 the same way; warp precedes find_parts so splits land on the real neck. Rig needs no change (build derives bones from part voxels).
 - Silhouette: warp writes views-r6/; forge run passes warped front.png to voxel_check --front. Unwarped IoU reported in look.json, never gated. Widths unchanged, IoU moves <2pts.

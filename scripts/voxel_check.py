@@ -13,6 +13,14 @@ Checks (each failure is one line in "problems", in the form art_runlog.py reads)
   animation     an action of at least 1 s; at least 2 bones move; the loop's last pose
                 matches its first, so it doesn't pop when it repeats
   silhouette    the model's front silhouette matches the sheet's front view (IoU >= --min-iou)
+  head_fraction_fbx  the Head bone's rest-pose z-extent is 0.28-0.38 of the model's rest height
+  part_depth_fbx  per-bone rest-pose depth/width at most Head 0.95, Torso 0.65, Legs 1.05, Arms 1.15
+
+The two FBX gates measure the bind (rest) shape from the mesh vertex groups (pose ignored).
+A model that legitimately sits outside one (a creature cap, a staff taller than the head, a
+foot longer than the leg is wide) can opt out per gate/bone with --opt-out-head-fbx /
+--opt-out-depth-fbx BONE,... or a "limits" object in a run.json / --limits file; the opt-out
+is recorded in measures.opt_outs and the measure is still reported. Thresholds never widen.
 
 Prints one JSON line: {"pass", "problems", "measures"}; exit 0 on pass, 3 on fail.
 """
@@ -62,6 +70,93 @@ def _render_mask(bpy, lo, hi, w, h, path):
     return img
 
 
+# FBX rest-pose gates (voxel workflow upgrade, docs/voxel-workflow-upgrade.md sec. 6, caps
+# corrected to the audit's R6 anchor: torso 2 wide x 1 deep = 0.5, square limbs = 1.0, plus a
+# little tolerance over the look-side caps Torso 0.6 / Legs 1.0 / Arms 1.0 / Head 0.9).
+_DEPTH_CAPS = {"Head": 0.95, "Torso": 0.65, "LeftLeg": 1.05, "RightLeg": 1.05,
+               "LeftArm": 1.15, "RightArm": 1.15}
+_DEPTH_CATEGORY = {"Head": "Head", "Torso": "Torso", "LeftLeg": "Legs", "RightLeg": "Legs",
+                   "LeftArm": "Arms", "RightArm": "Arms"}
+_HEAD_FRACTION_BAND = (0.28, 0.38)
+
+
+def _expand_depth_optout(value):
+    """Bones/categories named by an opt-out, as a set of bone names (Legs/Arms expand)."""
+    if value is True or (isinstance(value, str) and value.strip().lower() in ("all", "skip", "true")):
+        return set(_DEPTH_CAPS)
+    if isinstance(value, str):
+        tokens = [t.strip() for t in value.split(",") if t.strip()]
+    elif isinstance(value, (list, tuple, set)):
+        tokens = [str(t).strip() for t in value if str(t).strip()]
+    else:
+        return set()
+    out = set()
+    for t in tokens:
+        if t == "Legs":
+            out |= {"LeftLeg", "RightLeg"}
+        elif t == "Arms":
+            out |= {"LeftArm", "RightArm"}
+        else:
+            out.add(t)  # bone name as given (unknown names simply never match a bone)
+    return out
+
+
+def _limits_of(data):
+    if isinstance(data, dict) and isinstance(data.get("limits"), dict):
+        return data["limits"]
+    if isinstance(data, dict) and ("head_fraction_fbx" in data or "part_depth_fbx" in data):
+        return data
+    return {}
+
+
+def _load_limits_file(path):
+    try:
+        return _limits_of(json.loads(Path(path).read_text()))
+    except Exception:
+        return {}
+
+
+def _resolve_opt_outs(a):
+    """Recorded opt-outs for the FBX gates: (head_opted, head_source, depth_bones, depth_source).
+
+    Sources, in order: CLI flags, an explicit --limits file, then a "limits" object in a
+    run.json beside the model (or beside --out). An opt-out never widens a threshold; it only
+    stops that gate/bone from failing, and it is written into measures.opt_outs.
+    """
+    head, head_src = bool(a.opt_out_head_fbx), ("flag --opt-out-head-fbx" if a.opt_out_head_fbx else None)
+    depth = _expand_depth_optout(a.opt_out_depth_fbx)
+    depth_src = "flag --opt-out-depth-fbx" if a.opt_out_depth_fbx else None
+    files = []
+    if a.limits:
+        files.append((Path(a.limits), f"--limits {a.limits}"))
+    else:
+        model_dir = Path(a.model).resolve().parent
+        candidates = [model_dir / "run.json", model_dir.parent / "run.json"]
+        if a.out:
+            out_dir = Path(a.out).resolve().parent
+            candidates += [out_dir / "run.json", out_dir.parent / "run.json"]
+        seen = set()
+        for c in candidates:
+            if str(c) not in seen:
+                seen.add(str(c))
+                files.append((c, f"run.json limits: {c}"))
+    for fpath, src in files:
+        lim = _load_limits_file(fpath)
+        if not lim:
+            continue
+        hv = lim.get("head_fraction_fbx")
+        if not head and (hv is True or (isinstance(hv, str) and hv.strip().lower() in ("skip", "opt-out", "opt_out", "true"))):
+            head, head_src = True, src
+        if "part_depth_fbx" in lim:
+            got = _expand_depth_optout(lim["part_depth_fbx"])
+            if got - depth:
+                depth |= got
+                depth_src = src
+        if head and depth_src is not None:
+            break
+    return head, head_src, depth, depth_src
+
+
 def main(argv=None) -> int:
     import bpy
     import numpy as np
@@ -75,6 +170,11 @@ def main(argv=None) -> int:
     ap.add_argument("--max-tris", type=int, default=10000)
     ap.add_argument("--min-iou", type=float, default=0.85)
     ap.add_argument("--out", help="write the JSON here too (and the silhouette PNG beside it)")
+    ap.add_argument("--opt-out-head-fbx", action="store_true",
+                    help="recorded opt-out: still measure head_fraction_fbx, but do not fail on it")
+    ap.add_argument("--opt-out-depth-fbx", default="",
+                    help="comma list of bones/categories (LeftLeg,RightLeg, Legs, Arms, Head, Torso) opted out of part_depth_fbx")
+    ap.add_argument("--limits", help='JSON file (or run.json) whose limits object opts out of the FBX gates, e.g. {"head_fraction_fbx": true, "part_depth_fbx": ["Legs"]}')
     a = ap.parse_args(argv if argv is not None else _args())
     problems, m = [], {}
 
@@ -147,6 +247,61 @@ def main(argv=None) -> int:
             problems.append(f"{unbound} vertices bound to no bone; they will stay behind when the rig moves")
         if multi:
             problems.append(f"{multi} vertices bound to more than one bone; voxel blocks would bend")
+
+        # FBX rest-pose gates: raw mesh vertices are the bind (rest) shape, so the pose and
+        # armature modifier are ignored; each vertex goes to its strongest bone.
+        head_opted, head_src, depth_opted, depth_src = _resolve_opt_outs(a)
+        bone_lohi, rest_lo_z, rest_hi_z = {}, None, None
+        for o in meshes:
+            names = {g.index: g.name for g in o.vertex_groups}
+            for v in o.data.vertices:
+                p = o.matrix_world @ v.co
+                rest_lo_z = p.z if rest_lo_z is None else min(rest_lo_z, p.z)
+                rest_hi_z = p.z if rest_hi_z is None else max(rest_hi_z, p.z)
+                gs = [(g.weight, names.get(g.group)) for g in v.groups
+                      if g.weight > 0.001 and names.get(g.group) in bones]
+                if not gs:
+                    continue
+                bn = max(gs)[1]
+                cur = bone_lohi.get(bn)
+                if cur is None:
+                    bone_lohi[bn] = [[p.x, p.y, p.z], [p.x, p.y, p.z]]
+                else:
+                    for i, val in enumerate((p.x, p.y, p.z)):
+                        cur[0][i] = min(cur[0][i], val)
+                        cur[1][i] = max(cur[1][i], val)
+        rest_h = (rest_hi_z - rest_lo_z) if rest_lo_z is not None else 0.0
+        m["rest_height_m"] = round(rest_h, 4)
+        if "Head" in bone_lohi and rest_h > 0:
+            hlo, hhi = bone_lohi["Head"][0][2], bone_lohi["Head"][1][2]
+            head_frac = (hhi - hlo) / rest_h
+            m["head_fraction_fbx"] = round(head_frac, 4)
+            if not head_opted and not (_HEAD_FRACTION_BAND[0] <= head_frac <= _HEAD_FRACTION_BAND[1]):
+                problems.append(f"head bone is {head_frac:.3f} of the rest height (head_fraction_fbx, needs "
+                                f"{_HEAD_FRACTION_BAND[0]}-{_HEAD_FRACTION_BAND[1]}); the export lost the voxel head proof or the sheet head is mis-sized")
+        else:
+            m["head_fraction_fbx"] = None
+            if not head_opted:
+                problems.append("no Head bone vertices in the rest pose, so head_fraction_fbx (needs 0.28-0.38) cannot be measured")
+        depth_ratios, part_sizes = {}, {}
+        for bn in sorted(bone_lohi):
+            if bn not in _DEPTH_CAPS:
+                continue
+            blo, bhi = bone_lohi[bn]
+            bw, bd = bhi[0] - blo[0], bhi[1] - blo[1]
+            ratio = bd / bw if bw > 1e-9 else 999.0
+            depth_ratios[bn] = round(ratio, 4)
+            part_sizes[bn] = [round(bw, 4), round(bd, 4), round(bhi[2] - blo[2], 4)]
+            cap = _DEPTH_CAPS[bn]
+            if bn not in depth_opted and ratio > cap:
+                problems.append(f"{bn} depth/width is {ratio:.2f} in the rest pose (part_depth_fbx, "
+                                f"{_DEPTH_CATEGORY[bn]} cap {cap}); it may read girthy from the side, slim the depth or record an opt-out")
+        m["part_depth_fbx"] = depth_ratios
+        m["part_size_fbx"] = part_sizes
+        m["opt_outs"] = {
+            "head_fraction_fbx": {"opted_out": head_opted, "source": head_src},
+            "part_depth_fbx": {"opted_out_bones": sorted(depth_opted), "source": depth_src},
+        }
         act = rig.animation_data.action if rig.animation_data else None
         if not act:
             problems.append("no animation on the rig; the idle loop did not export")
