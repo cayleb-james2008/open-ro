@@ -87,7 +87,10 @@ hands-on work.
    canvas. Run the cover check here: any bare-body cell is redrawn covered
    now, not discovered at inventory. fire_fist's bare hit torso was found at
    K0 inventory as a STOP kit and took until K6-ace to clear (measured single
-   kit repair+render+pack+packet lane: 12.6 min, K6-ace).
+   kit repair+render+pack+packet lane: 12.6 min, K6-ace). Cutscene/ultimate
+   panels are not keyframe kits: use source-clip pixelate
+   (`15-source-clip-pixelate.md`) for ultimates/X-pairs; generated start/end
+   frames are the fallback.
 4. **Self-check (PNG only).** `pixel_frames.py check` + the PNG contact
    sheet, looked at frame by frame by the builder. Agents never open GIFs
    (models reject them, error 400102); the 24 fps GIF is for the owner.
