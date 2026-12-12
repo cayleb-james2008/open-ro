@@ -30,6 +30,17 @@
 | Izuku Midoriya | Full Cowling | dash |
 | Satoru Gojo | Infinity (2nd move: Blue) | block / warp |
 
+
+## P1 tooling picks (2026-12-12, owner-graded)
+
+- Blender connection: official Blender Lab MCP (projects.blender.org/lab/blender_mcp, GPL-3). Installed user-level: add-on extension "mcp" in Blender + `blender-mcp` stdio server via `uv tool`, wired into the OpenCode config as MCP server "blender". Live round-trip proven on 2026-12-12 (get_objects_summary against a running Blender 5.3, server on localhost:9876).
+- git-lfs 3.8.1 installed user-level (~/.local/bin, sha256 e72cf723a4a660438862282e8aecf3885fc8123e88bfcad534cf6b941a354b75); the game repo tracks *.blend/*.fbx/*.glb/*.gltf/*.vox through it.
+- Voxel Lite (extensions.blender.org, GPL-3) installed as a TRIAL hand-fix front-end for props; smoke test passes on Blender 5.3 (enabled headless). It does not replace voxel_forge for characters.
+- Dodge shape locked (owner, 2026-12-12): baked pose action in Blender + code-driven travel in Roblox (BindToSimulation Transform offsets + TweenService), so 12+ signature dodges ship without bespoke root-motion clips.
+- Pipeline proof on this machine (merged voxel branch, Blender 5.3): Glowcap fingerprint cba34a075321fa67 (1,190 tris, IoU 0.973) and Ember Warden 2264a199e57409d4 (804 tris, IoU 0.919), both voxel_check exit-3 passes.
+- Open: FBX export divergence (forge uses FBX_SCALE_ALL; Roblox prescribes FBX Unit Scale) until the Studio scale/facing round-trip. Roblox's Studio importer changed its metre-to-stud ratio on 2026-06-16 (20:1 -> 25:7), so the round-trip proof blocks the roster batch.
+- Research records: ~/Work/projects/snipe-for-anime-pixel/research/{motion,3d-design,game-design}.md (option tables with licenses and URLs).
+
 ## P0 sim (2026-12-12, OURS-PROPOSAL, sim decides)
 
 Script + report: ~/Work/projects/snipe-for-anime-pixel/scripts/sim_economy.py ; sim-report.json (final), sim-report-run1/2.json (earlier runs kept as evidence).
