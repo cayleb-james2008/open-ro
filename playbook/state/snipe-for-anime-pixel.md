@@ -1,0 +1,70 @@
+# Snipe for Anime Pixel
+
+- Page / link: not published yet (no upload, no spend; owner word required)
+- Plan: ~/Work/projects/snipe-for-anime-pixel/GAME-PLAN.md (v3, Signature Dodges; v2 Contest Snipe superseded)
+- Genre and pacing targets: Snipe-style ranged collector. New player: first shot <60s, first paid gun ~60s, Hidden Village in ~8 min, Sun Coast in ~45 min (P0 sim targets below; P2/P3 playtests prove the real numbers).
+- Core player (rule of one): a ranged collector (the Snipe audience) who likes a skill shot. Reference game Snipe For Animals; player type: collector who wants a visible chase; why: numbers go up + rare reveals; our one core mechanic: Signature Dodges (read the move, shoot the recovery for a CLEAN SHOT); the one emotion that brings them back: "one more shot at that Legendary".
+- Who actually joins ("people also joined" + chat answers, date) vs. who we designed for: unknown, not launched.
+- Art workflow that works (references, anchors, tools): voxel MODEL-001 from a real Pinterest character sheet (voxel_forge.py -> voxel_check exit-3 gates); quality bar Ember Warden + Glowcap; UI chrome pixel-esque, text Geist Mono. Upload target ResonanceGames 1073208210 only.
+- Discord: not set up for this game yet (owner).
+- Gameplay video (file, date recorded, upload status, review status): none yet.
+- Shipped (date, what): nothing. P0 (preset + state + sim) is the first phase.
+- Numbers (date, CTR, bounce, D1, CCU, spend): no live numbers. P0 sim numbers below (2026-12-12).
+- Lessons (what failed, why, fix): the first sim pass used the previous area's income to price the next gun, which made the mid ladder look 6x slower than it is; afford time is now measured at the area where the gun is the next purchase. A fixed 4-slot pen mis-modeled the mid/endgame, where pen upgrades are a core sink; pen slots now scale by stage (4/8/12) as an OURS assumption.
+- Open items / next update: P1 voxel pilot (3 models + Studio import proof), then P2 loop.
+
+## P0 sim (2026-12-12, OURS-PROPOSAL, sim decides)
+
+Script + report: ~/Work/projects/snipe-for-anime-pixel/scripts/sim_economy.py ; sim-report.json (final), sim-report-run1/2.json (earlier runs kept as evidence).
+Benchmark: python3 scripts/sim_economy.py --check (exit 1 when a target misses). Seed 20261212, 100k trials per cell.
+
+Model decisions (OURS):
+- One die: 6 faces = 3 junk, 2 size-up, 1 material-up; N dice + luck rerolls the lowest die once per luck point.
+- CLEAN SHOT bumps the stat that gains more, capped by the gun's max (plan section 4).
+- Attempt time 3.0s (aim + shoot + 1s rechamber) + 0.5s average dodge read.
+- Idle gap 1.5s between dodge cycles.
+- Pen slots by stage: Farmstead 4, Hidden Village 8, Sun Coast 12 (pen upgrades bought).
+- Range needed to reach a rarity: Common 0, Rare 25, Epic 100, Legendary 500, Mythic 2500, Secret 10000.
+- Reading player: reaction delay after the move ends, uniform 0..read_max per rarity (0.5/0.9/1.0/1.1/1.2 for Rare..Secret).
+- Stage bands: guns 1-2 Farmstead, 3-4 Hidden Village, 5-7 Sun Coast.
+
+Gun ladder (price, dice, stage pen income $/s, seconds to afford at that stage):
+| Gun | Price | Dice | Stage | Pen $/s | To afford |
+| Practice Scope | free | 1 | Farmstead | 150.8 | - |
+| Bandit Scope | $2K | 2 | Farmstead | 181.0 | 11s |
+| Hunter Scope | $25K | 2 (+luck) | Hidden Village | 1,384.7 | 18s |
+| Talon Scope | $300K | 3 | Hidden Village | 1,486.5 | 202s |
+| Bushwhacker | $1.5M | 3 (+luck) | Sun Coast | 28,651.5 | 52s |
+| Ridgeback | $20M | 4 | Sun Coast | 30,386.4 | 658s |
+| Summit Scope | $250M | 5 (+luck) | Sun Coast | 47,087.5 | 5,309s (later-wave gun, outside the launch target) |
+
+Price curve: ratios 12.5x, 12x, 5x, 13.3x, 12.5x; geometric growth 10.46x per tier. Published rule: each scope costs about 10x the last, +luck sidegrades about 5x; the exact price is on the shop sign.
+
+First paid gun: 63.3s with the FTUE training-first path (50s of dummy shots to Range 25, then sniping); 199.7s if the player never trains (upper bound). Snipe's measured first buy is 0:50 (caption), so the model matches the reference pace.
+
+Dodge table (cycle = tell + move + recovery + 1.5s idle):
+| Rarity | Tell | Move | Recovery | Cycle | Blind: clean / whiff | Reading: clean / whiff |
+| Rare | 0.5 | 0.9 | 1.0 | 3.9 | 25.6% / 23.1% | 100% / 0% |
+| Epic | 0.45 | 0.8 | 0.8 | 3.55 | 22.5% / 22.5% | 88.9% / 0% |
+| Legendary | 0.4 | 1.0 | 0.7 | 3.6 | 19.4% / 27.8% | 70% / 0% |
+| Mythic | 0.35 | 1.1 | 0.6 | 3.55 | 16.9% / 31.0% | 54.5% / 0% |
+| Secret | 0.3 | 1.2 | 0.5 | 3.5 | 14.3% / 34.3% | 41.7% / 0% |
+
+CLEAN SHOT value at the Hunter Scope: +45.2% egg value on average (min across rarities).
+
+Training: Range 25 = 50s free dummy / 5s +10 dummy; Range 750 = 1,500s free / 150s +10 dummy (first +10 dummy price $5K, OURS).
+
+Targets (--check passes as of 2026-12-12):
+| Target | Value |
+| first paid gun <= 120s | 63.3s |
+| launch gun gap <= 900s | 658.2s (Ridgeback) |
+| Range 25 <= 240s | 5s (paid dummy) |
+| Range 750 <= 600s | 150s (paid dummy) |
+| reading CLEAN rate Rare >= 80% | 100% |
+| reading CLEAN rate Epic >= 65% | 88.9% |
+| reading CLEAN rate Legendary >= 50% | 70% |
+| reading CLEAN rate Mythic >= 35% | 54.5% |
+| blind whiff on Legendary <= 30% | 27.8% |
+| CLEAN value gain >= 10% | 45.2% |
+
+Still open (later phases decide): the 45.2% CLEAN value may be too hot for balance (P3 playtest band); Summit Scope's 88 min is a later-wave number; real player catch rates replace the 3s attempt model at P2.
