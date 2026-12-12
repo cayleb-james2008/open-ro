@@ -934,6 +934,16 @@ def _sha(path: Path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()[:16]
 
 
+def _sha256(path) -> str | None:
+    """Full sha256 of a file, or None when it cannot be read (recorded as such in run.json)."""
+    import hashlib
+
+    try:
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
 def _blender_cmd(script: Path, blender: str | None) -> list:
     """How to run a Blender step: the given Blender binary, this Python if it has the bpy module, or
     `blender` on the PATH."""
@@ -1008,6 +1018,8 @@ def _run_plan(a, here: Path, py: list, look_py: list, bl: list, blc: list, out: 
     model, build, renders = out / "model.vox.json", out / "build", out / "renders"
     eff_views = views_r6 if look_on else views
     eff_front = eff_views / "front.png"
+    look_config = getattr(a, "look_config", None)
+    look_config_args = ["--config", str(look_config)] if look_config else []
     carve_args = ["--height", str(a.height), "--colors", str(a.colors), "--merge", str(merge)]
     if getattr(a, "parts", None):
         carve_args += ["--parts", a.parts]
@@ -1017,14 +1029,16 @@ def _run_plan(a, here: Path, py: list, look_py: list, bl: list, blc: list, out: 
                             "--side-faces", a.side_faces])]
     if look_on:
         steps.append(("normalize", look_py + ["normalize", str(views), "--out", str(views_r6),
-                        "--views", a.views, "--side-faces", a.side_faces, "--height", str(a.height)]))
+                        "--views", a.views, "--side-faces", a.side_faces, "--height", str(a.height)]
+                      + look_config_args))
     steps.append(("carve", py + ["carve", str(eff_views), "--out", str(model)] + carve_args))
     if look_on:
-        steps.append(("look_apply", look_py + ["apply", str(model)]))
+        steps.append(("look_apply", look_py + ["apply", str(model)] + look_config_args))
     if getattr(a, "edits", None):
         steps.append(("edit", py + ["edit", str(model), a.edits]))
     if look_on:
-        steps.append(("look_check", look_py + ["check", str(model), "--out", str(out / "look-check.json")]))
+        steps.append(("look_check", look_py + ["check", str(model), "--out", str(out / "look-check.json")]
+                      + look_config_args))
     steps += [("build", bl + ["build", str(model), "--out", str(build), "--name", a.name,
                               "--studs", str(a.studs), "--texture", a.texture]
                + (["--flip-forward"] if getattr(a, "flip_forward", False) else [])),
@@ -1043,7 +1057,7 @@ def _run_plan(a, here: Path, py: list, look_py: list, bl: list, blc: list, out: 
                       ("sheet", _sheet_cmd(py, renders, eff_front))]
     ctx = {"views": views, "views_r6": views_r6, "eff_views": eff_views, "eff_front": eff_front,
            "model": model, "build": build, "renders": renders, "look_on": look_on, "merge": merge,
-           "preview": preview, "idle": idle}
+           "look_config": look_config, "preview": preview, "idle": idle}
     return steps, ctx
 
 
@@ -1089,6 +1103,8 @@ def cmd_run(a) -> int:
                         "side_faces": a.side_faces, "texture": a.texture, "glow": getattr(a, "glow", None),
                         "flip_forward": bool(getattr(a, "flip_forward", False)),
                         "merge": ctx["merge"], "no_look": not ctx["look_on"],
+                        "look_config": str(ctx["look_config"]) if ctx.get("look_config") else None,
+                        "look_config_sha256": _sha256(ctx["look_config"]) if ctx.get("look_config") else None,
                         "no_render": bool(getattr(a, "no_render", False)),
                         "preview": ctx["preview"], "idle": ctx["idle"],
                         "preview_effective": (None if getattr(a, "no_render", False) else ctx["preview"]),
@@ -1592,6 +1608,7 @@ def main(argv=None) -> int:
     p.add_argument("--size", type=int, default=480, help="render size in pixels")
     p.add_argument("--merge", type=float, default=None, help="palette merge distance (RGB); default 32 with the look passes, 22 (the old default) with --no-look so comparison builds keep today's fingerprint")
     p.add_argument("--no-look", action="store_true", help="skip voxel_look normalize/apply/check: today's sequence (cut, carve, edit, build, check, render, sheet) for comparison builds")
+    p.add_argument("--look-config", help='per-character voxel_look JSON config (e.g. {"look": {"single_eye": true}}); passed to normalize/apply/check and recorded (path + sha256) in run.json settings')
     p.add_argument("--preview", choices=["threejs", "blender"], default="threejs", help="static grading previews after build+check: threejs (default, tools/voxel-viewer capture, ~1s; falls back to blender if it cannot run) or blender (Cycles render+sheet, as before)")
     p.add_argument("--idle", action="store_true", help="with --preview threejs, also run the Blender render for the idle frames/sheet/GIF (shared static names are then Blender's)")
     p.add_argument("--no-render", action="store_true", help="build and check only, no preview/render/sheet images at all (fast iteration); overrides --preview/--idle")

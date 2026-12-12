@@ -33,14 +33,15 @@ Jobs come from a JSON file or the command line. The JSON file is a list of jobs
    {"sheet": "ichigo.png", "name": "Ichigo", "studs": 5, "height": 96, "out": "ichigo"}]
 
 Job keys: sheet (required), name (default: the sheet's file name), studs (5),
-height (96), colors (24), edits, parts, glow, views ("front,side,back"),
+height (96), colors (24), edits, parts, look (per-character voxel_look config
+JSON, passed to the forge as --look-config), glow, views ("front,side,back"),
 side_faces (left), texture (atlas), flip_forward (false), size (480), out,
 preview (threejs|blender, default threejs: the forge's --preview), idle (false:
 also run the Blender render for idle grading with a threejs preview). preview
 and idle ride in settings, hence in the inputs hash, but are excluded from the
 model-settings match in _settings_match (like size), so changing only the
 preview does not force a model rebuild.
-A relative sheet/edits/parts path resolves against the jobs file's folder; a
+A relative sheet/edits/parts/look path resolves against the jobs file's folder; a
 relative out resolves against --out-dir when given, else the jobs file's folder;
 with no out at all it is <out-dir>/<name>.
 
@@ -221,12 +222,14 @@ def normalize_job(raw, *, base_dir: Path, batch_out_dir: Path | None, index: int
         out = (batch_out_dir or base_dir) / name
     edits = _resolve(raw["edits"], base_dir) if raw.get("edits") else None
     parts = _resolve(raw["parts"], base_dir) if raw.get("parts") else None
+    look = _resolve(raw["look"], base_dir) if raw.get("look") else None
     settings = {"name": name, "studs": float(raw.get("studs", 5.0)), "height": int(raw.get("height", 96)),
                 "colors": int(raw.get("colors", 24)), "views": str(raw.get("views", "front,side,back")),
                 "side_faces": side_faces, "texture": texture, "glow": raw.get("glow"),
                 "flip_forward": bool(raw.get("flip_forward", False)), "size": int(raw.get("size", 480)),
                 "preview": preview, "idle": bool(raw.get("idle", False))}
-    return {"sheet": sheet, "name": name, "out": out, "edits": edits, "parts": parts, "settings": settings}
+    return {"sheet": sheet, "name": name, "out": out, "edits": edits, "parts": parts, "look": look,
+            "settings": settings}
 
 
 def load_jobs(args) -> list:
@@ -253,6 +256,7 @@ def load_jobs(args) -> list:
     if args.sheet:
         raw_jobs = [{"sheet": args.sheet, "name": args.name, "studs": args.studs, "height": args.height,
                      "colors": args.colors, "edits": args.edits, "parts": args.parts, "glow": args.glow,
+                     "look": getattr(args, "look_config", None),
                      "views": args.views_opt, "side_faces": args.side_faces, "out": args.out,
                      "size": args.render_size, "flip_forward": args.flip_forward,
                      "preview": getattr(args, "preview", None), "idle": getattr(args, "idle", False)}]
@@ -291,6 +295,10 @@ def _settings_match(run: dict, job: dict) -> bool:
                 return False
         elif _load_json(path) != run.get(key):
             return False
+    look = job.get("look")
+    want_look_sha = _sha(look) if look is not None else None
+    if s.get("look_config_sha256") != want_look_sha:
+        return False
     return True
 
 
@@ -333,13 +341,16 @@ def run_job(job: dict, *, blender, force: bool) -> dict:
     sheet_sha = _sha(job["sheet"])
     edits_sha = _sha(job["edits"]) if job["edits"] else None
     parts_sha = _sha(job["parts"]) if job["parts"] else None
+    look_sha = _sha(job["look"]) if job.get("look") else None
     rec = {"name": name, "sheet": str(job["sheet"]), "sheet_sha256": sheet_sha, "out": str(out),
            "settings": s, "edits": str(job["edits"]) if job["edits"] else None, "edits_sha256": edits_sha,
            "parts": str(job["parts"]) if job["parts"] else None, "parts_sha256": parts_sha,
+           "look": str(job["look"]) if job.get("look") else None, "look_sha256": look_sha,
            "pass": False, "status": "failed", "problems": [], "fingerprint": None,
            "triangles": None, "silhouette_iou": None, "timings": {}}
     missing = [f"{label} not found: {p}" for label, p in
-               (("edits file", job["edits"]), ("parts file", job["parts"])) if p is not None and not p.is_file()]
+               (("edits file", job["edits"]), ("parts file", job["parts"]),
+                ("look config file", job.get("look"))) if p is not None and not p.is_file()]
     if missing:
         rec["problems"] = missing
         rec["timings"] = {"total": round(time.time() - t0, 2)}
@@ -356,7 +367,8 @@ def run_job(job: dict, *, blender, force: bool) -> dict:
         _write_json(out / "batch.json", rec)
         return rec
     payload = {"sheet_sha256": sheet_sha, "sheet_split_sha256": pre["sheet_split_sha256"],
-               "settings": s, "edits_sha256": edits_sha, "parts_sha256": parts_sha}
+               "settings": s, "edits_sha256": edits_sha, "parts_sha256": parts_sha,
+               "look_sha256": look_sha}
     inputs_sha = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
     rec["inputs_sha256"] = inputs_sha
     if not force:
@@ -377,6 +389,8 @@ def run_job(job: dict, *, blender, force: bool) -> dict:
         cmd += ["--edits", str(job["edits"])]
     if job["parts"]:
         cmd += ["--parts", str(job["parts"])]
+    if job.get("look"):
+        cmd += ["--look-config", str(job["look"])]
     if s["glow"]:
         cmd += ["--glow", str(s["glow"])]
     if s.get("preview"):
@@ -462,6 +476,7 @@ def main(argv=None) -> int:
     ap.add_argument("--colors", type=int, help="single-job shorthand: palette size (default 24)")
     ap.add_argument("--edits", help="single-job shorthand: edits JSON file")
     ap.add_argument("--parts", help="single-job shorthand: parts overrides JSON file")
+    ap.add_argument("--look-config", help="single-job shorthand: per-character voxel_look config JSON file")
     ap.add_argument("--glow", help="single-job shorthand: comma-separated hex colours that glow")
     ap.add_argument("--views-opt", dest="views_opt", default="front,side,back")
     ap.add_argument("--side-faces", choices=["left", "right"], default="left")

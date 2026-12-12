@@ -1,3 +1,4 @@
+import hashlib
 import json
 import subprocess
 import sys
@@ -7,6 +8,7 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import voxel_batch as vb  # noqa: E402
 import voxel_forge as vf  # noqa: E402
 import voxel_testsheet as ts  # noqa: E402
 
@@ -246,8 +248,8 @@ from types import SimpleNamespace  # noqa: E402
 def _run_args(out, **kw):
     a = SimpleNamespace(sheet="sheet.png", out=str(out), name="T", height=96, colors=24, studs=5.0,
                         views="front,side,back", side_faces="left", parts=None, glow=None, edits=None,
-                        texture="atlas", flip_forward=False, size=480, blender=None, merge=None,
-                        no_look=False, no_render=False, render_samples=None)
+                        look_config=None, texture="atlas", flip_forward=False, size=480, blender=None,
+                        merge=None, no_look=False, no_render=False, render_samples=None)
     for k, v in kw.items():
         setattr(a, k, v)
     return a
@@ -398,3 +400,123 @@ def test_run_records_look_measures_and_both_checks(tmp_path, monkeypatch):
     assert run["look_check"]["pass"] and run["look_check"]["measures"]["head_fraction"] == 0.34
     assert run["exported_check"]["measures"]["head_fraction_fbx"] == 0.33
     assert run["fingerprint"]["model"] and run["triangles"] == 123 and run["silhouette_iou"] == 0.9
+
+
+# ---- per-character look config: forge --look-config + batch job key "look"
+
+def _run_until_look_check(tmp_path, monkeypatch, look_config=None):
+    _fake_blender(monkeypatch)
+    sheet = tmp_path / "sheet.png"
+    sheet.write_bytes(b"sheet")
+    out = tmp_path / "out"
+    seen = []
+
+    def fake_run(cmd, capture_output=True, text=True):
+        seen.append(list(cmd))
+        if any(c.endswith("voxel_look.py") for c in cmd) and "normalize" in cmd:
+            d = Path(cmd[cmd.index("--out") + 1])
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "look.json").write_text(json.dumps({"pass": True, "measures": {"head_from": 63}}))
+        elif any(c.endswith("voxel_look.py") for c in cmd) and "apply" in cmd:
+            (out / "look.json").write_text(json.dumps({"head_from": 63}))
+        elif any(c.endswith("voxel_look.py") for c in cmd) and "check" in cmd:
+            rep = {"pass": False, "problems": ["bad look"], "measures": {}}
+            Path(cmd[cmd.index("--out") + 1]).write_text(json.dumps(rep))
+            return subprocess.CompletedProcess(cmd, 3, stdout=json.dumps(rep), stderr="")
+        return subprocess.CompletedProcess(cmd, 0, stdout="{}", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    rc = vf.cmd_run(_run_args(out, sheet=str(sheet), look_config=look_config))
+    return rc, json.loads((out / "run.json").read_text()), seen
+
+
+def test_run_passes_look_config_to_all_three_look_calls_and_records_it(tmp_path, monkeypatch):
+    cfg = tmp_path / "nami-look.json"
+    cfg.write_text(json.dumps({"look": {"single_eye": True}}))
+    # the fake look check fails, so the run stops there (1); passthrough and recording are the point
+    rc, run, seen = _run_until_look_check(tmp_path, monkeypatch, look_config=str(cfg))
+    assert rc == 1 and run["failed"] == "look_check"
+    look_cmds = [c for c in seen if any(x.endswith("voxel_look.py") for x in c)]
+    kinds = [next(x for x in ("normalize", "apply", "check") if x in c) for c in look_cmds]
+    assert kinds == ["normalize", "apply", "check"]
+    for c in look_cmds:
+        assert c[c.index("--config") + 1] == str(cfg)
+    assert run["settings"]["look_config"] == str(cfg)
+    assert run["settings"]["look_config_sha256"] == hashlib.sha256(cfg.read_bytes()).hexdigest()
+
+
+def test_run_without_look_config_is_unchanged(tmp_path, monkeypatch):
+    rc, run, seen = _run_until_look_check(tmp_path, monkeypatch)
+    assert rc == 1 and run["failed"] == "look_check"
+    assert all("--config" not in c for c in seen)
+    assert [s["step"] for s in run["steps"]] == ["cut", "normalize", "carve", "look_apply", "look_check"]
+    assert run["settings"]["look_config"] is None
+    assert run["settings"]["look_config_sha256"] is None
+    # hand-built arg namespaces predating the flag (no look_config attr) still plan the old way
+    out = tmp_path / "plan-out"
+    a = _run_args(out)
+    del a.look_config
+    steps, ctx = vf._run_plan(a, Path("."), ["PY"], ["PYLOOK"], ["BL"], ["BLC"], out)
+    assert all("--config" not in cmd for _, cmd in steps)
+    assert ctx["look_config"] is None
+
+
+def _stub_batch(monkeypatch, seen):
+    def fake_precheck(sheet, out):
+        Path(out).mkdir(parents=True, exist_ok=True)
+        return {"pass": True, "problems": [], "seconds": 0.01, "panels": [], "gutters_px": [],
+                "baseline_bottoms": [], "background_rgb": [255, 255, 255], "size": [10, 10],
+                "sheet_split": str(Path(out) / "sheet-split.png"), "sheet_split_sha256": "split-sha"}
+
+    def fake_run(cmd, capture_output=True, text=True):
+        seen.append(list(cmd))
+        o = Path(cmd[cmd.index("--out") + 1])
+        o.mkdir(parents=True, exist_ok=True)
+        (o / "run.json").write_text(json.dumps({"pass": True, "problems": []}))
+        return subprocess.CompletedProcess(cmd, 0, stdout="{}", stderr="")
+
+    monkeypatch.setattr(vb, "precheck_sheet", fake_precheck)
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+
+def test_batch_look_key_resolves_hashes_and_mirrors_to_forge(tmp_path, monkeypatch):
+    cfg = tmp_path / "looks" / "nami.json"
+    cfg.parent.mkdir()
+    cfg.write_text(json.dumps({"look": {"single_eye": True}}))
+    job = vb.normalize_job({"sheet": "nami.png", "name": "Nami", "look": "looks/nami.json"},
+                           base_dir=tmp_path, batch_out_dir=None, index=0)
+    assert job["look"] == cfg  # relative to the jobs file's folder
+    abs_job = vb.normalize_job({"sheet": "nami.png", "name": "Nami", "look": str(cfg)},
+                               base_dir=tmp_path, batch_out_dir=None, index=0)
+    assert abs_job["look"] == cfg  # absolute passes through
+
+    (tmp_path / "nami.png").write_bytes(b"png")
+    seen = []
+    _stub_batch(monkeypatch, seen)
+    rec = vb.run_job(job, blender=None, force=True)
+    assert "--look-config" in seen[0] and seen[0][seen[0].index("--look-config") + 1] == str(cfg)
+    assert rec["look"] == str(cfg)
+    assert rec["look_sha256"] == hashlib.sha256(cfg.read_bytes()).hexdigest()
+    first_inputs = rec["inputs_sha256"]
+
+    # a run.json recorded with the current config hash matches; once the config
+    # changes it no longer matches, and the inputs hash changes too
+    run_like = {"settings": {**job["settings"], "look_config_sha256": rec["look_sha256"]},
+                "edits": None, "parts": None}
+    assert vb._settings_match(run_like, job)
+    cfg.write_text(json.dumps({"look": {"single_eye": True, "hands": False}}))
+    assert not vb._settings_match(run_like, job)
+    rec2 = vb.run_job(job, blender=None, force=True)
+    assert rec2["look_sha256"] == hashlib.sha256(cfg.read_bytes()).hexdigest()
+    assert rec2["inputs_sha256"] != first_inputs
+
+
+def test_batch_job_without_look_has_no_look_config_flag(tmp_path, monkeypatch):
+    (tmp_path / "a.png").write_bytes(b"png")
+    job = vb.normalize_job({"sheet": "a.png", "name": "A"}, base_dir=tmp_path, batch_out_dir=None, index=0)
+    assert job["look"] is None
+    seen = []
+    _stub_batch(monkeypatch, seen)
+    rec = vb.run_job(job, blender=None, force=True)
+    assert "--look-config" not in seen[0]
+    assert rec["look"] is None and rec["look_sha256"] is None
