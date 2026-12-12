@@ -21,8 +21,10 @@ Three commands, all plain Python (normalize also needs Pillow + numpy):
                -> face window (hair cleared to skin, templated eyes/brows/mouth
                   on skin buffers; colours derived from the sheet palette)
                -> hands: SOLID ROBLOX BLOCKS. No finger grooves ever (owner,
-                  2026-12-12): each hand bbox is filled solid with its dominant
-                  colour, boundary and rig untouched.
+                  2026-12-12): hand = dominant-colour segment within the arm's
+                  lowest max(4, ceil(20% of z-span)) rows (no hip clause - on
+                  diagonal arms those rows also contain forearm); its bbox is
+                  filled solid with the dominant colour, boundary/rig untouched.
                -> per-part depth caps (trim y only, front shape untouched)
                -> far-leg side-face tint x0.88
   check      model.vox.json -> {"pass", "problems", "measures"} like
@@ -626,7 +628,7 @@ def _pass_face(model, hf, audit, geom, derived, cfg):
 
 def _hip_row(model, cfg):
     if cfg.get("arms_from") is not None:
-        return int(cfg["arms_from"])  # only used as a depth exemption; hands use parts hip below
+        return int(cfg["arms_from"])  # depth-exemption fallback row
     parts = model.get("parts") or {}
     if parts.get("hip") is not None:
         return int(parts["hip"])
@@ -634,20 +636,33 @@ def _hip_row(model, cfg):
     return min(torso) if torso else model["size"][2] // 3
 
 
-def _hand_region_voxels(model, part, hip):
+def _hand_region_voxels(model, part):
+    """Hand = the bottom end of the arm only: the lowest max(4, ceil(20% of the
+    arm z-span)) rows of that arm part, with no hip clause. Within those rows
+    the hand itself is the dominant-base-colour segment (skin or glove): on a
+    diagonal/A-pose arm the bottom rows also contain forearm, and the extent
+    of the whole rows is still a 17-voxel paddle on Sanji (measured; the
+    hand-colour segment bbox there is 9 wide). The bbox is the extent of that
+    hand segment; the region is every arm voxel inside the bbox (fist shading
+    voxels included), so the block fill recolours the whole hand area.
+    Fallback: no dominant-colour voxel in the rows -> the whole bottom rows."""
     vs = [v for v in model["voxels"] if v[3] == part]
     if not vs:
         return [], None
     zlo = min(v[2] for v in vs)
     zhi = max(v[2] for v in vs)
     span = zhi - zlo + 1
-    low = zlo + math.ceil(0.15 * span) - 1
-    region = [v for v in vs if v[2] <= low or v[2] < hip]
-    if not region:
+    low = zlo + max(4, math.ceil(0.20 * span)) - 1
+    bottom = [v for v in vs if v[2] <= low]
+    if not bottom:
         return [], None
-    bbox = [min(v[0] for v in region), max(v[0] for v in region),
-            min(v[1] for v in region), max(v[1] for v in region),
-            min(v[2] for v in region), max(v[2] for v in region)]
+    dom = _top(collections.Counter(v[8] for v in bottom))
+    seg = [v for v in bottom if v[8] == dom] or bottom
+    bbox = [min(v[0] for v in seg), max(v[0] for v in seg),
+            min(v[1] for v in seg), max(v[1] for v in seg),
+            min(v[2] for v in seg), max(v[2] for v in seg)]
+    region = [v for v in vs if bbox[0] <= v[0] <= bbox[1] and bbox[2] <= v[1] <= bbox[3]
+              and bbox[4] <= v[2] <= bbox[5]]
     return region, bbox
 
 
@@ -655,13 +670,9 @@ def _pass_hands(model, cfg):
     info = {}
     if cfg.get("hands") is False:
         return {"skipped": "config hands=false", "hands": info}
-    hip = _hip_row(model, {})
-    parts = model.get("parts") or {}
-    if parts.get("hip") is not None:
-        hip = int(parts["hip"])
     has_glow_slot = any(len(v) > 10 for v in model["voxels"])
     for part in ("LeftArm", "RightArm"):
-        region, bbox = _hand_region_voxels(model, part, hip)
+        region, bbox = _hand_region_voxels(model, part)
         if not region:
             continue
         counter = collections.Counter()
@@ -1432,11 +1443,9 @@ def check_model(model, config=None, model_path=None):
                         "run the median-of-3 anti-banding pass")
     # hands: solid Roblox blocks (owner correction; no grooves ever)
     if cfg.get("hands") is not False:
-        parts_info = model.get("parts") or {}
-        hip = int(parts_info["hip"]) if parts_info.get("hip") is not None else _hip_row(model, {})
         hands = {}
         for part in ("LeftArm", "RightArm"):
-            region, bbox = _hand_region_voxels(model, part, hip)
+            region, bbox = _hand_region_voxels(model, part)
             if not region:
                 continue
             width = bbox[1] - bbox[0] + 1

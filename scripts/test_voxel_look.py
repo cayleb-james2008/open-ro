@@ -68,8 +68,8 @@ def make_model(*, tinted=True, face=True, grooved_hands=False, dupes=False, arm_
             for y in range(7, 21):
                 c = DUPE if (dupes and x <= 17 and z >= 50) else SHIRT
                 add(x, y, z, "Torso", c)
-    # arms z28-63; sleeves shirt, hands (lowest 15% span = 6 rows) skin
-    hand_top = 28 + 6 - 1
+    # arms z28-63; sleeves shirt, hands = lowest max(4, ceil(20% of 36)) = 8 rows, skin
+    hand_top = 28 + 8 - 1
     for part, ax0 in (("RightArm", 6), ("LeftArm", 36)):
         ax1 = ax0 + arm_width - 1
         for z in range(28, 64):
@@ -144,6 +144,27 @@ def test_apply_fixes_tint_face_hands_and_palette_dupes():
     assert look["face"]["eyes"]["Left"] == [16, 20, 81, 85]
     # the pre-apply model was not mutated in place
     assert check_problems(broken)["pass"] is False
+
+
+def test_hand_region_is_bottom_segment_not_whole_rows_on_diagonal_arm():
+    # Diagonal arm: bottom rows contain forearm (x10-13, sleeve colour 1) and
+    # fist (x30-35, skin colour 0). The hand bbox must be the fist segment
+    # (width 6), not the whole bottom-rows extent (width 26) - the Sanji
+    # paddle bug. No hip clause: parts hip=20 must not pull forearm rows in.
+    vox = []
+    for z in range(28):
+        for x in range(10 + z // 3, 14 + z // 3):
+            for y in (4, 5):
+                vox.append([x, y, z, "LeftArm"] + [1] * 6)
+    for z in range(6):
+        for x in range(30, 36):
+            for y in (4, 5):
+                vox.append([x, y, z, "LeftArm"] + [0] * 6)
+    model = {"palette": [[240, 200, 160], [30, 30, 40]], "size": [40, 10, 28],
+             "voxels": vox, "parts": {"hip": 20}}
+    _region, bbox = vl._hand_region_voxels(model, "LeftArm")
+    assert bbox[0] == 30 and bbox[1] == 35 and bbox[1] - bbox[0] + 1 == 6
+    assert bbox[5] <= 5  # bottom 20% rows only (z0-5), never the below-hip forearm
 
 
 def test_hands_below_6_wide_warn_only():
