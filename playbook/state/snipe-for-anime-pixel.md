@@ -2,7 +2,7 @@
 
 - Page / link: not published yet (no upload, no spend; owner word required)
 - Plan: ~/Work/projects/snipe-for-anime-pixel/GAME-PLAN.md (v3, Signature Dodges; v2 Contest Snipe superseded)
-- Genre and pacing targets: Snipe-style ranged collector. New player: first shot <60s, first paid gun ~60s, Hidden Village in ~8 min, Sun Coast in ~45 min (P0 sim targets below; P2/P3 playtests prove the real numbers).
+- Genre and pacing targets: Snipe-style ranged collector. New player: first shot <60s (Snipe measured), first paid gun 63.3s (sim). Area gates are Range-gated (Range 25 and 750, plan section 3); the sim's training seconds are below. P2/P3 playtests prove real pacing.
 - Core player (rule of one): a ranged collector (the Snipe audience) who likes a skill shot. Reference game Snipe For Animals; player type: collector who wants a visible chase; why: numbers go up + rare reveals; our one core mechanic: Signature Dodges (read the move, shoot the recovery for a CLEAN SHOT); the one emotion that brings them back: "one more shot at that Legendary".
 - Who actually joins ("people also joined" + chat answers, date) vs. who we designed for: unknown, not launched.
 - Art workflow that works (references, anchors, tools): voxel MODEL-001 from a real Pinterest character sheet (voxel_forge.py -> voxel_check exit-3 gates); quality bar Ember Warden + Glowcap; UI chrome pixel-esque, text Geist Mono. Upload target ResonanceGames 1073208210 only.
@@ -12,6 +12,23 @@
 - Numbers (date, CTR, bounce, D1, CCU, spend): no live numbers. P0 sim numbers below (2026-12-12).
 - Lessons (what failed, why, fix): the first sim pass used the previous area's income to price the next gun, which made the mid ladder look 6x slower than it is; afford time is now measured at the area where the gun is the next purchase. A fixed 4-slot pen mis-modeled the mid/endgame, where pen upgrades are a core sink; pen slots now scale by stage (4/8/12) as an OURS assumption.
 - Open items / next update: P1 voxel pilot (3 models + Studio import proof), then P2 loop.
+
+## Owner sign-offs
+
+- 2026-12-12, in session: area names (Farmstead -> Hidden Village -> Sun Coast), the wave-1 epithet audit, and the signature dodge-move audit were approved as presented. The approved move table (own-show moves only; second moves come from the same character's kit):
+| Character | Signature dodge | Kind |
+| Nami | Mirage Tempo | blink + haze |
+| Tony Tony Chopper | Guard Point | block |
+| Roronoa Zoro | Shishi Sonson | dash slice |
+| Sanji | Sky Walk | air dash |
+| Rukia Kuchiki | Sode no Shirayuki | ice block |
+| Gon Freecss | Zetsu | vanish/blink |
+| Tanjiro Kamado | Water Wheel | spin dash |
+| Monkey D. Luffy | Gear Second | steam burst dash |
+| Edward Elric | Alchemy wall (clap) | block |
+| Ichigo Kurosaki | Shunpo | flash-step blink |
+| Izuku Midoriya | Full Cowling | dash |
+| Satoru Gojo | Infinity (2nd move: Blue) | block / warp |
 
 ## P0 sim (2026-12-12, OURS-PROPOSAL, sim decides)
 
@@ -38,12 +55,13 @@ Gun ladder (price, dice, stage pen income $/s, seconds to afford at that stage):
 | Ridgeback | $20M | 4 | Sun Coast | 30,386.4 | 658s |
 | Summit Scope | $250M | 5 (+luck) | Sun Coast | 47,087.5 | 5,309s (later-wave gun, outside the launch target) |
 
-Price curve: ratios 12.5x, 12x, 5x, 13.3x, 12.5x; geometric growth 10.46x per tier. Published rule: each scope costs about 10x the last, +luck sidegrades about 5x; the exact price is on the shop sign.
+Price curve: ratios 12.5x, 12x, 5x, 13.3x, 12.5x; geometric growth 10.46x per tier. Published rule: each scope costs about 10-12.5x the last (the Bushwhacker +luck sidegrade is the 5x step); the exact price is on the shop sign.
 
 First paid gun: 63.3s with the FTUE training-first path (50s of dummy shots to Range 25, then sniping); 199.7s if the player never trains (upper bound). Snipe's measured first buy is 0:50 (caption), so the model matches the reference pace.
 
 Dodge table (cycle = tell + move + recovery + 1.5s idle):
 | Rarity | Tell | Move | Recovery | Cycle | Blind: clean / whiff | Reading: clean / whiff |
+| Common | - | - | - | - | no dodge | no dodge |
 | Rare | 0.5 | 0.9 | 1.0 | 3.9 | 25.6% / 23.1% | 100% / 0% |
 | Epic | 0.45 | 0.8 | 0.8 | 3.55 | 22.5% / 22.5% | 88.9% / 0% |
 | Legendary | 0.4 | 1.0 | 0.7 | 3.6 | 19.4% / 27.8% | 70% / 0% |
@@ -64,6 +82,7 @@ Targets (--check passes as of 2026-12-12):
 | reading CLEAN rate Epic >= 65% | 88.9% |
 | reading CLEAN rate Legendary >= 50% | 70% |
 | reading CLEAN rate Mythic >= 35% | 54.5% |
+| reading CLEAN rate Secret >= 30% | 41.7% |
 | blind whiff on Legendary <= 30% | 27.8% |
 | CLEAN value gain >= 10% | 45.2% |
 

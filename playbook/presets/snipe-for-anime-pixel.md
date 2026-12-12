@@ -29,8 +29,8 @@ Follow `workflows/02-art-pipeline.md` for the pipeline as it applies to voxel, a
 
 ## Naming (owner-approved 2026-12-12, plan section 5)
 
-- Display titles are each character's own in-universe epithet or an accurate descriptor — never a random invented label (plan section 5). The wave-1 epithet table and the own-show dodge-move table are in plan section 5; audit both before any sheet generation. Every wild unit dodges with its own show's move (plan section 4).
-- Area names (owner-approved 2026-12-12): Farmstead -> Hidden Village -> Sun Coast.
+- Display titles are each character's own in-universe epithet or an accurate descriptor — never a random invented label (plan section 5). The wave-1 epithet table is in plan section 5 and the own-show dodge-move table is recorded in `state/snipe-for-anime-pixel.md` (owner-approved 2026-12-12); audit both before any sheet generation. Every wild unit dodges with its own show's move (plan section 4).
+- Area names (owner-approved 2026-12-12, recorded in state): Farmstead -> Hidden Village -> Sun Coast.
 - Internal ids and save keys never display; they stay stable in data only.
 - Preserve the owner's characters and names. Rename only where the plan's owner-approved tables say so.
 
