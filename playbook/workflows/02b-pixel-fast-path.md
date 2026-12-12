@@ -43,6 +43,29 @@ hands-on work.
 1. **Pin.** Save the real Pinterest image file and record pin URL + image
    hash. Attach the image itself to every generation call; a URL alone is
    not a reference (owner 2026-12-09, in 02-art-pipeline.md).
+   **Reference discipline (owner, 2026-12-12): "only the character, the
+   scene, and the goal".** For a generated frame/shot, attach exactly two
+   images plus goal text, nothing else by default:
+   - **Character ref** — style-congruent with the target output: the shipped
+     game sprite when the output is game pixel art, an illustration/show ref
+     when the output is illustrated. The step-1 pin stays the recorded
+     likeness/provenance record (the master is approved beside it, step 2);
+     it is not added as a second, off-style image to a pixel generation.
+     An off-style anchor drags the output off-target; that clash is a wrong
+     generation, not a creative choice.
+   - **Scene ref** — the subject's own-world place (their actual landscape/
+     realm from the fiction, or the game's own backdrop assets), as a real
+     saved image/crop with its pin/source recorded. No decorative, stock or
+     unrelated backgrounds — a mismatched backdrop ref is a wrong
+     generation. For an isolated kit sheet on a key colour the scene slot
+     stays empty and the goal text says so; never fill it with a backdrop.
+   - **Goal text** — the action plus motion, camera and FX direction. All
+     the special stuff lives in the prompt text, not in extra images.
+   - **Audit every attempt:** record the exact attached-ref list (filenames
+     + sha256 + pin/source) with the generation. Wrong refs (off-style
+     anchor, wrong/unrelated scene, extra clutter images) make the whole
+     attempt rejected: recorded, never shipped, regenerate clean — never
+     patch around it.
 2. **Sheet.** Owner's image tool draws the 4x4 kit sheet
    (`python3 scripts/pixel_keyframe.py layout` for the prompt);
    `scripts/pixel_frames.py keysheet` slices keys. Approve the master at
