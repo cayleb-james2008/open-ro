@@ -1,6 +1,6 @@
 ---
 name: cinematic-cutscene
-description: Use when a game needs a team-up, pair-up, ultimate or other one-off cutscene, a short cinematic shown in a pop-up panel, or an animated background. Start and end frames are drawn together in one image with reference images first, cut with `cinematic_frames.py split`, and only then animated (Omni 1.2 in Flow); a job without one-shot frames is refused.
+description: Use when a game needs a team-up, pair-up, ultimate or other one-off cutscene, a short cinematic shown in a pop-up panel, or an animated background. For ultimates/X-pairs the primary route is source-clip pixelate (workflow 15): trim the real show moment of the signature move and pixelate it in Omni 1.2 Ingredients mode. Generated start/end frames drawn together in one image, cut with `cinematic_frames.py split`, are the fallback.
 ---
 
 # Cutscenes, team-ups, ultimates and animated backgrounds
@@ -10,10 +10,17 @@ owner(2026-12-11): "for the pair up animations/making unique animations like tha
 ## Pick the route
 
 - **In-game sprite animation** (a pair-up move played on the battlefield, a unique attack): the same frame-by-frame method as any pixel-art action, `pixel-keyframe`, from the character's reference sheet.
-- **Cinematic in a pop-up panel** (team-ups, ultimates, anything that needs a cutscene): a short clip that plays in a panel over the game, then closes. Route below.
+- **Ultimate/X-pair panel:** source-clip pixelate (primary route, next section; full workflow in `playbook/workflows/15-source-clip-pixelate.md`).
+- **Cinematic in a pop-up panel** (team-ups, anything that needs a cutscene): a short clip that plays in a panel over the game, then closes. Fallback route below.
 - **Animated background:** Omni 1.2 in Flow has worked well here; for a seamless loop use `pixel_loop_forge.py flow-loop` (start image as its own end image). A background that moves from one state to another uses the route below.
 
-## Cinematic route
+## Ultimate route (primary): source-clip pixelate
+
+Full workflow: `playbook/workflows/15-source-clip-pixelate.md`. In short: (1) pick the actual show moment of the signature move and record URL + start/end timestamps + panel timing (e.g. XULT 1.4 s at 0.62 impact) in the per-move sourcing table; (2) download/trim with `yt-dlp`/`ffmpeg` and keep a PNG source strip; (3) pixelate in Flow Omni 1.2 Ingredients mode (`--mode ingredients --ingredient trimmed.mp4`, optionally the game sprite as a second ingredient) with the workflow-15 prompt recipe — motion/camera from the source, chunky pixel style from the prompt, no redrawn anatomy/text/watermarks; (4) pack with `cutscene_sheet.py` (sheet ≤1024, panel timing) and pass the side-by-side source-strip/pixelated-strip gate before any batch spend. Tool status (checked 2026-12-12, workflow 15 step 0): the driver accepts video ingredients by extension, but live Flow acceptance of an `.mp4` ingredient is unproven until the pilot screenshot shows the video chip in the composer; `--dry-run` does not attach ingredients and proves settings/credits only.
+
+## Fallback route: generated start/end frames
+
+Demoted 2026-12-12: the generated route failed repeatedly on ultimates (v1 rejected as stagnant/grounded/arm-glitch; v3 frames still not right), so it is now used only when no usable source moment exists or a source-pixelate pilot fails its gate.
 
 1. **Reference images.** Gather the references for everyone in the shot (each character's reference sheet or show references, and the setting) before prompting. Never prompt from memory.
    **Reference discipline (owner, 2026-12-12): "only the character, the scene, and the goal".** Attach exactly one character ref per fighter in the shot + one scene ref + goal text, nothing else by default:
@@ -29,4 +36,4 @@ owner(2026-12-11): "for the pair up animations/making unique animations like tha
 
 ## Who makes what
 
-Clips of a show's characters and their signature moves are made by the owner's desktop pipeline through his own art steps. Open-Ro supplies the route, `cinematic_frames.py`, `flow_omni_video.py`, `cutscene_sheet.py` (`pack`/`check`) and the checks; cloud agents test the tooling on original material only.
+Clips of a show's characters and their signature moves are made by the owner's desktop pipeline through his own art steps. Open-Ro supplies the route, `cinematic_frames.py`, `flow_omni_video.py`, `cutscene_sheet.py` (`pack`/`check`) and the checks; cloud agents test the tooling on original material only. Source-clip pixelate (workflow 15) is run by the lane owning the panel; its Flow spend step needs the owner's yes like any other generation.
