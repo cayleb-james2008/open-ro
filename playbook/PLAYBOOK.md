@@ -34,3 +34,4 @@ For Untitled Anime Card Game or Anime Card Legends, read its matching file in `p
 - The retired desktop app is not part of Open-Ro. Skills may still name old app tools (`launch_loop`, `ads_propose`, `project_publish`, `asset_forge_auto`...); use the documented workflow or QA script instead and record what could not be verified. The 2026-12-09 retirement is history in `PARKED.md`.
 - Release, upload and announcement authority is centralized in `rules/standing-rules.md`; the selected game preset supplies its game-specific details. A workflow or old note cannot expand that authority.
 - `checks/` lists the gates a build must pass before it ships.
+- 3D voxel characters, bosses and pets come from one front/side/back sheet through `skills/openro-quality/voxel-model-from-sheet/` (decision MODEL-001, free parts only, never RoPilot); `scripts/voxel_forge.py` builds and `scripts/voxel_check.py` proves the FBX.
