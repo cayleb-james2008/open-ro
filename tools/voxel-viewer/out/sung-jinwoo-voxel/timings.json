@@ -1,0 +1,42 @@
+{
+ "model": "/home/cayleb/Work/projects/snipe-for-anime-pixel/art/3d/sung-jinwoo-voxel/model.vox.json",
+ "out": "/home/cayleb/Work/projects/open-ro/tools/voxel-viewer/out/sung-jinwoo-voxel",
+ "chromium": "/usr/bin/chromium",
+ "launchMs": 128,
+ "pageLoadMs": {
+  "fetchMs": 30.69999998807907,
+  "buildMs": 101.59999999403954,
+  "totalMs": 132.2999999821186
+ },
+ "info": {
+  "label": "model.json",
+  "calls": 1,
+  "triangles": 42552,
+  "faces": 21276,
+  "voxels": 86563,
+  "view": "front"
+ },
+ "t_front_ortho.png": 377,
+ "firstPngMs": 377,
+ "navToFirstPngMs": 222,
+ "t_side_ortho.png": 381,
+ "t_back_ortho.png": 385,
+ "t_turntable_00.png": 389,
+ "t_turntable_01.png": 398,
+ "t_turntable_02.png": 403,
+ "t_turntable_03.png": 413,
+ "t_turntable_04.png": 419,
+ "t_turntable_05.png": 424,
+ "t_turntable_06.png": 429,
+ "t_turntable_07.png": 435,
+ "t_game.png": 440,
+ "t_scope.png": 444,
+ "t_sheet.png": 453,
+ "t_phone_game.png": 615,
+ "threeSetMs": 617,
+ "navToThreeSetMs": 462,
+ "readyMs": 365,
+ "navToReadyMs": 210,
+ "compositeMs": 359,
+ "totalMs": 976
+}

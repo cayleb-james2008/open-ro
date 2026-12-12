@@ -1,0 +1,42 @@
+{
+ "model": "/home/cayleb/Work/projects/snipe-for-anime-pixel/art/3d/nami-voxel/model.vox.json",
+ "out": "/home/cayleb/Work/projects/open-ro/tools/voxel-viewer/out/nami-voxel",
+ "chromium": "/usr/bin/chromium",
+ "launchMs": 135,
+ "pageLoadMs": {
+  "fetchMs": 28.100000023841858,
+  "buildMs": 89.69999998807907,
+  "totalMs": 117.80000001192093
+ },
+ "info": {
+  "label": "model.json",
+  "calls": 1,
+  "triangles": 33072,
+  "faces": 16536,
+  "voxels": 53804,
+  "view": "front"
+ },
+ "t_front_ortho.png": 365,
+ "firstPngMs": 365,
+ "navToFirstPngMs": 208,
+ "t_side_ortho.png": 369,
+ "t_back_ortho.png": 374,
+ "t_turntable_00.png": 378,
+ "t_turntable_01.png": 383,
+ "t_turntable_02.png": 387,
+ "t_turntable_03.png": 392,
+ "t_turntable_04.png": 398,
+ "t_turntable_05.png": 403,
+ "t_turntable_06.png": 410,
+ "t_turntable_07.png": 420,
+ "t_game.png": 425,
+ "t_scope.png": 429,
+ "t_sheet.png": 438,
+ "t_phone_game.png": 595,
+ "threeSetMs": 596,
+ "navToThreeSetMs": 439,
+ "readyMs": 351,
+ "navToReadyMs": 194,
+ "compositeMs": 281,
+ "totalMs": 877
+}
