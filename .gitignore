@@ -11,3 +11,11 @@ verify/
 docs/JOB.md
 docs/ROLE-COVERAGE.md
 .venv/
+
+# Obsidian vault (shared config committed; per-machine workspace state ignored)
+.obsidian/workspace.json
+.obsidian/workspace-mobile.json
+.obsidian/graph.json
+.obsidian/plugins/*/data.json
+.obsidian/plugins/*/binaries/
+.trash/

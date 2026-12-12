@@ -1,0 +1,14 @@
+{
+  "useMarkdownLinks": true,
+  "newLinkFormat": "relative",
+  "alwaysUpdateLinks": true,
+  "userIgnoreFilters": [
+    "target/",
+    "/(^|/)node_modules(/|$)/",
+    "frontend/node_modules/",
+    "graphify-out/",
+    ".pytest_cache/",
+    "tools/hunyuan-voxel/",
+    "tools/voxel-viewer/"
+  ]
+}
