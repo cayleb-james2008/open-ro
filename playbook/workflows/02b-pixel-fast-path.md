@@ -89,8 +89,9 @@ hands-on work.
    K0 inventory as a STOP kit and took until K6-ace to clear (measured single
    kit repair+render+pack+packet lane: 12.6 min, K6-ace). Cutscene/ultimate
    panels are not keyframe kits: use source-clip pixelate
-   (`15-source-clip-pixelate.md`) for ultimates/X-pairs; generated start/end
-   frames are the fallback.
+   (`15-source-clip-pixelate.md`) for ultimates/X-pairs; generated frames
+   are the fallback, start-frame-only for attacks/ultimates (pinned end
+   frames only where a loop must close).
 4. **Self-check (PNG only).** `pixel_frames.py check` + the PNG contact
    sheet, looked at frame by frame by the builder. Agents never open GIFs
    (models reject them, error 400102); the 24 fps GIF is for the owner.

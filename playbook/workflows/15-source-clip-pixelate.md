@@ -13,7 +13,19 @@ out the actual every single fucking thing."
 This is the **default route for ultimates and X-pairs** (and other panel
 cutscenes where the character has a signature move in the show). The motion,
 camera and performance come from the real animation; only the style changes.
-The generated start/end-frames route is the fallback (see the note at the end).
+The generated-frames route is the fallback (see the note at the end).
+
+**END-FRAME-FREE (owner, 2026-12-12): "I think us adding a end frame is
+limiting the creativity of the model too much with the actual attack."**
+Attack and ultimate generations must NOT pin an end frame: where the move
+ends is the model's creative choice inside the prompt constraints. Direct
+impact timing in the prompt text, the clip seconds, and pack-time impact
+sampling (`--impact`, step 4) — never with a supplied end still. A pinned
+end frame collapses the attack into a morph between two stills and kills
+the invented motion in between (the APX W13 generated-frames failure:
+stagnant, arm-glitch). This source-clip route already satisfies the rule —
+the motion comes from the real clip — so it binds the fallback below and
+any future frames-mode use.
 
 ## 0. Tool capability, checked 2026-12-12 (W23, no generation spend)
 
@@ -159,13 +171,19 @@ One row per move, kept with the job (game lane owns its copy):
 |---|---|---|---|---|---|---|---|---|
 | | | e.g. XULT_TIDE / own-world place | | mm:ss.s–mm:ss.s | 1.4 / 0.62 | | | |
 
-## Fallback: generated start/end frames
+## Fallback: generated frames — start-frame-only by default
 
 When no usable source moment exists (an original move with no show footage),
 or a source-pixelate pilot fails the anatomy/motion gate after one clean
-retry, fall back to the generated route in the `cinematic-cutscene` skill:
-both frames drawn together in one ChatGPT image, cut with
-`cinematic_frames.py split`, animated with `--cinematic` in Frames mode.
+retry, fall back to the generated route in the `cinematic-cutscene` skill
+**start-frame-only**: `flow_omni_video.py --mode frames --start-image
+<start.png>` with NO `--end-image` (the tool's End image is optional;
+Frames mode refuses only a missing start). The prompt directs the motion
+and where the move ends; do not pin an end still for an attack/ultimate
+(see END-FRAME-FREE above). Start+end pinned frames — both drawn together
+in one ChatGPT image, cut with `cinematic_frames.py split`, animated with
+`--cinematic` — are only for a loop that must close (e.g. an ambient
+background loop), and say so explicitly in the job record when used.
 It is the fallback because the generated route repeatedly failed on ultimates
 (owner, 2026-12-12: v1 rejected as stagnant/grounded/arm-glitch; v3 frames
 still not right) — the model had to invent motion the source clip already has.
