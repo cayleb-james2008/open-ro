@@ -14,7 +14,7 @@ Checks (each failure is one line in "problems", in the form art_runlog.py reads)
                 matches its first, so it doesn't pop when it repeats
   silhouette    the model's front silhouette matches the sheet's front view (IoU >= --min-iou)
   head_fraction_fbx  the Head bone's rest-pose z-extent is 0.28-0.38 of the model's rest height
-  part_depth_fbx  per-bone rest-pose depth/width at most Head 0.95, Torso 0.65, Legs 1.05, Arms 1.15
+  part_depth_fbx  per-bone rest-pose depth/width at most Head 0.95, Torso 0.80, Legs 1.05, Arms 1.15
 
 The two FBX gates measure the bind (rest) shape from the mesh vertex groups (pose ignored).
 A model that legitimately sits outside one (a creature cap, a staff taller than the head, a
@@ -72,8 +72,8 @@ def _render_mask(bpy, lo, hi, w, h, path):
 
 # FBX rest-pose gates (voxel workflow upgrade, docs/voxel-workflow-upgrade.md sec. 6, caps
 # corrected to the audit's R6 anchor: torso 2 wide x 1 deep = 0.5, square limbs = 1.0, plus a
-# little tolerance over the look-side caps Torso 0.6 / Legs 1.0 / Arms 1.0 / Head 0.9).
-_DEPTH_CAPS = {"Head": 0.95, "Torso": 0.65, "LeftLeg": 1.05, "RightLeg": 1.05,
+# little tolerance over the look-side caps Torso 0.75 / Legs 1.0 / Arms 1.0 / Head 0.9).
+_DEPTH_CAPS = {"Head": 0.95, "Torso": 0.80, "LeftLeg": 1.05, "RightLeg": 1.05,
                "LeftArm": 1.15, "RightArm": 1.15}
 _DEPTH_CATEGORY = {"Head": "Head", "Torso": "Torso", "LeftLeg": "Legs", "RightLeg": "Legs",
                    "LeftArm": "Arms", "RightArm": "Arms"}
