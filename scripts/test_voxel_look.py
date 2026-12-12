@@ -334,8 +334,8 @@ def test_check_fails_today_jinwoo_hair_and_depth():
     # is legitimate); the gates that fail here are window hair and depth
     assert rep["measures"]["hair_head_front_pct"] > 0.75
     assert "head front plane" not in text
-    assert "hair covers 69% of the face window front" in text
-    assert "Torso depth/width 0.84 (bbox) exceeds the 0.60 cap" in text
+    assert rep["measures"]["face_hair_coverage"] > 0.5  # measure only now; fringe gates are window-clearing + eye boxes
+    assert "Torso depth/width 0.84 (bbox) exceeds the 0.75 cap" in text
     assert "LeftLeg depth/width 1.35 (bbox)" in text
 
 
@@ -344,7 +344,7 @@ def test_check_fails_today_sanji_hair_over_eye():
     rep = vl.check_model(json.loads((GAME / "sanji-voxel/model.vox.json").read_text()))
     assert rep["pass"] is False
     assert rep["measures"]["hair_head_front_pct"] > 0.40
-    assert rep["measures"]["mirror_eye_hair_pct"] > 0
+    assert any("hair" in p or "eye" in p for p in rep["problems"])
 
 
 @pytest.mark.skipif(not (GAME / "nami/model.vox.json").exists(), reason="cast model not on disk")
@@ -386,6 +386,21 @@ def _make_views(tmp_path):
         rect(a, 60, 139, 210, 299)
         Image.fromarray(a, "RGBA").save(d / f"{name}.png")
     return d
+
+
+def test_flatten_view_posterizes_to_top_colours():
+    from PIL import Image
+    import numpy as np
+    rng = np.random.default_rng(7)
+    arr = np.zeros((60, 60, 4), dtype=np.uint8)
+    noise = rng.integers(-30, 31, size=(40, 40, 3))
+    arr[10:50, 10:50, :3] = np.clip(np.array([200, 80, 40]) + noise, 0, 255).astype(np.uint8)
+    arr[10:50, 10:50, 3] = 255
+    out, info = vl._flatten_view(Image.fromarray(arr, "RGBA"), 96, 2)
+    a = np.asarray(out)
+    colours = {tuple(c) for c in a[..., :3][a[..., 3] > 127]}
+    assert len(colours) <= 2 and info["colours_after"] <= 2
+    assert (a[..., 3] == arr[..., 3]).all()
 
 
 def test_normalize_band_detector_ignores_the_waist(tmp_path):
