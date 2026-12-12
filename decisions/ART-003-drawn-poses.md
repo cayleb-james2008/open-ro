@@ -1,3 +1,9 @@
+---
+type: decision
+status: accepted
+updated: 2026-12-11
+---
+
 # ART-003: 8 to 12 drawn poses per action at 24 fps, with holds
 
 - Date: 2026-12-11

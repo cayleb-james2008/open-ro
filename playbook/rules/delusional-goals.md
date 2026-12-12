@@ -1,3 +1,9 @@
+---
+type: rule
+status: active
+updated: 2026-12-11
+---
+
 # Delusional goals, proven floors (core principle)
 
 owner(2026-12-11), sending Hassan's test of Lauren Tan's post that prompts "should feel a little delusional": "Good but expand it so much further than that". The test, in the reel's words: a log parser took about seventeen seconds; "Make it faster" got 24 to 42 times faster; "Make it a hundred times faster" got 50 to 60 times and stopped, saying 100x was not possible; the same ask with "If you're saying that that's the floor, you have to prove that it's the floor, number one. Number two, no touching the test, and number three, you have to time everything" beat 100x. "Delusional goals do actually work, but you have to ask the AI to prove where the limit is."

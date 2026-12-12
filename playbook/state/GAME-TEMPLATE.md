@@ -1,3 +1,9 @@
+---
+type: template
+status: active
+updated: 2026-12-11
+---
+
 # <game name>
 - Page / link:
 - Genre and pacing targets:

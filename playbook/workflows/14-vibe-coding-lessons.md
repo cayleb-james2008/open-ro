@@ -1,3 +1,9 @@
+---
+type: workflow
+status: active
+updated: 2026-12-12
+---
+
 # Vibe-coding lessons from xQc's Roblox series — kept and rejected
 
 Spot improvement mined 2026-12-12 from xQc's AI Roblox building series

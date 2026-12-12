@@ -1,3 +1,9 @@
+---
+type: template
+status: active
+updated: 2026-12-10
+---
+
 # End-to-end walkthrough matrix (template)
 
 Copy into the game's task folder (or `state/<game>.md`) and fill it for THIS build. Every row needs evidence: a verified capture path, a log line or a video timestamp. "Pass" with no evidence is not a pass.

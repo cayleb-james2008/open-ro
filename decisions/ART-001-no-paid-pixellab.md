@@ -1,3 +1,9 @@
+---
+type: decision
+status: accepted
+updated: 2026-12-11
+---
+
 # ART-001: No paid PixelLab plan; the free route has to match PixelLab, at one consistent quality
 
 - Date: 2026-12-11

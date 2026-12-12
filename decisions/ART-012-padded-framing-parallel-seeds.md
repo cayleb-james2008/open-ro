@@ -1,3 +1,9 @@
+---
+type: decision
+status: accepted
+updated: 2026-12-11
+---
+
 # ART-012: padded framing, edge-touch reruns, parallel generations
 
 - Date: 2026-12-11

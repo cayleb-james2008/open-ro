@@ -1,3 +1,9 @@
+---
+type: workflow
+status: active
+updated: 2026-12-10
+---
+
 # QA and playtest
 Skills: `studio-pipeline`, `game-feel-juice`, `ui-critic-rubric`, `content-safety`.
 Tools: `scripts/verify_captures.py` (real-PNG gate), `scripts/gameplay_video.py` (record, cut, check), `scripts/luau_slop_audit.py` (Luau anti-slop & Studio-mock audit).

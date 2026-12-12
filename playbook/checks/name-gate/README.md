@@ -1,3 +1,9 @@
+---
+type: check
+status: active
+updated: 2026-12-10
+---
+
 # Project copy checks
 
 This optional helper checks project-configured copy terms and internal labels. Its name list is empty by default. Follow the selected game's preset and the owner's decisions when choosing project-specific checks; preserve existing internal IDs and character choices.

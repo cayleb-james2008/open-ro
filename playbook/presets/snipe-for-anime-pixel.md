@@ -1,3 +1,9 @@
+---
+type: preset
+status: active
+updated: 2026-12-12
+---
+
 # Snipe for Anime Pixel production preset
 
 Target: `~/Work/projects/snipe-for-anime-pixel`. The plan and the brief for every session is its `GAME-PLAN.md` (v4, written 2026-12-12 after the owner's restart); the run state is its `.loop/STATE.md` and `.loop/BAR.md`. Read `~/Work/projects/open-ro/playbook/PLAYBOOK.md`, this preset and the plan before any work on this game, and give all three to every delegated worker. Keep assets, code and evidence in this game's own checkout.

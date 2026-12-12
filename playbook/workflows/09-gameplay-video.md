@@ -1,3 +1,9 @@
+---
+type: workflow
+status: active
+updated: 2026-12-10
+---
+
 # Gameplay video for Home and the game page
 Skills: `studio-pipeline`, `launch-loop`. Tool: `scripts/gameplay_video.py` (record, cut, check).
 

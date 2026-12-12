@@ -1,3 +1,9 @@
+---
+type: state
+status: active
+updated: 2026-12-12
+---
+
 # Snipe for Anime Pixel
 - Page / link: none yet (no place, no publish). Roblox group: ResonanceGames; uploads and publishing wait for the owner's word.
 - Genre and pacing targets: Snipe For Animals recreation with a real-anime cast plus Signature Dodges. First shot under 60 s, first paid gun under 120 s, launch gun gap under 900 s, CLEAN SHOT rates per rarity inside the simulation band.

@@ -1,3 +1,9 @@
+---
+type: state
+status: active
+updated: 2026-12-11
+---
+
 # Anime Pixel X (was Anime Card Legends)
 
 owner(2026-12-11): renamed to **Anime Pixel X**; repo, place and group keep the old names. Launch-feature sources: `~/Work/scratch/acl-takeover-x-20261211/docs/` (`desktop-note-gameplay.md` section 8, `funnels-and-ad-tags.md`, `HANDOFF-20261211.md`). The notes below name the old game and are kept as shipped history.

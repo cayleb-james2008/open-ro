@@ -1,3 +1,9 @@
+---
+type: decision
+status: accepted
+updated: 2026-12-11
+---
+
 # ART-009: One Omni clip per whole action, from its start key; where it ends is a note, not a reject
 
 - Date: 2026-12-11

@@ -1,3 +1,9 @@
+---
+type: workflow
+status: active
+updated: 2026-12-11
+---
+
 # Weekly update and live ops
 Skills: `launch-loop`, `monetization-and-pages`, `game-feel-juice`.
 Release and announcement authority: `../rules/standing-rules.md` and the selected game preset.

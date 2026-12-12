@@ -1,3 +1,9 @@
+---
+type: decision
+status: accepted
+updated: 2026-12-11
+---
+
 # ART-010: Lock the camera in convert; the body stays the start key's size and planted feet stay put
 
 - Date: 2026-12-11

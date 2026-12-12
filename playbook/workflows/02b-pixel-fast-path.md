@@ -1,3 +1,9 @@
+---
+type: workflow
+status: active
+updated: 2026-12-12
+---
+
 # Pixel fast path: pin to in-game still, without the takeover detours
 
 owner(2026-12-12): the attack effects from the takeover are "fine, as good as

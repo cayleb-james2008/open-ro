@@ -1,3 +1,9 @@
+---
+type: preset
+status: active
+updated: 2026-12-12
+---
+
 # Anime Pixel X production preset (was Anime Card Legends)
 
 owner(2026-12-11): the game is now branded **Anime Pixel X**. The repo (`anime-card-legends`), Roblox place and group keep their old names; every "ACL" / "Anime Card Legends" mention below means the same game. The current launch bar is in `~/Work/scratch/acl-takeover-x-20261211/docs/` (`desktop-note-gameplay.md` section 8, `funnels-and-ad-tags.md`, `HANDOFF-20261211.md`); read those with this preset.

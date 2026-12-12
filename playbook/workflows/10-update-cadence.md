@@ -1,3 +1,9 @@
+---
+type: workflow
+status: active
+updated: 2026-12-10
+---
+
 # Update cadence and rollout
 Skills: `launch-loop`, `game-feel-juice`, `monetization-and-pages`.
 Release and announcement authority: `../rules/standing-rules.md` and the selected game preset.

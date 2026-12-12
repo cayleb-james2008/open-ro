@@ -1,3 +1,9 @@
+---
+type: decision
+status: accepted
+updated: 2026-12-11
+---
+
 # ART-006: No green fringe, no ghosted or overlaid frames
 
 - Date: 2026-12-10 to 2026-12-11

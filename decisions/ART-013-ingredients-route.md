@@ -1,3 +1,9 @@
+---
+type: decision
+status: superseded
+updated: 2026-12-11
+---
+
 # ART-013: Ingredients route for Omni clips (start and end poses)
 
 - Date: 2026-12-11

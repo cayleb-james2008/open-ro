@@ -1,3 +1,9 @@
+---
+type: check
+status: active
+updated: 2026-12-11
+---
+
 # Luau anti-slop and Studio-mock audit
 
 Deterministic, read-only Trust Pyramid audit for Roblox/Luau game repositories (`scripts/luau_slop_audit.py`, Python 3 stdlib only, zero external dependencies).

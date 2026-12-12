@@ -1,3 +1,9 @@
+---
+type: rule
+status: active
+updated: 2026-12-12
+---
+
 # Cayleb's standing rules (for any agent picking this up)
 
 ## How to work

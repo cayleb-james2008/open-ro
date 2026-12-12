@@ -1,3 +1,9 @@
+---
+type: decision
+status: accepted
+updated: 2026-12-11
+---
+
 # ART-014: Pixel-art characters are animated frame by frame from the owner's 4x4 reference sheet (ACL and pixel art only)
 
 - Date: 2026-12-11

@@ -1,3 +1,9 @@
+---
+type: workflow
+status: active
+updated: 2026-12-10
+---
+
 # Economy and balance
 Skills: `trending-simulator-systems`, `game-feel-juice`, `monetization-and-pages`.
 1. Write the pacing targets into `state/<game>.md` first. Defaults from the card game: a dedicated player (about 3h a day active plus 24/7 AFK) reaches about 99% in roughly a week, a typical new player in two weeks at most, then an infinite farm. Each update adds about an hour of endgame content, scaled for everyone else.

@@ -1,3 +1,9 @@
+---
+type: workflow
+status: active
+updated: 2026-12-11
+---
+
 # UI taste and layout presets
 Skills: `polished-hud`, `ui-critic-rubric`, `studio-pipeline`.
 Tools: `scripts/ui_readability_check.py`, `scripts/verify_captures.py`.

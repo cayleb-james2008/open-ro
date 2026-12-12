@@ -1,3 +1,9 @@
+---
+type: workflow
+status: active
+updated: 2026-12-10
+---
+
 # Short-form organic distribution and attribution codes
 Skills: `tiktok-content-machine`, `launch-loop`, `ads-optimizer`.
 Tools: `scripts/tiktok_machine.py`, `scripts/flow_omni_video.py`.

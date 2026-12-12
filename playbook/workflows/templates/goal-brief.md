@@ -1,3 +1,9 @@
+---
+type: template
+status: active
+updated: 2026-12-11
+---
+
 # Goal brief (delusional target, proven floor)
 
 Goal: <outcome in plain words>, measured as <metric>, <lower|higher> is better.

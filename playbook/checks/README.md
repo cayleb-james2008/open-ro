@@ -1,3 +1,9 @@
+---
+type: check
+status: active
+updated: 2026-12-11
+---
+
 # Gates before anything ships
 1. **Content safety.** No blood, gore, wounds or substances (smoking, vaping, drugs), nudity or revealing outfits in any generated or uploaded image. Run the check after every generation and again on every image right before a Roblox upload; a hit holds the image until the owner decides regen or keep (`content-safety`, "Before every Roblox upload"). Reference: `skills/openro-quality/content-safety/SKILL.md`, code in `src/content_safety*.rs`.
 2. **Naming.** Follow the target game's naming decisions in public text and preserve internal save IDs.

@@ -1,3 +1,9 @@
+---
+type: state
+status: active
+updated: 2026-12-10
+---
+
 # Untitled Anime Card Game
 - Page / link: roblox.com/games/112916648108736 (live, ages 16+; Creator Hub asks for 100 highly engaged players, 1 at the last check; the refundable publishing fee is paid).
 - Genre and pacing targets: anime card idle. Dedicated player (about 3h a day active plus 24/7 AFK) reaches about 99% in roughly a week, a typical new player in two weeks at most. First rebirth in 30-65 minutes of active play (the gate in `tests/test_economy_60m.luau`); rebirth 2 and later land at about 2-3 online hours.

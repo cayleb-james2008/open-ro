@@ -1,3 +1,9 @@
+---
+type: workflow
+status: active
+updated: 2026-12-12
+---
+
 # Art pipeline
 
 Cayleb's art decisions are in `decisions/` at the repo root (ART-001 to ART-016, newest first where they differ; ART-014 makes frame by frame from his 4x4 reference sheet the pixel-art default: no paid PixelLab, 128/192 px, drawn poses, no ChatGPT frames, real IP in show outfits, clean frames, no clipping, start/end pose sheet with Omni drawing the motion, one Omni clip per whole action). Read them before starting; they outrank anything below that disagrees.

@@ -1,3 +1,9 @@
+---
+type: workflow
+status: active
+updated: 2026-12-12
+---
+
 # Polish loop — baseline, then highest-leverage slices
 
 Trigger: you think the game is done, or the owner says "complete the game". From that moment the job is no longer "add the next feature". The job is: prove a solid baseline, then keep taking the single highest-leverage improvement (fix, fun change, UI refactor, architectural change — nothing is off limits) until the owner stops you or the evidence says there is nothing left worth taking.

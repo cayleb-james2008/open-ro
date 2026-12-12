@@ -1,3 +1,9 @@
+---
+type: decision
+status: accepted
+updated: 2026-12-11
+---
+
 # ART-011: Omni prompt rules and the pass rule (effects, hit, acceptance)
 
 - Date: 2026-12-11

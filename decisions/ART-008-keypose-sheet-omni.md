@@ -1,3 +1,9 @@
+---
+type: decision
+status: accepted
+updated: 2026-12-11
+---
+
 # ART-008: Character animations come from a start/end pose sheet, with Omni 1.2 Flash drawing the motion between
 
 > Changed in part by [ART-009](ART-009-whole-action-omni-clips.md) on Dec 11: one clip per whole action from its start key, and the end pose is a note, not a reject.

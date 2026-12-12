@@ -1,3 +1,9 @@
+---
+type: decision
+status: accepted
+updated: 2026-12-11
+---
+
 # ART-004: No ChatGPT image generation for animation frames
 
 - Date: 2026-12-11

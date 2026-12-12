@@ -1,3 +1,9 @@
+---
+type: workflow
+status: active
+updated: 2026-12-10
+---
+
 # Discord
 Skills: `launch-loop` (for what to announce). Voice and templates: `discord-announcement-templates.md`. Voice samples: the study notes the owner pasted (casual teen-run Roblox anime server).
 

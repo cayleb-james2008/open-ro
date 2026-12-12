@@ -1,3 +1,9 @@
+---
+type: decision
+status: accepted
+updated: 2026-12-11
+---
+
 # ART-007: Nothing clips out of frame, neither the character nor any effect
 
 - Date: 2026-12-11

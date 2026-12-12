@@ -1,3 +1,9 @@
+---
+type: decision
+status: accepted
+updated: 2026-12-10
+---
+
 # ART-005: Real anime characters only, in covered outfits from the show, never invented ones
 
 - Date: 2026-12-09 and 2026-12-10

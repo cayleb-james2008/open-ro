@@ -1,3 +1,9 @@
+---
+type: workflow
+status: active
+updated: 2026-12-12
+---
+
 # Polish loop checklist — copy per game
 
 Copy into the game's task folder or state/<game>.md. One copy per game, kept current. Protocol: 03-polish-loop.md. "Pass" needs an evidence path (capture, log, video timestamp, measurement) — a bare yes is not a pass. Numbers are measured or labelled modeled.

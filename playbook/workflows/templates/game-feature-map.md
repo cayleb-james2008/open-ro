@@ -1,3 +1,9 @@
+---
+type: template
+status: active
+updated: 2026-12-10
+---
+
 # Game feature map (user-POV template)
 
 Copy this file to `features/README.md` or `docs/feature-map.md` in your Roblox game repository and replace the bracketed placeholders with the live game's real UI labels, scripts, and capture paths.

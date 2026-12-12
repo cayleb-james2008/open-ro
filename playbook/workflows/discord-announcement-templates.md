@@ -1,3 +1,9 @@
+---
+type: workflow
+status: active
+updated: 2026-12-09
+---
+
 ## Announcement and event playbook
 
 Voice: a friendly community helper talking with players. Casual, short, warm, a little hype ("yall", "p much", "lmk" are fine).

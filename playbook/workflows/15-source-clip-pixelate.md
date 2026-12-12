@@ -1,3 +1,9 @@
+---
+type: workflow
+status: active
+updated: 2026-12-12
+---
+
 # Source-clip pixelate: ultimates and X-pairs from the real animated scene
 
 Skills: `cinematic-cutscene`. Tools: `scripts/flow_omni_video.py`,

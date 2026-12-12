@@ -1,3 +1,9 @@
+---
+type: decision
+status: accepted
+updated: 2026-12-11
+---
+
 # ART-015: Effects are their own layer at the sprite's pixel size, and uncovered-looking bodies are flagged (ACL and pixel art)
 
 - Date: 2026-12-11

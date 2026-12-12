@@ -1,3 +1,9 @@
+---
+type: workflow
+status: active
+updated: 2026-12-09
+---
+
 # Ask your game a question
 Skills: `launch-loop`.
 1. Take the user's plain question ("why do people quit at level 3?") and answer it from the funnel numbers in `state/<game>.md` and the creator dashboard. Say what the data can and can't show.

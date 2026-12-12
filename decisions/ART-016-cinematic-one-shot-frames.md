@@ -1,3 +1,9 @@
+---
+type: decision
+status: accepted
+updated: 2026-12-11
+---
+
 # ART-016: Cutscenes start from one image holding both frames, with references
 
 - Date: 2026-12-11

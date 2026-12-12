@@ -1,3 +1,9 @@
+---
+type: workflow
+status: active
+updated: 2026-12-12
+---
+
 # Open-Ro Playbook
 
 How to finish, grow and run a Roblox game, for an agent (Antigravity swarm, Claude desktop, anything that can read files). First drafts come from Roblox Build and Studio's own agents. This playbook starts after that: balance, art, QA, updates, ads, Discord, retention. Discovery on Roblox is retention-ranked, so a game that keeps players is the goal, not a first draft.

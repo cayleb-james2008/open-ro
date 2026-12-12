@@ -1,3 +1,9 @@
+---
+type: workflow
+status: active
+updated: 2026-12-11
+---
+
 # Release packaging and asset parity
 Skills: `launch-loop`, `monetization-and-pages`. Tool: `scripts/release_parity.py`.
 Release and upload authority: `../rules/standing-rules.md` and the selected game preset; prepare local artifacts first and ask where authorization is required.

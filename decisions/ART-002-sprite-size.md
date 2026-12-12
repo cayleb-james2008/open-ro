@@ -1,3 +1,9 @@
+---
+type: decision
+status: accepted
+updated: 2026-12-11
+---
+
 # ART-002: Characters at about twice the old pixel density: 128 px canvases, bosses 192
 
 - Date: 2026-12-11
