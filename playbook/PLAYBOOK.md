@@ -17,6 +17,7 @@ For Untitled Anime Card Game or Anime Card Legends, read its matching file in `p
 | Economy, pacing, balance | `workflows/01-economy-and-balance.md` |
 | Icons, UI, characters, thumbnails, pixel art | `workflows/02-art-pipeline.md` |
 | Test before shipping (Studio, playtest) | `workflows/03-qa-and-playtest.md` |
+| Game basically done: prove the baseline, then polish loop | `workflows/03-polish-loop.md` |
 | Weekly update and live ops | `workflows/04-weekly-update-and-liveops.md` |
 | Update cadence and rollout (daily / 3-day / weekly) | `workflows/10-update-cadence.md` |
 | Ads | `workflows/05-ads.md` |
