@@ -23,6 +23,8 @@
 
 - owner(2026-12-12): for anything we do the first time (3D motion, map design, 3D game systems), never guess from a gap in knowledge: research it, check GitHub for better architectures, and bring different tool outputs to him to grade so we pick a good tool/workflow and adopt it into open-ro - not a one-time choice.
 
+- owner(2026-12-12): native desktop permissions - agents may open and close Roblox Studio whenever they want and manage their workspace as they like (Studio only; never publish, upload or spend without his word).
+
 ## Release and announcement authority
 - owner(2026-12-09): "Keep the existing authorization for tested Untitled Anime Card Game updates; request approval before other publishing, Discord posts, spending or price changes."
 - A tested Untitled Anime Card Game update may use the existing publishing authorization. Ask before Discord posts, publishing other games, spending, changing prices or publishing ads. Drafting, local builds and tests do not require a post.

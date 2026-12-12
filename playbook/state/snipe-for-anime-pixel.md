@@ -49,6 +49,7 @@
 
 - Cold look-grade on the Nami build: 4/10 FAIL. The silhouette matches (0.96) but the FACE is not readable at this voxel size (tiny centred eyes, flat mouth, no brows), the legs fuse in the side view and the hands are mitten blobs. Three sheet iterations (hand-drawn, big-face, voxel) all failed on the face, so the sheet route is at its limit: the next route is the documented edits file (voxel_forge edit: paint bigger eyes/brows/mouth on the face voxels) at height 128, not another sheet.
 - Ichigo and Jinwoo sheets passed independent review; their builds passed the gates but have no cold look-grade yet.
+- owner look note 2026-12-12: voxel characters look solid but may be too wide from the SIDE (girthy). No action until they are in the game; then check the depth against the side view and trim with an edits carve if needed.
 
 ## P1 tooling picks (2026-12-12, owner-graded)
 
