@@ -23,7 +23,7 @@
 
 - owner(2026-12-12): for anything we do the first time (3D motion, map design, 3D game systems), never guess from a gap in knowledge: research it, check GitHub for better architectures, and bring different tool outputs to him to grade so we pick a good tool/workflow and adopt it into open-ro - not a one-time choice.
 
-- owner(2026-12-12): native desktop permissions - agents may open and close Roblox Studio whenever they want and manage their workspace as they like (Studio only; never publish, upload or spend without his word).
+- owner(2026-12-12): native desktop permissions - agents may open and close Roblox Studio whenever they want and manage their workspace as they like (Studio only; never publish, upload or spend without his word). owner(2026-12-12), correcting a headed launch: "We always use a headless Roblox Studio, or if you're using Roblox Studio Control, you don't take over my fucking desktop every time you need to use it, bro. You use it in the background." So: Studio runs headless on a virtual display (DISPLAY=:99 via the studio_verify.launch_vinegar_headless pattern) or through Roblox Studio Control, never on his desktop session.
 
 ## Release and announcement authority
 - owner(2026-12-09): "Keep the existing authorization for tested Untitled Anime Card Game updates; request approval before other publishing, Discord posts, spending or price changes."
