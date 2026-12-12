@@ -34,6 +34,7 @@ jobs:
         run: python3 -m pip install --user --break-system-packages numpy pillow scipy
       - name: Validate playbook pack integrity
         run: python3 scripts/validate_pack.py
+      - run: python3 scripts/vault_lint.py
       - name: Install the scripts' Python packages and ffmpeg
         run: |
           python3 -m venv .venv
