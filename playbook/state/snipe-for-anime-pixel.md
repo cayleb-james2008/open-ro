@@ -15,6 +15,7 @@
 
 ## Owner sign-offs
 
+- 2026-12-12, forms: a unit is CHARACTER x FORM - the base form at low rarity and evolved forms at higher rarities, applied across the whole cast (owner's words in GAME-PLAN section 17). The Monarch Sung Jinwoo model is the evolved Secret form; the baseline is his early hunter look.
 - 2026-12-12, in session: area names (Farmstead -> Hidden Village -> Sun Coast), the wave-1 epithet audit, and the signature dodge-move audit were approved as presented. The approved move table (own-show moves only; second moves come from the same character's kit):
 | Character | Signature dodge | Kind |
 | Nami | Mirage Tempo | blink + haze |
@@ -37,6 +38,7 @@
 - git-lfs 3.8.1 installed user-level (~/.local/bin, sha256 e72cf723a4a660438862282e8aecf3885fc8123e88bfcad534cf6b941a354b75); the game repo tracks *.blend/*.fbx/*.glb/*.gltf/*.vox through it.
 - Voxel Lite (extensions.blender.org, GPL-3) installed as a TRIAL hand-fix front-end for props; smoke test passes on Blender 5.3 (enabled headless). It does not replace voxel_forge for characters.
 - Dodge shape locked (owner, 2026-12-12): baked pose action in Blender + code-driven travel in Roblox (BindToSimulation Transform offsets + TweenService), so 12+ signature dodges ship without bespoke root-motion clips.
+- Pilot models built 2026-12-12 (all voxel_check pass, 6 studs / 18-stud titan, height 96): Nami 0f5823090fbe8042 (1,440 tris, IoU 0.908), Ichigo dac9202a7e6dc2c9 (1,750, 0.958), Sung Jinwoo 21abfaa8034ce178 (1,978, 0.946). Cold look-grade FAILED all three (5/10, 6/10, 4/10): faces unreadable (eyes merge into bars), side views too thin, colours muddy, Jinwoo's glow eyes and tattered silhouette lost. Diagnosis: the sheet draws a small head on a full body, so the face gets too few voxels - a generation-method fix (chibi-ish proportions with a big clear face + edits for what the hull can't see), not a per-model patch. Next experiment: regenerate one sheet with enlarged head proportions at height 96 vs 128 and compare.
 - Pipeline proof on this machine (merged voxel branch, Blender 5.3): Glowcap fingerprint cba34a075321fa67 (1,190 tris, IoU 0.973) and Ember Warden 2264a199e57409d4 (804 tris, IoU 0.919), both voxel_check exit-3 passes.
 - Open: FBX export divergence (forge uses FBX_SCALE_ALL; Roblox prescribes FBX Unit Scale) until the Studio scale/facing round-trip. Roblox's Studio importer changed its metre-to-stud ratio on 2026-06-16 (20:1 -> 25:7), so the round-trip proof blocks the roster batch.
 - Research records: ~/Work/projects/snipe-for-anime-pixel/research/{motion,3d-design,game-design}.md (option tables with licenses and URLs).
