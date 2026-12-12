@@ -12,6 +12,13 @@
   "glow": "#78faf0,#ffe26e",
   "flip_forward": false
  },
+ "limits": {
+  "head_fraction_fbx": true,
+  "part_depth_fbx": [
+   "Torso",
+   "Legs"
+  ]
+ },
  "parts": null,
  "edits": null,
  "steps": [

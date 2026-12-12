@@ -20,9 +20,13 @@ Plain Python steps (need Pillow and numpy):
           the way an agent fixes what the hull got wrong
   sheet   turn the renders into the grading images: turntable and idle contact sheets
           (PNG, for agents and for the owner) and GIFs (for the owner only)
-  run     all of it in one go, sheet to grading images: cut, carve, edit (optional),
-          build, check, render, sheet. Same sheet and settings give the same model, and
-          run.json records the settings and the fingerprints that show it
+  run     all of it in one go, sheet to grading images: cut, normalize (R6 head
+          proportions, views-r6/), carve on the normalized views, the look passes,
+          edit (optional), look check (a bad look fails here, pre-build), build,
+          exported-file check, render, sheet. --no-look is todays sequence for
+          comparison builds; --no-render stops after the checks. Same sheet and
+          settings give the same model, and run.json records the settings, the look
+          measures, both check results and the fingerprints that show it
 
 Blender steps (run inside Blender: `blender -b --factory-startup -P scripts/voxel_forge.py
 -- build ...`, or with the `bpy` module from PyPI, or pasted into the Blender MCP's
@@ -198,7 +202,7 @@ def _to_voxels(idx, mask, height: int, ncolors: int, width: int | None = None):
     return out_i, out_m
 
 
-def _palette(colors, n: int, merge: float = 22.0):
+def _palette(colors, n: int, merge: float = 32.0):
     """Up to n colours by median cut, then shades closer than `merge` (RGB distance) folded together.
 
     Image models paint soft shading; a voxel model reads best with a few flat colours, and
@@ -339,8 +343,41 @@ def find_parts(F, overrides: dict | None = None):
                  "arms": bool(has_arms), "legs": bool(has_legs), "accessories": accs}
 
 
+def _look_head_from(views_dir: Path, height: int):
+    """Neck row (bottom-up, voxel rows at height) recorded by voxel_look normalize, or None.
+
+    normalize writes look.json in the views-r6 directory with head_from (at the
+    --height it was given), head_from_vox_height and head_from_fraction_bottom_up.
+    The fraction rescales when the carve height differs. With no look.json the
+    caller behaves exactly as before (auto neck search in find_parts).
+    """
+    p = Path(views_dir) / "look.json"
+    if not p.exists():
+        return None
+    try:
+        data = json.loads(p.read_text())
+    except Exception:
+        return None
+    if not isinstance(data, dict):
+        return None
+    m = data.get("measures") if isinstance(data.get("measures"), dict) else {}
+    frac = m.get("head_from_fraction_bottom_up", data.get("head_from_fraction_bottom_up"))
+    vox_h = m.get("head_from_vox_height", data.get("head_from_vox_height"))
+    hf = m.get("head_from", data.get("head_from"))
+    neck = None
+    if frac is not None and vox_h is not None and int(vox_h) != int(height):
+        neck = int(round(float(frac) * height))
+    elif hf is not None:
+        neck = int(hf)
+    elif frac is not None:
+        neck = int(round(float(frac) * height))
+    if neck is None:
+        return None
+    return max(0, min(int(height) - 1, neck))
+
+
 def carve(views_dir: Path, height: int, ncolors: int, parts_override: dict | None = None, square_limbs=True,
-          glow_colors: list | None = None, glow_dist: float = 40.0):
+          glow_colors: list | None = None, glow_dist: float = 40.0, merge: float = 32.0):
     """Build the voxel model dict from the cut views."""
     import numpy as np
 
@@ -351,7 +388,7 @@ def carve(views_dir: Path, height: int, ncolors: int, parts_override: dict | Non
     # one palette for all views, from the drawing's own pixels (sampled for speed)
     pix = np.concatenate([fr_rgb[fr_m], sd_rgb[sd_m], bk_rgb[bk_m]])
     pix = pix[:: max(1, len(pix) // 200000)]
-    pal = _palette(pix, ncolors)
+    pal = _palette(pix, ncolors, merge)
     if glow_colors:
         # keep each glow colour exactly: median cut can fold a small bright lantern into a pale neighbour,
         # which then neither glows nor matches the drawing
@@ -368,7 +405,17 @@ def carve(views_dir: Path, height: int, ncolors: int, parts_override: dict | Non
     F, S, Fi, Si, Bi = F[::-1], S[::-1], Fi[::-1], Si[::-1], Bi[::-1]
     H, W = F.shape
     D = S.shape[1]
-    lab, info = find_parts(F, parts_override)
+    ov = dict(parts_override or {})
+    if "head_from" not in ov:
+        # a views-r6 look.json from voxel_look normalize pins the neck row, so
+        # the head split lands on the real neck even when find_parts own search
+        # (from 45% height up) would pin the waist; an explicit --parts wins
+        hf = _look_head_from(Path(views_dir), height)
+        if hf is not None:
+            ov["head_from"] = hf
+    lab, info = find_parts(F, ov)
+    if ov.get("head_from") is not None and not (parts_override or {}).get("head_from"):
+        info["head_from_source"] = "look.json"
     # body centre depth: the middle of the side silhouette at the torso's bottom row
     tz = min(info["hip"], H - 1)
     srow = np.nonzero(S[tz])[0]
@@ -483,7 +530,8 @@ def cmd_carve(a) -> int:
     _need_pil()
     ov = json.loads(Path(a.parts).read_text()) if a.parts else None
     model = carve(Path(a.views), a.height, a.colors, ov, not a.no_square_limbs,
-                  [c for c in a.glow.split(",") if c] if a.glow else None)
+                  [c for c in a.glow.split(",") if c] if a.glow else None,
+                  merge=getattr(a, "merge", 32.0))
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(model))
@@ -873,9 +921,82 @@ def _blender_cmd(script: Path, blender: str | None) -> list:
     raise SystemExit("run needs Blender: pass --blender /path/to/blender, or run with a Python that has bpy")
 
 
+def _run_plan(a, here: Path, py: list, look_py: list, bl: list, blc: list, out: Path):
+    """The ordered steps of run plus the paths/effective settings they share.
+
+    (steps, ctx): steps is [(name, cmd), ...] in run order. Look path:
+    cut, normalize, carve (views-r6), look apply, edits, look check, build,
+    exported check (--front views-r6/front.png), render, sheet. --no-look is
+    todays sequence (views/, old merge 22) so comparison builds keep the
+    same model fingerprint; --no-render drops render+sheet.
+    """
+    look_on = not getattr(a, "no_look", False)
+    merge = getattr(a, "merge", None)
+    if merge is None:
+        merge = 22.0 if not look_on else 32.0
+    views, views_r6 = out / "views", out / "views-r6"
+    model, build, renders = out / "model.vox.json", out / "build", out / "renders"
+    eff_views = views_r6 if look_on else views
+    eff_front = eff_views / "front.png"
+    carve_args = ["--height", str(a.height), "--colors", str(a.colors), "--merge", str(merge)]
+    if getattr(a, "parts", None):
+        carve_args += ["--parts", a.parts]
+    if getattr(a, "glow", None):
+        carve_args += ["--glow", a.glow]
+    steps = [("cut", py + ["cut", a.sheet, "--out", str(views), "--views", a.views,
+                            "--side-faces", a.side_faces])]
+    if look_on:
+        steps.append(("normalize", look_py + ["normalize", str(views), "--out", str(views_r6),
+                        "--views", a.views, "--side-faces", a.side_faces, "--height", str(a.height)]))
+    steps.append(("carve", py + ["carve", str(eff_views), "--out", str(model)] + carve_args))
+    if look_on:
+        steps.append(("look_apply", look_py + ["apply", str(model)]))
+    if getattr(a, "edits", None):
+        steps.append(("edit", py + ["edit", str(model), a.edits]))
+    if look_on:
+        steps.append(("look_check", look_py + ["check", str(model), "--out", str(out / "look-check.json")]))
+    steps += [("build", bl + ["build", str(model), "--out", str(build), "--name", a.name,
+                              "--studs", str(a.studs), "--texture", a.texture]
+               + (["--flip-forward"] if getattr(a, "flip_forward", False) else [])),
+              ("check", blc + [str(build / f"{a.name}.fbx"), "--front", str(eff_front),
+                               "--studs", str(a.studs), "--out", str(out / "check.json")])]
+    if not getattr(a, "no_render", False):
+        render_cmd = bl + ["render", str(build / f"{a.name}.blend"), "--out", str(renders),
+                           "--size", str(a.size)]
+        if getattr(a, "render_samples", None) is not None:
+            render_cmd += ["--samples", str(a.render_samples)]
+        steps += [("render", render_cmd),
+                  ("sheet", py + ["sheet", str(renders), "--front", str(eff_front)])]
+    ctx = {"views": views, "views_r6": views_r6, "eff_views": eff_views, "eff_front": eff_front,
+           "model": model, "build": build, "renders": renders, "look_on": look_on, "merge": merge}
+    return steps, ctx
+
+
+def _read_json(path: Path):
+    try:
+        return json.loads(Path(path).read_text())
+    except Exception:
+        return None
+
+
+def _attach_look(log: dict, ctx: dict, out: Path) -> None:
+    """Record the look measures and both check results in run.json (additive keys)."""
+    look = {"enabled": bool(ctx["look_on"]), "normalize": None, "apply": None, "check": None}
+    if ctx["look_on"]:
+        rep = _read_json(ctx["views_r6"] / "look.json")
+        if isinstance(rep, dict):
+            look["normalize"] = rep.get("measures", rep)
+        look["apply"] = _read_json(out / "look.json")
+        look["check"] = _read_json(out / "look-check.json")
+    log["look"] = look
+    log["look_check"] = look["check"]
+    log["exported_check"] = _read_json(out / "check.json")
+
+
 def cmd_run(a) -> int:
     """Sheet in, checked model and grading images out, one step after another; stops at the first
-    step that fails and says which."""
+    step that fails and says which. With the look passes on (default) a bad look fails at
+    look_check, pre-build and in seconds, with its problem lines."""
     import subprocess
     import time
 
@@ -883,29 +1004,20 @@ def cmd_run(a) -> int:
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     py = [sys.executable, str(here / "voxel_forge.py")]
+    look_py = [sys.executable, str(here / "voxel_look.py")]
     bl = _blender_cmd(here / "voxel_forge.py", a.blender)
     blc = _blender_cmd(here / "voxel_check.py", a.blender)
-    views, model, build, renders = out / "views", out / "model.vox.json", out / "build", out / "renders"
-    carve_args = ["--height", str(a.height), "--colors", str(a.colors)]
-    if a.parts:
-        carve_args += ["--parts", a.parts]
-    if a.glow:
-        carve_args += ["--glow", a.glow]
-    steps = [("cut", py + ["cut", a.sheet, "--out", str(views), "--views", a.views, "--side-faces", a.side_faces]),
-             ("carve", py + ["carve", str(views), "--out", str(model)] + carve_args)]
-    if a.edits:
-        steps.append(("edit", py + ["edit", str(model), a.edits]))
-    steps += [("build", bl + ["build", str(model), "--out", str(build), "--name", a.name, "--studs", str(a.studs),
-                              "--texture", a.texture] + (["--flip-forward"] if a.flip_forward else [])),
-              ("check", blc + [str(build / f"{a.name}.fbx"), "--front", str(views / "front.png"),
-                               "--studs", str(a.studs), "--out", str(out / "check.json")]),
-              ("render", bl + ["render", str(build / f"{a.name}.blend"), "--out", str(renders), "--size", str(a.size)]),
-              ("sheet", py + ["sheet", str(renders), "--front", str(views / "front.png")])]
+    steps, ctx = _run_plan(a, here, py, look_py, bl, blc, out)
+    model, build, renders = ctx["model"], ctx["build"], ctx["renders"]
     log = {"sheet": str(a.sheet), "sheet_sha": _sha(a.sheet), "name": a.name,
-           "settings": {k: getattr(a, k) for k in ("height", "colors", "studs", "views", "side_faces", "texture",
-                                                    "glow", "flip_forward")},
-           "parts": json.loads(Path(a.parts).read_text()) if a.parts else None,
-           "edits": json.loads(Path(a.edits).read_text()) if a.edits else None, "steps": []}
+           "settings": {"height": a.height, "colors": a.colors, "studs": a.studs, "views": a.views,
+                        "side_faces": a.side_faces, "texture": a.texture, "glow": getattr(a, "glow", None),
+                        "flip_forward": bool(getattr(a, "flip_forward", False)),
+                        "merge": ctx["merge"], "no_look": not ctx["look_on"],
+                        "no_render": bool(getattr(a, "no_render", False)),
+                        "render_samples": getattr(a, "render_samples", None)},
+           "parts": json.loads(Path(a.parts).read_text()) if getattr(a, "parts", None) else None,
+           "edits": json.loads(Path(a.edits).read_text()) if getattr(a, "edits", None) else None, "steps": []}
     t0 = time.time()
     for name, cmd in steps:
         t = time.time()
@@ -913,12 +1025,28 @@ def cmd_run(a) -> int:
         log["steps"].append({"step": name, "ok": r.returncode == 0, "seconds": round(time.time() - t, 1)})
         if r.returncode != 0:
             log["failed"] = name
+            _attach_look(log, ctx, out)
+            extra = {}
+            if name == "look_check":
+                rep = log.get("look_check") or {}
+                problems = rep.get("problems") or []
+                if not problems:
+                    try:
+                        problems = json.loads((r.stdout or "").strip().splitlines()[-1]).get("problems", [])
+                    except Exception:
+                        problems = []
+                log["problems"] = problems
+                for line in problems:
+                    sys.stderr.write(f"look check: {line}\n")
+                extra = {"problems": problems}
             (out / "run.json").write_text(json.dumps(log, indent=1))
             sys.stderr.write((r.stdout + r.stderr)[-3000:])
-            print(json.dumps({"pass": False, "failed_step": name, "out": str(out)}))
+            print(json.dumps({"pass": False, "failed_step": name, "out": str(out)} | extra))
             return 1
     check = json.loads((out / "check.json").read_text())
     b = json.loads((build / "build.json").read_text())
+    _attach_look(log, ctx, out)
+    look_check = log.get("look_check") or {}
     log.update({"seconds": round(time.time() - t0, 1), "pass": bool(check.get("pass")),
                 "problems": check.get("problems", []),
                 "fingerprint": {"model": _sha(model), "texture": _sha(build / f"{a.name}_atlas.png")
@@ -928,11 +1056,11 @@ def cmd_run(a) -> int:
                 "parts_found": json.loads(model.read_text())["parts"]})
     (out / "run.json").write_text(json.dumps(log, indent=1))
     print(json.dumps({k: log[k] for k in ("pass", "problems", "seconds", "fingerprint", "triangles", "silhouette_iou")}
-                     | {"out": str(out), "grade": [str(renders / f) for f in
-                                                   ("compare_views.png", "turntable_sheet.png", "idle_sheet.png")]}))
+                     | {"out": str(out), "look_pass": (look_check.get("pass") if ctx["look_on"] else None),
+                        "grade": [str(renders / f) for f in
+                                  ("compare_views.png", "turntable_sheet.png", "idle_sheet.png")
+                                  if (renders / f).exists()]}))
     return 0 if log["pass"] else 2
-
-
 def _bpy_args():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
     return argv
@@ -1318,6 +1446,7 @@ def main(argv=None) -> int:
     p.add_argument("--colors", type=int, default=24, help="palette size")
     p.add_argument("--parts", help='JSON overrides: {"hip": z, "head_from": z, "arms_from": z, "torso_x": [x0, x1], "accessories": [...]}')
     p.add_argument("--no-square-limbs", action="store_true", help="keep arms at full hull depth")
+    p.add_argument("--merge", type=float, default=32.0, help="palette merge distance (RGB): shades closer than this fold together")
     p.add_argument("--glow", help="comma-separated hex colours that glow on the sheet (eyes, crystals): #ff8428,#fff0be")
     p = sub.add_parser("edit", help="apply a JSON list of fill/carve/paint edits")
     p.add_argument("model"); p.add_argument("edits"); p.add_argument("--out")
@@ -1354,6 +1483,10 @@ def main(argv=None) -> int:
     p.add_argument("--texture", choices=["atlas", "palette"], default="atlas")
     p.add_argument("--flip-forward", action="store_true")
     p.add_argument("--size", type=int, default=480, help="render size in pixels")
+    p.add_argument("--merge", type=float, default=None, help="palette merge distance (RGB); default 32 with the look passes, 22 (the old default) with --no-look so comparison builds keep today's fingerprint")
+    p.add_argument("--no-look", action="store_true", help="skip voxel_look normalize/apply/check: today's sequence (cut, carve, edit, build, check, render, sheet) for comparison builds")
+    p.add_argument("--no-render", action="store_true", help="build and check only, no render/sheet (fast iteration)")
+    p.add_argument("--render-samples", type=int, default=None, help="Cycles samples for the render step (render --samples; default: the render default)")
     p.add_argument("--blender", help="Blender binary (default: this Python's bpy, else blender on the PATH)")
     a = ap.parse_args(argv)
     return {"cut": cmd_cut, "carve": cmd_carve, "edit": cmd_edit, "sheet": cmd_sheet,

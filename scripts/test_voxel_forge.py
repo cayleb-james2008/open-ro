@@ -211,3 +211,164 @@ def test_glow_colours_stay_exact_in_the_palette(tmp_path):
     for c in ts.GLOWCAP_GLOW:  # its own colour, or one within a hair of it
         assert np.sqrt(((pal - vf._hex(c)) ** 2).sum(axis=1)).min() <= 6
     assert model["parts"]["glow_voxels"] > 0
+
+# ---- run wiring: look passes + gates in the one-command sequence
+
+from types import SimpleNamespace  # noqa: E402
+
+
+def _run_args(out, **kw):
+    a = SimpleNamespace(sheet="sheet.png", out=str(out), name="T", height=96, colors=24, studs=5.0,
+                        views="front,side,back", side_faces="left", parts=None, glow=None, edits=None,
+                        texture="atlas", flip_forward=False, size=480, blender=None, merge=None,
+                        no_look=False, no_render=False, render_samples=None)
+    for k, v in kw.items():
+        setattr(a, k, v)
+    return a
+
+
+def test_palette_merge_default_is_32():
+    import inspect
+    assert inspect.signature(vf._palette).parameters["merge"].default == 32.0
+    assert inspect.signature(vf.carve).parameters["merge"].default == 32.0
+
+
+def test_run_plan_look_sequence_and_flags(tmp_path):
+    out = tmp_path / "out"
+    py, look_py, bl, blc = ["PY", "voxel_forge.py"], ["PY", "voxel_look.py"], ["BL"], ["BLC"]
+
+    steps, ctx = vf._run_plan(_run_args(out, edits="e.json"), Path("."), py, look_py, bl, blc, out)
+    names = [n for n, _ in steps]
+    # cut, normalize, carve, look apply, edits, look check, build, exported check, render, sheet
+    assert names == ["cut", "normalize", "carve", "look_apply", "edit", "look_check",
+                     "build", "check", "render", "sheet"]
+    by = dict(steps)
+    assert by["carve"][3] == str(out / "views-r6")  # carve reads the normalized views
+    i = by["carve"].index("--merge")
+    assert by["carve"][i + 1] == "32.0"
+    assert by["normalize"][by["normalize"].index("--height") + 1] == "96"
+    assert by["check"][by["check"].index("--front") + 1] == str(out / "views-r6" / "front.png")
+    assert "--samples" not in by["render"]
+    assert ctx["look_on"] and ctx["merge"] == 32.0
+
+    steps, _ = vf._run_plan(_run_args(out, render_samples=8), Path("."), py, look_py, bl, blc, out)
+    by = dict(steps)
+    assert by["render"][by["render"].index("--samples") + 1] == "8"  # render has a real --samples
+
+    steps, ctx = vf._run_plan(_run_args(out, no_render=True), Path("."), py, look_py, bl, blc, out)
+    assert [n for n, _ in steps][-1] == "check"
+
+    steps, ctx = vf._run_plan(_run_args(out, no_look=True), Path("."), py, look_py, bl, blc, out)
+    assert [n for n, _ in steps] == ["cut", "carve", "build", "check", "render", "sheet"]
+    by = dict(steps)
+    assert by["carve"][3] == str(out / "views")  # unwarped views, todays sequence
+    assert by["carve"][by["carve"].index("--merge") + 1] == "22.0"  # old default: byte-compatible
+    assert by["check"][by["check"].index("--front") + 1] == str(out / "views" / "front.png")
+    assert not ctx["look_on"] and ctx["merge"] == 22.0
+
+
+def test_carve_uses_look_json_head_from(cut_views, tmp_path):
+    import shutil
+    r6 = tmp_path / "views-r6"
+    shutil.copytree(cut_views / "views", r6)
+    (r6 / "look.json").write_text(json.dumps(
+        {"measures": {"head_from": 24, "head_from_vox_height": 48, "head_from_fraction_bottom_up": 0.5}}))
+    model = vf.carve(r6, 48, 24)
+    assert model["parts"]["neck"] == 24  # pinned by look.json, not the auto search (28-36)
+    assert model["parts"]["head_from_source"] == "look.json"
+    # an explicit --parts head_from still wins over look.json
+    model = vf.carve(r6, 48, 24, {"head_from": 36})
+    assert model["parts"]["neck"] == 36 and "head_from_source" not in model["parts"]
+    # no look.json: exactly the old auto split
+    plain = vf.carve(cut_views / "views", 48, 24)
+    assert 28 <= plain["parts"]["neck"] <= 36 and "head_from_source" not in plain["parts"]
+
+
+def _fake_blender(monkeypatch):
+    monkeypatch.setattr(vf, "_blender_cmd", lambda script, blender=None: ["BLENDER", str(script)])
+
+
+def test_run_look_check_failure_stops_before_build(tmp_path, monkeypatch, capsys):
+    _fake_blender(monkeypatch)
+    sheet = tmp_path / "sheet.png"
+    sheet.write_bytes(b"sheet")
+    out = tmp_path / "out"
+    seen = []
+
+    def fake_run(cmd, capture_output=True, text=True):
+        seen.append(cmd)
+        if any(c.endswith("voxel_look.py") for c in cmd) and "check" in cmd:
+            rep = {"pass": False, "problems": ["hair covers 60% of the face window (bad look)"],
+                   "measures": {"head_fraction": 0.5}}
+            Path(cmd[cmd.index("--out") + 1]).write_text(json.dumps(rep))
+            return subprocess.CompletedProcess(cmd, 3, stdout=json.dumps(rep), stderr="")
+        return subprocess.CompletedProcess(cmd, 0, stdout="{}", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    rc = vf.cmd_run(_run_args(out, sheet=str(sheet)))
+    assert rc == 1
+    run = json.loads((out / "run.json").read_text())
+    assert run["failed"] == "look_check" and run["problems"] == ["hair covers 60% of the face window (bad look)"]
+    assert [s["step"] for s in run["steps"]][-1] == "look_check"
+    assert not any("build" in c for c in seen)  # never reached Blender: fails in seconds
+    assert "look check: hair covers 60%" in capsys.readouterr().err
+
+
+def test_run_records_look_measures_and_both_checks(tmp_path, monkeypatch):
+    _fake_blender(monkeypatch)
+    sheet = tmp_path / "sheet.png"
+    sheet.write_bytes(b"sheet")
+    out = tmp_path / "out"
+    order = []
+
+    def fake_run(cmd, capture_output=True, text=True):
+        def after(flag):
+            return cmd[cmd.index(flag) + 1]
+        if "normalize" in cmd:
+            order.append("normalize")
+            d = Path(after("--out"))
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "look.json").write_text(json.dumps(
+                {"pass": True, "measures": {"head_fraction": 0.33, "head_from": 63}}))
+        elif any(c.endswith("voxel_look.py") for c in cmd) and "apply" in cmd:
+            order.append("look_apply")
+            (out / "look.json").write_text(json.dumps({"format": "openro-voxel-look/1", "head_from": 63, "passes": {}}))
+        elif any(c.endswith("voxel_look.py") for c in cmd) and "check" in cmd:
+            order.append("look_check")
+            Path(after("--out")).write_text(json.dumps(
+                {"pass": True, "problems": [], "measures": {"head_fraction": 0.34}}))
+        elif "carve" in cmd:
+            order.append("carve")
+            Path(after("--out")).write_text(json.dumps({"parts": {"neck": 63}}))
+        elif "build" in cmd and cmd[0] == "BLENDER":
+            order.append("build")
+            d = Path(after("--out"))
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "build.json").write_text(json.dumps({"triangles": 123, "bones": [], "objects": []}))
+            (d / "T_atlas.png").write_bytes(b"atlas")
+        elif any(c.endswith("voxel_check.py") for c in cmd):
+            order.append("check")
+            Path(after("--out")).parent.mkdir(parents=True, exist_ok=True)
+            Path(after("--out")).write_text(json.dumps(
+                {"pass": True, "problems": [], "measures": {"silhouette_iou": 0.9, "head_fraction_fbx": 0.33}}))
+        elif "render" in cmd:
+            order.append("render")
+        elif "sheet" in cmd:
+            order.append("sheet")
+            d = Path(cmd[cmd.index("sheet") + 1])
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "compare_views.png").write_bytes(b"png")
+        else:
+            order.append("cut")
+        return subprocess.CompletedProcess(cmd, 0, stdout="{}", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    assert vf.cmd_run(_run_args(out, sheet=str(sheet))) == 0
+    assert order == ["cut", "normalize", "carve", "look_apply", "look_check", "build", "check", "render", "sheet"]
+    run = json.loads((out / "run.json").read_text())
+    assert run["pass"] and run["settings"]["merge"] == 32.0 and not run["settings"]["no_look"]
+    assert run["look"]["enabled"] and run["look"]["normalize"]["head_from"] == 63
+    assert run["look"]["apply"]["head_from"] == 63
+    assert run["look_check"]["pass"] and run["look_check"]["measures"]["head_fraction"] == 0.34
+    assert run["exported_check"]["measures"]["head_fraction_fbx"] == 0.33
+    assert run["fingerprint"]["model"] and run["triangles"] == 123 and run["silhouette_iou"] == 0.9
