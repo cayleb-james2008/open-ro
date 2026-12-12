@@ -11,6 +11,7 @@ owner(2026-12-11): "for the pair up animations/making unique animations like tha
 
 - **In-game sprite animation** (a pair-up move played on the battlefield, a unique attack): the same frame-by-frame method as any pixel-art action, `pixel-keyframe`, from the character's reference sheet.
 - **Ultimate/X-pair panel:** source-clip pixelate (primary route, next section; full workflow in `playbook/workflows/15-source-clip-pixelate.md`).
+- **End-frame-free (attacks/ultimates):** never pin an end frame — source-clip primary, fallback start-frame-only; pinned end frames reserved for seamless loops (workflow 15).
 - **Cinematic in a pop-up panel** (team-ups, anything that needs a cutscene): a short clip that plays in a panel over the game, then closes. Fallback route below.
 - **Animated background:** Omni 1.2 in Flow has worked well here; for a seamless loop use `pixel_loop_forge.py flow-loop` (start image as its own end image). A background that moves from one state to another uses the route below.
 
