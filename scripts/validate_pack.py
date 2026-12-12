@@ -6,7 +6,9 @@ pack: playbook/ + skills/ + scripts/. This gate fails CI when the pack rots:
   * every workflow file named in playbook/PLAYBOOK.md exists
   * every skill named on a workflow "Skills:" line exists in skills/openro-quality/
   * every skills/openro-quality/<name> path referenced anywhere resolves
-  * every scripts/*.py path referenced in playbook/ resolves
+  * every scripts/*.py path referenced in playbook/ resolves (a game repo's
+    own script is written ./scripts/<name>.py, run from that repo's root,
+    and is not checked here)
   * no NEW skill file mentions a parked-app tool (baseline list below; the
     parked tools do not exist for a host agent without the parked binary)
 
