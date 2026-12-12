@@ -34,7 +34,12 @@ Jobs come from a JSON file or the command line. The JSON file is a list of jobs
 
 Job keys: sheet (required), name (default: the sheet's file name), studs (5),
 height (96), colors (24), edits, parts, glow, views ("front,side,back"),
-side_faces (left), texture (atlas), flip_forward (false), size (480), out.
+side_faces (left), texture (atlas), flip_forward (false), size (480), out,
+preview (threejs|blender, default threejs: the forge's --preview), idle (false:
+also run the Blender render for idle grading with a threejs preview). preview
+and idle ride in settings, hence in the inputs hash, but are excluded from the
+model-settings match in _settings_match (like size), so changing only the
+preview does not force a model rebuild.
 A relative sheet/edits/parts path resolves against the jobs file's folder; a
 relative out resolves against --out-dir when given, else the jobs file's folder;
 with no out at all it is <out-dir>/<name>.
@@ -204,6 +209,9 @@ def normalize_job(raw, *, base_dir: Path, batch_out_dir: Path | None, index: int
     texture = raw.get("texture", "atlas")
     if texture not in ("atlas", "palette"):
         raise ValueError(f"job {index + 1} ({name}): texture must be 'atlas' or 'palette'")
+    preview = str(raw.get("preview", "threejs")).lower()
+    if preview not in ("threejs", "blender"):
+        raise ValueError(f"job {index + 1} ({name}): preview must be 'threejs' or 'blender'")
     out_raw = raw.get("out") or raw.get("output_dir") or raw.get("output") or raw.get("dir")
     if out_raw:
         out = Path(out_raw)
@@ -216,7 +224,8 @@ def normalize_job(raw, *, base_dir: Path, batch_out_dir: Path | None, index: int
     settings = {"name": name, "studs": float(raw.get("studs", 5.0)), "height": int(raw.get("height", 96)),
                 "colors": int(raw.get("colors", 24)), "views": str(raw.get("views", "front,side,back")),
                 "side_faces": side_faces, "texture": texture, "glow": raw.get("glow"),
-                "flip_forward": bool(raw.get("flip_forward", False)), "size": int(raw.get("size", 480))}
+                "flip_forward": bool(raw.get("flip_forward", False)), "size": int(raw.get("size", 480)),
+                "preview": preview, "idle": bool(raw.get("idle", False))}
     return {"sheet": sheet, "name": name, "out": out, "edits": edits, "parts": parts, "settings": settings}
 
 
@@ -245,7 +254,8 @@ def load_jobs(args) -> list:
         raw_jobs = [{"sheet": args.sheet, "name": args.name, "studs": args.studs, "height": args.height,
                      "colors": args.colors, "edits": args.edits, "parts": args.parts, "glow": args.glow,
                      "views": args.views_opt, "side_faces": args.side_faces, "out": args.out,
-                     "size": args.render_size, "flip_forward": args.flip_forward}]
+                     "size": args.render_size, "flip_forward": args.flip_forward,
+                     "preview": getattr(args, "preview", None), "idle": getattr(args, "idle", False)}]
         raw_jobs = [{k: v for k, v in raw_jobs[0].items() if v is not None}]
     if args.jobs_file and (args.job or args.sheet):
         raise ValueError("give jobs either as a JSON file, or as --job/--sheet on the command line, not both")
@@ -267,6 +277,9 @@ def _fingerprint_now(out: Path, name: str):
 
 
 def _settings_match(run: dict, job: dict) -> bool:
+    # Model-building settings only: size/preview/idle change renders, not the
+    # model fingerprint, so they are deliberately not compared here (they are
+    # still in settings, hence in inputs_sha256, via run_job's payload).
     s = run.get("settings") or {}
     want = job["settings"]
     keys = ("height", "colors", "views", "side_faces", "texture", "glow", "flip_forward")
@@ -366,6 +379,10 @@ def run_job(job: dict, *, blender, force: bool) -> dict:
         cmd += ["--parts", str(job["parts"])]
     if s["glow"]:
         cmd += ["--glow", str(s["glow"])]
+    if s.get("preview"):
+        cmd += ["--preview", str(s["preview"])]
+    if s.get("idle"):
+        cmd += ["--idle"]
     if s["flip_forward"]:
         cmd += ["--flip-forward"]
     if blender:
@@ -449,6 +466,10 @@ def main(argv=None) -> int:
     ap.add_argument("--views-opt", dest="views_opt", default="front,side,back")
     ap.add_argument("--side-faces", choices=["left", "right"], default="left")
     ap.add_argument("--flip-forward", action="store_true")
+    ap.add_argument("--preview", choices=["threejs", "blender"], default="threejs",
+                    help="single-job shorthand: forge preview (default threejs)")
+    ap.add_argument("--idle", action="store_true",
+                    help="single-job shorthand: also run the Blender render for idle grading")
     ap.add_argument("--render-size", type=int,
                     help="single-job shorthand: render size in px (default 480)")
     ap.add_argument("--out", help="single-job shorthand: output folder")

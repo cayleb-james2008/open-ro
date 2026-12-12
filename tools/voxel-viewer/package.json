@@ -1,0 +1,19 @@
+{
+  "name": "voxel-viewer",
+  "version": "1.0.0",
+  "description": "three.js preview/grading viewer for open-ro model.vox.json (offline, local three + puppeteer-core)",
+  "main": "index.js",
+  "scripts": {
+    "serve": "node serve.mjs",
+    "capture": "node capture.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "puppeteer-core": "^26.1.0",
+    "three": "^0.187.0"
+  },
+  "private": true
+}

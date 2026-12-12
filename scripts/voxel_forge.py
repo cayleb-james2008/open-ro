@@ -23,7 +23,11 @@ Plain Python steps (need Pillow and numpy):
   run     all of it in one go, sheet to grading images: cut, normalize (R6 head
           proportions, views-r6/), carve on the normalized views, the look passes,
           edit (optional), look check (a bad look fails here, pre-build), build,
-          exported-file check, render, sheet. --no-look is todays sequence for
+          exported-file check, then preview. The default preview is the three.js
+          viewer in tools/voxel-viewer (--preview threejs): the static grading set
+          in about a second, with a Blender render as fallback if it cannot run.
+          --preview blender is the Cycles render; --idle also runs that render for
+          the idle frames/sheet/GIF. --no-look is todays sequence for
           comparison builds; --no-render stops after the checks. Same sheet and
           settings give the same model, and run.json records the settings, the look
           measures, both check results and the fingerprints that show it
@@ -945,14 +949,56 @@ def _blender_cmd(script: Path, blender: str | None) -> list:
     raise SystemExit("run needs Blender: pass --blender /path/to/blender, or run with a Python that has bpy")
 
 
+def _viewer_capture(here: Path) -> Path:
+    return Path(here).parent / "tools" / "voxel-viewer" / "capture.mjs"
+
+
+def _preview_cmd(a, here: Path, model: Path, renders: Path, eff_views: Path) -> list:
+    """three.js static grading set: node tools/voxel-viewer/capture.mjs <model> <renders> --views <views> --size N."""
+    import shutil
+
+    node = shutil.which("node") or "node"
+    return [node, str(_viewer_capture(here)), str(model), str(renders),
+            "--views", str(eff_views), "--size", str(getattr(a, "size", 480) or 480)]
+
+
+def _blender_render_cmd(a, bl: list, build: Path, renders: Path) -> list:
+    cmd = bl + ["render", str(build / f"{a.name}.blend"), "--out", str(renders), "--size", str(a.size)]
+    if getattr(a, "render_samples", None) is not None:
+        cmd += ["--samples", str(a.render_samples)]
+    return cmd
+
+
+def _sheet_cmd(py: list, renders: Path, eff_front: Path) -> list:
+    return py + ["sheet", str(renders), "--front", str(eff_front)]
+
+
+def _preview_mode(a) -> str:
+    # The run CLI defaults to threejs. Programmatic callers that omit preview
+    # (hand-built arg namespaces predating the flag) keep the historical
+    # blender plan, so _run_plan stays backward compatible for them.
+    p = getattr(a, "preview", None)
+    if p is None:
+        return "blender"
+    p = str(p).lower()
+    if p not in ("threejs", "blender"):
+        raise ValueError(f"preview must be 'threejs' or 'blender', got {p!r}")
+    return p
+
+
 def _run_plan(a, here: Path, py: list, look_py: list, bl: list, blc: list, out: Path):
     """The ordered steps of run plus the paths/effective settings they share.
 
     (steps, ctx): steps is [(name, cmd), ...] in run order. Look path:
     cut, normalize, carve (views-r6), look apply, edits, look check, build,
-    exported check (--front views-r6/front.png), render, sheet. --no-look is
-    todays sequence (views/, old merge 22) so comparison builds keep the
-    same model fingerprint; --no-render drops render+sheet.
+    exported check (--front views-r6/front.png), preview, sheet. Preview is
+    three.js by default (--preview threejs, the CLI default): a 'preview' step
+    runs tools/voxel-viewer/capture.mjs and writes the static grading set into
+    renders/, then 'sheet' completes it. --preview blender keeps the Cycles
+    'render' step; --idle with three.js adds that render after the preview so
+    the idle frames/sheet/GIF exist. --no-look is todays sequence (views/, old
+    merge 22) so comparison builds keep the same model fingerprint;
+    --no-render drops preview/render/sheet entirely.
     """
     look_on = not getattr(a, "no_look", False)
     merge = getattr(a, "merge", None)
@@ -984,15 +1030,20 @@ def _run_plan(a, here: Path, py: list, look_py: list, bl: list, blc: list, out: 
                + (["--flip-forward"] if getattr(a, "flip_forward", False) else [])),
               ("check", blc + [str(build / f"{a.name}.fbx"), "--front", str(eff_front),
                                "--studs", str(a.studs), "--out", str(out / "check.json")])]
+    preview = _preview_mode(a)
+    idle = bool(getattr(a, "idle", False))
     if not getattr(a, "no_render", False):
-        render_cmd = bl + ["render", str(build / f"{a.name}.blend"), "--out", str(renders),
-                           "--size", str(a.size)]
-        if getattr(a, "render_samples", None) is not None:
-            render_cmd += ["--samples", str(a.render_samples)]
-        steps += [("render", render_cmd),
-                  ("sheet", py + ["sheet", str(renders), "--front", str(eff_front)])]
+        if preview == "threejs":
+            steps.append(("preview", _preview_cmd(a, here, model, renders, eff_views)))
+            if idle:
+                steps.append(("render", _blender_render_cmd(a, bl, build, renders)))
+            steps.append(("sheet", _sheet_cmd(py, renders, eff_front)))
+        else:
+            steps += [("render", _blender_render_cmd(a, bl, build, renders)),
+                      ("sheet", _sheet_cmd(py, renders, eff_front))]
     ctx = {"views": views, "views_r6": views_r6, "eff_views": eff_views, "eff_front": eff_front,
-           "model": model, "build": build, "renders": renders, "look_on": look_on, "merge": merge}
+           "model": model, "build": build, "renders": renders, "look_on": look_on, "merge": merge,
+           "preview": preview, "idle": idle}
     return steps, ctx
 
 
@@ -1039,15 +1090,47 @@ def cmd_run(a) -> int:
                         "flip_forward": bool(getattr(a, "flip_forward", False)),
                         "merge": ctx["merge"], "no_look": not ctx["look_on"],
                         "no_render": bool(getattr(a, "no_render", False)),
+                        "preview": ctx["preview"], "idle": ctx["idle"],
+                        "preview_effective": (None if getattr(a, "no_render", False) else ctx["preview"]),
                         "render_samples": getattr(a, "render_samples", None)},
            "parts": json.loads(Path(a.parts).read_text()) if getattr(a, "parts", None) else None,
-           "edits": json.loads(Path(a.edits).read_text()) if getattr(a, "edits", None) else None, "steps": []}
+           "edits": json.loads(Path(a.edits).read_text()) if getattr(a, "edits", None) else None, "steps": [],
+           "preview": {"requested": ctx["preview"], "effective": (None if getattr(a, "no_render", False) else ctx["preview"]), "fallback": False, "reason": None, "idle": ctx["idle"]},
+           "preview_fallback": None}
     t0 = time.time()
-    for name, cmd in steps:
+    for idx, (name, cmd) in enumerate(steps):
         t = time.time()
-        r = subprocess.run(cmd, capture_output=True, text=True)
-        log["steps"].append({"step": name, "ok": r.returncode == 0, "seconds": round(time.time() - t, 1)})
-        if r.returncode != 0:
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True)
+            rc, rout, rerr = r.returncode, r.stdout or "", r.stderr or ""
+        except OSError as e:  # e.g. node missing for the threejs preview
+            rc, rout, rerr = 1, "", f"{type(e).__name__}: {e}"
+        log["steps"].append({"step": name, "ok": rc == 0, "seconds": round(time.time() - t, 1)})
+        if rc != 0 and name == "preview" and ctx["preview"] == "threejs":
+            # three.js could not run (no node/chromium, capture failed): fall back
+            # to the Blender render so a build never ends without preview images.
+            reason = (rerr or rout).strip()[-1500:]
+            log["preview"] = {"requested": "threejs", "effective": "blender", "fallback": True, "reason": reason, "idle": ctx["idle"]}
+            log["preview_fallback"] = {"from": "threejs", "to": "blender", "reason": reason}
+            log["settings"]["preview_effective"] = "blender"
+            sys.stderr.write(f"preview (threejs) failed, falling back to Blender render: {reason[-500:]}\n")
+            if "render" not in [n for n, _ in steps[idx + 1:]]:
+                rt = time.time()
+                try:
+                    rr = subprocess.run(_blender_render_cmd(a, bl, build, renders), capture_output=True, text=True)
+                    rrc, rrout, rrerr = rr.returncode, rr.stdout or "", rr.stderr or ""
+                except OSError as e:
+                    rrc, rrout, rrerr = 1, "", f"{type(e).__name__}: {e}"
+                log["steps"].append({"step": "render", "ok": rrc == 0, "seconds": round(time.time() - rt, 1), "fallback": True})
+                if rrc != 0:
+                    log["failed"] = "render"
+                    _attach_look(log, ctx, out)
+                    (out / "run.json").write_text(json.dumps(log, indent=1))
+                    sys.stderr.write((rrout + rrerr)[-3000:])
+                    print(json.dumps({"pass": False, "failed_step": "render", "out": str(out), "preview_fallback": True}))
+                    return 1
+            continue
+        if rc != 0:
             log["failed"] = name
             _attach_look(log, ctx, out)
             extra = {}
@@ -1056,7 +1139,7 @@ def cmd_run(a) -> int:
                 problems = rep.get("problems") or []
                 if not problems:
                     try:
-                        problems = json.loads((r.stdout or "").strip().splitlines()[-1]).get("problems", [])
+                        problems = json.loads((rout or "").strip().splitlines()[-1]).get("problems", [])
                     except Exception:
                         problems = []
                 log["problems"] = problems
@@ -1064,7 +1147,7 @@ def cmd_run(a) -> int:
                     sys.stderr.write(f"look check: {line}\n")
                 extra = {"problems": problems}
             (out / "run.json").write_text(json.dumps(log, indent=1))
-            sys.stderr.write((r.stdout + r.stderr)[-3000:])
+            sys.stderr.write((rout + rerr)[-3000:])
             print(json.dumps({"pass": False, "failed_step": name, "out": str(out)} | extra))
             return 1
     check = json.loads((out / "check.json").read_text())
@@ -1080,7 +1163,7 @@ def cmd_run(a) -> int:
                 "parts_found": json.loads(model.read_text())["parts"]})
     (out / "run.json").write_text(json.dumps(log, indent=1))
     print(json.dumps({k: log[k] for k in ("pass", "problems", "seconds", "fingerprint", "triangles", "silhouette_iou")}
-                     | {"out": str(out), "look_pass": (look_check.get("pass") if ctx["look_on"] else None),
+                     | {"out": str(out), "look_pass": (look_check.get("pass") if ctx["look_on"] else None), "preview": log.get("preview"), "preview_fallback": bool(log.get("preview_fallback")),
                         "grade": [str(renders / f) for f in
                                   ("compare_views.png", "turntable_sheet.png", "idle_sheet.png")
                                   if (renders / f).exists()]}))
@@ -1509,7 +1592,9 @@ def main(argv=None) -> int:
     p.add_argument("--size", type=int, default=480, help="render size in pixels")
     p.add_argument("--merge", type=float, default=None, help="palette merge distance (RGB); default 32 with the look passes, 22 (the old default) with --no-look so comparison builds keep today's fingerprint")
     p.add_argument("--no-look", action="store_true", help="skip voxel_look normalize/apply/check: today's sequence (cut, carve, edit, build, check, render, sheet) for comparison builds")
-    p.add_argument("--no-render", action="store_true", help="build and check only, no render/sheet (fast iteration)")
+    p.add_argument("--preview", choices=["threejs", "blender"], default="threejs", help="static grading previews after build+check: threejs (default, tools/voxel-viewer capture, ~1s; falls back to blender if it cannot run) or blender (Cycles render+sheet, as before)")
+    p.add_argument("--idle", action="store_true", help="with --preview threejs, also run the Blender render for the idle frames/sheet/GIF (shared static names are then Blender's)")
+    p.add_argument("--no-render", action="store_true", help="build and check only, no preview/render/sheet images at all (fast iteration); overrides --preview/--idle")
     p.add_argument("--render-samples", type=int, default=None, help="Cycles samples for the render step (render --samples; default: the render default)")
     p.add_argument("--blender", help="Blender binary (default: this Python's bpy, else blender on the PATH)")
     a = ap.parse_args(argv)
