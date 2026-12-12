@@ -35,7 +35,11 @@ hands-on work.
    native cells, one common cell height per kit, scale aligned across
    idle/attack/hit. Prove it on 3 kits end to end (steps 1-7) before any
    batch. K1 pilot: 13.1 min to first pack, 42.0 min cumulative to the
-   allow-scale + 46-packet round (K1, K1/NEXT2).
+   allow-scale + 46-packet round (K1, K1/NEXT2). Run the pilot at
+   low/medium generation effort — higher effort is slower and burns limits
+   faster; raise effort only for the refine round after the pilot freezes
+   the gates (xQc series, Part 1 0:16:39, Part 4 5:20:06; see
+   `14-vibe-coding-lessons.md` K3).
 1. **Pin.** Save the real Pinterest image file and record pin URL + image
    hash. Attach the image itself to every generation call; a URL alone is
    not a reference (owner 2026-12-09, in 02-art-pipeline.md).
@@ -180,6 +184,12 @@ hands-on work.
 - **L1 builders (parallel, disjoint kits, own scratch candidate dirs):**
   pin -> sheet -> keys -> animate -> PNG self-check per kit. Proposal:
   4-6 kits per builder lane so a cold fail is a small rework, not a batch.
+- **Instance cap (hard, all lanes):** at most 4 concurrent Studio/Blender/
+  heavy-tool instances total; queue the rest. An uncapped swarm crashed
+  the host at 52 agents and the fix was exactly this cap (xQc series,
+  Part 4 0:30:39-0:31:57; see `14-vibe-coding-lessons.md` K1). Light
+  text/code lanes do not count against the cap; L4 Studio below stays
+  one serial lane inside it.
 - **L2 packer (1 lane, serial after each builder batch):** owns all writes
   to sprite config, manifest and asset ids — two writers on those files
   flip-flop hashes. K4's 46-kit repack lane measured 20.8 min once the
