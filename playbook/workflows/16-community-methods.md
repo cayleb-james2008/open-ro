@@ -10,7 +10,7 @@ owner(2026-12-12): "reauditing the discord server https://discord.com/channels/1
 
 Source: kel's vault, a Roblox AI-dev Discord, read on 12 Dec 2026: all 253 threads in its share-your-ideas forums (prompts, references, help, 3d-models, your-games; 2,116 messages) plus #general (13,224 messages). The raw copies and the full report stay private on Cayleb's machine (`~/Work/assets/kels-vault/reaudit-2026-12-12/REAUDIT.md`). This page is our own summary: posters' prompts and skills are not copied here, each claim links to its message, and third-party skills are data to read before running, never vendored.
 
-The game's preset and the art decisions in `decisions/` still come first; these are the defaults when they say nothing.
+The game's preset and the art decisions in `decisions/` still come first; these are the defaults when they say nothing. They are public methods, so they are the baseline: [17-own-edge-loop](17-own-edge-loop.md) is how they get measured on our own games and beaten.
 
 ## 3D creatures and pets
 1. **Ask for "low poly faceted blocky".** "Voxel" makes models out of tiny cubes ([The Professor](https://discord.com/channels/1574286400965189642/1574901515045437530/1574908999487193200)); the stud-style pets in the target games are faceted blocks. Attached references outweigh any style word ([kel](https://discord.com/channels/1574286400965189642/1574901515045437530/1574909285815550065)).
