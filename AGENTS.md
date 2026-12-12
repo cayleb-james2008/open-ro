@@ -1,0 +1,44 @@
+# Open-Ro vault: notes for agents
+
+This repo is two things at once: a GitHub repo of Roblox game workflows,
+and an Obsidian vault (.obsidian/app.json is committed). Use relative
+Markdown links everywhere, never wikilinks, so every note renders on
+GitHub. README.md and playbook/PLAYBOOK.md stay the front doors for
+readers and agents; this file is the vault upkeep contract.
+
+## Folder map
+- Home.md - map of content; every playbook, decision, skill and doc note
+  is reachable from here in at most two clicks.
+- playbook/ - the playbook: PLAYBOOK.md launcher, rules/, workflows/,
+  presets/, checks/, state/, PARKED.md.
+- decisions/ - owner rulings, one ART-*.md file each, indexed by README.md.
+- skills/openro-quality/ - one folder per skill, each with a SKILL.md.
+- docs/ - long-form docs (API notes, handoffs, audits).
+- Methods.base and Decisions.base - Obsidian Bases views over note
+  properties. If a .base file does not show in Obsidian, enable the Bases
+  core plugin in Settings, Core plugins.
+
+## Frontmatter
+Notes under playbook/ and decisions/ART-*.md carry type, status and
+updated properties. Add keys, never replace existing keys or body text.
+updated is the date of the last meaningful edit; for decisions take it
+from the Date line in the note. Status words: workflows and notes use
+active, parked or superseded; decisions use accepted or superseded.
+Do not add properties to SKILL.md files; agent loaders may reject them.
+
+## Ingest: a new method or decision becomes a note
+1. Create the note in the right folder with type/status/updated.
+2. Link it from Home.md in the same change (and, for a decision, add its
+   row to decisions/README.md).
+3. Run the lint (below) before committing.
+
+## Query: answer from the notes, file useful answers back
+Start at Home.md, follow links, and answer from what the notes say.
+If an answer is worth keeping, write it as a new note (or add it to the
+note it belongs to), give it frontmatter, and link it from Home.md.
+
+## Lint before committing
+Run: python3 scripts/vault_lint.py
+It fails on unresolved relative links, missing frontmatter in
+playbook/ or decisions/ART-*.md, and unparseable .base files.
+Its test is scripts/test_vault_lint.py (pytest, or run it directly).

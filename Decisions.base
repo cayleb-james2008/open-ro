@@ -1,0 +1,22 @@
+filters:
+  and:
+    - file.ext == "md"
+    - type == "decision"
+properties:
+  note.status:
+    displayName: Status
+  note.updated:
+    displayName: Updated
+views:
+  - type: table
+    name: "All decisions"
+    groupBy:
+      property: note.status
+      direction: ASC
+    order:
+      - file.name
+      - note.status
+      - note.updated
+    sort:
+      - property: note.updated
+        direction: DESC
