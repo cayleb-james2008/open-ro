@@ -21,6 +21,8 @@
 - Bring-your-own AI only; no AI credits, no free usage on his compute. Unsigned downloads are documented, not signed.
 - Open-Ro is agent-first: the user talks to the agent and approves things.
 
+- owner(2026-12-12): for anything we do the first time (3D motion, map design, 3D game systems), never guess from a gap in knowledge: research it, check GitHub for better architectures, and bring different tool outputs to him to grade so we pick a good tool/workflow and adopt it into open-ro - not a one-time choice.
+
 ## Release and announcement authority
 - owner(2026-12-09): "Keep the existing authorization for tested Untitled Anime Card Game updates; request approval before other publishing, Discord posts, spending or price changes."
 - A tested Untitled Anime Card Game update may use the existing publishing authorization. Ask before Discord posts, publishing other games, spending, changing prices or publishing ads. Drafting, local builds and tests do not require a post.

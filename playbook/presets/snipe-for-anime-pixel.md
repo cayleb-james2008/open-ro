@@ -36,6 +36,7 @@ Follow `workflows/02-art-pipeline.md` for the pipeline as it applies to voxel, a
 
 ## Release authority
 
+- owner(2026-12-12): anything we do the first time (3D motion, map design, 3D game systems) is researched first and different tool outputs are brought to him to grade; we then adopt the winning tool/workflow into open-ro. Never guess from a gap in knowledge.
 - Nothing published, uploaded or spent without the owner's word (`playbook/rules/standing-rules.md`). Drafting, local builds and tests do not need a post; publishing, uploading, Discord posts, ads, spending and price changes do.
 - The owner-delegated Robux prices live in plan section 3. Post-launch price changes need the owner's word (plan section 3). This preset does not restate prices as authority — plan section 3 is the record, `standing-rules.md` is the authority.
 
