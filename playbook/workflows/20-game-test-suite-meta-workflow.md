@@ -7,7 +7,7 @@ updated: 2026-12-13
 # Game Test-Suite Meta-Workflow (7-Layer Pyramid & Recursive Graduation)
 
 Skills: `studio-pipeline`, `game-feel-juice`, `ui-critic-rubric`, `roblox-craft-bar`, `world-craft-bar`, `content-safety`.
-Tools: `scripts/test_suite_meta_audit.py`, `scripts/persona_playtest.py`, `scripts/anim_filmstrip_check.py`, `scripts/character_verify_sheet.py`, `scripts/anime_icon_sheet.py`, `scripts/map_quality_audit.py`, `scripts/discord_server_provision.py`, `scripts/gameplay_video.py`, `scripts/verify_captures.py`, `scripts/luau_slop_audit.py`, `scripts/release_parity.py`, `audio_suite_audit.py`.
+Tools: `scripts/test_suite_meta_audit.py`, `scripts/escaped_defect_audit.py`, `scripts/persona_playtest.py`, `scripts/blender_scene_grader.py`, `scripts/anim_filmstrip_check.py`, `scripts/character_verify_sheet.py`, `scripts/anime_icon_sheet.py`, `scripts/map_quality_audit.py`, `scripts/discord_server_provision.py`, `scripts/gameplay_video.py`, `scripts/verify_captures.py`, `scripts/luau_slop_audit.py`, `scripts/release_parity.py`, `audio_suite_audit.py`.
 
 owner(2026-12-13): "remember each iteration comes with improvements to our vault, to open-ros workflows and how we produce games by default so every single time we make a game, the next ones coming out faster, and better." / "Also aim to build the open-ro workflow for building the test suites for games better, not just building better test suites for the individual games themselves. You need to apply meta learning/recursive self improvement to all your work."
 
@@ -48,8 +48,8 @@ Every Open-Ro game is scored `0-100` across all 7 layers via `python3 scripts/te
 
 Every time a defect escapes unit tests and surfaces during live `:99` Studio playtesting, do NOT merely patch the one game — graduate the fix permanently into Open-Ro:
 
-1. **Name the Defect Class:** Record exact root cause and proof signal (e.g., `RigMotors=1` anchored server NPC freeze, `1.0s` cash-tick `ViewportFrame` stagger race, un-normalized or copyrighted `ES_*` audio, static non-transforming weather, clipped/undersized UI icons).
-2. **Graduate a Shared Python Gate:** Add or tighten a deterministic check in `open-ro/scripts/` (e.g., `anim_filmstrip_check.py`, `character_verify_sheet.py`, `anime_icon_sheet.py`, `map_quality_audit.py`, `audio_suite_audit.py`, `discord_server_provision.py`) with pytest regression tests.
+1. **Name the Defect Class:** Record exact root cause and proof signal (e.g., `RigMotors=1` anchored server NPC freeze, `UiKitSlices` key typos, single-sided plaza `SurfaceGui`s, `UIScale`-broken `CanvasPosition.Y` culling, TopBar `Y < 46` click traps, card-vs-battlefield sprite swaps, banned `"rune"` / stale `"dice"` copy, symmetric stair-curb blockers).
+2. **Graduate a Shared Python Gate:** Add or tighten a deterministic check in `open-ro/scripts/` (e.g., `escaped_defect_audit.py`, `blender_scene_grader.py`, `anim_filmstrip_check.py`, `character_verify_sheet.py`, `anime_icon_sheet.py`, `map_quality_audit.py`, `audio_suite_audit.py`, `discord_server_provision.py`) with pytest regression tests.
 3. **Graduate a Reusable Luau Spec Assertion:** Add the corresponding assertion block to `scripts/test_suite_meta_audit.py scaffold` so every new or upgraded game automatically inherits the gate in `tests/meta_quality_gates.spec.luau`.
 4. **Update Playbook & Vault:** Record the permanent rule in `playbook/workflows/` and compound the lesson into the vault so future runs start from the higher floor on Iteration 1.
 5. **Pre-Owner Blind Persona Audit:** Run 15–20m blind cold-play persona sessions via `scripts/persona_playtest.py` (`21-synthetic-persona-playtest.md`, `playbook/personas/`) with `CaptureDebugHotkeys = OFF` to catch FTUE, spatial, animation, and feel defects before the owner playtests.

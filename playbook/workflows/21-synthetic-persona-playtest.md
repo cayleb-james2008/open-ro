@@ -7,7 +7,7 @@ updated: 2026-12-13
 # Synthetic Player Persona Playtest (15–20 Min Blind Cold-Play Loop)
 
 Skills: `studio-pipeline`, `game-feel-juice`, `ui-critic-rubric`, `roblox-craft-bar`, `world-craft-bar`.
-Tools: `scripts/persona_playtest.py`, `scripts/studio_quick_signin.py`, `scripts/blender_scene_grader.py`, `scripts/verify_captures.py`, `scripts/anim_filmstrip_check.py`.
+Tools: `scripts/persona_playtest.py`, `scripts/escaped_defect_audit.py`, `scripts/studio_quick_signin.py`, `scripts/blender_scene_grader.py`, `scripts/verify_captures.py`, `scripts/anim_filmstrip_check.py`.
 Personas: [playbook/personas/README.md](../personas/README.md) (`01` through `06`).
 
 owner(2026-12-13): *"we could create a bunch of different profiles, which could just be as simple as .md files or prompts for agents that will put them in perspectives of different types of players attracted to our game ... We're not going for everybody, we're going for one niche, and that's the steal a blank niche ... hand them the game in an environment and say play for 15-20 minutes straight, let me know what's confusing for the player, how you like it, and what definitely needs improvements based on the gameplay."*
@@ -56,7 +56,7 @@ python3 scripts/persona_playtest.py stop --session /home/cayleb/Work/scratch/per
 Never burn live `:99` Studio time discovering layout crushes, buried meshes, or truncated badges that offline visual tools catch in seconds:
 1. **3D Assets & Hub Dioramas:** Run `scripts/blender_scene_grader.py grade --inputs ... --out-dir ... --diorama ... --json` (`nm == 0`, `bd == 0`, tri budget, aspect checks) and inspect EVERY 4-angle contact sheet and hub diorama PNG via `read_file` for sunken meshes, backwards stalls, or clipped diorama edges.
 2. **2D UI Screens (`1920x1080` + `844x390`):** Run the game's exact-asset 2D UI compositor (reading live Luau layout configs + real PNG art) and inspect EVERY rendered screen via `read_file` to eliminate text truncation, left-rail chrome bleed, overlapping modals/pills, and rectangular glow seams before launching `:99`.
-3. **Engine Craft & Anti-Spam Specs:** Verify pure Lune tests cover cutscene skip/death/spam-click handback, `CubicV2` easing (never legacy `Cubic`), `Part.Color = Color3.new(1, 1, 1)` under textured `MaterialVariant`s, and declarative HUD Slot Lanes + `5 Motion Verbs` (never `Back In` on `Exit`).
+3. **Engine Craft, Escaped-Defect & Anti-Spam Specs:** Run `python3 scripts/escaped_defect_audit.py audit --game-root <dir> --json` (`UiKitSlices` keys, UI PNG existence, double-sided plaza `SurfaceGui`s, nil `.Text`, `UIScale`-safe `ScrollingFrame` culling, TopBar `Y >= 46`, modal `Active = true` click-sinks, banned `"rune"`/`"dice"` copy, zero tofu) and verify pure Lune tests cover cutscene skip/death/spam-click handback, symmetric stair/exit AABB clearance, `CubicV2` easing (never legacy `Cubic`), `Part.Color = Color3.new(1, 1, 1)` under textured `MaterialVariant`s, and declarative HUD Slot Lanes + `5 Motion Verbs` (never `Back In` on `Exit`).
 
 ## Mandatory Pre-Owner Hand-Back Gate (`owner 2026-12-13`)
 

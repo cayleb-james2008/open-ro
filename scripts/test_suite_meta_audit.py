@@ -372,8 +372,17 @@ check("custom_2_5d_icon_wiring", hasPopoutIcons, "expected custom icon_* assets 
 
 local hasViewportGuard = string.find(allSrc, "ViewportFrame", 1, true) == nil
 \tor string.find(allSrc, "lastIndexRenderSig", 1, true) ~= nil
+\tor string.find(allSrc, "WorldModel", 1, true) ~= nil
 \tor string.find(allSrc, ":Destroy()", 1, true) ~= nil
-check("viewport_budget_or_destroy_guard", hasViewportGuard, "ViewportFrames must destroy on close/scroll and guard against 1s tick rebuilds")
+check("viewport_budget_or_destroy_guard", hasViewportGuard, "ViewportFrames must use centered WorldModels / destroy on close and guard against 1s tick rebuilds")
+
+-- 6. Graduated Live Studio Escaped-Defect Gates (nil .Text, PreloadAsync, banned "rune" #155)
+local hasNilTextAssign = string.find(allSrc, ".Text = nil", 1, true) ~= nil
+check("zero_nil_text_assign", not hasNilTextAssign, "never assign .Text = nil; coerce via tostring(v or \\"\\")")
+
+local hasUiPreloadOrNoVp = string.find(allSrc, "ViewportFrame", 1, true) == nil
+\tor string.find(allSrc, "PreloadAsync", 1, true) ~= nil
+check("hidden_modal_ui_preload", hasUiPreloadOrNoVp, "preload hidden-modal UI icons/slices via ContentProvider:PreloadAsync at boot")
 
 print(string.format("meta_quality_gates ({safe_slug}): %d passed, %d failed", passed, failed))
 if failed > 0 then
