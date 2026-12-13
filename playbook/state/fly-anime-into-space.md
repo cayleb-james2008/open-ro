@@ -1,0 +1,61 @@
+---
+type: state
+status: active
+updated: 2026-12-13
+---
+
+# Fly Anime into Space
+
+- Page / link: none yet (pre-launch). Account: `null_rolls` | Roblox group: **ResonanceGames** (`1073208210`). Uploads and publishing wait for Cayleb's approval.
+- Genre and pacing targets: Co-op anime altitude launch & collector simulator (8 Training Weights -> 6 Anime Sky Mounts up to Azure Celestial Dragon x150 -> Timing Bar PERFECT x1.5 -> 5 stacked 3D Space Altitude Zones up to 50,000m Nebula Void -> 5 Space Mutations up to Void Matter x40 across 16 anime partners -> fenced pen `$/s` + Rebirths +50% + offline earnings up to 8 hours).
+- Launch kit docs: `docs/launch/discord-server-blueprint.json`, `docs/launch/DISCORD-POSTS.md`, `docs/launch/STORE-COPY.md`.
+
+## 6-Ad Launch-Data Mapping (2+2+2, ResonanceGames `1073208210`)
+
+- Game Icon (`512x512`): `/home/cayleb/Work/projects/fly-anime-into-space/art/store/game_icon_512.png`
+- Contact Sheet: `/home/cayleb/Work/scratch/ads/fly_ads_6sheet.png`
+
+| Ad Slot | Launch Data | Bucket | Asset Path (`1920x1080`) | Concept |
+| --- | --- | --- | --- | --- |
+| `ad1` | `{"c":"ad1"}` | Pinterest Poster A | `art/store/ads/ad01_poster_a.png` | Interstellar Tesseract (`pin 901001469216831198`, `sha a3a2d5b52a84`) in blocky R15+UGC style |
+| `ad2` | `{"c":"ad2"}` | Pinterest Poster B | `art/store/ads/ad02_poster_b.png` | E.T. Full Moon (`pin 4603101135342894208`, `sha 97a30fe1040a`) in blocky R15+UGC style |
+| `ad3` | `{"c":"ad3"}` | Ref Simulator A | `art/store/ads/ad03_ref_a.png` | `1 IN 1,000,000 VOID MATTER!` x40 Dragon sunburst reveal |
+| `ad4` | `{"c":"ad4"}` | Ref Simulator B | `art/store/ads/ad04_ref_b.png` | LV 1 (50m) to MAX (50,000m x150!) progression split |
+| `ad5` | `{"c":"ad5"}` | Fresh Concept A | `art/store/ads/ad05_fresh_a.png` | Vertical Azure Sky Dragon blast-off through clouds to Nebula |
+| `ad6` | `{"c":"ad6"}` | Fresh Concept B | `art/store/ads/ad06_fresh_b.png` | 4-hero co-op Sky Mount squad racing to Lunar Crater |
+
+## Discord Mapping
+
+- Server: Fly Anime into Space (`PENDING (NEEDS-OWNER)`)
+- Permanent invite: NEEDS-OWNER (expires: never)
+- Channels (17): #welcome, #rules, #roles, #links, #announcements, #update-log, #codes, #sneaks, #polls, #general, #rare-pulls, #builds-and-tips, #off-topic, #faq, #help, #bug-reports, #suggestions
+- Ping roles (opt-in only, never `@everyone`/`@here`): Update Ping, Code Ping, Event Ping, Sneak Ping, Poll Ping
+- Bot: Open-Ro Launch Helper
+
+| Category | Channel | Type | Read-Only | Topic |
+| --- | --- | --- | --- | --- |
+| START HERE | `#welcome` | text | yes | Welcome to Fly Anime into Space. Grab ping roles and check official links. |
+| START HERE | `#rules` | text | yes | Server rules and safety reminders. |
+| START HERE | `#roles` | text | yes | Pick opt-in ping roles for updates, codes, events, sneaks, and polls. |
+| START HERE | `#links` | text | yes | Official Roblox experience and ResonanceGames group links only. |
+| GAME NEWS | `#announcements` | announcement | yes | Launch news, big milestones, and live events. |
+| GAME NEWS | `#update-log` | text | yes | Patch notes, balance changes, and bug fixes. |
+| GAME NEWS | `#codes` | text | yes | Live-tested in-game codes only. |
+| GAME NEWS | `#sneaks` | text | yes | Upcoming sky mounts, space zones, weights, and co-op partners. |
+| GAME NEWS | `#polls` | text | yes | Vote on next anime co-op partners, mounts, and weather events. |
+| COMMUNITY | `#general` | text | no | Hang out and talk Fly Anime into Space. |
+| COMMUNITY | `#rare-pulls` | text | no | Show off Void Matter x40 mutations, Secret partners, and 50,000m Nebula runs. |
+| COMMUNITY | `#builds-and-tips` | text | no | Rebirth timing, mount upgrades, pen layouts, and altitude records. |
+| COMMUNITY | `#off-topic` | text | no | Anime talk, memes, and everything else. |
+| SUPPORT | `#faq` | text | yes | How training, sky mounts, dice mutations, rebirths, and offline cash work. |
+| SUPPORT | `#help` | text | no | Ask gameplay questions here. |
+| SUPPORT | `#bug-reports` | text | no | Report bugs with your device, what you clicked, and a screenshot if you have one. |
+| SUPPORT | `#suggestions` | text | no | Pitch new anime mounts, weights, zones, and features. |
+
+| Seed Post | Channel | Length |
+| --- | --- | --- |
+| `welcome` | `#welcome` | 263 chars |
+| `rules` | `#rules` | 451 chars |
+| `faq` | `#faq` | 837 chars |
+| `codes` | `#codes` | 183 chars |
+| `launch` | `#announcements` | 558 chars |

@@ -1,7 +1,7 @@
 ---
 type: state
 status: active
-updated: 2026-12-12
+updated: 2026-12-13
 ---
 
 # Anime Pixel X (was Anime Card Legends)
@@ -70,3 +70,53 @@ owner(2026-12-11): renamed to **Anime Pixel X**; repo, place and group keep the 
 - Clean-clone art gate: the 13 heroes in the owner's truncated report were actually 17 (four legacy heroes also had a changed `_fx1.png` path). Committed `.openro/art-manifest.json`, 197 review receipts, 35 Pinterest reference JPGs and `asset_map.json`. A fresh clone direct from GitHub at `a6e5453` passes `character_art_release.py` 25/25, `bash tools/verify.sh` OVERALL exit 0 (7/7 gates, 29/29 suites, Wally packages restored), `tools/build_release.py` exit 0, and the 13 capture checks exit 0.
 - Fresh UI proof: 13 new desktop/mobile PNGs in `verify/captures_v14/` (15:42–15:44 local, after the 15:13 v1.4 commit), `qa_v14_report.json` `failures: []`, `detailVersion: v1.4`; all pass `verify_captures.py`. Old captures archived in `~/Work/scratch/acl-v14-release-20261210/archive/`.
 - Cleanup: Studio closed via WM_DELETE_WINDOW after accepting the scratch save prompt; Xvfb/xfwm4 started by the runs stopped by PID; no Vinegar/RobloxStudio/Xvfb :99 process remains. The smoke report's cleanup snapshot caught Studio mid-close (`remaining_vinegar_instances: 1`); `verify/studio-smoke/cleanup-followup.md` records the observed final teardown, and the harness now waits longer before that snapshot.
+
+## 6-Ad Launch-Data Mapping (2+2+2, ResonanceGames `1073208210`, account `null_rolls`)
+
+- Launch kit docs: `docs/launch/discord-server-blueprint.json` (incl. dedup plan for existing guild `1580263055445590108`), `docs/launch/DISCORD-POSTS.md`, `docs/launch/STORE-COPY.md`.
+- Contact Sheet: `/home/cayleb/Work/scratch/ads/apx_ads_6sheet.png`
+
+| Ad Slot | Launch Data | Bucket | Asset Path (`1920x1080`) | Concept |
+| --- | --- | --- | --- | --- |
+| `ad1` | `{"c":"ad1"}` | Pinterest Poster A | `assets/store/ads/ad01_poster_a.png` | Blade Runner 2049 (`pin 4601482681055219584`, `sha aab92fcda731`) in native 2D pixel sprite style |
+| `ad2` | `{"c":"ad2"}` | Pinterest Poster B | `assets/store/ads/ad02_poster_b.png` | Spider-Verse (`pin 4599090097190301056`, `sha 9ca37a321d85`) in native 2D pixel sprite style |
+| `ad3` | `{"c":"ad3"}` | Ref Simulator A | `assets/store/ads/ad03_ref_a.png` | `1 IN 1,000,000 SECRET!` neon Shibuya 3-card X-Ultimate burst |
+| `ad4` | `{"c":"ad4"}` | Ref Simulator B | `assets/store/ads/ad04_ref_b.png` | 4-hero X-beam vs `NEW TITAN BOSS!` `999,999!` |
+| `ad5` | `{"c":"ad5"}` | Fresh Concept A | `assets/store/ads/ad05_fresh_a.png` | Rooftop lone pixel swordsman vs colossal Shadow Titan X slash |
+| `ad6` | `{"c":"ad6"}` | Fresh Concept B | `assets/store/ads/ad06_fresh_b.png` | `0.1% SECRET PULL!` X-sealed pixel booster supernova + X-Pair |
+
+## Discord Mapping
+
+- Server: Anime Pixel X (`1580263055445590108`)
+- Permanent invite: https://discord.gg/vGZCJKhAah (expires: never)
+- Channels (17): #welcome, #rules, #roles, #links, #announcements, #update-log, #codes, #sneaks, #polls, #general, #card-pulls, #squads-and-strategy, #off-topic, #faq, #help, #bug-reports, #suggestions
+- Ping roles (opt-in only, never `@everyone`/`@here`): Update Ping, Code Ping, Event Ping, Sneak Ping, Poll Ping
+- Bot: Open-Ro Launch Helper
+
+| Category | Channel | Type | Read-Only | Topic |
+| --- | --- | --- | --- | --- |
+| START HERE | `#welcome` | text | yes | Welcome to Anime Pixel X. Grab opt-in ping roles and check official links. |
+| START HERE | `#rules` | text | yes | Server rules and safety reminders. |
+| START HERE | `#roles` | text | yes | Pick opt-in ping roles for updates, codes, events, sneaks, and polls. |
+| START HERE | `#links` | text | yes | Official Anime Pixel X and ResonanceGames links only. |
+| GAME NEWS | `#announcements` | announcement | yes | Launch news, major updates, and live events. |
+| GAME NEWS | `#update-log` | text | yes | Patch notes, new pixel heroes, Titan tuning, and bug fixes. |
+| GAME NEWS | `#codes` | text | yes | Live-tested Anime Pixel X codes only. |
+| GAME NEWS | `#sneaks` | text | yes | Upcoming pixel heroes, X-Pair ultimates, realms, and Titan bosses. |
+| GAME NEWS | `#polls` | text | yes | Vote on next anime heroes, bosses, and updates. |
+| COMMUNITY | `#general` | text | no | Hang out and talk Anime Pixel X. |
+| COMMUNITY | `#card-pulls` | text | no | Show off Secret pulls, Shiny heroes, and 5x summon luck. |
+| COMMUNITY | `#squads-and-strategy` | text | no | X-Pair squad builds, crest forging, Boss Rush clears, and Tower runs. |
+| COMMUNITY | `#off-topic` | text | no | Anime talk, memes, and everything else. |
+| SUPPORT | `#faq` | text | yes | How summoning, X-Pairs, Titan waves, Forge crests, and offline paydays work. |
+| SUPPORT | `#help` | text | no | Ask gameplay questions here. |
+| SUPPORT | `#bug-reports` | text | no | Report bugs with your device, stage or mode, and what happened. |
+| SUPPORT | `#suggestions` | text | no | Pitch new pixel heroes, X-Pairs, and game modes. |
+
+| Seed Post | Channel | Length |
+| --- | --- | --- |
+| `welcome` | `#welcome` | 253 chars |
+| `rules` | `#rules` | 453 chars |
+| `faq` | `#faq` | 700 chars |
+| `codes` | `#codes` | 241 chars |
+| `launch` | `#announcements` | 539 chars |
