@@ -1,0 +1,60 @@
+---
+type: workflow
+status: active
+updated: 2026-12-13
+---
+
+# Synthetic Player Persona Playtest (15–20 Min Blind Cold-Play Loop)
+
+Skills: `studio-pipeline`, `game-feel-juice`, `ui-critic-rubric`, `roblox-craft-bar`, `world-craft-bar`.
+Tools: `scripts/persona_playtest.py`, `scripts/verify_captures.py`, `scripts/anim_filmstrip_check.py`.
+Personas: [playbook/personas/README.md](../personas/README.md) (`01` through `06`).
+
+owner(2026-12-13): *"we could create a bunch of different profiles, which could just be as simple as .md files or prompts for agents that will put them in perspectives of different types of players attracted to our game ... We're not going for everybody, we're going for one niche, and that's the steal a blank niche ... hand them the game in an environment and say play for 15-20 minutes straight, let me know what's confusing for the player, how you like it, and what definitely needs improvements based on the gameplay."*
+
+## Why Blind Persona Playtesting Exists
+
+Automated unit tests and scripted capture harnesses prove code compiles and modals open, but they **miss human feel and FTUE friction**: backwards shop booths, dead animations while lifting weights or walking, mystery icons, stray dev hotkeys (`Q`/`C`/`X`), self-merch character outfits, or boring catch sequences. Running a fresh blind agent wearing one of the 6 `"Steal a ___"` persona profiles for 15–20 minutes catches those defects BEFORE the owner spends manual playtest time.
+
+## Blind Cold-Play Rules (Mandatory)
+1. **Fresh Context:** Spawn a fresh persona playtest agent (`gemini-4-hydrogen-high` for fast perception/critique, or `gemini-4-neon-high` for deep spatial/loop audits). Give it ONLY the persona `.md` profile and the compiled `.rbxlx` place path — **NEVER** give it the game's Luau source code, config tables, or dev notes.
+2. **`CaptureDebugHotkeys = OFF`:** `scripts/persona_playtest.py start` strictly launches Play Solo (`F5`) with zero debug hooks and blocks `F8`. If pressing `Q`, `C`, `X`, `H`, `M`, `J`, or `T` triggers a camera jump or teleport, log it immediately as a `blocker`.
+3. **Sequential `:99` Execution:** Only one headless Studio `:99` session runs at a time, and NEVER while the owner is playtesting live on their desktop. Always finish with `persona_playtest.py stop` verifying `vinegar_instances == []`.
+4. **Evidence-Only Reporting:** Every note attaches the exact `frames/step_NNN.png` observed via `read_file`.
+
+## Standard 15–20 Minute Session Loop
+
+```sh
+# 1. Start blind Play Solo session on :99 (CaptureDebugHotkeys OFF)
+python3 scripts/persona_playtest.py start \
+    --place /path/to/game/build/game.rbxlx \
+    --persona playbook/personas/03-steal-a-blank-veteran.md \
+    --out /home/cayleb/Work/scratch/persona_run_03 --minutes 15 --json
+
+# 2. Observe initial spawn frame (0-2m FTUE) via read_file on frames/step_000.png
+python3 scripts/persona_playtest.py look --session /home/cayleb/Work/scratch/persona_run_03 --json
+
+# 3. Walk, look around, click UI, test stray keys, play full loop (2-8m & 8-20m)
+python3 scripts/persona_playtest.py act --session /home/cayleb/Work/scratch/persona_run_03 --look-drag 180 0 --json
+python3 scripts/persona_playtest.py act --session /home/cayleb/Work/scratch/persona_run_03 --move w --sec 2.5 --jump --json
+python3 scripts/persona_playtest.py act --session /home/cayleb/Work/scratch/persona_run_03 --click 0.50 0.86 --json
+
+# 4. Log structured observations as you discover them
+python3 scripts/persona_playtest.py note --session /home/cayleb/Work/scratch/persona_run_03 \
+    --severity major --category map \
+    --text "Shop booth faces away from hub spawn and has no overhead sign."
+
+# 5. Compile REPORT.md + summary.json + highlights_sheet.png visual contact sheet
+python3 scripts/persona_playtest.py report --session /home/cayleb/Work/scratch/persona_run_03 --json
+
+# 6. Gracefully close Studio and verify zero lingering Vinegar instances
+python3 scripts/persona_playtest.py stop --session /home/cayleb/Work/scratch/persona_run_03 --json
+```
+
+## Closing the Loop (Persona Findings -> Permanent Open-Ro Gates)
+
+After a persona session finishes:
+1. Triage `REPORT.md` + `highlights_sheet.png` (`blocker` -> `major` -> `polish`).
+2. Fix every `blocker` and `major` in the target game repo.
+3. Apply the **Recursive Escaped-Defect Graduation Loop** (`20-game-test-suite-meta-workflow.md`): graduate recurring UX/gameplay failures into permanent Open-Ro rules and Luau `.spec.luau` checks so the next game never repeats them.
+4. Re-run the failing persona(s) before queuing the game for the owner's final live playtest!

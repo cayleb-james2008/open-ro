@@ -44,6 +44,7 @@ Live tables: [Workflows and skills by status](Methods.base) - [All decisions](De
 - [ForgeGUI + RoPilot + 8-Piece UI Kit](playbook/workflows/18-forgegui-ropilot-methods.md) - Production UI kit and Studio agent companion workflows.
 - [Blender model & 100% voxel map workflow](playbook/workflows/19-twinplayz-blender-model-method.md) - Escalating stepped-voxel sheets, square-stud brick bakes, and 100% voxel-only map audits.
 - [Game test-suite meta-workflow (7-layer pyramid & recursive graduation)](playbook/workflows/20-game-test-suite-meta-workflow.md) - 7-Layer Verification Pyramid (`scripts/test_suite_meta_audit.py`), recursive escaped-defect graduation, `2+2+2` ads, dynamic weather, House Jazz/Boom Bap + thwoky SFX, Discord provisioning (`scripts/discord_server_provision.py`), and Neon/Hydrogen swarm routing.
+- [Synthetic player persona playtest (15–20m blind cold-play)](playbook/workflows/21-synthetic-persona-playtest.md) - Blind 15–20m player-POV playtests via `scripts/persona_playtest.py` and 6 grounded `"Steal a ___"` player personas ([playbook/personas/README.md](playbook/personas/README.md)).
 - [discord-announcement-templates](playbook/workflows/discord-announcement-templates.md) - Voice: a friendly community helper talking with players.
 
 ### Workflow templates
