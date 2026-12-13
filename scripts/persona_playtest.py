@@ -206,19 +206,26 @@ def _xvfb_running(display_num: str) -> bool:
         return True
 
 
-def _ensure_xvfb(display_num: str, run_dir: Path) -> None:
+def _ensure_xvfb(display_num: str, run_dir: Path) -> int | None:
     if _xvfb_running(display_num):
-        return
+        lock = _xvfb_lock_path(display_num)
+        try:
+            return int(lock.read_text().strip())
+        except (OSError, ValueError):
+            return None
     proc = subprocess.Popen(
         ["Xvfb", display_num, "-screen", "0", "1920x1080x24", "-ac"],
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
+        start_new_session=True,
     )
     for _ in range(50):
         if _xvfb_running(display_num):
             break
         time.sleep(0.1)
     (run_dir / "xvfb.pid").write_text(f"{proc.pid}\n", encoding="utf-8")
+    return int(proc.pid)
 
 
 def _has_window_manager(display_num: str) -> bool:
@@ -232,18 +239,20 @@ def _has_window_manager(display_num: str) -> bool:
         d.close()
 
 
-def _ensure_window_manager(display_num: str, run_dir: Path) -> None:
+def _ensure_window_manager(display_num: str, run_dir: Path) -> int | None:
     if _has_window_manager(display_num):
-        return
+        return None
     proc = subprocess.Popen(
         ["dbus-run-session", "--", "xfwm4", "--compositor=off"],
         env=_private_env(display_num),
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         start_new_session=True,
     )
     time.sleep(2.5)
     (run_dir / "xfwm4.pid").write_text(f"{proc.pid}\n", encoding="utf-8")
+    return int(proc.pid)
 
 
 def _find_studio_window(d: Any) -> Any | None:
@@ -536,6 +545,7 @@ def cmd_start(
         "viewport_box": viewport_box,
         "step_count": 1,
         "latest_frame": "frames/step_000.png",
+        "pids": {},
         "active": True,
     }
 
@@ -543,9 +553,9 @@ def cmd_start(
         _render_dry_run_frame(step0, session, 0, "start (Play Solo F5, CaptureDebugHotkeys=OFF)")
     else:
         before = set(vinegar_instances())
-        _ensure_xvfb(display_num, run_dir)
+        xvfb_pid = _ensure_xvfb(display_num, run_dir)
         time.sleep(1.0)
-        _ensure_window_manager(display_num, run_dir)
+        wm_pid = _ensure_window_manager(display_num, run_dir)
         cmd = [
             "flatpak",
             "run",
@@ -558,10 +568,18 @@ def cmd_start(
         proc = subprocess.Popen(
             cmd,
             env=_private_env(display_num),
+            stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
+            start_new_session=True,
         )
         (run_dir / "vinegar-launcher.pid").write_text(f"{proc.pid}\n", encoding="utf-8")
+        pids: dict[str, int] = {"vinegar_launcher": int(proc.pid)}
+        if xvfb_pid is not None:
+            pids["xvfb"] = xvfb_pid
+        if wm_pid is not None:
+            pids["xfwm4"] = wm_pid
+        session["pids"] = pids
 
         deadline = time.time() + 90.0
         new_inst: set[str] = set()
@@ -571,7 +589,9 @@ def cmd_start(
             if new_inst:
                 break
         if new_inst:
-            (run_dir / "our-instance.txt").write_text(sorted(new_inst)[0] + "\n", encoding="utf-8")
+            inst_id = sorted(new_inst)[0]
+            (run_dir / "our-instance.txt").write_text(inst_id + "\n", encoding="utf-8")
+            session["vinegar_instance"] = inst_id
 
         # Wait for Roblox Studio window and start Play Solo via F5 (NEVER F8!)
         from Xlib import display as xdisplay
@@ -1084,22 +1104,57 @@ def cmd_stop(session_dir: Path, *, dry_run: bool = False) -> dict[str, Any]:
             pass
 
         run_dir = session_dir / "run"
+        targets: list[tuple[str, int]] = []
+        seen_pids: set[int] = set()
+
         for name in ("vinegar-launcher.pid", "xfwm4.pid", "xvfb.pid"):
             pf = run_dir / name
             if not pf.is_file():
                 continue
             try:
                 pid = int(pf.read_text().strip())
-                os.kill(pid, 15)
-                stopped_pids.append(f"{name}={pid}")
-            except (ValueError, ProcessLookupError):
-                stopped_pids.append(f"{name}=gone")
+                if pid > 0 and pid not in seen_pids:
+                    seen_pids.add(pid)
+                    targets.append((name, pid))
+            except ValueError:
+                stopped_pids.append(f"{name}=invalid")
             pf.unlink(missing_ok=True)
+
+        sess_pids = session.get("pids") or {}
+        if isinstance(sess_pids, dict):
+            for key in ("vinegar_launcher", "xfwm4", "xvfb"):
+                val = sess_pids.get(key)
+                if isinstance(val, int) and val > 0 and val not in seen_pids:
+                    seen_pids.add(val)
+                    targets.append((key, val))
+
+        for label, pid in targets:
+            try:
+                os.kill(pid, 15)
+                stopped_pids.append(f"{label}={pid}")
+            except ProcessLookupError:
+                stopped_pids.append(f"{label}=gone")
+
+        our_inst = session.get("vinegar_instance")
+        if not our_inst:
+            inst_file = run_dir / "our-instance.txt"
+            if inst_file.is_file():
+                our_inst = inst_file.read_text(encoding="utf-8").strip() or None
+                inst_file.unlink(missing_ok=True)
+
         lingering = vinegar_instances()
+        if our_inst and our_inst in lingering and shutil.which("flatpak"):
+            try:
+                subprocess.run(["flatpak", "kill", str(our_inst)], capture_output=True, timeout=15)
+                time.sleep(1.0)
+            except Exception:
+                pass
+            lingering = vinegar_instances()
     else:
         lingering = []
 
     session["active"] = False
+    session["pids"] = {}
     session["stopped_utc"] = dt.datetime.now(dt.timezone.utc).isoformat()
     _save_session(session_dir, session)
 

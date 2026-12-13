@@ -298,3 +298,78 @@ def test_weighted_retention_scoreboard_gates_and_summary_json(tmp_path: Path, ca
     assert "UI / Readability" in report_md
     assert "Map / Characters" in report_md
     assert "ready_for_owner=True" in report_md
+
+
+def test_xvfb_and_wm_detach_with_start_new_session_and_stop_kills_tracked_pids(
+    tmp_path: Path, monkeypatch
+) -> None:
+    calls: list[tuple[list[str], dict]] = []
+
+    class FakeProc:
+        def __init__(self, pid: int) -> None:
+            self.pid = pid
+
+    pids = iter([41001, 41002])
+
+    def fake_popen(cmd, **kwargs):
+        calls.append((list(cmd), dict(kwargs)))
+        return FakeProc(next(pids))
+
+    # Simulate Xvfb becoming ready right after Popen
+    running_state = {"ready": False}
+
+    def fake_xvfb_running(_display: str) -> bool:
+        if running_state["ready"]:
+            return True
+        if calls:
+            running_state["ready"] = True
+            return True
+        return False
+
+    monkeypatch.setattr(pp.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(pp, "_xvfb_running", fake_xvfb_running)
+    monkeypatch.setattr(pp, "_has_window_manager", lambda _d: False)
+    monkeypatch.setattr(pp.time, "sleep", lambda _s: None)
+
+    run_dir = tmp_path / "run"
+    run_dir.mkdir(parents=True, exist_ok=True)
+
+    xvfb_pid = pp._ensure_xvfb(":99", run_dir)
+    wm_pid = pp._ensure_window_manager(":99", run_dir)
+
+    assert xvfb_pid == 41001
+    assert wm_pid == 41002
+    assert len(calls) == 2
+    assert calls[0][0][0] == "Xvfb"
+    assert calls[0][1].get("start_new_session") is True
+    assert calls[0][1].get("stdin") == pp.subprocess.DEVNULL
+    assert calls[1][0][0] == "dbus-run-session"
+    assert calls[1][1].get("start_new_session") is True
+    assert calls[1][1].get("stdin") == pp.subprocess.DEVNULL
+    assert (run_dir / "xvfb.pid").read_text().strip() == "41001"
+    assert (run_dir / "xfwm4.pid").read_text().strip() == "41002"
+
+    # Confirm cmd_stop terminates PIDs tracked in session.json cleanly even if pid files are absent
+    (run_dir / "xvfb.pid").unlink()
+    (run_dir / "xfwm4.pid").unlink()
+    (tmp_path / "session.json").write_text(
+        json.dumps({
+            "session_id": "s-test",
+            "display": ":99",
+            "dry_run": False,
+            "active": True,
+            "pids": {"xvfb": 41001, "xfwm4": 41002, "vinegar_launcher": 41003},
+        }),
+        encoding="utf-8",
+    )
+
+    killed: list[tuple[int, int]] = []
+    monkeypatch.setattr(pp.os, "kill", lambda pid, sig: killed.append((pid, sig)))
+    monkeypatch.setattr(pp, "vinegar_instances", lambda: [])
+
+    res = pp.cmd_stop(tmp_path, dry_run=False)
+    assert res["ok"] is True
+    assert killed == [(41003, 15), (41002, 15), (41001, 15)]
+    updated = json.loads((tmp_path / "session.json").read_text(encoding="utf-8"))
+    assert updated["active"] is False
+    assert updated["pids"] == {}
