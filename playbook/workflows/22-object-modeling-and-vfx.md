@@ -152,6 +152,10 @@ Distilled from `~/Work/assets/fwjelaa-vault/unpacked/` (*Roblox-Animations-by-fw
 ---
 
 ## Verification Checklist
-- Visually verify every 3D landmark via headless Blender 4-angle studio sheets + diorama (`scripts/blender_scene_grader.py grade --inputs ... --out-dir ... --diorama ... --json`, checking `nm=0`, `bd=0`, tri budget, and crisp silhouette/ground shadows) AND live Studio captures (`scripts/map_quality_audit.py`) across 5 standard shots: `spawn_view`, `hero` 3/4, eye-level per zone, `top_down`, and landmark from below.
-- Verify greyscale (`Saturation = -1`) and no-shadow readability plus PC/phone draw-call and triangle budgets (`<= 500k` tris / `<= 500` draw calls on phone).
-- Visually verify every VFX and animation sequence across 6-frame motion filmstrips (`scripts/anim_filmstrip_check.py check --min-motion-delta 0.35`) proving clear Anticipation -> Impact -> Aftershock progression, clean untinted character silhouette, and zero stamped clutter.
+- **Offline Visual Proof (Required Before Studio / When Studio Is Offline):**
+  - Visually inspect every 3D landmark, prop, and hub diorama via headless Blender 4-angle studio sheets (`scripts/blender_scene_grader.py grade --inputs ... --out-dir ... --diorama ... --json`, enforcing `nm=0`, `bd=0`, tri budget, aspect ratios, and `read_file` on EVERY rendered PNG to catch sunken/buried diorama meshes, clipped edges, backwards stalls, or flat silhouettes early).
+  - Visually inspect exact-asset 2D UI composited renders at BOTH `1920x1080` and `844x390` via `read_file` to catch text truncation, overlapping pills/modals, left-rail chrome bleed, and glow-box seams early.
+  - Verify engine craft rules in specs/audits: zero legacy `PoseEasingStyle.Cubic` (use `CubicV2`/`Quad`/`Quint`), `Part.Color = Color3.new(1, 1, 1)` under textured `MaterialVariant`s, declarative stackable **HUD Slot Lanes** + **5 UI Motion Verbs** (never `Back In` on `Exit`), and pure Lune-tested anti-spam / skip / death cutscene handback specs.
+- **Live Studio Proof:**
+  - Verify live Studio captures (`scripts/map_quality_audit.py`) across 5 standard shots: `spawn_view`, `hero` 3/4, eye-level per zone, `top_down`, and landmark from below, plus greyscale (`Saturation = -1`), no-shadow readability, and PC/phone draw-call/triangle budgets (`<= 500k` tris / `<= 500` draw calls on phone).
+  - Visually verify every VFX and animation sequence across 6-frame motion filmstrips (`scripts/anim_filmstrip_check.py check --min-motion-delta 0.35`) proving clear Anticipation -> Impact -> Aftershock progression, clean untinted character silhouette, and zero stamped clutter.

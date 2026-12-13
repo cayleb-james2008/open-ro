@@ -7,7 +7,7 @@ updated: 2026-12-13
 # Synthetic Player Persona Playtest (15–20 Min Blind Cold-Play Loop)
 
 Skills: `studio-pipeline`, `game-feel-juice`, `ui-critic-rubric`, `roblox-craft-bar`, `world-craft-bar`.
-Tools: `scripts/persona_playtest.py`, `scripts/verify_captures.py`, `scripts/anim_filmstrip_check.py`.
+Tools: `scripts/persona_playtest.py`, `scripts/blender_scene_grader.py`, `scripts/verify_captures.py`, `scripts/anim_filmstrip_check.py`.
 Personas: [playbook/personas/README.md](../personas/README.md) (`01` through `06`).
 
 owner(2026-12-13): *"we could create a bunch of different profiles, which could just be as simple as .md files or prompts for agents that will put them in perspectives of different types of players attracted to our game ... We're not going for everybody, we're going for one niche, and that's the steal a blank niche ... hand them the game in an environment and say play for 15-20 minutes straight, let me know what's confusing for the player, how you like it, and what definitely needs improvements based on the gameplay."*
@@ -51,11 +51,18 @@ python3 scripts/persona_playtest.py report --session /home/cayleb/Work/scratch/p
 python3 scripts/persona_playtest.py stop --session /home/cayleb/Work/scratch/persona_run_03 --json
 ```
 
+## Offline Visual Proof Pre-Flight (Before `:99` or When Studio Is Offline)
+
+Never burn live `:99` Studio time discovering layout crushes, buried meshes, or truncated badges that offline visual tools catch in seconds:
+1. **3D Assets & Hub Dioramas:** Run `scripts/blender_scene_grader.py grade --inputs ... --out-dir ... --diorama ... --json` (`nm == 0`, `bd == 0`, tri budget, aspect checks) and inspect EVERY 4-angle contact sheet and hub diorama PNG via `read_file` for sunken meshes, backwards stalls, or clipped diorama edges.
+2. **2D UI Screens (`1920x1080` + `844x390`):** Run the game's exact-asset 2D UI compositor (reading live Luau layout configs + real PNG art) and inspect EVERY rendered screen via `read_file` to eliminate text truncation, left-rail chrome bleed, overlapping modals/pills, and rectangular glow seams before launching `:99`.
+3. **Engine Craft & Anti-Spam Specs:** Verify pure Lune tests cover cutscene skip/death/spam-click handback, `CubicV2` easing (never legacy `Cubic`), `Part.Color = Color3.new(1, 1, 1)` under textured `MaterialVariant`s, and declarative HUD Slot Lanes + `5 Motion Verbs` (never `Back In` on `Exit`).
+
 ## Mandatory Pre-Owner Hand-Back Gate (`owner 2026-12-13`)
 
 Every iteration BEFORE handing a build back to the owner MUST include BOTH:
-1. **Proactive Full-Game Senior-Review Quality Pass:** Audit every screen, modal, badge contrast (`SECRET`/`LEGENDARY` legibility), layout alignment (`0` overlaps at desktop & phone), animation, and core gameplay loop — NEVER ship merely minimal patches for the owner's named points.
-2. **Live `:99` Blind Synthetic Persona Playtests + Fixes + Cold Visual Check:** Run blind persona playtest(s) via `scripts/persona_playtest.py` (`CaptureDebugHotkeys = OFF`), fix **ALL `blocker` and `major` findings**, and complete a fresh **cold visual capture check** (`read_file` on desktop/mobile screenshots and filmstrips) before queueing the game for the owner.
+1. **Proactive Full-Game Senior-Review Quality Pass:** Audit every screen, modal, badge contrast (`SECRET`/`LEGENDARY` legibility), layout alignment (`0` overlaps at desktop & phone), animation, retention loops (Index Zone Completion Rewards, Hot-Streak/Pity meter, non-intrusive Rare-Catch banner, Offline Earnings modal), and core gameplay loop — NEVER ship merely minimal patches for the owner's named points.
+2. **Live `:99` Blind Synthetic Persona Playtests + `0–10` Ideal-Player Scoreboard + Cold Visual Check:** Run blind persona playtest(s) via `scripts/persona_playtest.py` (`CaptureDebugHotkeys = OFF`), fix **ALL `blocker` and `major` findings**, reach **`ready_for_owner == true`** (`overall_score >= 8.5/10`, hard blockers cap `<= 5.0`, majors cap `<= 8.4`), and complete a fresh **cold visual capture check** (`read_file` on desktop/mobile screenshots and filmstrips) before queueing the game for the owner.
 
 ## Closing the Loop (Persona Findings -> Permanent Open-Ro Gates)
 

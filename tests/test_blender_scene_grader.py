@@ -161,3 +161,67 @@ def test_real_headless_blender_four_angle_sheet_and_diorama(tmp_path: Path, caps
         assert dim.size == (1280, 720)
         arr = np.asarray(dim.convert("RGB"), dtype=np.float32)
         assert float(arr.std()) >= 12.0
+
+
+@pytest.mark.skipif(not Path(bsg.DEFAULT_BLENDER_BIN).is_file(), reason="/usr/bin/blender not installed")
+def test_elevated_and_sunken_offset_meshes_ground_cleanly_in_diorama(tmp_path: Path, capsys) -> None:
+    sunken = _write_box_obj(tmp_path / "fox_sunken_origin.obj", size=(1.6, 2.4, 1.8), offset=(3.0, -8.5, -2.0))
+    elevated = _write_box_obj(tmp_path / "shrine_high_origin.obj", size=(2.6, 2.2, 2.2), offset=(-4.0, 12.0, 5.0))
+    out_dir = tmp_path / "grounded_renders"
+    diorama = out_dir / "grounded_diorama.png"
+
+    rc = bsg.main([
+        "grade",
+        "--inputs", str(sunken), str(elevated),
+        "--out-dir", str(out_dir),
+        "--diorama", str(diorama),
+        "--samples", "8",
+        "--tile-size", "256",
+        "--timeout", "90",
+        "--json",
+    ])
+    assert rc == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["ok"] is True
+    assert rep["assets"][0]["size_xyz"] == [1.6, 2.4, 1.8]
+    assert rep["assets"][1]["size_xyz"] == [2.6, 2.2, 2.2]
+    assert diorama.is_file()
+    with Image.open(diorama) as dim:
+        arr = np.asarray(dim.convert("RGB"), dtype=np.float32)
+        assert float(arr.std()) >= 12.0
+
+
+def test_cycle3_permanent_gates_present_in_playbooks_and_personas() -> None:
+    qa_doc = (ROOT / "playbook" / "workflows" / "03-qa-and-playtest.md").read_text(encoding="utf-8")
+    for token in (
+        "Index Zone Completion Rewards",
+        "Hot-Streak / Pity Guarantee Meter",
+        "Rare-Catch",
+        "Offline Earnings Welcome-Back Modal",
+        "scripts/blender_scene_grader.py",
+        "1920x1080",
+        "844x390",
+        "CubicV2",
+        "MaterialVariant",
+        "HUD Slot Lanes",
+        "5 UI Motion Verbs",
+    ):
+        assert token in qa_doc, f"03-qa-and-playtest.md missing required Cycle-3 gate token: {token}"
+
+    pt_doc = (ROOT / "playbook" / "workflows" / "21-synthetic-persona-playtest.md").read_text(encoding="utf-8")
+    assert "scripts/blender_scene_grader.py" in pt_doc
+    assert "ready_for_owner" in pt_doc
+
+    vfx_doc = (ROOT / "playbook" / "workflows" / "22-object-modeling-and-vfx.md").read_text(encoding="utf-8")
+    assert "CubicV2" in vfx_doc
+    assert "scripts/blender_scene_grader.py" in vfx_doc
+
+    for pname in (
+        "01-impatient-dopamine-kid.md",
+        "03-steal-a-blank-veteran.md",
+        "04-afk-grinder-optimizer.md",
+        "06-completionist-collector-whale.md",
+    ):
+        txt = (ROOT / "playbook" / "personas" / pname).read_text(encoding="utf-8")
+        assert "Hot-Streak / Pity" in txt, f"{pname} missing Hot-Streak / Pity check"
+        assert "Index Zone Completion" in txt, f"{pname} missing Index Zone Completion check"
