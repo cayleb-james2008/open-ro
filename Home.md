@@ -1,7 +1,7 @@
 ---
 type: moc
 status: active
-updated: 2026-12-12
+updated: 2026-12-13
 ---
 
 # Open-Ro vault home
@@ -41,6 +41,9 @@ Live tables: [Workflows and skills by status](Methods.base) - [All decisions](De
 - [Source-clip pixelate: ultimates and X-pairs from the real animated scene](playbook/workflows/15-source-clip-pixelate.md) - scripts/cutscene_sheet.py, yt-dlp, ffmpeg.
 - [Own-edge loop: beyond what is public](playbook/workflows/17-own-edge-loop.md) - How outside methods become candidates, get tested on our own games, and only then become defaults (12 Dec 2026).
 - [Community methods from kel's vault: the defaults](playbook/workflows/16-community-methods.md) - The defaults for 3D models, UI, maps and generators from the Roblox AI-dev community, 12 Dec 2026.
+- [ForgeGUI + RoPilot + 8-Piece UI Kit](playbook/workflows/18-forgegui-ropilot-methods.md) - Production UI kit and Studio agent companion workflows.
+- [Blender model & 100% voxel map workflow](playbook/workflows/19-twinplayz-blender-model-method.md) - Escalating stepped-voxel sheets, square-stud brick bakes, and 100% voxel-only map audits.
+- [Game test-suite meta-workflow (7-layer pyramid & recursive graduation)](playbook/workflows/20-game-test-suite-meta-workflow.md) - 7-Layer Verification Pyramid (`scripts/test_suite_meta_audit.py`), recursive escaped-defect graduation, `2+2+2` ads, dynamic weather, House Jazz/Boom Bap + thwoky SFX, Discord provisioning (`scripts/discord_server_provision.py`), and Neon/Hydrogen swarm routing.
 - [discord-announcement-templates](playbook/workflows/discord-announcement-templates.md) - Voice: a friendly community helper talking with players.
 
 ### Workflow templates
