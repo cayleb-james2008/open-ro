@@ -24,13 +24,16 @@ fast offline gates run BEFORE launching Roblox Studio:
      (`check_symmetric_exit_clearance`) verifying symmetric stairs/portals are never
      obstructed by hub rails, curbs, or gates.
   7. `loading_screen_and_plot_ux`: verifies animated loading screen presence
-     (with `PreloadAsync` readiness & `CaptureDebugHotkeys` bypass) and bans
+     (with `PreloadAsync` readiness & `CaptureDebugHotkeys` bypass), bans
      `[E]` `ProximityPrompt` clutter on wooden plot upgrade signs (`FenceSign`,
-     `SlotsSign`, `TrainerEvolveSign`) and AFK `PlotTrainer` pads.
+     `SlotsSign`, `TrainerEvolveSign`) and AFK `PlotTrainer` pads, and warns on
+     redundant global AFK Dojo mats (`WeightDojoMat`) when personal pen pads exist.
   8. `character_aura_and_snow_safety`: bans headless `fullSuit = true` outfit
      regressions, bans solid mesh aura backblings (`125333928414178` or aura
      `backAccessory`), caps snow albedo luminance `<= 195` & Snow `BloomEffect`
-     intensity `<= 0.15`, and bans neon/Highlight outlines on stairs/architecture.
+     intensity `<= 0.15`, bans neon/Highlight outlines on stairs/architecture,
+     and warns on flat 3D world lighting (missing `ColorCorrectionEffect`/
+     `SunRaysEffect`) or custom flight missing `PlatformStand = true`.
 
 Usage:
   python3 scripts/escaped_defect_audit.py audit --game-root /path/to/game --json
@@ -435,6 +438,8 @@ def check_loading_screen_and_plot_ux(game_root: Path, src_files: list[Path]) -> 
     warnings: list[str] = []
 
     loading_files: list[tuple[str, str]] = []
+    has_personal_train_pad = False
+    has_global_afk_dojo = False
 
     for fp in src_files:
         rel = fp.relative_to(game_root).as_posix()
@@ -443,6 +448,10 @@ def check_loading_screen_and_plot_ux(game_root: Path, src_files: list[Path]) -> 
 
         if RE_LOADING_SCREEN_IDENT.search(fp.name) or RE_LOADING_SCREEN_IDENT.search(txt):
             loading_files.append((rel, txt))
+        if re.search(r'\b(?:PlotTrainPad|PlotTrainer)\b', txt):
+            has_personal_train_pad = True
+        if re.search(r'\b(?:WeightDojoMat|AFKPowerDojo|GlobalAfkDojo)\b', txt):
+            has_global_afk_dojo = True
 
         for idx, line in enumerate(lines):
             if RE_PLOT_SIGN_PROMPT_CALL.search(line):
@@ -473,6 +482,11 @@ def check_loading_screen_and_plot_ux(game_root: Path, src_files: list[Path]) -> 
                 "LOADING_SCREEN_NO_DEBUG_BYPASS: LoadingScreen should auto-bypass when CaptureDebugHotkeys is active"
             )
 
+    if has_personal_train_pad and has_global_afk_dojo:
+        warnings.append(
+            "REDUNDANT_GLOBAL_AFK_DOJO: repo defines both personal pen training pads (PlotTrainPad/PlotTrainer) and a redundant global AFK Dojo (WeightDojoMat)"
+        )
+
     return {
         "ok": len(errors) == 0,
         "has_loading_screen": len(loading_files) > 0,
@@ -492,12 +506,29 @@ def check_character_aura_and_snow_safety(
     errors: list[str] = []
     warnings: list[str] = []
 
+    has_world_builder = False
+    has_color_correction = False
+    has_sun_rays = False
+    has_custom_flight = False
+    has_platform_stand = False
+
     for fp in src_files:
         rel = fp.relative_to(game_root).as_posix()
         raw = fp.read_text(encoding="utf-8", errors="replace")
         raw_lines = raw.splitlines()
         txt = _strip_luau_comments(raw)
         lines = txt.splitlines()
+
+        if "worldbuilder" in fp.name.lower():
+            has_world_builder = True
+        if "ColorCorrectionEffect" in txt:
+            has_color_correction = True
+        if "SunRaysEffect" in txt:
+            has_sun_rays = True
+        if re.search(r'\b(?:runSpaceFlight|startFlight|beginFlight|launchFlight)\b', txt):
+            has_custom_flight = True
+        if re.search(r'\.PlatformStand\s*=\s*true\b', txt):
+            has_platform_stand = True
 
         # 8a. Headless fullSuit = true regressions (in outfit catalogs / unit tables)
         if "outfit" in fp.name.lower() or "catalog" in fp.name.lower() or "units" in rel.lower():
@@ -566,6 +597,15 @@ def check_character_aura_and_snow_safety(
                         f"ARCHITECTURAL_NEON_OUTLINE: {rel}:{idx + 1} applies Enum.Material.Neon to stair/architectural outline "
                         f"(keep Highlight/neon outlines strictly on characters & seals)"
                     )
+
+    if has_world_builder and (not has_color_correction or not has_sun_rays):
+        warnings.append(
+            "FLAT_LIGHTING_MISSING_ATMOSPHERE_FX: 3D WorldBuilder repo should configure both ColorCorrectionEffect and SunRaysEffect for Vibrant Living Atmosphere"
+        )
+    if has_custom_flight and not has_platform_stand:
+        warnings.append(
+            "FLIGHT_MISSING_PLATFORMSTAND: custom flight script should set Humanoid.PlatformStand = true and suppress Animate so Roblox Freefall never leaks through"
+        )
 
     return {"ok": len(errors) == 0, "errors": errors, "warnings": warnings}
 

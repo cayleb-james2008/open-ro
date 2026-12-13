@@ -256,6 +256,41 @@ def test_check8_catches_fullsuit_solid_aura_snow_blowout_and_stair_neon(tmp_path
     assert res_clean["checks"]["character_aura_and_snow_safety"]["errors"] == []
 
 
+def test_check7_and_check8_addendum_warnings_for_dojo_lighting_and_flight(tmp_path: Path) -> None:
+    root = _make_minimal_game(tmp_path)
+    (root / "game" / "src" / "Server" / "WorldBuilder.luau").write_text(
+        'local pad = Instance.new("Part"); pad.Name = "PlotTrainPad"\n'
+        'local dojo = Instance.new("Part"); dojo.Name = "WeightDojoMat"\n',
+        encoding="utf-8",
+    )
+    (root / "game" / "src" / "Client" / "FlyClient.client.luau").write_text(
+        'local function startFlight() end\n',
+        encoding="utf-8",
+    )
+    res = eda.audit_game_escaped_defects(root)
+    assert any("REDUNDANT_GLOBAL_AFK_DOJO" in w for w in res["warnings"])
+    assert any("FLAT_LIGHTING_MISSING_ATMOSPHERE_FX" in w for w in res["warnings"])
+    assert any("FLIGHT_MISSING_PLATFORMSTAND" in w for w in res["warnings"])
+
+    # Fix all three: remove global dojo, add ColorCorrection + SunRays, add PlatformStand = true
+    (root / "game" / "src" / "Server" / "WorldBuilder.luau").write_text(
+        'local pad = Instance.new("Part"); pad.Name = "PlotTrainPad"\n'
+        'local cc = Instance.new("ColorCorrectionEffect")\n'
+        'local sr = Instance.new("SunRaysEffect")\n',
+        encoding="utf-8",
+    )
+    (root / "game" / "src" / "Client" / "FlyClient.client.luau").write_text(
+        'local function startFlight(hum)\n'
+        '    hum.PlatformStand = true\n'
+        'end\n',
+        encoding="utf-8",
+    )
+    res_clean = eda.audit_game_escaped_defects(root)
+    assert not any("REDUNDANT_GLOBAL_AFK_DOJO" in w for w in res_clean["warnings"])
+    assert not any("FLAT_LIGHTING_MISSING_ATMOSPHERE_FX" in w for w in res_clean["warnings"])
+    assert not any("FLIGHT_MISSING_PLATFORMSTAND" in w for w in res_clean["warnings"])
+
+
 def test_clean_repo_passes_cli_exit_zero(tmp_path: Path, capsys) -> None:
     root = _make_minimal_game(tmp_path)
     (root / "game" / "src" / "Client" / "LoadingScreen.client.luau").write_text(
