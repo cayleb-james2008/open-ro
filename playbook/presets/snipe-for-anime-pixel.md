@@ -1,10 +1,12 @@
 ---
 type: preset
-status: active
+status: archived
 updated: 2026-12-12
 ---
 
-# Snipe for Anime Pixel production preset
+# Snipe for Anime Pixel production preset (ARCHIVED -> `seal-an-anime`)
+
+> **Superseded 2026-12-12:** Pivoted on owner's word to [`seal-an-anime.md`](seal-an-anime.md) (`~/Work/projects/seal-an-anime`). Snapshot archived at `~/Work/scratch/archive/snipe-for-anime-pixel-20261212-pivot-to-seal`.
 
 Target: `~/Work/projects/snipe-for-anime-pixel`. The plan and the brief for every session is its `GAME-PLAN.md` (v4, written 2026-12-12 after the owner's restart); the run state is its `.loop/STATE.md` and `.loop/BAR.md`. Read `~/Work/projects/open-ro/playbook/PLAYBOOK.md`, this preset and the plan before any work on this game, and give all three to every delegated worker. Keep assets, code and evidence in this game's own checkout.
 
