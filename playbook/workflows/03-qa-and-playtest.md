@@ -1,12 +1,12 @@
 ---
 type: workflow
 status: active
-updated: 2026-12-10
+updated: 2026-12-13
 ---
 
 # QA and playtest
 Skills: `studio-pipeline`, `game-feel-juice`, `ui-critic-rubric`, `content-safety`.
-Tools: `scripts/verify_captures.py` (real-PNG gate), `scripts/gameplay_video.py` (record, cut, check), `scripts/luau_slop_audit.py` (Luau anti-slop & Studio-mock audit).
+Tools: `scripts/verify_captures.py` (real-PNG gate), `scripts/anim_filmstrip_check.py` (frame-by-frame motion delta & filmstrip), `scripts/character_verify_sheet.py` (ViewportFrame core sampling & ref-vs-ingame sheets), `scripts/anime_icon_sheet.py` (3x3 RGBA icon slicer & validator), `scripts/map_quality_audit.py` (pen size, landmark mesh count & hub richness audit), `scripts/gameplay_video.py` (record, cut, check), `scripts/luau_slop_audit.py` (Luau anti-slop & Studio-mock audit).
 Templates: `templates/e2e-walkthrough-matrix.md`, `templates/game-feature-map.md`.
 
 0. **Define done first.** List in `state/<game>.md` every flow this build must prove: each screen, each button, each battle mode, Tower floors, AFK idle/rejoin/teleport, auto-restart, and each timer. A flow with no evidence line is not tested.

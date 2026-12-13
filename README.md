@@ -43,6 +43,10 @@ All ship gates live under [`playbook/checks/`](playbook/checks/README.md) and [`
 | --- | --- | --- |
 | `NameGate` | [`playbook/checks/name-gate/NameGate.luau`](playbook/checks/name-gate/NameGate.luau) | Scans Luau string literals (skipping comments) against project-configured copy terms while preserving internal save IDs ([guide](playbook/checks/name-gate/README.md)) |
 | `verify_captures.py` | [`scripts/verify_captures.py`](scripts/verify_captures.py) | Validates real Studio screenshots: PNG signature, chunk CRCs, pixel variance (rejects blank/flat frames), and exact desktop (`1920x1080`) or mobile (`844x390`, `844x448`) viewports |
+| `anim_filmstrip_check.py` | [`scripts/anim_filmstrip_check.py`](scripts/anim_filmstrip_check.py) | Verifies animation/cutscene frames (`stddev >= 2.0`), computes pairwise MAD & `% changed pixels` (full frame or `--roi`), stitches labeled `t0..tN` filmstrips, and fails non-zero on `BLANK_FRAME` or `STATIC_ANIMATION` (`< 0.35` MAD) |
+| `character_verify_sheet.py` | [`scripts/character_verify_sheet.py`](scripts/character_verify_sheet.py) | Samples inner 70% core of `ViewportFrame` ROIs in Index/Drawer captures (`check-viewports`, failing empty/solid slots by index) and stitches labeled Reference vs In-Game character sheets (`compare`) |
+| `anime_icon_sheet.py` | [`scripts/anime_icon_sheet.py`](scripts/anime_icon_sheet.py) | Slices `3x3` icon sheets into centered `256x256` RGBA PNGs via corner-seeded flood-fill + soft edge feathering (`slice`, preserving dark comic outlines) and validates RGBA/transparency/stddev/border clipping (`check`) |
+| `map_quality_audit.py` | [`scripts/map_quality_audit.py`](scripts/map_quality_audit.py) | Audits `WorldBuilder.luau` pen dimensions (`>= 24x38`), counts nontrivial `>= 100`-tri/voxel landmark `.luau` meshes (`>= 6`), and scores hub capture richness across 3 horizontal bands |
 | `luau_slop_audit.py` | [`scripts/luau_slop_audit.py`](scripts/luau_slop_audit.py) | Read-only Trust Pyramid audit for Luau repos: >1,000-line non-test files, production `RunService:IsStudio()` mocks, legacy `wait()` / tiny or clustered `task.wait()` hacks, `--!nocheck` / `luacheck: ignore` / `:: any` bypasses, workaround comments, duplicate entry scripts/remote handlers, and missing user-POV feature maps ([guide](playbook/checks/luau-quality/README.md)) |
 | `release_parity.py` | [`scripts/release_parity.py`](scripts/release_parity.py) | Proves `assets.lock.json`, local asset files (SHA-256 and byte size), and uploaded `rbxassetid://` mappings match before publish |
 | `gameplay_video.py` | [`scripts/gameplay_video.py`](scripts/gameplay_video.py) | Records, trims, and verifies real gameplay preview clips so static stills or slow intro cards never ship as video |
@@ -66,6 +70,12 @@ python3 scripts/luau_slop_audit.py /path/to/roblox-game --json
 # Verify desktop and mobile Studio playtest screenshots
 python3 scripts/verify_captures.py check capture-desktop.png --viewport desktop
 python3 scripts/verify_captures.py check capture-mobile.png --viewport mobile
+
+# Verify animation filmstrip motion, Index ViewportFrames, custom icons, and map quality
+python3 scripts/anim_filmstrip_check.py check --dir captures/idle --out strip.png --json
+python3 scripts/character_verify_sheet.py check-viewports --image index.png --grid 4,2,80,140,160,180,16,16 --json
+python3 scripts/anime_icon_sheet.py check --dir art/ui --json
+python3 scripts/map_quality_audit.py audit --world-luau game/src/Server/WorldBuilder.luau --meshes-dir game/src/Shared/Meshes --hub-image hub.png --json
 
 # Verify release asset lockfile and uploaded Roblox asset mapping
 python3 scripts/release_parity.py check --lock assets.lock.json --root /path/to/roblox-game
