@@ -160,3 +160,71 @@ def test_dry_run_full_session_lifecycle_and_report_rendering(tmp_path: Path, cap
     assert stp["ok"] is True
     assert stp["vinegar_instances"] == []
     assert json.loads((session_dir / "session.json").read_text())["active"] is False
+
+
+def test_highlights_two_line_caption_wrapping_and_frame_resolution(tmp_path: Path, capsys) -> None:
+    from PIL import ImageDraw
+
+    im = Image.new("RGB", (400, 120), (15, 18, 26))
+    draw = ImageDraw.Draw(im)
+    font = pp._load_font(11, bold=False)
+
+    # Medium caption wraps cleanly across 2 full lines without truncation
+    med_text = (
+        "In Aim Mode (step_000.png), top banner says HIT GREEN ZONE -> PERFECT SEAL "
+        "but the timing bar hides the green sliver behind text."
+    )
+    lines = pp._wrap_caption(draw, med_text, font, max_width=346, max_lines=2)
+    assert len(lines) == 2
+    assert all(draw.textlength(line, font=font) <= 346 for line in lines)
+    assert " ".join(lines) == med_text
+
+    # Very long caption wraps cleanly across 2 lines and adds crisp ellipsis
+    very_long = med_text + " Also snow falls while the 3D plaza LIVE WEATHER billboard still says SUNNY SKIES."
+    long_lines = pp._wrap_caption(draw, very_long, font, max_width=346, max_lines=2)
+    assert len(long_lines) == 2
+    assert all(draw.textlength(line, font=font) <= 346 for line in long_lines)
+    assert long_lines[1].endswith("...")
+
+    # Short caption stays on 1 line with no ellipsis
+    short_lines = pp._wrap_caption(draw, "Crisp spawn sightline.", font, max_width=346, max_lines=2)
+    assert short_lines == ["Crisp spawn sightline."]
+
+    # Frame resolution honors explicit --frame and auto-detects cited existing step_NNN.png
+    fake_place = tmp_path / "Game.rbxlx"
+    fake_place.write_text("<roblox></roblox>\n", encoding="utf-8")
+    session_dir = tmp_path / "sess_wrap"
+    assert pp.main([
+        "start", "--place", str(fake_place),
+        "--persona", str(PERSONAS_DIR / "05-confused-first-timer.md"),
+        "--out", str(session_dir), "--dry-run", "--json",
+    ]) == 0
+    capsys.readouterr()
+    assert pp.main(["look", "--session", str(session_dir), "--dry-run", "--json"]) == 0
+    capsys.readouterr()
+
+    # Auto-bind step_000.png mentioned in text even though latest_frame is step_001.png
+    assert pp.main([
+        "note", "--session", str(session_dir),
+        "--severity", "major", "--category", "ui",
+        "--text", "Weather board mismatch in step_000.png while HUD reads BLIZZARD.",
+        "--json",
+    ]) == 0
+    n1 = json.loads(capsys.readouterr().out)
+    assert n1["entry"]["frame"] == "frames/step_000.png"
+
+    # Explicit --frame overrides latest_frame
+    assert pp.main([
+        "note", "--session", str(session_dir),
+        "--severity", "polish", "--category", "map",
+        "--frame", "step_000.png",
+        "--text", "Awning clips SELL UNITS subtitle on plaza kiosk.",
+        "--json",
+    ]) == 0
+    n2 = json.loads(capsys.readouterr().out)
+    assert n2["entry"]["frame"] == "frames/step_000.png"
+
+    assert pp.main(["report", "--session", str(session_dir), "--json"]) == 0
+    capsys.readouterr()
+    with Image.open(session_dir / "highlights_sheet.png") as hl:
+        assert hl.height >= 44 + 16 + 202 + 68 + 16

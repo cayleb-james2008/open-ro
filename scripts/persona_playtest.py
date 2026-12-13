@@ -14,7 +14,7 @@ Subcommands:
          [--click x01 y01] [--hover x01 y01] [--hold-key k --sec F] [--tap k]
          [--wait F] [--dry-run] [--json]
   note   --session <dir> --severity blocker|major|polish|delight
-         --category ftue|animation|ui|map|character|feel|loop --text "..." [--json]
+         --category ftue|animation|ui|map|character|feel|loop --text "..." [--frame step_NNN.png] [--json]
   report --session <dir> [--json]
   stop   --session <dir> [--dry-run] [--json]
 """
@@ -701,6 +701,83 @@ def cmd_act(
     }
 
 
+FRAME_REF_RE = re.compile(r"\b(step_\d+\.png)\b", re.IGNORECASE)
+
+
+def _resolve_note_frame(session_dir: Path, session: dict[str, Any], text: str, frame_override: str | None) -> str:
+    """Resolve explicit `--frame` or first existing `step_NNN.png` cited in text, else latest_frame."""
+    if frame_override:
+        raw = frame_override.strip()
+        cand = session_dir / raw if "/" in raw else session_dir / "frames" / raw
+        if cand.is_file():
+            return str(cand.relative_to(session_dir))
+        return raw if raw.startswith("frames/") else f"frames/{raw}"
+
+    m = FRAME_REF_RE.search(text)
+    if m:
+        ref_rel = f"frames/{m.group(1)}"
+        if (session_dir / ref_rel).is_file():
+            return ref_rel
+    return str(session.get("latest_frame", "frames/step_000.png"))
+
+
+def _truncate_line(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.ImageFont, max_width: int) -> str:
+    """Trim a single line to fit `max_width` pixels with an ellipsis if needed."""
+    clean = " ".join(text.split())
+    if draw.textlength(clean, font=font) <= max_width:
+        return clean
+    ellipsis = "..."
+    lo, hi = 0, len(clean)
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if draw.textlength(clean[:mid].rstrip() + ellipsis, font=font) <= max_width:
+            lo = mid
+        else:
+            hi = mid - 1
+    return (clean[:lo].rstrip() + ellipsis) if lo > 0 else ellipsis
+
+
+def _wrap_caption(
+    draw: ImageDraw.ImageDraw,
+    text: str,
+    font: ImageFont.ImageFont,
+    max_width: int,
+    max_lines: int = 2,
+) -> list[str]:
+    """Wrap caption text cleanly on word boundaries up to `max_lines` within `max_width` pixels."""
+    words = text.split()
+    if not words:
+        return [""]
+
+    lines: list[str] = []
+    idx = 0
+    while idx < len(words) and len(lines) < max_lines:
+        is_last = len(lines) == max_lines - 1
+        if is_last:
+            rem = " ".join(words[idx:])
+            lines.append(_truncate_line(draw, rem, font, max_width))
+            idx = len(words)
+            break
+
+        cur = words[idx]
+        if draw.textlength(cur, font=font) > max_width:
+            lines.append(_truncate_line(draw, cur, font, max_width))
+            idx += 1
+            continue
+
+        idx += 1
+        while idx < len(words):
+            cand = f"{cur} {words[idx]}"
+            if draw.textlength(cand, font=font) <= max_width:
+                cur = cand
+                idx += 1
+            else:
+                break
+        lines.append(cur)
+
+    return lines
+
+
 def cmd_note(
     session_dir: Path,
     *,
@@ -708,6 +785,7 @@ def cmd_note(
     category: str,
     text: str,
     elapsed_min_override: float | None = None,
+    frame_override: str | None = None,
 ) -> dict[str, Any]:
     session = _load_session(session_dir)
     if severity not in SEVERITIES:
@@ -723,6 +801,7 @@ def cmd_note(
         if elapsed_min_override is not None
         else round(max(0.0, (time.time() - float(session["started_ts"])) / 60.0), 2)
     )
+    frame_rel = _resolve_note_frame(session_dir, session, clean_text, frame_override)
     entry = {
         "timestamp": dt.datetime.now(dt.timezone.utc).isoformat(),
         "elapsed_min": elapsed_min,
@@ -730,14 +809,14 @@ def cmd_note(
         "severity": severity,
         "category": category,
         "text": clean_text,
-        "frame": session.get("latest_frame", "frames/step_000.png"),
+        "frame": frame_rel,
     }
     _append_jsonl(session_dir / "journal.jsonl", entry)
     return {"ok": True, "entry": entry}
 
 
 def _render_highlights_sheet(session_dir: Path, notes: list[dict[str, Any]], out_png: Path) -> None:
-    """Stitch a labeled visual contact sheet of flagged playtest frames."""
+    """Stitch a labeled visual contact sheet of flagged playtest frames with 2-line wrapped captions."""
     items = notes[:12] if notes else []
     if not items:
         fallback = session_dir / "frames" / "step_000.png"
@@ -746,7 +825,7 @@ def _render_highlights_sheet(session_dir: Path, notes: list[dict[str, Any]], out
     cols = min(3, max(1, len(items)))
     rows = max(1, math.ceil(len(items) / cols))
     tile_w, tile_h = 360, 202
-    cap_h = 56
+    cap_h = 68
     pad = 16
     gap = 14
     title_h = 44
@@ -769,6 +848,7 @@ def _render_highlights_sheet(session_dir: Path, notes: list[dict[str, Any]], out
         "delight": (68, 214, 128),
     }
 
+    text_max_w = tile_w - 14
     for idx, n in enumerate(items):
         r, c = divmod(idx, cols)
         x0 = pad + c * (tile_w + gap)
@@ -786,8 +866,10 @@ def _render_highlights_sheet(session_dir: Path, notes: list[dict[str, Any]], out
             draw.text((x0 + 16, y0 + 90), f"Missing frame: {n.get('frame')}", fill=(255, 190, 190), font=badge_font)
 
         badge = f"[{n['severity'].upper()} | {n['category']}] {Path(str(n.get('frame', ''))).name}"
-        draw.text((x0 + 6, y0 + tile_h + 6), badge[:54], fill=accent, font=badge_font)
-        draw.text((x0 + 6, y0 + tile_h + 26), str(n.get("text", ""))[:56], fill=(232, 236, 244), font=cap_font)
+        draw.text((x0 + 7, y0 + tile_h + 6), _truncate_line(draw, badge, badge_font, text_max_w), fill=accent, font=badge_font)
+        wrapped = _wrap_caption(draw, str(n.get("text", "")), cap_font, text_max_w, max_lines=2)
+        for line_idx, line_txt in enumerate(wrapped):
+            draw.text((x0 + 7, y0 + tile_h + 24 + line_idx * 17), line_txt, fill=(232, 236, 244), font=cap_font)
 
     out_png.parent.mkdir(parents=True, exist_ok=True)
     sheet.save(out_png, format="PNG")
@@ -985,6 +1067,7 @@ def build_parser() -> argparse.ArgumentParser:
     nt.add_argument("--severity", required=True, choices=SEVERITIES)
     nt.add_argument("--category", required=True, choices=CATEGORIES)
     nt.add_argument("--text", required=True, help="plain-English observation from the persona's POV")
+    nt.add_argument("--frame", default=None, help="optional frame filename (e.g. step_027.png or frames/step_027.png)")
     nt.add_argument("--elapsed-min", type=float, default=None, help="optional explicit elapsed minutes (testing)")
     nt.add_argument("--json", nargs="?", const="-", default=None)
 
@@ -1037,6 +1120,7 @@ def main(argv: list[str] | None = None) -> int:
                 category=args.category,
                 text=args.text,
                 elapsed_min_override=args.elapsed_min,
+                frame_override=args.frame,
             )
         elif args.command == "report":
             res = cmd_report(Path(args.session))

@@ -34,6 +34,19 @@ Every blind persona playtest grades these measurable bars in addition to its arc
 - **VFX, Feel & Celebration Pacing:** 3-tone VFX value stack (saturated dark ink + element body + thin white core, untinted character silhouette), **expanding-while-fading ground rings** (never pop-in stamps), perceptible hit-stop weight (`>=66 ms` on Heavy hits), **smooth damped camera shake (`<=0.45 studs`, smooth decay, zero 30 fps jitter)**, and **capped celebration durations (`<=10%` of play session**, reserving world dim + HUD hide for the Top 1–2 tiers).
 - **Mobile-Safe UI Polish:** **`>=12px` drawn text**, **`>=44px` tap targets**, `>=8px` gaps, **zero overlapping text/badges**, safe-area separation, and readable greyscale/no-shadow contrast.
 
+## Cycle-1 Real-Run Bug Signatures (Mandatory Checks on Every Game)
+
+Graduated directly from real live blind-playtest catches (`seal-pass2`, 145 actions):
+1. **Leaked `[DEV]` / debug chrome** visible anywhere on the HUD in normal Play Solo (`CaptureDebugHotkeys = OFF`).
+2. **3D plaza billboard vs live HUD desync** (e.g., 3D `LIVE WEATHER` board stuck on `SUNNY SKIES` while snow falls and the HUD reads `BLIZZARD`).
+3. **Timing / skill bar label obscuring or misrepresenting the green sweet-spot zone** (label printed over the target bar or green zone mismatched to visual colour).
+4. **Stray keys (`q`, `c`, `x`) hijacking camera or training** while standing on AFK/hub pads.
+5. **Overlapping dual `ProximityPrompt`s** (`[E]` + `[R]` colliding on one pad) or **missing `YOUR PLOT` eye-level owner tags** on personal plot pads.
+6. **Broken number/currency formatting** (e.g., `EVOLVE (.0K)` instead of `$1.0K` / `$500`).
+7. **Cryptic card/stat shorthand** on shop cards (`2S +1L`, `1G 1S`) instead of plain-English labels.
+8. **Oversized distance-scaling overhead `BillboardGui`s** on pen units blowing up across the plaza (must clamp `MaxDistance` + fixed sane scale).
+9. **Kiosks tucked behind trainers or awnings clipping overhead sign text** (every shop must sit cleanly on the open walkway with signs raised above roof crests).
+
 ## The 6 Blind Playtest Personas
 
 | # | Persona | Target Archetype | Primary Audit Focus |
