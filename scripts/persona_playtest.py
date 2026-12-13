@@ -43,6 +43,17 @@ SEVERITY_ORDER = {"blocker": 0, "major": 1, "polish": 2, "delight": 3}
 CATEGORIES = ("ftue", "animation", "ui", "map", "character", "feel", "loop")
 FORBIDDEN_DEBUG_KEYS = {"f8"}
 
+PASS_SCORE_BAR = 8.5
+BLOCKER_SCORE_CAP = 5.0
+MAJOR_SCORE_CAP = 8.4
+RUBRIC_PILLARS: tuple[tuple[str, str, float, tuple[str, ...]], ...] = (
+    ("ftue_sightline", "FTUE / Sightline", 2.5, ("ftue",)),
+    ("core_loop_feel", "Core Loop / Feel", 2.5, ("loop", "feel")),
+    ("vfx_animation", "VFX / Animation", 1.5, ("animation",)),
+    ("ui_readability", "UI / Readability", 2.0, ("ui",)),
+    ("map_characters", "Map / Characters", 1.5, ("map", "character")),
+)
+
 ROBLOX_LOGS = (
     Path.home()
     / ".var"
@@ -875,6 +886,61 @@ def _render_highlights_sheet(session_dir: Path, notes: list[dict[str, Any]], out
     sheet.save(out_png, format="PNG")
 
 
+def compute_retention_scoreboard(notes: list[dict[str, Any]]) -> dict[str, Any]:
+    """Compute a deterministic 0–10 weighted Ideal-Player Scoreboard with hard-gate caps."""
+    total_blockers = sum(1 for n in notes if n.get("severity") == "blocker")
+    total_majors = sum(1 for n in notes if n.get("severity") == "major")
+    total_weight = sum(w for _, _, w, _ in RUBRIC_PILLARS)
+
+    rows: list[dict[str, Any]] = []
+    weighted_sum = 0.0
+    for pid, label, weight, cats in RUBRIC_PILLARS:
+        p_notes = [n for n in notes if n.get("category") in cats]
+        b = sum(1 for n in p_notes if n.get("severity") == "blocker")
+        m = sum(1 for n in p_notes if n.get("severity") == "major")
+        p = sum(1 for n in p_notes if n.get("severity") == "polish")
+        d = sum(1 for n in p_notes if n.get("severity") == "delight")
+
+        raw = max(0.0, 10.0 - (4.5 * b + 2.5 * m + 0.5 * p))
+        if b > 0:
+            raw = min(raw, BLOCKER_SCORE_CAP)
+        score = round(raw, 1)
+        weighted_sum += weight * score
+        rows.append(
+            {
+                "id": pid,
+                "label": label,
+                "weight": weight,
+                "score": score,
+                "blockers": b,
+                "majors": m,
+                "polish": p,
+                "delights": d,
+            }
+        )
+
+    base = weighted_sum / total_weight if total_weight > 0 else 0.0
+    adjusted = max(0.0, base - 0.5 * total_majors)
+
+    gate_cap: float | None = None
+    if total_blockers > 0:
+        gate_cap = BLOCKER_SCORE_CAP
+        adjusted = min(adjusted, BLOCKER_SCORE_CAP)
+    elif total_majors > 0:
+        gate_cap = MAJOR_SCORE_CAP
+        adjusted = min(adjusted, MAJOR_SCORE_CAP)
+
+    overall_score = round(max(0.0, min(10.0, adjusted)), 1)
+    ready_for_owner = total_blockers == 0 and total_majors == 0 and overall_score >= PASS_SCORE_BAR
+    return {
+        "overall_score": overall_score,
+        "pass_bar": PASS_SCORE_BAR,
+        "gate_cap": gate_cap,
+        "ready_for_owner": ready_for_owner,
+        "scoreboard": rows,
+    }
+
+
 def cmd_report(session_dir: Path) -> dict[str, Any]:
     session = _load_session(session_dir)
     notes = _read_jsonl(session_dir / "journal.jsonl")
@@ -899,7 +965,16 @@ def cmd_report(session_dir: Path) -> dict[str, Any]:
     )
     delights = [n for n in notes if n.get("severity") == "delight"]
 
-    verdict = "BLOCKED" if counts_sev["blocker"] > 0 else ("NEEDS_POLISH" if counts_sev["major"] > 0 else "SHIP_READY")
+    rubric = compute_retention_scoreboard(notes)
+    overall_score = rubric["overall_score"]
+    ready_for_owner = rubric["ready_for_owner"]
+    gate_cap = rubric["gate_cap"]
+
+    verdict = (
+        "BLOCKED"
+        if counts_sev["blocker"] > 0
+        else ("SHIP_READY" if ready_for_owner else "NEEDS_POLISH")
+    )
 
     def fmt_items(items: list[dict[str, Any]]) -> list[str]:
         if not items:
@@ -909,6 +984,16 @@ def cmd_report(session_dir: Path) -> dict[str, Any]:
             for it in items
         ]
 
+    cap_note = f" (capped <= {gate_cap:.1f} by gate)" if gate_cap is not None else ""
+    score_table = [
+        "| Pillar | Weight | Score (/10) | Blockers | Majors | Polish | Delights |",
+        "|---|---:|---:|---:|---:|---:|---:|",
+        *[
+            f"| {r['label']} | {r['weight']:.1f} | {r['score']:.1f} | {r['blockers']} | {r['majors']} | {r['polish']} | {r['delights']} |"
+            for r in rubric["scoreboard"]
+        ],
+    ]
+
     md_lines = [
         f"# Persona Playtest Report: {session.get('persona_title')}",
         "",
@@ -917,6 +1002,10 @@ def cmd_report(session_dir: Path) -> dict[str, Any]:
         f"- **Blind-Play Integrity:** `CaptureDebugHotkeys = OFF` (`dry_run={session.get('dry_run')}`)",
         f"- **Actions / Frames / Notes:** `{len(actions)}` actions, `{session.get('step_count', 0)}` frames, `{len(notes)}` notes",
         f"- **Verdict:** **{verdict}** (`blockers={counts_sev['blocker']}`, `majors={counts_sev['major']}`, `polish={counts_sev['polish']}`, `delights={counts_sev['delight']}`)",
+        f"- **Overall Score:** **{overall_score:.1f} / 10.0**{cap_note} (pass bar `>= {PASS_SCORE_BAR:.1f}`, `ready_for_owner={ready_for_owner}`)",
+        "",
+        "## Ideal-Player Scoreboard (0–10 Weighted Rubric)",
+        *score_table,
         "",
         "## 0–2m FTUE",
         *fmt_items(by_phase["0-2m"]),
@@ -944,6 +1033,11 @@ def cmd_report(session_dir: Path) -> dict[str, Any]:
     summary = {
         "ok": True,
         "verdict": verdict,
+        "overall_score": overall_score,
+        "pass_bar": PASS_SCORE_BAR,
+        "gate_cap": gate_cap,
+        "ready_for_owner": ready_for_owner,
+        "scoreboard": rubric["scoreboard"],
         "session_id": session.get("session_id"),
         "persona_id": session.get("persona_id"),
         "place": session.get("place"),

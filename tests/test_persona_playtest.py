@@ -228,3 +228,73 @@ def test_highlights_two_line_caption_wrapping_and_frame_resolution(tmp_path: Pat
     capsys.readouterr()
     with Image.open(session_dir / "highlights_sheet.png") as hl:
         assert hl.height >= 44 + 16 + 202 + 68 + 16
+
+
+def test_weighted_retention_scoreboard_gates_and_summary_json(tmp_path: Path, capsys) -> None:
+    # 1. Clean run with minor polish passes >= 8.5 and sets ready_for_owner = True
+    clean = pp.compute_retention_scoreboard([
+        {"severity": "polish", "category": "ui"},
+        {"severity": "delight", "category": "loop"},
+    ])
+    assert clean["overall_score"] >= 8.5
+    assert clean["ready_for_owner"] is True
+    assert clean["gate_cap"] is None
+    assert len(clean["scoreboard"]) == 5
+
+    # 2. Hard blocker caps overall_score <= 5.0 and blocks ready_for_owner
+    blocked = pp.compute_retention_scoreboard([
+        {"severity": "blocker", "category": "ftue"},
+    ])
+    assert blocked["overall_score"] <= 5.0
+    assert blocked["gate_cap"] == 5.0
+    assert blocked["ready_for_owner"] is False
+
+    # 3. Any major prevents ready_for_owner and caps below 8.5
+    major = pp.compute_retention_scoreboard([
+        {"severity": "major", "category": "ui"},
+    ])
+    assert major["overall_score"] < 8.5
+    assert major["ready_for_owner"] is False
+
+    # 4. Death-by-polish (< 8.5 overall) blocks ready_for_owner even with 0 blockers/majors
+    too_many_polish = [{"severity": "polish", "category": cat} for cat in ("ftue", "loop", "animation", "ui", "map") for _ in range(4)]
+    polish_fail = pp.compute_retention_scoreboard(too_many_polish)
+    assert polish_fail["overall_score"] < 8.5
+    assert polish_fail["ready_for_owner"] is False
+
+    # 5. End-to-end report emits overall_score, ready_for_owner, and scoreboard in JSON + REPORT.md
+    fake_place = tmp_path / "ScorePlace.rbxlx"
+    fake_place.write_text("<roblox></roblox>\n", encoding="utf-8")
+    sess = tmp_path / "sess_score"
+    assert pp.main([
+        "start", "--place", str(fake_place),
+        "--persona", str(PERSONAS_DIR / "01-impatient-dopamine-kid.md"),
+        "--out", str(sess), "--dry-run", "--json",
+    ]) == 0
+    capsys.readouterr()
+    assert pp.main([
+        "note", "--session", str(sess),
+        "--severity", "delight", "--category", "feel",
+        "--text", "Crisp 3-tone shockwave rings and hit-stop felt punchy.",
+        "--json",
+    ]) == 0
+    capsys.readouterr()
+    assert pp.main(["report", "--session", str(sess), "--json"]) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["overall_score"] == 10.0
+    assert rep["ready_for_owner"] is True
+    assert rep["verdict"] == "SHIP_READY"
+
+    summary_disk = json.loads((sess / "summary.json").read_text(encoding="utf-8"))
+    assert summary_disk["overall_score"] == 10.0
+    assert summary_disk["ready_for_owner"] is True
+    assert len(summary_disk["scoreboard"]) == 5
+
+    report_md = (sess / "REPORT.md").read_text(encoding="utf-8")
+    assert "## Ideal-Player Scoreboard (0–10 Weighted Rubric)" in report_md
+    assert "FTUE / Sightline" in report_md
+    assert "Core Loop / Feel" in report_md
+    assert "VFX / Animation" in report_md
+    assert "UI / Readability" in report_md
+    assert "Map / Characters" in report_md
+    assert "ready_for_owner=True" in report_md
