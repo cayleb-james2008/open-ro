@@ -1,11 +1,11 @@
 ---
 type: workflow
 status: active
-updated: 2026-12-11
+updated: 2026-12-13
 ---
 
 # UI taste and layout presets
-Skills: `polished-hud`, `ui-critic-rubric`, `studio-pipeline`.
+Skills: `polished-hud`, `ui-critic-rubric`, `roblox-ui-kit-forge`, `studio-pipeline`.
 Tools: `scripts/ui_readability_check.py`, `scripts/verify_captures.py`.
 Community defaults for packs, the stud UI skill and icons: `16-community-methods.md` (2026-12-12). Pick the preset and the canvas before building the HUD, write the numbers into `state/<game>.md`, then grade the result per the last section and `03-qa-and-playtest.md`. Numbers below come from the 2026-12-11 mobile UI research (Apple HIG, Android accessibility, WCAG 2.2, Epic mobile guidance, Roblox docs) and the Anime Card Legends audit at 844x390.
 
@@ -23,6 +23,7 @@ Community defaults for packs, the stud UI skill and icons: `16-community-methods
 11. **No stacking, no rainbow.** Border + glow + gradient on the same surface is banned; gradients only for depth, with stops within 15-20% brightness; glow only on the one thing that needs attention. One button construction everywhere (face + darker bevel or bottom shadow + stroke), at most 2 corner radii, one stroke weight (`BorderSizePixel = 0`; use `UIStroke`). Button paint does not change per screen: primary gold, secondary quiet, everywhere.
 12. **No all-caps micro-label noise.** The display font is for numbers, titles and CTAs at 18 pt drawn or more; caps are allowed at primary-label size and up. Below that, use normal case with an icon + number chip — tiny caps labels (COM 47.0%, PITY 4/30M) read as noise at a glance. Emoji are not icons; use one icon family with the same stroke/fill rules.
 13. **Zone budget.** 5-6 active controls visible at once, menus at most 1-2 levels deep. BL is the thumbstick zone and BR holds the phone jump button (70x70 near x 749-819, y 300-370 at 844x390): keep both clear unless the genre hides touch controls (idle, tycoon, obby where BR must stay empty for constant jumping). Custom buttons near the jump button sit relative to it (about 20 px clear), never at fixed coordinates. The center belongs to the world; rails anchor to edges. Usable phone box at 844x390 is roughly 750x311 after insets — an estimate; measure `AbsoluteSize` in the Device Emulator.
+14. **8-Piece Bespoke Pixel/Voxel UI Kit (`roblox-ui-kit-forge`, 2026-12-13):** Replace generic bare `UICorner`/`UIStroke` frames everywhere with one matched kit built by `scripts/ui_kit_forge.py` (`--style voxel|pixel`). Never force a single large modal plate onto small buttons/pills/bars (it crushes corners): use the 6 aspect-matched `ScaleType.Slice` classes (`modal_frame`, `header_banner`, `card_frame`, `action_btn`, `hud_pill`, `bar_track`/`bar_fill`, pre-scaled `<= 1024px` before `SliceCenter`) and `ScaleType.Fit` for square `1:1` classes (`rail_tile`, `close_btn`, `dice_chip`). Set `BackgroundTransparency = 1` on outer wrappers and tint neutral white/silver bevel plates via `ImageColor3`.
 
 ## Canvas and type scale (copy-ready)
 Size every token from the drawn floor at the target scale: `min canvas = ceil(drawn floor / UIScale)`. Reference scale from the token module (canvas units):

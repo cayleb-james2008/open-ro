@@ -1,10 +1,12 @@
 ---
 type: workflow
 status: active
-updated: 2026-12-12
+updated: 2026-12-13
 ---
 
 # TwinPlayz Claude + Blender 3D Model Workflow (MIT)
+
+Unified across **ALL 3D scales (`accessory`, `prop`, `building`, `map`)** and **100% Voxel-Only Maps** via `skills/openro-quality/roblox-voxel-forge/SKILL.md` and `scripts/voxel_forge_blender.py`.
 
 owner(2026-12-12): "This guys getting clean agent + blender built models: https://youtu.be/F8FTva2CKEw?si=fozVIzSsJa09H2mg"
 

@@ -5,7 +5,7 @@ description: Make higher-quality textured Roblox 3D weapons, props, buildings or
 
 # Reference to Roblox model
 
-Use the project's production preset and `hero-forge-quality`, `forma-modeling`, and `vfx-model-pipeline` alongside this workflow. This is an independently written workflow inspired by the method described in [Kler Builds' demonstration](https://www.youtube.com/watch?v=FbYqJIyxXiA): a reference, a modeled mesh, material-labeled UVs, texture painting and a quality check. Do not install or depend on that creator's plugin or copy their assets. The demonstration itself reports mistakes in small features and trees; a successful tool call or self-score is not visual approval.
+Use the project's production preset and `hero-forge-quality`, `forma-modeling`, `roblox-voxel-forge`, and `vfx-model-pipeline` alongside this workflow. For any voxel-style game (`Seal an Anime`, `Fly Anime into Space`), prefer `roblox-voxel-forge` (`scripts/voxel_forge_blender.py`) across all scales up to 100% voxel-only maps (`--audit-luau`). This is an independently written workflow inspired by the method described in [Kler Builds' demonstration](https://www.youtube.com/watch?v=FbYqJIyxXiA): a reference, a modeled mesh, material-labeled UVs, texture painting and a quality check. Do not install or depend on that creator's plugin or copy their assets. The demonstration itself reports mistakes in small features and trees; a successful tool call or self-score is not visual approval.
 
 ## Inputs and boundaries
 

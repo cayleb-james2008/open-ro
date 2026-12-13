@@ -1,7 +1,7 @@
 ---
 type: preset
 status: active
-updated: 2026-12-12
+updated: 2026-12-13
 ---
 
 # Seal an Anime production preset
@@ -19,7 +19,9 @@ Pure **PvE** default, six players per server, Cash only, zones gated by Aura Pow
 
 ## Owner decisions carried forward & locked (2026-12-12)
 
-- Official beveled Roblox R6 body (`R6Bevel_*` + `body_atlas.png`, block hands, never sharp un-beveled boxes), 2D expression faces (`idle, blink, happy, surprised, angry, hurt`), 2D shirt & pants, `kel-vault` Blender voxel accessories.
+- Official beveled Roblox R6 body (`R6Bevel_*` + `body_atlas.png`, block hands, never sharp un-beveled boxes), 2D expression faces (`idle, blink, happy, surprised, angry, hurt`), 2D shirt & pants, `roblox-voxel-forge` Blender stepped-voxel head+back kits (`0.08`..`1.0` across all scales).
+- **100% Voxel-Only Map:** `0` `WedgePart`, `0` smooth `Cylinder`/`Ball`, `0` non-voxel `WoodPlanks`/`Cobblestone` slabs — verified by `scripts/voxel_forge_blender.py audit-luau`.
+- **8-Piece Bespoke Voxel UI Kit (`roblox-ui-kit-forge`):** All modals, banners, shop cards, buttons, pills, bars, square rail tiles, close `[X]`, and dice chips use stepped-voxel plates (`UiKitSlices.luau`) with `0` generic bare `UICorner`/`UIStroke` frames.
 - Original display names only — zero real anime character names, nicknames, series, or move names in player-visible text (`bash .loop/verify names`).
 - Visual layout & UI north star: `refs/snipe-for-animals/01..09`, Kenney CC0 kits (`assets/kenney/`), UI packs (`~/Work/assets/ui-packs/`). Skip $5 Whimsica kit.
 - Pinterest pin image + URL recorded per generated visual; delete generated ChatGPT assets from cloud after download with receipt; safety scan every asset; Studio importer `"Upload to Roblox"` OFF unless authorized; zero live uploads/publish/spend without owner yes.

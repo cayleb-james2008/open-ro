@@ -1,7 +1,7 @@
 ---
 type: workflow
 status: active
-updated: 2026-12-12
+updated: 2026-12-13
 ---
 
 # ForgeGUI + RoPilot Methods & Credit Discipline
@@ -16,13 +16,14 @@ Reference sources studied on 2026-12-12:
 ---
 
 ## 1. Free-Plan Credit Discipline (ForgeGUI & RoPilot)
-- **ForgeGUI free tier** (~10,000 credits): 2D assets cost roughly ~10–15 credits/image (`generation_image`, `generation_gui`), whereas **3D models, SFX, and music require a paid plan** and free-tier generations may appear in the public catalog.
+- **ForgeGUI free tier** (`10,000` credits/month): empirically verified `2026-12-13` that each `generation_gui` (`count=1`) call costs **`1,600` credits** (~6 UI generations per month, refill monthly), whereas **3D models, SFX, and music require a paid plan** and free-tier generations may appear in the public catalog. Do NOT burn monthly credits on repeating rectangular bars, buttons, cards, or pills — generate at most 1–2 signature hero frames/tiles if desired and run `scripts/ui_kit_forge.py --backend voxel-render` (`0` credits) for the full 8-piece Pixel/Voxel UI kit.
 - **RoPilot free tier**: pairs a desktop companion + Studio MCP plugin; credit/action allowance is small on free tier.
 - **Rule of thumb — zero waste:**
-  1. **Keep 100% of 3D geometry & textures local (`0` credits):** Use our headless Blender 5.3 manifold stepped-voxel pipeline (`VOX` grid -> diagonal contact fix -> baked color/AO atlas -> `EditableMesh` `CreateMeshPartAsync` + immediate `editable:Destroy()`) for every weapon, seal, weight, booster, character accessory, and world prop. Never spend paid credits on 3D generation when local voxel modeling matches our target style directly.
-  2. **Spend free ForgeGUI 2D credits strictly on 9-slice UI panels/plates & icon sheets:**
-     - Reusable 9-slice UI modal/button plates (`generation_gui`, `type = "gui_panel"`, `count = 1`, empty solid dark center across ~80% of the frame, corner-only trim).
-     - Packed transparent icon sheets (one call -> split locally by transparent gaps into 6–8 icons via Pillow).
+  1. **Keep 100% of 3D geometry & textures local (`0` credits):** Use our headless Blender 5.3 manifold stepped-voxel pipeline (`skills/openro-quality/roblox-voxel-forge/SKILL.md` + `scripts/voxel_forge_blender.py`) for every weapon, seal, weight, booster, character accessory, and 100% voxel-only map. Never spend paid credits on 3D generation when local voxel modeling matches our target style directly.
+  2. **Use our 8-Piece Bespoke Pixel/Voxel UI Kit (`skills/openro-quality/roblox-ui-kit-forge/SKILL.md` + `scripts/ui_kit_forge.py`) across EVERY UI element:**
+     - Large modal frames (`modal_frame`, `944x440`), banners (`header_banner`), cards (`card_frame`), CTAs (`action_btn`), pills (`hud_pill`), and gauge tracks/fills (`bar_track`/`bar_fill`) use **aspect-matched `ScaleType.Slice`** plates with pre-1024px measured `SliceCenter` and neutral white/silver faces tinted via `ImageColor3`.
+     - Square `1:1` buttons (`rail_tile`, `close_btn`, `dice_chip`) ALWAYS use **`ScaleType.Fit`** (never 9-sliced!) so corner trim and bottom 3D lips never crush.
+     - Test any ForgeGUI 2D `generation_gui` (`count = 1`) output with `scripts/ui_kit_forge.py audit-png` (symmetry + `<= 45%` corner ratio + uniform center fill) before keeping; use `voxel-render` (`0` credits) for crisp Pixel (`ResamplerMode.Pixelated`) & Voxel plates when exact stepped pixel corners are needed.
      - **Keep game title logos on our own ChatGPT image-gen method** — `owner(2026-12-12)`: `"those logos are worse then our own method"`.
   3. **Keep playtesting & verification local (`0` credits):** Use `tools/studio/studio.py` on `:99`, Rojo builds, `lune`, `selene`, `stylua`, and headless Studio screenshot captures instead of remote agent loop credits.
 
@@ -42,7 +43,7 @@ Reference sources studied on 2026-12-12:
 ## 3. Core 3D & Studio Verification Loop Takeaways (ForgeGUI + RoPilot + Video `lo84SFYr_MI`)
 1. **No primitive part objects in final ships:** Blockouts with `Part`/Cylinder/Ball primitives are only temporary layout placeholders; final ships replace every prop, seal, weight, and landmark with coherent voxel meshes.
 2. **`ViewportFrame` rule for scripted `MeshPart`s:** Do NOT wrap static `MeshPart`s inside an unanchored `WorldModel` or `Weld` hierarchy inside `ViewportFrame` — parent the `Model` directly to `ViewportFrame` with `Anchored = true` on all parts and compute camera distance dynamically from `model:GetExtentsSize()`.
-3. **`EditableMesh` memory cap rule:** Never retain an `EditableMesh` cache! Build 1 `EditableMesh` -> `AssetService:CreateMeshPartAsync(Content.fromObject(editable))` -> immediately `editable:Destroy()` -> cache and clone the template `MeshPart` (`inFlight` mutex per key so peak live `EditableMesh` is always `<= 1`).
+3. **`EditableMesh` memory cap rule (`FixedSize = true` persistence):** Do NOT immediately destroy the baked `EditableMesh` while `MeshPart`s reference it (destroying it collapses `MeshPart` geometry into a default tiled box!). Build inside temporary `unfixed = AssetService:CreateEditableMesh()`, bake compact read-only `fixed = AssetService:CreateEditableMeshAsync(Content.fromObject(unfixed), { FixedSize = true })`, immediately `unfixed:Destroy()`, create `MeshPart` from `fixed`, and cache `fixed` inside `templateCache[id]` (`editableBusy` serialized so `0` memory warnings occur).
 4. **Dopamine & Playtest Loop (`Cosmic Egg Toss` / `lo84SFYr_MI` + `fidelity-pass.md`):**
    - Letter-by-letter partner reveal + progressive size pop (`Normal -> Big -> Massive -> Colossal`).
    - Equipped anime partner visibly accompanying the player in hub + co-op vertical flight.
