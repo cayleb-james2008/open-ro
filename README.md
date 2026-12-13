@@ -34,6 +34,7 @@ The agent reads [`playbook/PLAYBOOK.md`](playbook/PLAYBOOK.md), loads the standi
 | Short-form organic clips and attribution codes | [`playbook/workflows/12-short-form-and-attribution.md`](playbook/workflows/12-short-form-and-attribution.md) |
 | Game test-suite meta-workflow (7-layer pyramid & recursive graduation) | [`playbook/workflows/20-game-test-suite-meta-workflow.md`](playbook/workflows/20-game-test-suite-meta-workflow.md) |
 | Synthetic player persona playtest (6 "Steal a ___" blind profiles) | [`playbook/workflows/21-synthetic-persona-playtest.md`](playbook/workflows/21-synthetic-persona-playtest.md) |
+| Stylized 3D object modeling & SOTA Roblox VFX | [`playbook/workflows/22-object-modeling-and-vfx.md`](playbook/workflows/22-object-modeling-and-vfx.md) |
 
 QA templates: [`e2e-walkthrough-matrix.md`](playbook/workflows/templates/e2e-walkthrough-matrix.md) and [`game-feature-map.md`](playbook/workflows/templates/game-feature-map.md) (user-POV feature map covering Core Summon/Roll, Battle/Tower, AFK Rejoin, Update Log/Codes, and Shop/Progression at `1920x1080` and `844x390`).
 
