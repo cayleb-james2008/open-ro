@@ -51,6 +51,12 @@ python3 scripts/persona_playtest.py report --session /home/cayleb/Work/scratch/p
 python3 scripts/persona_playtest.py stop --session /home/cayleb/Work/scratch/persona_run_03 --json
 ```
 
+## Mandatory Pre-Owner Hand-Back Gate (`owner 2026-12-13`)
+
+Every iteration BEFORE handing a build back to the owner MUST include BOTH:
+1. **Proactive Full-Game Senior-Review Quality Pass:** Audit every screen, modal, badge contrast (`SECRET`/`LEGENDARY` legibility), layout alignment (`0` overlaps at desktop & phone), animation, and core gameplay loop — NEVER ship merely minimal patches for the owner's named points.
+2. **Live `:99` Blind Synthetic Persona Playtests + Fixes + Cold Visual Check:** Run blind persona playtest(s) via `scripts/persona_playtest.py` (`CaptureDebugHotkeys = OFF`), fix **ALL `blocker` and `major` findings**, and complete a fresh **cold visual capture check** (`read_file` on desktop/mobile screenshots and filmstrips) before queueing the game for the owner.
+
 ## Closing the Loop (Persona Findings -> Permanent Open-Ro Gates)
 
 After a persona session finishes:
