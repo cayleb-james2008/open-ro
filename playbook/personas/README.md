@@ -18,11 +18,21 @@ We are not building for "everyone on Roblox." We are building to dominate one hi
 ## The 0–60s & 5-Minute Drop-Off Funnel
 
 Roughly 45% of Roblox discovery players bounce in the first 30 seconds if:
-- Cluttered HUD panels or game-title slop banners hide the core action or duplicate physical shops on the map.
+- **Blocked `0s` spawn sightline:** an arch, pillar, gate, or loiter board blocks the view within `60 studs` of spawn, or the first glowing station takes `>15s` (`>240 studs`) to reach.
+- Cluttered HUD panels, `>8`-word objectives, competing arrows, or game-title slop banners hide the core action or duplicate physical shops on the map.
+- Mobile-unsafe UI breaks readability: drawn text `<12px`, tap targets `<44px`, or overlapping text/badges on compact viewports.
 - Physical shops face backwards, have no animated shopkeeper, or lack bright step-on pads and plain overhead signs.
 - Characters stand statically during AFK training, flights, or walking instead of playing crisp animations.
+- VFX look flat, muddy-grey, or stamped (missing 3-tone dark-ink/body/white-core value stack or expanding-while-fading ground rings), combat/catches lack crisp hit-stop weight, camera shake jitters (`>0.45 studs` or uncapped 30 fps noise), or repetitive celebration cutscenes eat `>10%` of the play session.
 - Cryptic dev jargon (`Direct-Seal`, `Grand Celestial Launch Dais`) or stray dev hotkeys (`Q`, `C`, `X`) hijack the experience.
 - Iconic anime characters look off-model or wear fan-merch shirts/plushie backblings of themselves.
+
+## Cross-Persona Quality Thresholds (from `fwjelaa-vault` & [22-object-modeling-and-vfx.md](../workflows/22-object-modeling-and-vfx.md))
+
+Every blind persona playtest grades these measurable bars in addition to its archetype focus:
+- **Sightline & FTUE Flow:** `0s` spawn-to-hero sightline (zero arches/pillars blocking the first `60 studs` ahead of spawn), `<15s` walk (`<=240 studs`) to the first glowing station, first reward `<60s`, strictly 1 active pointer, and **`<=8`-word objectives**.
+- **VFX, Feel & Celebration Pacing:** 3-tone VFX value stack (saturated dark ink + element body + thin white core, untinted character silhouette), **expanding-while-fading ground rings** (never pop-in stamps), perceptible hit-stop weight (`>=66 ms` on Heavy hits), **smooth damped camera shake (`<=0.45 studs`, smooth decay, zero 30 fps jitter)**, and **capped celebration durations (`<=10%` of play session**, reserving world dim + HUD hide for the Top 1–2 tiers).
+- **Mobile-Safe UI Polish:** **`>=12px` drawn text**, **`>=44px` tap targets**, `>=8px` gaps, **zero overlapping text/badges**, safe-area separation, and readable greyscale/no-shadow contrast.
 
 ## The 6 Blind Playtest Personas
 
