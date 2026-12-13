@@ -7,7 +7,7 @@ updated: 2026-12-13
 # Stylized 3D Object Modeling & High-Craft Roblox VFX
 
 Skills: `object-modeling`, `roblox-voxel-forge`, `vfx-model-pipeline`, `game-feel-juice`, `world-craft-bar`, `roblox-craft-bar`.
-Tools: `scripts/voxel_forge_blender.py`, `scripts/map_quality_audit.py`, `scripts/anim_filmstrip_check.py`.
+Tools: `scripts/voxel_forge_blender.py`, `scripts/blender_scene_grader.py`, `scripts/map_quality_audit.py`, `scripts/anim_filmstrip_check.py`.
 
 owner(2026-12-13): *"if we can create models at the quality i was seeing in his video, im 100% sure we can get that quality with our games: https://youtu.be/wohB9WahBe0 ... https://github.com/arthur-pedro/blender-object-bundle ... Mind you getting better at vfx and such is gonna need research/i figured the discord server that was disected and added to the vault would have info on everything needed for high quality roblox game dev."*
 
@@ -127,7 +127,31 @@ Source: `~/Work/assets/fwjelaa-vault/` (*Lobby and Hub Design*, *make-map/qa.md*
 
 ---
 
+## Part F: Character Animation Craft & Cutscene Camera Choreography
+
+Distilled from `~/Work/assets/fwjelaa-vault/unpacked/` (*Roblox-Animations-by-fwjelaa*, *cutscene_skill_by_fwjelaa*, CC BY 4.0 / method attribution: fwjelaa, FWJ STUDIOS — zero raw third-party prompts copied):
+
+### 1. Numeric Character Animation Rules (60 fps; halve for 30 fps)
+- **Never Use Legacy `PoseEasingStyle.Cubic`:** Measured in Roblox Studio, legacy `Cubic` has In/Out reversed between Animation Editor and runtime. Always use **`CubicV2`** (`Constant + Out` for deliberate holds; `Constant + In` for instant snaps).
+- **Hard Stop on Contact, Ease Only Out:** Accelerate into impact so the largest pose jump lands on the frame before contact; freeze/hold on contact (`Hit` `KeyframeMarker` fired on the playing client, confirmed on server — server markers can lag on first play) and ease only during recovery.
+- **Snappy vs Weighty Cadence & Chain Overlap:**
+  - **Snappy (anime/battlegrounds):** Anticipation:recovery `~1:3–4` (M1 `3–5f` windup / `2f` strike / `3f` hold / `10–16f` recover; overshoot `8–15%` over `2–3f`, settle `4–8f`). **Weighty:** `~1:2` with held wind-up extreme (`3–6%` overshoot, settle `8–14f`).
+  - **Offset the Chain:** Root leads -> torso `+1f` -> arm `+2f` -> hand/weapon `+3f` -> head `+2–4f` (double for weighty). Never leave a moving hold dead-still for `>6f` (snappy) / `>10f` (weighty).
+  - **Separate Multi-Hits:** Contacts closer than `16 frames` (`@60 fps`) read as one continuous blur unless each hit fires distinct VFX + SFX.
+  - **Rear-Camera Silhouette Clarity:** Players watch their own character from behind — twist torso `>= 25–30°` at contact so the striking arm breaks cleanly outside the torso silhouette (`>= 30°` delta between key poses, limbs `20–30°` clear of body).
+- **Locomotion, Rigs & Physics Sync:**
+  - Idle loop: `90–150f` breath bob (`0.06–0.12` studs, sub-cycle periods dividing loop length evenly for zero seam pop). Walk: `40–48f` (`±25–35°` legs). Run: `26–30f` (`-12..-20°` forward lean, head counter-pitches `+40–70%` so eyes stay level).
+  - **Never animate `HumanoidRootPart` for travel:** Torso offsets snap back when tracks end — drive dashes/lunges via physics/CFrame triggered by markers, flattening `LookVector.Y` on dashes.
+  - R15 characters use `AnimationConstraints` (driven identically by `KeyframeSequence`s); Tool `RightGrip` `Weld`s cannot animate — replace with a named `Motor6D`. During hit-stop, freeze both fighters and shake the victim side-to-side on ground / up-and-down in air.
+
+### 2. Cutscene Camera Choreography & Playable Handback
+- **Block Shared Space First, Cut Only for New Information:** Every shot must complete *"Look here, because..."*. Start from a relationship-readable shared view; add an insert/reverse ONLY when it delivers new information the baseline cannot. Preserve screen direction, eyelines, and recognizable landmarks across edits.
+- **Separate Camera Distance from FOV:** Distance alters perspective while FOV alters angular width — record distance, FOV, aspect ratio, and delivery mask explicitly, and verify acting hands, accessory extrema, and captions on the smallest phone viewport (`844×390`).
+- **Verify Clean Playable Handback:** End every reveal/cutscene oriented toward the playable destination/landmark, cleanly unbinding camera locks and restoring controls — test normal end, skip, mid-cutscene death, and respawn cleanup (a nice final screenshot never proves restored gameplay!).
+
+---
+
 ## Verification Checklist
-- Visually verify every 3D landmark via 3-view Blender renders (`M.render` / `voxel_forge_blender.py`) AND live Studio captures (`scripts/map_quality_audit.py`) across 5 standard shots: `spawn_view`, `hero` 3/4, eye-level per zone, `top_down`, and landmark from below.
+- Visually verify every 3D landmark via headless Blender 4-angle studio sheets + diorama (`scripts/blender_scene_grader.py grade --inputs ... --out-dir ... --diorama ... --json`, checking `nm=0`, `bd=0`, tri budget, and crisp silhouette/ground shadows) AND live Studio captures (`scripts/map_quality_audit.py`) across 5 standard shots: `spawn_view`, `hero` 3/4, eye-level per zone, `top_down`, and landmark from below.
 - Verify greyscale (`Saturation = -1`) and no-shadow readability plus PC/phone draw-call and triangle budgets (`<= 500k` tris / `<= 500` draw calls on phone).
-- Visually verify every VFX sequence across 6-frame motion filmstrips (`scripts/anim_filmstrip_check.py check --min-motion-delta 0.35`) proving clear Anticipation -> Impact -> Aftershock progression, clean untinted character silhouette, and zero stamped clutter.
+- Visually verify every VFX and animation sequence across 6-frame motion filmstrips (`scripts/anim_filmstrip_check.py check --min-motion-delta 0.35`) proving clear Anticipation -> Impact -> Aftershock progression, clean untinted character silhouette, and zero stamped clutter.

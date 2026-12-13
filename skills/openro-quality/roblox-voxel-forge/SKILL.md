@@ -33,11 +33,20 @@ owner(2026-12-13): *"We're not going to be doing the Roblox characters, we're ju
    - Build voxel occupancy grids using `make_grid()` + `paint_grid()` (`fix_diagonal_contacts()` eliminates kissing corners so every exported mesh is 100% manifold: `non_manifold_edges == 0`, `boundary_edges == 0`).
    - Keep `Shade Flat`; bake the **classic Roblox square-stud brick print** (`_tile_image()` via `TileUV`, blend `0.90`) + `AO` + directional top-bottom form shading into ONE single material PNG (`Closest` interpolation, `View Transform = "Standard"`), using `1024x1024` for buildings/landmarks so every voxel face shows crisp classic brick studs up close.
    - Optional micro-bevel (`--bevel 0.015`) or inverted-hull `Solidify` anime outline (`--outline`: `Offset = +1.0`, `Flip Normals = ON`, `Rim = OFF`, `Backface Culling = ON`).
-3. **Mandatory Multi-Angle Render-Compare-Fix Loop (2-4 Passes):**
-   - Call `render_contact_sheet(obj, out_png)` to render **Front, 3/4 Side, and Back 3/4** in one `Standard` color-managed sheet (`~2s` headless Cycles).
-   - Open the contact sheet image directly and fix the top visual issues in strict order: **proportions -> silhouette/steps -> palette contrast** before exporting to the game.
-4. **Roblox Engine Export & `EditableMesh` Safety:**
-   - Export `.fbx` (`1 stud = 0.28m`, `+Z` forward, `+Y` up) OR emit strict Luau `Mesh_<name>.luau` geometry via `emit_luau_mesh_module()`.
+3. **Stepped-Wedge Silhouette & 3-Tone Top-Edge Craft (from `fwjelaa-vault` voxel craft audits):**
+   - **No Crate Bodies or Stacked Horizontal Slices:** Sculpt stepped wedges (deep chest narrowing to waist -> widening into haunches/bases, overlapping armor/roof plates, wrap-around shells with recessed openings, real joint/eave steps — never flat monotone boxes).
+   - **Three Tones + Top-Edge Highlights Only:** Main body tone + darker depth shade + lighter highlights **strictly on top edges** (framing all 4 edges reads like a noisy circuit board), plus **one glow accent** over a darker surface so Neon eyes/cores/lanterns pop. Pale/white assets MUST add cool shadow tint (lilac/ice-blue) under overhangs so they never flatten into white blocks.
+   - **Mix Silhouettes Across Tiers & Lock After 2–3 Targeted Rounds:** Keep every tier/zone silhouette distinct (rarest tier gets the boldest shape) and fix 2–5 specific issues per pass while explicitly keeping what already works.
+4. **Mandatory Multi-Angle Render-Compare-Fix Loop (2–4 Passes):**
+   - Call `render_contact_sheet(obj, out_png)` OR grade exported `.obj` batches / hub dioramas via headless Blender 5.3 using `scripts/blender_scene_grader.py`:
+     ```bash
+     python3 /home/cayleb/Work/projects/open-ro/scripts/blender_scene_grader.py grade \
+         --inputs path/to/objs/ --out-dir verify/blender_sheets/ --diorama verify/diorama.png --json
+     ```
+     Produces labeled 4-angle studio sheets (`FRONT`, `3/4 HERO`, `SIDE`, `TOP`) with 3-point lighting + ground shadows and fails non-zero on non-watertight edges (`nm > 0` or `bd > 0`), over-budget triangles, or degenerate proportions.
+   - Open every rendered contact sheet directly and fix top visual issues in strict order: **proportions -> silhouette/steps -> palette contrast** before exporting to the game.
+5. **Roblox Engine Export, Material Pitfalls & `EditableMesh` Safety:**
+   - Export `.fbx` / `.glb` / `.obj` (`1 stud = 0.28m` or `1 BU = 1 stud` matching pipeline, ground-center origin so `PivotTo` sits flush on the floor). Set `Part.Color = Color3.new(1, 1, 1)` under textured `MaterialVariant`s (default grey darkens baked maps ~36%), reuse shared `MeshId`s for GPU instancing (never Unions for repeated props), and use `SurfaceAppearance.AlphaMode = Transparency` for alpha-cutout textures.
    - When hydrating procedural voxel meshes at runtime in Roblox (`LocalMeshBuilder` / `LocalAccessoryBuilder`), build in temporary `unfixed = AssetService:CreateEditableMesh()`, bake compact read-only `fixed = AssetService:CreateEditableMeshAsync(Content.fromObject(unfixed), { FixedSize = true })`, immediately `unfixed:Destroy()`, create `MeshPart` from `fixed`, and cache `fixed` per template (`0` memory-budget leaks, never destroy `fixed` while `MeshPart`s depend on it).
 
 ## 100% Voxel-Only Map Rule (Non-Negotiable)
