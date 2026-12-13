@@ -33,7 +33,11 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from PIL import Image
+try:
+    from PIL import Image, ImageDraw
+except ImportError:
+    from PIL import Image
+    ImageDraw = None  # type: ignore[assignment]
 
 FORGEGUI_MCP_URL = "https://azyjlkhpdgafuobyxoax.supabase.co/functions/v1/forgegui-mcp"
 
@@ -240,12 +244,276 @@ def _distance_inside(mask: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarr
     return dist, padded[:-2, 1:-1], padded[2:, 1:-1]
 
 
+def _rounded_aa_mask(w: int, h: int, radius: int, inset: int = 0) -> np.ndarray:
+    """Anti-aliased float alpha mask `[0..1]` for a rounded rectangle via 2x supersampled drawing."""
+    if ImageDraw is None:
+        raise RuntimeError("Pillow ImageDraw is required for snipe-stud rendering")
+    sw, sh = w * 2, h * 2
+    ins = inset * 2
+    r = max(2, (radius - inset) * 2)
+    m = Image.new("L", (sw, sh), 0)
+    d = ImageDraw.Draw(m)
+    x1, y1 = sw - 1 - ins, sh - 1 - ins
+    if x1 > ins and y1 > ins:
+        d.rounded_rectangle([ins, ins, x1, y1], radius=min(r, (x1 - ins) // 2, (y1 - ins) // 2), fill=255)
+    m = m.resize((w, h), Image.Resampling.LANCZOS)
+    return np.asarray(m, dtype=np.float32) / 255.0
+
+
+def _composite_over(dst: np.ndarray, src_rgba: tuple[int, int, int, int], mask: np.ndarray) -> None:
+    """Alpha-composite a solid RGBA color scaled by `mask` `[0..1]` over float32 `(h, w, 4)` buffer."""
+    sa = (src_rgba[3] / 255.0) * mask
+    da = dst[:, :, 3]
+    out_a = sa + da * (1.0 - sa)
+    safe = np.where(out_a > 1e-6, out_a, 1.0)
+    for ch in range(3):
+        dst[:, :, ch] = np.where(
+            out_a > 1e-6,
+            (src_rgba[ch] * sa + dst[:, :, ch] * da * (1.0 - sa)) / safe,
+            0.0,
+        )
+    dst[:, :, 3] = out_a
+
+
+def _composite_grad_over(
+    dst: np.ndarray,
+    top_rgb: tuple[int, int, int],
+    bot_rgb: tuple[int, int, int],
+    alpha_u8: int,
+    mask: np.ndarray,
+) -> None:
+    """Alpha-composite a clean vertical gradient scaled by `mask` `[0..1]` over `(h, w, 4)` buffer."""
+    h, w, _ = dst.shape
+    t = np.linspace(0.0, 1.0, h, dtype=np.float32)[:, None]
+    sa = (alpha_u8 / 255.0) * mask
+    da = dst[:, :, 3]
+    out_a = sa + da * (1.0 - sa)
+    safe = np.where(out_a > 1e-6, out_a, 1.0)
+    for ch in range(3):
+        grad = top_rgb[ch] * (1.0 - t) + bot_rgb[ch] * t
+        dst[:, :, ch] = np.where(
+            out_a > 1e-6,
+            (grad * sa + dst[:, :, ch] * da * (1.0 - sa)) / safe,
+            0.0,
+        )
+    dst[:, :, 3] = out_a
+
+
+def _render_snipe_stud_plate(kind: str, theme_name: str) -> tuple[Image.Image, list[int]]:
+    """Render clean smooth rounded dark-slate/black-outline plate matching Snipe for Animals UI refs."""
+    spec = KIT_SPECS[kind] if kind != "rail_tile_rainbow" else KIT_SPECS["rail_tile"]
+    th = STYLE_THEMES[theme_name]
+    w, h = int(spec["w"]), int(spec["h"])
+    buf = np.zeros((h, w, 4), dtype=np.float32)
+    ink = (10, 12, 18, 255)
+
+    if kind == "modal_frame":
+        r = 26
+        _composite_over(buf, ink, _rounded_aa_mask(w, h, r, 0))
+        _composite_over(buf, (66, 78, 102, 255), _rounded_aa_mask(w, h, r, 6))
+        _composite_over(buf, (16, 20, 28, 232), _rounded_aa_mask(w, h, r, 9))
+        # Subtle inner fill reset to keep uniform translucent dark slate center (no stacked gray bleed)
+        inner = _rounded_aa_mask(w, h, r, 9)
+        fill_mask = inner > 0.5
+        buf[fill_mask, 0] = 15.0
+        buf[fill_mask, 1] = 19.0
+        buf[fill_mask, 2] = 28.0
+        buf[fill_mask, 3] = 232.0 / 255.0
+        slice_rect = [40, 40, w - 40, h - 40]
+
+    elif kind == "header_banner":
+        r = 20
+        _composite_over(buf, ink, _rounded_aa_mask(w, h, r, 0))
+        _composite_grad_over(buf, (255, 255, 255), (226, 234, 244), 255, _rounded_aa_mask(w, h, r, 5))
+        slice_rect = [28, 22, w - 28, h - 22]
+
+    elif kind == "card_frame":
+        r = 22
+        _composite_over(buf, ink, _rounded_aa_mask(w, h, r, 0))
+        _composite_over(buf, (255, 255, 255, 255), _rounded_aa_mask(w, h, r, 5))
+        _composite_over(buf, ink, _rounded_aa_mask(w, h, r, 10))
+        inner = _rounded_aa_mask(w, h, r, 12)
+        m = inner > 0.5
+        buf[m, 0] = 16.0
+        buf[m, 1] = 20.0
+        buf[m, 2] = 30.0
+        buf[m, 3] = 236.0 / 255.0
+        slice_rect = [28, 28, w - 28, h - 28]
+
+    elif kind == "action_btn":
+        r = 18
+        _composite_over(buf, ink, _rounded_aa_mask(w, h, r, 0))
+        _composite_over(buf, (186, 198, 218, 255), _rounded_aa_mask(w, h, r, 5))
+        # Upper bright bevel face shifted up slightly so crisp darker bevel shows along bottom
+        face = _rounded_aa_mask(w, h - 5, r, 5)
+        pad_face = np.zeros((h, w), dtype=np.float32)
+        pad_face[: h - 5, :] = face
+        _composite_grad_over(buf, (255, 255, 255), (228, 236, 246), 255, pad_face)
+        slice_rect = [26, 20, w - 26, h - 24]
+
+    elif kind == "hud_pill":
+        r = 18
+        _composite_over(buf, ink, _rounded_aa_mask(w, h, r, 0))
+        _composite_over(buf, (255, 255, 255, 255), _rounded_aa_mask(w, h, r, 4))
+        _composite_over(buf, ink, _rounded_aa_mask(w, h, r, 7))
+        inner = _rounded_aa_mask(w, h, r, 9)
+        m = inner > 0.5
+        buf[m, 0] = 15.0
+        buf[m, 1] = 19.0
+        buf[m, 2] = 28.0
+        buf[m, 3] = 228.0 / 255.0
+        slice_rect = [26, 18, w - 26, h - 18]
+
+    elif kind == "bar_track":
+        r = 24
+        _composite_over(buf, ink, _rounded_aa_mask(w, h, r, 0))
+        _composite_over(buf, (54, 66, 92, 255), _rounded_aa_mask(w, h, r, 4))
+        _composite_over(buf, (18, 23, 36, 255), _rounded_aa_mask(w, h, r, 6))
+        slice_rect = [28, 14, w - 28, h - 14]
+
+    elif kind == "bar_fill":
+        r = 18
+        _composite_grad_over(buf, (255, 255, 255), (224, 234, 246), 255, _rounded_aa_mask(w, h, r, 0))
+        slice_rect = [20, 10, w - 20, h - 10]
+
+    elif kind in ("rail_tile", "rail_tile_rainbow"):
+        r = 44
+        outer_m = _rounded_aa_mask(w, h, r, 0)
+        rim_m = _rounded_aa_mask(w, h, r, 9)
+        inner_m = _rounded_aa_mask(w, h, r, 16)
+        _composite_over(buf, ink, outer_m)
+        if kind == "rail_tile_rainbow":
+            yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+            # Symmetric rainbow sweep vertically so horizontal sym_diff stays within tolerance?
+            # Wait: diagonal or vertical rainbow only shifts RGB (alpha stays 100% symmetric!)
+            u = (xx + yy) / float(w + h - 2)
+            stops = [
+                (0.00, (255, 52, 138)),
+                (0.25, (255, 206, 40)),
+                (0.50, (56, 236, 94)),
+                (0.75, (48, 186, 255)),
+                (1.00, (176, 68, 255)),
+            ]
+            grad_rgb = np.zeros((h, w, 3), dtype=np.float32)
+            for i in range(len(stops) - 1):
+                u0, c0 = stops[i]
+                u1, c1 = stops[i + 1]
+                band = (u >= u0) & (u <= u1)
+                frac = np.clip((u - u0) / max(1e-5, u1 - u0), 0.0, 1.0)
+                for ch in range(3):
+                    val = c0[ch] * (1.0 - frac) + c1[ch] * frac
+                    grad_rgb[:, :, ch] = np.where(band, val, grad_rgb[:, :, ch])
+            sa = rim_m
+            da = buf[:, :, 3]
+            out_a = sa + da * (1.0 - sa)
+            safe = np.where(out_a > 1e-6, out_a, 1.0)
+            for ch in range(3):
+                buf[:, :, ch] = np.where(out_a > 1e-6, (grad_rgb[:, :, ch] * sa + buf[:, :, ch] * da * (1.0 - sa)) / safe, 0.0)
+            buf[:, :, 3] = out_a
+        else:
+            _composite_over(buf, (246, 248, 254, 255), rim_m)
+        _composite_over(buf, ink, _rounded_aa_mask(w, h, r, 15))
+        # Dark translucent charcoal interior matching 02_left_rail.png
+        m = inner_m > 0.5
+        buf[m, 0] = 16.0
+        buf[m, 1] = 20.0
+        buf[m, 2] = 28.0
+        buf[m, 3] = 196.0 / 255.0
+        slice_rect = [32, 32, w - 32, h - 32]
+
+    elif kind == "close_btn":
+        r = 34
+        _composite_over(buf, ink, _rounded_aa_mask(w, h, r, 0))
+        _composite_grad_over(buf, (255, 76, 88), (214, 24, 38), 255, _rounded_aa_mask(w, h, r, 8))
+        # 2x supersampled rounded white X + dark drop shadow
+        if ImageDraw is None:
+            raise RuntimeError("Pillow ImageDraw is required")
+        xm = Image.new("RGBA", (w * 2, h * 2), (0, 0, 0, 0))
+        xd = ImageDraw.Draw(xm)
+        pad = int(w * 2 * 0.30)
+        x0, y0, x1, y1 = pad, pad, w * 2 - pad, h * 2 - pad
+        lw = 34
+        xd.line([(x0, y0 + 10), (x1, y1 + 10)], fill=(10, 12, 18, 220), width=lw + 6)
+        xd.line([(x1, y0 + 10), (x0, y1 + 10)], fill=(10, 12, 18, 220), width=lw + 6)
+        for p in ((x0, y0 + 10), (x1, y1 + 10), (x1, y0 + 10), (x0, y1 + 10)):
+            xd.ellipse([p[0] - lw // 2 - 2, p[1] - lw // 2 - 2, p[0] + lw // 2 + 2, p[1] + lw // 2 + 2], fill=(10, 12, 18, 220))
+        xd.line([(x0, y0), (x1, y1)], fill=(255, 255, 255, 255), width=lw)
+        xd.line([(x1, y0), (x0, y1)], fill=(255, 255, 255, 255), width=lw)
+        for p in ((x0, y0), (x1, y1), (x1, y0), (x0, y1)):
+            xd.ellipse([p[0] - lw // 2, p[1] - lw // 2, p[0] + lw // 2, p[1] + lw // 2], fill=(255, 255, 255, 255))
+        xm = xm.resize((w, h), Image.Resampling.LANCZOS)
+        xarr = np.asarray(xm, dtype=np.float32)
+        sa = xarr[:, :, 3] / 255.0
+        da = buf[:, :, 3]
+        out_a = sa + da * (1.0 - sa)
+        safe = np.where(out_a > 1e-6, out_a, 1.0)
+        for ch in range(3):
+            buf[:, :, ch] = np.where(out_a > 1e-6, (xarr[:, :, ch] * sa + buf[:, :, ch] * da * (1.0 - sa)) / safe, 0.0)
+        buf[:, :, 3] = out_a
+        slice_rect = [24, 24, w - 24, h - 24]
+
+    elif kind == "dice_chip":
+        r = 28
+        _composite_over(buf, ink, _rounded_aa_mask(w, h, r, 0))
+        _composite_grad_over(buf, (255, 255, 255), (218, 226, 240), 255, _rounded_aa_mask(w, h, r, 7))
+        slice_rect = [24, 24, w - 24, h - 24]
+
+    else:
+        raise ValueError(f"Unknown UI kit class: {kind}")
+
+    out_u8 = np.zeros((h, w, 4), dtype=np.uint8)
+    out_u8[:, :, :3] = np.clip(np.round(buf[:, :, :3]), 0, 255).astype(np.uint8)
+    out_u8[:, :, 3] = np.clip(np.round(buf[:, :, 3] * 255.0), 0, 255).astype(np.uint8)
+    _ = th
+    return Image.fromarray(out_u8, "RGBA"), slice_rect
+
+
+def _render_snipe_overlays(out_dir: Path) -> dict[str, Path]:
+    """Generate crisp diagonal header sheen and radial sunburst overlays for snipe-stud UI."""
+    created: dict[str, Path] = {}
+
+    # 1. Diagonal sheen overlay (512x128) for studded banners & Shop hero cards
+    w, h = 512, 128
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    diag = xx - yy * 0.55
+    s1 = (diag > 96) & (diag < 168)
+    s2 = (diag > 192) & (diag < 224)
+    s3 = (diag > 368) & (diag < 410)
+    sheen = np.zeros((h, w, 4), dtype=np.uint8)
+    sheen[:, :, :3] = 255
+    alpha = np.where(s1 | s3, 42, 0) + np.where(s2, 26, 0)
+    sheen[:, :, 3] = np.clip(alpha, 0, 255).astype(np.uint8)
+    sheen_path = out_dir / "ui_diagonal_sheen.png"
+    Image.fromarray(sheen, "RGBA").save(sheen_path, "PNG", optimize=True)
+    created["diagonal_sheen"] = sheen_path
+
+    # 2. Radial sunburst rays (512x512) for Featured Deal & Index Completion Reward cards
+    sz = 512
+    yy, xx = np.mgrid[0:sz, 0:sz].astype(np.float32)
+    dx = xx - (sz - 1) * 0.5
+    dy = yy - (sz - 1) * 0.5
+    ang = np.arctan2(dy, dx)
+    rad = np.sqrt(dx * dx + dy * dy) / (sz * 0.5)
+    rays = np.cos(ang * 12.0) > 0.18
+    fade = np.clip(1.0 - rad, 0.0, 1.0) ** 0.85
+    sun = np.zeros((sz, sz, 4), dtype=np.uint8)
+    sun[:, :, :3] = 255
+    sun[:, :, 3] = np.clip(np.where(rays, 72.0 * fade, 0.0), 0, 255).astype(np.uint8)
+    sun_path = out_dir / "ui_sunburst_rays.png"
+    Image.fromarray(sun, "RGBA").save(sun_path, "PNG", optimize=True)
+    created["sunburst_rays"] = sun_path
+
+    return created
+
+
 def _render_voxel_plate(
     kind: str,
     theme_name: str,
-    style_mode: str = "voxel",
+    style_mode: str = "snipe-stud",
 ) -> tuple[Image.Image, list[int]]:
-    """Render one crisp stepped-voxel or crisp-pixel UI plate + exact `SliceCenter` `[l, t, r, b]`."""
+    """Render one crisp Snipe-Stud, stepped-voxel, or crisp-pixel UI plate + exact `SliceCenter` `[l, t, r, b]`."""
+    if style_mode == "snipe-stud":
+        return _render_snipe_stud_plate(kind, theme_name=theme_name)
     spec = KIT_SPECS[kind]
     th = STYLE_THEMES[theme_name]
     w, h = int(spec["w"]), int(spec["h"])
@@ -665,18 +933,23 @@ def emit_uikit_slices_luau(kit_entries: dict[str, dict[str, Any]], asset_prefix:
 def build_kit(
     out_dir: Path,
     theme_name: str,
-    style_mode: str = "voxel",
+    style_mode: str = "snipe-stud",
     prefix_filename: str = "kit_",
     asset_prefix: str = "rbxasset://ui/",
     luau_out: Path | None = None,
     overrides: dict[str, Path] | None = None,
 ) -> dict[str, Any]:
-    """Generate the full 10-asset UI kit (`modal_frame`..`dice_chip`), audit every plate, and emit Luau metadata."""
+    """Generate the full 10-asset UI kit (`modal_frame`..`dice_chip`), plus `snipe-stud` extras, audit every plate, and emit Luau metadata."""
     out_dir.mkdir(parents=True, exist_ok=True)
     entries: dict[str, dict[str, Any]] = {}
     overrides = overrides or {}
 
-    for kind, spec in KIT_SPECS.items():
+    build_specs: list[tuple[str, dict[str, Any]]] = list(KIT_SPECS.items())
+    if style_mode == "snipe-stud":
+        build_specs.append(("rail_tile_rainbow", {**KIT_SPECS["rail_tile"], "tintable": False}))
+        _render_snipe_overlays(out_dir)
+
+    for kind, spec in build_specs:
         fname = f"{prefix_filename}{kind}.png"
         out_path = out_dir / fname
         if kind in overrides and overrides[kind].is_file():
@@ -726,7 +999,7 @@ def main(argv: list[str] | None = None) -> int:
     p_build = sub.add_parser("build", help="Generate complete bespoke UI kit + UiKitSlices.luau")
     p_build.add_argument("--out-dir", type=Path, required=True)
     p_build.add_argument("--theme", choices=sorted(STYLE_THEMES.keys()), default="seal")
-    p_build.add_argument("--style", choices=("voxel", "pixel"), default="voxel")
+    p_build.add_argument("--style", choices=("snipe-stud", "voxel", "pixel"), default="snipe-stud")
     p_build.add_argument("--prefix", default="kit_")
     p_build.add_argument("--asset-prefix", default="rbxasset://ui/")
     p_build.add_argument("--luau-out", type=Path, default=None)

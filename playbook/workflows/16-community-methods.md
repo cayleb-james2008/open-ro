@@ -22,8 +22,8 @@ The game's preset and the art decisions in `decisions/` still come first; these 
 
 Limits: the strongest voxel results in the server come from a private skill ([post](https://discord.com/channels/1574286400965189642/1581242254574751786/1581259730725380259)), and one praised Astra 6.3 one-shot ([post](https://discord.com/channels/1574286400965189642/1581206854674161745/1581206854674161745)) is not proof. Grade every model against the game's references.
 
-## R6 characters
-The server shows no proven method for R6 anime characters. Keep the game preset (R6 body, 2D faces, block hands) and use the 3D defaults above for accessories and props.
+## Blocky R15 characters
+The server shows no proven method for rigged anime bodies from scratch. Build **official Blocky R15 characters** (`Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R15)` with default `0` body part IDs so Roblox spawns official beveled Blocky R15 `MeshPart`s — `UpperTorso`, `LowerTorso`, `Upper/LowerArm`, `Hand`, `Upper/LowerLeg`, `Foot`, `Head` — plus 2D expression faces, 2D shirt & pants, and `roblox-voxel-forge` brick-textured Blender voxel accessories). Keep `owner(2026-12-13)`: `"we should be building r15 characters but keeping the blocky body parts"`.
 
 ## UI and icons
 - Reference packs first: the free packs in `~/Work/assets/ui-packs` (each pack's licence is in its README).

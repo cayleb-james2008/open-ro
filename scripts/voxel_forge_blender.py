@@ -42,7 +42,7 @@ except ImportError:
 SCALE_TIERS: dict[str, dict[str, Any]] = {
     "accessory": {"vox": 0.08, "max_tris": 1600, "tex_res": 256, "ao_dist": 0.14},
     "prop": {"vox": 0.09, "max_tris": 2000, "tex_res": 512, "ao_dist": 0.18},
-    "building": {"vox": 0.35, "max_tris": 4000, "tex_res": 512, "ao_dist": 0.55},
+    "building": {"vox": 0.35, "max_tris": 4000, "tex_res": 1024, "ao_dist": 0.55},
     "map": {"vox": 1.00, "max_tris": 6500, "tex_res": 1024, "ao_dist": 1.40},
 }
 
@@ -258,13 +258,38 @@ def _mul_into_base(m, sock, fac: float = 1.0):
 
 
 def _tile_image(tex_dir: Path, px: int = 64):
-    img = np.full((px, px), 0.5, np.float32)
+    """Generate a crisp classic Roblox square-stud brick print around neutral 0.50."""
+    img = np.full((px, px), 0.50, np.float32)
     yy, xx = np.mgrid[0:px, 0:px]
     u = (xx + 0.5) / px
     v = 1.0 - (yy + 0.5) / px
-    e = 0.045
-    img[(u < e) | (v > 1.0 - e)] = 0.57
-    img[(u > 1.0 - e) | (v < e)] = 0.43
+
+    # Outer brick tile seam
+    img[(u < 0.035) | (v > 0.965)] = 0.58
+    img[(u > 0.965) | (v < 0.035)] = 0.39
+
+    # Crisp 4-sided outline around centered square stud (readable on light & dark colors)
+    ring_outer = (u >= 0.21) & (u <= 0.79) & (v >= 0.21) & (v <= 0.79)
+    in_stud = (u >= 0.24) & (u <= 0.76) & (v >= 0.24) & (v <= 0.76)
+    img[ring_outer & ~in_stud] = 0.42
+
+    # Bottom-right cast shadow around raised stud
+    shadow_outer = (
+        ((u >= 0.76) & (u <= 0.82) & (v >= 0.18) & (v <= 0.74))
+        | ((v >= 0.18) & (v <= 0.24) & (u >= 0.26) & (u <= 0.82))
+    )
+    img[shadow_outer] = 0.36
+
+    # Raised square stud bevels + bright cap
+    stud_cap = (u > 0.33) & (u < 0.67) & (v > 0.33) & (v < 0.67)
+    stud_tl = in_stud & ~stud_cap & ((u <= 0.33) | (v > 0.67))
+    stud_br = in_stud & ~stud_cap & ((u >= 0.67) | (v <= 0.33))
+    img[stud_cap] = 0.55
+    img[stud_tl] = 0.68
+    img[stud_br] = 0.30
+    img[in_stud & ~stud_cap & (u >= 0.67) & (v >= 0.67) & ((1.0 - u) < (1.0 - v))] = 0.30
+    img[in_stud & ~stud_cap & (u <= 0.33) & (v <= 0.33) & (u < v)] = 0.68
+
     im = bpy.data.images.new("_voxel_tile_bevel", px, px, is_data=True)
     rgba = np.ones((px, px, 4), np.float32)
     rgba[..., :3] = img[::-1, :, None]
@@ -287,7 +312,7 @@ def _add_tile_and_ao(mat, tile_img, zmin: float, zmax: float, ao_dist: float):
     x2.inputs[1].default_value = (2.0, 2.0, 2.0)
     nt.links.new(uvn.outputs[0], ti.inputs[0])
     nt.links.new(ti.outputs[0], x2.inputs[0])
-    _mul_into_base(mat, x2.outputs[0], 0.62)
+    _mul_into_base(mat, x2.outputs[0], 0.90)
 
     geo = nt.nodes.new("ShaderNodeNewGeometry")
     sep = nt.nodes.new("ShaderNodeSeparateXYZ")
