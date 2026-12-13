@@ -25,8 +25,8 @@ Every Open-Ro game is scored `0-100` across all 7 layers via `python3 scripts/te
    - Run copy/naming hygiene (`./scripts/check_names.py` / `playbook/checks/name-gate/NameGate.luau`) ensuring zero forbidden strings or accidental `"Discord"` wording in store copy.
 2. **Layer 2 — Real-Module Server/Client Specs & Edge Fakes (`tests/*.spec.luau`, 15 pts):**
    - Require real `Server`/`Client`/`Shared` Luau modules under Lune with edge-only Roblox API fakes (never Studio mocks masking live code paths) and run `stylua --check` + `selene` + `scripts/luau_slop_audit.py`.
-3. **Layer 3 — Core-Loop, R15 Rig & Weather E2E State Transitions (15 pts):**
-   - Assert core progression loops (cascading dice multiplication reveals, summon/capture/launch transitions, offline cap).
+3. **Layer 3 — Core-Loop, Card-Flip Casino Ladder, R15 Rig & Weather E2E State Transitions (15 pts):**
+   - Assert core progression loops: **Pixel-Art Card-Flip Multiplier Deck** (Silver/Gold/Diamond cards multiplying together, **ZERO 3D dice cubes**), **Glowing Seal Capsule / Cosmic Egg `[1 in ___]` Iterative Casino Escalation Ladder**, **Clean Top-3-Cards-Only Multi-Banner Summon UI** (no painted backdrop art behind featured cards), and offline cap.
    - Assert R15 rig joint integrity (`Motor6D` count `>= 15`, `baseC0` caching, `RenderStepped` FK for anchored NPCs) and dynamic Weather map transformations (`Clear`/`Snowfall`/`Rainstorm`, physical `SnowCap` coverage, player-following emitters, Low-FX scaling).
 4. **Layer 4 — Frame-by-Frame Filmstrip Motion Gates (15 pts):**
    - Capture multi-frame bursts (6 frames at `0.25s` cadence) in headless Studio for every character idle/walk/attack, launch/wrap sequence, and dice/summon burst.
@@ -39,7 +39,7 @@ Every Open-Ro game is scored `0-100` across all 7 layers via `python3 scripts/te
 6. **Layer 6 — Audio Normalization, Volume/Mute & Copyright Audit (10 pts):**
    - Verify copyright-free House Jazz / Jazz Rap / Boom Bap BGM (`-20 LUFS`) and warm deep thwoky UI/gameplay SFX (`-14 LUFS`, `peak < -1.0 dBTP`, zero `ES_`/Epidemic Sound assets) via `audio_suite_audit.py`, plus `SoundManager` mute/volume tests.
 7. **Layer 7 — Launch Readiness (15 pts):**
-   - `2+2+2` 6-ad graphics (`1920x1080`: 2 fresh original iconic movie poster references sourced from Pinterest per game under `art/references/pinterest/` with pin URL + sha256 — never recycling UACG/earlier posters or the mid torn-paper Sukuna pattern — + 2 reference-game style ads + 2 fresh concepts; **zero generic/invented anime characters** anywhere, and all 6 strictly preserving the target game's native character art style by passing both the Pinterest poster and a native character asset as `--ref-image`) + `512x512` icon (`05-ads.md`).
+   - `2+2+2` 6-ad graphics (`1920x1080`: 2 fresh original iconic movie poster references sourced from Pinterest per game under `art/references/pinterest/` with pin URL + sha256 — never recycling UACG/earlier posters or the mid torn-paper Sukuna pattern — + 2 reference-game style ads + 2 fresh concepts; **ZERO generic/stereotypical anime characters** — **Real IP Characters ONLY** backed by stylized Pinterest fanart `--ref-image` inputs saved under `art/references/pinterest/`, **zero 3D dice in ads**, and all 6 strictly preserving the target game's native character art style) + `512x512` icon (`05-ads.md`).
    - Zero-intro gameplay hover video passing `scripts/gameplay_video.py check` (`09-gameplay-video.md`).
    - Validated Discord server blueprint via `scripts/discord_server_provision.py --dry-run --blueprint docs/launch/discord-server-blueprint.json --state-out playbook/state/<game>.md --json` (`06-discord.md`).
    - Asset staging/parity (`stage_studio_assets.py --all --strict` / `scripts/release_parity.py`).
