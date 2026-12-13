@@ -1,4 +1,4 @@
-"""Unit tests for scripts/escaped_defect_audit.py covering all 6 graduated live Studio defect classes."""
+"""Unit tests for scripts/escaped_defect_audit.py covering all 8 graduated live Studio & desktop defect classes."""
 
 from __future__ import annotations
 
@@ -131,8 +131,139 @@ def test_check6_symmetric_stair_exit_clearance() -> None:
     assert res_good["ok"] is True
 
 
+def test_check7_loading_screen_and_plot_sign_prompts(tmp_path: Path) -> None:
+    root = _make_minimal_game(tmp_path)
+    (root / "game" / "src" / "Server" / "PlotBuilder.luau").write_text(
+        'local function buildPlot(pm)\n'
+        '    local fenceSign = makeWoodenSign(pm, "FenceSign")\n'
+        '    makePrompt(fenceSign, "Upgrade Fence", "Fence")\n'
+        '    local p = Instance.new("ProximityPrompt")\n'
+        '    p.ActionText = "Train"\n'
+        '    p.Parent = plotTrainerPad\n'
+        'end\n',
+        encoding="utf-8",
+    )
+    res = eda.audit_game_escaped_defects(root)
+    assert res["ok"] is False
+    assert sum("PLOT_SIGN_PROXIMITY_PROMPT" in e for e in res["errors"]) == 2
+    assert any("MISSING_LOADING_SCREEN" in w for w in res["warnings"])
+
+    # Now replace prompts with clickable SurfaceGui TextButton + ClickDetector & add compliant LoadingScreen
+    (root / "game" / "src" / "Server" / "PlotBuilder.luau").write_text(
+        'local function buildPlot(pm)\n'
+        '    local fenceSign = makeWoodenSign(pm, "FenceSign")\n'
+        '    local btn = Instance.new("TextButton"); btn.Parent = fenceGui\n'
+        '    local cd = Instance.new("ClickDetector"); cd.Parent = fenceSign\n'
+        'end\n',
+        encoding="utf-8",
+    )
+    (root / "game" / "src" / "Client" / "LoadingScreen.client.luau").write_text(
+        'local ContentProvider = game:GetService("ContentProvider")\n'
+        'if workspace:GetAttribute("CaptureDebugHotkeys") then return end\n'
+        'ContentProvider:PreloadAsync(assets)\n',
+        encoding="utf-8",
+    )
+    res_clean = eda.audit_game_escaped_defects(root)
+    assert res_clean["checks"]["loading_screen_and_plot_ux"]["ok"] is True
+    assert res_clean["checks"]["loading_screen_and_plot_ux"]["has_loading_screen"] is True
+    assert res_clean["checks"]["loading_screen_and_plot_ux"]["warnings"] == []
+
+
+def test_check8_catches_fullsuit_solid_aura_snow_blowout_and_stair_neon(tmp_path: Path) -> None:
+    root = _make_minimal_game(tmp_path)
+    (root / "game" / "src" / "Shared" / "Units").mkdir(parents=True)
+    (root / "game" / "src" / "Shared" / "Units" / "CatalogOutfits.luau").write_text(
+        'local CatalogOutfits = {\n'
+        '    HollowReaper = {\n'
+        '        fullSuit = true,\n'
+        '    },\n'
+        '    SolarStriker = {\n'
+        '        fullSuit = false,\n'
+        '        backAccessory = "125333928414178",\n'
+        '    },\n'
+        '    FlameKnight = {\n'
+        '        fullSuit = false,\n'
+        '        backAccessory = "99999999999", -- flame aura backbling\n'
+        '    },\n'
+        '}\n'
+        'return CatalogOutfits\n',
+        encoding="utf-8",
+    )
+    (root / "game" / "src" / "Client" / "WeatherManager.client.luau").write_text(
+        'local SNOW_TURF_LIGHT = Color3.fromRGB(240, 248, 255)\n'
+        'local SNOW_TURF_DARK = Color3.fromRGB(138, 156, 178)\n'
+        'local PRESETS = {\n'
+        '    Snow = {\n'
+        '        bloomIntensity = 0.45,\n'
+        '    },\n'
+        '    Sunny = {\n'
+        '        bloomIntensity = 0.50,\n'
+        '    },\n'
+        '}\n',
+        encoding="utf-8",
+    )
+    (root / "game" / "src" / "Server" / "HubStairs.luau").write_text(
+        'local strip = Instance.new("Part")\n'
+        'strip.Name = "StairGlow_East"\n'
+        'strip.Material = Enum.Material.Neon\n',
+        encoding="utf-8",
+    )
+    res = eda.audit_game_escaped_defects(root)
+    assert res["ok"] is False
+    c8_errs = res["checks"]["character_aura_and_snow_safety"]["errors"]
+    assert any("FULLSUIT_REGRESSION" in e for e in c8_errs)
+    assert sum("SOLID_MESH_AURA_BACKBLING" in e for e in c8_errs) == 2
+    assert sum("SNOW_ALBEDO_TOO_BRIGHT" in e for e in c8_errs) == 1
+    assert sum("SNOW_BLOOM_TOO_HIGH" in e for e in c8_errs) == 1
+    assert sum("ARCHITECTURAL_NEON_OUTLINE" in e for e in c8_errs) == 1
+
+    # Now fix all four: accessory-based R15, real VFX aura, winter blue-grey snow <=195, bloom <=0.14, stone stairs
+    (root / "game" / "src" / "Shared" / "Units" / "CatalogOutfits.luau").write_text(
+        'local CatalogOutfits = {\n'
+        '    HollowReaper = {\n'
+        '        fullSuit = false,\n'
+        '        hairAccessory = "13127999111",\n'
+        '    },\n'
+        '    SolarStriker = {\n'
+        '        fullSuit = false,\n'
+        '        backAccessory = "11223344556", -- solar cape\n'
+        '    },\n'
+        '}\n'
+        'return CatalogOutfits\n',
+        encoding="utf-8",
+    )
+    (root / "game" / "src" / "Client" / "WeatherManager.client.luau").write_text(
+        'local SNOW_TURF_LIGHT = Color3.fromRGB(162, 178, 198)\n'
+        'local SNOW_TURF_DARK = Color3.fromRGB(138, 156, 178)\n'
+        'local PRESETS = {\n'
+        '    Snow = {\n'
+        '        bloomIntensity = 0.14,\n'
+        '    },\n'
+        '    Sunny = {\n'
+        '        bloomIntensity = 0.50,\n'
+        '    },\n'
+        '}\n',
+        encoding="utf-8",
+    )
+    (root / "game" / "src" / "Server" / "HubStairs.luau").write_text(
+        'local step = Instance.new("Part")\n'
+        'step.Name = "HubStairStep_East"\n'
+        'step.Material = Enum.Material.SmoothPlastic\n',
+        encoding="utf-8",
+    )
+    res_clean = eda.audit_game_escaped_defects(root)
+    assert res_clean["checks"]["character_aura_and_snow_safety"]["ok"] is True
+    assert res_clean["checks"]["character_aura_and_snow_safety"]["errors"] == []
+
+
 def test_clean_repo_passes_cli_exit_zero(tmp_path: Path, capsys) -> None:
     root = _make_minimal_game(tmp_path)
+    (root / "game" / "src" / "Client" / "LoadingScreen.client.luau").write_text(
+        'local ContentProvider = game:GetService("ContentProvider")\n'
+        'if workspace:GetAttribute("CaptureDebugHotkeys") then return end\n'
+        'ContentProvider:PreloadAsync({ "rbxasset://demo/ui/icon_cash.png" })\n',
+        encoding="utf-8",
+    )
     (root / "game" / "src" / "Client" / "CleanUI.luau").write_text(
         'local ContentProvider = game:GetService("ContentProvider")\n'
         'ContentProvider:PreloadAsync({ "rbxasset://demo/ui/icon_cash.png" })\n'

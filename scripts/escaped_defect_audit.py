@@ -2,8 +2,8 @@
 """Permanent escaped-defect static & spatial gate for Roblox game repos (Open-Ro).
 
 Graduates recurring defects caught during live `:99` blind persona playtests
-(`apx-live1..3`, `seal-live2..3`, `fly-live2..3`) into fast offline gates run
-BEFORE launching Roblox Studio:
+(`apx-live1..3`, `seal-live2..4`, `fly-live2..3`) and desktop playtests into
+fast offline gates run BEFORE launching Roblox Studio:
 
   1. `ui_kit_and_assets`: validates every literal `applyKitPlate(..., "<key>")` /
      `UiKitSlices["<key>"]` against `UiKitSlices*.luau` AND checks every `ui/*.png`
@@ -23,6 +23,14 @@ BEFORE launching Roblox Studio:
   6. `symmetric_exit_clearance`: provides AABB clearance grading
      (`check_symmetric_exit_clearance`) verifying symmetric stairs/portals are never
      obstructed by hub rails, curbs, or gates.
+  7. `loading_screen_and_plot_ux`: verifies animated loading screen presence
+     (with `PreloadAsync` readiness & `CaptureDebugHotkeys` bypass) and bans
+     `[E]` `ProximityPrompt` clutter on wooden plot upgrade signs (`FenceSign`,
+     `SlotsSign`, `TrainerEvolveSign`) and AFK `PlotTrainer` pads.
+  8. `character_aura_and_snow_safety`: bans headless `fullSuit = true` outfit
+     regressions, bans solid mesh aura backblings (`125333928414178` or aura
+     `backAccessory`), caps snow albedo luminance `<= 195` & Snow `BloomEffect`
+     intensity `<= 0.15`, and bans neon/Highlight outlines on stairs/architecture.
 
 Usage:
   python3 scripts/escaped_defect_audit.py audit --game-root /path/to/game --json
@@ -77,6 +85,42 @@ RE_USER_FACING_PROP = re.compile(
     re.IGNORECASE,
 )
 RE_FATE_CARD_PRESENT = re.compile(r'(?:FateCard|Fate\s*Card|card_silver|card_gold|card_diamond)', re.IGNORECASE)
+
+# 7. Loading screen & plot upgrade sign / AFK pad ProximityPrompt ban
+RE_LOADING_SCREEN_IDENT = re.compile(
+    r'(?:LoadingScreen|LoadingOverlay|LoadingSplash|BootLoading|IntroLoading)',
+    re.IGNORECASE,
+)
+RE_PLOT_SIGN_PROMPT_CALL = re.compile(
+    r'(?:makePrompt|addPrompt|createPrompt)\s*\(\s*[A-Za-z0-9_.]*(?:FenceSign|SlotsSign|TrainerEvolveSign|PlotTrainer|TrainPad|UpgradeSign)[A-Za-z0-9_.]*',
+    re.IGNORECASE,
+)
+RE_PLOT_SIGN_PROMPT_PARENT = re.compile(
+    r'\.Parent\s*=\s*[A-Za-z0-9_.]*(?:FenceSign|SlotsSign|TrainerEvolveSign|PlotTrainer|TrainPad|UpgradeSign)[A-Za-z0-9_.]*',
+    re.IGNORECASE,
+)
+RE_PROXIMITY_PROMPT_NEW = re.compile(r'Instance\.new\s*\(\s*["\']ProximityPrompt["\']\s*\)')
+
+# 8. Character fullSuit / solid mesh aura backblings, Snow albedo/bloom, stair neon outlines
+BANNED_SOLID_AURA_ASSET_IDS = frozenset({"125333928414178"})
+RE_FULLSUIT_TRUE = re.compile(r'\bfullSuit\s*=\s*true\b')
+RE_BACK_ACCESSORY_ASSIGN = re.compile(r'\bbackAccessory\s*=\s*["\']([^"\']+)["\']')
+RE_SNOW_RGB_ASSIGN = re.compile(
+    r'(?:SNOW_(?:TURF|GROUND|FOLIAGE|CAP|DRIFT|TERRAIN|PATH)[A-Za-z0-9_]*|SnowCap[A-Za-z0-9_.]*\.Color|snowColor)\s*=\s*Color3\.fromRGB\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)',
+    re.IGNORECASE,
+)
+RE_SNOW_PRESET_HEADER = re.compile(
+    r'(?:["\']Snow(?:fall)?["\']|\bSnow(?:fall)?\s*=\s*\{|activeWeather\s*==\s*["\']Snow(?:fall)?["\']|weatherId\s*==\s*["\']Snow(?:fall)?["\'])',
+    re.IGNORECASE,
+)
+RE_BLOOM_INTENSITY_VAL = re.compile(
+    r'(?:bloomIntensity|BloomIntensity|bloom\.Intensity)\s*=\s*(\d+(?:\.\d+)?)',
+)
+RE_STAIR_NEON = re.compile(
+    r'(?:StairGlow|StairOutline|StairNeon|ArchOutline|ArchGlow)[A-Za-z0-9_]*',
+    re.IGNORECASE,
+)
+RE_MATERIAL_NEON = re.compile(r'Enum\.Material\.Neon\b')
 
 
 def _strip_luau_comments(src: str) -> str:
@@ -385,6 +429,147 @@ def check_symmetric_exit_clearance(
     return {"ok": len(errors) == 0, "checked_exits": len(exits), "checked_obstacles": len(obstacles), "errors": errors}
 
 
+def check_loading_screen_and_plot_ux(game_root: Path, src_files: list[Path]) -> dict[str, Any]:
+    """Check 7: verify animated loading screen readiness & ban [E] ProximityPrompts on plot signs/AFK pads."""
+    errors: list[str] = []
+    warnings: list[str] = []
+
+    loading_files: list[tuple[str, str]] = []
+
+    for fp in src_files:
+        rel = fp.relative_to(game_root).as_posix()
+        txt = _strip_luau_comments(fp.read_text(encoding="utf-8", errors="replace"))
+        lines = txt.splitlines()
+
+        if RE_LOADING_SCREEN_IDENT.search(fp.name) or RE_LOADING_SCREEN_IDENT.search(txt):
+            loading_files.append((rel, txt))
+
+        for idx, line in enumerate(lines):
+            if RE_PLOT_SIGN_PROMPT_CALL.search(line):
+                errors.append(
+                    f"PLOT_SIGN_PROXIMITY_PROMPT: {rel}:{idx + 1} attaches a ProximityPrompt to a plot upgrade sign or AFK pad "
+                    f"(use clickable SurfaceGui TextButton + ClickDetector on wooden signs; AFK PlotTrainer needs zero [E] prompt)"
+                )
+            elif RE_PROXIMITY_PROMPT_NEW.search(line):
+                window = "\n".join(lines[idx : min(len(lines), idx + 12)])
+                if RE_PLOT_SIGN_PROMPT_PARENT.search(window):
+                    errors.append(
+                        f"PLOT_SIGN_PROXIMITY_PROMPT: {rel}:{idx + 1} parents ProximityPrompt to a plot upgrade sign or AFK pad "
+                        f"(use clickable SurfaceGui TextButton + ClickDetector on wooden signs; AFK PlotTrainer needs zero [E] prompt)"
+                    )
+
+    if not loading_files:
+        warnings.append(
+            "MISSING_LOADING_SCREEN: no animated LoadingScreen found (add LoadingScreen with ContentProvider:PreloadAsync readiness, fade-out, and CaptureDebugHotkeys bypass)"
+        )
+    else:
+        combined_loading = "\n".join(txt for _, txt in loading_files)
+        if "PreloadAsync" not in combined_loading:
+            warnings.append(
+                "LOADING_SCREEN_NO_PRELOAD: LoadingScreen does not wait on ContentProvider:PreloadAsync readiness"
+            )
+        if "CaptureDebugHotkeys" not in combined_loading:
+            warnings.append(
+                "LOADING_SCREEN_NO_DEBUG_BYPASS: LoadingScreen should auto-bypass when CaptureDebugHotkeys is active"
+            )
+
+    return {
+        "ok": len(errors) == 0,
+        "has_loading_screen": len(loading_files) > 0,
+        "errors": errors,
+        "warnings": warnings,
+    }
+
+
+def check_character_aura_and_snow_safety(
+    game_root: Path,
+    src_files: list[Path],
+    *,
+    max_snow_luminance: float = 195.0,
+    max_snow_bloom: float = 0.15,
+) -> dict[str, Any]:
+    """Check 8: ban fullSuit regressions & solid mesh aura backblings; enforce snow albedo/bloom caps & zero stair neon."""
+    errors: list[str] = []
+    warnings: list[str] = []
+
+    for fp in src_files:
+        rel = fp.relative_to(game_root).as_posix()
+        raw = fp.read_text(encoding="utf-8", errors="replace")
+        raw_lines = raw.splitlines()
+        txt = _strip_luau_comments(raw)
+        lines = txt.splitlines()
+
+        # 8a. Headless fullSuit = true regressions (in outfit catalogs / unit tables)
+        if "outfit" in fp.name.lower() or "catalog" in fp.name.lower() or "units" in rel.lower():
+            for m in RE_FULLSUIT_TRUE.finditer(txt):
+                line_no = txt.count("\n", 0, m.start()) + 1
+                errors.append(
+                    f"FULLSUIT_REGRESSION: {rel}:{line_no} sets `fullSuit = true` "
+                    f"(use Cosplay Forge / accessory-based R15 hair + clothing + weapons so characters never render headless)"
+                )
+
+        # 8b. Solid mesh aura backblings (banned asset IDs or aura-tagged backAccessory)
+        for line_no, line in enumerate(lines, start=1):
+            for banned_id in BANNED_SOLID_AURA_ASSET_IDS:
+                if banned_id in line:
+                    errors.append(
+                        f"SOLID_MESH_AURA_BACKBLING: {rel}:{line_no} uses banned solid mesh aura backbling {banned_id!r} "
+                        f"(build real ParticleEmitter + Beam + PointLight VFX aura instead)"
+                    )
+            m_back = RE_BACK_ACCESSORY_ASSIGN.search(line)
+            if m_back:
+                asset_id = m_back.group(1)
+                raw_line = raw_lines[line_no - 1] if line_no - 1 < len(raw_lines) else line
+                if asset_id not in BANNED_SOLID_AURA_ASSET_IDS and "aura" in raw_line.lower():
+                    errors.append(
+                        f"SOLID_MESH_AURA_BACKBLING: {rel}:{line_no} assigns aura backAccessory {asset_id!r} "
+                        f"(build real ParticleEmitter + Beam + PointLight VFX aura instead)"
+                    )
+
+        # 8c. Snow albedo luminance cap (<= 195)
+        for m in RE_SNOW_RGB_ASSIGN.finditer(txt):
+            r, g, b = int(m.group(1)), int(m.group(2)), int(m.group(3))
+            lum = 0.299 * r + 0.587 * g + 0.114 * b
+            if lum > max_snow_luminance:
+                line_no = txt.count("\n", 0, m.start()) + 1
+                errors.append(
+                    f"SNOW_ALBEDO_TOO_BRIGHT: {rel}:{line_no} snow Color3.fromRGB({r},{g},{b}) luminance={lum:.1f} > {max_snow_luminance:.0f} "
+                    f"(use cool winter blue-grey <= {max_snow_luminance:.0f} so snow never blows out white)"
+                )
+
+        # 8d. Snow BloomEffect.Intensity cap (<= 0.15)
+        if "weather" in fp.name.lower() or "Snow" in txt:
+            for idx, line in enumerate(lines):
+                if RE_SNOW_PRESET_HEADER.search(line):
+                    # Inspect up to 16 lines within this snow block, stopping if another weather preset starts
+                    for j in range(idx, min(len(lines), idx + 16)):
+                        if j > idx and re.search(
+                            r'(?:["\'](?:Sunny|Clear|Rain|Rainstorm|Storm|Night|Ember|Eclipse|Sakura|BloodMoon)["\']|\b(?:Sunny|Clear|Rain|Rainstorm|Storm|Night|Ember|Eclipse|Sakura|BloodMoon)\s*=\s*\{|\belseif\b|\belse\b)',
+                            lines[j],
+                            re.IGNORECASE,
+                        ):
+                            break
+                        bm = RE_BLOOM_INTENSITY_VAL.search(lines[j])
+                        if bm:
+                            val = float(bm.group(1))
+                            if val > max_snow_bloom:
+                                errors.append(
+                                    f"SNOW_BLOOM_TOO_HIGH: {rel}:{j + 1} Snow preset Bloom intensity={val:.2f} > {max_snow_bloom:.2f} cap"
+                                )
+
+        # 8e. Zero architectural / stair neon outlines
+        for idx, line in enumerate(lines):
+            if RE_STAIR_NEON.search(line):
+                window = "\n".join(lines[max(0, idx - 2) : min(len(lines), idx + 8)])
+                if RE_MATERIAL_NEON.search(window):
+                    errors.append(
+                        f"ARCHITECTURAL_NEON_OUTLINE: {rel}:{idx + 1} applies Enum.Material.Neon to stair/architectural outline "
+                        f"(keep Highlight/neon outlines strictly on characters & seals)"
+                    )
+
+    return {"ok": len(errors) == 0, "errors": errors, "warnings": warnings}
+
+
 def audit_game_escaped_defects(game_root: Path, *, strict_warnings: bool = False) -> dict[str, Any]:
     """Run all static escaped-defect gates against `game_root`."""
     if not game_root.is_dir():
@@ -396,6 +581,8 @@ def audit_game_escaped_defects(game_root: Path, *, strict_warnings: bool = False
     c3 = check_scrolling_and_modal_preload(game_root, src_files)
     c4 = check_topbar_and_click_sinks(game_root, src_files)
     c5 = check_copy_tofu_and_sprite_parity(game_root, src_files)
+    c7 = check_loading_screen_and_plot_ux(game_root, src_files)
+    c8 = check_character_aura_and_snow_safety(game_root, src_files)
 
     checks = {
         "ui_kit_and_assets": c1,
@@ -403,6 +590,8 @@ def audit_game_escaped_defects(game_root: Path, *, strict_warnings: bool = False
         "scrolling_and_modal_preload": c3,
         "topbar_and_click_sinks": c4,
         "copy_tofu_and_sprite_parity": c5,
+        "loading_screen_and_plot_ux": c7,
+        "character_aura_and_snow_safety": c8,
     }
     all_errors = [e for c in checks.values() for e in c["errors"]]
     all_warnings = [w for c in checks.values() for w in c["warnings"]]
