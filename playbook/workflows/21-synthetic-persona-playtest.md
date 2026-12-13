@@ -7,7 +7,7 @@ updated: 2026-12-13
 # Synthetic Player Persona Playtest (15–20 Min Blind Cold-Play Loop)
 
 Skills: `studio-pipeline`, `game-feel-juice`, `ui-critic-rubric`, `roblox-craft-bar`, `world-craft-bar`.
-Tools: `scripts/persona_playtest.py`, `scripts/blender_scene_grader.py`, `scripts/verify_captures.py`, `scripts/anim_filmstrip_check.py`.
+Tools: `scripts/persona_playtest.py`, `scripts/studio_quick_signin.py`, `scripts/blender_scene_grader.py`, `scripts/verify_captures.py`, `scripts/anim_filmstrip_check.py`.
 Personas: [playbook/personas/README.md](../personas/README.md) (`01` through `06`).
 
 owner(2026-12-13): *"we could create a bunch of different profiles, which could just be as simple as .md files or prompts for agents that will put them in perspectives of different types of players attracted to our game ... We're not going for everybody, we're going for one niche, and that's the steal a blank niche ... hand them the game in an environment and say play for 15-20 minutes straight, let me know what's confusing for the player, how you like it, and what definitely needs improvements based on the gameplay."*
@@ -63,6 +63,16 @@ Never burn live `:99` Studio time discovering layout crushes, buried meshes, or 
 Every iteration BEFORE handing a build back to the owner MUST include BOTH:
 1. **Proactive Full-Game Senior-Review Quality Pass:** Audit every screen, modal, badge contrast (`SECRET`/`LEGENDARY` legibility), layout alignment (`0` overlaps at desktop & phone), animation, retention loops (Index Zone Completion Rewards, Hot-Streak/Pity meter, non-intrusive Rare-Catch banner, Offline Earnings modal), and core gameplay loop — NEVER ship merely minimal patches for the owner's named points.
 2. **Live `:99` Blind Synthetic Persona Playtests + `0–10` Ideal-Player Scoreboard + Cold Visual Check:** Run blind persona playtest(s) via `scripts/persona_playtest.py` (`CaptureDebugHotkeys = OFF`), fix **ALL `blocker` and `major` findings**, reach **`ready_for_owner == true`** (`overall_score >= 8.5/10`, hard blockers cap `<= 5.0`, majors cap `<= 8.4`), and complete a fresh **cold visual capture check** (`read_file` on desktop/mobile screenshots and filmstrips) before queueing the game for the owner.
+
+## Studio OAuth Expiry Recovery (`Login via Browser` / `Quick Sign-in`)
+
+If a `:99` run fails to authenticate (`invalid_grant: Token has been revoked`), recover the saved Vinegar Studio session cleanly using `scripts/studio_quick_signin.py` before resuming playtests:
+1. Check current text-log state: `python3 scripts/studio_quick_signin.py status --json`.
+2. Launch `org.vinegarhq.Vinegar` (silently pinned on workspace 5 on `:0` if Wine's `msedgewebview2.exe` stalls on `:99`). After ~18s, Studio pops the native Qt `480×198` `Launch Failed` dialog (`[Login via Browser]` at local `(230, 146)`, `[Try Again]` at `(384, 146)`).
+3. Right before approving (so the PKCE `code_challenge`/`state` is fresh), run `python3 scripts/studio_quick_signin.py trigger-browser --display :0 --json` — sends X11 `XSendEvent` onto `[Login via Browser]` and verifies `RbxQt::openUrl` (`https://apis.roblox.com/oauth/v1/authorize`) in the Studio text log *(if WebView2 renders a live 6-character Quick Sign-in code instead, the browser target is `https://www.roblox.com/crossdevicelogin/ConfirmCode`)*.
+4. On the owner's already-logged-in browser (`authorize.roblox.com`), verify **ZERO CAPTCHA, 2FA, or logged-out prompt** — if any appears, **stop immediately** and hand off to the user. Otherwise approve `[Continue]` (`Tab -> Return` via `/usr/bin/wtype`) and `"Open Vinegar Studio?"` (`Tab -> Return` on `roblox-studio-auth://`).
+5. Run `python3 scripts/studio_quick_signin.py await-auth --json` to confirm `Successfully received external login code` + `login [end][success]` + `Authenticated : YES` and wait `5s` for session flush. Close **only** newly opened auth tabs (never disturb the user's tabs/workspace), then gracefully close Studio (`WM_DELETE_WINDOW`) before starting `:99`.
+- **Hard Safety Rules:** NEVER read, copy, print, or modify cookie/credential files (`LoggedInUsersStore`, `.env*`, tokens); NEVER solve or bypass CAPTCHA/2FA gates; always preserve the user's workspace and open tabs.
 
 ## Closing the Loop (Persona Findings -> Permanent Open-Ro Gates)
 
