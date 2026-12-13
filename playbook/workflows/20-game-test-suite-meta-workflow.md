@@ -39,7 +39,7 @@ Every Open-Ro game is scored `0-100` across all 7 layers via `python3 scripts/te
 6. **Layer 6 — Audio Normalization, Volume/Mute & Copyright Audit (10 pts):**
    - Verify copyright-free House Jazz / Jazz Rap / Boom Bap BGM (`-20 LUFS`) and warm deep thwoky UI/gameplay SFX (`-14 LUFS`, `peak < -1.0 dBTP`, zero `ES_`/Epidemic Sound assets) via `audio_suite_audit.py`, plus `SoundManager` mute/volume tests.
 7. **Layer 7 — Launch Readiness (15 pts):**
-   - `2+2+2` 6-ad graphics (`1920x1080`: 2 UACG-style posters banning the mid torn-paper Sukuna pattern, 2 reference-game style ads, 2 fresh concepts) + `512x512` icon (`05-ads.md`).
+   - `2+2+2` 6-ad graphics (`1920x1080`: 2 fresh original iconic movie poster references sourced from Pinterest per game under `art/references/pinterest/` with pin URL + sha256 — never recycling UACG/earlier posters or the mid torn-paper Sukuna pattern — + 2 reference-game style ads + 2 fresh concepts, all strictly preserving the target game's native character art style by passing both the Pinterest poster and a native character asset as `--ref-image`) + `512x512` icon (`05-ads.md`).
    - Zero-intro gameplay hover video passing `scripts/gameplay_video.py check` (`09-gameplay-video.md`).
    - Validated Discord server blueprint via `scripts/discord_server_provision.py --dry-run --blueprint docs/launch/discord-server-blueprint.json --state-out playbook/state/<game>.md --json` (`06-discord.md`).
    - Asset staging/parity (`stage_studio_assets.py --all --strict` / `scripts/release_parity.py`).
