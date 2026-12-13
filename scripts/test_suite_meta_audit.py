@@ -5,7 +5,7 @@ Evaluates any Roblox game repository against Open-Ro's 7-Layer Roblox Game
 Verification Pyramid (0-100 score) and scaffolds starter upgraded `.spec.luau`
 meta-test modules covering escaped Studio defect classes (Weather transforms,
 SoundManager volume/mute, R15 Motor6Ds, cascading Dice multipliers, and
-oversized 2.5D UI icon + ViewportFrame budgets).
+crisp 2.5D UI icon + ViewportFrame budgets).
 
 Two subcommands:
   1. `audit --game-root <dir> [--min-score 70] [--json]`:

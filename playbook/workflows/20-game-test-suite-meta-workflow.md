@@ -34,7 +34,7 @@ Every Open-Ro game is scored `0-100` across all 7 layers via `python3 scripts/te
 5. **Layer 5 — Visual UI, ViewportFrame, Icon & Map Quality Audits (15 pts):**
    - Verify desktop (`1920x1080`) and mobile (`844x390`) captures via `scripts/verify_captures.py` and `LAYOUT_AUDIT` (`overlaps=0 clipped=0`).
    - Verify Index/Drawer `ViewportFrame`s via `scripts/character_verify_sheet.py check-viewports` (inner 70% core sampling; synchronous `<= 8` live budget with render-signature guard).
-   - Verify oversized 2.5D icons (`124-132%` buttons, full-width Index pop-out + rarity glows) via `scripts/anime_icon_sheet.py check`.
+   - Verify crisp 2.5D HUD icons (`55–75%` top-peek `6–10px` over edge with zero text/panel overlap, full-width Index pop-out + rarity glows) via `scripts/anime_icon_sheet.py check`.
    - Verify pens (`>= 24x38`), `>= 100`-tri Blender stepped-voxel landmarks, and 3-band hub richness via `scripts/map_quality_audit.py audit`.
 6. **Layer 6 — Audio Normalization, Volume/Mute & Copyright Audit (10 pts):**
    - Verify copyright-free House Jazz / Jazz Rap / Boom Bap BGM (`-20 LUFS`) and warm deep thwoky UI/gameplay SFX (`-14 LUFS`, `peak < -1.0 dBTP`, zero `ES_`/Epidemic Sound assets) via `audio_suite_audit.py`, plus `SoundManager` mute/volume tests.
