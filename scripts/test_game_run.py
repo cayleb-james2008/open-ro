@@ -54,7 +54,7 @@ class GameRun(unittest.TestCase):
         if key:
             keyfile.write_text(key + "\n")
         env = dict(os.environ, GAME_RUN_GAMES=str(self.tmp / "games.json"), GAME_RUN_KEY=str(keyfile),
-                   GAME_RUN_API=self.url, GAME_RUN_HOME=str(self.tmp))
+                   GAME_RUN_API=self.url, GAME_RUN_HOME=str(self.tmp), STUDIO_SEAT_BUSY="false")
         return subprocess.run([sys.executable, str(SCRIPT), "g", *args], env=env, capture_output=True, text=True)
 
     def test_green_run_publishes_the_built_file(self):

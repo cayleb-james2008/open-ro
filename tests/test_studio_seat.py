@@ -13,7 +13,8 @@ SEAT = Path(__file__).resolve().parents[1] / "scripts" / "studio_seat.py"
 class StudioSeatTest(unittest.TestCase):
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp())
-        self.env = dict(os.environ, STUDIO_SEAT_DIR=str(self.dir))
+        self.busy = self.dir / "busy"  # stands in for "a Studio is open"
+        self.env = dict(os.environ, STUDIO_SEAT_DIR=str(self.dir), STUDIO_SEAT_BUSY=f"test -e {self.busy}")
         self.log = self.dir / "order.log"
 
     def start(self, name, *flags, hold=0.0):
@@ -29,6 +30,16 @@ class StudioSeatTest(unittest.TestCase):
         for job in jobs:
             self.assertEqual(job.wait(timeout=30), 0)
         self.assertEqual(self.log.read_text().split(), ["first", "publish", "capture"])
+
+    def test_waits_out_a_studio_that_never_took_the_seat_without_holding_it(self):
+        self.busy.touch()
+        job = self.start("capture")
+        time.sleep(1.5)
+        self.assertFalse(self.log.exists(), "started while another Studio was open")
+        self.assertEqual(self.start("closer", "--reuse").wait(timeout=10), 0)  # no deadlock
+        self.busy.unlink()
+        self.assertEqual(job.wait(timeout=30), 0)
+        self.assertEqual(self.log.read_text().split(), ["closer", "capture"])
 
     def test_plain_flock_users_and_the_wrapper_exclude_each_other(self):
         holder = subprocess.Popen(["flock", str(self.dir / "studio-seat.lock"), "sleep", "2"])
