@@ -21,8 +21,9 @@ Open the game's place, stay in Edit mode, call the Studio MCP tools:
 | `generate_procedural_model` | a parametric part build | docs: 50 in 24 hours |
 
 - Say what it is for, the palette, the style and what must stay clear ("a wide flying lane through the middle"). Give a reference image when there is one.
-- proposed(claude, 2026-12-14): in a voxel-style game the voxel look stays (the 13 Dec voxel-only map rule in `roblox-voxel-forge` still applies to style). Reject smooth output and regenerate it, or build it by hand.
-- Voxel held up close for single meshes when the prompt said "square cubes, stepped edges, no smooth surfaces". One white cloud came out grey. In the scene run, island terrain and clouds came out smooth, so for voxel games generate pieces with `generate_mesh`, not whole scenes.
+- The look comes from his saved references (owner, 2026-12-14: "reference the images"). Snipe for Animals frames (`projects/seal-an-anime/refs/snipe-for-animals/`): blocks with square studs everywhere, stepped terraces, bright saturated colour, string lights and glow. Nothing smooth.
+- proposed(claude, 2026-12-14), from checking against those frames: Cube makes props (stalls, trees, rocks, landmarks) from a written description naming "stepped cubes, square studs, no smooth or rounded shapes". Ground, cliffs and terraces stay studded block parts. Whole-scene runs came out smooth, so do not use them for voxel games.
+- Do not hand Cube a game screenshot as `hintImage`: it came out mangled in 6 of 6 tries. A clean single-object picture is untested.
 - The size you ask for is only approximate: scale the model after generating.
 - Textures arrive after the mesh. Wait about 45 s before judging a screenshot.
 - Anchor everything, check part and triangle counts on a phone, and judge it in real play beside the reference (`playbook/workflows/03-qa-and-playtest.md` rule 37).
