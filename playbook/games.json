@@ -1,5 +1,6 @@
 {
   "anime-pixel-x": {
+    "panel": {"personas": ["01", "07", "08", "09"], "goal": "Anime card battle game you found on your home page."},
     "state": "playbook/state/anime-card-legends.md",
     "dir": "~/Work/projects/anime-card-legends",
     "checks": [
@@ -19,6 +20,7 @@
     ]
   },
   "untitled-anime-card-game": {
+    "panel": {"personas": ["07", "08", "09", "10"], "goal": "Anime card collecting and battle game you found on your home page."},
     "state": "playbook/state/untitled-anime-card-game.md",
     "dir": "~/Work/projects/untitled-anime-card-game-v2",
     "checks": [
@@ -38,6 +40,7 @@
     ]
   },
   "seal-an-anime": {
+    "panel": {"personas": ["01", "07", "08", "09"], "goal": "Anime game where you seal characters, found on your home page."},
     "state": "playbook/state/seal-an-anime.md",
     "dir": "~/Work/projects/seal-an-anime",
     "checks": [
@@ -52,14 +55,15 @@
     ],
     "build": "python3 tools/build_release.py && python3 tools/check_release_assets.py --rbxlx game/build/seal_release.rbxlx --check-reviews",
     "out": "game/build/seal_release.rbxlx",
-    "universeId": 10787581977,
-    "placeId": 84341351928886,
+    "universeId": 10787592136,
+    "placeId": 137686969310858,
     "sources": [
       "game",
       ":!game/build"
     ]
   },
   "fly-anime-into-space": {
+    "panel": {"personas": ["01", "05", "07", "09"], "goal": "Anime flying game you found on your home page."},
     "state": "playbook/state/fly-anime-into-space.md",
     "dir": "~/Work/projects/fly-anime-into-space",
     "checks": [
