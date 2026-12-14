@@ -64,6 +64,7 @@
       "stylua --check game/src game/tests",
       "cd game && selene src",
       "lune run game/tests/fly_core.spec.luau",
+      "lune run game/tests/fly_save.spec.luau",
       "python3 scripts/sim_economy.py --check",
       "python3 scripts/check_names.py"
     ],
