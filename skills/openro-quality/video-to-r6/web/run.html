@@ -2,6 +2,7 @@
 import { captureVideo } from "./capture.js";
 import { captureFromMediaPipe, captureToR6, samplePose, q, m3, v } from "./retarget.js";
 import { toLua, toRbxmx } from "./roblox.js";
+import { captureToR15, sampleR15, toClipLuau, drawR15 } from "./retarget_r15.js";
 
 const PIVOT = { Head: [0, 1, 0], "Right Arm": [1, 0.5, 0], "Left Arm": [-1, 0.5, 0], "Right Leg": [1, -1, 0], "Left Leg": [-1, -1, 0] };
 const OFFSET = { Head: [0, 0.6, 0], "Right Arm": [0.5, -0.5, 0], "Left Arm": [-0.5, -0.5, 0], "Right Leg": [-0.5, -1, 0], "Left Leg": [0.5, -1, 0] };
@@ -31,14 +32,15 @@ function drawPose(ctx, pose, x0, y0, w, h) {
   }
 }
 
-window.convert = async (name, frames) => {
+window.convert = async (name, frames, rig, loop) => {
   // a blob is fully seekable; the little local server is not, and every frame would be the first one
   const url = URL.createObjectURL(await (await fetch("clip.webm")).blob());
   const res = await captureVideo(null, { url, model: "heavy", fps: 30 });
   const found = res.frames.filter(Boolean).length;
   if (new Set(res.frames.filter(Boolean).map((f) => f.world[15].x + f.world[16].y)).size < 2)
     throw new Error("Every frame tracked the same pose: the video is frozen or could not be seeked.");
-  const anim = captureToR6(captureFromMediaPipe(res.frames, res.fps), { name, detach: "none" });
+  const capture = captureFromMediaPipe(res.frames, res.fps), r15 = rig === "r15";
+  const anim = r15 ? captureToR15(capture, { name, loop }) : captureToR6(capture, { name, detach: "none" });
   const video = document.createElement("video");
   video.muted = true; video.src = url;
   await new Promise((done) => (video.onloadeddata = done));
@@ -48,13 +50,16 @@ window.convert = async (name, frames) => {
   ctx.fillStyle = "#dfe8f2"; ctx.fillRect(0, 0, sheet.width, sheet.height);
   for (let i = 0; i < frames; i++) {
     const t = (anim.duration * (i + 0.5)) / frames;
-    await new Promise((done) => { video.onseeked = done; video.currentTime = t; });
+    await new Promise((done) => { video.onseeked = done; video.currentTime = t + (anim.offset || 0); });
     const k = Math.min(W / video.videoWidth, H / video.videoHeight);
     ctx.drawImage(video, i * W + (W - video.videoWidth * k) / 2, (H - video.videoHeight * k) / 2, video.videoWidth * k, video.videoHeight * k);
-    drawPose(ctx, samplePose(anim, t), i * W, H, W, H);
+    if (r15) drawR15(ctx, sampleR15(anim, t), i * W, H, W, H);
+    else drawPose(ctx, samplePose(anim, t), i * W, H, W, H);
   }
-  return { lua: toLua(anim), rbxmx: toRbxmx(anim), json: JSON.stringify(anim), sheet: sheet.toDataURL("image/png"),
-    found, total: res.frames.length, seconds: anim.duration, keys: anim.tracks.Torso.length };
+  const files = r15 ? { luau: toClipLuau(anim), json: JSON.stringify(anim) }
+    : { lua: toLua(anim), rbxmx: toRbxmx(anim), json: JSON.stringify(anim) };
+  return { files, sheet: sheet.toDataURL("image/png"), found, total: res.frames.length, seconds: anim.duration,
+    keys: r15 ? anim.poses.length : anim.tracks.Torso.length };
 };
 window.ready = true;
 </script>
