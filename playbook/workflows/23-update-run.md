@@ -14,7 +14,7 @@ Owner, 2026-12-14:
 
 ## 1. Before
 1. Read `state/<game>.md`, the game's preset in `../presets/`, and the last lessons for it.
-2. Write one ranked list: what the owner said first, then what you see playing the live build in real Studio captures, `scripts/escaped_defect_audit.py`, `scripts/persona_playtest.py` and Community Server reports. Rank by what a player hits first.
+2. Run the [player panel](24-player-panel.md) on a fresh build. Then write one ranked list: what the owner said first, then what you see playing the live build in real Studio captures, `scripts/escaped_defect_audit.py`, `scripts/persona_playtest.py` and Community Server reports. Rank by what a player hits first.
 
 ## 2. Fix and add
 3. Every bug gets a check that fails first, then the fix, then the pass ([03 QA](03-qa-and-playtest.md)).
@@ -22,6 +22,10 @@ Owner, 2026-12-14:
 5. Use the factory's current methods: characters and art ([02](02-art-pipeline.md)), thumbnails ([05](05-ads.md)), effects (`vfx-model-pipeline`, not yet proven in Studio on 2026-12-14: see it render before shipping it), maps (`roblox-cube`).
 
 - Run the [game feel gate](26-game-feel-gate.md): every tap explains itself, big moments take the screen, prices are worked out (`proposed(claude, 2026-12-14)`).
+
+## Play it before it is done (hard step)
+owner(2026-12-14): "Not just automated checks. I want actual true playtesting checks done as well. Like playtesting workflows, having agents go in there, play the game itself, and improve on anything that it finds before I find it."
+Run the [player panel](24-player-panel.md) on the build being shipped, plus real Studio captures of every screen the patch changed (phone and desktop). Fix what they find. No run is "done" without that play-through report; if a release goes out before it (a bug fix he asked for at once), the report says so and the play-through follows.
 
 ## 3. Ship
 6. `python3 scripts/game_run.py <game>` checks, playtests and builds. Nothing is sent.
