@@ -32,6 +32,9 @@ The agent reads [`playbook/PLAYBOOK.md`](playbook/PLAYBOOK.md), loads the standi
 | Update cadence and rollout (daily / 3-day / weekly) | [`playbook/workflows/10-update-cadence.md`](playbook/workflows/10-update-cadence.md) |
 | Release packaging and asset parity | [`playbook/workflows/11-release-packaging.md`](playbook/workflows/11-release-packaging.md) |
 | Short-form organic clips and attribution codes | [`playbook/workflows/12-short-form-and-attribution.md`](playbook/workflows/12-short-form-and-attribution.md) |
+| Game test-suite meta-workflow (7-layer pyramid & recursive graduation) | [`playbook/workflows/20-game-test-suite-meta-workflow.md`](playbook/workflows/20-game-test-suite-meta-workflow.md) |
+| Synthetic player persona playtest (6 "Steal a ___" blind profiles) | [`playbook/workflows/21-synthetic-persona-playtest.md`](playbook/workflows/21-synthetic-persona-playtest.md) |
+| Stylized 3D object modeling & SOTA Roblox VFX | [`playbook/workflows/22-object-modeling-and-vfx.md`](playbook/workflows/22-object-modeling-and-vfx.md) |
 
 QA templates: [`e2e-walkthrough-matrix.md`](playbook/workflows/templates/e2e-walkthrough-matrix.md) and [`game-feature-map.md`](playbook/workflows/templates/game-feature-map.md) (user-POV feature map covering Core Summon/Roll, Battle/Tower, AFK Rejoin, Update Log/Codes, and Shop/Progression at `1920x1080` and `844x390`).
 
@@ -43,6 +46,13 @@ All ship gates live under [`playbook/checks/`](playbook/checks/README.md) and [`
 | --- | --- | --- |
 | `NameGate` | [`playbook/checks/name-gate/NameGate.luau`](playbook/checks/name-gate/NameGate.luau) | Scans Luau string literals (skipping comments) against project-configured copy terms while preserving internal save IDs ([guide](playbook/checks/name-gate/README.md)) |
 | `verify_captures.py` | [`scripts/verify_captures.py`](scripts/verify_captures.py) | Validates real Studio screenshots: PNG signature, chunk CRCs, pixel variance (rejects blank/flat frames), and exact desktop (`1920x1080`) or mobile (`844x390`, `844x448`) viewports |
+| `anim_filmstrip_check.py` | [`scripts/anim_filmstrip_check.py`](scripts/anim_filmstrip_check.py) | Verifies animation/cutscene frames (`stddev >= 2.0`), computes pairwise MAD & `% changed pixels` (full frame or `--roi`), stitches labeled `t0..tN` filmstrips, and fails non-zero on `BLANK_FRAME` or `STATIC_ANIMATION` (`< 0.35` MAD) |
+| `character_verify_sheet.py` | [`scripts/character_verify_sheet.py`](scripts/character_verify_sheet.py) | Samples inner 70% core of `ViewportFrame` ROIs in Index/Drawer captures (`check-viewports`, failing empty/solid slots by index) and stitches labeled Reference vs In-Game character sheets (`compare`) |
+| `anime_icon_sheet.py` | [`scripts/anime_icon_sheet.py`](scripts/anime_icon_sheet.py) | Slices `3x3` icon sheets into centered `256x256` RGBA PNGs via corner-seeded flood-fill + soft edge feathering (`slice`, preserving dark comic outlines) and validates RGBA/transparency/stddev/border clipping (`check`) |
+| `map_quality_audit.py` | [`scripts/map_quality_audit.py`](scripts/map_quality_audit.py) | Audits `WorldBuilder.luau` pen dimensions (`>= 24x38`), counts nontrivial `>= 100`-tri/voxel landmark `.luau` meshes (`>= 6`), and scores hub capture richness across 3 horizontal bands |
+| `test_suite_meta_audit.py` | [`scripts/test_suite_meta_audit.py`](scripts/test_suite_meta_audit.py) | Scores any Roblox game repo `0-100` across the 7-Layer Verification Pyramid (`audit`) and scaffolds upgraded Lune `.spec.luau` escaped-defect gates (`scaffold`: Weather, SoundManager, R15 Motor6Ds, Dice cascades, 2.5D icons) |
+| `discord_server_provision.py` | [`scripts/discord_server_provision.py`](scripts/discord_server_provision.py) | Validates `discord-server-blueprint.json` (unique channels, opt-in ping roles only, zero `@everyone`/`@here`, 5 seed posts, permanent invite schema), renders `state/<game>.md`, and supports fail-closed `--apply --token-env` |
+| `persona_playtest.py` | [`scripts/persona_playtest.py`](scripts/persona_playtest.py) | Live headless `:99` X11/XTest blind playtest driver (`start`/`look`/`act`/`note`/`report`/`stop`) running 6 grounded `"Steal a ___"` personas (`playbook/personas/`) with `CaptureDebugHotkeys = OFF`, `REPORT.md`, `summary.json`, and `highlights_sheet.png` |
 | `luau_slop_audit.py` | [`scripts/luau_slop_audit.py`](scripts/luau_slop_audit.py) | Read-only Trust Pyramid audit for Luau repos: >1,000-line non-test files, production `RunService:IsStudio()` mocks, legacy `wait()` / tiny or clustered `task.wait()` hacks, `--!nocheck` / `luacheck: ignore` / `:: any` bypasses, workaround comments, duplicate entry scripts/remote handlers, and missing user-POV feature maps ([guide](playbook/checks/luau-quality/README.md)) |
 | `release_parity.py` | [`scripts/release_parity.py`](scripts/release_parity.py) | Proves `assets.lock.json`, local asset files (SHA-256 and byte size), and uploaded `rbxassetid://` mappings match before publish |
 | `gameplay_video.py` | [`scripts/gameplay_video.py`](scripts/gameplay_video.py) | Records, trims, and verifies real gameplay preview clips so static stills or slow intro cards never ship as video |
@@ -66,6 +76,14 @@ python3 scripts/luau_slop_audit.py /path/to/roblox-game --json
 # Verify desktop and mobile Studio playtest screenshots
 python3 scripts/verify_captures.py check capture-desktop.png --viewport desktop
 python3 scripts/verify_captures.py check capture-mobile.png --viewport mobile
+
+# Verify animation filmstrip motion, Index ViewportFrames, custom icons, and map quality
+python3 scripts/anim_filmstrip_check.py check --dir captures/idle --out strip.png --json
+python3 scripts/character_verify_sheet.py check-viewports --image index.png --grid 4,2,80,140,160,180,16,16 --json
+python3 scripts/anime_icon_sheet.py check --dir art/ui --json
+python3 scripts/map_quality_audit.py audit --world-luau game/src/Server/WorldBuilder.luau --meshes-dir game/src/Shared/Meshes --hub-image hub.png --json
+python3 scripts/test_suite_meta_audit.py audit --game-root /path/to/roblox-game --json
+python3 scripts/discord_server_provision.py --dry-run --blueprint docs/launch/discord-server-blueprint.json --json
 
 # Verify release asset lockfile and uploaded Roblox asset mapping
 python3 scripts/release_parity.py check --lock assets.lock.json --root /path/to/roblox-game

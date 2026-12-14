@@ -38,7 +38,7 @@ updated: 2026-12-12
 ## Art
 - Icons and UI art are always image-generated using reference images of popular Roblox games, with the accepted earlier assets of the set attached as style anchors. Never ship procedural icons.
 - Fix flagged art by editing the original and removing only the violation; boost aura and effects, never soften the style.
-- Thumbnails and ads: attach a stylized Pinterest poster, the 3D model sheet of the base Roblox character, and the stylized anime character picture. The poster style wins and the character becomes a Roblox-model version inside it. New thumbnails build on earlier accepted ones.
+- Thumbnails and ads (owner, 2026-12-14): original concepts only, made as in `workflows/05-ads.md`: attach a top competitor thumbnail for style, a Studio screenshot of our own character, and the stylized anime character picture; the character stays a Roblox-model version. New thumbnails build on earlier accepted ones.
 - Card art keeps the character's own stylization.
 
 ## Naming and public text

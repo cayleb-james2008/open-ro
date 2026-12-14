@@ -5,7 +5,7 @@ description: Zero-lollipop 3D environment, architecture, lighting, and non-overl
 
 # World Craft Bar
 
-Read this before generating, mutating, or approving any 3D world, lobby, arena, island, or Workspace prop.
+Read this before generating, mutating, or approving any 3D world, lobby, arena, island, or Workspace prop. For voxel-style worlds (`Seal an Anime`, `Fly Anime into Space`), also load **`roblox-voxel-forge`** (`scripts/voxel_forge_blender.py`), which enforces **100% voxel-only map construction** (`0` wedges, `0` smooth cylinders/balls, `0` non-voxel flat terrain materials) across all scale tiers.
 
 ## Non-negotiable bar
 

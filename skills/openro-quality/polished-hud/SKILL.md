@@ -7,7 +7,7 @@ description: The quality bar and exact tool loop for a Roblox HUD in OpenRO. Use
 
 For Untitled Anime Card Game and Anime Card Legends, the selected project preset takes precedence: every generated visual must attach an actual relevant Pinterest image and record its pin URL.
 
-Read this before any UI work on a game.
+Read this before any UI work on a game. Also load `roblox-ui-kit-forge` (`scripts/ui_kit_forge.py`) whenever replacing generic `UICorner`/`UIStroke` boxes with a Pixel or Stepped-Voxel 8-piece kit (`6` `ScaleType.Slice` classes + `3` square `1:1` `ScaleType.Fit` classes).
 
 Also read `ui-style-recipes`: **Dark ACX Obsidian** is OpenRO's default UI toolset preset (while still honoring explicit visual references in `.openro/visual_refs/ui/`), and `ui-style-recipes` holds the layout twists, shop, and motion recipes.
 

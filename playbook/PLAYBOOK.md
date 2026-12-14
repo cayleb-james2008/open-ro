@@ -1,7 +1,7 @@
 ---
 type: workflow
 status: active
-updated: 2026-12-12
+updated: 2026-12-13
 ---
 
 # Open-Ro Playbook
@@ -20,6 +20,7 @@ For Untitled Anime Card Game or Anime Card Legends, read its matching file in `p
 ## Pick the workflow
 | Need | File |
 |---|---|
+| Bug, new mechanic, matching a reference screen, lag, a hard choice (read with the matching row below) | `pstack` skill (P-Stack playbooks) |
 | Economy, pacing, balance | `workflows/01-economy-and-balance.md` |
 | Icons, UI, characters, thumbnails, pixel art | `workflows/02-art-pipeline.md` |
 | Test before shipping (Studio, playtest) | `workflows/03-qa-and-playtest.md` |
@@ -35,10 +36,18 @@ For Untitled Anime Card Game or Anime Card Legends, read its matching file in `p
 | UI taste, layout presets, readability floors | `workflows/13-ui-taste-and-presets.md` |
 | Vibe-coding lessons from xQc's Roblox series (kept + rejected) | `workflows/14-vibe-coding-lessons.md` |
 | Ask the game a question, run one test | `workflows/08-ask-your-game.md` |
+| Community methods (kel's vault defaults) | `workflows/16-community-methods.md` |
+| Own edge loop (measure vs public defaults) | `workflows/17-own-edge-loop.md` |
+| ForgeGUI + RoPilot + 8-Piece UI Kit | `workflows/18-forgegui-ropilot-methods.md` |
+| Environment, landscape or scenery (Roblox Cube, owner 14 Dec) | `skills/openro-quality/roblox-cube/SKILL.md` |
+| Blender model & 100% voxel map workflow | `workflows/19-twinplayz-blender-model-method.md` |
+| Game test-suite meta-workflow (7-layer pyramid & recursive graduation) | `workflows/20-game-test-suite-meta-workflow.md` |
+| Synthetic player persona playtest (15–20m blind cold-play via 6 profiles) | `workflows/21-synthetic-persona-playtest.md` |
+| Stylized 3D object modeling (`object-modeling`) & SOTA Roblox VFX | `workflows/22-object-modeling-and-vfx.md` |
 
 ## Notes
-- Skills live in `skills/openro-quality/`, one folder each. Workflows link to them; nothing is duplicated.
+- Skills live in `skills/openro-quality/`, one folder each (`roblox-voxel-forge` and `roblox-ui-kit-forge` are also symlinked into `~/.agents/skills/` for global Claude/Codex/Antigravity/OpenCode access). Workflows link to them; nothing is duplicated.
 - The retired desktop app is not part of Open-Ro. Skills may still name old app tools (`launch_loop`, `ads_propose`, `project_publish`, `asset_forge_auto`...); use the documented workflow or QA script instead and record what could not be verified. The 2026-12-09 retirement is history in `PARKED.md`.
 - Release, upload and announcement authority is centralized in `rules/standing-rules.md`; the selected game preset supplies its game-specific details. A workflow or old note cannot expand that authority.
 - `checks/` lists the gates a build must pass before it ships.
-- The voxel 3D methods (sheet-carve pipeline, code-built voxels, image-to-3D bridge, base-body kit) were removed on 2026-12-12 as unfinished and underperforming. Archive: git tag `archive/voxel-methods-20261212`; what was learned is in `docs/voxel-methods-removed-20261212.md`.
+- Old custom 2026-12-12 voxel experiments (sheet-carve, hunyuan-voxel, three.js previewer) were archived at tag `archive/voxel-methods-20261212` (`docs/voxel-methods-removed-20261212.md`) and replaced on 2026-12-13 with the TwinPlayz-grounded Blender stepped-voxel skill `skills/openro-quality/roblox-voxel-forge/SKILL.md` (`scripts/voxel_forge_blender.py`).

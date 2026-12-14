@@ -1,7 +1,7 @@
 ---
 type: workflow
 status: active
-updated: 2026-12-10
+updated: 2026-12-14
 ---
 
 # Ads
@@ -17,3 +17,16 @@ Owner's words: "copy the pacing of the ad anime pixel legends had ... i just don
 - Hover preview videos for the game tile follow the same rule: actual gameplay, ending on the ultimate/rare moment that entices the click.
 - Roblox Home gameplay videos keep their own rules in `09-gameplay-video.md`.
 - **Sponsored now carries the gameplay video.** Roblox Sponsored campaigns automatically include the experience's uploaded gameplay video alongside the ad thumbnails, so the day-0 no-intro hover preview (first frame real combat -> core loop -> ultimate/rare climax, per `09-gameplay-video.md`) is a launch multiplier, not an optional extra. Ship and upload it before spending on Sponsored; check in Ads Manager / Creator Hub that the campaign is actually carrying the video.
+
+## Thumbnail and ad art: original concepts, made the video's way (owner direction, 2026-12-14)
+owner(2026-12-14): "I want to take away my 2-poster, 2-copy strat, but then for the couple that you generate and iterate on yourself and that are original, out of the thumbnails and the ad art, those should be made with this kind of workflow." (video: https://youtu.be/TbUPmX9HoVA)
+- Deliver per game **2 original concepts** `1920x1080` (`ad05_fresh_a.png`, `ad06_fresh_b.png`) plus the **`512x512` game icon**. The movie-poster pair and the reference-copy pair (`ad01` to `ad04`) are retired for new work.
+  1. Screenshot the thumbnails of games in our niche that have a few thousand players right now; save them with game URL and date under `art/references/competitors/`.
+  2. The writing model turns them into a very detailed image prompt. It does not draw the image.
+  3. The image model gets a reusable style board (Gemini Nano Banana Pro "style", or the same references attached each time): one top thumbnail for the style, a Studio screenshot of **our** character so it copies the real model, and the fan art of the character.
+  4. One moment readable at thumbnail size: close or first-person action, a face that reacts, motion blur and speed streaks, blurred background, real blocky Roblox materials. Reject the glossy generic "3D render" look.
+  5. Fix with an edit pass on the good one instead of starting over. New thumbnails build on earlier accepted ones.
+  6. Compare beside the references (`scripts/bar_check.py`) before showing or launching. Trust a click-through rate only after 1,000 impressions, and start the next batch from what won.
+- **ZERO Generic/Stereotypical Anime Characters & Stylized Pinterest Fanart Lock (Mandatory Across ALL Ads & Icons):** owner(2026-12-13): `"Also remove the stereotypical/generic anime characters form ALL THUMBNAIL ART. ITS NOT ALLOWED. Only Real IP Characters. attach stylized references of the characters you want to be included from pinterest fanart."` EVERY character in ALL thumbnails, ads, and game icons MUST be an **unmistakable Real IP Anime Character** grounded by **stylized Pinterest fanart `--ref-image` inputs** saved under `art/references/pinterest/` with pin URL + sha256 manifest (ZERO generic knights, paladins, or invented warriors). **ZERO 3D dice in ads** — use glowing pixel-art Gold & Diamond Multiplier Cards (`×6`, `×10`, `×12`) + Seal Capsule / Cosmic Egg. Every ad MUST strictly preserve **that target game's own native character art style** — e.g., crisp **2D anime pixel-art sprites** for pixel games like Anime Pixel X, and **blocky Roblox R15+UGC** characters for 3D R15 games like Fly/Seal. Always pass **BOTH** the fresh Pinterest reference AND a native game character asset/screenshot as `--ref-image` inputs.
+- Review every ad contact sheet at full size before launch; regenerate any illegible text, bare torso, gore, wrong character style, or weak focal framing immediately.
+- Never write the word `"Discord"` in Roblox Store descriptions or ad copy — always use `"Community Server"`.

@@ -1,0 +1,76 @@
+{
+  "anime-pixel-x": {
+    "dir": "~/Work/projects/anime-card-legends",
+    "checks": [
+      "bash tools/verify.sh"
+    ],
+    "studio": [
+      "python3 verify/studio_capture_qa.py"
+    ],
+    "build": "python3 tools/build_release.py asset_map.json",
+    "out": "build/AnimeCardLegends.Release.rbxlx",
+    "universeId": 10787424314,
+    "placeId": 92175045901710,
+    "sources": [
+      "src",
+      "tools",
+      "*.project.json"
+    ]
+  },
+  "untitled-anime-card-game": {
+    "dir": "~/Work/projects/untitled-anime-card-game-v2",
+    "checks": [
+      "bash tools/verify.sh"
+    ],
+    "studio": [
+      "python3 tools/studio_verify.py --launch --playtest --teardown"
+    ],
+    "build": "python3 tools/build_release.py ~/Work/scratch/golive/asset_map.json",
+    "out": "build/UntitledAnimeCardGame.Release.rbxlx",
+    "universeId": 10771116814,
+    "placeId": 112916648108736,
+    "sources": [
+      "src",
+      "tools",
+      "*.project.json"
+    ]
+  },
+  "seal-an-anime": {
+    "dir": "~/Work/projects/seal-an-anime",
+    "checks": [
+      "stylua --check game/src game/tests",
+      "cd game && selene src",
+      "lune run game/tests/seal_core.spec.luau",
+      "bash .loop/checks/sim.sh",
+      "bash .loop/checks/names.sh"
+    ],
+    "studio": [
+      "python3 tools/p2_studio_capture.py --run"
+    ],
+    "build": "rojo build game/default.project.json -o game/build/seal_an_anime.rbxlx",
+    "out": "game/build/seal_an_anime.rbxlx",
+    "sources": [
+      "game",
+      ":!game/build"
+    ]
+  },
+  "fly-anime-into-space": {
+    "dir": "~/Work/projects/fly-anime-into-space",
+    "checks": [
+      "stylua --check game/src game/tests",
+      "cd game && selene src",
+      "lune run game/tests/fly_core.spec.luau",
+      "python3 scripts/sim_economy.py --check",
+      "python3 scripts/check_names.py"
+    ],
+    "studio": [
+      "python3 tools/fly_studio_capture.py --run"
+    ],
+    "build": "rojo build game/default.project.json -o build/FlyAnimeIntoSpace.rbxlx",
+    "out": "build/FlyAnimeIntoSpace.rbxlx",
+    "sources": [
+      "game",
+      ":!game/build"
+    ]
+  }
+}

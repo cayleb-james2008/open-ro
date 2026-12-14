@@ -9,9 +9,13 @@ What top tools do differently is workflow, not magic: generated textures from re
 
 ## VFX
 
-1. **Textures are image-generated, not drawn in code.** `vfx_flipbook_generate` without `source_image` (procedural) is only a placeholder. Pass `source_image` (project path of the generated sheet) to import it: it is resized to 1024, black becomes alpha, and an automatic review runs. For anything shipped, generate the sheet with `image_gen` (see `adapter_list`) using 1 to 3 reference images of effects from popular Roblox games plus the earlier accepted sheets of this game as style anchors. Ask for a 4x4 frame sheet on pure black with soft glow, hot white core, coloured falloff. Wording alone never holds a style.
+1. **Baseline: draw each effect in code as layered white flipbooks.** owner(2026-12-14: "this is a super solid vfx method to take aswell, def should be the baseline default") https://youtu.be/7VQpF5ERE0M
+   - `python3 scripts/vfx_flipbook.py build <game>/art/vfx` writes slash, burst, ring and puff, each as `glow`, `rim`, `body`, `core` 4x4 sheets. White on purpose: the game tints them, so one drawing serves every colour. Add new shapes as functions there. `preview <dir> color=#4FC3FF` stacks and tints them for a look.
+   - Play them with `FlipbookVfx.luau` (this folder): `play({glow=id, rim=id, body=id, core=id}, cframe, color, {size=, life=, flat=})`. One emitter per layer, all emitted on the same frame. `rbxasset` ids work only in Studio: upload the 16 sheets with the game's own upload tool before publishing.
+   - Shape rules: thick head and long thin tail, no symmetry, ends taper to points, torn along the direction of travel, nothing within 4 px of a frame edge. Red is for glow, flame or smoke only, never drops.
+   - An image generator alone gives one flat picture with one colour and no timing. Use it for reference art, not for the sheet.
 2. **Stack 4 to 8 layers** (see `game-feel-juice`): core flash, shockwave ring (Beam or flat Part), sparks, soft smoke or glow flipbook, light (PointLight pulse), screen shake, sound. Use `ColorSequence` with 3+ keys, `NumberSequence` that grows then fades, `LightEmission` 0.6 to 1, `Rate` bursts via `Emit`, never constant spam.
-3. **Automatic review.** Every flipbook returns `review.gaps` (blank, no hot core, static, clipped edges, no fade-out). An imported sheet with gaps is refused: regenerate with the gaps named and the earlier sheets attached.
+3. **Compare before calling done.** Capture the effect in Studio and run `python3 scripts/bar_check.py <reference clip or frames> <yours> -o report.png --grade`. It has no taste check of its own, so the gaps it and the fresh grader list are the next round of work.
 4. **Look-and-fix loop.** Trigger the effect in play, take a screenshot at 0.1s, 0.3s and 0.8s, compare with the reference, list the gaps (too flat, too small, no glow, wrong colour), fix, repeat. Done means the gaps are small, not one pass.
 5. **Budget.** Mobile: under 150 live particles per effect, flipbook 1024x1024, reuse emitters.
 6. No blood, gore or substances in any texture (content-safety gate applies).

@@ -1,0 +1,52 @@
+"""Publishing jumps the Studio queue; everything else waits its turn."""
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+SEAT = Path(__file__).resolve().parents[1] / "scripts" / "studio_seat.py"
+
+
+class StudioSeatTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.env = dict(os.environ, STUDIO_SEAT_DIR=str(self.dir))
+        self.log = self.dir / "order.log"
+
+    def start(self, name, *flags, hold=0.0):
+        code = f"import time; open({str(self.log)!r}, 'a').write({name!r} + '\\n'); time.sleep({hold})"
+        return subprocess.Popen([sys.executable, str(SEAT), *flags, "--", sys.executable, "-c", code], env=self.env)
+
+    def test_publish_runs_before_a_job_that_was_waiting_longer(self):
+        jobs = [self.start("first", hold=3)]
+        time.sleep(1)
+        jobs.append(self.start("capture"))
+        time.sleep(1)
+        jobs.append(self.start("publish", "--publish"))
+        for job in jobs:
+            self.assertEqual(job.wait(timeout=30), 0)
+        self.assertEqual(self.log.read_text().split(), ["first", "publish", "capture"])
+
+    def test_plain_flock_users_and_the_wrapper_exclude_each_other(self):
+        holder = subprocess.Popen(["flock", str(self.dir / "studio-seat.lock"), "sleep", "2"])
+        time.sleep(0.5)
+        started = time.time()
+        self.assertEqual(self.start("after").wait(timeout=30), 0)
+        holder.wait()
+        self.assertGreater(time.time() - started, 1.0)
+
+    def test_exit_code_passes_through_and_timeout_gives_up(self):
+        fail = subprocess.run([sys.executable, str(SEAT), "--", "false"], env=self.env)
+        self.assertEqual(fail.returncode, 1)
+        holder = subprocess.Popen(["flock", str(self.dir / "studio-seat.lock"), "sleep", "4"])
+        time.sleep(0.5)
+        gave_up = subprocess.run([sys.executable, str(SEAT), "--wait", "1", "--", "true"], env=self.env, capture_output=True)
+        holder.wait()
+        self.assertEqual(gave_up.returncode, 75)
+
+
+if __name__ == "__main__":
+    unittest.main()

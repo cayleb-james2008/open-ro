@@ -1,7 +1,7 @@
 ---
 type: workflow
 status: active
-updated: 2026-12-10
+updated: 2026-12-13
 ---
 
 # Discord
@@ -17,3 +17,13 @@ Prepare announcements and server changes independently. Ask for approval before 
 4. Draft announcements for updates, codes, events and maintenance with the templates, then obtain approval before posting. Pings only for opt-in roles, never everyone/here; noisy reminders at most twice an hour.
 5. Follow the target game's naming decisions in public text.
 6. A permanent nameless bot invite needs a bot-created invite or a vanity URL. Creating the bot's OAuth invite needs the owner once (Discord CAPTCHA); list it as NEEDS-OWNER instead of working around it.
+7. **Deterministic Blueprint Validation & Provisioning (`scripts/discord_server_provision.py`):**
+   - Author `docs/launch/discord-server-blueprint.json` + `docs/launch/DISCORD-POSTS.md` for every game and validate locally with:
+     ```sh
+     python3 scripts/discord_server_provision.py --dry-run \
+         --blueprint docs/launch/discord-server-blueprint.json \
+         --state-out playbook/state/<game>.md --json
+     ```
+   - The validator enforces unique channel names across categories, opt-in ping roles only (failing hard on any `@everyone` or `@here` mention in roles or posts), all 5 required seed posts (`welcome`, `rules`, `faq`, `codes`, `launch`), and permanent invite schema (`max_age == 0`, zero widget invites).
+   - Applying to Discord (`--apply --token-env <ENV_VAR>`) requires explicit owner approval, reads the Bot token only from the named environment variable (never printing or storing secrets), and fails closed if unset.
+   - In Roblox Store copy (`STORE-COPY.md`), never write `"Discord"` — always write `"Community Server"`.

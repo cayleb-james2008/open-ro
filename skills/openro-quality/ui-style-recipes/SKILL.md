@@ -7,7 +7,7 @@ description: Pick and build a Roblox UI style from the player's references, defa
 
 For Untitled Anime Card Game and Anime Card Legends, the selected project preset takes precedence: every generated visual must attach an actual relevant Pinterest image and record its pin URL.
 
-Read with `polished-hud`. That skill owns the bar (contrast, safe areas, verification). This one owns how a style is chosen and built.
+Read with `polished-hud` and `roblox-ui-kit-forge`. `polished-hud` owns the readability bar (contrast, safe areas, verification). `roblox-ui-kit-forge` (`scripts/ui_kit_forge.py`) owns replacing generic bare `UICorner`/`UIStroke` frames with a bespoke 8-Piece Pixel or Stepped-Voxel UI Kit (`ScaleType.Slice` vs fixed `ScaleType.Fit`). This skill owns how a style is chosen and built.
 
 ## Default UI toolset preset: Dark ACX Obsidian (honor explicit user references)
 
