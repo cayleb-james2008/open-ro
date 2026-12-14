@@ -28,8 +28,7 @@ fast offline gates run BEFORE launching Roblox Studio:
      `[E]` `ProximityPrompt` clutter on wooden plot upgrade signs (`FenceSign`,
      `SlotsSign`, `TrainerEvolveSign`) and AFK `PlotTrainer` pads, and warns on
      redundant global AFK Dojo mats (`WeightDojoMat`) when personal pen pads exist.
-8:   8. `character_aura_and_snow_safety`: bans headless `fullSuit = true` outfit
-     regressions, bans solid mesh aura backblings (`125333928414178` or aura
+8:   8. `character_aura_and_snow_safety`: bans solid mesh aura backblings (`125333928414178` or aura
      `backAccessory`), caps snow albedo luminance `<= 195` & Snow `BloomEffect`
      intensity `<= 0.15`, bans neon/Highlight outlines on stairs/architecture,
      and warns on flat 3D world lighting (missing `ColorCorrectionEffect`/
@@ -109,13 +108,12 @@ RE_PLOT_SIGN_PROMPT_PARENT = re.compile(
 )
 RE_PROXIMITY_PROMPT_NEW = re.compile(r'Instance\.new\s*\(\s*["\']ProximityPrompt["\']\s*\)')
 
-# 8. Character fullSuit / solid mesh aura backblings, Snow albedo/bloom, stair neon outlines
+# 8. Solid mesh aura backblings, Snow albedo/bloom, stair neon outlines
 BANNED_SOLID_AURA_ASSET_IDS = frozenset({"125333928414178"})
 # owner(2026-12-13): "dont use those basic ass crisp 'official animations' thats exactly the slop animations we want to avoid"
 SLOP_OFFICIAL_ANIM_IDS = re.compile(
     r'rbxassetid://(?:109211\d{5}|109212\d{5}|5077\d{4,6}|6561\d{6}|6575\d{6}|6161\d{6}|9100\d{6})'
 )
-RE_FULLSUIT_TRUE = re.compile(r'\bfullSuit\s*=\s*true\b')
 RE_BACK_ACCESSORY_ASSIGN = re.compile(r'\bbackAccessory\s*=\s*["\']([^"\']+)["\']')
 RE_SNOW_RGB_ASSIGN = re.compile(
     r'(?:SNOW_(?:TURF|GROUND|FOLIAGE|CAP|DRIFT|TERRAIN|PATH)[A-Za-z0-9_]*|SnowCap[A-Za-z0-9_.]*\.Color|snowColor)\s*=\s*Color3\.fromRGB\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)',
@@ -525,7 +523,7 @@ def check_character_aura_and_snow_safety(
     max_snow_luminance: float = 195.0,
     max_snow_bloom: float = 0.15,
 ) -> dict[str, Any]:
-    """Check 8: ban fullSuit regressions & solid mesh aura backblings; enforce snow albedo/bloom caps & zero stair neon."""
+    """Check 8: ban solid mesh aura backblings; enforce snow albedo/bloom caps & zero stair neon."""
     errors: list[str] = []
     warnings: list[str] = []
 
@@ -552,15 +550,6 @@ def check_character_aura_and_snow_safety(
             has_custom_flight = True
         if re.search(r'\.PlatformStand\s*=\s*true\b', txt):
             has_platform_stand = True
-
-        # 8a. Headless fullSuit = true regressions (in outfit catalogs / unit tables)
-        if "outfit" in fp.name.lower() or "catalog" in fp.name.lower() or "units" in rel.lower():
-            for m in RE_FULLSUIT_TRUE.finditer(txt):
-                line_no = txt.count("\n", 0, m.start()) + 1
-                errors.append(
-                    f"FULLSUIT_REGRESSION: {rel}:{line_no} sets `fullSuit = true` "
-                    f"(use Cosplay Forge / accessory-based R15 hair + clothing + weapons so characters never render headless)"
-                )
 
         # 8b. Solid mesh aura backblings (banned asset IDs or aura-tagged backAccessory)
         for line_no, line in enumerate(lines, start=1):

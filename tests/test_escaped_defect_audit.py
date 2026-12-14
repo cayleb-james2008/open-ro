@@ -169,7 +169,7 @@ def test_check7_loading_screen_and_plot_sign_prompts(tmp_path: Path) -> None:
     assert res_clean["checks"]["loading_screen_and_plot_ux"]["warnings"] == []
 
 
-def test_check8_catches_fullsuit_solid_aura_snow_blowout_and_stair_neon(tmp_path: Path) -> None:
+def test_check8_allows_fullsuit_catches_solid_aura_snow_blowout_and_stair_neon(tmp_path: Path) -> None:
     root = _make_minimal_game(tmp_path)
     (root / "game" / "src" / "Shared" / "Units").mkdir(parents=True)
     (root / "game" / "src" / "Shared" / "Units" / "CatalogOutfits.luau").write_text(
@@ -211,7 +211,7 @@ def test_check8_catches_fullsuit_solid_aura_snow_blowout_and_stair_neon(tmp_path
     res = eda.audit_game_escaped_defects(root)
     assert res["ok"] is False
     c8_errs = res["checks"]["character_aura_and_snow_safety"]["errors"]
-    assert any("FULLSUIT_REGRESSION" in e for e in c8_errs)
+    assert not any("FULLSUIT" in e for e in c8_errs)  # owner(2026-12-14): full-body suits are the default
     assert sum("SOLID_MESH_AURA_BACKBLING" in e for e in c8_errs) == 2
     assert sum("SNOW_ALBEDO_TOO_BRIGHT" in e for e in c8_errs) == 1
     assert sum("SNOW_BLOOM_TOO_HIGH" in e for e in c8_errs) == 1
