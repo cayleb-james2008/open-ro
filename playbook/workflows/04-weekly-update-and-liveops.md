@@ -1,7 +1,7 @@
 ---
 type: workflow
 status: active
-updated: 2026-12-11
+updated: 2026-12-14
 ---
 
 # Weekly update and live ops
@@ -13,4 +13,4 @@ Release and announcement authority: `../rules/standing-rules.md` and the selecte
 4. Same cadence every week. Cadence and community are the moat, not the first draft.
 5. The full ladder (small patches daily, a big update every 3 days, weekly rhythm, and the Discord post for every update) is in `10-update-cadence.md`.
 6. **Design updates for D7/D30 session variability, not monotonous grind:** monotonous loops spike and collapse. Prioritize changes that make tomorrow's session feel meaningfully different (timed bosses, rotating featured banners/merchants, fresh realm mechanics, rare spawn FOMO, and social/competitive stakes), and extract reusable simulator systems, UI patterns, and audio kits back into Open-Ro so every subsequent game launches stronger and faster.
-7. **In-game top-bar Update Log (owner direction, 2026-12-10):** every game ships with a compact top-bar `UPD <version>` pill opening a game-styled **Update Log** modal with three tabs (`Latest`, `All Updates` 3-column card grid backed by the game's own real art and highlight badges, and `Codes` with 1-click redeem) plus a `Show once per update` toggle — keeping active players aware of every 3-day/weekly drop without blocking initial load.
+7. **In-game top-bar Update Log (owner direction, 2026-12-10, label changed 2026-12-14):** every game ships with a compact top-bar `UPDATES` button opening a game-styled **Update Log** modal with three tabs (`Latest`, `All Updates` card grid backed by the game's own real art, and `Codes` with 1-click redeem) plus a `Show once per update` toggle. Players see dates, never version numbers. owner(2026-12-14): "for V63, change that shit. I don't know why it's versioned. Make it update."
