@@ -7,6 +7,17 @@ updated: 2026-12-14
 
 owner(2026-12-14: "I need everything, bro. Everything learned to be integrated." and "I don't want to, every single time I send you a video, have to tell you to ... implement it and how to do everything ... start actually having the vault be the main source of them and reference those.")
 
+## Before building any new workflow or tool
+
+owner(2026-12-14: "for all future workflows implemented I require a deep search online first for existing workflows on github, or just search google")
+
+1. Search GitHub and Google (including the AI overview) for an existing open-source workflow or tool.
+2. Check licence, last commit and stars on GitHub itself, not the README's claims. Read the code before running any of it.
+3. Adopt or adapt the best one. Build from scratch only when nothing fits, and write one line saying what was searched and why each was rejected, in [open-source swaps](../references/open-source-tools.md).
+4. A swap keeps every owner rule and gate, and the old way stays restorable.
+
+## What he sends
+
 A video, link, repo or tip is an order to use it. Do not ask whether, and do not wait to be told how hard to try.
 
 1. **Save** it: `fleet ref add URL --words "<his message>" --meaning "<what he wants>"` (vault `references/`).
