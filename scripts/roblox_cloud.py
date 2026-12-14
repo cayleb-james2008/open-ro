@@ -4,10 +4,11 @@
   roblox_cloud.py publish build/game.rbxlx [--live]     new version of the place (saved; --live makes it the played one)
   roblox_cloud.py run script.luau [--version N]         run it headless in the place; prints returns and logs
 
-Both act on the private test game unless --universe and --place say otherwise. The key is read from
-~/.config/openro-cloud/secrets/opencloud_api_key (ROBLOX_CLOUD_KEY_FILE overrides) and is never printed;
-it reaches only the games it was made for. Exit 1: Roblox refused or the script failed. Exit 75: Roblox's rate
-limit (all threads share one key); try again shortly.
+Both act on the private test game unless --universe and --place say otherwise. Keys are files in
+~/.config/openro-cloud/secrets/ and are never printed; each reaches only the games it was made for.
+~/.config/openro-cloud/universes.json names the key file for a universe ({"123": "other_key_file"}); any other
+universe uses opencloud_api_key. ROBLOX_CLOUD_KEY_FILE overrides both. Exit 1: Roblox refused or the script
+failed. Exit 75: Roblox's rate limit (all threads share a key); try again shortly.
 
 A script that calls SavePlaceAsync changes what players get, at once (measured 14 Dec 2026), so outside the
 test game it needs --live. A plain `publish` is only saved; players get it with --live.
@@ -23,7 +24,7 @@ import urllib.request
 from pathlib import Path
 
 TEST_GAME = (10787581977, 84341351928886)  # private, inactive copy used to prove changes
-KEY_FILE = Path.home() / ".config/openro-cloud/secrets/opencloud_api_key"
+CONFIG = Path.home() / ".config/openro-cloud"
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -38,8 +39,17 @@ def base():
     return url
 
 
-def call(method, path, body=None, content_type="application/json"):
-    key = Path(os.environ.get("ROBLOX_CLOUD_KEY_FILE", KEY_FILE)).read_text().strip()
+def key_file(universe):
+    """The key file that reaches this universe."""
+    if "ROBLOX_CLOUD_KEY_FILE" in os.environ:
+        return Path(os.environ["ROBLOX_CLOUD_KEY_FILE"])
+    listed = CONFIG / "universes.json"
+    names = json.loads(listed.read_text()) if listed.exists() else {}
+    return CONFIG / "secrets" / names.get(str(universe), "opencloud_api_key")
+
+
+def call(universe, method, path, body=None, content_type="application/json"):
+    key = key_file(universe).read_text().strip()
     request = urllib.request.Request(base() + path, data=body, method=method, headers={"x-api-key": key})
     if body is not None:
         request.add_header("Content-Type", content_type)
@@ -57,7 +67,7 @@ def call(method, path, body=None, content_type="application/json"):
 def publish(universe, place, file, live):
     content_type = "application/octet-stream" if file.suffix == ".rbxl" else "application/xml"
     kind = "Published" if live else "Saved"
-    out = call("POST", f"/universes/v1/{universe}/places/{place}/versions?versionType={kind}",
+    out = call(universe, "POST", f"/universes/v1/{universe}/places/{place}/versions?versionType={kind}",
                file.read_bytes(), content_type)
     print(f"{kind} version {out['versionNumber']} of place {place}")
     return 0
@@ -65,15 +75,15 @@ def publish(universe, place, file, live):
 
 def run(universe, place, script, version, timeout):
     at = f"/versions/{version}" if version else ""
-    task = call("POST", f"/cloud/v2/universes/{universe}/places/{place}{at}/luau-execution-session-tasks",
+    task = call(universe, "POST", f"/cloud/v2/universes/{universe}/places/{place}{at}/luau-execution-session-tasks",
                 json.dumps({"script": script, "timeout": f"{timeout}s"}).encode())
     deadline = time.monotonic() + timeout + 120  # queueing comes before the script's own limit
     while task.get("state") not in ("COMPLETE", "FAILED", "CANCELLED"):
         if time.monotonic() > deadline:
             sys.exit(f"roblox_cloud: still {task.get('state')} after {timeout + 120}s: {task.get('path')}")
         time.sleep(float(os.environ.get("ROBLOX_CLOUD_POLL", "3")))
-        task = call("GET", f"/cloud/v2/{task['path']}")
-    logs = call("GET", f"/cloud/v2/{task['path']}/logs")
+        task = call(universe, "GET", f"/cloud/v2/{task['path']}")
+    logs = call(universe, "GET", f"/cloud/v2/{task['path']}/logs")
     for chunk in logs.get("luauExecutionSessionTaskLogs", []):
         for line in chunk.get("messages", []):
             print(line)

@@ -66,6 +66,22 @@ class RobloxCloudTest(unittest.TestCase):
         self.assertNotIn("SECRET-KEY", out.stdout + out.stderr)
         return out
 
+    def test_each_universe_is_reached_with_its_own_key(self):
+        home = self.dir / "home"
+        secrets = home / ".config/openro-cloud/secrets"
+        secrets.mkdir(parents=True)
+        (secrets / "opencloud_api_key").write_text("FIRST-KEY")
+        (secrets / "second_key").write_text("SECRET-KEY")
+        (secrets.parent / "universes.json").write_text('{"222": "second_key"}')
+        env = {name: value for name, value in self.env.items() if name != "ROBLOX_CLOUD_KEY_FILE"}
+        env["HOME"] = str(home)
+        for universe, key in (("111", "FIRST-KEY"), ("222", "SECRET-KEY")):
+            out = subprocess.run([sys.executable, str(CLOUD), "publish", str(self.dir / "place.rbxlx"),
+                                  "--universe", universe], env=env, capture_output=True, text=True, timeout=60)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            self.assertEqual(Roblox.seen[-1][1], key)
+            self.assertNotIn(key, out.stdout + out.stderr)
+
     def test_publish_saves_unless_told_to_go_live(self):
         self.assertIn("Saved version 7", self.cloud("publish", str(self.dir / "place.rbxlx")).stdout)
         self.assertIn("versionType=Saved", Roblox.seen[-1][0])

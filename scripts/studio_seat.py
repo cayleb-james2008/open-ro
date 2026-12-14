@@ -12,7 +12,9 @@ asked, and every job's wait and hold time is added to studio-seat.log.
 
 --seat 2 runs the same, unchanged command in a box of its own: its own Wine prefix and Roblox sign-in, X
 displays, network (so its Studio MCP), flatpak instance list and /tmp. Nothing inside can see, drive, publish
-or close seat 1's Studio, and nothing outside sees seat 2's.
+or close seat 1's Studio, and nothing outside sees seat 2's. Seat 2 has to be signed into a different Roblox
+account from seat 1 (the same account on both revokes one). The box starts with no X server, so the job starts
+its own, and two jobs on the two seats must not build into the same checkout.
 After a seat 1 job ends, Studio instances it opened on a place under ~/Work/scratch or /tmp are closed safely;
 instances open before the job, the owner's own windows and --reuse jobs are left alone.
 Plain `flock ~/Work/scratch/studio-seat.lock` users still exclude these jobs, but only jobs run
@@ -33,6 +35,7 @@ POLL_SEC = 0.5
 VINEGAR_DATA = Path.home() / ".var/app/org.vinegarhq.Vinegar/data"
 TOKEN_SAVE_SEC = 35  # Studio's refreshed sign-in reaches disk only when wineserver next saves (every 30s)
 SIGNED_OUT = 76
+EMPTY_SEC = 300  # how long a job's window may sit with no Studio in it before the next job closes it
 
 
 def try_lock(f, how):
@@ -50,8 +53,9 @@ def publish_waiting(first):
     return True
 
 
-def studio_logs():
-    return Path(os.environ.get("STUDIO_SEAT_LOGS") or VINEGAR_DATA / "vinegar/appdata/Roblox/logs")
+def studio_logs(seat=1):
+    data = "vinegar" if seat == 1 else "seat2/vinegar"  # inside seat 2's box its data is at seat 1's path
+    return Path(os.environ.get("STUDIO_SEAT_LOGS") or VINEGAR_DATA / data / "appdata/Roblox/logs")
 
 
 # proposed(claude, 2026-12-14): the exit-76 check, so a signed-out Studio is not queued on job after job.
@@ -80,16 +84,15 @@ def close_studio(instances=()):
 
 
 def vinegar_instances():
-    """(instance, pid) of running Vinegar flatpaks."""
-    ps = subprocess.run(["flatpak", "ps", "--columns=instance,pid,application"], capture_output=True, text=True)
+    """(instance, pids) of running Vinegar flatpaks. `flatpak ps` can go on listing a wrapper pid that has
+    exited while its sandbox (child-pid) still runs Vinegar, so both are kept."""
+    ps = subprocess.run(["flatpak", "ps", "--columns=instance,pid,child-pid,application"],
+                        capture_output=True, text=True)
     found = []
     for line in ps.stdout.splitlines():
         parts = line.split()
-        if len(parts) >= 3 and parts[2] == "org.vinegarhq.Vinegar":
-            try:
-                found.append((parts[0], int(parts[1])))
-            except ValueError:
-                pass
+        if len(parts) >= 3 and parts[-1] == "org.vinegarhq.Vinegar":
+            found.append((parts[0], [int(p) for p in parts[1:-1] if p.isdigit()]))
     return found
 
 
@@ -121,10 +124,31 @@ def automation_place(pid):
     return False
 
 
+def has_studio(pid):
+    """True when a Studio process runs in the tree under pid."""
+    todo = [pid]
+    while todo:
+        p = todo.pop()
+        try:
+            if Path(f"/proc/{p}/cmdline").read_bytes().split(b"\0")[0].endswith(b"RobloxStudioBeta.exe"):
+                return True
+            for task in Path(f"/proc/{p}/task").iterdir():
+                todo += [int(c) for c in (task / "children").read_text().split()]
+        except OSError:
+            continue
+    return False
+
+
+def empty_leftovers():
+    """Instances opened on an automation place that have no Studio left in them."""
+    return [instance for instance, pids in vinegar_instances()
+            if any(map(automation_place, pids)) and not any(map(has_studio, pids))]
+
+
 def close_leftovers(before, any_place=False):
     """Safely close Studio instances this job opened on an automation place and left running."""
-    leftovers = [instance for instance, pid in vinegar_instances()
-                 if instance not in before and (any_place or automation_place(pid))]
+    leftovers = [instance for instance, pids in vinegar_instances()
+                 if instance not in before and (any_place or any(map(automation_place, pids)))]
     if leftovers:
         close_studio(leftovers)
 
@@ -215,6 +239,8 @@ def held(publish, wait=3600, root=None, reuse=False, label=None, number=1, signi
     asked = time.monotonic()
     deadline = asked + wait
     warned = False
+    empty_since = {}
+    empty_sec = float(os.environ.get("STUDIO_SEAT_EMPTY_SEC", EMPTY_SEC))
     # A publish has its own lane, and a --reuse job drives the Studio the head of the line may be waiting out.
     tag = "" if number == 1 else str(number)
     place, ticket = (None, None) if publish or reuse else take_ticket(root, tag)
@@ -239,6 +265,15 @@ def held(publish, wait=3600, root=None, reuse=False, label=None, number=1, signi
             if got:
                 if reuse or number != 1 or not studio_open():  # seat 2's box starts empty
                     break
+                # A job that was itself killed leaves its window behind with no one to close it.
+                now = time.monotonic()
+                empty_since = {i: empty_since.get(i, now) for i in empty_leftovers()}
+                stale = [i for i, since in empty_since.items() if now - since >= empty_sec]
+                if stale:
+                    print(f"studio_seat: closing a job's leftover window with no Studio in it: {' '.join(stale)}",
+                          file=sys.stderr, flush=True)
+                    close_studio(stale)
+                    continue
                 fcntl.flock(seat, fcntl.LOCK_UN)  # never wait for a Studio while holding the seat
                 if not warned:
                     print("studio_seat: waiting, a Studio that did not take the seat is open", file=sys.stderr, flush=True)
@@ -248,8 +283,8 @@ def held(publish, wait=3600, root=None, reuse=False, label=None, number=1, signi
             time.sleep(POLL_SEC)
         if place:
             place.unlink(missing_ok=True)  # the seat is ours; the next in line can start watching it
-        if number == 1 and not (reuse or signin) and signed_out(studio_logs()):
-            print("studio_seat: Studio is signed out. Sign it back in yourself (workflow 03 item 33) "
+        if not (reuse or signin) and signed_out(studio_logs(number)):
+            print(f"studio_seat: Studio on seat {number} is signed out. Sign it back in yourself (workflow 03 item 33) "
                   "in a `studio_seat.py --signin` job, then run this again.", file=sys.stderr)
             sys.exit(SIGNED_OUT)
         started = time.monotonic()
@@ -298,11 +333,6 @@ def main():
     if args.publish and args.seat == 2:
         # proposed(claude, 2026-12-14): releases stay on seat 1 until one has been proven from the box.
         ap.error("publish on seat 1: seat 2 has not published anything yet")
-    # proposed(claude, 2026-12-14): a second Studio on this account revoked seat 1 (and seat 1 revoked it).
-    if args.seat == 2 and not os.environ.get("STUDIO_SEAT2_OWN_ACCOUNT"):
-        ap.error("seat 2 is off: it uses the same Roblox account, and signing it in signed seat 1 out. "
-                 "With a second account signed in there, set STUDIO_SEAT2_OWN_ACCOUNT=1")
-
     try:
         with held(args.publish, args.wait, reuse=args.reuse, label=command, number=args.seat,
                   signin=args.signin) as seat:
@@ -314,7 +344,7 @@ def main():
                 code = job.wait(args.limit)
                 if cleanup:
                     close_leftovers(before, args.signin)  # a sign-in job opens no place
-                if code and args.seat == 1 and not args.signin and signed_out(studio_logs()):
+                if code and not args.signin and signed_out(studio_logs(args.seat)):
                     print("studio_seat: Studio signed out during this job (workflow 03 item 33)", file=sys.stderr)
                     return SIGNED_OUT
                 return code

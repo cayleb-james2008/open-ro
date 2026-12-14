@@ -156,10 +156,40 @@ class StudioSeatTest(unittest.TestCase):
         self.studio_log(bad, "2026-01-01T00:00:03Z,x login [end][success]")
         self.assertEqual(self.seat("--", "true").returncode, 0)
 
-    def test_seat_2_is_refused_while_it_shares_the_account(self):
+    def test_a_leftover_window_with_no_studio_in_it_does_not_block_the_queue(self):
+        self.fake_flatpak()
+        flatpak = self.dir / "flatpak"
+        flatpak.write_text(flatpak.read_text().replace('>> ', '>> ').replace(
+            "fi\nexit 0", f"rm -f {shlex.quote(str(self.busy))}\nfi\nexit 0"))
+        self.busy.touch()
+        idle = self.spawn_process(self.dir / "place.rbxlx")  # a place under /tmp, and no Studio process in it
+        self.add_instance("stale1", idle.pid)
+        self.env["STUDIO_SEAT_EMPTY_SEC"] = "1"
+        out = self.seat("--wait", "20", "--", "true")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(self.kills.read_text().split(), ["stale1"])
+
+    def test_a_signed_out_seat_2_stops_its_job(self):
+        self.studio_log("2026-01-01T00:00:01Z,x login [end][success]", "2026-01-01T00:00:02Z,x Token has been revoked")
         out = self.seat("--seat", "2", "--", "true")
-        self.assertEqual(out.returncode, 2)
-        self.assertIn("same Roblox account", out.stderr)
+        self.assertEqual(out.returncode, 76, out.stderr)
+        self.assertIn("seat 2 is signed out", out.stderr)
+
+    def test_a_leftover_whose_listed_pid_has_exited_is_still_closed(self):
+        self.fake_flatpak()
+        gone = subprocess.Popen(["true"])
+        gone.wait()
+        pidfile = self.dir / "child.pid"
+        place = str(self.dir / "place.rbxlx")
+        code = ("import subprocess, sys\n"
+                f"p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)', {place!r}],"
+                " stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+                f"open({str(pidfile)!r}, 'w').write(str(p.pid))\n"
+                f"open({str(self.ps_file)!r}, 'a').write('auto1\\t{gone.pid}\\t' + str(p.pid) + '\\torg.vinegarhq.Vinegar\\n')")
+        out = self.seat("--", sys.executable, "-c", code)
+        self.addCleanup(lambda: subprocess.run(["kill", pidfile.read_text()], capture_output=True))
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(self.kills.read_text().split(), ["auto1"])
 
     def test_a_bare_close_leaves_another_jobs_studio_alone(self):
         holder = subprocess.Popen(["flock", str(self.dir / "studio-seat.lock"), "sleep", "4"])
