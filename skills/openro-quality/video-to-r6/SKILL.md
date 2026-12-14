@@ -17,5 +17,7 @@ owner(2026-12-14): "pull the top areas where motions gonna be happening, find so
 4. **Open the strip.** Every frame of the rig must read as the frame above it. Wrong or frozen limbs: choose a clearer clip or a different angle.
 5. **Touch-up, because tracking alone is flat:** add a wind-up before the hit (pull back 0.1 to 0.2 s), speed up the strike, hold 2 to 3 frames on impact, overshoot and settle on the way out. Then film it in Studio and put that beside the clip again (`scripts/bar_check.py`) before shipping.
 
+6. **Into the games:** save the capture as `assets/r15_anims/mocap/<bank clip name>.json` (add `"lift"` in studs to keep a hover), run `python3 scripts/r15_anim_forge.py`, then `stylua` the bank and copy it to each game's `Shared/Anims/`.
+
 The reference video is only studied, never shipped or uploaded. Tracking weak spots: motion straight toward the camera, hidden legs, spins, fast hands.
 Source of the tracking and R6 maths: [UPSTREAM.md](web/UPSTREAM.md). Text-to-motion (Kimodo, Roblox `generate_animation`) is for motion nobody can act out.

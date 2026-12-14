@@ -13,6 +13,7 @@ import os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS_OUT = os.path.join(ROOT, "assets", "r15_anims")
+MOCAP_DIR = os.path.join(ASSETS_OUT, "mocap")  # captured by video_to_r6.py --rig r15; named after the clip it replaces
 DEFAULT_JSON_DIR = "/home/cayleb/Work/scratch/r15-anim-forge/kit_root/out"
 
 # (clip_name, loop, priority, sample_stride_from_60fps)
@@ -323,6 +324,17 @@ def euler_xyz_to_quat(rx_deg, ry_deg, rz_deg):
     return (q[0] / n, q[1] / n, q[2] / n, q[3] / n)
 
 
+def mocap_clip(data):
+    """(duration, [(time, {joint: (pos, quat)})]) from a video capture. No arm clean-up: the video's arms are the point."""
+    frames = []
+    n = len(data["poses"])
+    # every other capture frame (15 fps): the player blends between frames, and the bank must stay a loadable size
+    for i in sorted({*range(0, n, 2), n - 1}):
+        pose, height = data["poses"][i], data["heights"][i]
+        frames.append((i / data["fps"], {j: ((0.0, height + data.get("lift", 0.0) if j == "LowerTorso" else 0.0, 0.0), tuple(pose[j])) for j in JOINTS}))
+    return data["duration"], frames
+
+
 def build_weight_curl_clip():
     """Athletic upright dumbbell bicep curl: RightUpperArm pinned by side, RightLowerArm curls +10<->+112."""
     duration = 0.9
@@ -503,7 +515,11 @@ def emit_luau(json_dir):
     ]
 
     for clip_name, loop, priority, stride in CLIPS:
-        if clip_name == "R15_WeightCurl":
+        mocap = os.path.join(MOCAP_DIR, f"{clip_name}.json")
+        if os.path.exists(mocap):
+            with open(mocap) as f:
+                duration, frames = mocap_clip(json.load(f))
+        elif clip_name == "R15_WeightCurl":
             duration, frames = build_weight_curl_clip()
         else:
             path = os.path.join(json_dir, f"{clip_name}.json")
