@@ -201,27 +201,62 @@ def studio_tools(game_repo: Path):
     return module
 
 
-def start_play(out: Path) -> None:
-    """cmd_start presses F5 before the place has loaded, so ask Studio itself and prove Play is running."""
-    sv = studio_tools(Path(STUDIO_VERIFY_REPO).expanduser())
-    client, sid = sv.wait_for_studio_mcp(timeout_sec=120)
-    try:
-        client.call_tool("start_stop_play", {"studio_id": sid, "is_start": True})
-        time.sleep(12)
-        # Only a running Play Solo has a local player; in the editor this errors or says nil.
-        seen = sv.run_luau_bounded(client, sid, "Client",
-                                   "return 'PLAYING:' .. tostring(game:GetService('Players').LocalPlayer ~= nil)")
-    finally:
-        client.close()
-    if "PLAYING:true" not in seen:
-        raise RuntimeError(f"Play Solo did not start: {seen[:300]}")
+def game_states(place: Path, since: float) -> tuple[list[str], int]:
+    """(the states our Studio's log went through, how many Studios opened since we started)."""
+    # a log's name carries the time that Studio started, e.g. 0.750_20261214T184046Z_Studio_E77A6_last.log
+    start = dt.datetime.fromtimestamp(since, dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    logs = [p for p in studio.ROBLOX_LOGS.glob("*_Studio_*last.log")
+            if (m := re.search(r"\d{8}T\d{6}Z", p.name)) and m.group() >= start]
+    ours = re.compile(re.escape(place.parent.name) + r"[\\/]+" + re.escape(place.name))
+    states, fresh = [], 0
+    for log in logs:
+        text = log.read_text(errors="replace")
+        fresh += 1
+        if ours.search(text):
+            states = re.findall(r"Setting StudioGameStateType to StudioGameStateType_(\w+)", text)
+    return states, fresh
+
+
+def wait_state(place: Path, since: float, state: str, seconds: float) -> bool:
+    end = time.time() + seconds
+    while time.time() < end:
+        if game_states(place, since)[0][-1:] == [state]:
+            return True
+        time.sleep(2)
+    return False
+
+
+def start_play(place: Path, out: Path) -> None:
+    """cmd_start presses F5 before the place has loaded. Wait for it, press again, and prove Play is running.
+
+    Studio's own log is the proof. The Studio MCP is not used: starting it can open a second, blank Studio.
+    """
+    session = studio._load_session(out)
+    since = session["started_ts"] - 5
+    if not wait_state(place, since, "PlayClient", 5):
+        wait_state(place, since, "Edit", 90)
+        time.sleep(3)
+        studio.cmd_act(out, tap="f5", wait=2.0)
+        if not wait_state(place, since, "PlayClient", 60):
+            raise RuntimeError("Play Solo did not start")
+    time.sleep(10)  # let the game's own loading screen finish
     session = studio._load_session(out)
     probe = out / "frames" / "_probe.png"
     studio._capture_x11_frame(session["display"], probe, None)
     session["viewport_box"] = studio._detect_viewport_box(probe)
     probe.unlink()
+    session["step_count"] = 1
     studio._save_session(out, session)
+    (out / "actions.jsonl").unlink(missing_ok=True)
     studio._capture_x11_frame(session["display"], out / "frames" / "step_000.png", session["viewport_box"])
+
+
+def left_the_game(place: Path, out: Path) -> str:
+    """Why this is no longer a fair session, or empty. A player only counts while the game is on screen."""
+    states, studios = game_states(place, studio._load_session(out)["started_ts"] - 5)
+    if studios > 1:
+        return "another Studio opened on the screen during the run"
+    return "" if states[-1:] == ["PlayClient"] else "Play stopped during the run"
 
 
 def close_studio(out: Path) -> None:
@@ -235,7 +270,7 @@ def play_session(place: Path, persona: Path, out: Path, model: str, *, goal: str
     studio.cmd_start(place, persona, out, dry_run=dry_run)
     if not dry_run:
         try:
-            start_play(out)
+            start_play(place, out)
         except BaseException:
             close_studio(out)
             raise
@@ -256,6 +291,9 @@ def play_session(place: Path, persona: Path, out: Path, model: str, *, goal: str
             action = clean_action(reply.get("action"), p["phone"])
             before = thumb(frame)
             frame = Path(studio.cmd_act(out, dry_run=dry_run, **action)["frame_path"])
+            if not dry_run and (broke := left_the_game(place, out)):
+                outcome, why = "broken", broke
+                break
             unchanged = same_screen(before, thumb(frame))
             still = still + 1 if unchanged else 0
             reward = reply.get("reward") is True
@@ -324,9 +362,11 @@ def contact_sheet(run: Path, results: list) -> None:
 
 
 def build_report(run: Path, model: str, ask=ask_model) -> Path:
-    results = [json.loads(f.read_text()) for f in sorted(run.glob("*/result.json"))]
+    everyone = [json.loads(f.read_text()) for f in sorted(run.glob("*/result.json"))]
+    results = [r for r in everyone if r["outcome"] != "broken"]
+    broken = [f"{r['title']}: {r['why']}" for r in everyone if r["outcome"] == "broken"]
     if not results:
-        raise SystemExit("no player finished a session")
+        raise SystemExit(f"no player finished a real session, so there is no report. {broken}")
     with ThreadPoolExecutor(max_workers=4) as pool:
         for r, answer in zip(results, pool.map(lambda r: debrief(r, r["model"], ask), results)):
             r["debrief"] = answer
@@ -346,6 +386,7 @@ def build_report(run: Path, model: str, ask=ask_model) -> Path:
         "",
         f"Stayed to the end: {stayed} of {len(results)}. Would come back tomorrow: {back} of {len(results)}.",
         "",
+        *([f"Did not count (the session broke, run them again): {'; '.join(broken)}", ""] if broken else []),
         "## Fix these, in order",
         *[f"{n}. **{f.get('fix')}**: {f.get('why')} ({', '.join(map(str, f.get('players', [])))})"
           for n, f in enumerate(merged.get("fixes", []), 1)],
