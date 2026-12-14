@@ -1,4 +1,4 @@
-"""Unit tests for scripts/escaped_defect_audit.py covering all 8 graduated live Studio & desktop defect classes."""
+"""Unit tests for scripts/escaped_defect_audit.py covering all 9 graduated live Studio & desktop defect classes."""
 
 from __future__ import annotations
 
@@ -345,3 +345,85 @@ def test_clean_repo_passes_cli_exit_zero(tmp_path: Path, capsys) -> None:
     out = json.loads(capsys.readouterr().out)
     assert out["ok"] is True
     assert out["error_count"] == 0
+
+
+def test_check9_catches_runtime_anim_and_loop_antipatterns(tmp_path: Path) -> None:
+    root = _make_minimal_game(tmp_path)
+    (root / "game" / "src" / "Client" / "KeyframeRigPlayer.luau").write_text(
+        'local KeyframeRigPlayer = {}\nreturn KeyframeRigPlayer\n',
+        encoding="utf-8",
+    )
+    (root / "game" / "src" / "Client" / "VoxelCharAnimator.luau").write_text(
+        'local KeyframeRigPlayer = require(script.Parent.KeyframeRigPlayer)\n'
+        'local function resolveClip(state)\n'
+        '    if state == "train_lift" then\n'
+        '        return "R15_AuraCharge", 1.0\n'
+        '    end\n'
+        'end\n',
+        encoding="utf-8",
+    )
+    (root / "game" / "src" / "Server" / "FlyGame.server.luau").write_text(
+        'local penVisualFolder = Instance.new("Folder")\n'
+        'penVisualFolder.Name = "PenUnits"\n',
+        encoding="utf-8",
+    )
+    (root / "game" / "src" / "Client" / "FlyClient.client.luau").write_text(
+        'local function playWeightCurlAnimation(char)\n'
+        '    rShoulder.Transform = CFrame.Angles(1, 0, 0)\n'
+        '    RunService.Heartbeat:Wait()\n'
+        'end\n'
+        'local function enterFlightStage()\n'
+        '    local function placePairAtY(curY)\n'
+        '        local bankCF = CFrame.Angles(0, math.pi, steerBank)\n'
+        '        hrp.CFrame = CFrame.new(0, curY, 16) * bankCF\n'
+        '    end\n'
+        'end\n'
+        'local function stepPartner(dt)\n'
+        '    local step = math.min(horizDist, followSpeed * dt)\n'
+        '    hubPartnerModel:PivotTo(curCF:Lerp(desiredCF, math.clamp(dt * 12.0, 0, 1)))\n'
+        'end\n',
+        encoding="utf-8",
+    )
+
+    res = eda.audit_game_escaped_defects(root)
+    assert res["ok"] is False
+    c9_errs = res["checks"]["runtime_anim_and_loop_antipatterns"]["errors"]
+    assert any("DOUBLE_DAMPED_FOLLOWER" in e for e in c9_errs)
+    assert any("CONFLICTING_HEARTBEAT_MOTOR6D" in e for e in c9_errs)
+    assert any("AURA_CHARGE_MISUSED_FOR_LIFT" in e for e in c9_errs)
+    assert any("UNPITCHED_HORIZONTAL_FLIGHT" in e for e in c9_errs)
+    assert any("STATIC_PEN_UNITS_NO_WANDER" in e for e in c9_errs)
+
+    # Fix all five antipatterns
+    (root / "game" / "src" / "Client" / "VoxelCharAnimator.luau").write_text(
+        'local KeyframeRigPlayer = require(script.Parent.KeyframeRigPlayer)\n'
+        'local function resolveClip(state)\n'
+        '    if state == "train_lift" then\n'
+        '        return "R15_WeightCurl", 1.15\n'
+        '    end\n'
+        'end\n',
+        encoding="utf-8",
+    )
+    (root / "game" / "src" / "Client" / "FlyClient.client.luau").write_text(
+        'local function stepPenWander()\n'
+        '    local pu = workspace:FindFirstChild("PenUnits")\n'
+        '    model:PivotTo(CFrame.new(nextPos) * rotCF)\n'
+        'end\n'
+        'local function enterFlightStage()\n'
+        '    local function placePairAtY(curY)\n'
+        '        local pitchRad = math.rad(52)\n'
+        '        local flightCF = CFrame.Angles(0, math.pi, steerBank) * CFrame.Angles(pitchRad, 0, 0)\n'
+        '        hrp.CFrame = CFrame.new(0, curY, 16) * flightCF\n'
+        '    end\n'
+        'end\n'
+        'local function stepPartner(dt)\n'
+        '    local step = math.min(horizDist, followSpeed * dt)\n'
+        '    local moved = curPos + delta.Unit * step\n'
+        '    local rotCF = curRot:Lerp(targetRot, math.clamp(dt * 14.0, 0, 1))\n'
+        '    hubPartnerModel:PivotTo(CFrame.new(moved) * rotCF)\n'
+        'end\n',
+        encoding="utf-8",
+    )
+    res_clean = eda.audit_game_escaped_defects(root)
+    assert res_clean["checks"]["runtime_anim_and_loop_antipatterns"]["ok"] is True
+    assert res_clean["checks"]["runtime_anim_and_loop_antipatterns"]["errors"] == []

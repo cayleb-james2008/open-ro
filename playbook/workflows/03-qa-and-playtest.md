@@ -1,7 +1,7 @@
 ---
 type: workflow
 status: active
-updated: 2026-12-13
+updated: 2026-12-14
 ---
 
 # QA and playtest
@@ -77,3 +77,12 @@ Templates: `templates/e2e-walkthrough-matrix.md`, `templates/game-feature-map.md
     - **(h) Vibrant Living Atmosphere & Ambient World Motion:** Never ship flat/plasticky lighting or static hubs — pair crisp directional sunlight with `ColorCorrectionEffect` (`Saturation ~+0.22`, `Contrast ~+0.10`, warm tint), `SunRaysEffect`, layered `Atmosphere` sky horizon haze, subtle `DepthOfField`, AND continuous ambient world motion (drifting stepped-voxel sky clouds, gently floating ambient light motes/sparkles, animated launch rings & water/energy shimmer).
     - **(i) 60fps IK `R15AnimBank` + `KeyframeRigPlayer` (Zero Official Roblox Pack Slop, Zero `Freefall` Leak):** NEVER ship basic official Roblox avatar packs (`Ninja`/`Knight`/`Levitation`/`Superhero`/`Stylish`/`Bubbly`/`Astronaut`) — drive all NPCs & LocalPlayer via `ReplicatedStorage.Shared.Anims.{R15AnimBank, KeyframeRigPlayer}` (`scripts/r15_anim_forge.py` — 4 distinct IK idles, `R15_WalkSwagger`, `R15_Run`, arms-swept-back `R15_AnimeSprint` on `Shift`, `R15_AuraCharge`, `R15_FlightHero`, `R15_VictoryFlex`, `R15_Dash`, `R15_M1_4`) on `RunService.Stepped`, matching companion follower `WalkSpeed` to the local player (`<= 4.5` stud tether). During custom flight/riding, suppress `Animate` (`KeyframeRigPlayer.suppressDefaultAnimator`), stop active `Animator` tracks, and set `Humanoid.PlatformStand = true` (restored cleanly on handback); scale mounts generously (`~2.4x–3.0x`) and follow egg/capsule shatters with a `R15_VictoryFlex` pedestal landing reveal.
     - **(j) Personal Pen Pads Only (No Redundant Global AFK Dojo) + Interactive `2x`/`3x` Bonus Tap Pop-ups:** When personal front-of-base training pads (`PlotTrainPad` / `PlotTrainer`) already train automatically on step, remove redundant global `AFK Power Dojo` buildings and remove redundant `Auto` toggle buttons & `[E]` prompts; pair automatic pad training with periodic interactive **`2x` / `3x` bonus tap pop-ups** (`TAP FOR 2x POWER!` / `3x COMBO BURST!`) plus clickable wooden `SurfaceGui` upgrade signs.
+36. **8 Runtime Gameplay Proofs + ROI Filmstrip Gate (`escaped_defect_audit.py` Check 9 + Studio Capture Gate).** Every game with companions, pen units, weight/pad training, custom flight, and loading screens MUST pass BOTH offline static Check 9 (`DOUBLE_DAMPED_FOLLOWER`, `CONFLICTING_HEARTBEAT_MOTOR6D`, `AURA_CHARGE_MISUSED_FOR_LIFT`, `UNPITCHED_HORIZONTAL_FLIGHT`, `STATIC_PEN_UNITS_NO_WANDER`) AND live `:99` Studio verification of all 8 runtime proof markers plus tight-ROI `anim_filmstrip_check.py` motion checks (`max_mad >= 0.35`):
+    - **`LOADING_SCREEN_PROOF`:** `visible=true` and `hasViewport=true` (animated 3D diorama loading screen verified via capture shot `00-loading-screen.png`).
+    - **`LOCAL_WALK_PROOF`:** `rigType=R15`, `maxAngleDeg > 8.0`, and `worldSwingDeg >= 24.0` (verified with `local_walk` ROI filmstrip).
+    - **`COMPANION_FOLLOW_PROOF`:** direct position stepping + rotation-only slerp + `syncAnchoredRig` achieving `partnerSpeed >= 18.0` and `endLag <= 6.5` at `WalkSpeed 22`.
+    - **`PEN_WANDER_PROOF`:** bounded pen wander state machine moving `maxMoved >= 3.0` studs with `allInBounds=true` (verified with `pen_wander` ROI filmstrip).
+    - **`LIFT_ANIM_PROOF`:** `R15_WeightCurl` (zero conflicting `Heartbeat` `Motor6D.Transform`) with `elbowSwingDeg >= 35.0`, `kneeSquatDeg < 22.0`, and `hasWeight=true` (verified with `lift_curl` ROI filmstrip).
+    - **`TRAIN_PAD_UPGRADE_PROOF`:** clickable wooden `TrainPadSign` + HUD upgrade CTA proving `afterTier > beforeTier` and `afterGain > beforeGain`.
+    - **`PARTNER_EQUIP_PROOF`:** `unequippedHidden=true` (destroying `hubPartnerModel` when unequipped) and live swap to `swappedKey`.
+    - **`FLIGHT_ORIENT_PROOF`:** skyward-pitched riders (`playerUpDot >= 0.50`, `partnerUpDot >= 0.50`) and outer speed lines (`minSpeedLineRad >= 10.0`, verified with `launch_flight` ROI filmstrip).

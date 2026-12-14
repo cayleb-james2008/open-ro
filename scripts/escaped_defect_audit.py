@@ -28,12 +28,17 @@ fast offline gates run BEFORE launching Roblox Studio:
      `[E]` `ProximityPrompt` clutter on wooden plot upgrade signs (`FenceSign`,
      `SlotsSign`, `TrainerEvolveSign`) and AFK `PlotTrainer` pads, and warns on
      redundant global AFK Dojo mats (`WeightDojoMat`) when personal pen pads exist.
-  8. `character_aura_and_snow_safety`: bans headless `fullSuit = true` outfit
+8:   8. `character_aura_and_snow_safety`: bans headless `fullSuit = true` outfit
      regressions, bans solid mesh aura backblings (`125333928414178` or aura
      `backAccessory`), caps snow albedo luminance `<= 195` & Snow `BloomEffect`
      intensity `<= 0.15`, bans neon/Highlight outlines on stairs/architecture,
      and warns on flat 3D world lighting (missing `ColorCorrectionEffect`/
      `SunRaysEffect`) or custom flight missing `PlatformStand = true`.
+  9. `runtime_anim_and_loop_antipatterns`: catches double-damped companion
+     followers, conflicting `Heartbeat` `Motor6D.Transform` overrides alongside
+     `KeyframeRigPlayer`, `R15_AuraCharge` misused for `train_lift`, unpitched
+     horizontal flight (`CFrame.Angles(0, math.pi, steerBank)` without X pitch),
+     and static `PenUnits` with zero pen wander loop.
 
 Usage:
   python3 scripts/escaped_defect_audit.py audit --game-root /path/to/game --json
@@ -128,6 +133,20 @@ RE_STAIR_NEON = re.compile(
     re.IGNORECASE,
 )
 RE_MATERIAL_NEON = re.compile(r'Enum\.Material\.Neon\b')
+
+# 9. Runtime animation & loop antipatterns
+RE_FOLLOW_SPEED_DT = re.compile(r'\bfollowSpeed\s*\*\s*dt\b')
+RE_DOUBLE_DAMP_LERP = re.compile(
+    r'(?:PivotTo\s*\([^)]*:Lerp\s*\([^)]*\bdt\s*\*|\b(?:curCF|desiredCF|pos|Pos|targetCF)\w*\s*:Lerp\s*\([^)]*\bdt\s*\*)'
+)
+RE_TRANSFORM_ASSIGN = re.compile(r'\.Transform\s*=')
+RE_HEARTBEAT_LOOP = re.compile(r'\bHeartbeat\s*:\s*(?:Wait|Connect)\b')
+RE_UNPITCHED_FLIGHT_ANGLES = re.compile(
+    r'CFrame\.Angles\s*\(\s*0\s*,\s*[^,\n]+,\s*steerBank\s*\)'
+)
+RE_FLIGHT_X_PITCH = re.compile(
+    r'\*\s*CFrame\.Angles\s*\(\s*(?!0\s*,)[^,\n]+,\s*0\s*,\s*0\s*\)'
+)
 
 
 def _strip_luau_comments(src: str) -> str:
@@ -623,6 +642,96 @@ def check_character_aura_and_snow_safety(
     return {"ok": len(errors) == 0, "errors": errors, "warnings": warnings}
 
 
+def check_runtime_anim_and_loop_antipatterns(game_root: Path, src_files: list[Path]) -> dict[str, Any]:
+    """Check 9: catch double-damped followers, Heartbeat Transform conflicts, misused AuraCharge, flat flight & static PenUnits."""
+    errors: list[str] = []
+    warnings: list[str] = []
+
+    stripped_by_file: list[tuple[Path, str, str]] = []
+    uses_keyframe_player = False
+    uses_pen_units = False
+    has_pen_wander_loop = False
+
+    for fp in src_files:
+        rel = fp.relative_to(game_root).as_posix()
+        txt = _strip_luau_comments(fp.read_text(encoding="utf-8", errors="replace"))
+        stripped_by_file.append((fp, rel, txt))
+        if "KeyframeRigPlayer" in txt:
+            uses_keyframe_player = True
+        if '"PenUnits"' in txt or "'PenUnits'" in txt:
+            uses_pen_units = True
+        if ("PenUnits" in txt or "penWander" in txt) and "PivotTo" in txt:
+            has_pen_wander_loop = True
+
+    for fp, rel, txt in stripped_by_file:
+        lines = txt.splitlines()
+        fname_low = fp.name.lower()
+
+        # 9a. Double-damped follower (`followSpeed * dt` followed shortly by full-CFrame `:Lerp(..., dt *`)
+        for idx, line in enumerate(lines):
+            if RE_FOLLOW_SPEED_DT.search(line):
+                window = "\n".join(lines[idx : min(len(lines), idx + 36)])
+                if RE_DOUBLE_DAMP_LERP.search(window):
+                    errors.append(
+                        f"DOUBLE_DAMPED_FOLLOWER: {rel}:{idx + 1} combines `followSpeed * dt` with a full-CFrame `:Lerp(..., dt * ...)` "
+                        f"(step position directly and slerp rotation only)"
+                    )
+
+        # 9b. Conflicting Heartbeat Motor6D.Transform overrides alongside KeyframeRigPlayer
+        if uses_keyframe_player and not any(
+            k in fname_low for k in ("keyframerigplayer", "voxelcharanimator", "r15animbank")
+        ):
+            for idx, line in enumerate(lines):
+                if RE_TRANSFORM_ASSIGN.search(line):
+                    win = "\n".join(lines[max(0, idx - 25) : min(len(lines), idx + 26)])
+                    if RE_HEARTBEAT_LOOP.search(win):
+                        errors.append(
+                            f"CONFLICTING_HEARTBEAT_MOTOR6D: {rel}:{idx + 1} overrides `.Transform =` inside a `Heartbeat` loop alongside `KeyframeRigPlayer` "
+                            f"(drive actions via `VoxelCharAnimator.setPlayerAction` instead)"
+                        )
+                        break
+
+        # 9c. R15_AuraCharge misused for train_lift
+        for idx, line in enumerate(lines):
+            if "train_lift" in line:
+                for j in range(idx, min(len(lines), idx + 6)):
+                    if j > idx and re.search(r'\b(?:elseif|else|end)\b', lines[j]):
+                        break
+                    if "R15_AuraCharge" in lines[j]:
+                        errors.append(
+                            f"AURA_CHARGE_MISUSED_FOR_LIFT: {rel}:{j + 1} plays `R15_AuraCharge` for `train_lift` "
+                            f"(use athletic `R15_WeightCurl` instead)"
+                        )
+
+        # 9d. Unpitched horizontal flight inside enterFlightStage / placePairAtY
+        if "placePairAtY" in txt or "enterFlightStage" in txt:
+            in_flight_fn = False
+            for idx, line in enumerate(lines):
+                if "placePairAtY" in line or "enterFlightStage" in line:
+                    in_flight_fn = True
+                if in_flight_fn and RE_UNPITCHED_FLIGHT_ANGLES.search(line):
+                    pair_win = line + " " + (lines[idx + 1] if idx + 1 < len(lines) else "")
+                    if not RE_FLIGHT_X_PITCH.search(pair_win):
+                        errors.append(
+                            f"UNPITCHED_HORIZONTAL_FLIGHT: {rel}:{idx + 1} orients flight with `{line.strip()}` without skyward X pitch "
+                            f"(multiply by `CFrame.Angles(pitchRad, 0, 0)` so riders face skyward)"
+                        )
+
+    # 9e. Static PenUnits with zero pen wander loop when PenUnits exists
+    if uses_pen_units and not has_pen_wander_loop:
+        errors.append(
+            "STATIC_PEN_UNITS_NO_WANDER: repo spawns/watches `PenUnits` with zero client pen-wander `PivotTo` loop"
+        )
+
+    return {
+        "ok": len(errors) == 0,
+        "uses_pen_units": uses_pen_units,
+        "has_pen_wander_loop": has_pen_wander_loop,
+        "errors": errors,
+        "warnings": warnings,
+    }
+
+
 def audit_game_escaped_defects(game_root: Path, *, strict_warnings: bool = False) -> dict[str, Any]:
     """Run all static escaped-defect gates against `game_root`."""
     if not game_root.is_dir():
@@ -636,6 +745,7 @@ def audit_game_escaped_defects(game_root: Path, *, strict_warnings: bool = False
     c5 = check_copy_tofu_and_sprite_parity(game_root, src_files)
     c7 = check_loading_screen_and_plot_ux(game_root, src_files)
     c8 = check_character_aura_and_snow_safety(game_root, src_files)
+    c9 = check_runtime_anim_and_loop_antipatterns(game_root, src_files)
 
     checks = {
         "ui_kit_and_assets": c1,
@@ -645,6 +755,7 @@ def audit_game_escaped_defects(game_root: Path, *, strict_warnings: bool = False
         "copy_tofu_and_sprite_parity": c5,
         "loading_screen_and_plot_ux": c7,
         "character_aura_and_snow_safety": c8,
+        "runtime_anim_and_loop_antipatterns": c9,
     }
     all_errors = [e for c in checks.values() for e in c["errors"]]
     all_warnings = [w for c in checks.values() for w in c["warnings"]]

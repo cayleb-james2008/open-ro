@@ -25,6 +25,7 @@ CLIPS = [
     ("R15_IdleSwordsman", True, "Idle", 4),
     ("R15_IdleChill", True, "Idle", 4),
     ("R15_AuraCharge", True, "Action", 3),
+    ("R15_WeightCurl", True, "Action", 3),
     ("R15_FlightHero", True, "Action", 3),
     ("R15_VictoryFlex", False, "Action2", 2),
     ("R15_Dash", False, "Action", 2),
@@ -299,6 +300,149 @@ def fmt_num(v):
     return "0" if s == "-0" else s
 
 
+def qmul(a, b):
+    ax, ay, az, aw = a
+    bx, by, bz, bw = b
+    return (
+        aw * bx + ax * bw + ay * bz - az * by,
+        aw * by - ax * bz + ay * bw + az * bx,
+        aw * bz + ax * by - ay * bx + az * bw,
+        aw * bw - ax * bx - ay * by - az * bz,
+    )
+
+
+def euler_xyz_to_quat(rx_deg, ry_deg, rz_deg):
+    rx = math.radians(rx_deg) * 0.5
+    ry = math.radians(ry_deg) * 0.5
+    rz = math.radians(rz_deg) * 0.5
+    qx = (math.sin(rx), 0.0, 0.0, math.cos(rx))
+    qy = (0.0, math.sin(ry), 0.0, math.cos(ry))
+    qz = (0.0, 0.0, math.sin(rz), math.cos(rz))
+    q = qmul(qmul(qx, qy), qz)
+    n = math.sqrt(sum(c * c for c in q)) or 1.0
+    return (q[0] / n, q[1] / n, q[2] / n, q[3] / n)
+
+
+def build_weight_curl_clip():
+    """Athletic upright dumbbell bicep curl + shoulder press cycle across all 15 R15 joints."""
+    duration = 0.9
+    step = 0.05
+    num_frames = int(round(duration / step)) + 1
+    # Key poses: (t, {joint: (pos, (rx_deg, ry_deg, rz_deg))})
+    keys = [
+        (0.00, {
+            "LowerTorso": ((0.0, -0.025, 0.0), (-2.0, 2.0, 0.0)),
+            "UpperTorso": ((0.0, 0.0, 0.0), (-3.0, -3.0, 0.0)),
+            "Head": ((0.0, 0.0, 0.0), (2.0, 2.0, 0.0)),
+            "RightUpperArm": ((0.0, 0.0, 0.0), (10.0, -4.0, 10.0)),
+            "RightLowerArm": ((0.0, 0.0, 0.0), (15.0, 0.0, 0.0)),
+            "RightHand": ((0.0, 0.0, 0.0), (-4.0, 0.0, 0.0)),
+            "LeftUpperArm": ((0.0, 0.0, 0.0), (-8.0, 10.0, -16.0)),
+            "LeftLowerArm": ((0.0, 0.0, 0.0), (46.0, 0.0, 0.0)),
+            "LeftHand": ((0.0, 0.0, 0.0), (-8.0, 0.0, 0.0)),
+            "RightUpperLeg": ((0.0, 0.0, 0.0), (6.0, -4.0, 6.0)),
+            "RightLowerLeg": ((0.0, 0.0, 0.0), (-6.0, 0.0, 0.0)),
+            "RightFoot": ((0.0, 0.0, 0.0), (2.0, 4.0, -2.0)),
+            "LeftUpperLeg": ((0.0, 0.0, 0.0), (5.0, 4.0, -6.0)),
+            "LeftLowerLeg": ((0.0, 0.0, 0.0), (-5.0, 0.0, 0.0)),
+            "LeftFoot": ((0.0, 0.0, 0.0), (2.0, -4.0, 2.0)),
+        }),
+        (0.25, {
+            "LowerTorso": ((0.0, -0.045, 0.0), (1.0, -2.0, 0.0)),
+            "UpperTorso": ((0.0, 0.0, 0.0), (3.0, 4.0, -1.0)),
+            "Head": ((0.0, 0.0, 0.0), (-1.0, -2.0, 0.0)),
+            "RightUpperArm": ((0.0, 0.0, 0.0), (28.0, -6.0, 12.0)),
+            "RightLowerArm": ((0.0, 0.0, 0.0), (122.0, 0.0, 0.0)),
+            "RightHand": ((0.0, 0.0, 0.0), (-4.0, 0.0, 0.0)),
+            "LeftUpperArm": ((0.0, 0.0, 0.0), (6.0, 12.0, -18.0)),
+            "LeftLowerArm": ((0.0, 0.0, 0.0), (62.0, 0.0, 0.0)),
+            "LeftHand": ((0.0, 0.0, 0.0), (-8.0, 0.0, 0.0)),
+            "RightUpperLeg": ((0.0, 0.0, 0.0), (9.0, -4.0, 6.0)),
+            "RightLowerLeg": ((0.0, 0.0, 0.0), (-10.0, 0.0, 0.0)),
+            "RightFoot": ((0.0, 0.0, 0.0), (4.0, 4.0, -2.0)),
+            "LeftUpperLeg": ((0.0, 0.0, 0.0), (8.0, 4.0, -6.0)),
+            "LeftLowerLeg": ((0.0, 0.0, 0.0), (-9.0, 0.0, 0.0)),
+            "LeftFoot": ((0.0, 0.0, 0.0), (3.0, -4.0, 2.0)),
+        }),
+        (0.45, {
+            "LowerTorso": ((0.0, -0.020, 0.0), (2.0, -3.0, 0.0)),
+            "UpperTorso": ((0.0, 0.0, 0.0), (5.0, 5.0, -1.5)),
+            "Head": ((0.0, 0.0, 0.0), (-2.0, -2.0, 0.0)),
+            "RightUpperArm": ((0.0, 0.0, 0.0), (65.0, -8.0, 15.0)),
+            "RightLowerArm": ((0.0, 0.0, 0.0), (86.0, 0.0, 0.0)),
+            "RightHand": ((0.0, 0.0, 0.0), (-4.0, 0.0, 0.0)),
+            "LeftUpperArm": ((0.0, 0.0, 0.0), (12.0, 14.0, -18.0)),
+            "LeftLowerArm": ((0.0, 0.0, 0.0), (68.0, 0.0, 0.0)),
+            "LeftHand": ((0.0, 0.0, 0.0), (-8.0, 0.0, 0.0)),
+            "RightUpperLeg": ((0.0, 0.0, 0.0), (6.0, -4.0, 6.0)),
+            "RightLowerLeg": ((0.0, 0.0, 0.0), (-6.0, 0.0, 0.0)),
+            "RightFoot": ((0.0, 0.0, 0.0), (2.0, 4.0, -2.0)),
+            "LeftUpperLeg": ((0.0, 0.0, 0.0), (5.0, 4.0, -6.0)),
+            "LeftLowerLeg": ((0.0, 0.0, 0.0), (-6.0, 0.0, 0.0)),
+            "LeftFoot": ((0.0, 0.0, 0.0), (2.0, -4.0, 2.0)),
+        }),
+        (0.65, {
+            "LowerTorso": ((0.0, -0.040, 0.0), (0.0, -1.0, 0.0)),
+            "UpperTorso": ((0.0, 0.0, 0.0), (1.0, 2.0, -0.5)),
+            "Head": ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
+            "RightUpperArm": ((0.0, 0.0, 0.0), (26.0, -6.0, 12.0)),
+            "RightLowerArm": ((0.0, 0.0, 0.0), (112.0, 0.0, 0.0)),
+            "RightHand": ((0.0, 0.0, 0.0), (-4.0, 0.0, 0.0)),
+            "LeftUpperArm": ((0.0, 0.0, 0.0), (2.0, 12.0, -17.0)),
+            "LeftLowerArm": ((0.0, 0.0, 0.0), (56.0, 0.0, 0.0)),
+            "LeftHand": ((0.0, 0.0, 0.0), (-8.0, 0.0, 0.0)),
+            "RightUpperLeg": ((0.0, 0.0, 0.0), (8.0, -4.0, 6.0)),
+            "RightLowerLeg": ((0.0, 0.0, 0.0), (-9.0, 0.0, 0.0)),
+            "RightFoot": ((0.0, 0.0, 0.0), (3.0, 4.0, -2.0)),
+            "LeftUpperLeg": ((0.0, 0.0, 0.0), (7.0, 4.0, -6.0)),
+            "LeftLowerLeg": ((0.0, 0.0, 0.0), (-8.0, 0.0, 0.0)),
+            "LeftFoot": ((0.0, 0.0, 0.0), (3.0, -4.0, 2.0)),
+        }),
+        (0.90, {
+            "LowerTorso": ((0.0, -0.025, 0.0), (-2.0, 2.0, 0.0)),
+            "UpperTorso": ((0.0, 0.0, 0.0), (-3.0, -3.0, 0.0)),
+            "Head": ((0.0, 0.0, 0.0), (2.0, 2.0, 0.0)),
+            "RightUpperArm": ((0.0, 0.0, 0.0), (10.0, -4.0, 10.0)),
+            "RightLowerArm": ((0.0, 0.0, 0.0), (15.0, 0.0, 0.0)),
+            "RightHand": ((0.0, 0.0, 0.0), (-4.0, 0.0, 0.0)),
+            "LeftUpperArm": ((0.0, 0.0, 0.0), (-8.0, 10.0, -16.0)),
+            "LeftLowerArm": ((0.0, 0.0, 0.0), (46.0, 0.0, 0.0)),
+            "LeftHand": ((0.0, 0.0, 0.0), (-8.0, 0.0, 0.0)),
+            "RightUpperLeg": ((0.0, 0.0, 0.0), (6.0, -4.0, 6.0)),
+            "RightLowerLeg": ((0.0, 0.0, 0.0), (-6.0, 0.0, 0.0)),
+            "RightFoot": ((0.0, 0.0, 0.0), (2.0, 4.0, -2.0)),
+            "LeftUpperLeg": ((0.0, 0.0, 0.0), (5.0, 4.0, -6.0)),
+            "LeftLowerLeg": ((0.0, 0.0, 0.0), (-5.0, 0.0, 0.0)),
+            "LeftFoot": ((0.0, 0.0, 0.0), (2.0, -4.0, 2.0)),
+        }),
+    ]
+    frames = []
+    for i in range(num_frames):
+        t = round(i * step, 4)
+        idx = 0
+        while idx + 1 < len(keys) and keys[idx + 1][0] <= t:
+            idx += 1
+        if idx + 1 >= len(keys):
+            ta, ka = keys[-1]
+            tb, kb = keys[-1]
+            alpha = 0.0
+        else:
+            ta, ka = keys[idx]
+            tb, kb = keys[idx + 1]
+            u = (t - ta) / max(1e-6, tb - ta)
+            alpha = roblox_alpha("CubicV2", "InOut", u)
+        frame = {}
+        for j in JOINTS:
+            pa, ea = ka[j]
+            pb, eb = kb[j]
+            pos = tuple(pa[k] + (pb[k] - pa[k]) * alpha for k in range(3))
+            qa = euler_xyz_to_quat(*ea)
+            qb = euler_xyz_to_quat(*eb)
+            frame[j] = (pos, slerp_q(qa, qb, alpha))
+        frames.append((t, frame))
+    return duration, frames
+
+
 def emit_luau(json_dir):
     lines = [
         "--!nonstrict",
@@ -327,10 +471,13 @@ def emit_luau(json_dir):
     ]
 
     for clip_name, loop, priority, stride in CLIPS:
-        path = os.path.join(json_dir, f"{clip_name}.json")
-        with open(path) as f:
-            data = json.load(f)
-        duration, frames = sample_clip(data, stride)
+        if clip_name == "R15_WeightCurl":
+            duration, frames = build_weight_curl_clip()
+        else:
+            path = os.path.join(json_dir, f"{clip_name}.json")
+            with open(path) as f:
+                data = json.load(f)
+            duration, frames = sample_clip(data, stride)
         lines.append(f"R15AnimBank.{clip_name} = {{")
         lines.append(f'\tname = "{clip_name}",')
         lines.append(f"\tduration = {fmt_num(duration)},")
