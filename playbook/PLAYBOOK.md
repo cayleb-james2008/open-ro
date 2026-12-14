@@ -20,6 +20,7 @@ For Untitled Anime Card Game or Anime Card Legends, read its matching file in `p
 ## Pick the workflow
 | Need | File |
 |---|---|
+| Bug, new mechanic, matching a reference screen, lag, a hard choice (read with the matching row below) | `pstack` skill (P-Stack playbooks) |
 | Economy, pacing, balance | `workflows/01-economy-and-balance.md` |
 | Icons, UI, characters, thumbnails, pixel art | `workflows/02-art-pipeline.md` |
 | Test before shipping (Studio, playtest) | `workflows/03-qa-and-playtest.md` |
