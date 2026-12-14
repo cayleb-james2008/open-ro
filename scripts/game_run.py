@@ -31,9 +31,9 @@ def git(repo: Path, *args: str) -> subprocess.CompletedProcess:
     return subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True)
 
 
-def require_saved(repo: Path) -> None:
-    # proposed(claude, 2026-12-14): only saved work goes live. verify/ and build/ are run outputs.
-    status = git(repo, "status", "--porcelain", "--", ".", ":!verify", ":!build")
+def require_saved(repo: Path, sources: list) -> None:
+    # proposed(claude, 2026-12-14): only saved work goes live. "sources" is what the game's build reads.
+    status = git(repo, "status", "--porcelain", "--", *sources)
     if status.returncode or status.stdout.strip():
         sys.exit(f"STOPPED, nothing published: uncommitted changes in the game folder.\n{status.stdout[:600]}")
 
@@ -41,10 +41,11 @@ def require_saved(repo: Path) -> None:
 def run(args: argparse.Namespace, game: dict) -> None:
     repo = Path(game["dir"]).expanduser()
     studio = game.get("studio", [])
+    sources = game.get("sources", [".", ":!verify", ":!build"])
     log_file = HOME / "game-runs.jsonl"
     commit = git(repo, "rev-parse", "HEAD").stdout.strip()
     if args.publish:
-        require_saved(repo)
+        require_saved(repo, sources)
         if not studio:
             sys.exit("STOPPED, nothing published: this game has no Studio playtest command.")
         key = KEY.read_text().strip() if KEY.is_file() else ""
@@ -74,7 +75,7 @@ def run(args: argparse.Namespace, game: dict) -> None:
     if not args.publish:
         print(f"PASS. Built {place}. Not published.")
         return
-    require_saved(repo)
+    require_saved(repo, sources)
     if git(repo, "rev-parse", "HEAD").stdout.strip() != commit:
         sys.exit("STOPPED, nothing published: the game changed during the run. Run it again.")
 

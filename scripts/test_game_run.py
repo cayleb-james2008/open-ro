@@ -98,6 +98,12 @@ class GameRun(unittest.TestCase):
         self.assertNotEqual(self.run_game("--publish").returncode, 0)
         self.assertEqual(len(Roblox.posts), 1)
 
+    def test_notes_outside_the_game_sources_do_not_block(self):
+        (self.repo / "notes").mkdir()
+        (self.repo / "notes" / "draft.png").write_text("art in progress\n")
+        r = self.run_game("--publish", sources=["src.luau"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+
     def test_new_unsaved_file_is_not_published(self):
         (self.repo / "extra.luau").write_text("half finished\n")
         self.assertNotEqual(self.run_game("--publish").returncode, 0)
