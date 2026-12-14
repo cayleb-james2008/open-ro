@@ -1,0 +1,101 @@
+"""The key goes only to Roblox (or a local stand-in), and is never printed."""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+CLOUD = Path(__file__).resolve().parents[1] / "scripts" / "roblox_cloud.py"
+
+
+class Roblox(BaseHTTPRequestHandler):
+    seen = []
+
+    def reply(self, code, body, **headers):
+        self.send_response(code)
+        for name, value in headers.items():
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(json.dumps(body).encode())
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        self.seen.append((self.path, self.headers["x-api-key"]))
+        if "/places/1/" in self.path:
+            self.reply(403, {"message": f"bad key {self.headers['x-api-key']}"})
+        elif "/places/2/" in self.path:
+            self.reply(307, {}, Location="http://127.0.0.1:1/steal")
+        elif self.path.startswith("/universes/v1/"):
+            self.reply(200, {"versionNumber": 7})
+        else:
+            self.reply(200, {"path": "universes/5/tasks/t", "state": "PROCESSING"})
+
+    def do_GET(self):
+        if self.path.endswith("/logs"):
+            self.reply(200, {"luauExecutionSessionTaskLogs": [{"messages": ["hello from the place"]}]})
+        else:
+            self.reply(200, {"path": "universes/5/tasks/t", "state": "COMPLETE", "output": {"results": [42]}})
+
+    def log_message(self, *args):
+        pass
+
+
+class RobloxCloudTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), Roblox)
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+        cls.dir = Path(tempfile.mkdtemp())
+        (cls.dir / "key").write_text("SECRET-KEY\n")
+        (cls.dir / "place.rbxlx").write_text("<roblox/>")
+        (cls.dir / "s.luau").write_text("return 42")
+        cls.env = dict(os.environ, ROBLOX_CLOUD_KEY_FILE=str(cls.dir / "key"), ROBLOX_CLOUD_POLL="0.01",
+                       ROBLOX_CLOUD_BASE=f"http://127.0.0.1:{cls.server.server_port}")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+
+    def cloud(self, *args, **env):
+        out = subprocess.run([sys.executable, str(CLOUD), *args], env={**self.env, **env},
+                             capture_output=True, text=True, timeout=60)
+        self.assertNotIn("SECRET-KEY", out.stdout + out.stderr)
+        return out
+
+    def test_publish_saves_unless_told_to_go_live(self):
+        self.assertIn("Saved version 7", self.cloud("publish", str(self.dir / "place.rbxlx")).stdout)
+        self.assertIn("versionType=Saved", Roblox.seen[-1][0])
+        self.cloud("publish", str(self.dir / "place.rbxlx"), "--live")
+        self.assertIn("versionType=Published", Roblox.seen[-1][0])
+
+    def test_run_prints_logs_and_returns(self):
+        out = self.cloud("run", str(self.dir / "s.luau"))
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("hello from the place", out.stdout)
+        self.assertIn("COMPLETE [42]", out.stdout)
+
+    def test_a_saving_script_needs_live_on_a_real_game(self):
+        (self.dir / "save.luau").write_text("game:GetService('AssetService'):SavePlaceAsync()")
+        before = len(Roblox.seen)
+        out = self.cloud("run", str(self.dir / "save.luau"), "--universe", "9", "--place", "9")
+        self.assertIn("players get at once", out.stderr)
+        self.assertEqual(len(Roblox.seen), before)
+        self.assertEqual(self.cloud("run", str(self.dir / "save.luau")).returncode, 0)  # the test game may save
+
+    def test_a_refusal_fails_without_showing_the_key(self):
+        out = self.cloud("publish", str(self.dir / "place.rbxlx"), "--place", "1")
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("403", out.stderr)
+
+    def test_the_key_never_follows_a_redirect_or_another_host(self):
+        self.assertIn("307", self.cloud("publish", str(self.dir / "place.rbxlx"), "--place", "2").stderr)
+        out = self.cloud("run", str(self.dir / "s.luau"), ROBLOX_CLOUD_BASE="https://example.com")
+        self.assertIn("only goes to Roblox", out.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

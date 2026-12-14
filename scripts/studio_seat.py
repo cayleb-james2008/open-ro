@@ -201,9 +201,13 @@ def held(publish, wait=3600, root=None, reuse=False, label=None, number=1, signi
                   "in a `studio_seat.py --signin` job, then run this again.", file=sys.stderr)
             sys.exit(SIGNED_OUT)
         started = time.monotonic()
+        outer_flag = os.environ.get("STUDIO_SEAT_HELD")
+        os.environ["STUDIO_SEAT_HELD"] = "1"  # so this job's own `--close` is not refused
         try:
             yield seat
         finally:
+            if outer_flag is None:
+                os.environ.pop("STUDIO_SEAT_HELD", None)
             with open(root / "studio-seat.log", "a") as log:
                 log.write(f"{time.strftime('%F %T')} seat {number} waited {started - asked:.0f}s held {time.monotonic() - started:.0f}s "
                           f"{' '.join(label or sys.argv)[:200]}\n")

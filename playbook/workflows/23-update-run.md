@@ -42,8 +42,13 @@ Open `panel.png` and the frames behind the top fixes before trusting them. Put t
 ## 3. Ship
 6. `python3 scripts/game_run.py <game>` checks, playtests and builds. Nothing is sent.
 7. `python3 scripts/game_run.py <game> --publish --used "23, 03, 02" --learned "QA rule 39"` releases and writes the run line into the game's state file. Publishing takes the one Studio seat ahead of every other job.
-8. Any other Studio job goes through `python3 scripts/studio_seat.py -- <command>`; a publish done another way uses `studio_seat.py --publish -- <command>` and you add the run line by hand.
-9. Small, subtle bug fixes are published without asking. Announcements follow [10 Update cadence](10-update-cadence.md).
+8. **Open Cloud first; Studio only for eyes and play** (proven 14 Dec 2026 on a private test copy of Seal an Anime). Before using Studio, do what you can without it:
+   - `python3 scripts/roblox_cloud.py publish build.rbxlx` puts a build on the test copy; `python3 scripts/roblox_cloud.py run check.luau` runs code in it with the full engine (build the world, call server modules, assert). No player, no client UI, no screenshots, no sign-in.
+   - Studio is for playing with a character, client UI, captures and video, and Studio MCP tools.
+   - A script that calls `SavePlaceAsync` is live for players at once. A plain `publish` is only saved; `--live` releases it.
+   - The key reaches only the test copy. Real games still release through step 7, and need the owner's yes to be added to the key.
+9. Any Studio job goes through `python3 scripts/studio_seat.py -- <command>`; a publish done another way uses `studio_seat.py --publish -- <command>` and you add the run line by hand.
+10. Small, subtle bug fixes are published without asking. Announcements follow [10 Update cadence](10-update-cadence.md).
 
 ## 4. Grow the factory, every run
 10. For each new trap: a test, an audit check or a QA rule. For each method that worked or failed: a line in its workflow or skill. If there is truly nothing, the run line says `nothing`.

@@ -18,7 +18,7 @@ from pathlib import Path
 import studio_seat
 
 GAMES = Path(os.environ.get("GAME_RUN_GAMES", Path(__file__).parents[1] / "playbook" / "games.json"))
-KEY = Path(os.environ.get("GAME_RUN_KEY", "~/.config/roblox/openro-publish.key")).expanduser()
+KEY = Path(os.environ.get("GAME_RUN_KEY", "~/.config/openro-cloud/secrets/opencloud_api_key")).expanduser()
 API = os.environ.get("GAME_RUN_API", "https://apis.roblox.com")
 HOME = Path(os.environ.get("GAME_RUN_HOME", "~/Work/scratch")).expanduser()  # run log and Studio lock
 
