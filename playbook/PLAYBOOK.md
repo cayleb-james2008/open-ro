@@ -29,6 +29,7 @@ For Untitled Anime Card Game or Anime Card Legends, read its matching file in `p
 | Update cadence and rollout (daily / 3-day / weekly) | `workflows/10-update-cadence.md` |
 | Update run: daily patch, publish, and what the factory learned | `workflows/23-update-run.md` |
 | Build or rebuild a map: plan, gray boxes, pieces, edges | `workflows/25-map-build.md` |
+| Game feel: does every tap explain itself, do tiers and prices read right | `workflows/26-game-feel-gate.md` |
 | Make models, maps, icons, thumbnails, effects or screens: one fresh session per asset | `../skills/openro-quality/asset-jobs/SKILL.md` |
 | Turn a video of a real movement into an R6 animation | `../skills/openro-quality/video-to-r6/SKILL.md` |
 | Ads | `workflows/05-ads.md` |

@@ -1,0 +1,50 @@
+---
+type: workflow
+status: active
+updated: 2026-12-14
+---
+# Game feel gate: could a stranger follow the game?
+
+Owner, 2026-12-14, after playing Anime Pixel X:
+- "I just don't know what's going on."
+- "There's just not enough feedback for what's actually like what the users is doing."
+- "Also, like, I have all these different crests ... there'd be images for the different crests created, or at least a way of like having different grades, like different tiers shown visually."
+- "I'm also getting so many gems that I've bought all of the fancy like VIP and Robux-esque game passes ... they should be harder to buy"
+
+The older skills list what a game should contain, and whoever built it marks it done. A feature that exists passes even when the player sees nothing. This gate asks someone who was not there.
+
+`proposed(claude, 2026-12-14)`: the gate and every number below. An update is not reported finished until the game has a dated result for each row, with its picture. A fail is fixed, or named to the owner as not fixed.
+
+## Who answers
+Not the session that built it. Rows 1 and 2 are run by the script. The others go to a fresh session, or the player panel, with captures from real Studio play and no notes about intent.
+
+## The rows
+1. **Every tap explains itself.** For each button a new player can reach: a stranger sees only the screen before and after and says what happened, what they got and what to do next.
+2. **The big moments are covered.** At least: first screen, first summon or unbox, first wave or round cleared, first upgrade, first reward claim, boss start, boss win, losing, and every reset, ascend or prestige button.
+3. **The first screen says what the game is** in one line and points at one button. One thing asks for attention at a time in the first minute.
+4. **Big moments take the screen.** A new character, a level up, a new world, a boss, an ascend: full screen or a wide banner that names it and stays about a second. Small gains can be a small popup.
+5. **Every collectible has its own picture**, and its grade is clear from frame, colour or effect with the text covered.
+6. **A next goal is always on screen**, with a progress bar and the reward at the end of it.
+7. **Prices are worked out, not guessed.** From the game's own numbers, list currency held after 5 minutes, 30 minutes, day 1 and day 3 beside every price. First spend inside a minute. Nothing that is also sold for Robux can be earned on day 1.
+8. **Nothing is spent or reset silently.** Big resets ask first and then show what was traded.
+9. **Losing says why** and offers one way to get stronger.
+10. **Tomorrow is visible:** what will be waiting is shown before the player leaves.
+
+## Run rows 1 and 2
+Take the before and after captures in real Studio play, then write what the code really does for each tap:
+
+```bash
+python3 scripts/feel_gate.py moments.json --out ~/Work/scratch/<game>-feel
+```
+
+Take each pair tightly around one tap, the after within a second: with auto-fight running, a late picture adds gold and gems the tap did not give and fails the "what I got" mark for nothing. The format is at the top of [feel_gate.py](../../scripts/feel_gate.py). It first checks the model can read a test picture, and exits 1 while any tap fails. A pass is a floor, not proof the game is fun: the owner's own play still outranks it.
+
+## What a strong first five minutes looks like
+Anime Pixel Legends, from a public first-play video ([robXizz review](https://www.youtube.com/watch?v=3U8NAcMVvUo), watched 2026-12-14):
+- 0:03 one welcome card: what you do, one button.
+- 0:09 and 0:15 each new hero alone on a darkened screen with picture, name and stars.
+- 0:20 an arrow and a short step card point at the one button to press next.
+- 0:27 a full team of four is fighting, each with a health bar in the bottom strip.
+- 0:55 a quest list with progress bars and the reward beside each.
+- 1:15 a level up names the hero and the new level across the screen.
+- 1:35 a special attack announces itself on a banner with its name.

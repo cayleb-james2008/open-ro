@@ -36,6 +36,7 @@ Live tables: [Workflows and skills by status](Methods.base) - [All decisions](De
 - [Update cadence and rollout](playbook/workflows/10-update-cadence.md) - Release and announcement authority: ../rules/standing-rules.md and the selected game preset.
 - [Update run: a patch a day that grows the factory](playbook/workflows/23-update-run.md) - rank, fix with a failing check first, compare, publish, record what was learned.
 - [Map build: plan, gray-box, then dress](playbook/workflows/25-map-build.md) - grid plan and walk test before art, one recipe per piece, hide the edge.
+- [Game feel gate: could a stranger follow the game?](playbook/workflows/26-game-feel-gate.md) - blind before-and-after check of every tap, plus first screen, big moments, collectibles and prices.
 - [Asset jobs: one fresh session per asset](skills/openro-quality/asset-jobs/SKILL.md) - job sheets, fan-out runner, blind judge; also [video to R6 animation](skills/openro-quality/video-to-r6/SKILL.md).
 - [Release packaging and asset parity](playbook/workflows/11-release-packaging.md) - Release and upload authority: ../rules/standing-rules.md and the selected game preset; prepare local artifacts first...
 - [Short-form organic distribution and attribution codes](playbook/workflows/12-short-form-and-attribution.md) - Tools: scripts/tiktok_machine.py, scripts/flow_omni_video.py.

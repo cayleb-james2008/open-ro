@@ -21,6 +21,8 @@ Owner, 2026-12-14:
 4. Anything a player sees goes beside its reference before it counts (`scripts/bar_check.py`, QA rules 37 and 38).
 5. Use the factory's current methods: characters and art ([02](02-art-pipeline.md)), thumbnails ([05](05-ads.md)), effects (`vfx-model-pipeline`, not yet proven in Studio on 2026-12-14: see it render before shipping it), maps (`roblox-cube`).
 
+- Run the [game feel gate](26-game-feel-gate.md): every tap explains itself, big moments take the screen, prices are worked out (`proposed(claude, 2026-12-14)`).
+
 ## 3. Ship
 6. `python3 scripts/game_run.py <game>` checks, playtests and builds. Nothing is sent.
 7. `python3 scripts/game_run.py <game> --publish --used "23, 03, 02" --learned "QA rule 39"` releases and writes the run line into the game's state file. Publishing takes the one Studio seat ahead of every other job.
