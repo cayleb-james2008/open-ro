@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
-"""Run one Studio job on the shared seat: studio_seat.py [--publish] [--wait SEC] -- command ...
+"""Run one Studio job on a shared seat: studio_seat.py [--seat 2] [--publish] [--wait SEC] -- command ...
 
 One Studio at a time: the job starts only when no other Studio is open (--reuse to use the open one). A publish jumps the line: while one is waiting, ordinary jobs hold back. Ordinary jobs run in the order they
 asked, and every job's wait and hold time is added to studio-seat.log.
+
+--seat 2 runs the same, unchanged command in a box of its own: its own Wine prefix and Roblox sign-in, X
+displays, network (so its Studio MCP), flatpak instance list and /tmp. Nothing inside can see, drive, publish
+or close seat 1's Studio, and nothing outside sees seat 2's.
 Plain `flock ~/Work/scratch/studio-seat.lock` users still exclude these jobs, but only jobs run
 through this file yield to a publish. Exit 75 means the seat never came free.
 """
 import argparse
 import contextlib
+import datetime
 import fcntl
 import os
 import signal
@@ -17,6 +22,8 @@ import time
 from pathlib import Path
 
 POLL_SEC = 0.5
+VINEGAR_DATA = Path.home() / ".var/app/org.vinegarhq.Vinegar/data"
+TOKEN_SAVE_SEC = 35  # Studio's refreshed sign-in reaches disk only when wineserver next saves (every 30s)
 
 
 def try_lock(f, how):
@@ -38,10 +45,10 @@ def give_up(*_):
     raise TimeoutError
 
 
-def take_ticket(root):
+def take_ticket(root, tag=""):
     """A place in line. The lock on it lasts as long as the job does, so a dead job's place is free."""
-    (root / "studio-queue").mkdir(exist_ok=True)
-    path = root / "studio-queue" / f"{time.time_ns():020d}-{os.getpid()}"
+    (root / f"studio-queue{tag}").mkdir(exist_ok=True)
+    path = root / f"studio-queue{tag}" / f"{time.time_ns():020d}-{os.getpid()}"
     ticket = open(path, "a")
     fcntl.flock(ticket, fcntl.LOCK_EX)
     return path, ticket
@@ -67,9 +74,45 @@ def studio_open():
     return subprocess.run(check, shell=True, capture_output=True).returncode == 0
 
 
+def boxed(command):
+    """The command that runs `command` as seat 2."""
+    seat2 = VINEGAR_DATA / "seat2" / "vinegar"
+    if not seat2.is_dir():
+        sys.exit("studio_seat: seat 2 is not set up on this machine")
+    runtime = Path.home() / "Work" / "scratch" / "studio-seat2-runtime"
+    runtime.mkdir(mode=0o700, parents=True, exist_ok=True)
+    mine = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+    tmp = f"/tmp/claude-{os.getuid()}"  # agents' scratch folders stay shared, so job paths keep working
+    return ["pasta", "--config-net", "-q",
+            "-t", "none", "-u", "none", "-T", "none", "-U", "none", "--no-map-gw", "--",  # no loopback either way: MCP stays private
+            "bwrap", "--unshare-user", "--uid", str(os.getuid()), "--gid", str(os.getgid()),
+            "--unshare-pid", "--die-with-parent", "--dev-bind", "/", "/", "--proc", "/proc",
+            "--perms", "1777", "--tmpfs", "/tmp", "--perms", "1777", "--dir", "/tmp/.X11-unix",
+            "--bind-try", tmp, tmp,
+            "--bind", str(seat2), str(VINEGAR_DATA / "vinegar"), "--bind", str(runtime), mine,
+            "--setenv", "STUDIO_SEAT", "2", "--setenv", "DISPLAY", ":99", "--unsetenv", "WAYLAND_DISPLAY",
+            "dbus-run-session", "--", sys.executable, str(Path(__file__).resolve()), "--inside", "--", *command]
+
+
+def token_save_wait(logs, now=time.time):
+    """Seconds to leave Studio running so a sign-in it has just refreshed is not lost with the box."""
+    newest = 0.0
+    for log in logs.glob("*_Studio_*.log"):
+        try:
+            if now() - log.stat().st_mtime > 600:
+                continue
+            for line in log.read_text(errors="ignore").splitlines():
+                if "Retrieved new access token" in line:
+                    stamp = line.split(",", 1)[0].replace("Z", "+00:00")
+                    newest = max(newest, datetime.datetime.fromisoformat(stamp).timestamp())
+        except (OSError, ValueError):
+            continue
+    return max(0.0, newest + TOKEN_SAVE_SEC - now())
+
+
 @contextlib.contextmanager
-def held(publish, wait=3600, root=None, reuse=False, label=None):
-    """Hold the one Studio seat, with no other Studio open unless `reuse`. A publish goes first.
+def held(publish, wait=3600, root=None, reuse=False, label=None, number=1):
+    """Hold a Studio seat, with no other Studio open on it unless `reuse`. A publish goes first.
 
     Raises TimeoutError if the seat never comes free.
     """
@@ -79,8 +122,9 @@ def held(publish, wait=3600, root=None, reuse=False, label=None):
     deadline = asked + wait
     warned = False
     # A publish has its own lane, and a --reuse job drives the Studio the head of the line may be waiting out.
-    place, ticket = (None, None) if publish or reuse else take_ticket(root)
-    with open(root / "studio-publish.lock", "a") as first, open(root / "studio-seat.lock", "a") as seat:
+    tag = "" if number == 1 else str(number)
+    place, ticket = (None, None) if publish or reuse else take_ticket(root, tag)
+    with open(root / f"studio-publish{tag}.lock", "a") as first, open(root / f"studio-seat{tag}.lock", "a") as seat:
         if publish:
             fcntl.flock(first, fcntl.LOCK_SH)  # held until this job ends; ordinary jobs see it and hold back
         while True:
@@ -99,7 +143,7 @@ def held(publish, wait=3600, root=None, reuse=False, label=None):
                     fcntl.flock(seat, fcntl.LOCK_UN)
                     got = False
             if got:
-                if reuse or not studio_open():
+                if reuse or number != 1 or not studio_open():  # seat 2's box starts empty
                     break
                 fcntl.flock(seat, fcntl.LOCK_UN)  # never wait for a Studio while holding the seat
                 if not warned:
@@ -115,7 +159,7 @@ def held(publish, wait=3600, root=None, reuse=False, label=None):
             yield seat
         finally:
             with open(root / "studio-seat.log", "a") as log:
-                log.write(f"{time.strftime('%F %T')} waited {started - asked:.0f}s held {time.monotonic() - started:.0f}s "
+                log.write(f"{time.strftime('%F %T')} seat {number} waited {started - asked:.0f}s held {time.monotonic() - started:.0f}s "
                           f"{' '.join(label or sys.argv)[:200]}\n")
 
 
@@ -124,15 +168,25 @@ def main():
     ap.add_argument("--publish", action="store_true", help="go ahead of captures, playtests and probes")
     ap.add_argument("--reuse", action="store_true", help="this job drives the Studio that is already open")
     ap.add_argument("--wait", type=float, default=3600, help="seconds to wait for the seat")
+    ap.add_argument("--seat", type=int, choices=(1, 2), default=1, help="2 is the walled-off second Studio")
+    ap.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)  # already in seat 2's box
     ap.add_argument("command", nargs=argparse.REMAINDER)
     args = ap.parse_args()
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     if not command:
         ap.error("give a command after --")
+    if args.inside:
+        code = subprocess.run(command).returncode
+        time.sleep(token_save_wait(VINEGAR_DATA / "vinegar/appdata/Roblox/logs"))
+        return code
+    if args.publish and args.seat == 2:
+        # proposed(claude, 2026-12-14): releases stay on seat 1 until one has been proven from the box.
+        ap.error("publish on seat 1: seat 2 has not published anything yet")
 
     try:
-        with held(args.publish, args.wait, reuse=args.reuse, label=command) as seat:
-            return subprocess.run(command, pass_fds=(seat.fileno(),)).returncode
+        with held(args.publish, args.wait, reuse=args.reuse, label=command, number=args.seat) as seat:
+            run = command if args.seat == 1 else boxed(command)
+            return subprocess.run(run, pass_fds=(seat.fileno(),)).returncode
     except TimeoutError:
         print("studio_seat: the seat never came free", file=sys.stderr)
         return 75

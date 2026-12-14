@@ -6,6 +6,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 SEAT = Path(__file__).resolve().parents[1] / "scripts" / "studio_seat.py"
 
@@ -51,6 +52,28 @@ class StudioSeatTest(unittest.TestCase):
             self.assertEqual(job.wait(timeout=30), 0)
         self.assertEqual(self.log.read_text().split(), ["first", *names])
         self.assertIn("held", (self.dir / "studio-seat.log").read_text())
+
+    def test_seat_2_does_not_wait_for_seat_1_and_never_publishes(self):
+        refused = subprocess.run([sys.executable, str(SEAT), "--seat", "2", "--publish", "--", "true"],
+                                 env=self.env, capture_output=True, text=True)
+        self.assertEqual(refused.returncode, 2)
+        self.assertIn("publish on seat 1", refused.stderr)
+        sys.path.insert(0, str(SEAT.parent))
+        import studio_seat
+        with patch.dict(os.environ, self.env):
+            with studio_seat.held(False, wait=2, root=self.dir):
+                self.busy.touch()  # seat 1 is taken and its Studio is open
+                with studio_seat.held(False, wait=2, root=self.dir, number=2):
+                    pass
+
+    def test_a_fresh_sign_in_is_given_time_to_reach_disk(self):
+        sys.path.insert(0, str(SEAT.parent))
+        import studio_seat
+        (self.dir / "x_Studio_1.log").write_text("2026-01-01T00:00:00Z,Retrieved new access token\n")
+        stamp = 1767225600.0
+        os.utime(self.dir / "x_Studio_1.log", (stamp, stamp))
+        self.assertAlmostEqual(studio_seat.token_save_wait(self.dir, now=lambda: stamp + 5), 30, delta=1)
+        self.assertEqual(studio_seat.token_save_wait(self.dir, now=lambda: stamp + 100), 0)
 
     def test_a_ticket_left_by_a_dead_job_blocks_nobody(self):
         (self.dir / "studio-queue").mkdir()
