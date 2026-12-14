@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Open-Ro: an agent swarm that builds your Roblox game ideas</title>
-<meta name="description" content="An agent swarm that builds your Roblox game ideas end to end. Free, open source, runs on your computer.">
+<title>Open-Ro: workflows for agents that make Roblox games</title>
+<meta name="description" content="Workflows, skills and scripts that let your coding agent make and grow Roblox games. Free and open source.">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="logo.svg" type="image/svg+xml">
 <style>
-/* Concept: the page is the product's own conversation, a request on the left, the approval you give on the right. */
+/* Concept: the page is a conversation with your own agent: what you ask on the left, what it does on the right. */
 :root{
   color-scheme:light dark;
   --ground:#f6f4f8; --surface:#ebe7f1; --ink:#16131c; --muted:#57526a;
@@ -94,92 +94,75 @@ footer a{padding:10px 0;display:inline-block}
 
 <main id="top">
 <div class="wrap hero">
-  <h1>An agent swarm that builds your Roblox game ideas end to end.</h1>
-  <p class="lead">Type your Roblox idea. A team of agents works on the scripts, screens, art, playtests and Discord, and you approve the steps that matter.</p>
+  <h1>Give your agent a playbook for making Roblox games.</h1>
+  <p class="lead">Open-Ro is a set of workflows, skills and scripts. Your own coding agent follows them to build, test, polish and grow your game.</p>
   <div class="actions">
-    <a class="btn" href="https://github.com/cayleb-james2008/open-ro/releases/latest">Download Open-Ro</a>
-    <a class="btn quiet" href="https://github.com/cayleb-james2008/open-ro#readme">Read the guide</a>
+    <a class="btn" href="https://github.com/cayleb-james2008/open-ro#use-it">Get the playbook</a>
+    <a class="btn quiet" href="https://github.com/cayleb-james2008/open-ro/blob/main/playbook/PLAYBOOK.md">See the workflows</a>
   </div>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="screenshots/hero-dark.png">
-    <img class="shot" fetchpriority="high" src="screenshots/hero-light.png" width="1440" height="900" alt="Open-Ro while an agent team builds a sky island obby: the request and task list in the chat, and a map of the agents working on the right.">
-  </picture>
 </div>
 
 <section id="say"><div class="wrap say">
   <ul class="rise">
-    <li>Make a lava obby with checkpoints.</li>
-    <li>Add a daily reward and a VIP game pass.</li>
-    <li>This sword script throws an error. Fix it.</li>
-    <li>Is this game ready to publish?</li>
+    <li>Play it like a new player and tell me where they quit.</li>
+    <li>Turn this video into an attack animation.</li>
+    <li>Build a new map and walk it before you make the art.</li>
+    <li>Ship today's fix.</li>
   </ul>
   <div class="copy rise">
-    <h2>Say what you want in plain words.</h2>
-    <p>Pick a starter or write your own. The agent writes the scripts, sets up the scene, runs checks, and tells you what it did.</p>
-    <p>A team of agents takes each build request, and you can follow what they are doing next to the chat.</p>
+    <h2>Say what you want. The method is written down.</h2>
+    <p>Each workflow tells the agent what to do, which skills to load and how to prove it worked. What it learns goes back into the notes.</p>
+    <p>It works with agents that can read files and run commands, such as Claude Code, Codex, OpenCode and Antigravity.</p>
+  </div>
+</div></section>
+
+<section><div class="wrap">
+  <h2 class="rise">What is in it.</h2>
+  <div class="needs rise">
+    <div><h3>A player panel</h3><p>Cheap vision models play your game in real Studio play as different kinds of player and report where they got stuck. Why they would stay or spend is modeled, not measured.</p></div>
+    <div><h3>Art and motion</h3><p>One fresh worker per asset, scored by another. A few seconds of video of a person becomes an R15 or R6 animation.</p></div>
+    <div><h3>Shipping and growth</h3><p>Update runs, Open Cloud publishing, thumbnails, ads, gameplay videos, live ops and Discord.</p></div>
   </div>
 </div></section>
 
 <section><div class="wrap">
   <div class="approve rise">
-    <h2>You stay the one who says yes.</h2>
-    <p>The agent does the building. It does not do these on its own:</p>
+    <h2>You set the rules.</h2>
+    <p>The playbook ships with its author's standing rules. They ask for approval before:</p>
     <ul>
-      <li>Publish a live version of your game.</li>
-      <li>Change DataStore values or send messages to live servers.</li>
-      <li>Approve Robux prices.</li>
-      <li>Spend on Roblox Ads. Nothing is spent until you set a cap.</li>
+      <li>Spending money or changing Robux prices.</li>
+      <li>Posting publicly.</li>
+      <li>Publishing, apart from what the rules already allow.</li>
     </ul>
-    <p>Everything runs on your computer, and your keys stay in its data folder.</p>
-  </div>
-</div></section>
-
-<section><div class="wrap">
-  <h2 class="rise">See what it made.</h2>
-  <div class="pair">
-    <figure>
-      <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/ship-readiness-dark.png"><img class="shot" loading="lazy" src="screenshots/ship-readiness-light.png" width="1440" height="900" alt="A game built from one chat message, with the Ship tab showing what is ready and what is left."></picture>
-      <figcaption>One message in, a built game out, with a readiness check before you ship.</figcaption>
-    </figure>
-    <figure>
-      <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/viewport-webgl-dark.png"><img class="shot" loading="lazy" src="screenshots/viewport-webgl-light.png" width="1440" height="900" alt="Code review of the scripts the agent wrote, line by line."></picture>
-      <figcaption>Read every line it wrote before you keep it.</figcaption>
-    </figure>
+    <p>Read them and make them yours before the first run.</p>
   </div>
 </div></section>
 
 <section id="needs"><div class="wrap">
   <h2 class="rise">What it needs, and what it costs.</h2>
   <div class="needs rise">
-    <div><h3>The app is free.</h3><p>Open source under the MIT license.</p></div>
-    <div><h3>You bring the AI model.</h3><p>Connect a provider with your key, a model on your own computer, an OpenCode Go key, or the Antigravity CLI if you have it. Open-Ro only uses the one you pick. The provider sets the price.</p></div>
-    <div><h3>Roblox Studio is optional.</h3><p>Without it, Open-Ro keeps the game in its own place and exports a file Studio can open. Publishing needs an Open Cloud key from your Roblox account.</p></div>
+    <div><h3>The playbook is free.</h3><p>Open source under the MIT license.</p></div>
+    <div><h3>You bring the agent.</h3><p>Your own coding agent and model access. The provider sets the price.</p></div>
+    <div><h3>Studio for playtests.</h3><p>The automated playtest drivers are built for Linux. Publishing from the command line needs your own Open Cloud key.</p></div>
   </div>
 </div></section>
 
 <section id="get"><div class="wrap get">
-  <h2 class="rise">Three steps to your first game.</h2>
+  <h2 class="rise">Three steps to start.</h2>
   <div class="rise">
     <ol>
-      <li>Download the file for Windows, Mac or Linux from the latest release.</li>
-      <li>Run it. A window opens.</li>
-      <li>Connect an AI model in Settings, then type what you want.</li>
+      <li>Clone the repository.</li>
+      <li>Open it with your agent.</li>
+      <li>Say: read playbook/PLAYBOOK.md and follow it to finish and grow my game.</li>
     </ol>
-    <a class="btn" href="https://github.com/cayleb-james2008/open-ro/releases/latest">Download Open-Ro</a>
-    <small><a href="https://github.com/cayleb-james2008/open-ro#check-your-download">Check your download</a> against SHA256SUMS on the release page.</small>
-    <details>
-      <summary>Windows or Mac shows a warning?</summary>
-      <p>Open-Ro is free and not signed with a paid certificate, so the first run shows one. If you downloaded it from the release page, it is fine to continue.</p>
-      <p><b>Windows:</b> click <b>More info</b>, then <b>Run anyway</b>.</p>
-      <p><b>Mac:</b> open <b>System Settings &gt; Privacy &amp; Security</b>, find the message about Open-Ro and click <b>Open Anyway</b>.</p>
-    </details>
+    <a class="btn" href="https://github.com/cayleb-james2008/open-ro">Open on GitHub</a>
+    <small>Looking for the old desktop app? It is <a href="https://github.com/cayleb-james2008/open-ro#the-parked-app">parked</a>.</small>
   </div>
 </div></section>
 </main>
 
 <footer><div class="wrap">
   <a href="https://github.com/cayleb-james2008/open-ro">GitHub</a>
-  <a href="https://github.com/cayleb-james2008/open-ro/releases">Releases</a>
   <a href="https://github.com/cayleb-james2008/open-ro/blob/main/CHANGELOG.md">Changelog</a>
   <a href="https://github.com/cayleb-james2008/open-ro/blob/main/SECURITY.md">Security</a>
   <a href="https://github.com/cayleb-james2008/open-ro/blob/main/LICENSE">MIT license</a>

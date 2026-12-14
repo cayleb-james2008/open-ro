@@ -170,7 +170,7 @@ One folder per skill under skills/openro-quality/. Each link opens that folder S
 
 ## Top-level docs
 
-- [Open-Ro README](README.md) - An open-source Roblox game-shipping playbook, 25-skill quality pack, and deterministic QA toolchain for coding agents.
+- [Open-Ro README](README.md) - Workflows, skills and scripts that let a coding agent make and grow Roblox games.
 - [Installing Open-Ro](INSTALL.md) - If the user sent you https://github.com/cayleb-james2008/open-ro and asked you to install Open-Ro, run these steps:
 - [v1.52.0 (2026-11-30)](CHANGELOG.md) - Games start from one core player: the launch loop now asks for one reference game, one player type, one core mechanic...
 - [Contributing to open-ro](CONTRIBUTING.md) - Thanks for contributing to open-ro.
