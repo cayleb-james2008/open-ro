@@ -60,7 +60,8 @@ No tool recovers a grid from a painting that never had one. Redraw it at the tar
 owner(2026-12-14): "yeesh we cant consider those screenshots from what doesnt even look like roblox studio. if anything you could make the characters pixel art and make the character pixel art as more robloxy esc characters"
 
 - Never show him a flat-background render or a contact sheet as proof of art. Swap the art into the game (same file names and frame rects make it a drop-in), stage it locally, and capture it in Studio beside the current game.
-- For Roblox pixel games, try Roblox-style characters (blocky avatar proportions, same anime character) first. Blocks are meant to be posed, so a rig does not read as cut-out pieces.
+- Keep the game's own drawn pixel style. A Roblox-blocky restyle was tried on 2026-12-14 and dropped by him the same day ("scratch the roblox esc characters").
+- Pixel art is generated locally (owner 2026-12-14: "i dont want image gen involved unless its local"), only with models whose license allows selling.
 
 ## Not yet settled
 
