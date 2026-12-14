@@ -23,7 +23,14 @@ owner(2026-12-14): "So use different posters. You're using the same posters that
 - Inputs per image: one original poster reference, the base Roblox model sheet, the character's fan art. The poster style wins; the character is drawn as the Roblox version.
 - Find posters by searching Pinterest for the plain words "movie poster" in his signed-in browser; never a named film. owner(2026-12-14): "When you look up movie poster, Pinterest automatically looks and searches according to my taste, so you get the higher quality output posters ... When you look up the specific movies, you get specific movie posters that are just traditional, non-tasteful stuff."
 - A fresh poster for every thumbnail. Check and append the vault list `references/used-posters.md` (all games).
-- Icons also take the original icon of the reference game the game was built on as a second reference, next to the fresh poster (relayed to Seal by the coordinator 2026-12-14; Seal's own icon was already approved and stays).
+- **Icons also take the reference game's own icon.** owner(2026-12-14): "the icons should also take reference from whatever the reference game was. so youd take the original profile game picture from the original reference game we built it off". Attach it beside the fresh poster; save it with its URL under `art/references/competitors/`. Seal's approved icon stays.
+
+| Game | Reference game whose icon to attach |
+|---|---|
+| Fly Anime into Space | [Throw An Egg Into Space](https://www.roblox.com/games/128516664027669) |
+| Seal an Anime | Snipe For Animals first (it started as a recreation of it); also [Throw Food For Animals](https://www.roblox.com/games/120219252362013), [Steal An Egg](https://www.roblox.com/games/107778070777162) |
+| Anime Pixel X | Anime Pixel Legends first, then Anime Card Clash |
+| Untitled Anime Card Game | Not recorded. Its thread records it here before its next icon. |
 - Icons also start from a fresh movie poster, like every thumbnail; our older icons are a quality bar to compare against, not an input. owner(2026-12-14): "my intention wasnt for you to use our previous games as references for the profile pictures, you also have to pull movie posters for those"
 - One readable idea per image; drop any concept that needs explaining.
 
