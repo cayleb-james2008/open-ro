@@ -1,7 +1,7 @@
 ---
 type: state
 status: active
-updated: 2026-12-13
+updated: 2026-12-14
 ---
 
 # Fly Anime into Space
@@ -59,3 +59,7 @@ updated: 2026-12-13
 | `faq` | `#faq` | 837 chars |
 | `codes` | `#codes` | 183 chars |
 | `launch` | `#announcements` | 558 chars |
+
+## Update runs
+
+- 2026-12-14, pre-launch build, not yet published or seen in Studio: saving and Robux purchases (ids 0), Snipe-style screens, flight camera/sky/guide path, launch-spam and full-server fixes. Used: 23, 03. Learned: QA rules 40 and 41. Publish needs server size 6 and Cayleb's yes (first public release, Robux prices).
