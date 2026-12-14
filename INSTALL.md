@@ -1,36 +1,18 @@
 # Installing Open-Ro
 
-> **Parked app (2026-12-09):** the Open-Ro app in this repo is no longer developed or released. Open-Ro is now a playbook/plugin pack for your agent — start at [`playbook/PLAYBOOK.md`](playbook/PLAYBOOK.md). The installer and binary steps below are archival only; do not install the parked app expecting updates.
+Open-Ro is a playbook your agent reads. There is no app to install.
 
 ## For AI agents
 
-If the user sent you `https://github.com/cayleb-james2008/open-ro` and asked you to install Open-Ro, run these steps:
+If the user sent you `https://github.com/cayleb-james2008/open-ro` and asked you to install or set up Open-Ro:
 
-1. Check the user's operating system and install with the official checksum-verified installer:
+1. Clone it: `git clone https://github.com/cayleb-james2008/open-ro.git`
+2. For the scripts, install Python 3 and ffmpeg, then `pip install -r scripts/requirements.txt` in a virtual environment.
+3. Read [`playbook/PLAYBOOK.md`](playbook/PLAYBOOK.md). Ask which game to work on, and have the user check [the standing rules](playbook/rules/standing-rules.md), which are the author's own.
 
-   - **macOS or Linux:**
+## The parked desktop app
 
-     ```sh
-     curl -fsSL https://raw.githubusercontent.com/cayleb-james2008/open-ro/main/scripts/install.sh | sh
-     ```
-
-   - **Windows (PowerShell):**
-
-     ```powershell
-     irm https://raw.githubusercontent.com/cayleb-james2008/open-ro/main/scripts/install.ps1 | iex
-     ```
-
-2. Verify the binary is installed and prints a version:
-
-   ```sh
-   openro --version
-   ```
-
-3. Tell the user how to start and finish setup:
-   - Run `openro` (opens `http://127.0.0.1:8077`; use `--no-open` to stay headless or `--port <n>` for another port).
-   - Open **Settings** and connect an AI provider (OpenCode Go, an API key, or a local model).
-
----
+Everything below is archival. The app is [parked](playbook/PARKED.md) and gets no updates. Do not install it unless the user asks for the old app by name.
 
 ## Prebuilt binaries
 
