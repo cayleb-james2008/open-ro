@@ -4,7 +4,8 @@
   roblox_cloud.py publish build/game.rbxlx [--live]     new version of the place (saved; --live makes it the played one)
   roblox_cloud.py run script.luau [--version N]         run it headless in the place; prints returns and logs
   roblox_cloud.py test build/game.rbxl [spec.luau ...]  any game's build, in the real engine: saves it to the private
-                                                        test game, loads every module, then runs each spec on it
+                                                        test game, loads its server and shared modules, then
+                                                        runs each spec on it
 
 publish and run act on the private test game unless --universe and --place say otherwise. Keys are files in
 ~/.config/openro-cloud/secrets/ and are never printed; each reaches only the games it was made for.
@@ -52,7 +53,8 @@ def key_file(universe):
 
 
 def call(universe, method, path, body=None, content_type="application/json", tries=1):
-    key = key_file(universe).read_text().strip()
+    # A key has no spaces in it; a wrapped file would otherwise be printed by http.client's header error.
+    key = "".join(key_file(universe).read_text().split())
     request = urllib.request.Request(base() + path, data=body, method=method, headers={"x-api-key": key})
     if body is not None:
         request.add_header("Content-Type", content_type)

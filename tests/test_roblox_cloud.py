@@ -93,6 +93,11 @@ class RobloxCloudTest(unittest.TestCase):
         real = self.cloud("test", str(self.dir / "place.rbxlx"), "--universe", "5")
         self.assertEqual(real.returncode, 2)
 
+    def test_a_wrapped_key_file_is_never_printed(self):
+        (self.dir / "wrapped").write_text("SECRET-\nKEY\n")
+        out = self.cloud("publish", str(self.dir / "place.rbxlx"), ROBLOX_CLOUD_KEY_FILE=str(self.dir / "wrapped"))
+        self.assertEqual(out.returncode, 0, out.stderr)
+
     def test_publish_saves_unless_told_to_go_live(self):
         self.assertIn("Saved version 7", self.cloud("publish", str(self.dir / "place.rbxlx")).stdout)
         self.assertIn("versionType=Saved", Roblox.seen[-1][0])

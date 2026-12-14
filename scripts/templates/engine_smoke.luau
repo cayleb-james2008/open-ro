@@ -1,5 +1,5 @@
--- Loads every ModuleScript of a built place in the real engine (roblox_cloud.py test). The server has no
--- players, so client scripts under StarterPlayer and StarterGui are not loaded; a shared module that needs
+-- Loads the server and shared ModuleScripts of a built place in the real engine (roblox_cloud.py test). The
+-- server has no players, so nothing under the Starter containers or Workspace is loaded; a shared module that needs
 -- a player at load time shows up as a failure. Third-party package folders are left to the code that uses them.
 local modules = {}
 for _, root in { "ReplicatedStorage", "ReplicatedFirst", "ServerScriptService", "ServerStorage" } do

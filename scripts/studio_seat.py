@@ -273,11 +273,13 @@ def held(publish, wait=3600, root=None, reuse=False, label=None, number=1, signi
                     print(f"studio_seat: closing a job's leftover window with no Studio in it: {' '.join(stale)}",
                           file=sys.stderr, flush=True)
                     close_studio(stale)
-                    continue
+                    empty_since = {}  # should it still be listed, wait the five minutes again
                 fcntl.flock(seat, fcntl.LOCK_UN)  # never wait for a Studio while holding the seat
                 if not warned:
                     print("studio_seat: waiting, a Studio that did not take the seat is open", file=sys.stderr, flush=True)
                     warned = True
+            if not got:
+                empty_since = {}  # another job had the seat, so the window was not seen empty all along
             if time.monotonic() > deadline:
                 raise TimeoutError
             time.sleep(POLL_SEC)
