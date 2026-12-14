@@ -23,7 +23,7 @@ owner(2026-12-14): "So use different posters. You're using the same posters that
 - Inputs per image: one original poster reference, the base Roblox model sheet, the character's fan art. The poster style wins; the character is drawn as the Roblox version.
 - Find posters by searching Pinterest for the plain words "movie poster" in his signed-in browser; never a named film. owner(2026-12-14): "When you look up movie poster, Pinterest automatically looks and searches according to my taste, so you get the higher quality output posters ... When you look up the specific movies, you get specific movie posters that are just traditional, non-tasteful stuff."
 - A fresh poster for every thumbnail. Check and append the vault list `references/used-posters.md` (all games).
-- Icons: build on our accepted icons (Anime Pixel X launch, Untitled Anime Card Game) as the quality reference.
+- Icons also start from a fresh movie poster, like every thumbnail; our older icons are a quality bar to compare against, not an input. owner(2026-12-14): "my intention wasnt for you to use our previous games as references for the profile pictures, you also have to pull movie posters for those"
 - One readable idea per image; drop any concept that needs explaining.
 
 ## Thumbnail and ad art: original concepts, made the video's way (owner direction, 2026-12-14)
