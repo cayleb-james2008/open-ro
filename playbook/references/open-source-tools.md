@@ -25,6 +25,7 @@ What was found when searching for something better than what we built ([rule](..
 | [sebattfg/ZeroScript-Free](https://github.com/sebattfg/ZeroScript-Free) (GPL-3.0) | Lets free web chatbots drive Studio; adds nothing over our agents. |
 | go7studio/roblox-playtest (MIT, 0 stars) | Covers less than the player panel. |
 | RMod | Archived by its author. |
+| [Davissss2/MeshForge](https://github.com/Davissss2/MeshForge) | One trial on a tree came out with no leaves, worse than our own build. |
 | boshyxd/robloxstudio-mcp (MIT) | Archived. |
 
 ## Not installed, worth a look later
