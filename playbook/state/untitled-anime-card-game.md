@@ -1,7 +1,7 @@
 ---
 type: state
 status: active
-updated: 2026-12-10
+updated: 2026-12-14
 ---
 
 # Untitled Anime Card Game
@@ -27,7 +27,8 @@ updated: 2026-12-10
 - Lessons (what failed, why, fix):
   - The pacing gate failed at 67.3 minutes after the roster expansion. Cause: the new `hashira_moons` pack cost 3200 for 3.8x luck at World 2, beside `curse_shadow` at 1100 for 3.2x, and the pacing bot buys the most expensive unlocked pack. Measured options: 1600 for 3.5x gives 63.7 minutes (all three seeds within a minute); 1100 for 3.2x gives 63.5 but the bot then never buys the pack; unlocking it at World 3 changes nothing. The pack is now 1600 for 3.5x and the gate passes.
   - The 2-3 online hours target and the 30-65 minute first-rebirth gate do not clash: the simulated dedicated player reaches rebirth 2 at about 2.1 hours and rebirth 3 at 2.6-3.1 hours, and a casual player reaches the first rebirth at 2.9-3.6 hours.
-- Open items / next update:
-  - The roster expansion (cards, packs, index milestones, skill trees, screens) is uncommitted and not published.
-  - AFK rejoin, profile-load ordering and long-running counter fixes passed local tests on 2026-12-10. The same three fixes were ported onto lane branch `lane/20261209-uacg` (commit `5c2b2ca`: counter cap at the 8640000 packet limit, `TeleportService:GetLocalPlayerTeleportData()` startup restore, auto-roll waits for profile) with lane-adapted tests (`test_afk_mode` 74 checks); the lane tree also got the character-art baseline for its 56-char roster (commit `81b051a`). Lane `tools/verify.sh` OVERALL exit=0 and the character-art gate passes. Main checkout `eda85cd` dirty tree still ships Blade Corps pixel cards and cannot build a release (20 assets missing from the golive map) - do not publish from main. Remaining: Studio playtest of the lane build, then publish from a clean detached worktree of the lane commit; actual Roblox teleport and extended AFK play remain to be tested on the live place.
-  - Desktop and mobile Studio playthroughs are still needed.
+- Open items / next update (2026-12-14):
+  - Run 2026-12-14: versions 66 and 67 live (dates instead of version numbers, phone battle row, gentler World 2, ~20 bug fixes; commit `a0ad0a8`). Workflows used: 23, 03, 04, polish-loop checklist. Added: QA rules 42 and 43, update-button rule in 04.
+  - Version 67 changed screens not yet checked in Studio captures (battle on desktop and phone, cards, summon, daily). Do that first.
+  - Queued from the bug hunt: tutorial card over the phone summon screen, skill-guidance dead end, phone guide chip text, Shop/Upgrades in phone primary nav, index/shop/merchant claim buttons clipped, pity line wording, fights achievement counter, battle mastery pace, tower banner overlap, 24px phone rebirth pill.
+  - Needs his yes: Starter Pack gem price.
