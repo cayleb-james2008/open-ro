@@ -7,7 +7,23 @@ description: Make and animate pixel-art characters entirely in code, with no ima
 
 Status: available, not yet the default. ART-014 (his 4x4 sheet, frame by frame) stays the default for Anime Pixel X until Cayleb picks between them (ART-017).
 
-## Match the game's own art: drawn pieces (use this first)
+## Steady an existing cast (same characters, use this first)
+
+For a game that already has drawn characters. owner(2026-12-14): "stylization and keeping the characters likeness still arent nailed". This keeps every character's own drawings and only fixes the motion.
+
+```bash
+python3 scripts/sprite_steady.py --game <game repo> --out <new folder> [hero ...]
+```
+
+- Idle: one drawing, the body above the hips sinking a few pixels, feet and face never stretched, one blink. The drawn idles it replaces stretched the whole figure by about an eighth and reshaded every frame.
+- Attack and hit: poses, flashes and effects stay as drawn; a held pose stays one drawing; standing frames are the idle drawing.
+- Sheets keep the game's frame rectangles, so only the images change.
+- `eyes.json` holds each character's eye box (from feet middle - 30, top of figure + 10). No box, no blink (masks, blindfolds, shut eyes, beasts). Zoom on every new box before shipping it.
+- Cost: cloth and ribbons that fluttered in a drawn idle now hold still.
+
+Do not mix one character's head onto another's body: he rejected new or combined characters for an existing cast (2026-12-14).
+
+## Drawn pieces (a pose no drawing has)
 
 When the game already has drawn characters, do not redraw with shapes. A kit (`kits/<name>.json`) lists which pixels of one drawing belong to which body part; the same skeleton and clips move them, so the style is the drawing's own. `heads.json` lists heads that fit that body.
 
