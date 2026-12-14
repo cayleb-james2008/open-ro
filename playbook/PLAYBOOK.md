@@ -23,6 +23,7 @@ For Untitled Anime Card Game or Anime Card Legends, read its matching file in `p
 | Bug, new mechanic, matching a reference screen, lag, a hard choice (read with the matching row below) | `pstack` skill (P-Stack playbooks) |
 | Economy, pacing, balance | `workflows/01-economy-and-balance.md` |
 | Icons, UI, characters, thumbnails, pixel art | `workflows/02-art-pipeline.md` |
+| Pixel characters and animations without image generation, at scale | `../skills/openro-quality/code-sprites/SKILL.md` |
 | Test before shipping (Studio, playtest) | `workflows/03-qa-and-playtest.md` |
 | Game basically done: prove the baseline, then polish loop | `workflows/03-polish-loop.md` |
 | Weekly update and live ops | `workflows/04-weekly-update-and-liveops.md` |

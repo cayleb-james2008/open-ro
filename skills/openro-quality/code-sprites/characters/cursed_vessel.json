@@ -1,0 +1,26 @@
+{
+ "name": "cursed_vessel",
+ "base": "chibi",
+ "attack": "punch",
+ "drop": ["hair"],
+ "colors": {"hair": ["#b4506a", "#ee8590", "#ffb0aa"], "shoe": ["#8e1530", "#d32842", "#fb5a62"]},
+ "parts": [
+  {"bone": "head", "group": "undercut", "z": 48, "color": "hair2", "poly": [[20, 55], [27, 46], [40, 49], [39, 58], [35, 57], [37, 66], [32, 68], [23, 64]]},
+  {"bone": "head", "group": "hair", "z": 50, "color": "hair", "shade": 6, "poly": [[22, 58], [13, 51], [19, 50], [14, 41], [22, 42], [21, 33], [29, 36], [31, 27], [38, 33], [44, 25], [48, 32], [57, 27], [57, 35], [66, 34], [62, 41], [70, 46], [63, 48], [68, 55], [61, 54], [61, 58], [57, 50], [54, 53], [51, 46], [47, 52], [43, 45], [37, 49], [33, 46], [31, 55], [26, 51]]},
+  {"bone": "head", "group": "hair", "z": 51, "color": "hair", "tone": 2, "clip": "hair", "line": [[25, 40], [33, 37], [38, 39]], "w": 2},
+  {"bone": "head", "group": "hair", "z": 51, "color": "hair", "tone": 2, "clip": "hair", "line": [[43, 34], [50, 35], [56, 38]], "w": 2},
+  {"bone": "head", "group": "hair", "z": 51, "color": "hair", "tone": 0, "clip": "hair", "line": [[30, 46], [36, 41]], "w": 2},
+  {"bone": "head", "group": "hair", "z": 51, "color": "hair", "tone": 0, "clip": "hair", "line": [[44, 44], [50, 39]], "w": 2},
+  {"bone": "head", "group": "hair", "z": 51, "color": "hair", "tone": 0, "clip": "hair", "line": [[55, 45], [59, 42]], "w": 2},
+
+  {"bone": "torso", "group": "hood", "z": 38, "color": "accent", "shade": 3, "poly": [[20, 82], [21, 73], [29, 69], [42, 72], [55, 77], [57, 83], [51, 87], [42, 82], [30, 80]]},
+  {"bone": "torso", "group": "button", "z": 39, "color": "gold", "shade": 1, "ellipse": [52, 80, 2, 2]},
+  {"bone": "torso", "group": "button2", "z": 39, "color": "gold", "tone": 1, "ellipse": [52, 87, 1.6, 1.6]},
+  {"bone": "torso", "group": "torso", "z": 31, "color": "cloth", "tone": 0, "clip": "torso", "line": [[50, 86], [50, 108]], "w": 1},
+  {"bone": "torso", "group": "torso", "z": 31, "color": "cloth", "tone": 2, "clip": "torso", "line": [[36, 93], [36, 106], [46, 106]], "w": 1},
+  {"bone": "foot_b", "group": "shoe_b", "z": 19, "color": "white", "tone": 0, "clip": "shoe_b", "line": [[12, 137], [31, 137]], "w": 2},
+  {"bone": "foot_b", "group": "shoe_b", "z": 20, "color": "shoe", "tone": 0, "clip": "shoe_b", "ellipse": [21, 131, 4, 2]},
+  {"bone": "foot_f", "group": "shoe_f", "z": 20, "color": "white", "tone": 0, "clip": "shoe_f", "line": [[42, 137], [66, 137]], "w": 2},
+  {"bone": "foot_f", "group": "shoe_f", "z": 21, "color": "shoe", "tone": 0, "clip": "shoe_f", "ellipse": [52, 131, 4, 2]}
+ ]
+}

@@ -28,6 +28,7 @@ owner(2026-12-14): "by far the best models ive seen and it doesnt need a image t
 | `model`, `map` | `build.py` (stud block list) | Blender, automatically; fixes itself from the render |
 | `icon`, `thumbnail` | `prompt.txt` | image tool on the owner's ChatGPT, automatically |
 | animation | nothing: `scripts/video_to_r6.py` turns a clip into R6 ([video-to-r6](../video-to-r6/SKILL.md)) | film strip of clip over rig |
+| `sprite` | `character.json` (shapes on a shared body) | code, with shared idle, attack, hit and death clips ([code-sprites](../code-sprites/SKILL.md)) |
 | `vfx`, `screen` | Luau | Studio only: the coordinator runs it there, captures it, and sends gaps back as a new job |
 
 Characters are full-body marketplace suits first (`playbook/workflows/02-art-pipeline.md`), not a model job.
