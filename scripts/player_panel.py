@@ -141,6 +141,8 @@ def clean_action(action, phone: bool) -> dict:
             return {"click": [num(x, 0, 1), num(y, 0, 1)]}
         if str(action.get("move", "")).lower() in {"w", "a", "s", "d"}:
             return {"move": action["move"].lower(), "sec": num(action.get("sec", 1), 0.2, 4)}
+        if str(action.get("tap", "")).lower() == "e" and not phone:
+            return {"hold_key": "e", "sec": 1.2}  # many Roblox prompts need E held, a quick tap does nothing
         if str(action.get("tap", "")).lower() in KEYS and not phone:
             return {"tap": action["tap"].lower()}
         if action.get("look_drag"):
@@ -178,7 +180,7 @@ def turn_prompt(p: dict, goal: str, history: list, memory: str) -> str:
     controls = ('{"click":[x,y]} (0..1 of the screen) | {"move":"w|a|s|d","sec":1.5} | {"jump":true} | '
                 '{"look_drag":[dx,dy]} | {"wait":2}' + ("" if p["phone"] else ' | {"tap":"e"}'))
     return (
-        f"You are playing a Roblox game as this player. Stay in character.\n{p['text']}\n\n"
+        f"You are playing a Roblox game as this player. Stay in character. Write every answer in English.\n{p['text']}\n\n"
         + ("You are on a phone: you only tap, walk and look. No keyboard shortcuts.\n" if p["phone"] else "")
         + f"What you were told before joining: {goal}\nYour own memory: {memory or 'nothing yet'}\n"
         f"Your last moves: {history[-6:] or 'none, you just joined'}\n\n"
@@ -305,6 +307,9 @@ def play_session(place: Path, persona: Path, out: Path, model: str, *, goal: str
                    "seconds": round(time.time() - started)}
             turns.append(row)
             history.append(f"{json.dumps(action)} -> {row['feel']}: {row['see'][:60]}")
+            if "save changes" in row["see"].lower():
+                outcome, why = "broken", "something else tried to close Studio during the run"
+                break
             if reply.get("quit") is True:
                 outcome, why = "left", str(reply.get("quit_why") or "quit")[:200]
                 break
