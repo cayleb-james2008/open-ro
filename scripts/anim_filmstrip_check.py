@@ -17,14 +17,19 @@ Usage:
       --out strip.png --json report.json
   python3 scripts/anim_filmstrip_check.py check --dir captures/idle --glob "*.png" \
       --out strip.png --json
+  python3 scripts/anim_filmstrip_check.py video-to-sheet --video clip.mp4 \
+      --out sheet.png --frames 6 --label "Run Cycle" --json report.json
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
+import shutil
 import struct
+import subprocess
 import sys
 import zlib
 from pathlib import Path
@@ -221,6 +226,7 @@ def render_filmstrip(
     min_motion_delta: float = DEFAULT_MIN_MOTION_DELTA,
     max_cell_height: int = 240,
     max_cell_width: int = 320,
+    frame_labels: list[str] | None = None,
 ) -> None:
     """Stitch a horizontal labeled filmstrip PNG with `t0..tN` headers and delta badges."""
     if not frames:
@@ -251,8 +257,8 @@ def render_filmstrip(
         status_txt = "PASS" if max_mad >= min_motion_delta else "STATIC"
         status_col = (84, 224, 132) if max_mad >= min_motion_delta else (245, 92, 92)
         draw.text((pad_x, 8), f"{label}", fill=(242, 245, 250), font=title_font)
-        badge_summary = f"[{status_txt}] max Δ={max_mad:.2f} (min {min_motion_delta:.2f})"
-        draw.text((max(pad_x + 180, total_w - 280), 9), badge_summary, fill=status_col, font=header_font)
+        badge_summary = f"[{status_txt}] max MAD={max_mad:.2f} (min {min_motion_delta:.2f})"
+        draw.text((max(pad_x + 180, total_w - 310), 9), badge_summary, fill=status_col, font=header_font)
 
     y_head = top_banner_h + 4
     y_img = top_banner_h + header_h
@@ -273,7 +279,8 @@ def render_filmstrip(
             ry1 = y_img + round(roi[3] * sy)
             draw.rectangle((rx0, ry0, rx1, ry1), outline=(72, 218, 255), width=2)
 
-        draw.text((x0 + 4, y_head), f"t{idx}", fill=(215, 224, 240), font=header_font)
+        lbl = frame_labels[idx] if frame_labels and idx < len(frame_labels) else f"t{idx}"
+        draw.text((x0 + 4, y_head), lbl, fill=(215, 224, 240), font=header_font)
 
     for idx, pair in enumerate(pairs):
         mad = pair["mad"]
@@ -283,11 +290,11 @@ def render_filmstrip(
         border = (74, 214, 128) if ok else (245, 92, 92)
         fg = (232, 255, 240) if ok else (255, 225, 225)
         seam_x = pad_x + (idx + 1) * cell_w + idx * gap_x + gap_x // 2
-        bw, bh = 114, 22
+        bw, bh = 124, 22
         bx0 = max(pad_x, min(total_w - pad_x - bw, seam_x - bw // 2))
         by0 = y_foot
         draw.rounded_rectangle((bx0, by0, bx0 + bw, by0 + bh), radius=6, fill=bg, outline=border, width=1)
-        draw.text((bx0 + 6, by0 + 4), f"Δ{mad:.2f} {pct:.1f}%", fill=fg, font=badge_font)
+        draw.text((bx0 + 6, by0 + 4), f"d={mad:.2f} {pct:.1f}%", fill=fg, font=badge_font)
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     canvas.save(out_path, format="PNG")
@@ -302,6 +309,7 @@ def check_frames(
     pixel_threshold: float = DEFAULT_PIXEL_DIFF_THRESHOLD,
     label: str | None = None,
     out_path: Path | None = None,
+    frame_labels: list[str] | None = None,
 ) -> dict[str, Any]:
     """Run blank/corruption and pairwise motion checks across ordered frames."""
     report: dict[str, Any] = {
@@ -391,6 +399,7 @@ def check_frames(
             label=label,
             roi=roi,
             min_motion_delta=min_motion_delta,
+            frame_labels=frame_labels,
         )
 
     report["failure_codes"] = codes
@@ -408,6 +417,197 @@ def _resolve_frame_inputs(frames: list[str] | None, dir_arg: str | None, glob_pa
         if d.is_dir():
             paths.extend(sorted((p for p in d.glob(glob_pat) if p.is_file()), key=_natural_key))
     return paths
+
+
+def probe_video_duration(video_path: Path) -> tuple[float | None, dict[str, Any]]:
+    """Inspect video metadata using ffprobe and return (duration_seconds, info)."""
+    if not video_path.is_file():
+        return None, {"error": f"video file not found: {video_path}"}
+    ffprobe_bin = shutil.which("ffprobe")
+    if not ffprobe_bin:
+        return None, {"error": "ffprobe binary not found on PATH"}
+    try:
+        res = subprocess.run(
+            [
+                ffprobe_bin,
+                "-v",
+                "error",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "stream=width,height,nb_frames,r_frame_rate,duration",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "json",
+                str(video_path),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=25,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return None, {"error": f"ffprobe failed: {exc}"}
+
+    if res.returncode != 0:
+        return None, {"error": f"ffprobe exit {res.returncode}: {(res.stderr or '').strip()}"}
+
+    try:
+        meta = json.loads(res.stdout or "{}")
+    except ValueError as exc:
+        return None, {"error": f"ffprobe returned invalid JSON: {exc}"}
+
+    streams = meta.get("streams") or []
+    if not streams:
+        return None, {"error": "no video stream found"}
+
+    dur_raw = streams[0].get("duration") or (meta.get("format") or {}).get("duration")
+    try:
+        duration = float(dur_raw)
+    except (TypeError, ValueError):
+        return None, {"error": f"missing or invalid video duration: {dur_raw!r}"}
+    if not math.isfinite(duration) or duration <= 0.0:
+        return None, {"error": f"non-positive video duration: {duration!r}"}
+
+    return duration, {"stream": streams[0], "format": meta.get("format") or {}}
+
+
+def video_to_sheet(
+    video_path: Path,
+    out_path: Path,
+    *,
+    num_frames: int = 6,
+    label: str | None = None,
+    roi: tuple[int, int, int, int] | None = None,
+    min_motion_delta: float = DEFAULT_MIN_MOTION_DELTA,
+    min_stddev: float = DEFAULT_MIN_STDDEV,
+) -> dict[str, Any]:
+    """Extract N uniform PNG frames via ffprobe+ffmpeg, check them, and stitch a labeled contact sheet."""
+    if num_frames < 2:
+        return {
+            "ok": False,
+            "status": "FAIL",
+            "video": str(video_path),
+            "label": label,
+            "frame_count": 0,
+            "frames": [],
+            "pairs": [],
+            "max_motion_delta": 0.0,
+            "mean_motion_delta": 0.0,
+            "max_changed_pct": 0.0,
+            "failure_codes": ["INSUFFICIENT_FRAMES"],
+            "problems": [f"--frames must be >= 2, got {num_frames}"],
+            "strip_path": str(out_path),
+        }
+
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if not ffmpeg_bin:
+        return {
+            "ok": False,
+            "status": "FAIL",
+            "video": str(video_path),
+            "label": label,
+            "frame_count": 0,
+            "frames": [],
+            "pairs": [],
+            "max_motion_delta": 0.0,
+            "mean_motion_delta": 0.0,
+            "max_changed_pct": 0.0,
+            "failure_codes": ["MISSING_FFMPEG"],
+            "problems": ["ffmpeg binary not found on PATH"],
+            "strip_path": str(out_path),
+        }
+
+    duration, probe_info = probe_video_duration(video_path)
+    if duration is None:
+        return {
+            "ok": False,
+            "status": "FAIL",
+            "video": str(video_path),
+            "label": label,
+            "frame_count": 0,
+            "frames": [],
+            "pairs": [],
+            "max_motion_delta": 0.0,
+            "mean_motion_delta": 0.0,
+            "max_changed_pct": 0.0,
+            "failure_codes": ["BAD_VIDEO"],
+            "problems": [probe_info.get("error", "could not probe video")],
+            "strip_path": str(out_path),
+        }
+
+    timestamps: list[float] = []
+    for idx in range(num_frames):
+        t = (idx + 0.5) * duration / num_frames
+        if duration > 0.08:
+            t = min(t, duration - 0.03)
+        timestamps.append(round(max(0.0, t), 3))
+
+    frame_labels = [f"t={t:.2f}s" for t in timestamps]
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_dir = out_path.parent / (".tmp_" + out_path.stem)
+    if tmp_dir.exists():
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+
+    extracted: list[Path] = []
+    extract_errors: list[str] = []
+    try:
+        for idx, t in enumerate(timestamps):
+            frame_png = tmp_dir / f"frame_{idx:02d}.png"
+            try:
+                proc = subprocess.run(
+                    [
+                        ffmpeg_bin,
+                        "-y",
+                        "-v",
+                        "error",
+                        "-i",
+                        str(video_path),
+                        "-ss",
+                        f"{t:.4f}",
+                        "-frames:v",
+                        "1",
+                        str(frame_png),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=25,
+                )
+                if proc.returncode != 0 or not frame_png.is_file():
+                    err_msg = (proc.stderr or "").strip() or f"exit {proc.returncode}"
+                    extract_errors.append(f"frame t={t:.2f}s extraction failed: {err_msg}")
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                extract_errors.append(f"frame t={t:.2f}s extraction failed: {exc}")
+            extracted.append(frame_png)
+
+        report = check_frames(
+            extracted,
+            roi=roi,
+            min_motion_delta=min_motion_delta,
+            min_stddev=min_stddev,
+            label=label or video_path.stem,
+            out_path=out_path,
+            frame_labels=frame_labels,
+        )
+        if extract_errors:
+            if "BAD_VIDEO" not in report["failure_codes"]:
+                report["failure_codes"].append("BAD_VIDEO")
+            report["problems"].extend(extract_errors)
+            report["ok"] = False
+            report["status"] = "FAIL"
+
+        for idx, finfo in enumerate(report.get("frames", [])):
+            if idx < len(timestamps):
+                finfo["timestamp_s"] = timestamps[idx]
+                finfo["frame_label"] = frame_labels[idx]
+        report["video"] = str(video_path)
+        report["duration_s"] = round(duration, 4)
+        report["timestamps"] = timestamps
+        report["frame_labels"] = frame_labels
+        return report
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -442,17 +642,40 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="print JSON to stdout (--json) or write JSON report to path (--json report.json)",
     )
+
+    vts = sub.add_parser("video-to-sheet", help="extract N uniform frames from MP4 via ffmpeg and render labeled contact sheet")
+    vts.add_argument("--video", required=True, help="input MP4 video path")
+    vts.add_argument("--out", required=True, help="output labeled contact-sheet PNG path")
+    vts.add_argument("--frames", type=int, default=6, help="number of uniform frames to extract (default: 6)")
+    vts.add_argument("--label", help="contact sheet header label")
+    vts.add_argument("--roi", help="optional crop region x0,y0,x1,y1 for motion check")
+    vts.add_argument(
+        "--min-motion-delta",
+        type=float,
+        default=DEFAULT_MIN_MOTION_DELTA,
+        help=f"minimum required max pairwise MAD (default: {DEFAULT_MIN_MOTION_DELTA})",
+    )
+    vts.add_argument(
+        "--min-stddev",
+        type=float,
+        default=DEFAULT_MIN_STDDEV,
+        help=f"minimum required per-frame channel stddev (default: {DEFAULT_MIN_STDDEV})",
+    )
+    vts.add_argument(
+        "--json",
+        nargs="?",
+        const="-",
+        default=None,
+        help="print JSON to stdout (--json) or write JSON report to path (--json report.json)",
+    )
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    if args.command != "check":
+    if args.command not in ("check", "video-to-sheet"):
         parser.error(f"unknown command: {args.command}")
-
-    if not args.frames and not args.dir:
-        parser.error("provide --frames or --dir")
 
     roi: tuple[int, int, int, int] | None = None
     if args.roi:
@@ -461,17 +684,29 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError as exc:
             parser.error(str(exc))
 
-    frame_paths = _resolve_frame_inputs(args.frames, args.dir, args.glob)
-    out_path = Path(args.out) if args.out else None
-
-    report = check_frames(
-        frame_paths,
-        roi=roi,
-        min_motion_delta=args.min_motion_delta,
-        min_stddev=args.min_stddev,
-        label=args.label,
-        out_path=out_path,
-    )
+    if args.command == "check":
+        if not args.frames and not args.dir:
+            parser.error("provide --frames or --dir")
+        frame_paths = _resolve_frame_inputs(args.frames, args.dir, args.glob)
+        out_path = Path(args.out) if args.out else None
+        report = check_frames(
+            frame_paths,
+            roi=roi,
+            min_motion_delta=args.min_motion_delta,
+            min_stddev=args.min_stddev,
+            label=args.label,
+            out_path=out_path,
+        )
+    else:
+        report = video_to_sheet(
+            Path(args.video),
+            Path(args.out),
+            num_frames=args.frames,
+            label=args.label,
+            roi=roi,
+            min_motion_delta=args.min_motion_delta,
+            min_stddev=args.min_stddev,
+        )
 
     if args.json == "-":
         print(json.dumps(report, indent=2))

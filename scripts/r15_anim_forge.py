@@ -324,7 +324,7 @@ def euler_xyz_to_quat(rx_deg, ry_deg, rz_deg):
 
 
 def build_weight_curl_clip():
-    """Athletic upright dumbbell bicep curl + shoulder press cycle across all 15 R15 joints."""
+    """Athletic upright dumbbell bicep curl: RightUpperArm pinned by side, RightLowerArm curls +10<->+112."""
     duration = 0.9
     step = 0.05
     num_frames = int(round(duration / step)) + 1
@@ -332,14 +332,14 @@ def build_weight_curl_clip():
     keys = [
         (0.00, {
             "LowerTorso": ((0.0, -0.025, 0.0), (-2.0, 2.0, 0.0)),
-            "UpperTorso": ((0.0, 0.0, 0.0), (-3.0, -3.0, 0.0)),
+            "UpperTorso": ((0.0, 0.0, 0.0), (-2.0, -3.0, 0.0)),
             "Head": ((0.0, 0.0, 0.0), (2.0, 2.0, 0.0)),
-            "RightUpperArm": ((0.0, 0.0, 0.0), (10.0, -4.0, 10.0)),
-            "RightLowerArm": ((0.0, 0.0, 0.0), (15.0, 0.0, 0.0)),
+            "RightUpperArm": ((0.0, 0.0, 0.0), (-2.0, -4.0, 6.0)),
+            "RightLowerArm": ((0.0, 0.0, 0.0), (10.0, 0.0, 0.0)),
             "RightHand": ((0.0, 0.0, 0.0), (-4.0, 0.0, 0.0)),
-            "LeftUpperArm": ((0.0, 0.0, 0.0), (-8.0, 10.0, -16.0)),
-            "LeftLowerArm": ((0.0, 0.0, 0.0), (46.0, 0.0, 0.0)),
-            "LeftHand": ((0.0, 0.0, 0.0), (-8.0, 0.0, 0.0)),
+            "LeftUpperArm": ((0.0, 0.0, 0.0), (-6.0, 6.0, -12.0)),
+            "LeftLowerArm": ((0.0, 0.0, 0.0), (16.0, 0.0, 0.0)),
+            "LeftHand": ((0.0, 0.0, 0.0), (-6.0, 0.0, 0.0)),
             "RightUpperLeg": ((0.0, 0.0, 0.0), (6.0, -4.0, 6.0)),
             "RightLowerLeg": ((0.0, 0.0, 0.0), (-6.0, 0.0, 0.0)),
             "RightFoot": ((0.0, 0.0, 0.0), (2.0, 4.0, -2.0)),
@@ -347,16 +347,16 @@ def build_weight_curl_clip():
             "LeftLowerLeg": ((0.0, 0.0, 0.0), (-5.0, 0.0, 0.0)),
             "LeftFoot": ((0.0, 0.0, 0.0), (2.0, -4.0, 2.0)),
         }),
-        (0.25, {
-            "LowerTorso": ((0.0, -0.045, 0.0), (1.0, -2.0, 0.0)),
-            "UpperTorso": ((0.0, 0.0, 0.0), (3.0, 4.0, -1.0)),
+        (0.35, {
+            "LowerTorso": ((0.0, -0.04, 0.0), (1.0, -2.0, 0.0)),
+            "UpperTorso": ((0.0, 0.0, 0.0), (4.0, 4.0, -1.0)),
             "Head": ((0.0, 0.0, 0.0), (-1.0, -2.0, 0.0)),
-            "RightUpperArm": ((0.0, 0.0, 0.0), (28.0, -6.0, 12.0)),
-            "RightLowerArm": ((0.0, 0.0, 0.0), (122.0, 0.0, 0.0)),
+            "RightUpperArm": ((0.0, 0.0, 0.0), (16.0, -4.0, 6.0)),
+            "RightLowerArm": ((0.0, 0.0, 0.0), (112.0, 0.0, 0.0)),
             "RightHand": ((0.0, 0.0, 0.0), (-4.0, 0.0, 0.0)),
-            "LeftUpperArm": ((0.0, 0.0, 0.0), (6.0, 12.0, -18.0)),
-            "LeftLowerArm": ((0.0, 0.0, 0.0), (62.0, 0.0, 0.0)),
-            "LeftHand": ((0.0, 0.0, 0.0), (-8.0, 0.0, 0.0)),
+            "LeftUpperArm": ((0.0, 0.0, 0.0), (8.0, 8.0, -12.0)),
+            "LeftLowerArm": ((0.0, 0.0, 0.0), (28.0, 0.0, 0.0)),
+            "LeftHand": ((0.0, 0.0, 0.0), (-6.0, 0.0, 0.0)),
             "RightUpperLeg": ((0.0, 0.0, 0.0), (9.0, -4.0, 6.0)),
             "RightLowerLeg": ((0.0, 0.0, 0.0), (-10.0, 0.0, 0.0)),
             "RightFoot": ((0.0, 0.0, 0.0), (4.0, 4.0, -2.0)),
@@ -364,50 +364,33 @@ def build_weight_curl_clip():
             "LeftLowerLeg": ((0.0, 0.0, 0.0), (-9.0, 0.0, 0.0)),
             "LeftFoot": ((0.0, 0.0, 0.0), (3.0, -4.0, 2.0)),
         }),
-        (0.45, {
-            "LowerTorso": ((0.0, -0.020, 0.0), (2.0, -3.0, 0.0)),
-            "UpperTorso": ((0.0, 0.0, 0.0), (5.0, 5.0, -1.5)),
-            "Head": ((0.0, 0.0, 0.0), (-2.0, -2.0, 0.0)),
-            "RightUpperArm": ((0.0, 0.0, 0.0), (65.0, -8.0, 15.0)),
-            "RightLowerArm": ((0.0, 0.0, 0.0), (86.0, 0.0, 0.0)),
-            "RightHand": ((0.0, 0.0, 0.0), (-4.0, 0.0, 0.0)),
-            "LeftUpperArm": ((0.0, 0.0, 0.0), (12.0, 14.0, -18.0)),
-            "LeftLowerArm": ((0.0, 0.0, 0.0), (68.0, 0.0, 0.0)),
-            "LeftHand": ((0.0, 0.0, 0.0), (-8.0, 0.0, 0.0)),
-            "RightUpperLeg": ((0.0, 0.0, 0.0), (6.0, -4.0, 6.0)),
-            "RightLowerLeg": ((0.0, 0.0, 0.0), (-6.0, 0.0, 0.0)),
-            "RightFoot": ((0.0, 0.0, 0.0), (2.0, 4.0, -2.0)),
-            "LeftUpperLeg": ((0.0, 0.0, 0.0), (5.0, 4.0, -6.0)),
-            "LeftLowerLeg": ((0.0, 0.0, 0.0), (-6.0, 0.0, 0.0)),
-            "LeftFoot": ((0.0, 0.0, 0.0), (2.0, -4.0, 2.0)),
-        }),
-        (0.65, {
-            "LowerTorso": ((0.0, -0.040, 0.0), (0.0, -1.0, 0.0)),
-            "UpperTorso": ((0.0, 0.0, 0.0), (1.0, 2.0, -0.5)),
-            "Head": ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
-            "RightUpperArm": ((0.0, 0.0, 0.0), (26.0, -6.0, 12.0)),
+        (0.50, {
+            "LowerTorso": ((0.0, -0.04, 0.0), (1.0, -2.0, 0.0)),
+            "UpperTorso": ((0.0, 0.0, 0.0), (4.0, 4.0, -1.0)),
+            "Head": ((0.0, 0.0, 0.0), (-1.0, -2.0, 0.0)),
+            "RightUpperArm": ((0.0, 0.0, 0.0), (16.0, -4.0, 6.0)),
             "RightLowerArm": ((0.0, 0.0, 0.0), (112.0, 0.0, 0.0)),
             "RightHand": ((0.0, 0.0, 0.0), (-4.0, 0.0, 0.0)),
-            "LeftUpperArm": ((0.0, 0.0, 0.0), (2.0, 12.0, -17.0)),
-            "LeftLowerArm": ((0.0, 0.0, 0.0), (56.0, 0.0, 0.0)),
-            "LeftHand": ((0.0, 0.0, 0.0), (-8.0, 0.0, 0.0)),
-            "RightUpperLeg": ((0.0, 0.0, 0.0), (8.0, -4.0, 6.0)),
-            "RightLowerLeg": ((0.0, 0.0, 0.0), (-9.0, 0.0, 0.0)),
-            "RightFoot": ((0.0, 0.0, 0.0), (3.0, 4.0, -2.0)),
-            "LeftUpperLeg": ((0.0, 0.0, 0.0), (7.0, 4.0, -6.0)),
-            "LeftLowerLeg": ((0.0, 0.0, 0.0), (-8.0, 0.0, 0.0)),
+            "LeftUpperArm": ((0.0, 0.0, 0.0), (8.0, 8.0, -12.0)),
+            "LeftLowerArm": ((0.0, 0.0, 0.0), (28.0, 0.0, 0.0)),
+            "LeftHand": ((0.0, 0.0, 0.0), (-6.0, 0.0, 0.0)),
+            "RightUpperLeg": ((0.0, 0.0, 0.0), (9.0, -4.0, 6.0)),
+            "RightLowerLeg": ((0.0, 0.0, 0.0), (-10.0, 0.0, 0.0)),
+            "RightFoot": ((0.0, 0.0, 0.0), (4.0, 4.0, -2.0)),
+            "LeftUpperLeg": ((0.0, 0.0, 0.0), (8.0, 4.0, -6.0)),
+            "LeftLowerLeg": ((0.0, 0.0, 0.0), (-9.0, 0.0, 0.0)),
             "LeftFoot": ((0.0, 0.0, 0.0), (3.0, -4.0, 2.0)),
         }),
         (0.90, {
             "LowerTorso": ((0.0, -0.025, 0.0), (-2.0, 2.0, 0.0)),
-            "UpperTorso": ((0.0, 0.0, 0.0), (-3.0, -3.0, 0.0)),
+            "UpperTorso": ((0.0, 0.0, 0.0), (-2.0, -3.0, 0.0)),
             "Head": ((0.0, 0.0, 0.0), (2.0, 2.0, 0.0)),
-            "RightUpperArm": ((0.0, 0.0, 0.0), (10.0, -4.0, 10.0)),
-            "RightLowerArm": ((0.0, 0.0, 0.0), (15.0, 0.0, 0.0)),
+            "RightUpperArm": ((0.0, 0.0, 0.0), (-2.0, -4.0, 6.0)),
+            "RightLowerArm": ((0.0, 0.0, 0.0), (10.0, 0.0, 0.0)),
             "RightHand": ((0.0, 0.0, 0.0), (-4.0, 0.0, 0.0)),
-            "LeftUpperArm": ((0.0, 0.0, 0.0), (-8.0, 10.0, -16.0)),
-            "LeftLowerArm": ((0.0, 0.0, 0.0), (46.0, 0.0, 0.0)),
-            "LeftHand": ((0.0, 0.0, 0.0), (-8.0, 0.0, 0.0)),
+            "LeftUpperArm": ((0.0, 0.0, 0.0), (-6.0, 6.0, -12.0)),
+            "LeftLowerArm": ((0.0, 0.0, 0.0), (16.0, 0.0, 0.0)),
+            "LeftHand": ((0.0, 0.0, 0.0), (-6.0, 0.0, 0.0)),
             "RightUpperLeg": ((0.0, 0.0, 0.0), (6.0, -4.0, 6.0)),
             "RightLowerLeg": ((0.0, 0.0, 0.0), (-6.0, 0.0, 0.0)),
             "RightFoot": ((0.0, 0.0, 0.0), (2.0, 4.0, -2.0)),
@@ -441,6 +424,55 @@ def build_weight_curl_clip():
             frame[j] = (pos, slerp_q(qa, qb, alpha))
         frames.append((t, frame))
     return duration, frames
+
+
+def apply_clean_arm_tracks(clip_name, duration, frames):
+    """Replace inverted/over-head arm tracks on core locomotion & idle clips with clean anatomical ranges."""
+    zero = (0.0, 0.0, 0.0)
+    if clip_name not in ("R15_Run", "R15_AnimeSprint", "R15_WalkSwagger", "R15_Idle"):
+        return frames
+    for t, frame in frames:
+        theta = 2.0 * math.pi * (t / max(1e-4, duration))
+        s = math.cos(theta)
+        if clip_name == "R15_Run":
+            # Opposite to legs: at t=0 RightUpperLeg is forward (+40 deg), so LeftUpperArm is forward (+34)
+            rua = (2.0 - 32.0 * s, -6.0 * s, 11.0)
+            rla = (38.0 - 16.0 * s, 0.0, 0.0)
+            lua = (2.0 + 32.0 * s, -6.0 * s, -11.0)
+            lla = (38.0 + 16.0 * s, 0.0, 0.0)
+            rh = (-8.0, 0.0, 0.0)
+            lh = (-8.0, 0.0, 0.0)
+        elif clip_name == "R15_AnimeSprint":
+            # Clean trailing anime sprint behind hips: UpperArm rx [-53..-38], LowerArm [+8..+20]
+            rua = (-45.5 - 7.5 * s, 12.0, 14.0)
+            rla = (14.0 - 6.0 * s, 0.0, 0.0)
+            lua = (-45.5 + 7.5 * s, -12.0, -14.0)
+            lla = (14.0 + 6.0 * s, 0.0, 0.0)
+            rh = (0.0, 0.0, 0.0)
+            lh = (0.0, 0.0, 0.0)
+        elif clip_name == "R15_WalkSwagger":
+            # Smooth opposite-to-leg walk swing: UpperArm [-24..+24], LowerArm [+12..+36]
+            rua = (-24.0 * s, 4.0, 9.0)
+            rla = (24.0 - 12.0 * s, 0.0, 0.0)
+            lua = (24.0 * s, -4.0, -9.0)
+            lla = (24.0 + 12.0 * s, 0.0, 0.0)
+            rh = (-4.0, 0.0, 0.0)
+            lh = (-4.0, 0.0, 0.0)
+        else:  # R15_Idle
+            b = 0.5 - 0.5 * s
+            rua = (6.0 + 10.0 * b, 10.0, 12.0)
+            rla = (28.0 + 12.0 * b, 0.0, 0.0)
+            lua = (10.0 + 10.0 * b, -10.0, -12.0)
+            lla = (24.0 + 12.0 * b, 0.0, 0.0)
+            rh = (-6.0, 0.0, 0.0)
+            lh = (-6.0, 0.0, 0.0)
+        frame["RightUpperArm"] = (zero, euler_xyz_to_quat(*rua))
+        frame["RightLowerArm"] = (zero, euler_xyz_to_quat(*rla))
+        frame["RightHand"] = (zero, euler_xyz_to_quat(*rh))
+        frame["LeftUpperArm"] = (zero, euler_xyz_to_quat(*lua))
+        frame["LeftLowerArm"] = (zero, euler_xyz_to_quat(*lla))
+        frame["LeftHand"] = (zero, euler_xyz_to_quat(*lh))
+    return frames
 
 
 def emit_luau(json_dir):
@@ -478,6 +510,7 @@ def emit_luau(json_dir):
             with open(path) as f:
                 data = json.load(f)
             duration, frames = sample_clip(data, stride)
+            frames = apply_clean_arm_tracks(clip_name, duration, frames)
         lines.append(f"R15AnimBank.{clip_name} = {{")
         lines.append(f'\tname = "{clip_name}",')
         lines.append(f"\tduration = {fmt_num(duration)},")
