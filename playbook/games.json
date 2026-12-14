@@ -50,8 +50,8 @@
     "studio": [
       "python3 tools/p2_studio_capture.py --run"
     ],
-    "build": "rojo build game/default.project.json -o game/build/seal_an_anime.rbxlx",
-    "out": "game/build/seal_an_anime.rbxlx",
+    "build": "python3 tools/build_release.py && python3 tools/check_release_assets.py --rbxlx game/build/seal_release.rbxlx --check-reviews",
+    "out": "game/build/seal_release.rbxlx",
     "sources": [
       "game",
       ":!game/build"
