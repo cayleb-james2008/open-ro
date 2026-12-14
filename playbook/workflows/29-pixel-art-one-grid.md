@@ -55,6 +55,13 @@ unfake downscale file.png -o out.png -s <scale> -m dominant
 
 No tool recovers a grid from a painting that never had one. Redraw it at the target size.
 
+## 5. What he judges: real Studio captures only
+
+owner(2026-12-14): "yeesh we cant consider those screenshots from what doesnt even look like roblox studio. if anything you could make the characters pixel art and make the character pixel art as more robloxy esc characters"
+
+- Never show him a flat-background render or a contact sheet as proof of art. Swap the art into the game (same file names and frame rects make it a drop-in), stage it locally, and capture it in Studio beside the current game.
+- For Roblox pixel games, try Roblox-style characters (blocky avatar proportions, same anime character) first. Blocks are meant to be posed, so a rig does not read as cut-out pieces.
+
 ## Not yet settled
 
 The way to make the art itself (rebuilt from drawn frames, or drawn by a model) is being compared on Anime Pixel X. Add the winner here.
