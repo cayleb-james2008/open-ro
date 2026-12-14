@@ -82,6 +82,17 @@ class RobloxCloudTest(unittest.TestCase):
             self.assertEqual(Roblox.seen[-1][1], key)
             self.assertNotIn(key, out.stdout + out.stderr)
 
+    def test_test_uploads_a_saved_build_and_runs_on_that_version(self):
+        start = len(Roblox.seen)
+        out = self.cloud("test", str(self.dir / "place.rbxlx"), str(self.dir / "s.luau"))
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("2 of 2 passed", out.stdout)
+        paths = [path for path, _ in Roblox.seen[start:]]
+        self.assertIn("versionType=Saved", paths[0])
+        self.assertTrue(all("/versions/7/luau-execution-session-tasks" in path for path in paths[1:]), paths)
+        real = self.cloud("test", str(self.dir / "place.rbxlx"), "--universe", "5")
+        self.assertEqual(real.returncode, 2)
+
     def test_publish_saves_unless_told_to_go_live(self):
         self.assertIn("Saved version 7", self.cloud("publish", str(self.dir / "place.rbxlx")).stdout)
         self.assertIn("versionType=Saved", Roblox.seen[-1][0])
