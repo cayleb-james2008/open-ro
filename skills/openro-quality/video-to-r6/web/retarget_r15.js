@@ -21,7 +21,7 @@ function swing(from, to) {
 }
 
 // Two-bone limb: shoulder/hip a, elbow/knee b, wrist/ankle c. side: +1 right arm, -1 left arm, 0 leg.
-function limb(parent, a, b, c, side) {
+function limb(parent, a, b, c, side, clean) {
   const u = v.norm(v.sub(b, a)), l = v.norm(v.sub(c, b));
   const bend = Math.acos(Math.max(-1, Math.min(1, v.dot(u, l))));
   const sign = side ? 1 : -1; // elbows fold the forearm forward, knees fold the shin back
@@ -30,7 +30,7 @@ function limb(parent, a, b, c, side) {
   if (side) rest = m3.mul(rest, q.toMat(q.axisAngle([0, 0, 1], side * Math.PI / 2)));
   const still = m3.mul(parent, rest)[0]; // hinge axis to use while the limb is straight
   // the tracker's depth reads straight legs as bent by 20-35 degrees; take that bias off small knee angles only
-  const fold = side ? bend : Math.max(0, bend - 0.45 * Math.exp(-bend));
+  const fold = side || clean ? bend : Math.max(0, bend - 0.45 * Math.exp(-bend));
   const k = Math.max(0, Math.min(1, (Math.sin(bend) - 0.15) / 0.35));
   const hinge = v.lerp(still, v.mul(v.norm(v.cross(u, l)), sign), k);
   const upper = basis(v.mul(u, -1), hinge);
@@ -38,7 +38,7 @@ function limb(parent, a, b, c, side) {
 }
 
 // One frame of points (already turned so the performer faces -Z) -> {joint: quaternion}
-export function solvePose(pt) {
+export function solvePose(pt, clean) { // clean: motion data, not a tracker's guess
   const hips = v.mid(pt.lHip, pt.rHip), shoulders = v.mid(pt.lSh, pt.rSh);
   const spine = v.norm(v.sub(shoulders, hips));
   // hip depth is the noisiest reading, so half the pelvis yaw comes from the shoulders: no phantom waist twist
@@ -48,7 +48,7 @@ export function solvePose(pt) {
   let head = basis(v.cross(v.mul(pt.headFwd, -1), pt.headRight), pt.headRight);
   head = m3.mul(head, rx(0.26)); // the nose sits below the ears, so a level head reads as tipped down
   const rArm = limb(upper, pt.rSh, pt.rEl, pt.rWr, 1), lArm = limb(upper, pt.lSh, pt.lEl, pt.lWr, -1);
-  const rLeg = limb(lower, pt.rHip, pt.rKn, pt.rAn, 0), lLeg = limb(lower, pt.lHip, pt.lKn, pt.lAn, 0);
+  const rLeg = limb(lower, pt.rHip, pt.rKn, pt.rAn, 0, clean), lLeg = limb(lower, pt.lHip, pt.lKn, pt.lAn, 0, clean);
   // A foot follows the toe only when the toe gives a real heading, and never turns more than 35 degrees off its leg.
   const foot = (leg, ankle, toe) => {
     const bone = v.sub(toe, ankle), seen = v.perp(bone, UP);
@@ -137,7 +137,7 @@ export function captureToR15(capture, { name = "Motion", loop = false, priority 
     for (const k of POINTS) out[k] = m3.tMulV(world, f[k]);
     return out;
   });
-  let poses = frames.map(solvePose);
+  let poses = frames.map((f) => solvePose(f, capture.clean));
   const tracks = Object.fromEntries(JOINTS.map((j) => [j, smoothQuats(poses.map((p) => p[j]), 0.8)]));
   poses = poses.map((_, i) => Object.fromEntries(JOINTS.map((j) => [j, tracks[j][i]])));
   let heights = smoothScalars(rootHeights(frames), 0.8), offset = 0;

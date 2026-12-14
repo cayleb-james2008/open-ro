@@ -19,5 +19,7 @@ owner(2026-12-14): "pull the top areas where motions gonna be happening, find so
 
 6. **Into the games:** save the capture as `assets/r15_anims/mocap/<bank clip name>.json` (optional keys: `lift` studs to keep a hover, `speed`, `legs` gain for runs filmed in place, `arm_max` degrees), run `python3 scripts/r15_anim_forge.py`, then `stylua` the bank and copy it to each game's `Shared/Anims/`.
 
+**Everyday moves first try a ready-made clip.** Compared 2026-12-14: for run, walk, jump, roll, kick, hit and death the free NVIDIA Kimodo presets (30 of them, `scripts/kimodo_clip.py preset.npz R15_Run --loop`) are smoother and already at game speed. Use AI video for moves with a particular style (ninja run, power-up, flying, floating, throws).
+
 The reference video is only studied, never shipped or uploaded. Tracking weak spots: motion straight toward the camera, hidden legs, spins, fast hands.
 Source of the tracking and R6 maths: [UPSTREAM.md](web/UPSTREAM.md). Text-to-motion (Kimodo, Roblox `generate_animation`) is for motion nobody can act out.
