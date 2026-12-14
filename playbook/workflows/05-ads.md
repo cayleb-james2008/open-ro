@@ -30,7 +30,7 @@ owner(2026-12-14): "So use different posters. You're using the same posters that
 | Fly Anime into Space | [Throw An Egg Into Space](https://www.roblox.com/games/128516664027669) |
 | Seal an Anime | Snipe For Animals first (it started as a recreation of it); also [Throw Food For Animals](https://www.roblox.com/games/120219252362013), [Steal An Egg](https://www.roblox.com/games/107778070777162) |
 | Anime Pixel X | Anime Pixel Legends first, then Anime Card Clash |
-| Untitled Anime Card Game | Not recorded. Its thread records it here before its next icon. |
+| Untitled Anime Card Game | Anime Crusaders X (inferred from the game's own "ACX" UI notes, claude 2026-12-14; not the owner's words) |
 - Icons also start from a fresh movie poster, like every thumbnail; our older icons are a quality bar to compare against, not an input. owner(2026-12-14): "my intention wasnt for you to use our previous games as references for the profile pictures, you also have to pull movie posters for those"
 - One readable idea per image; drop any concept that needs explaining.
 
