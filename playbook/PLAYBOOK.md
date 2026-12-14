@@ -35,7 +35,6 @@ For Untitled Anime Card Game or Anime Card Legends, read its matching file in `p
 | UI taste, layout presets, readability floors | `workflows/13-ui-taste-and-presets.md` |
 | Vibe-coding lessons from xQc's Roblox series (kept + rejected) | `workflows/14-vibe-coding-lessons.md` |
 | Ask the game a question, run one test | `workflows/08-ask-your-game.md` |
-| Card character art: Claude leaves slots, a second agent fills them (`cast-map.md`) | `workflows/18-art-slots.md` |
 
 ## Notes
 - Skills live in `skills/openro-quality/`, one folder each. Workflows link to them; nothing is duplicated.
