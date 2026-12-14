@@ -16,6 +16,8 @@ owner(2026-12-14: "for all future workflows implemented I require a deep search 
 3. Adopt or adapt the best one. Build from scratch only when nothing fits, and write one line saying what was searched and why each was rejected, in [open-source swaps](../references/open-source-tools.md).
 4. A swap keeps every owner rule and gate, and the old way stays restorable.
 
+Then install and adopt what does the job better without asking: read the source and licence first, pin the commit, run it isolated, report it. owner(2026-12-14: "The default should be to install it, if anything")
+
 ## What he sends
 
 A video, link, repo or tip is an order to use it. Do not ask whether, and do not wait to be told how hard to try.
