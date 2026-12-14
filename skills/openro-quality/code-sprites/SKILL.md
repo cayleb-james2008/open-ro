@@ -1,13 +1,34 @@
 ---
 name: code-sprites
-description: Draw pixel-art characters and animate them entirely in code, with no image model, one cheap worker job per character. A shared chibi body and shared idle, attack, hit and death clips keep the cast consistent; a character is one small JSON file of shapes. Use when asked for many pixel characters or animations without image generation, or to scale a pixel cast with parallel agents.
+description: Make and animate pixel-art characters entirely in code, with no image model. Cut body pieces from a game's own drawn art and mix and recolour them to match its style, or draw from shapes when there is no art. Shared idle, attack, hit and death clips. Use when asked for many pixel characters or animations without image generation, or to scale a pixel cast with parallel agents.
 ---
 
 # Code-drawn pixel characters
 
 Status: available, not yet the default. ART-014 (his 4x4 sheet, frame by frame) stays the default for Anime Pixel X until Cayleb picks between them (ART-017).
 
-## One character
+## Match the game's own art: drawn pieces (use this first)
+
+When the game already has drawn characters, do not redraw with shapes. A kit (`kits/<name>.json`) lists which pixels of one drawing belong to which body part; the same skeleton and clips move them, so the style is the drawing's own. `heads.json` lists heads that fit that body.
+
+```bash
+python3 scripts/code_sprites.py new.json --art <game>/assets/ui/sprites --out <new folder>
+```
+
+`new.json` is all a new character needs: `{"name": "frost", "kit": "cursed_vessel", "head": "thunder_slayer", "recolor": {"head": [["#fbdd4a", "#8fd8ff"]], "body": [["#34274a", "#1f4a3c"]]}}`. Each recolour moves one colour family and keeps the drawn shading; pick `from` colours out of the source art. `head` and `recolor` are optional.
+
+Recolour by colour family: `[from, to]`, or `[from, to, degrees]` to sweep up highlights and streaks. A kit piece can name `keep` polygons (bare fists) that no recolour touches.
+
+First blind check (2026-12-14, a reviewer that did not make them): mixed characters scored 6.25 of 10 on average against 6.5 for drawn ones, and it could still pick them out because they share one body. More bodies is the next step.
+
+A new body is a new kit: copy `kits/cursed_vessel.json` and redraw its polygons over the new drawing (coordinates are pixels inside `cell`). Art stays in the game's repo; kits hold coordinates only.
+
+Limits of pieces: one body so far (human build), a swapped head does not grimace when hit, the far arm is only its fist, and a recolour can leave stray pixels of the old colour. Look at every `contact.png`.
+
+## Shapes only (no art to copy: monsters, props)
+
+Flatter and chunkier than drawn art; he rejected it as a stand-in for the game's style (2026-12-14: "the workflow to be better at copying the style and getting the same kind of feel").
+
 
 ```bash
 python3 scripts/code_sprites.py skills/openro-quality/code-sprites/characters/cursed_vessel.json --out <new folder>

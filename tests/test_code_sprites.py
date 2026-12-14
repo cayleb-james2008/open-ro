@@ -62,6 +62,27 @@ class CodeSpritesTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 sprites.render(self.dir / "bad.json", self.dir / "nope" / str(len(str(bad))), ["idle"])
 
+    def test_drawn_pieces_are_cut_recoloured_and_animated(self):
+        art = Image.new("RGBA", (16, 16))
+        art.paste((200, 40, 60, 255), (2, 2, 14, 14))
+        art.save(self.dir / "donor.png")
+        part = {"bone": "torso", "group": "torso", "cut": {"file": "donor.png", "cell": [0, 0, 16, 16], "at": [30, 124],
+                "poly": [[0, 0], [16, 0], [16, 16], [0, 16]], "recolor": [["#c8283c", "#2850c8"]]}}
+        (self.dir / "cut.json").write_text(json.dumps({"bonesOnly": True, "parts": [part]}))
+        sprites.render(self.dir / "cut.json", self.dir / "cut", ["idle"])
+        colours = {c[:3] for _, c in Image.open(self.dir / "cut/idle.png").getcolors(9999) if c[3]}
+        self.assertIn((40, 80, 200), colours)
+        self.assertNotIn((200, 40, 60), colours)
+
+    def test_bad_pieces_are_refused(self):
+        cut = {"file": "../x.png", "cell": [0, 0, 8, 8], "at": [0, 0], "poly": [[0, 0], [8, 0], [8, 8]]}
+        for bad in ({"bonesOnly": True, "parts": [{"bone": "torso", "cut": cut}]},
+                    {"bonesOnly": True, "parts": [{"bone": "torso", "cut": cut}] * 40},
+                    {"kit": "cursed_vessel", "head": "nobody"}, {"kit": "../cursed_vessel"}):
+            (self.dir / "bad.json").write_text(json.dumps(bad))
+            with self.assertRaises(ValueError):
+                sprites.render(self.dir / "bad.json", self.dir / f"no{len(str(bad))}", ["idle"])
+
     def test_a_sprite_job_is_drawn_and_judged(self):
         worker = self.dir / "opencode"
         worker.write_text(FAKE_WORKER)
