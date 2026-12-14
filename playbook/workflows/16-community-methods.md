@@ -99,3 +99,12 @@ Source: `~/Work/assets/fwjelaa-vault/REVIEW.md`, `quality-score`, `council-metho
 
 - **Pre-flight -> Score -> Fix lowest -> Log -> Distill:** Before creating a model, map, UI, or VFX asset, write a 3–6 line pre-flight naming the known pitfalls to avoid. Score against a fixed rubric (`8.5/10` pass bar; any hard-gate failure caps score at `5.0`); fix only the lowest-scoring, highest-weight criterion per round (`<= 3` rounds); use blind median-of-3 reviewers (with calibration anchors, escalating only on split) for final pass/fail; log outcomes to a JSONL ledger and distill recurring wins/misses every ~10 assets (aligns directly with [17-own-edge-loop.md](17-own-edge-loop.md)).
 - **Measure hot Luau properly:** Benchmark hot loops with warm-up + sink + median-of-7 + heap delta against real frame budgets; ignore micro-wins `< 0.1 ms/frame` and focus on structural wins (shared `BulkMoveTo` loops, client-side pooling, draw-call reduction).
+
+## Ideas to test from "How I Made $21M Robux In 1 Week WITH AI" (jeezyYT10, 14 Dec 2026)
+Claims are the video's own and unverified. Test on our numbers before adopting. Ads and spend still need his yes.
+- First minute: a cheap reward within about 10 seconds of spawn, a glowing path to the next place, the first upgrade cheap. Check phone buttons do not sit on top of each other.
+- Shop: things worth buying again (developer products), everything also earnable by playing, and Creator Hub price optimization.
+- Thumbnails: upload several and let Roblox favor the clicked one. Start ads small and pay for plays.
+- A timed event with a countdown two days ahead, rehearsed on a private server.
+- Before picking a theme, search Discover for theme plus loop and check new names are unused.
+- Server confirms every rare pickup; never trust the client saying it picked something up.

@@ -39,6 +39,7 @@ For Untitled Anime Card Game or Anime Card Legends, read its matching file in `p
 | Community methods (kel's vault defaults) | `workflows/16-community-methods.md` |
 | Own edge loop (measure vs public defaults) | `workflows/17-own-edge-loop.md` |
 | ForgeGUI + RoPilot + 8-Piece UI Kit | `workflows/18-forgegui-ropilot-methods.md` |
+| Environment, landscape or scenery (Roblox Cube, owner 14 Dec) | `skills/openro-quality/roblox-cube/SKILL.md` |
 | Blender model & 100% voxel map workflow | `workflows/19-twinplayz-blender-model-method.md` |
 | Game test-suite meta-workflow (7-layer pyramid & recursive graduation) | `workflows/20-game-test-suite-meta-workflow.md` |
 | Synthetic player persona playtest (15–20m blind cold-play via 6 profiles) | `workflows/21-synthetic-persona-playtest.md` |

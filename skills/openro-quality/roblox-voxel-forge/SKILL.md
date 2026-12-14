@@ -5,6 +5,8 @@ description: Universal Blender stepped-voxel 3D workflow for Roblox at every sca
 
 # Roblox Voxel Forge (All Scales: Props to 100% Voxel Maps)
 
+owner(2026-12-14): environment and landscape work now starts with Roblox Cube (`roblox-cube`); keep this hand workflow for voxel accessories and hero pieces, and for any voxel terrain Cube does not get right.
+
 owner(2026-12-12/2026-12-13): "Every 3d model in our games are supposed to be voxel by default" and "If you can make a single asset or character at that degree of quality, you can make an entire map and any scale of 3D models that you would want to, in the same style. So we really just need to nail the workflow, which should just be as simple as a skill. ... And then also make sure the entire map is built out with voxels only."
 
 Read `../../../playbook/workflows/19-twinplayz-blender-model-method.md` alongside this skill. Backed by `scripts/voxel_forge_blender.py`.
