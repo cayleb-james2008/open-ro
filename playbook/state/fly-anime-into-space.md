@@ -26,7 +26,7 @@ updated: 2026-12-14
 
 ## Discord Mapping
 
-- Server: Fly Anime into Space (`PENDING (NEEDS-OWNER)`)
+- Server: Fly Anime into Space (guild `1582131995520143362`, created 14 Dec with his yes)
 - Permanent invite: NEEDS-OWNER (expires: never)
 - Channels (17): #welcome, #rules, #roles, #links, #announcements, #update-log, #codes, #sneaks, #polls, #general, #rare-pulls, #builds-and-tips, #off-topic, #faq, #help, #bug-reports, #suggestions
 - Ping roles (opt-in only, never `@everyone`/`@here`): Update Ping, Code Ping, Event Ping, Sneak Ping, Poll Ping

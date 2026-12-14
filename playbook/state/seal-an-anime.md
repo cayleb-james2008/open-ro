@@ -30,7 +30,7 @@ updated: 2026-12-13
 
 ## Discord Mapping
 
-- Server: Seal an Anime (`PENDING (NEEDS-OWNER)`)
+- Server: Seal an Anime (guild `1582131449039954105`, created 14 Dec with his yes)
 - Permanent invite: NEEDS-OWNER (expires: never)
 - Channels (17): #welcome, #rules, #roles, #links, #announcements, #update-log, #codes, #sneaks, #polls, #general, #rare-seals, #seal-strategy, #off-topic, #faq, #help, #bug-reports, #suggestions
 - Ping roles (opt-in only, never `@everyone`/`@here`): Update Ping, Code Ping, Event Ping, Sneak Ping, Poll Ping
