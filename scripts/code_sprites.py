@@ -9,6 +9,7 @@ at 1x, one atlas.json with frame rects and durations, preview GIFs, a contact sh
 The file is data only: polygons, ellipses, lines and letter stamps. Nothing in it is executed.
 """
 import argparse
+import colorsys
 import json
 import math
 import re
@@ -24,6 +25,8 @@ SKILL = Path(__file__).resolve().parents[1] / "skills/openro-quality/code-sprite
 SS = 4  # supersample: a pixel is filled when at least half of its 4x4 samples are inside
 MAX_PARTS, MAX_POINTS, MAX_REACH = 400, 200, 400
 MAX_TOTAL_POINTS = 4000
+MAX_CUTS = 32
+FILE = re.compile(r"[A-Za-z0-9_-]{1,60}\.png")
 NAME = re.compile(r"[A-Za-z0-9_-]{1,40}")
 
 
@@ -43,6 +46,26 @@ def number(v, limit=MAX_REACH):
     return float(v)
 
 
+def mix(spec: dict) -> dict:
+    """A new character from drawn pieces: one kit's body, any listed head, each moved to new colours."""
+    kit_name, head = spec["kit"], spec.get("head")
+    if not (isinstance(kit_name, str) and NAME.fullmatch(kit_name)):
+        fail("kit must be a plain name")
+    kit = json.loads((SKILL / "kits" / f"{kit_name}.json").read_text())
+    colours = spec.get("recolor", {})
+    parts = kit["parts"]
+    if head:
+        heads = json.loads((SKILL / "heads.json").read_text())
+        if head not in heads:
+            fail(f"unknown head: {str(head)[:40]!r}; one of {', '.join(sorted(heads))}")
+        parts = [p for p in parts if p["bone"] != "head"]
+        parts.append({"bone": "head", "group": "face", "z": 40, "cut": dict(heads[head])})
+    for part in parts:
+        part["cut"]["recolor"] = colours.get("head" if part["bone"] == "head" else "body", [])
+    return {**kit, "name": spec.get("name", kit_name), "facing": spec.get("facing"), "parts": parts,
+            **({"default": {"arm_n": "normal"}, "swaps": {**kit.get("swaps", {}), "hurt": "normal"}} if head else {})}
+
+
 def load(path: Path) -> dict:
     """The character on top of its base: colours merge, `drop` removes base groups, parts are added."""
     if path.stat().st_size > 400_000:
@@ -50,10 +73,14 @@ def load(path: Path) -> dict:
     spec = json.loads(path.read_text())
     if not isinstance(spec, dict) or not all(isinstance(p, dict) for p in spec.get("parts", [])):
         fail("a character is an object, and so is every part")
+    if "kit" in spec:
+        spec = mix(spec)
     base_name = spec.get("base", "chibi")
     if not NAME.fullmatch(base_name):
         fail("base must be a plain name")
     base = json.loads((SKILL / "bases" / f"{base_name}.json").read_text())
+    if spec.pop("bonesOnly", False):  # a cut character keeps the skeleton and brings every part itself
+        base = {**base, "parts": []}
     drop = set(spec.get("drop", []))
     parts = [p for p in base["parts"] if p.get("group") not in drop] + spec.get("parts", [])
     if len(parts) > MAX_PARTS:
@@ -159,6 +186,98 @@ def sample(clip, i):
 
 # ---- drawing ------------------------------------------------------------------------------------
 
+def scale2x(a):
+    """Double a picture without blurring or new colours; corners stay sharp (the EPX rule)."""
+    p = np.pad(a, ((1, 1), (1, 1), (0, 0)), mode="edge")
+    same = lambda x, y: (x == y).all(axis=-1)
+    up, down, left, right = p[:-2, 1:-1], p[2:, 1:-1], p[1:-1, :-2], p[1:-1, 2:]
+    out = np.repeat(np.repeat(a, 2, axis=0), 2, axis=1)
+    for row, col, v, h, not_v, not_h in ((0, 0, up, left, down, right), (0, 1, up, right, down, left),
+                                         (1, 0, down, left, up, right), (1, 1, down, right, up, left)):
+        take = same(v, h) & ~same(h, not_v) & ~same(v, not_h)
+        out[row::2, col::2][take] = v[take]
+    return out
+
+
+def recolor(piece, swaps):
+    """Move a whole colour family: each [from, to] takes every shade near `from`'s hue and strength to `to`,
+    keeping how light or dark it was against `from`, so the drawn shading survives. A third number widens
+    the family to that many degrees of hue, for highlights and streaks that would be left behind."""
+    colours, index = np.unique(piece[..., :3].reshape(-1, 3), axis=0, return_inverse=True)
+    out = colours.copy()
+    for i, colour in enumerate(colours):
+        h, sat, val = colorsys.rgb_to_hsv(*(colour / 255))
+        for pair in swaps[:8]:
+            src, dst = (colorsys.rgb_to_hsv(*(v / 255 for v in rgb(x))) for x in pair[:2])
+            reach, strength = (number(pair[2], 60) / 360, 0.45) if len(pair) > 2 else (0.035, 0.22)
+            turn = (h - src[0] + 0.5) % 1 - 0.5
+            if abs(turn) <= reach and abs(sat - src[1]) <= strength and val > 0.12:  # near-black stays ink
+                new = colorsys.hsv_to_rgb((dst[0] + turn) % 1, min(1, sat * dst[1] / max(src[1], 0.05)),
+                                          min(1, val * dst[2] / max(src[2], 0.05)))
+                out[i] = [round(v * 255) for v in new]
+                break
+    return np.dstack([out[index.ravel()].reshape(piece.shape[:2] + (3,)), piece[..., 3]]).astype(np.uint8)
+
+
+def cut_piece(c, art_dir: Path):
+    """One body part lifted from a drawing: the pixels inside `poly`, minus `not`, with `fill` painting the
+    patch another part was covering from the nearest pixels. Returned 8x, ready to turn cleanly."""
+    if not isinstance(c.get("file"), str) or not FILE.fullmatch(c["file"]):
+        fail("cut.file is a plain .png name")
+    x, y, w, h = (int(number(v, 4096)) for v in c["cell"])
+    if not (0 < w <= 256 and 0 < h <= 256):
+        fail("cut.cell is at most 256x256")
+    with Image.open(art_dir / c["file"]) as im:
+        art = np.array(im.convert("RGBA").crop((x, y, x + w, y + h)))
+
+    def inside(polys):
+        out = np.zeros((h, w), bool)
+        for poly in polys:
+            out |= raster(outline_points({"poly": poly}), np.eye(3), (w, h))
+        return out
+
+    solid = art[..., 3] > 127
+    own = solid & inside([c["poly"]]) & ~inside(c.get("not", []))
+    if c.get("skip"):  # colours that are not the body, such as an aura drawn around it
+        for colour in c["skip"]:
+            own &= ~(art[..., :3] == rgb(colour)).all(axis=-1)
+    piece = np.where(own[..., None], art, 0).astype(np.uint8)
+    hole = inside(c.get("fill", [])) & ~own
+    for _ in range(64):
+        if not hole.any() or not own.any():
+            break
+        for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+            take = hole & shift(own, dx, dy)
+            piece[take], own, hole = shift(piece, dx, dy)[take], own | take, hole & ~take
+    piece[..., 3] = np.where(own, 255, 0)
+    if c.get("recolor"):  # `keep` holds bare skin: a fist's pink shading must not follow a red outfit
+        piece = np.where(inside(c.get("keep", []))[..., None], piece, recolor(piece, c["recolor"]))
+    for _ in range(3):
+        piece = scale2x(piece)
+    return piece
+
+
+def paste(canvas, piece, m):
+    """Place an 8x piece through `m` (part pixels to canvas), sampling backwards so turns leave no holes."""
+    h, w = piece.shape[0] // 8, piece.shape[1] // 8
+    box = apply(m, [(0, 0), (w, 0), (0, h), (w, h)])
+    x0, y0 = np.clip(np.floor(box.min(axis=0)).astype(int), 0, (canvas.shape[1], canvas.shape[0]))
+    x1, y1 = np.clip(np.ceil(box.max(axis=0)).astype(int) + 1, 0, (canvas.shape[1], canvas.shape[0]))
+    ys, xs = np.mgrid[y0:y1, x0:x1]
+    uv = apply(np.linalg.inv(m), np.stack([xs + 0.5, ys + 0.5], axis=-1).reshape(-1, 2)) * 8
+    u, v = (np.floor(uv[:, i]).astype(int) for i in (0, 1))
+    ok = (u >= 0) & (v >= 0) & (u < piece.shape[1]) & (v < piece.shape[0])
+    px = np.zeros((len(u), 4), np.uint8)
+    px[ok] = piece[v[ok], u[ok]]
+    px = px.reshape(y1 - y0, x1 - x0, 4)
+    drawn = px[..., 3] > 0
+    canvas[y0:y1, x0:x1][drawn] = px[drawn]
+    mask = np.zeros(canvas.shape[:2], bool)
+    mask[y0:y1, x0:x1] = drawn
+    return mask
+
+
+
 def outline_points(part):
     """A part's shape as polygons in design space."""
     if "poly" in part:
@@ -249,6 +368,16 @@ def draw_frame(spec, pose, swap, size, origin, flash=0.0):
         if slot and part.get("variant") != swap.get(slot, spec.get("default", {}).get(slot)):
             continue
         m = move @ bones[part["bone"]]
+        if "cut" in part:
+            c = part["cut"]
+            cache = spec["_pieces"]
+            if id(part) not in cache:
+                cache[id(part)] = cut_piece(c, spec["_art"])
+            at = mat(dx=number(c["at"][0]), dy=number(c["at"][1]))
+            if c.get("r"):  # a part drawn leaning (a recoiling head) is stood back up about `pivot`
+                at = at @ mat(number(c["r"]), pivot=tuple(number(v) for v in c["pivot"]))
+            group_at[paste(canvas, cache[id(part)], m @ at)] = part.get("group", part["bone"])
+            continue
         if "stamp" in part:
             painted = canvas[..., 3] > 0
             stamp(canvas, painted, part, spec["colors"], m)
@@ -277,6 +406,8 @@ def draw_frame(spec, pose, swap, size, origin, flash=0.0):
     body = canvas[..., 3] > 0
     line = grow(body)
     ring = (grow(line) if spec.get("outlineWidth", 2) > 1 else line) & ~body
+    if spec.get("_art"):  # drawn pieces carry their own outline: only close the edges a turn or a cut opened
+        ring = grow(body & (canvas[..., :3].sum(axis=-1, dtype=int) > 150)) & ~body
     canvas[ring] = (*ink, 255)
     if flash:
         lit = canvas[..., 3] > 0
@@ -385,8 +516,12 @@ def luau(atlas, name):
     return "\n".join(out + ["}", ""])
 
 
-def render(path: Path, out: Path, names=None, scale=4) -> dict:
+def render(path: Path, out: Path, names=None, scale=4, art: Path | None = None) -> dict:
     spec = load(path)
+    cuts = sum("cut" in p for p in spec["parts"])
+    if cuts > MAX_CUTS:  # each piece is held at 8x in memory
+        fail(f"more than {MAX_CUTS} cut parts")
+    spec["_art"], spec["_pieces"] = (art or path.parent) if cuts else None, {}
     clips = json.loads((SKILL / "clips.json").read_text())
     wanted = names or ["idle", "attack", "hit", "death"]
     out.mkdir(parents=True)
@@ -436,9 +571,10 @@ def main():
     p.add_argument("--out", type=Path, required=True, help="a new folder")
     p.add_argument("--clips", help="comma list; default all")
     p.add_argument("--scale", type=int, default=4, help="preview GIF scale")
+    p.add_argument("--art", type=Path, help="folder of the drawings a cut character takes its parts from")
     a = p.parse_args()
     try:
-        report = render(a.character, a.out, a.clips.split(",") if a.clips else None, a.scale)
+        report = render(a.character, a.out, a.clips.split(",") if a.clips else None, a.scale, a.art)
     except Exception as error:  # the file is written by an agent: any fault in it is a plain message
         sys.exit(f"error: {type(error).__name__}: {error}")
     print(json.dumps(report))
