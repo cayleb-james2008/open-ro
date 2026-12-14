@@ -63,6 +63,13 @@ owner(2026-12-14): "yeesh we cant consider those screenshots from what doesnt ev
 - Keep the game's own drawn pixel style. A Roblox-blocky restyle was tried on 2026-12-14 and dropped by him the same day ("scratch the roblox esc characters").
 - Pixel art is generated locally (owner 2026-12-14: "i dont want image gen involved unless its local"). Which model is the default is in the vault decisions.
 
+## 6. One sheet per action, smooth
+
+owner(2026-12-14): "letting each sheet belong to there characters individual action/dont cram everything into one image, and be sure these animations have enough frames and are smooth enough".
+
+- One image and one game sheet per character per action (idle, attack, hit, each effect).
+- Draw the key poses with the image model, fill the frames between them with a video model, then snap every frame back to the art grid and one palette.
+
 ## Not yet settled
 
 The way to make the art itself (rebuilt from drawn frames, or drawn by a model) is being compared on Anime Pixel X. Add the winner here.
