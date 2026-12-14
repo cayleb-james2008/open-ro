@@ -64,3 +64,4 @@ updated: 2026-12-14
 ## Update runs
 
 - 2026-12-14, pre-launch build, not yet published or seen in Studio: saving and Robux purchases (ids 0), Snipe-style screens, flight camera/sky/guide path, launch-spam and full-server fixes. Used: 23, 03. Learned: QA rules 40 and 41. Publish needs server size 6 and Cayleb's yes (first public release, Robux prices).
+- 2026-12-14, private release on HarmonyGames (universe 10787682768, place 132144676075467), method `~/Work/vault/methods/harmony-publishing.md`: 174 art permissions, six shop items at his approved prices with managed pricing off, server size 6, new icon. Public only after his playtest.

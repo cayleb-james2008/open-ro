@@ -66,6 +66,10 @@
     "panel": {"personas": ["01", "05", "07", "09"], "goal": "Anime flying game you found on your home page."},
     "state": "playbook/state/fly-anime-into-space.md",
     "dir": "~/Work/projects/fly-anime-into-space",
+    "build": "python3 tools/build_release.py",
+    "out": "build/FlyAnimeIntoSpace-release.rbxlx",
+    "universeId": 10787682768,
+    "placeId": 132144676075467,
     "checks": [
       "stylua --check game/src game/tests",
       "cd game && selene src",
