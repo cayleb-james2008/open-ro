@@ -5,7 +5,7 @@ description: Replace generic default Roblox UICorner/UIStroke UI rectangles with
 
 # Roblox UI Kit Forge (Snipe-Stud, Pixel & Voxel UI Systems)
 
-owner(2026-12-13): "you're using a lot of very generic UI items ... I'd like to have a lot of those UI elements regenerated with a specific style." + 4 Snipe for Animals UI references (`refs/snipe-ui/`): smooth rounded corners, thick pure-black `#0A0C12` outlines, dark translucent slate panels, classic square-stud `stud_tile.png` (`ScaleType.Tile`) + faint diagonal light sheen (`ui_diagonal_sheen.png`) on headers and CTAs, dark translucent Left Rail tiles (with rainbow featured border `kit_rail_tile_rainbow.png`), Featured Hero Shop banner + 4-card grid, `My Units` right drawer, and 2-column zone-grouped `Anime Index` with black silhouettes and sticky inspector.
+owner(2026-12-13): "you're using a lot of very generic UI items ... I'd like to have a lot of those UI elements regenerated with a specific style." + 4 Snipe for Animals UI references (screenshots kept in the local checkout, not published): smooth rounded corners, thick pure-black `#0A0C12` outlines, dark translucent slate panels, classic square-stud `stud_tile.png` (`ScaleType.Tile`) + faint diagonal light sheen (`ui_diagonal_sheen.png`) on headers and CTAs, dark translucent Left Rail tiles (with rainbow featured border `kit_rail_tile_rainbow.png`), Featured Hero Shop banner + 4-card grid, `My Units` right drawer, and 2-column zone-grouped `Anime Index` with black silhouettes and sticky inspector.
 
 Read alongside `../polished-hud/SKILL.md` and `../../../playbook/workflows/18-forgegui-ropilot-methods.md`. Backed by `scripts/ui_kit_forge.py`.
 
