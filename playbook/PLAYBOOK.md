@@ -34,6 +34,7 @@ For Untitled Anime Card Game or Anime Card Legends, read its matching file in `p
 | He sent a video, repo or tip, or a game run starts: what still has to land | `workflows/27-source-intake.md` |
 | Make models, maps, icons, thumbnails, effects or screens: one fresh session per asset | `../skills/openro-quality/asset-jobs/SKILL.md` |
 | Turn a video of a real movement into an R6 animation | `../skills/openro-quality/video-to-r6/SKILL.md` |
+| Pixel game art: one pixel size, live-capture probe, grid gate, fixing tools | `workflows/29-pixel-art-one-grid.md` |
 | Video mocap to R15: AI/found/Kimodo reference video, capture, Studio rig check, bank, game landing and licences | `workflows/28-video-mocap-animation.md` |
 | Ads | `workflows/05-ads.md` |
 | Short-form clips & per-video tracking codes | `workflows/12-short-form-and-attribution.md` |

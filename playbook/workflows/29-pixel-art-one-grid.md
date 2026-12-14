@@ -1,0 +1,60 @@
+---
+type: workflow
+status: active
+updated: 2026-12-14
+---
+# Pixel games: one art pixel size everywhere
+
+owner(2026-12-14, Anime Pixel X): "it feels very stapled together, and that's because pixels aren't matching from the background to the characters, like they're not the same pixel rate."
+
+Use this on any 2D pixel game, before making or remaking art, and before calling it polished.
+
+## 1. Measure the live screen first
+
+Take a full-size capture from real play, name a few boxes (background, hero, enemy, menus) in a JSON file and probe it:
+
+```bash
+python3 scripts/pixel_screen_probe.py capture.png --regions boxes.json
+```
+
+`boxes.json` looks like `{"background": [90, 230, 440, 560], "hero": [625, 620, 765, 822]}`. It prints the screen pixels per art pixel for each box and says ONE or MIXED.
+
+Anime Pixel X, 14 Dec 2026, 1920x1080: background 4.2 (a 1024x576 painting stretched to 112% of the view), heroes 2.1, enemies 2.2 with soft shading, smooth vector menus. That was the whole "stapled together" look.
+
+## 2. Pick one art grid and hold everything to it
+
+proposed(claude, 2026-12-14): decide the screen pixels per art pixel once (APX: 2 at 1920x1080, a 960x540 view) and draw heroes, enemies, backgrounds, effects, menus and fonts at that size.
+
+- Ship files at 1x art pixels; let the engine scale them (Roblox: `ResampleMode = Enum.ResamplerMode.Pixelated`).
+- No non-integer stretch, rotation or zoom on pixel art. Snap positions to the grid.
+- One palette family, hard alpha edges, sheets 1024px or smaller.
+
+## 3. Gate the files
+
+```bash
+python3 scripts/pixel_grid_gate.py --root <game repo> --manifest art_grid.json --glob 'assets/**/*.png' --list-failures
+```
+
+`art_grid.json` gives each folder its expected scale and colour limit; see the script's header. It fails mixed or fractional pixel sizes, soft edges, too many colours and oversized sheets. Regular patterns (checks, bricks) can look like a grid to it: open a flagged file before "fixing" it. It cannot catch soft 2x art that was already reduced to a small palette; step 1 does.
+
+## 4. Fixing art that is already off grid
+
+Tried 14 Dec 2026 on an arena painting, an enemy sheet and a card:
+
+| Tool (MIT) | Result |
+|---|---|
+| [unfake.js](https://github.com/jenissimo/unfake.js) CLI (`crates/unfake-cli`, commit 6636868) | **Use it.** Rebuilt the card at 185x256 and the enemy at 164x156 exactly |
+| [unfake.py](https://github.com/painebenjamin/unfake.py) | Same results on the clean files |
+| [PixelRefiner](https://github.com/HappyOnigiri/PixelRefiner) detector | Best second opinion on soft files; browser app only |
+| proper-pixel-art, Sprite Fusion Pixel Snapper | Turned sheets to mush |
+
+```bash
+unfake detect file.png
+unfake downscale file.png -o out.png -s <scale> -m dominant
+```
+
+No tool recovers a grid from a painting that never had one. Redraw it at the target size.
+
+## Not yet settled
+
+The way to make the art itself (rebuilt from drawn frames, or drawn by a model) is being compared on Anime Pixel X. Add the winner here.
