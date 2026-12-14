@@ -7,6 +7,8 @@ description: The quality bar and exact tool loop for a hero 3D asset in OpenRO. 
 
 Read this before calling `asset_forge_autoproduce` or approving any mesh.
 
+owner(2026-12-14): "by far the best models ive seen and it doesnt need a image to 3d model generator, just pure code/llm workflow". proposed(claude, 2026-12-14): code-built models (block lists, recipe scripts) pass this bar when they match the reference; the Tripo-only and no-primitives lines below do not block them.
+
 ## Non-negotiable bar
 
 - The sheet is a genuine 1536x512 local Blender orthographic render: FRONT | SIDE | BACK, neutral #808080, no panel border. Never draw placeholder pixels.

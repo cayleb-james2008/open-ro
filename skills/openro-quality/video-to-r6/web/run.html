@@ -1,0 +1,60 @@
+<!doctype html><meta charset="utf-8"><body><script type="module">
+import { captureVideo } from "./capture.js";
+import { captureFromMediaPipe, captureToR6, samplePose, q, m3, v } from "./retarget.js";
+import { toLua, toRbxmx } from "./roblox.js";
+
+const PIVOT = { Head: [0, 1, 0], "Right Arm": [1, 0.5, 0], "Left Arm": [-1, 0.5, 0], "Right Leg": [1, -1, 0], "Left Leg": [-1, -1, 0] };
+const OFFSET = { Head: [0, 0.6, 0], "Right Arm": [0.5, -0.5, 0], "Left Arm": [-0.5, -0.5, 0], "Right Leg": [-0.5, -1, 0], "Left Leg": [0.5, -1, 0] };
+const HALF = { Torso: [1, 1, 0.5], Head: [0.6, 0.6, 0.6], "Right Arm": [0.5, 1, 0.5], "Left Arm": [0.5, 1, 0.5], "Right Leg": [0.5, 1, 0.5], "Left Leg": [0.5, 1, 0.5] };
+const COLOUR = { Torso: "#2f6fed", Head: "#f2d33a", "Right Arm": "#e8303a", "Left Arm": "#22b455", "Right Leg": "#8a3ffc", "Left Leg": "#ff8a1f" };
+const FACES = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]];
+
+// Draw the R6 body as the player faces it, turned a little so depth shows.
+function drawPose(ctx, pose, x0, y0, w, h) {
+  const torso = q.toMat(pose.Torso.q), at = [pose.Torso.p[0], 3 + pose.Torso.p[1], pose.Torso.p[2]];
+  const turn = q.toMat(q.axisAngle([0, 1, 0], Math.PI - 0.45));
+  const faces = [];
+  for (const part of Object.keys(HALF)) {
+    const [hx, hy, hz] = HALF[part], corners = [];
+    for (const x of [-hx, hx]) for (const y of [-hy, hy]) for (const z of [-hz, hz]) {
+      let local = [x, y, z];
+      if (part !== "Torso") local = v.add(v.add(PIVOT[part], pose[part].p || [0, 0, 0]), m3.mulV(q.toMat(pose[part].q), v.add(OFFSET[part], local)));
+      corners.push(m3.mulV(turn, v.add(at, m3.mulV(torso, local))));
+    }
+    for (const f of FACES) faces.push({ pts: f.map((i) => corners[i]), depth: f.reduce((s, i) => s + corners[i][2], 0), colour: COLOUR[part] });
+  }
+  const scale = h / 7.5;
+  for (const face of faces.sort((a, b) => a.depth - b.depth)) {
+    ctx.beginPath();
+    face.pts.forEach((p, i) => ctx[i ? "lineTo" : "moveTo"](x0 + w / 2 + p[0] * scale, y0 + h - 12 - p[1] * scale));
+    ctx.closePath(); ctx.fillStyle = face.colour; ctx.fill(); ctx.strokeStyle = "#111"; ctx.lineWidth = 1.5; ctx.stroke();
+  }
+}
+
+window.convert = async (name, frames) => {
+  // a blob is fully seekable; the little local server is not, and every frame would be the first one
+  const url = URL.createObjectURL(await (await fetch("clip.webm")).blob());
+  const res = await captureVideo(null, { url, model: "heavy", fps: 30 });
+  const found = res.frames.filter(Boolean).length;
+  if (new Set(res.frames.filter(Boolean).map((f) => f.world[15].x + f.world[16].y)).size < 2)
+    throw new Error("Every frame tracked the same pose: the video is frozen or could not be seeked.");
+  const anim = captureToR6(captureFromMediaPipe(res.frames, res.fps), { name, detach: "none" });
+  const video = document.createElement("video");
+  video.muted = true; video.src = url;
+  await new Promise((done) => (video.onloadeddata = done));
+  const sheet = document.createElement("canvas"), W = 240, H = 300;
+  sheet.width = W * frames; sheet.height = H * 2;
+  const ctx = sheet.getContext("2d");
+  ctx.fillStyle = "#dfe8f2"; ctx.fillRect(0, 0, sheet.width, sheet.height);
+  for (let i = 0; i < frames; i++) {
+    const t = (anim.duration * (i + 0.5)) / frames;
+    await new Promise((done) => { video.onseeked = done; video.currentTime = t; });
+    const k = Math.min(W / video.videoWidth, H / video.videoHeight);
+    ctx.drawImage(video, i * W + (W - video.videoWidth * k) / 2, (H - video.videoHeight * k) / 2, video.videoWidth * k, video.videoHeight * k);
+    drawPose(ctx, samplePose(anim, t), i * W, H, W, H);
+  }
+  return { lua: toLua(anim), rbxmx: toRbxmx(anim), json: JSON.stringify(anim), sheet: sheet.toDataURL("image/png"),
+    found, total: res.frames.length, seconds: anim.duration, keys: anim.tracks.Torso.length };
+};
+window.ready = true;
+</script>

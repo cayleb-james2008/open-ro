@@ -7,6 +7,8 @@ description: Zero-lollipop 3D environment, architecture, lighting, and non-overl
 
 Read this before generating, mutating, or approving any 3D world, lobby, arena, island, or Workspace prop. For voxel-style worlds (`Seal an Anime`, `Fly Anime into Space`), also load **`roblox-voxel-forge`** (`scripts/voxel_forge_blender.py`), which enforces **100% voxel-only map construction** (`0` wedges, `0` smooth cylinders/balls, `0` non-voxel flat terrain materials) across all scale tiers.
 
+owner(2026-12-14): "by far the best models ive seen and it doesnt need a image to 3d model generator, just pure code/llm workflow". proposed(claude, 2026-12-14): code-built models (block lists, recipe scripts) pass this bar when they match the reference; the Tripo-only and no-primitives lines below do not block them.
+
 ## Non-negotiable bar
 
 - **Bright Sunlit Anime/Simulator Lighting by Default (Zero Dark Void or Runtime `MaterialVariant` Hacks):** Default every hub and arena to **bright sunlit daytime** (`Lighting.ClockTime = 14.5`, azure `Atmosphere`, `Clouds`, `SunRaysEffect`, subtle `BloomEffect`, and vivid bright grass/cobble `Texture`s applied cleanly on plaza/ground surfaces). NEVER default to dark `ClockTime ~ 20.0` twilight void or pitch-black floors unless the user explicitly asks for horror/night! NEVER write Studio-only `MaterialVariant` map properties at runtime inside `pcall` (they fail silently or break texture rendering in live Studio/Client).
