@@ -71,6 +71,13 @@ owner(2026-12-14): "letting each sheet belong to there characters individual act
 - The image model draws every frame of the action (attack 16, hit 8, idle 8 as a start). No video model fills the in-betweens (owner 2026-12-14: "no video model doesnt fill every in between").
 - Smooth it yourself after: align feet and body across frames, set holds and timing, fix single frames by whole pixels. Never cross-fade frames.
 
+## 7. From a drawn sheet to a game clip
+
+- Give the model the game's own sprite for the look, plus a picture of who the character is if the project requires one. Put both on a flat neutral grey: a green or magenta screen bleeds into the character.
+- Cut frames by shape, shrink them onto the art grid with the cast palette (the MIT `pixel.py` in bunnyUFO/pixel-studio-comfyui does cutout, palette lock and outline).
+- Stand every frame on the same ground row, then move it along a written travel path (lunge out, ease back). Do not take the model's placement in the cell as motion.
+- First feed a shipped clip back through the step, upscaled on grey. It should come out on the same pixels. This caught a pin-the-feet rule that erased the lunge.
+
 ## Not yet settled
 
 The way to make the art itself (rebuilt from drawn frames, or drawn by a model) is being compared on Anime Pixel X. Add the winner here.
