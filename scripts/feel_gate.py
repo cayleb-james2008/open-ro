@@ -69,10 +69,11 @@ def can_see(out: Path, config_home: Path, model: str) -> bool:
         return False
 
 
-def judge_moment(moment: dict, out: Path, config_home: Path, model: str) -> dict:
+def judge_moment(number: int, moment: dict, out: Path, config_home: Path, model: str) -> dict:
     result = {"id": moment["id"], "did": False, "got": False, "next": False, "answer": {}, "error": ""}
     try:
-        reader, grader = out / moment["id"] / "reader", out / moment["id"] / "grader"
+        # Numbered folders: a reader must not learn the answer from a name like "stage_failed".
+        reader, grader = out / f"m{number}" / "a", out / f"m{number}" / "b"
         reader.mkdir(parents=True)
         grader.mkdir()
         picture = pair(moment["before"], moment["after"], reader / "pair.png")
@@ -101,7 +102,7 @@ def run(moments: list, out: Path, workers=4, model=fan.MODEL) -> list:
     if not can_see(out, config_home, model):
         raise ValueError(f"{model} could not read a test picture, so it cannot judge screens")
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        results = list(pool.map(lambda m: judge_moment(m, out, config_home, model), moments))
+        results = list(pool.map(lambda m: judge_moment(*m, out, config_home, model), enumerate(moments)))
     (out / "results.json").write_text(json.dumps(results, indent=1) + "\n")
     lines = ["| moment | what happened | what I got | what next | stranger's words |", "| --- | --- | --- | --- | --- |"]
     for r in results:

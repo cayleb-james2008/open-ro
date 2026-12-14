@@ -16,7 +16,7 @@ The older skills list what a game should contain, and whoever built it marks it 
 `proposed(claude, 2026-12-14)`: the gate and every number below. An update is not reported finished until the game has a dated result for each row, with its picture. A fail is fixed, or named to the owner as not fixed.
 
 ## Who answers
-Not the session that built it. Rows 1 and 2 are run by the script. The others go to a fresh session, or the player panel, with captures from real Studio play and no notes about intent.
+Not the session that built it. Rows 1 and 2 are screened by the script, and a fresh session looks at the picture before a mark counts. The others go to a fresh session, or the player panel, with captures from real Studio play and no notes about intent.
 
 ## The rows
 1. **Every tap explains itself.** For each button a new player can reach: a stranger sees only the screen before and after and says what happened, what they got and what to do next.
@@ -37,10 +37,10 @@ Take the before and after captures in real Studio play, then write what the code
 python3 scripts/feel_gate.py moments.json --out ~/Work/scratch/<game>-feel
 ```
 
-Take each pair tightly around one tap, the after within a second: with auto-fight running, a late picture adds gold and gems the tap did not give and fails the "what I got" mark for nothing. The format is at the top of [feel_gate.py](../../scripts/feel_gate.py). It first checks the model can read a test picture, and exits 1 while any tap fails. A pass is a floor, not proof the game is fun: the owner's own play still outranks it.
+Take each pair tightly around one tap, the after within a second: with auto-fight running, a late picture adds gold and gems the tap did not give and fails the "what I got" mark for nothing. The format is at the top of [feel_gate.py](../../scripts/feel_gate.py). It first checks the model can read a test picture, and exits 1 while any tap fails. The script is a screening aid, not yet a proof: two runs on the same five Anime Pixel X pairs on 2026-12-14 disagreed on 5 of 15 marks. A fail is a lead to check, a pass proves little, and the owner's own play outranks both. It has not yet been run on a tap the owner called silent (Ascend).
 
 ## What a strong first five minutes looks like
-Anime Pixel Legends, from a public first-play video ([robXizz review](https://www.youtube.com/watch?v=3U8NAcMVvUo), watched 2026-12-14):
+One game, Anime Pixel Legends, from an edited public review ([robXizz](https://www.youtube.com/watch?v=3U8NAcMVvUo), watched 2026-12-14). The marks are video time, not play time:
 - 0:03 one welcome card: what you do, one button.
 - 0:09 and 0:15 each new hero alone on a darkened screen with picture, name and stars.
 - 0:20 an arrow and a short step card point at the one button to press next.
