@@ -1,5 +1,6 @@
 {
   "anime-pixel-x": {
+    "state": "playbook/state/anime-card-legends.md",
     "dir": "~/Work/projects/anime-card-legends",
     "checks": [
       "bash tools/verify.sh"
@@ -18,6 +19,7 @@
     ]
   },
   "untitled-anime-card-game": {
+    "state": "playbook/state/untitled-anime-card-game.md",
     "dir": "~/Work/projects/untitled-anime-card-game-v2",
     "checks": [
       "bash tools/verify.sh"
@@ -36,6 +38,7 @@
     ]
   },
   "seal-an-anime": {
+    "state": "playbook/state/seal-an-anime.md",
     "dir": "~/Work/projects/seal-an-anime",
     "checks": [
       "stylua --check game/src game/tests",
@@ -55,6 +58,7 @@
     ]
   },
   "fly-anime-into-space": {
+    "state": "playbook/state/fly-anime-into-space.md",
     "dir": "~/Work/projects/fly-anime-into-space",
     "checks": [
       "stylua --check game/src game/tests",

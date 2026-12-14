@@ -1,0 +1,32 @@
+---
+type: workflow
+status: active
+updated: 2026-12-14
+---
+# Update run: a patch a day that also grows the factory
+
+Skill: [game-update-run](../../skills/openro-quality/game-update-run/SKILL.md). Games and their commands: [games.json](../games.json).
+
+Owner, 2026-12-14:
+- "if it's a small like subtle bug fix change, automatically push it. Don't even ask."
+- "it might be a full game debug plus polish plus update run ... we're gonna start going for one a day. It should be massive"
+- "make sure that you're actually using our Open Row workflows and improving and expanding upon them as we are working. This is all for nothing if we're not actually building out a stronger Roblox game factory."
+
+## 1. Before
+1. Read `state/<game>.md`, the game's preset in `../presets/`, and the last lessons for it.
+2. Write one ranked list: what the owner said first, then what you see playing the live build in real Studio captures, `scripts/escaped_defect_audit.py`, `scripts/persona_playtest.py` and Community Server reports. Rank by what a player hits first.
+
+## 2. Fix and add
+3. Every bug gets a check that fails first, then the fix, then the pass ([03 QA](03-qa-and-playtest.md)).
+4. Anything a player sees goes beside its reference before it counts (`scripts/bar_check.py`, QA rules 37 and 38).
+5. Use the factory's current methods: characters and art ([02](02-art-pipeline.md)), thumbnails ([05](05-ads.md)), effects (`vfx-model-pipeline`, not yet proven in Studio on 2026-12-14: see it render before shipping it), maps (`roblox-cube`).
+
+## 3. Ship
+6. `python3 scripts/game_run.py <game>` checks, playtests and builds. Nothing is sent.
+7. `python3 scripts/game_run.py <game> --publish --used "23, 03, 02" --learned "QA rule 39"` releases and writes the run line into the game's state file. Publishing takes the one Studio seat ahead of every other job.
+8. Any other Studio job goes through `python3 scripts/studio_seat.py -- <command>`; a publish done another way uses `studio_seat.py --publish -- <command>` and you add the run line by hand.
+9. Small, subtle bug fixes are published without asking. Announcements follow [10 Update cadence](10-update-cadence.md).
+
+## 4. Grow the factory, every run
+10. For each new trap: a test, an audit check or a QA rule. For each method that worked or failed: a line in its workflow or skill. If there is truly nothing, the run line says `nothing`.
+11. Commit Open-Ro with the game, so the next run starts from it.

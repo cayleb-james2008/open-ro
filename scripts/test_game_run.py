@@ -64,6 +64,20 @@ class GameRun(unittest.TestCase):
         self.assertEqual(json.loads((self.tmp / "game-runs.jsonl").read_text())["version"], 7)
         self.assertNotIn("secret-key", r.stdout + r.stderr)
 
+    def test_a_release_records_what_the_factory_learned(self):
+        state = self.tmp / "state.md"
+        state.write_text("# g\n\n## Run log\n")
+        r = self.run_game("--publish", "--used", "23, 03", "--learned", "rule 39", state=str(state))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertRegex(state.read_text(), r"- \d{4}-\d\d-\d\d version 7 \([0-9a-f]{7}\): used 23, 03; added to the playbook: rule 39\n")
+
+    def test_a_release_with_nothing_learned_says_so(self):
+        state = self.tmp / "state.md"
+        state.write_text("# g\n")
+        self.assertEqual(self.run_game("--publish", state=str(state)).returncode, 0)
+        self.assertIn("## Run log\n", state.read_text())
+        self.assertIn("used not recorded; added to the playbook: nothing", state.read_text())
+
     def test_without_publish_nothing_is_sent(self):
         self.assertEqual(self.run_game().returncode, 0)
         self.assertEqual(Roblox.posts, [])

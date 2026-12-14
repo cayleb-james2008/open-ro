@@ -27,6 +27,7 @@ For Untitled Anime Card Game or Anime Card Legends, read its matching file in `p
 | Game basically done: prove the baseline, then polish loop | `workflows/03-polish-loop.md` |
 | Weekly update and live ops | `workflows/04-weekly-update-and-liveops.md` |
 | Update cadence and rollout (daily / 3-day / weekly) | `workflows/10-update-cadence.md` |
+| Update run: daily patch, publish, and what the factory learned | `workflows/23-update-run.md` |
 | Ads | `workflows/05-ads.md` |
 | Short-form clips & per-video tracking codes | `workflows/12-short-form-and-attribution.md` |
 | Discord | `workflows/06-discord.md` |
