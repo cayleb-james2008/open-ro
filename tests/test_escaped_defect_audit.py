@@ -291,6 +291,24 @@ def test_check7_and_check8_addendum_warnings_for_dojo_lighting_and_flight(tmp_pa
     assert not any("FLIGHT_MISSING_PLATFORMSTAND" in w for w in res_clean["warnings"])
 
 
+def test_check8f_bans_basic_official_roblox_anim_pack_ids(tmp_path: Path) -> None:
+    root = _make_minimal_game(tmp_path)
+    (root / "game" / "src" / "Client" / "VoxelCharAnimator.luau").write_text(
+        'local pack = { idle = "rbxassetid://10921155160", run = "rbxassetid://10921291831" }\n',
+        encoding="utf-8",
+    )
+    res = eda.audit_game_escaped_defects(root)
+    assert any("SLOP_OFFICIAL_ANIM_PACK" in e for e in res["errors"])
+
+    (root / "game" / "src" / "Client" / "VoxelCharAnimator.luau").write_text(
+        'local KeyframeRigPlayer = require(script.Parent.KeyframeRigPlayer)\n'
+        'local clip = "R15_AnimeSprint"\n',
+        encoding="utf-8",
+    )
+    res_clean = eda.audit_game_escaped_defects(root)
+    assert not any("SLOP_OFFICIAL_ANIM_PACK" in e for e in res_clean["errors"])
+
+
 def test_clean_repo_passes_cli_exit_zero(tmp_path: Path, capsys) -> None:
     root = _make_minimal_game(tmp_path)
     (root / "game" / "src" / "Client" / "LoadingScreen.client.luau").write_text(

@@ -106,6 +106,10 @@ RE_PROXIMITY_PROMPT_NEW = re.compile(r'Instance\.new\s*\(\s*["\']ProximityPrompt
 
 # 8. Character fullSuit / solid mesh aura backblings, Snow albedo/bloom, stair neon outlines
 BANNED_SOLID_AURA_ASSET_IDS = frozenset({"125333928414178"})
+# owner(2026-12-13): "dont use those basic ass crisp 'official animations' thats exactly the slop animations we want to avoid"
+SLOP_OFFICIAL_ANIM_IDS = re.compile(
+    r'rbxassetid://(?:109211\d{5}|109212\d{5}|5077\d{4,6}|6561\d{6}|6575\d{6}|6161\d{6}|9100\d{6})'
+)
 RE_FULLSUIT_TRUE = re.compile(r'\bfullSuit\s*=\s*true\b')
 RE_BACK_ACCESSORY_ASSIGN = re.compile(r'\bbackAccessory\s*=\s*["\']([^"\']+)["\']')
 RE_SNOW_RGB_ASSIGN = re.compile(
@@ -597,6 +601,15 @@ def check_character_aura_and_snow_safety(
                         f"ARCHITECTURAL_NEON_OUTLINE: {rel}:{idx + 1} applies Enum.Material.Neon to stair/architectural outline "
                         f"(keep Highlight/neon outlines strictly on characters & seals)"
                     )
+
+        # 8f. Zero basic official Roblox avatar pack animation IDs (use R15AnimBank + KeyframeRigPlayer)
+        for line_no, line in enumerate(lines, start=1):
+            m_slop = SLOP_OFFICIAL_ANIM_IDS.search(line)
+            if m_slop:
+                errors.append(
+                    f"SLOP_OFFICIAL_ANIM_PACK: {rel}:{line_no} references basic official Roblox avatar pack ID {m_slop.group(0)!r} "
+                    f"(use ReplicatedStorage.Shared.Anims.KeyframeRigPlayer + R15AnimBank 60fps IK clips)"
+                )
 
     if has_world_builder and (not has_color_correction or not has_sun_rays):
         warnings.append(
