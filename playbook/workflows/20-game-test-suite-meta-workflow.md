@@ -39,7 +39,7 @@ Every Open-Ro game is scored `0-100` across all 7 layers via `python3 scripts/te
 6. **Layer 6 — Audio Normalization, Volume/Mute & Copyright Audit (10 pts):**
    - Verify copyright-free House Jazz / Jazz Rap / Boom Bap BGM (`-20 LUFS`) and warm deep thwoky UI/gameplay SFX (`-14 LUFS`, `peak < -1.0 dBTP`, zero `ES_`/Epidemic Sound assets) via `audio_suite_audit.py`, plus `SoundManager` mute/volume tests.
 7. **Layer 7 — Launch Readiness (15 pts):**
-   - `2+2+2` 6-ad graphics (`1920x1080`: 2 fresh original iconic movie poster references sourced from Pinterest per game under `art/references/pinterest/` with pin URL + sha256 — never recycling UACG/earlier posters or the mid torn-paper Sukuna pattern — + 2 reference-game style ads + 2 fresh concepts; **ZERO generic/stereotypical anime characters** — **Real IP Characters ONLY** backed by stylized Pinterest fanart `--ref-image` inputs saved under `art/references/pinterest/`, **zero 3D dice in ads**, and all 6 strictly preserving the target game's native character art style) + `512x512` icon (`05-ads.md`).
+   - Thumbnail and ad art (`05-ads.md`, owner 2026-12-14): 2 original `1920x1080` concepts + `512x512` icon, made from competitor thumbnails, a Studio screenshot of our own character and fan art; **Real IP Characters ONLY**, native character style, zero 3D dice in ads.
    - Zero-intro gameplay hover video passing `scripts/gameplay_video.py check` (`09-gameplay-video.md`).
    - Validated Discord server blueprint via `scripts/discord_server_provision.py --dry-run --blueprint docs/launch/discord-server-blueprint.json --state-out playbook/state/<game>.md --json` (`06-discord.md`).
    - Asset staging/parity (`stage_studio_assets.py --all --strict` / `scripts/release_parity.py`).
