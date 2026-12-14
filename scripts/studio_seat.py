@@ -6,6 +6,7 @@ Plain `flock ~/Work/scratch/studio-seat.lock` users still exclude these jobs, bu
 through this file yield to a publish. Exit 75 means the seat never came free.
 """
 import argparse
+import contextlib
 import fcntl
 import os
 import signal
@@ -36,9 +37,32 @@ def give_up(*_):
     raise TimeoutError
 
 
-def never_free():
-    print("studio_seat: the seat never came free", file=sys.stderr)
-    return 75
+@contextlib.contextmanager
+def held(publish, wait=3600, root=None):
+    """Hold the one Studio seat. A publish goes first. Raises TimeoutError if the seat never comes free."""
+    root = Path(root or os.environ.get("STUDIO_SEAT_DIR", Path.home() / "Work" / "scratch"))
+    root.mkdir(parents=True, exist_ok=True)
+    deadline = time.monotonic() + wait
+    with open(root / "studio-publish.lock", "a") as first, open(root / "studio-seat.lock", "a") as seat:
+        if publish:
+            # A publish blocks in the kernel queue, so it competes even with plain `flock` waiters.
+            fcntl.flock(first, fcntl.LOCK_SH)  # held until this job ends; ordinary jobs see it and hold back
+            signal.signal(signal.SIGALRM, give_up)
+            signal.setitimer(signal.ITIMER_REAL, wait)
+            try:
+                fcntl.flock(seat, fcntl.LOCK_EX)
+            finally:
+                signal.setitimer(signal.ITIMER_REAL, 0)
+        else:
+            while True:
+                if not publish_waiting(first) and try_lock(seat, fcntl.LOCK_EX):
+                    if not publish_waiting(first):
+                        break
+                    fcntl.flock(seat, fcntl.LOCK_UN)
+                if time.monotonic() > deadline:
+                    raise TimeoutError
+                time.sleep(POLL_SEC)
+        yield seat
 
 
 def main():
@@ -51,30 +75,12 @@ def main():
     if not command:
         ap.error("give a command after --")
 
-    root = Path(os.environ.get("STUDIO_SEAT_DIR", Path.home() / "Work" / "scratch"))
-    root.mkdir(parents=True, exist_ok=True)
-    deadline = time.monotonic() + args.wait
-    with open(root / "studio-publish.lock", "a") as first, open(root / "studio-seat.lock", "a") as seat:
-        if args.publish:
-            # A publish blocks in the kernel queue, so it competes even with plain `flock` waiters.
-            fcntl.flock(first, fcntl.LOCK_SH)  # held until this job ends; ordinary jobs see it and hold back
-            signal.signal(signal.SIGALRM, give_up)
-            signal.setitimer(signal.ITIMER_REAL, args.wait)
-            try:
-                fcntl.flock(seat, fcntl.LOCK_EX)
-            except TimeoutError:
-                return never_free()
-            signal.setitimer(signal.ITIMER_REAL, 0)
-        else:
-            while True:
-                if not publish_waiting(first) and try_lock(seat, fcntl.LOCK_EX):
-                    if not publish_waiting(first):
-                        break
-                    fcntl.flock(seat, fcntl.LOCK_UN)
-                if time.monotonic() > deadline:
-                    return never_free()
-                time.sleep(POLL_SEC)
-        return subprocess.run(command, pass_fds=(seat.fileno(),)).returncode
+    try:
+        with held(args.publish, args.wait) as seat:
+            return subprocess.run(command, pass_fds=(seat.fileno(),)).returncode
+    except TimeoutError:
+        print("studio_seat: the seat never came free", file=sys.stderr)
+        return 75
 
 
 if __name__ == "__main__":

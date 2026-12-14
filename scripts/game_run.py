@@ -15,6 +15,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import studio_seat
+
 GAMES = Path(os.environ.get("GAME_RUN_GAMES", Path(__file__).parents[1] / "playbook" / "games.json"))
 KEY = Path(os.environ.get("GAME_RUN_KEY", "~/.config/roblox/openro-publish.key")).expanduser()
 API = os.environ.get("GAME_RUN_API", "https://apis.roblox.com")
@@ -61,8 +63,7 @@ def run(args: argparse.Namespace, game: dict) -> None:
 
     for command in game["checks"]:
         shell(command, repo)
-    with open(HOME / "studio-seat.lock", "w") as seat:  # one headless Studio for every thread
-        fcntl.flock(seat, fcntl.LOCK_EX)
+    with studio_seat.held(args.publish, wait=6 * 3600, root=HOME):  # one headless Studio; a publish goes first
         for command in studio:
             shell(command, repo)
         place = repo / game["out"]
@@ -98,12 +99,28 @@ def run(args: argparse.Namespace, game: dict) -> None:
         sys.exit(f"No clear answer from Roblox ({type(error).__name__}). Check Creator Hub > Version History.")
     record(version)
     print(f"PUBLISHED {args.game} version {version}. Roll back in Creator Hub > Version History.")
+    if game.get("state"):
+        note_run(Path(__file__).parents[1] / game["state"], version, commit, args.used, args.learned)
+
+
+def note_run(state: Path, version: int, commit: str, used: str, learned: str) -> None:
+    """Every release says what the factory used and what it gained, so an empty gain is visible."""
+    try:
+        text = state.read_text() if state.is_file() else ""
+        if "## Run log" not in text:
+            text = text.rstrip("\n") + "\n\n## Run log\n"
+        state.write_text(f"{text.rstrip(chr(10))}\n- {time.strftime('%F')} version {version} ({commit[:7]}): "
+                         f"used {used}; added to the playbook: {learned}\n")
+    except OSError as error:
+        print(f"Published, but the run line was not saved: {error}")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("game")
     parser.add_argument("--publish", action="store_true")
+    parser.add_argument("--used", default="not recorded", help="workflows and skills this run followed")
+    parser.add_argument("--learned", default="nothing", help="what this run added to the playbook")
     args = parser.parse_args()
     games = json.loads(GAMES.read_text())
     if args.game not in games:
