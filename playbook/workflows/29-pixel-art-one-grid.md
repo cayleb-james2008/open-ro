@@ -79,6 +79,13 @@ owner(2026-12-14): "letting each sheet belong to there characters individual act
 - Stand every frame on the same ground row, then move it along a written travel path (lunge out, ease back). Do not take the model's placement in the cell as motion.
 - First feed a shipped clip back through the step, upscaled on grey. It should come out on the same pixels. This caught a pin-the-feet rule that erased the lunge.
 
+## 8. What the first full run taught
+
+- Snap to the colors the shipped character already uses, counted from its sheets. A "shared cast palette" file matched none of them and dulled the art.
+- A 16-frame sheet held one design across every frame, but the sword vanished or passed through the head in five. Ask for the held item in every frame, make two or three takes, and keep only good frames; a dropped frame's time goes to the one before it.
+- Models draw a ground shadow and pale motion lines even when told not to. Remove both before shrinking.
+- Lower rows can be drawn bigger. Compare a part that never changes size (the hair) and shrink only; something in front can hide hair, never add it.
+
 ## Not yet settled
 
 The way to make the art itself (rebuilt from drawn frames, or drawn by a model) is being compared on Anime Pixel X. Add the winner here.
