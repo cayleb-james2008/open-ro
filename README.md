@@ -33,6 +33,7 @@ The agent reads [`playbook/PLAYBOOK.md`](playbook/PLAYBOOK.md), loads the standi
 | Release packaging and asset parity | [`playbook/workflows/11-release-packaging.md`](playbook/workflows/11-release-packaging.md) |
 | Short-form organic clips and attribution codes | [`playbook/workflows/12-short-form-and-attribution.md`](playbook/workflows/12-short-form-and-attribution.md) |
 | Game test-suite meta-workflow (7-layer pyramid & recursive graduation) | [`playbook/workflows/20-game-test-suite-meta-workflow.md`](playbook/workflows/20-game-test-suite-meta-workflow.md) |
+| Player panel (several player types play, one ranked report) | [`playbook/workflows/24-player-panel.md`](playbook/workflows/24-player-panel.md) |
 | Synthetic player persona playtest (6 "Steal a ___" blind profiles) | [`playbook/workflows/21-synthetic-persona-playtest.md`](playbook/workflows/21-synthetic-persona-playtest.md) |
 | Stylized 3D object modeling & SOTA Roblox VFX | [`playbook/workflows/22-object-modeling-and-vfx.md`](playbook/workflows/22-object-modeling-and-vfx.md) |
 

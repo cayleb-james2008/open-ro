@@ -47,6 +47,7 @@ For Untitled Anime Card Game or Anime Card Legends, read its matching file in `p
 | Environment, landscape or scenery (Roblox Cube, owner 14 Dec) | `skills/openro-quality/roblox-cube/SKILL.md` |
 | Blender model & 100% voxel map workflow | `workflows/19-twinplayz-blender-model-method.md` |
 | Game test-suite meta-workflow (7-layer pyramid & recursive graduation) | `workflows/20-game-test-suite-meta-workflow.md` |
+| Player panel: before every game update, several player types play it | `workflows/24-player-panel.md` |
 | Synthetic player persona playtest (15–20m blind cold-play via 6 profiles) | `workflows/21-synthetic-persona-playtest.md` |
 | Stylized 3D object modeling (`object-modeling`) & SOTA Roblox VFX | `workflows/22-object-modeling-and-vfx.md` |
 

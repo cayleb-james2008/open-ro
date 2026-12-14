@@ -57,6 +57,12 @@ Graduated directly from real live blind-playtest catches (`seal-pass2`, 145 acti
 | 04 | [AFK Grinder & Optimizer](04-afk-grinder-optimizer.md) | 15–20m progression & math optimizer | Evolving AFK trainer animations, unique weights/seals, multiplier clarity, Rebirth flow |
 | 05 | [Confused First-Timer](05-confused-first-timer.md) | 9yo casual / mobile algorithm player | Zero jargon, mystery icons, backwards booths, step pads/signs, stray keys, phone legibility |
 | 06 | [Completionist Collector Whale](06-completionist-collector-whale.md) | Index completionist & Robux spender | Clipped Index/Drawer windows, Shiny prismatic glow, Hero Inspector, Cash vs Deals shop split |
+| 07 | [Casual Phone Player](07-casual-mobile.md) | 12yo, one thumb, short bursts | Legibility, what to tap, long walks |
+| 08 | [Careful Spender](08-careful-spender.md) | 17yo who buys passes in games they like | Shop clarity, price timing, paywalls |
+| 09 | [Returning Player](09-returning-player.md) | 14yo on day two | Welcome back, daily reward, next goal |
+| 10 | [Older Teen Strategist](10-older-teen-strategist.md) | 17yo card and tower player | Choices that matter, comparing units |
+
+07 to 10 fit any game. All ten can play in the [player panel](../workflows/24-player-panel.md).
 
 ## Running a 15–20 Minute Blind Persona Playtest
 

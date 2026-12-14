@@ -1,0 +1,437 @@
+#!/usr/bin/env python3
+"""A panel of simulated Roblox players plays a game in real Studio. See playbook/workflows/24-player-panel.md.
+
+player_panel.py run <game> [--place f.rbxlx] [--personas 01,07] [--turns 30]   one call, does everything
+player_panel.py probe [model ...]                                              which models can really see
+
+Each player is a cheap model that only gets the screen and its persona. It never sees code.
+The model picks one input per turn; persona_playtest.py performs it in Play Solo.
+Live sessions run one after another on the shared Studio seat; debriefs run in parallel.
+The idea of many personas plus a report writer comes from MiroFish; no code is taken from it.
+"""
+
+import argparse
+import datetime as dt
+import importlib.util
+import json
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from PIL import Image, ImageChops, ImageDraw, ImageStat
+
+import persona_playtest as studio
+
+ROOT = Path(__file__).resolve().parents[1]
+PERSONAS = ROOT / "playbook" / "personas"
+GAMES = ROOT / "playbook" / "games.json"
+RUNS = Path("~/Work/scratch/player-panel").expanduser()
+# proposed(claude, 2026-12-14): cheapest first; a model that fails the probe is skipped.
+MODELS = (
+    "opencode-go/muse-ember-1.1-free",
+    "opencode-go/hy4-flash",
+    "opencode/nemotron-3.5-super-vl-free",
+    "google-ai-plan/gemini-4-hydrogen",
+)
+PROBE_NUMBER = 4821
+PROBE_BUTTON = (0.7875, 0.8111)
+KEYS = {"w", "a", "s", "d", "e", "f", "q", "r", "space", "escape", "tab", "1", "2", "3", "4", "5"}
+STUCK_TURNS = 5
+STUDIO_VERIFY_REPO = "~/Work/projects/untitled-anime-card-game-v2"
+DEFAULT_PATIENCE = 12
+PLAYER_AGENT = {
+    "$schema": "https://opencode.ai/config.json",
+    "agent": {"player": {
+        "mode": "primary",
+        "description": "Looks at one screenshot and answers in JSON.",
+        "prompt": "You answer with exactly one JSON object and nothing else. You have no tools.",
+        "permission": {"*": "deny"},
+    }},
+}
+
+
+def extract_json(text: str):
+    text = re.sub(r"\x1b\[[0-9;]*m", "", text)
+    decoder = json.JSONDecoder()
+    for start in (m.start() for m in re.finditer(r"\{", text)):
+        try:
+            value, _ = decoder.raw_decode(text[start:])
+        except json.JSONDecodeError:
+            continue
+        if isinstance(value, dict):
+            return value
+    return None
+
+
+def ask_model(model: str, image: Path | None, prompt: str):
+    """One stateless call through OpenCode from an empty folder, so no project context or tools leak in."""
+    with tempfile.TemporaryDirectory(prefix="player-") as tmp:
+        (Path(tmp) / "opencode.json").write_text(json.dumps(PLAYER_AGENT))
+        cmd = ["opencode", "run", "--standalone", "--archived", "--agent", "player", "-m", model]
+        if image:
+            shutil.copy(image, Path(tmp) / "screen.png")
+            cmd += ["-f", "screen.png"]
+        try:
+            out = subprocess.run(cmd + [prompt], cwd=tmp, capture_output=True, text=True,
+                                 stdin=subprocess.DEVNULL, timeout=150).stdout
+        except subprocess.TimeoutExpired:
+            return None
+    return extract_json(out)
+
+
+def probe_image(path: Path) -> Path:
+    im = Image.new("RGB", (800, 450), (30, 36, 52))
+    d = ImageDraw.Draw(im)
+    d.rectangle((520, 330, 740, 400), fill=(40, 190, 90))
+    d.text((565, 348), "SUMMON", font=studio._load_font(30), fill="white")
+    d.rectangle((40, 40, 300, 100), fill=(70, 70, 90))
+    d.text((60, 58), f"GEMS {PROBE_NUMBER}", font=studio._load_font(18), fill="white")
+    im.save(path)
+    return path
+
+
+def can_see(model: str, ask=ask_model) -> bool:
+    with tempfile.TemporaryDirectory() as tmp:
+        r = ask(model, probe_image(Path(tmp) / "probe.png"),
+                'Reply with ONLY one JSON object: {"gems": <number after GEMS>, '
+                '"button_x": <centre of the green button, 0..1 of width>, "button_y": <0..1 of height>}')
+    try:
+        return (int(r["gems"]) == PROBE_NUMBER and abs(float(r["button_x"]) - PROBE_BUTTON[0]) < 0.08
+                and abs(float(r["button_y"]) - PROBE_BUTTON[1]) < 0.08)
+    except (TypeError, KeyError, ValueError):
+        return False
+
+
+def pick_model(pool, ask=ask_model):
+    failed = []
+    for model in pool:
+        if can_see(model, ask):
+            return model, failed
+        failed.append(model)
+    raise SystemExit(f"no model in the pool can read the probe screen: {failed}")
+
+
+def load_persona(path: Path) -> dict:
+    meta = studio.parse_persona_meta(path)
+    body = path.read_text(encoding="utf-8").split("\n---", 1)[-1]
+    body = re.split(r"\n## (?:Blind Cold-Play Rules|Output Rubric)", body)[0]
+    return {
+        "id": meta["persona_id"],
+        "title": meta["title"],
+        "age": meta.get("age", "?"),
+        "patience": int(meta.get("patience_turns") or DEFAULT_PATIENCE),
+        "phone": meta.get("device") == "phone",
+        "text": body.strip()[:2600],
+    }
+
+
+def clean_action(action, phone: bool) -> dict:
+    """Only ordinary player inputs get through: no Studio keys (F5/F8), no long holds."""
+    action = action if isinstance(action, dict) else {}
+    num = lambda v, lo, hi: max(lo, min(hi, float(v)))  # noqa: E731
+    try:
+        if action.get("click"):
+            x, y = action["click"]
+            return {"click": [num(x, 0, 1), num(y, 0, 1)]}
+        if str(action.get("move", "")).lower() in {"w", "a", "s", "d"}:
+            return {"move": action["move"].lower(), "sec": num(action.get("sec", 1), 0.2, 4)}
+        if str(action.get("tap", "")).lower() in KEYS and not phone:
+            return {"tap": action["tap"].lower()}
+        if action.get("look_drag"):
+            dx, dy = action["look_drag"]
+            return {"look_drag": [int(num(dx, -600, 600)), int(num(dy, -300, 300))]}
+        if action.get("jump"):
+            return {"jump": True}
+        if action.get("wait"):
+            return {"wait": num(action["wait"], 0.5, 8)}
+    except (TypeError, ValueError):
+        pass
+    return {"wait": 2.0}
+
+
+def thumb(frame: Path) -> Image.Image:
+    with Image.open(frame) as im:
+        return im.convert("L").resize((96, 54))
+
+
+def same_screen(a: Image.Image, b: Image.Image) -> bool:
+    return ImageStat.Stat(ImageChops.difference(a, b)).mean[0] < 2.0
+
+
+def screen_for_model(frame: Path, phone: bool) -> Path:
+    """Shrink what the model sees; a phone player gets phone-sized pixels, so small text is hard to read."""
+    out = frame.with_name("_screen.png")
+    with Image.open(frame) as im:
+        im = im.convert("RGB")
+        im.thumbnail((844, 844) if phone else (1280, 1280))
+        im.save(out)
+    return out
+
+
+def turn_prompt(p: dict, goal: str, history: list, memory: str) -> str:
+    controls = ('{"click":[x,y]} (0..1 of the screen) | {"move":"w|a|s|d","sec":1.5} | {"jump":true} | '
+                '{"look_drag":[dx,dy]} | {"wait":2}' + ("" if p["phone"] else ' | {"tap":"e"}'))
+    return (
+        f"You are playing a Roblox game as this player. Stay in character.\n{p['text']}\n\n"
+        + ("You are on a phone: you only tap, walk and look. No keyboard shortcuts.\n" if p["phone"] else "")
+        + f"What you were told before joining: {goal}\nYour own memory: {memory or 'nothing yet'}\n"
+        f"Your last moves: {history[-6:] or 'none, you just joined'}\n\n"
+        "The attached screenshot is your screen right now. Choose ONE input. Judge only what you can see.\n"
+        'JSON: {"see": "<what is on screen, short>", "feel": "<bored|confused|curious|excited|annoyed>", '
+        f'"action": {controls}, '
+        '"reward": <true only if something good just happened to you: new item, currency up, level, win>, '
+        '"money": "<price or paywall you see now, else empty>", '
+        '"memory": "<one line to remember>", "quit": <true if you would leave the game now>, '
+        '"quit_why": "<reason or empty>"}'
+    )
+
+
+def studio_tools(game_repo: Path):
+    """The Studio MCP client and safe close that the games already use (tools/studio_verify.py)."""
+    spec = importlib.util.spec_from_file_location("studio_verify", game_repo / "tools" / "studio_verify.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["studio_verify"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def start_play(out: Path) -> None:
+    """cmd_start presses F5 before the place has loaded, so ask Studio itself and prove Play is running."""
+    sv = studio_tools(Path(STUDIO_VERIFY_REPO).expanduser())
+    client, sid = sv.wait_for_studio_mcp(timeout_sec=120)
+    try:
+        client.call_tool("start_stop_play", {"studio_id": sid, "is_start": True})
+        time.sleep(12)
+        # Only a running Play Solo has a local player; in the editor this errors or says nil.
+        seen = sv.run_luau_bounded(client, sid, "Client",
+                                   "return 'PLAYING:' .. tostring(game:GetService('Players').LocalPlayer ~= nil)")
+    finally:
+        client.close()
+    if "PLAYING:true" not in seen:
+        raise RuntimeError(f"Play Solo did not start: {seen[:300]}")
+    session = studio._load_session(out)
+    probe = out / "frames" / "_probe.png"
+    studio._capture_x11_frame(session["display"], probe, None)
+    session["viewport_box"] = studio._detect_viewport_box(probe)
+    probe.unlink()
+    studio._save_session(out, session)
+    studio._capture_x11_frame(session["display"], out / "frames" / "step_000.png", session["viewport_box"])
+
+
+def close_studio(out: Path) -> None:
+    studio_tools(Path(STUDIO_VERIFY_REPO).expanduser()).wait_for_token_save()  # or the Roblox sign-in is lost
+    studio.cmd_stop(out)
+
+
+def play_session(place: Path, persona: Path, out: Path, model: str, *, goal: str, max_turns: int,
+                 ask=ask_model, dry_run: bool = False) -> dict:
+    p = load_persona(persona)
+    studio.cmd_start(place, persona, out, dry_run=dry_run)
+    if not dry_run:
+        try:
+            start_play(out)
+        except BaseException:
+            close_studio(out)
+            raise
+    turns, history, memory = [], [], ""
+    outcome, why, silent, since_reward, still = "stayed", "", 0, 0, 0
+    frame = out / "frames" / "step_000.png"
+    started = time.time()
+    try:
+        for turn in range(1, max_turns + 1):
+            reply = ask(model, screen_for_model(frame, p["phone"]), turn_prompt(p, goal, history, memory))
+            if not reply:
+                silent += 1
+                if silent >= 3:
+                    outcome, why = "broken", "the model stopped answering"
+                    break
+                continue
+            silent = 0
+            action = clean_action(reply.get("action"), p["phone"])
+            before = thumb(frame)
+            frame = Path(studio.cmd_act(out, dry_run=dry_run, **action)["frame_path"])
+            unchanged = same_screen(before, thumb(frame))
+            still = still + 1 if unchanged else 0
+            reward = reply.get("reward") is True
+            since_reward = 0 if reward else since_reward + 1
+            memory = str(reply.get("memory") or memory)[:200]
+            row = {"turn": turn, "see": str(reply.get("see", ""))[:160], "feel": str(reply.get("feel", ""))[:20],
+                   "action": action, "reward": reward, "money": str(reply.get("money") or "")[:100],
+                   "stuck": still >= STUCK_TURNS, "frame": str(frame.relative_to(out)),
+                   "seconds": round(time.time() - started)}
+            turns.append(row)
+            history.append(f"{json.dumps(action)} -> {row['feel']}: {row['see'][:60]}")
+            if reply.get("quit") is True:
+                outcome, why = "left", str(reply.get("quit_why") or "quit")[:200]
+                break
+            # proposed(claude, 2026-12-14): this player type leaves after `patience` turns with nothing good.
+            if since_reward >= p["patience"]:
+                outcome, why = "left", f"nothing good for {p['patience']} turns"
+                break
+    finally:
+        studio.cmd_stop(out, dry_run=dry_run) if dry_run else close_studio(out)
+    result = {
+        "persona": p["id"], "title": p["title"], "age": p["age"], "phone": p["phone"], "model": model,
+        "outcome": outcome, "why": why, "turns": len(turns), "seconds": round(time.time() - started),
+        "first_reward_turn": next((t["turn"] for t in turns if t["reward"]), None),
+        "stuck_turns": sum(t["stuck"] for t in turns), "log": turns,
+    }
+    (out / "result.json").write_text(json.dumps(result, indent=1) + "\n")
+    return result
+
+
+def debrief(result: dict, model: str, ask=ask_model) -> dict:
+    log = [f"{t['turn']}. did {json.dumps(t['action'])}; saw {t['see'][:80]}; {t['feel']}"
+           + ("; REWARD" if t["reward"] else "") + (f"; price: {t['money']}" if t["money"] else "")
+           + ("; SCREEN NOT CHANGING" if t["stuck"] else "") for t in result["log"]]
+    r = ask(model, None, (
+        f"DEBRIEF. You played a Roblox game as {result['title']} (age {result['age']}). "
+        f"Session ended: {result['outcome']} ({result['why'] or 'time up'}). Your log:\n" + "\n".join(log)
+        + '\nJSON: {"would_return": <bool>, "would_spend": "<what and why, or no and why not>", '
+        '"why": "<one plain sentence>", "issues": [{"severity": "blocker|major|polish", '
+        '"text": "<what stopped or bored you>", "turn": <turn number from the log>}]} (at most 4 issues)'
+    ))
+    return r or {"would_return": None, "would_spend": "unknown", "why": "no debrief", "issues": []}
+
+
+def contact_sheet(run: Path, results: list) -> None:
+    """One row per player: joined, the turns they complained about, and where they ended."""
+    w, h, label = 384, 216, 34
+    sheet = Image.new("RGB", (w * 4, (h + label) * len(results)), (18, 22, 30))
+    d = ImageDraw.Draw(sheet)
+    font = studio._load_font(16, bold=True)
+    for row, r in enumerate(results):
+        log = r["log"]
+        turns = [i.get("turn") for i in r["debrief"].get("issues", [])]
+        picks = [("joined", "frames/step_000.png")]
+        picks += [(f"turn {t['turn']}: {t['feel']}", t["frame"]) for t in log if t["turn"] in turns][:2]
+        if log:
+            picks.append((f"end, turn {log[-1]['turn']}", log[-1]["frame"]))
+        y = row * (h + label)
+        for col, (caption, rel) in enumerate(picks[:4]):
+            fp = run / r["persona"] / rel
+            if fp.is_file():
+                with Image.open(fp) as im:
+                    sheet.paste(im.convert("RGB").resize((w, h)), (col * w, y + label))
+            d.text((col * w + 8, y + 8), (f"{r['title']} | " if col == 0 else "") + caption, font=font, fill="white")
+    sheet.save(run / "panel.png")
+
+
+def build_report(run: Path, model: str, ask=ask_model) -> Path:
+    results = [json.loads(f.read_text()) for f in sorted(run.glob("*/result.json"))]
+    if not results:
+        raise SystemExit("no player finished a session")
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for r, answer in zip(results, pool.map(lambda r: debrief(r, r["model"], ask), results)):
+            r["debrief"] = answer
+    complaints = [{"player": r["persona"], **i} for r in results for i in r["debrief"].get("issues", [])]
+    merged = ask(model, None, (
+        "MERGE these playtest complaints into at most 6 fixes, the one that loses the most players first. "
+        f"Complaints: {json.dumps(complaints)}\n"
+        'JSON: {"fixes": [{"fix": "<what to change>", "why": "<what players hit>", "players": ["<id>"]}]}'
+    )) or {}
+    stayed = sum(r["outcome"] == "stayed" for r in results)
+    back = sum(r["debrief"].get("would_return") is True for r in results)
+    lines = [
+        f"# Player panel, {dt.date.today()}",
+        "",
+        "**All stay, return and spend answers are modeled by AI players, not measured from real players.**",
+        "Time is counted in turns (one decision each); seconds include the model thinking.",
+        "",
+        f"Stayed to the end: {stayed} of {len(results)}. Would come back tomorrow: {back} of {len(results)}.",
+        "",
+        "## Fix these, in order",
+        *[f"{n}. **{f.get('fix')}**: {f.get('why')} ({', '.join(map(str, f.get('players', [])))})"
+          for n, f in enumerate(merged.get("fixes", []), 1)],
+        "",
+        "## Each player",
+        "| Player | Ended | First reward (turn) | Stuck turns | Back tomorrow | Spend | Model |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for r in results:
+        cell = lambda v: str(v).replace("|", "/").replace("\n", " ")  # noqa: E731
+        lines.append("| " + " | ".join(map(cell, [
+            r["title"], f"{r['outcome']} at turn {r['turns']} {r['why']}", r["first_reward_turn"] or "never",
+            r["stuck_turns"], r["debrief"].get("would_return"), r["debrief"].get("would_spend"), r["model"],
+        ])) + " |")
+    lines += ["", "![What each player saw](panel.png)", ""]
+    contact_sheet(run, results)
+    (run / "REPORT.md").write_text("\n".join(lines))
+    (run / "results.json").write_text(json.dumps({"fixes": merged.get("fixes", []), "players": results}, indent=1))
+    return run / "REPORT.md"
+
+
+def run_panel(args) -> None:
+    game = json.loads(GAMES.read_text()).get(args.game, {})
+    panel = game.get("panel", {})
+    place = Path(args.place).expanduser() if args.place else Path(game.get("dir", "")).expanduser() / game.get("out", "")
+    if not place.is_file():
+        raise SystemExit(f"no built place at {place}; pass --place <file.rbxlx>")
+    wanted = args.personas.split(",") if args.personas else panel.get("personas", ["01", "07", "08"])
+    files = [f for w in wanted for f in sorted(PERSONAS.glob(f"{w}*.md"))]
+    if len(files) != len(wanted):
+        raise SystemExit(f"unknown persona in {wanted}; see {PERSONAS}")
+    # proposed(claude, 2026-12-14): playing an old build finds old bugs.
+    if game.get("dir"):
+        head = subprocess.run(["git", "log", "-1", "--format=%ct"], cwd=Path(game["dir"]).expanduser(),
+                              capture_output=True, text=True).stdout.strip()
+        if head and place.stat().st_mtime < int(head) and not args.old_build:
+            raise SystemExit(f"{place} is older than the game's last commit; build again, or pass --old-build")
+    run = Path(args.out).expanduser() if args.out else RUNS / f"{args.game}-{dt.datetime.now():%m%d-%H%M}"
+    run.mkdir(parents=True, exist_ok=True)
+    copy = run / "place.rbxlx"  # a copy, so the game folder is never touched
+    shutil.copy(place, copy)
+    model, failed = pick_model(args.models.split(",") if args.models else MODELS)
+    print(f"players use {model}" + (f"; could not see: {', '.join(failed)}" if failed else ""), flush=True)
+    goal = panel.get("goal", "A new anime game from your home page. You know nothing else about it.")
+    for f in files:
+        # one seat job per player, so a publish can get in between players
+        code = subprocess.run([
+            sys.executable, str(ROOT / "scripts" / "studio_seat.py"), "--wait", "14400", "--",
+            sys.executable, str(Path(__file__).resolve()), "session", str(copy), str(f), str(run / f.stem),
+            model, goal, str(args.turns),
+        ]).returncode
+        print(f"{f.stem}: {'done' if code == 0 else f'failed ({code})'}", flush=True)
+    print(build_report(run, model))
+
+
+def main() -> None:
+    if sys.argv[1:2] == ["session"]:
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))  # so a timeout still closes our Studio
+        place, persona, out, model, goal, turns = sys.argv[2:8]
+        r = play_session(Path(place), Path(persona), Path(out), model, goal=goal, max_turns=int(turns))
+        print(f"{r['persona']}: {r['outcome']} after {r['turns']} turns {r['why']}")
+        return
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    run = sub.add_parser("run")
+    run.add_argument("game")
+    run.add_argument("--place")
+    run.add_argument("--old-build", action="store_true", help="play a build older than the last commit on purpose")
+    run.add_argument("--personas", help="comma list of persona numbers")
+    run.add_argument("--turns", type=int, default=30)
+    run.add_argument("--models", help="comma list, cheapest first")
+    run.add_argument("--out")
+    report = sub.add_parser("report", help="rebuild the report of a run folder")
+    report.add_argument("run")
+    probe = sub.add_parser("probe")
+    probe.add_argument("models", nargs="*")
+    args = ap.parse_args()
+    if args.cmd == "run":
+        run_panel(args)
+    elif args.cmd == "report":
+        print(build_report(Path(args.run), pick_model(MODELS)[0]))
+    else:
+        for model in args.models or MODELS:
+            t = time.time()
+            print(f"{'can see  ' if can_see(model) else 'CANNOT   '}{model}  {time.time() - t:.0f}s", flush=True)
+
+
+if __name__ == "__main__":
+    main()

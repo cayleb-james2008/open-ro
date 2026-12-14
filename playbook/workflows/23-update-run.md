@@ -27,6 +27,18 @@ Owner, 2026-12-14:
 owner(2026-12-14): "Not just automated checks. I want actual true playtesting checks done as well. Like playtesting workflows, having agents go in there, play the game itself, and improve on anything that it finds before I find it."
 Run the [player panel](24-player-panel.md) on the build being shipped, plus real Studio captures of every screen the patch changed (phone and desktop). Fix what they find. No run is "done" without that play-through report; if a release goes out before it (a bug fix he asked for at once), the report says so and the play-through follows.
 
+owner(2026-12-14): "that's going to be required before showing me updates or showing me the games. And that's also going
+to be required to play through like a couple times so that you can really wean out all the bullshit."
+At least two passes on the latest build: play, fix, build, play again. This covers anything he is about to look at.
+
+All four games, one line:
+
+```sh
+python3 ~/Work/projects/open-ro/scripts/player_panel.py run <game> --place <the build you are about to ship>
+```
+
+Open `panel.png` and the frames behind the top fixes before trusting them. Put the run folder in the run line.
+
 ## 3. Ship
 6. `python3 scripts/game_run.py <game>` checks, playtests and builds. Nothing is sent.
 7. `python3 scripts/game_run.py <game> --publish --used "23, 03, 02" --learned "QA rule 39"` releases and writes the run line into the game's state file. Publishing takes the one Studio seat ahead of every other job.
