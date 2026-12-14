@@ -7,7 +7,17 @@ description: Make and animate pixel-art characters entirely in code, with no ima
 
 Status: available, not yet the default. ART-014 (his 4x4 sheet, frame by frame) stays the default for Anime Pixel X until Cayleb picks between them (ART-017).
 
-## Steady an existing cast (same characters, use this first)
+## A new hero, every pixel from code
+
+`characters/brass_courier.json` is the worked example at the drawn cast's size and finish: no drawing and no image model anywhere.
+
+```bash
+python3 scripts/code_sprites.py skills/openro-quality/code-sprites/characters/brass_courier.json --out <new folder> --clips idle,walk,attack,attack_cast,hit,death
+```
+
+What closes the gap to drawn art: `bonesOnly` so every part is yours; near-black `outline`; extra ramps per material (`hair`, `hair_hi`, `hair_dk`) clipped onto the base shape as hand-placed shadow and streak shapes; many small clips (folds, seams, buckles, a band on a boot); a spiked silhouette with a different length on each spike. Edit a colour, drop a `group` or swap the hand parts to get a new variant.
+
+## Steady an existing cast (same characters)
 
 For a game that already has drawn characters. owner(2026-12-14): "stylization and keeping the characters likeness still arent nailed". This keeps every character's own drawings and only fixes the motion.
 
@@ -21,7 +31,7 @@ python3 scripts/sprite_steady.py --game <game repo> --out <new folder> [hero ...
 - `eyes.json` holds each character's eye box (from feet middle - 30, top of figure + 10). No box, no blink (masks, blindfolds, shut eyes, beasts). Zoom on every new box before shipping it.
 - Cost: cloth and ribbons that fluttered in a drawn idle now hold still.
 
-Do not mix one character's head onto another's body: he rejected new or combined characters for an existing cast (2026-12-14).
+proposed(claude, 2026-12-14): do not mix one character's head onto another's body in an existing cast; it reads as a different character.
 
 ## Drawn pieces (a pose no drawing has)
 
