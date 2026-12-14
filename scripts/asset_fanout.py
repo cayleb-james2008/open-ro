@@ -25,9 +25,10 @@ SHEETS = ROOT / "skills/openro-quality/asset-jobs/jobs"
 MODEL = "opencode-go/deepseek-v4.1-flash#high"
 MAX_BLOCKS = 2500
 # A config of our own, so a worker gets no shell, web or outside folders whatever the owner's setup allows.
+# Never allow "execute": it is a code runner that can start programs on the host.
 WORKER_CONFIG = {"$schema": "https://opencode.ai/config.json", "permissions": [
     {"action": "*", "resource": "*", "effect": "deny"},
-    *({"action": a, "resource": "*", "effect": "allow"} for a in ("read", "edit", "glob", "grep", "execute")),
+    *({"action": a, "resource": "*", "effect": "allow"} for a in ("read", "edit", "glob", "grep")),
     {"action": "external_directory", "resource": "*", "effect": "deny"}]}
 
 

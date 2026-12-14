@@ -25,6 +25,10 @@ class AssetFanoutTest(unittest.TestCase):
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp())
 
+    def test_workers_get_no_way_to_run_programs(self):
+        allowed = {r["action"] for r in fan.WORKER_CONFIG["permissions"] if r["effect"] == "allow"}
+        self.assertEqual(allowed, {"read", "edit", "glob", "grep"})
+
     def test_bad_block_lists_are_refused(self):
         ok = [0, 0, 0, 1, 1, 1, "#aabbcc", "s"]
         self.assertEqual(fan.check_blocks([ok]), [ok])
