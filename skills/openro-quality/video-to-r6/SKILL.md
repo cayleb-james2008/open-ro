@@ -8,7 +8,10 @@ description: Make a Roblox R15 or R6 animation from a few seconds of video of a 
 owner(2026-12-14): "pull the top areas where motions gonna be happening, find something on youtube and then turn it into a r6 animation ... they might need touchups"
 
 1. **List the moments that matter** in the game (attack, summon, win, idle, shop greet). One clip each.
-2. **Pick a clip:** one person, whole body in frame, camera still, the motion readable from the side or front, 1 to 4 seconds.
+2. **Make the clip with AI (default).** owner(2026-12-14): "If you can generate AI video to make the references for the mocap, then we can generate any kind of motion we'd like to from any angle". All four first tries (ninja run, power-up, flying, floating idle) tracked every frame, including flying and floating, which nobody can act out:
+   `python3 scripts/flow_omni_video.py "<camera angle>, the athlete <motion, limb by limb>. <base>" -o ref.mp4 --mode ingredients --aspect 16:9 --seconds 5 --max-clip-credits 15`
+   `<base>`: "The person is a slim adult athlete in a plain fitted dark tracksuit and white sneakers, alone, on a plain light grey studio floor against a plain light wall. The camera is completely still, no zoom, no cuts. The whole body from head to feet stays in frame with empty space around it the entire time. Realistic footage, sharp, even light, no music, no text." Don't name a tripod: it gets drawn into the shot. Side view for runs, three-quarter front for poses. A timed-out run may still have made the clip: check the Flow project before generating again.
+   **Or find one:** one person, whole body in frame, camera still, the motion readable from the side or front, 1 to 4 seconds.
 3. `python3 scripts/video_to_r6.py <link or file> --start S --end E --name Slash --out ~/Work/scratch/anim/slash` writes `Slash.lua` (paste in Studio with an R6 rig selected), `.rbxmx`, `.json` and `Slash.png`.
    **R15 games (Seal, Fly):** add `--rig r15`, plus `--loop` for walk, run and idle. It writes `Slash.luau`, one clip in the shape `assets/r15_anims/R15AnimBank.luau` holds. Full-body anime shots with a steady camera track (tested on the Chika dance, 119 of 120 frames); close-ups, cuts and flat cartoon sprites do not.
 4. **Open the strip.** Every frame of the rig must read as the frame above it. Wrong or frozen limbs: choose a clearer clip or a different angle.

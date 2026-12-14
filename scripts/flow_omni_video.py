@@ -530,6 +530,12 @@ def generate_flow_clip(
                 if send_btn.count() == 0:
                     send_btn = page.locator("button", has_text="arrow_forward").last
                 if not send_btn.is_enabled():
+                    # a project with earlier clips ignores insertText; a real keystroke wakes the button
+                    tb.press("End")
+                    tb.press("Space")
+                    tb.press("Backspace")
+                    _wait_until(page, send_btn.is_enabled, 5000)
+                if not send_btn.is_enabled():
                     raise RuntimeError("Start generation remained disabled after prompt entry")
                 send_btn.evaluate("(el) => el.click()")
 
