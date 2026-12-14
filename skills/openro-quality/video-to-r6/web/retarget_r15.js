@@ -49,10 +49,17 @@ export function solvePose(pt) {
   head = m3.mul(head, rx(0.26)); // the nose sits below the ears, so a level head reads as tipped down
   const rArm = limb(upper, pt.rSh, pt.rEl, pt.rWr, 1), lArm = limb(upper, pt.lSh, pt.lEl, pt.lWr, -1);
   const rLeg = limb(lower, pt.rHip, pt.rKn, pt.rAn, 0), lLeg = limb(lower, pt.lHip, pt.lKn, pt.lAn, 0);
+  // A foot follows the toe only when the toe gives a real heading, and never turns more than 35 degrees off its leg.
   const foot = (leg, ankle, toe) => {
-    const fwd = v.perp(v.sub(toe, ankle), UP);
-    if (v.len(fwd) < 1e-6) return m3.identity();
-    return m3.tMul(leg.lower, basis(UP, v.cross(v.norm(fwd), UP)));
+    const bone = v.sub(toe, ankle), seen = v.perp(bone, UP);
+    let ahead = v.perp(m3.mulV(leg.lower, [0, 0, -1]), UP);
+    if (v.len(ahead) < 0.3) ahead = v.perp(m3.mulV(lower, [0, 0, -1]), UP); // shin lying flat: go by the hips
+    ahead = v.norm(ahead);
+    if (v.len(seen) > 0.5 * v.len(bone)) {
+      const yaw = Math.atan2(v.dot(v.cross(ahead, seen), UP), v.dot(ahead, seen));
+      ahead = m3.mulV(q.toMat(q.axisAngle(UP, Math.max(-0.6, Math.min(0.6, yaw)))), ahead);
+    }
+    return m3.tMul(leg.lower, basis(UP, v.cross(ahead, UP)));
   };
   const out = {
     LowerTorso: lower,
@@ -107,9 +114,14 @@ export function makeLoop(poses, heights, fps) {
   const [a, b] = best, n = b - a;
   const cut = poses.slice(a, b + 1), h = heights.slice(a, b + 1);
   const fix = Object.fromEntries(JOINTS.map((j) => [j, q.mul(cut[0][j], [-cut[n][j][0], -cut[n][j][1], -cut[n][j][2], cut[n][j][3]])]));
+  // spreading the mismatch must not push a hinge past straight: elbows bend one way (+1), knees the other (-1)
+  const hinge = (j, r) => {
+    const way = j.endsWith("LowerArm") ? 1 : j.endsWith("LowerLeg") ? -1 : 0;
+    return way && r[0] * r[3] * way < 0 ? [0, 0, 0, 1] : r;
+  };
   return {
     offset: a / fps,
-    poses: cut.map((p, i) => Object.fromEntries(JOINTS.map((j) => [j, q.norm(q.mul(q.slerp([0, 0, 0, 1], fix[j], i / n), p[j]))]))),
+    poses: cut.map((p, i) => Object.fromEntries(JOINTS.map((j) => [j, hinge(j, q.norm(q.mul(q.slerp([0, 0, 0, 1], fix[j], i / n), p[j])))]))),
     heights: h.map((x, i) => x + (h[0] - h[n]) * (i / n)),
   };
 }

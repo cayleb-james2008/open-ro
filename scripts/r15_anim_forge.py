@@ -325,15 +325,42 @@ def euler_xyz_to_quat(rx_deg, ry_deg, rz_deg):
     return (q[0] / n, q[1] / n, q[2] / n, q[3] / n)
 
 
+def _turn(quat, gain):
+    """The same rotation, `gain` times as far."""
+    x, y, z, w = quat if quat[3] >= 0 else [-v for v in quat]
+    s = math.sqrt(x * x + y * y + z * z)
+    if s < 1e-9:
+        return (x, y, z, w)
+    half = math.atan2(s, w) * gain
+    k = math.sin(half) / s
+    return (x * k, y * k, z * k, math.cos(half))
+
+
+def _rx_deg(quat):
+    x, y, z, w = quat
+    return math.degrees(math.atan2(-2 * (y * z - x * w), 1 - 2 * (x * x + y * y)))
+
+
 def mocap_clip(data):
-    """(duration, [(time, {joint: (pos, quat)})]) from a video capture. No arm clean-up: the video's arms are the point."""
+    """(duration, [(time, {joint: (pos, quat)})]) from a video capture. No arm clean-up: the video's arms are the point.
+
+    Optional per clip: lift (studs added to the root), speed, legs (hip swing gain, for runs filmed in place),
+    arm_max (degrees an upper arm may pitch; the games' specs hold locomotion to 75).
+    """
     frames = []
     n = len(data["poses"])
+    speed, legs, arm_max = data.get("speed", 1.0), data.get("legs", 1.0), data.get("arm_max")
     # at most about 30 keys a clip (never above 15 fps): the player blends between them and the bank stays small
     for i in sorted({*range(0, n, max(2, -(-n // 30))), n - 1}):
         pose, height = data["poses"][i], data["heights"][i]
-        frames.append((i / data["fps"] / data.get("speed", 1.0), {j: ((0.0, height + data.get("lift", 0.0) if j == "LowerTorso" else 0.0, 0.0), tuple(pose[j])) for j in JOINTS}))
-    return data["duration"] / data.get("speed", 1.0), frames
+        out = {j: tuple(pose[j]) for j in JOINTS}
+        for side in ("Right", "Left"):
+            out[side + "UpperLeg"] = _turn(out[side + "UpperLeg"], legs)
+            while arm_max and abs(_rx_deg(out[side + "UpperArm"])) > arm_max:
+                out[side + "UpperArm"] = _turn(out[side + "UpperArm"], 0.95)
+        frames.append((i / data["fps"] / speed, {
+            j: ((0.0, height + data.get("lift", 0.0) if j == "LowerTorso" else 0.0, 0.0), out[j]) for j in JOINTS}))
+    return data["duration"] / speed, frames
 
 
 def build_weight_curl_clip():
