@@ -113,6 +113,14 @@ class StudioSeatTest(unittest.TestCase):
         self.assertEqual(out.returncode, 2)
         self.assertIn("same Roblox account", out.stderr)
 
+    def test_a_bare_close_leaves_another_jobs_studio_alone(self):
+        holder = subprocess.Popen(["flock", str(self.dir / "studio-seat.lock"), "sleep", "4"])
+        time.sleep(0.5)
+        out = self.seat("--close")
+        holder.wait()
+        self.assertEqual(out.returncode, 2)
+        self.assertIn("holds the seat", out.stderr)
+
     def test_a_job_over_its_limit_is_asked_to_stop_and_can_clean_up(self):
         mark = self.dir / "cleaned"
         flatpak = self.dir / "flatpak"  # the leftover-close step must not reach the real Studio

@@ -52,6 +52,7 @@ def studio_logs():
     return Path(os.environ.get("STUDIO_SEAT_LOGS") or VINEGAR_DATA / "vinegar/appdata/Roblox/logs")
 
 
+# proposed(claude, 2026-12-14): the exit-76 check, so a signed-out Studio is not queued on job after job.
 def signed_out(logs):
     """True when the last thing Studio's logs say about the sign-in is that it failed. No logs: unknown, so False."""
     for log in sorted(logs.glob("*_Studio_*.log"), key=lambda p: p.stat().st_mtime, reverse=True):
@@ -222,6 +223,14 @@ def main():
     args = ap.parse_args()
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     if args.close is not None:
+        # With no instance named it stops every Studio, so not while another job holds the seat.
+        if not args.close and not os.environ.get("STUDIO_SEAT_HELD"):
+            root = Path(os.environ.get("STUDIO_SEAT_DIR", Path.home() / "Work" / "scratch"))
+            with open(root / "studio-seat.lock", "a") as seat:
+                if not try_lock(seat, fcntl.LOCK_EX):
+                    ap.error("another job holds the seat: name your own instance, --close ID")
+                close_studio()
+            return 0
         close_studio(args.close)
         return 0
     if not command:
@@ -233,18 +242,22 @@ def main():
     if args.publish and args.seat == 2:
         # proposed(claude, 2026-12-14): releases stay on seat 1 until one has been proven from the box.
         ap.error("publish on seat 1: seat 2 has not published anything yet")
-    # owner(2026-12-14: "There should be no reason we're getting logged out ever.")
+    # proposed(claude, 2026-12-14): a second Studio on this account revoked seat 1 (and seat 1 revoked it).
     if args.seat == 2 and not os.environ.get("STUDIO_SEAT2_OWN_ACCOUNT"):
-        ap.error("seat 2 is off: it uses the same Roblox account, and signing it in signs seat 1 out. "
+        ap.error("seat 2 is off: it uses the same Roblox account, and signing it in signed seat 1 out. "
                  "With a second account signed in there, set STUDIO_SEAT2_OWN_ACCOUNT=1")
 
     try:
         with held(args.publish, args.wait, reuse=args.reuse, label=command, number=args.seat,
                   signin=args.signin) as seat:
             run = command if args.seat == 1 or os.environ.get("STUDIO_SEAT") == "2" else boxed(command)
-            job = subprocess.Popen(run, pass_fds=(seat.fileno(),))
+            job = subprocess.Popen(run, pass_fds=(seat.fileno(),), env=dict(os.environ, STUDIO_SEAT_HELD="1"))
             try:
-                return job.wait(args.limit)
+                code = job.wait(args.limit)
+                if code and args.seat == 1 and not args.signin and signed_out(studio_logs()):
+                    print("studio_seat: Studio signed out during this job (workflow 03 item 33)", file=sys.stderr)
+                    return SIGNED_OUT
+                return code
             except subprocess.TimeoutExpired:
                 print("studio_seat: the job is over its limit, asking it to stop", file=sys.stderr)
                 time.sleep(token_save_wait(studio_logs()))
