@@ -38,6 +38,8 @@ Every signature action — **Seal Throw & Impact**, **Card-Flip & `[1 in ___]` C
 
 > **Beat 1: Anticipation (0.12–0.35s)** -> **Beat 2: Impact Burst (0.08–0.20s)** -> **Beat 3: Lingering Trail / Aftershock (0.40–1.20s)**
 
+**Default textures (owner, 2026-12-14):** layered white 4x4 flipbooks drawn by `scripts/vfx_flipbook.py` and played by `skills/openro-quality/vfx-model-pipeline/FlipbookVfx.luau`. The method and its shape rules are rule 1 of `vfx-model-pipeline`.
+
 ### The 4 Core Roblox VFX Pillars
 
 **An effect built from untextured solid parts (flat discs, boxes, ovals) is a placeholder, not VFX.** proposed(claude, 2026-12-14): Seal an Anime's trap wraps passed the filmstrip motion check this way, because that check measures movement, not look. Build from textured emitters, beams and trails, and judge the frames beside the reference.

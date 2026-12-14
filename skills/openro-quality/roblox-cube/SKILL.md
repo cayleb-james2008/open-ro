@@ -7,7 +7,8 @@ description: Roblox's own Cube generator (Studio MCP generate_scene, generate_me
 
 owner(2026-12-14): "[use Cube] for all the environment, landscape stuff. I'd be careful about using it for accessories like voxel. You might still want to make stuff like that by hand for voxels."
 
-- **Use Cube for:** environment, landscape, sky, islands, rocks, trees, clouds, buildings in the distance, crates, pedestals.
+- **Use Cube for:** the map's landscape and terrain, sky, islands, rocks, clouds and distant buildings. owner(2026-12-14): "Cube might honestly be better at generating the actual map itself, like the landscape and terrain. Maybe not actually the assets".
+- **Do not use it for stud-look assets** (stalls, props, anything meant to read brick by brick): build those as parts, see `roblox-voxel-forge`.
 - **Make by hand:** voxel accessories and other voxel hero pieces (`roblox-voxel-forge`).
 
 ## How (checked in Studio on 14 Dec 2026)

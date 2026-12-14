@@ -11,6 +11,17 @@ owner(2026-12-12/2026-12-13): "Every 3d model in our games are supposed to be vo
 
 Read `../../../playbook/workflows/19-twinplayz-blender-model-method.md` alongside this skill. Backed by `scripts/voxel_forge_blender.py`.
 
+## Stud-look props and map pieces: build them as parts (default)
+
+owner(2026-12-14): "I think you can make the assets just procedurally generated in Blender using blocks or something, or even just built directly in Roblox". Tested that day on a stall, a tree and a cliff from his Snipe for Animals frames: blocks placed as Roblox parts matched best. A Blender build of the same blocks looks the same but needs a mesh upload and moderation per piece, and Cube came out rounded on two of three.
+
+1. Get the shape from a reference. A real frame, or one image-tool sheet: "Reference sheet on a plain white background: <piece>, front, side and three-quarter views, built from stepped square blocks with a raised square stud on every face, flat bright colours, no rounded shapes."
+2. Write the piece as a block list `[x, y, z, w, h, d, "#hex", "s"]` and build it with `StudBlocks.luau` (this folder, with `stud_face.png`). No upload except the one stud picture.
+3. `python3 scripts/bar_check.py <reference crop> <your capture> -o report.png --grade`, fix the gaps, run it again.
+4. What makes it read right: two clearly different shades in a checker on grass and dirt, grass hanging in uneven 1 to 3 block drips, stepped awnings and crowns, neon bulbs and a dashed neon ring, and a scene around the piece. A prop on an empty sky never matches.
+
+The Blender mesh route below is for pieces that must be one MeshPart (many copies, or small curved detail).
+
 ## Scale Tiers (`scripts/voxel_forge_blender.py`)
 
 | Tier | Default Voxel Pitch (`VOX`) | Triangle Budget | Texture Bake | Use For |
