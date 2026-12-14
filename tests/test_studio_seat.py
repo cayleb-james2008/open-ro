@@ -41,6 +41,22 @@ class StudioSeatTest(unittest.TestCase):
         self.assertEqual(job.wait(timeout=30), 0)
         self.assertEqual(self.log.read_text().split(), ["closer", "capture"])
 
+    def test_waiting_jobs_run_in_the_order_they_asked(self):
+        jobs = [self.start("first", hold=4)]
+        names = ["a", "b", "c", "d", "e"]
+        for name in names:
+            time.sleep(0.6)
+            jobs.append(self.start(name, hold=0.6))
+        for job in jobs:
+            self.assertEqual(job.wait(timeout=30), 0)
+        self.assertEqual(self.log.read_text().split(), ["first", *names])
+        self.assertIn("held", (self.dir / "studio-seat.log").read_text())
+
+    def test_a_ticket_left_by_a_dead_job_blocks_nobody(self):
+        (self.dir / "studio-queue").mkdir()
+        (self.dir / "studio-queue" / "00000000000000000001-1").touch()
+        self.assertEqual(self.start("next").wait(timeout=10), 0)
+
     def test_plain_flock_users_and_the_wrapper_exclude_each_other(self):
         holder = subprocess.Popen(["flock", str(self.dir / "studio-seat.lock"), "sleep", "2"])
         time.sleep(0.5)

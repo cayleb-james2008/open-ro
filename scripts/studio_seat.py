@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Run one Studio job on the shared seat: studio_seat.py [--publish] [--wait SEC] -- command ...
 
-One Studio at a time: the job starts only when no other Studio is open (--reuse to use the open one). A publish jumps the line: while one is waiting, ordinary jobs hold back.
+One Studio at a time: the job starts only when no other Studio is open (--reuse to use the open one). A publish jumps the line: while one is waiting, ordinary jobs hold back. Ordinary jobs run in the order they
+asked, and every job's wait and hold time is added to studio-seat.log.
 Plain `flock ~/Work/scratch/studio-seat.lock` users still exclude these jobs, but only jobs run
 through this file yield to a publish. Exit 75 means the seat never came free.
 """
@@ -37,6 +38,29 @@ def give_up(*_):
     raise TimeoutError
 
 
+def take_ticket(root):
+    """A place in line. The lock on it lasts as long as the job does, so a dead job's place is free."""
+    (root / "studio-queue").mkdir(exist_ok=True)
+    path = root / "studio-queue" / f"{time.time_ns():020d}-{os.getpid()}"
+    ticket = open(path, "a")
+    fcntl.flock(ticket, fcntl.LOCK_EX)
+    return path, ticket
+
+
+def my_turn(mine):
+    for other in sorted(mine.parent.iterdir()):
+        if other.name >= mine.name:
+            return True
+        try:
+            with open(other) as f:
+                if not try_lock(f, fcntl.LOCK_EX):
+                    return False
+                other.unlink(missing_ok=True)
+        except FileNotFoundError:
+            pass
+    return True
+
+
 def studio_open():
     """A Studio that is running while nobody holds the seat was started around it."""
     check = os.environ.get("STUDIO_SEAT_BUSY", "flatpak ps --columns=application | grep -q org.vinegarhq.Vinegar")
@@ -44,15 +68,18 @@ def studio_open():
 
 
 @contextlib.contextmanager
-def held(publish, wait=3600, root=None, reuse=False):
+def held(publish, wait=3600, root=None, reuse=False, label=None):
     """Hold the one Studio seat, with no other Studio open unless `reuse`. A publish goes first.
 
     Raises TimeoutError if the seat never comes free.
     """
     root = Path(root or os.environ.get("STUDIO_SEAT_DIR", Path.home() / "Work" / "scratch"))
     root.mkdir(parents=True, exist_ok=True)
-    deadline = time.monotonic() + wait
+    asked = time.monotonic()
+    deadline = asked + wait
     warned = False
+    # A publish has its own lane, and a --reuse job drives the Studio the head of the line may be waiting out.
+    place, ticket = (None, None) if publish or reuse else take_ticket(root)
     with open(root / "studio-publish.lock", "a") as first, open(root / "studio-seat.lock", "a") as seat:
         if publish:
             fcntl.flock(first, fcntl.LOCK_SH)  # held until this job ends; ordinary jobs see it and hold back
@@ -67,7 +94,7 @@ def held(publish, wait=3600, root=None, reuse=False):
                     signal.setitimer(signal.ITIMER_REAL, 0)
                 got = True
             else:
-                got = not publish_waiting(first) and try_lock(seat, fcntl.LOCK_EX)
+                got = (place is None or my_turn(place)) and not publish_waiting(first) and try_lock(seat, fcntl.LOCK_EX)
                 if got and publish_waiting(first):
                     fcntl.flock(seat, fcntl.LOCK_UN)
                     got = False
@@ -81,7 +108,15 @@ def held(publish, wait=3600, root=None, reuse=False):
             if time.monotonic() > deadline:
                 raise TimeoutError
             time.sleep(POLL_SEC)
-        yield seat
+        if place:
+            place.unlink(missing_ok=True)  # the seat is ours; the next in line can start watching it
+        started = time.monotonic()
+        try:
+            yield seat
+        finally:
+            with open(root / "studio-seat.log", "a") as log:
+                log.write(f"{time.strftime('%F %T')} waited {started - asked:.0f}s held {time.monotonic() - started:.0f}s "
+                          f"{' '.join(label or sys.argv)[:200]}\n")
 
 
 def main():
@@ -96,7 +131,7 @@ def main():
         ap.error("give a command after --")
 
     try:
-        with held(args.publish, args.wait, reuse=args.reuse) as seat:
+        with held(args.publish, args.wait, reuse=args.reuse, label=command) as seat:
             return subprocess.run(command, pass_fds=(seat.fileno(),)).returncode
     except TimeoutError:
         print("studio_seat: the seat never came free", file=sys.stderr)
