@@ -345,7 +345,7 @@ def mocap_clip(data):
     """(duration, [(time, {joint: (pos, quat)})]) from a video capture. No arm clean-up: the video's arms are the point.
 
     Optional per clip: lift (studs added to the root), speed, legs (hip swing gain, for runs filmed in place),
-    arm_max (degrees an upper arm may pitch; the games' specs hold locomotion to 75).
+    arm_max (degrees an upper arm may pitch; the games' specs hold locomotion to 75), pitch (degrees more lean).
     """
     frames = []
     n = len(data["poses"])
@@ -354,6 +354,11 @@ def mocap_clip(data):
     for i in sorted({*range(0, n, max(2, -(-n // 30))), n - 1}):
         pose, height = data["poses"][i], data["heights"][i]
         out = {j: tuple(pose[j]) for j in JOINTS}
+        if data.get("pitch"):  # extra forward lean for the whole body, in degrees
+            h = -math.radians(data["pitch"]) / 2
+            x, y, z, w = out["LowerTorso"]
+            c, sn = math.cos(h), math.sin(h)
+            out["LowerTorso"] = (c * x + sn * w, c * y - sn * z, c * z + sn * y, c * w - sn * x)
         for side in ("Right", "Left"):
             out[side + "UpperLeg"] = _turn(out[side + "UpperLeg"], legs)
             while arm_max and abs(_rx_deg(out[side + "UpperArm"])) > arm_max:
