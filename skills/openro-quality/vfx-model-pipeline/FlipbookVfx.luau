@@ -10,7 +10,7 @@ local TweenService = game:GetService("TweenService")
 -- name, tint (above 1 whitens), LightEmission
 local LAYERS = { { "glow", 0.55, 1 }, { "rim", 0.75, 0 }, { "body", 1, 0.15 }, { "core", 1.6, 0.6 } }
 
-export type Options = { size: number?, life: number?, flat: boolean? }
+export type Options = { size: number?, life: number?, flat: boolean?, z: number? }
 
 local FlipbookVfx = {}
 
@@ -43,7 +43,7 @@ function FlipbookVfx.play(textures: { [string]: string }, at: CFrame, color: Col
 		emitter.Transparency = NumberSequence.new(0)
 		emitter.Lifetime = NumberRange.new(life)
 		emitter.Rate = 0
-		emitter.ZOffset = order * 0.05
+		emitter.ZOffset = (opts.z or 0) + order * 0.05 -- z pulls the drawing toward the camera, out of the floor
 		emitter.FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4
 		emitter.FlipbookMode = Enum.ParticleFlipbookMode.OneShot
 		-- flat lies on the ground (shockwaves); otherwise the frame faces the camera
@@ -86,9 +86,9 @@ function FlipbookVfx.impact(at: Vector3, color: Color3, options: ImpactOptions?)
 	local life = opts.life or 0.45
 	local ground = Vector3.new(at.X, opts.floor or at.Y - size * 0.3, at.Z)
 
-	local burst = FlipbookVfx.play(FlipbookVfx.SHEETS.burst, CFrame.new(at), color, { size = size, life = life })
+	local burst = FlipbookVfx.play(FlipbookVfx.SHEETS.burst, CFrame.new(at), color, { size = size, life = life, z = size * 0.45 })
 	FlipbookVfx.play(FlipbookVfx.SHEETS.ring, CFrame.new(ground + Vector3.new(0, 0.1, 0)), color, { size = size * 2, life = life * 1.3, flat = true })
-	FlipbookVfx.play(FlipbookVfx.SHEETS.puff, CFrame.new(ground + Vector3.new(0, size * 0.15, 0)), color:Lerp(Color3.new(1, 1, 1), 0.7), { size = size * 1.2, life = life * 1.6 })
+	FlipbookVfx.play(FlipbookVfx.SHEETS.puff, CFrame.new(ground + Vector3.new(0, size * 0.3, 0)), color:Lerp(Color3.fromRGB(150, 155, 175), 0.8), { size = size, life = life * 1.6, z = size * 0.15 })
 
 	local sparks = Instance.new("ParticleEmitter")
 	sparks.Color = ColorSequence.new(Color3.new(1, 1, 1), color)

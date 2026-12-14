@@ -14,7 +14,7 @@ What top tools do differently is workflow, not magic: generated textures from re
    - Play them with `FlipbookVfx.luau` (this folder). The sheets are already uploaded (`sheets.json`, `FlipbookVfx.SHEETS`), so no game uploads them again.
      - A hit: `impact(position, color, {size=, life=, floor=, shake=})` is the burst, ground ring, dust, sparks, light and camera shake together. Use it for every hit, pull, level-up and win.
      - One shape: `play(FlipbookVfx.SHEETS.slash, cframe, color, {size=, life=, flat=})`.
-     - `impact` and the uploaded ids were not yet run in Studio (2026-12-14): the first game to use them films a hit and removes this line.
+     - Filmed in a play test on 14 Dec 2026 (burst in front of the dust, nothing cut by the floor). New uploads show blank for a minute while Roblox processes them.
      - A new shape: draw it, content-check it, upload it once to ResonanceGames and add its ids.
    - Shape rules: thick head and long thin tail, no symmetry, ends taper to points, torn along the direction of travel, nothing within 4 px of a frame edge. Red is for glow, flame or smoke only, never drops.
    - An image generator alone gives one flat picture with one colour and no timing. Use it for reference art, not for the sheet.
