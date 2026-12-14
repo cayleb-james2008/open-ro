@@ -31,6 +31,7 @@ CLIPS = [
     ("R15_VictoryFlex", False, "Action2", 2),
     ("R15_Dash", False, "Action", 2),
     ("R15_M1_4", False, "Action", 2),
+    ("R15_Throw", False, "Action2", 2),
 ]
 
 JOINTS = [
@@ -328,11 +329,11 @@ def mocap_clip(data):
     """(duration, [(time, {joint: (pos, quat)})]) from a video capture. No arm clean-up: the video's arms are the point."""
     frames = []
     n = len(data["poses"])
-    # every other capture frame (15 fps): the player blends between frames, and the bank must stay a loadable size
-    for i in sorted({*range(0, n, 2), n - 1}):
+    # at most about 30 keys a clip (never above 15 fps): the player blends between them and the bank stays small
+    for i in sorted({*range(0, n, max(2, -(-n // 30))), n - 1}):
         pose, height = data["poses"][i], data["heights"][i]
-        frames.append((i / data["fps"], {j: ((0.0, height + data.get("lift", 0.0) if j == "LowerTorso" else 0.0, 0.0), tuple(pose[j])) for j in JOINTS}))
-    return data["duration"], frames
+        frames.append((i / data["fps"] / data.get("speed", 1.0), {j: ((0.0, height + data.get("lift", 0.0) if j == "LowerTorso" else 0.0, 0.0), tuple(pose[j])) for j in JOINTS}))
+    return data["duration"] / data.get("speed", 1.0), frames
 
 
 def build_weight_curl_clip():
@@ -519,6 +520,8 @@ def emit_luau(json_dir):
         if os.path.exists(mocap):
             with open(mocap) as f:
                 duration, frames = mocap_clip(json.load(f))
+        elif clip_name == "R15_Throw":  # video only: there is no hand-made version to fall back to
+            continue
         elif clip_name == "R15_WeightCurl":
             duration, frames = build_weight_curl_clip()
         else:
