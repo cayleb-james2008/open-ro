@@ -133,4 +133,4 @@ Not yet settled, check before relying on it:
 - **Owner-facing proof is pending:** simulated-player play in both games and clips for the owner were still queued in the thread that made the clips (`da90a1c9`, last entry 2026-12-14T21:28Z); the vault ledger row for this work still says DOING/not-yet-in-game, which is now stale in the other direction. Re-read both game state notes before claiming a clip is live.
 - **Touch-up beyond retuning** (wind-up/hold/overshoot per move) has not been done systematically for every clip; speed, lift, legs, pitch and `arm_max` were retuned, bespoke timing edits were not.
 - **Kimodo licence** was verified against the v1.1 Hugging Face model card in the originating thread, not re-verified here; recheck the card for the exact preset variant before shipping a new preset batch.
-- The originating Claude thread may still resume and change clip choices; if it does, update the "current bank sources" list in step 5 rather than working from memory.
+- The originating Claude project was stopped on 2026-12-14; landing the 14-clip bank on both games' main branches is now the coordinator's job.

@@ -5,6 +5,8 @@ description: Make a Roblox R15 or R6 animation from a few seconds of video of a 
 
 # Video to Roblox animation
 
+End to end (source choice, retune, Studio rig proof, landing in a game, licences): [workflow 28](../../../playbook/workflows/28-video-mocap-animation.md).
+
 owner(2026-12-14): "pull the top areas where motions gonna be happening, find something on youtube and then turn it into a r6 animation ... they might need touchups"
 
 1. **List the moments that matter** in the game (attack, summon, win, idle, shop greet). One clip each.
