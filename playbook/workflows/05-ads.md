@@ -18,6 +18,14 @@ Owner's words: "copy the pacing of the ad anime pixel legends had ... i just don
 - Roblox Home gameplay videos keep their own rules in `09-gameplay-video.md`.
 - **Sponsored now carries the gameplay video.** Roblox Sponsored campaigns automatically include the experience's uploaded gameplay video alongside the ad thumbnails, so the day-0 no-intro hover preview (first frame real combat -> core loop -> ultimate/rare climax, per `09-gameplay-video.md`) is a launch multiplier, not an optional extra. Ship and upload it before spending on Sponsored; check in Ads Manager / Creator Hub that the campaign is actually carrying the video.
 
+## Poster thumbnails (owner, 2026-12-14)
+owner(2026-12-14): "So use different posters. You're using the same posters that we've already used for other past thumbnail art. I want a fresh poster for each thumbnail art." and "take original Pinterest poster references, and then you also add the anime character references ... make the nice thumbnail".
+- Inputs per image: one original poster reference, the base Roblox model sheet, the character's fan art. The poster style wins; the character is drawn as the Roblox version.
+- Find posters by searching Pinterest for the plain words "movie poster" in his signed-in browser; never a named film. owner(2026-12-14): "When you look up movie poster, Pinterest automatically looks and searches according to my taste, so you get the higher quality output posters ... When you look up the specific movies, you get specific movie posters that are just traditional, non-tasteful stuff."
+- A fresh poster for every thumbnail. Check and append the vault list `references/used-posters.md` (all games).
+- Icons: build on our accepted icons (Anime Pixel X launch, Untitled Anime Card Game) as the quality reference.
+- One readable idea per image; drop any concept that needs explaining.
+
 ## Thumbnail and ad art: original concepts, made the video's way (owner direction, 2026-12-14)
 owner(2026-12-14): "I want to take away my 2-poster, 2-copy strat, but then for the couple that you generate and iterate on yourself and that are original, out of the thumbnails and the ad art, those should be made with this kind of workflow." (video: https://youtu.be/TbUPmX9HoVA)
 - Deliver per game **2 original concepts** `1920x1080` (`ad05_fresh_a.png`, `ad06_fresh_b.png`) plus the **`512x512` game icon**. The movie-poster pair and the reference-copy pair (`ad01` to `ad04`) are retired for new work.
