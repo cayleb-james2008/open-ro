@@ -61,7 +61,7 @@ owner(2026-12-14): "yeesh we cant consider those screenshots from what doesnt ev
 
 - Never show him a flat-background render or a contact sheet as proof of art. Swap the art into the game (same file names and frame rects make it a drop-in), stage it locally, and capture it in Studio beside the current game.
 - Keep the game's own drawn pixel style. A Roblox-blocky restyle was tried on 2026-12-14 and dropped by him the same day ("scratch the roblox esc characters").
-- Pixel art is generated locally (owner 2026-12-14: "i dont want image gen involved unless its local"), only with models whose license allows selling.
+- Pixel art is generated locally (owner 2026-12-14: "i dont want image gen involved unless its local"). Which model is the default is in the vault decisions.
 
 ## Not yet settled
 
