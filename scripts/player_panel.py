@@ -12,7 +12,6 @@ The idea of many personas plus a report writer comes from MiroFish; no code is t
 
 import argparse
 import datetime as dt
-import importlib.util
 import json
 import re
 import shutil
@@ -27,6 +26,7 @@ from pathlib import Path
 from PIL import Image, ImageChops, ImageDraw, ImageStat
 
 import persona_playtest as studio
+import studio_seat
 
 ROOT = Path(__file__).resolve().parents[1]
 PERSONAS = ROOT / "playbook" / "personas"
@@ -43,7 +43,6 @@ PROBE_NUMBER = 4821
 PROBE_BUTTON = (0.7875, 0.8111)
 KEYS = {"w", "a", "s", "d", "e", "f", "q", "r", "space", "escape", "tab", "1", "2", "3", "4", "5"}
 STUCK_TURNS = 5
-STUDIO_VERIFY_REPO = "~/Work/projects/untitled-anime-card-game-v2"
 DEFAULT_PATIENCE = 12
 PLAYER_AGENT = {
     "$schema": "https://opencode.ai/config.json",
@@ -194,15 +193,6 @@ def turn_prompt(p: dict, goal: str, history: list, memory: str) -> str:
     )
 
 
-def studio_tools(game_repo: Path):
-    """The Studio MCP client and safe close that the games already use (tools/studio_verify.py)."""
-    spec = importlib.util.spec_from_file_location("studio_verify", game_repo / "tools" / "studio_verify.py")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["studio_verify"] = module
-    spec.loader.exec_module(module)
-    return module
-
-
 def game_states(place: Path, since: float) -> tuple[list[str], int]:
     """(the states our Studio's log went through, how many Studios opened since we started)."""
     # a log's name carries the time that Studio started, e.g. 0.750_20261214T184046Z_Studio_E77A6_last.log
@@ -262,7 +252,14 @@ def left_the_game(place: Path, out: Path) -> str:
 
 
 def close_studio(out: Path) -> None:
-    studio_tools(Path(STUDIO_VERIFY_REPO).expanduser()).wait_for_token_save()  # or the Roblox sign-in is lost
+    """Stop only what this session started, the way studio_seat does it, so the Roblox sign-in survives."""
+    session = studio._load_session(out)
+    # persona_playtest records an already running display as ours; other jobs share it, so leave it.
+    session["pids"] = {k: v for k, v in (session.get("pids") or {}).items()
+                       if k not in ("xvfb", "xfwm4") or (out / "run" / f"{k}.pid").is_file()}
+    studio._save_session(out, session)
+    if session.get("vinegar_instance"):
+        studio_seat.close_studio([session["vinegar_instance"]])
     studio.cmd_stop(out)
 
 
@@ -439,10 +436,13 @@ def run_panel(args) -> None:
     for f in files:
         # one seat job per player, so a publish can get in between players
         code = subprocess.run([
-            sys.executable, str(ROOT / "scripts" / "studio_seat.py"), "--wait", "14400", "--",
+            sys.executable, str(ROOT / "scripts" / "studio_seat.py"), "--wait", "14400", "--limit", "1800", "--",
             sys.executable, str(Path(__file__).resolve()), "session", str(copy), str(f), str(run / f.stem),
             model, goal, str(args.turns),
         ]).returncode
+        if code == studio_seat.SIGNED_OUT:
+            raise SystemExit("Studio is signed out: sign it in (workflow 03 item 33, studio_seat.py --signin), "
+                             "then run the panel again")
         print(f"{f.stem}: {'done' if code == 0 else f'failed ({code})'}", flush=True)
     print(build_report(run, model))
 

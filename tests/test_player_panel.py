@@ -66,3 +66,15 @@ def test_report_is_labelled_modeled_and_has_a_picture(tmp_path):
     text = (tmp_path / "run" / "REPORT.md").read_text()
     assert "modeled" in text.lower() and "show the button" in text
     assert Image.open(tmp_path / "run" / "panel.png").width > 0
+
+
+def test_closing_leaves_a_display_this_session_did_not_start(tmp_path, monkeypatch):
+    (tmp_path / "run").mkdir()
+    (tmp_path / "run" / "xfwm4.pid").write_text("2\n")
+    (tmp_path / "session.json").write_text(json.dumps({"pids": {"xvfb": 1, "xfwm4": 2}, "vinegar_instance": "7"}))
+    closed = []
+    monkeypatch.setattr(pp.studio_seat, "close_studio", closed.append)
+    monkeypatch.setattr(pp.studio, "cmd_stop", lambda out: None)
+    pp.close_studio(tmp_path)
+    assert closed == [["7"]]
+    assert json.loads((tmp_path / "session.json").read_text())["pids"] == {"xfwm4": 2}
