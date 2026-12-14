@@ -34,7 +34,8 @@ updated: 2026-12-13
 - Permanent invite: NEEDS-OWNER (expires: never)
 - Channels (17): #welcome, #rules, #roles, #links, #announcements, #update-log, #codes, #sneaks, #polls, #general, #rare-seals, #seal-strategy, #off-topic, #faq, #help, #bug-reports, #suggestions
 - Ping roles (opt-in only, never `@everyone`/`@here`): Update Ping, Code Ping, Event Ping, Sneak Ping, Poll Ping
-- Bot: Open-Ro Launch Helper
+- Bot: Open-Ro shared bot, to be named Thetis; wording in `~/Work/scratch/openro-games/seal/discord/game.json`, data folder beside it. Not connected yet (server not created).
+- Player reports: `~/Work/scratch/openro-games/reports/seal.md` once connected.
 
 | Category | Channel | Type | Read-Only | Topic |
 | --- | --- | --- | --- | --- |
