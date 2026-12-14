@@ -121,10 +121,10 @@ def automation_place(pid):
     return False
 
 
-def close_leftovers(before):
+def close_leftovers(before, any_place=False):
     """Safely close Studio instances this job opened on an automation place and left running."""
     leftovers = [instance for instance, pid in vinegar_instances()
-                 if instance not in before and automation_place(pid)]
+                 if instance not in before and (any_place or automation_place(pid))]
     if leftovers:
         close_studio(leftovers)
 
@@ -313,7 +313,7 @@ def main():
             try:
                 code = job.wait(args.limit)
                 if cleanup:
-                    close_leftovers(before)
+                    close_leftovers(before, args.signin)  # a sign-in job opens no place
                 if code and args.seat == 1 and not args.signin and signed_out(studio_logs()):
                     print("studio_seat: Studio signed out during this job (workflow 03 item 33)", file=sys.stderr)
                     return SIGNED_OUT
@@ -327,7 +327,7 @@ def main():
                 except subprocess.TimeoutExpired:
                     job.kill()
                 if cleanup:
-                    close_leftovers(before)
+                    close_leftovers(before, args.signin)
                 return 124
     except TimeoutError:
         print("studio_seat: the seat never came free", file=sys.stderr)
