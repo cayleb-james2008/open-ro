@@ -116,6 +116,12 @@ def held(publish, wait=3600, root=None, reuse=False, label=None, number=1):
 
     Raises TimeoutError if the seat never comes free.
     """
+    if os.environ.get("STUDIO_SEAT") == "2":  # inside seat 2's box: the outer job holds it; never take seat 1's lock
+        if publish:
+            sys.exit("studio_seat: publish on seat 1")
+        with open(os.devnull) as outer:
+            yield outer
+        return
     root = Path(root or os.environ.get("STUDIO_SEAT_DIR", Path.home() / "Work" / "scratch"))
     root.mkdir(parents=True, exist_ok=True)
     asked = time.monotonic()
@@ -185,7 +191,7 @@ def main():
 
     try:
         with held(args.publish, args.wait, reuse=args.reuse, label=command, number=args.seat) as seat:
-            run = command if args.seat == 1 else boxed(command)
+            run = command if args.seat == 1 or os.environ.get("STUDIO_SEAT") == "2" else boxed(command)
             return subprocess.run(run, pass_fds=(seat.fileno(),)).returncode
     except TimeoutError:
         print("studio_seat: the seat never came free", file=sys.stderr)

@@ -66,6 +66,18 @@ class StudioSeatTest(unittest.TestCase):
                 with studio_seat.held(False, wait=2, root=self.dir, number=2):
                     pass
 
+    def test_a_job_inside_seat_2_never_takes_seat_1(self):
+        sys.path.insert(0, str(SEAT.parent))
+        import studio_seat
+        with patch.dict(os.environ, self.env):
+            with studio_seat.held(False, wait=2, root=self.dir):  # seat 1 is taken
+                with patch.dict(os.environ, {"STUDIO_SEAT": "2"}):
+                    with studio_seat.held(False, wait=2, root=self.dir):
+                        pass
+                    with self.assertRaises(SystemExit):
+                        with studio_seat.held(True, wait=2, root=self.dir):
+                            pass
+
     def test_a_fresh_sign_in_is_given_time_to_reach_disk(self):
         sys.path.insert(0, str(SEAT.parent))
         import studio_seat
