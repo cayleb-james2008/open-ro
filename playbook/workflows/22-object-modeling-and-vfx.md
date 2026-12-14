@@ -40,6 +40,8 @@ Every signature action — **Seal Throw & Impact**, **Card-Flip & `[1 in ___]` C
 
 ### The 4 Core Roblox VFX Pillars
 
+**An effect built from untextured solid parts (flat discs, boxes, ovals) is a placeholder, not VFX.** proposed(claude, 2026-12-14): Seal an Anime's trap wraps passed the filmstrip motion check this way, because that check measures movement, not look. Build from textured emitters, beams and trails, and judge the frames beside the reference.
+
 1. **Emissive Additive Particles (`ParticleEmitter`):**
    - Set `LightEmission = 1` and `LightInfluence = 0` on energy/spark/aura emitters so glows stay vivid under any lighting or weather preset.
    - Use **tapered `NumberSequence` curves** on BOTH `Size` (pop in fast -> peak -> taper smoothly to `0`) and `Transparency` (`0 -> 0.15 -> 1`, never hard pop-out).
