@@ -15,7 +15,8 @@ class StudioSeatTest(unittest.TestCase):
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp())
         self.busy = self.dir / "busy"  # stands in for "a Studio is open"
-        self.env = dict(os.environ, STUDIO_SEAT_DIR=str(self.dir), STUDIO_SEAT_BUSY=f"test -e {self.busy}")
+        self.env = dict(os.environ, STUDIO_SEAT_DIR=str(self.dir), STUDIO_SEAT_BUSY=f"test -e {self.busy}",
+                        STUDIO_SEAT_LOGS=str(self.dir))  # never read this machine's real sign-in
         self.log = self.dir / "order.log"
 
     def start(self, name, *flags, hold=0.0):
@@ -86,6 +87,52 @@ class StudioSeatTest(unittest.TestCase):
         os.utime(self.dir / "x_Studio_1.log", (stamp, stamp))
         self.assertAlmostEqual(studio_seat.token_save_wait(self.dir, now=lambda: stamp + 5), 30, delta=1)
         self.assertEqual(studio_seat.token_save_wait(self.dir, now=lambda: stamp + 100), 0)
+
+    def studio_log(self, *lines):
+        (self.dir / "x_Studio_1.log").write_text("".join(f"{line}\n" for line in lines))
+
+    def seat(self, *args):
+        return subprocess.run([sys.executable, str(SEAT), *args], env=self.env, capture_output=True, text=True, timeout=60)
+
+    def test_a_signed_out_studio_stops_the_job_before_it_starts(self):
+        ok, bad = "2026-01-01T00:00:01Z,x login [end][success]", "2026-01-01T00:00:02Z,x Token has been revoked"
+        self.studio_log(ok, bad)
+        out = self.seat("--", "true")
+        self.assertEqual(out.returncode, 76, out.stderr)
+        self.assertEqual(self.seat("--signin", "--", "true").returncode, 0)  # the job that signs back in may run
+        for n in range(25):  # later starts that say nothing about the sign-in must not hide the failure
+            (self.dir / f"y{n}_Studio_2.log").write_text("2026-01-01T00:00:09Z,x Authenticated : NO\n")
+        self.assertEqual(self.seat("--", "true").returncode, 76)
+        for n in range(25):
+            (self.dir / f"y{n}_Studio_2.log").unlink()
+        self.studio_log(bad, "2026-01-01T00:00:03Z,x login [end][success]")
+        self.assertEqual(self.seat("--", "true").returncode, 0)
+
+    def test_seat_2_is_refused_while_it_shares_the_account(self):
+        out = self.seat("--seat", "2", "--", "true")
+        self.assertEqual(out.returncode, 2)
+        self.assertIn("same Roblox account", out.stderr)
+
+    def test_a_job_over_its_limit_is_asked_to_stop_and_can_clean_up(self):
+        mark = self.dir / "cleaned"
+        flatpak = self.dir / "flatpak"  # the leftover-close step must not reach the real Studio
+        flatpak.write_text("#!/bin/sh\nexit 0\n")
+        flatpak.chmod(0o755)
+        self.env["PATH"] = f"{self.dir}:{self.env['PATH']}"
+        code = ("import signal, sys, time; signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))\n"
+                f"try: time.sleep(30)\nfinally: open({str(mark)!r}, 'w').close()")
+        self.assertEqual(self.seat("--limit", "1", "--", sys.executable, "-c", code).returncode, 124)
+        self.assertTrue(mark.exists())
+
+    def test_closing_studio_waits_for_the_new_sign_in_to_be_saved(self):
+        sys.path.insert(0, str(SEAT.parent))
+        import studio_seat
+        calls = []
+        with patch.object(studio_seat, "token_save_wait", return_value=12), \
+                patch.object(studio_seat.time, "sleep", lambda s: calls.append(("sleep", s))), \
+                patch.object(studio_seat.subprocess, "run", lambda cmd, **k: calls.append(("run", cmd))):
+            studio_seat.close_studio(["42"])
+        self.assertEqual(calls, [("sleep", 12), ("run", ["flatpak", "kill", "42"])])
 
     def test_a_ticket_left_by_a_dead_job_blocks_nobody(self):
         (self.dir / "studio-queue").mkdir()

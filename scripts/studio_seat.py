@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
 """Run one Studio job on a shared seat: studio_seat.py [--seat 2] [--publish] [--wait SEC] -- command ...
 
+Two things sign Studio out, and this file guards both (measured from Studio's logs, 14 Dec 2026):
+stopping Studio within ~30 s of it renewing its sign-in loses the new token, and the next start is revoked;
+signing the same account into a second Studio revokes the first. So never `flatpak kill` or `timeout` a
+Studio: use --close and --limit. Exit 76 means Studio is signed out (playbook workflow 03 item 33; run the
+sign-in job with --signin).
+
 One Studio at a time: the job starts only when no other Studio is open (--reuse to use the open one). A publish jumps the line: while one is waiting, ordinary jobs hold back. Ordinary jobs run in the order they
 asked, and every job's wait and hold time is added to studio-seat.log.
 
@@ -24,6 +30,7 @@ from pathlib import Path
 POLL_SEC = 0.5
 VINEGAR_DATA = Path.home() / ".var/app/org.vinegarhq.Vinegar/data"
 TOKEN_SAVE_SEC = 35  # Studio's refreshed sign-in reaches disk only when wineserver next saves (every 30s)
+SIGNED_OUT = 76
 
 
 def try_lock(f, how):
@@ -39,6 +46,34 @@ def publish_waiting(first):
         fcntl.flock(first, fcntl.LOCK_UN)
         return False
     return True
+
+
+def studio_logs():
+    return Path(os.environ.get("STUDIO_SEAT_LOGS") or VINEGAR_DATA / "vinegar/appdata/Roblox/logs")
+
+
+def signed_out(logs):
+    """True when the last thing Studio's logs say about the sign-in is that it failed. No logs: unknown, so False."""
+    for log in sorted(logs.glob("*_Studio_*.log"), key=lambda p: p.stat().st_mtime, reverse=True):
+        last_ok = last_bad = ""
+        for line in log.read_text(errors="ignore").splitlines():
+            if "login [end][success]" in line:
+                last_ok = max(last_ok, line.split(",", 1)[0])
+            elif "Token has been revoked" in line or "login [end][failure]" in line:
+                last_bad = max(last_bad, line.split(",", 1)[0])
+        if last_ok or last_bad:
+            return last_bad > last_ok
+    return False
+
+
+def close_studio(instances=()):
+    """The only safe way to stop Studio: give a renewed sign-in time to reach disk, then end it."""
+    time.sleep(token_save_wait(studio_logs()))
+    if not instances:
+        ps = subprocess.run(["flatpak", "ps", "--columns=instance,application"], capture_output=True, text=True)
+        instances = [line.split()[0] for line in ps.stdout.splitlines() if "org.vinegarhq.Vinegar" in line]
+    for instance in instances:
+        subprocess.run(["flatpak", "kill", str(instance)], capture_output=True)
 
 
 def give_up(*_):
@@ -111,7 +146,7 @@ def token_save_wait(logs, now=time.time):
 
 
 @contextlib.contextmanager
-def held(publish, wait=3600, root=None, reuse=False, label=None, number=1):
+def held(publish, wait=3600, root=None, reuse=False, label=None, number=1, signin=False):
     """Hold a Studio seat, with no other Studio open on it unless `reuse`. A publish goes first.
 
     Raises TimeoutError if the seat never comes free.
@@ -160,6 +195,10 @@ def held(publish, wait=3600, root=None, reuse=False, label=None, number=1):
             time.sleep(POLL_SEC)
         if place:
             place.unlink(missing_ok=True)  # the seat is ours; the next in line can start watching it
+        if number == 1 and not (reuse or signin) and signed_out(studio_logs()):
+            print("studio_seat: Studio is signed out. Sign it back in yourself (workflow 03 item 33) "
+                  "in a `studio_seat.py --signin` job, then run this again.", file=sys.stderr)
+            sys.exit(SIGNED_OUT)
         started = time.monotonic()
         try:
             yield seat
@@ -175,24 +214,48 @@ def main():
     ap.add_argument("--reuse", action="store_true", help="this job drives the Studio that is already open")
     ap.add_argument("--wait", type=float, default=3600, help="seconds to wait for the seat")
     ap.add_argument("--seat", type=int, choices=(1, 2), default=1, help="2 is the walled-off second Studio")
+    ap.add_argument("--signin", action="store_true", help="this job signs Studio back in")
+    ap.add_argument("--limit", type=float, help="seconds the job may run; use instead of `timeout`")
+    ap.add_argument("--close", nargs="*", metavar="INSTANCE", help="stop Studio safely (instead of flatpak kill)")
     ap.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)  # already in seat 2's box
     ap.add_argument("command", nargs=argparse.REMAINDER)
     args = ap.parse_args()
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
+    if args.close is not None:
+        close_studio(args.close)
+        return 0
     if not command:
         ap.error("give a command after --")
     if args.inside:
         code = subprocess.run(command).returncode
-        time.sleep(token_save_wait(VINEGAR_DATA / "vinegar/appdata/Roblox/logs"))
+        time.sleep(token_save_wait(studio_logs()))
         return code
     if args.publish and args.seat == 2:
         # proposed(claude, 2026-12-14): releases stay on seat 1 until one has been proven from the box.
         ap.error("publish on seat 1: seat 2 has not published anything yet")
+    # owner(2026-12-14: "There should be no reason we're getting logged out ever.")
+    if args.seat == 2 and not os.environ.get("STUDIO_SEAT2_OWN_ACCOUNT"):
+        ap.error("seat 2 is off: it uses the same Roblox account, and signing it in signs seat 1 out. "
+                 "With a second account signed in there, set STUDIO_SEAT2_OWN_ACCOUNT=1")
 
     try:
-        with held(args.publish, args.wait, reuse=args.reuse, label=command, number=args.seat) as seat:
+        with held(args.publish, args.wait, reuse=args.reuse, label=command, number=args.seat,
+                  signin=args.signin) as seat:
             run = command if args.seat == 1 or os.environ.get("STUDIO_SEAT") == "2" else boxed(command)
-            return subprocess.run(run, pass_fds=(seat.fileno(),)).returncode
+            job = subprocess.Popen(run, pass_fds=(seat.fileno(),))
+            try:
+                return job.wait(args.limit)
+            except subprocess.TimeoutExpired:
+                print("studio_seat: the job is over its limit, asking it to stop", file=sys.stderr)
+                time.sleep(token_save_wait(studio_logs()))
+                job.terminate()  # the job only, so its own teardown can still close Studio
+                try:
+                    job.wait(180)
+                except subprocess.TimeoutExpired:
+                    job.kill()
+                if args.seat == 1:
+                    close_studio()  # whatever the job left open
+                return 124
     except TimeoutError:
         print("studio_seat: the seat never came free", file=sys.stderr)
         return 75

@@ -1145,7 +1145,9 @@ def cmd_stop(session_dir: Path, *, dry_run: bool = False) -> dict[str, Any]:
         lingering = vinegar_instances()
         if our_inst and our_inst in lingering and shutil.which("flatpak"):
             try:
-                subprocess.run(["flatpak", "kill", str(our_inst)], capture_output=True, timeout=15)
+                import studio_seat  # waits for the sign-in to reach disk first
+
+                studio_seat.close_studio([our_inst])
                 time.sleep(1.0)
             except Exception:
                 pass
