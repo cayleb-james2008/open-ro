@@ -68,7 +68,8 @@ owner(2026-12-14): "yeesh we cant consider those screenshots from what doesnt ev
 owner(2026-12-14): "letting each sheet belong to there characters individual action/dont cram everything into one image, and be sure these animations have enough frames and are smooth enough".
 
 - One image and one game sheet per character per action (idle, attack, hit, each effect).
-- Draw the key poses with the image model, fill the frames between them with a video model, then snap every frame back to the art grid and one palette.
+- The image model draws every frame of the action (attack 16, hit 8, idle 8 as a start). No video model fills the in-betweens (owner 2026-12-14: "no video model doesnt fill every in between").
+- Smooth it yourself after: align feet and body across frames, set holds and timing, fix single frames by whole pixels. Never cross-fade frames.
 
 ## Not yet settled
 
