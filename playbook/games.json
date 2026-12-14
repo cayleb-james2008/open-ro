@@ -52,6 +52,8 @@
     ],
     "build": "python3 tools/build_release.py && python3 tools/check_release_assets.py --rbxlx game/build/seal_release.rbxlx --check-reviews",
     "out": "game/build/seal_release.rbxlx",
+    "universeId": 10787581977,
+    "placeId": 84341351928886,
     "sources": [
       "game",
       ":!game/build"
