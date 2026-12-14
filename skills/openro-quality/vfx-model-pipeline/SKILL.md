@@ -11,9 +11,14 @@ What top tools do differently is workflow, not magic: generated textures from re
 
 1. **Baseline: draw each effect in code as layered white flipbooks.** owner(2026-12-14: "this is a super solid vfx method to take aswell, def should be the baseline default") https://youtu.be/7VQpF5ERE0M
    - `python3 scripts/vfx_flipbook.py build <game>/art/vfx` writes slash, burst, ring and puff, each as `glow`, `rim`, `body`, `core` 4x4 sheets. White on purpose: the game tints them, so one drawing serves every colour. Add new shapes as functions there. `preview <dir> color=#4FC3FF` stacks and tints them for a look.
-   - Play them with `FlipbookVfx.luau` (this folder): `play({glow=id, rim=id, body=id, core=id}, cframe, color, {size=, life=, flat=})`. One emitter per layer, all emitted on the same frame. `rbxasset` ids work only in Studio: upload the 16 sheets with the game's own upload tool before publishing.
+   - Play them with `FlipbookVfx.luau` (this folder). The sheets are already uploaded (`sheets.json`, `FlipbookVfx.SHEETS`), so no game uploads them again.
+     - A hit: `impact(position, color, {size=, life=, floor=, shake=})` is the burst, ground ring, dust, sparks, light and camera shake together. Use it for every hit, pull, level-up and win.
+     - One shape: `play(FlipbookVfx.SHEETS.slash, cframe, color, {size=, life=, flat=})`.
+     - `impact` and the uploaded ids were not yet run in Studio (2026-12-14): the first game to use them films a hit and removes this line.
+     - A new shape: draw it, content-check it, upload it once to ResonanceGames and add its ids.
    - Shape rules: thick head and long thin tail, no symmetry, ends taper to points, torn along the direction of travel, nothing within 4 px of a frame edge. Red is for glow, flame or smoke only, never drops.
    - An image generator alone gives one flat picture with one colour and no timing. Use it for reference art, not for the sheet.
+   - Craft for the big ones (YorusDevs, https://youtu.be/8SPHFJUQk1s and his `stylized-niagara-vfx` skill): concept art for charge, attack and impact; check from behind the player; the floor reacts and the dust outlasts the streaks; lay the concept art at half opacity over the matching frame and fix what differs; flash, cloud and ground each get their own timing.
 2. **Stack 4 to 8 layers** (see `game-feel-juice`): core flash, shockwave ring (Beam or flat Part), sparks, soft smoke or glow flipbook, light (PointLight pulse), screen shake, sound. Use `ColorSequence` with 3+ keys, `NumberSequence` that grows then fades, `LightEmission` 0.6 to 1, `Rate` bursts via `Emit`, never constant spam.
 3. **Compare before calling done.** Capture the effect in Studio and run `python3 scripts/bar_check.py <reference clip or frames> <yours> -o report.png --grade`. It has no taste check of its own, so the gaps it and the fresh grader list are the next round of work.
 4. **Look-and-fix loop.** Trigger the effect in play, take a screenshot at 0.1s, 0.3s and 0.8s, compare with the reference, list the gaps (too flat, too small, no glow, wrong colour), fix, repeat. Done means the gaps are small, not one pass.
