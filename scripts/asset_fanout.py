@@ -103,9 +103,26 @@ def paint(folder: Path) -> int:
     return 0
 
 
+def puppet(folder: Path) -> int:
+    """character.json -> code-drawn clips and render.png. The file is data only; nothing in it runs."""
+    out = folder / "puppet"
+    shutil.rmtree(out, ignore_errors=True)
+    (folder / "render.png").unlink(missing_ok=True)
+    done = subprocess.run([sys.executable, str(ROOT / "scripts/code_sprites.py"), str(folder / "character.json"),
+                           "--out", str(out)], capture_output=True, text=True, timeout=240)
+    if done.returncode:
+        raise ValueError((done.stderr or done.stdout).strip()[-600:])
+    shutil.copy(out / "key.png", folder / "render.png")
+    return 0
+
+
 # How each job type is drawn, and what its worker writes. Types without a drawer run in Studio.
 DRAWN = {"model": ("build.py", build), "map": ("build.py", build),
-         "icon": ("prompt.txt", paint), "thumbnail": ("prompt.txt", paint)}
+         "icon": ("prompt.txt", paint), "thumbnail": ("prompt.txt", paint),
+         "sprite": ("character.json", puppet)}
+EXAMPLES = {"sprite": {"sprite.base.example.json": "code-sprites/bases/chibi.json",
+                        "sprite.character.example.json": "code-sprites/characters/cursed_vessel.json"}}
+SECONDS = {"sprite": 1200}  # a whole character is a long file; other jobs keep the 600 s default
 
 
 def judge(folder: Path, config_home: Path, ask: str, refs, render: Path, model=MODEL) -> dict:
@@ -131,6 +148,8 @@ def run_job(job: dict, out: Path, config_home: Path, rounds: int, model: str) ->
     refs = [shutil.copy(r, folder / f"ref{i}{Path(r).suffix}") for i, r in enumerate(job["refs"])]
     sheet = (SHEETS / f"{job['type']}.md").read_text()
     (folder / "brief.md").write_text(f"{sheet}\n## Your asset\n\n{job['ask']}\n")
+    for name, source in EXAMPLES.get(job["type"], {}).items():  # worked examples the sheet points at
+        shutil.copy(ROOT / "skills/openro-quality" / source, folder / name)
     result = {"id": job["id"], "type": job["type"], "score": None, "blocks": 0, "gaps": [], "error": ""}
     started = time.monotonic()
     written, draw = DRAWN.get(job["type"], (None, None))
@@ -138,7 +157,7 @@ def run_job(job: dict, out: Path, config_home: Path, rounds: int, model: str) ->
     files = list(refs)
     try:
         for round_no in range(rounds if draw else 1):
-            session(folder, config_home, prompt, files=files, model=model)
+            session(folder, config_home, prompt, files=files, model=model, timeout=SECONDS.get(job["type"], 600))
             if not draw:
                 break
             try:
