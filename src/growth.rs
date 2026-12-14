@@ -38,6 +38,21 @@ pub fn discord_for(data_dir: &Path) -> Discord {
     }
 }
 
+/// `openro-rs discord <digest|preview|apply> <data-dir>`, for timers and agents on this computer.
+pub fn discord_cli(args: &[String]) -> Result<String, String> {
+    let [verb, dir] = args else {
+        return Err("usage: openro-rs discord <digest|preview|apply> <data-dir>".into());
+    };
+    let d = discord_for(Path::new(dir));
+    let steps = |s: Vec<discord::Step>| serde_json::to_string_pretty(&s).map_err(|e| e.to_string());
+    match verb.as_str() {
+        "digest" => d.digest(),
+        "preview" => steps(d.preview(&discord::blueprint())?),
+        "apply" => steps(d.apply(&discord::blueprint())?),
+        _ => Err("usage: openro-rs discord <digest|preview|apply> <data-dir>".into()),
+    }
+}
+
 /// The Discord address to use instead of the real API: only a local test server.
 pub fn discord_base_override(value: Option<&str>) -> Option<String> {
     value.filter(|b| crate::config::is_loopback_test_base(b)).map(|b| b.trim_end_matches('/').to_string())

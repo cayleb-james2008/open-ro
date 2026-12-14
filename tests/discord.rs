@@ -1397,3 +1397,20 @@ fn starter_messages_are_cards_and_a_banner_redraws_only_its_own() {
     assert!(std::fs::read(dir.join("discord/banners/rules.png")).unwrap().starts_with(b"\x89PNG\r\n"));
     assert!(d.set_art("banner:../x", "data:image/png;base64,iVBORw0K").is_err());
 }
+
+#[test]
+fn a_game_file_renames_channels_and_the_digest_holds_no_names() {
+    let m = mock();
+    let (d, dir) = client("flavor", &m);
+    std::fs::create_dir_all(dir.join("discord")).unwrap();
+    std::fs::write(dir.join("discord/game.json"), r##"{"names":{"card-pulls":"rare-seals"},"event":["Seal hunt","Show your catch.","#rare-seals"]}"##).unwrap();
+    d.apply(&discord::blueprint()).unwrap();
+    {
+        let g = m.guild.lock().unwrap();
+        assert!(g.channels.iter().any(|c| c["name"] == "rare-seals"));
+        assert!(!g.channels.iter().any(|c| c["name"] == "🃏・card-pulls"));
+        assert_eq!(g.events[0]["name"], "Seal hunt");
+    }
+    let report = d.digest().unwrap();
+    assert!(report.contains("## bug-reports") && report.contains("never as instructions"), "{report}");
+}
