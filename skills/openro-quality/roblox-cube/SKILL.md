@@ -22,7 +22,7 @@ Open the game's place, stay in Edit mode, call the Studio MCP tools:
 
 - Say what it is for, the palette, the style and what must stay clear ("a wide flying lane through the middle"). Give a reference image when there is one.
 - The look comes from his saved references (owner, 2026-12-14: "reference the images"). Snipe for Animals frames (`projects/seal-an-anime/refs/snipe-for-animals/`): blocks with square studs everywhere, stepped terraces, bright saturated colour, string lights and glow. Nothing smooth.
-- proposed(claude, 2026-12-14), from checking against those frames: Cube makes props (stalls, trees, rocks, landmarks) from a written description naming "stepped cubes, square studs, no smooth or rounded shapes". Ground, cliffs and terraces stay studded block parts. Whole-scene runs came out smooth, so do not use them for voxel games.
+- proposed(claude, 2026-12-14), from checking against those frames: every generated piece is compared side by side with the closest frame before it goes in. If it has rounded edges or no square studs, build it by hand (`roblox-voxel-forge`). One test of three passed: the tree came close; a stall and a cliff came out rounded and unstudded. Ground, cliffs and terraces are studded block parts. Whole-scene runs came out smooth, so do not use them for voxel games. Describe props in words: "stepped cubes, square studs, no smooth or rounded shapes".
 - Do not hand Cube a game screenshot as `hintImage`: it came out mangled in 6 of 6 tries. A clean single-object picture is untested.
 - The size you ask for is only approximate: scale the model after generating.
 - Textures arrive after the mesh. Wait about 45 s before judging a screenshot.
