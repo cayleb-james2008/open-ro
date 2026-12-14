@@ -1,5 +1,6 @@
 """Publishing jumps the Studio queue; everything else waits its turn."""
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -18,6 +19,53 @@ class StudioSeatTest(unittest.TestCase):
         self.env = dict(os.environ, STUDIO_SEAT_DIR=str(self.dir), STUDIO_SEAT_BUSY=f"test -e {self.busy}",
                         STUDIO_SEAT_LOGS=str(self.dir))  # never read this machine's real sign-in
         self.log = self.dir / "order.log"
+
+    def fake_flatpak(self):
+        self.ps_file = self.dir / "ps.txt"
+        self.ps_file.write_text("")
+        self.kills = self.dir / "kills.log"
+        flatpak = self.dir / "flatpak"
+        flatpak.write_text(
+            "#!/bin/sh\n"
+            f"if [ \"$1\" = ps ]; then cat {shlex.quote(str(self.ps_file))}\n"
+            f"elif [ \"$1\" = kill ]; then echo \"$2\" >> {shlex.quote(str(self.kills))}\n"
+            "fi\nexit 0\n")
+        flatpak.chmod(0o755)
+        self.env["PATH"] = f"{self.dir}:{self.env['PATH']}"
+
+    def spawn_process(self, place):
+        proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", str(place)],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(lambda: (proc.kill(), proc.wait()))
+        return proc
+
+    def add_instance(self, instance, pid):
+        with open(self.ps_file, "a") as f:
+            f.write(f"{instance}\t{pid}\torg.vinegarhq.Vinegar\n")
+
+    def leftover_job_code(self, place, instance, ret=0, extra=(), sleep=0):
+        pidfile = self.dir / f"{instance}.pid"
+        lines = [
+            "import subprocess, sys, time",
+            f"p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)', {str(place)!r}], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)",
+            f"open({str(pidfile)!r}, 'w').write(str(p.pid))",
+            f"with open({str(self.ps_file)!r}, 'a') as f:",
+            f"    f.write({instance!r} + '\\t' + str(p.pid) + '\\torg.vinegarhq.Vinegar\\n')",
+        ]
+        for name, pid in extra:
+            lines.append(f"with open({str(self.ps_file)!r}, 'a') as f: "
+                         f"f.write({name!r} + '\\t' + str({pid}) + '\\torg.vinegarhq.Vinegar\\n')")
+        if sleep:
+            lines.append(f"time.sleep({sleep})")
+        lines.append(f"sys.exit({ret})")
+        self.addCleanup(lambda: self._stop_pidfile(pidfile))
+        return "\n".join(lines) + "\n"
+
+    def _stop_pidfile(self, pidfile):
+        try:
+            os.kill(int(pidfile.read_text()), 15)
+        except (OSError, ValueError):
+            pass
 
     def start(self, name, *flags, hold=0.0):
         code = f"import time; open({str(self.log)!r}, 'a').write({name!r} + '\\n'); time.sleep({hold})"
@@ -141,6 +189,56 @@ class StudioSeatTest(unittest.TestCase):
                 patch.object(studio_seat.subprocess, "run", lambda cmd, **k: calls.append(("run", cmd))):
             studio_seat.close_studio(["42"])
         self.assertEqual(calls, [("sleep", 12), ("run", ["flatpak", "kill", "42"])])
+
+    def test_a_job_that_leaves_studio_open_has_it_closed_after_success(self):
+        self.fake_flatpak()
+        code = self.leftover_job_code(self.dir / "place.rbxlx", "auto1")
+        out = self.seat("--", sys.executable, "-c", code)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(self.kills.read_text().split(), ["auto1"])
+
+    def test_a_failed_job_still_closes_studio_it_left_open(self):
+        self.fake_flatpak()
+        code = self.leftover_job_code(self.dir / "place.rbxlx", "auto1", ret=7)
+        out = self.seat("--", sys.executable, "-c", code)
+        self.assertEqual(out.returncode, 7, out.stderr)
+        self.assertEqual(self.kills.read_text().split(), ["auto1"])
+
+    def test_an_over_limit_job_closes_only_studio_it_opened(self):
+        self.fake_flatpak()
+        pre = self.spawn_process(self.dir / "pre" / "place.rbxlx")
+        self.add_instance("pre1", pre.pid)
+        owner = self.spawn_process(Path.home() / "Documents" / "owner-place.rbxlx")
+        code = self.leftover_job_code(self.dir / "place.rbxlx", "auto1", sleep=30,
+                                      extra=[("owner1", owner.pid)])
+        out = self.seat("--limit", "1", "--", sys.executable, "-c", code)
+        self.assertEqual(out.returncode, 124, out.stderr)
+        self.assertEqual(self.kills.read_text().split(), ["auto1"])
+
+    def test_never_closes_a_studio_that_was_already_open_or_not_in_scratch(self):
+        self.fake_flatpak()
+        pre = self.spawn_process(self.dir / "pre" / "place.rbxlx")
+        self.add_instance("pre1", pre.pid)
+        owner = self.spawn_process(Path.home() / "Documents" / "owner-place.rbxlx")
+        code = self.leftover_job_code(self.dir / "place.rbxlx", "auto1", extra=[("owner1", owner.pid)])
+        out = self.seat("--", sys.executable, "-c", code)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(self.kills.read_text().split(), ["auto1"])
+
+    def test_closes_a_leftover_opened_from_work_scratch(self):
+        self.fake_flatpak()
+        place = Path.home() / "Work" / "scratch" / "some-job" / "place.rbxlx"
+        code = self.leftover_job_code(place, "auto1")
+        out = self.seat("--", sys.executable, "-c", code)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(self.kills.read_text().split(), ["auto1"])
+
+    def test_a_reuse_job_never_closes_studio(self):
+        self.fake_flatpak()
+        code = self.leftover_job_code(self.dir / "place.rbxlx", "auto1")
+        out = self.seat("--reuse", "--", sys.executable, "-c", code)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertFalse(self.kills.exists())
 
     def test_a_ticket_left_by_a_dead_job_blocks_nobody(self):
         (self.dir / "studio-queue").mkdir()

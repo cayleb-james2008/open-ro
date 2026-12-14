@@ -13,6 +13,8 @@ asked, and every job's wait and hold time is added to studio-seat.log.
 --seat 2 runs the same, unchanged command in a box of its own: its own Wine prefix and Roblox sign-in, X
 displays, network (so its Studio MCP), flatpak instance list and /tmp. Nothing inside can see, drive, publish
 or close seat 1's Studio, and nothing outside sees seat 2's.
+After a seat 1 job ends, Studio instances it opened on a place under ~/Work/scratch or /tmp are closed safely;
+instances open before the job, the owner's own windows and --reuse jobs are left alone.
 Plain `flock ~/Work/scratch/studio-seat.lock` users still exclude these jobs, but only jobs run
 through this file yield to a publish. Exit 75 means the seat never came free.
 """
@@ -75,6 +77,56 @@ def close_studio(instances=()):
         instances = [line.split()[0] for line in ps.stdout.splitlines() if "org.vinegarhq.Vinegar" in line]
     for instance in instances:
         subprocess.run(["flatpak", "kill", str(instance)], capture_output=True)
+
+
+def vinegar_instances():
+    """(instance, pid) of running Vinegar flatpaks."""
+    ps = subprocess.run(["flatpak", "ps", "--columns=instance,pid,application"], capture_output=True, text=True)
+    found = []
+    for line in ps.stdout.splitlines():
+        parts = line.split()
+        if len(parts) >= 3 and parts[2] == "org.vinegarhq.Vinegar":
+            try:
+                found.append((parts[0], int(parts[1])))
+            except ValueError:
+                pass
+    return found
+
+
+def automation_place(pid):
+    """True when the process command line names a place (.rbxl/.rbxlx) under ~/Work/scratch or /tmp."""
+    roots = [(Path.home() / "Work" / "scratch").resolve(), Path("/tmp").resolve()]
+    try:
+        args = [a for a in Path(f"/proc/{pid}/cmdline").read_bytes().decode("utf-8", "ignore").split("\0") if a]
+    except OSError:
+        return False
+    try:
+        cwd = Path(os.readlink(f"/proc/{pid}/cwd"))
+    except OSError:
+        cwd = None
+    for arg in args:
+        if arg.startswith("-") or Path(arg).suffix.lower() not in (".rbxl", ".rbxlx"):
+            continue
+        try:
+            place = Path(arg).expanduser()
+            if not place.is_absolute():
+                if cwd is None:
+                    continue
+                place = cwd / place
+            place = place.resolve()
+        except (OSError, RuntimeError):
+            continue
+        if any(place.is_relative_to(root) for root in roots):
+            return True
+    return False
+
+
+def close_leftovers(before):
+    """Safely close Studio instances this job opened on an automation place and left running."""
+    leftovers = [instance for instance, pid in vinegar_instances()
+                 if instance not in before and automation_place(pid)]
+    if leftovers:
+        close_studio(leftovers)
 
 
 def give_up(*_):
@@ -254,10 +306,14 @@ def main():
     try:
         with held(args.publish, args.wait, reuse=args.reuse, label=command, number=args.seat,
                   signin=args.signin) as seat:
+            cleanup = args.seat == 1 and not args.reuse
+            before = {instance for instance, _ in vinegar_instances()} if cleanup else set()
             run = command if args.seat == 1 or os.environ.get("STUDIO_SEAT") == "2" else boxed(command)
             job = subprocess.Popen(run, pass_fds=(seat.fileno(),), env=dict(os.environ, STUDIO_SEAT_HELD="1"))
             try:
                 code = job.wait(args.limit)
+                if cleanup:
+                    close_leftovers(before)
                 if code and args.seat == 1 and not args.signin and signed_out(studio_logs()):
                     print("studio_seat: Studio signed out during this job (workflow 03 item 33)", file=sys.stderr)
                     return SIGNED_OUT
@@ -270,8 +326,8 @@ def main():
                     job.wait(180)
                 except subprocess.TimeoutExpired:
                     job.kill()
-                if args.seat == 1:
-                    close_studio()  # whatever the job left open
+                if cleanup:
+                    close_leftovers(before)
                 return 124
     except TimeoutError:
         print("studio_seat: the seat never came free", file=sys.stderr)
