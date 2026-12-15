@@ -29,11 +29,14 @@ owner(2026-12-14): "a 4x3 sheet for each animation", and "be sure these animatio
 
 The 16-pose sheet is now the reference: each animation (idle, attack, hit, skill, ultimate, defeat, victory, any further attack) gets its own sheet of 12 frames drawn in order, so the drawings themselves carry the motion.
 
-- Draw it locally, one sheet per submission, with the same prompt style and reference pictures as the 4x4 sheet and the kit's own 16-pose sheet as the **first** reference. Flat magenta, one row of cells per 4 frames, the held weapon named in every prompt.
-- Before drawing, check the sheet you attach is the character the game shows. A kit whose art was replaced can keep a stale sheet (seen 14 Dec 2026, two kits of one cast); then attach the shipped sprite instead.
-- Cut by shape, scale each sheet by matching the shipped sprite's head, snap to the kit's own shipped colours plus the sheet's effect colours, and stand frames on the shipped feet spot. Attacks and hits keep the shipped clip's time to the strike and its forward travel.
-- Read the palette size first: soft shipped art can hold tens of thousands of shades. Fit it to about 96 colours, and run batch image jobs under a memory cap (`systemd-run --user --scope -p MemoryMax=6G -p MemorySwapMax=0`).
-- Look at every sheet for: a held item vanishing or crossing the head, ground shadows, frames drawn bigger than the rest, dulled colours. Redraw with a new seed or drop the frame.
+- Draw it locally, one sheet per submission. **First reference:** a clean baseline of that character alone, cut from its own game art (a few keys on one row, no effects). **Second:** the character's Pinterest reference. Nothing else. Another character's sheet as a style example puts that character into cells (seen 14 Dec 2026: 3 to 4 cells of a 12-frame sheet).
+- Word the prompt positively. Naming an unwanted feature ("no white hair") makes the model draw it. Describe what must be in every cell (hair, eyes, outfit, weapon in hand), flat magenta, one figure per cell.
+- Before drawing, check the baseline is the character the game shows. A kit whose art was replaced can keep a stale sheet (two kits of one cast, 14 Dec 2026); then build the baseline from the shipped sprite.
+- Cut by figure, not by grid: models draw four rows, merge cells, or give an effect its own cell. Give loose effects to the figure behind them in the same row. Scale each sheet by matching the shipped sprite's head, snap to the kit's shipped colours plus the sheet's effect colours, stand frames on the shipped feet spot, and remove the ground line the model draws.
+- A team-up's light effect is drawn in code on the art grid, ahead of the hero: a drawn one is cut flat at its cell and covers the face.
+- Keep clips inside 1024x1024 (the engine's texture limit); trim only far-flung effect pixels.
+- Read the palette size first: soft shipped art can hold tens of thousands of shades. Fit it to about 96 colours. Run batch image jobs in their own unit under a memory cap (`systemd-run --user --scope -p MemoryMax=6G -p MemorySwapMax=0`): a job that runs out of memory inside the desktop session's unit takes the whole session down with it.
+- Look at every cell for: another character, a held item vanishing or crossing the head, figures drawn at another size, dulled colours. Unreviewed clips stay out of the folder the game packer reads.
 
 While the move sheets are still drawing, `recipes/skill_cast.json`, `ultimate.json`, `defeat.json` and `victory.json` animate the moves the 16-pose sheet already holds, which no idle, attack or hit recipe uses.
 
