@@ -92,6 +92,7 @@ owner(2026-12-14): "gojo is leaking out in those sheets, you gotta make and give
 
 - A cast "style anchor" (another character's sheet) put that character's face and hair into three or four frames per sheet.
 - Build one baseline per character from its own game art: two or three clean poses, no effects, one ground line. Attach it and the character's own reference picture, nothing else.
+- Never name what you do not want. "No white hair, no blindfold" drew exactly that, with no picture of that character attached. Describe only what should appear.
 - Check every cell for another character's features before using a sheet. This replaces the preset's cast anchor when sheets are drawn locally.
 
 ## Not yet settled
