@@ -37,6 +37,7 @@ Reference sources studied on 2026-12-12:
    - Downscale so `max(width, height) <= 1024` *before* measuring the inner solid dark rectangle for `Rect.new(left, top, right, bottom)`. Roblox downscales uploaded images larger than `1024px` on the long side and applies `SliceCenter` in stored pixel coordinates — measuring before scaling causes blurry/misaligned 9-slice corners.
 3. **Never put heavy dark-tinted `UIGradient` on a `TextButton`:** `UIGradient` multiplies `TextColor3` too! Drive button hue via `BackgroundColor3` + a neutral white `ColorSequence(#FFFFFF -> #D0D8E8)` `UIGradient` so white label text stays crisp on dark/red/grey buttons.
 4. **Match `ScaleType` cleanly:** `ScaleType.Fit` + `UIAspectRatioConstraint` (or matching aspect container) for logos/icons; `ScaleType.Slice` + measured `SliceCenter` + tuned `SliceScale` for resizable panels.
+5. **`UIListLayout` + `AutomaticSize` X trap:** It sums full-width bevel children and runs the row off screen. Lay out an inner row instead, and check real Studio play for elements wider than the viewport (mockups miss it).
 
 ---
 
