@@ -457,14 +457,55 @@ def test_stage1_previz_ass_captions_and_low_fps_gate() -> None:
             count=1,
             story_format="sanji-30s",
         )
-        # Stage 1 previz generates 3D-perspective blocking MP4s + Fredoka BorderStyle=1 ASS captions (no dark box)
-        res_p = mod.render_previz(batch_path=out_dir / "batch.json")
+        # Stage 1 default is town-story-engine (mocked cleanly here, plus real dry-run check)
+        res_tse_dry = mod.render_previz(batch_path=out_dir / "batch.json", dry_run=True)
+        assert res_tse_dry["previz_engine"] == "town-story-engine"
+        plan_path = Path(res_tse_dry["posts"][0]["plan_json"])
+        assert plan_path.is_file()
+        plan_data = json.loads(plan_path.read_text(encoding="utf-8"))
+        assert plan_data["cast"] == {"hero": "red", "rival": "kai", "boss": "fogg"}
+        assert plan_data["beats"][0]["do"][0]["do"] == "run"
+
+        # Pillow fallback still testable explicitly when requested
+        res_p = mod.render_previz(batch_path=out_dir / "batch.json", previz_engine="pillow-fallback")
         assert res_p["ok"] is True
+        assert res_p["previz_engine"] == "pillow-fallback"
         ass_path = Path(res_p["posts"][0]["captions_ass"])
         assert ass_path.is_file()
         ass_txt = ass_path.read_text(encoding="utf-8")
         assert "Fredoka" in ass_txt and "BorderStyle" in ass_txt
         assert "REAL IN-GAME FOOTAGE" not in ass_txt
+
+        # Verify town-story-engine subprocess orchestration writes story_video + captions_burned=True
+        fake_engine = root / "tse"
+        (fake_engine / "bounce" / "clips").mkdir(parents=True)
+        (fake_engine / "make_video.py").write_text("# mock\n")
+
+        def fake_tse_runner(cmd, **kw):
+            if "check" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, stdout="0 problem(s)\n", stderr="")
+            if "preview" in cmd or "final" in cmd:
+                slug = cmd[-1]
+                out_vid = fake_engine / "bounce" / "clips" / slug / "out.mp4"
+                _make_synth_clip(out_vid, duration=2.0)
+                return subprocess.CompletedProcess(cmd, 0, stdout="done", stderr="")
+            if "ffmpeg" in cmd[0] or (len(cmd) > 1 and "ffmpeg" in cmd[1]):
+                dest = Path(cmd[-1])
+                if dest.suffix == ".mp4":
+                    _make_synth_clip(dest, duration=1.0)
+                else:
+                    dest.write_bytes(b"\x89PNG\r\n\x1a\nfake")
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+        res_tse = mod.render_previz(
+            batch_path=out_dir / "batch.json",
+            previz_engine="town-story-engine",
+            engine_dir=fake_engine,
+            engine_python=Path(sys.executable),
+            runner=fake_tse_runner,
+        )
+        assert res_tse["posts"][0]["captions_burned"] is True
+        assert Path(res_tse["posts"][0]["story_video"]).is_file()
 
         # Stage 2 dry-run sees Stage-1 previz and routes through video-ref enhancement
         rc_res = mod.render_clips(

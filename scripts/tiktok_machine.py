@@ -40,6 +40,15 @@ DEFAULT_VIDEO_MODEL = "Omni 1.2 Flash"
 DEFAULT_COMPOSITION_ENGINE = "openmotion"
 DEFAULT_STORY_FORMAT = "in-this-town"
 STORY_FORMATS = ("in-this-town", "sanji-30s")
+DEFAULT_PREVIZ_ENGINE = "town-story-engine"
+PREVIZ_ENGINES = ("town-story-engine", "pillow-fallback")
+DEFAULT_TOWN_STORY_DIR = Path(
+    os.environ.get("OPENRO_TOWN_STORY_ENGINE", "/home/cayleb/Work/scratch/games-20261214/in-this-town-audit/town-story-engine")
+)
+DEFAULT_TOWN_STORY_PY = Path(
+    os.environ.get("OPENRO_TOWN_STORY_PYTHON", "/home/cayleb/Work/scratch/games-20261214/town-story-venv/bin/python")
+)
+CAPPED_BIN = Path("/home/cayleb/Work/scratch/games-20261214/capped")
 MIN_UNIQUE_FPS = 18.0
 ASSETS_FONTS_DIR = HERE.parent / "assets" / "fonts"
 FREDOKA_FONT_PATH = ASSETS_FONTS_DIR / "Fredoka-var.ttf"
@@ -350,7 +359,7 @@ def _build_eleven_beat_script(
         f"Then {enemy_clean} woke up early, slammed the floor, and knocked my squad down to one single HP while the raid timer bled red!",
         f"I tried ninety-nine pulls, watched every orb shatter empty, and lost three straight runs with ten seconds left on the clock.",
         f"Wait—that is when I noticed {enemy_clean} flashes purple right before the slam, leaving the core wide open.",
-        f"So on my very last coin I unleashed the secret {hero_clean} ultimate straight into {enemy_clean}'s weak spot and watched the entire raid ignite!",
+        f"So on my very last coin I unleashed the secret {hero_clean} ultimate straight into {enemy_clean}'s weak point and watched the entire raid ignite!",
         f"Now {raid_clean} bows to {hero_clean}, and everyone begs for code {code} before queuing next. Good luck beating my clear.",
     ]
     beats = [
@@ -863,7 +872,7 @@ def write_trending_ass_captions(
     return out_ass
 
 
-def _render_shot_previz_mp4(
+def _render_pillow_fallback_mp4(
     out_mp4: Path,
     *,
     camera_style: str,
@@ -871,7 +880,7 @@ def _render_shot_previz_mp4(
     duration_s: float = 8.0,
     fps: int = 30,
 ) -> tuple[Path, Path]:
-    """Render Stage-1 $0 code-animated 3D-perspective Roblox previz clip (dynamic camera cuts every 1.6-2.2s)."""
+    """Optional offline 2D perspective fallback ONLY when `--previz-engine pillow-fallback` is explicitly requested."""
     import math
     from PIL import Image, ImageDraw
 
@@ -935,19 +944,262 @@ def _render_shot_previz_mp4(
     return start_img_path, end_img_path
 
 
+def build_town_story_plan(
+    *,
+    post: dict[str, Any],
+    manifest: dict[str, Any],
+) -> tuple[str, dict[str, Any]]:
+    """Build valid MIT `town-story-engine` script.txt + plan.json with real 3D Roblox sets, cast, and spring acting."""
+    narration = str(post.get("narration_script") or "").strip()
+    if not narration:
+        narration = f"In this world, {manifest.get('enemy_name', 'boss')} rules {manifest.get('raid_or_event', 'raid')}. Now watch me win."
+    raw_sentences = [s.strip() for s in re.findall(r"[^.!?]+[.!?\"]*", narration) if s.strip()]
+    # Merge tiny micro-sentences (< 6 words, e.g. "And me?") into the following beat so cuts stay >= 1.5s.
+    sentences: list[str] = []
+    carry = ""
+    for sent in raw_sentences:
+        merged = f"{carry} {sent}".strip() if carry else sent
+        if len(merged.split()) < 6:
+            carry = merged
+            continue
+        sentences.append(merged)
+        carry = ""
+    if carry:
+        if sentences:
+            sentences[-1] = f"{sentences[-1]} {carry}".strip()
+        else:
+            sentences.append(carry)
+
+    sets_cycle = ("maze_gate", "baseplate", "maze_hall", "park", "school_front")
+    beats: list[dict[str, Any]] = []
+    for idx, line in enumerate(sentences):
+        low = line.lower()
+        if re.search(r"\b(?:gate|gates|door|doors)\b", low):
+            set_name = "maze_gate"
+        elif re.search(r"\b(?:school|hall|locker)\b", low):
+            set_name = "school_front"
+        elif re.search(r"\b(?:park|bench|trees?)\b", low):
+            set_name = "park"
+        else:
+            set_name = sets_cycle[idx % len(sets_cycle)]
+
+        place = {
+            "hero": [-3.2, 1.0, -10],
+            "rival": [3.8, 0.8, 10],
+            "boss": [0.3, -2.8, 0],
+        }
+        if idx == 0:
+            # Start hero further back and sprint forward toward +y so hook moves >= 2.5 studs while facing camera.
+            place["hero"] = [-3.2, -3.8, 0]
+            do_list = [
+                {"who": "hero", "do": "run", "to": [-3.2, 1.0], "at": 0},
+                {"who": "hero", "do": "face", "face": "shock", "at": "w3"},
+                {"who": "rival", "do": "wave", "at": "w2"},
+            ]
+        elif idx == len(sentences) - 1:
+            do_list = [
+                {"who": "hero", "do": "jump", "at": "w1"},
+                {"who": "hero", "do": "face", "face": "joy", "at": "w2"},
+                {"who": "boss", "do": "face", "face": "worried", "at": "w3"},
+            ]
+        elif idx % 3 == 1:
+            place["rival"] = [3.8, -2.4, 0]
+            do_list = [
+                {"who": "rival", "do": "walk", "to": [3.8, 0.8], "at": 0},
+                {"who": "hero", "do": "face", "face": "angry", "at": "w1"},
+                {"who": "boss", "do": "face", "face": "smug", "at": "w2"},
+            ]
+        elif idx % 3 == 2:
+            do_list = [
+                {"who": "hero", "do": "fall", "at": "w2"},
+                {"who": "hero", "do": "get_up", "at": "w6"},
+                {"who": "boss", "do": "face", "face": "grin", "at": "w1"},
+            ]
+        else:
+            place["hero"] = [-3.2, -2.2, 0]
+            do_list = [
+                {"who": "hero", "do": "run", "to": [-3.2, 1.0], "at": "w0"},
+                {"who": "hero", "do": "face", "face": "shock", "at": "w2"},
+            ]
+
+        if re.search(r"\bpoint(?:s|ed|ing)?\b", low) and not any(d.get("do") == "point" for d in do_list):
+            do_list.append({"who": "rival", "do": "point", "xy": [0.3, -2.8], "at": "w2"})
+
+        n_words = len(line.split())
+        cut_indices = [0] + [k for k in range(6, max(7, n_words - 2), 6)]
+        shot_targets = ("hero", "boss", "rival")
+        shots: list[dict[str, Any]] = []
+        for c_idx, w_idx in enumerate(cut_indices):
+            target = "hero" if (idx == 0 and c_idx == 0) else shot_targets[(idx + c_idx) % len(shot_targets)]
+            az = -8 if target == "hero" else (8 if target == "rival" else 0)
+            shots.append(
+                {
+                    "at": 0 if w_idx == 0 else f"w{w_idx}",
+                    "on": target,
+                    "size": "medium",
+                    "height": "chest",
+                    "az": az,
+                    "world_az": True,
+                    "follow": bool(idx == 0 and c_idx == 0),
+                }
+            )
+
+        beats.append(
+            {
+                "text": line,
+                "set": set_name,
+                "place": place,
+                "do": do_list,
+                "shots": shots,
+                "life": [0, 0],
+            }
+        )
+    plan = {
+        "cast": {"hero": "red", "rival": "kai", "boss": "fogg"},
+        "beats": beats,
+    }
+    return " ".join(sentences), plan
+
+
+def _run_town_story_previz(
+    *,
+    post: dict[str, Any],
+    manifest: dict[str, Any],
+    base_dir: Path,
+    engine_dir: Path,
+    engine_python: Path,
+    quality: str = "preview",
+    dry_run: bool = False,
+    runner: Callable[..., subprocess.CompletedProcess] = subprocess.run,
+) -> dict[str, Any]:
+    """Stage 1 ($0): Render real 3D Roblox avatars, clothing, spring-bounce sets & voice via MIT `town-story-engine`."""
+    if not engine_dir.is_dir() or not (engine_dir / "make_video.py").is_file():
+        raise FileNotFoundError(
+            f"town-story-engine not found at {engine_dir}; set OPENRO_TOWN_STORY_ENGINE or pass --engine-dir"
+        )
+    post_dir = base_dir / post["id"]
+    previz_dir = post_dir / "previz"
+    previz_dir.mkdir(parents=True, exist_ok=True)
+    slug = re.sub(r"[^a-z0-9_]", "_", f"openro_{manifest.get('game_name', 'game')}_{post['id']}".lower())[:48]
+    clip_dir = engine_dir / "bounce" / "clips" / slug
+    audio_dir = clip_dir / "audio"
+    audio_dir.mkdir(parents=True, exist_ok=True)
+
+    script_text, plan = build_town_story_plan(post=post, manifest=manifest)
+    (clip_dir / "script.txt").write_text(script_text + "\n", encoding="utf-8")
+    (clip_dir / "plan.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
+    story_py = clip_dir / "story.py"
+    if not story_py.exists():
+        story_py.write_text(
+            'import os, sys\n'
+            'sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools"))\n'
+            'import plan_story\n'
+            'FPS, SEGMENTS, frames_of, build = plan_story.load(os.path.dirname(os.path.abspath(__file__)))\n',
+            encoding="utf-8",
+        )
+
+    py_bin = str(engine_python if engine_python.is_file() else sys.executable)
+    target_sec = "48" if manifest.get("story_format", DEFAULT_STORY_FORMAT) == "in-this-town" else "25"
+    prefix = [str(CAPPED_BIN)] if (CAPPED_BIN.is_file() and os.access(CAPPED_BIN, os.X_OK)) else []
+    cmd_voice = [py_bin, "make_video.py", "voice", slug, "--target", target_sec]
+    cmd_check = [py_bin, "make_video.py", "check", slug]
+    cmd_render = prefix + ["timeout", "600", py_bin, "make_video.py", "final" if quality == "final" else "preview", slug]
+
+    out_story = previz_dir / "town_story_3d.mp4"
+    if dry_run:
+        return {
+            "post": post["id"],
+            "previz_engine": "town-story-engine",
+            "clip_name": slug,
+            "plan_json": str(clip_dir / "plan.json"),
+            "story_video": str(out_story),
+            "commands": [" ".join(cmd_voice), " ".join(cmd_check), " ".join(cmd_render)],
+        }
+
+    runner(cmd_voice, cwd=engine_dir, stdin=subprocess.DEVNULL, check=True)
+    chk = runner(cmd_check, cwd=engine_dir, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False)
+    if chk.returncode != 0 or ("0 problem(s)" not in (chk.stdout or "")):
+        raise RuntimeError(f"town-story-engine staging check failed for {slug}:\n{chk.stdout}\n{chk.stderr}")
+    runner(cmd_render, cwd=engine_dir, stdin=subprocess.DEVNULL, check=True)
+
+    rendered_mp4 = clip_dir / "out.mp4"
+    _require_existing_file("town-story-engine output video", rendered_mp4)
+    shutil.copy2(rendered_mp4, out_story)
+    post["previz_engine"] = "town-story-engine"
+    post["story_video"] = str(out_story.relative_to(base_dir))
+    post["captions_burned"] = True
+
+    # Slice Stage-1 segments + endpoints for optional Stage-2 Flow Omni enhancement.
+    clips_meta = post.get("clips", [])
+    total_dur = max(1.0, float(_ffprobe_info(out_story).get("duration") or 12.0))
+    seg_dur = total_dur / max(1, len(clips_meta))
+    previz_paths: list[str] = []
+    for idx, clip in enumerate(clips_meta):
+        p_rel = clip.get("previz_file") or f"{post['id']}/previz/{clip['id']}_previz.mp4"
+        p_out = base_dir / p_rel
+        p_out.parent.mkdir(parents=True, exist_ok=True)
+        t0 = idx * seg_dur
+        runner(
+            prefix + [
+                "ffmpeg", "-y", "-ss", f"{t0:.2f}", "-t", f"{seg_dur:.2f}", "-i", str(out_story),
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", str(p_out),
+            ],
+            capture_output=True,
+            check=True,
+        )
+        st_png = p_out.with_name(p_out.stem + "_start.png")
+        en_png = p_out.with_name(p_out.stem + "_end.png")
+        runner(["ffmpeg", "-y", "-i", str(p_out), "-vframes", "1", str(st_png)], capture_output=True, check=True)
+        runner(["ffmpeg", "-y", "-sseof", "-0.1", "-i", str(p_out), "-update", "1", "-vframes", "1", str(en_png)], capture_output=True, check=True)
+        clip["previz_file"] = p_rel
+        clip["previz_start"] = str(st_png.relative_to(base_dir))
+        clip["previz_end"] = str(en_png.relative_to(base_dir))
+        previz_paths.append(str(p_out))
+
+    return {
+        "post": post["id"],
+        "previz_engine": "town-story-engine",
+        "story_video": str(out_story),
+        "previz_clips": previz_paths,
+        "captions_burned": True,
+    }
+
+
 def render_previz(
     *,
     batch_path: Path,
     post_filter: str | None = None,
     dry_run: bool = False,
+    previz_engine: str = DEFAULT_PREVIZ_ENGINE,
+    engine_dir: Path = DEFAULT_TOWN_STORY_DIR,
+    engine_python: Path = DEFAULT_TOWN_STORY_PY,
+    quality: str = "preview",
+    runner: Callable[..., subprocess.CompletedProcess] = subprocess.run,
 ) -> dict[str, Any]:
-    """Stage 1 ($0): Generate dynamic-camera code previz clips, TTS/timed ASS captions, and endpoint frames."""
+    """Stage 1 ($0): Build real 3D Blender Roblox story previz via `town-story-engine` (or explicit `pillow-fallback`)."""
+    if previz_engine not in PREVIZ_ENGINES:
+        raise ValueError(f"previz_engine must be one of {PREVIZ_ENGINES} (got {previz_engine!r})")
     manifest = json.loads(batch_path.read_text(encoding="utf-8"))
     base_dir = batch_path.parent
     built: list[dict[str, Any]] = []
     for post in manifest.get("posts", []):
         if post_filter and post["id"] != post_filter:
             continue
+        if previz_engine == "town-story-engine":
+            built.append(
+                _run_town_story_previz(
+                    post=post,
+                    manifest=manifest,
+                    base_dir=base_dir,
+                    engine_dir=engine_dir,
+                    engine_python=engine_python,
+                    quality=quality,
+                    dry_run=dry_run,
+                    runner=runner,
+                )
+            )
+            continue
+
         post_dir = base_dir / post["id"]
         narration = str(post.get("narration_script") or "")
         clips_meta = post.get("clips", [])
@@ -961,7 +1213,7 @@ def render_previz(
             for clip in clips_meta:
                 p_rel = clip.get("previz_file") or f"{post['id']}/previz/{clip['id']}_previz.mp4"
                 p_out = base_dir / p_rel
-                st_png, en_png = _render_shot_previz_mp4(
+                st_png, en_png = _render_pillow_fallback_mp4(
                     p_out,
                     camera_style=clip.get("camera", "low_wide_rush"),
                     label=clip["id"],
@@ -971,12 +1223,12 @@ def render_previz(
                 clip["previz_start"] = str(st_png.relative_to(base_dir))
                 clip["previz_end"] = str(en_png.relative_to(base_dir))
                 previz_paths.append(p_out)
-            built.append({"post": post["id"], "previz_clips": [str(p) for p in previz_paths], "captions_ass": str(ass_path)})
+            built.append({"post": post["id"], "previz_engine": "pillow-fallback", "previz_clips": [str(p) for p in previz_paths], "captions_ass": str(ass_path)})
         else:
-            built.append({"post": post["id"], "previz_clips": [str(base_dir / c["previz_file"]) for c in clips_meta], "captions_ass": str(ass_path)})
+            built.append({"post": post["id"], "previz_engine": "pillow-fallback", "previz_clips": [str(base_dir / c["previz_file"]) for c in clips_meta], "captions_ass": str(ass_path)})
     if not dry_run:
         batch_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    return {"ok": True, "dry_run": dry_run, "posts": built}
+    return {"ok": True, "dry_run": dry_run, "previz_engine": previz_engine, "posts": built}
 
 
 def assemble_vertical_post(
@@ -995,6 +1247,7 @@ def assemble_vertical_post(
     narration_script: str = "",
     music_bed: Path | None = None,
     min_unique_fps: float = MIN_UNIQUE_FPS,
+    burn_captions: bool = True,
 ) -> dict[str, Any]:
     if not clip_paths:
         raise ValueError("clip_paths must contain at least one video file")
@@ -1022,7 +1275,7 @@ def assemble_vertical_post(
     ] + [(gameplay_clip, gp_info, True)]
 
     story_dur = sum(max(0.5, info["duration"]) for _, info, is_gp in all_video_inputs if not is_gp)
-    if captions_ass is None and (narration_script.strip() or hook_text.strip()):
+    if burn_captions and captions_ass is None and (narration_script.strip() or hook_text.strip()):
         captions_ass = out_path.with_suffix(".ass")
         write_trending_ass_captions(narration_script or hook_text, story_dur + gp_dur, captions_ass)
 
@@ -1048,10 +1301,10 @@ def assemble_vertical_post(
             )
         concat_inputs.append(f"[v{idx}][a{idx}]")
 
-    # Concatenate story + seamless gameplay, then burn clean Fredoka center-pop captions (NO box!).
+    # Concatenate story + seamless gameplay, then burn clean Fredoka center-pop captions when not already burned.
     story_n = len(all_video_inputs)
     filter_parts.append(f"{''.join(concat_inputs)}concat=n={story_n}:v=1:a=1[vstory_raw][astory]")
-    if captions_ass is not None and captions_ass.is_file():
+    if burn_captions and captions_ass is not None and captions_ass.is_file():
         ass_esc = _escape_filter_path(captions_ass)
         fonts_esc = _escape_filter_path(ASSETS_FONTS_DIR if ASSETS_FONTS_DIR.is_dir() else Path(font).parent if font else Path("/usr/share/fonts"))
         filter_parts.append(f"[vstory_raw]ass='{ass_esc}':fontsdir='{fonts_esc}',format=yuv420p[vstory]")
@@ -1439,8 +1692,12 @@ def main(argv: list[str] | None = None) -> int:
     p_plan.add_argument("--reward", default="500 Coins + 1 Free Rare Summon")
     p_plan.add_argument("--start-index", type=int, default=1)
 
-    p_previz = sub.add_parser("render-previz", help="Stage 1 ($0): build code-animated dynamic-camera 3D previz + ASS captions")
+    p_previz = sub.add_parser("render-previz", help="Stage 1 ($0): build real 3D Blender Roblox story previz via town-story-engine")
     p_previz.add_argument("--batch", required=True, type=Path)
+    p_previz.add_argument("--previz-engine", choices=PREVIZ_ENGINES, default=DEFAULT_PREVIZ_ENGINE)
+    p_previz.add_argument("--engine-dir", type=Path, default=DEFAULT_TOWN_STORY_DIR)
+    p_previz.add_argument("--engine-python", type=Path, default=DEFAULT_TOWN_STORY_PY)
+    p_previz.add_argument("--quality", choices=["preview", "final"], default="preview")
     p_previz.add_argument("--post", help="Optional single post id")
     p_previz.add_argument("--dry-run", action="store_true")
 
@@ -1507,7 +1764,15 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.cmd == "render-previz":
-        res = render_previz(batch_path=args.batch, post_filter=args.post, dry_run=args.dry_run)
+        res = render_previz(
+            batch_path=args.batch,
+            post_filter=args.post,
+            dry_run=args.dry_run,
+            previz_engine=args.previz_engine,
+            engine_dir=args.engine_dir,
+            engine_python=args.engine_python,
+            quality=args.quality,
+        )
         print(json.dumps(res, indent=2))
         return 0
 
@@ -1557,9 +1822,12 @@ def main(argv: list[str] | None = None) -> int:
             if args.post and post["id"] != args.post:
                 continue
             clips = [base_dir / c["file"] for c in post.get("clips", [])]
+            story_vid = (base_dir / post["story_video"]) if post.get("story_video") else None
+            # Prefer Omni-enhanced clips if all rendered, else cleanly use town-story-engine's rendered 3D out.mp4.
+            use_story_vid = story_vid is not None and story_vid.is_file() and not all(p.is_file() for p in clips)
             ass_rel = post.get("captions_ass")
             rec = assemble_vertical_post(
-                clip_paths=clips,
+                clip_paths=[story_vid] if use_story_vid else clips,
                 gameplay_clip=Path(post.get("gameplay_clip") or manifest["gameplay_clip"]),
                 game_logo=Path(post.get("game_logo") or manifest["game_logo"]),
                 out_path=base_dir / post["output_video"],
@@ -1571,6 +1839,7 @@ def main(argv: list[str] | None = None) -> int:
                 narration_script=str(post.get("narration_script") or ""),
                 music_bed=args.music_bed,
                 min_unique_fps=args.min_unique_fps,
+                burn_captions=not (use_story_vid and bool(post.get("captions_burned", False))),
             )
             results.append(rec)
         print(json.dumps({"ok": True, "assembled": len(results), "results": results}, indent=2))
