@@ -16,8 +16,9 @@ On-demand Open-Ro playbook workflow (explicitly **not** an unattended background
   - **Primary TikTok short-story ad style:** Use **blocky Roblox-esque R6/R15 characters** in Roblox scenes (even for APX/UACG) so viewers recognize on Frame 1 that it is a Roblox game.
   - **A/B test deliverable:** For non-Roblox-character games (APX, UACG), ship side-by-side comparison iterations (1 Roblox-esque character iteration + 1 native in-game character iteration: 2D pixel art for APX, illustrated card art for UACG).
   - **3D Roblox games** (Steal and Smith, Seal an Anime, Fly Anime into Space, future 3D games): **blocky Roblox-esque R6/R15 characters** inside Roblox scenes rather than real-world 2D anime characters.
-- **Video clips:** `scripts/flow_omni_video.py` driving **Google Flow `Omni 1.2 Flash`** (`9:16`, `720p`, `Frames` mode, `x1`, `~24 credits` per 8s clip, native voice + SFX baked into each clip) over the shared Chromium CDP `9222` profile.
-- **Vertical assembly:** `scripts/tiktok_machine.py assemble` stitches clips to `1080x1920` 30fps H.264/AAC, normalizes audio to `-14 LUFS`, burns TikTok-safe-zone hook text + top game title badge + CTA end-card (`CODE: <CODE>`), and verifies streams with `ffprobe`.
+- **Video clips:** `scripts/flow_omni_video.py` driving **Google Flow `Omni 1.2 Flash`** (`9:16`, `720p`, `Frames` mode, `x1`, `~15–24 credits` per 8s clip, native voice + SFX baked into each clip) over the shared Chromium CDP `9222` profile.
+- **Real gameplay + centered logo wrap-up + OpenMotion polish (`owner, 2026-12-15`):** Every short-story video MUST embed a **real Studio gameplay clip from the actual game** (`--gameplay-clip`), finish with a **centered game-logo + `CODE: <CODE>` wrap-up scene** (`--game-logo`), and compose motion-graphics transitions/outro polish through **OpenMotion** (`openmotion_*` MCP tools / `openmotion-director` + `openmotion-production`, never hand-editing `~/.local/share/openmotion/data/*.json`). `scripts/tiktok_machine.py assemble` provides the headless FFmpeg verification path (`1080x1920`, `30fps`, `-14 LUFS`, embedding both gameplay cut and centered logo wrap-up).
+- **Open-source Roblox viral-short baselines (`playbook/references/open-source-tools.md`):** Positive-only Roblox R6 traits (`2x2x1` torso, flush `1x2x1` limbs, `1x2x1` beveled rectangular block hands, `1.2x1.2x1.2` rounded barrel head, flat 2D face decals, glossy `SmoothPlastic`; never put defect words like `"no fingers"` in positive prompts) adapted from MIT `yuzhang-zhong/roblox-style-video`, Frame-1 motion filling within `6` frames + varied hook actions adapted from MIT `CocajolaOffical/town-story-engine`, and readable character by `1.5s` / `1.4–2.6s` median cuts / `8–12 dB` ducked music bed adapted from MIT `laSenu/roblox-in-this-town`.
 - **Account-locked upload:** `scripts/tiktok_machine.py upload` enforces a fail-closed `--expected-handle` check against live TikTok Studio (`tiktok.com/tiktokstudio`) before touching the upload page, defaults to `--draft`, and refuses live `--publish` unless `--armed` is passed after explicit owner approval. Verified (`2026-12-15`): TikTok Studio Desktop Web on `@harmony.games.rblx` currently exposes only `[Post]` (`post_video_button`) and `[Discard]` (`discard_post_button`) with **no `Save draft` button**, so `--mode draft` verifies upload/handle without submitting and waits for explicit owner choice (local review, private `Only you`, `Schedule`, or armed live `--publish`).
 - **Separation rule:** Keep Roblox Home / game-page gameplay preview videos (`playbook/workflows/09-gameplay-video.md`, real Studio footage, zero voiceover/overlays) strictly separate from external TikTok story posts.
 
@@ -26,11 +27,11 @@ On-demand Open-Ro playbook workflow (explicitly **not** an unattended background
 ### Step 0 — Viral hook teardown & real-game grounding (never generic slop)
 owner(2026-12-15): `"You gotta include the actual enemies. You can't just have the story be a short story of random slop. It has to be actual references from the game. The enemies that chase the character could be enemies that are in a raid in our game or from the event or something."`
 1. Read the target game's real boss/enemy/raid/event configs and art assets BEFORE writing any prompt.
-2. Every post MUST name a real in-game enemy (`--enemy`), attach that enemy's real reference image (`--enemy-ref`), and set the conflict inside a real in-game raid/boss fight/event (`--raid-or-event`). Generic villains ("bullies", "demon boss", "shadow boss") fail `check-grounding` / `render-clips`.
+2. Every post MUST name a real in-game enemy (`--enemy`), attach that enemy's real reference image (`--enemy-ref`), set the conflict inside a real in-game raid/boss fight/event (`--raid-or-event`), include a **real Studio gameplay clip** (`--gameplay-clip`), and include a **centered game logo PNG** (`--game-logo`) for OpenMotion composition (`openmotion_brief.json`). Generic villains ("bullies", "demon boss", "shadow boss") or missing gameplay/logo/OpenMotion config fail `check-grounding` / `render-clips` / `assemble`.
 3. Pull 3 breakout Roblox story TikToks in the same genre and verify:
-   - Something moves **straight toward the camera on frame 1** (2-second hold rate is the primary KPI).
-   - No shot holds longer than **3 seconds**.
-   - The 5-beat story mirrors the actual in-game loop: **Hook -> Weak Start -> Conflict -> Secret/Ultimate Comeback -> Payoff + CTA**.
+   - Motion fills the frame within the **first 6 frames** (character readable by `1.5s`, payoff moment first — vary hook action per video).
+   - No shot holds longer than **3 seconds** (median `1.4–2.6s`).
+   - The 6-beat story mirrors the actual in-game loop: **Hook -> Weak Start -> Conflict -> Secret/Ultimate Comeback -> Real Gameplay Cut -> Centered Logo + CTA Code Wrap-Up**.
 
 ### Step 1 — Plan the daily batch (`scripts/tiktok_machine.py plan`)
 ```bash
@@ -41,6 +42,8 @@ python3 scripts/tiktok_machine.py plan \
   --enemy "Ant King" \
   --enemy-ref <path/to/enemy_ref.png> \
   --raid-or-event "Jeju Ant Cave Raid" \
+  --gameplay-clip <path/to/real_gameplay.mp4> \
+  --game-logo <path/to/game_logo.png> \
   --out <scratch-or-game-dir>/tiktok-batch-YYYY-MM-DD \
   --count 5 \
   --code-prefix APX \
@@ -63,7 +66,8 @@ python3 scripts/tiktok_machine.py render-clips --batch <dir>/batch.json --max-cr
 python3 scripts/tiktok_machine.py render-clips --batch <dir>/batch.json --max-credits 450
 ```
 
-### Step 4 — Assemble verified 1080x1920 vertical MP4s
+### Step 4 — Compose polished 1080x1920 vertical MP4s (OpenMotion + Gameplay Cut + Centered Logo Wrap-Up)
+Use **OpenMotion** (`openmotion_*` MCP tools per `openmotion` skill, driving `<post_id>/openmotion_brief.json`) to compose the AI story clips -> punchy transition into the **real gameplay clip** -> **centered animated Game Logo + `PLAY ON ROBLOX` + `CODE: <CODE>` wrap-up scene**, exported at `1080x1920` `30fps` `-14 LUFS` (and verify/fallback via `tiktok_machine.py assemble`):
 ```bash
 python3 scripts/tiktok_machine.py assemble --batch <dir>/batch.json
 ```

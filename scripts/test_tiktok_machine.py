@@ -57,6 +57,17 @@ def _make_synth_clip(path: Path, *, duration: float = 2.0, color: str = "0x1a1f3
     assert proc.returncode == 0, proc.stderr
 
 
+def _make_synth_logo(path: Path) -> Path:
+    from PIL import Image, ImageDraw
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    im = Image.new("RGBA", (320, 180), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle([12, 12, 308, 168], radius=24, fill=(56, 189, 248, 255), outline=(255, 255, 255, 255), width=6)
+    im.save(path)
+    return path
+
+
 def test_flow_omni_module_defaults_and_credit_parser() -> None:
     flow = _load(FLOW_PATH, "flow_omni_video")
     assert flow.DEFAULT_MODEL == "Omni 1.2 Flash"
@@ -73,6 +84,9 @@ def test_plan_generates_daily_batch_and_luau_codes() -> None:
         ref.write_bytes(b"\x89PNG\r\n\x1a\nfake")
         enemy_ref = root / "enemy_ref.png"
         enemy_ref.write_bytes(b"\x89PNG\r\n\x1a\nfake")
+        gp_clip = root / "gameplay.mp4"
+        _make_synth_clip(gp_clip, duration=1.5, color="0x224488", freq=480)
+        logo = _make_synth_logo(root / "game_logo.png")
         out_dir = root / "batch"
 
         manifest = mod.create_daily_batch(
@@ -82,6 +96,8 @@ def test_plan_generates_daily_batch_and_luau_codes() -> None:
             enemy_name="Ant King",
             enemy_ref=enemy_ref,
             raid_or_event="Jeju Ant Cave Raid",
+            gameplay_clip=gp_clip,
+            game_logo=logo,
             out_dir=out_dir,
             count=5,
             code_prefix="SHADOW",
@@ -93,6 +109,9 @@ def test_plan_generates_daily_batch_and_luau_codes() -> None:
         assert manifest["game_name"] == "Anime Card Legends"
         assert manifest["enemy_name"] == "Ant King"
         assert manifest["raid_or_event"] == "Jeju Ant Cave Raid"
+        assert manifest["composition_engine"] == "openmotion"
+        assert manifest["gameplay_clip"] == str(gp_clip)
+        assert manifest["game_logo"] == str(logo)
         assert manifest["expected_handle"] == "@acl.roblox"
         assert manifest["video_model"] == "Omni 1.2 Flash"
         assert manifest["image_engine"] == "chatgpt-imagegen"
@@ -103,14 +122,20 @@ def test_plan_generates_daily_batch_and_luau_codes() -> None:
         assert codes == ["SHADOW01", "SHADOW02", "SHADOW03", "SHADOW04", "SHADOW05"]
 
         for post in manifest["posts"]:
-            assert len(post["beats"]) == 5
+            assert len(post["beats"]) == 6
             assert [b["beat"] for b in post["beats"]] == [
                 "hook",
                 "weak_start",
                 "conflict",
                 "comeback",
-                "payoff_cta",
+                "gameplay_cut",
+                "logo_wrapup",
             ]
+            brief_path = out_dir / post["openmotion_brief"]
+            assert brief_path.is_file()
+            brief = json.loads(brief_path.read_text(encoding="utf-8"))
+            assert brief["composition_engine"] == "openmotion"
+            assert [s["kind"] for s in brief["scenes"][-2:]] == ["real_gameplay_cut", "centered_logo_wrapup"]
             # Every clip must specify <= 3s cut pacing or multi-cut Omni guidance
             assert len(post["clips"]) in (3, 4)
             assert "Anime Card Legends" in post["caption"]
@@ -118,11 +143,12 @@ def test_plan_generates_daily_batch_and_luau_codes() -> None:
             assert post["code"] in post["pinned_comment"]
             assert "Anime Card Legends" in post["pinned_comment"]
             assert "Ant King" in post["pinned_comment"]
-            # ChatGPT prompts must be single-line and ground both hero and real enemy
+            # Keyframe prompts must be single-line, ground hero+enemy, and include positive R6 traits
             for kf in post["keyframes"]:
                 assert "\n" not in kf["prompt"]
                 assert "Ant King" in kf["prompt"]
                 assert len(kf["refs"]) == 2
+            assert "1x2x1 beveled rectangular block hands" in post["keyframes"][0]["prompt"]
 
         luau_path = out_dir / "attribution_codes.luau"
         assert luau_path.exists()
@@ -140,6 +166,9 @@ def test_credit_budget_enforced_fail_closed() -> None:
         ref.write_bytes(b"\x89PNG\r\n\x1a\nfake")
         enemy_ref = root / "enemy_ref.png"
         enemy_ref.write_bytes(b"\x89PNG\r\n\x1a\nfake")
+        gp_clip = root / "gameplay.mp4"
+        _make_synth_clip(gp_clip, duration=1.5)
+        logo = _make_synth_logo(root / "logo.png")
         out_dir = root / "batch"
         mod.create_daily_batch(
             game_name="Anime Card Legends",
@@ -148,6 +177,8 @@ def test_credit_budget_enforced_fail_closed() -> None:
             enemy_name="Ant King",
             enemy_ref=enemy_ref,
             raid_or_event="Jeju Ant Cave Raid",
+            gameplay_clip=gp_clip,
+            game_logo=logo,
             out_dir=out_dir,
             count=4,
             code_prefix="ACL",
@@ -191,18 +222,24 @@ def test_assemble_post_produces_verified_vertical_mp4() -> None:
         c1 = root / "clip_1.mp4"
         c2 = root / "clip_2.mp4"
         c3 = root / "clip_3.mp4"
+        gp = root / "real_gameplay.mp4"
+        logo = _make_synth_logo(root / "logo.png")
         _make_synth_clip(c1, duration=2.5, color="0x1d2b53", freq=330)
         _make_synth_clip(c2, duration=2.5, color="0x7e2553", freq=440)
         _make_synth_clip(c3, duration=2.5, color="0x008751", freq=550)
+        _make_synth_clip(gp, duration=2.0, color="0xffa300", freq=660)
 
         out_mp4 = root / "out" / "post_01.mp4"
         receipt = mod.assemble_vertical_post(
             clip_paths=[c1, c2, c3],
+            gameplay_clip=gp,
+            game_logo=logo,
             out_path=out_mp4,
             game_name="Anime Card Legends",
             code="SHADOW01",
             hook_text="I SPENT MY LAST COIN...",
             cta_subtitle="FREE RARE SUMMON",
+            gameplay_seconds=2.0,
             endcard_seconds=2.5,
         )
 
@@ -211,7 +248,10 @@ def test_assemble_post_produces_verified_vertical_mp4() -> None:
         assert receipt["width"] == 1080
         assert receipt["height"] == 1920
         assert receipt["has_audio"] is True
-        assert receipt["duration"] >= 9.0
+        assert receipt["duration"] >= 11.5
+        assert receipt["gameplay_clip"] == str(gp)
+        assert receipt["game_logo"] == str(logo)
+        assert receipt["composition_engine"] == "openmotion"
         assert len(receipt["sha256"]) == 64
 
 
@@ -222,6 +262,9 @@ def test_cli_dry_run_plan_and_status() -> None:
         ref.write_bytes(b"\x89PNG\r\n\x1a\nfake")
         enemy_ref = root / "enemy.png"
         enemy_ref.write_bytes(b"\x89PNG\r\n\x1a\nfake")
+        gp = root / "gameplay.mp4"
+        _make_synth_clip(gp, duration=1.5)
+        logo = _make_synth_logo(root / "logo.png")
         out_dir = root / "daily"
 
         r_plan = subprocess.run(
@@ -241,6 +284,10 @@ def test_cli_dry_run_plan_and_status() -> None:
                 str(enemy_ref),
                 "--raid-or-event",
                 "Jeju Ant Cave Raid",
+                "--gameplay-clip",
+                str(gp),
+                "--game-logo",
+                str(logo),
                 "--out",
                 str(out_dir),
                 "--count",
@@ -317,6 +364,9 @@ def test_generic_slop_and_missing_enemy_ref_fail_closed() -> None:
         hero.write_bytes(b"\x89PNG\r\n\x1a\nfake")
         enemy = root / "enemy.png"
         enemy.write_bytes(b"\x89PNG\r\n\x1a\nfake")
+        gp = root / "gameplay.mp4"
+        _make_synth_clip(gp, duration=1.5)
+        logo = _make_synth_logo(root / "logo.png")
         # Generic enemy must fail
         try:
             mod.create_daily_batch(
@@ -326,12 +376,30 @@ def test_generic_slop_and_missing_enemy_ref_fail_closed() -> None:
                 enemy_name="Generic Demon Boss",
                 enemy_ref=enemy,
                 raid_or_event="Jeju Ant Cave Raid",
+                gameplay_clip=gp,
+                game_logo=logo,
                 out_dir=root / "b1",
             )
             raise AssertionError("expected ValueError for generic enemy")
         except ValueError as exc:
             assert "generic" in str(exc).lower()
-        # Tampered ungrounded batch.json must block render-clips before Flow credits
+        # Missing real gameplay clip or game logo must fail closed
+        try:
+            mod.create_daily_batch(
+                game_name="Anime Pixel X",
+                hero_name="Shadow Monarch",
+                hero_ref=hero,
+                enemy_name="Ant King",
+                enemy_ref=enemy,
+                raid_or_event="Jeju Ant Cave Raid",
+                gameplay_clip=root / "missing.mp4",
+                game_logo=logo,
+                out_dir=root / "b_missing_gp",
+            )
+            raise AssertionError("expected FileNotFoundError for missing gameplay clip")
+        except FileNotFoundError:
+            pass
+        # Tampered ungrounded batch.json or non-OpenMotion engine must block before Flow credits
         mod.create_daily_batch(
             game_name="Anime Pixel X",
             hero_name="Shadow Monarch",
@@ -339,11 +407,20 @@ def test_generic_slop_and_missing_enemy_ref_fail_closed() -> None:
             enemy_name="Ant King",
             enemy_ref=enemy,
             raid_or_event="Jeju Ant Cave Raid",
+            gameplay_clip=gp,
+            game_logo=logo,
             out_dir=root / "b2",
             count=1,
         )
         bp = root / "b2/batch.json"
         data = json.loads(bp.read_text())
+        data["composition_engine"] = "ffmpeg-raw"
+        try:
+            mod.validate_game_grounding(data)
+            raise AssertionError("expected ValueError when composition_engine != openmotion")
+        except ValueError as exc:
+            assert "openmotion" in str(exc).lower()
+        data["composition_engine"] = "openmotion"
         data["posts"][0]["keyframes"][0]["prompt"] = "giant rival shadows chasing hero"
         bp.write_text(json.dumps(data))
         try:

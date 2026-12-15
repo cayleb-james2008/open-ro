@@ -1,7 +1,7 @@
 ---
 type: reference
 status: active
-updated: 2026-12-14
+updated: 2026-12-15
 ---
 # Open-source swaps
 
@@ -16,6 +16,9 @@ What was found when searching for something better than what we built ([rule](..
 
 | [EL4CTEO/rbx-studio-mcp](https://github.com/EL4CTEO/rbx-studio-mcp) (MIT) | Six-frame contact sheet in one call, memory and draw counts from the running game, device sizes, real input. Ours is a patched build (`scripts/rbx_studio_mcp.py`): the routes that let other code start agents or call tools are removed, and it holds no cloud key. |
 | [opencv/opencv-python](https://github.com/opencv/opencv-python) (`opencv-python-headless`, Apache-2.0 / MIT wrapper, 5.5k stars, active 2026-11) | Dense Farneback optical flow (`cv2.calcOpticalFlowFarneback`) for `scripts/bar_check.py` motion trajectory & snap parity, installed isolated in scratch `bar-venv` with a zero-dependency `scipy` dense Lucas-Kanade + Wang-SSIM fallback in CI. |
+| [yuzhang-zhong/roblox-style-video](https://github.com/yuzhang-zhong/roblox-style-video) (MIT, 25 stars, pushed 2026-12-15) | Adapted into `tiktok-content-machine` & `scripts/tiktok_machine.py`: positive-only Roblox R6/R15 trait locking (`2x2x1` torso, flush `1x2x1` limbs, `1x2x1` beveled block hands, `1.2x1.2x1.2` rounded barrel head, flat 2D face decals, glossy `SmoothPlastic`, zero negative tokens in positive prompts) + 9:16 safe-zone rules. Standalone comedy focus lacks real-game Studio gameplay cuts, centered game-logo outro, and OpenMotion polish, so we adapt its trait lock rather than replacing our pipeline. |
+| [laSenu/roblox-in-this-town](https://github.com/laSenu/roblox-in-this-town) (MIT, 279 stars, pushed 2026-11-20) | Adapted measured viral Roblox short baselines into `tiktok-content-machine/SKILL.md`: readable character by `1.5s` (best frame 0), `1.4–2.6s` median shot duration, `-14` to `-16 LUFS`, bed ducked `8–12 dB`, and avoiding empty rooms or dead close-up chains. Pure Markdown Studio MCP instructions for Windows; no external code run. |
+| [CocajolaOffical/town-story-engine](https://github.com/CocajolaOffical/town-story-engine) (MIT, 186 stars, pushed 2026-11-27) | Adapted hard hook-pacing rules into `tiktok-content-machine/SKILL.md`: motion fills the frame within `6` frames (varied payoff action per video, never static setup) and `<= 3s` per cut. Its Blender + Whisper/Kokoro engine targets narrated `"In this town..."` fiction rather than real-game gameplay + OpenMotion promos; keep in reserve as a `$0` local Blender narrative fallback. |
 
 ## Already ours
 - Triangle cap, watertight check and ground origin before import: `scripts/voxel_forge_blender.py` refuses a mesh that fails.
@@ -32,6 +35,9 @@ What was found when searching for something better than what we built ([rule](..
 | boshyxd/robloxstudio-mcp (MIT) | Archived. |
 | [Lightning-AI/torchmetrics](https://github.com/Lightning-AI/torchmetrics) (Apache-2.0, 2.5k stars), [photosynthesis-team/piq](https://github.com/photosynthesis-team/piq) (Apache-2.0, 1.6k stars), [richzhang/PerceptualSimilarity](https://github.com/richzhang/PerceptualSimilarity) (BSD-2-Clause, 4.3k stars) | Researched 2026-12-15 for `bar_check.py`: PyTorch/VGG weight downloads are heavy for CI; `scipy.ndimage` Wang-SSIM + HSV histogram cosine + `opencv-python-headless` Farneback + cold vision judge rubric covers perceptual & motion parity without large model weights. |
 | [akamhy/videohash](https://github.com/akamhy/videohash) (MIT, 389 stars) & [mickaelseznec/flowpy](https://github.com/mickaelseznec/flowpy) (MIT, 20 stars) | Researched 2026-12-15: `videohash` only checks near-duplicate hash equality (not motion curves/UI/sightline), `flowpy` only reads `.flo` files without computing flow. |
+| [hildlabs/openrig-studio](https://github.com/hildlabs/openrig-studio) (MIT, 33 stars, pushed 2026-12-12) | Researched 2026-12-15: AI R15 animation previewer/exporter for Roblox Studio; useful for rig motion tooling, not a vertical TikTok short-story video pipeline. |
+| [RedditVideoMakerBot/RedditVideoMakerBot](https://github.com/RedditVideoMakerBot/RedditVideoMakerBot) (MIT, 12k+ stars) & [GabrielLaxy/TikTokAIVideoGenerator](https://github.com/GabrielLaxy/TikTokAIVideoGenerator) (CC0-1.0, 80 stars, pushed 2025-03-04) | Researched 2026-12-15: `RedditVideoMakerBot` only renders Playwright Reddit threads; `TikTokAIVideoGenerator` is stale generic AI slideshows without Roblox R6 consistency, real gameplay cuts, or OpenMotion. |
+| [TerzicScript/shorts-flow](https://github.com/TerzicScript/shorts-flow) (No license, 9 stars, pushed 2026-03-19) & [KTS-o7/faceless-gen](https://github.com/KTS-o7/faceless-gen) (No license, 3 stars, pushed 2026-04-15) | Researched 2026-12-15: no open-source license (`NONE`) and generic Reddit/ComfyUI formats lacking Roblox game grounding. |
 
 ## Worth a look later
 - [S4US/Roqer](https://github.com/S4US/Roqer) (AGPL-3.0): tests with several players at once, which we lack. Study the method; keep its code out of this repo.

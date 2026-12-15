@@ -34,8 +34,14 @@ HERE = Path(__file__).resolve().parent
 FLOW_SCRIPT = HERE / "flow_omni_video.py"
 DEFAULT_CHATGPT_CLI = Path.home() / ".agents" / "skills" / "chatgpt-image-gen" / "chatgpt-imagegen"
 DEFAULT_VIDEO_MODEL = "Omni 1.2 Flash"
+DEFAULT_COMPOSITION_ENGINE = "openmotion"
 DEFAULT_CREDITS_PER_CLIP = 24
 DEFAULT_SLOTS = ("09:00", "12:30", "16:00", "19:30", "21:30", "23:00")
+ROBLOX_R6_POSITIVE_TRAITS = (
+    "blocky Roblox R6 proportions (2x2x1 torso, flush 1x2x1 legs, "
+    "solid 1x2x1 beveled rectangular block hands, 1.2x1.2x1.2 rounded barrel head "
+    "with flat 2D face decal, glossy SmoothPlastic)"
+)
 
 GENERIC_SLOP_MARKERS = (
     "generic",
@@ -209,16 +215,28 @@ def _check_non_generic(label: str, value: str) -> str:
     return clean
 
 
+def _require_existing_file(label: str, path_value: str | Path) -> Path:
+    p = Path(str(path_value or ""))
+    if not str(p) or not p.is_file():
+        raise FileNotFoundError(f"{label} not found: {p}")
+    if p.stat().st_size == 0:
+        raise ValueError(f"{label} is empty: {p}")
+    return p
+
+
 def validate_game_grounding(manifest: dict[str, Any]) -> None:
-    """Fail closed unless batch.json grounds every post in a real in-game enemy, ref image, and raid/event."""
+    """Fail closed unless batch.json grounds every post in real enemy, gameplay clip, game logo, and OpenMotion."""
     enemy = _check_non_generic("enemy_name", str(manifest.get("enemy_name", "")))
     raid = _check_non_generic("raid_or_event", str(manifest.get("raid_or_event", "")))
-    enemy_ref = Path(str(manifest.get("enemy_ref", "")))
-    hero_ref = Path(str(manifest.get("hero_ref", "")))
-    if not hero_ref.is_file():
-        raise FileNotFoundError(f"hero reference image not found: {hero_ref}")
-    if not enemy_ref.is_file():
-        raise FileNotFoundError(f"enemy reference image not found: {enemy_ref}")
+    _require_existing_file("hero reference image", manifest.get("hero_ref", ""))
+    _require_existing_file("enemy reference image", manifest.get("enemy_ref", ""))
+    _require_existing_file("real gameplay clip", manifest.get("gameplay_clip", ""))
+    _require_existing_file("centered game logo", manifest.get("game_logo", ""))
+    engine = str(manifest.get("composition_engine", "")).strip().lower()
+    if engine != DEFAULT_COMPOSITION_ENGINE:
+        raise ValueError(
+            f"composition_engine must be {DEFAULT_COMPOSITION_ENGINE!r} for polished short-story edits (got {engine!r})"
+        )
     for post in manifest.get("posts", []):
         joined = " ".join(
             [str(post.get("hook_text", ""))]
@@ -232,6 +250,59 @@ def validate_game_grounding(manifest: dict[str, Any]) -> None:
         for bad in ("giant rival shadows", "floor 50 demon boss", "giant miniboss", "shadow bosses"):
             if bad in joined:
                 raise ValueError(f"Post {post.get('id')} contains banned generic-slop villain phrase {bad!r}")
+        beat_names = {str(b.get("beat", "")) for b in post.get("beats", [])}
+        if "gameplay_cut" not in beat_names or "logo_wrapup" not in beat_names:
+            raise ValueError(
+                f"Post {post.get('id')} must include 'gameplay_cut' and 'logo_wrapup' beats (got {sorted(beat_names)})"
+            )
+        _require_existing_file(f"post {post.get('id')} gameplay clip", post.get("gameplay_clip", manifest.get("gameplay_clip", "")))
+        _require_existing_file(f"post {post.get('id')} game logo", post.get("game_logo", manifest.get("game_logo", "")))
+
+
+def _build_post_openmotion_brief(
+    *,
+    post_id: str,
+    game_name: str,
+    code: str,
+    hook_text: str,
+    cta_subtitle: str,
+    clips: list[dict[str, Any]],
+    gameplay_clip: Path,
+    game_logo: Path,
+    base_dir: Path,
+) -> dict[str, Any]:
+    return {
+        "schema": "openmotion_brief_v1",
+        "composition_engine": DEFAULT_COMPOSITION_ENGINE,
+        "mcp_workflows": ["openmotion-director", "openmotion-production"],
+        "format": {"width": 1080, "height": 1920, "fps": 30, "lufs": -14.0},
+        "post_id": post_id,
+        "game_name": game_name,
+        "code": code,
+        "hook_text": hook_text,
+        "scenes": [
+            *[
+                {"order": idx + 1, "kind": "ai_story_clip", "id": c["id"], "file": str(base_dir / c["file"])}
+                for idx, c in enumerate(clips)
+            ],
+            {
+                "order": len(clips) + 1,
+                "kind": "real_gameplay_cut",
+                "file": str(gameplay_clip),
+                "badge": f"REAL GAMEPLAY · {game_name.upper()}",
+                "target_seconds": 3.5,
+            },
+            {
+                "order": len(clips) + 2,
+                "kind": "centered_logo_wrapup",
+                "logo_file": str(game_logo),
+                "headline": game_name.upper(),
+                "cta": f"CODE: {code}",
+                "subtitle": cta_subtitle,
+                "target_seconds": 2.8,
+            },
+        ],
+    }
 
 
 def create_daily_batch(
@@ -242,12 +313,15 @@ def create_daily_batch(
     enemy_name: str,
     enemy_ref: Path,
     raid_or_event: str,
+    gameplay_clip: Path,
+    game_logo: Path,
     out_dir: Path,
     count: int = 5,
     code_prefix: str = "ACL",
     expected_handle: str = "@harmony.games.rblx",
     reward_text: str = "500 Coins + 1 Free Rare Summon",
     start_index: int = 1,
+    composition_engine: str = DEFAULT_COMPOSITION_ENGINE,
     date_str: str | None = None,
 ) -> dict[str, Any]:
     if not (1 <= count <= 12):
@@ -255,10 +329,12 @@ def create_daily_batch(
     hero_clean = _check_non_generic("hero_name", hero_name)
     enemy_clean = _check_non_generic("enemy_name", enemy_name)
     raid_clean = _check_non_generic("raid_or_event", raid_or_event)
-    if not hero_ref.is_file():
-        raise FileNotFoundError(f"hero reference image not found: {hero_ref}")
-    if not enemy_ref.is_file():
-        raise FileNotFoundError(f"enemy reference image not found: {enemy_ref}")
+    _require_existing_file("hero reference image", hero_ref)
+    _require_existing_file("enemy reference image", enemy_ref)
+    _require_existing_file("real gameplay clip", gameplay_clip)
+    _require_existing_file("centered game logo", game_logo)
+    if composition_engine.strip().lower() != DEFAULT_COMPOSITION_ENGINE:
+        raise ValueError(f"composition_engine must be {DEFAULT_COMPOSITION_ENGINE!r}")
 
     out_dir.mkdir(parents=True, exist_ok=True)
     run_date = date_str or dt.date.today().isoformat()
@@ -282,8 +358,8 @@ def create_daily_batch(
                 "refs": [str(hero_ref), str(enemy_ref)],
                 "prompt": _one_line(
                     f"Scene: {raid_clean} in {game_name}, {arch['hook_scene']}. "
-                    f"Subjects: {hero_clean} matching ref 1 and enemy boss {enemy_clean} matching ref 2 (keep exact silhouettes, outfits, and colors). "
-                    f"Camera: dynamic eye-level 9:16 vertical portrait shot, {hero_clean} rushing toward lens while {enemy_clean} pursues behind. "
+                    f"Subjects: {hero_clean} matching ref 1 rendered in {ROBLOX_R6_POSITIVE_TRAITS} and enemy boss {enemy_clean} matching ref 2 (keep exact silhouettes, outfits, and colors). "
+                    f"Camera: dynamic eye-level 9:16 vertical portrait shot, motion fills frame within 6 frames as {hero_clean} rushes toward lens while {enemy_clean} pursues behind. "
                     f"Constraints: zero text, zero logos, zero watermarks, vibrant clean game lighting."
                 ),
             },
@@ -364,10 +440,24 @@ def create_daily_batch(
         beats = [
             {"beat": "hook", "window": "0-3s", "goal": arch["hook_scene"]},
             {"beat": "weak_start", "window": "3-8s", "goal": arch["weak_scene"]},
-            {"beat": "conflict", "window": "8-15s", "goal": arch["conflict_scene"]},
-            {"beat": "comeback", "window": "15-22s", "goal": arch["comeback_scene"]},
-            {"beat": "payoff_cta", "window": "22-27s", "goal": f"{arch['payoff_scene']} + CTA CODE: {code}"},
+            {"beat": "conflict", "window": "8-14s", "goal": arch["conflict_scene"]},
+            {"beat": "comeback", "window": "14-20s", "goal": arch["comeback_scene"]},
+            {"beat": "gameplay_cut", "window": "20-23.5s", "goal": f"Real Studio gameplay clip from {game_name} ({gameplay_clip.name})"},
+            {"beat": "logo_wrapup", "window": "23.5-26.5s", "goal": f"Centered {game_logo.name} wrap-up + CTA CODE: {code}"},
         ]
+
+        brief = _build_post_openmotion_brief(
+            post_id=post_id,
+            game_name=game_name,
+            code=code,
+            hook_text=arch["hook_text"],
+            cta_subtitle=reward_text.upper(),
+            clips=clips,
+            gameplay_clip=gameplay_clip,
+            game_logo=game_logo,
+            base_dir=out_dir,
+        )
+        (post_dir / "openmotion_brief.json").write_text(json.dumps(brief, indent=2) + "\n", encoding="utf-8")
 
         caption = (
             f"{arch['hook_text']} Play {game_name} ({raid_clean}) on Roblox now! "
@@ -387,6 +477,9 @@ def create_daily_batch(
                 "code": code,
                 "enemy_name": enemy_clean,
                 "raid_or_event": raid_clean,
+                "gameplay_clip": str(gameplay_clip),
+                "game_logo": str(game_logo),
+                "openmotion_brief": f"{post_id}/openmotion_brief.json",
                 "scheduled_slot": f"{run_date} {slot_time}",
                 "hook_text": arch["hook_text"],
                 "cta_subtitle": reward_text.upper(),
@@ -401,7 +494,7 @@ def create_daily_batch(
         )
 
     manifest = {
-        "schema_version": 2,
+        "schema_version": 3,
         "date": run_date,
         "game_name": game_name,
         "hero_name": hero_clean,
@@ -409,6 +502,9 @@ def create_daily_batch(
         "enemy_name": enemy_clean,
         "enemy_ref": str(enemy_ref),
         "raid_or_event": raid_clean,
+        "gameplay_clip": str(gameplay_clip),
+        "game_logo": str(game_logo),
+        "composition_engine": DEFAULT_COMPOSITION_ENGINE,
         "expected_handle": _normalize_handle(expected_handle),
         "image_engine": "chatgpt-imagegen",
         "video_model": DEFAULT_VIDEO_MODEL,
@@ -498,18 +594,22 @@ def enforce_credit_budget(
 def assemble_vertical_post(
     *,
     clip_paths: list[Path],
+    gameplay_clip: Path,
+    game_logo: Path,
     out_path: Path,
     game_name: str,
     code: str,
     hook_text: str,
     cta_subtitle: str = "FREE RARE SUMMON",
+    gameplay_seconds: float = 3.5,
     endcard_seconds: float = 2.8,
 ) -> dict[str, Any]:
     if not clip_paths:
         raise ValueError("clip_paths must contain at least one video file")
     for cp in clip_paths:
-        if not cp.exists():
-            raise FileNotFoundError(f"Missing clip: {cp}")
+        _require_existing_file("story clip", cp)
+    _require_existing_file("real gameplay clip", gameplay_clip)
+    _require_existing_file("centered game logo", game_logo)
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     font = _find_bold_font()
@@ -519,12 +619,18 @@ def assemble_vertical_post(
     filter_parts: list[str] = []
     concat_inputs: list[str] = []
 
-    for idx, cp in enumerate(clip_paths):
-        info = _ffprobe_info(cp)
+    gp_info = _ffprobe_info(gameplay_clip)
+    gp_dur = min(gameplay_seconds, max(0.5, gp_info["duration"]))
+    all_video_inputs: list[tuple[Path, dict[str, Any], bool]] = [
+        (cp, _ffprobe_info(cp), False) for cp in clip_paths
+    ] + [(gameplay_clip, gp_info, True)]
+
+    for idx, (cp, info, is_gameplay) in enumerate(all_video_inputs):
         cmd.extend(["-i", str(cp)])
+        trim_opt = f"trim=duration={gp_dur:.3f},setpts=PTS-STARTPTS," if is_gameplay else ""
         # Scale and center-crop every clip to crisp 1080x1920 30fps
         v_chain = (
-            f"[{idx}:v]scale=1080:1920:force_original_aspect_ratio=increase,"
+            f"[{idx}:v]{trim_opt}scale=1080:1920:force_original_aspect_ratio=increase,"
             f"crop=1080:1920,fps=30,format=yuv420p,setsar=1"
         )
         # On clip 0, burn the 0-2.5s high-contrast hook text in the TikTok safe zone
@@ -535,8 +641,9 @@ def assemble_vertical_post(
                 f":borderw=5:bordercolor=black:box=1:boxcolor=black@0.55:boxborderw=18"
                 f":x=(w-text_w)/2:y=320:enable='between(t,0,2.5)'"
             )
-        # Persistent top safe-zone game title pill (clear of TikTok top & right rails)
-        safe_game = _escape_drawtext(f"PLAY: {game_name}")
+        # Persistent top safe-zone badge distinguishing AI story vs real Studio gameplay
+        badge = f"REAL GAMEPLAY · {game_name.upper()}" if is_gameplay else f"PLAY: {game_name}"
+        safe_game = _escape_drawtext(badge)
         v_chain += (
             f",drawtext=text='{safe_game}'{font_opt}:fontsize=34:fontcolor=white"
             f":borderw=3:bordercolor=black:box=1:boxcolor=0x0b1020@0.72:boxborderw=12"
@@ -545,37 +652,46 @@ def assemble_vertical_post(
         filter_parts.append(v_chain)
 
         if info["has_audio"]:
+            atrim = f"atrim=duration={gp_dur:.3f},asetpts=PTS-STARTPTS," if is_gameplay else ""
             filter_parts.append(
-                f"[{idx}:a]aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo[a{idx}]"
+                f"[{idx}:a]{atrim}aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo[a{idx}]"
             )
         else:
-            dur = max(0.5, info["duration"])
+            dur = gp_dur if is_gameplay else max(0.5, info["duration"])
             filter_parts.append(
                 f"anullsrc=channel_layout=stereo:sample_rate=48000:d={dur:.3f}[a{idx}]"
             )
         concat_inputs.append(f"[v{idx}][a{idx}]")
 
-    # Generate crisp 1080x1920 CTA end-card with unique per-video attribution code
-    end_idx = len(clip_paths)
+    # Generate crisp 1080x1920 wrap-up scene with centered game logo + attribution code
+    logo_idx = len(all_video_inputs)
+    cmd.extend(["-loop", "1", "-t", f"{endcard_seconds:.2f}", "-i", str(game_logo)])
+    end_idx = logo_idx
     safe_title = _escape_drawtext(game_name.upper())
     safe_code_lbl = _escape_drawtext(f"CODE: {code}")
     safe_sub = _escape_drawtext(cta_subtitle[:42])
     safe_cta = _escape_drawtext("SEARCH ON ROBLOX NOW")
     filter_parts.append(
+        f"[{logo_idx}:v]scale=w=520:h=360:force_original_aspect_ratio=decrease,format=rgba[logo_scaled]"
+    )
+    filter_parts.append(
         f"color=c=0x0b1020:s=1080x1920:r=30:d={endcard_seconds:.2f},format=yuv420p,setsar=1"
-        f",drawbox=x=90:y=620:w=900:h=680:color=0x16223d@0.95:t=fill"
-        f",drawbox=x=90:y=620:w=900:h=680:color=0x38bdf8@0.95:t=6"
-        f",drawtext=text='{safe_cta}'{font_opt}:fontsize=40:fontcolor=0x38bdf8:x=(w-text_w)/2:y=690"
-        f",drawtext=text='{safe_title}'{font_opt}:fontsize=62:fontcolor=white:borderw=4:bordercolor=black:x=(w-text_w)/2:y=780"
-        f",drawtext=text='{safe_code_lbl}'{font_opt}:fontsize=76:fontcolor=0x58f703:borderw=5:bordercolor=black:x=(w-text_w)/2:y=940"
-        f",drawtext=text='{safe_sub}'{font_opt}:fontsize=36:fontcolor=white:x=(w-text_w)/2:y=1100[v{end_idx}]"
+        f",drawbox=x=90:y=260:w=900:h=1180:color=0x16223d@0.95:t=fill"
+        f",drawbox=x=90:y=260:w=900:h=1180:color=0x38bdf8@0.95:t=6[endcard_bg]"
+    )
+    filter_parts.append(
+        f"[endcard_bg][logo_scaled]overlay=x=(W-w)/2:y=320:shortest=1"
+        f",drawtext=text='{safe_cta}'{font_opt}:fontsize=40:fontcolor=0x38bdf8:x=(w-text_w)/2:y=740"
+        f",drawtext=text='{safe_title}'{font_opt}:fontsize=60:fontcolor=white:borderw=4:bordercolor=black:x=(w-text_w)/2:y=830"
+        f",drawtext=text='{safe_code_lbl}'{font_opt}:fontsize=76:fontcolor=0x58f703:borderw=5:bordercolor=black:x=(w-text_w)/2:y=980"
+        f",drawtext=text='{safe_sub}'{font_opt}:fontsize=36:fontcolor=white:x=(w-text_w)/2:y=1140,format=yuv420p[v{end_idx}]"
     )
     filter_parts.append(
         f"anullsrc=channel_layout=stereo:sample_rate=48000:d={endcard_seconds:.2f}[a{end_idx}]"
     )
     concat_inputs.append(f"[v{end_idx}][a{end_idx}]")
 
-    n_segs = len(clip_paths) + 1
+    n_segs = len(all_video_inputs) + 1
     filter_parts.append(
         f"{''.join(concat_inputs)}concat=n={n_segs}:v=1:a=1[vcat][acat]"
     )
@@ -620,6 +736,9 @@ def assemble_vertical_post(
         "out": str(out_path),
         "code": code,
         "game_name": game_name,
+        "gameplay_clip": str(gameplay_clip),
+        "game_logo": str(game_logo),
+        "composition_engine": DEFAULT_COMPOSITION_ENGINE,
         "bytes": len(raw),
         "sha256": hashlib.sha256(raw).hexdigest(),
         **probed,
@@ -897,6 +1016,9 @@ def main(argv: list[str] | None = None) -> int:
     p_plan.add_argument("--enemy", required=True, help="Real in-game enemy or boss name (never generic)")
     p_plan.add_argument("--enemy-ref", required=True, type=Path, help="Real in-game enemy/boss reference image")
     p_plan.add_argument("--raid-or-event", required=True, help="Real in-game raid, boss fight, or live event")
+    p_plan.add_argument("--gameplay-clip", required=True, type=Path, help="Real Studio gameplay clip from the actual game")
+    p_plan.add_argument("--game-logo", required=True, type=Path, help="Game logo PNG for centered wrap-up + CTA scene")
+    p_plan.add_argument("--composition-engine", default=DEFAULT_COMPOSITION_ENGINE, help="Polished composition engine (openmotion)")
     p_plan.add_argument("--out", required=True, type=Path)
     p_plan.add_argument("--count", type=int, default=5)
     p_plan.add_argument("--code-prefix", default="ACL")
@@ -947,12 +1069,15 @@ def main(argv: list[str] | None = None) -> int:
             enemy_name=args.enemy,
             enemy_ref=args.enemy_ref,
             raid_or_event=args.raid_or_event,
+            gameplay_clip=args.gameplay_clip,
+            game_logo=args.game_logo,
             out_dir=args.out,
             count=args.count,
             code_prefix=args.code_prefix,
             expected_handle=args.expected_handle,
             reward_text=args.reward,
             start_index=args.start_index,
+            composition_engine=args.composition_engine,
         )
         print(json.dumps({"ok": True, "batch": str(args.out / "batch.json"), "posts": len(manifest["posts"]), "codes": [p["code"] for p in manifest["posts"]]}, indent=2))
         return 0
@@ -960,7 +1085,20 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "check-grounding":
         manifest = json.loads(args.batch.read_text(encoding="utf-8"))
         validate_game_grounding(manifest)
-        print(json.dumps({"ok": True, "enemy_name": manifest["enemy_name"], "raid_or_event": manifest["raid_or_event"], "posts": len(manifest["posts"])}, indent=2))
+        print(
+            json.dumps(
+                {
+                    "ok": True,
+                    "enemy_name": manifest["enemy_name"],
+                    "raid_or_event": manifest["raid_or_event"],
+                    "gameplay_clip": manifest["gameplay_clip"],
+                    "game_logo": manifest["game_logo"],
+                    "composition_engine": manifest["composition_engine"],
+                    "posts": len(manifest["posts"]),
+                },
+                indent=2,
+            )
+        )
         return 0
 
     if args.cmd == "render-keyframes":
@@ -982,6 +1120,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "assemble":
         manifest = json.loads(args.batch.read_text(encoding="utf-8"))
+        validate_game_grounding(manifest)
         base_dir = args.batch.parent
         results = []
         for post in manifest.get("posts", []):
@@ -990,6 +1129,8 @@ def main(argv: list[str] | None = None) -> int:
             clips = [base_dir / c["file"] for c in post.get("clips", [])]
             rec = assemble_vertical_post(
                 clip_paths=clips,
+                gameplay_clip=Path(post.get("gameplay_clip") or manifest["gameplay_clip"]),
+                game_logo=Path(post.get("game_logo") or manifest["game_logo"]),
                 out_path=base_dir / post["output_video"],
                 game_name=manifest["game_name"],
                 code=post["code"],
