@@ -72,6 +72,10 @@ owner(2026-12-14): "Also dont forget customization and proper theming of MAJORIT
 
 No emoji, default or plain-glyph icon ships where custom art can be made. Inventory them per game, make themed sets (many icons per generated sheet), theme the map to the same look, and show before and after captures.
 
+owner(2026-12-14): "These roblox games also have a Icon style that i think our games should follow with our custom icons/reference when generating by default"
+
+Keep a private reference set cropped from the current top games' icons, with a short style sheet, and attach it to every icon generation. Copy the style, never their art.
+
 ## Rules for every art job
 1. **Name the target project first.** Every run has one game project root, and all art, manifests and review records go inside it: `python3 scripts/anime_art_forge.py --project-root <game> ...`. The forge refuses an output outside that root or inside another project's checkout, and logs each artifact to `.openro/art-manifest.json` with its sha256. A shared art job never parks temp files in a second game's repo.
 2. Icons and UI are always image-generated from reference images of popular Roblox games, with every earlier accepted asset of the set attached as a style anchor. Wording alone never holds a style. No procedural icons shipped.
