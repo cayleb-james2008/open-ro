@@ -1,0 +1,83 @@
+import importlib.util
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from PIL import Image, ImageDraw
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts" / "sprite_bleed_check.py"
+
+
+def make_sheet(path: Path, cols=4, rows=3, cw=64, ch=64, bg=(0, 0, 0, 0)) -> tuple[Image.Image, Path]:
+    im = Image.new("RGBA", (cols * cw, rows * ch), bg)
+    draw = ImageDraw.Draw(im)
+    for r in range(rows):
+        for c in range(cols):
+            x0, y0 = c * cw, r * ch
+            draw.rectangle([x0 + 16, y0 + 16, x0 + cw - 17, y0 + ch - 17], fill=(220, 60, 80, 255))
+    im.save(path)
+    return im, path
+
+
+class SpriteBleedCheckTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="test-bleed-"))
+
+    def run_cli(self, *args: str):
+        r = subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True)
+        return r, json.loads(r.stdout)
+
+    def test_clean_padded_sheet_passes(self):
+        _, sheet = make_sheet(self.tmp / "clean.png")
+        dbg = self.tmp / "dbg.png"
+        r, rep = self.run_cli(str(sheet), "--cols", "4", "--rows", "3", "--debug-out", str(dbg))
+        self.assertEqual(r.returncode, 0, rep)
+        self.assertTrue(rep["passed"])
+        self.assertTrue(dbg.is_file())
+
+    def test_border_bleed_and_cross_seam_aura_fail_with_exact_cell_fields(self):
+        im, sheet = make_sheet(self.tmp / "bleed.png")
+        d = ImageDraw.Draw(im)
+        # Aura bleeding from cell 6 (row 1, col 1) right edge into cell 7 (row 1, col 2) left edge
+        d.rectangle([2 * 64 - 4, 64 + 20, 2 * 64 + 3, 64 + 40], fill=(255, 180, 40, 255))
+        im.save(sheet)
+        dbg = self.tmp / "bleed_dbg.png"
+        r, rep = self.run_cli(str(sheet), "--cols", "4", "--rows", "3", "--debug-out", str(dbg))
+        self.assertEqual(r.returncode, 1)
+        self.assertFalse(rep["passed"])
+        findings = rep["results"][0]["findings"]
+        cell7_left = [f for f in findings if f["cell_index"] == 7 and f["edge"] == "L"]
+        self.assertTrue(cell7_left, findings)
+        self.assertGreater(cell7_left[0]["bleed_px"], 0)
+        self.assertGreater(cell7_left[0]["connected_cross_seam_px"], 0)
+        self.assertTrue(dbg.is_file())
+
+    def test_detached_edge_hugging_fragment_in_cell_7_fails(self):
+        im, sheet = make_sheet(self.tmp / "detached.png")
+        d = ImageDraw.Draw(im)
+        # Disconnected stray aura fragment hugging left edge of cell 7 (x=128..131, disconnected from main body at 144..)
+        d.rectangle([2 * 64 + 1, 64 + 18, 2 * 64 + 4, 64 + 34], fill=(200, 80, 255, 255))
+        im.save(sheet)
+        r, rep = self.run_cli(str(sheet), "--cols", "4", "--rows", "3")
+        self.assertEqual(r.returncode, 1)
+        findings = rep["results"][0]["findings"]
+        cell7 = [f for f in findings if f["cell_index"] == 7 and f["edge"] == "L"]
+        self.assertTrue(cell7, findings)
+        self.assertGreaterEqual(cell7[0]["detached_edge_components"], 1)
+
+    def test_opaque_chroma_key_sheet_detects_bleed(self):
+        im, sheet = make_sheet(self.tmp / "chroma.png", bg=(255, 0, 255, 255))
+        d = ImageDraw.Draw(im)
+        d.rectangle([64 - 2, 20, 64 + 2, 40], fill=(40, 220, 255, 255))
+        im.save(sheet)
+        r, rep = self.run_cli(str(sheet), "--cols", "4", "--rows", "3", "--bg", "auto")
+        self.assertEqual(r.returncode, 1)
+        self.assertFalse(rep["passed"])
+
+
+if __name__ == "__main__":
+    unittest.main()

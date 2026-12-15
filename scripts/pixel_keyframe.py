@@ -30,6 +30,7 @@ import argparse
 import json
 import math
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -38,6 +39,7 @@ from PIL import Image, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pixel_frames as pf  # noqa: E402
+import sprite_bleed_check as sbc  # noqa: E402
 
 FPS = 24
 
@@ -1289,6 +1291,23 @@ def main(argv=None) -> int:
         problems = [p for p in body_check["problems"]
                     if not (int(p.split(":")[0].split()[1]) in flashed and ("offPalette" in p or "palette loss" in p))] + [p for p in comp_check["problems"] if "edge" in p]
         problems += [f"frame {i + 1}: {n} key-fringe pixels" for i, n in enumerate(fringe) if n]
+        # Cell-bleed & detached edge-aura check across all generated composite frames
+        bleed_findings = []
+        if comps:
+            ch_c, cw_c = comps[0].shape[:2]
+            strip = Image.new("RGBA", (cw_c * len(comps), ch_c), (0, 0, 0, 0))
+            for idx_c, frame_arr in enumerate(comps):
+                strip.paste(Image.fromarray(frame_arr, mode="RGBA"), (idx_c * cw_c, 0))
+            with tempfile.TemporaryDirectory() as _btmp:
+                strip_p = Path(_btmp) / "strip.png"
+                strip.save(strip_p)
+                bleed_res = sbc.check_sheet(strip_p, cols=len(comps), rows=1)
+            bleed_findings = bleed_res["findings"]
+            for bf in bleed_findings:
+                problems.append(
+                    f"frame {bf['cell_index']} ({bf['edge']}): cell-bleed {bf['bleed_px']}px "
+                    f"cross={bf['connected_cross_seam_px']} detached={bf['detached_edge_components']}"
+                )
         meta = pf.write_play(comps, holds, out, a.name, a.scale)
         top = pf.bbox(rest)[1] if pf.bbox(rest) else None
         pf.contact_sheet(comps, 2, pf.foot_line(rest), top, holds).save(out / f"{a.name}_sheet.png")
@@ -1299,7 +1318,7 @@ def main(argv=None) -> int:
                   "body": {k: v for k, v in body_check.items() if k != "problems"},
                   "composite": {"edgeTouch": comp_check["edgeTouch"],
                                 "edgeGap": [r["edgeGap"] for r in comp_check["frames"]]},
-                  "fringe": fringe, "cover": cover_check(rest)}
+                  "fringe": fringe, "bleed": bleed_findings, "cover": cover_check(rest)}
         if report["cover"]["bare"]:
             # reported, not a failure: the clip still renders, but it doesn't go to the owner
             print(f"WARNING: {a.name}: the body reads as uncovered (one skin-like material head to hips). "

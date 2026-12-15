@@ -594,6 +594,7 @@ def evaluate(
     grade_model: str | None = None,
     require_grade: bool = False,
     min_score: float = MIN_PASS_SCORE,
+    sprite_grid: tuple[int, int] | None = None,
 ) -> tuple[dict[str, Any], int]:
     """Run full 6-dimension bar check, write comparison sheet + JSON report, and return (report, exit_code)."""
     ref_frames, ours_frames = frames(reference), frames(ours)
@@ -627,6 +628,21 @@ def evaluate(
         flow_backend,
     )
     found_gaps = gaps(*measured) + extra_gaps
+    if sprite_grid is not None:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import sprite_bleed_check as sbc
+        bleed = sbc.check_sheet(ours, cols=sprite_grid[0], rows=sprite_grid[1])
+        dims["sprite_cell_bleed"] = {
+            "passed": bleed["passed"],
+            "finding_count": bleed["finding_count"],
+            "findings": bleed["findings"][:20],
+        }
+        if not bleed["passed"]:
+            for bf in bleed["findings"][:5]:
+                found_gaps.append(
+                    f"sprite cell {bf['cell_index']} {bf['edge']} bleed={bf['bleed_px']}px "
+                    f"cross={bf['connected_cross_seam_px']} detached={bf['detached_edge_components']}"
+                )
     sheet(ref_frames, ours_frames, delta_curves, flow_curves, dims, found_gaps, out_sheet)
 
     if grade_model:
@@ -679,6 +695,7 @@ def main() -> int:
     parser.add_argument("--grade", nargs="?", const=JUDGE, help="cold vision model for structured JSON rubric")
     parser.add_argument("--require-grade", action="store_true", help="fail if --grade was omitted")
     parser.add_argument("--min-score", type=float, default=MIN_PASS_SCORE, help="minimum cold judge score per dimension (default: 8.0)")
+    parser.add_argument("--sprite-grid", type=int, nargs=2, metavar=("COLS", "ROWS"), help="also run sprite_bleed_check on OURS sprite sheet")
     args = parser.parse_args()
     report, code = evaluate(
         args.reference,
@@ -688,6 +705,7 @@ def main() -> int:
         grade_model=args.grade,
         require_grade=args.require_grade,
         min_score=args.min_score,
+        sprite_grid=tuple(args.sprite_grid) if args.sprite_grid else None,
     )
     print(json.dumps(report, indent=2))
     return code

@@ -185,6 +185,21 @@ class BarCheckV2Tests(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertEqual(report["dimensions"]["cold_judge_rubric"]["status"], "failed_probe")
 
+    def test_sprite_grid_bleed_fails_bar_check(self):
+        im = Image.new("RGBA", (256, 192), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        for r in range(3):
+            for c in range(4):
+                d.rectangle([c * 64 + 16, r * 64 + 16, c * 64 + 48, r * 64 + 48], fill=(200, 80, 120, 255))
+        # Bleed across cell 6->7 seam
+        d.rectangle([2 * 64 - 2, 64 + 20, 2 * 64 + 2, 64 + 40], fill=(255, 200, 40, 255))
+        p = self.tmp / "bleed_sheet.png"
+        im.save(p)
+        r, report, _ = self.run_check(p, p, extra_args=["--sprite-grid", "4", "3"])
+        self.assertEqual(r.returncode, 1)
+        self.assertFalse(report["dimensions"]["sprite_cell_bleed"]["passed"])
+        self.assertTrue(any("bleed=" in g for g in report["gaps"]), report["gaps"])
+
 
 if __name__ == "__main__":
     unittest.main()

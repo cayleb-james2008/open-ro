@@ -36,6 +36,7 @@ What `scripts/bar_check.py` measures and gates (strict exit `1` on any failure):
 6. **Strict Exit Gate (`strict_exit_gate`):** `bar_report.json` records `production_bar_certified: true` ONLY when dimensions 1–4 and the cold `--grade` rubric all pass.
 
 ## 4. Fix ranked gaps & iterate (max 3 attempts per approach)
+- For 2D pixel sprite sheets, also pass `--sprite-grid COLS ROWS` to `scripts/bar_check.py` (or run `scripts/sprite_bleed_check.py`) so border bleed, cross-seam aura continuity, and detached edge fragments fail automatically with exit `1`.
 - Open `bar_compare_sheet.png` and `bar_report.json` first. Fix the highest-impact player-noticeable gaps, re-capture in real Studio, and re-run `scripts/bar_check.py ... --grade`.
 - Same gap failing after 3 tuning tries: stop tuning numbers and change the underlying method, rig, shader/lighting, or re-measure the reference (`feel-gauntlet` rule).
 - Pair with [26 Game feel gate](26-game-feel-gate.md) (`scripts/feel_gate.py`) and [24 Player panel](24-player-panel.md) (`scripts/player_panel.py`) before any owner review or publish ([23 Update run](23-update-run.md)).
