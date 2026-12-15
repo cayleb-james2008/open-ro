@@ -1,7 +1,7 @@
 ---
 type: workflow
 status: active
-updated: 2026-12-14
+updated: 2026-12-15
 ---
 # Video mocap animation: reference video to R15 clip in a game
 
@@ -42,24 +42,47 @@ Direct the motion explicitly: side view for runs and dashes, three-quarter front
 
 The reference video is only studied, never shipped or uploaded (see Licences).
 
+**d) Voxel / Roblox Rig Screenshot -> Omni 1.2 Flash -> Local Mocap (best for custom bosses & stylized characters).** owner(2026-12-15): *"you can take a screenshot of the voxel model you have in Roblox, put it into Omni 1.2 Flash, and then stage it like it's going to be doing a mocap video. It'll act out whatever animation we're looking for, and you can essentially use our local open-source mocap tools, whatever the best ones are"*:
+
+1. Capture a clean full-body Studio or Blender still of the rigged voxel character/boss centered on a plain light studio floor (zero cutoffs from head/horns to feet/tail).
+2. Animate it via `flow_omni_video.py` in `frames` mode with `--start-image`:
+   ```bash
+   python3 scripts/flow_omni_video.py \
+     "Side-angle or three-quarter view, the voxel boss performs <exact roar/slam/charge/slash motion, limb by limb>. Plain light grey studio floor, static camera, no zoom, no cuts, full body head-to-feet inside frame." \
+     -o boss_ref.mp4 --mode frames --start-image boss_front.png --aspect 16:9 --seconds 5 --max-clip-credits 15
+   ```
+3. Route the output clip to the matching tracker in step 3: biped rigs (`R6`, `R15`, or R15-joint `Motor6D` biped bosses like `MossGolem`, `VoidOni`, `FrostTitan`, `StormSeraph`, `SolarArchon`) go to `video_to_r6.py` + `openrig-studio` polish; non-human multi-limbed creatures (dragons, wyrms, leviathans) go to `MocapAnything` on forced CPU (`3c`).
+
 ## 3. Run the capture
 
-**3a. From video** (MediaPipe Pose Landmarker in a headless browser; it downloads Google's model on each run):
+**3a. From video — bipeds (`R6`, `R15`, and biped `Motor6D` bosses)** (MediaPipe Pose Landmarker Apache-2.0 + `retarget_r15.js` MIT in headless Chromium; benchmarked `11.93s` for `60/60` frames on a `2.0s` clip on this machine):
 
 ```bash
-python3 scripts/video_to_r6.py ref.mp4 --start 0.5 --end 2.5 --name Sprint --rig r15 --out ~/Work/scratch/anim/sprint --frames 8
-python3 scripts/video_to_r6.py ref.mp4 --start 0 --end 4 --name Walk --rig r15 --loop --out ~/Work/scratch/anim/walk
+python3 scripts/video_to_r6.py ref.mp4 --start 0.5 --end 2.5 --name Sprint --rig r15 --out ~/Work/scratch/anim/sprint --frames 8 < /dev/null
+python3 scripts/video_to_r6.py ref.mp4 --start 0 --end 4 --name Walk --rig r15 --loop --out ~/Work/scratch/anim/walk < /dev/null
 ```
 
-`--rig r15` writes `<name>.luau`, `<name>.json` and a film strip `<name>.png`; add `--loop` for walk, run and idle so the cycle is trimmed seamless. The printed `found/total` is the first quality gate: proven proof runs tracked every frame (for example 60/60 on a 2s Flow sprint clip, 2026-12-14). Under 20% found is an error in the tracker; treat anything well under total as a wrong clip or wrong angle, not as a clip to ship. Cut the segment tightly: 0.2 to 30 seconds, trimmed to the action, no lead-in standing around.
+Pass `< /dev/null` when running from backgrounded shells so `ffmpeg` inside `cut()` never blocks on `SIGTTIN`. `--rig r15` writes `<name>.luau`, `<name>.json` and a film strip `<name>.png`; add `--loop` for walk, run and idle so the cycle is trimmed seamless. The printed `found/total` is the first quality gate: proven proof runs tracked every frame (for example 60/60 on a 2s Flow sprint clip, 2026-12-14). Under 20% found is an error in the tracker; treat anything well under total as a wrong clip or wrong angle, not as a clip to ship. Cut the segment tightly: 0.2 to 30 seconds, trimmed to the action, no lead-in standing around.
 
-**3b. From a Kimodo preset:**
+**3b. From a Kimodo preset (everyday biped moves):**
 
 ```bash
-python3 scripts/kimodo_clip.py run_b.npz R15_Run --loop --arm-max 72
+CUDA_VISIBLE_DEVICES="" HIP_VISIBLE_DEVICES="" python3 scripts/kimodo_clip.py run_b.npz R15_Run --loop --arm-max 72
 ```
 
-This retargets the preset's 77-joint SOMA quaternions through the same R15 retarget and writes `assets/r15_anims/mocap/R15_Run.json` directly. Commit only the converted JSON, never the raw `.npz` presets.
+This retargets the preset's 77-joint SOMA quaternions through the same R15 retarget and writes `assets/r15_anims/mocap/R15_Run.json` directly (CPU inference for new Kimodo generations runs ~`35s` per `2.5s` clip; preset JSON conversion is instant). Commit only the converted JSON, never the raw `.npz` presets.
+
+**3c. Non-human / dragon / quadruped creatures (`MocapAnything` MIT) & R6/R15 `.rbxmx` rig toolkit (`openrig-studio` MIT):**
+
+| Tool & Licence | Fits | Local Linux (Strix Halo `gfx1151`) Status | Notes & Guardrails |
+|---|---|---|---|
+| `scripts/video_to_r6.py` + `retarget_r15.js` (Apache-2.0 / MIT) | Biped R6, R15, biped `Motor6D` bosses | Fast (`11.93s` / 60 frames with `< /dev/null`) | Best default for humanoid & biped boss moves; weak on 4-legged/winged dragons |
+| NVIDIA Kimodo-SOMA-RP-v1.1 + `kimodo_clip.py` (NVIDIA Open Model) | Everyday R15 biped presets | Safe on CPU (`~35s` / 2.5s); ROCm segfaults on GPU | Always set `CUDA_VISIBLE_DEVICES="" HIP_VISIBLE_DEVICES=""` |
+| `hildlabs/openrig-studio` (MIT, Node `v26.14.0`) | R6 & R15 IK, foot locking, grounding, `.rbxmx` / Luau export | Runs natively (`57/57` tests in `497ms`) | Exact `Part0 * C0 * T * C1^-1` solver + Studio MCP bridge (`RegisterKeyframeSequence`); **R6/R15 only** (no quadruped/dragon IK) |
+| `phongdaot/MocapAnything` (`MoCapAnythingV2`, MIT code & `video2pos2rot_epoch60.pt` 464 MB weights + Apache-2.0 DINOv2) | Winged dragons, wyrms, quadrupeds, arbitrary skeletons (`BVH`) | Instantiates on CPU (`38.5M` params in `5.93s`) with forced CPU (`CUDA_VISIBLE_DEVICES="" HIP_VISIBLE_DEVICES=""`) | Needs a matching reference `.bvh`/FBX skeleton (`ref_seq`) and CPU `float32` (`DinoPipe(device, dtype=torch.float32)`). **Commercial warning:** disable/replace `briaai/RMBG-1.4` (Non-Commercial) with Apache-2.0/MIT masking (`rembg` or clean studio backdrop), and keep Truebones Zoo reference terms out of shipped assets |
+| `patch-gg/anymove` (Apache-2.0) | Multi-view custom creature/dragon videos | **Cannot run locally** | Requires 12–24 GB NVIDIA CUDA GPU + `fal.ai` key to train per-creature DINOv2 reader; optional cloud/NVIDIA fallback only |
+
+When retargeting articulated custom boss rigs in Roblox (`Motor6D` biped bosses using `HumanoidRootPart -> LowerTorso -> UpperTorso -> Head / Arms / Legs` or dragon trees `BodyTorso -> NeckHead / LeftWing / RightWing / Tail1..3`), drive named `Motor6D.C0` joints cleanly via `KeyframeRigPlayer.luau` or export `.rbxmx` `KeyframeSequence` assets (`openrig-studio`'s `toRbxmx` / `toLuauBuilder` XML/Pose structure applies cleanly to any named `Motor6D` hierarchy).
 
 ## 4. Check the clip on a rig, before it touches a game
 
@@ -118,6 +141,9 @@ Check the exact model card or licence file of the exact variant you used before 
 | MediaPipe Pose Landmarker models (lite/full/heavy, downloaded per run) | Apache-2.0 | Yes |
 | RoAnime tracking and R6 maths copied into `skills/openro-quality/video-to-r6/web/` | MIT (see `web/LICENSE` and `web/UPSTREAM.md`) | Yes |
 | `retarget_r15.js` and the capture scripts in this repo | This repo | Yes |
+| `hildlabs/openrig-studio` (R6/R15 `.rbxmx`, IK & Studio bridge) | MIT | Yes |
+| `phongdaot/MocapAnything` V2 code & `MoCapAnythingV2-weights` (`facebook/dinov2-large` Apache-2.0) | MIT / Apache-2.0 | Yes **only if `briaai/RMBG-1.4` (Non-Commercial) is replaced/disabled** and Truebones Zoo demo meshes/data are never shipped |
+| `patch-gg/anymove` (multi-view creature FK solver) | Apache-2.0 | Yes for code, **cannot train locally** (needs 12–24 GB NVIDIA CUDA + `fal.ai`) |
 | NVIDIA Kimodo-SOMA-RP-v1.1 presets (`Bingeljell/image-to-3dlab` `motions/`) | NVIDIA Open Model License: model card states "ready for commercial use", models are commercially usable, NVIDIA claims no ownership of outputs. Commit the converted mocap JSON only, never the raw presets | Yes, for this exact variant; recheck if the variant or training source changes (other Kimodo weight licences exist, including R&D terms that would not allow commercial use) |
 | Google Flow reference videos; found real-person or YouTube clips | Reference only | **Never ship or upload the video.** Only the retargeted motion JSON/Luau ships |
 | GVHMR, WHAM and other SMPL-based capture (and tools built on them, e.g. prompt2rig) | Non-commercial (SMPL terms) | **No. Cannot ship in a commercial game.** prompt2rig was also rejected 2026-12-14 for needing a paid API key and Windows/NVIDIA hardware this machine does not have |
