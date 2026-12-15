@@ -23,21 +23,27 @@ On-demand Open-Ro playbook workflow (explicitly **not** an unattended background
 
 ## On-Demand 4–6 Post Batch Workflow
 
-### Step 0 — Viral hook teardown (once per game / refreshed weekly)
-Pull 3 breakout Roblox story TikToks on small accounts in the same genre and verify:
-- Something moves **straight toward the camera on frame 1** (2-second hold rate is the primary KPI).
-- No shot holds longer than **3 seconds**.
-- The 5-beat story mirrors the actual in-game loop: **Hook -> Weak Start -> Conflict -> Secret/Ultimate Comeback -> Payoff + CTA**.
+### Step 0 — Viral hook teardown & real-game grounding (never generic slop)
+owner(2026-12-15): `"You gotta include the actual enemies. You can't just have the story be a short story of random slop. It has to be actual references from the game. The enemies that chase the character could be enemies that are in a raid in our game or from the event or something."`
+1. Read the target game's real boss/enemy/raid/event configs and art assets BEFORE writing any prompt.
+2. Every post MUST name a real in-game enemy (`--enemy`), attach that enemy's real reference image (`--enemy-ref`), and set the conflict inside a real in-game raid/boss fight/event (`--raid-or-event`). Generic villains ("bullies", "demon boss", "shadow boss") fail `check-grounding` / `render-clips`.
+3. Pull 3 breakout Roblox story TikToks in the same genre and verify:
+   - Something moves **straight toward the camera on frame 1** (2-second hold rate is the primary KPI).
+   - No shot holds longer than **3 seconds**.
+   - The 5-beat story mirrors the actual in-game loop: **Hook -> Weak Start -> Conflict -> Secret/Ultimate Comeback -> Payoff + CTA**.
 
 ### Step 1 — Plan the daily batch (`scripts/tiktok_machine.py plan`)
 ```bash
 python3 scripts/tiktok_machine.py plan \
-  --game "Anime Card Legends" \
+  --game "Anime Pixel X" \
   --hero "Shadow Monarch" \
   --hero-ref <path/to/hero_ref.png> \
+  --enemy "Ant King" \
+  --enemy-ref <path/to/enemy_ref.png> \
+  --raid-or-event "Jeju Ant Cave Raid" \
   --out <scratch-or-game-dir>/tiktok-batch-YYYY-MM-DD \
   --count 5 \
-  --code-prefix SHADOW \
+  --code-prefix APX \
   --expected-handle @harmony.games.rblx
 ```
 This writes:

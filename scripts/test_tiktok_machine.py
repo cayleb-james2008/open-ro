@@ -71,12 +71,17 @@ def test_plan_generates_daily_batch_and_luau_codes() -> None:
         root = Path(td)
         ref = root / "hero_ref.png"
         ref.write_bytes(b"\x89PNG\r\n\x1a\nfake")
+        enemy_ref = root / "enemy_ref.png"
+        enemy_ref.write_bytes(b"\x89PNG\r\n\x1a\nfake")
         out_dir = root / "batch"
 
         manifest = mod.create_daily_batch(
             game_name="Anime Card Legends",
             hero_name="Shadow Monarch",
             hero_ref=ref,
+            enemy_name="Ant King",
+            enemy_ref=enemy_ref,
+            raid_or_event="Jeju Ant Cave Raid",
             out_dir=out_dir,
             count=5,
             code_prefix="SHADOW",
@@ -86,6 +91,8 @@ def test_plan_generates_daily_batch_and_luau_codes() -> None:
         )
 
         assert manifest["game_name"] == "Anime Card Legends"
+        assert manifest["enemy_name"] == "Ant King"
+        assert manifest["raid_or_event"] == "Jeju Ant Cave Raid"
         assert manifest["expected_handle"] == "@acl.roblox"
         assert manifest["video_model"] == "Omni 1.2 Flash"
         assert manifest["image_engine"] == "chatgpt-imagegen"
@@ -110,9 +117,12 @@ def test_plan_generates_daily_batch_and_luau_codes() -> None:
             assert post["code"] in post["caption"]
             assert post["code"] in post["pinned_comment"]
             assert "Anime Card Legends" in post["pinned_comment"]
-            # ChatGPT prompts must be single-line (no blank-line breaks)
+            assert "Ant King" in post["pinned_comment"]
+            # ChatGPT prompts must be single-line and ground both hero and real enemy
             for kf in post["keyframes"]:
                 assert "\n" not in kf["prompt"]
+                assert "Ant King" in kf["prompt"]
+                assert len(kf["refs"]) == 2
 
         luau_path = out_dir / "attribution_codes.luau"
         assert luau_path.exists()
@@ -128,11 +138,16 @@ def test_credit_budget_enforced_fail_closed() -> None:
         root = Path(td)
         ref = root / "hero_ref.png"
         ref.write_bytes(b"\x89PNG\r\n\x1a\nfake")
+        enemy_ref = root / "enemy_ref.png"
+        enemy_ref.write_bytes(b"\x89PNG\r\n\x1a\nfake")
         out_dir = root / "batch"
         mod.create_daily_batch(
             game_name="Anime Card Legends",
             hero_name="Shadow Monarch",
             hero_ref=ref,
+            enemy_name="Ant King",
+            enemy_ref=enemy_ref,
+            raid_or_event="Jeju Ant Cave Raid",
             out_dir=out_dir,
             count=4,
             code_prefix="ACL",
@@ -205,6 +220,8 @@ def test_cli_dry_run_plan_and_status() -> None:
         root = Path(td)
         ref = root / "hero.png"
         ref.write_bytes(b"\x89PNG\r\n\x1a\nfake")
+        enemy_ref = root / "enemy.png"
+        enemy_ref.write_bytes(b"\x89PNG\r\n\x1a\nfake")
         out_dir = root / "daily"
 
         r_plan = subprocess.run(
@@ -218,6 +235,12 @@ def test_cli_dry_run_plan_and_status() -> None:
                 "Shadow Monarch",
                 "--hero-ref",
                 str(ref),
+                "--enemy",
+                "Ant King",
+                "--enemy-ref",
+                str(enemy_ref),
+                "--raid-or-event",
+                "Jeju Ant Cave Raid",
                 "--out",
                 str(out_dir),
                 "--count",
@@ -233,6 +256,14 @@ def test_cli_dry_run_plan_and_status() -> None:
         )
         assert r_plan.returncode == 0, r_plan.stderr
 
+        r_chk = subprocess.run(
+            [sys.executable, str(MACHINE_PATH), "check-grounding", "--batch", str(out_dir / "batch.json")],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert r_chk.returncode == 0, r_chk.stderr
+
         r_kf = subprocess.run(
             [sys.executable, str(MACHINE_PATH), "render-keyframes", "--batch", str(out_dir / "batch.json"), "--dry-run"],
             capture_output=True,
@@ -243,6 +274,7 @@ def test_cli_dry_run_plan_and_status() -> None:
         kf_data = json.loads(r_kf.stdout)
         assert kf_data["dry_run"] is True
         assert kf_data["planned_keyframes"] > 0
+        assert str(enemy_ref) in kf_data["items"][0]["cmd"]
 
         r_clips = subprocess.run(
             [
@@ -275,6 +307,50 @@ def test_cli_dry_run_plan_and_status() -> None:
         assert st["total_posts"] == 4
         assert st["assembled_posts"] == 0
         assert st["uploaded_posts"] == 0
+
+
+def test_generic_slop_and_missing_enemy_ref_fail_closed() -> None:
+    mod = _load(MACHINE_PATH, "tiktok_machine")
+    with tempfile.TemporaryDirectory(prefix="tt-ground-") as td:
+        root = Path(td)
+        hero = root / "hero.png"
+        hero.write_bytes(b"\x89PNG\r\n\x1a\nfake")
+        enemy = root / "enemy.png"
+        enemy.write_bytes(b"\x89PNG\r\n\x1a\nfake")
+        # Generic enemy must fail
+        try:
+            mod.create_daily_batch(
+                game_name="Anime Pixel X",
+                hero_name="Shadow Monarch",
+                hero_ref=hero,
+                enemy_name="Generic Demon Boss",
+                enemy_ref=enemy,
+                raid_or_event="Jeju Ant Cave Raid",
+                out_dir=root / "b1",
+            )
+            raise AssertionError("expected ValueError for generic enemy")
+        except ValueError as exc:
+            assert "generic" in str(exc).lower()
+        # Tampered ungrounded batch.json must block render-clips before Flow credits
+        mod.create_daily_batch(
+            game_name="Anime Pixel X",
+            hero_name="Shadow Monarch",
+            hero_ref=hero,
+            enemy_name="Ant King",
+            enemy_ref=enemy,
+            raid_or_event="Jeju Ant Cave Raid",
+            out_dir=root / "b2",
+            count=1,
+        )
+        bp = root / "b2/batch.json"
+        data = json.loads(bp.read_text())
+        data["posts"][0]["keyframes"][0]["prompt"] = "giant rival shadows chasing hero"
+        bp.write_text(json.dumps(data))
+        try:
+            mod.validate_game_grounding(data)
+            raise AssertionError("expected ValueError for generic slop prompt")
+        except ValueError as exc:
+            assert "ant king" in str(exc).lower() or "generic" in str(exc).lower()
 
 
 if __name__ == "__main__":

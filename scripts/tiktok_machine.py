@@ -37,78 +37,92 @@ DEFAULT_VIDEO_MODEL = "Omni 1.2 Flash"
 DEFAULT_CREDITS_PER_CLIP = 24
 DEFAULT_SLOTS = ("09:00", "12:30", "16:00", "19:30", "21:30", "23:00")
 
+GENERIC_SLOP_MARKERS = (
+    "generic",
+    "random",
+    "placeholder",
+    "tbd",
+    "todo",
+    "unknown",
+    "demon boss",
+    "shadow boss",
+    "miniboss",
+    "rival shadows",
+    "bully",
+)
+
 STORY_ARCHETYPES: list[dict[str, str]] = [
     {
         "slug": "last-coin-secret",
         "hook_text": "99 PULLS... ZERO SECRETS.",
-        "hook_scene": "sprinting straight toward the camera across a glowing neon anime arena while giant rival shadows chase close behind",
-        "weak_scene": "holding one tiny cracked summon orb with zero coins left while high-rank players tower over the arena",
-        "conflict_scene": "the towering raid boss slams the ground knocking the hero back as the last coin rolls across the glowing floor",
-        "comeback_scene": "cracking open the final orb into a blinding crimson-and-violet 0.1 percent Secret Monarch summoning shockwave",
-        "payoff_scene": "standing victorious over the shattered raid boss surrounded by blazing aura lightning while rivals stare in shock",
-        "clip1_dialogue": 'My last coin... ninety-nine failed pulls and the whole server is chasing me.',
-        "clip2_dialogue": 'Everybody laughed when I fell. One last summon... wait, the orb is cracking!',
-        "clip3_dialogue": 'One in a thousand Secret Monarch! Now nobody in this server can stop me.',
+        "hook_scene": "sprinting straight toward the camera across {raid_or_event} in {game_name} while towering {enemy_name} chases close behind",
+        "weak_scene": "holding one tiny cracked summon orb at the entrance of {raid_or_event} while {enemy_name} guards the arena",
+        "conflict_scene": "{enemy_name} slams the {raid_or_event} floor knocking {hero_name} back to 1 HP as the last coin rolls away",
+        "comeback_scene": "cracking open the final orb into a blinding crimson-and-violet Secret comeback ultimate against {enemy_name} inside {raid_or_event}",
+        "payoff_scene": "standing victorious over defeated {enemy_name} in {raid_or_event} surrounded by blazing aura lightning and rare raid drops",
+        "clip1_dialogue": "My last coin... ninety-nine failed pulls and {enemy_name} in {raid_or_event} is right behind me!",
+        "clip2_dialogue": "Everybody laughed when {enemy_name} flattened me. One last summon... wait, the orb is cracking!",
+        "clip3_dialogue": "Secret pull cleared {enemy_name} in {raid_or_event}! Grab the code at the end.",
     },
     {
-        "slug": "server-bully-comeback",
-        "hook_text": "THEY LAUGHED AT MY STARTER...",
-        "hook_scene": "charging straight into the camera as lightning crackles off a single low-rank glowing blade in a crowded Roblox anime hub",
-        "weak_scene": "standing at the bottom of the tower leaderboard with one starter card while top players flash glowing mythic teams",
-        "conflict_scene": "challenged at the arena gate and blown backward by a massive enemy shockwave leaving only 1 HP on the bar",
-        "comeback_scene": "fusing three matching cards mid-air into a blazing awakened Secret unit with an explosive elemental tornado",
-        "payoff_scene": "one-shotting the rival squad across the arena as gold coins and rare drops rain from the sky",
-        "clip1_dialogue": 'The top player laughed at my starter squad and kicked me off the boss.',
-        "clip2_dialogue": 'One HP left... I hit merge on my last three cards and the sky turned gold.',
-        "clip3_dialogue": 'Instant wipe! Drop the code at the end if you want my starter boost.',
+        "slug": "raid-wipe-comeback",
+        "hook_text": "{enemy_name} ONE-SHOT MY TEAM...",
+        "hook_scene": "charging straight into the camera as lightning crackles off {hero_name} escaping {enemy_name} inside {raid_or_event}",
+        "weak_scene": "standing outside {raid_or_event} with one starter unit while top players farm {enemy_name}",
+        "conflict_scene": "{enemy_name} unleashes a massive {raid_or_event} shockwave leaving {hero_name} at 1 HP",
+        "comeback_scene": "fusing matching units mid-air into an awakened Secret counter-ultimate tearing straight through {enemy_name}",
+        "payoff_scene": "clearing {enemy_name} solo inside {raid_or_event} as raid chests and rare drops rain down",
+        "clip1_dialogue": "{enemy_name} wiped my starter squad in {raid_or_event} in two seconds flat.",
+        "clip2_dialogue": "One HP left... I hit merge on my last units and countered {enemy_name}!",
+        "clip3_dialogue": "{enemy_name} down! Drop the code at the end if you want my starter boost.",
     },
     {
-        "slug": "floor-50-revenge",
-        "hook_text": "FLOOR 50 ONE-SHOT MY TEAM...",
-        "hook_scene": "leaping directly toward the lens through shattering stone debris as a giant crimson anime tower boss roars behind",
-        "weak_scene": "respawning outside the glowing tower portal with an empty bench and a ticking countdown timer",
-        "conflict_scene": "the Floor 50 Demon Boss unleashes a sweeping beam that knocks every starter hero off the platform",
-        "comeback_scene": "activating the hidden full-squad Ultimate resonance chain as glowing anime slash arcs ignite the battlefield",
-        "payoff_scene": "claiming the glowing Mythic chest on Floor 51 as fireworks and boss loot explode behind the hero",
-        "clip1_dialogue": 'Floor fifty wiped my entire squad in two seconds flat.',
-        "clip2_dialogue": 'I rebirthed once, rolled the secret synergy, and walked straight back into the boss room.',
-        "clip3_dialogue": 'Floor fifty cleared in one ultimate! Try beating my run tonight.',
+        "slug": "boss-revenge-clear",
+        "hook_text": "CANNOT BEAT {enemy_name}?",
+        "hook_scene": "leaping directly toward the lens through shattering debris in {raid_or_event} as {enemy_name} roars behind",
+        "weak_scene": "respawning outside the {raid_or_event} gate with an empty bench and a ticking boss timer",
+        "conflict_scene": "{enemy_name} unleashes a sweeping {raid_or_event} attack that knocks {hero_name} across the stage",
+        "comeback_scene": "activating the hidden full-squad Ultimate resonance chain right in front of {enemy_name}",
+        "payoff_scene": "claiming the glowing {raid_or_event} boss chest over fallen {enemy_name}",
+        "clip1_dialogue": "{enemy_name} kept gatekeeping my {raid_or_event} clear all night.",
+        "clip2_dialogue": "I rebirthed once, rolled the synergy, and walked straight back at {enemy_name}.",
+        "clip3_dialogue": "{raid_or_event} cleared in one ultimate! Try beating my run tonight.",
     },
     {
         "slug": "overnight-afk-drop",
-        "hook_text": "LEFT IT AFK OVERNIGHT...",
-        "hook_scene": "bursting straight toward the camera out of a swirling portal overflowing with glowing Mythic summon cards and gems",
-        "weak_scene": "leaving a tiny starter squad farming Wave 1 before midnight under a quiet starlit anime sky",
-        "conflict_scene": "dozens of shadow bosses swarming the auto-battle platform as the wave counter climbs past 100",
-        "comeback_scene": "a prismatic Secret drop pillar erupts from the boss chest illuminating the entire server plaza",
-        "payoff_scene": "waking up to a maxed glowing squad and top-10 server power aura flexing in the main hub",
-        "clip1_dialogue": 'I left my starter team farming overnight with zero Robux spent.',
-        "clip2_dialogue": 'Wave one hundred almost broke the run... then the prismatic drop beam hit.',
-        "clip3_dialogue": 'Woke up with a Secret unit and ten thousand gems. Grab the starter code now.',
+        "hook_text": "FARMED {raid_or_event} ALL NIGHT...",
+        "hook_scene": "bursting straight toward the camera out of {raid_or_event} after defeating {enemy_name} with glowing Secret drops",
+        "weak_scene": "leaving a tiny starter squad outside {raid_or_event} before midnight trying to scratch {enemy_name}",
+        "conflict_scene": "{enemy_name} and waves from {raid_or_event} corner the starter squad as the timer hits zero",
+        "comeback_scene": "a prismatic Secret drop pillar erupts from {enemy_name}'s {raid_or_event} chest illuminating the hub",
+        "payoff_scene": "waking up with a maxed squad flexing {enemy_name}'s rare {raid_or_event} loot in the main plaza",
+        "clip1_dialogue": "I left my starter squad grinding {raid_or_event} against {enemy_name} with zero Robux spent.",
+        "clip2_dialogue": "{enemy_name} almost ended the run... then the prismatic drop beam hit!",
+        "clip3_dialogue": "Woke up with {enemy_name}'s Secret drop! Grab the starter code now.",
     },
     {
-        "slug": "boss-steal-race",
-        "hook_text": "EVERYBODY TRIED TO STEAL IT...",
-        "hook_scene": "dashing straight toward the camera clutching a glowing cursed relic orb while five anime rivals lunge from both sides",
-        "weak_scene": "watching stronger players camp the world boss spawn ring taking every drop before the timer hits zero",
-        "conflict_scene": "ambushed at the final boss phase with zero stamina and the boss charging a massive meteor slam",
-        "comeback_scene": "triggering an emergency Mythic counter-ultimate that freezes the arena and shatters the boss shield",
-        "payoff_scene": "holding up the glowing 0.1 percent Boss Drop crown while the whole server rushes over to trade",
-        "clip1_dialogue": 'Every strong player in the lobby kept stealing the world boss from me.',
-        "clip2_dialogue": 'Right before the final slam, my secret counter bar hit one hundred percent.',
-        "clip3_dialogue": 'Secured the zero-point-one percent boss drop solo. Good luck topping that.',
+        "slug": "boss-drop-race",
+        "hook_text": "0.1% {enemy_name} DROP...",
+        "hook_scene": "dashing straight toward the camera clutching {enemy_name}'s glowing relic while {enemy_name} lunges through {raid_or_event}",
+        "weak_scene": "watching stronger players camp {enemy_name}'s spawn inside {raid_or_event} taking every drop",
+        "conflict_scene": "ambushed during {enemy_name}'s final phase in {raid_or_event} with zero stamina left",
+        "comeback_scene": "triggering a Mythic counter-ultimate that freezes {raid_or_event} and shatters {enemy_name}'s shield",
+        "payoff_scene": "holding up the 0.1 percent {enemy_name} boss drop in {raid_or_event} while the lobby watches",
+        "clip1_dialogue": "Everyone in {raid_or_event} kept stealing {enemy_name}'s boss drop from me.",
+        "clip2_dialogue": "Right before {enemy_name}'s final slam, my secret counter bar hit one hundred percent!",
+        "clip3_dialogue": "Secured {enemy_name}'s rare drop in {raid_or_event} solo. Good luck topping that.",
     },
     {
-        "slug": "five-minute-monarch",
-        "hook_text": "MINUTE 1 VS MINUTE 5...",
-        "hook_scene": "zooming straight into the camera as a weak glowing spark transforms mid-sprint into a blazing shadow-flame aura",
-        "weak_scene": "spawning at Level 1 with a single starter card and barely enough coins for one summon",
-        "conflict_scene": "trapped under a giant miniboss slam at minute three with the squad meter blinking red",
-        "comeback_scene": "hitting first rebirth at minute four and unlocking a double-damage ultimate barrage across the whole arena",
-        "payoff_scene": "standing atop the glowing tower summit surrounded by an elite anime squad ready for Raid Rush",
-        "clip1_dialogue": 'Minute one I had one starter hero and zero clue how to beat the first boss.',
-        "clip2_dialogue": 'Minute four I hit my first rebirth and pulled the secret synergy.',
-        "clip3_dialogue": 'Minute five the raid boss melted. Use the code on screen for a head start.',
+        "slug": "minute-one-to-boss",
+        "hook_text": "MIN 1 VS {enemy_name}...",
+        "hook_scene": "zooming straight into the camera as {hero_name} transforms mid-sprint to clash with {enemy_name} in {raid_or_event}",
+        "weak_scene": "spawning at Level 1 with zero upgrades while {enemy_name} towers over {raid_or_event}",
+        "conflict_scene": "trapped under {enemy_name}'s slam inside {raid_or_event} at minute three with the squad bar blinking red",
+        "comeback_scene": "hitting first rebirth at minute four and unleashing an ultimate barrage straight into {enemy_name}",
+        "payoff_scene": "standing atop {raid_or_event} over defeated {enemy_name} surrounded by an elite squad",
+        "clip1_dialogue": "Minute one I spawned weak with no shot against {enemy_name} in {raid_or_event}.",
+        "clip2_dialogue": "Minute four I rebirthed and unlocked the secret counter against {enemy_name}.",
+        "clip3_dialogue": "Minute five {enemy_name} melted! Use the code on screen for a head start.",
     },
 ]
 
@@ -184,11 +198,50 @@ def _ffprobe_info(path: Path) -> dict[str, Any]:
     }
 
 
+def _check_non_generic(label: str, value: str) -> str:
+    clean = _one_line(value)
+    if len(clean) < 3:
+        raise ValueError(f"{label} must be a real in-game name (got {value!r})")
+    low = clean.lower()
+    for bad in GENERIC_SLOP_MARKERS:
+        if bad in low:
+            raise ValueError(f"{label} cannot use generic placeholder {bad!r} (got {clean!r}); name a real enemy/raid/event from the game")
+    return clean
+
+
+def validate_game_grounding(manifest: dict[str, Any]) -> None:
+    """Fail closed unless batch.json grounds every post in a real in-game enemy, ref image, and raid/event."""
+    enemy = _check_non_generic("enemy_name", str(manifest.get("enemy_name", "")))
+    raid = _check_non_generic("raid_or_event", str(manifest.get("raid_or_event", "")))
+    enemy_ref = Path(str(manifest.get("enemy_ref", "")))
+    hero_ref = Path(str(manifest.get("hero_ref", "")))
+    if not hero_ref.is_file():
+        raise FileNotFoundError(f"hero reference image not found: {hero_ref}")
+    if not enemy_ref.is_file():
+        raise FileNotFoundError(f"enemy reference image not found: {enemy_ref}")
+    for post in manifest.get("posts", []):
+        joined = " ".join(
+            [str(post.get("hook_text", ""))]
+            + [str(k.get("prompt", "")) for k in post.get("keyframes", [])]
+            + [str(c.get("prompt", "")) for c in post.get("clips", [])]
+        ).lower()
+        if enemy.lower() not in joined:
+            raise ValueError(f"Post {post.get('id')} is not grounded in real enemy {enemy!r}")
+        if raid.lower() not in joined:
+            raise ValueError(f"Post {post.get('id')} does not name real raid/event {raid!r}")
+        for bad in ("giant rival shadows", "floor 50 demon boss", "giant miniboss", "shadow bosses"):
+            if bad in joined:
+                raise ValueError(f"Post {post.get('id')} contains banned generic-slop villain phrase {bad!r}")
+
+
 def create_daily_batch(
     *,
     game_name: str,
     hero_name: str,
     hero_ref: Path,
+    enemy_name: str,
+    enemy_ref: Path,
+    raid_or_event: str,
     out_dir: Path,
     count: int = 5,
     code_prefix: str = "ACL",
@@ -199,16 +252,23 @@ def create_daily_batch(
 ) -> dict[str, Any]:
     if not (1 <= count <= 12):
         raise ValueError("count must be between 1 and 12")
-    if not hero_ref.exists():
+    hero_clean = _check_non_generic("hero_name", hero_name)
+    enemy_clean = _check_non_generic("enemy_name", enemy_name)
+    raid_clean = _check_non_generic("raid_or_event", raid_or_event)
+    if not hero_ref.is_file():
         raise FileNotFoundError(f"hero reference image not found: {hero_ref}")
+    if not enemy_ref.is_file():
+        raise FileNotFoundError(f"enemy reference image not found: {enemy_ref}")
 
     out_dir.mkdir(parents=True, exist_ok=True)
     run_date = date_str or dt.date.today().isoformat()
     posts: list[dict[str, Any]] = []
+    ctx = {"game_name": game_name, "hero_name": hero_clean, "enemy_name": enemy_clean, "raid_or_event": raid_clean}
 
     for i in range(count):
         seq = start_index + i
-        arch = STORY_ARCHETYPES[i % len(STORY_ARCHETYPES)]
+        raw_arch = STORY_ARCHETYPES[i % len(STORY_ARCHETYPES)]
+        arch = {k: v.format(**ctx) for k, v in raw_arch.items()}
         code = _safe_code(code_prefix, seq)
         post_id = f"post_{seq:02d}_{arch['slug']}"
         slot_time = DEFAULT_SLOTS[i % len(DEFAULT_SLOTS)]
@@ -219,29 +279,32 @@ def create_daily_batch(
             {
                 "id": "k1_hook",
                 "file": f"{post_id}/keyframes/k1_hook.png",
+                "refs": [str(hero_ref), str(enemy_ref)],
                 "prompt": _one_line(
-                    f"Scene: stylized Roblox anime action world for {game_name}, {arch['hook_scene']}. "
-                    f"Subject: exact same character as the reference image ({hero_name}), keeping identical silhouette, outfit, hair, and colors. "
-                    f"Camera: dynamic eye-level 9:16 vertical portrait shot, subject rushing toward lens. "
+                    f"Scene: {raid_clean} in {game_name}, {arch['hook_scene']}. "
+                    f"Subjects: {hero_clean} matching ref 1 and enemy boss {enemy_clean} matching ref 2 (keep exact silhouettes, outfits, and colors). "
+                    f"Camera: dynamic eye-level 9:16 vertical portrait shot, {hero_clean} rushing toward lens while {enemy_clean} pursues behind. "
                     f"Constraints: zero text, zero logos, zero watermarks, vibrant clean game lighting."
                 ),
             },
             {
                 "id": "k2_conflict",
                 "file": f"{post_id}/keyframes/k2_conflict.png",
+                "refs": [str(hero_ref), str(enemy_ref)],
                 "prompt": _one_line(
-                    f"Scene: high-stakes anime boss arena in {game_name}, {arch['conflict_scene']}. "
-                    f"Subject: exact same character as the reference image ({hero_name}), keeping identical outfit and colors. "
-                    f"Camera: intense 9:16 vertical action framing with dramatic glowing boss energy. "
+                    f"Scene: {raid_clean} boss clash in {game_name}, {arch['conflict_scene']}. "
+                    f"Subjects: {hero_clean} matching ref 1 knocked back by {enemy_clean} matching ref 2. "
+                    f"Camera: intense 9:16 vertical action framing with dramatic glowing boss energy from {enemy_clean}. "
                     f"Constraints: zero text, zero logos, zero watermarks."
                 ),
             },
             {
                 "id": "k3_comeback",
                 "file": f"{post_id}/keyframes/k3_comeback.png",
+                "refs": [str(hero_ref), str(enemy_ref)],
                 "prompt": _one_line(
-                    f"Scene: explosive summoning climax in {game_name}, {arch['comeback_scene']}. "
-                    f"Subject: exact same character as the reference image ({hero_name}) bathed in mythic elemental aura. "
+                    f"Scene: explosive comeback inside {raid_clean} in {game_name}, {arch['comeback_scene']}. "
+                    f"Subjects: {hero_clean} matching ref 1 unleashing mythic aura directly against {enemy_clean} matching ref 2. "
                     f"Camera: dramatic 9:16 vertical portrait, luminous particle sparks and energy rings. "
                     f"Constraints: zero text, zero logos, zero watermarks."
                 ),
@@ -249,9 +312,10 @@ def create_daily_batch(
             {
                 "id": "k4_payoff",
                 "file": f"{post_id}/keyframes/k4_payoff.png",
+                "refs": [str(hero_ref), str(enemy_ref)],
                 "prompt": _one_line(
-                    f"Scene: triumphant Roblox anime victory arena in {game_name}, {arch['payoff_scene']}. "
-                    f"Subject: exact same character as the reference image ({hero_name}), glowing rare aura and loot chest behind. "
+                    f"Scene: triumphant victory inside {raid_clean} in {game_name}, {arch['payoff_scene']}. "
+                    f"Subjects: {hero_clean} matching ref 1 standing victorious beside defeated {enemy_clean} (ref 2) and rare raid loot. "
                     f"Camera: clean hero-shot 9:16 vertical framing with top and bottom breathing room for end-card overlays. "
                     f"Constraints: zero text, zero logos, zero watermarks."
                 ),
@@ -265,10 +329,10 @@ def create_daily_batch(
                 "start_keyframe": "k1_hook",
                 "end_keyframe": "k2_conflict",
                 "prompt": _one_line(
-                    f"Fast-paced Roblox anime action cuts (no shot held over 2.5 seconds): {hero_name} sprints straight toward the camera "
+                    f"Fast-paced Roblox action cuts in {raid_clean} (no shot held over 2.5 seconds): {hero_clean} sprints straight toward the camera "
                     f"on frame 1, quick cut to {arch['weak_scene']}, quick whip-cut into {arch['conflict_scene']}. "
                     f'Energetic young gamer narrator says: "{arch["clip1_dialogue"]}" '
-                    f"Sound: punchy anime swoosh, fast footsteps, boss impact boom, high-energy bass drop. Keep frame free of text and watermarks."
+                    f"Sound: punchy anime swoosh, fast footsteps, {enemy_clean} impact boom, high-energy bass drop. Keep frame free of text and watermarks."
                 ),
             },
             {
@@ -277,7 +341,7 @@ def create_daily_batch(
                 "start_keyframe": "k2_conflict",
                 "end_keyframe": "k3_comeback",
                 "prompt": _one_line(
-                    f"Rapid 2-second kinetic cuts: shockwave knocks {hero_name} back, close-up on glowing summon orb cracking open, "
+                    f"Rapid 2-second kinetic cuts in {raid_clean}: {enemy_clean}'s shockwave knocks {hero_clean} back, close-up on comeback activation, "
                     f"explosive camera push-in as {arch['comeback_scene']}. "
                     f'Energetic young gamer narrator says: "{arch["clip2_dialogue"]}" '
                     f"Sound: dramatic glass crack, rising power charge, massive mythic reveal chime and thunder boom. Keep frame free of text and watermarks."
@@ -289,10 +353,10 @@ def create_daily_batch(
                 "start_keyframe": "k3_comeback",
                 "end_keyframe": "k4_payoff",
                 "prompt": _one_line(
-                    f"Rapid 2-second climax cuts: blazing ultimate slash sweeps the arena, boss shatters into glowing loot sparks, "
-                    f"hero lands into {arch['payoff_scene']}. "
+                    f"Rapid 2-second climax cuts in {raid_clean}: blazing ultimate slash sweeps {enemy_clean}, boss shatters into glowing loot sparks, "
+                    f"{hero_clean} lands into {arch['payoff_scene']}. "
                     f'Energetic young gamer narrator says: "{arch["clip3_dialogue"]}" '
-                    f"Sound: crisp anime blade impact, triumphant chord swell, coin shower sparkle. Keep frame free of text and watermarks."
+                    f"Sound: crisp blade impact, triumphant chord swell, coin shower sparkle. Keep frame free of text and watermarks."
                 ),
             },
         ]
@@ -306,12 +370,12 @@ def create_daily_batch(
         ]
 
         caption = (
-            f"{arch['hook_text']} Play {game_name} on Roblox now! "
+            f"{arch['hook_text']} Play {game_name} ({raid_clean}) on Roblox now! "
             f"Redeem code {code} in the Codes tab for {reward_text}. "
             f"#roblox #robloxanime #{re.sub(r'[^a-z0-9]', '', game_name.lower())} #robloxgames"
         )
         pinned_comment = (
-            f"Game: {game_name} on Roblox! Use code {code} inside the top-bar UPD -> Codes tab for {reward_text}."
+            f"Game: {game_name} on Roblox ({raid_clean} vs {enemy_clean})! Use code {code} inside the top-bar UPD -> Codes tab for {reward_text}."
         )
         (post_dir / "caption.txt").write_text(caption + "\n", encoding="utf-8")
         (post_dir / "pinned_comment.txt").write_text(pinned_comment + "\n", encoding="utf-8")
@@ -321,6 +385,8 @@ def create_daily_batch(
                 "id": post_id,
                 "archetype": arch["slug"],
                 "code": code,
+                "enemy_name": enemy_clean,
+                "raid_or_event": raid_clean,
                 "scheduled_slot": f"{run_date} {slot_time}",
                 "hook_text": arch["hook_text"],
                 "cta_subtitle": reward_text.upper(),
@@ -335,11 +401,14 @@ def create_daily_batch(
         )
 
     manifest = {
-        "schema_version": 1,
+        "schema_version": 2,
         "date": run_date,
         "game_name": game_name,
-        "hero_name": hero_name,
+        "hero_name": hero_clean,
         "hero_ref": str(hero_ref),
+        "enemy_name": enemy_clean,
+        "enemy_ref": str(enemy_ref),
+        "raid_or_event": raid_clean,
         "expected_handle": _normalize_handle(expected_handle),
         "image_engine": "chatgpt-imagegen",
         "video_model": DEFAULT_VIDEO_MODEL,
@@ -348,6 +417,7 @@ def create_daily_batch(
         "estimated_credits_per_clip": DEFAULT_CREDITS_PER_CLIP,
         "posts": posts,
     }
+    validate_game_grounding(manifest)
     (out_dir / "batch.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
     # Emit ready-to-drop Luau tracking code snippet for the game's Codes config
@@ -566,8 +636,10 @@ def render_keyframes(
     post_filter: str | None = None,
 ) -> dict[str, Any]:
     manifest = json.loads(batch_path.read_text(encoding="utf-8"))
+    validate_game_grounding(manifest)
     base_dir = batch_path.parent
     hero_ref = Path(manifest["hero_ref"])
+    enemy_ref = Path(manifest["enemy_ref"])
     planned: list[dict[str, str]] = []
     rendered = 0
     skipped = 0
@@ -581,20 +653,23 @@ def render_keyframes(
                 skipped += 1
                 continue
             out_png.parent.mkdir(parents=True, exist_ok=True)
+            refs = [Path(r) for r in kf.get("refs", [str(hero_ref), str(enemy_ref)])]
             cmd = [
                 sys.executable,
                 str(chatgpt_cli),
                 kf["prompt"],
                 "--mode",
                 "edit",
-                "--ref-image",
-                str(hero_ref),
+            ]
+            for r_path in refs:
+                cmd.extend(["--ref-image", str(r_path)])
+            cmd.extend([
                 "--submit-method",
                 "keyboard-button",
                 "-o",
                 str(out_png),
                 "--json",
-            ]
+            ])
             planned.append({"post": post["id"], "keyframe": kf["id"], "out": str(out_png), "cmd": " ".join(cmd)})
             if not dry_run:
                 proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
@@ -623,6 +698,7 @@ def render_clips(
 ) -> dict[str, Any]:
     budget = enforce_credit_budget(manifest_path=batch_path, max_credits=max_credits)
     manifest = json.loads(batch_path.read_text(encoding="utf-8"))
+    validate_game_grounding(manifest)
     base_dir = batch_path.parent
     planned: list[dict[str, Any]] = []
     rendered = 0
@@ -818,6 +894,9 @@ def main(argv: list[str] | None = None) -> int:
     p_plan.add_argument("--game", required=True)
     p_plan.add_argument("--hero", required=True)
     p_plan.add_argument("--hero-ref", required=True, type=Path)
+    p_plan.add_argument("--enemy", required=True, help="Real in-game enemy or boss name (never generic)")
+    p_plan.add_argument("--enemy-ref", required=True, type=Path, help="Real in-game enemy/boss reference image")
+    p_plan.add_argument("--raid-or-event", required=True, help="Real in-game raid, boss fight, or live event")
     p_plan.add_argument("--out", required=True, type=Path)
     p_plan.add_argument("--count", type=int, default=5)
     p_plan.add_argument("--code-prefix", default="ACL")
@@ -855,6 +934,9 @@ def main(argv: list[str] | None = None) -> int:
     p_st.add_argument("--batch", required=True, type=Path)
     p_st.add_argument("--json", action="store_true")
 
+    p_chk = sub.add_parser("check-grounding", help="Verify batch.json names real in-game enemy, ref image, and raid/event")
+    p_chk.add_argument("--batch", required=True, type=Path)
+
     args = ap.parse_args(argv)
 
     if args.cmd == "plan":
@@ -862,6 +944,9 @@ def main(argv: list[str] | None = None) -> int:
             game_name=args.game,
             hero_name=args.hero,
             hero_ref=args.hero_ref,
+            enemy_name=args.enemy,
+            enemy_ref=args.enemy_ref,
+            raid_or_event=args.raid_or_event,
             out_dir=args.out,
             count=args.count,
             code_prefix=args.code_prefix,
@@ -870,6 +955,12 @@ def main(argv: list[str] | None = None) -> int:
             start_index=args.start_index,
         )
         print(json.dumps({"ok": True, "batch": str(args.out / "batch.json"), "posts": len(manifest["posts"]), "codes": [p["code"] for p in manifest["posts"]]}, indent=2))
+        return 0
+
+    if args.cmd == "check-grounding":
+        manifest = json.loads(args.batch.read_text(encoding="utf-8"))
+        validate_game_grounding(manifest)
+        print(json.dumps({"ok": True, "enemy_name": manifest["enemy_name"], "raid_or_event": manifest["raid_or_event"], "posts": len(manifest["posts"])}, indent=2))
         return 0
 
     if args.cmd == "render-keyframes":
