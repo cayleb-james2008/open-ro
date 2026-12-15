@@ -26,6 +26,13 @@ from typing import Any
 
 DEFAULT_REGISTRY_PATH = Path.home() / "Work" / "vault" / "references" / "used-thumbnail-posters.json"
 PIN_RE = re.compile(r"^https?://(?:[a-z0-9-]+\.)?pinterest\.com/pin/(\d+)(?:[/?#].*)?$", re.IGNORECASE)
+ALLOWED_POSTER_SEARCH_QUERIES = {"movie poster", "movie posters"}
+
+
+def validate_search_query(query: str) -> str | None:
+    """Return normalized query if strictly generic 'movie poster'/'movie posters', else None."""
+    norm = normalize_name(query)
+    return norm if norm in ALLOWED_POSTER_SEARCH_QUERIES else None
 
 
 def extract_pin_id(pin_url: str) -> str | None:
@@ -99,8 +106,20 @@ def check_posters(
         pin_url = str(item.get("pin_url", "")).strip()
         poster_file = Path(str(item.get("poster_file", "")))
         poster_name = str(item.get("poster_name", "")).strip()
+        search_query = str(item.get("search_query", "")).strip()
         game = str(item.get("game", "")).strip()
         thumbnail = str(item.get("thumbnail", "")).strip()
+
+        norm_query = validate_search_query(search_query)
+        if not norm_query:
+            violations.append(
+                {
+                    "index": idx,
+                    "reason": "non_generic_pinterest_search_query",
+                    "search_query": search_query,
+                    "required": sorted(ALLOWED_POSTER_SEARCH_QUERIES),
+                }
+            )
 
         pin_id = extract_pin_id(pin_url)
         if not pin_id:
@@ -140,6 +159,7 @@ def check_posters(
                 "game": game,
                 "thumbnail": thumbnail,
                 "poster_name": poster_name,
+                "search_query": norm_query or search_query,
                 "pin_id": pin_id or "",
                 "pin_url": f"https://www.pinterest.com/pin/{pin_id}/" if pin_id else pin_url,
                 "sha256": sha,
@@ -197,6 +217,7 @@ def _items_from_args(args: argparse.Namespace) -> list[dict[str, Any]]:
             "game": args.game or "",
             "thumbnail": args.thumbnail or "",
             "poster_name": args.poster_name or "",
+            "search_query": args.search_query or "",
             "pin_url": args.pin_url,
             "poster_file": str(args.poster_file),
         }
@@ -216,6 +237,7 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--batch-json", type=Path, help="JSON list (or {posters:[...]}) of candidates")
         p.add_argument("--pin-url", default="")
         p.add_argument("--poster-file", type=Path, default=Path(""))
+        p.add_argument("--search-query", default="", help="Must be generic 'movie poster' or 'movie posters' on signed-in Pinterest")
         p.add_argument("--poster-name", default="")
         p.add_argument("--game", default="")
         p.add_argument("--thumbnail", default="")

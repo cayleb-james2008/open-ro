@@ -31,6 +31,7 @@ class PosterDedupeCheckTests(unittest.TestCase):
             "--registry", str(self.reg),
             "--game", "uacg",
             "--thumbnail", "thumb_day3_rift.png",
+            "--search-query", "movie poster",
             "--pin-url", "https://www.pinterest.com/pin/999000111222/",
             "--poster-file", str(p1),
             "--poster-name", "Neon Rain Poster",
@@ -42,6 +43,7 @@ class PosterDedupeCheckTests(unittest.TestCase):
         r_pin, rep_pin = self.run_cli(
             "check",
             "--registry", str(self.reg),
+            "--search-query", "movie poster",
             "--pin-url", "https://www.pinterest.com/pin/999000111222/",
             "--poster-file", str(p3),
         )
@@ -52,6 +54,7 @@ class PosterDedupeCheckTests(unittest.TestCase):
         r_hash, rep_hash = self.run_cli(
             "check",
             "--registry", str(self.reg),
+            "--search-query", "movie poster",
             "--pin-url", "https://www.pinterest.com/pin/888000111222/",
             "--poster-file", str(p2),
         )
@@ -62,12 +65,35 @@ class PosterDedupeCheckTests(unittest.TestCase):
         r_name, rep_name = self.run_cli(
             "check",
             "--registry", str(self.reg),
+            "--search-query", "movie poster",
             "--pin-url", "https://www.pinterest.com/pin/777000111222/",
             "--poster-file", str(p3),
             "--poster-name", "neon rain poster",
         )
         self.assertEqual(r_name.returncode, 1)
         self.assertEqual(rep_name["violations"][0]["reason"], "reused_poster_name_global")
+
+    def test_specific_movie_title_search_query_fails_closed(self):
+        p1 = self.tmp / "fresh.jpg"
+        p1.write_bytes(b"fresh-poster-bytes-99")
+        r_bad, rep_bad = self.run_cli(
+            "check",
+            "--registry", str(self.reg),
+            "--search-query", "john wick movie poster",
+            "--pin-url", "https://www.pinterest.com/pin/555000111222/",
+            "--poster-file", str(p1),
+        )
+        self.assertEqual(r_bad.returncode, 1)
+        self.assertEqual(rep_bad["violations"][0]["reason"], "non_generic_pinterest_search_query")
+
+        r_empty, rep_empty = self.run_cli(
+            "check",
+            "--registry", str(self.reg),
+            "--pin-url", "https://www.pinterest.com/pin/555000111222/",
+            "--poster-file", str(p1),
+        )
+        self.assertEqual(r_empty.returncode, 1)
+        self.assertEqual(rep_empty["violations"][0]["reason"], "non_generic_pinterest_search_query")
 
     def test_intra_batch_duplicate_between_two_thumbnails_fails(self):
         p1 = self.tmp / "a.jpg"
@@ -76,8 +102,8 @@ class PosterDedupeCheckTests(unittest.TestCase):
         batch.write_text(
             json.dumps(
                 [
-                    {"pin_url": "https://www.pinterest.com/pin/111111111111/", "poster_file": str(p1), "game": "apx"},
-                    {"pin_url": "https://www.pinterest.com/pin/111111111111/", "poster_file": str(p1), "game": "apx"},
+                    {"pin_url": "https://www.pinterest.com/pin/111111111111/", "poster_file": str(p1), "search_query": "movie poster", "game": "apx"},
+                    {"pin_url": "https://www.pinterest.com/pin/111111111111/", "poster_file": str(p1), "search_query": "movie poster", "game": "apx"},
                 ]
             ),
             encoding="utf-8",
@@ -97,6 +123,7 @@ class PosterDedupeCheckTests(unittest.TestCase):
         r, rep = self.run_cli(
             "check",
             "--registry", str(live_reg),
+            "--search-query", "movie poster",
             "--pin-url", "https://www.pinterest.com/pin/858498747765477505/",
             "--poster-file", str(dummy),
         )
