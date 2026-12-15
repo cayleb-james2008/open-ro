@@ -1306,7 +1306,8 @@ def main(argv=None) -> int:
             for bf in bleed_findings:
                 problems.append(
                     f"frame {bf['cell_index']} ({bf['edge']}): cell-bleed {bf['bleed_px']}px "
-                    f"cross={bf['connected_cross_seam_px']} detached={bf['detached_edge_components']}"
+                    f"cross={bf['connected_cross_seam_px']} detached={bf['detached_edge_components']} "
+                    f"hard_clip={bf.get('hard_clip_px', 0)}"
                 )
         meta = pf.write_play(comps, holds, out, a.name, a.scale)
         top = pf.bbox(rest)[1] if pf.bbox(rest) else None

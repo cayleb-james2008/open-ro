@@ -241,6 +241,21 @@ def ui_metrics(shots: list[Image.Image]) -> dict[str, float]:
     }
 
 
+def viewport_fx_clip_metrics(shots: list[Image.Image]) -> dict[str, float]:
+    """Detect saturated high-contrast FX/aura streaks clipped abruptly at outer 3px viewport borders."""
+    max_border_fx = 0.0
+    for shot in _sample(shots, 8):
+        small = shot.resize((320, 180), Image.Resampling.BILINEAR)
+        hsv = np.asarray(small.convert("HSV"), dtype=np.float64) / 255.0
+        sat, val = hsv[..., 1], hsv[..., 2]
+        fx_glow = (sat > 0.72) & (val > 0.68)
+        for sl in (fx_glow[:, :3], fx_glow[:, -3:], fx_glow[:3, :], fx_glow[-3:, :]):
+            frac = float(sl.mean())
+            if frac > max_border_fx:
+                max_border_fx = frac
+    return {"max_border_fx_ratio": round(max_border_fx, 3)}
+
+
 def sightline_metrics(shots: list[Image.Image]) -> dict[str, float]:
     """Measure vertical depth bands (sky/horizon, focal middle, foreground ground) and void flatness."""
     void_ratios, depth_spreads, sky_sats = [], [], []
@@ -376,6 +391,10 @@ def compute_dimensions(
         extra_gaps.append(f"HUD border clipping risk: edge density {ours_ui['border_clip_density']} vs ref {ref_ui['border_clip_density']}")
     if ours_ui["center_open_ratio"] + 0.22 < ref_ui["center_open_ratio"]:
         extra_gaps.append(f"center viewport cluttered: open {ours_ui['center_open_ratio']} vs ref {ref_ui['center_open_ratio']}")
+    ref_fx_clip = viewport_fx_clip_metrics(ref)["max_border_fx_ratio"]
+    ours_fx_clip = viewport_fx_clip_metrics(ours)["max_border_fx_ratio"]
+    if ours_fx_clip > max(0.28, ref_fx_clip + 0.20):
+        extra_gaps.append(f"viewport-edge FX clipping: border glow ratio {ours_fx_clip} vs ref {ref_fx_clip}")
 
     # 4. Map sightline / depth parity
     ref_map, ours_map = sightline_metrics(ref), sightline_metrics(ours)
@@ -402,8 +421,11 @@ def compute_dimensions(
         "ui_layout_readability": {
             "reference": ref_ui,
             "ours": ours_ui,
+            "viewport_fx_clip": {"reference": ref_fx_clip, "ours": ours_fx_clip},
             "score": ui_score,
-            "passed": ui_score >= MIN_METRIC_SCORE and not any("HUD" in g or "cluttered" in g for g in extra_gaps),
+            "passed": ui_score >= MIN_METRIC_SCORE and not any(
+                "HUD" in g or "cluttered" in g or "viewport-edge FX" in g for g in extra_gaps
+            ),
         },
         "map_sightline_depth": {
             "reference": ref_map,

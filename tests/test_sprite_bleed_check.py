@@ -78,6 +78,20 @@ class SpriteBleedCheckTests(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertFalse(rep["passed"])
 
+    def test_flat_hard_cropped_aura_inside_margin_fails(self):
+        """Wiping the outer 4px border flat leaves an abrupt straight cut line instead of tapered FX."""
+        im, sheet = make_sheet(self.tmp / "hard_crop.png")
+        d = ImageDraw.Draw(im)
+        # Bright cyan/orange aura cut flat at x = 64 - 5 (dist=4 from right cell border, outside 3px seam!)
+        d.rectangle([38, 18, 59, 44], fill=(60, 230, 255, 255))
+        im.save(sheet)
+        r, rep = self.run_cli(str(sheet), "--cols", "4", "--rows", "3")
+        self.assertEqual(r.returncode, 1)
+        findings = rep["results"][0]["findings"]
+        cell1_r = [f for f in findings if f["cell_index"] == 1 and f["edge"] == "R"]
+        self.assertTrue(cell1_r, findings)
+        self.assertGreater(cell1_r[0]["hard_clip_px"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

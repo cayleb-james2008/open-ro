@@ -200,6 +200,20 @@ class BarCheckV2Tests(unittest.TestCase):
         self.assertFalse(report["dimensions"]["sprite_cell_bleed"]["passed"])
         self.assertTrue(any("bleed=" in g for g in report["gaps"]), report["gaps"])
 
+    def test_viewport_edge_fx_clipping_fails_ui_dimension(self):
+        ref_still = self.tmp / "ref_still.png"
+        Image.open(self.ref / "000.png").save(ref_still)
+        ours_clip = Image.open(ref_still).copy()
+        d = ImageDraw.Draw(ours_clip)
+        # Bright saturated aura cut off right along the entire right viewport edge
+        d.rectangle([315, 10, 319, 170], fill=(255, 40, 220))
+        ours_p = self.tmp / "fx_clip.png"
+        ours_clip.save(ours_p)
+        r, report, _ = self.run_check(ref_still, ours_p)
+        self.assertEqual(r.returncode, 1)
+        self.assertFalse(report["dimensions"]["ui_layout_readability"]["passed"])
+        self.assertTrue(any("viewport-edge FX clipping" in g for g in report["gaps"]), report["gaps"])
+
 
 if __name__ == "__main__":
     unittest.main()

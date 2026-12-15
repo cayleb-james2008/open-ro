@@ -29,10 +29,59 @@ from scipy import ndimage
 
 DEFAULT_BORDER_PX = 3
 DEFAULT_EDGE_BAND_PX = 6
+DEFAULT_CLIP_GUTTER_PX = 6
 DEFAULT_ALPHA_MIN = 11
 DEFAULT_BG_TOL = 28
 DEFAULT_SEAM_COLOR_TOL = 56
 DEFAULT_MIN_FRAGMENT_PX = 2
+
+
+def _colinear_segments(mask_1d: np.ndarray, min_seg: int = 2) -> tuple[int, int, int]:
+    """Return (segments >= min_seg, total foreground px, max contiguous run) on a 1D edge slice."""
+    if not mask_1d.any():
+        return 0, 0, 0
+    padded = np.concatenate(([False], mask_1d, [False]))
+    diffs = np.diff(padded.astype(int))
+    lens = np.flatnonzero(diffs == -1) - np.flatnonzero(diffs == 1)
+    return int((lens >= min_seg).sum()), int(mask_1d.sum()), int(lens.max()) if len(lens) else 0
+
+
+def _hard_clip_on_edge(
+    cell_fg: np.ndarray,
+    cell_rgb: np.ndarray,
+    edge: str,
+    clip_gutter: int = DEFAULT_CLIP_GUTTER_PX,
+) -> int:
+    """Return clipped pixel count (>0) if foreground terminates in a flat hard-sliced edge near a cell border."""
+    ys, xs = np.nonzero(cell_fg)
+    if not len(ys):
+        return 0
+    ch, cw = cell_fg.shape
+    if edge == "L":
+        pos, dist = int(xs.min()), int(xs.min())
+        m1, rgb1, min_run = cell_fg[:, pos], cell_rgb[:, pos], 10
+    elif edge == "R":
+        pos, dist = int(xs.max()), cw - 1 - int(xs.max())
+        m1, rgb1, min_run = cell_fg[:, pos], cell_rgb[:, pos], 10
+    elif edge == "T":
+        pos, dist = int(ys.min()), int(ys.min())
+        m1, rgb1, min_run = cell_fg[pos, :], cell_rgb[pos, :], 10
+    else:
+        pos, dist = int(ys.max()), ch - 1 - int(ys.max())
+        m1, rgb1, min_run = cell_fg[pos, :], cell_rgb[pos, :], 22
+    if dist > clip_gutter:
+        return 0
+    segs, total_px, max_run = _colinear_segments(m1)
+    if total_px == 0:
+        return 0
+    bright_unoutlined = float((rgb1[m1].max(axis=1) > 100).mean())
+    if segs >= 2 and total_px >= 6:
+        return total_px
+    if max_run >= min_run and (bright_unoutlined > 0.25 or max_run >= 26):
+        return total_px
+    if dist <= 5 and total_px >= 3 and bright_unoutlined > 0.25:
+        return total_px
+    return 0
 
 
 def foreground_mask(arr: np.ndarray, bg_mode: str = "auto", alpha_min: int = DEFAULT_ALPHA_MIN, bg_tol: int = DEFAULT_BG_TOL) -> np.ndarray:
@@ -218,13 +267,25 @@ def check_sheet(
             "T": (slice(0, bp), slice(None)),
             "B": (slice(ch - bp, ch), slice(None)),
         }
-        for edge, (ys, xs) in edge_masks.items():
-            bleed_px = int(cell_fg[ys, xs].sum())
+        cell_rgb = arr[y : y + ch, x : x + cw, :3]
+        for edge, (ys_m, xs_m) in edge_masks.items():
+            bleed_px = int(cell_fg[ys_m, xs_m].sum())
             cross_px = cross_counts.get((idx, edge), 0)
             det_cnt = detached_by_edge[edge]
-            if bleed_px > 0 or cross_px > 0 or det_cnt > 0:
+            hard_clip_px = _hard_clip_on_edge(cell_fg, cell_rgb, edge)
+            if bleed_px > 0 or cross_px > 0 or det_cnt > 0 or hard_clip_px > 0:
                 if bleed_px > 0:
-                    flagged_pixels[y : y + ch, x : x + cw][ys, xs] |= cell_fg[ys, xs]
+                    flagged_pixels[y : y + ch, x : x + cw][ys_m, xs_m] |= cell_fg[ys_m, xs_m]
+                if hard_clip_px > 0:
+                    c_ys, c_xs = np.nonzero(cell_fg)
+                    if edge == "L":
+                        flagged_pixels[y : y + ch, x + int(c_xs.min())] |= cell_fg[:, int(c_xs.min())]
+                    elif edge == "R":
+                        flagged_pixels[y : y + ch, x + int(c_xs.max())] |= cell_fg[:, int(c_xs.max())]
+                    elif edge == "T":
+                        flagged_pixels[y + int(c_ys.min()), x : x + cw] |= cell_fg[int(c_ys.min()), :]
+                    else:
+                        flagged_pixels[y + int(c_ys.max()), x : x + cw] |= cell_fg[int(c_ys.max()), :]
                 flagged_cells.add(idx)
                 findings.append({
                     "sheet": str(sheet_path),
@@ -233,6 +294,7 @@ def check_sheet(
                     "bleed_px": bleed_px,
                     "connected_cross_seam_px": cross_px,
                     "detached_edge_components": det_cnt,
+                    "hard_clip_px": hard_clip_px,
                     "cell_rect": [x, y, cw, ch],
                 })
 
