@@ -5,7 +5,7 @@ updated: 2026-12-13
 ---
 
 # Seal an Anime
-- Page / link: none yet (no place, no publish). Roblox group: ResonanceGames (`1073208210`); uploads and publishing wait for the owner's word.
+- Page / link: private experience on HarmonyGames (universe 10787641817, place 105005519751200), server size 6. Images and meshes are owned by ResonanceGames and granted to that experience. Public only after the owner's playtest. The older experience 10787592136 is not the live target.
 - Genre and pacing targets: Hybrid anime capture simulator (Timing-Bar Seal Cube throws down a visible studded multi-biome canyon + Signature Dodges + optional Guardian-patrolled Direct-Seal runs -> 4-beat Signature Wrap / Dice / Cube Burst / 3D Sunburst reveal -> fenced pen `$/s` + offline earnings + 5-seal Lucky Streak + 8 milestone Achievements). 10 Signature Technique Seals (`Paper Talisman` .. `Celestial Eclipse`). First seal < 60 s, first paid cube 63.3 s (< 120 s), max cube gap 765.1 s (< 900 s).
 - Core loop reference: *Throw Food For Animals* (`120219252362013`), *Steal An Egg* (`107778070777162`), *Snipe For Animals* (`refs/snipe-for-animals/01..09`), pure PvE default.
 - Art workflow that works: Pinterest pin + image-tool sheets + `kel-vault` Blender voxel accessories mounted on official beveled Roblox R6 bodies (`R6Bevel_*` + `body_atlas.png`, `LocalAccessoryBuilder`), client-side `EditableMesh` attachment, curated `art/ui/` icons + studded voxel surfaces (`stud_tile.png`), verified headless in Studio across Desktop (`1920x1080`), Phone (`844x390`), and Tablet (`1024x768`).
