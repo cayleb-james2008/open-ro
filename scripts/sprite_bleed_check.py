@@ -75,11 +75,13 @@ def _hard_clip_on_edge(
     if total_px == 0:
         return 0
     bright_unoutlined = float((rgb1[m1].max(axis=1) > 100).mean())
-    if segs >= 2 and total_px >= 6:
-        return total_px
-    if max_run >= min_run and (bright_unoutlined > 0.25 or max_run >= 26):
-        return total_px
-    if dist <= 5 and total_px >= 3 and bright_unoutlined > 0.25:
+    is_flat = (segs >= 2 and total_px >= 6) or (max_run >= min_run)
+    if not is_flat:
+        return 0
+    # Dark-outlined sprites >= 4px inside the cell are valid padded feet/wings, not cropped FX walls.
+    if dist >= 4 and bright_unoutlined <= 0.25:
+        return 0
+    if bright_unoutlined > 0.25 or max_run >= 26 or (segs >= 2 and total_px >= 6):
         return total_px
     return 0
 

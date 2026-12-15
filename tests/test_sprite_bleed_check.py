@@ -92,6 +92,27 @@ class SpriteBleedCheckTests(unittest.TestCase):
         self.assertTrue(cell1_r, findings)
         self.assertGreater(cell1_r[0]["hard_clip_px"], 0)
 
+    def test_dark_outlined_body_feet_and_wing_at_4px_padding_pass(self):
+        """Black-outlined character feet/wings resting 4-5px inside cell must not false-positive."""
+        im = Image.new("RGBA", (2 * 64, 64), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        for c in range(2):
+            x0 = c * 64
+            # Torso + two distinct black-outlined boots landing at y = 64 - 5 (dist=4)
+            d.rectangle([x0 + 18, 12, x0 + 45, 50], fill=(18, 20, 26, 255))
+            d.rectangle([x0 + 20, 14, x0 + 43, 48], fill=(210, 90, 60, 255))
+            d.rectangle([x0 + 16, 48, x0 + 28, 59], fill=(16, 16, 20, 255))
+            d.rectangle([x0 + 34, 48, x0 + 46, 59], fill=(16, 16, 20, 255))
+            # Straight dark-outlined wing edge on the right at x = x0 + 59 (dist=4)
+            d.rectangle([x0 + 46, 18, x0 + 59, 44], fill=(18, 18, 22, 255))
+            # Small dark-blue 4px head crest tip at y = 5 (dist=5)
+            d.rectangle([x0 + 29, 5, x0 + 32, 11], fill=(20, 52, 120, 255))
+        sheet = self.tmp / "outlined_body.png"
+        im.save(sheet)
+        r, rep = self.run_cli(str(sheet), "--cols", "2", "--rows", "1")
+        self.assertEqual(r.returncode, 0, rep)
+        self.assertTrue(rep["passed"], rep)
+
 
 if __name__ == "__main__":
     unittest.main()
