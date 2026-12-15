@@ -67,11 +67,20 @@ local function fx(class, name, props)
 	e.Parent = L
 	return e
 end
-fx("BloomEffect", "OpenRoBloom", {Intensity = 0.6, Size = 28, Threshold = 1.6})
-fx("ColorCorrectionEffect", "OpenRoGrade", {Saturation = 0.12, Contrast = 0.08})
-fx("SunRaysEffect", "OpenRoRays", {Intensity = 0.08, Spread = 0.6})
--- Hit moment: tween OpenRoBloom.Intensity to 1.4 for 0.08s, back over 0.4s.
+fx("BloomEffect", "OpenRoBloom", {Intensity = 0.72, Size = 26, Threshold = 0.90})
+fx("ColorCorrectionEffect", "OpenRoGrade", {Saturation = 0.20, Contrast = 0.16, Brightness = 0.03})
+fx("SunRaysEffect", "OpenRoRays", {Intensity = 0.20, Spread = 0.72})
+-- Golden-hour sun angle & biome tween: ClockTime = 16.2, Ambient = (78,92,128), ColorShift_Top + Atmosphere Density/Color/Decay tweened per zone!
 ```
+
+## TerKungTH Multi-Layer Flipbook + Aura Standard (`CHo5NpGquAQ`)
+
+When static ambient sparkles read weak or combat hits feel flat, generate crisp white RGBA masks via `python3 scripts/vfx_flipbook_forge.py --out-dir <game>/assets/meshes/vfx_tex` (`vfx_slash_4x4`, `vfx_ring_4x4`, `vfx_flame_wisp_4x4`, `vfx_lightning_4x4`, `vfx_spark_streak`, `vfx_star_flare`, `vfx_rune_circle`, `vfx_dust_mote`) and stack:
+1. **Black Contrast Backing:** `LightEmission = 0`, `LightInfluence = 0`, `Color = Black`, `ZOffset = -0.2`, `FlipbookLayout = Grid4x4` behind the glowing layer so bright hits pop against bright floors/sky.
+2. **Hot Glowing Core:** `LightEmission = 1`, `LightInfluence = 0`, `Brightness = 10`, `Color = White -> Theme`, `ZOffset = 0.2`.
+3. **Flat Ground Rings/Slashes:** `Orientation = Enum.ParticleOrientation.VelocityPerpendicular`, `EmissionDirection = Enum.NormalId.Top`, `Speed = 0.001`, `FlipbookMode = OneShot` (`RotSpeed` for slashes & spinning ground sigils).
+4. **High-Drag Sparks:** `Orientation = Enum.ParticleOrientation.VelocityParallel`, `Speed = 20..52`, `Drag = 4.5`, `SpreadAngle = Vector2.new(80, 80)`.
+5. **Continuous Hero/Boss/Stand Auras:** Always attach rising `vfx_flame_wisp_4x4` (`Loop`) + spinning ground `vfx_rune_circle` + dark backing on bosses and high-rarity/enchanted items so worlds feel alive rather than bare plastic.
 
 Check: the effect must read as glowing in a screenshot at 0.1s, with bloom pulse and no washed-out screen.
 
