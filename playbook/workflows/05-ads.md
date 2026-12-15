@@ -10,6 +10,12 @@ Skills: `ads-optimizer`, `launch-loop`, `anime-art-forge`.
 2. Gate on the thumbnail first (CTR, A/B) using the thumbnail recipe in `02-art-pipeline`.
 3. Read plays from Ads Manager daily, pause losers, log each decision in `state/<game>.md`. Details in `skills/openro-quality/ads-optimizer/SKILL.md` and `docs/ADS-OPTIMIZER.md`.
 
+## New game at 16+: read these before spending (learned 2026-12-14)
+- Open Creator Hub > Publish Settings > Manage Audience first. Until the game has its highly engaged players it is 16+ only, and signed-out search does not return it.
+- Ads Manager has a "Roblox Kids and Select" goal that targets the players who count toward that number. A plain Plays campaign does not aim at them. Goal and audience cannot be edited after publishing.
+- Ads Manager > Campaign forecaster gives the plays a budget can buy for this game. On 2026-12-14 one new 16+ anime game read 18-38 plays/day at 2.40 and stopped growing at 113-148/day above 50, so more money did not buy more plays.
+- Before launch, check every claim written on a thumbnail against the game's real odds.
+
 ## Creative pacing (owner direction, 2026-12-09)
 Owner's words: "copy the pacing of the ad anime pixel legends had ... i just dont want the intro on that preview video because people have clicked of by the time there done waiting."
 - No intro card: the first frame is real gameplay, never a title or logo build.
