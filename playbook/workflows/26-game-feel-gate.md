@@ -48,3 +48,12 @@ One game, Anime Pixel Legends, from an edited public review ([robXizz](https://w
 - 0:55 a quest list with progress bars and the reward beside each.
 - 1:15 a level up names the hero and the new level across the screen.
 - 1:35 a special attack announces itself on a banner with its name.
+
+## Watch it move before building it
+
+owner(2026-12-14): "Also the ui for the minigame is very primitive feeling compared to modern minigames flare + i think thats just something across the board, your not copying the vibe because your not watching the animation, or watching videos of how things happen and reverse engineering them. for example the minigame might be reformated to something with two steps and animations that follow based on how well you perform both, sending you higher or what not. also for faces you shouldnt be using our own custom ones, theres many freely available faces."
+
+1. For each moment (minigame, reveal, hit, purchase, launch), get gameplay video of the niche's top game.
+2. Step through it frame by frame and write down: beats and their length, easing and overshoot, camera, particles, screen effects, sound, what the UI does and when.
+3. Build to that, then twist it. Minigames: two skill steps, payoff scaled by both.
+4. Compare as video, side by side. A still cannot show feel.
