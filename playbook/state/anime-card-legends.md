@@ -121,3 +121,6 @@ owner(2026-12-11): renamed to **Anime Pixel X**; repo, place and group keep the 
 | `faq` | `#faq` | 700 chars |
 | `codes` | `#codes` | 241 chars |
 | `launch` | `#announcements` | 539 chars |
+
+## Run log
+- 2026-12-14 version 7 (3e81ac3): used 23, 24; added to the playbook: scripts/live_diff.py (prove what is live), scripts/studio_drive.py (check a panel claim), player panel now waits for the screen to redraw

@@ -43,6 +43,9 @@ PROBE_NUMBER = 4821
 PROBE_BUTTON = (0.7875, 0.8111)
 KEYS = {"w", "a", "s", "d", "e", "f", "q", "r", "space", "escape", "tab", "1", "2", "3", "4", "5"}
 STUCK_TURNS = 5
+# Seconds between an input and the frame the player sees. Without it the frame is the screen as the button
+# was released, and players report buttons that did nothing and tap again (measured 14 Dec 2026).
+SETTLE_SEC = 1.5
 DEFAULT_PATIENCE = 12
 PLAYER_AGENT = {
     "$schema": "https://opencode.ai/config.json",
@@ -289,7 +292,7 @@ def play_session(place: Path, persona: Path, out: Path, model: str, *, goal: str
             silent = 0
             action = clean_action(reply.get("action"), p["phone"])
             before = thumb(frame)
-            frame = Path(studio.cmd_act(out, dry_run=dry_run, **action)["frame_path"])
+            frame = Path(studio.cmd_act(out, dry_run=dry_run, **{"wait": SETTLE_SEC, **action})["frame_path"])
             if not dry_run and (broke := left_the_game(place, out)):
                 outcome, why = "broken", broke
                 break

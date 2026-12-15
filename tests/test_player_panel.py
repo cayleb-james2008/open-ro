@@ -48,6 +48,20 @@ def test_session_leaves_when_patience_runs_out(tmp_path):
     assert json.loads((tmp_path / "s" / "result.json").read_text())["outcome"] == "left"
 
 
+def test_the_screen_settles_before_the_player_sees_it(tmp_path, monkeypatch):
+    """A frame taken as the button is released is the old screen: players then report dead buttons."""
+    place = tmp_path / "game.rbxlx"
+    place.write_text("<roblox/>")
+    sent = []
+    act = pp.studio.cmd_act
+    monkeypatch.setattr(pp.studio, "cmd_act", lambda out, **kw: sent.append(kw) or act(out, **kw))
+    replies = iter([{"action": {"click": [0.5, 0.5]}}, {"action": {"wait": 3}}])
+    pp.play_session(place, PERSONA, tmp_path / "s", "m", goal="tap", max_turns=2,
+                    ask=lambda *_: next(replies), dry_run=True)
+    assert sent[0]["click"] == [0.5, 0.5] and sent[0]["wait"] >= 1.5
+    assert sent[1]["wait"] == 3, "a player's own wait is kept"
+
+
 def test_report_is_labelled_modeled_and_has_a_picture(tmp_path):
     place = tmp_path / "game.rbxlx"
     place.write_text("<roblox/>")

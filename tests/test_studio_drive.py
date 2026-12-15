@@ -1,0 +1,21 @@
+"""studio_drive: commands become frames, in order, and quit ends the session."""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parents[1] / "scripts"))
+import studio_drive  # noqa: E402
+
+
+def test_each_command_writes_its_frame_and_quit_stops(tmp_path, capsys):
+    place = tmp_path / "game.rbxlx"
+    place.write_text("<roblox/>")
+    out = tmp_path / "s"
+    out.mkdir()
+    (out / "cmd").write_text("shop 0.1 0.9\nsettle wait 1\nquit\nnever 0.5 0.5\n")
+
+    assert studio_drive.drive(place, out, idle=5, dry_run=True) == 0
+
+    assert (out / "shot_shop.png").is_file() and (out / "shot_settle.png").is_file()
+    assert not (out / "shot_never.png").exists()
+    assert "did shop 0.1 0.9" in capsys.readouterr().out

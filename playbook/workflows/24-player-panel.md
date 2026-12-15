@@ -26,6 +26,11 @@ It is required before he is shown a game or an update, at least twice: play, fix
 - It leaves when it says it would, or after its `patience_turns` with nothing good happening.
 - A model must read a test screen correctly before it may play; otherwise the next one is used.
 - "Stuck" is measured from the screen not changing, not from what the model says.
+- The frame is taken `SETTLE_SEC` after each input. Before 14 Dec 2026 it was taken as the button was released, so
+  players judged the old screen: they reported buttons that worked as dead and tapped again, which closed what had just
+  opened. Do not trust "this button does nothing" from a run made before that fix.
+- Check such a claim before changing the game: drive the same screens with `scripts/studio_drive.py` (one Play
+  session, one command per click, a frame each).
 
 ## Limits, say them in the report
 - Stay, return and spend answers are modeled. Check them against the game's real analytics when you have them.

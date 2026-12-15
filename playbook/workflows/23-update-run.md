@@ -50,6 +50,8 @@ Open `panel.png` and the frames behind the top fixes before trusting them. Put t
 9. Any Studio job goes through `python3 scripts/studio_seat.py -- <command>`; a publish done another way uses `studio_seat.py --publish -- <command>` and you add the run line by hand.
 10. Small, subtle bug fixes are published without asking. Announcements follow [10 Update cadence](10-update-cadence.md).
 
+Prove what is live, before and after (14 Dec 2026, Anime Pixel X version 7): `python3 scripts/live_diff.py <build.rbxlx> --universe U --place P` compares every script in the place with a build, read only. Before publishing, give it a build of the commit you believe is live: anything it lists is newer work you would overwrite. After publishing, give it the build you sent: it must list nothing. The games API `updated` time only says something changed.
+
 ## 4. Grow the factory, every run
 10. For each new trap: a test, an audit check or a QA rule. For each method that worked or failed: a line in its workflow or skill. If there is truly nothing, the run line says `nothing`.
 11. Commit Open-Ro with the game, so the next run starts from it.
