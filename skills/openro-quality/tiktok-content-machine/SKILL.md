@@ -16,6 +16,7 @@ On-demand Open-Ro playbook workflow (explicitly **not** an unattended background
 - **Vertical assembly:** `scripts/tiktok_machine.py assemble` stitches clips to `1080x1920` 30fps H.264/AAC, normalizes audio to `-14 LUFS`, burns TikTok-safe-zone hook text + top game title badge + CTA end-card (`CODE: <CODE>`), and verifies streams with `ffprobe`.
 - **Account-locked upload:** `scripts/tiktok_machine.py upload` enforces a fail-closed `--expected-handle` check against live TikTok Studio (`tiktok.com/tiktokstudio`) before touching the upload page, defaults to `--draft`, and refuses live `--publish` unless `--armed` is passed after explicit owner approval.
 - **Separation rule:** Keep Roblox Home / game-page gameplay preview videos (`playbook/workflows/09-gameplay-video.md`, real Studio footage, zero voiceover/overlays) strictly separate from external TikTok story posts.
+- **Roblox Characters Only (owner, 2026-12-15):** `"for the tiktok ads go for roblox esc characters/i shouldnt see any real world anime characters, thats a signature sign of slop, they should be roblox characters in the thumbnails/ads"`. Every character in TikTok keyframes, clips, and thumbnails MUST be a blocky Roblox R6/R15 avatar character styled with recognizable outfits/auras inside a Roblox-style scene — NEVER real-world 2D anime characters. Hard-fail any non-Roblox keyframe before rendering clips.
 
 ## On-Demand 4–6 Post Batch Workflow
 
