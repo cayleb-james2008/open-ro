@@ -36,3 +36,4 @@ updated: 2026-12-14
 
 ## Run log
 - 2026-12-14 versions 68 to 72 (154aca7): used 23, 24, 03, 09, game_run steps by hand; Open Cloud publish and engine test; added to the playbook: QA rules 35 to 37.
+- 2026-12-14 panel on version 72 (2 AI testers, 1 stayed): open items are a plain defeat screen with one next step, obvious level-up in Units, blank cards while art loads, a simpler first banner.
