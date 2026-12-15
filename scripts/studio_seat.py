@@ -15,8 +15,12 @@ displays, network (so its Studio MCP), flatpak instance list and /tmp. Nothing i
 or close seat 1's Studio, and nothing outside sees seat 2's. Seat 2 has to be signed into a different Roblox
 account from seat 1 (the same account on both revokes one). The box starts with no X server, so the job starts
 its own, and two jobs on the two seats must not build into the same checkout.
-After a seat 1 job ends, Studio instances it opened on a place under ~/Work/scratch or /tmp are closed safely;
-instances open before the job, the owner's own windows and --reuse jobs are left alone.
+After a seat 1 job ends, Studio instances it opened on a place under ~/Work/scratch or /tmp are closed safely
+(a --signin job: whatever it opened). "It opened" means the job's mark (STUDIO_SEAT_JOB in the environment) is
+on a process in the window: a window the job did not start, such as one the owner opens meanwhile, is left
+alone, and so are --reuse jobs. So is a job's window holding a Studio the job did not launch: Vinegar runs
+one copy, so what the owner opens meanwhile starts inside that window. A bare --close from inside a job
+follows the same two rules; from outside any job, or naming an instance, it stops what it says.
 Plain `flock ~/Work/scratch/studio-seat.lock` users still exclude these jobs, but only jobs run
 through this file yield to a publish. Exit 75 means the seat never came free.
 """
@@ -35,6 +39,7 @@ POLL_SEC = 0.5
 VINEGAR_DATA = Path.home() / ".var/app/org.vinegarhq.Vinegar/data"
 TOKEN_SAVE_SEC = 35  # Studio's refreshed sign-in reaches disk only when wineserver next saves (every 30s)
 SIGNED_OUT = 76
+JOB_MARK = "STUDIO_SEAT_JOB"  # in a job's environment, so a window it opened can be told from any other
 EMPTY_SEC = 300  # how long a job's window may sit with no Studio in it before the next job closes it
 
 
@@ -124,31 +129,74 @@ def automation_place(pid):
     return False
 
 
-def has_studio(pid):
-    """True when a Studio process runs in the tree under pid."""
+def tree(pid):
+    """pid and every process under it."""
     todo = [pid]
     while todo:
         p = todo.pop()
+        yield p
         try:
-            if Path(f"/proc/{p}/cmdline").read_bytes().split(b"\0")[0].endswith(b"RobloxStudioBeta.exe"):
-                return True
             for task in Path(f"/proc/{p}/task").iterdir():
                 todo += [int(c) for c in (task / "children").read_text().split()]
         except OSError:
             continue
-    return False
+
+
+def proc_list(pid, name):
+    try:
+        return Path(f"/proc/{pid}/{name}").read_bytes().split(b"\0")
+    except OSError:
+        return []
+
+
+def studios(pid):
+    """The Studio processes in the tree under pid."""
+    return [p for p in tree(pid) if (proc_list(p, "cmdline") or [b""])[0].endswith(b"RobloxStudioBeta.exe")]
+
+
+def has_studio(pid):
+    return bool(studios(pid))
+
+
+def places(pid):
+    """The places on a process's command line."""
+    return {arg.replace(b"\\", b"/") for arg in proc_list(pid, "cmdline")
+            if arg.lower().endswith((b".rbxl", b".rbxlx"))}
+
+
+def holds_another_studio(pids):
+    """True when a window has a Studio it was not launched for. Vinegar runs one copy, so what the owner opens
+    while a job's window is up starts inside that window (measured 14 Dec 2026), and closing it would close his."""
+    running = {p for pid in pids for p in studios(pid)}
+    launched = set().union(*map(places, pids))
+    return len(running) > 1 or any(places(p) != launched for p in running)
+
+
+def opened_by_a_job(pids, mark=None):
+    """True when a process in the window carries a seat job's mark (with `mark`, that job's). flatpak hands the
+    job's environment to what runs in the sandbox, not to its bwrap, so the whole tree is looked at."""
+    want = f"{JOB_MARK}={mark or ''}".encode()
+    return any(entry == want if mark else entry.startswith(want)
+               for pid in pids for p in tree(pid) for entry in proc_list(p, "environ"))
 
 
 def empty_leftovers():
-    """Instances opened on an automation place that have no Studio left in them."""
+    """Instances a seat job opened on an automation place that have no Studio left in them."""
     return [instance for instance, pids in vinegar_instances()
-            if any(map(automation_place, pids)) and not any(map(has_studio, pids))]
+            if any(map(automation_place, pids)) and opened_by_a_job(pids) and not any(map(has_studio, pids))]
 
 
-def close_leftovers(before, any_place=False):
-    """Safely close Studio instances this job opened on an automation place and left running."""
-    leftovers = [instance for instance, pids in vinegar_instances()
-                 if instance not in before and (any_place or any(map(automation_place, pids)))]
+def close_leftovers(mark, any_place=False):
+    """Safely close Studio instances this job opened (on an automation place, unless any_place) and left running."""
+    leftovers = []
+    for instance, pids in vinegar_instances():
+        if not (opened_by_a_job(pids, mark) and (any_place or any(map(automation_place, pids)))):
+            continue
+        if holds_another_studio(pids):
+            print(f"studio_seat: leaving window {instance} open: it holds a Studio this job did not launch",
+                  file=sys.stderr, flush=True)
+        else:
+            leftovers.append(instance)
     if leftovers:
         close_studio(leftovers)
 
@@ -290,13 +338,17 @@ def held(publish, wait=3600, root=None, reuse=False, label=None, number=1, signi
                   "in a `studio_seat.py --signin` job, then run this again.", file=sys.stderr)
             sys.exit(SIGNED_OUT)
         started = time.monotonic()
-        outer_flag = os.environ.get("STUDIO_SEAT_HELD")
+        outer = {name: os.environ.get(name) for name in ("STUDIO_SEAT_HELD", JOB_MARK)}
         os.environ["STUDIO_SEAT_HELD"] = "1"  # so this job's own `--close` is not refused
+        os.environ[JOB_MARK] = f"{os.getpid()}-{time.time_ns()}"  # windows this job opens carry it
         try:
             yield seat
         finally:
-            if outer_flag is None:
-                os.environ.pop("STUDIO_SEAT_HELD", None)
+            for name, value in outer.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
             with open(root / "studio-seat.log", "a") as log:
                 log.write(f"{time.strftime('%F %T')} seat {number} waited {started - asked:.0f}s held {time.monotonic() - started:.0f}s "
                           f"{' '.join(label or sys.argv)[:200]}\n")
@@ -316,6 +368,9 @@ def main():
     args = ap.parse_args()
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     if args.close is not None:
+        if not args.close and os.environ.get(JOB_MARK):
+            close_leftovers(os.environ[JOB_MARK], any_place=True)  # inside a job: only what that job opened
+            return 0
         # With no instance named it stops every Studio, so not while another job holds the seat.
         if not args.close and not os.environ.get("STUDIO_SEAT_HELD"):
             root = Path(os.environ.get("STUDIO_SEAT_DIR", Path.home() / "Work" / "scratch"))
@@ -339,13 +394,13 @@ def main():
         with held(args.publish, args.wait, reuse=args.reuse, label=command, number=args.seat,
                   signin=args.signin) as seat:
             cleanup = args.seat == 1 and not args.reuse
-            before = {instance for instance, _ in vinegar_instances()} if cleanup else set()
+            mark = os.environ.get(JOB_MARK, "")
             run = command if args.seat == 1 or os.environ.get("STUDIO_SEAT") == "2" else boxed(command)
             job = subprocess.Popen(run, pass_fds=(seat.fileno(),), env=dict(os.environ, STUDIO_SEAT_HELD="1"))
             try:
                 code = job.wait(args.limit)
                 if cleanup:
-                    close_leftovers(before, args.signin)  # a sign-in job opens no place
+                    close_leftovers(mark, args.signin)  # a sign-in job opens no place
                 if code and not args.signin and signed_out(studio_logs(args.seat)):
                     print("studio_seat: Studio signed out during this job (workflow 03 item 33)", file=sys.stderr)
                     return SIGNED_OUT
@@ -359,7 +414,7 @@ def main():
                 except subprocess.TimeoutExpired:
                     job.kill()
                 if cleanup:
-                    close_leftovers(before, args.signin)
+                    close_leftovers(mark, args.signin)
                 return 124
     except TimeoutError:
         print("studio_seat: the seat never came free", file=sys.stderr)

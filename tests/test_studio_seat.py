@@ -18,6 +18,7 @@ class StudioSeatTest(unittest.TestCase):
         self.busy = self.dir / "busy"  # stands in for "a Studio is open"
         self.env = dict(os.environ, STUDIO_SEAT_DIR=str(self.dir), STUDIO_SEAT_BUSY=f"test -e {self.busy}",
                         STUDIO_SEAT_LOGS=str(self.dir))  # never read this machine's real sign-in
+        self.env.pop("STUDIO_SEAT_JOB", None)  # these tests may themselves run inside a seat job
         self.log = self.dir / "order.log"
 
     def fake_flatpak(self):
@@ -33,8 +34,9 @@ class StudioSeatTest(unittest.TestCase):
         flatpak.chmod(0o755)
         self.env["PATH"] = f"{self.dir}:{self.env['PATH']}"
 
-    def spawn_process(self, place):
-        proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", str(place)],
+    def spawn_process(self, place, mark=None):
+        env = dict(self.env, STUDIO_SEAT_JOB=mark) if mark else self.env
+        proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", str(place)], env=env,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.addCleanup(lambda: (proc.kill(), proc.wait()))
         return proc
@@ -162,12 +164,88 @@ class StudioSeatTest(unittest.TestCase):
         flatpak.write_text(flatpak.read_text().replace('>> ', '>> ').replace(
             "fi\nexit 0", f"rm -f {shlex.quote(str(self.busy))}\nfi\nexit 0"))
         self.busy.touch()
-        idle = self.spawn_process(self.dir / "place.rbxlx")  # a place under /tmp, and no Studio process in it
+        # a place under /tmp that an earlier job opened, and no Studio process left in it
+        idle = self.spawn_process(self.dir / "place.rbxlx", mark="earlier-job")
         self.add_instance("stale1", idle.pid)
         self.env["STUDIO_SEAT_EMPTY_SEC"] = "1"
         out = self.seat("--wait", "20", "--", "true")
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual(self.kills.read_text().split(), ["stale1"])
+
+    def test_a_window_no_seat_job_opened_is_never_closed_for_being_empty(self):
+        self.fake_flatpak()
+        self.busy.touch()
+        idle = self.spawn_process(self.dir / "place.rbxlx")  # his own, opened on a scratch build
+        self.add_instance("owner1", idle.pid)
+        self.env["STUDIO_SEAT_EMPTY_SEC"] = "0"
+        out = self.seat("--wait", "3", "--", "true")
+        self.assertEqual(out.returncode, 75, out.stderr)
+        self.assertFalse(self.kills.exists())
+
+    def test_a_sign_in_job_closes_only_the_window_it_opened(self):
+        # Someone else opens Studio while the job runs. flatpak gives a job's environment to what runs in the
+        # window, not to the bwrap it is listed by, so the job's stand-in has the mark only on a child.
+        self.fake_flatpak()
+        owner = self.spawn_process(Path.home() / "Documents" / "owner-place.rbxlx")
+        pids = self.dir / "window.pids"
+        window = ("import os, subprocess, sys, time\n"
+                  "env = dict(os.environ, STUDIO_SEAT_JOB=sys.argv[1]) if sys.argv[1] else os.environ\n"
+                  "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], env=env)\n"
+                  f"open({str(pids)!r}, 'w').write(f'{{os.getpid()}} {{p.pid}}')\n"
+                  "time.sleep(60)")
+        code = ("import os, subprocess, sys, time\n"
+                "env = {k: v for k, v in os.environ.items() if k != 'STUDIO_SEAT_JOB'}\n"
+                f"w = subprocess.Popen([sys.executable, '-c', {window!r}, os.environ.get('STUDIO_SEAT_JOB', '')],"
+                " env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+                f"while not os.path.exists({str(pids)!r}) or not open({str(pids)!r}).read(): time.sleep(0.05)\n"
+                f"with open({str(self.ps_file)!r}, 'a') as f:\n"
+                "    f.write('mine\\t' + str(w.pid) + '\\torg.vinegarhq.Vinegar\\n')\n"
+                f"    f.write('owner1\\t{owner.pid}\\torg.vinegarhq.Vinegar\\n')")
+        self.addCleanup(lambda: [subprocess.run(["kill", p], capture_output=True)
+                                 for p in (pids.read_text().split() if pids.exists() else [])])
+        out = self.seat("--signin", "--", sys.executable, "-c", code)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(self.kills.read_text().split(), ["mine"])
+
+    def test_a_window_holding_a_studio_the_job_did_not_launch_is_left_open(self):
+        # Vinegar runs one copy: what he opens while a job's window is up starts inside that window.
+        job_place, his = str(self.dir / "place.rbxlx"), str(Path.home() / "Documents" / "his-game.rbxlx")
+        same_name = str(Path.home() / "Documents" / "place.rbxlx")
+        for studios, kept in (([job_place], False), ([job_place, his], True), ([his], True), ([None], True),
+                              ([same_name], True)):
+            with self.subTest(studios=studios):
+                self.fake_flatpak()
+                self.kills.unlink(missing_ok=True)
+                pids = self.dir / "window.pids"
+                pids.unlink(missing_ok=True)
+                # sh named like Studio stands in for each Studio process; the window was launched on job_place
+                window = ("import os, subprocess, sys, time\n"
+                          "made = [subprocess.Popen(['RobloxStudioBeta.exe', '-c', 'sleep 60; :', 'x', *([p] if p else [])],"
+                          f" executable='/bin/sh') for p in {studios!r}]\n"
+                          f"open({str(pids)!r}, 'w').write(' '.join(str(p) for p in [os.getpid(), *(m.pid for m in made)]))\n"
+                          "time.sleep(60)")
+                code = ("import os, subprocess, sys, time\n"
+                        f"w = subprocess.Popen([sys.executable, '-c', {window!r}, {job_place!r}],"
+                        " stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+                        f"while not os.path.exists({str(pids)!r}) or not open({str(pids)!r}).read(): time.sleep(0.05)\n"
+                        f"open({str(self.ps_file)!r}, 'a').write('win\\t' + str(w.pid) + '\\torg.vinegarhq.Vinegar\\n')")
+                out = self.seat("--", sys.executable, "-c", code)
+                for pid in pids.read_text().split():
+                    subprocess.run(["kill", pid], capture_output=True)
+                self.assertEqual(out.returncode, 0, out.stderr)
+                self.assertEqual(self.kills.exists(), not kept, out.stderr)
+                if kept:
+                    self.assertIn("leaving window win open", out.stderr)
+
+    def test_a_bare_close_from_inside_a_job_stops_only_what_that_job_opened(self):
+        self.fake_flatpak()
+        owner = self.spawn_process(Path.home() / "Documents" / "owner-place.rbxlx")
+        # --reuse: nothing is closed when the job ends, so every kill seen is the job's own --close
+        code = (self.leftover_job_code(self.dir / "place.rbxlx", "mine", extra=[("owner1", owner.pid)])
+                .replace("sys.exit(0)\n", f"sys.exit(subprocess.call([sys.executable, {str(SEAT)!r}, '--close']))\n"))
+        out = self.seat("--reuse", "--", sys.executable, "-c", code)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(self.kills.read_text().split(), ["mine"])
 
     def test_a_signed_out_seat_2_stops_its_job(self):
         self.studio_log("2026-01-01T00:00:01Z,x login [end][success]", "2026-01-01T00:00:02Z,x Token has been revoked")
