@@ -11,16 +11,15 @@ On-demand Open-Ro playbook workflow (explicitly **not** an unattended background
 - **Invocation model:** On-demand workflow run from Open-Ro's playbook when launching or pushing a game — never installed as an unattended background timer.
 - **Studio TikTok account:** `@harmony.games.rblx` (default `--expected-handle`; fail-closed guard refuses any other signed-in account).
 - **Credits:** Google Flow `Omni 1.2 Flash` credits are greenlit by the owner (2026-12-10) when running this workflow; always pass `--max-credits` as a safety ceiling.
-- **Keyframes (images):** `chatgpt-imagegen` CLI (`--mode edit --ref-image <hero_ref.png>`, Instant tier = unlimited, `$0`, CDP `http://127.0.0.1:9222`). Start from ONE canonical Pinterest-backed hero/mascot reference per game so character identity stays identical across every beat.
+- **Keyframes (images):** When ChatGPT (`chatgpt-imagegen`) quota is available, use `--mode edit --ref-image <hero_ref.png>`; when ChatGPT quota is out, use **Google Image Gen (`Nano Banana 3` / Antigravity `image-generator` subagent)** or local Qwen Image 2.1 — ALWAYS attaching and verifying real reference images (`art_hotswap_manifest.json` keeps ChatGPT hot-swap ready).
+- **TikTok Short-Story Character Style & A/B Rule (owner, 2026-12-15):** `"For the ads, do try to make the character Roblox-esque despite in-game it not being Roblox-esque characters, because they're not even going to know it's a Roblox game until the very end if we have this whole short story type deal built out around it. Show me one iteration of it with the Roblox-esque character and with the regular character."`
+  - **Primary TikTok short-story ad style:** Use **blocky Roblox-esque R6/R15 characters** in Roblox scenes (even for APX/UACG) so viewers recognize on Frame 1 that it is a Roblox game.
+  - **A/B test deliverable:** For non-Roblox-character games (APX, UACG), ship side-by-side comparison iterations (1 Roblox-esque character iteration + 1 native in-game character iteration: 2D pixel art for APX, illustrated card art for UACG).
+  - **3D Roblox games** (Steal and Smith, Seal an Anime, Fly Anime into Space, future 3D games): **blocky Roblox-esque R6/R15 characters** inside Roblox scenes rather than real-world 2D anime characters.
 - **Video clips:** `scripts/flow_omni_video.py` driving **Google Flow `Omni 1.2 Flash`** (`9:16`, `720p`, `Frames` mode, `x1`, `~24 credits` per 8s clip, native voice + SFX baked into each clip) over the shared Chromium CDP `9222` profile.
 - **Vertical assembly:** `scripts/tiktok_machine.py assemble` stitches clips to `1080x1920` 30fps H.264/AAC, normalizes audio to `-14 LUFS`, burns TikTok-safe-zone hook text + top game title badge + CTA end-card (`CODE: <CODE>`), and verifies streams with `ffprobe`.
 - **Account-locked upload:** `scripts/tiktok_machine.py upload` enforces a fail-closed `--expected-handle` check against live TikTok Studio (`tiktok.com/tiktokstudio`) before touching the upload page, defaults to `--draft`, and refuses live `--publish` unless `--armed` is passed after explicit owner approval.
 - **Separation rule:** Keep Roblox Home / game-page gameplay preview videos (`playbook/workflows/09-gameplay-video.md`, real Studio footage, zero voiceover/overlays) strictly separate from external TikTok story posts.
-- **Native Game Style Match in TikTok Ads & Thumbnails (owner, 2026-12-15):** `"for the tiktok ads go for roblox esc characters/i shouldnt see any real world anime characters, thats a signature sign of slop, they should be roblox characters in the thumbnails/ads"` + clarification: `"except for anime pixel x, there it makes sense/matches the actual game, same for untitled anime card game"`. Match the game's actual native visual language:
-  - **3D Roblox games** (Steal and Smith, Seal an Anime, Fly Anime into Space, and future 3D games): **blocky Roblox-esque R6/R15 characters** in TikTok ads, videos, and thumbnails inside Roblox scenes rather than real-world 2D anime characters.
-  - **Anime Pixel X (APX):** APX's native **2D pixel-art anime characters**.
-  - **Untitled Anime Card Game (UACG):** UACG's native **illustrated anime card art / characters**.
-  Hard-fail any mismatched style before rendering clips.
 
 ## On-Demand 4–6 Post Batch Workflow
 
