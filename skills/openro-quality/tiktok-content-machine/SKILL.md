@@ -18,7 +18,7 @@ On-demand Open-Ro playbook workflow (explicitly **not** an unattended background
   - **3D Roblox games** (Steal and Smith, Seal an Anime, Fly Anime into Space, future 3D games): **blocky Roblox-esque R6/R15 characters** inside Roblox scenes rather than real-world 2D anime characters.
 - **Video clips:** `scripts/flow_omni_video.py` driving **Google Flow `Omni 1.2 Flash`** (`9:16`, `720p`, `Frames` mode, `x1`, `~24 credits` per 8s clip, native voice + SFX baked into each clip) over the shared Chromium CDP `9222` profile.
 - **Vertical assembly:** `scripts/tiktok_machine.py assemble` stitches clips to `1080x1920` 30fps H.264/AAC, normalizes audio to `-14 LUFS`, burns TikTok-safe-zone hook text + top game title badge + CTA end-card (`CODE: <CODE>`), and verifies streams with `ffprobe`.
-- **Account-locked upload:** `scripts/tiktok_machine.py upload` enforces a fail-closed `--expected-handle` check against live TikTok Studio (`tiktok.com/tiktokstudio`) before touching the upload page, defaults to `--draft`, and refuses live `--publish` unless `--armed` is passed after explicit owner approval.
+- **Account-locked upload:** `scripts/tiktok_machine.py upload` enforces a fail-closed `--expected-handle` check against live TikTok Studio (`tiktok.com/tiktokstudio`) before touching the upload page, defaults to `--draft`, and refuses live `--publish` unless `--armed` is passed after explicit owner approval. Verified (`2026-12-15`): TikTok Studio Desktop Web on `@harmony.games.rblx` currently exposes only `[Post]` (`post_video_button`) and `[Discard]` (`discard_post_button`) with **no `Save draft` button**, so `--mode draft` verifies upload/handle without submitting and waits for explicit owner choice (local review, private `Only you`, `Schedule`, or armed live `--publish`).
 - **Separation rule:** Keep Roblox Home / game-page gameplay preview videos (`playbook/workflows/09-gameplay-video.md`, real Studio footage, zero voiceover/overlays) strictly separate from external TikTok story posts.
 
 ## On-Demand 4–6 Post Batch Workflow
@@ -69,11 +69,11 @@ python3 scripts/tiktok_machine.py assemble --batch <dir>/batch.json
 ```
 
 ### Step 5 — Upload / publish (fail-closed account guard)
-Verify live Chromium CDP `9222` is signed into the target game's TikTok account (never a personal or unrelated brand account) before uploading:
+Verify live Chromium CDP `9222` is signed into the target game's TikTok account (never a personal or unrelated brand account) before uploading. Note: TikTok Studio Desktop Web currently exposes `[Post]` and `[Discard]` with no `Save draft` button (`content?tab=draft` stays empty if discarded), so `--mode draft` verifies upload + account handle without clicking `[Post]` and waits for explicit owner direction (local review, private `Only you`, `Schedule`, or armed live `--publish`):
 ```bash
 # Dry-run account guard check
 python3 scripts/tiktok_machine.py upload --batch <dir>/batch.json --post post_01_last-coin-secret --dry-run
-# Save draft
+# Verify upload & handle without submitting (no Desktop Web Save draft button)
 python3 scripts/tiktok_machine.py upload --batch <dir>/batch.json --post post_01_last-coin-secret --mode draft
 # Live publish (ONLY when owner has explicitly authorized autopilot posting)
 python3 scripts/tiktok_machine.py upload --batch <dir>/batch.json --post post_01_last-coin-secret --mode publish --armed

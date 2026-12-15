@@ -65,6 +65,11 @@ def resolve_model_label(model: str) -> str:
     return MODEL_ALIASES.get(model.strip().lower(), model.strip())
 
 
+def tile_aria_selector(name: str) -> str:
+    """Build a CSS attribute selector keeping literal UTF-8 (e.g. '…' rather than '\\u2026')."""
+    return f"flow-grid-tile-container[aria-label={json.dumps(name, ensure_ascii=False)}]"
+
+
 _TICK_MS = 150  # poll interval while waiting on Flow's page state
 
 
@@ -572,7 +577,7 @@ def generate_flow_clip(
                         src = record["src"]
                         if not src:
                             try:
-                                tile = page.locator(f"flow-grid-tile-container[aria-label={json.dumps(name)}]").first
+                                tile = page.locator(tile_aria_selector(name)).first
                                 tile.hover(force=True, timeout=2500)
                                 src_js = """(name) => {
                                         const tile = Array.from(document.querySelectorAll('flow-grid-tile-container[aria-label]'))
