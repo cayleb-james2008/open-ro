@@ -28,6 +28,11 @@ import time
 from pathlib import Path
 from typing import Any
 
+_SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+from cdp_quiet_tab import open_quiet_page  # noqa: E402
+
 DEFAULT_MODEL = "Omni 1.2 Flash"
 MODEL_ALIASES = {
     "omni": "Omni 1.2 Flash",
@@ -462,7 +467,7 @@ def generate_flow_clip(
         with sync_playwright() as p:
             browser = p.chromium.connect_over_cdp(cdp_url)
             ctx = browser.contexts[0]
-            page = ctx.new_page()
+            page = open_quiet_page(browser, ctx, group="Flow Omni")
             try:
                 active_url = _open_or_create_project(page, project_url)
                 credit_notice = configure_composer(

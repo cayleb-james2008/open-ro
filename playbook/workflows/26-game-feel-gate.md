@@ -1,7 +1,7 @@
 ---
 type: workflow
 status: active
-updated: 2026-12-14
+updated: 2026-12-15
 ---
 # Game feel gate: could a stranger follow the game?
 
@@ -29,6 +29,7 @@ Not the session that built it. Rows 1 and 2 are screened by the script, and a fr
 8. **Nothing is spent or reset silently.** Big resets ask first and then show what was traded.
 9. **Losing says why** and offers one way to get stronger.
 10. **Tomorrow is visible:** what will be waiting is shown before the player leaves.
+11. **Plain-Roblox copy & shallow punchy boosts (owner, 2026-12-15):** `"Now cut complicated words or overcomplication of different areas. I see we got Crit, Overdrive, Battle Instinct. You're making the names cool, I guess, but also it doesn't need to go that deep. You see how most games act, we're trying to follow, not go out of bounds."` Cut RPG jargon (`Crit Overdrive`, `Battle Instinct`, `Aether`, multi-stat soup) across blessings, relics, crests, gears, expeditions, and traits; use instant-read 0.5-second Roblox labels (`Big Hits (+50% DMG)`, `Fast Hits (+30% Speed)`, `Double Ult`, `Extra HP`, `2x Coins`, `2x Gems`, `Super Shield`, `Fast Charge`).
 
 ## Run rows 1 and 2
 Take the before and after captures in real Studio play, then write what the code really does for each tap:

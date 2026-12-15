@@ -31,6 +31,9 @@ from pathlib import Path
 from typing import Any
 
 HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+from cdp_quiet_tab import open_quiet_page  # noqa: E402
 FLOW_SCRIPT = HERE / "flow_omni_video.py"
 DEFAULT_CHATGPT_CLI = Path.home() / ".agents" / "skills" / "chatgpt-image-gen" / "chatgpt-imagegen"
 DEFAULT_VIDEO_MODEL = "Omni 1.2 Flash"
@@ -896,7 +899,7 @@ def upload_to_tiktok_studio(
     with sync_playwright() as p:
         browser = p.chromium.connect_over_cdp(cdp_url)
         ctx = browser.contexts[0]
-        page = ctx.new_page()
+        page = open_quiet_page(browser, ctx, group="TikTok Studio")
         try:
             page.goto("https://www.tiktok.com/tiktokstudio", wait_until="domcontentloaded", timeout=25000)
             page.wait_for_timeout(3500)
