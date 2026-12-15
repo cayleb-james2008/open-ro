@@ -86,6 +86,14 @@ owner(2026-12-14): "letting each sheet belong to there characters individual act
 - Models draw a ground shadow and pale motion lines even when told not to. Remove both before shrinking.
 - Lower rows can be drawn bigger. Compare a part that never changes size (the hair) and shrink only; something in front can hide hair, never add it.
 
+## 9. The reference decides who shows up
+
+owner(2026-12-14): "gojo is leaking out in those sheets, you gotta make and give it a better baseline reference to work with".
+
+- A cast "style anchor" (another character's sheet) put that character's face and hair into three or four frames per sheet.
+- Build one baseline per character from its own game art: two or three clean poses, no effects, one ground line. Attach it and the character's own reference picture, nothing else.
+- Check every cell for another character's features before using a sheet. This replaces the preset's cast anchor when sheets are drawn locally.
+
 ## Not yet settled
 
 The way to make the art itself (rebuilt from drawn frames, or drawn by a model) is being compared on Anime Pixel X. Add the winner here.
