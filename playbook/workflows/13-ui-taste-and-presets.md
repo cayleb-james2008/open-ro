@@ -87,3 +87,12 @@ Zones: **TL** top-left under the Roblox menu, **TC** top-center under the top ba
 3. **Counts from the captures.** Record per screen: sub-floor texts (from the checker, plus token values read by hand), sub-44 pt tap targets (counted on the capture/token sizes — the checker cannot attribute `UDim2` sizes to buttons), covered currency/close/tutorial violations. Zero sub-floor texts and zero sub-floor tap targets is the ship bar; every remaining one is named in `state/<game>.md` with its file.
 4. **Fresh grader, 8/10 per screen.** A reviewer who did not build it grades each screen against this file and the `ui-critic-rubric` skill, seeing the captures and the counts — not the builder's notes. A screen ships at 8/10 or better; below 8 it iterates. The suite staying green never substitutes for the grade.
 5. **Record the delta.** Before/after checker counts, capture paths, grader scores and the one-line verdict per screen go in `state/<game>.md`, so the next UI pass starts from evidence instead of a fresh argument.
+
+## Start from the niche leader, then twist it
+
+owner(2026-12-14): "ooh we should also be sourcing the base game ui layout ideas from the top trending game in its niche, then putting a twist/rethought on it from that baseline."
+
+1. Capture the HUD and menus of the top trending game in this game's niche, on phone and desktop.
+2. Use its layout as the baseline: where each thing sits, how big, what is one tap away.
+3. Rethink it with one clear idea of our own. Never copy it one to one, and never its art.
+4. Show the leader, ours before and ours after side by side.
