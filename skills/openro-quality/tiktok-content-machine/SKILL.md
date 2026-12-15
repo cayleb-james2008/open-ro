@@ -17,7 +17,7 @@ On-demand Open-Ro playbook workflow (explicitly **not** an unattended background
 - **Account-locked upload:** `scripts/tiktok_machine.py upload` enforces a fail-closed `--expected-handle` check against live TikTok Studio (`tiktok.com/tiktokstudio`) before touching the upload page, defaults to `--draft`, and refuses live `--publish` unless `--armed` is passed after explicit owner approval.
 - **Separation rule:** Keep Roblox Home / game-page gameplay preview videos (`playbook/workflows/09-gameplay-video.md`, real Studio footage, zero voiceover/overlays) strictly separate from external TikTok story posts.
 - **Native Game Style Match in TikTok Ads & Thumbnails (owner, 2026-12-15):** `"for the tiktok ads go for roblox esc characters/i shouldnt see any real world anime characters, thats a signature sign of slop, they should be roblox characters in the thumbnails/ads"` + clarification: `"except for anime pixel x, there it makes sense/matches the actual game, same for untitled anime card game"`. Match the game's actual native visual language:
-  - **3D Roblox games** (Steal and Smith, Seal an Anime, Fly Anime into Space, and future 3D games): **blocky Roblox-esque R6/R15 characters ONLY** inside Roblox scenes — NEVER real-world 2D anime characters.
+  - **3D Roblox games** (Steal and Smith, Seal an Anime, Fly Anime into Space, and future 3D games): **blocky Roblox-esque R6/R15 characters** in TikTok ads, videos, and thumbnails inside Roblox scenes rather than real-world 2D anime characters.
   - **Anime Pixel X (APX):** APX's native **2D pixel-art anime characters**.
   - **Untitled Anime Card Game (UACG):** UACG's native **illustrated anime card art / characters**.
   Hard-fail any mismatched style before rendering clips.
