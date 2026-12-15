@@ -60,6 +60,43 @@ PROMPTS: dict[str, str] = {
         "Use Case: Roblox ParticleEmitter single textures. Constraints: pure #000000 black background, generous "
         "padding around each of the 4 items, no dividing lines, no labels."
     ),
+    "raw_water_splash_4x4.png": (
+        "Scene: pitch-black void. Subject: 4x4 sprite sheet grid of 16 sequential 2D anime sakuga crashing wave "
+        "water splash animation frames flowing left-to-right top-to-bottom. Important Details: curling wave crest "
+        "erupting into frothy droplets and sea spray arcs, painted in crisp luminous white and silver ink brushwork. "
+        "Use Case: Roblox 4x4 VFX flipbook texture. Constraints: pure #000000 black background, no visible grid "
+        "lines, no numbers, no text, centered in each equal 4x4 cell."
+    ),
+    "raw_void_vortex_4x4.png": (
+        "Scene: pitch-black void. Subject: 4x4 sprite sheet grid of 16 sequential 2D anime sakuga swirling cosmic "
+        "void vortex rift animation frames flowing left-to-right top-to-bottom. Important Details: spiraling curved "
+        "ink ribbons and orbital energy arcs expanding and dissipating smoothly, painted in glowing pure white and "
+        "silver brushwork. Use Case: Roblox 4x4 VFX flipbook texture. Constraints: pure #000000 black background, "
+        "no visible grid lines, no numbers, no text, centered in each equal 4x4 cell."
+    ),
+    "raw_torch_flame_4x4.png": (
+        "Scene: pitch-black void. Subject: 4x4 sprite sheet grid of 16 sequential looping 2D anime tall slender "
+        "torch brazier flame animation frames flowing left-to-right top-to-bottom. Important Details: compact licking "
+        "campfire/torch flame tongue with gentle sway and tiny rising ember specks, painted in pure white and "
+        "silver ink. Use Case: Roblox 4x4 VFX flipbook texture. Constraints: pure #000000 black background, no "
+        "visible grid lines, no numbers, no text, centered in each equal 4x4 cell."
+    ),
+    "raw_elemental_singles_2x2.png": (
+        "Scene: pitch-black void. Subject: 2x2 grid of 4 isolated 2D anime biome VFX single particle textures in pure "
+        "white and silver cel-shaded ink. Top-left: stylized sakura wind leaf petal with subtle vein detail. "
+        "Top-right: faceted sharp crystal prism shard. Bottom-left: crisp geometric 6-arm crystalline frost "
+        "snowflake. Bottom-right: radiant anime solar halo ring with cross-star rays. Use Case: Roblox "
+        "ParticleEmitter single textures. Constraints: pure #000000 black background, generous padding around each "
+        "item, no dividing lines, no labels."
+    ),
+    "raw_craft_combat_2x2.png": (
+        "Scene: pitch-black void. Subject: 2x2 grid of 4 isolated 2D anime crafting and combat VFX single particle "
+        "textures in pure white and silver ink. Top-left: radial cluster of angular shattered rock ore debris shards. "
+        "Top-right: explosive starburst ring of radial anvil spark needles and glowing droplets. Bottom-left: jagged "
+        "top-down ground impact fracture crater web. Bottom-right: ornate 4-point celestial enchant glint diamond "
+        "with tiny satellite sparkles. Use Case: Roblox ParticleEmitter single textures. Constraints: pure #000000 "
+        "black background, generous padding around each item, no dividing lines, no labels."
+    ),
 }
 
 GRID_4X4_MAP = {
@@ -67,14 +104,31 @@ GRID_4X4_MAP = {
     "raw_ring_4x4.png": "vfx_ring_4x4",
     "raw_flame_4x4.png": "vfx_flame_wisp_4x4",
     "raw_lightning_4x4.png": "vfx_lightning_4x4",
+    "raw_water_splash_4x4.png": "vfx_water_splash_4x4",
+    "raw_void_vortex_4x4.png": "vfx_void_rift_4x4",
+    "raw_torch_flame_4x4.png": "vfx_torch_flame_4x4",
 }
 
-SINGLES_2X2_NAMES = (
-    "vfx_spark_streak",
-    "vfx_star_flare",
-    "vfx_smoke_puff",
-    "vfx_dust_mote",
-)
+SINGLES_2X2_GROUPS: dict[str, tuple[str, str, str, str]] = {
+    "raw_singles_2x2.png": (
+        "vfx_spark_streak",
+        "vfx_star_flare",
+        "vfx_smoke_puff",
+        "vfx_dust_mote",
+    ),
+    "raw_elemental_singles_2x2.png": (
+        "vfx_leaf_petal",
+        "vfx_crystal_shard",
+        "vfx_frost_flake",
+        "vfx_solar_halo",
+    ),
+    "raw_craft_combat_2x2.png": (
+        "vfx_rock_debris",
+        "vfx_anvil_spark_burst",
+        "vfx_ground_crack",
+        "vfx_arcane_glint",
+    ),
+}
 
 
 def black_to_white_alpha(im: Image.Image, noise_floor: int = 20) -> Image.Image:
@@ -155,7 +209,12 @@ def pack_grid_4x4(raw_path: Path, out_path: Path, noise_floor: int = 20) -> Imag
     return sheet
 
 
-def pack_singles_2x2(raw_path: Path, out_dir: Path, noise_floor: int = 20) -> list[tuple[str, Image.Image]]:
+def pack_singles_2x2(
+    raw_path: Path,
+    out_dir: Path,
+    names: tuple[str, str, str, str],
+    noise_floor: int = 20,
+) -> list[tuple[str, Image.Image]]:
     """Extract and center 4 single particle PNGs from a 2x2 raw sakuga grid."""
     im = Image.open(raw_path)
     rgba = black_to_white_alpha(im, noise_floor=noise_floor)
@@ -164,7 +223,7 @@ def pack_singles_2x2(raw_path: Path, out_dir: Path, noise_floor: int = 20) -> li
     boxes = [(0, 0, hw, hh), (hw, 0, w, hh), (0, hh, hw, h), (hw, hh, w, h)]
     out_dir.mkdir(parents=True, exist_ok=True)
     res: list[tuple[str, Image.Image]] = []
-    for name, box in zip(SINGLES_2X2_NAMES, boxes):
+    for name, box in zip(names, boxes):
         cell = _trim_gutter_box(rgba.crop(box), CELL, GUTTER)
         cell.save(out_dir / f"{name}.png")
         res.append((name, cell))
@@ -198,7 +257,7 @@ def main() -> int:
     ap.add_argument("--out-dir", type=Path, help="Destination assets/meshes/vfx_tex directory")
     ap.add_argument("--preview", type=Path, default=None, help="Optional contact sheet PNG path")
     ap.add_argument("--noise-floor", type=int, default=20, help="Luminance cutoff [0..255] removing dark haze")
-    ap.add_argument("--print-prompts", action="store_true", help="Print the 5 proven ChatGPT sakuga prompts as JSON")
+    ap.add_argument("--print-prompts", action="store_true", help="Print all 10 ChatGPT sakuga sheet prompts as JSON")
     args = ap.parse_args()
 
     if args.print_prompts:
@@ -213,15 +272,17 @@ def main() -> int:
     previews: list[tuple[str, Image.Image]] = []
     for raw_name, out_stem in GRID_4X4_MAP.items():
         rp = args.raw_dir / raw_name
-        if not rp.is_file():
-            raise FileNotFoundError(f"Missing 4x4 sakuga sheet: {rp}")
-        img = pack_grid_4x4(rp, args.out_dir / f"{out_stem}.png", noise_floor=args.noise_floor)
-        previews.append((out_stem, img))
+        if rp.is_file():
+            img = pack_grid_4x4(rp, args.out_dir / f"{out_stem}.png", noise_floor=args.noise_floor)
+            previews.append((out_stem, img))
 
-    singles_raw = args.raw_dir / "raw_singles_2x2.png"
-    if not singles_raw.is_file():
-        raise FileNotFoundError(f"Missing 2x2 sakuga singles sheet: {singles_raw}")
-    previews.extend(pack_singles_2x2(singles_raw, args.out_dir, noise_floor=args.noise_floor))
+    for raw_name, names in SINGLES_2X2_GROUPS.items():
+        sp = args.raw_dir / raw_name
+        if sp.is_file():
+            previews.extend(pack_singles_2x2(sp, args.out_dir, names, noise_floor=args.noise_floor))
+
+    if not previews:
+        raise FileNotFoundError(f"No matching sakuga raw sheets found in: {args.raw_dir}")
 
     if args.preview:
         render_preview(previews, args.preview)
