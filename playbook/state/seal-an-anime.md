@@ -64,3 +64,7 @@ updated: 2026-12-13
 | `faq` | `#faq` | 784 chars |
 | `codes` | `#codes` | 160 chars |
 | `launch` | `#announcements` | 674 chars |
+
+## Update runs
+
+- 2026-12-14, private game version 8: money fix (five lucky minutes median $415K, was $147M), spawn lane, button tap area, standard movement. Player panel 01 and 07 stayed 30 turns. Used: 23, 03, 24, 30. Learned: QA rules 44 and the button and walk rules. Not public.
