@@ -35,6 +35,9 @@ Live tables: [Workflows and skills by status](Methods.base) - [All decisions](De
 - [Gameplay video for Home and the game page](playbook/workflows/09-gameplay-video.md) - Roblox plays an uploaded gameplay video in Recommended For You on Home and first on the game page (announced...
 - [Update cadence and rollout](playbook/workflows/10-update-cadence.md) - Release and announcement authority: ../rules/standing-rules.md and the selected game preset.
 - [Update run: a patch a day that grows the factory](playbook/workflows/23-update-run.md) - rank, fix with a failing check first, compare, publish, record what was learned.
+- [Comparable bar loop: visual, motion, UI & sightline parity](playbook/workflows/28-comparable-bar-loop.md) - 6-dimension `scripts/bar_check.py --grade` parity gate (`>= 8.0`, zero player-noticeable gaps).
+- [Achievements](playbook/workflows/31-achievements.md) - data-driven list, saved progress, rewards, free badges; modules in `playbook/modules/achievements/`.
+- [Events: update events and automatic admin events](playbook/workflows/32-events.md) - same start in every server from server time, owner trigger, true odds; modules in `playbook/modules/events/`.
 - [Map build: plan, gray-box, then dress](playbook/workflows/25-map-build.md) - grid plan and walk test before art, one recipe per piece, hide the edge.
 - [Game feel gate: could a stranger follow the game?](playbook/workflows/26-game-feel-gate.md) - blind before-and-after check of every tap, plus first screen, big moments, collectibles and prices.
 - [Source intake: what he sends gets built](playbook/workflows/27-source-intake.md) - save, extract, ledger per game, build, player panel, report with pictures.

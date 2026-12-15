@@ -1,0 +1,41 @@
+---
+type: workflow
+status: active
+updated: 2026-12-15
+---
+# Comparable bar loop: prove visual, motion, UI & sightline parity against the niche leader
+
+owner(2026-12-15): "be absolutely sure we have the HIGHEST quality workflow based on what actually gets us to bar, and making sure our bar is easily analyzable and comparable for the agent to really fucking make sure there the same. I got told alot that our shit was up to bar when it obviously wasnt. im fine with as much iteration as you want aslong as its up to bar, and made as a permanent, efficient workflow for us to put in open-ro while producing games."
+
+Tools: `scripts/bar_check.py`, `scripts/player_panel.py`, `scripts/feel_gate.py`, `feel-gauntlet` skill (`~/.agents/skills/feel-gauntlet/SKILL.md`).
+
+Never self-certify ("looks good") from memory or from a unit test stub. A game moment, UI screen, or map counts as **at bar** ONLY when real Studio captures (desktop `1920x1080` + phone `844x390` + real-time motion strips) pass all 6 comparable-bar dimensions beside the niche reference.
+
+## 1. Lock the niche reference before building
+1. Pull the niche leaders' public pages, icons, thumbnails, pass prices, and gameplay video frames (`27-source-intake.md`).
+2. Save measured frame sheets under `~/Work/vault/references/feel/<game>/` and HUD/icon style notes under `~/Work/vault/references/roblox-icon-style/<game>/`.
+3. Write `bar_contract.json` in the game repo listing every comparable moment (`spawn_sightline`, `core_action`, `minigame_burst`, `reveal_ladder`, `desktop_hud`, `phone_hud`, `shop_modal`, `index_modal`), each mapped to its exact reference sheet/clip path.
+
+## 2. Capture real Studio play (never web mocks)
+- Capture desktop (`1920x1080`) and phone (`844x390`) stills plus real-time frame strips (`>= 10` frames across each beat) in real Studio Play Solo (`studio_seat.py` / `rbx_studio_mcp.py`).
+- Never send GIFs to models; pass PNG frames, MP4 clips, or PNG contact sheets.
+
+## 3. Run the 6-dimension comparable bar gate (`scripts/bar_check.py`)
+
+```bash
+python3 scripts/bar_check.py <reference_frames_or_clip> <our_studio_frames_or_clip> \
+  -o bar_compare_sheet.png --json-out bar_report.json --grade
+```
+
+What `scripts/bar_check.py` measures and gates (strict exit `1` on any failure):
+1. **Look / SSIM / Palette Parity (`look_ssim_palette`):** Wang et al. Gaussian-window SSIM, 2D Hue-Saturation cosine similarity, saturation, brightness, and edge detail parity.
+2. **Optical-Flow / Motion-Curve / Snap / Stutter Parity (`motion_optical_flow`):** Dense Farneback optical flow (`opencv-python-headless` Apache-2.0 when present, `scipy` dense Lucas-Kanade fallback in minimal envs), RGB pixel-delta curve, trajectory correlation, `action_seconds`, `peak_at`, `snap`, and `stutter`.
+3. **UI Layout / Clutter / Mobile Readability Parity (`ui_layout_readability`):** Center viewport openness, outer HUD rail density, contrast span, and extreme-border clipping detection (catches `UIListLayout + AutomaticSize.X` overflow).
+4. **Map Sightline / Depth Parity (`map_sightline_depth`):** Foreground/midground/upper-band depth spread, upper-band saturation, and empty flat-gray horizon/void detection.
+5. **Cold Strong-Model Structured JSON Rubric (`cold_judge_rubric`):** Isolated `--standalone` vision judge (different from the builder) first passes a live vision probe (`can_see`), then scores `look_palette`, `motion_feel`, `ui_layout_readability`, `map_sightline_depth`, and `overall_bar_parity` on `0..10`. **Fail-closed:** exits `1` if ANY score `< 8.0` or ANY `player_noticeable_gaps` item is returned, regardless of prose verdict.
+6. **Strict Exit Gate (`strict_exit_gate`):** `bar_report.json` records `production_bar_certified: true` ONLY when dimensions 1–4 and the cold `--grade` rubric all pass.
+
+## 4. Fix ranked gaps & iterate (max 3 attempts per approach)
+- Open `bar_compare_sheet.png` and `bar_report.json` first. Fix the highest-impact player-noticeable gaps, re-capture in real Studio, and re-run `scripts/bar_check.py ... --grade`.
+- Same gap failing after 3 tuning tries: stop tuning numbers and change the underlying method, rig, shader/lighting, or re-measure the reference (`feel-gauntlet` rule).
+- Pair with [26 Game feel gate](26-game-feel-gate.md) (`scripts/feel_gate.py`) and [24 Player panel](24-player-panel.md) (`scripts/player_panel.py`) before any owner review or publish ([23 Update run](23-update-run.md)).

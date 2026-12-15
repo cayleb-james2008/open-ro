@@ -44,6 +44,18 @@ jobs:
       # test file can't fall out of CI.
       - name: All script tests (pytest discovers scripts/test_*.py)
         run: .venv/bin/python -m pytest -q scripts
+      - name: Install Lune
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/lune.zip" https://github.com/lune-org/lune/releases/download/v0.11.1/lune-0.11.1-linux-x86_64.zip
+          unzip -o "$RUNNER_TEMP/lune.zip" -d "$RUNNER_TEMP/lune"
+          chmod +x "$RUNNER_TEMP/lune/lune"
+      # A test that dies early exits 0 under Lune, so require its PASS line.
+      - name: Playbook Luau module tests
+        run: |
+          for test in playbook/modules/*/test_*.luau; do
+            (cd "$(dirname "$test")" && "$RUNNER_TEMP/lune/lune" run "$(basename "$test")" | tee "$RUNNER_TEMP/out.txt")
+            grep -q "PASS" "$RUNNER_TEMP/out.txt"
+          done
       - name: Script CLI smoke (--help must exit cleanly)
         run: |
           .venv/bin/python scripts/gameplay_video.py --help >/dev/null

@@ -29,6 +29,9 @@ For Untitled Anime Card Game or Anime Card Legends, read its matching file in `p
 | Weekly update and live ops | `workflows/04-weekly-update-and-liveops.md` |
 | Update cadence and rollout (daily / 3-day / weekly) | `workflows/10-update-cadence.md` |
 | Update run: daily patch, publish, and what the factory learned | `workflows/23-update-run.md` |
+| Comparable bar loop: 6-dimension parity gate against niche leaders | `workflows/28-comparable-bar-loop.md` |
+| Achievements: the list, saved progress, rewards, badges | `workflows/31-achievements.md` |
+| Events: each update's event, weekly automatic admin events, the owner's manual trigger | `workflows/32-events.md` |
 | Build or rebuild a map: plan, gray boxes, pieces, edges | `workflows/25-map-build.md` |
 | Game feel: does every tap explain itself, do tiers and prices read right | `workflows/26-game-feel-gate.md` |
 | He sent a video, repo or tip, or a game run starts: what still has to land | `workflows/27-source-intake.md` |

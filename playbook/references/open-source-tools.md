@@ -15,6 +15,7 @@ What was found when searching for something better than what we built ([rule](..
 | The code checks Anime Pixel X already runs (StyLua, selene, luau-lsp) | Seal an Anime and Fly do not run them yet. |
 
 | [EL4CTEO/rbx-studio-mcp](https://github.com/EL4CTEO/rbx-studio-mcp) (MIT) | Six-frame contact sheet in one call, memory and draw counts from the running game, device sizes, real input. Ours is a patched build (`scripts/rbx_studio_mcp.py`): the routes that let other code start agents or call tools are removed, and it holds no cloud key. |
+| [opencv/opencv-python](https://github.com/opencv/opencv-python) (`opencv-python-headless`, Apache-2.0 / MIT wrapper, 5.5k stars, active 2026-11) | Dense Farneback optical flow (`cv2.calcOpticalFlowFarneback`) for `scripts/bar_check.py` motion trajectory & snap parity, installed isolated in scratch `bar-venv` with a zero-dependency `scipy` dense Lucas-Kanade + Wang-SSIM fallback in CI. |
 
 ## Already ours
 - Triangle cap, watertight check and ground origin before import: `scripts/voxel_forge_blender.py` refuses a mesh that fails.
@@ -29,6 +30,8 @@ What was found when searching for something better than what we built ([rule](..
 | RMod | Archived by its author. |
 | [Davissss2/MeshForge](https://github.com/Davissss2/MeshForge) | One trial on a tree came out with no leaves, worse than our own build. |
 | boshyxd/robloxstudio-mcp (MIT) | Archived. |
+| [Lightning-AI/torchmetrics](https://github.com/Lightning-AI/torchmetrics) (Apache-2.0, 2.5k stars), [photosynthesis-team/piq](https://github.com/photosynthesis-team/piq) (Apache-2.0, 1.6k stars), [richzhang/PerceptualSimilarity](https://github.com/richzhang/PerceptualSimilarity) (BSD-2-Clause, 4.3k stars) | Researched 2026-12-15 for `bar_check.py`: PyTorch/VGG weight downloads are heavy for CI; `scipy.ndimage` Wang-SSIM + HSV histogram cosine + `opencv-python-headless` Farneback + cold vision judge rubric covers perceptual & motion parity without large model weights. |
+| [akamhy/videohash](https://github.com/akamhy/videohash) (MIT, 389 stars) & [mickaelseznec/flowpy](https://github.com/mickaelseznec/flowpy) (MIT, 20 stars) | Researched 2026-12-15: `videohash` only checks near-duplicate hash equality (not motion curves/UI/sightline), `flowpy` only reads `.flo` files without computing flow. |
 
 ## Worth a look later
 - [S4US/Roqer](https://github.com/S4US/Roqer) (AGPL-3.0): tests with several players at once, which we lack. Study the method; keep its code out of this repo.

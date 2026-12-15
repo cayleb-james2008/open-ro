@@ -17,6 +17,8 @@ updated: 2026-12-11
   - Ping roles: Update, Code, Event, Sneak, Poll
   - Bot: <bot name and status | not connected>
 - Gameplay video (file, date recorded, upload status, review status):
+- Achievements and badges ([31](../workflows/31-achievements.md): list file, badge ids, badges made per day):
+- Events ([32](../workflows/32-events.md): weekly slots in UTC, next update event, owner user ids set):
 - Shipped (date, what):
 - Numbers (date, CTR, bounce, D1, CCU, spend):
 - Lessons (what failed, why, fix):
