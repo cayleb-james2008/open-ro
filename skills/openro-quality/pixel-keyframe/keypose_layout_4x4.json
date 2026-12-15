@@ -1,6 +1,6 @@
 {
  "grid": "4x4",
- "about": "The owner's 4x4 reference sheet from his image tool: one character, 16 cells, flat magenta (#FF00FF) background, every pose that character needs. It is a reference: the key drawings the frame-by-frame route animates between. Same size, same side view facing left, feet on one shared ground line in every cell, nothing touching a cell edge, no shadows, no text. Poses in a chain (wind-up, launch, strike, follow; hit, recover, rest) are drawn one step apart, because the animator only nudges between neighbouring drawings: the bigger the jump between two cells, the more the animation snaps.",
+ "about": "A 4x4 reference sheet drawn by a local image model: one character, 16 cells, flat magenta (#FF00FF) background, every pose that character needs. It is a reference: the key drawings the frame-by-frame route animates between. Same size, same side view facing left, feet on one shared ground line in every cell, nothing touching a cell edge, no shadows, no text. Poses in a chain (wind-up, launch, strike, follow; hit, recover, rest) are drawn one step apart, because the animator only nudges between neighbouring drawings: the bigger the jump between two cells, the more the animation snaps.",
  "cells": [
   {
    "name": "rest",

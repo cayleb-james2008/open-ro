@@ -1,0 +1,139 @@
+{
+ "action": "ultimate",
+ "loop": false,
+ "planted": false,
+ "rest": "rest",
+ "poses": [
+  {
+   "key": "rest",
+   "hold": 2
+  },
+  {
+   "key": "rest",
+   "hold": 3,
+   "sy": 0.93,
+   "sx": 1.05,
+   "fx": [
+    [
+     "flame",
+     0,
+     {
+      "strength": 0.7
+     }
+    ]
+   ]
+  },
+  {
+   "key": "ult_charge",
+   "hold": 3,
+   "sy": 0.96,
+   "sx": 1.03,
+   "fx": [
+    [
+     "flame",
+     1,
+     {
+      "strength": 0.8
+     }
+    ]
+   ]
+  },
+  {
+   "key": "ult_charge",
+   "hold": 3,
+   "fx": [
+    [
+     "flame",
+     2,
+     {
+      "strength": 1.1
+     }
+    ]
+   ],
+   "shake": 1
+  },
+  {
+   "key": "ult_charge",
+   "hold": 2,
+   "sy": 1.02,
+   "fx": [
+    [
+     "flame",
+     0,
+     {
+      "strength": 1.2
+     }
+    ]
+   ],
+   "shake": -1
+  },
+  {
+   "key": "ult_charge",
+   "hold": 2,
+   "sy": 0.94,
+   "sx": 1.05,
+   "lean": -3,
+   "fx": [
+    [
+     "flame",
+     1,
+     {
+      "strength": 1.2
+     }
+    ]
+   ],
+   "shake": 1
+  },
+  {
+   "key": "ult_release",
+   "hold": 1,
+   "fwd": 2,
+   "sx": 1.06,
+   "sy": 0.96
+  },
+  {
+   "key": "ult_release",
+   "hold": 2,
+   "fwd": 4,
+   "sx": 1.03,
+   "sy": 1.02
+  },
+  {
+   "key": "ult_release",
+   "hold": 3,
+   "fwd": 5
+  },
+  {
+   "key": "ult_release",
+   "hold": 2,
+   "fwd": 5,
+   "shake": 1
+  },
+  {
+   "key": "ult_impact",
+   "hold": 2,
+   "fwd": 6,
+   "sx": 1.05,
+   "sy": 0.95,
+   "lean": 3
+  },
+  {
+   "key": "ult_impact",
+   "hold": 4,
+   "fwd": 5
+  },
+  {
+   "key": "rest",
+   "hold": 2,
+   "fwd": 3,
+   "sy": 0.95,
+   "sx": 1.03
+  },
+  {
+   "key": "rest",
+   "hold": 3
+  }
+ ],
+ "fxPalette": "cursed",
+ "about": "Ultimate from ult_charge, ult_release and ult_impact: long build-up with shake, hard release, held impact. Same note on the flame as skill_cast."
+}

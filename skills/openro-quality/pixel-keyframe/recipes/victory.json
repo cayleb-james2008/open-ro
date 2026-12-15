@@ -1,0 +1,76 @@
+{
+ "action": "victory",
+ "loop": true,
+ "planted": false,
+ "rest": "rest",
+ "poses": [
+  {
+   "key": "rest",
+   "hold": 3
+  },
+  {
+   "key": "rest",
+   "hold": 3,
+   "sy": 0.94,
+   "sx": 1.04
+  },
+  {
+   "key": "victory",
+   "hold": 2,
+   "sy": 1.05,
+   "sx": 0.96,
+   "up": 3,
+   "airborne": true
+  },
+  {
+   "key": "victory",
+   "hold": 2,
+   "up": 6,
+   "sy": 1.02,
+   "airborne": true
+  },
+  {
+   "key": "victory",
+   "hold": 2,
+   "up": 3,
+   "airborne": true
+  },
+  {
+   "key": "victory",
+   "hold": 2,
+   "sy": 0.94,
+   "sx": 1.04
+  },
+  {
+   "key": "victory",
+   "hold": 4
+  },
+  {
+   "key": "victory",
+   "hold": 4,
+   "sy": 1.015,
+   "chest": 0.02,
+   "head": 0.7
+  },
+  {
+   "key": "victory",
+   "hold": 4
+  },
+  {
+   "key": "victory",
+   "hold": 4,
+   "sy": 0.985,
+   "head": -0.7
+  },
+  {
+   "key": "victory",
+   "hold": 4
+  },
+  {
+   "key": "rest",
+   "hold": 3
+  }
+ ],
+ "fxPalette": "cursed",
+ "about": "Dip, hop, victory pose with a slow breath. Loops."
+}

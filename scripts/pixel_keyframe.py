@@ -1081,7 +1081,7 @@ def pad_all(frames: list[np.ndarray], px: int) -> list[np.ndarray]:
 # ---------------------------------------------------------------- 4x4 reference sheet
 LAYOUT_4X4 = {
     "grid": "4x4",
-    "about": ("The owner's 4x4 reference sheet from his image tool: one character, 16 cells, flat magenta "
+    "about": ("A 4x4 reference sheet drawn by a local image model: one character, 16 cells, flat magenta "
               "(#FF00FF) background, every pose that character needs. It is a reference: the key drawings "
               "the frame-by-frame route animates between. Same size, same side view facing left, feet on "
               "one shared ground line in every cell, nothing touching a cell edge, no shadows, no text. "

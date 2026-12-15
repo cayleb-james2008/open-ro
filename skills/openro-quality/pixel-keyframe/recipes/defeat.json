@@ -1,0 +1,92 @@
+{
+ "action": "defeat",
+ "loop": false,
+ "planted": false,
+ "rest": "rest",
+ "poses": [
+  {
+   "key": "rest",
+   "hold": 1
+  },
+  {
+   "key": "rest",
+   "hold": 1,
+   "lean": -3,
+   "sy": 1.02,
+   "flash": true
+  },
+  {
+   "key": "hit",
+   "hold": 2,
+   "fwd": -1,
+   "sy": 0.95,
+   "sx": 1.04
+  },
+  {
+   "key": "hit",
+   "hold": 2,
+   "fwd": -3,
+   "up": 2,
+   "lean": -3,
+   "airborne": true
+  },
+  {
+   "key": "hit",
+   "hold": 2,
+   "fwd": -4,
+   "lean": -4,
+   "shake": -1
+  },
+  {
+   "key": "hit_recover",
+   "hold": 2,
+   "fwd": -4,
+   "up": 1,
+   "airborne": true
+  },
+  {
+   "key": "hit_recover",
+   "hold": 2,
+   "fwd": -4,
+   "sy": 0.93,
+   "sx": 1.04,
+   "lean": 5
+  },
+  {
+   "key": "hit_recover",
+   "hold": 2,
+   "fwd": -4,
+   "sy": 0.82,
+   "sx": 1.08,
+   "lean": 9
+  },
+  {
+   "key": "death",
+   "hold": 2,
+   "fwd": -4,
+   "sy": 1.14,
+   "sx": 0.95
+  },
+  {
+   "key": "death",
+   "hold": 2,
+   "fwd": -4,
+   "sy": 0.92,
+   "sx": 1.05
+  },
+  {
+   "key": "death",
+   "hold": 2,
+   "fwd": -4,
+   "up": 1.5,
+   "airborne": true
+  },
+  {
+   "key": "death",
+   "hold": 12,
+   "fwd": -4
+  }
+ ],
+ "fxPalette": "cursed",
+ "about": "Struck, thrown back, buckling, down on the death pose and held there. Play once and hold the last frame."
+}
