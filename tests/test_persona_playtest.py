@@ -373,3 +373,119 @@ def test_xvfb_and_wm_detach_with_start_new_session_and_stop_kills_tracked_pids(
     updated = json.loads((tmp_path / "session.json").read_text(encoding="utf-8"))
     assert updated["active"] is False
     assert updated["pids"] == {}
+
+
+def _seed_live_session(session_dir: Path, *, step_count: int = 5) -> None:
+    frames_dir = session_dir / "frames"
+    frames_dir.mkdir(parents=True, exist_ok=True)
+    for i in range(step_count):
+        Image.new("RGB", (160, 90), (20 + i * 20, 40, 80)).save(frames_dir / f"step_{i:03d}.png")
+    session = {
+        "session_id": "live-audit-test",
+        "place": "/tmp/Test.rbxlx",
+        "persona": str(PERSONAS_DIR / "01-impatient-dopamine-kid.md"),
+        "persona_id": "01-impatient-dopamine-kid",
+        "persona_title": "Persona 01: Impatient Dopamine Kid",
+        "out_dir": str(session_dir),
+        "display": ":99",
+        "target_minutes": 15.0,
+        "started_ts": 1700000000.0,
+        "capture_debug_hotkeys": False,
+        "dry_run": False,
+        "viewport_box": [0, 0, 1280, 720],
+        "step_count": step_count,
+        "latest_frame": f"frames/step_{max(0, step_count - 1):03d}.png",
+        "pids": {},
+        "active": False,
+    }
+    (session_dir / "session.json").write_text(json.dumps(session, indent=2) + "\n", encoding="utf-8")
+
+
+def test_live_session_blocks_default_ten_sycophancy_and_requires_10_point_visual_audit(
+    tmp_path: Path, capsys
+) -> None:
+    assert len(pp.VISUAL_AUDIT_CHECKS) == 10
+
+    # 1. 0-note live session with missing audit checks MUST NOT get 10.0 / ready_for_owner=True
+    s1 = tmp_path / "live_missing"
+    _seed_live_session(s1, step_count=6)
+    assert pp.main(["report", "--session", str(s1), "--json"]) == 0
+    rep1 = json.loads(capsys.readouterr().out)
+    assert rep1["ready_for_owner"] is False
+    assert rep1["verdict"] == "INCOMPLETE_AUDIT"
+    assert rep1["overall_score"] <= pp.MAJOR_SCORE_CAP
+    assert rep1["visual_audit"]["missing_count"] == 10
+    assert "## Adversarial Visual Audit (10-Point Gate)" in (s1 / "REPORT.md").read_text(encoding="utf-8")
+
+    # 2. Failed audit check blocks ready_for_owner even with 0 journal notes
+    s2 = tmp_path / "live_fail"
+    _seed_live_session(s2, step_count=6)
+    for idx, chk in enumerate(pp.VISUAL_AUDIT_CHECKS):
+        st = "fail" if chk == "walk_sprint_anatomy" else "pass"
+        ev = "RightUpperArm bends backward over head in step_002.png" if st == "fail" else f"Verified clean on frame {idx}"
+        assert pp.main([
+            "audit", "--session", str(s2),
+            "--check", chk,
+            "--status", st,
+            "--frame", f"step_{idx % 6:03d}.png",
+            "--evidence", ev,
+            "--json",
+        ]) == 0
+        capsys.readouterr()
+
+    assert pp.main(["report", "--session", str(s2), "--json"]) == 0
+    rep2 = json.loads(capsys.readouterr().out)
+    assert rep2["ready_for_owner"] is False
+    assert rep2["verdict"] == "NEEDS_POLISH"
+    assert rep2["overall_score"] <= pp.MAJOR_SCORE_CAP
+    assert rep2["visual_audit"]["failed"] == ["walk_sprint_anatomy"]
+    assert rep2["visual_audit"]["passed_count"] == 9
+
+    # 3. All 10 passing but < 5 frames still fails completeness
+    s3 = tmp_path / "live_few_frames"
+    _seed_live_session(s3, step_count=4)
+    for chk in pp.VISUAL_AUDIT_CHECKS:
+        assert pp.main([
+            "audit", "--session", str(s3),
+            "--check", chk, "--status", "pass",
+            "--frame", "step_000.png",
+            "--evidence", "Observed cleanly in frame.",
+            "--json",
+        ]) == 0
+        capsys.readouterr()
+    assert pp.main(["report", "--session", str(s3), "--json"]) == 0
+    rep3 = json.loads(capsys.readouterr().out)
+    assert rep3["ready_for_owner"] is False
+    assert rep3["verdict"] == "INCOMPLETE_AUDIT"
+
+    # 4. All 10 passing + >= 5 frames + 0 blockers/majors => ready_for_owner=True & SHIP_READY
+    s4 = tmp_path / "live_pass"
+    _seed_live_session(s4, step_count=5)
+    for idx, chk in enumerate(pp.VISUAL_AUDIT_CHECKS):
+        assert pp.main([
+            "audit", "--session", str(s4),
+            "--check", chk, "--status", "pass",
+            "--frame", f"step_{idx % 5:03d}.png",
+            "--evidence", f"Confirmed {chk} clean in live capture.",
+            "--json",
+        ]) == 0
+        out_audit = json.loads(capsys.readouterr().out)
+        assert out_audit["ok"] is True
+        assert out_audit["entry"]["frame"] == f"frames/step_{idx % 5:03d}.png"
+
+    assert pp.main(["report", "--session", str(s4), "--json"]) == 0
+    rep4 = json.loads(capsys.readouterr().out)
+    assert rep4["ready_for_owner"] is True
+    assert rep4["verdict"] == "SHIP_READY"
+    assert rep4["overall_score"] == 10.0
+    assert rep4["visual_audit"]["passed_all"] is True
+    assert rep4["visual_audit"]["passed_count"] == 10
+
+    # 5. Empty evidence rejected cleanly
+    assert pp.main([
+        "audit", "--session", str(s4),
+        "--check", "boot_hero_clarity", "--status", "pass",
+        "--frame", "step_000.png", "--evidence", "   ", "--json",
+    ]) == 1
+    err = json.loads(capsys.readouterr().out)
+    assert err["ok"] is False and "evidence" in err["error"].lower()

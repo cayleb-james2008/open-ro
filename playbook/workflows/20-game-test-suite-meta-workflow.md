@@ -1,7 +1,7 @@
 ---
 type: workflow
 status: active
-updated: 2026-12-13
+updated: 2026-12-14
 ---
 
 # Game Test-Suite Meta-Workflow (7-Layer Pyramid & Recursive Graduation)
@@ -28,11 +28,10 @@ Every Open-Ro game is scored `0-100` across all 7 layers via `python3 scripts/te
 3. **Layer 3 — Core-Loop, Card-Flip Casino Ladder, R15 Rig & Weather E2E State Transitions (15 pts):**
    - Assert core progression loops: **Pixel-Art Card-Flip Multiplier Deck** (Silver/Gold/Diamond cards multiplying together, **ZERO 3D dice cubes**), **Glowing Seal Capsule / Cosmic Egg `[1 in ___]` Iterative Casino Escalation Ladder**, **Clean Top-3-Cards-Only Multi-Banner Summon UI** (no painted backdrop art behind featured cards), and offline cap.
    - Assert R15 rig joint integrity (`Motor6D` count `>= 15`, `baseC0` caching, `RenderStepped` FK for anchored NPCs) and dynamic Weather map transformations (`Clear`/`Snowfall`/`Rainstorm`, physical `SnowCap` coverage, player-following emitters, Low-FX scaling).
-4. **Layer 4 — Frame-by-Frame Filmstrip Motion Gates (15 pts):**
-   - Capture multi-frame bursts (6 frames at `0.25s` cadence) in headless Studio for every character idle/walk/attack, launch/wrap sequence, and dice/summon burst.
-   - Gate every burst with `python3 scripts/anim_filmstrip_check.py check --frames ... --min-motion-delta 0.35 --out strip.png --json` (rejects `BLANK_FRAME` and `STATIC_ANIMATION`).
+4. **Layer 4 — Frame-by-Frame Video & Filmstrip Motion Gates (15 pts):**
+   - Record smooth 24fps MP4 clips per motion/feature AND extract 6-frame labeled contact sheets (`t=0.4s`, etc.) via `python3 scripts/anim_filmstrip_check.py video-to-sheet --video clip.mp4 --frames 6 --min-motion-delta 0.35 --out sheet.png --json` (or `check --frames ...` on PNG bursts; rejects `BAD_VIDEO`, `BLANK_FRAME`, and `STATIC_ANIMATION`).
 5. **Layer 5 — Visual UI, ViewportFrame, Icon & Map Quality Audits (15 pts):**
-   - Verify desktop (`1920x1080`) and mobile (`844x390`) captures via `scripts/verify_captures.py` and `LAYOUT_AUDIT` (`overlaps=0 clipped=0`).
+   - Verify desktop (`1280x720` / `1920x1080`) and mobile (`844x390`) captures via `scripts/verify_captures.py` and `LAYOUT_AUDIT` (`overlaps=0 clipped=0`, checking `.TextFits == true`, enforced by `scripts/escaped_defect_audit.py` Check 10 along with `R15AnimBank.luau` arm-angle bounds `abs(upperArm.rx) <= 75`, `upperArm.rx + lowerArm.rx <= 150`).
    - Verify Index/Drawer/Heroes/Summon `ViewportFrame`s via `scripts/character_verify_sheet.py check-viewports` (inner 70% core sampling; synchronous `<= 8` live budget with render-signature guard) AND enforce **framed character portrait windows (`ClipsDescendants = true`)** so zero characters, weapons, or auras ever spill outside their panel borders.
    - Verify crisp 2.5D HUD icons (`55–75%` top-peek `6–10px` over edge with zero text/panel overlap) via `scripts/anime_icon_sheet.py check`.
    - Verify cel-style `Highlight` outlines, vibrant anime `Atmosphere`/`Bloom`/`SunRays`, populated 3D `SurfaceGui` leaderboards/Weather Portals (zero blank dark slabs), staged sightline hub composition + 2× content richness, pens (`>= 24x38`), `>= 100`-tri Blender stepped-voxel landmarks, and 3-band hub richness via `scripts/map_quality_audit.py audit`.
@@ -52,7 +51,8 @@ Every time a defect escapes unit tests and surfaces during live `:99` Studio pla
 2. **Graduate a Shared Python Gate:** Add or tighten a deterministic check in `open-ro/scripts/` (e.g., `escaped_defect_audit.py`, `blender_scene_grader.py`, `anim_filmstrip_check.py`, `character_verify_sheet.py`, `anime_icon_sheet.py`, `map_quality_audit.py`, `audio_suite_audit.py`, `discord_server_provision.py`) with pytest regression tests.
 3. **Graduate a Reusable Luau Spec Assertion:** Add the corresponding assertion block to `scripts/test_suite_meta_audit.py scaffold` so every new or upgraded game automatically inherits the gate in `tests/meta_quality_gates.spec.luau`.
 4. **Update Playbook & Vault:** Record the permanent rule in `playbook/workflows/` and compound the lesson into the vault so future runs start from the higher floor on Iteration 1.
-5. **Pre-Owner Blind Persona Audit:** Run 15–20m blind cold-play persona sessions via `scripts/persona_playtest.py` (`21-synthetic-persona-playtest.md`, `playbook/personas/`) with `CaptureDebugHotkeys = OFF` to catch FTUE, spatial, animation, and feel defects before the owner playtests.
+5. **Pre-Owner Blind Persona Audit:** Run 15–20m blind cold-play persona sessions via `scripts/persona_playtest.py` (`21-synthetic-persona-playtest.md`, `playbook/personas/`) with `CaptureDebugHotkeys = OFF` AND log all 10 mandatory `audit` checks (`VISUAL_AUDIT_CHECKS`) with cited frames/evidence before `ready_for_owner=True`.
+6. **Universal 4-Layer Reference:** Align cross-app testing suites with Fleet's `app-test-harness` skill and Vault `methods/testing-and-app-control.md` (Layer 1 deterministic control bridge, Layer 2 ground-truth geometry/TextFits/sightline introspection, Layer 3 24fps MP4 + 6-frame sheets, Layer 4 cold critic + blind playtest).
 
 ## Quick Commands
 

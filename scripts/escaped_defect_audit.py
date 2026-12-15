@@ -38,6 +38,12 @@ fast offline gates run BEFORE launching Roblox Studio:
      `KeyframeRigPlayer`, `R15_AuraCharge` misused for `train_lift`, unpitched
      horizontal flight (`CFrame.Angles(0, math.pi, steerBank)` without X pitch),
      and static `PenUnits` with zero pen wander loop.
+  10. `r15_anim_bounds_and_layout_textfits`: inspects `R15AnimBank.luau` (when
+      present under `src/`) for inverted overhead arm angles
+      (`abs(upperArm.rx) > 75` or `upperArm.rx + lowerArm.rx > 150`) across
+      `R15_Run`, `R15_WalkSwagger`, `R15_AnimeSprint`, `R15_Idle`, and
+      `R15_WeightCurl`, AND flags `LAYOUT_AUDIT` client modules that omit
+      `.TextFits` checking.
 
 Usage:
   python3 scripts/escaped_defect_audit.py audit --game-root /path/to/game --json
@@ -47,6 +53,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 from pathlib import Path
 from typing import Any
@@ -145,6 +152,20 @@ RE_UNPITCHED_FLIGHT_ANGLES = re.compile(
 RE_FLIGHT_X_PITCH = re.compile(
     r'\*\s*CFrame\.Angles\s*\(\s*(?!0\s*,)[^,\n]+,\s*0\s*,\s*0\s*\)'
 )
+
+# 10. R15AnimBank arm-angle bounds & LAYOUT_AUDIT TextFits gate
+CHECKED_R15_TRACKS = ("R15_Run", "R15_WalkSwagger", "R15_AnimeSprint", "R15_Idle", "R15_WeightCurl")
+MAX_UPPER_ARM_ABS_RX_DEG = 75.0
+MAX_ARM_CHAIN_RX_SUM_DEG = 150.0
+RE_QUAT_JOINT = re.compile(
+    r'\b((?:Right|Left)(?:Upper|Lower)Arm)\s*=\s*(?:pq|q)\(\s*([^)]+)\s*\)'
+)
+RE_EULER_JOINT = re.compile(
+    r'\b((?:Right|Left)(?:Upper|Lower)Arm)\s*=\s*\{([^}]+)\}'
+)
+RE_RX_FIELD = re.compile(r'\brx\s*=\s*(-?\d+(?:\.\d+)?)')
+RE_RY_FIELD = re.compile(r'\bry\s*=\s*(-?\d+(?:\.\d+)?)')
+RE_RZ_FIELD = re.compile(r'\brz\s*=\s*(-?\d+(?:\.\d+)?)')
 
 
 def _strip_luau_comments(src: str) -> str:
@@ -721,6 +742,155 @@ def check_runtime_anim_and_loop_antipatterns(game_root: Path, src_files: list[Pa
     }
 
 
+def _quat_to_euler_xyz_deg(qx: float, qy: float, qz: float, qw: float) -> tuple[float, float, float]:
+    """Convert normalized Roblox CFrame quaternion (qx, qy, qz, qw) to intrinsic XYZ Euler degrees."""
+    n = math.sqrt(qx * qx + qy * qy + qz * qz + qw * qw) or 1.0
+    x, y, z, w = qx / n, qy / n, qz / n, qw / n
+    m00 = 1.0 - 2.0 * (y * y + z * z)
+    m01 = 2.0 * (x * y - z * w)
+    m02 = 2.0 * (x * z + y * w)
+    m12 = 2.0 * (y * z - x * w)
+    m22 = 1.0 - 2.0 * (x * x + y * y)
+    m11 = 1.0 - 2.0 * (x * x + z * z)
+    m21 = 2.0 * (y * z + x * w)
+
+    sb = max(-1.0, min(1.0, m02))
+    b = math.asin(sb)
+    if abs(abs(sb) - 1.0) > 1e-6:
+        a = math.atan2(-m12, m22)
+        c = math.atan2(-m01, m00)
+    else:
+        a = math.atan2(m21, m11)
+        c = 0.0
+    return math.degrees(a), math.degrees(b), math.degrees(c)
+
+
+def _extract_brace_block(text: str, open_brace_idx: int) -> str:
+    """Return substring inside `{ ... }` starting at `open_brace_idx` (inclusive)."""
+    depth = 0
+    for i in range(open_brace_idx, len(text)):
+        ch = text[i]
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return text[open_brace_idx : i + 1]
+    return text[open_brace_idx:]
+
+
+def _iter_frames_in_track(track_block: str) -> list[str]:
+    """Split `frames = { { ... }, { ... } }` inside a track table into per-frame strings."""
+    m_frames = re.search(r'\bframes\s*=\s*\{', track_block)
+    if not m_frames:
+        return []
+    frames_body = _extract_brace_block(track_block, m_frames.end() - 1)
+    frames: list[str] = []
+    depth = 0
+    start_idx: int | None = None
+    for i, ch in enumerate(frames_body):
+        if ch == "{":
+            depth += 1
+            if depth == 2:
+                start_idx = i
+        elif ch == "}":
+            if depth == 2 and start_idx is not None:
+                frames.append(frames_body[start_idx : i + 1])
+                start_idx = None
+            depth -= 1
+    return frames
+
+
+def _parse_arm_euler_from_frame(frame_txt: str) -> dict[str, tuple[float, float, float]]:
+    """Parse Right/Left Upper/LowerArm `{rx, ry, rz}` degrees from q/pq quaternions or `{rx, ry, rz}` tables."""
+    joints: dict[str, tuple[float, float, float]] = {}
+    for m in RE_QUAT_JOINT.finditer(frame_txt):
+        jname = m.group(1)
+        parts = [p.strip() for p in m.group(2).split(",")]
+        try:
+            vals = [float(p) for p in parts]
+        except ValueError:
+            continue
+        if len(vals) == 7:
+            joints[jname] = _quat_to_euler_xyz_deg(vals[3], vals[4], vals[5], vals[6])
+        elif len(vals) == 4:
+            joints[jname] = _quat_to_euler_xyz_deg(vals[0], vals[1], vals[2], vals[3])
+
+    for m in RE_EULER_JOINT.finditer(frame_txt):
+        jname = m.group(1)
+        body = m.group(2)
+        mx = RE_RX_FIELD.search(body)
+        if mx:
+            rx = float(mx.group(1))
+            my = RE_RY_FIELD.search(body)
+            mz = RE_RZ_FIELD.search(body)
+            ry = float(my.group(1)) if my else 0.0
+            rz = float(mz.group(1)) if mz else 0.0
+            joints[jname] = (rx, ry, rz)
+    return joints
+
+
+def check_r15_anim_bounds_and_layout_textfits(game_root: Path, src_files: list[Path]) -> dict[str, Any]:
+    """Check 10: inspect R15AnimBank.luau arm angles and verify LAYOUT_AUDIT checks TextFits."""
+    errors: list[str] = []
+    warnings: list[str] = []
+    tracks_checked: list[str] = []
+    frames_checked = 0
+    layout_audit_files: list[str] = []
+
+    for fp in src_files:
+        rel = fp.relative_to(game_root).as_posix()
+        txt = _strip_luau_comments(fp.read_text(encoding="utf-8", errors="replace"))
+
+        if fp.name == "R15AnimBank.luau" and "/src/" in f"/{rel}":
+            for track_name in CHECKED_R15_TRACKS:
+                m_tr = re.search(rf'(?:R15AnimBank\.)?\b{track_name}\s*=\s*\{{', txt)
+                if not m_tr:
+                    continue
+                tracks_checked.append(track_name)
+                track_block = _extract_brace_block(txt, m_tr.end() - 1)
+                frames = _iter_frames_in_track(track_block)
+                for f_idx, frame_txt in enumerate(frames):
+                    frames_checked += 1
+                    joints = _parse_arm_euler_from_frame(frame_txt)
+                    for side in ("Right", "Left"):
+                        upper = joints.get(f"{side}UpperArm")
+                        lower = joints.get(f"{side}LowerArm")
+                        if upper is None:
+                            continue
+                        u_rx = upper[0]
+                        if abs(u_rx) > MAX_UPPER_ARM_ABS_RX_DEG:
+                            errors.append(
+                                f"INVERTED_OVERHEAD_ARM_ANGLES: {rel} {track_name} frame {f_idx + 1} "
+                                f"{side}UpperArm rx={u_rx:.1f}deg exceeds |{MAX_UPPER_ARM_ABS_RX_DEG:.0f}|deg"
+                            )
+                        if lower is not None:
+                            l_rx = lower[0]
+                            chain_sum = u_rx + l_rx
+                            if chain_sum > MAX_ARM_CHAIN_RX_SUM_DEG:
+                                errors.append(
+                                    f"INVERTED_OVERHEAD_ARM_ANGLES: {rel} {track_name} frame {f_idx + 1} "
+                                    f"{side}UpperArm.rx + {side}LowerArm.rx = {u_rx:.1f} + {l_rx:.1f} = {chain_sum:.1f}deg > {MAX_ARM_CHAIN_RX_SUM_DEG:.0f}deg"
+                                )
+
+        if "LAYOUT_AUDIT" in txt:
+            layout_audit_files.append(rel)
+            if "TextFits" not in txt:
+                errors.append(
+                    f"LAYOUT_AUDIT_MISSING_TEXTFITS: {rel} emits LAYOUT_AUDIT without checking `.TextFits` "
+                    f"(TextBounds alone misses subpixel/clipped UI text)"
+                )
+
+    return {
+        "ok": len(errors) == 0,
+        "tracks_checked": tracks_checked,
+        "frames_checked": frames_checked,
+        "layout_audit_files": layout_audit_files,
+        "errors": errors,
+        "warnings": warnings,
+    }
+
+
 def audit_game_escaped_defects(game_root: Path, *, strict_warnings: bool = False) -> dict[str, Any]:
     """Run all static escaped-defect gates against `game_root`."""
     if not game_root.is_dir():
@@ -735,6 +905,7 @@ def audit_game_escaped_defects(game_root: Path, *, strict_warnings: bool = False
     c7 = check_loading_screen_and_plot_ux(game_root, src_files)
     c8 = check_character_aura_and_snow_safety(game_root, src_files)
     c9 = check_runtime_anim_and_loop_antipatterns(game_root, src_files)
+    c10 = check_r15_anim_bounds_and_layout_textfits(game_root, src_files)
 
     checks = {
         "ui_kit_and_assets": c1,
@@ -745,6 +916,7 @@ def audit_game_escaped_defects(game_root: Path, *, strict_warnings: bool = False
         "loading_screen_and_plot_ux": c7,
         "character_aura_and_snow_safety": c8,
         "runtime_anim_and_loop_antipatterns": c9,
+        "r15_anim_bounds_and_layout_textfits": c10,
     }
     all_errors = [e for c in checks.values() for e in c["errors"]]
     all_warnings = [w for c in checks.values() for w in c["warnings"]]

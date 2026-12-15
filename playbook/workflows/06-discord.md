@@ -27,3 +27,6 @@ Prepare announcements and server changes independently. Ask for approval before 
    - The validator enforces unique channel names across categories, opt-in ping roles only (failing hard on any `@everyone` or `@here` mention in roles or posts), all 5 required seed posts (`welcome`, `rules`, `faq`, `codes`, `launch`), and permanent invite schema (`max_age == 0`, zero widget invites).
    - Applying to Discord (`--apply --token-env <ENV_VAR>`) requires explicit owner approval, reads the Bot token only from the named environment variable (never printing or storing secrets), and fails closed if unset.
    - In Roblox Store copy (`STORE-COPY.md`), never write `"Discord"` — always write `"Community Server"`.
+8. **Bot-Managed Presentation Standard (`owner(2026-12-13)`):**
+   - Never post server copy manually under the owner's personal Discord account or leave emoji-less flat default channels.
+   - Every game server must be provisioned and operated through Open-Ro's Discord manager (`openro-rs` + `openro-discord-hub`): a Greek-named bot alias (e.g., Tyche, Thea) with per-guild game icon avatar, emoji-prefixed categories and channels (`shown_name()` in `src/discord.rs`), Components V2 cards topped by custom `900x300` game-art banners (`discord/banners/*.png`), interactive role pickers, level roles, counters, and AutoMod.

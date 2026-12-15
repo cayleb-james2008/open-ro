@@ -15,6 +15,7 @@ Subcommands:
          [--wait F] [--dry-run] [--json]
   note   --session <dir> --severity blocker|major|polish|delight
          --category ftue|animation|ui|map|character|feel|loop --text "..." [--frame step_NNN.png] [--json]
+  audit  --session <dir> --check <id> --status pass|fail --frame <frame> --evidence "<observation>" [--json]
   report --session <dir> [--json]
   stop   --session <dir> [--dry-run] [--json]
 """
@@ -42,6 +43,20 @@ SEVERITIES = ("blocker", "major", "polish", "delight")
 SEVERITY_ORDER = {"blocker": 0, "major": 1, "polish": 2, "delight": 3}
 CATEGORIES = ("ftue", "animation", "ui", "map", "character", "feel", "loop")
 FORBIDDEN_DEBUG_KEYS = {"f8"}
+AUDIT_STATUSES = ("pass", "fail")
+MIN_AUDIT_FRAMES = 5
+VISUAL_AUDIT_CHECKS: tuple[str, ...] = (
+    "boot_hero_clarity",
+    "walk_sprint_anatomy",
+    "companion_follow_pace",
+    "action_anim_grip",
+    "pen_wander_sightline",
+    "flight_pose_camera",
+    "reveal_stage_backdrop",
+    "phone_desktop_text_fit",
+    "hud_collision_clean",
+    "video_proof_smooth",
+)
 
 PASS_SCORE_BAR = 8.5
 BLOCKER_SCORE_CAP = 5.0
@@ -846,6 +861,97 @@ def cmd_note(
     return {"ok": True, "entry": entry}
 
 
+def _resolve_audit_frame(session_dir: Path, frame: str) -> str:
+    clean = frame.strip()
+    if not clean:
+        raise ValueError("audit --frame cannot be empty")
+    if "/" not in clean and (session_dir / "frames" / clean).is_file():
+        return f"frames/{clean}"
+    return clean
+
+
+def cmd_audit(
+    session_dir: Path,
+    *,
+    check: str,
+    status: str,
+    frame: str,
+    evidence: str,
+) -> dict[str, Any]:
+    _load_session(session_dir)
+    if check not in VISUAL_AUDIT_CHECKS:
+        raise ValueError(f"invalid audit check {check!r}; expected one of {', '.join(VISUAL_AUDIT_CHECKS)}")
+    if status not in AUDIT_STATUSES:
+        raise ValueError(f"invalid audit status {status!r}; expected 'pass' or 'fail'")
+    resolved_frame = _resolve_audit_frame(session_dir, frame)
+    clean_evidence = evidence.strip()
+    if not clean_evidence:
+        raise ValueError("audit --evidence cannot be empty")
+
+    entry = {
+        "timestamp": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "check": check,
+        "status": status,
+        "frame": resolved_frame,
+        "evidence": clean_evidence,
+    }
+    _append_jsonl(session_dir / "visual_audit.jsonl", entry)
+    return {"ok": True, "entry": entry}
+
+
+def evaluate_visual_audit(session_dir: Path, session: dict[str, Any]) -> dict[str, Any]:
+    """Summarize the 10-point adversarial visual audit gate for a playtest session."""
+    rows = _read_jsonl(session_dir / "visual_audit.jsonl")
+    latest_by_check: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        chk = str(row.get("check", "")).strip()
+        if chk in VISUAL_AUDIT_CHECKS:
+            latest_by_check[chk] = row
+
+    passed: list[str] = []
+    failed: list[str] = []
+    missing: list[str] = []
+    table_rows: list[dict[str, str]] = []
+
+    for chk in VISUAL_AUDIT_CHECKS:
+        row = latest_by_check.get(chk)
+        if not row:
+            missing.append(chk)
+            table_rows.append({"check": chk, "status": "MISSING", "frame": "-", "evidence": "not audited"})
+            continue
+        frame_val = str(row.get("frame", "")).strip()
+        ev_val = str(row.get("evidence", "")).strip()
+        st_val = str(row.get("status", "")).strip().lower()
+        if not frame_val or not ev_val or st_val not in AUDIT_STATUSES:
+            missing.append(chk)
+            table_rows.append({"check": chk, "status": "MISSING", "frame": frame_val or "-", "evidence": ev_val or "missing frame/evidence"})
+        elif st_val == "fail":
+            failed.append(chk)
+            table_rows.append({"check": chk, "status": "FAIL", "frame": frame_val, "evidence": ev_val})
+        else:
+            passed.append(chk)
+            table_rows.append({"check": chk, "status": "PASS", "frame": frame_val, "evidence": ev_val})
+
+    step_count = int(session.get("step_count", 0))
+    complete = len(missing) == 0
+    passed_all = complete and len(failed) == 0 and step_count >= MIN_AUDIT_FRAMES
+    return {
+        "required_checks": list(VISUAL_AUDIT_CHECKS),
+        "passed": passed,
+        "failed": failed,
+        "missing": missing,
+        "passed_count": len(passed),
+        "failed_count": len(failed),
+        "missing_count": len(missing),
+        "step_count": step_count,
+        "min_steps": MIN_AUDIT_FRAMES,
+        "complete": complete,
+        "passed_all": passed_all,
+        "enforced": not bool(session.get("dry_run")),
+        "rows": table_rows,
+    }
+
+
 def _render_highlights_sheet(session_dir: Path, notes: list[dict[str, Any]], out_png: Path) -> None:
     """Stitch a labeled visual contact sheet of flagged playtest frames with 2-line wrapped captions."""
     items = notes[:12] if notes else []
@@ -989,12 +1095,35 @@ def cmd_report(session_dir: Path) -> dict[str, Any]:
     overall_score = rubric["overall_score"]
     ready_for_owner = rubric["ready_for_owner"]
     gate_cap = rubric["gate_cap"]
+    visual_audit = evaluate_visual_audit(session_dir, session)
 
-    verdict = (
-        "BLOCKED"
-        if counts_sev["blocker"] > 0
-        else ("SHIP_READY" if ready_for_owner else "NEEDS_POLISH")
-    )
+    if session.get("dry_run"):
+        verdict = (
+            "BLOCKED"
+            if counts_sev["blocker"] > 0
+            else ("SHIP_READY" if ready_for_owner else "NEEDS_POLISH")
+        )
+    else:
+        if counts_sev["blocker"] > 0:
+            verdict = "BLOCKED"
+            ready_for_owner = False
+        elif visual_audit["failed_count"] > 0 or counts_sev["major"] > 0:
+            verdict = "NEEDS_POLISH"
+            ready_for_owner = False
+            if gate_cap is None or gate_cap > MAJOR_SCORE_CAP:
+                gate_cap = MAJOR_SCORE_CAP
+            overall_score = min(overall_score, MAJOR_SCORE_CAP)
+        elif not visual_audit["complete"] or visual_audit["step_count"] < MIN_AUDIT_FRAMES:
+            verdict = "INCOMPLETE_AUDIT"
+            ready_for_owner = False
+            if gate_cap is None or gate_cap > MAJOR_SCORE_CAP:
+                gate_cap = MAJOR_SCORE_CAP
+            overall_score = min(overall_score, MAJOR_SCORE_CAP)
+        elif ready_for_owner and visual_audit["passed_all"]:
+            verdict = "SHIP_READY"
+        else:
+            verdict = "NEEDS_POLISH"
+            ready_for_owner = False
 
     def fmt_items(items: list[dict[str, Any]]) -> list[str]:
         if not items:
@@ -1014,6 +1143,17 @@ def cmd_report(session_dir: Path) -> dict[str, Any]:
         ],
     ]
 
+    audit_table = [
+        f"- **Enforced:** `{visual_audit['enforced']}` | **Checks:** `{visual_audit['passed_count']}/{len(VISUAL_AUDIT_CHECKS)} pass`, `{visual_audit['failed_count']} fail`, `{visual_audit['missing_count']} missing` | **Frames:** `{visual_audit['step_count']}` (min `{MIN_AUDIT_FRAMES}`)",
+        "",
+        "| Check | Status | Frame | Evidence |",
+        "|---|---|---|---|",
+        *[
+            f"| `{r['check']}` | **{r['status']}** | `{r['frame']}` | {r['evidence'].replace('|', '/')} |"
+            for r in visual_audit["rows"]
+        ],
+    ]
+
     md_lines = [
         f"# Persona Playtest Report: {session.get('persona_title')}",
         "",
@@ -1026,6 +1166,9 @@ def cmd_report(session_dir: Path) -> dict[str, Any]:
         "",
         "## Ideal-Player Scoreboard (0–10 Weighted Rubric)",
         *score_table,
+        "",
+        "## Adversarial Visual Audit (10-Point Gate)",
+        *audit_table,
         "",
         "## 0–2m FTUE",
         *fmt_items(by_phase["0-2m"]),
@@ -1067,6 +1210,7 @@ def cmd_report(session_dir: Path) -> dict[str, Any]:
         "note_count": len(notes),
         "severity_counts": counts_sev,
         "category_counts": counts_cat,
+        "visual_audit": visual_audit,
         "report_md": str(report_md),
         "highlights_sheet": str(highlights_png),
     }
@@ -1222,6 +1366,14 @@ def build_parser() -> argparse.ArgumentParser:
     nt.add_argument("--elapsed-min", type=float, default=None, help="optional explicit elapsed minutes (testing)")
     nt.add_argument("--json", nargs="?", const="-", default=None)
 
+    au = sub.add_parser("audit", help="record one adversarial visual audit check with frame + evidence")
+    au.add_argument("--session", required=True, help="session directory")
+    au.add_argument("--check", required=True, choices=VISUAL_AUDIT_CHECKS, help="visual audit check ID")
+    au.add_argument("--status", required=True, choices=AUDIT_STATUSES, help="pass or fail")
+    au.add_argument("--frame", required=True, help="cited frame or contact sheet path")
+    au.add_argument("--evidence", required=True, help="concrete visual observation justifying the status")
+    au.add_argument("--json", nargs="?", const="-", default=None)
+
     rp = sub.add_parser("report", help="compile REPORT.md, summary.json, and highlights_sheet.png")
     rp.add_argument("--session", required=True, help="session directory")
     rp.add_argument("--json", nargs="?", const="-", default=None)
@@ -1272,6 +1424,14 @@ def main(argv: list[str] | None = None) -> int:
                 text=args.text,
                 elapsed_min_override=args.elapsed_min,
                 frame_override=args.frame,
+            )
+        elif args.command == "audit":
+            res = cmd_audit(
+                Path(args.session),
+                check=args.check,
+                status=args.status,
+                frame=args.frame,
+                evidence=args.evidence,
             )
         elif args.command == "report":
             res = cmd_report(Path(args.session))

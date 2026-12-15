@@ -1,4 +1,4 @@
-"""Unit tests for scripts/escaped_defect_audit.py covering all 9 graduated live Studio & desktop defect classes."""
+"""Unit tests for scripts/escaped_defect_audit.py covering all 10 graduated live Studio & desktop defect classes."""
 
 from __future__ import annotations
 
@@ -427,3 +427,110 @@ def test_check9_catches_runtime_anim_and_loop_antipatterns(tmp_path: Path) -> No
     res_clean = eda.audit_game_escaped_defects(root)
     assert res_clean["checks"]["runtime_anim_and_loop_antipatterns"]["ok"] is True
     assert res_clean["checks"]["runtime_anim_and_loop_antipatterns"]["errors"] == []
+
+
+def _euler_xyz_to_quat(rx_deg: float, ry_deg: float, rz_deg: float) -> tuple[float, float, float, float]:
+    import math
+
+    def qmul(a, b):
+        ax, ay, az, aw = a
+        bx, by, bz, bw = b
+        return (
+            aw * bx + ax * bw + ay * bz - az * by,
+            aw * by - ax * bz + ay * bw + az * bx,
+            aw * bz + ax * by - ay * bx + az * bw,
+            aw * bw - ax * bx - ay * by - az * bz,
+        )
+
+    rx, ry, rz = math.radians(rx_deg) * 0.5, math.radians(ry_deg) * 0.5, math.radians(rz_deg) * 0.5
+    q = qmul(
+        qmul((math.sin(rx), 0.0, 0.0, math.cos(rx)), (0.0, math.sin(ry), 0.0, math.cos(ry))),
+        (0.0, 0.0, math.sin(rz), math.cos(rz)),
+    )
+    n = math.sqrt(sum(c * c for c in q)) or 1.0
+    return (q[0] / n, q[1] / n, q[2] / n, q[3] / n)
+
+
+def test_check10_catches_inverted_overhead_arms_and_missing_textfits(tmp_path: Path) -> None:
+    root = _make_minimal_game(tmp_path)
+    (root / "game" / "src" / "Shared").mkdir(parents=True)
+
+    q_bad_run_up = _euler_xyz_to_quat(66.0, 0.0, 0.0)
+    q_bad_run_lo = _euler_xyz_to_quat(95.0, 0.0, 0.0)  # 66 + 95 = 161 > 150
+    q_bad_sprint_up = _euler_xyz_to_quat(-92.0, 0.0, 0.0)  # abs(-92) > 75
+    q_ok_lo = _euler_xyz_to_quat(25.0, 0.0, 0.0)
+
+    (root / "game" / "src" / "Shared" / "R15AnimBank.luau").write_text(
+        "local R15AnimBank = {}\n"
+        "R15AnimBank.R15_Run = {\n"
+        "    frames = {\n"
+        f"        {{ RightUpperArm = q({q_bad_run_up[0]:.4f}, {q_bad_run_up[1]:.4f}, {q_bad_run_up[2]:.4f}, {q_bad_run_up[3]:.4f}), "
+        f"RightLowerArm = q({q_bad_run_lo[0]:.4f}, {q_bad_run_lo[1]:.4f}, {q_bad_run_lo[2]:.4f}, {q_bad_run_lo[3]:.4f}) }},\n"
+        "    },\n"
+        "}\n"
+        "R15AnimBank.R15_AnimeSprint = {\n"
+        "    frames = {\n"
+        f"        {{ LeftUpperArm = q({q_bad_sprint_up[0]:.4f}, {q_bad_sprint_up[1]:.4f}, {q_bad_sprint_up[2]:.4f}, {q_bad_sprint_up[3]:.4f}), "
+        f"LeftLowerArm = q({q_ok_lo[0]:.4f}, {q_ok_lo[1]:.4f}, {q_ok_lo[2]:.4f}, {q_ok_lo[3]:.4f}) }},\n"
+        "    },\n"
+        "}\n"
+        "R15AnimBank.R15_Idle = {\n"
+        "    frames = {\n"
+        "        { RightUpperArm = { rx = 80, ry = 0, rz = 0 }, RightLowerArm = { rx = 20, ry = 0, rz = 0 } },\n"
+        "    },\n"
+        "}\n"
+        "return R15AnimBank\n",
+        encoding="utf-8",
+    )
+    (root / "game" / "src" / "Client" / "LayoutClient.client.luau").write_text(
+        'local function runLayoutAudit(tag)\n'
+        '    print(string.format("[FLY] LAYOUT_AUDIT screen=%s overlaps=0 clipped=0", tag))\n'
+        'end\n',
+        encoding="utf-8",
+    )
+
+    res = eda.audit_game_escaped_defects(root)
+    assert res["ok"] is False
+    c10 = res["checks"]["r15_anim_bounds_and_layout_textfits"]
+    assert c10["ok"] is False
+    assert sum("INVERTED_OVERHEAD_ARM_ANGLES" in e for e in c10["errors"]) == 3
+    assert sum("LAYOUT_AUDIT_MISSING_TEXTFITS" in e for e in c10["errors"]) == 1
+
+    # Now fix all arm angles within natural bounds and add TextFits to LAYOUT_AUDIT
+    q_good_run_up = _euler_xyz_to_quat(32.0, 0.0, 0.0)
+    q_good_run_lo = _euler_xyz_to_quat(45.0, 0.0, 0.0)
+    q_good_sprint_up = _euler_xyz_to_quat(-48.0, 0.0, 0.0)
+    q_good_sprint_lo = _euler_xyz_to_quat(14.0, 0.0, 0.0)
+
+    (root / "game" / "src" / "Shared" / "R15AnimBank.luau").write_text(
+        "local R15AnimBank = {}\n"
+        "R15AnimBank.R15_Run = {\n"
+        "    frames = {\n"
+        f"        {{ RightUpperArm = q({q_good_run_up[0]:.4f}, {q_good_run_up[1]:.4f}, {q_good_run_up[2]:.4f}, {q_good_run_up[3]:.4f}), "
+        f"RightLowerArm = q({q_good_run_lo[0]:.4f}, {q_good_run_lo[1]:.4f}, {q_good_run_lo[2]:.4f}, {q_good_run_lo[3]:.4f}) }},\n"
+        "    },\n"
+        "}\n"
+        "R15AnimBank.R15_AnimeSprint = {\n"
+        "    frames = {\n"
+        f"        {{ LeftUpperArm = q({q_good_sprint_up[0]:.4f}, {q_good_sprint_up[1]:.4f}, {q_good_sprint_up[2]:.4f}, {q_good_sprint_up[3]:.4f}), "
+        f"LeftLowerArm = q({q_good_sprint_lo[0]:.4f}, {q_good_sprint_lo[1]:.4f}, {q_good_sprint_lo[2]:.4f}, {q_good_sprint_lo[3]:.4f}) }},\n"
+        "    },\n"
+        "}\n"
+        "R15AnimBank.R15_Idle = {\n"
+        "    frames = {\n"
+        "        { RightUpperArm = { rx = 14, ry = 0, rz = 0 }, RightLowerArm = { rx = 28, ry = 0, rz = 0 } },\n"
+        "    },\n"
+        "}\n"
+        "return R15AnimBank\n",
+        encoding="utf-8",
+    )
+    (root / "game" / "src" / "Client" / "LayoutClient.client.luau").write_text(
+        'local function runLayoutAudit(tag, lbl)\n'
+        '    if not lbl.TextFits then clipped += 1 end\n'
+        '    print(string.format("[FLY] LAYOUT_AUDIT screen=%s overlaps=0 clipped=%d", tag, clipped))\n'
+        'end\n',
+        encoding="utf-8",
+    )
+    res_clean = eda.audit_game_escaped_defects(root)
+    assert res_clean["checks"]["r15_anim_bounds_and_layout_textfits"]["ok"] is True
+    assert res_clean["checks"]["r15_anim_bounds_and_layout_textfits"]["errors"] == []
