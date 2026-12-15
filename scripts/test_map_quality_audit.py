@@ -142,3 +142,76 @@ def test_audit_fails_on_small_pen_few_landmarks_or_blank_hub(tmp_path: Path) -> 
         "--meshes-dir", str(meshes),
         "--hub-image", str(blank_hub),
     ]) == 1
+
+
+def test_composition_standard_passes_open_map_and_fails_cramped_tunnel(tmp_path: Path, capsys) -> None:
+    meshes = tmp_path / "Meshes"
+    meshes.mkdir()
+    for i in range(6):
+        _write_mesh(meshes / f"Landmark_{i}.luau", 140)
+    hub = _make_rich_hub(tmp_path / "hub.png")
+
+    open_world = tmp_path / "OpenWorld.luau"
+    open_world.write_text(
+        """
+        local penWidth = 26
+        local penDepth = 42
+        local runLaneWidth = 40
+        local hubCenterWidth = 48
+        local minBuildingGap = 20
+        local gateArchHeight = 28
+        """,
+        encoding="utf-8",
+    )
+    rc_ok = mqa.main([
+        "audit",
+        "--world-luau", str(open_world),
+        "--meshes-dir", str(meshes),
+        "--hub-image", str(hub),
+        "--composition-standard",
+        "--json",
+    ])
+    assert rc_ok == 0
+    rep_ok = json.loads(capsys.readouterr().out)
+    assert rep_ok["ok"] is True
+    assert rep_ok["hub"]["calm_negative_space_ratio"] >= 0.40
+    assert rep_ok["composition"]["run_lane_width"] == 40.0
+
+    cramped_world = tmp_path / "CrampedWorld.luau"
+    cramped_world.write_text(
+        """
+        local penWidth = 26
+        local penDepth = 42
+        local runLaneWidth = 20
+        local hubCenterWidth = 24
+        local minBuildingGap = 8
+        local gateArchHeight = 14
+        for _, az in ipairs(archZList) do
+            SteppedCaveArchway(az)
+        end
+        """,
+        encoding="utf-8",
+    )
+    noisy_hub = tmp_path / "noisy_hub.png"
+    rng = np.random.default_rng(7)
+    arr = rng.integers(0, 255, size=(120, 160, 3), dtype=np.uint8)
+    Image.fromarray(arr, "RGB").save(noisy_hub)
+
+    rc_fail = mqa.main([
+        "audit",
+        "--world-luau", str(cramped_world),
+        "--meshes-dir", str(meshes),
+        "--hub-image", str(noisy_hub),
+        "--composition-standard",
+        "--json",
+    ])
+    assert rc_fail == 1
+    rep_fail = json.loads(capsys.readouterr().out)
+    assert rep_fail["ok"] is False
+    joined = " | ".join(rep_fail["problems"])
+    assert "run lane width" in joined
+    assert "hub center width" in joined
+    assert "building gap" in joined
+    assert "arch height" in joined
+    assert "mid-lane arch clutter" in joined
+    assert "calm_negative_space_ratio" in joined

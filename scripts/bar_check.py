@@ -60,6 +60,10 @@ RUBRIC_PROMPT = (
     "BOTTOM row is OURS (candidate build), plus any motion graphs and telemetry below. "
     "Be harsh: if a real Roblox player would notice ANY drop in polish, clarity, feel, visual richness, HUD readability, "
     "or world depth, list it and score below 8.0. Do NOT praise. "
+    "For `map_sightline_depth`, enforce the Map Composition & Breathing-Room Standard: 40-60% calm readable negative space "
+    "(open floor/sky, never prop-stuffed tunnels), wide unobstructed Spawn-to-Goal center sightlines (>= 36 stud clear run lane "
+    "/ >= 42 stud open hub center), outer-edge landmark placement (>= 18 studs between hub buildings), and at most single high "
+    "entrance arches (Y >= 24) instead of repeated mid-lane overhead arch/chain clutter. Score below 8.0 if the center lane or spawn feels crowded. "
     "Reply with ONLY one valid JSON object matching this exact schema:\n"
     '{"scores": {"look_palette": <0-10 float>, "motion_feel": <0-10 float>, '
     '"ui_layout_readability": <0-10 float>, "map_sightline_depth": <0-10 float>, '
@@ -76,7 +80,11 @@ RUBRIC_PROMPT_UNIQUE_THEME = (
     "UNIQUE THEME & PALETTE MODE (ignore_palette=true): OURS intentionally has its own world theme and color palette — "
     "NEVER deduct points or list a gap because OURS uses different colors than REFERENCE! "
     "Grade `look_palette` strictly on craft polish, lighting contrast, model/map detail density, animation punch, and unique visual appeal. "
-    "Grade `motion_feel`, `ui_layout_readability`, `map_sightline_depth`, and `overall_bar_parity` harshly at full player bar (fail below 8.0 if UI clips, map lacks detail/depth, or animation feels flat). "
+    "For `map_sightline_depth`, enforce the Map Composition & Breathing-Room Standard: 40-60% calm readable negative space "
+    "(open floor/sky, never prop-stuffed tunnels), wide unobstructed Spawn-to-Goal center sightlines (>= 36 stud clear run lane "
+    "/ >= 42 stud open hub center), outer-edge landmark placement (>= 18 studs between hub buildings), and at most single high "
+    "entrance arches (Y >= 24) instead of repeated mid-lane overhead arch/chain clutter. "
+    "Grade `motion_feel`, `ui_layout_readability`, `map_sightline_depth`, and `overall_bar_parity` harshly at full player bar (fail below 8.0 if UI clips, map feels crowded/tunnels, or animation feels flat). "
     "Reply with ONLY one valid JSON object matching this exact schema:\n"
     '{"scores": {"look_palette": <0-10 float>, "motion_feel": <0-10 float>, '
     '"ui_layout_readability": <0-10 float>, "map_sightline_depth": <0-10 float>, '
@@ -308,8 +316,8 @@ def viewport_fx_clip_metrics(shots: list[Image.Image]) -> dict[str, float]:
 
 
 def sightline_metrics(shots: list[Image.Image]) -> dict[str, float]:
-    """Measure vertical depth bands (sky/horizon, focal middle, foreground ground) and void flatness."""
-    void_ratios, depth_spreads, sky_sats = [], [], []
+    """Measure vertical depth bands (sky/horizon, focal middle, foreground ground), void flatness, and calm negative space."""
+    void_ratios, depth_spreads, sky_sats, calm_ratios = [], [], [], []
     for shot in _sample(shots, 6):
         small = shot.resize((320, 180), Image.Resampling.BILINEAR)
         grey = np.asarray(small.convert("L"), dtype=np.float64) / 255.0
@@ -323,10 +331,12 @@ def sightline_metrics(shots: list[Image.Image]) -> dict[str, float]:
         void_ratios.append(float(mid_flat.mean()))
         depth_spreads.append(float(max(abs(bot.mean() - mid.mean()), abs(top.mean() - mid.mean()), np.std(mid))))
         sky_sats.append(float(hsv[: h // 3, :, 1].mean()))
+        calm_ratios.append(float(1.0 - edges.mean()))
     return {
         "horizon_void_ratio": round(float(np.mean(void_ratios)), 3),
         "depth_luminance_spread": round(float(np.mean(depth_spreads)), 3),
         "upper_band_saturation": round(float(np.mean(sky_sats)), 3),
+        "calm_negative_space_ratio": round(float(np.mean(calm_ratios)), 3),
     }
 
 

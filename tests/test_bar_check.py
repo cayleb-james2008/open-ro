@@ -246,7 +246,11 @@ class BarCheckV2Tests(unittest.TestCase):
         )
         self.assertEqual(r.returncode, 0, rep)
         self.assertTrue(rep["production_bar_certified"])
-        self.assertIn("ignore_palette=true", prompt_log.read_text())
+        logged_prompt = prompt_log.read_text()
+        self.assertIn("ignore_palette=true", logged_prompt)
+        self.assertIn("40-60% calm readable negative space", logged_prompt)
+        self.assertIn(">= 36 stud clear run lane", logged_prompt)
+        self.assertIn("calm_negative_space_ratio", rep["dimensions"]["map_sightline_depth"]["ours"])
 
     def test_viewport_edge_fx_clipping_fails_ui_dimension(self):
         ref_still = self.tmp / "ref_still.png"

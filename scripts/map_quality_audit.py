@@ -40,6 +40,12 @@ DEFAULT_MIN_LANDMARK_MESHES = 6
 DEFAULT_MIN_TRIS = 100
 DEFAULT_MIN_IMAGE_STDDEV = 2.0
 
+STANDARD_MIN_CALM_SPACE = 0.40
+STANDARD_MIN_RUN_LANE = 36.0
+STANDARD_MIN_HUB_CENTER = 42.0
+STANDARD_MIN_BUILDING_GAP = 18.0
+STANDARD_MIN_ARCH_HEIGHT = 24.0
+
 NON_LANDMARK_PREFIXES = (
     "r6bevel_",
     "r15_",
@@ -372,8 +378,52 @@ def score_hub_image(
 
     result["bands"] = bands
     result["richness_score"] = round(sum(band_scores) / len(band_scores), 2)
+    full_lum = 0.299 * arr[:, :, 0] + 0.587 * arr[:, :, 1] + 0.114 * arr[:, :, 2]
+    fgx = np.abs(full_lum[:, 1:] - full_lum[:, :-1])[:-1, :]
+    fgy = np.abs(full_lum[1:, :] - full_lum[:-1, :])[:, :-1]
+    fgrad = np.hypot(fgx, fgy)
+    result["calm_negative_space_ratio"] = round(float((fgrad <= 18.0).mean()), 4)
+    cy0, cy1 = max(0, fgrad.shape[0] // 4), max(1, (3 * fgrad.shape[0]) // 4)
+    cx0, cx1 = max(0, fgrad.shape[1] // 4), max(1, (3 * fgrad.shape[1]) // 4)
+    result["center_sightline_calm_ratio"] = round(float((fgrad[cy0:cy1, cx0:cx1] <= 18.0).mean()), 4)
     result["ok"] = True
     return result
+
+
+def audit_map_composition(luau_text: str) -> dict[str, Any]:
+    """Parse breathing-room & sightline composition metrics from WorldBuilder.luau."""
+    code = _strip_luau_comments(luau_text)
+    num_re = r"(\d+(?:\.\d+)?)"
+
+    def _first_num(*patterns: str) -> float | None:
+        for pat in patterns:
+            m = re.search(pat, code, re.I)
+            if m:
+                return float(m.group(1))
+        return None
+
+    run_lane_width = _first_num(
+        rf"\b(?:runLaneWidth|openLaneWidth|centerLaneWidth|laneWidth)\s*=\s*{num_re}",
+    )
+    hub_center_width = _first_num(
+        rf"\b(?:hubCenterWidth|courtyardWidth|openCenterWidth|centerCourtyardWidth)\s*=\s*{num_re}",
+    )
+    building_gap = _first_num(
+        rf"\b(?:minBuildingGap|buildingGap|hubBuildingGap)\s*=\s*{num_re}",
+    )
+    arch_height = _first_num(
+        rf"\b(?:archHeight|gateArchHeight|gateHeight)\s*=\s*{num_re}",
+    )
+    mid_lane_arch_loops = len(
+        re.findall(r"for\s+[^\n]*in\s+ipairs\s*\(\s*archZList\b", code)
+    ) + len(re.findall(r"SteppedCaveArchway", code))
+    return {
+        "run_lane_width": run_lane_width,
+        "hub_center_width": hub_center_width,
+        "building_gap": building_gap,
+        "arch_height": arch_height,
+        "mid_lane_arch_loops": mid_lane_arch_loops,
+    }
 
 
 def run_audit(
@@ -386,15 +436,30 @@ def run_audit(
     min_landmark_meshes: int = DEFAULT_MIN_LANDMARK_MESHES,
     min_tris: int = DEFAULT_MIN_TRIS,
     min_richness: float = 0.0,
+    min_calm_space: float = 0.0,
+    min_run_lane: float = 0.0,
+    min_hub_center: float = 0.0,
+    min_building_gap: float = 0.0,
+    min_arch_height: float = 0.0,
+    forbid_arch_loops: bool = False,
 ) -> dict[str, Any]:
-    """Run all three map-quality audit checks and aggregate pass/fail."""
+    """Run all map-quality and composition/breathing-room audit checks and aggregate pass/fail."""
     problems: list[str] = []
+    composition: dict[str, Any] = {
+        "run_lane_width": None,
+        "hub_center_width": None,
+        "building_gap": None,
+        "arch_height": None,
+        "mid_lane_arch_loops": 0,
+    }
 
     if not world_luau.is_file():
         pen_info: dict[str, Any] = {"width": None, "depth": None, "sources": []}
         problems.append(f"world luau file not found: {world_luau}")
     else:
-        pen_info = parse_pen_dimensions(world_luau.read_text(encoding="utf-8", errors="replace"))
+        world_text = world_luau.read_text(encoding="utf-8", errors="replace")
+        pen_info = parse_pen_dimensions(world_text)
+        composition = audit_map_composition(world_text)
         pw, pd = pen_info["width"], pen_info["depth"]
         if pw is None or pd is None:
             problems.append(
@@ -405,6 +470,18 @@ def run_audit(
                 problems.append(f"pen width {pw} < min_pen_w {min_pen_w}")
             if pd < min_pen_d:
                 problems.append(f"pen depth {pd} < min_pen_d {min_pen_d}")
+        if min_run_lane > 0.0 and composition["run_lane_width"] is not None and composition["run_lane_width"] < min_run_lane:
+            problems.append(f"run lane width {composition['run_lane_width']} < min_run_lane {min_run_lane}")
+        if min_hub_center > 0.0 and composition["hub_center_width"] is not None and composition["hub_center_width"] < min_hub_center:
+            problems.append(f"hub center width {composition['hub_center_width']} < min_hub_center {min_hub_center}")
+        if min_building_gap > 0.0 and composition["building_gap"] is not None and composition["building_gap"] < min_building_gap:
+            problems.append(f"building gap {composition['building_gap']} < min_building_gap {min_building_gap}")
+        if min_arch_height > 0.0 and composition["arch_height"] is not None and composition["arch_height"] < min_arch_height:
+            problems.append(f"arch height {composition['arch_height']} < min_arch_height {min_arch_height}")
+        if forbid_arch_loops and composition["mid_lane_arch_loops"] > 0:
+            problems.append(
+                f"repeated mid-lane arch clutter detected ({composition['mid_lane_arch_loops']} archZList/SteppedCaveArchway matches)"
+            )
 
     if not meshes_dir.is_dir():
         mesh_info: dict[str, Any] = {
@@ -430,6 +507,10 @@ def run_audit(
         problems.append(
             f"hub richness_score {hub_info['richness_score']:.2f} < min_richness {min_richness:.2f}"
         )
+    if hub_info["ok"] and min_calm_space > 0.0 and hub_info.get("calm_negative_space_ratio", 0.0) < min_calm_space:
+        problems.append(
+            f"hub calm_negative_space_ratio {hub_info.get('calm_negative_space_ratio', 0.0):.3f} < min_calm_space {min_calm_space:.3f}"
+        )
 
     return {
         "ok": len(problems) == 0,
@@ -442,8 +523,15 @@ def run_audit(
             "min_landmark_meshes": min_landmark_meshes,
             "min_tris": min_tris,
             "min_richness": min_richness,
+            "min_calm_space": min_calm_space,
+            "min_run_lane": min_run_lane,
+            "min_hub_center": min_hub_center,
+            "min_building_gap": min_building_gap,
+            "min_arch_height": min_arch_height,
+            "forbid_arch_loops": forbid_arch_loops,
         },
         "pen": pen_info,
+        "composition": composition,
         "meshes": mesh_info,
         "hub": hub_info,
         "problems": problems,
@@ -475,6 +563,16 @@ def build_parser() -> argparse.ArgumentParser:
     aud.add_argument("--min-landmark-meshes", type=int, default=DEFAULT_MIN_LANDMARK_MESHES)
     aud.add_argument("--min-tris", type=int, default=DEFAULT_MIN_TRIS)
     aud.add_argument("--min-richness", type=float, default=0.0)
+    aud.add_argument("--min-calm-space", type=float, default=0.0)
+    aud.add_argument("--min-run-lane", type=float, default=0.0)
+    aud.add_argument("--min-hub-center", type=float, default=0.0)
+    aud.add_argument("--min-building-gap", type=float, default=0.0)
+    aud.add_argument("--min-arch-height", type=float, default=0.0)
+    aud.add_argument(
+        "--composition-standard",
+        action="store_true",
+        help="enforce Map Composition & Breathing-Room Standard (0.40 calm space, >=36 lane, >=42 hub, >=18 gap, >=24 arch, no arch loops)",
+    )
     aud.add_argument(
         "--json",
         nargs="?",
@@ -491,6 +589,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.command != "audit":
         parser.error(f"unknown command: {args.command}")
 
+    min_calm = max(args.min_calm_space, STANDARD_MIN_CALM_SPACE) if args.composition_standard else args.min_calm_space
+    min_lane = max(args.min_run_lane, STANDARD_MIN_RUN_LANE) if args.composition_standard else args.min_run_lane
+    min_hub = max(args.min_hub_center, STANDARD_MIN_HUB_CENTER) if args.composition_standard else args.min_hub_center
+    min_gap = max(args.min_building_gap, STANDARD_MIN_BUILDING_GAP) if args.composition_standard else args.min_building_gap
+    min_arch = max(args.min_arch_height, STANDARD_MIN_ARCH_HEIGHT) if args.composition_standard else args.min_arch_height
+
     report = run_audit(
         Path(args.world_luau),
         Path(args.meshes_dir),
@@ -500,6 +604,12 @@ def main(argv: list[str] | None = None) -> int:
         min_landmark_meshes=args.min_landmark_meshes,
         min_tris=args.min_tris,
         min_richness=args.min_richness,
+        min_calm_space=min_calm,
+        min_run_lane=min_lane,
+        min_hub_center=min_hub,
+        min_building_gap=min_gap,
+        min_arch_height=min_arch,
+        forbid_arch_loops=bool(args.composition_standard),
     )
     _emit_json(args.json, report)
     if args.json != "-":

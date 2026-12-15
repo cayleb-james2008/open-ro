@@ -42,6 +42,14 @@ What `scripts/bar_check.py` measures and gates (strict exit `1` on any active fa
 5. **Cold Strong-Model Structured JSON Rubric (`cold_judge_rubric`):** Isolated `--standalone` vision judge (different from the builder) first passes a live vision probe (`can_see`), then scores `look_palette`, `motion_feel`, `ui_layout_readability`, `map_sightline_depth`, and `overall_bar_parity` on `0..10`. When `ignore_palette=true`, the judge grades **craft polish, lighting contrast, model/map detail density, animation punch, and unique visual appeal** instead of deducting points for different colors. **Fail-closed:** exits `1` if ANY score `< 8.0` or ANY `player_noticeable_gaps` item is returned, regardless of prose verdict.
 6. **Strict Exit Gate (`strict_exit_gate`):** `bar_report.json` records `production_bar_certified: true` ONLY when dimensions 1–4 and the cold `--grade` rubric all pass.
 
+## 3b. Map Composition & Breathing-Room Standard (never prop-stuffed tunnels)
+3D Roblox hubs and biome runs must read cleanly in motion instead of crowding players inside prop-stuffed archways:
+- **Negative Space (`40–60%` calm floor/sky):** Maintain `40–60%` calm, uncluttered visual breathing room (open grass/ground/sky) so landmarks, enemies, and glowing objectives pop immediately.
+- **Unobstructed Spawn-to-Goal Center Sightlines:** Keep at least `>= 36` studs of clear open run lane through every zone/biome and `>= 42` studs of open center courtyard from Spawn to the first portal/goal.
+- **Outer-Edge Landmark Placement (`>= 18` studs spacing):** Push booths, stations, ore carts, lanterns, and trees outward along flanks/walls with `>= 18` studs of open separation between adjacent hub buildings.
+- **Single High Entrance Arches (`Y >= 24` studs):** Use at most one tall open entrance arch per biome gate (`Y >= 24` clear span); never stack repeated mid-lane overhead arches, low beams, or hanging chain clutter across the run lane.
+- **Automated Gate (`scripts/map_quality_audit.py` + `scripts/bar_check.py`):** Run `python3 scripts/map_quality_audit.py audit ... --composition-standard --json` alongside `bar_check.py ... --grade` (both `RUBRIC_PROMPT` and `RUBRIC_PROMPT_UNIQUE_THEME` grade `map_sightline_depth` against these exact standards).
+
 ## 4. Fix ranked gaps & iterate (max 3 attempts per approach)
 - For 2D pixel sprite sheets, also pass `--sprite-grid COLS ROWS` to `scripts/bar_check.py` (or run `scripts/sprite_bleed_check.py`) so border bleed, cross-seam aura continuity, detached edge fragments, flat hard-cropped aura edges, and off-screen viewport FX clipping fail automatically with exit `1`. Never slice/crop an aura flat to pass; regenerate with margin, use fewer frames per sheet (`3x2`/`4x2`/`4x3`), or touch up individual frames.
 - Open `bar_compare_sheet.png` and `bar_report.json` first. Fix the highest-impact player-noticeable gaps, re-capture in real Studio, and re-run `scripts/bar_check.py ... --grade`.
