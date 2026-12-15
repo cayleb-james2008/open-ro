@@ -54,12 +54,23 @@ For the reference, mesh, labeled UV and texture repair workflow, load `reference
 4. **Blender in the loop:** `blender_session_exec` / `blender_session_export` (Blender MCP) build, rig and export; then `mesh_generate` bakes the `.mesh`.
 5. **Check by eye:** render the model in Studio from front, side and three-quarter views next to the reference, list gaps, fix, repeat.
 
-## Lighting and post preset (do this first, cheapest win)
+## Lighting and post preset (realistic matte Future — zero plastic glare)
 
-Glow in the best clips mostly comes from one shared post stack, not the particles. Keep ONE script that owns Lighting effects (no duplicate effects), on top of the sunlit defaults in `world-craft-bar`:
+Avoid glossy plastic glare and eye-straining neon bloom. Keep ONE script that owns `Lighting` + post-processing on `Technology = Enum.Technology.Future`, with matte specular (`EnvironmentSpecularScale <= 0.16`), high selective bloom threshold (`>= 1.85` so only bright emissive VFX glow cleanly, never grass/rooftops), and clean distance haze:
 
 ```lua
 local L = game:GetService("Lighting")
+L.ClockTime = 15.6
+L.GeographicLatitude = 36
+L.Brightness = 2.45
+L.ShadowSoftness = 0.10
+L.EnvironmentDiffuseScale = 0.65
+L.EnvironmentSpecularScale = 0.14
+L.Ambient = Color3.fromRGB(44, 50, 62)
+L.OutdoorAmbient = Color3.fromRGB(88, 98, 114)
+L.ColorShift_Top = Color3.fromRGB(255, 244, 224)
+L.ColorShift_Bottom = Color3.fromRGB(62, 74, 92)
+
 local function fx(class, name, props)
 	local e = L:FindFirstChild(name) or Instance.new(class)
 	e.Name = name
@@ -67,22 +78,31 @@ local function fx(class, name, props)
 	e.Parent = L
 	return e
 end
-fx("BloomEffect", "OpenRoBloom", {Intensity = 0.72, Size = 26, Threshold = 0.90})
-fx("ColorCorrectionEffect", "OpenRoGrade", {Saturation = 0.20, Contrast = 0.16, Brightness = 0.03})
-fx("SunRaysEffect", "OpenRoRays", {Intensity = 0.20, Spread = 0.72})
--- Golden-hour sun angle & biome tween: ClockTime = 16.2, Ambient = (78,92,128), ColorShift_Top + Atmosphere Density/Color/Decay tweened per zone!
+fx("Atmosphere", "OpenRoAtmo", {
+	Density = 0.30, Offset = 0.25, Glare = 0.12, Haze = 0.95,
+	Color = Color3.fromRGB(196, 208, 222), Decay = Color3.fromRGB(118, 128, 146),
+})
+fx("BloomEffect", "OpenRoBloom", {Intensity = 0.28, Size = 18, Threshold = 1.95})
+fx("ColorCorrectionEffect", "OpenRoGrade", {
+	Saturation = -0.10, Contrast = 0.10, Brightness = -0.02, TintColor = Color3.fromRGB(248, 250, 254),
+})
+fx("SunRaysEffect", "OpenRoRays", {Intensity = 0.06, Spread = 0.55})
+fx("DepthOfFieldEffect", "OpenRoDof", {FarIntensity = 0.06, FocusDistance = 45, InFocusRadius = 65, NearIntensity = 0})
 ```
 
-## TerKungTH Multi-Layer Flipbook + Aura Standard (`CHo5NpGquAQ`)
+## ChatGPT Sakuga Flipbooks + Daylight-Punch Stacking (`CHo5NpGquAQ`)
 
-When static ambient sparkles read weak or combat hits feel flat, generate crisp white RGBA masks via `python3 scripts/vfx_flipbook_forge.py --out-dir <game>/assets/meshes/vfx_tex` (`vfx_slash_4x4`, `vfx_ring_4x4`, `vfx_flame_wisp_4x4`, `vfx_lightning_4x4`, `vfx_spark_streak`, `vfx_star_flare`, `vfx_rune_circle`, `vfx_dust_mote`) and stack:
-1. **Black Contrast Backing:** `LightEmission = 0`, `LightInfluence = 0`, `Color = Black`, `ZOffset = -0.2`, `FlipbookLayout = Grid4x4` behind the glowing layer so bright hits pop against bright floors/sky.
-2. **Hot Glowing Core:** `LightEmission = 1`, `LightInfluence = 0`, `Brightness = 10`, `Color = White -> Theme`, `ZOffset = 0.2`.
-3. **Flat Ground Rings/Slashes:** `Orientation = Enum.ParticleOrientation.VelocityPerpendicular`, `EmissionDirection = Enum.NormalId.Top`, `Speed = 0.001`, `FlipbookMode = OneShot` (`RotSpeed` for slashes & spinning ground sigils).
-4. **High-Drag Sparks:** `Orientation = Enum.ParticleOrientation.VelocityParallel`, `Speed = 20..52`, `Drag = 4.5`, `SpreadAngle = Vector2.new(80, 80)`.
-5. **Continuous Hero/Boss/Stand Auras:** Always attach rising `vfx_flame_wisp_4x4` (`Loop`) + bright sparks + dark backing on bosses and high-rarity/enchanted items so worlds feel alive rather than bare plastic (avoid spinning ground summoning circles unless a fantasy spell explicitly calls for one).
-
-Check: the effect must read as glowing in a screenshot at 0.1s, with bloom pulse and no washed-out screen.
+Do NOT draw VFX sheets with crude procedural Pillow math. Generate 2D hand-painted anime sakuga spritesheets on `#000000` black via `chatgpt-imagegen` (print exact prompts with `python3 scripts/vfx_flipbook_forge.py --print-prompts`), pack uniform-scale `1024x1024` `4x4` sheets (`8px` cell gutters, never per-cell zooming) + `256x256` singles via:
+```bash
+python3 scripts/vfx_flipbook_forge.py --raw-dir <raw_dir> --out-dir <game>/assets/meshes/vfx_tex --preview <raw_dir>/VFX_SAKUGA_SHEETS_PREVIEW.png
+```
+Preload all `vfx_*.png` assets with `ContentProvider:PreloadAsync` on client startup, include `USE_LOCAL_STUDIO_ASSETS` (`RunService:IsStudio() and game.PlaceId == 0`) in `AssetIds.resolve` so local `.rbxlx` tests never hit unauthorized cloud IDs, and stack layers so VFX pop cleanly even in bright daylight:
+1. **Ink Silhouette Backing:** `LightEmission = 0`, `LightInfluence = 0`, `Color = Color3.fromRGB(14, 10, 24)`, `ZOffset = -0.25`, `HOLD_FADE` transparency (`0 -> 0 @ 0.65 -> 1 @ 1`).
+2. **Semi-Additive Saturated Body:** `LightEmission = 0.42..0.45`, `LightInfluence = 0`, `Brightness = 5.0..5.6`, `Color = Theme -> White`, `ZOffset = 0.25..0.35`, `HOLD_FADE` (pure `LightEmission = 1` alone washes out on daylight floors).
+3. **Dual-Plane Rings & Eye-Level Slashes:** Pair a flat ground shockwave (`VelocityPerpendicular`, `Top`) with a `FacingCamera` shockwave (`CameraRingShock`) and `FacingCamera` slashes (`SlashFlipbook`, `WeaponSlashCore`) so combat reads from third-person camera angles.
+4. **High-Drag Sparks + Smoke Outlast:** `VelocityParallel` `vfx_spark_streak` (`Speed = 22..52`, `Drag = 4.5`, `Spread = 80,80`) plus cel-shaded `vfx_smoke_puff` drifting `0.75..1.15s` past impact.
+5. **Boss/Enchant Auras Above Floor:** Attach rising `vfx_flame_wisp_4x4` / `vfx_lightning_4x4` (`Loop`) + dark ink backing onto an elevated attachment (`BossAuraAtt` at `Y ~ 4.2`, never buried inside torso at `Y = 0`; avoid unprompted spinning ground summoning circles).
+6. **Live Visual Proof Gate:** Verify lighting AND effects in Seat 1 with both a daylight landscape PNG (`realistic_shader_landscape.png`) and a live looping `.gif` + 4-panel peak frame sheet showing actual impacts, slashes, and boss roars firing.
 
 ## Asset contract
 Generate or reuse, prepare, publish, install through the Studio MCP, verify the saved Edit-mode result, record the asset id. Use stable request ids and never auto-retry an unknown outcome. Paid asset tools (ForgeGUI, RoPilot) are only used with the user's yes.
