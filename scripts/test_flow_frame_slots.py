@@ -178,3 +178,10 @@ def test_fast_page_does_not_sit_through_fixed_pauses(monkeypatch, key):
 def test_poll_expired_uses_wall_clock():
     assert not flow._poll_expired(100.0, 600, now=699.0)
     assert flow._poll_expired(100.0, 600, now=700.0)
+
+
+def test_ensure_all_media_view_clicks_sidebar_when_no_grid_tiles():
+    page = _Page(fills_slot=False)
+    page.counts["All media"] = 1
+    assert flow._ensure_all_media_view(page) is True
+    assert "All media" in page.clicks

@@ -411,6 +411,20 @@ def _wait_composer(page: Any) -> None:
     _dismiss_overlays(page)
 
 
+def _ensure_all_media_view(page: Any) -> bool:
+    """Switch Flow's Dec-15 Agent chat view to the All media grid when no grid tiles exist in chat."""
+    if page.locator("flow-grid-tile-container[aria-label]").count() > 0:
+        return True
+    all_media = page.locator("button, a, div", has_text=re.compile(r"^All media$", re.I)).last
+    if all_media.count() == 0:
+        all_media = page.locator("button, a, div", has_text="All media").last
+    if all_media.count() > 0 and all_media.is_visible():
+        all_media.click()
+        _wait_until(page, lambda: page.locator("flow-grid-tile-container[aria-label]").count() > 0, 5000, tick_ms=200)
+        return True
+    return False
+
+
 def _open_or_create_project(page: Any, project_url: str | None) -> str:
     if project_url:
         page.goto(project_url, wait_until="domcontentloaded", timeout=30000)
@@ -566,11 +580,17 @@ def generate_flow_clip(
                         _attach_frame_slot(page, "End", end_image,
                                            evidence=out_path.with_name(out_path.stem + "_end_slot.png"))
 
+                uploaded_names = {p.name for p in ing_list}
+                for p in (start_image, end_image, video_ref):
+                    if p:
+                        uploaded_names.add(p.name)
+
                 baseline_cards = list(
                     page.evaluate(
                         "() => Array.from(document.querySelectorAll('flow-grid-tile-container[aria-label]')).map(e => e.getAttribute('aria-label') || '')"
                     )
                 )
+                baseline_set = set(baseline_cards)
 
                 tb = page.locator(_COMPOSER).first
                 tb.evaluate(
@@ -604,22 +624,35 @@ def generate_flow_clip(
                 poll = 0
                 while not new_tile_name and not _poll_expired(poll_started, timeout_s):
                     poll += 1
-                    page.wait_for_timeout(3000)
+                    page.wait_for_timeout(4000 if poll == 1 else 3000)
                     if poll >= 10 and poll % 10 == 0 and not _poll_expired(poll_started, max(0, timeout_s - 20)):
                         page.reload(wait_until="domcontentloaded", timeout=45000)
-                        _wait_composer(page)
+                        _wait_until(
+                            page,
+                            lambda: page.locator("flow-grid-tile-container[aria-label]").count() > 0
+                            or _shown(page.locator(_COMPOSER)),
+                            20000,
+                            tick_ms=300,
+                        )
+                        _dismiss_overlays(page)
+                    _ensure_all_media_view(page)
                     cur_cards = page.evaluate(
                         "() => Array.from(document.querySelectorAll('flow-grid-tile-container[aria-label]')).map(e => e.getAttribute('aria-label') || '')"
                     )
                     prefix_count = max(0, len(cur_cards) - len(baseline_cards))
-                    for name in [n for n in cur_cards[:prefix_count] if n]:
+                    candidates = [
+                        n
+                        for n in cur_cards[:prefix_count]
+                        if n and n not in uploaded_names and n not in baseline_set
+                    ]
+                    for name in candidates:
                         record = page.evaluate(
                             """(name) => {
                                 const tile = Array.from(document.querySelectorAll('flow-grid-tile-container[aria-label]'))
                                     .find(e => e.getAttribute('aria-label') === name);
                                 if (!tile) return null;
                                 tile.dispatchEvent(new MouseEvent('mouseover', {bubbles: true}));
-                                const video = tile.querySelector("video[aria-label='Generated video']");
+                                const video = tile.querySelector("video[aria-label='Generated video']") || tile.querySelector("video");
                                 return {text: (tile.innerText || '').trim(), src: video ? video.getAttribute('src') : null};
                             }""",
                             name,
@@ -637,7 +670,7 @@ def generate_flow_clip(
                                 src_js = """(name) => {
                                         const tile = Array.from(document.querySelectorAll('flow-grid-tile-container[aria-label]'))
                                             .find(e => e.getAttribute('aria-label') === name);
-                                        const video = tile && tile.querySelector("video[aria-label='Generated video']");
+                                        const video = tile && (tile.querySelector("video[aria-label='Generated video']") || tile.querySelector("video"));
                                         return video ? video.getAttribute('src') : null;
                                     }"""
                                 _wait_until(page, lambda: bool(page.evaluate(src_js, name)), 3000)
