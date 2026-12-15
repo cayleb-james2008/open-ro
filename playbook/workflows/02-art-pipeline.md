@@ -68,6 +68,8 @@ How (fallback): the `pixel-animate-from-chatgpt` skill. An image model (ChatGPT 
 
 ## Icons and maps are custom
 
+**Default style and layout reference (owner, 2026-12-14):** "These roblox games also have a Icon style that i think our games should follow with our custom icons/reference when generating by default", taken from "the top game in that games niche". Before drawing an icon or laying out a screen, open the vault folder `references/roblox-icon-style/`: `README.md`, `STYLE.md`, then this game's own folder. Attach 2 or 3 of its files as style reference only, start the layout from that leader and change something on purpose.
+
 owner(2026-12-14): "Also dont forget customization and proper theming of MAJORITY of icons across games, and map. no lazy emoji placement were icon, or custom art could be generated."
 
 No emoji, default or plain-glyph icon ships where custom art can be made. Inventory them per game, make themed sets (many icons per generated sheet), theme the map to the same look, and show before and after captures.
