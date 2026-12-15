@@ -23,16 +23,23 @@ Never self-certify ("looks good") from memory or from a unit test stub. A game m
 ## 3. Run the 6-dimension comparable bar gate (`scripts/bar_check.py`)
 
 ```bash
+# Full parity (matching look/palette too):
 python3 scripts/bar_check.py <reference_frames_or_clip> <our_studio_frames_or_clip> \
   -o bar_compare_sheet.png --json-out bar_report.json --grade
-```
 
-What `scripts/bar_check.py` measures and gates (strict exit `1` on any failure):
-1. **Look / SSIM / Palette Parity (`look_ssim_palette`):** Wang et al. Gaussian-window SSIM, 2D Hue-Saturation cosine similarity, saturation, brightness, and edge detail parity.
+# Dynamic unique-theme parity (skip exact color cloning while strictly gating motion, UI, map depth & craft):
+python3 scripts/bar_check.py <reference_frames_or_clip> <our_studio_frames_or_clip> \
+  --skip-palette --dimensions motion,ui,map,judge \
+  -o bar_compare_sheet.png --json-out bar_report.json --grade
+```
+Or pass `--contract bar_contract.json` with `"ignore_palette": true` and `"dimensions": ["motion", "ui", "map", "judge"]`.
+
+What `scripts/bar_check.py` measures and gates (strict exit `1` on any active failure):
+1. **Look / SSIM / Palette Parity (`look_ssim_palette`, optional via `--skip-palette` / `ignore_palette: true`):** Wang et al. Gaussian-window SSIM, 2D Hue-Saturation cosine similarity, saturation, brightness, and edge detail parity. Skip this whenever our game intentionally owns a distinct theme/palette (e.g. *Steal and Smith*'s Blacksmith Cave palette vs *Melt & Steal an Egg*'s snowy forest).
 2. **Optical-Flow / Motion-Curve / Snap / Stutter Parity (`motion_optical_flow`):** Dense Farneback optical flow (`opencv-python-headless` Apache-2.0 when present, `scipy` dense Lucas-Kanade fallback in minimal envs), RGB pixel-delta curve, trajectory correlation, `action_seconds`, `peak_at`, `snap`, and `stutter`.
 3. **UI Layout / Clutter / Mobile Readability Parity (`ui_layout_readability`):** Center viewport openness, outer HUD rail density, contrast span, and extreme-border clipping detection (catches `UIListLayout + AutomaticSize.X` overflow).
 4. **Map Sightline / Depth Parity (`map_sightline_depth`):** Foreground/midground/upper-band depth spread, upper-band saturation, and empty flat-gray horizon/void detection.
-5. **Cold Strong-Model Structured JSON Rubric (`cold_judge_rubric`):** Isolated `--standalone` vision judge (different from the builder) first passes a live vision probe (`can_see`), then scores `look_palette`, `motion_feel`, `ui_layout_readability`, `map_sightline_depth`, and `overall_bar_parity` on `0..10`. **Fail-closed:** exits `1` if ANY score `< 8.0` or ANY `player_noticeable_gaps` item is returned, regardless of prose verdict.
+5. **Cold Strong-Model Structured JSON Rubric (`cold_judge_rubric`):** Isolated `--standalone` vision judge (different from the builder) first passes a live vision probe (`can_see`), then scores `look_palette`, `motion_feel`, `ui_layout_readability`, `map_sightline_depth`, and `overall_bar_parity` on `0..10`. When `ignore_palette=true`, the judge grades **craft polish, lighting contrast, model/map detail density, animation punch, and unique visual appeal** instead of deducting points for different colors. **Fail-closed:** exits `1` if ANY score `< 8.0` or ANY `player_noticeable_gaps` item is returned, regardless of prose verdict.
 6. **Strict Exit Gate (`strict_exit_gate`):** `bar_report.json` records `production_bar_certified: true` ONLY when dimensions 1–4 and the cold `--grade` rubric all pass.
 
 ## 4. Fix ranked gaps & iterate (max 3 attempts per approach)

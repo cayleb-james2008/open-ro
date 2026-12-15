@@ -69,6 +69,57 @@ RUBRIC_PROMPT = (
     "Rule: verdict MUST be FAIL if ANY score is < 8.0 or if player_noticeable_gaps is non-empty."
 )
 
+RUBRIC_PROMPT_UNIQUE_THEME = (
+    "You are a cold, adversarial Roblox player-experience and visual bar reviewer. "
+    "You did NOT build this game. Look ONLY at the attached comparison sheet: TOP row is REFERENCE (the niche bar), "
+    "BOTTOM row is OURS (candidate build), plus any motion graphs and telemetry below. "
+    "UNIQUE THEME & PALETTE MODE (ignore_palette=true): OURS intentionally has its own world theme and color palette — "
+    "NEVER deduct points or list a gap because OURS uses different colors than REFERENCE! "
+    "Grade `look_palette` strictly on craft polish, lighting contrast, model/map detail density, animation punch, and unique visual appeal. "
+    "Grade `motion_feel`, `ui_layout_readability`, `map_sightline_depth`, and `overall_bar_parity` harshly at full player bar (fail below 8.0 if UI clips, map lacks detail/depth, or animation feels flat). "
+    "Reply with ONLY one valid JSON object matching this exact schema:\n"
+    '{"scores": {"look_palette": <0-10 float>, "motion_feel": <0-10 float>, '
+    '"ui_layout_readability": <0-10 float>, "map_sightline_depth": <0-10 float>, '
+    '"overall_bar_parity": <0-10 float>}, '
+    '"player_noticeable_gaps": ["concrete gap 1", ...], '
+    '"verdict": "PASS" or "FAIL"}\n'
+    "Rule: verdict MUST be FAIL if ANY score is < 8.0 or if player_noticeable_gaps is non-empty."
+)
+
+DIMENSION_ALIASES = {
+    "look": "look_ssim_palette",
+    "palette": "look_ssim_palette",
+    "look_ssim_palette": "look_ssim_palette",
+    "motion": "motion_optical_flow",
+    "flow": "motion_optical_flow",
+    "motion_optical_flow": "motion_optical_flow",
+    "ui": "ui_layout_readability",
+    "ui_layout_readability": "ui_layout_readability",
+    "map": "map_sightline_depth",
+    "sightline": "map_sightline_depth",
+    "map_sightline_depth": "map_sightline_depth",
+    "judge": "cold_judge_rubric",
+    "cold_judge_rubric": "cold_judge_rubric",
+}
+ALL_CORE_DIMENSIONS = ("look_ssim_palette", "motion_optical_flow", "ui_layout_readability", "map_sightline_depth")
+
+
+def parse_active_dimensions(raw: str | list[str] | None, *, skip_palette: bool = False) -> set[str]:
+    """Resolve dynamic dimension selection from CLI `--dimensions` or `bar_contract.json`."""
+    if raw is None:
+        active = set(ALL_CORE_DIMENSIONS) | {"cold_judge_rubric"}
+    else:
+        tokens = raw.split(",") if isinstance(raw, str) else list(raw)
+        active = set()
+        for tok in tokens:
+            key = DIMENSION_ALIASES.get(str(tok).strip().lower())
+            if not key:
+                raise ValueError(f"Unknown bar_check dimension {tok!r}; valid: {sorted(set(DIMENSION_ALIASES))}")
+            active.add(key)
+    if skip_palette:
+        active.discard("look_ssim_palette")
+    return active
+
 
 def frames(path: Path) -> list[Image.Image]:
     """Load an image, a directory of sorted frames, or decode a video/GIF via ffmpeg."""
@@ -279,15 +330,25 @@ def sightline_metrics(shots: list[Image.Image]) -> dict[str, float]:
     }
 
 
-def gaps(ref: dict[str, Any], ours: dict[str, Any]) -> list[str]:
+def gaps(
+    ref: dict[str, Any],
+    ours: dict[str, Any],
+    *,
+    skip_palette: bool = False,
+    active_dims: set[str] | None = None,
+) -> list[str]:
     """List concrete measurable look and timing gaps between reference and ours."""
     out = []
     ratio = lambda k: (ours[k] + 0.01) / (ref[k] + 0.01)
-    for key in ("saturation", "brightness"):
-        if abs(ours[key] - ref[key]) > 0.15:
-            out.append(f"{key}: reference {ref[key]}, ours {ours[key]}")
-    if not 0.6 <= ratio("detail") <= 1.7:
-        out.append(f"detail: reference {ref['detail']}, ours {ours['detail']}")
+    if not skip_palette and (active_dims is None or "look_ssim_palette" in active_dims):
+        for key in ("saturation", "brightness"):
+            if abs(ours[key] - ref[key]) > 0.15:
+                out.append(f"{key}: reference {ref[key]}, ours {ours[key]}")
+    if active_dims is None or "look_ssim_palette" in active_dims or "map_sightline_depth" in active_dims:
+        if not 0.6 <= ratio("detail") <= 1.7:
+            out.append(f"detail: reference {ref['detail']}, ours {ours['detail']}")
+    if active_dims is not None and "motion_optical_flow" not in active_dims:
+        return out
     if "moving" not in ref:
         return out
     if not ours["moving"]:
@@ -315,33 +376,55 @@ def compute_dimensions(
     ref_curve: np.ndarray | None,
     ours_curve: np.ndarray | None,
     flow_backend: str | None,
+    *,
+    skip_palette: bool = False,
+    active_dims: set[str] | None = None,
 ) -> tuple[dict[str, Any], list[str]]:
-    """Compute Dimensions 1-4 metrics, 0-10 scores, and extra parity gaps."""
+    """Compute Dimensions 1-4 metrics, 0-10 scores, and extra parity gaps (honoring dynamic dimension toggles)."""
     extra_gaps: list[str] = []
+    enabled = active_dims if active_dims is not None else (set(ALL_CORE_DIMENSIONS) - ({"look_ssim_palette"} if skip_palette else set()))
 
-    # 1. Look / SSIM / palette parity
-    ref_s, ours_s = _sample(ref, 8), _sample(ours, 8)
-    n_pairs = min(len(ref_s), len(ours_s))
-    ssim_vals = [
-        _ssim_pair(ref_s[round(i * (len(ref_s) - 1) / max(1, n_pairs - 1))],
-                   ours_s[round(i * (len(ours_s) - 1) / max(1, n_pairs - 1))])
-        for i in range(n_pairs)
-    ]
-    mean_ssim = float(np.mean(ssim_vals))
-    pal_sim = _palette_similarity(ref, ours)
-    sat_pen = min(1.0, abs(ours_metrics["saturation"] - ref_metrics["saturation"]) / 0.35)
-    bri_pen = min(1.0, abs(ours_metrics["brightness"] - ref_metrics["brightness"]) / 0.35)
-    det_ratio = (ours_metrics["detail"] + 0.01) / (ref_metrics["detail"] + 0.01)
-    det_pen = min(1.0, abs(np.log2(max(det_ratio, 0.05))) / 1.5)
-    look_score = round(
-        float(np.clip(10.0 * (0.35 * max(0.0, mean_ssim) + 0.35 * pal_sim + 0.30 * (1.0 - (sat_pen + bri_pen + det_pen) / 3.0)), 0.0, 10.0)),
-        2,
-    )
-    if pal_sim < 0.55 and abs(ours_metrics["saturation"] - ref_metrics["saturation"]) > 0.10:
-        extra_gaps.append(f"palette mismatch: cosine similarity {pal_sim:.2f} (< 0.55)")
+    # 1. Look / SSIM / palette parity (optional when game has its own unique palette/theme)
+    if "look_ssim_palette" in enabled and not skip_palette:
+        ref_s, ours_s = _sample(ref, 8), _sample(ours, 8)
+        n_pairs = min(len(ref_s), len(ours_s))
+        ssim_vals = [
+            _ssim_pair(ref_s[round(i * (len(ref_s) - 1) / max(1, n_pairs - 1))],
+                       ours_s[round(i * (len(ours_s) - 1) / max(1, n_pairs - 1))])
+            for i in range(n_pairs)
+        ]
+        mean_ssim = float(np.mean(ssim_vals))
+        pal_sim = _palette_similarity(ref, ours)
+        sat_pen = min(1.0, abs(ours_metrics["saturation"] - ref_metrics["saturation"]) / 0.35)
+        bri_pen = min(1.0, abs(ours_metrics["brightness"] - ref_metrics["brightness"]) / 0.35)
+        det_ratio = (ours_metrics["detail"] + 0.01) / (ref_metrics["detail"] + 0.01)
+        det_pen = min(1.0, abs(np.log2(max(det_ratio, 0.05))) / 1.5)
+        look_score = round(
+            float(np.clip(10.0 * (0.35 * max(0.0, mean_ssim) + 0.35 * pal_sim + 0.30 * (1.0 - (sat_pen + bri_pen + det_pen) / 3.0)), 0.0, 10.0)),
+            2,
+        )
+        if pal_sim < 0.55 and abs(ours_metrics["saturation"] - ref_metrics["saturation"]) > 0.10:
+            extra_gaps.append(f"palette mismatch: cosine similarity {pal_sim:.2f} (< 0.55)")
+        dim1: dict[str, Any] = {
+            "applicable": True,
+            "ssim": round(mean_ssim, 3),
+            "palette_cosine_sim": round(pal_sim, 3),
+            "score": look_score,
+            "passed": look_score >= MIN_METRIC_SCORE and not any(
+                k in g for g in gaps(ref_metrics, ours_metrics, skip_palette=skip_palette, active_dims=enabled) + extra_gaps
+                for k in ("saturation", "brightness", "detail", "palette")
+            ),
+        }
+    else:
+        dim1 = {
+            "applicable": False,
+            "skipped_reason": "ignore_palette" if skip_palette else "excluded_by_dimensions",
+            "score": None,
+            "passed": True,
+        }
 
     # 2. Optical-flow / motion-curve / snap / stutter parity
-    if ref_flow is not None and ours_flow is not None and ref_curve is not None and ours_curve is not None:
+    if "motion_optical_flow" in enabled and ref_flow is not None and ours_flow is not None and ref_curve is not None and ours_curve is not None:
         flow_corr = _curve_similarity(ref_flow, ours_flow)
         delta_corr = _curve_similarity(ref_curve, ours_curve)
         ref_mean_flow = float(np.mean(ref_flow)) if len(ref_flow) else 0.0
@@ -365,7 +448,7 @@ def compute_dimensions(
             "ours_mean_flow": round(ours_mean_flow, 3),
             "score": motion_score,
             "passed": motion_score >= MIN_METRIC_SCORE and not any(
-                k in g for g in gaps(ref_metrics, ours_metrics) + extra_gaps
+                k in g for g in gaps(ref_metrics, ours_metrics, skip_palette=skip_palette, active_dims=enabled) + extra_gaps
                 for k in ("move", "action", "timing", "snap", "stutter", "optical flow")
             ),
         }
@@ -373,52 +456,31 @@ def compute_dimensions(
         dim2 = {"applicable": False, "score": None, "passed": True}
 
     # 3. UI layout / clutter / mobile readability parity
-    ref_ui, ours_ui = ui_metrics(ref), ui_metrics(ours)
-    open_diff = abs(ours_ui["center_open_ratio"] - ref_ui["center_open_ratio"])
-    rail_ratio = (ours_ui["hud_rail_density"] + 0.02) / (ref_ui["hud_rail_density"] + 0.02)
-    clip_excess = max(0.0, ours_ui["border_clip_density"] - ref_ui["border_clip_density"] - 0.08)
-    ui_score = round(
-        float(
-            np.clip(
-                10.0 * (1.0 - min(1.0, open_diff * 2.2) * 0.4 - min(1.0, abs(np.log2(max(rail_ratio, 0.1))) / 2.2) * 0.35 - min(1.0, clip_excess * 4.0) * 0.25),
-                0.0,
-                10.0,
-            )
-        ),
-        2,
-    )
-    if ours_ui["border_clip_density"] > max(0.35, ref_ui["border_clip_density"] + 0.20):
-        extra_gaps.append(f"HUD border clipping risk: edge density {ours_ui['border_clip_density']} vs ref {ref_ui['border_clip_density']}")
-    if ours_ui["center_open_ratio"] + 0.22 < ref_ui["center_open_ratio"]:
-        extra_gaps.append(f"center viewport cluttered: open {ours_ui['center_open_ratio']} vs ref {ref_ui['center_open_ratio']}")
-    ref_fx_clip = viewport_fx_clip_metrics(ref)["max_border_fx_ratio"]
-    ours_fx_clip = viewport_fx_clip_metrics(ours)["max_border_fx_ratio"]
-    if ours_fx_clip > max(0.28, ref_fx_clip + 0.20):
-        extra_gaps.append(f"viewport-edge FX clipping: border glow ratio {ours_fx_clip} vs ref {ref_fx_clip}")
-
-    # 4. Map sightline / depth parity
-    ref_map, ours_map = sightline_metrics(ref), sightline_metrics(ours)
-    void_excess = max(0.0, ours_map["horizon_void_ratio"] - ref_map["horizon_void_ratio"] - 0.12)
-    depth_diff = abs(ours_map["depth_luminance_spread"] - ref_map["depth_luminance_spread"])
-    sky_diff = abs(ours_map["upper_band_saturation"] - ref_map["upper_band_saturation"])
-    map_score = round(
-        float(np.clip(10.0 * (1.0 - min(1.0, void_excess * 3.0) * 0.45 - min(1.0, depth_diff * 2.5) * 0.35 - min(1.0, sky_diff * 1.5) * 0.20), 0.0, 10.0)),
-        2,
-    )
-    if void_excess > 0.20:
-        extra_gaps.append(f"flat empty horizon/void: {ours_map['horizon_void_ratio']} vs ref {ref_map['horizon_void_ratio']}")
-
-    dims = {
-        "look_ssim_palette": {
-            "ssim": round(mean_ssim, 3),
-            "palette_cosine_sim": round(pal_sim, 3),
-            "score": look_score,
-            "passed": look_score >= MIN_METRIC_SCORE and not any(
-                k in g for g in gaps(ref_metrics, ours_metrics) + extra_gaps for k in ("saturation", "brightness", "detail", "palette")
+    if "ui_layout_readability" in enabled:
+        ref_ui, ours_ui = ui_metrics(ref), ui_metrics(ours)
+        open_diff = abs(ours_ui["center_open_ratio"] - ref_ui["center_open_ratio"])
+        rail_ratio = (ours_ui["hud_rail_density"] + 0.02) / (ref_ui["hud_rail_density"] + 0.02)
+        clip_excess = max(0.0, ours_ui["border_clip_density"] - ref_ui["border_clip_density"] - 0.08)
+        ui_score = round(
+            float(
+                np.clip(
+                    10.0 * (1.0 - min(1.0, open_diff * 2.2) * 0.4 - min(1.0, abs(np.log2(max(rail_ratio, 0.1))) / 2.2) * 0.35 - min(1.0, clip_excess * 4.0) * 0.25),
+                    0.0,
+                    10.0,
+                )
             ),
-        },
-        "motion_optical_flow": dim2,
-        "ui_layout_readability": {
+            2,
+        )
+        if ours_ui["border_clip_density"] > max(0.35, ref_ui["border_clip_density"] + 0.20):
+            extra_gaps.append(f"HUD border clipping risk: edge density {ours_ui['border_clip_density']} vs ref {ref_ui['border_clip_density']}")
+        if ours_ui["center_open_ratio"] + 0.22 < ref_ui["center_open_ratio"]:
+            extra_gaps.append(f"center viewport cluttered: open {ours_ui['center_open_ratio']} vs ref {ref_ui['center_open_ratio']}")
+        ref_fx_clip = viewport_fx_clip_metrics(ref)["max_border_fx_ratio"]
+        ours_fx_clip = viewport_fx_clip_metrics(ours)["max_border_fx_ratio"]
+        if ours_fx_clip > max(0.28, ref_fx_clip + 0.20):
+            extra_gaps.append(f"viewport-edge FX clipping: border glow ratio {ours_fx_clip} vs ref {ref_fx_clip}")
+        dim3: dict[str, Any] = {
+            "applicable": True,
             "reference": ref_ui,
             "ours": ours_ui,
             "viewport_fx_clip": {"reference": ref_fx_clip, "ours": ours_fx_clip},
@@ -426,13 +488,37 @@ def compute_dimensions(
             "passed": ui_score >= MIN_METRIC_SCORE and not any(
                 "HUD" in g or "cluttered" in g or "viewport-edge FX" in g for g in extra_gaps
             ),
-        },
-        "map_sightline_depth": {
+        }
+    else:
+        dim3 = {"applicable": False, "skipped_reason": "excluded_by_dimensions", "score": None, "passed": True}
+
+    # 4. Map sightline / depth parity
+    if "map_sightline_depth" in enabled:
+        ref_map, ours_map = sightline_metrics(ref), sightline_metrics(ours)
+        void_excess = max(0.0, ours_map["horizon_void_ratio"] - ref_map["horizon_void_ratio"] - 0.12)
+        depth_diff = abs(ours_map["depth_luminance_spread"] - ref_map["depth_luminance_spread"])
+        sky_diff = abs(ours_map["upper_band_saturation"] - ref_map["upper_band_saturation"])
+        map_score = round(
+            float(np.clip(10.0 * (1.0 - min(1.0, void_excess * 3.0) * 0.45 - min(1.0, depth_diff * 2.5) * 0.35 - min(1.0, sky_diff * 1.5) * 0.20), 0.0, 10.0)),
+            2,
+        )
+        if void_excess > 0.20:
+            extra_gaps.append(f"flat empty horizon/void: {ours_map['horizon_void_ratio']} vs ref {ref_map['horizon_void_ratio']}")
+        dim4: dict[str, Any] = {
+            "applicable": True,
             "reference": ref_map,
             "ours": ours_map,
             "score": map_score,
             "passed": map_score >= MIN_METRIC_SCORE and not any("horizon" in g for g in extra_gaps),
-        },
+        }
+    else:
+        dim4 = {"applicable": False, "skipped_reason": "excluded_by_dimensions", "score": None, "passed": True}
+
+    dims = {
+        "look_ssim_palette": dim1,
+        "motion_optical_flow": dim2,
+        "ui_layout_readability": dim3,
+        "map_sightline_depth": dim4,
     }
     return dims, extra_gaps
 
@@ -468,7 +554,7 @@ def _ask_judge(model: str, image: Path, prompt: str, opencode_bin: str) -> dict[
         return extract_json(done.stdout)
 
 
-def run_cold_judge(sheet_path: Path, model: str, min_score: float) -> dict[str, Any]:
+def run_cold_judge(sheet_path: Path, model: str, min_score: float, *, skip_palette: bool = False) -> dict[str, Any]:
     """Run an isolated cold vision judge with a can-see probe and strict fail-closed rubric validation."""
     opencode_bin = os.environ.get("BAR_CHECK_OPENCODE", "opencode")
     # 1. Vision probe so a blind/stub model cannot auto-pass
@@ -495,7 +581,8 @@ def run_cold_judge(sheet_path: Path, model: str, min_score: float) -> dict[str, 
         }
 
     # 2. Structured rubric judgment on comparison sheet
-    ans = _ask_judge(model, sheet_path, RUBRIC_PROMPT, opencode_bin)
+    rubric = RUBRIC_PROMPT_UNIQUE_THEME if skip_palette else RUBRIC_PROMPT
+    ans = _ask_judge(model, sheet_path, rubric, opencode_bin)
     required_keys = ("look_palette", "motion_feel", "ui_layout_readability", "map_sightline_depth", "overall_bar_parity")
     if not isinstance(ans, dict) or not isinstance(ans.get("scores"), dict):
         return {
@@ -589,7 +676,12 @@ def sheet(
     y = 44
     for name in ("look_ssim_palette", "motion_optical_flow", "ui_layout_readability", "map_sightline_depth"):
         d = dims[name]
-        status = "N/A" if d.get("score") is None else f"{d['score']}/10 ({'PASS' if d['passed'] else 'FAIL'})"
+        if d.get("skipped_reason"):
+            status = f"SKIPPED ({d['skipped_reason']})"
+        elif d.get("score") is None:
+            status = "N/A"
+        else:
+            status = f"{d['score']}/10 ({'PASS' if d['passed'] else 'FAIL'})"
         col = "#a8dadc" if d.get("score") is None else ("#42f54e" if d["passed"] else "#ff4d4d")
         sd.text((16, y), f"- {name}: {status}", font=small_font, fill=col)
         y += 28
@@ -617,8 +709,20 @@ def evaluate(
     require_grade: bool = False,
     min_score: float = MIN_PASS_SCORE,
     sprite_grid: tuple[int, int] | None = None,
+    skip_palette: bool = False,
+    dimensions: str | list[str] | None = None,
+    contract_path: Path | None = None,
 ) -> tuple[dict[str, Any], int]:
-    """Run full 6-dimension bar check, write comparison sheet + JSON report, and return (report, exit_code)."""
+    """Run dynamic 6-dimension bar check, write comparison sheet + JSON report, and return (report, exit_code)."""
+    contract_data: dict[str, Any] = {}
+    if contract_path is not None and contract_path.is_file():
+        contract_data = json.loads(contract_path.read_text(encoding="utf-8"))
+    eff_skip_palette = bool(skip_palette or contract_data.get("ignore_palette", False))
+    eff_dims_raw = dimensions if dimensions is not None else contract_data.get("dimensions")
+    active_dims = parse_active_dimensions(eff_dims_raw, skip_palette=eff_skip_palette)
+    if "look_ssim_palette" not in active_dims:
+        eff_skip_palette = True
+
     ref_frames, ours_frames = frames(reference), frames(ours)
     if not ref_frames or not ours_frames:
         raise SystemExit("No frames found.")
@@ -648,8 +752,10 @@ def evaluate(
         delta_curves[0] if delta_curves else None,
         delta_curves[1] if delta_curves else None,
         flow_backend,
+        skip_palette=eff_skip_palette,
+        active_dims=active_dims,
     )
-    found_gaps = gaps(*measured) + extra_gaps
+    found_gaps = gaps(*measured, skip_palette=eff_skip_palette, active_dims=active_dims) + extra_gaps
     if sprite_grid is not None:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import sprite_bleed_check as sbc
@@ -667,8 +773,8 @@ def evaluate(
                 )
     sheet(ref_frames, ours_frames, delta_curves, flow_curves, dims, found_gaps, out_sheet)
 
-    if grade_model:
-        cold = run_cold_judge(out_sheet.resolve(), grade_model, min_score)
+    if grade_model and "cold_judge_rubric" in active_dims:
+        cold = run_cold_judge(out_sheet.resolve(), grade_model, min_score, skip_palette=eff_skip_palette)
     else:
         cold = {
             "status": "skipped",
@@ -694,6 +800,8 @@ def evaluate(
     report_path = json_out if json_out else out_sheet.parent / "bar_report.json"
     report = {
         "schema_version": 2,
+        "ignore_palette": eff_skip_palette,
+        "active_dimensions": sorted(active_dims),
         "reference": measured[0],
         "ours": measured[1],
         "dimensions": dims,
@@ -718,6 +826,9 @@ def main() -> int:
     parser.add_argument("--require-grade", action="store_true", help="fail if --grade was omitted")
     parser.add_argument("--min-score", type=float, default=MIN_PASS_SCORE, help="minimum cold judge score per dimension (default: 8.0)")
     parser.add_argument("--sprite-grid", type=int, nargs=2, metavar=("COLS", "ROWS"), help="also run sprite_bleed_check on OURS sprite sheet")
+    parser.add_argument("--skip-palette", action="store_true", help="skip exact look/color palette matching when OURS intentionally uses a unique theme")
+    parser.add_argument("--dimensions", help="comma list of dimensions to score (look,motion,ui,map,judge)")
+    parser.add_argument("--contract", type=Path, help="optional bar_contract.json specifying ignore_palette / dimensions")
     args = parser.parse_args()
     report, code = evaluate(
         args.reference,
@@ -728,6 +839,9 @@ def main() -> int:
         require_grade=args.require_grade,
         min_score=args.min_score,
         sprite_grid=tuple(args.sprite_grid) if args.sprite_grid else None,
+        skip_palette=args.skip_palette,
+        dimensions=args.dimensions,
+        contract_path=args.contract,
     )
     print(json.dumps(report, indent=2))
     return code

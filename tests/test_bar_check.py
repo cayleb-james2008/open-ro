@@ -200,6 +200,54 @@ class BarCheckV2Tests(unittest.TestCase):
         self.assertFalse(report["dimensions"]["sprite_cell_bleed"]["passed"])
         self.assertTrue(any("bleed=" in g for g in report["gaps"]), report["gaps"])
 
+    def test_skip_palette_passes_unique_theme_while_keeping_motion_ui_map_strict(self):
+        # Distinct warm obsidian/amber cave theme vs cool daylight reference
+        ours = make_clip(
+            self.tmp / "unique_cave_theme",
+            [20 + 10 * i for i in range(20)],
+            colour=(255, 160, 20),
+            bg=(28, 22, 34),
+        )
+        # Strict default without --skip-palette detects palette/brightness divergence
+        r_strict, rep_strict, _ = self.run_check(self.ref, ours)
+        self.assertEqual(r_strict.returncode, 1)
+        # With --skip-palette, look_ssim_palette is intentionally skipped while motion/UI/map pass cleanly
+        r_dyn, rep_dyn, _ = self.run_check(self.ref, ours, extra_args=["--skip-palette"])
+        self.assertEqual(r_dyn.returncode, 0, rep_dyn)
+        self.assertTrue(rep_dyn["ignore_palette"])
+        self.assertFalse(rep_dyn["dimensions"]["look_ssim_palette"]["applicable"])
+        self.assertIsNone(rep_dyn["dimensions"]["look_ssim_palette"]["score"])
+        self.assertTrue(rep_dyn["dimensions"]["motion_optical_flow"]["passed"])
+        self.assertTrue(rep_dyn["dimensions"]["ui_layout_readability"]["passed"])
+        self.assertTrue(rep_dyn["dimensions"]["map_sightline_depth"]["passed"])
+
+    def test_contract_dimensions_and_unique_theme_cold_judge_prompt(self):
+        ours = make_clip(self.tmp / "contract_theme", [20 + 10 * i for i in range(20)], colour=(240, 120, 40), bg=(30, 24, 38))
+        contract = self.tmp / "bar_contract.json"
+        contract.write_text(json.dumps({"ignore_palette": True, "dimensions": ["motion", "ui", "map", "judge"]}))
+        # Fake opencode records prompt so we verify unique-theme judge instructions are sent
+        prompt_log = self.tmp / "judge_prompt.txt"
+        fake = self.tmp / "fake_opencode_capture.py"
+        fake.write_text(
+            "#!/usr/bin/env python3\n"
+            "import json, sys\n"
+            "prompt = sys.argv[-1]\n"
+            "if 'BAR' in prompt: print(json.dumps({'bar': 7394}))\n"
+            "else:\n"
+            f"  open({str(prompt_log)!r}, 'w').write(prompt)\n"
+            "  print(json.dumps({'scores': {'look_palette': 8.9, 'motion_feel': 8.8, 'ui_layout_readability': 8.7, 'map_sightline_depth': 8.6, 'overall_bar_parity': 8.8}, 'player_noticeable_gaps': [], 'verdict': 'PASS'}))\n"
+        )
+        fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+        r, rep, _ = self.run_check(
+            self.ref,
+            ours,
+            extra_args=["--contract", str(contract), "--grade", "fake/model"],
+            env_extra={"BAR_CHECK_OPENCODE": str(fake)},
+        )
+        self.assertEqual(r.returncode, 0, rep)
+        self.assertTrue(rep["production_bar_certified"])
+        self.assertIn("ignore_palette=true", prompt_log.read_text())
+
     def test_viewport_edge_fx_clipping_fails_ui_dimension(self):
         ref_still = self.tmp / "ref_still.png"
         Image.open(self.ref / "000.png").save(ref_still)
