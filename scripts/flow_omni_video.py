@@ -274,12 +274,29 @@ def _attach_frame_slot(page: Any, slot_label: str, image_path: Path, attempts: i
         f"{slot_label} box itself, pick the file there) or report it.")
 
 
+def _ensure_video_mode(page: Any) -> None:
+    """In Flow Dec-15 Agent UI, Settings trigger stays hidden until `/video` is selected."""
+    settings_btn = page.locator("button[aria-label='Settings trigger']").first
+    if _shown(settings_btn):
+        return
+    tb = page.locator(_COMPOSER).first
+    if not _shown(tb):
+        return
+    tb.click()
+    page.keyboard.type("/video", delay=25)
+    opt = page.locator("[role='option'], [role='menuitem'], .cdk-overlay-pane button", has_text="/video").first
+    if _wait_until(page, lambda: _shown(opt), 5000, tick_ms=150):
+        opt.click()
+        _wait_until(page, lambda: _shown(page.locator("button[aria-label='Settings trigger']").first), 8000, tick_ms=150)
+
+
 def configure_composer(page: Any, *, mode: str, model: str, aspect: str, resolution: str,
                        seconds: int | None = None) -> str:
     """Open Flow Settings trigger and configure Video, mode, aspect, resolution, x1, and model."""
     _dismiss_overlays(page)
+    _ensure_video_mode(page)
     settings_btn = page.locator("button[aria-label='Settings trigger']").first
-    if settings_btn.count() == 0:
+    if not _shown(settings_btn):
         settings_btn = (
             page.locator("button", has_text="720p")
             .or_(page.locator("button", has_text="360p"))
@@ -406,10 +423,12 @@ def _open_or_create_project(page: Any, project_url: str | None) -> str:
     _dismiss_overlays(page)
     if new_btn.count() > 0 and new_btn.is_visible():
         new_btn.click()
+        _wait_until(page, lambda: "/project/" in page.url, 20000, tick_ms=250)
         _wait_composer(page)
         return page.url.split("?")[0]
     if first_proj.count() > 0:
         first_proj.click()
+        _wait_until(page, lambda: "/project/" in page.url, 20000, tick_ms=250)
         _wait_composer(page)
         return page.url.split("?")[0]
     raise RuntimeError("No Flow project URL provided and could not open a Flow project automatically")
