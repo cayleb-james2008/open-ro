@@ -11,6 +11,12 @@ owner(2026-12-14): "for those games, we did hit a major breakthrough with the mo
 
 The games this was proven on are the 3D R15 games, Seal an Anime and Fly Anime into Space. R6 games use the same capture with the R6 output (step 3, no `--rig r15`).
 
+## 0. Not for how players move
+
+owner(2026-12-14): "I think the movement from the mocap came out too realistic to the point where roblox players would prefer there own basic running animation for the running, idle, etc... ... large part of making the game feel good, is the running animation and movement feel being the same as those reference games."
+
+Do not mocap run, walk, idle, jump, fall or climb. Players keep their own avatar animations, and units use the set the genre's top games use (identify it from their footage on an R15 or R6 dummy, matching their avatar type). Use capture for signature moves only, and judge those against the same games.
+
 ## 1. List the moves from the game, not from taste
 
 1. Take the clip names the game actually plays: the bank in `assets/r15_anims/R15AnimBank.luau` (the `CLIPS` list in `scripts/r15_anim_forge.py` is the source of truth for name, loop flag and priority) and every clip name referenced in the game's `game/src`.
