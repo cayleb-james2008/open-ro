@@ -80,7 +80,7 @@ When static ambient sparkles read weak or combat hits feel flat, generate crisp 
 2. **Hot Glowing Core:** `LightEmission = 1`, `LightInfluence = 0`, `Brightness = 10`, `Color = White -> Theme`, `ZOffset = 0.2`.
 3. **Flat Ground Rings/Slashes:** `Orientation = Enum.ParticleOrientation.VelocityPerpendicular`, `EmissionDirection = Enum.NormalId.Top`, `Speed = 0.001`, `FlipbookMode = OneShot` (`RotSpeed` for slashes & spinning ground sigils).
 4. **High-Drag Sparks:** `Orientation = Enum.ParticleOrientation.VelocityParallel`, `Speed = 20..52`, `Drag = 4.5`, `SpreadAngle = Vector2.new(80, 80)`.
-5. **Continuous Hero/Boss/Stand Auras:** Always attach rising `vfx_flame_wisp_4x4` (`Loop`) + spinning ground `vfx_rune_circle` + dark backing on bosses and high-rarity/enchanted items so worlds feel alive rather than bare plastic.
+5. **Continuous Hero/Boss/Stand Auras:** Always attach rising `vfx_flame_wisp_4x4` (`Loop`) + bright sparks + dark backing on bosses and high-rarity/enchanted items so worlds feel alive rather than bare plastic (avoid spinning ground summoning circles unless a fantasy spell explicitly calls for one).
 
 Check: the effect must read as glowing in a screenshot at 0.1s, with bloom pulse and no washed-out screen.
 
