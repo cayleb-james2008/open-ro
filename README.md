@@ -55,7 +55,7 @@ The author runs this loop with [Fleet](https://github.com/cayleb-james2008/fleet
 | Area | Workflows |
 | --- | --- |
 | Design | [economy and balance](playbook/workflows/01-economy-and-balance.md), [art pipeline](playbook/workflows/02-art-pipeline.md), [UI taste](playbook/workflows/13-ui-taste-and-presets.md), [3D models and effects](playbook/workflows/22-object-modeling-and-vfx.md) |
-| Quality | [QA and playtest](playbook/workflows/03-qa-and-playtest.md), [polish loop](playbook/workflows/03-polish-loop.md), [test suite](playbook/workflows/20-game-test-suite-meta-workflow.md), [deep single-player audit](playbook/workflows/21-synthetic-persona-playtest.md) |
+| Quality | [QA and playtest](playbook/workflows/03-qa-and-playtest.md), [polish loop](playbook/workflows/03b-polish-loop.md), [test suite](playbook/workflows/20-game-test-suite-meta-workflow.md), [deep single-player audit](playbook/workflows/21-synthetic-persona-playtest.md) |
 | Release | [packaging and asset parity](playbook/workflows/11-release-packaging.md), [update cadence](playbook/workflows/10-update-cadence.md), [gameplay video](playbook/workflows/09-gameplay-video.md) |
 | Growth | [launch loop](playbook/workflows/07-launch-loop.md), [live ops](playbook/workflows/04-weekly-update-and-liveops.md), [short-form clips](playbook/workflows/12-short-form-and-attribution.md), [Discord](playbook/workflows/06-discord.md), [ask your game](playbook/workflows/08-ask-your-game.md) |
 

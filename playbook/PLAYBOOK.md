@@ -1,7 +1,7 @@
 ---
 type: workflow
 status: active
-updated: 2026-12-13
+updated: 2026-12-15
 ---
 
 # Open-Ro Playbook
@@ -23,42 +23,44 @@ For Untitled Anime Card Game or Anime Card Legends, read its matching file in `p
 | Bug, new mechanic, matching a reference screen, lag, a hard choice (read with the matching row below) | `pstack` skill (P-Stack playbooks) |
 | Economy, pacing, balance | `workflows/01-economy-and-balance.md` |
 | Icons, UI, characters, thumbnails, pixel art | `workflows/02-art-pipeline.md` |
+| Pixel fast path: pin to in-game still without takeover detours | `workflows/02b-pixel-fast-path.md` |
 | Pixel characters and animations without image generation, at scale | `../skills/openro-quality/code-sprites/SKILL.md` |
-| Test before shipping (Studio, playtest) | `workflows/03-qa-and-playtest.md` |
-| Game basically done: prove the baseline, then polish loop | `workflows/03-polish-loop.md` |
-| Weekly update and live ops | `workflows/04-weekly-update-and-liveops.md` |
-| Update cadence and rollout (daily / 3-day / weekly) | `workflows/10-update-cadence.md` |
-| Update run: daily patch, publish, and what the factory learned | `workflows/23-update-run.md` |
-| Comparable bar loop: 6-dimension parity gate against niche leaders | `workflows/28-comparable-bar-loop.md` |
-| Live-play reference scout: 60-min isolated Sober capture, breakdown & moment clips | `workflows/29-live-play-reference-scout.md` |
-| Achievements: the list, saved progress, rewards, badges | `workflows/31-achievements.md` |
-| Events: each update's event, weekly automatic admin events, the owner's manual trigger | `workflows/32-events.md` |
-| Build or rebuild a map: plan, gray boxes, pieces, edges | `workflows/25-map-build.md` |
-| Game feel: does every tap explain itself, do tiers and prices read right | `workflows/26-game-feel-gate.md` |
-| He sent a video, repo or tip, or a game run starts: what still has to land | `workflows/27-source-intake.md` |
-| Make models, maps, icons, thumbnails, effects or screens: one fresh session per asset | `../skills/openro-quality/asset-jobs/SKILL.md` |
-| Turn a video of a real movement into an R6 animation | `../skills/openro-quality/video-to-r6/SKILL.md` |
-| Pixel game art: one pixel size, live-capture probe, grid gate, fixing tools | `workflows/29-pixel-art-one-grid.md` |
-| Movement: how players and NPCs run, walk, idle and jump | `workflows/30-movement-feel.md` |
-| Video mocap to R15: AI/found/Kimodo reference video, capture, Studio rig check, bank, game landing and licences | `workflows/28-video-mocap-animation.md` |
+| Test before shipping (Studio, playtest, 10-gate ship bar) | `workflows/03-qa-and-playtest.md` |
+| Game basically done: prove baseline (`03b-polish-loop-checklist.md`), then polish loop | `workflows/03b-polish-loop.md` |
+| Weekly update and live ops (cadence overview: `10`, daily patch loop: `23`) | `workflows/04-weekly-update-and-liveops.md` |
 | Ads | `workflows/05-ads.md` |
-| Short-form clips & per-video tracking codes | `workflows/12-short-form-and-attribution.md` |
-| Discord | `workflows/06-discord.md` |
+| Discord (announcements & templates: `discord-announcement-templates.md`) | `workflows/06-discord.md` |
 | Scout, measure, kill or grow | `workflows/07-launch-loop.md` |
-| Gameplay video for Home and the game page | `workflows/09-gameplay-video.md` |
-| Release packaging and asset parity | `workflows/11-release-packaging.md` |
-| UI taste, layout presets, readability floors | `workflows/13-ui-taste-and-presets.md` |
-| Vibe-coding lessons from xQc's Roblox series (kept + rejected) | `workflows/14-vibe-coding-lessons.md` |
 | Ask the game a question, run one test | `workflows/08-ask-your-game.md` |
+| Gameplay video for Home and the game page | `workflows/09-gameplay-video.md` |
+| Update cadence and rollout (daily / 3-day / weekly rhythm) | `workflows/10-update-cadence.md` |
+| Release packaging and asset parity | `workflows/11-release-packaging.md` |
+| Short-form clips & per-video tracking codes | `workflows/12-short-form-and-attribution.md` |
+| UI taste, layout presets, readability floors, polish bar | `workflows/13-ui-taste-and-presets.md` |
+| Vibe-coding lessons from xQc's Roblox series (kept + rejected) | `workflows/14-vibe-coding-lessons.md` |
+| Source-clip pixelate: ultimates and X-pairs from animated clips | `workflows/15-source-clip-pixelate.md` |
 | Community methods (kel's vault defaults) | `workflows/16-community-methods.md` |
 | Own edge loop (measure vs public defaults) | `workflows/17-own-edge-loop.md` |
 | ForgeGUI + RoPilot + 8-Piece UI Kit | `workflows/18-forgegui-ropilot-methods.md` |
-| Environment, landscape or scenery (Roblox Cube, owner 14 Dec) | `skills/openro-quality/roblox-cube/SKILL.md` |
 | Blender model & 100% voxel map workflow | `workflows/19-twinplayz-blender-model-method.md` |
 | Game test-suite meta-workflow (7-layer pyramid & recursive graduation) | `workflows/20-game-test-suite-meta-workflow.md` |
-| Player panel: before every game update, several player types play it | `workflows/24-player-panel.md` |
-| Synthetic player persona playtest (15–20m blind cold-play via 6 profiles) | `workflows/21-synthetic-persona-playtest.md` |
+| Synthetic player persona playtest (15–20m single-player blind cold-play audit) | `workflows/21-synthetic-persona-playtest.md` |
 | Stylized 3D object modeling (`object-modeling`) & SOTA Roblox VFX | `workflows/22-object-modeling-and-vfx.md` |
+| Update run: execute one daily patch, publish, and record factory lessons | `workflows/23-update-run.md` |
+| Player panel: pre-publish multi-persona panel report | `workflows/24-player-panel.md` |
+| Map build: plan, gray boxes, pieces, edges | `workflows/25-map-build.md` |
+| Game feel: does every tap explain itself, do tiers and prices read right | `workflows/26-game-feel-gate.md` |
+| He sent a video, repo or tip, or a game run starts: what still has to land | `workflows/27-source-intake.md` |
+| Video mocap to R15: AI/found/Kimodo reference video, capture, Studio rig check, bank, game landing and licences | `workflows/28-video-mocap-animation.md` |
+| Pixel game art: one pixel size, live-capture probe, grid gate, fixing tools | `workflows/29-pixel-art-one-grid.md` |
+| Movement: how players and NPCs run, walk, idle and jump | `workflows/30-movement-feel.md` |
+| Achievements: the list, saved progress, rewards, badges | `workflows/31-achievements.md` |
+| Events: each update's event, weekly automatic admin events, the owner's manual trigger | `workflows/32-events.md` |
+| Comparable bar loop: 6-dimension parity gate against niche leaders | `workflows/33-comparable-bar-loop.md` |
+| Live-play reference scout: full-game isolated Sober capture, breakdown & moment clips | `workflows/34-live-play-reference-scout.md` |
+| Make models, maps, icons, thumbnails, effects or screens: one fresh session per asset | `../skills/openro-quality/asset-jobs/SKILL.md` |
+| Turn a video of a real movement into an R6 animation | `../skills/openro-quality/video-to-r6/SKILL.md` |
+| Environment, landscape or scenery (Roblox Cube, owner 14 Dec) | `../skills/openro-quality/roblox-cube/SKILL.md` |
 
 ## Notes
 - Skills live in `skills/openro-quality/`, one folder each (`roblox-voxel-forge` and `roblox-ui-kit-forge` are also symlinked into `~/.agents/skills/` for global Claude/Codex/Antigravity/OpenCode access). Workflows link to them; nothing is duplicated.

@@ -18,12 +18,12 @@ Owner, 2026-12-14:
 
 ## 2. Fix and add
 3. Every bug gets a check that fails first, then the fix, then the pass ([03 QA](03-qa-and-playtest.md)).
-4. Anything a player sees goes beside its reference before it counts ([28 Comparable bar loop](28-comparable-bar-loop.md), `scripts/bar_check.py ... --grade`, QA rules 37 and 38).
+4. Anything a player sees goes beside its reference before it counts ([33 Comparable bar loop](33-comparable-bar-loop.md), `scripts/bar_check.py ... --grade`, QA rules 37 and 38).
 5. Use the factory's current methods: characters and art ([02](02-art-pipeline.md)), thumbnails ([05](05-ads.md)), effects (`vfx-model-pipeline`, not yet proven in Studio on 2026-12-14: see it render before shipping it), maps (`roblox-cube`).
 
 - Every update adds its event and new goals: [32 Events](32-events.md) step 2 and [31 Achievements](31-achievements.md) (owner, 2026-12-14). A game without them yet gets them in its next update.
 - **Major update store art refresh (owner, 2026-12-15):** Every major update ships **2 new update-relevant `1920x1080` thumbnails** + **1 new update-themed `512x512` game icon** featuring **blocky Roblox-esque characters** generated via **`chatgpt-imagegen`** (ZERO Nano Banana — if quota is temporarily out, stage brand-new unused posters + `art_hotswap_manifest.json` and wait for reset). Source posters ONLY by searching generic `movie poster` on Cayleb's signed-in Pinterest (`cdp_quiet_tab.py`, never specific film titles!); each thumbnail MUST pass `python3 scripts/poster_dedupe_check.py check --search-query "movie poster"` (`exit 0`, brand-new never-before-used Pinterest poster pin + sha256 against `~/Work/vault/references/used-thumbnail-posters.json`) and be logged via `poster_dedupe_check.py record`, with `150px` readability check, fresh content-safety receipts, and old icon archived ([05 Ads](05-ads.md), [04 Weekly update and live ops](04-weekly-update-and-liveops.md)).
-- Run the [comparable bar loop](28-comparable-bar-loop.md) (`scripts/bar_check.py --grade`, `< 8.0` or any player-noticeable gap = FAIL) and the [game feel gate](26-game-feel-gate.md): every tap explains itself, big moments take the screen, prices are worked out (`proposed(claude, 2026-12-14)`).
+- Run the [comparable bar loop](33-comparable-bar-loop.md) (`scripts/bar_check.py --grade`, `< 8.0` or any player-noticeable gap = FAIL) and the [game feel gate](26-game-feel-gate.md): every tap explains itself, big moments take the screen, prices are worked out (`proposed(claude, 2026-12-14)`).
 
 ## Play it before it is done (hard step)
 owner(2026-12-14): "Not just automated checks. I want actual true playtesting checks done as well. Like playtesting workflows, having agents go in there, play the game itself, and improve on anything that it finds before I find it."

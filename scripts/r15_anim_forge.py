@@ -14,7 +14,7 @@ import os
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS_OUT = os.path.join(ROOT, "assets", "r15_anims")
 MOCAP_DIR = os.path.join(ASSETS_OUT, "mocap")  # captured by video_to_r6.py --rig r15; named after the clip it replaces
-DEFAULT_JSON_DIR = "/home/cayleb/Work/scratch/r15-anim-forge/kit_root/out"
+DEFAULT_JSON_DIR = os.path.join(os.path.expanduser("~"), "Work", "scratch", "r15-anim-forge", "kit_root", "out")
 
 # (clip_name, loop, priority, sample_stride_from_60fps)
 CLIPS = [

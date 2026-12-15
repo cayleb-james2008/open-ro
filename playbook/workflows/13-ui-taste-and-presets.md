@@ -1,7 +1,7 @@
 ---
 type: workflow
 status: active
-updated: 2026-12-13
+updated: 2026-12-15
 ---
 
 # UI taste and layout presets
@@ -25,6 +25,11 @@ Community defaults for packs, the stud UI skill and icons: `16-community-methods
 13. **Zone budget.** 5-6 active controls visible at once, menus at most 1-2 levels deep. BL is the thumbstick zone and BR holds the phone jump button (70x70 near x 749-819, y 300-370 at 844x390): keep both clear unless the genre hides touch controls (idle, tycoon, obby where BR must stay empty for constant jumping). Custom buttons near the jump button sit relative to it (about 20 px clear), never at fixed coordinates. The center belongs to the world; rails anchor to edges. Usable phone box at 844x390 is roughly 750x311 after insets — an estimate; measure `AbsoluteSize` in the Device Emulator.
 14. **8-Piece Bespoke Pixel/Voxel UI Kit (`roblox-ui-kit-forge`, 2026-12-13):** Replace generic bare `UICorner`/`UIStroke` frames everywhere with one matched kit built by `scripts/ui_kit_forge.py` (`--style voxel|pixel`). Never force a single large modal plate onto small buttons/pills/bars (it crushes corners): use the 6 aspect-matched `ScaleType.Slice` classes (`modal_frame`, `header_banner`, `card_frame`, `action_btn`, `hud_pill`, `bar_track`/`bar_fill`, pre-scaled `<= 1024px` before `SliceCenter`) and `ScaleType.Fit` for square `1:1` classes (`rail_tile`, `close_btn`, `dice_chip`). Set `BackgroundTransparency = 1` on outer wrappers and tint neutral white/silver bevel plates via `ImageColor3`.
 15. **Layout trap: UIListLayout + AutomaticSize X sums full-width bevel children and runs off screen; lay out an inner row.** Check real Studio play for elements wider than the viewport (mockups miss it).
+16. **Shop/Pass Icons & Currency Formatting Bar (owner, 2026-12-15):**
+   - **Zero double-ring borders on shop/pass icons:** Never trap icons inside nested circular borders (`INK` + outer stroke ring). Let crisp icons float cleanly with a soft radial aura / gentle VFX behind them.
+   - **Currency icon + comma-formatted numbers (`15,000`):** Pair clean formatted numerals directly with the Gem / Coin / Robux icon on stylized gradient CTA buttons instead of raw `"15000 GEMS"` / `"BUY 180 R$"` text blocks, and avoid empty half-panel gaps.
+   - **Interactive `GEMS` / `ROBUX` mode toggle:** Use a clean segmented currency toggle pill instead of awkward `"ROBUX PACKS LOCKED ->"` banner hints beside a standalone unlock button.
+   - **Corner logos & Ult-ready shimmer:** Never clip/cramp a game title logo onto a modal border corner or cram an awkward subtitle underneath it. Give ready-action / Ult-ready hero cards (`TAP ULT!`) a sweeping shimmering `UIGradient` + glow pulse.
 
 ## Canvas and type scale (copy-ready)
 Size every token from the drawn floor at the target scale: `min canvas = ceil(drawn floor / UIScale)`. Reference scale from the token module (canvas units):

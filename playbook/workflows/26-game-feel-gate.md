@@ -57,4 +57,4 @@ owner(2026-12-14): "Also the ui for the minigame is very primitive feeling compa
 1. For each moment (minigame, reveal, hit, purchase, launch), get gameplay video of the niche's top game.
 2. Step through it frame by frame and write down: beats and their length, easing and overshoot, camera, particles, screen effects, sound, what the UI does and when.
 3. Build to that, then twist it. Minigames: two skill steps, payoff scaled by both.
-4. Compare as video, side by side. A still cannot show feel. Run the full 6-dimension [comparable bar loop](28-comparable-bar-loop.md) (`python3 scripts/bar_check.py <reference> <ours> -o bar_compare_sheet.png --grade`) and require `>= 8.0` on every rubric score with zero player-noticeable gaps before shipping.
+4. Compare as video, side by side. A still cannot show feel. Run the full 6-dimension [comparable bar loop](33-comparable-bar-loop.md) (`python3 scripts/bar_check.py <reference> <ours> -o bar_compare_sheet.png --grade`) and require `>= 8.0` on every rubric score with zero player-noticeable gaps before shipping.

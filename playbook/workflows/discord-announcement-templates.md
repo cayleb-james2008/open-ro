@@ -1,8 +1,10 @@
 ---
 type: workflow
 status: active
-updated: 2026-12-09
+updated: 2026-12-15
 ---
+
+# Discord announcement templates
 
 ## Announcement and event playbook
 

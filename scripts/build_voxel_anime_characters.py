@@ -10,11 +10,11 @@ weapons, and each character's exact generated 512px RGBA Roblox anime face
 top-left 512x512 quadrant of Char_<Key>.png).
 
 Usage:
-  blender -b --python /home/cayleb/Work/projects/open-ro/scripts/build_voxel_anime_characters.py -- \\
-    --faces-dir /home/cayleb/Work/projects/seal-an-anime/art/faces \\
-    --nami-face /home/cayleb/Work/projects/seal-an-anime/art/nami/faces/happy.png \\
-    --out-dir /home/cayleb/Work/scratch/voxel_chars_v3 \\
-    --sheet /home/cayleb/Work/scratch/voxel_anime_cast_sheet.png
+  blender -b --python scripts/build_voxel_anime_characters.py -- \\
+    --faces-dir ~/Work/projects/seal-an-anime/art/faces \\
+    --nami-face ~/Work/projects/seal-an-anime/art/nami/faces/happy.png \\
+    --out-dir ~/Work/scratch/voxel_chars_v3 \\
+    --sheet ~/Work/scratch/voxel_anime_cast_sheet.png
 """
 from __future__ import annotations
 

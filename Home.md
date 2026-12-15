@@ -24,8 +24,8 @@ Live tables: [Workflows and skills by status](Methods.base) - [All decisions](De
 - [Economy and balance](playbook/workflows/01-economy-and-balance.md) - Write the pacing targets into state/<game>.md first.
 - [Art pipeline](playbook/workflows/02-art-pipeline.md) - Cayleb's art decisions are in decisions/ at the repo root (ART-001 to ART-016, newest first where they differ; ART-014...
 - [Pixel fast path: pin to in-game still, without the takeover detours](playbook/workflows/02b-pixel-fast-path.md) - owner(2026-12-12): the attack effects from the takeover are "fine, as good as we're going to get with the pixel...
-- [Polish loop checklist — copy per game](playbook/workflows/03-polish-loop-checklist.md) - Copy into the game's task folder or state/<game>.md.
-- [Polish loop — baseline, then highest-leverage slices](playbook/workflows/03-polish-loop.md) - Trigger: you think the game is done, or the owner says "complete the game".
+- [Polish loop checklist — copy per game](playbook/workflows/03b-polish-loop-checklist.md) - Copy into the game's task folder or state/<game>.md.
+- [Polish loop — baseline, then highest-leverage slices](playbook/workflows/03b-polish-loop.md) - Trigger: you think the game is done, or the owner says "complete the game".
 - [QA and playtest](playbook/workflows/03-qa-and-playtest.md) - Tools: scripts/verify_captures.py (real-PNG gate), scripts/gameplay_video.py (record, cut, check),...
 - [Weekly update and live ops](playbook/workflows/04-weekly-update-and-liveops.md) - Release and announcement authority: ../rules/standing-rules.md and the selected game preset.
 - [Ads](playbook/workflows/05-ads.md) - Spend cap is 1,000 Robux unless the owner says otherwise.
@@ -35,8 +35,8 @@ Live tables: [Workflows and skills by status](Methods.base) - [All decisions](De
 - [Gameplay video for Home and the game page](playbook/workflows/09-gameplay-video.md) - Roblox plays an uploaded gameplay video in Recommended For You on Home and first on the game page (announced...
 - [Update cadence and rollout](playbook/workflows/10-update-cadence.md) - Release and announcement authority: ../rules/standing-rules.md and the selected game preset.
 - [Update run: a patch a day that grows the factory](playbook/workflows/23-update-run.md) - rank, fix with a failing check first, compare, publish, record what was learned.
-- [Comparable bar loop: visual, motion, UI & sightline parity](playbook/workflows/28-comparable-bar-loop.md) - 6-dimension `scripts/bar_check.py --grade` parity gate (`>= 8.0`, zero player-noticeable gaps).
-- [Live-play reference scout: isolated Sober capture & moment slicing](playbook/workflows/29-live-play-reference-scout.md) - isolated headless Sway + `grim` -> `capped ffmpeg` + `XTest` 60-min competitor scout via `scripts/live_play_scout.py`.
+- [Comparable bar loop: visual, motion, UI & sightline parity](playbook/workflows/33-comparable-bar-loop.md) - 6-dimension `scripts/bar_check.py --grade` parity gate (`>= 8.0`, zero player-noticeable gaps).
+- [Live-play reference scout: isolated Sober capture & moment slicing](playbook/workflows/34-live-play-reference-scout.md) - isolated headless Sway + `grim` -> `capped ffmpeg` + `XTest` competitor scout via `scripts/live_play_scout.py`.
 - [Achievements](playbook/workflows/31-achievements.md) - data-driven list, saved progress, rewards, free badges; modules in `playbook/modules/achievements/`.
 - [Events: update events and automatic admin events](playbook/workflows/32-events.md) - same start in every server from server time, owner trigger, true odds; modules in `playbook/modules/events/`.
 - [Map build: plan, gray-box, then dress](playbook/workflows/25-map-build.md) - grid plan and walk test before art, one recipe per piece, hide the edge.

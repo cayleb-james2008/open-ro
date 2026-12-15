@@ -12,7 +12,7 @@ Tools: `scripts/bar_check.py`, `scripts/player_panel.py`, `scripts/feel_gate.py`
 Never self-certify ("looks good") from memory or from a unit test stub. A game moment, UI screen, or map counts as **at bar** ONLY when real Studio captures (desktop `1920x1080` + phone `844x390` + real-time motion strips) pass all 6 comparable-bar dimensions beside the niche reference.
 
 ## 1. Lock the niche reference before building
-1. Pull the niche leaders' public pages, icons, thumbnails, pass prices, and gameplay video frames (`27-source-intake.md`), plus live isolated Sober playtest captures via [29 Live-play reference scout](29-live-play-reference-scout.md) (`scripts/live_play_scout.py`) whenever a live Place ID exists (pairing human clips on any `twitch_chase_mechanic` beat).
+1. Pull the niche leaders' public pages, icons, thumbnails, pass prices, and gameplay video frames (`27-source-intake.md`), plus live isolated Sober playtest captures via [34 Live-play reference scout](34-live-play-reference-scout.md) (`scripts/live_play_scout.py`) whenever a live Place ID exists (pairing human clips on any `twitch_chase_mechanic` beat).
 2. Save measured frame sheets under `~/Work/vault/references/feel/<game>/` and HUD/icon style notes under `~/Work/vault/references/roblox-icon-style/<game>/`.
 3. Write `bar_contract.json` in the game repo listing every comparable moment (`spawn_sightline`, `core_action`, `minigame_burst`, `reveal_ladder`, `desktop_hud`, `phone_hud`, `shop_modal`, `index_modal`), each mapped to its exact reference sheet/clip path.
 

@@ -43,12 +43,18 @@ STORY_FORMATS = ("in-this-town", "sanji-30s")
 DEFAULT_PREVIZ_ENGINE = "town-story-engine"
 PREVIZ_ENGINES = ("town-story-engine", "pillow-fallback")
 DEFAULT_TOWN_STORY_DIR = Path(
-    os.environ.get("OPENRO_TOWN_STORY_ENGINE", "/home/cayleb/Work/scratch/games-20261214/in-this-town-audit/town-story-engine")
+    os.environ.get(
+        "OPENRO_TOWN_STORY_ENGINE",
+        str(Path.home() / "Work" / "scratch" / "games-20261214" / "in-this-town-audit" / "town-story-engine"),
+    )
 )
 DEFAULT_TOWN_STORY_PY = Path(
-    os.environ.get("OPENRO_TOWN_STORY_PYTHON", "/home/cayleb/Work/scratch/games-20261214/town-story-venv/bin/python")
+    os.environ.get(
+        "OPENRO_TOWN_STORY_PYTHON",
+        str(Path.home() / "Work" / "scratch" / "games-20261214" / "town-story-venv" / "bin" / "python"),
+    )
 )
-CAPPED_BIN = Path("/home/cayleb/Work/scratch/games-20261214/capped")
+CAPPED_BIN = Path.home() / "Work" / "scratch" / "games-20261214" / "capped"
 MIN_UNIQUE_FPS = 18.0
 ASSETS_FONTS_DIR = HERE.parent / "assets" / "fonts"
 FREDOKA_FONT_PATH = ASSETS_FONTS_DIR / "Fredoka-var.ttf"

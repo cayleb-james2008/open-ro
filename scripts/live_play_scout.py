@@ -38,7 +38,7 @@ if str(Path(__file__).resolve().parent) not in sys.path:
 
 import player_panel  # noqa: E402
 
-CAPPED_BIN = Path("/home/cayleb/Work/scratch/games-20261214/capped")
+CAPPED_BIN = Path.home() / "Work" / "scratch" / "games-20261214" / "capped"
 DEFAULT_OUT_ROOT = Path.home() / "Work" / "vault" / "references" / "live-play"
 SCRATCH_ROOT = Path.home() / "Work" / "scratch" / "live-play-scout"
 WIDTH, HEIGHT = 1920, 1080

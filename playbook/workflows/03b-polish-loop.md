@@ -20,7 +20,7 @@ Three roles, never collapsed into one person/agent on the same slice:
 
 ## 1. Baseline bar — no polish before this passes
 
-"Solid baseline" is observable, not a feeling. All rows must be yes with evidence, verified by the auditor, before the first polish slice. Copy the template (03-polish-loop-checklist.md) into the game's state/<game>.md or task folder and fill it per game.
+"Solid baseline" is observable, not a feeling. All rows must be yes with evidence, verified by the auditor, before the first polish slice. Copy the template (03b-polish-loop-checklist.md) into the game's state/<game>.md or task folder and fill it per game.
 
 | ID | Baseline item | Pass looks like |
 |---|---|---|

@@ -347,13 +347,13 @@ def emit_luau(entries: list[dict[str, Any]]) -> str:
 
 def main() -> int:
     p = argparse.ArgumentParser(description="Curate real Roblox Marketplace UGC outfits for all 21 cast units")
-    p.add_argument("--cache", type=Path, default=Path("/home/cayleb/Work/scratch/ugc_catalog_cache.json"))
-    p.add_argument("--thumbs-dir", type=Path, default=Path("/home/cayleb/Work/scratch/ugc_thumbs"))
-    p.add_argument("--faces-dir", type=Path, default=Path("/home/cayleb/Work/projects/seal-an-anime/art/faces"))
-    p.add_argument("--nami-face", type=Path, default=Path("/home/cayleb/Work/projects/seal-an-anime/art/nami/faces/happy.png"))
-    p.add_argument("--sheet", type=Path, default=Path("/home/cayleb/Work/scratch/ugc_catalog_sheet.png"))
-    p.add_argument("--out-all", type=Path, default=Path("/home/cayleb/Work/scratch/CatalogOutfits_all21.luau"))
-    p.add_argument("--out-fly", type=Path, default=Path("/home/cayleb/Work/scratch/CatalogOutfits_fly16.luau"))
+    p.add_argument("--cache", type=Path, default=Path.home() / "Work" / "scratch" / "ugc_catalog_cache.json")
+    p.add_argument("--thumbs-dir", type=Path, default=Path.home() / "Work" / "scratch" / "ugc_thumbs")
+    p.add_argument("--faces-dir", type=Path, default=Path.home() / "Work" / "projects" / "seal-an-anime" / "art" / "faces")
+    p.add_argument("--nami-face", type=Path, default=Path.home() / "Work" / "projects" / "seal-an-anime" / "art" / "nami" / "faces" / "happy.png")
+    p.add_argument("--sheet", type=Path, default=Path.home() / "Work" / "scratch" / "ugc_catalog_sheet.png")
+    p.add_argument("--out-all", type=Path, default=Path.home() / "Work" / "scratch" / "CatalogOutfits_all21.luau")
+    p.add_argument("--out-fly", type=Path, default=Path.home() / "Work" / "scratch" / "CatalogOutfits_fly16.luau")
     args = p.parse_args()
 
     cache: dict[str, Any] = json.loads(args.cache.read_text()) if args.cache.is_file() else {}

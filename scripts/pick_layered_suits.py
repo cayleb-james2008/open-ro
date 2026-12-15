@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Extract top layered full-body UGC suit candidates (`assetType in 65,67,68,72`) from cached Catalog queries,
-render `/home/cayleb/Work/scratch/ugc_layered_suits_sheet.png` for visual inspection, and emit verified
+render `~/Work/scratch/ugc_layered_suits_sheet.png` for visual inspection, and emit verified
 hybrid (fullSuit layered + Classic R15 fallback) `CatalogOutfits.luau` modules with ZERO anime IP strings.
 """
 from __future__ import annotations
@@ -213,12 +213,12 @@ def emit_hybrid_luau(
 
 def main() -> int:
     p = argparse.ArgumentParser(description="Inspect and select layered full-body UGC suits")
-    p.add_argument("--cache", type=Path, default=Path("/home/cayleb/Work/scratch/ugc_catalog_cache.json"))
-    p.add_argument("--thumbs-dir", type=Path, default=Path("/home/cayleb/Work/scratch/ugc_thumbs"))
-    p.add_argument("--sheet", type=Path, default=Path("/home/cayleb/Work/scratch/ugc_layered_suits_sheet.png"))
+    p.add_argument("--cache", type=Path, default=Path.home() / "Work" / "scratch" / "ugc_catalog_cache.json")
+    p.add_argument("--thumbs-dir", type=Path, default=Path.home() / "Work" / "scratch" / "ugc_thumbs")
+    p.add_argument("--sheet", type=Path, default=Path.home() / "Work" / "scratch" / "ugc_layered_suits_sheet.png")
     p.add_argument("--config", type=Path, default=None, help="JSON override with full_suit_keys and chosen_idx")
-    p.add_argument("--out-all", type=Path, default=Path("/home/cayleb/Work/scratch/CatalogOutfits_all21.luau"))
-    p.add_argument("--out-fly", type=Path, default=Path("/home/cayleb/Work/scratch/CatalogOutfits_fly16.luau"))
+    p.add_argument("--out-all", type=Path, default=Path.home() / "Work" / "scratch" / "CatalogOutfits_all21.luau")
+    p.add_argument("--out-fly", type=Path, default=Path.home() / "Work" / "scratch" / "CatalogOutfits_fly16.luau")
     args = p.parse_args()
 
     cands = gather_layered_candidates(args.cache)

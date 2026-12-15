@@ -247,7 +247,7 @@ def main() -> int:
     pf.add_argument("--id", help="Effect id e.g. arcane/arcane-orb")
     pf.add_argument("--ramp", help="Comma-separated dark-to-light hex color ramp")
     pf.add_argument("--snap", help="Target game palette.json")
-    pf.add_argument("--output-dir", default="/home/cayleb/Work/scratch/pixelfx-out")
+    pf.add_argument("--output-dir", default=str(Path.home() / "Work" / "scratch" / "pixelfx-out"))
     pf.add_argument("--pixelfx-dir", default=None)
     pf.add_argument("--pack-roblox", action="store_true")
     pf.add_argument("--scale", type=int, default=0)

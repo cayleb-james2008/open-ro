@@ -9,13 +9,13 @@ owner(2026-12-15): "Instead of even trying to macro those parts of the game, jus
 
 Tools: `scripts/live_play_scout.py`, `scripts/bar_check.py`, `scripts/player_panel.py`.
 
-Whenever a live Roblox competitor Place ID is available (via [27 Source intake](27-source-intake.md)), playtest it directly with `scripts/live_play_scout.py` inside a strictly isolated headless Sway + Xwayland compositor until the full game is covered, then pass its sliced moment clips straight into [28 Comparable bar loop](28-comparable-bar-loop.md).
+Whenever a live Roblox competitor Place ID is available (via [27 Source intake](27-source-intake.md)), playtest it directly with `scripts/live_play_scout.py` inside a strictly isolated headless Sway + Xwayland compositor until the full game is covered, then pass its sliced moment clips straight into [33 Comparable bar loop](33-comparable-bar-loop.md).
 
 ## Hard isolation rules (never break these)
 - **Never touch `:0` or `:99`:** `live_play_scout.py` enforces `assert_safe_display()` and launches a private headless Sway (`WLR_BACKENDS=headless`, private `XDG_RUNTIME_DIR`) with `Xwayland` on an isolated display (`1920x1080 scale 1`), never `:0` (owner's desktop) or `:99` (Studio).
 - **Never hijack desktop input or personal Sober:** `assert_no_personal_sober()` refuses launch if `pgrep -x sober` finds Cayleb's personal Sober already active unless `--isolated-data-dir` (separate test account) is provided, so an active session is never signed out. Clean up ONLY PIDs spawned by the scout.
 - **Zero credential exposure:** Never read, print, or copy cookies, `.env*`, or `~/.var/app/org.vinegarhq.Sober` auth files.
-- **Cap heavy video work:** `grim -t ppm -` pipes frames into `/home/cayleb/Work/scratch/games-20261214/capped ffmpeg` (`1920x1080` + PipeWire sink monitor `.monitor`). Note `x11grab` reads blank frames on Vulkan/EGL Sober and `wtype` is ignored by Sober's X11 window; use `grim` + `python-xlib` `XTest` (`root.warp_pointer` + `xtest.fake_input`).
+- **Cap heavy video work:** `grim -t ppm -` pipes frames into `~/Work/scratch/games-20261214/capped ffmpeg` (`1920x1080` + PipeWire sink monitor `.monitor`). Note `x11grab` reads blank frames on Vulkan/EGL Sober and `wtype` is ignored by Sober's X11 window; use `grim` + `python-xlib` `XTest` (`root.warp_pointer` + `xtest.fake_input`).
 
 ## 1. Goal-driven full-game Sober scout (stop when full game is covered)
 Do **not** force a rigid 60-minute timer. Play like a normal player until all 6 full-game coverage areas (`COVERAGE_AREAS`) are captured cleanly (with `--duration-minutes` acting only as a ceiling, default `20`):

@@ -33,7 +33,7 @@ AGENT_TAB_GROUPS_ID = "cidkebieaphglbppeilpmbkjahmkkaph"
 AGENT_TAB_GROUPS_DIR = Path(
     os.environ.get(
         "OPENRO_TAB_GROUPS_EXT_DIR",
-        "/home/cayleb/Documents/ChatGPT/Apotheka Videos/workflow/orchestration/agent-tab-groups",
+        str(Path.home() / "Documents" / "ChatGPT" / "Apotheka Videos" / "workflow" / "orchestration" / "agent-tab-groups"),
     )
 )
 SAFE_JUNK_URL_PREFIXES = (

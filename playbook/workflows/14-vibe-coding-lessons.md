@@ -60,7 +60,7 @@ below are part + timestamp so anyone can re-check the public videos.
   attach-the-image discipline as the Pinterest pin rule, applied to
   competitor gameplay screens.
 - Open-Ro status: **gap closed** — the screenshot-delta rule is now in
-  `03-polish-loop.md` section 2 step 1, next to the existing "competitor
+  `03b-polish-loop.md` section 2 step 1, next to the existing "competitor
   teardown" candidate source. Post-launch teardown already lives in
   `07-launch-loop.md`; this covers the mid-build version he demonstrates.
 
@@ -109,7 +109,7 @@ below are part + timestamp so anyone can re-check the public videos.
 - INFERRED: lock shared spec/scale and prove one small area before any
   batch elaboration. This is exactly the failure he keeps hitting.
 - Open-Ro status: **already present, stronger.** `02b` step 0 (3-kit
-  pilot, frozen gates) and `03-polish-loop` (one slice at a time) already
+  pilot, frozen gates) and `03b-polish-loop` (one slice at a time) already
   encode this with measurements. Recorded as confirmation, not a gap.
 
 ### K6. Verify on a test realm / fresh save; separate tester while the owner plays
@@ -169,7 +169,7 @@ below are part + timestamp so anyone can re-check the public videos.
   5:46:38 chat suggestion to publish quick; 5:50:57 "release it like an
   unfinished product") — he himself rejects it at 5:51:11: "I don't want
   to release a bad game"; the video still ends unpublished (5:55:00).
-  Rejected: `03-polish-loop` baseline B1-B8 gates publish-readiness in
+  Rejected: `03b-polish-loop` baseline B1-B8 gates publish-readiness in
   Open-Ro; a whitelist beta (5:52:00-0:30) is not a substitute.
 - **R7. Brainrot/trend-chasing as the design brief.** OBSERVED (Part 3,
   0:06:03-0:17 "the game needs to be rot... brainrot kids love"; Part 2,
@@ -193,7 +193,7 @@ below are part + timestamp so anyone can re-check the public videos.
    raise effort only for refine (from K3).
 2. `02b-pixel-fast-path.md` parallel lane plan — hard cap of 4 concurrent
    Studio/Blender/heavy-tool instances across lanes (from K1).
-3. `03-polish-loop.md` section 2 step 1 — competitor looks-better becomes
+3. `03b-polish-loop.md` section 2 step 1 — competitor looks-better becomes
    a screenshot + written delta list in `state/<game>.md` before it can
    become a candidate (from K2).
 4. `PLAYBOOK.md` workflow table — this file linked.
