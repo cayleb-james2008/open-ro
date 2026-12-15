@@ -36,6 +36,7 @@ Auditor baseline verdict: pass / fail — signed, date:
 - Change made (commit):
 - Verification: Studio devices/viewports, real clicks, captures, save/perf checks as applicable:
 - Result vs hypothesis (after: ____): kept / reverted / parked, why:
+- Route kill rule: grade early against owner-confirmed anchors in the real target; if one approach grades below the anchor in two slices, drop the route instead of trying a third variant.
 - Owner visual gate (where player-visible): shown date, verdict:
 - New debt taken on (deferred passes owed): none / list:
 
