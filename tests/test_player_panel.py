@@ -4,6 +4,7 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "scripts"))
@@ -62,6 +63,84 @@ def test_the_screen_settles_before_the_player_sees_it(tmp_path, monkeypatch):
     assert sent[1]["wait"] == 3, "a player's own wait is kept"
 
 
+def studio_window(chrome=(184, 228), size=(1028, 618), stuck=False):
+    """A stand-in Studio window that opened phone-sized, with what Studio draws around the game view."""
+    window = list(size)
+
+    def measure():
+        return [1, 174, 1 + window[0] - chrome[0] + pp.BORDER, 174 + window[1] - chrome[1] + pp.BORDER]
+
+    def grow(dw, dh):
+        if not stuck:
+            window[0] += dw
+            window[1] += dh
+
+    return measure, grow
+
+
+@pytest.mark.parametrize("phone", [False, True])
+def test_each_player_gets_the_view_of_their_own_device(phone):
+    view = pp.VIEWS[phone]
+    other = pp.VIEWS[not phone]
+    measure, grow = studio_window(size=(other[0] + 184, other[1] + 228))  # left by the other kind of job
+    box = pp.fit_view(measure, grow, view)
+    assert (box[2] - box[0] - pp.BORDER, box[3] - box[1] - pp.BORDER) == view
+
+
+def test_a_size_that_does_not_take_fails_loudly(monkeypatch):
+    monkeypatch.setattr(pp.time, "sleep", lambda s: None)
+    with pytest.raises(RuntimeError, match="would not take a 1920x1080 game view .saw 844x390"):
+        pp.fit_view(*studio_window(stuck=True), pp.VIEWS[False])
+    with pytest.raises(RuntimeError, match="no game view"):
+        pp.fit_view(lambda: [0, 0, 3200, 1900], lambda *_: None, pp.VIEWS[False])
+
+
+@pytest.mark.parametrize("phone", [False, True])
+def test_play_starts_with_studio_sized_for_the_player(tmp_path, monkeypatch, phone):
+    (tmp_path / "frames").mkdir()
+    (tmp_path / "session.json").write_text(json.dumps({"started_ts": 100, "display": ":99"}))
+    did = []
+    view = pp.VIEWS[phone]
+    states = iter([False, True, True])  # Play has not started, then Edit is reached, then Play runs
+    monkeypatch.setattr(pp, "wait_state", lambda *_: next(states))
+    monkeypatch.setattr(pp.time, "sleep", lambda s: None)
+    monkeypatch.setattr(pp.studio, "cmd_act", lambda out, **kw: did.append(kw["tap"]))
+    monkeypatch.setattr(pp, "resize_studio", lambda display, *size, **kw: did.append(size))
+    monkeypatch.setattr(pp.studio, "_capture_x11_frame", lambda display, png, box: Path(png).write_bytes(b""))
+    monkeypatch.setattr(pp.studio, "_detect_viewport_box",
+                        lambda png: [1, 174, 1 + view[0] + pp.BORDER, 174 + view[1] + pp.BORDER])
+    pp.start_play(tmp_path / "game.rbxlx", tmp_path, phone)
+    assert did == [(view[0] + pp.CHROME[0], view[1] + pp.CHROME[1]), "f5"], "sized before Play is started"
+    box = json.loads((tmp_path / "session.json").read_text())["viewport_box"]
+    assert box[2] - box[0] - pp.BORDER == view[0]
+
+
+def test_a_screen_too_small_is_refused_and_left_running(tmp_path, monkeypatch):
+    (tmp_path / "run").mkdir()
+    (tmp_path / "run" / "xvfb.pid").write_text("1\n")  # an earlier try's
+    monkeypatch.setattr(pp.studio, "_xvfb_running", lambda display: True)
+    monkeypatch.setattr(pp, "screen_size", lambda display: (1920, 1080))
+    with pytest.raises(RuntimeError, match="too small for a 1920x1080"):
+        pp.ensure_screen(tmp_path, pp.VIEWS[False])
+    pp.ensure_screen(tmp_path, pp.VIEWS[True])
+    assert not (tmp_path / "run" / "xvfb.pid").exists(), "a screen someone else started is never ours to stop"
+
+
+def test_a_player_whose_screen_cannot_be_set_is_reported_as_not_played(tmp_path, monkeypatch):
+    place = tmp_path / "game.rbxlx"
+    place.write_text("<roblox/>")
+
+    def no_screen(*_):
+        raise RuntimeError("Studio would not take a 844x390 game view")
+
+    monkeypatch.setattr(pp, "ensure_screen", no_screen)
+    monkeypatch.setattr(pp.studio, "cmd_start", lambda *a, **k: pytest.fail("Studio must not be launched"))
+    with pytest.raises(RuntimeError):
+        pp.play_session(place, PERSONA, tmp_path / "s", "m", goal="tap", max_turns=2)
+    result = json.loads((tmp_path / "s" / "result.json").read_text())
+    assert result["outcome"] == "broken" and "would not take" in result["why"]
+
+
 def test_report_is_labelled_modeled_and_has_a_picture(tmp_path):
     place = tmp_path / "game.rbxlx"
     place.write_text("<roblox/>")
@@ -88,7 +167,39 @@ def test_closing_leaves_a_display_this_session_did_not_start(tmp_path, monkeypat
     (tmp_path / "session.json").write_text(json.dumps({"pids": {"xvfb": 1, "xfwm4": 2}, "vinegar_instance": "7"}))
     closed = []
     monkeypatch.setattr(pp.studio_seat, "close_studio", closed.append)
+    monkeypatch.setattr(pp.studio_seat, "vinegar_instances", lambda: [])
     monkeypatch.setattr(pp.studio, "cmd_stop", lambda out: None)
     pp.close_studio(tmp_path)
     assert closed == [["7"]]
     assert json.loads((tmp_path / "session.json").read_text())["pids"] == {"xfwm4": 2}
+
+
+def test_closing_leaves_a_window_he_opened_a_studio_in(tmp_path, monkeypatch):
+    """Vinegar runs one copy, so his Studio starts inside the session's window: nothing of it is stopped."""
+    (tmp_path / "session.json").write_text(json.dumps({"pids": {"vinegar_launcher": 5}, "vinegar_instance": "7"}))
+    monkeypatch.setattr(pp.studio_seat, "vinegar_instances", lambda: [("7", [1])])
+    monkeypatch.setattr(pp.studio_seat, "studios", lambda pid: [11, 12])
+    monkeypatch.setattr(pp.studio_seat, "places", lambda pid: {b"/runs/place.rbxlx"} if pid != 12 else {b"/his.rbxlx"})
+    monkeypatch.setattr(pp.studio_seat, "close_studio", lambda *_: pytest.fail("closed his Studio"))
+    monkeypatch.setattr(pp.studio, "cmd_stop", lambda out: pytest.fail("cmd_stop closes windows and the screen"))
+    pp.close_studio(tmp_path)
+
+
+def test_a_start_that_fails_half_way_closes_its_window_before_the_screen(tmp_path, monkeypatch):
+    place = tmp_path / "game.rbxlx"
+    place.write_text("<roblox/>")
+    windows, did = [("1", [])], []
+
+    def half_way(*args, **kwargs):
+        windows.append(("2", []))  # Vinegar is up; the session was never written
+        raise RuntimeError("no screen capture")
+
+    monkeypatch.delenv(pp.studio_seat.JOB_MARK, raising=False)
+    monkeypatch.setattr(pp.studio_seat, "vinegar_instances", lambda: list(windows))
+    monkeypatch.setattr(pp.studio_seat, "close_studio", lambda instances: did.append(instances))
+    monkeypatch.setattr(pp, "ensure_screen", lambda *_: None)
+    monkeypatch.setattr(pp, "stop_screen", lambda out: did.append("screen"))
+    monkeypatch.setattr(pp.studio, "cmd_start", half_way)
+    with pytest.raises(RuntimeError):
+        pp.play_session(place, PERSONA, tmp_path / "s", "m", goal="tap", max_turns=2)
+    assert did == [["2"], "screen"]

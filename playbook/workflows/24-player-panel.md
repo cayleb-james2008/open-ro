@@ -42,3 +42,5 @@ It is required before he is shown a game or an update, at least twice: play, fix
 ## Adding a player or a game
 A player is one file in `playbook/personas/` with `age`, `patience_turns` and optionally `device: phone`.
 A game's default players and first impression live under `panel` in `playbook/games.json`.
+
+The panel sizes Studio itself before each player: a 1920x1080 game view on desktop, 844x390 on a phone persona, on a screen large enough for both. A player whose size does not take is listed as not counted, with the reason. No separate resize script is needed. Proven on real Studio with a click probe, 14 Dec 2026. If a Studio is opened by someone else during a session it starts inside that session's window (Vinegar runs one copy), so the window is left open.

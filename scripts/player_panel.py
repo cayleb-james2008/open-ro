@@ -13,6 +13,7 @@ The idea of many personas plus a report writer comes from MiroFish; no code is t
 import argparse
 import datetime as dt
 import json
+import os
 import re
 import shutil
 import signal
@@ -46,6 +47,12 @@ STUCK_TURNS = 5
 # Seconds between an input and the frame the player sees. Without it the frame is the screen as the button
 # was released, and players report buttons that did nothing and tap again (measured 14 Dec 2026).
 SETTLE_SEC = 1.5
+# The game view a player is given, by "is on a phone". Studio opens at whatever size the last job left it (a
+# phone capture leaves 844x390), and clicks then land below the buttons (seen 14 Dec 2026).
+VIEWS = {False: (1920, 1080), True: (844, 390)}
+CHROME = (184, 248)  # Studio around the view with its side panels docked: the first guess, then corrected
+BORDER = 3  # the play-mode outline the view is found by is this much larger than the view
+SCREEN = (3200, 1900)  # holds a desktop view plus Studio; persona_playtest's own 1920x1080 screen cannot
 DEFAULT_PATIENCE = 12
 PLAYER_AGENT = {
     "$schema": "https://opencode.ai/config.json",
@@ -221,25 +228,117 @@ def wait_state(place: Path, since: float, state: str, seconds: float) -> bool:
     return False
 
 
-def start_play(place: Path, out: Path) -> None:
+def screen_size(display_num: str) -> tuple[int, int]:
+    from Xlib import display
+
+    d = display.Display(display_num)
+    try:
+        return d.screen().width_in_pixels, d.screen().height_in_pixels
+    finally:
+        d.close()
+
+
+def ensure_screen(out: Path, view: tuple[int, int], display_num: str = studio.DEFAULT_DISPLAY) -> None:
+    """A virtual screen big enough for this player's view. One started here is this session's to stop."""
+    mine = out / "run" / "xvfb.pid"
+    mine.parent.mkdir(parents=True, exist_ok=True)
+    mine.unlink(missing_ok=True)
+    if not studio._xvfb_running(display_num):
+        proc = subprocess.Popen(["Xvfb", display_num, "-screen", "0", f"{SCREEN[0]}x{SCREEN[1]}x24", "-ac"],
+                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                start_new_session=True)
+        mine.write_text(f"{proc.pid}\n")
+        end = time.time() + 10
+        while not studio._xvfb_running(display_num) and time.time() < end:
+            time.sleep(0.1)
+        return
+    width, height = screen_size(display_num)
+    if width < view[0] + CHROME[0] or height < view[1] + CHROME[1]:
+        raise RuntimeError(f"the screen on {display_num} is {width}x{height}, too small for a {view[0]}x{view[1]} "
+                           "game view; whoever started it has to stop it")
+
+
+def stop_screen(out: Path) -> None:
+    mine = out / "run" / "xvfb.pid"
+    if mine.is_file():
+        try:
+            os.kill(int(mine.read_text()), signal.SIGTERM)
+        except (OSError, ValueError):
+            pass
+        mine.unlink()
+
+
+def resize_studio(display_num: str, width: int = 0, height: int = 0, *, by: tuple[int, int] | None = None) -> None:
+    """Size our Studio window (or change it `by`). Through the window manager, or Wine does not lay it out."""
+    from Xlib import X, display, protocol
+
+    d = display.Display(display_num)
+    try:
+        window = studio._find_studio_window(d)
+        if window is None:
+            raise RuntimeError("there is no Studio window to size")
+        if by:
+            now = window.get_geometry()
+            width, height = now.width + by[0], now.height + by[1]
+        maximized = (d.intern_atom("_NET_WM_STATE_MAXIMIZED_VERT"), d.intern_atom("_NET_WM_STATE_MAXIMIZED_HORZ"))
+        unmaximize = protocol.event.ClientMessage(window=window, client_type=d.intern_atom("_NET_WM_STATE"),
+                                                  data=(32, [0, *maximized, 2, 0]))
+        d.screen().root.send_event(unmaximize, event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
+        d.sync()
+        time.sleep(0.5)
+        window.configure(x=0, y=0, width=width, height=height)
+        d.sync()
+        time.sleep(2.0)
+    finally:
+        d.close()
+
+
+def fit_view(measure, grow, view: tuple[int, int], tries: int = 6) -> list[int]:
+    """Grow or shrink until the game view is `view`. Returns its box on screen; raises when it will not take."""
+    seen = []
+    for _ in range(tries):
+        box = measure()
+        if box[:2] == [0, 0]:  # the outline was not found
+            seen.append("no game view")
+            time.sleep(2)
+            continue
+        got = (box[2] - box[0] - BORDER, box[3] - box[1] - BORDER)
+        if abs(got[0] - view[0]) <= 8 and abs(got[1] - view[1]) <= 8:
+            return box
+        seen.append(f"{got[0]}x{got[1]}")
+        grow(view[0] - got[0], view[1] - got[1])
+    raise RuntimeError(f"Studio would not take a {view[0]}x{view[1]} game view (saw {', '.join(seen)})")
+
+
+def start_play(place: Path, out: Path, phone: bool) -> None:
     """cmd_start presses F5 before the place has loaded. Wait for it, press again, and prove Play is running.
 
     Studio's own log is the proof. The Studio MCP is not used: starting it can open a second, blank Studio.
     """
     session = studio._load_session(out)
     since = session["started_ts"] - 5
+    view = VIEWS[phone]
+    guess = (view[0] + CHROME[0], view[1] + CHROME[1])
     if not wait_state(place, since, "PlayClient", 5):
         wait_state(place, since, "Edit", 90)
         time.sleep(3)
+        resize_studio(session["display"], *guess)  # before Play, so the game starts at the player's size
         studio.cmd_act(out, tap="f5", wait=2.0)
         if not wait_state(place, since, "PlayClient", 60):
             raise RuntimeError("Play Solo did not start")
+    else:
+        resize_studio(session["display"], *guess)
     time.sleep(10)  # let the game's own loading screen finish
     session = studio._load_session(out)
     probe = out / "frames" / "_probe.png"
-    studio._capture_x11_frame(session["display"], probe, None)
-    session["viewport_box"] = studio._detect_viewport_box(probe)
-    probe.unlink()
+
+    def measure():
+        studio._capture_x11_frame(session["display"], probe, None)
+        box = studio._detect_viewport_box(probe)
+        probe.unlink()
+        return box
+
+    session["viewport_box"] = fit_view(measure, lambda dw, dh: resize_studio(session["display"], by=(dw, dh)), view)
     session["step_count"] = 1
     studio._save_session(out, session)
     (out / "actions.jsonl").unlink(missing_ok=True)
@@ -254,6 +353,26 @@ def left_the_game(place: Path, out: Path) -> str:
     return "" if states[-1:] == ["PlayClient"] else "Play stopped during the run"
 
 
+def close_windows(instances: list[str]) -> bool:
+    """Close these Studio windows the way studio_seat does. Vinegar runs one copy, so a window can also hold a
+    Studio someone opened meanwhile: that one is left open. True when all of them were closed."""
+    windows = dict(studio_seat.vinegar_instances())
+    held = [i for i in instances if studio_seat.holds_another_studio(windows.get(i, []))]
+    for instance in held:
+        print(f"player_panel: leaving window {instance} open: it holds a Studio this session did not launch",
+              file=sys.stderr, flush=True)
+    if rest := [i for i in instances if i not in held]:  # close_studio([]) would stop every Studio
+        studio_seat.close_studio(rest)
+    return not held
+
+
+def close_started(before: set[str]) -> bool:
+    """For a start that failed before it recorded its window: close what appeared since `before`."""
+    mark = os.environ.get(studio_seat.JOB_MARK)
+    return close_windows([i for i, pids in studio_seat.vinegar_instances()
+                          if i not in before and (not mark or studio_seat.opened_by_a_job(pids, mark))])
+
+
 def close_studio(out: Path) -> None:
     """Stop only what this session started, the way studio_seat does it, so the Roblox sign-in survives."""
     session = studio._load_session(out)
@@ -261,20 +380,33 @@ def close_studio(out: Path) -> None:
     session["pids"] = {k: v for k, v in (session.get("pids") or {}).items()
                        if k not in ("xvfb", "xfwm4") or (out / "run" / f"{k}.pid").is_file()}
     studio._save_session(out, session)
-    if session.get("vinegar_instance"):
-        studio_seat.close_studio([session["vinegar_instance"]])
+    if session.get("vinegar_instance") and not close_windows([session["vinegar_instance"]]):
+        return  # cmd_stop would close whatever Studio it finds and the screen under it
     studio.cmd_stop(out)
 
 
 def play_session(place: Path, persona: Path, out: Path, model: str, *, goal: str, max_turns: int,
                  ask=ask_model, dry_run: bool = False) -> dict:
     p = load_persona(persona)
-    studio.cmd_start(place, persona, out, dry_run=dry_run)
-    if not dry_run:
+    if dry_run:
+        studio.cmd_start(place, persona, out, dry_run=True)
+    else:
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "session.json").unlink(missing_ok=True)  # an earlier try's, never this one's to close
+        before = {instance for instance, _ in studio_seat.vinegar_instances()}
         try:
-            start_play(place, out)
-        except BaseException:
-            close_studio(out)
+            ensure_screen(out, VIEWS[p["phone"]])
+            studio.cmd_start(place, persona, out)
+            start_play(place, out, p["phone"])
+        except BaseException as error:
+            # Recorded, so the report says this player did not play and why.
+            (out / "result.json").write_text(json.dumps({
+                "persona": p["id"], "title": p["title"], "phone": p["phone"], "model": model,
+                "outcome": "broken", "why": str(error)[:200] or type(error).__name__, "log": []}, indent=1) + "\n")
+            if (out / "session.json").is_file():
+                close_studio(out)  # which stops the screen too, unless a window has to stay on it
+            elif close_started(before):  # Studio first: it saves its sign-in, and dies with its screen
+                stop_screen(out)
             raise
     turns, history, memory = [], [], ""
     outcome, why, silent, since_reward, still = "stayed", "", 0, 0, 0
