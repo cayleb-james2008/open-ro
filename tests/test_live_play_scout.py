@@ -117,26 +117,49 @@ def test_cli_dry_run_end_to_end(tmp_path):
     assert "Chase & Escape Telemetry" in (out / "breakdown.md").read_text()
 
 
-def test_detect_twitch_chase_flags_hybrid_pairing_not_bug():
+def test_detect_twitch_chase_flags_youtube_beat_not_bug():
     entries = [
         {"turn": 1, "elapsed_s": 5.0, "grabbed_prize": True, "see": "Holding egg", "action": {"escape_base": True, "sec": 3.0}},
         {"turn": 2, "elapsed_s": 9.0, "grabbed_prize": False, "see": "Back at spawn pad Go to the egg", "unlocks": []},
-        {"turn": 3, "elapsed_s": 14.0, "grabbed_prize": True, "see": "Holding egg #2", "action": {"grab_and_sprint": {"key": "e", "hold_s": 0.9, "retreat_key": "s", "retreat_s": 3.0, "sprint": True}}},
+        {"turn": 3, "elapsed_s": 14.0, "grabbed_prize": True, "see": "Holding egg #2", "action": {"escape_base": True, "sec": 3.0}},
         {"turn": 4, "elapsed_s": 18.0, "grabbed_prize": False, "see": "Respawned at home pad", "unlocks": []},
     ]
     res = lps.detect_twitch_chase(entries)
     assert res is not None
     assert res["classification"] == "twitch_chase_mechanic"
-    assert res["needs_human_clip_ref"] is True
+    assert res["needs_youtube_clip_ref"] is True
+    assert res["youtube_clip_beat"] == "guardian_chase_escape"
     assert res["chase_reset_count"] == 2
 
 
-def test_sanitize_scout_reply_preserves_grab_and_sprint_macro():
-    reply = lps.sanitize_scout_reply(
-        {
-            "action": {"grab_and_sprint": {"key": "e", "hold_s": 0.8, "retreat_key": "s", "retreat_s": 3.5, "sprint": True}}
-        }
+def test_missing_coverage_empties_once_all_full_game_areas_seen():
+    entries = [{"covered_areas": list(lps.COVERAGE_AREAS[:3])}, {"covered_areas": list(lps.COVERAGE_AREAS[3:])}]
+    assert lps.missing_coverage(entries) == []
+
+
+def test_merge_youtube_beat_writes_manifest_and_frames(tmp_path):
+    clip = tmp_path / "yt_clip.mp4"
+    clip.write_bytes(b"yt")
+
+    def fake_ffmpeg(cmd, **kw):
+        out = Path(cmd[-1])
+        if out.name == "frame_%03d.png":
+            for i in (1, 2):
+                Image.new("RGB", (160, 90), (30 * i, 90, 150)).save(out.parent / f"frame_{i:03d}.png")
+        else:
+            out.write_bytes(b"beat-clip")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    res = lps.merge_youtube_beat(
+        beat="guardian_chase_escape",
+        moments_dir=tmp_path / "moments",
+        clip_path=clip,
+        start_s=12.0,
+        dur_s=5.0,
+        use_capped=False,
+        runner=fake_ffmpeg,
     )
-    assert reply["action"] == {
-        "grab_and_sprint": {"key": "e", "hold_s": 0.8, "retreat_key": "s", "retreat_s": 3.5, "sprint": True}
-    }
+    assert res["source"] == "youtube_targeted_beat"
+    assert res["frame_count"] == 2
+    assert Path(res["sheet"]).is_file()
+    assert json.loads((tmp_path / "moments" / "moments_manifest.json").read_text())["guardian_chase_escape"]["start_s"] == 12.0

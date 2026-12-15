@@ -45,6 +45,7 @@ WIDTH, HEIGHT = 1920, 1080
 CAPTURE_FPS = 15
 FORBIDDEN_DISPLAYS = {":0", ":0.0", ":99", ":99.0"}
 MOMENT_TAGS = ("0s_spawn", "first_grab", "first_upgrade", "minigame", "rare_reveal", "shop")
+COVERAGE_AREAS = ("spawn_map", "models_3d", "ui_layouts", "shops_economy", "loop_animations", "audio")
 
 KEYSYMS = {
     "w": 0x0077,
@@ -162,17 +163,17 @@ def scout_prompt(elapsed_s: float, history: list[dict[str, Any]], goal: str) -> 
         '  "upgrades": ["<visible upgrade or shop tier>"],\n'
         '  "unlocks": ["<unlocked item/egg/zone>"],\n'
         '  "moment_tag": "<one of 0s_spawn|first_grab|first_upgrade|minigame|rare_reveal|shop or empty>",\n'
+        '  "covered_areas": ["<any newly observed area from spawn_map|models_3d|ui_layouts|shops_economy|loop_animations|audio>"],\n'
         '  "grabbed_prize": <true if carrying prize OR alert/chase just started, else false>,\n'
         '  "guardian_alert": {"detected": <bool>, "wake_delay_s": <number or null>, '
         '"chase_speed_note": "<faster/slower/matched vs starter>", "boot_threshold": "<observed speed/tier note>"},\n'
         '  "feel_note": "<concise tactile feel note: pacing, prompt clarity, audio/VFX/UI>",\n'
         '  "action": <ONE of {"move":"w|a|s|d","sec":1.5} | {"click":[x,y]} | '
         '{"hold_click":[x,y,sec]} | {"hold_key":"e","sec":1.2} | '
-        '{"grab_and_sprint":{"key":"e","hold_s":0.9,"retreat_key":"s","retreat_s":3.0,"sprint":true}} | '
         '{"tap":"1|2|space|e"} | {"look_drag":[dx,dy]} | {"escape_base":true,"sec":3.0} | {"wait":1.5}>\n'
         "}\n"
-        "Rule for Steal-a-___ / guardian chase loops: the instant you grab the egg/prize or see an enemy wake up, "
-        'set "grabbed_prize": true and choose {"escape_base": true, "sec": 3.0} or {"grab_and_sprint": ...} immediately—do NOT linger!'
+        "Play naturally across UI screens, shops, index, map zones, 3D models, animations, and economy. "
+        'If a chase/grab beat happens, bolt back via {"escape_base": true, "sec": 3.0}; do not stall if a twitch chase cannot be cleared.'
     )
 
 
@@ -188,20 +189,7 @@ def sanitize_scout_reply(raw: dict[str, Any] | None) -> dict[str, Any]:
 
     act: dict[str, Any] = {"wait": 1.5}
     try:
-        if isinstance(raw_act.get("grab_and_sprint"), dict):
-            g = raw_act["grab_and_sprint"]
-            g_key = str(g.get("key", "e")).lower()
-            r_key = str(g.get("retreat_key", "s")).lower()
-            act = {
-                "grab_and_sprint": {
-                    "key": g_key if g_key in KEYSYMS else "e",
-                    "hold_s": num(g.get("hold_s", 0.9), 0.1, 3.0),
-                    "retreat_key": r_key if r_key in {"w", "a", "s", "d"} else "s",
-                    "retreat_s": num(g.get("retreat_s", 3.0), 0.5, 6.0),
-                    "sprint": bool(g.get("sprint", True)),
-                }
-            }
-        elif raw_act.get("escape_base") or grabbed or guardian_detected:
+        if raw_act.get("escape_base") or grabbed or guardian_detected:
             act = {"escape_base": True, "sec": num(raw_act.get("sec", 3.0), 0.5, 6.0)}
         elif raw_act.get("hold_click") and len(raw_act["hold_click"]) >= 3:
             x, y, sec = raw_act["hold_click"][:3]
@@ -227,12 +215,15 @@ def sanitize_scout_reply(raw: dict[str, Any] | None) -> dict[str, Any]:
     if tag not in MOMENT_TAGS:
         tag = ""
 
+    covered = [str(a).strip() for a in (data.get("covered_areas") or []) if str(a).strip() in COVERAGE_AREAS]
+
     return {
         "see": str(data.get("see", "")).strip()[:240],
         "currency": str(data.get("currency", "")).strip()[:80],
         "upgrades": [str(u)[:80] for u in (data.get("upgrades") or []) if str(u).strip()][:8],
         "unlocks": [str(u)[:80] for u in (data.get("unlocks") or []) if str(u).strip()][:8],
         "moment_tag": tag,
+        "covered_areas": covered,
         "grabbed_prize": grabbed,
         "guardian_alert": {
             "detected": guardian_detected,
@@ -245,10 +236,21 @@ def sanitize_scout_reply(raw: dict[str, Any] | None) -> dict[str, Any]:
     }
 
 
+def missing_coverage(entries: list[dict[str, Any]]) -> list[str]:
+    """Return full-game coverage areas still remaining before goal-driven stop."""
+    seen: set[str] = set()
+    for e in entries:
+        for area in e.get("covered_areas") or []:
+            if area in COVERAGE_AREAS:
+                seen.add(area)
+    return [a for a in COVERAGE_AREAS if a not in seen]
+
+
 def detect_twitch_chase(entries: list[dict[str, Any]]) -> dict[str, Any] | None:
     """Detect real-time chase resets exceeding 2-4s LLM loop latency (never misclassify as game bug).
 
-    Triggers when >=2 pickup/guardian-chase attempts end back at spawn/reset within 2 turns.
+    Flags only the specific twitch beat with `needs_youtube_clip_ref: true` so the scout
+    continues covering UI/shops/map/3D/animations/audio naturally.
     """
     reset_markers = ("spawn", "reset", "respawn", "home pad", "died", "caught", "cooked", "go to the egg")
     chase_resets: list[float] = []
@@ -257,11 +259,9 @@ def detect_twitch_chase(entries: list[dict[str, Any]]) -> dict[str, Any] | None:
             entry.get("grabbed_prize")
             or (entry.get("guardian_alert") or {}).get("detected")
             or entry.get("action", {}).get("escape_base")
-            or entry.get("action", {}).get("grab_and_sprint")
         )
         if not is_chase:
             continue
-        # Look ahead 1-2 turns for involuntary return/reset without deposit reward.
         for nxt in entries[idx + 1 : idx + 3]:
             see_l = str(nxt.get("see", "")).lower()
             if any(m in see_l for m in reset_markers) and not nxt.get("unlocks"):
@@ -270,13 +270,14 @@ def detect_twitch_chase(entries: list[dict[str, Any]]) -> dict[str, Any] | None:
     if len(chase_resets) >= 2:
         return {
             "classification": "twitch_chase_mechanic",
-            "needs_human_clip_ref": True,
-            "human_clip_beat": "guardian_chase_escape",
+            "needs_youtube_clip_ref": True,
+            "youtube_clip_beat": "guardian_chase_escape",
             "chase_reset_count": len(chase_resets),
             "timestamps_s": chase_resets,
             "note": (
                 "Repeated pickup->reset cycles exceed 2-4s vision-loop latency; NOT a broken game. "
-                "Pair Sober UI/economy/map/audio telemetry with human gameplay clip for the chase beat."
+                "Skip macro hacks, keep playing UI/shops/map/3D/audio in Sober, and supply a targeted "
+                "YouTube clip via `merge-youtube-beat` for this chase beat only."
             ),
         }
     return None
@@ -302,22 +303,8 @@ def execute_xtest_action(display_str: str, action: dict[str, Any], *, width: int
     dpy = xdisplay.Display(display_str)
     try:
         root = dpy.screen().root
-        if isinstance(action.get("grab_and_sprint"), dict):
-            # Zero-latency atomic macro: interact/grab -> immediately sprint back with zero LLM round-trip pause.
-            g = action["grab_and_sprint"]
-            _x11_key_hold(dpy, xtest, KEYSYMS[g["key"]], float(g["hold_s"]))
-            shift_kc = dpy.keysym_to_keycode(KEYSYMS["shift"]) if g.get("sprint", True) else 0
-            if shift_kc:
-                xtest.fake_input(dpy, 2, shift_kc)
-                dpy.sync()
-            try:
-                _x11_key_hold(dpy, xtest, KEYSYMS[g["retreat_key"]], float(g["retreat_s"]))
-            finally:
-                if shift_kc:
-                    xtest.fake_input(dpy, 3, shift_kc)
-                    dpy.sync()
-        elif action.get("escape_base"):
-            # Instant sprint straight back to safe zone without linger delay.
+        if action.get("escape_base"):
+            # Normal-player immediate retreat back toward base.
             _x11_key_hold(dpy, xtest, KEYSYMS["s"], float(action.get("sec", 3.0)))
         elif "move" in action:
             _x11_key_hold(dpy, xtest, KEYSYMS[action["move"]], float(action.get("sec", 1.5)))
@@ -716,6 +703,102 @@ def slice_moments(
     return manifest
 
 
+def merge_youtube_beat(
+    *,
+    beat: str,
+    moments_dir: Path,
+    clip_path: Path | None = None,
+    youtube_url: str | None = None,
+    start_s: float = 0.0,
+    dur_s: float = 6.0,
+    extract_fps: int = 10,
+    use_capped: bool = True,
+    runner: Callable[..., subprocess.CompletedProcess] = subprocess.run,
+) -> dict[str, Any]:
+    """Slice ONLY a targeted beat (e.g. `guardian_chase_escape`) from a YouTube/local clip into `moments/`."""
+    if not clip_path and not youtube_url:
+        raise ValueError("Provide either --clip or --youtube-url for merge-youtube-beat.")
+    moments_dir.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ)
+    env["XDG_RUNTIME_DIR"] = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    prefix = [str(CAPPED_BIN)] if (use_capped and CAPPED_BIN.is_file() and os.access(CAPPED_BIN, os.X_OK)) else []
+
+    with tempfile.TemporaryDirectory() as tmp:
+        src = clip_path
+        if src is None:
+            dl = Path(tmp) / "yt_source.mp4"
+            runner(["yt-dlp", "-f", "mp4/best", "-o", str(dl), str(youtube_url)], env=env, capture_output=True, check=True)
+            src = dl
+
+        clip_out = moments_dir / f"{beat}.mp4"
+        frames_dir = moments_dir / f"{beat}_frames"
+        frames_dir.mkdir(parents=True, exist_ok=True)
+        runner(
+            prefix
+            + [
+                "ffmpeg",
+                "-y",
+                "-ss",
+                f"{max(0.0, start_s):.2f}",
+                "-t",
+                f"{max(0.5, dur_s):.2f}",
+                "-i",
+                str(src),
+                "-c:v",
+                "libx264",
+                "-preset",
+                "veryfast",
+                "-crf",
+                "20",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "128k",
+                str(clip_out),
+            ],
+            env=env,
+            capture_output=True,
+            check=True,
+        )
+        runner(
+            prefix
+            + [
+                "ffmpeg",
+                "-y",
+                "-ss",
+                f"{max(0.0, start_s):.2f}",
+                "-t",
+                f"{max(0.5, dur_s):.2f}",
+                "-i",
+                str(src),
+                "-vf",
+                f"fps={extract_fps},scale={WIDTH}:{HEIGHT}",
+                str(frames_dir / "frame_%03d.png"),
+            ],
+            env=env,
+            capture_output=True,
+            check=True,
+        )
+
+    pngs = sorted(frames_dir.glob("frame_*.png"))
+    sheet_out = make_contact_sheet(pngs[:: max(1, len(pngs) // 6)][:6], moments_dir / f"{beat}_sheet.png") if pngs else None
+    manifest_path = moments_dir / "moments_manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.is_file() else {}
+    manifest[beat] = {
+        "source": "youtube_targeted_beat",
+        "youtube_url": youtube_url or "",
+        "start_s": round(start_s, 2),
+        "clip": str(clip_out),
+        "frames_dir": str(frames_dir),
+        "frame_count": len(pngs),
+        "sheet": str(sheet_out) if sheet_out else None,
+    }
+    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    return manifest[beat]
+
+
 def write_breakdown(
     out_dir: Path,
     *,
@@ -748,12 +831,14 @@ def write_breakdown(
             )
 
     twitch = detect_twitch_chase(entries)
+    remaining = missing_coverage(entries)
     lines = [
         f"# Live-Play Reference Breakdown: {slug}",
         "",
         f"- **Place ID:** `{place_id}` (`https://www.roblox.com/games/{place_id}`)",
         f"- **Mode:** {'DRY-RUN (synthetic test session)' if dry_run else 'Real isolated Flatpak Sober session'}",
         f"- **Logged Turns:** `{len(entries)}`",
+        f"- **Full-Game Coverage Missing:** {', '.join(remaining) if remaining else 'ALL 6 AREAS COVERED (spawn_map, models_3d, ui_layouts, shops_economy, loop_animations, audio)'}",
         f"- **Currency Trajectory:** {' -> '.join(currencies) if currencies else 'not observed'}",
         f"- **Upgrades Observed:** {', '.join(upgrades) if upgrades else 'none logged'}",
         f"- **Unlocks Observed:** {', '.join(unlocks) if unlocks else 'none logged'}",
@@ -763,8 +848,8 @@ def write_breakdown(
         *(
             [
                 "",
-                "## Hybrid Pairing Notice (`twitch_chase_mechanic`)",
-                f"- **needs_human_clip_ref:** `{twitch['needs_human_clip_ref']}` (`beat={twitch['human_clip_beat']}`, resets={twitch['chase_reset_count']})",
+                "## Targeted YouTube Beat Pairing (`twitch_chase_mechanic`)",
+                f"- **needs_youtube_clip_ref:** `{twitch['needs_youtube_clip_ref']}` (`beat={twitch['youtube_clip_beat']}`, resets={twitch['chase_reset_count']})",
                 f"- {twitch['note']}",
             ]
             if twitch
@@ -962,12 +1047,15 @@ def run_live_scout(
             }
             entries.append(entry)
             twitch = detect_twitch_chase(entries)
-            if twitch and not entry.get("needs_human_clip_ref"):
+            if twitch and not entry.get("needs_youtube_clip_ref"):
                 entry["classification"] = twitch["classification"]
-                entry["needs_human_clip_ref"] = True
-                entry["human_clip_beat"] = twitch["human_clip_beat"]
+                entry["needs_youtube_clip_ref"] = True
+                entry["youtube_clip_beat"] = twitch["youtube_clip_beat"]
             with log_path.open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps(entry) + "\n")
+            # Goal-driven stop once full game coverage checklist is captured (after >=6 turns).
+            if turn >= len(COVERAGE_AREAS) and not missing_coverage(entries):
+                break
             time.sleep(step_delay_s)
     finally:
         signal.signal(signal.SIGTERM, prev_term)
@@ -1000,14 +1088,15 @@ def main(argv: list[str] | None = None) -> int:
     run_p = sub.add_parser("run", help="Playtest a live Roblox place in isolated Sober")
     run_p.add_argument("--place-id", type=int, required=True, help="Roblox PlaceId to launch")
     run_p.add_argument("--slug", required=True, help="Reference folder slug (e.g. melt-steal-egg)")
-    run_p.add_argument("--duration-minutes", type=float, default=60.0, help="Playtest duration in minutes (default 60)")
+    run_p.add_argument("--duration-minutes", type=float, default=20.0, help="Max session ceiling in minutes (stops earlier once full-game coverage completes; default 20)")
     run_p.add_argument("--out", help="Output folder (default ~/Work/vault/references/live-play/<slug>/)")
     run_p.add_argument("--model", help="Vision model override (default auto-picked via player_panel)")
-    run_p.add_argument("--goal", default="Explore core loop, steal/collect prizes, escape guardians, upgrade, document feel.")
+    run_p.add_argument("--goal", default="Explore the full game (spawn/map, 3D models, UI layouts, shops/economy, loop/animations, audio).")
     run_p.add_argument("--isolated-data-dir", type=Path, help="Separate Flatpak XDG_DATA_HOME for isolated test account")
     run_p.add_argument("--allow-shared-account", action="store_true", help="Allow running even if personal Sober check fires")
     run_p.add_argument("--fps", type=int, default=CAPTURE_FPS)
     run_p.add_argument("--max-turns", type=int, help="Optional turn cap")
+    run_p.add_argument("--youtube-fallback-clip", type=Path, help="Optional local YouTube reference clip to attach if a twitch chase beat is flagged")
     run_p.add_argument("--dry-run", action="store_true", help="Write dry-run telemetry/breakdown without launching Sober")
 
     slice_p = sub.add_parser("slice-moments", help="Slice moment clips and bar_check frame folders from an existing capture")
@@ -1016,6 +1105,14 @@ def main(argv: list[str] | None = None) -> int:
     slice_p.add_argument("--out", type=Path, required=True)
     slice_p.add_argument("--place-id", type=int, default=0)
     slice_p.add_argument("--slug", default="reference")
+
+    yt_p = sub.add_parser("merge-youtube-beat", help="Import ONLY a targeted YouTube/local clip for an unplayable twitch beat into moments/")
+    yt_p.add_argument("--beat", required=True, help="Moment tag e.g. guardian_chase_escape")
+    yt_p.add_argument("--out", type=Path, required=True, help="Target moments/ directory")
+    yt_p.add_argument("--clip", type=Path, help="Local MP4 clip path")
+    yt_p.add_argument("--youtube-url", help="YouTube URL (requires yt-dlp)")
+    yt_p.add_argument("--start-s", type=float, default=0.0)
+    yt_p.add_argument("--dur-s", type=float, default=6.0)
 
     args = ap.parse_args(raw)
     if args.cmd == "run":
@@ -1043,7 +1140,29 @@ def main(argv: list[str] | None = None) -> int:
             fps=args.fps,
             max_turns=args.max_turns,
         )
+        if args.youtube_fallback_clip and Path(args.youtube_fallback_clip).is_file():
+            log_path = out_dir / "session_log.jsonl"
+            logged = [json.loads(ln) for ln in log_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            twitch = detect_twitch_chase(logged)
+            if twitch:
+                summary["youtube_beat"] = merge_youtube_beat(
+                    beat=twitch["youtube_clip_beat"],
+                    moments_dir=out_dir / "moments",
+                    clip_path=Path(args.youtube_fallback_clip),
+                )
         print(json.dumps(summary, indent=2))
+        return 0
+
+    if args.cmd == "merge-youtube-beat":
+        res = merge_youtube_beat(
+            beat=args.beat,
+            moments_dir=args.out,
+            clip_path=args.clip,
+            youtube_url=args.youtube_url,
+            start_s=args.start_s,
+            dur_s=args.dur_s,
+        )
+        print(json.dumps(res, indent=2))
         return 0
 
     manifest = slice_moments(args.video, args.log, args.out)
