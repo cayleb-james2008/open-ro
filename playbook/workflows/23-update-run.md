@@ -1,7 +1,7 @@
 ---
 type: workflow
 status: active
-updated: 2026-12-14
+updated: 2026-12-15
 ---
 # Update run: a patch a day that also grows the factory
 
@@ -22,6 +22,7 @@ Owner, 2026-12-14:
 5. Use the factory's current methods: characters and art ([02](02-art-pipeline.md)), thumbnails ([05](05-ads.md)), effects (`vfx-model-pipeline`, not yet proven in Studio on 2026-12-14: see it render before shipping it), maps (`roblox-cube`).
 
 - Every update adds its event and new goals: [32 Events](32-events.md) step 2 and [31 Achievements](31-achievements.md) (owner, 2026-12-14). A game without them yet gets them in its next update.
+- **Major update store art refresh (owner, 2026-12-15):** Every major update ships **2 new update-relevant `1920x1080` thumbnails** + **1 new update-themed `512x512` game icon** matching the niche-leader icon style ([05 Ads](05-ads.md), [04 Weekly update and live ops](04-weekly-update-and-liveops.md)): real anime/game references attached, `150px` readability check, fresh content-safety receipts, old icon archived, and `art_hotswap_manifest.json` staged if generated via `Nano Banana 3` while ChatGPT quota is out.
 - Run the [comparable bar loop](28-comparable-bar-loop.md) (`scripts/bar_check.py --grade`, `< 8.0` or any player-noticeable gap = FAIL) and the [game feel gate](26-game-feel-gate.md): every tap explains itself, big moments take the screen, prices are worked out (`proposed(claude, 2026-12-14)`).
 
 ## Play it before it is done (hard step)
