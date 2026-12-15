@@ -33,3 +33,6 @@ updated: 2026-12-14
   - Version 67 changed screens not yet checked in Studio captures (battle on desktop and phone, cards, summon, daily). Do that first.
   - Queued from the bug hunt: tutorial card over the phone summon screen, skill-guidance dead end, phone guide chip text, Shop/Upgrades in phone primary nav, index/shop/merchant claim buttons clipped, pity line wording, fights achievement counter, battle mastery pace, tower banner overlap, 24px phone rebirth pill.
   - Needs his yes: Starter Pack gem price.
+
+## Run log
+- 2026-12-14 versions 68 to 72 (154aca7): used 23, 24, 03, 09, game_run steps by hand; Open Cloud publish and engine test; added to the playbook: QA rules 35 to 37.
